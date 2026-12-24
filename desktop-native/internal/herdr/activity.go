@@ -34,6 +34,15 @@ const activityFetches = 3
 // activityBatch is how many panes one POST /api/herdr/chat/last asks for.
 const activityBatch = 100
 
+// emptyRunSlack is how long before a run is seen its message may have been
+// sent. A Claude Code run with none since had nothing said in it: a session
+// resumed reads as working for a moment, and that moves no conversation.
+const emptyRunSlack = 60_000
+
+// emptyRunWait is how long after a run its last message is looked for:
+// Claude Code writes its session file a little after it says it is done.
+const emptyRunWait = time.Second
+
 // Activity follows one host's store: herdr's snapshot carries no times, so
 // a conversation's time is its transcript's last item, and after that the
 // moment its status changed.
@@ -60,6 +69,10 @@ type Activity struct {
 	// live: panes whose time a run starting or ending set in this launch,
 	// newer than their transcript may say yet.
 	live map[string]bool
+	// began is when each run under way was seen to start; ended, by pane, is
+	// when the Claude Code run that just ended had begun, until its last
+	// message's time is read again (emptyRunSlack).
+	began, ended map[string]int64
 	// met: every pane sighted in this launch. fresh: those the saved
 	// state knew nothing of, and when they were first sighted. A reply
 	// older than that is not news: after an update herdr can bring
@@ -190,6 +203,20 @@ func (a *Activity) sync() {
 			a.live[p.ID] = true
 			delete(a.fresh, p.ID) // a run seen here is news
 			changed = true
+			if a.began == nil {
+				a.began, a.ended = map[string]int64{}, map[string]int64{}
+			}
+			delete(a.ended, p.ID)
+			if p.AgentStatus == StatusWorking {
+				a.began[p.ID] = now
+			} else if at, ok := a.began[p.ID]; ok {
+				delete(a.began, p.ID)
+				if p.SessionAgent == "claude" && PaneHasChat(p) {
+					a.ended[p.ID] = at
+					id := p.ID
+					time.AfterFunc(emptyRunWait, func() { a.readEnded(id, at) })
+				}
+			}
 			// Until it works again (a new turn) or the minute is out.
 			if until, ok := a.stopped[p.ID]; ok {
 				if now > until || p.AgentStatus == StatusWorking {
@@ -210,6 +237,8 @@ func (a *Activity) sync() {
 		if !ids[id] {
 			delete(a.met, id)
 			delete(a.fresh, id)
+			delete(a.began, id)
+			delete(a.ended, id)
 		}
 	}
 	// Closed panes are forgotten, so the stored map stays the size of the host.
@@ -245,6 +274,20 @@ func (a *Activity) sync() {
 	a.pump()
 }
 
+// readEnded reads id's last message again after its run that began at began,
+// unless another has started since.
+func (a *Activity) readEnded(id string, began int64) {
+	a.mu.Lock()
+	at, ok := a.ended[id]
+	if ok = ok && at == began; ok {
+		a.queue = append(a.queue, id)
+	}
+	a.mu.Unlock()
+	if ok {
+		a.pump()
+	}
+}
+
 func (a *Activity) pump() {
 	a.mu.Lock()
 	var start [][]string
@@ -273,7 +316,12 @@ func (a *Activity) pump() {
 // all, and GET /api/herdr/chat for any it leaves out (each, when the
 // host has no such route).
 func (a *Activity) readTimes(ids []string) {
-	if len(ids) > 1 {
+	// Also for one alone: the chat's last item may be a recap written while
+	// it sat idle, whose time readTime would take for the chat's.
+	a.mu.Lock()
+	perPane := a.perPane
+	a.mu.Unlock()
+	if !perPane {
 		ids = a.readLast(ids)
 	}
 	for _, id := range ids {
@@ -364,6 +412,12 @@ func (a *Activity) transcriptTime(id string, t int64) {
 	// transcript says; otherwise the transcript is the time, also over an
 	// older launch's (a status flip it took for news).
 	t = min(t, nowMs())
+	if began, ok := a.ended[id]; ok {
+		delete(a.ended, id)
+		if t < began-emptyRunSlack {
+			delete(a.live, id)
+		}
+	}
 	seen := a.st.Seen
 	if first, ok := a.fresh[id]; ok {
 		delete(a.fresh, id)

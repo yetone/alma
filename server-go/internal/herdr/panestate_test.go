@@ -119,7 +119,8 @@ func runPaneStateCase(t *testing.T, c *jsonx.Object, dir string) any {
 			n, _ := routeField(env, "used", id).(float64)
 			return n
 		},
-		Now: now,
+		Now:    now,
+		Claude: func(id string) bool { return routeField(env, "formats", id) == "claude" },
 	}
 
 	write := func(files *jsonx.Object, ago float64) {
@@ -231,7 +232,10 @@ func TestPaneStateMirrorsNode(t *testing.T) {
 		"execFile('lsof', ['-nP', '-Fpn', '-p', pids.join(',')], { maxBuffer: 16 * 1024 * 1024, timeout: 5_000 }, (_err, stdout) => resolve(stdout ?? ''))",
 		"const key = this.paneSession(paneId)?.agent_session?.value ?? '';",
 		"if (!w || w.key !== key || now - w.checked > 60_000) {",
-		"at = fs.statSync(found.transcript.path).mtimeMs;",
+		"const st = fs.statSync(found.transcript.path);",
+		"if (found.transcript.format === 'claude') next.at = claudeMoved(w, next);",
+		"if (same && same.size === next.size && same.mtime === next.mtime) return same.at;",
+		"return claudeMovedAt(next.file!, next.checked) || next.at;",
 		"const t = w.at > 0 ? w.at : (this.lastUsed.get(paneId) ?? 0);",
 		"return t > 0 ? Math.floor(t / 60_000) * 60_000 : undefined;",
 	} {

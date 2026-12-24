@@ -229,8 +229,8 @@ func (h *HeldPi) check(snapshot any) {
 }
 
 // LastActive is lastActiveMinute: the minute a pane's chat was last active,
-// its session file's last write, or its last use in this run before there
-// is a file.
+// its session file's last write (a Claude Code chat's last message), or its
+// last use in this run before there is a file.
 type LastActive struct {
 	// Session is the pane's agent_session.value (nil for none);
 	// TranscriptPath is transcriptFor's file (ok false for an error);
@@ -239,6 +239,9 @@ type LastActive struct {
 	TranscriptPath func(paneID string) (string, bool)
 	LastUsed       func(paneID string) float64
 	Now            func() float64
+	// Claude is whether the pane's session file is Claude Code's (nil: none
+	// is), whose last write says nothing of when the chat moved.
+	Claude func(paneID string) bool
 
 	mu      sync.Mutex
 	written map[string]lastWrite
@@ -247,6 +250,9 @@ type LastActive struct {
 type lastWrite struct {
 	at, checked float64
 	key         any
+	// The file at was read from, as it was then: read again once it changes.
+	file        string
+	size, mtime float64
 }
 
 // Prune forgets the panes ids doesn't have (noteUse's writtenAt).
@@ -273,15 +279,19 @@ func (l *LastActive) Minute(paneID string) (float64, bool) {
 	w, ok := l.written[paneID]
 	l.mu.Unlock()
 	if !ok || !jsSame(w.key, key) || now-w.checked > 60_000 {
-		at := 0.0
+		next := lastWrite{checked: now, key: key}
 		if l.TranscriptPath != nil {
 			if file, ok := l.TranscriptPath(paneID); ok {
 				if st, err := os.Stat(file); err == nil {
-					at = mtimeMS(st)
+					next.file, next.size, next.mtime = file, float64(st.Size()), mtimeMS(st)
+					next.at = next.mtime
+					if l.Claude != nil && l.Claude(paneID) {
+						next.at = claudeMoved(w, next)
+					}
 				}
 			}
 		}
-		w = lastWrite{at: at, checked: now, key: key}
+		w = next
 		l.mu.Lock()
 		if l.written == nil {
 			l.written = map[string]lastWrite{}
@@ -304,4 +314,23 @@ func (l *LastActive) Minute(paneID string) (float64, bool) {
 		return math.Floor(t/60_000) * 60_000, true
 	}
 	return 0, false
+}
+
+// claudeMoved is claudeMoved: when the Claude Code chat in next's file last
+// moved. was is the pane's last look: a file unchanged since is not read
+// again, and one that can't be read keeps the time it had. The file's last
+// write stands in when nothing in it says.
+func claudeMoved(was, next lastWrite) float64 {
+	same := was.at > 0 && was.file == next.file && jsSame(was.key, next.key)
+	if same && was.size == next.size && was.mtime == next.mtime {
+		return was.at
+	}
+	at, err := herdrtranscript.ClaudeMovedAt(next.file, next.checked)
+	switch {
+	case at > 0:
+		return at
+	case err != nil && same:
+		return was.at
+	}
+	return next.mtime
 }

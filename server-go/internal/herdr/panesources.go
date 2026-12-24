@@ -172,6 +172,14 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		TranscriptPath: o.TranscriptPath,
 		LastUsed:       o.LastUsed,
 		Now:            o.Now,
+		Claude: func(paneID string) bool {
+			p := s.PaneSession(paneID)
+			if p == nil {
+				return false
+			}
+			session, _ := sessionOf(p)
+			return session.agent == herdrtranscript.Claude
+		},
 	}
 	s.Agy = herdrtranscript.NewAgySessions(redecorate, herdrtranscript.AgySessionsOpts{
 		Look:   o.AgyLook,

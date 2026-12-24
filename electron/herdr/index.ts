@@ -161,6 +161,7 @@ import {
     type AgyPendingFull,
     type HerdrAgentSettings,
     type HerdrChatItem,
+    claudeMovedAt,
 } from './transcript';
 
 /**
@@ -759,6 +760,32 @@ export interface HerdrBranchResult {
     text?: string;
 }
 
+/** When a pane's chat last moved, when that was looked up, and the session file it was read from, as it was then. */
+interface WrittenAt {
+    at: number;
+    checked: number;
+    key: string;
+    file?: string;
+    size?: number;
+    mtime?: number;
+}
+
+/**
+ * When the Claude Code chat in next's file last moved. `was` is the pane's
+ * last look: a file unchanged since is not read again, and one that can't be
+ * read keeps the time it had. The file's last write stands in when nothing
+ * in it says.
+ */
+function claudeMoved(was: WrittenAt | undefined, next: WrittenAt): number {
+    const same = was && was.at > 0 && was.file === next.file && was.key === next.key ? was : null;
+    if (same && same.size === next.size && same.mtime === next.mtime) return same.at;
+    try {
+        return claudeMovedAt(next.file!, next.checked) || next.at;
+    } catch {
+        return same?.at ?? next.at;
+    }
+}
+
 export class HerdrService {
     readonly client: HerdrClient;
     /** herdr-core, which the new Herdr.app runs on; its IDs start with `hc:`. */
@@ -798,7 +825,7 @@ export class HerdrService {
     /** The words of each chat, for searchChats. */
     private chatText = new ChatTextIndex();
     /** Each pane's session file's last write, and when that was looked up (lastActiveMinute). */
-    private writtenAt = new Map<string, { at: number; checked: number; key: string }>();
+    private writtenAt = new Map<string, WrittenAt>();
     /** When each pane's session began (sessionStart), by pane, for the session it had. */
     private startedAt = new Map<string, { key: string; at: number | undefined }>();
     /** Chat and screen streams open on each pane: someone has it in view. */
@@ -3705,8 +3732,8 @@ export class HerdrService {
 
     /**
      * When the chat in a pane last moved, for the lists that sort and group
-     * chats by time: its agent or its person wrote to its session file
-     * (someone using it, before there is one). To the minute, so a working chat doesn't make every snapshot a
+     * chats by time: its agent or its person wrote to its session file (a
+     * Claude Code chat's last message; someone using it, before there is a file). To the minute, so a working chat doesn't make every snapshot a
      * new one; the session file is looked up at most once a minute.
      */
     private lastActiveMinute(paneId: string): number | undefined {
@@ -3714,19 +3741,21 @@ export class HerdrService {
         const key = this.paneSession(paneId)?.agent_session?.value ?? '';
         let w = this.writtenAt.get(paneId);
         if (!w || w.key !== key || now - w.checked > 60_000) {
-            let at = 0;
+            const next: WrittenAt = { at: 0, checked: now, key };
             const found = this.transcriptFor(paneId);
             if (!('error' in found)) {
                 try {
-                    at = fs.statSync(found.transcript.path).mtimeMs;
+                    const st = fs.statSync(found.transcript.path);
+                    Object.assign(next, { at: st.mtimeMs, file: found.transcript.path, size: st.size, mtime: st.mtimeMs });
+                    if (found.transcript.format === 'claude') next.at = claudeMoved(w, next);
                 } catch {
                     // Gone since: no time from the file.
                 }
             }
-            w = { at, checked: now, key };
+            w = next;
             this.writtenAt.set(paneId, w);
         }
-        // The session file is the chat's last word; opening or focusing a
+        // The session file has the chat's last word; opening or focusing a
         // chat moves no time (Discord: Cerk). Use only stands in while
         // there is no file yet.
         const t = w.at > 0 ? w.at : (this.lastUsed.get(paneId) ?? 0);

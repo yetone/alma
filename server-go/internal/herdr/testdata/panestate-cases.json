@@ -1024,6 +1024,139 @@
      "active": "p1"
     }
    ]
+  },
+  {
+   "name": "active claude message",
+   "env": {
+    "panes": {
+     "p1": {
+      "agent_session": {
+       "agent": "claude",
+       "value": "s1"
+      }
+     }
+    },
+    "transcripts": {
+     "p1": "home/.claude/projects/-w/x.jsonl"
+    },
+    "formats": {
+     "p1": "claude"
+    }
+   },
+   "files": {
+    "home/.claude/projects/-w/x.jsonl": "{\"type\":\"queue-operation\",\"timestamp\":\"2001-09-08T20:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-08T21:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n{\"type\":\"assistant\",\"timestamp\":\"2001-09-08T21:05:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n"
+   },
+   "ago": 0,
+   "steps": [
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000061000
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "{\"type\":\"queue-operation\",\"timestamp\":\"2001-09-08T20:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-08T21:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n{\"type\":\"assistant\",\"timestamp\":\"2001-09-08T21:05:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n"
+     }
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000122000
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "{\"type\":\"queue-operation\",\"timestamp\":\"2001-09-08T20:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-08T21:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n{\"type\":\"assistant\",\"timestamp\":\"2001-09-08T21:05:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n{\"type\":\"system\",\"subtype\":\"away_summary\",\"content\":\"Where things stand\",\"timestamp\":\"2001-09-09T01:00:00.000Z\"}\n{\"type\":\"assistant\",\"timestamp\":\"2001-09-09T01:00:01.000Z\",\"message\":{\"role\":\"assistant\",\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"No response requested.\"}]}}\n{\"type\":\"user\",\"timestamp\":\"2001-09-09T01:00:02.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t\",\"content\":\"x\"}]}}\n{\"type\":\"user\",\"timestamp\":\"2001-09-09T01:00:03.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Continue from where you left off.\"},\"isMeta\":true}\n{\"type\":\"user\",\"timestamp\":\"2001-09-09T01:00:04.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<command-name>/exit</command-name>\"}}\n"
+     }
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000183000
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "{\"type\":\"queue-operation\",\"timestamp\":\"2001-09-08T20:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-08T21:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n{\"type\":\"assistant\",\"timestamp\":\"2001-09-08T21:05:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n{\"type\":\"system\",\"subtype\":\"away_summary\",\"content\":\"Where things stand\",\"timestamp\":\"2001-09-09T01:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-09T01:30:00.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"more\"}]}}\n"
+     }
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000244000
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "{\"type\":\"queue-operation\",\"timestamp\":\"2001-09-08T20:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-08T21:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n{\"type\":\"assistant\",\"timestamp\":\"2001-09-08T21:05:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n{\"type\":\"system\",\"subtype\":\"away_summary\",\"content\":\"Where things stand\",\"timestamp\":\"2001-09-09T01:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-09T01:30:00.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"more\"}]}}\n{\"type\":\"attachment\",\"timestamp\":\"2001-09-09T01:40:00.000Z\",\"attachment\":{\"type\":\"queued_command\",\"commandMode\":\"prompt\",\"prompt\":\"and this\"}}\n"
+     }
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000305000
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "{\"type\":\"queue-operation\",\"timestamp\":\"2001-09-08T20:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-08T21:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n"
+     }
+    },
+    {
+     "active": "p1"
+    }
+   ]
+  },
+  {
+   "name": "active claude damaged",
+   "env": {
+    "panes": {
+     "p1": {
+      "agent_session": {
+       "agent": "claude",
+       "value": "s1"
+      }
+     }
+    },
+    "transcripts": {
+     "p1": "home/.claude/projects/-w/x.jsonl"
+    },
+    "formats": {
+     "p1": "claude"
+    }
+   },
+   "files": {
+    "home/.claude/projects/-w/x.jsonl": "{\"type\":\"queue-operation\",\"timestamp\":\"2001-09-08T20:00:00.000Z\"}\n{\"type\":\"user\",\"timestamp\":\"2001-09-08T21:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n{\"type\":\"assistant\",\"timestamp\":\"2001-09-08T21:05:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"hi\"}]}}\n{\"type\":\"user\",\"timestamp\":\"2001-09-09T01:00:00.000Z\",\"mess\n{\"type\":\"user\",\"timestamp\":\"soon\",\"message\":{\"role\":\"user\",\"content\":\"x\"}}\n{\"type\":\"user\",\"timestamp\":\"2031-01-01T00:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"x\"}}\n"
+   },
+   "ago": 0,
+   "steps": [
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000061000
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "{\"type\":\"queue-operation\",\"timestamp\":\"2001-09-08T20:00:00.000Z\"}\n{\"type\":\"system\",\"subtype\":\"away_summary\",\"content\":\"Where things stand\",\"timestamp\":\"2001-09-09T01:00:00.000Z\"}\n"
+     }
+    },
+    {
+     "active": "p1"
+    },
+    {
+     "now": 1000000122000
+    },
+    {
+     "write": {
+      "home/.claude/projects/-w/x.jsonl": "not json\n{}\n"
+     }
+    },
+    {
+     "active": "p1"
+    }
+   ]
   }
  ]
 }
