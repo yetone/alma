@@ -38,6 +38,8 @@ export interface MemoryRetrievalProgress {
 export interface GoMemoryRetrievalRequest {
     message: string;
     threadId: string;
+    userMessageId?: string;
+    recallOnly?: boolean;
     userId?: string;
     toolModel?: string;
 }

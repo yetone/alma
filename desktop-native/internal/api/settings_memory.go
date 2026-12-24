@@ -303,6 +303,17 @@ func (c *Client) MemoryClear(ctx context.Context, from string) error {
 	return c.do(ctx, http.MethodDelete, "/api/memories", nil, nil)
 }
 
+type PowerContextScope struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+func (c *Client) PowerContextScopes(ctx context.Context, serverURL string) ([]PowerContextScope, error) {
+	var scopes []PowerContextScope
+	err := c.do(ctx, http.MethodPost, "/api/memories/powercontext/scopes", map[string]string{"serverUrl": serverURL}, &scopes)
+	return scopes, err
+}
+
 // MemorySearch is POST /api/memories/search. A failure returns the
 // page's error text.
 func (c *Client) MemorySearch(ctx context.Context, query string) ([]Memory, string, string, error) {

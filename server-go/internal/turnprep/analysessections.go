@@ -38,6 +38,7 @@ type AnalysesInputs struct {
 	HasSource bool
 	// The thread row (HasThread false: getThreadById found none).
 	HasThread      bool
+	NoUser         bool // retries and regenerations can recall but must not capture an earlier prompt
 	ThreadSkillIDs any
 	Cron           bool
 	// DefaultSelection is settings chat.defaultSkillSelection (nil: unset).
@@ -231,6 +232,12 @@ func AnalysesSections(in AnalysesInputs) (*jsonx.Object, string) {
 		s := jsonx.NewObject()
 		s.Set("message", text)
 		s.Set("threadId", in.ThreadID)
+		if id, ok := last.Val("id").(string); ok && id != "" && !in.Cron && newPicks {
+			s.Set("userMessageId", id)
+			if in.NoUser {
+				s.Set("recallOnly", true)
+			}
+		}
 		if in.Mapping != nil || userID != "" {
 			s.Set("userId", userID)
 		}

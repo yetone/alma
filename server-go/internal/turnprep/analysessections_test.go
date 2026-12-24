@@ -217,3 +217,20 @@ func TestAnalysesSectionsContext(t *testing.T) {
 		t.Fatal("a null part answered")
 	}
 }
+
+func TestAnalysesPersistedPrompt(t *testing.T) {
+	user := aMsg(t, "user", "hello")
+	user.Set("id", "u1")
+	in := AnalysesInputs{ThreadID: "t", Messages: []*jsonx.Object{user}}
+	if got := sections(t, in); got != `{"memory":{"message":"hello","threadId":"t","userMessageId":"u1"}}` {
+		t.Fatal(got)
+	}
+	in.NoUser = true
+	if got := sections(t, in); !strings.Contains(got, `"recallOnly":true`) {
+		t.Fatal(got)
+	}
+	in.Cron = true
+	if got := sections(t, in); strings.Contains(got, "userMessageId") {
+		t.Fatal(got)
+	}
+}

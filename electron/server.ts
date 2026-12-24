@@ -608,6 +608,7 @@ import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image
 import { gateSkillTool, searchableBuiltins } from './turn-skill-gate';
 import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval, type MemoryRetrievalProgress } from './go-memory-retrieval';
+import { powerContextScopes, retrievePowerContext } from './powerContext';
 import { formatMcpMemories, mcpMemorySearch, mcpMemoryServer } from './mcpMemory';
 import { analyzeToolsForMessage, toolPicksOrFallback, type ToolAnalysisProgress, type ToolAnalysisResult, type ContextMessage, type AnalyzableToolKey } from './tool-analysis';
 import { analyzeSkillsForMessage, type SkillAnalysisProgress, type SkillAnalysisResult, skillsToSkillInfo } from './skill-analysis';
@@ -9100,6 +9101,14 @@ export class APIServer {
         this.app.post('/anthropic-proxy/:providerId/v1/messages', this.handleAnthropicApi.bind(this));
 
         // Memory routes
+        this.app.post('/api/memories/powercontext/scopes', async (req, res) => {
+            try {
+                const scopes = await powerContextScopes(req.body?.serverUrl);
+                res.json(scopes);
+            } catch {
+                res.status(502).json({ error: 'Could not load PowerContext scopes' });
+            }
+        });
         this.app.get('/api/memories', this.getMemories.bind(this));
         this.app.get('/api/memories/status', this.getMemoryServiceStatus.bind(this));
         this.app.get('/api/memories/stats', this.getMemoryStats.bind(this));
@@ -26568,7 +26577,8 @@ English only. Match the storage format. No quotes around output.`,
         threadId: string,
         onProgress?: (progress: MemoryRetrievalProgress) => void,
         userId?: string,
-        toolModelOverride?: string
+        toolModelOverride?: string,
+        prompt?: { userMessageId: string; recallOnly?: boolean }
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
         // Settings → Memory → Memory source = MCP server: that server's own
         // memory answers instead of Alma's (Discord: xinmm).
@@ -26578,11 +26588,15 @@ English only. Match the storage format. No quotes around output.`,
         // fallback or a transport failure leaves it to the code below.
         if (goMemoryRetrievalOn()) {
             try {
-                const fromGo = await retrieveMemoriesInGo({ message: userMessage, threadId, userId, toolModel: toolModelOverride }, onProgress);
+                const fromGo = await retrieveMemoriesInGo({ message: userMessage, threadId, ...prompt, userId, toolModel: toolModelOverride }, onProgress);
                 if (fromGo) return fromGo;
             } catch (error) {
                 console.warn('[Memory] Go retrieval failed, retrieving in Node:', error);
             }
+        }
+        const memory = parseStoredSettings(databaseService.getSettings()).memory;
+        if (memory?.source === 'powercontext') {
+            return retrievePowerContext(databaseService, memory, threadId, prompt?.userMessageId, onProgress, prompt?.recallOnly);
         }
         // Check if thread is in incognito mode - skip memory retrieval
         const thread = databaseService.getThreadById(threadId);
@@ -27279,9 +27293,8 @@ Do NOT include any explanation, just output the title directly.${
             console.log('[Memory] Skipping - memory feature disabled or auto-summarize off');
             return emptyResult;
         }
-        if (mcpMemoryServer()) {
-            // The MCP server is the memory; it keeps its own (Discord: xinmm).
-            console.log('[Memory] Skipping - an MCP server is the memory source');
+        if (mcpMemoryServer() || parseStoredSettings(databaseService.getSettings()).memory?.source === 'powercontext') {
+            console.log('[Memory] Skipping - external memory source');
             return emptyResult;
         }
 
@@ -29133,6 +29146,10 @@ ${memoryList}`;
             const idMatch = rawUserTextForAnalysis.match(/\[id:(\d+)\]/);
             if (idMatch) memUserId = `${memoryPlatformForId(memPlatform, idMatch[1])}:${idMatch[1]}`;
         }
+        const memoryPrompt =
+            analyzesNewPicks && threadForAnalysis && !isCronThread(threadForAnalysis) && lastUserMessageForAnalysis?.id
+                ? { userMessageId: lastUserMessageForAnalysis.id, recallOnly: !turn.withUserMessage || undefined }
+                : undefined;
         const runMemoryRetrieval = () =>
             this.retrieveMemoriesForContext(
                 userTextForAnalysis,
@@ -29148,7 +29165,8 @@ ${memoryList}`;
                     });
                 },
                 memUserId,
-                preResolvedMemoryToolModel
+                preResolvedMemoryToolModel,
+                memoryPrompt
             );
 
         // The model the skill pick asked (the Context popover's autoSelection).
@@ -29256,7 +29274,7 @@ ${memoryList}`;
                               : undefined,
                       memory:
                           userTextForAnalysis.trim() && goMemoryRetrievalOn()
-                              ? { message: userTextForAnalysis, threadId, userId: memUserId, toolModel: preResolvedMemoryToolModel }
+                              ? { message: userTextForAnalysis, threadId, ...memoryPrompt, userId: memUserId, toolModel: preResolvedMemoryToolModel }
                               : undefined,
                       skills:
                           analyzesSkills && goRunsModel(preResolvedToolModel, goSkillAnalysisOn())

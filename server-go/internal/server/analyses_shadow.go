@@ -74,7 +74,7 @@ func (s *Server) turnAnalysesShadow(threadID string, in *jsonx.Object) {
 // Go's Chrome hub's (Node's mirror of it), Node's frame's only while Node
 // owns the extension's socket.
 func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend, frame *jsonx.Object) (turnprep.AnalysesInputs, string) {
-	a := turnprep.AnalysesInputs{ThreadID: threadID, ToolKeys: e.ToolKeys, Source: e.Facts.Source, HasSource: e.Facts.HasSource}
+	a := turnprep.AnalysesInputs{ThreadID: threadID, NoUser: e.NoUser, ToolKeys: e.ToolKeys, Source: e.Facts.Source, HasSource: e.Facts.HasSource}
 	if s.Settings == nil || s.Skills == nil || s.Workspaces == nil {
 		return a, "no settings, skills or workspaces service"
 	}

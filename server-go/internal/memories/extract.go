@@ -173,8 +173,8 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 		log.Print("[Memory] Skipping - memory feature disabled or auto-summarize off")
 		return nil, nil, nil
 	}
-	if mcpMemorySource(db) {
-		log.Print("[Memory] Skipping - an MCP server is the memory source")
+	if memSetting(db, "source", "") == "powercontext" || mcpMemorySource(db) {
+		log.Print("[Memory] Skipping - external memory source")
 		return nil, nil, nil
 	}
 	if in.MessageID != "" {

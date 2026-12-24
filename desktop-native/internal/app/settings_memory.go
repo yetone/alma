@@ -90,6 +90,7 @@ type memState struct {
 	mcpServers []string
 	mcpLoading bool
 	mcpLoaded  bool
+	pc         powerContextState
 }
 
 // memSearchToolRe is mcpMemory.ts's pickMemorySearchTool.
@@ -131,14 +132,15 @@ func (a *App) memLoadMCP(st *memState) {
 func (a *App) memSourceRows(c *ui.Context, p *theme.Palette, s *settingsWindow, st *memState) {
 	T := i18n.T
 	src := s.str("memory.source")
-	if src != "mcp" {
+	if src != "mcp" && src != "powercontext" {
 		src = "builtin"
 	}
 	ui.Column(c.Key("mem-source")).Children(func() {
 		sFieldLabel(c, p, T("settings.memory.source", "Memory Source"))
-		opts := []selOpt{{"builtin", T("settings.memory.sourceBuiltin", "Alma")}, {"mcp", T("settings.memory.sourceMcp", "MCP server")}}
+		opts := []selOpt{{"builtin", T("settings.memory.sourceBuiltin", "Alma")}, {"mcp", T("settings.memory.sourceMcp", "MCP server")}, {"powercontext", "PowerContext"}}
 		if v, ok := s.sSelect(c, p, "memory-source", src, opts); ok {
 			s.set("memory.source", v)
+			src = v
 			if v == "mcp" && s.str("memory.mcpServer") == "" && len(st.mcpServers) > 0 {
 				s.set("memory.mcpServer", st.mcpServers[0])
 			}
@@ -565,6 +567,10 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		if !enabled {
+			return
+		}
+		if s.str("memory.source") == "powercontext" {
+			a.powerContextCard(c, p, s, &st.pc)
 			return
 		}
 		// An MCP server as the memory: Alma's own retrieval tuning,
