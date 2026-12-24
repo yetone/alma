@@ -38,8 +38,8 @@ const routeWordList = "" +
 	"enter entries entry envs eval events exec execute execute-command " +
 	"executions exit export export-gsuite exports extension-path favicon " +
 	"feishu fetch file file-writes files files-abs files-abs-binary " +
-	"files-binary files-upload finish flow follow fonts forward frame " +
-	"freeze from-team from-turns fs gallery gate generate " +
+	"files-binary files-upload finish flow folders follow fonts forward " +
+	"frame freeze from-team from-turns fs gallery gate generate " +
 	"generate-commit-message generative-ui get-visible-dom get_app_state " +
 	"git github goal grant graph groups harness health heartbeat herdr " +
 	"herdr-remote hide history hooks host html-files iab iab-host " +
@@ -52,26 +52,26 @@ const routeWordList = "" +
 	"mcp-client mcp-marketplace mcp-resources mcp-servers me members " +
 	"memories memory merge message messages migrate migration-status " +
 	"missions mkdir mobile mobile-relay model model-status models move " +
-	"mutes native-host native-power navigate notifications notify oauth " +
-	"oauth-callback onboard ongoing open open-access open-url optimize " +
-	"outlinks output overview past path people perform_secondary_action " +
-	"permission-mode permissions personal phones pin ping pinned-references " +
-	"pins pip plan plan-mode plugin-sign-in plugin-themes plugins " +
-	"plugins-path points policy polish pop pr prefill present presentations " +
-	"press press_key preview prewarm profile profiles progress project-card " +
-	"project-config project-suggestions promote prompt " +
-	"prompt-app-executions prompt-apps prompts propose providers proxy prs " +
-	"ptc pull push push-devices push-snapshot put qrcode quota raft raise " +
-	"reaction reactions read read-dom rearview rebase rebuild " +
-	"rebuild-progress recap recent recipes reclaim reconnect " +
-	"reference-voice refresh refresh-quotas refs regenerate " +
-	"regenerate-title reindex related relay reload remote-hosts " +
-	"remote-launch remotes remove rename reopen reorder report reset " +
-	"resolve resolve-ai resolve-all-ai resolve-path resolve-proposal " +
+	"move-to-tui mutes native-host native-power navigate notifications " +
+	"notify oauth oauth-callback onboard ongoing open open-access open-url " +
+	"optimize outlinks output overview past path people " +
+	"perform_secondary_action permission-mode permissions personal phones " +
+	"pin ping pinned-references pins pip plan plan-mode plugin-sign-in " +
+	"plugin-themes plugins plugins-path points policy polish pop " +
+	"powercontext pr prefill present presentations press press_key preview " +
+	"prewarm profile profiles progress project-card project-config " +
+	"project-suggestions promote prompt prompt-app-executions prompt-apps " +
+	"prompts propose providers proxy prs ptc pull push push-devices " +
+	"push-snapshot put qrcode quota raft raise reaction reactions read " +
+	"read-dom rearview rebase rebuild rebuild-progress recap recent recipes " +
+	"reclaim reconnect reference-voice refresh refresh-quotas refs " +
+	"regenerate regenerate-title reindex related relay reload remote-hosts " +
+	"remote-launch remotes remove rename reopen reorder replies report " +
+	"reset resolve resolve-ai resolve-all-ai resolve-path resolve-proposal " +
 	"resource-templates resources respond responses restart-agent restore " +
 	"resume resume-now retry-failed review revise revoke rewind rollback " +
-	"rpc rtk run run-status runs schedule-resume scheduled-send scratch " +
-	"screen screen-live screenshot scroll search secrets seeds seen " +
+	"rpc rtk run run-status runs schedule-resume scheduled-send scopes " +
+	"scratch screen screen-live screenshot scroll search secrets seeds seen " +
 	"select_text semantic send send-audio send-document send-file " +
 	"send-photo send-text send-video send-voice servers session sessions " +
 	"set set_value settings setup share shot shutdown sidebar-pin sign-in " +
@@ -85,8 +85,8 @@ const routeWordList = "" +
 	"test-workspace-route themes thread-briefs thread-labels threads " +
 	"time-clues time-index today todos toggle token tokens tool-cookies " +
 	"tool-group-summary tool-model tools touch trace traces transcribe " +
-	"translate trash tts turns type type_text ui-host unlink unpin unstage " +
-	"unstage-all update updates upload usage v1 validate viewport vitals " +
-	"voice voice-notes wake weekly weixin whisper window-capture windows " +
-	"workspace workspace-dirs workspace-icons workspaces worktree " +
+	"translate trash tts turns type type_text ui-host unlink unpin unread " +
+	"unstage unstage-all update updates upload usage v1 validate viewport " +
+	"vitals voice voice-notes wake weekly weixin whisper window-capture " +
+	"windows workspace workspace-dirs workspace-icons workspaces worktree " +
 	"worktree-settings worktrees worktrunk ws "
