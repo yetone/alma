@@ -45,6 +45,22 @@ For example, if you have a prompt named `code-reviewer`:
 /prompts:code-reviewer
 ```
 
+### Blanks
+
+Write `{{name}}` in a prompt's content for each part that changes from one use to the next:
+
+```
+Squash-merge PR {{repo}} {{number}}
+```
+
+When you pick the prompt, the desktop app selects the first blank and lists every blank above the message:
+
+- Type to fill in the selected blank.
+- Press **Tab** to go to the next blank, or **Shift+Tab** to go back.
+- Press **Backspace** or **Delete** on a selected blank, or click its **×**, to skip it. A skipped blank is removed from the message.
+
+A blank that you neither fill in nor skip is sent as written.
+
 ## Managing Prompts
 
 ### Editing

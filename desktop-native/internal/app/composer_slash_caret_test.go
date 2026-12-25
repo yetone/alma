@@ -85,7 +85,7 @@ func TestCmpSlashPromptSelectsItsBlank(t *testing.T) {
 	if r := []rune(got); !ok || string(r[s:e]) != "{{ 分支名 }}" {
 		t.Fatalf("%q: slot %d…%d %v", got, s, e, ok)
 	}
-	a.cmpPromptSlot(pr, got, at)
+	a.cmpPromptSlot("", pr, got, at)
 	if a.cmp.caret != s || a.cmp.caretEnd != e {
 		t.Fatalf("selection %d…%d, want %d…%d", a.cmp.caret, a.cmp.caretEnd, s, e)
 	}

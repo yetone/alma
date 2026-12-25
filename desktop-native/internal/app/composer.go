@@ -169,6 +169,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		a.cmpAttachments(c, p, key)
 		// pk_stage.go: staged element picks
 		a.pkChips(c, p, key)
+		a.cmpBlankBar(c, p, key, &text) // composer_blanks.go: a prompt's {{blanks}} left to fill in
 		w4Grip := a.w4ComposerGrip(c, p, key) // w4_grip.go: the h-1.5 resize handle
 		var ta ui.Element
 		cmpSvc := c.Services() // the paste's clipboard (z5)
@@ -216,6 +217,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					return true
 				}
 				if a.cmpRefKey(key, k) {
+					return true
+				}
+				if a.cmpBlankKey(key, k) { // Tab to a prompt's next {{blank}} (composer_blanks.go)
 					return true
 				}
 				if a.n3aReplyEsc(key, k) { // n3a_reply.go

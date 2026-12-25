@@ -256,7 +256,7 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 		k.SetText(t)
 		a.draft[key] = t
 		a.cmp.caret, a.cmp.caretKey = at, key
-		a.cmpPromptSlot(it, t, at)
+		a.cmpPromptSlot(key, it, t, at)
 	case k.Key == ui.KeyEscape:
 		s.dismissed = true
 	default:
@@ -309,9 +309,10 @@ var cmpSlotRe = regexp.MustCompile(`\{\{[^{}\n]{1,80}\}\}`)
 
 // cmpPromptSlot selects the first {{blank}} of the prompt just picked into
 // text (it ends before rune at), so typing fills it in (Discord:
-// IceCodeNew).
-func (a *App) cmpPromptSlot(it cmpSlashItem, text string, at int) {
+// IceCodeNew). Tab goes on to the others (composer_blanks.go).
+func (a *App) cmpPromptSlot(key string, it cmpSlashItem, text string, at int) {
 	if s, e, ok := cmpPromptSlotAt(it, text, at); ok {
+		a.cmpNoteBlanks(key, it.content)
 		a.cmp.caret, a.cmp.caretEnd = s, e
 	}
 }
@@ -569,7 +570,7 @@ func (a *App) cmpSlashRow(c *ui.Context, p *theme.Palette, s *cmpSlashState, i i
 		*text = t
 		a.draft[key] = t
 		a.cmp.caret, a.cmp.caretKey = at, key
-		a.cmpPromptSlot(it, t, at)
+		a.cmpPromptSlot(key, it, t, at)
 	}
 	return hovered
 }
