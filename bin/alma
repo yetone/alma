@@ -12857,10 +12857,25 @@ Without --squad: the squad of the project this folder is in.`;
         }
 
         // 🔒 Block sending files from selfie album to non-owner chats
-        const _pathMod = await import('path');
-        const resolvedPath = _pathMod.resolve(actualFilePath || '.');
-        const selfieAlbumDir = _pathMod.join(process.env.HOME || '', '.config', 'alma', 'selfies');
-        if (targetMode === 'chat' && resolvedPath.startsWith(selfieAlbumDir)) {
+        const canonicalPath = p => {
+            const abs = _path.resolve(p);
+            try {
+                return _fs.realpathSync(abs);
+            } catch {
+                return abs;
+            }
+        };
+        const resolvedPath = canonicalPath(actualFilePath || '.');
+        const selfieAlbumDir = canonicalPath(_path.join(_os.homedir(), '.config', 'alma', 'selfies'));
+        const relToSelfies = _path.relative(
+            process.platform === 'win32' ? selfieAlbumDir.toLowerCase() : selfieAlbumDir,
+            process.platform === 'win32' ? resolvedPath.toLowerCase() : resolvedPath
+        );
+        const inSelfieAlbum =
+            relToSelfies !== '..' &&
+            !relToSelfies.startsWith(`..${_path.sep}`) &&
+            !_path.isAbsolute(relToSelfies);
+        if (targetMode === 'chat' && inSelfieAlbum) {
             // Allow sending to owner only — check settings for ownerId
             let isOwner = false;
             try {
