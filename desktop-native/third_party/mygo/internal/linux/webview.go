@@ -177,9 +177,24 @@ func (s *surface) PlaceWebViews(views []platform.WebViewPlacement) {
 	if host.closed || s.layers == 0 {
 		return
 	}
-	s.placed = append(s.placed[:0], views...)
-	shown := make([]*window, 0, len(views))
+	extra := s.extraScale()
+	s.placed = s.placed[:0]
 	for _, p := range views {
+		if extra != 1 {
+			p.Frame = rectFScale(p.Frame, extra)
+			p.Clip = rectFScale(p.Clip, extra)
+			if len(p.Covers) > 0 {
+				covers := make([]platform.RectF, len(p.Covers))
+				for i, c := range p.Covers {
+					covers[i] = rectFScale(c, extra)
+				}
+				p.Covers = covers
+			}
+		}
+		s.placed = append(s.placed, p)
+	}
+	shown := make([]*window, 0, len(s.placed))
+	for _, p := range s.placed {
 		v, ok := p.WebView.(*window)
 		if !ok || v.host != host || v.closed {
 			continue

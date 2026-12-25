@@ -110,10 +110,11 @@ func (w *window) PlaceFlyout(f platform.Flyout, size platform.Size) {
 	same := w.placed && f == w.flyout && size == w.flyoutSize
 	w.flyout, w.flyoutSize, w.placed = f, size, true
 	if w.b.onX11 {
+		extra := p.extraScale()
 		x, y := p.contentOrigin()
 		anchor := f.Anchor
-		anchor.X += int(x)
-		anchor.Y += int(y)
+		anchor.X += gtkToDIP(x, extra)
+		anchor.Y += gtkToDIP(y, extra)
 		r, _, _ := f.Place(anchor, size, platform.WorkAreaFor(anchor, screen{}.Displays()))
 		w.SetBounds(r)
 		return
@@ -125,18 +126,19 @@ func (w *window) PlaceFlyout(f platform.Flyout, size platform.Size) {
 	if visible {
 		w.hideFlyout()
 	}
-	gtkWindowResize(w.win, int32(size.Width), int32(size.Height))
+	extra := p.extraScale()
+	gtkWindowResize(w.win, dipToGTK(size.Width, extra), dipToGTK(size.Height, extra))
 	gtkWidgetRealize(w.win)
 	gdkWin := gtkWidgetGetWindow(w.win)
 	gdkWindowSetTransientFor(gdkWin, gtkWidgetGetWindow(p.win))
 	// Relative to the parent's GdkWindow, its shadows included.
 	var x, y int32
-	gtkWidgetTranslateCoordinates(p.contentWidget(), p.win, int32(f.Anchor.X), int32(f.Anchor.Y), &x, &y)
+	gtkWidgetTranslateCoordinates(p.contentWidget(), p.win, dipToGTK(f.Anchor.X, extra), dipToGTK(f.Anchor.Y, extra), &x, &y)
 	var alloc gdkRectangle
 	gtkWidgetGetAllocation(p.win, &alloc)
-	r := gdkRectangle{X: x + alloc.X, Y: y + alloc.Y, Width: int32(max(f.Anchor.Width, 1)), Height: int32(max(f.Anchor.Height, 1))}
+	r := gdkRectangle{X: x + alloc.X, Y: y + alloc.Y, Width: max(dipToGTK(f.Anchor.Width, extra), 1), Height: max(dipToGTK(f.Anchor.Height, extra), 1)}
 	ra, wa, dx, dy := f.Gravities()
-	gdkWindowMoveToRect(gdkWin, &r, gravity(ra), gravity(wa), anchorHintsAll, int32(dx), int32(dy))
+	gdkWindowMoveToRect(gdkWin, &r, gravity(ra), gravity(wa), anchorHintsAll, dipToGTK(dx, extra), dipToGTK(dy, extra))
 	if visible {
 		w.showFlyout(f.Focusable)
 	}

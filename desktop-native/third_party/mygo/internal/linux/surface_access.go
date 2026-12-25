@@ -709,17 +709,23 @@ func (an *accessNode) act(action platform.AccessActionKind, text string) {
 // extents returns the node's bounds in ATK's coordinates.
 func (an *accessNode) extents(coords int32) (x, y, w, h int32) {
 	b := an.n.Bounds
+	extra := 1.0
+	if an.tree != nil && an.tree.s != nil {
+		extra = an.tree.s.extraScale()
+	}
 	if coords == atkXYParent {
 		if an.parent != nil {
 			b.X, b.Y = b.X-an.parent.n.Bounds.X, b.Y-an.parent.n.Bounds.Y
 		}
+		b.X, b.Y, b.W, b.H = b.X*extra, b.Y*extra, b.W*extra, b.H*extra
 	} else {
 		var rx, ry, rw, rh int32
 		atkComponentGetExtents(an.tree.root, &rx, &ry, &rw, &rh, coords)
 		if rx == math.MinInt32 {
-			return rx, rx, int32(b.W), int32(b.H) // not on the screen
+			return rx, rx, int32(math.Round(b.W * extra)), int32(math.Round(b.H * extra)) // not on the screen
 		}
-		b.X, b.Y = b.X+float64(rx), b.Y+float64(ry)
+		b.W, b.H = b.W*extra, b.H*extra
+		b.X, b.Y = b.X*extra+float64(rx), b.Y*extra+float64(ry)
 	}
 	return int32(math.Floor(b.X)), int32(math.Floor(b.Y)), int32(math.Round(b.W)), int32(math.Round(b.H))
 }

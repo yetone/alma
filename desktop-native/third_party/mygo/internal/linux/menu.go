@@ -510,7 +510,8 @@ func (b *Backend) PopupMenu(m *platform.Menu, pw platform.Window, pos *platform.
 	}
 	switch {
 	case pos != nil && anchor != 0:
-		gtkMenuPopupAtRect(menu, anchor, &gdkRectangle{X: int32(pos.X), Y: int32(pos.Y), Width: 1, Height: 1}, northWest, corner, event)
+		extra := w.extraScale()
+		gtkMenuPopupAtRect(menu, anchor, &gdkRectangle{X: dipToGTK(pos.X, extra), Y: dipToGTK(pos.Y, extra), Width: 1, Height: 1}, northWest, corner, event)
 	case event != 0:
 		gtkMenuPopupAtPointer(menu, event)
 	case anchor != 0:

@@ -189,10 +189,11 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	if o.Panel {
 		w.initLayer() // before anything realizes the window
 	}
+	extra := w.extraScale()
 	if o.Center {
 		gtkWindowSetPosition(w.win, 1) // GTK_WIN_POS_CENTER
 	} else {
-		gtkWindowMove(w.win, int32(o.X), int32(o.Y))
+		gtkWindowMove(w.win, dipToGTK(o.X, extra), dipToGTK(o.Y, extra))
 	}
 	gtkWindowSetResizable(w.win, o.Resizable)
 	gtkWindowSetDeletable(w.win, o.Closable)
@@ -212,8 +213,8 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	if o.Opacity > 0 && o.Opacity < 1 {
 		gtkWidgetSetOpacity(w.win, o.Opacity)
 	}
-	w.minW, w.minH = int32(o.MinSize.Width), int32(o.MinSize.Height)
-	w.maxW, w.maxH = int32(o.MaxSize.Width), int32(o.MaxSize.Height)
+	w.minW, w.minH = dipToGTK(o.MinSize.Width, extra), dipToGTK(o.MinSize.Height, extra)
+	w.maxW, w.maxH = dipToGTK(o.MaxSize.Width, extra), dipToGTK(o.MaxSize.Height, extra)
 	w.applyGeometry()
 	if o.Transparent {
 		if visual := gdkScreenGetRGBAVisual(gtkWidgetGetScreen(w.win)); visual != 0 {
@@ -254,7 +255,7 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	}
 	// GTK sizes the window inside the window manager's frame, with the menu
 	// bar.
-	width, height := int32(o.Width), int32(o.Height)
+	width, height := dipToGTK(o.Width, extra), dipToGTK(o.Height, extra)
 	if o.UseContentSize {
 		in := w.contentInsets()
 		width, height = width+in.left+in.right, height+in.top+in.bottom
@@ -424,8 +425,9 @@ func (w *window) applyGeometry() {
 
 // SetAspectRatio is Window.SetAspectRatio: size hints.
 func (w *window) SetAspectRatio(ratio float64, extra platform.Size) {
+	scale := w.extraScale()
 	w.aspect = max(ratio, 0)
-	w.aspectExtra = [2]int32{int32(extra.Width), int32(extra.Height)}
+	w.aspectExtra = [2]int32{dipToGTK(extra.Width, scale), dipToGTK(extra.Height, scale)}
 	w.applyGeometry()
 }
 
@@ -540,15 +542,17 @@ func (w *window) contentInsets() extents {
 // SetBounds asks for the bounds of the window manager's frame: GTK moves
 // the frame and sizes the window inside it.
 func (w *window) SetBounds(r platform.Rect) {
+	gtkR := rectDIPToGTK(r, w.extraScale())
 	if w.layer {
-		w.setLayerBounds(r)
+		w.setLayerBounds(gtkR)
 		return
 	}
-	w.setBounds(r, false)
+	w.setBounds(gtkR, false)
 }
 
 func (w *window) SetContentBounds(r platform.Rect) {
-	w.setBounds(w.frameExtents().grow(w.contentInsets().grow(r)), true)
+	gtkR := rectDIPToGTK(r, w.extraScale())
+	w.setBounds(w.frameExtents().grow(w.contentInsets().grow(gtkR)), true)
 }
 
 // setBounds asks for the bounds of the frame, for the size inside it when
@@ -601,6 +605,10 @@ func (w *window) constrain(width, height int32) (int32, int32) {
 // Bounds returns the bounds of the window manager's frame, which are the
 // window's own without one.
 func (w *window) Bounds() platform.Rect {
+	return rectGTKToDIP(w.boundsGTK(), w.extraScale())
+}
+
+func (w *window) boundsGTK() platform.Rect {
 	if w.layer {
 		return w.layerBounds()
 	}
@@ -643,18 +651,20 @@ func (w *window) ContentBounds() platform.Rect {
 		if w.requested == nil {
 			f = w.frameExtents()
 		}
-		r = f.shrink(w.Bounds())
+		r = f.shrink(w.boundsGTK())
 	}
-	return w.contentInsets().shrink(r)
+	return rectGTKToDIP(w.contentInsets().shrink(r), w.extraScale())
 }
 
 func (w *window) SetMinimumSize(s platform.Size) {
-	w.minW, w.minH = int32(s.Width), int32(s.Height)
+	extra := w.extraScale()
+	w.minW, w.minH = dipToGTK(s.Width, extra), dipToGTK(s.Height, extra)
 	w.applyGeometry()
 }
 
 func (w *window) SetMaximumSize(s platform.Size) {
-	w.maxW, w.maxH = int32(s.Width), int32(s.Height)
+	extra := w.extraScale()
+	w.maxW, w.maxH = dipToGTK(s.Width, extra), dipToGTK(s.Height, extra)
 	w.applyGeometry()
 }
 
@@ -731,7 +741,7 @@ func (w *window) willShow() {
 	}
 	w.framed = false // until the window manager frames it again
 	if w.requested == nil {
-		b := w.Bounds() // what GTK asks for, while the window does not show
+		b := w.boundsGTK() // what GTK asks for, while the window does not show
 		// The size it was made with, or had, unless it was made with
 		// that of its frame.
 		inside := w.opts.UseContentSize || w.seenFrame
@@ -848,15 +858,17 @@ func (w *window) Center() {
 		return
 	}
 	b := w.Bounds()
+	extra := w.extraScale()
 	for _, d := range (screen{}).Displays() {
 		if d.Primary {
 			area := d.WorkArea
 			x, y := area.X+(area.Width-b.Width)/2, area.Y+(area.Height-b.Height)/2
+			gx, gy := dipToGTK(x, extra), dipToGTK(y, extra)
 			if w.requested != nil {
 				// Bounds that GTK has not confirmed yet move with it.
-				w.requested.X, w.requested.Y = x, y
+				w.requested.X, w.requested.Y = int(gx), int(gy)
 			}
-			gtkWindowMove(w.win, int32(x), int32(y))
+			gtkWindowMove(w.win, gx, gy)
 			return
 		}
 	}
@@ -1678,7 +1690,7 @@ func initWindowCallbacks() {
 				gtkContainerCheckResize(w.win)
 			}
 			if !w.closed {
-				w.SetBounds(*r)
+				w.setBounds(*r, w.requestInside)
 			}
 		} else {
 			w.requested = nil
