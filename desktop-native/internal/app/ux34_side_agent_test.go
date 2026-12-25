@@ -525,3 +525,106 @@ func TestUx34AgentAskSelection(t *testing.T) {
 	}
 	featShot(t, tt, "agent-slash-en")
 }
+
+// Continuing a side chat (the error banner's Continue or Enter on an empty
+// composer) goes through sendTo: it must keep the side chat's readOnly /
+// noTools limits, its own model and the session's ephemeralContext, not send
+// an unrestricted turn with __auto__ tools and the main window's model.
+func TestUx34SideContinueKeepsLimits(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	ux34Sides = map[string]*ux34Side{
+		"near": {Parent: "t1", Agent: &ux34Agent{Host: "local", Pane: "p1", Session: "s1", Agent: "Codex", Cwd: "/code"}},
+		"far":  {Parent: "t1", Agent: &ux34Agent{Host: "mini", Pane: "p2", Session: "s2", Agent: "Codex", Away: true}},
+	}
+	defer func() { ux34Sides = nil }()
+
+	frames := make(chan map[string]any, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		c, err := websocket.Accept(w, q, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		for {
+			_, b, err := c.Read(q.Context())
+			if err != nil {
+				return
+			}
+			var m map[string]any
+			if json.Unmarshal(b, &m) == nil && m["type"] == "generate_response" {
+				if d, ok := m["data"].(map[string]any); ok {
+					frames <- d
+				}
+			}
+		}
+	}))
+	defer srv.Close()
+
+	a := New()
+	defer a.Close()
+	a.socket = &api.Socket{URL: "ws" + strings.TrimPrefix(srv.URL, "http")}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go a.socket.Run(ctx)
+	for end := time.Now().Add(5 * time.Second); a.socket.Session() == 0; {
+		if time.Now().After(end) {
+			t.Fatal("the socket never connected")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// A different thread is open in the main window with another model.
+	a.current = "t1"
+	a.draftModel = "p:main-model"
+	a.models = []api.Model{{ProviderID: "p", ID: "main-model"}, {ProviderID: "p", ID: "side-model"}}
+	tsNear := a.state("near")
+	tsNear.data = &api.ThreadWithMessages{Thread: api.Thread{ID: "near", Model: "p:side-model"}, Messages: []api.Message{
+		{ID: "u1", ThreadID: "near", Message: api.UIMessage{ID: "u1", Role: "user"}},
+		{ID: "a1", ThreadID: "near", Message: api.UIMessage{ID: "a1", Role: "assistant"}},
+	}}
+	tsNear.lastError = "stream failed"
+	a.generating = map[string]bool{}
+
+	next := func() map[string]any {
+		select {
+		case pl := <-frames:
+			return pl
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for generate_response")
+			return nil
+		}
+	}
+
+	if !a.ux64EnterContinue("near", "") {
+		t.Fatal("Enter on an empty composer of a failed side chat did not continue")
+	}
+	pl := next()
+	if pl["readOnly"] != true || pl["noTools"] != nil {
+		t.Errorf("continued local side chat limits: %v", pl)
+	}
+	if b, _ := json.Marshal(pl["tools"]); string(b) != `["Read","Grep","Glob"]` {
+		t.Errorf("continued local side chat tools: %s", b)
+	}
+	if b, _ := json.Marshal(pl["enabledMCPServerIds"]); string(b) != `[]` {
+		t.Errorf("continued local side chat MCP: %s", b)
+	}
+	if pl["model"] != "p:side-model" {
+		t.Errorf("continued local side chat model: %v", pl["model"])
+	}
+	if s, _ := pl["ephemeralContext"].(string); !strings.Contains(s, "Side chat about a coding agent's session") {
+		t.Errorf("continued local side chat missing ephemeralContext: %v", pl["ephemeralContext"])
+	}
+
+	// The error banner's Continue button calls sendTo directly.
+	a.sendTo("far", "Continue")
+	pl = next()
+	if pl["noTools"] != true || pl["readOnly"] != nil {
+		t.Errorf("continued away side chat limits: %v", pl)
+	}
+	if b, _ := json.Marshal(pl["tools"]); string(b) != `[]` {
+		t.Errorf("continued away side chat tools: %s", b)
+	}
+	if s, _ := pl["ephemeralContext"].(string); s == "" {
+		t.Errorf("continued away side chat missing ephemeralContext: %v", pl["ephemeralContext"])
+	}
+}
