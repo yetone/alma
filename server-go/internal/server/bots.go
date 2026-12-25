@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -874,14 +876,207 @@ func (s *Server) handleBotRoomSend(msg []byte) bool {
 		return false
 	}
 	userText := idleMessageText(msg)
+	_, dispatch, release := s.Bots.BeginUserMessage(f.Data.ThreadID)
 	go func() {
+		defer release()
 		bgCtx, bgCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer bgCancel()
-		if err := s.Bots.OnUserMessage(bgCtx, f.Data.ThreadID, userText); err != nil {
+		if err := dispatch(bgCtx, userText); err != nil {
 			log.Printf("[Bots] room %s: OnUserMessage: %v", f.Data.ThreadID, err)
 		}
 	}()
 	return true
+}
+
+// roomGoalRunning reports whether a Bot Room's active Goal Blackboard currently
+// has running or immediately ready background tasks (or a live personal run
+// bound to the room). Awaiting plan approval or tasks blocked on a failure
+// return false so `alma thread wait` does not hang on human intervention.
+func (s *Server) roomGoalRunning(ctx context.Context, roomThreadID string) bool {
+	if s.Bots != nil && s.Bots.Goals != nil {
+		if goal, err := s.Bots.Goals.GetActiveGoal(ctx, roomThreadID); err == nil && goal != nil && goal.Status == "executing" {
+			for _, t := range goal.Tasks {
+				if t.Status == "running" {
+					return true
+				}
+			}
+			if len(s.Bots.Goals.FindReadyTasks(ctx, goal.ID)) > 0 {
+				return true
+			}
+		}
+	}
+	if s.Personal != nil {
+		if a := s.Personal.Current(); a != nil {
+			for _, item := range a.ListRuns(50, "running") {
+				r, ok := jsonx.AsObject(item)
+				if !ok {
+					continue
+				}
+				if rt, _ := r.Val("roomThreadId").(string); rt == roomThreadID {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (s *Server) threadSendBotRoom(w http.ResponseWriter, r *http.Request, b []byte, over bool, threadID string) error {
+	if s.Threads == nil || s.Threads.UserSave == nil {
+		return httpx.ErrDefer
+	}
+	ctx := r.Context()
+	body, ok := pipBody(r, b, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	in, status, msg := parseThreadSend(body, threadID)
+	if status != 0 {
+		httpx.Error(w, r, status, msg)
+		return nil
+	}
+	tok := r.Header.Get("X-Alma-Turn-Token")
+	if tok == "" {
+		if bt, ok := body.Val("turnToken").(string); ok && bt != "" {
+			tok = bt
+		}
+	}
+	toolCall := r.Header.Get("X-Alma-Tool-Call-Id")
+	if tok != "" {
+		id, ok := s.Bots.Tokens.Verify(tok)
+		if !ok {
+			httpx.Error(w, r, http.StatusUnauthorized, "Missing or invalid turn token for bot tool call")
+			return nil
+		}
+		if id.BotID != "" && id.BotID != bots.DefaultBotID {
+			httpx.Error(w, r, http.StatusForbidden, "Bots post to rooms with alma room post, not alma thread send")
+			return nil
+		}
+	} else if toolCall != "" {
+		callerThread := strings.TrimSpace(r.Header.Get("X-Alma-Thread-Id"))
+		botID, callerIsRoom, ok := s.threadBot(ctx, callerThread)
+		if !ok || callerIsRoom || (botID != "" && botID != bots.DefaultBotID) {
+			httpx.Error(w, r, http.StatusUnauthorized, "Missing or invalid turn token for bot tool call")
+			return nil
+		}
+	}
+	db := s.DB()
+	thread, ok := readThreadSendRow(ctx, db, threadID)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	if thread == nil {
+		httpx.Error(w, r, http.StatusNotFound, "Thread not found")
+		return nil
+	}
+	room, err := s.Bots.GetRoom(ctx, threadID)
+	if err != nil {
+		httpx.Error(w, r, http.StatusInternalServerError, err.Error())
+		return nil
+	}
+	if room == nil {
+		httpx.Error(w, r, http.StatusNotFound, "Bot room not found")
+		return nil
+	}
+	members := s.Bots.ActiveMembers(ctx, room)
+	if len(members) == 0 {
+		httpx.Error(w, r, http.StatusBadRequest, "Bot room has no active members")
+		return nil
+	}
+
+	wasActive := s.Bots.IsRoomActive(threadID)
+	effectiveModel := strings.TrimSpace(in.model)
+	if effectiveModel != "" && !strings.Contains(effectiveModel, ":") {
+		if filled, ok := s.sendModelFill(ctx, threadID, effectiveModel); ok && filled != "" {
+			effectiveModel = filled
+		}
+	}
+	if effectiveModel == "" {
+		for _, m := range members {
+			if m.Model != nil && strings.TrimSpace(*m.Model) != "" {
+				effectiveModel = strings.TrimSpace(*m.Model)
+				break
+			}
+		}
+	}
+	if effectiveModel == "" {
+		if tm, _ := thread.model.(string); strings.TrimSpace(tm) != "" {
+			effectiveModel = strings.TrimSpace(tm)
+		}
+	}
+	if effectiveModel == "" {
+		if autoModel, why := s.automatedTurnModel(ctx, db, threadID, "ThreadSend", "", thread.model); why == "" && autoModel != "" {
+			effectiveModel = autoModel
+		}
+	}
+	if effectiveModel == "" {
+		httpx.Error(w, r, http.StatusBadRequest, "No usable model for this thread; pass --model provider:model")
+		return nil
+	}
+
+	if in.fromThreadID != "" {
+		if from, ok := readThreadSendRow(ctx, db, in.fromThreadID); ok && from != nil && s.leads != nil && s.leads.IsLeadThread(in.fromThreadID) {
+			var msgCount int
+			var curParent sql.NullString
+			if db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM "chat_messages" WHERE "thread_id" = ?), CASE WHEN json_valid("metadata") THEN json_extract("metadata", '$.leadParentId') END FROM "chat_threads" WHERE "id" = ?`, threadID, threadID).Scan(&msgCount, &curParent) == nil && msgCount == 0 && curParent.String == "" {
+				(&leadHost{s: s}).LinkLeadChild(ctx, threadID, in.fromThreadID)
+				s.attachLeadChildAsync(ctx, in.fromThreadID, threadID)
+			}
+		}
+	}
+	if !wasActive && strings.TrimSpace(in.model) != "" {
+		_, _ = db.ExecContext(ctx, `UPDATE "chat_threads" SET "model" = ? WHERE "id" = ? AND COALESCE("model", '') != ?`, effectiveModel, threadID, effectiveModel)
+	}
+
+	part := jsonx.NewObject()
+	part.Set("type", "text")
+	part.Set("text", in.text)
+	userMsg := jsonx.NewObject()
+	userMsg.Set("id", dbrow.NewID())
+	userMsg.Set("role", "user")
+	userMsg.Set("parts", []any{part})
+
+	meta := jsonx.NewObject()
+	meta.Set("automated", true)
+	if in.fromThreadID != "" {
+		meta.Set("fromThreadId", in.fromThreadID)
+	}
+	saveIn := jsonx.NewObject()
+	saveIn.Set("threadId", threadID)
+	saveIn.Set("message", jsonx.MarshalString(userMsg))
+	saveIn.Set("metadata", jsonx.MarshalString(meta))
+	saveIn.Set("userParticipation", false)
+	push := func(pctx context.Context, typ string, data any) error {
+		return s.Threads.Broadcast(pctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
+	}
+	if out := s.Threads.UserSave(ctx, saveIn, push, nil); out == nil || out.Val("ok") != true {
+		httpx.Error(w, r, http.StatusInternalServerError, "Failed to save room message")
+		return nil
+	}
+
+	wasActiveNow, dispatch, release := s.Bots.BeginUserMessage(threadID)
+	wasActive = wasActive || wasActiveNow
+	s.Threads.ForgetOutcome(threadID)
+	go func() {
+		defer release()
+		bgCtx, bgCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer bgCancel()
+		if err := dispatch(bgCtx, in.text); err != nil {
+			log.Printf("[Bots] room %s: OnUserMessage: %v", threadID, err)
+		}
+	}()
+
+	if wasActive {
+		httpx.JSON(w, r, http.StatusOK, threadSendSteeredBody(threadID, in.model, in.effort))
+		return nil
+	}
+	out := jsonx.NewRecord(4)
+	out.Set("ok", true)
+	out.Set("threadId", threadID)
+	out.Set("started", true)
+	out.Set("model", effectiveModel)
+	httpx.JSON(w, r, http.StatusAccepted, out)
+	return nil
 }
 
 // isRoomLane reports whether threadID is a room member's hidden lane.
