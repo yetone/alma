@@ -299,6 +299,7 @@ func Register(r *router.Registry, s *Service) {
 	registerB51(r, s)
 	registerB97(r, s)
 	registerB99(r, s)
+	registerWidget(r, s)
 	registerTitle(r, s)
 	registerTrash(r, s) // G23: Recently Deleted
 }

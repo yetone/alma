@@ -1855,7 +1855,7 @@ Usage:
   alma preview <start|stop|status|detect>   Live preview server for the workspace
 
   alma send <photo|file|audio|video|voice> [--chat <id> | --thread <id>] <path> [caption]   Send a file to a chat or thread
-  alma send widget "/absolute/path/widget.html" [title]   In a herdr pane: a live page drawn in the user's Alma chat
+  alma send widget [--thread <id>] <widget.html> [title]   Send a live HTML widget card to a thread or Herdr chat
   alma send text [--platform weixin|telegram|discord|feishu|lark|dingtalk] [--chat <id>] "<text>"   Send text as is to a channel chat (--file <path|-> for a file or stdin)
   alma chat <list|history|search>      Telegram chats Alma is in
   alma group <list|history|search|send|send-photo> ...   Telegram group chats
@@ -12781,7 +12781,7 @@ Without --squad: the squad for this folder, or the only one.`;
         }
         if (!subcmd || (!actualFilePath && !(isVoice && voiceText))) {
             console.error('Usage: alma send <photo|file|audio|video|voice|widget> [--chat <chatId> | --thread <threadId>] <filePath> [caption]');
-            console.error('       alma send widget "/absolute/path/widget.html" [title]   (a live page in the herdr chat)');
+            console.error('       alma send widget [--thread <threadId>] <widget.html> [title]   (a live card in an Alma thread or Herdr chat)');
             console.error('       alma send text [--platform weixin|telegram|discord|feishu|lark|dingtalk] [--chat <chatId>] "<text>"   (the text as is)');
             console.error('       alma send voice [--thread <threadId>] --text "words to say"   (read out with your voice, GUI threads)');
             console.error('Goes to the chat the message came from: the Alma conversation, or the channel (ALMA_THREAD_ID / ALMA_CHAT_ID, set by Alma during tool execution).');
@@ -12834,8 +12834,64 @@ Without --squad: the squad for this folder, or the only one.`;
             return;
         }
         if ((subcmd || '').toLowerCase() === 'widget') {
-            console.error('❌ `alma send widget` works in a Herdr pane. In an Alma chat, draw it with the widgetRenderer tool.');
-            process.exit(1);
+            if (chatIdExplicit) {
+                console.error('❌ `alma send widget` targets an Alma thread (--thread <threadId> or ALMA_THREAD_ID), not a channel chat.');
+                process.exit(1);
+            }
+            if (!threadId) {
+                console.error('❌ No target thread found. Set ALMA_THREAD_ID, use --thread <threadId>, or run in a Herdr pane.');
+                process.exit(1);
+            }
+            const fs = await import('fs');
+            const _pathMod = await import('path');
+            const abs = _pathMod.resolve(actualFilePath);
+            let st;
+            try {
+                st = fs.statSync(abs);
+            } catch {
+                console.error(`❌ File not found: ${abs}`);
+                process.exit(1);
+            }
+            if (!st.isFile()) {
+                console.error(`❌ Not a file: ${abs}`);
+                process.exit(1);
+            }
+            if (!/\.html?$/i.test(abs)) {
+                console.error('❌ A widget is an .html file: write the page into one, then send that.');
+                process.exit(1);
+            }
+            if (st.size > 1024 * 1024) {
+                console.error('❌ The widget is over 1 MB. Load libraries from a CDN instead of pasting them in.');
+                process.exit(1);
+            }
+            const html = fs.readFileSync(abs, 'utf8');
+            if (!html.trim()) {
+                console.error('❌ The widget file is empty.');
+                process.exit(1);
+            }
+            const title = (actualCaption || '').trim() || _pathMod.basename(abs, _pathMod.extname(abs));
+            const body = { title, html };
+            if (threadId === process.env.ALMA_THREAD_ID) {
+                if (process.env.ALMA_MESSAGE_ID) body.messageId = process.env.ALMA_MESSAGE_ID;
+                if (process.env.ALMA_TOOL_CALL_ID) body.toolCallId = process.env.ALMA_TOOL_CALL_ID;
+            }
+            const failedHint = `❌ Could not send widget to thread ${threadId}.`;
+            try {
+                const result = await api('POST', `/api/threads/${encodeURIComponent(threadId)}/widget`, body, failedHint);
+                if (result?.ok || result?.messageId) {
+                    const detail = result.injected ? ` (inline in message ${result.messageId})` : result.messageId ? ` (message ${result.messageId})` : '';
+                    console.log(`✅ Sent widget to thread ${threadId}${detail}`);
+                } else {
+                    console.error('Failed:', result?.error || result?.description || 'unknown error');
+                    console.error(failedHint);
+                    process.exit(1);
+                }
+            } catch (err) {
+                console.error('Failed:', err.message);
+                console.error(failedHint);
+                process.exit(1);
+            }
+            return;
         }
         if (!targetMode) {
             console.error('❌ No target found. Set ALMA_CHAT_ID / ALMA_THREAD_ID, or use --chat <chatId> / --thread <threadId>.');

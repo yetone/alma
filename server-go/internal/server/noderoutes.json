@@ -763,6 +763,7 @@
 {"method":"GET","path":"/api/threads/:threadId/subagent-messages"},
 {"method":"GET","path":"/api/threads/:threadId/subagents/live"},
 {"method":"GET","path":"/api/threads/:threadId/traces"},
+{"method":"POST","path":"/api/threads/:threadId/widget"},
 {"method":"POST","path":"/api/threads/archive"},
 {"method":"POST","path":"/api/threads/batch-delete"},
 {"method":"GET","path":"/api/todos"},
