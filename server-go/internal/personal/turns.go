@@ -535,7 +535,8 @@ func (a *Agent) flushLocked(ctx context.Context) {
 				}
 			}
 		}
-		if p, ok := jsonx.AsObject(n.Val("push")); ok {
+		hidden := strings.HasPrefix(on, "run:") && a.hideReportIfRepeatLocked(ctx, to, id, meta)
+		if p, ok := jsonx.AsObject(n.Val("push")); ok && !hidden {
 			a.host.PushPhone(ctx, to, sv(p, "title"), sv(p, "body"))
 		}
 	}
@@ -548,6 +549,30 @@ func (a *Agent) flushLocked(ctx context.Context) {
 	if len(a.st.queue) > 0 {
 		a.scheduleFlushLocked()
 	}
+}
+
+// hideReportIfRepeatLocked marks a dispatch run's report notice as a repeat
+// (metadata.personalDuplicateOf) when the conversation it landed in already
+// gave a near-identical visible reply within the duplicate window, so the
+// clients render it once and nobody is pushed it twice (yetone/alma#9). The
+// row stays in the thread. Reports of other kinds are left as they are.
+func (a *Agent) hideReportIfRepeatLocked(ctx context.Context, threadID, id string, meta *jsonx.Object) bool {
+	if meta == nil || meta.Val("kind") != "dispatch" || meta.Val("type") != "message" || meta.Val("status") == "progress" {
+		return false
+	}
+	h, ok := a.host.(interface {
+		ReportRepeatOf(ctx context.Context, threadID, messageID string) string
+	})
+	if !ok {
+		return false
+	}
+	of := h.ReportRepeatOf(ctx, threadID, id)
+	if of == "" || of == id {
+		return false
+	}
+	a.host.HideRepeat(ctx, id, of)
+	log.Printf("[Personal] dispatch report %s repeats reply %s; hidden", id, of)
+	return true
 }
 
 // noticeKey is a queued notice's idempotency key.

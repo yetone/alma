@@ -87,6 +87,10 @@ type NodeHost struct {
 	GoHideRepeat func(ctx context.Context, messageID, ofID string) bool
 	// G168: repeatOf (repeatedReply over the thread's active path) in Go.
 	GoRepeatOf func(ctx context.Context, threadID, messageID string) (ofID string, ok bool)
+	// GoReportRepeatOf is the earlier reply a just-posted dispatch report
+	// notice restates (cronops.ReportRepeatsEarlier), "" for none; nil or
+	// ok=false: not checked, the report stays visible.
+	GoReportRepeatOf func(ctx context.Context, threadID, messageID string) (ofID string, ok bool)
 	// G169: replyTarget and recentUserText over the active path, in Go.
 	GoReplyTarget    func(ctx context.Context, threadID string, opts *jsonx.Object) (replyTo *jsonx.Object, ok bool)
 	GoRecentUserText func(ctx context.Context, threadID string) (text string, ok bool)
@@ -884,4 +888,17 @@ func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 		return nil, &Error{400, "unknown op " + op}
 	}
 	return nil, nil
+}
+
+// ReportRepeatOf is the earlier reply the dispatch report notice messageID
+// restates (yetone/alma#9); "" for none or when it cannot be checked.
+func (h *NodeHost) ReportRepeatOf(ctx context.Context, threadID, messageID string) string {
+	if h.GoReportRepeatOf == nil {
+		return ""
+	}
+	id, ok := h.GoReportRepeatOf(ctx, threadID, messageID)
+	if !ok {
+		return ""
+	}
+	return id
 }
