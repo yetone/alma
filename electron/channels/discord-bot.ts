@@ -54,6 +54,7 @@ export interface DiscordSettings {
     allowedChannelIds?: string[];
     replyToMentions?: boolean;
     ignoreNonMentionMessages?: boolean;
+    ignoreInteractionCustomIdPrefixes?: string[];
 }
 
 interface GroupMessage {
@@ -92,6 +93,43 @@ export function editAddressesBot(opts: { mentionedNow: boolean; mentionedBefore:
     return opts.ageMs < EDIT_TRIGGER_MAX_AGE_MS;
 }
 
+/**
+ * Normalize `discord.ignoreInteractionCustomIdPrefixes`: accepts an array or a
+ * JSON-encoded array string of non-empty string prefixes. Non-string, blank,
+ * and duplicate entries are dropped so invalid config cannot match everything.
+ */
+export function parseInteractionCustomIdPrefixes(raw: unknown): string[] {
+    let input: unknown = raw;
+    if (typeof input === 'string') {
+        try {
+            input = JSON.parse(input);
+        } catch {
+            return [];
+        }
+    }
+    if (!Array.isArray(input)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of input) {
+        if (typeof item !== 'string') continue;
+        const prefix = item.trim();
+        if (!prefix || seen.has(prefix)) continue;
+        seen.add(prefix);
+        out.push(prefix);
+    }
+    return out;
+}
+
+/**
+ * Whether a Discord component interaction should be skipped before handling or
+ * acknowledging (deferUpdate/update), matched against the component's raw
+ * `custom_id` rather than a select menu's chosen value.
+ */
+export function shouldIgnoreInteractionCustomId(customId: unknown, prefixes: readonly string[]): boolean {
+    if (typeof customId !== 'string' || customId.length === 0 || prefixes.length === 0) return false;
+    return prefixes.some(prefix => prefix.length > 0 && customId.startsWith(prefix));
+}
+
 export class DiscordBot {
     private client: Client;
     private seenMessages = new BoundedSeenSet();
@@ -105,6 +143,7 @@ export class DiscordBot {
     private allowedChannelIds: Set<string>;
     private replyToMentions: boolean;
     private ignoreNonMentionMessages: boolean;
+    private ignoreInteractionCustomIdPrefixes: string[];
     private groupHistory: Map<string, GroupMessage[]> = new Map();
     private lastBotReplyTime: Map<string, number> = new Map();
     private skippedMessages: Map<string, GroupMessage[]> = new Map();
@@ -143,6 +182,7 @@ export class DiscordBot {
             allowedChannelIds?: string[];
             replyToMentions?: boolean;
             ignoreNonMentionMessages?: boolean;
+            ignoreInteractionCustomIdPrefixes?: string[];
             onMessage: (
                 channelId: string,
                 userId: string,
@@ -167,6 +207,7 @@ export class DiscordBot {
         this.allowedChannelIds = new Set(opts.allowedChannelIds || []);
         this.replyToMentions = !!opts.replyToMentions;
         this.ignoreNonMentionMessages = !!opts.ignoreNonMentionMessages;
+        this.ignoreInteractionCustomIdPrefixes = parseInteractionCustomIdPrefixes(opts.ignoreInteractionCustomIdPrefixes);
         this.onMessage = opts.onMessage;
         this.onCommand = opts.onCommand;
         this.onComponentInteraction = opts.onComponentInteraction;
@@ -251,6 +292,9 @@ export class DiscordBot {
 
         this.client.on('interactionCreate', async (interaction: any) => {
             if (!interaction.isButton?.() && !interaction.isStringSelectMenu?.()) return;
+            if (shouldIgnoreInteractionCustomId(interaction.customId, this.ignoreInteractionCustomIdPrefixes)) {
+                return;
+            }
             if (!this.onComponentInteraction) {
                 try {
                     await interaction.deferUpdate();

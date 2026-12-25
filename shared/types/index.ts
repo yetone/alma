@@ -389,6 +389,7 @@ export interface AppSettings {
         channelWorkspaceMap?: Record<string, string>; // channelId -> workspaceId binding
         channelPromptMap?: Record<string, string>; // channelId -> optional custom prompt for bound workspace
         ignoreNonMentionMessages?: boolean; // Only respond when @mentioned, replied to, or DMed
+        ignoreInteractionCustomIdPrefixes?: string[]; // Skip handling/ACKing component interactions whose raw custom_id starts with any prefix
     };
 
     // Feishu (飞书, CN) settings — connection is via lark-cli QR scan, no manual credentials

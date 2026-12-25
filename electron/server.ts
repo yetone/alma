@@ -760,7 +760,7 @@ import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
 import { MessageBridge, GO_OWNED_TELEGRAM_ID } from './channels/message-bridge';
 import { DiscordBridge, GO_OWNED_DISCORD_ID } from './channels/discord-bridge';
-import { getDiscordJs } from './channels/discord-bot';
+import { getDiscordJs, parseInteractionCustomIdPrefixes } from './channels/discord-bot';
 import { FeishuBridge } from './channels/feishu-bridge';
 import { getLarkCliManager, type FeishuBrand } from './channels/lark-cli-manager';
 import { WeixinBridge } from './channels/weixin-bridge';
@@ -44331,6 +44331,7 @@ ${result.logs}
                           })(),
                     replyToMentions: !!discord.replyToMentions,
                     ignoreNonMentionMessages: !!discord.ignoreNonMentionMessages,
+                    ignoreInteractionCustomIdPrefixes: parseInteractionCustomIdPrefixes(discord.ignoreInteractionCustomIdPrefixes),
                 },
                 this.port
             );

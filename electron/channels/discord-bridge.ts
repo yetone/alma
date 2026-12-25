@@ -194,6 +194,7 @@ export class DiscordBridge {
             allowedChannelIds: this.settings.allowedChannelIds,
             replyToMentions: this.settings.replyToMentions,
             ignoreNonMentionMessages: this.settings.ignoreNonMentionMessages,
+            ignoreInteractionCustomIdPrefixes: this.settings.ignoreInteractionCustomIdPrefixes,
             onMessage: (channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl) =>
                 this.handleMessage(channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl),
             onCommand: (channelId, userId, command, args, isGuild) => this.handleCommand(channelId, userId, command, args, isGuild),
@@ -259,6 +260,7 @@ export class DiscordBridge {
             allowedChannelIds: this.settings.allowedChannelIds,
             replyToMentions: this.settings.replyToMentions,
             ignoreNonMentionMessages: this.settings.ignoreNonMentionMessages,
+            ignoreInteractionCustomIdPrefixes: this.settings.ignoreInteractionCustomIdPrefixes,
             onMessage: (channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl) =>
                 forward({ op: 'message', channelId, userId, text, username, messageId, imagePaths, audioPaths, filePaths, isGuild, avatarUrl }),
             onCommand: (channelId, userId, command, args, isGuild) => forward({ op: 'command', channelId, userId, command, args, isGroup: !!isGuild }),
