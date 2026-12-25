@@ -334,11 +334,15 @@ func (m *mcpWeb) fetch(ctx context.Context, rawURL string) (string, bool, error)
 		return "", false, nil
 	}
 	log.Printf("[WebFetch] Using MCP server %s: %s", m.server, tool.name)
-	k, err := mcpWebArgKey(tool, []string{"url", "uri", "link"}, "url")
+	k, err := mcpWebArgKey(tool, []string{"url", "uri", "link", "urls"}, "url")
 	if err != nil {
 		return "", false, err
 	}
-	res, err := m.call(ctx, tool.name, jsjson.Obj(k, rawURL))
+	var value any = rawURL
+	if k == "urls" {
+		value = []string{rawURL}
+	}
+	res, err := m.call(ctx, tool.name, jsjson.Obj(k, value))
 	if err != nil {
 		return "", false, err
 	}
