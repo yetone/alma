@@ -856,6 +856,11 @@ export class MemorySleepService {
             return deleteIds.length;
         }
 
+        if (survivorId === undefined) {
+            console.error('[MemorySleep] Layer 3 merge has no survivor; keeping original memories');
+            return 0;
+        }
+
         return memoryService.archiveMemories(deleteIds, 'llm_merge', runId, survivorId);
     }
 
