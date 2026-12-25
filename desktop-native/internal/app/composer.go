@@ -172,7 +172,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		w4Grip := a.w4ComposerGrip(c, p, key) // w4_grip.go: the h-1.5 resize handle
 		var ta ui.Element
 		cmpSvc := c.Services() // the paste's clipboard (z5)
-		ta = ui.TextAreaBase(c, &text).Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
+		// Keyed: a bar that comes or goes above would otherwise make it a new
+		// field, its caret at the end and its undo gone.
+		ta = ui.TextAreaBase(c.Key("cmp-text"), &text).Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
 			Margin(4.875, 0, 0, 0).Padding(9.75, 9.8).FontSize(textSm).LineHeight(lhSm). // textarea top = form top + 5.875 with the 1px border (h-1.5 grip); p1: py 9.75 (was 4.9 / 9.7)
 			Background(ui.Transparent).BorderWidth(0).Disabled(noModel).
 			OnPaste(func(s string) bool { return a.cmpPaste(cmpSvc, key, s) }).
