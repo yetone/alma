@@ -11,7 +11,8 @@
 {"name":"norm: unicode trims","out":{"r":["/a b"]}}
 {"name":"add: claude after","out":{"r":["--model","opus","--add-dir","/a","--add-dir","/b"],"same":false}}
 {"name":"add: restart keeps","out":{"r":["--add-dir","/a","--resume","s1","--add-dir","/b"],"same":false}}
-{"name":"add: codex before","out":{"r":["--add-dir","/a","resume","id1"],"same":false}}
+{"name":"add: codex resume restores its folders","out":{"r":["resume","id1"],"same":true}}
+{"name":"add: codex fresh with a profile named resume","out":{"r":["--add-dir","/a","--profile","resume"],"same":false}}
 {"name":"add: agy and omp","out":{"r":["--add-dir","/a","--add-dir","/a"],"same":false}}
 {"name":"add: pi untouched","out":{"r":["--x"],"same":true}}
 {"name":"add: nothing to add","out":{"r":["--x","/a"],"same":true}}

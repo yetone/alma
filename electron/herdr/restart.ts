@@ -69,9 +69,9 @@ const FLAGS: Record<ResumableAgent, FlagTable> = {
         dropValue: ['--session-id'],
     },
     codex: {
-        value: ['-m', '--model', '-c', '--config', '-p', '--profile', '-s', '--sandbox', '-a', '--ask-for-approval', '-C', '--cd', '--local-provider'],
-        variadic: ['--add-dir', '-i', '--image', '--enable', '--disable'],
-        bool: ['--yolo', '--dangerously-bypass-approvals-and-sandbox', '--full-auto', '--search', '--oss', '--no-alt-screen'],
+        value: ['-m', '--model', '-c', '--config', '-p', '--profile', '-s', '--sandbox', '-a', '--ask-for-approval', '-C', '--cd', '--local-provider', '--add-dir'],
+        variadic: ['-i', '--image', '--enable', '--disable'],
+        bool: ['--yolo', '--dangerously-bypass-approvals-and-sandbox', '--full-auto', '--search', '--oss', '--no-alt-screen', '--no-daemon'],
         dropBool: ['--last', '--all'],
         dropValue: [],
         dropSub: ['resume', 'fork'],
@@ -331,7 +331,12 @@ export function keptFlags(agent: PermissionModeAgent, argv: string[]): string[] 
 
 /** The arguments that open `session` again (an id, or pi's session file). */
 export function resumeArgs(agent: PermissionModeAgent, flags: string[], session: string): string[] {
-    if (agent === 'codex') return [...flags, 'resume', session];
+    if (agent === 'codex') {
+        // Codex restores the thread's own workspace. Replaying even a saved
+        // folder fails before the chat opens (openai/codex#69148).
+        const kept = flags.filter((arg, i) => arg !== '--add-dir' && !arg.startsWith('--add-dir=') && flags[i - 1] !== '--add-dir');
+        return [...kept, 'resume', session];
+    }
     if (agent === 'pi' || agent === 'opencode') return [...flags, '--session', session];
     if (agent === 'amp') return [...flags, 'threads', 'continue', session];
     // omp's --resume takes the session file as well as an id.

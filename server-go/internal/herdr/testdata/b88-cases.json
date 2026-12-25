@@ -2655,6 +2655,21 @@
   "session": "sess-1"
  },
  {
+  "name": "flags/codex/extra folders on restart",
+  "op": "keptFlags",
+  "agent": "codex",
+  "argv": [
+   "codex",
+   "--add-dir",
+   "/side project",
+   "--add-dir=/lib",
+   "--no-daemon",
+   "resume",
+   "old-id"
+  ],
+  "session": "sess-1"
+ },
+ {
   "name": "flags/pi/0",
   "op": "keptFlags",
   "agent": "pi",

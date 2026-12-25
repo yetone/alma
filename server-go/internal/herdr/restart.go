@@ -25,9 +25,9 @@ var restartFlags = map[string]flagTable{
 		dropValue: []string{"--session-id"},
 	},
 	"codex": {
-		value:     []string{"-m", "--model", "-c", "--config", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval", "-C", "--cd", "--local-provider"},
-		variadic:  []string{"--add-dir", "-i", "--image", "--enable", "--disable"},
-		boolean:   []string{"--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto", "--search", "--oss", "--no-alt-screen"},
+		value:     []string{"-m", "--model", "-c", "--config", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval", "-C", "--cd", "--local-provider", "--add-dir"},
+		variadic:  []string{"-i", "--image", "--enable", "--disable"},
+		boolean:   []string{"--yolo", "--dangerously-bypass-approvals-and-sandbox", "--full-auto", "--search", "--oss", "--no-alt-screen", "--no-daemon"},
 		dropBool:  []string{"--last", "--all"},
 		dropValue: []string{},
 		dropSub:   []string{"resume", "fork"},
@@ -186,10 +186,20 @@ func keptFlags(agent string, argv []string) []string {
 }
 
 func resumeArgs(agent string, flags []string, session string) []string {
+	if agent == "codex" {
+		// Codex restores the saved workspace and rejects repeated folders
+		// on resume (openai/codex#69148). Flags can also come from an archive.
+		out := make([]string, 0, len(flags)+2)
+		for i, arg := range flags {
+			if arg == "--add-dir" || strings.HasPrefix(arg, "--add-dir=") || (i > 0 && flags[i-1] == "--add-dir") {
+				continue
+			}
+			out = append(out, arg)
+		}
+		return append(out, "resume", session)
+	}
 	out := append([]string{}, flags...)
 	switch agent {
-	case "codex":
-		return append(out, "resume", session)
 	case "pi", "opencode":
 		return append(out, "--session", session)
 	case "amp":
