@@ -100,6 +100,7 @@ const ALIASES: Record<string, string> = {
     antigravity: 'agy',
     'antigravity-cli': 'agy',
     qoder: 'qodercli',
+    qoderclicn: 'qodercli',
     'kilo-code': 'kilo',
     kilocode: 'kilo',
     'open-code': 'opencode',
