@@ -730,9 +730,9 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 	a.lgPickDialog(c, p)
 	a.lgDeployDialog(c, p)
 	a.lgDeleteDialog(c, p)
-	// Add Project on another computer opens its remote folder browser here
-	// (rcOverlays only runs rcBrowseDialog on the Alma side).
-	if target := a.lgApp(); target != nil && (target.rcRemote() || webBuild) {
+	// The window overlays draw the front App's folder browser and the remote
+	// sidebar's. Legion draws it for a remote App shown in neither place.
+	if target := a.lgApp(); target != nil && target.rcRemote() && target != a && target != a.rcSideKid() {
 		target.rcBrowseDialog(c, p)
 	}
 }
