@@ -100,6 +100,17 @@ const TODOS_TAIL = 8 * MB;
 const HEAD_LINE_MAX = 256 * 1024;
 
 /**
+ * What a command printed whose tool_result is empty: Claude Code leaves it so
+ * for a Bash call made from a script (Code Mode), and has the output only in
+ * the line's toolUseResult. A line has one of those, so with several results
+ * it is nobody's.
+ */
+function scriptedOutput(blocks: ContentBlock[], result: { stdout?: unknown; stderr?: unknown; isImage?: boolean } | undefined): string {
+    if (blocks.filter(b => b?.type === 'tool_result').length !== 1 || result?.isImage === true) return '';
+    return [result?.stdout, result?.stderr].filter(s => typeof s === 'string' && s).join('\n');
+}
+
+/**
  * Reads one Claude Code session file. Files grow to hundreds of megabytes, so
  * it reads pages from the end and follows appends; it never parses the whole
  * file.
@@ -713,7 +724,7 @@ export class HerdrTranscript {
                 isVisibleInTranscriptOnly?: boolean;
                 message?: { content?: unknown };
                 attachment?: QueuedCommand;
-                toolUseResult?: { isAsync?: boolean; status?: string };
+                toolUseResult?: { isAsync?: boolean; status?: string; stdout?: unknown; stderr?: unknown; isImage?: boolean };
             };
             try {
                 e = JSON.parse(line.toString('utf8'));
@@ -806,7 +817,9 @@ export class HerdrTranscript {
                         item.tool.done = false;
                         return;
                     }
-                    const { text, images } = this.resultContent(b.content);
+                    const content = this.resultContent(b.content);
+                    const images = content.images;
+                    const text = content.text || images.length || item.tool.name !== 'Bash' ? content.text : scriptedOutput(blocks, e.toolUseResult);
                     item.tool.result = truncate(text, 6000) || undefined;
                     item.tool.result_images = images.length ? images : undefined;
                     item.tool.is_error = b.is_error || undefined;
