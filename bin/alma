@@ -7678,15 +7678,15 @@ The commander, during an operation (this conversation's; --op ID for another):
   watch                              the operation as it stands (shows each member's resolved @base)
   pause | resume                     hold the squad, or let it go on
   ops [--squad S]                    operations, newest first
-  recruit [--role cmd|eng|rev|sco] [--agent alma|claude|codex|pi|omp|agy] [--model M] [--base local|ID|LABEL] [--callsign C] [--squad S] [--area DIR]
-  unit <callsign> [--agent alma|claude|codex|pi|omp|agy] [--model M] [--role R] [--base local|none|ID|LABEL] [--note "<text>"]…
+  recruit [--role cmd|eng|rev|sco] [--agent alma|claude|codex|pi|omp|agy|opencode] [--model M] [--base local|ID|LABEL] [--callsign C] [--squad S] [--area DIR]
+  unit <callsign> [--agent alma|claude|codex|pi|omp|agy|opencode] [--model M] [--role R] [--base local|none|ID|LABEL] [--note "<text>"]…
   dismiss <callsign>
   objectives [--squad S] "<cmd>" [--dir DIR] …   replace the objectives (each "<cmd>" or "DIR:<cmd>")
   orders [--squad S] [--base auto|local|ID|LABEL] [--budget USD] [--time MIN] [--worktrees on|off] [--push-main on|off] [--ask-only on|off]
          [--confirm-brief on|off] [--max-rework N] [--over-budget pause|ask|continue] [--on-fail continue|halt] [--reports rounds|all]
   export <callsign> > unit.json | import unit.json   take a unit to another computer
   bases [--json]                     this computer and the paired ones: load, toolchains, free slots
-Agents: alma, claude, codex, pi, omp, agy (both pi and omp launch coding sessions in Herdr).
+Agents: alma, claude, codex, pi, omp, agy, opencode (pi, omp and opencode launch coding sessions in Herdr).
 Bases: pass "local" (or "here"/"this") for this computer — do not pass your local hostname;
        "auto" picks by load/toolchain; or pass a paired remote computer's id/label from \`alma legion bases\`.
 Without --squad: the squad of the project this folder is in.`;
@@ -7724,7 +7724,7 @@ Without --squad: the squad of the project this folder is in.`;
         };
         const q = o => new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))).toString();
         const cap = c => c.replace(/(^|-)([a-z])/g, (_, a, b) => a + b.toUpperCase());
-        const AG = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', omp: 'omp', agy: 'agy' };
+        const AG = { alma: 'Alma', claude: 'Claude Code', codex: 'Codex', pi: 'pi', omp: 'omp', agy: 'agy', opencode: 'OpenCode' };
         const ROLE = { cmd: 'commander', eng: 'engineer', rev: 'reviewer', sco: 'scout' };
         const unitLine = u => `${cap(u.callsign).padEnd(10)} ${(ROLE[u.role] || u.role).padEnd(10)} ${(AG[u.agent] || u.agent)}${u.model ? ` · ${u.model}` : ''}${u.computer ? ` on ${u.computer.label}` : ''} — ${u.rankName}, ${u.stats.wins}/${u.stats.ops} won`;
         const squadOut = s => {

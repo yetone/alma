@@ -1418,3 +1418,75 @@ func TestUnitEffortIsKeptAndSpawned(t *testing.T) {
 		t.Fatalf("spawn body effort=%v model=%v agent=%v", b.Val("effort"), b.Val("model"), b.Val("agent"))
 	}
 }
+
+func TestOpencodeAgentInRecruitUpdateScaffoldAndSpawn(t *testing.T) {
+	r := newRig(t)
+	h := r.svc.host
+	h.InstalledAgents = func(context.Context) ([]string, error) { return []string{"omp", "opencode"}, nil }
+	s2 := New(Options{File: filepath.Join(r.dir, "opencode.json"), Host: h, Now: r.now.Load, Tick: time.Hour, Kill: noKill, Git: noGit})
+	t.Cleanup(s2.Stop)
+
+	rv, err := s2.Recruit(obj("role", "eng", "agent", "opencode", "callsign", "omega", "model", "anthropic/claude-sonnet-5-5"))
+	if err != nil {
+		t.Fatalf("recruit opencode: %v", err)
+	}
+	u := js(t, rv)
+	if at(u, "agent") != "opencode" || at(u, "model") != "anthropic/claude-sonnet-5-5" {
+		t.Fatalf("recruited unit = %v", u)
+	}
+
+	if _, err := s2.UpdateUnit(obj("unit", "omega", "agent", "claude", "effort", "high")); err != nil {
+		t.Fatalf("switch omega to claude: %v", err)
+	}
+	uv, err := s2.UpdateUnit(obj("unit", "omega", "agent", "opencode"))
+	if err != nil {
+		t.Fatalf("switch omega back to opencode: %v", err)
+	}
+	if uu := js(t, uv); at(uu, "agent") != "opencode" || at(uu, "effort") != nil {
+		t.Fatalf("updated unit = %v", uu)
+	}
+
+	sv, err := s2.Scaffold(context.Background(), obj("projectId", "p1", "template", "light"))
+	sq := must(t, sv, err)
+	if got := jstr(at(sq, "scaffold.scan.agents")); got != `["omp","opencode"]` {
+		t.Fatalf("scan.agents = %s, want [\"omp\",\"opencode\"]", got)
+	}
+	var rev string
+	for _, sl := range list(at(sq, "slots")) {
+		if at(sl, "unit.role") == "rev" {
+			rev = at(sl, "unit.callsign").(string)
+			if at(sl, "unit.agent") != "opencode" {
+				t.Fatalf("reviewer agent = %v, want opencode", at(sl, "unit.agent"))
+			}
+		}
+	}
+	if rev == "" {
+		t.Fatal("missing reviewer slot")
+	}
+
+	if _, err := s2.UpdateSquad(obj("squad", at(sq, "id"), "orders", obj("confirmBrief", false))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.UpdateUnit(obj("unit", rev, "model", "openai/gpt-5")); err != nil {
+		t.Fatal(err)
+	}
+	dv, err := s2.Deploy(context.Background(), obj("squad", at(sq, "id"), "task", "Review patch", "lead", "herdr:hc:t1", "self", true))
+	d := must(t, dv, err)
+	if brief, _ := at(d, "brief").(string); !strings.Contains(brief, "OpenCode · openai/gpt-5") {
+		t.Fatalf("brief missing OpenCode label:\n%s", brief)
+	}
+	opID := at(d, "op.id")
+	plan := obj("rounds", arr(obj("title", "R1", "tasks", arr(obj("callsign", rev, "what", "review")))))
+	if _, err := s2.Plan(obj("op", opID, "plan", plan)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.Spawn(context.Background(), obj("op", opID, "callsign", rev, "text", "review")); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	b := r.spawned[len(r.spawned)-1]
+	r.mu.Unlock()
+	if jsonx.ToString(b.Val("agent")) != "opencode" || jsonx.ToString(b.Val("model")) != "openai/gpt-5" || b.Has("effort") {
+		t.Fatalf("spawn body agent=%v model=%v effort=%v", b.Val("agent"), b.Val("model"), b.Val("effort"))
+	}
+}

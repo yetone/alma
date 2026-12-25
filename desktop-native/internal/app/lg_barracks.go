@@ -1375,7 +1375,7 @@ func (a *App) lgBaseOpRow(c *ui.Context, p *theme.Palette, b *api.LegionBases, o
 // lgAgentOpts are the agents a unit can run on.
 func lgAgentOpts() []selOpt {
 	opts := []selOpt{}
-	for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "alma"} {
+	for _, ag := range []string{"claude", "codex", "pi", "omp", "agy", "opencode", "alma"} {
 		opts = append(opts, selOpt{ag, lgAgent(ag)})
 	}
 	return opts
