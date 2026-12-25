@@ -237,7 +237,7 @@ func (b cmpSlashByScore) Swap(i, j int) {
 // with items: move, pick, close.
 func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bool {
 	s := a.cmp.slash
-	if s == nil || s.key != key || !s.p.open || len(s.items) == 0 {
+	if s == nil || s.key != key || !s.p.open || s.dismissed || len(s.items) == 0 {
 		return false
 	}
 	n := len(s.items)
@@ -256,7 +256,10 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 		k.SetText(t)
 		a.draft[key] = t
 		a.cmp.caret, a.cmp.caretKey = at, key
-		a.cmpPromptSlot(key, it, t, at)
+		a.cmpPromptSlot(it, t, at)
+		// Now, not with the next frame: what is typed before it goes there.
+		k.Select(a.cmp.caret, max(a.cmp.caret, a.cmp.caretEnd))
+		a.cmp.caret, a.cmp.caretEnd = -1, 0
 	case k.Key == ui.KeyEscape:
 		s.dismissed = true
 	default:
@@ -309,10 +312,9 @@ var cmpSlotRe = regexp.MustCompile(`\{\{[^{}\n]{1,80}\}\}`)
 
 // cmpPromptSlot selects the first {{blank}} of the prompt just picked into
 // text (it ends before rune at), so typing fills it in (Discord:
-// IceCodeNew). Tab goes on to the others (composer_blanks.go).
-func (a *App) cmpPromptSlot(key string, it cmpSlashItem, text string, at int) {
+// IceCodeNew).
+func (a *App) cmpPromptSlot(it cmpSlashItem, text string, at int) {
 	if s, e, ok := cmpPromptSlotAt(it, text, at); ok {
-		a.cmpNoteBlanks(key, it.content)
 		a.cmp.caret, a.cmp.caretEnd = s, e
 	}
 }
@@ -570,7 +572,7 @@ func (a *App) cmpSlashRow(c *ui.Context, p *theme.Palette, s *cmpSlashState, i i
 		*text = t
 		a.draft[key] = t
 		a.cmp.caret, a.cmp.caretKey = at, key
-		a.cmpPromptSlot(key, it, t, at)
+		a.cmpPromptSlot(it, t, at)
 	}
 	return hovered
 }

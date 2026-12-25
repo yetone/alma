@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -18,38 +20,22 @@ type cmpBlank struct {
 	name       string
 }
 
-// cmpNoteBlanks remembers the blanks a picked prompt brought into key's
-// composer. Only these are guided: Tab keeps its meaning over a {{ x }}
-// typed or pasted by hand.
-func (a *App) cmpNoteBlanks(key, body string) {
-	found := cmpSlotRe.FindAllString(body, -1)
-	if len(found) == 0 {
-		return
-	}
-	if a.cmp.blanks == nil {
-		a.cmp.blanks = map[string][]string{}
-	}
-	a.cmp.blanks[key] = append(a.cmp.blanks[key], found...)
-}
-
-// cmpBlanksIn finds the blanks left in text. They are looked up in the text
-// each time, so edits, a filled blank and undo need no bookkeeping.
-func (a *App) cmpBlanksIn(key, text string) []cmpBlank {
-	known := a.cmp.blanks[key]
-	if len(known) == 0 {
-		return nil
-	}
+// cmpBlanksIn finds the blanks left in text: the {{…}} a saved prompt has in
+// its content, so any other one, typed or pasted, stays plain text. They are
+// looked up each time, so an edit, undo or a restored draft needs no
+// bookkeeping.
+func (a *App) cmpBlanksIn(text string) []cmpBlank {
 	var out []cmpBlank
 	for _, m := range cmpSlotRe.FindAllStringIndex(text, -1) {
 		tok := text[m[0]:m[1]]
-		if !slices.Contains(known, tok) {
+		if !slices.ContainsFunc(a.cmp.prompts, func(pr api.Prompt) bool { return strings.Contains(pr.Content, tok) }) {
 			continue
 		}
 		start := utf8.RuneCountInString(text[:m[0]])
 		out = append(out, cmpBlank{
 			start: start,
 			end:   start + utf8.RuneCountInString(tok),
-			name:  strings.TrimSpace(tok[2 : len(tok)-2]),
+			name:  cmp.Or(strings.TrimSpace(tok[2:len(tok)-2]), tok),
 		})
 	}
 	return out
@@ -75,40 +61,32 @@ func cmpBlankBefore(blanks []cmpBlank, at int) (cmpBlank, bool) {
 	return cmpBlank{}, false
 }
 
-// cmpBlankCut takes b out of text, and one of the two spaces that would
-// otherwise meet where it was.
-func cmpBlankCut(text string, b cmpBlank) string {
+// cmpBlankCut is the range that skipping b takes out of text: b, and one of
+// the two spaces that would otherwise meet where it was.
+func cmpBlankCut(text string, b cmpBlank) (start, end int) {
 	head, rest := cmpSlashSplit(text, b.start)
 	_, tail := cmpSlashSplit(rest, b.end-b.start)
-	if r, _ := utf8.DecodeLastRuneInString(head); head == "" || unicode.IsSpace(r) {
-		tail = strings.TrimPrefix(tail, " ")
+	r, _ := utf8.DecodeLastRuneInString(head)
+	if (head == "" || unicode.IsSpace(r)) && strings.HasPrefix(tail, " ") {
+		return b.start, b.end + 1
 	}
-	return head + tail
+	return b.start, b.end
 }
 
-// cmpSelectBlank has the next frame select b in key's composer.
-func (a *App) cmpSelectBlank(key string, b cmpBlank) {
-	a.cmp.caret, a.cmp.caretEnd, a.cmp.caretKey = b.start, b.end, key
-}
-
-// cmpSkipBlank takes b out of the draft and goes on to the blank after it,
-// or leaves the caret where b was. It returns the new text.
-func (a *App) cmpSkipBlank(key, text string, b cmpBlank) string {
-	text = cmpBlankCut(text, b)
-	a.draft[key] = text
-	next, ok := cmpBlankAfter(a.cmpBlanksIn(key, text), b.start)
-	if !ok {
-		next = cmpBlank{start: b.start, end: b.start}
+// cmpBlankFrom is what to select once the blank at rune at was skipped: the
+// blank after it, or the caret where it was.
+func (a *App) cmpBlankFrom(text string, at int) (start, end int) {
+	if b, ok := cmpBlankAfter(a.cmpBlanksIn(text), at); ok {
+		return b.start, b.end
 	}
-	a.cmpSelectBlank(key, next)
-	return text
+	return at, at
 }
 
 // cmpBlankKey moves between a prompt's blanks with Tab and Shift+Tab, and
 // skips the selected one with Backspace or Delete. Past the last blank Tab
 // is not taken, so the keyboard can still leave the composer.
-func (a *App) cmpBlankKey(key string, k ui.TextKey) bool {
-	blanks := a.cmpBlanksIn(key, k.Text())
+func (a *App) cmpBlankKey(k ui.TextKey) bool {
+	blanks := a.cmpBlanksIn(k.Text())
 	if len(blanks) == 0 {
 		return false
 	}
@@ -122,48 +100,56 @@ func (a *App) cmpBlankKey(key string, k ui.TextKey) bool {
 		if !ok {
 			return false
 		}
-		a.cmpSelectBlank(key, b)
+		k.Select(b.start, b.end)
 	case (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete) && k.Mods == 0:
 		i := slices.IndexFunc(blanks, func(b cmpBlank) bool { return b.start == st && b.end == en })
 		if i < 0 {
 			return false
 		}
-		k.SetText(a.cmpSkipBlank(key, k.Text(), blanks[i]))
+		start, end := cmpBlankCut(k.Text(), blanks[i])
+		k.ReplaceText(start, end, "")
+		k.Select(a.cmpBlankFrom(k.Text(), start))
 	default:
 		return false
 	}
-	a.update(func() {})
 	return true
 }
 
-// cmpBlankBar lists the blanks left to fill in over the text: a click on a
-// name selects that blank, its × skips it.
-func (a *App) cmpBlankBar(c *ui.Context, p *theme.Palette, key string, text *string) {
-	if *text == "" {
-		delete(a.cmp.blanks, key) // sent or cleared: the next draft starts without them
-		return
-	}
-	blanks := a.cmpBlanksIn(key, *text)
+// cmpBlankBar lists the blanks left to fill in over the text. A click on a
+// name selects that blank; for one on a × it returns the blank's index, for
+// cmpBlankSkip once the text field is built, else -1.
+func (a *App) cmpBlankBar(c *ui.Context, p *theme.Palette, key, text string) (skipped int) {
+	skipped = -1
+	blanks := a.cmpBlanksIn(text)
 	if len(blanks) == 0 {
-		return
+		return skipped
 	}
-	bar := ui.Row(c.Key("cmp-blanks")).Wrap().Gap(4.875).Padding(6.5, 9.75, 0, 9.75).AlignItems(ui.Center)
-	bar.Children(func() {
+	ui.Row(c.Key("cmp-blanks")).Wrap().Gap(4.875).Padding(6.5, 9.75, 0, 9.75).AlignItems(ui.Center).Children(func() {
 		for i, b := range blanks {
 			pick, skip := a.cmpBlankChip(c.Key(i), p, b)
 			switch {
 			case skip:
-				*text = a.cmpSkipBlank(key, *text, b)
+				skipped = i
 			case pick:
-				a.cmpSelectBlank(key, b)
-			default:
-				continue
+				a.cmp.caret, a.cmp.caretEnd, a.cmp.caretKey = b.start, b.end, key
+				a.cmp.refFocus = &key
 			}
-			a.cmp.refFocus = &key
 		}
 		ui.Text(c.Key("hint"), i18n.T("chat.blanks.hint", "Tab next · ⌫ skip")).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
 	})
+	return skipped
+}
+
+// cmpBlankSkip takes the i-th blank out of ta's text, bound to text, as an
+// edit undo takes back, and goes on to the blank after it.
+func (a *App) cmpBlankSkip(ta ui.Element, text *string, i int) {
+	blanks := a.cmpBlanksIn(*text)
+	if i < 0 || i >= len(blanks) {
+		return
+	}
+	start, end := cmpBlankCut(*text, blanks[i])
+	ta.ReplaceText(start, end, "").Focus().SetTextSelection(a.cmpBlankFrom(*text, start))
 }
 
 // cmpBlankChip draws one blank and reports a click on its name or its ×.

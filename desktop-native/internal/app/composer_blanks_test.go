@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -14,8 +15,8 @@ const (
 	blanksThree = "{{a}} then {{b}} then {{c}}"
 )
 
-// blanksComposer is a chat whose composer has just had a prompt picked with
-// "/" and Enter.
+// blanksComposer is a chat whose composer has just had a prompt with content
+// picked with "/" and Enter; "" leaves the composer empty.
 func blanksComposer(t *testing.T, content string) (*App, *ui.Tester) {
 	t.Helper()
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
@@ -26,13 +27,15 @@ func blanksComposer(t *testing.T, content string) (*App, *ui.Tester) {
 	tt.Frame()
 	a.cmp.refFocus = new("t1")
 	tt.Frame()
-	blanksPick(t, a, tt)
+	if content != "" {
+		blanksPick(t, a, tt, "/squash")
+	}
 	return a, tt
 }
 
-func blanksPick(t *testing.T, a *App, tt *ui.Tester) {
+func blanksPick(t *testing.T, a *App, tt *ui.Tester, query string) {
 	t.Helper()
-	tt.Type("/squash")
+	tt.Type(query)
 	tt.Frame()
 	tt.Frame()
 	if s := a.cmp.slash; s == nil || !s.p.open || len(s.items) != 1 {
@@ -84,6 +87,8 @@ func TestComposerBlanksSkip(t *testing.T) {
 		{"the chip's x goes on to the next", blanksMerge, blanksClick("Skip repo"), "合并 pr XY。之后清理分支 "},
 		{"the last leaves the caret there", "merge {{pr}} now", func(_ *testing.T, tt *ui.Tester) { tt.Key(0, ui.KeyBackspace) }, "merge XYnow "},
 		{"a word before it keeps its space", "v{{n}} out", func(_ *testing.T, tt *ui.Tester) { tt.Key(0, ui.KeyBackspace) }, "vXY out "},
+		{"the first word goes with its space", "{{who}} merges", func(_ *testing.T, tt *ui.Tester) { tt.Key(0, ui.KeyBackspace) }, "XYmerges "},
+		{"a blank without a name", "merge {{ }} now", blanksClick("Skip {{ }}"), "merge XYnow "},
 		{"a chip skips a blank out of turn", blanksThree, blanksClick("Skip b"), "{{a}} then then XY "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -138,28 +143,12 @@ func TestComposerBlanksTabLeavesPastTheLast(t *testing.T) {
 	}
 }
 
-// A {{ x }} no prompt brought in is plain text: no bar, and Tab and
-// Backspace keep their meaning. That holds after a prompt was sent too.
-func TestComposerBlanksOnlyFromPrompts(t *testing.T) {
+// Only a saved prompt's blanks are offered: any other {{ x }} is plain text,
+// and Backspace takes one letter of it.
+func TestComposerBlanksLeaveOtherBracesAlone(t *testing.T) {
 	a, tt := blanksComposer(t, "merge {{pr}}")
-	tt.Key(ui.Cmd, ui.KeyA)
-	tt.Key(0, ui.KeyBackspace)
-	blanksDraft(t, a, tt, "")
-	tt.Type("see {{pr}} and {{other}}")
-	blanksDraft(t, a, tt, "see {{pr}} and {{other}}")
-	if _, ok := tt.Find("Skip pr"); ok {
-		t.Fatal("typed text is offered as a blank")
-	}
-	tt.Key(0, ui.KeyBackspace)
-	blanksDraft(t, a, tt, "see {{pr}} and {{other}")
-}
-
-// Beside a prompt's blank, a {{ x }} typed by hand is still plain text.
-func TestComposerBlanksLeaveTypedOnesAlone(t *testing.T) {
-	_, tt := blanksComposer(t, "merge {{pr}}")
 	tt.Key(0, ui.KeyEnd)
 	tt.Type("{{other}}")
-	tt.Frame()
 	tt.Frame()
 	if _, ok := tt.Find("Skip pr"); !ok {
 		t.Fatal("the prompt's blank is not offered")
@@ -167,6 +156,22 @@ func TestComposerBlanksLeaveTypedOnesAlone(t *testing.T) {
 	if _, ok := tt.Find("Skip other"); ok {
 		t.Fatal("typed text is offered as a blank")
 	}
+	tt.Key(0, ui.KeyBackspace)
+	blanksDraft(t, a, tt, "merge {{pr}} {{other}")
+}
+
+// A draft that comes back (from the stash, a failed send, a restart) still
+// has its blanks to fill in.
+func TestComposerBlanksOfARestoredDraft(t *testing.T) {
+	a, tt := blanksComposer(t, "merge {{pr}} now")
+	draft := a.draft["t1"]
+	a.draft["t1"] = ""
+	tt.Frame()
+	a.draft["t1"] = draft
+	tt.Frame()
+	blanksClick("Fill in pr")(t, tt)
+	blanksType(tt, "#1")
+	blanksDraft(t, a, tt, "merge #1 now ")
 }
 
 // A chip clicked while the composer has no focus brings the keyboard back.
@@ -185,26 +190,72 @@ func TestComposerBlanksChipTakesFocusBack(t *testing.T) {
 	blanksDraft(t, a, tt, "{{a}} then {{b}} then C ")
 }
 
-// Undo brings a filled blank back, and the bar with it.
+// Undo takes back one thing at a time: a skip gives its blank back and keeps
+// what was filled in before it.
 func TestComposerBlanksUndo(t *testing.T) {
-	a, tt := blanksComposer(t, "merge {{pr}} now")
-	tt.Type("7")
-	blanksDraft(t, a, tt, "merge 7 now ")
-	tt.Command("undo")
-	blanksDraft(t, a, tt, "merge {{pr}} now ")
-	if _, ok := tt.Find("Skip pr"); !ok {
-		t.Fatal("the blank came back without its chip")
+	for _, tc := range []struct {
+		name string
+		do   func(t *testing.T, tt *ui.Tester)
+	}{
+		{"a blank filled in", func(_ *testing.T, tt *ui.Tester) { tt.Type("7") }},
+		{"a skip with backspace", func(_ *testing.T, tt *ui.Tester) { tt.Key(0, ui.KeyBackspace) }},
+		{"a skip with the chip's x", blanksClick("Skip b")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := blanksComposer(t, blanksThree)
+			blanksType(tt, "one")
+			tt.Key(0, ui.KeyTab)
+			tt.Frame()
+			tc.do(t, tt)
+			tt.Frame()
+			if got := a.draft["t1"]; strings.Contains(got, "{{b}}") {
+				t.Fatalf("draft %q still has the blank", got)
+			}
+			tt.Command("undo")
+			blanksDraft(t, a, tt, "one then {{b}} then {{c}} ")
+			blanksType(tt, "B")
+			blanksDraft(t, a, tt, "one then B then {{c}} ")
+		})
 	}
+}
+
+// Keys that come faster than the window draws land where they would have.
+func TestComposerBlanksKeysBeforeTheNextFrame(t *testing.T) {
+	a, tt := blanksComposer(t, "")
+	a.cmp.prompts[0].Content = blanksThree
+	tt.Type("/squash")
+	tt.Frame()
+	tt.SetPaced(true)
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("one")
+	tt.Key(0, ui.KeyTab)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Type("three")
+	tt.SetPaced(false)
+	tt.Frame()
+	tt.Type("!")
+	blanksDraft(t, a, tt, "one then then three! ")
+}
+
+// A × pressed as its blank is typed over, before the window draws that, has
+// nothing left to skip.
+func TestComposerBlanksSkipOfOneJustFilledIn(t *testing.T) {
+	a, tt := blanksComposer(t, "merge {{pr}} now")
+	tt.SetPaced(true)
+	tt.Type("7")
+	blanksClick("Skip pr")(t, tt)
+	tt.SetPaced(false)
+	blanksDraft(t, a, tt, "merge 7 now ")
 }
 
 // A second prompt adds its blanks to what the first one left.
 func TestComposerBlanksOfTwoPrompts(t *testing.T) {
 	a, tt := blanksComposer(t, "merge {{pr}}")
-	a.cmp.prompts[0].Content = "notify {{who}}"
+	a.cmp.prompts = append(a.cmp.prompts, api.Prompt{ID: "p2", Name: "tell", Content: "notify {{who}}"})
 	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyEnd)
 	tt.Frame()
-	blanksPick(t, a, tt)
+	blanksPick(t, a, tt, "/tell")
 	blanksDraft(t, a, tt, "merge {{pr}} notify {{who}} ")
 	tt.Key(ui.Shift, ui.KeyTab)
 	tt.Frame()
