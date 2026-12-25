@@ -214,6 +214,11 @@ func NewOrchestrator(reg *Registry) *Orchestrator {
 	o.Goals.SetOnChange(func(roomThreadID string) {
 		o.emitRoomChanged(context.Background(), roomThreadID)
 	})
+	if reg != nil {
+		reg.AddOnChange(func() {
+			o.emitBotChanged(context.Background())
+		})
+	}
 	return o
 }
 
@@ -229,6 +234,14 @@ func (o *Orchestrator) getHost() RoomHost {
 	h := o.host
 	o.mu.Unlock()
 	return h
+}
+
+// emitBotChanged tells clients to reread bots, proposals, and group
+// memberships. o.mu must not be held.
+func (o *Orchestrator) emitBotChanged(ctx context.Context) {
+	if h := o.getHost(); h != nil {
+		h.Broadcast(ctx, "bot_state_changed", map[string]any{})
+	}
 }
 
 // emitRoomChanged tells clients to reread the room. It carries the members
