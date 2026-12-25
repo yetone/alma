@@ -1119,7 +1119,7 @@ func InstalledKinds(installed []AgentKind) []AgentKindInfo {
 func RestartErrorMessage(code, detail, name string) string {
 	switch code {
 	case "quit_timeout":
-		return name + " wouldn't quit, even when it was killed."
+		return "Timed out waiting for " + name + " to exit. Check the terminal before retrying."
 	case "start_failed":
 		if detail != "" {
 			return name + " quit but didn't open again: " + detail

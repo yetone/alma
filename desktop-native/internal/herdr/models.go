@@ -974,27 +974,9 @@ func AgentStatusLineOf(screen string) *StatusLine {
 	return nil
 }
 
-// ChatRestartErrorMessage is restartErrorMessage.
+// ChatRestartErrorMessage uses the same wording as a restart from the sidebar.
 func ChatRestartErrorMessage(code, detail, name string) string {
-	switch code {
-	case "quit_timeout":
-		return name + " wouldn't quit, even when it was killed."
-	case "start_failed":
-		if detail != "" {
-			return name + " quit but didn't open again: " + detail
-		}
-		return name + " quit but didn't open again."
-	case "no_agent_session":
-		return name + " has no session to open again yet."
-	case "unsupported_agent":
-		return name + " can't be restarted from here."
-	case "pane_not_found":
-		return "This pane is no longer open."
-	}
-	if detail != "" {
-		return detail
-	}
-	return "The restart didn't work."
+	return RestartErrorMessage(code, detail, name)
 }
 
 // ChatFirstString is firstString: the first string under key anywhere in v.
