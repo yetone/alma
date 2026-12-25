@@ -93,8 +93,18 @@ func qwQcStateFile() string {
 	return filepath.Join(dir, "quick-chat-window-state.json")
 }
 
+// Quick Chat's default size and the gap it keeps above the bottom of the
+// work area, in DIP (mygo's screen and window coordinates are DIP, so no
+// display scale is applied here: on a 2560×1440 screen at 125% the work
+// area is 2048×1104 DIP).
+const (
+	qwQcDefaultW  = 600
+	qwQcDefaultH  = 400
+	qwQcBottomGap = 50
+)
+
 func qwQcLoadSize() (int, int) {
-	w, h := 600, 400
+	w, h := qwQcDefaultW, qwQcDefaultH
 	if f := qwQcStateFile(); f != "" {
 		if b, err := os.ReadFile(f); err == nil {
 			var s qwQcSize
@@ -115,6 +125,38 @@ func qwQcSaveSize(w, h int) {
 	_ = os.WriteFile(f, b, 0o644)
 }
 
+// qwQcBounds is where the Quick Chat window of the remembered size w×h
+// opens in the work area wa: centered horizontally, qwQcBottomGap above
+// the work area's bottom, and wholly inside the work area.
+//
+// The work area and the size are both DIP. A remembered size that does not
+// fit — a frameless window snapped or maximized before it was closed saves
+// the whole work area as its size, and a display rescaled or swapped for a
+// smaller one leaves a size taller than the new work area — used to drive
+// Y = wa.Y + wa.Height - h - 50 above the work area (negative on Windows),
+// which pinned the window to the very top of the screen with its header
+// off-screen. Such a size is reduced to fit, and a size that filled the
+// work area (not a normal size: snapping/maximizing) opens at the default
+// size instead, as mygo's placeRestored does for a saved main window.
+func qwQcBounds(wa mygo.Rectangle, w, h int) (x, y, bw, bh int) {
+	if w <= 0 || h <= 0 {
+		w, h = qwQcDefaultW, qwQcDefaultH
+	}
+	if wa.Width <= 0 || wa.Height <= 0 { // no display known: as before
+		return wa.X + (wa.Width-w)/2, wa.Y + wa.Height - h - qwQcBottomGap, w, h
+	}
+	maxW, maxH := wa.Width, max(wa.Height-qwQcBottomGap, 1)
+	if w >= maxW && h >= maxH {
+		w, h = qwQcDefaultW, qwQcDefaultH
+	}
+	bw, bh = min(w, maxW), min(h, maxH)
+	x = wa.X + (wa.Width-bw)/2
+	y = wa.Y + wa.Height - bh - qwQcBottomGap
+	x = min(max(x, wa.X), wa.X+wa.Width-bw)
+	y = min(max(y, wa.Y), wa.Y+wa.Height-bh)
+	return x, y, bw, bh
+}
+
 func (a *App) qwQcCreate() {
 	if a.client == nil {
 		a.showToast(i18n.T("common.loading", "Loading..."))
@@ -131,13 +173,14 @@ func (a *App) qwQcCreate() {
 
 	w, h := qwQcLoadSize()
 	wa := mygo.Screen.PrimaryDisplay().WorkArea
+	x, y, w, h := qwQcBounds(wa, w, h)
 	mac := runtime.GOOS == "darwin"
 	opts := mygo.WindowOptions{
 		Title:             "Quick Chat",
 		Width:             w,
 		Height:            h,
-		X:                 wa.X + (wa.Width-w)/2,
-		Y:                 wa.Y + wa.Height - h - 50,
+		X:                 x,
+		Y:                 y,
 		MinWidth:          360,
 		MinHeight:         240,
 		Frameless:         true,
