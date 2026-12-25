@@ -531,6 +531,7 @@ import {
 import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { applyToolOutputsCleared } from './tool-output-clearing';
 import { memoryAnchorsFromMessages } from './memory-chronology';
+import { formatExtractionPrompt } from './memory-extraction-helpers';
 import {
     hasFinishedToolStep,
     isDiscardablePartialReply,
@@ -27438,12 +27439,12 @@ Do NOT include any explanation, just output the title directly.${
                 return emptyResult;
             }
 
-            const conversationText = recentMessages
-                .map(m => {
-                    const text = this.extractTextFromUIMessage(m);
-                    return `${m.role}: ${text}`;
-                })
-                .join('\n\n');
+            const conversationLines = recentMessages.map(m => {
+                const text = this.extractTextFromUIMessage(m);
+                return `${m.role}: ${text}`;
+            });
+            const conversationText = conversationLines.join('\n\n');
+            const extractionPrompt = formatExtractionPrompt(conversationLines);
 
             // Detect if this is a group chat thread — if so, only memorize the owner's info
             const { channelMappingService } = await import('./channels/channel-mapping');
@@ -27477,7 +27478,7 @@ Do NOT include any explanation, just output the title directly.${
                                 ).map(r => r.content)
                             )
                     ),
-                messages: [{ role: 'user', content: `Extract memories from this conversation:\n\n${conversationText}` }],
+                messages: [{ role: 'user', content: extractionPrompt }],
             });
 
             const extractionDuration = ((performance.now() - startTime) / 1000).toFixed(2);

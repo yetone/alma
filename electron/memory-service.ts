@@ -18,6 +18,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { and, eq, desc, sql } from 'drizzle-orm';
 import { normalizeMemoryContent } from './memory-sleep-helpers';
 import { MEMORY_TIME_RULES, memoryTemporalContext, temporalDuplicateIdentity } from './memory-chronology';
+import { findSlidingWindowExactDuplicate } from './memory-extraction-helpers';
 import { networkFetch } from './network';
 import { app } from './headless/electron-shim';
 import path from 'node:path';
@@ -709,6 +710,22 @@ export class MemoryService {
         });
 
         if (candidates.length > 0) {
+            const exactDup = findSlidingWindowExactDuplicate(trimmed, options?.metadata, candidates);
+            if (exactDup) {
+                const reason = `exact duplicate of #${exactDup.index + 1} from overlapping turn window`;
+                console.log(`[Memory] Skipping duplicate — ${reason}`);
+                return {
+                    memory: null,
+                    skipped: true,
+                    reason,
+                    duplicateOf: {
+                        id: exactDup.candidate.id,
+                        content: exactDup.candidate.content,
+                        score: exactDup.candidate.score,
+                    },
+                };
+            }
+
             console.log(`[Memory] Dedup: ${candidates.length} similar candidate(s)`);
             candidates.forEach((m, i) => {
                 console.log(`[Memory]   ${i + 1}. score=${m.score.toFixed(3)}: "${m.content.substring(0, 60)}..."`);
