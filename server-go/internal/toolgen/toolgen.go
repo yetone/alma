@@ -378,7 +378,7 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 	}
 	switch r.typ {
 	case "openai":
-		return openai.New(openai.Settings{APIKey: &key, BaseURL: base, Fetch: net}).Responses(modelID), nil
+		return turns.ResponsesModel(openai.Settings{APIKey: &key, BaseURL: base, Fetch: net}, modelID), nil
 	case "anthropic":
 		st := anthropic.Settings{APIKey: &key, Fetch: net}
 		if base != "" {
@@ -496,7 +496,7 @@ func (s *Service) custom(r row, modelID string, models []modelEntry) (provider.L
 // fetch is networkFetch as the SDK's fetch; ua, when set, is
 // forceCustomUserAgent's value.
 func (s *Service) fetch(ua string) providerutils.FetchFunc {
-	return func(req *http.Request) (*http.Response, error) {
+	return providers.LocalModelFetch(func(req *http.Request) (*http.Response, error) {
 		if req.Method != http.MethodPost {
 			return nil, &errUnportedFetch{fmt.Errorf("method %s", req.Method)}
 		}
@@ -537,7 +537,7 @@ func (s *Service) fetch(ua string) providerutils.FetchFunc {
 			Body:       res.Body,
 			Request:    req,
 		}, nil
-	}
+	})
 }
 
 // rebody runs next with a new body.
