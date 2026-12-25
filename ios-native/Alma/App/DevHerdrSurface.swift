@@ -121,6 +121,11 @@ struct DevHerdrSurface: View {
                 let link = PairingLink(target: URL(string: "https://here.local")!, e2e: false, code: "")
                 app.devSeedPairings(Pairing(id: "dev-here", link: link, pairedAt: .now, name: "Mac mini"))
             }
+            // ALMA_DEV_HERDR_HIDDEN=ship,…: those Features to Show are off.
+            if let hidden = env["ALMA_DEV_HERDR_HIDDEN"] {
+                let ids = hidden.split(separator: ",").map { JSONValue.string(String($0)) }
+                app.devSeedSettings(.object(["general": .object(["hiddenFeatures": .array(ids)])]))
+            }
             if ["open", "many"].contains(env["ALMA_DEV_HERDR_ARCHIVED"] ?? "") { path = [AgentRoute.archived] }
             // ALMA_DEV_HERDR_ROUTE=<route>: that page open, e.g. herdr-ws:w1 (one space's chats).
             if let route = env["ALMA_DEV_HERDR_ROUTE"] { path = [route] }

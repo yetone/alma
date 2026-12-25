@@ -1771,7 +1771,7 @@ private struct AgentChatView: View {
                         .transition(.floatUp)
                     }
                     AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
-                                  replies: replies, ships: ships,
+                                  replies: replies, ships: ships && app.settings.shows(.ship),
                                   focusRequest: composerFocus, restoredPrompt: restoredPrompt, quotes: $quotes, fileReference: $fileQuote,
                                   rewindable: rewindable, rewound: rewound,
                                   editing: $editing, resendFailure: resendFailure,

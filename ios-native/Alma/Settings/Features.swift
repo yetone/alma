@@ -9,6 +9,8 @@ import SwiftUI
 enum Feature: String, CaseIterable, Identifiable {
     case bots, boards, legion
     case goals, scheduledSend, promptOptimize
+    /// Ship and its menu over an agent chat's composer; the desktop has none.
+    case ship
     case git, terminal, browser, outputs, simulator
 
     var id: String { rawValue }
@@ -16,7 +18,7 @@ enum Feature: String, CaseIterable, Identifiable {
     static var groups: [(title: LocalizedStringKey, items: [Feature])] {
         [
             ("Lists", [.bots, .boards, .legion]),
-            ("Chat", [.goals, .scheduledSend, .promptOptimize]),
+            ("Chat", [.goals, .scheduledSend, .promptOptimize, .ship]),
             ("Tools", [.git, .terminal, .browser, .outputs, .simulator]),
         ]
     }
@@ -29,6 +31,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .goals: String(localized: "Goals & Loops")
         case .scheduledSend: String(localized: "Schedule a Send")
         case .promptOptimize: String(localized: "Optimize prompt")
+        case .ship: String(localized: "Ship")
         case .git: String(localized: "Changes & Git")
         case .terminal: String(localized: "Terminal")
         case .browser: String(localized: "Browser")
