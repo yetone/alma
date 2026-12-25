@@ -50,6 +50,16 @@ final class AppModel {
     private(set) var pendingQuestions: [PendingQuestion] = []
     /// Tool calls (a Bash command, say) waiting on the user's OK, newest last.
     private(set) var pendingApprovals: [PendingApproval] = []
+    /// One refresh of each pending list in flight at a time: a trigger that
+    /// lands meanwhile asks for one more round, and the `show` / `resolved`
+    /// frames that arrive meanwhile are kept to replay over the fetched
+    /// list (see refreshPendingApprovals / refreshPendingQuestions).
+    @ObservationIgnored private var refreshingQuestions = false
+    @ObservationIgnored private var questionsRefreshAgain = false
+    @ObservationIgnored private var questionEventsDuringRefresh: [HandoffEvent] = []
+    @ObservationIgnored private var refreshingApprovals = false
+    @ObservationIgnored private var approvalsRefreshAgain = false
+    @ObservationIgnored private var approvalEventsDuringRefresh: [HandoffEvent] = []
     private(set) var status: ConnectionStatus = .unpaired
     /// The other paired computers: online or not, as the relay last said,
     /// for the device menus and Settings → Your Devices (Discord: jjb).
@@ -778,6 +788,13 @@ final class AppModel {
             for m in self.openThreadModels() where m.needsLoad || m.isGenerating { m.load() }
             self.refreshContextUsage()
         }
+        // What the Mac waits on may have changed while the phone was locked;
+        // a link that stayed up across the resume sends no `connected` frame,
+        // so the socket alone would never say so.
+        Task { [weak self] in
+            await self?.refreshPendingApprovals()
+            await self?.refreshPendingQuestions()
+        }
     }
 
     /// The composer's ring asks again for every chat that shows one: its
@@ -824,6 +841,10 @@ final class AppModel {
             guard let self, self.backend === backend else { return }
             await self.bootstrap()
             for m in self.openThreadModels() where m.needsLoad || m.isGenerating { m.load() }
+        }
+        Task { [weak self] in
+            await self?.refreshPendingApprovals()
+            await self?.refreshPendingQuestions()
         }
     }
 
@@ -2216,6 +2237,14 @@ final class AppModel {
         requestedPush = push
         requestedThreadId = threadId
         landOnAnswerThreadId = threadId
+        // A notification tap (or any way into a chat) pulls what the Mac is
+        // waiting on now: the approval card may have been raised while the
+        // link was reset or the phone locked, and its socket `show` frame is
+        // then long gone.
+        Task { [weak self] in
+            await self?.refreshPendingApprovals()
+            await self?.refreshPendingQuestions()
+        }
     }
 
     /// A tapped herdr alert: its chat opens, unless herdr has closed it
@@ -2291,16 +2320,64 @@ final class AppModel {
         case .connected:
             Task { await refreshPendingQuestions() }
         case .show(let json):
+            if refreshingQuestions { questionEventsDuringRefresh.append(e) }
             guard let q = PendingQuestion(json) else { return }
             if let i = pendingQuestions.firstIndex(where: { $0.requestId == q.requestId }) { pendingQuestions[i] = q } else { pendingQuestions.append(q) }
         case .resolved(let rid):
+            if refreshingQuestions { questionEventsDuringRefresh.append(e) }
             pendingQuestions.removeAll { $0.requestId == rid }
         }
     }
 
+    private func applyQuestionEvent(_ e: HandoffEvent, to list: inout [PendingQuestion]) {
+        switch e {
+        case .show(let json):
+            guard let q = PendingQuestion(json) else { return }
+            if let i = list.firstIndex(where: { $0.requestId == q.requestId }) { list[i] = q } else { list.append(q) }
+        case .resolved(let rid):
+            list.removeAll { $0.requestId == rid }
+        case .connected:
+            break
+        }
+    }
+
+    /// Pulls the questions the Mac waits on now. A link that was just reset
+    /// can fail the GET, so it is tried a few times; a trigger landing while
+    /// a round is in flight queues another round; and events that arrived
+    /// meanwhile are replayed over the fetched list, so an older answer can
+    /// neither wipe a card just shown nor revive one just answered.
     private func refreshPendingQuestions() async {
-        guard let api else { return }
-        if let list = try? await api.pendingQuestions() { pendingQuestions = list }
+        if refreshingQuestions {
+            questionsRefreshAgain = true
+            return
+        }
+        refreshingQuestions = true
+        defer { refreshingQuestions = false }
+        repeat {
+            questionsRefreshAgain = false
+            questionEventsDuringRefresh = []
+            var list: [PendingQuestion]?
+            var asked: AlmaAPI?
+            for attempt in 0..<3 {
+                if attempt > 0 {
+                    try? await Task.sleep(for: .milliseconds(attempt == 1 ? 500 : 1500))
+                }
+                guard !Task.isCancelled, let api = self.api else { break }
+                asked = api
+                if let got = try? await api.pendingQuestions(), self.api === api {
+                    list = got
+                    break
+                }
+            }
+            if let list, let asked, self.api === asked {
+                var next = list
+                let events = questionEventsDuringRefresh
+                questionEventsDuringRefresh = []
+                for e in events { applyQuestionEvent(e, to: &next) }
+                pendingQuestions = next
+            }
+            if self.api == nil { return }
+        } while questionsRefreshAgain
     }
 
     /// Answer (or skip) a pending question. The row leaves the list at once;
@@ -2346,16 +2423,64 @@ final class AppModel {
         case .connected:
             Task { await refreshPendingApprovals() }
         case .show(let json):
+            if refreshingApprovals { approvalEventsDuringRefresh.append(e) }
             guard let a = PendingApproval(json) else { return }
             if let i = pendingApprovals.firstIndex(where: { $0.requestId == a.requestId }) { pendingApprovals[i] = a } else { pendingApprovals.append(a) }
         case .resolved(let rid):
+            if refreshingApprovals { approvalEventsDuringRefresh.append(e) }
             pendingApprovals.removeAll { $0.requestId == rid }
         }
     }
 
+    private func applyApprovalEvent(_ e: HandoffEvent, to list: inout [PendingApproval]) {
+        switch e {
+        case .show(let json):
+            guard let a = PendingApproval(json) else { return }
+            if let i = list.firstIndex(where: { $0.requestId == a.requestId }) { list[i] = a } else { list.append(a) }
+        case .resolved(let rid):
+            list.removeAll { $0.requestId == rid }
+        case .connected:
+            break
+        }
+    }
+
+    /// Pulls the approvals the Mac waits on now. A link that was just reset
+    /// can fail the GET, so it is tried a few times; a trigger landing while
+    /// a round is in flight queues another round; and events that arrived
+    /// meanwhile are replayed over the fetched list, so an older answer can
+    /// neither wipe a card just shown nor revive one just answered.
     private func refreshPendingApprovals() async {
-        guard let api else { return }
-        if let list = try? await api.pendingApprovals(), self.api === api { pendingApprovals = list }
+        if refreshingApprovals {
+            approvalsRefreshAgain = true
+            return
+        }
+        refreshingApprovals = true
+        defer { refreshingApprovals = false }
+        repeat {
+            approvalsRefreshAgain = false
+            approvalEventsDuringRefresh = []
+            var list: [PendingApproval]?
+            var asked: AlmaAPI?
+            for attempt in 0..<3 {
+                if attempt > 0 {
+                    try? await Task.sleep(for: .milliseconds(attempt == 1 ? 500 : 1500))
+                }
+                guard !Task.isCancelled, let api = self.api else { break }
+                asked = api
+                if let got = try? await api.pendingApprovals(), self.api === api {
+                    list = got
+                    break
+                }
+            }
+            if let list, let asked, self.api === asked {
+                var next = list
+                let events = approvalEventsDuringRefresh
+                approvalEventsDuringRefresh = []
+                for e in events { applyApprovalEvent(e, to: &next) }
+                pendingApprovals = next
+            }
+            if self.api == nil { return }
+        } while approvalsRefreshAgain
     }
 
     /// Allow or deny. The card leaves at once; the socket's `resolved` frame
@@ -2805,6 +2930,11 @@ extension AppModel {
         pendingApprovals = approvals
         pendingQuestions = questions
     }
+
+    /// Tests: deliver one handoff frame (a socket `show` / `resolved`) the
+    /// way the approval / question socket task would.
+    func devDeliverApproval(_ e: HandoffEvent) { handleApproval(e) }
+    func devDeliverQuestion(_ e: HandoffEvent) { handleQuestion(e) }
 
     func devSeedLeadChildren(_ ids: Set<String>) {
         leadChildIds = ids

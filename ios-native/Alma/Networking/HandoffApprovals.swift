@@ -35,9 +35,10 @@ struct PendingApproval: Sendable, Equatable, Identifiable {
 }
 
 extension AlmaAPI {
+    /// Throws when the Mac did not answer OK, so a refresh can tell a failed
+    /// read from "nothing is waiting" and keep the list it had.
     func pendingApprovals() async throws -> [PendingApproval] {
-        let r = try await backend.get("/api/handoff/tool-approvals")
-        guard r.isOK else { return [] }
+        let r = try check(await backend.get("/api/handoff/tool-approvals"))
         return (r.json?.array ?? []).compactMap(PendingApproval.init)
     }
 
