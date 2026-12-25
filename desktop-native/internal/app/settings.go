@@ -471,7 +471,8 @@ func setPath(m map[string]any, path string, v any) {
 // settingsDefaults are the renderer's defaults for settings a fresh
 // profile has not stored yet.
 var settingsDefaults = map[string]any{
-	"general.language":     "en",
+	// System: follow the system language until one is picked.
+	"general.language":     "",
 	"general.translateTo":  "auto",
 	"general.appIcon":      "default",
 	"general.windowsShell": "auto",

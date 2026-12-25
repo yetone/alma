@@ -75,7 +75,7 @@ func (a *App) ttsSections(c *ui.Context, p *theme.Palette) {
 		a.ttsRefresh(st)
 	}
 	lang := "en"
-	if strings.HasPrefix(s.str("general.language"), "zh") {
+	if i18n.Language() == "zh" {
 		lang = "zh"
 	}
 	// settings_speechprov.go: a cloud provider (with its key) reads aloud

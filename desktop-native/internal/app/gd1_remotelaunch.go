@@ -201,6 +201,10 @@ func gd1LanguageFromJSON(js string) string {
 		return ""
 	}
 	s, _ := data.General.Language.(string)
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "auto", "system":
+		return "" // follow the system locale, as the UI does
+	}
 	return s
 }
 

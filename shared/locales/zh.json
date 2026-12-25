@@ -1198,6 +1198,7 @@
             "herdrNewWorkspaces": "所选的没在运行时，用另一个"
         },
         "language": "语言",
+        "languageSystem": "跟随系统",
         "theme": "主题",
         "save": "保存",
         "cancel": "取消",

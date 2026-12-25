@@ -1305,6 +1305,7 @@
             "herdrNewWorkspaces": "選んだ方が動いていないときは、もう一方を使います"
         },
         "language": "言語",
+        "languageSystem": "システムに従う",
         "theme": "テーマ",
         "save": "保存",
         "cancel": "キャンセル",
