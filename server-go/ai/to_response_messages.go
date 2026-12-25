@@ -63,11 +63,15 @@ func toResponseMessages(content []StreamPart, tools *ToolSet) ([]ModelMessage, e
 				order[p.ToolCallID] = len(order)
 			}
 			input := p.Input
-			if p.Invalid && !isJSObject(input) {
-				input = jsjson.NewObject()
+			rawInput := p.RawInput
+			if p.Invalid {
+				rawInput = ""
+				if !isJSObject(input) {
+					input = jsjson.NewObject()
+				}
 			}
 			ac = append(ac, ModelPart{Type: "tool-call", ToolCallID: p.ToolCallID, ToolName: p.ToolName, Input: input,
-				ProviderExecuted: p.ProviderExecuted, ProviderOptions: p.ProviderMetadata})
+				RawInput: rawInput, ProviderExecuted: p.ProviderExecuted, ProviderOptions: p.ProviderMetadata})
 		case "tool-result", "tool-error":
 			out, mode := p.Output, "none"
 			if p.Type == "tool-error" {

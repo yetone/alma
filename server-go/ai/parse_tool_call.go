@@ -125,6 +125,9 @@ func doParseToolCall(tc provider.StreamPart, tools *ToolSet) (StreamPart, error)
 	p := StreamPart{Type: "tool-call", ToolCallID: tc.ToolCallID, ToolName: tc.ToolName, Input: value,
 		ProviderExecuted: tc.ProviderExecuted, ProviderMetadata: tc.ProviderMetadata, ToolMetadata: tool.Metadata,
 		Title: tool.Title}
+	if strings.TrimSpace(tc.Input) != "" {
+		p.RawInput = tc.Input
+	}
 	if tool.IsDynamic() {
 		p.Dynamic = provider.Bool(true)
 	}

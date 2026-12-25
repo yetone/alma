@@ -48,9 +48,12 @@ type ModelPart struct {
 	Filename  string
 	Kind      string
 
-	ToolCallID       string
-	ToolName         string
-	Input            any
+	ToolCallID string
+	ToolName   string
+	Input      any
+	// RawInput carries a parsed tool-call's original arguments JSON text for
+	// replaying function_call.arguments; execution uses Input. Not serialized.
+	RawInput         string `json:"-"`
 	ProviderExecuted *bool
 	Output           *provider.ToolResultOutput
 
