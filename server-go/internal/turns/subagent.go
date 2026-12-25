@@ -608,7 +608,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				compacted := false
 				if in.Compaction && globalStep > 0 {
 					gate := in.CompactGate.toCompactGate()
-					usage, stepTools := subagentStepUsage(oGlobal)
+					usage, stepTools, handoff := subagentStepUsage(oGlobal)
 					verifiedNow := false
 					suspendedNow := false
 					if compactThrash.verifyAfterCompaction {
@@ -621,7 +621,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 					calledCompact := false
 					if !suspendedNow && globalStep-lastCompaction >= minStepsBetweenCompactions {
 						allowed := true
-						if gate != nil && compactThrash.suspended {
+						if gate != nil && compactThrash.suspended && !handoff {
 							v, ok := gate.decideFull(usage, stepTools, oGlobal.Messages, in.CompactGate.Overhead)
 							allowed = compactThrash.allow(in.RunID, gate, globalStep, v.current, ok)
 						}
@@ -652,7 +652,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 				}
 				lastPreparedMsgs = append([]ai.ModelMessage(nil), stepMessages...)
 				lastPreparedStep = globalStep
-				lastStepUsage, lastStepTools = subagentStepUsage(oGlobal)
+				lastStepUsage, lastStepTools, _ = subagentStepUsage(oGlobal)
 				if msgs, ok := finalReportStep(globalStep, maxSteps, stepMessages); ok {
 					lastPreparedMsgs = append([]ai.ModelMessage(nil), msgs...)
 					return &ai.PrepareStepResult{ToolChoice: &ai.ToolChoice{Type: "none"}, Messages: msgs}, nil

@@ -960,6 +960,7 @@ import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
     estimateTotalContextTokens,
     isOverflow,
+    isToolHandoffUsage,
     gaugeOutputReserve,
     computeTotalContextTokens,
     estimateMessagesTokens,
@@ -32097,7 +32098,8 @@ ${memoryList}`;
         // Read images can overflow the very next step before
         // usage is reported again.
         const stepUsage = input.usage;
-        const tokenUsage: TokenUsage | undefined = stepUsage?.inputTokens
+        const handoff = isToolHandoffUsage(stepUsage, input.lastStepToolMessages);
+        const tokenUsage: TokenUsage | undefined = !handoff && stepUsage?.inputTokens
             ? {
                   inputTokens: stepUsage.inputTokens,
                   outputTokens: stepUsage.outputTokens || 0,
@@ -32212,7 +32214,9 @@ ${memoryList}`;
         // under-counts dense JSON), so the trigger tracks the wire.
         const lastStepToolTokens = estimateModelMessagesTokens(input.lastStepToolMessages, useWireSafeBinaryCompactionEstimate);
         const estimatedCurrentTokens = tokenUsage ? actualPreviousTokens + lastStepToolTokens + 50 : rawEstimate(input.messages!);
-        if (state.suspended && !tryReArmSuspended(estimatedCurrentTokens)) {
+        // A short local projection cannot confirm a drop in the parked context.
+        // Still check the full projection against the normal threshold below.
+        if (state.suspended && !handoff && !tryReArmSuspended(estimatedCurrentTokens)) {
             return none;
         }
         const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
