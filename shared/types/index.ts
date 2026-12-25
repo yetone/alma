@@ -247,6 +247,14 @@ export interface AppSettings {
     // Memory settings (for semantic memory/RAG)
     memory: {
         enabled: boolean; // Master toggle for memory features
+        source?: 'builtin' | 'mcp' | 'powercontext';
+        mcpServer?: string;
+        powerContext?: {
+            serverUrl?: string;
+            autoCapture?: boolean;
+            // Root workspace ID -> existing PowerContext Scope. "default" is only for non-project chats.
+            scopes?: Record<string, string>;
+        };
         autoSummarize: boolean; // Automatically summarize conversations and store memories
         autoRetrieve: boolean; // Automatically retrieve relevant memories before chat
         maxRetrievedMemories: number; // Maximum number of memories to inject (1-20)

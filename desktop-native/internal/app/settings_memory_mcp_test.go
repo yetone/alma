@@ -21,3 +21,19 @@ func TestMemMCPServers(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestMemoryPowerContextBindings(t *testing.T) {
+	var s settingsWindow
+	s.begin(map[string]any{"memory": map[string]any{"source": "powercontext", "powerContext": map[string]any{"scopes": map[string]any{"default": "personal", "a.1": "first"}}}})
+	if s.on("memory.powerContext.autoCapture") {
+		t.Fatal("automatic capture must be opt-in")
+	}
+	s.setPCScope("b", " second ")
+	s.setPCScope("a.1", "")
+	if !s.dirty() || s.pcScope("b") != "second" || s.pcScope("default") != "personal" || s.pcScope("a.1") != "" {
+		t.Fatalf("unexpected bindings: %v", s.raw(pcScopePath))
+	}
+	if scopes := s.raw(pcScopePath).(map[string]any); scopes["a.1"] != "" {
+		t.Fatal("unbinding must survive a deep merge")
+	}
+}

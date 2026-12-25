@@ -111,10 +111,12 @@ func linkedUserIDs(primary string) []string {
 }
 
 type retrieveRequest struct {
-	Message   string `json:"message"`
-	ThreadID  string `json:"threadId"`
-	UserID    string `json:"userId"`
-	ToolModel string `json:"toolModel"`
+	Message       string `json:"message"`
+	UserMessageID string `json:"userMessageId"`
+	RecallOnly    bool   `json:"recallOnly"`
+	ThreadID      string `json:"threadId"`
+	UserID        string `json:"userId"`
+	ToolModel     string `json:"toolModel"`
 }
 
 // Memory is one used memory: {id, content}.
@@ -169,7 +171,13 @@ func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress fu
 	} else if inc != nil && !ok {
 		return none, errDefer
 	}
-	if !jsonx.Truthy(memSetting(db, "enabled", true)) || !jsonx.Truthy(memSetting(db, "autoRetrieve", true)) {
+	if !jsonx.Truthy(memSetting(db, "enabled", true)) {
+		return none, nil
+	}
+	if memSetting(db, "source", "") == "powercontext" {
+		return retrievePowerContext(ctx, db, req, progress), nil
+	}
+	if !jsonx.Truthy(memSetting(db, "autoRetrieve", true)) {
 		return none, nil
 	}
 	if mcpMemorySource(db) {
