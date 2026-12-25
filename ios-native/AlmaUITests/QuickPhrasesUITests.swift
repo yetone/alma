@@ -53,8 +53,47 @@ final class QuickPhrasesUITests: XCTestCase {
         shot("phrases-sent")
     }
 
-    /// An agent's chat: the microphone is where Send would be held, so the
-    /// phrases are in the More menu.
+    /// An agent's chat: the microphone is where Send would be held, so a
+    /// button over the field takes the hold, the same slide picking the same
+    /// phrase, and a tap on it lists them.
+    func testAgentChatHoldSlidesToAPhrase() {
+        let app = agentChat()
+        let button = app.descendants(matching: .any).matching(identifier: "agentPhrases").firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 30), "the phrases button is over the field")
+        sleep(1)
+        shot("agent-phrases-button")
+        let start = button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.7, thenDragTo: start.withOffset(CGVector(dx: 14, dy: -70)))
+        let field = app.textViews.firstMatch
+        let until = Date().addingTimeInterval(10)
+        while !((field.value as? String) ?? "").contains("提交并推送"), Date() < until { usleep(200_000) }
+        XCTAssertTrue(((field.value as? String) ?? "").contains("提交并推送"), "the picked phrase fills the message")
+        XCTAssertFalse(button.exists, "the button makes way for the words")
+    }
+
+    func testAgentChatTapListsThePhrases() {
+        let app = agentChat(["-composer.quickPhrases.sends", "YES"])
+        let button = app.descendants(matching: .any).matching(identifier: "agentPhrases").firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 30))
+        sleep(1)
+        button.tap()
+        let phrase = app.buttons["提交并推送"].firstMatch
+        XCTAssertTrue(phrase.waitForExistence(timeout: 10), "a tap lists the phrases")
+        sleep(1)
+        shot("agent-phrases-list")
+        phrase.tap()
+        XCTAssertTrue(app.staticTexts["提交并推送"].firstMatch.waitForExistence(timeout: 15), "the picked phrase was sent")
+    }
+
+    func testAgentArcShot() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["DESIGN_SHOTS_DIR"] == nil, "no DESIGN_SHOTS_DIR")
+        let app = agentChat([], ["ALMA_DEV_PHRASES_OPEN": "2"])
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "agentPhrases").firstMatch.waitForExistence(timeout: 30))
+        sleep(2)
+        shot("agent-phrases-arc")
+    }
+
+    /// They are in the More menu too, for while the agent works.
     func testAgentChatOffersPhrasesInTheMoreMenu() {
         let app = agentChat()
         pickFromMenu(app)
@@ -73,11 +112,11 @@ final class QuickPhrasesUITests: XCTestCase {
         shot("agent-phrases-sent")
     }
 
-    private func agentChat(_ arguments: [String] = []) -> XCUIApplication {
+    private func agentChat(_ arguments: [String] = [], _ extra: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + arguments
         app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_ECHO": "1",
-                                 "ALMA_DEV_NO_SAFE_MODE": "1"]
+                                 "ALMA_DEV_NO_SAFE_MODE": "1"].merging(extra) { $1 }
         app.launch()
         return app
     }
