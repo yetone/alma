@@ -8121,6 +8121,11 @@
     },
     "bots": {
         "responding": "{{name}} が応答中…",
+        "thinking": "{{name}} が思考中",
+        "thinkingTwo": "{{a}} と {{b}} が思考中",
+        "thinkingMore": "{{a}} ほか {{n}} 名が思考中",
+        "typingThinking": "思考中…",
+        "typingA11y": "ボットが返信中",
         "errOpenDM": "ボット DM を開けませんでした：{{error}}",
         "newChat": {
             "command": "このボットと新しいチャットを始めます。今のチャットはアーカイブされます",

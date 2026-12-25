@@ -38,6 +38,33 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 	})
 }
 
+// botActiveThinkers returns who is currently thinking in ts while it is
+// generating: in a room, every active thinker from room state; in a DM, the
+// speaking botAuthor from thread_generating, falling back to the DM's own
+// BotProfile (so default-bot DMs, whose server thread_generating omits
+// botAuthor, still show thinking feedback).
+func (a *App) botActiveThinkers(ts *threadState) []api.BotAuthorMeta {
+	if ts == nil || !a.generating[ts.id] {
+		return nil
+	}
+	if room := a.botRoomFor(ts.id); room != nil {
+		var who []api.BotAuthorMeta
+		for _, id := range a.botRoomThinking(room) {
+			if ba, ok := a.botCapsuleAuthor(room, id); ok {
+				who = append(who, ba)
+			}
+		}
+		return who
+	}
+	if ba := a.bots.speaking[ts.id]; ba != nil && ba.Name != "" {
+		return []api.BotAuthorMeta{*ba}
+	}
+	if dm := a.botDMFor(ts.id); dm != nil {
+		return []api.BotAuthorMeta{botAuthorMetaOf(dm)}
+	}
+	return nil
+}
+
 // botTypingBanner is the speaking capsule above the composer, in a bot room
 // and in a bot DM alike: the speaker's avatar, who is thinking, the turn's
 // elapsed time and the working spinner, in one pill. It is the turn's only
@@ -47,19 +74,7 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 // a group chat says who is typing: "A is thinking", "A and B are thinking",
 // "A and 3 more are thinking", with up to three avatars stacked.
 func (a *App) botTypingBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
-	if ts == nil || !a.generating[ts.id] {
-		return
-	}
-	var who []api.BotAuthorMeta
-	if room := a.botRoomFor(ts.id); room != nil {
-		for _, id := range a.botRoomThinking(room) {
-			if ba, ok := a.botCapsuleAuthor(room, id); ok {
-				who = append(who, ba)
-			}
-		}
-	} else if ba := a.bots.speaking[ts.id]; ba != nil && ba.Name != "" {
-		who = []api.BotAuthorMeta{*ba}
-	}
+	who := a.botActiveThinkers(ts)
 	if len(who) == 0 {
 		return
 	}

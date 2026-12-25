@@ -8260,6 +8260,11 @@
     },
     "bots": {
         "responding": "{{name}} отвечает…",
+        "thinking": "{{name}} думает",
+        "thinkingTwo": "{{a}} и {{b}} думают",
+        "thinkingMore": "{{a}} и ещё {{n}} думают",
+        "typingThinking": "Думает…",
+        "typingA11y": "Бот отвечает",
         "errOpenDM": "Не удалось открыть личный чат с ботом: {{error}}",
         "newChat": {
             "command": "Начать с этим ботом новую беседу; текущая уйдёт в архив",

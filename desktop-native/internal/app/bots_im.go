@@ -304,10 +304,110 @@ func (a *App) botIMBrowserGuide(c *ui.Context, p *theme.Palette, ts *threadState
 	a.browserGuide(c, p, ts, msgs, a.generating[ts.id], 0, botIMPadX+er, 9.75, botIMPadX+el)
 }
 
+// botIMTypingWho returns the bots that should be shown in a trailing typing
+// bubble at the end of the IM stream. It is driven only by real generating
+// state: in a DM, it disappears as soon as the active assistant reply starts
+// streaming visible content (text, file or voice); in a room, replies land
+// whole after the lane commits, so it stays visible while any member thinks.
+func (a *App) botIMTypingWho(ts *threadState, msgs []api.Message) []api.BotAuthorMeta {
+	who := a.botActiveThinkers(ts)
+	if len(who) == 0 {
+		return nil
+	}
+	if a.botRoomFor(ts.id) == nil && len(msgs) > 0 {
+		last := &msgs[len(msgs)-1]
+		if last.Role() == "assistant" && botIMHasBubble(last) {
+			return nil
+		}
+	}
+	return who
+}
+
+type botTypingDotKey struct {
+	thread string
+	dot    int
+}
+
+// botTypingDotAlpha is one dot's staggered breath: 1.2s cycle, opacity only
+// (0.3 → 1.0 → 0.3) shifted by 200ms per dot.
+func botTypingDotAlpha(dot int, ease ui.Easing) func(time.Duration) float32 {
+	const (
+		period = 1200 * time.Millisecond
+		shift  = 200 * time.Millisecond
+	)
+	offset := time.Duration(dot) * shift
+	return func(ran time.Duration) float32 {
+		t := float32((ran+period-offset)%period) / float32(period)
+		if t < .5 {
+			return .3 + .7*ease(t*2)
+		}
+		return 1 - .7*ease((t-.5)*2)
+	}
+}
+
+// botIMTypingDots draws the three breathing dots inside a typing bubble; under
+// Reduce Motion (or retro/still test mode) they stay static.
+func botIMTypingDots(c *ui.Context, p *theme.Palette, threadID string) {
+	still := c.Preferences().ReduceMotion || cvIndPulseStill || w3On()
+	ui.Row(c.Key("im-typing-dots")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+		for i := range 3 {
+			d := ui.Box(c.Key("dot-"+strconv.Itoa(i))).Size(5, 5).Radius(2.5).Background(p.MutedForeground)
+			if still {
+				d.Opacity(.55)
+				continue
+			}
+			d1PaintPulse(c, d, botTypingDotKey{thread: threadID, dot: i},
+				botTypingDotAlpha(i, ui.CubicBezier(.4, 0, .6, 1)))
+		}
+	})
+}
+
+// botIMTypingRow renders the trailing typing bubble at the end of the IM
+// stream: bot-side alignment, same 24px avatar in rooms, same bubble radius,
+// three staggered breathing dots, and the current stage label (thinking or
+// live tool step).
+func (a *App) botIMTypingRow(c *ui.Context, p *theme.Palette, ts *threadState, who []api.BotAuthorMeta, hasPrev bool) {
+	dm := a.botRoomFor(ts.id) == nil
+	var gap float32
+	if hasPrev {
+		gap = botIMGroupGap
+	}
+	label := i18n.T("bots.typingThinking", "Thinking…")
+	if len(who) > 1 {
+		label = botThinkingLine(who)
+	} else if step := a.botTypingStep(ts); step != "" {
+		label = step
+	}
+	a11y := i18n.T("bots.typingA11y", "Bot is replying")
+	row := ui.Row(c.Key("im-typing-row")).Margin(gap, 0, 0, 0).Gap(botIMAvatarGap).AlignItems(ui.Start).Label(a11y)
+	row.Children(func() {
+		if !dm {
+			slot := ui.Box(c.Key("im-typing-av")).Width(botIMAvatar).Shrink(0)
+			slot.Children(func() {
+				botCapsuleFace(c.Key("av"), p, who[0], botIMAvatar)
+			})
+		}
+		rad := [4]float32{botIMBubbleR, botIMBubbleR, botIMBubbleR, botIMTailR}
+		bubble := ui.Row(c.Key("im-typing-bubble")).Padding(8, 12).Gap(8).AlignItems(ui.Center).
+			Radius(rad[0], rad[1], rad[2], rad[3]).Background(p.Card).Border(1, p.Border.Alpha(.5)).
+			MaxWidthPercent(botIMMaxPct)
+		bubble.Children(func() {
+			botIMTypingDots(c, p, ts.id)
+			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).
+				MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Unselectable()
+		})
+	})
+}
+
 // botIMList is the stream itself: a list of bubbles that follows the end as
 // a chat does.
 func (a *App) botIMList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message) {
 	rows := a.botIMRows(ts, msgs)
+	typing := a.botIMTypingWho(ts, msgs)
+	count := len(rows)
+	if len(typing) > 0 {
+		count++
+	}
 	ls := a.botIMListState(ts.id)
 	if ls.AtEnd() && ts.unseenBelow > 0 {
 		ts.unseenBelow = 0
@@ -317,15 +417,19 @@ func (a *App) botIMList(c *ui.Context, p *theme.Palette, ts *threadState, msgs [
 		if i >= 0 && i < len(rows) {
 			return rows[i].msg.ID
 		}
-		return i
+		return "im-typing"
 	}
 	// The list's width from the last frame caps an image at the bubble's 72%
 	// (chatList keeps its rows' width the same way).
 	el, er := a.botIMExtra(ts.id)
 	avail := a.bots.imW[ts.id] - el - er
-	list := ui.List(c, ls, len(rows), func(i int) {
-		r := &rows[i]
-		a.botIMRowView(c, p, ts, r, avail)
+	list := ui.List(c, ls, count, func(i int) {
+		if i < len(rows) {
+			r := &rows[i]
+			a.botIMRowView(c, p, ts, r, avail)
+			return
+		}
+		a.botIMTypingRow(c, p, ts, typing, len(rows) > 0)
 	})
 	if w := list.Bounds().W; w > 0 {
 		a.botsEnsureMaps()

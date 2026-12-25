@@ -8197,6 +8197,8 @@
         "thinking": "{{name}} is thinking",
         "thinkingTwo": "{{a}} and {{b}} are thinking",
         "thinkingMore": "{{a}} and {{n}} more are thinking",
+        "typingThinking": "Thinking…",
+        "typingA11y": "Bot is replying",
         "errOpenDM": "Couldn't open bot DM: {{error}}",
         "newChat": {
             "command": "Start over with this bot in a new chat; this one is archived",
