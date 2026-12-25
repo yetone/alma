@@ -356,6 +356,33 @@ describe('Windows behind its lock screen (screen-live)', () => {
         expect(h.state.locked).toBe(false);
     });
 
+    it('with "Lock the computer when the phone leaves" on, the computer the phone did not unlock is locked when the phone leaves', async () => {
+        h.state.service = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, { lockWhenPhoneLeaves: () => true });
+        await ms(1000);
+        expect(h.state.locked).toBe(false);
+
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await ms(3000);
+        expect(h.state.relocks).toBe(1);
+        expect(h.state.locked).toBe(true);
+    });
+
+    it('with "Lock the computer when the phone leaves" off, the computer the phone did not unlock stays unlocked', async () => {
+        h.state.service = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, { lockWhenPhoneLeaves: () => false });
+        await ms(1000);
+
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await ms(35_000);
+        expect(h.state.relocks).toBe(0);
+        expect(h.state.locked).toBe(false);
+    });
+
     it('three wrong passwords pause unlocking for a minute', async () => {
         h.state.service = true;
         h.state.locked = true;

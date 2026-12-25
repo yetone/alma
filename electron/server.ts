@@ -116,7 +116,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { attachIabLiveSocket } from './iab-live';
 import { attachScreenLiveSocket, screenLiveDiagnostics } from './screen-live';
 import { parseFitParam } from './screen-phone-display';
-import { relockWhenPhoneLeavesIn } from './screen-relock';
+import { lockWhenPhoneLeavesIn, relockWhenPhoneLeavesIn } from './screen-relock';
 import { attachChromeLiveSocket } from './chrome-live';
 import { SIMULATOR_ID } from './simulator-driver';
 import { attachSimulatorLiveSocket, bootAnySimulator, listAllSimulators, shutdownAnySimulator } from './simulator-live';
@@ -24731,6 +24731,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                     bin: url.searchParams.get('bin') === '1',
                     // Settings → Remote Access → "Lock the computer again when the phone leaves".
                     relockWhenPhoneLeaves: () => relockWhenPhoneLeavesIn(databaseService.getSettings()?.settingsData),
+                    // Settings → Remote Access → "Lock the computer when the phone leaves".
+                    lockWhenPhoneLeaves: () => lockWhenPhoneLeavesIn(databaseService.getSettings()?.settingsData),
                 });
             } else if (path === '/ws/chrome') {
                 // Remote Browser: one tab of this computer's Chrome, through the Chrome Relay extension.

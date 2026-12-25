@@ -115,6 +115,10 @@ type Options struct {
 	Ack, Bin  bool
 	// RelockWhenPhoneLeaves reads Settings → Remote Access; nil: locked again.
 	RelockWhenPhoneLeaves func() (bool, error)
+	// LockWhenPhoneLeaves reads Settings → Remote Access's "Lock the
+	// computer when the phone leaves": the computer is locked when the
+	// phone's session ends even if the phone did not unlock it; nil: off.
+	LockWhenPhoneLeaves func() (bool, error)
 	// IceServers are the TURN servers for the video (nil or none: STUN only).
 	IceServers func(ctx context.Context) ([]any, error)
 }

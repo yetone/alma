@@ -87,6 +87,30 @@ func TestG201e2Relock(t *testing.T) {
 	}
 }
 
+func TestG201e2LockWhenPhoneLeaves(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{}`: false, `{"screen":null}`: false, `{"screen":{}}`: false,
+		`{"screen":{"lockWhenPhoneLeaves":1}}`:     false,
+		`{"screen":{"lockWhenPhoneLeaves":true}}`:  true,
+		`{"screen":{"lockWhenPhoneLeaves":false}}`: false,
+	} {
+		v, err := jsonx.Parse([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, _ := jsonx.AsObject(v)
+		if got := lockWhenPhoneLeavesIn(o); got != want {
+			t.Fatalf("%s: %v", in, got)
+		}
+	}
+	if lockWhenPhoneLeavesIn(nil) {
+		t.Fatal("nil")
+	}
+	if v, err := (&Server{}).lockWhenPhoneLeaves(); v || err != nil {
+		t.Fatal(v, err)
+	}
+}
+
 type pingHelper struct {
 	reply any
 	err   error

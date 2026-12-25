@@ -144,6 +144,13 @@ export interface ScreenLiveOptions {
      * Absent: locked again.
      */
     relockWhenPhoneLeaves?: () => boolean;
+    /**
+     * Settings → Remote Access → "Lock the computer when the phone leaves"
+     * (screen-relock.ts), read when the lock is due: the computer is locked
+     * when the phone's session ends even if the phone did not unlock it.
+     * Absent: off.
+     */
+    lockWhenPhoneLeaves?: () => boolean;
 }
 
 /** How long a socket opened with `?fit=` waits for the phone's display before showing the Mac's own meanwhile. */
@@ -2668,6 +2675,9 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
         const relock = unlockedByPhone || relockOwed;
         relockOwed = relock && liveSockets > 0;
         if (relock && liveSockets === 0) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS, options.relockWhenPhoneLeaves);
+        // "Lock the computer when the phone leaves" (screen-relock.ts): the
+        // owner wants it locked when the session ends, phone-unlocked or not.
+        else if (liveSockets === 0 && options.lockWhenPhoneLeaves) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS, options.lockWhenPhoneLeaves);
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');

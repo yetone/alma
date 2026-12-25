@@ -673,6 +673,42 @@ func TestG201bRelockSettings(t *testing.T) {
 	}
 }
 
+// TestG201bLockWhenPhoneLeaves: with "Lock the computer when the phone
+// leaves" on, the computer is locked when the phone's session ends even
+// though the phone did not unlock it; off (nil or false) leaves it alone.
+func TestG201bLockWhenPhoneLeaves(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		when     func() (bool, error)
+		wantLock bool
+	}{
+		{"off", nil, false},
+		{"on", func() (bool, error) { return true, nil }, true},
+		{"off explicitly", func() (bool, error) { return false, nil }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, nil)
+			r.helper.answer = func(lane, cmd string, args *jsonx.Object) (any, error) {
+				if cmd == "session_state" {
+					return obj("locked", false), nil
+				}
+				return obj("ok", true), nil
+			}
+			s := r.hub.Open(r.conn, Options{LockWhenPhoneLeaves: tc.when})
+			s.Close()
+			r.clock.advance(relockGrace)
+			if tc.wantLock {
+				settle(t, "locked", func() bool { return len(r.helper.of("lock_screen")) == 1 })
+			} else {
+				time.Sleep(20 * time.Millisecond)
+				if len(r.helper.of("lock_screen")) != 0 {
+					t.Fatal("locked")
+				}
+			}
+		})
+	}
+}
+
 func TestG201bNoHelperAndDisplayMode(t *testing.T) {
 	r := newRig(t, nil)
 	r.hub.d.HelperAvailable = func() bool { return false }

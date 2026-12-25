@@ -2229,6 +2229,7 @@
             "unlockDescription": "See this computer's lock screen and administrator prompts on your phone, and unlock it from there.",
             "unlockUpdate": "Update",
             "relockTitle": "Lock the computer again when the phone leaves",
+            "lockWhenPhoneLeavesTitle": "Lock the computer when the phone leaves",
             "keepAwakeTitle": "Keep this computer awake for the phone",
             "unlockMissing": "This copy of Alma has no alma-screen.exe. Reinstall Alma from alma.now.",
             "windowsFirewallStillBlocked": "The rule was added, but Windows still blocks the port. Check other firewall software.",

@@ -706,6 +706,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			ui.Column(c).Padding(sgPadY(), sgCardPadX).Gap(sgStackY).Children(func() {
 				a.n1DeviceNameField(c, p, status.AutoDeviceName) // n1: 62685f9c
 				a.screenRelockRow(c, p)                          // screen_relock_setting.go
+				a.screenLockWhenPhoneLeavesRow(c, p)             // screen_relock_setting.go
 				a.keepAwakeForPhonesRow(c, p)                    // ux22_awake.go
 				a.mrTailnetAddrField(c, p)                       // mr_tailnet_addr.go
 				relayServer()

@@ -263,6 +263,14 @@ func (s *Session) endLocked(gone bool) {
 			delay = relockLeave
 		}
 		h.scheduleRelock(delay, s.opts.RelockWhenPhoneLeaves)
+	} else if lastSocket && s.opts.LockWhenPhoneLeaves != nil {
+		// "Lock the computer when the phone leaves": the owner wants it
+		// locked when the session ends, phone-unlocked or not.
+		delay := relockGrace
+		if s.leaving {
+			delay = relockLeave
+		}
+		h.scheduleRelock(delay, s.opts.LockWhenPhoneLeaves)
 	}
 	if own := s.own; own != nil {
 		go ownClose(own)

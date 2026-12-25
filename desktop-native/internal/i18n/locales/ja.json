@@ -2189,6 +2189,7 @@
             "unlockDescription": "このコンピュータのロック画面と管理者の確認をスマホに表示し、スマホからロックを解除できます。",
             "unlockUpdate": "更新",
             "relockTitle": "スマホの接続が切れたらコンピューターを再びロック",
+            "lockWhenPhoneLeavesTitle": "スマホの接続が切れたらコンピューターをロック",
             "keepAwakeTitle": "スマホからいつでも接続できるようスリープさせない",
             "unlockMissing": "この Alma には alma-screen.exe がありません。alma.now から Alma を再インストールしてください。",
             "windowsFirewallStillBlocked": "ルールは追加されましたが、まだポートがブロックされています。他のファイアウォールソフトを確認してください。",
