@@ -157,6 +157,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				shells := []selOpt{
 					{"auto", T("settings.windowsShell.auto", "Auto")},
 					{"gitbash", T("settings.windowsShell.gitbash", "Git Bash")},
+					{"niubash", T("settings.windowsShell.niubash", "Niubash")},
 					{"powershell", T("settings.windowsShell.powershell", "PowerShell")},
 				}
 				a2Mark(c, p, "settings-general-windows-shell", sRow(c.Key("windows-shell"), p, T("settings.windowsShell.title", "Shell"),

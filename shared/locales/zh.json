@@ -3130,9 +3130,10 @@
         },
         "windowsShell": {
             "title": "Windows Shell",
-            "description": "Bash 工具执行命令所用的 shell。Auto 优先使用已安装的 Git Bash，否则回退 PowerShell。PowerShell 会优先使用已安装的 PowerShell 7（pwsh），否则使用系统自带的 Windows PowerShell 5.1。",
-            "auto": "自动（优先 Git Bash）",
+            "description": "Bash 工具执行命令所用的 shell。Auto 优先使用已安装的 Git Bash，其次 niubash，否则回退 PowerShell。PowerShell 会优先使用已安装的 PowerShell 7（pwsh），否则使用系统自带的 Windows PowerShell 5.1。",
+            "auto": "自动（优先 Git Bash，其次 Niubash）",
             "gitbash": "Git Bash",
+            "niubash": "Niubash",
             "powershell": "PowerShell（已安装则用 7）"
         },
         "trayIconStyle": {
