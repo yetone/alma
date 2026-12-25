@@ -43,6 +43,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/embeddings"
@@ -277,27 +278,81 @@ func goalTranscriptLine(m *jsonx.Object) (role, text string, ok bool) {
 			if !isObj {
 				continue // part?.type of a primitive is undefined
 			}
-			if t := po.Val("type"); t != "text" && t != "tool-result" {
-				continue
-			}
-			if s, isStr := po.Val("text").(string); isStr {
-				texts = append(texts, s)
-				continue
-			}
-			out := po.Val("output")
-			if out == nil {
-				out = ""
-			}
-			cut, ok := cutUnits(jsonx.MarshalString(out), 500)
+			text, shown, ok := goalPartText(po)
 			if !ok {
 				return "", "", false
 			}
-			texts = append(texts, cut)
+			if shown {
+				texts = append(texts, text)
+			}
 		}
 	default:
-		return "", "", false // .filter of a non-array
+		return "", "", false // parts that is not an array
 	}
 	return role, strings.Join(texts, "\n"), true
+}
+
+// goalPartText is one part's line in goalMessageText (electron/goal.ts):
+// text, or a finished tool call with what it ran and what came back;
+// shown=false for a part the evaluator does not read.
+func goalPartText(po *jsonx.Object) (text string, shown, ok bool) {
+	typ, _ := po.Val("type").(string)
+	orEmpty := func(v any) any {
+		if v == nil {
+			return ""
+		}
+		return v
+	}
+	if typ == "text" || typ == "tool-result" {
+		if s, isStr := po.Val("text").(string); isStr {
+			return s, true, true
+		}
+		cut, ok := cutUnits(jsonx.MarshalString(orEmpty(po.Val("output"))), 500)
+		return cut, true, ok
+	}
+	if typ != "dynamic-tool" && !strings.HasPrefix(typ, "tool-") {
+		return "", false, true
+	}
+	state := po.Val("state")
+	if state != "output-available" && state != "output-error" {
+		return "", false, true
+	}
+	name := strings.TrimPrefix(typ, "tool-")
+	if typ == "dynamic-tool" {
+		name = "tool"
+		if s, isStr := po.Val("toolName").(string); isStr {
+			name = s
+		}
+	}
+	input := ""
+	if in := po.Val("input"); in != nil {
+		input = " " + clipEnds(jsonx.MarshalString(in), 200, 100)
+	}
+	verb, result := "returned", ""
+	if state == "output-error" {
+		verb = "failed"
+		result, _ = po.Val("errorText").(string)
+	} else {
+		result = jsonx.MarshalString(orEmpty(po.Val("output")))
+	}
+	return "[" + name + input + "] " + verb + ": " + clipEnds(result, 150, 350), true, true
+}
+
+// clipEnds is electron/goal.ts clipEnds: s's first head and last tail UTF-16
+// units when it is longer than both, never half a surrogate pair.
+func clipEnds(s string, head, tail int) string {
+	u := utf16.Encode([]rune(s))
+	if len(u) <= head+tail {
+		return s
+	}
+	start, end := u[:head], u[len(u)-tail:]
+	if n := len(start); n > 0 && start[n-1] >= 0xD800 && start[n-1] < 0xDC00 {
+		start = start[:n-1]
+	}
+	if len(end) > 0 && end[0] >= 0xDC00 && end[0] < 0xE000 {
+		end = end[1:]
+	}
+	return string(utf16.Decode(start)) + "…" + string(utf16.Decode(end))
 }
 
 // goalTranscript is buildTranscript(lines, 12_000).

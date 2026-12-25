@@ -550,6 +550,7 @@ import {
     buildTranscript,
     createGoal,
     decideAfterTurn,
+    goalMessageText,
     isGoalActive,
     isGoalRunning,
     parseVerdict,
@@ -25800,11 +25801,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         const transcript = buildTranscript(
             rows.slice(-12).map((m: any) => {
                 const msg = typeof m.message === 'string' ? JSON.parse(m.message) : m.message;
-                const text = (msg?.parts ?? [])
-                    .filter((part: any) => part?.type === 'text' || part?.type === 'tool-result')
-                    .map((part: any) => (typeof part.text === 'string' ? part.text : JSON.stringify(part.output ?? '').slice(0, 500)))
-                    .join('\n');
-                return { role: String(msg?.role ?? 'assistant'), text };
+                return { role: String(msg?.role ?? 'assistant'), text: goalMessageText(msg?.parts) };
             })
         );
 

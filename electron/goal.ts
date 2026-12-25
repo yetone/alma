@@ -233,6 +233,46 @@ export function applyDecision(goal: GoalState, decision: GoalDecision, tokensThi
     return next;
 }
 
+/** text's first `head` and last `tail` UTF-16 units when it is longer than both, never half a surrogate pair. */
+function clipEnds(text: string, head: number, tail: number): string {
+    if (text.length <= head + tail) return text;
+    const start = text.slice(0, head).replace(/[\uD800-\uDBFF]$/, '');
+    const end = text.slice(text.length - tail).replace(/^[\uDC00-\uDFFF]/, '');
+    return `${start}…${end}`;
+}
+
+/**
+ * A message as the evaluator reads it: its text, and each finished tool call
+ * with what it ran and what came back.
+ *
+ * A stored tool call's part is `tool-<Name>` (or `dynamic-tool`), never
+ * `tool-result`. Reading only the latter hid every tool output, so "npm test
+ * exits 0" was judged on the worker's word for it. An output keeps its two
+ * ends: the exit code and a test run's summary are at the end.
+ *
+ * Mirrored by server-go/internal/threadshttp/goal.go goalPartText; both run
+ * server-go/internal/threadshttp/testdata/goal_transcript_cases.json.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function goalMessageText(parts: any[] | null | undefined): string {
+    const out: string[] = [];
+    for (const part of parts ?? []) {
+        const type = part?.type;
+        if (type === 'text' || type === 'tool-result') {
+            out.push(typeof part.text === 'string' ? part.text : JSON.stringify(part.output ?? '').slice(0, 500));
+            continue;
+        }
+        if (typeof type !== 'string' || (type !== 'dynamic-tool' && !type.startsWith('tool-'))) continue;
+        const failed = part.state === 'output-error';
+        if (!failed && part.state !== 'output-available') continue;
+        const name = type === 'dynamic-tool' ? (typeof part.toolName === 'string' ? part.toolName : 'tool') : type.slice('tool-'.length);
+        const input = part.input == null ? '' : ` ${clipEnds(JSON.stringify(part.input), 200, 100)}`;
+        const result = failed ? (typeof part.errorText === 'string' ? part.errorText : '') : JSON.stringify(part.output ?? '');
+        out.push(`[${name}${input}] ${failed ? 'failed' : 'returned'}: ${clipEnds(result, 150, 350)}`);
+    }
+    return out.join('\n');
+}
+
 /**
  * The transcript the evaluator sees.
  *

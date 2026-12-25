@@ -7,6 +7,8 @@
  * isn't. Every ambiguous case below therefore resolves to "not met".
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
     applyDecision,
@@ -14,6 +16,7 @@ import {
     createGoal,
     decideAfterTurn,
     evalRetryDelayMs,
+    goalMessageText,
     isGoalActive,
     isGoalRunning,
     MAX_CONDITION_LENGTH,
@@ -178,6 +181,15 @@ describe('buildTranscript', () => {
         expect(out).not.toContain('omitted');
         expect(out).toContain('user: hi');
     });
+});
+
+describe('goalMessageText', () => {
+    const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '../server-go/internal/threadshttp/testdata/goal_transcript_cases.json'), 'utf8')) as Array<{
+        name: string;
+        parts: unknown[];
+        want: string;
+    }>;
+    for (const c of cases) it(c.name, () => expect(goalMessageText(c.parts)).toBe(c.want));
 });
 
 describe('pausing', () => {
