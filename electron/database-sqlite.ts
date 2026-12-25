@@ -4,6 +4,7 @@ import { windowActivePath, type ThreadWindowRequest } from './threadWindow';
 import { threadTurns, type ThreadTurn } from './threadTurns';
 import { dedupeDuplicateRepliesInDb, findRecentDuplicateNoticeInDb, type DedupeRepliesResult } from './dedupeReplies';
 import { normalizeEnabledModelIds } from './enabledModelIds';
+import { normalizeProviderCustomHeaders } from './providerCustomHeaders';
 import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
@@ -7377,6 +7378,9 @@ export class DatabaseService {
         const updateData: Partial<NewProvider> = {
             ...updates,
             ...(updates.models !== undefined ? { models: normalizeEnabledModelIds(updates.models) } : {}),
+            ...(updates.customHeaders !== undefined
+                ? { customHeaders: normalizeProviderCustomHeaders(updates.customHeaders) }
+                : {}),
             updatedAt: now,
         };
 
