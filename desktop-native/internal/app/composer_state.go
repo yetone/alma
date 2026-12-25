@@ -20,8 +20,8 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 )
 
-// cmpAuto is AUTO_TOOL_SELECTION / AUTO_SKILL_SELECTION.
 const cmpAuto = "__auto__"
+const cmpSkillAuto = "__auto_skill__"
 
 // cmpState is everything the composer keeps between frames. Selections
 // are keyed by thread id, "" being the new-chat composer on home, as
@@ -494,13 +494,14 @@ func (a *App) cmpSkillsWorkspacePath() string {
 
 // ---- selections ----
 
-func cmpParseSel(raw json.RawMessage) *cmpSel {
+func cmpParseSel(raw json.RawMessage, autoMarker string) *cmpSel {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil
 	}
 	var str string
 	if json.Unmarshal(raw, &str) == nil {
-		if str == cmpAuto {
+		// Older desktop chats use cmpAuto in the skills field too.
+		if str == cmpAuto || str == autoMarker {
 			return &cmpSel{auto: true}
 		}
 		return nil
@@ -532,7 +533,7 @@ func (a *App) cmpTools(key string) cmpSel {
 		return a.cmpTools(parentID)
 	}
 	if d := a.cmpThreadData(key); d != nil {
-		if s := cmpParseSel(d.Tools); s != nil {
+		if s := cmpParseSel(d.Tools, cmpAuto); s != nil {
 			return *s
 		}
 	}
@@ -547,7 +548,7 @@ func (a *App) cmpSkills(key string) cmpSel {
 		return a.cmpSkills(parentID)
 	}
 	if d := a.cmpThreadData(key); d != nil {
-		if s := cmpParseSel(d.SkillIDs); s != nil {
+		if s := cmpParseSel(d.SkillIDs, cmpSkillAuto); s != nil {
 			return *s
 		}
 	}
@@ -600,9 +601,29 @@ func (a *App) cmpSetTools(key string, s cmpSel) {
 	a.cmpPatchThread(key, map[string]any{"tools": cmpSelJSON(s)})
 }
 
+func cmpSkillSelJSON(s cmpSel) any {
+	if s.auto {
+		return cmpSkillAuto
+	}
+	return cmpSelJSON(s)
+}
+
+func (a *App) cmpNewChatSkillIDs() any {
+	if pick := a.cmp.skills[""]; pick != nil {
+		return cmpSkillSelJSON(*pick)
+	}
+	// Snapshot the setting before the picker folds both "all" and "auto" into Auto.
+	switch a.settingAt("chat.defaultSkillSelection") {
+	case nil, "auto":
+		return cmpSkillAuto
+	default:
+		return cmpSelJSON(a.n1DefaultSkillSel())
+	}
+}
+
 func (a *App) cmpSetSkills(key string, s cmpSel) {
 	a.cmp.skills[key] = &s
-	a.cmpPatchThread(key, map[string]any{"skillIds": cmpSelJSON(s)})
+	a.cmpPatchThread(key, map[string]any{"skillIds": cmpSkillSelJSON(s)})
 }
 
 func (a *App) cmpSetCompactView(key string, v bool) {
@@ -1235,7 +1256,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 	m := a.cmpModel(model)
 	patch := map[string]any{
 		"isIncognito":      a.incognito,
-		"skillIds":         cmpSelJSON(a.cmpSkills("")),
+		"skillIds":         a.cmpNewChatSkillIDs(),
 		"tools":            cmpSelJSON(a.cmpTools("")),
 		"toolsCompactView": a.cmpCompactView(""),
 		"reasoningEffort":  a.cmpEffort("", m),
