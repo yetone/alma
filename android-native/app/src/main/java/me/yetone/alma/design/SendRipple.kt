@@ -100,7 +100,9 @@ fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
     val dark = LocalDark.current
     val time = remember { Animatable(SendRipple.DURATION) }
     val at = remember { FloatArray(2) }
-    val shader = remember { if (Build.VERSION.SDK_INT >= 33) RuntimeShader(SendRipple.SHADER) else null }
+    // Keep the API 33 type out of this composition: putting a nullable RuntimeShader in remember lets R8
+    // emit an unconditional check-cast, which Android 10–12's ART rejects while resolving the missing class.
+    val shader = remember { SendRippleShader() }
     LaunchedEffect(ripple.id) {
         if (ripple.id == 0) return@LaunchedEffect
         time.snapTo(0f)
@@ -145,20 +147,30 @@ fun Modifier.sendRipple(ripple: SendRipple): Modifier = composed {
         .graphicsLayer {
             val t = time.value
             val o = ripple.origin
-            renderEffect = if (Build.VERSION.SDK_INT >= 33 && shader != null &&
-                t > 0f && t < SendRipple.DURATION && o != Offset.Unspecified
-            ) {
-                shader.setFloatUniform("origin", o.x - at[0], o.y - at[1])
-                shader.setFloatUniform("time", t)
-                shader.setFloatUniform("amplitude", SendRipple.AMPLITUDE_DP * density)
-                shader.setFloatUniform("frequency", SendRipple.FREQUENCY)
-                shader.setFloatUniform("decay", SendRipple.DECAY)
-                shader.setFloatUniform("speed", SendRipple.SPEED_DP * density)
-                RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
-            } else {
-                null
-            }
+            renderEffect = shader.effect(t, o, at, density)?.asComposeRenderEffect()
         }
+}
+
+/** Holds the send wave's shader behind the API 33 boundary; elsewhere the light alone draws. */
+private class SendRippleShader {
+    private val shader: RuntimeShader? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        RuntimeShader(SendRipple.SHADER)
+    } else {
+        null
+    }
+
+    fun effect(t: Float, o: Offset, at: FloatArray, density: Float): RenderEffect? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val shader = shader ?: return null
+        if (t <= 0f || t >= SendRipple.DURATION || o == Offset.Unspecified) return null
+        shader.setFloatUniform("origin", o.x - at[0], o.y - at[1])
+        shader.setFloatUniform("time", t)
+        shader.setFloatUniform("amplitude", SendRipple.AMPLITUDE_DP * density)
+        shader.setFloatUniform("frequency", SendRipple.FREQUENCY)
+        shader.setFloatUniform("decay", SendRipple.DECAY)
+        shader.setFloatUniform("speed", SendRipple.SPEED_DP * density)
+        return RenderEffect.createRuntimeShaderEffect(shader, "content")
+    }
 }
 
 /** cubic-bezier(.23, 1, .32, 1), near enough: a strong ease-out. */
