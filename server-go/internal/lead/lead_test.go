@@ -149,7 +149,7 @@ func TestBashRefusal(t *testing.T) {
 func TestReportAndContext(t *testing.T) {
 	reply := "All green."
 	r := reportText([]reportItem{{n: 2, title: "Tests", agent: "codex", computer: "mac1", state: "done", lastReply: &reply}}, 1)
-	for _, w := range []string{`#2 "Tests" (Codex on mac1) finished.`, "All green.", "1 other thread is still working."} {
+	for _, w := range []string{`#2 "Tests" (Codex on mac1) finished.`, "`alma lead read 2`", "All green.", "1 other thread is still working."} {
 		if !strings.Contains(r, w) {
 			t.Errorf("report lacks %q:\n%s", w, r)
 		}
@@ -177,11 +177,14 @@ func TestReportAndContext(t *testing.T) {
 
 func TestReportKeepsItsEnd(t *testing.T) {
 	long := "Changed a.ts. " + strings.Repeat("x", 8_000) + " Checked: 42 passed."
-	r := reportText([]reportItem{{n: 2, title: "Tests", agent: "codex", state: "done", lastReply: &long}}, 0)
-	for _, w := range []string{"Changed a.ts.", "Checked: 42 passed."} {
+	r := reportText([]reportItem{{n: 12, title: "Tests", agent: "codex", state: "done", lastReply: &long}}, 0)
+	for _, w := range []string{"Changed a.ts.", "Checked: 42 passed.", "`alma lead read 12`"} {
 		if !strings.Contains(r, w) {
 			t.Errorf("report lacks %q", w)
 		}
+	}
+	if strings.Contains(reportText(nil, 0), "alma lead read") {
+		t.Error("empty report suggests reading a child")
 	}
 	if len16(r) >= 4_000 {
 		t.Errorf("report is %d long", len16(r))

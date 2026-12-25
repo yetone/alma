@@ -649,8 +649,12 @@ func reportText(items []reportItem, remaining int) string {
 		}
 		left = itoa(remaining) + " other thread" + verb + " still working."
 	}
+	read := ""
+	if len(items) > 0 {
+		read = ", read by number (e.g. `alma lead read " + itoa(items[0].n) + "`)"
+	}
 	lines = append(lines, "", left,
-		"Decide what comes next. A thread that says it is done without saying what it ran and what that showed goes back (`alma lead send #n`). Otherwise follow up, start more threads, read one in full (`alma lead read #n`), or tell the user where things stand: one digest of all the threads, in place of your last one; one line when nothing changed for them. </lead-report>")
+		"Decide what comes next. A thread that says it is done without saying what it ran and what that showed goes back (`alma lead send #n`). Otherwise follow up, start threads"+read+", or tell the user where things stand: one digest of all the threads, in place of your last one; one line when nothing changed for them. </lead-report>")
 	return strings.Join(lines, "\n")
 }
 
