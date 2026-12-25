@@ -249,6 +249,8 @@
         "configDescription": "Configure AI provider access information. All data is stored securely locally."
     },
     "chat": {
+        "noModel": "No model is available",
+        "openSettings": "Open Settings",
         "goalStrip": {
             "goalActive": "Goal in progress",
             "goalPaused": "Goal paused",
@@ -4274,7 +4276,10 @@
             "connect": "Connect",
             "moreProviders": "More providers",
             "failed": "Couldn't connect: {{error}}",
-            "noModels": "No models were found for this provider."
+            "noModels": "No models were found for this provider.",
+            "noEnabledTitle": "No models are enabled",
+            "noEnabledBody": "Enable at least one model in Settings to start chatting.",
+            "enableModels": "Enable models in Settings"
         },
         "heroTitle": "Where shall we begin?",
         "heroSubtitle": "An idea, a half-thought, a paste — Alma takes it from there.",

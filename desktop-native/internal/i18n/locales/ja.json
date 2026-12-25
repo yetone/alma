@@ -249,6 +249,8 @@
         "configDescription": "AIプロバイダーアクセス情報を設定します。すべてのデータはローカルに安全に保存されます。"
     },
     "chat": {
+        "noModel": "利用できるモデルがありません",
+        "openSettings": "設定を開く",
         "goalStrip": {
             "goalActive": "進行中の目標",
             "goalPaused": "一時停止中の目標",
@@ -4230,7 +4232,10 @@
             "connect": "接続",
             "moreProviders": "その他のプロバイダー",
             "failed": "接続できませんでした: {{error}}",
-            "noModels": "このプロバイダーで利用できるモデルが見つかりませんでした。"
+            "noModels": "このプロバイダーで利用できるモデルが見つかりませんでした。",
+            "noEnabledTitle": "有効なモデルがありません",
+            "noEnabledBody": "チャットを始めるには、設定で少なくとも 1 つのモデルを有効にしてください。",
+            "enableModels": "設定でモデルを有効にする"
         },
         "heroTitle": "今日は何から始めますか？",
         "heroSubtitle": "思いつき、書きかけ、貼り付け — あとはAlmaにお任せください。",

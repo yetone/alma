@@ -551,6 +551,7 @@ func (a *App) provPatch(st *provState, id string, patch map[string]any, local fu
 // provModelsChanged refreshes the app's model list after a provider or
 // model change (the renderer's providers socket does this).
 func (a *App) provModelsChanged() {
+	a.cv.provDirty = true
 	if a.client != nil {
 		go a.loadModels(a.client)
 	}

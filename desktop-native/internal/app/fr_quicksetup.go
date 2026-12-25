@@ -84,6 +84,20 @@ func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 	})
 }
 
+// frQuickSetupEnable is the card when providers exist but no model is
+// enabled: the same guidance, pointing at Settings → Providers.
+func (a *App) frQuickSetupEnable(c *ui.Context, p *theme.Palette) {
+	ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0).Gap(9.75).Children(func() {
+		ui.Text(c, i18n.T("main.quickSetup.noEnabledTitle", "No models are enabled")).
+			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).AlignSelf(ui.Center)
+		ui.Text(c, i18n.T("main.quickSetup.noEnabledBody", "Enable at least one model in Settings to start chatting.")).
+			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).AlignSelf(ui.Center).TextAlign(ui.Center)
+		if sButton(c.Key("qs-enable"), p, btnPrimary, i18n.T("main.quickSetup.enableModels", "Enable models in Settings"), false).AlignSelf(ui.Center).Clicked() {
+			a.showSettings("providers", "")
+		}
+	})
+}
+
 // frQsFoundRow is one provider found on this computer: logo, name, Use.
 func (a *App) frQsFoundRow(c *ui.Context, p *theme.Palette, st *frQsState, id string) {
 	d := provPredefByID(id)

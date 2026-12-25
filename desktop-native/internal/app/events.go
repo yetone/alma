@@ -640,13 +640,14 @@ func (a *App) pickModelFor(threadID string) string {
 }
 
 // modelUsable: set, and among the models this computer offers. Before the
-// list has loaded every set model counts, so nothing is passed over early.
+// list has loaded every set model counts, so nothing is passed over early;
+// once it has loaded empty, no set model is usable.
 func (a *App) modelUsable(key string) bool {
 	if key == "" {
 		return false
 	}
 	if len(a.models) == 0 {
-		return true
+		return !a.modelsLoaded
 	}
 	for i := range a.models {
 		if a.models[i].Key() == key {

@@ -249,6 +249,8 @@
         "configDescription": "配置 AI 提供商访问信息。所有数据都安全存储在本地。"
     },
     "chat": {
+        "noModel": "没有可用的模型",
+        "openSettings": "打开设置",
         "goalStrip": {
             "goalActive": "进行中的目标",
             "goalPaused": "已暂停的目标",
@@ -4272,7 +4274,10 @@
             "connect": "连接",
             "moreProviders": "更多提供商",
             "failed": "连接失败：{{error}}",
-            "noModels": "这个提供商没有可用的模型。"
+            "noModels": "这个提供商没有可用的模型。",
+            "noEnabledTitle": "没有启用任何模型",
+            "noEnabledBody": "请先在设置中启用至少一个模型，然后开始聊天。",
+            "enableModels": "去设置启用模型"
         },
         "heroTitle": "今天聊点什么？",
         "heroSubtitle": "一个想法、半句话、一段粘贴——剩下交给 Alma。",

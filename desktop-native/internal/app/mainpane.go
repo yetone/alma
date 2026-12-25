@@ -86,6 +86,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				if !a.lgSquadBar(c, p, leadAlmaRef(ts.id), 0) { // lg_battle.go
 					a.leadStrip(c, p, leadAlmaRef(ts.id), 0) // lead_ui.go
 				}
+				a.cvNoModelCTA(c, p) // chatview_home.go: no usable model guidance
 				a.composer(c, p, false)
 			})
 		})
@@ -137,7 +138,7 @@ func (a *App) home(c *ui.Context, p *theme.Palette) {
 			a.composer(c, p, true)
 		})
 		a.a1HomeSuggestions(c, p) // a1_main.go
-		a.cvHomeCTA(c, p)         // chatview_home.go: no-provider CTA
+		a.cvNoModelCTA(c, p)      // chatview_home.go: no usable model guidance
 		if a.client == nil {
 			ui.Row(c).Gap(6.5).Margin(13, 0, 0, 0).AlignItems(ui.Center).Children(func() {
 				ui.Spinner(c).FontSize(textSm).LineHeight(lhSm)

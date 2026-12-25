@@ -69,6 +69,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		}
 	}
 	a.tkRemoteDialog(c, p) // RemoteFolderPicker (tk_remote.go)
+	if noModel {
+		a.cmpNoModelHint(c, p)
+	}
 	form := ui.Column(c).Border(1, p.Border)
 	// Concentric with the window's corner (n1_wincorners.go); the hero
 	// sits mid-page and keeps the chat composer's radius.
@@ -625,6 +628,42 @@ func (a *App) cmpSubmitButton(c *ui.Context, p *theme.Palette, status string, di
 	if b.Clicked() && !disabled {
 		fn()
 	}
+}
+
+// cmpNoModelHint is the line beside a composer disabled for lack of a
+// usable model: why it is disabled and the way to fix it.
+func (a *App) cmpNoModelHint(c *ui.Context, p *theme.Palette) {
+	if a.client == nil || !a.cvNoModel() {
+		return
+	}
+	a.cvProvCheck()
+	reason := i18n.T("chat.noModel", "No model is available")
+	action := i18n.T("chat.openSettings", "Open Settings")
+	if a.cv.provKnown {
+		if a.cv.provNone {
+			reason = i18n.T("main.quickSetup.title", "Connect a model to start chatting")
+		} else {
+			reason = i18n.T("main.quickSetup.noEnabledTitle", "No models are enabled")
+			action = i18n.T("main.quickSetup.enableModels", "Enable models in Settings")
+		}
+	}
+	ui.Row(c.Key("cmp-no-model")).Margin(0, 0, 6.5, 0).Gap(6.5).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Text(c, reason).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+		b := ui.ButtonBase(c.Key("cmp-no-model-action")).Label(action).Shrink(0)
+		col := p.Primary
+		if b.Hovered() {
+			col = p.Primary.Alpha(0.8)
+		}
+		b.Children(func() {
+			t := ui.Text(c, action).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(col)
+			if b.Hovered() {
+				t.Underline()
+			}
+		})
+		if b.Clicked() {
+			a.showSettings("providers", "")
+		}
+	})
 }
 
 // cmpToolbarLabelMin is Tailwind's @xl container size (36rem at the
