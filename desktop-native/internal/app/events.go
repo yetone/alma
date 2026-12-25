@@ -844,7 +844,13 @@ func (a *App) deleteMessage(threadID, messageID string) {
 	}
 	go func() {
 		if err := c.DeleteMessage(a.ctx, messageID); err != nil {
-			a.update(func() { a.showError(err.Error()); a.fetchThread(threadID) })
+			a.update(func() {
+				if ts := a.states[threadID]; ts != nil {
+					a.mpRollbackDeleteMessage(ts, messageID) // mp_messages.go: undo mpDeleteMessage
+				}
+				a.showError(err.Error())
+				a.fetchThread(threadID)
+			})
 		}
 	}()
 }
