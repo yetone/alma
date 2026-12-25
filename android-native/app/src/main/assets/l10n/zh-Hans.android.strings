@@ -425,6 +425,7 @@
 "Tasks (%lld/%lld)" = "任务（%1$lld/%2$lld）";
 
 /* X: @iamforu_ — quick phrases, Alma's menu */
+"In an agent's chat, they are in the menu beside the attach button." = "在 Agent 的对话里，短句在附件按钮旁边的菜单里。";
 "Send Right Away" = "选中即发送";
 "Hold Send, slide up to a phrase and let go to put it in the message." = "按住发送按钮，往上滑到某个短句，松手就填进输入框。";
 "Past Chats" = "过往对话";

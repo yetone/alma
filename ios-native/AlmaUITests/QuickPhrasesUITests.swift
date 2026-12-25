@@ -53,6 +53,51 @@ final class QuickPhrasesUITests: XCTestCase {
         shot("phrases-sent")
     }
 
+    /// An agent's chat: the microphone is where Send would be held, so the
+    /// phrases are in the More menu.
+    func testAgentChatOffersPhrasesInTheMoreMenu() {
+        let app = agentChat()
+        pickFromMenu(app)
+        let field = app.textViews.firstMatch
+        let until = Date().addingTimeInterval(10)
+        while !((field.value as? String) ?? "").contains("提交并推送"), Date() < until { usleep(200_000) }
+        XCTAssertTrue(((field.value as? String) ?? "").contains("提交并推送"), "the picked phrase fills the message")
+        shot("agent-phrases-filled")
+    }
+
+    func testAgentChatSendsThePhraseRightAway() {
+        let app = agentChat(["-composer.quickPhrases.sends", "YES"])
+        pickFromMenu(app)
+        XCTAssertTrue(app.staticTexts["提交并推送"].firstMatch.waitForExistence(timeout: 15), "the picked phrase was sent")
+        XCTAssertFalse(((app.textViews.firstMatch.value as? String) ?? "").contains("提交并推送"), "nothing is left in the field")
+        shot("agent-phrases-sent")
+    }
+
+    private func agentChat(_ arguments: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + arguments
+        app.launchEnvironment = ["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_OPEN": "p3", "ALMA_DEV_HERDR_ECHO": "1",
+                                 "ALMA_DEV_NO_SAFE_MODE": "1"]
+        app.launch()
+        return app
+    }
+
+    private func pickFromMenu(_ app: XCUIApplication) {
+        let more = app.descendants(matching: .any).matching(identifier: "composerMore").firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 30), "More is in the bar")
+        sleep(1)
+        more.tap()
+        let phrases = app.buttons["快捷短句"].firstMatch
+        XCTAssertTrue(phrases.waitForExistence(timeout: 10), "the More menu has the phrases")
+        shot("agent-phrases-menu")
+        phrases.tap()
+        let phrase = app.buttons["提交并推送"].firstMatch
+        XCTAssertTrue(phrase.waitForExistence(timeout: 10))
+        sleep(1)
+        shot("agent-phrases-submenu")
+        phrase.tap()
+    }
+
     private func pickThirdPhrase(_ app: XCUIApplication) {
         let send = app.descendants(matching: .any).matching(identifier: "composerSend").firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 30), "Send is in the bar with an empty field")

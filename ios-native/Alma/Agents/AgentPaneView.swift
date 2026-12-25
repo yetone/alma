@@ -5143,6 +5143,18 @@ private struct AgentComposer: View, Equatable {
         draftFocus += 1
     }
 
+    /// A quick phrase picked in the More menu fills the field, as one picked
+    /// off Send's hold does in Alma's own chats; with Send Right Away on it
+    /// goes out as if typed and sent.
+    private func takePhrase(_ phrase: String) {
+        guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, editing.wrappedValue == nil else { return }
+        take(phrase)
+        if canSend, UserDefaults.standard.bool(forKey: QuickPhrases.sendsKey) {
+            Haptics.impact(.light)
+            submit()
+        }
+    }
+
     private func attach(_ item: PhotosPickerItem) async {
         if VideoExport.isVideo(item) { return await attach(video: item) }
         guard let data = try? await item.loadTransferable(type: Data.self),
@@ -5432,6 +5444,11 @@ private struct AgentComposer: View, Equatable {
     /// What More holds: what the chat can do beyond a message.
     private var moreItems: [AttachMenuItem] {
         var rows: [AttachMenuItem] = []
+        let typed = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if let phrases = QuickPhrases.menuItem(QuickPhrases.decode(UserDefaults.standard.string(forKey: QuickPhrases.key)),
+                                               disabled: typed || editing.wrappedValue != nil, pick: takePhrase) {
+            rows.append(phrases)
+        }
         if offersGoalLoop {
             rows.append(AttachMenuItem(title: String(localized: "Goal or loop…"), image: GoalGlyph.goal, action: calls.goalLoop))
         }

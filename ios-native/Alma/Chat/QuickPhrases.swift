@@ -4,7 +4,9 @@ import UIKit
 /// Short replies picked with one gesture: hold Send, slide up to a phrase,
 /// let go and it fills the message, which Send then sends (X: @iamforu_);
 /// with Send Right Away on it goes out at once (Discord: Alex). Kept on
-/// this phone, one per line.
+/// this phone, one per line. An agent's chat has the microphone where Send
+/// would be while its field is empty, and holding that talks, so there they
+/// are a submenu of the More menu (`menuItem`).
 enum QuickPhrases {
     static let key = "composer.quickPhrases"
     /// On: a picked phrase is sent at once rather than put in the field.
@@ -29,6 +31,14 @@ enum QuickPhrases {
     static func encode(_ phrases: [String]) -> String {
         phrases.map { $0.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// The phrases as a submenu, for a composer whose Send can't be held;
+    /// nil when the list is empty.
+    static func menuItem(_ phrases: [String], disabled: Bool, pick: @escaping (String) -> Void) -> AttachMenuItem? {
+        guard !phrases.isEmpty else { return nil }
+        return AttachMenuItem(title: String(localized: "Quick Phrases"), image: "text.bubble", disabled: disabled,
+                              children: phrases.prefix(limit).map { p in AttachMenuItem(title: p) { pick(p) } })
     }
 
     // MARK: The arc's geometry, kept apart so it can be tested.
@@ -251,8 +261,11 @@ struct QuickPhrasesEditor: View {
                         .onSubmit(add)
                 }
             } footer: {
-                Text(sends ? "Hold Send, slide up to a phrase and let go to send it."
-                           : "Hold Send, slide up to a phrase and let go to put it in the message.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(sends ? "Hold Send, slide up to a phrase and let go to send it."
+                               : "Hold Send, slide up to a phrase and let go to put it in the message.")
+                    Text("In an agent's chat, they are in the menu beside the attach button.")
+                }
             }
             Section {
                 Toggle("Send Right Away", isOn: $sends)

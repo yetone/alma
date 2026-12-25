@@ -25,6 +25,16 @@ class QuickPhrasesTest {
         assertEquals(o[0], o[4], 0.001f)
     }
 
+    @Test fun menuOffersThePhrases() {
+        assertNull(QuickPhrases.menuItem(emptyList(), enabled = true) {})
+        var picked: String? = null
+        val item = QuickPhrases.menuItem((1..10).map { "p$it" }, enabled = false) { picked = it }!!
+        assertEquals(false, item.enabled)
+        assertEquals((1..QuickPhrases.LIMIT).map { "p$it" }, item.children?.map { it.title })
+        item.children!![2].action()
+        assertEquals("p3", picked)
+    }
+
     @Test fun encodeKeepsOnePerLine() {
         assertEquals(listOf("a b", "c"), QuickPhrases.decode(QuickPhrases.encode(listOf(" a\nb ", "", "c"))))
     }

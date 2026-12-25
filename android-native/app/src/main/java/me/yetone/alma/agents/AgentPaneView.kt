@@ -142,6 +142,7 @@ import me.yetone.alma.chat.ComposerMoreButton
 import me.yetone.alma.chat.ComposerTools
 import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.chat.historySwipe
+import me.yetone.alma.chat.QuickPhrases
 import me.yetone.alma.chat.ReplyStrip
 import me.yetone.alma.markdown.LinkedText
 import me.yetone.alma.markdown.LocalTextMarker
@@ -3823,6 +3824,19 @@ private fun AgentComposer(
         send(HerdrQuote.compose(qs.map { it.text }, message), quoted = qs)
     }
 
+    /** A quick phrase picked in the More menu fills the field, as one picked
+     *  off Send's hold does in Alma's own chats; with Send Right Away on it
+     *  goes out as if typed and sent. */
+    fun takePhrase(phrase: String) {
+        if (text.isNotBlank() || editing != null) return
+        text = phrase
+        draftFocus += 1
+        if (QuickPhrases.sends && !offline && !sending && attachments.all { it.path != null }) {
+            Haptics.impact(Haptics.Impact.Light)
+            submit()
+        }
+    }
+
     /** Send Now or a cancel from the strip: a refusal shows under it. */
     fun scheduleCall(call: suspend () -> Unit) {
         scope.launch {
@@ -4151,6 +4165,7 @@ private fun AgentComposer(
             ComposerMoreButton(
                 {
                     buildList {
+                        QuickPhrases.menuItem(QuickPhrases.phrases, enabled = text.isBlank() && editing == null, pick = ::takePhrase)?.let(::add)
                         onGoalLoop?.let { add(MenuItem("Goal or loop…", "target") { it() }) }
                         // The field's words, sent by the chat itself later.
                         if (app?.settings?.shows(Feature.ScheduledSend) != false) add(MenuItem("Schedule a Send…", "clock", enabled = !offline && editing == null && text.isNotBlank()) {

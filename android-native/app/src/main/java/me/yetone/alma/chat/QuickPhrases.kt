@@ -1,7 +1,9 @@
 // Short replies picked with one gesture: hold Send, slide up to a phrase, let
 // go and it fills the message, which Send then sends (X: @iamforu_); with
-// Send Right Away on it goes out at once (Discord: Alex). iOS:
-// Chat/QuickPhrases.swift.
+// Send Right Away on it goes out at once (Discord: Alex). An agent's chat
+// has the microphone where Send would be while its field is empty, and
+// holding that talks, so there they are a submenu of the More menu
+// (menuItem). iOS: Chat/QuickPhrases.swift.
 
 package me.yetone.alma.chat
 
@@ -47,6 +49,7 @@ import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
@@ -97,6 +100,12 @@ object QuickPhrases {
 
     fun encode(list: List<String>): String =
         list.map { it.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+
+    /** The phrases as a submenu, for a composer whose Send can't be held;
+     *  null when the list is empty. */
+    fun menuItem(phrases: List<String>, enabled: Boolean, pick: (String) -> Unit): MenuItem? =
+        if (phrases.isEmpty()) null
+        else MenuItem("Quick Phrases", "text.bubble", enabled = enabled, children = phrases.take(LIMIT).map { p -> MenuItem(p) { pick(p) } })
 
     // The arc's geometry (dp), as on iOS.
     const val ROW_HEIGHT = 44f
