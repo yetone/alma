@@ -361,7 +361,10 @@ actor RelayTunnel {
         var wrote = false
     }
 
+    private let lanOnly: Bool
+
     init(origin: URL, code: String) {
+        self.lanOnly = origin.scheme?.lowercased() == "alma"
         self.origin = origin
         self.code = code
     }
@@ -453,14 +456,14 @@ actor RelayTunnel {
             net = await network.current(waitingUpTo: .milliseconds(300))
         }
         let plan = directPlan(net)
-        // "Tailscale only": the relay is never dialed, so a tailnet that
-        // doesn't answer ends the connect with that reason.
-        let useRelay = RoutePreference.current.allowsRelay
+        // "Tailscale only" (or LAN-only): the relay is never dialed, so a
+        // missing direct road ends the connect with that reason.
+        let useRelay = !lanOnly && RoutePreference.current.allowsRelay
         Log.relay.info("tunnel dialing (epoch \(myEpoch)) on \(net?.description ?? "no network"): \(plan.note)")
         if !useRelay, plan.direct == nil {
             Log.relay.info("connect (epoch \(myEpoch)): no road — \(plan.note)")
             guard epoch == myEpoch else { throw RelayError.closed("Client disconnected") }
-            throw relayFailed(RelayDialFailure.down(Self.tailnetOnlyFailure))
+            throw relayFailed(RelayDialFailure.down(lanOnly ? Self.lanOnlyFailure : Self.tailnetOnlyFailure))
         }
 
         // No direct dial in the race: the first time the relay fails, the
@@ -502,7 +505,7 @@ actor RelayTunnel {
                         log.append("direct failed in \(took.ms)")
                         directOpen = false
                         if let relayFailure { throw relayFailure }
-                        if !useRelay { throw RelayDialFailure.down(Self.tailnetOnlyFailure) }
+                        if !useRelay { throw RelayDialFailure.down(lanOnly ? Self.lanOnlyFailure : Self.tailnetOnlyFailure) }
                     case .fallback(let link?):
                         log.append("direct fallback \(link.host ?? "?") ok in \(took.ms)")
                         won = link
@@ -573,6 +576,7 @@ actor RelayTunnel {
     /// (its public addresses stay: they are not Tailscale's).
     private func directCandidates() -> LanCandidates? {
         guard let c = LanCandidateStore.load(code: code) else { return nil }
+        if lanOnly { return c }
         switch RoutePreference.current {
         case .tailnetOnly: return c.tailnetAlone
         case let pref: return pref.allowsTailnet ? c : c.withoutTailnet()
@@ -581,6 +585,7 @@ actor RelayTunnel {
 
     /// Why a "Tailscale only" connect found no road.
     static let tailnetOnlyFailure = String(localized: "Tailscale only: the Mac didn't answer on its Tailscale address. Check that Tailscale is on, on the phone and on the Mac.")
+    static let lanOnlyFailure = String(localized: "Couldn't reach this computer on the local network. Make sure your phone and computer are on the same network with Alma running.")
 
     private static func relayIsDown(_ error: Error) -> Bool {
         if case .down? = error as? RelayDialFailure { return true }
@@ -595,28 +600,32 @@ actor RelayTunnel {
     }
 
     private func directPlan(_ net: NetworkSnapshot?) -> DirectPlan {
-        guard RoutePreference.current.allowsDirect else { return DirectPlan(direct: nil, note: "relay only (set in Settings)") }
-        if RoutePreference.current == .tailnetOnly {
-            // Every network may reach the tailnet (a split-tunnel Tailscale
-            // rides cellular), and there is no relay to prefer or remember.
-            guard let candidates = directCandidates() else {
-                return DirectPlan(direct: nil, note: "Tailscale only (set in Settings), but the Mac's Tailscale addresses aren't known yet")
+        if !lanOnly {
+            guard RoutePreference.current.allowsDirect else { return DirectPlan(direct: nil, note: "relay only (set in Settings)") }
+            if RoutePreference.current == .tailnetOnly {
+                // Every network may reach the tailnet (a split-tunnel Tailscale
+                // rides cellular), and there is no relay to prefer or remember.
+                guard let candidates = directCandidates() else {
+                    return DirectPlan(direct: nil, note: "Tailscale only (set in Settings), but the Mac's Tailscale addresses aren't known yet")
+                }
+                guard let net, net.online else { return DirectPlan(direct: nil, note: "Tailscale only (set in Settings), offline") }
+                let remembered = RouteMemory.last(code: code, network: net.key)?.host.flatMap { h in candidates.tailnet.contains(h) ? h : nil }
+                return DirectPlan(direct: .init(candidates: candidates, remembered: remembered), note: "Tailscale only (set in Settings): \(remembered ?? candidates.tailnet.joined(separator: ", ")):\(candidates.port)")
             }
-            guard let net, net.online else { return DirectPlan(direct: nil, note: "Tailscale only (set in Settings), offline") }
-            let remembered = RouteMemory.last(code: code, network: net.key)?.host.flatMap { h in candidates.tailnet.contains(h) ? h : nil }
-            return DirectPlan(direct: .init(candidates: candidates, remembered: remembered), note: "Tailscale only (set in Settings): \(remembered ?? candidates.tailnet.joined(separator: ", ")):\(candidates.port)")
         }
         guard let candidates = directCandidates() else { return DirectPlan(direct: nil, note: "relay (the Mac's addresses aren't known yet)") }
         guard let net, net.local else {
             return DirectPlan(direct: nil, note: "relay (not on Wi-Fi/Ethernet or a VPN\(candidates.remote.isEmpty ? "" : "; the internet road (\(candidates.remote.joined(separator: ", "))) is checked once ready"))")
         }
-        if let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory {
-            return DirectPlan(direct: nil, note: "relay (direct failed on this network \((ContinuousClock.now - failed).ms) ago)")
+        if !lanOnly {
+            if let failed = lanFailures[net.key], ContinuousClock.now - failed < Self.lanFailureMemory {
+                return DirectPlan(direct: nil, note: "relay (direct failed on this network \((ContinuousClock.now - failed).ms) ago)")
+            }
+            // A VPN on cellular rarely reaches the Mac, and a proxy app answers
+            // TCP for any address, so a direct try there could hold a connect
+            // for seconds. The relay first; `tryDirect` moves over once ready.
+            if net.tunnelOnly { return DirectPlan(direct: nil, note: "relay first (VPN on cellular; direct is checked once ready)") }
         }
-        // A VPN on cellular rarely reaches the Mac, and a proxy app answers
-        // TCP for any address, so a direct try there could hold a connect
-        // for seconds. The relay first; `tryDirect` moves over once ready.
-        if net.tunnelOnly { return DirectPlan(direct: nil, note: "relay first (VPN on cellular; direct is checked once ready)") }
         let effectiveCandidates: LanCandidates
         if net.hotspotOnly {
             let matched = net.hotspotCandidates(candidates)
@@ -628,7 +637,7 @@ actor RelayTunnel {
             effectiveCandidates = candidates
         }
         let last = RouteMemory.last(code: code, network: net.key)
-        if let last, last.route == .relay {
+        if !lanOnly, let last, last.route == .relay {
             return DirectPlan(direct: nil, note: "relay (the road last time on this network, \(last.age); direct is checked once ready)")
         }
         let remembered = last?.host.flatMap { h in effectiveCandidates.allHosts.contains(h) ? h : nil }
@@ -637,6 +646,7 @@ actor RelayTunnel {
     }
 
     private var relayURL: URL? {
+        if lanOnly { return nil }
         let token = RelayCrypto.routingToken(code: code)
         var comps = URLComponents(url: origin, resolvingAgainstBaseURL: false)!
         comps.scheme = comps.scheme == "http" ? "ws" : "wss"
@@ -732,7 +742,8 @@ actor RelayTunnel {
         let dialPresence = AppPresence.capture()
         var reach: LanReach
         if let host = plan.remembered {
-            reach = LanReach(host: host, tailnet: candidates.remote.contains(host))
+            // The same enterprise IPv4 may also be advertised as public.
+            reach = LanReach(host: host, tailnet: candidates.isRemoteOnly(host))
             if reach.tailnet, tailnetLeftOut(net) { return nil }
         } else {
             guard let found = await LanProbe.reach(candidates, timeout: Self.probeTimeout(net), overCellular: net.allowsCellularDirect, lanOnly: tailnetLeftOut(net)) else {
@@ -1760,7 +1771,7 @@ actor RelayTunnel {
     /// Dial the relay beside the tailnet link and take it if it is clearly
     /// faster (`RouteChoice.relayClearlyFaster`); otherwise drop it.
     private func tryRelay() async {
-        guard case .ready = state, route == .direct, onTailnet || onRTC, !tryingDirect, RoutePreference.current.allowsRelay,
+        guard !lanOnly, case .ready = state, route == .direct, onTailnet || onRTC, !tryingDirect, RoutePreference.current.allowsRelay,
               let net = network.current, let url = relayURL, let directRTT = directRTTs.min() else { return }
         tryingDirect = true
         defer { tryingDirect = false }
@@ -1819,6 +1830,7 @@ actor RelayTunnel {
     /// off is left at once (a redial picks an allowed one); one turned on is
     /// looked for now rather than at the next periodic check.
     private func routePreferenceChanged() async {
+        guard !lanOnly else { return }
         let pref = RoutePreference.current
         Log.relay.info("route preference: \(pref.rawValue)")
         tailnetBench.removeAll()

@@ -2,10 +2,14 @@
 // same link is what the user pastes when the camera route isn't available.
 //
 //   plaintext: alma://connect?u=<https relay connect URL>
-//   encrypted: alma://connect?u=<relay origin>&k=<connect code>&e2e=1
+//   encrypted: alma://connect?u=<relay origin>&k=<connect code>&e2e=1[&lan=<json>]
+//   LAN-only:  alma://connect?k=<connect code>&e2e=1&lan=<json>
 
 package me.yetone.alma.pairing
 
+import me.yetone.alma.relay.Ipv4Subnet
+import me.yetone.alma.relay.LanCandidateStore
+import me.yetone.alma.relay.LanCandidates
 import me.yetone.alma.relay.RelayCrypto
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
@@ -16,10 +20,13 @@ import java.net.URLDecoder
 import java.time.Instant
 import java.util.UUID
 
-data class PairingLink(val target: URI, val e2e: Boolean, val code: String) {
-    val host: String get() = target.host ?: target.toString()
+data class PairingLink(val target: URI, val e2e: Boolean, val code: String, val lan: LanCandidates? = null) {
+    val isLanOnly: Boolean get() = e2e && target.scheme.equals("alma", ignoreCase = true)
+    val host: String get() = if (isLanOnly) "Local network" else target.host ?: target.toString()
 
     companion object {
+        val LAN_ONLY_TARGET: URI = URI("alma://local")
+
         fun parse(raw: String): PairingLink? {
             val trimmed = raw.trim()
             val uri = try { URI(trimmed) } catch (_: Throwable) { return null }
@@ -27,18 +34,49 @@ data class PairingLink(val target: URI, val e2e: Boolean, val code: String) {
             val route = uri.host ?: (uri.rawSchemeSpecificPart ?: "").substringBefore('?').trim('/')
             if (route != "connect") return null
             val query = uri.rawQuery ?: trimmed.substringAfter('?', "")
-            val items = query.split('&').filter { it.isNotEmpty() }.map {
-                val k = it.substringBefore('=')
-                val v = it.substringAfter('=', "")
-                URLDecoder.decode(k, "UTF-8") to URLDecoder.decode(v.replace("+", "%2B"), "UTF-8")
+            val items = try {
+                query.split('&').filter { it.isNotEmpty() }.map {
+                    val k = it.substringBefore('=')
+                    val v = it.substringAfter('=', "")
+                    URLDecoder.decode(k, "UTF-8") to URLDecoder.decode(v.replace("+", "%2B"), "UTF-8")
+                }
+            } catch (_: IllegalArgumentException) {
+                return null
             }
-            val u = items.firstOrNull { it.first == "u" }?.second ?: return null
-            val target = try { URI(u) } catch (_: Throwable) { return null }
-            val scheme = target.scheme?.lowercase() ?: return null
-            if (scheme != "https" && scheme != "http") return null
             val e2e = items.firstOrNull { it.first == "e2e" }?.second == "1"
             val code = items.firstOrNull { it.first == "k" }?.second ?: ""
-            return PairingLink(target, e2e && code.isNotEmpty(), code)
+            val encrypted = e2e && code.isNotEmpty()
+            val lan = if (encrypted) items.firstOrNull { it.first == "lan" }?.second?.let(::parseLan) else null
+            val u = items.firstOrNull { it.first == "u" }?.second
+            val target = if (u == null) {
+                if (encrypted && lan != null) LAN_ONLY_TARGET else return null
+            } else {
+                val parsed = try { URI(u) } catch (_: Throwable) { return null }
+                val scheme = parsed.scheme?.lowercase() ?: return null
+                if (scheme != "https" && scheme != "http") return null
+                parsed
+            }
+            return PairingLink(target, encrypted, code, lan)
+        }
+
+        private val localName = Regex("""[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local""")
+
+        private fun parseLan(json: String): LanCandidates? {
+            val candidates = LanCandidates.from(JsonValue.parse(json)) ?: return null
+            val seen = HashSet<String>()
+            val hosts = candidates.hosts.filter { validHost(it) && seen.add(it.lowercase()) }.take(4)
+            return if (hosts.isEmpty()) null else LanCandidates(candidates.port, hosts)
+        }
+
+        private fun validHost(host: String): Boolean {
+            if (localName.matches(host.lowercase())) return true
+            if (host.any { it != '.' && it !in '0'..'9' }) return false
+            val ip = Ipv4Subnet.parseIpv4(host) ?: return false
+            if (host.split('.').any { it.length > 1 && it.startsWith('0') }) return false
+            // Enterprise Wi-Fi may use global unicast space. Exclude special-use networks.
+            val first = ip ushr 24
+            val second = (ip ushr 16) and 255
+            return first in 1..223 && first != 127 && !(first == 169 && second == 254)
         }
     }
 }
@@ -148,6 +186,11 @@ object PairingStore {
         val i = all.indexOfFirst { it.id == id }
         if (i >= 0) all[i] = row else all.add(row)
         write(all)
+        link.lan?.let { lan ->
+            val cached = if (link.isLanOnly) null else LanCandidateStore.load(link.code)
+            val merged = if (cached == null) lan else lan.copy(tailnet = cached.tailnet, publicHosts = cached.publicHosts)
+            LanCandidateStore.save(merged, link.code)
+        }
         return Pairing(id, link, now, existing?.name, existing?.deviceId, existing?.noDisplay ?: false)
     }
 

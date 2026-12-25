@@ -9,11 +9,20 @@
 import { execFile } from 'child_process';
 import fs from 'fs';
 import http from 'http';
+import { isIPv4 } from 'net';
 import os from 'os';
 import type { Duplex } from 'stream';
 import WebSocket, { WebSocketServer } from 'ws';
 import { relayLog } from './mobile-relay-log';
 import { RelayE2EResponder } from './relay-e2e-responder';
+
+export function e2ePairingLink(serverUrl: string, connectCode: string, lan?: { port: number; hosts: string[] }, lanOnly = false): string | null {
+    if (lanOnly) {
+        return lan ? `alma://connect?k=${encodeURIComponent(connectCode)}&e2e=1&lan=${encodeURIComponent(JSON.stringify(lan))}` : null;
+    }
+    const link = `alma://connect?u=${encodeURIComponent(serverUrl)}&k=${encodeURIComponent(connectCode)}&e2e=1`;
+    return lan ? link + '&lan=' + encodeURIComponent(JSON.stringify(lan)) : link;
+}
 
 export const LAN_DIRECT_PREFERRED_PORT = 23019;
 const TUNNEL_PATH = '/__alma_e2e__';
@@ -60,23 +69,52 @@ const VIRTUAL_ADAPTER =
 
 type Interfaces = ReturnType<typeof os.networkInterfaces>;
 
-/** `${hostname}.local` plus every private IPv4 of a real adapter, en0 first. Recomputed per call: DHCP moves addresses. */
+/** Collect reachable IPv4 addresses once (en0 first): one primary address per physical adapter, remaining as aliases, and virtual private IPv4s as VM-only fallback. */
+function scanLanAdapters(network: Interfaces): { primary: string[]; aliases: string[]; virtual: string[] } {
+    const primary: string[] = [];
+    const aliases: string[] = [];
+    const virtual: string[] = [];
+    const adapters = Object.entries(network).sort(([a], [b]) => Number(b === 'en0') - Number(a === 'en0'));
+    for (const [name, addresses] of adapters) {
+        if (VIRTUAL_ADAPTER.test(name)) {
+            for (const { internal, family, address } of addresses ?? []) {
+                if (!internal && family === 'IPv4' && isPrivateIPv4(address) && !virtual.includes(address)) virtual.push(address);
+            }
+            continue;
+        }
+        let first = true;
+        for (const { internal, family, address } of addresses ?? []) {
+            if (internal || family !== 'IPv4' || !isIPv4(address) || isTailnetIPv4(address) || primary.includes(address)) continue;
+            const [a, b] = address.split('.').map(Number);
+            if (a === 0 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 198 && (b === 18 || b === 19))) continue;
+            (first ? primary : aliases).push(address);
+            first = false;
+        }
+    }
+    return { primary, aliases, virtual };
+}
+
+/** `${hostname}.local` plus every valid IPv4 of a real adapter (en0 first, one per adapter before aliases), or virtual private IPv4s when none exist. Recomputed per call: DHCP moves addresses. */
 export function lanHosts(hostname: string = os.hostname(), networkInterfaces: Interfaces = os.networkInterfaces()): string[] {
     const hosts: string[] = [];
     const name = hostname.replace(/\.local\.?$/i, '').split('.')[0];
     if (name) hosts.push(`${name}.local`);
-    const interfaces = Object.entries(networkInterfaces).sort(([a], [b]) => (a === 'en0' ? -1 : b === 'en0' ? 1 : 0));
-    const real: string[] = [];
-    const virtual: string[] = [];
-    for (const [adapter, addresses] of interfaces) {
-        for (const info of addresses ?? []) {
-            if (info.internal || info.family !== 'IPv4' || !isPrivateIPv4(info.address)) continue;
-            (VIRTUAL_ADAPTER.test(adapter) ? virtual : real).push(info.address);
-        }
-    }
+    const { primary, aliases, virtual } = scanLanAdapters(networkInterfaces);
     // Only virtual adapters left (a machine on a bridged VM network): better them than nothing.
-    for (const address of real.length ? real : virtual) if (!hosts.includes(address)) hosts.push(address);
+    for (const address of primary.length ? [...primary, ...aliases] : virtual) {
+        if (!hosts.includes(address)) hosts.push(address);
+    }
     return hosts;
+}
+
+/** Limit QR candidates to physical adapters (up to 4) and omit .local/VM fallbacks when offline. */
+function pairingHosts(hostname: string, network: Interfaces): string[] {
+    const { primary, aliases } = scanLanAdapters(network);
+    if (!primary.length) return [];
+    const qrLimit = 4;
+    if (primary.length >= qrLimit) return primary.slice(0, qrLimit);
+    const names = lanHosts(hostname, {}).filter(host => /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.local$/.test(host));
+    return [...new Set([...names, ...primary, ...aliases])].slice(0, qrLimit);
 }
 
 /** Tailscale's CGNAT range, 100.64.0.0/10: every tailnet node's IPv4 is in it. */
@@ -318,6 +356,8 @@ export class LanDirectServer {
     private wss: WebSocketServer | null = null;
     private pingTimer: ReturnType<typeof setInterval> | null = null;
     private alive = new WeakSet<WebSocket>();
+    private activePhones = new Set<WebSocket>();
+    private lastPhoneActivityAt: number | null = null;
     private listeningPort: number | null = null;
     private firewallFound: LanFirewall | null = null;
     /** Counts started servers: which one a go-bridge(b96) recheck was for. */
@@ -326,11 +366,13 @@ export class LanDirectServer {
     /** Where a declined tailnet rule upgrade is remembered (upgradeStaleWindowsRule). */
     private firewallDeclinedPath: string | undefined;
 
+    private readonly lanOnly: boolean;
     /** The tailnet addresses typed in Settings (manualTailnetHosts), offered ahead of the adapters'. */
     private typedTailnet: (() => string[]) | undefined;
 
-    constructor(opts: { code: string; localPort: number; firewallDeclinedPath?: string; phoneProof?: string; tailnet?: () => string[] }) {
+    constructor(opts: { code: string; localPort: number; lanOnly?: boolean; firewallDeclinedPath?: string; phoneProof?: string; tailnet?: () => string[] }) {
         this.code = opts.code;
+        this.lanOnly = !!opts.lanOnly;
         this.typedTailnet = opts.tailnet;
         this.phoneProof = opts.phoneProof;
         this.localPort = opts.localPort;
@@ -346,11 +388,27 @@ export class LanDirectServer {
         return this.listeningPort === null ? null : this.firewallFound;
     }
 
+    get phoneActivity(): { active: number; lastSeenAt: number | null } {
+        return {
+            active: this.activePhones.size,
+            lastSeenAt: this.activePhones.size > 0 ? Date.now() : this.lastPhoneActivityAt,
+        };
+    }
+
+    pairing(hostname = os.hostname(), network: Interfaces = os.networkInterfaces()) {
+        if (!this.server?.listening || this.listeningPort === null) return undefined;
+        const hosts = pairingHosts(hostname, network);
+        return hosts.length ? { port: this.listeningPort, hosts } : undefined;
+    }
+
     candidates(): LanCandidates | null {
         if (this.listeningPort === null) return null;
+        const network = os.networkInterfaces();
+        const hosts = lanHosts(os.hostname(), network);
+        if (this.lanOnly) return { port: this.listeningPort, hosts };
         const tailnet = [...(this.typedTailnet?.() ?? [])];
-        for (const host of tailnetHosts()) if (!tailnet.includes(host)) tailnet.push(host);
-        return tailnet.length ? { port: this.listeningPort, hosts: lanHosts(), tailnet } : { port: this.listeningPort, hosts: lanHosts() };
+        for (const host of tailnetHosts(network)) if (!tailnet.includes(host)) tailnet.push(host);
+        return tailnet.length ? { port: this.listeningPort, hosts, tailnet } : { port: this.listeningPort, hosts };
     }
 
     async start(): Promise<void> {
@@ -451,6 +509,7 @@ export class LanDirectServer {
         if (this.pingTimer) clearInterval(this.pingTimer);
         this.pingTimer = null;
         for (const ws of this.wss?.clients ?? []) ws.terminate();
+        this.activePhones.clear();
         this.wss?.close();
         this.server?.close();
         this.wss = null;
@@ -496,6 +555,10 @@ export class LanDirectServer {
             localPort: this.localPort,
             phoneProof: this.phoneProof,
             lan: () => this.candidates(),
+            onReady: () => {
+                this.activePhones.add(ws);
+                this.lastPhoneActivityAt = Date.now();
+            },
             send: data => {
                 if (ws.readyState !== WebSocket.OPEN) return;
                 ws.send(typeof data === 'string' ? data : Buffer.from(data.buffer, data.byteOffset, data.byteLength), { binary: typeof data !== 'string' });
@@ -518,7 +581,10 @@ export class LanDirectServer {
             const buffer = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data);
             responder.onMessage(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength));
         });
-        ws.on('close', () => responder.destroy());
+        ws.on('close', () => {
+            if (this.activePhones.delete(ws)) this.lastPhoneActivityAt = Date.now();
+            responder.destroy();
+        });
         ws.on('error', () => responder.destroy());
     }
 }

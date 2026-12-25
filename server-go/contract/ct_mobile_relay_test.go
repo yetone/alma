@@ -88,8 +88,10 @@ func TestCtMobileRelay(t *testing.T) {
 	wantErr(t, c.post("/api/mobile-relay/e2e", map[string]any{"enabled": "true"}), 400, "enabled must be a boolean")
 	e = c.post("/api/mobile-relay/e2e", map[string]any{"enabled": true}).Want(200).Obj()
 	// In E2E mode the code never appears in a URL the relay sees.
+	wantPrefix := "alma://connect?u=" + url.QueryEscape(ctRelayURL) + "&k=" + url.QueryEscape(code) + "&e2e=1"
+	gotLink := str(e["pairingLink"])
 	if e["e2eEncryption"] != true || e["connectUrl"] != nil ||
-		e["pairingLink"] != "alma://connect?u="+url.QueryEscape(ctRelayURL)+"&k="+url.QueryEscape(code)+"&e2e=1" {
+		!(gotLink == wantPrefix || strings.HasPrefix(gotLink, wantPrefix+"&lan=")) {
 		t.Fatalf("e2e on: %v", e)
 	}
 	e = c.post("/api/mobile-relay/e2e", map[string]any{"enabled": false}).Want(200).Obj()

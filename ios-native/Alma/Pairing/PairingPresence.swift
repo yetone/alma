@@ -49,6 +49,7 @@ enum PairingPresenceProbe {
     /// The URL the probe asks: the relay's client path for the pairing's
     /// routing token, or the LAN server's health check.
     static func url(for link: PairingLink) -> URL? {
+        if link.isLanOnly { return nil }
         if link.e2e {
             guard var comps = URLComponents(url: link.target, resolvingAgainstBaseURL: false) else { return nil }
             comps.scheme = comps.scheme == "http" || comps.scheme == "ws" ? "http" : "https"

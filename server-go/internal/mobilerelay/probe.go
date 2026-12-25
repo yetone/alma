@@ -239,7 +239,7 @@ func (s *Service) probe(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if !ok {
 		return httpx.ErrDefer
 	}
-	if !c.enabled || c.serverURL == "" {
+	if !c.enabled || c.lanOnly || c.serverURL == "" {
 		e := jsonx.NewObject()
 		e.Set("error", "Remote Access is off")
 		httpx.JSON(w, r, 400, e)

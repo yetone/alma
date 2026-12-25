@@ -27,7 +27,7 @@ func SyncConfig(st *jsonx.Object, deviceName, logFile string, now int64) (*jsonx
 		// `settings.mobileRelay || {}` of a truthy non-object: nothing set.
 		c = config{e2e: true}
 	}
-	if !(c.enabled && c.serverURL != "" && c.connectCode != "") {
+	if !(c.enabled && c.connectCode != "" && (c.lanOnly || c.serverURL != "")) {
 		return nil, "null"
 	}
 	// A retired code's answer is signed with that code, so only E2E pairings keep them.
@@ -40,9 +40,16 @@ func SyncConfig(st *jsonx.Object, deviceName, logFile string, now int64) (*jsonx
 			}
 		}
 	}
-	key := string(jsonx.Marshal([]any{c.serverURL, c.connectCode, c.registrationKey, c.e2e, deviceName, retired}))
-	cfg := jsonx.NewRecord(7)
+	keyParts := []any{c.serverURL, c.connectCode, c.registrationKey, c.e2e, deviceName, retired}
+	if c.lanOnly {
+		keyParts = append(keyParts, true)
+	}
+	key := string(jsonx.Marshal(keyParts))
+	cfg := jsonx.NewRecord(8)
 	cfg.Set("serverUrl", c.serverURL)
+	if c.lanOnly {
+		cfg.Set("lanOnly", true)
+	}
 	cfg.Set("connectCode", c.connectCode)
 	if c.registrationKey != "" {
 		cfg.Set("registrationKey", c.registrationKey)
@@ -137,6 +144,7 @@ func (s *Syncer) Sync(ctx context.Context) {
 			Code: code, LocalAddr: s.cfg.LocalAddr, Host: s.cfg.Relay.host,
 			Log: &s.cfg.Relay.log, DeclinedPath: s.cfg.DeclinedPath,
 			Tailnet: s.manualTailnet,
+			LANOnly: cfg.Val("lanOnly") == true,
 		})
 		if err := lan.Start(); err != nil {
 			log.Printf("[LanDirect] Failed to start: %v", err)

@@ -46,6 +46,7 @@ object PairingPresenceProbe {
     }
 
     fun url(link: PairingLink): String? {
+        if (link.isLanOnly) return null
         val t = link.target
         if (link.e2e) {
             val scheme = if (t.scheme == "http" || t.scheme == "ws") "http" else "https"

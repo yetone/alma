@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { E2ESession } from '../shared/lib/relayE2E/session';
 import {
+    e2ePairingLink,
     LanDirectServer,
     lanHosts,
     manualTailnetHosts,
@@ -59,6 +60,7 @@ describe('LanDirectServer', () => {
 
     beforeEach(async () => {
         local = http.createServer((req, res) => {
+            if (req.url === '/proof' && req.headers['x-alma-phone-proof'] !== 'test-proof') res.statusCode = 403;
             if (req.url !== '/upload') return void res.end('local');
             // Answers with what arrived, so a test can check the body byte for byte.
             const hash = createHash('sha256');
@@ -70,17 +72,58 @@ describe('LanDirectServer', () => {
             req.on('end', () => res.end(JSON.stringify({ size, sha: hash.digest('hex') })));
         });
         await new Promise<void>(resolve => local.listen(0, '127.0.0.1', resolve));
-        server = new LanDirectServer({ code: CODE, localPort: (local.address() as AddressInfo).port });
+        server = new LanDirectServer({ code: CODE, phoneProof: 'test-proof', localPort: (local.address() as AddressInfo).port });
         await server.start();
     });
 
     afterEach(() => {
         server.stop();
         local.close();
+        vi.restoreAllMocks();
+    });
+
+    const ipv4 = (...addresses: string[]) => addresses.map(v4);
+
+    it('pairs offline from the encoded link using only physical LAN addresses', async () => {
+        const network = {
+            utun2: ipv4('10.1.1.1'),
+            en1: ipv4('192.168.1.2', '10.0.0.2'),
+            en3: ipv4('30.172.1.7'),
+            en0: ipv4('0.1.2.3', '127.0.0.1', '169.254.1.2', '224.0.0.1', '255.255.255.255', '100.64.0.1', '100.127.255.255', '30.1.2.3', '30.1.2.3'),
+        };
+        const link = e2ePairingLink('', CODE, server.pairing('mac.local.', network), true)!;
+        const expected = { port: server.port, hosts: ['mac.local', '30.1.2.3', '192.168.1.2', '30.172.1.7'] };
+        expect(link).toBe('alma://connect?k=' + CODE + '&e2e=1&lan=' + encodeURIComponent(JSON.stringify(expected)));
+        expect(server.pairing('bad/name', { utun2: network.utun2 })).toBeUndefined();
+        expect(server.pairing('mac.local', {})).toBeUndefined();
+        expect(server.pairing('mac.local', { utun2: network.utun2 })).toBeUndefined();
+        expect(server.pairing('mac.local', { Wintun: ipv4('198.18.0.1', '198.19.1.2') })).toBeUndefined();
+        expect(server.pairing('mac.local', { Wintun: ipv4('198.18.0.1'), en0: ipv4('30.172.1.7') })?.hosts).toEqual(['mac.local', '30.172.1.7']);
+        expect(server.pairing('', network)?.hosts).toEqual(['30.1.2.3', '192.168.1.2', '30.172.1.7', '10.0.0.2']);
+        expect(server.pairing('mac', { ...network, en4: ipv4('10.1.2.3') })?.hosts).toEqual(['30.1.2.3', '192.168.1.2', '30.172.1.7', '10.1.2.3']);
+        const query = new URL(link).searchParams;
+        const client = connectClient(JSON.parse(query.get('lan')!).port, query.get('k')!);
+        await client.ready;
+        await waitFor(() => server.phoneActivity.active === 1);
+        expect(server.phoneActivity.lastSeenAt).toBeGreaterThan(0);
+        await client.session.sendFrame({ t: 'hreq', id: '1', method: 'GET', path: '/proof', headers: {} });
+        await waitFor(() => client.frames.some(frame => frame.t === 'hend'));
+        expect(client.frames.find(frame => frame.t === 'hres')?.status).toBe(200);
+        server.stop();
+        await client.closed;
+        expect(server.phoneActivity.active).toBe(0);
+        expect(e2ePairingLink('', CODE, server.pairing(), true)).toBeNull();
+        expect(e2ePairingLink('https://relay.example', CODE, undefined)).toBe('alma://connect?u=https%3A%2F%2Frelay.example&k=' + CODE + '&e2e=1');
     });
 
     it('completes the handshake with the right code and serves the LAN candidates', async () => {
         expect(server.port).toBeGreaterThan(0);
+        vi.spyOn(os, 'hostname').mockReturnValue('mac.local');
+        vi.spyOn(os, 'networkInterfaces').mockReturnValue({
+            en1: ipv4('192.168.1.2', '10.0.0.2'),
+            en0: ipv4('30.1.2.3'),
+            en3: ipv4('30.172.1.7'),
+        });
         const client = connectClient(server.port!, CODE);
         await client.ready;
         expect(client.session.usesBinaryFrames()).toBe(true);
@@ -96,8 +139,7 @@ describe('LanDirectServer', () => {
             .join('');
         const parsed = JSON.parse(body) as { port: number; hosts: string[] };
         expect(parsed.port).toBe(server.port);
-        expect(parsed.hosts[0]).toMatch(/\.local$/);
-        expect(parsed.hosts).toEqual(lanHosts());
+        expect(parsed.hosts).toEqual(['mac.local', '30.1.2.3', '192.168.1.2', '30.172.1.7', '10.0.0.2']);
 
         // Other requests still reach the local API.
         await client.session.sendFrame({ t: 'hreq', id: '2', method: 'GET', path: '/api/x', headers: {} });
@@ -187,23 +229,33 @@ describe('LanDirectServer', () => {
         expect(await res.text()).toBe('');
     });
 
-    it('lists only private IPv4 addresses after the .local hostname', () => {
+    it('lists valid LAN IPv4 addresses after the .local hostname', () => {
         const hosts = lanHosts();
         expect(hosts[0]).toMatch(/^[^.]+\.local$/);
-        for (const host of hosts.slice(1)) expect(host).toMatch(/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/);
+        for (const host of hosts.slice(1)) {
+            const [a, b] = host.split('.').map(Number);
+            expect(a).toBeGreaterThan(0);
+            expect(a).toBeLessThan(224);
+            expect(a).not.toBe(127);
+            expect(a === 169 && b === 254).toBe(false);
+            expect(a === 100 && b >= 64 && b <= 127).toBe(false);
+            expect(a === 198 && (b === 18 || b === 19)).toBe(false);
+        }
     });
 });
 
-describe('lanHosts', () => {
-    const v4 = (address: string) => ({
+function v4(address: string): os.NetworkInterfaceInfo {
+    return {
         address,
         netmask: '255.255.255.0',
-        family: 'IPv4' as const,
+        family: 'IPv4',
         mac: '00:00:00:00:00:00',
         internal: false,
         cidr: `${address}/24`,
-    });
+    };
+}
 
+describe('lanHosts', () => {
     it('leaves out VM, VPN and proxy adapters a phone cannot reach (Discord: ethanhome)', () => {
         const hosts = lanHosts('HOME-PC', {
             Mihomo: [v4('198.18.0.1')],
@@ -223,6 +275,21 @@ describe('lanHosts', () => {
             '10.0.0.5',
         ]);
         expect(lanHosts('vm', { 'VMware Network Adapter VMnet8': [v4('192.168.128.1')] })).toEqual(['vm.local', '192.168.128.1']);
+        expect(
+            lanHosts('', {
+                en0: [
+                    v4('0.1.2.3'),
+                    v4('127.0.0.1'),
+                    v4('169.254.1.2'),
+                    v4('100.64.0.1'),
+                    v4('198.18.0.1'),
+                    v4('224.0.0.1'),
+                    v4('255.255.255.255'),
+                    v4('172.16.0.2'),
+                    v4('30.172.1.7'),
+                ],
+            })
+        ).toEqual(['172.16.0.2', '30.172.1.7']);
     });
 });
 
@@ -239,7 +306,7 @@ describe('tailnetHosts', () => {
     it('lists the tailnet addresses, which lanHosts leaves out', () => {
         const ifs = { en0: [v4('192.168.1.9')], utun4: [v4('100.101.7.3')], tailscale0: [v4('100.64.0.1'), v4('100.101.7.3')], wan: [v4('100.128.0.1')] };
         expect(tailnetHosts(ifs)).toEqual(['100.101.7.3', '100.64.0.1']);
-        expect(lanHosts('mac', ifs)).toEqual(['mac.local', '192.168.1.9']);
+        expect(lanHosts('mac', ifs)).toEqual(['mac.local', '192.168.1.9', '100.128.0.1']);
         expect(tailnetHosts({ en0: [v4('192.168.1.9')] })).toEqual([]);
     });
 });

@@ -126,6 +126,7 @@ func (s *Service) generateConnectCode() string {
 // config is readMobileRelaySettings' answer.
 type config struct {
 	enabled         bool
+	lanOnly         bool
 	serverURL       string
 	connectCode     string
 	registrationKey string // "" is undefined
@@ -163,12 +164,15 @@ func readConfig(st *jsonx.Object) (config, bool) {
 	if relay == nil {
 		relay = jsonx.NewObject()
 	}
-	c := config{enabled: relay.Val("enabled") == true, e2e: relay.Val("e2eEncryption") != false}
+	c := config{enabled: relay.Val("enabled") == true, lanOnly: relay.Val("lanOnly") == true, e2e: relay.Val("e2eEncryption") != false}
 	if u, ok := relay.Val("serverUrl").(string); ok {
 		c.serverURL = strings.TrimRight(u, "/")
 	}
 	if c.serverURL == legacyRelayURL {
 		c.serverURL = defaultRelayURL
+	}
+	if c.lanOnly {
+		c.e2e = true
 	}
 	if code, ok := relay.Val("connectCode").(string); ok {
 		c.connectCode = code
@@ -288,9 +292,12 @@ func publicStatus(c config, live *jsonx.Object) (*jsonx.Object, bool) {
 	if !ok {
 		return nil, false
 	}
-	paired := c.enabled && c.serverURL != "" && c.connectCode != ""
+	paired := c.enabled && c.connectCode != "" && (c.lanOnly || c.serverURL != "")
 	out := jsonx.NewObject()
 	out.Set("enabled", c.enabled)
+	if c.enabled && c.lanOnly {
+		out.Set("lanOnly", true)
+	}
 	out.Set("serverUrl", c.serverURL)
 	out.Set("e2eEncryption", c.e2e)
 	if paired && !c.e2e {
@@ -301,14 +308,33 @@ func publicStatus(c config, live *jsonx.Object) (*jsonx.Object, bool) {
 	switch {
 	case !paired:
 		out.Set("pairingLink", nil)
+	case c.lanOnly:
+		if lan, ok := live.Val("lanPairing").(*jsonx.Object); ok {
+			pairing := jsonx.NewRecord(2)
+			pairing.Set("port", lan.Val("port"))
+			pairing.Set("hosts", lan.Val("hosts"))
+			out.Set("pairingLink", "alma://connect?k="+mcpclient.EncodeURIComponent(c.connectCode)+"&e2e=1&lan="+mcpclient.EncodeURIComponent(string(jsonx.Marshal(pairing))))
+		} else {
+			out.Set("pairingLink", nil)
+		}
 	case c.e2e:
-		out.Set("pairingLink", "alma://connect?u="+mcpclient.EncodeURIComponent(c.serverURL)+"&k="+mcpclient.EncodeURIComponent(c.connectCode)+"&e2e=1")
+		link := "alma://connect?u=" + mcpclient.EncodeURIComponent(c.serverURL) + "&k=" + mcpclient.EncodeURIComponent(c.connectCode) + "&e2e=1"
+		if lan, ok := live.Val("lanPairing").(*jsonx.Object); ok {
+			pairing := jsonx.NewRecord(2)
+			pairing.Set("port", lan.Val("port"))
+			pairing.Set("hosts", lan.Val("hosts"))
+			link += "&lan=" + mcpclient.EncodeURIComponent(string(jsonx.Marshal(pairing)))
+		}
+		out.Set("pairingLink", link)
 	default:
 		out.Set("pairingLink", "alma://connect?u="+mcpclient.EncodeURIComponent(c.serverURL+"/c/"+c.connectCode))
 	}
 	out.Set("hasToken", c.registrationKey != "")
 	out.Set("accountEmail", email)
 	for _, k := range live.Keys() {
+		if k == "lanPairing" {
+			continue
+		}
 		out.Set(k, live.Val(k))
 	}
 	return out, true
@@ -388,6 +414,7 @@ func body(r *http.Request, b []byte, over bool) (*jsonx.Object, bool) {
 func currentFields(c config) []field {
 	return []field{
 		{key: "enabled", val: c.enabled},
+		{key: "lanOnly", val: true, undef: !c.lanOnly},
 		{key: "serverUrl", val: c.serverURL},
 		{key: "connectCode", val: c.connectCode},
 		{key: "registrationKey", val: c.registrationKey, undef: c.registrationKey == ""},
@@ -457,6 +484,9 @@ func (s *Service) write(r *http.Request, next func(c config, stored *jsonx.Objec
 				merged.Set(f.key, f.val)
 			}
 		}
+		if merged.Val("lanOnly") == true {
+			merged.Set("e2eEncryption", true)
+		}
 		st.Set("mobileRelay", merged)
 		after, _ = readConfig(st)
 		if _, ok := accountEmail(after.registrationKey); withStatus && !ok {
@@ -483,11 +513,12 @@ func (s *Service) enable(w http.ResponseWriter, r *http.Request, b []byte, over 
 	if !ok {
 		return httpx.ErrDefer
 	}
+	lanOnly, _ := in.Val("lanOnly").(bool)
 	serverURL := ""
 	if v, ok := in.Val("serverUrl").(string); ok {
 		serverURL = strings.TrimRight(jsonx.TrimJS(v), "/")
 	}
-	if !httpURL.MatchString(serverURL) {
+	if !lanOnly && !httpURL.MatchString(serverURL) {
 		httpx.Error(w, r, 400, "Relay server URL must start with http:// or https://")
 		return nil
 	}
@@ -501,7 +532,9 @@ func (s *Service) enable(w http.ResponseWriter, r *http.Request, b []byte, over 
 		if code == "" {
 			code = s.generateConnectCode()
 		}
-		if !hasE2E {
+		if lanOnly {
+			serverURL = c.serverURL
+		} else if !hasE2E {
 			e2e = c.e2e
 		}
 		key := c.registrationKey
@@ -510,6 +543,7 @@ func (s *Service) enable(w http.ResponseWriter, r *http.Request, b []byte, over 
 		}
 		return []field{
 			{key: "enabled", val: true},
+			{key: "lanOnly", val: true, undef: !lanOnly},
 			{key: "serverUrl", val: serverURL},
 			{key: "connectCode", val: code},
 			{key: "e2eEncryption", val: e2e},

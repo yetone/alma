@@ -48,7 +48,7 @@ enum class TunnelRoute { Direct, Relay }
 enum class DirectRoad { Lan, Tailscale, Internet }
 
 /** Where the Mac's LAN server listens: `<hostname>.local` first, then its
- *  private IPv4s. [tailnet]: its Tailscale addresses, tried only when no
+ *  local interface IPv4s. [tailnet]: its Tailscale addresses, tried only when no
  *  [hosts] entry answers (a proxy app answers TCP for any address, so mixed
  *  in they could win the race at home and fail the handshake).
  *  [publicHosts] (`public` in the JSON): its addresses on the open internet,
@@ -64,6 +64,8 @@ data class LanCandidates(
 ) {
     /** The addresses across the internet: the tailnet, then the public ones. */
     val remote: List<String> get() = tailnet + publicHosts
+
+    fun usePublicRoad(host: String, wasRemote: Boolean) = host in publicHosts && (wasRemote || host !in hosts)
 
     /** Every address, for logs. */
     val allHosts: List<String> get() = hosts + remote

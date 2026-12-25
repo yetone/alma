@@ -58,6 +58,8 @@ func (s *Server) relaySyncWritten(_, current *jsonx.Object) {
 func (s *Server) relayLiveFirewall(live *jsonx.Object) *jsonx.Object {
 	if s.RelaySync != nil && live != nil {
 		live.Set("lanFirewall", s.RelaySync.LanFirewall())
+		s.RelaySync.AddLanPairing(live)
+		s.RelaySync.MergeLanPhones(live)
 	}
 	return live
 }

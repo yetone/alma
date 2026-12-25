@@ -201,6 +201,7 @@ func (s *Service) oauthCallback(w http.ResponseWriter, r *http.Request, _ []byte
 		}
 		return []field{
 			{key: "enabled", val: true},
+			{key: "lanOnly", undef: true},
 			{key: "serverUrl", val: serverURL},
 			{key: "connectCode", val: code},
 			{key: "e2eEncryption", val: c.e2e},

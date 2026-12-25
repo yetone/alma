@@ -247,6 +247,7 @@ export class RelayE2EResponder {
         /** Called after each message a localhost socket hands over; may pause it while the relay socket is backed up. */
         hold?: (socket: WebSocket) => void;
         onError?: (message: string) => void;
+        onReady?: () => void;
         /** Where the phone can reach this desktop directly on the LAN (served at GET /__alma_lan__). */
         lan?: () => { port: number; hosts: string[] } | null;
         /** The code was replaced: only tell the phone so (see PAIRING_REPLACED), never serve it. */
@@ -271,7 +272,7 @@ export class RelayE2EResponder {
             responseWindow: true,
             compressFrames: process.env.ALMA_NO_RELAY_WS_COMPRESS !== '1',
             retired: opts.retired,
-            onReady: () => {},
+            onReady: () => opts.onReady?.(),
             onFrame: frame => this.onInnerFrame(frame),
             onError: message => {
                 opts.onError?.(message);
@@ -494,8 +495,7 @@ export class RelayE2EResponder {
                 if (typeof value === 'string') headers[k] = value;
             }
             const ifNoneMatch = headers['if-none-match'];
-            const wantsETag =
-                process.env.ALMA_NO_RELAY_ETAG !== '1' && (method === 'GET' || method === 'HEAD') && (wantsETagHeader || Boolean(ifNoneMatch));
+            const wantsETag = process.env.ALMA_NO_RELAY_ETAG !== '1' && (method === 'GET' || method === 'HEAD') && (wantsETagHeader || Boolean(ifNoneMatch));
             headers['accept-encoding'] = 'identity';
             // A conditional GET must reach the server as sent. Node's fetch,
             // like a browser's, turns a request that carries If-None-Match

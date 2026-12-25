@@ -41,11 +41,11 @@ func TestLanHostsMatchesNode(t *testing.T) {
 		"mac.local", "192.168.1.9", "10.0.0.5")
 	eq(lanHostsOf("vm", []lanAdapter{ad("VMware Network Adapter VMnet8", "192.168.128.1")}), "vm.local", "192.168.128.1")
 	eq(lanHostsOf("host.example.com", []lanAdapter{{Name: "lo0", Internal: true, IPv4: []string{"10.0.0.1"}}}), "host.local")
-	eq(lanHostsOf("", []lanAdapter{ad("en0", "172.16.0.2", "172.32.0.2", "8.8.8.8")}), "172.16.0.2")
+	eq(lanHostsOf("", []lanAdapter{ad("en0", "0.1.2.3", "127.0.0.1", "169.254.1.2", "100.64.0.1", "198.18.0.1", "224.0.0.1", "255.255.255.255", "172.16.0.2", "30.172.1.7")}), "172.16.0.2", "30.172.1.7")
 
 	ifs := []lanAdapter{ad("en0", "192.168.1.9"), ad("utun4", "100.101.7.3"), ad("tailscale0", "100.64.0.1", "100.101.7.3"), ad("wan", "100.128.0.1")}
 	eq(tailnetHostsOf(ifs), "100.101.7.3", "100.64.0.1")
-	eq(lanHostsOf("mac", ifs), "mac.local", "192.168.1.9")
+	eq(lanHostsOf("mac", ifs), "mac.local", "192.168.1.9", "100.128.0.1")
 	eq(tailnetHostsOf([]lanAdapter{ad("en0", "192.168.1.9")}))
 }
 

@@ -2,7 +2,8 @@
 // same link is what the user pastes when the camera route isn't available.
 //
 //   plaintext: alma://connect?u=<https relay connect URL>
-//   encrypted: alma://connect?u=<relay origin>&k=<connect code>&e2e=1
+//   encrypted: alma://connect?u=<relay origin>&k=<connect code>&e2e=1[&lan=<json>]
+//   LAN-only:  alma://connect?k=<connect code>&e2e=1&lan=<json>
 
 import CryptoKit
 import Foundation
@@ -12,8 +13,13 @@ struct PairingLink: Equatable, Sendable {
     let target: URL
     let e2e: Bool
     let code: String
+    /// Written to LanCandidateStore when saved; never part of the pairing identity (isSameMac).
+    var lan: LanCandidates? = nil
 
-    var host: String { target.host ?? target.absoluteString }
+    static let lanOnlyTarget = URL(string: "alma://local")!
+
+    var isLanOnly: Bool { e2e && target.scheme?.lowercased() == "alma" }
+    var host: String { isLanOnly ? String(localized: "Local network") : (target.host ?? target.absoluteString) }
 
     static func parse(_ raw: String) -> PairingLink? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -22,13 +28,44 @@ struct PairingLink: Equatable, Sendable {
         let route = components.host ?? components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard route == "connect" else { return nil }
         let items = components.queryItems ?? []
-        guard let u = items.first(where: { $0.name == "u" })?.value,
-              let target = URL(string: u),
-              let scheme = target.scheme?.lowercased(),
-              scheme == "https" || scheme == "http" else { return nil }
         let e2e = items.first(where: { $0.name == "e2e" })?.value == "1"
         let code = items.first(where: { $0.name == "k" })?.value ?? ""
-        return PairingLink(target: target, e2e: e2e && !code.isEmpty, code: code)
+        let encrypted = e2e && !code.isEmpty
+        let lan = encrypted ? items.first(where: { $0.name == "lan" })?.value.flatMap(parseLan) : nil
+        let target: URL
+        if let u = items.first(where: { $0.name == "u" })?.value {
+            guard let parsed = URL(string: u),
+                  let scheme = parsed.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http" else { return nil }
+            target = parsed
+        } else if encrypted, lan != nil {
+            target = Self.lanOnlyTarget
+        } else {
+            return nil
+        }
+        return PairingLink(target: target, e2e: encrypted, code: code, lan: lan)
+    }
+
+    private static func parseLan(_ json: String) -> LanCandidates? {
+        guard let c = try? JSONDecoder().decode(LanCandidates.self, from: Data(json.utf8)),
+              (1...65535).contains(c.port) else { return nil }
+        var seen = Set<String>()
+        let hosts = c.hosts.filter { validHost($0) && seen.insert($0.lowercased()).inserted }.prefix(4)
+        return hosts.isEmpty ? nil : LanCandidates(port: c.port, hosts: Array(hosts))
+    }
+
+    private static func validHost(_ host: String) -> Bool {
+        if host.lowercased().hasSuffix(".local") {
+            let label = host.dropLast(6)
+            return host.utf8.allSatisfy { $0 < 128 } && (1...63).contains(label.count)
+                && label.first != "-" && label.last != "-"
+                && label.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+        }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        let bytes = parts.compactMap { UInt8($0) }
+        guard bytes.count == 4, bytes.map(String.init).joined(separator: ".") == host else { return false }
+        // Enterprise Wi-Fi can use addresses outside RFC 1918.
+        return (1...223).contains(bytes[0]) && bytes[0] != 127 && !(bytes[0] == 169 && bytes[1] == 254)
     }
 }
 
@@ -142,6 +179,13 @@ enum PairingStore {
         let row = Row(id: id, target: link.target.absoluteString, e2e: link.e2e, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId, noDisplay: existing?.noDisplay ?? false)
         if let i = all.firstIndex(where: { $0.id == id }) { all[i] = row } else { all.append(row) }
         write(all)
+        if let lan = link.lan {
+            let cached = link.isLanOnly ? nil : LanCandidateStore.load(code: link.code)
+            let merged = cached.map {
+                LanCandidates(port: lan.port, hosts: lan.hosts, tailnet: $0.tailnet, publicHosts: $0.publicHosts)
+            } ?? lan
+            LanCandidateStore.save(merged, code: link.code)
+        }
         return Pairing(id: id, link: link, pairedAt: now, name: existing?.name, deviceId: existing?.deviceId, noDisplay: existing?.noDisplay ?? false)
     }
 

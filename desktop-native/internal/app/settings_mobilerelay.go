@@ -231,7 +231,8 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 	if relayURL == "" {
 		relayURL = mobileRelayDefaultURL
 	}
-	usingCustom := relayURL != mobileRelayDefaultURL
+	localOnly := status.Enabled && status.LANOnly
+	usingCustom := !localOnly && relayURL != mobileRelayDefaultURL
 	customURL := strings.TrimRight(strings.TrimSpace(st.customRelayInput), "/")
 	customValid := mobileRelayRelayRE.MatchString(customURL) && customURL != relayURL
 
@@ -431,23 +432,28 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			})
 		}
 	}
-	// e2eRow: end-to-end encryption, on a hairline.
-	e2eRow := func() {
+	// e2eRow: end-to-end encryption, on a hairline. locked keeps it on for
+	// local network connections (no HTTPS certificate on a local address).
+	e2eRow := func(locked bool) {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Start).Gap(sgRowGapX).Padding(sgStackY, 0, 0, 0).
 			Border(1, p.Border).BorderWidth(1, 0, 0, 0).Children(func() {
 			ui.Row(c).Gap(sgListItemPad).AlignItems(ui.Start).Shrink(1).MinWidth(0).Children(func() {
 				ui.Icon(c, siMobileRelayShieldCheck).Size(18, 18).TextColor(p.MutedForeground).Shrink(0).Margin(sgTextY, 0, 0, 0)
 				ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 					medium(T("settings.mobileRelay.e2eTitle", "End-to-end encryption"))
-					xs(mobileRelayThisMacT("settings.mobileRelay.e2eDescription",
+					desc := mobileRelayThisMacT("settings.mobileRelay.e2eDescription",
 						"Encrypt all traffic between your phone and this Mac so the relay server only ever sees ciphertext. Changing this re-pairs your phone.",
 						"settings.mobileRelay.e2eDescriptionComputer",
-						"Encrypt all traffic between your phone and this computer so the relay server only ever sees ciphertext. Changing this re-pairs your phone."),
-						p.MutedForeground).Margin(sgTextY, 0, 0, 0)
+						"Encrypt all traffic between your phone and this computer so the relay server only ever sees ciphertext. Changing this re-pairs your phone.")
+					if locked {
+						desc = T("settings.mobileRelay.localE2EDescription",
+							"Always on for local network connections. Without an HTTPS certificate on a local address, all traffic stays end-to-end encrypted.")
+					}
+					xs(desc, p.MutedForeground).Margin(sgTextY, 0, 0, 0)
 				})
 			})
-			on := status.E2EEncryption == nil || *status.E2EEncryption
-			if w7DisabledSwitch(c.Key("mr-e2e"), p, T("settings.mobileRelay.e2eTitle", "End-to-end encryption"), on, st.busy) { // w7_misc.go
+			on := locked || status.E2EEncryption == nil || *status.E2EEncryption
+			if w7DisabledSwitch(c.Key("mr-e2e"), p, T("settings.mobileRelay.e2eTitle", "End-to-end encryption"), on, st.busy || locked) { // w7_misc.go
 				a.mobileRelayPost(st, "e2e", map[string]any{"enabled": !on}, nil)
 			}
 		})
@@ -496,7 +502,9 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 		ui.Column(c).Children(func() {
 			medium(T("settings.mobileRelay.relayConnection", "Relay connection"))
 			hint := T("settings.mobileRelay.officialRelayHint", "Uses the Alma relay ({{host}}).", "host", mobileRelayHost(mobileRelayDefaultURL))
-			if usingCustom {
+			if localOnly {
+				hint = T("settings.mobileRelay.localActive", "Direct connection only · End-to-end encrypted")
+			} else if usingCustom {
 				hint = T("settings.mobileRelay.customRelayHint", "Uses your self-hosted relay ({{host}}).", "host", mobileRelayHost(relayURL))
 			}
 			xs(hint, p.MutedForeground).Margin(sgTextY, 0, 0, 0)
@@ -509,7 +517,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 						a.mobileRelayPost(st, "enable", map[string]any{"serverUrl": mobileRelayDefaultURL}, nil)
 					}
 				}
-				if status.Enabled {
+				if status.Enabled && !localOnly {
 					label := T("settings.mobileRelay.probe.check", "Check connection")
 					if st.probing {
 						label = T("settings.mobileRelay.probe.checking", "Checking…")
@@ -519,7 +527,7 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 					}
 				}
 			})
-			if status.Enabled {
+			if status.Enabled && !localOnly {
 				a.mobileRelayProbeBlock(c, p, st) // mr_probe.go
 			}
 		})
@@ -653,6 +661,14 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 	sgStack(c, func() {
 		// Pair your phone: what the page is for, first.
 		sCard(c.Key("mr-pair"), p, func() {
+			if st.qrImg == nil && localOnly {
+				sgIconHead(c, p, siMobileRelaySmartphone, T("settings.mobileRelay.pairTitle", "Pair your phone"),
+					T("settings.mobileRelay.localWaiting", "Waiting for a local network. Connect this computer to Wi-Fi or Ethernet to show the QR code."))
+				if ph := status.Phones; ph != nil && (ph.ConnectedNow || ph.LastSeenAt != nil || len(ph.Devices) > 0) {
+					a.n1PairedPhones(c, p, ph, a.n1MRRefresh(st))
+				}
+				return
+			}
 			if st.qrImg == nil {
 				sgIconHead(c, p, siMobileRelaySmartphone, T("settings.mobileRelay.title", "Remote Access"),
 					T("settings.mobileRelay.description",
@@ -686,15 +702,54 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			a.y1LanFirewallHint(c, p, status.LanFirewall, a.n1MRRefresh(st)) // y1_firewall.go: + Windows
 		})
 
+		// Local network: direct pairing on the same network, no sign-in or relay needed.
+		if !status.Enabled && st.status != nil {
+			sCard(c.Key("mr-local-card"), p, func() {
+				sgIconHead(c, p, siMobileRelayQrCode, T("settings.mobileRelay.localTitle", "Local network"),
+					T("settings.mobileRelay.localHint", "Connect your phone and computer directly on the same network. No sign-in or relay server needed."))
+				ui.Row(c).Children(func() {
+					icon, spin := busyIcon(siMobileRelayPower)
+					if g5Button(c.Key("mr-local"), p, g5Btn{v: g5Outline, sm: true, icon: icon, iconGap: 4.875, spin: spin, disabled: st.busy},
+						T("settings.mobileRelay.localEnable", "Enable local direct")).Clicked() {
+						st.appQR = ""
+						a.mobileRelayPost(st, "enable", map[string]any{"lanOnly": true}, nil)
+					}
+				})
+			})
+		}
+
 		// The connection: its state, the account, encryption.
 		if status.Enabled {
 			sCard(c.Key("mr-relay"), p, func() {
+				if localOnly {
+					ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgRowGapX).Children(func() {
+						ui.Row(c).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+							dot := p.MutedForeground.Alpha(0.4)
+							label := T("settings.mobileRelay.localWaitingShort", "Waiting for network")
+							if link != "" {
+								dot, label = g5Green500, T("settings.mobileRelay.localReady", "Listening")
+							}
+							g5Dot(c, dot)
+							medium(label)
+							xs(T("settings.mobileRelay.localTitle", "Local network"), p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+						})
+						icon, spin := busyIcon(siMobileRelayPower)
+						if g5Button(c.Key("mr-disable"), p, g5Btn{v: g5DestructiveOutline, sm: true, icon: icon, iconGap: 4.875, spin: spin, disabled: st.busy},
+							T("settings.mobileRelay.disable", "Disable")).Shrink(0).Clicked() {
+							a.mobileRelayPost(st, "disable", nil, nil)
+						}
+					})
+					errLine(false)
+					e2eRow(true)
+					a.ws1UnlockRow(c, p)
+					return
+				}
 				statusRow()
 				errLine(false)
 				if status.HasToken || looksUnauthorized || !usingCustom {
 					accountBox()
 				}
-				e2eRow()
+				e2eRow(false)
 				a.ws1UnlockRow(c, p) // ws1_unlock_windows.go: the lock screen from the phone
 				selfHostRow()
 			})
