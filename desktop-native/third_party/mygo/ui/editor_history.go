@@ -127,6 +127,26 @@ func (ed *editor) replace(start, end int, s string) {
 	}
 }
 
+// replaceStep replaces the runes from start to end with s as a step of undo
+// of its own.
+func (ed *editor) replaceStep(start, end int, s string) {
+	start = min(max(start, 0), ed.buf.n)
+	end = min(max(end, start), ed.buf.n)
+	ed.record(false)
+	ed.replace(start, end, s)
+	ed.hasDesired = false
+}
+
+// setSelection selects the runes from start to end, kept within the text,
+// and scrolls the caret into view.
+func (ed *editor) setSelection(start, end int) {
+	ed.editorSelection = editorSelection{anchor: min(max(start, 0), ed.buf.n), caret: min(max(end, 0), ed.buf.n)}
+	ed.hasDesired = false
+	if ed.area != nil {
+		ed.area.reveal = true
+	}
+}
+
 // takeBack undoes the last step of undo, or redoes the last undone with
 // redo.
 func (ed *editor) takeBack(redo bool) {

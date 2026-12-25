@@ -5709,6 +5709,20 @@ func (_handle Element) ReadOnly(on bool) Element {
 	return wrapElement(_node.ReadOnly(on))
 }
 
+// ReplaceText replaces the runes of a text input from start to end with s,
+// and its bound value with the text that makes, as an edit of the user's
+// that undo takes back alone: a button that takes a word out of a draft.
+// The offsets are kept within the text.
+func (_handle Element) ReplaceText(start int, end int, s string) Element {
+	_node := _handle.node()
+	if _node == nil {
+		return Element{}
+	}
+	_ctx := _node.c
+	_ = _ctx
+	return wrapElement(_node.ReplaceText(start, end, s))
+}
+
 // Reverse lays the children out in the other direction: a Row from right
 // to left, a Column from bottom to top, as CSS's row-reverse and
 // column-reverse do. Justify's Start is then the right or the bottom.

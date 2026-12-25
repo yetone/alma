@@ -232,6 +232,29 @@ func (k TextKey) SetText(s string) {
 	}
 }
 
+// ReplaceText replaces the runes from start to end with s as an edit of the
+// user's: undo takes it back alone, where SetText joins the step before it,
+// and the bound value takes it as the next frame is built, as it does what
+// is typed. The caret goes after s at once.
+func (k TextKey) ReplaceText(start, end int, s string) {
+	ed := k.valid()
+	ed.replaceStep(start, end, s)
+	if w := ed.client; w != nil {
+		w.publish()
+		w.rt.requestFrame()
+	}
+}
+
+// Select selects the runes from start to end at once, as SetTextSelection
+// does with the next frame: what is typed before that frame replaces them.
+func (k TextKey) Select(start, end int) {
+	ed := k.valid()
+	ed.setSelection(start, end)
+	if w := ed.client; w != nil {
+		w.rt.requestFrame()
+	}
+}
+
 // Lines makes a text area as high as its text, wrapped at its width, from
 // min lines up to max, past which it scrolls, as a message field grows with
 // what is typed: TextArea(c, &draft).Lines(1, 8). Without it, a text area is
@@ -293,14 +316,25 @@ func (e *node) SetTextSelection(start, end int) *node {
 	if ed == nil {
 		return e
 	}
-	n := ed.buf.n
-	start, end = min(max(start, 0), n), min(max(end, 0), n)
-	ed.editorSelection = editorSelection{anchor: start, caret: end}
-	ed.hasDesired = false
-	if ed.area != nil {
-		ed.area.reveal = true
-	}
+	ed.setSelection(start, end)
 	e.c.rt.requestFrame()
+	return e
+}
+
+// ReplaceText replaces the runes of a text input from start to end with s,
+// and its bound value with the text that makes, as an edit of the user's
+// that undo takes back alone: a button that takes a word out of a draft.
+// The offsets are kept within the text.
+func (e *node) ReplaceText(start, end int, s string) *node {
+	if ed := e.st.editor; ed != nil && e.flags&flagEditable != 0 {
+		ed.replaceStep(start, end, s)
+		if ed.value != nil {
+			*ed.value = ed.String()
+		} else {
+			ed.client.publish()
+		}
+		e.c.rt.requestFrame()
+	}
 	return e
 }
 
