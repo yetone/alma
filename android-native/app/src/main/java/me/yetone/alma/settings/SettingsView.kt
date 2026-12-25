@@ -1167,7 +1167,8 @@ private fun QuickPhrasesEditor() {
     }
     SettingsPageScaffold("Quick Phrases") {
         val sends = me.yetone.alma.chat.QuickPhrases.sends
-        IosSection(footer = if (sends) "Hold Send, slide up to a phrase and let go to send it." else "Hold Send, slide up to a phrase and let go to put it in the message.") {
+        IosSection(footer = L10n.tr(if (sends) "Hold Send, slide up to a phrase and let go to send it." else "Hold Send, slide up to a phrase and let go to put it in the message.") +
+            "\n" + L10n.tr("In an agent's chat, hold the phrases button over the message the same way.")) {
             phrases.forEachIndexed { i, p ->
                 IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     androidx.compose.foundation.text.BasicTextField(

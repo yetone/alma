@@ -1778,6 +1778,7 @@ private struct AgentChatView: View {
                                   command: goalCommand,
                                   offersGoalLoop: app.settings.shows(.goals) && GoalCommand.supports(pane.agent) && agents.ongoingSupported,
                                   offersScheduledSend: app.settings.shows(.scheduledSend),
+                                  offersPhrases: ships,
                                   calls: actions.composer,
                                   bound: .init(quotes: quotes, file: fileQuote?.token, editing: editing?.id))
                     .equatable()
@@ -1807,8 +1808,9 @@ private struct AgentChatView: View {
                 // and the banner's state are all there when the bar closes.
                 .frame(height: finding ? 0 : nil, alignment: .top)
                 // Clipped only while folded: a pressed glass pill swells past
-                // the band's top edge, and a plain clip cut its top off.
-                .clipShape(Rectangle().inset(by: finding ? 0 : -60))
+                // the band's top edge, and a plain clip cut its top off; the
+                // quick phrases' arc rises further.
+                .clipShape(ComposerClip(room: finding ? 0 : 1))
                 .opacity(finding ? 0 : 1)
                 .allowsHitTesting(!finding)
                 .accessibilityHidden(finding)
@@ -4515,6 +4517,8 @@ private struct AgentComposer: View, Equatable {
     var offersGoalLoop = false
     /// More has "Schedule a Send…" (Settings → Features to Show).
     var offersScheduledSend = true
+    /// The turn is over: the quick phrases' button is over the field.
+    var offersPhrases = false
     /// chipLane: where the chips over the field are on screen, nil while
     /// there are none. blocked: the message was refused, the agent waits on
     /// a question.
@@ -4533,7 +4537,7 @@ private struct AgentComposer: View, Equatable {
         guard a.agents === b.agents, a.chat === b.chat, a.pane == b.pane, a.bound == b.bound else { return false }
         guard a.offline == b.offline, a.placeholder == b.placeholder, a.replies == b.replies, a.ships == b.ships else { return false }
         guard a.focusRequest == b.focusRequest, a.restoredPrompt == b.restoredPrompt, a.command == b.command else { return false }
-        return a.rewindable == b.rewindable && a.rewound == b.rewound && a.resendFailure == b.resendFailure && a.offersGoalLoop == b.offersGoalLoop && a.offersScheduledSend == b.offersScheduledSend
+        return a.rewindable == b.rewindable && a.rewound == b.rewound && a.resendFailure == b.resendFailure && a.offersGoalLoop == b.offersGoalLoop && a.offersScheduledSend == b.offersScheduledSend && a.offersPhrases == b.offersPhrases
     }
 
     /// Carries an image annotated in the viewer to this field.
@@ -4541,6 +4545,10 @@ private struct AgentComposer: View, Equatable {
 
     @State private var text = ""
     @State private var draftFocus = 0
+    @AppStorage(QuickPhrases.key) private var phrasesRaw: String?
+    /// The phrases' arc is up; their list is.
+    @State private var phrasesOpen = false
+    @State private var listsPhrases = false
     /// Bumped to open the model list (a bare `/model` was sent).
     @State private var modelRequest = 0
     /// Where the field's words are, for the send's flight (SendFlight).
@@ -4699,7 +4707,7 @@ private struct AgentComposer: View, Equatable {
                 }
                 .transition(.floatUp)
             }
-            if ships || !replies.isEmpty, text.isEmpty, attachments.isEmpty, quotes.wrappedValue.isEmpty, editing.wrappedValue == nil {
+            if ships || !replies.isEmpty || !phrases.isEmpty, text.isEmpty, attachments.isEmpty, quotes.wrappedValue.isEmpty, editing.wrappedValue == nil {
                 chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
@@ -5034,6 +5042,7 @@ private struct AgentComposer: View, Equatable {
     private var chipRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                if !phrases.isEmpty { phraseButton.zIndex(1) }
                 if ships { shipButton }
                 ForEach(replies, id: \.self) { replyChip($0) }
             }
@@ -5042,8 +5051,31 @@ private struct AgentComposer: View, Equatable {
             .padding(.vertical, 4)
         }
         .scrollClipDisabled()
+        // A slide along the arc never scrolls the row under it.
+        .scrollDisabled(phrasesOpen)
         .disabled(sending)
         .onDisappear { calls.chipLane(nil) }
+    }
+
+    /// The quick phrases over the field, none while the agent works.
+    private var phrases: [String] { offersPhrases ? QuickPhrases.decode(phrasesRaw) : [] }
+
+    /// Held, the phrases rise from it and a slide up picks one, as on Send
+    /// in Alma's own chats; a tap lists them.
+    private var phraseButton: some View {
+        PhraseSendButton(phrases: phrases, onTap: { listsPhrases = true }, onPhrase: takePhrase,
+                         size: 38, leading: true, onOpen: { phrasesOpen = $0 }) {
+            Image(systemName: "text.bubble")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.Text.primary)
+                .frame(width: 38, height: 38)
+                .floatingChrome(Circle(), interactive: false)
+        }
+        .accessibilityLabel("Quick Phrases")
+        .accessibilityIdentifier("agentPhrases")
+        .confirmationDialog("Quick Phrases", isPresented: $listsPhrases) {
+            ForEach(phrases.prefix(QuickPhrases.limit), id: \.self) { p in Button(p) { takePhrase(p) } }
+        }
     }
 
     /// Switch model mid-chat using the agent's own slash command (`/model` or omp's `/switch`).
@@ -5141,6 +5173,18 @@ private struct AgentComposer: View, Equatable {
     private func take(_ suggestion: String) {
         text = suggestion
         draftFocus += 1
+    }
+
+    /// A quick phrase picked fills the field, as one picked off Send's hold
+    /// does in Alma's own chats; with Send Right Away on it
+    /// goes out as if typed and sent.
+    private func takePhrase(_ phrase: String) {
+        guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, editing.wrappedValue == nil else { return }
+        take(phrase)
+        if canSend, UserDefaults.standard.bool(forKey: QuickPhrases.sendsKey) {
+            Haptics.impact(.light)
+            submit()
+        }
     }
 
     private func attach(_ item: PhotosPickerItem) async {
@@ -5432,6 +5476,11 @@ private struct AgentComposer: View, Equatable {
     /// What More holds: what the chat can do beyond a message.
     private var moreItems: [AttachMenuItem] {
         var rows: [AttachMenuItem] = []
+        let typed = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if let phrases = QuickPhrases.menuItem(QuickPhrases.decode(phrasesRaw),
+                                               disabled: typed || editing.wrappedValue != nil, pick: takePhrase) {
+            rows.append(phrases)
+        }
         if offersGoalLoop {
             rows.append(AttachMenuItem(title: String(localized: "Goal or loop…"), image: GoalGlyph.goal, action: calls.goalLoop))
         }
@@ -6122,6 +6171,21 @@ enum ShipAction: CaseIterable {
         case .review: String(localized: "Review these changes for bugs before we ship them.")
         case .test: String(localized: "Run the tests.")
         }
+    }
+}
+
+/// The composer band's clip: its own bounds folded away (`room` 0), else
+/// past them on every side, above by as much as the quick phrases' arc.
+private struct ComposerClip: Shape {
+    var room: CGFloat
+    var animatableData: CGFloat {
+        get { room }
+        set { room = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let side = 60 * room, top = (60 + QuickPhrases.arcHeight) * room
+        return Path(CGRect(x: rect.minX - side, y: rect.minY - top, width: rect.width + 2 * side, height: rect.height + top + side))
     }
 }
 

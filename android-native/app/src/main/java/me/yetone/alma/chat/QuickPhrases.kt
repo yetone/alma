@@ -1,7 +1,10 @@
 // Short replies picked with one gesture: hold Send, slide up to a phrase, let
 // go and it fills the message, which Send then sends (X: @iamforu_); with
-// Send Right Away on it goes out at once (Discord: Alex). iOS:
-// Chat/QuickPhrases.swift.
+// Send Right Away on it goes out at once (Discord: Alex). An agent's chat
+// has the microphone where Send would be while its field is empty, and
+// holding that talks, so there a button of their own over the field takes
+// the hold, and while the agent works they are a submenu of the More menu
+// (menuItem). iOS: Chat/QuickPhrases.swift.
 
 package me.yetone.alma.chat
 
@@ -31,7 +34,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -47,6 +58,7 @@ import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalReduceMotion
+import me.yetone.alma.design.MenuItem
 import me.yetone.alma.design.Motion
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
@@ -98,6 +110,12 @@ object QuickPhrases {
     fun encode(list: List<String>): String =
         list.map { it.replace('\n', ' ').trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 
+    /** The phrases as a submenu, for a composer whose Send can't be held;
+     *  null when the list is empty. */
+    fun menuItem(phrases: List<String>, enabled: Boolean, pick: (String) -> Unit): MenuItem? =
+        if (phrases.isEmpty()) null
+        else MenuItem("Quick Phrases", "text.bubble", enabled = enabled, children = phrases.take(LIMIT).map { p -> MenuItem(p) { pick(p) } })
+
     // The arc's geometry (dp), as on iOS.
     const val ROW_HEIGHT = 44f
     /** How far the finger moves before the first phrase lights up. */
@@ -131,6 +149,8 @@ fun PhraseSendButton(
     onTap: () -> Unit,
     onPhrase: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** At its row's start: the arc hangs from its left edge and bows to the right. */
+    leading: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val shown = phrases.take(QuickPhrases.LIMIT)
@@ -219,12 +239,14 @@ fun PhraseSendButton(
             }
             if (alive || open) {
                 val lift = with(LocalDensity.current) { (36 + 8).dp.roundToPx() }
+                val gutter = with(LocalDensity.current) { Theme.Spacing.gutter.roundToPx() }
                 Popup(
-                    alignment = Alignment.BottomEnd,
-                    offset = IntOffset(0, -lift),
+                    alignment = if (leading) Alignment.BottomStart else Alignment.BottomEnd,
+                    // The backdrop reaches the page's edge, past the button's.
+                    offset = IntOffset(if (leading) -gutter else 0, -lift),
                     properties = PopupProperties(focusable = false, clippingEnabled = false),
                 ) {
-                    me.yetone.alma.design.AtTextSize { PhraseArc(shown, selected, open) }
+                    me.yetone.alma.design.AtTextSize { PhraseArc(shown, selected, open, leading) }
                 }
             }
         }
@@ -232,40 +254,61 @@ fun PhraseSendButton(
 }
 
 @Composable
-private fun PhraseArc(phrases: List<String>, selected: Int?, open: Boolean) {
+private fun PhraseArc(phrases: List<String>, selected: Int?, open: Boolean, leading: Boolean) {
     val reduce = LocalReduceMotion.current
     val n = phrases.size
-    // Room on the left for the bow, inside the popup's window; a phrase
+    val side = if (leading) Alignment.Start else Alignment.End
+    val corner = if (leading) 0f else 1f
+    // Room beside them for the bow, inside the popup's window; a phrase
     // longer than the screen leaves room for is cut short with an ellipsis
     // rather than run off its left edge (Discord: Been).
     val room = LocalConfiguration.current.screenWidthDp.dp - 32.dp
-    Column(Modifier.widthIn(max = room).padding(start = (QuickPhrases.BOW + 8).dp), horizontalAlignment = Alignment.End) {
+    val shade by animateFloatAsState(if (open) 1f else 0f, tween(150, easing = Motion.enter), label = "arc-shade")
+    val box = if (leading) Modifier.arcBackdrop(Theme.Surface.background) { shade }.padding(start = Theme.Spacing.gutter, top = 44.dp, end = (QuickPhrases.BOW + 56).dp, bottom = 4.dp)
+        else Modifier.widthIn(max = room).padding(start = (QuickPhrases.BOW + 8).dp)
+    Column(box, horizontalAlignment = side) {
         for (i in phrases.indices.reversed()) {
-            Box(Modifier.height(QuickPhrases.ROW_HEIGHT.dp), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.height(QuickPhrases.ROW_HEIGHT.dp), contentAlignment = if (leading) Alignment.CenterStart else Alignment.CenterEnd) {
                 var shownNow by remember { mutableStateOf(false) }
                 LaunchedEffect(open) { shownNow = open }
                 androidx.compose.animation.AnimatedVisibility(
                     shownNow,
                     enter = if (reduce) fadeIn(tween(150)) else
                         fadeIn(tween(220, i * 25, Motion.enter)) +
-                            scaleIn(tween(220, i * 25, Motion.enter), 0.92f, TransformOrigin(1f, 1f)),
+                            scaleIn(tween(220, i * 25, Motion.enter), 0.92f, TransformOrigin(corner, 1f)),
                     exit = fadeOut(tween(120, easing = Motion.enter)),
                 ) {
-                    PhraseChip(phrases[i], selected == i, Modifier.offset(x = QuickPhrases.bowOffset(i, n).dp))
+                    PhraseChip(phrases[i], selected == i, corner, Modifier.offset(x = (QuickPhrases.bowOffset(i, n) * (if (leading) -1 else 1)).dp))
                 }
             }
         }
     }
 }
 
+/** Behind an agent chat's arc: its lines, left aligned as the phrases are,
+ *  ran on from the chips and read as one with them, so they fade into the
+ *  page, softly at the top and the far side. */
+private fun Modifier.arcBackdrop(page: Color, shade: () -> Float): Modifier = drawBehind {
+    val a = 0.94f * shade()
+    if (a <= 0f) return@drawBehind
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(size.toRect(), Paint())
+        drawRect(page.copy(alpha = a))
+        drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.16f to Color.Black), blendMode = BlendMode.DstIn)
+        drawRect(Brush.horizontalGradient(0.7f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        canvas.restore()
+    }
+}
+
 @Composable
-private fun PhraseChip(text: String, lit: Boolean, modifier: Modifier = Modifier) {
+private fun PhraseChip(text: String, lit: Boolean, corner: Float, modifier: Modifier = Modifier) {
     val scale by animateFloatAsState(if (lit) 1.06f else 1f, tween(100, easing = Motion.enter), label = "chip")
     val shape = RoundedCornerShape(50)
     Box(
         modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(1f, 0.5f) }
+            .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(corner, 0.5f) }
             .height(36.dp)
+            .then(if (corner == 0f) Modifier.shadow(6.dp, shape) else Modifier)
             .then(
                 // Solid, not glass: the chat runs under the arc.
                 if (lit) Modifier.background(Theme.Personal.primary, shape)

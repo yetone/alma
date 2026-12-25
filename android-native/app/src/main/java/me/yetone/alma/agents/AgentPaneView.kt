@@ -142,6 +142,8 @@ import me.yetone.alma.chat.ComposerMoreButton
 import me.yetone.alma.chat.ComposerTools
 import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.chat.historySwipe
+import me.yetone.alma.chat.PhraseSendButton
+import me.yetone.alma.chat.QuickPhrases
 import me.yetone.alma.chat.ReplyStrip
 import me.yetone.alma.markdown.LinkedText
 import me.yetone.alma.markdown.LocalTextMarker
@@ -1537,6 +1539,7 @@ private fun AgentChatView(
                     onRewind = if (canRewind) ({ openRewind(null) }) else null,
                     endArrow = endArrow,
                     greeted = greeted,
+                    offersPhrases = !turnBusy && lastReply != null,
                     onGoalLoop = if (app.settings.shows(Feature.Goals) && GoalLoopCommands.agent(pane.agent) != null) onGoalLoopEdit else null,
                     onBlocked = { refused = true },
                     editing = editing,
@@ -3356,6 +3359,8 @@ private fun AgentComposer(
     /** Someone in the chat said Merry Christmas: snow settles on the card. */
     greeted: () -> Boolean = { false },
     /** "Goal or loop…" in the "+" menu; null where the agent has neither. */
+    /** The turn is over: the quick phrases' button is over the field. */
+    offersPhrases: Boolean = false,
     onGoalLoop: (() -> Unit)? = null,
     /** The message was refused: the agent waits on a question. */
     onBlocked: () -> Unit = {},
@@ -3823,6 +3828,19 @@ private fun AgentComposer(
         send(HerdrQuote.compose(qs.map { it.text }, message), quoted = qs)
     }
 
+    /** A quick phrase picked fills the field, as one picked off Send's hold
+     *  does in Alma's own chats; with Send Right Away on it
+     *  goes out as if typed and sent. */
+    fun takePhrase(phrase: String) {
+        if (text.isNotBlank() || editing != null) return
+        text = phrase
+        draftFocus += 1
+        if (QuickPhrases.sends && !offline && !sending && attachments.all { it.path != null }) {
+            Haptics.impact(Haptics.Impact.Light)
+            submit()
+        }
+    }
+
     /** Send Now or a cancel from the strip: a refusal shows under it. */
     fun scheduleCall(call: suspend () -> Unit) {
         scope.launch {
@@ -3913,7 +3931,8 @@ private fun AgentComposer(
                 }
             }
         }
-        val chipsUp = (ships || replies.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quotes.isEmpty()
+        val phrases = if (offersPhrases) QuickPhrases.phrases else emptyList()
+        val chipsUp = (ships || replies.isNotEmpty() || phrases.isNotEmpty()) && text.isEmpty() && attachments.isEmpty() && quotes.isEmpty()
         // Whether the chips leave room at their end for the scroll-to-bottom
         // arrow: measured, the chips' width against the row's.
         var chipRoom by remember { mutableStateOf(false) }
@@ -3925,7 +3944,8 @@ private fun AgentComposer(
         AnimatedVisibility(chipsUp, enter = floatUpEnter(), exit = floatUpExit()) {
             var lastReplies by remember { mutableStateOf(replies) }
             var lastShips by remember { mutableStateOf(ships) }
-            if (ships || replies.isNotEmpty()) { lastReplies = replies; lastShips = ships }
+            var lastPhrases by remember { mutableStateOf(phrases) }
+            if (ships || replies.isNotEmpty() || phrases.isNotEmpty()) { lastReplies = replies; lastShips = ships; lastPhrases = phrases }
             val density = LocalDensity.current
             var rowWidth by remember { mutableIntStateOf(0) }
             var chipsWidth by remember { mutableIntStateOf(0) }
@@ -3934,7 +3954,7 @@ private fun AgentComposer(
                 chipsWidth + with(density) { (Theme.Spacing.gutter * 2 + 12.dp + 38.dp).roundToPx() } <= rowWidth
             SideEffect { chipRoom = fits }
             Box(Modifier.fillMaxWidth().onSizeChanged { rowWidth = it.width }, contentAlignment = Alignment.CenterEnd) {
-                ChipRow(lastShips, lastReplies, sending, onEdit = { text = it; draftFocus += 1 }, onSend = { send(it) }, onChipsWidth = { chipsWidth = it })
+                ChipRow(lastPhrases, ::takePhrase, lastShips, lastReplies, sending, onEdit = { text = it; draftFocus += 1 }, onSend = { send(it) }, onChipsWidth = { chipsWidth = it })
                 if (endArrow != null) {
                     androidx.compose.animation.AnimatedVisibility(
                         fits && chipsUp && endArrow.away && !endArrow.folded,
@@ -4151,6 +4171,7 @@ private fun AgentComposer(
             ComposerMoreButton(
                 {
                     buildList {
+                        QuickPhrases.menuItem(QuickPhrases.phrases, enabled = text.isBlank() && editing == null, pick = ::takePhrase)?.let(::add)
                         onGoalLoop?.let { add(MenuItem("Goal or loop…", "target") { it() }) }
                         // The field's words, sent by the chat itself later.
                         if (app?.settings?.shows(Feature.ScheduledSend) != false) add(MenuItem("Schedule a Send…", "clock", enabled = !offline && editing == null && text.isNotBlank()) {
@@ -4304,7 +4325,7 @@ internal fun SlashCommandList(commands: List<AgentCommand>, sigil: String = "/",
  *  chevron, the rest of what finishing a change takes), then the replies,
  *  each sent with a tap; long-pressed, a reply goes into the field to edit. */
 @Composable
-private fun ChipRow(ships: Boolean, replies: List<String>, sending: Boolean, onEdit: (String) -> Unit, onSend: (String) -> Unit, onChipsWidth: (Int) -> Unit = {}) {
+private fun ChipRow(phrases: List<String>, onPhrase: (String) -> Unit, ships: Boolean, replies: List<String>, sending: Boolean, onEdit: (String) -> Unit, onSend: (String) -> Unit, onChipsWidth: (Int) -> Unit = {}) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Theme.Spacing.gutter, vertical = 4.dp)) {
         // Their own width, not the row's: what's left at the end is where
         // the scroll-to-bottom arrow can sit.
@@ -4313,9 +4334,28 @@ private fun ChipRow(ships: Boolean, replies: List<String>, sending: Boolean, onE
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (phrases.isNotEmpty()) PhrasesButton(phrases, sending, onPhrase)
             if (ships) ShipButton(sending, onSend)
             replies.forEach { key(it) { ReplyChip(it, sending, onEdit, onSend) } }
         }
+    }
+}
+
+/** Held, the quick phrases rise from it and a slide up picks one, as on Send
+ *  in Alma's own chats; a tap lists them. */
+@Composable
+private fun PhrasesButton(phrases: List<String>, sending: Boolean, onPhrase: (String) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        PhraseSendButton(
+            phrases = if (sending) emptyList() else phrases,
+            onTap = { if (!sending) menu = true },
+            onPhrase = onPhrase,
+            modifier = Modifier.size(38.dp).floatingChrome(CircleShape)
+                .semantics { contentDescription = L10n.tr("Quick Phrases"); testTag = "agentPhrases" },
+            leading = true,
+        ) { Sym("text.bubble", IosFont.subheadline, Theme.Text.primary) }
+        IosMenu(menu, { menu = false }, phrases.take(QuickPhrases.LIMIT).map { p -> MenuItem(p) { onPhrase(p) } }, alignment = Alignment.BottomStart)
     }
 }
 

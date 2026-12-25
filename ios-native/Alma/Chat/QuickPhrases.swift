@@ -4,7 +4,10 @@ import UIKit
 /// Short replies picked with one gesture: hold Send, slide up to a phrase,
 /// let go and it fills the message, which Send then sends (X: @iamforu_);
 /// with Send Right Away on it goes out at once (Discord: Alex). Kept on
-/// this phone, one per line.
+/// this phone, one per line. An agent's chat has the microphone where Send
+/// would be while its field is empty, and holding that talks, so there a
+/// button of their own over the field takes the hold, and while the agent
+/// works they are a submenu of the More menu (`menuItem`).
 enum QuickPhrases {
     static let key = "composer.quickPhrases"
     /// On: a picked phrase is sent at once rather than put in the field.
@@ -31,9 +34,19 @@ enum QuickPhrases {
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
+    /// The phrases as a submenu, for a composer whose Send can't be held;
+    /// nil when the list is empty.
+    static func menuItem(_ phrases: [String], disabled: Bool, pick: @escaping (String) -> Void) -> AttachMenuItem? {
+        guard !phrases.isEmpty else { return nil }
+        return AttachMenuItem(title: String(localized: "Quick Phrases"), image: "text.bubble", disabled: disabled,
+                              children: phrases.prefix(limit).map { p in AttachMenuItem(title: p) { pick(p) } })
+    }
+
     // MARK: The arc's geometry, kept apart so it can be tested.
 
     static let rowHeight: CGFloat = 44
+    /// The arc at its tallest.
+    static let arcHeight = CGFloat(limit) * rowHeight
     /// How far the finger moves before the first phrase lights up.
     static let deadZone: CGFloat = 12
     /// A phrase moves two rows for every row the finger travels: a short
@@ -69,6 +82,11 @@ struct PhraseSendButton<Label: View>: View {
     var onPhrase: (String) -> Void
     /// How tall the label is: the arc rises 8pt above it.
     var size: CGFloat = 36
+    /// At its row's leading end, in a scroll view: the arc hangs from its
+    /// left edge and bows to the right.
+    var leading = false
+    /// The arc opened or closed.
+    var onOpen: (Bool) -> Void = { _ in }
     @ViewBuilder var label: () -> Label
 
     @GestureState private var pressing = false
@@ -90,7 +108,10 @@ struct PhraseSendButton<Label: View>: View {
             .scaleEffect(pressed && !open ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: pressed)
             .contentShape(Circle())
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { reach = $0 }
+            .onGeometryChange(for: CGFloat.self) { [leading] p in
+                leading ? p.bounds(of: .scrollView)?.maxX ?? 320 : p.frame(in: .global).maxX
+            } action: { reach = $0 }
+            .onChange(of: open) { _, now in onOpen(now) }
             .gesture(press)
             .onChange(of: pressing) { _, down in
                 guard !down else { return }
@@ -101,7 +122,7 @@ struct PhraseSendButton<Label: View>: View {
                     reset()
                 }
             }
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: leading ? .bottomLeading : .bottomTrailing) {
                 arc
                     .allowsHitTesting(false)
                     .offset(y: -(size + 8))
@@ -128,23 +149,24 @@ struct PhraseSendButton<Label: View>: View {
 
     private var arc: some View {
         let n = shown.count
-        return VStack(alignment: .trailing, spacing: 0) {
+        return VStack(alignment: leading ? .leading : .trailing, spacing: 0) {
             ForEach(Array(shown.enumerated().reversed()), id: \.offset) { i, p in
                 if open {
-                    PhraseChip(text: p, lit: selected == i, maxWidth: chipWidth)
+                    PhraseChip(text: p, lit: selected == i, maxWidth: chipWidth, leading: leading)
                         .frame(height: QuickPhrases.rowHeight)
-                        .offset(x: QuickPhrases.bowOffset(i, count: n))
+                        .offset(x: QuickPhrases.bowOffset(i, count: n) * (leading ? -1 : 1))
                         .transition(reduceMotion
                             ? .opacity
                             : .asymmetric(
-                                insertion: .scale(scale: 0.92, anchor: .bottomTrailing).combined(with: .opacity)
+                                insertion: .scale(scale: 0.92, anchor: leading ? .bottomLeading : .bottomTrailing).combined(with: .opacity)
                                     .animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.22).delay(Double(min(i, 12)) * 0.025)),
                                 removal: .opacity.animation(.timingCurve(0.23, 1, 0.32, 1, duration: 0.12))))
                 }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .frame(width: chipWidth + QuickPhrases.bow, alignment: .trailing)
+        .frame(width: chipWidth + QuickPhrases.bow, alignment: leading ? .leading : .trailing)
+        .background { if leading, open { ArcBackdrop().transition(.opacity.animation(.easeOut(duration: 0.15))) } }
         .animation(.easeOut(duration: 0.1), value: selected)
     }
 
@@ -198,10 +220,24 @@ struct PhraseSendButton<Label: View>: View {
     }
 }
 
+/// Behind an agent chat's arc: its lines, left aligned as the phrases are,
+/// ran on from the chips and read as one with them, so they fade into the
+/// page, softly at the top and the far side.
+private struct ArcBackdrop: View {
+    var body: some View {
+        Theme.Surface.background.opacity(0.94)
+            .mask { LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.16)], startPoint: .top, endPoint: .bottom) }
+            .mask { LinearGradient(stops: [.init(color: .black, location: 0.7), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing) }
+            .padding(EdgeInsets(top: -44, leading: -Theme.Spacing.gutter, bottom: -4, trailing: -Theme.Spacing.gutter))
+            .allowsHitTesting(false)
+    }
+}
+
 private struct PhraseChip: View {
     let text: String
     let lit: Bool
     var maxWidth: CGFloat = .infinity
+    var leading = false
 
     var body: some View {
         Text(text)
@@ -221,9 +257,10 @@ private struct PhraseChip: View {
                         .overlay(Capsule().strokeBorder(Theme.Personal.chipEdge, lineWidth: 0.5))
                 }
             }
-            .scaleEffect(lit ? 1.06 : 1, anchor: .trailing)
+            .shadow(color: .black.opacity(leading ? 0.16 : 0), radius: 8, y: 2)
+            .scaleEffect(lit ? 1.06 : 1, anchor: leading ? .leading : .trailing)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: maxWidth, alignment: .trailing)
+            .frame(maxWidth: maxWidth, alignment: leading ? .leading : .trailing)
     }
 }
 
@@ -251,8 +288,11 @@ struct QuickPhrasesEditor: View {
                         .onSubmit(add)
                 }
             } footer: {
-                Text(sends ? "Hold Send, slide up to a phrase and let go to send it."
-                           : "Hold Send, slide up to a phrase and let go to put it in the message.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(sends ? "Hold Send, slide up to a phrase and let go to send it."
+                               : "Hold Send, slide up to a phrase and let go to put it in the message.")
+                    Text("In an agent's chat, hold the phrases button over the message the same way.")
+                }
             }
             Section {
                 Toggle("Send Right Away", isOn: $sends)
