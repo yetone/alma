@@ -1425,23 +1425,28 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	}
 
 	// Cascade newly unblocked tasks.
-	o.DispatchReadyGoalTasks(ctx, roomThreadID)
+	dispatched := o.DispatchReadyGoalTasks(ctx, roomThreadID)
 
-	// Check if all tasks finished → move goal to review & wake lead/reviewer.
+	// Check if all tasks finished → move goal to review & wake lead/reviewer,
+	// or wake room bots when remaining todo tasks are blocked on a failed dependency.
 	goal, _ := o.Goals.GetActiveGoal(ctx, roomThreadID)
 	if goal != nil && goal.Status == "executing" && len(goal.Tasks) > 0 {
-		allSettled := true
+		hasActive := false
+		hasTodo := false
 		for _, t := range goal.Tasks {
-			if t.Status == "todo" || t.Status == "running" || t.Status == "waiting_approval" {
-				allSettled = false
-				break
+			switch t.Status {
+			case "running", "waiting_approval":
+				hasActive = true
+			case "todo":
+				hasTodo = true
 			}
 		}
-		if allSettled {
-			_, _ = o.Goals.SetGoalStatus(ctx, roomThreadID, "review")
+		if !hasActive && len(dispatched) == 0 {
+			if !hasTodo {
+				_, _ = o.Goals.SetGoalStatus(ctx, roomThreadID, "review")
+			}
 			room, _ := o.GetRoom(ctx, roomThreadID)
 			if room != nil && !room.Paused {
-				// Everyone reads the results.
 				o.wakeRoomBots(ctx, room, "", nil)
 			}
 		}

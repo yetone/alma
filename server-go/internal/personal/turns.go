@@ -172,6 +172,59 @@ func herdrMeta(meta *jsonx.Object, ref any) *jsonx.Object {
 
 // ── lifecycle ──────────────────────────────────────────────────────────
 
+type recoveryChecker interface {
+	IsRecovering(ctx context.Context, threadID string) bool
+}
+
+func (a *Agent) isRecovering(ctx context.Context, threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	rc, ok := a.host.(recoveryChecker)
+	return ok && rc.IsRecovering(ctx, threadID)
+}
+
+func (a *Agent) failSystemRunLocked(ctx context.Context, r *jsonx.Object, errText string) bool {
+	if r.Val("status") != "running" {
+		return false
+	}
+	r.Set("status", "failed")
+	r.Set("error", errText)
+	r.Set("completedAt", a.iso())
+	r.Set("resumed", false)
+	if cb := a.OnRunFinished; cb != nil {
+		snap := r.Clone()
+		go cb(context.WithoutCancel(ctx), snap)
+	}
+	return true
+}
+
+// FailUnrecoveredRun ends a startup-recovery-claimed run when recovery could not start a turn.
+func (a *Agent) FailUnrecoveredRun(ctx context.Context, threadID string) bool {
+	if threadID == "" {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.host != nil && a.host.IsGenerating(ctx, threadID) {
+		return false
+	}
+	changed := false
+	for _, r := range a.st.runs {
+		if sv(r, "threadId") != threadID {
+			continue
+		}
+		if a.failSystemRunLocked(ctx, r, "Interrupted (Alma quit while it ran)") {
+			changed = true
+		}
+	}
+	if changed {
+		a.save()
+		a.changedLocked()
+	}
+	return changed
+}
+
 // Attach is attach(host): runs mid-flight when the app quit are failed,
 // queued notices retried, and the stale-run sweep started.
 func (a *Agent) Attach(ctx context.Context) {
@@ -189,13 +242,12 @@ func (a *Agent) Attach(ctx context.Context) {
 		if r.Val("status") != "running" {
 			continue
 		}
-		if th := sv(r, "threadId"); th != "" && a.host.IsGenerating(ctx, th) {
+		if th := sv(r, "threadId"); th != "" && (a.host.IsGenerating(ctx, th) || a.isRecovering(ctx, th)) {
 			continue
 		}
-		r.Set("status", "failed")
-		r.Set("error", "Interrupted (Alma quit while it ran)")
-		r.Set("completedAt", a.iso())
-		changed = true
+		if a.failSystemRunLocked(ctx, r, "Interrupted (Alma quit while it ran)") {
+			changed = true
+		}
 	}
 	if changed {
 		a.save()
@@ -227,14 +279,13 @@ func (a *Agent) failStaleRuns(ctx context.Context) {
 		if r.Val("status") != "running" {
 			continue
 		}
-		if th := sv(r, "threadId"); th != "" && a.host.IsGenerating(ctx, th) {
+		if th := sv(r, "threadId"); th != "" && (a.host.IsGenerating(ctx, th) || a.isRecovering(ctx, th)) {
 			continue
 		}
 		if a.staleLocked(r) {
-			r.Set("status", "failed")
-			r.Set("error", "Timed out")
-			r.Set("completedAt", a.iso())
-			changed = true
+			if a.failSystemRunLocked(ctx, r, "Timed out") {
+				changed = true
+			}
 		}
 	}
 	if changed {

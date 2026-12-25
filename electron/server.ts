@@ -4483,6 +4483,8 @@ export class APIServer {
     // controller and the generating_snapshot lists them (resumeSubagentsVisibly).
     // G6a: each change reaches Go's /ws/threads (stop_hold), which leaves the thread's stops to Node meanwhile.
     private startupSubagentResumes: Map<string, AbortController> = new NotifyingMap<string, AbortController>(threadId => this.sendStopHoldToGo(threadId));
+    private pendingStartupRecoveries: Map<string, number> = new Map();
+    private activeStartupRecoveries: Set<string> = new Set();
     private cronGenerationOwners = new WeakMap<AbortController, CronGenerationIdentity>();
     // Title generation is tied to a completed turn, never to rendering/opening
     // history. Dedupe concurrent completion paths and cap retries per process.
@@ -37360,6 +37362,8 @@ ${memoryList}`;
 
             // Schedule task resumption after server is fully ready (delay to let WS connect)
             if (threadsToResume.length > 0) {
+                const claimDeadline = Date.now() + 3 * 60_000;
+                for (const t of threadsToResume) this.pendingStartupRecoveries.set(t.id, claimDeadline);
                 setTimeout(() => void this.resumeInterruptedTasks(threadsToResume), 10_000);
             }
         } catch (error) {
@@ -37376,6 +37380,7 @@ ${memoryList}`;
     private async resumeInterruptedTask(thread: { id: string; title: string; model?: string }): Promise<void> {
         // Set while the subagent phase shows the thread as working and no turn has taken it over.
         const state = { working: false };
+        this.activeStartupRecoveries.add(thread.id);
         try {
             // First, transparently resume any subagents that were mid-run when the
             // app died: replay their saved transcript and write the real result back
@@ -37446,9 +37451,17 @@ ${memoryList}`;
         } catch (err) {
             console.error(`[StartupRecovery] Failed to resume thread ${thread.id}:`, err);
         } finally {
+            this.activeStartupRecoveries.delete(thread.id);
+            this.pendingStartupRecoveries.delete(thread.id);
+            const busyNow = this.threadBusy(thread.id, 'recovery settle');
+            if (!busyNow) {
+                this.personalAgent?.onRecoveryAborted?.(thread.id);
+            } else {
+                this.personalAgent?.onRecoverySettled?.(thread.id);
+            }
             // The subagent phase marked the thread working and no turn took it
             // over: settle it (unless a turn the user started holds it now).
-            if (state.working && !this.threadBusy(thread.id, 'recovery settle')) {
+            if (state.working && !busyNow) {
                 databaseService.updateThread(thread.id, { isGenerating: false });
                 this.broadcastThreadSync('thread_generating', { id: thread.id, isGenerating: false, reason: 'reset' });
             }
@@ -44589,6 +44602,16 @@ ${result.logs}
             threadModel: id => databaseService.getThreadById(id)?.model || null,
             defaultModel,
             isGenerating: id => this.threadBusy(id, 'channel'),
+            isRecovering: id => {
+                if (this.activeStartupRecoveries.has(id) || this.startupSubagentResumes.has(id)) return true;
+                const exp = this.pendingStartupRecoveries.get(id);
+                if (exp === undefined) return false;
+                if (Date.now() >= exp) {
+                    this.pendingStartupRecoveries.delete(id);
+                    return false;
+                }
+                return true;
+            },
             postNotice: (threadId, text, meta, replyTo, noticeId) =>
                 postPersonalNotice(
                     {
@@ -44778,7 +44801,12 @@ ${result.logs}
         let agent: PersonalAgentApi;
         if (GO_PERSONAL_URL) {
             // Go owns state.json; this process only answers its host ops.
-            agent = new GoPersonalAgent(body => goBridgePost(GO_PERSONAL_URL, '/__alma_go/personal-node', body), host, dir);
+            agent = new GoPersonalAgent(
+                body => goBridgePost(GO_PERSONAL_URL, '/__alma_go/personal-node', body),
+                host,
+                dir,
+                [...this.pendingStartupRecoveries.keys()]
+            );
         } else {
             const local = new PersonalAgent(dir);
             local.attach(host);
