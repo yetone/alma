@@ -6,7 +6,9 @@ package herdr
 //
 //	/api/herdr-remote/<token>/<host>/api/herdr/...       HTTP
 //	/api/herdr-remote/<token>/<host>/ws/herdr...         WebSocket
+//	/api/herdr-remote/<token>/<host>/api/health          whether it has a desktop
 //	/api/herdr-remote/<token>/<host>/ws/screen           the Mac's screen
+//	/api/herdr-remote/<token>/<host>/ws/chrome           a tab of its Chrome (Remote Browser)
 //	/api/herdr-remote/<token>/<host>/screen              that screen as a web page
 //	/api/herdr-remote/<token>/<host>/api/simulators      its simulators
 //	/api/herdr-remote/<token>/<host>/ws/simulator/<id>   one simulator
@@ -720,6 +722,8 @@ var (
 		regexp.MustCompile(`^/api/herdr/[^/]`),
 		regexp.MustCompile(`^/ws/herdr(/[a-z]+)?$`),
 		regexp.MustCompile(`^/ws/screen$`),
+		regexp.MustCompile(`^/api/health$`),
+		regexp.MustCompile(`^/ws/chrome$`),
 		regexp.MustCompile(`^/api/simulators(/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})/(boot|shutdown))?$`),
 		regexp.MustCompile(`^/ws/simulator/([A-Fa-f0-9-]{36}|android:[A-Za-z0-9._-]{1,128})$`),
 	}
