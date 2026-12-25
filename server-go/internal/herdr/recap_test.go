@@ -101,13 +101,47 @@ func TestPlanRecap(t *testing.T) {
 	if text := RecapConversation(notes, nil); strings.Contains(text, "Lead mode") || strings.Contains(text, "Understood") {
 		t.Error(text)
 	}
-	// The latest 12000 UTF-16 units, the rest cut.
-	long := []*herdrtranscript.Item{}
-	for i := range 20 {
-		long = append(long, &herdrtranscript.Item{ID: "x", Kind: "assistant", Text: strings.Repeat("é", 1400) + string(rune('a'+i))})
+}
+
+func TestRecapConversationClipping(t *testing.T) {
+	items := recapChat()
+	items[0].Text = "Request: " + strings.Repeat("x", 1800) + " Check the final column."
+	items[2].Text = "Completed: " + strings.Repeat("😀", 1000) + " All checks passed."
+	plan := PlanRecap(items, idle(nil))
+	if !plan.Due || plan.After != "a1" {
+		t.Fatal(plan)
 	}
-	if text := RecapConversation(long, nil); !strings.HasPrefix(text, "…") || len(u16(text)) != 12_001 {
-		t.Error(len(u16(text)))
+	for _, want := range []string{"User: Request:", "Check the final column.", "Agent: Completed:", "All checks passed."} {
+		if !strings.Contains(plan.Conversation, want) {
+			t.Errorf("conversation lacks %q", want)
+		}
+	}
+	if strings.Count(plan.Conversation, "[…excerpt clipped for recap…]") != 2 || strings.ContainsRune(plan.Conversation, 0xFFFD) {
+		t.Error("expected two excerpt markers and intact Unicode")
+	}
+	if strings.Contains(plan.Conversation, "Interrupted") {
+		t.Error("a completed reply should have no interruption notice")
+	}
+	items = append(items, &herdrtranscript.Item{ID: "n", Kind: "notice", Text: "Interrupted"})
+	if interrupted := PlanRecap(items, idle(nil)); !interrupted.Due || !strings.Contains(interrupted.Conversation, "Notice: Interrupted") {
+		t.Error("expected a real interruption notice to reach the model")
+	}
+	if !strings.Contains(RecapSystem, "explicit evidence") {
+		t.Error("prompt must require evidence of interruption")
+	}
+}
+
+func TestRecapConversationBudget(t *testing.T) {
+	var items []*herdrtranscript.Item
+	for range 20 {
+		items = append(items, &herdrtranscript.Item{ID: "x", Kind: "assistant", Text: strings.Repeat("😀", 700) + " done."})
+	}
+	prev := &Recap{Text: "Previous work. " + strings.Repeat("😀", 6500)}
+	text := RecapConversation(items, prev)
+	if len(u16(text)) > 12_000 || !strings.HasPrefix(text, "Earlier recap: Previous work.") ||
+		!strings.Contains(text, "[…excerpt clipped for recap…]") || !strings.HasSuffix(text, " done.") ||
+		strings.ContainsRune(text, 0xFFFD) {
+		t.Error("expected a bounded excerpt with the earlier recap, newest ending and intact Unicode")
 	}
 }
 
@@ -119,6 +153,7 @@ func TestCleanRecap(t *testing.T) {
 		"":                                      "",
 		"<p>SUMMARY :  done</p> `x`":            "done x",
 		strings.Repeat("a", 599) + "  bbbbbbbb": strings.Repeat("a", 599) + "…",
+		strings.Repeat("a", 599) + "😀 done":     strings.Repeat("a", 599) + "…",
 	} {
 		if got := CleanRecap(raw); got != want {
 			t.Errorf("%q: %q, want %q", raw, got, want)
@@ -416,9 +451,9 @@ func TestRecapRoute(t *testing.T) {
 		"if (asks < 2 && tools < 1) return { due: false, reason: 'nothing_new' };",
 		"const pick = ['command', 'cmd', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt']",
 		".replace(/^\\s*(recap|summary|回顾|总结|概要|振り返り)\\s*[:：]\\s*/i, '')",
-		"return t.length > 600 ? `${t.slice(0, 600).trimEnd()}…` : t;",
+		"return t.length > 600 ? `${t.slice(0, splitsSurrogate(t, 600) ? 599 : 600).trimEnd()}…` : t;",
 		"id: `recap-${crypto.createHash('sha1').update(`${session}\\u0000${after}`).digest('hex').slice(0, 16)}`,",
-		RecapSystem,
+		strings.ReplaceAll(RecapSystem, "[…excerpt clipped for recap…]", "${EXCERPT_MARKER}"),
 	} {
 		if !strings.Contains(rs, line) {
 			t.Errorf("recap.ts no longer has %q", line)

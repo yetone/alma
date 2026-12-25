@@ -60,6 +60,7 @@ const OPENING_CHARS = 4_000;
 const OPENING_ASKS = 3;
 const OPENING_REPLIES = 4;
 const ASK_CHARS = 200;
+const EXCERPT_MARKER = '[…excerpt clipped for recap…]';
 const PER_SESSION = 20;
 const SESSIONS = 400;
 const SAVE_DELAY_MS = 1_000;
@@ -117,9 +118,23 @@ export function planRecap(items: HerdrChatItem[], opts: { now: number; lastActiv
     return { due: true, after: last.id, conversation: recapConversation(live, askless ? undefined : opts.prev) };
 }
 
-function clip(s: string, n: number): string {
+// A UTF-16 boundary points into a code point if it lands at its low surrogate.
+function splitsSurrogate(s: string, at: number): boolean {
+    const before = s.charCodeAt(at - 1);
+    const after = s.charCodeAt(at);
+    return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
+function clip(s: string, n: number, keepEnding = true): string {
     const t = s.trim().replace(/\n{3,}/g, '\n\n');
-    return t.length > n ? `${t.slice(0, n)}…` : t;
+    if (t.length <= n) return t;
+    const gap = ` ${EXCERPT_MARKER} `;
+    const available = n - gap.length;
+    const head = keepEnding ? Math.floor(available / 2) : available + 1;
+    const prefix = t.slice(0, splitsSurrogate(t, head) ? head - 1 : head);
+    if (!keepEnding) return prefix + gap.trimEnd();
+    const tail = t.length - (available - head);
+    return prefix + gap + t.slice(splitsSurrogate(t, tail) ? tail + 1 : tail);
 }
 
 function oneLine(s: string, n: number): string {
@@ -172,9 +187,13 @@ export function recapConversation(items: HerdrChatItem[], prev?: HerdrRecap): st
                 break;
         }
     }
-    let text = lines.join('\n\n');
-    if (text.length > INPUT_CHARS) text = `…${text.slice(text.length - INPUT_CHARS)}`;
-    return prev ? `Earlier recap: ${prev.text}\n\n${text}` : text;
+    const earlier = prev ? `Earlier recap: ${clip(prev.text, 600)}\n\n` : '';
+    const text = lines.join('\n\n');
+    const budget = INPUT_CHARS - earlier.length;
+    if (text.length <= budget) return earlier + text;
+    const gap = `${EXCERPT_MARKER}\n\n`;
+    const tail = text.length - (budget - gap.length);
+    return earlier + gap + text.slice(splitsSurrogate(text, tail) ? tail + 1 : tail);
 }
 
 /** What the user typed, without the paths of what they attached; a message of only pictures or files says so. */
@@ -209,14 +228,14 @@ export function recapOpening(head: HerdrChatItem[]): string {
             lines.push(`Agent: ${clip(it.text!, 600)}`);
         }
     }
-    return clip(lines.join('\n\n'), OPENING_CHARS);
+    return clip(lines.join('\n\n'), OPENING_CHARS, false);
 }
 
 export const RECAP_SYSTEM = `You write the recap a coding agent shows its user when they come back to an idle session. They may have been away for hours, with other sessions open, and no longer know what this one was for.
 Answer with exactly two lines:
 Ask: what the user originally asked for in this session, taken from how the session began. One short phrase, at most about 20 words (about 40 characters in Chinese or Japanese), that sums up the concrete problem or thing wanted in your own words; never copy their message out. If they opened with only a picture or a file, work out from the replies what it was about and say that, without mentioning the picture; if nothing tells, write none. If they have since moved on to different work, add that after a semicolon; the original ask stays first. No progress or results here.
 Recap: one or two short sentences, at most about 40 words (about 80 characters in Chinese or Japanese), speaking as the agent in the first person: where things stand — what was done or found — then what comes next, or what you are waiting on from the user. Don't repeat the ask.
-Use only what the conversation says; never invent progress, files or results. If the last turn failed or stopped, say so.
+Use only what the conversation says; never invent progress, files or results. Report that the last turn failed or stopped only when the conversation gives explicit evidence, such as an interruption notice or an error that ended the turn. The marker ${EXCERPT_MARKER} means text was omitted to fit the recap input. Never infer interruption from an excerpt boundary, ellipsis, or incomplete formatting.
 Plain text: no markdown, no lists, no heading, nothing before or after the two lines.
 Keep the labels "Ask:" and "Recap:" as they are; write everything after them in the language the user writes in.`;
 
@@ -244,7 +263,13 @@ export function readRecap(raw: string | null | undefined): { ask: string | null;
     const from = recapAt < 0 ? at + 1 : recapAt;
     const text = cleanRecap(lines.slice(from).join('\n'));
     if (!text) return null;
-    const ask = lines.slice(at, from).join(' ').replace(ASK_LABEL, '').replace(/<\/?[a-z][^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
+    const ask = lines
+        .slice(at, from)
+        .join(' ')
+        .replace(ASK_LABEL, '')
+        .replace(/<\/?[a-z][^>]*>/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
     if (!ask || NO_ASK.test(ask)) return { ask: null, text };
     const chars = [...ask];
     return { ask: chars.length > ASK_CHARS ? `${chars.slice(0, ASK_CHARS).join('').trimEnd()}…` : ask, text };
@@ -260,7 +285,7 @@ export function cleanRecap(raw: string | null | undefined): string | null {
         .replace(/\s+/g, ' ')
         .trim();
     if (!t) return null;
-    return t.length > 600 ? `${t.slice(0, 600).trimEnd()}…` : t;
+    return t.length > 600 ? `${t.slice(0, splitsSurrogate(t, 600) ? 599 : 600).trimEnd()}…` : t;
 }
 
 /** The recaps of each session, kept in a file, and the writing of new ones. */
@@ -304,13 +329,7 @@ export class HerdrRecaps {
         return job;
     }
 
-    private async run(
-        session: string,
-        after: string,
-        latest: string,
-        opening: string,
-        askBefore = ''
-    ): Promise<{ made: boolean; reason?: RecapSkip }> {
+    private async run(session: string, after: string, latest: string, opening: string, askBefore = ''): Promise<{ made: boolean; reason?: RecapSkip }> {
         const conversation = opening ? `How the session began:\n\n${opening}\n\n----\n\nThe latest turns:\n\n${latest}` : latest;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const late = new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), this.timeoutMs)));

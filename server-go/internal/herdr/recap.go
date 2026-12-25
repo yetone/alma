@@ -52,6 +52,7 @@ const (
 	recapOpeningAsks   = 3
 	recapOpeningTexts  = 4
 	recapAskChars      = 200
+	recapExcerptMarker = "[…excerpt clipped for recap…]"
 	recapPerSession    = 20
 	recapSessions      = 400
 	recapSaveDelayMS   = 1_000
@@ -62,7 +63,7 @@ const RecapSystem = `You write the recap a coding agent shows its user when they
 Answer with exactly two lines:
 Ask: what the user originally asked for in this session, taken from how the session began. One short phrase, at most about 20 words (about 40 characters in Chinese or Japanese), that sums up the concrete problem or thing wanted in your own words; never copy their message out. If they opened with only a picture or a file, work out from the replies what it was about and say that, without mentioning the picture; if nothing tells, write none. If they have since moved on to different work, add that after a semicolon; the original ask stays first. No progress or results here.
 Recap: one or two short sentences, at most about 40 words (about 80 characters in Chinese or Japanese), speaking as the agent in the first person: where things stand — what was done or found — then what comes next, or what you are waiting on from the user. Don't repeat the ask.
-Use only what the conversation says; never invent progress, files or results. If the last turn failed or stopped, say so.
+Use only what the conversation says; never invent progress, files or results. Report that the last turn failed or stopped only when the conversation gives explicit evidence, such as an interruption notice or an error that ended the turn. The marker ` + recapExcerptMarker + ` means text was omitted to fit the recap input. Never infer interruption from an excerpt boundary, ellipsis, or incomplete formatting.
 Plain text: no markdown, no lists, no heading, nothing before or after the two lines.
 Keep the labels "Ask:" and "Recap:" as they are; write everything after them in the language the user writes in.`
 
@@ -208,21 +209,44 @@ var (
 	recapLabel      = lazyre.New(`(?i)^[` + jsSpace + `]*(recap|summary|回顾|总结|概要|振り返り)[` + jsSpace + `]*[:：][` + jsSpace + `]*`)
 )
 
-// recapCut is s.slice(0, n) when s is longer than n UTF-16 units.
-func recapCut(s string, n int) (string, bool) {
-	u := u16(s)
-	if len(u) <= n {
-		return s, false
+// recapSplitsSurrogate reports whether a UTF-16 boundary falls inside a code point.
+func recapSplitsSurrogate(u []uint16, at int) bool {
+	return at > 0 && at < len(u) && u[at-1] >= 0xd800 && u[at-1] <= 0xdbff &&
+		u[at] >= 0xdc00 && u[at] <= 0xdfff
+}
+
+func recapHead(u []uint16, end int) string {
+	if recapSplitsSurrogate(u, end) {
+		end--
 	}
-	return string(utf16.Decode(u[:n])), true
+	return string(utf16.Decode(u[:end]))
+}
+
+func recapTail(u []uint16, start int) string {
+	if recapSplitsSurrogate(u, start) {
+		start++
+	}
+	return string(utf16.Decode(u[start:]))
 }
 
 func recapClip(s string, n int) string {
+	return recapExcerpt(s, n, true)
+}
+
+func recapExcerpt(s string, n int, keepEnding bool) string {
 	t := recapBlankLines.ReplaceAllString(jsonx.TrimJS(s), "\n\n")
-	if c, cut := recapCut(t, n); cut {
-		return c + "…"
+	u := u16(t)
+	if len(u) <= n {
+		return t
 	}
-	return t
+	const gap = " " + recapExcerptMarker + " "
+	available := n - len(u16(gap))
+	if !keepEnding {
+		return recapHead(u, available+1) + strings.TrimRight(gap, " ")
+	}
+	head := available / 2
+	tail := len(u) - (available - head)
+	return recapHead(u, head) + gap + recapTail(u, tail)
 }
 
 func recapOneLine(s string, n int) string { return recapClip(recapSpaces.ReplaceAllString(s, " "), n) }
@@ -296,14 +320,17 @@ func RecapConversation(items []*herdrtranscript.Item, prev *Recap) string {
 			lines = append(lines, "Notice: "+recapOneLine(it.Text, 200))
 		}
 	}
-	text := strings.Join(lines, "\n\n")
-	if u := u16(text); len(u) > recapInputChars {
-		text = "…" + string(utf16.Decode(u[len(u)-recapInputChars:]))
-	}
+	earlier := ""
 	if prev != nil {
-		return "Earlier recap: " + prev.Text + "\n\n" + text
+		earlier = "Earlier recap: " + recapClip(prev.Text, 600) + "\n\n"
 	}
-	return text
+	text := strings.Join(lines, "\n\n")
+	budget := recapInputChars - len(u16(earlier))
+	if u := u16(text); len(u) > budget {
+		const gap = recapExcerptMarker + "\n\n"
+		text = gap + recapTail(u, len(u)-(budget-len(u16(gap))))
+	}
+	return earlier + text
 }
 
 var recapTaskCommand = lazyre.New(`^/[^` + jsSpace + `]+[` + jsSpace + `]+[^` + jsSpace + `]`)
@@ -347,7 +374,7 @@ func RecapOpening(head []*herdrtranscript.Item) string {
 			lines = append(lines, "Agent: "+recapClip(it.Text, 600))
 		}
 	}
-	return recapClip(strings.Join(lines, "\n\n"), recapOpeningChars)
+	return recapExcerpt(strings.Join(lines, "\n\n"), recapOpeningChars, false)
 }
 
 var (
@@ -406,8 +433,8 @@ func CleanRecap(raw string) string {
 	t = recapMarks.ReplaceAllString(t, "")
 	t = recapLabel.ReplaceAllString(t, "")
 	t = jsonx.TrimJS(recapSpaces.ReplaceAllString(t, " "))
-	if c, cut := recapCut(t, 600); cut {
-		return strings.TrimRightFunc(c, jsonx.IsJSSpace) + "…"
+	if u := u16(t); len(u) > 600 {
+		return strings.TrimRightFunc(recapHead(u, 600), jsonx.IsJSSpace) + "…"
 	}
 	return t
 }
