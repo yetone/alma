@@ -67,7 +67,7 @@ fun ApprovalCard(request: PendingApproval) {
             // The server words it in English; a known title reads in the app's language.
             T(request.title.ifEmpty { "Allow Bash Command?" }, IosFont.subheadline.semibold)
         }
-        val asked = request.command?.takeIf { it.isNotEmpty() } ?: request.message?.takeIf { it.isNotEmpty() && request.description.isNullOrEmpty() }
+        val asked = request.asked
         asked?.let { c ->
             T(
                 c, IosFont.footnote.copy(fontFamily = FontFamily.Monospace), Theme.Text.primary,

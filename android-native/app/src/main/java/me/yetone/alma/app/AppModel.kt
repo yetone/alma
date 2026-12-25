@@ -2376,7 +2376,10 @@ class AppModel {
                 if (i >= 0) list[i] = a else { list.add(a); PushCenter.noteApproval(this, a) }
                 pendingApprovals = list
             }
-            is HandoffEvent.Resolved -> pendingApprovals = pendingApprovals.filter { it.requestId != e.requestId }
+            is HandoffEvent.Resolved -> {
+                PushCenter.removeApproval(e.requestId)
+                pendingApprovals = pendingApprovals.filter { it.requestId != e.requestId }
+            }
         }
     }
 

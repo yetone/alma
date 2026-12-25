@@ -21,6 +21,10 @@ data class PendingApproval(
      *  request without a [command] (an ACP agent's, a script's). */
     val message: String? = null,
 ) {
+    /** What there is to read before answering: the command, else the
+     *  server's words when no [description] says it. */
+    val asked: String? get() = command?.takeIf { it.isNotEmpty() } ?: message?.takeIf { it.isNotEmpty() && description.isNullOrEmpty() }
+
     companion object {
         fun from(json: JsonValue?): PendingApproval? {
             val rid = json?.get("requestId")?.string ?: return null
