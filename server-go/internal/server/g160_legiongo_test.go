@@ -263,6 +263,9 @@ func TestG160LegionNodeSource(t *testing.T) {
 	if strings.Count(s, "new LegionService(") != 1 || strings.Count(s, "registerLegionRoutes(") != 1 {
 		t.Fatal("Node builds a LegionService under ALMA_GO_LEGION=1")
 	}
+	if strings.Count(s, "installedAgents: installedCodingAgents,") != 2 || strings.Contains(s, "(['claude', 'codex', 'pi', 'agy'] as const)") {
+		t.Fatal("Node Legion must share installedCodingAgents discovery with Lead")
+	}
 }
 
 func TestG160LegionHerdrStartBody(t *testing.T) {
