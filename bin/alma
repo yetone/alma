@@ -93,6 +93,25 @@ function runSkillsCli(runner, cliArgs, options) {
     _execSync([command, ...first, 'skills', ...cliArgs.map(a => `"${a}"`)].join(' '), options);
 }
 
+/**
+ * Path to a personal skill's folder for a CLI-supplied skill name. `skill
+ * create` and `skill uninstall` run locally without tool approval, so a
+ * skill name must be a single folder name directly inside
+ * ~/.config/alma/skills — never a path, '.'/'..' or an absolute path.
+ */
+function personalSkillDir(name) {
+    if (typeof name !== 'string' || !/^[A-Za-z0-9_][A-Za-z0-9._-]*$/.test(name) || name.includes('..') || name.endsWith('.')) {
+        throw new Error(`Invalid skill name ${JSON.stringify(name)}: expected a single folder name (letters, digits, '_', '-', '.'), not a path`);
+    }
+    const skillsDir = _path.resolve(_os.homedir(), '.config', 'alma', 'skills');
+    const dir = _path.resolve(skillsDir, name);
+    const rel = _path.relative(skillsDir, dir);
+    if (!rel || rel.startsWith('..') || _path.isAbsolute(rel) || _path.dirname(dir) !== skillsDir) {
+        throw new Error(`Invalid skill name ${JSON.stringify(name)}: resolves outside ${skillsDir}`);
+    }
+    return dir;
+}
+
 /** Clone a skill's repository (a URL, or owner/repo on GitHub) into skillsDir; returns the folder's name. */
 function cloneSkillRepo(source, skillsDir) {
     const isUrl = /^https?:\/\//i.test(source);
@@ -5416,9 +5435,15 @@ Environment:
             console.error('Usage: alma skill create <name> --file <SKILL.md|-> (full SKILL.md with --- frontmatter: name, description)');
             process.exit(1);
         }
+        let dir;
+        try {
+            dir = personalSkillDir(name);
+        } catch (e) {
+            console.error(`Error: ${e.message}`);
+            process.exit(1);
+        }
         const fs = await import('fs');
         const path = await import('path');
-        const os = await import('os');
         let content;
         if (fileSrc === '-') {
             content = await new Promise(resolve => {
@@ -5434,7 +5459,6 @@ Environment:
             console.error('Error: content must be a full SKILL.md with --- frontmatter containing name and description');
             process.exit(1);
         }
-        const dir = path.join(os.homedir(), '.config', 'alma', 'skills', name);
         if (fs.existsSync(path.join(dir, 'SKILL.md'))) {
             console.error(`Error: skill "${name}" already exists at ${dir}`);
             process.exit(1);
@@ -5504,10 +5528,14 @@ Environment:
     }
 
     if (cmd === 'skill' && args[1] === 'uninstall' && args[2]) {
-        const os = await import('os');
-        const path = await import('path');
         const fs = await import('fs');
-        const skillPath = path.join(_os.homedir(), '.config', 'alma', 'skills', args[2]);
+        let skillPath;
+        try {
+            skillPath = personalSkillDir(args[2]);
+        } catch (e) {
+            console.error(`Error: ${e.message}`);
+            process.exit(1);
+        }
         if (fs.existsSync(skillPath)) {
             fs.rmSync(skillPath, { recursive: true });
             console.log(`✅ Uninstalled: ${args[2]}`);
