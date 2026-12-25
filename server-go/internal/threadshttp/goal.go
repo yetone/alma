@@ -341,28 +341,36 @@ func goalEvaluatorPrompt(condition, transcript string) string {
 // An answer with no verdict in it is unavailable (reason says so).
 func goalParseVerdict(raw string) (met bool, reason string, ok bool) {
 	text := jsonx.TrimJS(raw)
-	// /\{[\s\S]*?\}/: the first '{' and the first '}' after it.
+	// The answer ends at the first '}' that closes it: a reason may hold one too.
 	if i := strings.IndexByte(text, '{'); i >= 0 {
-		if j := strings.IndexByte(text[i:], '}'); j >= 0 {
-			match := text[i : i+j+1]
+		for end := i; ; {
+			j := strings.IndexByte(text[end:], '}')
+			if j < 0 {
+				break
+			}
+			end += j + 1
+			match := text[i:end]
 			if surrogateEscape.MatchString(match) {
 				return false, "", false
 			}
-			if v, err := jsonx.Parse([]byte(match)); err == nil {
-				if o, isObj := jsonx.AsObject(v); isObj {
-					if m, isBool := o.Val("met").(bool); isBool {
-						reason = "Not met yet."
-						if m {
-							reason = "Condition met."
-						}
-						if s, isStr := o.Val("reason").(string); isStr && jsonx.TrimJS(s) != "" {
-							reason = jsonx.TrimJS(s)
-						}
-						cut, ok := cutUnits(reason, 200)
-						return m, cut, ok
+			v, err := jsonx.Parse([]byte(match))
+			if err != nil {
+				continue
+			}
+			if o, isObj := jsonx.AsObject(v); isObj {
+				if m, isBool := o.Val("met").(bool); isBool {
+					reason = "Not met yet."
+					if m {
+						reason = "Condition met."
 					}
+					if s, isStr := o.Val("reason").(string); isStr && jsonx.TrimJS(s) != "" {
+						reason = jsonx.TrimJS(s)
+					}
+					cut, ok := cutUnits(reason, 200)
+					return m, cut, ok
 				}
 			}
+			break
 		}
 	}
 	head, ok := cutUnits(text, 80)

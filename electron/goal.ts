@@ -148,17 +148,19 @@ export function buildEvaluatorPrompt(condition: string, transcript: string): str
  */
 export function parseVerdict(raw: string): EvaluatorVerdict {
     const text = (raw ?? '').trim();
-    const json = text.match(/\{[\s\S]*?\}/);
-    if (json) {
+    const start = text.indexOf('{');
+    // The answer ends at the first "}" that closes it: a reason may hold one too.
+    for (let end = start < 0 ? -1 : text.indexOf('}', start); end >= 0; end = text.indexOf('}', end + 1)) {
         try {
-            const parsed = JSON.parse(json[0]) as { met?: unknown; reason?: unknown };
+            const parsed = JSON.parse(text.slice(start, end + 1)) as { met?: unknown; reason?: unknown };
             if (typeof parsed.met === 'boolean') {
                 const reason =
                     typeof parsed.reason === 'string' && parsed.reason.trim() ? parsed.reason.trim() : parsed.met ? 'Condition met.' : 'Not met yet.';
                 return { met: parsed.met, reason: reason.slice(0, 200) };
             }
+            break;
         } catch {
-            // Fall through to the conservative default below.
+            // Not closed yet: try the next "}", else the conservative default below.
         }
     }
     return { met: false, unavailable: true, reason: `Evaluator gave no usable verdict (${text.slice(0, 80) || 'empty'}).` };

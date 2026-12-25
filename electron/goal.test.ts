@@ -47,6 +47,11 @@ describe('parseVerdict', () => {
         expect(parseVerdict('```\n{"met": true, "reason": "clean"}\n```').met).toBe(true);
     });
 
+    it('reads a reason that holds braces', () => {
+        expect(parseVerdict('{"met": true, "reason": "config is {} as asked"}')).toEqual({ met: true, reason: 'config is {} as asked' });
+        expect(parseVerdict('{"met": false, "reason": "missing } in a.ts"} Hope {this} helps').reason).toBe('missing } in a.ts');
+    });
+
     it('treats an unusable answer as no verdict, never as met', () => {
         // The asymmetry that matters: guessing "met" would report finished work
         // that was never done; guessing "not met" starts turns on a goal that
