@@ -1004,6 +1004,7 @@ import { siteIcon } from './site-icon';
 import { getSideChannelSeq, getSideChannelToolResult, NO_TOOL_RESULT_RECORDED, recordSideChannelToolResult, settleUnfinishedToolPart } from './toolPartSettlement';
 import { uniqueNamesGenerator, adjectives, animals } from 'unique-names-generator';
 import { providerIconOf } from './provider-icon';
+import { normalizeProviderCustomHeaders } from './providerCustomHeaders';
 import { magpieConnectTarget } from './magpie-provider';
 
 /**
@@ -11309,6 +11310,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                 return res.status(400).json({ error: 'Missing required fields' });
             }
 
+            // Validate before inserting, so a bad customHeaders shape is a
+            // 400 and does not leave a half-created provider behind.
+            let normalizedCustomHeaders: string | null | undefined;
+            if (customHeaders !== undefined) {
+                try {
+                    normalizedCustomHeaders = normalizeProviderCustomHeaders(customHeaders);
+                } catch (error) {
+                    return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+                }
+            }
+
             // Normalize common provider type aliases
             const TYPE_ALIASES: Record<string, string> = { gemini: 'google', 'google-gemini': 'google', gpt: 'openai', claude: 'anthropic', llama: 'ollama' };
             const normalizedType = TYPE_ALIASES[type.toLowerCase()] || type;
@@ -11341,7 +11353,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (apiFormat !== undefined) additionalUpdates.apiFormat = apiFormat;
             if (isResponseAPI !== undefined) additionalUpdates.isResponseAPI = isResponseAPI;
             if (useMaxCompletionTokens !== undefined) additionalUpdates.useMaxCompletionTokens = useMaxCompletionTokens;
-            if (customHeaders !== undefined) additionalUpdates.customHeaders = customHeaders;
+            if (customHeaders !== undefined) additionalUpdates.customHeaders = normalizedCustomHeaders;
             if (imageGenerationMode !== undefined) additionalUpdates.imageGenerationMode = imageGenerationMode;
             if (icon !== undefined) additionalUpdates.icon = icon;
             if (keyRoutes !== undefined) additionalUpdates.keyRoutes = sealKeyRoutes(keyRoutes, null);
@@ -11388,6 +11400,13 @@ Write it in the same language as the user's message (or the agent's reply if the
             if ('keyRoutes' in updates) updates.keyRoutes = sealKeyRoutes(updates.keyRoutes, oldProvider?.keyRoutes);
             // Several keys (one per line or comma-separated) are stored as `a,b`: a header cannot carry a new line.
             if (typeof updates.apiKey === 'string' && hasMultipleApiKeys(updates.apiKey)) updates.apiKey = splitApiKeys(updates.apiKey).join(',');
+            if ('customHeaders' in updates) {
+                try {
+                    updates.customHeaders = normalizeProviderCustomHeaders(updates.customHeaders);
+                } catch (error) {
+                    return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+                }
+            }
 
             const updatedProvider = databaseService.updateProvider(id, updates);
 
