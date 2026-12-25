@@ -905,9 +905,25 @@ func (b *Bot) transcribe(path string) string {
 
 // --- components ---
 
+// shouldIgnoreInteractionCustomID reports whether a component interaction's
+// raw custom_id matches any configured ignore prefix.
+func shouldIgnoreInteractionCustomID(customID string, prefixes []string) bool {
+	if customID == "" || len(prefixes) == 0 {
+		return false
+	}
+	for _, p := range prefixes {
+		if p != "" && strings.HasPrefix(customID, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // onInteraction is client.on('interactionCreate'): a button or a string
 // select goes to handleComponentInteraction (Node's model picker, G21c),
-// and its answer updates the message (else a deferUpdate).
+// and its answer updates the message (else a deferUpdate). Components whose
+// raw custom_id matches ignoreInteractionCustomIdPrefixes are skipped before
+// handling or acknowledging so another gateway consumer can answer them.
 func (b *Bot) onInteraction(d *jsonx.Object) {
 	if get(d, "type") != float64(3) {
 		return
@@ -916,13 +932,17 @@ func (b *Bot) onInteraction(d *jsonx.Object) {
 	if ct != float64(2) && ct != float64(3) {
 		return
 	}
+	customID := str(get(d, "data", "custom_id"))
+	if shouldIgnoreInteractionCustomID(customID, b.oc.ignoreInteractionPrefixes) {
+		return
+	}
 	go b.recoverGo("interactionCreate", func() {
 		id, token := str(d.Val("id")), str(d.Val("token"))
 		userID := str(get(d, "member", "user", "id"))
 		if userID == "" {
 			userID = str(get(d, "user", "id"))
 		}
-		action := str(get(d, "data", "custom_id"))
+		action := customID
 		if ct == float64(3) {
 			if vs, _ := get(d, "data", "values").([]any); len(vs) > 0 {
 				if v, _ := vs[0].(string); v != "" {

@@ -63,9 +63,10 @@ type ownedBridge struct {
 
 // ownConf is DiscordBot's filters (the bridge's settings).
 type ownConf struct {
-	guilds, channels  map[string]bool
-	replyToMentions   bool
-	ignoreNonMentions bool
+	guilds, channels          map[string]bool
+	replyToMentions           bool
+	ignoreNonMentions         bool
+	ignoreInteractionPrefixes []string
 }
 
 // BotInGo reports whether the bot is Go's (fixed at startup).
@@ -133,6 +134,38 @@ func idList(v any) map[string]bool {
 	return out
 }
 
+// prefixList is the settings' ignoreInteractionCustomIdPrefixes: an array,
+// or a JSON array in a string; non-string, blank, and duplicate entries are
+// skipped so an invalid config cannot match every interaction.
+func prefixList(v any) []string {
+	if s, ok := v.(string); ok {
+		p, err := jsonx.Parse([]byte(s))
+		if err != nil {
+			return nil
+		}
+		v = p
+	}
+	a, _ := v.([]any)
+	if len(a) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(a))
+	seen := make(map[string]bool, len(a))
+	for _, x := range a {
+		s, ok := x.(string)
+		if !ok {
+			continue
+		}
+		s = jsonx.TrimJS(s)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return out
+}
+
 // initialize is initializeDiscordBot + DiscordBridge.start (life held).
 func (s *Service) initialize() {
 	o := &s.own
@@ -158,10 +191,11 @@ func (s *Service) initialize() {
 	}
 	b := s.prepare(newBot(s, discord.OwnedID))
 	b.oc = ownConf{
-		guilds:            idList(get(d, "allowedGuildIds")),
-		channels:          idList(get(d, "allowedChannelIds")),
-		replyToMentions:   jsonx.Truthy(get(d, "replyToMentions")),
-		ignoreNonMentions: jsonx.Truthy(get(d, "ignoreNonMentionMessages")),
+		guilds:                    idList(get(d, "allowedGuildIds")),
+		channels:                  idList(get(d, "allowedChannelIds")),
+		replyToMentions:           jsonx.Truthy(get(d, "replyToMentions")),
+		ignoreNonMentions:         jsonx.Truthy(get(d, "ignoreNonMentionMessages")),
+		ignoreInteractionPrefixes: prefixList(get(d, "ignoreInteractionCustomIdPrefixes")),
 	}
 	b.in = newIntake()
 	b.own = s.cfg.Discord.NewOwned(token, discord.OwnHooks{
