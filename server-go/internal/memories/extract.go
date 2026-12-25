@@ -324,6 +324,7 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 		lines[i] = m.Role + ": " + recentTexts[i]
 	}
 	conversation := strings.Join(lines, "\n\n")
+	extractionPrompt := formatExtractionPrompt(lines)
 	ownerHint := ""
 	if hasMapping && strings.HasPrefix(chatID.String, "-") {
 		ownerHint = groupChatHint
@@ -350,8 +351,55 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	}
 	ownerHint += memoryLanguageLine(lang)
 	log.Printf("[ToolModel] Starting memory extraction for thread %s with model: %s", in.ThreadID, model)
-	run.extract(ctx, conversation, ownerHint, recent)
+	run.extract(ctx, extractionPrompt, conversation, ownerHint, recent)
 	return run.created, run.deleted, nil
+}
+
+// formatExtractionPrompt builds the user prompt for after-turn memory
+// extraction. When the sliding window spans earlier turns (> 2 messages),
+// those earlier lines are separated as read-only reference context so the
+// tool model does not re-extract facts already processed on the prior turn.
+func formatExtractionPrompt(lines []string) string {
+	if len(lines) <= 2 {
+		return "Extract memories from this conversation:\n\n" + strings.Join(lines, "\n\n")
+	}
+	split := len(lines) - 2
+	return "Extract memories from this conversation.\n\n" +
+		"## Prior Context (for reference only — already processed in an earlier turn; do not re-extract facts stated only here)\n\n" +
+		strings.Join(lines[:split], "\n\n") + "\n\n" +
+		"## Latest Turn (extract new memories or delete requests only from this turn)\n\n" +
+		strings.Join(lines[split:], "\n\n")
+}
+
+// findSlidingWindowExactDup returns the first candidate whose normalized
+// content matches content and that shares at least one validated
+// originAnchors messageId with meta. Sharing a source messageId means both
+// came from overlapping messages in the sliding extraction window, so an
+// exact text match is guaranteed redundant without a dedup LLM call.
+func findSlidingWindowExactDup(content string, meta *jsonx.Object, candidates []*sleepMemory) *sleepMemory {
+	normNew := normalizeMemoryContent(content)
+	if normNew == "" || meta == nil {
+		return nil
+	}
+	newAnchors := validatedMemoryAnchors(meta.Val("originAnchors"))
+	if len(newAnchors) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(newAnchors))
+	for _, a := range newAnchors {
+		seen[a.messageID] = true
+	}
+	for _, c := range candidates {
+		if normalizeMemoryContent(c.content) != normNew {
+			continue
+		}
+		for _, a := range validatedMemoryAnchors(looseMeta(c.metadata).Val("originAnchors")) {
+			if seen[a.messageID] {
+				return c
+			}
+		}
+	}
+	return nil
 }
 
 const groupChatHint = "\n\nIMPORTANT — GROUP CHAT CONTEXT: This conversation is from a GROUP CHAT with multiple participants. Messages from different people are prefixed with [From: name]. For the \"User\" memory field, ONLY extract memories about the bot OWNER (the person who runs Alma). However, you SHOULD extract noteworthy facts about OTHER group members as separate entries with the format \"PERSON:<name>: <fact>\" (e.g. \"PERSON:Boey: works as a designer, prefers minimalist aesthetics\"). These will be routed to the people profile system. If you cannot determine who the owner is, use \"NO_MEMORY\" for the User field but still extract PERSON entries for others."
@@ -376,8 +424,8 @@ func uiText(parts []any) (string, bool) {
 }
 
 // extract is summarizeAndStoreMemories from its first model request on.
-func (r *memoryRun) extract(ctx context.Context, conversation, ownerHint string, recent []TurnMessage) {
-	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, memorySummarizationPrompt+ownerHint, "Extract memories from this conversation:\n\n"+conversation, toolgen.Usage{})
+func (r *memoryRun) extract(ctx context.Context, extractionPrompt, conversation, ownerHint string, recent []TurnMessage) {
+	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, memorySummarizationPrompt+ownerHint, extractionPrompt, toolgen.Usage{})
 	if err == nil && !ok {
 		err = errors.New("tool model unavailable")
 	}
@@ -749,6 +797,10 @@ func (r *memoryRun) addOp(ctx context.Context, op memoryOp, anchors []any) error
 		return err
 	}
 	if len(candidates) > 0 {
+		if findSlidingWindowExactDup(trimmed, meta, candidates) != nil {
+			log.Print("[Memory] Skipping exact duplicate from overlapping turn window")
+			return nil
+		}
 		lines := make([]string, len(candidates))
 		for i, m := range candidates {
 			tag, err := durabilityTag(m)
