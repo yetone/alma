@@ -25,6 +25,14 @@ class FeaturesTest {
         assertEquals("已隐藏 1 个", Feature.summary(s.hiddenFeatures, chinese = true))
     }
 
+    /** The phones' own check: the desktop keeps the id with the rest. */
+    @Test fun shipHidesByItself() {
+        val s = settings("""["ship"]""")
+        assertFalse(s.shows(Feature.Ship))
+        assertEquals(listOf(Feature.Ship), Feature.entries.filter { !s.shows(it) })
+        assertEquals(emptyList<String>(), Feature.setting(Feature.Ship, true, s.hiddenFeatures))
+    }
+
     @Test fun settingKeepsTheOtherIds() {
         val hidden = Feature.setting(Feature.Terminal, false, listOf("gallery", "fromTheFuture"))
         assertEquals(listOf("gallery", "fromTheFuture", "terminal"), hidden)

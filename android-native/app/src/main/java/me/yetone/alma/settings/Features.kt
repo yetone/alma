@@ -29,6 +29,8 @@ enum class Feature(val id: String, private val title: String) {
     Goals("goals", "Goals & Loops"),
     ScheduledSend("scheduledSend", "Schedule a Send"),
     PromptOptimize("promptOptimize", "Optimize prompt"),
+    /** Ship and its menu over an agent chat's composer; the desktop has none. */
+    Ship("ship", "Ship"),
     Git("git", "Changes & Git"),
     Terminal("terminal", "Terminal"),
     Browser("browser", "Browser"),
@@ -40,7 +42,7 @@ enum class Feature(val id: String, private val title: String) {
     companion object {
         val groups = listOf(
             "Lists" to listOf(Bots, Boards, Legion),
-            "Chat" to listOf(Goals, ScheduledSend, PromptOptimize),
+            "Chat" to listOf(Goals, ScheduledSend, PromptOptimize, Ship),
             "Tools" to listOf(Git, Terminal, Browser, Outputs, Simulator),
         )
 

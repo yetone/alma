@@ -76,4 +76,27 @@ final class FeaturesUITests: XCTestCase {
         openFeatures(app)
         shot(app, "features-zh")
     }
+
+    /// Ship over an agent chat's composer, on the stand-in Mac: there until
+    /// its check is off, and only it goes.
+    func testShipLeavesTheAgentChat() {
+        func chat(_ hidden: String?) -> XCUIApplication {
+            let app = XCUIApplication()
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launchEnvironment = ["ALMA_DEV_NO_SAFE_MODE": "1", "ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_OPEN": "p3"]
+            if let hidden { app.launchEnvironment["ALMA_DEV_HERDR_HIDDEN"] = hidden }
+            app.launch()
+            XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "composerMore").firstMatch.waitForExistence(timeout: 30), "the chat's composer")
+            return app
+        }
+        var app = chat(nil)
+        XCTAssertTrue(app.buttons["More Ways to Ship"].firstMatch.waitForExistence(timeout: 10), "Ship shows to begin with")
+        shot(app, "ship-shown")
+        app.terminate()
+
+        app = chat("ship")
+        sleep(4)
+        XCTAssertFalse(app.buttons["More Ways to Ship"].firstMatch.exists, "Ship is still over the composer")
+        shot(app, "ship-hidden")
+    }
 }
