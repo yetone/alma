@@ -2230,6 +2230,7 @@
             "unlockUpdate": "Update",
             "relockTitle": "Lock the computer again when the phone leaves",
             "lockWhenPhoneLeavesTitle": "Lock the computer when the phone leaves",
+            "lockWhenPhoneLeavesDescription": "Locks when the screen session ends, even if the phone did not unlock it or you are at the computer.",
             "keepAwakeTitle": "Keep this computer awake for the phone",
             "unlockMissing": "This copy of Alma has no alma-screen.exe. Reinstall Alma from alma.now.",
             "windowsFirewallStillBlocked": "The rule was added, but Windows still blocks the port. Check other firewall software.",
