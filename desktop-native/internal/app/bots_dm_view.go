@@ -5,12 +5,14 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
-// A bot's 1:1 DM can be read as any other chat: ui.botDMChatView, default
-// off (the bubbles), puts every DM, Alma's main conversation among them, in
-// the chat list, with its type, tool steps and message rail. Switched in
-// Settings → User Interface → Advanced, or in the menu of the bot's row and
-// of Alma's card (Discord: Taichi94). Rooms keep the bubbles: several
-// senders are told apart there by side and avatar.
+// A non-default bot's 1:1 DM can be read as any other chat: ui.botDMChatView,
+// default off (the bubbles), puts it in the chat list, with its type, tool
+// steps and message rail. The default bot's DM is Alma's main conversation —
+// the thread her sidebar card opens — and is always the chat list, whatever
+// this says (issue #321). Switched in Settings → User Interface → Advanced, or
+// in the menu of the non-default bot's row and of Alma's card (Discord:
+// Taichi94). Rooms keep the bubbles: several senders are told apart there by
+// side and avatar.
 const (
 	botDMChatViewKey  = "botDMChatView"
 	botDMChatViewPath = "ui." + botDMChatViewKey

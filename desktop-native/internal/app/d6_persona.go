@@ -350,7 +350,7 @@ func (a *App) persMenuItems(c *ui.Context, p *theme.Palette, t *api.Thread, item
 	if len(a.sb.pers.past) > 0 {
 		sub("ppast", artGIHistory, i18n.T("settings.personal.past", "Past chats"))
 	}
-	if a.botDMFor(t.ID) != nil { // bots_dm_view.go
+	if b := a.botDMFor(t.ID); b != nil && !b.IsDefault { // bots_dm_view.go; the default bot's DM (the main conversation) has no other view (issue #321)
 		if view, icon := a.botDMViewLabel(); item("pview", icon, p.Foreground, view, p.Foreground) {
 			a.botDMSetChatView(!a.botDMChatView())
 			close()

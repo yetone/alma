@@ -44,11 +44,22 @@ const botIMMaxPct = 72
 
 // botIMThread reports whether the thread reads as an IM chat: a bot room's
 // thread, or a bot's 1:1 DM unless DMs use the chat view (bots_dm_view.go).
+// The default bot's DM is the main conversation (botDefault, bots_state.go) —
+// the thread the sidebar's Alma card opens — and it always reads as a chat,
+// reasoning folds, tool steps and the message rail, whatever the DM view
+// says (issue #321). Only the other bots' DMs follow ui.botDMChatView.
 func (a *App) botIMThread(threadID string) bool {
 	if threadID == "" {
 		return false
 	}
-	return a.botRoomFor(threadID) != nil || a.botDMFor(threadID) != nil && !a.botDMChatView()
+	if a.botRoomFor(threadID) != nil {
+		return true
+	}
+	b := a.botDMFor(threadID)
+	if b == nil || b.IsDefault {
+		return false
+	}
+	return !a.botDMChatView()
 }
 
 // chatOrBotIM is the thread's messages: the IM stream in a bot room or a bot

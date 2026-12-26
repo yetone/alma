@@ -380,23 +380,42 @@ func TestBotCapsuleNamesEveryThinker(t *testing.T) {
 }
 
 // TestBotIMThreadKind: the IM stream takes bot rooms and bot DMs, and leaves
-// every other thread on the chat list.
+// every other thread on the chat list. The default bot's DM is the main
+// conversation — the thread the sidebar's Alma card opens — and is always the
+// chat list, whatever ui.botDMChatView says (issue #321).
 func TestBotIMThreadKind(t *testing.T) {
 	a, ts, _, thread := botRoomFixture(t)
 	dm := "th_bot_dm_kind"
-	a.bots.bots = []api.BotProfile{{ID: "designer", Slug: "designer", Name: "Designer", DmThreadID: &dm, Enabled: true}}
+	mainDM := "th_main_dm"
+	a.bots.bots = []api.BotProfile{
+		{ID: "designer", Slug: "designer", Name: "Designer", DmThreadID: &dm, Enabled: true},
+		{ID: "alma", Slug: "alma", Name: "Alma", DmThreadID: &mainDM, Enabled: true, IsDefault: true},
+	}
+	a.settingsTree = map[string]any{"ui": map[string]any{}} // botDMSetChatView needs a tree to write into
 	cases := []struct {
 		id   string
 		want bool
 	}{
 		{thread, true},
 		{dm, true},
+		{mainDM, false}, // the default bot's DM is the main conversation: always a chat
 		{ts.id + "-other", false},
 		{"", false},
 	}
 	for _, c := range cases {
 		if got := a.botIMThread(c.id); got != c.want {
 			t.Errorf("botIMThread(%q) = %v, want %v", c.id, got, c.want)
+		}
+	}
+	// The default bot's DM stays a chat whatever ui.botDMChatView says, while
+	// the non-default bot's DM still follows it.
+	for _, chatView := range []bool{false, true} {
+		a.botDMSetChatView(chatView)
+		if a.botIMThread(mainDM) {
+			t.Errorf("the default bot's DM reads as an IM thread with botDMChatView=%v; want a chat", chatView)
+		}
+		if got := a.botIMThread(dm); got != !chatView {
+			t.Errorf("botIMThread(%q) = %v with botDMChatView=%v, want %v", dm, got, chatView, !chatView)
 		}
 	}
 }
