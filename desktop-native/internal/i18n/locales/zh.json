@@ -7216,8 +7216,8 @@
             "tooOld": "请更新那台电脑上的 Alma，才能在这里使用它的 Agent。",
             "offline": "herdr 没有运行",
             "offlineDetail": "在那台电脑上启动 herdr，它的 Agent 就会出现在这里。",
-            "noWorkspaces": "没有工作区",
-            "noWorkspacesDetail": "新建一个，在某个文件夹里运行 Agent。"
+            "noWorkspaces": "还没有工作区",
+            "noWorkspacesDetail": "先新建一个工作区（对应一个文件夹），再在其中启动 Agent。"
         },
         "status": {
             "blocked": "等待输入",
@@ -7261,7 +7261,7 @@
             "nothingWorking": "没有正在工作的 Agent",
             "nothingWorkingDetail": "正在执行任务的 Agent 会出现在这里。",
             "noAgents": "还没有 Agent",
-            "noAgentsDetail": "用侧边栏顶部的新建按钮开始一个。"
+            "noAgentsDetail": "用侧边栏顶部的新建按钮，在某个工作区里启动一个 Agent。"
         },
         "remoteBrowser": {
             "title": "远程浏览器",

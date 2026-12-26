@@ -1149,7 +1149,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		delete(a.hds.connSince, hostKey)
 	}
 	if len(snap.Workspaces) == 0 {
-		hdsPlaceholder(c, p, i18n.T("herdr.empty.noWorkspaces", "No workspaces"), i18n.T("herdr.empty.noWorkspacesDetail", "Start one to run an agent in a folder."), false, func() {
+		hdsPlaceholder(c, p, i18n.T("herdr.empty.noWorkspaces", "No workspaces yet"), i18n.T("herdr.empty.noWorkspacesDetail", "Create a workspace for a folder first, then start an agent in it."), false, func() {
 			if g4Btn(c, p, g4B{v: g4Outline, sm: true, label: i18n.T("herdr.newWorkspace.menu", "New workspace…")}).Margin(9.75, 0, 0, 0).Clicked() {
 				a.hdsOpenNewWorkspace(sel)
 			}

@@ -7167,8 +7167,8 @@
             "tooOld": "ここでエージェントを使うには、そのコンピュータの Alma をアップデートしてください。",
             "offline": "herdr が起動していません",
             "offlineDetail": "そのコンピュータで herdr を起動すると、エージェントがここに表示されます。",
-            "noWorkspaces": "ワークスペースがありません",
-            "noWorkspacesDetail": "作成すると、フォルダでエージェントを実行できます。"
+            "noWorkspaces": "ワークスペースがまだありません",
+            "noWorkspacesDetail": "まずフォルダのワークスペースを作成してから、その中でエージェントを起動します。"
         },
         "status": {
             "blocked": "入力待ち",
@@ -7212,7 +7212,7 @@
             "nothingWorking": "作業中のエージェントはありません",
             "nothingWorkingDetail": "ターンを実行中のエージェントがここに表示されます。",
             "noAgents": "エージェントはまだありません",
-            "noAgentsDetail": "サイドバー上部の新規ボタンから始めましょう。"
+            "noAgentsDetail": "サイドバー上部の新規ボタンから、ワークスペース内でエージェントを起動します。"
         },
         "remoteBrowser": {
             "title": "リモートブラウザ",

@@ -7231,8 +7231,8 @@
             "tooOld": "Update Alma on that computer to use its agents here.",
             "offline": "herdr isn't running",
             "offlineDetail": "Start herdr on that computer and its agents show up here.",
-            "noWorkspaces": "No workspaces",
-            "noWorkspacesDetail": "Start one to run an agent in a folder."
+            "noWorkspaces": "No workspaces yet",
+            "noWorkspacesDetail": "Create a workspace for a folder first, then start an agent in it."
         },
         "status": {
             "blocked": "Needs input",
@@ -7276,7 +7276,7 @@
             "nothingWorking": "No agent is working",
             "nothingWorkingDetail": "Agents busy with a turn show up here.",
             "noAgents": "No agents yet",
-            "noAgentsDetail": "Start one with the new-tab button at the top of the sidebar."
+            "noAgentsDetail": "Start one in a workspace with the new-tab button at the top of the sidebar."
         },
         "remoteBrowser": {
             "title": "Remote Browser",
