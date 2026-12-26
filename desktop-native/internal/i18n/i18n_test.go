@@ -24,7 +24,7 @@ func TestT(t *testing.T) {
 
 // The embedded copies must match the renderer's (scripts/sync-locales.sh).
 func TestLocalesInSync(t *testing.T) {
-	for _, f := range []string{"en", "ja", "zh", "ru"} {
+	for _, f := range []string{"en", "ja", "zh", "ru", "tr"} {
 		src, err := os.ReadFile("../../../shared/locales/" + f + ".json")
 		if err != nil {
 			t.Skip("renderer sources not present")
