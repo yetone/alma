@@ -297,7 +297,7 @@ func TestBotDMIMStream(t *testing.T) {
 			delete(a.generating, dm)
 			a.Close()
 		})
-		base := time.Date(2026, 12, 20, 15, 41, 0, 0, time.UTC)
+		base := time.Date(2026, 12, 20, 15, 41, 0, 0, time.Local)
 		ts := a.state(dm)
 		ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "Designer"}}
 		ts.data.Messages = []api.Message{
@@ -343,8 +343,8 @@ func TestBotDMIMStream(t *testing.T) {
 		if clocks != 1 {
 			t.Errorf("dark=%v: %d timers on screen, want 1 (%q)", dark, clocks, texts)
 		}
-		// The thirty-minute silence draws one separator, and no bubble does.
-		if n := len(tt.FindAll(czTimeHM(base.Add(20 * time.Minute).Local()))); n != 1 {
+		// The same-day pause draws one separator, and no bubble does.
+		if n := len(tt.FindAll(czTimeHM(base.Add(20 * time.Minute)))); n != 1 {
 			t.Errorf("dark=%v: %d separators for the pause, want 1 (%q)", dark, n, texts)
 		}
 	}
@@ -446,6 +446,32 @@ func TestBotIMRows(t *testing.T) {
 	}
 	if rows[5].sep == rows[3].sep {
 		t.Errorf("both separators read %q", rows[5].sep)
+	}
+}
+
+func TestBotIMDMDaySeparator(t *testing.T) {
+	midnight := time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local)
+	nextDay := midnight.AddDate(0, 0, 1)
+	reply := func(id string, at time.Time) api.Message {
+		return botIMMsgAt(t, id, "assistant", at, map[string]any{"type": "text", "text": id})
+	}
+	a, ts := botIMDMFixture(t,
+		reply("before", midnight.Add(-time.Minute)),
+		reply("midnight", midnight),
+		reply("after", midnight.Add(time.Minute)),
+		reply("tomorrow", nextDay),
+	)
+	rows := a.botIMRows(ts, ts.data.Messages)
+	if len(rows) != 4 {
+		t.Fatalf("%d rows, want 4", len(rows))
+	}
+	for i, want := range []string{"", czDayHM(midnight, true), "", czDayHM(nextDay, true)} {
+		if rows[i].sep != want {
+			t.Errorf("row %d separator = %q, want %q", i, rows[i].sep, want)
+		}
+	}
+	if !rows[0].tail || !rows[1].head || rows[1].gap != botIMGroupGap || rows[1].tail || rows[2].head {
+		t.Errorf("only midnight should split the three replies a minute apart: %+v", rows[:3])
 	}
 }
 
