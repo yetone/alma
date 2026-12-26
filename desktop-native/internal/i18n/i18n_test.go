@@ -22,9 +22,20 @@ func TestT(t *testing.T) {
 	}
 }
 
+func TestVietnamese(t *testing.T) {
+	SetLanguage("vi-VN")
+	defer SetLanguage("en")
+	if Language() != "vi" {
+		t.Fatalf("language %q", Language())
+	}
+	if got := T("settings.general.title", ""); got == "General" || got == "" {
+		t.Errorf("vi general = %q", got)
+	}
+}
+
 // The embedded copies must match the renderer's (scripts/sync-locales.sh).
 func TestLocalesInSync(t *testing.T) {
-	for _, f := range []string{"en", "ja", "zh", "ru"} {
+	for _, f := range []string{"en", "ja", "zh", "ru", "vi"} {
 		src, err := os.ReadFile("../../../shared/locales/" + f + ".json")
 		if err != nil {
 			t.Skip("renderer sources not present")
