@@ -112,15 +112,78 @@ final class ArchivePickedTests: XCTestCase {
             XCTAssertEqual(backend.puts, waits ? [] : ["/api/threads/top"], "\(status)")
         }
     }
+
+    /// An answer that can't be had leaves the last one out of date: the Leads wait, and it is asked for again.
+    func testAFailedLeadRefreshHoldsTheLeadsUntilARetryWorks() async {
+        let idle = #"{"leads":[{"ref":"alma:live","children":["alma:loose"]}]}"#
+        let backend = ArchiveBackend(leads: idle)
+        let app = AppModel(); app.useBackendForTesting(backend)
+        let top = chat("top"), live = chat("live"), loose = chat("loose")
+        app.devSeedThreads([top, chat("kid", #"{"leadParentId":"top"}"#), live, loose], workspaces: [])
+        await app.refreshActiveLeads()
+        XCTAssertTrue(app.canArchive(top)); XCTAssertTrue(app.canArchive(live))
+        backend.answer((500, "{}", .zero), (200, idle, .zero))
+        await app.refreshActiveLeads()
+        XCTAssertFalse(app.canArchive(top)); XCTAssertFalse(app.canArchive(live), "Its child is known by the live link only"); XCTAssertTrue(app.canArchive(loose))
+        await wait { app.canArchive(top) }
+        XCTAssertTrue(app.canArchive(top)); XCTAssertTrue(app.canArchive(live)); XCTAssertEqual(backend.leadAsks, 3)
+    }
+
+    func testAReconnectAsksAboutTheLeadsAnew() async {
+        let app = AppModel(); app.useBackendForTesting(ArchiveBackend(leads: "{}"))
+        let top = chat("top")
+        app.seedThreadsForTesting([top, chat("kid", #"{"leadParentId":"top"}"#)])
+        await app.refreshActiveLeads()
+        XCTAssertTrue(app.canArchive(top))
+        app.handleForTesting(.local("sync_connected"))
+        XCTAssertFalse(app.canArchive(top), "It may have started work while the link was down")
+        await wait { app.canArchive(top) }
+        XCTAssertTrue(app.canArchive(top))
+    }
+
+    func testOnlyTheLastLeadAnswerCounts() async {
+        let working = #"{"leads":[{"ref":"alma:top","counts":{"working":1}}]}"#
+        let backend = ArchiveBackend(leads: "{}")
+        let app = AppModel(); app.useBackendForTesting(backend)
+        let top = chat("top")
+        app.seedThreadsForTesting([top])
+        backend.answer((200, working, .milliseconds(200)), (200, "{}", .zero))
+        let slow = Task { await app.refreshActiveLeads() }
+        await wait { backend.leadAsks == 1 }
+        await app.refreshActiveLeads()
+        await slow.value
+        XCTAssertTrue(app.canArchive(top), "The slow, older answer landed on the newer one")
+        // The computer went back to an Alma without leads.
+        for (status, body) in [(200, working), (404, "{}")] {
+            backend.answer((status, body, .zero))
+            await app.refreshActiveLeads()
+            XCTAssertEqual(app.canArchive(top), status == 404, "\(status)")
+        }
+    }
+
+    private func wait(_ done: () -> Bool) async {
+        let end = Date().addingTimeInterval(8)
+        while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(20)) }
+    }
 }
 private final class ArchiveBackend: Backend, @unchecked Sendable {
-    private let lock = NSLock(); private var sent: [String] = []; private let refused: String?; private let leads: String?; private let leadStatus: Int
+    private let lock = NSLock(); private var sent: [String] = []; private let refused: String?
+    /// What /api/lead/all answers, one each time; the last one stays.
+    private var answers: [(status: Int, body: String, after: Duration)]; private var asked = 0
+    var leadAsks: Int { lock.withLock { asked } }
+    func answer(_ a: (status: Int, body: String, after: Duration)...) { lock.withLock { answers = a } }
     var puts: [String] { lock.withLock { sent } }; var displayName: String { "Test" }; var isEncrypted: Bool { false }
-    init(refuses: String? = nil, leads: String? = nil, leadStatus: Int = 200) { refused = refuses; self.leads = leads; self.leadStatus = leadStatus }
+    init(refuses: String? = nil, leads: String? = nil, leadStatus: Int = 200) { refused = refuses; answers = leads.map { [(leadStatus, $0, .zero)] } ?? [] }
     func request(_ m: String, _ p: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
-        if m == "GET", p == "/api/lead/all", let leads { return HTTPResponse(status: leadStatus, headers: ["content-type": "application/json"], body: Data(leads.utf8)) }
+        if m == "GET", p == "/api/lead/all", let a = nextAnswer() {
+            try await Task.sleep(for: a.after)
+            return HTTPResponse(status: a.status, headers: ["content-type": "application/json"], body: Data(a.body.utf8))
+        }
         guard m == "PUT", p != refused else { throw URLError(.timedOut) }; lock.withLock { sent.append(p) }
         return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: Data("{}".utf8))
+    }
+    private func nextAnswer() -> (status: Int, body: String, after: Duration)? {
+        lock.withLock { asked += 1; return answers.count > 1 ? answers.removeFirst() : answers.first }
     }
     func stream(_ m: String, _ p: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) { throw URLError(.timedOut) }
     func socket(path: String) async throws -> any BackendSocket { throw URLError(.timedOut) }; func shutdown() async {}

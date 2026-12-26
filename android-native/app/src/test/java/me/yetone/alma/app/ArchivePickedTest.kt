@@ -36,6 +36,8 @@ class ArchivePickedTest {
         val tree = listOf(chat("top"), chat("kid", "top"), chat("loose"))
         assertEquals(setOf("top"), withLeadsAbove(tree, emptySet(), known = false))
         assertTrue(withLeadsAbove(tree, emptySet(), known = true).isEmpty())
+        // One whose child is known by the live link only waits too.
+        assertEquals(setOf("top", "loose"), withLeadsAbove(tree, emptySet(), mapOf("other" to "loose"), known = false))
         assertTrue(noLeadsHere(ApiError(404, ""))); assertFalse(noLeadsHere(ApiError(500, ""))); assertFalse(noLeadsHere(java.io.IOException()))
     }
 }

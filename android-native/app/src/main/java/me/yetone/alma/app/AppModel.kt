@@ -93,6 +93,7 @@ class AppModel {
     /** One thread-list fetch at a time (ListFetches); replaced with each
      *  connection, so a fetch stuck on the old link is never waited on. */
     private var listFetches = ListFetches<ListFetch>(scope)
+    private var leadFetches = RetriedFetch(scope)
 
     var pairing by mutableStateOf<Pairing?>(null); private set
     var pairings by mutableStateOf<List<Pairing>>(emptyList()); private set
@@ -179,8 +180,9 @@ class AppModel {
     private val archiveHolds by derivedStateOf(structuralEqualityPolicy()) {
         withLeadsAbove(threads, workingLeadIds + generatingIds + subagentWorkingIds, liveLeadParents, leadsKnown)
     }
-    /** False until this computer has said which Leads work: until then a chat that leads others can't be archived. */
-    var leadsKnown by mutableStateOf(false); private set
+    /** False until this computer has said which Leads work, and again once that
+     *  may be out of date: until then a chat that leads others can't be archived. */
+    private var leadsKnown by mutableStateOf(false)
     /** Local Herdr pane IDs that are Leads with at least one actively working child. */
     var workingHerdrLeadPaneIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Alma thread IDs currently linked as children of any Lead session. */
@@ -658,6 +660,7 @@ class AppModel {
         this.socket = socket
         status = ConnectionStatus.Connecting
         listFetches = ListFetches(scope)
+        leadFetches = RetriedFetch(scope)
         connectionGeneration += 1
         eventJob = scope.launch {
             val events = socket.events()
@@ -864,6 +867,7 @@ class AppModel {
         bootstrapRetry?.cancel()
         bootstrapRetry = null
         bootstrapRetryDelayMs = 2_000L
+        leadFetches.stop()
         linkDownAt = null
         socket = null
         questionSocket = null
@@ -1438,13 +1442,21 @@ class AppModel {
         return rest
     }
 
-    suspend fun refreshActiveLeads() {
-        val api = api ?: return
+    suspend fun refreshActiveLeads() = leadFetches.run { refreshActiveLeadsNow() }
+
+    /** False: to be asked again in a while. */
+    private suspend fun refreshActiveLeadsNow(): Boolean {
+        val api = api ?: return true
         val (summaries, childThreads) = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrElse { err ->
-            if (this.api === api && noLeadsHere(err)) leadsKnown = true
-            return
+            if (this.api !== api) return true
+            if (!noLeadsHere(err)) {
+                leadsKnown = false
+                // With the link down, the reconnect asks.
+                return !status.isOnline
+            }
+            emptyList<me.yetone.alma.networking.LeadSummary>() to emptyList()
         }
-        if (this.api !== api) return
+        if (this.api !== api) return true
         val ids = HashSet<String>()
         val parents = HashMap<String, String>()
         val workingAlma = HashSet<String>()
@@ -1474,6 +1486,7 @@ class AppModel {
             leadChildIds = kids
             newReplies.pruneSuppressed()
         }
+        return true
     }
 
     // Linearizability: monotonic fetch sequences + API-instance identity checks
@@ -2550,6 +2563,8 @@ class AppModel {
                 }
                 Log.app.info("sync_connected; resyncing ${threadModels.size} open threads")
                 status = ConnectionStatus.Online
+                // The Leads may have moved on while the link was down.
+                leadsKnown = false
                 scope.launch { if (threadsLoaded) refreshThreads() else bootstrap() }
                 // The computer may have restarted (into an update, or not)
                 // while the link was down: its version and updater are asked
@@ -2760,7 +2775,7 @@ internal fun listed(list: List<ChatThread>): List<ChatThread> =
 
 internal fun archivable(t: ChatThread, working: Boolean): Boolean = !t.isArchived && !t.isGenerating && !working
 
-/** An older Alma has no leads to wait for. */
+/** An older Alma has no leads: an empty answer. */
 internal fun noLeadsHere(err: Throwable): Boolean = (err as? me.yetone.alma.networking.ApiError)?.status == 404
 
 /** The server follows both persisted and live links. Visit each busy chat and ancestor once. */
@@ -2769,6 +2784,7 @@ internal fun withLeadsAbove(
 ): Set<String> {
     val parents = HashMap<String, String>()
     val held = ids.toHashSet()
+    if (!known) held.addAll(liveParents.values)
     for (t in threads) {
         if (t.isGenerating) held.add(t.id)
         val parent = t.leadParentId ?: continue

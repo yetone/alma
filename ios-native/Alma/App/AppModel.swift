@@ -120,8 +120,6 @@ final class AppModel {
     /// time the whole list was read for its name (postmortem/605).
     @ObservationIgnored private var modelNames: [String: ModelPickerView.ButtonName]?
     private(set) var threads: [ChatThread] = []
-    /// A row menu must not observe the whole list while Lead status is unknown.
-    private var leadParentIds: Set<String> = []
     @ObservationIgnored private var listedLeadParents: [String: String] = [:]
     @ObservationIgnored private var liveLeadParents: [String: String] = [:]
     @ObservationIgnored private var listedGenerating: Set<String> = []
@@ -133,8 +131,6 @@ final class AppModel {
             if let parent = t.leadParentId { listedLeadParents[t.id] = parent }
             if t.isGenerating { listedGenerating.insert(t.id) }
         }
-        let parents = Set(listedLeadParents.values)
-        if parents != leadParentIds { leadParentIds = parents }
         syncArchiveHolds()
     }
 
@@ -168,10 +164,12 @@ final class AppModel {
     private(set) var activeLeadIds: Set<String> = []
     /// Alma thread IDs that are Leads with at least one actively working child.
     private(set) var workingLeadIds: Set<String> = []
-    /// Busy chats and their Leads, including those above a waiting turn.
+    /// Busy chats and their Leads, including those above a waiting turn; every
+    /// Lead while `leadsKnown` is false. A row menu observes this, not the list.
     private var leadIdsOverWork: Set<String> = []
-    /// False until this computer has said which Leads work: until then a chat that leads others can't be archived.
-    private(set) var leadsKnown = false
+    /// False until this computer has said which Leads work, and again once that
+    /// may be out of date: until then a chat that leads others can't be archived.
+    @ObservationIgnored private var leadsKnown = false
     /// Local Herdr pane IDs that are Leads with at least one actively working child.
     private(set) var workingHerdrLeadPaneIds: Set<String> = []
     /// Alma thread IDs currently linked as children of any Lead session.
@@ -563,6 +561,7 @@ final class AppModel {
         self.socket = socket
         status = .connecting
         listFetches = ListFetches()
+        leadFetches = RetriedFetch()
         connectionGeneration &+= 1
         eventTask = Task { [weak self] in
             let events = await socket.events()
@@ -799,6 +798,7 @@ final class AppModel {
         bootstrapRetry?.cancel()
         bootstrapRetry = nil
         bootstrapRetryDelay = 2
+        leadFetches.stop()
         linkDownAt = nil
         socket = nil
         questionSocket = nil
@@ -916,6 +916,7 @@ final class AppModel {
     /// Replaced with each connection, so a fetch stuck on the old link is
     /// never waited on.
     @ObservationIgnored private var listFetches = ListFetches<ListFetch>()
+    @ObservationIgnored private var leadFetches = RetriedFetch()
 
     private func bootstrap() async {
         await listFetches.run(.bootstrap) { [weak self] k in await self?.fetchList(k) }
@@ -1298,17 +1299,28 @@ final class AppModel {
     }
 
     func refreshActiveLeads() async {
-        guard let api else { return }
-        let answer: (leads: [LeadSummary], childThreads: [String])
+        await leadFetches.run { [weak self] in await self?.refreshActiveLeadsNow() ?? true }
+    }
+
+    /// False: to be asked again in a while.
+    private func refreshActiveLeadsNow() async -> Bool {
+        guard let api else { return true }
+        var answer: (leads: [LeadSummary], childThreads: [String]) = ([], [])
         do {
             answer = try await LeadAPI(backend: api.backend).all()
         } catch {
-            // An older Alma has no leads to wait for.
-            if self.api === api, (error as? APIError)?.status == 404 { leadsKnown = true }
-            return
+            guard self.api === api else { return true }
+            // An older Alma has no leads (404): an empty answer.
+            if (error as? APIError)?.status != 404 {
+                leadsKnown = false
+                syncArchiveHolds()
+                // With the link down, the reconnect asks.
+                return !status.isOnline
+            }
         }
-        guard self.api === api else { return }
+        guard self.api === api else { return true }
         applyLeads(answer)
+        return true
     }
 
     private func applyLeads(_ answer: (leads: [LeadSummary], childThreads: [String])) {
@@ -1335,8 +1347,8 @@ final class AppModel {
         if activeLeadIds != ids { activeLeadIds = ids }
         if workingLeadIds != workingAlma { workingLeadIds = workingAlma }
         liveLeadParents = parents
+        leadsKnown = true
         syncArchiveHolds()
-        if !leadsKnown { leadsKnown = true }
         if workingHerdrLeadPaneIds != workingHerdr { workingHerdrLeadPaneIds = workingHerdr }
         if leadChildIds != kids {
             leadChildIds = kids
@@ -1907,7 +1919,7 @@ final class AppModel {
     func canArchive(_ t: ChatThread) -> Bool { !t.isArchived && !archiveBlocked(t) }
 
     func archiveBlocked(_ t: ChatThread) -> Bool {
-        isThreadWorking(t) || leadIdsOverWork.contains(t.id) || (!leadsKnown && leadParentIds.contains(t.id))
+        isThreadWorking(t) || leadIdsOverWork.contains(t.id)
     }
 
     /// Archives picked chats Leads-first so cascade and Undo preserve original statuses.
@@ -1926,6 +1938,7 @@ final class AppModel {
     /// still be generating even when the Lead reports zero working children.
     private func syncArchiveHolds() {
         var held = workingLeadIds.union(generatingIds).union(subagentWorkingIds).union(listedGenerating)
+        if !leadsKnown { held.formUnion(listedLeadParents.values); held.formUnion(liveLeadParents.values) }
         var pending = Array(held)
         while let id = pending.popLast() {
             if let parent = listedLeadParents[id], held.insert(parent).inserted { pending.append(parent) }
@@ -2620,6 +2633,9 @@ final class AppModel {
             }
             Log.app.info("sync_connected; resyncing \(self.threadModels.count) open threads")
             status = .online
+            // The Leads may have moved on while the link was down.
+            leadsKnown = false
+            syncArchiveHolds()
             // A first load that failed (the phone had no network yet, as on
             // the first launch after an update) is redone in full: refreshing
             // the list alone left it on skeletons with no models, and with
