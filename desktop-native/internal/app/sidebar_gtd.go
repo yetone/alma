@@ -450,7 +450,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			a.sbGtdSelectHeader(c, p)
 		})
 		lead := 0
-		if !a.selectMode && (a.persCardShown() || a.sbBotsShown()) {
+		if !a.selectMode && (a.persCardShown() || a.sbBotsShown() || a.hdsMergeShows()) {
 			lead = 1
 		}
 		s.gtdLead = lead
@@ -474,6 +474,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 						if a.client != nil {
 							a.sbBotsGroups(c, p) // bots_chat.go: scrolls with the list
 						}
+						a.hdsMergeSection(c, p)
 					})
 					if b := top.LayoutBounds(); b.H > 0 {
 						s.gtdLeadH = b.H

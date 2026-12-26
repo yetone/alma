@@ -26,11 +26,17 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	switch a.sidebarMode {
 	case "project":
 		a.sbProjectCard(c, p, op)
-		return
 	case "gtd":
 		a.sbGtdCard(c, p, op)
-		return
+	default:
+		a.sbSimpleCard(c, p, op)
 	}
+	if a.sidebarShown {
+		a.hdsMergeOverlays(c, p) // the merged agents' menu and dialogs (hds_merge.go)
+	}
+}
+
+func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 	collapsed := !a.sidebarShown
 	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
@@ -55,9 +61,6 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		}
 		a.sbResizeHandle(c, p)
 	})
-	if !collapsed {
-		a.hdsMergeOverlays(c, p) // the merged agents' menu and dialogs (hds_merge.go)
-	}
 }
 
 // sbFooter is the Simple footer: the More menu and the plan gem.

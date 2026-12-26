@@ -1121,6 +1121,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 								a.sbBotsGroups(c, p) // bots_chat.go: scrolls with the list
 							}
 							a.sbStatusSection(c, p) // sb_status.go: Needs you, Running
+							a.hdsMergeSection(c, p)
 							a.sbPinnedSection(c, p)
 							if w3On() { // the Explorer tree's root; elsewhere Add Project ends the list
 								a.sbProjHeader(c, p)
@@ -1463,7 +1464,7 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 // until the pointer comes (Discord: Lifesign). Dropping a folder on the
 // sidebar adds one too (w8_dnd.go).
 func (a *App) sbProjHasTop() bool {
-	if a.persCardShown() || a.sbBotsShown() || w3On() {
+	if a.persCardShown() || a.sbBotsShown() || w3On() || a.hdsMergeShows() {
 		return true
 	}
 	if len(a.sbStatusRows()) > 0 || len(a.sb.proj.statusLast) > 0 {
