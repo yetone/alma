@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // fastRoomTiming shrinks the room's waits so a test runs in milliseconds.
@@ -390,6 +392,31 @@ func TestRoomSinceOwnerMarksOwnPostsAndSkipsSystem(t *testing.T) {
 	}
 	if roomSinceOwner(log[1:2], "me") != "" {
 		t.Fatal("a window without the owner got a block")
+	}
+}
+
+func TestRoomForwardsImagesToEveryLane(t *testing.T) {
+	g := newGroupFixture(t)
+	g.host.turnFn = func(StartBotTurnOpts, <-chan struct{}) (string, string) { return "(no output)", "" }
+	for i, caption := range []string{"look at this", ""} {
+		image := jsonx.NewObject()
+		image.Set("type", "file")
+		image.Set("mediaType", "image/png")
+		image.Set("url", fmt.Sprintf("http://localhost:23001/api/gallery/cache/%d.png", i))
+		g.host.human(cmpOr(caption, "[attachment]"))
+		g.host.mu.Lock()
+		g.host.log[len(g.host.log)-1].FileParts = []any{image}
+		g.host.mu.Unlock()
+		if err := g.orch.OnUserMessage(g.ctx, g.room.ThreadID, caption); err != nil {
+			t.Fatal(err)
+		}
+		g.waitTurns(t, 3*(i+1))
+		g.settle(t)
+		for _, turn := range g.turns()[3*i:] {
+			if !strings.Contains(turn.UserText, cmpOr(caption, "[attachment]")) || len(turn.FileParts) != 1 || turn.FileParts[0] != image {
+				t.Fatalf("%s got %q with files %v", turn.BotID, turn.UserText, turn.FileParts)
+			}
+		}
 	}
 }
 
@@ -1116,23 +1143,41 @@ func TestRoomHeldEnvelopesEscalate(t *testing.T) {
 	}
 }
 
+func TestRoomHeldFollowIncludesOnlyShownFiles(t *testing.T) {
+	o := &Orchestrator{}
+	bot := &BotProfile{ID: "a"}
+	r := &roomRunner{seen: 1}
+	hold := &roomHold{newer: []RoomLine{{Seq: 1, Kind: "bot", Text: "old", FileParts: []any{"old"}}}}
+	var log []RoomLine
+	for i := 0; i < roomHeldShown; i++ {
+		log = append(log, RoomLine{Seq: int64(i + 2), Kind: "bot", BotID: "b", Text: "new", FileParts: []any{i}})
+	}
+	text, files := o.roomHeldFollow(r, bot, hold, log)
+	if strings.Contains(text, "]: old") || len(files) != roomHeldShown || files[0] != 0 || files[len(files)-1] != roomHeldShown-1 {
+		t.Fatalf("held follow-up got %q with files %v", text, files)
+	}
+}
+
 func TestRoomDeltaShowsOnlyWhatIsNew(t *testing.T) {
 	room := &BotRoomSummary{ThreadID: "room", Title: "All"}
 	me := &BotProfile{ID: "a", Slug: "alma", Name: "Alma"}
 	log := []RoomLine{
-		{ID: "1", Kind: "human", Text: "数数", Seq: 1},
-		{ID: "2", Kind: "bot", BotID: "a", Slug: "alma", Name: "Alma", Text: "1", Seq: 2},
-		{ID: "3", Kind: "bot", BotID: "d", Slug: "designer", Name: "Designer", Text: "2", Seq: 3},
+		{ID: "1", Kind: "human", Text: "数数", Seq: 1, FileParts: []any{"seen"}},
+		{ID: "2", Kind: "bot", BotID: "a", Slug: "alma", Name: "Alma", Text: "1", Seq: 2, FileParts: []any{"own"}},
+		{ID: "3", Kind: "bot", BotID: "d", Slug: "designer", Name: "Designer", Text: "2", Seq: 3, FileParts: []any{"new"}},
 	}
-	fresh, newest := roomDelta(room, me, log, 0, true)
+	fresh, newest, _ := roomDelta(room, me, log, 0, true)
 	if newest != 3 || !strings.HasPrefix(fresh, `[Room "All" — the latest messages`) || !strings.Contains(fresh, "[Alma (@alma) — you]: 1") {
 		t.Fatalf("fresh delta (%d):\n%s", newest, fresh)
 	}
-	delta, _ := roomDelta(room, me, log, 1, false)
+	delta, _, files := roomDelta(room, me, log, 1, false)
+	if !slices.Equal(files, []any{"new"}) {
+		t.Fatalf("delta files = %v, want only the teammate's new file", files)
+	}
 	if strings.Contains(delta, "数数") || strings.Contains(delta, "]: 1") || !strings.Contains(delta, "[Designer (@designer)]: 2") {
 		t.Fatalf("delta:\n%s", delta)
 	}
-	if d, _ := roomDelta(room, me, log, 3, false); d != "" {
+	if d, _, _ := roomDelta(room, me, log, 3, false); d != "" {
 		t.Fatalf("nothing new, got:\n%s", d)
 	}
 }

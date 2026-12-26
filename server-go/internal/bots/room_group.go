@@ -18,12 +18,13 @@ import (
 
 // RoomLine is one visible message in a room, oldest first in RoomLog.
 type RoomLine struct {
-	ID    string
-	Kind  string // human | bot | system
-	BotID string
-	Name  string
-	Slug  string
-	Text  string
+	ID        string
+	Kind      string // human | bot | system
+	BotID     string
+	Name      string
+	Slug      string
+	Text      string
+	FileParts []any // UI message file parts, including images
 	// Seq orders the room's messages (the row's insertion order); a bot's
 	// seen cursor is a Seq.
 	Seq int64

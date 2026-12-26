@@ -92,7 +92,7 @@ func TestRoomDeltaListsTheWholeRunSinceTheOwner(t *testing.T) {
 	me := &BotProfile{ID: "aaa", Slug: "aaa", Name: "aaa"}
 	log := relayLog(time.Now(), "别", "逗", "你", "爻")
 	// aaa posted 你 (seq 4) and was shown everything up to it.
-	delta, _ := roomDelta(room, me, log, 4, false)
+	delta, _, _ := roomDelta(room, me, log, 4, false)
 	if !strings.Contains(delta, "[bbb (@bbb)]: 爻") {
 		t.Fatalf("delta:\n%s", delta)
 	}
@@ -100,7 +100,7 @@ func TestRoomDeltaListsTheWholeRunSinceTheOwner(t *testing.T) {
 		t.Fatalf("delta without the numbered run:\n%s", delta)
 	}
 	// The delta that carries the owner's message already shows the run.
-	if d, _ := roomDelta(room, me, log, 0, false); strings.Contains(d, "Everything posted since") {
+	if d, _, _ := roomDelta(room, me, log, 0, false); strings.Contains(d, "Everything posted since") {
 		t.Fatalf("delta from the owner's message on repeats the run:\n%s", d)
 	}
 }
