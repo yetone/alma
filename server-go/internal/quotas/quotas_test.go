@@ -177,6 +177,34 @@ func TestAgyOnlyWhenSignedIn(t *testing.T) {
 	if _, ok = src.Read(context.Background(), false); ok {
 		t.Error("a failed run counts as an answer")
 	}
+
+	// agy 1.6.4 keeps cache/onboarding.json instead of antigravity-oauth-token.
+	newAgy := func() (string, *int, Source) {
+		h, n := t.TempDir(), 0
+		s := Agy(func() string { return h }, func(context.Context) ([]acproutes.Window, error) {
+			n++
+			return []acproutes.Window{{Group: "Gemini", Window: "fiveHour", Remaining: 90}}, nil
+		})
+		return h, &n, s
+	}
+	// Regression: onboarding.json with onboardingComplete true alone counts as signed in.
+	onboardHome, onboardRan, onboardSrc := newAgy()
+	write(t, filepath.Join(onboardHome, ".gemini", "antigravity-cli", "cache", "onboarding.json"), `{"onboardingComplete": true}`, time.Now())
+	if got, ok := onboardSrc.Read(context.Background(), false); !ok || len(got) != 1 || *onboardRan != 1 || got[0].Windows[0] != (Window{Name: "5 hours", Group: "Gemini", Used: 10}) {
+		t.Fatalf("onboarding complete: ok %v, %+v, ran %d", ok, got, *onboardRan)
+	}
+	// onboardingComplete false must not run agy usage.
+	falseHome, falseRan, falseSrc := newAgy()
+	write(t, filepath.Join(falseHome, ".gemini", "antigravity-cli", "cache", "onboarding.json"), `{"onboardingComplete": false}`, time.Now())
+	if got, ok := falseSrc.Read(context.Background(), true); !ok || got != nil || *falseRan != 0 {
+		t.Fatalf("onboarding false: ok %v, %+v, ran %d", ok, got, *falseRan)
+	}
+	// Unparseable onboarding.json must not run agy usage.
+	badHome, badRan, badSrc := newAgy()
+	write(t, filepath.Join(badHome, ".gemini", "antigravity-cli", "cache", "onboarding.json"), `{not json`, time.Now())
+	if got, ok := badSrc.Read(context.Background(), true); !ok || got != nil || *badRan != 0 {
+		t.Fatalf("onboarding invalid json: ok %v, %+v, ran %d", ok, got, *badRan)
+	}
 }
 
 func fixed(name string, every time.Duration, read func() ([]Account, bool)) Source {
