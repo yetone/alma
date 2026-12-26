@@ -531,6 +531,11 @@
                 align-items: end;
                 margin-bottom: 40px;
             }
+            /* No lead column (features, FAQ): don't squeeze the title into half the width,
+               which wrapped the Chinese features title leaving a single character orphaned. */
+            .head-single {
+                grid-template-columns: 1fr;
+            }
             .label {
                 margin-bottom: 14px;
                 color: var(--muted);
@@ -543,6 +548,7 @@
                 font-size: clamp(32px, 4.4vw, 46px);
                 line-height: 1.1;
                 letter-spacing: -0.01em;
+                text-wrap: balance;
             }
             .lead {
                 color: var(--fg-2);
@@ -1356,7 +1362,7 @@
 
             <!-- Features -->
             <section id="features" class="wrap section">
-                <div class="head reveal">
+                <div class="head head-single reveal">
                     <div>
                         <p class="label" data-i18n="features.eyebrow">The harness</p>
                         <h2 class="h2" data-i18n="features.title">Powerful on its own, <em>herdr or not.</em></h2>
@@ -1401,7 +1407,7 @@
 
             <!-- FAQ -->
             <section id="faq" class="wrap section">
-                <div class="head reveal">
+                <div class="head head-single reveal">
                     <div>
                         <p class="label" data-i18n="faq.eyebrow">herdr + Alma, answered</p>
                         <h2 class="h2" data-i18n="faq.title">Questions about the herdr GUI.</h2>
@@ -1629,7 +1635,7 @@
                 'features.6.t': '本地优先',
                 'features.6.d': '对话保存在你自己电脑上的数据库里，API Key 直连各家服务商。',
                 'faq.eyebrow': 'herdr + Alma 常见问题',
-                'faq.title': '关于 herdr 图形客户端',
+                'faq.title': '关于 herdr 图形客户端。',
                 'faq.q1': "最好的 herdr 图形客户端是哪个？",
                 'faq.a1': "Alma。它连接你电脑上的 herdr 服务，把每个面板变成能读、能回复的界面：Claude Code、Codex 和 pi 的会话显示为干净的对话，等你回应的 Agent 排在最前，真实终端一键切换。支持 macOS、Windows 和 Linux，iPhone 和 Android 与电脑配对后也能用。",
                 'faq.q2': "Alma 的 herdr 客户端支持哪些平台？",
