@@ -572,6 +572,36 @@ func (s *Service) handleWsMessage(t *task, msg *jsonx.Object) {
 				info.lastActivityAt = now
 			}
 		}
+	case "generation_stopped", "thread_deleted":
+		tid := get(data, "threadId")
+		if typ == "thread_deleted" {
+			tid = get(data, "id")
+		}
+		if !truthy(tid) {
+			return
+		}
+		// Each attempt has a fresh side thread, even for main-session jobs.
+		// Stop frames normally carry only its ID. Respect ownership when supplied.
+		for k, info := range s.active {
+			if !strictEq(info.threadID, tid) || info.settling {
+				continue
+			}
+			tagged := truthy(get(data, "source")) || truthy(get(data, "cronRunId")) || truthy(get(data, "cronAttemptId"))
+			if typ == "generation_stopped" && tagged && !ownsGeneration(info, data) {
+				return
+			}
+			delete(s.active, k)
+			delete(s.consumed, k)
+			errText := "Generation stopped"
+			if typ == "thread_deleted" {
+				errText = "Thread deleted while running"
+			} else if info.recovering {
+				errText = "Resumed after a restart, then stopped"
+			}
+			log.Printf("[CronService] Active run of job %q ended (%s; thread: %s)", toStr(info.jobID), typ, info.threadID)
+			s.recordRun(t, info.jobID, nil, errText, info.runID)
+			return
+		}
 	case "generation_completed", "generation_error":
 		for _, k := range s.activeOrder() {
 			info := s.active[k]
