@@ -1881,8 +1881,9 @@ When you are unsure, answer "each". Waking an extra agent costs tokens; failing 
 Respond ONLY with a single JSON object: {"responseMode": "me"|"each"}.`
 
 // routeRoomMessage is who a human message wakes: nil for everyone, else
-// the bots it names, when the router says it is aimed at them (Cumora
-// routing.ts: @all, no names, or everyone named → each; unsure → each).
+// the bots it names. One @ names who the message is for — asking the router
+// to guess between me/each let a single @ be answered by the whole room
+// (Cumora routing.ts: @all, no names, or everyone named → each; unsure → each).
 func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room *BotRoomSummary, members []BotProfile, text string) []string {
 	if mentionsAll(text, members) {
 		return nil
@@ -1890,6 +1891,10 @@ func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room
 	named := ExtractMentionedBots(text, members, "", len(members), false)
 	if len(named) == 0 || len(named) >= len(members) {
 		return nil
+	}
+	if len(named) == 1 {
+		stdlog.Printf("[Room] route in %s: %s (@%s) → me", room.ThreadID, named[0].Name, named[0].Slug)
+		return botIDs(named)
 	}
 	var names, others []string
 	ids := botIDs(named)

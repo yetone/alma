@@ -670,7 +670,8 @@ func TestRoomNamedBotAloneAnswers(t *testing.T) {
 	}
 }
 
-// The router never narrows @all, and an answer it cannot read wakes all.
+// @all, no names and an unreadable multi-@ router answer wake everyone; a
+// single @ needs no router and always goes to the one named bot.
 func TestRoomRouterFailsOpen(t *testing.T) {
 	g := newGroupFixture(t)
 	members := g.orch.memberProfiles(g.ctx, g.room)
@@ -690,14 +691,46 @@ func TestRoomRouterFailsOpen(t *testing.T) {
 	if calls != 0 {
 		t.Fatalf("router asked %d time(s) for @all / no names", calls)
 	}
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下"); only != nil {
-		t.Fatalf("unreadable route narrowed to %v", only)
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@alma @developer 看下"); only != nil {
+		t.Fatalf("unreadable multi-@ route narrowed to %v", only)
+	}
+	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下"); !slices.Equal(only, []string{g.dev.ID}) {
+		t.Fatalf("single @ route = %v, want developer", only)
 	}
 	g.host.mu.Lock()
-	g.host.smallFn = func(string, string) string { return `{"responseMode":"me"}` }
+	defer g.host.mu.Unlock()
+	if g.host.smallCalls != calls+1 {
+		t.Fatalf("router asked %d time(s), want one for the multi-@ only", g.host.smallCalls-calls)
+	}
+}
+
+// A single @ is addressed to that one member: no small-model guess that can
+// turn it into "each" and wake the whole room (e.g. "route ... (@alma) → each").
+func TestRoomSingleMentionRoutesDirectlyWithoutTheRouter(t *testing.T) {
+	g := newGroupFixture(t)
+	members := g.orch.memberProfiles(g.ctx, g.room)
+	g.host.mu.Lock()
+	g.host.smallFn = func(string, string) string { return `{"responseMode":"each"}` }
 	g.host.mu.Unlock()
-	if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, "@developer 看下"); !slices.Equal(only, []string{g.dev.ID}) {
-		t.Fatalf("route = %v, want developer", only)
+
+	for _, text := range []string{
+		"@developer 看下",
+		"@" + g.des.Slug + " 画一个图标",
+		"@" + g.des.Name + " 看下",
+	} {
+		want := []string{g.dev.ID}
+		if strings.Contains(text, g.des.Slug) || strings.Contains(text, g.des.Name) {
+			want = []string{g.des.ID}
+		}
+		if only := g.orch.routeRoomMessage(g.ctx, g.host, g.room, members, text); !slices.Equal(only, want) {
+			t.Fatalf("%q wakes %v, want %v", text, only, want)
+		}
+	}
+	g.host.mu.Lock()
+	calls := g.host.smallCalls
+	g.host.mu.Unlock()
+	if calls != 0 {
+		t.Fatalf("single @ asked the router %d time(s), want none", calls)
 	}
 }
 
