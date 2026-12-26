@@ -1689,7 +1689,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and optionally send it a task. --new-workspace creates a workspace when none matches --cwd. --model selects the starting model. --effort (alias --reasoning-effort) sets the reasoning effort when supported.
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -9080,6 +9080,13 @@ Without --squad: the squad of the project this folder is in.`;
             rest.splice(i, 2);
             return v;
         };
+        // Check before removing other flags: `--effort --model M task` has no effort value.
+        const [effortFlag, duplicateEffort] = sub === 'new' ? rest.filter(a => a === '--effort' || a === '--reasoning-effort') : [];
+        const reasoningEffort = effortFlag ? flag(effortFlag)?.trim() : undefined;
+        if (effortFlag && (duplicateEffort || !reasoningEffort || reasoningEffort.startsWith('-'))) {
+            console.error(duplicateEffort ? 'Specify --effort or --reasoning-effort only once.' : `Error: ${effortFlag} needs a value`);
+            process.exit(1);
+        }
         // Strip a leading "herdr:" ref prefix (as `alma legion status`/`spawn` print) so pane ids work directly (Discord: jym).
         const normPane = p => (typeof p === 'string' && p.startsWith('herdr:') ? p.slice(6) : p);
         const home = process.env.HOME || '';
@@ -9401,6 +9408,7 @@ Without --squad: the squad of the project this folder is in.`;
                 title: flag('--title'),
                 // The model the new chat's agent starts on: its own --model flag (claude, codex and pi all take it).
                 args: (m => (m ? ['--model', m] : undefined))(flag('--model')),
+                reasoningEffort,
                 // The conversation handing it over: the personal agent's tasks are followed until they're over.
                 thread_id: process.env.ALMA_THREAD_ID || undefined,
                 // The turn handing it over: the files the user sent with it go into the task.
@@ -9416,7 +9424,7 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok] [--model M] [--effort E | --reasoning-effort E] [--title T] ["<task>"]');
                 process.exit(1);
             }
             if (sub === 'send' && body.args) {
