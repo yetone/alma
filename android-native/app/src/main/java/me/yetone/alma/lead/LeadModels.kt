@@ -326,7 +326,7 @@ object LeadL {
         L10n.choice == L10n.SYSTEM && Locale.getDefault().language == "ja" -> 2
         else -> 0
     }
-    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> zh; 2 -> ja; else -> en }
+    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> L10n.zh(zh); 2 -> ja; else -> en }
 
     val lead get() = p("Lead", "Lead", "リード")
     val untitled get() = p("Untitled", "未命名", "無題")

@@ -312,6 +312,7 @@ internal fun noteDateLabel(
     today: LocalDate = LocalDate.now(),
     chinese: Boolean = L10n.chinese,
     locale: Locale = Locale.getDefault(),
+    chineseLocale: Locale = L10n.chineseLocale,
 ): String {
     val d = runCatching { LocalDate.parse(date) }.getOrNull() ?: return date
     return when (d) {
@@ -325,7 +326,7 @@ internal fun noteDateLabel(
                 d.year == today.year -> "EEE, MMM d"
                 else -> "MMM d, yyyy"
             }
-            DateTimeFormatter.ofPattern(pattern, if (zh) Locale.SIMPLIFIED_CHINESE else locale).format(d)
+            DateTimeFormatter.ofPattern(pattern, if (zh) chineseLocale else locale).format(d)
         }
     }
 }

@@ -315,7 +315,7 @@ private fun SettingsRoot(
                 IosSection(header = "Personal Bots & Rooms") {
                     val pending = app.bots.pendingProposals.size
                     val subtitle = if (pending > 0) {
-                        if (L10n.chinese) "$pending 个新提案" else "$pending new"
+                        if (L10n.chinese) L10n.zh("$pending 个新提案") else "$pending new"
                     } else {
                         "${app.bots.bots.size} bots · ${app.bots.rooms.size} rooms"
                     }
@@ -466,8 +466,8 @@ private fun SettingsRoot(
             IosSection(header = "Language") {
                 Box(Modifier.fillMaxWidth().padding(SettingsGrid.pickerRowPadding)) {
                     SegmentedPicker(
-                        listOf(L10n.SYSTEM, L10n.EN, L10n.ZH), L10n.choice,
-                        { when (it) { L10n.EN -> "English"; L10n.ZH -> "简体中文"; else -> "System" } },
+                        listOf(L10n.SYSTEM, L10n.EN, L10n.ZH, L10n.ZH_HANT), L10n.choice,
+                        { when (it) { L10n.EN -> "English"; L10n.ZH -> "简体中文"; L10n.ZH_HANT -> "繁體中文"; else -> "System" } },
                         { L10n.set(it); app.notifyStateMayChange() },
                     )
                 }

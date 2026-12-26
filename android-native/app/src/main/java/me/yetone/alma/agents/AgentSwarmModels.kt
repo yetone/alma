@@ -398,7 +398,7 @@ object SwarmL {
         L10n.choice == L10n.SYSTEM && Locale.getDefault().language == "ja" -> 2
         else -> 0
     }
-    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> zh; 2 -> ja; else -> en }
+    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> L10n.zh(zh); 2 -> ja; else -> en }
 
     val open get() = p("Open the swarm", "打开 Swarm", "Swarm を開く")
     val untitled get() = "Swarm"

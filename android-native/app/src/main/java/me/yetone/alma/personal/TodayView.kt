@@ -434,7 +434,7 @@ private fun Skeleton() {
 /** "Mon, Nov 23" / "11月23日 周一". */
 private fun dayTitle(day: LocalDate?): String {
     day ?: return ""
-    return if (L10n.chinese) day.format(DateTimeFormatter.ofPattern("M月d日 EEE", Locale.SIMPLIFIED_CHINESE))
+    return if (L10n.chinese) day.format(DateTimeFormatter.ofPattern("M月d日 EEE", L10n.chineseLocale))
     else day.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
 }
 
@@ -442,7 +442,7 @@ private fun dayTitle(day: LocalDate?): String {
 private fun headTitle(span: TodaySpan, today: LocalDate = LocalDate.now()): String {
     val (date, days) = span.window(today)
     if (span != TodaySpan.Earlier) {
-        return if (L10n.chinese) date.format(DateTimeFormatter.ofPattern("M月d日 EEE", Locale.SIMPLIFIED_CHINESE))
+        return if (L10n.chinese) date.format(DateTimeFormatter.ofPattern("M月d日 EEE", L10n.chineseLocale))
         else date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
     }
     val from = date.minusDays(days - 1L)

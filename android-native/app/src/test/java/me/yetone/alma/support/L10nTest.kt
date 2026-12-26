@@ -65,4 +65,46 @@ class L10nTest {
         assertEquals("鹅卵石", t.lookup("Pebble"))
         assertEquals("好奇", t.lookup("Curious"))
     }
+
+    private fun hant() = L10n.Table().apply {
+        for (f in listOf("zh-Hant.strings", "zh-Hant.android.strings")) load(File("src/main/assets/l10n/$f").readText())
+    }
+
+    /** Traditional Chinese has every key Simplified has, in Taiwan's wording. */
+    @Test fun traditionalChinese() {
+        val t = hant()
+        assertEquals("外觀", t.lookup("Appearance"))
+        assertEquals("語言", t.lookup("Language"))
+        assertEquals("3 個對話", t.lookup("3 chats"))
+        assertEquals("執行了 4 條指令", t.lookup("ran 4 commands"))
+        assertEquals("機器人與房間", t.lookup("Bots & Rooms"))
+        val key = Regex("^\"((?:[^\"\\\\]|\\\\.)*)\"\\s*=", RegexOption.MULTILINE)
+        for (f in listOf("strings", "android.strings")) {
+            val hans = key.findAll(File("src/main/assets/l10n/zh-Hans.$f").readText()).map { it.groupValues[1] }.toList()
+            val own = key.findAll(File("src/main/assets/l10n/zh-Hant.$f").readText()).map { it.groupValues[1] }.toList()
+            assertEquals(hans, own)
+        }
+    }
+
+    /** The Simplified Chinese written in the sources has a Traditional form (L10n.zh). */
+    @Test fun inlineChinese() {
+        val t = L10n.Table().apply { load(File("src/main/assets/l10n/zh-Hant.inline.strings").readText(), minLetters = 1) }
+        assertEquals("按住 說話", t.lookup("按住 说话"))
+        assertEquals("3 個已完成", t.lookup("3 个已完成"))
+        assertEquals("已隱藏 2 個", t.lookup("已隐藏 2 个"))
+        assertEquals("14:02 設定", t.lookup("14:02 设定"))
+        assertEquals("已封存（12）", t.lookup("已归档（12）"))
+        assertNull(t.lookup("取消"))
+        // While the UI is not Traditional the text is left as written.
+        assertEquals("按住 说话", L10n.zh("按住 说话"))
+    }
+
+    @Test fun traditionalSystemLanguages() {
+        for (tag in listOf("zh-TW", "zh-HK", "zh-MO", "zh-Hant", "zh-Hant-CN")) {
+            assertEquals(tag, true, L10n.isTraditional(java.util.Locale.forLanguageTag(tag)))
+        }
+        for (tag in listOf("zh", "zh-CN", "zh-SG", "zh-Hans-TW", "ja-TW", "en-TW")) {
+            assertEquals(tag, false, L10n.isTraditional(java.util.Locale.forLanguageTag(tag)))
+        }
+    }
 }

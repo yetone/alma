@@ -58,7 +58,7 @@ enum class Feature(val id: String, private val title: String) {
          *  a "%lld hidden" pattern would match any sentence ending so. */
         fun summary(hidden: List<String>, chinese: Boolean = L10n.chinese): String = when (val n = hiddenCount(hidden)) {
             0 -> if (chinese) "全部" else "All"
-            else -> if (chinese) "已隐藏 $n 个" else "$n hidden"
+            else -> if (chinese) L10n.zh("已隐藏 $n 个") else "$n hidden"
         }
     }
 }

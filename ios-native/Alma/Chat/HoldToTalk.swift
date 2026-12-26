@@ -368,19 +368,31 @@ enum HoldToTalkWords {
     /// `Locale.preferredLanguages` reads the preferences each time (PM-391).
     /// Changing the language restarts the app, so it can't go stale.
     static let zh: Bool = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-    static var placeholder: String { zh ? "按住 说话" : "Hold to talk" }
-    static var release: String { zh ? "松开 发送" : "Release to send" }
-    static var releaseToCancel: String { zh ? "松开 取消" : "Release to cancel" }
-    static var releaseToEdit: String { zh ? "松开 编辑" : "Release to edit" }
-    static var releaseToPolish: String { zh ? "松开 润色" : "Release to polish" }
+    /// That Chinese is Traditional (Taiwan, Hong Kong, Macau); read once, as `zh`.
+    static let hant: Bool = isTraditional(Locale.preferredLanguages.first ?? "")
+
+    /// `zh-Hant-*`, or a region that writes Traditional when no script is named.
+    static func isTraditional(_ tag: String) -> Bool {
+        let t = tag.lowercased().replacingOccurrences(of: "_", with: "-")
+        return ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].contains { t.hasPrefix($0) }
+    }
+
+    /// The Chinese of the two the phone reads.
+    static func pick(_ hans: String, _ hant: String) -> String { self.hant ? hant : hans }
+
+    static var placeholder: String { zh ? pick("按住 说话", "按住 說話") : "Hold to talk" }
+    static var release: String { zh ? pick("松开 发送", "放開 傳送") : "Release to send" }
+    static var releaseToCancel: String { zh ? pick("松开 取消", "放開 取消") : "Release to cancel" }
+    static var releaseToEdit: String { zh ? pick("松开 编辑", "放開 編輯") : "Release to edit" }
+    static var releaseToPolish: String { zh ? pick("松开 润色", "放開 潤飾") : "Release to polish" }
     static var cancel: String { zh ? "取消" : "Cancel" }
-    static var edit: String { zh ? "编辑" : "Edit" }
-    static var polish: String { zh ? "润色" : "Polish" }
-    static var polishing: String { zh ? "正在润色…" : "Polishing…" }
-    static var polishFailed: String { zh ? "没能润色，放入的是原话" : "Couldn't polish; these are your own words" }
-    static var starting: String { zh ? "正在准备…" : "Starting…" }
-    static var listening: String { zh ? "正在听…" : "Listening…" }
-    static var sending: String { zh ? "正在识别…" : "Finishing…" }
+    static var edit: String { zh ? pick("编辑", "編輯") : "Edit" }
+    static var polish: String { zh ? pick("润色", "潤飾") : "Polish" }
+    static var polishing: String { zh ? pick("正在润色…", "正在潤飾…") : "Polishing…" }
+    static var polishFailed: String { zh ? pick("没能润色，放入的是原话", "沒能潤飾，放入的是原話") : "Couldn't polish; these are your own words" }
+    static var starting: String { zh ? pick("正在准备…", "正在準備…") : "Starting…" }
+    static var listening: String { zh ? pick("正在听…", "正在聆聽…") : "Listening…" }
+    static var sending: String { zh ? pick("正在识别…", "正在辨識…") : "Finishing…" }
 }
 
 /// In the field's place while the finger is down: the level and how long it

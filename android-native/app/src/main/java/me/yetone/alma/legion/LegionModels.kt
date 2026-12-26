@@ -191,7 +191,7 @@ object LegionL {
         L10n.choice == L10n.SYSTEM && Locale.getDefault().language == "ja" -> 2
         else -> 0
     }
-    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> zh; 2 -> ja; else -> en }
+    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> L10n.zh(zh); 2 -> ja; else -> en }
 
     val briefing get() = p("Briefing", "简报", "ブリーフィング")
     val paused get() = p("Paused", "已暂停", "一時停止中")

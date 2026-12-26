@@ -272,7 +272,7 @@ object GoalLoopText {
     /** "Set 14:02 · 3 checks". */
     fun goalSet(goal: HerdrGoal, clock: (Long) -> String, zh: Boolean = L10n.chinese): List<String> {
         val t = clock(goal.since)
-        val set = if (zh) "$t 设定" else "Set $t"
+        val set = if (zh) L10n.zh("$t 设定") else "Set $t"
         return when (goal.checks) {
             0 -> listOf(set)
             1 -> listOf(set, "1 check")

@@ -16,7 +16,7 @@ import java.util.Locale
 
 /** The locale dates are written in: the app's language when it is set
  *  apart from the system's. */
-internal fun uiLocale(): Locale = if (L10n.chinese) Locale.SIMPLIFIED_CHINESE else Locale.getDefault()
+internal fun uiLocale(): Locale = if (L10n.chinese) L10n.chineseLocale else Locale.getDefault()
 
 /** The sections of the settled chats, newest first. Titles are English
  *  keys, translated where drawn. */

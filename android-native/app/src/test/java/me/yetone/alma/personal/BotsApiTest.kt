@@ -401,7 +401,8 @@ class BotsApiTest {
         assertEquals("Fri, Dec 18", noteDateLabel("2026-12-18", today, chinese = false, locale = Locale.US))
         assertEquals("Dec 18, 2025", noteDateLabel("2025-12-18", today, chinese = false, locale = Locale.US))
         assertEquals("not-a-date", noteDateLabel("not-a-date", today, chinese = false, locale = Locale.US))
-        assertEquals("12月18日 周五", noteDateLabel("2026-12-18", today, chinese = true, locale = Locale.US))
+        assertEquals("12月18日 周五", noteDateLabel("2026-12-18", today, chinese = true, locale = Locale.US, chineseLocale = Locale.SIMPLIFIED_CHINESE))
+        assertEquals("12月18日 週五", noteDateLabel("2026-12-18", today, chinese = true, locale = Locale.US, chineseLocale = Locale.TRADITIONAL_CHINESE))
         assertEquals("1.8 KB", byteSize(1830))
         assertEquals("512 B", byteSize(512))
     }

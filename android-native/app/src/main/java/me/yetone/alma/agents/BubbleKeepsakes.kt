@@ -86,7 +86,7 @@ internal object BubbleKeepsakes {
     }
 
     fun day(at: Long): String =
-        DateFormat.getDateInstance(DateFormat.MEDIUM, if (L10n.chinese) Locale.SIMPLIFIED_CHINESE else Locale.US).format(Date(at))
+        DateFormat.getDateInstance(DateFormat.MEDIUM, if (L10n.chinese) L10n.chineseLocale else Locale.US).format(Date(at))
 
     fun caption(i: Int, s: KeptSheet): String = L10n.tr("Sheet ${i + 1}") + " · " + day(s.at)
 

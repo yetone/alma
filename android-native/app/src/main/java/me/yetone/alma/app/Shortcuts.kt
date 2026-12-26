@@ -78,9 +78,9 @@ object AlmaWidgetRoute {
  *  phone is (as HoldToTalk.Words). */
 object ShortcutWords {
     private val zh: Boolean get() = me.yetone.alma.support.L10n.chinese
-    val connectFirst: String get() = if (zh) "先连上你的 Mac" else "Connect to your Mac first"
+    val connectFirst: String get() = if (zh) me.yetone.alma.support.L10n.zh("先连上你的 Mac") else "Connect to your Mac first"
     val connectFirstDetail: String
-        get() = if (zh) "在电脑上打开 Alma → 设置 → 远程访问，扫描配对二维码。"
+        get() = if (zh) me.yetone.alma.support.L10n.zh("在电脑上打开 Alma → 设置 → 远程访问，扫描配对二维码。")
         else "On your computer, open Alma → Settings → Remote Access and scan the pairing code."
-    val offline: String get() = if (zh) "Mac 未连接，连上后会发出" else "Your Mac is offline; it sends once connected"
+    val offline: String get() = if (zh) me.yetone.alma.support.L10n.zh("Mac 未连接，连上后会发出") else "Your Mac is offline; it sends once connected"
 }

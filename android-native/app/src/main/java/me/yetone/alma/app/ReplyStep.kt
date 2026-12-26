@@ -22,33 +22,33 @@ internal data class ReplyStep(val kind: Kind, val detail: String = "") {
     /** The chip's few letters: it has room for about four Chinese characters. */
     fun chip(zh: Boolean = L10n.chinese): String = when (kind) {
         Kind.Thinking -> if (zh) "思考中" else "Thinking"
-        Kind.Searching -> if (zh) "查资料" else "Searching"
-        Kind.Reading -> if (zh) "读取中" else "Reading"
-        Kind.Editing -> if (zh) "改文件" else "Editing"
-        Kind.Running -> if (zh) "执行中" else "Running"
+        Kind.Searching -> if (zh) L10n.zh("查资料") else "Searching"
+        Kind.Reading -> if (zh) L10n.zh("读取中") else "Reading"
+        Kind.Editing -> if (zh) L10n.zh("改文件") else "Editing"
+        Kind.Running -> if (zh) L10n.zh("执行中") else "Running"
         Kind.Delegating -> if (zh) "分派中" else "Delegating"
         Kind.Tool -> if (zh) "用工具" else "Using tool"
-        Kind.Writing -> if (zh) "撰写中" else "Writing"
+        Kind.Writing -> if (zh) L10n.zh("撰写中") else "Writing"
     }
 
     fun line(zh: Boolean = L10n.chinese): String {
         val verb = when (kind) {
             Kind.Thinking -> return if (zh) "正在思考…" else "Thinking…"
-            Kind.Writing -> return if (zh) "正在写回复…" else "Writing the reply…"
-            Kind.Searching -> if (zh) "正在查资料" else "Searching"
-            Kind.Reading -> if (zh) "正在读取" else "Reading"
+            Kind.Writing -> return if (zh) L10n.zh("正在写回复…") else "Writing the reply…"
+            Kind.Searching -> if (zh) L10n.zh("正在查资料") else "Searching"
+            Kind.Reading -> if (zh) L10n.zh("正在读取") else "Reading"
             Kind.Editing -> if (zh) "正在修改" else "Editing"
-            Kind.Running -> if (zh) "正在执行" else "Running"
-            Kind.Delegating -> if (zh) "正在分派任务" else "Delegating"
+            Kind.Running -> if (zh) L10n.zh("正在执行") else "Running"
+            Kind.Delegating -> if (zh) L10n.zh("正在分派任务") else "Delegating"
             Kind.Tool -> if (zh) "正在使用" else "Using"
         }
         // A command's description is a phrase of its own ("Run the tests").
         if (kind == Kind.Running && detail.isNotEmpty()) return detail
         if (detail.isNotEmpty()) return if (zh && kind in setOf(Kind.Searching, Kind.Delegating)) "$verb：$detail" else "$verb $detail"
         return when (kind) {
-            Kind.Reading -> if (zh) "正在读取文件…" else "Reading a file…"
-            Kind.Editing -> if (zh) "正在修改文件…" else "Editing a file…"
-            Kind.Running -> if (zh) "正在执行命令…" else "Running a command…"
+            Kind.Reading -> if (zh) L10n.zh("正在读取文件…") else "Reading a file…"
+            Kind.Editing -> if (zh) L10n.zh("正在修改文件…") else "Editing a file…"
+            Kind.Running -> if (zh) L10n.zh("正在执行命令…") else "Running a command…"
             Kind.Tool -> if (zh) "正在使用工具…" else "Using a tool…"
             else -> "$verb…"
         }

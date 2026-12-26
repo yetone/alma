@@ -1007,6 +1007,14 @@ enum ImageEditInstruction {
 
         static var current: Strings {
             let lang = Locale.preferredLanguages.first ?? "en"
+            if HoldToTalkWords.isTraditional(lang) {
+                return Strings(
+                    directive: "請直接編輯下面這張已標註的圖片（務必用影像編輯能力在原圖上修改，不要重新產生一張新圖）。",
+                    sourcePathLabel: "要編輯的來源圖片本機路徑（請用它作為編輯輸入）：",
+                    visibleHeader: "🖌️ 請按下面的標註修改這張圖片（編號對應圖上的區域）：",
+                    overallLabel: "整體說明："
+                )
+            }
             if lang.hasPrefix("zh") {
                 return Strings(
                     directive: "请直接编辑下面这张已标注的图片（务必用图像编辑能力在原图上修改，不要重新生成一张新图）。",
@@ -1039,7 +1047,7 @@ enum ImageEditInstruction {
     /// no instruction to edit the image itself.
     static func draft(marks: [ImageAnnotation.Result.Mark], note: String) -> String {
         let lang = Locale.preferredLanguages.first ?? "en"
-        let header = lang.hasPrefix("zh") ? "图上的标注（序号对应图中区域）：" : lang.hasPrefix("ja") ? "画像の注釈（番号は画像上の領域に対応）：" : "Marks on the image (numbers match the regions):"
+        let header = HoldToTalkWords.isTraditional(lang) ? "圖上的標註（編號對應圖中區域）：" : lang.hasPrefix("zh") ? "图上的标注（序号对应图中区域）：" : lang.hasPrefix("ja") ? "画像の注釈（番号は画像上の領域に対応）：" : "Marks on the image (numbers match the regions):"
         let lines = marks.map { m in "\(m.index >= 1 && m.index <= 20 ? String(circled[m.index - 1]) : "\(m.index).") \(m.label)" }
         var parts: [String] = []
         if !lines.isEmpty { parts.append(([header] + lines).joined(separator: "\n")) }

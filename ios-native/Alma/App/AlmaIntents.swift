@@ -77,12 +77,12 @@ enum IntentInbox {
 /// What a shortcut says when it can't do its part, in Chinese when the
 /// phone is (as HoldToTalkWords).
 enum IntentWords {
-    static var connectFirst: String { HoldToTalkWords.zh ? "先连上你的 Mac" : "Connect to your Mac first" }
+    static var connectFirst: String { HoldToTalkWords.zh ? HoldToTalkWords.pick("先连上你的 Mac", "先連上你的 Mac") : "Connect to your Mac first" }
     static var connectFirstDetail: String {
-        HoldToTalkWords.zh ? "在电脑上打开 Alma → 设置 → 远程访问，扫描配对二维码。"
+        HoldToTalkWords.zh ? HoldToTalkWords.pick("在电脑上打开 Alma → 设置 → 远程访问，扫描配对二维码。", "在電腦上開啟 Alma → 設定 → 遠端存取，掃描配對 QR Code。")
             : "On your computer, open Alma → Settings → Remote Access and scan the pairing code."
     }
-    static var offline: String { HoldToTalkWords.zh ? "Mac 未连接，连上后会发出" : "Your Mac is offline; it sends once connected" }
+    static var offline: String { HoldToTalkWords.zh ? HoldToTalkWords.pick("Mac 未连接，连上后会发出", "Mac 未連線，連上後會送出") : "Your Mac is offline; it sends once connected" }
 }
 
 struct StartVoiceChatIntent: AppIntent {

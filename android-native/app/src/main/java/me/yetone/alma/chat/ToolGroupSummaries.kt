@@ -31,7 +31,7 @@ data class ToolGroupSummaryText(
         systemLang: String = Locale.getDefault().language,
     ): String {
         val primary = when (choice) {
-            L10n.ZH -> "zh"
+            L10n.ZH, L10n.ZH_HANT -> "zh"
             L10n.EN -> "en"
             else -> systemLang.lowercase(Locale.ROOT)
         }
