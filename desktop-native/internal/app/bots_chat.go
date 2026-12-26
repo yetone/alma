@@ -657,11 +657,13 @@ func (a *App) sbBotsRow(c *ui.Context, p *theme.Palette, key, label string, acti
 		ui.Box(c.Key("navsub")).Absolute().Left(sbNavSubRuleX).Top(0).Bottom(0).Width(1).Background(lineSoft(p)).PassThrough()
 		row = ui.ButtonBase(c.Key(key)).FillWidth().Height(28).PaddingStart(8).PaddingEnd(8).Gap(7).AlignItems(ui.Center).Radius(mgNavSubRadius).Label(label)
 		// The list's sliding pill lives in the projects' track, which
-		// this row is outside of: the open one is filled as the pill
-		// fills a chat under its project (projGlide's wash).
+		// this row is outside of: the open one wears the same muted fill
+		// a hovered row does (the sidebar's warm gold), so the selected
+		// bot stands out instead of the faint 6.5% foreground wash the
+		// pill draws on the sidebar.
 		switch {
 		case active && glideOn():
-			row.Background(mgNavHl(p))
+			row.Background(sbHoverFill(p))
 		case active:
 			sbOnLook(row, p)
 		case row.Hovered():
