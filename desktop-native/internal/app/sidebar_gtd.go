@@ -990,13 +990,17 @@ func (a *App) sbSetStatus(ids []string, status string) {
 		}
 		ordered = append(ordered, kids...)
 	}
+	var held map[string]bool
+	if status == "archived" {
+		held = a.ux38Held()
+	}
 	for _, id := range ordered {
 		t := a.threadByID(id)
 		if t == nil {
 			continue
 		}
 		prev := sbThreadMeta(t).GtdStatus
-		if prev == status || status == "archived" && a.ux38AllWorking([]string{id}) {
+		if prev == status || status == "archived" && (a.sbBusy(id) || held[id]) {
 			continue
 		}
 		fields := map[string]any{"gtdStatus": status}

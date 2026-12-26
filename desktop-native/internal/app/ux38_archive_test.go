@@ -171,6 +171,46 @@ func TestUx38WorkingLeadStays(t *testing.T) {
 	}
 }
 
+func TestUx38BusyChildHoldsEveryLead(t *testing.T) {
+	a, _ := liveApp()
+	a.threads = []api.Thread{
+		{ID: "top"}, {ID: "lead", Metadata: json.RawMessage(`{"leadParentId":"top"}`)},
+		{ID: "kid"}, {ID: "idle"},
+	}
+	h := a.leadHub()
+	h.all = map[string]api.LeadSummary{"alma:lead": {
+		Ref: "alma:lead", Children: []string{"alma:kid"}, Counts: api.LeadCounts{Total: 1, NeedsYou: 1},
+	}}
+	h.allVer++
+	a.handleEvent(ev("thread_generating", map[string]any{"id": "kid", "isGenerating": true}))
+	family := []string{"top", "lead", "kid"}
+	if a.ux38CanArchiveAny(family) || !a.ux38AllWorking(family) {
+		t.Error("the menu offers Archive while the child waits for input")
+	}
+	a.ux38Archive("top")
+	a.sbSetStatus([]string{"lead", "top"}, "archived")
+	if n := a.ux38ArchiveMany([]string{"lead", "idle", "top"}); n != 1 || !ux38Archived(a.threadByID("idle")) {
+		t.Errorf("mixed batch archived %d chats, want only idle", n)
+	}
+	for _, id := range family {
+		if ux38Archived(a.threadByID(id)) {
+			t.Errorf("archived %s over a running turn", id)
+		}
+	}
+	// A failed CI check can still need attention after the turn ends.
+	summary := h.all["alma:lead"]
+	summary.ChildItems = []api.LeadSummaryChild{{Ref: "alma:kid", State: "idle", Phase: "ci_failed"}}
+	h.all["alma:lead"] = summary
+	h.allVer++
+	a.handleEvent(ev("thread_generating", map[string]any{"id": "kid", "isGenerating": false}))
+	a.ux38Archive("top")
+	for _, id := range family {
+		if !ux38Archived(a.threadByID(id)) {
+			t.Errorf("idle %s did not archive", id)
+		}
+	}
+}
+
 // Select Mode hides the rows above the projects: a chat picked there shows
 // its tick in its project, which opens when it was closed, as do the chat
 // group and the Leads the chat is under.

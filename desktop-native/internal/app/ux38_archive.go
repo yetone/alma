@@ -148,15 +148,15 @@ func (a *App) ux38AllWorking(ids []string) bool {
 	return !slices.ContainsFunc(ids, func(id string) bool { return !a.sbBusy(id) && !held[id] })
 }
 
-// ux38Held is the chats with a working Lead somewhere below them: archiving
-// one takes every level under it, and a Lead counts its own chats only.
+// A child waiting for input can still be generating even when its Lead
+// reports no work. Cache the edges, not the busy state: it changes live.
 func (a *App) ux38Held() map[string]bool {
-	if !a.leadHasAnyWorkingAlmaLead() {
+	if len(a.generating) == 0 && len(a.cv.compactingIDs) == 0 && len(a.cmp.compacting) == 0 && !a.sbHasAnyActiveSubagent() {
 		return nil
 	}
-	held, parentOf := map[string]bool{}, a.sbLeadParentMap()
+	held, parentOf := map[string]bool{}, a.threadSets().parent
 	for id, up := range parentOf {
-		if !a.leadHasWorkingChildren(id) {
+		if !a.sbBusy(id) {
 			continue
 		}
 		for ; up != "" && !held[up]; up = parentOf[up] {
