@@ -8322,6 +8322,7 @@
             "botsWithNew": "机器人（{{count}} 个新提案）",
             "rooms": "房间",
             "newRoom": "新建房间",
+            "toggleBranch": "展开或收起{{name}}的下级和对话",
             "newRoomWith": "和 @{{slug}} 新建房间",
             "viewBubbles": "私聊改用气泡视图",
             "viewChat": "私聊改用普通聊天视图"

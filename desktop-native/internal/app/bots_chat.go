@@ -527,7 +527,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		}
 		bots := a.sbBotsListed()
 		if a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0) {
-			for _, bot := range bots {
+			a.sbPluginBots(c, p, bots, func(bot api.BotProfile) {
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
 				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
 				if row.Clicked() {
@@ -561,7 +561,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 					}
 				})
-			}
+			})
 		}
 		if len(a.bots.rooms) == 0 {
 			return

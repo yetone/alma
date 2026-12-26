@@ -10,6 +10,7 @@ import { pluginHooks, type HookName, type HookHandler } from './hooks';
 import { themeManager, type PluginTheme, type PluginThemeColors, type PluginThemeInfo } from './themeManager';
 import { type PluginPanel, type PluginPanelOptions, pluginPanelManager } from './panelManager';
 import { statusBarManager, type ToolbarButton, type ToolbarButtonOptions } from './statusBarManager';
+import { setBotSidebar, type BotSidebarEntry } from './botSidebar';
 import { createFileStorage } from './fileStorage';
 import { providerRegistry } from './providerRegistry';
 import { isRemoteSignInHost, offerCallback, offerLink } from './remoteSignIn';
@@ -191,7 +192,7 @@ function instrumentLiveness(context: PluginContext, pluginId: string): void {
     wrap(context.tools, 'register', 'tools.register', true);
     wrap(context.events, 'on', 'events.on', true);
     wrap(context.events, 'once', 'events.once', true);
-    const alwaysLiveUI = ['createStatusBarItem', 'createToolbarButton', 'createPanel'];
+    const alwaysLiveUI = ['createStatusBarItem', 'createToolbarButton', 'createPanel', 'setBotSidebar'];
     for (const key of alwaysLiveUI) wrap(context.ui, key, `ui.${key}`, true);
     const themeApi = context.ui.theme as unknown as Record<string, unknown>;
     const register = themeApi.register;
@@ -1088,6 +1089,8 @@ export interface PluginContext {
         showInputBox(options?: InputBoxOptions): Promise<string | undefined>;
         showConfirmDialog(message: string, options?: ConfirmOptions): Promise<boolean>;
         withProgress<T>(options: ProgressOptions, task: ProgressTask<T>): Promise<T>;
+        /** Replace this plugin's desktop Bots layout. Requires chat:read. Dispose to restore it. */
+        setBotSidebar(entries: BotSidebarEntry[]): Disposable;
         createStatusBarItem(options: StatusBarItemOptions): StatusBarItem;
         /** An icon button in the composer's toolbar. */
         createToolbarButton(options: ToolbarButtonOptions): ToolbarButton;
@@ -1610,6 +1613,10 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                     hostProgress.delete(state.progressId);
                     sendToPluginUIHost('plugin_progress_end', { progressId: state.progressId });
                 }
+            },
+            setBotSidebar(entries: BotSidebarEntry[]): Disposable {
+                if (!checkPermission('chat:read')) throw new Error('Missing chat:read permission');
+                return setBotSidebar(plugin.id, entries);
             },
             createStatusBarItem(statusBarOptions: StatusBarItemOptions): StatusBarItem {
                 return statusBarManager.createItem(plugin.id, statusBarOptions);

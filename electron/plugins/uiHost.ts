@@ -10,6 +10,7 @@
  *
  * Server → client frames are `{ type, data }`:
  *   plugin_ui_hello            { version }
+ *   plugin_bot_sidebar_update { entries: BotSidebarEntry[] }  (botSidebar.ts; full snapshot)
  *   plugin_statusbar_update    { items: StatusBarItemState[] }
  *   plugin_notification_show   { message, type, duration? }
  *   plugin_input_box_show      { requestId, title?, prompt?, placeholder?, value?, password? }

@@ -19,6 +19,7 @@ import {
 } from './types';
 import { pluginHooks } from './hooks';
 import { pluginPanelManager } from './panelManager';
+import { clearBotSidebar } from './botSidebar';
 import { statusBarManager } from './statusBarManager';
 import { resolveBunPath } from '../bunPath';
 import { createPluginContext, setPluginActivating, setPluginManifestThemes, type PluginContext, type Thread, type Message } from './context';
@@ -725,6 +726,7 @@ export default _default;
         } catch (error) {
             console.error(`[Plugins] Failed to activate plugin ${id}:`, error);
             // Nothing answers what it had already put on screen.
+            clearBotSidebar(id);
             statusBarManager.removePluginItems(id);
             pluginPanelManager.removePluginPanels(id);
             plugin.status = 'error';
@@ -778,6 +780,7 @@ export default _default;
 
             // What it left on screen: a plugin that didn't dispose its status
             // bar item kept it there, its command gone.
+            clearBotSidebar(id);
             statusBarManager.removePluginItems(id);
             pluginPanelManager.removePluginPanels(id);
 

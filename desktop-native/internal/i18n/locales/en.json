@@ -8346,6 +8346,7 @@
             "botsWithNew": "Bots ({{count}} new)",
             "rooms": "Rooms",
             "newRoom": "New room",
+            "toggleBranch": "Toggle items under {{name}}",
             "newRoomWith": "New room with @{{slug}}",
             "viewBubbles": "Show DMs as Bubbles",
             "viewChat": "Show DMs in the Chat View"

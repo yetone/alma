@@ -8270,6 +8270,7 @@
             "botsWithNew": "ボット（新着 {{count}}）",
             "rooms": "ルーム",
             "newRoom": "新しいルーム",
+            "toggleBranch": "{{name}} の配下の項目を開閉",
             "newRoomWith": "@{{slug}} と新しいルーム",
             "viewBubbles": "DM を吹き出しで表示",
             "viewChat": "DM を通常のチャット表示にする"

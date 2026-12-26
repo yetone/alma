@@ -168,6 +168,13 @@ func (a *App) brPlHandle(ctx context.Context, ch *brPlChannel, ev api.Event) {
 			st := a.w8()
 			st.actCur, st.actIDs = "", nil
 		}
+	case "plugin_bot_sidebar_update":
+		var d struct {
+			Entries []pluginBotEntry `json:"entries"`
+		}
+		if json.Unmarshal(ev.Data, &d) == nil {
+			a.setPluginBots(d.Entries)
+		}
 	case "plugin_statusbar_update":
 		var d struct {
 			Items []api.BrPlStatusItem `json:"items"`

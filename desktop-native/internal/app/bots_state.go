@@ -16,6 +16,7 @@ import (
 // botsState holds the multi-bot roster, collaborative Bot Rooms, pending
 // proposals, discoverable group targets, and live speaking-bot state.
 type botsState struct {
+	layout           pluginBotLayout
 	bots             []api.BotProfile
 	proposals        []api.BotProposal
 	templates        []api.BotTemplate
