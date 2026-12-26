@@ -3,6 +3,8 @@ package i18n
 import (
 	"bytes"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,7 +26,7 @@ func TestT(t *testing.T) {
 
 // The embedded copies must match the renderer's (scripts/sync-locales.sh).
 func TestLocalesInSync(t *testing.T) {
-	for _, f := range []string{"en", "ja", "zh", "ru"} {
+	for _, f := range []string{"en", "ja", "zh", "ru", "ko"} {
 		src, err := os.ReadFile("../../../shared/locales/" + f + ".json")
 		if err != nil {
 			t.Skip("renderer sources not present")
@@ -33,6 +35,32 @@ func TestLocalesInSync(t *testing.T) {
 		if !bytes.Equal(src, own) {
 			t.Errorf("%s.json differs from shared/locales; run scripts/sync-locales.sh", f)
 		}
+	}
+}
+
+func TestKoreanIsWhole(t *testing.T) {
+	marks := func(s string) []string {
+		m := regexp.MustCompile(`\{\{[^}]*\}\}`).FindAllString(s, -1)
+		slices.Sort(m)
+		return slices.Compact(m)
+	}
+	en, ko := load("en"), load("ko")
+	for k, s := range en {
+		if own, ok := ko[k]; !ok {
+			t.Errorf("%s: no Korean for %q", k, s)
+		} else if !slices.Equal(marks(own), marks(s)) {
+			t.Errorf("%s: %q has other placeholders than %q", k, own, s)
+		}
+	}
+	for k := range ko {
+		if _, ok := en[k]; !ok {
+			t.Errorf("%s: Korean only", k)
+		}
+	}
+	SetLanguage("ko-KR")
+	defer SetLanguage("en")
+	if got := T("herdr.sidebar.panes_one", "", "count", 1); Language() != "ko" || got != "Pane 1개" {
+		t.Errorf("%s: one pane = %q", Language(), got)
 	}
 }
 

@@ -60,6 +60,8 @@ func Code(language string) string {
 		return "ja"
 	case strings.HasPrefix(l, "ru"):
 		return "ru"
+	case strings.HasPrefix(l, "ko"):
+		return "ko"
 	}
 	return "en"
 }
@@ -126,6 +128,15 @@ func T(key string, fallback string, args ...any) string {
 		s = strings.ReplaceAll(s, "{{ "+name+" }}", val)
 	}
 	return s
+}
+
+// Counted joins a number and the word that counts it, "3 files". A Korean
+// counter stands against its number: "3개 파일".
+func Counted(n, word string) string {
+	if Language() == "ko" {
+		return n + word
+	}
+	return n + " " + word
 }
 
 // Has reports whether key exists in English.

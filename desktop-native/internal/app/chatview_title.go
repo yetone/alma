@@ -1,8 +1,8 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -286,7 +286,7 @@ func cvMetaCountText(n int) string {
 	if n == 1 {
 		unit = i18n.T("chat.messageOne", "message")
 	}
-	return fmt.Sprintf("%d %s", n, unit)
+	return i18n.Counted(strconv.Itoa(n), unit)
 }
 
 // cvMetaCountPad is the room between the marks and the count in the title

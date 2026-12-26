@@ -143,6 +143,11 @@ func hdsFormatTarget(at, now time.Time) string {
 			return t.Format("15:04")
 		}
 		return t.Format("01-02 15:04")
+	case "ko":
+		if sameDay {
+			return hdsClock(t)
+		}
+		return sxFormatDay(t, false, false) + " " + hdsClock(t)
 	default:
 		if sameDay {
 			return t.Format("3:04 PM")

@@ -32,7 +32,7 @@ func czZhTW() bool {
 	return false
 }
 
-// czLang is en, ja, zh or zh-TW.
+// czLang is en, ja, ko, zh or zh-TW.
 func czLang() string {
 	l := i18n.Language()
 	if l == "zh" && czZhTW() {
@@ -49,6 +49,13 @@ func czAmPm(t time.Time) string {
 	return "下午"
 }
 
+func czAmPmKo(t time.Time) string {
+	if t.Hour() < 12 {
+		return "오전 "
+	}
+	return "오후 "
+}
+
 // czTimeHM is toLocaleTimeString(locale, {hour: '2-digit', minute: '2-digit'}).
 func czTimeHM(t time.Time) string {
 	switch czLang() {
@@ -56,6 +63,8 @@ func czTimeHM(t time.Time) string {
 		return t.Format("15:04")
 	case "zh-TW":
 		return czAmPm(t) + t.Format("03:04")
+	case "ko":
+		return czAmPmKo(t) + t.Format("03:04")
 	}
 	return t.Format("03:04 PM")
 }
@@ -69,14 +78,19 @@ func czTimeSec(t time.Time) string {
 		return t.Format("15:04:05")
 	case "zh-TW":
 		return czAmPm(t) + t.Format("3:04:05")
+	case "ko":
+		return czAmPmKo(t) + t.Format("3:04:05")
 	}
 	return t.Format("3:04:05 PM")
 }
 
 // czDateTime is toLocaleString(locale).
 func czDateTime(t time.Time) string {
-	if czLang() == "en" {
+	switch czLang() {
+	case "en":
 		return t.Format("1/2/2006, 3:04:05 PM")
+	case "ko":
+		return sxLocaleDate(t) + " " + czTimeSec(t)
 	}
 	return t.Format("2006/1/2") + " " + czTimeSec(t)
 }
@@ -92,6 +106,8 @@ func czLongWeekday(t time.Time) string {
 		return md + "星期" + sxWeekdayZh[t.Weekday()]
 	case "zh-TW":
 		return md + " 星期" + sxWeekdayZh[t.Weekday()]
+	case "ko":
+		return sxFormatDay(t, false, false) + " " + sxWeekdayKo[t.Weekday()] + "요일"
 	}
 	return t.Format("Monday, January 2")
 }

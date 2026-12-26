@@ -248,6 +248,17 @@ var sbDistLocale = map[string]map[string][2]string{
 		"overXYears":       {"1年以上", "N年以上"},
 		"almostXYears":     {"1年近く", "N年近く"},
 	},
+	"ko": {
+		"lessThanXMinutes": {"1분 미만", "N분 미만"},
+		"xMinutes":         {"1분", "N분"},
+		"aboutXHours":      {"약 1시간", "약 N시간"},
+		"xDays":            {"1일", "N일"},
+		"aboutXMonths":     {"약 1개월", "약 N개월"},
+		"xMonths":          {"1개월", "N개월"},
+		"aboutXYears":      {"약 1년", "약 N년"},
+		"overXYears":       {"1년 이상", "N년 이상"},
+		"almostXYears":     {"거의 1년", "거의 N년"},
+	},
 }
 
 // sbShortAgo is a row's time at its line's end, Magpie's .nav-sub em:

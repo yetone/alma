@@ -325,6 +325,8 @@ func msgLongDate(t time.Time) string {
 	switch {
 	case strings.HasPrefix(l, "zh"), strings.HasPrefix(l, "ja"):
 		return fmt.Sprintf("%d年%d月%d日", t.Year(), int(t.Month()), t.Day())
+	case strings.HasPrefix(l, "ko"):
+		return sxFormatDay(t, true, false)
 	}
 	return t.Format("January 2, 2006")
 }
