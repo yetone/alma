@@ -33,9 +33,26 @@ object Haptics {
         return false
     }
 
+    private val TICK_TIMINGS = longArrayOf(0, 10)
+    private val TICK_AMPLITUDES = intArrayOf(0, 120)
+    private val CLICK_TIMINGS = longArrayOf(0, 20, 60, 20)
+    private val CLICK_AMPLITUDES = intArrayOf(0, 120, 0, 255)
+    private val DOUBLE_CLICK_TIMINGS = longArrayOf(0, 30, 80, 30, 80, 30)
+    private val DOUBLE_CLICK_AMPLITUDES = intArrayOf(0, 120, 0, 255, 0, 255)
+
+    // createPredefined is API 29; on API 28 (our minSdk) fall back to an
+    // amplitude waveform that matches each predefined effect closely enough.
+    private fun predefined(effect: Int): VibrationEffect =
+        if (Build.VERSION.SDK_INT >= 29) VibrationEffect.createPredefined(effect)
+        else when (effect) {
+            VibrationEffect.EFFECT_TICK -> VibrationEffect.createWaveform(TICK_TIMINGS, TICK_AMPLITUDES, -1)
+            VibrationEffect.EFFECT_CLICK, VibrationEffect.EFFECT_HEAVY_CLICK -> VibrationEffect.createWaveform(CLICK_TIMINGS, CLICK_AMPLITUDES, -1)
+            else -> VibrationEffect.createWaveform(DOUBLE_CLICK_TIMINGS, DOUBLE_CLICK_AMPLITUDES, -1)
+        }
+
     fun selection() {
         if (Build.VERSION.SDK_INT >= 30 && primitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.6f)) return
-        vibrator?.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+        vibrator?.vibrate(predefined(VibrationEffect.EFFECT_TICK))
     }
 
     fun impact(style: Impact = Impact.Medium) {
@@ -49,13 +66,13 @@ object Haptics {
             }
             if (primitive(id, scale)) return
         }
-        vibrator?.vibrate(VibrationEffect.createPredefined(if (style == Impact.Heavy) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_CLICK))
+        vibrator?.vibrate(predefined(if (style == Impact.Heavy) VibrationEffect.EFFECT_HEAVY_CLICK else VibrationEffect.EFFECT_CLICK))
     }
 
     fun notify(type: Notify) {
         val v = vibrator ?: return
         val effect = when (type) {
-            Notify.Success -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
+            Notify.Success -> predefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
             Notify.Warning -> VibrationEffect.createWaveform(longArrayOf(0, 20, 80, 30), intArrayOf(0, 120, 0, 180), -1)
             Notify.Error -> VibrationEffect.createWaveform(longArrayOf(0, 25, 60, 25, 60, 40), intArrayOf(0, 200, 0, 200, 0, 255), -1)
         }
