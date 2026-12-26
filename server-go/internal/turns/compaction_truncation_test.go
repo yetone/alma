@@ -14,7 +14,7 @@ func TestCompactionTruncationMirrorsNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{"were removed without an AI summary", "Automatic AI summarization failed", "truncation-notice-",
-		"earlier messages were removed without an AI summary (the summary model failed) to save context space.",
+		"earlier messages were removed without an AI summary to save context space.",
 		"earlier messages were summarized to save context space."} {
 		if !strings.Contains(string(src), s) {
 			t.Errorf("compaction-truncation.ts no longer has %q", s)
@@ -27,7 +27,7 @@ func TestCompactionTruncationMirrorsNode(t *testing.T) {
 	if isTruncationResult(&UICompactResult{Summary: "## Active work\n- x", Head: []json.RawMessage{json.RawMessage(`{"id":"summary-1"}`)}}) {
 		t.Error("a summary is not a truncation")
 	}
-	if got := compactionIndicatorText(8, 10000, 2000, true); !strings.Contains(got, "8 earlier messages were removed without an AI summary") || !strings.Contains(got, "10,000 → 2,000 (saved ~8,000)") {
+	if got := compactionIndicatorText(8, 10000, 2000, true); !strings.Contains(got, "8 earlier messages were removed without an AI summary to save context space.") || !strings.Contains(got, "10,000 → 2,000 (saved ~8,000)") {
 		t.Errorf("divider: %q", got)
 	}
 }

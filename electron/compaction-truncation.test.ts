@@ -28,8 +28,8 @@ describe('compaction truncation (X: @Xezn_w)', () => {
         expect(roomy.compactedTokenCount).toBeGreaterThan(tight.compactedTokenCount);
     });
 
-    it('says removed, not summarized, on the divider', () => {
-        expect(compactionIndicatorText(8, 10_000, 2_000, true)).toContain('8 earlier messages were removed without an AI summary');
-        expect(compactionIndicatorText(8, 10_000, 2_000, false)).toContain('8 earlier messages were summarized');
+    it('reports the truncation outcome without attributing a cause', () => {
+        expect(compactionIndicatorText(8, 10_000, 2_000, true)).toContain('8 earlier messages were removed without an AI summary to save context space.');
+        expect(compactionIndicatorText(8, 10_000, 2_000, false)).toContain('8 earlier messages were summarized to save context space.');
     });
 });
