@@ -171,6 +171,11 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name=".phonebrowser.PhoneBrowserService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <service
             android:name=".app.AgentsOngoing"
             android:exported="false"
             android:foregroundServiceType="dataSync" />

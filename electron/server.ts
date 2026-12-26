@@ -944,6 +944,7 @@ import { chromeRelayManager } from './tools/chromeRelayManager';
 import { iabManager, IAB_PAGE_ENGINE } from './tools/iabManager';
 import { iabNativeHost, IAB_NATIVE_HOST_WS_PATH } from './iab-native-host';
 import { iabLiveHost } from './iab-live-host';
+import { phoneBrowserHub, PHONE_BROWSER_WS_PATH } from './phone-browser-hub';
 import { getBrowserEnvironments, resolveBrowserEnvironment } from './browser-environments';
 import { listImportableProfiles as listBrowserProfiles, listHistory as listBrowserHistory } from './tools/chromeProfileImporter';
 import { computerUseManager, ComputerUseError } from './tools/computerUseManager';
@@ -24765,6 +24766,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                 iabLiveHost.attachHost(ws);
                 // It is also the screen/browser WebRTC bridge once it says so (no hidden page there).
                 iabRtcBridge.attachNativeHost(ws);
+            } else if (path === PHONE_BROWSER_WS_PATH) {
+                // The paired phone's own browser (PhoneBrowser* tools drive it;
+                // phone-browser-hub.ts). The Go front proxies this unknown
+                // path to Node like any other unowned route.
+                phoneBrowserHub.attach(ws);
             } else if (path.startsWith('/ws/iab/') && iabNativeHost.isConnected()) {
                 // The phone's Browser tab while the native app hosts the in-app browser: relayed to it.
                 iabLiveHost.attachPhone(ws, decodeURIComponent(path.slice('/ws/iab/'.length)), { iceServers: () => this.fetchTurnIceServers() });

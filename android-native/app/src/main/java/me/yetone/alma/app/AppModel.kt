@@ -652,6 +652,9 @@ class AppModel {
             launch { qs.start() }
             events.collect { if (isActive) handleQuestion(it) }
         }
+        // The phone's own browser: she can drive it via PhoneBrowser* tools,
+        // shown as a card in the chat (phonebrowser/PhoneBrowser.kt).
+        me.yetone.alma.phonebrowser.PhoneBrowser.attach(b)
         // While the phone listens here, a server with no desktop window (a
         // headless alma-server) asks the phone instead of refusing.
         val aps = HandoffSocket(b, "/ws/handoff/tool-approvals")

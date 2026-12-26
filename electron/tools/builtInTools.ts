@@ -29,6 +29,17 @@ import {
     browserCloseTool,
 } from './browser';
 import {
+    phoneBrowserOpenTool,
+    phoneBrowserReadTool,
+    phoneBrowserReadDomTool,
+    phoneBrowserClickTool,
+    phoneBrowserTypeTool,
+    phoneBrowserScrollTool,
+    phoneBrowserScreenshotTool,
+    phoneBrowserBackTool,
+    phoneBrowserCloseTool,
+} from './phoneBrowser';
+import {
     chromeRelayListTabsTool,
     chromeRelayNavigateTool,
     chromeRelayClickTool,
@@ -96,6 +107,17 @@ const rawBuiltInTools = {
     BrowserReload: browserReloadTool,
     BrowserEval: browserEvalTool,
     BrowserClose: browserCloseTool,
+    // Phone browser (the paired phone's own WebView, phone network + sign-ins;
+    // see the phone-browser skill for when each browser is the natural one)
+    PhoneBrowserOpen: phoneBrowserOpenTool,
+    PhoneBrowserRead: phoneBrowserReadTool,
+    PhoneBrowserReadDom: phoneBrowserReadDomTool,
+    PhoneBrowserClick: phoneBrowserClickTool,
+    PhoneBrowserType: phoneBrowserTypeTool,
+    PhoneBrowserScroll: phoneBrowserScrollTool,
+    PhoneBrowserScreenshot: phoneBrowserScreenshotTool,
+    PhoneBrowserBack: phoneBrowserBackTool,
+    PhoneBrowserClose: phoneBrowserCloseTool,
     // Chrome Relay (control user's real Chrome browser via extension)
     ChromeRelayListTabs: chromeRelayListTabsTool,
     ChromeRelayNavigate: chromeRelayNavigateTool,
