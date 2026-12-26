@@ -1761,12 +1761,8 @@ struct ComposerView: View {
     private func pickSkill(_ skill: SkillInfo) {
         Haptics.selection()
         let (base, tail) = trigger?.around(text) ?? (text, "")
-        if ComposerSkills.contains(base, skill: skill) {
-            setText(ComposerSkills.remove(base, skill: skill), before: tail)
-        } else {
-            let sep = base.isEmpty || base.last!.isWhitespace ? "" : " "
-            setText(base + sep + ComposerSkills.token(for: skill) + " ", before: tail)
-        }
+        let picked = ComposerSkills.toggle(skill, head: base, tail: tail)
+        setText(picked.head, before: picked.tail)
         Task { await model.toggleSkill(skill.id) }
     }
 

@@ -228,6 +228,17 @@ enum ComposerSkills {
             .stringByReplacingMatches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped), withTemplate: " ")
             .trimmingCharacters(in: .whitespaces)
     }
+
+    /// The draft on both sides of the caret after a skill is picked: its
+    /// token goes from wherever it stands, or is added at the caret.
+    static func toggle(_ skill: SkillInfo, head: String, tail: String) -> (head: String, tail: String) {
+        let before = contains(head, skill: skill), after = contains(tail, skill: skill)
+        if before || after {
+            return (before ? remove(head, skill: skill) : head, after ? remove(tail, skill: skill) : tail)
+        }
+        let sep = head.isEmpty || head.last!.isWhitespace ? "" : " "
+        return (head + sep + token(for: skill) + " ", tail)
+    }
 }
 
 // MARK: - Panel chrome

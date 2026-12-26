@@ -184,6 +184,18 @@ object ComposerSkills {
         val stripped = sb?.let { it.append(text, cursor, text.length).toString() } ?: text
         return stripped.replace(horizSpaceRe, " ").trim(' ', '\t')
     }
+
+    /** The draft on both sides of the caret after a skill is picked: its
+     *  token goes from wherever it stands, or is added at the caret. */
+    fun toggle(skill: SkillInfo, head: String, tail: String): Pair<String, String> {
+        val before = contains(head, skill)
+        val after = contains(tail, skill)
+        if (before || after) {
+            return (if (before) remove(head, skill) else head) to (if (after) remove(tail, skill) else tail)
+        }
+        val sep = if (head.isEmpty() || head.last().isWhitespace()) "" else " "
+        return head + sep + token(skill) + " " to tail
+    }
 }
 
 // MARK: - Panel chrome

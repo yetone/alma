@@ -95,6 +95,22 @@ final class PromptBlankTests: XCTestCase {
         XCTAssertEqual(ComposerTrigger.join("a ", "\tb"), "a\tb")
     }
 
+    /// Picking a skill turns it on or off, so its token goes wherever it
+    /// stands: added again, the text would show a skill that is off.
+    func testAPickedSkillsTokenIsFoundOnBothSidesOfTheCaret() throws {
+        let skill = try XCTUnwrap(SkillInfo(.object(["id": .string("d"), "name": .string("design")])))
+        func pick(_ draft: String, _ start: Int) -> String {
+            let (head, tail) = ComposerTrigger.slash(query: "des", start: start).around(draft)
+            let picked = ComposerSkills.toggle(skill, head: head, tail: tail)
+            return ComposerTrigger.join(picked.head, picked.tail)
+        }
+        XCTAssertEqual(pick("/des <design> fix the page", 0), "fix the page")
+        XCTAssertEqual(pick("fix /des the <design> page", 4), "fix the page")
+        XCTAssertEqual(pick("<design> fix /des the page", 13), "fix the page")
+        XCTAssertEqual(pick("fix /des the page", 4), "fix <design> the page")
+        XCTAssertEqual(pick("/des", 0), "<design> ")
+    }
+
     /// A mention typed over the blank is looked for by itself, not with the
     /// rest of the prompt; the selected blank opens no list.
     func testAMentionInTheBlankIsReadUpToTheCaret() throws {

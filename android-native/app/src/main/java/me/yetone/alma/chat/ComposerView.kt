@@ -1206,13 +1206,8 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     fun pickSkill(skill: SkillInfo) {
         Haptics.selection()
         val (base, tail) = trigger?.around(text) ?: (text to "")
-        val picked = if (ComposerSkills.contains(base, skill)) {
-            ComposerSkills.remove(base, skill)
-        } else {
-            val sep = if (base.isEmpty() || base.last().isWhitespace()) "" else " "
-            base + sep + ComposerSkills.token(skill) + " "
-        }
-        putBefore(tail, picked)
+        val (head, rest) = ComposerSkills.toggle(skill, base, tail)
+        putBefore(rest, head)
         app.scope.launch { model.toggleSkill(skill.id) }
     }
 

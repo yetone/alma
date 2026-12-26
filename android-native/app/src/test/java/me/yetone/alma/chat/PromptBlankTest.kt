@@ -90,4 +90,20 @@ class PromptBlankTest {
         assertEquals("a \r\nb", ComposerTrigger.join("a ", "\r\nb"))
         assertEquals("a\tb", ComposerTrigger.join("a ", "\tb"))
     }
+
+    /** Picking a skill turns it on or off, so its token goes wherever it
+     *  stands: added again, the text would show a skill that is off. */
+    @Test fun aPickedSkillsTokenIsFoundOnBothSidesOfTheCaret() {
+        val skill = SkillInfo("d", "design", "", true)
+        fun pick(draft: String, start: Int): String {
+            val (head, tail) = ComposerTrigger.Slash("des", start).around(draft)
+            val (before, after) = ComposerSkills.toggle(skill, head, tail)
+            return ComposerTrigger.join(before, after)
+        }
+        assertEquals("fix the page", pick("/des <design> fix the page", 0))
+        assertEquals("fix the page", pick("fix /des the <design> page", 4))
+        assertEquals("fix the page", pick("<design> fix /des the page", 13))
+        assertEquals("fix <design> the page", pick("fix /des the page", 4))
+        assertEquals("<design> ", pick("/des", 0))
+    }
 }
