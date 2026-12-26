@@ -45,7 +45,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import me.yetone.alma.artifacts.hardwareKeyboardAttached
 import me.yetone.alma.chat.ComposerMarks
 import me.yetone.alma.chat.FieldSelection
 import me.yetone.alma.chat.decorator
@@ -133,7 +132,7 @@ fun AgentComposerField(
     }
     val ime = WindowInsets.ime
     val density = LocalDensity.current
-    val hardware by rememberUpdatedState(hardwareKeyboardAttached())
+    val hardware by rememberUpdatedState(me.yetone.alma.artifacts.hardwareKeyboardAttached())
     LaunchedEffect(state, ime, density) {
         // The field keeps its focus, and the selection, under a keyboard
         // closed with Back.

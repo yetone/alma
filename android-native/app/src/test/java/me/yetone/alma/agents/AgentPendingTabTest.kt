@@ -165,6 +165,29 @@ class AgentPendingTabTest {
         assertEquals(startsBefore, mac.startCalls)
     }
 
+    /** The blank of a prompt picked while the chat is made, handed on with it. */
+    private fun handedBlank(change: PendingTab.() -> Unit): FieldSelection? {
+        var handed: FieldSelection? = null
+        val gate = CompletableDeferred<CreatedTab?>()
+        val t = PendingTabs.begin("app", "", nav = null, lazy = true, onFollowUpDraft = { _, _, blank -> handed = blank }) { _, _, _ -> gate.await() }
+        t.shown = 1
+        t.submit(now, "First")
+        t.pickPrompt(PromptInfo("1", "Review", " Review {{file}} "))
+        t.selected = t.blankSelection!!.range
+        t.change()
+        gate.complete(CreatedTab("p9"))
+        return handed
+    }
+
+    @Test fun theSelectedBlankGoesWithTheFollowUp() {
+        val blank = handedBlank { attachments += ComposerAttachment(null, "a").apply { path = "/tmp/a b.png" } }!!
+        assertEquals("\"/tmp/a b.png\" Review {{file}}", blank.text)
+        assertEquals("{{file}}", blank.text.substring(blank.range.start, blank.range.end))
+        assertNull("typed over", handedBlank { draft = " Review a.kt " })
+        assertNull("the cursor is elsewhere", handedBlank { selected = null })
+        assertNull("the page was left", handedBlank { shown = 0 })
+    }
+
     @Test fun lazyTabWaitsForFirstMessageStreamsStepsAndPreservesFollowUpDraft() {
         val gate = CompletableDeferred<CreatedTab?>()
         val nav = NavPath(listOf(AgentRoute.HOME))
@@ -207,29 +230,6 @@ class AgentPendingTabTest {
         assertEquals(listOf(AgentRoute.HOME, AgentRoute.pane("p9")), nav.ids)
         assertTrue(AgentKind.Claude.hasChat)
         assertFalse(AgentKind.Amp.hasChat)
-    }
-
-    /** The blank of a prompt picked while the chat is made, handed on with it. */
-    private fun handedBlank(change: PendingTab.() -> Unit): FieldSelection? {
-        var handed: FieldSelection? = null
-        val gate = CompletableDeferred<CreatedTab?>()
-        val t = PendingTabs.begin("app", "", nav = null, lazy = true, onFollowUpDraft = { _, _, blank -> handed = blank }) { _, _, _ -> gate.await() }
-        t.shown = 1
-        t.submit(now, "First")
-        t.pickPrompt(PromptInfo("1", "Review", " Review {{file}} "))
-        t.selected = t.blankSelection!!.range
-        t.change()
-        gate.complete(CreatedTab("p9"))
-        return handed
-    }
-
-    @Test fun theSelectedBlankGoesWithTheFollowUp() {
-        val blank = handedBlank { attachments += ComposerAttachment(null, "a").apply { path = "/tmp/a b.png" } }!!
-        assertEquals("\"/tmp/a b.png\" Review {{file}}", blank.text)
-        assertEquals("{{file}}", blank.text.substring(blank.range.start, blank.range.end))
-        assertNull("typed over", handedBlank { draft = " Review a.kt " })
-        assertNull("the cursor is elsewhere", handedBlank { selected = null })
-        assertNull("the page was left", handedBlank { shown = 0 })
     }
 
     @Test fun theTabTakesThePendingPagesPlace() {
