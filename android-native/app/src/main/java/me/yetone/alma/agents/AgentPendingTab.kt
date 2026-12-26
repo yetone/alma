@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -137,7 +138,7 @@ internal class PendingTab(
     /** The stack the page was pushed on. */
     val launchedFrom: NavPath?,
     private val create: suspend (worktree: Boolean, prompt: String?, onStep: (WorktreeStep) -> Unit) -> CreatedTab?,
-    private val onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
+    private val onFollowUpDraft: (paneID: String, draft: String, blank: FieldSelection?) -> Unit = { _, _, _ -> },
     val uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
     val uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
     val loadCommands: (suspend () -> List<AgentCommand>)? = null,
@@ -163,6 +164,22 @@ internal class PendingTab(
         private set
     /** Live draft in the composer (first message before submit, or follow-up while preparing). */
     var draft by mutableStateOf("")
+    /** The blank of a prompt just picked, for the field to select. */
+    var blankSelection by mutableStateOf<FieldSelection?>(null)
+        private set
+    /** What is selected in the page's field; null while no keyboard is up. */
+    var selected: TextRange? = null
+
+    fun pickPrompt(prompt: PromptInfo) {
+        draft = prompt.content
+        blankSelection = FieldSelection.ofBlank(prompt.content, prompt.content)
+    }
+
+    /** The picked blank as it is in [followUp], if it is still selected: the
+     *  outer whitespace is gone there, and attachment paths may come first. */
+    private fun blankIn(followUp: String): FieldSelection? =
+        blankSelection?.takeIf { shown > 0 && it.range == selected }?.let { FieldSelection.ofBlank(it.text, followUp) }
+
     /** Attachments staged in the lazy composer. */
     val attachments = mutableStateListOf<ComposerAttachment>()
     /** Last attachment upload error shown above the composer. */
@@ -253,7 +270,7 @@ internal class PendingTab(
                 if (out != null) {
                     if (out.promptError == null) {
                         val followUp = PendingTabs.composeMessage(attachments.mapNotNull { it.path }, draft)
-                        if (followUp.isNotEmpty()) onFollowUpDraft(out.paneID, followUp)
+                        if (followUp.isNotEmpty()) onFollowUpDraft(out.paneID, followUp, blankIn(followUp))
                     }
                     awayError = out.promptError
                     pane = AgentRoute.pane(out.paneID)
@@ -289,7 +306,7 @@ internal object PendingTabs {
         worktree: Boolean = true,
         agent: AgentKind? = null,
         launch: AgentLaunchChoice? = null,
-        onFollowUpDraft: (paneID: String, draft: String) -> Unit = { _, _ -> },
+        onFollowUpDraft: (paneID: String, draft: String, blank: FieldSelection?) -> Unit = { _, _, _ -> },
         uploadData: (suspend (data: ByteArray, mimeType: String, name: String?) -> String)? = null,
         uploadFile: (suspend (file: java.io.File, mimeType: String, name: String) -> String)? = null,
         loadCommands: (suspend () -> List<AgentCommand>)? = null,
@@ -843,8 +860,6 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
         }
     }
     var slashClosed by remember(t.id) { mutableStateOf(false) }
-    /** The blank of a prompt just picked, for the field to select. */
-    var blankSelection by remember(t.id) { mutableStateOf<FieldSelection?>(null) }
     val agentRaw = t.agent?.raw
     val mentionSigil = AgentCommand.mentionSigil(agentRaw)
     LaunchedEffect(t.id) {
@@ -889,10 +904,9 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                 // It fills the field, its first {{blank}} selected; Send sends it.
                 pickPrompt = { prompt ->
                     Haptics.selection()
-                    t.draft = prompt.content
+                    t.pickPrompt(prompt)
                     // One that is itself a "/name" would hold the list open.
                     slashClosed = true
-                    blankSelection = FieldSelection.ofBlank(prompt.content, prompt.content)
                     onRequestFocus()
                 },
             ) { cmd ->
@@ -946,7 +960,8 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                     placeholder = placeholder,
                     modifier = Modifier.fillMaxWidth().agentCardField(),
                     focusRequest = focusRequest,
-                    select = blankSelection,
+                    select = t.blankSelection,
+                    onSelected = { t.selected = it },
                     pieces = { ComposerMarks.agentPieces(it, AgentCommand.builtIn(t.agent?.raw) + t.ownCommands.orEmpty(), mentionSigil, t.mentions.orEmpty()) },
                     onReturn = submit,
                     onEscape = {

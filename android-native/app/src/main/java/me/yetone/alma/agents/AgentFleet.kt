@@ -495,11 +495,14 @@ class AgentFleet(
     suspend fun mentions(ws: HerdrWorkspace, agent: AgentKind, cwd: String? = null): List<AgentCommand> =
         member(ws.id)?.model?.mentions(agent.raw, cwd = cwd).orEmpty()
 
-    /** Saves follow-up text typed while a lazy worktree chat was being created. */
-    fun saveDraft(text: String, scopedPaneId: String) {
+    /** Saves follow-up text typed while a lazy worktree chat was being created,
+     *  and its [blank] still selected. A draft the chat has by now is newer: it stays. */
+    fun saveDraft(text: String, scopedPaneId: String, blank: me.yetone.alma.chat.FieldSelection?) {
         val (scope, local) = HerdrScope.split(scopedPaneId)
         val pid = scope ?: member(scopedPaneId)?.model?.pairingId
+        if (AgentComposerDrafts.hasDraft(scopedPaneId, pid)) return
         AgentComposerDrafts.saveText(pid, local, text)
+        if (blank != null) AgentComposerDrafts.giveBlank(pid, local, blank)
     }
 
     /** Uploads raw attachment bytes to the computer owning [workspaceId]. */

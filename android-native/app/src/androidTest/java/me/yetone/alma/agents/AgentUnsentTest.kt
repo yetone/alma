@@ -47,7 +47,7 @@ class AgentUnsentTest {
     @get:Rule val rule = createEmptyComposeRule()
 
     /** Refuses every prompt, once [gate] opens. */
-    private class Mac(val pane: String) : Backend {
+    internal class Mac(val pane: String) : Backend {
         val gate = CompletableDeferred<Unit>()
         val prompts = mutableListOf<String>()
         override val displayName = "Mac mini"

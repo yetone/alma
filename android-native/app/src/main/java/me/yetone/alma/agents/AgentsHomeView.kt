@@ -740,7 +740,7 @@ fun AgentsHomeView(
                 worktree = worktreeOn,
                 agent = agent,
                 launch = launch,
-                onFollowUpDraft = { paneID, followUp -> model.saveDraft(followUp, paneID) },
+                onFollowUpDraft = { paneID, followUp, blank -> model.saveDraft(followUp, paneID, blank) },
                 uploadData = { data, mime, name -> model.upload(data, mime, name, ws.id) },
                 uploadFile = { file, mime, name -> model.upload(file, mime, name, ws.id) },
                 loadCommands = agent?.let { kind -> { model.commands(ws, kind, cwd) } },

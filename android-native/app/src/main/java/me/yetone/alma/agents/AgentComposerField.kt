@@ -16,8 +16,10 @@ import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -37,10 +39,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import me.yetone.alma.artifacts.hardwareKeyboardAttached
 import me.yetone.alma.chat.ComposerMarks
 import me.yetone.alma.chat.FieldSelection
 import me.yetone.alma.chat.decorator
@@ -62,6 +67,8 @@ fun AgentComposerField(
     focusRequest: Int = 0,
     /** Selected once, when [text] is the text it is for. */
     select: FieldSelection? = null,
+    /** What is selected, as it changes; null while no keyboard is up. */
+    onSelected: (TextRange?) -> Unit = {},
     /** A hardware keyboard's Return: sends, as in Alma's own chats.
      *  Shift-Return and the on-screen keyboard's Return break the line. */
     onReturn: (() -> Unit)? = null,
@@ -87,6 +94,7 @@ fun AgentComposerField(
     val currentOnReturn by rememberUpdatedState(onReturn)
     val currentOnEscape by rememberUpdatedState(onEscape)
     val currentOnFocusLost by rememberUpdatedState(onFocusLost)
+    val currentOnSelected by rememberUpdatedState(onSelected)
     var hadFocus by remember { mutableStateOf(false) }
     var lastFocusRequest by remember { mutableIntStateOf(focusRequest) }
     val currentCtrlArmed by rememberUpdatedState(ctrlArmed)
@@ -122,6 +130,14 @@ fun AgentComposerField(
     }
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { if (it != currentText) currentOnChange(it) }
+    }
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    val hardware by rememberUpdatedState(hardwareKeyboardAttached())
+    LaunchedEffect(state, ime, density) {
+        // The field keeps its focus, and the selection, under a keyboard
+        // closed with Back.
+        snapshotFlow { if (hardware || ime.getBottom(density) > 0) state.selection else null }.collect { currentOnSelected(it) }
     }
     LaunchedEffect(focusRequest) {
         if (lastFocusRequest != focusRequest) {

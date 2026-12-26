@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.R
+import me.yetone.alma.chat.FieldSelection
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.ambientFrame
@@ -329,6 +330,13 @@ internal object AgentComposerDrafts {
         }
         runCatching { PairingScoped.set(PairingScoped.AGENT_DRAFTS, pairingId, if (all.isEmpty()) null else JsonValue.wrap(all).text) }
     }
+
+    private val blanks = HashMap<String, FieldSelection>()
+
+    /** The blank selected in a saved draft, for the composer that loads it next. */
+    fun giveBlank(pairingId: String?, pane: String, blank: FieldSelection) { blanks[keptKey(pairingId, pane)] = blank }
+
+    fun takeBlank(pairingId: String?, pane: String): FieldSelection? = blanks.remove(keptKey(pairingId, pane))
 
     /** An upload that ends after the composer has gone lands in the kept draft.
      *  Attachments are shared objects, so a path set on one shows in both;
