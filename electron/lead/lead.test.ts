@@ -66,6 +66,8 @@ describe('lead core', () => {
     it('writes the report and the lead context', () => {
         const r = reportText([{ n: 2, title: 'Tests', agent: 'codex', computer: 'mac1', state: 'done', lastReply: 'All green.' }], 1);
         expect(r).toContain('#2 "Tests" (Codex on mac1) finished.');
+        expect(r).toContain('`alma lead read 2`');
+        expect(reportText([], 0)).not.toContain('alma lead read');
         expect(r).toContain('All green.');
         expect(r).toContain('1 other thread is still working.');
         const c = leadContext({
@@ -86,7 +88,8 @@ describe('lead core', () => {
 
     it('keeps the end of a long report, where the checks are', () => {
         const long = `Changed a.ts. ${'x'.repeat(8_000)} Checked: 42 passed.`;
-        const r = reportText([{ n: 2, title: 'Tests', agent: 'codex', computer: null, state: 'done', lastReply: long }], 0);
+        const r = reportText([{ n: 12, title: 'Tests', agent: 'codex', computer: null, state: 'done', lastReply: long }], 0);
+        expect(r).toContain('`alma lead read 12`');
         expect(r).toContain('Changed a.ts.');
         expect(r).toContain('Checked: 42 passed.');
         expect(r.length).toBeLessThan(4_000);

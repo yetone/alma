@@ -414,12 +414,15 @@ export function reportText(items: ReportItem[], remaining: number): string {
         lines.push('', `#${it.n} "${it.title}" (${where}) ${STATE_WORDS[it.state]}.`);
         if (it.lastReply) lines.push(`Its last reply:\n${clipEnds(it.lastReply, reportShare(items.length))}`);
     }
+    const read = items.length ? `, read by number (e.g. \`alma lead read ${items[0].n}\`)` : '';
     lines.push(
         '',
         remaining > 0
             ? `${remaining} other thread${remaining === 1 ? ' is' : 's are'} still working.`
             : 'No other thread is working.',
-        'Decide what comes next. A thread that says it is done without saying what it ran and what that showed goes back (`alma lead send #n`). Otherwise follow up, start more threads, read one in full (`alma lead read #n`), or tell the user where things stand: one digest of all the threads, in place of your last one; one line when nothing changed for them. </lead-report>'
+        'Decide what comes next. A thread that says it is done without saying what it ran and what that showed goes back (`alma lead send #n`). Otherwise follow up, start threads' +
+            read +
+            ', or tell the user where things stand: one digest of all the threads, in place of your last one; one line when nothing changed for them. </lead-report>'
     );
     return lines.join('\n');
 }
