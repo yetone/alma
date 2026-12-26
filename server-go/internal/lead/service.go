@@ -328,6 +328,8 @@ type liveRec struct {
 type pendRec struct {
 	refs  []string
 	since int64
+	// Only an explicit failure to start a report turn backs off.
+	retryAt, retryDelayMs int64
 }
 
 func (p *pendRec) has(ref string) bool {

@@ -3,6 +3,7 @@ package nodebridge
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
+
+var errNoNode = errors.New("nodebridge: Node server is not running")
 
 // call posts body to a bridge endpoint and returns its decoded JSON answer.
 func (c *Client) call(ctx context.Context, path string, body any) (any, error) {
@@ -20,7 +23,7 @@ func (c *Client) call(ctx context.Context, path string, body any) (any, error) {
 func (c *Client) callWith(ctx context.Context, hc *http.Client, path string, body any) (any, error) {
 	addr := c.addrFor(ctx)
 	if addr == "" {
-		return nil, fmt.Errorf("nodebridge: Node server is not running")
+		return nil, errNoNode
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+path, bytes.NewReader(jsonx.Marshal(body)))
 	if err != nil {

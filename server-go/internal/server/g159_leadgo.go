@@ -555,6 +555,9 @@ func partsText(parts any) string {
 // LeadTurn is the lead's report turn: Go starts it where it can tell the
 // model and the tool settings Node would pick, else Node does.
 func (h *leadHost) LeadTurn(ctx context.Context, id, text string) (string, error) {
+	if ctx.Err() != nil {
+		return "failed", nil
+	}
 	s := h.s
 	if s.Threads != nil && s.Threads.Gen() != nil && (s.Threads.Gen().Busy(id) || s.threadSends.get(id) > 0) {
 		return "busy", nil
@@ -573,10 +576,10 @@ func (h *leadHost) LeadTurn(ctx context.Context, id, text string) (string, error
 	if err != nil {
 		return "", err
 	}
-	if r, ok := v.(string); ok && r != "" {
+	if r, ok := v.(string); ok && (r == "started" || r == "busy" || r == "failed") {
 		return r, nil
 	}
-	return "failed", nil
+	return "", errors.New("lead turn: missing or invalid bridge acknowledgement")
 }
 
 // leadTurnGo is server.ts' leadTurn in Go; ok false where Node decides.

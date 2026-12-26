@@ -177,8 +177,15 @@ func (s *Service) WakeThread(threadID string, running bool) {
 				continue
 			}
 			found = true
-			if running && c.ReportedState != "" {
+			if running {
 				c.ReportedState = ""
+				// A new turn invalidates any in-flight acknowledgement.
+				if pend := s.pending[k]; pend != nil {
+					pend.drop(ref)
+					if len(pend.refs) == 0 {
+						s.dropPending(k)
+					}
+				}
 			}
 		}
 	}
@@ -552,7 +559,8 @@ func (s *Service) judge(l *leadRec, c *childRec, state string) {
 		// working in between, nothing happened the lead must hear of.
 		return
 	}
-	c.ReportedState = state
+	// Keep queued stops discoverable after a restart until handled.
+	c.ReportedState = ""
 	pend := s.pending[l.Ref]
 	if pend == nil {
 		pend = &pendRec{since: s.now()}
@@ -588,6 +596,43 @@ func (s *Service) anyWorking(l *leadRec) bool {
 	return false
 }
 
+// Prune obsolete stops even during backoff. Keep the original queue order.
+func (s *Service) pendingChildren(l *leadRec, pend *pendRec) []*childRec {
+	if l == nil || pend == nil {
+		return nil
+	}
+	var children []*childRec
+	refs := pend.refs[:0]
+	for _, ref := range pend.refs {
+		for _, c := range l.Children {
+			if c.Ref == ref && !c.Archived && isStopped(s.stateOr(c, "starting")) {
+				children = append(children, c)
+				refs = append(refs, ref)
+				break
+			}
+		}
+	}
+	clear(pend.refs[len(refs):])
+	pend.refs = refs
+	return children
+}
+
+// Busy leads retry on the next sweep. Only confirmed non-starts back off.
+func (p *pendRec) scheduleRetry(leadRef string, result leadDelivery, now int64) bool {
+	if result != leadNotStarted {
+		p.retryAt, p.retryDelayMs = 0, 0
+		return result == leadBusy
+	}
+	if p.retryDelayMs == 0 {
+		log.Printf("[lead] report turn for %s did not start, retrying with backoff", leadRef)
+		p.retryDelayMs = tickDefault.Milliseconds()
+	} else {
+		p.retryDelayMs = min(2*p.retryDelayMs, (5 * time.Minute).Milliseconds())
+	}
+	p.retryAt = now + p.retryDelayMs
+	return true
+}
+
 func (s *Service) deliverReports(ctx context.Context) {
 	dirty := false
 	s.lock()
@@ -595,55 +640,33 @@ func (s *Service) deliverReports(ctx context.Context) {
 	s.mu.Unlock()
 	for _, leadRef := range keys {
 		s.lock()
-		pend := s.pending[leadRef]
-		if pend == nil {
-			s.mu.Unlock()
-			continue
-		}
-		l := s.leads[leadRef]
-		if l == nil {
+		l, pend := s.leads[leadRef], s.pending[leadRef]
+		included := s.pendingChildren(l, pend)
+		if len(included) == 0 {
 			s.dropPending(leadRef)
 			s.mu.Unlock()
 			continue
 		}
-		// Several stops close together go in one message.
-		if s.now()-pend.since < coalesceMs && s.anyWorking(l) {
-			s.mu.Unlock()
-			continue
-		}
-		if s.now()-pend.since < coalesceMs && s.pullsComing(l, pend) {
+		now := s.now()
+		if now < pend.retryAt || (now-pend.since < coalesceMs && (s.anyWorking(l) || s.pullsComing(l, pend))) {
 			s.mu.Unlock()
 			continue
 		}
 		var items []reportItem
-		for _, r := range pend.refs {
-			for _, c := range l.Children {
-				if c.Ref != r || c.Archived {
-					continue
-				}
-				v := s.view(ctx, c)
-				state := str(v.Val("state"))
-				if !isStopped(state) {
-					break
-				}
-				comp := ""
-				if c.Computer != nil {
-					comp = c.Computer.Label
-				}
-				var reply *string
-				if lv := s.live[c.Ref]; lv != nil && lv.Report != nil {
-					reply = lv.Report
-				} else if lr, ok := v.Val("lastReply").(string); ok {
-					reply = &lr
-				}
-				items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply, asks: s.live[c.Ref].asks(), pull: s.pullReport(c)})
-				break
+		for _, c := range included {
+			v := s.view(ctx, c)
+			state := str(v.Val("state"))
+			comp := ""
+			if c.Computer != nil {
+				comp = c.Computer.Label
 			}
-		}
-		if len(items) == 0 {
-			s.dropPending(leadRef)
-			s.mu.Unlock()
-			continue
+			var reply *string
+			if lv := s.live[c.Ref]; lv != nil && lv.Report != nil {
+				reply = lv.Report
+			} else if lr, ok := v.Val("lastReply").(string); ok {
+				reply = &lr
+			}
+			items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply, asks: s.live[c.Ref].asks(), pull: s.pullReport(c)})
 		}
 		remaining := 0
 		for _, c := range l.Children {
@@ -653,15 +676,28 @@ func (s *Service) deliverReports(ctx context.Context) {
 		}
 		text := reportText(items, remaining)
 		s.mu.Unlock()
-		if s.tellLead(ctx, leadRef, text) {
-			s.lock()
-			if l := s.leads[leadRef]; l != nil {
-				l.Updated = s.now()
-			}
-			s.dropPending(leadRef)
-			dirty = true
+		result := s.deliverLead(ctx, leadRef, text)
+		s.lock()
+		// Wait or WakeThread may have removed stops during the host call.
+		if s.pending[leadRef] != pend || pend.scheduleRetry(leadRef, result, s.now()) {
 			s.mu.Unlock()
+			continue
 		}
+		if l := s.leads[leadRef]; l != nil {
+			l.Updated = s.now()
+		}
+		for i, c := range included {
+			// Record the state we sent, even if the child has since gone idle.
+			if pend.has(c.Ref) && isStopped(s.stateOr(c, "starting")) {
+				c.ReportedState = items[i].state
+			}
+			pend.drop(c.Ref)
+		}
+		if len(pend.refs) == 0 {
+			s.dropPending(leadRef)
+		}
+		dirty = true
+		s.mu.Unlock()
 	}
 	if dirty {
 		s.lock()
@@ -676,42 +712,73 @@ func (s *Service) TellRef(ctx context.Context, ref, text string) bool {
 	return s.tellLead(ctx, ref, text)
 }
 
+type leadDelivery int
+
+const (
+	leadDone leadDelivery = iota // no further attempts, including an uncertain outcome
+	leadBusy
+	leadNotStarted
+)
+
 func (s *Service) tellLead(ctx context.Context, ref, text string) bool {
+	// Only queued child reports retry an explicit refusal to start.
+	return s.deliverLead(ctx, ref, text) != leadBusy
+}
+
+func (s *Service) deliverLead(ctx context.Context, ref, text string) leadDelivery {
 	p := ParseRef(ref)
 	if p == nil {
-		return true
+		return leadDone
 	}
 	h := s.host()
 	if p.Kind == "alma" {
-		if h.Thread(ctx, p.ThreadID) == nil {
-			return true
+		if ctx.Err() != nil {
+			return leadNotStarted
+		}
+		thread := h.Thread(ctx, p.ThreadID)
+		if ctx.Err() != nil {
+			return leadNotStarted
+		}
+		if thread == nil {
+			return leadDone
 		}
 		r, err := h.LeadTurn(ctx, p.ThreadID, text)
 		if err != nil {
-			r = "failed"
+			// The bridge may have lost the response after the turn started.
+			log.Printf("[lead] delivery to %s uncertain, skipping automatic replay", ref)
+			return leadDone
 		}
-		return r != "busy"
+		switch r {
+		case "busy":
+			return leadBusy
+		case "failed":
+			return leadNotStarted
+		}
+		return leadDone
 	}
 	if p.ComputerID != "" {
-		return true
+		return leadDone
 	}
 	hd := h.Herdr()
 	panes := s.snapPanes()
 	pane := panes[p.Pane]
 	if hd == nil || pane == nil {
-		return pane == nil && panes != nil
+		if pane == nil && panes != nil {
+			return leadDone
+		}
+		return leadBusy
 	}
 	if pane.AgentStatus == "working" || pane.AgentStatus == "blocked" {
-		return false
+		return leadBusy
 	}
 	body := jsonx.NewObject()
 	body.Set("text", text)
 	body.Set("pane", p.Pane)
 	if _, err := hd.Start(ctx, body); err != nil {
 		log.Printf("[lead] tell %s: %v", ref, err)
-		return false
+		return leadBusy
 	}
-	return true
+	return leadDone
 }
 
 func (s *Service) sleep(ctx context.Context, d time.Duration) error {
