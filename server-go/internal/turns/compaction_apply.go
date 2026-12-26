@@ -327,7 +327,9 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 // nothing was done and the caller goes on to Node's path.
 func (c *midTurnCompaction) applyInGo(ctx context.Context, o ai.PrepareStepOptions, in nodebridge.TurnCompactInput, messages, tools []ai.ModelMessage,
 	v gateVerdict, overhead float64, remember bool, heartbeat func()) ([]ai.ModelMessage, []string, bool) {
-	if c.apply == nil || c.summarize == nil || !v.known || !v.compact {
+	// A Node-less turn has no fallback when only the full projection
+	// (e.g. a tool handoff) established that the step needs compaction.
+	if c.apply == nil || c.summarize == nil || (!v.known && !c.nodeLess) || !v.compact {
 		return nil, nil, false
 	}
 	// A summary Go cannot request identically, or no request needed:
