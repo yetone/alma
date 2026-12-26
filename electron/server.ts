@@ -45,7 +45,7 @@ import {
     ThreadFileDeliveryError,
 } from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
-import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
+import { lastReplyOnPath, parseThreadSend, stoppedReplyMetadata, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
 import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
 import { isSilentReply, isWholeNoOutputSentinel } from '../shared/lib/noOutputReply';
@@ -20440,7 +20440,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         ...insertOptions,
                         skipFtsIndex: true,
                     });
-                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, { stopped: true }) ?? inserted) : inserted;
+                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, stoppedReplyMetadata(inserted.metadata)) ?? inserted) : inserted;
                     if (persisted) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(persisted)));
                 } catch (err) {
                     console.warn('[GoTurn] failed to persist the stopped turn snapshot:', err);
@@ -26037,7 +26037,12 @@ Write it in the same language as the user's message (or the agent's reply if the
             // unfinished trailing thinking for the answer (trailingReasoningAnswer.ts).
             const needsStoppedMark = source.role === 'assistant' && target.metadata?.stopped !== true;
             if (!stoppedParts && !needsStoppedMark) continue;
-            if (needsStoppedMark) databaseService.updateMessageMetadata(target.id, { stopped: true });
+            if (needsStoppedMark) {
+                // Only the current assistant owns the turn. Child rows and
+                // the fallback last row may belong to already finished work.
+                const patch = target.id === inflight?.messageStorageId ? stoppedReplyMetadata(target.metadata) : { stopped: true };
+                databaseService.updateMessageMetadata(target.id, patch);
+            }
             const result = stoppedParts
                 ? databaseService.updateMessageContent(target.id, { ...source, parts: stoppedParts } as any)
                 : databaseService.getMessageById(target.id);
@@ -33854,7 +33859,7 @@ ${memoryList}`;
                     });
                     // Same stop mark as stopGeneration's settle: this row's
                     // trailing reasoning is cut-off thinking, not an answer.
-                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, { stopped: true }) ?? inserted) : inserted;
+                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, stoppedReplyMetadata(inserted.metadata)) ?? inserted) : inserted;
                     if (persisted) {
                         this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(persisted)));
                     }

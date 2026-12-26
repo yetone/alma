@@ -2267,6 +2267,9 @@ async function executeAgentRun(
 
                     // Wait for the final result
                     resolvedResult = await result;
+                    // The SDK can close an aborted stream normally and return
+                    // the last completed tool step. It is not a final answer.
+                    abortSignal?.throwIfAborted();
                     agentTracingService.finalize(traceMsgId, { status: 'completed' });
                     if (context && onStreamProgress) {
                         onStreamProgress('subagent_message_completed', {
@@ -2327,6 +2330,7 @@ async function executeAgentRun(
             finalResult = resolvedResult!;
         }
         const producedText = await finalResult.text;
+        abortSignal?.throwIfAborted();
         let finalText = producedText;
         if (!finalText) {
             // Never answer an empty run with a content-free "completed": report
