@@ -1624,7 +1624,8 @@ Usage:
   alma room list                       List collaborative multi-bot rooms
   alma room create [title] --bots a,b [--budget usd]   A group chat with these bots (no title: named after them)
   alma room status [roomId]            Show room members, spend, and active goal
-  alma room members <add|remove> [roomId] <slug> [--role lead|member|reviewer]
+  alma room members add [roomId] <slug> [--role member|reviewer]
+  alma room members remove [roomId] <slug>
   alma room pause [roomId] [reason]    Pause autonomous bot turns
   alma room resume [roomId] [--next slug]
   alma room post [roomId] "<text>"     Post an update or @mention question into a room
@@ -10257,6 +10258,9 @@ Without --squad: the squad of the project this folder is in.`;
                 reviewerBotIds: reviewersRaw ? reviewersRaw.split(',').map(s => s.trim()).filter(Boolean) : undefined,
                 ...(budgetRaw !== undefined ? { budgetUsd: Number(budgetRaw) } : {}),
             });
+            if (leadBotId && r.mode === 'group' && !r.leadBotId) {
+                console.warn('Warning: Group rooms ignore --lead. Include the bot in --bots to add it as a member.');
+            }
             console.log(`Created room "${r.title}" (${r.threadId}) with ${r.members.map(m => `@${m.slug}`).join(', ')}`);
             return;
         }
@@ -10297,11 +10301,14 @@ Without --squad: the squad of the project this folder is in.`;
             const role = flag('--role') || 'member';
             const target = rest[0];
             if (!roomId || !target || (action !== 'add' && action !== 'remove')) {
-                console.error('Usage: alma room members <add|remove> [roomId] <slug> [--role lead|member|reviewer]');
+                console.error('Usage: alma room members add [roomId] <slug> [--role member|reviewer]\n       alma room members remove [roomId] <slug>');
                 process.exit(1);
             }
             if (action === 'add') {
                 const r = await api('POST', `/api/rooms/${encodeURIComponent(roomId)}/members`, { botId: target, role });
+                if (role === 'lead' && r.mode === 'group' && !r.leadBotId) {
+                    console.warn(`Warning: Group rooms have no lead. ${target} is a member.`);
+                }
                 console.log(`Members of "${r.title}": ${r.members.map(m => `@${m.slug}(${m.role})`).join(', ')}`);
             } else {
                 const r = await api('DELETE', `/api/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(target)}`);
