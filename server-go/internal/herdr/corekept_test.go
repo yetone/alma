@@ -114,6 +114,30 @@ func TestTabCloseKeepsLabeledWorkspace(t *testing.T) {
 	}
 }
 
+// A workspace with no window entry and no name stays readable for Herdr.app:
+// it parses name and folder as strings, so neither may be written as null.
+func TestTabCloseKeepsLabeledWorkspaceNameIsAString(t *testing.T) {
+	h := &ccallHC{
+		machines:  []any{obj("name", "mini", "target", "me@mini")},
+		terminals: []any{obj("address", "mini/t1", "state", "live", "cwd", "/srv/app", "labels", obj(SpaceLabel, "s9", TabLabel, "tb9"))},
+		doc:       obj("version", 1.0, "value", obj("spaces", []any{})),
+	}
+	src := NewCoreSource(h, CoreSourceOptions{Home: "/home/me", AppRunning: func() bool { return false }, Now: func() float64 { return 1_000 }})
+	if _, err := src.Call("tab.close", obj("tab_id", "hc:tb9", "keep_workspace", true), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := src.Layout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := objOf(spacesOf(doc)[0])
+	name, nameOK := val(sp, "name").(string)
+	folder, folderOK := val(sp, "folder").(string)
+	if !nameOK || name != "" || !folderOK || folder != "/srv/app" {
+		t.Fatalf("Herdr.app cannot read this workspace: %s", js(sp))
+	}
+}
+
 func mustSpace(t *testing.T, src *CoreSource, id string) *jsonx.Object {
 	t.Helper()
 	sp, err := src.findSpace(id)

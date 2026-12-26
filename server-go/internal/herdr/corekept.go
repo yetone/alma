@@ -70,7 +70,8 @@ func (s *CoreSource) keptSpace(space *jsonx.Object, addresses []string) *jsonx.O
 		}
 		break
 	}
-	stay := obj("id", id, "folder", nil, "name", val(space, "name"), "tabs", []any{}, KeptSpaceMark, mark)
+	name, _ := strAt(space, "name")
+	stay := obj("id", id, "folder", "", "name", name, "tabs", []any{}, KeptSpaceMark, mark)
 	if folder != "" {
 		stay.Set("folder", folder)
 	}
