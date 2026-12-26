@@ -143,8 +143,6 @@ data class ComposerReferenceToken(val label: String, val uri: String, val kind: 
 // MARK: - Skill tokens
 
 object ComposerSkills {
-    private val horizSpaceRe = Regex("[ \\t]{2,}")
-
     /** `<name>` as the desktop shows a selected skill in the draft. */
     fun token(skill: SkillInfo): String = "<${skill.name}>"
 
@@ -162,27 +160,26 @@ object ComposerSkills {
         }
     }
 
+    /** One space goes with the token. Line breaks and indents stay: the
+     *  text after the caret can be code. */
     fun remove(text: String, skill: SkillInfo): String {
         val tok = token(skill)
-        var sb: StringBuilder? = null
+        fun isSpace(i: Int) = text[i] == ' ' || text[i] == '\t'
+        val out = StringBuilder(text.length)
         var cursor = 0
-        var from = 0
+        var search = 0
         while (true) {
-            val i = text.indexOf(tok, from)
-            if (i < 0) break
-            val end = i + tok.length
-            val leftOk = i == 0 || text[i - 1].isWhitespace()
-            val rightOk = end == text.length || text[end].isWhitespace()
-            if (leftOk && rightOk) {
-                val cutStart = if (i > cursor) i - 1 else i
-                val out = sb ?: StringBuilder(text.length).also { sb = it }
-                out.append(text, cursor, cutStart)
-                cursor = end
-            }
-            from = end
+            var from = text.indexOf(tok, search)
+            if (from < 0) break
+            search = from + tok.length
+            val leftOk = from == 0 || text[from - 1].isWhitespace()
+            val rightOk = search == text.length || text[search].isWhitespace()
+            if (!leftOk || !rightOk) continue
+            if (from > cursor && isSpace(from - 1)) from-- else if (search < text.length && isSpace(search)) search++
+            out.append(text, cursor, from)
+            cursor = search
         }
-        val stripped = sb?.let { it.append(text, cursor, text.length).toString() } ?: text
-        return stripped.replace(horizSpaceRe, " ").trim(' ', '\t')
+        return out.append(text, cursor, text.length).toString()
     }
 
     /** The draft on both sides of the caret after a skill is picked: its
@@ -191,7 +188,9 @@ object ComposerSkills {
         val before = contains(head, skill)
         val after = contains(tail, skill)
         if (before || after) {
-            return (if (before) remove(head, skill) else head) to (if (after) remove(tail, skill) else tail)
+            // What follows the caret starts mid-line: `join` puts a space there.
+            val rest = if (after) remove(tail, skill).trimStart(' ', '\t') else tail
+            return (if (before) remove(head, skill) else head) to rest
         }
         val sep = if (head.isEmpty() || head.last().isWhitespace()) "" else " "
         return head + sep + token(skill) + " " to tail

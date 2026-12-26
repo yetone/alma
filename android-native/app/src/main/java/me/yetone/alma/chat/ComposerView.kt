@@ -1222,7 +1222,8 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         Haptics.selection()
         val picked = PickedPrompt(prompt, text, run)
         tokens = tokens + picked.references.filter { it !in tokens }
-        trigger = null
+        trigger = picked.run
+        closeTrigger()
         val blank = picked.blank
         if (blank == null) {
             text = picked.text

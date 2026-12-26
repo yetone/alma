@@ -1778,7 +1778,8 @@ struct ComposerView: View {
         let picked = PickedPrompt(prompt, in: text, at: run)
         for r in picked.references where !tokens.contains(r) { tokens.append(r) }
         setText(picked.text)
-        trigger = nil
+        trigger = picked.run
+        closeTrigger()
         guard let blank = picked.blank else { return primaryAction() }
         pickSelection = blank
         requestFocus()
