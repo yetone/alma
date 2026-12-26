@@ -1,10 +1,13 @@
 package idempotent
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -162,5 +165,164 @@ func TestPanicReleasesWaiters(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("retry hung after the first run panicked")
+	}
+}
+
+// A keyed SSE request (reverse-proxied or streamed directly) must stream its
+// headers and first bytes to the caller as they are produced, cancel the
+// upstream work when the caller disconnects, and not stay cached as an
+// unfinished or replayable response.
+func TestSSEStreamFlushesLiveAndCancelsUpstream(t *testing.T) {
+	upstreamCancelled := make(chan struct{}, 1)
+	sseUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		f := w.(http.Flusher)
+		_, _ = io.WriteString(w, "data: first\n\n")
+		f.Flush()
+		select {
+		case <-r.Context().Done():
+			upstreamCancelled <- struct{}{}
+		case <-time.After(2 * time.Second):
+		}
+	}))
+	defer sseUpstream.Close()
+
+	target, _ := url.Parse(sseUpstream.URL)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+
+	c := New()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.Serve(w, r, proxy)
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL+"/proxy/p/responses", strings.NewReader(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(Header, "sse-key")
+
+	type respResult struct {
+		resp *http.Response
+		err  error
+	}
+	resCh := make(chan respResult, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		resCh <- respResult{resp, err}
+	}()
+
+	var resp *http.Response
+	select {
+	case out := <-resCh:
+		if out.err != nil {
+			t.Fatalf("stream request failed before headers arrived: %v", out.err)
+		}
+		resp = out.resp
+	case <-time.After(1 * time.Second):
+		t.Fatal("headers were not streamed to the caller while the stream was open")
+	}
+	defer resp.Body.Close()
+
+	// First SSE frame arrives before the upstream finishes.
+	frameCh := make(chan string, 1)
+	go func() {
+		br := bufio.NewReader(resp.Body)
+		line, _ := br.ReadString('\n')
+		frameCh <- line
+	}()
+	select {
+	case line := <-frameCh:
+		if strings.TrimSpace(line) != "data: first" {
+			t.Fatalf("first streamed frame = %q", line)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("first SSE frame was buffered instead of flushed live")
+	}
+
+	// Client disconnects: upstream proxy request must be cancelled.
+	cancel()
+	select {
+	case <-upstreamCancelled:
+	case <-time.After(1 * time.Second):
+		t.Fatal("client disconnect did not cancel the upstream stream")
+	}
+
+	// The stream is not cached for replay: a later retry with the same key
+	// starts a fresh run instead of replaying or hanging on a stale entry.
+	deadline := time.Now().Add(time.Second)
+	for {
+		c.mu.Lock()
+		e := c.m["POST /proxy/p/responses sse-key"]
+		finished := e != nil && !e.at.IsZero()
+		kept := e != nil && e.kept
+		c.mu.Unlock()
+		if finished {
+			if kept {
+				t.Fatal("an SSE stream was marked replayable")
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cancelled stream entry stayed unfinished")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A retry of a first run that never finishes gets a gateway timeout after
+// Wait rather than blocking forever.
+func TestRetryTimesOutWhenFirstRunNeverFinishes(t *testing.T) {
+	c := New()
+	c.Wait = 50 * time.Millisecond
+	release := make(chan struct{})
+	defer close(release)
+	started := make(chan struct{})
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release
+		_, _ = io.WriteString(w, "late")
+	})
+	go c.Serve(httptest.NewRecorder(), keyed("POST", "/p", "slow"), next)
+	<-started
+
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Serve(rec, keyed("POST", "/p", "slow"), next)
+	}()
+	select {
+	case <-done:
+		if rec.Code != http.StatusGatewayTimeout {
+			t.Fatalf("timeout status = %d, want 504", rec.Code)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("retry blocked past Wait on a never-finishing first run")
+	}
+}
+
+// Past maxBodyBytes the recorder stops buffering bytes in memory rather than
+// growing its buffer without bound for a large or endless response.
+func TestRecorderStopsBufferingPastLimit(t *testing.T) {
+	c := New()
+	c.Serve(httptest.NewRecorder(), keyed("POST", "/big", "k"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		chunk := make([]byte, 256<<10)
+		for i := 0; i < 16; i++ { // 4 MB total
+			_, _ = w.Write(chunk)
+		}
+	}))
+	c.mu.Lock()
+	e := c.m["POST /big k"]
+	c.mu.Unlock()
+	if e == nil || e.kept {
+		t.Fatal("4 MB response should not be kept for replay")
+	}
+	if len(e.body) != 0 {
+		t.Fatalf("overflow response kept %d bytes in cache", len(e.body))
 	}
 }
