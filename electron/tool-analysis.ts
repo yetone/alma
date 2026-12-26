@@ -57,6 +57,17 @@ const TOOL_DESCRIPTIONS = {
     BrowserEval: 'Execute JavaScript in the built-in browser page context',
     BrowserClose: 'Close the built-in browser window when done browsing',
 
+    // Phone browser (the paired phone's own WebView; phone network + sign-ins).
+    PhoneBrowserOpen: "Open a web page in the browser inside the user's paired phone (phone network, phone sign-ins; shown as a live card in the phone chat) - select alongside BrowserOpen for link/page tasks, especially Douyin/Xiaohongshu share links or when the user is on their phone or names the phone browser",
+    PhoneBrowserRead: "Read the current phone-browser page as text",
+    PhoneBrowserReadDom: "List interactive elements in the phone browser with CSS selectors",
+    PhoneBrowserClick: "Click an element in the phone browser by CSS selector",
+    PhoneBrowserType: "Type into an input in the phone browser (never passwords/codes)",
+    PhoneBrowserScroll: "Scroll the phone-browser page",
+    PhoneBrowserScreenshot: "Screenshot the phone-browser page as the user sees it",
+    PhoneBrowserBack: "Go back in phone-browser history",
+    PhoneBrowserClose: "Close the phone-browser page (sign-ins kept)",
+
     // Chrome Relay Tools (control user's real Chrome browser with sessions/cookies intact).
     // They work in tabs of their own there, behind the user's; the sidebar browser comes first.
     ChromeRelayListTabs:
@@ -264,7 +275,7 @@ Guidelines:
 10. For MCP tools, use the full tool ID (e.g., "serverName__toolName") when selecting them
 11. IMPORTANT: When selecting Task, you MUST also include TaskOutput - they always go together
 12. For questions about how to use Alma itself (features, settings, configuration), include Task (with alma-guide subagent) and TaskOutput
-13. For interactive web tasks and any request to open a page in a browser (filling forms, logging in, clicking buttons, navigating multi-page flows), use the Browser tools: they drive Alma's sidebar browser, where the user watches without leaving Alma. Also select the Browser tools (at least BrowserOpen) whenever the task builds or changes something the user can only review in a browser - a web app on a dev server, an HTML page, a static/docs site, a Storybook, a chart - so the agent can open the result for the user to review (with the sidebar closed it floats as a picture-in-picture the user taps to expand). ChromeRelay tools work in the user's own Chrome, signed in as they are, in tabs of their own behind the user's; select them only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or as a fallback next to the Browser tools when the task likely needs a login the sidebar browser may lack. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
+13. For interactive web tasks and any request to open a page in a browser (filling forms, logging in, clicking buttons, navigating multi-page flows), use the Browser tools: they drive Alma's sidebar browser, where the user watches without leaving Alma. Also select the Browser tools (at least BrowserOpen) whenever the task builds or changes something the user can only review in a browser - a web app on a dev server, an HTML page, a static/docs site, a Storybook, a chart - so the agent can open the result for the user to review (with the sidebar closed it floats as a picture-in-picture the user taps to expand). ChromeRelay tools work in the user's own Chrome, signed in as they are, in tabs of their own behind the user's; select them only for tabs the user already has open in Chrome, an explicit request to use their Chrome, or as a fallback next to the Browser tools when the task likely needs a login the sidebar browser may lack. The PhoneBrowser tools drive the browser inside the user's paired phone (their phone network and sign-ins, watched as a card in the phone chat): also select them (at least PhoneBrowserOpen, PhoneBrowserRead, PhoneBrowserReadDom) for link/page tasks — the assistant judges which browser fits where the user is and what the site needs, e.g. Douyin/Xiaohongshu share links belong on the phone. Do NOT use Browser/ChromeRelay tools for simple web content reading (use WebFetch) or web search (use WebSearch)${MACOS_OSASCRIPT_GUIDELINES}
 
 IMPORTANT - Pasted and attached content: the user message you see may be an excerpt. Long pasted text and text attachments are shortened (marked "[… N characters omitted …]" or "[Attached text …]"), and other attachments appear as "[Attached …]" notes. The assistant receives ALL of that content in full. Never conclude that content the user refers to (text to translate, summarize, proofread, explain) is missing because you only see part of it - judge the tools by the request. Translating, summarizing, rewriting or explaining text that is already in the message needs no tools.
 

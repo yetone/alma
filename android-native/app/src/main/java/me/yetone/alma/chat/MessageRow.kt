@@ -1048,6 +1048,8 @@ internal sealed class Group {
     data class Question(val p: Part) : Group()
     data class Completion(val p: Part) : Group()
     data class Widget(val p: Part, val html: String) : Group()
+    /** A run of PhoneBrowser* tool calls: one live card in the chat (PhoneBrowserCard.kt). */
+    data class PhoneBrowser(val ps: List<Part>) : Group()
 
     val id: String
         get() = when (this) {
@@ -1060,6 +1062,7 @@ internal sealed class Group {
             is Reasoning -> "r${ps.firstOrNull()?.index ?: 0}"
             is Tools -> "t${ps.firstOrNull()?.index ?: 0}"
             is Activity -> "a${ps.firstOrNull()?.index ?: 0}"
+            is PhoneBrowser -> "pb${ps.firstOrNull()?.index ?: 0}"
         }
 
     /** The index of its first part. */
@@ -1074,6 +1077,7 @@ internal sealed class Group {
             is Reasoning -> ps.firstOrNull()?.index ?: 0
             is Tools -> ps.firstOrNull()?.index ?: 0
             is Activity -> ps.firstOrNull()?.index ?: 0
+            is PhoneBrowser -> ps.firstOrNull()?.index ?: 0
         }
 }
 
@@ -1162,6 +1166,10 @@ internal fun groupedParts(message: ChatMessage, cut: Int? = null): List<Group> {
                 // AttemptCompletion carries the turn's final answer (Gemini
                 // delivers it this way): it is the reply, not a tool row.
                 if (p.completionResult != null) out.add(Group.Completion(p))
+            }
+            p.kind == PartKind.Tool && (p.toolName ?: "").startsWith("PhoneBrowser") -> {
+                val last = out.lastOrNull()
+                if (joins && last is Group.PhoneBrowser) (last.ps as ArrayList<Part>).add(p) else out.add(Group.PhoneBrowser(arrayListOf(p)))
             }
             p.kind == PartKind.Tool -> {
                 val last = out.lastOrNull()
@@ -1474,7 +1482,7 @@ private fun sent(groups: List<Group>, streaming: Boolean): List<Group> {
         when (g) {
             is Group.Reasoning, is Group.Tools, is Group.Activity -> {}
             is Group.Text, is Group.Completion, is Group.Widget -> if (!writing) out.add(g)
-            is Group.Image, is Group.File, is Group.Question -> out.add(g)
+            is Group.Image, is Group.File, is Group.Question, is Group.PhoneBrowser -> out.add(g)
         }
     }
     return out
@@ -1763,6 +1771,7 @@ private fun GroupView(
             if (LocalThread.current == null) ApprovalCards(group.ps)
         }
         is Group.Widget -> WidgetView(group.p, group.html)
+        is Group.PhoneBrowser -> PhoneBrowserCard(group.ps)
         is Group.Completion -> androidx.compose.runtime.CompositionLocalProvider(LocalLiveTranslatable provides true) {
             ChristmasText(group.p.completionResult ?: "") { text ->
                 val live = streaming && group.p.state == "input-streaming"
