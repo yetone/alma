@@ -391,7 +391,7 @@ import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } f
 import { extractTrailingAcpNotices, setAcpPendingNotices } from './acp-system-prompt';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, isDshCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, isDshCommand, isPiCommand, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -14561,8 +14561,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const isAgyAcp = provider.acpCommand === 'agy-acp';
                 // The CLI's own `agy acp` too: its ids are what it listed, and the first word
                 // of one is another model or none (Discord: 思维怪怪). Same for `dsh` whose
-                // option values are opaque JSON tuples `["provider","model"]` (X: @CNSA0422).
-                const keepsModelId = isAgyCommand(provider.acpCommand) || isDshCommand(provider.acpCommand) || modelId.startsWith('[');
+                // option values are opaque JSON tuples `["provider","model"]` (X: @CNSA0422),
+                // and `pi-acp`, whose provider ids are case-sensitive.
+                const keepsModelId =
+                    isAgyCommand(provider.acpCommand) || isDshCommand(provider.acpCommand) || isPiCommand(provider.acpCommand) || modelId.startsWith('[');
                 let normalizedModelId = modelId;
                 if (!keepsModelId && (modelId.includes('(') || /^[A-Z]/.test(modelId))) {
                     // Extract the first word and lowercase it

@@ -395,6 +395,15 @@ export function isDshCommand(command: string | null | undefined): boolean {
     return base === 'dsh';
 }
 
+/**
+ * Whether `command` invokes `pi-acp`, whose model ids are `provider/model` with
+ * case-sensitive provider ids (GitHub: alma#162).
+ */
+export function isPiCommand(command: string | null | undefined): boolean {
+    const base = (command ?? '').split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
+    return base === 'pi-acp';
+}
+
 /** Isolated npm cache for `npx`-launched ACP agents (separate from the user's global cache). */
 export const ACP_NPM_CACHE_DIR = path.join(os.homedir(), '.alma', 'npm-cache');
 
