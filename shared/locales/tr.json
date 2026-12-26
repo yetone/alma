@@ -65,7 +65,7 @@
     "dateOnly": "—",
     "otherInThread": "Bu konuşmada diğer tarihler",
     "currentThread": "Bu konuşma",
-    "teamSource": "{{channel}} kanalında {{author}}",
+    "teamSource": "{{author}} kanalında {{channel}}",
     "openSource": "Orijinal mesajı aç",
     "about": "Zaman ipuçları hakkında",
     "unreadOne": "Görülmemiş ipucu",
@@ -383,7 +383,7 @@
     "workedFor": "{{duration}} boyunca çalıştı",
     "backgroundAgentsRunning_one": "{{count}} agent arkaplanda hâlâ çalışıyor · bittiğinde otomatik devam eder",
     "backgroundAgentsRunning_other": "{{count}} agent arkaplanda hâlâ çalışıyor · bittiğinde otomatik devam eder",
-    "title": "Chat",
+    "title": "Sohbet",
     "newChat": "Yeni Chat",
     "newChatDragHint": "Yeni chat — bir konuşmanın kenarına sürükleyip bölünmüş pencere olarak açın",
     "editMode": "Düzenle",
@@ -572,7 +572,7 @@
       "blocked": "Engellendi",
       "input": "Giriş",
       "model": "Model",
-      "artifacts": "Artifacts",
+      "artifacts": "Yapılar",
       "showDetails": "Detayları göster",
       "hideDetails": "Detayları gizle",
       "expandMission": "Görevi genişlet",
@@ -752,7 +752,7 @@
       "saveImage": "Görüntüyü kaydet"
     },
     "artifacts": {
-      "button": "Artifacts",
+      "button": "Yapılar",
       "enabled": "Artifacts modu etkinleştirildi",
       "disabled": "Artifacts modu devre dışı bırakıldı"
     },
@@ -1032,7 +1032,11 @@
       "max": "Maksimum düşünce derinliği",
       "ultra": "En zor görevler için ultra derin düşünce",
       "persistent": "Uzun süreli görevlerde çalışmayı sürdür"
-    }
+    },
+    "speed": "Hız",
+    "standard": "Standard",
+    "ultrafast": "Çok Hızlı",
+    "ultrafastDesc": "En hızlı seçenek; beklemekten vazgeçen işler içindir."
   },
   "settings": {
     "channelEffort": {
@@ -1510,7 +1514,7 @@
         "previewCycle": "Bir sonraki döngü önizle",
         "previewing": "Önizleniyor...",
         "previewArchive": "{{count}} Bellek arşivlenecek",
-        "previewSynthesize": "{{count} birleştirilmiş Bellek sentezlenir",
+        "previewSynthesize": "{{{count}} birleştirilmiş Bellek sentezlenir",
         "previewSkipped": "Önizleme atlandı: {{reason}}",
         "previewClose": "Önizlemeyi kapat",
         "restoreMergedNotice": "Bu Bellek, önce birleştirilmiş bir kayda dönüştürülmüş (hâlâ aktif): \"{{content}}\". Birleştirilmiş kaydı manuel olarak silmek isteyebilirsiniz.",
@@ -1518,7 +1522,10 @@
         "timePicker": "Zaman seçiciyi göster"
       },
       "durabilitySwitch": "Değiştirmek için tıklayın",
-      "updateFailed": "Bellek güncellenemedi"
+      "updateFailed": "Bellek güncellenemedi",
+      "extractFailed": "Bellekler çıkarılamadı",
+      "extractStoodIn": "Belleğin modeli başarısız olduğu için {{model}} kullanıldı.",
+      "extractFailedReason": "{{model}}: {{error}}"
     },
     "prompts": {
       "title": "İstekler",
@@ -1604,7 +1611,11 @@
         "enable": "Anonim analitik etkinleştir",
         "enableDesc": "Alma'yı geliştirmek için anonim kullanım verisi gönder. Kişisel veri veya konuşma içeriği toplanmaz. Tüm telemetriyi durdurmak için kapat."
       },
-      "autoResumeUsageLimit": "Kullanım limitlerinden sonra devam et"
+      "autoResumeUsageLimit": "Kullanım limitlerinden sonra devam et",
+      "updateAgent": "Güncelle",
+      "updateAgents": "Tümünü güncelle",
+      "agentQueued": "Bekliyor",
+      "agentUpdating": "Güncelleniyor"
     },
     "toolModel": {
       "title": "Araç Modeli",
@@ -1825,7 +1836,7 @@
       "aiProviders": "Yapay Zekâ Sağlayıcıları",
       "addProvider": "Sağlayıcı Ekle",
       "model": "Model",
-      "baseUrl": "Base URL",
+      "baseUrl": "Temel URL",
       "edit": "Düzenle",
       "delete": "Sil",
       "noProvidersYet": "Henüz yapılandırılmış sağlayıcı yok",
@@ -1855,7 +1866,7 @@
       }
     },
     "chat": {
-      "title": "Chat",
+      "title": "Sohbet",
       "chatParameters": "Sohbet Parametreleri",
       "temperature": "Sıcaklık",
       "conservativeDesc": "Tutucu (0.0)",
@@ -2290,8 +2301,16 @@
         "hintSlowAnswer": "Aktarıcının yanıt vermesi {{ms}} sürüyor: sunucunun CPU ve belleğini ya da önündeki bir proxy'yi denetleyin.",
         "hintOld": "Aktarıcı {{version}} sürümü. 1.5'ten itibaren bu bilgisayarın ağı kısa süre kesildiğinde telefonlar bağlı kalır; aktarıcıyı güncelleyin.",
         "hintSlowTunnel": "Bu bilgisayardan bir mesajın aktarıcıya ulaşıp dönmesi {{ms}} sürüyor. Bu, yukarıdaki bağlantı süresinden çok fazlaysa aktarıcının bağlantısı doymuş demektir, genellikle bant genişliği nedeniyle.",
-        "hintBandwidth": "Her atlama hızlı yanıt veriyor. Resimler ve Uzak Masaüstü hâlâ yavaşsa olası sınır aktarıcının bant genişliğidir; trafiğe göre ücretlendirilen daha yüksek tepe değerli bir sunucu yardımcı olur."
-      }
+        "hintBandwidth": "Her atlama hızlı yanıt veriyor. Resimler ve Uzak Masaüstü hâlâ yavaşsa olası sınır aktarıcının bant genişliğidir; trafiğe göre ücretlendirilen daha yüksek tepe değerli bir sunucu yardımcı olur.",
+        "push": "Telefon bildirimleri",
+        "pushMissing": "Bu köprü, telefonunuza bildirim gönderebilmek için bildirim anahtarına sahip değil. Bildirimler yalnızca Alma köprüsü üzerinden resmi Alma uygulamalarına ulaşır.",
+        "turn": "TURN (uzaktan ekran)",
+        "turnMissing": "Bu relay hiç TURN sunucusu vermiyor. Telefonun bu bilgisayara doğrudan erişemediği ağlarda uzak ekran bağlantısı kurulamayabilir.",
+        "ready": "Kullanılabilir",
+        "notSetUp": "Ayarlanmadı",
+        "failed": "Başarısız"
+      },
+      "removeKey": "Kaldır"
     },
     "permissions": {
       "title": "İzinler",
@@ -2385,7 +2404,7 @@
       "importSuccess": "Veriler başarıyla içe aktarıldı",
       "importFailed": "Veriler içe aktarılamadı",
       "rearview": {
-        "title": "Rearview",
+        "title": "Arka Görünüm",
         "count": "{{count}} iz",
         "description": "Her çalışmanın geçtiği sistem yol noktalarının yerel bir defteri — yalnızca önceden tanımlı konumlar; asla istemler, adlar, bağımsız değişkenler, çıktılar veya kimlik bilgileri değil. ✓ = tamamlanma makbuzu, ! = açık hata, ? = güvenilir makbuz yok. Bu makinede kalır; incelemek için sohbette @Rearview'a sorun.",
         "freeze": "Anlık görüntüyü dondur",
@@ -3355,7 +3374,7 @@
       "installed": "Kurulu",
       "notInstalled": "Kurulu değil",
       "loading": "Yükleniyor…",
-      "test": "Test",
+      "test": "Deneme",
       "removeVoice": "Bu sesi kaldır",
       "download": "İndir",
       "engine": "Ses motoru",
@@ -3373,7 +3392,7 @@
       "dashscope": "Qwen (DashScope)",
       "doubao": "Doubao (Volcengine)",
       "apiKey": "API Anahtarı",
-      "appId": "App ID",
+      "appId": "Uygulama Kimliği",
       "legacyAppIdDesc": "Eski konsol kimlik bilgileri: App ID ayarlandığında API Key alanı Erişim Jetonu alanı olur",
       "optional": "İsteğe bağlı",
       "model": "Model",
@@ -3401,7 +3420,7 @@
       "regionEurope": "Avrupa",
       "regionUnitedStates": "Amerika Birleşik Devletleri",
       "openaiCompatible": "OpenAI Uyumlu",
-      "baseUrl": "Base URL"
+      "baseUrl": "Temel URL"
     },
     "chatUi": {
       "enableStreamingSoundEffects": "Akış ses efektlerini etkinleştir",
@@ -3483,7 +3502,7 @@
     "themeUi": {
       "basedOn": "Dayanıklandı: {{name}}",
       "pluginBadge": "Eklenti",
-      "byAuthor": "{{author} tarafından"
+      "byAuthor": "{{{author}} tarafından"
     },
     "providerIcon": {
       "defaultIcon": "Varsayılan simge",
@@ -3541,7 +3560,7 @@
       "brandFeishu": "Feishu",
       "regionLark": "Lark (uluslararası)",
       "regionFeishu": "Feishu (Çin)",
-      "bot": "{{brand}} Bot",
+      "bot": "{{brand}} Botu",
       "enableBot": "{{brand}} Bot'u Etkinleştir",
       "enableBotDescription": "Alma'yı {{region}} için mesajlaşmaya bağlayın",
       "installing": "{{brand}} CLI hazırlanıyor…",
@@ -3566,7 +3585,7 @@
       "noMentionChatsHint": "Bu gruplardaki her mesaj yanıt alır; diğer gruplar hala bot'un @-bahsedilmesini gerektirir",
       "userIdPlaceholder": "Open ID, ör. ou_xxxxx",
       "chatIdPlaceholder": "Sohbet Kimliği, ör. oc_xxxxx",
-      "independent": "{{other} bağlantısından bağımsız; ikisi aynı anda kullanılabilir.",
+      "independent": "{{{other}} bağlantısından bağımsız; ikisi aynı anda kullanılabilir.",
       "mode": "Bağlantı Modu",
       "modeDescription": "Resmi {{brand}} CLI (lark-cli) üzerinden WebSocket bağlantısı, uygulama oluşturur ve kimlik bilgilerini yönetir; herkese açık IP veya tünel aracına ihtiyaç yok. {{independent}}",
       "connectedVia": "{{brand}} CLI üzerinden bağlandı",
@@ -3625,7 +3644,7 @@
       "clientSecret": "İstemci Şifresi (AppSecret)",
       "getKeysFrom": "Stream modunda robotlu bir uygulama oluşturun",
       "devConsole": "DingTalk Geliştirici Konsolu",
-      "test": "Test",
+      "test": "Deneme",
       "testOK": "DingTalk'a bağlandı",
       "connecting": "Bağlanıyor…",
       "connected": "Bağlandı",
@@ -3756,7 +3775,7 @@
     },
     "providersUi": {
       "remoteSignIn": {
-        "title": "{{name}'de Oturum Açın",
+        "title": "{{{name}}'de Oturum Açın",
         "description": "Alma tarayıcı olmadan bir sunucuda çalışıyor, bu yüzden bu bilgisayarda oturum açıyorsunuz.",
         "openStep": "Oturum açma sayfasını açın ve oturum açın",
         "openButton": "Oturum açma sayfasını aç",
@@ -3805,7 +3824,7 @@
       "inactive": "Pasif",
       "unknownError": "Bilinmeyen hata",
       "enableProvider": "Sağlayıcıyı Etkinleştir",
-      "baseUrl": "Base URL",
+      "baseUrl": "Temel URL",
       "asyncImageGeneration": "Eşzamansız görsel oluşturma",
       "asyncImageGenerationHint": "ModelScope veya ToAPIs gibi görev kimliği döndüren ve durum sondalama gerektiren sağlayıcılar için etkinleştirin.",
       "imageGenerationRequestMode": "Görsel oluşturma istek modu",
@@ -4047,7 +4066,7 @@
       "restoreDefaults": "Varsayılanları geri yükle",
       "confirm": "Bu sayfadaki her ayarı varsayılanına geri yüklemek istediğinizden emin misiniz?",
       "custom": "Özel",
-      "conflictsWith": "{{action} ile çakışıyor"
+      "conflictsWith": "{{{action}} ile çakışıyor"
     },
     "groups": {
       "appearance": "Görünüm",
@@ -4109,7 +4128,7 @@
       "deleteBot": "Botu Sil",
       "deleteBotMenu": "Botu Sil…",
       "editBotMenu": "Botu Düzenle…",
-      "deleteConfirmTitle": "{{bot}'ı Sil?",
+      "deleteConfirmTitle": "{{{bot}}'ı Sil?",
       "deleteConfirmDesc": "Odalarından ve grup sohbetlerinden ayrılır. 1:1 sohbeti konularınızda kalır.",
       "name": "İsim",
       "description": "Açıklama",
@@ -4238,7 +4257,12 @@
         "showAll": "Tümünü göster ({{count}}})",
         "people": "Kişiler",
         "noResults": "Hiçbir şey bulunamadı."
-      }
+      },
+      "userTitle": "Kiminle konuşur (USER.md)",
+      "userPlaceholder": "İsimleri, nasıl hitap edilecekleri… Boşsa: kendi profiliniz.",
+      "msgSavedUser": "USER.md kaydedildi",
+      "avatarPicture": "Resim",
+      "pictureUnreadable": "Bu resim okunamıyor. PNG, JPEG, WebP veya GIF kullanın."
     }
   },
   "main": {
@@ -4649,6 +4673,11 @@
       "archiveGroup": "Grubu arşivle",
       "ungroupAll": "Tüm gruplamayı kaldır",
       "menu": "Grup seçenekleri"
+    },
+    "quota": {
+      "title": "Kalan kota",
+      "pin": "Kenar çubuğunda göster",
+      "unpin": "Kenar çubuğundan çıkar"
     }
   },
   "windowControls": {
@@ -5109,7 +5138,7 @@
       "useThisFolder": "Bu Klasörü Kullan",
       "hostsTitle": "Uzak Ana Bilgisayarlar",
       "hostsDescription": "Uzak projeler tarafından kullanılan SSH ana bilgisayarları. Kimlik doğrulama SSH anahtarlarınız ve ~/.ssh/config'i kullanır.",
-      "test": "Test",
+      "test": "Deneme",
       "testing": "Test ediliyor…",
       "connected": "Bağlı",
       "connectionFailed": "Bağlantı başarısız",
@@ -5178,10 +5207,10 @@
       "tooltip": "Bu oturumun Çıktılar klasörünü açın"
     },
     "worktree": {
-      "title": "Git Worktree",
+      "title": "Git Çalışma Ağacı",
       "description": "Bu konuşma için izole edilmiş bir Git worktree'de çalışın",
       "needsProject": "Etkinleştirmek için bir proje seçin",
-      "badge": "Worktree"
+      "badge": "Çalışma ağacı"
     },
     "pins": {
       "buttonTitle": "Sabitlenmiş referanslar",
@@ -5431,14 +5460,14 @@
   },
   "toolGroupSummary": {
     "count": "{{count}} araç çağrısı",
-    "compose": "{{verb}} {{object}}",
+    "compose": "{{eylem}} {{nesne}}",
     "running": "{{text}} üzerinde çalışılıyor",
     "fallback": "Çalışmaya devam et",
     "waiting": "Onay bekleniyor: {{object}}",
     "waitingPlan": "Planı çalıştırmak için bekleniyor",
     "waitingAnswer": "Yanıtınız bekleniyor",
     "categoryCount": "{{count}} türde işlem",
-    "multiStage": "{{verb1}} & {{verb2}}: {{topic}}",
+    "multiStage": "{{eylem1}} ve {{eylem2}}: {{konu}}",
     "action": {
       "read": "Oku",
       "write": "Yaz",
@@ -5485,13 +5514,13 @@
     },
     "group": {
       "read": "{{topic}} inceleyin",
-      "search": "{{topic} için kodu bulun",
-      "research": "{{topic} hakkında araştırma toplayın",
+      "search": "{{{topic}} için kodu bulun",
+      "research": "{{{topic}} hakkında araştırma toplayın",
       "modify": "{{topic}} düzenleyin",
       "command": "{{topic}} çalıştırın",
       "diagnostics": "{{topic}} denetleyin",
       "plan": "{{topic}} planlayın",
-      "collab": "{{topic} üzerine iş birliği yapın",
+      "collab": "{{{topic}} üzerine iş birliği yapın",
       "external": "{{topic}} getirin",
       "other": "{{topic}} işleyin"
     },
@@ -5667,7 +5696,7 @@
       "done": "Tamamlandı",
       "exitCode": "Çıkış kodu {{code}}",
       "timedOut": "Zaman aşımına uğradı",
-      "killed": "{{signal} tarafından sonlandırıldı",
+      "killed": "{{{signal}} tarafından sonlandırıldı",
       "partial": "… yalnızca çıktının bir kısmı gösteriliyor"
     }
   },
@@ -5723,7 +5752,7 @@
     "dockRestore": "Geri yükle",
     "hdUnavailable": "Bu sohbetin klasörü buradan açılamıyor.",
     "hdMachineGone": "O makinede artık orada değil.",
-    "hdMachineFilesOnly": "{{machine} üzerindeki sohbet için yalnızca dosyaları burada gösterilebilir.",
+    "hdMachineFilesOnly": "{{{machine}} üzerindeki sohbet için yalnızca dosyaları burada gösterilebilir.",
     "changeKind": {
       "code": "Kod",
       "tests": "Testler",
@@ -5799,12 +5828,12 @@
     "preview": "Önizle",
     "code": "Kod",
     "truncatedNotice": "Büyük dosya — ilk {{shown}} gösteriliyor.",
-    "truncatedNoticeOfTotal": "Büyük dosya — {{total}} içinden ilk {{shown}} gösteriliyor.",
+    "truncatedNoticeOfTotal": "Büyük dosya — {{shown}} içinden ilk {{total}} gösteriliyor.",
     "failedLoadSpreadsheet": "Tablo yüklenemedi",
     "fileTypeNotSupported": ".{{extension}} dosya türü desteklenmiyor",
     "itemsCount": "{{n}} öğe",
     "fileTooLargePreview": "Önizleme için dosya çok büyük ({{size}})",
-    "binaryFileInArchive": "İkili dosya ({{type}) — arşiv içinde önizleme desteklenmiyor",
+    "binaryFileInArchive": "İkili dosya ({{{type}}) — arşiv içinde önizleme desteklenmiyor",
     "failedLoadArchive": "Arşiv yüklenemedi",
     "filesCount": "{{n}} dosya",
     "foldersCount": "{{n}} klasör",
@@ -5875,7 +5904,7 @@
     "changesCount": "{{n}} değişiklik",
     "writesCount": "{{n}} yazma",
     "editsCount": "{{n}} düzenleme",
-    "importedCookies": "{{app}} içinden {{n}} çerez içeri aktarıldı",
+    "importedCookies": "{{n}} içinden {{app}} çerez içeri aktarıldı",
     "importedCookiesDesc": "Girişlerinizin geçerli olması için önizleme yeniden yükleniyor.",
     "importProfileFailed": "Tarayıcı profili içeri aktarılamadı",
     "browserDesktopOnly": "Uygulama içi tarayıcı yalnızca Alma masaüstü uygulamasında çalışır.",
@@ -6533,8 +6562,8 @@
       "searching": "Aranıyor",
       "searchingEllipsis": "Aranıyor…",
       "noResults": "<q>“{{query}}”</q> için sonuç yok",
-      "results_one": "<q>“{{query}}”</q> için {{count}} mesaj",
-      "results_other": "<q>“{{query}}”</q> için {{count}} mesaj",
+      "results_one": "<q>“{{count}}”</q> için {{query}} mesaj",
+      "results_other": "<q>“{{count}}”</q> için {{query}} mesaj",
       "newest50": " — 50 en yeni",
       "you": "Siz",
       "images_one": "Bir görsel",
@@ -6721,7 +6750,7 @@
       "since": "{{time}}'dan beri",
       "finished": "Bitti",
       "progress": "İlerleme",
-      "ofDone": "{{total}}'den {{done}} tamamlandı",
+      "ofDone": "{{done}}'den {{total}} tamamlandı",
       "tasks": "Görevler",
       "other": "Diğer",
       "end": "Sürüyü sonlandır",
@@ -7001,17 +7030,17 @@
       "pinFailed": "Sabitlenen sohbetler değiştirilemedi: {{error}}",
       "pinWorkspaceFailed": "Sabitlenen çalışma alanları değiştirilemedi: {{error}}",
       "moveFailed": "Taşınamadı: {{error}}",
-      "worktree": "Worktree…",
+      "worktree": "Çalışma ağacı…",
       "removeWorktree": "Worktree kaldır…"
     },
     "worktree": {
-      "toggle": "Worktree",
-      "title": "Worktree",
+      "toggle": "Çalışma ağacı",
+      "title": "Çalışma ağacı",
       "on": "Yeni sohbetler kendi worktree'lerini alır",
       "base": "Temel dal",
       "basePlaceholder": "Varsayılan dal",
       "failed": "Worktree ayarı değiştirilemedi: {{error}}",
-      "hint": "worktree",
+      "hint": "çalışma ağacı",
       "creating": "Worktree oluşturuluyor…",
       "fromBase": "{{base}}'den",
       "fromDefault": "Varsayılan daldan",
@@ -7067,7 +7096,7 @@
       "effort": {
         "off": "Kapalı",
         "none": "Yok",
-        "minimal": "Minimal",
+        "minimal": "Minimum",
         "low": "Düşük",
         "medium": "Orta",
         "high": "Yüksek",
@@ -7843,7 +7872,7 @@
     "unsupported": "Bu bilgisayardaki Alma'da henüz Lead yok. Güncelleyin ve tekrar deneyin.",
     "newLead": "Yeni lead",
     "placeholder": "Hedefi açıklayın — lead bunu thread'lere ayırır",
-    "threads_one": "{{count}} thread",
+    "threads_one": "{{count}} konu",
     "threads_other": "{{count}} thread",
     "nWorking": "{{count}} çalışıyor",
     "nDone": "{{count}} tamamlandı",
@@ -8295,10 +8324,15 @@
     "newRoom": {
       "title": "Yeni oda",
       "namePlaceholder": "Oda adı",
-      "autoTwo": "{{a}} & {{b}}",
-      "autoThree": "{{a}}, {{b}} & {{c}}",
+      "autoTwo": "{{a}} ve {{b}}",
+      "autoThree": "{{a}}, {{b}} ve {{c}}",
       "autoMore": "{{a}}, {{b}} & {{n}} daha",
       "create": "Oda oluştur"
     }
-  }
+  },
+  "toolGroupSummary.multiStage": "{{verb1}} ve {{verb2}}: {{topic}}",
+  "herrd": {
+    "remoteScreen": {}
+  },
+  "toolGroupSummary.compose": "{{verb}} {{object}}"
 }
