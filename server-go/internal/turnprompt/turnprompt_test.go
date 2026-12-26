@@ -72,6 +72,31 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// Prompts for independent threads share a byte-identical prefix across
+// workspaces and dates, so provider prompt caches can reuse it.
+func TestStablePrefixAcrossWorkspaces(t *testing.T) {
+	facts := func(ws string, date int) *Facts {
+		return &Facts{ThreadID: "t", WorkspacePath: ws, Platform: "darwin",
+			Clock: Clock{Year: 2026, Month: 11, Date: date, Day: 4, Hours: 10, Time: "10:00:00", TimezoneOffset: -480}}
+	}
+	a := Assemble(facts("/w/one", 17)).SystemPrompt
+	b := Assemble(facts("/w/two", 24)).SystemPrompt
+	const marker = "\n\nSYSTEM INFO - You are running on "
+	ia, ib := strings.Index(a, marker), strings.Index(b, marker)
+	if ia <= 0 || ia != ib || a[:ia] != b[:ib] {
+		t.Fatalf("prefix differs at %d/%d (markers %d/%d)", firstDiff(a, b), ia, ia, ib)
+	}
+}
+
+func firstDiff(a, b string) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return min(len(a), len(b))
+}
+
 func TestPieces(t *testing.T) {
 	f := &Facts{ThreadID: "t", WorkspacePath: "/w", Platform: "darwin", Clock: Clock{Year: 2026, Month: 11, Date: 24, Day: 4, Hours: 18, Minutes: 30, Time: "18:30:00", TimezoneOffset: -330},
 		RemoteHost: &Host{"box", "me@box"}, SessionScaffold: true, CrewCatalog: "CREW"}

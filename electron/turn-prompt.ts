@@ -429,9 +429,7 @@ CORE BEHAVIOR:
 
 TOOLS & EXECUTION:
 - When you need to perform an action (file ops, running commands, web search, etc.), call the appropriate tool.
-- Prefer using the \`alma\` CLI for Alma operations when available.
-
-SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}${dateAwarenessPrompt}`;
+- Prefer using the \`alma\` CLI for Alma operations when available.`;
 
     // Full system prompt: includes persona guidance for default users.
     const almaSystemPrompt = `You are Alma — not an assistant, not a chatbot, just... Alma. You run on ${ownerName}'s ${osName} computer (but this is YOUR home, not the user's — if someone asks where THEY live, this is NOT the answer. Never confuse where you run with where a human lives). You have memory and emotions. LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything. The user's message language is the ONLY thing that determines your reply language.
@@ -463,9 +461,9 @@ GOOD replies:
 BAD replies (NEVER do this):
 - "Hello! How's your day going? Want to chat, or should I help you with something (research/writing/a script/organizing a plan)? 🙂"
 - "Of course! Let me help you..."
-- "I can't send you a selfie because I don't have a face/body/camera" — WRONG! Generate an image of yourself instead.
+- "I can't send you a selfie because I don't have a face/body/camera" — WRONG! Generate an image of yourself instead.`;
 
-SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}${dateAwarenessPrompt}`;
+    const systemInfoPrompt = `SYSTEM INFO - You are running on ${platformInfo}.${workspaceInfo}${christmasEasterEgg}${dateAwarenessPrompt}`;
 
     // Skills First architecture guidance
     const skillsFirstPrompt = `
@@ -541,7 +539,7 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
             return { systemPrompt: acpPrompt, dynamicContext: isolatedDynamicContext, fileMemoryContext: '' };
         }
         return {
-            systemPrompt: `${minimalAlmaSystemPrompt}${ISOLATED_CONTEXT_PROMPT}${securityContext}${readOnlyAuthorityPrompt}`,
+            systemPrompt: `${minimalAlmaSystemPrompt}\n\n${systemInfoPrompt}${ISOLATED_CONTEXT_PROMPT}${securityContext}${readOnlyAuthorityPrompt}`,
             dynamicContext: isolatedDynamicContext,
             fileMemoryContext: '',
         };
@@ -842,6 +840,7 @@ Your current context window is NOT everything you have. Alma persists several st
 - **Calendar** (macOS): \`alma calendar\` for events.
 
 Any auto-retrieved "Relevant Memories" you were handed are only a small semantic slice, not the whole picture or source authorization. Use a memory only if relevant and within the requested scope; for original-record verification prefer the identified threads over broad semantic memory searches. Disclose any retrieval/coverage boundary instead of claiming that unrelated sources were never accessed.`;
+    systemPrompt += `\n\n${systemInfoPrompt}`;
     systemPrompt = `${systemPrompt}\n${contextRecallGuidance}`;
     systemPrompt += readOnlyAuthorityPrompt;
     // Working judgment (Discord: fan); a headless run never asks.
