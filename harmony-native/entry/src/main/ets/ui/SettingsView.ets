@@ -162,6 +162,47 @@ export struct SettingsView {
     }
   }
 
+  private notificationLabel(): string {
+    if (this.tick < 0) {
+      return '';
+    }
+    const v = this.app.notificationsEnabled;
+    if (v === true) {
+      return 'On';
+    }
+    if (v === false) {
+      return 'Off';
+    }
+    return 'Checking…';
+  }
+
+  private notificationActionLabel(): string {
+    if (this.tick < 0) {
+      return '';
+    }
+    if (this.app.notificationsEnabled === true) {
+      return 'Manage';
+    }
+    if (this.app.notificationsEnabled === false && this.app.notificationsAsked()) {
+      return 'Open Settings';
+    }
+    return 'Enable';
+  }
+
+  private configureNotifications(): void {
+    if (this.tick < 0) {
+      return;
+    }
+    if (this.app.notificationsEnabled === true ||
+      (this.app.notificationsEnabled === false && this.app.notificationsAsked())) {
+      this.app.openNotificationSettings().catch((e: Error) => {
+      });
+    } else {
+      this.app.requestNotifications().catch((e: Error) => {
+      });
+    }
+  }
+
   private confirmForget(p: Pairing): void {
     const id = p.id;
     const name = p.title();
@@ -327,6 +368,61 @@ export struct SettingsView {
             .width('100%')
             Text('System follows the phone’s light or dark appearance.')
               .fontSize(11)
+              .fontColor(this.p().mutedForeground)
+              .width('100%')
+              .margin({ top: 8 })
+          }
+          .width('100%')
+          .padding(14)
+          .backgroundColor(this.p().card)
+          .borderRadius(14)
+          .border({ width: 1, color: this.p().border })
+          .alignItems(HorizontalAlign.Start)
+
+          Column() {
+            Text('Notifications')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.p().mutedForeground)
+              .width('100%')
+              .margin({ bottom: 8 })
+            Row() {
+              Column() {
+                Text('Reply notifications')
+                  .fontSize(14)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.p().foreground)
+                  .width('100%')
+                Text('Alert when a reply finishes while you’re looking at another chat or away from the app.')
+                  .fontSize(11)
+                  .lineHeight(16)
+                  .fontColor(this.p().mutedForeground)
+                  .width('100%')
+                  .margin({ top: 3 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
+              Text(this.notificationLabel())
+                .fontSize(12)
+                .fontColor(this.app.notificationsEnabled === true ? this.p().statusDone : this.p().mutedForeground)
+                .margin({ left: 10 })
+            }
+            .width('100%')
+            .alignItems(VerticalAlign.Top)
+            Button(this.notificationActionLabel())
+              .width('100%')
+              .height(38)
+              .fontSize(13)
+              .fontColor(this.p().foreground)
+              .backgroundColor(this.p().secondary)
+              .borderRadius(12)
+              .margin({ top: 10 })
+              .onClick(() => {
+                this.configureNotifications();
+              })
+            Text('Alerts are local to this phone while Alma is running in the background. Notifications when the app is fully closed need the Mac to push through a relay, which isn’t available yet.')
+              .fontSize(11)
+              .lineHeight(16)
               .fontColor(this.p().mutedForeground)
               .width('100%')
               .margin({ top: 8 })

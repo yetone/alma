@@ -308,7 +308,7 @@ export class ThreadSocket {
     if (r.model !== null) {
       data.set('model', J.vStr(r.model));
     }
-    if (r.text !== null) {
+    if (r.text !== null || r.files.length > 0) {
       const parts: J[] = [];
       for (const f of r.files) {
         const fp = new Map<string, J>();
@@ -318,10 +318,12 @@ export class ThreadSocket {
         fp.set('filename', J.vStr(f.filename));
         parts.push(J.vObj(fp));
       }
-      const tp = new Map<string, J>();
-      tp.set('type', J.vStr('text'));
-      tp.set('text', J.vStr(r.text));
-      parts.push(J.vObj(tp));
+      if (r.text !== null) {
+        const tp = new Map<string, J>();
+        tp.set('type', J.vStr('text'));
+        tp.set('text', J.vStr(r.text));
+        parts.push(J.vObj(tp));
+      }
       const um = new Map<string, J>();
       um.set('role', J.vStr('user'));
       um.set('parts', J.vArr(parts));

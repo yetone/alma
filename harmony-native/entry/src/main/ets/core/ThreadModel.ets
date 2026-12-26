@@ -1,4 +1,4 @@
-import { randomUuid } from './Bytes';
+import { randomUuid, sleep } from './Bytes';
 import { AlmaAPI, ContextUsage, TurnMark } from './AlmaAPI';
 import { DeltaAccumulator, GapResync, MessageDelta, MissedTurn } from './DeltaAccumulator';
 import { APIError, RelayError, errorMessage } from './Errors';
@@ -17,6 +17,7 @@ import {
 import { ThreadLedger } from './ThreadLedger';
 import { SendOutbox, SendSettle, SendSettleDecision, StreamPacer, RetryStatus, RetryParseResult } from './Support';
 import { GenerateRequest, ThreadEvent, ThreadSocket } from './ThreadSocket';
+import { VoiceNoteFiles } from './VoiceNotes';
 
 export interface ThreadHost {
   notify(): void;
@@ -123,6 +124,7 @@ export class ThreadModel {
   static readonly stopReconcileMs: number = 4000;
   static readonly streamStallMs: number = 25000;
   static readonly maxAutoResends: number = 2;
+  static readonly uploadRetryDelays: number[] = [500, 2000];
   static readonly structuralDeltaTypes: Set<string> = new Set<string>(
     ['part_add', 'part_update', 'text_done', 'tool_output_set', 'metadata_update']);
 
@@ -733,7 +735,7 @@ export class ThreadModel {
     this.sendsInFlight++;
     const replacing = this.editing !== null ? this.editing.id : null;
     const editReply = this.editing !== null ? this.editing.replyTo : null;
-    const voiceNote = replacing === null ? voice : null;
+    let voiceNote: VoiceNote | null = replacing === null ? voice : null;
     const reply = replacing === null ? replyTo : (replyTo !== null ? replyTo : editReply);
     this.editing = null;
     let optimisticId: string | null = null;
@@ -776,6 +778,36 @@ export class ThreadModel {
       fail(this.lastError !== null ? this.lastError : "Couldn't create the chat");
       this.sendsInFlight = Math.max(0, this.sendsInFlight - 1);
       return;
+    }
+    if (voiceNote !== null && voiceNote.localFile() !== null) {
+      try {
+        voiceNote = await this.uploadVoice(voiceNote);
+      } catch (e) {
+        if (e instanceof APIError && e.status === 404) {
+          if (text.trim().length === 0 && files.length === 0) {
+            if (optimisticId !== null) {
+              this.removeMessage(optimisticId);
+              SendOutbox.remove(this.threadId, optimisticId, this.mac);
+            }
+            if (!steer) {
+              this.setGenerating(false);
+            }
+            this.lastError = "This computer doesn't support voice messages.";
+            this.notify();
+            this.sendsInFlight = Math.max(0, this.sendsInFlight - 1);
+            return;
+          }
+          voiceNote = null;
+          if (optimisticId !== null && this.hasMessage(optimisticId)) {
+            const opt = ChatMessage.optimistic(optimisticId, this.threadId, text, files, reply, null);
+            this.ledger.merge(opt, this.messages);
+          }
+        } else {
+          fail("Couldn't send the voice message to your computer: " + errorMessage(e));
+          this.sendsInFlight = Math.max(0, this.sendsInFlight - 1);
+          return;
+        }
+      }
     }
     const sent = files.slice();
     if (optimisticId !== null) {
@@ -842,6 +874,56 @@ export class ThreadModel {
     this.cancelAckWatch(optimisticId);
   }
 
+  private hasMessage(id: string): boolean {
+    for (const m of this.messages) {
+      if (m.id === id) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static isTunnelDrop(e: Object | null | undefined): boolean {
+    if (e instanceof RelayError) {
+      return e.kind === 'notConnected' || e.kind === 'timeout' || e.kind === 'closed' || e.kind === 'unsent';
+    }
+    if (e instanceof APIError) {
+      return false;
+    }
+    return true;
+  }
+
+  private async uploadVoice(v: VoiceNote): Promise<VoiceNote> {
+    const api = this.api();
+    if (api === null) {
+      throw RelayError.notConnected();
+    }
+    const path = v.localFile();
+    const data = path === null ? null : VoiceNoteFiles.read(path);
+    if (path === null || data === null || data.length === 0) {
+      throw new APIError(0, 'The recording is gone');
+    }
+    let attempt = 0;
+    while (true) {
+      try {
+        const up = await api.uploadVoiceNote(data, v.mediaType);
+        VoiceNoteFiles.seed(up.url, up.mediaType, path);
+        return new VoiceNote(up.url, up.mediaType, v.durationMs, v.waveform);
+      } catch (e) {
+        if (attempt < ThreadModel.uploadRetryDelays.length && ThreadModel.isTunnelDrop(e)) {
+          await sleep(ThreadModel.uploadRetryDelays[attempt]);
+          attempt++;
+        } else if (e instanceof APIError) {
+          throw new APIError(e.status, e.message);
+        } else if (e instanceof RelayError) {
+          throw new RelayError(e.kind, e.message);
+        } else {
+          throw new Error(errorMessage(e));
+        }
+      }
+    }
+  }
+
   private cancelAckWatch(optimisticId: string): void {
     const timer = this.ackWatches.get(optimisticId);
     if (timer !== undefined) {
@@ -886,9 +968,14 @@ export class ThreadModel {
       if (found) {
         continue;
       }
-      const opt = ChatMessage.optimistic(e.id, this.threadId, e.text, [], null, e.voice);
+      const voice = VoiceNoteFiles.resolveLocal(e.voice);
+      if (e.voice !== null && voice === null && e.text.trim().length === 0) {
+        SendOutbox.remove(this.threadId, e.id, this.mac);
+        continue;
+      }
+      const opt = ChatMessage.optimistic(e.id, this.threadId, e.text, [], null, voice);
       this.ledger.merge(opt, this.messages);
-      this.pendingSend = new PendingSend(e.id, e.text, [], ThreadModel.maxAutoResends, null, e.voice);
+      this.pendingSend = new PendingSend(e.id, e.text, [], ThreadModel.maxAutoResends, null, voice);
       this.lastError = "Your message didn't reach your computer.";
     }
   }

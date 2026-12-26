@@ -95,7 +95,7 @@ export class SendOutbox {
   }
 
   static put(threadId: string, id: string, text: string, voice: VoiceNote | null, mac: string | null): void {
-    if (text.trim().length === 0) {
+    if (text.trim().length === 0 && voice === null) {
       return;
     }
     const all = SendOutbox.load(mac);

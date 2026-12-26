@@ -62,8 +62,10 @@ class PrefsKV extends KV {
 
 export class Store {
   static kv: KV = new MemoryKV();
+  static context: common.UIAbilityContext | null = null;
 
   static init(context: common.UIAbilityContext): void {
+    Store.context = context;
     try {
       const opts: preferences.Options = { name: 'alma' };
       const prefs = preferences.getPreferencesSync(context, opts);
@@ -71,5 +73,21 @@ export class Store {
     } catch (e) {
       Store.kv = new MemoryKV();
     }
+  }
+
+  static cacheDir(): string {
+    const ctx = Store.context;
+    if (ctx === null) {
+      return '';
+    }
+    return ctx.cacheDir;
+  }
+
+  static filesDir(): string {
+    const ctx = Store.context;
+    if (ctx === null) {
+      return '';
+    }
+    return ctx.filesDir;
   }
 }

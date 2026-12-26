@@ -15,6 +15,10 @@
     {
       "name": "camera_reason",
       "value": "Scan the pairing QR code shown on your Mac"
+    },
+    {
+      "name": "microphone_reason",
+      "value": "Record voice messages to send in chat"
     }
   ]
 }

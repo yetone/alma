@@ -1,5 +1,8 @@
-import { utf8Encode, hexEncode } from './Bytes';
+import { http } from '@kit.NetworkKit';
+import { util } from '@kit.ArkTS';
+import { copyBytes, utf8Encode, hexEncode } from './Bytes';
 import { Backend, HTTPResponse } from './Backend';
+import { DiskCache } from './DiskCache';
 import { APIError } from './Errors';
 import { J } from './Json';
 import {
@@ -8,6 +11,7 @@ import {
   ModelInfo,
   ThreadLabel,
   ThreadListing,
+  VoiceNote,
   Workspace
 } from './Models';
 import { MacIdentity } from './Pairing';
@@ -237,18 +241,308 @@ export class TurnMark {
   }
 }
 
+export class UploadedImage {
+  url: string = '';
+  filePath: string | null = null;
+
+  constructor(url: string, filePath: string | null) {
+    this.url = url;
+    this.filePath = filePath;
+  }
+}
+
+export class UploadedVoice {
+  url: string = '';
+  mediaType: string = 'audio/mp4';
+
+  constructor(url: string, mediaType: string) {
+    this.url = url;
+    this.mediaType = mediaType;
+  }
+}
+
+function decodePercent(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch (e) {
+    return s;
+  }
+}
+
+function hasDrivePrefix(s: string): boolean {
+  if (s.length < 3) {
+    return false;
+  }
+  const b0 = s.charCodeAt(0);
+  const b1 = s.charCodeAt(1);
+  const b2 = s.charCodeAt(2);
+  const isAlpha = (b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122);
+  return isAlpha && b1 === 58 && (b2 === 47 || b2 === 92);
+}
+
 export class AlmaAPI {
   static readonly threadListPath: string = '/api/threads?fields=list&delta=1';
 
   backend: Backend;
+  scope: string;
+  disk: DiskCache | null;
   private threadList: ThreadListing | null = null;
   private settingsEtag: string | null = null;
   private settingsValue: AppSettings | null = null;
   private modelsEtag: string | null = null;
   private modelsValue: ModelInfo[] | null = null;
 
-  constructor(backend: Backend) {
+  constructor(backend: Backend, scope: string = '', disk: DiskCache | null = null) {
     this.backend = backend;
+    this.scope = scope;
+    this.disk = scope.length > 0 ? (disk === null ? DiskCache.shared() : disk) : null;
+  }
+
+  async cachedBody(path: string, version: string | null): Promise<Uint8Array> {
+    const disk = this.disk;
+    if (version === null || disk === null || this.scope.length === 0) {
+      return this.check(await this.backend.get(path)).body;
+    }
+    const key = DiskCache.key(this.scope, path, version);
+    const hit = disk.data(key);
+    if (hit !== null) {
+      return hit;
+    }
+    const body = this.check(await this.backend.get(path)).body;
+    disk.store(body, key);
+    return body;
+  }
+
+  static isImmutable(path: string): boolean {
+    return (path.startsWith('/api/gallery/cache/') || path.startsWith('/api/herdr/image/') ||
+      path.startsWith('/api/bots/pictures/')) && path.indexOf('?') < 0;
+  }
+
+  static backendImagePath(src: string): string | null {
+    const file = AlmaAPI.macFilePath(src);
+    if (file !== null) {
+      return '/api/files-abs-binary?path=' + encodeQueryComponent(file);
+    }
+    const local = AlmaAPI.localPath(src);
+    if (local !== null) {
+      return local;
+    }
+    if (src.startsWith('/') && !src.startsWith('//')) {
+      return src;
+    }
+    return null;
+  }
+
+  static voiceBackendPath(url: string): string | null {
+    if (VoiceNote.localPath(url) !== null) {
+      return null;
+    }
+    const local = AlmaAPI.localPath(url);
+    if (local !== null && local.startsWith('/api/')) {
+      return local;
+    }
+    if (url.startsWith('/api/')) {
+      return url;
+    }
+    return null;
+  }
+
+  static macFilePath(src: string): string | null {
+    const lower = src.toLowerCase();
+    if (lower.startsWith('file:')) {
+      let rest = src.substring(5);
+      let host = '';
+      let path = '';
+      if (rest.startsWith('//')) {
+        rest = rest.substring(2);
+        const slash = rest.indexOf('/');
+        if (slash >= 0) {
+          host = decodePercent(rest.substring(0, slash));
+          path = decodePercent(rest.substring(slash));
+        } else {
+          host = decodePercent(rest);
+        }
+      } else {
+        path = decodePercent(rest);
+      }
+      if (path.length === 0) {
+        return null;
+      }
+      if (path.startsWith('/') && hasDrivePrefix(path.substring(1))) {
+        path = path.substring(1);
+      }
+      if (host.length > 0 && host.toLowerCase() !== 'localhost') {
+        return '//' + host + path;
+      }
+      return path;
+    }
+    if (src.startsWith('//')) {
+      return null;
+    }
+    if (src.startsWith('/api/') || src.startsWith('/ws/')) {
+      return null;
+    }
+    if (src.startsWith('/')) {
+      return decodePercent(src);
+    }
+    const decoded = decodePercent(src);
+    if (hasDrivePrefix(decoded)) {
+      return decoded;
+    }
+    return null;
+  }
+
+  static localPath(url: string): string | null {
+    const lower = url.toLowerCase();
+    let rest = '';
+    if (lower.startsWith('http://')) {
+      rest = url.substring(7);
+    } else if (lower.startsWith('https://')) {
+      rest = url.substring(8);
+    } else {
+      return null;
+    }
+    const hash = rest.indexOf('#');
+    if (hash >= 0) {
+      rest = rest.substring(0, hash);
+    }
+    const slash = rest.indexOf('/');
+    const qm = rest.indexOf('?');
+    let authEnd = rest.length;
+    if (slash >= 0 && slash < authEnd) {
+      authEnd = slash;
+    }
+    if (qm >= 0 && qm < authEnd) {
+      authEnd = qm;
+    }
+    let hostPort = rest.substring(0, authEnd).toLowerCase();
+    const at = hostPort.lastIndexOf('@');
+    if (at >= 0) {
+      hostPort = hostPort.substring(at + 1);
+    }
+    let host = hostPort;
+    if (host.startsWith('[')) {
+      const close = host.indexOf(']');
+      host = close >= 0 ? host.substring(0, close + 1) : host;
+    } else {
+      const colon = host.lastIndexOf(':');
+      if (colon >= 0) {
+        host = host.substring(0, colon);
+      }
+    }
+    if (host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]' && host !== '::1') {
+      return null;
+    }
+    const tail = rest.substring(authEnd);
+    return tail.length === 0 ? '/' : tail;
+  }
+
+  private static async remoteBytes(url: string): Promise<Uint8Array> {
+    const lower = url.toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      throw new APIError(0, 'Bad URL');
+    }
+    const options: http.HttpRequestOptions = {
+      method: http.RequestMethod.GET,
+      expectDataType: http.HttpDataType.ARRAY_BUFFER,
+      connectTimeout: 15000,
+      readTimeout: 30000,
+      usingCache: false
+    };
+    const req = http.createHttp();
+    try {
+      const resp: http.HttpResponse = await req.request(url, options);
+      const status = Number(resp.responseCode);
+      if (status < 200 || status >= 300) {
+        throw new APIError(status, 'HTTP ' + String(status));
+      }
+      const result = resp.result;
+      if (result instanceof ArrayBuffer) {
+        return copyBytes(new Uint8Array(result));
+      }
+      if (typeof result === 'string') {
+        return utf8Encode(result);
+      }
+      return new Uint8Array(0);
+    } catch (e) {
+      if (e instanceof APIError) {
+        throw e;
+      }
+      throw new APIError(0, 'Image download failed');
+    } finally {
+      req.destroy();
+    }
+  }
+
+  async uploadImage(data: Uint8Array, mediaType: string): Promise<UploadedImage> {
+    const h = new Map<string, string>();
+    h.set('content-type', mediaType);
+    const r = this.check(await this.backend.request('POST', '/api/attachments/image', h, data));
+    const j = r.json();
+    const url = j === null ? null : j.str('url');
+    if (j === null || url === null || url.length === 0) {
+      throw new APIError(r.status, 'Bad upload reply');
+    }
+    return new UploadedImage(url, j.str('filePath'));
+  }
+
+  async uploadVoiceNote(data: Uint8Array, mediaType: string = 'audio/mp4'): Promise<UploadedVoice> {
+    const h = new Map<string, string>();
+    h.set('content-type', mediaType);
+    h.set('x-alma-filename', 'voice.' + VoiceNote.fileExtension(mediaType));
+    const r = this.check(await this.backend.request('POST', '/api/voice-notes', h, data));
+    const j = r.json();
+    const rawUrl = j === null ? null : j.str('url');
+    const url = rawUrl === null ? '' : rawUrl.trim();
+    if (j === null || url.length === 0) {
+      throw new APIError(r.status, 'Bad upload reply');
+    }
+    const rawType = j.str('mediaType');
+    const type = rawType === null || rawType.trim().length === 0 ? mediaType : rawType.trim();
+    return new UploadedVoice(url, type);
+  }
+
+  async voiceNoteData(url: string): Promise<Uint8Array> {
+    const path = AlmaAPI.voiceBackendPath(url);
+    if (path !== null) {
+      return this.check(await this.backend.get(path)).body;
+    }
+    const lower = url.toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      throw new APIError(0, 'Bad URL');
+    }
+    return await AlmaAPI.remoteBytes(url);
+  }
+
+  forgetImage(url: string): void {
+    const disk = this.disk;
+    if (disk === null || this.scope.length === 0) {
+      return;
+    }
+    const path = AlmaAPI.backendImagePath(url);
+    if (path === null || !AlmaAPI.isImmutable(path)) {
+      return;
+    }
+    disk.remove(DiskCache.key(this.scope, path, ''));
+  }
+
+  async imageBytes(url: string): Promise<Uint8Array> {
+    if (url.startsWith('data:')) {
+      const comma = url.indexOf(',');
+      if (comma < 0) {
+        throw new APIError(0, 'Bad data URL');
+      }
+      try {
+        return new util.Base64Helper().decodeSync(url.substring(comma + 1));
+      } catch (e) {
+        throw new APIError(0, 'Bad data URL');
+      }
+    }
+    const path = AlmaAPI.backendImagePath(url);
+    if (path !== null) {
+      return await this.cachedBody(path, AlmaAPI.isImmutable(path) ? '' : null);
+    }
+    return await AlmaAPI.remoteBytes(url);
   }
 
   check(r: HTTPResponse): HTTPResponse {

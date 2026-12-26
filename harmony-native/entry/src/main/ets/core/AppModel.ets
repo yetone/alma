@@ -6,9 +6,12 @@ import { BackendIdentity, DeviceIdentity, MacIdentity, Pairing, PairingLink, Pai
 import { Store } from './Store';
 import { MacScope, SendOutbox } from './Support';
 import { AlmaAPI, AppSettings, ContextUsage } from './AlmaAPI';
-import { ChatThread, ModelInfo, ThreadLabel, Workspace } from './Models';
+import { ChatMessage, ChatThread, MessageRole, ModelInfo, ThreadLabel, Workspace, collapseWhitespace } from './Models';
+import { LocalNotify } from './LocalNotify';
 import { ThreadEvent, ThreadSocket } from './ThreadSocket';
 import { ThreadHost, ThreadModel } from './ThreadModel';
+import { VoiceNotePlayer } from './VoicePlayer';
+import { VoiceRecorder } from './VoiceRecorder';
 
 export class ConnectionStatus {
   kind: string = 'unpaired';
@@ -78,6 +81,11 @@ export class AppModel implements ThreadHost {
   themeMode: string = 'system';
   deletedTick: number = 0;
   tick: number = 0;
+  connectionEpoch: number = 0;
+  lightboxUrl: string | null = null;
+  foreground: boolean = true;
+  notificationsEnabled: boolean | null = null;
+  private pendingThreadId: string | null = null;
 
   private threadModels: Map<string, ThreadModel> = new Map<string, ThreadModel>();
   private listeners: Map<string, () => void> = new Map<string, () => void>();
@@ -207,6 +215,22 @@ export class AppModel implements ThreadHost {
     return this.pair(url);
   }
 
+  openLightbox(url: string): void {
+    if (url.length === 0) {
+      return;
+    }
+    this.lightboxUrl = url;
+    this.notify();
+  }
+
+  closeLightbox(): void {
+    if (this.lightboxUrl === null) {
+      return;
+    }
+    this.lightboxUrl = null;
+    this.notify();
+  }
+
   pair(rawLink: string): boolean {
     const link = PairingLink.parse(rawLink);
     if (link === null) {
@@ -305,6 +329,7 @@ export class AppModel implements ThreadHost {
     this.workspaces = [];
     this.threadLabels = [];
     this.threadsLoaded = false;
+    this.pendingThreadId = null;
     this.models = [];
     this.settings = new AppSettings(null);
     this.settingsFresh = false;
@@ -440,7 +465,7 @@ export class AppModel implements ThreadHost {
       : new DirectBackend(p.link.target, identity);
     const s = new ThreadSocket(b);
     this.backend = b;
-    this.api = new AlmaAPI(b);
+    this.api = new AlmaAPI(b, pairingId);
     this.socket = s;
     this.status = new ConnectionStatus('connecting', '');
     this.cancelOfflineTimer();
@@ -474,6 +499,7 @@ export class AppModel implements ThreadHost {
       this.workspaces = workspaces;
       this.threadLabels = labels;
       this.threadsLoaded = true;
+      this.lookupPendingThread(true);
       if (this.selectedModel === null || !AppModel.hasModel(models, this.selectedModel)) {
         let pick: string | null = null;
         if (settings.defaultModel !== null && AppModel.hasModel(models, settings.defaultModel)) {
@@ -485,12 +511,16 @@ export class AppModel implements ThreadHost {
         this.saveMacPref(pick, 'composer.model');
       }
       this.status = new ConnectionStatus('online', '');
+      this.connectionEpoch++;
       this.bootstrapRetryDelay = 2;
       this.cancelBootstrapRetry();
       this.cancelOfflineTimer();
       this.learnMacName(api);
       this.refreshContextUsage();
       this.notify();
+      this.refreshNotificationStatus().catch((e: Error) => {
+      });
+      this.askForNotificationsOnce();
     } catch (e) {
       if (this.api !== api || this.backend !== backend) {
         return;
@@ -505,6 +535,7 @@ export class AppModel implements ThreadHost {
       if (socketUp) {
         if (this.status.kind !== 'online') {
           this.status = new ConnectionStatus('online', '');
+          this.connectionEpoch++;
         }
         this.scheduleBootstrapRetry(api, backend);
       } else if (this.status.kind === 'online') {
@@ -781,7 +812,36 @@ export class AppModel implements ThreadHost {
   openThreadNow(id: string): void {
     this.openThreadId = id;
     this.openThreadModel(id);
+    LocalNotify.cancel(id).catch((e: Error) => {
+    });
     this.notify();
+  }
+
+  openThreadFromNotification(id: string): void {
+    if (id.length === 0) {
+      return;
+    }
+    this.pendingThreadId = id;
+    this.settingsOpen = false;
+    this.lookupPendingThread(false);
+    this.notify();
+  }
+
+  private lookupPendingThread(fullList: boolean): boolean {
+    const id = this.pendingThreadId;
+    if (id === null) {
+      return false;
+    }
+    if (this.threadModels.get(id) !== undefined || this.threadSummaryNow(id) !== null) {
+      this.pendingThreadId = null;
+      this.openThread(id);
+      return true;
+    }
+    if (fullList) {
+      this.pendingThreadId = null;
+      this.generalNotice = 'That chat isn’t available anymore.';
+    }
+    return false;
   }
 
   // MARK: Threads registry
@@ -830,10 +890,13 @@ export class AppModel implements ThreadHost {
   openThread(id: string): ThreadModel | null {
     this.settingsOpen = false;
     this.openThreadId = id;
+    this.pendingThreadId = null;
     const m = this.openThreadModel(id);
     if (m !== null && m.needsLoad()) {
       m.load();
     }
+    LocalNotify.cancel(id).catch((e: Error) => {
+    });
     this.notify();
     return m;
   }
@@ -985,6 +1048,7 @@ export class AppModel implements ThreadHost {
     }
     if (fetched !== null && this.threadsFetchSeq === tSeq) {
       this.threads = AppModel.listed(fetched);
+      this.lookupPendingThread(true);
     }
     const ws = await wsP;
     if (this.api === api && this.workspacesFetchSeq === wSeq) {
@@ -1369,6 +1433,148 @@ export class AppModel implements ThreadHost {
     }
   }
 
+  setForeground(on: boolean): void {
+    this.foreground = on;
+    if (!on) {
+      VoiceRecorder.shared().cancel();
+      VoiceNotePlayer.shared().stop();
+    }
+  }
+
+  // MARK: Notifications
+
+  notificationsAsked(): boolean {
+    return LocalNotify.wasAsked();
+  }
+
+  async refreshNotificationStatus(): Promise<void> {
+    const on = await LocalNotify.enabled();
+    if (this.notificationsEnabled !== on) {
+      this.notificationsEnabled = on;
+      this.notify();
+    }
+  }
+
+  async requestNotifications(): Promise<void> {
+    LocalNotify.markAsked();
+    const on = await LocalNotify.requestPermission();
+    this.notificationsEnabled = on;
+    this.notify();
+  }
+
+  async openNotificationSettings(): Promise<void> {
+    await LocalNotify.openSettings();
+  }
+
+  private askForNotificationsOnce(): void {
+    if (LocalNotify.wasAsked()) {
+      return;
+    }
+    LocalNotify.markAsked();
+    setTimeout(() => {
+      if (!this.status.isOnline()) {
+        return;
+      }
+      this.requestNotifications().catch((e: Error) => {
+      });
+    }, 1200);
+  }
+
+  private threadTitleFor(id: string): string {
+    const t = this.threadSummaryNow(id);
+    if (t !== null) {
+      return t.displayTitle();
+    }
+    return 'Alma';
+  }
+
+  private static plainPreview(markdown: string): string {
+    let s = markdown.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    s = s.replace(/```[^\n]*\n?/g, ' ');
+    s = s.replace(/~~~[^\n]*\n?/g, ' ');
+    s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+    s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    s = s.replace(/<((?:https?:\/\/|mailto:)[^>]+)>/g, '$1');
+    s = s.replace(/`([^`]*)`/g, '$1');
+    s = s.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '');
+    s = s.replace(/^[ \t]{0,3}>[ \t]?/gm, '');
+    s = s.replace(/^[ \t]*([-*+]|\d+[.)])[ \t]+/gm, '');
+    s = s.replace(/^[ \t]*(?:[-*_][ \t]*){3,}$/gm, ' ');
+    s = s.replace(/\|/g, ' ');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '$1');
+    s = s.replace(/__([^_]+)__/g, '$1');
+    s = s.replace(/\*([^*\n]+)\*/g, '$1');
+    s = s.replace(/_([^_\n]+)_/g, '$1');
+    s = s.replace(/~~([^~]+)~~/g, '$1');
+    return collapseWhitespace(s);
+  }
+
+  private static previewFromMessages(messages: ChatMessage[]): string {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i];
+      if (msg.role === MessageRole.ASSISTANT) {
+        const text = AppModel.plainPreview(msg.plainText());
+        if (text.length > 0) {
+          return text.length > 170 ? text.substring(0, 169) + '…' : text;
+        }
+      }
+    }
+    return '';
+  }
+
+  private previewFromLoaded(id: string): string {
+    const m = this.threadModels.get(id);
+    if (m === undefined) {
+      return '';
+    }
+    return AppModel.previewFromMessages(m.messages);
+  }
+
+  private announceGenerationEnd(threadId: string, errorText: string | null): void {
+    if (this.foreground && this.openThreadId === threadId) {
+      return;
+    }
+    if (errorText !== null) {
+      const text = errorText.length > 150 ? errorText.substring(0, 149) + '…' : errorText;
+      LocalNotify.publishReply(threadId, this.threadTitleFor(threadId), 'Couldn’t finish: ' + text, true)
+        .catch((e: Error) => {
+        });
+      return;
+    }
+    const known = this.previewFromLoaded(threadId);
+    if (known.length > 0) {
+      LocalNotify.publishReply(threadId, this.threadTitleFor(threadId), known, false).catch((e: Error) => {
+      });
+      return;
+    }
+    const api = this.api;
+    const title = this.threadTitleFor(threadId);
+    if (api === null) {
+      LocalNotify.publishReply(threadId, title, 'Reply ready', false).catch((e: Error) => {
+      });
+      return;
+    }
+    api.threadPage(threadId, 6).then((page) => {
+      if (this.api !== api) {
+        return;
+      }
+      if (this.foreground && this.openThreadId === threadId) {
+        return;
+      }
+      let body = AppModel.previewFromMessages(page.messages);
+      if (body.length === 0) {
+        body = 'Reply ready';
+      }
+      const latestTitle = this.threadTitleFor(threadId);
+      LocalNotify.publishReply(threadId, latestTitle !== 'Alma' ? latestTitle : title, body, false)
+        .catch((e: Error) => {
+        });
+    }).catch((e: Error) => {
+      LocalNotify.publishReply(threadId, title, 'Reply ready', false).catch((err: Error) => {
+      });
+    });
+  }
+
   private handle(e: ThreadEvent): void {
     try {
       this.dispatch(e);
@@ -1383,6 +1589,7 @@ export class AppModel implements ThreadHost {
     if (type === 'sync_connected') {
       this.cancelOfflineTimer();
       this.status = new ConnectionStatus('online', '');
+      this.connectionEpoch++;
       if (this.threadsLoaded) {
         this.refreshThreads().catch((err: Error) => {
         });
@@ -1426,6 +1633,8 @@ export class AppModel implements ThreadHost {
         if (on) {
           this.generatingIds.add(id);
           this.generatingSeenAt.set(id, Date.now());
+          LocalNotify.cancel(id).catch((e: Error) => {
+          });
         } else {
           if (was) {
             this.generatingIds.delete(id);
@@ -1458,6 +1667,12 @@ export class AppModel implements ThreadHost {
       const tid = e.threadId();
       if (tid !== null) {
         this.bumpThreadActivity(tid, e.timestamp, false);
+        this.announceGenerationEnd(tid, null);
+      }
+    } else if (type === 'generation_error') {
+      const tid = e.threadId();
+      if (tid !== null) {
+        this.announceGenerationEnd(tid, e.data.str('error') ?? 'Generation failed');
       }
     } else if (type === 'settings_changed') {
       this.refreshSettings().catch((err: Error) => {

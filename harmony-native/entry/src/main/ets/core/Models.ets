@@ -522,11 +522,95 @@ export class MessageReaction {
   }
 }
 
+export class VoiceWaveform {
+  static readonly maxPoints: number = 64;
+
+  static level(rms: number): number {
+    if (!Number.isFinite(rms)) {
+      return 0;
+    }
+    const db = 20 * Math.log10(Math.max(rms, 0.000001));
+    const v = (db + 45) / 35;
+    return Math.max(0, Math.min(1, v));
+  }
+
+  static clipped(levels: number[]): number[] {
+    const out: number[] = [];
+    for (const n of levels) {
+      if (!Number.isFinite(n)) {
+        continue;
+      }
+      out.push(Math.max(0, Math.min(1, n)));
+    }
+    return out;
+  }
+
+  static downsample(levels: number[], count: number = VoiceWaveform.maxPoints): number[] {
+    const clean = VoiceWaveform.clipped(levels);
+    if (clean.length === 0 || count <= 0) {
+      return [];
+    }
+    if (clean.length <= count) {
+      return clean;
+    }
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const start = Math.floor(i * clean.length / count);
+      const end = Math.min(clean.length, Math.max(start + 1, Math.floor((i + 1) * clean.length / count)));
+      let peak = 0;
+      for (let j = start; j < end; j++) {
+        if (clean[j] > peak) {
+          peak = clean[j];
+        }
+      }
+      out.push(peak);
+    }
+    return out;
+  }
+
+  static bars(waveform: number[], count: number): number[] {
+    if (count <= 0) {
+      return [];
+    }
+    const clean = VoiceWaveform.clipped(waveform);
+    if (clean.length === 0) {
+      const zeros: number[] = [];
+      for (let i = 0; i < count; i++) {
+        zeros.push(0);
+      }
+      return zeros;
+    }
+    if (clean.length === count) {
+      return clean;
+    }
+    if (clean.length > count) {
+      return VoiceWaveform.downsample(clean, count);
+    }
+    const out: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const pos = count === 1 ? 0 : i * (clean.length - 1) / (count - 1);
+      const low = Math.floor(pos);
+      const high = Math.min(clean.length - 1, low + 1);
+      const frac = pos - low;
+      const v = clean[low] * (1 - frac) + clean[high] * frac;
+      out.push(Math.max(0, Math.min(1, v)));
+    }
+    return out;
+  }
+}
+
 export class VoiceNote {
   url: string = '';
   mediaType: string = 'audio/mp4';
   durationMs: number = 0;
   waveform: number[] = [];
+
+  constructor(url: string = '', mediaType: string = 'audio/mp4', durationMs: number = 0, waveform: number[] = []) {
+    this.url = url;
+    this.mediaType = mediaType.trim().length > 0 ? mediaType.trim() : 'audio/mp4';
+    this.durationMs = Number.isFinite(durationMs) ? Math.max(0, Math.round(durationMs)) : 0;
+    this.waveform = VoiceWaveform.downsample(waveform, VoiceWaveform.maxPoints);
+  }
 
   static parse(json: J | null): VoiceNote | null {
     if (json === null || !json.isObj()) {
@@ -540,21 +624,19 @@ export class VoiceNote {
     if (url.length === 0) {
       return null;
     }
-    const v = new VoiceNote();
-    v.url = url;
-    v.mediaType = json.str('mediaType') ?? 'audio/mp4';
+    const mediaType = json.str('mediaType') ?? 'audio/mp4';
     const d = json.num('durationMs');
-    v.durationMs = d === null ? 0 : Math.max(0, Math.round(d));
     const wf = json.arr('waveform');
+    const waveform: number[] = [];
     if (wf !== null) {
       for (const item of wf) {
         const n = item.asNum();
         if (n !== null) {
-          v.waveform.push(n);
+          waveform.push(n);
         }
       }
     }
-    return v;
+    return new VoiceNote(url, mediaType, d === null ? 0 : d, waveform);
   }
 
   json(): J {
@@ -564,10 +646,65 @@ export class VoiceNote {
     map.set('durationMs', J.vNum(this.durationMs));
     const wf: J[] = [];
     for (const n of this.waveform) {
-      wf.push(J.vNum(n));
+      const clean = Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+      wf.push(J.vNum(Math.round(clean * 100) / 100));
     }
     map.set('waveform', J.vArr(wf));
     return J.vObj(map);
+  }
+
+  static localPath(url: string): string | null {
+    if (!url.toLowerCase().startsWith('file:')) {
+      return null;
+    }
+    let rest = url.substring(5);
+    if (rest.startsWith('//')) {
+      rest = rest.substring(2);
+    }
+    if (!rest.startsWith('/')) {
+      return null;
+    }
+    let path = rest;
+    try {
+      path = decodeURIComponent(rest);
+    } catch (e) {
+    }
+    return path.length > 0 ? path : null;
+  }
+
+  localFile(): string | null {
+    return VoiceNote.localPath(this.url);
+  }
+
+  static clock(seconds: number): string {
+    const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const ss = s < 10 ? '0' + String(s) : String(s);
+    if (h > 0) {
+      const mm = m < 10 ? '0' + String(m) : String(m);
+      return String(h) + ':' + mm + ':' + ss;
+    }
+    return String(m) + ':' + ss;
+  }
+
+  static fileExtension(mediaType: string): string {
+    let type = mediaType.trim().toLowerCase();
+    const semi = type.indexOf(';');
+    if (semi >= 0) {
+      type = type.substring(0, semi).trim();
+    }
+    if (type === 'audio/wav' || type === 'audio/x-wav' || type === 'audio/wave') {
+      return 'wav';
+    }
+    if (type === 'audio/mpeg' || type === 'audio/mp3') {
+      return 'mp3';
+    }
+    if (type === 'audio/aac' || type === 'audio/x-aac') {
+      return 'aac';
+    }
+    return 'm4a';
   }
 }
 

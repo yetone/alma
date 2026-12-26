@@ -1,5 +1,6 @@
 import { AppModel } from '../core/AppModel';
 import { ChatView } from '../ui/ChatView';
+import { ImageViewer } from '../ui/ImageViewer';
 import { PairingView } from '../ui/PairingView';
 import { SettingsView } from '../ui/SettingsView';
 import { Palette, Theme } from '../ui/Theme';
@@ -44,6 +45,21 @@ struct Index {
     return 'threads';
   }
 
+  private lightboxUrl(): string {
+    if (this.tick < 0) {
+      return '';
+    }
+    return this.app.lightboxUrl ?? '';
+  }
+
+  onBackPress(): boolean {
+    if (this.app.lightboxUrl !== null) {
+      this.app.closeLightbox();
+      return true;
+    }
+    return false;
+  }
+
   build() {
     Stack() {
       if (this.viewName() === 'pairing') {
@@ -54,6 +70,10 @@ struct Index {
         ChatView()
       } else if (this.viewName() === 'threads') {
         ThreadsView()
+      }
+      if (this.lightboxUrl().length > 0) {
+        ImageViewer({ url: this.lightboxUrl() })
+          .zIndex(10)
       }
     }
     .width('100%')

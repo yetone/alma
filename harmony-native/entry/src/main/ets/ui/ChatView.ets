@@ -1,7 +1,11 @@
 import { AppModel } from '../core/AppModel';
-import { ChatMessage, MessageRole, ModelInfo, OutgoingFile, Workspace } from '../core/Models';
+import { Attachments, PickResult } from '../core/Attachments';
+import { ChatMessage, MessageRole, ModelInfo, OutgoingFile, VoiceNote, Workspace } from '../core/Models';
 import { RowKeys } from '../core/ThreadLedger';
-import { QueuedSend, ThreadModel } from '../core/ThreadModel';
+import { ComposerFile, QueuedSend, ThreadModel } from '../core/ThreadModel';
+import { VoiceNotePlayer } from '../core/VoicePlayer';
+import { VoiceRecorder } from '../core/VoiceRecorder';
+import { fileKind } from './FileCard';
 import { MessageRow, MessageRowState } from './MessageRow';
 import { formatTokens, Palette, Theme } from './Theme';
 
@@ -17,11 +21,14 @@ function messageSignature(m: ChatMessage): string {
     const edge = len > 0 ? String(p.text.charCodeAt(0)) + ',' + String(p.text.charCodeAt(len - 1)) : '';
     s += '|' + p.kind + ':' + String(len) + ':' + edge + ':' + (p.state ?? '') + ':' +
       String(p.errorText === null ? -1 : p.errorText.length) + ':' + (p.output.isNull() ? 'o0' : 'o1') + ':' +
-      (p.input.isNull() ? 'i0' : 'i1');
+      (p.input.isNull() ? 'i0' : 'i1') + ':' +
+      String((p.url ?? '').length) + ':' + (p.filename ?? '') + ':' + (p.mediaType ?? '');
     if (p.streamingOutput !== null) {
       s += ':' + String(p.streamingOutput.stdout.length) + ':' + String(p.streamingOutput.stderr.length);
     }
   }
+  const voiceJson = m.metadata.raw.get('voice');
+  s += '|v:' + (voiceJson === null ? '' : voiceJson.text());
   return s;
 }
 
@@ -32,9 +39,12 @@ export struct ChatView {
   @State tick: number = 0;
   @State rows: MessageRowState[] = [];
   @State draft: string = '';
+  @State attachments: ComposerFile[] = [];
+  @State attachMenu: boolean = false;
   @State sheet: string = '';
   @State renameText: string = '';
   @State clock: number = 0;
+  @State voiceTick: number = 0;
 
   private model: ThreadModel | null = null;
   private rowCache: Map<string, MessageRowState> = new Map<string, MessageRowState>();
@@ -48,6 +58,9 @@ export struct ChatView {
   private usageTag: string = '';
   private retryTimer: number = -1;
   private scroller: Scroller = new Scroller();
+  private recListener: () => void = () => {};
+  private lastRecErrorSerial: number = 0;
+  private finishingVoice: boolean = false;
 
   aboutToAppear(): void {
     this.listener = () => {
@@ -55,13 +68,49 @@ export struct ChatView {
       this.sync();
     };
     this.app.addListener('chat-view', this.listener);
+    this.lastRecErrorSerial = this.rec().errorSerial;
+    this.recListener = () => {
+      this.onRecorderUpdate();
+    };
+    this.rec().addListener('chat-view-recorder', this.recListener);
     this.sync();
   }
 
   aboutToDisappear(): void {
     this.app.removeListener('chat-view');
+    this.rec().removeListener('chat-view-recorder');
+    this.finishingVoice = false;
+    this.rec().cancel();
+    this.player().stop();
     this.stopRetryTimer();
     this.stopFollowTimer();
+  }
+
+  private rec(): VoiceRecorder {
+    return VoiceRecorder.shared();
+  }
+
+  private player(): VoiceNotePlayer {
+    return VoiceNotePlayer.shared();
+  }
+
+  private onRecorderUpdate(): void {
+    this.voiceTick = this.voiceTick + 1;
+    const r = this.rec();
+    if (r.errorSerial !== this.lastRecErrorSerial) {
+      this.lastRecErrorSerial = r.errorSerial;
+      const message = r.lastError === null || r.lastError.length === 0 ? 'The recording stopped.' : r.lastError;
+      this.alert('Voice message', message);
+    }
+    if (r.phase === 'recording' && r.elapsed() >= VoiceRecorder.maxDurationMs && !this.finishingVoice) {
+      this.finishVoice(true);
+    }
+  }
+
+  private stopVoiceForSwitch(): void {
+    this.finishingVoice = false;
+    this.rec().cancel();
+    this.player().stop();
   }
 
   private p(): Palette {
@@ -119,6 +168,9 @@ export struct ChatView {
     this.model = m;
     this.syncRetryTimer(m);
     if (m === null) {
+      if (this.lastModel !== null) {
+        this.stopVoiceForSwitch();
+      }
       this.rowCache.clear();
       this.lastModel = null;
       if (this.rows.length > 0) {
@@ -127,6 +179,9 @@ export struct ChatView {
       return;
     }
     if (m !== this.lastModel) {
+      if (this.lastModel !== null) {
+        this.stopVoiceForSwitch();
+      }
       this.rowCache.clear();
       this.rows = [];
       this.lastModel = m;
@@ -134,6 +189,8 @@ export struct ChatView {
       this.followBottom = true;
       this.stopFollowTimer();
       this.draft = '';
+      this.attachments = [];
+      this.attachMenu = false;
       this.lastRefillToken = -1;
       this.lastEditId = null;
       this.sheet = '';
@@ -203,12 +260,17 @@ export struct ChatView {
     if (m.refill !== null && m.refill.token !== this.lastRefillToken) {
       this.lastRefillToken = m.refill.token;
       this.draft = m.refill.text;
+      this.attachments = m.refill.files.slice();
       m.refill = null;
     }
     if (m.editing !== null) {
       if (m.editing.id !== this.lastEditId) {
         this.lastEditId = m.editing.id;
         this.draft = m.editing.text;
+        this.attachments = [];
+        if (this.rec().phase !== 'idle' || this.finishingVoice) {
+          this.stopVoiceForSwitch();
+        }
       }
     } else {
       this.lastEditId = null;
@@ -647,32 +709,256 @@ export struct ChatView {
     });
   }
 
+  private supportsAttachments(): boolean {
+    const info = this.currentInfo();
+    return info !== null && info.vision;
+  }
+
+  private alert(title: string, message: string): void {
+    AlertDialog.show({
+      title: title,
+      message: message,
+      confirm: {
+        value: 'OK',
+        action: () => {
+        }
+      }
+    });
+  }
+
+  private attachBlocked(): boolean {
+    if (this.supportsAttachments()) {
+      return false;
+    }
+    this.attachMenu = false;
+    this.alert('Vision not available', 'This model can’t read images or files. Pick a vision model first.');
+    return true;
+  }
+
+  private appendPicked(res: PickResult): void {
+    const next: ComposerFile[] = this.attachments.slice();
+    let truncated = false;
+    for (const f of res.files) {
+      if (next.length >= Attachments.maxPicks) {
+        truncated = true;
+        break;
+      }
+      next.push(f);
+    }
+    if (next.length !== this.attachments.length) {
+      this.attachments = next;
+    }
+    if (res.error !== null && res.error.length > 0) {
+      this.alert('Couldn’t add attachment', res.error);
+    } else if (truncated) {
+      this.alert('Attachment limit', 'You can attach up to ' + String(Attachments.maxPicks) + ' files at a time.');
+    }
+  }
+
+  private async addPhotos(): Promise<void> {
+    this.attachMenu = false;
+    if (this.attachBlocked()) {
+      return;
+    }
+    const res = await Attachments.pickPhotos(this.attachments.length + 1);
+    this.appendPicked(res);
+  }
+
+  private async takePhoto(): Promise<void> {
+    this.attachMenu = false;
+    if (this.attachBlocked()) {
+      return;
+    }
+    const res = await Attachments.takePhoto(this.attachments.length + 1);
+    this.appendPicked(res);
+  }
+
+  private async chooseFiles(): Promise<void> {
+    this.attachMenu = false;
+    if (this.attachBlocked()) {
+      return;
+    }
+    const res = await Attachments.pickFiles();
+    this.appendPicked(res);
+  }
+
+  private async pasteImage(): Promise<void> {
+    this.attachMenu = false;
+    if (this.attachBlocked()) {
+      return;
+    }
+    const res = await Attachments.pasteImage(this.attachments.length + 1);
+    this.appendPicked(res);
+  }
+
+  private removeAttachment(index: number): void {
+    const next: ComposerFile[] = [];
+    for (let i = 0; i < this.attachments.length; i++) {
+      if (i !== index) {
+        next.push(this.attachments[i]);
+      }
+    }
+    this.attachments = next;
+  }
+
+  private isImageFile(f: ComposerFile): boolean {
+    return f.mediaType.startsWith('image/') && f.mediaType !== 'image/svg+xml';
+  }
+
+  private attachmentLabel(f: ComposerFile): string {
+    return f.filename.length > 0 ? f.filename : 'Attachment';
+  }
+
+  private attachmentKindLabel(f: ComposerFile): string {
+    return fileKind(f.filename, f.mediaType, '');
+  }
+
   private submit(queue: boolean): void {
     const m = this.model;
     if (m === null) {
       return;
     }
     const text = this.draft.trim();
-    if (text.length === 0) {
+    if (text.length === 0 && this.attachments.length === 0) {
+      return;
+    }
+    if (this.attachments.length > 0 && !this.supportsAttachments()) {
+      this.alert('Vision not available', 'This model can’t read images or files. Pick a vision model first.');
       return;
     }
     const files: OutgoingFile[] = [];
+    for (const f of this.attachments) {
+      files.push(new OutgoingFile(f.mediaType, f.dataURL, f.filename));
+    }
     if (queue) {
       if (m.isGenerating) {
         m.enqueue(text, files);
         this.draft = '';
+        this.attachments = [];
+        this.attachMenu = false;
         this.sheet = '';
       }
       return;
     }
     const reply = m.takeReply();
     this.draft = '';
+    this.attachments = [];
+    this.attachMenu = false;
     this.followBottom = true;
     m.send(text, files, 0, reply, null).catch((e: Error) => {
     });
     setTimeout(() => {
       this.scrollLatest();
     }, 80);
+  }
+
+  private recPhase(): string {
+    return this.voiceTick >= 0 ? this.rec().phase : 'idle';
+  }
+
+  private recordingVisible(): boolean {
+    if (this.finishingVoice) {
+      return true;
+    }
+    return this.recPhase() !== 'idle';
+  }
+
+  private recElapsedSeconds(): number {
+    return this.voiceTick >= 0 ? this.rec().elapsed() / 1000 : 0;
+  }
+
+  private recBars(): number[] {
+    return this.voiceTick >= 0 ? this.rec().recentBars(20) : [];
+  }
+
+  private recBarHeight(value: number): number {
+    const clean = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+    return Math.max(3, clean * 22);
+  }
+
+  private canRecord(): boolean {
+    if (!this.hasModel()) {
+      return false;
+    }
+    const m = this.model;
+    if (m === null) {
+      return false;
+    }
+    return m.loaded && m.editing === null && !m.isGenerating && this.recPhase() === 'idle';
+  }
+
+  private startRecording(): void {
+    if (!this.canRecord() || this.finishingVoice) {
+      return;
+    }
+    if (this.attachments.length > 0 && !this.supportsAttachments()) {
+      this.alert('Vision not available', 'This model can’t read images or files. Pick a vision model first.');
+      return;
+    }
+    this.attachMenu = false;
+    this.sheet = '';
+    this.player().stop();
+    this.rec().start().then((_started: boolean) => {
+    }).catch((e: Error) => {
+    });
+  }
+
+  private async finishVoice(auto: boolean): Promise<void> {
+    if (this.finishingVoice) {
+      return;
+    }
+    const r = this.rec();
+    if (r.phase !== 'recording') {
+      return;
+    }
+    if (!auto && r.elapsed() < 200) {
+      r.cancel();
+      this.alert('Too short', 'Record a little longer to send a voice message.');
+      return;
+    }
+    this.finishingVoice = true;
+    const target = this.model;
+    let note: VoiceNote | null = null;
+    try {
+      note = await r.finish();
+    } catch (e) {
+      note = null;
+    }
+    this.finishingVoice = false;
+    this.voiceTick = this.voiceTick + 1;
+    if (note === null) {
+      return;
+    }
+    const m = this.model;
+    if (m === null || target === null || m !== target || !this.hasModel()) {
+      return;
+    }
+    const text = this.draft.trim();
+    if (this.attachments.length > 0 && !this.supportsAttachments()) {
+      this.alert('Vision not available', 'This model can’t read images or files. Pick a vision model first.');
+      return;
+    }
+    const files: OutgoingFile[] = [];
+    for (const f of this.attachments) {
+      files.push(new OutgoingFile(f.mediaType, f.dataURL, f.filename));
+    }
+    const reply = m.takeReply();
+    this.draft = '';
+    this.attachments = [];
+    this.attachMenu = false;
+    this.followBottom = true;
+    m.send(text, files, 0, reply, note).catch((e: Error) => {
+    });
+    setTimeout(() => {
+      this.scrollLatest();
+    }, 80);
+  }
+
+  private cancelRecording(): void {
+    if (this.finishingVoice || this.rec().phase === 'finishing') {
+      return;
+    }
+    this.rec().cancel();
   }
 
   private stopGeneration(): void {
@@ -694,7 +980,7 @@ export struct ChatView {
   }
 
   private canSend(): boolean {
-    return this.draft.trim().length > 0;
+    return this.draft.trim().length > 0 || (this.attachments.length > 0 && this.supportsAttachments());
   }
 
   private modelSelected(id: string): boolean {
@@ -730,6 +1016,7 @@ export struct ChatView {
             .height(38)
             .padding(0)
             .onClick(() => {
+              this.stopVoiceForSwitch();
               this.app.closeThread();
             })
           Column() {
@@ -1089,12 +1376,23 @@ export struct ChatView {
             Column({ space: 4 }) {
               ForEach(this.m().queued, (q: QueuedSend) => {
                 Row() {
-                  Text(q.text)
-                    .fontSize(12)
-                    .fontColor(this.p().foreground2)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
+                  Column({ space: 1 }) {
+                    Text(q.text.length > 0 ? q.text : 'Attachment')
+                      .fontSize(12)
+                      .fontColor(this.p().foreground2)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                    if (q.files.length > 0) {
+                      Text(String(q.files.length) + (q.files.length === 1 ? ' file' : ' files') + ' attached')
+                        .fontSize(10)
+                        .fontColor(this.p().mutedForeground)
+                        .maxLines(1)
+                        .width('100%')
+                    }
+                  }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1)
                   Button('Send now')
                     .fontSize(11)
                     .fontColor(this.p().foreground)
@@ -1116,7 +1414,7 @@ export struct ChatView {
                     })
                 }
                 .width('100%')
-              }, (q: QueuedSend) => q.id + '|' + q.text)
+              }, (q: QueuedSend) => q.id + '|' + q.text + '|' + String(q.files.length))
             }
             .width('100%')
             .padding({ left: 16, right: 12, top: 2, bottom: 2 })
@@ -1179,72 +1477,307 @@ export struct ChatView {
             .padding({ left: 12, right: 12 })
           }
 
-          Row() {
-            TextArea({ text: this.draft, placeholder: 'Message Alma…' })
-              .layoutWeight(1)
-              .fontSize(15)
-              .fontColor(this.p().foreground)
-              .placeholderColor(this.p().mutedForeground)
-              .backgroundColor(Color.Transparent)
-              .borderRadius(18)
-              .padding({ left: 12, right: 12, top: 9, bottom: 9 })
-              .constraintSize({ minHeight: 40, maxHeight: 120 })
-              .onChange((value: string) => {
-                this.draft = value;
-              })
-            if (this.hasModel() && this.m().isGenerating) {
-              Button('Stop')
-                .fontSize(12)
-                .fontColor(this.p().foreground)
-                .backgroundColor(this.p().secondary)
-                .height(36)
-                .borderRadius(18)
-                .padding({ left: 10, right: 10 })
-                .onClick(() => {
-                  this.stopGeneration();
-                })
-              if (this.canSend()) {
-                Button('Queue')
-                  .fontSize(12)
-                  .fontColor(this.p().foreground)
-                  .backgroundColor(this.p().secondary)
-                  .height(36)
-                  .borderRadius(18)
-                  .padding({ left: 10, right: 10 })
-                  .margin({ left: 4 })
-                  .onClick(() => {
-                    this.submit(true);
-                  })
-                Button('Steer')
-                  .fontSize(12)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.p().primaryForeground)
-                  .backgroundColor(this.p().primary)
-                  .height(36)
-                  .borderRadius(18)
-                  .padding({ left: 10, right: 10 })
-                  .margin({ left: 4 })
-                  .onClick(() => {
-                    this.submit(false);
-                  })
+          Column({ space: 6 }) {
+            if (this.attachments.length > 0) {
+              Scroll() {
+                Row({ space: 8 }) {
+                  ForEach(this.attachments, (f: ComposerFile, index: number) => {
+                    Row({ space: 6 }) {
+                      if (this.isImageFile(f)) {
+                        Image(f.dataURL)
+                          .width(42)
+                          .height(42)
+                          .objectFit(ImageFit.Cover)
+                          .borderRadius(8)
+                      } else {
+                        Stack() {
+                          Text(this.attachmentKindLabel(f))
+                            .fontSize(this.attachmentKindLabel(f).length > 4 ? 8 : 10)
+                            .fontWeight(FontWeight.Bold)
+                            .fontColor(this.p().primaryForeground)
+                            .maxLines(1)
+                        }
+                        .width(42)
+                        .height(42)
+                        .backgroundColor(this.p().primary)
+                        .borderRadius(8)
+                      }
+                      Column({ space: 2 }) {
+                        Text(this.attachmentLabel(f))
+                          .fontSize(11)
+                          .fontColor(this.p().foreground)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .width(104)
+                        Text(this.attachmentKindLabel(f))
+                          .fontSize(9)
+                          .fontColor(this.p().mutedForeground)
+                          .maxLines(1)
+                          .width(104)
+                      }
+                      .alignItems(HorizontalAlign.Start)
+                      Button('×')
+                        .fontSize(14)
+                        .fontColor(this.p().mutedForeground)
+                        .backgroundColor(Color.Transparent)
+                        .width(22)
+                        .height(26)
+                        .padding(0)
+                        .onClick(() => {
+                          this.removeAttachment(index);
+                        })
+                    }
+                    .padding({ left: 6, right: 2, top: 5, bottom: 5 })
+                    .backgroundColor(this.p().card)
+                    .border({ width: 1, color: this.p().border })
+                    .borderRadius(12)
+                    .alignItems(VerticalAlign.Center)
+                  }, (f: ComposerFile, index: number) => String(index) + '|' + f.filename + '|' + String(f.dataURL.length))
+                }
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+              .width('100%')
+              .padding({ left: 4, right: 4 })
+            }
+            if (this.attachMenu) {
+              Scroll() {
+                Row({ space: 6 }) {
+                  Button('Photos')
+                    .fontSize(12)
+                    .fontColor(this.p().foreground)
+                    .backgroundColor(this.p().secondary)
+                    .height(30)
+                    .borderRadius(15)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.addPhotos();
+                    })
+                  Button('Take Photo')
+                    .fontSize(12)
+                    .fontColor(this.p().foreground)
+                    .backgroundColor(this.p().secondary)
+                    .height(30)
+                    .borderRadius(15)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.takePhoto();
+                    })
+                  Button('Choose File')
+                    .fontSize(12)
+                    .fontColor(this.p().foreground)
+                    .backgroundColor(this.p().secondary)
+                    .height(30)
+                    .borderRadius(15)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.chooseFiles();
+                    })
+                  Button('Paste Image')
+                    .fontSize(12)
+                    .fontColor(this.p().foreground)
+                    .backgroundColor(this.p().secondary)
+                    .height(30)
+                    .borderRadius(15)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.pasteImage();
+                    })
+                }
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+              .width('100%')
+              .padding({ left: 4, right: 4 })
+            }
+            if (this.recordingVisible()) {
+              if (this.recPhase() === 'requesting' || this.recPhase() === 'starting') {
+                Row({ space: 8 }) {
+                  LoadingProgress()
+                    .width(16)
+                    .height(16)
+                    .color(this.p().mutedForeground)
+                  Text('Starting…')
+                    .fontSize(13)
+                    .fontColor(this.p().mutedForeground)
+                    .layoutWeight(1)
+                    .maxLines(1)
+                  Button('Cancel')
+                    .fontSize(12)
+                    .fontColor(this.p().foreground)
+                    .backgroundColor(this.p().secondary)
+                    .height(32)
+                    .borderRadius(16)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.cancelRecording();
+                    })
+                }
+                .width('100%')
+                .height(40)
+                .alignItems(VerticalAlign.Center)
+              } else if (this.recPhase() === 'finishing' || this.finishingVoice) {
+                Row({ space: 8 }) {
+                  LoadingProgress()
+                    .width(16)
+                    .height(16)
+                    .color(this.p().mutedForeground)
+                  Text('Finishing…')
+                    .fontSize(13)
+                    .fontColor(this.p().mutedForeground)
+                    .layoutWeight(1)
+                    .maxLines(1)
+                }
+                .width('100%')
+                .height(40)
+                .alignItems(VerticalAlign.Center)
+              } else {
+                Row({ space: 6 }) {
+                  Column()
+                    .width(8)
+                    .height(8)
+                    .borderRadius(4)
+                    .backgroundColor(this.p().destructive)
+                  Row({ space: 2 }) {
+                    ForEach(this.recBars(), (v: number, i: number) => {
+                      Column()
+                        .width(2.5)
+                        .height(this.recBarHeight(v))
+                        .borderRadius(1.25)
+                        .backgroundColor(this.p().destructive)
+                    }, (v: number, i: number) => String(i) + ':' + String(v))
+                  }
+                  .width(88)
+                  .height(22)
+                  .alignItems(VerticalAlign.Center)
+                  Text(VoiceNote.clock(this.recElapsedSeconds()))
+                    .fontSize(13)
+                    .fontColor(this.p().foreground)
+                    .layoutWeight(1)
+                    .maxLines(1)
+                  Button('Cancel')
+                    .fontSize(12)
+                    .fontColor(this.p().foreground)
+                    .backgroundColor(this.p().secondary)
+                    .height(32)
+                    .borderRadius(16)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.cancelRecording();
+                    })
+                  Button('Send')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.p().primaryForeground)
+                    .backgroundColor(this.p().primary)
+                    .height(32)
+                    .borderRadius(16)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.finishVoice(false);
+                    })
+                }
+                .width('100%')
+                .height(40)
+                .alignItems(VerticalAlign.Center)
               }
             } else {
-              Button('Send')
-                .fontSize(13)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.canSend() ? this.p().primaryForeground : this.p().mutedForeground)
-                .backgroundColor(this.canSend() ? this.p().primary : this.p().secondary)
-                .height(36)
-                .borderRadius(18)
-                .padding({ left: 12, right: 12 })
-                .enabled(this.canSend())
-                .onClick(() => {
-                  this.submit(false);
-                })
+              Row() {
+                Button('+')
+                  .fontSize(20)
+                  .fontColor(this.p().foreground)
+                  .backgroundColor(Color.Transparent)
+                  .width(32)
+                  .height(36)
+                  .padding(0)
+                  .enabled(this.hasModel() && this.m().loaded)
+                  .onClick(() => {
+                    if (this.attachBlocked()) {
+                      return;
+                    }
+                    this.attachMenu = !this.attachMenu;
+                  })
+                TextArea({ text: this.draft, placeholder: 'Message Alma…' })
+                  .layoutWeight(1)
+                  .fontSize(15)
+                  .fontColor(this.p().foreground)
+                  .placeholderColor(this.p().mutedForeground)
+                  .backgroundColor(Color.Transparent)
+                  .borderRadius(18)
+                  .padding({ left: 4, right: 8, top: 9, bottom: 9 })
+                  .constraintSize({ minHeight: 40, maxHeight: 120 })
+                  .onChange((value: string) => {
+                    this.draft = value;
+                  })
+                if (this.canRecord()) {
+                  Button('Mic')
+                    .fontSize(12)
+                    .fontColor(this.p().foreground)
+                    .backgroundColor(this.p().secondary)
+                    .height(36)
+                    .borderRadius(18)
+                    .padding({ left: 10, right: 10 })
+                    .margin({ left: 4 })
+                    .onClick(() => {
+                      this.startRecording();
+                    })
+                }
+                if (this.hasModel() && this.m().isGenerating) {
+                  Button('Stop')
+                    .fontSize(12)
+                    .fontColor(this.p().foreground)
+                    .backgroundColor(this.p().secondary)
+                    .height(36)
+                    .borderRadius(18)
+                    .padding({ left: 10, right: 10 })
+                    .onClick(() => {
+                      this.stopGeneration();
+                    })
+                  if (this.canSend()) {
+                    Button('Queue')
+                      .fontSize(12)
+                      .fontColor(this.p().foreground)
+                      .backgroundColor(this.p().secondary)
+                      .height(36)
+                      .borderRadius(18)
+                      .padding({ left: 10, right: 10 })
+                      .margin({ left: 4 })
+                      .onClick(() => {
+                        this.submit(true);
+                      })
+                    Button('Steer')
+                      .fontSize(12)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.p().primaryForeground)
+                      .backgroundColor(this.p().primary)
+                      .height(36)
+                      .borderRadius(18)
+                      .padding({ left: 10, right: 10 })
+                      .margin({ left: 4 })
+                      .onClick(() => {
+                        this.submit(false);
+                      })
+                  }
+                } else {
+                  Button('Send')
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.canSend() ? this.p().primaryForeground : this.p().mutedForeground)
+                    .backgroundColor(this.canSend() ? this.p().primary : this.p().secondary)
+                    .height(36)
+                    .borderRadius(18)
+                    .padding({ left: 12, right: 12 })
+                    .enabled(this.canSend())
+                    .onClick(() => {
+                      this.submit(false);
+                    })
+                }
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Bottom)
             }
           }
           .width('100%')
-          .alignItems(VerticalAlign.Bottom)
           .padding({ left: 6, right: 6, top: 6, bottom: 6 })
           .backgroundColor(this.p().composer)
           .borderRadius(Theme.composerRadius)

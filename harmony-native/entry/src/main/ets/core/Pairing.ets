@@ -1,6 +1,7 @@
 import { hexEncode, sha256, utf8Encode } from './Bytes';
 import { cryptoRandomUuid } from './Crypto';
 import { J } from './Json';
+import { SecureStore } from './SecureStore';
 import { Store } from './Store';
 
 export function urlScheme(url: string): string {
@@ -288,7 +289,7 @@ export class PairingStore {
         continue;
       }
       const e2e = row.bool('e2e') ?? false;
-      const code = e2e ? (Store.kv.get(PairingStore.codeKey(id)) ?? '') : '';
+      const code = e2e ? (SecureStore.get(PairingStore.codeKey(id)) ?? '') : '';
       if (e2e && code.length === 0) {
         continue;
       }
@@ -330,9 +331,9 @@ export class PairingStore {
     }
     const id = existing !== null ? existing.id : cryptoRandomUuid();
     if (link.e2e) {
-      Store.kv.set(PairingStore.codeKey(id), link.code);
+      SecureStore.set(PairingStore.codeKey(id), link.code);
     } else {
-      Store.kv.del(PairingStore.codeKey(id));
+      SecureStore.del(PairingStore.codeKey(id));
     }
     const now = Date.now();
     const row = PairingStore.rowJson(id, link.target, link.e2e, now,
@@ -442,7 +443,7 @@ export class PairingStore {
       }
     }
     PairingStore.writeRows(kept);
-    Store.kv.del(PairingStore.codeKey(id));
+    SecureStore.del(PairingStore.codeKey(id));
     if (PairingStore.activeId() === id) {
       PairingStore.setActiveId(null);
     }
@@ -459,17 +460,17 @@ export class DeviceIdentity {
 
   static id(link: PairingLink): string {
     const k = DeviceIdentity.key(link);
-    const existing = Store.kv.get(k);
+    const existing = SecureStore.get(k);
     if (existing !== null && existing.length > 0) {
       return existing;
     }
     const fresh = cryptoRandomUuid();
-    Store.kv.set(k, fresh);
+    SecureStore.set(k, fresh);
     return fresh;
   }
 
   static forget(link: PairingLink): void {
-    Store.kv.del(DeviceIdentity.key(link));
+    SecureStore.del(DeviceIdentity.key(link));
   }
 }
 

@@ -10,13 +10,21 @@ export default class EntryAbility extends UIAbility {
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     Store.init(this.context);
     this.syncSystemTheme();
-    const uri = want.uri;
-    if (uri !== undefined && uri.length > 0) {
-      AppModel.shared().openLink(uri);
-    }
+    this.handleWant(want);
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.handleWant(want);
+  }
+
+  private handleWant(want: Want): void {
+    const params = want.parameters;
+    if (params !== undefined) {
+      const threadId = params['threadId'];
+      if (typeof threadId === 'string' && threadId.length > 0) {
+        AppModel.shared().openThreadFromNotification(threadId);
+      }
+    }
     const uri = want.uri;
     if (uri !== undefined && uri.length > 0) {
       AppModel.shared().openLink(uri);
@@ -33,7 +41,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    AppModel.shared().setForeground(true);
     AppModel.shared().resume();
+  }
+
+  onBackground(): void {
+    AppModel.shared().setForeground(false);
   }
 
   onWindowStageCreate(windowStage: window.WindowStage): void {

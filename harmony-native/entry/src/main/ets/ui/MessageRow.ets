@@ -1,9 +1,13 @@
 import { pasteboard } from '@kit.BasicServicesKit';
+import { AppModel } from '../core/AppModel';
 import { J } from '../core/Json';
 import { ChatMessage, MessageReaction, MessageRole, Part, PartKind, VoiceNote } from '../core/Models';
 import { ThreadModel } from '../core/ThreadModel';
+import { FileCard, isImageAttachment } from './FileCard';
 import { MarkdownText } from './MarkdownText';
+import { RemoteImage } from './RemoteImage';
 import { formatDuration, Palette, Theme } from './Theme';
+import { VoiceCapsule } from './VoiceCapsule';
 
 @Observed
 export class MessageRowState {
@@ -34,20 +38,6 @@ function jsonPreview(value: J): string {
     return '';
   }
   return clip(value.text(), 240);
-}
-
-function fileKind(filename: string | null, mediaType: string | null): string {
-  const name = filename ?? '';
-  const dot = name.lastIndexOf('.');
-  if (dot >= 0 && dot + 1 < name.length) {
-    return name.substring(dot + 1).toUpperCase();
-  }
-  const mt = mediaType ?? '';
-  const slash = mt.indexOf('/');
-  if (slash >= 0 && slash + 1 < mt.length) {
-    return mt.substring(slash + 1).toUpperCase();
-  }
-  return 'FILE';
 }
 
 @Component
@@ -117,13 +107,24 @@ export struct MessageRow {
     return VoiceNote.parse(this.msg().metadata.raw.get('voice'));
   }
 
-  private voiceLabel(): string {
+  private voiceUrl(): string {
     const v = this.voiceNote();
-    if (v === null) {
-      return '';
-    }
-    const sec = v.durationMs > 0 ? Math.max(1, Math.round(v.durationMs / 1000)) : 0;
-    return sec > 0 ? 'Voice note · ' + String(sec) + 's' : 'Voice note';
+    return v === null ? '' : v.url;
+  }
+
+  private voiceMediaType(): string {
+    const v = this.voiceNote();
+    return v === null ? 'audio/mp4' : v.mediaType;
+  }
+
+  private voiceDurationMs(): number {
+    const v = this.voiceNote();
+    return v === null ? 0 : v.durationMs;
+  }
+
+  private voiceWaveform(): number[] {
+    const v = this.voiceNote();
+    return v === null ? [] : v.waveform;
   }
 
   private toolSummary(part: Part): string {
@@ -154,6 +155,14 @@ export struct MessageRow {
 
   private partKey(p: Part, index: number): string {
     return String(index) + ':' + p.kind + ':' + p.id();
+  }
+
+  private isImagePart(p: Part): boolean {
+    return isImageAttachment(p.filename, p.mediaType, p.url);
+  }
+
+  private openImage(url: string): void {
+    AppModel.shared().openLightbox(url);
   }
 
   private isUnsent(): boolean {
@@ -311,6 +320,16 @@ export struct MessageRow {
 
         if (this.isUser()) {
           Column({ space: 6 }) {
+            if (this.voiceNote() !== null) {
+              VoiceCapsule({
+                voiceUrl: this.voiceUrl(),
+                voiceMediaType: this.voiceMediaType(),
+                voiceDurationMs: this.voiceDurationMs(),
+                waveform: this.voiceWaveform(),
+                tint: this.p().chatUserForeground,
+                onTint: this.p().chatUser
+              })
+            }
             ForEach(this.msg().parts, (p: Part, index: number) => {
               if (p.kind === PartKind.TEXT && p.text.length > 0) {
                 MarkdownText({
@@ -320,28 +339,27 @@ export struct MessageRow {
                   fontSize: 16
                 })
               } else if (p.kind === PartKind.FILE) {
-                Row() {
-                  Text(fileKind(p.filename, p.mediaType))
-                    .fontSize(10)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(this.p().mutedForeground)
-                    .margin({ right: 6 })
-                  Text(p.filename ?? 'Attachment')
-                    .fontSize(12)
-                    .fontColor(this.p().foreground)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                if (p.url !== null && p.url.length > 0 && this.isImagePart(p)) {
+                  RemoteImage({
+                    url: p.url,
+                    dark: this.state.dark,
+                    maxHeight: 220,
+                    maxWidth: 220,
+                    radius: 12,
+                    onOpen: (url: string) => {
+                      this.openImage(url);
+                    }
+                  })
+                } else {
+                  FileCard({
+                    url: p.url ?? '',
+                    filename: p.filename ?? '',
+                    mediaType: p.mediaType ?? '',
+                    dark: this.state.dark
+                  })
                 }
-                .padding({ left: 8, right: 8, top: 5, bottom: 5 })
-                .backgroundColor(this.p().card)
-                .borderRadius(10)
               }
             }, (p: Part, index: number) => this.partKey(p, index))
-            if (this.voiceNote() !== null) {
-              Text(this.voiceLabel())
-                .fontSize(12)
-                .fontColor(this.p().mutedForeground)
-            }
             if (this.msg().isOptimistic()) {
               Text(this.isUnsent() ? 'Not delivered' : 'Sending…')
                 .fontSize(11)
@@ -355,6 +373,16 @@ export struct MessageRow {
           .borderRadius(Theme.bubbleRadius)
         } else {
           Column({ space: 8 }) {
+            if (this.voiceNote() !== null) {
+              VoiceCapsule({
+                voiceUrl: this.voiceUrl(),
+                voiceMediaType: this.voiceMediaType(),
+                voiceDurationMs: this.voiceDurationMs(),
+                waveform: this.voiceWaveform(),
+                tint: this.p().primary,
+                onTint: this.p().primaryForeground
+              })
+            }
             ForEach(this.msg().parts, (p: Part, index: number) => {
               if (p.kind === PartKind.TEXT) {
                 if (p.text.length > 0) {
@@ -488,33 +516,25 @@ export struct MessageRow {
                 .border({ width: 1, color: this.p().codeEdge })
                 .borderRadius(Theme.codeRadius)
               } else if (p.kind === PartKind.FILE) {
-                Row() {
-                  Column() {
-                    if (p.url !== null && p.url.startsWith('data:image/')) {
-                      Image(p.url ?? '')
-                        .width(180)
-                        .height(140)
-                        .objectFit(ImageFit.Cover)
-                        .borderRadius(10)
+                if (p.url !== null && p.url.length > 0 && this.isImagePart(p)) {
+                  RemoteImage({
+                    url: p.url,
+                    dark: this.state.dark,
+                    maxHeight: 260,
+                    maxWidth: 300,
+                    radius: 14,
+                    onOpen: (url: string) => {
+                      this.openImage(url);
                     }
-                  }
-                  Row() {
-                    Text(fileKind(p.filename, p.mediaType))
-                      .fontSize(10)
-                      .fontWeight(FontWeight.Bold)
-                      .fontColor(this.p().mutedForeground)
-                      .margin({ right: 6 })
-                    Text(p.filename ?? 'Attachment')
-                      .fontSize(12)
-                      .fontColor(this.p().foreground)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                  .padding({ left: 8, right: 8, top: 5, bottom: 5 })
-                  .backgroundColor(this.p().code)
-                  .borderRadius(10)
+                  })
+                } else {
+                  FileCard({
+                    url: p.url ?? '',
+                    filename: p.filename ?? '',
+                    mediaType: p.mediaType ?? '',
+                    dark: this.state.dark
+                  })
                 }
-                .alignItems(VerticalAlign.Center)
               } else if (p.kind === PartKind.OTHER && p.otherType.length > 0) {
                 Text(p.otherType)
                   .fontSize(11)
