@@ -466,6 +466,11 @@ func (s *Service) SelfStart(dir, tz string) {
 	s.start(dir, tz)
 	s.mu.Lock()
 	s.self = true
+	// A run adopted at startup needs its recovery events before the next
+	// scheduled job. Mark the scheduler adoptable before the dial can wake Node.
+	if len(s.active) > 0 {
+		s.releaseWS()
+	}
 	s.mu.Unlock()
 }
 
