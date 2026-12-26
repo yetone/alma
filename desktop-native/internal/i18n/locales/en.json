@@ -3170,9 +3170,10 @@
         },
         "windowsShell": {
             "title": "Windows Shell",
-            "description": "Which shell the Bash tool uses to run commands. Auto prefers Git Bash when installed and falls back to PowerShell. PowerShell means PowerShell 7 (pwsh) when it is installed, otherwise the built-in Windows PowerShell 5.1.",
-            "auto": "Auto (Git Bash if installed)",
+            "description": "Which shell the Bash tool uses to run commands. Auto prefers Git Bash when installed, then niubash, and falls back to PowerShell. PowerShell means PowerShell 7 (pwsh) when it is installed, otherwise the built-in Windows PowerShell 5.1.",
+            "auto": "Auto (Git Bash or Niubash if installed)",
             "gitbash": "Git Bash",
+            "niubash": "Niubash",
             "powershell": "PowerShell (7 if installed)"
         },
         "trayIconStyle": {

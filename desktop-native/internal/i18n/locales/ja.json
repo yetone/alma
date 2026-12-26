@@ -3125,6 +3125,7 @@
             "description": "Bash ツールがコマンド実行に使うシェル。Auto は Git Bash があればそれを、なければ PowerShell を使います。PowerShell は PowerShell 7（pwsh）がインストールされていればそれを、なければ内蔵の Windows PowerShell 5.1 を使います。",
             "auto": "自動（Git Bash 優先）",
             "gitbash": "Git Bash",
+            "niubash": "Niubash",
             "powershell": "PowerShell（7 があれば優先）"
         },
         "trayIconStyle": {
