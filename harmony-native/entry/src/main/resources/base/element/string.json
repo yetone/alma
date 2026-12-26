@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Alma for HarmonyOS NEXT"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Alma"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Alma"
+    },
+    {
+      "name": "camera_reason",
+      "value": "Scan the pairing QR code shown on your Mac"
+    }
+  ]
+}
