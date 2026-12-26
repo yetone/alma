@@ -112,6 +112,9 @@ struct ComposerView: View {
     /// Start offset of an `@` run the reader closed or completed: it stays
     /// closed until a new `@` begins.
     @State private var dismissedAtStart: Int?
+    /// Restoring a draft and putting the keyboard away can happen in one
+    /// update. Don't open a list just for the focus loss to dismiss it.
+    @State private var restoredAfterEdit: String?
     /// Start offset of the `/` whose list the reader closed (Esc, a tap
     /// outside): it stays closed until a fresh `/` (ComposerTrigger.open).
     @State private var dismissedSlashStart: Int?
@@ -360,7 +363,7 @@ struct ComposerView: View {
             Haptics.selection()
             if let restored = promptOptimizer.popUndo() {
                 tokens = restored.tokens
-                setText(restored.text)
+                replaceDraft(restored.text)
             }
         } label: {
             Image(systemName: "arrow.uturn.backward")
@@ -391,7 +394,7 @@ struct ComposerView: View {
                 currentText: { text },
                 apply: { optimized, nextTokens in
                     tokens = nextTokens
-                    setText(optimized)
+                    replaceDraft(optimized)
                 }
             )
         } label: {
@@ -520,6 +523,11 @@ struct ComposerView: View {
                     focusRequest: focusRequest,
                     selection: pickSelection,
                     caret: fieldCaret,
+                    onReplace: { range in
+                        // Trigger offsets count Characters; UIKit counts UTF-16.
+                        if let start = dismissedAtStart, NSLocationInRange(text.prefix(start).utf16.count, range) { dismissedAtStart = nil }
+                        if let start = dismissedSlashStart, NSLocationInRange(text.prefix(start).utf16.count, range) { dismissedSlashStart = nil }
+                    },
                     onBeginEditing: { editing = true },
                     onEndEditing: { editing = false },
                     onReturn: {
@@ -898,7 +906,7 @@ struct ComposerView: View {
                 // The words put here on purpose are not a keyboard's echo.
                 justSent = nil
                 tokens = refs
-                setText(plain)
+                replaceDraft(plain)
                 requestFocus()
             }
         }
@@ -909,10 +917,10 @@ struct ComposerView: View {
             justSent = nil
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 tokens = refs
-                setText(plain)
+                replaceDraft(plain)
             } else {
                 tokens += refs
-                setText(plain + "\n" + text)
+                replaceDraft(plain + "\n" + text)
             }
             attachments = refill.files.map(Self.attachment) + attachments
             requestFocus()
@@ -1194,7 +1202,7 @@ struct ComposerView: View {
         model.cancelEdit()
         setText("")
         tokens = []
-        restoreDraft()
+        restoreDraft(afterEdit: true)
         dismissFocus()
     }
 
@@ -1212,14 +1220,25 @@ struct ComposerView: View {
     }
 
     /// Put the thread's unsent text and attachments back into the field.
-    private func restoreDraft() {
+    private func restoreDraft(afterEdit: Bool = false) {
         guard let draftKey else { return }
         if attachments.isEmpty, let kept = Self.keptAttachments[MacScope.key(draftKey, model.mac)] { attachments = kept }
         guard let saved = ComposerDrafts.load(draftKey, mac: model.mac) else { return }
         let (plain, refs) = ComposerReferences.unmaterialize(saved)
         justSent = nil
         tokens = refs
-        setText(plain)
+        replaceDraft(plain)
+        if afterEdit { restoredAfterEdit = plain }
+    }
+
+    /// A different draft can have an unrelated trigger at the same offset.
+    private func replaceDraft(_ new: String) {
+        dismissedAtStart = nil
+        dismissedSlashStart = nil
+        trigger = nil
+        pickSelection = nil
+        restoredAfterEdit = nil
+        setText(new)
     }
 
     /// A quick phrase picked off Send's hold fills the message, to be read
@@ -1336,7 +1355,7 @@ struct ComposerView: View {
         // in `onChange(of: text)`, so a composer rebuilt before that runs
         // can never restore (`onAppear`) words that were sent.
         if wasEditing {
-            restoreDraft()
+            restoreDraft(afterEdit: true)
         } else if let draftKey {
             ComposerDrafts.save(draftKey, "", mac: model.mac)
             ComposerDrafts.flush()
@@ -1382,7 +1401,7 @@ struct ComposerView: View {
         guard recalled != text else { return }
         justSent = nil
         tokens = []
-        setText(recalled)
+        replaceDraft(recalled)
         Haptics.selection()
     }
 
@@ -1705,7 +1724,8 @@ struct ComposerView: View {
             return
         }
         tokens = ComposerReferences.prune(tokens, in: new)
-        let head = fieldCaret.head(of: new, pending: pickSelection)
+        let head = restoredAfterEdit == new ? nil : fieldCaret.head(of: new, pending: pickSelection)
+        restoredAfterEdit = nil
         if let s = pickSelection, s.text != new { pickSelection = nil }
         let opened = ComposerTrigger.open(in: head ?? "", closedSlash: dismissedSlashStart)
         dismissedSlashStart = opened.closedSlash

@@ -238,6 +238,7 @@ struct ChatComposerField: UIViewRepresentable {
     /// Selected once `text` is the text it is for.
     var selection: FieldSelection? = nil
     var caret: FieldCaret? = nil
+    var onReplace: ((NSRange) -> Void)? = nil
     var onBeginEditing: (() -> Void)? = nil
     var onEndEditing: (() -> Void)? = nil
     /// Return on a hardware keyboard; Shift-Return still breaks the line.
@@ -368,7 +369,10 @@ struct ChatComposerField: UIViewRepresentable {
         }
 
         func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            guard text == "\n", let view = view as? PastingTextView, view.hardwareReturn, let onReturn = parent.onReturn else { return true }
+            guard text == "\n", let view = view as? PastingTextView, view.hardwareReturn, let onReturn = parent.onReturn else {
+                if range.length > 0 { parent.onReplace?(range) }
+                return true
+            }
             view.hardwareReturn = false
             onReturn()
             return false

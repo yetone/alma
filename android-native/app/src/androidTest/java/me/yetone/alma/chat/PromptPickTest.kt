@@ -2,19 +2,25 @@ package me.yetone.alma.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
 import me.yetone.alma.agents.AgentCommand
 import me.yetone.alma.agents.AgentPendingTabView
 import me.yetone.alma.agents.AgentRoute
@@ -26,6 +32,8 @@ import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.networking.ThreadEvent
+import me.yetone.alma.networking.ThreadSocket
+import me.yetone.alma.relay.SocketMessage
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -68,7 +76,11 @@ class PromptPickTest {
         }
 
         override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?) = throw IllegalStateException("offline")
-        override suspend fun socket(path: String): BackendSocket = throw IllegalStateException("offline")
+        override suspend fun socket(path: String): BackendSocket = object : BackendSocket {
+            override val messages = Channel<SocketMessage>()
+            override suspend fun send(text: String) {}
+            override suspend fun close() { messages.close() }
+        }
         override suspend fun shutdown() {}
     }
 
@@ -96,6 +108,56 @@ class PromptPickTest {
         field().performClick()
         field().performTextInput("/")
         return mac
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun restoreAfterEdit(action: String) {
+        val app = AppModel()
+        val mac = Mac()
+        val live = ThreadSocket(mac)
+        runBlocking { live.start() }
+        app.useBackendForTesting(mac, live = live)
+        model = ThreadModel(java.util.UUID.randomUUID().toString(), app)
+        model.handle(ThreadEvent.local("thread_generating", JsonValue.parse("""{"isGenerating":false}""")!!))
+        rule.setContent {
+            CompositionLocalProvider(LocalApp provides app) { ProvideGlass { ComposerView(model) } }
+        }
+        try {
+            field().performClick()
+            field().performTextInput("@draft")
+            rule.waitUntil(5_000) { "draft" in mac.searched }
+            rule.runOnIdle { model.beginEdit(ChatMessage.optimistic("old", model.threadId, "@edit", emptyList())) }
+            rule.waitUntil(5_000) { "edit" in mac.searched && shown("notes.md") }
+            field().performKeyInput { pressKey(Key.Escape) }
+            rule.waitUntil(5_000) { !shown("notes.md") }
+            rule.onNodeWithContentDescription(action).performClick()
+            rule.waitUntil(5_000) { model.editing == null && text() == "@draft" }
+            field().performClick()
+            field().performTextInputSelection(TextRange(6))
+            field().performTextInput("s")
+            assertEquals("@drafts", text())
+            rule.waitUntil(5_000) { "drafts" in mac.searched && shown("notes.md") }
+        } finally {
+            runBlocking { live.stop() }
+            ComposerDrafts.save(model.pairingId, model.threadId, "")
+        }
+    }
+
+    @Test fun cancellingAnEditDoesNotCloseTheDraftsMention() = restoreAfterEdit("Cancel editing")
+
+    @Test fun sendingAnEditDoesNotCloseTheDraftsMention() = restoreAfterEdit("Send")
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun replacingTheClosedMentionStartsANewSearch() {
+        val mac = chat()
+        field().performTextInput(" 😀 @edit")
+        rule.waitUntil(5_000) { shown("notes.md") }
+        field().performKeyInput { pressKey(Key.Escape) }
+        rule.waitUntil(5_000) { !shown("notes.md") }
+        field().performTextInputSelection(TextRange(5, 10))
+        field().performTextInput("@draft")
+        assertEquals("/ 😀 @draft", text())
+        rule.waitUntil(5_000) { "draft" in mac.searched && shown("notes.md") }
     }
 
     @Test fun aMentionFillsTheBlankAndTheRestStays() {

@@ -83,6 +83,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -656,6 +657,14 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         attachments = attachments.filter { it.id != a.id }
     }
 
+    // A different draft can have an unrelated trigger at the same offset.
+    fun replaceDraft(new: String) {
+        dismissedAtStart = null
+        dismissedSlashStart = null
+        trigger = null
+        text = new
+    }
+
     // Put the thread's unsent text and attachments back into the field.
     fun restoreDraft() {
         val key = draftKey ?: return
@@ -664,7 +673,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         val (plain, refs) = ComposerReferences.unmaterialize(saved)
         justSent = null
         tokens = refs
-        text = plain
+        replaceDraft(plain)
     }
 
     fun cancelEdit() {
@@ -1400,7 +1409,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             // The words put here on purpose are not a keyboard's echo.
             justSent = null
             tokens = refs
-            text = plain
+            replaceDraft(plain)
             runCatching { focusRequester.requestFocus() }
         }
     }
@@ -1415,10 +1424,10 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         justSent = null
         if (text.isBlank()) {
             tokens = refs
-            text = plain
+            replaceDraft(plain)
         } else {
             tokens = tokens + refs
-            text = plain + "\n" + text
+            replaceDraft(plain + "\n" + text)
         }
         // The files are back with the words; a photo's chip is drawn from its
         // data off the main thread and lands in the chip already there.
@@ -1616,7 +1625,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                         val s = ComposerHistory.alma.step(model.threadId, older = up, text = text) ?: return@historySwipe
                         Haptics.selection()
                         justSent = null
-                        text = s
+                        replaceDraft(s)
                     },
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -1635,6 +1644,16 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                 val marks = rememberComposerMarks(fieldState) { ComposerMarks.chatPieces(it, tokens, skillNames) }
                 BasicTextField(
                     state = fieldState,
+                    inputTransformation = remember {
+                        InputTransformation {
+                            // Replacing the marker starts a new run. Editing its query doesn't.
+                            for (i in 0 until changes.changeCount) {
+                                val replaced = changes.getOriginalRange(i)
+                                if (dismissedAtStart?.let { it in replaced } == true) dismissedAtStart = null
+                                if (dismissedSlashStart?.let { it in replaced } == true) dismissedSlashStart = null
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().padding(end = trailingAccessoryDp)
                         .alpha(if (hold == null) 1f else 0f).focusRequester(focusRequester)
                         .contentReceiver(imageReceiver)
@@ -1712,7 +1731,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                                         Haptics.selection()
                                         promptOptimizer.popUndo()?.let { (orig, origTokens) ->
                                             tokens = origTokens
-                                            text = orig
+                                            replaceDraft(orig)
                                         }
                                     }
                                     .semantics { contentDescription = L10n.tr("Undo optimization") },
@@ -1739,7 +1758,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                                             currentText = { text },
                                             apply = { optimized, nextTokens ->
                                                 tokens = nextTokens
-                                                text = optimized
+                                                replaceDraft(optimized)
                                             },
                                         )
                                     }

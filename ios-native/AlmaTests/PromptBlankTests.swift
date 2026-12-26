@@ -188,6 +188,70 @@ final class PromptBlankTests: XCTestCase {
         while !done(), Date() < end { spin(0.02) }
     }
 
+    private func withComposer(_ check: (ThreadModel, PastingTextView) throws -> Void) throws {
+        let app = AppModel()
+        let model = ThreadModel(threadId: UUID().uuidString, app: app)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: ComposerView(model: model).environment(app))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            ComposerDrafts.save(model.threadId, "", mac: model.mac)
+        }
+        spin { self.find(window) != nil }
+        let field = try XCTUnwrap(find(window))
+        XCTAssertTrue(field.becomeFirstResponder())
+        try check(model, field)
+    }
+
+    /// Escape is consumed only while a list is open. Return sends the edit
+    /// and restores the draft without an intervening empty-field update.
+    func testSendingAnEditDoesNotCloseTheDraftsMention() throws {
+        try withComposer { model, field in
+            model.devTurn = true
+            field.insertText("@draft")
+            spin { ComposerDrafts.load(model.threadId, mac: model.mac) == "@draft" }
+            XCTAssertEqual(field.onEscape?(), true)
+            model.beginEdit(ChatMessage(optimisticId: "old", threadId: model.threadId, text: "@edit", files: []))
+            spin { field.text == "@edit" }
+            XCTAssertEqual(field.text, "@edit")
+            XCTAssertEqual(field.onEscape?(), true)
+            field.hardwareReturn = true
+            XCTAssertEqual(field.delegate?.textView?(field, shouldChangeTextIn: field.selectedRange, replacementText: "\n"), false)
+            spin { model.editing == nil && field.text == "@draft" }
+            XCTAssertNil(model.editing)
+            XCTAssertEqual(field.text, "@draft")
+            // With the keyboard put away after the send, focus loss must
+            // not count as closing a list on the restored draft.
+            XCTAssertTrue(field.resignFirstResponder())
+            spin { !model.composerFocused || field.isFirstResponder }
+            XCTAssertTrue(field.becomeFirstResponder())
+            field.insertText("s")
+            spin { ComposerDrafts.load(model.threadId, mac: model.mac) == "@drafts" }
+            XCTAssertEqual(field.text, "@drafts")
+            XCTAssertEqual(field.onEscape?(), true, "the restored draft offers mentions again")
+        }
+    }
+
+    func testReplacingTheClosedMentionStartsANewSearch() throws {
+        try withComposer { model, field in
+            @MainActor func type(_ words: String, expecting text: String) {
+                XCTAssertEqual(field.delegate?.textView?(field, shouldChangeTextIn: field.selectedRange, replacementText: words), true)
+                field.insertText(words)
+                spin { ComposerDrafts.load(model.threadId, mac: model.mac) == text }
+                XCTAssertEqual(field.text, text)
+            }
+            type("😀 @ed", expecting: "😀 @ed")
+            XCTAssertEqual(field.onEscape?(), true)
+            type("it", expecting: "😀 @edit")
+            XCTAssertEqual(field.onEscape?(), false, "still the same word")
+            field.selectedRange = NSRange(location: 3, length: 5)
+            type("@draft", expecting: "😀 @draft")
+            XCTAssertEqual(field.onEscape?(), true, "a different word at the same offset")
+        }
+    }
+
     private func check(_ page: Page, _ root: some View) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
