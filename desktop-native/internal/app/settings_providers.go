@@ -131,6 +131,7 @@ type provState struct {
 
 	custom  provCustomDlg
 	acpDlg  provACPDlg
+	imp     provImportDlg // provider_import.go: an alma://import link's confirmation
 	opts    provOptsDlg
 	signin  provSignIn
 	pops    map[string]*provPop
@@ -220,9 +221,9 @@ var provPredefined = []provDef{
 	{id: "gemini-acp", name: "Gemini CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.geminiAcp", acpCommand: "gemini", acpArgs: []string{"--experimental-acp"}, isACP: true},
 	{id: "antigravity-acp", name: "Antigravity CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.antigravityAcp", acpCommand: "agy", acpArgs: []string{"acp"}, isACP: true}, // agy 1.5.1+ serves ACP itself (Discord: 思维怪怪); older rows keep agy-acp
 	{id: "codex-acp", name: "Codex CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.codexAcp", acpCommand: "codex-acp", acpArgs: []string{}, isACP: true},
-	{id: "pi-acp", name: "Pi (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.piAcp", acpCommand: "pi-acp", acpArgs: []string{}, isACP: true},                                        // pi through svkozak's pi-acp adapter (Discord: Nondirectional)
-	{id: "command-code-acp", name: "Command Code (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.commandCodeAcp", acpCommand: "commandcode", acpArgs: []string{"acp"}, isACP: true}, // `cmd acp` is its own ACP server; "cmd" would be cmd.exe on Windows (Discord: ndemonctur)
-	{id: "cursor-acp", name: "Cursor CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.cursorAcp", acpCommand: "cursor-agent", acpArgs: []string{"acp"}, isACP: true}, // the Cursor CLI serves ACP itself, `agent acp` (Discord: AAA)
+	{id: "pi-acp", name: "Pi (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.piAcp", acpCommand: "pi-acp", acpArgs: []string{}, isACP: true},                                                         // pi through svkozak's pi-acp adapter (Discord: Nondirectional)
+	{id: "command-code-acp", name: "Command Code (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.commandCodeAcp", acpCommand: "commandcode", acpArgs: []string{"acp"}, isACP: true},                  // `cmd acp` is its own ACP server; "cmd" would be cmd.exe on Windows (Discord: ndemonctur)
+	{id: "cursor-acp", name: "Cursor CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.cursorAcp", acpCommand: "cursor-agent", acpArgs: []string{"acp"}, isACP: true},                              // the Cursor CLI serves ACP itself, `agent acp` (Discord: AAA)
 	{id: "deepseek-harness-acp", name: "DeepSeek Harness (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.deepseekHarnessAcp", acpCommand: "dsh", acpArgs: []string{"--profile", "acp"}, isACP: true}, // `dsh --profile acp` is its own ACP server (Discord: ivan_lu)
 	{id: "volcengine", name: "Volcengine", typ: "volcengine", descKey: "providers.volcengine.description", baseURL: "https://ark.cn-beijing.volces.com/api/v3"},
 	{id: "ollama", name: "Ollama", typ: "ollama", descKey: "settings.providersUi.providerDescriptions.ollama", baseURL: "http://localhost:11434/v1", noAPIKey: true},
@@ -601,6 +602,7 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	})
 	a.provCustomDialog(c, p, st)
 	a.provACPDialog(c, p, st)
+	a.provImportDialog(c, p, st)
 	a.provOptionsDialog(c, p, st)
 	a.provConfirmDelete(c, p, st)
 }
