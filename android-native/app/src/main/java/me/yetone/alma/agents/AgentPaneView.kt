@@ -149,6 +149,7 @@ import me.yetone.alma.markdown.LocalTextMarker
 import me.yetone.alma.markdown.TextMarker
 import me.yetone.alma.support.L10n
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.math.abs
 
@@ -3625,7 +3626,7 @@ private fun AgentComposer(
         val resolver = context.contentResolver
         val data = withContext(Dispatchers.IO) { runCatching { resolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull() } ?: return
         val image = withContext(Dispatchers.Default) {
-            runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(data)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
+            runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }.getOrNull()
         } ?: return
         if (resolver.getType(uri) == "image/png") {
             upload(image, data, "image/png")
