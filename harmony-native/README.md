@@ -28,10 +28,17 @@ offline failure banners with Retry / Edit / Discard, and recovery after the
 backend comes back.
 
 Ported iOS features verified on the emulator: full Markdown rendering
-(headings, inline formatting, links/autolinks opening the system browser,
+(headings, inline formatting, links/autolinks opening the in-app browser,
 blockquotes, lists, syntax-highlighted fenced code with Copy, pipe tables with
-wrapped/aligned cells and horizontal scrolling, inline `data:` and remote
-images), remote image fetching through the backend, the full-screen image
+wrapped/aligned cells, horizontal scrolling and an Expand bar, inline `data:`
+and remote images), the full-screen table viewer (sticky header, vertical and
+horizontal scrolling, Copy Markdown / Copy TSV menu with Copied feedback,
+close via × or system Back), the in-app browser (ArkWeb page loading with a
+progress line, floating Close / Back / Forward / More controls, Reload / Copy
+Link / Open in Browser menu, an error overlay with Retry and Open in Browser
+after a main-frame failure, non-web schemes handed to the system while the
+page stays put, close via × or system Back), remote image fetching through
+the backend, the full-screen image
 lightbox (pinch / double-tap zoom, pan, close), the composer attachment menu
 (Photos, Take Photo, Choose File, Paste Image) with a document picker upload,
 attachment chips, sending a message with a file, the file card opening the
@@ -56,7 +63,10 @@ successful camera capture and gallery photo selection (the emulator has no
 camera and an empty gallery; their error handling was verified), clipboard
 image paste success (only the empty-clipboard path was exercised), remote
 image disk-cache offline reuse and 500 MB eviction (implemented but not
-exercised offline), the Asset Store unavailable/preferences-fallback path
+exercised offline), the clipboard contents copied by the table/browser
+menus (only the Copied feedback was verified, not pasting them back), the
+Open in Browser and `mailto:` handoff to another app, the Asset Store
+unavailable/preferences-fallback path
 (Asset Store worked on the emulator), the `403 device_revoked` flow, and the
 encrypted E2E relay against a live relay server (the tunnel compiles and
 shares the transport code, but no relay server was available during testing;
@@ -198,13 +208,16 @@ harmony-native/
       Json.ets                     custom JSON parser/writer
       Errors.ets                   relay/API error types
       AppModel.ets                 app session: pairings, backend, threads, models,
-                                   notifications, lightbox, foreground lifecycle
+                                   notifications, lightbox, table viewer, browser,
+                                   foreground lifecycle
     ui/
       Theme.ets                    light/dark palette, spacing, time/token format
       MarkdownText.ets             full Markdown parser/renderer (code, tables, images)
       Highlighter.ets              syntax highlighting for fenced code languages
       RemoteImage.ets              async image component with retry + lightbox tap
       ImageViewer.ets              full-screen zoom/pan lightbox
+      TableViewer.ets              full-screen Markdown table viewer with Copy menu
+      InAppBrowser.ets             ArkWeb in-app browser with progress + controls
       FileCard.ets                 file attachment card, tap opens system viewer
       VoiceCapsule.ets             play/pause voice capsule, waveform bars, clock
       PairingView.ets              scan QR / paste link, camera permission
@@ -298,9 +311,28 @@ horizontal rules, blockquotes, bullet/numbered lists, fenced code blocks
 code is syntax highlighted by `Highlighter.ets` for common C-like, scripting,
 shell, SQL, JSON/YAML/XML/HTML/CSS, diff and Markdown languages. Tables
 support escaped pipes and alignment; cells wrap to computed column widths and
-the table scrolls horizontally when wider than the bubble. Inline spans cover
-bold, italic, strikethrough, inline code, links, autolinks and bare URLs;
-`http`, `https` and `mailto` links open through the system (`ctx.openLink`).
+the table scrolls horizontally when wider than the bubble. Each inline table
+carries a header bar with its `columns × rows` dimensions (header included)
+and an **Expand** button that opens `TableViewer.ets` full screen: sticky
+header row, vertically scrolling body, synchronized horizontal scrolling,
+alternating row backgrounds, and a **Copy** menu with Copy Markdown and Copy
+TSV (inline formatting stripped, tabs/newlines sanitized) plus close via × or
+system Back. Inline spans cover bold, italic, strikethrough, inline code,
+links, autolinks and bare URLs; `http`/`https` links open in the in-app
+browser overlay (`InAppBrowser.ets`) and `mailto` links go through the system
+(`ctx.openLink`); if the browser overlay cannot open the link, `http`/`https`
+fall back to `ctx.openLink`.
+
+`InAppBrowser.ets` hosts an ArkWeb `Web` component with JavaScript and DOM
+storage enabled, a 2 px loading progress line, and floating circular controls
+at the bottom: Close, Back / Forward when history allows, and a More menu
+with Reload, Copy Link and Open in Browser. Main-frame load errors show a
+"Couldn't load this page" overlay with the error string, Retry and Open in
+Browser. Requests for non-web schemes (`mailto:`, `tel:`, custom schemes) are
+intercepted with `onLoadIntercept` and handed to `ctx.openLink`; the page
+stays where it was. Close via × or system Back dismisses the overlay. Both
+overlays sit above the chat in `Index.ets` (table zIndex 11, browser 12) and
+system Back closes browser, then table, then lightbox.
 
 Markdown images and image attachments render through `RemoteImage`, which
 decodes `data:` URLs locally or loads bytes through `AlmaAPI.imageBytes`
@@ -374,9 +406,13 @@ delivered (remote push through a relay or Mac is not implemented).
 - Chat: streaming assistant text and reasoning, collapsible reasoning with
   duration, tool cards (name, running/done/failed, completion result,
   streaming stdout/stderr, input/output expansion), Markdown rendering
-  (headings, inline styles, links, quotes, lists, highlighted code blocks
-  with Copy, pipe tables with cell layout and horizontal scrolling, inline
-  `data:`/remote images), file cards that open in the system viewer, message
+  (headings, inline styles, links in the in-app browser, quotes, lists,
+  highlighted code blocks with Copy, pipe tables with cell layout, horizontal
+  scrolling and full-screen Expand viewer with Copy Markdown / Copy TSV,
+  inline `data:`/remote images), file cards that open in the system viewer,
+  in-app browser overlay with progress line, Back / Forward, Reload, Copy
+  Link, Open in Browser, error overlay with Retry, and external-scheme
+  handoff), message
   reactions (display + quick picker), response version paging, copy,
   reply/reply banner, edit user message, retry message/last response, delete
   message, per-message timestamps/actions, optimistic "Sending…" / "Not
@@ -425,8 +461,9 @@ delivered (remote push through a relay or Mac is not implemented).
   identities, legacy preference migration, and preferences fallback when
   Asset Store is unavailable.
 - Navigation: pairing → thread list → chat; settings; hardware/system theme
-  changes; app state kept in `AppModel` across views; lightbox closes on
-  system Back.
+  changes; app state kept in `AppModel` across views; lightbox, full-screen
+  table viewer and in-app browser close on system Back (browser → table →
+  lightbox overlay order).
 
 ## Not ported from ios-native yet
 
@@ -439,9 +476,9 @@ intentionally skipped and can be added later:
 - Speech features beyond voice messages: keyboard dictation / speech
   recognition, voice-note transcription, and read-aloud / TTS of assistant
   replies.
-- Image annotation/editing before sending, Markdown Mermaid blocks, a
-  full-screen table viewer, in-app browser/link previews, and video/file
-  download UI beyond the open-in-system-viewer card.
+- Image annotation/editing before sending, Markdown Mermaid blocks, link
+  preview cards, and video/file download UI beyond the open-in-system-viewer
+  card.
 - Remote push notifications when the app process is killed (the Mac/relay
   push path and APNs-equivalent service), widgets, Live Activities-style
   ongoing notifications, share sheet/import/export, live translation,

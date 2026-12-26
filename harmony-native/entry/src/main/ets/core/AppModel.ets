@@ -83,6 +83,8 @@ export class AppModel implements ThreadHost {
   tick: number = 0;
   connectionEpoch: number = 0;
   lightboxUrl: string | null = null;
+  tableMarkdown: string | null = null;
+  browserUrl: string | null = null;
   foreground: boolean = true;
   notificationsEnabled: boolean | null = null;
   private pendingThreadId: string | null = null;
@@ -228,6 +230,40 @@ export class AppModel implements ThreadHost {
       return;
     }
     this.lightboxUrl = null;
+    this.notify();
+  }
+
+  openTable(markdown: string): void {
+    if (markdown.trim().length === 0) {
+      return;
+    }
+    this.tableMarkdown = markdown;
+    this.notify();
+  }
+
+  closeTable(): void {
+    if (this.tableMarkdown === null) {
+      return;
+    }
+    this.tableMarkdown = null;
+    this.notify();
+  }
+
+  openBrowser(url: string): boolean {
+    const lower = url.trim().toLowerCase();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      return false;
+    }
+    this.browserUrl = url.trim();
+    this.notify();
+    return true;
+  }
+
+  closeBrowser(): void {
+    if (this.browserUrl === null) {
+      return;
+    }
+    this.browserUrl = null;
     this.notify();
   }
 

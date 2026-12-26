@@ -1,8 +1,10 @@
 import { AppModel } from '../core/AppModel';
 import { ChatView } from '../ui/ChatView';
 import { ImageViewer } from '../ui/ImageViewer';
+import { InAppBrowser } from '../ui/InAppBrowser';
 import { PairingView } from '../ui/PairingView';
 import { SettingsView } from '../ui/SettingsView';
+import { TableViewer } from '../ui/TableViewer';
 import { Palette, Theme } from '../ui/Theme';
 import { ThreadsView } from '../ui/ThreadsView';
 
@@ -24,9 +26,12 @@ struct Index {
     this.app.removeListener('index');
   }
 
+  private darkMode(): boolean {
+    return this.tick >= 0 ? this.app.darkTheme() : false;
+  }
+
   private p(): Palette {
-    const dark = this.tick >= 0 ? this.app.darkTheme() : false;
-    return Theme.palette(dark);
+    return Theme.palette(this.darkMode());
   }
 
   private viewName(): string {
@@ -52,7 +57,29 @@ struct Index {
     return this.app.lightboxUrl ?? '';
   }
 
+  private tableMarkdown(): string {
+    if (this.tick < 0) {
+      return '';
+    }
+    return this.app.tableMarkdown ?? '';
+  }
+
+  private browserUrl(): string {
+    if (this.tick < 0) {
+      return '';
+    }
+    return this.app.browserUrl ?? '';
+  }
+
   onBackPress(): boolean {
+    if (this.browserUrl().length > 0) {
+      this.app.closeBrowser();
+      return true;
+    }
+    if (this.tableMarkdown().length > 0) {
+      this.app.closeTable();
+      return true;
+    }
     if (this.app.lightboxUrl !== null) {
       this.app.closeLightbox();
       return true;
@@ -74,6 +101,14 @@ struct Index {
       if (this.lightboxUrl().length > 0) {
         ImageViewer({ url: this.lightboxUrl() })
           .zIndex(10)
+      }
+      if (this.tableMarkdown().length > 0) {
+        TableViewer({ markdown: this.tableMarkdown(), dark: this.darkMode() })
+          .zIndex(11)
+      }
+      if (this.browserUrl().length > 0) {
+        InAppBrowser({ url: this.browserUrl(), dark: this.darkMode() })
+          .zIndex(12)
       }
     }
     .width('100%')

@@ -6,12 +6,17 @@ import { HighlightPalette, HighlightSpan, Highlighter } from './Highlighter';
 import { RemoteImage } from './RemoteImage';
 import { Palette, Theme } from './Theme';
 
-function openExternalUrl(url: string): void {
+export function openExternalUrl(url: string): void {
   const ctx = Store.context;
   if (ctx === null || url.length === 0) {
     return;
   }
   const lower = url.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    if (AppModel.shared().openBrowser(url)) {
+      return;
+    }
+  }
   if (!lower.startsWith('http://') && !lower.startsWith('https://') && !lower.startsWith('mailto:')) {
     return;
   }
@@ -67,6 +72,62 @@ export class MdTable {
   headers: string[] = [];
   aligns: string[] = [];
   rows: string[][] = [];
+
+  columnCount(): number {
+    return this.headers.length;
+  }
+
+  totalRowCount(): number {
+    return this.headers.length === 0 ? 0 : 1 + this.rows.length;
+  }
+
+  allRows(): string[][] {
+    if (this.headers.length === 0) {
+      return [];
+    }
+    const out: string[][] = [this.headers];
+    for (const row of this.rows) {
+      out.push(row);
+    }
+    return out;
+  }
+
+  static plainInline(text: string): string {
+    const segs = parseInlineSegments(text);
+    let out = '';
+    for (const seg of segs) {
+      if (seg.kind === 'image') {
+        out += seg.alt;
+      } else {
+        for (const span of parseInlineSpans(seg.text)) {
+          out += span.text;
+        }
+      }
+    }
+    return out.replace(/<[^>]+>/g, '').replace(/~~/g, '').replace(/__/g, '');
+  }
+
+  private static tsvCell(text: string): string {
+    return MdTable.plainInline(text)
+      .split('\t').join(' ')
+      .split('\r\n').join(' ')
+      .split('\n').join(' ')
+      .split('\r').join(' ')
+      .trim();
+  }
+
+  tsv(): string {
+    const lines: string[] = [];
+    const all = this.allRows();
+    for (const row of all) {
+      const cells: string[] = [];
+      for (let c = 0; c < this.headers.length; c++) {
+        cells.push(MdTable.tsvCell(c < row.length ? row[c] : ''));
+      }
+      lines.push(cells.join('\t'));
+    }
+    return lines.join('\n');
+  }
 }
 
 export class MdBlock {
@@ -641,7 +702,7 @@ export function parseMarkdown(input: string): MdBlock[] {
 }
 
 @Component
-struct MdInline {
+export struct MdInline {
   @Prop text: string = '';
   @Prop dark: boolean = false;
   @Prop fontSize: number = 16;
@@ -985,6 +1046,18 @@ struct MdTableBlock {
     return this.parsedTotal;
   }
 
+  private dimensions(): string {
+    const t = this.syncTable();
+    if (t === null) {
+      return '';
+    }
+    return String(t.columnCount()) + ' × ' + String(t.totalRowCount());
+  }
+
+  private expand(): void {
+    AppModel.shared().openTable(this.markdown);
+  }
+
   build() {
     Column() {
       if (this.syncTable() === null) {
@@ -995,6 +1068,33 @@ struct MdTableBlock {
           textColor: this.color()
         })
       } else {
+        Row() {
+          Row() {
+            Text('Table')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.p().mutedForeground)
+            Text(this.dimensions())
+              .fontSize(11)
+              .fontColor(this.p().mutedForeground)
+              .margin({ left: 6 })
+          }
+          .layoutWeight(1)
+          Button('Expand')
+            .fontSize(11)
+            .fontColor(this.p().mutedForeground)
+            .backgroundColor(Color.Transparent)
+            .height(24)
+            .padding({ left: 6, right: 6 })
+            .onClick(() => {
+              this.expand();
+            })
+        }
+        .width('100%')
+        .height(32)
+        .padding({ left: 12, right: 6 })
+        .backgroundColor(this.p().codeBlock)
+        .border({ width: { bottom: 1 }, color: this.p().codeEdge })
         Scroll() {
           Column() {
             Row() {
