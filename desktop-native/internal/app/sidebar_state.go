@@ -586,6 +586,7 @@ type sbMeta struct {
 	personalRunDispatch bool
 	snoozedUntil        time.Time
 	snoozeReason        string
+	BotChat             string         // independent chats and branches; never the primary DM
 	BotDm               string         // the bot whose chat it is or was (bots_new_chat.go)
 	chatWindows         map[string]any // read only: chatview_gauge_chatwin.go
 }
@@ -630,8 +631,11 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		PersonalRun     json.RawMessage `json:"personalRun"`
 		SnoozedUntil    string          `json:"snoozedUntil"`
 		SnoozeReason    string          `json:"snoozeReason"`
-		BotDm           json.RawMessage `json:"botDm"`
-		ContextWindows  json.RawMessage `json:"contextWindows"`
+		BotChat         struct {
+			BotID string `json:"botId"`
+		} `json:"botChat"`
+		BotDm          json.RawMessage `json:"botDm"`
+		ContextWindows json.RawMessage `json:"contextWindows"`
 	}
 	err := json.Unmarshal(t.Metadata, &raw)
 	m = sbMeta{
@@ -659,6 +663,7 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		default:
 			m.isCronTruthy = true
 		}
+		m.BotChat = raw.BotChat.BotID
 		if len(raw.BotDm) > 0 {
 			var dm struct {
 				BotID string `json:"botId"`
