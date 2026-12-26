@@ -4584,6 +4584,12 @@ struct AgentComposer: View, Equatable {
     }
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
+    /// The computer's saved prompts, under the commands (Discord:
+    /// IceCodeNew). Read apart from them: neither waits for the other.
+    @State private var prompts: [PromptInfo]?
+    @State private var loadingPrompts = false
+    /// The blank of a prompt just picked, for the field to select.
+    @State private var blankSelection: FieldSelection?
     /// What the agent takes after "@" or "$" (Claude Code's subagents,
     /// codex's skills), read once it is typed.
     @State private var mentions: [AgentCommand]?
@@ -4704,7 +4710,8 @@ struct AgentComposer: View, Equatable {
                 chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
-                SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable))) { command in
+                SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable)),
+                                 prompts: PromptInfo.matching(slash, in: prompts ?? []), pickPrompt: pickPrompt) { command in
                     Haptics.selection()
                     if rewindable, command.name == AgentCommand.rewind.name {
                         // Alma's own: it asks which message, nothing is sent.
@@ -4777,6 +4784,7 @@ struct AgentComposer: View, Equatable {
                     .transition(.opacity)
                 } else {
                     AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
+                                       selection: blankSelection,
                                        onReturn: { if canSend { submit() } },
                                        onEscape: {
                                            guard listShown else { return false }
@@ -4986,6 +4994,7 @@ struct AgentComposer: View, Equatable {
             // Before the draft is loaded they are in it already (onAppear).
             if id != nil, restored { takeBack(AgentUnsent.take(pane.id, mac: mac)) }
         }
+        .onChange(of: slashQuery != nil, initial: true) { _, typed in if typed { loadPrompts() } }
         .onChange(of: text) { old, now in
             // A keyboard that still held the words (Doubao's voice input,
             // pinyin) commits them back after the send: drop them again.
@@ -5485,6 +5494,27 @@ struct AgentComposer: View, Equatable {
         rows[0].startsGroup = true
         rows[0].groupTitle = String(localized: "Permission mode")
         return rows
+    }
+
+    /// A picked prompt fills the field, its first {{blank}} selected; Send
+    /// sends it.
+    private func pickPrompt(_ prompt: PromptInfo) {
+        Haptics.selection()
+        text = prompt.content
+        // One that is itself a "/name" would hold the list open.
+        slashClosed = true
+        blankSelection = FieldSelection(blankOf: prompt.content, in: prompt.content)
+        draftFocus += 1
+    }
+
+    /// Asked again at the next "/" when the computer didn't answer.
+    private func loadPrompts() {
+        guard prompts == nil, !loadingPrompts else { return }
+        loadingPrompts = true
+        Task {
+            prompts = await agents.prompts()
+            loadingPrompts = false
+        }
     }
 
     /// Sends a command without touching what is being typed. `assume` shows
@@ -6009,11 +6039,25 @@ struct SlashCommandList: View {
     let commands: [AgentCommand]
     /// What the names are typed after: "/", or "@" and "$" for mentions.
     var sigil = "/"
+    /// The computer's saved prompts, in a section of their own.
+    var prompts: [PromptInfo] = []
+    var pickPrompt: (PromptInfo) -> Void = { _ in }
     let pick: (AgentCommand) -> Void
 
     var body: some View {
-        if !commands.isEmpty {
-            PickerScroll(rows: commands.count, most: 240, top: 4, bottom: 4) {
+        if !commands.isEmpty || !prompts.isEmpty {
+            PickerScroll(rows: commands.count + prompts.count, most: 240, top: 4, bottom: 4) {
+                // First: an agent's own commands alone fill the panel, and
+                // prompts after them are out of sight.
+                if !prompts.isEmpty {
+                    PickerSectionHeader(title: String(localized: "Prompts"))
+                    ForEach(prompts) { p in
+                        PickerRow(symbol: "text.quote", title: p.name, subtitle: p.content) { pickPrompt(p) }
+                    }
+                    if !commands.isEmpty {
+                        PickerSectionHeader(title: String(localized: "Commands"))
+                    }
+                }
                 ForEach(commands) { command in
                     Button { pick(command) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {

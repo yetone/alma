@@ -2784,7 +2784,8 @@ struct AgentsHomeView: View {
                 AgentCommand.mentionSigil(kind.rawValue) != nil
                     ? { await agents.mentions(kind, forWorkspace: ws.id, cwd: cwd) }
                     : nil
-            })
+            },
+            loadPrompts: { await agents.prompts(forWorkspace: ws.id) })
     }
 
     #if DEBUG

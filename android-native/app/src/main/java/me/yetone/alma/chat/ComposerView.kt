@@ -58,6 +58,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import me.yetone.alma.personal.personalGlass
 import androidx.compose.foundation.horizontalScroll
@@ -1143,7 +1144,16 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
             return
         }
         tokens = ComposerReferences.prune(tokens, new)
-        val (opened, closedSlash) = ComposerTrigger.open(new, dismissedSlashStart)
+        // Only what is before the caret: a blank being filled in has the rest
+        // of its prompt after it. A selected blank is no place to look, and
+        // text the field doesn't hold yet ends with the caret.
+        val caret = fieldState.selection
+        val head = when {
+            fieldState.text.toString() != new -> new
+            !caret.collapsed -> ""
+            else -> new.substring(0, caret.end)
+        }
+        val (opened, closedSlash) = ComposerTrigger.open(head, dismissedSlashStart)
         dismissedSlashStart = closedSlash
         var next = opened
         if (next is ComposerTrigger.At && next.start == dismissedAtStart) next = null
@@ -1183,31 +1193,62 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         searching = false
     }
 
-    // Replace the run the trigger covers (from its `/` or `@` to the end).
+    // Text and selection as one edit: the collector that brings `text` to the
+    // field puts the caret at the end, and does nothing when the field holds
+    // the text already.
+    fun fill(new: String, selected: TextRange) {
+        text = new
+        lastEmittedText = new
+        fieldState.edit {
+            replace(0, length, new)
+            selection = selected
+        }
+    }
+
+    // A pick with text behind it: the caret goes between the two.
+    fun putBefore(tail: String, head: String) {
+        if (tail.isEmpty()) text = head else fill(ComposerTrigger.join(head, tail), TextRange(head.length))
+    }
+
+    // Replace the run the trigger covers (from its `/` or `@` to the caret).
     fun replaceRun(replacement: String) {
-        val t = trigger ?: return
-        text = text.substring(0, min(t.start, text.length)) + replacement
+        val (head, tail) = (trigger ?: return).around(text)
+        putBefore(tail, head + replacement)
     }
 
     fun pickSkill(skill: SkillInfo) {
         Haptics.selection()
-        val t = trigger
-        val base = if (t == null) text else text.substring(0, min(t.start, text.length))
-        text = if (ComposerSkills.contains(base, skill)) {
+        val (base, tail) = trigger?.around(text) ?: (text to "")
+        val picked = if (ComposerSkills.contains(base, skill)) {
             ComposerSkills.remove(base, skill)
         } else {
             val sep = if (base.isEmpty() || base.last().isWhitespace()) "" else " "
             base + sep + ComposerSkills.token(skill) + " "
         }
+        putBefore(tail, picked)
         app.scope.launch { model.toggleSkill(skill.id) }
     }
 
-    // A saved prompt is sent as the message, as the desktop does.
+    // A saved prompt is sent as the message. One with a {{blank}} stays in
+    // the field, its first blank selected to type over, as on the desktop
+    // (Discord: IceCodeNew).
     fun pickPrompt(prompt: PromptInfo) {
+        // The list closes with the pick; a second tap while it slides away
+        // would send the draft with its blank unfilled.
+        val run = trigger ?: return
         Haptics.selection()
-        replaceRun(prompt.content)
+        val picked = PickedPrompt(prompt, text, run)
+        tokens = tokens + picked.references.filter { it !in tokens }
         trigger = null
-        primaryAction()
+        val blank = picked.blank
+        if (blank == null) {
+            text = picked.text
+            primaryAction()
+            return
+        }
+        fill(blank.text, blank.range)
+        runCatching { focusRequester.requestFocus() }
+        softKeyboard?.show()
     }
 
     // A plugin's command runs on the computer; what is typed stays, as on the desktop.
