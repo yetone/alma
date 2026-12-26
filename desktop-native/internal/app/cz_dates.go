@@ -15,7 +15,6 @@ package app
 
 import (
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -23,22 +22,12 @@ import (
 
 // czZhTW reports whether the language is Traditional Chinese.
 func czZhTW() bool {
-	l := strings.ToLower(i18n.Tag())
-	for _, p := range []string{"zh-hant", "zh-tw", "zh-hk", "zh-mo", "zh_tw", "zh_hk"} {
-		if strings.HasPrefix(l, p) {
-			return true
-		}
-	}
-	return false
+	return i18n.Traditional(i18n.Tag())
 }
 
 // czLang is en, ja, zh or zh-TW.
 func czLang() string {
-	l := i18n.Language()
-	if l == "zh" && czZhTW() {
-		return "zh-TW"
-	}
-	return l
+	return i18n.Catalog()
 }
 
 // czAmPm is zh-TW's day period before a 12-hour time.

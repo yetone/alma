@@ -237,6 +237,17 @@ var sbDistLocale = map[string]map[string][2]string{
 		"overXYears":       {"超过 1 年", "超过 N 年"},
 		"almostXYears":     {"将近 1 年", "将近 N 年"},
 	},
+	"zh-TW": {
+		"lessThanXMinutes": {"不到 1 分鐘", "不到 N 分鐘"},
+		"xMinutes":         {"1 分鐘", "N 分鐘"},
+		"aboutXHours":      {"大約 1 小時", "大約 N 小時"},
+		"xDays":            {"1 天", "N 天"},
+		"aboutXMonths":     {"大約 1 個月", "大約 N 個月"},
+		"xMonths":          {"1 個月", "N 個月"},
+		"aboutXYears":      {"大約 1 年", "大約 N 年"},
+		"overXYears":       {"超過 1 年", "超過 N 年"},
+		"almostXYears":     {"將近 1 年", "將近 N 年"},
+	},
 	"ja": {
 		"lessThanXMinutes": {"1分未満", "N分未満"},
 		"xMinutes":         {"1分", "N分"},
@@ -273,7 +284,7 @@ func sbShortAgo(from, now time.Time) string {
 }
 
 func sbDistTok(tok string, n int) string {
-	l, ok := sbDistLocale[i18n.Language()]
+	l, ok := sbDistLocale[i18n.Catalog()]
 	if !ok {
 		l = sbDistLocale["en"]
 	}

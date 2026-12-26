@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 const (
@@ -218,6 +220,25 @@ func (c gd1Copy) cannotReach(host string) string { return fmt.Sprintf(c.cannotRe
 func gd1LaunchCopy(locale string) gd1Copy {
 	lang := strings.ToLower(locale)
 	switch {
+	case i18n.Traditional(lang):
+		return gd1Copy{
+			askTitle:         "開啟 Alma",
+			askMessage:       "要開啟哪台電腦上的 Alma？",
+			thisComputer:     "這台電腦",
+			cannotReachFmt:   "無法連線到 %s",
+			retry:            "重試",
+			otherHost:        "換一台主機…",
+			chooseHost:       "要連線到哪台主機？",
+			useClipboardLink: "使用剪貼簿裡的配對連結",
+			runLocally:       "以本機模式執行 Alma",
+			quit:             "結束",
+			cancel:           "取消",
+			noHostMessage:    "還沒有記住任何主機",
+			noHostDetail:     "這台電腦設定為只作為用戶端執行。複製主機的配對連結（設定 → 遠端存取）後選「使用剪貼簿裡的配對連結」，或以本機模式執行 Alma 再到設定裡新增。",
+			clientOnlyDetail: "這台電腦只作為用戶端執行，沒有啟動本機的 Alma。",
+			hostsMenu:        "主機",
+			chatUnavailable:  "無法開啟這台主機的對話，請稍後重試。",
+		}
 	case strings.HasPrefix(lang, "zh"):
 		return gd1Copy{
 			askTitle:         "打开 Alma",

@@ -119,7 +119,7 @@ func (a *App) menusTrayMenu() {
 	}
 	// The language is part of the key: a switch in Settings rebuilds the
 	// menu in the new language.
-	key += "+" + i18n.Language()
+	key += "+" + i18n.Catalog()
 	if key == s.trayMenu {
 		return
 	}

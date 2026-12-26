@@ -64,6 +64,18 @@ func Code(language string) string {
 	return "en"
 }
 
+// Traditional reports whether a language tag is Traditional Chinese: the
+// Hant script, or a region that writes it (Taiwan, Hong Kong, Macau).
+func Traditional(language string) bool {
+	l := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(language)), "_", "-")
+	for _, p := range []string{"zh-hant", "zh-tw", "zh-hk", "zh-mo"} {
+		if strings.HasPrefix(l, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // SetLanguage picks the locale T reads.
 func SetLanguage(language string) {
 	mu.Lock()
@@ -86,6 +98,23 @@ func Tag() string {
 	return tag
 }
 
+// Catalog is the locale file T reads: Language, but "zh-TW" for
+// Traditional Chinese, which Language calls "zh" like Simplified. Use it
+// for what is worded (text, caches of text), Language for what the two
+// share (date order, plurals).
+func Catalog() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return catalog()
+}
+
+func catalog() string {
+	if lang == "zh" && Traditional(tag) {
+		return "zh-TW"
+	}
+	return lang
+}
+
 // Language is the current locale code.
 func Language() string {
 	mu.RLock()
@@ -94,15 +123,19 @@ func Language() string {
 }
 
 // T translates key, falling back to English and then to fallback (or the
-// key). args are name, value pairs for {{name}}.
+// key); Traditional Chinese falls back to Simplified before English. args are name, value pairs for {{name}}.
 func T(key string, fallback string, args ...any) string {
 	mu.Lock()
-	cur := load(lang)
+	cur := load(catalog())
+	base := load(lang)
 	en := load("en")
 	code := lang
 	mu.Unlock()
 	key = pluralKey(cur, code, key, args)
 	s, ok := cur[key]
+	if !ok {
+		s, ok = base[key]
+	}
 	if !ok {
 		s, ok = en[key]
 	}

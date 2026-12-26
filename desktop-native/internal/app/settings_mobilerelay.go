@@ -158,6 +158,9 @@ func mobileRelayLastSeen(at int64, justNow string) string {
 		if unit == "day" && n == 2 {
 			return "前天"
 		}
+		if i18n.Traditional(i18n.Tag()) {
+			return fmt.Sprintf("%d %s前", n, map[string]string{"minute": "分鐘", "hour": "小時", "day": "天"}[unit])
+		}
 		return fmt.Sprintf("%d%s前", n, map[string]string{"minute": "分钟", "hour": "小时", "day": "天"}[unit])
 	case strings.HasPrefix(lang, "ja"):
 		if unit == "day" && n == 1 {

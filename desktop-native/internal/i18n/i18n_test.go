@@ -24,7 +24,7 @@ func TestT(t *testing.T) {
 
 // The embedded copies must match the renderer's (scripts/sync-locales.sh).
 func TestLocalesInSync(t *testing.T) {
-	for _, f := range []string{"en", "ja", "zh", "ru"} {
+	for _, f := range []string{"en", "ja", "zh", "zh-TW", "ru"} {
 		src, err := os.ReadFile("../../../shared/locales/" + f + ".json")
 		if err != nil {
 			t.Skip("renderer sources not present")
@@ -61,5 +61,58 @@ func TestRussianPlurals(t *testing.T) {
 	}
 	if got := T("settings.general.title", ""); got == "General" || got == "" {
 		t.Errorf("ru general = %q", got)
+	}
+}
+
+// Traditional Chinese has its own catalogue, while Language stays "zh" for
+// what both scripts share; a key it lacks is read from Simplified Chinese.
+func TestTraditionalChinese(t *testing.T) {
+	defer SetLanguage("en")
+	for tag, want := range map[string]string{
+		"zh": "zh", "zh-CN": "zh", "zh-Hans-TW": "zh", "zh-TW": "zh-TW", "zh_TW": "zh-TW",
+		"zh-Hant": "zh-TW", "zh-Hant-HK": "zh-TW", "zh-HK": "zh-TW", "zh-MO": "zh-TW", "ja": "ja", "fr": "en",
+	} {
+		SetLanguage(tag)
+		if got := Catalog(); got != want {
+			t.Errorf("%s: catalogue %q, want %q", tag, got, want)
+		}
+	}
+	SetLanguage("zh-TW")
+	if Language() != "zh" {
+		t.Errorf("language %q", Language())
+	}
+	if got := T("settings.title", ""); got != "設定" {
+		t.Errorf("settings.title = %q", got)
+	}
+	load("zh")["test.onlySimplified"] = "简体"
+	defer delete(load("zh"), "test.onlySimplified")
+	if got := T("test.onlySimplified", "English"); got != "简体" {
+		t.Errorf("missing key = %q", got)
+	}
+}
+
+// Every {{name}} of the Traditional Chinese text is one its English or
+// Simplified Chinese text has, so none is shown unfilled.
+func TestTraditionalChinesePlaceholders(t *testing.T) {
+	names := func(s string) map[string]bool {
+		out := map[string]bool{}
+		for _, p := range strings.Split(s, "{{")[1:] {
+			if n, _, ok := strings.Cut(p, "}}"); ok {
+				out[strings.TrimSpace(n)] = true
+			}
+		}
+		return out
+	}
+	en, zh := load("en"), load("zh")
+	for k, s := range load("zh-TW") {
+		if _, ok := en[k]; !ok {
+			t.Errorf("%s is not an English key", k)
+		}
+		known, simplified := names(en[k]), names(zh[k])
+		for n := range names(s) {
+			if !known[n] && !simplified[n] {
+				t.Errorf("%s: unknown {{%s}} in %q", k, n, s)
+			}
+		}
 	}
 }

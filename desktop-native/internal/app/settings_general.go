@@ -26,7 +26,7 @@ var translateTargets = []selOpt{
 }
 
 // uiLanguages is getSupportedLanguages().
-var uiLanguages = []selOpt{{"en", "English"}, {"zh", "中文"}, {"ja", "日本語"}, {"ru", "Русский"}}
+var uiLanguages = []selOpt{{"en", "English"}, {"zh", "简体中文"}, {"zh-TW", "繁體中文"}, {"ja", "日本語"}, {"ru", "Русский"}}
 
 // generalAdvancedAnchors are the rows inside General's Advanced fold; a
 // search jump to one opens the fold.
@@ -259,7 +259,7 @@ func (a *App) generalLanguageRow(c *ui.Context, p *theme.Palette) {
 	s, T := &a.sw, i18n.T
 	// a2: getCurrentLanguage(), the live language. The words are
 	// this computer's, on a remote computer's page too.
-	lang := i18n.Language()
+	lang := i18n.Catalog()
 	a2Mark(c, p, "settings-general-language", sRow(c.Key("language"), p, T("settings.language", "Language"), "", func() {
 		if v, ok := s.rowSelect(c, p, "language", lang, uiLanguages); ok {
 			a.setUILanguage(v)
