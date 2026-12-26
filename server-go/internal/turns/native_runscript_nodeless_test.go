@@ -128,6 +128,19 @@ func TestNodeLessRunScriptFallsBack(t *testing.T) {
 	}
 }
 
+// A subagent's run_script is approved like its Bash calls: the subagent
+// skips the card, so no thread grant or pending approval is left behind.
+func TestSubagentRunScriptSkipsApproval(t *testing.T) {
+	if !localBridgeInGo() {
+		t.Skip("Node-less turns are off here")
+	}
+	tr, fb, _ := nodeLessRunScriptTurn(t)
+	tr.bashCtx = &subagentBashCtx{ThreadID: tr.p.ThreadID, Local: true}
+	if _, handled, err := runScriptCall(tr); err != nil || !handled || len(fb.got) != 1 {
+		t.Fatalf("handled %v err %v, %d sandbox runs", handled, err, len(fb.got))
+	}
+}
+
 // PM-502: a background run's script stays in Go from the call to the
 // sandbox, and what the script calls is held to the agent's rules.
 func TestHeldRunScriptStaysInGo(t *testing.T) {
