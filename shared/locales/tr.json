@@ -22,7 +22,7 @@
     },
     "today": {
       "tab": "Bugün",
-      "chat": "Chat",
+      "chat": "Sohbet",
       "today": "Bugün",
       "yesterday": "Dün",
       "earlier": "Daha önce",
@@ -167,7 +167,7 @@
   "navigation": {
     "main": "Ana Sayfa",
     "providers": "Sağlayıcılar",
-    "chat": "Chat",
+    "chat": "Sohbet",
     "settings": "Ayarlar"
   },
   "providers": {
@@ -1034,7 +1034,7 @@
       "persistent": "Uzun süreli görevlerde çalışmayı sürdür"
     },
     "speed": "Hız",
-    "standard": "Standard",
+    "standard": "Standart",
     "ultrafast": "Çok Hızlı",
     "ultrafastDesc": "En hızlı seçenek; beklemekten vazgeçen işler içindir."
   },
@@ -1457,7 +1457,7 @@
       "sleep": {
         "title": "Bellek Uyku",
         "enable": "Gecelik Bellek birleştirme etkinleştir",
-        "enableDesc": "Belirlediği zamanda günde bir, Bellek deposunu birleştir: birebir birebir çoğaltmaları arşivle, süresi geçmiş geçici Bellekleri kaldır ve yakın çoğaltma gruplarını birleştir. Makineden çıkan zaman olursa, uygulama başlarken bir sonraki döngü sessiz çalışır. Kaldırılanlar geri yüklenebilir bir arşivde kalır.",
+        "enableDesc": "Belirlediği zamanda günde bir, Bellek deposunu birleştir: birebir çoğaltmaları arşivle, süresi geçmiş geçici Bellekleri kaldır ve yakın çoğaltma gruplarını birleştir. Makineden çıkan zaman olursa, uygulama başlarken bir sonraki döngü sessiz çalışır. Kaldırılanlar geri yüklenebilir bir arşivde kalır.",
         "summary": "{{archived}} arşivlendi · sonraki: {{date}} {{time}}",
         "time": "Uyku zamanı",
         "timeDesc": "Günde ateşlenen yerel saat. 03:00 onu rahatsız etmez; uygun olanı seç.",
@@ -1514,7 +1514,7 @@
         "previewCycle": "Bir sonraki döngü önizle",
         "previewing": "Önizleniyor...",
         "previewArchive": "{{count}} Bellek arşivlenecek",
-        "previewSynthesize": "{{{count}} birleştirilmiş Bellek sentezlenir",
+        "previewSynthesize": "{{count}} birleştirilmiş Bellek sentezlenir",
         "previewSkipped": "Önizleme atlandı: {{reason}}",
         "previewClose": "Önizlemeyi kapat",
         "restoreMergedNotice": "Bu Bellek, önce birleştirilmiş bir kayda dönüştürülmüş (hâlâ aktif): \"{{content}}\". Birleştirilmiş kaydı manuel olarak silmek isteyebilirsiniz.",
@@ -3502,7 +3502,7 @@
     "themeUi": {
       "basedOn": "Dayanıklandı: {{name}}",
       "pluginBadge": "Eklenti",
-      "byAuthor": "{{{author}} tarafından"
+      "byAuthor": "{{author}} tarafından"
     },
     "providerIcon": {
       "defaultIcon": "Varsayılan simge",
@@ -3585,7 +3585,7 @@
       "noMentionChatsHint": "Bu gruplardaki her mesaj yanıt alır; diğer gruplar hala bot'un @-bahsedilmesini gerektirir",
       "userIdPlaceholder": "Open ID, ör. ou_xxxxx",
       "chatIdPlaceholder": "Sohbet Kimliği, ör. oc_xxxxx",
-      "independent": "{{{other}} bağlantısından bağımsız; ikisi aynı anda kullanılabilir.",
+      "independent": "{{other}} bağlantısından bağımsız; ikisi aynı anda kullanılabilir.",
       "mode": "Bağlantı Modu",
       "modeDescription": "Resmi {{brand}} CLI (lark-cli) üzerinden WebSocket bağlantısı, uygulama oluşturur ve kimlik bilgilerini yönetir; herkese açık IP veya tünel aracına ihtiyaç yok. {{independent}}",
       "connectedVia": "{{brand}} CLI üzerinden bağlandı",
@@ -3775,7 +3775,7 @@
     },
     "providersUi": {
       "remoteSignIn": {
-        "title": "{{{name}}'de Oturum Açın",
+        "title": "{{name}}'de Oturum Açın",
         "description": "Alma tarayıcı olmadan bir sunucuda çalışıyor, bu yüzden bu bilgisayarda oturum açıyorsunuz.",
         "openStep": "Oturum açma sayfasını açın ve oturum açın",
         "openButton": "Oturum açma sayfasını aç",
@@ -4008,7 +4008,7 @@
       "extraBodyJson": "Ek Gövde (JSON)",
       "extraBodyExampleBefore": "Bu model için her istek gövdesine birleştirilir. Örnek:",
       "or": "veya",
-      "extraBodyExampleAfter": "düşünme modellerinde çıktıyı kapatmak için.",
+      "extraBodyExampleAfter": "düşünme modellerinde <think> çıktısını kapatmak için.",
       "save": "Kaydet",
       "acpAuth": {
         "googleAccount": "Google Hesabı",
@@ -4066,7 +4066,7 @@
       "restoreDefaults": "Varsayılanları geri yükle",
       "confirm": "Bu sayfadaki her ayarı varsayılanına geri yüklemek istediğinizden emin misiniz?",
       "custom": "Özel",
-      "conflictsWith": "{{{action}} ile çakışıyor"
+      "conflictsWith": "{{action}} ile çakışıyor"
     },
     "groups": {
       "appearance": "Görünüm",
@@ -4128,7 +4128,7 @@
       "deleteBot": "Botu Sil",
       "deleteBotMenu": "Botu Sil…",
       "editBotMenu": "Botu Düzenle…",
-      "deleteConfirmTitle": "{{{bot}}'ı Sil?",
+      "deleteConfirmTitle": "{{bot}}'ı Sil?",
       "deleteConfirmDesc": "Odalarından ve grup sohbetlerinden ayrılır. 1:1 sohbeti konularınızda kalır.",
       "name": "İsim",
       "description": "Açıklama",
@@ -4240,9 +4240,9 @@
         "everyMinute": "Her dakika",
         "everyHour": "Her saat",
         "everyDay": "Her gün",
-        "everyMinutes_other": "Her {{count}}} dakikada bir",
-        "everyHours_other": "Her {{count}}} saatte bir",
-        "everyDays_other": "Her {{count}}} günde bir",
+        "everyMinutes_other": "Her {{count}} dakikada bir",
+        "everyHours_other": "Her {{count}} saatte bir",
+        "everyDays_other": "Her {{count}} günde bir",
         "paused": "Durduruldu",
         "untitled": "İsimsiz rutin"
       },
@@ -4254,7 +4254,7 @@
         "placeholder": "Bu botun daima hatırlaması gerekenler…",
         "notes": "Günlük notlar",
         "noNotes": "Henüz günlük not yok.",
-        "showAll": "Tümünü göster ({{count}}})",
+        "showAll": "Tümünü göster ({{count}})",
         "people": "Kişiler",
         "noResults": "Hiçbir şey bulunamadı."
       },
@@ -4376,7 +4376,7 @@
     "copyError": "Kopyalama hatası",
     "undo": "Geri Al",
     "threadDeleted": "Konu silindi",
-    "threadsDeleted": "{{count}}} konu silindi",
+    "threadsDeleted": "{{count}} konu silindi",
     "learnMore": "Daha fazla bilgi",
     "optional": "isteğe bağlı",
     "quote": "Alıntı",
@@ -4435,8 +4435,8 @@
     "trash": {
       "title": "Son Silinenler",
       "empty": "Son Silinen Sohbet Yok",
-      "daysLeft_one": "{{count}}} gün kaldı",
-      "daysLeft_other": "{{count}}} gün kaldı",
+      "daysLeft_one": "{{count}} gün kaldı",
+      "daysLeft_other": "{{count}} gün kaldı",
       "restore": "Geri Yükle",
       "deleteNow": "Hemen Sil",
       "deleteNowTitle": "Hemen Sil",
@@ -4465,7 +4465,7 @@
       "shelf": "Uykuya Alındı",
       "wake": "Şimdi Uyan",
       "back": "Uykudan Geri",
-      "backMany": "{{count}}} konu uykudan geri döndü",
+      "backMany": "{{count}} konu uykudan geri döndü",
       "open": "Aç",
       "soon": "yakında"
     },
@@ -4553,8 +4553,8 @@
       "exportJson": "JSON",
       "markUnread": "Okunmadı Olarak İşaretle",
       "markRead": "Okundu Olarak İşaretle",
-      "markUnreadN": "Okunmadı Olarak İşaretle ({{count}}})",
-      "markReadN": "Okundu Olarak İşaretle ({{count}}})",
+      "markUnreadN": "Okunmadı Olarak İşaretle ({{count}})",
+      "markReadN": "Okundu Olarak İşaretle ({{count}})",
       "markAllRead": "Tümünü Okundu Olarak İşaretle",
       "shareWithTeam": "Ekip ile paylaş",
       "stopSharingWithTeam": "Ekip ile paylaşımı durdur",
@@ -4924,7 +4924,7 @@
       "pasteHint": "PNG, JPG, GIF, WebP • Panodan yapıştırma desteklenir",
       "pasteToAdd": "Daha fazla görsel eklemek için panodan yapıştırın",
       "clickToReplace": "Değiştirmek için görsele tıklayın",
-      "retrying": "Görüntü için yeniden deneniyor ({{count}}}/{{max}})...",
+      "retrying": "Görüntü için yeniden deneniyor ({{count}}/{{max}})...",
       "maxRetriesReached": "Maksimum yeniden deneme sonrası görüntü oluşturulamadı",
       "date": "Tarih",
       "dateClear": "Temizle",
@@ -4969,8 +4969,8 @@
     }
   },
   "fileExplorer": {
-    "dropTooMany": "Bir seferde çok fazla dosya yükleniyor (en fazla {{count}}} dosya)",
-    "dropTooBig": "{{name}}} 100 MB'ın üstünde",
+    "dropTooMany": "Bir seferde çok fazla dosya yükleniyor (en fazla {{count}} dosya)",
+    "dropTooBig": "{{name}} 100 MB'ın üstünde",
     "contextMenu": {
       "copy": "Kopyala",
       "cut": "Kes",
@@ -5514,13 +5514,13 @@
     },
     "group": {
       "read": "{{topic}} inceleyin",
-      "search": "{{{topic}} için kodu bulun",
-      "research": "{{{topic}} hakkında araştırma toplayın",
+      "search": "{{topic}} için kodu bulun",
+      "research": "{{topic}} hakkında araştırma toplayın",
       "modify": "{{topic}} düzenleyin",
       "command": "{{topic}} çalıştırın",
       "diagnostics": "{{topic}} denetleyin",
       "plan": "{{topic}} planlayın",
-      "collab": "{{{topic}} üzerine iş birliği yapın",
+      "collab": "{{topic}} üzerine iş birliği yapın",
       "external": "{{topic}} getirin",
       "other": "{{topic}} işleyin"
     },
@@ -5696,7 +5696,7 @@
       "done": "Tamamlandı",
       "exitCode": "Çıkış kodu {{code}}",
       "timedOut": "Zaman aşımına uğradı",
-      "killed": "{{{signal}} tarafından sonlandırıldı",
+      "killed": "{{signal}} tarafından sonlandırıldı",
       "partial": "… yalnızca çıktının bir kısmı gösteriliyor"
     }
   },
@@ -5752,7 +5752,7 @@
     "dockRestore": "Geri yükle",
     "hdUnavailable": "Bu sohbetin klasörü buradan açılamıyor.",
     "hdMachineGone": "O makinede artık orada değil.",
-    "hdMachineFilesOnly": "{{{machine}} üzerindeki sohbet için yalnızca dosyaları burada gösterilebilir.",
+    "hdMachineFilesOnly": "{{machine}} üzerindeki sohbet için yalnızca dosyaları burada gösterilebilir.",
     "changeKind": {
       "code": "Kod",
       "tests": "Testler",
@@ -5833,7 +5833,7 @@
     "fileTypeNotSupported": ".{{extension}} dosya türü desteklenmiyor",
     "itemsCount": "{{n}} öğe",
     "fileTooLargePreview": "Önizleme için dosya çok büyük ({{size}})",
-    "binaryFileInArchive": "İkili dosya ({{{type}}) — arşiv içinde önizleme desteklenmiyor",
+    "binaryFileInArchive": "İkili dosya ({{type}}) — arşiv içinde önizleme desteklenmiyor",
     "failedLoadArchive": "Arşiv yüklenemedi",
     "filesCount": "{{n}} dosya",
     "foldersCount": "{{n}} klasör",
