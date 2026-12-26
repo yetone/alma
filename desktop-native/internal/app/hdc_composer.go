@@ -797,6 +797,11 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 							d.text, d.caret = s, at
 							return true
 						}
+						if s, at, ok := cmpNewlineIndent(k.Text(), st, en); ok { // composer_indent.go: keep the line's indent
+							k.SetText(s)
+							d.text, d.caret = s, at
+							return true
+						}
 					}
 					return false
 				})

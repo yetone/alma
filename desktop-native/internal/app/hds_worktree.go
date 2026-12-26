@@ -1068,9 +1068,14 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 						submit()
 						return true
 					}
-					if k.Key == ui.KeyEnter && expanded && k.Mods&^ui.Shift == 0 {
+					if k.Key == ui.KeyEnter && k.Mods&^ui.Shift == 0 && (expanded || k.Mods&ui.Shift != 0) {
 						st, en = k.Selection()
 						if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go
+							k.SetText(s)
+							d.caret = at
+							return true
+						}
+						if s, at, ok := cmpNewlineIndent(k.Text(), st, en); ok { // composer_indent.go: keep the line's indent
 							k.SetText(s)
 							d.caret = at
 							return true

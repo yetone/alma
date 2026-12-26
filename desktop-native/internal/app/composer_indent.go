@@ -108,3 +108,27 @@ func indentPrefixRuneCount(s string) int {
 	}
 	return n
 }
+
+// cmpNewlineIndent inserts a newline at the selection and carries the current
+// line's leading indentation (the whitespace before the caret) to the new
+// line, so pressing Enter in an indented block keeps the indent. ok is false
+// when there is no indentation to carry, letting the editor insert a plain
+// newline as usual.
+func cmpNewlineIndent(text string, selStart, selEnd int) (next string, caret int, ok bool) {
+	runes := []rune(text)
+	if selStart < 0 || selEnd < selStart || selEnd > len(runes) {
+		return "", 0, false
+	}
+	lineStart := lineStartForRunes(runes, selStart)
+	end := lineStart
+	for end < selStart && (runes[end] == ' ' || runes[end] == '\t') {
+		end++
+	}
+	if end == lineStart {
+		return "", 0, false
+	}
+	indent := string(runes[lineStart:end])
+	ins := "\n" + indent
+	out := string(runes[:selStart]) + ins + string(runes[selEnd:])
+	return out, selStart + utf8.RuneCountInString(ins), true
+}
