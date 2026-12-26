@@ -129,24 +129,42 @@ func TestUx38WorkingLeadStays(t *testing.T) {
 }
 
 // Select Mode hides the rows above the projects: a chat picked there shows
-// its tick in its project, which opens when it was closed.
+// its tick in its project, which opens when it was closed, as do the chat
+// group and the Leads the chat is under.
 func TestSbSelectShowsThePickedRow(t *testing.T) {
-	a, tt := sbStatusApp(t)
-	a.sb.projCollapsed = map[string]bool{"p2": true}
-	a.unread = map[string]bool{"c5": true}
-	a.sbTouch()
-	sbStatusFrames(tt)
-	r := sbRowsOf(tt, "Chat 5")
-	if len(r) != 1 {
-		t.Fatalf("%d rows of Chat 5 with its project closed, want the one under Unread", len(r))
-	}
-	tt.ClickAtWith(ui.Cmd, r[0].X+r[0].W/2, r[0].Y+r[0].H/2)
-	sbStatusFrames(tt)
-	if !a.selectMode || !a.selected["c5"] || a.current != "c0" {
-		t.Fatalf("select %v, picked %v, open %s", a.selectMode, a.selected, a.current)
-	}
-	if n := len(sbRowsOf(tt, "Chat 5")); n != 1 {
-		t.Errorf("%d rows of the picked chat in sight, want 1", n)
+	for name, fold := range map[string]func(*App){
+		"project": func(a *App) { a.sb.projCollapsed = map[string]bool{"p2": true} },
+		"group": func(a *App) {
+			a.threadByID("c5").Metadata = json.RawMessage(`{"threadGroup":{"id":"g1","name":"Drafts"}}`)
+			a.sb.collapsedGroups = map[string]bool{"g1": true}
+		},
+		"lead": func(a *App) {
+			a.threadByID("c5").Metadata = json.RawMessage(`{"leadParentId":"c6"}`)
+			a.threadByID("c6").Metadata = json.RawMessage(`{"leadParentId":"c7"}`)
+			a.leadHub().nest.folded = map[string]bool{"c6": true, "c7": true}
+			slot := 1 // a Lead's chat is not listed under Unread
+			a.threadByID("c5").SidebarPinSlot = &slot
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, tt := sbStatusApp(t)
+			fold(a)
+			a.unread = map[string]bool{"c5": true}
+			a.sbTouch()
+			sbStatusFrames(tt)
+			r := sbRowsOf(tt, "Chat 5")
+			if len(r) != 1 {
+				t.Fatalf("%d rows of Chat 5 while folded away, want the one above the projects", len(r))
+			}
+			tt.ClickAtWith(ui.Cmd, r[0].X+r[0].W/2, r[0].Y+r[0].H/2)
+			sbStatusFrames(tt)
+			if !a.selectMode || !a.selected["c5"] || a.current != "c0" {
+				t.Fatalf("select %v, picked %v, open %s", a.selectMode, a.selected, a.current)
+			}
+			if n := len(sbRowsOf(tt, "Chat 5")); n != 1 {
+				t.Errorf("%d rows of the picked chat in sight, want 1", n)
+			}
+		})
 	}
 }
 
