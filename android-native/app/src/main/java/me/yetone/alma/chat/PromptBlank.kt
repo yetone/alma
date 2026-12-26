@@ -41,17 +41,28 @@ class PickedPrompt(prompt: PromptInfo, draft: String, trigger: ComposerTrigger) 
     val text: String
     val references: List<ComposerReferenceToken>
 
-    /** The blank to fill in first. Without one the prompt is sent. */
+    /** Where to go on in the field: the prompt's first blank; without one,
+     *  the next blank after it or the end of the prompt. Null when nothing
+     *  follows a prompt without a blank: it is sent. */
     val blank: FieldSelection?
 
     init {
         val (head, tail) = trigger.around(draft)
         // References become chips here, not in the composer's textChanged:
         // that would change the text again, and the caret would go to its end.
-        val (plain, refs) = if (prompt.hasBlank) ComposerReferences.unmaterialize(prompt.content) else prompt.content to emptyList()
+        val waits = prompt.hasBlank || tail.isNotEmpty()
+        val (plain, refs) = if (waits) ComposerReferences.unmaterialize(prompt.content) else prompt.content to emptyList()
         text = ComposerTrigger.join(head + plain, tail)
         references = refs
         // Not in the tail: the same prompt may be there already.
-        blank = PromptBlank.first(plain, head + plain)?.let { FieldSelection(text, it) }
+        val own = PromptBlank.first(plain, head + plain)
+        val next = PromptBlank.first(tail, tail)
+        val at = text.length - tail.length
+        blank = when {
+            own != null -> FieldSelection(text, own)
+            !waits -> null
+            next != null -> FieldSelection(text, TextRange(at + next.start, at + next.end))
+            else -> FieldSelection(text, TextRange((head + plain).length))
+        }
     }
 }

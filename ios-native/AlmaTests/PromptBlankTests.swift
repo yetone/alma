@@ -50,6 +50,24 @@ final class PromptBlankTests: XCTestCase {
         XCTAssertNil(sent.blank, "without a blank it is sent")
     }
 
+    /// Picked inside a draft, one without a blank isn't sent with the rest
+    /// of the draft unfinished: it waits, and the next blank is selected.
+    func testAPromptPickedInsideADraftWaits() throws {
+        let at = ComposerTrigger.slash(query: "ti", start: 9)
+        let next = PickedPrompt(try prompt("Tidy the diff"), in: "👍 Review /ti on {{branch}} by {{day}}", at: at)
+        XCTAssertEqual(next.text, "👍 Review Tidy the diff on {{branch}} by {{day}}")
+        XCTAssertEqual(next.blank?.text, next.text)
+        XCTAssertEqual((next.text as NSString).substring(with: try XCTUnwrap(next.blank).range), "{{branch}}")
+        let caret = PickedPrompt(try prompt("Tidy the diff"), in: "👍 Review /ti now", at: at)
+        XCTAssertEqual(caret.text, "👍 Review Tidy the diff now")
+        XCTAssertEqual(caret.blank?.range, NSRange(location: 23, length: 0), "after the prompt")
+        // A reference in it is a chip, as in any text that waits.
+        let chip = PickedPrompt(try prompt("Compare @[main.go](alma://file/m)"), in: "/ti\n{{file}}", at: .slash(query: "ti", start: 0))
+        XCTAssertEqual(chip.text, "Compare @main.go\n{{file}}")
+        XCTAssertEqual(chip.references.map(\.label), ["main.go"])
+        XCTAssertEqual(chip.blank?.range, NSRange(location: 17, length: 8))
+    }
+
     /// Its references are chips; the selection is for the text with them.
     func testAPickedPromptsReferences() throws {
         let picked = PickedPrompt(try prompt("Compare @[main.go](alma://file/m) with {{file}}"), in: "/", at: .slash(query: "", start: 0))

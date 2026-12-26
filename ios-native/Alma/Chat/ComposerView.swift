@@ -1772,7 +1772,8 @@ struct ComposerView: View {
 
     /// A saved prompt is sent as the message. One with a {{blank}} stays in
     /// the field, its first blank selected to type over, as on the desktop
-    /// (Discord: IceCodeNew).
+    /// (Discord: IceCodeNew). So does one picked inside a draft: what
+    /// follows the caret may have blanks of its own.
     private func pickPrompt(_ prompt: PromptInfo) {
         // The list closes with the pick; a second tap while it slides away
         // would send the draft with its blank unfilled.

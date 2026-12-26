@@ -48,7 +48,8 @@ class PromptPickTest {
                 "/api/prompts" -> """[{"id":"1","name":"Summary","content":"Summarize {{file}} briefly"},
                     {"id":"2","name":"Asking","content":"Ask @{{person}} about it"},
                     {"id":"3","name":"Tidy","content":"Tidy the diff"},
-                    {"id":"4","name":"Lines","content":"Review {{file}}\nFocus on bugs"}]"""
+                    {"id":"4","name":"Lines","content":"Review {{file}}\nFocus on bugs"},
+                    {"id":"5","name":"Branch","content":"Review {{file}} on {{branch}}"}]"""
                 "/api/skills" -> """{"skills":[]}"""
                 "/api/plugins/commands" -> "[]"
                 "/api/refs/kinds" -> """{"kinds":[{"kind":"file","label":"Files"}]}"""
@@ -128,6 +129,15 @@ class PromptPickTest {
         chat()
         pick("Tidy")
         rule.waitUntil(5_000) { text().isNullOrEmpty() }
+    }
+
+    @Test fun oneWithoutABlankPickedInABlankWaits() {
+        chat()
+        pick("Branch")
+        field().performTextInput("/ti")
+        pick("Tidy")
+        assertEquals("Review Tidy the diff on {{branch}}", text())
+        assertEquals(TextRange(24, 34), selection())
     }
 
     /** The computer didn't answer for its prompts at the first "/": they are

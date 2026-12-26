@@ -46,6 +46,25 @@ class PromptBlankTest {
         assertNull("without a blank it is sent", sent.blank)
     }
 
+    /** Picked inside a draft, one without a blank isn't sent with the rest
+     *  of the draft unfinished: it waits, and the next blank is selected. */
+    @Test fun aPromptPickedInsideADraftWaits() {
+        val tidy = PromptInfo("1", "n", "Tidy the diff")
+        val at = ComposerTrigger.Slash("ti", 7)
+        val next = PickedPrompt(tidy, "Review /ti on {{branch}} by {{day}}", at)
+        assertEquals("Review Tidy the diff on {{branch}} by {{day}}", next.text)
+        assertEquals(next.text, next.blank?.text)
+        assertEquals("{{branch}}", next.text.substring(next.blank!!.range.start, next.blank!!.range.end))
+        val caret = PickedPrompt(tidy, "Review /ti now", at)
+        assertEquals("Review Tidy the diff now", caret.text)
+        assertEquals("after the prompt", TextRange(20), caret.blank?.range)
+        // A reference in it is a chip, as in any text that waits.
+        val chip = PickedPrompt(PromptInfo("2", "n", "Compare @[main.go](alma://file/m)"), "/ti\n{{file}}", ComposerTrigger.Slash("ti", 0))
+        assertEquals("Compare @main.go\n{{file}}", chip.text)
+        assertEquals(listOf("main.go"), chip.references.map { it.label })
+        assertEquals(TextRange(17, 25), chip.blank?.range)
+    }
+
     /** Its references are chips; the selection is for the text with them. */
     @Test fun aPickedPromptsReferences() {
         val picked = PickedPrompt(PromptInfo("1", "n", "Compare @[main.go](alma://file/m) with {{file}}"), "/", ComposerTrigger.Slash("", 0))
