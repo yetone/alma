@@ -359,7 +359,11 @@ func (s *surface) eventWindow() ptr {
 }
 
 func (s *surface) Size() (float64, float64, float64) {
-	return float64(gtkWidgetGetAllocatedWidth(s.area)), float64(gtkWidgetGetAllocatedHeight(s.area)), float64(max(gtkWidgetGetScaleFactor(s.area), 1))
+	gtkScale := max(gtkWidgetGetScaleFactor(s.area), 1)
+	extra := extraScaleForGTKScale(gtkScale)
+	return float64(gtkWidgetGetAllocatedWidth(s.area)) / extra,
+		float64(gtkWidgetGetAllocatedHeight(s.area)) / extra,
+		float64(gtkScale) * extra
 }
 
 func (s *surface) RequestFrame() {
@@ -601,7 +605,13 @@ func (s *surface) SetTextInput(t platform.TextInputState) {
 	s.input = t
 	s.textInput, s.caret = active, caret
 	if active {
-		r := gdkRectangle{X: int32(caret.X), Y: int32(caret.Y), Width: max(int32(caret.W), 1), Height: int32(caret.H + 0.5)}
+		extra := s.extraScale()
+		r := gdkRectangle{
+			X:      int32(math.Round(caret.X * extra)),
+			Y:      int32(math.Round(caret.Y * extra)),
+			Width:  max(int32(math.Round(caret.W*extra)), 1),
+			Height: int32(math.Round(caret.H*extra + 0.5)),
+		}
 		gtkIMContextSetCursorLoc(s.im, &r)
 	}
 }
@@ -641,6 +651,17 @@ func (s *surface) send(ev platform.SurfaceEvent) bool {
 	}
 	if s.w.closed {
 		return false
+	}
+	if extra := s.extraScale(); extra != 1 {
+		switch ev.Kind {
+		case platform.PointerDown, platform.PointerUp, platform.PointerMove, platform.PointerZoom, platform.DataDragOver, platform.DataDrop, platform.WebViewPress:
+			ev.X, ev.Y = ev.X/extra, ev.Y/extra
+		case platform.PointerScroll:
+			ev.X, ev.Y = ev.X/extra, ev.Y/extra
+			if ev.Precise {
+				ev.DX, ev.DY = ev.DX/extra, ev.DY/extra
+			}
+		}
 	}
 	return s.w.h.SurfaceEvent(ev)
 }

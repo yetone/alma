@@ -21,6 +21,7 @@ import (
 
 var (
 	cbThemeChanged    ptr
+	cbDPIChanged      ptr
 	cbMonitorsChanged ptr
 	cbNotification    ptr
 	cbPowerSignal     ptr
@@ -29,6 +30,29 @@ var (
 
 func initSystemCallbacks() {
 	cbThemeChanged = purego.NewCallback(func(a, b, data ptr) { theBackend.h.ThemeChanged() })
+	cbDPIChanged = purego.NewCallback(func(settings, pspec, data ptr) {
+		for _, w := range theBackend.windows {
+			if w.closed {
+				continue
+			}
+			if w.controls != nil {
+				if w.opts.TitleBarHeight > 0 {
+					h := dipToGTK(w.opts.TitleBarHeight, w.extraScale())
+					for _, bar := range w.controls.bars {
+						if bar != 0 {
+							gtkWidgetSetSizeRequest(bar, -1, h)
+						}
+					}
+				}
+				w.measureControls()
+			}
+			if s := w.surface; s != nil {
+				s.send(platform.SurfaceEvent{Kind: platform.SurfaceResize})
+				s.queueDraw()
+			}
+		}
+		theBackend.h.DisplaysChanged()
+	})
 	cbMonitorsChanged = purego.NewCallback(func(display, monitor, data ptr) { theBackend.h.DisplaysChanged() })
 	cbPortalSignal = purego.NewCallback(portalSignal)
 	cbPowerSignal = purego.NewCallback(func(conn, sender, path, iface, signal, params, data ptr) {
@@ -67,6 +91,7 @@ func initSystemCallbacks() {
 	settings := gtkSettingsGetDefault()
 	connect(settings, "notify::gtk-theme-name", cbThemeChanged, 0)
 	connect(settings, "notify::gtk-font-name", cbThemeChanged, 0) // Theme.UIFont
+	connect(settings, "notify::gtk-xft-dpi", cbDPIChanged, 0)
 	connect(settings, "notify::gtk-decoration-layout", cbDecorationLayout, 0)
 	connect(settings, "notify::gtk-application-prefer-dark-theme", cbThemeChanged, 0)
 	connect(settings, "notify::gtk-enable-animations", cbThemeChanged, 0) // Theme.Preferences
@@ -238,12 +263,14 @@ func (screen) Displays() []platform.Display {
 		var geo, work gdkRectangle
 		gdkMonitorGetGeometry(m, &geo)
 		gdkMonitorGetWorkarea(m, &work)
+		gtkScale := max(gdkMonitorGetScaleFactor(m), 1)
+		extra := extraScaleForGTKScale(gtkScale)
 		out = append(out, platform.Display{
 			ID:          int64(i),
 			Label:       goStr(gdkMonitorGetModel(m)),
-			Bounds:      platform.Rect{X: int(geo.X), Y: int(geo.Y), Width: int(geo.Width), Height: int(geo.Height)},
-			WorkArea:    platform.Rect{X: int(work.X), Y: int(work.Y), Width: int(work.Width), Height: int(work.Height)},
-			ScaleFactor: float64(gdkMonitorGetScaleFactor(m)),
+			Bounds:      rectGTKToDIP(platform.Rect{X: int(geo.X), Y: int(geo.Y), Width: int(geo.Width), Height: int(geo.Height)}, extra),
+			WorkArea:    rectGTKToDIP(platform.Rect{X: int(work.X), Y: int(work.Y), Width: int(work.Width), Height: int(work.Height)}, extra),
+			ScaleFactor: float64(gtkScale) * extra,
 			Primary:     m == primary || (primary == 0 && i == 0),
 		})
 	}
@@ -264,7 +291,8 @@ func (screen) CursorPoint() platform.Point {
 	}
 	var x, y int32
 	gdkDeviceGetPosition(gdkSeatGetPointer(gdkDisplayGetDefaultSeat(d)), nil, &x, &y)
-	return platform.Point{X: int(x), Y: int(y)}
+	extra := extraScaleForGTKScale(monitorScaleAtPoint(d, x, y))
+	return platform.Point{X: gtkToDIP(x, extra), Y: gtkToDIP(y, extra)}
 }
 
 // Theme.
