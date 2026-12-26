@@ -65,6 +65,21 @@ type ModelAgent struct{ Provider *acp.Provider }
 // Model is the provider's language model (created on first use).
 func (a *ModelAgent) Model() *acp.Model { return a.Provider.Call() }
 
+// disconnected checks an existing connection without starting a new model.
+// An agent that has not connected yet is still reusable.
+func (a *ModelAgent) disconnected() bool {
+	if m := a.Provider.Model(); m != nil {
+		if c := m.Connection(); c != nil {
+			select {
+			case <-c.Done():
+				return true
+			default:
+			}
+		}
+	}
+	return false
+}
+
 // Pid implements Agent.
 func (a *ModelAgent) Pid() int {
 	if m := a.Provider.Model(); m != nil {

@@ -298,10 +298,6 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 			cfg.CompactionMark = pre.Config.CompactionMark
 		}
 	}
-	var claudeEnv map[string]string
-	if pre == nil || !pre.Config.sameAgent(cfg) || pre.secretsStamp != stamp {
-		claudeEnv = m.d.ClaudeExecutableEnv(cfg.Command, cfg.Args, cfg.APIProviderEnv)
-	}
 
 	m.mu.Lock()
 	if ex := m.sessions[key]; ex != nil {
@@ -312,7 +308,12 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		// Alma compacted the thread since the agent started: the agent's own
 		// history is the one that was too long.
 		compacted := ex.Config.CompactionMark != cfg.CompactionMark
-		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow && !compacted {
+		// Stop can return while the previous prompt is still draining. Its
+		// updates and cancel timer must stay on the old agent.
+		stopping := ex.Guard != nil && ex.Guard.hasCancelledInflight()
+		a, isModel := ex.Agent.(*ModelAgent)
+		disconnected := isModel && a.disconnected()
+		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow && !compacted && !stopping && !disconnected {
 			ex.mu.Lock()
 			ex.lastActiveAt = m.d.Now()
 			ex.mu.Unlock()
@@ -349,7 +350,7 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	for k, v := range m.d.Host.BuildAcpEnv(cfg.Command, cfg.APIProviderEnv, cfg.Args) {
 		env[k] = v
 	}
-	for k, v := range claudeEnv {
+	for k, v := range m.d.ClaudeExecutableEnv(cfg.Command, cfg.Args, cfg.APIProviderEnv) {
 		env[k] = v
 	}
 	alma := cfg.RequestThreadID
@@ -455,7 +456,12 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 			}
 			s.mu.Unlock()
 			if done {
-				m.d.WriteTurnState(s.TurnFile, TurnState{ThreadID: s.AlmaThreadID})
+				// The replacement session uses the same turn file.
+				m.mu.Lock()
+				if m.sessions[s.Key] == s {
+					m.d.WriteTurnState(s.TurnFile, TurnState{ThreadID: s.AlmaThreadID})
+				}
+				m.mu.Unlock()
 			}
 			m.ReapIdle(m.d.Now())
 		},
@@ -640,10 +646,14 @@ func (m *Manager) disposeSession(s *Session, immediate bool) {
 
 func (m *Manager) dispose(s *Session, immediate bool) {
 	m.mu.Lock()
+	if m.sessions[s.Key] != s {
+		m.mu.Unlock()
+		return
+	}
 	m.dropLocked(s.Key, s)
+	m.d.RemoveTurnFile(s.TurnFile)
 	m.mu.Unlock()
 	m.disposeSession(s, immediate)
-	m.d.RemoveTurnFile(s.TurnFile)
 }
 
 func (m *Manager) ensureReaper() {

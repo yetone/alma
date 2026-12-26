@@ -34,8 +34,10 @@ type TurnHooks struct {
 
 type inflightPrompt struct {
 	sessionID      string
+	ctx            context.Context
 	cancel         func(sessionID string)
 	settled        bool
+	cancelled      bool
 	steerCancelled bool
 	// replied is closed at the agent's reply; nil when the turn waits for
 	// the agent.
@@ -115,6 +117,18 @@ func (g *TurnGuard) HasInflight() bool {
 	return g.inflight != nil && !g.inflight.settled
 }
 
+// hasCancelledInflight reports whether an in-flight prompt has been cancelled
+// (by Stop or context cancellation) and has not yet settled.
+func (g *TurnGuard) hasCancelledInflight() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	in := g.inflight
+	if in == nil || in.settled {
+		return false
+	}
+	return in.cancelled || (in.ctx != nil && in.ctx.Err() != nil)
+}
+
 func safe(f func()) {
 	if f == nil {
 		return
@@ -133,6 +147,7 @@ func (g *TurnGuard) Cancel() bool {
 		g.mu.Unlock()
 		return false
 	}
+	in.cancelled = true
 	g.mu.Unlock()
 	if in.sessionID != "" && in.cancel != nil {
 		if hooks.Log != nil {
@@ -183,7 +198,7 @@ func (g *TurnGuard) SoftCancel() bool {
 // after it settled cancels nothing. prompt should itself return once the
 // agent ends the turn, whatever ctx does.
 func (g *TurnGuard) Prompt(ctx context.Context, sessionID string, cancel func(sessionID string), prompt func() (any, error)) (any, error) {
-	entry := &inflightPrompt{sessionID: sessionID, cancel: cancel}
+	entry := &inflightPrompt{sessionID: sessionID, ctx: ctx, cancel: cancel}
 	g.mu.Lock()
 	hooks := g.hooks
 	g.mu.Unlock()
