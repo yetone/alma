@@ -527,9 +527,15 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		}
 		bots := a.sbBotsListed()
 		if a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0) {
+			chats := a.botParallelChats()
 			for _, bot := range bots {
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
-				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
+				var row ui.Element
+				if bot.IsDefault {
+					row = a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
+				} else {
+					row = a.sbParallelBotRow(c, p, bot, active, len(chats[bot.ID]) > 0)
+				}
 				if row.Clicked() {
 					a.openBotDM(bot.ID)
 				}
@@ -561,6 +567,11 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 					}
 				})
+				if !bot.IsDefault && a.bots.expanded[bot.ID] {
+					for _, index := range chats[bot.ID] {
+						a.sbParallelChat(c, p, &a.threads[index])
+					}
+				}
 			}
 		}
 		if len(a.bots.rooms) == 0 {

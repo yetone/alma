@@ -16,6 +16,10 @@ import (
 // botsState holds the multi-bot roster, collaborative Bot Rooms, pending
 // proposals, discoverable group targets, and live speaking-bot state.
 type botsState struct {
+	expanded                 map[string]bool  // Open bot chat lists in this window.
+	parallel                 map[string][]int // indexes into a.threads, keyed by bot ID
+	parallelVer, parallelLen int
+
 	bots             []api.BotProfile
 	proposals        []api.BotProposal
 	templates        []api.BotTemplate
