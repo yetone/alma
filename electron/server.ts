@@ -45,6 +45,7 @@ import {
     ThreadFileDeliveryError,
 } from './threadFileDelivery';
 import { noticesForModel, parseThreadNotice, threadNoticeMessage, threadNoticeNoContext, ThreadNoticeError } from './threadNotice';
+import { parseThreadWidget, ThreadWidgetError, threadWidgetMessage, threadWidgetPart, type ThreadWidgetInput } from './threadWidget';
 import { lastReplyOnPath, parseThreadSend, threadRunStatus, threadSendContext, ThreadSendError, TurnOutcomeLog, type ThreadActivity, type ThreadSendEffort } from './threadFanout';
 import { isUserParticipation, messageOriginMetadata } from '../shared/lib/conversationTime';
 import { isRecoveryInjected } from '../shared/lib/recoveryMessage';
@@ -8301,6 +8302,12 @@ export class APIServer {
         // `alma thread notify`: an outside event's plain-text message, no model call.
         this.app.post('/api/threads/:threadId/notify', (req, res) => {
             const r = this.threadNoticeCore(req.params.threadId, req.body);
+            return res.status(r.status).json(r.body);
+        });
+
+        // `alma send widget --thread <id>`: standalone tool-widgetRenderer card, no model call.
+        this.app.post('/api/threads/:threadId/widget', (req, res) => {
+            const r = this.threadWidgetCore(req.params.threadId, req.body);
             return res.status(r.status).json(r.body);
         });
 
@@ -21526,6 +21533,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                     // registry's Busy; Node writes in one synchronous step.
                     case 'notify':
                         return res.json(this.threadNoticeCore(threadId, b.body, b.goBusy === true));
+                    case 'widget':
+                        return res.json(this.threadWidgetCore(threadId, b.body, b.goBusy === true));
                     // go-bridge(turns) B30: Go wrote the notice row itself
                     // (addMessage's transaction); Node does what follows it
                     // there: the gallery/FTS index and message_added.
@@ -21739,6 +21748,73 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (error instanceof ThreadNoticeError) return { status: error.status, body: { error: error.message } };
             console.error('[ThreadNotice] Failed:', error);
             return { status: 500, body: { error: 'Notice failed' } };
+        }
+    }
+
+    /**
+     * Splice a finished `tool-widgetRenderer` part into the live assistant
+     * message for `threadId`, anchored after `afterToolCallId` when present
+     * (exact same queue + delta/persistence path as send-photo).
+     */
+    private tryInjectWidgetIntoInflightMessage(
+        threadId: string,
+        messageStorageId: string,
+        input: ThreadWidgetInput,
+        afterToolCallId?: string
+    ): boolean {
+        const inflight = this.inflightAssistantMessages.get(threadId);
+        if (!inflight || inflight.messageStorageId !== messageStorageId) return false;
+        if (!this.genHas('widget inject', threadId)) return false;
+
+        const part = threadWidgetPart(input, `widget_${databaseService.generateId()}`) as UIPart;
+        const buf = this.pendingMessagePartInjections.get(messageStorageId) ?? [];
+        buf.push({ afterToolCallId: afterToolCallId || null, part });
+        this.pendingMessagePartInjections.set(messageStorageId, buf);
+        // go-bridge(turn-touch): a Go turn writing this row reads the parts on its next row.
+        this.goTurnBridge?.injected(messageStorageId);
+        return true;
+    }
+
+    /**
+     * `alma send widget --thread <id>` (POST /api/threads/:threadId/widget).
+     * When idle, writes a standalone assistant row with a finished
+     * `tool-widgetRenderer` part (like threadNoticeCore). When generating,
+     * splices the card inline into the live assistant message in order
+     * (like tryInjectImageIntoInflightMessage).
+     */
+    private threadWidgetCore(threadId: string, body: unknown, goBusy?: boolean): { status: number; body: unknown } {
+        try {
+            const parsed = parseThreadWidget(body);
+            const { messageId: requestedId, toolCallId, ...input } = parsed;
+            const thread = databaseService.getThreadById(threadId);
+            if (!thread) throw new ThreadWidgetError(404, 'Thread not found');
+            const busy = goBusy === undefined ? this.threadBusy(threadId, 'widget') : this.goDecidedBusy('widget', threadId, goBusy);
+            if (busy) {
+                const liveId = this.inflightAssistantMessages.get(threadId)?.messageStorageId ?? null;
+                if (requestedId && requestedId !== liveId) {
+                    throw new ThreadWidgetError(409, 'Widget turn is no longer active');
+                }
+                if (!liveId) {
+                    throw new ThreadWidgetError(409, 'Assistant message is not ready for delivery');
+                }
+                if (this.tryInjectWidgetIntoInflightMessage(threadId, liveId, input, toolCallId)) {
+                    return { status: 200, body: { ok: true, messageId: liveId, injected: true } };
+                }
+                if (this.threadBusy(threadId, 'widget')) {
+                    throw new ThreadWidgetError(409, 'Widget turn is no longer active');
+                }
+            }
+            const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
+            const [saved] = databaseService.addMessage(threadId, threadWidgetMessage(databaseService.generateId(), input), {
+                parentId: activePath.at(-1) ?? null,
+                appendToActivePath: true,
+            });
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(saved));
+            return { status: 200, body: { ok: true, messageId: saved.id } };
+        } catch (error) {
+            if (error instanceof ThreadWidgetError) return { status: error.status, body: { error: error.message } };
+            console.error('[ThreadWidget] Failed:', error);
+            return { status: 500, body: { error: 'Widget failed' } };
         }
     }
 

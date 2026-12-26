@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -72,6 +73,34 @@ func TestG453InjectParts(t *testing.T) {
 	live.retakenBy = ""
 	if _, ok := r.NodeLessTurn("th"); ok {
 		t.Error("taken with the local bridge off")
+	}
+}
+
+func TestWidgetInjectPreservesOrderAndFields(t *testing.T) {
+	parts := []ai.UIMessagePart{
+		{Type: "text", Text: "Checking..."},
+		{Type: "tool-Bash", ToolCallID: "call_bash_1", State: "output-available"},
+		{Type: "text", Text: "Done."},
+	}
+	raw := json.RawMessage(`[{"afterToolCallId":"call_bash_1","part":{"type":"tool-widgetRenderer","toolCallId":"widget_1","state":"output-available","input":{"title":"Status","description":"Live","html":"<div>ok</div>"},"output":{"rendered":true}}}]`)
+	inj := decodeInjected(raw)
+	if len(inj) != 1 {
+		t.Fatalf("decoded %d parts, want 1", len(inj))
+	}
+	merged := mergeInjectedParts(parts, inj)
+	if len(merged) != 4 {
+		t.Fatalf("merged len = %d, want 4", len(merged))
+	}
+	if merged[0].Type != "text" || merged[1].ToolCallID != "call_bash_1" || merged[2].Type != "tool-widgetRenderer" || merged[3].Text != "Done." {
+		t.Fatalf("unexpected order: %+v", merged)
+	}
+	b, err := json.Marshal(merged[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"tool-widgetRenderer","toolCallId":"widget_1","state":"output-available","input":{"title":"Status","description":"Live","html":"<div>ok</div>"},"output":{"rendered":true}}`
+	if string(b) != want {
+		t.Fatalf("got  %s\nwant %s", b, want)
 	}
 }
 

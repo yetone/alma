@@ -87,6 +87,6 @@ const routeWordList = "" +
 	"tool-group-summary tool-model tools touch trace traces transcribe " +
 	"translate trash tts turns type type_text ui-host unlink unpin unstage " +
 	"unstage-all update updates upload usage v1 validate viewport vitals " +
-	"voice voice-notes wake weekly weixin whisper window-capture windows " +
+	"voice voice-notes wake weekly weixin whisper widget window-capture windows " +
 	"workspace workspace-dirs workspace-icons workspaces worktree " +
 	"worktree-settings worktrees worktrunk ws "
