@@ -17,10 +17,25 @@ class ArchivePickedTest {
         assertTrue(archivable(chat("ok"), false)); assertFalse(archivable(chat("ok"), true)); assertFalse(archivable(chat("arc", status = "archived"), false)); assertFalse(archivable(chat("busy", gen = true), false))
     }
 
+    @Test fun aGeneratingChildKeepsEveryLeadOutOfTheArchiveBatch() {
+        val tree = listOf(chat("top"), chat("lead", "top"), chat("kid", "lead", gen = true), chat("idle"))
+        val held = withLeadsAbove(tree, emptySet())
+        assertEquals(listOf("idle"), tree.filter { archivable(it, it.id in held) }.map { it.id })
+        val settled = tree.map { if (it.id == "kid") it.copy(isGenerating = false) else it }
+        assertTrue(withLeadsAbove(settled, emptySet()).isEmpty())
+    }
+
+    @Test fun aLiveTurnHoldsBothBranchesOfAChangingLeadTree() {
+        val tree = listOf(chat("top"), chat("lead", "top"), chat("kid", "lead"), chat("other"))
+        val live = mapOf("kid" to "other", "top" to "kid")
+        assertEquals(setOf("kid", "other", "lead", "top"), withLeadsAbove(tree, setOf("kid"), live))
+        assertTrue(withLeadsAbove(tree, emptySet(), live).isEmpty())
+    }
+
     @Test fun aLeadWaitsUntilItsWorkIsKnown() {
         val tree = listOf(chat("top"), chat("kid", "top"), chat("loose"))
-        assertTrue(leadUnread(tree, "top", known = false)); assertFalse(leadUnread(tree, "top", known = true))
-        assertFalse(leadUnread(tree, "kid", known = false)); assertFalse(leadUnread(tree, "loose", known = false))
+        assertEquals(setOf("top"), withLeadsAbove(tree, emptySet(), known = false))
+        assertTrue(withLeadsAbove(tree, emptySet(), known = true).isEmpty())
         assertTrue(noLeadsHere(ApiError(404, ""))); assertFalse(noLeadsHere(ApiError(500, ""))); assertFalse(noLeadsHere(java.io.IOException()))
     }
 }

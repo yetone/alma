@@ -32,6 +32,45 @@ final class ArchivePickedTests: XCTestCase {
         XCTAssertTrue(app.canArchive(top))
     }
 
+    func testBusyChildHoldsItsLeadsUntilTheTurnEnds() async {
+        let backend = ArchiveBackend(leads: #"{"leads":[{"ref":"alma:lead","counts":{"working":0,"needs_you":1},"children":["alma:kid"]}]}"#)
+        let app = AppModel()
+        app.useBackendForTesting(backend)
+        let top = chat("top"), lead = chat("lead", #"{"leadParentId":"top"}"#)
+        let kid = chat("kid", #"{"leadParentId":"lead"}"#, gen: true)
+        app.seedThreadsForTesting([top, lead, kid, chat("idle")])
+        await app.refreshActiveLeads()
+        await app.setThreadStatus("top", to: "archived")
+        let done = await app.archiveThreads(["top", "lead", "kid", "idle"])
+        XCTAssertEqual(done.undo, ["idle"])
+        XCTAssertEqual(backend.puts, ["/api/threads/idle"])
+        func snapshot(_ ids: [String], subagents: [String] = []) {
+            app.handleForTesting(ThreadEvent(.object(["type": .string("generating_snapshot"), "data": .object([
+                "ids": .array(ids.map(JSONValue.string)), "subagents": .array(subagents.map(JSONValue.string))
+            ])]))!)
+        }
+        snapshot([])
+        XCTAssertTrue(app.canArchive(top), "A CI failure alone can need attention")
+        snapshot([], subagents: ["kid"])
+        XCTAssertFalse(app.canArchive(top))
+        snapshot(["kid"])
+        app.seedThreadsForTesting([top, lead, chat("kid")])
+        XCTAssertFalse(app.canArchive(top), "The live child link and generation outlast a stale list")
+        app.useBackendForTesting(ArchiveBackend(leads: "{}"))
+        await app.refreshActiveLeads()
+        XCTAssertTrue(app.canArchive(top))
+        app.handleForTesting(ThreadEvent(.object(["type": .string("thread_updated"), "data": kid.raw]))!)
+        XCTAssertFalse(app.canArchive(top), "The list can change before the Lead summary")
+        snapshot([])
+        XCTAssertTrue(app.canArchive(top))
+        for on in [true, false] {
+            app.handleForTesting(ThreadEvent(.object(["type": .string("thread_generating"), "data": .object([
+                "id": .string("kid"), "isGenerating": .bool(on)
+            ])]))!)
+            XCTAssertEqual(app.canArchive(top), !on)
+        }
+    }
+
     func testArchivePicked() async {
         let tree = [chat("g", #"{"gtdStatus":"done","leadParentId":"k"}"#), chat("k", #"{"gtdStatus":"in_progress","leadParentId":"l"}"#), chat("l", #"{"gtdStatus":"todo"}"#)]
         XCTAssertEqual(AppModel.leadsFirst(tree, ["g", "l"]), ["l", "g"]); XCTAssertEqual(AppModel.leadsFirst(tree, ["g", "k", "l"]), ["l", "k", "g"])
