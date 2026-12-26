@@ -31,6 +31,7 @@ import { titleLanguageHint } from './title-language';
 import { unquoteTitle } from './title-quotes';
 import { wellFormedJsonStringify } from './well-formed-json';
 import { stripAlmaNotificationFromParts } from './alma-notification-channel';
+import { buildReplyNotificationPreview } from './reply-notification-preview';
 import { isChannelSource, isSilentNotificationOnlyTurn } from './channels/silent-reply';
 import { withResponsesMessageType } from './responses-message-type';
 import { isStreamTerminationError } from './stream-termination';
@@ -1445,39 +1446,15 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         const laneMeta = databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined;
         if (laneMeta && typeof laneMeta === 'object' && laneMeta.botLane) return;
 
-        const PREVIEW_MAX = 110;
-        const clamp = (s: string) => (s.length > PREVIEW_MAX ? s.slice(0, PREVIEW_MAX).trimEnd() + '…' : s);
-
         // A reply that says only "(no output)": every client hides it
         // (isSilentReply), so it notifies nobody either.
         const finalMessage = databaseService.getMessageById(messageStorageId);
         if (finalMessage && isSilentReply(finalMessage.message, finalMessage.metadata as Record<string, unknown> | null | undefined)) return;
 
-        let preview = '';
-        const overviewText = overview?.replace(/\s+/g, ' ').trim();
-        if (overviewText) {
-            // Model-authored overview: already a whole-task summary. Use as-is.
-            preview = clamp(overviewText);
-        } else {
-            // Fallback: first paragraph of the reply. Assistant replies usually
-            // open with a pithy summary line, then code blocks / lists / tables
-            // that read terribly packed into a 2-line preview. Take the first
-            // chunk up to a blank line, collapse whitespace, clamp to ~110 chars.
-            const parts = finalMessage?.message?.parts;
-            const assistantText = Array.isArray(parts)
-                ? parts
-                      .filter(
-                          (p): p is { type: 'text'; text: string } =>
-                              (p as { type?: string }).type === 'text' && typeof (p as { text?: unknown }).text === 'string'
-                      )
-                      .map(p => p.text)
-                      .join('\n')
-                      .trim()
-                : '';
-            if (!assistantText) return; // tool-calls-only turn; nothing meaningful to preview
-            const firstParagraph = (assistantText.split(/\n\s*\n/, 1)[0] ?? '').replace(/\s+/g, ' ').trim();
-            preview = clamp(firstParagraph);
-        }
+        // Prefer model-authored overview (`<alma_notification>`); otherwise
+        // fall back to the first paragraph of the final reply phase (after any
+        // tool calls, without inline think blocks), clamped to 110 UTF-16 units.
+        const preview = buildReplyNotificationPreview(finalMessage?.message?.parts, overview);
         if (!preview || isWholeNoOutputSentinel(preview)) return;
         // Alma restating the reply she just sent (personal main chat): the
         // clients hide it, so nobody is buzzed for it either.
