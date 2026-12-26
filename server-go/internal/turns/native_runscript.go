@@ -166,6 +166,7 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 	// --- approval ---
 	md := jsonx.NewObject()
 	md.Set("toolCallId", toolCallID)
+	md.Set("isSubagent", t.bashCtx != nil)
 	if src := t.p.NativeTools.RunScript.Source; src != nil {
 		md.Set("source", *src)
 	}
