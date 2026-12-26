@@ -4,6 +4,7 @@
 
 package me.yetone.alma.app
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -73,6 +74,12 @@ class ApprovalReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getStringExtra(ApprovalActions.EXTRA_REQUEST) ?: return
         val word = intent.getStringExtra(ApprovalActions.EXTRA_ANSWER) ?: return
+        // The shade unlocks the phone before it sends an Allow; Xiaomi's own
+        // card may not.
+        if (XiaomiFocus.on && word != "deny" && context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true) {
+            Toast.makeText(context, L10n.tr("Open Alma to answer."), Toast.LENGTH_LONG).show()
+            return
+        }
         PushCenter.removeApproval(id)
         ApprovalActions.answer(AlmaApplication.app, context.applicationContext, id, word, intent.getStringExtra(ApprovalActions.EXTRA_MAC))
     }

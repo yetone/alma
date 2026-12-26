@@ -32,7 +32,8 @@ type ChatPane struct {
 	ScheduledResume *PaneScheduledResume
 	ScheduledSend   *PaneScheduledSend
 	Sleeping        bool
-	PermissionMode  string // "ask" | "auto" | "bypass" | ""
+	PermissionMode  string       // "ask" | "auto" | "bypass" | ""
+	Account         AgentAccount // the login its agent runs on
 	// From the snapshot: the tab's label and number, the workspace's label.
 	TabLabel       string
 	TabNumber      int
@@ -164,6 +165,7 @@ var (
 	rePiThinking   = lazyre.New(`^/thinking(\s|$)`)
 	reOmpEffort    = lazyre.New(`^/effort(\s|$)`)
 	reGrokModel    = lazyre.New(`^/(?:model|effort)(\s|$)`)
+	reOpencodePick = lazyre.New(`^/(?:model|effort)\s+\S+\s*$`)
 	reLocalCommand = lazyre.New(`(?i)^/([a-z][\w:.-]*)(?:\s|$)`)
 	// /new and /reset are Claude Code's names for /clear, which the new
 	// session's transcript records as /clear.
@@ -201,6 +203,8 @@ func (p ChatPane) CommandOpensScreen(message string) bool {
 		return !rePiSkill.MatchString(m) && !reOmpSwitch.MatchString(m) && !reOmpEffort.MatchString(m)
 	case "grok":
 		return !reGrokModel.MatchString(m)
+	case "opencode": // a pick of the chat's pickers; the host switches it
+		return !reOpencodePick.MatchString(m)
 	}
 	return true
 }
@@ -260,6 +264,7 @@ func ChatPaneOf(snap Snapshot, p Pane) ChatPane {
 		ScheduledSend:   p.ScheduledSend,
 		Sleeping:        p.Sleeping,
 		PermissionMode:  p.PermissionMode,
+		Account:         p.Account,
 	}
 	if t := snap.FindTab(p.TabID); t != nil {
 		cp.HasTab = true

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -132,13 +133,14 @@ func (a *App) hdsLaunchOf(cr *hdsCreating, b *herdr.ChatBackend) *hdsLaunch {
 				}
 				apply(opts)
 			})
-			if ok && opts.Loading {
+			for n := 0; ok && opts.Loading && n < hdsLaunchAsks; n++ {
 				ctx2, cancel2 := context.WithTimeout(a.ctx, 30*time.Second)
-				fullOpts, ok2 := b.AgentLaunchOf(ctx2, agent, cwd)
+				full, ok2 := b.AgentLaunchOf(ctx2, agent, cwd)
 				cancel2()
 				if ok2 {
-					a.update(func() { apply(fullOpts) })
+					a.update(func() { apply(full) })
 				}
+				opts, ok = full, ok2
 			}
 		}()
 	}
@@ -209,6 +211,32 @@ func (l *hdsLaunch) setEffort(e string) {
 // and their popovers (hds_picker.go); nothing while the host hasn't said.
 // An agent with no launch flags (e.g. OpenCode) still shows its configured
 // model and thinking level as quiet read-only chips when known.
+// hdsLaunchAsks is how often a list that is still loading is asked for: an
+// answer waits up to 25 s, and an agent in a distro that has to start first
+// may need longer.
+const hdsLaunchAsks = 3
+
+// hdsLaunchProblem is why there is no model to pick, "" for none.
+func hdsLaunchProblem(l herdr.AgentLaunch) string {
+	p := l.Problem
+	if p == nil {
+		return ""
+	}
+	switch p.Code {
+	case "missing":
+		name, _, _ := strings.Cut(p.Command, " ")
+		return i18n.T("herdr.launch.problem.missing", "{{name}} isn't installed there", "name", name)
+	case "timeout":
+		return i18n.T("herdr.launch.problem.timeout", "{{command}} took too long", "command", p.Command)
+	case "empty":
+		return i18n.T("herdr.launch.problem.empty", "{{command}} listed no models", "command", p.Command)
+	}
+	if p.Detail == "" {
+		return i18n.T("herdr.launch.problem.failed", "{{command}} failed", "command", p.Command)
+	}
+	return i18n.T("herdr.launch.problem.failedWith", "{{command}} failed: {{detail}}", "command", p.Command, "detail", p.Detail)
+}
+
 func (a *App) hdsLaunchPickers(c *ui.Context, p *theme.Palette, l *hdsLaunch, busy bool) {
 	if l == nil || !l.loaded {
 		return

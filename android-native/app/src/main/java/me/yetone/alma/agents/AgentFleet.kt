@@ -229,6 +229,15 @@ class AgentFleet(
             for (m in members) for ((k, v) in AgentSwarmTeam.under(snapshotOf(m), m.model.swarms)) put(HerdrScope.scoped(k, m.scope), HerdrScope.scoped(v, m.scope))
         }
 
+    /** Every computer's Alma leads, by the ids the list knows. */
+    val almaLeads: List<AgentAlmaLead>
+        get() = members.flatMap { m ->
+            m.model.almaLeads.map { l ->
+                if (m.scope == null) l
+                else l.copy(id = HerdrScope.scoped(l.id, m.scope), panes = l.panes.map { HerdrScope.scoped(it, m.scope) }, here = false)
+            }
+        }
+
     val startable: List<AgentKind>
         get() {
             val all = members.flatMap { it.model.startable }.toSet()
@@ -455,11 +464,19 @@ class AgentFleet(
         prompt: String,
         args: List<String> = emptyList(),
         permissionMode: String? = null,
+        account: String? = null,
         onStep: ((WorktreeStep) -> Unit)? = null,
     ): CreatedTab? {
         val m = member(ws.id) ?: return null
-        val out = m.model.newAgentTabAndPrompt(ws.local, cwd, agent, worktree, prompt, args, permissionMode, onStep) ?: return null
+        val out = m.model.newAgentTabAndPrompt(ws.local, cwd, agent, worktree, prompt, args, permissionMode, account, onStep) ?: return null
         return CreatedTab(HerdrScope.scoped(out.paneID, m.scope), out.promptError)
+    }
+
+    /** The further logins a new chat of [agent] in the workspace can start
+     *  on: only in Herdr Core's workspaces on the computer itself. */
+    fun accounts(ws: HerdrWorkspace, agent: AgentKind): List<HerdrAccount> {
+        if (!ws.machine.isNullOrEmpty() || !HerdrScope.local(ws.id).startsWith("hc:")) return emptyList()
+        return member(ws.id)?.model?.accounts?.filter { it.agent == agent.raw }.orEmpty()
     }
 
     /** What [agent] can be started on, on the workspace's computer. */

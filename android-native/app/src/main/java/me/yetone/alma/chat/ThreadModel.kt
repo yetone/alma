@@ -381,7 +381,7 @@ class ThreadModel private constructor(
     fun applyTitle(title: String) { thread = thread?.copy(title = title) }
     fun applyModel(id: String) { thread = thread?.copy(model = id) }
     fun applyEffort(effort: String) { thread = thread?.copy(reasoningEffort = effort) }
-    fun applyFast(on: Boolean) { thread = thread?.copy(fastMode = on) }
+    fun applySpeed(speed: ComposerSpeed) { thread = thread?.withSpeed(speed) }
     fun applyProject(id: String?) {
         draftWorkspaceId = id
         draftNoProject = id == null
@@ -901,6 +901,9 @@ class ThreadModel private constructor(
     private val ackWatches = HashMap<String, Job>()
 
     val hasPendingWork: Boolean get() = isGenerating || hasUnsent
+
+    /** The newest message didn't get away and waits to be sent again. */
+    val sendFailed: Boolean get() = pendingSend != null
 
     /** A message of the user's the computer has not said it has. */
     val hasUnsent: Boolean get() = unacked.isNotEmpty() || pendingSend != null

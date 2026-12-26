@@ -161,6 +161,9 @@ struct AgentModelSheet: View {
                     }
                 }
             }
+            if let why = launch.problem {
+                Section { note(why.text) }
+            }
             ForEach(sections, id: \.group) { s in
                 Section {
                     // scrollTo finds a row by its ForEach id. An .id() on it
@@ -191,13 +194,7 @@ struct AgentModelSheet: View {
             }
             if state.stale, q.isEmpty {
                 Section {
-                    Text("Update Alma on the computer to see which is in use")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .padding(.horizontal, 14)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
+                    note(String(localized: "Update Alma on the computer to see which is in use"))
                 }
             }
         }
@@ -210,6 +207,16 @@ struct AgentModelSheet: View {
         } else {
             rows
         }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Theme.Text.secondary)
+            .padding(.horizontal, 14)
+            .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 
     private func choose(_ model: String?, custom: Bool = false) {

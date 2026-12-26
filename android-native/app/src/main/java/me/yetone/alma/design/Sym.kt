@@ -243,7 +243,7 @@ private const val SYM_BOX = 1.25f
  * is 1.35·S. Toolbar buttons draw at the large image scale instead; see
  * [TOOLBAR_SYMBOL].
  */
-private const val SYM_CANVAS = 1.35f
+internal const val SYM_CANVAS = 1.35f
 
 /**
  * SF's enclosed circle glyphs (`checkmark.circle.fill`, `xmark.circle`, …)

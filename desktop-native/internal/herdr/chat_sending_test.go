@@ -66,6 +66,57 @@ func TestChatSendingFirstMessageOfANewChat(t *testing.T) {
 	}
 }
 
+// A new chat's first message as Claude Code writes it down: a paste in tags,
+// pictures by number instead of by path.
+func TestChatSendingFirstMessageReworded(t *testing.T) {
+	path := `"/Users/y/Library/Application Support/alma/herdr/uploads/20261219-122725-bb5f939c.png"`
+	for _, c := range []struct{ sent, said string }{
+		{"please merge\n\nhttps://github.com/a/b/pull/42", `<pasted_content id=\"cb24\">\nplease merge\n\nhttps://github.com/a/b/pull/42\n</pasted_content id=\"cb24\">`},
+		{path + " /home/y/alma/herdr/uploads/1/b.JPG", "[Image #1] [Image #2]"},
+	} {
+		s, set := sendingMac(t)
+		s.Sent(s.Send(c.sent))
+		set(`{"page":{"start":0,"end":10,"items":[{"id":"u1","kind":"user","text":"` + c.said + `"}]}}`)
+		s.loadLatest(context.Background())
+		if st := s.State(); len(st.Items) != 1 || len(st.Sending) != 0 {
+			t.Errorf("%q shown twice: %+v", c.sent, st)
+		}
+	}
+	if chatSendKey(path) == chatSendKey("[Image #1] [Image #2]") || chatSendKey("/tmp/a.png") == chatSendKey("/tmp/b.png") {
+		t.Error("different messages compared as one")
+	}
+}
+
+// A whole page without the message just sent: an earlier one of the same
+// words doesn't stand for it, and one item stands for one send.
+func TestChatSendingSameWordsAsBefore(t *testing.T) {
+	s, set := sendingMac(t)
+	ctx := context.Background()
+	reload := func(items string) []string {
+		set(`{"page":{"start":0,"end":10,"items":[` + items + `]}}`)
+		s.mu.Lock()
+		s.mustReplace = true
+		s.mu.Unlock()
+		s.loadLatest(ctx)
+		return sendingIDs(s.State())
+	}
+	earlier := `{"id":"a","kind":"user","text":"[Image #1]"},{"id":"b","kind":"assistant","text":"ok"}`
+	reload(earlier)
+	one, two := s.Send("/h/herdr/uploads/1.png"), s.Send("/h/herdr/uploads/2.png")
+	if got := reload(earlier); len(got) != 2 || got[0] != one {
+		t.Fatalf("an earlier picture took the new ones: %v", got)
+	}
+	if got := reload(earlier + `,{"id":"c","kind":"user","text":"[Image #2]"}`); len(got) != 1 || got[0] != two {
+		t.Fatalf("one item stands for one send: %v", got)
+	}
+	if got := reload(earlier + `,{"id":"c","kind":"user","text":"[Image #2]"},{"id":"d","kind":"user","text":"[Image #3]"}`); len(got) != 0 {
+		t.Fatalf("both are in the page: %v", got)
+	}
+	if len(s.sentAfter) != 0 {
+		t.Fatalf("anchors kept: %v", s.sentAfter)
+	}
+}
+
 // Live items: the message the transcript has goes; one it reworded (a
 // paste, a path) takes the oldest with it; another stays.
 func TestChatSendingArrives(t *testing.T) {

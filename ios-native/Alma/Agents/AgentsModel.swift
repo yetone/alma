@@ -117,6 +117,9 @@ final class AgentsModel {
     /// /api/herdr/agents); nil when it can't tell, or is an older Alma,
     /// and the menus list every kind.
     private(set) var installed: Set<String>?
+    /// The further logins its Claude Code and Codex can start on, from the
+    /// same answer; empty on an older Alma.
+    private(set) var accounts: [HerdrAccount] = []
 
     /// Why the agent a new tab asked for didn't start (pane → the
     /// computer's words, e.g. it isn't installed on the machine the tab is
@@ -542,6 +545,8 @@ final class AgentsModel {
             }
         case "pins":
             takePins(j)
+        case "accounts":
+            Task { await loadAgents() }
         case "groups":
             takeGroups(j)
         case "later":
@@ -692,7 +697,8 @@ final class AgentsModel {
         let r = keyed
             ? try await backend.post("/api/herdr/rpc", json: body, idempotencyKey: Idempotency.newKey())
             : try await backend.post("/api/herdr/rpc", json: body)
-        let json = r.json
+        // A pane's 20,000 lines are megabytes: read off the main thread.
+        let json = r.body.count > 1 << 16 ? await Task.detached(priority: .userInitiated) { r.json }.value : r.json
         if let e = json?["error"] { throw AgentError(message: e["message"]?.string ?? "herdr error", code: e["code"]?.string) }
         guard r.isOK else { throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status).")) }
         return (json?["result"] ?? .null, r.interrupted)
@@ -1187,10 +1193,10 @@ final class AgentsModel {
     /// open that tab instead of creating a second worktree.
     /// `args` follow the agent's command (AgentLaunch.args: the model and
     /// level picked on the new chat's page).
-    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    func newAgentTabAndPrompt(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, account: String? = nil, macScope: String? = MacScope.current, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         // The computer runs it all when it can: a phone that goes to its
         // Home Screen while the agent starts no longer leaves half a chat.
-        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, onStep: onStep) {
+        if let launched = try await launchOnComputer(in: workspace, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, account: account, onStep: onStep) {
             guard let paneID = launched.paneID else { return nil }
             if let promptError = launched.promptError {
                 startFailures[paneID] = promptError
@@ -1213,7 +1219,7 @@ final class AgentsModel {
             onStep?(WorktreeStep(step: "agent", detail: agent.shortName))
             do {
                 let startArgs = AgentLaunch.applyPermissionMode(permissionMode, to: args, agent: agent)
-                if let name = try await startAndWait(agent, in: paneID, args: startArgs, permissionMode: permissionMode, fallbackOnTimeout: false) {
+                if let name = try await startAndWait(agent, in: paneID, args: startArgs, permissionMode: permissionMode, account: account, fallbackOnTimeout: false) {
                     target = name
                 }
             } catch let e as CancellationError {
@@ -1260,7 +1266,7 @@ final class AgentsModel {
     /// to its Home Screen, or lost its link, picks up where it left off and
     /// never makes a second tab. nil: an older Alma without it (the phone
     /// runs the steps itself). A nil `paneID`: no tab was made.
-    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], permissionMode: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
+    private func launchOnComputer(in workspace: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String], permissionMode: String? = nil, account: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)?) async throws -> (paneID: String?, promptError: String?, typed: Bool)? {
         let id = "launch-" + UUID().uuidString.lowercased()
         var body: [String: JSONValue] = ["id": .string(id), "workspace_id": .string(workspace.id), "worktree": .bool(worktree), "prompt": .string(prompt)]
         if let cwd { body["cwd"] = .string(cwd) }
@@ -1270,6 +1276,7 @@ final class AgentsModel {
         }
         if !args.isEmpty { body["args"] = .array(args.map(JSONValue.string)) }
         if let permissionMode, !permissionMode.isEmpty { body["permission_mode"] = .string(permissionMode) }
+        if let account { body["account"] = .string(account) }
         if let onStep { worktreeSteps[id] = onStep }
         defer { worktreeSteps[id] = nil }
         var answered = false
@@ -1395,13 +1402,14 @@ final class AgentsModel {
     /// available shell"), which in a big repo takes seconds, so it's asked
     /// again until the prompt is up; the page opens meanwhile. A herdr or
     /// Mac without it, or a shell that never settles, gets the command typed.
-    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], permissionMode: String? = nil, fallbackOnTimeout: Bool) async throws -> String? {
+    private func startAndWait(_ agent: AgentKind, in paneID: String, args: [String] = [], permissionMode: String? = nil, account: String? = nil, fallbackOnTimeout: Bool) async throws -> String? {
         let name = "\(agent.rawValue)-\(UUID().uuidString.prefix(8).lowercased())"
         var params: [String: JSONValue] = ["name": .string(name), "kind": .string(agent.rawValue), "pane_id": .string(paneID)]
         if !args.isEmpty { params["args"] = .array(args.map(JSONValue.string)) }
         if let permissionMode, permissionMode == "ask" || permissionMode == "bypass" {
             params["permission_mode"] = .string(permissionMode)
         }
+        if let account { params["account"] = .string(account) }
         var lastError: AgentError?
         for attempt in 0..<60 {
             do {
@@ -1416,7 +1424,8 @@ final class AgentsModel {
                 break
             }
         }
-        if !fallbackOnTimeout, let lastError, !Self.lacksMethod(lastError) {
+        // The bare command would start on the default login.
+        if let lastError, account != nil || (!fallbackOnTimeout && !Self.lacksMethod(lastError)) {
             throw lastError
         }
         try await rpc("pane.send_text", ["pane_id": .string(paneID), "text": .string(Self.typedCommand(agent, args: args))])
@@ -1778,6 +1787,8 @@ final class AgentsModel {
     /// list shows under its coordinator's row, not again beside it
     /// (X: Miaouqb5l).
     private(set) var swarms: [AgentSwarmTeam] = []
+    /// The Alma chats whose agents are herdr chats here, by GET /api/lead/all.
+    private(set) var almaLeads: [AgentAlmaLead] = []
     @ObservationIgnored private var swarmLoop: Task<Void, Never>?
     /// False once the computer's Alma turned GET /api/herdr/swarms away.
     @ObservationIgnored private var swarmsSupported = true
@@ -1820,6 +1831,8 @@ final class AgentsModel {
         // A legion commander's members, under its row too.
         if let l = try? await backend.get("/api/lead/all"), l.isOK {
             next += AgentSwarmTeam.leadTeams(l.json?["leads"])
+            let leads = AgentAlmaLead.all(l.json?["leads"])
+            if seq == swarmsSeq, leads != almaLeads { almaLeads = leads }
         }
         guard seq == swarmsSeq else { return }
         if next != swarms { swarms = next }
@@ -1886,6 +1899,8 @@ final class AgentsModel {
               let list = r.json?["installed"]?.array else { return }
         let kinds = Set(list.compactMap(\.string))
         installed = kinds.isEmpty ? nil : kinds
+        let logins = (r.json?["accounts"]?.array ?? []).compactMap(HerdrAccount.init)
+        if logins != accounts { accounts = logins }
     }
 
     private func loadPins() async {
@@ -3170,15 +3185,36 @@ final class AgentChatModel {
 
     /// What a `/model` or `/effort` just sent will make it, until the
     /// transcript says so itself.
-    func assume(model: String? = nil, effort: String? = nil) {
-        if let model { settings.model = model }
+    func assume(model: String? = nil, provider: String? = nil, effort: String? = nil) {
+        if let model {
+            settings.model = model
+            settings.modelProvider = provider
+        }
         if let effort { settings.effort = effort }
+    }
+
+    /// `assume` for a listed model just picked, by its id.
+    func assume(picked id: String, agent: String?) {
+        if agent == "opencode" { // the session says its two parts apart
+            let (provider, model) = AgentLaunch.opencodeSplit(id)
+            assume(model: model, provider: provider)
+        } else {
+            assume(model: AgentPickerState.assumed(id, aliases: settings.aliases))
+        }
+    }
+
+    /// `assume` for a level just picked; nil: the agent's default.
+    func assume(level: String?, agent: String?) {
+        if level == nil, agent == "opencode" { settings.effort = nil } else { assume(effort: level ?? "auto") }
     }
 
     /// The agent never took it: what was assumed for it goes back to how
     /// it was, unless something newer has been read since.
     func takeBack(_ assumed: HerdrAgentSettings, to before: HerdrAgentSettings) {
-        if settings.model == assumed.model { settings.model = before.model }
+        if settings.model == assumed.model, settings.modelProvider == assumed.modelProvider {
+            settings.model = before.model
+            settings.modelProvider = before.modelProvider
+        }
         if settings.effort == assumed.effort { settings.effort = before.effort }
     }
 
@@ -3243,8 +3279,41 @@ final class AgentChatModel {
         }
     }
 
-    private static func normalized(_ s: String) -> String {
-        s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    /// A message as compared, however the agent wrote it down: Claude Code
+    /// puts a paste (Alma sends anything of several lines as one) in
+    /// `<pasted_content id="…">` tags, and a message of only pictures has
+    /// `[Image #1]` where each path stood. Compared with those in, a page
+    /// never had a new chat's pasted first message, and its sent bubble
+    /// stayed under the real one for 20s — the message twice.
+    static func normalized(_ s: String) -> String {
+        var s = AgentQueuedStack.display(s)
+        if s.contains("uploads") {
+            s = s.replacing(/(?i)"[^"\n]*[\\\/]herdr[\\\/]uploads[\\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\\/]herdr[\\\/]uploads[\\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)/, with: " [Image] ")
+        }
+        if s.contains("[Image #") { s = s.replacing(/\[Image #\d+\]/, with: " [Image] ") }
+        return s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// Whether [item] is the transcript's own row of what the phone sent: a
+    /// user message of the same words, or the slash command it was. A
+    /// command is a notice there, so nothing took its sent bubble away and
+    /// it showed twice until the hold ended; and a plugin's skill typed by
+    /// its own name alone is recorded with its plugin's before it: "/hello"
+    /// is "/demo:hello" (X: @JingDi21).
+    static func stands(_ item: HerdrChatItem, for sent: String) -> Bool {
+        let has = normalized(item.text ?? ""), sent = normalized(sent)
+        if item.kind == .user { return has == sent }
+        guard item.kind == .notice, item.command == "input", sent.hasPrefix("/") else { return false }
+        if has == sent { return true }
+        guard let colon = has.firstIndex(of: ":"), has.hasPrefix("/"),
+              !has[..<colon].contains(" ") else { return false }
+        return "/" + has[has.index(after: colon)...] == sent
+    }
+
+    /// A slash command's row is here. Only the bubble of that command goes:
+    /// one typed on the computer says nothing of a message on its way.
+    private func ran(_ item: HerdrChatItem) {
+        if let i = sending.firstIndex(where: { Self.stands(item, for: $0.text ?? "") }) { sending.remove(at: i) }
     }
 
     private func replace(with list: [HerdrChatItem]) {
@@ -3272,9 +3341,8 @@ final class AgentChatModel {
         return sending.filter { s in
             var from = 0
             if let anchor = after[s.id], let i = list.firstIndex(where: { $0.id == anchor }) { from = i + 1 }
-            let key = normalized(s.text ?? "")
             guard from < list.count,
-                  let hit = list[from...].indices.first(where: { !used.contains($0) && list[$0].kind == .user && normalized(list[$0].text ?? "") == key })
+                  let hit = list[from...].indices.first(where: { !used.contains($0) && stands(list[$0], for: s.text ?? "") })
             else { return true }
             used.insert(hit)
             return false
@@ -3287,7 +3355,7 @@ final class AgentChatModel {
         } else {
             index[item.id] = items.count
             items.append(item)
-            if item.kind == .user { arrived(item.text) }
+            if item.kind == .user { arrived(item.text) } else if item.command == "input" { ran(item) }
         }
     }
 }
@@ -3336,6 +3404,8 @@ enum HerdrSendOutcome: Equatable {
 
     static func of(_ error: Error) -> Self {
         if error is DeliveryUnknown { return .maybeSent }
+        // Why OpenCode's model stays, in the computer's words: what to do instead.
+        if let e = error as? AgentError, e.code == "opencode_model" { return .notSent(e.message) }
         return .notSent(String(localized: "Not sent; it's back in the field: \(error.localizedDescription)"))
     }
 

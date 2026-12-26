@@ -87,6 +87,9 @@ func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if pd != nil && pd.kind == "mergePR" {
 		a.hdsMergeDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "mergePR")
 	}
+	if pd != nil && strings.HasPrefix(pd.kind, "moveAll") {
+		a.hdsMoveAllDialog(c, p, sel, *pd, s.pending != nil && strings.HasPrefix(s.pending.kind, "moveAll"))
+	}
 	a.hdsNewWorkspaceDialog(c, p, sel)
 	a.hdsFoldersDialog(c, p, sel)
 	a.hdsWorktreeDialog(c, p, sel)

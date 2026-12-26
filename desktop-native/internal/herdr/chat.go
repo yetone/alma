@@ -141,6 +141,9 @@ type ChatStore struct {
 	// missSince: when the computer began saying, of a chat with messages
 	// on screen, that it has none (chatMissGrace).
 	missSince time.Time
+	// sentAfter: the last item the chat held when each shown message was
+	// sent (by its id): a whole page has the message only after that one.
+	sentAfter map[string]string
 }
 
 // NewChatStore makes a store; Start begins following.

@@ -716,7 +716,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	if allThinking && !live {
 		held = false
 	}
-	// Auto-collapse reasoning keeps the running turn's thinking folded to
+	// Fold thinking (Settings) keeps the running turn's thinking folded to
 	// one line until it is opened, while a non-thinking step (tool call)
 	// running now still shows on its own so progress stays in sight with
 	// prior thinking and steps folded (Discord: Freedom #869, 光明). A tool

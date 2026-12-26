@@ -232,6 +232,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val softKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
 
     var text by remember { mutableStateOf("") }
     // TextFieldState backing BasicTextField so Modifier.contentReceiver
@@ -889,6 +890,18 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     // launch), and waits till then. PersonalChat / VoiceChat belong to Alma's
     // own conversation; NewChat focuses the newly opened draft composer.
     val shortcutLifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(app.writeIn, model.threadId) {
+        val asked = app.writeIn?.takeIf { it.threadId == model.threadId } ?: return@LaunchedEffect
+        // The shade is still closing over the page: a keyboard asked for
+        // before the window has the focus doesn't come.
+        if (!asked.expired) kotlinx.coroutines.withTimeoutOrNull(3000) {
+            snapshotFlow { windowInfo.isWindowFocused }.first { it }
+        }
+        if (app.writeIn === asked) app.writeIn = null
+        if (asked.expired) return@LaunchedEffect
+        runCatching { focusRequester.requestFocus() }
+        softKeyboard?.show()
+    }
     LaunchedEffect(app.composerIntent, personalChat, model.draftId) {
         val intent = app.composerIntent ?: return@LaunchedEffect
         if (intent.expired) {
@@ -1755,7 +1768,7 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
                 )
                 BackHandler(enabled = attachMenu.open) { attachMenu.dismiss() }
                 if (showModelPicker) {
-                    ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort, model.thread?.fastMode) { showModelPicker = false }
+                    ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort, model.thread?.speed) { showModelPicker = false }
                 }
                 desktop?.let { d -> ComputerSheet(d) { desktop = null } }
             }

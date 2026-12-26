@@ -39,8 +39,8 @@ struct AppSettings: Sendable, Equatable {
     /// "Still notify when a child needs me" (settings.ui.notifyLeadChildNeedsYou, on unless set false).
     var notifyLeadChildNeedsYou: Bool
     var favoriteModels: [String]
-    /// Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened.
-    var autoCollapseReasoning: Bool
+    /// Settings → Chat "Tool calls" and "Fold thinking" (Chat/ActivityFolding.swift).
+    var folding: ActivityFolding
     /// The Mac sidebar's workspaces: named groups of its projects.
     var spaces: [SidebarSpace]
     /// Settings → Chat → Companion persona (chat.companionEnabled, on unless
@@ -80,7 +80,7 @@ struct AppSettings: Sendable, Equatable {
         muteLeadChildNotifications = json?["ui"]?["muteLeadChildNotifications"]?.bool ?? true
         notifyLeadChildNeedsYou = json?["ui"]?["notifyLeadChildNeedsYou"]?.bool ?? true
         favoriteModels = json?["favoriteModels"]?.array?.compactMap(\.string) ?? []
-        autoCollapseReasoning = json?["chat"]?["autoCollapseReasoning"]?.bool ?? false
+        folding = ActivityFolding(json)
         spaces = SidebarSpace.decode(json?["ui"]?["sidebarSpaces"])
         companion = json?["chat"]?["companionEnabled"]?.bool ?? true
         herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
@@ -151,7 +151,8 @@ final class AlmaAPI: Sendable {
     /// path, such as a file on the Mac an agent may write again, is fetched
     /// every time.
     static func isImmutable(_ path: String) -> Bool {
-        (path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/herdr/image/")) && !path.contains("?")
+        (path.hasPrefix("/api/gallery/cache/") || path.hasPrefix("/api/herdr/image/")
+            || path.hasPrefix("/api/bots/pictures/")) && !path.contains("?")
     }
 
     func check(_ r: HTTPResponse) throws -> HTTPResponse {
@@ -236,6 +237,10 @@ final class AlmaAPI: Sendable {
     func setUISwitch(_ key: String, _ on: Bool) async throws -> AppSettings {
         let r = try check(await backend.put("/api/settings", json: .object(["ui": .object([key: .bool(on)])])))
         return AppSettings(r.json)
+    }
+
+    func setFolding(_ change: ActivityFolding.Change) async throws -> AppSettings {
+        AppSettings(try check(await backend.put("/api/settings", json: change.body)).json)
     }
 
     func setBackgroundModel(_ m: BackgroundModel, _ id: String?) async throws -> AppSettings {

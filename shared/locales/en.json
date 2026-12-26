@@ -1023,6 +1023,10 @@
         "description": "Adjust the reasoning effort for models that support extended thinking.",
         "fast": "Fast",
         "fastDesc": "About 1.5× faster, uses plan limits faster. Subagents follow it.",
+        "speed": "Speed",
+        "standard": "Standard",
+        "ultrafast": "Ultrafast",
+        "ultrafastDesc": "The fastest there is, for work that can't wait.",
         "effortDesc": {
             "off": "Disable extended thinking",
             "low": "Quick responses with minimal reasoning",
@@ -1394,6 +1398,9 @@
             "embeddingMissingDesc": "Memories are kept and found by their words. Pick an embedding model, or a local one, to find them by meaning too.",
             "embeddingFailed": "Memory's embedding model failed",
             "embeddingFailedDesc": "Memories are found by their words for now. Pick a model your provider serves, or a local one.",
+            "extractFailed": "Memories could not be extracted",
+            "extractStoodIn": "Memory's model failed, so {{model}} was used",
+            "extractFailedReason": "{{model}}: {{error}}",
             "setUp": "Set Up",
             "localModels": "Local Models",
             "downloadingModel": "Downloading model…",
@@ -1575,6 +1582,23 @@
             "syncSidebarHost": "Sync computer switch between Alma and Herdr",
             "codingAgents": "Coding agents",
             "installAgent": "Install",
+            "updateAgent": "Update",
+            "updateAgents": "Update all",
+            "agentQueued": "Waiting",
+            "agentUpdating": "Updating",
+            "agentAccounts": "Agent accounts",
+            "addAccount": "Add account…",
+            "addAccountTitle": "Add an account",
+            "renameAccount": "Rename account",
+            "removeAccount": "Remove account",
+            "removeAccountTitle": "Remove {{name}}?",
+            "removeAccountDescription": "Its folder stays on the computer, with its login and chats.",
+            "accountSignsIn": "Signs in with its first chat",
+            "accountNamePlaceholder": "Work",
+            "accountsFound": "Already signed in on this computer",
+            "accountDir": "Folder",
+            "accountTaken": "That folder is already another account's.",
+            "accountFolder": "That folder can't be used. Give the full path of a folder just for this account.",
             "herdrEnabled": "Use Herdr",
             "use": {
                 "title": "Use",
@@ -1618,6 +1642,7 @@
             "configureProviders": "Configure Providers",
             "autoDetected": "Auto",
             "autoDetectedDesc": "This model was automatically selected based on your configured providers. You can manually select a different model if preferred.",
+            "automatic": "Pick automatically",
             "recommended": "Recommended",
             "notConfigured": "Tool model not configured",
             "notConfiguredDesc": "Configure a tool model for better thread titles and memory management.",
@@ -1882,7 +1907,7 @@
             "infographicEnabledDesc": "When enabled, injects infographic guidance into the system prompt to encourage AI to generate visualizations. Disabling only removes the guidance; existing infographic blocks will still render normally.",
             "companionEnabled": "Companion persona",
             "sidebarAlmaCard": "Alma card at the top of the sidebar",
-            "autoCollapseReasoning": "Auto-collapse reasoning process",
+            "autoCollapseReasoning": "Fold thinking",
             "autoCollapseReasoningDesc": "When enabled, AI thinking process (e.g., DeepSeek-R1 <think> blocks) will be collapsed by default to keep the chat interface clean.",
             "historyRetentionDays": "History Retention Days",
             "historyRetentionDaysDesc": "Chat records older than the specified days will be automatically deleted (1-365 days)",
@@ -2031,14 +2056,10 @@
             "largeWindowCorners": "Large Window Corners (26px)",
             "showEditDiffPreview": "Show Edit Diff Preview",
             "showEditDiffPreviewDesc": "Render Edit/Write tool calls as full syntax-highlighted diffs. Disable on low-end hardware to reduce lag — a lightweight summary is shown instead.",
-            "toolCardDefaultExpand": "Tool Card Default Expand",
-            "toolCardDefaultExpandDesc": "Controls how tool cards are expanded by default during generation. Never keeps SubAgent cards folded too.",
+            "toolCardDefaultExpand": "Tool calls",
             "toolCardExpandAuto": "Auto",
-            "toolCardExpandAutoDesc": "Edit/Write/Bash expanded",
-            "toolCardExpandAlways": "Always",
-            "toolCardExpandAlwaysDesc": "All tools expanded",
-            "toolCardExpandNever": "Never",
-            "toolCardExpandNeverDesc": "All tools collapsed",
+            "toolCardExpandAlways": "Expanded",
+            "toolCardExpandNever": "Folded",
             "haptics": "Trackpad Haptics",
             "hapticsDesc": "Feel a tick for every marker you sweep across on the conversation timeline rail (Force Touch trackpads only).",
             "hapticsEnabled": "Enable haptic feedback",
@@ -2200,7 +2221,7 @@
             "selfHostedToggle": "Use a self-hosted relay",
             "useOfficialRelay": "Switch back to the Alma relay",
             "useThisRelay": "Use this relay",
-            "selfHostedHint": "Deploy your own relay (Docker or Cloudflare Workers) behind HTTPS, then enter its address. Paired phones follow this desktop's relay; re-pair after switching. If your relay sets a registration key, paste it as the token below.",
+            "selfHostedHint": "Deploy your own relay (Docker or Cloudflare Workers) behind HTTPS, then enter its address. Paired phones follow this desktop's relay; re-pair after switching. If your relay sets a registration key, enter it below.",
             "selfHostedGuide": "Deployment guide",
             "selfHostedTitle": "Self-hosted relay",
             "selfHostedCardDesc": "Run your own relay server for lower latency or full control.",
@@ -2290,8 +2311,16 @@
                 "hintSlowAnswer": "The relay takes {{ms}} to answer: check the server's CPU and memory, or a proxy in front of it.",
                 "hintOld": "The relay is {{version}}. From 1.5 on, phones stay connected when this computer's network drops for a moment; update the relay.",
                 "hintSlowTunnel": "A message from this computer takes {{ms}} to reach the relay and come back. If that is much more than the connect time above, the relay's link is saturated, usually by its bandwidth.",
-                "hintBandwidth": "Every hop answers quickly. If pictures and Remote Desktop are still slow, the relay's bandwidth is the likely limit; a server billed by traffic with a higher peak helps."
-            }
+                "hintBandwidth": "Every hop answers quickly. If pictures and Remote Desktop are still slow, the relay's bandwidth is the likely limit; a server billed by traffic with a higher peak helps.",
+                "push": "Phone notifications",
+                "pushMissing": "This relay has no push keys, so it can't notify your phone. Notifications reach the official Alma apps only through the Alma relay.",
+                "turn": "TURN (remote screen)",
+                "turnMissing": "This relay hands out no TURN servers. On networks where the phone can't reach this computer directly, the remote screen may not connect.",
+                "ready": "Available",
+                "notSetUp": "Not set up",
+                "failed": "Failed"
+            },
+            "removeKey": "Remove"
         },
         "permissions": {
             "title": "Permissions",
@@ -3685,7 +3714,7 @@
             "accessControl": "Access Control",
             "accessControlDescription": "Restrict which servers and channels Alma can interact with. Leave empty to allow all.",
             "allowedServerIds": "Allowed Server IDs",
-            "allowedServerIdsDescription": "Only respond in these Discord servers. Right-click a server → Copy Server ID.",
+            "allowedServerIdsDescription": "Only respond in these Discord servers, and to direct messages from their members. Right-click a server → Copy Server ID.",
             "serverIdPlaceholder": "Server ID (e.g. 123456789)",
             "add": "Add",
             "allowedChannelIds": "Allowed Channel IDs",
@@ -3730,7 +3759,7 @@
             "testing": "Testing...",
             "sendTestMessage": "Send Test Message",
             "allowedUserIds": "Allowed User IDs",
-            "allowedUserIdsDescription": "Only these Telegram users can interact with the bot. Leave empty to allow everyone. Send a message to the bot first, then click Detect to auto-discover user IDs.",
+            "allowedUserIdsDescription": "Only these Telegram users can interact with the bot. Leave empty to allow everyone. In a group, everyone can talk to the bot once one of them has invited or @mentioned it there. Send a message to the bot first, then click Detect to auto-discover user IDs.",
             "userIdPlaceholder": "Telegram user ID",
             "add": "Add",
             "detecting": "Detecting...",
@@ -4083,6 +4112,8 @@
             "heading": "Personal Bots",
             "intro": "Each bot has its own SOUL.md personality, isolated memory, 1:1 DM thread, and can join collaborative Rooms or group chats.",
             "badgeDefault": "(Default)",
+            "unanswered": "Alma's server doesn't answer for bots and rooms right now. Restart Alma; if that doesn't help, install the latest version again.",
+            "tryAgain": "Try again",
             "badgeDisabled": "[Disabled]",
             "spentBudget": "Spent {{spent}} / {{budget}}",
             "groupCount_one": "{{count}} group",
@@ -4173,6 +4204,8 @@
             "avatar": "Avatar",
             "avatarFace": "Geometric",
             "avatarEmoji": "Emoji",
+            "avatarPicture": "Picture",
+            "pictureUnreadable": "This picture can't be read. Use a PNG, JPEG, WebP or GIF.",
             "shape": "Shape",
             "expression": "Expression",
             "colorLabel": "Color",
@@ -5417,7 +5450,7 @@
             "uiWordWrap": "Word Wrap",
             "minimap": "Show Minimap",
             "systemCaret": "System Caret",
-            "toolCardExpand": "Tool Card Default Expand",
+            "toolCardExpand": "Tool Calls: Expanded or Folded",
             "terminalFont": "Terminal Font",
             "persistTerminals": "Persist Terminals",
             "terminalCursorBlink": "Terminal Cursor Blink",
@@ -6913,6 +6946,7 @@
             "wsStyleCards": "Cards",
             "wsStyleDeck": "Deck",
             "wsStyleDropdown": "Dropdown",
+            "wsStyleTree": "Tree",
             "filterWorkspaces": "Filter workspaces…",
             "noMatchingWorkspaces": "No matching workspaces",
             "useDropdownStyle": "Switch to dropdown",
@@ -6983,7 +7017,16 @@
         "moveToTui": {
             "done": "Moved to the herdr TUI",
             "failed": "Couldn't move it to the herdr TUI: {{error}}",
-            "stayed": "It stayed on Herdr Core: {{why}}"
+            "stayed": "It stayed on Herdr Core: {{why}}",
+            "menu": "Move all to herdr TUI…",
+            "moving": "Moving to the herdr TUI… {{done}}/{{total}}",
+            "moved": "Moved {{count}} to the herdr TUI",
+            "error": "Couldn't move to the herdr TUI",
+            "left": "{{count}} stayed on Herdr Core:",
+            "newOnes": "New workspaces still open in Herdr Core. Settings → General changes that.",
+            "askWhy": "Each reopens there with its conversation. Those at work stay on Herdr Core, and split panes come back as separate tabs.",
+            "askTitle_one": "Move {{count}} chat to the herdr TUI?",
+            "askTitle_other": "Move {{count}} chats to the herdr TUI?"
         },
         "menu": {
             "moveToTui": "Move to herdr TUI",
@@ -7064,9 +7107,20 @@
             "defaultModelOf": "Default · {{model}}",
             "modelTitle": "Model to start on",
             "effortTitle": "Thinking effort",
+            "accountTitle": "Account to start on",
+            "defaultAccount": "Default account",
+            "manageAccounts": "Manage accounts…",
+            "accountOf": "Account: {{name}}",
             "defaultEffort": "Default",
             "search": "Search models",
             "noModels": "No models found",
+            "problem": {
+                "missing": "{{name}} isn't installed there",
+                "timeout": "{{command}} took too long",
+                "empty": "{{command}} listed no models",
+                "failed": "{{command}} failed",
+                "failedWith": "{{command}} failed: {{detail}}"
+            },
             "recent": "Recent",
             "other": "Other",
             "custom": "Custom",
@@ -7144,9 +7198,8 @@
             }
         },
         "migrate": {
-            "prompt": "{{count}} chats are on the old herdr",
             "why": "Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them.",
-            "start": "Move to Herdr Core",
+            "start": "Move to Herdr Core…",
             "again": "Move the rest",
             "moving": "Moving to Herdr Core… {{done}}/{{total}}",
             "done": "Moved {{count}} to Herdr Core",
@@ -7159,7 +7212,16 @@
             "all": "Every chat is on Herdr Core",
             "waiting": "{{count}} chats will move to Herdr Core",
             "waitingWhy": "Each moves once it has been idle for a few minutes.",
-            "stuck": "{{count}} chats can't move to Herdr Core"
+            "stuck": "{{count}} chats can't move to Herdr Core",
+            "account": "on another account",
+            "menu": "Move all to Herdr Core…",
+            "ok": "Move",
+            "back": "Move back…",
+            "askWhy": "They leave the herdr TUI, and each reopens on Herdr Core with its conversation. In a terminal, run hc to attach to them. You can move them back at any time.",
+            "prompt_one": "{{count}} chat is in the herdr TUI",
+            "prompt_other": "{{count}} chats are in the herdr TUI",
+            "askTitle_one": "Move {{count}} chat to Herdr Core?",
+            "askTitle_other": "Move {{count}} chats to Herdr Core?"
         },
         "empty": {
             "connecting": "Connecting…",
@@ -7805,6 +7867,7 @@
             "translation": "Translation",
             "bilingual": "Bilingual"
         },
+        "emphasis": "Emphasize",
         "languages": "Languages",
         "source": "Translate from",
         "target": "Translate into",
@@ -7845,6 +7908,11 @@
         "downloadTable": "Download table"
     },
     "lead": {
+        "note": {
+            "threads_one": "{{count}} thread reported",
+            "threads_other": "{{count}} threads reported",
+            "report": "Thread report"
+        },
         "title": "Lead",
         "openPanel": "Open the lead",
         "mode": "Lead mode",
@@ -7921,6 +7989,10 @@
         }
     },
     "legion": {
+        "note": {
+            "brief": "Operation brief",
+            "update": "Operation update"
+        },
         "title": "Legion",
         "unavailable": "Legion needs a newer Alma server",
         "empty": {
@@ -8240,6 +8312,13 @@
             "race": "Same task, the best one kept",
             "cover": "Every step checked"
         }
+    },
+    "serverProblem": {
+        "staleTitle": "The update didn't finish",
+        "stale": "Alma's server is still {{version}}. Quit Alma and install the latest version over it.",
+        "missingTitle": "Alma's server is missing",
+        "missing": "An antivirus may have removed it. Quit Alma and install the latest version over it.",
+        "download": "Download"
     },
     "bots": {
         "responding": "{{name}} is responding…",

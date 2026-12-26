@@ -66,6 +66,9 @@ data class PushInfo(
     val legionAsk: String? = null,
     /** An agent push: the terminal's key across the computers of an hc mesh (core-ids.ts meshOf). */
     val mesh: String? = null,
+
+    /** The tap came from a "Reply" button: the chat opens with its keyboard up. */
+    val write: Boolean = false,
 ) {
     fun into(intent: Intent): Intent = intent.apply {
         putExtra(EXTRA_THREAD, threadId)
@@ -75,6 +78,7 @@ data class PushInfo(
         if (legionOp != null) putExtra(EXTRA_LEGION_OP, legionOp)
         if (legionAsk != null) putExtra(EXTRA_LEGION_ASK, legionAsk)
         if (mesh != null) putExtra(EXTRA_MESH, mesh)
+        if (write) putExtra(EXTRA_WRITE, true)
     }
 
     companion object {
@@ -86,6 +90,7 @@ data class PushInfo(
         private const val EXTRA_LEGION_OP = "alma.legionOp"
         private const val EXTRA_LEGION_ASK = "alma.legionAsk"
         private const val EXTRA_MESH = "alma.mesh"
+        private const val EXTRA_WRITE = "alma.write"
 
         fun from(intent: Intent?): PushInfo? {
             val threadId = intent?.getStringExtra(EXTRA_THREAD)?.takeIf { it.isNotEmpty() } ?: return null
@@ -94,6 +99,7 @@ data class PushInfo(
                 threadId, intent.getStringExtra(EXTRA_KIND) ?: "reply", intent.getStringExtra(EXTRA_MAC), at,
                 intent.getStringExtra(EXTRA_LEGION_OP)?.takeIf { it.isNotEmpty() }, intent.getStringExtra(EXTRA_LEGION_ASK)?.takeIf { it.isNotEmpty() },
                 intent.getStringExtra(EXTRA_MESH)?.takeIf { it.isNotEmpty() },
+                intent.getBooleanExtra(EXTRA_WRITE, false),
             )
         }
     }
@@ -368,7 +374,7 @@ object PushCenter {
         Log.app.info("notification tapped → thread ${info.threadId}")
         val pane = info.threadId.removePrefix(me.yetone.alma.agents.AgentRoute.PANE_PREFIX)
         if (info.kind == "agent" && pane != info.threadId) app.openAgentAlert(pane, info.threadId, info.mac, info.at, info.mesh)
-        else app.open(info.threadId, info.mac)
+        else app.open(info.threadId, info.mac, write = info.write)
         // A squad's question: its battle sheet opens over the commander's chat.
         if (info.kind == "legion" && info.legionOp != null && info.legionAsk != null) {
             app.legionOpen = me.yetone.alma.legion.LegionOpenRequest(info.legionOp, info.legionAsk)

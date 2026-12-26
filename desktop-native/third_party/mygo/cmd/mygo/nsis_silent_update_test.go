@@ -108,6 +108,33 @@ func TestInstallerScriptSilentUpdateHardening(t *testing.T) {
 	}
 }
 
+// An update leaves a Start menu shortcut the user changed alone; a first
+// install, and the installer opened by hand, write it.
+func TestInstallerKeepsTheStartMenuShortcut(t *testing.T) {
+	c := &Config{Name: "Alma", Slug: "alma", Identifier: "com.yetone.alma", Version: "0.4.2758"}
+	script, err := installerScript(c, `C:\stage\a.exe`, "Alma.exe", "  File \"C:\\stage\\Alma.exe\"\n", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	for _, line := range []string{
+		"IfSilent 0 mygo_shortcut\n",
+		`ReadRegStr $R0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.yetone.alma" "InstallLocation"`,
+		`StrCmp $R0 "$INSTDIR" 0 mygo_shortcut`,
+		`IfFileExists "$SMPROGRAMS\Alma.lnk" mygo_shortcut_kept`,
+		"  mygo_shortcut:\n",
+		`CreateShortCut "$SMPROGRAMS\Alma.lnk" "$INSTDIR\Alma.exe"`,
+		"  mygo_shortcut_kept:\n",
+		`WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\com.yetone.alma" "InstallLocation"`,
+	} {
+		i := strings.Index(script[last:], line)
+		if i < 0 {
+			t.Fatalf("missing, or out of order: %s", line)
+		}
+		last += i
+	}
+}
+
 func TestCloseAppPS1Hardening(t *testing.T) {
 	for _, want := range []string{
 		"Get-CimInstance Win32_Process -ErrorAction Stop",

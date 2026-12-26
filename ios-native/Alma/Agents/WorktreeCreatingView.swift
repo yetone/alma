@@ -685,6 +685,23 @@ struct WorktreeCreatingView: View {
         var rows = [row(String(localized: "Ask every time"), "ask"), row(String(localized: "Full access"), "bypass")]
         rows[0].startsGroup = true
         rows[0].groupTitle = String(localized: "Permission mode")
+        return rows + accountItems(picker)
+    }
+
+    /// The logins to start on, while the computer has more than the default.
+    private func accountItems(_ picker: AgentLaunchPicker) -> [AttachMenuItem] {
+        let accounts = picker.accounts
+        guard !accounts.isEmpty else { return [] }
+        let cur = picker.account
+        func row(_ title: String, _ account: HerdrAccount?) -> AttachMenuItem {
+            AttachMenuItem(title: title, checked: cur == account) {
+                Haptics.selection()
+                picker.choose(account: account)
+            }
+        }
+        var rows = [row(String(localized: "Default account"), nil)] + accounts.map { row($0.name, $0) }
+        rows[0].startsGroup = true
+        rows[0].groupTitle = String(localized: "Account")
         return rows
     }
 
@@ -692,7 +709,7 @@ struct WorktreeCreatingView: View {
     private func composerBar(_ c: WorktreeCreation) -> some View {
         @Bindable var bindable = c
         let canSend = c.canSend
-        let placeholder = c.agentName.map { String(localized: "Message \($0)") } ?? String(localized: "Message")
+        let placeholder = c.agentName.map { String(localized: "Message \(HerdrAccount.named($0, on: c.picker?.account?.name))") } ?? String(localized: "Message")
         let submit = {
             guard c.canSend else { return }
             Haptics.impact(.light)

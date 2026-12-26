@@ -28,6 +28,8 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Asked whether Alma may draw Xiaomi's island (XiaomiFocus.kt). -->
+        <provider android:authorities="miui.statusbar.notification.public" />
     </queries>
 
     <application

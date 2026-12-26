@@ -109,6 +109,35 @@ var extraRestartFlags = map[string]flagTable{
 // programNames are the names an agent's program goes by.
 var programNames = map[string][]string{"agy": {"agy", "antigravity", "antigravity-cli"}}
 
+// programAt is where argv names the agent's program, -1 for nowhere: by its
+// name, as a path of either kind and with Windows's or a script's extension
+// (`C:\Users\me\AppData\Local\agy\agy.exe`: read as the POSIX path it isn't,
+// it named nothing, and an agent woken on Windows came back without the flags
+// it was started with, GitHub: #242), else by the package its script is in
+// (`node …\@anthropic-ai\claude-code\cli.js`, which npm's launchers run on
+// Windows).
+func programAt(agent string, argv []string) int {
+	names, ok := programNames[agent]
+	if !ok {
+		names = []string{agent}
+	}
+	for i, a := range argv {
+		if slices.Contains(names, strings.ToLower(trimScriptExt(lastSegment(a)))) {
+			return i
+		}
+		if i >= 6 {
+			continue
+		}
+		if m := nodeModule.FindStringSubmatch(a); m != nil && corePackages[strings.ReplaceAll(m[1], `\`, "/")] == agent {
+			return i
+		}
+		if agent == "claude" && claudeNative.MatchString(a) {
+			return i
+		}
+	}
+	return -1
+}
+
 func isResumable(agent string) bool { _, ok := restartFlags[agent]; return ok }
 
 // keptFlags is the command line's flags but the session it opened and a
@@ -118,17 +147,7 @@ func keptFlags(agent string, argv []string) []string {
 	if !ok {
 		t = extraRestartFlags[agent]
 	}
-	self := -1
-	names, ok := programNames[agent]
-	if !ok {
-		names = []string{agent}
-	}
-	for i, a := range argv {
-		if slices.Contains(names, a[strings.LastIndexByte(a, '/')+1:]) {
-			self = i
-			break
-		}
-	}
+	self := programAt(agent, argv)
 	var words []string
 	if self >= 0 {
 		words = argv[self+1:]
@@ -494,7 +513,7 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 			if settingsCwd == "" && pane.foregroundCwd != nil {
 				settingsCwd = *pane.foregroundCwd
 			}
-			if sm := h.s.Runtime.CoreSource.ClaudeSettingsPerm(settingsCwd); sm == PermissionModeAuto || sm == PermissionModeBypass {
+			if sm := h.s.Runtime.CoreSource.ClaudeSettingsPerm(settingsCwd, h.s.Runtime.CoreSource.PaneAccount(paneID)); sm == PermissionModeAuto || sm == PermissionModeBypass {
 				flags = append([]string{"--permission-mode", "default"}, flags...)
 			}
 		}
@@ -541,6 +560,13 @@ func (h *hubSession) restartAgentWithOptions(paneID, thenPrompt, fallbackAgent, 
 	}
 	if permissionMode != "" {
 		start.Set("permission_mode", permissionMode)
+	}
+	// A chat with a session comes back on the account that has it; one
+	// from before its first message only its terminal can tell.
+	if rt := h.s.Runtime; rt != nil && rt.CoreSource != nil && isCoreID(paneID) {
+		if x := rt.CoreSource.PaneAccount(paneID); x.Agent == agent {
+			start.Set("account", x.ID)
+		}
 	}
 	start.Set("timeout_ms", float64(startTimeoutMS))
 	for attempt := 1; ; attempt++ {

@@ -115,7 +115,13 @@ final class AppModel {
     /// re-pair never keeps a spinner or an empty list from the old link.
     private(set) var connectionGeneration = 0
 
-    private(set) var settings = AppSettings(nil)
+    private(set) var settings = AppSettings(nil) {
+        didSet { if settings.folding != folding { folding = settings.folding } }
+    }
+    /// `settings.folding`, written only when it changes: every row of a chat
+    /// reads it, and the settings are read anew all the time
+    /// (postmortem/331, 371).
+    private(set) var folding = ActivityFolding()
     private(set) var models: [ModelInfo] = []
     private(set) var threads: [ChatThread] = []
     private(set) var generatingIds: Set<String> = []
@@ -179,6 +185,9 @@ final class AppModel {
     /// tunnel, a LAN pairing has no road to a locked phone. Nil until the
     /// Mac has been asked.
     private(set) var pushCapable: Bool?
+    /// Why a push can't travel when it isn't Remote Access being off:
+    /// "relay" is a self-hosted relay without push keys.
+    private(set) var pushBlocked: String?
     /// The computer's own Alma update, as its updater reports it (nil
     /// until asked, or from an Alma that doesn't say).
     private(set) var desktopUpdate: DesktopUpdate?
@@ -280,6 +289,10 @@ final class AppModel {
     var fastMode: Bool? {
         didSet { saveMacPref(fastMode.map { $0 ? "on" : "off" }, "composer.fast") }
     }
+    /// That Fast was Ultrafast (Codex offers it for some models).
+    var ultrafast = false {
+        didSet { saveMacPref(ultrafast ? "on" : nil, "composer.ultrafast") }
+    }
 
     private func saveMacPref(_ value: String?, _ base: String) {
         // Nothing paired: nothing to keep it for.
@@ -295,6 +308,7 @@ final class AppModel {
             selectedModel = nil
             reasoningEffort = nil
             fastMode = nil
+            ultrafast = false
             return
         }
         MacScope.adoptLegacy(into: id)
@@ -305,6 +319,7 @@ final class AppModel {
         selectedModel = UserDefaults.standard.string(forKey: MacScope.key("composer.model", id))
         reasoningEffort = UserDefaults.standard.string(forKey: MacScope.key("composer.effort", id))
         fastMode = UserDefaults.standard.string(forKey: MacScope.key("composer.fast", id)).map { $0 == "on" }
+        ultrafast = UserDefaults.standard.string(forKey: MacScope.key("composer.ultrafast", id)) == "on"
     }
 
     /// Open per-thread models, kept alive while their views are on the stack.
@@ -440,6 +455,7 @@ final class AppModel {
     /// Everything that belongs to the Mac being left.
     private func resetMacState() {
         pushCapable = nil
+        pushBlocked = nil
         desktopUpdate = nil
         desktopRestarting = nil
         desktopUpdatePoll?.cancel()
@@ -537,6 +553,18 @@ final class AppModel {
                 self.handleApproval(e)
             }
         }
+        // Whose chats the bots' and rooms' are, as last time: with the list
+        // below, not after the Mac has answered.
+        let known = threadCache
+        bots.cache = known
+        let knownBots = known.map { known in
+            let mac = pairing.id
+            return Task { [weak self] in
+                let copy = await Task.detached(priority: .userInitiated) { known.bots() }.value
+                guard let self, self.pairing?.id == mac else { return }
+                self.bots.restore(copy)
+            }
+        }
         // The list as it was last time, until the Mac's own answer. Read
         // off the main thread: a Mac with a couple of thousand chats keeps a
         // list of megabytes, and parsing it here held the first frames of
@@ -551,6 +579,7 @@ final class AppModel {
             api.startFrom(Task.detached(priority: .userInitiated) { await copy.value?.listing })
             Task { [weak self] in
                 let cached = await copy.value
+                await knownBots?.value
                 guard let self, let cached, self.pairing?.id == mac, !self.threadsLoaded, self.threads.isEmpty else { return }
                 self.threads = Self.listed(cached.threads)
                 if self.workspaces.isEmpty { self.workspaces = cached.workspaces }
@@ -898,7 +927,7 @@ final class AppModel {
             status = .online
             bootstrapRetryDelay = 2
             learnMacName(api)
-            bots.scheduleRefresh(api)
+            bots.scheduleRefresh(api, restart: true)
             Task { await self.refreshDesktopUpdate() }
             // This Mac is reachable: tell it where to push, and ask the
             // reader once, now that there is something worth hearing about.
@@ -1353,7 +1382,10 @@ final class AppModel {
     private var macShowLeadChildrenInUnreadKey: String? { pairing.map { "threads.macShowLeadChildrenInUnread.\($0.id)" } }
 
     private func adoptSettings(_ s: AppSettings) {
-        settings = s
+        foldingSaved = s.folding
+        var shown = s
+        shown.folding = foldingShown
+        settings = shown
         settingsFresh = true
         if let key = macProjectOrderKey { UserDefaults.standard.set(s.projectOrder, forKey: key) }
         if let key = macProjectThreadSortKey { UserDefaults.standard.set(s.projectThreadSort.rawValue, forKey: key) }
@@ -1488,6 +1520,34 @@ final class AppModel {
     }
     @ObservationIgnored private var backgroundModelEdits = 0
     @ObservationIgnored private var backgroundModelSave: Task<Void, Never>?
+
+    /// Settings → Tool calls and Fold thinking (Chat/ActivityFolding.swift),
+    /// sent one after another. False: the computer didn't take it, and the
+    /// row is back to what the computer last said.
+    func setFolding(_ change: ActivityFolding.Change) async -> Bool {
+        let id = UUID(), before = foldingSave, api = api
+        foldingPending.append((id, change, api))
+        settings.folding = foldingShown
+        let save = Task {
+            await before?.value
+            let updated = self.api === api ? try? await api?.setFolding(change) : nil
+            foldingPending.removeAll { $0.id == id }
+            // Another computer's settings may be on screen by now.
+            if self.api === api {
+                if let updated { adoptSettings(updated) } else { settings.folding = foldingShown }
+            }
+            return updated != nil
+        }
+        foldingSave = save
+        return await save.value
+    }
+    /// What the computer last said, and the changes on their way to it.
+    @ObservationIgnored private var foldingSaved = ActivityFolding()
+    @ObservationIgnored private var foldingPending: [(id: UUID, change: ActivityFolding.Change, api: AlmaAPI?)] = []
+    @ObservationIgnored private var foldingSave: Task<Bool, Never>?
+    private var foldingShown: ActivityFolding {
+        foldingPending.reduce(into: foldingSaved) { if $1.api === api { $0.apply($1.change) } }
+    }
 
     private func saveUISwitch(_ key: String, _ on: Bool) {
         settingsFresh = true
@@ -1695,6 +1755,11 @@ final class AppModel {
         if noProject, workspaceId == nil, t.workspaceId != nil,
            (try? await api.updateThread(t.id, fields: ["workspaceId": .null, "skipUpdatedAt": .bool(true)])) != nil {
             t.workspaceId = nil
+        }
+        // The send says Fast; Ultrafast is the chat's own mark.
+        if fastMode == true, ultrafast, models.first(where: { $0.id == selectedModel })?.ultrafast == true,
+           (try? await api.updateThread(t.id, fields: .object(ComposerSpeed.ultrafast.fields))) != nil {
+            t.speed = .ultrafast
         }
         upsert(t)
         return t
@@ -1962,15 +2027,17 @@ final class AppModel {
     }
 
     /// Switch an existing chat's Fast mode, kept on the chat like its
-    /// thinking level so the Mac shows the same (Discord: Blues).
-    func setThreadFast(_ id: String, to on: Bool) async {
+    /// thinking level so the Mac shows the same (Discord: Blues). Ultrafast
+    /// goes in the same request: the server takes `fastMode` alone as plain
+    /// Fast.
+    func setThreadSpeed(_ id: String, to speed: ComposerSpeed) async {
         guard let api else { return }
-        if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].fastMode = on }
-        threadModels[id]?.applyFast(on)
+        if let i = threads.firstIndex(where: { $0.id == id }) { threads[i].speed = speed }
+        threadModels[id]?.applySpeed(speed)
         do {
-            try await api.updateThread(id, fields: ["fastMode": .bool(on), "skipUpdatedAt": .bool(true)])
+            try await api.updateThread(id, fields: .object(speed.fields))
         } catch {
-            Log.app.error("setThreadFast failed: \(error.localizedDescription)")
+            Log.app.error("setThreadSpeed failed: \(error.localizedDescription)")
         }
     }
 
@@ -2201,6 +2268,7 @@ final class AppModel {
                 guard let self, !Task.isCancelled else { return }
                 if r.isOK {
                     self.pushCapable = r.json?["pushCapable"]?.bool ?? false
+                    self.pushBlocked = r.json?["pushBlocked"]?.string
                     Log.app.info("push device registered (\(environment), capable=\(self.pushCapable == true))")
                 } else {
                     Log.app.error("push device registration rejected: HTTP \(r.status)")
@@ -2573,7 +2641,7 @@ final class AppModel {
             personalRuns.changed(api: api)
             // Cards too.
             boards.changed(boardId: nil, api: api)
-            bots.scheduleRefresh(api)
+            bots.scheduleRefresh(api, restart: true)
             refreshContextUsage()
         case "sync_disconnected":
             Log.app.info("sync_disconnected")
@@ -2924,6 +2992,7 @@ extension AppModel {
 
     func devSeedSettings(_ json: JSONValue) {
         settings = AppSettings(json)
+        foldingSaved = settings.folding
     }
 
     func devSeedPending(approvals: [PendingApproval] = [], questions: [PendingQuestion] = []) {

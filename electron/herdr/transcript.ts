@@ -1643,6 +1643,8 @@ export interface HerdrAgentSettings {
     permissionMode: string | null;
     /** The tokens the latest reply's request held (input plus cache), null after a compaction it hasn't answered since. */
     contextTokens: number | null;
+    /** Whose `model` is (OpenCode, which has one name from several); left out when the transcript doesn't say. */
+    modelProvider?: string;
 }
 
 export const NO_AGENT_SETTINGS: HerdrAgentSettings = {
@@ -1673,14 +1675,17 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
     // Whether the context's size is settled: by a reply's usage, or by a compaction after the last one.
     let contextKnown = false;
     let permissionKnown = false;
+    // A switch to a model with no level says so: an older one isn't looked for.
+    let noEffort = false;
     let end = buf.length;
-    const done = () => out.model !== null && out.effort !== null && out.cwd !== null && permissionKnown && contextKnown;
+    const done = () => out.model !== null && (out.effort !== null || noEffort) && out.cwd !== null && permissionKnown && contextKnown;
     while (end > 0 && !done()) {
         const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
         const line = buf.subarray(start, end).toString('utf8');
         end = start > 0 ? start - 1 : 0;
         const wanted =
-            ((out.model === null || out.effort === null) && line.includes('<local-command-stdout>')) ||
+            ((out.model === null || (out.effort === null && !noEffort)) &&
+                (line.includes('<local-command-stdout>') || line.includes('"model_switched"'))) ||
             ((out.model === null || out.effort === null || !contextKnown) && line.includes('"type":"assistant"')) ||
             (!contextKnown && line.includes('"compact_boundary"')) ||
             (out.cwd === null && line.includes('"cwd"')) ||
@@ -1696,6 +1701,8 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
             gitBranch?: unknown;
             permissionMode?: unknown;
             message?: { model?: unknown; content?: unknown; usage?: Record<string, unknown> };
+            model?: unknown;
+            provider?: unknown;
         };
         try {
             e = JSON.parse(line);
@@ -1712,11 +1719,27 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
             permissionKnown = true;
         }
         if (e.type === 'system' && e.subtype === 'compact_boundary') contextKnown = true;
+        const provider = typeof e.provider === 'string' ? e.provider : '';
+        if (e.type === 'system' && e.subtype === 'model_switched') {
+            // OpenCode's (Emitter.switched)
+            if (out.model === null && typeof e.model === 'string' && e.model) {
+                out.model = e.model;
+                out.modelProvider = provider;
+            }
+            if (out.effort === null && !noEffort) {
+                if (typeof e.effort === 'string' && e.effort) out.effort = e.effort.toLowerCase();
+                else noEffort = true;
+            }
+            continue;
+        }
         if (e.type === 'assistant') {
             const m = e.message?.model;
             const real = typeof m === 'string' && !!m && !m.startsWith('<');
-            if (out.model === null && real) out.model = m as string;
-            if (out.effort === null && typeof e.effort === 'string' && e.effort) out.effort = e.effort.toLowerCase();
+            if (out.model === null && real) {
+                out.model = m as string;
+                if (provider) out.modelProvider = provider;
+            }
+            if (out.effort === null && !noEffort && typeof e.effort === 'string' && e.effort) out.effort = e.effort.toLowerCase();
             const u = e.message?.usage;
             if (!contextKnown && real && u && typeof u === 'object') {
                 const tokens = tokenCount(u.input_tokens) + tokenCount(u.cache_read_input_tokens) + tokenCount(u.cache_creation_input_tokens);
@@ -1738,7 +1761,7 @@ export function readAgentSettings(buf: Buffer): HerdrAgentSettings {
                 const m = RE_SET_MODEL.exec(text);
                 out.model = m ? (m[1] ?? m[2]) : null;
             }
-            if (out.effort === null) out.effort = RE_SET_EFFORT.exec(text)?.[1]?.toLowerCase() ?? null;
+            if (out.effort === null && !noEffort) out.effort = RE_SET_EFFORT.exec(text)?.[1]?.toLowerCase() ?? null;
         }
     }
     return out;

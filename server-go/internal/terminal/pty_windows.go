@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"github.com/yetone/alma/server-go/internal/winpath"
 	"golang.org/x/sys/windows"
 )
 
@@ -105,7 +106,7 @@ func startProc(spec Spec, cols, rows int32) (proc, error) {
 			return fail(err)
 		}
 	}
-	env := envBlock(spec.Env)
+	env := envBlock(winpath.WidenEnv(spec.Env, winpath.Now()))
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return fail(err)

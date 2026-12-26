@@ -1013,6 +1013,10 @@
         "description": "拡張思考をサポートするモデルの推論強度を調整します。",
         "fast": "Fast",
         "fastDesc": "約 1.5 倍速く、利用枠の消費も速くなります。サブエージェントにも適用。",
+        "speed": "速度",
+        "standard": "標準",
+        "ultrafast": "Ultrafast",
+        "ultrafastDesc": "最速。急ぎの作業向けです。",
         "effortDesc": {
             "off": "拡張思考を無効にする",
             "low": "最小限の推論で高速応答",
@@ -1494,6 +1498,9 @@
             "embeddingMissingDesc": "記憶は保存され、言葉で検索されます。埋め込みモデルかローカルモデルを選ぶと、意味でも検索できます。",
             "embeddingFailed": "記憶の埋め込みモデルが応答しませんでした",
             "embeddingFailedDesc": "今は言葉で記憶を検索しています。プロバイダーが提供するモデルかローカルモデルを選んでください。",
+            "extractFailed": "記憶を抽出できませんでした",
+            "extractStoodIn": "記憶のツールモデルが使えないため、{{model}} を使いました",
+            "extractFailedReason": "{{model}}：{{error}}",
             "setUp": "設定する",
             "localModels": "ローカルモデル",
             "downloadingModel": "モデルをダウンロード中…",
@@ -1675,6 +1682,23 @@
             "syncSidebarHost": "Alma と Herdr でコンピュータ切替を同期",
             "codingAgents": "コーディングエージェント",
             "installAgent": "インストール",
+            "updateAgent": "更新",
+            "updateAgents": "すべて更新",
+            "agentQueued": "待機中",
+            "agentUpdating": "更新中",
+            "agentAccounts": "エージェントのアカウント",
+            "addAccount": "アカウントを追加…",
+            "addAccountTitle": "アカウントを追加",
+            "renameAccount": "アカウント名を変更",
+            "removeAccount": "アカウントを削除",
+            "removeAccountTitle": "「{{name}}」を削除しますか？",
+            "removeAccountDescription": "フォルダはこのパソコンに残り、ログインとチャットもそのままです。",
+            "accountSignsIn": "最初のチャットでログイン",
+            "accountNamePlaceholder": "仕事",
+            "accountsFound": "このパソコンでログイン済み",
+            "accountDir": "フォルダ",
+            "accountTaken": "このフォルダは別のアカウントのものです。",
+            "accountFolder": "このフォルダは使えません。このアカウント専用のフォルダのフルパスを入力してください。",
             "herdrEnabled": "Herdr を使う",
             "use": {
                 "title": "使用",
@@ -1718,6 +1742,7 @@
             "configureProviders": "プロバイダーを設定",
             "autoDetected": "自動",
             "autoDetectedDesc": "このモデルは、設定済みのプロバイダーに基づいて自動的に選択されました。別のモデルを手動で選択することもできます。",
+            "automatic": "自動で選ぶ",
             "recommended": "推奨",
             "notConfigured": "ツールモデルが設定されていません",
             "notConfiguredDesc": "より良いスレッドタイトルとメモリー管理のためにツールモデルを設定してください。",
@@ -1924,7 +1949,7 @@
                 "add": "ボタンを追加"
             },
             "hashlineEditLabel": "Hashline 編集モード（実験的）",
-            "autoCollapseReasoning": "推論プロセスを自動で折りたたむ",
+            "autoCollapseReasoning": "思考プロセスを折りたたむ",
             "listUnpickedSkills": {
                 "title": "選ばれなかったスキルを名前で一覧表示",
                 "desc": "自動選択で漏れたスキルを AI が読み込めるようにします"
@@ -1991,14 +2016,10 @@
             "largeWindowCorners": "大きな角丸ウィンドウ（26px）",
             "showEditDiffPreview": "編集Diffプレビューを表示",
             "showEditDiffPreviewDesc": "Edit/Writeツール呼び出しを構文ハイライト付きの完全なdiffとして表示します。低スペック環境ではオフにすると軽量なサマリー表示になります。",
-            "toolCardDefaultExpand": "ツールカードのデフォルト展開",
-            "toolCardDefaultExpandDesc": "生成中のツールカードのデフォルト展開動作を制御します。「なし」にするとSubAgentカードも折りたたまれます。",
+            "toolCardDefaultExpand": "ツール呼び出し",
             "toolCardExpandAuto": "自動",
-            "toolCardExpandAutoDesc": "Edit/Write/Bashのみ展開",
-            "toolCardExpandAlways": "常に",
-            "toolCardExpandAlwaysDesc": "すべて展開",
-            "toolCardExpandNever": "なし",
-            "toolCardExpandNeverDesc": "すべて折りたたみ",
+            "toolCardExpandAlways": "展開",
+            "toolCardExpandNever": "折りたたむ",
             "haptics": "トラックパッド触覚フィードバック",
             "hapticsDesc": "会話タイムラインのレールを掃くとき、目盛りを越えるたびにトラックパッドが振動します（Force Touch トラックパッドのみ）。",
             "hapticsEnabled": "触覚フィードバックを有効にする",
@@ -2160,7 +2181,7 @@
             "selfHostedToggle": "セルフホストのリレーを使う",
             "useOfficialRelay": "Alma のリレーに戻す",
             "useThisRelay": "このリレーを使う",
-            "selfHostedHint": "自分のリレー（Docker または Cloudflare Workers）を HTTPS 越しにデプロイし、そのアドレスを入力してください。ペアリング済みのスマホはこのデスクトップのリレーに従います。切り替え後は再ペアリングが必要です。リレーに登録キーを設定している場合は、下のトークン欄に貼り付けてください。",
+            "selfHostedHint": "自分のリレー（Docker または Cloudflare Workers）を HTTPS 越しにデプロイし、そのアドレスを入力してください。ペアリング済みのスマホはこのデスクトップのリレーに従います。切り替え後は再ペアリングが必要です。リレーに登録キーを設定している場合は、下に入力してください。",
             "selfHostedGuide": "デプロイガイド",
             "selfHostedTitle": "セルフホストリレー",
             "selfHostedCardDesc": "独自のリレーサーバーを構築して、低遅延・完全管理で運用できます。",
@@ -2250,8 +2271,16 @@
                 "hintSlowAnswer": "リレー自体の応答に {{ms}} かかります。サーバーの CPU やメモリ、前段のプロキシを確認してください。",
                 "hintOld": "リレーのバージョンは {{version}} です。1.5 以降はこのコンピュータのネットワークが一瞬切れてもスマートフォンは切断されません。リレーを更新してください。",
                 "hintSlowTunnel": "このコンピュータからリレーまでの往復に {{ms}} かかります。上の接続時間より大幅に長い場合、リレーの回線が埋まっています（多くは帯域不足）。",
-                "hintBandwidth": "どの区間も高速に応答しています。画像やリモートデスクトップがまだ遅い場合は、リレーの帯域が原因の可能性が高いです。従量課金でピークの高い回線にすると改善します。"
-            }
+                "hintBandwidth": "どの区間も高速に応答しています。画像やリモートデスクトップがまだ遅い場合は、リレーの帯域が原因の可能性が高いです。従量課金でピークの高い回線にすると改善します。",
+                "push": "スマホへの通知",
+                "pushMissing": "このリレーにはプッシュ用のキーがないため、スマホに通知を送れません。公式の Alma アプリへの通知は Alma のリレー経由でのみ届きます。",
+                "turn": "TURN（リモート画面）",
+                "turnMissing": "このリレーには TURN が設定されていません。スマホとこのコンピュータが直接つながらないネットワークでは、リモート画面に接続できないことがあります。",
+                "ready": "利用可能",
+                "notSetUp": "未設定",
+                "failed": "失敗"
+            },
+            "removeKey": "削除"
         },
         "permissions": {
             "title": "権限",
@@ -3637,7 +3666,7 @@
             "accessControl": "アクセス制御",
             "accessControlDescription": "Alma が応答できるサーバー/チャンネルを制限します。空欄で全許可。",
             "allowedServerIds": "許可するサーバー ID",
-            "allowedServerIdsDescription": "これらのサーバーでのみ応答します。サーバーを右クリック → サーバー ID をコピー。",
+            "allowedServerIdsDescription": "これらのサーバーと、そのメンバーからのダイレクトメッセージにのみ応答します。サーバーを右クリック → サーバー ID をコピー。",
             "serverIdPlaceholder": "サーバー ID（例：123456789）",
             "add": "追加",
             "allowedChannelIds": "許可するチャンネル ID",
@@ -3682,7 +3711,7 @@
             "testing": "テスト中...",
             "sendTestMessage": "テストメッセージを送信",
             "allowedUserIds": "許可するユーザー ID",
-            "allowedUserIdsDescription": "これらのユーザーのみボットを利用できます。空欄で全員許可。先にボットへメッセージを送り、検出をクリックすると自動発見します。",
+            "allowedUserIdsDescription": "これらのユーザーのみボットを利用できます。空欄で全員許可。グループでは、このうちの誰かがボットを招待するか @ で呼ぶと、以後そのグループの全員が話しかけられます。先にボットへメッセージを送り、検出をクリックすると自動発見します。",
             "userIdPlaceholder": "Telegram ユーザー ID",
             "add": "追加",
             "detecting": "検出中...",
@@ -4039,6 +4068,8 @@
             "heading": "パーソナルボット",
             "intro": "各ボットには独自の SOUL.md の人格、独立したメモリ、1 対 1 の DM スレッドがあり、コラボルームやグループチャットに参加できます。",
             "badgeDefault": "（デフォルト）",
+            "unanswered": "Alma のサーバーがボットとルームのリクエストに応答していません。Alma を再起動し、直らない場合は最新版を入れ直してください。",
+            "tryAgain": "再試行",
             "badgeDisabled": "[無効]",
             "spentBudget": "使用額 {{spent}} / {{budget}}",
             "groupCount_one": "{{count}} 件のグループ",
@@ -4129,6 +4160,8 @@
             "avatar": "アバター",
             "avatarFace": "ジオメトリ",
             "avatarEmoji": "絵文字",
+            "avatarPicture": "画像",
+            "pictureUnreadable": "この画像は読み込めません。PNG、JPEG、WebP、GIF を使ってください。",
             "shape": "形",
             "expression": "表情",
             "colorLabel": "カラー",
@@ -5324,7 +5357,7 @@
             "uiWordWrap": "折り返し",
             "minimap": "ミニマップ表示",
             "systemCaret": "システムキャレット",
-            "toolCardExpand": "ツールカードのデフォルト展開",
+            "toolCardExpand": "ツール呼び出しの展開・折りたたみ",
             "terminalFont": "ターミナルフォント",
             "persistTerminals": "ターミナルセッション保持",
             "terminalCursorBlink": "ターミナルのカーソル点滅",
@@ -6849,6 +6882,7 @@
             "wsStyleCards": "カード",
             "wsStyleDeck": "デッキ",
             "wsStyleDropdown": "ドロップダウン",
+            "wsStyleTree": "ツリー",
             "filterWorkspaces": "ワークスペースを絞り込む…",
             "noMatchingWorkspaces": "一致するワークスペースはありません",
             "useDropdownStyle": "ドロップダウンに切り替え",
@@ -6919,7 +6953,16 @@
         "moveToTui": {
             "done": "herdr TUI に移動しました",
             "failed": "herdr TUI に移動できませんでした：{{error}}",
-            "stayed": "Herdr Core に残りました：{{why}}"
+            "stayed": "Herdr Core に残りました：{{why}}",
+            "menu": "すべて herdr TUI へ…",
+            "moving": "herdr TUI に移動中… {{done}}/{{total}}",
+            "moved": "{{count}} 件を herdr TUI に移動しました",
+            "error": "herdr TUI に移動できませんでした",
+            "left": "{{count}} 件は Herdr Core に残りました：",
+            "newOnes": "新しいワークスペースは引き続き Herdr Core で開きます。設定 → 一般 で変更できます。",
+            "askWhy": "それぞれ会話を引き継いで開き直されます。作業中のものは Herdr Core に残り、分割したペインは別々のタブになります。",
+            "askTitle_one": "{{count}} 件のチャットを herdr TUI に移しますか？",
+            "askTitle_other": "{{count}} 件のチャットを herdr TUI に移しますか？"
         },
         "menu": {
             "moveToTui": "herdr TUI に移動",
@@ -7000,9 +7043,20 @@
             "defaultModelOf": "デフォルト · {{model}}",
             "modelTitle": "起動するモデル",
             "effortTitle": "思考の深さ",
+            "accountTitle": "起動に使うアカウント",
+            "defaultAccount": "デフォルトのアカウント",
+            "manageAccounts": "アカウントを管理…",
+            "accountOf": "アカウント：{{name}}",
             "defaultEffort": "デフォルト",
             "search": "モデルを検索",
             "noModels": "モデルが見つかりません",
+            "problem": {
+                "missing": "そちらには {{name}} がインストールされていません",
+                "timeout": "{{command}} の応答に時間がかかりすぎました",
+                "empty": "{{command}} はモデルを一つも返しませんでした",
+                "failed": "{{command}} が失敗しました",
+                "failedWith": "{{command}} が失敗しました: {{detail}}"
+            },
             "recent": "最近",
             "other": "その他",
             "custom": "カスタム",
@@ -7080,9 +7134,8 @@
             }
         },
         "migrate": {
-            "prompt": "{{count}} 件のチャットが旧 herdr にあります",
             "why": "Herdr Core ではターミナルがウィンドウに合わせて広がり、各チャットは会話を引き継いで開き直されます。移したチャットは herdr TUI には出なくなります。ターミナルでは hc を実行して接続します。",
-            "start": "Herdr Core に移行",
+            "start": "Herdr Core に移行…",
             "again": "残りを移行",
             "moving": "Herdr Core に移行中… {{done}}/{{total}}",
             "done": "{{count}} 件を Herdr Core に移行しました",
@@ -7095,7 +7148,16 @@
             "all": "すべてのチャットが Herdr Core にあります",
             "waiting": "{{count}} 件のチャットが Herdr Core に移ります",
             "waitingWhy": "それぞれ数分間アイドルになると移ります。",
-            "stuck": "{{count}} 件のチャットは Herdr Core に移せません"
+            "stuck": "{{count}} 件のチャットは Herdr Core に移せません",
+            "account": "別のアカウント",
+            "menu": "すべて Herdr Core へ…",
+            "ok": "移動",
+            "back": "元に戻す…",
+            "askWhy": "herdr TUI からは出て、会話を引き継いで Herdr Core で開き直されます。ターミナルでは hc を実行して接続します。いつでも元に戻せます。",
+            "prompt_one": "{{count}} 件のチャットが herdr TUI にあります",
+            "prompt_other": "{{count}} 件のチャットが herdr TUI にあります",
+            "askTitle_one": "{{count}} 件のチャットを Herdr Core に移しますか？",
+            "askTitle_other": "{{count}} 件のチャットを Herdr Core に移しますか？"
         },
         "empty": {
             "connecting": "接続中…",
@@ -7732,6 +7794,7 @@
             "translation": "訳文",
             "bilingual": "対訳"
         },
+        "emphasis": "強調表示",
         "languages": "言語",
         "source": "翻訳元",
         "target": "翻訳先",
@@ -7772,6 +7835,11 @@
         "downloadTable": "表をダウンロード"
     },
     "lead": {
+        "note": {
+            "threads_one": "{{count}} 件のスレッドから報告",
+            "threads_other": "{{count}} 件のスレッドから報告",
+            "report": "スレッドの報告"
+        },
         "title": "リード",
         "openPanel": "リードを開く",
         "mode": "リードモード",
@@ -7848,6 +7916,10 @@
         }
     },
     "legion": {
+        "note": {
+            "brief": "作戦ブリーフ",
+            "update": "作戦の連絡"
+        },
         "title": "レギオン",
         "unavailable": "レギオンには新しい Alma サーバーが必要です",
         "empty": {
@@ -8167,6 +8239,13 @@
             "race": "同じ課題を並走、最良を採用",
             "cover": "一歩ごとにチェック"
         }
+    },
+    "serverProblem": {
+        "staleTitle": "アップデートが完了していません",
+        "stale": "バックグラウンドのサーバーが {{version}} のままです。Alma を終了し、最新版を上書きインストールしてください。",
+        "missingTitle": "Alma のサーバーが見つかりません",
+        "missing": "ウイルス対策ソフトに削除された可能性があります。Alma を終了し、最新版を上書きインストールしてください。",
+        "download": "ダウンロード"
     },
     "bots": {
         "responding": "{{name}} が応答中…",

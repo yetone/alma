@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -59,7 +60,7 @@ func TestCodexReadsItsNewestRecord(t *testing.T) {
 	// Newer still, but through another provider.
 	write(t, session(home, now, "c"), meta("custom")+limits(now, "", 77, 77, reset), now)
 
-	src := Codex(func() []string { return []string{home, t.TempDir()} })
+	src := Codex(func() []string { return []string{home, t.TempDir()} }, nil)
 	got, ok := src.Read(context.Background(), false)
 	if !ok || len(got) != 1 {
 		t.Fatalf("ok %v, %+v", ok, got)
@@ -83,7 +84,7 @@ func TestCodexReadsOnlyTheEnd(t *testing.T) {
 	body := meta("openai") + strings.Repeat(`{"type":"response_item","payload":{"text":"`+strings.Repeat("x", 1000)+`"}}`+"\n", 600) +
 		limits(at, "codex", 41, 42, now.Add(time.Hour))
 	write(t, session(home, at, "big"), body, at)
-	got, _ := Codex(func() []string { return []string{home} }).Read(context.Background(), false)
+	got, _ := Codex(func() []string { return []string{home} }, nil).Read(context.Background(), false)
 	if len(got) != 1 || got[0].Windows[0].Used != 41 {
 		t.Fatalf("%+v", got)
 	}
@@ -96,12 +97,103 @@ func TestCodexReadsOnlyTheEnd(t *testing.T) {
 func TestCodexHomesWithOneLogin(t *testing.T) {
 	one, two, other, now := t.TempDir(), t.TempDir(), t.TempDir(), time.Now()
 	reset := now.Add(2 * time.Hour)
-	write(t, session(one, now, "a"), meta("openai")+limits(now, "codex", 10, 10, reset), now.Add(-time.Hour))
+	hourAgo := now.Add(-time.Hour)
+	write(t, session(one, now, "a"), meta("openai")+limits(hourAgo, "codex", 10, 10, reset), hourAgo)
 	write(t, session(two, now, "b"), meta("openai")+limits(now, "codex", 20, 20, reset.Add(time.Second)), now)
 	write(t, session(other, now, "c"), meta("openai")+limits(now, "codex", 30, 30, reset.Add(-time.Hour)), now)
-	got, _ := Codex(func() []string { return []string{one, two, other} }).Read(context.Background(), false)
+	got, _ := Codex(func() []string { return []string{one, two, other} }, nil).Read(context.Background(), false)
 	if len(got) != 2 || got[0].Windows[0].Used+got[1].Windows[0].Used != 50 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// The answer of `codex app-server` to account/rateLimits/read.
+func codexAnswer(t *testing.T, week float64, reset time.Time) *jsonx.Object {
+	t.Helper()
+	v, err := jsonx.Parse([]byte(fmt.Sprintf(`{"limitId":"codex","limitName":null,"primary":null,"secondary":{"usedPercent":%v,"windowDurationMins":10080,"resetsAt":%d},"planType":"pro"}`, week, reset.Unix())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj(v)
+}
+
+// Limits that were reset early are in no record until the next message:
+// Codex is asked once its records are no longer fresh (X: @Coffee12s).
+func TestCodexIsAskedWhenItsRecordsAreOld(t *testing.T) {
+	home, now := t.TempDir(), time.Now()
+	noted, reset := now.Add(-3*time.Hour), now.Add(7*24*time.Hour).Truncate(time.Second)
+	// Opening Codex touches a record without new numbers.
+	write(t, session(home, noted, "a"), meta("openai")+limits(noted, "codex", 60, 96, now.Add(time.Hour)), now)
+	var asked int
+	var fail error
+	src := Codex(func() []string { return []string{home} }, func(_ context.Context, h string) (*jsonx.Object, error) {
+		if asked++; h != home {
+			t.Errorf("asked in %s", h)
+		}
+		if fail != nil {
+			return nil, fail
+		}
+		return codexAnswer(t, float64(asked), reset), nil
+	})
+	read := func(refresh bool) Account {
+		t.Helper()
+		got, ok := src.Read(context.Background(), refresh)
+		if !ok || len(got) != 1 {
+			t.Fatalf("ok %v, %+v", ok, got)
+		}
+		return got[0]
+	}
+	a := read(false)
+	if asked != 1 || a.AsOf != "" || a.Plan != "pro" || len(a.Windows) != 1 || a.Windows[0] != (Window{Name: "7 days", Used: 1, ResetsAt: reset.UTC().Format(time.RFC3339)}) {
+		t.Fatalf("asked %d, %+v", asked, a)
+	}
+	// The answer stands for a while, unless the person wants new numbers.
+	if a = read(false); asked != 1 || a.Windows[0].Used != 1 {
+		t.Errorf("asked %d, %+v", asked, a)
+	}
+	if a = read(true); asked != 2 || a.Windows[0].Used != 2 {
+		t.Errorf("asked %d, %+v", asked, a)
+	}
+	// No answer: the last one stays.
+	fail = errors.New("offline")
+	if a = read(true); asked != 3 || a.Windows[0].Used != 2 {
+		t.Errorf("asked %d, %+v", asked, a)
+	}
+	// A message sent since tells newer numbers.
+	at := time.Now().Add(time.Second)
+	write(t, session(home, now, "b"), meta("openai")+limits(at, "codex", 7, 8, reset), at)
+	if a = read(false); asked != 3 || a.Windows[0].Used != 7 {
+		t.Errorf("asked %d, %+v", asked, a)
+	}
+}
+
+func TestCodexIsLeftAlone(t *testing.T) {
+	now := time.Now()
+	for name, at := range map[string]time.Time{"in use": now.Add(-5 * time.Minute), "unused": now.Add(-8 * 24 * time.Hour)} {
+		home, asked := t.TempDir(), 0
+		write(t, session(home, at, "a"), meta("openai")+limits(at, "codex", 60, 70, now.Add(time.Hour)), at)
+		src := Codex(func() []string { return []string{home, filepath.Join(home, "gone")} }, func(context.Context, string) (*jsonx.Object, error) {
+			asked++
+			return nil, errors.New("signed out")
+		})
+		if got, _ := src.Read(context.Background(), false); asked != 0 || len(got) != 1 || got[0].Windows[0].Used != 60 {
+			t.Errorf("%s: asked %d, %+v", name, asked, got)
+		}
+		// Refresh asks, though not in a folder that isn't there.
+		if got, _ := src.Read(context.Background(), true); asked != 1 || len(got) != 1 || got[0].Windows[0].Used != 60 {
+			t.Errorf("%s: asked %d after refresh, %+v", name, asked, got)
+		}
+	}
+}
+
+// The record touched last may hold older numbers than the one before it.
+func TestCodexNewestNumbersStand(t *testing.T) {
+	home, now := t.TempDir(), time.Now()
+	write(t, session(home, now, "a"), meta("openai")+limits(now.Add(-26*time.Hour), "codex", 90, 90, now.Add(time.Hour)), now)
+	write(t, session(home, now, "b"), meta("openai")+limits(now.Add(-time.Minute), "codex", 11, 12, now.Add(time.Hour)), now.Add(-time.Minute))
+	got, _ := Codex(func() []string { return []string{home} }, nil).Read(context.Background(), false)
+	if len(got) != 1 || got[0].Windows[0].Used != 11 {
+		t.Errorf("%+v", got)
 	}
 }
 
@@ -157,23 +249,37 @@ func TestClaudeAsksTheVendorOnlyWhenItMust(t *testing.T) {
 	}
 }
 
-func TestAgyOnlyWhenSignedIn(t *testing.T) {
+// TestAgySignedInHasNoTokenFile: agy keeps its login in the system's keyring,
+// and a row that waited for the token file was shown on hardly any computer
+// (X: @Coffee12s).
+func TestAgySignedInHasNoTokenFile(t *testing.T) {
 	home, ran := t.TempDir(), 0
+	rows := []acproutes.Window{{Group: "Gemini", Window: "fiveHour", Remaining: 90}, {Group: "Gemini", Window: "weekly", Remaining: 25.5, ResetsAt: "2099-01-01T00:00:00Z"}}
+	var fails error
 	src := Agy(func() string { return home }, func(context.Context) ([]acproutes.Window, error) {
 		ran++
-		if ran > 1 {
-			return nil, errors.New("no")
+		if fails != nil {
+			return nil, fails
 		}
-		return []acproutes.Window{{Group: "Gemini", Window: "fiveHour", Remaining: 90}, {Group: "Gemini", Window: "weekly", Remaining: 25.5, ResetsAt: "2099-01-01T00:00:00Z"}}, nil
+		return rows, nil
 	})
-	if got, ok := src.Read(context.Background(), true); !ok || got != nil || ran != 0 {
-		t.Fatalf("signed out: %+v, ran %d", got, ran)
+	if got, ok := src.Read(context.Background(), true); !ok || got != nil || ran != 0 || src.Due(time.Time{}) {
+		t.Fatalf("never used here: %+v, ran %d", got, ran)
 	}
-	write(t, filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "x", time.Now())
+	write(t, filepath.Join(home, ".gemini", "antigravity-cli", "conversations", "a.db"), "x", time.Now())
+	if !src.Due(time.Time{}) {
+		t.Error("a first conversation isn't due")
+	}
 	got, ok := src.Read(context.Background(), false)
 	if !ok || len(got) != 1 || got[0].Windows[0] != (Window{Name: "5 hours", Group: "Gemini", Used: 10}) || got[0].Windows[1].Used != 74.5 || got[0].Windows[1].Name != "Weekly" {
 		t.Fatalf("%v %+v", ok, got)
 	}
+	// What agy 1.6.4 prints when nobody is signed in: an answer, no account.
+	fails = errors.New("Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.")
+	if got, ok := src.Read(context.Background(), false); !ok || got != nil {
+		t.Errorf("signed out: %v %+v", ok, got)
+	}
+	fails = errors.New("no")
 	if _, ok = src.Read(context.Background(), false); ok {
 		t.Error("a failed run counts as an answer")
 	}
@@ -259,6 +365,42 @@ func TestReadsBehindTheAnswer(t *testing.T) {
 	}
 	if got[0].AsOf == "" {
 		t.Error("numbers from before the reads failed are not dated")
+	}
+}
+
+// A plan that ended weeks ago isn't all there: past a week without newer
+// numbers, a window after its reset is unknown.
+func TestOldNumbersAreForgotten(t *testing.T) {
+	now := time.Now()
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	const day = 24 * time.Hour
+	windows := []Window{
+		{Name: "5 hours", Used: 40, ResetsAt: at(-20 * day)}, {Name: "7 days", Used: 61, ResetsAt: at(-15 * day)}, {Name: "7 days · Opus"},
+		{Name: "month", Used: 30, ResetsAt: at(day)}, {Name: "credits", Text: "$5"},
+	}
+	read := func(asOf string) (out []string) {
+		s := &Service{Now: func() time.Time { return now }, Sources: []Source{fixed("claude", time.Minute, func() ([]Account, bool) {
+			return []Account{{Provider: "claude", Name: "Claude Code", own: true, AsOf: asOf, Windows: windows}}, true
+		})}}
+		s.Accounts(context.Background(), true)
+		got, _ := s.Accounts(context.Background(), false)
+		for _, a := range got {
+			for _, w := range a.Windows {
+				out = append(out, fmt.Sprint(w.Name, " ", w.Used))
+			}
+		}
+		return out
+	}
+	if got := read(at(-21 * day)); fmt.Sprint(got) != "[month 30 credits 0]" {
+		t.Errorf("three weeks old: %q", got)
+	}
+	// Two days old, they are whole again after the reset, as before.
+	if got := read(at(-2 * day)); fmt.Sprint(got) != "[5 hours 0 7 days 0 7 days · Opus 0 month 30 credits 0]" {
+		t.Errorf("two days old: %q", got)
+	}
+	windows = windows[:3]
+	if got := read(at(-21 * day)); got != nil {
+		t.Errorf("nothing known, yet shown: %q", got)
 	}
 }
 

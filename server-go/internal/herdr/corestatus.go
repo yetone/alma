@@ -174,16 +174,7 @@ func titleWords(v any) string {
 func (s *CoreStatus) DropLeftStatus(terminals []*jsonx.Object) {
 	ask := false
 	for _, t := range terminals {
-		status := objOf(t.Val("status"))
-		if status == nil || (!jsonx.Truthy(status.Val("state")) && !jsonx.Truthy(status.Val("app"))) {
-			continue
-		}
-		fg := objOf(t.Val("foreground"))
-		var fgPid any
-		if fg != nil {
-			fgPid = fg.Val("pid")
-		}
-		if !IsShellTerminal(t) || !jsonx.Truthy(fgPid) || (jsonx.Truthy(t.Val("pid")) && fgPid != t.Val("pid")) {
+		if !statusAtShell(t) {
 			continue
 		}
 		if s.Deps.Windows && liveLocal(t) {
@@ -197,6 +188,21 @@ func (s *CoreStatus) DropLeftStatus(terminals []*jsonx.Object) {
 	if ask {
 		s.Deps.Claude.RefreshProcesses(false)
 	}
+}
+
+// statusAtShell: a terminal at the shell it started with, with an agent's
+// status.
+func statusAtShell(t *jsonx.Object) bool {
+	status := objOf(t.Val("status"))
+	if status == nil || (!jsonx.Truthy(status.Val("state")) && !jsonx.Truthy(status.Val("app"))) {
+		return false
+	}
+	fg := objOf(t.Val("foreground"))
+	var fgPid any
+	if fg != nil {
+		fgPid = fg.Val("pid")
+	}
+	return IsShellTerminal(t) && jsonx.Truthy(fgPid) && (!jsonx.Truthy(t.Val("pid")) || fgPid == t.Val("pid"))
 }
 
 // shellKeepsAgent: no process list yet, or an agent runs under the

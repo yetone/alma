@@ -333,6 +333,10 @@ type State struct {
 	// install; nil from an older one. Non-nil with Installed nil: the host
 	// has no coding agent.
 	Installable []AgentKind
+	// Accounts is the further logins of Claude Code and Codex a new chat
+	// there can start on (accounts.go); none when the host has none, or
+	// can't start on one.
+	Accounts []AgentAccount
 	// Migration is where moving the old herdr's chats into Herdr Core
 	// stands (migrate.go); Moves maps each pane that moved to its new one.
 	Migration Migration
@@ -614,6 +618,8 @@ func (s *Store) apply(j map[string]any) {
 			st.Live = true
 		})
 		s.followRestarts()
+	case "accounts": // one was added, renamed or removed
+		s.RefreshAgents()
 	case "herdr":
 		online := j["online"] != false
 		reason := ""
@@ -1122,6 +1128,12 @@ func (s *Store) NewAgentTabPromptSteps(ctx context.Context, ws Workspace, cwd st
 // NewAgentTabPromptWithPermSteps is NewAgentTabPromptSteps with an explicit
 // per-pane permission mode override ("ask", "bypass", or "" for the global default).
 func (s *Store) NewAgentTabPromptWithPermSteps(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, prompt, permMode string, onStep func(WorktreeStep), launch ...string) (string, error) {
+	return s.NewAgentTabPromptOn(ctx, ws, cwd, agent, worktree, prompt, StartOptions{PermMode: permMode, Launch: launch}, onStep)
+}
+
+// NewAgentTabPromptOn is NewAgentTabPromptSteps with everything a new chat
+// can choose.
+func (s *Store) NewAgentTabPromptOn(ctx context.Context, ws Workspace, cwd string, agent AgentKind, worktree bool, prompt string, opt StartOptions, onStep func(WorktreeStep)) (string, error) {
 	if !worktree && onStep != nil {
 		onStep(WorktreeStep{Step: "open"})
 	}
@@ -1129,7 +1141,7 @@ func (s *Store) NewAgentTabPromptWithPermSteps(ctx context.Context, ws Workspace
 	if err != nil || paneID == "" {
 		return "", err
 	}
-	return s.StartPromptWithPermSteps(ctx, paneID, agent, prompt, permMode, onStep, launch...)
+	return s.StartPromptOn(ctx, paneID, agent, prompt, opt, onStep)
 }
 
 // StartPromptSteps is NewAgentTabPromptSteps in a shell pane already open
@@ -1142,6 +1154,11 @@ func (s *Store) StartPromptSteps(ctx context.Context, paneID string, agent Agent
 // StartPromptWithPermSteps is StartPromptSteps with an explicit per-pane
 // permission mode override ("ask", "bypass", or "" for the global default).
 func (s *Store) StartPromptWithPermSteps(ctx context.Context, paneID string, agent AgentKind, prompt, permMode string, onStep func(WorktreeStep), launch ...string) (string, error) {
+	return s.StartPromptOn(ctx, paneID, agent, prompt, StartOptions{PermMode: permMode, Launch: launch}, onStep)
+}
+
+// StartPromptOn is StartPromptSteps with everything a new chat can choose.
+func (s *Store) StartPromptOn(ctx context.Context, paneID string, agent AgentKind, prompt string, opt StartOptions, onStep func(WorktreeStep)) (string, error) {
 	emit := func(step, detail string) {
 		if onStep != nil {
 			onStep(WorktreeStep{Step: step, Detail: detail})
@@ -1150,7 +1167,7 @@ func (s *Store) StartPromptWithPermSteps(ctx context.Context, paneID string, age
 	target := paneID
 	if agent != "" {
 		emit("agent", ChatPane{Agent: string(agent)}.AgentName())
-		name, err := s.startAgentWaitWithPerm(ctx, agent, paneID, false, permMode, launch...)
+		name, err := s.startAgentOn(ctx, agent, paneID, false, opt)
 		if err != nil {
 			return paneID, err
 		}
@@ -1233,8 +1250,16 @@ func (s *Store) startAgentWait(ctx context.Context, agent AgentKind, paneID stri
 }
 
 func (s *Store) startAgentWaitWithPerm(ctx context.Context, agent AgentKind, paneID string, fallbackOnTimeout bool, permMode string, launch ...string) (string, error) {
+	return s.startAgentOn(ctx, agent, paneID, fallbackOnTimeout, StartOptions{PermMode: permMode, Launch: launch})
+}
+
+func (s *Store) startAgentOn(ctx context.Context, agent AgentKind, paneID string, fallbackOnTimeout bool, opt StartOptions) (string, error) {
+	permMode, launch := opt.PermMode, opt.Launch
 	name := string(agent) + "-" + randHex8()
 	params := map[string]any{"name": name, "kind": string(agent), "pane_id": paneID}
+	if opt.Account != "" {
+		params["account"] = opt.Account
+	}
 	var args []string
 	if permMode == PermissionModeAsk || permMode == PermissionModeBypass {
 		args = ApplyPermissionMode(string(agent), launch, permMode)
@@ -1272,7 +1297,8 @@ func (s *Store) startAgentWaitWithPerm(ctx context.Context, agent AgentKind, pan
 		}
 		break
 	}
-	if !fallbackOnTimeout && !LacksMethod(lastErr) {
+	// The command typed would start it on the default login instead.
+	if opt.Account != "" || !fallbackOnTimeout && !LacksMethod(lastErr) {
 		return "", lastErr
 	}
 	if _, err := s.RPC(ctx, "pane.send_text", map[string]any{"pane_id": paneID, "text": ShellWords(append([]string{string(agent)}, args...))}); err != nil {
@@ -2061,9 +2087,11 @@ func (s *Store) takeAgents(v any) {
 			}
 		}
 	}
+	accounts := parseAccounts(jobj(v)["accounts"])
 	s.update(func(st *State) {
 		st.Installed = kinds
 		st.Installable = can
+		st.Accounts = accounts
 	})
 }
 

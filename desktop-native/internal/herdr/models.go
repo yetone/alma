@@ -91,7 +91,10 @@ type ChatPage struct {
 
 // AgentSettings is HerdrAgentSettings; "" / 0 is null.
 type AgentSettings struct {
-	Model          string
+	Model string
+	// ModelProvider is the provider Model is of, where the transcript says it
+	// apart from the name (OpenCode).
+	ModelProvider  string
 	Effort         string
 	Cwd            string
 	GitBranch      string
@@ -338,7 +341,7 @@ func ParseAgentSettings(v any) *AgentSettings {
 		return nil
 	}
 	s := func(k string) string { x, _ := chatJstr(j[k]); return strings.TrimSpace(x) }
-	out := &AgentSettings{Model: s("model"), Effort: s("effort"), Cwd: s("cwd"), GitBranch: s("gitBranch"), PermissionMode: s("permissionMode")}
+	out := &AgentSettings{Model: s("model"), Effort: s("effort"), Cwd: s("cwd"), GitBranch: s("gitBranch"), PermissionMode: s("permissionMode"), ModelProvider: s("modelProvider")}
 	if n, ok := chatJnum(j["contextTokens"]); ok && n > 0 {
 		out.ContextTokens = int(n)
 	}
@@ -1031,11 +1034,23 @@ type LocalCommandEcho struct {
 	Output string
 }
 
-// CommandCount is commandCount.
+// CommandCount is commandCount. A plugin's skill may be typed by its own name
+// alone, and Claude Code records it with its plugin's before it: "/hello" is
+// the "/demo:hello" of the transcript (X: @JingDi21).
 func CommandCount(items []ChatItem, queued []QueuedMessage, name string) int {
 	sent := func(text string) bool {
-		t := strings.ToLower(strings.TrimSpace(text))
-		return t == "/"+name || strings.HasPrefix(t, "/"+name+" ") || strings.HasPrefix(t, "/"+name+"\n")
+		words := strings.Fields(text)
+		if len(words) == 0 {
+			return false
+		}
+		word, slash := strings.CutPrefix(strings.ToLower(words[0]), "/")
+		if !slash {
+			return false
+		}
+		if word != name && !strings.Contains(name, ":") {
+			word = word[strings.LastIndexByte(word, ':')+1:]
+		}
+		return word == name
 	}
 	n := 0
 	for _, it := range items {

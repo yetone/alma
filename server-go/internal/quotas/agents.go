@@ -59,23 +59,54 @@ const (
 	codexTail  = 256 * 1024 // of a record, which can be gigabytes
 	codexHead  = 64 * 1024  // the first line says the provider
 	codexFresh = 15 * time.Minute
+	codexAsk   = 10 * time.Minute // between two questions to the vendor
+	codexInUse = 7 * 24 * time.Hour
 )
 
 var codexProviderRe = lazyre.New(`"model_provider"\s*:\s*"([^"]*)"`)
 
-// Codex reads the limits Codex noted in its newest session records. Nothing
-// is asked of the vendor.
-func Codex(homes func() []string) Source {
-	return Source{Name: "codex", Every: codexEvery, Read: func(context.Context, bool) ([]Account, bool) {
-		type read struct {
-			Account
-			at time.Time
-		}
-		var all []read
+// codexRead is one login's numbers and when they were true.
+type codexRead struct {
+	Account
+	at time.Time
+}
+
+// Codex reads the limits Codex noted in its newest session records, and asks
+// the vendor through live where those are no longer fresh: a limit that was
+// reset early is in no record until the next message (X: @Coffee12s). A home
+// unused for a week is asked only when the person wants new numbers.
+func Codex(homes func() []string, live func(ctx context.Context, home string) (*jsonx.Object, error)) Source {
+	// Read runs one at a time (Service.start), so these need no lock.
+	asked := map[string]time.Time{}
+	answers := map[string]codexRead{}
+	return Source{Name: "codex", Every: codexEvery, Read: func(ctx context.Context, refresh bool) ([]Account, bool) {
+		var all []codexRead
 		for _, home := range homes() {
-			if a, at, ok := codexAccount(home, time.Now()); ok {
-				all = append(all, read{a, at})
+			now := time.Now()
+			r, ok := codexNoted(home)
+			used := r.at
+			if a, was := answers[home]; was && (!ok || a.at.After(r.at)) {
+				r, ok = a, true
 			}
+			due := ok && now.Sub(r.at) > codexAsk && now.Sub(used) < codexInUse && now.Sub(asked[home]) > codexAsk
+			// Whether it is signed in only Codex knows: the login may be in
+			// the system's keyring.
+			if live != nil && (due || refresh && !modTime(home).IsZero()) {
+				asked[home] = now
+				if l, err := live(ctx, home); err == nil {
+					if a, told := codexTold(l); told {
+						r, ok = codexRead{a, now}, true
+						answers[home] = r
+					}
+				}
+			}
+			if !ok {
+				continue
+			}
+			if !r.at.IsZero() && now.Sub(r.at) > codexFresh {
+				r.AsOf = r.at.UTC().Format(time.RFC3339)
+			}
+			all = append(all, r)
 		}
 		// Two homes may hold one login: the newer numbers stand.
 		sort.SliceStable(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
@@ -141,28 +172,38 @@ func codexRecords(home string) []record {
 	return out
 }
 
-// codexAccount is home's login as its newest record with limits tells it.
-func codexAccount(home string, now time.Time) (Account, time.Time, bool) {
+// codexNoted is home's login as its records last tell it. A record touched
+// later may still hold older numbers, so the time beside them decides.
+func codexNoted(home string) (best codexRead, ok bool) {
 	for _, rec := range codexRecords(home) {
+		if ok && !rec.at.After(best.at) {
+			break // nothing in it can be newer
+		}
 		f, err := os.Open(rec.path)
 		if err != nil {
 			continue
 		}
-		a, ok := codexLimits(f, rec.size, now)
+		r, found := codexLimits(f, rec.size)
 		f.Close()
-		if ok {
-			return a, rec.at, true
+		if !found {
+			continue
+		}
+		if r.at.IsZero() {
+			r.at = rec.at
+		}
+		if !ok || r.at.After(best.at) {
+			best, ok = r, true
 		}
 	}
-	return Account{}, time.Time{}, false
+	return best, ok
 }
 
-func codexLimits(f io.ReaderAt, size int64, now time.Time) (Account, bool) {
+func codexLimits(f io.ReaderAt, size int64) (codexRead, bool) {
 	head := make([]byte, min(size, codexHead))
 	n, _ := f.ReadAt(head, 0)
 	// Another provider's limits are not the ChatGPT login's.
 	if m := codexProviderRe.FindSubmatch(head[:n]); m != nil && string(m[1]) != "openai" {
-		return Account{}, false
+		return codexRead{}, false
 	}
 	tail := make([]byte, min(size, codexTail))
 	n, _ = f.ReadAt(tail, size-int64(len(tail)))
@@ -186,29 +227,39 @@ func codexLimits(f io.ReaderAt, size int64, now time.Time) (Account, bool) {
 		if id := text(rl, "limit_id"); id != "" && id != "codex" {
 			continue // one model's own allowance
 		}
-		a := Account{Provider: "codex", Name: "Codex", Plan: text(rl, "plan_type"), own: true}
-		for _, slot := range []string{"primary", "secondary"} {
-			w := obj(rl.Val(slot))
-			used, ok := num(w, "used_percent")
-			if !ok {
-				continue
-			}
-			mins, _ := num(w, "window_minutes")
-			win := Window{Name: windowName(mins, slot), Used: used}
-			if at, ok := num(w, "resets_at"); ok && at > 0 {
-				win.ResetsAt = time.Unix(int64(at), 0).UTC().Format(time.RFC3339)
-			}
-			a.Windows = append(a.Windows, win)
-		}
-		if len(a.Windows) == 0 {
+		a, ok := codexWindows(rl, "plan_type", "used_percent", "window_minutes", "resets_at")
+		if !ok {
 			continue
 		}
-		if t, err := time.Parse(time.RFC3339Nano, text(obj(v), "timestamp")); err == nil && now.Sub(t) > codexFresh {
-			a.AsOf = t.UTC().Format(time.RFC3339)
-		}
-		return a, true
+		at, _ := time.Parse(time.RFC3339Nano, text(obj(v), "timestamp"))
+		return codexRead{a, at}, true
 	}
-	return Account{}, false
+	return codexRead{}, false
+}
+
+// codexTold is the login as Codex itself answers.
+func codexTold(l *jsonx.Object) (Account, bool) {
+	return codexWindows(l, "planType", "usedPercent", "windowDurationMins", "resetsAt")
+}
+
+// codexWindows reads a set of limits: the records and the app-server spell
+// the same fields differently.
+func codexWindows(l *jsonx.Object, plan, used, minutes, resets string) (Account, bool) {
+	a := Account{Provider: "codex", Name: "Codex", Plan: text(l, plan), own: true}
+	for _, slot := range []string{"primary", "secondary"} {
+		w := obj(l.Val(slot))
+		spent, ok := num(w, used)
+		if !ok {
+			continue
+		}
+		mins, _ := num(w, minutes)
+		win := Window{Name: windowName(mins, slot), Used: spent}
+		if at, ok := num(w, resets); ok && at > 0 {
+			win.ResetsAt = time.Unix(int64(at), 0).UTC().Format(time.RFC3339)
+		}
+		a.Windows = append(a.Windows, win)
+	}
+	return a, len(a.Windows) > 0
 }
 
 // windowName is a window's name in Magpie's words, which the app
@@ -334,20 +385,26 @@ func newest(dir string) (at time.Time) {
 	return at
 }
 
-// Agy reads `agy usage`, when the Antigravity CLI is signed in here and one
-// of its conversations went on since the last read: the command starts agy
-// and asks the vendor.
+// Agy reads `agy usage`, when one of the Antigravity CLI's conversations went
+// on since the last read: the command starts agy and asks the vendor.
+//
+// Only agy knows whether it is signed in. Its login is in the system's
+// keyring; the antigravity-oauth-token file is there only where agy could not
+// reach one (over SSH, in its daemon), so on most computers there is none.
+// Signed out, `agy usage` says so and ends, and asks for no login.
 func Agy(home func() string, usage func(ctx context.Context) ([]acproutes.Window, error)) Source {
 	dir := func() string { return filepath.Join(home(), ".gemini", "antigravity-cli") }
 	return Source{
 		Name: "agy", Every: agyEvery,
 		Due: func(last time.Time) bool { return newest(filepath.Join(dir(), "conversations")).After(last) },
 		Read: func(ctx context.Context, _ bool) ([]Account, bool) {
-			// Signed out, agy would ask for a login nobody wanted.
-			if modTime(filepath.Join(dir(), "antigravity-oauth-token")).IsZero() {
-				return nil, true
+			if modTime(filepath.Join(dir(), "conversations")).IsZero() {
+				return nil, true // never used here
 			}
 			rows, err := usage(ctx)
+			if err != nil && strings.Contains(err.Error(), "sign in") {
+				return nil, true
+			}
 			if err != nil || len(rows) == 0 {
 				return nil, false
 			}

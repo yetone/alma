@@ -204,6 +204,9 @@ fun AgentsHomeView(
     /** Every tab under its workspace instead of Working and Settled. */
     var byWorkspace by remember { mutableStateOf(Defaults.bool("agents.groupByWorkspace")) }
     var workspaceStyle by remember { mutableStateOf(WorkspaceStyle.from(Defaults.string("agents.workspaceStyle"))) }
+    // The Tree workspace style (Discord: 许浩然): the chats under the folders
+    // they are in, folders and chats side by side; it has no filter bar.
+    val treeOn = workspaceStyle == WorkspaceStyle.Tree && workspaceID == null
     /** The one paired computer whose agents are listed, or empty for all. */
     val computerFilter = app.agentsComputer
     var needsYouFolded by remember { mutableStateOf(Defaults.bool("agents.needsYouFolded")) }
@@ -277,6 +280,8 @@ fun AgentsHomeView(
     /** Now, a minute at most behind: a chat put off comes back on time. */
     var clock by remember { mutableStateOf(java.time.Instant.now()) }
     var merging by remember { mutableStateOf<PRTarget?>(null) }
+    // The move of every chat of a computer that waits for a yes.
+    var movingAll by remember { mutableStateOf<MoveAllAsk?>(null) }
     /** Hand off… from a row's menu: the chat's computer and its lead pane
      *  as that computer knows it (docs/lead.md). */
     var handOff by remember { mutableStateOf<Pair<AgentFleet.Member, String>?>(null) }
@@ -390,11 +395,11 @@ fun AgentsHomeView(
     val legionShown = workspaceID == null && app.settings.shows(Feature.Legion) && (legionSquads ?: 0) > 0
 
     /** The chosen workspace while it still exists. */
-    fun current(s: HerdrSnapshot): HerdrWorkspace? = s.workspace(workspaceID ?: selected)
+    fun current(s: HerdrSnapshot): HerdrWorkspace? = if (treeOn) null else s.workspace(workspaceID ?: selected)
     // One workspace's archived count needs the list itself, read again
     // whenever the computer's total changes.
     val archivedTotal = agents?.archivedCount ?: 0
-    val spaceShown = workspaceID ?: selected.ifEmpty { null }
+    val spaceShown = if (treeOn) null else workspaceID ?: selected.ifEmpty { null }
     LaunchedEffect(isActive, spaceShown, archivedTotal) {
         if (!isActive) return@LaunchedEffect
         val ws = spaceShown?.let { snapshot.workspace(it) } ?: return@LaunchedEffect
@@ -573,6 +578,73 @@ fun AgentsHomeView(
         foldedParentsRaw = encoded.orEmpty()
         me.yetone.alma.support.PairingScoped.set(FOLDED_PARENTS_KEY, app.pairing?.id, encoded)
     }
+    /** The Tree style's folders that are folded; open by default. */
+    var foldedFoldersRaw by remember(app.pairing?.id) {
+        mutableStateOf(me.yetone.alma.support.PairingScoped.get(FOLDED_FOLDERS_KEY, app.pairing?.id) ?: "")
+    }
+    val foldedFolders = remember(foldedFoldersRaw) { AgentKidFold.decodeFoldedParents(foldedFoldersRaw) }
+    fun foldFolders(next: Set<String>) {
+        val encoded = AgentKidFold.encodeFoldedParents(next)
+        foldedFoldersRaw = encoded.orEmpty()
+        me.yetone.alma.support.PairingScoped.set(FOLDED_FOLDERS_KEY, app.pairing?.id, encoded)
+    }
+    /** The Alma leads folded or opened by hand; the others go by the
+     *  computer's setting. */
+    var leadFoldsRaw by remember(app.pairing?.id) {
+        mutableStateOf(me.yetone.alma.support.PairingScoped.get(LEAD_FOLDS_KEY, app.pairing?.id))
+    }
+    val leadFolds = remember(leadFoldsRaw) { AgentAlmaLead.decodeFolds(leadFoldsRaw) }
+    fun foldLead(id: String, folded: Boolean) {
+        val encoded = AgentAlmaLead.encodeFolds(leadFolds + (id to folded))
+        leadFoldsRaw = encoded
+        me.yetone.alma.support.PairingScoped.set(LEAD_FOLDS_KEY, app.pairing?.id, encoded)
+    }
+    val foldLeadDefault = app.foldLeadThreads
+    /** The chats that work for an Alma chat, gathered under a row of its own. */
+    val leadRows = LeadRows(
+        snapshot, AgentAlmaLead.over(snapshot, agents?.almaLeads.orEmpty(), nest),
+        AgentKidFold.openTab(openRoute, snapshot)?.let { AgentAttention.home(it, nest) },
+    ) { leadFolds[it] ?: foldLeadDefault }
+    /** Opens the lead's row a chat is folded under, so that its own is in sight. */
+    fun openLead(tabID: String) {
+        val lead = leadRows.over[tabID] ?: return
+        if (leadRows.folded(lead.id)) foldLead(lead.id, false)
+    }
+    /** The chats' folders, in the workspaces' order and each one's chats in
+     *  theirs; what has a section of its own (Pinned, Later, Snoozed) isn't here. */
+    val folderTree: FolderTree? = if (!treeOn || editing) null else {
+        val elsewhere = agents?.pinned.orEmpty().toSet() + later.keys + snoozedByTab.keys
+        val rows = mutableListOf<FolderTree.Row>()
+        val spaces = mutableListOf<FolderTree.Space>()
+        for (ws in agents?.byComputer(shown(snapshot)) ?: shown(snapshot)) {
+            // Another computer's folders are its own, even at the same path.
+            val computer = if (agents?.many == true) agents.member(ws.id)?.title else null
+            val machine = listOf(computer, ws.machine).filter { !it.isNullOrEmpty() }.joinToString(" · ")
+            val tabs = snapshot.tabs(ws, chatSort)
+            var dir = ws.folder.orEmpty()
+            for (tab in tabs) {
+                if (nest[tab.id] != null) continue
+                val at = snapshot.leadPane(tab)?.cwd.orEmpty()
+                if (dir.isEmpty()) dir = at
+                if (tab.id !in elsewhere) rows += FolderTree.Row(tab.id, at.ifEmpty { dir }, machine)
+            }
+            spaces += FolderTree.Space(ws.id, dir, machine, empty = tabs.isEmpty())
+        }
+        val byName = spaceSort == AgentSort.Name
+        remember(rows, spaces, byName) { FolderTree.of(rows, spaces, byName) }
+    }
+    /** Opens the folders over a chat, so that its row is in sight. */
+    fun openTree(tabID: String) {
+        val over = folderTree?.around(tabID)?.toSet() ?: return
+        if (over.any { it in foldedFolders }) foldFolders(foldedFolders - over)
+    }
+    // A chat opened from elsewhere shows where it is; not again on the way back to the list.
+    var treeRoute by remember { mutableStateOf(openRoute) }
+    LaunchedEffect(openRoute) {
+        if (openRoute == treeRoute) return@LaunchedEffect
+        treeRoute = openRoute
+        AgentKidFold.openTab(openRoute, snapshot)?.let { openTree(AgentAttention.home(it, nest)) }
+    }
     var pin by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val activeLeadPanes = app.workingHerdrLeadPaneIds
     LaunchedEffect(openRoute) { pin = openRoute?.let { AgentAttention.pinned(it, snapshot, urgent, nest, activeLeadPanes) } }
@@ -624,6 +696,7 @@ fun AgentsHomeView(
                 AgentLaunchChoice(
                     agent = agent,
                     fetchFull = { model.launchCatalog(ws, agent, cwd, fast = false) },
+                    listAccounts = { model.accounts(snapshot.workspace(ws.id) ?: ws, agent) },
                 ) { model.launchCatalog(ws, agent, cwd, fast = true) }
             } else {
                 null
@@ -646,7 +719,7 @@ fun AgentsHomeView(
             ) { worktree, prompt, onStep ->
                 if (prompt != null) {
                     val perm = launch?.permissionMode ?: launch?.catalog?.defaultPermissionMode
-                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), perm, onStep)
+                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), perm, launch?.account?.id, onStep)
                 } else {
                     model.newAgentTab(ws, cwd, agent, worktree, onStep)?.let { CreatedTab(it) }
                 }
@@ -695,7 +768,7 @@ fun AgentsHomeView(
         // A chat that waits on you opens the pane that asked, wherever it is listed.
         val asked = needs.associate { (tab, pane) -> tab.id to AgentRoute.pane(pane.id) }
         needs.forEach { (tab, pane) -> out += tab to AgentRoute.pane(pane.id) }
-        if (byWorkspace) {
+        if (byWorkspace || treeOn) {
             for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).forEach { out += it to route(it) }
         } else {
             val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys, nest, activeLeadPanes)
@@ -773,7 +846,7 @@ fun AgentsHomeView(
     /** The scrubber's grid over the settled chats, when there are enough
      *  to need it and the computer says when they moved. */
     val scrubGrid: AgentScrubGrid? = run {
-        if (!snapshot.knowsTimes || searching || byWorkspace || editing) return@run null
+        if (!snapshot.knowsTimes || searching || byWorkspace || treeOn || editing) return@run null
         val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + later.keys, nest, activeLeadPanes)
         // One space's page: its own chats, with no project columns.
         val tabs = if (workspaceID != null) settledAll.filter { it.workspaceID == (snapshot.workspace(workspaceID)?.id ?: workspaceID) } else settledAll
@@ -792,6 +865,7 @@ fun AgentsHomeView(
         if (workspaceID == null && selected != column.id) select(column.id)
         val section = AgentTimeSection.of(snapshot.tab(tabID)?.let { snapshot.lastActive(it) }, clock)
         setFolded(section, false)
+        openLead(tabID)
         scrollTarget = "row-$tabID"
     }
     /** Where the pill takes you: Needs You when something waits there,
@@ -809,6 +883,11 @@ fun AgentsHomeView(
         if (tab.id in agents?.pinned.orEmpty()) {
             if (pinnedFolded) { pinnedFolded = false; Defaults.set("agents.pinnedFolded", false) }
             return "pinned"
+        }
+        openLead(tab.id)
+        if (folderTree != null) {
+            openTree(tab.id)
+            return "tree-row-${tab.id}"
         }
         if (byWorkspace) return "ws-" + tab.workspaceID
         if (AgentAttention.isWorking(tab, snapshot, nest, activeLeadPanes)) {
@@ -859,12 +938,42 @@ fun AgentsHomeView(
         agents.connected -> null
         else -> "Reconnecting…"
     }
-    val menuShown = workspaceID == null && (snapshot.workspaces.size > 1 || computers.size > 1)
+    val menuShown = workspaceID == null && (snapshot.workspaces.size > 1 && !treeOn || computers.size > 1)
 
     /** Over a phone's chats herdr's list is laid out as theirs (Discord:
      *  Alex): the computer's name on top, search shown by a pull, Settings
      *  and More at the foot on the left, a new tab on the right. */
     val asSide = embeddedInPhoneHost || (sidePick != null && workspaceID == null)
+    // Starts a move of every chat of a computer. The note shows how it goes,
+    // though it was closed before.
+    fun moveAll(ask: MoveAllAsk) {
+        Haptics.selection()
+        migrateClosed = migrateClosed.split("\n").filter { it.isNotEmpty() && it != ask.member.id }.joinToString("\n")
+        Defaults.set("agents.migrateClosed", migrateClosed)
+        ask.member.model.moveAll(ask.way)
+    }
+
+    // The More menu's moves of every chat: into Herdr Core while the note
+    // doesn't offer it (closed, or the user keeps chats in the TUI), and back
+    // into the herdr TUI (X: @darkodeve). With several computers that can,
+    // the row opens to them.
+    fun moveAllItems(): List<MenuItem> = buildList {
+        val members = agents?.members.orEmpty()
+        val closed = migrateClosed.split("\n").toSet()
+        fun row(way: HerdrMigration.Way, title: String, symbol: String, can: List<AgentFleet.Member>) {
+            fun ask(m: AgentFleet.Member) { movingAll = MoveAllAsk(m, way, named = members.size > 1) }
+            when (can.size) {
+                0 -> {}
+                1 -> add(MenuItem(title, symbol) { ask(can[0]) })
+                else -> add(MenuItem(title, symbol, children = can.map { m -> MenuItem(m.title, "desktopcomputer") { ask(m) } }))
+            }
+        }
+        row(HerdrMigration.Way.Core, "Move All to Herdr Core…", "square.stack.3d.up", members.filter { m ->
+            m.model.migration?.let { it.canStart && (it.stay || m.id in closed) } == true
+        })
+        row(HerdrMigration.Way.Tui, "Move All to herdr TUI…", "terminal", members.filter { it.model.migration?.canReturn == true })
+    }
+
     fun moreItems(): List<MenuItem> = buildList {
         if (workspaceID == null && snapshot.workspaces.isNotEmpty()) {
             add(MenuItem("All Spaces · ${snapshot.workspaces.size}", "square.stack") { nav?.push(AgentRoute.SPACES) })
@@ -905,7 +1014,7 @@ fun AgentsHomeView(
             ),
         )
         add(MenuItem.Divider)
-        add(
+        if (!treeOn) add(
             MenuItem(
                 if (byWorkspace) "Group by Status" else "Group by Workspace",
                 if (byWorkspace) "circle.dotted.circle" else "square.stack",
@@ -959,6 +1068,8 @@ fun AgentsHomeView(
                     },
                 ),
             )
+            val moves = moveAllItems()
+            if (moves.isNotEmpty()) { add(MenuItem.Divider); addAll(moves) }
         }
     }
     /** `Section("New Tab in …")`; with no space chosen, each agent is a
@@ -1039,8 +1150,10 @@ fun AgentsHomeView(
                             }
                             add(MenuItem("All Computers", "square.stack", checked = shownComputer == "") { pick("") })
                             for ((id, title) in computers) add(MenuItem(title, "desktopcomputer", checked = shownComputer == id) { pick(id) })
-                            add(MenuItem.Divider)
+                            if (!treeOn) add(MenuItem.Divider)
                         }
+                        // The tree shows every workspace, each in its folder.
+                        if (treeOn) return@buildList
                         val currentID = current(snapshot)?.id ?: ""
                         add(MenuItem("All", checked = currentID == "") { select("") })
                         for (ws in snapshot.workspaces(spaceSort, pinnedWorkspaces)) {
@@ -1256,7 +1369,7 @@ fun AgentsHomeView(
         // The workspace bar sits in a header, never a row, so the glass is
         // not clipped to a cell.
         item("header") {
-            if (workspaceID == null && snapshot.workspaces.size > 1) {
+            if (workspaceID == null && snapshot.workspaces.size > 1 && !treeOn) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = if (linkRow) 3.dp else if (linksOnCards && links.isNotEmpty() && !searching) HomeHeaderBottom - 7.dp else HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val muted = agents?.muted ?: emptySet()
                     val menu = workspaceMenu
@@ -1264,6 +1377,7 @@ fun AgentsHomeView(
                     when (workspaceStyle) {
                         WorkspaceStyle.Chips -> WorkspaceBar(snapshot, selected, spaceSort, muted, pinnedWorkspaces, menu, machineOf) { select(it) }
                         WorkspaceStyle.Cards -> WorkspaceCards(spaceFaces(snapshot, spaceSort, muted, pinnedWorkspaces, agents?.workspaceIcons ?: emptyMap(), machineOf), selected, menu, if (searching) emptyList() else links) { select(it) }
+                        WorkspaceStyle.Tree -> {}
                         WorkspaceStyle.Deck -> WorkspaceDeck(spaceFaces(snapshot, spaceSort, muted, pinnedWorkspaces, machineOf = machineOf), selected, menu) { select(it) }
                     }
                 }
@@ -1279,6 +1393,7 @@ fun AgentsHomeView(
             time: Boolean = false,
             separatorStart: androidx.compose.ui.unit.Dp = HomeMargin,
             parentFold: ParentFoldControl? = null,
+            placed: Boolean = false,
         ) {
             val waiting = if (later[tab.id] == null) agents?.needsYou?.firstOrNull { it.tabID == tab.id } else null
             // The pull request's pane as its own computer knows it, and that computer.
@@ -1293,6 +1408,7 @@ fun AgentsHomeView(
                 separator = separator,
                 separatorStart = separatorStart,
                 parentFold = parentFold,
+                placed = placed,
                 computer = agents?.computer(tab.id),
                 offline = agents?.many == true && agents.isOffline(tab.id),
                 muted = agents?.isMuted(tab) == true,
@@ -1361,9 +1477,10 @@ fun AgentsHomeView(
         /** A chat's row and, indented under it, its same-tab further agents and
          *  nested child/worker tabs: their tabs are listed there only, never
          *  again beside it. The finished ones fold into one row after them
-         *  (AgentKidFold). */
+         *  (AgentKidFold). `placed`: under its folder (the Tree style), whose
+         *  lines stand in for the separators. */
         @Composable
-        fun unitRows(tab: HerdrTab, separator: Boolean, route: String = route(tab), time: Boolean = false, dimmed: Boolean = false) {
+        fun unitRows(tab: HerdrTab, separator: Boolean, route: String = route(tab), time: Boolean = false, dimmed: Boolean = false, placed: Boolean = false) {
             val sameTabPanes = if (editing) emptyList() else AgentAttention.furtherPanes(tab, snapshot)
             val workerTabs = if (editing) emptyList() else AgentAttention.workers(tab, snapshot, nest)
             val all: List<Any> = sameTabPanes + workerTabs
@@ -1402,7 +1519,8 @@ fun AgentsHomeView(
                 Box(Modifier.graphicsLayer { alpha = if (dimmed && route != openRoute) 0.55f else 1f }) {
                     tabRow(
                         tab,
-                        separator = separator || hasKids,
+                        separator = !placed && (separator || hasKids),
+                        placed = placed,
                         route = route,
                         time = time,
                         separatorStart = if (hasKids) margin + WorkerIndent else margin,
@@ -1413,7 +1531,7 @@ fun AgentsHomeView(
             kids.forEachIndexed { j, item ->
                 val role = KidTreeRole.child(index = j, count = kids.size, hasFoldRow = folded > 0)
                 val isLast = role == KidTreeRole.Last
-                val innerSep = !isLast
+                val innerSep = !isLast && !placed
                 when (item) {
                     is HerdrPane -> key("pane:" + item.id) {
                         val paneRoute = AgentRoute.pane(item.id)
@@ -1479,6 +1597,40 @@ fun AgentsHomeView(
             }
         }
 
+        /** The Alma chat the rows after it work for. */
+        @Composable
+        fun leadRow(line: TreeLine.Lead, separator: Boolean, dimmed: Boolean = false) {
+            val lead = line.lead
+            Box(Modifier.graphicsLayer { alpha = if (dimmed) 0.55f else 1f }) {
+                AgentFolderRow(
+                    lead.title, "person.2", line.count, line.open, if (line.working) AgentStatus.Working else null, HomeMargin,
+                    // Another computer's chat isn't this app's to open here.
+                    if (lead.here) listOf(MenuItem("Open Chat", symbol = "bubble.left") { app.open(lead.id) }) else emptyList(),
+                ) { foldLead(lead.id, line.open) }
+                if (separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
+            }
+        }
+
+        /** The rows of a section, a chat's or a lead's an item of its own. */
+        fun ledItems(
+            tabs: List<HerdrTab>, place: String, key: String, more: Boolean = false, dimmed: Boolean = false,
+            modifier: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Modifier,
+            row: @Composable (HerdrTab, separator: Boolean) -> Unit,
+        ) {
+            val lines = leadRows.lines(tabs, place)
+            lines.forEachIndexed { i, line ->
+                // The line down from a lead holds its chats together: no rules among them.
+                val separator = (i < lines.lastIndex || more) && line.depth == 0 && lines.getOrNull(i + 1)?.depth != 1
+                when (line) {
+                    is TreeLine.Lead -> item(line.key) { Column(modifier()) { leadRow(line, separator, dimmed) } }
+                    is TreeLine.Chat -> item("${key}row-${line.tab.id}") {
+                        Column(modifier().inFolders(line.depth, HomeMargin, Sys.separator)) { row(line.tab, separator) }
+                    }
+                    is TreeLine.Folder -> {}
+                }
+            }
+        }
+
         if (searching) {
             item("search") {
                 Column {
@@ -1495,8 +1647,8 @@ fun AgentsHomeView(
             ) { ListLinkTiles(links) }
         }
 
-        // Each computer's note about moving its old herdr chats into Herdr
-        // Core, as at the top of the desktop's agents list.
+        // Each computer's note about moving its chats between the herdr TUI
+        // and Herdr Core, as at the top of the desktop's agents list.
         val closed = migrateClosed.split("\n").filter { it.isNotEmpty() }.toSet()
         val migrating = if (editing) emptyList() else agents?.members.orEmpty().filter { it.model.migration?.shown(it.id in closed) == true }
         for (m in migrating) {
@@ -1504,7 +1656,10 @@ fun AgentsHomeView(
             item("migrate-" + m.id) {
                 MigrateNote(
                     migration, if (agents?.many == true) m.title else null, m.model.snapshot, Modifier.animateItem(),
-                    start = { Haptics.selection(); m.model.migrate() },
+                    start = { go ->
+                        val ask = MoveAllAsk(m, go.way, named = agents?.many == true)
+                        if (go.asks) movingAll = ask else moveAll(ask)
+                    },
                     close = {
                         migrateClosed = (closed + m.id).sorted().joinToString("\n")
                         Defaults.set("agents.migrateClosed", migrateClosed)
@@ -1574,7 +1729,7 @@ fun AgentsHomeView(
                 }
             }
         }
-        if (byWorkspace) {
+        if (byWorkspace || treeOn) {
             if (snoozedTabs.isNotEmpty()) {
                 item("snoozed") {
                     Column(foldingSection()) {
@@ -1593,9 +1748,32 @@ fun AgentsHomeView(
                 }
                 item("snoozed-end") { Spacer(foldingSection().height(18.dp)) }
             }
+            if (folderTree != null) {
+                for (line in treeLines(folderTree, foldedFolders, snapshot, leadRows)) when (line) {
+                    is TreeLine.Folder -> item("tree-folder-" + line.folder.key) {
+                        val ws = line.folder.space.takeIf { it.isNotEmpty() }?.let { snapshot.workspace(it) }
+                        Box(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) {
+                            val symbol = if (line.folder.machine.isNotEmpty()) "desktopcomputer" else if (line.open) "folder" else "folder.fill"
+                            AgentFolderRow(line.folder.name, symbol, line.folder.count, line.open, line.status, HomeMargin, ws?.let { workspaceMenu(it) }.orEmpty()) {
+                                foldFolders(if (line.open) foldedFolders + line.folder.key else foldedFolders - line.folder.key)
+                            }
+                        }
+                    }
+                    is TreeLine.Lead -> item(line.key) {
+                        Box(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) { leadRow(line, separator = false) }
+                    }
+                    is TreeLine.Chat -> item("tree-row-" + line.tab.id) {
+                        Column(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) {
+                            unitRows(line.tab, separator = false, placed = true)
+                        }
+                    }
+                }
+                if (starting != null) item("tree-starting") { StartingRow() }
+                item("tree-end") { Spacer(foldingSection().height(18.dp)) }
+            }
             // By computer, then by workspace: each computer's name heads its
             // first workspace.
-            val byComputer = agents?.byComputer(shown(snapshot)) ?: shown(snapshot)
+            val byComputer = if (folderTree != null) emptyList() else agents?.byComputer(shown(snapshot)) ?: shown(snapshot)
             val heads = agents?.computerHeads(byComputer).orEmpty()
             for (ws in byComputer) {
                 heads[ws.id]?.let { computer ->
@@ -1621,11 +1799,7 @@ fun AgentsHomeView(
                     item("ws-" + ws.id) {
                         HomeSectionHeader(header = wsHeader, pinned = wsPinned, menuItems = wsMenu, modifier = foldingSection())
                     }
-                    tabs.forEachIndexed { i, tab ->
-                        item("ws-${ws.id}-row-${tab.id}") {
-                            Column(foldingSection()) { unitRows(tab, separator = i < tabs.lastIndex || starting == ws.id) }
-                        }
-                    }
+                    ledItems(tabs, "ws-${ws.id}", "ws-${ws.id}-", more = starting == ws.id, modifier = { foldingSection() }) { tab, separator -> unitRows(tab, separator) }
                     if (starting == ws.id) {
                         item("ws-${ws.id}-starting") { StartingRow() }
                     }
@@ -1644,13 +1818,8 @@ fun AgentsHomeView(
                     }
                 }
                 if (!workingFolded) {
-                    working.forEachIndexed { i, tab ->
-                        item("working-row-${tab.id}") {
-                            val r = route(tab)
-                            Column(foldingSection().foldingRows(folds, "working")) {
-                                unitRows(tab, separator = i < working.lastIndex || starting != null, route = r, dimmed = true)
-                            }
-                        }
+                    ledItems(working, "working", "working-", more = starting != null, dimmed = true, modifier = { foldingSection().foldingRows(folds, "working") }) { tab, separator ->
+                        unitRows(tab, separator, route = route(tab), dimmed = true)
                     }
                 }
                 if (starting != null) {
@@ -1698,11 +1867,7 @@ fun AgentsHomeView(
                     }
                 }
                 if (!isFolded) {
-                    tabs.forEachIndexed { i, tab ->
-                        item("row-${tab.id}") {
-                            Column(foldingSection().foldingRows(folds, fk)) { unitRows(tab, separator = i < tabs.lastIndex, time = knowsTimes) }
-                        }
-                    }
+                    ledItems(tabs, fk, "", modifier = { foldingSection().foldingRows(folds, fk) }) { tab, separator -> unitRows(tab, separator, time = knowsTimes) }
                 }
                 item("sec-$fk-end") { Spacer(foldingSection().height(18.dp)) }
             }
@@ -1803,6 +1968,13 @@ fun AgentsHomeView(
     archiveError?.let { e ->
         IosAlert("Couldn't archive the chat", e, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { archiveError = null })
     }
+    movingAll?.let { ask ->
+        IosAlert(
+            ask.title, ask.why,
+            listOf(AlertButton("Cancel", AlertButton.Role.Cancel), AlertButton("Move") { moveAll(ask) }),
+            onDismiss = { movingAll = null },
+        )
+    }
     snoozing?.let { tab ->
         // `confirmationDialog("Later")`, its title hidden: just the times.
         IosConfirmationDialog(
@@ -1826,6 +1998,8 @@ internal fun TabListRow(
     snapshot: HerdrSnapshot,
     separator: Boolean,
     separatorStart: androidx.compose.ui.unit.Dp = HomeMargin,
+    /** Under its folder in the Tree style: the row needn't say where it is. */
+    placed: Boolean = false,
     muted: Boolean,
     read: Boolean,
     note: RowNote?,
@@ -1883,7 +2057,7 @@ internal fun TabListRow(
                     // iOS: a 68pt row, the separator 18.7pt above the next title's ink.
                     separator = false, contentPadding = PaddingValues(start = HomeMargin, end = HomeMargin, top = 14.7.dp, bottom = 15.3.dp),
                 ) {
-                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed, workingOverride)
+                    TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed, workingOverride, placed)
                     if (parentFold != null) {
                         Spacer(Modifier.width(6.dp))
                         ParentFoldButton(parentFold)
@@ -1920,7 +2094,7 @@ internal fun TabListRow(
             anchor, previewBackground = Theme.Surface.background,
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = HomeMargin), verticalAlignment = Alignment.CenterVertically) {
-                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed)
+                TabRow(snapshot, tab, muted, read, note, pr, time, snippet, query, computer, offline, goalLoop, goalLoopSkew, landed, placed = placed)
                 if (parentFold != null) {
                     Spacer(Modifier.width(6.dp))
                     ParentFoldButton(parentFold)
@@ -2048,6 +2222,8 @@ internal fun RowScope.TabRow(
     landed: HerdrLanded? = null,
     /** Promote non-blocked row to Working when a Herdr Lead has working children. */
     workingOverride: Boolean = false,
+    /** Under its folder in the Tree style: the row needn't say where it is. */
+    placed: Boolean = false,
 ) {
     val panes = snapshot.panes(tab)
     val lead = snapshot.leadPane(tab)
@@ -2123,12 +2299,14 @@ internal fun RowScope.TabRow(
                 )
             } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 AgentGlyph(lead?.agent, Sys.secondaryLabel)
-                if (computer != null) {
-                    // A quiet tag: whose agent it is, before what it does.
-                    T(if (offline) "$computer · " + L10n.tr("offline") else computer, IosFont.footnote.medium.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
+                // A quiet tag: whose agent it is, before what it does. Its
+                // folder already says so, but not that it's away.
+                val tag = if (placed) (if (offline) L10n.tr("offline") else null) else computer?.let { if (offline) "$it · " + L10n.tr("offline") else it }
+                if (tag != null) {
+                    T(tag, IosFont.footnote.medium.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
                     T("·", IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
                 }
-                T(tabSubtitle(tab, lead, panes.size, title), IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
+                T(tabSubtitle(tab, lead, panes.size, title, placed), IosFont.footnote.pitch((13 * 1.193f).sp), Sys.secondaryLabel, maxLines = 1)
             }
             if (badgesBelow) {
                 Row(Modifier.padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -2167,14 +2345,16 @@ internal fun markedSnippet(text: String, query: String, color: Color): androidx.
 
 /** What the chat is about, unless the row's title already says it; then
  *  where it is. */
-internal fun tabSubtitle(tab: HerdrTab, pane: HerdrPane?, count: Int, rowTitle: String? = null): String {
+internal fun tabSubtitle(tab: HerdrTab, pane: HerdrPane?, count: Int, rowTitle: String? = null, placed: Boolean = false): String {
     val parts = mutableListOf<String>()
     val turn = pane?.turnTitle
     val title = pane?.title
     if (!turn.isNullOrEmpty() && turn != tab.label && turn != rowTitle) parts.add(turn)
     else if (pane != null && !title.isNullOrEmpty() && title != tab.label && title != rowTitle && !pane.titleIsAgentName && pane.topicTitle != rowTitle) parts.add(title)
-    pane?.shortCwd?.let { parts.add(it) }
+    if (!placed) pane?.shortCwd?.let { parts.add(it) }
     if (count > 1) parts.add("$count panes")
+    // Its agent's mark isn't left alone on the line.
+    if (parts.isEmpty() && pane != null) (if (pane.agent != null) pane.agentName else pane.shortCwd)?.let { parts.add(it) }
     return parts.joinToString(" · ")
 }
 
@@ -2277,7 +2457,8 @@ private fun WorkspaceBar(
 enum class WorkspaceStyle(val raw: String, val title: String, val icon: String) {
     Chips("chips", "Chips", "tag"),
     Cards("cards", "Cards", "square.stack"),
-    Deck("deck", "Deck", "rectangle");
+    Deck("deck", "Deck", "rectangle"),
+    Tree("tree", "Tree", "list.bullet.indent");
 
     companion object {
         fun from(raw: String?) = entries.firstOrNull { it.raw == raw } ?: Chips
@@ -3593,7 +3774,7 @@ private fun MigrateNote(
     computer: String?,
     snapshot: HerdrSnapshot,
     modifier: Modifier = Modifier,
-    start: () -> Unit,
+    start: (HerdrMigration.Go) -> Unit,
     close: () -> Unit,
     open: (String) -> Unit,
 ) {
@@ -3605,12 +3786,12 @@ private fun MigrateNote(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (m.running) Spinner(size = 14.dp)
+            if (m.busy) Spinner(size = 14.dp)
             Column(Modifier.weight(1f)) {
                 computer?.let { T(it, IosFont.footnote, Theme.Text.secondary, maxLines = 1) }
                 T(m.title, IosFont.subheadline.medium, Theme.Text.primary)
             }
-            if (!m.running) {
+            if (!m.busy) {
                 Box(Modifier.size(28.dp).clip(CircleShape).pressable { close() }, contentAlignment = Alignment.Center) {
                     Sym("xmark", 11.dp, Theme.Text.secondary, contentDescription = me.yetone.alma.support.L10n.tr("Close"))
                 }
@@ -3629,7 +3810,7 @@ private fun MigrateNote(
             }
             if (m.left.size > 4) T("+${m.left.size - 4}", IosFont.footnote, Theme.Text.secondary)
         }
-        m.button?.let { BorderedButton(it, Modifier.padding(top = 6.dp)) { start() } }
+        m.button?.let { go -> BorderedButton(go.label, Modifier.padding(top = 6.dp)) { start(go) } }
     }
 }
 
@@ -3730,5 +3911,20 @@ private fun AgentsConnectingOverlay(onRetry: () -> Unit) {
                 T(L10n.tr("Retry"), IosFont.caption.semibold, Theme.Text.primary)
             }
         }
+    }
+}
+
+/** A move of every chat of a computer, waiting for a yes. It keeps its
+ *  words: while the dialog leaves, the counts already change. */
+private class MoveAllAsk(val member: AgentFleet.Member, val way: HerdrMigration.Way, named: Boolean) {
+    val title: String
+    val why: String
+
+    init {
+        val (question, reason) = (member.model.migration ?: HerdrMigration()).question(way)
+        val asks = me.yetone.alma.support.L10n.tr(question)
+        // The list holds several computers: say which.
+        title = if (named) "${member.title}\n$asks" else asks
+        why = reason
     }
 }

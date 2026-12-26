@@ -246,6 +246,21 @@ private fun MessageBody(message: ChatMessage, isLast: Boolean, generating: Boole
         return
     } else if (message.metadata.isCompactionIndicator) {
         if (!compactionInlined) CompactionRow(message)
+        return
+    }
+    // A lead's report or an operation's words: Alma's, not the user's (RelayNote.kt).
+    val note = remember(message) { RelayNote.of(message) }
+    if (note != null) {
+        val thread = LocalThread.current
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Theme.Spacing.gutter),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            RelayNoteRow(note)
+            thread?.segmentFold?.control(turnFold, foldDefaults())?.let {
+                TurnFoldButton(it, Modifier.align(Alignment.End))
+            }
+        }
     } else {
         when (message.role) {
             MessageRole.User -> UserRow(message, generating, turnFold, steerState)
@@ -574,7 +589,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 VersionPager(message, locked = generating)
             }
             // The turn's fold-all button, under the message whose replies it folds.
-            thread?.segmentFold?.control(turnFold, defaultOpen = DevFlags.expandAll)?.let {
+            thread?.segmentFold?.control(turnFold, foldDefaults())?.let {
                 TurnFoldButton(it, Modifier.offset(x = 2.dp))
             }
         }
@@ -1135,7 +1150,7 @@ fun TurnFold.turns(messages: List<ChatMessage>, generating: Boolean): Map<String
                 // A room bot's thinking stays folded while it streams too (ActivitySegment foldedWhileLive).
                 val live = generating && i == messages.lastIndex && !m.isPostedWhole && BotAuthorMeta.from(m.metadata.raw["botAuthor"]) == null
                 for (g in foldedActivity(groupedParts(m))) {
-                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }, g.ps.size, live))
+                    if (g is Group.Activity) segs.add(TurnFold.Segment(key(m.id, g.id), g.ps.any { it.state == "approval-requested" }, g.ps.size, live, g.ps.all { it.kind == PartKind.Reasoning }))
                 }
             }
             MessageRole.System -> {}

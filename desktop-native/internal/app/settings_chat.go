@@ -133,8 +133,9 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 			chatSwitch(c, p, s, "settings-chat-streaming", "chat.streamResponse", T("settings.enableStreamingResponse", "Enable Streaming Response"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-markdown", "chat.enableMarkdown", T("settings.enableMarkdownRendering", "Enable Markdown Rendering"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-token-usage", "chat.showTokenUsage", T("settings.chat.showTokenUsage", "Show Token Usage"), "", false, nil)
+			chatToolCallsRow(c, p, s)
 			chatSwitch(c, p, s, "settings-chat-collapse-reasoning", "chat.autoCollapseReasoning",
-				T("settings.chat.autoCollapseReasoning", "Auto-collapse reasoning process"), "", false, nil)
+				T("settings.chat.autoCollapseReasoning", "Fold thinking"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-suggestions", "chat.autoSuggestions.enabled",
 				T("settings.chat.autoSuggestions.enable", "Enable Quick Reply Suggestions"), "", false, func(v bool) {
 					chatSetIn(s, "chat.autoSuggestions", []string{"enabled"}, "enabled", v)
@@ -162,6 +163,27 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 		})
 		sAdvanced(c, p, "chat", chatAdvancedAnchors, func() { a.chatAdvanced(c, p) })
 	})
+}
+
+// chatToolCallsRow is whether tool calls start folded, in Alma's chats and
+// the agents' alike, beside the same choice for thinking: they were on two
+// pages, and neither was found (X: @elespitter).
+func chatToolCallsRow(c *ui.Context, p *theme.Palette, s *settingsWindow) {
+	const anchor, path = "settings-chat-tool-calls", "ui.toolCardDefaultExpand"
+	T := i18n.T
+	cur := s.str(path)
+	if cur == "" {
+		cur = "auto"
+	}
+	a2Mark(c, p, anchor, sRowOf(c.Key(anchor), p, sRowSpec{title: T("settings.ui.toolCardDefaultExpand", "Tool calls"), reset: s.resetFor(path), control: func() {
+		if v, ok := sSegmented(c, p, path, cur, []selOpt{
+			{"auto", T("settings.ui.toolCardExpandAuto", "Auto")},
+			{"always", T("settings.ui.toolCardExpandAlways", "Expanded")},
+			{"never", T("settings.ui.toolCardExpandNever", "Folded")},
+		}); ok {
+			s.set(path, v)
+		}
+	}}))
 }
 
 // chatSwitch is a switch row bound to path; set, when given, writes the
@@ -654,6 +676,7 @@ func (a *App) chatSkillModel(c *ui.Context, p *theme.Palette) {
 	a2Mark(c, p, "settings-chat-skill-model", sRowOf(c.Key("skill-model"), p, sRowSpec{
 		title: T("settings.chat.skillModel.title", "Skill Model"),
 		desc:  T("settings.chat.skillModel.desc", "Picks the skills for each message"),
+		reset: a.modelReset(st.path),
 		below: func() { a.modelSelector(c, p, st, false) },
 	}))
 }

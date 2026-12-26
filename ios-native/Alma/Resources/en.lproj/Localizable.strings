@@ -97,3 +97,5 @@
 "All tasks completed" = "All tasks completed";
 "Hide task list" = "Hide task list";
 "Tasks, %lld of %lld done" = "Tasks, %lld of %lld done";
+"settings.toolCalls.expanded" = "Expanded";
+"settings.toolCalls.folded" = "Folded";

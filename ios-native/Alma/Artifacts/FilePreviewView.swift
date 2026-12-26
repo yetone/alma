@@ -21,6 +21,8 @@ struct FilePreviewView: View {
     @State private var image: UIImage?
     /// The copy on this page, with the pixels the screen can show of it.
     @State private var shown: UIImage?
+    /// As it was sent, when it is one that moves (a GIF).
+    @State private var moving: Data?
     /// A PDF or Office/iWork file, copied to a temp file under its own name.
     /// These were read through the text endpoint and showed as mojibake.
     @State private var document: URL?
@@ -204,11 +206,9 @@ struct FilePreviewView: View {
     private func imageBody(_ image: UIImage) -> some View {
         GeometryReader { geo in
             Button {
-                lightbox?.show(image, url: path)
+                lightbox?.show(image, url: path, data: moving)
             } label: {
-                Image(uiImage: shown ?? image)
-                    .resizable()
-                    .scaledToFit()
+                PlayingImage(image: shown ?? image, moving: moving)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .frame(maxWidth: geo.size.width - Theme.Spacing.gutter * 2, maxHeight: geo.size.height - 32)
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -247,7 +247,9 @@ struct FilePreviewView: View {
                 let data = try await ws.fileBytes(path)
                 guard let img = UIImage(data: data) else { throw APIError(status: 0, message: String(localized: "Not a readable image.")) }
                 let screen = UIScreen.main.nativeBounds.size
-                shown = await Task.detached(priority: .userInitiated) { ImageCache.decode(data, box: screen, zoom: 1) }.value
+                (shown, moving) = await Task.detached(priority: .userInitiated) {
+                    (ImageCache.decode(data, box: screen, zoom: 1), MovingPicture.moves(data) ? data : nil)
+                }.value
                 image = img
             } else if isDocument || isMedia {
                 let data = try await ws.fileBytes(path)

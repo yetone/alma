@@ -15,9 +15,10 @@ import (
 // newMigration is the service's move, over the hub, the sleep list and
 // the panes in use.
 func (r *Runtime) newMigration() *Migration {
-	autoFile := ""
+	autoFile, stayFile := "", ""
 	if r.o.Session == "" {
 		autoFile = filepath.Join(r.o.DataDir, "herdr-migrate-auto")
+		stayFile = filepath.Join(r.o.DataDir, "herdr-stay-tui")
 	}
 	o := MigrationOptions{
 		Setup:    r.Setup,
@@ -28,6 +29,7 @@ func (r *Runtime) newMigration() *Migration {
 		Notify:   r.Hub.Notify,
 		Kick:     r.Hub.Kick,
 		AutoFile: autoFile,
+		StayFile: stayFile,
 		Deps:     r.Calls.agentDeps,
 		Asleep:   r.asleepLaunch,
 		ForgetAsleep: func(id string) {

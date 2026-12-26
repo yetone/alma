@@ -36,7 +36,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import me.yetone.alma.app.LocalApp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,7 +60,6 @@ import me.yetone.alma.design.pressable
 import me.yetone.alma.design.pressableRow
 import me.yetone.alma.design.rememberAmbient
 import me.yetone.alma.design.semibold
-import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 
 private val activityToolSepRe = Regex("[_-]+")
@@ -197,14 +195,19 @@ fun ActivitySegment(
     val openSubagentPart = LocalOpenSubagentPart.current
     val waitsOnApproval = parts.any { it.state == "approval-requested" }
     val allThinking = phases.isNotEmpty() && phases.all { it.kind == ActivityPhase.Kind.Thinking }
-    // Settings → Chat "Auto-collapse reasoning" keeps the running turn's
-    // activity folded until it is opened, tools and all, as on desktop
+    // Settings → Fold thinking keeps the running turn's activity folded
+    // until it is opened, tools and all, as on desktop
     // (messages_activity.go): gated on thinking alone, the first tool call
     // laid the whole thinking out until the turn ended (Discord: Freedom, #869).
-    val collapseThinking = (live || holdOpen) && (foldedWhileLive || LocalApp.current?.settings?.autoCollapseReasoning == true)
+    // Settings → Tool calls has its say over a segment that called one.
+    val defaults = foldDefaults().let { if (foldedWhileLive) it.copy(foldThinking = true) else it }
     // A tap folds it even live: a long run's thinking must not fill the
     // screen with no way to close it (X feedback).
-    val railOpen = waitsOnApproval || (userOpen ?: (!collapseThinking && (live || (holdOpen && LocalHoldSettledActivity.current) || DevFlags.expandAll)))
+    val railOpen = waitsOnApproval || (userOpen ?: defaults.opens(allThinking, live = live || (holdOpen && LocalHoldSettledActivity.current)))
+    // Open for its tool calls while thinking is to stay folded: each thought
+    // is its own line, and a tap has its words.
+    val foldThoughts = defaults.foldThinking && defaults.tools == ToolExpand.Always && !allThinking
+    var thoughts by remember { mutableStateOf(emptyMap<Int, Boolean>()) }
     fun seconds(phase: ActivityPhase): Double? =
         phase.thinkingSeconds ?: if (phases.count { it.kind == ActivityPhase.Kind.Thinking } == 1) messageDuration else null
 
@@ -288,11 +291,25 @@ fun ActivitySegment(
                         if (phase.kind == ActivityPhase.Kind.Thinking) {
                             val liveEdge = live && i == phases.size - 1
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                if (!allThinking && !liveEdge) {
+                                val open = !foldThoughts || thoughts[phase.id] == true
+                                if (foldThoughts) {
+                                    val (verb, rest) = phase.label(live = liveEdge, seconds = seconds(phase))
+                                    Row(
+                                        Modifier.pressable(scale = 1f, dim = 0.6f) {
+                                            Haptics.selection()
+                                            thoughts = thoughts + (phase.id to !open)
+                                        }.padding(vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        ActivityLabel(verb, rest, emphasis = 0.85f)
+                                        Sym("chevron.down", IosFont.caption2.semibold, Sys.tertiaryLabel, Modifier.rotate(if (open) 180f else 0f))
+                                    }
+                                } else if (!allThinking && !liveEdge) {
                                     val (verb, rest) = phase.label(live = false, seconds = seconds(phase))
                                     ActivityLabel(verb, rest, emphasis = 0.85f)
                                 }
-                                val text = ReasoningText.joined(phase.parts.map { it.text })
+                                val text = if (open) ReasoningText.joined(phase.parts.map { it.text }) else ""
                                 if (text.isNotEmpty()) ReasoningBody(text, Theme.Text.secondary)
                             }
                         } else {

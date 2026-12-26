@@ -21,8 +21,13 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 )
 
-// cmpAuto is AUTO_TOOL_SELECTION / AUTO_SKILL_SELECTION.
-const cmpAuto = "__auto__"
+// cmpAuto is AUTO_TOOL_SELECTION, the tools' marker for auto. cmpSkillAuto
+// is AUTO_SKILL_SELECTION, the skills' own: the server picks skills for a
+// chat only when it finds this one (postmortem 576).
+const (
+	cmpAuto      = "__auto__"
+	cmpSkillAuto = "__auto_skill__"
+)
 
 // cmpState is everything the composer keeps between frames. Selections
 // are keyed by thread id, "" being the new-chat composer on home, as
@@ -73,6 +78,7 @@ type cmpState struct {
 
 	effort      map[string]string // explicit choices; "" key = home
 	fast        map[string]*bool
+	ultra       map[string]bool // Fast raised to Ultrafast; counts beside a choice in fast
 	tools       map[string]*cmpSel
 	skills      map[string]*cmpSel
 	mcp         map[string][]string
@@ -80,6 +86,7 @@ type cmpState struct {
 
 	lastEffort string
 	lastFast   *bool
+	lastUltra  bool
 	prefsRead  bool
 
 	mcpServers   []api.MCServer
@@ -212,6 +219,7 @@ func (a *App) cmpInit() {
 	s.atts = map[string][]*cmpAtt{}
 	s.effort = map[string]string{}
 	s.fast = map[string]*bool{}
+	s.ultra = map[string]bool{}
 	s.tools = map[string]*cmpSel{}
 	s.skills = map[string]*cmpSel{}
 	s.mcp = map[string][]string{}
@@ -239,6 +247,7 @@ func cmpPrefsPath() string {
 type cmpPrefs struct {
 	LastReasoningEffort string `json:"lastReasoningEffort,omitempty"`
 	LastFastMode        *bool  `json:"lastFastMode,omitempty"`
+	LastUltrafast       bool   `json:"lastUltrafast,omitempty"`
 }
 
 func (a *App) cmpReadPrefs() {
@@ -264,6 +273,7 @@ func (a *App) cmpReadPrefs() {
 		}
 	}
 	s.lastFast = pr.LastFastMode
+	s.lastUltra = pr.LastUltrafast
 }
 
 // cmpReadPrefs ends here for this computer; a remote chat then starts at
@@ -286,7 +296,7 @@ func (a *App) cmpWritePrefs() {
 		}
 		eff = r.cmp.lastEffort
 	}
-	pr := cmpPrefs{LastReasoningEffort: eff, LastFastMode: a.cmp.lastFast}
+	pr := cmpPrefs{LastReasoningEffort: eff, LastFastMode: a.cmp.lastFast, LastUltrafast: a.cmp.lastUltra}
 	w := &cmpPrefsW
 	w.Lock()
 	w.seq++
@@ -513,7 +523,8 @@ func cmpParseSel(raw json.RawMessage) *cmpSel {
 	}
 	var str string
 	if json.Unmarshal(raw, &str) == nil {
-		if str == cmpAuto {
+		// Chats made before the skills' marker was right hold the tools' one.
+		if str == cmpAuto || str == cmpSkillAuto {
 			return &cmpSel{auto: true}
 		}
 		return nil
@@ -597,6 +608,24 @@ func cmpSelJSON(s cmpSel) any {
 	return s.ids
 }
 
+// cmpSkillSelJSON is a skills selection as a thread's skillIds holds it.
+func cmpSkillSelJSON(s cmpSel) any {
+	if s.auto {
+		return cmpSkillAuto
+	}
+	return cmpSelJSON(s)
+}
+
+// cmpNewChatSkillIDs is the skillIds a new chat starts with. ok is false
+// when it takes none: under the "all" default nothing was chosen, and the
+// server goes by the setting.
+func (a *App) cmpNewChatSkillIDs() (ids any, ok bool) {
+	if a.cmp.skills[""] == nil && a.settingAt("chat.defaultSkillSelection") == "all" {
+		return nil, false
+	}
+	return cmpSkillSelJSON(a.cmpSkills("")), true
+}
+
 func (a *App) cmpSetTools(key string, s cmpSel) {
 	if !s.auto {
 		var builtIn, mcp []string
@@ -615,7 +644,7 @@ func (a *App) cmpSetTools(key string, s cmpSel) {
 
 func (a *App) cmpSetSkills(key string, s cmpSel) {
 	a.cmp.skills[key] = &s
-	a.cmpPatchThread(key, map[string]any{"skillIds": cmpSelJSON(s)})
+	a.cmpPatchThread(key, map[string]any{"skillIds": cmpSkillSelJSON(s)})
 }
 
 func (a *App) cmpSetCompactView(key string, v bool) {
@@ -780,24 +809,7 @@ func (a *App) cmpFast(key string, m *api.CmpModel) bool {
 	return m != nil && m.Capabilities.DefaultServiceTier == "priority"
 }
 
-func (a *App) cmpSetFast(key string, v bool) {
-	a.cmp.fast[key] = &v
-	a.cmp.lastFast = &v
-	if key != "" {
-		if ts := a.states[key]; ts != nil && ts.data != nil {
-			next := *ts.data
-			b := v
-			next.FastMode = &b
-			ts.data = &next
-		}
-		if t := a.threadByID(key); t != nil {
-			b := v
-			t.FastMode = &b
-		}
-	}
-	a.cmpWritePrefs()
-	a.cmpPatchThread(key, map[string]any{"fastMode": v})
-}
+func (a *App) cmpSetFast(key string, v bool) { a.cmpSetSpeed(key, v, false) }
 
 // ---- incognito ----
 
@@ -1244,15 +1256,18 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 	m := a.cmpModel(model)
 	patch := map[string]any{
 		"isIncognito":      a.incognito,
-		"skillIds":         cmpSelJSON(a.cmpSkills("")),
 		"tools":            cmpSelJSON(a.cmpTools("")),
 		"toolsCompactView": a.cmpCompactView(""),
 		"reasoningEffort":  a.cmpEffort("", m),
 	}
+	if ids, ok := a.cmpNewChatSkillIDs(); ok {
+		patch["skillIds"] = ids
+	}
 	if v := a.cmpFastSet(""); v != nil {
 		patch["fastMode"] = *v
 	}
-	home := cmpHome{tools: a.cmpTools(""), skills: a.cmpSkills(""), mcp: a.cmp.mcp[""], effort: a.cmp.effort[""], fast: a.cmp.fast[""], cv: a.cmp.compactView[""]}
+	ultra := a.cmpUltra("", m)
+	home := cmpHome{tools: a.cmpTools(""), skills: a.cmpSkills(""), mcp: a.cmp.mcp[""], effort: a.cmp.effort[""], fast: a.cmp.fast[""], ultra: a.cmp.ultra[""], cv: a.cmp.compactView[""]}
 	if !a.qwQuickChat() { // QuickChat leaves the default alone
 		a.rememberNewChatModel(model)
 	}
@@ -1261,6 +1276,9 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 		body["model"] = model
 	}
 	a.cmpWsCreateFields(body, patch)
+	if ultra {
+		cmpUltraPatch(patch)
+	}
 	a.cmp.submitting = true
 	// A goal/loop set before this chat existed is consumed here and
 	// attached before the first message, so the first turn is governed
@@ -1334,6 +1352,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			}
 			if home.fast != nil {
 				a.cmp.fast[t.ID] = home.fast
+				a.cmp.ultra[t.ID] = home.ultra
 			}
 			if home.cv != nil {
 				a.cmp.compactView[t.ID] = home.cv
@@ -1355,6 +1374,7 @@ type cmpHome struct {
 	mcp           []string
 	effort        string
 	fast          *bool
+	ultra         bool
 	cv            *bool
 }
 

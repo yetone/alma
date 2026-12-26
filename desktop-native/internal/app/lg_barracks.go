@@ -41,6 +41,7 @@ type lgxState struct {
 	skillNew string
 	modelBuf string
 	modelFor string
+	nameBuf  string // its callsign, being written
 	// CLI agents' models and efforts (lg_models.go)
 	launches    map[string]herdr.AgentLaunch
 	launchAsked map[string]bool
@@ -672,7 +673,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 			desc += " · " + i18n.T("legion.unit.base", "on {{name}}", "name", u.Computer.Label)
 		}
 		if x.modelFor != u.ID {
-			x.modelFor, x.modelBuf, x.skillNew = u.ID, u.Model, ""
+			x.modelFor, x.modelBuf, x.skillNew, x.nameBuf = u.ID, u.Model, "", title
 		}
 	}
 	set := func(body map[string]any) {
@@ -789,6 +790,35 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 						}
 					})
 				}
+				// Its callsign, in any language; the one an operation started
+				// with stays to its end.
+				lgSection(c, p, "name", i18n.T("legion.unit.callsign", "Callsign"), func() {
+					in := g3Input(c.Key("name-in"), p, &x.nameBuf, title).FillWidth()
+					if u.Busy {
+						in.Disabled(true)
+						return
+					}
+					if !in.Submitted() && !lgBlurred("lg-unit-name", in.Focused()) || st.busy != "" {
+						return
+					}
+					cs := strings.ToLower(strings.TrimSpace(x.nameBuf))
+					if cs == "" || cs == u.Callsign {
+						x.nameBuf = title
+						return
+					}
+					id, was := u.ID, title
+					a.lgDo("unit", func(ctx context.Context, cl *api.Client) error {
+						_, err := cl.LegionUpdateUnit(ctx, id, map[string]any{"callsign": cs})
+						return err
+					}, func(err error) {
+						if x.modelFor != id {
+							return
+						}
+						if x.nameBuf = lgCallsign(cs); err != nil {
+							x.nameBuf = was
+						}
+					})
+				})
 				// The agent can change on a unit that has served: its record,
 				// kit and lessons stay, the next operation starts it on the
 				// new one (Discord: Asty — alma to pi took a new recruit).
@@ -827,6 +857,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 					if (in.Submitted() || lgBlurred("lg-unit-model", in.Focused())) && strings.TrimSpace(x.modelBuf) != u.Model && st.busy == "" {
 						set(map[string]any{"model": strings.TrimSpace(x.modelBuf)})
 					}
+					a.lgModelProblem(c, p, x, u.Agent)
 				})
 				// A commander starts on its effort too, as its chat is opened (Discord: jym).
 				if a.lgEfforts(x, u.Agent, u.Model, u.Effort) != nil {
@@ -1096,6 +1127,9 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 					g3Input(c.Key("rc-model-in"), p, &f.model, i18n.T("legion.unit.modelDefault", "The agent's default")).Grow(1)
 				}
 			})
+			if l, _ := a.lgLaunch(x, f.agent); f.agent != "alma" && l.Problem != nil {
+				ui.Row(c.Key("rc-model-why")).Margin(-6, 0, 0, 94).Children(func() { a.lgModelProblem(c, p, x, f.agent) })
+			}
 			if a.lgEfforts(x, f.agent, strings.TrimSpace(f.model), f.effort) != nil {
 				row("rc-effort", i18n.T("board.reasoningEffort", "Thinking effort"), func() {
 					ui.Column(c).Grow(1).MinWidth(0).Children(func() {

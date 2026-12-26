@@ -16,7 +16,7 @@ func (s *Server) quotas(claude *claudesub.Service, acp *acproutes.Service) *quot
 		quotas.Claude(home, claude.IsAuthenticated, claude.Quota),
 		quotas.Codex(func() []string {
 			return herdrtranscript.CodexHomes(home(), home(), os.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
-		}),
+		}, acp.ReadCodexLimits),
 		quotas.Agy(home, acp.ReadAgyUsage),
 		quotas.Magpie(s.Providers.MagpieQuotaCards),
 	}}

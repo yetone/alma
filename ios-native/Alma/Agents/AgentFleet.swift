@@ -290,6 +290,16 @@ struct AgentFleet {
         return out
     }
 
+    /// The Alma chats with agents in this list. Only the computer this app
+    /// has open can show one (its chats have no scope).
+    var almaLeads: [AgentAlmaLead] {
+        members.flatMap { m in
+            m.scope == nil ? m.model.almaLeads : m.model.almaLeads.map {
+                AgentAlmaLead(id: HerdrScope.scoped($0.id, m.scope), title: $0.title, panes: $0.panes.map { HerdrScope.scoped($0, m.scope) }, here: false)
+            }
+        }
+    }
+
     var startable: [AgentKind] {
         let sets = members.map { Set($0.model.startable) }
         let all = sets.reduce(Set<AgentKind>()) { $0.union($1) }
@@ -476,10 +486,17 @@ struct AgentFleet {
 
     /// Starts an agent in a new tab of the workspace (optionally in a worktree),
     /// waits for it to launch, and delivers its first prompt.
-    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
+    func newAgentTabAndPrompt(in ws: HerdrWorkspace, cwd: String?, agent: AgentKind?, worktree: Bool, prompt: String, args: [String] = [], permissionMode: String? = nil, account: String? = nil, onStep: (@MainActor (WorktreeStep) -> Void)? = nil) async throws -> (paneID: String, promptError: String?)? {
         guard let m = member(for: ws.id) else { return nil }
-        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
+        guard let out = try await m.model.newAgentTabAndPrompt(in: ws.local, cwd: cwd, agent: agent, worktree: worktree, prompt: prompt, args: args, permissionMode: permissionMode, account: account, macScope: m.scope ?? MacScope.current, onStep: onStep) else { return nil }
         return (HerdrScope.scoped(out.paneID, m.scope), out.promptError)
+    }
+
+    /// The further logins a new chat of `agent` in the workspace can start
+    /// on: only in Herdr Core's workspaces on the computer itself.
+    func accounts(_ agent: AgentKind, in ws: HerdrWorkspace) -> [HerdrAccount] {
+        guard ws.machine?.isEmpty != false, HerdrScope.local(ws.id).hasPrefix("hc:") else { return [] }
+        return member(for: ws.id)?.model.accounts.filter { $0.agent == agent.rawValue } ?? []
     }
 
     /// What a new chat of `agent` in the workspace can start on, as its computer says.

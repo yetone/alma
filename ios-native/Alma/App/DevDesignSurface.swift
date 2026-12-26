@@ -11,6 +11,8 @@ import SwiftUI
 /// ALMA_DEV_DESIGN_LAND=1: idle, and the last reply is unread: a line,
 /// nineteen folded tool calls and thinking, then a long answer, which the
 /// page opens at (ChatView.landOnAnswer; Been's blank page).
+/// ALMA_DEV_HERDR_FOLD=auto|always|never[+thinking]: Settings → Tool calls,
+/// and Fold thinking on, here too.
 /// ALMA_DEV_DESIGN_PERSONAL=1: drawn as Alma's own conversation, whose
 /// composer is the pill (+, the field, send) rather than the tools card.
 struct DevDesignSurface: View {
@@ -26,6 +28,7 @@ struct DevDesignSurface: View {
         }
         .onAppear {
             guard model == nil else { return }
+            if !FakeHerdrBackend.macSettings.isEmpty { app.devSeedSettings(.object(FakeHerdrBackend.macSettings)) }
             let m = ThreadModel(threadId: "design", app: app)
             let env = ProcessInfo.processInfo.environment
             let cite = env["ALMA_DEV_DESIGN_CITE"] != nil
@@ -35,7 +38,8 @@ struct DevDesignSurface: View {
             // ALMA_DEV_DESIGN_LONG=N: N earlier exchanges before it, so the
             // lazy stack and its history page are in play.
             let long = Int(env["ALMA_DEV_DESIGN_LONG"] ?? "") ?? 0
-            let rows = Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : []) + (fold ? Self.foldTurn : []) + (land ? Self.landTurn : [])
+            // ALMA_DEV_DESIGN_NEW=1: nothing said yet.
+            let rows = env["ALMA_DEV_DESIGN_NEW"] != nil ? [] : Self.filler(long) + Self.messages(generating: generating) + (cite ? Self.citeTurn : []) + (fold ? Self.foldTurn : []) + (land ? Self.landTurn : [])
             m.devSeed(thread: ChatThread(Self.thread)!, messages: rows.compactMap(ChatMessage.init), generating: generating)
             for q in (ProcessInfo.processInfo.environment["ALMA_DEV_QUEUED"] ?? "").split(separator: "|") {
                 m.enqueue(text: String(q), files: [])

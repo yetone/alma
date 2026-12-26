@@ -102,6 +102,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  /api/herdr/agents); null when it can't tell, or is an older Alma,
      *  and the menus list every kind. */
     var installed by mutableStateOf<Set<String>?>(null); private set
+    /** The further logins its Claude Code and Codex can start on, from the
+     *  same answer; empty on an older Alma. */
+    var accounts by mutableStateOf<List<HerdrAccount>>(emptyList()); private set
 
     /** The agents for a New Tab or New Workspace menu: the installed ones,
      *  every kind when that isn't known (Discord: flyingcrp). */
@@ -256,6 +259,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** Design mockups and tests: [snap] as if the computer had sent it; not
      *  [live], the computer isn't answering and this is last time's. */
     internal fun devLanded(m: Map<String, HerdrLanded>) { landed = m }
+
+    internal fun devMigration(j: JsonValue) { migration = HerdrMigration.from(j) }
 
     internal fun devShow(snap: HerdrSnapshot, live: Boolean = true) {
         snapshot = snap
@@ -701,6 +706,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             }
             // Another phone or computer pinned or unpinned a chat or workspace.
             "pins" -> takePins(j)
+            "accounts" -> refreshAgents()
             // Another phone, computer or agent updated chat groups.
             "groups" -> j["groups"]?.obj?.let { takeGroups(it) }
             // Another phone or computer updated Later tabs.
@@ -820,7 +826,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     private suspend fun call(method: String, params: Map<String, Any?>, keyed: Boolean): Pair<JsonValue, Boolean> {
         val body = JsonValue.of("method" to method, "params" to JsonValue.Obj(params.mapValues { JsonValue.wrap(it.value) }))
         val r = if (keyed) backend.post("/api/herdr/rpc", body, Idempotency.newKey()) else backend.post("/api/herdr/rpc", body)
-        val json = r.json
+        // A history is a few MB, asked for by a finger still on the page.
+        val json = if (r.body.size > 1 shl 16) withContext(Dispatchers.Default) { r.json } else r.json
         val e = json?.get("error")
         if (e != null) throw AgentError(e["message"]?.string ?: "herdr error", e["code"]?.string)
         if (!r.isOK) throw AgentError("The computer answered with HTTP ${r.status}.")
@@ -1044,11 +1051,13 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
          *  on the new chat's page, AgentLaunch.kt). */
         args: List<String> = emptyList(),
         permissionMode: String? = null,
+        /** The login it starts on (HerdrAccount.id); null: the default. */
+        account: String? = null,
         onStep: ((WorktreeStep) -> Unit)? = null,
     ): CreatedTab? {
         // The computer runs it all when it can: a phone that goes to its
         // Home Screen while the agent starts no longer leaves half a chat.
-        launchOnComputer(workspace, cwd, agent, worktree, prompt, args, permissionMode, onStep)?.let { launched ->
+        launchOnComputer(workspace, cwd, agent, worktree, prompt, args, permissionMode, account, onStep)?.let { launched ->
             val paneID = launched.paneID ?: return null
             val promptError = launched.promptError
             if (promptError != null) {
@@ -1120,6 +1129,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         prompt: String,
         args: List<String>,
         permissionMode: String? = null,
+        account: String? = null,
         onStep: ((WorktreeStep) -> Unit)?,
     ): Launched? {
         val id = "launch-" + java.util.UUID.randomUUID().toString()
@@ -1131,6 +1141,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         if (args.isNotEmpty()) fields += "args" to args
         if (!permissionMode.isNullOrEmpty()) fields += "permission_mode" to permissionMode
+        if (account != null) fields += "account" to account
         val body = JsonValue.of(*fields.toTypedArray())
         if (onStep != null) worktreeSteps[id] = onStep
         try {
@@ -1202,12 +1213,13 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  available shell"), which in a big repo takes seconds, so it's asked
      *  again until the prompt is up; the page opens meanwhile. A herdr or
      *  Mac without it, or a shell that never settles, gets the command typed. */
-    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean, args: List<String> = emptyList(), permissionMode: String? = null): String? {
+    private suspend fun startAndWait(agent: AgentKind, paneID: String, fallbackOnTimeout: Boolean, args: List<String> = emptyList(), permissionMode: String? = null, account: String? = null): String? {
         val name = agent.raw + "-" + java.util.UUID.randomUUID().toString().take(8).lowercase()
         var lastError: AgentError? = null
         val params = mutableMapOf<String, Any?>("name" to name, "kind" to agent.raw, "pane_id" to paneID)
         if (args.isNotEmpty()) params["args"] = args
         if (permissionMode == "ask" || permissionMode == "bypass") params["permission_mode"] = permissionMode
+        if (account != null) params["account"] = account
         for (attempt in 0 until 60) {
             try {
                 rpc("agent.start", params)
@@ -1222,7 +1234,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                 throw e
             }
         }
-        if (!fallbackOnTimeout && lastError != null && !lacksMethod(lastError)) throw lastError
+        // The bare command would start on the default login.
+        if (lastError != null && (account != null || (!fallbackOnTimeout && !lacksMethod(lastError)))) throw lastError
         rpc("pane.send_text", mapOf("pane_id" to paneID, "text" to (listOf(agent.raw) + args).joinToString(" ") { shellWord(it) }))
         rpc("pane.send_keys", mapOf("pane_id" to paneID, "keys" to listOf("enter")))
         if (!fallbackOnTimeout && lastError != null) {
@@ -1555,6 +1568,9 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  list shows under its coordinator's row, not again beside it
      *  (X: Miaouqb5l). */
     var swarms by mutableStateOf<List<AgentSwarmTeam>>(emptyList()); private set
+    /** The Alma chats whose agents are herdr chats on this computer. */
+    var almaLeads by mutableStateOf<List<AgentAlmaLead>>(emptyList()); private set
+    internal fun devAlmaLeads(leads: JsonValue) { almaLeads = AgentAlmaLead.all(leads) }
     private var swarmLoop: Job? = null
     /** False once the computer's Alma turned GET /api/herdr/swarms away. */
     private var swarmsSupported = true
@@ -1596,6 +1612,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val l = try { backend.get("/api/lead/all") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (l != null && l.isOK) next = next + AgentSwarmTeam.leadTeams(l.json?.get("leads"))
         if (seq != swarmsSeq) return
+        if (l != null && l.isOK) AgentAlmaLead.all(l.json?.get("leads")).let { if (it != almaLeads) almaLeads = it }
         if (next != swarms) swarms = next
     }
 
@@ -1689,6 +1706,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         val r = try { backend.get("/api/herdr/agents") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (seq != agentsSeq || r == null || !r.isOK) return
         installed = r.json?.get("installed")?.array?.mapNotNull { it.string }?.toSet()?.takeIf { it.isNotEmpty() }
+        accounts = r.json?.get("accounts")?.array?.mapNotNull(HerdrAccount::from).orEmpty()
     }
 
     /** Reads the installed agents again for a menu just opened, so one
@@ -1803,14 +1821,16 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
-    /** Has the computer's Alma move the old herdr's chats into Herdr Core,
-     *  installing or starting Herdr Core first. /ws/herdr says how it goes. */
-    fun migrate() {
-        val begun = (migration ?: HerdrMigration()).begun()
+    /** Has the computer's Alma move every chat into Herdr Core, installing or
+     *  starting Herdr Core first, or back into the herdr TUI. /ws/herdr says
+     *  how it goes. */
+    fun moveAll(way: HerdrMigration.Way) {
+        val begun = (migration ?: HerdrMigration()).begun(way)
         migration = begun
         scope.launch {
             val message = try {
-                val r = backend.post("/api/herdr/migrate", JsonValue.of())
+                val r = if (way == HerdrMigration.Way.Core) backend.post("/api/herdr/migrate", JsonValue.of())
+                else backend.post("/api/herdr/move-to-tui", JsonValue.of("all" to true))
                 if (r.isOK) {
                     r.json?.takeIf { it["type"]?.string == "migrate" }?.let { migration = HerdrMigration.from(it) }
                     return@launch
@@ -1821,7 +1841,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             } catch (e: Throwable) {
                 me.yetone.alma.support.ErrorText.of(e, e.toString())
             }
-            migration = begun.copy(running = false, error = message, finished = true)
+            migration = begun.failed(way, message)
         }
     }
 
@@ -2779,12 +2799,6 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         @Volatile var recapsSupported = true
         const val CHAT_SILENCE_LIMIT_MS = 30_000L
         const val CHAT_UNTICKED_SILENCE_LIMIT_MS = 90_000L
-
-        /** Here, not beside [normalized]: the kept page's sent messages were
-         *  matched through it in `init`, where an instance property declared
-         *  below was still null — every chat opened from its kept page
-         *  crashed (X: @Orz_C). */
-        val wsSplitRe = Regex("\\s+")
     }
 
     /** Follows the transcript until the socket closes. Returns true when the
@@ -2988,16 +3002,27 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
 
     /** What a `/model` or `/effort` just sent will make it, until the
      *  transcript says so itself. */
-    fun assume(model: String? = null, effort: String? = null) {
-        settings = settings.copy(model = model ?: settings.model, effort = effort ?: settings.effort)
+    fun assume(model: String? = null, effort: String? = null, modelProvider: String? = null) {
+        settings = settings.copy(
+            model = model ?: settings.model,
+            effort = effort ?: settings.effort,
+            modelProvider = if (model != null) modelProvider?.ifEmpty { null } else settings.modelProvider,
+        )
     }
+
+    /** The computer switches this chat's model itself (AgentLaunchCatalog.switch),
+     *  so `/model <id>` needs no terminal. */
+    var switchesModel by mutableStateOf(false)
+        internal set
 
     /** The agent never took it: what was assumed for it goes back to how it
      *  was, unless something newer has been read since. */
     fun takeBack(assumed: HerdrAgentSettings, before: HerdrAgentSettings) {
         val now = settings
+        val sameModel = now.model == assumed.model && now.modelProvider == assumed.modelProvider
         settings = now.copy(
-            model = if (now.model == assumed.model) before.model else now.model,
+            model = if (sameModel) before.model else now.model,
+            modelProvider = if (sameModel) before.modelProvider else now.modelProvider,
             effort = if (now.effort == assumed.effort) before.effort else now.effort,
         )
     }
@@ -3053,8 +3078,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  oldest one goes. */
     private fun arrived(text: String?) {
         if (sending.isEmpty()) return
-        val key = normalized(text ?: "")
-        val i = sending.indexOfFirst { normalized(it.text ?: "") == key }
+        val key = herdrSendKey(text)
+        val i = sending.indexOfFirst { herdrSendKey(it.text) == key }
         if (i >= 0) {
             sending = sending.filterIndexed { j, _ -> j != i }
         } else if (text != null) {
@@ -3062,7 +3087,12 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
     }
 
-    private fun normalized(s: String): String = s.split(wsSplitRe).filter { it.isNotEmpty() }.joinToString(" ")
+    /** A slash command's row is here. Only the bubble of that command goes:
+     *  one typed on the computer says nothing of a message on its way. */
+    private fun ran(item: HerdrChatItem) {
+        val i = sending.indexOfFirst { herdrStandsFor(item, it.text) }
+        if (i >= 0) sending = sending.filterIndexed { j, _ -> j != i }
+    }
 
     private fun replace(all: List<HerdrChatItem>) {
         val seen = HashSet<String>()
@@ -3086,7 +3116,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         } else {
             index[item.id] = list.size
             list.add(item)
-            if (item.kind == HerdrChatItem.Kind.User) arrived(item.text)
+            if (item.kind == HerdrChatItem.Kind.User) arrived(item.text) else if (item.command == "input") ran(item)
         }
     }
 }
@@ -3117,7 +3147,33 @@ sealed class HerdrSendOutcome {
         fun of(error: Throwable): HerdrSendOutcome =
             if (error is DeliveryUnknown) MaybeSent
             else NotSent("Not sent; it's back in the field: ${me.yetone.alma.support.ErrorText.of(error, error.toString())}")
+
+        /** As above for a command picked from a menu: nothing of it was in
+         *  the field, so the reason is the computer's words alone. */
+        fun ofPick(error: Throwable): HerdrSendOutcome =
+            if (error is DeliveryUnknown) MaybeSent else NotSent(me.yetone.alma.support.ErrorText.of(error, error.toString()))
     }
+}
+
+private val sendKeySpaces = Regex("\\s+")
+private val sendKeyUpload = Regex(
+    """"[^"\n]*[\\/]herdr[\\/]uploads[\\/][^"\n]*\.(?:png|jpe?g|gif|webp|heic)"|[^\s"]*[\\/]herdr[\\/]uploads[\\/][^\s"]*\.(?:png|jpe?g|gif|webp|heic)""",
+    RegexOption.IGNORE_CASE,
+)
+private val sendKeyPicture = Regex("""\[Image #\d+\]""")
+
+/** A message as compared, however the agent wrote it down: Claude Code puts a
+ *  paste (Alma sends anything of several lines as one) in `<pasted_content
+ *  id="…">` tags, and a message of only pictures has `[Image #1]` where each
+ *  path stood. Compared with those in, a page never had a new chat's pasted
+ *  first message, and its sent bubble stayed under the real one for 20s —
+ *  the message twice. (Up here, not in the class: a kept page's sent messages
+ *  are compared in its `init`, where a property declared below is null.) */
+internal fun herdrSendKey(text: String?): String {
+    var s = AgentQueued.display(text ?: "")
+    if ("uploads" in s) s = s.replace(sendKeyUpload, " [Image] ")
+    if ("[Image #" in s) s = s.replace(sendKeyPicture, " [Image] ")
+    return s.split(sendKeySpaces).filter { it.isNotEmpty() }.joinToString(" ")
 }
 
 /** The shown messages a fresh page doesn't have yet. A shown message is had
@@ -3129,17 +3185,30 @@ sealed class HerdrSendOutcome {
  *  bubble stayed at the bottom under the agent's work — the message twice. */
 internal fun herdrUnmatchedSends(sending: List<HerdrChatItem>, list: List<HerdrChatItem>, after: Map<String, String>): List<HerdrChatItem> {
     if (sending.isEmpty()) return sending
-    val ws = Regex("\\s+")
-    fun norm(s: String?) = (s ?: "").split(ws).filter { it.isNotEmpty() }.joinToString(" ")
     val used = HashSet<Int>()
     return sending.filter { s ->
         val anchor = after[s.id]?.let { a -> list.indexOfFirst { it.id == a } } ?: -1
-        val key = norm(s.text)
-        val hit = (anchor + 1 until list.size).firstOrNull { i ->
-            i !in used && list[i].kind == HerdrChatItem.Kind.User && norm(list[i].text) == key
-        }
+        val hit = (anchor + 1 until list.size).firstOrNull { i -> i !in used && herdrStandsFor(list[i], s.text) }
         if (hit == null) true else { used.add(hit); false }
     }
+}
+
+/** Whether [item] is the transcript's own row of what the phone sent: a user
+ *  message of the same words, or the slash command it was. A command is a
+ *  notice there, so nothing took its sent bubble away and it showed twice
+ *  until the hold ended; and a plugin's skill typed by its own name alone is
+ *  recorded with its plugin's before it: "/hello" is "/demo:hello"
+ *  (X: @JingDi21). As iOS's AgentChatModel.stands. */
+internal fun herdrStandsFor(item: HerdrChatItem, sent: String?): Boolean {
+    if (item.kind != HerdrChatItem.Kind.User && item.command != "input") return false
+    val has = herdrSendKey(item.text)
+    val said = herdrSendKey(sent)
+    if (item.kind == HerdrChatItem.Kind.User) return has == said
+    if (item.kind != HerdrChatItem.Kind.Notice || !said.startsWith("/")) return false
+    if (has == said) return true
+    val word = has.substringBefore(' ')
+    if (!word.startsWith("/") || ':' !in word) return false
+    return "/" + has.substringAfter(':') == said
 }
 
 /** A data: URL's picture (the workspace logos), null when it isn't one. */

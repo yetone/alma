@@ -60,6 +60,9 @@ struct MessageRow: View, Equatable {
             if recoveryRepeat { EmptyView() } else { RecoveryRow() }
         } else if message.metadata.isCompactionIndicator {
             if compactionInlined { EmptyView() } else { CompactionRow(message: message) }
+        } else if let note = RelayNote.of(message) {
+            // A lead's report or an operation's words: Alma's, not the user's (RelayNote.swift).
+            RelayMessageRow(message: message, note: note, turnFold: turnFold)
         } else {
             switch message.role {
             case .user: UserRow(message: message, generating: generating, turnFold: turnFold, steerState: steerState)
@@ -380,11 +383,42 @@ private struct SteerDeliveryBadge: View {
     }
 }
 
+/// A lead's report or an operation's words in an Alma chat: the chip, and
+/// the turn's fold-all button under it as under any message that began one.
+private struct RelayMessageRow: View {
+    let message: ChatMessage
+    let note: RelayNote
+    let turnFold: [TurnFold.Segment]
+    @Environment(AppModel.self) private var app: AppModel?
+    @Environment(ThreadModel.self) private var thread: ThreadModel?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            RelayNoteRow(note: note)
+                .environment(\.rowFoldKey, message.id)
+            if let thread, TurnFold.shows(turnFold) {
+                let turnFold = TurnFold.under(app?.folding ?? ActivityFolding(), turnFold)
+                TurnFoldButton(control: TurnFold.Control(anyOpen: TurnFold.anyOpen(turnFold, choices: thread.segmentFold, defaultOpen: DevFlags.expandAll)) {
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) {
+                        thread.segmentFold = TurnFold.toggled(turnFold, choices: thread.segmentFold, defaultOpen: DevFlags.expandAll)
+                    }
+                })
+                .padding(.vertical, -6)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.gutter)
+    }
+}
+
 private struct UserRow: View {
     let message: ChatMessage
     let generating: Bool
     let turnFold: [TurnFold.Segment]
     let steerState: SteeringDeliveryState?
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(ThreadModel.self) private var thread: ThreadModel?
     @Environment(\.personalChat) private var personal
     @State private var selecting = false
@@ -478,6 +512,7 @@ private struct UserRow: View {
                     VersionPager(message: message, locked: generating)
                 }
                 if let thread, TurnFold.shows(turnFold) {
+                    let turnFold = TurnFold.under(app?.folding ?? ActivityFolding(), turnFold)
                     TurnFoldButton(control: TurnFold.Control(anyOpen: TurnFold.anyOpen(turnFold, choices: thread.segmentFold, defaultOpen: DevFlags.expandAll)) {
                         // All at once and without a transition: a dozen rails sliding together reads as a jolt.
                         var t = Transaction()
@@ -1432,7 +1467,8 @@ private struct AssistantRow: View {
                                 holdOpen: streaming,
                                 messageDuration: message.metadata.reasoningDuration,
                                 userOpen: foldBinding(group.id),
-                                foldedWhileLive: botAuthor != nil)
+                                foldedWhileLive: botAuthor != nil,
+                                thoughtFold: { foldBinding("\(group.id)#\($0)") })
                 if thread == nil { ApprovalCards(parts: parts) }
             }
         case .widget(let p, let html):
@@ -2568,10 +2604,12 @@ extension TurnFold {
             case .assistant:
                 guard user != nil else { continue }
                 // A room bot's thinking stays folded while it streams too (ActivitySegment.foldedWhileLive).
-                let live = generating && i == messages.count - 1 && !m.isPostedWhole && BotAuthorMeta(m.metadata.raw["botAuthor"]) == nil
+                let bot = BotAuthorMeta(m.metadata.raw["botAuthor"]) != nil
+                let live = generating && i == messages.count - 1 && !m.isPostedWhole && !bot
                 for g in AssistantRow.foldedActivity(AssistantRow.groupedParts(m.parts)) {
                     guard case .activity(let ps) = g else { continue }
-                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }, units: ps.count, openByDefault: live))
+                    segs.append(Segment(id: key(m.id, g.id), waitsOnApproval: ps.contains { $0.state == "approval-requested" }, units: ps.count, openByDefault: live,
+                                        thinkingOnly: ps.allSatisfy { $0.kind == .reasoning }, bot: bot))
                 }
             case .system:
                 continue
