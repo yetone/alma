@@ -1673,13 +1673,8 @@ struct ComposerView: View {
         if let s = pickSelection, s.text != new { pickSelection = nil }
         let opened = ComposerTrigger.open(in: head ?? "", closedSlash: dismissedSlashStart)
         dismissedSlashStart = opened.closedSlash
-        var next = opened.trigger
-        if case .at(_, let start) = next, start == dismissedAtStart { next = nil }
-        // An `@` run that begins with a picked reference's label is that
-        // reference (plus whatever follows it), not a new search — so text
-        // restored for editing, or typed after a pick, keeps the panel closed.
-        if case .at(let query, _) = next, tokens.contains(where: { query == $0.label || query.hasPrefix($0.label + " ") }) { next = nil }
-        if case .at = next {} else { dismissedAtStart = nil }
+        let (next, closedAt) = ComposerTrigger.openAt(opened.trigger, closedAt: dismissedAtStart, labels: tokens.map(\.label))
+        dismissedAtStart = closedAt
         if next != trigger { trigger = next }
         switch next {
         case .slash:

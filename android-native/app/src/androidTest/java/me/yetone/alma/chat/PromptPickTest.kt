@@ -52,7 +52,9 @@ class PromptPickTest {
                     {"id":"2","name":"Asking","content":"Ask @{{person}} about it"},
                     {"id":"3","name":"Tidy","content":"Tidy the diff"},
                     {"id":"4","name":"Lines","content":"Review {{file}}\nFocus on bugs"},
-                    {"id":"5","name":"Branch","content":"Review {{file}} on {{branch}}"}]"""
+                    {"id":"5","name":"Branch","content":"Review {{file}} on {{branch}}"},
+                    {"id":"6","name":"Drawing","content":"Then run /des"},
+                    {"id":"7","name":"Whom","content":"Ask @alice"}]"""
                 "/api/skills" -> """{"skills":[{"id":"d","name":"design"}]}"""
                 "/api/plugins/commands" -> "[]"
                 "/api/refs/kinds" -> """{"kinds":[{"kind":"file","label":"Files"}]}"""
@@ -141,6 +143,41 @@ class PromptPickTest {
         pick("Tidy")
         assertEquals("Review Tidy the diff on {{branch}}", text())
         assertEquals(TextRange(24, 34), selection())
+    }
+
+    /** Nobody typed the word the caret is behind: no list for it, at the
+     *  pick or while it is typed on. */
+    @Test fun aPromptsOwnLastSlashOpensNoList() {
+        chat()
+        pick("Summary")
+        field().performTextInput("/dra")
+        pick("Drawing")
+        assertEquals("Summarize Then run /des briefly", text())
+        assertEquals(TextRange(23), selection())
+        assertTrue(!shown("design"))
+        for (c in "ig") {
+            field().performTextInput(c.toString())
+            rule.waitForIdle()
+            assertTrue("after $c", !shown("design"))
+        }
+        assertEquals("Summarize Then run /desig briefly", text())
+    }
+
+    @Test fun aPromptsOwnLastAtOpensNoList() {
+        val mac = chat()
+        pick("Summary")
+        field().performTextInput("/who")
+        pick("Whom")
+        assertEquals("Summarize Ask @alice briefly", text())
+        assertEquals(TextRange(20), selection())
+        for (c in "-b") {
+            field().performTextInput(c.toString())
+            // Past the search's debounce.
+            Thread.sleep(400)
+            rule.waitForIdle()
+            assertTrue("after $c: ${mac.searched}", mac.searched.isEmpty() && !shown("notes.md"))
+        }
+        assertEquals("Summarize Ask @alice-b briefly", text())
     }
 
     @OptIn(ExperimentalTestApi::class)

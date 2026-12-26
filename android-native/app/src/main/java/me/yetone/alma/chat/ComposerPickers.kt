@@ -132,6 +132,17 @@ sealed class ComposerTrigger {
             if (found.start == closedSlash) return null to closedSlash
             return found to null
         }
+
+        /** The same for the `@` that [open] found. A run that begins with a
+         *  picked reference's label is that reference (plus whatever follows
+         *  it), not a new search, so text restored for editing, or typed after
+         *  a pick, opens no list. Nor is it a closed one: with the label cut
+         *  short, the list is back. */
+        fun openAt(found: ComposerTrigger?, closedAt: Int?, labels: List<String>): Pair<ComposerTrigger?, Int?> {
+            if (found !is At) return found to null
+            if (labels.any { found.query == it || found.query.startsWith("$it ") }) return null to null
+            return if (found.start == closedAt) null to closedAt else found to null
+        }
     }
 }
 

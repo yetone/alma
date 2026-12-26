@@ -1142,16 +1142,8 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
         }
         val (opened, closedSlash) = ComposerTrigger.open(head, dismissedSlashStart)
         dismissedSlashStart = closedSlash
-        var next = opened
-        if (next is ComposerTrigger.At && next.start == dismissedAtStart) next = null
-        // An `@` run that begins with a picked reference's label is that
-        // reference (plus whatever follows it), not a new search — so text
-        // restored for editing, or typed after a pick, keeps the panel closed.
-        if (next is ComposerTrigger.At) {
-            val q = next.query
-            if (tokens.any { q == it.label || q.startsWith(it.label + " ") }) next = null
-        }
-        if (next !is ComposerTrigger.At) dismissedAtStart = null
+        val (next, closedAt) = ComposerTrigger.openAt(opened, dismissedAtStart, tokens.map { it.label })
+        dismissedAtStart = closedAt
         if (next != trigger) trigger = next
         when (next) {
             is ComposerTrigger.Slash -> loadCatalog()

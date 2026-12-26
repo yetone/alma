@@ -75,6 +75,17 @@ enum ComposerTrigger: Equatable {
         if start == closedSlash { return (nil, closedSlash) }
         return (found, nil)
     }
+
+    /// The same for the `@` that `open` found. A run that begins with a
+    /// picked reference's label is that reference (plus whatever follows it),
+    /// not a new search, so text restored for editing, or typed after a pick,
+    /// opens no list. Nor is it a closed one: with the label cut short, the
+    /// list is back.
+    static func openAt(_ found: ComposerTrigger?, closedAt: Int?, labels: [String]) -> (trigger: ComposerTrigger?, closedAt: Int?) {
+        guard case .at(let query, let start) = found else { return (found, nil) }
+        if labels.contains(where: { query == $0 || query.hasPrefix($0 + " ") }) { return (nil, nil) }
+        return start == closedAt ? (nil, closedAt) : (found, nil)
+    }
 }
 
 // MARK: - Mention tokens
