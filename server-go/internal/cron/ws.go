@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -107,10 +108,10 @@ func (s *Service) wsOpenNow() bool {
 }
 
 // wsSend is ws.send(JSON.stringify({type, data})) on an open socket.
-func (s *Service) wsSend(typ string, data any) {
+func (s *Service) wsSend(typ string, data any) error {
 	c := s.ws
 	if c == nil {
-		return
+		return errors.New("WebSocket not connected")
 	}
 	m := jsonx.NewObject()
 	m.Set("type", typ)
@@ -119,12 +120,14 @@ func (s *Service) wsSend(typ string, data any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.open {
-		return
+		return errors.New("WebSocket not connected")
 	}
 	select {
 	case c.out <- b:
+		return nil
 	default:
 		log.Printf("[CronService] WebSocket send queue full, dropping %s", typ)
+		return errors.New("WebSocket send queue full")
 	}
 }
 
