@@ -4616,8 +4616,7 @@ struct AgentComposer: View, Equatable {
     }
     /// The agent's slash commands, read once "/" is typed.
     @State private var commands: [AgentCommand]?
-    /// The computer's saved prompts, under the commands (Discord:
-    /// IceCodeNew). Read apart from them: neither waits for the other.
+    /// Load prompts independently so a slow command list never delays them (Discord: IceCodeNew).
     @State private var prompts: [PromptInfo]?
     @State private var loadingPrompts = false
     /// The blank of a prompt just picked, for the field to select.

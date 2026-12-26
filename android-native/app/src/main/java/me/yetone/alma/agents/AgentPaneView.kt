@@ -3476,8 +3476,7 @@ private fun AgentComposer(
     var scheduleWords by remember(pane.id) { mutableStateOf<String?>(null) }
     /** The agent's slash commands, read once "/" is typed. */
     var commands by remember(pane.id) { mutableStateOf<List<AgentCommand>?>(null) }
-    /** The computer's saved prompts, under the commands (Discord:
-     *  IceCodeNew). */
+    /** A long command list can hide every saved prompt below the fold (Discord: IceCodeNew). */
     var prompts by remember(pane.id) { mutableStateOf<List<PromptInfo>?>(null) }
     /** The blank of a prompt just picked, for the field to select. */
     var blankSelection by remember(pane.id) { mutableStateOf<FieldSelection?>(null) }
