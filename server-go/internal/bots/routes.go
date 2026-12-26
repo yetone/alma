@@ -777,7 +777,8 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 
 	reg.Handle("PUT", "/api/rooms/:threadId", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		m := parseMap(body)
-		if isTool, _ := deps.readTurnAuth(r, m); isTool {
+		isTool, id := deps.readTurnAuth(r, m)
+		if isTool {
 			if _, hasB := m["budgetUsd"]; hasB {
 				return writeErr(w, r, berr(403, "Only the user can change room budget or turn limits"))
 			}
@@ -785,7 +786,12 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 				return writeErr(w, r, berr(403, "Only the user can change room budget or turn limits"))
 			}
 		}
-		room, err := o.UpdateRoom(r.Context(), router.Param(r, "threadId"), parseUpdateRoom(m))
+		tid := router.Param(r, "threadId")
+		in := parseUpdateRoom(m)
+		if in.Paused != nil && *in.Paused {
+			in.KeepBotID = o.pauseCallerBotID(tid, id)
+		}
+		room, err := o.UpdateRoom(r.Context(), tid, in)
 		if err != nil {
 			return writeErr(w, r, err)
 		}
@@ -835,7 +841,9 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 
 	reg.Handle("POST", "/api/rooms/:threadId/pause", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 		m := parseMap(body)
-		room, err := o.PauseRoom(r.Context(), router.Param(r, "threadId"), strField(m, "reason"))
+		_, id := deps.readTurnAuth(r, m)
+		tid := router.Param(r, "threadId")
+		room, err := o.pauseRoom(r.Context(), tid, strField(m, "reason"), o.pauseCallerBotID(tid, id))
 		if err != nil {
 			return writeErr(w, r, err)
 		}

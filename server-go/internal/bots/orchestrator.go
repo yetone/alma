@@ -87,6 +87,10 @@ type UpdateRoomInput struct {
 	Paused              *bool
 	PauseReason         *string
 	ClearPauseReason    bool
+	// KeepBotID, when Pausing is true, is the bot whose active turn in this
+	// room called pause: other members are stopped while this bot finishes
+	// and posts its current turn before the room stays paused.
+	KeepBotID string
 }
 
 // StartBotTurnOpts launches one bot turn on a room or Team channel thread.
@@ -639,9 +643,16 @@ func (o *Orchestrator) UpdateRoom(ctx context.Context, threadID string, in Updat
 		}
 	}
 	if paused {
-		if n := o.cancelRoomLanes(threadID); n > 0 {
-			log.Printf("[Room] %s paused: stopped %d thinking bot(s)", threadID, n)
+		if !existing.Paused || (in.Paused != nil && *in.Paused) {
+			if n := o.pauseRoomLanes(threadID, in.KeepBotID); n > 0 {
+				log.Printf("[Room] %s paused: stopped %d thinking bot(s)", threadID, n)
+			}
+			o.syncRoomGenerating(threadID)
+		} else {
+			o.setRoomPaused(threadID, true)
 		}
+	} else {
+		o.setRoomPaused(threadID, false)
 	}
 	o.emitRoomChanged(ctx, threadID)
 	if renameErr != nil {
@@ -794,12 +805,34 @@ func (o *Orchestrator) RemoveMember(ctx context.Context, threadID, botIDOrSlug s
 
 // PauseRoom pauses floor progression in a room.
 func (o *Orchestrator) PauseRoom(ctx context.Context, threadID, reason string) (*BotRoomSummary, error) {
+	return o.pauseRoom(ctx, threadID, reason, "")
+}
+
+func (o *Orchestrator) pauseRoom(ctx context.Context, threadID, reason, keepBotID string) (*BotRoomSummary, error) {
 	p := true
 	r := strings.TrimSpace(reason)
 	if r == "" {
 		r = "Paused by user"
 	}
-	return o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, PauseReason: &r})
+	return o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, PauseReason: &r, KeepBotID: keepBotID})
+}
+
+// pauseCallerBotID returns the bot ID that should be exempted from lane
+// cancellation when pausing roomID: only a verified turn token belonging to
+// a turn executing inside roomID qualifies.
+func (o *Orchestrator) pauseCallerBotID(roomID string, id *TurnTokenIdentity) string {
+	if id == nil || id.BotID == "" || roomID == "" {
+		return ""
+	}
+	if id.RoomThreadID == roomID {
+		return id.BotID
+	}
+	if id.ThreadID != "" {
+		if laneBot, laneRoom := o.LaneOf(id.ThreadID); laneRoom == roomID && laneBot == id.BotID {
+			return id.BotID
+		}
+	}
+	return ""
 }
 
 // ResumeRoom unpauses a room, resets its counters, and wakes the members

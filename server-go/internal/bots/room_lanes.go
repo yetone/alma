@@ -288,6 +288,9 @@ type roomRunner struct {
 	// resumed: a restart cut this bot's turn off (ResumeMember); its next
 	// turn is told so, and needs no triage.
 	resumed bool
+	// pausedRoom: this active run called pause on its own room, so it may
+	// finish and post its closing reply before the room stays paused.
+	pausedRoom bool
 }
 
 // roomLaneState is a room's concurrent floor.
@@ -296,6 +299,9 @@ type roomLaneState struct {
 	// commit serializes the freshness check and the post, so two bots can
 	// never both pass the gate on the same view of the room.
 	commit sync.Mutex
+	// paused mirrors bot_rooms.paused for active lanes so commitLane can check
+	// it under o.mu without querying SQLite while holding commit.
+	paused bool
 	// botTurns counts bot replies since the human's last word.
 	botTurns int
 	// spoke counts each member's posts since the owner's newest message.
@@ -675,6 +681,7 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 	for {
 		o.mu.Lock()
 		r.pending = false
+		r.pausedRoom = false
 		ctx, cancel := context.WithCancel(context.Background())
 		r.cancel = cancel
 		o.mu.Unlock()
@@ -686,6 +693,7 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 		r.cancel = nil
 		r.held = 0
 		r.inCall = false
+		r.pausedRoom = false
 		cur := o.rooms[roomID]
 		again := r.pending && cur != nil && cur.runners[botID] == r
 		if again && cur.yieldLocked(r) {
@@ -710,27 +718,70 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 // cancelRoomLanes stops every bot of the room that is triaging, waiting or
 // thinking; whatever they were writing is dropped.
 func (o *Orchestrator) cancelRoomLanes(roomID string) int {
+	return o.cancelRoomLanesExcept(roomID, "", false)
+}
+
+// pauseRoomLanes marks roomID paused and stops every bot except keepBotID
+// when keepBotID is actively running a turn. Setting st.paused and
+// r.pausedRoom under one lock prevents the caller's own commitLane from
+// observing paused=true before its exemption is recorded.
+func (o *Orchestrator) pauseRoomLanes(roomID, keepBotID string) int {
+	return o.cancelRoomLanesExcept(roomID, keepBotID, true)
+}
+
+func (o *Orchestrator) cancelRoomLanesExcept(roomID, exceptBotID string, markPaused bool) int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	st := o.rooms[roomID]
+	var st *roomLaneState
+	if markPaused {
+		st = o.roomStateLocked(roomID)
+		st.paused = true
+	} else {
+		st = o.rooms[roomID]
+	}
 	if st == nil {
 		return 0
 	}
 	n := 0
-	for _, r := range st.runners {
+	for id, r := range st.runners {
 		if r.timer != nil {
 			r.timer.Stop()
 			r.timer = nil
 		}
+		if r.retry != nil {
+			r.retry.Stop()
+			r.retry = nil
+		}
 		r.pending = false
 		r.yieldSince = time.Time{}
+		if exceptBotID != "" && id == exceptBotID && r.busy {
+			r.pausedRoom = true
+			continue
+		}
 		r.held = 0
+		r.pausedRoom = false
 		if r.cancel != nil {
 			r.cancel()
 			n++
 		}
 	}
 	return n
+}
+
+func (o *Orchestrator) setRoomPaused(roomID string, paused bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if paused {
+		st := o.roomStateLocked(roomID)
+		st.paused = true
+		return
+	}
+	if st := o.rooms[roomID]; st != nil {
+		st.paused = false
+		for _, r := range st.runners {
+			r.pausedRoom = false
+		}
+	}
 }
 
 // dropRoomLanes cancels a room's bots (botID, or all when "") and deletes
@@ -1052,7 +1103,7 @@ func (o *Orchestrator) roomDeferDraft(ctx context.Context, r *roomRunner, bot *B
 	for waited := false; ; waited = true {
 		o.mu.Lock()
 		st := o.rooms[r.room]
-		wait := st != nil && st.yieldLocked(r)
+		wait := !r.pausedRoom && st != nil && st.yieldLocked(r)
 		if st != nil && !waited {
 			posts = st.posts
 		}
@@ -1570,7 +1621,15 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 	log := host.RoomLog(ctx, room.ThreadID, roomLogWindow)
 	o.mu.Lock()
 	seen := r.seen
+	roomPaused := st.paused
+	pausedSelf := r.pausedRoom
 	o.mu.Unlock()
+	if roomPaused && !pausedSelf {
+		st.commit.Unlock()
+		stdlog.Printf("[Room] %s in %s: room paused, draft dropped", bot.Slug, room.ThreadID)
+		return nil
+	}
+	allowPausedPost := roomPaused && pausedSelf
 
 	// Freshness: anything a teammate or the owner posted that this draft
 	// was not written against. A bot never shown the room (seen 0) passes.
@@ -1582,7 +1641,7 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 			newer = append(newer, l)
 		}
 	}
-	if len(newer) > 0 {
+	if !allowPausedPost && len(newer) > 0 {
 		o.mu.Lock()
 		r.held++
 		held := r.held
@@ -1602,25 +1661,27 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 	}
 	// A verbatim repeat of a teammate can never pass, however often it is
 	// sent; a restatement of a post since the owner's word neither.
-	if peer, ok := roomRepeatOf(log, bot.ID, text); ok {
-		o.mu.Lock()
-		r.held++
-		held := r.held
-		o.mu.Unlock()
-		st.commit.Unlock()
-		if held > roomHeldCeiling {
-			stdlog.Printf("[Room] %s in %s: HELD %d times, draft dropped", bot.Slug, room.ThreadID, held-1)
+	if !allowPausedPost {
+		if peer, ok := roomRepeatOf(log, bot.ID, text); ok {
+			o.mu.Lock()
+			r.held++
+			held := r.held
+			o.mu.Unlock()
+			st.commit.Unlock()
+			if held > roomHeldCeiling {
+				stdlog.Printf("[Room] %s in %s: HELD %d times, draft dropped", bot.Slug, room.ThreadID, held-1)
+				return nil
+			}
+			stdlog.Printf("[Room] %s in %s: HELD #%d (repeats %s)", bot.Slug, room.ThreadID, held, peer.Slug)
+			return &roomHold{held: held, peer: &peer}
+		}
+		if since, _ := roomLoopState(log); since >= roomHardLoopCap {
+			// The hard loop cap holds at the gate too: a bot still thinking when
+			// the room reached it does not post past it.
+			st.commit.Unlock()
+			stdlog.Printf("[Room] %s in %s: loop cap (%d bot messages since the owner), draft dropped", bot.Slug, room.ThreadID, since)
 			return nil
 		}
-		stdlog.Printf("[Room] %s in %s: HELD #%d (repeats %s)", bot.Slug, room.ThreadID, held, peer.Slug)
-		return &roomHold{held: held, peer: &peer}
-	}
-	if since, _ := roomLoopState(log); since >= roomHardLoopCap {
-		// The hard loop cap holds at the gate too: a bot still thinking when
-		// the room reached it does not post past it.
-		st.commit.Unlock()
-		stdlog.Printf("[Room] %s in %s: loop cap (%d bot messages since the owner), draft dropped", bot.Slug, room.ThreadID, since)
-		return nil
 	}
 	author := o.Registry.AuthorOf(bot)
 	msgID := host.PostRoomMessage(context.WithoutCancel(ctx), room.ThreadID, text, &author, nil, "bot-room")
