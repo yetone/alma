@@ -7,12 +7,13 @@ final class PersonalMurmursTests: XCTestCase {
     func testMurmursFollowTheLanguage() {
         XCTAssertEqual(PersonalMurmurs.language(["zh-Hans-CN"]), .zh)
         XCTAssertEqual(PersonalMurmurs.language(["ja-JP"]), .ja)
+        XCTAssertEqual(PersonalMurmurs.language(["ko-KR"]), .ko)
         XCTAssertEqual(PersonalMurmurs.language(["en-US", "zh-Hans"]), .en)
         XCTAssertEqual(PersonalMurmurs.language([]), .en)
     }
 
     func testMurmursNeverRepeatBackToBack() {
-        for lang in [PersonalMurmurs.Language.en, .zh, .ja] {
+        for lang in [PersonalMurmurs.Language.en, .zh, .ja, .ko] {
             var bag = PersonalMurmurs.Bag(language: lang)
             var prev: String?
             for i in 0..<200 {

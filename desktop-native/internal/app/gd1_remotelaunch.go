@@ -256,6 +256,25 @@ func gd1LaunchCopy(locale string) gd1Copy {
 			hostsMenu:        "ホスト",
 			chatUnavailable:  "このホストの会話を開けませんでした。しばらくしてからもう一度お試しください。",
 		}
+	case strings.HasPrefix(lang, "ko"):
+		return gd1Copy{
+			askTitle:         "Alma 열기",
+			askMessage:       "어느 컴퓨터의 Alma를 열까요?",
+			thisComputer:     "이 컴퓨터",
+			cannotReachFmt:   "%s에 연결할 수 없어요",
+			retry:            "다시 시도",
+			otherHost:        "다른 호스트…",
+			chooseHost:       "어느 호스트에 연결할까요?",
+			useClipboardLink: "클립보드의 페어링 링크 사용",
+			runLocally:       "로컬에서 Alma 실행",
+			quit:             "종료",
+			cancel:           "취소",
+			noHostMessage:    "아직 기억한 호스트가 없어요",
+			noHostDetail:     "이 컴퓨터는 클라이언트로만 실행하도록 설정되어 있어요. 호스트의 페어링 링크(설정 → 원격 접속)를 복사한 다음 \"클립보드의 페어링 링크 사용\"을 선택하거나, 로컬에서 Alma를 실행해 설정에서 호스트를 추가하세요.",
+			clientOnlyDetail: "이 컴퓨터는 클라이언트로만 실행돼요. 이 컴퓨터의 Alma는 실행 중이 아니에요.",
+			hostsMenu:        "호스트",
+			chatUnavailable:  "이 호스트의 채팅을 열지 못했어요. 잠시 후 다시 시도해 주세요.",
+		}
 	}
 	return gd1Copy{
 		askTitle:         "Open Alma",

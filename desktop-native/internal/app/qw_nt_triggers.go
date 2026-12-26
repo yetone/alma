@@ -288,10 +288,12 @@ func qwNtMailCopy(locale, accountName string, mails [][2]string) (title, message
 		lang = "zh"
 	case strings.HasPrefix(l, "ja"):
 		lang = "ja"
+	case strings.HasPrefix(l, "ko"):
+		lang = "ko"
 	}
-	cta = map[string]string{"zh": "在设置中查看", "ja": "設定で表示", "en": "View in Settings"}[lang]
+	cta = map[string]string{"zh": "在设置中查看", "ja": "設定で表示", "ko": "설정에서 보기", "en": "View in Settings"}[lang]
 	if len(mails) == 1 {
-		noSubject := map[string]string{"zh": "(无主题)", "ja": "(件名なし)", "en": "(no subject)"}[lang]
+		noSubject := map[string]string{"zh": "(无主题)", "ja": "(件名なし)", "ko": "(제목 없음)", "en": "(no subject)"}[lang]
 		subj := mails[0][1]
 		if subj == "" {
 			subj = noSubject
@@ -313,6 +315,11 @@ func qwNtMailCopy(locale, accountName string, mails [][2]string) (title, message
 		message = fmt.Sprintf("新着メール %d 件", n)
 		if latest != "" {
 			message += "(最新: " + latest + ")"
+		}
+	case "ko":
+		message = fmt.Sprintf("새 메일 %d개", n)
+		if latest != "" {
+			message += ", 최근 발신자: " + latest
 		}
 	default:
 		message = fmt.Sprintf("%d new emails", n)

@@ -387,7 +387,7 @@ class AgentSwarmModel(val paneID: String) {
     }
 }
 
-// ---- Words (en, zh, ja: the desktop's herdr.swarm.* strings) ----
+// ---- Words (en, zh, ja, ko: the desktop's herdr.swarm.* strings) ----
 
 /** The panel's own words. Not L10n's English-keyed table: "Needs you",
  *  "Done" and "Board" already say other things there, and the swarm speaks
@@ -396,68 +396,70 @@ object SwarmL {
     private val lang: Int get() = when {
         L10n.chinese -> 1
         L10n.choice == L10n.SYSTEM && Locale.getDefault().language == "ja" -> 2
+        L10n.korean -> 3
         else -> 0
     }
-    private fun p(en: String, zh: String, ja: String) = when (lang) { 1 -> zh; 2 -> ja; else -> en }
+    private fun p(en: String, zh: String, ja: String, ko: String) = when (lang) { 1 -> zh; 2 -> ja; 3 -> ko; else -> en }
 
-    val open get() = p("Open the swarm", "打开 Swarm", "Swarm を開く")
+    val open get() = p("Open the swarm", "打开 Swarm", "Swarm を開く", "Swarm 열기")
     val untitled get() = "Swarm"
-    val done get() = p("Done", "已完成", "完了")
-    fun working(n: Int) = p("$n working", "$n 个在干活", "$n 件作業中")
-    fun waiting(n: Int) = p("$n waiting", "$n 个在等", "$n 件待機中")
-    val needsYou get() = p("Needs you", "等你回复", "あなた待ち")
-    fun workers(n: Int) = p(if (n == 1) "1 worker" else "$n workers", "$n 个 worker", "ワーカー $n")
-    fun posts(n: Int) = p(if (n == 1) "1 post" else "$n posts", "$n 条消息", "投稿 $n")
-    fun since(t: String) = p("since $t", "$t 开始", "$t から")
-    val finished get() = p("Finished", "已完成", "完了しました")
-    val progress get() = p("Progress", "进度", "進捗")
-    fun ofDone(d: Int, t: Int) = p("$d of $t done", "$d/$t 完成", "$t 件中 $d 件完了")
-    val tasks get() = p("Tasks", "任务", "タスク")
-    val other get() = p("Other", "其他", "その他")
-    val end get() = p("End swarm", "结束 Swarm", "Swarm を終了")
-    val endConfirm get() = p("Tap again to end", "再点一次结束", "もう一度タップで終了")
-    fun openChat(name: String) = p("Open $name's chat", "打开 $name 的对话", "$name のチャットを開く")
-    val allChannels get() = p("All", "全部", "すべて")
-    val noPosts get() = p("Nothing on the board yet", "看板上还没有消息", "ボードにはまだ何もありません")
+    val done get() = p("Done", "已完成", "完了", "완료")
+    fun working(n: Int) = p("$n working", "$n 个在干活", "$n 件作業中", "${n}개 작업 중")
+    fun waiting(n: Int) = p("$n waiting", "$n 个在等", "$n 件待機中", "${n}개 대기 중")
+    val needsYou get() = p("Needs you", "等你回复", "あなた待ち", "입력 필요")
+    fun workers(n: Int) = p(if (n == 1) "1 worker" else "$n workers", "$n 个 worker", "ワーカー $n", "Worker ${n}개")
+    fun posts(n: Int) = p(if (n == 1) "1 post" else "$n posts", "$n 条消息", "投稿 $n", "게시물 ${n}개")
+    fun since(t: String) = p("since $t", "$t 开始", "$t から", "${t}부터")
+    val finished get() = p("Finished", "已完成", "完了しました", "완료됨")
+    val progress get() = p("Progress", "进度", "進捗", "진행 상황")
+    fun ofDone(d: Int, t: Int) = p("$d of $t done", "$d/$t 完成", "$t 件中 $d 件完了", "${t}개 중 ${d}개 완료")
+    val tasks get() = p("Tasks", "任务", "タスク", "작업")
+    val other get() = p("Other", "其他", "その他", "기타")
+    val end get() = p("End swarm", "结束 Swarm", "Swarm を終了", "Swarm 종료")
+    val endConfirm get() = p("Tap again to end", "再点一次结束", "もう一度タップで終了", "종료하려면 다시 탭하세요")
+    fun openChat(name: String) = p("Open $name's chat", "打开 $name 的对话", "$name のチャットを開く", "$name 채팅 열기")
+    val allChannels get() = p("All", "全部", "すべて", "전체")
+    val noPosts get() = p("Nothing on the board yet", "看板上还没有消息", "ボードにはまだ何もありません", "아직 보드에 게시물이 없어요")
     val older get() = p(
         "Earlier posts are on the computer: alma swarm read --since 0",
         "更早的消息在电脑上：alma swarm read --since 0",
         "それ以前の投稿はコンピューター上に：alma swarm read --since 0",
+        "이전 게시물은 컴퓨터에서 볼 수 있어요: alma swarm read --since 0",
     )
-    val you get() = p("You", "你", "あなた")
-    val more get() = p("More", "展开", "続き")
-    val placeholder get() = p("Post to the board — @name wakes them", "发到看板 — @名字 会叫醒对方", "ボードに投稿 — @名前 で呼び出し")
-    fun placeholderIn(ch: String) = p("Post to #$ch", "发到 #$ch", "#$ch に投稿")
-    val send get() = p("Post", "发送", "投稿")
-    val coordinator get() = p("coordinator", "协调者", "コーディネーター")
-    fun kill(name: String) = p("Kill $name", "终止 $name", "$name を停止")
-    val killConfirm get() = p("Kill", "终止", "停止")
-    val replay get() = p("Replay", "回放", "リプレイ")
-    val stopReplay get() = p("Stop", "停止", "停止")
-    val noGraph get() = p("Mentions between members show up here", "成员之间的 @ 会显示在这里", "メンバー間のメンションがここに表示されます")
-    fun http(status: Int) = p("The computer answered with HTTP $status.", "电脑返回了 HTTP $status。", "コンピューターが HTTP $status を返しました。")
+    val you get() = p("You", "你", "あなた", "나")
+    val more get() = p("More", "展开", "続き", "더 보기")
+    val placeholder get() = p("Post to the board — @name wakes them", "发到看板 — @名字 会叫醒对方", "ボードに投稿 — @名前 で呼び出し", "보드에 게시 — @이름을 쓰면 그 멤버를 깨워요")
+    fun placeholderIn(ch: String) = p("Post to #$ch", "发到 #$ch", "#$ch に投稿", "#${ch}에 게시")
+    val send get() = p("Post", "发送", "投稿", "게시")
+    val coordinator get() = p("coordinator", "协调者", "コーディネーター", "Coordinator")
+    fun kill(name: String) = p("Kill $name", "终止 $name", "$name を停止", "$name Kill")
+    val killConfirm get() = p("Kill", "终止", "停止", "Kill")
+    val replay get() = p("Replay", "回放", "リプレイ", "다시 재생")
+    val stopReplay get() = p("Stop", "停止", "停止", "중지")
+    val noGraph get() = p("Mentions between members show up here", "成员之间的 @ 会显示在这里", "メンバー間のメンションがここに表示されます", "멤버끼리 주고받은 멘션이 여기에 표시돼요")
+    fun http(status: Int) = p("The computer answered with HTTP $status.", "电脑返回了 HTTP $status。", "コンピューターが HTTP $status を返しました。", "컴퓨터가 HTTP $status 응답을 보냈어요.")
 
     fun state(s: String) = when (s) {
-        "working" -> p("Working", "干活中", "作業中")
-        "waiting" -> p("Waiting", "等待中", "待機中")
+        "working" -> p("Working", "干活中", "作業中", "작업 중")
+        "waiting" -> p("Waiting", "等待中", "待機中", "대기 중")
         "blocked" -> needsYou
-        "starting" -> p("Starting", "启动中", "起動中")
-        "stopped" -> p("Stopped", "已停下", "停止中")
-        "killed" -> p("Killed", "已终止", "停止済み")
+        "starting" -> p("Starting", "启动中", "起動中", "시작 중")
+        "stopped" -> p("Stopped", "已停下", "停止中", "중지됨")
+        "killed" -> p("Killed", "已终止", "停止済み", "Kill됨")
         else -> s
     }
 
     fun tab(id: String) = when (id) {
-        "board" -> p("Board", "看板", "ボード")
-        "members" -> p("Members", "成员", "メンバー")
-        "graph" -> p("Graph", "关系图", "グラフ")
-        else -> p("Overview", "概览", "概要")
+        "board" -> p("Board", "看板", "ボード", "보드")
+        "members" -> p("Members", "成员", "メンバー", "멤버")
+        "graph" -> p("Graph", "关系图", "グラフ", "그래프")
+        else -> p("Overview", "概览", "概要", "개요")
     }
 
     fun badge(kind: String?) = when (kind) {
-        "done" -> p("Done", "完成", "完了")
-        "brief" -> p("Brief", "任务说明", "ブリーフ")
-        "stall" -> p("Stalled", "卡住了", "停滞")
+        "done" -> p("Done", "完成", "完了", "완료")
+        "brief" -> p("Brief", "任务说明", "ブリーフ", "작업 설명")
+        "stall" -> p("Stalled", "卡住了", "停滞", "멈춰 있음")
         else -> null
     }
 }

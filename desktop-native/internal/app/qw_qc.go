@@ -312,7 +312,7 @@ func (a *App) qwQcView(c *ui.Context) {
 	// messages and input areas, each bg-background/80 again; the window
 	// itself is transparent on macOS. (backdrop-filter: blur(18px) blurs
 	// nothing behind a transparent Electron window either.)
-	ui.Box(c).Fill().Background(p.Background.Alpha(0.8)).Radius(radius).Border(1, p.Border).Clip().Children(func() {
+	cgKoreanRoot(ui.Box(c).Fill().Background(p.Background.Alpha(0.8)).Radius(radius).Border(1, p.Border).Clip()).Children(func() {
 		ui.Column(c).Fill().Background(p.Background.Alpha(0.8)).Children(func() {
 			a.qwQcHeader(c, p, click)
 			a.qwQcBody(c, p)

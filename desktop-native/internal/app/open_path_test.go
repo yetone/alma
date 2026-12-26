@@ -457,6 +457,7 @@ func TestOpenPathDeepLinkAndErrors(t *testing.T) {
 		{"zh", "找不到路径："},
 		{"ja", "パスが見つかりません："},
 		{"ru", "Путь не найден:"},
+		{"ko", "경로를 찾을 수 없어요:"},
 	} {
 		i18n.SetLanguage(tc.lang)
 		a.toasts = nil

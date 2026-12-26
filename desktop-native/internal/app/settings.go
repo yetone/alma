@@ -661,7 +661,7 @@ func (a *App) SettingsView(c *ui.Context) {
 	a.settingsSearchKeys(c) // settings_search.go: / and ⌘F
 
 	mac := runtime.GOOS == "darwin"
-	ui.Box(c).Fill().Background(p.Background).Children(func() {
+	cgKoreanRoot(ui.Box(c).Fill().Background(p.Background)).Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.settingsSidebar(c, p, mac)
 			a.settingsMain(c, p)

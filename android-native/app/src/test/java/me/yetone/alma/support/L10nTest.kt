@@ -10,6 +10,30 @@ class L10nTest {
         for (f in listOf("zh-Hans.strings", "zh-Hans.android.strings")) load(File("src/main/assets/l10n/$f").readText())
     }
 
+    private val spec = Regex("%(?:(\\d+)\\$)?(lld|ld|lu|d|@|s|\\.?\\d*f)")
+    private fun entries(f: String) = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"\\s*=\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*;")
+        .findAll(File("src/main/assets/l10n/$f").readText()).associate { it.groupValues[1] to it.groupValues[2] }
+    private fun slots(s: String) = spec.findAll(s.replace("%%", "")).mapIndexed { i, m -> (m.groupValues[1].ifEmpty { "${i + 1}" }) + m.groupValues[2] }.toSet()
+
+    @Test fun koreanIsWhole() {
+        val zh = entries("zh-Hans.strings") + entries("zh-Hans.android.strings")
+        val ko = entries("ko.strings") + entries("ko.android.strings")
+        assertEquals(emptySet<String>(), zh.keys - ko.keys)
+        assertEquals(emptyList<String>(), zh.filter { (k, v) -> slots(ko.getValue(k)) != slots(v) }.keys.toList())
+    }
+
+    @Test fun koreanIsTheCopyOfIOS() {
+        assertEquals(File("../../ios-native/Alma/Resources/ko.lproj/Localizable.strings").readText(), File("src/main/assets/l10n/ko.strings").readText())
+    }
+
+    @Test fun koreanStrings() {
+        val t = L10n.Table().apply { for (f in listOf("ko.strings", "ko.android.strings")) load(File("src/main/assets/l10n/$f").readText()) }
+        assertEquals("채팅 3개", t.lookup("3 chats"))
+        assertEquals("언어", t.lookup("Language"))
+        assertEquals("Designer 외 3명 생각 중", t.lookup("Designer and 3 more are thinking"))
+        assertEquals("30분마다", t.lookup("Every 30 minutes"))
+    }
+
     @Test fun exactKeys() {
         val t = table()
         assertEquals("外观", t.lookup("Appearance"))

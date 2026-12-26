@@ -136,7 +136,7 @@ func mobileRelayHost(raw string) string {
 }
 
 // mobileRelayLastSeen is formatLastSeen: Intl.RelativeTimeFormat with
-// numeric "auto" for en, zh and ja.
+// numeric "auto" for en, zh, ja and ko.
 func mobileRelayLastSeen(at int64, justNow string) string {
 	ms := time.Now().UnixMilli() - at
 	if ms < 60_000 {
@@ -167,6 +167,14 @@ func mobileRelayLastSeen(at int64, justNow string) string {
 			return "一昨日"
 		}
 		return fmt.Sprintf("%d %s前", n, map[string]string{"minute": "分", "hour": "時間", "day": "日"}[unit])
+	case strings.HasPrefix(lang, "ko"):
+		if unit == "day" && n == 1 {
+			return "어제"
+		}
+		if unit == "day" && n == 2 {
+			return "그저께"
+		}
+		return fmt.Sprintf("%d%s 전", n, map[string]string{"minute": "분", "hour": "시간", "day": "일"}[unit])
 	}
 	if unit == "day" && n == 1 {
 		return "yesterday"

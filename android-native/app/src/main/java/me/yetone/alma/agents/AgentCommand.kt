@@ -127,7 +127,7 @@ data class AgentCommand(val name: String, val description: String, val hint: Str
             "Quit pi" to "退出 pi",
         )
 
-        private fun w(en: String): String = if (zh) zhWords[en] ?: en else en
+        private fun w(en: String): String = if (zh) zhWords[en] ?: en else me.yetone.alma.support.L10n.tr(en)
 
         /** The agent's own commands people reach for most. */
         fun builtIn(agent: String?): List<AgentCommand> = when (agent) {

@@ -656,7 +656,7 @@ func (a *App) chCleanup(c *ui.Context, p *theme.Palette, st *chState) {
 					ui.RichText(c,
 						ui.Span{Text: T("settings.telegram.foundInactivePrefix", "Found") + " "},
 						ui.Span{Text: fmt.Sprint(st.scanCount), Weight: 500},
-						ui.Span{Text: " " + T("settings.telegram.foundInactiveSuffix", "inactive sessions")},
+						ui.Span{Text: i18n.Counted("", T("settings.telegram.foundInactiveSuffix", "inactive sessions"))},
 					).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
 					if chDangerButton(c, p, T("settings.telegram.delete", "Delete"), 26, false, false, nil).Clicked() {
 						a.chClearInactive(st, false)
