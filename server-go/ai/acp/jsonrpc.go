@@ -374,11 +374,11 @@ func (c *Connection) write(msg *jsjson.Object) error {
 func (c *Connection) SendRequest(ctx context.Context, method string, params any) (any, error) {
 	ch := make(chan rpcResult, 1)
 	c.mu.Lock()
-	select {
-	case <-c.done:
+	// receive cancels its context before detaching pending requests. Done
+	// closes only after draining them, too late to guard registration.
+	if c.ctx.Err() != nil {
 		c.mu.Unlock()
 		return nil, ErrConnectionClosed
-	default:
 	}
 	id := c.nextID
 	c.nextID++
