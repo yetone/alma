@@ -64,6 +64,8 @@ export interface ProxySettings {
 
 export interface NetworkSettings {
     proxy: ProxySettings;
+    /** Internal: true when `proxy.enabled` was explicitly configured in stored settings. */
+    proxyExplicit?: boolean;
     timeout: number;
     retryAttempts: number;
     /**
@@ -139,6 +141,7 @@ const defaultNetworkSettings: NetworkSettings = {
         host: '',
         port: 8080,
     },
+    proxyExplicit: false,
     timeout: 30_000,
     retryAttempts: 3,
     llmTimeout: DEFAULT_LLM_TIMEOUT_MS,
@@ -223,15 +226,35 @@ export function normalizeProxySettings(proxy: unknown): ProxySettings {
     };
 }
 
+function hasExplicitProxyEnabled(proxy: unknown): boolean {
+    if (!proxy || typeof proxy !== 'object' || Array.isArray(proxy)) return false;
+    const raw = proxy as Record<string, unknown>;
+    return Object.prototype.hasOwnProperty.call(raw, 'enabled') && raw.enabled !== undefined && raw.enabled !== null;
+}
+
+function hasEnvProxy(env: Record<string, string | undefined> = process.env): boolean {
+    return Boolean(
+        env.all_proxy ||
+            env.ALL_PROXY ||
+            env.https_proxy ||
+            env.HTTPS_PROXY ||
+            env.http_proxy ||
+            env.HTTP_PROXY ||
+            env.SOCKS_SERVER,
+    );
+}
+
 function normalizeNetworkSettings(raw: unknown): NetworkSettings {
     if (!raw || typeof raw !== 'object') {
         return { ...defaultNetworkSettings };
     }
 
     const source = raw as Partial<NetworkSettings>;
+    const rawProxy = (source as Record<string, unknown>).proxy;
 
     return {
-        proxy: normalizeProxySettings((source as Record<string, unknown>).proxy),
+        proxy: normalizeProxySettings(rawProxy),
+        proxyExplicit: hasExplicitProxyEnabled(rawProxy),
         timeout: normalizeRequestTimeout(source.timeout),
         retryAttempts: clamp(typeof source.retryAttempts === 'number' ? source.retryAttempts : Number(source.retryAttempts), 0, 10) || 0,
         llmTimeout: normalizeLlmTimer(source.llmTimeout, defaultNetworkSettings.llmTimeout),
@@ -593,9 +616,89 @@ function getSystemProxyDispatcher(settings: NetworkSettings): Dispatcher {
     return cachedSystemDispatcher;
 }
 
+const envProxyDispatchers = new Map<string, Dispatcher>();
+let cachedEnvDispatcher: EnvProxyDispatcher | undefined;
+let cachedEnvDispatcherKey: string | null = null;
+
+/**
+ * Fallback dispatcher when `network.proxy.enabled` is not explicitly set:
+ * reads `all_proxy` / `https_proxy` / `http_proxy` / `SOCKS_SERVER` dynamically
+ * via `resolveEnvProxy` while honoring `NO_PROXY`, private/LAN bypass rules,
+ * and any configured `network.proxy.bypass` list.
+ */
+class EnvProxyDispatcher extends Dispatcher {
+    private readonly direct: Dispatcher;
+    private readonly ca: string[] | undefined;
+    private readonly caKey: string | null;
+
+    constructor(direct: Dispatcher, ca: string[] | undefined, caKey: string | null) {
+        super();
+        this.direct = direct;
+        this.ca = ca;
+        this.caKey = caKey;
+    }
+
+    private forUri(uri: string | null): Dispatcher {
+        if (!uri) return this.direct;
+        const key = `${this.caKey ?? ''}\0${uri}`;
+        const existing = envProxyDispatchers.get(key);
+        if (existing) return existing;
+        const proxy = proxySettingsFromUri(uri);
+        if (!proxy) return this.direct;
+        const created = createProxyDispatcher(proxy, this.ca);
+        envProxyDispatchers.set(key, created);
+        return created;
+    }
+
+    dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler): boolean {
+        const origin = typeof options.origin === 'string' ? options.origin : options.origin?.origin;
+        if (!origin) {
+            return this.direct.dispatch(options, handler);
+        }
+        const uri = resolveEnvProxy(origin, process.env, getNetworkSettings().proxy.bypass);
+        return this.forUri(uri).dispatch(options, handler);
+    }
+
+    close(): Promise<void>;
+    close(callback: () => void): void;
+    close(callback?: () => void): Promise<void> | void {
+        return callback ? this.direct.close(callback) : this.direct.close();
+    }
+
+    destroy(): Promise<void>;
+    destroy(err: Error | null): Promise<void>;
+    destroy(callback: () => void): void;
+    destroy(err: Error | null, callback: () => void): void;
+    destroy(errOrCallback?: Error | null | (() => void), callback?: () => void): Promise<void> | void {
+        if (typeof errOrCallback === 'function') {
+            return this.direct.destroy(errOrCallback);
+        }
+        if (callback) {
+            return this.direct.destroy(errOrCallback ?? null, callback);
+        }
+        return this.direct.destroy(errOrCallback ?? null);
+    }
+}
+
+function getEnvProxyDispatcher(settings: NetworkSettings): Dispatcher {
+    const ca = getCustomCa(settings);
+    const caKey = cachedCa?.path ?? null;
+    const key = JSON.stringify([settings.preferIpv4, caKey]);
+    if (cachedEnvDispatcher && cachedEnvDispatcherKey === key) {
+        return cachedEnvDispatcher;
+    }
+    cachedEnvDispatcherKey = key;
+    const direct = settings.preferIpv4 ? getIpv4Agent(ca, caKey) : ca && caKey ? getCaAgent(ca, caKey) : new Agent();
+    cachedEnvDispatcher = new EnvProxyDispatcher(direct, ca, caKey);
+    return cachedEnvDispatcher;
+}
+
 function getProxyDispatcher(settings: NetworkSettings): Dispatcher | undefined {
     const proxy = settings.proxy;
     if (!proxy.enabled) {
+        if (!settings.proxyExplicit && hasEnvProxy()) {
+            return getEnvProxyDispatcher(settings);
+        }
         return undefined;
     }
     if (proxy.type === 'system') {

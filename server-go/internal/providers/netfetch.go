@@ -48,6 +48,7 @@ import (
 // proxySettings is normalizeProxySettings' result.
 type proxySettings struct {
 	Enabled  bool
+	Explicit bool   // true when `enabled` was explicitly set in settings JSON
 	Type     string // http, https, socks5, system
 	Host     string
 	Port     int
@@ -97,6 +98,9 @@ func normalizeProxy(v any) proxySettings {
 		return defaultNetSettings().Proxy
 	}
 	p := proxySettings{Enabled: jsonx.Truthy(o.Val("enabled")), Type: "http"}
+	if rawEnabled, has := o.Get("enabled"); has && rawEnabled != nil {
+		p.Explicit = true
+	}
 	switch t := o.Val("type"); t {
 	case "https", "socks5", "system":
 		p.Type = t.(string)
@@ -313,11 +317,13 @@ func transportFor(s netSettings, loopback bool) (http.RoundTripper, error) {
 				return nil, errSystemProxy
 			}
 			p.Bypass = ""
+			p.Explicit = false
 			key.proxy = p
 		} else {
 			key.ipv4 = s.PreferIPv4
 			if l := s.LANFallback; l.Enabled && l.Type != "system" && l.Host != "" && l.Port > 0 {
 				l.Bypass = ""
+				l.Explicit = false
 				key.lan = l
 			}
 		}
