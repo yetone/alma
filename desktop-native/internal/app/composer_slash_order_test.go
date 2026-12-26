@@ -22,19 +22,21 @@ func TestCmpSlashPromptsLead(t *testing.T) {
 		{ID: "1", Name: "notes", Content: "Write the review of this pdf"},
 		{ID: "2", Name: "review PR", Content: "Look at the diff"},
 		{ID: "3", Name: "diff notes", Content: "What changed"},
+		{ID: "4", Name: "lint fixes", Content: "Tidy up"},
 	}
 
 	for search, want := range map[string][]string{
-		"":         {"/prompts:notes", "/prompts:review PR", "/prompts:diff notes", "/review", "/init", "/pr-comments", "/lint.run", "/diff", "/skills:pdf"},
+		"":         {"/prompts:notes", "/prompts:review PR", "/prompts:diff notes", "/prompts:lint fixes", "/review", "/init", "/pr-comments", "/lint.run", "/diff", "/skills:pdf"},
 		"rev":      {"/prompts:review PR", "/review", "/prompts:notes"},
 		"review":   {"/review", "/prompts:review PR", "/prompts:notes"},
 		"Review":   {"/review", "/prompts:review PR", "/prompts:notes"},
 		"pd":       {"/skills:pdf", "/prompts:notes"},
-		"prompts:": {"/prompts:notes", "/prompts:review PR", "/prompts:diff notes"},
+		"prompts:": {"/prompts:notes", "/prompts:review PR", "/prompts:diff notes", "/prompts:lint fixes"},
 		// Every prompt's label has "pr" in it: that is no match by name.
-		"pr": {"/prompts:review PR", "/pr-comments", "/prompts:notes", "/prompts:diff notes"},
+		"pr": {"/prompts:review PR", "/pr-comments", "/prompts:notes", "/prompts:diff notes", "/prompts:lint fixes"},
 		// A plugin's command is typed by its ID, not by its title.
 		"diff": {"/diff", "/prompts:diff notes", "/prompts:review PR"},
+		"lint": {"/prompts:lint fixes", "/lint.run"},
 	} {
 		var got []string
 		for _, it := range a.cmpSlashRefresh("t1", "/"+search).items {

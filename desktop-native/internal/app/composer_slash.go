@@ -235,7 +235,8 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 func cmpSlashPromptsLead(items []cmpSlashItem, start int, search string) {
 	others, prompts := slices.Clone(items[:start]), slices.Clone(items[start:])
 	typed := func(it cmpSlashItem) bool {
-		return search != "" && (strings.EqualFold(it.name, search) || strings.EqualFold(it.label, "/"+search))
+		// A plugin's name is its command's title, which nobody types.
+		return search != "" && (it.kind != cmpSlashPlugin && strings.EqualFold(it.name, search) || strings.EqualFold(it.label, "/"+search))
 	}
 	out := items[:0]
 	for _, it := range others {
