@@ -67,6 +67,7 @@ func (a *App) localTree() map[string]any {
 // gd1TakeTree makes tree the row as the windows read it.
 func (a *App) gd1TakeTree(tree map[string]any) {
 	a.launchTree = tree
+	a.menusSyncSettingsKey() // Client-only mode skips menusSync.
 	a.launchTC, _ = tree["themeConfig"].(map[string]any)
 	a.launchUI, _ = tree["ui"].(map[string]any)
 }
