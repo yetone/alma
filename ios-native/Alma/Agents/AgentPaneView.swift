@@ -4815,7 +4815,8 @@ struct AgentComposer: View, Equatable {
                     .frame(minHeight: 36)
                     .transition(.opacity)
                 } else {
-                    AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus, paneID: pane.id,
+                    AgentComposerField(text: $text, placeholder: placeholder, focusRequest: focusRequest + draftFocus,
+                                       paneID: HerdrScope.scoped(pane.id, computer),
                                        selection: blankSelection,
                                        onReturn: { if canSend { submit() } },
                                        onEscape: {

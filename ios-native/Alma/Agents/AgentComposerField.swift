@@ -123,6 +123,7 @@ struct AgentComposerField: UIViewRepresentable {
                     view.updatePlaceholder()
                     view.invalidateIntrinsicContentSize()
                     view.marks.refresh()
+                    view.selectHandedBlank()
                     selector.apply(parent.selection, to: view)
                 })
         }
@@ -149,6 +150,7 @@ struct AgentComposerField: UIViewRepresentable {
         }
 
         func textViewDidChange(_ view: UITextView) {
+            self.view?.handedBlank = nil
             selector.drop(parent.selection)
             typedText?.type(view.text ?? "")
             (view as? PastingTextView)?.updatePlaceholder()
@@ -190,9 +192,23 @@ final class PastingTextView: UITextView, UITextPasteDelegate {
 
     private var acceptsImages: Bool { onPastePayloads != nil || onPasteImages != nil }
 
+    fileprivate var handedBlank: FieldSelection?
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, let paneID, ComposerFocus.take(paneID) { becomeFirstResponder() }
+        guard window != nil, let paneID, let focus = ComposerFocus.take(paneID) else { return }
+        becomeFirstResponder()
+        handedBlank = focus.blank
+        selectHandedBlank()
+    }
+
+    // The draft can arrive after the field takes the keyboard.
+    fileprivate func selectHandedBlank() {
+        guard let blank = handedBlank, !text.isEmpty else { return }
+        handedBlank = nil
+        guard text == blank.text, NSMaxRange(blank.range) <= textStorage.length else { return }
+        selectedRange = blank.range
+        scrollRangeToVisible(blank.range)
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

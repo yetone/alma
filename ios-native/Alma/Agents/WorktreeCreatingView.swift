@@ -80,7 +80,15 @@ final class WorktreeCreation: Identifiable {
     fileprivate(set) var pendingImages: [UIImage] = []
     fileprivate(set) var pendingFileNames: [String] = []
     /// Live draft in the composer (the first prompt before submit, or follow-up text while preparing).
-    var draft = ""
+    var draft = "" {
+        didSet { if blankSelection != nil { blankSelection = nil } }
+    }
+    private(set) var blankSelection: FieldSelection?
+
+    func pickPrompt(_ prompt: PromptInfo) {
+        draft = prompt.content
+        blankSelection = FieldSelection(blankOf: draft, in: draft)
+    }
     /// Pending uploads attached in the lazy composer.
     var attachments: [Attachment] = []
     /// Last upload failure message shown above the lazy composer.
@@ -101,7 +109,7 @@ final class WorktreeCreation: Identifiable {
     fileprivate let make: (Bool, String?, @escaping @MainActor (WorktreeStep) -> Void) async throws -> (paneID: String, promptError: String?)?
     fileprivate let open: (String, String?) -> Void
     /// Told in the turn the chat takes the page's place, just before it does.
-    @ObservationIgnored var handsOver: ((String) -> Void)?
+    @ObservationIgnored var handsOver: ((String, String, FieldSelection?) -> Void)?
     /// A failure after the page was left: told the way a failed start is.
     fileprivate let failedAway: (String) -> Void
     fileprivate let uploadData: ((Data, String, String?) async throws -> String)?
@@ -328,12 +336,12 @@ final class WorktreeCreations {
                     finish(c, failed: String(localized: "The computer didn't open the tab."))
                     return
                 }
-                let followUp = out.promptError == nil
+                let followUp = out.promptError == nil && !AgentComposerDrafts.hasDraft(forScopedPane: out.paneID)
                     ? Self.composeMessage(paths: c.attachments.compactMap(\.path), text: c.draft)
                     : ""
                 items[c.id] = nil
                 if c.shown {
-                    c.handsOver?(out.paneID)
+                    c.handsOver?(out.paneID, followUp, c.blankSelection)
                     c.open(out.paneID, followUp.isEmpty ? nil : followUp)
                 } else if let err = out.promptError {
                     c.failedAway(err)
@@ -381,8 +389,6 @@ struct WorktreeCreatingView: View {
     /// drawn for a moment then.
     @State private var kept: WorktreeCreation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The blank of a prompt just picked, for the field to select.
-    @State private var blankSelection: FieldSelection?
     /// The composer ends where the running chat's will (BottomLine), so it
     /// stays put as the page gives way to it.
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -450,7 +456,7 @@ struct WorktreeCreatingView: View {
             guard let c else { return }
             kept = c
             c.shown = true
-            c.handsOver = { [handOver] in handOver.begin(to: $0) }
+            c.handsOver = { [handOver] in handOver.begin(to: $0, draft: $1, blank: $2) }
             if c.lazy && c.pendingPrompt == nil { focusRequest += 1 }
         }
         .onDisappear { if let c { creations.left(c) } }
@@ -792,10 +798,9 @@ struct WorktreeCreatingView: View {
     /// sends it.
     private func pickPrompt(_ prompt: PromptInfo, into c: WorktreeCreation) {
         Haptics.selection()
-        c.draft = prompt.content
+        c.pickPrompt(prompt)
         // One that is itself a "/name" would hold the list open.
         slashClosed = true
-        blankSelection = FieldSelection(blankOf: prompt.content, in: prompt.content)
         focusRequest += 1
     }
 
@@ -891,7 +896,7 @@ struct WorktreeCreatingView: View {
                     text: $bindable.draft,
                     placeholder: placeholder,
                     focusRequest: focusRequest,
-                    selection: blankSelection,
+                    selection: c.blankSelection,
                     onReturn: submit,
                     onEscape: {
                         guard listShown else { return false }
