@@ -81,10 +81,12 @@ sealed class ComposerTrigger {
 
     companion object {
         /** Puts what followed the run back after a pick, a space between them
-         *  unless one is there. The desktop's rule (cmpSlashJoinTail). */
+         *  unless one is there. The desktop's rule (cmpSlashJoinTail), but the
+         *  pick's own space stays at the end of a line: the caret goes after
+         *  it, and without it that is the next line. */
         fun join(head: String, tail: String): String = when {
             head.isEmpty() || tail.isEmpty() -> head + tail
-            head.last() == ' ' && tail.first().isWhitespace() -> head.dropLast(1) + tail
+            head.last() == ' ' && tail.first().isWhitespace() && !isNewline(tail.first()) -> head.dropLast(1) + tail
             head.last().isWhitespace() || tail.first().isWhitespace() -> head + tail
             else -> "$head $tail"
         }
@@ -181,6 +183,18 @@ object ComposerSkills {
         }
         val stripped = sb?.let { it.append(text, cursor, text.length).toString() } ?: text
         return stripped.replace(horizSpaceRe, " ").trim(' ', '\t')
+    }
+
+    /** The draft on both sides of the caret after a skill is picked: its
+     *  token goes from wherever it stands, or is added at the caret. */
+    fun toggle(skill: SkillInfo, head: String, tail: String): Pair<String, String> {
+        val before = contains(head, skill)
+        val after = contains(tail, skill)
+        if (before || after) {
+            return (if (before) remove(head, skill) else head) to (if (after) remove(tail, skill) else tail)
+        }
+        val sep = if (head.isEmpty() || head.last().isWhitespace()) "" else " "
+        return head + sep + token(skill) + " " to tail
     }
 }
 

@@ -4,12 +4,14 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CopyOnWriteArrayList
@@ -36,8 +38,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class PromptPickTest {
     @get:Rule val rule = createComposeRule()
+    private lateinit var model: ThreadModel
 
-    /** A computer with three saved prompts and one file to mention. */
+    /** A computer with saved prompts, a skill and one file to mention. */
     private class Mac : Backend {
         override val displayName = "Mac mini"
         override val isEncrypted = true
@@ -47,8 +50,10 @@ class PromptPickTest {
             val json = when (path.substringBefore('?')) {
                 "/api/prompts" -> """[{"id":"1","name":"Summary","content":"Summarize {{file}} briefly"},
                     {"id":"2","name":"Asking","content":"Ask @{{person}} about it"},
-                    {"id":"3","name":"Tidy","content":"Tidy the diff"}]"""
-                "/api/skills" -> """{"skills":[]}"""
+                    {"id":"3","name":"Tidy","content":"Tidy the diff"},
+                    {"id":"4","name":"Lines","content":"Review {{file}}\nFocus on bugs"},
+                    {"id":"5","name":"Branch","content":"Review {{file}} on {{branch}}"}]"""
+                "/api/skills" -> """{"skills":[{"id":"d","name":"design"}]}"""
                 "/api/plugins/commands" -> "[]"
                 "/api/refs/kinds" -> """{"kinds":[{"kind":"file","label":"Files"}]}"""
                 "/api/refs/search" -> {
@@ -79,7 +84,7 @@ class PromptPickTest {
         val mac = Mac()
         val app = AppModel()
         app.useBackendForTesting(mac)
-        val model = ThreadModel.draft("picking", null, app, lazy = true)
+        model = ThreadModel.draft("picking", null, app, lazy = true)
         model.handle(ThreadEvent.local("thread_generating", JsonValue.parse("""{"isGenerating":false}""")!!))
         rule.setContent {
             BackHandler(true) {}
@@ -103,6 +108,15 @@ class PromptPickTest {
         assertEquals(TextRange(20), selection())
     }
 
+    @Test fun aMentionAtTheEndOfALineLeavesTheCaretOnIt() {
+        chat()
+        pick("Lines")
+        field().performTextInput("@")
+        pick("notes.md")
+        assertEquals("Review @notes.md \nFocus on bugs", text())
+        assertEquals(TextRange(17), selection())
+    }
+
     @Test fun anAtInThePromptOpensNoList() {
         val mac = chat()
         pick("Asking")
@@ -118,6 +132,30 @@ class PromptPickTest {
         chat()
         pick("Tidy")
         rule.waitUntil(5_000) { text().isNullOrEmpty() }
+    }
+
+    @Test fun oneWithoutABlankPickedInABlankWaits() {
+        chat()
+        pick("Branch")
+        field().performTextInput("/ti")
+        pick("Tidy")
+        assertEquals("Review Tidy the diff on {{branch}}", text())
+        assertEquals(TextRange(24, 34), selection())
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun aSkillPickedBeforeItsTokenGoesOff() {
+        chat()
+        field().performTextInput("des")
+        pick("design")
+        field().performTextInput("fix the page")
+        assertEquals("the token as it is drawn (ComposerMarks)", "/design fix the page", text())
+        assertEquals(listOf("d"), model.skillIds)
+        field().performTextInputSelection(TextRange.Zero)
+        field().performTextInput("/des")
+        pick("design")
+        assertEquals("fix the page", text())
+        assertEquals(emptyList<String>(), model.skillIds)
     }
 
     /** The computer didn't answer for its prompts at the first "/": they are

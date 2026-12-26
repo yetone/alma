@@ -46,6 +46,25 @@ class PromptBlankTest {
         assertNull("without a blank it is sent", sent.blank)
     }
 
+    /** Picked inside a draft, one without a blank isn't sent with the rest
+     *  of the draft unfinished: it waits, and the next blank is selected. */
+    @Test fun aPromptPickedInsideADraftWaits() {
+        val tidy = PromptInfo("1", "n", "Tidy the diff")
+        val at = ComposerTrigger.Slash("ti", 7)
+        val next = PickedPrompt(tidy, "Review /ti on {{branch}} by {{day}}", at)
+        assertEquals("Review Tidy the diff on {{branch}} by {{day}}", next.text)
+        assertEquals(next.text, next.blank?.text)
+        assertEquals("{{branch}}", next.text.substring(next.blank!!.range.start, next.blank!!.range.end))
+        val caret = PickedPrompt(tidy, "Review /ti now", at)
+        assertEquals("Review Tidy the diff now", caret.text)
+        assertEquals("after the prompt", TextRange(20), caret.blank?.range)
+        // A reference in it is a chip, as in any text that waits.
+        val chip = PickedPrompt(PromptInfo("2", "n", "Compare @[main.go](alma://file/m)"), "/ti\n{{file}}", ComposerTrigger.Slash("ti", 0))
+        assertEquals("Compare @main.go\n{{file}}", chip.text)
+        assertEquals(listOf("main.go"), chip.references.map { it.label })
+        assertEquals(TextRange(17, 25), chip.blank?.range)
+    }
+
     /** Its references are chips; the selection is for the text with them. */
     @Test fun aPickedPromptsReferences() {
         val picked = PickedPrompt(PromptInfo("1", "n", "Compare @[main.go](alma://file/m) with {{file}}"), "/", ComposerTrigger.Slash("", 0))
@@ -62,5 +81,29 @@ class PromptBlankTest {
         assertEquals("a\nb", ComposerTrigger.join("a", "\nb"))
         assertEquals("b", ComposerTrigger.join("", "b"))
         assertEquals("a ", ComposerTrigger.join("a ", ""))
+    }
+
+    /** The caret goes to the head's length: past the line break if the
+     *  pick's space were dropped there. */
+    @Test fun aPickAtTheEndOfALineKeepsItsSpace() {
+        assertEquals("a \nb", ComposerTrigger.join("a ", "\nb"))
+        assertEquals("a \r\nb", ComposerTrigger.join("a ", "\r\nb"))
+        assertEquals("a\tb", ComposerTrigger.join("a ", "\tb"))
+    }
+
+    /** Picking a skill turns it on or off, so its token goes wherever it
+     *  stands: added again, the text would show a skill that is off. */
+    @Test fun aPickedSkillsTokenIsFoundOnBothSidesOfTheCaret() {
+        val skill = SkillInfo("d", "design", "", true)
+        fun pick(draft: String, start: Int): String {
+            val (head, tail) = ComposerTrigger.Slash("des", start).around(draft)
+            val (before, after) = ComposerSkills.toggle(skill, head, tail)
+            return ComposerTrigger.join(before, after)
+        }
+        assertEquals("fix the page", pick("/des <design> fix the page", 0))
+        assertEquals("fix the page", pick("fix /des the <design> page", 4))
+        assertEquals("fix the page", pick("<design> fix /des the page", 13))
+        assertEquals("fix <design> the page", pick("fix /des the page", 4))
+        assertEquals("<design> ", pick("/des", 0))
     }
 }

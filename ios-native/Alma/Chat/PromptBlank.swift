@@ -46,7 +46,9 @@ struct FieldSelection: Equatable {
 struct PickedPrompt {
     let text: String
     let references: [ComposerReferenceToken]
-    /// The blank to fill in first. Without one the prompt is sent.
+    /// Where to go on in the field: the prompt's first blank; without one,
+    /// the next blank after it or the end of the prompt. Nil when nothing
+    /// follows a prompt without a blank: it is sent.
     let blank: FieldSelection?
 
     init(_ prompt: PromptInfo, in draft: String, at trigger: ComposerTrigger) {
@@ -54,12 +56,22 @@ struct PickedPrompt {
         // References become chips here, not in the composer's `textChanged`:
         // that would change the text again, away from the one the selection
         // is for.
-        let (plain, refs) = prompt.hasBlank ? ComposerReferences.unmaterialize(prompt.content) : (prompt.content, [])
+        let waits = prompt.hasBlank || !tail.isEmpty
+        let (plain, refs) = waits ? ComposerReferences.unmaterialize(prompt.content) : (prompt.content, [])
         let joined = ComposerTrigger.join(head + plain, tail)
         text = joined
         references = refs
         // Not in `tail`: the same prompt may be there already.
-        blank = PromptBlank.first(of: plain, in: head + plain).map { FieldSelection(text: joined, range: $0) }
+        if let own = PromptBlank.first(of: plain, in: head + plain) {
+            blank = FieldSelection(text: joined, range: own)
+        } else if !waits {
+            blank = nil
+        } else if let next = PromptBlank.first(of: tail, in: tail) {
+            let at = joined.utf16.count - tail.utf16.count
+            blank = FieldSelection(text: joined, range: NSRange(location: at + next.location, length: next.length))
+        } else {
+            blank = FieldSelection(text: joined, range: NSRange(location: (head + plain).utf16.count, length: 0))
+        }
     }
 }
 

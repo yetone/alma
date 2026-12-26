@@ -1206,19 +1206,15 @@ fun ComposerView(model: ThreadModel, more: () -> List<MenuItem> = { emptyList() 
     fun pickSkill(skill: SkillInfo) {
         Haptics.selection()
         val (base, tail) = trigger?.around(text) ?: (text to "")
-        val picked = if (ComposerSkills.contains(base, skill)) {
-            ComposerSkills.remove(base, skill)
-        } else {
-            val sep = if (base.isEmpty() || base.last().isWhitespace()) "" else " "
-            base + sep + ComposerSkills.token(skill) + " "
-        }
-        putBefore(tail, picked)
+        val (head, rest) = ComposerSkills.toggle(skill, base, tail)
+        putBefore(rest, head)
         app.scope.launch { model.toggleSkill(skill.id) }
     }
 
     // A saved prompt is sent as the message. One with a {{blank}} stays in
     // the field, its first blank selected to type over, as on the desktop
-    // (Discord: IceCodeNew).
+    // (Discord: IceCodeNew). So does one picked inside a draft: what follows
+    // the caret may have blanks of its own.
     fun pickPrompt(prompt: PromptInfo) {
         // The list closes with the pick; a second tap while it slides away
         // would send the draft with its blank unfilled.

@@ -32,10 +32,12 @@ enum ComposerTrigger: Equatable {
     }
 
     /// Puts what followed the run back after a pick, a space between them
-    /// unless one is there. The desktop's rule (cmpSlashJoinTail).
+    /// unless one is there. The desktop's rule (cmpSlashJoinTail), but the
+    /// pick's own space stays at the end of a line: the caret goes after it,
+    /// and without it that is the next line.
     static func join(_ head: String, _ tail: String) -> String {
         guard let last = head.last, let first = tail.first else { return head + tail }
-        if last == " ", first.isWhitespace { return head.dropLast() + tail }
+        if last == " ", first.isWhitespace, !first.isNewline { return head.dropLast() + tail }
         return last.isWhitespace || first.isWhitespace ? head + tail : head + " " + tail
     }
 
@@ -225,6 +227,17 @@ enum ComposerSkills {
         return horizSpaceRe
             .stringByReplacingMatches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped), withTemplate: " ")
             .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The draft on both sides of the caret after a skill is picked: its
+    /// token goes from wherever it stands, or is added at the caret.
+    static func toggle(_ skill: SkillInfo, head: String, tail: String) -> (head: String, tail: String) {
+        let before = contains(head, skill: skill), after = contains(tail, skill: skill)
+        if before || after {
+            return (before ? remove(head, skill: skill) : head, after ? remove(tail, skill: skill) : tail)
+        }
+        let sep = head.isEmpty || head.last!.isWhitespace ? "" : " "
+        return (head + sep + token(for: skill) + " ", tail)
     }
 }
 

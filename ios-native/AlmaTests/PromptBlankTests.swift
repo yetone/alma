@@ -50,6 +50,24 @@ final class PromptBlankTests: XCTestCase {
         XCTAssertNil(sent.blank, "without a blank it is sent")
     }
 
+    /// Picked inside a draft, one without a blank isn't sent with the rest
+    /// of the draft unfinished: it waits, and the next blank is selected.
+    func testAPromptPickedInsideADraftWaits() throws {
+        let at = ComposerTrigger.slash(query: "ti", start: 9)
+        let next = PickedPrompt(try prompt("Tidy the diff"), in: "👍 Review /ti on {{branch}} by {{day}}", at: at)
+        XCTAssertEqual(next.text, "👍 Review Tidy the diff on {{branch}} by {{day}}")
+        XCTAssertEqual(next.blank?.text, next.text)
+        XCTAssertEqual((next.text as NSString).substring(with: try XCTUnwrap(next.blank).range), "{{branch}}")
+        let caret = PickedPrompt(try prompt("Tidy the diff"), in: "👍 Review /ti now", at: at)
+        XCTAssertEqual(caret.text, "👍 Review Tidy the diff now")
+        XCTAssertEqual(caret.blank?.range, NSRange(location: 23, length: 0), "after the prompt")
+        // A reference in it is a chip, as in any text that waits.
+        let chip = PickedPrompt(try prompt("Compare @[main.go](alma://file/m)"), in: "/ti\n{{file}}", at: .slash(query: "ti", start: 0))
+        XCTAssertEqual(chip.text, "Compare @main.go\n{{file}}")
+        XCTAssertEqual(chip.references.map(\.label), ["main.go"])
+        XCTAssertEqual(chip.blank?.range, NSRange(location: 17, length: 8))
+    }
+
     /// Its references are chips; the selection is for the text with them.
     func testAPickedPromptsReferences() throws {
         let picked = PickedPrompt(try prompt("Compare @[main.go](alma://file/m) with {{file}}"), in: "/", at: .slash(query: "", start: 0))
@@ -67,6 +85,30 @@ final class PromptBlankTests: XCTestCase {
         XCTAssertEqual(ComposerTrigger.join("a", "\nb"), "a\nb")
         XCTAssertEqual(ComposerTrigger.join("", "b"), "b")
         XCTAssertEqual(ComposerTrigger.join("a ", ""), "a ")
+    }
+
+    /// The caret goes to the head's length: past the line break if the
+    /// pick's space were dropped there.
+    func testAPickAtTheEndOfALineKeepsItsSpace() {
+        XCTAssertEqual(ComposerTrigger.join("a ", "\nb"), "a \nb")
+        XCTAssertEqual(ComposerTrigger.join("a ", "\r\nb"), "a \r\nb")
+        XCTAssertEqual(ComposerTrigger.join("a ", "\tb"), "a\tb")
+    }
+
+    /// Picking a skill turns it on or off, so its token goes wherever it
+    /// stands: added again, the text would show a skill that is off.
+    func testAPickedSkillsTokenIsFoundOnBothSidesOfTheCaret() throws {
+        let skill = try XCTUnwrap(SkillInfo(.object(["id": .string("d"), "name": .string("design")])))
+        func pick(_ draft: String, _ start: Int) -> String {
+            let (head, tail) = ComposerTrigger.slash(query: "des", start: start).around(draft)
+            let picked = ComposerSkills.toggle(skill, head: head, tail: tail)
+            return ComposerTrigger.join(picked.head, picked.tail)
+        }
+        XCTAssertEqual(pick("/des <design> fix the page", 0), "fix the page")
+        XCTAssertEqual(pick("fix /des the <design> page", 4), "fix the page")
+        XCTAssertEqual(pick("<design> fix /des the page", 13), "fix the page")
+        XCTAssertEqual(pick("fix /des the page", 4), "fix <design> the page")
+        XCTAssertEqual(pick("/des", 0), "<design> ")
     }
 
     /// A mention typed over the blank is looked for by itself, not with the
