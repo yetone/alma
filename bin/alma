@@ -1473,18 +1473,41 @@ async function main() {
     const args = process.argv.slice(2);
     const cmd = args[0];
 
-    // alma --version: the running Alma's version (Discord: lantian_x).
+    // alma --version: the running Alma's version (Discord: lantian_x),
+    // falling back to local package.json / VERSION when Alma is not running.
     if (cmd === '--version' || cmd === '-V' || cmd === 'version') {
         try {
             const res = await fetch(`${BASE_URL}/api/update/status`);
             const data = await res.json();
             if (!data?.version) throw new Error('no version in the answer');
             console.log(`alma ${data.version}`);
+            return;
         } catch (err) {
+            try {
+                const pkg = JSON.parse(_fs.readFileSync(_path.resolve(__alma_dirname, '..', 'package.json'), 'utf-8'));
+                if (pkg?.version) {
+                    console.log(`alma ${pkg.version}`);
+                    return;
+                }
+            } catch {
+                // Not a source checkout — try the alma-server VERSION layout next.
+            }
+            try {
+                const firstLine = _fs
+                    .readFileSync(_path.resolve(__alma_dirname, '..', '..', 'VERSION'), 'utf-8')
+                    .split(/\r?\n/)[0]
+                    ?.trim();
+                const localVersion = firstLine?.replace(/^alma-server\s+/, '');
+                if (localVersion) {
+                    console.log(`alma ${localVersion}`);
+                    return;
+                }
+            } catch {
+                // No local VERSION file either.
+            }
             console.error(`alma: cannot read the version, Alma is not reachable at ${BASE_URL} (${err?.message || err})`);
             process.exit(1);
         }
-        return;
     }
 
     const MAIN_HELP = `Alma CLI — manage your Alma app
@@ -2900,33 +2923,6 @@ Environment:
 
         console.error('Usage: alma daemon <status|install|uninstall|restart|logs> [options]');
         process.exit(1);
-    }
-
-    // ── Version ─────────────────────────────────────────────
-    if (cmd === 'version') {
-        const path = await import('path');
-        const fs = await import('fs');
-        const { fileURLToPath } = await import('url');
-        const dir = path.dirname(fileURLToPath(import.meta.url));
-        try {
-            const pkg = JSON.parse(fs.readFileSync(path.resolve(dir, '..', 'package.json'), 'utf-8'));
-            console.log(`Alma v${pkg.version}`);
-            return;
-        } catch {
-            // Not a source checkout — try the alma-server layout next.
-        }
-        try {
-            // alma-server: <root>/resources/cli/alma, with <root>/VERSION.
-            const version = fs.readFileSync(path.resolve(dir, '..', '..', 'VERSION'), 'utf-8').trim();
-            if (version) {
-                console.log(`Alma v${version}`);
-                return;
-            }
-        } catch {
-            // No VERSION file either — fall through to unknown.
-        }
-        console.log('Alma (version unknown)');
-        return;
     }
 
     // ── Update ──────────────────────────────────────────────
