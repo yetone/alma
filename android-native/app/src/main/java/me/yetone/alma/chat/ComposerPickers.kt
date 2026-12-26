@@ -81,10 +81,12 @@ sealed class ComposerTrigger {
 
     companion object {
         /** Puts what followed the run back after a pick, a space between them
-         *  unless one is there. The desktop's rule (cmpSlashJoinTail). */
+         *  unless one is there. The desktop's rule (cmpSlashJoinTail), but the
+         *  pick's own space stays at the end of a line: the caret goes after
+         *  it, and without it that is the next line. */
         fun join(head: String, tail: String): String = when {
             head.isEmpty() || tail.isEmpty() -> head + tail
-            head.last() == ' ' && tail.first().isWhitespace() -> head.dropLast(1) + tail
+            head.last() == ' ' && tail.first().isWhitespace() && !isNewline(tail.first()) -> head.dropLast(1) + tail
             head.last().isWhitespace() || tail.first().isWhitespace() -> head + tail
             else -> "$head $tail"
         }

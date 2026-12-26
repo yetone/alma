@@ -32,10 +32,12 @@ enum ComposerTrigger: Equatable {
     }
 
     /// Puts what followed the run back after a pick, a space between them
-    /// unless one is there. The desktop's rule (cmpSlashJoinTail).
+    /// unless one is there. The desktop's rule (cmpSlashJoinTail), but the
+    /// pick's own space stays at the end of a line: the caret goes after it,
+    /// and without it that is the next line.
     static func join(_ head: String, _ tail: String) -> String {
         guard let last = head.last, let first = tail.first else { return head + tail }
-        if last == " ", first.isWhitespace { return head.dropLast() + tail }
+        if last == " ", first.isWhitespace, !first.isNewline { return head.dropLast() + tail }
         return last.isWhitespace || first.isWhitespace ? head + tail : head + " " + tail
     }
 

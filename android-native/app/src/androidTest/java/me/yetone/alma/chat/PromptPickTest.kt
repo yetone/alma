@@ -47,7 +47,8 @@ class PromptPickTest {
             val json = when (path.substringBefore('?')) {
                 "/api/prompts" -> """[{"id":"1","name":"Summary","content":"Summarize {{file}} briefly"},
                     {"id":"2","name":"Asking","content":"Ask @{{person}} about it"},
-                    {"id":"3","name":"Tidy","content":"Tidy the diff"}]"""
+                    {"id":"3","name":"Tidy","content":"Tidy the diff"},
+                    {"id":"4","name":"Lines","content":"Review {{file}}\nFocus on bugs"}]"""
                 "/api/skills" -> """{"skills":[]}"""
                 "/api/plugins/commands" -> "[]"
                 "/api/refs/kinds" -> """{"kinds":[{"kind":"file","label":"Files"}]}"""
@@ -101,6 +102,15 @@ class PromptPickTest {
         assertEquals("what follows the blank is not searched for", listOf(""), mac.searched.toList())
         assertEquals("Summarize @notes.md briefly", text())
         assertEquals(TextRange(20), selection())
+    }
+
+    @Test fun aMentionAtTheEndOfALineLeavesTheCaretOnIt() {
+        chat()
+        pick("Lines")
+        field().performTextInput("@")
+        pick("notes.md")
+        assertEquals("Review @notes.md \nFocus on bugs", text())
+        assertEquals(TextRange(17), selection())
     }
 
     @Test fun anAtInThePromptOpensNoList() {

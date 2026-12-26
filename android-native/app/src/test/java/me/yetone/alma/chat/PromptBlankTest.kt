@@ -63,4 +63,12 @@ class PromptBlankTest {
         assertEquals("b", ComposerTrigger.join("", "b"))
         assertEquals("a ", ComposerTrigger.join("a ", ""))
     }
+
+    /** The caret goes to the head's length: past the line break if the
+     *  pick's space were dropped there. */
+    @Test fun aPickAtTheEndOfALineKeepsItsSpace() {
+        assertEquals("a \nb", ComposerTrigger.join("a ", "\nb"))
+        assertEquals("a \r\nb", ComposerTrigger.join("a ", "\r\nb"))
+        assertEquals("a\tb", ComposerTrigger.join("a ", "\tb"))
+    }
 }

@@ -69,6 +69,14 @@ final class PromptBlankTests: XCTestCase {
         XCTAssertEqual(ComposerTrigger.join("a ", ""), "a ")
     }
 
+    /// The caret goes to the head's length: past the line break if the
+    /// pick's space were dropped there.
+    func testAPickAtTheEndOfALineKeepsItsSpace() {
+        XCTAssertEqual(ComposerTrigger.join("a ", "\nb"), "a \nb")
+        XCTAssertEqual(ComposerTrigger.join("a ", "\r\nb"), "a \r\nb")
+        XCTAssertEqual(ComposerTrigger.join("a ", "\tb"), "a\tb")
+    }
+
     /// A mention typed over the blank is looked for by itself, not with the
     /// rest of the prompt; the selected blank opens no list.
     func testAMentionInTheBlankIsReadUpToTheCaret() throws {
