@@ -139,7 +139,11 @@ struct LineLook: Equatable, Sendable {
     var layout: ThreadsLayout = .recents
     var split = false
     var today: Date = .distantPast
+    /// On a ticked row: its menu is for every ticked chat.
+    var pickMenu: ThreadPickMenu?
 }
+
+struct ThreadPickMenu: Equatable, Sendable { let allFavorited, canArchive: Bool }
 
 // MARK: Views
 

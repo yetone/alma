@@ -43,9 +43,11 @@ struct ThreadsView: View {
     @State private var listHold = ListHold()
     /// Select mode: the chats picked, nil when it is off (ThreadPickBar).
     @State private var picking: Set<String>?
+    @State private var pickMemo = ObservedMemo<Set<String>, ThreadPickMenu>()
     @AppStorage(MacScope.active("threads.later")) private var laterRaw = ""
     @State private var snoozing: ChatThread?
     @State private var toast: UndoNote?
+    @State private var nextToast: UndoNote?
     /// ⌘K's panel is up.
     @State private var palette = false
     /// Bumped by ⌘F: the search field takes the keyboard.
@@ -1756,7 +1758,7 @@ struct ThreadsView: View {
         }
         .overlay(alignment: .bottom) {
             if let picked = picking, toast == nil {
-                ThreadPickBar(count: picked.count, allFavorited: pickedAllFavorited, favorite: favoritePicked, delete: deletePicked) {
+                ThreadPickBar(count: picked.count, allFavorited: pickedAllFavorited, canArchive: canArchivePicked, favorite: favoritePicked, archive: archivePicked, delete: deletePicked) {
                     Haptics.selection()
                     withAnimation(Motion.snappy) { picking = nil }
                 }
@@ -1777,7 +1779,13 @@ struct ThreadsView: View {
         .cut()
         .onAppear(perform: devPick)
         .task(id: toast?.id) {
-            guard toast != nil else { return }
+            guard toast != nil else {
+                if let next = nextToast {
+                    nextToast = nil
+                    withAnimation(Motion.snappy) { toast = next }
+                }
+                return
+            }
             try? await Task.sleep(for: .seconds(ProcessInfo.processInfo.environment["ALMA_DEV_TOAST_HOLD"] != nil ? 60 : 4))
             guard !Task.isCancelled else { return }
             toast?.commit?()
@@ -1787,6 +1795,7 @@ struct ThreadsView: View {
         .onDisappear {
             toast?.commit?()
             toast = nil
+            nextToast = nil
         }
         // The toggle steps out only while the list is on show, its place
         // taken by the gear menu's Hide Sidebar. Hidden, the list's menu
@@ -2220,7 +2229,7 @@ struct ThreadsView: View {
         let look = LineLook(picked: picked, picking: chat.flatMap { c in picking.map { $0.contains(c.thread.id) } },
                             later: chat.map { later[$0.thread.id] != nil } ?? false,
                             kidsFolded: chat.map { $0.kids > 0 && leadFolded($0.thread.id) } ?? false,
-                            layout: layout, split: split, today: today)
+                            layout: layout, split: split, today: today, pickMenu: chat.flatMap { pickMenu($0.thread.id) })
         // Every closure below keeps what it names, and naming this page keeps
         // a copy of all of it: once a row, not once a button (postmortem/523).
         let page = Kept(self)
@@ -2309,7 +2318,16 @@ struct ThreadsView: View {
                 }
             }
         }
-        .contextMenu { chatMenu(t, c, look, page) }
+        .contextMenu {
+            if let m = look.pickMenu { pickedItems(m, page) } else { chatMenu(t, c, look, page) }
+        }
+    }
+
+    @ViewBuilder
+    private func pickedItems(_ m: ThreadPickMenu, _ page: Kept<ThreadsView>) -> some View {
+        Button { page.it.favoritePicked() } label: { Label(m.allFavorited ? "Unfavorite" : "Favorite", systemImage: m.allFavorited ? "star.slash" : "star") }
+        Button { page.it.archivePicked() } label: { Label("Archive", systemImage: "archivebox") }.disabled(!m.canArchive)
+        Button(role: .destructive) { page.it.deletePicked() } label: { Label("Delete", systemImage: "trash") }
     }
 
     @ViewBuilder
@@ -2408,6 +2426,8 @@ struct ThreadsView: View {
         toast = note
     }
 
+    private func showAfter(_ note: UndoNote) { if toast?.commit == nil { show(note) } else { nextToast = note } }
+
     /// In select mode a row is a check, not a way in.
     @ViewBuilder
     private func pickOrLink<L: View>(_ id: String, _ on: Bool?, _ page: Kept<ThreadsView>, @ViewBuilder label: () -> L) -> some View {
@@ -2448,13 +2468,18 @@ struct ThreadsView: View {
         return app.threads.filter { picked.contains($0.id) }
     }
 
+    private func pickMenu(_ id: String) -> ThreadPickMenu? {
+        guard let picked = picking, picked.contains(id) else { return nil }
+        return pickMemo(picked) { ThreadPickMenu(allFavorited: pickedAllFavorited, canArchive: canArchivePicked) }
+    }
+
     private var pickedAllFavorited: Bool {
         let ts = pickedThreads
         return !ts.isEmpty && ts.allSatisfy { app.isFavorited($0) }
     }
 
     /// Favorites every picked chat, or unfavorites them when all already are.
-    private func favoritePicked() {
+    fileprivate func favoritePicked() {
         let ts = pickedThreads
         guard !ts.isEmpty else { return }
         let target = !pickedAllFavorited
@@ -2465,8 +2490,23 @@ struct ThreadsView: View {
         }
     }
 
+    private var canArchivePicked: Bool { app.status.isOnline && pickedThreads.contains { app.canArchive($0) } }
+
+    fileprivate func archivePicked() {
+        guard let ids = picking, canArchivePicked else { return }
+        Haptics.selection()
+        withAnimation(Motion.snappy) { picking = nil }
+        Task {
+            let done = await app.archiveThreads(ids)
+            guard !done.undo.isEmpty else { return }
+            showAfter(UndoNote(text: done.count == 1 ? String(localized: "Chat archived") : String(localized: "\(done.count) chats archived")) {
+                Task { for id in done.undo { await app.unarchiveThread(id) } }
+            })
+        }
+    }
+
     /// The picked chats off the list at once, as one Undo.
-    private func deletePicked() {
+    fileprivate func deletePicked() {
         guard let ids = picking, !ids.isEmpty else { return }
         Haptics.impact(.medium)
         withAnimation(Motion.snappy) {
