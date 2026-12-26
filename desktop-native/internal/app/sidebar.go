@@ -337,6 +337,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		if !collapsed {
 			sbScrollFades(c, p, &mo.simpleScroll, sbSimpleFadeH, 1, sbSimpleFadeDur)
 		}
+		a.sbFlushFreshGone(c)
 	})
 }
 

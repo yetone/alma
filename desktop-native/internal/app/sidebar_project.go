@@ -698,6 +698,9 @@ func (a *App) sbProjBuild() {
 	updated := make([]int64, len(a.threads)+len(s.mo.ghosts))
 	for _, ti := range src {
 		t := a.sbThread(ti)
+		if t == nil {
+			continue
+		}
 		updated[ti] = sbParseTime(t.UpdatedAt).UnixMilli()
 		wsIDPtr := t.WorkspaceID
 		if len(inSrc) > 0 {
@@ -1140,7 +1143,8 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 				g.end(list)
 				sbScrollFades(c, p, &s.mo.projScroll, sbProjFadeH, 0.8, sbProjFadeDur)
 				a.sbmoProjSticky(c, p) // the pinned project header
-				a.w3TreeStatus(c, p)   // w3_tree.go: the Explorer status bar
+				a.sbFlushFreshGone(c)
+				a.w3TreeStatus(c, p) // w3_tree.go: the Explorer status bar
 			})
 			// px-2.5 py-2.5 border-t, with the 1.625 more at the top: the ···
 			// button sits where Simple's and GTD's p-2 footers put it, so the
@@ -1737,7 +1741,11 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 	unread, failed, working := false, false, false
 	if closed {
 		for _, ti := range g.threads {
-			id := a.sbThread(ti).ID
+			t := a.sbThread(ti)
+			if t == nil {
+				continue
+			}
+			id := t.ID
 			if id == a.current && !a.selectMode {
 				// The open chat stays visible under its shut project and draws
 				// its own working / unread mark there; counting it again on the

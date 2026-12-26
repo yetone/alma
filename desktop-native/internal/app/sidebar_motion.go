@@ -106,6 +106,7 @@ func (a *App) sbMotionTick(c *ui.Context) {
 			a.sbDeleteRowNow(id)
 		}
 	}
+	a.sbFlushFreshGone(c)
 	var wake time.Duration
 	soon := func(d time.Duration) {
 		if d > 0 && (wake == 0 || d < wake) {

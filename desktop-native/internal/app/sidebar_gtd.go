@@ -497,6 +497,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 			s.glideIn = nil
 			g.end(list)
 			a.sbGtdSticky(c, p)
+			a.sbFlushFreshGone(c)
 		})
 		if area.RightClicked() && s.menu == menuBefore && s.gtdMenu == gtdBefore {
 			b := area.Bounds()
