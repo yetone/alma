@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -365,5 +367,95 @@ func TestThreadLoadEmptyShellSurfacesErrorAndRetry(t *testing.T) {
 	ts.err = "transient error"
 	if a.chatShowsLoadState(ts) {
 		t.Fatal("thread with loaded messages must not be replaced by load error UI")
+	}
+}
+
+// A failed DELETE must lift the optimistic tombstone so the authoritative
+// fetch restores the row: both when the failure arrives before the 750ms
+// smoke finishes (so the smoke timer must not drop it a second later) and
+// when the failure arrives after the smoke already dropped it.
+func TestDeleteFailureRestoresMessage(t *testing.T) {
+	for _, slow := range []bool{false, true} {
+		name := "before-smoke-finishes"
+		if slow {
+			name = "after-smoke-finished"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+			gate := make(chan struct{})
+			var gateOnce sync.Once
+			openGate := func() { gateOnce.Do(func() { close(gate) }) }
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("content-type", "application/json")
+				switch {
+				case r.Method == http.MethodDelete && r.URL.Path == "/api/messages/m1":
+					if slow {
+						<-gate
+					}
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte(`{"error":"delete refused"}`))
+				case r.Method == http.MethodGet && r.URL.Path == "/api/threads/T":
+					_ = json.NewEncoder(w).Encode(api.ThreadWithMessages{
+						Thread: api.Thread{ID: "T", Title: "t"},
+						Messages: []api.Message{
+							{ID: "m1", ThreadID: "T", Message: api.UIMessage{ID: "m1", Role: "user", Parts: []api.Part{{Type: "text", Text: "keep me"}}}},
+							{ID: "m2", ThreadID: "T", Message: api.UIMessage{ID: "m2", Role: "assistant", Parts: []api.Part{{Type: "text", Text: "reply"}}}},
+						},
+					})
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			defer openGate()
+
+			a, posted := watchApp(t, srv)
+			ts := a.state("T")
+			a.openThread("T")
+			drain(posted, 2*time.Second, func() bool { return ts.data != nil && len(ts.data.Messages) == 2 })
+			if ts.data == nil || len(ts.data.Messages) != 2 {
+				t.Fatalf("initial load: %+v", ts.data)
+			}
+
+			a.deleteMessage("T", "m1")
+			if !ts.ledger.IsTombstoned("m1") || !a.mpSmoking("m1") {
+				t.Fatal("optimistic delete did not start tombstone and smoke")
+			}
+
+			hasM1 := func() bool {
+				if ts.data == nil {
+					return false
+				}
+				for _, m := range ts.data.Messages {
+					if m.ID == "m1" {
+						return true
+					}
+				}
+				return false
+			}
+
+			if slow {
+				// Let the 750ms smoke timer fire and drop m1 while DELETE is still pending.
+				drain(posted, 850*time.Millisecond, nil)
+				openGate()
+				if hasM1() || !ts.ledger.IsTombstoned("m1") {
+					t.Fatalf("expected m1 dropped and still tombstoned before slow DELETE failed: present=%v tombstoned=%v", hasM1(), ts.ledger.IsTombstoned("m1"))
+				}
+			}
+
+			drain(posted, 2*time.Second, func() bool { return hasM1() && !ts.ledger.IsTombstoned("m1") })
+			if !hasM1() || ts.ledger.IsTombstoned("m1") {
+				t.Fatalf("failed DELETE did not restore m1: present=%v tombstoned=%v", hasM1(), ts.ledger.IsTombstoned("m1"))
+			}
+			if a.mpSmoking("m1") {
+				t.Fatal("failed DELETE left m1 smoking")
+			}
+
+			// Past the old smoke deadline, the cancelled smoke must not drop m1 again.
+			drain(posted, 900*time.Millisecond, nil)
+			if !hasM1() || ts.ledger.IsTombstoned("m1") {
+				t.Fatalf("m1 vanished again after smoke window: present=%v tombstoned=%v", hasM1(), ts.ledger.IsTombstoned("m1"))
+			}
+		})
 	}
 }
