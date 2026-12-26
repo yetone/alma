@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -145,11 +146,147 @@ func (m *Model) noteSessionOpened(sessionID string, mcpServers []any, sent strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.sessionMCP = mcpServers
+	if m.sessionID != sessionID {
+		m.sessionConfig = nil
+	}
 	if sent != "" {
 		m.appliedSystem = appliedSystem{session: sessionID, text: sent, at: sysNow()}
 	} else if m.appliedSystem.session != sessionID {
 		m.appliedSystem = appliedSystem{}
 	}
+}
+
+func isCodexPromptAgent(name string) bool {
+	switch name {
+	case "@agentclientprotocol/codex-acp", "@zed-industries/codex-acp", "codex-acp":
+		return true
+	}
+	return false
+}
+
+// rememberSessionConfig keeps explicit UI choices when an unused warm session
+// must be replaced. Only successful writes to the current session count.
+func (m *Model) rememberSessionConfig(params *jsjson.Object) {
+	if params == nil || params.GetString("configId") == "" {
+		return
+	}
+	value, ok := params.Get("value")
+	if !ok {
+		return
+	}
+	option := jsjson.Obj("configId", params.GetString("configId"), "value", value)
+	if _, boolean := value.(bool); boolean {
+		option.Set("type", "boolean")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if params.GetString("sessionId") != m.sessionID {
+		return
+	}
+	m.sessionConfig = setSessionOption(m.sessionConfig, option)
+}
+
+func setSessionOption(options []any, option *jsjson.Object) []any {
+	for i, v := range options {
+		if o, _ := v.(*jsjson.Object); o.GetString("configId") == option.GetString("configId") {
+			options[i] = option
+			return options
+		}
+	}
+	return append(options, option)
+}
+
+// Codex's deprecated models block uses e.g. "model[high]", while its
+// model config option (and Alma's picker) uses "model". Prefer that option
+// so restoring a base id does not call legacy set_model with an invalid id.
+func sessionConfigModelID(resp *jsjson.Object) string {
+	options, _ := mustGet(resp, "configOptions").([]any)
+	for _, v := range options {
+		o, _ := v.(*jsjson.Object)
+		if o.GetString("category") == "model" || o.GetString("id") == "model" {
+			if value := o.GetString("currentValue"); value != "" {
+				return value
+			}
+		}
+	}
+	models, _ := mustGet(resp, "models").(*jsjson.Object)
+	return models.GetString("currentModelId")
+}
+
+// replaceUnpromptedCodexSession runs under setupMu, before any prompt is sent.
+// Codex's UI warmup session has no persisted rollout yet: resume cannot add its
+// first developer instructions. Create it with the prompt instead (GitHub #308).
+// Never replace loaded/resumed sessions or any session that has had a prompt.
+func (m *Model) replaceUnpromptedCodexSession(ctx context.Context, conn *ClientSideConnection, mcpServers []any) (bool, error) {
+	m.mu.Lock()
+	id, text, applied := m.sessionID, m.pendingSystem, m.appliedSystem
+	oldResponse, oldMCP := m.sessionResponse, m.sessionMCP
+	replace := m.codexAgent && m.sysChannel == SystemPromptACP && id != "" && m.isFresh && text != "" && (applied.session != id || applied.text != text)
+	modelID, modeID, canClose := m.currentModelID, m.currentModeID, m.canClose
+	options := append([]any(nil), m.sessionConfig...)
+	m.mu.Unlock()
+	if !replace {
+		return false, nil
+	}
+	params, sent := m.sessionParams(mcpServers)
+	if len(options) > 0 {
+		initial, _ := mustGet(params, "configOptions").([]any)
+		initial = append([]any(nil), initial...)
+		for _, v := range options {
+			option, _ := v.(*jsjson.Object)
+			initial = setSessionOption(initial, option)
+		}
+		params.Set("configOptions", initial)
+	}
+	resp, err := conn.NewSession(ctx, params)
+	if err != nil {
+		return false, fmt.Errorf("create Codex session with system prompt: %w", err)
+	}
+	newID := resp.GetString("sessionId")
+	if newID == "" || newID == id {
+		return false, fmt.Errorf("Codex did not create a new session for the system prompt")
+	}
+	committed := false
+	defer func() {
+		closeID := id
+		if !committed {
+			// The old session is still unused and open. Keep its choices so a
+			// failed model/mode restore cannot weaken the next retry's mode.
+			m.mu.Lock()
+			m.sessionID, m.sessionResponse = id, oldResponse
+			m.currentModelID, m.currentModeID = modelID, modeID
+			m.appliedSystem, m.sessionMCP, m.sessionConfig = applied, oldMCP, options
+			m.mu.Unlock()
+			closeID = newID
+		}
+		if canClose {
+			closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			if _, err := conn.Connection().SendRequest(closeCtx, MethodSessionClose, jsjson.Obj("sessionId", closeID)); err != nil {
+				logf("[ACP] Could not close unused Codex session: %v", err)
+			}
+		}
+	}()
+	m.noteSessionOpened(newID, mcpServers, sent)
+	modes, _ := mustGet(resp, "modes").(*jsjson.Object)
+	m.mu.Lock()
+	m.sessionID, m.sessionResponse, m.resumed = newID, resp, false
+	m.currentModelID, m.currentModeID = sessionConfigModelID(resp), modes.GetString("currentModeId")
+	m.mu.Unlock()
+	if modelID != "" && modelID != m.CurrentModelID() {
+		if err := m.SetModel(ctx, modelID); err != nil {
+			return true, err
+		}
+	}
+	if modeID != "" && modeID != m.CurrentModeID() {
+		if err := m.SetMode(ctx, modeID); err != nil {
+			return true, err
+		}
+	}
+	m.applySessionDelay()
+	m.runAfterStartSession(ctx)
+	committed = true
+	return true, nil
 }
 
 type appliedSystem struct {

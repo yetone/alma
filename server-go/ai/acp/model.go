@@ -139,10 +139,13 @@ type Model struct {
 	resumed         bool                // ResumeSessionID was picked up
 	canLoad         bool                // agentCapabilities.loadSession
 	canResume       bool                // agentCapabilities.sessionCapabilities.resume
+	canClose        bool                // agentCapabilities.sessionCapabilities.close
+	codexAgent      bool                // Codex cannot update an unused session through resume
 	sysChannel      SystemPromptChannel // how the agent takes the system prompt ("" none)
 	pendingSystem   string              // the call's system prompt, for the session's _meta
 	appliedSystem   appliedSystem       // the system prompt the session holds
 	sessionMCP      []any               // the session's mcpServers, named again by a resume
+	sessionConfig   []any               // successful session/set_config_option overrides, in order
 	loading         bool                // a session/load is replaying the conversation
 	toolProxy       *ToolProxyHost
 	emitter         emitter
@@ -536,6 +539,7 @@ func (m *Model) connectClient(ctx context.Context) error {
 	}
 	client := m.newClient()
 	conn := NewClientSideConnection(client, proc.Stdout, proc.Stdin)
+	conn.onConfigOption = m.rememberSessionConfig
 	m.mu.Lock()
 	m.proc, m.client, m.conn = proc, client, conn
 	m.mu.Unlock()
@@ -563,8 +567,11 @@ func (m *Model) connectClient(ctx context.Context) error {
 	canLoad, _ := mustGet(caps, "loadSession").(bool)
 	sc, _ := mustGet(caps, "sessionCapabilities").(*jsjson.Object)
 	_, canResume := mustGet(sc, "resume").(*jsjson.Object)
+	_, canClose := mustGet(sc, "close").(*jsjson.Object)
+	info, _ := mustGet(initResult, "agentInfo").(*jsjson.Object)
 	m.mu.Lock()
-	m.canLoad, m.canResume = canLoad, canResume
+	m.canLoad, m.canResume, m.canClose = canLoad, canResume, canClose
+	m.codexAgent = isCodexPromptAgent(info.GetString("name"))
 	m.sysChannel = ""
 	if m.settings.SystemPromptAppend {
 		m.sysChannel = AgentSystemPromptChannel(initResult)
@@ -712,6 +719,9 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 			return err
 		}
 		mcpServers = append(mcpServers, cfg)
+	}
+	if replaced, err := m.replaceUnpromptedCodexSession(ctx, conn, mcpServers); replaced || err != nil {
+		return err
 	}
 	if sessionID != "" && toolsAdded {
 		// A resumed session (slash commands opened it without tools) is
@@ -978,6 +988,7 @@ func (m *Model) ForceCleanup() {
 	m.conn, m.client = nil, nil
 	m.sessionID, m.sessionResponse = "", nil
 	m.sysChannel, m.appliedSystem, m.sessionMCP = "", appliedSystem{}, nil
+	m.sessionConfig = nil
 	m.pendingNotices, m.deliveredNotices = nil, nil
 	m.mu.Unlock()
 	if proxy != nil {
