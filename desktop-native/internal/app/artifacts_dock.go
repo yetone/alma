@@ -326,6 +326,10 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 						a.artHdUnavailable(c, p, s.hdErr) // hd_art.go
 						return
 					}
+					if a.artNoWorkspace(s) {
+						a.artNoWorkspaceView(c, p)
+						return
+					}
 					a.artPreparing(c, p)
 					return
 				}
@@ -353,6 +357,32 @@ func (a *App) artPreparing(c *ui.Context, p *theme.Palette) {
 		ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
 		ui.Text(c, i18n.T("artifactsUi.preparingWorkspace", "Preparing workspace...")).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+	})
+}
+
+// artNoWorkspace reports whether the dock's bind finished and the chat has
+// no workspace at all, as opposed to one still being fetched or prepared.
+func (a *App) artNoWorkspace(s *artState) bool {
+	return !s.hd && s.wsID == "" && s.threadID == a.artOwner()
+}
+
+// artNoWorkspaceView is the dock's empty state for a chat with no
+// workspace: it says so and offers the composer's Select Directory flow
+// (cmpWsPickDirectory) to bind one.
+func (a *App) artNoWorkspaceView(c *ui.Context, p *theme.Palette) {
+	w := a.cmpWs()
+	ui.Column(c.Key("art-no-workspace")).Grow(1).FillWidth().Shrink(1).MinHeight(0).MinWidth(0).
+		AlignItems(ui.Center).Justify(ui.Center).Padding(24).Gap(6).Children(func() {
+		ui.Icon(c, artIFolderTree).Size(24, 24).TextColor(p.MutedForeground.Alpha(0.8)).Margin(0, 0, 4, 0)
+		ui.Text(c, i18n.T("artifactsUi.noWorkspaceTitle", "No workspace yet")).
+			FontSize(14).LineHeight(1.35).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Center)
+		ui.Text(c, i18n.T("artifactsUi.noWorkspaceDetail", "This chat isn't connected to a folder. Choose one to browse files, see changes, and use the terminal.")).
+			FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).TextAlign(ui.Center).MaxWidth(260)
+		if mgBtn(c.Key("art-no-workspace-pick"), p, btnOpt{V: btnOutlineSm, Icon: luFolder,
+			Label: i18n.T("artifactsUi.noWorkspaceAction", "Choose Folder…"), Disabled: w.picking}).
+			Margin(4, 0, 0, 0).Clicked() && !w.picking {
+			a.cmpWsPickDirectory(a.artOwner())
+		}
 	})
 }
 
