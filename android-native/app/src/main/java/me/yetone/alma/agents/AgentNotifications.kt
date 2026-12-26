@@ -28,6 +28,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -244,7 +245,8 @@ object AgentNotifications {
         } else if (actions == "done") {
             // A text reply has to be filled in by the system: mutable.
             val input = RemoteInput.Builder(REPLY_KEY).setLabel("Message").build()
-            val pi = PendingIntent.getBroadcast(context, nid + 3, action(ACTION_REPLY, 3), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val pi = PendingIntent.getBroadcast(context, nid + 3, action(ACTION_REPLY, 3), PendingIntent.FLAG_UPDATE_CURRENT or mutable)
             b.addAction(NotificationCompat.Action.Builder(0, "Reply", pi).addRemoteInput(input).setAllowGeneratedReplies(false).build())
         }
         // With the app open, a pane that finished is already on the agents
