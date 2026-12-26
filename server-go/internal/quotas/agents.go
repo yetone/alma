@@ -42,6 +42,23 @@ func num(o *jsonx.Object, k string) (float64, bool) {
 	return 0, false
 }
 
+func boolVal(o *jsonx.Object, k string) bool {
+	if o == nil {
+		return false
+	}
+	switch v := o.Val(k).(type) {
+	case bool:
+		return v
+	case float64:
+		return v != 0
+	case int64:
+		return v != 0
+	case int:
+		return v != 0
+	}
+	return false
+}
+
 func modTime(path string) time.Time {
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -339,12 +356,28 @@ func newest(dir string) (at time.Time) {
 // and asks the vendor.
 func Agy(home func() string, usage func(ctx context.Context) ([]acproutes.Window, error)) Source {
 	dir := func() string { return filepath.Join(home(), ".gemini", "antigravity-cli") }
+	signedIn := func() bool {
+		d := dir()
+		if !modTime(filepath.Join(d, "antigravity-oauth-token")).IsZero() {
+			return true
+		}
+		// agy 1.6.4 keeps onboarding state here instead of the legacy token file.
+		data, err := os.ReadFile(filepath.Join(d, "cache", "onboarding.json"))
+		if err != nil {
+			return false
+		}
+		v, err := jsonx.Parse(data)
+		if err != nil {
+			return false
+		}
+		return boolVal(obj(v), "onboardingComplete")
+	}
 	return Source{
 		Name: "agy", Every: agyEvery,
 		Due: func(last time.Time) bool { return newest(filepath.Join(dir(), "conversations")).After(last) },
 		Read: func(ctx context.Context, _ bool) ([]Account, bool) {
-			// Signed out, agy would ask for a login nobody wanted.
-			if modTime(filepath.Join(dir(), "antigravity-oauth-token")).IsZero() {
+			// signed out (no legacy token or completed onboarding), agy would ask for a login nobody wanted.
+			if !signedIn() {
 				return nil, true
 			}
 			rows, err := usage(ctx)
