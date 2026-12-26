@@ -853,7 +853,9 @@ func (a *App) hdtScreenControls(c *ui.Context, p *theme.Palette, s *hdtState, sh
 		if hdtGhost(c, hdtIconMinus, 19.5, 9.75, 999, p.Foreground, p.Foreground, p.Muted, i18n.T("herdr.screen.smaller", "Smaller text"), fit).Clicked() {
 			a.hdtSetSize(shownSize - 1)
 		}
-		ui.Text(c, itoa(int(math.Round(float64(shownSize))))+" pt").Width(29.25).TextAlign(ui.Center).FontSize(11).LineHeight(16.0 / 11).
+		// The size as Settings → Terminal gives it, in pixels, on one line: in a
+		// wider face "16 pt" broke between its number and its unit.
+		ui.Text(c, itoa(int(math.Round(float64(shownSize))))+"px").MinWidth(29.25).Shrink(0).NoWrap().TextAlign(ui.Center).FontSize(11).LineHeight(16.0 / 11).
 			FontFeatures("tnum").TextColor(p.MutedForeground)
 		if hdtGhost(c, hdtIconPlus, 19.5, 9.75, 999, p.Foreground, p.Foreground, p.Muted, i18n.T("herdr.screen.larger", "Larger text"), fit).Clicked() {
 			a.hdtSetSize(shownSize + 1)
