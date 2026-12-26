@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/activityrec"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
@@ -87,6 +88,11 @@ func activityDefaults() map[string]any {
 		"captureFormat":            "jpg",
 		"jpegQuality":              float64(55),
 		"ocrEveryN":                float64(3),
+		"remoteUpload": map[string]any{
+			"lan":     string(activityrec.ModeTextAndImages),
+			"tailnet": string(activityrec.ModeTextOnly),
+			"relay":   string(activityrec.ModeTextOnly),
+		},
 	}
 }
 
@@ -158,6 +164,12 @@ func (a *App) activityUpdate(partial map[string]any) {
 		merged[k] = v
 	}
 	a.sw.set("activityRecorder", merged)
+	guiActivityUpdateConfig(merged)
+	if a.rcRoot().gd1IsClientOnly() {
+		go func(m map[string]any) {
+			_, _ = gd1MergeDirect(map[string]any{"activityRecorder": m})
+		}(merged)
+	}
 	if client := a.client; client != nil {
 		go func() {
 			if err := client.ActivityRecorderUpdateConfig(a.ctx, partial); err != nil {
@@ -287,17 +299,21 @@ func (a *App) activityToggle(st *activityState, next bool) {
 	st.toggling = true
 	st.toggleErr = ""
 	a.activityUpdate(map[string]any{"enabled": next})
+	guiActivitySetEnabled(next)
 	client := a.client
 	if client == nil {
 		st.toggling = false
 		return
 	}
+	clientOnly := a.rcRoot().gd1IsClientOnly()
 	go func() {
 		var err error
-		if next {
-			err = client.ActivityRecorderStart(a.ctx)
-		} else {
-			err = client.ActivityRecorderStop(a.ctx)
+		if !clientOnly {
+			if next {
+				err = client.ActivityRecorderStart(a.ctx)
+			} else {
+				err = client.ActivityRecorderStop(a.ctx)
+			}
 		}
 		var s *api.ActivityStatus
 		var pm *api.ActivityPermissions
@@ -585,17 +601,62 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 			})
 		})
 
-		// OCR + input monitor: the Swift Vision OCR and input monitor are
-		// macOS-only, and the redaction rules apply to OCR text, so the
-		// card has nothing to set elsewhere (activityRecorderService).
-		if runtime.GOOS == "darwin" {
+		// Remote upload policy (per-route: LAN direct / Tailscale / Relay).
+		sCard(c, p, func() {
+			activityH4(c, fg, siActivity17Zap, T("settings.activityRecorder.remoteUploadSection", "Remote Upload Policy"))
+			if gst := guiActivityStatus(); gst != nil {
+				info := fmt.Sprintf("Device: %s · Route: %s · Mode: %s · Spool: %d", gst.DeviceID, gst.Route, gst.UploadMode, gst.SpoolPending)
+				ui.Text(c, info).FontSize(11).LineHeight(15.0 / 11.0).TextColor(muted)
+			}
+			ru, _ := cfg["remoteUpload"].(map[string]any)
+			pol := activityrec.ParseConfig(cfg).UploadPolicy
+			modeOpts := []selOpt{
+				{value: string(activityrec.ModeTextAndImages), label: T("settings.activityRecorder.modeTextAndImages", "OCR 文字 + 图片")},
+				{value: string(activityrec.ModeTextOnly), label: T("settings.activityRecorder.modeTextOnly", "仅 OCR 文字")},
+				{value: string(activityrec.ModePause), label: T("settings.activityRecorder.modePause", "暂不上传")},
+			}
+			setRouteMode := func(key, val string) {
+				next := map[string]any{
+					"lan":     string(pol.Lan),
+					"tailnet": string(pol.Tailnet),
+					"relay":   string(pol.Relay),
+				}
+				for k, v := range ru {
+					next[k] = v
+				}
+				next[key] = val
+				a.activityUpdate(map[string]any{"remoteUpload": next})
+			}
+			ui.Column(c).Gap(sgFieldY).Children(func() {
+				for _, row := range []struct {
+					key, label, cur string
+				}{
+					{"lan", T("settings.activityRecorder.routeLan", "局域网直连"), string(pol.Lan)},
+					{"tailnet", T("settings.activityRecorder.routeTailnet", "Tailscale"), string(pol.Tailnet)},
+					{"relay", T("settings.activityRecorder.routeRelay", "中继 Relay"), string(pol.Relay)},
+				} {
+					r := row
+					ui.Row(c.Key("ru-"+r.key)).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(12).Children(func() {
+						ui.Text(c, r.label).FontSize(13).TextColor(fg)
+						if v, ok := a.sw.sSelect(c, p, "act-ru-"+r.key, r.cur, modeOpts); ok {
+							setRouteMode(r.key, v)
+						}
+					})
+				}
+			})
+		})
+
+		// OCR + input monitor: macOS (Apple Vision + input monitor) and Windows (WinRT OCR).
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 			sCard(c, p, func() {
 				activityH4(c, fg, siActivity17FileText, T("settings.activityRecorder.ocrInputSection", "OCR & Input"))
 				if v, ok := activitySwitchRow(c.Key("ocr"), p, T("settings.activityRecorder.runOcrLabel", ""), T("settings.activityRecorder.runOcrHint", ""), activityBool(cfg, "enableOcr", true), !enabled); ok {
 					a.activityUpdate(map[string]any{"enableOcr": v})
 				}
-				if v, ok := activitySwitchRow(c.Key("input"), p, T("settings.activityRecorder.inputMonitorLabel", ""), T("settings.activityRecorder.inputMonitorHint", ""), activityBool(cfg, "enableInputMonitor", true), !enabled); ok {
-					a.activityUpdate(map[string]any{"enableInputMonitor": v})
+				if runtime.GOOS == "darwin" {
+					if v, ok := activitySwitchRow(c.Key("input"), p, T("settings.activityRecorder.inputMonitorLabel", ""), T("settings.activityRecorder.inputMonitorHint", ""), activityBool(cfg, "enableInputMonitor", true), !enabled); ok {
+						a.activityUpdate(map[string]any{"enableInputMonitor": v})
+					}
 				}
 				grid := ui.Row(c.Key("ocr-grid")).Gap(sgFieldX).AlignItems(ui.Start)
 				col := (grid.LayoutBounds().W - 2*sgFieldX) / 3

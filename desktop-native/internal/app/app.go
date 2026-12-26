@@ -349,6 +349,7 @@ func (a *App) Close() {
 		return
 	}
 	a.updRestoreClose()
+	guiActivityClose()
 	a.asClose() // Appshots: disarm the daemon's tap (as_service.go)
 	a.z5LayoutResetDrop()
 	if a.socket != nil {
@@ -477,6 +478,7 @@ func (a *App) Connect(base string) {
 	a.hdsConnect(base)   // herdr: computers, alerts, badge (hds_state.go)
 	a.k2UpdateHostStart(client)
 	a.fa6CaptureHostStart(client)
+	a.guiActivityBind(base, "", nil)
 	a.w4TtsToastsStart(client) // TTS download toasts (w4_tts.go)
 }
 
@@ -636,6 +638,9 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		if json.Unmarshal(raw, &v) == nil {
 			tree[k] = v
 		}
+	}
+	if actCfg, ok := tree["activityRecorder"].(map[string]any); ok {
+		guiActivityUpdateConfig(actCfg)
 	}
 	fxNetSetProxy(s["network"])  // the herdr relay's proxy (fx_relayproxy.go)
 	fxNetSetRoutes(s["network"]) // remote computers' roads (fx_remoteroutes.go)

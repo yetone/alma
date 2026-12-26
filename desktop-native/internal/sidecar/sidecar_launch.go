@@ -135,6 +135,7 @@ func resolveBundle(dir string) *Launch {
 			// bundled one, which the native modules match.
 			"PATH=" + filepath.Dir(node) + string(os.PathListSeparator) + os.Getenv("PATH"),
 			"ALMA_NATIVE_BUNDLE=1",
+			"ALMA_GUI_ACTIVITY_RECORDER=1",
 			// getAppPath() of the headless server: where it looks for
 			// caltool/CalTool.app (calendarDateSources.ts) and dev fallbacks.
 			"ALMA_APP_PATH=" + dir,

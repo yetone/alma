@@ -74,6 +74,9 @@ func (s *Server) activityState(ctx context.Context, ensure bool) (nodebridge.Act
 		ensure = true
 	}
 	if !ensure && s.idleFor("ACTIVITY") {
+		if (s.Activity != nil && len(s.Activity.RemoteDevices()) > 0) || s.recorderAnalyzer() != nil {
+			return nodebridge.ActivityState{Store: true}, nil
+		}
 		return nodebridge.ActivityState{}, nil
 	}
 	if ensure {

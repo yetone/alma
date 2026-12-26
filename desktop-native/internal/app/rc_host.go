@@ -455,6 +455,9 @@ func (a *App) rcConnect(base string) {
 	a.socket = sock
 	go sock.Run(a.ctx)
 	rcSyncSocketsStart(a, client)
+	if a.rcRoot().gd1IsClientOnly() {
+		a.guiActivityBind(base, a.rc.host, nil)
+	}
 }
 
 // rcSyncSocketsStart opens the host's /ws/providers and /ws/settings for a
@@ -504,11 +507,22 @@ func (a *App) rcLoadChatSettings(c *api.Client) {
 		SelectionActions   []any  `json:"selectionActions"`
 	}
 	var fav []string
-	var hostUI, hostGeneral map[string]any
+	var hostUI, hostGeneral, hostAct map[string]any
 	_ = json.Unmarshal(s["chat"], &chat)
 	_ = json.Unmarshal(s["favoriteModels"], &fav)
 	_ = json.Unmarshal(s["ui"], &hostUI)
 	_ = json.Unmarshal(s["general"], &hostGeneral)
+	_ = json.Unmarshal(s["activityRecorder"], &hostAct)
+	if a.rcRoot().gd1IsClientOnly() && hostAct != nil {
+		if _, has := hostAct["remoteUpload"]; !has {
+			if local := guiActivityReadLocalSettings(); local != nil {
+				if ru, ok := local["remoteUpload"]; ok {
+					hostAct["remoteUpload"] = ru
+				}
+			}
+		}
+		guiActivityUpdateConfig(hostAct)
+	}
 	a.update(func() {
 		use := hdsUseOf(hostGeneral["almaEnabled"], hostGeneral["herdrEnabled"])
 		a.rc.hostUse = &use

@@ -598,7 +598,8 @@ func (m *migrator) createTables() {
                 analysis_attempts INTEGER NOT NULL DEFAULT 0,
                 analysis_retry_at INTEGER,
                 created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                device_id TEXT NOT NULL DEFAULT 'local'
             )
         `
 	createActivityEventsTable := `
@@ -735,6 +736,7 @@ func (m *migrator) createTables() {
 		`CREATE INDEX IF NOT EXISTS idx_activity_ocr_frames_embedding_null ON activity_ocr_frames(session_id) WHERE embedding IS NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_summaries_date ON activity_summaries(kind, date_key)`,
 		`CREATE INDEX IF NOT EXISTS idx_activity_sessions_project ON activity_sessions(project)`,
+		`CREATE INDEX IF NOT EXISTS idx_activity_sessions_device_id ON activity_sessions(device_id)`,
 	}
 	m.must(`
             CREATE TABLE IF NOT EXISTS secrets (
@@ -1189,6 +1191,9 @@ func (m *migrator) createTables() {
 	})
 	m.try(func() {
 		m.must(`ALTER TABLE activity_sessions ADD COLUMN analysis_retry_at INTEGER`)
+	})
+	m.try(func() {
+		m.must(`ALTER TABLE activity_sessions ADD COLUMN device_id TEXT NOT NULL DEFAULT 'local'`)
 	})
 	for _, index := range createBaseIndexes {
 		m.must(index)

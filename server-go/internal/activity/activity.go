@@ -29,6 +29,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -75,6 +76,15 @@ type Service struct {
 	// SemanticGo (G266) is the embedding model search/semantic runs in Go;
 	// nil (or a nil answer) while the search is Node's.
 	SemanticGo func() *SemanticRun
+	// IngestOutputDir returns the directory where server-side ingested snapshot
+	// JPEGs are stored (defaults to ~/.alma/activity-recorder).
+	IngestOutputDir func(ctx context.Context) string
+	// OnIngestActivity is called after a remote client ingests a session or
+	// snapshot so the server can lazily start AnalyzerLoop / Embedder even in
+	// headless mode.
+	OnIngestActivity func(ctx context.Context, sessionClosed bool)
+	ingestMu      sync.Mutex
+	ingestDevices map[string]DeviceHeartbeat
 }
 
 // Register adds the group's Go routes.
@@ -99,6 +109,11 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, p+"/permissions/open", Group, false, s.openPermissions)
 	r.Handle(http.MethodDelete, p+"/sessions/:id", Group, false, s.deleteSession)
 	r.Handle(http.MethodPost, p+"/sessions/retry-failed", Group, false, s.retryFailed) // G24
+	r.Handle(http.MethodPost, p+"/ingest/session", Group, true, s.ingestSession)
+	r.Handle(http.MethodPost, p+"/ingest/events", Group, true, s.ingestEvents)
+	r.Handle(http.MethodPost, p+"/ingest/snapshot", Group, false, s.ingestSnapshot)
+	r.Handle(http.MethodPost, p+"/ingest/heartbeat", Group, true, s.ingestHeartbeat)
+	r.Handle(http.MethodGet, p+"/ingest/policy", Group, false, s.ingestPolicy)
 	s.registerModel(r, p)
 }
 
@@ -201,8 +216,12 @@ func (s *Service) status(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	}
 	if st.Recorder == nil {
 		o := jsonx.NewObject()
-		o.Set("running", false)
+		devs := s.RemoteDevices()
+		o.Set("running", len(devs) > 0 && s.AnyRemoteRecording())
 		o.Set("config", nil)
+		if len(devs) > 0 {
+			o.Set("remoteDevices", devs)
+		}
 		httpx.JSON(w, r, http.StatusOK, o)
 		return nil
 	}
@@ -250,12 +269,19 @@ func (s *Service) fullStatus(st State) (*jsonx.Object, error) {
 	o := st.Recorder.Clone()
 	o.Set("totalBytes", tb)
 	o.Set("sessionCount", count[0].get("c"))
+	if devs := s.RemoteDevices(); len(devs) > 0 {
+		o.Set("remoteDevices", devs)
+	}
 	return o, nil
 }
 
 // listSessions is ActivityStore.listSessions; since/until are nil when
 // absent.
 func listSessions(db *sql.DB, limit, offset float64, since, until *float64, status string) ([]row, error) {
+	return listSessionsFiltered(db, limit, offset, since, until, status, "")
+}
+
+func listSessionsFiltered(db *sql.DB, limit, offset float64, since, until *float64, status, deviceID string) ([]row, error) {
 	var where []string
 	var args []any
 	if since != nil {
@@ -269,6 +295,10 @@ func listSessions(db *sql.DB, limit, offset float64, since, until *float64, stat
 	if status != "" {
 		where = append(where, "analysis_status = ?")
 		args = append(args, status)
+	}
+	if deviceID != "" {
+		where = append(where, "device_id = ?")
+		args = append(args, deviceID)
 	}
 	whereSQL := ""
 	if len(where) > 0 {
@@ -315,11 +345,12 @@ func (s *Service) sessions(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		return errDefer
 	}
 	status, _ := q.get("analysisStatus")
+	deviceID, _ := q.get("deviceId")
 	db, err := s.db()
 	if err != nil {
 		return err
 	}
-	rows, err := listSessions(db, limit, offset, since, until, status)
+	rows, err := listSessionsFiltered(db, limit, offset, since, until, status, deviceID)
 	if err != nil {
 		return err
 	}
