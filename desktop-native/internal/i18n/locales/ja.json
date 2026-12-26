@@ -1013,6 +1013,10 @@
         "description": "拡張思考をサポートするモデルの推論強度を調整します。",
         "fast": "Fast",
         "fastDesc": "約 1.5 倍速く、利用枠の消費も速くなります。サブエージェントにも適用。",
+        "speed": "速度",
+        "standard": "標準",
+        "ultrafast": "Ultrafast",
+        "ultrafastDesc": "最速。急ぎの作業向けです。",
         "effortDesc": {
             "off": "拡張思考を無効にする",
             "low": "最小限の推論で高速応答",
@@ -1494,6 +1498,9 @@
             "embeddingMissingDesc": "記憶は保存され、言葉で検索されます。埋め込みモデルかローカルモデルを選ぶと、意味でも検索できます。",
             "embeddingFailed": "記憶の埋め込みモデルが応答しませんでした",
             "embeddingFailedDesc": "今は言葉で記憶を検索しています。プロバイダーが提供するモデルかローカルモデルを選んでください。",
+            "extractFailed": "記憶を抽出できませんでした",
+            "extractStoodIn": "記憶のツールモデルが使えないため、{{model}} を使いました",
+            "extractFailedReason": "{{model}}：{{error}}",
             "setUp": "設定する",
             "localModels": "ローカルモデル",
             "downloadingModel": "モデルをダウンロード中…",
@@ -1675,6 +1682,10 @@
             "syncSidebarHost": "Alma と Herdr でコンピュータ切替を同期",
             "codingAgents": "コーディングエージェント",
             "installAgent": "インストール",
+            "updateAgent": "更新",
+            "updateAgents": "すべて更新",
+            "agentQueued": "待機中",
+            "agentUpdating": "更新中",
             "herdrEnabled": "Herdr を使う",
             "use": {
                 "title": "使用",
@@ -2160,7 +2171,7 @@
             "selfHostedToggle": "セルフホストのリレーを使う",
             "useOfficialRelay": "Alma のリレーに戻す",
             "useThisRelay": "このリレーを使う",
-            "selfHostedHint": "自分のリレー（Docker または Cloudflare Workers）を HTTPS 越しにデプロイし、そのアドレスを入力してください。ペアリング済みのスマホはこのデスクトップのリレーに従います。切り替え後は再ペアリングが必要です。リレーに登録キーを設定している場合は、下のトークン欄に貼り付けてください。",
+            "selfHostedHint": "自分のリレー（Docker または Cloudflare Workers）を HTTPS 越しにデプロイし、そのアドレスを入力してください。ペアリング済みのスマホはこのデスクトップのリレーに従います。切り替え後は再ペアリングが必要です。リレーに登録キーを設定している場合は、下に入力してください。",
             "selfHostedGuide": "デプロイガイド",
             "selfHostedTitle": "セルフホストリレー",
             "selfHostedCardDesc": "独自のリレーサーバーを構築して、低遅延・完全管理で運用できます。",
@@ -2250,8 +2261,16 @@
                 "hintSlowAnswer": "リレー自体の応答に {{ms}} かかります。サーバーの CPU やメモリ、前段のプロキシを確認してください。",
                 "hintOld": "リレーのバージョンは {{version}} です。1.5 以降はこのコンピュータのネットワークが一瞬切れてもスマートフォンは切断されません。リレーを更新してください。",
                 "hintSlowTunnel": "このコンピュータからリレーまでの往復に {{ms}} かかります。上の接続時間より大幅に長い場合、リレーの回線が埋まっています（多くは帯域不足）。",
-                "hintBandwidth": "どの区間も高速に応答しています。画像やリモートデスクトップがまだ遅い場合は、リレーの帯域が原因の可能性が高いです。従量課金でピークの高い回線にすると改善します。"
-            }
+                "hintBandwidth": "どの区間も高速に応答しています。画像やリモートデスクトップがまだ遅い場合は、リレーの帯域が原因の可能性が高いです。従量課金でピークの高い回線にすると改善します。",
+                "push": "スマホへの通知",
+                "pushMissing": "このリレーにはプッシュ用のキーがないため、スマホに通知を送れません。公式の Alma アプリへの通知は Alma のリレー経由でのみ届きます。",
+                "turn": "TURN（リモート画面）",
+                "turnMissing": "このリレーには TURN が設定されていません。スマホとこのコンピュータが直接つながらないネットワークでは、リモート画面に接続できないことがあります。",
+                "ready": "利用可能",
+                "notSetUp": "未設定",
+                "failed": "失敗"
+            },
+            "removeKey": "削除"
         },
         "permissions": {
             "title": "権限",
@@ -4080,6 +4099,8 @@
             "saveProfile": "プロフィールを保存",
             "soulPlaceholder": "このボットの人格、役割、得意分野、境界を定義…",
             "saveSoul": "SOUL.md を保存",
+            "userTitle": "会話の相手（USER.md）",
+            "userPlaceholder": "相手の名前、呼び方…空ならあなたのプロフィールを使います。",
             "groupMode": {
                 "on_mention": "@メンション時",
                 "active": "アクティブ（すべてのメッセージ）",
@@ -4116,6 +4137,7 @@
             "msgCreated": "ボット「{{name}}」を作成しました",
             "msgSavedProfile": "ボットのプロフィールを保存しました",
             "msgSavedSoul": "SOUL.md を保存しました",
+            "msgSavedUser": "USER.md を保存しました",
             "msgDeleted": "ボットを削除しました",
             "msgProposalApproved": "提案を承認しました",
             "msgProposalDismissed": "提案を却下しました",
@@ -4126,6 +4148,8 @@
             "avatar": "アバター",
             "avatarFace": "ジオメトリ",
             "avatarEmoji": "絵文字",
+            "avatarPicture": "画像",
+            "pictureUnreadable": "この画像は読み込めません。PNG、JPEG、WebP、GIF を使ってください。",
             "shape": "形",
             "expression": "表情",
             "colorLabel": "カラー",
@@ -4428,6 +4452,11 @@
             "banner": "アーカイブ済み",
             "unarchive": "アーカイブを解除",
             "shelf": "アーカイブ済み"
+        },
+        "quota": {
+            "title": "利用枠の残り",
+            "pin": "サイドバーに表示",
+            "unpin": "サイドバーに表示しない"
         },
         "background": {
             "shelf": "バックグラウンド",

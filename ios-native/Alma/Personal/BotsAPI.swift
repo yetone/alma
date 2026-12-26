@@ -360,7 +360,8 @@ func botGroupRoomTitle(_ names: [String]) -> String {
 
 extension AlmaAPI {
     /// nil when the Mac's Alma predates multi-bot support (404).
-    func botsOverview() async throws -> (bots: [BotProfile], templates: [BotTemplate], proposals: [BotProposal])? {
+    /// `raw` is the bots as the Mac sent them, for the phone's copy.
+    func botsOverview() async throws -> (bots: [BotProfile], templates: [BotTemplate], proposals: [BotProposal], raw: JSONValue)? {
         let r = try await backend.get("/api/bots?all=1")
         if r.status == 404 { return nil }
         let j = try check(r).json
@@ -373,10 +374,12 @@ extension AlmaAPI {
                 templates = (tr.json?["templates"]?.array ?? []).compactMap(BotTemplate.init)
             }
         }
-        return (bots, templates, proposals)
+        return (bots, templates, proposals, j?["bots"] ?? .array([]))
     }
 
-    func botDetail(_ id: String) async throws -> (bot: BotProfile, soul: String, groups: [BotGroupMembership]) {
+    /// `user` is the bot's own USER.md, "" when it reads the owner's; nil
+    /// when it can't have one (the default bot, or an older server).
+    func botDetail(_ id: String) async throws -> (bot: BotProfile, soul: String, user: String?, groups: [BotGroupMembership]) {
         let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         let j = try check(await backend.get("/api/bots/\(enc)")).json
         guard let bot = (j?["bot"] ?? j).flatMap(BotProfile.init) else {
@@ -384,7 +387,7 @@ extension AlmaAPI {
         }
         let soul = j?["soul"]?.string ?? ""
         let groups = (j?["groups"]?.array ?? []).compactMap(BotGroupMembership.init)
-        return (bot, soul, groups)
+        return (bot, soul, j?["user"]?.string, groups)
     }
 
     @discardableResult
@@ -414,6 +417,10 @@ extension AlmaAPI {
 
     func updateBotSoul(_ id: String, content: String) async throws {
         _ = try check(await backend.put("/api/bots/\(id)/soul", json: ["content": .string(content)]))
+    }
+
+    func updateBotUser(_ id: String, content: String) async throws {
+        _ = try check(await backend.put("/api/bots/\(id)/user", json: ["content": .string(content)]))
     }
 
     func openBotDM(_ id: String) async throws -> String {
@@ -470,11 +477,11 @@ extension AlmaAPI {
         _ = try check(await backend.delete("/api/bots/\(botId)/groups/\(enc)"))
     }
 
-    func rooms() async throws -> [BotRoom] {
+    func rooms() async throws -> (rooms: [BotRoom], raw: JSONValue) {
         let r = try await backend.get("/api/rooms")
-        if r.status == 404 { return [] }
+        if r.status == 404 { return ([], .array([])) }
         let j = try check(r).json
-        return (j?["rooms"]?.array ?? []).compactMap(BotRoom.init)
+        return ((j?["rooms"]?.array ?? []).compactMap(BotRoom.init), j?["rooms"] ?? .array([]))
     }
 
     @discardableResult

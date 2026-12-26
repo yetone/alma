@@ -23,6 +23,9 @@ import me.yetone.alma.artifacts.TerminalScheme
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.CompactionHeal
 import me.yetone.alma.chat.ContextUsage
+import me.yetone.alma.chat.ComposerSpeed
+import me.yetone.alma.chat.composerSpeed
+import me.yetone.alma.chat.withSpeed
 import me.yetone.alma.chat.ModelInfo
 import me.yetone.alma.chat.scheduledSend
 import me.yetone.alma.chat.ThreadModel
@@ -296,11 +299,19 @@ class AppModel {
     fun updateReasoningEffort(v: String?) { reasoningEffort = v; PairingScoped.set(PairingScoped.EFFORT, pairing?.id, v) }
     /** Fast for new chats, the last one chosen (null: never chosen). */
     var fastMode by mutableStateOf<Boolean?>(null); private set
-    fun updateFastMode(v: Boolean?) { fastMode = v; PairingScoped.set(PairingScoped.FAST, pairing?.id, v?.let { if (it) "on" else "off" }) }
+    /** That Fast was Ultrafast (Codex offers it for some models). */
+    var ultrafast by mutableStateOf(false); private set
+    fun updateSpeed(v: ComposerSpeed) {
+        fastMode = v.isFast
+        ultrafast = v == ComposerSpeed.Ultrafast
+        PairingScoped.set(PairingScoped.FAST, pairing?.id, if (v.isFast) "on" else "off")
+        PairingScoped.set(PairingScoped.ULTRAFAST, pairing?.id, if (ultrafast) "on" else null)
+    }
     private fun loadComposerPicks() {
         selectedModel = PairingScoped.get(PairingScoped.MODEL, pairing?.id)
         reasoningEffort = PairingScoped.get(PairingScoped.EFFORT, pairing?.id)
         fastMode = PairingScoped.get(PairingScoped.FAST, pairing?.id)?.let { it == "on" }
+        ultrafast = PairingScoped.get(PairingScoped.ULTRAFAST, pairing?.id) == "on"
         // Both project orders from the first frame, before the computer
         // answers (Discord: Been): the list opened in the computer's order
         // and then jumped to the phone's own.
@@ -323,6 +334,9 @@ class AppModel {
      * raised locally from the live sockets while the process lives.
      */
     var pushCapable by mutableStateOf<Boolean?>(null); private set
+    /** Why a push can't travel when it isn't Remote Access being off:
+     *  "relay" is a self-hosted relay without push keys. */
+    var pushBlocked by mutableStateOf<String?>(null); private set
 
     /** The computer's own Alma update, as its updater reports it (null until asked). */
     var desktopUpdate by mutableStateOf<DesktopUpdate?>(null); private set
@@ -411,6 +425,7 @@ class AppModel {
                 val r = api.backend.post("/api/mobile/push-devices", body)
                 if (r.isOK) {
                     pushCapable = r.json?.get("pushCapable")?.bool ?: false
+                    pushBlocked = r.json?.get("pushBlocked")?.string
                     Log.app.info("push device registered ($environment, capable=${pushCapable == true})")
                 } else {
                     // A Mac that predates Android push answers 400 "Unsupported
@@ -575,6 +590,7 @@ class AppModel {
         landOnAnswerThreadId = null
         visibleThread = null
         pushCapable = null
+        pushBlocked = null
         desktopUpdate = null
         desktopRestarting = null
         desktopUpdatePoll?.cancel()
@@ -644,6 +660,10 @@ class AppModel {
             launch { aps.start() }
             events.collect { if (isActive) handleApproval(it) }
         }
+        // Whose chats the bots' and rooms' are, as last time: before the list
+        // below, not after the computer has answered.
+        bots.cache = threadCache
+        if (!bots.loaded) bots.restore(bots.cache?.bots())
         // The list as it was last time, until the computer's own answer.
         if (!threadsLoaded && threads.isEmpty()) {
             threadCache?.list()?.let { cached ->
@@ -982,7 +1002,7 @@ class AppModel {
             // them (ThreadModel.restoreOutbox).
             for (id in SendOutbox.heldThreadIds(pairing?.id)) if (threadModels[id] == null) threadModel(id)
             learnMacName(api)
-            bots.scheduleRefresh(api)
+            bots.scheduleRefresh(api, restart = true)
             scope.launch { refreshDesktopUpdate() }
             // This Mac is reachable: tell it where to push.
             registerPushDevice()
@@ -1803,6 +1823,10 @@ class AppModel {
         if (noProject && workspaceId == null && t.workspaceId != null &&
             runCatching { api.updateThread(t.id, JsonValue.Obj(mapOf("workspaceId" to JsonValue.Null, "skipUpdatedAt" to JsonValue.Bool(true)))) }.isSuccess
         ) t = t.copy(workspaceId = null)
+        // The send says Fast; Ultrafast is the chat's own mark.
+        if (pairingId == pairing?.id && composerSpeed == ComposerSpeed.Ultrafast && models.any { it.id == selectedModel && it.ultrafast } &&
+            runCatching { api.updateThread(t.id, ComposerSpeed.Ultrafast.fields) }.isSuccess
+        ) t = t.withSpeed(ComposerSpeed.Ultrafast)
         if (pairingId == pairing?.id) { upsert(t); listEdits++ }
         return t
     }
@@ -2072,12 +2096,12 @@ class AppModel {
 
     /** Switch an existing chat's Fast mode, kept on the chat like its
      *  thinking level so the computer shows the same (Discord: Blues). */
-    suspend fun setThreadFast(id: String, on: Boolean) {
+    suspend fun setThreadSpeed(id: String, speed: ComposerSpeed) {
         val api = api ?: return
-        patchThread(id) { it.copy(fastMode = on) }
-        threadModels[id]?.applyFast(on)
-        runCatching { api.updateThread(id, JsonValue.of("fastMode" to on, "skipUpdatedAt" to true)) }
-            .onFailure { Log.app.error("setThreadFast failed: ${it.message}") }
+        patchThread(id) { it.withSpeed(speed) }
+        threadModels[id]?.applySpeed(speed)
+        runCatching { api.updateThread(id, speed.fields) }
+            .onFailure { Log.app.error("setThreadSpeed failed: ${it.message}") }
     }
 
     /** Favorite changes still on their way to the Mac, by thread id. The
@@ -2470,7 +2494,7 @@ class AppModel {
                 // Runs may have moved on while the link was down.
                 personalRuns.changed(api)
                 if (boards.computer == null) boards.refresh(api)
-                bots.scheduleRefresh(api)
+                bots.scheduleRefresh(api, restart = true)
                 legionTick++
             }
             "sync_disconnected" -> {

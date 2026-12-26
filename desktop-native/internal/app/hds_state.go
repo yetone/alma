@@ -107,6 +107,7 @@ type hdsState struct {
 	mergeFor           *App
 	sideHold           int
 	ob                 hdsOnboardState
+	versions           hdsAgentVersions
 	// migrateClosed: the hosts whose note about moving into Herdr Core
 	// the user closed (hds_migrate.go), read once from the prefs.
 	migrateClosed map[string]bool
@@ -234,6 +235,9 @@ type hdsState struct {
 	ctxShown   hdsCtxMenu
 	ctxPres    presence
 	ctxSubOpen string
+
+	ctxCoyote subCoyoteState // the way to its open submenu (ux_principles.go)
+
 	drag       *hdsDrag
 	dragged    time.Time // a drop's click is not an open
 	// split is a row pressed, maybe dragged out beside a chat

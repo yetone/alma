@@ -45,6 +45,9 @@ type RoutesDeps struct {
 	SearchChats func(ctx context.Context, bot *BotProfile, q string, limit int) []MemoryHit
 	// OnBotDeleted runs after a bot is deleted (its routines go with it).
 	OnBotDeleted func(ctx context.Context, bot *BotProfile)
+
+	// OnBotEdited runs after a person changed a bot's settings.
+	OnBotEdited func(ctx context.Context, before, after *BotProfile)
 }
 
 // AskBotRequest delegates an async background task to a target bot.
@@ -164,6 +167,7 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 	o := deps.Orchestrator
 	bots := o.Registry
 	registerMemoryRoutes(reg, deps)
+	bots.registerPictures(reg, deps)
 
 	// ── Bots ────────────────────────────────────────────────────────────
 
@@ -314,9 +318,13 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			return writeErr(w, r, err)
 		}
 		patch := parseUpdateBot(m)
+		before, _ := bots.GetBot(r.Context(), router.Param(r, "id"))
 		bot, err := bots.UpdateBot(r.Context(), router.Param(r, "id"), patch)
 		if err != nil {
 			return writeErr(w, r, err)
+		}
+		if before != nil && bot != nil && deps.OnBotEdited != nil {
+			deps.OnBotEdited(r.Context(), before, bot)
 		}
 		httpx.JSON(w, r, http.StatusOK, botDetailPayload(bots, r.Context(), bot))
 		return nil
@@ -378,6 +386,31 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 			"soulPath": bot.SoulPath,
 			"content":  content,
 		})
+		return nil
+	})
+
+	// A bot's own USER.md: who it talks with, when that isn't the owner.
+	// Saved blank, it reads the shared one again.
+	reg.Handle("PUT", "/api/bots/:id/user", Group, true, func(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
+		m := parseMap(body)
+		if err := deps.requireUserAction(r, m); err != nil {
+			return writeErr(w, r, err)
+		}
+		bot, err := bots.GetBot(r.Context(), router.Param(r, "id"))
+		if err != nil {
+			return writeErr(w, r, err)
+		}
+		if bot == nil {
+			return writeErr(w, r, berr(404, "Bot not found"))
+		}
+		content, ok := m["content"].(string)
+		if !ok {
+			return writeErr(w, r, berr(400, "content is required"))
+		}
+		if err := bots.WriteUser(bot, content); err != nil {
+			return writeErr(w, r, err)
+		}
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"botId": bot.ID, "content": bots.ReadUser(bot)})
 		return nil
 	})
 
@@ -950,6 +983,9 @@ func botDetailPayload(reg *Registry, ctx context.Context, bot *BotProfile) map[s
 	out := map[string]any{}
 	_ = json.Unmarshal(b, &out)
 	out["soul"] = reg.ReadSoul(bot)
+	if !bot.IsDefault {
+		out["user"] = reg.ReadUser(bot) // absent: nothing to edit
+	}
 	out["groups"] = groups
 	return out
 }

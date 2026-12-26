@@ -1021,6 +1021,10 @@
         "description": "调整支持扩展思考的模型的推理强度。",
         "fast": "Fast",
         "fastDesc": "约快 1.5 倍，额度消耗也更快。子 Agent 跟随。",
+        "speed": "速度",
+        "standard": "标准",
+        "ultrafast": "Ultrafast",
+        "ultrafastDesc": "最快的一档，适合等不得的活。",
         "effortDesc": {
             "off": "禁用扩展思考",
             "low": "快速响应，最少推理",
@@ -1392,6 +1396,9 @@
             "embeddingMissingDesc": "记忆照常保存，按文字查找。选一个嵌入模型，或使用本地模型，就能按意思查找。",
             "embeddingFailed": "记忆的嵌入模型没有正常响应",
             "embeddingFailedDesc": "暂时按文字查找记忆。请换一个服务商提供的嵌入模型，或使用本地模型。",
+            "extractFailed": "记忆提取失败",
+            "extractStoodIn": "记忆工具模型用不了，这次改用了 {{model}}",
+            "extractFailedReason": "{{model}}：{{error}}",
             "setUp": "去设置",
             "localModels": "本地模型",
             "downloadingModel": "正在下载模型…",
@@ -1573,6 +1580,10 @@
             "syncSidebarHost": "在 Alma 与 Herdr 之间同步切换电脑",
             "codingAgents": "编程智能体",
             "installAgent": "安装",
+            "updateAgent": "更新",
+            "updateAgents": "全部更新",
+            "agentQueued": "等待中",
+            "agentUpdating": "更新中",
             "herdrEnabled": "使用 Herdr",
             "use": {
                 "title": "使用",
@@ -2198,7 +2209,7 @@
             "selfHostedToggle": "使用自建中继",
             "useOfficialRelay": "切回 Alma 官方中继",
             "useThisRelay": "使用此中继",
-            "selfHostedHint": "自行部署一个中继（Docker 或 Cloudflare Workers），通过 HTTPS 提供服务，再填入它的地址。手机会跟随这台桌面端使用的中继；切换后需重新配对。如果你的中继设置了注册密钥，请在下方以令牌形式粘贴。",
+            "selfHostedHint": "自行部署一个中继（Docker 或 Cloudflare Workers），通过 HTTPS 提供服务，再填入它的地址。手机会跟随这台桌面端使用的中继；切换后需重新配对。如果你的中继设置了注册密钥，请填在下方。",
             "selfHostedGuide": "部署指南",
             "selfHostedTitle": "自建中继服务器",
             "selfHostedCardDesc": "自行部署中继服务器，获得更低延迟或完全自主控制。",
@@ -2288,8 +2299,16 @@
                 "hintSlowAnswer": "中继自己要 {{ms}} 才响应：看看服务器的 CPU、内存，或者前面挂的代理。",
                 "hintOld": "中继版本是 {{version}}。1.5 起电脑网络短暂断开时手机不会跟着断，建议升级中继。",
                 "hintSlowTunnel": "电脑发给中继再回来要 {{ms}}。如果比上面的连接时间长很多，说明中继那条线路被占满了，通常是带宽不够。",
-                "hintBandwidth": "各段都很快。如果看图、远程桌面还是慢，多半卡在中继的带宽上，换成按流量计费、峰值更高的带宽最有效。"
-            }
+                "hintBandwidth": "各段都很快。如果看图、远程桌面还是慢，多半卡在中继的带宽上，换成按流量计费、峰值更高的带宽最有效。",
+                "push": "手机通知",
+                "pushMissing": "这个中继没有推送密钥，无法向手机发送通知。官方版 Alma App 只能经 Alma 官方中继收到通知。",
+                "turn": "TURN（远程屏幕）",
+                "turnMissing": "这个中继没有配置 TURN。手机和电脑无法直连的网络下，远程屏幕可能连不上。",
+                "ready": "可用",
+                "notSetUp": "未配置",
+                "failed": "失败"
+            },
+            "removeKey": "移除"
         },
         "permissions": {
             "title": "权限",
@@ -4122,6 +4141,8 @@
             "saveProfile": "保存配置",
             "soulPlaceholder": "定义这个机器人的人格、角色、专长和边界…",
             "saveSoul": "保存 SOUL.md",
+            "userTitle": "聊天对象（USER.md）",
+            "userPlaceholder": "对方的名字、怎么称呼…留空就用你自己的资料。",
             "groupMode": {
                 "on_mention": "被 @ 时回复",
                 "active": "活跃（响应所有消息）",
@@ -4158,6 +4179,7 @@
             "msgCreated": "已创建机器人 {{name}}",
             "msgSavedProfile": "已保存机器人配置",
             "msgSavedSoul": "已保存 SOUL.md",
+            "msgSavedUser": "已保存 USER.md",
             "msgDeleted": "已删除机器人",
             "msgProposalApproved": "已批准提案",
             "msgProposalDismissed": "已忽略提案",
@@ -4168,6 +4190,8 @@
             "avatar": "头像",
             "avatarFace": "几何",
             "avatarEmoji": "表情符号",
+            "avatarPicture": "图片",
+            "pictureUnreadable": "这张图片读不了，请用 PNG、JPEG、WebP 或 GIF。",
             "shape": "形状",
             "expression": "表情",
             "colorLabel": "颜色",
@@ -4468,6 +4492,11 @@
             "banner": "已归档",
             "unarchive": "取消归档",
             "shelf": "已归档"
+        },
+        "quota": {
+            "title": "剩余额度",
+            "pin": "在侧边栏显示",
+            "unpin": "不在侧边栏显示"
         },
         "background": {
             "shelf": "后台任务",

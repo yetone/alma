@@ -19,6 +19,9 @@ enum BodyStats {
     static var agentsListLive = 0
     static var agentsListIdle = 0
     static var agentsListChanged = 0
+    /// Rows the chat list and herdr's list have made (postmortem/541).
+    static var threadRows = 0
+    static var agentRows = 0
 }
 
 struct ChatView: View {
@@ -1031,7 +1034,7 @@ struct ChatView: View {
             }
         }
         .cut()
-        .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort, threadFast: model.thread?.fastMode) }
+        .sheet(isPresented: $showModelPicker) { ModelPickerView(threadId: model.thread?.id, threadModel: model.thread?.model, threadEffort: model.thread?.reasoningEffort, threadSpeed: model.thread?.speed) }
         .renameThreadSheet($rename)
         .sheet(isPresented: $showSubagents) { SubagentListSheet(threadId: model.threadId).environment(model) }
         .pageSheet(isPresented: $showWorkspace, onDismiss: { workspaceTab = DevFlags.workspaceTab }) {

@@ -395,11 +395,18 @@ data class BotsOverviewPayload(
     val bots: List<BotProfile>,
     val templates: List<BotTemplate>,
     val proposals: List<BotProposal>,
+    /** The bots as the computer sent them, for the phone's copy. */
+    val raw: JsonValue = JsonValue.Arr(emptyList()),
 )
+
+data class RoomsPayload(val rooms: List<BotRoom>, val raw: JsonValue)
 
 data class BotDetailPayload(
     val bot: BotProfile,
     val soul: String,
+    /** The bot's own USER.md, "" when it reads the owner's; null when it
+     *  can't have one (the default bot, or an older server). */
+    val user: String?,
     val groups: List<BotGroupMembership>,
 )
 
@@ -425,7 +432,7 @@ suspend fun AlmaApi.botsOverview(): BotsOverviewPayload? {
             templates = tr.json?.get("templates")?.array.orEmpty().mapNotNull { BotTemplate.from(it) }
         }
     }
-    return BotsOverviewPayload(bots, templates, proposals)
+    return BotsOverviewPayload(bots, templates, proposals, j?.get("bots") ?: JsonValue.Arr(emptyList()))
 }
 
 suspend fun AlmaApi.botDetail(id: String): BotDetailPayload {
@@ -433,7 +440,7 @@ suspend fun AlmaApi.botDetail(id: String): BotDetailPayload {
     val bot = (j?.get("bot") ?: j)?.let { BotProfile.from(it) } ?: throw ApiError(500, "Bad bot payload")
     val soul = j?.get("soul")?.string ?: ""
     val groups = j?.get("groups")?.array.orEmpty().mapNotNull { BotGroupMembership.from(it) }
-    return BotDetailPayload(bot, soul, groups)
+    return BotDetailPayload(bot, soul, j?.get("user")?.string, groups)
 }
 
 suspend fun AlmaApi.createBot(body: JsonValue): BotProfile {
@@ -457,6 +464,10 @@ suspend fun AlmaApi.deleteBot(id: String) {
 
 suspend fun AlmaApi.updateBotSoul(id: String, content: String) {
     check(backend.put("/api/bots/${encodeSeg(id)}/soul", JsonValue.of("content" to content)))
+}
+
+suspend fun AlmaApi.updateBotUser(id: String, content: String) {
+    check(backend.put("/api/bots/${encodeSeg(id)}/user", JsonValue.of("content" to content)))
 }
 
 suspend fun AlmaApi.openBotDM(id: String): String {
@@ -505,10 +516,10 @@ suspend fun AlmaApi.leaveBotGroup(botId: String, targetOrMembershipId: String) {
     check(backend.delete("/api/bots/${encodeSeg(botId)}/groups/${encodeSeg(targetOrMembershipId)}"))
 }
 
-suspend fun AlmaApi.rooms(): List<BotRoom> {
+suspend fun AlmaApi.rooms(): RoomsPayload {
     val r = backend.get("/api/rooms")
-    if (r.status == 404) return emptyList()
-    return check(r).json?.get("rooms")?.array.orEmpty().mapNotNull { BotRoom.from(it) }
+    val raw = if (r.status == 404) null else check(r).json?.get("rooms")
+    return RoomsPayload(raw?.array.orEmpty().mapNotNull { BotRoom.from(it) }, raw ?: JsonValue.Arr(emptyList()))
 }
 
 suspend fun AlmaApi.createRoom(body: JsonValue): BotRoom {
