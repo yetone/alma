@@ -223,6 +223,15 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.update(func() {})
 					return true
 				}
+				if k.Key == ui.KeyTab && k.Mods&^(ui.Shift) == 0 && expanded {
+					if s, ns, ne, ok := cmpIndentText(k.Text(), st, en, k.Mods&ui.Shift != 0); ok {
+						k.SetText(s)
+						a.draft[key] = s
+						a.cmp.caret, a.cmp.caretKey, a.cmp.caretEnd = ns, key, ne
+						a.update(func() {})
+						return true
+					}
+				}
 				if a.ux1QuestionKey(key, k.Key, k.Mods, k.Text()) { // 1–9 and Enter answer a question (ux1_keys.go)
 					return true
 				}

@@ -1040,7 +1040,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 						case k.Key == ui.KeyDown || k.Key == ui.KeyTab && k.Mods&ui.Shift == 0 || k.Key == ui.KeyN && k.Mods == ui.Ctrl:
 							d.sel, d.scroll = (d.sel+1)%n, true
 							return true
-						case k.Key == ui.KeyUp || k.Key == ui.KeyTab || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
+						case k.Key == ui.KeyUp || (k.Key == ui.KeyTab && k.Mods&ui.Shift != 0) || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
 							d.sel, d.scroll = (d.sel-1+n)%n, true
 							return true
 						case k.Key == ui.KeyEnter:
@@ -1052,13 +1052,24 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 							return true
 						}
 					}
+					st, en := k.Selection()
+					if k.Key == ui.KeyTab && k.Mods&^(ui.Shift) == 0 && expanded && !commandsOpen {
+						if s, ns, ne, ok := cmpIndentText(k.Text(), st, en, k.Mods&ui.Shift != 0); ok {
+							k.SetText(s)
+							d.text, d.caret = s, ns
+							if ne != ns {
+								ta.SetTextSelection(ns, ne)
+							}
+							return true
+						}
+					}
 					if k.Key == ui.KeyEnter && k.Mods&ui.Shift == 0 && (!expanded || k.Mods&ui.Cmd != 0) {
 						d.text = k.Text()
 						submit()
 						return true
 					}
 					if k.Key == ui.KeyEnter && expanded && k.Mods&^ui.Shift == 0 {
-						st, en := k.Selection()
+						st, en = k.Selection()
 						if s, at, ok := cmpMarkdownListEnter(k.Text(), st, en); ok { // composer_mdlist.go
 							k.SetText(s)
 							d.caret = at

@@ -745,6 +745,16 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						d.text, d.caret = s, utf8.RuneCountInString(s)
 						return true
 					}
+					if k.Key == ui.KeyTab && k.Mods&^(ui.Shift) == 0 && expanded && !commandsOpen {
+						if s, ns, ne, ok := cmpIndentText(k.Text(), st, en, k.Mods&ui.Shift != 0); ok {
+							k.SetText(s)
+							d.text, d.caret = s, ns
+							if ne != ns {
+								ta.SetTextSelection(ns, ne)
+							}
+							return true
+						}
+					}
 					if commandsOpen {
 						n := len(matches)
 						switch {
@@ -753,7 +763,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						case k.Key == ui.KeyDown || k.Key == ui.KeyTab && k.Mods&ui.Shift == 0 || k.Key == ui.KeyN && k.Mods == ui.Ctrl:
 							d.sel, d.scroll = (d.sel+1)%n, true
 							return true
-						case k.Key == ui.KeyUp || k.Key == ui.KeyTab || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
+						case k.Key == ui.KeyUp || (k.Key == ui.KeyTab && k.Mods&ui.Shift != 0) || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
 							d.sel, d.scroll = (d.sel-1+n)%n, true
 							return true
 						case k.Key == ui.KeyEnter:
