@@ -189,8 +189,6 @@ enum ComposerReferences {
 // MARK: - Skill tokens
 
 enum ComposerSkills {
-    private static let horizSpaceRe = try! NSRegularExpression(pattern: #"[ \t]{2,}"#)
-
     /// `<name>` as the desktop shows a selected skill in the draft.
     static func token(for skill: SkillInfo) -> String { "<\(skill.name)>" }
 
@@ -206,27 +204,29 @@ enum ComposerSkills {
         return false
     }
 
+    /// One space goes with the token. Line breaks and indents stay: the
+    /// text after the caret can be code.
     static func remove(_ text: String, skill: SkillInfo) -> String {
         let tok = token(for: skill)
+        func isSpace(_ i: String.Index) -> Bool { text[i] == " " || text[i] == "\t" }
         var out = ""
         var cursor = text.startIndex
         var search = text.startIndex
-        var matched = false
         while let r = text.range(of: tok, range: search..<text.endIndex) {
             let leftOk = r.lowerBound == text.startIndex || text[text.index(before: r.lowerBound)].isWhitespace
             let rightOk = r.upperBound == text.endIndex || text[r.upperBound].isWhitespace
-            if leftOk && rightOk {
-                let cutStart = r.lowerBound > cursor ? text.index(before: r.lowerBound) : r.lowerBound
-                out += text[cursor..<cutStart]
-                cursor = r.upperBound
-                matched = true
-            }
             search = r.upperBound
+            guard leftOk && rightOk else { continue }
+            var from = r.lowerBound
+            if from > cursor, isSpace(text.index(before: from)) {
+                from = text.index(before: from)
+            } else if search < text.endIndex, isSpace(search) {
+                search = text.index(after: search)
+            }
+            out += text[cursor..<from]
+            cursor = search
         }
-        let stripped = matched ? out + text[cursor...] : text
-        return horizSpaceRe
-            .stringByReplacingMatches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped), withTemplate: " ")
-            .trimmingCharacters(in: .whitespaces)
+        return out + text[cursor...]
     }
 
     /// The draft on both sides of the caret after a skill is picked: its
@@ -234,7 +234,9 @@ enum ComposerSkills {
     static func toggle(_ skill: SkillInfo, head: String, tail: String) -> (head: String, tail: String) {
         let before = contains(head, skill: skill), after = contains(tail, skill: skill)
         if before || after {
-            return (before ? remove(head, skill: skill) : head, after ? remove(tail, skill: skill) : tail)
+            // What follows the caret starts mid-line: `join` puts a space there.
+            let rest = after ? String(remove(tail, skill: skill).drop { $0 == " " || $0 == "\t" }) : tail
+            return (before ? remove(head, skill: skill) : head, rest)
         }
         let sep = head.isEmpty || head.last!.isWhitespace ? "" : " "
         return (head + sep + token(for: skill) + " ", tail)

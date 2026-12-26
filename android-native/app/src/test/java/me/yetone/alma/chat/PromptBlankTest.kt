@@ -105,5 +105,11 @@ class PromptBlankTest {
         assertEquals("fix the page", pick("<design> fix /des the page", 13))
         assertEquals("fix <design> the page", pick("fix /des the page", 4))
         assertEquals("<design> ", pick("/des", 0))
+        // Only the token and one space go, not line breaks or indents.
+        assertEquals("look\nfix it", pick("/des look\n<design> fix it", 0))
+        assertEquals("look\r\nfix it", pick("/des look\r\n<design> fix it", 0))
+        assertEquals("fix\n    a  = 1", pick("/des <design> fix\n    a  = 1", 0))
+        assertEquals("    a\n    b", pick("    a <design>\n    /des b", 19))
+        assertEquals("a b", pick("/des a <design> <design> b", 0))
     }
 }

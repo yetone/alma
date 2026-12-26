@@ -109,6 +109,12 @@ final class PromptBlankTests: XCTestCase {
         XCTAssertEqual(pick("<design> fix /des the page", 13), "fix the page")
         XCTAssertEqual(pick("fix /des the page", 4), "fix <design> the page")
         XCTAssertEqual(pick("/des", 0), "<design> ")
+        // Only the token and one space go, not line breaks or indents.
+        XCTAssertEqual(pick("/des look\n<design> fix it", 0), "look\nfix it")
+        XCTAssertEqual(pick("/des look\r\n<design> fix it", 0), "look\r\nfix it")
+        XCTAssertEqual(pick("/des <design> fix\n    a  = 1", 0), "fix\n    a  = 1")
+        XCTAssertEqual(pick("    a <design>\n    /des b", 19), "    a\n    b")
+        XCTAssertEqual(pick("/des a <design> <design> b", 0), "a b")
     }
 
     /// A mention typed over the blank is looked for by itself, not with the
