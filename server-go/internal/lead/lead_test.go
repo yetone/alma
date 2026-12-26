@@ -2206,3 +2206,97 @@ func TestCommandsNameThreadsWithoutAHash(t *testing.T) {
 		}
 	}
 }
+
+func TestAttachRejectsCycles(t *testing.T) {
+	r := newRig(t)
+	for _, id := range []string{"a", "b", "c"} {
+		r.f.threads[id] = &fakeThread{title: id, state: "idle"}
+	}
+	attach := func(lead, child string) error {
+		_, err := r.svc.Attach(r.ctx, obj(t, `{"lead":"`+lead+`","child":"`+child+`"}`))
+		return err
+	}
+	reject := func(lead, child string) {
+		t.Helper()
+		before := js(r.svc.storeJSON())
+		if err := attach(lead, child); status(err) != 400 {
+			t.Errorf("attach %s under %s: got %v, want 400", child, lead, err)
+		}
+		if js(r.svc.storeJSON()) != before {
+			t.Errorf("rejecting %s under %s changed the lead store", child, lead)
+		}
+	}
+	reject("alma:a", "alma://thread/a")
+	must(r.svc.Attach(r.ctx, obj(t, `{"lead":"alma:a","child":"alma:b"}`)))
+	reject("alma:b", "alma:a")
+	must(r.svc.Attach(r.ctx, obj(t, `{"lead":"alma:b","child":"alma:c"}`)))
+	reject("alma://thread/c", "alma:a")
+	must(r.svc.Archive(r.ctx, obj(t, `{"lead":"alma:a","child":"#1"}`)))
+	reject("alma:c", "alma://thread/a")
+	// Restore b, then move c up a level. Neither creates a cycle.
+	got := must(r.svc.Attach(r.ctx, obj(t, `{"lead":"alma:a","child":"alma:b"}`)))
+	expectAt(t, got, map[string]any{"archived": false, "n": 1})
+	if err := attach("alma:a", "alma:c"); err != nil || len(r.svc.AlmaChildren("b")) != 0 || len(r.svc.AlmaChildren("a")) != 2 {
+		t.Fatalf("reparent c: %v", err)
+	}
+}
+
+func TestAttachWithExistingCycle(t *testing.T) {
+	r := newRig(t)
+	store := `{"version":2,"leads":{
+		"alma:a":{"children":[{"ref":"herdr:w1:p5"}]},
+		"herdr:w1:p5":{"children":[{"ref":"alma://thread/a"},{"ref":"alma:b"}]}
+	}}`
+	if err := os.WriteFile(filepath.Join(r.dir, "leads.json"), []byte(store), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := r.open(Options{})
+	t.Cleanup(s.Stop)
+	if _, err := s.Attach(r.ctx, obj(t, `{"lead":"alma:b","child":"alma:a"}`)); status(err) != 400 {
+		t.Fatalf("closing another cycle: %v", err)
+	}
+	// Moving the pane under an unrelated lead breaks the old cycle.
+	must(s.Attach(r.ctx, obj(t, `{"lead":"alma:lead1","child":"herdr:w1:p5"}`)))
+}
+
+type attachBarrier struct {
+	*fake
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (h *attachBarrier) AlmaStatus(ctx context.Context, id string) *AlmaStatus {
+	if id == "other" {
+		close(h.entered)
+		<-h.resume
+	}
+	return h.fake.AlmaStatus(ctx, id)
+}
+
+func TestConcurrentOppositeAttaches(t *testing.T) {
+	r := newRig(t)
+	r.f.threads["other"] = &fakeThread{title: "Other", state: "idle"}
+	h := &attachBarrier{r.f, make(chan struct{}), make(chan struct{})}
+	s := r.open(Options{Host: h})
+	t.Cleanup(s.Stop)
+	first := obj(t, `{"lead":"alma:lead1","child":"alma:other"}`)
+	result := make(chan error, 1)
+	go func() {
+		_, err := s.Attach(r.ctx, first)
+		result <- err
+	}()
+	// Commit the opposite link while the first attachment refreshes its child.
+	select {
+	case <-h.entered:
+	case err := <-result:
+		t.Fatalf("attach returned before refresh: %v", err)
+	}
+	_, err := s.Attach(r.ctx, obj(t, `{"lead":"alma:other","child":"alma:lead1"}`))
+	close(h.resume)
+	if got := <-result; err != nil || status(got) != 400 {
+		t.Fatalf("expected the interrupted attach to fail, got %v and %v", got, err)
+	}
+	if s.IsChild("alma:other") || !s.IsChild("alma:lead1") || s.leads["alma:lead1"] != nil {
+		t.Fatal("rejected attach changed the hierarchy")
+	}
+}
