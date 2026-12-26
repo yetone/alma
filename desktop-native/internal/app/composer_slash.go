@@ -98,7 +98,7 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	if s.key != key || s.text != text {
 		// Another query orders the rows anew: the row that was picked out
 		// can be another one now, and Enter would take that.
-		s.dismissed, s.sel = false, 0
+		s.dismissed, s.sel, s.scroll = false, 0, true
 	}
 	s.key, s.text, s.sig, s.tkGen = key, text, a.cmp.listsAt, a.tk.slashGen
 	n := len(s.items)

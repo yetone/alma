@@ -1,8 +1,13 @@
 package app
 
 import (
+	"fmt"
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
@@ -58,5 +63,49 @@ func TestCmpSlashPromptsLead(t *testing.T) {
 	// The chat's own commands stay on top, where they were.
 	if it := a.cmpSlashRefresh("t1", "/").items[0]; it.label != "/compact" {
 		t.Errorf("the first row is %s, want /compact", it.label)
+	}
+}
+
+// Another query starts at its first row, in sight: the list stayed scrolled
+// to where the arrow keys had taken it, and Enter took a row out of view.
+func TestCmpSlashNewQueryScrollsBack(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	t.Setenv("ALMA_DATA_DIR", t.TempDir())
+	a, _ := liveApp()
+	a.cmpInit()
+	a.cmp.models = []api.CmpModel{{ProviderID: "p", ProviderName: "P", ProviderType: "openai", ID: "m", Name: "M"}}
+	a.defaultModel = "p:m"
+	for i := range 30 {
+		a.cmp.prompts = append(a.cmp.prompts, api.Prompt{ID: fmt.Sprint(i), Name: fmt.Sprintf("step %02d", i), Content: "Do it"})
+	}
+	a.newChat()
+	tt := ui.NewTester(a.View, 1100, 760)
+	step := func() {
+		for range 6 {
+			tt.Advance(50 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	step()
+	tt.Type("/")
+	step()
+	first, ok := tt.Find("/prompts:step 00")
+	if !ok {
+		t.Fatalf("the list is not open: %q", tt.Texts())
+	}
+	for range 20 {
+		tt.Key(0, ui.KeyDown)
+		step()
+	}
+	if r, _ := tt.Find("/prompts:step 00"); r.Y >= first.Y {
+		t.Fatalf("the arrow keys did not scroll the list: %v, was %v", r, first)
+	}
+	tt.Type("s")
+	step()
+	if s := a.cmp.slash; s.sel != 0 || s.items[0].label != "/prompts:step 00" {
+		t.Fatalf("/s picks out %d of %v", s.sel, s.items[0].label)
+	}
+	if r, ok := tt.Find("/prompts:step 00"); !ok || r.H < first.H {
+		t.Errorf("%v of the first row is in sight, want all of %v", r, first)
 	}
 }
