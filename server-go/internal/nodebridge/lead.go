@@ -12,7 +12,13 @@ import (
 // report turn Go could not start itself). The answer is {result} or
 // {error}.
 func (c *Client) Lead(ctx context.Context, body any) (any, error) {
+	if ctx.Err() != nil {
+		return "failed", nil
+	}
 	v, err := c.call(ctx, "/__alma_go/lead-host", body)
+	if err == errNoNode { // No request was sent.
+		return "failed", nil
+	}
 	if err != nil {
 		return nil, err
 	}
