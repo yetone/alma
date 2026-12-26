@@ -12373,21 +12373,32 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const googleBaseURL = (provider.baseURL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
                     const isCustomBaseURL = !!provider.baseURL;
                     try {
-                        const response = await networkFetch(`${googleBaseURL}/models?key=${provider.apiKey}`, {
-                            headers: {
-                                'x-goog-api-key': provider.apiKey,
-                            },
-                        });
+                        const url = new URL(`${googleBaseURL}/models`);
+                        url.searchParams.set('key', provider.apiKey);
+                        const headers = { 'x-goog-api-key': provider.apiKey };
+                        const response = await networkFetch(url.toString(), { headers });
                         if (response.ok) {
-                            const data = await response.json();
-                            // Google API returns more detailed model info
                             interface GoogleModel {
                                 name: string;
                                 displayName?: string;
                                 supportedGenerationMethods?: string[];
                             }
+                            const models: GoogleModel[] = [];
+                            const seenTokens = new Set<string>();
+                            let page = response;
+                            for (;;) {
+                                const data = await page.json();
+                                models.push(...(data.models || []));
+                                const token = data.nextPageToken;
+                                if (!token) break;
+                                if (seenTokens.has(token)) throw new Error('Google repeated a model page token');
+                                seenTokens.add(token);
+                                url.searchParams.set('pageToken', token);
+                                page = await networkFetch(url.toString(), { headers });
+                                if (!page.ok) throw new Error(`HTTP ${page.status}: ${page.statusText}`);
+                            }
                             modelsWithCapabilities = await Promise.all(
-                                (data.models || []).map(async (model: GoogleModel) => {
+                                models.map(async (model) => {
                                     const id = model.name.replace('models/', '');
                                     const baseCapabilities = await getModelCapabilitiesForApi(id, 'google');
                                     // Enhance capabilities from Google API response if available
@@ -12395,6 +12406,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                                     if (model.supportedGenerationMethods) {
                                         if (model.supportedGenerationMethods.includes('generateContent')) {
                                             apiCapabilities.streaming = true;
+                                        }
+                                        if (model.supportedGenerationMethods.includes('embedContent')) {
+                                            apiCapabilities.embedding = true;
                                         }
                                     }
                                     return {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -553,15 +554,51 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 
 	case "google":
 		base := trailingSlashes.ReplaceAllString(or("https://generativelanguage.googleapis.com/v1beta"), "")
-		list, er, err := s.standard(ctx, custom, base+"/models?key="+apiKey, []header{{"x-goog-api-key", apiKey}},
+		modelURL := base + "/models?key=" + url.QueryEscape(apiKey)
+		headers := []header{{"x-goog-api-key", apiKey}}
+		list, er, err := s.standard(ctx, custom, modelURL, headers,
 			func(data any) ([]fetched, error) {
 				ids, objs, err := googleIDs(data)
 				if err != nil {
 					return nil, err
 				}
+				seen := map[string]bool{}
+				for {
+					page, _ := jsonx.AsObject(data)
+					if page == nil {
+						break
+					}
+					token, _ := page.Val("nextPageToken").(string)
+					if token == "" {
+						break
+					}
+					if seen[token] {
+						return nil, &thrown{"Google repeated a model page token", true}
+					}
+					seen[token] = true
+					res, err := s.get(ctx, modelURL+"&pageToken="+url.QueryEscape(token), headers)
+					if err != nil {
+						return nil, err
+					}
+					if !res.ok() {
+						return nil, httpThrown(res)
+					}
+					var ok bool
+					data, ok = res.json()
+					if !ok {
+						return nil, typeError()
+					}
+					moreIDs, moreObjs, err := googleIDs(data)
+					if err != nil {
+						return nil, err
+					}
+					ids = append(ids, moreIDs...)
+					objs = append(objs, moreObjs...)
+				}
 				// Every throw a model can cause comes before the lookup.
 				names := make([]any, len(ids))
 				streaming := make([]bool, len(ids))
+				embedding := make([]bool, len(ids))
 				for i, m := range objs {
 					names[i] = ids[i]
 					if d := m.Val("displayName"); jsonx.Truthy(d) {
@@ -574,9 +611,13 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 							if x == "generateContent" {
 								streaming[i] = true
 							}
+							if x == "embedContent" {
+								embedding[i] = true
+							}
 						}
 					case string:
 						streaming[i] = strings.Contains(g, "generateContent")
+						embedding[i] = strings.Contains(g, "embedContent")
 					default:
 						if jsonx.Truthy(g) {
 							return nil, typeError() // .includes is not a function
@@ -588,9 +629,14 @@ func (s *Service) fetchList(ctx context.Context, row *jsonx.Object, typ, apiKey,
 					return nil, err
 				}
 				for i := range list {
-					if streaming[i] {
+					if streaming[i] || embedding[i] {
 						c := list[i].caps.Clone()
-						c.Set("streaming", true)
+						if streaming[i] {
+							c.Set("streaming", true)
+						}
+						if embedding[i] {
+							c.Set("embedding", true)
+						}
 						list[i].caps = c
 					}
 				}
