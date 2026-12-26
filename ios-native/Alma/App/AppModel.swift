@@ -139,6 +139,10 @@ final class AppModel {
     private(set) var activeLeadIds: Set<String> = []
     /// Alma thread IDs that are Leads with at least one actively working child.
     private(set) var workingLeadIds: Set<String> = []
+    /// Those and the Leads above them: archiving one takes every level below along.
+    private(set) var leadIdsOverWork: Set<String> = []
+    /// False until this computer has said which Leads work: until then a chat that leads others can't be archived.
+    private(set) var leadsKnown = false
     /// Local Herdr pane IDs that are Leads with at least one actively working child.
     private(set) var workingHerdrLeadPaneIds: Set<String> = []
     /// Alma thread IDs currently linked as children of any Lead session.
@@ -479,6 +483,8 @@ final class AppModel {
         subagentWorkingIds = []
         activeLeadIds = []
         workingLeadIds = []
+        leadIdsOverWork = []
+        leadsKnown = false
         workingHerdrLeadPaneIds = []
         leadChildIds = []
         subagentSnapshotIds = []
@@ -1236,10 +1242,6 @@ final class AppModel {
         thread.isGenerating || generatingIds.contains(thread.id) || subagentWorkingIds.contains(thread.id) || workingLeadIds.contains(thread.id)
     }
 
-    func hasActiveSubagent(_ id: String) -> Bool {
-        subagentWorkingIds.contains(id)
-    }
-
     private func syncSubagentWorkingIds() {
         var next = subagentSnapshotIds
         for (tid, runs) in liveSubagentRuns where !runs.isEmpty {
@@ -1264,7 +1266,14 @@ final class AppModel {
 
     func refreshActiveLeads() async {
         guard let api else { return }
-        guard let answer = try? await LeadAPI(backend: api.backend).all() else { return }
+        let answer: (leads: [LeadSummary], childThreads: [String])
+        do {
+            answer = try await LeadAPI(backend: api.backend).all()
+        } catch {
+            // An older Alma has no leads to wait for.
+            if self.api === api, (error as? APIError)?.status == 404 { leadsKnown = true }
+            return
+        }
         guard self.api === api else { return }
         var ids: Set<String> = []
         var workingAlma: Set<String> = []
@@ -1286,6 +1295,9 @@ final class AppModel {
         }
         if activeLeadIds != ids { activeLeadIds = ids }
         if workingLeadIds != workingAlma { workingLeadIds = workingAlma }
+        let over = Self.withLeadsAbove(threads, workingAlma)
+        if leadIdsOverWork != over { leadIdsOverWork = over }
+        if !leadsKnown { leadsKnown = true }
         if workingHerdrLeadPaneIds != workingHerdr { workingHerdrLeadPaneIds = workingHerdr }
         if leadChildIds != kids {
             leadChildIds = kids
@@ -1822,7 +1834,7 @@ final class AppModel {
         guard let api, let i = threads.firstIndex(where: { $0.id == id }) else { return }
         let prev = threads[i].gtdStatus
         guard prev != status else { return }
-        if status == "archived" && (threads[i].isGenerating || subagentWorkingIds.contains(id)) { return }
+        if status == "archived" && archiveBlocked(threads[i]) { return }
         let snapshots: [(String, JSONValue)] = [(id, threads[i].raw)] + leadDescendantIds(of: id).compactMap { cid in
             threads.first(where: { $0.id == cid }).map { (cid, $0.raw) }
         }
@@ -1852,7 +1864,11 @@ final class AppModel {
         await setThreadStatus(id, to: "archived")
     }
 
-    func canArchive(_ t: ChatThread) -> Bool { !t.isArchived && !isThreadWorking(t) }
+    func canArchive(_ t: ChatThread) -> Bool { !t.isArchived && !archiveBlocked(t) }
+
+    func archiveBlocked(_ t: ChatThread) -> Bool {
+        isThreadWorking(t) || leadIdsOverWork.contains(t.id) || (!leadsKnown && threads.contains { $0.leadParentId == t.id })
+    }
 
     /// Archives picked chats Leads-first so cascade and Undo preserve original statuses.
     func archiveThreads(_ ids: Set<String>) async -> (undo: [String], count: Int) {
@@ -1864,6 +1880,17 @@ final class AppModel {
             if threads.first(where: { $0.id == id })?.isArchived == true { undo.append(id) }
         }
         return (undo, threads.filter { can.contains($0.id) && $0.isArchived }.count)
+    }
+
+    static func withLeadsAbove(_ threads: [ChatThread], _ ids: Set<String>) -> Set<String> {
+        guard !ids.isEmpty else { return [] }
+        let parents = Dictionary(threads.map { ($0.id, $0.leadParentId) }, uniquingKeysWith: { a, _ in a })
+        var out = ids
+        for id in ids {
+            var up = parents[id] ?? nil
+            while let lead = up, out.insert(lead).inserted { up = parents[lead] ?? nil }
+        }
+        return out
     }
 
     static func leadsFirst(_ threads: [ChatThread], _ ids: Set<String>) -> [String] {

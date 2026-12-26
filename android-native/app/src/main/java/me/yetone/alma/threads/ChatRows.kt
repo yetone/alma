@@ -176,12 +176,13 @@ internal fun ChatRowFrame(
             fullSwipe = false,
         ) { row { Haptics.impact(Haptics.Impact.Medium); menu = true } }
         val online = app.status.isOnline
-        val busy = t.isGenerating || app.hasActiveSubagent(t.id)
+        // Read only for a menu on its way: every row would draw again at each
+        // chat's update (postmortem/414).
+        val opening = menu || anchor.nearing
+        val busy = opening && app.archiveBlocked(t)
         val pickedIds = a.picking?.takeIf { t.id in it }
         IosContextMenu(menu, { menu = false }, if (pickedIds != null && a.picked != null) {
-            // Read only for a menu on its way: every picked row would draw
-            // again at each chat's update (postmortem/414).
-            if (menu || anchor.nearing) a.picked.menu(app.threads.filter { it.id in pickedIds }) else emptyList()
+            if (opening) a.picked.menu(app.threads.filter { it.id in pickedIds }) else emptyList()
         } else listOfNotNull(
             MenuItem("Rename", "pencil", enabled = online) { a.rename(t) },
             if (unread) MenuItem("Mark as Read", "checkmark.message") { app.markReadHere(t.id) } else null,

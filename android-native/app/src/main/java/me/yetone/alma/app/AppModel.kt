@@ -172,6 +172,10 @@ class AppModel {
     var activeLeadIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Alma thread IDs that are Leads with at least one actively working child. */
     var workingLeadIds by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Those and the Leads above them: archiving one takes every level below along. */
+    var leadIdsOverWork by mutableStateOf<Set<String>>(emptySet()); private set
+    /** False until this computer has said which Leads work: until then a chat that leads others can't be archived. */
+    var leadsKnown by mutableStateOf(false); private set
     /** Local Herdr pane IDs that are Leads with at least one actively working child. */
     var workingHerdrLeadPaneIds by mutableStateOf<Set<String>>(emptySet()); private set
     /** Alma thread IDs currently linked as children of any Lead session. */
@@ -584,6 +588,8 @@ class AppModel {
         subagentWorkingIds = emptySet()
         activeLeadIds = emptySet()
         workingLeadIds = emptySet()
+        leadIdsOverWork = emptySet()
+        leadsKnown = false
         workingHerdrLeadPaneIds = emptySet()
         leadChildIds = emptySet()
         subagentSnapshotIds = emptySet()
@@ -1392,8 +1398,6 @@ class AppModel {
     fun isThreadWorking(thread: ChatThread): Boolean =
         thread.isGenerating || thread.id in generatingIds || thread.id in subagentWorkingIds || thread.id in workingLeadIds
 
-    fun hasActiveSubagent(id: String): Boolean = id in subagentWorkingIds
-
     private fun syncSubagentWorkingIds() {
         val next = buildSet {
             addAll(subagentSnapshotIds)
@@ -1431,7 +1435,10 @@ class AppModel {
 
     suspend fun refreshActiveLeads() {
         val api = api ?: return
-        val (summaries, childThreads) = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrNull() ?: return
+        val (summaries, childThreads) = runCatching { me.yetone.alma.networking.LeadApi(api.backend).all() }.getOrElse { err ->
+            if (this.api === api && noLeadsHere(err)) leadsKnown = true
+            return
+        }
         if (this.api !== api) return
         val ids = HashSet<String>()
         val workingAlma = HashSet<String>()
@@ -1453,6 +1460,9 @@ class AppModel {
         }
         if (activeLeadIds != ids) activeLeadIds = ids
         if (workingLeadIds != workingAlma) workingLeadIds = workingAlma
+        val over = withLeadsAbove(threads, workingAlma)
+        if (leadIdsOverWork != over) leadIdsOverWork = over
+        leadsKnown = true
         if (workingHerdrLeadPaneIds != workingHerdr) workingHerdrLeadPaneIds = workingHerdr
         if (leadChildIds != kids) {
             leadChildIds = kids
@@ -1966,7 +1976,7 @@ class AppModel {
         val before = threads.firstOrNull { it.id == id } ?: return
         val prev = before.gtdStatus
         if (prev == status) return
-        if (status == "archived" && (before.isGenerating || id in subagentWorkingIds)) return
+        if (status == "archived" && archiveBlocked(before)) return
         val snapshots = buildList {
             add(id to before.raw)
             leadDescendantIds(id).forEach { cid ->
@@ -1996,7 +2006,10 @@ class AppModel {
     /** Archive a chat (same `gtdStatus = "archived"` + `archivedFrom` as desktop). */
     suspend fun archiveThread(id: String) = setThreadStatus(id, "archived")
 
-    fun canArchive(t: ChatThread): Boolean = archivable(t, isThreadWorking(t))
+    fun canArchive(t: ChatThread): Boolean = archivable(t, archiveBlocked(t))
+
+    fun archiveBlocked(t: ChatThread): Boolean =
+        isThreadWorking(t) || t.id in leadIdsOverWork || leadUnread(threads, t.id, leadsKnown)
 
     /** Archives picked chats Leads-first so cascade and Unarchive preserve original statuses. */
     suspend fun archiveThreads(ids: Set<String>) {
@@ -2740,6 +2753,24 @@ internal fun listed(list: List<ChatThread>): List<ChatThread> =
     list.filter { !it.isHidden }.sortedByDescending { it.updatedAt }
 
 internal fun archivable(t: ChatThread, working: Boolean): Boolean = !t.isArchived && !t.isGenerating && !working
+
+/** Whether [id] leads chats whose work this computer has not told of yet. */
+internal fun leadUnread(threads: List<ChatThread>, id: String, known: Boolean): Boolean =
+    !known && threads.any { it.leadParentId == id }
+
+/** An older Alma has no leads to wait for. */
+internal fun noLeadsHere(err: Throwable): Boolean = (err as? me.yetone.alma.networking.ApiError)?.status == 404
+
+internal fun withLeadsAbove(threads: List<ChatThread>, ids: Set<String>): Set<String> {
+    if (ids.isEmpty()) return emptySet()
+    val parents = threads.associate { it.id to it.leadParentId }
+    val out = ids.toHashSet()
+    for (id in ids) {
+        var up = parents[id]
+        while (up != null && out.add(up)) up = parents[up]
+    }
+    return out
+}
 
 internal fun leadsFirst(threads: List<ChatThread>, ids: Set<String>): List<String> {
     val parents = threads.associate { it.id to it.leadParentId }

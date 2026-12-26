@@ -9,8 +9,9 @@ final class ArchivePickedTests: XCTestCase {
     func testArchivePicked() async {
         let tree = [chat("g", #"{"gtdStatus":"done","leadParentId":"k"}"#), chat("k", #"{"gtdStatus":"in_progress","leadParentId":"l"}"#), chat("l", #"{"gtdStatus":"todo"}"#)]
         XCTAssertEqual(AppModel.leadsFirst(tree, ["g", "l"]), ["l", "g"]); XCTAssertEqual(AppModel.leadsFirst(tree, ["g", "k", "l"]), ["l", "k", "g"])
-        let backend = ArchiveBackend(refuses: "/api/threads/fail"); let app = AppModel(); app.useBackendForTesting(backend)
+        let backend = ArchiveBackend(refuses: "/api/threads/fail", leads: "{}"); let app = AppModel(); app.useBackendForTesting(backend)
         app.seedThreadsForTesting(tree + [chat("loose"), chat("fail"), chat("old", #"{"gtdStatus":"archived","archivedFrom":"done"}"#), chat("busy", gen: true)])
+        await app.refreshActiveLeads()
         XCTAssertTrue(app.canArchive(chat("ok"))); XCTAssertFalse(app.canArchive(chat("old", #"{"gtdStatus":"archived"}"#))); XCTAssertFalse(app.canArchive(chat("busy", gen: true)))
         let done = await app.archiveThreads(["g", "l", "loose", "fail", "old", "busy"])
         XCTAssertEqual(Set(done.undo), ["l", "loose"]); XCTAssertEqual(done.count, 3); XCTAssertEqual(Set(backend.puts), ["/api/threads/l", "/api/threads/loose"])
@@ -23,19 +24,36 @@ final class ArchivePickedTests: XCTestCase {
     func testAWorkingLeadStays() async {
         let backend = ArchiveBackend(leads: #"{"leads":[{"ref":"alma:l","active":true,"counts":{"total":1,"working":1}},{"ref":"alma:idle","active":true,"counts":{"total":1}}]}"#)
         let app = AppModel(); app.useBackendForTesting(backend)
-        app.seedThreadsForTesting([chat("l"), chat("idle")])
+        app.seedThreadsForTesting([chat("top"), chat("l", #"{"leadParentId":"top"}"#), chat("idle")])
         await app.refreshActiveLeads()
-        XCTAssertFalse(app.canArchive(chat("l"))); XCTAssertTrue(app.canArchive(chat("idle")))
-        let done = await app.archiveThreads(["l", "idle"])
+        XCTAssertFalse(app.canArchive(chat("l"))); XCTAssertFalse(app.canArchive(chat("top"))); XCTAssertTrue(app.canArchive(chat("idle")))
+        for id in ["l", "top"] { await app.setThreadStatus(id, to: "archived") }
+        let done = await app.archiveThreads(["top", "l", "idle"])
         XCTAssertEqual(done.undo, ["idle"]); XCTAssertEqual(backend.puts, ["/api/threads/idle"])
+        await app.setThreadStatus("top", to: "done")
+        XCTAssertEqual(app.threads.first { $0.id == "top" }?.gtdStatus, "done")
+    }
+
+    /// Until the computer has told which Leads work, one that leads chats waits; an older Alma has none to tell of.
+    func testALeadWaitsUntilItsWorkIsKnown() async {
+        for (status, waits) in [(500, true), (404, false), (200, false)] {
+            let backend = ArchiveBackend(leads: "{}", leadStatus: status)
+            let app = AppModel(); app.useBackendForTesting(backend)
+            app.seedThreadsForTesting([chat("top"), chat("kid", #"{"leadParentId":"top"}"#), chat("loose")])
+            XCTAssertFalse(app.canArchive(chat("top"))); XCTAssertTrue(app.canArchive(chat("loose")))
+            await app.refreshActiveLeads()
+            XCTAssertEqual(app.canArchive(chat("top")), !waits, "\(status)")
+            await app.setThreadStatus("top", to: "archived")
+            XCTAssertEqual(backend.puts, waits ? [] : ["/api/threads/top"], "\(status)")
+        }
     }
 }
 private final class ArchiveBackend: Backend, @unchecked Sendable {
-    private let lock = NSLock(); private var sent: [String] = []; private let refused: String?; private let leads: String?
+    private let lock = NSLock(); private var sent: [String] = []; private let refused: String?; private let leads: String?; private let leadStatus: Int
     var puts: [String] { lock.withLock { sent } }; var displayName: String { "Test" }; var isEncrypted: Bool { false }
-    init(refuses: String? = nil, leads: String? = nil) { refused = refuses; self.leads = leads }
+    init(refuses: String? = nil, leads: String? = nil, leadStatus: Int = 200) { refused = refuses; self.leads = leads; self.leadStatus = leadStatus }
     func request(_ m: String, _ p: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
-        if m == "GET", p == "/api/lead/all", let leads { return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: Data(leads.utf8)) }
+        if m == "GET", p == "/api/lead/all", let leads { return HTTPResponse(status: leadStatus, headers: ["content-type": "application/json"], body: Data(leads.utf8)) }
         guard m == "PUT", p != refused else { throw URLError(.timedOut) }; lock.withLock { sent.append(p) }
         return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: Data("{}".utf8))
     }

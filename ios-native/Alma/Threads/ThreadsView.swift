@@ -2725,7 +2725,7 @@ extension ThreadsView {
                             Label(st.title, systemImage: st.symbol)
                         }
                     }
-                    .disabled(st.id == "archived" && (t.isGenerating || app.hasActiveSubagent(t.id)))
+                    .disabled(st.id == "archived" && app.archiveBlocked(t))
                 }
             } label: {
                 Label("Set Status", systemImage: "checklist")
@@ -2734,7 +2734,7 @@ extension ThreadsView {
         } else if t.isArchived {
             Button { Task { await page.it.app.unarchiveThread(t.id) } } label: { Label("Unarchive", systemImage: "tray") }
                 .disabled(!app.status.isOnline)
-        } else if !t.isGenerating && !app.hasActiveSubagent(t.id) {
+        } else if app.canArchive(t) {
             Button { Task { await page.it.app.archiveThread(t.id) } } label: { Label("Archive", systemImage: "archivebox") }
                 .disabled(!app.status.isOnline)
         }
