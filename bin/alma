@@ -15940,11 +15940,26 @@ Options:
         try {
             WS = (await import('ws')).default;
         } catch {
-            if (typeof WebSocket !== 'undefined') {
-                WS = WebSocket; // Node 22+ built-in
-            } else {
-                console.error('Error: WebSocket support not available');
-                process.exit(1);
+            // Packaged installs ship this CLI at resources/cli/alma with no
+            // node_modules next to it, but the bundle does contain ws under
+            // lib/node_modules/ — just not on the resolution path from here.
+            // Resolve it relative to this file before giving up on the real
+            // package; the built-in client below remains the fallback for
+            // layouts with no bundle to borrow from (e.g. a lone copy).
+            const cliDir = _path.dirname(__alma_filename);
+            for (const rel of ['../../lib/node_modules/ws/wrapper.mjs', '../lib/node_modules/ws/wrapper.mjs']) {
+                try {
+                    WS = (await import(_path.join(cliDir, rel))).default;
+                    break;
+                } catch {}
+            }
+            if (!WS) {
+                if (typeof WebSocket !== 'undefined') {
+                    WS = WebSocket; // Node 22+ built-in
+                } else {
+                    console.error('Error: WebSocket support not available');
+                    process.exit(1);
+                }
             }
         }
 
@@ -15962,9 +15977,23 @@ Options:
             process.exit(1);
         }
 
+        // The packaged CLI ships without node_modules, so `import('ws')` fails
+        // there and we land on Node's built-in WebSocket, which has no `.on()`.
+        // Adapt it to the EventEmitter-style API used below.
+        if (typeof ws.on !== 'function') {
+            ws.on = (event, handler) => {
+                ws.addEventListener(event, e => {
+                    if (event === 'message') handler(e.data);
+                    else if (event === 'error') handler(new Error(e.error?.message || e.message || 'WebSocket error'));
+                    else handler(e);
+                });
+            };
+        }
+
         // Track state
         let fullText = '';
         let hadError = false;
+        let wsErrorLogged = false;
         let timedOut = false;
         const timeoutMs = timeoutSeconds * 1000;
         let inThinking = false; // tracks if we're inside a <think> block
@@ -16006,6 +16035,8 @@ Options:
 
             ws.on('error', err => {
                 console.error(`Error: WebSocket connection failed: ${err.message}`);
+                hadError = true;
+                wsErrorLogged = true;
                 if (timeout) clearTimeout(timeout);
                 reject(err);
             });
@@ -16256,8 +16287,13 @@ Options:
 
         try {
             await done;
-        } catch {
-            // WebSocket error already logged
+        } catch (err) {
+            // Never fail silently: a rejected run is an error exit, and if the
+            // WebSocket error handler did not already report it, report it here.
+            hadError = true;
+            if (!wsErrorLogged) {
+                console.error(`Error: ${err?.message || err}`);
+            }
         }
 
         // Output buffered text if --no-stream
