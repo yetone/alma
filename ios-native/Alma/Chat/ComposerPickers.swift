@@ -218,9 +218,7 @@ enum ComposerSkills {
             search = r.upperBound
             guard leftOk && rightOk else { continue }
             var from = r.lowerBound
-            if from > cursor, isSpace(text.index(before: from)) {
-                from = text.index(before: from)
-            } else if search < text.endIndex, isSpace(search) {
+            if search < text.endIndex, isSpace(search) {
                 search = text.index(after: search)
             }
             out += text[cursor..<from]
@@ -233,6 +231,8 @@ enum ComposerSkills {
     /// token goes from wherever it stands, or is added at the caret.
     static func toggle(_ skill: SkillInfo, head: String, tail: String) -> (head: String, tail: String) {
         let before = contains(head, skill: skill), after = contains(tail, skill: skill)
+            } else if from > cursor, isSpace(text.index(before: from)) {
+                from = text.index(before: from)
         if before || after {
             // What follows the caret starts mid-line: `join` puts a space there.
             let rest = after ? String(remove(tail, skill: skill).drop { $0 == " " || $0 == "\t" }) : tail

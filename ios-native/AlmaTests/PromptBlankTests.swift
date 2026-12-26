@@ -128,6 +128,7 @@ final class PromptBlankTests: XCTestCase {
         XCTAssertEqual(pick("/des <design> fix\n    a  = 1", 0), "fix\n    a  = 1")
         XCTAssertEqual(pick("    a <design>\n    /des b", 19), "    a\n    b")
         XCTAssertEqual(pick("/des a <design> <design> b", 0), "a b")
+        XCTAssertEqual(pick("/des if x:\n\t<design> y", 0), "if x:\n\ty")
     }
 
     /// A mention typed over the blank is looked for by itself, not with the

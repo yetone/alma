@@ -175,7 +175,7 @@ object ComposerSkills {
             val leftOk = from == 0 || text[from - 1].isWhitespace()
             val rightOk = search == text.length || text[search].isWhitespace()
             if (!leftOk || !rightOk) continue
-            if (from > cursor && isSpace(from - 1)) from-- else if (search < text.length && isSpace(search)) search++
+            if (search < text.length && isSpace(search)) search++ else if (from > cursor && isSpace(from - 1)) from--
             out.append(text, cursor, from)
             cursor = search
         }

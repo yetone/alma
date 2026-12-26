@@ -123,5 +123,6 @@ class PromptBlankTest {
         assertEquals("fix\n    a  = 1", pick("/des <design> fix\n    a  = 1", 0))
         assertEquals("    a\n    b", pick("    a <design>\n    /des b", 19))
         assertEquals("a b", pick("/des a <design> <design> b", 0))
+        assertEquals("if x:\n\ty", pick("/des if x:\n\t<design> y", 0))
     }
 }
