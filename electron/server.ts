@@ -90,6 +90,7 @@ import { generateImageAsynchronously } from './async-image-generation';
 import { createAzure } from '@ai-sdk/azure';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
+import { acpOwnTools } from './acp-turn-tools';
 import {
     streamText,
     generateText,
@@ -29452,7 +29453,7 @@ ${memoryList}`;
             console.log('[Tools] noTools flag set, skipping all tools');
             selectedTools = undefined;
         } else if (provider?.type === 'acp') {
-            const acpSession = acpSessionManager.getSession(threadId, provider.id);
+            const goRunsAgent = !!GO_ACP_URL && attempt.goDriven === true;
 
             // Extract MCP tool keys from effectiveToolKeys (format: serverName__toolName)
             const mcpToolKeys = effectiveToolKeys.filter(key => key.includes('__'));
@@ -29477,11 +29478,11 @@ ${memoryList}`;
                     console.log('[ACP] Using acpTools() for MCP tools:', Object.keys(selectedMcpTools));
                 } else {
                     // No valid MCP tools found, use ACP provider's built-in tools
-                    selectedTools = acpSession?.provider.tools;
+                    selectedTools = await acpOwnTools(goRunsAgent);
                 }
             } else {
                 // No MCP tools selected, use ACP provider's built-in tools
-                selectedTools = acpSession?.provider.tools;
+                selectedTools = await acpOwnTools(goRunsAgent);
             }
         } else if (!toolsInGoFrame) {
             // Load ALL available tools (built-in + MCP) to enable ToolSearch dynamic
