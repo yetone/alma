@@ -314,6 +314,9 @@ type roomLaneState struct {
 	// routing counts owner messages being routed: the room is at work
 	// from the moment one arrives, before any member is woken.
 	routing int
+	// stopSeq increments on StopRoom so an in-flight OnUserMessage cannot
+	// wake bots after the owner already stopped the room.
+	stopSeq uint64
 	// generating is what clients were last told about the room thread
 	// (thread_generating); genLead the bot they were shown thinking, and
 	// genPosted whether anything was posted since it turned on. genMu keeps
@@ -325,17 +328,67 @@ type roomLaneState struct {
 }
 
 // activeLocked: a member's wake is waiting out its debounce, a member is
-// triaging or thinking, or an owner message is being routed. o.mu is held.
+// triaging, thinking or waiting to retry, or an owner message is being routed. o.mu is held.
 func (st *roomLaneState) activeLocked() bool {
 	if st.routing > 0 {
 		return true
 	}
 	for _, r := range st.runners {
-		if r.busy || r.timer != nil {
+		if r.busy || r.timer != nil || r.retry != nil {
 			return true
 		}
 	}
 	return false
+}
+
+// IsRoomActive reports whether any member lane in roomID is routing, waiting,
+// thinking, or scheduled for retry.
+func (o *Orchestrator) IsRoomActive(roomID string) bool {
+	if roomID == "" {
+		return false
+	}
+	o.mu.Lock()
+	st := o.rooms[roomID]
+	active := st != nil && st.activeLocked()
+	o.mu.Unlock()
+	return active
+}
+
+// BeginUserMessage marks a room as actively routing before the caller
+// dispatches OnUserMessage asynchronously, eliminating the idle window
+// between HTTP/WS acceptance and the background goroutine starting.
+// The returned dispatch function aborts cleanly if StopRoom ran after
+// BeginUserMessage, and release is idempotent.
+func (o *Orchestrator) BeginUserMessage(roomID string) (wasActive bool, dispatch func(ctx context.Context, text string) error, release func()) {
+	o.mu.Lock()
+	st := o.roomStateLocked(roomID)
+	wasActive = st.activeLocked()
+	st.routing++
+	stopSeq := st.stopSeq
+	o.mu.Unlock()
+	o.syncRoomGenerating(roomID)
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			o.mu.Lock()
+			if cur := o.rooms[roomID]; cur != nil && cur.routing > 0 {
+				cur.routing--
+			}
+			o.mu.Unlock()
+			o.syncRoomGenerating(roomID)
+		})
+	}
+	dispatch = func(ctx context.Context, text string) error {
+		defer release()
+		o.mu.Lock()
+		stopped := o.roomStateLocked(roomID).stopSeq != stopSeq
+		o.mu.Unlock()
+		if stopped {
+			return nil
+		}
+		return o.onUserMessage(ctx, roomID, text, stopSeq)
+	}
+	return wasActive, dispatch, release
 }
 
 // yieldLocked: a teammate that goes before r is waking, triaging or
@@ -2148,6 +2201,7 @@ func (o *Orchestrator) StopRoom(roomThreadID string) int {
 	n := o.cancelRoomLanes(roomThreadID)
 	o.mu.Lock()
 	if st := o.rooms[roomThreadID]; st != nil {
+		st.stopSeq++
 		for _, r := range st.runners {
 			if r.retry != nil { // a wake put off is stopped too
 				r.retry.Stop()

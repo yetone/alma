@@ -852,6 +852,13 @@ func botIDs(bs []BotProfile) []string {
 // all of them, or only the ones it names when the router says it is meant
 // for them. Each still decides for itself whether to speak.
 func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string) error {
+	o.mu.Lock()
+	stopSeq := o.roomStateLocked(threadID).stopSeq
+	o.mu.Unlock()
+	return o.onUserMessage(ctx, threadID, text, stopSeq)
+}
+
+func (o *Orchestrator) onUserMessage(ctx context.Context, threadID, text string, stopSeq uint64) error {
 	room, err := o.GetRoom(ctx, threadID)
 	if err != nil || room == nil {
 		return err
@@ -864,7 +871,12 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 	// client marked it generating when it sent, and is told when that ends
 	// even if nobody is woken.
 	o.mu.Lock()
-	o.roomStateLocked(threadID).routing++
+	st := o.roomStateLocked(threadID)
+	if st.stopSeq != stopSeq {
+		o.mu.Unlock()
+		return nil
+	}
+	st.routing++
 	o.mu.Unlock()
 	defer func() {
 		o.mu.Lock()
@@ -892,7 +904,7 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 		host.StopGeneration(threadID)
 	}
 	o.mu.Lock()
-	st := o.roomStateLocked(threadID)
+	st = o.roomStateLocked(threadID)
 	st.botTurns = 0
 	st.spoke = nil
 	st.humanAt = time.Now()
@@ -925,10 +937,21 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, text string)
 			o.mu.Unlock()
 		}
 	}
+	o.mu.Lock()
+	stopped := st.stopSeq != stopSeq
+	o.mu.Unlock()
+	if stopped {
+		return nil
+	}
 	log.Printf("[Room] owner spoke in %s: waking %s", threadID, roomWakeList(members, only))
 	o.wakeRoomBots(rctx, room, "", only)
 	o.emitRoomChanged(rctx, threadID)
 	return nil
+}
+
+// ActiveMembers returns the enabled member profiles of room.
+func (o *Orchestrator) ActiveMembers(ctx context.Context, room *BotRoomSummary) []BotProfile {
+	return o.memberProfiles(ctx, room)
 }
 
 // roomNewestHumanLine is the id of the newest human line with text.

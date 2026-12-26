@@ -1257,3 +1257,62 @@ func TestRoomRoundRunsOnOneConnection(t *testing.T) {
 		t.Fatal("the round never finished on one connection")
 	}
 }
+
+func TestRoomActiveTracksRetryAndBeginUserMessage(t *testing.T) {
+	g := newGroupFixture(t)
+	rid := g.room.ThreadID
+	if g.orch.IsRoomActive(rid) {
+		t.Fatal("idle room reported active")
+	}
+
+	was1, _, finish1 := g.orch.BeginUserMessage(rid)
+	if was1 {
+		t.Fatal("first BeginUserMessage reported already active")
+	}
+	if !g.orch.IsRoomActive(rid) {
+		t.Fatal("room not active while BeginUserMessage routing is in flight")
+	}
+	was2, _, finish2 := g.orch.BeginUserMessage(rid)
+	if !was2 {
+		t.Fatal("second concurrent BeginUserMessage did not observe active room")
+	}
+	// Repeated finish1 calls must be idempotent and leave routing=1 from finish2.
+	finish1()
+	finish1()
+	if !g.orch.IsRoomActive(rid) {
+		t.Fatal("room went idle after duplicate finish1 while finish2 was still pending")
+	}
+	finish2()
+	if g.orch.IsRoomActive(rid) {
+		t.Fatal("room stayed active after all routing finishes")
+	}
+
+	// StopRoom before dispatch runs must prevent waking bots.
+	_, dispatch3, release3 := g.orch.BeginUserMessage(rid)
+	g.orch.StopRoom(rid)
+	if err := dispatch3(g.ctx, "ignored after stop"); err != nil {
+		t.Fatalf("dispatch3 after StopRoom: %v", err)
+	}
+	release3()
+	if g.orch.IsRoomActive(rid) {
+		t.Fatal("room became active after dispatch following StopRoom")
+	}
+
+	// Pending retry timer alone must keep IsRoomActive true.
+	g.orch.mu.Lock()
+	st := g.orch.roomStateLocked(rid)
+	r := &roomRunner{botID: g.dev.ID, retry: time.AfterFunc(time.Hour, func() {})}
+	st.runners[g.dev.ID] = r
+	g.orch.mu.Unlock()
+	t.Cleanup(func() {
+		g.orch.mu.Lock()
+		if r.retry != nil {
+			r.retry.Stop()
+			r.retry = nil
+		}
+		g.orch.mu.Unlock()
+	})
+	if !g.orch.IsRoomActive(rid) {
+		t.Fatal("room with pending retry timer reported idle")
+	}
+}
