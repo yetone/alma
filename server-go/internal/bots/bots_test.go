@@ -817,6 +817,57 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 	}
 }
 
+func TestGoalFailedDependencyWakesRoomBotsWhenBlocked(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+	des, err := reg.CreateBot(ctx, CreateBotInput{Name: "Des", Slug: "des"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch := NewOrchestrator(reg)
+	fastRoomTiming(t, orch)
+	host := &fakeHost{db: db}
+	orch.Attach(host)
+
+	room, err := orch.CreateRoom(ctx, CreateRoomInput{
+		Title:        "Blocked DAG Room",
+		MemberBotIDs: []string{des.ID, dev.ID},
+		LeadBotID:    des.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Ship", LeadBotID: des.ID}); err != nil {
+		t.Fatal(err)
+	}
+	t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Design", OwnerBotID: des.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Build", OwnerBotID: dev.ID, DependsOn: []string{t1.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := orch.ApproveAndStartGoal(ctx, room.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+
+	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_"+t1.ID, "th_"+t1.ID, "failed", "", "Interrupted (Alma quit while it ran)")
+
+	orch.mu.Lock()
+	st := orch.rooms[room.ThreadID]
+	woke := st != nil && st.activeLocked()
+	orch.mu.Unlock()
+	if !woke {
+		t.Fatal("expected room bots to wake when remaining todo tasks are blocked on a failed dependency")
+	}
+}
+
 func TestRoutesAndTurnTokenAntiSpoofing(t *testing.T) {
 	ctx := context.Background()
 	db, dir := openTestDB(t)

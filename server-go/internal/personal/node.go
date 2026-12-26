@@ -67,6 +67,7 @@ type NodeHost struct {
 	Pending        func() bool
 	Idle           func() bool
 	Busy           func(threadID string) bool
+	GoIsRecovering func(threadID string) bool
 	LocalSync      func(typ string, data any)
 	OnPendingState func(snapshot *jsonx.Object)
 	// OnStateChanged fires on every StateChanged snapshot (Node idle or awake),
@@ -123,6 +124,10 @@ func (h *NodeHost) AutoResumeUsageLimit(ctx context.Context) bool {
 		return true
 	}
 	return h.AutoResumeOn(ctx)
+}
+
+func (h *NodeHost) IsRecovering(_ context.Context, threadID string) bool {
+	return h != nil && h.GoIsRecovering != nil && h.GoIsRecovering(threadID)
 }
 
 func (h *NodeHost) pending() bool { return h.Pending != nil && h.Pending() }
@@ -796,6 +801,15 @@ func (s *Service) Op(ctx context.Context, in *jsonx.Object) (any, error) {
 func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 	op := sv(in, "op")
 	if op == "start" {
+		if raw, ok := in.Val("recoveringThreadIds").([]any); ok && s.OnNodeStartRecovery != nil {
+			ids := make([]string, 0, len(raw))
+			for _, v := range raw {
+				if id, ok := v.(string); ok && id != "" {
+					ids = append(ids, id)
+				}
+			}
+			s.OnNodeStartRecovery(ctx, ids)
+		}
 		s.nodeIn.Store(true)
 		if a := s.agent(); a != nil && s.goBoot.Load() {
 			return s.bootSnapshot(a), nil
@@ -845,6 +859,16 @@ func (s *Service) nodeOp(ctx context.Context, in *jsonx.Object) (any, error) {
 		data, _ := jsonx.AsObject(in.Val("data"))
 		if data != nil {
 			a.ThreadEvent(ctx, sv(in, "type"), data)
+		}
+	case "recoveryAborted":
+		tid := sv(in, "threadId")
+		if s.OnNodeRecoverySettled != nil {
+			s.OnNodeRecoverySettled(ctx, tid)
+		}
+		a.FailUnrecoveredRun(ctx, tid)
+	case "recoverySettled":
+		if s.OnNodeRecoverySettled != nil {
+			s.OnNodeRecoverySettled(ctx, sv(in, "threadId"))
 		}
 	case "inbound":
 		m := InboundMessage{Source: sv(in, "source"), From: sv(in, "from"), Subject: sv(in, "subject"), Text: sv(in, "text"), URL: sv(in, "url"), ThreadKey: sv(in, "threadKey"), Self: sv(in, "self")}
