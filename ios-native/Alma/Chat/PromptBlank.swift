@@ -50,6 +50,9 @@ struct PickedPrompt {
     /// the next blank after it or the end of the prompt. Nil when nothing
     /// follows a prompt without a blank: it is sent.
     let blank: FieldSelection?
+    /// The `/` or `@` the prompt ends in, with the caret behind it. Nobody
+    /// typed it, so it opens no list.
+    let run: ComposerTrigger?
 
     init(_ prompt: PromptInfo, in draft: String, at trigger: ComposerTrigger) {
         let (head, tail) = trigger.around(draft)
@@ -72,6 +75,7 @@ struct PickedPrompt {
         } else {
             blank = FieldSelection(text: joined, range: NSRange(location: (head + plain).utf16.count, length: 0))
         }
+        run = blank?.range.length == 0 ? ComposerTrigger.detect(in: head + plain) : nil
     }
 }
 

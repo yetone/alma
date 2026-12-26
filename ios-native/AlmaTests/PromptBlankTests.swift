@@ -68,6 +68,19 @@ final class PromptBlankTests: XCTestCase {
         XCTAssertEqual(chip.blank?.range, NSRange(location: 17, length: 8))
     }
 
+    /// The caret stops behind a prompt that ends in a "/" or "@" word: that
+    /// is no list being asked for.
+    func testAPromptsOwnLastWordOpensNoList() throws {
+        func run(_ content: String, _ tail: String = " now") throws -> ComposerTrigger? {
+            PickedPrompt(try prompt(content), in: "👍 /ti" + tail, at: .slash(query: "ti", start: 2)).run
+        }
+        XCTAssertEqual(try run("Then run /review"), .slash(query: "review", start: 11))
+        XCTAssertEqual(try run("Ask @alice about it"), .at(query: "alice about it", start: 6))
+        XCTAssertNil(try run("Tidy the diff"))
+        XCTAssertNil(try run("Then run /review", " {{file}}"), "a blank is selected")
+        XCTAssertNil(try run("Then run /review", ""), "sent")
+    }
+
     /// Its references are chips; the selection is for the text with them.
     func testAPickedPromptsReferences() throws {
         let picked = PickedPrompt(try prompt("Compare @[main.go](alma://file/m) with {{file}}"), in: "/", at: .slash(query: "", start: 0))

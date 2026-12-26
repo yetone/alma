@@ -65,6 +65,18 @@ class PromptBlankTest {
         assertEquals(TextRange(17, 25), chip.blank?.range)
     }
 
+    /** The caret stops behind a prompt that ends in a "/" or "@" word: that
+     *  is no list being asked for. */
+    @Test fun aPromptsOwnLastWordOpensNoList() {
+        fun run(content: String, tail: String = " now") =
+            PickedPrompt(PromptInfo("1", "n", content), "fix /ti" + tail, ComposerTrigger.Slash("ti", 4)).run
+        assertEquals(ComposerTrigger.Slash("review", 13), run("Then run /review"))
+        assertEquals(ComposerTrigger.At("alice about it", 8), run("Ask @alice about it"))
+        assertNull(run("Tidy the diff"))
+        assertNull("a blank is selected", run("Then run /review", " {{file}}"))
+        assertNull("sent", run("Then run /review", ""))
+    }
+
     /** Its references are chips; the selection is for the text with them. */
     @Test fun aPickedPromptsReferences() {
         val picked = PickedPrompt(PromptInfo("1", "n", "Compare @[main.go](alma://file/m) with {{file}}"), "/", ComposerTrigger.Slash("", 0))

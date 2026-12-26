@@ -46,6 +46,10 @@ class PickedPrompt(prompt: PromptInfo, draft: String, trigger: ComposerTrigger) 
      *  follows a prompt without a blank: it is sent. */
     val blank: FieldSelection?
 
+    /** The `/` or `@` the prompt ends in, with the caret behind it. Nobody
+     *  typed it, so it opens no list. */
+    val run: ComposerTrigger?
+
     init {
         val (head, tail) = trigger.around(draft)
         // References become chips here, not in the composer's textChanged:
@@ -64,5 +68,6 @@ class PickedPrompt(prompt: PromptInfo, draft: String, trigger: ComposerTrigger) 
             next != null -> FieldSelection(text, TextRange(at + next.start, at + next.end))
             else -> FieldSelection(text, TextRange((head + plain).length))
         }
+        run = if (blank?.range?.collapsed == true) ComposerTrigger.detect(head + plain) else null
     }
 }
