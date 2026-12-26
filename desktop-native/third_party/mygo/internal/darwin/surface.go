@@ -170,6 +170,11 @@ type surface struct {
 	markedSel   nsRange
 	keyDown     bool // in interpretKeyEvents: text typed with the key
 	keyDownCtrl bool // in interpretKeyEvents with ModCtrl held
+	// withheld is the key keyDown: kept from the content while the input
+	// method composed, or Backspace, during interpretKeyEvents:
+	// doCommandBySelector: sends it if the input method ends the
+	// composition and passes the key on.
+	withheld *platform.SurfaceEvent
 
 	// Accessibility: whether the content describes its frames, the last
 	// tree, the elements of its nodes and those at the top (an NSArray).
@@ -1072,18 +1077,29 @@ func registerSurfaceClass() {
 			// like Squirrel/Rime (Ctrl+` / Ctrl+Shift+`) receive their hotkeys.
 			ime := s.input.Active && !s.input.NoInputMethod && mods&platform.ModSuper == 0
 			// A key typed while the input method composes is the input
-			// method's alone, as Enter choosing a candidate or Escape
-			// giving the composition up, as GTK's and IMM32's filtering
-			// keeps them on Linux and Windows.
-			if !ime || !s.hasMarkedText() {
-				s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")})
+			// method's, as Enter choosing a candidate or Escape giving the
+			// composition up, as GTK's and IMM32's filtering keeps them on
+			// Linux and Windows, unless the input method passes it on
+			// (doCommandBySelector:). So is Backspace while an input
+			// method is on: the Korean one composes without marked text,
+			// replacing the syllable before the caret, and takes a jamo
+			// back with Backspace the same way (한 → 하).
+			// (egoist/mygo#1404, egoist/mygo#2100)
+			key := platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")}
+			withheld := ime && (s.hasMarkedText() || key.Key == platform.KeyBackspace)
+			if !withheld {
+				s.send(key)
 			}
 			// Input methods see the key while a text input has the focus;
 			// they answer with insertText: or setMarkedText:.
 			if ime {
 				s.keyDown = true
 				s.keyDownCtrl = mods&platform.ModCtrl != 0
-				send(self, "interpretKeyEvents:", uintptr(nsArray(ev)))
+				if withheld {
+					s.withheld = &key
+				}
+				interpretKeys(self, ev)
+				s.withheld = nil
 				s.keyDownCtrl = false
 				s.keyDown = false
 			} else if text {
@@ -1202,7 +1218,24 @@ func registerSurfaceClass() {
 			screen := msgRectToRect(s.w.win, sel("convertRectToScreen:"), inWindow)
 			return cgRect{X: screen.Origin.X, Y: screen.Origin.Y, W: screen.Size.Width, H: screen.Size.Height}
 		}),
-		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {}),
+		// The input method passes on the key it was given (insertNewline:
+		// for Return, moveLeft: for the left arrow…), as the Korean one
+		// does once Return or an arrow committed the syllable it composed,
+		// and Backspace (deleteBackward:) once it has no jamo to take back:
+		// the content gets the key it held back, as a text view acts on
+		// the command. Input methods that keep the key, as Return choosing
+		// a candidate in Japanese or Chinese, do not ask for its command,
+		// or still compose; a key the content got already, or a command
+		// outside keyDown:, sends nothing.
+		method("doCommandBySelector:", func(self id, _ objc.SEL, cmd objc.SEL) {
+			s := b().surfaceOf(self)
+			if s == nil || s.withheld == nil || s.hasMarkedText() {
+				return
+			}
+			key := *s.withheld
+			s.withheld = nil
+			s.send(key)
+		}),
 	}...))
 }
 
