@@ -100,7 +100,8 @@ type StartBotTurnOpts struct {
 	// UserText, when set, is the turn's new user message (a room lane is
 	// shown the room's new messages this way); else the turn continues the
 	// thread as it stands.
-	UserText string
+	UserText  string
+	FileParts []any
 }
 
 // DispatchGoalTaskInput requests a background run for one goal task.

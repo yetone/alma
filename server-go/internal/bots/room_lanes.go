@@ -904,7 +904,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	// The room may have moved while this bot waited for a slot: show it the
 	// newest state.
 	log = host.RoomLog(ctx, r.room, roomLogWindow)
-	delta, newest := roomDelta(room, bot, log, seen, fresh)
+	delta, newest, files := roomDelta(room, bot, log, seen, fresh)
 	if delta == "" {
 		return
 	}
@@ -934,7 +934,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	o.setInCall(r, true)
 	out := o.laneTurn(ctx, host, StartBotTurnOpts{
 		ThreadID: lane, Model: turnModel, BotID: bot.ID, RoomThreadID: r.room,
-		Source: "bot-room", EphemeralContext: eph, UserText: delta,
+		Source: "bot-room", EphemeralContext: eph, UserText: delta, FileParts: files,
 	})
 	o.setInCall(r, false)
 	// Every turn is paid for, posted or not (held, dropped, silent, failed),
@@ -990,11 +990,11 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 			return
 		}
 		log = host.RoomLog(ctx, r.room, roomLogWindow)
-		follow := o.roomHeldFollow(r, bot, hold, log)
+		follow, files := o.roomHeldFollow(r, bot, hold, log)
 		eph = o.buildRoomPromptContext(ctx, room, bot, note, log)
 		out = o.laneTurn(ctx, host, StartBotTurnOpts{
 			ThreadID: lane, Model: turnModel, BotID: bot.ID, RoomThreadID: r.room,
-			Source: "bot-room", EphemeralContext: eph, UserText: follow,
+			Source: "bot-room", EphemeralContext: eph, UserText: follow, FileParts: files,
 		})
 		o.setInCall(r, false)
 	}
@@ -1140,7 +1140,7 @@ func (o *Orchestrator) setInCall(r *roomRunner, v bool) {
 // roomHeldFollow is the HELD reply a bot thinks again with, built once it
 // has waited: what it was held for, anything posted while it waited, and
 // the numbered list of everything posted since the owner's newest message.
-func (o *Orchestrator) roomHeldFollow(r *roomRunner, bot *BotProfile, h *roomHold, log []RoomLine) string {
+func (o *Orchestrator) roomHeldFollow(r *roomRunner, bot *BotProfile, h *roomHold, log []RoomLine) (string, []any) {
 	o.mu.Lock()
 	seen := r.seen
 	o.mu.Unlock()
@@ -1162,9 +1162,10 @@ func (o *Orchestrator) roomHeldFollow(r *roomRunner, bot *BotProfile, h *roomHol
 		posted = []string{}
 	}
 	if h.peer != nil {
-		return roomHeldRepeat(*h.peer, later, posted, h.held)
+		return roomHeldRepeat(*h.peer, later, posted, h.held), roomFiles(roomHeldLines(later))
 	}
-	return roomHeldFresh(append(h.newer, later...), posted, h.held)
+	newer := append(h.newer, later...)
+	return roomHeldFresh(newer, posted, h.held), roomFiles(roomHeldLines(newer))
 }
 
 func cmpOr(a, b string) string {
@@ -1743,13 +1744,14 @@ func roomHeldPosted(posted []string) string {
 	return "\n\nPosted since the owner's newest message, in order:\n" + strings.Join(posted, "\n")
 }
 
+func roomHeldLines(lines []RoomLine) []RoomLine {
+	return lines[max(0, len(lines)-roomHeldShown):]
+}
+
 // roomHeldFresh is Cumora's freshness HELD envelope, with the numbered
 // list of what is posted since the owner's newest message.
 func roomHeldFresh(newer []RoomLine, posted []string, held int) string {
-	shown := newer
-	if len(shown) > roomHeldShown {
-		shown = shown[len(shown)-roomHeldShown:]
-	}
+	shown := roomHeldLines(newer)
 	lines := make([]string, 0, len(shown))
 	for _, l := range shown {
 		lines = append(lines, roomHeldLine(l, 200))
@@ -1772,9 +1774,7 @@ func roomHeldRepeat(peer RoomLine, later []RoomLine, posted []string, held int) 
 	out := fmt.Sprintf("[Room] HELD — your reply repeats a teammate's post:\n%s\n\nThey beat you to it, so it was not posted — and sent again, as is or reworded, it can never pass. Reply \"(no output)\": their post already covers it. Only if the owner's task still has an item nobody has posted (check the numbered list) post the item right after the LAST one instead.",
 		roomHeldLine(peer, 400))
 	if len(later) > 0 {
-		if len(later) > roomHeldShown {
-			later = later[len(later)-roomHeldShown:]
-		}
+		later = roomHeldLines(later)
 		lines := make([]string, 0, len(later))
 		for _, l := range later {
 			lines = append(lines, roomHeldLine(l, 200))
@@ -1810,11 +1810,19 @@ func roomUnreadSince(log []RoomLine, botID string, seen int64) []RoomLine {
 	return out
 }
 
+func roomFiles(lines []RoomLine) []any {
+	var files []any
+	for _, l := range lines {
+		files = append(files, l.FileParts...)
+	}
+	return files
+}
+
 // roomDelta is the lane's new user message: the room's messages since
 // seen (its own left out, they are already in the lane), or the recent
 // history for a fresh lane. It starts with "[" so the turn does not tag it
 // as the owner's. newest is the newest Seq it covers.
-func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64, fresh bool) (string, int64) {
+func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64, fresh bool) (string, int64, []any) {
 	var newest int64
 	for _, l := range log {
 		newest = max(newest, l.Seq)
@@ -1831,7 +1839,7 @@ func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64
 		lines = roomUnreadSince(log, bot.ID, seen)
 	}
 	if len(lines) == 0 {
-		return "", newest
+		return "", newest, nil
 	}
 	var b strings.Builder
 	b.WriteString(header)
@@ -1868,7 +1876,7 @@ func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64
 			}
 		}
 	}
-	return strings.TrimSpace(b.String()), newest
+	return strings.TrimSpace(b.String()), newest, roomFiles(lines)
 }
 
 // ── Routing ─────────────────────────────────────────────────────────────
