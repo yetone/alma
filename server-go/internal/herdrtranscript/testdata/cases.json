@@ -1689,6 +1689,21 @@
    "format": "pi",
    "end": -1,
    "want": 60
+  },
+  {
+   "name": "claude-codemode/before",
+   "op": "before",
+   "file": "claude-codemode.jsonl",
+   "end": -1,
+   "want": 400
+  },
+  {
+   "name": "claude-codemode/follow",
+   "op": "follow",
+   "file": "claude-codemode.jsonl",
+   "cuts": [
+    357
+   ]
   }
  ]
 }
