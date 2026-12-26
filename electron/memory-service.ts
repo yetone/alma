@@ -388,6 +388,26 @@ export class MemoryService {
         return storedModel !== currentModel;
     }
 
+    /**
+     * The settings go from one embedding model id to another ('' = none
+     * named). Only a rebuild writes down the vectors' model, so before the
+     * first one a switch looked like no change and old vectors were compared
+     * with the new model's. The model being left is theirs: write it down.
+     * Returns whether the vectors now need a rebuild.
+     */
+    noteEmbeddingModelSwitch(previousModelId: string, nextModelId: string): boolean {
+        if (!this.sqlite || previousModelId === nextModelId || this.getStoredEmbeddingModel()) return false;
+        const from = previousModelId || 'text-embedding-3-small';
+        if (from === nextModelId) return false;
+        try {
+            if (!this.sqlite.prepare('SELECT 1 FROM memory_embeddings LIMIT 1').get()) return false;
+        } catch {
+            return false; // no vectors
+        }
+        this.setStoredEmbeddingModel(from);
+        return true;
+    }
+
     // Rebuild all embeddings with a new model (parallel processing)
     async rebuildEmbeddings(provider: EmbeddingProvider, onProgress?: (progress: RebuildProgress) => void): Promise<{ success: boolean; error?: string }> {
         if (!this.db || !this.sqlite) {

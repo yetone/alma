@@ -21999,6 +21999,14 @@ Write it in the same language as the user's message (or the agent's reply if the
                 normalizeStoredNetworkTimeouts(mergedSettings.network as Record<string, unknown>);
             }
 
+            const embeddingModelOf = (settings: Record<string, any>): string => {
+                const model = settings.memory?.embeddingModel;
+                return typeof model === 'string' && model ? extractModelId(model) : '';
+            };
+            if (memoryService.noteEmbeddingModelSwitch(embeddingModelOf(existingData), embeddingModelOf(mergedSettings))) {
+                needsEmbeddingRebuild = true;
+            }
+
             // Save settings as JSON string
             const settingsJson = JSON.stringify(mergedSettings);
             const savedSettings = databaseService.saveSettings(settingsJson);
