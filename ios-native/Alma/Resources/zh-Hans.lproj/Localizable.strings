@@ -658,6 +658,10 @@
 "Unmute Tab" = "取消静音标签页";
 "Unpin" = "取消置顶";
 "Update Alma on the computer to see which is in use" = "更新电脑上的 Alma 才能看到正在使用哪个";
+"“%@” isn't installed there" = "那边没有安装 %@";
+"“%@” took too long" = "“%@” 太久没有回应";
+"“%@” listed no models" = "“%@” 没有列出任何模型";
+"“%@” failed" = "“%@” 出错了";
 "Update Alma on your Mac" = "请更新 Mac 上的 Alma";
 "Update Alma on your computer to create projects from here." = "更新电脑上的 Alma 后即可在这里创建项目。";
 "Update Alma on your computer to follow the subagent's own steps. Its result is below." = "更新电脑上的 Alma 后才能查看子 Agent 的每一步，下面是它的结果。";
@@ -1763,23 +1767,38 @@
 "Restore Defaults" = "恢复默认";
 "Quick Phrases" = "快捷短句";
 
-/* Moving the old herdr's chats into Herdr Core (AgentMigration.swift) */
-"Moving to Herdr Core… %lld/%lld" = "正在迁移到 Herdr Core… %lld/%lld";
-"Couldn't move to Herdr Core" = "迁移到 Herdr Core 失败";
+/* Moving chats between the herdr TUI and Herdr Core (AgentMigration.swift) */
+"Moving to Herdr Core… %lld/%lld" = "正在移到 Herdr Core… %lld/%lld";
+"Couldn't move to Herdr Core" = "无法移到 Herdr Core";
 "Every chat is on Herdr Core" = "所有对话都已在 Herdr Core";
 "%lld chats will move to Herdr Core" = "还有 %lld 个对话会移到 Herdr Core";
 "%lld chats can't move to Herdr Core" = "%lld 个对话无法移到 Herdr Core";
-"Moved %lld to Herdr Core" = "已迁移 %lld 个到 Herdr Core";
-"%lld chats are on the old herdr" = "%lld 个对话还在旧版 herdr";
+"Moved %lld to Herdr Core" = "已把 %lld 个移到 Herdr Core";
+"1 chat is in the herdr TUI" = "1 个对话在 herdr TUI 里";
+"%lld chats are in the herdr TUI" = "%lld 个对话在 herdr TUI 里";
+"Move back…" = "移回去…";
+"Move All to Herdr Core…" = "全部移到 Herdr Core…";
+"Move All to herdr TUI…" = "全部移到 herdr TUI…";
+"Move 1 chat to Herdr Core?" = "把 1 个对话移到 Herdr Core？";
+"Move %lld chats to Herdr Core?" = "把 %lld 个对话移到 Herdr Core？";
+"They leave the herdr TUI, and each reopens on Herdr Core with its conversation. In a terminal, run hc to attach to them. You can move them back at any time." = "它们会离开 herdr TUI，带着原来的会话在 Herdr Core 里重新打开。在终端里运行 hc 可以连上它们，之后随时能移回去。";
+"Move 1 chat to the herdr TUI?" = "把 1 个对话移到 herdr TUI？";
+"Move %lld chats to the herdr TUI?" = "把 %lld 个对话移到 herdr TUI？";
+"Each reopens there with its conversation. Those at work stay on Herdr Core, and split panes come back as separate tabs." = "每个对话都带着原来的会话在那里重新打开。正在工作的留在 Herdr Core，分屏会变回单独的标签页。";
+"Moving to the herdr TUI… %lld/%lld" = "正在移到 herdr TUI… %lld/%lld";
+"Couldn't move to the herdr TUI" = "无法移到 herdr TUI";
+"Moved %lld to the herdr TUI" = "已把 %lld 个移到 herdr TUI";
+"%lld stayed on Herdr Core:" = "%lld 个留在 Herdr Core：";
+"on another account" = "在另一个账号上";
 "Each moves once it has been idle for a few minutes." = "每个对话空闲几分钟后会自己移过去。";
-"%lld stayed; they can move once they're idle:" = "%lld 个留在原处，空闲后可再迁移：";
-"Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them." = "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。迁过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。";
-"Move the rest" = "迁移剩下的";
-"Move to Herdr Core" = "迁移到 Herdr Core";
+"%lld stayed; they can move once they're idle:" = "%lld 个留在原处，空闲后可以再移：";
+"Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them." = "Herdr Core 的终端会撑满窗口，每个对话都带着原来的会话重新打开。移过去的对话不再出现在 herdr TUI 里，在终端里运行 hc 连上它们。";
+"Move the rest" = "移动剩下的";
+"Move to Herdr Core…" = "移到 Herdr Core…";
 "at work" = "正在工作";
 "running a program" = "正在运行程序";
 "can't reopen its session" = "无法重开会话";
-"didn't move" = "未能迁移";
+"didn't move" = "没有移动";
 "Your Messages" = "你发的消息";
 "Unlock it at the computer. The screen comes back here by itself." = "请在电脑上解锁，解锁后画面会自动回来。";
 "Locked — unlock it at the computer" = "已锁屏，请在电脑上解锁";
@@ -2068,6 +2087,10 @@
 "Confirm each tool call" = "每次操作前询问确认";
 "Claude decides when to ask" = "由 Claude 决定何时询问";
 "Skip all permission prompts" = "跳过所有权限询问";
+
+/* The login a new agent chat starts on */
+"Account" = "账号";
+"Default account" = "默认账号";
 "Update Alma on your computer to change permissions from here." = "请更新电脑上的 Alma 以在此切换权限模式。";
 "Lost touch with the computer while changing permissions for %@. Check the screen." = "为 %@ 切换权限时与电脑断开连接，请检查屏幕。";
 
@@ -2394,6 +2417,13 @@
 "Fold a Lead's Chats Under It" = "子会话默认收在主会话下";
 "Show its threads" = "展开子会话";
 "Hide its threads" = "收起子会话";
+
+/* Settings → Tool calls and Fold thinking (Chat/ActivityFolding.swift) */
+"Tool calls" = "工具调用";
+"settings.toolCalls.expanded" = "展开";
+"settings.toolCalls.folded" = "折叠";
+"Fold thinking" = "折叠思考过程";
+"Check the connection to your computer and try again." = "请检查与电脑的连接，然后重试。";
 
 /* Settings → Features to Show (Settings/Features.swift) */
 "Features to Show" = "显示哪些功能";

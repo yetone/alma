@@ -634,7 +634,12 @@ func (a *App) settingsMemory(c *ui.Context, p *theme.Palette) {
 		a.memSleepCard(c, p, st)
 		// Memory tool model.
 		sCard(c, p, func() {
-			sgHead(c, p, T("settings.toolModel.memoryToolModel", "Memory Tool Model"), T("settings.toolModel.memoryToolModelDesc", ""))
+			ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				sgHead(c, p, T("settings.toolModel.memoryToolModel", "Memory Tool Model"), T("settings.toolModel.memoryToolModelDesc", "")).Grow(1).Shrink(1).MinWidth(0)
+				if reset := a.modelReset(st.tool.path); reset != nil && sResetButton(c.Key("memory-model-reset"), p).Clicked() {
+					reset()
+				}
+			})
 			a.modelSelector(c, p, &st.tool, false)
 			a.memExtractPanel(c, p)
 		})

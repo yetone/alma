@@ -763,7 +763,7 @@ func botRoomRoleSuffix(mode, role string) string {
 }
 
 // msgFoldsWhileLive: the message's live thinking stays folded until opened
-// by hand. Settings → Chat "Auto-collapse reasoning" asks it of every turn;
+// by hand. Settings → Chat "Fold thinking" asks it of every turn;
 // a bot's message in a room always does, since a relay where each bot thinks
 // in turn laid every bot's thinking out one after another (yetone, room
 // "all").

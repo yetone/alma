@@ -828,7 +828,7 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
     }
     val busy = t.busy
     val canSend = t.canSend
-    val placeholder = if (!t.agentName.isNullOrEmpty()) "Message ${t.agentName}" else "Message"
+    val placeholder = if (!t.agentName.isNullOrEmpty()) "Message ${HerdrAccount.named(t.agentName, t.launch?.account?.name)}" else "Message"
     val submit = {
         if (t.canSend) {
             Haptics.impact(Haptics.Impact.Light)
@@ -986,7 +986,7 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
                                     Haptics.selection()
                                     launch.choosePermissionMode("bypass")
                                 },
-                            )
+                            ) + accountItems(launch)
                         },
                         Modifier.layoutId(ComposerBarLayout.LEADING),
                     )
@@ -997,6 +997,18 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
             AgentSendButton(canSend, busy, submit)
         }
     }
+}
+
+/** The logins to start on, while the computer has more than the default. */
+private fun accountItems(launch: AgentLaunchChoice): List<MenuItem> {
+    val accounts = launch.accounts
+    if (accounts.isEmpty()) return emptyList()
+    val cur = launch.account
+    fun row(title: String, account: HerdrAccount?) = MenuItem(title, checked = cur == account) {
+        Haptics.selection()
+        launch.chooseAccount(account)
+    }
+    return listOf(MenuItem.Divider, MenuItem.Header("Account"), row("Default account", null)) + accounts.map { row(it.name, it) }
 }
 
 @Composable

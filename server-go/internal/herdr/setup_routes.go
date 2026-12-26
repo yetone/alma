@@ -253,10 +253,13 @@ func (s *Service) agentLines(w http.ResponseWriter, r *http.Request, fresh bool)
 
 // moveToTuiPost is POST /api/herdr/move-to-tui {pane_ids}: Herdr Core
 // chats back into the herdr TUI; answers once they moved, with the panes
-// that stayed and why.
+// that stayed and why. {all: true} moves every one, and answers the
+// migrate message once the move has begun (/ws/herdr says how it goes).
 func (s *Service) moveToTuiPost(w http.ResponseWriter, r *http.Request, body []byte, _ bool) error {
 	var ids []string
+	all := false
 	if b, err := jsonx.Parse(body); err == nil {
+		all = ccGet(b, "all") == true
 		arr, _ := ccGet(b, "pane_ids").([]any)
 		for _, v := range arr {
 			if id, ok := v.(string); ok && id != "" {
@@ -264,11 +267,18 @@ func (s *Service) moveToTuiPost(w http.ResponseWriter, r *http.Request, body []b
 			}
 		}
 	}
-	if len(ids) == 0 {
+	if len(ids) == 0 && !all {
 		rpcError(w, r, http.StatusBadRequest, "bad_request", "pane_ids is required")
 		return nil
 	}
-	done, err := s.Runtime.Migration.MoveToTui(ids)
+	m := s.Runtime.Migration
+	var done MigrateState
+	var err error
+	if all {
+		err = m.AllToTui()
+	} else {
+		done, err = m.MoveToTui(ids)
+	}
 	if err != nil {
 		code, status := "failed", http.StatusInternalServerError
 		var re *RPCError
@@ -284,6 +294,10 @@ func (s *Service) moveToTuiPost(w http.ResponseWriter, r *http.Request, body []b
 			}
 		}
 		rpcError(w, r, status, code, errMessage(err))
+		return nil
+	}
+	if all {
+		httpx.JSON(w, r, http.StatusOK, m.Message())
 		return nil
 	}
 	js := done.JS()

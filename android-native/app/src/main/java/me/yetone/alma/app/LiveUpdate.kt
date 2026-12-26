@@ -1,8 +1,8 @@
 // Android 16 Live Updates: an ongoing notification the system may promote
 // to a chip in the status bar and the top of the lock screen, so a reply
 // under way or an agent waiting on you is seen without opening the shade
-// (Discord: fan, asking for HyperOS's island). Xiaomi's own Super Island
-// takes a separate grant from Xiaomi; this is the platform's route.
+// (Discord: fan, asking for HyperOS's island). Xiaomi's own island is in
+// XiaomiFocus.kt; this is the platform's route.
 //
 // The system promotes only a notification that is ongoing, has a title,
 // uses no style or BigText/Progress/Call, isn't colorized, and sits on a
@@ -54,7 +54,7 @@ object LiveUpdate {
         sdk >= 36 && maker.equals("Xiaomi", ignoreCase = true)
 
     /** The card's circle, bar and buttons: white in the dark, near black in
-     *  the light. Without one the system takes the wallpaper's colour. */
+     *  the light. Xiaomi's card takes the wallpaper's colour all the same. */
     internal fun ink(c: Context): Int {
         val night = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         return if (night) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt()

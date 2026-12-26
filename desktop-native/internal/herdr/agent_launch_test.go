@@ -55,6 +55,17 @@ func TestAgentLaunch(t *testing.T) {
 	if l := ParseAgentLaunch(v); l.CanPick() || l.EffortArgs == nil {
 		t.Errorf("bad template: %+v", l)
 	}
+
+	// OpenCode: whether a running chat's model can be switched by the host.
+	for body, want := range map[string]bool{
+		`{"models":[{"id":"a/b"}],"launch":{"model":["--model","{model}"]},"switch":true}`: true,
+		`{"models":[{"id":"a/b"}],"launch":{"model":["--model","{model}"]}}`:               false,
+	} {
+		json.Unmarshal([]byte(body), &v)
+		if l := ParseAgentLaunch(v); l.Switch != want || !l.CanPick() {
+			t.Errorf("%s: %+v", body, l)
+		}
+	}
 }
 
 func TestShellWords(t *testing.T) {
@@ -155,5 +166,27 @@ func TestAgentLaunchCurrent(t *testing.T) {
 	}
 	if got := l.Args("", "xhigh"); len(got) != 0 {
 		t.Errorf("non-thinking default model args: %v", got)
+	}
+}
+
+// An empty list says why (Discord: jym); one that came, or that is still on
+// its way, has nothing to say.
+func TestLaunchProblem(t *testing.T) {
+	const why = `"problem":{"code":"failed","command":"omp models --json","detail":"addon is 19.8.6"}`
+	for in, want := range map[string]*LaunchProblem{
+		`{"models":[],` + why + `}`:                                         {"failed", "omp models --json", "addon is 19.8.6"},
+		`{"models":[],"problem":{"code":"missing","command":"agy models"}}`: {"missing", "agy models", ""},
+		`{"models":[],"loading":true,` + why + `}`:                          nil,
+		`{"models":[{"id":"m"}],` + why + `}`:                               nil,
+		`{"models":[],"problem":"no"}`:                                      nil,
+		`{"models":[]}`:                                                     nil,
+	} {
+		var v any
+		if err := json.Unmarshal([]byte(in), &v); err != nil {
+			t.Fatal(err)
+		}
+		if got := ParseAgentLaunch(v).Problem; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v", in, got)
+		}
 	}
 }

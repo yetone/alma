@@ -158,6 +158,7 @@ class ReplyKeepAlive : Service() {
             if (watching) return
             watching = true
             val c = context.applicationContext
+            XiaomiFocus.ask(c, app.scope)
             app.scope.launch {
                 // ALMA_DEV_KEEPALIVE=1 holds it on, to test without a real turn.
                 val pinned = me.yetone.alma.support.DevFlags.env("ALMA_DEV_KEEPALIVE") == "1"
@@ -219,7 +220,7 @@ class ReplyKeepAlive : Service() {
         }
 
         /** [fields]: this phone shows a button that takes words in the shade. */
-        internal fun notification(c: Context, s: ReplyLive, fields: Boolean = !LiveUpdate.hidesFields()): Notification {
+        internal fun notification(c: Context, s: ReplyLive, fields: Boolean = !LiveUpdate.hidesFields() && !XiaomiFocus.on): Notification {
             val nm = c.getSystemService(NotificationManager::class.java)
             if (nm != null && nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
@@ -279,7 +280,7 @@ class ReplyKeepAlive : Service() {
                 s.waiting != null -> L10n.tr("Needs you")
                 else -> s.step?.chip() ?: L10n.tr("Replying")
             }
-            return LiveUpdate.request(b, chip).build()
+            return XiaomiFocus.paint(c, LiveUpdate.request(b, chip).build(), chip, waiting = s.waiting != null)
         }
 
         /** Sends [text] into chat [id] as its composer would: into the turn

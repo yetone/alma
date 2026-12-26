@@ -363,6 +363,25 @@ func (s *CoreSource) terminal(id string) (*jsonx.Object, error) {
 	return t, nil
 }
 
+// shellNow is terminal(id) for whoever asks whether an agent still runs in
+// it: without the status of one that is gone, which hc keeps and only the
+// list dropped (CoreStatus.DropLeftStatus). A restart that quit its agent was
+// told it is still there, waited, and was then refused its shell: "is not an
+// available shell: agy is running" (X: @JingDi21, GitHub: #242). On Windows
+// that is the process list's to say; fresh asks for a new one now rather than
+// every few seconds.
+func (s *CoreSource) shellNow(id string, fresh bool) (*jsonx.Object, error) {
+	t, err := s.terminal(id)
+	if err != nil {
+		return nil, err
+	}
+	if s.opts.Windows && statusAtShell(t) && liveLocal(t) {
+		s.awaitProcessList(fresh)
+	}
+	s.Status.DropLeftStatus([]*jsonx.Object{t})
+	return t, nil
+}
+
 // tabCreateTarget resolves a space's remote ssh machine (if any) and effective
 // folder in a single terminal.list call, matching core-source.ts tabCreateTarget.
 func (s *CoreSource) tabCreateTarget(space *jsonx.Object) (far, farCwd string, isFar bool, folder string) {
@@ -751,7 +770,7 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		return s.paneSendText(p, pane)
 
 	case "pane.get":
-		t, err := s.terminal(pane)
+		t, err := s.shellNow(pane, false)
 		if err != nil {
 			return nil, err
 		}

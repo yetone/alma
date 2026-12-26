@@ -112,11 +112,31 @@ final class ListRowsBuiltTests: XCTestCase {
         let kids = KidVisibility(total: 2, shown: [pane("p5"), pane("p6")], folded: 0, hidden: 0, parentFolded: false)
         // a, its two agents, b, c.
         let lines = AgentLine.of(tab("t1"), id: "a", kids: kids) + AgentLine.of(tab("t2"), id: "b", kids: .empty) + AgentLine.of(tab("t3"), id: "c", kids: .empty)
-        func move(_ from: Int, _ to: Int) -> [Int] { let m = AgentLine.chatMove(lines, from: [from], to: to); return Array(m.from) + [m.to] }
+        func move(_ from: Int, _ to: Int) -> [Int] { let m = AgentLine.chatMove(lines, from: [from], to: to, in: ["t1", "t2", "t3"].map(tab)); return Array(m.from) + [m.to] }
         XCTAssertEqual(move(4, 0), [2, 0], "c to the top")
         XCTAssertEqual(move(4, 2), [2, 1], "c let go among a's agents lands after a")
         XCTAssertEqual(move(0, 5), [0, 3], "a to the end")
         XCTAssertEqual(move(3, 5), [1, 3], "b to the end")
-        XCTAssertTrue(AgentLine.chatMove(lines, from: [1], to: 5).from.isEmpty, "an agent's row doesn't move")
+        XCTAssertTrue(AgentLine.chatMove(lines, from: [1], to: 5, in: ["t1", "t2", "t3"].map(tab)).from.isEmpty, "an agent's row doesn't move")
+    }
+
+    /// The chats of an Alma chat stand together under its row, folded away or
+    /// not; a drag still says where among herdr's own order (Discord: jym).
+    func testADragPastAnAlmaLeadsRowKeepsHerdrsOrder() {
+        // herdr's order: t1 (the lead's), t2, t3 (the lead's), t4. Shown:
+        // the lead's row, t1, t3, t2, t4.
+        let tabs = ["t1", "t2", "t3", "t4"].map(tab)
+        let lead = AgentAlmaLead(id: "T", title: "Ship it", panes: [])
+        func head(open: Bool) -> AgentLine { AgentLine(id: "lead", tab: tabs[0], kids: .empty, kind: .lead(lead, 2, .init(open: open)), depth: nil) }
+        func chat(_ i: Int) -> [AgentLine] { AgentLine.of(tabs[i], id: "c\(i)", kids: .empty) }
+        let open = [head(open: true)] + chat(0) + chat(2) + chat(1) + chat(3)
+        func move(_ lines: [AgentLine], _ from: Int, _ to: Int) -> [Int] { let m = AgentLine.chatMove(lines, from: [from], to: to, in: tabs); return Array(m.from) + [m.to] }
+        XCTAssertEqual(move(open, 4, 0), [3, 0], "t4 above the lead's row: to the top")
+        XCTAssertEqual(move(open, 4, 3), [3, 1], "t4 let go above t2")
+        XCTAssertEqual(move(open, 3, 5), [1, 4], "t2 to the end")
+        let folded = [head(open: false)] + chat(1) + chat(3)
+        XCTAssertEqual(move(folded, 2, 0), [3, 0], "above the folded lead: before its first chat")
+        XCTAssertEqual(move(folded, 2, 1), [3, 1], "t4 above t2")
+        XCTAssertTrue(AgentLine.chatMove(folded, from: [0], to: 3, in: tabs).from.isEmpty, "the lead's row doesn't move")
     }
 }

@@ -239,6 +239,7 @@ private struct AgentRowEnvironmentReader: ViewModifier {
             .environment(\.herdrBranching, env.branching)
             .environment(\.citeJumper, env.jumper)
             .environment(\.herdrPaneID, env.paneID)
+            .environment(\.activityFolding, env.app.folding)
             .environment(\.herdrArrivals, env.arrivals)
             .environment(\.openHerdrSubagent, env.openSubagent)
             .environment(\.herdrSendPrompt, env.sendPrompt)

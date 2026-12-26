@@ -280,6 +280,8 @@ fun AgentsHomeView(
     /** Now, a minute at most behind: a chat put off comes back on time. */
     var clock by remember { mutableStateOf(java.time.Instant.now()) }
     var merging by remember { mutableStateOf<PRTarget?>(null) }
+    // The move of every chat of a computer that waits for a yes.
+    var movingAll by remember { mutableStateOf<MoveAllAsk?>(null) }
     /** Hand off… from a row's menu: the chat's computer and its lead pane
      *  as that computer knows it (docs/lead.md). */
     var handOff by remember { mutableStateOf<Pair<AgentFleet.Member, String>?>(null) }
@@ -586,6 +588,28 @@ fun AgentsHomeView(
         foldedFoldersRaw = encoded.orEmpty()
         me.yetone.alma.support.PairingScoped.set(FOLDED_FOLDERS_KEY, app.pairing?.id, encoded)
     }
+    /** The Alma leads folded or opened by hand; the others go by the
+     *  computer's setting. */
+    var leadFoldsRaw by remember(app.pairing?.id) {
+        mutableStateOf(me.yetone.alma.support.PairingScoped.get(LEAD_FOLDS_KEY, app.pairing?.id))
+    }
+    val leadFolds = remember(leadFoldsRaw) { AgentAlmaLead.decodeFolds(leadFoldsRaw) }
+    fun foldLead(id: String, folded: Boolean) {
+        val encoded = AgentAlmaLead.encodeFolds(leadFolds + (id to folded))
+        leadFoldsRaw = encoded
+        me.yetone.alma.support.PairingScoped.set(LEAD_FOLDS_KEY, app.pairing?.id, encoded)
+    }
+    val foldLeadDefault = app.foldLeadThreads
+    /** The chats that work for an Alma chat, gathered under a row of its own. */
+    val leadRows = LeadRows(
+        snapshot, AgentAlmaLead.over(snapshot, agents?.almaLeads.orEmpty(), nest),
+        AgentKidFold.openTab(openRoute, snapshot)?.let { AgentAttention.home(it, nest) },
+    ) { leadFolds[it] ?: foldLeadDefault }
+    /** Opens the lead's row a chat is folded under, so that its own is in sight. */
+    fun openLead(tabID: String) {
+        val lead = leadRows.over[tabID] ?: return
+        if (leadRows.folded(lead.id)) foldLead(lead.id, false)
+    }
     /** The chats' folders, in the workspaces' order and each one's chats in
      *  theirs; what has a section of its own (Pinned, Later, Snoozed) isn't here. */
     val folderTree: FolderTree? = if (!treeOn || editing) null else {
@@ -672,6 +696,7 @@ fun AgentsHomeView(
                 AgentLaunchChoice(
                     agent = agent,
                     fetchFull = { model.launchCatalog(ws, agent, cwd, fast = false) },
+                    listAccounts = { model.accounts(snapshot.workspace(ws.id) ?: ws, agent) },
                 ) { model.launchCatalog(ws, agent, cwd, fast = true) }
             } else {
                 null
@@ -694,7 +719,7 @@ fun AgentsHomeView(
             ) { worktree, prompt, onStep ->
                 if (prompt != null) {
                     val perm = launch?.permissionMode ?: launch?.catalog?.defaultPermissionMode
-                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), perm, onStep)
+                    model.newAgentTabAndPrompt(ws, cwd, agent, worktree, prompt, launch?.args.orEmpty(), perm, launch?.account?.id, onStep)
                 } else {
                     model.newAgentTab(ws, cwd, agent, worktree, onStep)?.let { CreatedTab(it) }
                 }
@@ -840,6 +865,7 @@ fun AgentsHomeView(
         if (workspaceID == null && selected != column.id) select(column.id)
         val section = AgentTimeSection.of(snapshot.tab(tabID)?.let { snapshot.lastActive(it) }, clock)
         setFolded(section, false)
+        openLead(tabID)
         scrollTarget = "row-$tabID"
     }
     /** Where the pill takes you: Needs You when something waits there,
@@ -858,6 +884,7 @@ fun AgentsHomeView(
             if (pinnedFolded) { pinnedFolded = false; Defaults.set("agents.pinnedFolded", false) }
             return "pinned"
         }
+        openLead(tab.id)
         if (folderTree != null) {
             openTree(tab.id)
             return "tree-row-${tab.id}"
@@ -917,6 +944,36 @@ fun AgentsHomeView(
      *  Alex): the computer's name on top, search shown by a pull, Settings
      *  and More at the foot on the left, a new tab on the right. */
     val asSide = embeddedInPhoneHost || (sidePick != null && workspaceID == null)
+    // Starts a move of every chat of a computer. The note shows how it goes,
+    // though it was closed before.
+    fun moveAll(ask: MoveAllAsk) {
+        Haptics.selection()
+        migrateClosed = migrateClosed.split("\n").filter { it.isNotEmpty() && it != ask.member.id }.joinToString("\n")
+        Defaults.set("agents.migrateClosed", migrateClosed)
+        ask.member.model.moveAll(ask.way)
+    }
+
+    // The More menu's moves of every chat: into Herdr Core while the note
+    // doesn't offer it (closed, or the user keeps chats in the TUI), and back
+    // into the herdr TUI (X: @darkodeve). With several computers that can,
+    // the row opens to them.
+    fun moveAllItems(): List<MenuItem> = buildList {
+        val members = agents?.members.orEmpty()
+        val closed = migrateClosed.split("\n").toSet()
+        fun row(way: HerdrMigration.Way, title: String, symbol: String, can: List<AgentFleet.Member>) {
+            fun ask(m: AgentFleet.Member) { movingAll = MoveAllAsk(m, way, named = members.size > 1) }
+            when (can.size) {
+                0 -> {}
+                1 -> add(MenuItem(title, symbol) { ask(can[0]) })
+                else -> add(MenuItem(title, symbol, children = can.map { m -> MenuItem(m.title, "desktopcomputer") { ask(m) } }))
+            }
+        }
+        row(HerdrMigration.Way.Core, "Move All to Herdr Core…", "square.stack.3d.up", members.filter { m ->
+            m.model.migration?.let { it.canStart && (it.stay || m.id in closed) } == true
+        })
+        row(HerdrMigration.Way.Tui, "Move All to herdr TUI…", "terminal", members.filter { it.model.migration?.canReturn == true })
+    }
+
     fun moreItems(): List<MenuItem> = buildList {
         if (workspaceID == null && snapshot.workspaces.isNotEmpty()) {
             add(MenuItem("All Spaces · ${snapshot.workspaces.size}", "square.stack") { nav?.push(AgentRoute.SPACES) })
@@ -1011,6 +1068,8 @@ fun AgentsHomeView(
                     },
                 ),
             )
+            val moves = moveAllItems()
+            if (moves.isNotEmpty()) { add(MenuItem.Divider); addAll(moves) }
         }
     }
     /** `Section("New Tab in …")`; with no space chosen, each agent is a
@@ -1538,6 +1597,40 @@ fun AgentsHomeView(
             }
         }
 
+        /** The Alma chat the rows after it work for. */
+        @Composable
+        fun leadRow(line: TreeLine.Lead, separator: Boolean, dimmed: Boolean = false) {
+            val lead = line.lead
+            Box(Modifier.graphicsLayer { alpha = if (dimmed) 0.55f else 1f }) {
+                AgentFolderRow(
+                    lead.title, "person.2", line.count, line.open, if (line.working) AgentStatus.Working else null, HomeMargin,
+                    // Another computer's chat isn't this app's to open here.
+                    if (lead.here) listOf(MenuItem("Open Chat", symbol = "bubble.left") { app.open(lead.id) }) else emptyList(),
+                ) { foldLead(lead.id, line.open) }
+                if (separator) HomeSeparator(Modifier.align(Alignment.BottomStart))
+            }
+        }
+
+        /** The rows of a section, a chat's or a lead's an item of its own. */
+        fun ledItems(
+            tabs: List<HerdrTab>, place: String, key: String, more: Boolean = false, dimmed: Boolean = false,
+            modifier: @Composable androidx.compose.foundation.lazy.LazyItemScope.() -> Modifier,
+            row: @Composable (HerdrTab, separator: Boolean) -> Unit,
+        ) {
+            val lines = leadRows.lines(tabs, place)
+            lines.forEachIndexed { i, line ->
+                // The line down from a lead holds its chats together: no rules among them.
+                val separator = (i < lines.lastIndex || more) && line.depth == 0 && lines.getOrNull(i + 1)?.depth != 1
+                when (line) {
+                    is TreeLine.Lead -> item(line.key) { Column(modifier()) { leadRow(line, separator, dimmed) } }
+                    is TreeLine.Chat -> item("${key}row-${line.tab.id}") {
+                        Column(modifier().inFolders(line.depth, HomeMargin, Sys.separator)) { row(line.tab, separator) }
+                    }
+                    is TreeLine.Folder -> {}
+                }
+            }
+        }
+
         if (searching) {
             item("search") {
                 Column {
@@ -1554,8 +1647,8 @@ fun AgentsHomeView(
             ) { ListLinkTiles(links) }
         }
 
-        // Each computer's note about moving its old herdr chats into Herdr
-        // Core, as at the top of the desktop's agents list.
+        // Each computer's note about moving its chats between the herdr TUI
+        // and Herdr Core, as at the top of the desktop's agents list.
         val closed = migrateClosed.split("\n").filter { it.isNotEmpty() }.toSet()
         val migrating = if (editing) emptyList() else agents?.members.orEmpty().filter { it.model.migration?.shown(it.id in closed) == true }
         for (m in migrating) {
@@ -1563,7 +1656,10 @@ fun AgentsHomeView(
             item("migrate-" + m.id) {
                 MigrateNote(
                     migration, if (agents?.many == true) m.title else null, m.model.snapshot, Modifier.animateItem(),
-                    start = { Haptics.selection(); m.model.migrate() },
+                    start = { go ->
+                        val ask = MoveAllAsk(m, go.way, named = agents?.many == true)
+                        if (go.asks) movingAll = ask else moveAll(ask)
+                    },
                     close = {
                         migrateClosed = (closed + m.id).sorted().joinToString("\n")
                         Defaults.set("agents.migrateClosed", migrateClosed)
@@ -1653,14 +1749,18 @@ fun AgentsHomeView(
                 item("snoozed-end") { Spacer(foldingSection().height(18.dp)) }
             }
             if (folderTree != null) {
-                for (line in treeLines(folderTree, foldedFolders, snapshot)) when (line) {
+                for (line in treeLines(folderTree, foldedFolders, snapshot, leadRows)) when (line) {
                     is TreeLine.Folder -> item("tree-folder-" + line.folder.key) {
                         val ws = line.folder.space.takeIf { it.isNotEmpty() }?.let { snapshot.workspace(it) }
                         Box(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) {
-                            AgentFolderRow(line.folder, line.open, line.status, HomeMargin, ws?.let { workspaceMenu(it) }.orEmpty()) {
+                            val symbol = if (line.folder.machine.isNotEmpty()) "desktopcomputer" else if (line.open) "folder" else "folder.fill"
+                            AgentFolderRow(line.folder.name, symbol, line.folder.count, line.open, line.status, HomeMargin, ws?.let { workspaceMenu(it) }.orEmpty()) {
                                 foldFolders(if (line.open) foldedFolders + line.folder.key else foldedFolders - line.folder.key)
                             }
                         }
+                    }
+                    is TreeLine.Lead -> item(line.key) {
+                        Box(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) { leadRow(line, separator = false) }
                     }
                     is TreeLine.Chat -> item("tree-row-" + line.tab.id) {
                         Column(foldingSection().inFolders(line.depth, HomeMargin, Sys.separator)) {
@@ -1699,11 +1799,7 @@ fun AgentsHomeView(
                     item("ws-" + ws.id) {
                         HomeSectionHeader(header = wsHeader, pinned = wsPinned, menuItems = wsMenu, modifier = foldingSection())
                     }
-                    tabs.forEachIndexed { i, tab ->
-                        item("ws-${ws.id}-row-${tab.id}") {
-                            Column(foldingSection()) { unitRows(tab, separator = i < tabs.lastIndex || starting == ws.id) }
-                        }
-                    }
+                    ledItems(tabs, "ws-${ws.id}", "ws-${ws.id}-", more = starting == ws.id, modifier = { foldingSection() }) { tab, separator -> unitRows(tab, separator) }
                     if (starting == ws.id) {
                         item("ws-${ws.id}-starting") { StartingRow() }
                     }
@@ -1722,13 +1818,8 @@ fun AgentsHomeView(
                     }
                 }
                 if (!workingFolded) {
-                    working.forEachIndexed { i, tab ->
-                        item("working-row-${tab.id}") {
-                            val r = route(tab)
-                            Column(foldingSection().foldingRows(folds, "working")) {
-                                unitRows(tab, separator = i < working.lastIndex || starting != null, route = r, dimmed = true)
-                            }
-                        }
+                    ledItems(working, "working", "working-", more = starting != null, dimmed = true, modifier = { foldingSection().foldingRows(folds, "working") }) { tab, separator ->
+                        unitRows(tab, separator, route = route(tab), dimmed = true)
                     }
                 }
                 if (starting != null) {
@@ -1776,11 +1867,7 @@ fun AgentsHomeView(
                     }
                 }
                 if (!isFolded) {
-                    tabs.forEachIndexed { i, tab ->
-                        item("row-${tab.id}") {
-                            Column(foldingSection().foldingRows(folds, fk)) { unitRows(tab, separator = i < tabs.lastIndex, time = knowsTimes) }
-                        }
-                    }
+                    ledItems(tabs, fk, "", modifier = { foldingSection().foldingRows(folds, fk) }) { tab, separator -> unitRows(tab, separator, time = knowsTimes) }
                 }
                 item("sec-$fk-end") { Spacer(foldingSection().height(18.dp)) }
             }
@@ -1880,6 +1967,13 @@ fun AgentsHomeView(
     }
     archiveError?.let { e ->
         IosAlert("Couldn't archive the chat", e, listOf(AlertButton("OK", AlertButton.Role.Cancel)), onDismiss = { archiveError = null })
+    }
+    movingAll?.let { ask ->
+        IosAlert(
+            ask.title, ask.why,
+            listOf(AlertButton("Cancel", AlertButton.Role.Cancel), AlertButton("Move") { moveAll(ask) }),
+            onDismiss = { movingAll = null },
+        )
     }
     snoozing?.let { tab ->
         // `confirmationDialog("Later")`, its title hidden: just the times.
@@ -3680,7 +3774,7 @@ private fun MigrateNote(
     computer: String?,
     snapshot: HerdrSnapshot,
     modifier: Modifier = Modifier,
-    start: () -> Unit,
+    start: (HerdrMigration.Go) -> Unit,
     close: () -> Unit,
     open: (String) -> Unit,
 ) {
@@ -3692,12 +3786,12 @@ private fun MigrateNote(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (m.running) Spinner(size = 14.dp)
+            if (m.busy) Spinner(size = 14.dp)
             Column(Modifier.weight(1f)) {
                 computer?.let { T(it, IosFont.footnote, Theme.Text.secondary, maxLines = 1) }
                 T(m.title, IosFont.subheadline.medium, Theme.Text.primary)
             }
-            if (!m.running) {
+            if (!m.busy) {
                 Box(Modifier.size(28.dp).clip(CircleShape).pressable { close() }, contentAlignment = Alignment.Center) {
                     Sym("xmark", 11.dp, Theme.Text.secondary, contentDescription = me.yetone.alma.support.L10n.tr("Close"))
                 }
@@ -3716,7 +3810,7 @@ private fun MigrateNote(
             }
             if (m.left.size > 4) T("+${m.left.size - 4}", IosFont.footnote, Theme.Text.secondary)
         }
-        m.button?.let { BorderedButton(it, Modifier.padding(top = 6.dp)) { start() } }
+        m.button?.let { go -> BorderedButton(go.label, Modifier.padding(top = 6.dp)) { start(go) } }
     }
 }
 
@@ -3817,5 +3911,20 @@ private fun AgentsConnectingOverlay(onRetry: () -> Unit) {
                 T(L10n.tr("Retry"), IosFont.caption.semibold, Theme.Text.primary)
             }
         }
+    }
+}
+
+/** A move of every chat of a computer, waiting for a yes. It keeps its
+ *  words: while the dialog leaves, the counts already change. */
+private class MoveAllAsk(val member: AgentFleet.Member, val way: HerdrMigration.Way, named: Boolean) {
+    val title: String
+    val why: String
+
+    init {
+        val (question, reason) = (member.model.migration ?: HerdrMigration()).question(way)
+        val asks = me.yetone.alma.support.L10n.tr(question)
+        // The list holds several computers: say which.
+        title = if (named) "${member.title}\n$asks" else asks
+        why = reason
     }
 }

@@ -462,6 +462,69 @@ object SwarmL {
     }
 }
 
+/** An Alma chat whose agents are herdr chats here (GET /api/lead/all): the
+ *  commander of a legion, or a lead. It has no row in the agents list, so its
+ *  agents go under one that names it, as on the desktop (Discord: jym). */
+data class AgentAlmaLead(
+    /** The Alma chat. */
+    val id: String,
+    val title: String,
+    val panes: List<String>,
+    /** The chat is on the computer this app has open, which can show it. */
+    val here: Boolean = true,
+) {
+    /** One place in a section: a chat, or the chats of one lead, which stand
+     *  together where the first of them did. */
+    data class Placed(val lead: AgentAlmaLead?, val tabs: List<HerdrTab>)
+
+    companion object {
+        fun all(leads: JsonValue?): List<AgentAlmaLead> = leads?.array.orEmpty().mapNotNull { l ->
+            val ref = l["ref"]?.string ?: return@mapNotNull null
+            val id = ref.removePrefix("alma:").takeIf { it != ref && it.isNotEmpty() } ?: return@mapNotNull null
+            val title = l["title"]?.string?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val panes = l["children"]?.array.orEmpty().mapNotNull { AgentSwarmTeam.localPane(it.string) }
+            if (panes.isEmpty()) null else AgentAlmaLead(id, title, panes)
+        }.sortedBy { it.id }
+
+        /** Each chat to the Alma chat it goes under. One already under another
+         *  chat's row stays there, and a lead with a single chat gets no row. */
+        fun over(snapshot: HerdrSnapshot, leads: List<AgentAlmaLead>, nest: Map<String, String>): Map<String, AgentAlmaLead> {
+            val out = HashMap<String, AgentAlmaLead>()
+            for (lead in leads) {
+                val tabs = lead.panes.mapNotNull { snapshot.pane(it)?.tabID }.distinct()
+                    .filter { snapshot.tab(it) != null && it !in nest && it !in out }
+                if (tabs.size > 1) for (tab in tabs) out[tab] = lead
+            }
+            return out
+        }
+
+        fun placed(tabs: List<HerdrTab>, over: Map<String, AgentAlmaLead>): List<Placed> {
+            if (over.isEmpty()) return tabs.map { Placed(null, listOf(it)) }
+            val out = mutableListOf<Placed>()
+            val at = HashMap<String, Int>()
+            for (tab in tabs) {
+                val lead = over[tab.id]
+                val i = lead?.let { at[it.id] }
+                if (i != null) {
+                    out[i] = out[i].copy(tabs = out[i].tabs + tab)
+                } else {
+                    if (lead != null) at[lead.id] = out.size
+                    out += Placed(lead, listOf(tab))
+                }
+            }
+            return out
+        }
+
+        /** Which leads the person folded or opened by hand; the others go by
+         *  the computer's setting. */
+        fun decodeFolds(raw: String?): Map<String, Boolean> =
+            raw.orEmpty().split("\n").filter { it.length > 1 }.associate { it.drop(1) to (it[0] == '+') }
+
+        fun encodeFolds(folds: Map<String, Boolean>): String? =
+            folds.map { (id, folded) -> (if (folded) "+" else "-") + id }.sorted().joinToString("\n").ifEmpty { null }
+    }
+}
+
 /** One swarm as the agents list needs it (GET /api/herdr/swarms): its
  *  coordinator's pane and its other live members' panes. */
 data class AgentSwarmTeam(val lead: String, val panes: List<String>) {
@@ -477,15 +540,17 @@ data class AgentSwarmTeam(val lead: String, val panes: List<String>) {
          *  row as a swarm's workers do (Discord: 毛丁). Alma threads and
          *  another computer's panes (herdr:<computerId>/<pane>) are left out. */
         fun leadTeams(leads: JsonValue?): List<AgentSwarmTeam> {
-            fun pane(ref: String?): String? {
-                val rest = ref?.removePrefix("herdr:")?.takeIf { it != ref } ?: return null
-                return rest.takeIf { it.isNotEmpty() && '/' !in it }
-            }
             return leads?.array.orEmpty().sortedBy { it["ref"]?.string.orEmpty() }.mapNotNull { l ->
-                val lead = pane(l["ref"]?.string) ?: return@mapNotNull null
-                val panes = l["children"]?.array.orEmpty().mapNotNull { pane(it.string) }.filter { it != lead }
+                val lead = localPane(l["ref"]?.string) ?: return@mapNotNull null
+                val panes = l["children"]?.array.orEmpty().mapNotNull { localPane(it.string) }.filter { it != lead }
                 if (panes.isEmpty()) null else AgentSwarmTeam(lead, panes)
             }
+        }
+
+        /** The pane of a lead's ref, when it is on the lead's own computer. */
+        fun localPane(ref: String?): String? {
+            val rest = ref?.removePrefix("herdr:")?.takeIf { it != ref } ?: return null
+            return rest.takeIf { it.isNotEmpty() && '/' !in it }
         }
 
         /** Each worker's or child terminal's tab, to the tab whose row it is

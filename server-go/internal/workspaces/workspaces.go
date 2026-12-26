@@ -664,6 +664,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		httpx.Error(w, r, 400, "Choose a drive or a folder in it.")
 		return nil
 	}
+	if runtime.GOOS == "windows" && hostID == "" {
+		p = wholeWslShare(p)
+	}
 	// getWorkspaceByPath(path, remoteHostId ?? null): "" is a string host.
 	var existing *workspace
 	var err error

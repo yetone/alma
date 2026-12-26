@@ -24,9 +24,9 @@ const (
 	ltEmphOwn = "这一条本来就是中文，不需要翻译，也不应该变淡。"
 )
 
-// ltInk is how strong the text in r is: the largest distance from the
+// ltPeakInk is how strong the text in r is: the largest distance from the
 // background, per channel, 0…765.
-func ltInk(img *image.RGBA, r ui.Rect, scale float32) int {
+func ltPeakInk(img *image.RGBA, r ui.Rect, scale float32) int {
 	at := func(x, y int) (int, int, int) {
 		c := img.RGBAAt(x, y)
 		return int(c.R), int(c.G), int(c.B)
@@ -111,7 +111,7 @@ func TestLiveTranslateEmphasis(t *testing.T) {
 		if !ok {
 			t.Fatalf("%q is not on screen: %q", text, tt.Texts())
 		}
-		return ltInk(img, r, 2)
+		return ltPeakInk(img, r, 2)
 	}
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)

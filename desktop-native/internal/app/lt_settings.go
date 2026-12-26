@@ -162,6 +162,7 @@ func (a *App) chatLiveTranslateAdvanced(c *ui.Context, p *theme.Palette) {
 	a2Mark(c, p, "settings-chat-live-model", sRowOf(c.Key("lt-model"), p, sRowSpec{
 		title: T("liveTranslate.model", "Live translation model"),
 		desc:  ltModelLine(a.ltModelInfo()),
+		reset: a.modelReset(st.path),
 		below: func() { a.modelSelector(c, p, st, false) },
 	}))
 }

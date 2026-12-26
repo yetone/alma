@@ -137,6 +137,9 @@ type Runtime struct {
 
 	panes paneIndex // PaneSession's lookup
 
+	// Accounts are the further logins of Claude Code and Codex.
+	Accounts *AgentAccounts
+
 	Hub         *HerdrHub
 	Use         *PaneUse
 	PhoneAlerts *PhoneAlertGate
@@ -333,11 +336,21 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		src := NewCoreSource(client, coreSourceOptions(r.o.Home, o.DataDir, runtime.GOOS))
 		core = CoreBackend{Client: client, Source: src}
 	}
+	shared := r.o.Getenv("ALMA_HERDR_SHARED_DIR")
+	if shared == "" {
+		shared = HerdrSharedDir(r.o.Home)
+	}
+	accountsFile := ""
+	if o.Session == "" {
+		accountsFile = filepath.Join(shared, "accounts.json")
+	}
+	r.Accounts = NewAgentAccounts(accountsFile, r.o.Home, r.o.Now)
 	r.hasCore = core != nil
 	r.Hub = NewHerdrHub(old, core, o.Hub)
 	var route RouteCore
 	if cb, ok := core.(CoreBackend); ok {
 		r.CoreSource = cb.Source
+		r.CoreSource.accounts = r.Accounts
 		route = cb.Source
 		r.CoreIds = NewHerdrCoreIds(cb.Client.Call, r.Hub.Redecorate)
 		r.coreHold = func(terminal string, cols, rows int) ScreenHold { return cb.Client.Hold(terminal, cols, rows, nil) }
@@ -353,10 +366,6 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 
 	// Sleeping chats are kept where every server on this herdr sees them.
 	if o.Session == "" {
-		shared := r.o.Getenv("ALMA_HERDR_SHARED_DIR")
-		if shared == "" {
-			shared = HerdrSharedDir(r.o.Home)
-		}
 		r.sharedDir = shared
 		r.Sleep = NewHerdrSleep(filepath.Join(shared, "sleeping.json"), []string{filepath.Join(o.DataDir, "sleeping.json")})
 	} else {
@@ -480,6 +489,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		ScheduledResume:   r.Resume.Get,
 		ScheduledSend:     r.SchedSends.Get,
 		PermissionMode:    r.panePermissionMode,
+		Account:           r.paneAccount,
 		RemoteGrokSession: func(paneID, cwd string, since float64) string {
 			if r.CoreSource == nil {
 				return ""
@@ -1075,6 +1085,29 @@ func (r *Runtime) SetPanePermHint(paneID, mode string) {
 // panePermissionMode computes a pane's observed per-session permission tier
 // ("ask", "auto", or "bypass") for supported coding agent panes, returning ""
 // for other agents.
+// paneAccount is the further login the agent in a pane is on: the one whose
+// folder holds its session, else the one its terminal was started on.
+func (r *Runtime) paneAccount(paneID string, p *jsonx.Object) (AgentAccount, bool) {
+	if len(r.Accounts.List()) == 0 {
+		return AgentAccount{}, false
+	}
+	agent, _ := p.Val("agent").(string)
+	if accountVar(agent) == "" || (r.Sources != nil && r.Sources.RemoteAddress(paneID) != "") {
+		return AgentAccount{}, false
+	}
+	var x AgentAccount
+	id, found := "", false
+	if s := objOf(p.Val("agent_session")); s != nil && s.Val("kind") == "id" {
+		id, found = r.Accounts.Where(agent, jsStr(s.Val("value")))
+	}
+	if found {
+		x, _ = r.Accounts.Get(id)
+	} else if r.CoreSource != nil && isCoreID(paneID) {
+		x = r.CoreSource.PaneAccount(paneID)
+	}
+	return x, x.Agent == agent
+}
+
 func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 	if r.Sleep != nil {
 		if m := r.Sleep.PermissionMode(paneID); m != "" {
@@ -1105,7 +1138,8 @@ func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 		if cwd == "" {
 			cwd, _ = p.Val("cwd").(string)
 		}
-		baseMode = r.CoreSource.ClaudeSettingsPerm(cwd)
+		account, _ := r.paneAccount(paneID, p)
+		baseMode = r.CoreSource.ClaudeSettingsPerm(cwd, account)
 	}
 	if baseMode == "" {
 		baseMode = DefaultPermissionModeForAgent(agent)

@@ -272,7 +272,15 @@ Section
   Quit
   mygo_extract_ok:
   SetOutPath "$INSTDIR"
-` + nsisRenamedShortcuts(c) + `  CreateShortCut "$SMPROGRAMS\` + shortcut + `" "$INSTDIR\` + nsisEscape(exe) + `"
+` + nsisRenamedShortcuts(c) + `  ; A silent update leaves the Start menu's shortcut as it is: it may start
+  ; the app through a script, or with arguments.
+  IfSilent 0 mygo_shortcut
+  ReadRegStr $R0 HKCU ` + nsisString(uninstallKey) + ` "InstallLocation"
+  StrCmp $R0 "$INSTDIR" 0 mygo_shortcut
+  IfFileExists "$SMPROGRAMS\` + shortcut + `" mygo_shortcut_kept
+  mygo_shortcut:
+  CreateShortCut "$SMPROGRAMS\` + shortcut + `" "$INSTDIR\` + nsisEscape(exe) + `"
+  mygo_shortcut_kept:
 ` + nsisUninstallEntry(c, uninstallKey, exe) + register + install + `SectionEnd
 
 ; The finish page offers it, so silent installs (/S) make none.

@@ -283,8 +283,10 @@ private struct AgentStepsGroup: View {
     var span: TimeInterval? = nil
     var held = false
     var liveThought = false
-    @KeptFold("steps") private var open = false
-    @State private var collapsedThoughts: Set<String> = []
+    /// Nil until the reader folds or opens the run; then it stays, when the
+    /// run settles too.
+    @KeptChoice("steps") private var choice
+    @Environment(\.activityFolding) private var folding
 
     private var tools: [HerdrToolCall] { items.compactMap(\.tool) }
 
@@ -304,6 +306,7 @@ private struct AgentStepsGroup: View {
             // under the count so far, and fold to the line once the turn
             // is done.
             let live = running != nil || held
+            let shows = folding.steps(choice: choice, live: live)
             let aiSummary = live ? nil : ToolGroupSummaryStore.shared.summary(for: ToolGroupSummaries.herdrKey(for: items))
             let hasThinking = items.contains { $0.kind == .thinking }
             let headerText: String = {
@@ -318,7 +321,9 @@ private struct AgentStepsGroup: View {
             }()
             VStack(alignment: .leading, spacing: 8) {
                 Button {
-                    withAnimation(Motion.snappy) { open.toggle() }
+                    // The opposite of what is on screen: the latest steps
+                    // fold away as the whole run does.
+                    withAnimation(Motion.snappy) { choice = shows == .line }
                 } label: {
                     HStack(spacing: 5) {
                         if live { Spinner(size: .mini) }
@@ -340,81 +345,22 @@ private struct AgentStepsGroup: View {
                         }
                         Image(systemName: "chevron.right")
                             .font(.caption2.weight(.semibold))
-                            .rotationEffect(.degrees(open ? 90 : 0))
+                            .rotationEffect(.degrees(shows == .line ? 0 : 90))
                     }
                     .font(.footnote)
                     .foregroundStyle(Theme.Text.secondary)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("agent.steps")
                 .zIndex(1)
 
-                if open {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                            if item.kind == .thinking {
-                                let itemPrevTime = index > 0 ? items[index - 1].time : prevTime
-                                let isLiveThought = liveThought && index == items.count - 1
-                                let thinkOpen = !collapsedThoughts.contains(item.id)
-                                InlineStepThinkingView(
-                                    text: item.text ?? "",
-                                    label: AgentStepsSummary.thoughtLabel(item: item, previousTime: itemPrevTime, live: isLiveThought),
-                                    open: thinkOpen,
-                                    onToggle: {
-                                        withAnimation(Motion.snappy) {
-                                            if thinkOpen {
-                                                collapsedThoughts.insert(item.id)
-                                            } else {
-                                                collapsedThoughts.remove(item.id)
-                                            }
-                                        }
-                                    }
-                                )
-                            } else {
-                                AgentChatItemView(item: item)
-                            }
-                        }
-                    }
-                    .padding(.leading, 10)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(Theme.Text.primary.opacity(0.1)).frame(width: 2)
-                    }
-                    .padding(.bottom, 4)
-                    .transition(.opacity)
-                } else if live {
-                    let tailStart = max(0, items.count - Self.liveTail)
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(Array(items.enumerated().dropFirst(tailStart)), id: \.element.id) { index, item in
-                            if item.kind == .thinking, liveThought, index == items.count - 1 {
-                                let itemPrevTime = index > 0 ? items[index - 1].time : prevTime
-                                let thinkOpen = !collapsedThoughts.contains(item.id)
-                                InlineStepThinkingView(
-                                    text: item.text ?? "",
-                                    label: AgentStepsSummary.thoughtLabel(item: item, previousTime: itemPrevTime, live: true),
-                                    open: thinkOpen,
-                                    onToggle: {
-                                        withAnimation(Motion.snappy) {
-                                            if thinkOpen {
-                                                collapsedThoughts.insert(item.id)
-                                            } else {
-                                                collapsedThoughts.remove(item.id)
-                                            }
-                                        }
-                                    }
-                                )
-                            } else {
-                                AgentChatItemView(item: item)
-                            }
-                        }
-                    }
-                    .padding(.leading, 10)
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(Theme.Text.primary.opacity(0.1)).frame(width: 2)
-                    }
-                    .padding(.bottom, 4)
-                    .transition(.opacity)
-                } else if !images.isEmpty {
+                switch shows {
+                case .all: steps()
+                case .tail: steps(latest: Self.liveTail)
+                case .line where !live && !images.isEmpty:
                     ToolResultImages(urls: images.map { HerdrMedia.url(for: $0.url) })
+                case .line: EmptyView()
                 }
                 // What the calls sent the user (`alma send file …`), open or not.
                 AgentSentFiles(tools: tools)
@@ -423,21 +369,51 @@ private struct AgentStepsGroup: View {
         }
     }
 
+    /// The run's steps: all of them, or the latest few, where only the
+    /// thought being written shows its words.
+    private func steps(latest: Int? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(items.enumerated().suffix(latest ?? items.count)), id: \.element.id) { index, item in
+                let thinking = liveThought && index == items.count - 1
+                if item.kind == .thinking, latest == nil || thinking {
+                    StepThought(
+                        text: item.text ?? "",
+                        label: AgentStepsSummary.thoughtLabel(item: item, previousTime: index > 0 ? items[index - 1].time : prevTime, live: thinking)
+                    )
+                    .environment(\.rowFoldKey, item.id)
+                } else {
+                    AgentChatItemView(item: item)
+                }
+            }
+        }
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) {
+            Capsule().fill(Theme.Text.primary.opacity(0.1)).frame(width: 2)
+        }
+        .padding(.bottom, 4)
+        .transition(.opacity)
+    }
+
     /// How many of the latest steps show while they run.
     private static let liveTail = 4
 }
 
-private struct InlineStepThinkingView: View {
+/// A thought among the steps: its words are there with them, unless
+/// Settings → Fold thinking keeps them for a tap.
+private struct StepThought: View {
     let text: String
     let label: String
-    let open: Bool
-    let onToggle: () -> Void
+    @KeptChoice("thought") private var choice
+    @Environment(\.activityFolding) private var folding
 
     var body: some View {
+        let open = choice ?? !folding.foldsThinking
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                Button(action: onToggle) {
+                Button {
+                    withAnimation(Motion.snappy) { choice = !open }
+                } label: {
                     HStack(spacing: 5) {
                         Text(label)
                         Image(systemName: "chevron.right")
@@ -1411,6 +1387,9 @@ struct AgentToolCard: View {
     let tool: HerdrToolCall
     @Environment(\.herdrPaneID) private var paneID
     @Environment(\.openHerdrSubagent) private var openSubagent
+    /// Folded with Settings → Tool calls on Expanded too: a run is one cell,
+    /// and twenty calls laid out with their output took it ten times as long
+    /// to come on screen (173 ms against 20) and eight screens of height.
     @KeptFold("tool") private var open = false
     @State private var showSubagent = false
 

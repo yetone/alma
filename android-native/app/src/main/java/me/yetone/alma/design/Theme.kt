@@ -39,6 +39,7 @@ fun dyn(light: Color, dark: Color) = Dyn(light, dark)
 object Theme {
     /** Magpie's graphite `--accent`: a soft ink in light, a pale one in dark. */
     val accent: Color @Composable @ReadOnlyComposable get() = Palette.primary
+    fun accent(dark: Boolean): Color = P.primary.resolve(dark)
 
     object Palette {
         val background: Color @Composable @ReadOnlyComposable get() = P.background.value
@@ -125,6 +126,7 @@ object Theme {
          * the white thread and on the grey personal page alike.
          */
         val inlineCode: Color @Composable @ReadOnlyComposable get() = inlineCodeP.value
+        fun inlineCode(dark: Boolean): Color = inlineCodeP.resolve(dark)
         private val inlineCodeP = dyn(hex(0x1D1D1F, 0.075f), hex(0xFFFFFF, 0.11f))
     }
 

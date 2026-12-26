@@ -170,6 +170,7 @@ struct AgentSubagentSheet: View {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 8)
                     }
                 }
+                .environment(\.activityFolding, app.folding.readOnly)
                 .padding(.horizontal, Theme.Spacing.gutter)
                 .padding(.vertical, 12)
             }

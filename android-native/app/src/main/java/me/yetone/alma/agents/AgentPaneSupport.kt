@@ -55,10 +55,12 @@ private val PI_INCHAT_CMD_RE = Regex("""^/(?:model|thinking)(\s|$)""")
 private val OMP_INCHAT_CMD_RE = Regex("""^/(?:switch|effort)(\s|$)""")
 private val GROK_INCHAT_CMD_RE = Regex("""^/(?:model|effort)(\s|$)""")
 private val AGY_INCHAT_CMD_RE = Regex("""^/(?:model|effort)\s+\S""")
+private val OPENCODE_INCHAT_CMD_RE = Regex("""^/(?:model|effort)\s+\S+\s*$""")
 
 /** Whether sending a command takes the person to the terminal: one the
- *  chat can't follow, but not one pi's chat shows itself. */
-fun HerdrPane.commandOpensScreen(message: String): Boolean {
+ *  chat can't follow, but not one pi's chat shows itself. [switchesModel]:
+ *  the computer switches the chat's model itself ([AgentChatModel.switchesModel]). */
+fun HerdrPane.commandOpensScreen(message: String, switchesModel: Boolean = false): Boolean {
     if (!commandShowsOnScreen(message)) return false
     val m = message.trimStart()
     if ((agent == "pi" || agent == "omp") && PI_CHAT_CMD_RE.containsMatchIn(m)) return false
@@ -68,6 +70,7 @@ fun HerdrPane.commandOpensScreen(message: String): Boolean {
     if (agent == "omp" && OMP_INCHAT_CMD_RE.containsMatchIn(m)) return false
     if (agent == "grok" && GROK_INCHAT_CMD_RE.containsMatchIn(m)) return false
     if (agent == "agy" && AGY_INCHAT_CMD_RE.containsMatchIn(m)) return false
+    if (agent == "opencode" && switchesModel && OPENCODE_INCHAT_CMD_RE.containsMatchIn(m)) return false
     // Codex switches at once with the model named, as Alma's own picker
     // names it: the chat flipped to the terminal (X: @Tomyu_2034).
     if (agent == "codex" && CodexModelSwitch.isSwitch(message)) return false

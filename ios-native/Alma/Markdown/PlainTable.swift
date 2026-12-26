@@ -7,16 +7,23 @@ import SwiftUI
 /// two picture providers, a task that looks for pictures, and an anchor the
 /// lines between the rows are measured from. Five rows of four took as long
 /// as two frames last, each time a reply with a table scrolled in. Nearly
-/// every cell is text, code or a link, and those are a Text each here. A
-/// table with anything else in it (a picture, a formula, HTML) is MarkdownUI's
-/// as before.
+/// every cell is text, code or a link with its site's icon, and those are a
+/// Text each here. A table with anything else in it (a picture, a formula,
+/// HTML) is MarkdownUI's as before.
 final class PlainTable {
     let alignments: [MarkdownTableModel.ColumnAlignment]
     let rows: [[AttributedString]]
+    /// The cells with a site's icon in them, by their place in the table (row
+    /// after row), cut at their icons.
+    let icons: [Int: [PlainProse.Piece]]
+    /// Whose icons those are.
+    let sites: [String]
 
-    private init(alignments: [MarkdownTableModel.ColumnAlignment], rows: [[AttributedString]]) {
+    private init(alignments: [MarkdownTableModel.ColumnAlignment], rows: [[AttributedString]], icons: [Int: [PlainProse.Piece]]) {
         self.alignments = alignments
         self.rows = rows
+        self.icons = icons
+        sites = Set(icons.values.joined().compactMap(\.site)).sorted()
     }
 
     /// What a table's box needs to know of it.
@@ -55,29 +62,35 @@ final class PlainTable {
     private static func make(_ markdown: String, typeSize: DynamicTypeSize) -> PlainTable? {
         guard let model = MarkdownTableModel.parse(markdown) else { return nil }
         let size = typeSize.markdownBody * 15 / 17
-        var rows: [[AttributedString]] = []
+        var rows: [[AttributedString]] = [], icons: [Int: [PlainProse.Piece]] = [:]
         for (r, row) in model.allRows.enumerated() {
             let look = PlainLook(size: size, strong: r == 0)
             var cells: [AttributedString] = []
             for cell in row {
                 guard let text = text(cell, look: look) else { return nil }
+                if hasIcon(cell) {
+                    guard let pieces = PlainProse.cut(text) else { return nil }
+                    icons[rows.count * model.columnCount + cells.count] = pieces
+                }
                 cells.append(text)
             }
             rows.append(cells)
         }
-        return PlainTable(alignments: model.alignments, rows: rows)
+        return PlainTable(alignments: model.alignments, rows: rows, icons: icons)
     }
 
+    static func hasIcon(_ cell: String) -> Bool { cell.contains("![](favicon://") }
+
     /// A cell's text, as Theme.alma's `tableCell` has it. Nil for a cell with
-    /// more than text in it.
-    private static func text(_ cell: String, look: PlainLook) -> AttributedString? {
+    /// more than text in it; its sites' icons stay in it (PlainProse.cut).
+    static func text(_ cell: String, look: PlainLook) -> AttributedString? {
         guard cell.contains(where: { "\\*_`[]<>&~!\n".contains($0) }) else {
             var out = AttributedString(cell)
-            out.font = look.font([])
+            look.setFont(&out, out.startIndex..<out.endIndex, [])
             return out
         }
         guard var out = try? AttributedString(markdown: cell, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)),
-              look.style(&out, marksInLinks: PlainProse.hasMarkInLink(cell), breaks: false) else { return nil }
+              look.style(&out, marksInLinks: PlainProse.hasMarkInLink(cell), breaks: false, icons: true) else { return nil }
         return out
     }
 }
@@ -130,11 +143,11 @@ extension PlainTable {
         private let first: Int, each: Int
 
         /// Of the text alone: how many rows it has is not worth reading it
-        /// for. One for a block that is no table, or whose links and pictures
-        /// leave it to MarkdownUI, which draws it whole.
+        /// for. One for a block that is no table, or whose pictures and links
+        /// of code or bold words leave it to MarkdownUI, which draws it whole.
         init(_ block: MarkdownBlock) {
             var lines = 1, bars = 0
-            if block.kind == .prose, PlainTable.isWritten(as: block.text), !block.text.contains("](") {
+            if block.kind == .prose, PlainTable.isWritten(as: block.text), !["![", "[`", "[*", "[~"].contains(where: block.text.contains) {
                 for u in block.text.utf8 {
                     if u == UInt8(ascii: "\n") { lines += 1 }
                     if u == UInt8(ascii: "|"), lines == 1 { bars += 1 }
@@ -157,11 +170,21 @@ struct PlainTableView: View {
     /// Only the first ones, of a table built a few rows at a time.
     var rows: Int?
     var narrowest: CGFloat = PlainTableLayout.narrowest
+    /// How many icons came after it was first drawn.
+    @State private var came = 0
 
     var body: some View {
+        if table.sites.isEmpty {
+            page
+        } else {
+            page.task { await Favicons.shared.fetch(table.sites) { came += 1 } }
+        }
+    }
+
+    private var page: some View {
         let shown = min(rows ?? .max, table.rows.count), columns = table.alignments.count
-        PlainTableLayout(columns: columns, rows: shown, alignments: table.alignments, narrowest: narrowest) {
-            ForEach(0..<shown * columns, id: \.self) { i in cell(table.rows[i / columns][i % columns], table.alignments[i % columns]) }
+        return PlainTableLayout(columns: columns, rows: shown, alignments: table.alignments, narrowest: narrowest) {
+            ForEach(0..<shown * columns, id: \.self) { i in cell(i, table.alignments[i % columns]) }
             ForEach(0..<max(0, shown - 1), id: \.self) { _ in Theme.Surface.separator }
         }
     }
@@ -169,12 +192,19 @@ struct PlainTableView: View {
     /// The lines of a cell that wraps are where its column is. A few
     /// characters never wrap, and are drawn where they always were: aligned,
     /// they'd move by a part of a pixel.
-    @ViewBuilder private func cell(_ words: AttributedString, _ alignment: MarkdownTableModel.ColumnAlignment) -> some View {
+    @ViewBuilder private func cell(_ i: Int, _ alignment: MarkdownTableModel.ColumnAlignment) -> some View {
+        let words = table.rows[i / table.alignments.count][i % table.alignments.count]
         if alignment != .leading, words.characters.count > 10 {
-            Text(words).multilineTextAlignment(alignment == .center ? .center : .trailing)
+            text(i, words).multilineTextAlignment(alignment == .center ? .center : .trailing)
         } else {
-            Text(words)
+            text(i, words)
         }
+    }
+
+    private func text(_ i: Int, _ words: AttributedString) -> Text {
+        guard let pieces = table.icons[i] else { return Text(words) }
+        _ = came
+        return PlainProse.text(pieces)
     }
 }
 

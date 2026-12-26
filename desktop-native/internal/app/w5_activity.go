@@ -39,7 +39,7 @@ type w5ActState struct {
 
 type w5ActSeg struct {
 	dismissed bool // the reader ended the hold by hand
-	opened    bool // the reader opened it by hand (Auto-collapse reasoning)
+	opened    bool // the reader opened it by hand (Fold thinking, in Settings)
 	wasHeld   bool
 	shown     bool      // the rail showed open last frame, held or not
 	pinned    bool      // a call in it waits for approval: it can't fold

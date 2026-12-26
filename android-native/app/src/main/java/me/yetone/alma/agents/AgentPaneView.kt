@@ -1534,7 +1534,7 @@ private fun AgentChatView(
                 AgentComposer(
                     agents, pane, model, lightbox,
                     offline = !agents.connected,
-                    placeholder = if (lead.links?.lead?.active == true) me.yetone.alma.lead.LeadL.placeholder else "Message ${pane.agent?.let { capitalized(it) } ?: "agent"}",
+                    placeholder = if (lead.links?.lead?.active == true) me.yetone.alma.lead.LeadL.placeholder else "Message ${HerdrAccount.named(pane.agent?.let { capitalized(it) } ?: "agent", pane.accountName)}",
                     replies = if (turnBusy) emptyList() else AgentReplies.chips(suggestion, turnReplies?.takeIf { it.first == lastTurnKey }?.second.orEmpty()),
                     ships = pane.agent != null && pane.agentStatus != AgentStatus.Working && pane.agentStatus != AgentStatus.Blocked && lastReply != null,
                     focusRequest = composerFocus,
@@ -1552,7 +1552,7 @@ private fun AgentChatView(
                     onCancelEdit = { editing = null },
                     onResend = { e -> resend(e.messageID, e.text, e.text).also { if (it) editing = null } },
                 ) { message ->
-                    if (pane.commandOpensScreen(message)) showScreen()
+                    if (pane.commandOpensScreen(message, model.switchesModel)) showScreen()
                     suggestion = null
                     sentCount += 1
                     ripple.fire()
@@ -2368,7 +2368,7 @@ private fun AgentSnoozeRecoveryBar(pane: HerdrPane, agents: AgentsModel, chat: A
     val sr = pane.scheduledResume?.takeIf { it.sendAt.isAfter(now) }
     val ul = pane.usageLimit
     val isManual = sr?.isManualWakeOnly == true
-    val switchKind = AgentSessionPick.kindFor(pane.agent)
+    val switchKind = AgentSessionPick.kindFor(pane.agent)?.takeIf { it != AgentKind.OpenCode }
     val switchPick = if (ul != null && switchKind != null && chat != null) {
         val agentName = pane.agent ?: switchKind.raw
         remember(pane.id, chat, agentName) {
@@ -3776,7 +3776,7 @@ private fun AgentComposer(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                HerdrSendOutcome.of(e)
+                HerdrSendOutcome.ofPick(e)
             }
             if (outcome is HerdrSendOutcome.NotSent) {
                 if (shown != null) chat?.unsend(shown)
@@ -3795,7 +3795,8 @@ private fun AgentComposer(
     }
 
     // A running chat's model and level for every agent with direct mid-chat
-    // switch commands (Claude Code, Codex, agy, pi, omp, grok).
+    // switch commands (Claude Code, Codex, agy, pi, omp, grok), and OpenCode
+    // where the computer switches it.
     val latestPick = rememberUpdatedState<(String, () -> Unit) -> Unit> { command, takeBack -> pick(command, takeBack) }
     // Bumped to open the model list (a bare `/model` was sent).
     var modelRequest by remember(pane.id) { mutableStateOf(0) }
@@ -4047,7 +4048,7 @@ private fun AgentComposer(
             }
         }
         val quick = AgentCommand.builtIn(pane.agent).map { it.name }
-        val compact: (() -> Unit)? = if (sessionPick != null || "compact" in quick) ({ pick("/compact") }) else null
+        val compact: (() -> Unit)? = if ((sessionPick != null && switchKind != AgentKind.OpenCode) || "compact" in quick) ({ pick("/compact") }) else null
         AgentComposerCard(onTap = { if (dictationIdle) draftFocus += 1 }, greeted = greeted) {
             // The field, or what is being said, across the card's top.
             if (!dictationIdle) {

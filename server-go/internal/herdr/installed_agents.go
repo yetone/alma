@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/winpath"
 	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
@@ -114,9 +115,13 @@ func WslProbeScript() string {
 
 // WslProbeArgs is wslProbeArgs: wsl.exe's arguments, the probe in the
 // distro user's own login shell.
-func WslProbeArgs(distro string) []string {
+func WslProbeArgs(distro string) []string { return wslLogin(distro, WslProbeScript()) }
+
+// wslLogin is wsl.exe's arguments for a script in the distro user's own
+// login shell, whose rc files set its PATH and proxy.
+func wslLogin(distro, script string) []string {
 	login := `s=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7); exec "${s:-${SHELL:-/bin/sh}}" -ilc "$0"`
-	return []string{"-d", distro, "-e", "sh", "-c", login, WslProbeScript()}
+	return []string{"-d", distro, "-e", "sh", "-c", login, script}
 }
 
 var posixRoot = lazyre.New(`^/[^\\/]|^/$`)
@@ -171,6 +176,10 @@ type InstalledAgentsOptions struct {
 	Environ func() []string
 	// OnPath is agentsOnPath() (nil: the augmented PATH and agy's folder).
 	OnPath func() map[string]bool
+
+	// FreshPath is Windows' PATH as it is now (nil: this computer's).
+	FreshPath func() string
+
 	// Run runs a probe and answers its stdout, partial on a timeout (nil:
 	// exec with windowsHide).
 	Run func(ctx context.Context, name string, args []string, dir string, env []string) string
@@ -216,8 +225,11 @@ func NewInstalledAgents(o InstalledAgentsOptions) *InstalledAgents {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.FreshPath == nil {
+		o.FreshPath = winpath.Now
+	}
 	if o.OnPath == nil {
-		host := acpsession.Host{GOOS: o.GOOS, Home: o.Home, Getenv: o.Getenv, Environ: o.Environ}
+		host := acpsession.Host{GOOS: o.GOOS, Home: o.Home, Getenv: o.Getenv, Environ: o.Environ, FreshPath: o.FreshPath}
 		o.OnPath = func() map[string]bool {
 			_, p := host.AugmentedAcpPath()
 			return AgentsOnPath(p, o.GOOS, host.DefaultAgyBinaryPath())
@@ -435,6 +447,9 @@ func (s *Service) installedAgentsRoute(w http.ResponseWriter, r *http.Request, _
 	out := obj("installed", installed)
 	if rt.AgentSetup != nil {
 		out.Set("installable", stringsAny(rt.AgentSetup.Installable()))
+	}
+	if list := rt.Accounts.List(); rt.CoreSource != nil && len(list) > 0 {
+		out.Set("accounts", accountsJSON(list))
 	}
 	httpx.JSON(w, r, http.StatusOK, out)
 	return nil

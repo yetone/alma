@@ -505,7 +505,7 @@ struct ComposerView: View {
                     pieces: { ComposerMarks.chatPieces($0, tokens: tokens, skills: Set((skills ?? []).map(\.name))) },
                     onPastePayloads: handlePastedImages
                 )
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
+                    .sendFlightOrigin(wordsOrigin)
                     .padding(.leading, pieces ? 14 : card ? 12 : 4)
                     .padding(.trailing, (pieces ? 10 : 0) + trailingAccessoryWidth)
                     .padding(.vertical, 7)
@@ -1274,10 +1274,17 @@ struct ComposerView: View {
         TextComposition.endComposition()
         justSent = SentEcho(text: text.trimmingCharacters(in: .whitespacesAndNewlines), at: Date())
         ComposerHistory.alma.add(text, box: model.threadId)
+        // Whether the keyboard goes away with this message (below).
+        let dismisses = ComposerPrefs.dismissesKeyboard(keep: keepKeyboardAfterSend, byKey: byKey, hardwareKeyboard: GCKeyboard.coalesced != nil,
+                                                        system: ProcessInfo.processInfo.operatingSystemVersion)
         // The words leave the field and fly to their bubble, in the frame
         // the field clears (SendFlight).
         if !wasEditing, voice == nil, files.isEmpty, reply?.cite == nil, Self.flies(t) {
-            model.flight.start(text: t, from: wordsOrigin.rect)
+            // Alma's own conversation keeps the new message at the foot of
+            // the page, which falls with the keyboard; others take it to
+            // the top.
+            model.flight.start(text: t, from: wordsOrigin,
+                               falls: personalChat && dismisses && KeyboardPresence.shared.visible)
         }
         let sentText = text
         promptOptimizer.cancel(clearUndo: true)
@@ -1324,8 +1331,7 @@ struct ComposerView: View {
         // the keyboard away safely: the same UIKit resign, outside any
         // SwiftUI update. So it is that, a beat later, once the send has
         // laid out; `focused` follows from UIKit's end of editing.
-        if ComposerPrefs.dismissesKeyboard(keep: keepKeyboardAfterSend, byKey: byKey, hardwareKeyboard: GCKeyboard.coalesced != nil,
-                                           system: ProcessInfo.processInfo.operatingSystemVersion) {
+        if dismisses {
             holdFocusUntil = .distantPast
             DispatchQueue.main.asyncAfter(deadline: .now() + ComposerPrefs.dismissDelay) {
                 // A Return or a tap since may have asked to keep typing.

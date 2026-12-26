@@ -14,6 +14,16 @@ final class SendFlightUITests: XCTestCase {
         send(["ALMA_DEV_SCREEN": "design", "ALMA_DEV_DESIGN_IDLE": "1"],
              words: "Flight check: look at why the archive fails again and tell me which step breaks first")
     }
+    /// Alma's own conversation: the message lands at the foot, just above the
+    /// composer, and the keyboard goes away as it is sent.
+    func testPersonalChat() { send(Self.personal) }
+    func testPersonalChatTwoLines() {
+        send(Self.personal, words: "Flight check: look at why the archive fails again and tell me which step breaks first")
+    }
+    /// The first message of all, on an empty page.
+    func testPersonalChatFirstMessage() { send(Self.personal.merging(["ALMA_DEV_DESIGN_NEW": "1"]) { $1 }) }
+    private static let personal = ["ALMA_DEV_SCREEN": "design", "ALMA_DEV_DESIGN_IDLE": "1", "ALMA_DEV_DESIGN_TURN": "1",
+                                   "ALMA_DEV_DESIGN_PERSONAL": "1", "ALMA_DEV_DESIGN_LONG": "6"]
     func testHerdrChat() { send(["ALMA_DEV_SCREEN": "herdr", "ALMA_DEV_HERDR_OPEN": "p1"]) }
 
     private func send(_ env: [String: String], words: String = "Flight check") {

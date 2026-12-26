@@ -1769,7 +1769,7 @@ private struct AgentChatView: View {
                         .padding(.horizontal, Theme.Spacing.gutter)
                         .transition(.floatUp)
                     }
-                    AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \($0.capitalized)") } ?? String(localized: "Message"),
+                    AgentComposer(agents: agents, pane: pane, chat: model, offline: !agents.connected, placeholder: lead.leadModeOn ? Lead.placeholder : pane.agent.map { String(localized: "Message \(HerdrAccount.named($0.capitalized, on: pane.accountName))") } ?? String(localized: "Message"),
                                   replies: replies, ships: ships,
                                   focusRequest: composerFocus, quotes: $quotes, fileReference: $fileQuote,
                                   rewindable: rewindable, rewound: rewound,
@@ -2748,7 +2748,8 @@ private struct AgentChatView: View {
         actions.openGoal = { goalSheet = GoalSheetRequest(draft: GoalDraft()) }
         actions.blocked = { refused = true }
         actions.sent = { message in
-            if pane.commandOpensScreen(message) { showScreen() }
+            let hostSwitches = agents.heldLaunch(.opencode, cwd: pane.cwd)?.canSwitch == true
+            if pane.commandOpensScreen(message, hostSwitches: hostSwitches) { showScreen() }
             suggestion = nil
             sentCount += 1
             ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
@@ -3085,18 +3086,11 @@ private struct AgentSnoozeRecoveryBar: View {
     @State private var busy = false
     @State private var pickingModel = false
     @State private var launch: AgentLaunch?
+    /// Why the model stayed as it was, in the computer's words.
+    @State private var refusal: String?
 
-    private var canSwitchModel: Bool {
-        AgentPickerState.supportsMidChatSwitch(pane.agent)
-    }
-
-    private var switchPickerState: AgentPickerState {
-        let s = chat?.settings ?? HerdrAgentSettings()
-        switch pane.agent {
-        case "claude": return .running(s, launch: launch)
-        case "agy": return .agyRunning(s, launch: launch)
-        default: return .unifiedRunning(s, agent: pane.agent ?? "", launch: launch)
-        }
+    private var switchPickerState: AgentPickerState? {
+        .midChat(chat?.settings ?? HerdrAgentSettings(), agent: pane.agent, launch: launch)
     }
 
     private func switchModelAndContinue(_ id: String?, custom: Bool) {
@@ -3104,6 +3098,7 @@ private struct AgentSnoozeRecoveryBar: View {
               let cmd = AgentPickerState.modelCommand(agent: agent, id: id, custom: custom) else { return }
         guard !busy else { return }
         busy = true
+        refusal = nil
         Haptics.selection()
         Task {
             defer { busy = false }
@@ -3112,13 +3107,12 @@ private struct AgentSnoozeRecoveryBar: View {
                 _ = try await agents.prompt(pane, cmd)
                 // Refused: on the same model it would only hit the limit again.
                 if await agents.codexRefusal(pane, since: screen) != nil { return }
-                if let id, !custom {
-                    chat?.assume(model: AgentPickerState.assumed(id, aliases: chat?.settings.aliases ?? [:]))
-                }
+                if let id, !custom { chat?.assume(picked: id, agent: agent) }
                 try? await Task.sleep(for: .milliseconds(600))
                 try await agents.resumeNow(pane, text: String(localized: "Continue"), sendPrompt: true)
             } catch {
                 // Keep card visible if switch failed.
+                if (error as? AgentError)?.code == "opencode_model" { refusal = error.localizedDescription }
             }
         }
     }
@@ -3150,6 +3144,11 @@ private struct AgentSnoozeRecoveryBar: View {
                                 .font(.caption)
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.Text.secondary)
+                        }
+                        if let refusal {
+                            Text(refusal)
+                                .font(.caption)
+                                .foregroundStyle(Theme.Status.failed)
                         }
                     }
                     Spacer(minLength: 0)
@@ -3228,7 +3227,7 @@ private struct AgentSnoozeRecoveryBar: View {
                             .controlSize(.small)
                             .disabled(busy)
                         }
-                        if ul != nil && canSwitchModel {
+                        if ul != nil, switchPickerState != nil {
                             Button {
                                 guard !busy else { return }
                                 Haptics.selection()
@@ -3254,7 +3253,7 @@ private struct AgentSnoozeRecoveryBar: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Text.secondary.opacity(0.18), lineWidth: 0.5))
             .padding(.horizontal, Theme.Spacing.gutter)
             .sheet(isPresented: $pickingModel) {
-                AgentModelSheet(state: switchPickerState, onModel: switchModelAndContinue)
+                if let state = switchPickerState { AgentModelSheet(state: state, onModel: switchModelAndContinue) }
             }
             .task(id: (pane.agent ?? "") + "\u{0}" + (pane.cwd ?? "")) {
                 if let kind = AgentPickerState.switchKind(pane.agent), let got = await agents.launchOptions(kind, cwd: pane.cwd) {
@@ -4679,15 +4678,10 @@ struct AgentComposer: View, Equatable {
     }
 
     /// Mid-chat model and thinking picker for every agent with direct
-    /// in-session switch commands (Claude Code, Codex, agy, pi, omp, grok).
+    /// in-session switch commands (Claude Code, Codex, agy, pi, omp, grok),
+    /// and for OpenCode where the computer switches it.
     private var modelPicker: AgentPickerState? {
-        guard let chat, let agent = pane.agent else { return nil }
-        switch agent {
-        case "claude": return .running(chat.settings, launch: launch)
-        case "agy": return .agyRunning(chat.settings, launch: launch)
-        case "codex", "pi", "omp", "grok": return .unifiedRunning(chat.settings, agent: agent, launch: launch)
-        default: return nil
-        }
+        chat.flatMap { .midChat($0.settings, agent: pane.agent, launch: launch) }
     }
 
     var body: some View {
@@ -4796,7 +4790,7 @@ struct AgentComposer: View, Equatable {
                                        }) { images in
                         for image in images.prefix(6) { Task { await attach(image) } }
                     }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { wordsOrigin.rect = $0 }
+                        .sendFlightOrigin(wordsOrigin)
                         .padding(.leading, 12)
                         .padding(.trailing, 12 + agentOptimizeTrailingWidth)
                         .padding(.vertical, 7)
@@ -5052,9 +5046,7 @@ struct AgentComposer: View, Equatable {
         let agent = pane.agent ?? "claude"
         guard let cmd = AgentPickerState.modelCommand(agent: agent, id: id, custom: custom) else { return }
         pick(cmd) {
-            if !custom, let id, id != "default" {
-                $0.assume(model: AgentPickerState.assumed(id, aliases: $0.settings.aliases))
-            }
+            if !custom, let id, id != "default" { $0.assume(picked: id, agent: agent) }
         }
     }
 
@@ -5063,7 +5055,7 @@ struct AgentComposer: View, Equatable {
         let agent = pane.agent ?? "claude"
         let cur = chat?.settings.current ?? launch?.current?.model
         guard let cmd = AgentPickerState.effortCommand(agent: agent, level: level, currentModel: cur) else { return }
-        pick(cmd) { $0.assume(effort: level ?? "auto") }
+        pick(cmd) { $0.assume(level: level, agent: agent) }
     }
 
     private var shipButton: some View {
@@ -5457,7 +5449,8 @@ struct AgentComposer: View, Equatable {
         return ["model", "compact"].filter(names.contains)
     }
 
-    private var canCompact: Bool { modelPicker != nil || quickCommands.contains("compact") }
+    /// OpenCode's model is the computer's to switch; its /compact is not.
+    private var canCompact: Bool { pane.agent != "opencode" && modelPicker != nil || quickCommands.contains("compact") }
 
     /// What More holds: what the chat can do beyond a message.
     private var moreItems: [AttachMenuItem] {
@@ -5560,7 +5553,7 @@ struct AgentComposer: View, Equatable {
         // The words leave the field and fly to their bubble (SendFlight),
         // when the bubble draws them as the field did.
         if shows, quoted.isEmpty, attached.isEmpty, Self.flies(message) {
-            chat?.flight.start(text: message, from: wordsOrigin.rect)
+            chat?.flight.start(text: message, from: wordsOrigin)
         }
         // Words an input method still marks (Doubao's voice input, pinyin)
         // are settled first: cleared while marked, the keyboard committed

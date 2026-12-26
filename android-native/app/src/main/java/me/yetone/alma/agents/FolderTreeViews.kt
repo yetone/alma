@@ -41,17 +41,48 @@ import me.yetone.alma.support.Haptics
 /** The folders folded in the Tree workspace style, per computer. */
 internal const val FOLDED_FOLDERS_KEY = "agents.treeFolded"
 
-/** One row of the open folders: a folder, or a chat in one. */
+/** The Alma leads folded or opened by hand, per computer. */
+internal const val LEAD_FOLDS_KEY = "agents.leadFolds"
+
+/** One row of the open folders, or of a section: a folder, an Alma chat
+ *  whose agents come after it, or a chat. */
 internal sealed interface TreeLine {
     val depth: Int
 
     /** `status`: what waits or works inside, said while it is folded. */
     data class Folder(val folder: FolderTree, val open: Boolean, val status: AgentStatus?, override val depth: Int) : TreeLine
     data class Chat(val tab: HerdrTab, override val depth: Int) : TreeLine
+
+    /** `count`: how many work for it; `working`: one of them does while the row is folded. */
+    data class Lead(val lead: AgentAlmaLead, val count: Int, val open: Boolean, val working: Boolean, val place: String, override val depth: Int) : TreeLine {
+        /** Its chats can stand in several sections or folders, with a row in
+         *  each: two items of one key end the app. */
+        val key get() = "lead:$place:${lead.id}"
+    }
+}
+
+/** How a run of chats is gathered under the Alma chats they work for. */
+internal class LeadRows(
+    private val snapshot: HerdrSnapshot,
+    val over: Map<String, AgentAlmaLead>,
+    /** The chat on screen beside the list, which stays in sight. */
+    private val openTab: String?,
+    val folded: (String) -> Boolean,
+) {
+    /** The rows of [tabs]: the chats of one lead together under its row, one
+     *  step further in; folded, only the open one and one waiting on you.
+     *  [place]: the section or folder they stand in. */
+    fun lines(tabs: List<HerdrTab>, place: String, depth: Int = 0): List<TreeLine> = AgentAlmaLead.placed(tabs, over).flatMap { (lead, tabs) ->
+        if (lead == null) return@flatMap tabs.map { TreeLine.Chat(it, depth) }
+        val open = !folded(lead.id)
+        val shown = if (open) tabs else tabs.filter { AgentKidFold.pinnedWhenParentFolded(it, snapshot, openTab) }
+        val working = !open && tabs.any { tab -> snapshot.panes(tab).any { it.agentStatus == AgentStatus.Working } }
+        listOf(TreeLine.Lead(lead, tabs.size, open, working, place, depth)) + shown.map { TreeLine.Chat(it, depth + 1) }
+    }
 }
 
 /** The rows of the open folders, from the top. */
-internal fun treeLines(tree: FolderTree, closed: Set<String>, snapshot: HerdrSnapshot): List<TreeLine> {
+internal fun treeLines(tree: FolderTree, closed: Set<String>, snapshot: HerdrSnapshot, leads: LeadRows): List<TreeLine> {
     fun status(f: FolderTree): AgentStatus? {
         var best: AgentStatus? = null
         for (s in f.rows.map { id -> snapshot.tab(id)?.agentStatus } + f.folders.map { status(it) }) {
@@ -67,7 +98,7 @@ internal fun treeLines(tree: FolderTree, closed: Set<String>, snapshot: HerdrSna
             out += TreeLine.Folder(inside, open, if (open) null else status(inside), depth)
             if (open) add(inside, depth + 1)
         }
-        for (id in f.rows) snapshot.tab(id)?.let { out += TreeLine.Chat(it, depth) }
+        out += leads.lines(f.rows.mapNotNull { snapshot.tab(it) }, "tree:" + f.key, depth)
     }
     add(tree, 0)
     return out
@@ -92,11 +123,13 @@ internal fun Modifier.inFolders(depth: Int, leadX: Dp, ink: Color): Modifier = i
     }
 }.padding(start = FolderStep * depth)
 
-/** A folder of the Tree workspace style: a tap opens or closes it; its
- *  workspace's menu is under a long press. */
+/** A folder of the Tree workspace style, or an Alma chat over its agents: a
+ *  tap opens or closes it; its menu is under a long press. */
 @Composable
 internal fun AgentFolderRow(
-    folder: FolderTree,
+    name: String,
+    symbol: String,
+    count: Int,
     open: Boolean,
     status: AgentStatus?,
     margin: Dp,
@@ -116,16 +149,16 @@ internal fun AgentFolderRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Box(Modifier.width(FolderIcon), contentAlignment = Alignment.Center) {
-            Sym(if (folder.machine.isNotEmpty()) "desktopcomputer" else if (open) "folder" else "folder.fill", IosFont.subheadline, Theme.Text.secondary)
+            Sym(symbol, IosFont.subheadline, Theme.Text.secondary)
         }
-        // The folder's own name, never the app's words.
+        // Its own name, never the app's words.
         androidx.compose.material3.Text(
-            folder.name, Modifier.weight(1f), color = Theme.Text.primary, style = IosFont.subheadline.semibold,
+            name, Modifier.weight(1f), color = Theme.Text.primary, style = IosFont.subheadline.semibold,
             maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
         )
         if (!open) {
             if (status == AgentStatus.Working) AgentWorkingIndicator() else if (status != null) AgentStatusDot(status)
-            T("${folder.count}", IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+            T("$count", IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
         }
         Sym("chevron.down", IosFont.caption2.semibold, Theme.Text.tertiary, Modifier.graphicsLayer { rotationZ = turn })
     }

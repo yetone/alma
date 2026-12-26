@@ -159,11 +159,12 @@ func NoteCodexHomes(procs []CodexProcess) {
 	}
 }
 
-// SeenCodexHomes is codex-session.ts seenHomes, in the order they were seen.
+// SeenCodexHomes is codex-session.ts seenHomes, in the order they were seen,
+// and the homes of the person's further logins.
 func SeenCodexHomes() []string {
 	seenMu.Lock()
 	defer seenMu.Unlock()
-	return append([]string(nil), seenHomes...)
+	return append(append([]string(nil), seenHomes...), accountCodexHomes()...)
 }
 
 // CodexThreadsIn is codexThreadsIn: the threads of the registry in each

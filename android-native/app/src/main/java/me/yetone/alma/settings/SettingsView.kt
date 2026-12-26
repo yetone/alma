@@ -402,6 +402,8 @@ private fun SettingsRoot(
                 }
             }
 
+            if (app.api != null) FoldSection(app)
+
             IosSection {
                 Labeled("Quick Phrases", "", disclosure = true) { push(SettingsPage.PHRASES) }
                 Labeled("Skills", "", disclosure = true) { push(SettingsPage.SKILLS) }
@@ -773,7 +775,7 @@ private fun LeadMuteRows(app: AppModel) {
 
 /** A row whose value is picked from a menu. */
 @Composable
-private fun MenuRow(title: String, value: String, items: List<MenuItem>, separator: Boolean = true) {
+internal fun MenuRow(title: String, value: String, items: List<MenuItem>, separator: Boolean = true) {
     var open by remember { mutableStateOf(false) }
     Box {
         IosRow(onClick = { open = true }, separator = separator) {

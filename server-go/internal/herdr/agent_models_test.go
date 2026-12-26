@@ -123,10 +123,10 @@ func TestAgentModels(t *testing.T) {
 		"":                `{"models":[{"id":"opus","label":"Opus"},{"id":"sonnet","label":"Sonnet"},{"id":"haiku","label":"Haiku"},{"id":"fable","label":"Fable"},{"id":"opusplan","label":"Opus Plan Mode"},{"id":"opus[1m]","label":"Opus (1M context)"},{"id":"sonnet[1m]","label":"Sonnet (1M context)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}`,
 		"?agent=codex":    `{"models":[{"id":"gpt-6.2-sol","label":"GPT-6.2-Sol","description":"Fast.","efforts":["low","high"],"defaultEffort":"low"},{"id":"gpt-6-luna"},{"id":"gpt-old"}],"efforts":["low","medium","high","xhigh"],"launch":{"model":["-m","{model}"],"effort":["-c","model_reasoning_effort={effort}"]}}`,
 		"?agent=grok":     `{"models":[],"efforts":["low","medium","high","xhigh"],"launch":{"model":["-m","{model}"],"effort":["--reasoning-effort","{effort}"]}}`,
-		"?agent=pi":       `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]}}`,
+		"?agent=pi":       `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"problem":{"code":"failed","command":"pi --list-models","detail":"spawn pi ENOENT"}}`,
 		"?agent=agy":      `{"models":[{"id":"gemini-4-neon-high","label":"Gemini 4 Neon (High)"}],"efforts":["low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--effort","{effort}"]}}`,
-		"?agent=omp":      `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]}}`,
-		"?agent=opencode": `{"models":[],"efforts":[]}`,
+		"?agent=omp":      `{"models":[],"efforts":["off","minimal","low","medium","high","xhigh","max"],"launch":{"model":["--model","{model}"],"effort":["--thinking","{effort}"]},"problem":{"code":"failed","command":"omp models --json","detail":"spawn omp ENOENT"}}`,
+		"?agent=opencode": `{"models":[],"efforts":[],"problem":{"code":"failed","command":"opencode models","detail":"spawn opencode ENOENT"}}`,
 	} {
 		if got := get(q); got != want {
 			t.Errorf("%q: %s", q, got)
@@ -210,7 +210,7 @@ func TestAgentModels(t *testing.T) {
 	}
 	os.MkdirAll(filepath.Join(dir, "home", ".omp", "agent"), 0o755)
 	os.WriteFile(filepath.Join(dir, "home", ".omp", "agent", "config.yml"), []byte("modelRoles:\n  default: magpie/auto/gemini-4-neon\n"), 0o644)
-	if got := get("?agent=omp"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/gemini-4-neon","effort":"high"}}`) {
+	if got := get("?agent=omp"); !strings.Contains(got, `"current":{"model":"magpie/auto/gemini-4-neon","effort":"high"},"problem":{`) {
 		t.Error(got)
 	}
 	os.MkdirAll(filepath.Join(dir, "home", ".gemini", "antigravity-cli"), 0o755)
@@ -220,7 +220,7 @@ func TestAgentModels(t *testing.T) {
 	}
 	os.MkdirAll(filepath.Join(dir, "home", ".config", "opencode"), 0o755)
 	os.WriteFile(filepath.Join(dir, "home", ".config", "opencode", "opencode.json"), []byte(`{"model":"magpie/auto/deepseek-v4.1-flash"}`), 0o644)
-	if got := get("?agent=opencode"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/deepseek-v4.1-flash"}}`) {
+	if got := get("?agent=opencode"); !strings.HasSuffix(got, `"current":{"model":"magpie/auto/deepseek-v4.1-flash"},"problem":{"code":"failed","command":"opencode models","detail":"spawn opencode ENOENT"}}`) {
 		t.Error(got)
 	}
 	for _, line := range []string{

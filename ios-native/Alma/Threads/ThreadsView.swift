@@ -1506,6 +1506,7 @@ struct ThreadsView: View {
                 }
                 Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                     .accessibilityLabel("Settings")
+                    .accessibilityIdentifier("threadsSettings")
             }
         }
     }
@@ -1749,6 +1750,7 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                         .accessibilityLabel("Settings")
+                        .accessibilityIdentifier("threadsSettings")
                 }
                 if app.hasScreen() { ToolbarItem(placement: .topBarLeading) { desktopButton } }
                 // The sidebar's bar has no title to open it from.
@@ -1762,6 +1764,7 @@ struct ThreadsView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
                         .accessibilityLabel("Settings")
+                        .accessibilityIdentifier("threadsSettings")
                 }
                 if app.hasScreen() {
                     ToolbarItem(placement: .topBarTrailing) {

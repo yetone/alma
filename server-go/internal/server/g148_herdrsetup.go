@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/winpath"
 )
 
 // herdrAgentInstaller runs the vendors' installers (nil: the real one;
@@ -37,7 +38,7 @@ func (s *Server) herdrAgentSetup(rt *herdr.Runtime) {
 		OnInstalled: func(string) { rt.Installed.Forget() },
 		OnChange:    rt.Hub.Announce,
 	})
-	host := acpsession.Host{GOOS: runtime.GOOS, Home: s.nodeHome(), Getenv: os.Getenv, Environ: os.Environ}
+	host := acpsession.Host{GOOS: runtime.GOOS, Home: s.nodeHome(), Getenv: os.Getenv, Environ: os.Environ, FreshPath: winpath.Now}
 	rt.AgentUpdates = herdr.NewAgentUpdates(herdr.AgentUpdatesOptions{
 		GOOS: runtime.GOOS, Arch: runtime.GOARCH,
 		Installed: rt.Installed.Kinds,

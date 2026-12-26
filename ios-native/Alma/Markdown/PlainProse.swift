@@ -135,7 +135,7 @@ final class PlainProse {
 
     /// The text cut at its icons. Nil for more of them than a Text can nest
     /// (see LinkedText.maxGlyphs), or for icons alone.
-    private static func cut(_ text: AttributedString) -> [Piece]? {
+    static func cut(_ text: AttributedString) -> [Piece]? {
         var out = [Piece(words: AttributedString())]
         for (image, range) in text.runs[\.imageURL] {
             guard let image else { out[out.count - 1].words += AttributedString(text[range]); continue }
@@ -146,6 +146,22 @@ final class PlainProse {
         guard out.count <= LinkedText.maxGlyphs + 1, out.contains(where: { !$0.words.characters.isEmpty }) else { return nil }
         if out.count > 1, out[0].words.characters.isEmpty { out.removeFirst() }
         return out
+    }
+
+    /// The pieces as one text, with the icons there are.
+    static func text(_ pieces: [Piece]) -> Text {
+        if pieces.count == 1, pieces[0].site == nil { return Text(pieces[0].words) }
+        var line = Text(verbatim: ""), run = AttributedString()
+        for piece in pieces {
+            if let site = piece.site {
+                // One still to come has its room already.
+                line = Text("\(line)\(Text(run))\(Image(uiImage: Favicons.shared.cached(site) ?? Favicons.blank))")
+                run = piece.words
+            } else {
+                run += piece.words
+            }
+        }
+        return Text("\(line)\(Text(run))")
     }
 
     static func make(_ markdown: String, size: CGFloat) -> PlainProse? {
@@ -228,12 +244,7 @@ struct PlainProseView: View {
         if prose.sites.isEmpty {
             page
         } else {
-            page.task {
-                for site in prose.sites where Favicons.shared.cached(site) == nil {
-                    _ = await Favicons.shared.glyph(for: site)
-                    came += 1
-                }
-            }
+            page.task { await Favicons.shared.fetch(prose.sites) { came += 1 } }
         }
     }
 
@@ -270,19 +281,8 @@ struct PlainProseView: View {
     }
 
     private func words(_ row: PlainProse.Row) -> Text {
-        if row.pieces.count == 1, row.pieces[0].site == nil { return Text(row.pieces[0].words) }
-        _ = came
-        var line = Text(verbatim: ""), run = AttributedString()
-        for piece in row.pieces {
-            if let site = piece.site {
-                // One still to come has its room already.
-                line = Text("\(line)\(Text(run))\(Image(uiImage: Favicons.shared.cached(site) ?? Favicons.blank))")
-                run = piece.words
-            } else {
-                run += piece.words
-            }
-        }
-        return Text("\(line)\(Text(run))")
+        if row.pieces.count > 1 || row.pieces[0].site != nil { _ = came }
+        return PlainProse.text(row.pieces)
     }
 
     @ViewBuilder private func bullet(_ marker: PlainProse.Marker) -> some View {
@@ -406,6 +406,9 @@ struct PlainLook {
     /// Not rounded: MarkdownUI rounds once, at the end.
     let size: CGFloat
     var strong = false
+    /// Whether the words are also to be measured away from SwiftUI
+    /// (FullTable): their UIKit fonts are set beside its own.
+    var measured = false
 
     /// False for more than text. `marksInLinks`: whether a link in it may have
     /// code or bold in its words; `breaks`: whether it may break its lines; `icons`:
@@ -436,7 +439,7 @@ struct PlainLook {
                     return false
                 }
             }
-            text[run.range].font = font(intent)
+            setFont(&text, run.range, intent)
             if intent.contains(.strikethrough) { text[run.range].strikethroughStyle = .single }
             if let url = run.link {
                 text[run.range].foregroundColor = Theme.accent
@@ -450,6 +453,15 @@ struct PlainLook {
             text[run.range].inlinePresentationIntent = nil
         }
         return true
+    }
+
+    func setFont(_ text: inout AttributedString, _ range: Range<AttributedString.Index>, _ intent: InlinePresentationIntent) {
+        text[range].font = font(intent)
+        if measured {
+            let code = intent.contains(.code)
+            text[range].uiKit.font = ProseLook.font(size: round(size * (code ? 0.9 : 1)), bold: strong || intent.contains(.stronglyEmphasized),
+                                                   italic: intent.contains(.emphasized), code: code)
+        }
     }
 
     func font(_ intent: InlinePresentationIntent) -> Font {

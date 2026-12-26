@@ -975,20 +975,22 @@ internal fun measuredText(node: Node): AnnotatedString =
 /** What `inlines` found that needs inline content: favicons and math. */
 private class InlineNeeds {
     val hosts = mutableSetOf<String>()
+    /** The ones whose icon is not in the text yet. */
+    val waits = mutableSetOf<String>()
     val math = mutableSetOf<String>()
 }
 
 @Composable
-internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null, fit: FitText? = null) {
+internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Modifier, align: TextAlign? = null, fit: FitText? = null, end: String = "") {
     val accent = Theme.accent
     val code = Theme.Surface.inlineCode
     // Each web link gets its site's favicon in front (WebLinks), once fetched.
     val version = Favicons.version.intValue
     val needs = remember(node, version) { InlineNeeds() }
-    val s = remember(node, accent, code, version) {
+    val s = remember(node, accent, code, version, end) {
         needs.hosts.clear()
         needs.math.clear()
-        buildAnnotatedString { inlines(node, accent, code, needs) }.untrackedCjk()
+        buildAnnotatedString { inlines(node, accent, code, needs) }.endedBy(end).untrackedCjk()
     }
     LoadFavicons(needs.hosts)
     val density = LocalDensity.current
@@ -1014,6 +1016,27 @@ internal fun MdInlineText(node: Node, style: TextStyle, modifier: Modifier = Mod
             layout.value = it
         },
     )
+}
+
+/** What a table draws of a cell: its [text], and the sites whose icon was not there yet ([waits]). */
+internal class InlineWords(val text: AnnotatedString, val waits: Set<String>) {
+    /** Each link, and each site's icon, where it is in the text. */
+    val links = text.getLinkAnnotations(0, text.length)
+    val icons = with(WebLinks) { text.favicons() }
+}
+
+/** [node]'s words for a table to draw. Null when it holds a formula, which
+ *  needs a text of its own ([MdInlineText]). */
+internal fun inlineWords(node: Node, accent: Color, code: Color): InlineWords? {
+    val needs = InlineNeeds()
+    val s = buildAnnotatedString { inlines(node, accent, code, needs) }
+    if (needs.math.isNotEmpty()) return null
+    val links = s.getLinkAnnotations(0, s.length)
+    // A Text gives its links their look as it is composed; drawn words need it in them.
+    val said = if (links.isEmpty()) s else AnnotatedString.Builder(s).apply {
+        for (l in links) l.item.styles?.style?.let { addStyle(it, l.start, l.end) }
+    }.toAnnotatedString()
+    return InlineWords(said.untrackedCjk(), needs.waits)
 }
 
 /** A link's site, for its favicon: web links only, and not one wrapped
@@ -1081,7 +1104,7 @@ private fun AnnotatedString.Builder.inlines(parent: Node, accent: Color, codeBg:
             is Link -> {
                 n.faviconHost()?.let { host ->
                     needs?.hosts?.add(host)
-                    with(WebLinks) { appendFavicon(host) }
+                    if (!with(WebLinks) { appendFavicon(host) }) needs?.waits?.add(host)
                 }
                 withLink(LinkAnnotation.Url(n.destination ?: "", TextLinkStyles(SpanStyle(color = accent)))) { inlines(n, accent, codeBg, needs) }
             }

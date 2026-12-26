@@ -85,6 +85,15 @@ func (a *App) lgModelPicker(c *ui.Context, p *theme.Palette, x *lgxState, key, a
 	return true
 }
 
+// lgModelProblem is why agent has no list, under the text field that stands
+// in for it (Discord: jym — omp's was just missing).
+func (a *App) lgModelProblem(c *ui.Context, p *theme.Palette, x *lgxState, agent string) {
+	l, _ := a.lgLaunch(x, agent)
+	if why := hdsLaunchProblem(l); why != "" {
+		ui.Text(c.Key("model-problem"), why).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+	}
+}
+
 // lgEfforts are the efforts agent takes on model, "" (its default) first,
 // plus value when it is none of them; nil when there is nothing to pick.
 func (a *App) lgEfforts(x *lgxState, agent, model, value string) []string {

@@ -320,6 +320,7 @@ struct SettingsView: View {
                             Text("Keep the order you dragged chats into on your computer. Synced with desktop.")
                         }
                     }
+                    Section { ActivityFoldingRows() }
                     Section {
                         Toggle("Fold a Lead's Chats Under It", isOn: Binding(
                             get: { app.foldLeadThreads },

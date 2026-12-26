@@ -759,15 +759,7 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 				sel.Activity.MarkAllSeen(ids)
 			}
 		}
-		// The note about moving into Herdr Core, back after it was closed
-		// while the old herdr still holds chats (X: @Orz_C).
-		if sel.Host != nil && sel.Store != nil && s.hdsMigrateClosed(sel.Host.ID) && sel.State.Migration.CanStart() {
-			if hdsPopItem(c, p, "migrate", hdsILayers, i18n.T("herdr.migrate.start", "Move to Herdr Core"), p.Foreground, false).Clicked() && s.moreMenu {
-				s.moreMenu = false
-				s.migrateClosed[sel.Host.ID] = false
-				artPrefSet("alma.herdr.migrateClosed."+sel.Host.ID, "")
-			}
-		}
+		a.hdsMoveAllItems(c, p, sel)
 		if !a.hdsTreeOn() { // folders are the grouping
 			group := i18n.T("herdr.sidebar.groupByWorkspace", "Group by workspace")
 			if s.byWorkspace {
@@ -2320,7 +2312,7 @@ func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold,
 			pn := cv.Pane
 			m.permPane = &pn
 		}
-		if herdr.CanMoveToTui(sel.State.Snapshot, cv.Pane.ID) {
+		if herdr.CanMoveToTui(sel.State, cv.Pane.ID) {
 			m.moveTui = cv.Pane.ID
 		}
 		if cv.Pane.ID != "" && cv.Pane.IsSnoozed(now) {

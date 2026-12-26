@@ -103,6 +103,10 @@ type CoreSource struct {
 	// panePerms: live claude/codex permission_mode inferred from terminal argv.
 	panePerms        map[string]string
 	startedPerms     map[string]startedPerm
+	// accounts: the person's further logins (nil: none); paneAccounts, the
+	// one each terminal's label names.
+	accounts         *AgentAccounts
+	paneAccounts     map[string]string
 	claudeSetPerms   map[string]startedPerm
 	beforeLocalShell func()
 	outOfPtys        func() int
@@ -590,6 +594,7 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 	s.mu.Lock()
 	s.lastTerminals, s.localTerminals = last, local
 	s.mu.Unlock()
+	s.noteAccounts(terminals)
 	s.notePermissionModes(terminals)
 	s.lookAtMachines(terminals)
 	wsl := s.noteWslMachines(terminals)
@@ -644,13 +649,18 @@ func (s *CoreSource) SetStartedPermissionMode(address, mode string) {
 
 // ClaudeSettingsPerm returns the cached observed permission mode configured by
 // Claude Code's settings.json layers for cwd ("" if unset).
-func (s *CoreSource) ClaudeSettingsPerm(cwd string) string {
-	return s.claudeSettingsPerm(cwd, s.now())
+// account is the further login the chat is on, {} for the default one.
+func (s *CoreSource) ClaudeSettingsPerm(cwd string, account AgentAccount) string {
+	return s.claudeSettingsPerm(cwd, account, s.now())
 }
 
-func (s *CoreSource) claudeSettingsPerm(cwd string, now float64) string {
+func (s *CoreSource) claudeSettingsPerm(cwd string, account AgentAccount, now float64) string {
+	key := cwd
+	if account.Dir != "" {
+		key += "\n" + account.Dir
+	}
 	s.mu.Lock()
-	if cached, ok := s.claudeSetPerms[cwd]; ok && now-cached.at < 5_000 {
+	if cached, ok := s.claudeSetPerms[key]; ok && now-cached.at < 5_000 {
 		s.mu.Unlock()
 		return cached.mode
 	}
@@ -663,12 +673,15 @@ func (s *CoreSource) claudeSettingsPerm(cwd string, now float64) string {
 		}
 		managed = herdrtranscript.ManagedSettingsPath(runtime.GOOS)
 	}
+	if account.Dir != "" {
+		configDir = account.Dir
+	}
 	mode := ClaudeSettingsPermissionMode(configDir, cwd, managed)
 	s.mu.Lock()
 	if s.claudeSetPerms == nil {
 		s.claudeSetPerms = map[string]startedPerm{}
 	}
-	s.claudeSetPerms[cwd] = startedPerm{mode: mode, at: now}
+	s.claudeSetPerms[key] = startedPerm{mode: mode, at: now}
 	s.mu.Unlock()
 	return mode
 }
@@ -691,6 +704,39 @@ func (s *CoreSource) PermissionMode(paneID string) string {
 		return sp.mode
 	}
 	return ""
+}
+
+// noteAccounts keeps which account each terminal's label names.
+func (s *CoreSource) noteAccounts(terminals []*jsonx.Object) {
+	var by map[string]string
+	if len(s.accounts.List()) > 0 {
+		by = map[string]string{}
+		for _, t := range terminals {
+			if id, _ := labelOf(t, AccountLabel); id != "" {
+				by[addressOf(t)] = id
+			}
+		}
+	}
+	s.mu.Lock()
+	s.paneAccounts = by
+	s.mu.Unlock()
+}
+
+// PaneAccount is the account the agent in a core pane was started on, by its
+// terminal's label; {} for none.
+func (s *CoreSource) PaneAccount(paneID string) AgentAccount {
+	addr := paneID
+	if isCoreID(paneID) {
+		addr = fromCoreID(paneID)
+	}
+	s.mu.Lock()
+	id := s.paneAccounts[addr]
+	s.mu.Unlock()
+	if id == "" {
+		return AgentAccount{}
+	}
+	x, _ := s.accounts.Get(id)
+	return x
 }
 
 func (s *CoreSource) notePermissionModes(terminals []*jsonx.Object) {
@@ -749,7 +795,7 @@ func (s *CoreSource) notePermissionModes(terminals []*jsonx.Object) {
 				if cwd == "" {
 					cwd, _ = t.Val("cwd").(string)
 				}
-				if sm := s.claudeSettingsPerm(cwd, now); sm != "" {
+				if sm := s.claudeSettingsPerm(cwd, s.PaneAccount(addr), now); sm != "" {
 					perms[addr] = sm
 					continue
 				}

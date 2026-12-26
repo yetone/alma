@@ -40,9 +40,11 @@ func ParseSessionFile(text string) *jsonx.Object {
 	return o
 }
 
-// ClaudeConfigDirs is claudeConfigDirs(home, extra, envDir).
+// ClaudeConfigDirs is claudeConfigDirs(home, extra, envDir), and the folders
+// of the person's further logins.
 func ClaudeConfigDirs(home string, extra []string, envDir string) []string {
-	return uniqNonEmpty(append([]string{envDir, filepath.Join(home, ".claude")}, extra...))
+	dirs := append([]string{envDir, filepath.Join(home, ".claude")}, extra...)
+	return uniqNonEmpty(append(dirs, accountClaudeDirs()...))
 }
 
 func uniqNonEmpty(list []string) []string {
@@ -615,6 +617,25 @@ func FindClaudeTranscript(id, cwd, home string, extra []string, envDir string) s
 			if p := filepath.Join(root, e.Name(), id+".jsonl"); exists(p) {
 				return p
 			}
+		}
+	}
+	return ""
+}
+
+// ClaudeTranscriptIn is the session's file in one config folder, whatever
+// project it is of; "" for none.
+func ClaudeTranscriptIn(dir, id string) string {
+	if !ValidSessionID(id) {
+		return ""
+	}
+	root := filepath.Join(dir, "projects")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if p := filepath.Join(root, e.Name(), id+".jsonl"); exists(p) {
+			return p
 		}
 	}
 	return ""

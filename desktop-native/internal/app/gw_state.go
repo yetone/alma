@@ -59,6 +59,7 @@ const (
 // copy / save / annotate.
 type gwPic struct {
 	src    ui.ImageSource
+	play   *ui.VideoPlayer // src playing, for a GIF that moves; only gwFull's
 	data   []byte
 	w, h   float32
 	failed bool
@@ -173,10 +174,12 @@ func (a *App) gwFull(u string) *gwPic {
 	go func() {
 		b, err := gwFetchBytes(a, client, u)
 		var src ui.ImageSource
+		var play *ui.VideoPlayer
 		if err == nil {
 			src, err = ui.DecodeImage(b)
 			if err == nil {
 				releaseBitmapPixels(src)
+				play = gifPlayer(b)
 			}
 		}
 		a.update(func() {
@@ -184,7 +187,7 @@ func (a *App) gwFull(u string) *gwPic {
 				pic.failed = true
 				return
 			}
-			pic.src, pic.data = src, b
+			pic.src, pic.play, pic.data = src, play, b
 			pic.w, pic.h = ui.ImageSize(src)
 		})
 	}()

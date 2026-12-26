@@ -16,6 +16,7 @@ import me.yetone.alma.chat.ReferenceKindInfo
 import me.yetone.alma.chat.SkillInfo
 import me.yetone.alma.chat.SubagentTaskStatus
 import me.yetone.alma.chat.ThreadListing
+import me.yetone.alma.chat.ToolExpand
 import me.yetone.alma.chat.TurnRailMark
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.support.DiskCache
@@ -41,8 +42,10 @@ data class AppSettings(
     val lightTheme: String?,
     val projectOrder: List<String>,
     val favoriteModels: List<String>,
-    /** Settings → Chat "Auto-collapse reasoning": live thinking stays folded until opened. */
+    /** Settings → Fold thinking: live thinking stays folded until opened. */
     val autoCollapseReasoning: Boolean = false,
+    /** Settings → Tool calls: how a run of them starts (chat/ToolExpand.kt). */
+    val toolCardDefaultExpand: ToolExpand = ToolExpand.Auto,
     /** The Mac sidebar's workspaces: named groups of its projects. */
     val spaces: List<SidebarSpace> = emptyList(),
     /** Each project's chats in the order they were dragged to on the computer
@@ -87,6 +90,7 @@ data class AppSettings(
             projectOrder = json?.get("ui")?.get("projectSidebarOrder")?.array?.mapNotNull { it.string } ?: emptyList(),
             favoriteModels = json?.get("favoriteModels")?.array?.mapNotNull { it.string } ?: emptyList(),
             autoCollapseReasoning = json?.get("chat")?.get("autoCollapseReasoning")?.bool ?: false,
+            toolCardDefaultExpand = ToolExpand.from(json?.get("ui")?.get("toolCardDefaultExpand")?.string),
             spaces = SidebarSpace.decode(json?.get("ui")?.get("sidebarSpaces")),
             projectThreadOrder = json?.get("ui")?.get("projectThreadOrder")?.obj.orEmpty()
                 .mapValues { (_, v) -> v.array?.mapNotNull { it.string }.orEmpty() }
@@ -252,6 +256,9 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun setBackgroundModel(kind: me.yetone.alma.settings.BackgroundModel, id: String?): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", kind.body(id))).json)
+
+    suspend fun setFold(change: me.yetone.alma.chat.FoldChange): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", change.body())).json)
 
     suspend fun setShowLeadChildrenInUnread(on: Boolean): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("ui" to JsonValue.of("showLeadChildrenInUnread" to on)))).json)

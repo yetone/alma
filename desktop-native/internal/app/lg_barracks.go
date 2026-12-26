@@ -857,6 +857,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 					if (in.Submitted() || lgBlurred("lg-unit-model", in.Focused())) && strings.TrimSpace(x.modelBuf) != u.Model && st.busy == "" {
 						set(map[string]any{"model": strings.TrimSpace(x.modelBuf)})
 					}
+					a.lgModelProblem(c, p, x, u.Agent)
 				})
 				// A commander starts on its effort too, as its chat is opened (Discord: jym).
 				if a.lgEfforts(x, u.Agent, u.Model, u.Effort) != nil {
@@ -1126,6 +1127,9 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 					g3Input(c.Key("rc-model-in"), p, &f.model, i18n.T("legion.unit.modelDefault", "The agent's default")).Grow(1)
 				}
 			})
+			if l, _ := a.lgLaunch(x, f.agent); f.agent != "alma" && l.Problem != nil {
+				ui.Row(c.Key("rc-model-why")).Margin(-6, 0, 0, 94).Children(func() { a.lgModelProblem(c, p, x, f.agent) })
+			}
 			if a.lgEfforts(x, f.agent, strings.TrimSpace(f.model), f.effort) != nil {
 				row("rc-effort", i18n.T("board.reasoningEffort", "Thinking effort"), func() {
 					ui.Column(c).Grow(1).MinWidth(0).Children(func() {

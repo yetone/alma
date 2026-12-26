@@ -7,6 +7,7 @@ package me.yetone.alma.support
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.AnimatedImageDrawable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -160,6 +161,16 @@ object ImageCache {
             null
         }
     }
+
+    /** The picture as one that plays, when it is a GIF or a WebP that moves. */
+    suspend fun moving(url: String, api: AlmaApi?, file: File? = null): AnimatedImageDrawable? =
+        try {
+            bytes(url, api, file)?.let { movingPicture(it) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
 
     /**
      * A page of the full-screen viewer: the picture with the pixels a [boxW] x

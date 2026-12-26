@@ -849,6 +849,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				}
 				suppressAuto := a.hdcPermChip(c, p, ps, a.hdcRestartOf(sel), st.Settings)
 				hdcModeChip(c, p, st.Settings, suppressAuto) // other Claude sub-modes (plan, acceptEdits)
+				hdcAccountName(c, p, pane.Account)           // hds_accounts.go
 				ui.Box(c.Key("spacer")).Grow(1)
 				hdcContextMeter(c, p, st.Settings, onCompact)
 				a.hdcPromptOptAction(c, p, ps.key, d)
@@ -1124,12 +1125,18 @@ func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, ancho
 	}
 }
 
+// hdcPaneBusy is whether the agent is on a turn or a question, when it
+// takes no command. One stopped at its usage limit does.
+func hdcPaneBusy(pane herdr.ChatPane) bool {
+	return pane.AgentStatus == "working" || (pane.AgentStatus == "blocked" && pane.BlockedKind != "usage_limit")
+}
+
 // hdcQuickCommands are the tool row's shortcuts to the agent's own /model
 // and /compact, when its "/" list has them and it isn't busy with a turn
 // or a question; nil for one it hasn't. They send the command as typing
 // it would (Discord: -。-).
 func (a *App) hdcQuickCommands(ps *hdcPaneSt, pane herdr.ChatPane, builtins []herdr.SlashCommand, onSent func(string)) (onModel, onCompact func()) {
-	if ps.sel == nil || ps.sel.Backend == nil || pane.AgentStatus == "working" || (pane.AgentStatus == "blocked" && pane.BlockedKind != "usage_limit") {
+	if ps.sel == nil || ps.sel.Backend == nil || hdcPaneBusy(pane) {
 		return nil, nil
 	}
 	send := func(cmd string) func() {

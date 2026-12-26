@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"runtime"
 	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -273,16 +272,6 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 		})
 
 		sGroup(c.Key("editor"), p, T("settings.groups.editor", "Editor"), func() {
-			exp := s.str("ui.toolCardDefaultExpand")
-			if exp == "" {
-				exp = "auto"
-			}
-			seg("settings-ui-tool-card-expand", "ui.toolCardDefaultExpand", T("settings.ui.toolCardDefaultExpand", "Tool Card Default Expand"),
-				T("settings.ui.toolCardExpand"+strings.ToUpper(exp[:1])+exp[1:]+"Desc", ""), []selOpt{
-					{"auto", T("settings.ui.toolCardExpandAuto", "Auto")},
-					{"always", T("settings.ui.toolCardExpandAlways", "Always")},
-					{"never", T("settings.ui.toolCardExpandNever", "Never")},
-				})
 			switchRow("settings-ui-line-numbers", "ui.showLineNumbers", T("settings.ui.showLineNumbers", "Show Line Numbers"),
 				T("settings.ui.showLineNumbersDesc", ""))
 			switchRow("settings-ui-word-wrap", "ui.wordWrap", T("settings.ui.wordWrap", "Word Wrap"), T("settings.ui.wordWrapDesc", ""))
