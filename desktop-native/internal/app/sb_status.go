@@ -95,9 +95,6 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		// (Discord: ndemonctur, 有正在执行的任务，但是不显示了). One that starts
 		// while open (a send there) still keeps out, so the list never
 		// shifts under the composer.
-		if t.ID == a.sb.pers.id && a.persCardShown() { // Alma's own card shows its spinner
-			continue
-		}
 		if t.ID == a.current && !listed[t.ID] {
 			if !needs[t.ID] {
 				r = append(r, sbStatusRow{t: *t, kind: sbStRunning, host: true})
@@ -108,7 +105,9 @@ func (a *App) sbStatusRows() []sbStatusRow {
 		case needs[t.ID]:
 			n = append(n, sbStatusRow{t: *t, kind: sbStNeeds})
 		case a.sbThreadWorking(t.ID):
-			r = append(r, sbStatusRow{t: *t, kind: sbStRunning})
+			if t.ID != a.sb.pers.id || !a.persCardShown() { // Alma's own card shows its spinner
+				r = append(r, sbStatusRow{t: *t, kind: sbStRunning})
+			}
 		case a.threadUnread(t.ID) && len(u) < sbStUnreadMax:
 			u = append(u, sbStatusRow{t: *t, kind: sbStUnread})
 		}
