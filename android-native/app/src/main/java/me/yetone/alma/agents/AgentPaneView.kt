@@ -3518,6 +3518,7 @@ private fun AgentComposer(
         val draft = AgentComposerDrafts.load(agents.pairingId, pane.id)
         if (text.isEmpty()) text = draft.first
         if (attachments.isEmpty()) attachments.addAll(draft.second)
+        blankSelection = AgentComposerDrafts.takeBlank(agents.pairingId, pane.id)
         // What came back while the chat was closed is in the draft; this says why.
         say(AgentUnsent.take(agents.pairingId, pane.id).lastOrNull())
     }
