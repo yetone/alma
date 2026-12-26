@@ -59,21 +59,42 @@ import java.text.NumberFormat
 sealed class ComposerTrigger {
     abstract val start: Int
 
-    /** `/query` at the end of the text (no whitespace inside). */
+    /** `/query` up to the caret (no whitespace inside). */
     data class Slash(val query: String, override val start: Int) : ComposerTrigger()
 
     /**
-     * `@query` at the end of the text; single spaces are allowed so a
+     * `@query` up to the caret; single spaces are allowed so a
      * two-word title can be typed, a double space or a newline ends it.
      */
     data class At(val query: String, override val start: Int) : ComposerTrigger()
 
+    /** [text] without the run: what is before it, and what follows it. A
+     *  blank filled in with a mention has the rest of its prompt after it. */
+    fun around(text: String): Pair<String, String> {
+        val count = when (this) {
+            is Slash -> query.length + 1
+            is At -> query.length + 1
+        }
+        val from = minOf(start, text.length)
+        return text.substring(0, from) to text.substring(minOf(from + count, text.length))
+    }
+
     companion object {
+        /** Puts what followed the run back after a pick, a space between them
+         *  unless one is there. The desktop's rule (cmpSlashJoinTail), but the
+         *  pick's own space stays at the end of a line: the caret goes after
+         *  it, and without it that is the next line. */
+        fun join(head: String, tail: String): String = when {
+            head.isEmpty() || tail.isEmpty() -> head + tail
+            head.last() == ' ' && tail.first().isWhitespace() && !isNewline(tail.first()) -> head.dropLast(1) + tail
+            head.last().isWhitespace() || tail.first().isWhitespace() -> head + tail
+            else -> "$head $tail"
+        }
+
         private fun isNewline(c: Char) = c == '\n' || c == '\r' || c == ' ' || c == ' ' || c == '\u0085' || c == '\u000B' || c == '\u000C'
 
         /**
-         * The trigger the caret sits in, if any. The caret is taken to be at
-         * the end of the text: the common case is typing at the end.
+         * The trigger the caret sits in, if any: `text` is what is before it.
          */
         fun detect(text: String): ComposerTrigger? {
             val last = text.lastOrNull() ?: return null
@@ -111,6 +132,17 @@ sealed class ComposerTrigger {
             if (found.start == closedSlash) return null to closedSlash
             return found to null
         }
+
+        /** The same for the `@` that [open] found. A run that begins with a
+         *  picked reference's label is that reference (plus whatever follows
+         *  it), not a new search, so text restored for editing, or typed after
+         *  a pick, opens no list. Nor is it a closed one: with the label cut
+         *  short, the list is back. */
+        fun openAt(found: ComposerTrigger?, closedAt: Int?, labels: List<String>): Pair<ComposerTrigger?, Int?> {
+            if (found !is At) return found to null
+            if (labels.any { found.query == it || found.query.startsWith("$it ") }) return null to null
+            return if (found.start == closedAt) null to closedAt else found to null
+        }
     }
 }
 
@@ -122,8 +154,6 @@ data class ComposerReferenceToken(val label: String, val uri: String, val kind: 
 // MARK: - Skill tokens
 
 object ComposerSkills {
-    private val horizSpaceRe = Regex("[ \\t]{2,}")
-
     /** `<name>` as the desktop shows a selected skill in the draft. */
     fun token(skill: SkillInfo): String = "<${skill.name}>"
 
@@ -141,27 +171,40 @@ object ComposerSkills {
         }
     }
 
+    /** One space goes with the token. Line breaks and indents stay: the
+     *  text after the caret can be code. */
     fun remove(text: String, skill: SkillInfo): String {
         val tok = token(skill)
-        var sb: StringBuilder? = null
+        fun isSpace(i: Int) = text[i] == ' ' || text[i] == '\t'
+        val out = StringBuilder(text.length)
         var cursor = 0
-        var from = 0
+        var search = 0
         while (true) {
-            val i = text.indexOf(tok, from)
-            if (i < 0) break
-            val end = i + tok.length
-            val leftOk = i == 0 || text[i - 1].isWhitespace()
-            val rightOk = end == text.length || text[end].isWhitespace()
-            if (leftOk && rightOk) {
-                val cutStart = if (i > cursor) i - 1 else i
-                val out = sb ?: StringBuilder(text.length).also { sb = it }
-                out.append(text, cursor, cutStart)
-                cursor = end
-            }
-            from = end
+            var from = text.indexOf(tok, search)
+            if (from < 0) break
+            search = from + tok.length
+            val leftOk = from == 0 || text[from - 1].isWhitespace()
+            val rightOk = search == text.length || text[search].isWhitespace()
+            if (!leftOk || !rightOk) continue
+            if (search < text.length && isSpace(search)) search++ else if (from > cursor && isSpace(from - 1)) from--
+            out.append(text, cursor, from)
+            cursor = search
         }
-        val stripped = sb?.let { it.append(text, cursor, text.length).toString() } ?: text
-        return stripped.replace(horizSpaceRe, " ").trim(' ', '\t')
+        return out.append(text, cursor, text.length).toString()
+    }
+
+    /** The draft on both sides of the caret after a skill is picked: its
+     *  token goes from wherever it stands, or is added at the caret. */
+    fun toggle(skill: SkillInfo, head: String, tail: String): Pair<String, String> {
+        val before = contains(head, skill)
+        val after = contains(tail, skill)
+        if (before || after) {
+            // What follows the caret starts mid-line: `join` puts a space there.
+            val rest = if (after) remove(tail, skill).trimStart(' ', '\t') else tail
+            return (if (before) remove(head, skill) else head) to rest
+        }
+        val sep = if (head.isEmpty() || head.last().isWhitespace()) "" else " "
+        return head + sep + token(skill) + " " to tail
     }
 }
 
@@ -211,7 +254,7 @@ internal val PICKER_RESERVE = 190.dp
 internal val PICKER_MIN = 88.dp
 
 @Composable
-private fun PickerSectionHeader(title: String, detail: String? = null) {
+internal fun PickerSectionHeader(title: String, detail: String? = null) {
     Row(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -230,7 +273,7 @@ private fun PickerSectionHeader(title: String, detail: String? = null) {
 }
 
 @Composable
-private fun PickerRow(symbol: String, title: String, subtitle: String? = null, selected: Boolean = false, action: () -> Unit) {
+internal fun PickerRow(symbol: String, title: String, subtitle: String? = null, selected: Boolean = false, action: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().pressableRow { action() }.padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -283,19 +326,9 @@ fun SlashMenu(
     onNew: () -> Unit,
 ) {
     val q = query.lowercase()
-    // 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the
-    // desktop's ranking, so "desi" puts `design` above a skill that merely
-    // mentions designing.
-    fun score(name: String, body: String): Int {
-        if (q.isEmpty()) return 0
-        val n = name.lowercase()
-        if (n.startsWith(q)) return 0
-        if (n.contains(q)) return 1
-        if (body.lowercase().contains(q)) return 2
-        return 3
-    }
+    fun score(name: String, body: String): Int = slashScore(q, name, body)
     val matchedSkills = (skills ?: emptyList()).map { it to score(it.name, it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
-    val matchedPrompts = (prompts ?: emptyList()).map { it to score(it.name, it.content) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
+    val matchedPrompts = PromptInfo.matching(query, prompts ?: emptyList())
     val matchedPlugins = (plugins ?: emptyList()).map { it to score(it.id, it.title + "\n" + it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val showCompact = canCompact && "compact".startsWith(q)
     val showNew = canNew && "new".startsWith(q)

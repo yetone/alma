@@ -108,8 +108,12 @@ final class WorktreeCreation: Identifiable {
     fileprivate let uploadFile: ((URL, String, String) async throws -> String)?
     fileprivate let loadCommands: (() async -> [AgentCommand])?
     fileprivate let loadMentions: (() async -> [AgentCommand])?
+    fileprivate let loadPrompts: (() async -> [PromptInfo]?)?
     fileprivate(set) var ownCommands: [AgentCommand]?
     fileprivate(set) var mentions: [AgentCommand]?
+    /// The computer's saved prompts, read once "/" is typed.
+    fileprivate(set) var prompts: [PromptInfo]?
+    fileprivate(set) var loadingPrompts = false
 
     var canUpload: Bool { uploadData != nil }
 
@@ -133,7 +137,8 @@ final class WorktreeCreation: Identifiable {
         uploadData: ((Data, String, String?) async throws -> String)?,
         uploadFile: ((URL, String, String) async throws -> String)?,
         loadCommands: (() async -> [AgentCommand])?,
-        loadMentions: (() async -> [AgentCommand])?
+        loadMentions: (() async -> [AgentCommand])?,
+        loadPrompts: (() async -> [PromptInfo]?)?
     ) {
         self.id = id
         self.title = title
@@ -151,6 +156,7 @@ final class WorktreeCreation: Identifiable {
         self.uploadFile = uploadFile
         self.loadCommands = loadCommands
         self.loadMentions = loadMentions
+        self.loadPrompts = loadPrompts
     }
 }
 
@@ -180,7 +186,8 @@ final class WorktreeCreations {
         uploadData: ((Data, String, String?) async throws -> String)? = nil,
         uploadFile: ((URL, String, String) async throws -> String)? = nil,
         loadCommands: (() async -> [AgentCommand])? = nil,
-        loadMentions: (() async -> [AgentCommand])? = nil
+        loadMentions: (() async -> [AgentCommand])? = nil,
+        loadPrompts: (() async -> [PromptInfo]?)? = nil
     ) -> String {
         seq += 1
         let c = WorktreeCreation(
@@ -198,7 +205,8 @@ final class WorktreeCreations {
             uploadData: uploadData,
             uploadFile: uploadFile,
             loadCommands: loadCommands,
-            loadMentions: loadMentions
+            loadMentions: loadMentions,
+            loadPrompts: loadPrompts
         )
         items[c.id] = c
         if !lazy {
@@ -213,6 +221,16 @@ final class WorktreeCreations {
             }
         }
         return AgentRoute.creating(c.id)
+    }
+
+    /// Asked again at the next "/" when the computer didn't answer.
+    func loadPrompts(_ c: WorktreeCreation) {
+        guard c.prompts == nil, !c.loadingPrompts, let load = c.loadPrompts else { return }
+        c.loadingPrompts = true
+        Task {
+            c.prompts = await load()
+            c.loadingPrompts = false
+        }
     }
 
     static func composeMessage(paths: [String], text: String) -> String {
@@ -363,6 +381,8 @@ struct WorktreeCreatingView: View {
     /// drawn for a moment then.
     @State private var kept: WorktreeCreation?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The blank of a prompt just picked, for the field to select.
+    @State private var blankSelection: FieldSelection?
     /// The composer ends where the running chat's will (BottomLine), so it
     /// stays put as the page gives way to it.
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -768,6 +788,17 @@ struct WorktreeCreatingView: View {
         return rows
     }
 
+    /// A picked prompt fills the field, its first {{blank}} selected; Send
+    /// sends it.
+    private func pickPrompt(_ prompt: PromptInfo, into c: WorktreeCreation) {
+        Haptics.selection()
+        c.draft = prompt.content
+        // One that is itself a "/name" would hold the list open.
+        slashClosed = true
+        blankSelection = FieldSelection(blankOf: prompt.content, in: prompt.content)
+        focusRequest += 1
+    }
+
     @ViewBuilder
     private func composerBar(_ c: WorktreeCreation) -> some View {
         @Bindable var bindable = c
@@ -796,13 +827,14 @@ struct WorktreeCreatingView: View {
             let all = AgentCommand.builtIn(agentRaw).filter { !ownNames.contains($0.name) } + own
             return AgentCommand.matching(q, in: all)
         } ?? []
+        let matchedPrompts = slashQuery.map { PromptInfo.matching($0, in: c.prompts ?? []) } ?? []
         let matchedMentions: [AgentCommand] = (mention != nil && mentionSigil != nil)
             ? AgentCommand.matchingMentions(mention!.query, in: c.mentions ?? [], sigil: mentionSigil!)
             : []
-        let listShown = !matchedSlash.isEmpty || !matchedMentions.isEmpty
+        let listShown = !matchedSlash.isEmpty || !matchedPrompts.isEmpty || !matchedMentions.isEmpty
         VStack(spacing: 6) {
-            if !matchedSlash.isEmpty {
-                SlashCommandList(commands: matchedSlash) { cmd in
+            if !matchedSlash.isEmpty || !matchedPrompts.isEmpty {
+                SlashCommandList(commands: matchedSlash, prompts: matchedPrompts, pickPrompt: { pickPrompt($0, into: c) }) { cmd in
                     Haptics.selection()
                     c.draft = "/\(cmd.name) "
                 }
@@ -859,6 +891,7 @@ struct WorktreeCreatingView: View {
                     text: $bindable.draft,
                     placeholder: placeholder,
                     focusRequest: focusRequest,
+                    selection: blankSelection,
                     onReturn: submit,
                     onEscape: {
                         guard listShown else { return false }
@@ -927,6 +960,7 @@ struct WorktreeCreatingView: View {
         .animation(Motion.snappy, value: HideKeyboardButton.shows)
         // The words leaving close the card up, as in the running chat.
         .animation(Motion.snappy, value: c.draft.isEmpty)
+        .onChange(of: slashQuery != nil, initial: true) { _, typed in if typed { creations.loadPrompts(c) } }
         .onChange(of: c.draft) { _, now in
             if slashClosed, AgentCommand.slashQuery(now) == nil,
                AgentCommand.mentionSigil(c.agent?.rawValue).flatMap({ AgentCommand.mentionQuery(now, sigil: $0) }) == nil {
