@@ -2252,6 +2252,8 @@
             "unlockDescription": "在手机上看到这台电脑的锁屏和管理员授权弹窗，并直接在手机上解锁。",
             "unlockUpdate": "更新",
             "relockTitle": "手机断开后重新锁定电脑",
+            "lockWhenPhoneLeavesTitle": "手机断开后锁定电脑",
+            "lockWhenPhoneLeavesDescription": "远程屏幕会话结束时锁定电脑，即使并非由手机解锁或本机正在使用。",
             "keepAwakeTitle": "让电脑保持唤醒，手机随时能连上",
             "unlockMissing": "这份 Alma 缺少 alma-screen.exe，请从 alma.now 重新安装 Alma。",
             "windowsFirewallStillBlocked": "规则已添加，但端口仍被拦截，请检查其他防火墙软件。",

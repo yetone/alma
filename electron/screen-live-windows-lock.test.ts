@@ -356,6 +356,111 @@ describe('Windows behind its lock screen (screen-live)', () => {
         expect(h.state.locked).toBe(false);
     });
 
+    it('with "Lock the computer when the phone leaves" on, the computer the phone did not unlock is locked when the phone leaves', async () => {
+        h.state.service = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, { lockWhenPhoneLeaves: () => true });
+        await ms(1000);
+        expect(h.state.locked).toBe(false);
+
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await ms(3000);
+        expect(h.state.relocks).toBe(1);
+        expect(h.state.locked).toBe(true);
+    });
+
+    it('with "Lock the computer when the phone leaves" off, the computer the phone did not unlock stays unlocked', async () => {
+        h.state.service = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, { lockWhenPhoneLeaves: () => false });
+        await ms(1000);
+
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await ms(35_000);
+        expect(h.state.relocks).toBe(0);
+        expect(h.state.locked).toBe(false);
+    });
+
+    it('reconnecting within the grace when "Lock the computer when the phone leaves" is off does not mark the new session as phone-unlocked', async () => {
+        h.state.service = true;
+        const opts = { relockWhenPhoneLeaves: () => true, lockWhenPhoneLeaves: () => false };
+        const ws1 = new FakeWs();
+        attachScreenLiveSocket(ws1 as unknown as WebSocket, opts);
+        await ms(1000);
+        ws1.emit('close');
+
+        await ms(5000);
+        const ws2 = new FakeWs();
+        attachScreenLiveSocket(ws2 as unknown as WebSocket, opts);
+        await ms(1000);
+        ws2.phone({ type: 'leave' });
+        ws2.emit('close');
+        await ms(35_000);
+        expect(h.state.relocks).toBe(0);
+        expect(h.state.locked).toBe(false);
+    });
+
+    it('with "Lock the computer when the phone leaves" on and re-lock off, a computer the phone unlocked is still locked', async () => {
+        h.state.service = true;
+        h.state.locked = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, {
+            relockWhenPhoneLeaves: () => false,
+            lockWhenPhoneLeaves: () => true,
+        });
+        await ms(1000);
+        ws.phone({ type: 'unlock', password: 'hunter2' });
+        await ms(2000);
+        expect(h.state.locked).toBe(false);
+
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await ms(3000);
+        expect(h.state.relocks).toBe(1);
+        expect(h.state.locked).toBe(true);
+    });
+
+    it('reconnecting within the grace cancels a pending lock from "Lock the computer when the phone leaves"', async () => {
+        h.state.service = true;
+        const opts = { relockWhenPhoneLeaves: () => true, lockWhenPhoneLeaves: () => true };
+        const ws1 = new FakeWs();
+        attachScreenLiveSocket(ws1 as unknown as WebSocket, opts);
+        await ms(1000);
+        ws1.emit('close');
+
+        await ms(5000);
+        const ws2 = new FakeWs();
+        attachScreenLiveSocket(ws2 as unknown as WebSocket, opts);
+        await ms(35_000);
+        expect(h.state.relocks).toBe(0);
+        expect(h.state.locked).toBe(false);
+
+        ws2.phone({ type: 'leave' });
+        ws2.emit('close');
+        await ms(3000);
+        expect(h.state.relocks).toBe(1);
+        expect(h.state.locked).toBe(true);
+    });
+
+    it('an unreadable "Lock the computer when the phone leaves" setting keeps the computer unlocked', async () => {
+        h.state.service = true;
+        const ws = new FakeWs();
+        attachScreenLiveSocket(ws as unknown as WebSocket, {
+            lockWhenPhoneLeaves: () => {
+                throw new Error('settings unavailable');
+            },
+        });
+        await ms(1000);
+
+        ws.phone({ type: 'leave' });
+        ws.emit('close');
+        await ms(35_000);
+        expect(h.state.relocks).toBe(0);
+        expect(h.state.locked).toBe(false);
+    });
+
     it('three wrong passwords pause unlocking for a minute', async () => {
         h.state.service = true;
         h.state.locked = true;

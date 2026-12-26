@@ -502,6 +502,7 @@ var settingsDefaults = map[string]any{
 	"general.syncSidebarHost":           true, // rc_host.go: default on (#603; Discord: tangcuyu)
 	"advanced.rtkEnabled":               true, // settings_rtk.go: electron/tools/rtkBridge.ts, default on
 	"screen.relockWhenPhoneLeaves":      true, // screen_relock_setting.go: electron/screen-relock.ts, default on
+	"screen.lockWhenPhoneLeaves":        false, // screen_relock_setting.go: electron/screen-relock.ts, default off
 }
 
 // saveSettings writes the changed top-level sections back, and the main

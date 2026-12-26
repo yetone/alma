@@ -673,6 +673,144 @@ func TestG201bRelockSettings(t *testing.T) {
 	}
 }
 
+// TestG201bLockWhenPhoneLeaves: with "Lock the computer when the phone
+// leaves" on, the computer is locked when the phone's session ends even
+// though the phone did not unlock it; off (nil, false, or unreadable) leaves
+// it alone.
+func TestG201bLockWhenPhoneLeaves(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		relock   func() (bool, error)
+		when     func() (bool, error)
+		unlocked bool
+		wantLock bool
+	}{
+		{"off", nil, nil, false, false},
+		{"on", nil, func() (bool, error) { return true, nil }, false, true},
+		{"off explicitly", nil, func() (bool, error) { return false, nil }, false, false},
+		{"unreadable", nil, func() (bool, error) { return false, errors.New("bad") }, false, false},
+		{"on overrides relock off", func() (bool, error) { return false, nil }, func() (bool, error) { return true, nil }, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, nil)
+			r.helper.answer = func(lane, cmd string, args *jsonx.Object) (any, error) {
+				if cmd == "session_state" {
+					return obj("locked", false), nil
+				}
+				return obj("ok", true), nil
+			}
+			s := r.hub.Open(r.conn, Options{RelockWhenPhoneLeaves: tc.relock, LockWhenPhoneLeaves: tc.when})
+			if tc.unlocked {
+				s.mu.Lock()
+				s.unlockedByPhone = true
+				s.mu.Unlock()
+			}
+			s.Close()
+			r.clock.advance(relockGrace)
+			if tc.wantLock {
+				settle(t, "locked", func() bool { return len(r.helper.of("lock_screen")) == 1 })
+			} else {
+				time.Sleep(20 * time.Millisecond)
+				if len(r.helper.of("lock_screen")) != 0 {
+					t.Fatal("locked")
+				}
+			}
+		})
+	}
+}
+
+// TestG201bLockWhenPhoneLeavesReconnect: reconnecting within the grace period
+// must neither lock prematurely nor mark a non-unlock session as phone-unlocked.
+func TestG201bLockWhenPhoneLeavesReconnect(t *testing.T) {
+	r := newRig(t, nil)
+	r.helper.answer = func(lane, cmd string, args *jsonx.Object) (any, error) {
+		if cmd == "session_state" {
+			return obj("locked", false), nil
+		}
+		return obj("ok", true), nil
+	}
+	opts := Options{
+		RelockWhenPhoneLeaves: func() (bool, error) { return true, nil },
+		LockWhenPhoneLeaves:   func() (bool, error) { return false, nil },
+	}
+	s1 := r.hub.Open(r.conn, opts)
+	s1.Close()
+	r.clock.advance(5 * time.Second)
+
+	s2 := r.hub.Open(&fakeConn{}, opts)
+	s2.mu.Lock()
+	claimed := s2.unlockedByPhone
+	s2.mu.Unlock()
+	if claimed {
+		t.Fatal("non-unlock timer polluted unlockedByPhone")
+	}
+	s2.Close()
+	r.clock.advance(relockGrace)
+	time.Sleep(20 * time.Millisecond)
+	if len(r.helper.of("lock_screen")) != 0 {
+		t.Fatal("locked after reconnect with LockWhenPhoneLeaves off")
+	}
+}
+
+// TestG201bLockWhenPhoneLeavesNoOwedRelock: a non-unlock timer firing while
+// another socket is open must not set owedRelock.
+func TestG201bLockWhenPhoneLeavesNoOwedRelock(t *testing.T) {
+	r := newRig(t, nil)
+	r.helper.answer = func(lane, cmd string, args *jsonx.Object) (any, error) {
+		if cmd == "session_state" {
+			return obj("locked", false), nil
+		}
+		return obj("ok", true), nil
+	}
+	opts := Options{
+		RelockWhenPhoneLeaves: func() (bool, error) { return true, nil },
+		LockWhenPhoneLeaves:   func() (bool, error) { return false, nil },
+	}
+	s1 := r.hub.Open(r.conn, opts)
+	s1.Close()
+	// Simulate another socket opened before s1's timer fires without claiming it.
+	r.hub.mu.Lock()
+	r.hub.liveSockets = 1
+	r.hub.mu.Unlock()
+	r.clock.advance(relockGrace)
+	time.Sleep(20 * time.Millisecond)
+	r.hub.mu.Lock()
+	owed := r.hub.owedRelock
+	r.hub.liveSockets = 0
+	r.hub.mu.Unlock()
+	if owed {
+		t.Fatal("non-unlock timer polluted owedRelock")
+	}
+}
+
+// TestG201bLockWhenPhoneLeavesCancelsOnReconnect: opening a new socket during
+// the grace cancels the pending lock until the new socket closes.
+func TestG201bLockWhenPhoneLeavesCancelsOnReconnect(t *testing.T) {
+	r := newRig(t, nil)
+	r.helper.answer = func(lane, cmd string, args *jsonx.Object) (any, error) {
+		if cmd == "session_state" {
+			return obj("locked", false), nil
+		}
+		return obj("ok", true), nil
+	}
+	opts := Options{
+		RelockWhenPhoneLeaves: func() (bool, error) { return true, nil },
+		LockWhenPhoneLeaves:   func() (bool, error) { return true, nil },
+	}
+	s1 := r.hub.Open(r.conn, opts)
+	s1.Close()
+	r.clock.advance(5 * time.Second)
+	s2 := r.hub.Open(&fakeConn{}, opts)
+	r.clock.advance(relockGrace)
+	time.Sleep(20 * time.Millisecond)
+	if len(r.helper.of("lock_screen")) != 0 {
+		t.Fatal("locked while reconnected socket was open")
+	}
+	s2.Close()
+	r.clock.advance(relockGrace)
+	settle(t, "locked", func() bool { return len(r.helper.of("lock_screen")) == 1 })
+}
+
 func TestG201bNoHelperAndDisplayMode(t *testing.T) {
 	r := newRig(t, nil)
 	r.hub.d.HelperAvailable = func() bool { return false }
