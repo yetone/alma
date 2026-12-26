@@ -71,8 +71,8 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				a.tdPage(c, p)
 				return
 			}
-			a.botRoomBanner(c, p, ts) // bots_chat.go: multi-bot room header & Goal Board
-			a.chatOrBotIM(c, p, ts)   // bots_im.go: a bot room's or a bot DM's bubble stream
+			a.botRoomBanner(c, p, ts)                                 // bots_chat.go: multi-bot room header & Goal Board
+			a.chatOrBotIM(c, p, ts)                                   // bots_im.go: a bot room's or a bot DM's bubble stream
 			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 			if !a.qwQuickChat() {
 				split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
@@ -182,7 +182,7 @@ func (a *App) chat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.fa7RetroListGap(c, ts) // fa7_retro.go
 	// lead_ui.go: Led by, Continued from / in
 	a.leadBannersView(c, p, leadAlmaRef(ts.id), 9.75, 9.75)
-	pane := ui.Box(c.Key("cv-list-pane")).Grow(1)
+	pane := ui.Box(c.Key("cv-list-pane")).Grow(1).MinHeight(0)
 	a.cmpNoteFree(pane)            // composer_expand.go
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go: the 120ms content fade
 	pane.Children(func() {
@@ -251,7 +251,7 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 	split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
 	dockChat := a.ux34DockBuilding()
 	ls := a.chatListState(ts)
-	atEnd := ls.AtEnd() && jumpRow < 0 // msg_toolcull.go: rows above stay above
+	atEnd := ls.AtEnd() && jumpRow < 0                                    // msg_toolcull.go: rows above stay above
 	lt, lrDef, lb, ll := a.qwQcListPad(8.25, cgListPadR, 6.5, cgListPadL) // cg_align.go
 	if dockChat {
 		lrDef, ll = 4, 4

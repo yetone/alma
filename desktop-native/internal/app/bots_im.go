@@ -294,7 +294,7 @@ func (a *App) botIMChat(c *ui.Context, p *theme.Palette, ts *threadState) {
 		return
 	}
 	msgs := a.y2VisibleMsgs(ts, ts.data.Messages)
-	pane := ui.Box(c.Key("bot-im-pane")).Grow(1).MinWidth(0)
+	pane := ui.Box(c.Key("bot-im-pane")).Grow(1).MinWidth(0).MinHeight(0)
 	a.cmpNoteFree(pane)            // composer_expand.go
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go
 	pane.Children(func() {
@@ -321,10 +321,12 @@ func (a *App) botIMApprovals(c *ui.Context, p *theme.Palette, ts *threadState) {
 		return
 	}
 	el, er := a.botIMExtra(ts.id)
-	ui.Column(c.Key("bot-im-approvals")).Shrink(0).Gap(9.75).Padding(0, botIMPadX+er, 9.75, botIMPadX+el).Children(func() {
-		for _, r := range list {
-			ui.Column(c.Key(r.RequestID)).MaxWidth(468).MinWidth(300).Children(func() { a.msgApprovalCard(c, p, r) })
-		}
+	ui.Scroll(c.Key("bot-im-approvals")).Shrink(0).MaxHeight(msgPendingApprovalsMaxH(c)).Children(func() {
+		ui.Column(c).Gap(9.75).Padding(0, botIMPadX+er, 9.75, botIMPadX+el).Children(func() {
+			for _, r := range list {
+				ui.Column(c.Key(r.RequestID)).MaxWidth(468).MinWidth(300).Children(func() { a.msgApprovalCard(c, p, r) })
+			}
+		})
 	})
 }
 
