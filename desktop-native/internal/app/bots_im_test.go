@@ -279,6 +279,44 @@ func TestBotRoomIMStream(t *testing.T) {
 	}
 }
 
+func TestBotDMRoutineChips(t *testing.T) {
+	at := time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC)
+	msg := func(id, role, text, personal string) api.Message {
+		t.Helper()
+		m := botIMMsgAt(t, id, role, at, map[string]any{"type": "text", "text": text})
+		m.Metadata = api.Meta{Extra: map[string]json.RawMessage{"personal": json.RawMessage(personal)}}
+		return m
+	}
+	a, ts := botIMDMFixture(t,
+		msg("u1", "user", "Check the forecast and trail conditions every morning.",
+			`{"type":"routine","title":"Request","threadId":"th_request"}`),
+		msg("b1", "assistant", "Sunny this morning with a light breeze.",
+			`{"type":"routine","title":"Morning forecast","jobId":"j1","threadId":"th_forecast"}`),
+		msg("b2", "assistant", "I couldn't finish “Trail conditions”: the request timed out.",
+			`{"type":"message","kind":"routine","status":"failed","title":"Trail conditions","runId":"r2","jobId":"j2","threadId":"th_trail"}`),
+	)
+	tt := botIMTester(t, a, ts, false, false, 310)
+	a.generating[ts.id] = true
+	botIMPump(tt)
+	if !tt.HasText("Cron: Morning forecast") || tt.HasText("Cron: Trail conditions") || tt.HasText("Cron: Request") {
+		t.Errorf("only the earlier reply should have a chip while streaming: %q", tt.Texts())
+	}
+
+	delete(a.generating, ts.id)
+	botIMPump(tt)
+	botIMShot(t, tt, "bot-dm-routine-chips.png")
+	if tt.HasText("Cron: Request") {
+		t.Error("the user's bubble has a run chip")
+	}
+	if err := tt.Click("Cron: Trail conditions"); err != nil {
+		t.Fatal(err)
+	}
+	botIMPump(tt)
+	if got := a.cvRoute(); got != "th_trail" {
+		t.Errorf("opened %q, want th_trail", got)
+	}
+}
+
 // TestBotDMIMStream: a bot DM is the same stream without avatars or names —
 // the thread already says who is talking — and the capsule still speaks.
 func TestBotDMIMStream(t *testing.T) {

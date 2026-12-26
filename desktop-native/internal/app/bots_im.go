@@ -159,6 +159,7 @@ type botIMRow struct {
 	s    botIMSender
 	t    time.Time
 	dm   bool // a bot DM: no avatar, no name
+	live bool // the reply still streaming
 	head bool
 	tail bool
 	sep  string
@@ -244,12 +245,14 @@ func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 	)
 	rows := make([]botIMRow, 0, len(msgs))
 	dm := a.botRoomFor(ts.id) == nil
+	generating := a.generating[ts.id]
+	tail := n1LiveTailIndex(msgs, generating)
 	for i := range msgs {
 		m := &msgs[i]
 		if !botIMVisible(m) {
 			continue
 		}
-		rows = append(rows, botIMRow{msg: m, s: a.botIMSenderOf(ts, m), t: botIMMsgTime(m), dm: dm})
+		rows = append(rows, botIMRow{msg: m, s: a.botIMSenderOf(ts, m), t: botIMMsgTime(m), dm: dm, live: generating && i == tail})
 	}
 	sameGroup := func(a, b *botIMRow) bool {
 		if a.s.key != b.s.key {
@@ -462,6 +465,9 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				if herdrChats {
 					ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).
 						Children(func() { a.n3aHerdrCards(c, p, r.msg) })
+				}
+				if !r.s.self {
+					a.d6RoutineChip(c, p, r.msg, r.live)
 				}
 				a.n3aReactionChips(c, p, r.msg, r.s.self) // n3a_reactions.go
 			})
