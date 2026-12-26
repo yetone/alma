@@ -635,6 +635,7 @@ struct ChatView: View {
                 controller: listController,
                 env: cellEnv,
                 messages: messages,
+                sendTick: model.sendTick,
                 isGenerating: model.isGenerating,
                 streamTick: streamTick,
                 earlierCount: model.earlierCount,
@@ -788,7 +789,6 @@ struct ChatView: View {
         }
         .onChange(of: model.sendTick) { _, _ in
             ripple = SendRipple(id: ripple.id &+ 1, origin: CGPoint(x: composerFrame.midX, y: composerFrame.minY))
-            listController.onSend(holdsExchange: Self.holdsSentExchange(personal: personalChat))
         }
         .onChange(of: model.turnEndTick) { _, _ in
             listController.onTurnEnd()
