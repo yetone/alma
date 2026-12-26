@@ -120,6 +120,25 @@ final class AppModel {
     /// time the whole list was read for its name (postmortem/605).
     @ObservationIgnored private var modelNames: [String: ModelPickerView.ButtonName]?
     private(set) var threads: [ChatThread] = []
+    /// A row menu must not observe the whole list while Lead status is unknown.
+    private var leadParentIds: Set<String> = []
+
+    private func syncLeadParents() {
+        let parents = Set(threads.lazy.compactMap(\.leadParentId))
+        if parents != leadParentIds { leadParentIds = parents }
+    }
+
+    private func replaceThreads(_ list: [ChatThread]) {
+        threads = list
+        syncLeadParents()
+    }
+
+    private func removeThreadRow(_ id: String) {
+        guard threads.contains(where: { $0.id == id }) else { return }
+        threads.removeAll { $0.id == id }
+        syncLeadParents()
+    }
+
     private(set) var generatingIds: Set<String> = []
 
     func modelName(_ id: String) -> ModelPickerView.ButtonName? {
@@ -471,7 +490,7 @@ final class AppModel {
         desktopUpdatePoll = nil
         desktopRestartPoll?.cancel()
         desktopRestartPoll = nil
-        threads = []
+        replaceThreads([])
         unseenReplies = [:]
         settingsFresh = false
         workspaces = []
@@ -592,7 +611,7 @@ final class AppModel {
                 let cached = await copy.value
                 await knownBots?.value
                 guard let self, let cached, self.pairing?.id == mac, !self.threadsLoaded, self.threads.isEmpty else { return }
-                self.threads = Self.listed(cached.threads)
+                self.replaceThreads(Self.listed(cached.threads))
                 if self.workspaces.isEmpty { self.workspaces = cached.workspaces }
             }
         }
@@ -913,7 +932,7 @@ final class AppModel {
             loadPhoneProjectOrder()
             TerminalScheme.noteMacThemes(dark: settings.darkTheme, light: settings.lightTheme)
             self.models = models
-            self.threads = Self.listed(threads)
+            self.replaceThreads(Self.listed(threads))
             // Projects are decoration on the list; the list must not wait on them.
             self.workspaces = (try? await w) ?? self.workspaces
             self.threadLabels = (try? await l) ?? self.threadLabels
@@ -1326,7 +1345,7 @@ final class AppModel {
         async let l = api.threadLabels()
         let t = try? await api.threads()
         guard self.api === api else { return }
-        if let t, threadsFetchSeq == tSeq { threads = Self.listed(t) }
+        if let t, threadsFetchSeq == tSeq { replaceThreads(Self.listed(t)) }
         if let w = try? await w, self.api === api, workspacesFetchSeq == wSeq { workspaces = w }
         if let l = try? await l, self.api === api, threadsFetchSeq == tSeq { threadLabels = l }
         if t != nil, self.api === api, threadsFetchSeq == tSeq {
@@ -1802,7 +1821,7 @@ final class AppModel {
         let previous = threads.first { $0.id == id }
         let previousModel = threadModels[id]
         threadsFetchSeq &+= 1
-        threads.removeAll { $0.id == id }
+        removeThreadRow(id)
         threadModels[id] = nil
         do {
             try await api.deleteThread(id)
@@ -1867,7 +1886,7 @@ final class AppModel {
     func canArchive(_ t: ChatThread) -> Bool { !t.isArchived && !archiveBlocked(t) }
 
     func archiveBlocked(_ t: ChatThread) -> Bool {
-        isThreadWorking(t) || leadIdsOverWork.contains(t.id) || (!leadsKnown && threads.contains { $0.leadParentId == t.id })
+        isThreadWorking(t) || leadIdsOverWork.contains(t.id) || (!leadsKnown && leadParentIds.contains(t.id))
     }
 
     /// Archives picked chats Leads-first so cascade and Undo preserve original statuses.
@@ -2120,7 +2139,7 @@ final class AppModel {
     #if DEBUG
     /// Tests: a loaded list without a Mac.
     func seedThreadsForTesting(_ list: [ChatThread]) {
-        threads = Self.listed(list)
+        replaceThreads(Self.listed(list))
         threadsLoaded = true
         loadUnseenReplies()
     }
@@ -2132,10 +2151,13 @@ final class AppModel {
         // A bot room member's own thread, or a team channel: never listed,
         // and one that got in goes.
         if t.isHidden {
-            if threads.contains(where: { $0.id == t.id }) { threads.removeAll { $0.id == t.id } }
+            removeThreadRow(t.id)
             return
         }
-        if let i = threads.firstIndex(where: { $0.id == t.id }) { threads[i] = t } else { threads.insert(t, at: 0) }
+        let i = threads.firstIndex { $0.id == t.id }
+        let oldParent = i.flatMap { threads[$0].leadParentId }
+        if let i { threads[i] = t } else { threads.insert(t, at: 0) }
+        if t.leadParentId != oldParent { syncLeadParents() }
         threads.sort { $0.updatedAt > $1.updatedAt }
         if t.leadParentId != nil { pruneSuppressedLeadChildUnseen() }
         if let at = unseenReplies[t.id], let read = t.readAt, read >= at {
@@ -2711,7 +2733,7 @@ final class AppModel {
             if let id = e.data["id"]?.string, let ws = e.data["workspaceId"]?.string, !ws.isEmpty,
                let i = threads.firstIndex(where: { $0.id == id }) { threads[i].workspaceId = ws }
         case "thread_deleted":
-            if let id = e.data["id"]?.string { threads.removeAll { $0.id == id }; threadModels[id] = nil }
+            if let id = e.data["id"]?.string { removeThreadRow(id); threadModels[id] = nil }
             deletedTick &+= 1
         case "title_generated":
             if let id = e.data["id"]?.string, let title = e.data["title"]?.string,
@@ -2959,7 +2981,7 @@ extension AppModel {
     /// Design mockups: agents from a stand-in Mac, no pairing.
     /// A fixed chat list with no Mac behind it (DevThreadsSurface).
     func devSeedThreads(_ threads: [ChatThread], workspaces: [Workspace], labels: [ThreadLabel] = []) {
-        self.threads = threads.filter { !$0.isHidden }
+        replaceThreads(threads.filter { !$0.isHidden })
         self.workspaces = workspaces
         self.threadLabels = labels
         threadsLoaded = true

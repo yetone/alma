@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 @testable import Alma
 
@@ -6,6 +7,31 @@ final class ArchivePickedTests: XCTestCase {
     private func chat(_ id: String, _ meta: String = "{}", gen: Bool = false) -> ChatThread {
         ChatThread(JSONValue.parse(#"{"id":"\#(id)","title":"\#(id)","createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z","isGenerating":\#(gen),"metadata":\#(meta)}"#)!)!
     }
+    func testUnknownLeadMenuIgnoresUnrelatedListChanges() {
+        let app = AppModel()
+        let top = chat("top"), kid = chat("kid", #"{"leadParentId":"top"}"#)
+        app.seedThreadsForTesting([top, kid])
+        withObservationTracking {
+            XCTAssertFalse(app.canArchive(top))
+        } onChange: {
+            XCTFail("Unchanged Lead membership invalidated the row menu")
+        }
+        app.seedThreadsForTesting([top, kid, chat("other")])
+        app.handleForTesting(ThreadEvent(.object(["type": .string("thread_updated"), "data": chat("other", #"{"leadParentId":"top"}"#).raw]))!)
+        XCTAssertFalse(app.canArchive(top))
+    }
+
+    func testUnknownLeadMenuTracksTheLastChild() {
+        let app = AppModel()
+        let top = chat("top"), kid = chat("kid", #"{"leadParentId":"top"}"#)
+        app.seedThreadsForTesting([top])
+        XCTAssertTrue(app.canArchive(top))
+        app.handleForTesting(ThreadEvent(.object(["type": .string("thread_created"), "data": kid.raw]))!)
+        XCTAssertFalse(app.canArchive(top))
+        app.handleForTesting(ThreadEvent(.object(["type": .string("thread_deleted"), "data": .object(["id": .string("kid")])]))!)
+        XCTAssertTrue(app.canArchive(top))
+    }
+
     func testArchivePicked() async {
         let tree = [chat("g", #"{"gtdStatus":"done","leadParentId":"k"}"#), chat("k", #"{"gtdStatus":"in_progress","leadParentId":"l"}"#), chat("l", #"{"gtdStatus":"todo"}"#)]
         XCTAssertEqual(AppModel.leadsFirst(tree, ["g", "l"]), ["l", "g"]); XCTAssertEqual(AppModel.leadsFirst(tree, ["g", "k", "l"]), ["l", "k", "g"])
