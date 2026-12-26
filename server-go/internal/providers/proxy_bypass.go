@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/yetone/alma/server-go/internal/sysproxy"
 )
 
 // defaultNoProxyEntries are always bypassed for Alma's proxy routing and
@@ -256,20 +258,41 @@ func shouldBypassProxyURL(u *url.URL, customBypass string) bool {
 // bypassProxy applies the proxy bypass to s for a request to u. A host
 // bypassed only for being on the LAN (no bypass rule of the user's or
 // NO_PROXY names it) keeps the proxy as LANFallback: tried when the
-// direct connection fails.
+// direct connection fails. When network.proxy.enabled is not explicitly
+// configured and the host is not bypassed, falls back to environment
+// proxies via sysproxy.FromEnv (matching type:"system").
 func (s *netSettings) bypassProxy(u *url.URL) {
-	if !shouldBypassProxyURL(u, s.Proxy.Bypass) {
+	if shouldBypassProxyURL(u, s.Proxy.Bypass) {
+		p := s.Proxy
+		s.Proxy = proxySettings{}
+		if !p.Enabled || p.Type == "system" || isLoopbackHost(u.Hostname()) || !isPrivateOrLocalHost(u.Hostname()) {
+			return
+		}
+		if matchesBypassList(u, os.Getenv("NO_PROXY")) || matchesBypassList(u, os.Getenv("no_proxy")) || (p.Bypass != "" && matchesBypassList(u, p.Bypass)) {
+			return
+		}
+		s.LANFallback = p
 		return
 	}
-	p := s.Proxy
-	s.Proxy = proxySettings{}
-	if !p.Enabled || p.Type == "system" || isLoopbackHost(u.Hostname()) || !isPrivateOrLocalHost(u.Hostname()) {
+	if !s.Proxy.Enabled && !s.Proxy.Explicit {
+		s.applyEnvProxyFallback(u)
+	}
+}
+
+// applyEnvProxyFallback resolves HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/SOCKS_SERVER
+// via sysproxy.FromEnv without caching so env changes take effect immediately.
+// Callers must have already checked shouldBypassProxyURL.
+func (s *netSettings) applyEnvProxyFallback(u *url.URL) {
+	if u == nil {
 		return
 	}
-	if matchesBypassList(u, os.Getenv("NO_PROXY")) || matchesBypassList(u, os.Getenv("no_proxy")) || (p.Bypass != "" && matchesBypassList(u, p.Bypass)) {
+	uri := sysproxy.FromEnv(os.Getenv).For(u.String())
+	if uri == "" {
 		return
 	}
-	s.LANFallback = p
+	if p, ok := proxySettingsFromURI(uri); ok {
+		s.Proxy = p
+	}
 }
 
 // shouldBypassProxyHost checks proxy bypass given only a host (e.g. SystemProxy).
