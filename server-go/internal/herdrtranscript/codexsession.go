@@ -26,15 +26,18 @@ import (
 
 // CodexProcess is a running Codex inside a herdr pane (codex-session.ts
 // CodexProcess). Daemon is Codex 0.165+'s app-server daemon, which is no
-// pane's Codex: PaneID is the pane its hooks speak for.
+// pane's Codex: PaneID is the pane its hooks speak for. External is a Codex
+// outside herdr (Codex Desktop's app-server) with Rollout open, one of these
+// for each it has open: it has no PaneID.
 type CodexProcess struct {
-	PaneID  string
-	Started float64
-	Resume  string
-	Rollout string
-	Resumed bool
-	Home    string
-	Daemon  bool
+	PaneID   string
+	Started  float64
+	Resume   string
+	Rollout  string
+	Resumed  bool
+	Home     string
+	Daemon   bool
+	External bool
 }
 
 // JSON is the process as Node builds it.
@@ -54,6 +57,9 @@ func (p CodexProcess) json(started bool) *jsonx.Object {
 	}
 	if p.Daemon {
 		o.Set("daemon", true)
+	}
+	if p.External {
+		o.Set("external", true)
 	}
 	if started {
 		o.Set("started", p.Started)
@@ -525,6 +531,51 @@ func ParseCodexPs(text string, rollouts map[string]string, zone *time.Location) 
 		p.Started = started
 		p.Rollout = rollouts[m[1]]
 		out = append(out, p)
+	}
+	return out
+}
+
+// ParseExternalCodexPs is parseExternalCodexPs: the same `ps` lines as the
+// Codexes outside herdr, by every rollout each has open (by PID).
+func ParseExternalCodexPs(text string, open map[string][]string, zone *time.Location) []CodexProcess {
+	var out []CodexProcess
+	for _, line := range strings.Split(text, "\n") {
+		m := rePsLine.FindStringSubmatch(line)
+		if m == nil || len(open[m[1]]) == 0 {
+			continue
+		}
+		if started, ok := parseLstart(m[2], zone); ok {
+			out = append(out, externalCodex(m[3], started, open[m[1]])...)
+		}
+	}
+	return out
+}
+
+// externalCodex is externalCodex: a Codex outside herdr, once for each
+// rollout it has open; none for a pane's Codex. Nor for a managed daemon,
+// whatever its environment: it runs the threads of panes' TUIs too.
+func externalCodex(command string, started float64, open []string) []CodexProcess {
+	if _, ok := ParseCodexCommand(command); ok || reDaemon.MatchString(command) {
+		return nil
+	}
+	var out []CodexProcess
+	for _, file := range open {
+		out = append(out, CodexProcess{Started: started, Rollout: file, External: true})
+	}
+	return out
+}
+
+// ParseLsofOpenRollouts is parseLsofOpenRollouts: `lsof -Fpn` as PID → every
+// rollout it has open.
+func ParseLsofOpenRollouts(text string) map[string][]string {
+	out := map[string][]string{}
+	pid := ""
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "p") {
+			pid = line[1:]
+		} else if strings.HasPrefix(line, "n") && pid != "" && isRollout(line[1:]) {
+			out[pid] = append(out[pid], line[1:])
+		}
 	}
 	return out
 }

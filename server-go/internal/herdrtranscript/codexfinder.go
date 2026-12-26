@@ -1,6 +1,7 @@
 package herdrtranscript
 
 import (
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -1215,6 +1216,17 @@ func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) 
 	}
 	registry := f.threadsAt(t)
 	registered := registrySet(registry)
+	// A thread a Codex outside herdr has open is that one's: Codex Desktop at
+	// work in the folder took the pane's chat over until the pane's own
+	// rollout was next written (#170).
+	external := map[string]bool{}
+	for _, p := range f.processList(t) {
+		if p.External {
+			if r := f.meta(p.Rollout); r != nil {
+				external[r.ID] = true
+			}
+		}
+	}
 	var out []Named
 	for _, p := range named {
 		proc, hasProc := own.get(p.PaneID)
@@ -1239,9 +1251,11 @@ func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) 
 			if hasProc {
 				pp = &proc
 			}
-			open = f.newestAfter(p, pp, panes, claimed, registry, t)
+			taken := maps.Clone(claimed)
+			maps.Copy(taken, external)
+			open = f.newestAfter(p, pp, panes, taken, registry, t)
 			if open == nil {
-				open = f.lastWritten(p, pp, panes, claimed, registry, t)
+				open = f.lastWritten(p, pp, panes, taken, registry, t)
 			}
 		}
 		if open == nil || open.Side || open.ID == p.session() || claimed[open.ID] {
@@ -1457,7 +1471,7 @@ func (f *CodexSessionFinder) processList(t float64) []CodexProcess {
 func (f *CodexSessionFinder) processesOf(ids map[string]bool, t float64) *omap[CodexProcess] {
 	out := newOmap[CodexProcess]()
 	for _, p := range f.processList(t) {
-		if p.Daemon || !ids[p.PaneID] {
+		if p.Daemon || p.External || !ids[p.PaneID] {
 			continue
 		}
 		had, ok := out.get(p.PaneID)
