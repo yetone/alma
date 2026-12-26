@@ -211,6 +211,36 @@ func TestUx38BusyChildHoldsEveryLead(t *testing.T) {
 	}
 }
 
+// The Lead a chat was saved with and the one leading it now can differ:
+// both, and the Leads above them, wait for its turn to end.
+func TestUx38BusyChildHoldsBothItsLeads(t *testing.T) {
+	a, _ := liveApp()
+	a.threads = []api.Thread{
+		{ID: "top"}, {ID: "saved", Metadata: json.RawMessage(`{"leadParentId":"top"}`)},
+		{ID: "live"}, {ID: "kid", Metadata: json.RawMessage(`{"leadParentId":"saved"}`)},
+	}
+	h := a.leadHub()
+	h.all = map[string]api.LeadSummary{"alma:live": {
+		Ref: "alma:live", Children: []string{"alma:kid"}, Counts: api.LeadCounts{Total: 1, NeedsYou: 1},
+	}}
+	h.allVer++
+	leads := []string{"top", "saved", "live"}
+	a.handleEvent(ev("thread_generating", map[string]any{"id": "kid", "isGenerating": true}))
+	a.ux38ArchiveMany(leads)
+	for _, id := range leads {
+		if ux38Archived(a.threadByID(id)) {
+			t.Errorf("archived %s over a running turn", id)
+		}
+	}
+	a.handleEvent(ev("thread_generating", map[string]any{"id": "kid", "isGenerating": false}))
+	a.ux38ArchiveMany(leads)
+	for _, id := range leads {
+		if !ux38Archived(a.threadByID(id)) {
+			t.Errorf("idle %s did not archive", id)
+		}
+	}
+}
+
 // Select Mode hides the rows above the projects: a chat picked there shows
 // its tick in its project, which opens when it was closed, as do the chat
 // group and the Leads the chat is under.

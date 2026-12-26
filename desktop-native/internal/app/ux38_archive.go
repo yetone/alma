@@ -154,13 +154,19 @@ func (a *App) ux38Held() map[string]bool {
 	if len(a.generating) == 0 && len(a.cv.compactingIDs) == 0 && len(a.cmp.compacting) == 0 && !a.sbHasAnyActiveSubagent() {
 		return nil
 	}
-	held, parentOf := map[string]bool{}, a.threadSets().parent
-	for id, up := range parentOf {
-		if !a.sbBusy(id) {
-			continue
+	held, parents := map[string]bool{}, a.threadSets().parents
+	var hold func(id string)
+	hold = func(id string) {
+		for _, up := range parents[id] {
+			if !held[up] {
+				held[up] = true
+				hold(up)
+			}
 		}
-		for ; up != "" && !held[up]; up = parentOf[up] {
-			held[up] = true
+	}
+	for id := range parents {
+		if a.sbBusy(id) {
+			hold(id)
 		}
 	}
 	return held
