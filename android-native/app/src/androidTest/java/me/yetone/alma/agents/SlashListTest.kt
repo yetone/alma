@@ -54,6 +54,21 @@ class SlashListTest {
         assertTrue("one row makes a one-row list", rule.onRoot().fetchSemanticsNode().children.first().boundsInRoot.height < with(rule.density) { 80.dp.toPx() })
     }
 
+    /** The computer's prompts are read after the commands show. */
+    @Test fun promptsLeadTheCommands() {
+        val prompts = mutableStateOf(emptyList<PromptInfo>())
+        var picked = ""
+        rule.setContent { Box(Modifier.fillMaxSize()) { SlashCommandList(all, prompts = prompts.value, pickPrompt = { picked = it.name }) {} } }
+        rule.onNodeWithText("COMMANDS", useUnmergedTree = true).assertDoesNotExist()
+        prompts.value = listOf(PromptInfo("p1", "Clean branch", "Clean {{branch}}"))
+        rule.waitForIdle()
+        fun top(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertTrue(top("Clean branch") < top("COMMANDS"))
+        assertTrue(top("COMMANDS") < top("/commit-0"))
+        rule.onNodeWithText("Clean branch", useUnmergedTree = true).performClick()
+        assertEquals("Clean branch", picked)
+    }
+
     @Test fun promptsAreListedWithTheCommands() {
         var command = ""
         var prompt = ""

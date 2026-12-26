@@ -6079,6 +6079,17 @@ struct SlashCommandList: View {
     var body: some View {
         if !commands.isEmpty || !prompts.isEmpty {
             PickerScroll(rows: commands.count + prompts.count, most: 240, top: 4, bottom: 4) {
+                // First: an agent's own commands alone fill the panel, and
+                // prompts after them are out of sight.
+                if !prompts.isEmpty {
+                    PickerSectionHeader(title: String(localized: "Prompts"))
+                    ForEach(prompts) { p in
+                        PickerRow(symbol: "text.quote", title: p.name, subtitle: p.content) { pickPrompt(p) }
+                    }
+                    if !commands.isEmpty {
+                        PickerSectionHeader(title: String(localized: "Commands"))
+                    }
+                }
                 ForEach(commands) { command in
                     Button { pick(command) } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -6097,12 +6108,6 @@ struct SlashCommandList: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                }
-                if !prompts.isEmpty {
-                    PickerSectionHeader(title: String(localized: "Prompts"))
-                    ForEach(prompts) { p in
-                        PickerRow(symbol: "text.quote", title: p.name, subtitle: p.content) { pickPrompt(p) }
-                    }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
