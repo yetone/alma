@@ -297,6 +297,23 @@ func TestG267Search(t *testing.T) {
 	}
 }
 
+func TestG267FetchURLs(t *testing.T) {
+	view := g267View(t, `{"name":"web_fetch_exa","inputSchema":{"properties":{"urls":{"type":"array","items":{"type":"string"}}},"required":["urls"]}}`)
+	h := &fakeMCP{view: view, result: `{"content":[{"type":"text","text":"# Page"}]}`}
+	tr := g267Turn(t, g267MCPSettings, h)
+	ctx := context.Background()
+	m, err := tr.newMCPWeb(ctx)
+	if err != nil || m == nil {
+		t.Fatalf("newMCPWeb = %v %v", m, err)
+	}
+	if text, ok, err := m.fetch(ctx, "https://a.example.invalid/p"); err != nil || !ok || text != "# Page" {
+		t.Fatalf("fetch = %q %v %v", text, ok, err)
+	}
+	if len(h.calls) != 1 || h.calls[0] != `magpie/web_fetch_exa {"urls":["https://a.example.invalid/p"]}` {
+		t.Fatalf("calls = %v", h.calls)
+	}
+}
+
 func TestG267Fetch(t *testing.T) {
 	view := g267View(t, `{"name":"web_fetch","inputSchema":{"properties":{"uri":{}}}}`)
 	long := strings.Repeat("word ", 20)

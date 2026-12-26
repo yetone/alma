@@ -105,6 +105,15 @@ describe('calls', () => {
         expect(callTool).toHaveBeenCalledWith('magpie', 'web_fetch', { url: 'https://a.test' });
     });
 
+    it('wraps a single URL for fetch tools that declare urls, such as Exa', async () => {
+        const inputSchema = { properties: { urls: { type: 'array', items: { type: 'string' } } }, required: ['urls'] };
+        tools.set('exa', [{ name: 'web_fetch_exa', inputSchema }]);
+        callTool.mockResolvedValue(text('# Page'));
+        expect(await mcpWebFetch('exa', 'https://a.test')).toBe('# Page');
+        expect(callTool).toHaveBeenCalledTimes(1);
+        expect(callTool).toHaveBeenCalledWith('exa', 'web_fetch_exa', { urls: ['https://a.test'] });
+    });
+
     it('stops waiting when the turn is aborted', async () => {
         tools.set('magpie', [{ name: 'web_search' }]);
         callTool.mockReturnValue(new Promise(() => {}));

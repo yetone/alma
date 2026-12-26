@@ -148,7 +148,8 @@ export async function mcpWebFetch(server: string, url: string, signal?: AbortSig
     const tool = pickFetchTool(mcpClientManager.getServerTools(server) as ToolLike[]);
     if (!tool) return null;
     console.log(`[WebFetch] Using MCP server ${server}: ${tool.name}`);
-    const text = mcpText(await call(server, tool.name, { [argKey(tool, ['url', 'uri', 'link'], 'url')!]: url }, signal));
+    const key = argKey(tool, ['url', 'uri', 'link', 'urls'], 'url')!;
+    const text = mcpText(await call(server, tool.name, { [key]: key === 'urls' ? [url] : url }, signal));
     if (!text) throw new Error(`${server} returned nothing for ${url}.`);
     return text;
 }
