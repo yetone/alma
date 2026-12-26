@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -276,9 +277,9 @@ func TestSystemPromptACPOnSessionNew(t *testing.T) {
 }
 
 func TestSystemPromptACPResumes(t *testing.T) {
-	t.Run("open session", func(t *testing.T) {
+	t.Run("other ACP agent's open session", func(t *testing.T) {
 		a := newFakeAgent()
-		a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+		a.initResult = agentInit("@agentclientprotocol/claude-agent-acp", true)
 		m := agyModel(t, a, Settings{SystemPromptAppend: true})
 		defer m.ForceCleanup()
 		if _, err := m.InitSession(context.Background(), nil); err != nil {
@@ -305,6 +306,189 @@ func TestSystemPromptACPResumes(t *testing.T) {
 			t.Fatalf("resume systemPrompt %s", got)
 		}
 	})
+}
+
+func TestCodexPrewarmedSessionGetsPromptAndKeepsOptions(t *testing.T) {
+	a := newFakeAgent()
+	init := agentInit("@agentclientprotocol/codex-acp", true)
+	caps, _ := mustGet(init, "agentCapabilities").(*jsjson.Object)
+	sc, _ := mustGet(caps, "sessionCapabilities").(*jsjson.Object)
+	sc.Set("close", jsjson.NewObject())
+	a.initResult = init
+	created := 0
+	a.newSession = func(_ *jsjson.Object) any {
+		created++
+		return jsjson.Obj("sessionId", fmt.Sprintf("sess-%d", created),
+			"models", jsjson.Obj("currentModelId", "default", "availableModels", []any{jsjson.Obj("modelId", "default"), jsjson.Obj("modelId", "picked")}),
+			"modes", jsjson.Obj("currentModeId", "workspace-write", "availableModes", []any{jsjson.Obj("id", "workspace-write"), jsjson.Obj("id", "read-only")}))
+	}
+	// The real adapter refuses this request before its first persisted turn.
+	a.onLoad = func(_ *fakeAgent, _ string, _ *jsjson.Object) (any, error) {
+		return nil, InvalidParams(nil, "Changing systemPrompt requires a persisted session. Create a new session instead")
+	}
+	m := agyModel(t, a, Settings{SystemPromptAppend: true, Session: jsjson.Obj(
+		"cwd", "/work", "mcpServers", []any{jsjson.Obj("name", "alma")},
+		"additionalDirectories", []any{"/extra"}, "_meta", jsjson.Obj("keep", true),
+		"configOptions", []any{jsjson.Obj("configId", "reasoning_effort", "value", "low")})})
+	defer m.ForceCleanup()
+	ctx := context.Background()
+	if _, err := m.InitSession(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetModel(ctx, "picked"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetMode(ctx, "read-only"); err != nil {
+		t.Fatal(err)
+	}
+	for _, option := range []*jsjson.Object{
+		jsjson.Obj("configId", "reasoning_effort", "value", "high"),
+		jsjson.Obj("configId", "fast-mode", "value", "fast"),
+		jsjson.Obj("configId", "collaboration_mode", "value", "plan"),
+		jsjson.Obj("configId", "custom-boolean", "value", false),
+	} {
+		option.Set("sessionId", "sess-1")
+		if _, err := m.Connection().SetSessionConfigOption(ctx, option); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := ""
+	m.SetAfterStartSession(func(context.Context) { started = m.SessionID() })
+	system := strings.Repeat("Alma instruction. ", 700)
+	for _, question := range []string{"What is the user's real question?", "second", "third"} {
+		streamTurn(t, m, sysTurn(system, userMsg(question)))
+		if got := lastPrompt(a); got != jsjson.MarshalString([]any{text(question)}) {
+			t.Fatalf("prompt was changed: %s", got)
+		}
+	}
+	if m.SessionID() != "sess-2" || started != "sess-2" || m.CurrentModelID() != "picked" || m.CurrentModeID() != "read-only" {
+		t.Fatalf("lost choices: session=%s hook=%s model=%s mode=%s", m.SessionID(), started, m.CurrentModelID(), m.CurrentModeID())
+	}
+	if countMethod(a, MethodSessionNew) != 2 || countMethod(a, MethodSessionResume) != 0 || countMethod(a, MethodSessionClose) != 1 {
+		t.Fatalf("unexpected lifecycle: %v", a.methods())
+	}
+	p := a.params(MethodSessionNew)
+	if p.GetString("cwd") != "/work" || jsjson.MarshalString(mustGet(p, "additionalDirectories")) != `["/extra"]` || jsjson.MarshalString(mustGet(p, "_meta")) != `{"keep":true}` {
+		t.Fatalf("lost session params: %s", jsjson.MarshalString(p))
+	}
+	if got := jsjson.MarshalString(mustGet(p, "configOptions")); got != `[{"configId":"reasoning_effort","value":"high"},{"configId":"fast-mode","value":"fast"},{"configId":"collaboration_mode","value":"plan"},{"configId":"custom-boolean","value":false,"type":"boolean"}]` {
+		t.Fatalf("lost config options: %s", got)
+	}
+	sp, _ := mustGet(p, "systemPrompt").(*jsjson.Object)
+	content, _ := mustGet(sp, "content").([]any)
+	block, _ := content[0].(*jsjson.Object)
+	if a.params(MethodSessionClose).GetString("sessionId") != "sess-1" || block.GetString("text") != strings.TrimSpace(system) {
+		t.Fatal("wrong session closed or missing system prompt")
+	}
+}
+
+func TestCodexPrewarmedReplacementFailureDoesNotSendInline(t *testing.T) {
+	a := newFakeAgent()
+	a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+	created := 0
+	a.newSession = func(_ *jsjson.Object) any {
+		created++
+		if created == 1 {
+			return jsjson.Obj("sessionId", "warm")
+		}
+		return jsjson.NewObject()
+	}
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	if _, err := m.InitSession(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.DoStream(context.Background(), provider.CallOptions{Prompt: sysTurn("System instructions", userMsg("question"))})
+	if err == nil || countMethod(a, MethodSessionPrompt) != 0 || m.SessionID() != "warm" {
+		t.Fatalf("failed replacement sent a prompt or lost the session: err=%v methods=%v session=%s", err, a.methods(), m.SessionID())
+	}
+}
+
+func TestCodexWarmModelConfigIDDoesNotUseDecoratedLegacyIDs(t *testing.T) {
+	a := newFakeAgent()
+	a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+	created := 0
+	a.newSession = func(_ *jsjson.Object) any {
+		created++
+		model := "default"
+		if created > 1 {
+			model = "picked"
+		}
+		return jsjson.Obj("sessionId", fmt.Sprintf("sess-%d", created),
+			"models", jsjson.Obj("currentModelId", model+"[high]", "availableModels", []any{jsjson.Obj("modelId", "default[high]"), jsjson.Obj("modelId", "picked[high]")}),
+			"configOptions", []any{jsjson.Obj("id", "model", "category", "model", "currentValue", model)})
+	}
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	ctx := context.Background()
+	if _, err := m.InitSession(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Connection().SetSessionConfigOption(ctx, jsjson.Obj("sessionId", "sess-1", "configId", "model", "value", "picked")); err != nil {
+		t.Fatal(err)
+	}
+	m.SetCurrentModelID("picked") // syncAcpSessionModel's config-option path
+	streamTurn(t, m, sysTurn("Alma instructions", userMsg("question")))
+	if m.CurrentModelID() != "picked" || countMethod(a, MethodSessionSetModel) != 0 || lastPrompt(a) != `[{"type":"text","text":"question"}]` {
+		t.Fatalf("base model id fell through to legacy set_model: %v", a.methods())
+	}
+}
+
+func TestCodexUsedSessionIsResumedRatherThanReplaced(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	sysNow = func() time.Time { return now }
+	defer func() { sysNow = time.Now }()
+	a := newFakeAgent()
+	a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	streamTurn(t, m, sysTurn("Monday", userMsg("one")))
+	now = now.Add(SystemPromptResendInterval)
+	streamTurn(t, m, sysTurn("Tuesday", userMsg("two")))
+	if countMethod(a, MethodSessionNew) != 1 || countMethod(a, MethodSessionResume) != 1 || m.SessionID() != "sess-1" {
+		t.Fatalf("history session replaced: %v", a.methods())
+	}
+}
+
+func TestCodexWarmModeRestoreFailureKeepsOriginalModeForRetry(t *testing.T) {
+	a := newFakeAgent()
+	init := agentInit("@agentclientprotocol/codex-acp", true)
+	caps, _ := mustGet(init, "agentCapabilities").(*jsjson.Object)
+	sc, _ := mustGet(caps, "sessionCapabilities").(*jsjson.Object)
+	sc.Set("close", jsjson.NewObject())
+	a.initResult = init
+	created := 0
+	a.newSession = func(_ *jsjson.Object) any {
+		created++
+		return jsjson.Obj("sessionId", fmt.Sprintf("sess-%d", created),
+			"modes", jsjson.Obj("currentModeId", "workspace-write", "availableModes", []any{jsjson.Obj("id", "workspace-write"), jsjson.Obj("id", "read-only")}))
+	}
+	a.onSetMode = func(p *jsjson.Object) (any, error) {
+		if p.GetString("sessionId") == "sess-2" {
+			return nil, errors.New("mode unavailable")
+		}
+		return jsjson.NewObject(), nil
+	}
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	ctx := context.Background()
+	if _, err := m.InitSession(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetMode(ctx, "read-only"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := m.DoStream(ctx, provider.CallOptions{Prompt: sysTurn("Alma", userMsg("question"))})
+	if err == nil || countMethod(a, MethodSessionPrompt) != 0 || m.SessionID() != "sess-1" || m.CurrentModeID() != "read-only" {
+		t.Fatalf("failed restore lost the original mode: err=%v session=%s mode=%s", err, m.SessionID(), m.CurrentModeID())
+	}
+	if a.params(MethodSessionClose).GetString("sessionId") != "sess-2" {
+		t.Fatal("failed replacement was not closed")
+	}
+	streamTurn(t, m, sysTurn("Alma", userMsg("question")))
+	if m.SessionID() != "sess-3" || m.CurrentModeID() != "read-only" || a.params(MethodSessionClose).GetString("sessionId") != "sess-1" {
+		t.Fatal("retry did not preserve the original mode")
+	}
 }
 
 func TestSystemPromptClaudeMeta(t *testing.T) {
