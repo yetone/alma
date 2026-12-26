@@ -235,8 +235,8 @@ func botIMMsgTime(m *api.Message) time.Time {
 
 // botIMRows turns the thread's messages into the stream's rows: messages with
 // nothing to show dropped, consecutive messages of one sender within 2
-// minutes grouped, and a time separator where more than 5 minutes or a day
-// went by.
+// minutes grouped, and a time separator after a pause of more than 5 minutes
+// or a change of day. In a DM the new day opens a group and shows its date.
 func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 	const (
 		groupGap = 2 * time.Minute
@@ -264,6 +264,16 @@ func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 		r := &rows[i]
 		r.head = i == 0 || !sameGroup(&rows[i-1], r)
 		r.tail = i == len(rows)-1 || !sameGroup(r, &rows[i+1])
+		if i > 0 && !rows[i-1].t.IsZero() && !r.t.IsZero() {
+			prev := &rows[i-1]
+			newDay := !cvTeamSameDay(prev.t, r.t)
+			if dm && newDay {
+				prev.tail, r.head = true, true
+				r.sep = czDayHM(r.t, true)
+			} else if newDay || r.t.Sub(prev.t) > sepGap {
+				r.sep = czTimeHM(r.t)
+			}
+		}
 		switch {
 		case i == 0:
 			r.gap = 0
@@ -271,12 +281,6 @@ func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 			r.gap = botIMGroupGap
 		default:
 			r.gap = botIMInsideGap
-		}
-		if i > 0 && !rows[i-1].t.IsZero() && !r.t.IsZero() {
-			prev := &rows[i-1]
-			if r.t.Sub(prev.t) > sepGap || !cvTeamSameDay(prev.t, r.t) {
-				r.sep = czTimeHM(r.t)
-			}
 		}
 	}
 	return rows
