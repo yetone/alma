@@ -96,6 +96,10 @@ import { createSubagentCompactionStep } from './subagentCompaction';
 import { resolveSubagentVisionInput } from './subagentVision';
 import { providerRegistry } from '../plugins/providerRegistry';
 import { serviceTierHeader } from '../network-hints';
+import { probeModelOrigin } from '../network';
+import { modelTransportTimeout } from '../retry-classify';
+import { recoveryOrigin, NetworkRecovery, PendingStepRecovery } from '../services/networkRecovery';
+import { withStreamRetryObserver } from '../retry-status';
 import { injectPtcExecutor } from './ptcExecutorTool';
 import { stripImagesForNonVisionModel } from '../visionImagePolicy';
 import { settleUnfinishedToolPart } from '../toolPartSettlement';
@@ -1892,6 +1896,15 @@ async function executeAgentRun(
             : parentModelContext && parentModelContext.model === model
               ? `${parentModelContext.providerId}:${parentModelContext.modelId}`
               : null;
+        const resumeProvider =
+            process.env.ALMA_NETWORK_RESUME_ROUTES && executionModelString && abortSignal ? parseModelString(executionModelString)?.providerId : undefined;
+        const resumeOrigin = () => {
+            const provider = resumeProvider && databaseService.getProviderByIdFromDatabaseOnly(resumeProvider);
+            return provider && provider.enabled && provider.type !== 'acp' && executionModelString
+                ? recoveryOrigin(executionModelString, provider.baseURL, savedContext?.source, () => databaseService.getSettings()?.settingsData)
+                : undefined;
+        };
+        const origin = resumeOrigin();
         // The tool context was rebuilt for the sub-agent above. Carry the
         // capability of the model that ACTUALLY won selection into that new
         // context; omitting it made every provider fail closed after Task
@@ -2022,6 +2035,7 @@ async function executeAgentRun(
         // model the same way (go-subagent-bridge.ts); the tools, compaction,
         // traces and progress events stay here.
         const goEnd = await (async (): Promise<GoSubagentEnd | null> => {
+            if (origin) return null;
             if (!goSubagentsEnabled() || !executionModelString) return null;
             const parsedExec = parseModelString(executionModelString);
             if (!parsedExec) return null;
@@ -2156,6 +2170,31 @@ async function executeAgentRun(
             let lastOverrideWindow: number | undefined;
 
             let resolvedResult: Pick<Awaited<ReturnType<typeof streamText>>, 'text' | 'steps' | 'totalUsage'> | null = null;
+            // Delay the SDK's own retries before the start of a response.
+            const recovery = new NetworkRecovery(probeModelOrigin);
+            const pending = origin ? new PendingStepRecovery() : undefined;
+            const waitForModel = async (requireOutage = false) => {
+                if (!origin || !abortSignal) return false;
+                const state = await recovery.wait(origin, {
+                    signal: abortSignal,
+                    current: () => !abortSignal.aborted && resumeOrigin() === origin,
+                    notify: noteActivity,
+                    requireOutage,
+                });
+                return state === 'ready' && !abortSignal.aborted && resumeOrigin() === origin;
+            };
+            const streamModel =
+                origin && abortSignal
+                    ? withStreamRetryObserver(executionModel, {
+                          canStream: () => !abortSignal.aborted && resumeOrigin() === origin,
+                          onRetry: noteActivity,
+                          beforeRetry: async (error, streak) => {
+                              if (!recovery.eligible(origin, error)) return;
+                              if (streak === 1) recovery.progressed();
+                              if (!(await waitForModel())) throw new Error('Subagent network wait ended');
+                          },
+                      })
+                    : executionModel;
             for (let reactiveAttempt = 0; ; ) {
                 const remainingSteps = Math.max(1, maxSteps - completedSteps);
                 let lastPreparedMessages: ModelMessage[] = curMessages;
@@ -2166,7 +2205,7 @@ async function executeAgentRun(
                 let attemptCompletedSteps = 0;
 
                 const result = streamText({
-                    model: executionModel,
+                    model: streamModel,
                     ...(subagentProviderOptions ? { providerOptions: subagentProviderOptions } : {}),
                     headers: subagentHeaders,
                     instructions: systemPrompt,
@@ -2191,6 +2230,7 @@ async function executeAgentRun(
                         lastPreparedMessages = stepMessages;
                         lastPreparedStep = globalStep;
                         lastPreparedSteps = stepArgs.steps;
+                        pending?.prepare();
                         const reportStep = budgetStep(globalStep, maxSteps, stepMessages);
                         if (reportStep) {
                             if (reportStep.messages) lastPreparedMessages = reportStep.messages;
@@ -2199,7 +2239,23 @@ async function executeAgentRun(
                         return statelessResponseProviderKeys.length > 0 || compacted || steered || messages !== baseMessages ? { messages: stepMessages } : {};
                     },
                     abortSignal,
+                    onChunk: pending
+                        ? ({ chunk }) => {
+                              if (chunk.type === 'tool-input-start' && !chunk.providerExecuted && !chunk.dynamic) {
+                                  // Only locally executed tools with no callbacks during input collection.
+                                  const tool = (tools as ToolSet)[chunk.toolName];
+                                  if (tool?.execute && tool.type !== 'provider' && !tool.onInputStart && !tool.onInputDelta && !tool.onInputAvailable) {
+                                      pending.observe(chunk.type, chunk.id);
+                                      return;
+                                  }
+                              }
+                              pending.observe(chunk.type, chunk.type === 'tool-input-delta' ? chunk.id : undefined);
+                          }
+                        : undefined,
+                    // The SDK may execute a tool before its chunk reaches the UI.
+                    onToolExecutionStart: pending ? () => pending.observe('tool-call') : undefined,
                     onStepEnd: stepResult => {
+                        pending?.observe('finish-step');
                         attemptCompletedSteps++;
                         agentTracingService.recordStep(traceMsgId, stepResult);
                     },
@@ -2279,6 +2335,30 @@ async function executeAgentRun(
                 } catch (attemptErr) {
                     completedSteps += attemptCompletedSteps;
                     const cause = providerErrorWins(attemptStreamError ?? attemptErr, attemptProviderError, abortSignal);
+                    const draft = pending?.unfinishedInput;
+                    if (
+                        !abortSignal?.aborted &&
+                        completedSteps < maxSteps &&
+                        completedSteps === lastPreparedStep &&
+                        recovery.eligible(origin, cause) &&
+                        pending?.take(cause) &&
+                        (await waitForModel(!!draft || modelTransportTimeout(cause)))
+                    ) {
+                        // Preserve all completed steps. The interrupted text is
+                        // UI history only, not a result or a new user message.
+                        curMessages = lastPreparedMessages;
+                        if (lastMessage?.parts?.length) {
+                            // Close the interrupted draft in the UI. It never ran and
+                            // must not count as a tool receipt or enter the next prompt.
+                            if (draft) seenToolCallIds.add(draft);
+                            committedParts = (lastMessage.parts as UIPart[]).map(part =>
+                                draft && 'toolCallId' in part && part.toolCallId === draft && part.state === 'input-streaming'
+                                    ? ({ ...part, state: 'output-error', errorText: 'Connection lost before tool execution.' } as UIPart)
+                                    : part
+                            );
+                        }
+                        continue;
+                    }
                     if (!abortSignal?.aborted && isTokenLimitError(cause)) {
                         const errText =
                             cause instanceof Error

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { APICallError } from '@ai-sdk/provider';
+import { MockLanguageModelV3 } from 'ai/test';
 import {
     buildRetryClearPayload,
     buildRetryStatusPayload,
@@ -107,6 +108,45 @@ describe('retry-status', () => {
         await expect(wrapped.doStream({})).rejects.toThrow('Internal Server Error');
         expect(observed).toHaveLength(3);
         expect(observed[2]).toMatchObject({ attempt: 2, maxAttempts: 3, statusCode: 500, retryInMs: 2000 });
+    });
+
+    it.each([0, 2])('rechecks the route after a tool even with maxRetries=%i', async maxRetries => {
+        let enabled = true;
+        let requests = 0;
+        const model = new MockLanguageModelV3({
+            doStream: async () => {
+                requests++;
+                throw new Error('request reached provider');
+            },
+        });
+        const observed = withStreamRetryObserver(model, { maxRetries, canStream: () => enabled, onRetry: () => {} });
+        await expect(observed.doStream({ prompt: [] })).rejects.toThrow('request reached provider');
+        enabled = false;
+        await expect(observed.doStream({ prompt: [] })).rejects.toThrow('Provider changed or disabled');
+        expect(requests).toBe(1);
+    });
+
+    it('parks only an SDK retry and never starts a request on its own', async () => {
+        const events: string[] = [];
+        const failure = Object.assign(new Error('offline'), { isRetryable: true, statusCode: 503 });
+        const model = new MockLanguageModelV3({
+            doStream: async () => {
+                events.push('request');
+                throw failure;
+            },
+        });
+        const observed = withStreamRetryObserver(model, {
+            maxRetries: 1,
+            beforeRetry: async (error, index) => {
+                expect(error).toBe(failure);
+                await Promise.resolve();
+                events.push('gate ' + index);
+            },
+            onRetry: () => events.push('retry'),
+        });
+        await expect(observed.doStream({ prompt: [] })).rejects.toBe(failure);
+        await expect(observed.doStream({ prompt: [] })).rejects.toBe(failure);
+        expect(events).toEqual(['request', 'gate 1', 'retry', 'request']);
     });
 
     it('builds wire payloads matching Go schema and detects output that clears retry state', () => {

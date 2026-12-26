@@ -222,6 +222,8 @@ export interface TurnAttempt {
     messageStorageId: string | undefined;
     retryReplacementStorageId: string | null;
     activeProviderId: string | undefined;
+    /** Exact opted-in origin. Never carry the credential or path into a probe. */
+    recoveryOrigin?: string;
     /**
      * Captured in finalizeTurnError BEFORE fixMessageStuckToolStates mutates
      * input-streaming parts into output-error: true when this attempt's row has
