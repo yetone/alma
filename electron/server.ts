@@ -9826,6 +9826,13 @@ Write it in the same language as the user's message (or the agent's reply if the
             return 'started';
         };
         this.leadTurnForGo = leadTurn;
+        const installedCodingAgents = async () => {
+            const found = new Set<string>((await installedAgentKinds().catch(() => null)) ?? []);
+            for (const a of LEAD_CODING_AGENTS) {
+                if (agentInstalled(a as TaskAgent)) found.add(a);
+            }
+            return LEAD_CODING_AGENTS.filter(a => found.has(a));
+        };
         // G159: with ALMA_GO_LEADS=1 the Go server keeps them (server-go/internal/lead).
         const goLeads =
             process.env.ALMA_GO_LEADS === '1' && GO_PLUGIN_SET_URL
@@ -9931,13 +9938,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                         return { status: 503, body: { error: { message: "other computers are reached through the Alma desktop app, which isn't connected" } } };
                     return iabNativeHost.request('herdr-remote', { host: computerId, method, path: `/api/herdr/${p}`, body });
                 },
-                installedAgents: async () => {
-                    const found = new Set<string>((await installedAgentKinds().catch(() => null)) ?? []);
-                    for (const a of LEAD_CODING_AGENTS) {
-                        if (agentInstalled(a as TaskAgent)) found.add(a);
-                    }
-                    return LEAD_CODING_AGENTS.filter(a => found.has(a));
-                },
+                installedAgents: installedCodingAgents,
                 defaultAgent: () =>
                     defaultHerdrAgent(
                         parseStoredSettings(databaseService.getSettings()).chat?.coderAgentProviderId,
@@ -9984,7 +9985,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             host: {
                 project: id => legionProject(databaseService.getWorkspaceById(id)),
                 projectAt: cwd => legionProject(databaseService.getWorkspaceByPath(cwd, null)),
-                installedAgents: async () => (['claude', 'codex', 'pi', 'agy'] as const).filter(a => agentInstalled(a)),
+                installedAgents: installedCodingAgents,
                 computers: async () => {
                     if (!iabNativeHost.isConnected()) return [];
                     const r = await iabNativeHost.request('herdr-computers', {});
