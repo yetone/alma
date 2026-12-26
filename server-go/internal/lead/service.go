@@ -2045,6 +2045,35 @@ func (s *Service) send(ctx context.Context, b *jsonx.Object, asked bool) (*jsonx
 	return out, nil
 }
 
+// hasAncestor walks from the proposed child to the proposed lead. Include
+// archived links, as IsChild does. Legacy stores may have aliases, multiple
+// parents or even cycles. Both arguments are canonical refs. s.mu held.
+func (s *Service) hasAncestor(node, target string) bool {
+	children := make(map[string][]*childRec, len(s.leads))
+	for _, l := range s.leads {
+		if ref := canonicalRef(l.Ref); ref != "" {
+			children[ref] = append(children[ref], l.Children...)
+		}
+	}
+	seen := map[string]bool{target: true}
+	queue := []string{target}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, c := range children[cur] {
+			ref := canonicalRef(c.Ref)
+			if ref == node {
+				return true
+			}
+			if ref != "" && !seen[ref] {
+				seen[ref] = true
+				queue = append(queue, ref)
+			}
+		}
+	}
+	return false
+}
+
 // Attach puts a conversation that exists under a lead.
 func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, error) {
 	leadRef, leadP, err := s.ref(b.Val("lead"), "lead")
@@ -2055,20 +2084,29 @@ func (s *Service) Attach(ctx context.Context, b *jsonx.Object) (*jsonx.Object, e
 	if err != nil {
 		return nil, err
 	}
-	if ref == leadRef {
+	leadCanon, childCanon := canonicalRef(leadRef), canonicalRef(ref)
+	if childCanon == leadCanon {
 		return nil, errf(400, "a lead cannot lead itself")
 	}
-	d := s.describeRef(ctx, p)
 	s.lock()
+	if s.hasAncestor(leadCanon, childCanon) {
+		s.mu.Unlock()
+		return nil, errf(400, "a lead cannot attach an ancestor")
+	}
+	s.mu.Unlock()
+	d := s.describeRef(ctx, p)
+	s.refreshOne(ctx, ref, p, nil, false, "")
+	s.lock()
+	defer s.mu.Unlock()
+	// Another attach may have changed the graph during the host calls.
+	if s.hasAncestor(leadCanon, childCanon) {
+		return nil, errf(400, "a lead cannot attach an ancestor")
+	}
 	l := s.ensureLead(ctx, leadRef, leadP, "")
 	var computer *Computer
 	if p.Kind == "herdr" && p.ComputerID != "" {
 		computer = s.computerLabel(p.ComputerID)
 	}
-	s.mu.Unlock()
-	s.refreshOne(ctx, ref, p, nil, false, "")
-	s.lock()
-	defer s.mu.Unlock()
 	state := "idle"
 	if lv := s.live[ref]; lv != nil {
 		state = lv.State
