@@ -144,8 +144,9 @@ var menusArgs = func() []string { return os.Args[1:] }
 
 // menusDeliverLink is deliverDeepLink plus TeamNavHost's routes:
 // alma://team and alma://team/join?link=<invite>, alma://new (?prompt=…),
-// a new chat with the prompt in its composer, and alma://open?path=…
-// (open a local folder or file in Alma).
+// a new chat with the prompt in its composer, alma://open?path=…
+// (open a local folder or file in Alma), and alma://import /
+// alma://v1/import (a provider import link; provider_import.go).
 func (a *App) menusDeliverLink(raw string) {
 	a.menusShowWindow()
 	u, err := url.Parse(raw)
@@ -170,6 +171,8 @@ func (a *App) menusDeliverLink(raw string) {
 		a.menusNewChatLink(u.Query().Get("prompt"))
 	case "open":
 		a.openPathRequest(u.Query().Get("path"))
+	case "import", "v1/import":
+		a.provImportOpen(raw)
 	}
 }
 
