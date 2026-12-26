@@ -78,6 +78,8 @@ func a2ReadyCopy(lang, version string) (title, body string) {
 		return "Alma v" + version + " 已下载好", "重启 Alma 即可完成更新。"
 	case strings.HasPrefix(l, "ja"):
 		return "Alma v" + version + " のダウンロードが完了しました", "Alma を再起動すると更新が完了します。"
+	case strings.HasPrefix(l, "vi"):
+		return "Đã tải xong Alma v" + version, "Khởi động lại Alma để hoàn tất cập nhật."
 	}
 	return "Alma v" + version + " is ready", "Restart Alma to finish updating."
 }
@@ -97,6 +99,12 @@ func a2SilentCopy(lang, version string) (title, body string) {
 			title = "Alma を v" + version + " に更新中"
 		}
 		return title, "バックグラウンドでインストールしています。数秒間ウィンドウが消え、完了後に自動で再起動します。"
+	case strings.HasPrefix(l, "vi"):
+		title = "Alma đang cập nhật"
+		if version != "" {
+			title = "Alma đang cập nhật lên v" + version
+		}
+		return title, "Đang cài đặt ở chế độ nền — cửa sổ sẽ biến mất vài giây và Alma sẽ tự mở lại."
 	}
 	title = "Alma is updating"
 	if version != "" {

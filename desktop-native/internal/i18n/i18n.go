@@ -60,6 +60,8 @@ func Code(language string) string {
 		return "ja"
 	case strings.HasPrefix(l, "ru"):
 		return "ru"
+	case strings.HasPrefix(l, "vi"):
+		return "vi"
 	}
 	return "en"
 }
