@@ -79,6 +79,12 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 	orch.Attach(host)
 	s.Bots = orch
 
+	// Bots created from a template are instantiated in Settings → General →
+	// Language, so "+ 设计师" on a Chinese UI makes a 设计师 bot, not "Designer".
+	if s.Personal != nil && s.Personal.Node != nil {
+		reg.SetUILanguage(s.Personal.Node.UILanguage)
+	}
+
 	if s.Personal != nil {
 		onFinished := func(ctx context.Context, run *jsonx.Object) {
 			if run == nil || s.Bots == nil {

@@ -21,6 +21,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
 
 // DefaultBotID is the built-in primary personal agent (backward-compatible 1:1
@@ -378,11 +379,45 @@ type Registry struct {
 	getDB     func() *sql.DB
 	configDir string
 	stateFile string
+	// uiLang reports Settings → General → Language ("" when unread or "auto"):
+	// templates are instantiated in it so a bot created from a template is not
+	// English on a Chinese (or Japanese/Russian) UI. nil reads the setting
+	// straight from the DB.
+	uiLang func(ctx context.Context) string
 
 	mu       sync.Mutex
 	state    runtimeState
 	onChange func()
 	ensured  bool
+}
+
+// SetUILanguage installs the reader CreateBotFromTemplate uses to localize a
+// template's name, description and starter SOUL. Without it the language is
+// read straight from app_settings; English (or "auto") keeps the templates as
+// authored.
+func (r *Registry) SetUILanguage(fn func(ctx context.Context) string) {
+	r.mu.Lock()
+	r.uiLang = fn
+	r.mu.Unlock()
+}
+
+func (r *Registry) language(ctx context.Context) string {
+	r.mu.Lock()
+	fn := r.uiLang
+	r.mu.Unlock()
+	if fn != nil {
+		return fn(ctx)
+	}
+	db := r.getDB()
+	if db == nil {
+		return ""
+	}
+	v, err := toolmodel.Setting(db, "general", "language")
+	if err != nil {
+		return ""
+	}
+	s, _ := v.(string)
+	return s
 }
 
 // DefaultConfigDir returns ~/.config/alma (or ALMA_USER_DATA_DIR if set).
@@ -1138,14 +1173,19 @@ func (r *Registry) CreateBotFromTemplate(ctx context.Context, templateID string,
 	if tpl == nil {
 		return nil, berr(404, fmt.Sprintf("Unknown bot template: %s", templateID))
 	}
+	// Instantiate in the UI language. A template's name, description and
+	// starter SOUL are authored in English, so a Chinese (or Japanese /
+	// Russian) UI used to spin up English bots. Localize the copy first;
+	// explicit overrides below still win.
+	local := localizedTemplate(*tpl, r.language(ctx))
 	in := CreateBotInput{
-		Name:        tpl.Name,
-		Slug:        tpl.Slug,
-		Color:       tpl.Color,
-		Description: tpl.Description,
-		Soul:        tpl.Soul,
+		Name:        local.Name,
+		Slug:        local.Slug,
+		Color:       local.Color,
+		Description: local.Description,
+		Soul:        local.Soul,
 	}
-	av := tpl.Avatar
+	av := local.Avatar
 	in.Avatar = &av
 	if tpl.Model != "" {
 		m := tpl.Model
