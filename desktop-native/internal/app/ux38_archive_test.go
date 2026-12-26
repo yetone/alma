@@ -126,6 +126,49 @@ func TestUx38WorkingLeadStays(t *testing.T) {
 	if n := a.ux38ArchiveMany([]string{"c5", "c6"}); n != 1 || ux38Archived(a.threadByID("c5")) || !ux38Archived(a.threadByID("c6")) {
 		t.Errorf("the batch archived %d, the Lead %v", n, ux38Archived(a.threadByID("c5")))
 	}
+
+	// Nor by its menu, the shortcut or the batch menu; nor is the Lead of
+	// that Lead, which takes every level below it along.
+	a.ux38Unarchive("c6")
+	a.toasts = nil
+	a.threadByID("c5").Metadata = json.RawMessage(`{"leadParentId":"c4"}`)
+	a.sbTouch()
+	sbStatusFrames(tt)
+	menu := func(title string) {
+		t.Helper()
+		r := sbRowsOf(tt, title)
+		tt.RightClickAt(r[len(r)-1].X+40, r[len(r)-1].Y+r[len(r)-1].H/2)
+		sbStatusFrames(tt)
+	}
+	for id, title := range map[string]string{"c4": "Chat 4", "c5": "Chat 5"} {
+		menu(title)
+		if !tt.HasText("Select Mode") || tt.HasText("Archive") {
+			t.Errorf("%s: menu %q", id, tt.Texts())
+		}
+		tt.Key(0, ui.KeyEscape)
+		a.ux38Archive(id)
+		a.sbSetStatus([]string{id}, "archived")
+		if ux38Archived(a.threadByID(id)) {
+			t.Errorf("%s was archived over a working chat", id)
+		}
+		sbStatusFrames(tt)
+	}
+	a.sbEnterSelect("c5", nil)
+	sbStatusFrames(tt)
+	menu("Chat 5")
+	if !tt.HasText("Delete Selected") || tt.HasText("Archive Selected") {
+		t.Errorf("batch menu %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	a.sbSetStatus([]string{"c5", "c7"}, "archived")
+	if ux38Archived(a.threadByID("c5")) || !ux38Archived(a.threadByID("c7")) {
+		t.Error("the Archived status is for the idle chats of a batch only")
+	}
+	h.all = map[string]api.LeadSummary{}
+	h.allVer++
+	if a.ux38Archive("c4"); !ux38Archived(a.threadByID("c4")) {
+		t.Error("an idle Lead was not archived")
+	}
 }
 
 // Select Mode hides the rows above the projects: a chat picked there shows

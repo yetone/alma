@@ -368,7 +368,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
-			if !gtd && !sbIsCron(t) && !a.generating[t.ID] {
+			if !gtd && a.ux38CanArchive(t) {
 				if item("archive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archive", "Archive"), p.Foreground) { // ux38_archive.go
 					a.ux38Archive(t.ID)
 					close()
@@ -493,6 +493,10 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 		case "status":
 			cur := sbThreadMeta(t).GtdStatus
 			for _, st := range sbGtdStatuses {
+				if st.id == "archived" && a.ux38AllWorking([]string{t.ID}) {
+					fs(sbMenuItem(c, p, st.id, st.icon, p.MutedForeground, i18n.T(st.key, st.en), p.MutedForeground, nil)).Opacity(.6).Cursor(ui.CursorNotAllowed)
+					continue
+				}
 				on := cur == st.id
 				fg := p.Foreground
 				var tr func()
@@ -506,6 +510,10 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			}
 		case "bstatus":
 			for _, st := range sbGtdStatuses {
+				if st.id == "archived" && a.ux38AllWorking(a.sbSelectedIDs()) {
+					fs(sbMenuItem(c, p, st.id, st.icon, p.MutedForeground, i18n.T(st.key, st.en), p.MutedForeground, nil)).Opacity(.6).Cursor(ui.CursorNotAllowed)
+					continue
+				}
 				if fs(sbMenuItem(c, p, st.id, st.icon, p.Foreground, i18n.T(st.key, st.en), p.Foreground, nil)).Clicked() {
 					a.sbSetStatus(a.sbSelectedIDs(), st.id)
 					close()

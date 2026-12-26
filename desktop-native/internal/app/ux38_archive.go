@@ -129,14 +129,47 @@ func ux38Archived(t *api.Thread) bool { return sbThreadMeta(t).GtdStatus == "arc
 // ux38Hides reports whether the sidebar's mode leaves archived threads out.
 func (a *App) ux38Hides() bool { return a.sidebarMode != "gtd" }
 
-func (a *App) ux38CanArchive(t *api.Thread) bool {
-	return t != nil && !sbIsCron(t) && !ux38Archived(t) && !a.sbBusy(t.ID)
+func (a *App) ux38CanArchive(t *api.Thread) bool { return a.ux38CanArchiveBut(t, a.ux38Held()) }
+
+func (a *App) ux38CanArchiveBut(t *api.Thread, held map[string]bool) bool {
+	return t != nil && !sbIsCron(t) && !ux38Archived(t) && !a.sbBusy(t.ID) && !held[t.ID]
+}
+
+// ux38CanArchiveAny reports whether Archive would do something for ids.
+func (a *App) ux38CanArchiveAny(ids []string) bool {
+	held := a.ux38Held()
+	return slices.ContainsFunc(ids, func(id string) bool { return a.ux38CanArchiveBut(a.threadByID(id), held) })
+}
+
+// ux38AllWorking reports whether every one of ids is at work, itself or
+// below it: the Archived status is not for those either.
+func (a *App) ux38AllWorking(ids []string) bool {
+	held := a.ux38Held()
+	return !slices.ContainsFunc(ids, func(id string) bool { return !a.sbBusy(id) && !held[id] })
+}
+
+// ux38Held is the chats with a working Lead somewhere below them: archiving
+// one takes every level under it, and a Lead counts its own chats only.
+func (a *App) ux38Held() map[string]bool {
+	if !a.leadHasAnyWorkingAlmaLead() {
+		return nil
+	}
+	held, parentOf := map[string]bool{}, a.sbLeadParentMap()
+	for id, up := range parentOf {
+		if !a.leadHasWorkingChildren(id) {
+			continue
+		}
+		for ; up != "" && !held[up]; up = parentOf[up] {
+			held[up] = true
+		}
+	}
+	return held
 }
 
 // ux38Archive archives id.
 func (a *App) ux38Archive(id string) {
 	t := a.threadByID(id)
-	if t == nil || ux38Archived(t) || a.generating[id] || a.msgSubHasRunning(id) {
+	if t == nil || ux38Archived(t) || a.sbBusy(id) || a.ux38Held()[id] {
 		return
 	}
 	prev := sbThreadMeta(t).GtdStatus
@@ -152,15 +185,16 @@ func (a *App) ux38Archive(id string) {
 // leads), a scheduled one, or one already archived is left as it is.
 func (a *App) ux38ArchiveMany(ids []string) int {
 	var can []string
+	held := a.ux38Held()
 	for _, id := range ids {
-		if a.ux38CanArchive(a.threadByID(id)) {
+		if a.ux38CanArchiveBut(a.threadByID(id), held) {
 			can = append(can, id)
 		}
 	}
 	var done []string
 	for _, id := range ux38LeadsFirst(can, a.sbLeadParentMap()) {
 		t := a.threadByID(id)
-		if !a.ux38CanArchive(t) {
+		if !a.ux38CanArchiveBut(t, held) {
 			continue
 		}
 		a.sbPatchMeta(id, map[string]any{"gtdStatus": "archived", "archivedFrom": sbThreadMeta(t).GtdStatus})
@@ -212,10 +246,11 @@ func (a *App) ux38ArchiveSelected(ids []string) {
 // the project's listed threads that can be archived now.
 func (a *App) ux38ProjectThreads(wsID string) []string {
 	var out []string
+	held := a.ux38Held()
 	for i := range a.threads {
 		t := &a.threads[i]
 		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
-			bgRunTucked(t) || !a.ux38CanArchive(t) {
+			bgRunTucked(t) || !a.ux38CanArchiveBut(t, held) {
 			continue
 		}
 		out = append(out, t.ID)

@@ -372,7 +372,8 @@ func (a *App) mvBatchItems(c *ui.Context, p *theme.Palette, item func(key string
 		a.sbFavoriteSelected(ids)
 		close()
 	}
-	if item("barchive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archiveSelected", "Archive Selected", "count", len(ids)), p.Foreground) { // ux38_archive.go
+	if a.ux38CanArchiveAny(ids) &&
+		item("barchive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archiveSelected", "Archive Selected", "count", len(ids)), p.Foreground) { // ux38_archive.go
 		a.ux38ArchiveSelected(ids)
 		close()
 	}

@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"math"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -948,7 +947,7 @@ func (a *App) sbGtdDropOn(el ui.Element, sec string) bool {
 		}
 		m := sbThreadMeta(t)
 		if isStatus {
-			return m.GtdStatus != status
+			return m.GtdStatus != status && (status != "archived" || !a.ux38AllWorking([]string{t.ID}))
 		}
 		for _, l := range m.LabelIDs {
 			if l == label {
@@ -997,7 +996,7 @@ func (a *App) sbSetStatus(ids []string, status string) {
 			continue
 		}
 		prev := sbThreadMeta(t).GtdStatus
-		if prev == status {
+		if prev == status || status == "archived" && a.ux38AllWorking([]string{id}) {
 			continue
 		}
 		fields := map[string]any{"gtdStatus": status}
@@ -1074,7 +1073,7 @@ func (a *App) sbBatchMenuItems(c *ui.Context, p *theme.Palette, item func(key st
 			a.ux36SetUnread(ids, !on)
 			close()
 		}
-		if slices.ContainsFunc(ids, func(id string) bool { return a.ux38CanArchive(a.threadByID(id)) }) &&
+		if a.ux38CanArchiveAny(ids) &&
 			item("barchive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archiveSelected", "Archive Selected", "count", len(ids)), p.Foreground) {
 			a.ux38ArchiveSelected(ids)
 			close()
