@@ -25,17 +25,21 @@ type (
 	hdsBadgeKey    struct{}
 )
 
-// Sides of the toggle: Alma's chats, Herdr's agents, and Remote Desktop,
-// a side of its own rather than a page inside Herdr's (Discord: Alex).
+// Sides of the toggle: Alma's chats, Herdr's agents, Team channels, and
+// Remote Desktop, a side of its own rather than a page inside Herdr's.
 const (
 	hdsSideAlma = iota
 	hdsSideHerdr
+	hdsSideTeam
 	hdsSideScreen
 	hdsSides
 )
 
 // hdsSideOf is the side a route shows.
 func hdsSideOf(route string) int {
+	if route == "/team" {
+		return hdsSideTeam
+	}
 	if !herdr.IsAgentsPath(route) {
 		return hdsSideAlma
 	}
@@ -141,19 +145,19 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		segs := []hdsSegDef{
 			{hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, almaUnread},
 			{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
+			{hdsSideTeam, "Team", i18n.T("team.title", "Team"), nil, hdciUsers, 0},
 			{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
 		}
 		if side != hdsSideScreen && !r.hdsHasOtherComputer() {
-			// Only this computer: Remote Desktop would show the screen in
-			// front of you, so its tab waits for a second computer
-			// (Discord: Kayphoon). Kept while it is the side shown.
-			segs = segs[:2]
+			// Only this computer: Remote Desktop waits for a second computer.
+			segs = segs[:3]
 		}
 		// hds_off.go: Use Alma only drops Herdr's tab, Herdr only Alma's.
 		almaOn, herdrOn := a.hdsShownUse()
+		showTeam := (almaOn && herdrOn) || side == hdsSideTeam || r.sb.teamHosting
 		kept := segs[:0]
 		for _, d := range segs {
-			if (d.side == hdsSideAlma && !almaOn) || (d.side == hdsSideHerdr && !herdrOn) {
+			if (d.side == hdsSideAlma && !almaOn) || (d.side == hdsSideHerdr && !herdrOn) || (d.side == hdsSideTeam && !showTeam) {
 				continue
 			}
 			kept = append(kept, d)
@@ -350,6 +354,9 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 			r.hds.sideHold = hdsHoldNone
 		case side == hdsSideAlma && hold == hdsHoldHerdr:
 			r.hds.sideHold = hdsHoldNone // its chat is shown: the sidebar turns to Alma's
+		case side == hdsSideTeam:
+			r.hds.sideHold = hdsHoldNone
+			r.navigate("/team")
 		case side == hdsSideScreen:
 			r.hds.sideHold = hdsHoldNone
 			r.navigate(r.hdsScreenPath())
