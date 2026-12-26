@@ -248,6 +248,8 @@ type Server struct {
 	Relay         *mobilerelay.Runtime            // nil while Node owns the mobile relay connection
 	RelaySync     *mobilerelay.Syncer             // G37: the relay settings applied in Go; nil while Node computes them
 	Push          *mobilepush.Sender              // G37b: the phone pushes Go sends (push.go); nil while they are Node's
+	notifyTrack   replyNotifyTracker              // deduplicates reply_notify bridge frames per message ID
+	notifyWake    replyNotifyWakeFn               // test hook overriding needWait for reply notify
 	RelayOAuth    *mobilerelay.OAuth              // the relay sign-in flow (B80); nil while Node owns it
 	TeamHost      *teamhost.Runtime               // nil while Node owns the team listener and relay
 	Telegram      *telegram.Runtime               // the Telegram wire, poll and settings routes (B19)
@@ -2355,7 +2357,7 @@ func New(cfg Config) *Server {
 					push := func(ctx context.Context, typ string, data any) error {
 						return s.Threads.Broadcast(ctx, typ, json.RawMessage(jsonx.Marshal(data)), nil)
 					}
-					return ths.CronPost(ctx, threadID, text, meta, replyTo, cards, push, s.Threads.PushReplyNotify)
+					return ths.CronPost(ctx, threadID, text, meta, replyTo, cards, push, s.cronReplyNotify)
 				}
 			}
 			s.Cron.GoOps = ops.Handle

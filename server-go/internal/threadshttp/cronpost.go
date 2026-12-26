@@ -51,7 +51,14 @@ func (s *Service) CronPost(ctx context.Context, threadID, text string, meta *jso
 	if !ok {
 		return nil, nil
 	}
-	defer end()
+	ended := false
+	release := func() {
+		if !ended {
+			ended = true
+			end()
+		}
+	}
+	defer release()
 
 	// A check-in is Alma texting first: a plain message, not a routine card.
 	checkIn := jsonx.Truthy(meta.Val("checkIn"))
@@ -111,8 +118,12 @@ func (s *Service) CronPost(ctx context.Context, threadID, text string, meta *jso
 			log.Printf("[cron-go] post thread %s: Node's index and broadcast of %s did not answer: %v", threadID, id, err)
 		}
 	}
+	// Release the thread write lock before reply notification: waking Node
+	// and waiting for the /ws/threads upstream must not block user writes,
+	// and a notification failure must never undo or retry the chat insert.
+	release()
 	if err := notify(ctx, threadID, id); err != nil {
-		log.Printf("[cron-go] post thread %s: reply notification of %s: %v", threadID, id, err)
+		log.Printf("[cron-go] post thread %s: reply notification of %s failed (message kept): %v", threadID, id, err)
 	}
 	return id, nil
 }
