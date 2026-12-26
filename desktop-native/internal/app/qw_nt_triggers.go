@@ -132,15 +132,202 @@ func qwNtDeref(s *string) string {
 var (
 	qwNtBlankLine = lazyre.New(`\n\s*\n`)
 	qwNtSpaces    = lazyre.New(`\s+`)
+	qwNtThinkTags = [][2]string{{"<thinking>", "</thinking>"}, {"<think>", "</think>"}, {"<thought>", "</thought>"}}
 )
 
-// qwNtReplyPreview is the first paragraph of the reply's text parts,
-// whitespace collapsed, clamped to 110 characters; "" for a tool-only turn.
+func qwNtHasASCIIFoldPrefixAt(s string, idx int, lowerPrefix string) bool {
+	if idx+len(lowerPrefix) > len(s) {
+		return false
+	}
+	for k := 0; k < len(lowerPrefix); k++ {
+		c := s[idx+k]
+		if c >= 'A' && c <= 'Z' {
+			c += 32
+		}
+		if c != lowerPrefix[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func qwNtIndexOfASCIIFold(s, lowerNeedle string, from int) int {
+	limit := len(s) - len(lowerNeedle)
+	if limit < from {
+		return -1
+	}
+	first := lowerNeedle[0]
+	for i := from; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 32
+		}
+		if c == first && qwNtHasASCIIFoldPrefixAt(s, i, lowerNeedle) {
+			return i
+		}
+	}
+	return -1
+}
+
+func qwNtMatchFenceOpen(line string) (byte, int) {
+	i := 0
+	for i < len(line) && i < 3 && line[i] == ' ' {
+		i++
+	}
+	if i >= len(line) || (line[i] != '`' && line[i] != '~') {
+		return 0, 0
+	}
+	ch := line[i]
+	j := i
+	for j < len(line) && line[j] == ch {
+		j++
+	}
+	n := j - i
+	if n < 3 || (ch == '`' && strings.IndexByte(line[j:], '`') >= 0) {
+		return 0, 0
+	}
+	return ch, n
+}
+
+func qwNtMatchFenceClose(line string, fenceChar byte, fenceLen int) bool {
+	i := 0
+	for i < len(line) && i < 3 && line[i] == ' ' {
+		i++
+	}
+	if i >= len(line) || line[i] != fenceChar {
+		return false
+	}
+	j := i
+	for j < len(line) && line[j] == fenceChar {
+		j++
+	}
+	if j-i < fenceLen {
+		return false
+	}
+	for k := j; k < len(line); k++ {
+		if line[k] != ' ' && line[k] != '\t' {
+			return false
+		}
+	}
+	return true
+}
+
+func qwNtStripInlineThinkTags(s string) string {
+	if s == "" {
+		return ""
+	}
+	if qwNtIndexOfASCIIFold(s, "<think", 0) < 0 && qwNtIndexOfASCIIFold(s, "<thought", 0) < 0 {
+		return s
+	}
+	var out strings.Builder
+	i, n := 0, len(s)
+	var fenceChar byte
+	fenceLen := 0
+	for i < n {
+		nl := strings.IndexByte(s[i:], '\n')
+		lineEnd, lineNoNlEnd := n, n
+		if nl >= 0 {
+			lineEnd, lineNoNlEnd = i+nl+1, i+nl
+		}
+		if lineNoNlEnd > i && s[lineNoNlEnd-1] == '\r' {
+			lineNoNlEnd--
+		}
+		lineNoNl := s[i:lineNoNlEnd]
+		if fenceChar == 0 {
+			if ch, fl := qwNtMatchFenceOpen(lineNoNl); ch != 0 {
+				fenceChar, fenceLen = ch, fl
+				out.WriteString(s[i:lineEnd])
+				i = lineEnd
+				continue
+			}
+		} else {
+			if qwNtMatchFenceClose(lineNoNl, fenceChar, fenceLen) {
+				fenceChar, fenceLen = 0, 0
+			}
+			out.WriteString(s[i:lineEnd])
+			i = lineEnd
+			continue
+		}
+		p := i
+		for p < lineNoNlEnd && (s[p] == ' ' || s[p] == '\t') {
+			p++
+		}
+		matched := false
+		for _, pair := range qwNtThinkTags {
+			if !qwNtHasASCIIFoldPrefixAt(s, p, pair[0]) {
+				continue
+			}
+			matched = true
+			closeIdx := qwNtIndexOfASCIIFold(s, pair[1], p+len(pair[0]))
+			if closeIdx < 0 {
+				return out.String()
+			}
+			after := closeIdx + len(pair[1])
+			ws := after
+			for ws < n && (s[ws] == ' ' || s[ws] == '\t') {
+				ws++
+			}
+			if ws < n && (s[ws] == '\r' || s[ws] == '\n') {
+				after = ws
+				for after < n && (s[after] == '\r' || s[after] == '\n') {
+					after++
+				}
+			}
+			i = after
+			break
+		}
+		if matched {
+			continue
+		}
+		out.WriteString(s[i:lineEnd])
+		i = lineEnd
+	}
+	return out.String()
+}
+
+func qwNtCleanReplySegment(raw string) string {
+	if strings.Contains(raw, "hristmas") || strings.Contains(raw, "HRISTMAS") {
+		raw = cvXmasMarkerRe.ReplaceAllString(raw, "")
+	}
+	return qwNtStripInlineThinkTags(raw)
+}
+
+func qwNtAttemptCompletionResult(p api.Part) string {
+	for _, raw := range []json.RawMessage{p.Output, p.Input} {
+		if len(raw) == 0 {
+			continue
+		}
+		var body struct {
+			Result string `json:"result"`
+		}
+		if json.Unmarshal(raw, &body) == nil && strings.TrimSpace(body.Result) != "" {
+			return body.Result
+		}
+	}
+	return ""
+}
+
+// qwNtReplyPreview is the first paragraph of the final reply phase (after the
+// last tool call, or the tool-AttemptCompletion result), whitespace collapsed,
+// clamped to 110 characters; "" for a tool-only turn.
 func qwNtReplyPreview(parts []api.Part) string {
 	var texts []string
 	for _, p := range parts {
-		if p.Type == "text" {
-			texts = append(texts, p.Text)
+		switch {
+		case p.Type == "text":
+			if cleaned := qwNtCleanReplySegment(p.Text); strings.TrimSpace(cleaned) != "" {
+				texts = append(texts, cleaned)
+			}
+		case p.Type == "tool-AttemptCompletion":
+			if res := qwNtAttemptCompletionResult(p); res != "" {
+				if cleaned := qwNtCleanReplySegment(res); strings.TrimSpace(cleaned) != "" {
+					texts = []string{cleaned}
+					continue
+				}
+			}
+			texts = nil
+		case p.Type == "dynamic-tool" || strings.HasPrefix(p.Type, "tool-"):
+			texts = nil
 		}
 	}
 	text := strings.TrimSpace(strings.Join(texts, "\n"))
