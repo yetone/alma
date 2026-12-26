@@ -822,6 +822,16 @@ func TestCheckAndUpdate(t *testing.T) {
 	}
 }
 
+func TestCheckRoundWithoutDatabase(t *testing.T) {
+	e := newEnv(t)
+	e.svc.DB = func() *sql.DB { return nil }
+	e.svc.checkRound(context.Background())
+	if len(e.host.ops) == 0 || e.host.ops[len(e.host.ops)-1] != "check-updates" {
+		t.Fatalf("expected host fallback, got %v", e.host.ops)
+	}
+	e.deferred("GET", "/api/plugins", "")
+}
+
 func TestCheckRoundDefersToHost(t *testing.T) {
 	g := withGitHub(t)
 	e := newEnv(t, "a")

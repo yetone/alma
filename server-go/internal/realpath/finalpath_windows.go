@@ -1,6 +1,6 @@
 //go:build windows
 
-package activity
+package realpath
 
 import (
 	"strings"
@@ -11,12 +11,12 @@ import (
 // volumeNameDOS is GetFinalPathNameByHandle's VOLUME_NAME_DOS (0).
 const volumeNameDOS = 0
 
-// realNative is fs.realpathSync.native on Windows, as libuv's
+// Native is fs.realpathSync.native on Windows, as libuv's
 // fs__realpath_handle has it: the final path of an opened handle
 // (GetFinalPathNameByHandle with the DOS volume name, links and junctions
 // followed, the on-disk case), its \\?\ prefix dropped and \\?\UNC\
 // turned back into \\.
-func realNative(p string) (string, error) {
+func Native(p string) (string, error) {
 	name, err := windows.UTF16PtrFromString(p)
 	if err != nil {
 		return "", err
