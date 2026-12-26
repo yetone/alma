@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
-import { cleanRecap, HerdrRecaps, planRecap, readRecap, recapConversation, recapOpening, RECAP_AWAY_MS, type HerdrRecap } from './recap';
+import { cleanRecap, HerdrRecaps, planRecap, readRecap, recapConversation, recapOpening, RECAP_AWAY_MS, RECAP_SYSTEM, type HerdrRecap } from './recap';
 import type { HerdrChatItem } from './transcript';
 
 const T0 = Date.parse('2026-12-09T10:00:00Z');
@@ -47,7 +47,7 @@ describe('planRecap', () => {
         expect(plan.due && plan.conversation.startsWith('Earlier recap: x')).toBe(true);
     });
 
-    it("writes one from before recaps said what the session is for again, once", () => {
+    it('writes one from before recaps said what the session is for again, once', () => {
         const prev: HerdrRecap = { id: 'r', text: 'x', time: at(30), after: 'a1' };
         const plan = planRecap(chat(), { now: later, lastActivity: 0, status: 'idle', prev });
         expect(plan.due && plan.after).toBe('a1');
@@ -86,12 +86,54 @@ describe('planRecap', () => {
     });
 });
 
+describe('recapConversation', () => {
+    it('keeps both ends of long messages and preserves explicit interruptions', () => {
+        const items = chat();
+        items[0].text = 'Request: ' + 'x'.repeat(1800) + ' Check the final column.';
+        items[2].text = 'Completed: ' + '😀'.repeat(1000) + ' All checks passed.';
+        const plan = planRecap(items, { now: later, lastActivity: 0, status: 'idle' });
+        expect(plan.due).toBe(true);
+        if (!plan.due) throw new Error(plan.reason);
+        expect(plan.conversation).toContain('User: Request:');
+        expect(plan.conversation).toContain('Check the final column.');
+        expect(plan.conversation).toContain('Agent: Completed:');
+        expect(plan.conversation).toContain('All checks passed.');
+        expect(plan.conversation.match(/\[…excerpt clipped for recap…\]/g)).toHaveLength(2);
+        expect(plan.after).toBe('a1');
+        expect(plan.conversation).not.toContain('Interrupted');
+        const interrupted = planRecap([...items, { id: 'n', kind: 'notice', text: 'Interrupted' }], {
+            now: later,
+            lastActivity: 0,
+            status: 'idle',
+        });
+        expect(interrupted.due && interrupted.conversation).toContain('Notice: Interrupted');
+        expect(RECAP_SYSTEM).toContain('explicit evidence');
+        expect(new TextDecoder().decode(new TextEncoder().encode(plan.conversation))).toBe(plan.conversation);
+    });
+
+    it('counts the earlier recap and omission markers against the UTF-16 budget', () => {
+        const items: HerdrChatItem[] = Array.from({ length: 20 }, (_, i) => ({
+            id: String(i),
+            kind: 'assistant',
+            text: '😀'.repeat(700) + ' done.',
+        }));
+        const prev = { id: 'r', after: 'old', time: at(0), text: 'Previous work. ' + '😀'.repeat(6500) };
+        const text = recapConversation(items, prev);
+        expect(text.length).toBeLessThanOrEqual(12_000);
+        expect(text).toMatch(/^Earlier recap: Previous work\./);
+        expect(text).toContain('[…excerpt clipped for recap…]');
+        expect(text).toMatch(/ done\.$/);
+        expect(new TextDecoder().decode(new TextEncoder().encode(text))).toBe(text);
+    });
+});
+
 describe('cleanRecap', () => {
     it('drops labels, markdown and line breaks', () => {
         expect(cleanRecap('Recap: **Fixed** the test.\nNext I will ship it.')).toBe('Fixed the test. Next I will ship it.');
         expect(cleanRecap('回顾：修好了登录测试，接下来发版。')).toBe('修好了登录测试，接下来发版。');
         expect(cleanRecap('  ')).toBeNull();
         expect(cleanRecap(null)).toBeNull();
+        expect(cleanRecap('a'.repeat(599) + '😀 done')).toBe('a'.repeat(599) + '…');
     });
 });
 
@@ -153,7 +195,8 @@ describe('readRecap', () => {
     it('keeps a recap that came without what was asked for', () => {
         expect(readRecap('Recap: Fixed the test.')).toEqual({ ask: null, text: 'Fixed the test.' });
         expect(readRecap('Fixed the test. Ask me to ship it.')).toEqual({ ask: null, text: 'Fixed the test. Ask me to ship it.' });
-        for (const none of ['', 'none', 'N/A', '(unknown)', '无', '不明确。', '-']) expect(readRecap(`Ask: ${none}\nRecap: Fixed.`)).toEqual({ ask: null, text: 'Fixed.' });
+        for (const none of ['', 'none', 'N/A', '(unknown)', '无', '不明确。', '-'])
+            expect(readRecap(`Ask: ${none}\nRecap: Fixed.`)).toEqual({ ask: null, text: 'Fixed.' });
         expect(readRecap('Ask: fix the login test')).toBeNull();
         expect(readRecap('')).toBeNull();
         expect(readRecap(null)).toBeNull();
@@ -173,7 +216,9 @@ describe('HerdrRecaps', () => {
         expect(await recaps.ensure('s1', chat(), opts)).toEqual({ made: true });
         expect(recaps.of('s1')).toHaveLength(1);
         expect(recaps.of('s1')[0]).toMatchObject({ after: 'a1', ask: 'make the signup page load faster', text: 'Fixed the login test too.' });
-        expect(write.mock.calls[0][0]).toMatch(/^How the session began:\n\nUser: the signup page takes 8 s[^]*----\n\nThe latest turns:\n\nUser: fix the flaky login test/);
+        expect(write.mock.calls[0][0]).toMatch(
+            /^How the session began:\n\nUser: the signup page takes 8 s[^]*----\n\nThe latest turns:\n\nUser: fix the flaky login test/
+        );
         expect(await recaps.ensure('s1', chat(), opts)).toEqual({ made: false, reason: 'nothing_new' });
         expect(head).toHaveBeenCalledTimes(1);
         recaps.save();
