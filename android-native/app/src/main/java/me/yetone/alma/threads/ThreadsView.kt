@@ -653,7 +653,7 @@ fun ThreadsView(app: AppModel) {
     // Kept across recompositions: a new RowActions each time the list
     // recomposed (every thread event) recomposed every visible row with it.
     val gtdLayout = layout == ThreadsLayout.Gtd
-    val pickActions = remember(app) { PickActions(app) { picking = null } }
+    val pickMenu = remember { PickMenu() }
     val actions = remember(app, wide, gtdLayout, picking) {
         RowActions(
             app = app,
@@ -663,7 +663,7 @@ fun ThreadsView(app: AppModel) {
             copyReference = ::copyReference,
             gtdLayout = gtdLayout,
             picking = picking,
-            picked = pickActions,
+            pickMenu = pickMenu,
             leadFold = leadFold,
             pick = { id ->
                 Haptics.selection()
@@ -1077,12 +1077,22 @@ fun ThreadsView(app: AppModel) {
                 val picked = picking
                 if (picked != null) {
                     val ts = app.threads.filter { it.id in picked }
+                    val allFav = ts.isNotEmpty() && ts.all { app.isFavorited(it) }
                     ThreadPickBar(
-                        picked.size, pickActions.allFavorited(ts), pickActions.canArchive(ts),
+                        picked.size, allFav, app.status.isOnline && ts.any { app.canArchive(it) }, pickMenu,
                         Modifier.align(Alignment.BottomCenter).windowInsetsPadding(iosBottomInsets).padding(bottom = 8.dp),
-                        favorite = { pickActions.favorite(ts) },
-                        archive = { pickActions.archive(ts) },
-                        delete = { pickActions.delete(ts) },
+                        favorite = {
+                            Haptics.selection(); picking = null
+                            app.scope.launch { for (t in ts) if (app.isFavorited(t) == allFav) app.toggleFavorite(t) }
+                        },
+                        archive = {
+                            Haptics.selection(); picking = null
+                            app.scope.launch { app.archiveThreads(ts.mapTo(HashSet()) { it.id }) }
+                        },
+                        delete = {
+                            Haptics.impact(Haptics.Impact.Medium); picking = null
+                            app.scope.launch { for (t in ts) app.deleteThread(t.id) }
+                        },
                         done = { Haptics.selection(); picking = null },
                     )
                 } else if (sidebar) {
@@ -1319,39 +1329,13 @@ internal class RowActions(
     val gtdLayout: Boolean = false,
     /** Select mode: the chats picked, null when it is off (ThreadPickBar). */
     val picking: Set<String>? = null,
-    val picked: PickActions? = null,
+    /** The menu of a picked chat, for all of them. */
+    val pickMenu: PickMenu? = null,
     /** Starts select mode with a chat, or flips a chat in it. */
     val pick: ((String) -> Unit)? = null,
     /** Which Leads have their chats folded under them; null where rows do not nest. */
     val leadFold: LeadFold? = null,
 )
-
-@Stable
-internal class PickActions(private val app: AppModel, private val leave: () -> Unit) {
-    fun allFavorited(ts: List<ChatThread>) = ts.isNotEmpty() && ts.all { app.isFavorited(it) }
-    fun canArchive(ts: List<ChatThread>) = app.status.isOnline && ts.any { app.canArchive(it) }
-    fun favorite(ts: List<ChatThread>) {
-        Haptics.selection(); leave()
-        val all = allFavorited(ts)
-        app.scope.launch { for (t in ts) if (app.isFavorited(t) == all) app.toggleFavorite(t) }
-    }
-    fun archive(ts: List<ChatThread>) {
-        Haptics.selection(); leave()
-        app.scope.launch { app.archiveThreads(ts.mapTo(HashSet()) { it.id }) }
-    }
-    fun delete(ts: List<ChatThread>) {
-        Haptics.impact(Haptics.Impact.Medium); leave()
-        app.scope.launch { for (t in ts) app.deleteThread(t.id) }
-    }
-    fun menu(ts: List<ChatThread>): List<MenuItem> {
-        val all = allFavorited(ts)
-        return listOf(
-            MenuItem(if (all) "Unfavorite" else "Favorite", if (all) "star.slash" else "star") { favorite(ts) },
-            MenuItem("Archive", "archivebox", enabled = canArchive(ts)) { archive(ts) },
-            MenuItem("Delete", "trash", destructive = true) { delete(ts) },
-        )
-    }
-}
 
 /** A Lead's chats folded under it in the list: the computer's
  *  ui.foldLeadThreads by default, a tap on a Lead's chevron flips that

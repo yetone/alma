@@ -180,9 +180,9 @@ internal fun ChatRowFrame(
         // chat's update (postmortem/414).
         val opening = menu || anchor.nearing
         val busy = opening && app.archiveBlocked(t)
-        val pickedIds = a.picking?.takeIf { t.id in it }
-        IosContextMenu(menu, { menu = false }, if (pickedIds != null && a.picked != null) {
-            if (opening) a.picked.menu(app.threads.filter { it.id in pickedIds }) else emptyList()
+        val pickMenu = a.pickMenu?.takeIf { a.picking?.contains(t.id) == true }
+        IosContextMenu(menu, { menu = false }, if (pickMenu != null) {
+            if (opening) pickMenu.items else emptyList()
         } else listOfNotNull(
             MenuItem("Rename", "pencil", enabled = online) { a.rename(t) },
             if (unread) MenuItem("Mark as Read", "checkmark.message") { app.markReadHere(t.id) } else null,
