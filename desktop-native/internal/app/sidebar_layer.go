@@ -392,7 +392,7 @@ func (a *App) sbSaveWidth(w float32) {
 // 8pt nearer the hairline than the window's edge, and Alma's list and
 // Herdr's met it at different distances (the user: "这两种Sidebar中的列表
 // 与两侧的间距是不一致的").
-func sbFlat(card ui.Element, p *theme.Palette, w float32) {
+func sbFlat(c *ui.Context, card ui.Element, p *theme.Palette, w float32) {
 	if w3On() {
 		return
 	}
@@ -401,5 +401,5 @@ func sbFlat(card ui.Element, p *theme.Palette, w float32) {
 	// after the window's edge.
 	card.Left(0).Top(0).Bottom(0).Width(w+sidebarMargin).
 		Padding(sidebarMargin, sidebarMargin-(10-sidebarMargin), sidebarMargin, sidebarMargin).
-		Radius(0).Border(0, ui.Transparent).NoShadow().Background(vbMicaFill(p.Sidebar, .35))
+		Radius(0).Border(0, ui.Transparent).NoShadow().Background(vbMicaFill(c, p, p.Sidebar, .35))
 }

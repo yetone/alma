@@ -2108,7 +2108,17 @@
             "labelNamePlaceholder": "例如：工作、个人、研究",
             "labelColor": "标签颜色",
             "deleteLabelTitle": "删除标签",
-            "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。"
+            "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。",
+            "windowMaterial": "窗口材质",
+            "windowMaterialDesc": "窗口如何透出背后的桌面",
+            "windowMaterialSolid": "纯色",
+            "windowMaterialClear": "透明",
+            "windowMaterialGlass": "液态玻璃",
+            "windowOpacity": "窗口不透明度",
+            "paneOpacity": "面板不透明度",
+            "windowBlur": "背景模糊",
+            "windowBlurFixed": "Windows 上为固定值",
+            "glassFrost": "玻璃雾度"
         },
         "network": {
             "title": "网络",

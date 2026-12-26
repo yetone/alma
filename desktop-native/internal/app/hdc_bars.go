@@ -1276,7 +1276,7 @@ func hdcDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open
 		}
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-			dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3))
+			dnFrostFade(back, p, v, 3, ui.RGBA(0, 0, 0, 0.3))
 			if open && back.Clicked() {
 				onClose()
 			}

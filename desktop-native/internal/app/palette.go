@@ -981,7 +981,7 @@ func (a *App) commandPalette(c *ui.Context, p *theme.Palette) {
 		settled := v >= 1
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-			frPalFrost(back, v, settled, 2, ui.RGBA(0, 0, 0, 0.4)) // fr_palette.go
+			frPalFrost(back, p, v, settled, 2, ui.RGBA(0, 0, 0, 0.4)) // fr_palette.go
 			a.palBackdrop(back)
 			a.palSettingsRead(c, p, groups)
 			panel := ui.Column(c).Absolute().Left((ww-pw)/2).Top(wh*0.15).Width(pw).Radius(palRadius).Clip().
@@ -1006,7 +1006,7 @@ func (a *App) commandPalette(c *ui.Context, p *theme.Palette) {
 			if dark {
 				tint = ui.Hex("#171717").Alpha(0.7)
 			}
-			frPalFrost(panel, v, settled, 24, tint) // fr_palette.go
+			frPalFrost(panel, p, v, settled, 24, tint) // fr_palette.go
 			panel.Children(func() {
 				frPalContent(ui.Column(c), v).Width(pw - 2).Radius(radiusMd).Background(p.Popover).Clip().TextColor(p.PopoverForeground).Children(func() {
 					a.paletteInput(c, p)
@@ -1273,10 +1273,10 @@ func (f frosted) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 
 // frost gives e bg-*/N backdrop-blur-*: the tint alone while an ancestor
 // is translucent (a backdrop root, where Chrome's blur sees nothing).
-func frost(e ui.Element, blur bool, radius float32, tint ui.Color) {
+func frost(e ui.Element, p *theme.Palette, blur bool, radius float32, tint ui.Color) {
 	tint = lightScrim(tint)
 	if blur {
-		e.Material(frosted{glass.Blur{Radius: radius}, tint})
+		e.Material(frosted{glass.Blur{Radius: glassFrostSigma(p, radius)}, tint})
 	} else {
 		e.Background(tint)
 	}

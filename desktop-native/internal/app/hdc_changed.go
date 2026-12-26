@@ -66,7 +66,7 @@ func (h *hdcChanges) diff(path, oldS, newS string) {
 			continue
 		}
 		if f.line == 0 && l.new > 0 {
-			f.line = l.new
+			f.line = int(l.new)
 		}
 	}
 }

@@ -222,7 +222,7 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 			if p.Dark {
 				tint = ui.Hex("#171717").Alpha(0.7)
 			}
-			frost(panel, v >= 1, 24, tint)
+			frost(panel, p, v >= 1, 24, tint)
 			if open {
 				// The panel holds the keys, not a row: a focused button
 				// would take ↵ before the picker sees it.

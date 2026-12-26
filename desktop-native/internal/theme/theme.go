@@ -41,6 +41,11 @@ type Palette struct {
 
 	Radius   float32
 	FontSize float32
+
+	// Glass is true on a palette copied for a translucent window material
+	// (glassPalette); Frost is ui.glassFrost (0..1), scaling backdrop blurs.
+	Glass bool
+	Frost float32
 }
 
 // Light is Magpie's light look, token for token (magpie

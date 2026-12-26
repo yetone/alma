@@ -2110,7 +2110,17 @@
             "labelNamePlaceholder": "e.g., Work, Personal, Research",
             "labelColor": "Label Color",
             "deleteLabelTitle": "Delete Label",
-            "deleteLabelDesc": "Are you sure you want to delete this label? Threads using this label will no longer be tagged with it."
+            "deleteLabelDesc": "Are you sure you want to delete this label? Threads using this label will no longer be tagged with it.",
+            "windowMaterial": "Window Material",
+            "windowMaterialDesc": "How the window shows the desktop behind it",
+            "windowMaterialSolid": "Solid",
+            "windowMaterialClear": "Clear",
+            "windowMaterialGlass": "Liquid Glass",
+            "windowOpacity": "Window Opacity",
+            "paneOpacity": "Pane Opacity",
+            "windowBlur": "Backdrop Blur",
+            "windowBlurFixed": "Fixed on Windows",
+            "glassFrost": "Glass Frost"
         },
         "network": {
             "title": "Network",

@@ -16,7 +16,7 @@ func TestM2OnbSpaceAfterChoice(t *testing.T) {
 	a.cvShowOnboarding()
 	view := func(c *ui.Context) {
 		ui.Box(c.Key("m2-under")).Fill()
-		a.cvOnboardingOverlay(c)
+		a.cvOnboardingOverlay(c, a.palette(c))
 	}
 	tt := ui.NewTester(view, 1280, 820)
 	tt.Frame()

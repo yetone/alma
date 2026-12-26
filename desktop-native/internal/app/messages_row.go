@@ -145,6 +145,7 @@ func msgCopyOptions(dst, src *markdown.Options) {
 	dst.OnLinkClick = src.OnLinkClick
 	dst.LoadImage, dst.CodeBlock, dst.Code, dst.WrapCode = src.LoadImage, src.CodeBlock, src.Code, src.WrapCode
 	dst.Math, dst.InlineMath, dst.HTML, dst.Block, dst.Overlay = src.Math, src.InlineMath, src.HTML, src.Block, src.Overlay
+	dst.CommitLink, dst.CodePrefix, dst.Badge, dst.CopyCode = src.CommitLink, src.CodePrefix, src.Badge, src.CopyCode
 	dst.Reveal, dst.ShareSelection = src.Reveal, src.ShareSelection
 }
 

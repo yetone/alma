@@ -2116,7 +2116,17 @@
             "labelNamePlaceholder": "например, Работа, Личное, Исследования",
             "labelColor": "Цвет метки",
             "deleteLabelTitle": "Удалить метку",
-            "deleteLabelDesc": "Точно удалить эту метку? Беседы с этой меткой больше не будут её иметь."
+            "deleteLabelDesc": "Точно удалить эту метку? Беседы с этой меткой больше не будут её иметь.",
+            "windowMaterial": "Материал окна",
+            "windowMaterialDesc": "Как окно показывает рабочий стол за ним",
+            "windowMaterialSolid": "Сплошной",
+            "windowMaterialClear": "Прозрачный",
+            "windowMaterialGlass": "Жидкое стекло",
+            "windowOpacity": "Непрозрачность окна",
+            "paneOpacity": "Непрозрачность панелей",
+            "windowBlur": "Размытие фона",
+            "windowBlurFixed": "В Windows фиксировано",
+            "glassFrost": "Мутность стекла"
         },
         "network": {
             "title": "Сеть",

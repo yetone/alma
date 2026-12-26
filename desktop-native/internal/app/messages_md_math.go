@@ -1046,6 +1046,18 @@ func (b *mBox) add(c *mBox, x, y float32) {
 	}
 }
 
+// shiftItems offsets b's items by y on a fresh slice: a glyph box may
+// share its items with a mathGlyphCache template, which must stay
+// immutable.
+func (b *mBox) shiftItems(y float32) {
+	items := make([]mItem, len(b.items))
+	copy(items, b.items)
+	for i := range items {
+		items[i].y += y
+	}
+	b.items = items
+}
+
 // paint draws the box with its origin's baseline at (x, y).
 func (b *mBox) paint(p *ui.Painter, x, y float32, fg ui.Color) {
 	for _, it := range b.items {
@@ -1077,8 +1089,30 @@ type mLayout struct {
 
 func (l *mLayout) em(st int) float32 { return l.base * mStyleScale(st) }
 
+type mathGlyphKey struct {
+	r     rune
+	font  string
+	em    float32
+	class string
+}
+
+// Shaped math glyphs are shared across formulas: ui.Shape caches nothing
+// and each call goes out to the platform shaper.
+var mathGlyphCache = struct {
+	mu sync.Mutex
+	c  *sourceLRU[mathGlyphKey, mBox]
+}{c: newSourceLRU[mathGlyphKey, mBox](1024, nil)}
+
 // glyphBox is character r of KaTeX font font at style st.
 func (l *mLayout) glyphBox(r rune, font string, em float32, class string) *mBox {
+	k := mathGlyphKey{r: r, font: font, em: em, class: class}
+	mathGlyphCache.mu.Lock()
+	if tmpl, ok := mathGlyphCache.c.get(k); ok {
+		mathGlyphCache.mu.Unlock()
+		b := tmpl
+		return &b
+	}
+	mathGlyphCache.mu.Unlock()
 	g := ui.Shape(string(r), ui.Font{Family: mathFamily(font), Size: em})
 	m, ok := mathMetrics[font][r]
 	b := &mBox{class: class, char: true}
@@ -1091,6 +1125,9 @@ func (l *mLayout) glyphBox(r rune, font string, em float32, class string) *mBox 
 		b.h, b.d = 0.75*em, 0.25*em
 	}
 	b.items = []mItem{{draw: func(p *ui.Painter, x, y float32, c ui.Color) { p.Glyphs(g, x, y, c) }}}
+	mathGlyphCache.mu.Lock()
+	mathGlyphCache.c.put(k, *b)
+	mathGlyphCache.mu.Unlock()
 	return b
 }
 
@@ -1372,9 +1409,7 @@ func (l *mLayout) op(n *mNode, st int) *mBox {
 	b := l.glyphBox(n.ch, font, em, "op")
 	// Centered on the axis.
 	shift := (b.h-b.d)/2 - mAxis*em
-	for i := range b.items {
-		b.items[i].y += shift
-	}
+	b.shiftItems(shift)
 	b.h, b.d = b.h-shift, b.d+shift
 	b.char = false
 	return b
@@ -1632,9 +1667,7 @@ func (l *mLayout) delimOfHeight(r rune, h, em float32, st int) *mBox {
 	}
 	center := func(b *mBox) *mBox {
 		y := -axis + (b.h-b.d)/2
-		for i := range b.items {
-			b.items[i].y += y
-		}
+		b.shiftItems(y)
 		total := b.h + b.d
 		b.h, b.d = total/2+axis, total/2-axis
 		b.char = false
@@ -2050,17 +2083,15 @@ func (l *mLayout) array(n *mNode, st int) *mBox {
 
 // mathRender is laid out math, or its failure.
 type mathRender struct {
-	box  *mBox
-	ok   bool
-	used uint64
+	box *mBox
+	ok  bool
 }
 
-const mathCacheMax = 512
+const mathCacheMax = 1024
 
 var (
-	mathCacheMu  sync.Mutex
-	mathCache    = map[mathKey]*mathRender{}
-	mathCacheSeq uint64
+	mathCacheMu sync.Mutex
+	mathCache   = newSourceLRU[mathKey, mathRender](mathCacheMax, nil)
 )
 
 type mathKey struct {
@@ -2070,19 +2101,17 @@ type mathKey struct {
 }
 
 // mathLayout lays out tex at text size size (display style when
-// display), keeping it in a bounded LRU cache.
+// display), keeping it in a bounded O(1) LRU cache.
 func mathLayout(tex string, size float32, display bool) (*mBox, bool) {
 	k := mathKey{tex, size, display}
 	mathCacheMu.Lock()
-	if r := mathCache[k]; r != nil {
-		mathCacheSeq++
-		r.used = mathCacheSeq
+	if r, ok := mathCache.get(k); ok {
 		mathCacheMu.Unlock()
 		return r.box, r.ok
 	}
 	mathCacheMu.Unlock()
 	mathRegisterFonts()
-	r := &mathRender{}
+	var r mathRender
 	if n, ok := mathParse(strings.TrimSpace(tex)); ok {
 		l := &mLayout{base: size * mKaTeXScale}
 		st := 1
@@ -2092,22 +2121,7 @@ func mathLayout(tex string, size float32, display bool) (*mBox, bool) {
 		r.box, r.ok = l.node(n, st), true
 	}
 	mathCacheMu.Lock()
-	mathCacheSeq++
-	r.used = mathCacheSeq
-	if _, exists := mathCache[k]; !exists {
-		for len(mathCache) >= mathCacheMax {
-			var oldestKey mathKey
-			var oldestUsed uint64
-			first := true
-			for ek, ev := range mathCache {
-				if first || ev.used < oldestUsed {
-					oldestKey, oldestUsed, first = ek, ev.used, false
-				}
-			}
-			delete(mathCache, oldestKey)
-		}
-	}
-	mathCache[k] = r
+	mathCache.put(k, r)
 	mathCacheMu.Unlock()
 	return r.box, r.ok
 }

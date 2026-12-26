@@ -362,7 +362,7 @@ func (a *App) cvMainCover(c *ui.Context, p *theme.Palette) {
 }
 
 // cvOnboardingOverlay draws the overlay while visible.
-func (a *App) cvOnboardingOverlay(c *ui.Context) {
+func (a *App) cvOnboardingOverlay(c *ui.Context, p *theme.Palette) {
 	st := a.cvApp()
 	o := &st.onb
 	if !o.visible {
@@ -454,9 +454,9 @@ func (a *App) cvOnboardingOverlay(c *ui.Context) {
 				pt.FillGradient(r, ui.LinearGradient{From: ui.RGBA(0, 0, 0, 0.35), To: ui.RGBA(0, 0, 0, 0.55), Angle: 180, Start: 0.5, End: 1}, 0)
 			})
 			if o.check == 0 {
-				a.cvOnbAudioCheck(c)
+				a.cvOnbAudioCheck(c, p)
 			} else {
-				a.cvOnbMain(c, o)
+				a.cvOnbMain(c, p, o)
 			}
 			if !o.exiting {
 				a.cvOnbSkip(c)
@@ -506,7 +506,7 @@ func cvSerifShadowText(c *ui.Context, s string, size, lh float32, weight int, fg
 var cvOnbPulse = ui.CubicBezier(.4, 0, .6, 1)
 
 // cvOnbAudioCheck is the Audio Check Screen.
-func (a *App) cvOnbAudioCheck(c *ui.Context) {
+func (a *App) cvOnbAudioCheck(c *ui.Context, p *theme.Palette) {
 	white := func(al float32) ui.Color { return ui.RGBA(255, 255, 255, al) }
 	ui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).AlignItems(ui.Center).Gap(26).Padding(0, 19.5).Children(func() {
@@ -525,7 +525,7 @@ func (a *App) cvOnbAudioCheck(c *ui.Context) {
 					return 1 - 0.5*cvOnbPulse(k)
 				})
 				ring := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(52).Border(1, white(0.2)).Justify(ui.Center).AlignItems(ui.Center)
-				frost(ring, true, 8, white(0.05)) // backdrop-blur-sm: 8px
+				frost(ring, p, true, 8, white(0.05)) // backdrop-blur-sm: 8px
 				ring.Children(func() {
 					ui.Icon(c, cvaiHeadphones15).Size(45.5, 45.5).TextColor(white(0.9))
 				})
@@ -537,8 +537,8 @@ func (a *App) cvOnbAudioCheck(c *ui.Context) {
 					FontSize(13).LineHeight(1.5).TextAlign(ui.Center).TextColor(white(0.6)).MaxWidth(364)
 			})
 			ui.Row(c).Gap(13).Children(func() {
-				a.cvOnbCheckButton(c, "with", cvaiVolume2, i18n.T("onboarding.audioCheck.withSound", "Play with Sound"), true)
-				a.cvOnbCheckButton(c, "muted", cvaiVolumeOff, i18n.T("onboarding.audioCheck.muted", "Continue Silently"), false)
+				a.cvOnbCheckButton(c, p, "with", cvaiVolume2, i18n.T("onboarding.audioCheck.withSound", "Play with Sound"), true)
+				a.cvOnbCheckButton(c, p, "muted", cvaiVolumeOff, i18n.T("onboarding.audioCheck.muted", "Continue Silently"), false)
 			})
 		})
 	})
@@ -548,7 +548,7 @@ func (a *App) cvOnbAudioCheck(c *ui.Context) {
 // rounded-full px-6 py-3.5 gap-3 text-sm font-medium backdrop-blur-sm,
 // colors and border moving over 300ms, the icon growing 110% on hover.
 // m2: min-w-[200px] is CSS px, not rem-scaled (was 162.5).
-func (a *App) cvOnbCheckButton(c *ui.Context, key string, icon *ui.SVG, label string, primary bool) {
+func (a *App) cvOnbCheckButton(c *ui.Context, p *theme.Palette, key string, icon *ui.SVG, label string, primary bool) {
 	b := ui.ButtonBase(c.Key("cv-onb-"+key)).MinWidth(200).Padding(11.375, 19.5).Radius(999).Gap(9.75).Justify(ui.Center).AlignItems(ui.Center).Label(label)
 	h := b.Hovered()
 	var bg, border, fg ui.Color
@@ -562,7 +562,7 @@ func (a *App) cvOnbCheckButton(c *ui.Context, key string, icon *ui.SVG, label st
 	default:
 		bg, border, fg = ui.RGBA(255, 255, 255, 0.05), ui.RGBA(255, 255, 255, 0.2), ui.RGBA(255, 255, 255, 0.7)
 	}
-	frost(b, true, 8, bg) // backdrop-blur-sm: 8px
+	frost(b, p, true, 8, bg) // backdrop-blur-sm: 8px
 	b.Border(1, border).Transition(colorFade(300 * time.Millisecond))
 	fg = fadeColor(b, cvOnbHoverKey{}, fg, 300*time.Millisecond)
 	if b.Clicked() {
@@ -582,7 +582,7 @@ func (a *App) cvOnbCheckButton(c *ui.Context, key string, icon *ui.SVG, label st
 
 // cvOnbMain is the Main Content: the title and subtitle centred, Start
 // Now below the middle, the mute toggle top right.
-func (a *App) cvOnbMain(c *ui.Context, o *cvOnboarding) {
+func (a *App) cvOnbMain(c *ui.Context, p *theme.Palette, o *cvOnboarding) {
 	ww, wh := c.Size()
 	colW := min(ww, 624)
 	left := (ww - colW) / 2
@@ -632,7 +632,7 @@ func (a *App) cvOnbMain(c *ui.Context, o *cvOnboarding) {
 		if h {
 			bg, border = ui.RGBA(255, 255, 255, 0.2), ui.RGBA(255, 255, 255, 0.6)
 		}
-		frost(b, !o.exiting, 8, bg) // backdrop-blur-sm: 8px
+		frost(b, p, !o.exiting, 8, bg) // backdrop-blur-sm: 8px
 		b.Border(1, border).Transition(colorFade(300 * time.Millisecond))
 		if b.Clicked() && o.button && !o.exiting {
 			a.cvOnbStart(c)
@@ -703,5 +703,5 @@ func (a *App) cvAppOverlays(c *ui.Context, p *theme.Palette) {
 	a.cvMainCover(c, p)
 	a.cvUpdaterDialog(c, p)
 	a.cvSnowfall(c, p)
-	a.cvOnboardingOverlay(c)
+	a.cvOnboardingOverlay(c, p)
 }

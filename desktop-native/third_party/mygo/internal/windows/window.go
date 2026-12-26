@@ -116,6 +116,7 @@ type window struct {
 	bgBrush     uintptr
 	bg          *platform.Color
 	vibrancy    string
+	blurRadius  int     // SetBackgroundBlur: > 0 turns on the acrylic backdrop when vibrancy is ""
 	glass       margins // the frame's extension under the material
 	shadow      bool
 	ignoreMouse bool
@@ -165,14 +166,17 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	// a popup (barless). Where DirectComposition is unavailable, the window
 	// keeps its bitmap: what it shows shows, and the material does not. The
 	// style is the window's for life: Windows neither adds it nor removes it
-	// later.
-	w.noRedirect = o.Vibrancy != "" && systemBackdrops() && (!w.hiddenTitleBar && !o.Surface || b.composition() != nil)
-	if o.Flyout != nil || o.Transparent && o.Surface {
-		// What the content leaves transparent shows what is behind: native
-		// UI's frames show their alpha through DirectComposition, which an
-		// opaque redirection bitmap would cover.
-		w.noRedirect = b.composition() != nil
+	// later, so native UI that may switch to a material (BackdropReady, as
+	// the Settings window does) opens without it too when DirectComposition
+	// can draw it.
+	backdrops := systemBackdrops()
+	composition := false
+	if o.Flyout != nil || o.Transparent && o.Surface ||
+		(o.Vibrancy != "" || o.BackgroundBlur > 0) && w.hiddenTitleBar ||
+		o.BackdropReady && o.Surface && backdrops {
+		composition = b.composition() != nil
 	}
+	w.noRedirect = platform.NeedsNoRedirect(o, w.hiddenTitleBar, backdrops, composition)
 	var owner uintptr
 	if p, ok := o.Parent.(*window); ok && p != nil && !p.closed {
 		w.parent, owner = p, p.hwnd
@@ -243,6 +247,9 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
 	b.applyWindowTheme(w)
 	if o.Vibrancy != "" {
 		w.SetVibrancy(o.Vibrancy)
+	}
+	if o.BackgroundBlur > 0 {
+		w.SetBackgroundBlur(o.BackgroundBlur)
 	}
 	if b.icon != 0 {
 		w.setIcon(b.icon)
@@ -532,7 +539,7 @@ func (w *window) message(m uint32, wp, lp uintptr) (uintptr, bool) {
 			// yet: see fillUncovered.
 			brush = w.surface.bgBrush
 		}
-		if brush != 0 && w.vibrancy == "" {
+		if brush != 0 && !w.materialOn() {
 			var r rect
 			procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
 			procFillRect.Call(wp, uintptr(unsafe.Pointer(&r)), brush)
@@ -614,7 +621,7 @@ func (w *window) sized(kind uintptr) {
 	if kind != sizeMinimized {
 		w.layoutControls()
 	}
-	if w.vibrancy != "" && kind != sizeMinimized {
+	if w.materialOn() && kind != sizeMinimized {
 		w.extendGlass(false)
 	}
 	switch kind {
@@ -1278,7 +1285,7 @@ func (w *window) applyWebViewBackground() {
 	defer release(ctl2)
 	var c uint32 = 0xFFFFFFFF // opaque white: A, R, G, B bytes
 	switch {
-	case w.vibrancy != "":
+	case w.materialOn():
 		c = 0
 	case w.opts.Transparent && (w.bg == nil || !w.noRedirect):
 		c = 0
@@ -1316,7 +1323,7 @@ func (w *window) updateLayered() {
 // along the top of the client area.
 func (w *window) SetHasShadow(v bool) {
 	w.shadow = v
-	if !w.captionless() || w.vibrancy != "" {
+	if !w.captionless() || w.materialOn() {
 		return
 	}
 	m := margins{}
@@ -1401,12 +1408,43 @@ func (w *window) buttonsDark() bool {
 	return w.b.isDark()
 }
 
+// materialOn reports whether a system backdrop shows behind the window: a
+// material (SetVibrancy) or a background blur (SetBackgroundBlur).
+func (w *window) materialOn() bool { return w.vibrancy != "" || w.blurRadius > 0 }
+
 func (w *window) SetVibrancy(material string) {
 	w.vibrancy = material
 	backdrop := backdropFor(material)
+	if material == "" && w.blurRadius > 0 {
+		backdrop = backdropAcrylic
+	}
 	w.extendGlass(true)
 	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&backdrop)), 4)
 	if material == "" && w.captionless() && w.shadow {
+		w.SetHasShadow(true)
+	}
+	w.withWebView(w.applyWebViewBackground)
+	procInvalidateRect(w.hwnd)
+}
+
+// SetBackgroundBlur turns on DWM's acrylic backdrop (DWMSBT_TRANSIENTWINDOW)
+// while radius is above 0 and the window has no material of its own, and
+// turns it off when the radius returns to 0. DWM fixes the blur radius:
+// every positive radius shows the same blur, and only 0 turns it off.
+// Windows 11 22H2 or later only; earlier Windows keep the window opaque.
+func (w *window) SetBackgroundBlur(radius int) {
+	radius = min(max(radius, 0), 100)
+	w.blurRadius = radius
+	if w.vibrancy != "" {
+		return // the material's own backdrop stays
+	}
+	backdrop := int32(backdropNone)
+	if radius > 0 {
+		backdrop = backdropAcrylic
+	}
+	w.extendGlass(true)
+	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaSystemBackdropType, uintptr(unsafe.Pointer(&backdrop)), 4)
+	if radius == 0 && w.captionless() && w.shadow {
 		w.SetHasShadow(true)
 	}
 	w.withWebView(w.applyWebViewBackground)
@@ -1418,7 +1456,7 @@ func (w *window) SetVibrancy(material string) {
 // always it extends the frame even when its extension has not changed.
 func (w *window) extendGlass(always bool) {
 	m := margins{}
-	if w.vibrancy != "" {
+	if w.vibrancy != "" || w.blurRadius > 0 {
 		var r rect
 		procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
 		m = glassMargins(w.glassFromBottom(), r.Bottom-r.Top)

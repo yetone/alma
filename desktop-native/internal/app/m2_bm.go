@@ -7,10 +7,13 @@ package app
 // normalizeSubgraphIds, BEAUTIFUL_OPTIONS, renderStreamingMermaid), bundled
 // by bun as one IIFE that defines m2BmRender(code, streaming) → SVG. It
 // runs in goja, in a goroutine of its own: one layout takes ~100ms warm,
-// the engine ~300ms to load. m2_svg.go paints the SVG. While a layout
-// runs, the block shows the native layout (merParse) and swaps when the
-// SVG comes; a closed block waits for it briefly first, so that most
-// diagrams never show the native one.
+// the engine ~300ms to load. m2_svg.go paints the SVG.
+//
+// Native merParse lays out every diagram family it supports in Go in well
+// under a millisecond and is returned immediately; the goja worker is only
+// a fallback for source native merParse cannot read, or an asynchronous
+// upgrade when m2BmHighFidelity is on (e2e parity shots). No frame ever
+// waits on the JS engine.
 //
 // Rebuild the bundle (on mac1, alma-server's node_modules linked in):
 //
@@ -32,9 +35,16 @@ import (
 //go:embed m2_bm.js.gz
 var m2BmBundle []byte
 
+// m2BmHighFidelity upgrades natively laid out diagrams to beautiful-mermaid's
+// SVG asynchronously. Off by default: native merParse is sub-millisecond and
+// needs no JS. e2e pixel-parity tests enable it.
+var m2BmHighFidelity = false
+
 // m2BmEntry is the render of one source.
 type m2BmEntry struct {
 	code      string
+	block     string // streaming block identity, for superseded-render skipping
+	seq       uint64
 	streaming bool
 	done      chan struct{}
 	doc       *m2SvgDoc // nil when beautiful-mermaid could not render it
@@ -48,12 +58,73 @@ var m2Bm struct {
 	order   []string
 	jobs    chan *m2BmEntry
 	pending int
+	seq     uint64
+	latest  map[string]uint64 // block -> newest queued streaming seq
 }
 
 const m2BmCacheMax = 96
 
+// m2BmLatestMax bounds the block->seq map: forgetting a block only
+// means an older snapshot may render instead of being skipped.
+const m2BmLatestMax = 4 * m2BmCacheMax
+
+func m2BmRememberLatest(latest map[string]uint64, block string, seq uint64) {
+	if _, ok := latest[block]; !ok && len(latest) >= m2BmLatestMax {
+		for b := range latest {
+			delete(latest, b)
+			break
+		}
+	}
+	latest[block] = seq
+}
+
+// m2BmForgetLatest drops every block whose newest snapshot was e.
+func m2BmForgetLatest(latest map[string]uint64, e *m2BmEntry) {
+	if e == nil || !e.streaming || e.block == "" {
+		return
+	}
+	for b, seq := range latest {
+		if seq == e.seq {
+			delete(latest, b)
+		}
+	}
+}
+
 // m2BmErr is the last error of the engine, for tests.
 var m2BmErr error
+
+// Native merParse cache: diagrams keyed by source and palette, bounded O(1).
+type merCacheKey struct {
+	code string
+	col  merColors
+}
+
+type merCacheVal struct {
+	d  *merDiagram
+	ok bool
+}
+
+var merNativeCache = struct {
+	mu sync.Mutex
+	c  *sourceLRU[merCacheKey, merCacheVal]
+}{c: newSourceLRU[merCacheKey, merCacheVal](128, nil)}
+
+// merParseCached is merParse behind a bounded cache: repeated frames of
+// the same diagram (and its palette) do no layout work at all.
+func merParseCached(code string, col merColors) (*merDiagram, bool) {
+	k := merCacheKey{code: code, col: col}
+	merNativeCache.mu.Lock()
+	if v, ok := merNativeCache.c.get(k); ok {
+		merNativeCache.mu.Unlock()
+		return v.d, v.ok
+	}
+	merNativeCache.mu.Unlock()
+	d, ok := merParse(code, col)
+	merNativeCache.mu.Lock()
+	merNativeCache.c.put(k, merCacheVal{d: d, ok: ok})
+	merNativeCache.mu.Unlock()
+	return d, ok
+}
 
 func m2BmKey(code string, streaming bool) string {
 	if streaming {
@@ -72,10 +143,25 @@ func m2BmPending() int {
 // m2BmRequest returns the entry of code, starting its render; wake runs
 // when a render it started finishes.
 func m2BmRequest(code string, streaming bool, wake func()) *m2BmEntry {
+	return m2BmRequestFor("", code, streaming, wake)
+}
+
+// m2BmRequestFor is m2BmRequest for a named streaming block; when a newer
+// snapshot of the same block is queued, the older one is skipped by the
+// worker instead of building a FIFO backlog.
+func m2BmRequestFor(block, code string, streaming bool, wake func()) *m2BmEntry {
 	m2Bm.mu.Lock()
 	defer m2Bm.mu.Unlock()
 	k := m2BmKey(code, streaming)
 	if e := m2Bm.cache[k]; e != nil {
+		if streaming && block != "" {
+			if m2Bm.latest == nil {
+				m2Bm.latest = map[string]uint64{}
+			}
+			if e.seq > m2Bm.latest[block] {
+				m2BmRememberLatest(m2Bm.latest, block, e.seq)
+			}
+		}
 		select {
 		case <-e.done:
 		default:
@@ -90,7 +176,14 @@ func m2BmRequest(code string, streaming bool, wake func()) *m2BmEntry {
 		m2Bm.jobs = make(chan *m2BmEntry, 1024)
 		go m2BmWorker(m2Bm.jobs)
 	}
-	e := &m2BmEntry{code: code, streaming: streaming, done: make(chan struct{}), ds: map[merColors]*merDiagram{}}
+	m2Bm.seq++
+	e := &m2BmEntry{code: code, block: block, seq: m2Bm.seq, streaming: streaming, done: make(chan struct{}), ds: map[merColors]*merDiagram{}}
+	if streaming && block != "" {
+		if m2Bm.latest == nil {
+			m2Bm.latest = map[string]uint64{}
+		}
+		m2BmRememberLatest(m2Bm.latest, block, e.seq)
+	}
 	if wake != nil {
 		e.wakes = append(e.wakes, wake)
 	}
@@ -103,6 +196,7 @@ func m2BmRequest(code string, streaming bool, wake func()) *m2BmEntry {
 			select {
 			case <-o.done:
 				delete(m2Bm.cache, old)
+				m2BmForgetLatest(m2Bm.latest, o)
 			default:
 				m2Bm.order = append(m2Bm.order, old) // still running: keep it
 			}
@@ -120,6 +214,20 @@ func m2BmRequest(code string, streaming bool, wake func()) *m2BmEntry {
 		close(e.done)
 	}
 	return e
+}
+
+// m2BmFinish publishes an entry's result and wakes its waiters.
+func m2BmFinish(e *m2BmEntry, doc *m2SvgDoc) {
+	m2Bm.mu.Lock()
+	e.doc = doc
+	wakes := e.wakes
+	e.wakes = nil
+	m2Bm.pending--
+	close(e.done)
+	m2Bm.mu.Unlock()
+	for _, w := range wakes {
+		w()
+	}
 }
 
 // m2BmWorker renders the queued sources in one goja runtime. A stream's
@@ -156,6 +264,17 @@ func m2BmWorker(jobs chan *m2BmEntry) {
 		fn, _ = goja.AssertFunction(vm.Get("m2BmRender"))
 	}
 	for e := range jobs {
+		// Latest-only streaming: if a newer snapshot of the same block is
+		// already queued, this stale one finishes without a layout.
+		if e.streaming && e.block != "" {
+			m2Bm.mu.Lock()
+			stale := e.seq < m2Bm.latest[e.block]
+			m2Bm.mu.Unlock()
+			if stale {
+				m2BmFinish(e, nil)
+				continue
+			}
+		}
 		svg := ""
 		if fn == nil && vm == nil {
 			load()
@@ -182,16 +301,7 @@ func m2BmWorker(jobs chan *m2BmEntry) {
 		if svg != "" {
 			doc, _ = m2SvgParse(svg)
 		}
-		m2Bm.mu.Lock()
-		e.doc = doc
-		wakes := e.wakes
-		e.wakes = nil
-		m2Bm.pending--
-		close(e.done)
-		m2Bm.mu.Unlock()
-		for _, w := range wakes {
-			w()
-		}
+		m2BmFinish(e, doc)
 	}
 }
 
@@ -211,39 +321,50 @@ func (e *m2BmEntry) diagram(col merColors) *merDiagram {
 	return d
 }
 
-// m2MerParse is merParse through beautiful-mermaid: its diagram once
-// rendered, the native one meanwhile (a closed block waits up to 150ms
-// for it first), the native one too for what beautiful-mermaid cannot
-// render. A streaming block keeps what it shows until the render comes.
-func (a *App) m2MerParse(code string, col merColors, open bool) (*merDiagram, bool) {
-	wake := func() {
+func (a *App) m2BmWake() func() {
+	return func() {
 		go a.update(func() {})
 		time.AfterFunc(300*time.Millisecond, func() { a.update(func() {}) })
 	}
-	e := m2BmRequest(code, open, wake)
-	ready := false
+}
+
+// m2MerParse is merParse with the beautiful-mermaid fallback: native
+// merParse immediately for the families it reads, the goja worker only
+// when native cannot read the source (or as an async upgrade when
+// m2BmHighFidelity is on). It never blocks the UI thread.
+func (a *App) m2MerParse(code string, col merColors, open bool) (*merDiagram, bool) {
+	return a.m2MerParseBlock("", code, col, open)
+}
+
+// m2MerParseBlock is m2MerParse with a stable streaming block identity, so
+// superseded snapshots of the same block are skipped by the worker.
+func (a *App) m2MerParseBlock(block, code string, col merColors, open bool) (*merDiagram, bool) {
+	if m2BmHighFidelity {
+		e := m2BmRequestFor(block, code, open, a.m2BmWake())
+		select {
+		case <-e.done:
+			if d := e.diagram(col); d != nil {
+				return d, true
+			}
+		default:
+		}
+		if d, ok := merParseCached(code, col); ok {
+			return d, true
+		}
+		return nil, false
+	}
+	if d, ok := merParseCached(code, col); ok {
+		return d, true
+	}
+	e := m2BmRequestFor(block, code, open, a.m2BmWake())
 	select {
 	case <-e.done:
-		ready = true
-	default:
-		if !open {
-			select {
-			case <-e.done:
-				ready = true
-			case <-time.After(150 * time.Millisecond):
-			}
-		}
-	}
-	if ready {
 		if d := e.diagram(col); d != nil {
 			return d, true
 		}
-		return merParse(code, col)
+	default:
 	}
-	if open {
-		return nil, false
-	}
-	return merParse(code, col)
+	return nil, false
 }
 
 // m2BmStale reports that the block showing d for code should lay out

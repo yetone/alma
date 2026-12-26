@@ -2070,7 +2070,17 @@
             "labelNamePlaceholder": "例：仕事、個人、研究",
             "labelColor": "ラベルの色",
             "deleteLabelTitle": "ラベルを削除",
-            "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルを使用している会話はタグ付けされなくなります。"
+            "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルを使用している会話はタグ付けされなくなります。",
+            "windowMaterial": "ウィンドウ素材",
+            "windowMaterialDesc": "ウィンドウが背後のデスクトップをどう透かすか",
+            "windowMaterialSolid": "ソリッド",
+            "windowMaterialClear": "クリア",
+            "windowMaterialGlass": "リキッドグラス",
+            "windowOpacity": "ウィンドウの不透明度",
+            "paneOpacity": "ペインの不透明度",
+            "windowBlur": "背景ブラー",
+            "windowBlurFixed": "Windows では固定",
+            "glassFrost": "ガラスの曇り"
         },
         "network": {
             "title": "ネットワーク",

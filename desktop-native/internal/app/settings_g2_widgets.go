@@ -295,7 +295,7 @@ func (d *g2Dialog) show(c *ui.Context, p *theme.Palette, maxW float32, fn func()
 			back.PassThrough()
 		}
 		v := d.pres.progress(back, open, dialogDuration, cssEaseOut)
-		dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go: bg-black/30 backdrop-blur-[3px]
+		dnFrostFade(back, p, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go: bg-black/30 backdrop-blur-[3px]
 		back.Center()
 		if open && (back.Clicked() || back.OverlayShortcut(0, ui.KeyEscape)) {
 			dismissed = true

@@ -247,17 +247,25 @@ type App struct {
 	// sb is the sidebar's own state (sidebar_state.go).
 	sb sbState
 
-	pal            paletteState
-	ps             psState        // project search, ux18_search.go
-	th             thState        // theme picker, ux19_theme.go
-	f6             f6State        // F6 between the window's parts, ux19_focus.go
-	menus          menusState     // menus_more.go, menus_sys.go
-	settingsTree   map[string]any // the decoded settings, for the palette's toggles
-	launchTree     map[string]any // the settings row read before the backend answered; all there is client-only (gd1_client_settings.go)
-	launchTC       map[string]any // themeConfig read before the backend answered (gd1_launch_theme.go)
-	launchUI       map[string]any // ui, likewise (uiLocal)
-	settingsTab    string
-	settingsAnchor string
+	pal          paletteState
+	ps           psState        // project search, ux18_search.go
+	th           thState        // theme picker, ux19_theme.go
+	f6           f6State        // F6 between the window's parts, ux19_focus.go
+	menus        menusState     // menus_more.go, menus_sys.go
+	settingsTree map[string]any // the decoded settings, for the palette's toggles
+	launchTree   map[string]any // the settings row read before the backend answered; all there is client-only (gd1_client_settings.go)
+	launchTC     map[string]any // themeConfig read before the backend answered (gd1_launch_theme.go)
+	launchUI     map[string]any // ui, likewise (uiLocal)
+	// The window material last applied (glass.go), and the desktop's
+	// Reduce Transparency as the last frame read it (glassSystemRT is the
+	// value read before the first frame, for launch options).
+	glassApplied            WindowAppearance
+	glassSyncInit           bool
+	glassReduceTransparency bool
+	glassSystemRT           bool
+	glassSystemKnown        bool
+	settingsTab             string
+	settingsAnchor          string
 
 	as *asService // Appshots (as_service.go)
 

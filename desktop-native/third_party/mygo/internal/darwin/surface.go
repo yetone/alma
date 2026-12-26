@@ -237,9 +237,12 @@ func (s *surface) Native() platform.SurfaceNative {
 	return platform.SurfaceNative{View: uintptr(s.view), Layer: uintptr(send(s.view, "layer"))}
 }
 
-// ShowsMaterial reports whether the window has a material, whose effect
-// view, behind the surface, shows where its frames are transparent.
-func (s *surface) ShowsMaterial() bool { return s.w.effect != 0 || s.w.popover != 0 }
+// ShowsMaterial reports whether the window has something behind the
+// surface: an effect view, a popover, a background blur or a transparent
+// window, which shows where its frames are transparent.
+func (s *surface) ShowsMaterial() bool {
+	return s.w.effect != 0 || s.w.popover != 0 || s.w.blurRadius > 0 || s.w.opts.Transparent
+}
 
 func (s *surface) scale() float64 {
 	if f := msgFloat(s.w.win, sel("backingScaleFactor")); f > 0 {

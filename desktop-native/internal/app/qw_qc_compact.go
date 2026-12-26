@@ -83,7 +83,7 @@ func (a *App) qwQcFloater(c *ui.Context, p *theme.Palette, ts *threadState) {
 		if hovered {
 			fg = p.Foreground
 		}
-		frost(b, true, 16, tint)
+		frost(b, p, true, 16, tint)
 		b.Border(1, border).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
 		sc := float32(1)
 		if hovered {

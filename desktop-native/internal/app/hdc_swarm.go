@@ -633,7 +633,7 @@ func (a *App) hdcSwarmPanel(c *ui.Context, p *theme.Palette, ps *hdcPaneSt) {
 		}
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-			dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3))
+			dnFrostFade(back, p, v, 3, ui.RGBA(0, 0, 0, 0.3))
 			if st.open && back.Clicked() {
 				close()
 			}

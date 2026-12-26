@@ -43,8 +43,13 @@ const (
 )
 
 // WindowBackground is the main window's background before its view paints:
-// the theme setting's, or the system appearance's.
+// the theme setting's, or the system appearance's. A translucent window
+// material (glass.go: ui.windowMaterial, ui.windowOpacity, …) starts
+// clear instead, so the window opens with its blur and no opaque flash.
 func (a *App) WindowBackground() string {
+	if a.effectiveWindowMaterial(a.windowAppearance().Material) != WindowMaterialSolid {
+		return "#00000000"
+	}
 	darkDef := gd1BgDark
 	if a.themeSetting == themeSoftDark {
 		darkDef = gd1BgSoftDark

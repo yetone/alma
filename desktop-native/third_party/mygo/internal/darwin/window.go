@@ -68,6 +68,8 @@ type window struct {
 	// NSVisualEffectView, or an NSGlassEffectView when glass is.
 	effect id
 	glass  bool
+	// blurRadius is the background blur (SetBackgroundBlur), in points.
+	blurRadius int
 	// provisionalURL is the URL of the navigation started last, which a
 	// load failed before it committed is of when its error doesn't tell.
 	provisionalURL string
@@ -425,6 +427,9 @@ func (w *window) fillWindow(content NSRect) {
 		send(w.win, "makeFirstResponder:", uintptr(w.surface.view))
 	}
 	send(w.win, "setContentView:", uintptr(w.view))
+	if o.BackgroundBlur > 0 {
+		w.SetBackgroundBlur(o.BackgroundBlur)
+	}
 	if o.Vibrancy != "" {
 		w.SetVibrancy(o.Vibrancy)
 	}
@@ -553,7 +558,7 @@ func (w *window) createWebView(content NSRect) {
 	send(w.web, "setNavigationDelegate:", uintptr(w.delegate))
 	send(w.web, "setUIDelegate:", uintptr(w.delegate))
 	send(w.web, "setAutoresizingMask:", nsViewWidthHeightSizable)
-	if o.Transparent || o.BackgroundColor != nil || o.Vibrancy != "" {
+	if o.Transparent || o.BackgroundColor != nil || o.Vibrancy != "" || o.BackgroundBlur > 0 {
 		// Let the window color show until the page paints.
 		send(w.web, "setValue:forKey:", uintptr(nsBool(false)), uintptr(nsString("drawsBackground")))
 		if o.BackgroundColor != nil && respondsTo(w.web, "setUnderPageBackgroundColor:") {
@@ -1183,6 +1188,12 @@ func (w *window) IsFullScreen() bool { return w.hasStyle(styleFullScreen) }
 func (w *window) Center()            { send(w.win, "center") }
 
 func (w *window) SetBackgroundColor(c platform.Color) {
+	if (w.blurRadius > 0 || w.effect != 0) && w.popover == 0 {
+		// Keep the translucent backing the blur or material needs; remember
+		// the color for when the window returns to solid.
+		w.opts.BackgroundColor = &c
+		return
+	}
 	withPool(func() {
 		switch {
 		case w.host != nil:
@@ -1300,6 +1311,7 @@ func (w *window) SetVibrancy(material string) {
 				log.Printf("mygo: unknown vibrancy %q", material)
 			}
 			w.removeEffect()
+			w.applyBlurBacking()
 			return
 		}
 		if w.effect != 0 && w.glass != glass {
@@ -1328,6 +1340,7 @@ func (w *window) SetVibrancy(material string) {
 		} else {
 			send(w.effect, "setMaterial:", m)
 		}
+		w.applyBlurBacking()
 	})
 }
 

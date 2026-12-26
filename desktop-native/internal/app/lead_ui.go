@@ -298,7 +298,7 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 		c.Invalidate()
 	}
 	box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
-	if p == paletteLightCanvas || vbMica {
+	if p == paletteLightCanvas || vbMica(c) {
 		box.Background(p.Background)
 	}
 	box.Children(func() {

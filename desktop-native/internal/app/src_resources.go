@@ -587,7 +587,7 @@ func (a *App) srcResourcesPopover(c *ui.Context, p *theme.Palette, anchor ui.Ele
 		// p-1.5 shadow-lg backdrop-blur
 		panel.Width(234).Radius(radiusXl).Border(1, p.Border).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
-		frost(panel, !st.pres.leaving && !st.pres.entering, 8, p.Popover.Alpha(.95))
+		frost(panel, p, !st.pres.leaving && !st.pres.entering, 8, p.Popover.Alpha(.95))
 		panel.Children(func() {
 			ui.Scroll(c.Key("src-res-scroll")).MaxHeight(wh * .7).FillWidth().Children(func() {
 				ui.Column(c).FillWidth().Padding(4.875).Children(func() {
@@ -864,7 +864,7 @@ func (a *App) srcRowMenu(c *ui.Context, p *theme.Palette, key string, row ui.Ele
 		st.menuPres.radix(panel, open, slide, 0, 1, 0)
 		panel.Width(182).Radius(8.125).Border(1, p.Border).Padding(3.25).
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
-		frost(panel, !st.menuPres.leaving && !st.menuPres.entering, 8, p.Popover.Alpha(.95))
+		frost(panel, p, !st.menuPres.leaving && !st.menuPres.entering, 8, p.Popover.Alpha(.95))
 		panel.Children(func() {
 			ui.Column(c).FillWidth().Gap(1.625).Children(items)
 		})

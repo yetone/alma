@@ -19,6 +19,12 @@ type piece struct {
 	spans []ui.Span
 	// obj tells a link shown as an object (Options.LinkObject).
 	obj bool
+	// code tells a code span that Options.CodeLink, CommitLink or CopyCode
+	// made its own piece.
+	code     bool
+	codeText string
+	codeAt   int
+	commit   bool
 	// repl, when set, is the Options.Replace that builds the piece.
 	repl *Replacement
 	// cur tells the run of find's current match, built as an element of
@@ -117,6 +123,14 @@ type spanBuilder struct {
 	object func(dest, text string, size float32) (InlineObject, bool)
 	// codeLink is Options.CodeLink.
 	codeLink func(code string) (dest, title string)
+	// commitLink is Options.CommitLink.
+	commitLink func(code string) string
+	// codePrefix is Options.CodePrefix.
+	codePrefix func(code, dest string, size float32) (InlineObject, bool)
+	// badge is Options.Badge.
+	badge func(tag, note string, size float32) (ui.Span, bool)
+	// copyCode is Options.CopyCode.
+	copyCode bool
 	// image is Options.InlineImage.
 	image func(dest, alt string, size float32) (InlineObject, bool)
 	// emoji is Options.InlineEmoji (alma patch).
@@ -143,6 +157,12 @@ func (sb *spanBuilder) piece(link int) *piece {
 		sb.p.pieces = append(sb.p.pieces, piece{link: link})
 		sb.cur = &sb.p.pieces[len(sb.p.pieces)-1]
 	}
+	return sb.cur
+}
+
+func (sb *spanBuilder) codePiece(text string, at int) *piece {
+	sb.p.pieces = append(sb.p.pieces, piece{link: -1, code: true, codeText: text, codeAt: at})
+	sb.cur = &sb.p.pieces[len(sb.p.pieces)-1]
 	return sb.cur
 }
 
@@ -203,6 +223,45 @@ func (sb *spanBuilder) addText(text string, src, end int, exact bool, s spanStyl
 	if text == "" {
 		return
 	}
+	if sb.badge != nil && !s.code && !s.inLink {
+		for text != "" {
+			a, z, tag, note, ns, ne, ok := findInferenceBadge(text)
+			if !ok {
+				break
+			}
+			sb.addTextPlain(text[:a], src, src+a, exact, s, link)
+			size := sb.th.FontSize
+			if s.size != 0 {
+				size = s.size
+			}
+			sp, styled := sb.badge(tag, note, size)
+			if !styled {
+				sb.addTextPlain(text[a:z], src+a, src+z, exact, s, link)
+			} else {
+				sb.addStyledSpan(sp, src+a, src+z, false, link)
+				if note != "" {
+					alpha := float32(1)
+					if sb.fade != nil {
+						alpha = sb.fade(src + ns)
+					}
+					sb.addSpan(" "+note, src+ns, src+ne, false, s, link, alpha)
+				}
+			}
+			text, src = text[z:], src+z
+			end = src + len(text)
+		}
+		if text == "" {
+			return
+		}
+	}
+	sb.addTextPlain(text, src, end, exact, s, link)
+}
+
+// addTextPlain is addText without inline badges.
+func (sb *spanBuilder) addTextPlain(text string, src, end int, exact bool, s spanStyle, link int) {
+	if text == "" {
+		return
+	}
 	if sb.fade != nil && exact {
 		// Text revealed at different times fades in on its own: cut it
 		// where its opacity changes.
@@ -228,6 +287,66 @@ func (sb *spanBuilder) addText(text string, src, end int, exact bool, s spanStyl
 		a = sb.fade(src)
 	}
 	sb.addSpan(text, src, end, exact, s, link, a)
+}
+
+// findInferenceBadge finds the first [INFERENCE] or [INFERENCE: note] in
+// text, returning the match's rune bytes, the tag, the note and the note's
+// source bytes within text.
+func findInferenceBadge(text string) (start, end int, tag, note string, noteStart, noteEnd int, ok bool) {
+	const needle = "[INFERENCE"
+	for at := 0; at+len(needle) <= len(text); at++ {
+		if !strings.EqualFold(text[at:at+len(needle)], needle) {
+			continue
+		}
+		after := at + len(needle)
+		if after < len(text) && text[after] == ']' {
+			return at, after + 1, "INFERENCE", "", after, after, true
+		}
+		if after < len(text) && text[after] == ':' &&
+			(after+1 == len(text) || text[after+1] == ' ' || text[after+1] == '\t' || text[after+1] == '\n') {
+			close := strings.IndexByte(text[after+1:], ']')
+			if close < 0 {
+				noteStart, noteEnd = after+1, len(text)
+				note = strings.TrimSpace(text[noteStart:noteEnd])
+				return at, len(text), "INFERENCE", note, noteStart, noteEnd, true
+			}
+			close += after + 1
+			noteStart, noteEnd = after+1, close
+			note = strings.TrimSpace(text[noteStart:noteEnd])
+			return at, close + 1, "INFERENCE", note, noteStart, noteEnd, true
+		}
+	}
+	return 0, 0, "", "", 0, 0, false
+}
+
+// addStyledSpan adds a pre-styled inline span, as an Options.Badge.
+func (sb *spanBuilder) addStyledSpan(sp ui.Span, src, end int, exact bool, link int) {
+	if sp.Text == "" {
+		return
+	}
+	if sp.Font == "" {
+		sp.Font = sb.th.Font
+	}
+	if sp.Size == 0 {
+		sp.Size = sb.th.FontSize
+	}
+	alpha := float32(1)
+	if sb.fade != nil {
+		alpha = sb.fade(src)
+	}
+	if alpha < 1 {
+		alpha = max(alpha, 0.02)
+		if sp.Color.A == 0 {
+			sp.Color = sb.th.Text
+		}
+		sp.Color = sp.Color.Alpha(alpha)
+		sp.Background = sp.Background.Alpha(alpha)
+		sb.p.fading = true
+	}
+	pc := sb.piece(link)
+	pc.spans = append(pc.spans, sp)
+	sb.p.marks = append(sb.p.marks, runMark{rune: sb.p.runes, src: src, end: end, exact: exact})
+	sb.p.runes += utf8.RuneCountInString(sp.Text)
 }
 
 // addAligned adds text that comes from the source's [src, end) written
@@ -395,21 +514,64 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 				a++
 			}
 			cl := link
+			dest := ""
+			commit := false
+			if link >= 0 && sb.linkIndex >= 0 && sb.linkIndex < len(sb.in) {
+				dest = sb.in[sb.linkIndex].Dest
+				if dest == "" {
+					dest = " "
+				}
+			}
 			if link == -1 && sb.codeLink != nil {
-				if dest, _ := sb.codeLink(n.Text); dest != "" {
-					if sb.object != nil && sb.objectFor(dest, n.Text, n.Start, n.End, sb.htmlStyle(s), k) {
+				if d, _ := sb.codeLink(n.Text); d != "" {
+					if sb.object != nil && sb.objectFor(d, n.Text, n.Start, n.End, sb.htmlStyle(s), k) {
 						continue
 					}
+					dest = d
 					cs.inLink, cs.codeLink, cl = true, true, k
+				}
+			}
+			if link == -1 && cl == -1 && sb.commitLink != nil {
+				if d := sb.commitLink(n.Text); d != "" {
+					if sb.object != nil && sb.objectFor(d, n.Text, n.Start, n.End, sb.htmlStyle(s), k) {
+						continue
+					}
+					dest = d
+					cs.inLink, cs.codeLink, cl, commit = true, true, k, true
+				}
+			}
+			copyable := link == -1 && cl == -1 && sb.copyCode
+			switch {
+			case copyable:
+				sb.codePiece(n.Text, n.Start)
+			case cl != -1 && (cs.codeLink || commit):
+				pc := sb.piece(cl)
+				pc.code, pc.codeText, pc.codeAt, pc.commit = true, n.Text, n.Start, commit
+			default:
+				pc := sb.piece(cl)
+				if link >= 0 && !pc.code {
+					pc.code, pc.codeText, pc.codeAt = true, n.Text, n.Start
 				}
 			}
 			pad := cl == -1 && sb.th.CodePadding[0] > 0
 			if pad {
 				sb.codePad(n.Start, cs)
 			}
+			if sb.codePrefix != nil {
+				size := sb.th.em(sb.th.CodeSize)
+				if cs.size != 0 {
+					size = cs.size * sb.th.CodeSize
+				}
+				if o, ok := sb.codePrefix(n.Text, dest, size); ok && o.Width > 0 {
+					sb.codeObject(o, n.Start, size, cl)
+				}
+			}
 			sb.add(n.Text, a, min(a+len(n.Text), z), z-a == len(n.Text), cs, cl)
 			if pad {
 				sb.codePad(n.End, cs)
+			}
+			if copyable {
+				sb.cur = nil
 			}
 		case parser.Emphasis:
 			cs := s
@@ -514,6 +676,17 @@ func (sb *spanBuilder) codePad(src int, s spanStyle) {
 	pc := sb.piece(-1)
 	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: size * th.CodePadding[0], ObjectHeight: 1,
 		Background: bg, Radius: th.CodeRadius, BackgroundPadding: max(size*th.CodePadding[1], 0.01)})
+	p.marks = append(p.marks, runMark{rune: p.runes, src: src, end: src})
+	p.runes++
+}
+
+// codeObject adds the object Options.CodePrefix makes before a code
+// span: a swatch or glyph of no source, which copies as nothing.
+func (sb *spanBuilder) codeObject(o InlineObject, src int, size float32, link int) {
+	p := sb.p
+	p.objects = append(p.objects, mathObject{rune: p.runes, src: src, end: src, draw: o.Draw})
+	pc := sb.piece(link)
+	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)})
 	p.marks = append(p.marks, runMark{rune: p.runes, src: src, end: src})
 	p.runes++
 }

@@ -8,10 +8,11 @@ package app
 // buttons hand the pattern to the Live Coding window.
 
 import (
-	"hash/fnv"
 	"math"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -39,44 +40,42 @@ type msgMdBlock struct {
 	mer     *merDiagram
 	merCode string
 	merAt   time.Time
-	used    uint64
 }
 
 const msgMdBlocksMax = 256
 
 var (
+	// msgMdBlocks mirrors the LRU for callers that iterate every block
+	// (e2e shots); mdBlockState keeps both in step.
 	msgMdBlocks    = map[string]*msgMdBlock{}
-	msgMdBlocksSeq uint64
+	msgMdBlocksLRU = newSourceLRU[string, *msgMdBlock](msgMdBlocksMax, func(k string, s *msgMdBlock) {
+		delete(msgMdBlocks, k)
+		delete(azIgs, s)
+		delete(msSvgStates, s)
+	})
 )
 
 // mdBlockState is the state of the block of language lang with code.
 func mdBlockState(lang, code string) *msgMdBlock {
-	h := fnv.New64a()
-	h.Write([]byte(code))
-	k := lang + ":" + strconv.FormatUint(h.Sum64(), 36)
-	msgMdBlocksSeq++
-	s := msgMdBlocks[k]
-	if s == nil {
-		for len(msgMdBlocks) >= msgMdBlocksMax {
-			var oldestKey string
-			var oldestUsed uint64
-			first := true
-			for ek, ev := range msgMdBlocks {
-				if first || ev.used < oldestUsed {
-					oldestKey, oldestUsed, first = ek, ev.used, false
-				}
-			}
-			if ev := msgMdBlocks[oldestKey]; ev != nil {
-				delete(azIgs, ev)
-			}
-			delete(msgMdBlocks, oldestKey)
-		}
-		s = &msgMdBlock{zoom: 1, used: msgMdBlocksSeq}
-		msgMdBlocks[k] = s
-	} else {
-		s.used = msgMdBlocksSeq
+	k := mdBlockKey(lang, code)
+	if s, ok := msgMdBlocksLRU.get(k); ok {
+		return s
 	}
+	s := &msgMdBlock{zoom: 1}
+	msgMdBlocksLRU.put(k, s)
+	msgMdBlocks[k] = s
 	return s
+}
+
+// mdBlockKey hashes code with FNV-1a inline: no hasher allocation per
+// frame.
+func mdBlockKey(lang, code string) string {
+	h := uint64(14695981039346656037)
+	for i := range len(code) {
+		h ^= uint64(code[i])
+		h *= 1099511628211
+	}
+	return lang + ":" + strconv.FormatUint(h, 36)
 }
 
 // mdHeaderBtn is the infographic header's buttons: px-2 py-1 rounded,
@@ -121,6 +120,47 @@ type igItem struct {
 type igDoc struct {
 	template, title, desc string
 	items                 []*igItem
+}
+
+type igParseEntry struct {
+	doc *igDoc
+	err string
+}
+
+var igParseCache = struct {
+	mu sync.Mutex
+	c  *sourceLRU[string, igParseEntry]
+}{c: newSourceLRU[string, igParseEntry](256, nil)}
+
+// igParseLast is the last parsed source, read without locking so a
+// block's unchanged frame compares one string and returns.
+type igParseHit struct {
+	src string
+	doc *igDoc
+	err string
+}
+
+var igParseLast atomic.Pointer[igParseHit]
+
+// igParseCached is igParse with a bounded cache, so streaming and
+// scrolling frames do not re-parse unchanged infographic source.
+func igParseCached(src string) (*igDoc, string) {
+	if h := igParseLast.Load(); h != nil && h.src == src {
+		return h.doc, h.err
+	}
+	igParseCache.mu.Lock()
+	if e, ok := igParseCache.c.get(src); ok {
+		igParseCache.mu.Unlock()
+		igParseLast.Store(&igParseHit{src: src, doc: e.doc, err: e.err})
+		return e.doc, e.err
+	}
+	igParseCache.mu.Unlock()
+	doc, err := igParse(src)
+	igParseCache.mu.Lock()
+	igParseCache.c.put(src, igParseEntry{doc: doc, err: err})
+	igParseCache.mu.Unlock()
+	igParseLast.Store(&igParseHit{src: src, doc: doc, err: err})
+	return doc, err
 }
 
 // igParse reads @antv/infographic's DSL: "infographic <template>", then
@@ -230,7 +270,7 @@ func (a *App) msgInfographicBlock(dark bool) func(c *ui.Context, b *markdown.Cod
 		}
 		code := b.Code()
 		st := mdBlockState("infographic", code)
-		doc, perr := igParse(code)
+		doc, perr := igParseCached(code)
 		bg := p.Popover
 		if dark {
 			bg = p.Background

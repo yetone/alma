@@ -178,7 +178,7 @@ func (a *App) uiSLabelDialog(c *ui.Context, p *theme.Palette, st *uiSPage) {
 	ui.Overlay(c, func() {
 		back := ui.Box(c.Key("label-dialog-back")).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true)
 		v = l.pres.progress(back, open, dialogDuration, cssEaseOut)
-		dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
+		dnFrostFade(back, p, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
 	})
 	ui.Overlay(c, func() {
 		root := ui.Column(c.Key("label-dialog")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal().

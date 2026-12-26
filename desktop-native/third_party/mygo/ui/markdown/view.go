@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/internal/l10n"
@@ -97,6 +98,19 @@ type Options struct {
 	// is asked as often as InlineMath, and its answer kept while the
 	// paragraph is unchanged.
 	CodeLink func(code string) (dest, title string)
+	// CommitLink, when set, may make a code span a commit chip: a link
+	// whose click copies the hash. It returns the link's destination, or
+	// "" for code that is no commit.
+	CommitLink func(code string) string
+	// CodePrefix, when set, may draw an inline object before a code span
+	// outside a link, as a hex swatch or a file or commit glyph. It copies
+	// as nothing.
+	CodePrefix func(code, dest string, size float32) (InlineObject, bool)
+	// Badge, when set, may style [INFERENCE] / [INFERENCE: note] in prose
+	// and table cells whose whole text is high, medium or low.
+	Badge func(tag, note string, size float32) (ui.Span, bool)
+	// CopyCode makes a plain click on non-link inline code copy its text.
+	CopyCode bool
 	// InlineImage, when set, may make an object to show in place of the
 	// description of an image within text (not a paragraph of images
 	// alone), within text of size DIPs: it copies as its source. When it
@@ -246,6 +260,14 @@ type viewState struct {
 	tables map[int]*tableState
 	// details are the <details> open, by their first block's offset.
 	details map[int]bool
+	// dirTabs and dirTree keep directive choices across frames, by their
+	// first block's offset.
+	dirTabs map[int]int
+	dirTree map[int]bool
+	// linkCommit tells the link being built is a commit chip.
+	linkCommit bool
+	// codeCopied notes when each copyable code span was last clicked.
+	codeCopied map[int]time.Time
 	// scrollTo is a block to scroll into view, -1 for none.
 	scrollTo      int
 	anchor        string
@@ -447,6 +469,9 @@ func (st *viewState) forget() {
 	clear(st.paras)
 	clear(st.codes)
 	clear(st.tables)
+	clear(st.dirTabs)
+	clear(st.dirTree)
+	clear(st.codeCopied)
 }
 
 func (st *viewState) note(id uint64, block, line int) {
@@ -480,6 +505,10 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 			continue
 		}
 		last := -1
+		dirRunEnd := -1
+		if b.Kind == parser.Directive && (b.Directive == "tab" || b.Directive == "column" || b.Directive == "card") {
+			dirRunEnd = st.directiveRunEnd(j, to)
+		}
 		if b.Kind == parser.HTMLBlock && st.o.HTML == nil && detailsStart(d.Lines(j)) {
 			last = st.detailsEnd(j, to)
 		}
@@ -528,7 +557,10 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 		}
 		var el ui.Element
 		build := func() {
-			if last >= 0 {
+			if dirRunEnd >= 0 {
+				el = st.directiveGroupBlock(c, j, dirRunEnd, base)
+				st.fadeIn(el, b)
+			} else if last >= 0 {
 				el = st.detailsBlock(c, j, last, to, base)
 			} else {
 				st.html = hb
@@ -589,6 +621,9 @@ func (st *viewState) blockRange(c *ui.Context, from, to int, top0 bool, tight bo
 		first = false
 		if last >= 0 {
 			j = last
+		}
+		if dirRunEnd >= 0 {
+			j = dirRunEnd
 		}
 	}
 	if lz != nil {
@@ -705,6 +740,8 @@ func (st *viewState) defaultBlock(c *ui.Context, i int, tight bool, base spanSty
 		q := ui.Column(c).BorderStartWidth(th.QuoteBarWidth).BorderColor(th.QuoteBar).PaddingStart(th.em(th.QuotePadding)).TextColor(th.QuoteText)
 		ui.MarkBlock(q, false) // blockquote (alma patch)
 		return q.Children(func() { st.blocks(c, i, false, s) })
+	case parser.Directive:
+		return st.directiveBlock(c, i, base)
 	case parser.List:
 		return st.list(c, i, base)
 	case parser.Table:
@@ -753,6 +790,10 @@ func (st *viewState) para(i int, base spanStyle) *para {
 	sb.icon, sb.label = st.o.LinkIcon, st.o.LinkLabel
 	sb.object = st.o.LinkObject
 	sb.codeLink = st.o.CodeLink
+	sb.commitLink = st.o.CommitLink
+	sb.codePrefix = st.o.CodePrefix
+	sb.badge = st.o.Badge
+	sb.copyCode = st.o.CopyCode
 	sb.image = st.o.InlineImage
 	sb.emoji = st.o.InlineEmoji
 	sb.build(&pc.p, base)
@@ -865,6 +906,8 @@ func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
 		st.o.HighlightCurrent(c, ui.RichText(c, pc.spans...))
 	case pc.repl != nil:
 		pc.repl.Build(c, pc.spans[0])
+	case pc.code && pc.link == -1:
+		st.copyableCode(c, block, pc)
 	case pc.link == -1:
 		ui.RichText(c, pc.spans...)
 	case pc.link < -1:
@@ -894,12 +937,69 @@ func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
 			// tooltip.
 			text := in.Text
 			in = codeLinkInline(st.o.CodeLink, &in)
+			if in.Dest == "" && st.o.CommitLink != nil {
+				if dest := st.o.CommitLink(text); dest != "" {
+					in.Dest, in.Auto = dest, true
+				}
+			}
 			code = in.Dest != strings.TrimSpace(text)
 		}
-		st.linkObj, st.linkCode = pc.obj, code
-		st.link(c, &in, func() { ui.RichText(c, pc.spans...) })
-		st.linkObj, st.linkCode = false, false
+		st.linkObj, st.linkCode, st.linkCommit = pc.obj, code, pc.commit
+		l := st.link(c, &in, func() { ui.RichText(c, pc.spans...) })
+		st.linkObj, st.linkCode, st.linkCommit = false, false, false
+		if pc.code && pc.codeText != "" {
+			l.Label(pc.codeText)
+		}
+		if pc.code && pc.commit {
+			if st.codeCopiedAt(pc.codeAt, c.Now()) {
+				l.Children(func() { st.copiedBadge(c, l) })
+			}
+			st.copyCodeClick(c, l, pc.codeText, pc.codeAt)
+		}
 	}
+}
+
+// copyableCode builds a non-link code span that copies its text on a
+// plain click, without taking a drag selection or a double click.
+func (st *viewState) copyableCode(c *ui.Context, block int, pc *piece) {
+	l := ui.Link(c, "", "").Cursor(ui.CursorPointer).Label(pc.codeText)
+	l.Children(func() { ui.RichText(c, pc.spans...) })
+	if st.codeCopiedAt(pc.codeAt, c.Now()) {
+		l.Children(func() { st.copiedBadge(c, l) })
+	}
+	st.copyCodeClick(c, l, pc.codeText, pc.codeAt)
+	st.note(l.ID(), block, -1)
+}
+
+func (st *viewState) copiedBadge(c *ui.Context, l ui.Element) {
+	th := &st.th
+	ui.Text(c, "Copied").FontSize(th.em(0.72)).FontWeight(500).TextColor(th.Muted).
+		Background(th.Text.Alpha(0.07)).Radius(999).Padding(th.em(0.08), th.em(0.4)).
+		Margin(0, 0, 0, th.em(0.35)).Unselectable()
+}
+
+func (st *viewState) codeCopiedAt(at int, now time.Time) bool {
+	t, ok := st.codeCopied[at]
+	return ok && now.Sub(t) < 2*time.Second
+}
+
+func (st *viewState) copyCodeClick(c *ui.Context, l ui.Element, text string, at int) {
+	if l.Clicks() != 1 || l.ClickModifiers() != 0 {
+		return
+	}
+	if _, selecting := c.TextSelecting(); selecting {
+		return
+	}
+	if sel, ok := c.TextSelection(); ok && sel.Dragging {
+		return
+	}
+	c.WriteClipboard(text)
+	if st.codeCopied == nil {
+		st.codeCopied = map[int]time.Time{}
+	}
+	st.codeCopied[at] = c.Now()
+	c.After(2 * time.Second)
+	c.Invalidate()
 }
 
 // codeLinkInline is code n as the link Options.CodeLink makes it.
@@ -912,7 +1012,7 @@ func codeLinkInline(f func(string) (string, string), n *parser.Inline) parser.In
 }
 
 // link builds a link to in.Dest whose text children builds.
-func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) {
+func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) ui.Element {
 	dest := in.Dest
 	var l ui.Element
 	switch {
@@ -920,7 +1020,7 @@ func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) {
 		l = ui.Link(c, "", "")
 	case st.o.OnLink != nil || st.o.OnLinkClick != nil:
 		l = ui.Link(c, "", "")
-		if l.Clicked() {
+		if l.Clicked() && !st.linkCommit {
 			switch {
 			case st.o.OnLinkClick != nil && st.o.OnLinkClick(dest, l.ClickModifiers()):
 			case st.o.OnLink != nil:
@@ -955,6 +1055,7 @@ func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) {
 	if st.o.LinkElement != nil && !in.Pending {
 		st.o.LinkElement(dest, l)
 	}
+	return l
 }
 
 // linkAllowed reports whether a link's destination opens without

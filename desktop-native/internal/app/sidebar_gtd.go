@@ -415,7 +415,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		Clip()
 	sbCardShadow(card, p)
 	w3Card(card) // w3_retro.go: the flush Explorer pane
-	sbFlat(card, p, a.sb.width)
+	sbFlat(c, card, p, a.sb.width)
 	if op < 1 {
 		card.Opacity(op)
 	}

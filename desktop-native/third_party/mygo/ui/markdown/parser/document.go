@@ -49,12 +49,15 @@ const (
 	// ~~this~~: a single tilde stays a tilde, so "as ~/a, then (~/b)"
 	// reads as typed. It needs ExtStrikethrough.
 	ExtDoubleTildeStrike
+	// ExtDirectives are :::name directives: containers of Markdown closed
+	// by a line of three or more colons.
+	ExtDirectives
 
 	// GFM is GitHub Flavored Markdown.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks
 	// Default is GitHub Flavored Markdown with footnotes and math, as
 	// language models write it.
-	Default = GFM | ExtFootnotes | ExtMath | ExtAlerts
+	Default = GFM | ExtFootnotes | ExtMath | ExtAlerts | ExtDirectives
 )
 
 // Kind is what a block is.
@@ -90,9 +93,12 @@ const (
 	FootnoteDefinition
 	// MathBlock is display math, whose lines are its TeX.
 	MathBlock
+	// Directive is a :::name container of blocks, closed by a line of
+	// three or more colons.
+	Directive
 )
 
-var kindNames = [...]string{"root", "paragraph", "heading", "thematic break", "code block", "HTML block", "quote", "list", "item", "table", "table row", "table cell", "footnote definition", "math block"}
+var kindNames = [...]string{"root", "paragraph", "heading", "thematic break", "code block", "HTML block", "quote", "list", "item", "table", "table row", "table cell", "footnote definition", "math block", "directive"}
 
 func (k Kind) String() string {
 	if int(k) < len(kindNames) {
@@ -157,6 +163,12 @@ type Block struct {
 	// Alert is a block quote's GitHub alert, lower case (note, tip,
 	// important, warning or caution), or "".
 	Alert string
+	// Directive is a directive's canonical lower-case name, as note, tabs
+	// or steps, or "".
+	Directive string
+	// Title is a directive's title, without the outer brackets of
+	// :::tip[Title], or "".
+	Title string
 
 	// info is a fenced code block's info string or a footnote's label.
 	info string

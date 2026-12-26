@@ -873,6 +873,7 @@ func (w *window) Opacity() float64          { return gtkWidgetGetOpacity(w.win) 
 func (w *window) SetIgnoreMouseEvents(bool) {}
 func (w *window) SetContentProtection(bool) {}
 func (w *window) SetVibrancy(string)        {}
+func (w *window) SetBackgroundBlur(int)     {}
 func (w *window) SetActiveAppearance(bool)  {}
 
 // SetWindowButtonsTheme does nothing: GTK's title buttons follow the

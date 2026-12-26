@@ -165,6 +165,7 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		ufg = w3UserFg(p) // the retro bubble is a light field
 	}
 	derive(&m.user, textBody, 1.55, ufg)
+	m.user.CopyCode = false
 	m.user.Block, m.user.Code = nil, nil
 	// What a person typed is escaped line for line, and Default's math
 	// reads the escaped \( … \) as TeX: no math in a user's text.
@@ -1307,7 +1308,7 @@ func (a *App) hdcCode(c *ui.Context, p *theme.Palette, code, lang string) {
 
 // hdcDiff is EditToolDiff: the change as numbered lines, red out, green in.
 func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
-	lines := msgLineDiff(oldS, newS)
+	lines := hdcDiffLines(oldS, newS)
 	red, green := ui.Hex("#b17d78").Alpha(.15), ui.Hex("#87ae8d").Alpha(.15)
 	ui.Column(c).FillWidth().Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
 		if path != "" {
@@ -1326,7 +1327,7 @@ func hdcDiff(c *ui.Context, p *theme.Palette, oldS, newS, path string) {
 						bg, mark, fg = green, "+", msgGreen(p)
 					}
 					ui.Row(c).Height(18).Background(bg).Children(func() {
-						ui.Text(c, strconv.Itoa(num)+" "+mark).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(fg).
+						ui.Text(c, strconv.Itoa(int(num))+" "+mark).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(fg).
 							Width(45.5).TextAlign(ui.End).PaddingEnd(6.5).Shrink(0).Unselectable()
 						ui.Text(c, l.text).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(p.Foreground).NoWrap().Selectable()
 					})
