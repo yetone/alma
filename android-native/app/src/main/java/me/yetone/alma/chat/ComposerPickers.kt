@@ -59,21 +59,40 @@ import java.text.NumberFormat
 sealed class ComposerTrigger {
     abstract val start: Int
 
-    /** `/query` at the end of the text (no whitespace inside). */
+    /** `/query` up to the caret (no whitespace inside). */
     data class Slash(val query: String, override val start: Int) : ComposerTrigger()
 
     /**
-     * `@query` at the end of the text; single spaces are allowed so a
+     * `@query` up to the caret; single spaces are allowed so a
      * two-word title can be typed, a double space or a newline ends it.
      */
     data class At(val query: String, override val start: Int) : ComposerTrigger()
 
+    /** [text] without the run: what is before it, and what follows it. A
+     *  blank filled in with a mention has the rest of its prompt after it. */
+    fun around(text: String): Pair<String, String> {
+        val count = when (this) {
+            is Slash -> query.length + 1
+            is At -> query.length + 1
+        }
+        val from = minOf(start, text.length)
+        return text.substring(0, from) to text.substring(minOf(from + count, text.length))
+    }
+
     companion object {
+        /** Puts what followed the run back after a pick, a space between them
+         *  unless one is there. The desktop's rule (cmpSlashJoinTail). */
+        fun join(head: String, tail: String): String = when {
+            head.isEmpty() || tail.isEmpty() -> head + tail
+            head.last() == ' ' && tail.first().isWhitespace() -> head.dropLast(1) + tail
+            head.last().isWhitespace() || tail.first().isWhitespace() -> head + tail
+            else -> "$head $tail"
+        }
+
         private fun isNewline(c: Char) = c == '\n' || c == '\r' || c == ' ' || c == ' ' || c == '\u0085' || c == '\u000B' || c == '\u000C'
 
         /**
-         * The trigger the caret sits in, if any. The caret is taken to be at
-         * the end of the text: the common case is typing at the end.
+         * The trigger the caret sits in, if any: `text` is what is before it.
          */
         fun detect(text: String): ComposerTrigger? {
             val last = text.lastOrNull() ?: return null
@@ -211,7 +230,7 @@ internal val PICKER_RESERVE = 190.dp
 internal val PICKER_MIN = 88.dp
 
 @Composable
-private fun PickerSectionHeader(title: String, detail: String? = null) {
+internal fun PickerSectionHeader(title: String, detail: String? = null) {
     Row(
         Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -230,7 +249,7 @@ private fun PickerSectionHeader(title: String, detail: String? = null) {
 }
 
 @Composable
-private fun PickerRow(symbol: String, title: String, subtitle: String? = null, selected: Boolean = false, action: () -> Unit) {
+internal fun PickerRow(symbol: String, title: String, subtitle: String? = null, selected: Boolean = false, action: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().pressableRow { action() }.padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -283,19 +302,9 @@ fun SlashMenu(
     onNew: () -> Unit,
 ) {
     val q = query.lowercase()
-    // 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the
-    // desktop's ranking, so "desi" puts `design` above a skill that merely
-    // mentions designing.
-    fun score(name: String, body: String): Int {
-        if (q.isEmpty()) return 0
-        val n = name.lowercase()
-        if (n.startsWith(q)) return 0
-        if (n.contains(q)) return 1
-        if (body.lowercase().contains(q)) return 2
-        return 3
-    }
+    fun score(name: String, body: String): Int = slashScore(q, name, body)
     val matchedSkills = (skills ?: emptyList()).map { it to score(it.name, it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
-    val matchedPrompts = (prompts ?: emptyList()).map { it to score(it.name, it.content) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
+    val matchedPrompts = PromptInfo.matching(query, prompts ?: emptyList())
     val matchedPlugins = (plugins ?: emptyList()).map { it to score(it.id, it.title + "\n" + it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val showCompact = canCompact && "compact".startsWith(q)
     val showNew = canNew && "new".startsWith(q)
