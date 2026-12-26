@@ -1036,6 +1036,14 @@ object ImageEditInstruction {
                             overallLabel = "全体：",
                         )
                     }
+                    if (lang.startsWith("ko")) {
+                        return Strings(
+                            directive = "주석이 표시된 이 이미지를 직접 편집해 주세요(원본에 이미지 편집 기능을 사용하고, 새 이미지를 생성하지 마세요).",
+                            sourcePathLabel = "원본 이미지의 로컬 경로(편집 입력으로 사용하세요): ",
+                            visibleHeader = "🖌️ 아래 표시에 따라 이 이미지를 편집해 주세요(번호는 이미지의 영역과 일치해요):",
+                            overallLabel = "전체: ",
+                        )
+                    }
                     return Strings(
                         directive = "Please edit this annotated image directly (use image editing on the original — do NOT generate a new image).",
                         sourcePathLabel = "Local path of the source image (use it as the edit input): ",
@@ -1056,6 +1064,7 @@ object ImageEditInstruction {
         val header = when {
             lang.startsWith("zh") -> "图上的标注（序号对应图中区域）："
             lang.startsWith("ja") -> "画像の注釈（番号は画像上の領域に対応）："
+            lang.startsWith("ko") -> "이미지의 표시(번호는 영역과 일치해요):"
             else -> "Marks on the image (numbers match the regions):"
         }
         val lines = marks.map { m -> "${if (m.index in 1..20) circled[m.index - 1].toString() else "${m.index}."} ${m.label}" }

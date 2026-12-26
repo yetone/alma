@@ -431,22 +431,23 @@ private fun Skeleton() {
     }
 }
 
-/** "Mon, Nov 23" / "11月23日 周一". */
+/** "Mon, Nov 23" / "11月23日 周一" / "11월 23일 (월)". */
 private fun dayTitle(day: LocalDate?): String {
     day ?: return ""
-    return if (L10n.chinese) day.format(DateTimeFormatter.ofPattern("M月d日 EEE", Locale.SIMPLIFIED_CHINESE))
-    else day.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
+    return day.format(when (L10n.lang) {
+        "zh" -> DateTimeFormatter.ofPattern("M月d日 EEE", Locale.SIMPLIFIED_CHINESE)
+        "ko" -> DateTimeFormatter.ofPattern("M월 d일 (EEE)", Locale.KOREA)
+        else -> DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
+    })
 }
 
 /** The date the page is about ("Thu, Nov 26"; under Earlier, its week "Nov 17 – 23"). */
 private fun headTitle(span: TodaySpan, today: LocalDate = LocalDate.now()): String {
     val (date, days) = span.window(today)
-    if (span != TodaySpan.Earlier) {
-        return if (L10n.chinese) date.format(DateTimeFormatter.ofPattern("M月d日 EEE", Locale.SIMPLIFIED_CHINESE))
-        else date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US))
-    }
+    if (span != TodaySpan.Earlier) return dayTitle(date)
     val from = date.minusDays(days - 1L)
     val same = from.month == date.month
+    if (L10n.korean) return "${from.monthValue}월 ${from.dayOfMonth}일 – " + (if (same) "${date.dayOfMonth}일" else "${date.monthValue}월 ${date.dayOfMonth}일")
     return if (L10n.chinese) "${from.monthValue}月${from.dayOfMonth}日 – " + (if (same) "${date.dayOfMonth}日" else "${date.monthValue}月${date.dayOfMonth}日")
     else from.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)) + " – " + (if (same) "${date.dayOfMonth}" else date.format(DateTimeFormatter.ofPattern("MMM d", Locale.US)))
 }

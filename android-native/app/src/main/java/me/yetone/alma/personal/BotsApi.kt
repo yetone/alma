@@ -592,12 +592,13 @@ suspend fun AlmaApi.updateRoomGoalTask(threadId: String, taskId: String, body: J
  * desktop's New room and iOS name it the same way. Built here rather than
  * through [L10n.tr]: "%@ & %@" is all slots, which the table skips.
  */
-fun botGroupRoomTitle(names: List<String>, chinese: Boolean = L10n.chinese): String = when (names.size) {
-    0 -> ""
-    1 -> names[0]
-    2 -> if (chinese) "${names[0]} 和 ${names[1]}" else "${names[0]} & ${names[1]}"
-    3 -> if (chinese) "${names[0]}、${names[1]} 和 ${names[2]}" else "${names[0]}, ${names[1]} & ${names[2]}"
-    else -> if (chinese) "${names[0]}、${names[1]} 和另外 ${names.size - 2} 位"
+fun botGroupRoomTitle(names: List<String>, lang: String = L10n.lang): String = when {
+    names.isEmpty() -> ""
+    names.size == 1 -> names[0]
+    lang == "ko" -> if (names.size <= 3) names.joinToString(", ") else "${names[0]}, ${names[1]} 외 ${names.size - 2}명"
+    names.size == 2 -> if (lang == "zh") "${names[0]} 和 ${names[1]}" else "${names[0]} & ${names[1]}"
+    names.size == 3 -> if (lang == "zh") "${names[0]}、${names[1]} 和 ${names[2]}" else "${names[0]}, ${names[1]} & ${names[2]}"
+    else -> if (lang == "zh") "${names[0]}、${names[1]} 和另外 ${names.size - 2} 位"
     else "${names[0]}, ${names[1]} & ${names.size - 2} more"
 }
 

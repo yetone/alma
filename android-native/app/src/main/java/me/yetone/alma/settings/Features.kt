@@ -54,11 +54,11 @@ enum class Feature(val id: String, private val title: String) {
         /** How many of the phone's own are left out. */
         fun hiddenCount(hidden: List<String>): Int = entries.count { it.id in hidden }
 
-        /** The settings row's value. In Chinese here, not in the strings:
+        /** The settings row's value. Translated here, not in the strings:
          *  a "%lld hidden" pattern would match any sentence ending so. */
-        fun summary(hidden: List<String>, chinese: Boolean = L10n.chinese): String = when (val n = hiddenCount(hidden)) {
-            0 -> if (chinese) "全部" else "All"
-            else -> if (chinese) "已隐藏 $n 个" else "$n hidden"
+        fun summary(hidden: List<String>, lang: String = L10n.lang): String = when (val n = hiddenCount(hidden)) {
+            0 -> when (lang) { "zh" -> "全部"; "ko" -> "모두"; else -> "All" }
+            else -> when (lang) { "zh" -> "已隐藏 $n 个"; "ko" -> "${n}개 숨김"; else -> "$n hidden" }
         }
     }
 }

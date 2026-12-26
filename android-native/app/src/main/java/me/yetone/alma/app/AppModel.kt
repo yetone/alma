@@ -387,7 +387,7 @@ class AppModel {
      */
     private fun notifyBody(): JsonValue {
         val snapshots = listOfNotNull(agents?.snapshot) + peerAgents.values.map { it.snapshot }
-        val lang = if (me.yetone.alma.support.L10n.chinese) "zh" else "en"
+        val lang = me.yetone.alma.support.L10n.lang.takeIf { it == "zh" || it == "ko" } ?: "en"
         return NotifySettings.prefs.body(NotifyPrefs.mirrors(snapshots), lang)
     }
 
