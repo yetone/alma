@@ -33,6 +33,12 @@ On the same network the phone connects to the computer directly and only falls b
 
 To keep everything on your own infrastructure, deploy the relay yourself (Docker or Cloudflare Workers, behind HTTPS), then in **Remote Access** choose **Use a self-hosted relay** and enter its address. Paired phones follow the computer's relay; pair again after switching.
 
+::: info Chat works, but notifications say “Not supported by this relay”
+If you can send and receive messages, pairing worked. A self-hosted relay can't send push notifications to the official Alma apps. To receive notifications in the background, switch back to the Alma relay and pair again.
+
+If you build the app yourself, configure the relay with an APNs key from the team that signed your iOS app or a Firebase service account from your Android app's project. See [Phone notifications in alma-relay](https://github.com/yetone/alma-relay#phone-notifications).
+:::
+
 ## Several computers
 
 A phone can pair with more than one computer; switch between them in the app's Settings. One pairing serves one computer at a time: if a second Alma signs in with the same pairing, it takes over and the first one stays disconnected until you choose **Use this computer** on it.
@@ -43,5 +49,5 @@ Importing a backup keeps the computer's own pairing: a computer restored from an
 
 - Read and continue every chat, with the same models and tools as the desktop
 - See every herdr agent, which ones need you, and answer them
-- Notifications when a reply finishes or an agent is waiting
+- With the Alma relay, get notified when a reply finishes or an agent is waiting
 - Remote Screen: see and control the computer's screen, on macOS, Windows or Linux

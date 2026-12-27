@@ -33,6 +33,12 @@ description: 在 iPhone 和 Android 上使用 Alma：通过远程访问和电脑
 
 想全部跑在自己的服务器上，可以自己部署中继（Docker 或 Cloudflare Workers，需要 HTTPS），然后在 **远程访问** 里选择 **使用自建中继** 并填写地址。已配对的手机会跟随电脑切换中继，切换后需要重新配对。
 
+::: info 能正常聊天，通知却显示「当前中继不支持」
+能收发消息，说明配对已成功。自建中继无法向官方 Alma App 发送推送通知。要在后台收到通知，请切回 Alma 官方中继，再重新配对。
+
+如果你自己构建 App，iOS 版需要在中继上配置签名团队的 APNs 密钥，Android 版需要配置该应用所属 Firebase 项目的服务账号。详见 [alma-relay 的手机通知配置](https://github.com/yetone/alma-relay#phone-notifications)。
+:::
+
 ## 多台电脑
 
 一台手机可以配对多台电脑，在 App 的设置里切换。同一个配对同一时间只服务一台电脑：如果另一台 Alma 用同一个配对登录，它会接管，原来那台保持断开，直到你在它上面点 **使用这台电脑**。
@@ -43,5 +49,5 @@ description: 在 iPhone 和 Android 上使用 Alma：通过远程访问和电脑
 
 - 查看并继续所有对话，模型和工具与桌面端一致
 - 查看所有 herdr 代理、哪些在等你，并直接回复
-- 回复完成或代理等待时推送通知
+- 使用 Alma 官方中继时，回复完成或代理等待时可收到推送通知
 - 远程屏幕：查看和操控电脑屏幕，macOS、Windows、Linux 都支持
