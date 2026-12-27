@@ -13,11 +13,15 @@ var rolePrefixes = map[string]string{
 	provider.RoleTool:      "Result: ",
 }
 
-func mediaKind(mimeType string) string {
+func mediaKind(part provider.Part) string {
+	// Only inline file data becomes an ACP media block.
+	if part.Type != provider.PartFile || part.Data.Type != "data" {
+		return ""
+	}
 	switch {
-	case strings.HasPrefix(mimeType, "image/"):
+	case strings.HasPrefix(part.MediaType, "image/"):
 		return "image"
-	case strings.HasPrefix(mimeType, "audio/"):
+	case strings.HasPrefix(part.MediaType, "audio/"):
 		return "audio"
 	}
 	return ""
@@ -32,31 +36,54 @@ func extractBase64Data(data string) string {
 	return strings.Split(data, ",")[1]
 }
 
-// ConvertMessagesToACP is convertAiSdkMessagesToAcp: the prompt as ACP
-// content blocks. A session that already holds the history (not fresh) gets
-// only the trailing user turn (one user message, or all consecutive trailing
-// user messages when multiple steers were folded together). ACP blocks have
-// no role, so text is prefixed with it ("System: ", "Assistant: ", "Result: "),
-// on the first block of a message only.
-func ConvertMessagesToACP(prompt provider.Prompt, isFreshSession bool) []any {
-	messages := []provider.Message(prompt)
-	if !isFreshSession {
-		var last []provider.Message
-		for i := len(prompt) - 1; i >= 0; i-- {
-			if prompt[i].Role == provider.RoleUser {
-				start := i
-				for start > 0 && prompt[start-1].Role == provider.RoleUser {
-					start--
-				}
-				last = append([]provider.Message{}, prompt[start:i+1]...)
-				break
+// lastUserTurn returns the range of the last user message and any consecutive
+// steers folded into the same turn. A reused session gets just this range.
+func lastUserTurn(prompt provider.Prompt) (start, end int) {
+	end = len(prompt)
+	for end > 0 && prompt[end-1].Role != provider.RoleUser {
+		end--
+	}
+	start = end
+	for start > 0 && prompt[start-1].Role == provider.RoleUser {
+		start--
+	}
+	return start, end
+}
+
+func hasUserImage(history provider.Prompt) bool {
+	for _, msg := range history {
+		if msg.Role != provider.RoleUser {
+			continue
+		}
+		for _, part := range msg.Content {
+			if mediaKind(part) == "image" {
+				return true
 			}
 		}
-		messages = last
+	}
+	return false
+}
+
+// ConvertMessagesToACP flattens the prompt into role-less ACP content blocks.
+// A fresh session gets the history too. When it includes user images, label
+// them and mark where the current turn starts, even if it starts with a file.
+func ConvertMessagesToACP(prompt provider.Prompt, isFreshSession bool) []any {
+	start, end := lastUserTurn(prompt)
+	// A prompt ending in an assistant or tool message has no new user turn.
+	markReplay := isFreshSession && end == len(prompt) && hasUserImage(prompt[:start])
+	if !isFreshSession {
+		prompt = prompt[start:end]
 	}
 	blocks := []any{}
-	for _, msg := range messages {
+	for i, msg := range prompt {
+		if markReplay && i == start {
+			blocks = append(blocks, jsjson.Obj("type", "text", "text", "[Current user turn]"))
+		}
 		prefix := rolePrefixes[msg.Role]
+		earlierUser := markReplay && i < start && msg.Role == provider.RoleUser
+		if earlierUser {
+			prefix = "Earlier user: "
+		}
 		if msg.Role == provider.RoleSystem {
 			// A system message's content is a string.
 			blocks = append(blocks, jsjson.Obj("type", "text", "text", prefix+msg.System+" "))
@@ -85,11 +112,10 @@ func ConvertMessagesToACP(prompt provider.Prompt, isFreshSession bool) []any {
 				blocks = append(blocks, jsjson.Obj("type", "text", "text", current+text))
 				needsPrefix = false
 			case provider.PartFile:
-				// typeof data === "string": base64 data, not a URL.
-				if part.Data.Type != "data" {
-					continue
-				}
-				if kind := mediaKind(part.MediaType); kind != "" {
+				if kind := mediaKind(part); kind != "" {
+					if earlierUser && kind == "image" {
+						blocks = append(blocks, jsjson.Obj("type", "text", "text", "[Earlier user image]"))
+					}
 					blocks = append(blocks, jsjson.Obj("type", kind, "mimeType", part.MediaType, "data", extractBase64Data(part.Data.Data)))
 				}
 			}
