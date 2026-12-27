@@ -763,7 +763,7 @@ func (s *Service) stopOwnedGeneration(info *activeGen) {
 		set(exp, "cronAttemptId", optStr(info.attemptID))
 		d.Set("expectedCronGeneration", exp)
 	}
-	s.wsSend("stop_generation", d)
+	_ = s.wsSend("stop_generation", d, nil) // best effort
 }
 
 func optStr(v string) any {

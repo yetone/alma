@@ -505,6 +505,12 @@ func (s *Service) adoptRestartedRuns() bool {
 			continue
 		}
 		changed = true
+		if truthy(get(run, "queuedAttemptId")) {
+			o.Delete("queuedAttemptId")
+			o.Set("completedAt", s.nowISO())
+			o.Set("error", "Backend restarted before WebSocket dispatch")
+			continue
+		}
 		jobID := get(run, "jobId")
 		threadID, _ := get(run, "threadId").(string)
 		runID, _ := get(run, "id").(string)

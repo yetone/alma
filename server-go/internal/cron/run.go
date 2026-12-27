@@ -119,7 +119,7 @@ func mcpServerIDs(payload any) []any {
 	return ids
 }
 
-func (s *Service) generate(threadID string, model any, text any, reasoningEffort string, mcpServers []any, gen *activeGen) {
+func (s *Service) generate(threadID string, model any, text any, reasoningEffort string, mcpServers []any, gen *activeGen) error {
 	part := jsonx.NewObject()
 	part.Set("type", "text")
 	set(part, "text", text)
@@ -142,7 +142,7 @@ func (s *Service) generate(threadID string, model any, text any, reasoningEffort
 	}
 	d.Set("source", "cron")
 	d.Set("userMessageMetadata", meta)
-	s.wsSend("generate_response", d)
+	return s.wsSend("generate_response", d, gen)
 }
 
 // createThread is databaseService.createThread + updateThread(metadata) in
@@ -236,7 +236,9 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 	gen := &activeGen{threadID: threadID, deliverThreadID: deliverThread, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, limitRetries: limitRetries, runID: runID, attemptID: randomUUID()}
 	s.active[k] = gen
 	s.runThreads[runID] = threadID
-	s.setRunThread(runID, threadID)
+	if err := s.setRunThread(gen, true); err != nil {
+		return err
+	}
 	s.observe("start", "job", job, "runId", runID, "threadId", threadID)
 
 	raw := get(payload, "agentTurn")
@@ -257,7 +259,9 @@ func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
 		text = toStr(raw) + "\n\n[System: This is a cron job. Your ENTIRE response will be sent directly to " + platform + " target " + toStr(deliverTo) +
 			". Output ONLY the final content — no meta-commentary, no \"行\", no \"我去做了\", no explanation of what you're doing. If you need to run commands, do so silently and output only the result. If there is NOTHING to report (e.g., no new version found, no updates), output EXACTLY \"(no output)\" and nothing else — do NOT explain why there is nothing to report.]"
 	}
-	s.generate(threadID, model, text, effort, mcpServerIDs(payload), gen)
+	if err := s.generate(threadID, model, text, effort, mcpServerIDs(payload), gen); err != nil {
+		return err
+	}
 	log.Printf("[CronService] Isolated job %q triggered in thread %s", toStr(get(job, "name")), threadID)
 	return nil
 }
@@ -319,8 +323,8 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	if runID == "" {
 		return nil
 	}
+	delete(s.pending, k)
 	if !s.wsOpen() {
-		delete(s.pending, k)
 		s.failRun(t, id, "Backend disconnected before dispatch", runID, "")
 		delete(s.active, k)
 		delete(s.consumed, k)
@@ -346,11 +350,14 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	now := s.nowMS()
 	gen := &activeGen{threadID: side, deliverThreadID: tid, jobID: id, startedAt: now, lastActivityAt: now, retryCount: retryCount, limitRetries: limitRetries, runID: runID, attemptID: randomUUID()}
 	s.active[k] = gen
-	delete(s.pending, k)
 	s.runThreads[runID] = side
-	s.setRunThread(runID, side)
+	if err := s.setRunThread(gen, true); err != nil {
+		return err
+	}
 	s.observe("start", "job", job, "runId", runID, "threadId", side)
-	s.generate(side, model, messageText, effort, mcpServerIDs(payload), gen)
+	if err := s.generate(side, model, messageText, effort, mcpServerIDs(payload), gen); err != nil {
+		return err
+	}
 	log.Printf("[CronService] Main session job %q running in side thread %s for %s with model %s", toStr(get(job, "name")), side, tid, toStr(model))
 	return nil
 }
@@ -413,26 +420,30 @@ func (s *Service) startRun(jobID any) string {
 	return id
 }
 
-// setRunThread names the conversation a run is written in, so its history
-// can open it.
-func (s *Service) setRunThread(runID, threadID string) {
-	if runID == "" {
-		return
-	}
+// Persist the queue boundary with the thread. A side thread alone does
+// not prove that its turn started. Clear the marker BEFORE calling Write:
+// after that even an error may mean the peer received the entire frame.
+func (s *Service) setRunThread(gen *activeGen, queued bool) error {
 	for _, r := range s.runs {
-		if get(r, "id") != runID {
+		if get(r, "id") != gen.runID || get(r, "completedAt") != nil {
 			continue
 		}
-		o, ok := jsonx.AsObject(r)
-		if !ok || get(o, "threadId") == threadID {
-			return
+		o, _ := jsonx.AsObject(r)
+		if queued {
+			o.Set("threadId", gen.threadID)
+			o.Set("queuedAttemptId", gen.attemptID)
+		} else {
+			if get(o, "queuedAttemptId") != gen.attemptID {
+				return fmt.Errorf("Cron dispatch attempt changed")
+			}
+			o.Delete("queuedAttemptId")
 		}
-		o.Set("threadId", threadID)
 		if err := s.saveRuns(); err != nil {
-			log.Printf("[CronService] Failed to persist run thread: %v", err)
+			return fmt.Errorf("Failed to persist cron dispatch: %w", err)
 		}
-		return
+		return nil
 	}
+	return fmt.Errorf("Cron run is no longer open")
 }
 
 // recordRun closes a run (the given one, else the job's newest open one,
@@ -463,6 +474,7 @@ func (s *Service) recordRun(t *task, jobID any, result any, errText any, runID s
 		}
 	}
 	if open != nil {
+		open.Delete("queuedAttemptId")
 		open.Set("completedAt", now)
 		open.Set("result", result)
 		open.Set("error", kept)
