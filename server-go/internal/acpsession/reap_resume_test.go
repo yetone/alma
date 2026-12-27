@@ -62,6 +62,37 @@ func TestReapedSessionIsResumed(t *testing.T) {
 	}
 }
 
+// A restart resumes the session the previous process parked: the map is
+// restored from storage, not started empty.
+func TestParkedSessionSurvivesRestart(t *testing.T) {
+	r := resumeRig(t)
+	var saved []ParkedSession
+	r.m.d.SaveParked = func(ps []ParkedSession) { saved = append([]ParkedSession(nil), ps...) }
+	r.session("t1")
+	r.advance(AcpIdleTTL)
+	r.m.ReapIdle(r.m.d.Now())
+	if len(saved) != 1 || saved[0].SessionID != "agent-sess-1" {
+		t.Fatalf("saved %+v", saved)
+	}
+	d := r.m.d
+	d.LoadParked = func() []ParkedSession { return append([]ParkedSession(nil), saved...) }
+	var spawns []SpawnRequest
+	d.Spawn = func(req SpawnRequest) (Agent, error) {
+		spawns = append(spawns, req)
+		return &sidAgent{mgrAgent: &mgrAgent{pid: 300}, sid: "agent-sess-2"}, nil
+	}
+	restarted := NewManager(d)
+	if _, err := restarted.GetOrCreate("t1", "p", SessionConfig{Command: "codex-acp", Cwd: "/w"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(spawns) != 1 || spawns[0].ResumeSessionID != "agent-sess-1" {
+		t.Fatalf("spawns after restart %+v", spawns)
+	}
+	if len(saved) != 0 {
+		t.Fatalf("resumed session stayed parked: %+v", saved)
+	}
+}
+
 func TestExplicitCleanupForgetsParked(t *testing.T) {
 	r := resumeRig(t)
 	r.session("t1")

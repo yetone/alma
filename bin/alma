@@ -1609,6 +1609,7 @@ Usage:
   alma messages search "<words>" [--sort relevance|time] [--since 7d|2026-12-01] [--until <when>] [--thread <id>] [--project <id>] [--bot <slug>] [--role user|assistant] [--limit N] [--json]  Keyword search over the messages of every chat: each hit's snippet, author, time and thread
   alma thread compact <id>             Compact a thread's context
   alma thread dedupe [id] [--message <msgId>] [--json]  Remove duplicate assistant replies from a thread (alias: alma dedupe)
+  alma dedupe | dedupe-replies [id] [--message <msgId>] [--json]  Alias for alma thread dedupe
   alma thread messages <id> [limit] [--full] [--offset n] [--json]  Read message page (default: 80-char previews)
   alma thread export <id> [--format md|full|json] [-o file]  Whole conversation as Markdown (full: with
                                        thinking and tool calls) or JSON; stdout unless -o

@@ -194,7 +194,39 @@ func runPaneSourcesCase(t *testing.T, c *jsonx.Object, dir string) any {
 			}
 			return out
 		},
-		Now:   now,
+		Now:          now,
+		EnableHealth: true,
+		PermissionMode: func(id string, p *jsonx.Object) string {
+			if m := sleep.PermissionMode(id); m != "" {
+				return m
+			}
+			agent, _ := p.Val("agent").(string)
+			if !SupportsPermissionMode(agent) {
+				return ""
+			}
+			base := ""
+			if agent == "pi" {
+				base = ReadPiPermissionMode(home, id)
+			}
+			if base == "" {
+				base = DefaultPermissionModeForAgent(agent)
+			}
+			if agent == "claude" && !jsonx.Truthy(p.Val("sleeping")) {
+				if as := objOf(p.Val("agent_session")); as != nil && as.Val("kind") == "id" && jsonx.Truthy(as.Val("value")) {
+					mode, file, _, _ := src.Readers.ClaudePermissionMode(id, p)
+					if file != "" && mode != "" {
+						if base == "ask" {
+							if mode == "auto" || mode == "bypass" {
+								return mode
+							}
+						} else if mode == "bypass" {
+							return mode
+						}
+					}
+				}
+			}
+			return base
+		},
 		Spawn: func(f func()) { queue = append(queue, f) },
 		After: func(ms float64, f func()) func() {
 			seq++

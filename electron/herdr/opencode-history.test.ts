@@ -208,9 +208,12 @@ describe('opencode history', () => {
         // Started later: its first sighting, less a little, and the same after.
         expect(starts.since('p2', 'opencode', 60_000)).toBe(58_000);
         expect(starts.since('p2', 'opencode', 90_000)).toBe(58_000);
-        // OpenCode quit and started again in the pane: a new fence.
+        // A look that missed the running agent keeps the fence…
         expect(starts.since('p2', null, 91_000)).toBe(0);
-        expect(starts.since('p2', 'opencode', 95_000)).toBe(93_000);
+        expect(starts.since('p2', 'opencode', 95_000)).toBe(58_000);
+        // …and OpenCode gone for longer than the lapse starts afresh.
+        expect(starts.since('p2', null, 120_000)).toBe(0);
+        expect(starts.since('p2', 'opencode', 145_000)).toBe(143_000);
     });
 
     it("sees a write that left the database's time and size as they were", () => {

@@ -173,6 +173,12 @@ func New(d Deps) *Host {
 	if md.CompactionMark == nil && d.DB != nil {
 		md.CompactionMark = h.compactionMark
 	}
+	if md.LoadParked == nil && d.DB != nil {
+		md.LoadParked = h.loadParked
+	}
+	if md.SaveParked == nil && d.DB != nil {
+		md.SaveParked = h.saveParked
+	}
 	prevOnDispose := md.OnDispose
 	md.OnDispose = func(s *acpsession.Session) {
 		h.forgetSession(s)

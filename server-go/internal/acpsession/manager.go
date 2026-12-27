@@ -194,6 +194,26 @@ type ManagerDeps struct {
 	// read when a turn takes the thread's agent; ok false (a failed read)
 	// keeps the agent. nil: never compacted.
 	CompactionMark func(threadID string) (mark string, ok bool)
+	// LoadParked restores parked agent sessions from a previous process; nil
+	// starts with none. SaveParked replaces the stored set after every
+	// change, so a restart can still resume the agent's session.
+	LoadParked func() []ParkedSession
+	SaveParked func([]ParkedSession)
+}
+
+// ParkedSession is a parkedSession as persisted: only the session id and
+// the config facts unparkFor compares across the restart.
+type ParkedSession struct {
+	Key                   string             `json:"key"`
+	SessionID             string             `json:"sessionId"`
+	ThreadID              string             `json:"threadId"`
+	ProviderID            string             `json:"providerId"`
+	Command               string             `json:"command"`
+	Cwd                   string             `json:"cwd"`
+	APIProviderEnv        map[string]*string `json:"apiProviderEnv,omitempty"`
+	AdditionalDirectories []string           `json:"additionalDirectories,omitempty"`
+	CompactionMark        string             `json:"compactionMark,omitempty"`
+	ParkedAt              time.Time          `json:"parkedAt"`
 }
 
 // parkedSession is an agent session the idle reaper ended: the thread's
@@ -203,6 +223,18 @@ type parkedSession struct {
 	threadID, providerID string
 	cfg                  SessionConfig
 	at                   time.Time
+}
+
+func (p parkedSession) exported(key string) ParkedSession {
+	return ParkedSession{Key: key, SessionID: p.id, ThreadID: p.threadID, ProviderID: p.providerID,
+		Command: p.cfg.Command, Cwd: p.cfg.Cwd, APIProviderEnv: p.cfg.APIProviderEnv,
+		AdditionalDirectories: p.cfg.AdditionalDirectories, CompactionMark: p.cfg.CompactionMark, ParkedAt: p.at}
+}
+
+func parkedFrom(p ParkedSession) parkedSession {
+	return parkedSession{id: p.SessionID, threadID: p.ThreadID, providerID: p.ProviderID, at: p.ParkedAt,
+		cfg: SessionConfig{Command: p.Command, Cwd: p.Cwd, APIProviderEnv: p.APIProviderEnv,
+			AdditionalDirectories: p.AdditionalDirectories, CompactionMark: p.CompactionMark}}
 }
 
 // maxParked bounds the reaped sessions remembered.
@@ -271,8 +303,51 @@ func NewManager(d ManagerDeps) *Manager {
 			return d.Host.ClaudeCodeExecutableOverrides(c, a, ClaudeExecutableOptions{Env: plain})
 		}
 	}
-	return &Manager{d: d, sessions: map[string]*Session{}, listeners: map[string]map[int]func([]AvailableCommand){},
+	m := &Manager{d: d, sessions: map[string]*Session{}, listeners: map[string]map[int]func([]AvailableCommand){},
 		linkedModel: map[string]string{}, passthrough: map[string][]string{}, parked: map[string]parkedSession{}}
+	if d.LoadParked != nil {
+		for _, p := range d.LoadParked() {
+			if p.Key != "" && p.SessionID != "" {
+				m.parked[p.Key] = parkedFrom(p)
+			}
+		}
+		m.trimParkedLocked()
+	}
+	return m
+}
+
+func (m *Manager) snapshotParkedLocked() []ParkedSession {
+	if len(m.parked) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(m.parked))
+	for k := range m.parked {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]ParkedSession, len(keys))
+	for i, k := range keys {
+		out[i] = m.parked[k].exported(k)
+	}
+	return out
+}
+
+func (m *Manager) saveParkedLocked() {
+	if m.d.SaveParked != nil {
+		m.d.SaveParked(m.snapshotParkedLocked())
+	}
+}
+
+func (m *Manager) trimParkedLocked() {
+	for len(m.parked) > maxParked {
+		oldest := ""
+		for k, p := range m.parked {
+			if oldest == "" || p.at.Before(m.parked[oldest].at) {
+				oldest = k
+			}
+		}
+		delete(m.parked, oldest)
+	}
 }
 
 // SessionKey is getSessionKey.
@@ -586,7 +661,10 @@ func (m *Manager) dropLocked(key string, s *Session) {
 		delete(m.sessions, key)
 	}
 	delete(m.listeners, key)
-	delete(m.parked, key)
+	if _, ok := m.parked[key]; ok {
+		delete(m.parked, key)
+		m.saveParkedLocked()
+	}
 }
 
 func agentSessionID(s *Session) string {
@@ -609,15 +687,8 @@ func (m *Manager) park(s *Session, id string, now time.Time) {
 		return // a new agent took the key meanwhile
 	}
 	m.parked[s.Key] = parkedSession{id: id, threadID: s.ThreadID, providerID: s.ProviderID, cfg: s.Config, at: now}
-	for len(m.parked) > maxParked {
-		oldest := ""
-		for k, p := range m.parked {
-			if oldest == "" || p.at.Before(m.parked[oldest].at) {
-				oldest = k
-			}
-		}
-		delete(m.parked, oldest)
-	}
+	m.trimParkedLocked()
+	m.saveParkedLocked()
 }
 
 // unparkFor takes key's parked session id when it ran the same agent
@@ -630,6 +701,7 @@ func (m *Manager) unparkFor(key string, cfg SessionConfig) string {
 		return ""
 	}
 	delete(m.parked, key)
+	m.saveParkedLocked()
 	if p.cfg.Command != cfg.Command || !p.cfg.sameAgent(cfg) || p.cfg.CompactionMark != cfg.CompactionMark {
 		return ""
 	}
@@ -641,10 +713,15 @@ func (m *Manager) unparkFor(key string, cfg SessionConfig) string {
 func (m *Manager) unpark(match func(p parkedSession) bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	changed := false
 	for k, p := range m.parked {
 		if match(p) {
 			delete(m.parked, k)
+			changed = true
 		}
+	}
+	if changed {
+		m.saveParkedLocked()
 	}
 }
 
