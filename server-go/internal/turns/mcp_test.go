@@ -400,6 +400,8 @@ func TestContainsSecret(t *testing.T) {
 		"to\u212aen=abcdefgh12345678xyz":                       true, // Kelvin sign: Node decides
 		"AKIAABCDEFGHIJKLMNOP":                                 true,
 		"eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.SflKxwRJSMeKKF2QT4": true,
+		"Authorization: Bearer opaque-secret-token-1234":       true,
+		"authorization = token 12345678abcd":                   true,
 	}
 	for in, want := range cases {
 		if got := containsSecret(in); got != want {

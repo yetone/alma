@@ -1137,6 +1137,9 @@ func containsSecret(text string) bool {
 				return true
 			}
 		}
+		if bearerSecretRe.MatchString(s) {
+			return true
+		}
 		for _, m := range keyedSecretRe.FindAllStringSubmatch(s, -1) {
 			if looksLikeCredentialValue(m[2]) {
 				return true

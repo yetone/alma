@@ -80,6 +80,8 @@ describe('redactSecrets', () => {
     it('containsSecret gates the expensive pass', () => {
         expect(containsSecret('nothing to see here')).toBe(false);
         expect(containsSecret(`key: ${PAT}`)).toBe(true);
+        expect(containsSecret('Authorization: Bearer opaque-secret-token-1234')).toBe(true);
+        expect(containsSecret('authorization = token 12345678abcd')).toBe(true);
     });
 });
 
@@ -94,6 +96,17 @@ describe('cleanToolResult redacts on every return path', () => {
             matches: { line: string }[];
         };
         expect(out.matches[0].line).not.toContain(CLASSIC);
+    });
+
+    it('redacts opaque Authorization Bearer and Token headers without a known key prefix', () => {
+        const bearer = 'opaque-bearer-secret-987654';
+        const tok = 'opaque-token-secret-123456';
+        const out = cleanToolResult('Bash', {
+            stdout: `Authorization: Bearer ${bearer}\nauthorization = token ${tok}`,
+        }) as { stdout: string };
+        expect(out.stdout).not.toContain(bearer);
+        expect(out.stdout).not.toContain(tok);
+        expect(out.stdout).toContain('redacted');
     });
 
     it('redacts even for a tool with no cleaning profile', () => {
@@ -152,7 +165,7 @@ describe('secret reference tokens', () => {
 });
 
 describe('adoptGoSecretRefs (G256)', () => {
-    it("restores a reference the Go server issued, and only a value of that id", async () => {
+    it('restores a reference the Go server issued, and only a value of that id', async () => {
         clearSecretRefs();
         const id = createHash('sha256').update(CLASSIC).digest('hex').slice(0, 10);
         const asked: string[][] = [];

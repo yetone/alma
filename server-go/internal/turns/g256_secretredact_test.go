@@ -74,8 +74,7 @@ func TestG256RedactMatchesNode(t *testing.T) {
 		if !ok || got != want[i] {
 			t.Errorf("%d: ok %v\n got %q\nwant %q", i, ok, got, want[i])
 		}
-		// The cleaner masks what containsSecret finds (redactInPlace): a
-		// bearer header alone is not one, in Node either.
+		// The cleaner masks everything containsSecret finds (including bearer headers).
 		c := &resultCleaner{tool: "Read"}
 		if cleaned := c.redactSecrets(s); c.fallback || (containsSecret(s) && cleaned != want[i]) || (!containsSecret(s) && cleaned != s) {
 			t.Errorf("%d: the cleaner gave %q", i, cleaned)
