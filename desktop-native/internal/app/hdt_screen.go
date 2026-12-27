@@ -555,6 +555,12 @@ type hdtScreenState struct {
 	mouseHeld            bool
 	mouseBtn             int
 	mouseAt              [2]int
+	// Links (hdt_screen_links.go): linkCols is the width, in cells, a row
+	// fills before the terminal wraps it (0: unknown, no wrapped links);
+	// linkHover the link under the pointer, linkPress the one a press
+	// landed on.
+	linkCols             int
+	linkHover, linkPress hdtLink
 }
 
 // paintColors are the view's painted background (ok false: none) and the
@@ -806,6 +812,12 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		}
 		lay := hdtLay{mode: s.mode, columns: columns, windowColumns: windowColumns, family: face.family, size: shownSize, dpr: c.DeviceScale()} // ga1
 		st.lay(lay, shown, fs)
+		// The width a row fills before the terminal wraps it, for links
+		// that go on to the next row (hdt_screen_links.go).
+		st.linkCols = columns
+		if s.mode == "reflow" && windowColumns < columns {
+			st.linkCols = windowColumns
+		}
 		m := st.metrics
 		st.contentH = hdtPadTop + float32(len(st.rows))*m.lh + hdtPadBottom
 		st.top = hdtPadTop
@@ -900,6 +912,12 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		if st.history == nil && !(s.mode == "reflow" && windowColumns < columns) {
 			st.appMouse = fs.Mouse
 		}
+		if !st.hovered {
+			st.linkHover = hdtLink{} // the pointer left the screen
+		}
+		if st.linkHover.on() {
+			g.Cursor(ui.CursorPointer) // hdt_screen_links.go: over a link
+		}
 		g.HandleInput(func(ev ui.InputEvent) bool { return a.hdtScreenInput(st, pane, ev) })
 		g.ContextMenu(func(m *ui.Menu) {
 			// A program that asked for the mouse (a coding agent's TUI) takes a
@@ -941,6 +959,7 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 			}
 			pt.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W - z6cbGutterW(), H: r.H}, 0, func() { // z6: not under the gutter
 				hdtPaintOn(pt, p, paintFg, st.rows, st.metrics, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, st.sel, look.at(pt))
+				hdtDrawLinkHover(pt, p, st, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY) // hdt_screen_links.go
 			})
 			hdtPaintBar(pt, p, st, r)
 		})
@@ -1164,7 +1183,12 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 			return true
 		}
 		if a.hdtMouseDown(st, ev) {
+			st.linkPress = hdtLink{}
 			return true
+		}
+		st.linkPress = hdtLink{}
+		if ev.Clicks <= 1 {
+			st.linkPress = st.hdtLinkUnder(ev.X, ev.Y) // hdt_screen_links.go
 		}
 		st.clickAt, st.clicked = ui.Point{X: ev.X, Y: ev.Y}, true
 		st.selectAt(ev.X, ev.Y, ev.Clicks)
@@ -1180,6 +1204,9 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		}
 		if a.hdtMouseMove(st, ev) {
 			return true
+		}
+		if st.hdtLinkHover(ev) { // hdt_screen_links.go
+			st.built.services.Invalidate()
 		}
 		if !st.sel.dragging {
 			return false
@@ -1208,7 +1235,12 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		if st.sel.a == st.sel.b {
 			st.sel = hdtSel{}
 			st.focusReq = true
+			// A click on a link opens it (hdt_screen_links.go).
+			if u := st.hdtLinkClicked(ev); u != "" {
+				hdtOpenLink(u)
+			}
 		}
+		st.linkPress = hdtLink{}
 		return true
 	case ui.InputScroll:
 		// A mouse wheel's notch scrolls three lines, as in a terminal
