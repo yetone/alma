@@ -4156,6 +4156,12 @@
             "saveProfile": "Lưu hồ sơ",
             "soulPlaceholder": "Mô tả tính cách, vai trò, điểm mạnh và giới hạn của bot này…",
             "saveSoul": "Lưu SOUL.md",
+            "instructions": "Chỉ dẫn",
+            "instructionsHint": "Các chỉ dẫn đang bật được gửi theo thứ tự này mỗi lượt. Thay đổi cho chỉ dẫn dùng chung có hiệu lực từ lượt sau. Hãy bỏ liên kết với tất cả bot trước khi xoá.",
+            "instructionPreview": "Xem trước chỉ dẫn",
+            "noneEnabled": "Không có chỉ dẫn nào đang bật",
+            "instructionLibrary": "Thư viện dùng chung",
+            "instructionUsers": "Bot đã liên kết: {{bots}}",
             "userTitle": "Ai trò chuyện với bot (USER.md)",
             "userPlaceholder": "Tên họ, cách xưng hô… Để trống: hồ sơ của chính bạn.",
             "groupMode": {

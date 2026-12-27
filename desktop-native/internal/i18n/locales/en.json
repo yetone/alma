@@ -4194,6 +4194,12 @@
             "saveProfile": "Save Profile",
             "soulPlaceholder": "Define this bot's persona, role, strengths, and boundaries…",
             "saveSoul": "Save SOUL.md",
+            "instructions": "Instructions",
+            "instructionsHint": "Enabled instructions are sent in this order every turn. Shared edits apply on the next turn. Unlink all bots before deleting.",
+            "instructionPreview": "Preview instructions",
+            "noneEnabled": "No enabled instructions",
+            "instructionLibrary": "Shared library",
+            "instructionUsers": "Linked bots: {{bots}}",
             "userTitle": "Who it talks with (USER.md)",
             "userPlaceholder": "Their name, how to address them… Empty: your own profile.",
             "groupMode": {

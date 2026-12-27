@@ -1154,6 +1154,7 @@ func (r *Registry) DeleteBot(ctx context.Context, idOrSlug string) error {
 		), updated_at = ? WHERE lead_bot_id = ?`, []any{bot.ID, nowISO(), bot.ID}},
 		{`DELETE FROM bot_room_members WHERE bot_id = ?`, []any{bot.ID}},
 		{`DELETE FROM bot_group_memberships WHERE bot_id = ?`, []any{bot.ID}},
+		{`DELETE FROM bot_instruction_bindings WHERE bot_id = ?`, []any{bot.ID}},
 		{`DELETE FROM bots WHERE id = ?`, []any{bot.ID}},
 	} {
 		if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {

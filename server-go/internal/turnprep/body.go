@@ -172,10 +172,11 @@ type BodyInputs struct {
 	// Sections: which section routes Node's process has (its
 	// ALMA_GO_TURN_*_URL): a section without one is not in Node's frame.
 	Sections map[string]bool
-	// Multi-bot overrides for the prompt section (empty for default Alma).
+	// The resolved speaker and any overrides to the default Alma persona.
 	SoulPath          string
 	MemoryDir         string
 	BotIdentityPrompt string
+	BotID             string
 }
 
 // Body is one section's body, or why Go did not build it. Absent: Node's
@@ -236,6 +237,9 @@ func PromptBodies(e EnteredSend, in BodyInputs) map[string]Body {
 		}
 		if in.MemoryDir != "" {
 			b.Set("memoryDir", in.MemoryDir)
+		}
+		if in.BotID != "" && !in.Isolated {
+			b.Set("botId", in.BotID)
 		}
 		if in.BotIdentityPrompt != "" {
 			b.Set("botIdentityPrompt", in.BotIdentityPrompt)

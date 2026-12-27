@@ -436,12 +436,12 @@ func TestBridgeFindsTheThreadsBot(t *testing.T) {
 			got = r
 			return &persona.Context{OwnerName: "Ann"}, nil
 		},
-		Bot: func(_ context.Context, threadID string) (string, string, string) {
+		Bot: func(_ context.Context, threadID, _ string) (string, string, string, string) {
 			asked = threadID
 			if threadID != "dm" {
-				return "", "", ""
+				return "", "", "", ""
 			}
-			return "/bots/mia/SOUL.md", "/bots/mia/memory", "You are Mia, one of the owner's bots."
+			return "mia", "/bots/mia/SOUL.md", "/bots/mia/memory", "You are Mia, one of the owner's bots."
 		}}
 	serve := func(body string) string {
 		w := httptest.NewRecorder()

@@ -1838,6 +1838,22 @@ export class DatabaseService {
             )
         `);
         this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS bot_instructions (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                content TEXT NOT NULL
+            )
+        `);
+        this.sqlite.exec(`
+            CREATE TABLE IF NOT EXISTS bot_instruction_bindings (
+                bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+                instruction_id TEXT NOT NULL REFERENCES bot_instructions(id),
+                position INTEGER NOT NULL,
+                enabled INTEGER NOT NULL,
+                PRIMARY KEY (bot_id, instruction_id)
+            )
+        `);
+        this.sqlite.exec(`
             CREATE TABLE IF NOT EXISTS bot_rooms (
                 thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE,
                 title TEXT NOT NULL,

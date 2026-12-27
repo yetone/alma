@@ -112,7 +112,7 @@ func TestPluginChatConversationIsTheBots(t *testing.T) {
 	if b, _ := s.resolveTurnBot(ctx, id, "", ""); b == nil || b.ID != bot.ID {
 		t.Fatalf("the thread's bot: %+v", b)
 	}
-	soul, mem, who := s.threadBotPrompt(ctx, id)
+	_, soul, mem, who := s.threadBotPrompt(ctx, id, "")
 	if soul != bot.SoulPath || mem != s.Bots.Registry.MemoryDir(bot) || !strings.Contains(who, "You are Helper (@") {
 		t.Errorf("not the bot's persona: %q %q %.200q", soul, mem, who)
 	}

@@ -4150,6 +4150,12 @@
             "saveProfile": "プロフィールを保存",
             "soulPlaceholder": "このボットの人格、役割、得意分野、境界を定義…",
             "saveSoul": "SOUL.md を保存",
+            "instructions": "指示",
+            "instructionsHint": "有効な指示を毎回この順で送信します。共有する指示の変更は次のターンから反映されます。削除する前にすべてのボットとの紐付けを解除してください。",
+            "instructionPreview": "指示をプレビュー",
+            "noneEnabled": "有効な指示はありません",
+            "instructionLibrary": "共有ライブラリ",
+            "instructionUsers": "紐付けたボット：{{bots}}",
             "userTitle": "会話の相手（USER.md）",
             "userPlaceholder": "相手の名前、呼び方…空ならあなたのプロフィールを使います。",
             "groupMode": {

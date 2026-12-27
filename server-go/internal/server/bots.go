@@ -408,6 +408,11 @@ func (s *Server) consultBot(ctx context.Context, gen *toolgen.Service, target *b
 	if soul != "" {
 		sysLines = append(sysLines, "\n--- SOUL.md ---\n"+soul)
 	}
+	if text, err := s.Bots.Registry.InstructionPrompt(ctx, target.ID); err != nil {
+		return "", err
+	} else if text != "" {
+		sysLines = append(sysLines, "\nBot instructions\n"+text)
+	}
 	sysLines = append(sysLines, "\nAnswer concisely, directly, and in character. Match the question's language.")
 	model := ""
 	if target.Model != nil {
@@ -652,6 +657,7 @@ func (s *Server) botAuthorMapForGenerating(ctx context.Context, threadID string)
 
 // botPrompt is what a bot's turn changes in the prompt section.
 type botPrompt struct {
+	BotID            string
 	SoulPath         string
 	MemoryDir        string // the bot's own file memory ("" = the default agent's)
 	IdentityPrompt   string
@@ -670,6 +676,11 @@ func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turn
 	}
 	bot, roomID := s.resolveTurnBot(ctx, threadID, e.BotID, e.RoomThreadID)
 	if bot != nil {
+		// Keep the default thread's request identical to Node's when it
+		// names no speaker. The bridge resolves that thread itself.
+		if !bot.IsDefault || e.BotID != "" {
+			out.BotID = bot.ID
+		}
 		s.turnBots.set(threadID, bot.ID, roomID)
 	}
 	if bot != nil && !bot.IsDefault {
@@ -690,19 +701,25 @@ func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turn
 	return out
 }
 
-// threadBotPrompt is the thread's own bot's SOUL.md, memory folder and
-// identity prompt for a prompt Node builds (turnprompt.Bridge.Bot); all ""
-// for the default Alma agent.
-func (s *Server) threadBotPrompt(ctx context.Context, threadID string) (string, string, string) {
-	if s.Bots == nil {
-		return "", "", ""
+// Node-built prompts resolve the speaker the same way as Go-built turns.
+// The default bot can have instructions without overriding its persona.
+func (s *Server) threadBotPrompt(ctx context.Context, threadID, explicitID string) (string, string, string, string) {
+	bot, _ := s.resolveTurnBot(ctx, threadID, explicitID, "")
+	if bot == nil {
+		return "", "", "", ""
 	}
-	bot, _ := s.resolveTurnBot(ctx, threadID, "", "")
-	if bot == nil || bot.IsDefault {
-		return "", "", ""
+	if bot.IsDefault {
+		return bot.ID, "", "", ""
 	}
 	mem := s.Bots.Registry.MemoryDir(bot)
-	return bot.SoulPath, mem, botIdentityPrompt(bot, mem)
+	return bot.ID, bot.SoulPath, mem, botIdentityPrompt(bot, mem)
+}
+
+func (s *Server) turnInstructions(ctx context.Context, threadID, botID string) (string, error) {
+	if s.Bots == nil || threadIsolated(ctx, s.DB(), threadID) {
+		return "", nil
+	}
+	return s.Bots.Registry.InstructionPrompt(ctx, botID)
 }
 
 // botIdentityPrompt tells a bot who it is and where its own memory and

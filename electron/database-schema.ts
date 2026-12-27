@@ -1667,6 +1667,23 @@ export const bots = sqliteTable('bots', {
 export type BotRow = InferSelectModel<typeof bots>;
 export type NewBotRow = InferInsertModel<typeof bots>;
 
+export const botInstructions = sqliteTable('bot_instructions', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    content: text('content').notNull(),
+});
+
+export const botInstructionBindings = sqliteTable('bot_instruction_bindings', {
+    botId: text('bot_id')
+        .notNull()
+        .references(() => bots.id, { onDelete: 'cascade' }),
+    instructionId: text('instruction_id')
+        .notNull()
+        .references(() => botInstructions.id),
+    position: integer('position').notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull(),
+});
+
 export const botRooms = sqliteTable('bot_rooms', {
     threadId: text('thread_id')
         .primaryKey()

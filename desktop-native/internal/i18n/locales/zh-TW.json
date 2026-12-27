@@ -4131,6 +4131,12 @@
             "saveProfile": "儲存設定",
             "soulPlaceholder": "定義這個機器人的人格、角色、專長和邊界…",
             "saveSoul": "儲存 SOUL.md",
+            "instructions": "指令",
+            "instructionsHint": "每輪依下列順序傳送已啟用的指令。共用指令的變更會在下一輪生效。刪除前請先解除所有綁定。",
+            "instructionPreview": "預覽指令",
+            "noneEnabled": "沒有已啟用的指令",
+            "instructionLibrary": "共用指令庫",
+            "instructionUsers": "已綁定的機器人：{{bots}}",
             "groupMode": {
                 "on_mention": "被 @ 時回覆",
                 "active": "活躍（回應所有訊息）",

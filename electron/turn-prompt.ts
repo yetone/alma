@@ -87,6 +87,7 @@ export interface BasePromptFacts {
      * Empty by default.
      */
     channelBindingPrompt?: string;
+    botInstructions?: string;
     /**
      * Isolated blind-review context (`alma lead spawn --isolated`): only the
      * task prompt, core system/tool behavior, and SECURITY.md; withholds
@@ -109,6 +110,7 @@ export interface BasePrompt {
 
 export interface BasePromptRequest {
     threadId: string;
+    botId?: string;
     workspacePath?: string | null;
     workspaceHostId?: string | null;
     now: Date;
@@ -155,6 +157,7 @@ export function basePromptGoBody(req: BasePromptRequest): Record<string, unknown
         headless: req.headless === true,
         acp: req.acp === true,
         ...(req.isolated ? { isolated: true } : {}),
+        ...(req.botId && !req.isolated ? { botId: req.botId } : {}),
     };
 }
 
@@ -219,6 +222,7 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
     const settings = databaseService.getSettings();
     const parsed = settings ? JSON.parse(settings.settingsData) : null;
     const channelBindingPrompt = isolated ? '' : resolveChannelBindingPrompt(req.threadId, parsed);
+    const botInstructions = isolated ? '' : readBotInstructions(req);
     return {
         threadId: req.threadId,
         workspacePath,
@@ -236,9 +240,47 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         poweredByAlma: isolated ? false : parsed?.git?.poweredByAlma === true,
         acp: req.acp === true,
         ...(channelBindingPrompt ? { channelBindingPrompt } : {}),
+        ...(botInstructions ? { botInstructions } : {}),
         ...(isolated ? { isolated: true } : {}),
         ...(req.headless === true || drawsNoStocking(req.threadId) ? { christmasOff: true } : {}),
     };
+}
+
+// Local fallback when Go did not build the section. Mirror resolveTurnBot's
+// persisted ownership and the explicit speaker of room/team turns. Never
+// infer an owner from a workspace, or replay old bodies as message context.
+function readBotInstructions(req: BasePromptRequest): string {
+    try {
+        return lookupBotInstructions(req);
+    } catch {
+        // A legacy database or malformed thread metadata has no reliable owner.
+        return '';
+    }
+}
+
+function lookupBotInstructions({ threadId, botId }: BasePromptRequest): string {
+    const db = databaseService.getSqlite?.();
+    if (!threadId || !db) return '';
+    const row = db.prepare('SELECT metadata FROM chat_threads WHERE id = ?').get(threadId) as { metadata?: string } | undefined;
+    if (!row) return '';
+    const meta = row.metadata ? JSON.parse(row.metadata) : null;
+    if (meta?.isolated === true) return '';
+    const owner = [meta?.botLane?.botId, botId, meta?.personalRun?.botId, meta?.botDm?.botId, meta?.botRoutine?.botId, meta?.botChat?.botId].find(
+        id => typeof id === 'string' && id
+    );
+    const bot = (
+        owner
+            ? db.prepare('SELECT id FROM bots WHERE id = ? OR lower(slug) = lower(?) LIMIT 1').get(owner, owner.replace(/^@+/, ''))
+            : db.prepare('SELECT id FROM bots WHERE dm_thread_id = ? LIMIT 1').get(threadId)
+    ) as { id: string } | undefined;
+    if (!bot) return '';
+    const rows = db
+        .prepare(
+            `SELECT i.content FROM bot_instruction_bindings b JOIN bot_instructions i ON i.id = b.instruction_id
+             WHERE b.bot_id = ? AND b.enabled = 1 ORDER BY b.position`
+        )
+        .all(bot.id) as { content: string }[];
+    return rows.map(r => r.content).join('\n\n');
 }
 
 /** Go's noStocking: the thread answers in a chat app or a bot room. */
@@ -657,7 +699,8 @@ Keep it casual and warm — you're getting to know your new owner, not running a
             userContext +
             ACP_ALMA_CLI_PROMPT +
             (f.poweredByAlma === true ? POWERED_BY_ALMA_PROMPT : '') +
-            formatChannelBindingPrompt(f.channelBindingPrompt);
+            formatChannelBindingPrompt(f.channelBindingPrompt) +
+            instructionBlock(f.botInstructions);
         return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext };
     }
 
@@ -847,6 +890,11 @@ Any auto-retrieved "Relevant Memories" you were handed are only a small semantic
     if (!headless) systemPrompt += JUDGMENT_PROMPT;
     if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
     systemPrompt += formatChannelBindingPrompt(f.channelBindingPrompt);
+    systemPrompt += instructionBlock(f.botInstructions);
 
     return { systemPrompt, dynamicContext, fileMemoryContext };
+}
+
+function instructionBlock(content?: string): string {
+    return content ? `\n\n<alma-bot-instructions>\n${content}\n</alma-bot-instructions>` : '';
 }

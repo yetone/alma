@@ -163,6 +163,9 @@ type Model struct {
 	pendingNotices    []PendingNotice
 	deliveredNotices  map[string]map[string]bool
 
+	// Sessions whose last inline override differs from the held prompt.
+	inlineInstructions map[string]bool
+
 	stream streamState
 	debug  debugLog
 }
@@ -1114,6 +1117,9 @@ func (m *Model) DoStream(ctx context.Context, opts provider.CallOptions) (*provi
 	m.mu.Lock()
 	isFresh := m.isFresh
 	content := ConvertMessagesToACP(prompt, isFresh)
+	if update := m.inlineBotInstructions(system, isFresh); update != "" {
+		content = append([]any{jsjson.Obj("type", "text", "text", update)}, content...)
+	}
 	m.isFresh = false
 	if extra := m.takePendingNoticesLocked(m.sessionID, isFresh); len(extra) > 0 {
 		content = append(extra, content...)

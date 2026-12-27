@@ -118,6 +118,7 @@ type Facts struct {
 	// BotIdentityPrompt adds multi-bot identity & isolated memory instructions
 	// when a non-default personal agent bot (or Bot Room speaker) runs this turn.
 	BotIdentityPrompt string `json:"botIdentityPrompt,omitempty"`
+	BotInstructions   string `json:"botInstructions,omitempty"`
 	// Isolated is isolated blind-review mode (`alma lead spawn --isolated`):
 	// only the task prompt, core system/tool behavior, and SECURITY.md;
 	// withholds SOUL.md, USER.md, file memory, mood, active tasks, crew
@@ -351,6 +352,7 @@ func Assemble(f *Facts) Prompt {
 	if bp := strings.TrimSpace(f.BotIdentityPrompt); bp != "" {
 		sp.WriteString("\n\n" + bp)
 	}
+	sp.WriteString(instructionBlock(f.BotInstructions))
 	return Prompt{SystemPrompt: sp.String(), DynamicContext: dynamic, FileMemoryContext: p.FileMemoryContext}
 }
 
@@ -389,7 +391,15 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness, soul string) string {
 			b.WriteString(strings.TrimLeft(soul, "\n"))
 		}
 	}
+	b.WriteString(instructionBlock(f.BotInstructions))
 	return b.String()
+}
+
+func instructionBlock(content string) string {
+	if content == "" {
+		return ""
+	}
+	return "\n\n<alma-bot-instructions>\n" + content + "\n</alma-bot-instructions>"
 }
 
 func channelBindingPromptText(s string) string {
@@ -445,6 +455,7 @@ type Request struct {
 	SoulPath          string  `json:"soulPath,omitempty"`
 	MemoryDir         string  `json:"memoryDir,omitempty"`
 	BotIdentityPrompt string  `json:"botIdentityPrompt,omitempty"`
+	BotID             string  `json:"botId,omitempty"`
 	Isolated          bool    `json:"isolated,omitempty"`
 }
 
@@ -454,11 +465,13 @@ type Bridge struct {
 	Home func() string // for mood; os.Getenv("HOME") when nil
 	// Persona reads the persona files (persona.Load when nil).
 	Persona func(persona.Request) (*persona.Context, error)
-	// Bot is the thread's own bot (not the default Alma agent): its SOUL.md,
-	// its memory folder and its identity prompt; all "" for Alma. A send Go
-	// entered names them in the request; one left in Node (a plugin with
-	// hooks is on) did not, and a bot's DM answered as Alma (Discord: 命定之诗).
-	Bot func(ctx context.Context, threadID string) (soulPath, memoryDir, identity string)
+	// Bot resolves the speaker's ID and, for non-default bots, SOUL.md,
+	// memory folder and identity. Go supplies these on entered sends.
+	// A send left in Node (e.g. plugin hooks) needs the same lookup here
+	// or a bot's DM answers as Alma (Discord: 命定之诗).
+	Bot func(ctx context.Context, threadID, explicitID string) (botID, soulPath, memoryDir, identity string)
+	// Resolve the full bodies here so they never ride in a cached request.
+	Instructions func(ctx context.Context, threadID, botID string) (string, error)
 }
 
 func ymd(t time.Time) string {
@@ -598,9 +611,12 @@ func (b *Bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if b.Bot != nil && req.ThreadID != "" && !req.Isolated && req.SoulPath == "" && req.MemoryDir == "" && req.BotIdentityPrompt == "" {
-		req.SoulPath, req.MemoryDir, req.BotIdentityPrompt = b.Bot(r.Context(), req.ThreadID)
+		req.BotID, req.SoulPath, req.MemoryDir, req.BotIdentityPrompt = b.Bot(r.Context(), req.ThreadID, req.BotID)
 	}
 	f, err := b.Gather(req)
+	if err == nil && b.Instructions != nil && !req.Isolated && req.BotID != "" {
+		f.BotInstructions, err = b.Instructions(r.Context(), req.ThreadID, req.BotID)
+	}
 	if err != nil {
 		_ = json.NewEncoder(w).Encode(map[string]string{"fallback": err.Error()})
 		return

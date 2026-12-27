@@ -333,8 +333,8 @@ func (m *Model) applySystemPrompt(ctx context.Context, system string) bool {
 	if held && applied.text == system {
 		return true
 	}
-	// A change waits out the interval (SystemPromptResendInterval).
-	if held && sysNow().Sub(applied.at) < SystemPromptResendInterval {
+	// Edits (including unlinking the last instruction) take effect next turn.
+	if held && sysNow().Sub(applied.at) < SystemPromptResendInterval && botInstructions(applied.text) == botInstructions(system) {
 		return true
 	}
 	// acp-extension-claude keeps a session it holds open as it is.
@@ -360,4 +360,47 @@ func (m *Model) applySystemPrompt(ctx context.Context, system string) bool {
 	m.mu.Unlock()
 	logf("[ACP] Handed the system prompt to the agent (%s, %d chars, session %s)", channel, len(system), sessionID)
 	return true
+}
+
+// The block is part of the system prompt, never saved as user turn context.
+func botInstructions(system string) string {
+	const open, close = "\n\n<alma-bot-instructions>\n", "\n</alma-bot-instructions>"
+	start := strings.Index(system, open)
+	if start < 0 {
+		return ""
+	}
+	end := strings.LastIndex(system, close)
+	if end < start {
+		return ""
+	}
+	return system[start+2 : end+len(close)]
+}
+
+// A reused session without resume (or a failed resume) sees just the latest
+// user turn. If its last inline override differed, send even a return to the
+// original instructions or an unlink. Called with m.mu held.
+func (m *Model) inlineBotInstructions(system string, fresh bool) string {
+	if system == "" {
+		return ""
+	}
+	current, held := botInstructions(system), ""
+	if m.appliedSystem.session == m.sessionID {
+		held = botInstructions(m.appliedSystem.text)
+	}
+	previous := m.inlineInstructions[m.sessionID]
+	if current != held {
+		if m.inlineInstructions == nil {
+			m.inlineInstructions = make(map[string]bool)
+		}
+		m.inlineInstructions[m.sessionID] = true
+	} else {
+		delete(m.inlineInstructions, m.sessionID)
+	}
+	if fresh || (!previous && current == held) {
+		return ""
+	}
+	if current == "" {
+		current = "No bot instructions apply."
+	}
+	return "Current bot instructions (replace any previous ones):\n" + current
 }

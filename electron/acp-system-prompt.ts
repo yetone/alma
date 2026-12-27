@@ -105,6 +105,7 @@ interface State {
     codexAgent: boolean;
     /** The system prompt of the doStream about to call prompt(). */
     pending: string | null;
+    inlineInstructions: Set<string>;
     /** Out-of-band notices (e.g. pn-* completion reports) to inject on reused sessions only. */
     pendingNotices: AcpPendingNotice[];
     /** Per-session set of notice IDs already delivered (via fresh replay or reused injection). */
@@ -306,10 +307,18 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
             }
             const withNotices = extraBlocks.length > 0 ? { ...params, prompt: [...extraBlocks, ...(params.prompt ?? [])] } : params;
             if (!text) return prompt(withNotices);
-            // Not handed over: the first prompt carries it inline, as the provider's does.
-            return ensureApplied(c, state, sessionId, text).then(held =>
-                prompt(held || !first ? withNotices : { ...withNotices, prompt: [{ type: 'text', text: `System: ${text} ` }, ...(withNotices.prompt ?? [])] })
-            );
+            return ensureApplied(c, state, sessionId, text).then(held => {
+                // Without resume, a reused session only gets the last user turn.
+                const current = botInstructions(text);
+                const applied = botInstructions(state.sessions.get(sessionId)?.applied?.text ?? '');
+                const replace = current !== applied || state.inlineInstructions.has(sessionId);
+                if (current !== applied) state.inlineInstructions.add(sessionId);
+                else state.inlineInstructions.delete(sessionId);
+                let inline = '';
+                if (first && !held && state.channel) inline = `System: ${text} `;
+                else if (!first && replace) inline = `Current bot instructions (replace any previous ones):\n${current || 'No bot instructions apply.'}`;
+                return prompt(inline ? { ...withNotices, prompt: [{ type: 'text', text: inline }, ...(withNotices.prompt ?? [])] } : withNotices);
+            });
         };
     }
 }
@@ -402,8 +411,8 @@ async function ensureApplied(connection: AcpConnectionLike, state: State, sessio
     if (!session || !channel) return false;
     const applied = session.applied;
     if (applied?.text === text) return true;
-    // A change waits out the interval (see above).
-    if (applied && state.now() - applied.at < state.resendIntervalMs) return true;
+    // Edits and unlinks take effect next turn, even inside the resend interval.
+    if (applied && state.now() - applied.at < state.resendIntervalMs && botInstructions(applied.text) === botInstructions(text)) return true;
     // acp-extension-claude keeps a session it holds open as it is.
     if (channel === 'claude' || !state.canResume || typeof connection.unstable_resumeSession !== 'function') return !!applied;
     const params = withSystemPrompt(session.params, channel, text);
@@ -433,6 +442,7 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
         canClose: false,
         codexAgent: false,
         pending: null,
+        inlineInstructions: new Set(),
         pendingNotices: [],
         deliveredNotices: new Map(),
         sessions: new Map(),
@@ -459,6 +469,7 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
                 state.codexAgent = false;
                 state.sessions.clear();
                 state.prompted.clear();
+                state.inlineInstructions.clear();
                 state.deliveredNotices.clear();
             }
             connection = value;
@@ -473,10 +484,11 @@ export function installAcpSystemPrompt(model: unknown, options: AcpSystemPromptO
         if (!system) return doStream(options);
         if (typeof m.connectClient === 'function') await m.connectClient();
         const channel = state.channel;
-        if (!channel) return doStream(options);
-        if (m.config) m.config.session = withSystemPrompt(m.config.session, channel, system);
+        if (!channel && !state.inlineInstructions.size && !botInstructions(system)) return doStream(options);
+        if (channel && m.config) m.config.session = withSystemPrompt(m.config.session, channel, system);
         state.pending = system;
         try {
+            if (!channel) return await doStream(options);
             await replaceUnpromptedCodexSession(m, state, system);
             return await doStream({ ...options, prompt: rest });
         } finally {
@@ -534,4 +546,12 @@ export function extractTrailingAcpNotices(
 /** For tests: what the model knows of a session's system prompt. */
 export function appliedSystemPrompt(model: unknown, sessionId: string): string | undefined {
     return stateOf(model)?.sessions.get(sessionId)?.applied?.text;
+}
+
+function botInstructions(system: string): string {
+    const start = system.indexOf('\n\n<alma-bot-instructions>\n');
+    if (start < 0) return '';
+    const close = '\n</alma-bot-instructions>';
+    const end = system.lastIndexOf(close);
+    return end < start ? '' : system.slice(start + 2, end + close.length);
 }

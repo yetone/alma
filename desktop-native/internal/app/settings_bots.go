@@ -44,6 +44,8 @@ type botsSettingsState struct {
 	// The selected bot's own USER.md (bots_user.go).
 	user *botUserState
 
+	instructions instructionState
+
 	// Create new bot form
 	newName       string
 	newAvatar     string
@@ -460,6 +462,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					})
 				})
 
+				a.botInstructionsSection(c, p, &st.instructions, selBot.ID)
 				a.botsUserSection(c, p, st, selBot)
 
 				// Its own routines and memory

@@ -259,6 +259,39 @@ describe('installAcpSystemPrompt with the real provider', () => {
         expect(promptTexts(2)).toEqual(['three']);
     });
 
+    it.each(['resume', 'failure', 'inline'])('updates and unlinks bot instructions immediately (%s)', async mode => {
+        const model = await makeModel(mode === 'inline' ? {} : { FAKE_APPEND: '1', FAKE_FAIL_RESUME: mode === 'failure' ? '1' : '0' });
+        const block = (body: string) => `head\n\n<alma-bot-instructions>\n${body}\n</alma-bot-instructions>`;
+        for (const [i, text] of [block('first-body'), block('second-body'), block('first-body'), 'head', block('first-body')].entries()) {
+            await turn(model, text, 'question');
+            if (!i) continue;
+            if (mode === 'resume') {
+                expect(sent('session/resume')).toHaveLength(i);
+                expect(appliedSystemPrompt(model, 'sess-1')).toBe(text);
+                expect(promptTexts(i)).toEqual(['question']);
+            } else {
+                const actual = promptTexts(i).join('\n');
+                expect(actual.includes('first-body')).toBe(text.includes('first-body'));
+                expect(actual.includes('second-body')).toBe(i === 1);
+                expect(actual.includes('No bot instructions')).toBe(i === 3);
+            }
+        }
+    });
+
+    it('tracks inline overrides independently across sessions on the same connection', async () => {
+        let sessionId = 'a';
+        const connection = { prompt: async (params: { sessionId: string; prompt: unknown[] }) => params.prompt };
+        const model = { connection, doStream: async (_opts: unknown) => connection.prompt({ sessionId, prompt: [] }) };
+        installAcpSystemPrompt(model);
+        const send = (content: string) => model.doStream({ prompt: [{ role: 'system', content }] });
+        await send('head\n\n<alma-bot-instructions>\nprivate\n</alma-bot-instructions>');
+        sessionId = 'b';
+        expect(await send('head')).toEqual([]);
+        sessionId = 'a';
+        expect(JSON.stringify(await send('head'))).toContain('No bot instructions');
+        expect(await send('head')).toEqual([]);
+    });
+
     it('keeps the inline prompt for an agent without the capability', async () => {
         const model = await makeModel({});
         await turn(model, 'You are Alma.', 'hi');

@@ -4192,6 +4192,12 @@
             "saveProfile": "保存配置",
             "soulPlaceholder": "定义这个机器人的人格、角色、专长和边界…",
             "saveSoul": "保存 SOUL.md",
+            "instructions": "指令",
+            "instructionsHint": "每轮按以下顺序发送已启用的指令。修改共享指令后，所有引用它的机器人从下一轮起使用新内容。删除前请先解除全部绑定。",
+            "instructionPreview": "预览指令",
+            "noneEnabled": "没有已启用的指令",
+            "instructionLibrary": "共享指令库",
+            "instructionUsers": "已绑定的机器人：{{bots}}",
             "userTitle": "聊天对象（USER.md）",
             "userPlaceholder": "对方的名字、怎么称呼…留空就用你自己的资料。",
             "groupMode": {

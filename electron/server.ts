@@ -29598,6 +29598,7 @@ ${memoryList}`;
         // info, persona files, parent thread, emotion, fatigue, … (Go in go mode).
         const basePromptRequest = {
             threadId,
+            botId: opts?.botId,
             workspacePath: turn.workspacePath,
             workspaceHostId: turn.workspaceHostId,
             now,

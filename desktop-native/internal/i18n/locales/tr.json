@@ -4171,6 +4171,12 @@
       "saveProfile": "Profili Kaydet",
       "soulPlaceholder": "Bu botun kişiliğini, rolünü, güçlü yönlerini ve sınırlarını tanımlayın…",
       "saveSoul": "SOUL.md'yi Kaydet",
+      "instructions": "Talimatlar",
+      "instructionsHint": "Etkin talimatlar her turda bu sırayla gönderilir. Ortak değişiklikler bir sonraki turda uygulanır. Silmeden önce tüm botların bağlantısını kesin.",
+      "instructionPreview": "Talimatları önizle",
+      "noneEnabled": "Etkin talimat yok",
+      "instructionLibrary": "Ortak kütüphane",
+      "instructionUsers": "Bağlı botlar: {{bots}}",
       "groupMode": {
         "on_mention": "@bahsedildiğinde",
         "active": "Etkin (tüm mesajlar)",

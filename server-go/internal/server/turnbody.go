@@ -301,6 +301,7 @@ func (s *Server) buildPromptBodies(ctx context.Context, db *sql.DB, threadID, pr
 		bi.SoulPath = bp.SoulPath
 		bi.MemoryDir = bp.MemoryDir
 		bi.BotIdentityPrompt = bp.IdentityPrompt
+		bi.BotID = bp.BotID
 	}
 	if prepareID != "" {
 		s.prepReqs.Update(prepareID, func(q *turnprep.Request) {

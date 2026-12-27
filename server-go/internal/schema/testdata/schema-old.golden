@@ -132,6 +132,8 @@ index|sqlite_autoindex_bot_goal_tasks_1|bot_goal_tasks|
 index|sqlite_autoindex_bot_goals_1|bot_goals|
 index|sqlite_autoindex_bot_group_memberships_1|bot_group_memberships|
 index|sqlite_autoindex_bot_group_memberships_2|bot_group_memberships|
+index|sqlite_autoindex_bot_instruction_bindings_1|bot_instruction_bindings|
+index|sqlite_autoindex_bot_instructions_1|bot_instructions|
 index|sqlite_autoindex_bot_room_members_1|bot_room_members|
 index|sqlite_autoindex_bot_rooms_1|bot_rooms|
 index|sqlite_autoindex_bots_1|bots|
@@ -216,6 +218,8 @@ table|aux_usage_records|aux_usage_records|CREATE TABLE aux_usage_records ( id TE
 table|bot_goal_tasks|bot_goal_tasks|CREATE TABLE bot_goal_tasks ( id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES bot_goals(id) ON DELETE CASCADE, title TEXT NOT NULL, description TEXT NOT NULL, owner_bot_id TEXT NOT NULL, depends_on TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'todo', run_id TEXT, run_thread_id TEXT, herdr_pane_id TEXT, result_summary TEXT, artifacts TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|bot_goals|bot_goals|CREATE TABLE bot_goals ( id TEXT PRIMARY KEY, room_thread_id TEXT NOT NULL REFERENCES bot_rooms(thread_id) ON DELETE CASCADE, title TEXT NOT NULL, objective TEXT NOT NULL, acceptance_criteria TEXT NOT NULL DEFAULT '[]', decisions TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'planning', lead_bot_id TEXT, approval_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|bot_group_memberships|bot_group_memberships|CREATE TABLE bot_group_memberships ( id TEXT PRIMARY KEY, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, target_kind TEXT NOT NULL, platform TEXT NOT NULL, target_id TEXT NOT NULL, target_name TEXT, mode TEXT NOT NULL DEFAULT 'on_mention', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (bot_id, target_kind, platform, target_id) )
+table|bot_instruction_bindings|bot_instruction_bindings|CREATE TABLE bot_instruction_bindings ( bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, instruction_id TEXT NOT NULL REFERENCES bot_instructions(id), position INTEGER NOT NULL, enabled INTEGER NOT NULL, PRIMARY KEY (bot_id, instruction_id) )
+table|bot_instructions|bot_instructions|CREATE TABLE bot_instructions ( id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL )
 table|bot_room_members|bot_room_members|CREATE TABLE bot_room_members ( room_thread_id TEXT NOT NULL REFERENCES bot_rooms(thread_id) ON DELETE CASCADE, bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE, role TEXT NOT NULL DEFAULT 'member', joined_at TEXT NOT NULL, PRIMARY KEY (room_thread_id, bot_id) )
 table|bot_rooms|bot_rooms|CREATE TABLE bot_rooms ( thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'lead', lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL, max_consecutive_turns INTEGER NOT NULL DEFAULT 8, budget_usd REAL, spent_usd REAL NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, pause_reason TEXT, active_goal_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL )
 table|bots|bots|CREATE TABLE bots ( id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, avatar TEXT, color TEXT NOT NULL DEFAULT '#6366f1', description TEXT NOT NULL DEFAULT '', is_default INTEGER NOT NULL DEFAULT 0, soul_path TEXT NOT NULL, dm_thread_id TEXT, model TEXT, reasoning_effort TEXT, workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL, skill_ids TEXT, permissions TEXT, daily_budget_usd REAL, proactive INTEGER NOT NULL DEFAULT 0, routing TEXT, channel_config TEXT, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL , sort_order INTEGER)
@@ -530,6 +534,15 @@ table_info bot_group_memberships
   7 enabled INTEGER notnull=1 dflt=1 pk=0
   8 created_at TEXT notnull=1 dflt=NULL pk=0
   9 updated_at TEXT notnull=1 dflt=NULL pk=0
+table_info bot_instruction_bindings
+  0 bot_id TEXT notnull=1 dflt=NULL pk=1
+  1 instruction_id TEXT notnull=1 dflt=NULL pk=2
+  2 position INTEGER notnull=1 dflt=NULL pk=0
+  3 enabled INTEGER notnull=1 dflt=NULL pk=0
+table_info bot_instructions
+  0 id TEXT notnull=0 dflt=NULL pk=1
+  1 name TEXT notnull=1 dflt=NULL pk=0
+  2 content TEXT notnull=1 dflt=NULL pk=0
 table_info bot_room_members
   0 room_thread_id TEXT notnull=1 dflt=NULL pk=1
   1 bot_id TEXT notnull=1 dflt=NULL pk=2

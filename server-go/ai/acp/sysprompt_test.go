@@ -547,3 +547,47 @@ func TestCodexWarmSessionKeepsTheModelItOpenedWith(t *testing.T) {
 		t.Fatalf("created %d sessions, methods %v, prompt %s", created, a.methods(), lastPrompt(a))
 	}
 }
+
+func TestBotInstructionsOnReusedSession(t *testing.T) {
+	block := func(body string) string {
+		return "head\n\n<alma-bot-instructions>\n" + body + "\n</alma-bot-instructions>"
+	}
+	for _, mode := range []string{"resume", "failure", "inline"} {
+		t.Run(mode, func(t *testing.T) {
+			a := newFakeAgent()
+			a.initResult = agyInit(mode != "inline")
+			if mode == "failure" {
+				a.onLoad = func(*fakeAgent, string, *jsjson.Object) (any, error) { return nil, errors.New("no resume") }
+			}
+			m := agyModel(t, a, Settings{SystemPromptAppend: true})
+			defer m.ForceCleanup()
+			for i, system := range []string{block("first-body"), block("second-body"), block("first-body"), "head", block("first-body")} {
+				streamTurn(t, m, sysTurn(system, userMsg("question")))
+				if i == 0 {
+					continue
+				}
+				got := lastPrompt(a)
+				if mode == "resume" {
+					if countMethod(a, MethodSessionResume) != i || m.appliedSystem.text != system || strings.Contains(got, "body") {
+						t.Fatalf("turn %d: %s %s", i, m.appliedSystem.text, got)
+					}
+				} else if strings.Contains(got, "first-body") != strings.Contains(system, "first-body") || strings.Contains(got, "second-body") != (i == 1) || strings.Contains(got, "No bot instructions") != (i == 3) {
+					t.Fatalf("turn %d: %s", i, got)
+				}
+			}
+		})
+	}
+}
+
+func TestInlineInstructionsBySession(t *testing.T) {
+	m := &Model{sessionID: "one"}
+	m.inlineBotInstructions("head\n\n<alma-bot-instructions>\nbody\n</alma-bot-instructions>", true)
+	m.sessionID = "two"
+	if got := m.inlineBotInstructions("head", false); got != "" {
+		t.Fatalf("unbound session changed: %q", got)
+	}
+	m.sessionID = "one"
+	if got := m.inlineBotInstructions("head", false); !strings.Contains(got, "No bot instructions") {
+		t.Fatalf("lost unlink across sessions: %q", got)
+	}
+}

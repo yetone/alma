@@ -43,7 +43,7 @@ func (s *Server) turnPromptHandler(section string) http.HandlerFunc {
 	case "prompt":
 		return func(w http.ResponseWriter, r *http.Request) {
 			s.openDB()
-			(&turnprompt.Bridge{DB: s.DB, Bot: s.threadBotPrompt}).ServeHTTP(w, r)
+			(&turnprompt.Bridge{DB: s.DB, Bot: s.threadBotPrompt, Instructions: s.turnInstructions}).ServeHTTP(w, r)
 		}
 	case "skills":
 		if s.Skills == nil {

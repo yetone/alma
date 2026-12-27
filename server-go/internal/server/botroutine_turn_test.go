@@ -92,11 +92,11 @@ func TestThreadBotPromptForNodeBuiltPrompt(t *testing.T) {
 	if !ok || poet.DMThreadID == "" {
 		t.Fatalf("no DM thread: %+v", poet)
 	}
-	soul, mem, id := s.threadBotPrompt(ctx, poet.DMThreadID)
+	_, soul, mem, id := s.threadBotPrompt(ctx, poet.DMThreadID, "")
 	if soul != bot.SoulPath || mem == "" || !strings.Contains(id, "You are Poet") {
 		t.Fatalf("DM prompt is not the bot's: %q %q %q", soul, mem, id)
 	}
-	if soul, mem, id := s.threadBotPrompt(ctx, "th_main"); soul != "" || mem != "" || id != "" {
+	if _, soul, mem, id := s.threadBotPrompt(ctx, "th_main", ""); soul != "" || mem != "" || id != "" {
 		t.Fatalf("default agent's thread got a bot: %q %q %q", soul, mem, id)
 	}
 }
