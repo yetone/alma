@@ -16,6 +16,7 @@ import (
 	"iter"
 	"math"
 	"os"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
@@ -149,6 +150,10 @@ func firstChunk(want int) int64 {
 }
 
 func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
+	return t.readBeforeWithTools(end, want, nil)
+}
+
+func (t *Transcript) readBeforeWithTools(end int64, want int, prior map[string]*Item) (*Page, error) {
 	f, err := os.Open(t.Path)
 	if err != nil {
 		return nil, err
@@ -170,9 +175,12 @@ func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
 		if err != nil {
 			return nil, err
 		}
+		if prior != nil {
+			clear(prior)
+		}
 		// The window is parsed as it is read, a stretch at a time.
 		src := &span{f: f, off: start, n: end - start}
-		items := t.parseSpan(src, nil, start)
+		items := t.parseSpan(src, prior, start)
 		if src.err != nil {
 			return nil, src.err
 		}
@@ -394,13 +402,19 @@ func (t *Transcript) ReadSince(since int64, maxItems int, maxBytes int64) (page 
 	}
 	tools := map[string]*Item{}
 	if since > 0 {
-		before, err := t.readBefore(since, 40)
+		prior := map[string]*Item{}
+		before, err := t.readBeforeWithTools(since, 40, prior)
 		if err != nil {
 			return nil, err
 		}
 		for _, item := range before.Items {
 			if item.Tool != nil && !item.Tool.Done() {
 				tools[item.Tool.ID()] = item
+			}
+		}
+		for k, item := range prior {
+			if strings.HasPrefix(k, "async-msg:") {
+				tools[k] = item
 			}
 		}
 	}

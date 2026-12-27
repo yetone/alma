@@ -114,6 +114,15 @@ func (t *Transcript) parseCodex(src *span, tools map[string]*Item) []*Item {
 				p.local["cell:"+cellID] = &Item{ID: "cell:" + cellID, Kind: "tool", Tool: newTool("id", callID, "name", "codex-cell", "done", true)}
 			}
 		}
+		pushAssistant := func(itemID, ts, raw string) *Item {
+			cleaned := trim(stripCodexCitations(raw))
+			if cleaned == "" || isGuardianAssessment(cleaned) {
+				return nil
+			}
+			item := &Item{ID: itemID, Kind: "assistant", Time: ts, Text: cleaned}
+			p.push(item)
+			return item
+		}
 		if ptype == "function_call" && get(pl, "name") == "wait" {
 			if cellID, callID := codexWaitCell(get(pl, "arguments")), nz(get(pl, "call_id"), ""); cellID != "" && callID != "" {
 				if mark := p.find("cell:" + cellID); mark != nil {
@@ -122,7 +131,53 @@ func (t *Transcript) parseCodex(src *span, tools map[string]*Item) []*Item {
 			}
 			return
 		}
+		// Codex 0.180+ sends mid-turn messages that need the user's attention
+		// via send_message_to_user_async (paired with an ignored AgentMessage
+		// item_completed and {"accepted":true} function_call_output). Surface
+		// them immediately as assistant replies, and retain a lightweight
+		// in-flight marker so explicit rejections/errors still surface without
+		// accumulating completed calls.
+		if ptype == "function_call" && get(pl, "name") == "send_message_to_user_async" {
+			rawArgs := getU(pl, "arguments")
+			if msg, ok := codexAsyncUserMessage(rawArgs); ok {
+				if item := pushAssistant(id(), time(), msg); item != nil {
+					if callID := nz(get(pl, "call_id"), ""); callID != "" {
+						p.local["async-msg:"+callID] = item
+					}
+				}
+				return
+			}
+			// Non-string, non-null malformed arguments: render a deterministic
+			// fallback tool matching TypeScript without triggering CodexTool's
+			// string-only unsure() abort.
+			if rawArgs != nil && rawArgs != any(undef) {
+				if _, isStr := rawArgs.(string); !isStr {
+					itemID := id()
+					callID := nz(get(pl, "call_id"), itemID)
+					input := obj("arguments", rawArgs)
+					item := &Item{ID: itemID, Kind: "tool", Time: time(), Tool: newTool(
+						"id", callID, "name", "send_message_to_user_async",
+						"summary", summaryOrUndef("send_message_to_user_async", input),
+						"input", trimInput(input), "done", false)}
+					p.local[callID] = item
+					p.push(item)
+					return
+				}
+			}
+		}
 		if callID := nz(get(pl, "call_id"), ""); ptype == "function_call_output" && callID != "" {
+			asyncKey := "async-msg:" + callID
+			if p.find(asyncKey) != nil {
+				delete(p.local, asyncKey)
+				if p.tools != nil {
+					delete(p.tools, asyncKey)
+				}
+				text, _, failed := t.codexOutput(get(pl, "output"))
+				if reason := codexAsyncUserMessageFailure(text, failed); reason != "" {
+					p.push(&Item{ID: id(), Kind: "notice", Time: time(), Text: reason})
+				}
+				return
+			}
 			if mark := p.find("wait:" + callID); mark != nil && mark.Tool != nil {
 				t.codexCellWaited(p, mark.Tool.ID(), pl)
 				return
@@ -149,10 +204,7 @@ func (t *Transcript) parseCodex(src *span, tools map[string]*Item) []*Item {
 					p.push(item)
 				}
 			case "assistant":
-				cleaned := trim(stripCodexCitations(text))
-				if cleaned != "" && !isGuardianAssessment(cleaned) {
-					p.push(&Item{ID: id(), Kind: "assistant", Time: time(), Text: cleaned})
-				}
+				pushAssistant(id(), time(), text)
 			}
 		case "reasoning":
 			summary := get(pl, "summary")
@@ -403,6 +455,58 @@ func codexWaitCell(args any) string {
 	}
 	cell, _ := get(v, "cell_id").(string)
 	return cell
+}
+
+// codexAsyncUserMessage extracts the message string from a
+// send_message_to_user_async function_call's arguments (JSON string or already
+// decoded JSON object). ok is false when arguments are malformed or lack a
+// string "message" field so the caller falls back to ordinary tool rendering.
+func codexAsyncUserMessage(args any) (string, bool) {
+	if s, ok := args.(string); ok {
+		if s == "" {
+			return "", false
+		}
+		parsed, ok := parseJSONString(s)
+		if !ok {
+			return "", false
+		}
+		args = parsed
+	}
+	o, ok := args.(*jsonx.Object)
+	if !ok || o == nil {
+		return "", false
+	}
+	msg, ok := o.Val("message").(string)
+	return msg, ok
+}
+
+// codexAsyncUserMessageFailure returns "" for a successful acknowledgement
+// ({"accepted":true}), or a concise notice describing a rejection or error.
+func codexAsyncUserMessageFailure(text string, failed bool) string {
+	trimmed := trim(stripANSI(text))
+	if !failed {
+		if parsed, ok := parseJSONString(trimmed); ok {
+			if o, ok := parsed.(*jsonx.Object); ok && o != nil {
+				if acc, ok := o.Val("accepted").(bool); ok {
+					if acc {
+						return ""
+					}
+					for _, k := range []string{"error", "reason", "message"} {
+						if detail, ok := o.Val(k).(string); ok {
+							if detail = trim(stripANSI(detail)); detail != "" {
+								return "Message rejected by Codex: " + truncate(detail, 400)
+							}
+						}
+					}
+					return "Message rejected by Codex"
+				}
+			}
+		}
+	}
+	if trimmed != "" {
+		return "Message delivery failed: " + truncate(trimmed, 400)
+	}
+	return "Message delivery failed"
 }
 
 func (t *Transcript) codexCellEnded(p *parser, callID string, pl any) bool {
