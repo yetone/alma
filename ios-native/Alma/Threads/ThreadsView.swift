@@ -2224,17 +2224,17 @@ struct ThreadsView: View {
         .environment(\.faceRing, inSidebar ? Theme.Personal.sidebarRing : Theme.Personal.hairline)
     }
 
-    private func faceMark(_ threadId: String?) -> FaceMark? {
+    private func faceMark(_ threadId: String?, showWorking: Bool = false) -> FaceMark? {
         guard let threadId else { return nil }
         if app.waitingKind(for: threadId) != nil { return .waiting }
-        if app.generatingIds.contains(threadId) { return nil }
+        if app.generatingIds.contains(threadId) { return showWorking ? .working : nil }
         return app.unseenReplies[threadId] != nil && !app.shouldSuppressLeadChildUnread(threadId) && app.visibleThread?.threadId != threadId ? .unread : nil
     }
 
     /// Alma beside a page: her conversation, which has no row in the list.
     private var almaFace: some View {
         let id = PersonalThread.stored(for: app.pairing?.id)
-        return FaceButton(name: "Alma", mark: faceMark(id), picked: split && path.first == PersonalRoute.home,
+        return FaceButton(name: "Alma", mark: faceMark(id, showWorking: app.bots.defaultPictureId != nil), picked: split && path.first == PersonalRoute.home,
                           ready: { app.readyThread(PersonalRoute.home) }, action: { openFromCard(PersonalRoute.home) }) {
             MascotBadge(model: id.map { app.threadModel(for: $0) }, size: ChatHome.face, keepsPage: true)
                 .allowsHitTesting(false)

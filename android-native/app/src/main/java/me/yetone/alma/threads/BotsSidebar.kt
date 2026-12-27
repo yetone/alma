@@ -127,10 +127,10 @@ internal fun BotFaces(app: AppModel, alma: AlmaFace?, faces: List<BotsSidebar.Fa
 }
 
 /** What a face says at its corner; a bot at work shows it on its face. */
-private fun AppModel.faceMark(id: String?, room: Boolean = false): FaceMark? = when {
+private fun AppModel.faceMark(id: String?, room: Boolean = false, showWorking: Boolean = room): FaceMark? = when {
     id == null -> null
     waitingKind(id) != null -> FaceMark.Waiting
-    id in generatingIds || room && bots.thinkingBots(id).isNotEmpty() -> if (room) FaceMark.Working else null
+    id in generatingIds || (room && bots.thinkingBots(id).isNotEmpty()) -> if (showWorking) FaceMark.Working else null
     id in newReplies.unseen && !shouldSuppressLeadChildUnread(id) && visibleThread?.threadId != id -> FaceMark.Unread
     else -> null
 }
@@ -140,7 +140,7 @@ private fun AlmaFaceButton(app: AppModel, alma: AlmaFace) {
     KeepInStrip()
     val id = alma.threadId
     FaceButton(
-        "Alma", app.faceMark(id), picked = LocalSidebarSelection.current == PersonalRoute.HOME, onClick = alma.open,
+        "Alma", app.faceMark(id, showWorking = app.bots.defaultPictureId != null), picked = LocalSidebarSelection.current == PersonalRoute.HOME, onClick = alma.open,
         ready = { if (id != null) app.ready(id) }, spoken = "Alma, your conversation",
         menu = { open, dismiss -> AlmaThreadMenu(app, open, dismiss, id, alma.newChat, faceMenuOffset) },
     ) { MascotBadge(id?.let { app.threadModel(it) }, size = ChatHome.face) }

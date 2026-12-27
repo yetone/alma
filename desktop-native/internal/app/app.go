@@ -498,6 +498,8 @@ func nowMs() int64 { return nowMsFn() }
 // they are drawn (refetchLive).
 func (a *App) refreshAll() {
 	a.fetchThreads()
+	a.bots.picAsked = nil
+	a.bots.dirty = true
 	a.botsRefresh()
 	a.sb.pers.stale = true // and which is Alma's (sidebar_personal.go)
 	for id := range a.states {

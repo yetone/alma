@@ -53,11 +53,12 @@ func botPicsForget() {
 
 func TestBotPicture(t *testing.T) {
 	for raw, want := range map[string]string{
-		"f:cloud:happy:" + testBotPic: testBotPic,
-		"f:cloud:happy":               "",
-		"f:cloud:happy:../x":          "",
-		"🦊":                           "",
-		"":                            "",
+		"f:cloud:happy:" + testBotPic:            testBotPic,
+		"f:cloud:happy:" + testBotPic + ":extra": "",
+		"f:cloud:happy":                          "",
+		"f:cloud:happy:../x":                     "",
+		"🦊":                                      "",
+		"":                                       "",
 	} {
 		if got := botAvatarPicture(raw); got != want {
 			t.Errorf("%q has picture %q, want %q", raw, got, want)

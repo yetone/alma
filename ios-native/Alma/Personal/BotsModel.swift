@@ -43,6 +43,11 @@ final class BotsModel {
     /// Grows as the phone turns to another Mac: a read begun before it
     /// belongs to the last one.
     @ObservationIgnored private var generation = 0
+    /// Tracks whether the network has already populated `bots` or `rooms` in
+    /// this generation, so a slower disk `restore()` cannot overwrite fresher
+    /// server data while still preserving cached rooms if `/api/rooms` fails.
+    @ObservationIgnored private var fetchedBotsFromServer = false
+    @ObservationIgnored private var fetchedRoomsFromServer = false
 
     /// Where the bots and rooms are kept between launches.
     @ObservationIgnored var cache: ThreadCache?
@@ -75,6 +80,14 @@ final class BotsModel {
 
     func bot(for id: String) -> BotProfile? {
         bots.first { $0.id == id || $0.slug == id }
+    }
+
+    /// Uploaded picture id of the default bot (`@alma`), or nil when she keeps
+    /// her built-in animated mascot.
+    var defaultPictureId: String? {
+        guard let bot = bots.first(where: { $0.isDefault && $0.enabled }) else { return nil }
+        let id = BotAvatarSpec.resolve(avatar: bot.avatar, seed: bot.slug).picture
+        return id.isEmpty ? nil : id
     }
 
     func memberships(for botId: String) -> [BotGroupMembership] {
@@ -212,6 +225,7 @@ final class BotsModel {
             // anybody's for that long.
             if let overview, generation == self.generation, !Task.isCancelled {
                 supported = true
+                fetchedBotsFromServer = true
                 bots = ordering.map { BotsSidebar.inOrder(overview.bots, $0) } ?? overview.bots
                 if ordering == nil, arranged != overview.arranged { arranged = overview.arranged }
                 templates = overview.templates
@@ -234,6 +248,7 @@ final class BotsModel {
                 return true
             }
             if let fetchedRooms {
+                fetchedRoomsFromServer = true
                 rooms = fetchedRooms.rooms
                 // The rooms as read are newer than an event they began after.
                 for (id, at) in thinkingAt where at < started {
@@ -247,7 +262,10 @@ final class BotsModel {
             failure = error
             listFailure = error
             // The rooms stand on their own too.
-            if let fetched = try? await roomsReq, generation == self.generation, !Task.isCancelled { rooms = fetched.rooms }
+            if let fetched = try? await roomsReq, generation == self.generation, !Task.isCancelled {
+                fetchedRoomsFromServer = true
+                rooms = fetched.rooms
+            }
         }
         do {
             let fetchedGroups = try await groupsReq
@@ -303,9 +321,14 @@ final class BotsModel {
     /// as long as the Mac took, or was away.
     func restore(_ copy: JSONValue?) {
         guard !loaded, let copy, let list = copy["bots"]?.array else { return }
+        let cachedRooms = (copy["rooms"]?.array ?? []).compactMap(BotRoom.init)
+        if fetchedBotsFromServer {
+            if !fetchedRoomsFromServer { rooms = cachedRooms }
+            return
+        }
         saved = copy
         bots = list.compactMap(BotProfile.init)
-        rooms = (copy["rooms"]?.array ?? []).compactMap(BotRoom.init)
+        if !fetchedRoomsFromServer { rooms = cachedRooms }
         arranged = copy["arranged"]?.bool
         supported = true
         loaded = true
@@ -329,6 +352,8 @@ final class BotsModel {
 
     func clear() {
         generation += 1
+        fetchedBotsFromServer = false
+        fetchedRoomsFromServer = false
         reloadTask?.cancel()
         reloadTask = nil
         reloadAPI = nil

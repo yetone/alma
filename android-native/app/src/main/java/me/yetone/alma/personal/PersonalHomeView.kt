@@ -516,7 +516,7 @@ internal fun PersonalHeader(
                 val model = threadId?.let { PersonalThread.model(app, it) }
                 var menu by remember { mutableStateOf(false) }
                 Box {
-                    MascotBadge(model, size = PersonalBadgeSize, onPat = { pat() }, onLongPress = { menu = true })
+                    MascotBadge(model, size = PersonalBadgeSize, showWorkingRing = true, onPat = { pat() }, onLongPress = { menu = true })
                     // Her conversation's menu, as desktop's card has (X: @iamforu_).
                     AlmaThreadMenu(
                         app, menu, { menu = false }, threadId,

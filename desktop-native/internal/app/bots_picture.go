@@ -78,7 +78,7 @@ func (a *App) botPicNeed(avatars ...*string) {
 		if id == "" || a.client == nil {
 			continue
 		}
-		if img, _ := botPicture(id); img != nil {
+		if img, coming := botPicture(id); img != nil || coming {
 			continue
 		}
 		if at, ok := a.bots.picAsked[id]; ok && time.Since(at) < botPicAgain {
@@ -123,7 +123,7 @@ func botAvatarPicture(raw string) string {
 	if !strings.HasPrefix(s, "f:") {
 		return ""
 	}
-	if parts := strings.Split(s[2:], ":"); len(parts) >= 3 && botPicID.MatchString(parts[2]) {
+	if parts := strings.Split(s[2:], ":"); len(parts) == 3 && botPicID.MatchString(parts[2]) {
 		return parts[2]
 	}
 	return ""

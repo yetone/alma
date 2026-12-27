@@ -542,7 +542,7 @@ struct PersonalHomeView: View {
                 // switch alone on the side buttons' line (Discord: flydreamu2).
                 if app.settings.companion {
                     let model = threadId.map { PersonalThread.model(app, $0) }
-                    MascotBadge(model: model, size: Self.badge, onPat: pat)
+                    MascotBadge(model: model, size: Self.badge, showWorkingRing: true, onPat: pat)
                         // Held, the chat's menu, as her card's on the desktop.
                         .contentShape(.contextMenuPreview, Circle())
                         .contextMenu { PersonalChatMenu(threadId: threadId, past: past) }

@@ -416,6 +416,9 @@ struct MascotBadge: View {
     var size: CGFloat = 96
     /// The list's Alma row: her page outlives the row (MascotView.shared).
     var keepsPage = false
+    /// Draws a subtle perimeter ring while generating when showing a static
+    /// custom photo (the home header has no outer FaceButton mark).
+    var showWorkingRing = false
     /// A double tap on her ("拍一拍"): she reacts, and this runs.
     var onPat: (() -> Void)?
     @AppEnvironment private var app
@@ -447,11 +450,27 @@ struct MascotBadge: View {
         // Big on the home page she gets air around her head (90/96 of the
         // disc, shoulders on its rim); a list-row avatar stays a close crop.
         let fig = size >= 56 ? size * 90 / 96 : size * 0.98
-        MascotView(mood: mood, pulse: model?.streamTick ?? 0, still: plain, shared: keepsPage)
+        let mascot = MascotView(mood: mood, pulse: model?.streamTick ?? 0, still: plain, shared: keepsPage)
             .frame(width: fig, height: fig)
             .offset(y: (size - fig) / 2 + size * 0.042)
             .frame(width: size, height: size)
             .background(disc)
+            .clipShape(Circle())
+        Group {
+            if let pictureId = app.bots.defaultPictureId {
+                BotPictureCircle(id: pictureId, size: size, mood: .idle) { mascot }
+                    .id(pictureId)
+                    .background(disc)
+                    .overlay {
+                        if showWorkingRing, model?.isGenerating == true {
+                            PictureWorkingRing(waiting: awaitingApproval, still: plain)
+                        }
+                    }
+            } else {
+                mascot
+            }
+        }
+            .frame(width: size, height: size)
             .clipShape(Circle())
             .accessibilityElement()
             .accessibilityLabel(tag)
@@ -594,5 +613,40 @@ struct MascotBadge: View {
 
     private var lastPartIsText: Bool {
         lastReply?.parts.last?.kind == .text
+    }
+}
+
+/// Subtle perimeter indicator for a static custom home-header photo while Alma
+/// is generating: rotating arc normally, calm solid ring under Reduce Motion.
+private struct PictureWorkingRing: View {
+    let waiting: Bool
+    let still: Bool
+
+    private var color: Color { waiting ? Theme.Status.waiting : Theme.Personal.teal }
+
+    var body: some View {
+        if still {
+            Circle()
+                .inset(by: 1)
+                .stroke(color, lineWidth: 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            TimelineView(.animation(minimumInterval: 1 / 30)) { tl in
+                let t = tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+                ZStack {
+                    Circle()
+                        .inset(by: 1)
+                        .stroke(color.opacity(0.18), lineWidth: 2)
+                    Circle()
+                        .inset(by: 1)
+                        .trim(from: 0, to: 1.0 / 3.0)
+                        .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(t * 360 - 90))
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }

@@ -358,6 +358,16 @@ func sbMascotRing(p *theme.Palette, active, hovered bool) ui.Color {
 // sbMascotSize is her disc on the card: two lines of a row's title.
 const sbMascotSize = 2 * textSm * lhSm * 1.05
 
+// sbPersonalPicture returns the default bot's uploaded picture id (and raw
+// avatar pointer), or "" when Alma keeps her built-in animated mascot.
+func (a *App) sbPersonalPicture() (string, *string) {
+	bot := a.botDefault()
+	if bot == nil || bot.Avatar == nil {
+		return "", nil
+	}
+	return botAvatarPicture(*bot.Avatar), bot.Avatar
+}
+
 // sbMascot draws her: smooth 30fps while working, smiling, or finishing a
 // blink; occasional blinks for mascotIdleSleep after focus, the pointer or
 // activity; then true 0 FPS (no Painter.After timer) when unfocused or idle
@@ -369,6 +379,23 @@ const sbMascotSize = 2 * textSm * lhSm * 1.05
 // 30 a second until something rebuilt the view (Discord: ACAne0320).
 // Held still under ReduceMotion.
 func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working, hovered bool, size float32) {
+	if picID, av := a.sbPersonalPicture(); picID != "" {
+		img, coming := botPicture(picID)
+		if img == nil && !coming {
+			a.botPicNeed(av)
+			img, coming = botPicture(picID)
+		}
+		disc := mascotDisc(p)
+		switch {
+		case img != nil:
+			// ForceRadius: round under square themes too, matching sbMascotRing.
+			ui.Image(c.Key("sbMascotPic"), img).Size(size, size).Shrink(0).ForceRadius(size / 2).Background(disc).Fit(ui.Cover)
+			return
+		case coming:
+			ui.Box(c.Key("sbMascotPic")).Size(size, size).Shrink(0).ForceRadius(size / 2).Background(disc)
+			return
+		}
+	}
 	if !mascotLoad() {
 		hdsBitmaps()
 		if icon := hdsAlmaIcon(); icon != nil {

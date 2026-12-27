@@ -12,14 +12,17 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +37,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -62,7 +68,10 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.chat.MessageRole
 import me.yetone.alma.chat.PartKind
 import me.yetone.alma.chat.ThreadModel
+import me.yetone.alma.design.Ambient
+import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.Theme
+import me.yetone.alma.design.ambientFrames
 
 enum class MascotMood(val raw: String) {
     Idle("idle"), Listen("listen"), Think("think"), Speak("speak"), Happy("happy"),
@@ -454,6 +463,9 @@ fun MascotBadge(
     /** 72 over her conversation; small in the list's Alma row, where she
      *  acts out the same conversation. */
     size: androidx.compose.ui.unit.Dp = 96.dp,
+    /** Draws a subtle perimeter ring while generating when showing a static
+     *  custom photo (the home header has no outer FaceButton mark). */
+    showWorkingRing: Boolean = false,
     /** A double tap on her ("拍一拍"): she reacts, and this runs. */
     onPat: (() -> Unit)? = null,
     /** A long press on her: her conversation's menu (AlmaThreadMenu). */
@@ -619,6 +631,7 @@ fun MascotBadge(
             } else null,
         )
     }
+    val pictureId = app?.bots?.defaultPictureId
     Box(
         Modifier.size(size).then(patMod).clearAndSetSemantics {
             contentDescription = tag
@@ -629,9 +642,59 @@ fun MascotBadge(
             if (actions.isNotEmpty()) customActions = actions
         },
     ) {
+        if (pictureId != null) {
+            Box(Modifier.matchParentSize().background(disc, CircleShape))
+            BotPictureCircle(pictureId, size, BotMood.IDLE) {
+                MascotDisc(disc, target, tick, size, fig, top)
+            }
+            if (showWorkingRing && generating) {
+                PictureWorkingRing(awaitingApproval, Modifier.matchParentSize())
+            }
+        } else {
+            MascotDisc(disc, target, tick, size, fig, top)
+        }
+    }
+}
+
+/** Subtle perimeter indicator for a static custom home-header photo while Alma
+ *  is generating: rotating arc normally, calm solid ring under Reduce Motion. */
+@Composable
+private fun PictureWorkingRing(waiting: Boolean, modifier: Modifier) {
+    val color = if (waiting) Theme.Status.waiting else Theme.Status.working
+    val still = me.yetone.alma.design.plainEffects || LocalReduceMotion.current
+    var angle by remember { mutableFloatStateOf(-90f) }
+    if (!still) {
+        LaunchedEffect(Unit) {
+            ambientFrames(Ambient.Move) { ns -> angle = ((ns % 900_000_000L) / 900_000_000f) * 360f - 90f }
+        }
+    }
+    Canvas(modifier.fillMaxSize()) {
+        val stroke = 2.dp.toPx()
+        val inset = stroke / 2f
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        val topLeft = Offset(inset, inset)
+        if (still) {
+            drawArc(color, 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+        } else {
+            drawArc(color.copy(alpha = 0.18f), 0f, 360f, false, topLeft, arcSize, style = Stroke(stroke))
+            drawArc(color, angle, 120f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+    }
+}
+
+@Composable
+private fun MascotDisc(
+    disc: Color,
+    mood: MascotMood,
+    pulse: Int,
+    size: androidx.compose.ui.unit.Dp,
+    fig: androidx.compose.ui.unit.Dp,
+    top: androidx.compose.ui.unit.Dp,
+) {
+    Box(Modifier.size(size)) {
         Box(Modifier.matchParentSize().background(disc, CircleShape))
         MascotView(
-            target, tick,
+            mood, pulse,
             Modifier.align(Alignment.TopCenter).offset(y = top).size(fig),
             // The disc, in the figure's coordinates: her shoulders end on its rim.
             clip = Triple(size.value / 2, fig.value / 2, size.value / 2 - top.value),

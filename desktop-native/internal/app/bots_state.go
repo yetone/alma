@@ -254,20 +254,21 @@ func (a *App) botPut(b *api.BotProfile) {
 	old := a.botByID(b.ID)
 	if old == nil {
 		a.bots.bots = append(a.bots.bots, *b)
-		return
+	} else {
+		n := *b
+		// What only the list says.
+		if n.Channels == nil {
+			n.Channels = old.Channels
+		}
+		if n.Groups == nil {
+			n.Groups = old.Groups
+		}
+		if n.SpentTodayUsd == 0 {
+			n.SpentTodayUsd = old.SpentTodayUsd
+		}
+		*old = n
 	}
-	n := *b
-	// What only the list says.
-	if n.Channels == nil {
-		n.Channels = old.Channels
-	}
-	if n.Groups == nil {
-		n.Groups = old.Groups
-	}
-	if n.SpentTodayUsd == 0 {
-		n.SpentTodayUsd = old.SpentTodayUsd
-	}
-	*old = n
+	a.botPicNeed(b.Avatar)
 }
 
 // botDrop takes a deleted bot off the list at once.
