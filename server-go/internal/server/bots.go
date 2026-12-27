@@ -1417,17 +1417,18 @@ func roomRowMeta(raw sql.NullString) *jsonx.Object {
 // roomAuthor is who wrote a room's message: the Kind, BotID, Name and Slug
 // of its RoomLine, Kind "" for a role a room does not show.
 func roomAuthor(msg, md *jsonx.Object) bots.RoomLine {
+	source, _ := md.Val("source").(string)
 	switch msg.Val("role") {
 	case "user":
-		return bots.RoomLine{Kind: "human"}
+		return bots.RoomLine{Kind: "human", Source: source}
 	case "assistant":
 	default:
 		return bots.RoomLine{}
 	}
 	if md.Val("source") == "room-system" {
-		return bots.RoomLine{Kind: "system"}
+		return bots.RoomLine{Kind: "system", Source: source}
 	}
-	line := bots.RoomLine{Kind: "bot"}
+	line := bots.RoomLine{Kind: "bot", Source: source}
 	if ba, ok := jsonx.AsObject(md.Val("botAuthor")); ok {
 		line.BotID, _ = ba.Val("botId").(string)
 		line.Name, _ = ba.Val("name").(string)

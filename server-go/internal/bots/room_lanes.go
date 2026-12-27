@@ -343,6 +343,9 @@ type roomLaneState struct {
 	paused bool
 	// botTurns counts bot replies since the human's last word.
 	botTurns int
+	// resumeSeq is the latest room message when the owner resumed the room.
+	// Messages at or before it do not consume the resumed loop window.
+	resumeSeq int64
 	// spoke counts each member's posts since the owner's newest message.
 	spoke map[string]int
 	// posts counts every post a lane made (it only goes up): a waiting
@@ -363,10 +366,48 @@ type roomLaneState struct {
 	// (thread_generating); genLead the bot they were shown thinking, and
 	// genPosted whether anything was posted since it turned on. genMu keeps
 	// the broadcasts in the order they were decided.
-	generating bool
-	genLead    string
-	genPosted  bool
-	genMu      sync.Mutex
+	generating     bool
+	genLead        string
+	genPosted      bool
+	genMu          sync.Mutex
+	loopCapNoticed bool
+}
+
+func roomLoopCap(room *BotRoomSummary) int {
+	if room == nil || room.MaxConsecutiveTurns <= 0 {
+		return roomHardLoopCap
+	}
+	return clampTurnCap(room.MaxConsecutiveTurns, roomHardLoopCap)
+}
+
+func roomLoopCapNoticeSeen(log []RoomLine, resetSeq int64) bool {
+	start := lastHumanIndex(log) + 1
+	for _, line := range log[start:] {
+		if resetSeq > 0 && line.Seq <= resetSeq {
+			continue
+		}
+		if line.Kind == "system" && strings.HasPrefix(line.Text, "Room loop cap reached") {
+			return true
+		}
+	}
+	return false
+}
+
+func (o *Orchestrator) roomLoopCapNotice(ctx context.Context, host RoomHost, room *BotRoomSummary, log []RoomLine, resetSeq int64, since int) {
+	o.mu.Lock()
+	st := o.roomStateLocked(room.ThreadID)
+	if st.loopCapNoticed {
+		o.mu.Unlock()
+		return
+	}
+	st.loopCapNoticed = true
+	o.mu.Unlock()
+	if roomLoopCapNoticeSeen(log, resetSeq) {
+		return
+	}
+	host.PostRoomMessage(context.WithoutCancel(ctx), room.ThreadID,
+		fmt.Sprintf("Room loop cap reached (%d bot messages since the owner). Reply or resume to continue.", since),
+		nil, map[string]any{"type": "report", "status": "paused", "title": "Room loop cap"}, "room-system")
 }
 
 // activeLocked: a member's wake is waiting out its debounce, a member is
@@ -1933,9 +1974,14 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 			stdlog.Printf("[Room] %s in %s: HELD #%d (repeats %s)", bot.Slug, room.ThreadID, held, peer.Slug)
 			return &roomHold{held: held, peer: &peer}
 		}
-		if since, _ := roomLoopState(log); since >= roomHardLoopCap && !unanswered {
+		o.mu.Lock()
+		resetSeq := st.resumeSeq
+		o.mu.Unlock()
+		cap := roomLoopCap(room)
+		if since, _ := roomLoopState(log, resetSeq); since >= cap && !unanswered {
 			// The hard loop cap holds at the gate too: a bot still thinking when
 			// the room reached it does not post past it.
+			o.roomLoopCapNotice(ctx, host, room, log, resetSeq, since)
 			st.commit.Unlock()
 			stdlog.Printf("[Room] %s in %s: loop cap (%d bot messages since the owner), draft dropped", bot.Slug, room.ThreadID, since)
 			return nil
@@ -2380,13 +2426,18 @@ func (o *Orchestrator) roomTriageGate(ctx context.Context, host RoomHost, room *
 	if !news {
 		return false, "", "system-only"
 	}
-	sinceHuman, distinct := roomLoopState(log)
-	if by := roomCaller(room, bot.ID, unread); by != "" && sinceHuman < roomHardLoopCap {
+	o.mu.Lock()
+	resetSeq := o.roomStateLocked(room.ThreadID).resumeSeq
+	o.mu.Unlock()
+	cap := roomLoopCap(room)
+	sinceHuman, distinct := roomLoopState(log, resetSeq)
+	if by := roomCaller(room, bot.ID, unread); by != "" && sinceHuman < cap {
 		return true, by + ` called you by name. Do or answer what they ask of you; when it is only a thanks, an agreement or a wrap-up, reply "(no output)".`, "called by " + by
 	}
 	claimed := o.roomClaimed(ctx, room.ThreadID)
 	if claimed || roomHumanActive(log, humanAt) {
-		if sinceHuman >= roomHardLoopCap {
+		if sinceHuman >= cap {
+			o.roomLoopCapNotice(ctx, host, room, log, resetSeq, sinceHuman)
 			return false, "", "loop-cap"
 		}
 	} else if sinceHuman > distinct {

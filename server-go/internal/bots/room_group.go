@@ -18,12 +18,13 @@ import (
 
 // RoomLine is one visible message in a room, oldest first in RoomLog.
 type RoomLine struct {
-	ID    string
-	Kind  string // human | bot | system
-	BotID string
-	Name  string
-	Slug  string
-	Text  string
+	ID     string
+	Kind   string // human | bot | system
+	Source string
+	BotID  string
+	Name   string
+	Slug   string
+	Text   string
 	// Quotes is what the message replies to or quotes, in the order picked.
 	Quotes []RoomQuote
 	// FileParts are the message's file parts, pictures included.
@@ -40,6 +41,9 @@ const (
 	// roomHardLoopCap bounds bot messages since the human's last word even
 	// while a goal is in flight (Cumora HARD_LOOP_CAP).
 	roomHardLoopCap = 20
+	// roomMaxLoopCap prevents an invalid room setting from creating an
+	// unbounded bot-only run while allowing larger rooms to opt in.
+	roomMaxLoopCap = 100
 )
 
 var (
@@ -113,10 +117,10 @@ func lastHumanIndex(log []RoomLine) int {
 
 // roomLoopState counts bot messages since the human's last word and the
 // distinct bots that sent them.
-func roomLoopState(log []RoomLine) (sinceHuman, distinct int) {
+func roomLoopState(log []RoomLine, resetSeq int64) (sinceHuman, distinct int) {
 	seen := map[string]bool{}
 	for _, l := range log[lastHumanIndex(log)+1:] {
-		if l.Kind != "bot" {
+		if l.Kind != "bot" || l.Source == "goal-task" || (resetSeq > 0 && l.Seq <= resetSeq) {
 			continue
 		}
 		sinceHuman++
@@ -152,7 +156,7 @@ func (o *Orchestrator) roomClaimed(ctx context.Context, threadID string) bool {
 		return false
 	}
 	switch g.Status {
-	case "planning", "awaiting_plan_ok", "executing":
+	case "planning", "awaiting_plan_ok", "executing", "review":
 		return true
 	}
 	return false

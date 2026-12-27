@@ -608,7 +608,7 @@ func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, aut
 		slug = author.Slug
 	}
 	f.seq++
-	f.log = append(f.log, RoomLine{ID: id, Kind: kind, BotID: bid, Name: slug, Slug: slug, Text: text, Seq: f.seq, At: time.Now()})
+	f.log = append(f.log, RoomLine{ID: id, Kind: kind, Source: source, BotID: bid, Name: slug, Slug: slug, Text: text, Seq: f.seq, At: time.Now()})
 	return id
 }
 
