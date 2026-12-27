@@ -68,7 +68,11 @@ enum class MascotMood(val raw: String) {
     Idle("idle"), Listen("listen"), Think("think"), Speak("speak"), Happy("happy"),
     // feelings, read from the conversation (MascotCue)
     Shy("shy"), Angry("angry"), Busy("busy"), Relaxed("relaxed"), Embarrassed("embarrassed"), Nervous("nervous"), Scared("scared"),
-    Tired("tired"), Exhausted("exhausted"), Sob("sob"), Wronged("wronged"), Hurt("hurt"), Like("like"), Smitten("smitten"), Love("love"), Lewd("lewd");
+    Tired("tired"), Exhausted("exhausted"), Sob("sob"), Wronged("wronged"), Hurt("hurt"), Like("like"), Smitten("smitten"), Love("love"), Lewd("lewd"),
+    // work states and the rest of the face: proud of a finished job, dizzy
+    // when something broke, asleep when left alone long enough
+    Proud("proud"), Celebrate("celebrate"), Focused("focused"), Expect("expect"), Surprised("surprised"),
+    Curious("curious"), Confused("confused"), Dizzy("dizzy"), Sleepy("sleepy");
 
     companion object {
         /** Moods a reply leaves her in until you act, not a two-second flash. */
@@ -140,6 +144,34 @@ object MascotCue {
         Entry(
             MascotMood.Nervous, listOf("😟", "😥", "😖"),
             listOf("紧张", "着急", "急", "赶紧", "马上", "快点", "来不及", "截止", "deadline", "紧急", "千万别", "小心", "确认一下", "需要你确认", "urgent", "asap", "hurry", "nervous", "careful", "please confirm"),
+        ),
+        Entry(
+            MascotMood.Celebrate, listOf("🎉", "🥳", "🏆", "🎊"),
+            listOf("搞定了", "完成了", "大功告成", "交差", "验收通过", "all done", "mission accomplished", "shipped it"),
+        ),
+        Entry(
+            MascotMood.Proud, listOf("😎", "💪", "🦚"),
+            listOf("得意", "怎么样", "厉害吧", "我做到了", "夸夸我", "看我的", "nailed it", "told you", "proud of"),
+        ),
+        Entry(
+            MascotMood.Surprised, listOf("😲", "😮", "🫢", "❗"),
+            listOf("哇", "真的吗", "居然", "没想到", "天哪", "不会吧", "wow", "really?", "no way", "oh my"),
+        ),
+        Entry(
+            MascotMood.Curious, listOf("👀", "🔍", "🤔"),
+            listOf("这是什么", "看看这个", "好奇", "什么东西", "点开看看", "what is this", "curious", "let me look"),
+        ),
+        Entry(
+            MascotMood.Confused, listOf("😕", "🌀", "❓"),
+            listOf("没看懂", "看不懂", "什么意思", "不明白", "搞不懂", "confused", "don't get it", "what do you mean"),
+        ),
+        Entry(
+            MascotMood.Dizzy, listOf("💫", "😵‍💫", "🥴"),
+            listOf("晕了", "头晕", "眼花", "转圈", "dizzy", "head is spinning"),
+        ),
+        Entry(
+            MascotMood.Sleepy, listOf("💤", "😴"),
+            listOf("睡着了", "打瞌睡", "zzz", "falling asleep", "dozing"),
         ),
         Entry(
             MascotMood.Relaxed, listOf("😌", "☕", "🍵", "🛀", "🌿"),
@@ -479,6 +511,7 @@ fun MascotBadge(
     var longRun by remember { mutableStateOf(false) }
     /** Nothing has happened for a while: she settles in. */
     var lazing by remember { mutableStateOf(false) }
+    var deepIdle by remember { mutableStateOf(false) }
 
     fun show(feeling: MascotMood, seconds: Double) {
         flash = feeling
@@ -539,8 +572,12 @@ fun MascotBadge(
     LaunchedEffect(app?.connectionGeneration) { AlmaVitalsModel.watch(app?.api) }
     LaunchedEffect(tick, sendTick, focused, generating) {
         lazing = false
+        deepIdle = false
         delay(75_000)
         lazing = true
+        // Left alone long enough she drops off entirely.
+        delay(240_000)
+        deepIdle = true
     }
     LaunchedEffect(model) {
         val m = model ?: return@LaunchedEffect
@@ -553,13 +590,18 @@ fun MascotBadge(
                 scope.launch { AlmaVitalsModel.refresh(app?.api) }
                 val last = m.messages.lastOrNull()
                 if (m.lastError != null) {
-                    show(MascotMood.Embarrassed, 3.0)
+                    show(MascotMood.Dizzy, 3.0)
                 } else if (last != null && last.role == MessageRole.Assistant && last.parts.any { it.kind == PartKind.Text }) {
                     // How the reply ends is how she feels about it; a plain good answer
                     // is a smile, unless she is really tired or low right now.
                     val text = last.parts.filter { it.kind == PartKind.Text }.joinToString("\n") { it.text }
+                    val usedTools = last.parts.any { it.kind == PartKind.Tool }
                     val f = MascotCue.feeling(text.takeLast(240))
-                        ?: (if (AlmaVitalsModel.vitals?.face == null) MascotMood.Happy else null)
+                        ?: (if (AlmaVitalsModel.vitals?.face == null) {
+                            // A finished job earns a proud chin-up; a plain
+                            // answer just a smile.
+                            if (usedTools) MascotMood.Proud else MascotMood.Happy
+                        } else null)
                     if (f != null) { if (f in MascotMood.lingering) linger = f else show(f, 2.4) }
                 }
             }
@@ -570,9 +612,9 @@ fun MascotBadge(
     val target = when {
         model == null || title != null -> MascotMood.Idle
         // Waiting on you to approve something on the computer is nerve-racking.
-        awaitingApproval -> MascotMood.Nervous
+        awaitingApproval -> MascotMood.Expect
         flash != null -> flash!!
-        model.isGenerating -> if (talking) MascotMood.Speak else if (longRun) MascotMood.Busy else MascotMood.Think
+        model.isGenerating -> if (talking) MascotMood.Speak else if (longRun) MascotMood.Focused else MascotMood.Think
         model.composerFocused -> MascotMood.Listen
         // Between turns her face is how she actually is on the computer (tired
         // after a long night, sad, in love…), set by the fatigue and emotion
@@ -580,14 +622,16 @@ fun MascotBadge(
         // reply, or two faces of her on screen would disagree.
         AlmaVitalsModel.vitals?.face != null -> AlmaVitalsModel.vitals!!.face!!
         linger != null -> linger!!
-        lazing -> MascotMood.Relaxed
+        lazing -> if (deepIdle || java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 0..4) MascotMood.Sleepy else MascotMood.Relaxed
         else -> MascotMood.Idle
     }
     val tag = title ?: when (target) {
         MascotMood.Listen -> "Listening"
         MascotMood.Think -> "Thinking…"
-        MascotMood.Busy -> "Working…"
-        MascotMood.Nervous -> if (awaitingApproval) "Needs your OK" else "Alma"
+        MascotMood.Busy, MascotMood.Focused -> "Working…"
+        MascotMood.Expect -> "Needs your OK"
+        MascotMood.Sleepy -> "Sleeping"
+        MascotMood.Nervous -> "Alma"
         else -> "Alma"
     }
 
