@@ -8,7 +8,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
@@ -236,22 +235,23 @@ func (o *cvOnboarding) stopMedia() {
 
 // ---- media ----
 
-var cvMediaMu sync.Mutex
+var (
+	cvMediaHTTPClient = &http.Client{Timeout: 30 * time.Second}
+	cvMediaCacheDir   = os.UserCacheDir
+)
 
 // cvMediaFile fetches url once into the cache, and returns its path.
 func cvMediaFile(url string) (string, error) {
-	dir, err := os.UserCacheDir()
+	dir, err := cvMediaCacheDir()
 	if err != nil {
 		return "", err
 	}
 	sum := sha1.Sum([]byte(url))
 	p := filepath.Join(dir, "alma", "media", hex.EncodeToString(sum[:8])+path.Ext(url))
-	cvMediaMu.Lock()
-	defer cvMediaMu.Unlock()
 	if fi, err := os.Stat(p); err == nil && fi.Size() > 0 {
 		return p, nil
 	}
-	resp, err := http.Get(url)
+	resp, err := cvMediaHTTPClient.Get(url)
 	if err != nil {
 		return "", err
 	}
@@ -259,19 +259,28 @@ func cvMediaFile(url string) (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", os.ErrNotExist
 	}
-	_ = os.MkdirAll(filepath.Dir(p), 0o755)
-	tmp := p + ".part"
-	f, err := os.Create(tmp)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(filepath.Dir(p), ".media-*.part")
 	if err != nil {
 		return "", err
 	}
+	tmp := f.Name()
 	if _, err := io.Copy(f, resp.Body); err != nil {
 		f.Close()
 		os.Remove(tmp)
 		return "", err
 	}
-	f.Close()
-	return p, os.Rename(tmp, p)
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		os.Remove(tmp)
+		return "", err
+	}
+	return p, nil
 }
 
 // cvOnbLoadMedia fetches and opens the video (playbackRate 0.3, looping)

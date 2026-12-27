@@ -538,6 +538,13 @@ func teamInitials(name string) string {
 	return b.String()
 }
 
+var (
+	teamGravatarClient  = &http.Client{Timeout: 10 * time.Second}
+	teamGravatarBaseURL = "https://gravatar.com/avatar/"
+)
+
+const teamGravatarMaxBytes = 2 << 20
+
 func (a *App) teamFetchGravatar(st *teamState, hash string, px int) {
 	if st.gvFetch[hash] || st.gravatars[hash] != nil {
 		return
@@ -548,10 +555,10 @@ func (a *App) teamFetchGravatar(st *teamState, hash string, px int) {
 	st.gvFetch[hash] = true
 	go func() {
 		var img ui.ImageSource
-		resp, err := http.Get(fmt.Sprintf("https://gravatar.com/avatar/%s?s=%d&d=404", hash, px))
+		resp, err := teamGravatarClient.Get(fmt.Sprintf("%s%s?s=%d&d=404", teamGravatarBaseURL, hash, px))
 		if err == nil {
 			if resp.StatusCode == 200 {
-				if b, err := io.ReadAll(resp.Body); err == nil {
+				if b, err := io.ReadAll(io.LimitReader(resp.Body, teamGravatarMaxBytes)); err == nil {
 					img, _ = ui.DecodeImage(b)
 					releaseBitmapPixels(img)
 				}
