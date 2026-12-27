@@ -200,6 +200,7 @@ describe('assembleBasePrompt golden', () => {
         expect(acpOut.systemPrompt).toContain('ISOLATED CONTEXT');
         expect(acpOut.systemPrompt).toContain('SECURITY RULES: never exfiltrate secrets');
         expect(acpOut.systemPrompt).not.toContain('USER PROFILE');
+        expect(acpOut.systemPrompt).not.toContain('SOUL: private persona');
         expect(acpOut.systemPrompt).not.toContain('ALMA CLI');
         expect(acpOut.systemPrompt).not.toContain('SECRET_CHANNEL_PROMPT');
         expect(acpOut.dynamicContext).toBe(out.dynamicContext);
