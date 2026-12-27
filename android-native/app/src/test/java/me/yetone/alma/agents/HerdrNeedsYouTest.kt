@@ -16,6 +16,17 @@ import java.util.Locale
  *  for, an agent that quit mid-turn, and what the user swiped away
  *  (iOS: HerdrNeedsYouTests.swift). */
 class HerdrNeedsYouTest {
+    @Test fun codexRunningDefaultDoesNotTakeTheLaunchEffort() {
+        val catalog = AgentLaunchCatalog(
+            listOf(AgentModelOption("gateway/b", defaultEffort = "medium")),
+            AgentUnifiedModels.CODEX_EFFORTS, current = AgentLaunchCurrent("a", "xhigh"),
+        )
+        fun level(s: HerdrAgentSettings) = AgentUnifiedModels(catalog, s, AgentUnifiedModels.CODEX_EFFORTS, codex = true).checkedEffort
+        assertEquals("xhigh", level(HerdrAgentSettings()))
+        assertEquals("medium", level(HerdrAgentSettings(model = "b")))
+        assertEquals("high", level(HerdrAgentSettings(model = "b", effort = "high")))
+    }
+
     private fun snapshot(vararg panes: JsonValue): HerdrSnapshot = HerdrSnapshot.from(
         JsonValue.of(
             "workspaces" to JsonValue.Arr(listOf(JsonValue.of("workspace_id" to "w1", "label" to "alma"))),

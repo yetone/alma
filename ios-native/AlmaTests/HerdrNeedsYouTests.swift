@@ -125,6 +125,17 @@ final class HerdrNeedsYouTests: XCTestCase {
 
     /// Codex's transcript says "gpt-6.3-astra" for a gateway's
     /// "gate-one/codex/gpt-6.3-astra"; a level goes out with the listed name.
+    func testCodexRunningDefaultDoesNotTakeTheLaunchEffort() {
+        let l = AgentLaunch(models: [AgentLaunchModel(id: "gateway/b", defaultEffort: "medium")],
+                            current: .init(model: "a", effort: "xhigh"))
+        func level(_ s: HerdrAgentSettings) -> String? {
+            AgentPickerState.unifiedRunning(s, agent: "codex", launch: l).effort
+        }
+        XCTAssertEqual(level(.init()), "xhigh")
+        XCTAssertEqual(level(.init(model: "b")), "medium")
+        XCTAssertEqual(level(.init(model: "b", effort: "high")), "high")
+    }
+
     func testCodexEffortKeepsTheGatewayPrefix() {
         let one = AgentLaunchModel(id: "gate-one/codex/gpt-6.3-astra", label: "Astra", group: nil, efforts: ["low", "ultra"])
         let two = AgentLaunchModel(id: "gate-two/gpt-6.3-astra", label: "Astra", group: nil, efforts: ["low"])

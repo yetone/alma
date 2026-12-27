@@ -235,8 +235,9 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		cur = st.ModelProvider + "/" + cur // two providers may have the same model
 	}
 	effort := st.CurrentEffort()
-	// OpenCode's session says when it is on no level: its model's default.
-	if effort == "" && !(spec.HostSwitches && known) {
+	// Codex and OpenCode can explicitly run at the model's default,
+	// independent of the level configured for new chats.
+	if effort == "" && !(known && (spec.HostSwitches || agent == "codex")) {
 		effort = opts.StartEffort(cur, "")
 	}
 	if !d.picker.pendingAt.IsZero() && time.Since(d.picker.pendingAt) < 10*time.Second {
@@ -353,6 +354,9 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		// entry (Discord: 尉迟恭).
 		if v.checked != "" {
 			v.levels = opts.Levels(v.checked, spec.DefaultEfforts) // /model needs the model a level goes with
+			if m := opts.Listed(v.checked); m != nil && v.effort == "" && known {
+				v.effort = m.DefaultEffort
+			}
 		}
 		switchTo := a.hdcCodexSwitchOpt(ps, opts)
 		v.setModel = func(id string) {

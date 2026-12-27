@@ -832,17 +832,17 @@ class AgentUnifiedModels(
     server: AgentLaunchCatalog?,
     settings: HerdrAgentSettings,
     private val defaultEfforts: List<String>,
+    codex: Boolean = false,
 ) : AgentRunningModels {
     private val inUse: String? = settings.model?.trim()?.takeIf { it.isNotEmpty() }
         ?: settings.start
         ?: settings.defaultModel
         ?: server?.current?.model
-    private val level: String? = settings.effort?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        ?: settings.startEffort
-        ?: server?.current?.effort
-
     override val catalog: AgentLaunchCatalog = server ?: AgentLaunchCatalog(emptyList(), defaultEfforts)
     override val checkedModel: String? = inUse?.let { matchInCatalog(it, catalog) ?: it }
+    private val level: String? = settings.effort?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        ?: settings.startEffort
+        ?: if (codex && settings.model != null) catalog.model(checkedModel)?.defaultEffort else server?.current?.effort
     private val listed: AgentModelOption? get() = catalog.model(checkedModel)
     override val efforts: List<String> get() = listed?.efforts ?: catalog.efforts.ifEmpty { defaultEfforts }
     override val modelLabel: String? get() = listed?.title ?: inUse
@@ -949,7 +949,7 @@ class AgentSessionPick(
             "agy" -> AgentAgyModels(server, chat.settings)
             "claude" -> AgentSessionModels(server, chat.settings)
             "opencode" -> AgentOpenCodeModels(server, chat.settings)
-            else -> AgentUnifiedModels(server, chat.settings, defaultEfforts(resolvedAgent))
+            else -> AgentUnifiedModels(server, chat.settings, defaultEfforts(resolvedAgent), codex = resolvedAgent == "codex")
         }
 
     override val catalog: AgentLaunchCatalog get() = now.catalog

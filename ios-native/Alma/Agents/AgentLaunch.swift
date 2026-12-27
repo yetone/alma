@@ -911,7 +911,8 @@ struct AgentPickerState: Equatable {
         let l = launch ?? AgentLaunch(models: [], efforts: defaultEfforts(for: agent))
         let inUse = s.current ?? l.current?.model
         let checked = inUse.flatMap { matchInCatalog($0, in: l) }
-        let levelInUse = s.currentEffort ?? l.current?.effort
+        let fallback = agent == "codex" && s.model != nil ? l.model(checked)?.defaultEffort : l.current?.effort
+        let levelInUse = s.currentEffort ?? fallback
         let efforts: [String]
         if let checked, let m = l.model(checked), let own = m.efforts {
             efforts = own

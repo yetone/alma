@@ -39,6 +39,20 @@ afterEach(() => {
 });
 
 describe('HerdrTranscript', () => {
+    it('keeps Codex settings past a long result and reads the tier separately from the turn', () => {
+        const applied = '{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"b","reasoning_effort":"high","service_tier":"priority"}}}';
+        const turn = '{"type":"turn_context","payload":{"model":"b","effort":"low"}}';
+        const large = JSON.stringify({ type: 'response_item', payload: { output: 'x'.repeat(2048) } });
+        const { file } = writeTranscript(applied, turn, large, '{"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":73}}}}');
+        const chat = new HerdrTranscript(file, null, false, 'codex');
+        expect(chat.agentSettings(256)).toMatchObject({ model: 'b', effort: 'low', serviceTier: 'priority', contextTokens: 73 });
+        fs.appendFileSync(file, applied.replace('priority', 'default') + '\n');
+        expect(chat.agentSettings(256)).toMatchObject({ model: 'b', effort: 'high', serviceTier: 'default' });
+        fs.writeFileSync(file, turn + '\n' + large + '\n');
+        expect(chat.agentSettings(256)).toMatchObject({ model: 'b', effort: 'low' });
+        expect(chat.agentSettings(256)).not.toHaveProperty('serviceTier');
+    });
+
     it('pairs tool calls with their results and stores images', () => {
         const { transcript, imageDir } = writeTranscript(
             `{"type":"user","uuid":"u0","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>x</local-command-caveat>"}}`,

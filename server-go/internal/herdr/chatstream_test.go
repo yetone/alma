@@ -399,6 +399,41 @@ func TestChatSessionLeft(t *testing.T) {
 	}
 }
 
+func TestChatStreamCodexSessionSettings(t *testing.T) {
+	home := t.TempDir()
+	sid := "0199a000-0000-7000-8000-000000000099"
+	file := filepath.Join(home, ".codex", "sessions", "2026", "12", "16", "rollout-2026-12-16T00-00-00-"+sid+".jsonl")
+	settings := func(effort, tier string) string {
+		return `{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"model":"b","reasoning_effort":"` + effort + `","service_tier":"` + tier + `"}}}`
+	}
+	writeRows(t, file,
+		`{"type":"session_meta","payload":{"id":"`+sid+`","cwd":"/w","originator":"codex-tui"}}`,
+		settings("low", "default"),
+		`{"type":"response_item","payload":{"output":"`+strings.Repeat("x", 2<<20)+`"}}`,
+	)
+	snap := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"codex","agent_status":"idle","cwd":"/w","agent_session":{"agent":"codex","kind":"id","value":"`+sid+`"}}]}`)
+	g := newChatRig(t, home, nil, snap)
+	g.r.codex = herdrtranscript.NewCodexSessionFinder(herdrtranscript.CodexSessionFinderDeps{Home: home})
+	c := g.open("w1:p1", sizeOf(t, file))
+	check := func(effort, tier string) {
+		t.Helper()
+		if cl := c.Tick(); cl != nil {
+			t.Fatal(cl)
+		}
+		for _, msg := range g.take() {
+			if s := objOf(jobj(t, msg).Val("settings")); s != nil && s.Val("model") == "b" && s.Val("effort") == effort && s.Val("serviceTier") == tier {
+				return
+			}
+		}
+		t.Fatalf("missing update to %s / %s", effort, tier)
+	}
+	check("low", "default")
+	for _, pair := range [][2]string{{"high", "default"}, {"high", "priority"}, {"high", "default"}} {
+		appendRows(t, file, settings(pair[0], pair[1]))
+		check(pair[0], pair[1])
+	}
+}
+
 func TestChatStreamCodexLeftEmitsSessionChanged(t *testing.T) {
 	home := t.TempDir()
 	sid := "0199a000-0000-7000-8000-000000000099"
