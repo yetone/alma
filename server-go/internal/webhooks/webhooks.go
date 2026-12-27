@@ -1,7 +1,7 @@
 // Package webhooks starts Alma work from an HTTP POST: a trigger has a name
 // (its URL), a secret the sender signs with, a prompt template, and where
 // the work goes — a background run, the main conversation's inbox triage,
-// or a turn in one thread (Discord: Taichi94).
+// a turn in one thread (Discord: Taichi94), or a notice in that thread.
 //
 // A delivery is checked before anything runs: the source IP against the
 // trigger's allowlist, the body's signature (GitHub, Stripe, Slack,
@@ -47,6 +47,7 @@ const (
 	TargetRun    = "run"    // a background run of its own (personal dispatch); its conclusion is posted to the main conversation
 	TargetInbox  = "inbox"  // the main conversation's triage, as an outside message (personal inbound)
 	TargetThread = "thread" // a turn in ThreadID
+	TargetNotify = "notify" // a notice in ThreadID, outside the model's context
 )
 
 // BodyLimit caps a delivery's body.
@@ -394,7 +395,7 @@ func (s *Service) Receive(r *http.Request, name string, body []byte, test bool) 
 	if p.Event != "" {
 		title += " · " + p.Event
 	}
-	work := Work{Trigger: trig, Event: p.Event, Delivery: p.Delivery, Title: title, Text: Render(trig.Prompt, trig.Name, p)}
+	work := Work{Trigger: trig, Event: p.Event, Delivery: p.Delivery, Title: title, Text: trig.render(p)}
 	work.Trigger.Secret = ""
 	if deliver == nil {
 		s.updateEvent(ev.ID, func(e *Event) { e.Status, e.Reason = "failed", "no deliverer" })
@@ -632,11 +633,11 @@ func (in input) apply(t *Trigger) error {
 		switch v {
 		case "", TargetRun:
 			v = TargetRun
-		case TargetInbox, TargetThread:
+		case TargetInbox, TargetThread, TargetNotify:
 		case "main":
 			v = TargetInbox
 		default:
-			return errors.New("target must be run, inbox or thread")
+			return errors.New("target must be run, inbox, thread or notify")
 		}
 		t.Target = v
 	}
@@ -667,8 +668,8 @@ func (in input) apply(t *Trigger) error {
 		}
 		t.RatePerMinute = *in.RatePerMinute
 	}
-	if t.Target == TargetThread && t.ThreadID == "" {
-		return errors.New("target thread needs a threadId")
+	if (t.Target == TargetThread || t.Target == TargetNotify) && t.ThreadID == "" {
+		return fmt.Errorf("target %s needs a threadId", t.Target)
 	}
 	return nil
 }
