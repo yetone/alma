@@ -109,6 +109,15 @@ export const isGoalActive = (goal: GoalState | null | undefined): boolean => !!g
  */
 export const isGoalRunning = (goal: GoalState | null | undefined): boolean => isGoalActive(goal) && !goal!.pausedAt;
 
+/** A verdict belongs to the goal that was read before the model call.
+ * Edits keep setAt, and a new goal can reuse the same condition. Compare
+ * the flat, persisted state, independent of the order of its fields. */
+export function goalStillCurrent(snapshot: GoalState, live: GoalState | null): boolean {
+    if (!live || !isGoalRunning(live)) return false;
+    const keys = Object.keys(snapshot) as (keyof GoalState)[];
+    return keys.length === Object.keys(live).length && keys.every(key => snapshot[key] === live[key]);
+}
+
 /**
  * The evaluator's prompt.
  *

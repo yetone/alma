@@ -15,6 +15,7 @@ import {
     decideAfterTurn,
     evalRetryDelayMs,
     isGoalActive,
+    goalStillCurrent,
     isGoalRunning,
     MAX_CONDITION_LENGTH,
     MAX_EVAL_RETRIES,
@@ -34,6 +35,24 @@ describe('createGoal', () => {
 
     it('bounds the condition, because it is prepended to every evaluation', () => {
         expect(createGoal('x'.repeat(MAX_CONDITION_LENGTH + 500)).condition.length).toBe(MAX_CONDITION_LENGTH);
+    });
+});
+
+describe('goalStillCurrent', () => {
+    const goal = { condition: 'ship', setAt: 1, turnsEvaluated: 2 };
+
+    it('accepts a fresh read of the same goal, independent of field order', () => {
+        expect(goalStillCurrent(goal, { setAt: 1, turnsEvaluated: 2, condition: 'ship' })).toBe(true);
+    });
+
+    it('drops late results after a clear, pause, edit, replacement or newer decision', () => {
+        expect(goalStillCurrent(goal, null)).toBe(false);
+        expect(goalStillCurrent(goal, { ...goal, pausedAt: 4 })).toBe(false);
+        expect(goalStillCurrent(goal, { ...goal, condition: 'test' })).toBe(false);
+        expect(goalStillCurrent(goal, { ...goal, setAt: 2 })).toBe(false);
+        expect(goalStillCurrent(goal, { ...goal, turnsEvaluated: 3 })).toBe(false);
+        expect(goalStillCurrent(goal, { ...goal, evalFailures: 1 })).toBe(false);
+        expect(goalStillCurrent(goal, { ...goal, achievedAt: 5 })).toBe(false);
     });
 });
 
