@@ -32,6 +32,15 @@ type hdcPicker struct {
 	pendingModel      string
 	pendingEffort     string
 	pendingAt         time.Time
+	codex             *hdcCodexSelection
+}
+
+// Codex can confirm /model before it writes a turn (or even creates a
+// transcript). Keep that choice only while the session and its recorded
+// settings are unchanged.
+type hdcCodexSelection struct {
+	session, priorModel, priorEffort string
+	model, effort                    string
 }
 
 // hdcSwitchContinueSettle is the brief pause between sending /model and
@@ -52,6 +61,7 @@ func (a *App) hdcFetchModels(ps *hdcPaneSt, d *hdcDraft, agent, cwd string) {
 		return
 	}
 	if k.askFor != key {
+		k.codex = nil
 		if cached, ok := a.hdsLaunchCached(b.HostID, agent, cwd, account); ok {
 			k.opts = cached
 		} else {
@@ -239,6 +249,13 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	if effort == "" && !(spec.HostSwitches && known) {
 		effort = opts.StartEffort(cur, "")
 	}
+	if pick := d.picker.codex; pick != nil {
+		if agent != "codex" || pane.SessionID != pick.session || st.Model != pick.priorModel || st.Effort != pick.priorEffort {
+			d.picker.codex = nil
+		} else {
+			cur, effort = pick.model, pick.effort
+		}
+	}
 	if !d.picker.pendingAt.IsZero() && time.Since(d.picker.pendingAt) < 10*time.Second {
 		// Built again when the choice expires unconfirmed, not on whatever
 		// rebuilds the window next.
@@ -354,7 +371,12 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 		if v.checked != "" {
 			v.levels = opts.Levels(v.checked, spec.DefaultEfforts) // /model needs the model a level goes with
 		}
-		switchTo := a.hdcCodexSwitchOpt(ps, opts)
+		switchTo := a.hdcCodexSwitchOpt(ps, opts, func(model, level string) {
+			d.picker.codex = &hdcCodexSelection{
+				session: pane.SessionID, priorModel: st.Model, priorEffort: st.Effort,
+				model: model, effort: level,
+			}
+		})
 		v.setModel = func(id string) {
 			hdsRememberRecent(v.agent, id)
 			shouldContinue := d.picker.continueAfterPick
@@ -447,11 +469,11 @@ func (a *App) hdcContinueAfterModelSwitch(ps *hdcPaneSt, agent, paneID string, b
 // codex takes without opening its picker; More in Codex… opens codex's own
 // picker without popping open the sidebar terminal.
 func (a *App) hdcCodexSwitch(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, effort string) {
-	sw := a.hdcCodexSwitchOpt(ps, opts)
+	sw := a.hdcCodexSwitchOpt(ps, opts, nil)
 	return func(model, effort string) { sw(model, effort, false) }
 }
 
-func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch) func(model, effort string, shouldContinue bool) {
+func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch, confirmed func(string, string)) func(model, effort string, shouldContinue bool) {
 	return func(model, effort string, shouldContinue bool) {
 		b, paneID := ps.sel.Backend, ps.sel.Pane.ID
 		pane := ps.sel.Pane
@@ -462,7 +484,7 @@ func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch) func(mode
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			before, _ := b.Screen(ctx, paneID, false)
+			before, readErr := b.Screen(ctx, paneID, false)
 			a.update(func() {
 				a.hdcPrompt(ps, cmd, false, func(err error) {
 					if err != nil {
@@ -485,16 +507,23 @@ func (a *App) hdcCodexSwitchOpt(ps *hdcPaneSt, opts herdr.AgentLaunch) func(mode
 						ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 						defer cancel()
 						ok := false
+						var level string
 						for i := 0; i < 6 && !ok; i++ {
 							if !hdcSleep(ctx, 400*time.Millisecond) {
 								break
 							}
-							if after, err := b.Screen(ctx, paneID, false); err == nil {
-								ok = herdr.CodexModelSwitched(before, after)
+							if after, err := b.Screen(ctx, paneID, false); err == nil && readErr == nil {
+								level, ok = herdr.CodexModelSwitchResult(before, after)
 							}
 						}
 						a.update(func() {
 							if ok {
+								if level == "" {
+									level = effort
+								}
+								if confirmed != nil {
+									confirmed(model, level)
+								}
 								name := opts.ModelName(model)
 								if effort != "" {
 									name += " · " + hdsEffortName(effort)

@@ -17,6 +17,101 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// Before the first turn there is no transcript. The next effort change
+// must target the model Codex acknowledged, even after the picker timeout.
+func TestHdcCodexEffortAfterModelSwitch(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	var mu sync.Mutex
+	var prompts []string
+	var screen string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Method string
+			Params map[string]any
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		defer mu.Unlock()
+		if body.Method == "agent.prompt" {
+			cmd, _ := body.Params["text"].(string)
+			prompts = append(prompts, cmd)
+			level := "low"
+			if len(prompts) == 2 {
+				level = "high"
+			}
+			screen += "• Model changed to model-b " + level + " for this session only\n"
+			_, _ = w.Write([]byte(`{"result":{"typed":true}}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"read": map[string]any{"text": screen}}})
+	}))
+	defer srv.Close()
+	a := New()
+	defer a.Close()
+	updates := make(chan func(), 64)
+	a.post = func(fn func()) { updates <- fn }
+	pane := herdr.ChatPane{ID: "p1", Agent: "codex", Cwd: "/w", AgentStatus: "idle"}
+	ps := &hdcPaneSt{key: "local:p1", sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", srv.URL), Pane: pane}}
+	d := a.hdcSt().draft(ps.key)
+	d.picker.askFor, d.picker.askAt = "local\x00codex\x00/w", time.Now()
+	d.picker.opts = herdr.AgentLaunch{
+		CurrentModel: "model-a", CurrentEffort: "medium",
+		Models: []herdr.AgentModelOption{{ID: "model-a"}, {ID: "model-b"}},
+	}
+	var st *herdr.AgentSettings
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(560).Children(func() {
+			a.hdcModelPickers(c, theme.Light(), ps, d, pane, st, nil, nil, func(string) {})
+		})
+	}, 600, 700)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("click %q: %v (texts=%v)", label, err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	confirm := func(n int) {
+		t.Helper()
+		timeout := time.After(4 * time.Second)
+		for a.toastSeq < n {
+			select {
+			case fn := <-updates:
+				fn()
+			case <-timeout:
+				t.Fatal("no model confirmation")
+			}
+		}
+		tt.Frame()
+	}
+	tt.Frame()
+	click("model-a")
+	click("model-b")
+	confirm(1)
+	d.picker.pendingAt = time.Now().Add(-time.Minute)
+	tt.Frame()
+	if !tt.HasText("model-b") || !tt.HasText("Low") {
+		t.Errorf("after model confirmation: %v", tt.Texts())
+	}
+	click("Low")
+	click("High")
+	confirm(2)
+	mu.Lock()
+	got := slices.Clone(prompts)
+	mu.Unlock()
+	if !slices.Equal(got, []string{"/model model-b", "/model model-b --reasoning=high"}) {
+		t.Errorf("sent %q", got)
+	}
+	if !tt.HasText("High") {
+		t.Errorf("after effort confirmation: %v", tt.Texts())
+	}
+	st = &herdr.AgentSettings{Model: "model-a", Effort: "medium"}
+	tt.Frame()
+	if !tt.HasText("model-a") || !tt.HasText("Medium") {
+		t.Errorf("transcript did not take over: %v", tt.Texts())
+	}
+}
+
 // A gateway's model is listed as "gateway/path/model", and Codex's
 // transcript names it "model" alone. Switching the level goes by the listed
 // name, prefix and all, and offers the levels that model has; two gateways

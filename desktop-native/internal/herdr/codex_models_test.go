@@ -30,13 +30,13 @@ func TestCodexModelSwitched(t *testing.T) {
 	picker := codexScreen(t, "model-0.172.txt")
 	changed := codexScreen(t, "model-changed-0.172.txt")
 	refused := codexScreen(t, "model-refused-0.172.txt")
-	if !CodexModelSwitched(picker, changed) {
-		t.Fatal("a new notice is a switch")
+	if level, ok := CodexModelSwitchResult(picker, changed); !ok || level != "high" {
+		t.Fatalf("got (%q, %v), want the last confirmed effort (high, true)", level, ok)
 	}
-	if CodexModelSwitched(changed, changed) {
+	if _, ok := CodexModelSwitchResult(changed, changed); ok {
 		t.Fatal("the same screen again is no switch")
 	}
-	if CodexModelSwitched(changed, refused) {
+	if _, ok := CodexModelSwitchResult(changed, refused); ok {
 		t.Fatal("an argument codex refused is no switch")
 	}
 }
