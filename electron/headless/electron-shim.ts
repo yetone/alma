@@ -478,7 +478,7 @@ export const screen = {
 
 // The native desktop app (desktop-native) feeds the idle time, its
 // window's focus and the power events (POST /api/native-power ->
-// nativeUpdate). Without it, as before: never idle, no events.
+// nativeUpdate). Without it, idle is unknown (-1), no events.
 type PowerHandler = (...args: any[]) => void;
 const powerHandlers = new Map<string, Set<PowerHandler>>();
 const POWER_EVENTS = new Set(['suspend', 'resume', 'lock-screen', 'unlock-screen', 'shutdown']);
@@ -500,13 +500,15 @@ export const powerMonitor = {
     },
     off(event: string, handler: PowerHandler) { return powerMonitor.removeListener(event, handler); },
     getSystemIdleTime(): number {
-        if (!nativeIdle) return 0;
+        if (!nativeIdle) return -1;
         // Fed every few seconds; between feeds the idle time keeps growing.
         return Math.floor(nativeIdle.seconds + (Date.now() - nativeIdle.at) / 1000);
     },
     getSystemIdleState(threshold: number): string {
         if (screenLocked) return 'locked';
-        return powerMonitor.getSystemIdleTime() >= threshold ? 'idle' : 'active';
+        const idle = powerMonitor.getSystemIdleTime();
+        if (idle < 0) return 'unknown';
+        return idle >= threshold ? 'idle' : 'active';
     },
     /** Whether the native app's main window has focus (headless only). */
     nativeFocused(): boolean { return nativeFocused; },

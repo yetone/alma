@@ -1359,7 +1359,9 @@ function userIsAtDesk(): boolean {
     try {
         const focused = BrowserWindow.getFocusedWindow() || (powerMonitor as { nativeFocused?: () => boolean }).nativeFocused?.();
         const limit = focused ? AT_DESK_FOCUSED_IDLE_SECONDS : AT_DESK_IDLE_SECONDS;
-        return powerMonitor.getSystemIdleTime() < limit;
+        const idle = powerMonitor.getSystemIdleTime();
+        if (idle < 0) return false;
+        return idle < limit;
     } catch {
         return false;
     }
