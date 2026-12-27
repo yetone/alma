@@ -101,8 +101,8 @@
         "clientOnly": "這台電腦只作為用戶端",
         "clientOnlyHint": "本機不執行 Agent 和本機服務，啟動後直接連到記住的主機。",
         "clientOnlyNeedsHost": "先記住一台主機。",
-        "restartToApply": "重啟 Alma 後生效",
-        "restart": "立即重啟",
+        "restartToApply": "重新啟動 Alma 後生效",
+        "restart": "立即重新啟動",
         "unreachable": "連不上 {{host}}，已切回本機",
         "retry": "重試",
         "retryFailed": "仍然連不上 {{host}}"
@@ -143,7 +143,7 @@
         "noCalendarEvents": "主機日曆在此範圍沒有安排。",
         "conversations": "此期間有訊息的對話",
         "noConversations": "此期間沒有找到訊息，不代表沒有工作成果。",
-        "moreSources": "還存在更多來源，目前列表並非完整覆蓋。",
+        "moreSources": "還存在更多來源，目前清單並非完整覆蓋。",
         "reminders": "此期間到期的提醒與週期安排",
         "noReminders": "沒有找到可確定到期時間的提醒。"
     },
@@ -218,9 +218,9 @@
         "aihubmix": {
             "name": "AiHubMix",
             "description": "安全便宜快速，可以使用支付寶支付",
-            "affiliateNoteBefore": "通過",
+            "affiliateNoteBefore": "透過",
             "affiliateLinkText": "此連結",
-            "affiliateNoteAfter": "註冊可以幫助 Alma 獲得一點收益以持續開發，感謝你的支援！"
+            "affiliateNoteAfter": "註冊可以幫助 Alma 獲得一點收益以持續開發，感謝你的支持！"
         },
         "volcengine": {
             "name": "火山引擎",
@@ -252,7 +252,7 @@
         "goalStrip": {
             "goalActive": "進行中的目標",
             "goalPaused": "已暫停的目標",
-            "looping": "迴圈中",
+            "looping": "循環中",
             "loopMeta": "每 {{mins}} 分鐘 · 第 {{count}} 次"
         },
         "linkMenu": {
@@ -362,7 +362,7 @@
         "loadSlow": "對話仍在載入…",
         "loadFailed": "無法載入這個對話",
         "loadTimedOut": "Alma 服務沒有及時回應。",
-        "loadNoServer": "Alma 服務沒有回應，可能正在重啟。",
+        "loadNoServer": "Alma 服務沒有回應，可能正在重新啟動。",
         "loadRetry": "重試",
         "longMessage": "訊息過長，僅顯示前 {{shown}}（共 {{total}}）。",
         "openFullText": "開啟全文",
@@ -467,7 +467,7 @@
         },
         "recovery": {
             "chip": "已從上次中斷處繼續",
-            "detail": "任務進行中 Alma 重啟了，已自動從中斷處接著做，無需操作。"
+            "detail": "任務進行中 Alma 重新啟動了，已自動從中斷處接著做，無需操作。"
         },
         "compact": {
             "success": "已壓縮 {{count}} 則訊息，節省約 {{tokens}} 個 token",
@@ -526,7 +526,7 @@
         },
         "todo": {
             "progress": "已完成 {{completed}} / {{total}} 個任務",
-            "clear": "清除任務列表"
+            "clear": "清除任務清單"
         },
         "plan": {
             "rework": "正在重做 {{ref}} 的評審回饋",
@@ -650,7 +650,7 @@
         },
         "rollback": {
             "title": "還原到此訊息",
-            "description": "這將把所有檔案恢復到傳送這則訊息時的狀態，撤銷 AI 回覆及之後所有訊息的檔案修改。",
+            "description": "這將把所有檔案恢復到傳送這則訊息時的狀態，復原 AI 回覆及之後所有訊息的檔案修改。",
             "filesOnly": "僅還原檔案",
             "filesOnlyDescription": "恢復檔案到傳送此訊息時的狀態，但保留所有對話歷史",
             "filesAndMessages": "還原檔案和訊息",
@@ -718,14 +718,14 @@
                 "arrow": "箭頭"
             },
             "color": "顏色",
-            "undo": "撤銷",
+            "undo": "復原",
             "redo": "重做",
             "clearAll": "清除全部",
             "exit": "退出標註",
             "regionPlaceholder": "這裡要怎麼改？",
             "removeRegion": "刪除該區域",
             "overallNotePlaceholder": "整體說明（選填）：風格 / 光線 / 不要動的地方…",
-            "apply": "應用程式編輯",
+            "apply": "套用編輯",
             "applyDisabledHint": "先在圖上畫一處並寫說明",
             "applyShortcut": "⌘↵",
             "canvasHint": "在圖上畫出要改的地方，每處會就地浮現說明框，寫上「這裡要怎麼改」",
@@ -782,11 +782,11 @@
             "items": {
                 "Task": {
                     "label": "任務委派",
-                    "description": "啟動託管子代理來處理多步驟任務。"
+                    "description": "啟動託管子 Agent 來處理多步驟任務。"
                 },
                 "TodoWrite": {
                     "label": "待辦同步",
-                    "description": "在執行計畫時更新共享待辦列表。"
+                    "description": "在執行計畫時更新共用待辦清單。"
                 },
                 "EnterPlanMode": {
                     "label": "進入規劃模式",
@@ -875,7 +875,7 @@
             "bundled": "內建技能",
             "personal": "個人技能",
             "claudeCode": "Claude Code 技能",
-            "marketplace": "應用程式市集技能",
+            "marketplace": "市集技能",
             "project": "專案技能",
             "noSkills": "暫無可用技能",
             "selectedCount": "{{count}} 個技能",
@@ -1002,7 +1002,7 @@
         "attachFiles": "新增檔案",
         "optimizePrompt": "優化提示詞",
         "optimizePromptCancel": "正在優化提示詞… 點選取消",
-        "undoOptimizePrompt": "撤銷優化",
+        "undoOptimizePrompt": "復原優化",
         "optimizePromptFailed": "優化提示詞失敗",
         "noModelFound": "未找到模型。",
         "noModelsFound": "未找到模型",
@@ -1038,7 +1038,7 @@
             "default": "預設思考強度"
         },
         "personal": {
-            "unavailable": "個人代理程式不可用。請重啟 Alma 後再試。",
+            "unavailable": "個人 Agent 不可用。請重新啟動 Alma 後再試。",
             "kind": {
                 "routine": "排程任務",
                 "dispatch": "派發",
@@ -1068,7 +1068,7 @@
                 "spend": "購買、付款或預訂",
                 "spendHint": "下單、付款、訂座訂票"
             },
-            "heading": "個人代理程式",
+            "heading": "個人 Agent",
             "intro": "排程任務、從主對話派發的工作和轉來的訊息都在背景執行。它們會把結果彙報到你的主對話，並遵守下面的規則。",
             "main": "主對話",
             "openMain": "開啟",
@@ -1128,7 +1128,7 @@
             "runsHideQuiet": "隱藏「Nothing to report」",
             "runsSearch": "搜尋背景執行",
             "runsNoMatch": "沒有符合的執行。",
-            "title": "個人代理程式"
+            "title": "個人 Agent"
         },
         "plugins": {
             "providerSetupHint": "安裝 Provider 外掛後，請前往 {link} 完成後續設定。",
@@ -1190,7 +1190,7 @@
         "generalClient": {
             "noRow": "這台電腦上還沒有儲存過設定",
             "runLocally": "在這台電腦上執行 Alma",
-            "runLocallyDesc": "重啟後，這台電腦有自己的對話、agent 和全部設定"
+            "runLocallyDesc": "重新啟動後，這台電腦有自己的對話、agent 和全部設定"
         },
         "generalShort": {
             "toolModel": "用於標題、記憶、活動總結等背景任務",
@@ -1200,11 +1200,11 @@
             "windowsShell": "Bash 工具執行指令所用的 Shell",
             "trayIconStyle": "Windows 系統匣中顯示的圖示樣式",
             "titleInstructions": "工具模型為對話命名的方式",
-            "autoResumeUsageLimit": "觸發用量上限或限流後自動將對話移入延後列表，並在額度重設時自動傳送繼續",
+            "autoResumeUsageLimit": "觸發用量上限或限流後自動將對話移入延後清單，並在額度重設時自動傳送繼續",
             "autoSwitchSidebar": "關閉後，在 Herdr 中點選 Alma 工作階段（或在 Alma 中點選 Herdr 工作階段）僅開啟對應對話，不自動跳轉側邊欄",
             "syncSidebarHost": "關閉後，Alma 與 Herdr 各自獨立切換和記住選中的電腦，不再連動",
-            "herdrShowPermissionButton": "在 Herdr 側邊欄列表和對話工具列顯示權限小盾牌按鈕（關閉後仍可透過右鍵選單切換）",
-            "herdrDefaultAgent": "點選新增按鈕或按 ⌘N 時直接用所選代理程式新增工作階段（右鍵新增按鈕仍可選擇其他代理程式）",
+            "herdrShowPermissionButton": "在 Herdr 側邊欄清單和對話工具列顯示權限小盾牌按鈕（關閉後仍可透過右鍵選單切換）",
+            "herdrDefaultAgent": "點選新增按鈕或按 ⌘N 時直接用所選 Agent 新增工作階段（右鍵新增按鈕仍可選擇其他 Agent）",
             "herdrNewWorkspaces": "所選的沒在執行時，用另一個"
         },
         "language": "語言",
@@ -1263,7 +1263,7 @@
         "unsavedChanges": "未儲存的更改",
         "allSaved": "所有更改已儲存",
         "saving": "儲存中…",
-        "resetConfirm": "確定要將所有設定重設為預設值嗎？此操作無法撤銷。",
+        "resetConfirm": "確定要將所有設定重設為預設值嗎？此操作無法復原。",
         "resetFailed": "重設設定失敗",
         "exportFailed": "匯出設定失敗",
         "importFailed": "匯入設定失敗",
@@ -1320,14 +1320,14 @@
             "description": "Alma 是 <author>yetone</author> 打造的優雅 AI 供應商編排桌面版。",
             "version": "目前版本",
             "statusLabel": "更新狀態",
-            "remoteRestarting": "那台電腦上的 Alma 正在重啟並安裝更新。",
-            "remoteAsked": "請在那台電腦上確認重啟。",
+            "remoteRestarting": "那台電腦上的 Alma 正在重新啟動並安裝更新。",
+            "remoteAsked": "請在那台電腦上確認重新啟動。",
             "checkUpdates": "檢查更新",
             "checking": "正在檢查…",
             "lastChecked": "上次檢查",
             "autoDownload": "自動下載更新",
-            "autoDownloadDesc": "發現新版本時在背景下載，下載完成後提示重啟即可升級。",
-            "autoRestart": "更新後自動重啟",
+            "autoDownloadDesc": "發現新版本時在背景下載，下載完成後提示重新啟動即可升級。",
+            "autoRestart": "更新後自動重新啟動",
             "maxPerDay": {
                 "title": "每天最多自動更新",
                 "unlimited": "不限"
@@ -1348,7 +1348,7 @@
                 "updateAvailable": "發現新版本！",
                 "upToDate": "已經是最新版本。",
                 "downloading": "正在下載更新…",
-                "downloaded": "更新已下載，重啟即可套用。",
+                "downloaded": "更新已下載，重新啟動即可套用。",
                 "error": "檢查更新失敗",
                 "unsupported": "目前建置不支援自動更新。"
             },
@@ -1363,7 +1363,7 @@
             "description": "管理 AI 記憶和上下文設定",
             "memoryFeature": "記憶功能",
             "enableMemory": "啟用記憶",
-            "enableMemoryDesc": "啟用後，AI 將記住你對話中的重要資訊，並使用這些資訊提供更個性化的回覆。",
+            "enableMemoryDesc": "啟用後，AI 將記住你對話中的重要資訊，並使用這些資訊提供更個人化的回覆。",
             "source": "記憶來源",
             "sourceBuiltin": "Alma",
             "sourceMcp": "MCP 伺服器",
@@ -1428,9 +1428,9 @@
             "rewrittenAs": "實際搜尋：",
             "searchResults": "搜尋結果",
             "match": "符合",
-            "memoryList": "記憶列表",
+            "memoryList": "記憶清單",
             "clearAll": "清空全部",
-            "clearAllConfirm": "確定要刪除所有記憶嗎？此操作無法撤銷。",
+            "clearAllConfirm": "確定要刪除所有記憶嗎？此操作無法復原。",
             "loading": "載入中…",
             "noMemories": "暫無記憶。記憶會從你的對話中自動建立，或者你可以手動新增。",
             "auto": "自動",
@@ -1445,8 +1445,8 @@
             "fromAll": "全部",
             "fromActivity": "螢幕活動",
             "fromOther": "其他",
-            "clearActivityConfirm": "確定要刪除所有來自螢幕活動的記憶嗎？其他記憶會保留。此操作無法撤銷。",
-            "clearOtherConfirm": "確定要刪除螢幕活動以外的所有記憶嗎？來自螢幕活動的記憶會保留。此操作無法撤銷。",
+            "clearActivityConfirm": "確定要刪除所有來自螢幕活動的記憶嗎？其他記憶會保留。此操作無法復原。",
+            "clearOtherConfirm": "確定要刪除螢幕活動以外的所有記憶嗎？來自螢幕活動的記憶會保留。此操作無法復原。",
             "clearFailed": "沒能清空記憶",
             "fromChat": "來自對話",
             "viewMessage": "檢視訊息",
@@ -1501,7 +1501,7 @@
                 },
                 "progressArchived": "已封存：{{exact}} 完全重複 · {{expired}} 過期 · {{similarity}} 近似 · {{llm}} LLM 合併",
                 "dedupAcrossUserIds": "跨使用者命名空間去重",
-                "dedupAcrossUserIdsDesc": "啟用時，來自不同 channel bridge（Slack、Discord 等）的完全相同的記憶會合併為一條。多使用者共享場景中需要保留各 namespace 各自的副本時關閉此項。",
+                "dedupAcrossUserIdsDesc": "啟用時，來自不同 channel bridge（Slack、Discord 等）的完全相同的記憶會合併為一條。多使用者共用場景中需要保留各 namespace 各自的副本時關閉此項。",
                 "exportSnapshot": "匯出記憶快照",
                 "exporting": "正在匯出…",
                 "exportFailed": "匯出失敗",
@@ -1547,33 +1547,33 @@
             "chat": "對話",
             "panel": "側面板",
             "bots": "機器人和房間",
-            "goals": "目標和迴圈",
+            "goals": "目標和循環",
             "openInEditor": "在編輯器中開啟",
             "simulator": "模擬器",
             "git": "變更和提交"
         },
         "general": {
             "title": "通用",
-            "keepAwake": "代理程式工作時保持電腦喚醒",
-            "herdrSkipPermissions": "新開程式設計代理程式時跳過權限確認",
+            "keepAwake": "Agent 工作時保持電腦喚醒",
+            "herdrSkipPermissions": "新開程式設計 Agent 時跳過權限確認",
             "herdrShowPermissionButton": "顯示 Herdr 權限切換按鈕",
-            "herdrDefaultAgent": "新增 Herdr 工作階段預設代理程式",
+            "herdrDefaultAgent": "新增 Herdr 工作階段預設 Agent",
             "herdrNewWorkspaces": "新工作區開啟在",
             "herdrNewWorkspacesCore": "Herdr Core",
             "herdrNewWorkspacesTui": "herdr TUI",
             "herdrDefaultAgentAsk": "每次詢問",
             "installAgentSkills": "給程式設計 Agent 安裝 Alma 的技能",
             "agentSkill": {
-                "sendFile": "發文件和小工具到對話",
+                "sendFile": "傳送檔案和小工具到對話",
                 "swarm": "Swarm",
                 "lead": "統籌",
                 "legion": "軍團",
                 "computerUse": "操作電腦（computer use）"
             },
-            "herdrRecaps": "回到代理程式對話時生成回顧",
+            "herdrRecaps": "回到 Agent 對話時生成回顧",
             "autoSwitchSidebar": "點選跨側工作階段時自動切換 Alma / Herdr 側邊欄",
             "syncSidebarHost": "在 Alma 與 Herdr 之間同步切換電腦",
-            "codingAgents": "程式設計代理程式",
+            "codingAgents": "程式設計 Agent",
             "installAgent": "安裝",
             "herdrEnabled": "使用 Herdr",
             "use": {
@@ -1585,7 +1585,7 @@
             "confirmThreadDelete": "刪除對話前先確認",
             "confirmHerdrTabClose": "關閉 Agent 分頁前先確認",
             "agentSleep": {
-                "title": "空閒代理程式自動休眠",
+                "title": "空閒 Agent 自動休眠",
                 "off": "關閉",
                 "minutes": "{{n}} 分鐘",
                 "hours": "{{n}} 小時",
@@ -1627,7 +1627,7 @@
             "useDefault": "使用預設工具模型",
             "searchModels": "搜尋模型…",
             "noResults": "未找到模型",
-            "acpOnly": "ACP 代理程式不能執行背景任務，請新增一個 API 供應商來選擇工具模型。",
+            "acpOnly": "ACP Agent 不能執行背景任務，請新增一個 API 供應商來選擇工具模型。",
             "noModels": "暫無可用模型",
             "test": "測試模型",
             "testSuccess": "測試通過",
@@ -1692,7 +1692,7 @@
             "profileFastInherit": "跟隨子 Agent 預設",
             "flowHint": "執行時流程：父助手選擇 agent profile -> Alma 對應到執行模式 -> 注入 specialist prompt -> 該 specialist 再按需繼續透過 agent_id 委派。",
             "providersCta": "調整 Providers，讓 specialist 更強",
-            "rosterTitle": "成員列表",
+            "rosterTitle": "成員清單",
             "rosterDesc": "選擇一個 profile 檢視或編輯它的 brief。",
             "addCustom": "自訂",
             "restoreBuiltIns": "恢復內建",
@@ -1738,10 +1738,10 @@
                 "custom": "自訂 Profile",
                 "customHint": "除了內建 crew 以外，你額外定義的角色。"
             },
-            "subagents": "子代理",
-            "subagentsDesc": "對話可以用 Task 工具把工作交給子代理。關閉後，所有對話都自己完成工作。",
-            "maxSteps": "每次子代理執行的步數",
-            "maxStepsDesc": "接近上限時子代理會收尾並彙報。10–500。",
+            "subagents": "子 Agent",
+            "subagentsDesc": "對話可以用 Task 工具把工作交給子 Agent。關閉後，所有對話都自己完成工作。",
+            "maxSteps": "每次子 Agent 執行的步數",
+            "maxStepsDesc": "接近上限時子 Agent 會收尾並彙報。10–500。",
             "builtin": {
                 "designer": {
                     "name": "設計師",
@@ -1782,7 +1782,7 @@
             "modes": {
                 "general-purpose": {
                     "label": "通用",
-                    "desc": "在檔案、終端和網頁之間兼顧研究與執行。"
+                    "desc": "在檔案、終端機和網頁之間兼顧研究與執行。"
                 },
                 "statusline-setup": {
                     "label": "狀態列設定",
@@ -1812,7 +1812,7 @@
         },
         "channels": {
             "title": "頻道",
-            "showInChatList": "在工作階段列表中顯示頻道對話"
+            "showInChatList": "在工作階段清單中顯示頻道對話"
         },
         "providers": {
             "title": "供應商",
@@ -1867,9 +1867,9 @@
             "maxTurnMinutes": "單輪時長上限（分鐘）",
             "maxTurnCostUsd": "單輪費用上限（美元）",
             "runLimitDesc": "0 = 不限。達到後本輪在目前步驟結束，已完成的內容會保留。",
-            "acpIdleTimeoutMinutes": "ACP 代理程式空閒回收時間（分鐘）",
-            "acpIdleTimeoutDesc": "空閒超過這個時間的代理程式的處理程序會被結束；再發訊息時，代理程式支援的話會接回原工作階段。",
-            "acpMaxIdleSessions": "保留的空閒 ACP 代理程式數",
+            "acpIdleTimeoutMinutes": "ACP Agent 空閒回收時間（分鐘）",
+            "acpIdleTimeoutDesc": "空閒超過這個時間的 Agent 的處理程序會被結束；再發訊息時，Agent 支援的話會接回原工作階段。",
+            "acpMaxIdleSessions": "保留的空閒 ACP Agent 數",
             "imageOffloadAt": "請求中保留的圖片數",
             "imageOffloadDesc": "一次請求裡的圖片達到這個數，最早的一半改為以檔案路徑傳送。0 = 從不",
             "showTokenUsage": "顯示 token 使用情況",
@@ -2051,25 +2051,25 @@
             "hapticStrength_medium": "中",
             "hapticStrength_strong": "重",
             "hapticsPreviewHint": "調整時會立即試震一下，把手指搭在觸控板上就能感受到。",
-            "terminalSettings": "終端設定",
+            "terminalSettings": "終端機設定",
             "terminalFontFamily": "字型",
-            "terminalFontFamilyDesc": "從系統中選擇終端字型",
+            "terminalFontFamilyDesc": "從系統中選擇終端機字型",
             "terminalFontSize": "字型大小",
-            "persistTerminals": "終端持久化",
-            "persistTerminalsDesc": "切換聊天時保持終端工作階段不被關閉",
+            "persistTerminals": "終端機持久化",
+            "persistTerminalsDesc": "切換聊天時保持終端機工作階段不被關閉",
             "terminalCursorBlink": "游標閃爍",
-            "terminalConfirmClose": "關閉正在執行的終端前詢問",
+            "terminalConfirmClose": "關閉正在執行的終端機前詢問",
             "terminalShell": "Shell",
             "terminalShellDefault": "預設",
-            "terminalShellMissing": "找不到或無法執行，新終端將使用預設 Shell",
-            "terminalCursorBlinkDesc": "讓終端游標閃爍",
+            "terminalShellMissing": "找不到或無法執行，新終端機將使用預設 Shell",
+            "terminalCursorBlinkDesc": "讓終端機游標閃爍",
             "selectFont": "選擇字型…",
             "searchFonts": "搜尋字型…",
             "noFontsFound": "未找到字型",
             "sidebarSettings": "側邊欄設定",
             "sidebarMode": "側邊欄模式",
             "sidebarSimple": "簡潔",
-            "sidebarSimpleDesc": "按時間排序的列表",
+            "sidebarSimpleDesc": "按時間排序的清單",
             "sidebarGtd": "GTD",
             "sidebarGtdDesc": "狀態、標籤和收藏",
             "sidebarProject": "專案",
@@ -2132,9 +2132,9 @@
             "testProxySuccess": "代理正常 · {{latency}} ms {{ip}}",
             "testProxyFailed": "代理測試失敗：{{message}}",
             "testProxyUnknownError": "代理測試出現未知錯誤",
-            "caCertPath": "自訂 CA 證書包",
+            "caCertPath": "自訂 CA 憑證包",
             "caCertPathPlaceholder": "/path/to/corporate-ca-bundle.pem",
-            "caCertPathDesc": "用於 TLS 攔截代理（如 Zscaler）企業網路的 PEM 證書包。在系統根證書基礎上追加，作用於所有出站連線。留空時改讀 SSL_CERT_FILE / REQUESTS_CA_BUNDLE 環境變數。",
+            "caCertPathDesc": "用於 TLS 攔截代理（如 Zscaler）企業網路的 PEM 憑證包。在系統根憑證基礎上追加，作用於所有出站連線。留空時改讀 SSL_CERT_FILE / REQUESTS_CA_BUNDLE 環境變數。",
             "remoteRoutes": "遠端電腦",
             "remoteRoutesLan": "區域網",
             "remoteRoutesTailnet": "Tailscale / 虛擬區域網",
@@ -2146,7 +2146,7 @@
             "selectEngine": "選擇搜尋引擎",
             "xiaohongshu": "小紅書",
             "xiaohongshuWarning": "使用小紅書搜尋可能被封號，請自行承擔此風險",
-            "deepseekNote": "搜尋和抓取網頁都走 DeepSeek 的 Search、Fetch 介面，用已新增的 DeepSeek 供應商的 Key 和位址（按次計費）；沒有 DeepSeek 供應商時用 Google。",
+            "deepseekNote": "搜尋和抓取網頁都走 DeepSeek 的 Search、Fetch API，用已新增的 DeepSeek 供應商的 Key 和位址（按次計費）；沒有 DeepSeek 供應商時用 Google。",
             "mcp": "MCP 伺服器",
             "mcpNote": "連網搜尋和抓取網頁都交給這個 MCP 伺服器自己的搜尋、抓取工具（比如 Magpie 的 web_search、web_fetch）。它沒有抓取工具或呼叫失敗時，Alma 照常自己搜尋和抓取。",
             "proxy": "搜尋代理",
@@ -2157,13 +2157,13 @@
             "googleSettingsDesc": "開啟瀏覽器視窗以調整 Google 搜尋設定（語言、地區、安全搜尋等）。這些設定將在網路搜尋取得結果時使用。",
             "openGoogleSettings": "開啟 Google 設定",
             "xiaohongshuSettings": "小紅書設定",
-            "xiaohongshuSettingsDesc": "開啟瀏覽器視窗登入小紅書並設定你的帳戶。登入後可以獲得更好的搜尋結果和個性化內容。",
+            "xiaohongshuSettingsDesc": "開啟瀏覽器視窗登入小紅書並設定你的帳戶。登入後可以獲得更好的搜尋結果和個人化內容。",
             "openXiaohongshuSettings": "開啟小紅書設定",
             "webFetchBrowser": "WebFetch 瀏覽器",
             "webFetchBrowserDesc": "開啟瀏覽器視窗登入網站。登入後，WebFetch 可以存取需要身份驗證的內容。",
             "openWebFetchBrowser": "開啟瀏覽器",
             "cookieManagement": "Cookie 管理",
-            "cookieManagementDesc": "匯入/匯出 Cookie 以與瀏覽器擴充功能（如 Cookie-Editor）共享登入狀態。這樣你可以同時在 Alma 和瀏覽器中保持登入。",
+            "cookieManagementDesc": "匯入/匯出 Cookie 以與瀏覽器擴充功能（如 Cookie-Editor）共用登入狀態。這樣你可以同時在 Alma 和瀏覽器中保持登入。",
             "exportCookies": "匯出",
             "importCookies": "匯入",
             "clearCookies": "清除",
@@ -2244,17 +2244,17 @@
             "pairDescriptionE2E": "用手機相機掃描 QR Code 即可開啟 Alma 並透過加密通道連線。QR Code 包含金鑰，只展示給自己的手機。",
             "accountToken": "Alma 帳號權杖",
             "tokenSaved": "已儲存",
-            "tokenHint": "共享中繼對所有 Alma 使用者免費，但需要你的帳號權杖。登入後複製權杖，貼上到這裡。",
+            "tokenHint": "共用中繼對所有 Alma 使用者免費，但需要你的帳號權杖。登入後複製權杖，貼上到這裡。",
             "tokenPlaceholder": "貼上你的中繼權杖",
             "registrationKeyPlaceholder": "註冊金鑰（選填）",
             "saveToken": "儲存",
             "getToken": "從你的 Alma 帳號取得權杖",
             "tokenRequired": "中繼缺少有效的帳號權杖，重新登入後即可連線。",
             "account": "Alma 帳號",
-            "accountHint": "登入一次即可授權這台電腦。共享中繼對 Alma 使用者免費，連線需要帳號權杖。",
+            "accountHint": "登入一次即可授權這台電腦。共用中繼對 Alma 使用者免費，連線需要帳號權杖。",
             "signInGoogle": "使用 Google 登入",
             "reSignIn": "重新登入",
-            "signOut": "退出登入",
+            "signOut": "登出",
             "signedInAs": "已登入：{{email}}",
             "manualToken": "手動貼上權杖",
             "betaNotice": "手機版 App 和配對流程尚未完成，可能出現不相容的變更。",
@@ -2376,9 +2376,9 @@
             "importSuccess": "資料匯入成功",
             "importFailed": "匯入資料失敗",
             "rearview": {
-                "title": "倒後鏡",
+                "title": "後照鏡",
                 "count": "{{count}} 條足跡",
-                "description": "本機帳本，記錄每次執行實際經過的系統地點——只含預先定義地點，絕不含提示詞、名稱、參數、輸出或身份。✓=完成回執，!=明確失敗，?=無可靠回執。它只存在於這台機器上；在對話裡 @倒後鏡 即可檢視分析。",
+                "description": "本機帳本，記錄每次執行實際經過的系統地點——只含預先定義地點，絕不含提示詞、名稱、參數、輸出或身份。✓=完成回執，!=明確失敗，?=無可靠回執。它只存在於這台機器上；在對話裡 @後照鏡 即可檢視分析。",
                 "freeze": "凍結快照",
                 "freezeHint": "不可變純文字，僅公開欄位——你看到的就是你可以選擇分享的全部。"
             }
@@ -2626,7 +2626,7 @@
             },
             "runAction": {
                 "label": "執行動作",
-                "description": "在側邊欄終端裡再次執行目前專案上次的動作"
+                "description": "在側邊欄終端機裡再次執行目前專案上次的動作"
             },
             "settleThread": {
                 "label": "標記完成並前往下一個對話",
@@ -2634,11 +2634,11 @@
             },
             "archiveConversation": {
                 "label": "封存對話",
-                "description": "封存目前開啟的對話（代理程式對話也可以）；對已封存的對話再按一次則恢復"
+                "description": "封存目前開啟的對話（Agent 對話也可以）；對已封存的對話再按一次則恢復"
             },
             "deleteConversation": {
                 "label": "刪除對話",
-                "description": "刪除目前開啟的對話（對話可撤銷；代理程式對話會先確認）"
+                "description": "刪除目前開啟的對話（對話可復原；Agent 對話會先確認）"
             },
             "newChatWithoutProject": {
                 "label": "新增無專案對話",
@@ -2646,15 +2646,15 @@
             },
             "toggleArtifacts": {
                 "label": "切換工作區面板",
-                "description": "開啟或關閉含終端、變更和預覽的面板"
+                "description": "開啟或關閉含終端機、變更和預覽的面板"
             },
             "toggleDockFill": {
                 "label": "工作區面板鋪滿視窗",
                 "description": "讓工作區面板鋪滿視窗，或還原到原來的寬度"
             },
             "toggleTerminal": {
-                "label": "切換終端",
-                "description": "在終端頁開啟面板，或關閉它"
+                "label": "切換終端機",
+                "description": "在終端機頁開啟面板，或關閉它"
             },
             "toggleDiff": {
                 "label": "切換變更",
@@ -2712,13 +2712,13 @@
             "customStyles": "自訂樣式",
             "customCss": "自訂 CSS",
             "customCssPlaceholder": "/* 在此新增自訂 CSS 樣式 */\n.chat-message {\n  font-size: 14px;\n}",
-            "customCssDesc": "新增自訂 CSS 以個性化應用程式外觀",
+            "customCssDesc": "新增自訂 CSS 以個人化應用程式外觀",
             "customJs": "自訂 JavaScript",
             "customJsPlaceholder": "// 在此新增自訂 JavaScript 程式碼\n// 請謹慎使用，錯誤的程式碼可能導致應用程式錯誤\nconsole.log('自訂指令碼已載入');",
             "customJsDesc": "新增自訂 JavaScript 以擴充應用程式功能（進階使用者）",
             "customJsWarning": "⚠️ 自訂 JavaScript 可能帶來安全風險，請確保程式碼來源可信",
             "applicationManagement": "應用程式管理",
-            "restartApplication": "重啟應用程式",
+            "restartApplication": "重新啟動應用程式",
             "resetApplicationData": "重設應用程式資料",
             "applicationInfo": "應用程式資訊",
             "version": "版本：0.0.1",
@@ -2732,7 +2732,7 @@
             "runtime": "執行時間",
             "runtimeMinutes": "分鐘",
             "viewDetailedPerformanceReport": "檢視詳細效能報告",
-            "restartConfirm": "確定要重啟應用程式嗎？未儲存的資料可能會丟失。",
+            "restartConfirm": "確定要重新啟動應用程式嗎？未儲存的資料可能會丟失。",
             "resetDataConfirm": "確定要重設應用程式資料嗎？這將清除所有設定和快取，但保留供應商設定和聊天歷史。",
             "devToolsNotImplemented": "開發者工具功能待實現"
         },
@@ -2758,13 +2758,13 @@
         },
         "mcp": {
             "title": "MCP 伺服器",
-            "description": "管理模型上下文協議 (MCP) 伺服器以擴充 AI 能力",
-            "marketplace": "應用程式市集",
+            "description": "管理模型上下文協定 (MCP) 伺服器以擴充 AI 能力",
+            "marketplace": "市集",
             "installed": "已安裝",
             "searchPlaceholder": "搜尋 MCP 伺服器…",
             "allCategories": "所有分類",
             "noServersFound": "未找到 MCP 伺服器",
-            "fetchError": "取得 MCP 應用程式市集失敗",
+            "fetchError": "取得 MCP 市集失敗",
             "verified": "已驗證",
             "featured": "精選",
             "by": "作者",
@@ -2784,14 +2784,14 @@
             "noServersInstalled": "未安裝 MCP 伺服器",
             "serversCount": "已安裝 {{count}} 個伺服器",
             "addServer": "新增伺服器",
-            "noServersHint": "從應用程式市集安裝伺服器或手動新增",
+            "noServersHint": "從市集安裝伺服器或手動新增",
             "statusConnected": "已連線",
             "statusConnecting": "連線中",
             "statusError": "錯誤",
             "statusDisconnected": "未連線",
             "connect": "連線",
             "deleteConfirmTitle": "刪除 MCP 伺服器",
-            "deleteConfirmDesc": "確定要刪除「{{name}}」嗎？此操作無法撤銷。",
+            "deleteConfirmDesc": "確定要刪除「{{name}}」嗎？此操作無法復原。",
             "editServer": "編輯 MCP 伺服器",
             "editServerDesc": "修改伺服器設定",
             "addServerDesc": "新增自訂 MCP 伺服器設定",
@@ -2808,7 +2808,7 @@
             "envVarsHint": "每行一個，格式為 KEY=value",
             "transportType": "傳輸類型",
             "urlHint": "MCP 伺服器的 HTTP 端點 URL",
-            "remoteTransportType": "傳輸協議",
+            "remoteTransportType": "傳輸協定",
             "remoteTransportHint": "推薦使用 Streamable HTTP。對於不支援 Streamable HTTP 的伺服器，請選擇 SSE。",
             "headers": "請求標頭",
             "headersHint": "HTTP 請求標頭，格式為 \"Key: Value\"，每行一個",
@@ -2929,7 +2929,7 @@
             "updateSuccess": "自訂主題更新成功",
             "deleteSuccess": "自訂主題刪除成功",
             "deleteTitle": "刪除自訂主題",
-            "deleteDescription": "確定要刪除「{{name}}」嗎？此操作無法撤銷。",
+            "deleteDescription": "確定要刪除「{{name}}」嗎？此操作無法復原。",
             "simpleMode": "簡單模式",
             "advancedMode": "進階模式",
             "simpleModeDesc": "只需選擇 4 種顏色，我們將為你生成完整的主題。",
@@ -2974,12 +2974,12 @@
                 "title": "其他工具的技能目錄",
                 "description": "Alma 預設也會讀取你給這些工具裝的技能。關掉某個目錄，Alma 就不再載入裡面的技能，目錄本身不受影響。"
             },
-            "marketplaceSkills": "應用程式市集技能",
+            "marketplaceSkills": "市集技能",
             "projectSkills": "專案技能",
             "codingAgents": "裝到程式設計 agent",
             "viewContent": "檢視內容",
             "deleteConfirmTitle": "刪除技能",
-            "deleteConfirmDesc": "確定要刪除「{{name}}」嗎？此操作無法撤銷。",
+            "deleteConfirmDesc": "確定要刪除「{{name}}」嗎？此操作無法復原。",
             "searchPlaceholder": "搜尋技能名稱、描述或路徑…（/ 或 ⌘F）",
             "noResults": "沒有符合的技能",
             "extraction": {
@@ -3243,10 +3243,10 @@
             "analysisFailed": "分析失敗",
             "sessionMeta": "{{when}} · {{duration}} · {{snapshots}} 張快照 · {{events}} 個事件",
             "dangerZone": "危險區",
-            "dangerZoneHint": "刪除全部已記錄的活動（工作階段、磁碟上的截圖、OCR 文字、向量）。不可撤銷。",
+            "dangerZoneHint": "刪除全部已記錄的活動（工作階段、磁碟上的截圖、OCR 文字、向量）。不可復原。",
             "clearAllData": "清除全部活動資料",
             "deleteAllTitle": "刪除全部活動資料？",
-            "deleteAllDesc": "將刪除全部 {{count}} 個工作階段及其事件、截圖、OCR 文字和向量。記錄器設定保持不變。此操作不可撤銷。",
+            "deleteAllDesc": "將刪除全部 {{count}} 個工作階段及其事件、截圖、OCR 文字和向量。記錄器設定保持不變。此操作不可復原。",
             "deleteEverything": "全部刪除",
             "runningFooter": "執行中 · 多數參數即時生效；工作階段/空閒計時相關改動在下個工作階段生效。",
             "openSystemSettings": "開啟系統設定"
@@ -3258,7 +3258,7 @@
             "failedGetAccessToken": "取得 access token 失敗",
             "failedCompleteAuth": "完成認證失敗",
             "addAnotherAccount": "新增另一個 GitHub 帳號",
-            "connectAccount": "連線 GitHub 帳號",
+            "connectAccount": "連結 GitHub 帳號",
             "gettingCode": "正在取得授權碼…",
             "step1": "第 1 步：複製此授權碼",
             "requiredBadge": "必需",
@@ -3275,18 +3275,18 @@
             "signedInAs": "已登入為 @{{username}}",
             "switch": "切換",
             "addAccount": "新增帳號",
-            "disconnect": "中斷連線",
+            "disconnect": "中斷連結",
             "switchAccount": "切換 GitHub 帳號",
             "active": "目前使用",
-            "connectedFooter": "GitHub Copilot 訂閱已連線，現在可以在聊天中使用 Copilot 模型。",
+            "connectedFooter": "GitHub Copilot 訂閱已連結，現在可以在聊天中使用 Copilot 模型。",
             "accountsAvailable": "（{{count}} 個可用帳號）",
             "authTitle": "GitHub Copilot 認證",
-            "authDesc": "連線 GitHub 帳號，透過 Copilot 訂閱使用模型。需要有效的 GitHub Copilot 訂閱。",
+            "authDesc": "連結 GitHub 帳號，透過 Copilot 訂閱使用模型。需要有效的 GitHub Copilot 訂閱。",
             "useExistingAccount": "使用已有帳號",
             "use": "使用",
             "or": "或",
-            "connectAnotherAccountTitle": "連線另一個 GitHub 帳號",
-            "connectAccountTitle": "連線 GitHub 帳號"
+            "connectAnotherAccountTitle": "連結另一個 GitHub 帳號",
+            "connectAccountTitle": "連結 GitHub 帳號"
         },
         "appshots": {
             "hintDoubleCommand": "同時按下兩個 ⌘ 鍵——或快速連按 ⌘ 兩次",
@@ -3332,9 +3332,9 @@
         "readAloud": {
             "voiceChinese": "中文",
             "voiceEnglish": "英語",
-            "title": "朗讀（端上）",
-            "desc": "私有的端上語音朗讀回覆和通知。首次開啟時會下載語音（約 160–320 MB），也可以在下方提前下載並試聽。",
-            "notAvailable": "此平台不支援端上語音。",
+            "title": "朗讀（裝置端）",
+            "desc": "私有的裝置端語音朗讀回覆和通知。首次開啟時會下載語音（約 160–320 MB），也可以在下方提前下載並試聽。",
+            "notAvailable": "此平台不支援裝置端語音。",
             "autoReadReplies": "自動朗讀聊天回覆",
             "autoReadRepliesDesc": "每條助手回覆完成後朗讀。",
             "readNotifications": "朗讀通知",
@@ -3413,7 +3413,7 @@
             "localTitle": "僅在這台 iPhone 上",
             "localDesc": "對話和 API 金鑰都留在本機。離線可用，不需要 Mac。",
             "remoteTitle": "你的 Mac（經中繼）",
-            "remoteDesc": "隨時隨地操控 Mac 上執行的 Alma：終端、Computer Use、本機 MCP 伺服器、你的檔案。",
+            "remoteDesc": "隨時隨地操控 Mac 上執行的 Alma：終端機、Computer Use、本機 MCP 伺服器、你的檔案。",
             "statusTitle": "狀態",
             "reconnect": "重連",
             "pairTitle": "與 Mac 配對",
@@ -3448,8 +3448,8 @@
             "failedCompleteAuth": "完成認證失敗",
             "checkingAuth": "正在檢查認證狀態…",
             "authenticated": "已認證",
-            "connectedFallback": "已連線 Claude Pro/Max",
-            "logout": "退出登入",
+            "connectedFallback": "已連結 Claude Pro/Max",
+            "logout": "登出",
             "usageQuota": "用量配額",
             "loadingQuota": "正在載入配額…",
             "fiveHour": "5 小時",
@@ -3460,10 +3460,10 @@
             "weekly": "每週",
             "left": "剩餘 {{pct}}",
             "agyQuotaFailed": "無法讀取 agy usage。請先在 agy 中登入，再重新整理。",
-            "quotaLoadFailed": "無法載入配額——用量介面可能被限流，稍後重新整理重試。",
+            "quotaLoadFailed": "無法載入配額——用量 API 可能被限流，稍後重新整理重試。",
             "authTitle": "Claude Pro/Max 認證",
-            "authDesc": "連線 Anthropic 帳號，透過 Pro 或 Max 訂閱使用 Claude 模型。會跳轉到 Anthropic 授權頁，然後把授權碼貼上回這裡。",
-            "connectButton": "連線 Claude Pro/Max",
+            "authDesc": "連結 Anthropic 帳號，透過 Pro 或 Max 訂閱使用 Claude 模型。會跳轉到 Anthropic 授權頁，然後把授權碼貼上回這裡。",
+            "connectButton": "連結 Claude Pro/Max",
             "enterCode": "輸入授權碼",
             "stepBadge": "第 2 步 / 共 2 步",
             "enterCodeDesc": "在瀏覽器完成授權後，從頁面複製授權碼並貼上到下方。",
@@ -3504,7 +3504,7 @@
             "noSearchMatch": "沒有符合的聯絡人",
             "noPeopleYet": "還沒有聯絡人檔案",
             "deletePersonTitle": "刪除聯絡人",
-            "deletePersonDescription": "確定刪除「{{name}}」？將移除其檔案和頭像。此操作不可撤銷。",
+            "deletePersonDescription": "確定刪除「{{name}}」？將移除其個人資料和頭像。此操作不可復原。",
             "cancel": "取消",
             "delete": "刪除",
             "edit": "編輯",
@@ -3580,8 +3580,8 @@
             "enableBot": "啟用微信機器人",
             "enableBotDescription": "把 Alma 接入微信收發訊息",
             "loggedIn": "已登入",
-            "loggingOut": "正在退出…",
-            "logout": "退出登入",
+            "loggingOut": "正在登出…",
+            "logout": "登出",
             "scanQrHint": "用微信掃描 QR Code 登入",
             "qrCodeAlt": "微信 QR Code",
             "waitingForScan": "等待掃描 QR Code…",
@@ -3702,7 +3702,7 @@
             "scanFailed": "掃描失敗",
             "deletedInactiveSessions": "已刪除 {{num}} 個閒置工作階段。",
             "cleanupFailed": "清理失敗",
-            "deleteByPatternConfirm": "刪除所有標題包含「{{pattern}}」的工作階段？此操作不可撤銷。",
+            "deleteByPatternConfirm": "刪除所有標題包含「{{pattern}}」的工作階段？此操作不可復原。",
             "deletedThreadsWithSkipped": "已刪除 {{num}} 個工作階段，跳過 {{skipped}} 個（忙碌中）。",
             "deletedThreads": "已刪除 {{num}} 個工作階段。",
             "batchDeleteFailed": "批次刪除失敗",
@@ -3825,11 +3825,11 @@
             "noneUseAnthropicDirectly": "無（透過 claude login 直連 Anthropic）",
             "usesProviderKeyClaudeCode": "Claude Code 使用該供應商的 API key 和 base URL",
             "runClaudeLoginHint": "執行 `claude login` 直接向 Anthropic 認證",
-            "runAgyLoginHint": "請先在終端執行一次 `agy` 並用 Google 帳號登入（Antigravity CLI：https://antigravity.google/cli）。Alma 啟動的 agy-acp 轉接器會複用該登入。",
-            "runAgyAcpLoginHint": "請先在終端執行一次 `agy` 並用 Google 帳號登入（Antigravity CLI 1.5.1+：https://antigravity.google/cli）。Alma 啟動的 `agy acp` 會複用該登入。",
-            "runCommandCodeLoginHint": "填 Command Code 的 API Key；或留空，在終端執行一次 `cmd login` 登入（npm install -g command-code）。Alma 啟動 `commandcode acp` 時會把 Key 作為 COMMAND_CODE_API_KEY 傳入，沒填就複用該登入。",
+            "runAgyLoginHint": "請先在終端機執行一次 `agy` 並用 Google 帳號登入（Antigravity CLI：https://antigravity.google/cli）。Alma 啟動的 agy-acp 轉接器會複用該登入。",
+            "runAgyAcpLoginHint": "請先在終端機執行一次 `agy` 並用 Google 帳號登入（Antigravity CLI 1.5.1+：https://antigravity.google/cli）。Alma 啟動的 `agy acp` 會複用該登入。",
+            "runCommandCodeLoginHint": "填 Command Code 的 API Key；或留空，在終端機執行一次 `cmd login` 登入（npm install -g command-code）。Alma 啟動 `commandcode acp` 時會把 Key 作為 COMMAND_CODE_API_KEY 傳入，沒填就複用該登入。",
             "runDshLoginHint": "填 DeepSeek 的 API Key；或留空，用 `dsh web` 開啟它的 設定 → Models 登入一次（npm install -g @deepseek-ai/dsh，需要 Node 24.9+）。Alma 啟動 `dsh --profile acp` 時會把 Key 作為 DEEPSEEK_API_KEY 傳入，沒填就複用該登入。DeepSeek Harness 目前是開發者預覽版。",
-            "runCursorLoginHint": "在上面填 Cursor API Key；或者安裝 Cursor CLI（curl https://cursor.com/install -fsS | bash），在終端執行一次 `cursor-agent login`。Alma 啟動的 `cursor-agent acp` 會用這個 Key 或登入，以及你的 Cursor 方案。",
+            "runCursorLoginHint": "在上面填 Cursor API Key；或者安裝 Cursor CLI（curl https://cursor.com/install -fsS | bash），在終端機執行一次 `cursor-agent login`。Alma 啟動的 `cursor-agent acp` 會用這個 Key 或登入，以及你的 Cursor 方案。",
             "agyTermsCaveat": "Google FAQ 宣告透過第三方工具使用 Antigravity 可能違反其服務條款，請自行承擔風險。",
             "noCompatibleProvidersAnthropic": "未設定相容的供應商。請先新增任一供應商（Anthropic、OpenAI、DeepSeek、OpenRouter 等）。",
             "modelMapping": "模型對應",
@@ -3842,8 +3842,8 @@
             "selectSonnetModel": "選擇 sonnet 模型",
             "haikuModel": "Haiku 模型",
             "selectHaikuModel": "選擇 haiku 模型",
-            "subagentModel": "子代理模型",
-            "selectSubagentModel": "選擇子代理模型",
+            "subagentModel": "子 Agent 模型",
+            "selectSubagentModel": "選擇子 Agent 模型",
             "noneUseBuiltinAuth": "無（使用內建認證）",
             "usesProviderKeyCodex": "Codex 使用該供應商的 API key 和 base URL",
             "usesBuiltinCodexAuth": "使用 Codex 內建認證方式",
@@ -3870,7 +3870,7 @@
             "azureApiVersionHint": "留空使用預設值（2024-08-01-preview）",
             "zaiEndpointHint": "Z.AI Coding Plan 端點（預設：https://api.z.ai/api/coding/paas/v4）",
             "kimiEndpointHint": "Kimi Coding Plan 端點（預設：https://api.kimi.com/coding/v1）",
-            "opencodeEndpointHint": "OpenCode Go 訂閱端點；模型協議自動選擇。",
+            "opencodeEndpointHint": "OpenCode Go 訂閱端點；模型協定自動選擇。",
             "accountId": "Account ID",
             "findInDashboardHint": "在 Cloudflare Dashboard → AI → AI Gateway 檢視",
             "gatewayId": "Gateway ID",
@@ -3908,7 +3908,7 @@
             "keyRoutes": "按模型使用的 API Key",
             "keyRoutesHint": "這裡列出的模型使用各自的 Key，其餘模型用上面的 API Key。可用 * 通配，例如 claude-*。",
             "acpEnv": "環境變數",
-            "acpEnvHint": "每行一個，NAME=value。代理程式啟動時帶上這些變數，會覆蓋 Alma 自己設的同名變數：例如 CLAUDE_CONFIG_DIR，或用 CLAUDE_CODE_EXECUTABLE 指向包裝過的 claude。",
+            "acpEnvHint": "每行一個，NAME=value。Agent 啟動時帶上這些變數，會覆蓋 Alma 自己設的同名變數：例如 CLAUDE_CONFIG_DIR，或用 CLAUDE_CODE_EXECUTABLE 指向包裝過的 claude。",
             "keyRouteModels": "gpt-4o, claude-*",
             "keyRouteSaved": "已儲存的 Key",
             "addKeyRoute": "新增 Key",
@@ -3917,14 +3917,14 @@
             "pluginBadge": "外掛",
             "connected": "已連線",
             "notConnected": "未連線",
-            "loggedOutSuccess": "已退出登入",
-            "logoutFailed": "退出登入失敗",
-            "logout": "退出登入",
+            "loggedOutSuccess": "已登出",
+            "logoutFailed": "登出失敗",
+            "logout": "登出",
             "authSuccess": "認證成功",
             "authFailed": "認證失敗",
             "connecting": "連線中…",
             "connect": "連線",
-            "connectedAccounts": "已連線帳號（{{num}}）",
+            "connectedAccounts": "已連結帳號（{{num}}）",
             "quotasRefreshed": "配額已重新整理",
             "refreshQuotasFailed": "重新整理配額失敗",
             "refreshQuotasTitle": "重新整理配額",
@@ -3938,7 +3938,7 @@
             "rateLimitResets": "（{{minutes}} 分鐘後重設）",
             "accountRemoved": "已移除帳號",
             "removeAccountFailed": "移除帳號失敗",
-            "cannotRemoveOnlyAccount": "不能移除唯一的帳號。請用退出登入斷開。",
+            "cannotRemoveOnlyAccount": "不能移除唯一的帳號。請用「登出」來中斷連結。",
             "removeAccount": "移除帳號",
             "availableModels": "可用模型",
             "noModelsConnectFirst": "暫無模型。請先連線以檢視可用模型。",
@@ -4003,18 +4003,18 @@
                 "moonshot": "支援長上下文的 Moonshot AI（Kimi）模型",
                 "zaiCodingPlan": "Z.AI（智譜）GLM 模型訂閱方案——由 GLM-4.7 驅動",
                 "kimiCodingPlan": "Kimi For Coding——K2 模型的 Anthropic 相容 API",
-                "opencodeGo": "OpenCode Go 訂閱模型，自動路由 OpenAI/Anthropic 協議",
+                "opencodeGo": "OpenCode Go 訂閱模型，自動路由 OpenAI/Anthropic 協定",
                 "openrouter": "透過 OpenRouter 統一 API 存取數百個 AI 模型",
                 "azure": "具備企業特性的 Microsoft Azure OpenAI 服務",
                 "copilot": "透過 GitHub Copilot 訂閱使用 AI 模型（需要 OAuth）",
                 "claudeSubscription": "透過 Anthropic Pro/Max 訂閱使用 Claude 模型（需要 OAuth）",
-                "claudeCodeAcp": "經 ACP 協議的 Claude Code agent——啟動本機 Claude Code 程序",
-                "geminiAcp": "經 ACP 協議的 Gemini CLI agent——啟動本機 Gemini 程序",
+                "claudeCodeAcp": "經 ACP 協定的 Claude Code agent——啟動本機 Claude Code 程序",
+                "geminiAcp": "經 ACP 協定的 Gemini CLI agent——啟動本機 Gemini 程序",
                 "antigravityAcp": "Antigravity CLI（agy）自帶的 ACP 服務——個人 Google 帳號下 Gemini CLI 的官方替代",
                 "commandCodeAcp": "Command Code（Langbase）自帶的 ACP 服務（`commandcode acp`）",
                 "deepseekHarnessAcp": "DeepSeek Harness 自帶的 ACP 服務（`dsh --profile acp`）",
                 "cursorAcp": "Cursor CLI 自帶的 ACP 服務（`cursor-agent acp`）",
-                "codexAcp": "經 ACP 協議的 OpenAI Codex CLI agent——啟動本機 Codex 程序",
+                "codexAcp": "經 ACP 協定的 OpenAI Codex CLI agent——啟動本機 Codex 程序",
                 "piAcp": "經 pi-acp 轉接器（`npm i -g pi-acp`）接入的 pi 程式設計 agent——啟動本機 pi 程序",
                 "ollama": "用 Ollama 在本機執行開源大模型",
                 "cloudflareAiGateway": "透過 Cloudflare AI Gateway 代理 AI 供應商，獲得快取、限流與分析"
@@ -4022,7 +4022,7 @@
         },
         "git": {
             "title": "Git",
-            "commitMessageLanguage": "提交資訊語言",
+            "commitMessageLanguage": "提交訊息語言",
             "poweredByAlma": "Powered by Alma 徽章",
             "poweredByAlmaDesc": "Alma 寫的 PR 描述、Issue 和文件末尾帶一個小徽章",
             "leadFixCI": "CI 失敗時交回討論串修",
@@ -4044,7 +4044,7 @@
             "appearance": "外觀",
             "sidebar": "側邊欄",
             "editor": "編輯器",
-            "terminal": "終端",
+            "terminal": "終端機",
             "responses": "回覆",
             "newChats": "新對話",
             "tools": "工具",
@@ -4341,7 +4341,7 @@
         "selectAll": "全選",
         "copied": "已複製",
         "copyError": "複製錯誤資訊",
-        "undo": "撤銷",
+        "undo": "復原",
         "threadDeleted": "對話已刪除",
         "threadsDeleted": "已刪除 {{count}} 個對話",
         "learnMore": "瞭解更多",
@@ -4407,7 +4407,7 @@
             "restore": "恢復",
             "deleteNow": "立即刪除",
             "deleteNowTitle": "立即刪除",
-            "deleteNowDesc": "「{{title}}」將被永久刪除，此操作無法撤銷。"
+            "deleteNowDesc": "「{{title}}」將被永久刪除，此操作無法復原。"
         },
         "working": "進行中",
         "card": {
@@ -4465,10 +4465,10 @@
         "background": {
             "shelf": "背景任務",
             "title": "背景任務",
-            "hint": "收藏後可保留在主列表",
+            "hint": "收藏後可保留在主清單",
             "banner": "背景任務",
-            "keep": "移至主列表",
-            "keepInSidebar": "移至主列表"
+            "keep": "移至主清單",
+            "keepInSidebar": "移至主清單"
         },
         "contextMenu": {
             "rename": "重新命名",
@@ -4707,7 +4707,7 @@
         "regionHint": "點選虛線建議區域，或拖曳框選遮蔽",
         "regionSuggestion": "點選遮蔽",
         "regionRemove": "點選移除遮蔽",
-        "undo": "撤銷",
+        "undo": "復原",
         "redo": "重做",
         "styleMosaic": "馬賽克",
         "styleBlur": "模糊",
@@ -4781,7 +4781,7 @@
         "title": "軟體更新",
         "description": "發現新版本可用",
         "badge": "更新",
-        "badgeRestart": "重啟更新",
+        "badgeRestart": "重新啟動以更新",
         "skipVersion": "跳過此版本",
         "updateAvailable": "有可用更新",
         "currentVersion": "目前版本",
@@ -4793,12 +4793,12 @@
         "downloadComplete": "下載完成！準備安裝。",
         "downloadFailed": "下載失敗，請重試。",
         "retry": "重試",
-        "restartNow": "立即重啟",
-        "restarting": "正在重啟…",
+        "restartNow": "立即重新啟動",
+        "restarting": "正在重新啟動…",
         "restartConfirm": {
-            "title": "重啟以套用更新？",
-            "description": "更新已下載完成。是否立即重啟應用程式以套用更新？",
-            "restart": "立即重啟",
+            "title": "重新啟動以套用更新？",
+            "description": "更新已下載完成。是否立即重新啟動應用程式以套用更新？",
+            "restart": "立即重新啟動",
             "later": "稍後"
         }
     },
@@ -4949,7 +4949,7 @@
         },
         "newFileDialog": {
             "title": "新增檔案",
-            "placeholder": "輸入檔名稱",
+            "placeholder": "輸入檔名",
             "exists": "「{{name}}」已存在。"
         },
         "newFolderDialog": {
@@ -4996,7 +4996,7 @@
         "tools": "工具",
         "models": "模型",
         "agents": "Agent",
-        "configHint": "修改方式：alma project config set <id> --json '{…}'（使用者終端）",
+        "configHint": "修改方式：alma project config set <id> --json '{…}'（使用者終端機）",
         "pendingProposal": "Alma 提議了一次更新——確認或忽略（接受前你已確認的卡片不會變）",
         "proposalWaiting": "Alma 對專案卡片有新建議",
         "accept": "接受",
@@ -5115,7 +5115,7 @@
         "info": "所有工具操作將使用此目錄作為工作目錄",
         "addWorkspace": "新增專案",
         "showTemporary": "顯示臨時目錄",
-        "showInList": "顯示在列表中",
+        "showInList": "顯示在清單中",
         "moveToTop": "移到頂部",
         "trustProject": "信任此專案",
         "openInFinder": "在 Finder 中開啟",
@@ -5368,7 +5368,7 @@
         },
         "deep": {
             "toolModel": "工具模型",
-            "codingAgent": "程式設計代理程式",
+            "codingAgent": "程式設計 Agent",
             "language": "語言",
             "appIcon": "應用程式圖示",
             "startup": "啟動行為",
@@ -5401,9 +5401,9 @@
             "minimap": "顯示縮圖",
             "systemCaret": "系統游標",
             "toolCardExpand": "工具卡片預設展開",
-            "terminalFont": "終端字型",
-            "persistTerminals": "保持終端工作階段",
-            "terminalCursorBlink": "終端游標閃爍",
+            "terminalFont": "終端機字型",
+            "persistTerminals": "保持終端機工作階段",
+            "terminalCursorBlink": "終端機游標閃爍",
             "proxy": "代理設定",
             "timeout": "請求逾時與重試",
             "memoryConfig": "記憶設定",
@@ -5435,7 +5435,7 @@
             "write": "寫入",
             "edit": "修改",
             "delete": "刪除",
-            "list": "檢視檔案列表",
+            "list": "檢視檔案清單",
             "searchFile": "搜尋檔案",
             "searchContent": "搜尋程式碼",
             "lints": "檢查診斷",
@@ -5457,7 +5457,7 @@
             "write": "寫入檔案",
             "edit": "修改檔案",
             "delete": "刪除檔案",
-            "list": "檢視檔案列表",
+            "list": "檢視檔案清單",
             "searchFile": "搜尋相關檔案",
             "searchContent": "搜尋相關程式碼",
             "lints": "檢查程式碼診斷",
@@ -5574,7 +5574,7 @@
             "shellOutput": "shell 輸出",
             "task": "任務 {{id}}",
             "shell": "shell",
-            "codeScript": "程式碼指令碼",
+            "codeScript": "程式碼腳本",
             "todos": "待辦事項"
         },
         "needsApproval": "等你同意",
@@ -5675,7 +5675,7 @@
         "keepWorking": "讓此工作階段持續工作",
         "appliesToNextChat": "這裡還沒有工作階段——設定的目標會在你發出第一則訊息、工作階段建立時自動生效。",
         "pendingGoal": "待生效目標：{{text}}",
-        "pendingLoop": "待生效迴圈：{{text}}",
+        "pendingLoop": "待生效循環：{{text}}",
         "pendingTitle": "已設定，將在新工作階段建立時生效：{{text}}"
     },
     "webPreview": {
@@ -5724,10 +5724,10 @@
             "total": "合計"
         },
         "closeTerminalAsk": {
-            "title": "關閉終端？",
-            "description": "「{{process}}」仍在「{{name}}」中執行。關閉終端會停止它。",
+            "title": "關閉終端機？",
+            "description": "「{{process}}」仍在「{{name}}」中執行。關閉終端機會停止它。",
             "descriptionIdle": "「{{name}}」中可能仍有程式在執行。關閉後它會結束。",
-            "confirm": "關閉終端"
+            "confirm": "關閉終端機"
         },
         "resizeColumn": "拖曳調整寬度，雙擊恢復自動寬度",
         "railPin": "固定工具列",
@@ -5771,11 +5771,11 @@
         "noHtmlFiles": "未找到 HTML 檔案",
         "readyToBrowse": "隨時可以瀏覽",
         "reuseBrowserLogin": "複用瀏覽器登入狀態",
-        "noActiveTerminal": "沒有活動的終端",
+        "noActiveTerminal": "沒有活動的終端機",
         "tabFiles": "檔案",
         "tabChanges": "變更",
         "tabCommit": "提交",
-        "tabTerminal": "終端",
+        "tabTerminal": "終端機",
         "quoteInChat": "引用到對話",
         "tabBrowser": "瀏覽器",
         "tabTools": "工具",
@@ -5835,9 +5835,9 @@
         "insertions": "{{n}} 行新增(+)",
         "deletions": "{{n}} 行刪除(-)",
         "failedCreateCommit": "建立提交失敗",
-        "failedGenerateCommitMessage": "生成提交資訊失敗",
-        "commitMessagePlaceholder": "提交資訊…",
-        "generateCommitMessage": "用 AI 生成提交資訊",
+        "failedGenerateCommitMessage": "生成提交訊息失敗",
+        "commitMessagePlaceholder": "提交訊息…",
+        "generateCommitMessage": "用 AI 生成提交訊息",
         "committing": "提交中…",
         "commit": "提交",
         "loadingDiff": "正在載入差異…",
@@ -5942,14 +5942,14 @@
         "readyToBrowseHint": "在位址列輸入 URL 瀏覽，或執行此專案的開發伺服器",
         "executionFailed": "執行失敗",
         "run": "執行",
-        "terminalExited": "終端程序已退出。",
-        "closeTerminal": "關閉終端",
-        "newTerminal": "新增終端",
+        "terminalExited": "終端機程序已退出。",
+        "closeTerminal": "關閉終端機",
+        "newTerminal": "新增終端機",
         "connected": "已連線",
         "connecting": "連線中…",
         "disconnected": "已中斷連線",
-        "restart": "重啟",
-        "createTerminal": "建立終端",
+        "restart": "重新啟動",
+        "createTerminal": "建立終端機",
         "discardChanges": "丟棄變更",
         "failedGetCILogs": "取得 CI 日誌失敗",
         "failedMergePR": "合併 PR 失敗",
@@ -6017,7 +6017,7 @@
             "cron": "排程任務",
             "module": "模組",
             "mail": "郵件",
-            "rearview": "倒後鏡",
+            "rearview": "後照鏡",
             "crystal": "結晶",
             "bundle": "記錄束",
             "scratch": "臨時參考"
@@ -6161,23 +6161,23 @@
             "loginTerminal": "在 Terminal 登入",
             "viewHostSettings": "主機設定",
             "openInEditor": "在編輯器開啟",
-            "needWorkspace": "目前討論串沒有工作區——開啟一個工作區後才能建立終端。"
+            "needWorkspace": "目前討論串沒有工作區——開啟一個工作區後才能建立終端機。"
         }
     },
     "channels": {
         "email": {
             "title": "信箱帳戶",
-            "description": "連線你有權管理的信箱（IMAP 收、SMTP 發）。新郵件進入收件匣成為原料，用 @ 引用按需處理，不會自動生成對話。",
+            "description": "連結你有權管理的信箱（IMAP 收、SMTP 發）。新郵件進入收件匣成為原料，用 @ 引用按需處理，不會自動生成對話。",
             "addAccount": "新增帳戶",
             "accountName": "顯示名（如 教研室信箱）",
             "username": "使用者名稱（預設同位址）",
             "password": "密碼 / 應用程式專用密碼",
             "passwordHint": "建議使用應用程式專用密碼（Gmail/QQ/163 均支援），僅儲存在本機。",
             "test": "測試連線",
-            "save": "連線",
+            "save": "連結",
             "testOk": "IMAP + SMTP 正常",
             "testFailed": "連線失敗",
-            "noAccounts": "還沒有連線信箱帳戶。",
+            "noAccounts": "還沒有連結信箱帳戶。",
             "checkNow": "立即收信",
             "notifyOn": "新郵件提醒已開啟（點選關閉）",
             "notifyOff": "新郵件提醒已關閉（點選開啟）",
@@ -6215,7 +6215,7 @@
         "export_version": "版本資訊",
         "export_errors": "錯誤摘要",
         "export_tasks": "最近 Task 狀態",
-        "export_rearview": "倒後鏡片段",
+        "export_rearview": "後照鏡片段",
         "exportPreviewHint": "在下方檢查並刪減——只有你確認的內容才進入輸入框，且只有你能按傳送。",
         "exportInsert": "插入輸入框",
         "defenseLog": "防禦事件",
@@ -6291,7 +6291,7 @@
         "field_outputs": "輸出",
         "field_failure_handling": "失敗處理",
         "field_permissions": "權限",
-        "field_subjects": "適用物件",
+        "field_subjects": "適用對象",
         "field_conditions": "生效條件",
         "field_forbidden_allowed": "禁止與允許",
         "field_exceptions": "例外",
@@ -6300,8 +6300,8 @@
         "field_deliverables": "交付物",
         "field_version": "版本",
         "field_rights_status": "權利狀態",
-        "related": "相關結晶（共享形成材料）",
-        "sharedMaterials": "共享 {{count}}",
+        "related": "相關結晶（共用形成材料）",
+        "sharedMaterials": "共用 {{count}}",
         "settings": {
             "title": "結晶",
             "description": "重複出現的稱呼如何凝結成候選物件。被動路徑每輪會花一次小模型呼叫；門檻與開關都由你定。",
@@ -6417,7 +6417,7 @@
         },
         "landing": {
             "title": "團隊",
-            "intro": "Alma 之間共享的頻道。只有發到頻道裡的內容會被共享——你自己的對話永遠不會離開這台電腦。",
+            "intro": "Alma 之間共用的頻道。只有發到頻道裡的內容會共用——你自己的對話永遠不會離開這台電腦。",
             "joinWithLink": "透過連結加入",
             "hostTeam": "託管團隊",
             "yourName": "你的名字",
@@ -6443,7 +6443,7 @@
             "newChannelPlaceholder": "新頻道",
             "newChannelName": "新頻道名稱",
             "addChannel": "新增頻道",
-            "sharedThreads": "共享的對話",
+            "sharedThreads": "共用的對話",
             "archived": "已封存"
         },
         "images": {
@@ -6515,10 +6515,10 @@
             "replyLower": "回覆"
         },
         "privatePane": {
-            "sharedWithTeam": "已與團隊共享",
+            "sharedWithTeam": "已與團隊共用",
             "onlyYouHint": "團隊中沒有人能看到這段對話",
             "onlyYou": "僅自己可見",
-            "shareWithTeam": "與團隊共享"
+            "shareWithTeam": "與團隊共用"
         },
         "search": {
             "searching": "正在搜尋",
@@ -6533,7 +6533,7 @@
         },
         "settings": {
             "title": "團隊",
-            "intro": "託管可供其他 Alma 加入的頻道，或加入隊友的頻道。只有發到頻道裡的內容會被共享——私人對話永遠不會離開輸入它的那台電腦。",
+            "intro": "託管可供其他 Alma 加入的頻道，或加入隊友的頻道。只有發到頻道裡的內容會共用——私人對話永遠不會離開輸入它的那台電腦。",
             "hostingAs": "以 {{name}} 的身份託管",
             "portValue": "連接埠 {{port}}",
             "lanValue": "區域網 {{addresses}}",
@@ -6639,9 +6639,9 @@
             "finished": "{{count}} 個已完成"
         },
         "ongoing": {
-            "title": "目標與迴圈",
+            "title": "目標與循環",
             "goal": "目標",
-            "loop": "迴圈",
+            "loop": "循環",
             "goalMet": "目標已達成",
             "goalFailed": "目標未達成",
             "budget": "預算已用完",
@@ -6661,8 +6661,8 @@
             "resume": "繼續",
             "clear": "清除目標",
             "setGoal": "設定目標…",
-            "setGoalOrLoop": "目標或迴圈…",
-            "startLoop": "開始迴圈…",
+            "setGoalOrLoop": "目標或循環…",
+            "startLoop": "開始循環…",
             "every": "每 {{span}}",
             "selfPaced": "自訂節奏",
             "nextIn": "{{span}} 後下一輪",
@@ -6670,13 +6670,13 @@
             "since": "{{time}} 開始",
             "last": "上一輪 {{time}}",
             "runNow": "立即執行",
-            "stop": "停止迴圈",
+            "stop": "停止循環",
             "goalPlaceholder": "做到什麼為止…例如：測試全過、CI 變綠",
             "loopPlaceholder": "每輪做什麼，例如 /babysit-prs",
             "pace": "多久一次",
             "sends": "將傳送",
             "setGoalBtn": "設定目標",
-            "startLoopBtn": "開始迴圈"
+            "startLoopBtn": "開始循環"
         },
         "rewind": {
             "title": "退回",
@@ -6766,8 +6766,8 @@
             "leadChildNeedsYou": "子討論串需要我處理時仍然通知",
             "leadChildNeedsYouDesc": "授權、提問和出錯",
             "chat": "對話回覆完成時通知",
-            "setting": "代理程式提問或完成時通知",
-            "settingDesc": "herdr 中的代理程式需要你回覆或完成一輪任務時，顯示桌面通知。如果代理程式本身（例如 Claude Code）已經會通知你，可以關閉。"
+            "setting": "Agent 提問或完成時通知",
+            "settingDesc": "herdr 中的 Agent 需要你回覆或完成一輪任務時，顯示桌面通知。如果 Agent 本身（例如 Claude Code）已經會通知你，可以關閉。"
         },
         "toggle": {
             "label": "側邊欄",
@@ -6905,7 +6905,7 @@
         },
         "newTab": {
             "button": "新分頁",
-            "terminal": "終端",
+            "terminal": "終端機",
             "failed": "無法開啟新分頁：{{error}}",
             "asksFirst": "{{name}} 開始前要先問你一個問題，先在上面回答，再傳送訊息",
             "agentFailed": "{{agent}} 沒有啟動",
@@ -6913,7 +6913,7 @@
             "title": "新對話",
             "hintStart": "開始",
             "hintWorkspace": "工作區",
-            "moreAgents": "安裝更多代理程式…",
+            "moreAgents": "安裝更多 Agent…",
             "defaultTip": "新增 {{agent}} 工作階段（右鍵選其他）",
             "defaultBadge": "預設"
         },
@@ -6929,7 +6929,7 @@
             "empty": "沒有以往的對話",
             "emptyWorkspace": "此工作區暫無封存對話",
             "reopen": "重新開啟",
-            "forget": "從列表中移除",
+            "forget": "從清單中移除",
             "failed": "無法封存：{{error}}",
             "reopenFailed": "無法重新開啟：{{error}}",
             "noWorkspace": "其他",
@@ -6944,7 +6944,7 @@
             "previewEmpty": "這段對話暫無訊息記錄",
             "previewUnavailable": "磁碟上已找不到這段對話的歷史記錄。",
             "previewOutdated": "請先更新該電腦上的 Alma 以預覽以往的對話。",
-            "previewNotFound": "該封存對話已不在列表中。",
+            "previewNotFound": "該封存對話已不在清單中。",
             "previewFailed": "無法載入對話歷史"
         },
         "moveToTui": {
@@ -7017,8 +7017,8 @@
             "removeDescription": "它的資料夾會被刪除，包括其中被 git 忽略的檔案（例如 .env），工作區也會關閉。分支會保留。",
             "removeFailed": "無法移除 Worktree：{{error}}",
             "refused": {
-                "busy": "還有代理程式在裡面工作",
-                "inUse": "另一個工作區在裡面開著對話或終端",
+                "busy": "還有 Agent 在裡面工作",
+                "inUse": "另一個工作區在裡面開著對話或終端機",
                 "dirty": "裡面有未提交的改動",
                 "detached": "裡面有不屬於任何分支的提交",
                 "locked": "它已被鎖定（git worktree unlock）"
@@ -7111,7 +7111,7 @@
             }
         },
         "migrate": {
-            "why": "Herdr Core 的終端會撐滿視窗，每個對話都帶著原來的工作階段重新開啟。遷過去的對話不再出現在 herdr TUI 裡，在終端裡執行 hc 連上它們。",
+            "why": "Herdr Core 的終端機會撐滿視窗，每個對話都帶著原來的工作階段重新開啟。遷過去的對話不再出現在 herdr TUI 裡，在終端機裡執行 hc 連上它們。",
             "start": "遷移到 Herdr Core",
             "again": "遷移剩下的",
             "moving": "正在遷移到 Herdr Core… {{done}}/{{total}}",
@@ -7277,11 +7277,11 @@
         "pane": {
             "chat": "對話",
             "chatTip": "對話檢視",
-            "screen": "終端",
-            "screenTip": "終端檢視",
-            "terminalUnavailable": "工作階段休眠時無法使用終端",
+            "screen": "終端機",
+            "screenTip": "終端機檢視",
+            "terminalUnavailable": "工作階段休眠時無法使用終端機",
             "view": "檢視",
-            "showScreen": "檢視終端",
+            "showScreen": "檢視終端機",
             "working": "工作中…"
         },
         "info": {
@@ -7318,26 +7318,26 @@
             "effortSwitched": "思考強度已切換為 {{level}}"
         },
         "todo": {
-            "title": "任務列表",
+            "title": "任務清單",
             "allDone": "所有任務已完成",
-            "hide": "隱藏任務列表",
-            "expand": "展開任務列表",
-            "collapse": "摺疊任務列表",
+            "hide": "隱藏任務清單",
+            "expand": "展開任務清單",
+            "collapse": "摺疊任務清單",
             "progress": "{{completed}}/{{total}} 任務"
         },
         "chat": {
             "loadEarlier": "載入更早的訊息",
             "errorId": "錯誤 ID：{{id}}",
             "noTranscriptYet": "Agent 在這個工作階段裡還沒寫下任何內容。",
-            "remoteUnavailable": "Alma 讀不到 {{name}} 所在那台電腦上的聊天記錄。請改用終端檢視模式。",
-            "transcriptMissing": "在這台電腦上找不到這個工作階段的記錄，所以聊天檢視暫時無法顯示。Alma 會繼續查詢；在此之前可以在終端裡檢視對話。（透過 SSH 或在容器裡執行的 Claude 會把記錄存在別處。）",
-            "sessionUnknown": "還無法確定這個窗格裡是哪個 Claude 工作階段，所以聊天檢視暫時無法顯示。Alma 會繼續查詢；在此之前可以在終端裡檢視對話。",
+            "remoteUnavailable": "Alma 讀不到 {{name}} 所在那台電腦上的聊天記錄。請改用終端機檢視模式。",
+            "transcriptMissing": "在這台電腦上找不到這個工作階段的記錄，所以聊天檢視暫時無法顯示。Alma 會繼續查詢；在此之前可以在終端機裡檢視對話。（透過 SSH 或在容器裡執行的 Claude 會把記錄存在別處。）",
+            "sessionUnknown": "還無法確定這個窗格裡是哪個 Claude 工作階段，所以聊天檢視暫時無法顯示。Alma 會繼續查詢；在此之前可以在終端機裡檢視對話。",
             "sessionShared": "同一資料夾裡另一個 {{name}} 分頁（{{panes}}）也可能開啟了這個工作階段（{{thread}}），Alma 不會去猜它屬於哪個窗格。在這個窗格裡發則訊息，或關掉另一個分頁，Alma 就會認出回應的那個工作階段。",
             "sessionNotStarted": "這個窗格開啟之後，這個資料夾裡還沒有新的 {{name}} 工作階段。",
             "sessionUnknownAgent": "Alma 還無法確定這個窗格是哪個 {{name}} 工作階段。",
             "sessionPane": "窗格 {{pane}}",
             "sessionLookedIn": "查詢位置：{{dirs}}",
-            "commandOnTerminal": "已顯示在終端裡",
+            "commandOnTerminal": "已顯示在終端機裡",
             "outputMore": "展開全部",
             "outputLess": "收起",
             "noTranscript": "這個窗格的 Agent 不提供對話記錄，請使用螢幕檢視。",
@@ -7355,7 +7355,7 @@
             "thoughtForDuration": "已思考 {{duration}}",
             "event": {
                 "command": "背景指令",
-                "agent": "子代理",
+                "agent": "子 Agent",
                 "monitor": "監視器",
                 "task": "任務",
                 "completed": "已完成",
@@ -7386,7 +7386,7 @@
             "suggestionHint": "點選傳送，右鍵可先編輯。",
             "interruptHint": "{{keys}} 打斷目前任務並傳送",
             "blocked": "{{name}} 在等你確認一個操作，先在上面回答它",
-            "blockedScreen": "{{name}} 在終端裡等你做一個選擇，先在那裡回答它"
+            "blockedScreen": "{{name}} 在終端機裡等你做一個選擇，先在那裡回答它"
         },
         "annotate": {
             "action": "標註",
@@ -7403,22 +7403,22 @@
         },
         "delete": {
             "title": "刪除「{{name}}」？",
-            "description": "代理程式會退出，這個對話會從 Alma 裡移除，封存和歷史工作階段裡也不再保留。",
+            "description": "Agent 會退出，這個對話會從 Alma 裡移除，封存和歷史工作階段裡也不再保留。",
             "sessionRecord": "同時刪除 {{agent}} 的工作階段記錄",
             "action": "刪除",
             "failed": "刪除失敗：{{error}}"
         },
         "restart": {
-            "restart": "重啟 {{name}}",
+            "restart": "重新啟動 {{name}}",
             "restartDetail": "退出並重新開啟同一工作階段",
-            "continue": "重啟並繼續",
+            "continue": "重新啟動並繼續",
             "continueDetail": "然後傳送「{{prompt}}」",
             "continuePrompt": "繼續",
             "quitting": "正在退出 {{name}}…",
             "reopening": "正在重新開啟工作階段…",
             "back": "{{name}} 已恢復",
             "retry": "重試",
-            "line": "已重啟 · {{time}}"
+            "line": "已重新啟動 · {{time}}"
         },
         "permission": {
             "title": "權限模式",
@@ -7434,7 +7434,7 @@
             "bypassShort": "完全授權",
             "bypassDetail": "跳過所有權限詢問",
             "bypassTip": "完全授權（跳過權限詢問）· 點選切換",
-            "restartNote": "切換將重啟 {{name}} 並保留目前工作階段。",
+            "restartNote": "切換將重新啟動 {{name}} 並保留目前工作階段。",
             "sleepNote": "將在下次喚醒時生效。"
         },
         "prompt": {
@@ -7458,7 +7458,7 @@
             "smaller": "縮小文字",
             "larger": "放大文字",
             "typeCommand": "輸入指令",
-            "terminalInput": "終端輸入",
+            "terminalInput": "終端機輸入",
             "copy": "複製",
             "paste": "貼上",
             "uploading": "正在上傳 {{name}}…",
@@ -7505,8 +7505,8 @@
             "search_other": "搜尋了 {{count}} 次",
             "web_one": "查了 {{count}} 個網頁",
             "web_other": "查了 {{count}} 個網頁",
-            "agent_one": "派出 {{count}} 個子代理",
-            "agent_other": "派出 {{count}} 個子代理",
+            "agent_one": "派出 {{count}} 個子 Agent",
+            "agent_other": "派出 {{count}} 個子 Agent",
             "other_one": "另外 {{count}} 步",
             "other_other": "另外 {{count}} 步"
         },
@@ -7516,7 +7516,7 @@
         },
         "dock": {
             "noAnnotate": "「標註並編輯」只用於 Alma 對話：它用 Alma 的模型重畫圖片並傳到對話裡，Herdr 的 agent 沒有可發往的 Alma 對話。",
-            "noDeleteWorktree": "Herdr 對話裡不提供：agent 正在這個 worktree 裡工作。等它做完，再從終端裡刪除。",
+            "noDeleteWorktree": "Herdr 對話裡不提供：agent 正在這個 worktree 裡工作。等它做完，再從終端機裡刪除。",
             "noArchiveThread": "Herdr 對話裡不提供：它沒有可封存的 Alma 對話，而這個 worktree 是 agent 的工作目錄。",
             "chatGone": "那個 Herdr 對話已經不在了，沒有新增任何內容。",
             "staged": "已加入訊息，按 Enter 發給 agent",
@@ -7597,8 +7597,8 @@
         "remoteUnreachable": "無法透過 {{name}} 瀏覽網頁",
         "throughRemote": "透過 {{name}} 的網路存取",
         "certTrust": "信任並載入",
-        "certTrustDetail": "只在你自己執行的伺服器上信任它，比如本機開發伺服器。Alma 在退出前都會對這個位址信任該證書。",
-        "certUntrusted": "{{origin}} 的證書不受信任",
+        "certTrustDetail": "只在你自己執行的伺服器上信任它，比如本機開發伺服器。Alma 在退出前都會對這個位址信任該憑證。",
+        "certUntrusted": "{{origin}} 的憑證不受信任",
         "downloadFailed": "下載失敗",
         "downloaded": "已下載"
     },
@@ -7660,7 +7660,7 @@
         "settings": "看板設定",
         "unavailable": "看板不可用",
         "empty": {
-            "title": "給你的代理程式安排工作"
+            "title": "給你的 Agent 安排工作"
         },
         "column": {
             "todo": "待辦",
@@ -7687,7 +7687,7 @@
         "placeBoard": "與看板相同",
         "placeWorkspaces": "工作區",
         "placeFolders": "資料夾",
-        "agent": "代理程式",
+        "agent": "Agent",
         "agentDefault": "預設",
         "model": "模型",
         "modelPh": "預設 · 例如 opus",
@@ -7704,7 +7704,7 @@
         "pauseHours": "暫停時段",
         "parallelFewer": "減少",
         "parallelMore": "增加",
-        "follow": "個人代理程式跟進",
+        "follow": "個人 Agent 跟進",
         "archiveDone": "驗收後封存卡片的對話",
         "storeInProject": "存到專案裡",
         "syncIssues": "同步 Issue",
@@ -7868,16 +7868,16 @@
         "handoff": {
             "menu": "交接…",
             "title": "交接",
-            "agent": "代理程式",
+            "agent": "Agent",
             "computer": "電腦",
             "thisComputer": "這台電腦",
             "folder": "資料夾",
             "note": "備註",
-            "notePlaceholder": "有什麼要交代給下一位代理程式的",
+            "notePlaceholder": "有什麼要交代給下一位 Agent 的",
             "advanced": "進階",
             "submit": "交接",
             "submitting": "交接中…",
-            "noAgents": "沒有已安裝的代理程式"
+            "noAgents": "沒有已安裝的 Agent"
         }
     },
     "legion": {
@@ -7904,7 +7904,7 @@
         "roster": "花名冊",
         "new": "新兵",
         "record": "{{wins}}/{{ops}} 勝",
-        "undo": "撤銷",
+        "undo": "復原",
         "justNow": "剛剛",
         "minutes": "{{n}} 分鐘",
         "deployTitle": "{{name}} 出征",

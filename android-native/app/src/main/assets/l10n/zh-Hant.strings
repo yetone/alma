@@ -63,13 +63,13 @@
 "Alma can't read %@'s chat on the computer it runs on. Use the screen view instead." = "Alma 無法在執行 %@ 的電腦上讀取它的對話，請改用螢幕檢視。";
 "Alma can't tell which %@ session this pane is in yet. Use the screen view until then." = "Alma 還無法確定這個窗格是哪個 %@ 工作階段，在此之前請使用螢幕檢視。";
 "Alma decides whether to tell you, and hands real work to a thread." = "Alma 會判斷是否告訴你，並把真正要做的事交給一個對話。";
-"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this." = "Alma 最近兩次都沒能正常開啟，所以這次直接開啟對話列表，沒有恢復上次的頁面。在 TestFlight 中更新 Alma 通常可以解決。";
+"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma in TestFlight usually fixes this." = "Alma 最近兩次都沒能正常開啟，所以這次直接開啟對話清單，沒有恢復上次的頁面。在 TestFlight 中更新 Alma 通常可以解決。";
 "Alma couldn’t connect to the desktop D-Bus session bus on your computer." = "Alma 無法連線到電腦上的桌面 D-Bus 工作階段匯流排。";
 "Alma on your Mac couldn’t read notifications. It will keep trying." = "Mac 上的 Alma 無法讀取通知，會繼續嘗試。";
 "Alma on your Mac needs Full Disk Access to read notifications. Turn it on in System Settings → Privacy & Security → Full Disk Access." = "Mac 上的 Alma 需要「完全取用磁碟權限」才能讀取通知。請在 系統設定 → 隱私與安全性 → 完全取用磁碟權限 中開啟。";
 "Alma on your computer couldn’t read notifications. It will keep trying." = "電腦上的 Alma 無法讀取通知，會繼續嘗試。";
 "Alma opened in safe mode" = "Alma 已以安全模式開啟";
-"Alma shows one device at a time; switch from the title of your chats. Notifications arrive from all of them; tapping one opens its device." = "Alma 一次顯示一台裝置，可在對話列表的標題處切換。所有裝置的通知都會送達，點按通知即可開啟對應裝置。";
+"Alma shows one device at a time; switch from the title of your chats. Notifications arrive from all of them; tapping one opens its device." = "Alma 一次顯示一台裝置，可在對話清單的標題處切換。所有裝置的通知都會送達，點按通知即可開啟對應裝置。";
 "Alma, your conversation" = "Alma，你的對話";
 "Always kept" = "始終保留";
 "Annotate and edit" = "標註並編輯";
@@ -77,10 +77,10 @@
 "Appearance" = "外觀";
 "Visual effects" = "視覺特效";
 "Chat water" = "聊天水波";
-"Swipe actions" = "列表左滑右滑";
+"Swipe actions" = "清單左滑右滑";
 "System font" = "使用系統字型";
-"Apply" = "應用程式";
-"Apply edit" = "應用程式編輯";
+"Apply" = "套用";
+"Apply edit" = "套用編輯";
 "Approve" = "批准";
 "Approved. The run is continuing." = "已批准，執行繼續。";
 "Arranged on this device. Your computer keeps its own order." = "已在本裝置上排列，電腦保留它自己的順序。";
@@ -113,7 +113,7 @@
 "Chat" = "對話";
 "Chats" = "對話";
 "Chats Alma started for background tasks" = "Alma 為背景任務開始的對話";
-"Chats Alma started for background tasks and herdr follow-ups. Favorite one to keep it on the main list." = "Alma 為背景任務和 herdr 跟進而開始的對話。收藏後會保留在主列表中。";
+"Chats Alma started for background tasks and herdr follow-ups. Favorite one to keep it on the main list." = "Alma 為背景任務和 herdr 跟進而開始的對話。收藏後會保留在主清單中。";
 "Chats Alma starts for background tasks show up here." = "Alma 為背景任務開始的對話會顯示在這裡。";
 "Chats and search" = "對話和搜尋";
 "Choose File" = "選擇檔案";
@@ -203,7 +203,7 @@
 "Dictate" = "聽寫";
 "Optimize prompt" = "優化提示詞";
 "Optimizing prompt… Tap to cancel" = "正在優化提示詞… 點選取消";
-"Undo optimization" = "撤銷優化";
+"Undo optimization" = "復原優化";
 "Couldn't optimize prompt" = "無法優化提示詞";
 "Failed to optimize prompt" = "優化提示詞失敗";
 "Dismiss" = "關閉";
@@ -235,7 +235,7 @@
 "Entire Screen" = "整個螢幕";
 "Every face has the Nerd Font symbols, so a prompt that draws icons on your computer draws them here too." = "所有字型都帶 Nerd Font 符號，電腦上提示符裡的圖示在這裡也能正常顯示。";
 "Everything running in this tab on your computer stops." = "電腦上這個分頁中執行的一切都會停止。";
-"Every tab in this workspace closes, and their agents quit." = "這個工作區裡的分頁都會關閉，其中的代理程式也會退出。";
+"Every tab in this workspace closes, and their agents quit." = "這個工作區裡的分頁都會關閉，其中的 Agent 也會退出。";
 "Close Workspace" = "關閉工作區";
 "Close Workspace…" = "關閉工作區…";
 "Rename Workspace" = "重新命名工作區";
@@ -282,7 +282,7 @@
 "Hide trackpad" = "收起觸控板";
 "Hide screen" = "隱藏螢幕";
 "Hides the command" = "隱藏指令";
-"Hides the list" = "隱藏列表";
+"Hides the list" = "隱藏清單";
 "Hold, then slide" = "按住後滑動";
 "Home" = "主目錄";
 "Host" = "主機";
@@ -295,9 +295,9 @@
 "Install an iOS runtime in Xcode, or create an emulator in Android Studio on the computer. Other Android emulators don't show here yet." = "請在電腦上的 Xcode 中安裝 iOS 執行階段，或在 Android Studio 中建立模擬器。其他 Android 模擬器暫時不會顯示在這裡。";
 "Installing Herdr Core…" = "正在安裝 Herdr Core…";
 "Interrupted" = "已中斷";
-"It's removed from this chat on your computer too. This can't be undone." = "它也會從電腦上的這個對話中刪除，且無法撤銷。";
+"It's removed from this chat on your computer too. This can't be undone." = "它也會從電腦上的這個對話中刪除，且無法復原。";
 "Keep Safe Mode" = "保持安全模式";
-"Keep on Main List" = "保留在主列表";
+"Keep on Main List" = "保留在主清單";
 "Keyboard" = "鍵盤";
 "Laptop layout" = "筆電版面配置";
 "Layout" = "版面配置";
@@ -353,7 +353,7 @@
 "New Project…" = "新增專案…";
 "New Tab" = "新分頁";
 "New Tab in %@" = "在 %@ 中新增分頁";
-"New Terminal" = "新增終端";
+"New Terminal" = "新增終端機";
 "New Workspace" = "新增工作區";
 "Next" = "下次";
 "No Simulators" = "沒有模擬器";
@@ -375,7 +375,7 @@
 "No picture yet" = "暫無畫面";
 "No project" = "無專案";
 "No results" = "沒有結果";
-"No terminals" = "沒有終端";
+"No terminals" = "沒有終端機";
 "No transcript" = "沒有記錄";
 "No workspaces" = "沒有工作區";
 "None" = "無";
@@ -409,7 +409,7 @@
 "Open an app on the computer, then pull to refresh." = "在電腦上開啟一個應用程式，然後下拉重新整理。";
 "Open at Launch" = "啟動時開啟";
 "Open file" = "開啟檔案";
-"Open one here and it opens on your computer too, in this project." = "在這裡開啟的終端，也會在電腦上的這個專案中開啟。";
+"Open one here and it opens on your computer too, in this project." = "在這裡開啟的終端機，也會在電腦上的這個專案中開啟。";
 "Opening a tab on your computer" = "正在電腦上開啟分頁";
 "Opens full screen" = "全螢幕開啟";
 "Opens the chat in herdr" = "在 herdr 中開啟對話";
@@ -487,10 +487,10 @@
 "Replying to yourself" = "回覆你自己";
 "Report" = "報告";
 "Report results to the chat" = "把結果彙報到對話";
-"Resize list" = "調整列表寬度";
-"Restart %@" = "重啟 %@";
-"Restart & Continue" = "重啟並繼續";
-"Restarted · %@" = "已重啟 · %@";
+"Resize list" = "調整清單寬度";
+"Restart %@" = "重新啟動 %@";
+"Restart & Continue" = "重新啟動並繼續";
+"Restarted · %@" = "已重新啟動 · %@";
 "Restore Computer Order" = "恢復電腦上的順序";
 "Result" = "結果";
 "Resume" = "繼續";
@@ -515,7 +515,7 @@
 "Running" = "執行中";
 "Running Tasks" = "執行中的任務";
 "Running tasks" = "執行中的任務";
-"Same as Computer paints the theme the computer has chosen for this appearance, so both terminals look alike." = "「與電腦相同」會使用電腦為目前外觀選擇的主題，讓兩邊的終端看起來一樣。";
+"Same as Computer paints the theme the computer has chosen for this appearance, so both terminals look alike." = "「與電腦相同」會使用電腦為目前外觀選擇的主題，讓兩邊的終端機看起來一樣。";
 "Scan QR code" = "掃描 QR Code";
 "Scan the QR in Alma → Settings → Remote Access" = "掃描 Alma → 設定 → 遠端存取 中的 QR Code";
 "Screen" = "螢幕";
@@ -597,15 +597,15 @@
 "Subagents" = "子 Agent";
 "Submit" = "提交";
 "Switch" = "切換";
-"Switch between your devices from the title of your chats." = "在對話列表的標題處切換裝置。";
+"Switch between your devices from the title of your chats." = "在對話清單的標題處切換裝置。";
 "System" = "跟隨系統";
 "Take Photo" = "拍照";
 "Tap" = "輕點";
 "Tap with two fingers" = "雙指輕點";
 "Task" = "任務";
-"Terminal" = "終端";
-"Open Terminal in" = "開啟終端於";
-"Terminal Font" = "終端字型";
+"Terminal" = "終端機";
+"Open Terminal in" = "開啟終端機於";
+"Terminal Font" = "終端機字型";
 "Text you first" = "主動給你發訊息";
 "The agent hasn't written anything in this session yet." = "Agent 在這個工作階段中還沒有寫任何內容。";
 "The computer didn't answer." = "電腦沒有回應。";
@@ -620,7 +620,7 @@
 "Thinking…" = "正在思考…";
 "No transcript was found for this subagent." = "沒有找到這個子 Agent 的記錄。";
 "This chat isn't in a project, so there are no files to browse." = "這個對話不屬於任何專案，沒有可瀏覽的檔案。";
-"This chat isn't in a project, so there is nowhere to open a terminal." = "這個對話不屬於任何專案，無法開啟終端。";
+"This chat isn't in a project, so there is nowhere to open a terminal." = "這個對話不屬於任何專案，無法開啟終端機。";
 "This pane is no longer open on your computer." = "這個窗格已不在電腦上開啟。";
 "This pane's agent doesn't share a transcript. Use the screen view instead." = "這個窗格的 Agent 不提供對話記錄，請改用螢幕檢視。";
 "This request expired." = "這個請求已過期。";
@@ -646,7 +646,7 @@
 "Typing a password" = "正在輸入密碼";
 "Typing on the computer" = "正在電腦上輸入";
 "Unavailable" = "不可用";
-"Undo" = "撤銷";
+"Undo" = "復原";
 "Unfavorite" = "取消收藏";
 "Unlock" = "解鎖";
 "Unmute" = "取消靜音";
@@ -731,7 +731,7 @@
 "ran %lld subagents" = "執行了 %lld 個子 Agent";
 "1 other step" = "其他 1 步";
 "%lld other steps" = "其他 %lld 步";
-"Recurring" = "迴圈";
+"Recurring" = "週期性";
 "Message from @%@" = "來自 @%@ 的訊息";
 "Update Alma on your computer to browse an agent's files." = "更新電腦上的 Alma 後才能瀏覽 Agent 的檔案。";
 "1 tab" = "1 個分頁";
@@ -749,13 +749,13 @@
 "Auto" = "自動";
 "As on Computer" = "與電腦一致";
 "Needs You First" = "需要你的排在前面";
-"Timed out waiting for %@ to exit. Check the terminal before retrying." = "等待 %@ 結束逾時，重試前請先看看終端。";
+"Timed out waiting for %@ to exit. Check the terminal before retrying." = "等待 %@ 結束逾時，重試前請先看看終端機。";
 "%@ quit but didn't open again: %@" = "%1$@ 已退出，但沒能重新開啟：%2$@";
 "%@ quit but didn't open again." = "%@ 已退出，但沒能重新開啟。";
 "%@ has no session to open again yet." = "%@ 還沒有可以重新開啟的工作階段。";
-"%@ can't be restarted from the phone." = "無法從手機重啟 %@。";
+"%@ can't be restarted from the phone." = "無法從手機重新啟動 %@。";
 "This pane is no longer open." = "這個窗格已經關閉。";
-"The restart didn't work." = "重啟沒有成功。";
+"The restart didn't work." = "重新啟動沒有成功。";
 "Deny" = "拒絕";
 "It's on another device. Open Alma to answer." = "它在另一台裝置上。請開啟 Alma 回答。";
 "Alma isn't paired with this device." = "Alma 尚未與這台裝置配對。";
@@ -764,8 +764,8 @@
 "Couldn't answer the agent" = "沒能回答 Agent";
 "The computer answered with HTTP %lld." = "電腦回傳了 HTTP %lld。";
 "Update Alma on your computer to do this from here." = "更新電腦上的 Alma 後才能在這裡操作。";
-"Update Alma on your computer to restart %@ from here." = "更新電腦上的 Alma 後才能在這裡重啟 %@。";
-"Lost touch with the computer while %@ restarted. Check the screen." = "%@ 重啟時與電腦失去了聯絡，請檢視螢幕。";
+"Update Alma on your computer to restart %@ from here." = "更新電腦上的 Alma 後才能在這裡重新啟動 %@。";
+"Lost touch with the computer while %@ restarted. Check the screen." = "%@ 重新啟動時與電腦失去了聯絡，請檢視螢幕。";
 "Update Alma on your computer to send files." = "更新電腦上的 Alma 後才能傳送檔案。";
 "Upload failed." = "上傳失敗。";
 "Agents" = "Agent";
@@ -811,7 +811,7 @@
 "The %@ model couldn't be loaded. Download it again in Settings → Voice Input." = "無法載入 %@ 模型，請在 設定 → 語音輸入 中重新下載。";
 "Speech recognition couldn't start." = "語音辨識無法啟動。";
 "Stopped: a call or another app took the microphone." = "已停止：通話或其他應用程式佔用了麥克風。";
-"The phone's audio restarted. Try again." = "手機音訊已重啟，請重試。";
+"The phone's audio restarted. Try again." = "手機音訊已重新啟動，請重試。";
 "Allow Alma to use the microphone and speech recognition in Settings." = "請在設定中允許 Alma 使用麥克風和語音辨識。";
 "Allow Alma to use the microphone in Settings." = "請在設定中允許 Alma 使用麥克風。";
 "Speech recognition isn't available right now." = "語音辨識暫時不可用。";
@@ -858,7 +858,7 @@
 "Right arrow" = "右箭頭";
 "Session ended (exit %lld)" = "工作階段已結束（退出碼 %lld）";
 "Session ended" = "工作階段已結束";
-"Terminal unavailable" = "終端不可用";
+"Terminal unavailable" = "終端機不可用";
 "No workspace." = "沒有工作區。";
 "Changes" = "改動";
 "Content" = "內容";
@@ -923,7 +923,7 @@
 "Calendar" = "日曆";
 "Checked" = "檢視";
 "Circle" = "圓圈";
-"code script" = "程式碼指令碼";
+"code script" = "程式碼腳本";
 "Commands" = "指令";
 "Compacted, about %@ tokens saved" = "已壓縮，約節省 %@ 個 token";
 "Compacted" = "已壓縮";
@@ -1061,7 +1061,7 @@
 "Always Allow" = "總是允許";
 "Always Allow: %@" = "總是允許：%@";
 "Run every tool without asking from now on" = "以後所有工具都直接執行，不再詢問";
-"Back to List" = "移回列表";
+"Back to List" = "移回清單";
 "Moved to Later · %@" = "已移到稍後 · %@";
 "Marked as handled" = "已標記為已處理";
 "In 1 Hour" = "1 小時後";
@@ -1073,7 +1073,7 @@
 "Send After This Reply" = "等這則回覆結束再發";
 "Send now" = "立即傳送";
 "Remove from queue" = "從佇列移除";
-"%lld subagents running" = "%lld 個子代理在執行";
+"%lld subagents running" = "%lld 個子 Agent 在執行";
 
 "Worked for %@" = "用時 %@";
 "Copied" = "已複製";
@@ -1108,10 +1108,10 @@
 "View or modify the agent's todo list" = "檢視或修改 agent 的待辦";
 "Rename the current session (omit title to generate)" = "重新命名目前工作階段（不填標題則自動生成）";
 "Export session to HTML file" = "把工作階段匯出為 HTML 檔案";
-"Restart omp with the same launch flags, resuming this session" = "用相同參數重啟 omp 並繼續本工作階段";
+"Restart omp with the same launch flags, resuming this session" = "用相同參數重新啟動 omp 並繼續本工作階段";
 "Quit omp" = "退出 omp";
 "Set reasoning effort (thinking level) for this session" = "設定本工作階段的推理強度（思考等級）";
-"Toggle loop mode: the next prompt re-submits after every yield" = "切換迴圈模式：下一則訊息在每次停下後重新提交";
+"Toggle loop mode: the next prompt re-submits after every yield" = "切換循環模式：下一則訊息在每次停下後重新提交";
 "Have the agent interview you in chat, then set up goal mode" = "讓 agent 先在對話裡問你幾個問題，再設定目標模式";
 "Re-open the plan review for the latest plan (plan mode only)" = "重新開啟最近一份計畫的審閱（僅計畫模式）";
 "Toggle vibe mode (persistent fast/good worker sessions; read-only toolset)" = "切換 vibe 模式（持久的 fast/good worker 工作階段；唯讀工具集）";
@@ -1129,7 +1129,7 @@
 "Forge a rule from a complaint to stop a recurring behavior" = "根據一句抱怨生成規則，阻止反覆出現的行為";
 "Build (or reuse) an eval for an LLM flow, then hillclimb it unattended" = "為 LLM 流程建置（或複用）評測，然後無人值守地優化";
 "Commit only the changes this agent and its subagents made" = "只提交這個 agent 和它的子 agent 做的改動";
-"Arm, restart, or cancel a one-shot model handoff" = "設定、重啟或取消一次性的模型交接";
+"Arm, restart, or cancel a one-shot model handoff" = "設定、重新啟動或取消一次性的模型交接";
 "Save and switch model presets (role models + thinking level)" = "儲存和切換模型預設（各角色模型 + 思考等級）";
 "Show or set sampling overrides for this session (provider support varies)" = "檢視或設定本工作階段的取樣參數（視供應商支援）";
 "Reset provider stream state without changing the local transcript" = "重設供應商的串流狀態，不改本機記錄";
@@ -1138,8 +1138,8 @@
 "Rewind to a previous message in a new session, keeping this one unchanged" = "在新工作階段裡回到之前的某則訊息，本工作階段不變";
 "Fork this session, or open it in a multiplexer pane or window" = "分叉本工作階段，或在多工器的窗格或視窗裡開啟";
 "Navigate session tree (switch branches)" = "瀏覽工作階段樹（切換分支）";
-"Pin or unpin a session at the top of the resume list" = "在恢復列表頂部置頂或取消置頂工作階段";
-"Unpin a session from the top of the resume list" = "取消工作階段在恢復列表頂部的置頂";
+"Pin or unpin a session at the top of the resume list" = "在恢復清單頂部置頂或取消置頂工作階段";
+"Unpin a session from the top of the resume list" = "取消工作階段在恢復清單頂部的置頂";
 "Move the current session to a different directory" = "把目前工作階段移到另一個目錄";
 "Move this session into a new worktree, changes included" = "把本工作階段連同改動移到新的 worktree";
 "Add a workspace directory to this session (multi-root)" = "為本工作階段新增工作目錄（多根）";
@@ -1166,7 +1166,7 @@
 "Copy session transcript to clipboard (and write LLM request JSON to tmp)" = "把工作階段記錄複製到剪貼簿（並把 LLM 請求 JSON 寫到 tmp）";
 "Share session via an encrypted link (share server or secret gist)" = "透過加密連結分享工作階段（分享伺服器或私密 gist）";
 "Share this session live via a relay" = "透過中繼即時分享本工作階段";
-"Join a shared collab session" = "加入共享的協作工作階段";
+"Join a shared collab session" = "加入共用的協作工作階段";
 "Leave the collab session" = "離開協作工作階段";
 "Open this session's trace in the stats dashboard" = "在統計面板裡開啟本工作階段的 trace";
 "Launch the local stats dashboard" = "啟動本機統計面板";
@@ -1179,7 +1179,7 @@
 "Open settings menu" = "開啟設定選單";
 "Open provider setup" = "開啟供應商設定";
 "Login with OAuth provider" = "用 OAuth 供應商登入";
-"Logout from OAuth provider" = "退出 OAuth 供應商登入";
+"Logout from OAuth provider" = "登出 OAuth 供應商";
 "Show all keyboard shortcuts" = "檢視所有快速鍵";
 "Show changelog entries" = "檢視更新日誌";
 
@@ -1253,25 +1253,25 @@
 "No update is ready on the computer." = "電腦上還沒有可安裝的更新。";
 "The update isn't downloaded on the computer yet." = "電腦上的更新還沒下載完。";
 "Alma on the Computer" = "電腦上的 Alma";
-"Restarting to Update…" = "正在重啟以完成更新…";
-"Restart to Update" = "重啟以更新";
+"Restarting to Update…" = "正在重新啟動以完成更新…";
+"Restart to Update" = "重新啟動以更新";
 "Download Update" = "下載更新";
 "Downloading Update" = "正在下載更新";
 "Check for Updates" = "檢查更新";
 "Up to Date" = "已是最新版本";
 "Couldn't Check for Updates" = "無法檢查更新";
 "Couldn't check for updates." = "無法檢查更新。";
-"Restart Alma on the computer to update?" = "重啟電腦上的 Alma 以完成更新？";
-"Restart Now" = "立即重啟";
+"Restart Alma on the computer to update?" = "重新啟動電腦上的 Alma 以完成更新？";
+"Restart Now" = "立即重新啟動";
 "Alma closes and reopens on the new version, which takes a few seconds. A reply being written stops." = "Alma 會關閉並以新版本重新開啟，只需幾秒鐘。正在生成的回覆會中斷。";
 "Confirm on the computer" = "請在電腦上確認";
-"Couldn't restart" = "無法重啟";
-"This version of Alma on the computer asks there before it restarts. Updates after this one can be finished from the phone." = "電腦上這個版本的 Alma 會先在電腦上詢問再重啟。之後的更新就可以直接在手機上完成了。";
+"Couldn't restart" = "無法重新啟動";
+"This version of Alma on the computer asks there before it restarts. Updates after this one can be finished from the phone." = "電腦上這個版本的 Alma 會先在電腦上詢問再重新啟動。之後的更新就可以直接在手機上完成了。";
 "Alma %@ is ready" = "Alma %@ 已就緒";
 "On your computer" = "在你的電腦上";
 "On %@" = "在 %@ 上";
-"Restart" = "重啟";
-"Computer restarting to update" = "電腦正在重啟以完成更新";
+"Restart" = "重新啟動";
+"Computer restarting to update" = "電腦正在重新啟動以完成更新";
 "New Folder" = "新增資料夾";
 "Couldn't create the folder" = "無法新增資料夾";
 "Update Alma on your computer to make folders from here." = "請先更新電腦上的 Alma，才能在這裡新增資料夾。";
@@ -1322,7 +1322,7 @@
 "Bilingual" = "雙語對照";
 "Emphasize" = "突出顯示";
 "Picked up where it left off" = "已從上次中斷處繼續";
-"Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "任務進行中 Alma 重啟了，已自動從中斷處接著做，無需操作。";
+"Alma restarted while this task was running, so it continued from where it stopped. Nothing you need to do." = "任務進行中 Alma 重新啟動了，已自動從中斷處接著做，無需操作。";
 
 /* Project chat filters (Discord: Been) */
 "Filter Chats" = "篩選聊天";
@@ -1345,8 +1345,8 @@
 "Couldn't read git" = "無法讀取 Git";
 "Discard changes to %@?" = "放棄對 %@ 的更改？";
 "Discard Changes" = "放棄更改";
-"The file will be deleted. This can't be undone." = "這個檔案會被刪除，無法撤銷。";
-"This can't be undone." = "此操作無法撤銷。";
+"The file will be deleted. This can't be undone." = "這個檔案會被刪除，無法復原。";
+"This can't be undone." = "此操作無法復原。";
 "No uncommitted changes" = "沒有未提交的更改";
 "Conflicts" = "衝突";
 "Staged Changes" = "已暫存的更改";
@@ -1362,9 +1362,9 @@
 "Push and Set Upstream" = "推送並設定上游";
 "Fetch" = "取得";
 "Sync" = "同步";
-"Commit message" = "提交資訊";
+"Commit message" = "提交訊息";
 "Stage changes to commit" = "暫存更改後才能提交";
-"Generate commit message with AI" = "用 AI 生成提交資訊";
+"Generate commit message with AI" = "用 AI 生成提交訊息";
 "Commit" = "提交";
 "No changes to show" = "沒有可顯示的更改";
 "It may be a binary file." = "可能是二進位檔案。";
@@ -1373,7 +1373,7 @@
 "Files the agent writes, edits or sends show up here." = "Agent 寫入、編輯或傳送的檔案會顯示在這裡。";
 "Show outputs of" = "檢視產物";
 "Main" = "主輸出";
-"Terminal %lld" = "終端 %lld";
+"Terminal %lld" = "終端機 %lld";
 "Sent" = "已傳送";
 "Control…" = "控制…";
 "Leave Laptop Layout" = "退出筆電版面配置";
@@ -1423,8 +1423,8 @@
 "Update All Devices" = "更新全部裝置";
 "Update Alma on all your devices?" = "更新所有裝置上的 Alma？";
 "Update All" = "全部更新";
-"Each one downloads its update and restarts on it. A reply being written there stops." = "每台裝置會下載更新並重啟到新版本，正在寫的回覆會停止。";
-"%lld restarting to update" = "%lld 台正在重啟更新";
+"Each one downloads its update and restarts on it. A reply being written there stops." = "每台裝置會下載更新並重新啟動至新版本，正在寫的回覆會停止。";
+"%lld restarting to update" = "%lld 台正在重新啟動以更新";
 "%lld already up to date" = "%lld 台已是最新版本";
 "%lld asking on the computer first" = "%lld 台需要在電腦上確認";
 "%lld can't be updated from the phone" = "%lld 台無法從手機更新";
@@ -1457,7 +1457,7 @@
 "Move All to herdr TUI…" = "全部移到 herdr TUI…";
 "Move 1 chat to Herdr Core?" = "把 1 個對話移到 Herdr Core？";
 "Move %lld chats to Herdr Core?" = "把 %lld 個對話移到 Herdr Core？";
-"They leave the herdr TUI, and each reopens on Herdr Core with its conversation. In a terminal, run hc to attach to them. You can move them back at any time." = "它們會離開 herdr TUI，帶著原來的工作階段在 Herdr Core 裡重新開啟。在終端裡執行 hc 可以連上它們，之後隨時能移回去。";
+"They leave the herdr TUI, and each reopens on Herdr Core with its conversation. In a terminal, run hc to attach to them. You can move them back at any time." = "它們會離開 herdr TUI，帶著原來的工作階段在 Herdr Core 裡重新開啟。在終端機裡執行 hc 可以連上它們，之後隨時能移回去。";
 "Move 1 chat to the herdr TUI?" = "把 1 個對話移到 herdr TUI？";
 "Move %lld chats to the herdr TUI?" = "把 %lld 個對話移到 herdr TUI？";
 "Each reopens there with its conversation. Those at work stay on Herdr Core, and split panes come back as separate tabs." = "每個對話都帶著原來的工作階段在那裡重新開啟。正在工作的留在 Herdr Core，分割窗格會變回單獨的分頁。";
@@ -1468,7 +1468,7 @@
 "on another account" = "在另一個帳號上";
 "Each moves once it has been idle for a few minutes." = "每個對話空閒幾分鐘後會自己移過去。";
 "%lld stayed; they can move once they're idle:" = "%lld 個留在原處，空閒後可再遷移：";
-"Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them." = "Herdr Core 的終端會撐滿視窗，每個對話都帶著原來的工作階段重新開啟。遷過去的對話不再出現在 herdr TUI 裡，在終端裡執行 hc 連上它們。";
+"Herdr Core fits each terminal to the window, and each chat reopens with its conversation. Moved chats leave the herdr TUI: in a terminal, run hc to attach to them." = "Herdr Core 的終端機會撐滿視窗，每個對話都帶著原來的工作階段重新開啟。遷過去的對話不再出現在 herdr TUI 裡，在終端機裡執行 hc 連上它們。";
 "Move the rest" = "遷移剩下的";
 "Move to Herdr Core…" = "移到 Herdr Core…";
 "at work" = "正在工作";
@@ -1539,7 +1539,7 @@
 "Doubao refused the connection." = "豆包拒絕了連線。";
 
 /* Settings → Advanced → Put idle agents to sleep (Agents/HerdrSleepSetting.swift): the Mac quits an idle chat's agent and keeps its tab. */
-"Put idle agents to sleep" = "空閒代理程式自動休眠";
+"Put idle agents to sleep" = "空閒 Agent 自動休眠";
 "Task chats only" = "僅任務對話";
 "%lld min" = "%lld 分鐘";
 "%lld h" = "%lld 小時";
@@ -1653,8 +1653,8 @@
 "Workspace 4" = "工作區 4";
 "Switch Window" = "切換視窗";
 "System Menu" = "系統選單";
-"Terminal Copy" = "終端複製";
-"Terminal Paste" = "終端貼上";
+"Terminal Copy" = "終端機複製";
+"Terminal Paste" = "終端機貼上";
 "Task View" = "任務檢視";
 "Close Window" = "關閉視窗";
 "Address Bar" = "位址列";
@@ -1679,10 +1679,10 @@
 "Waiting for answer" = "等待補充資訊";
 
 /* Global collapsible Herdr chat todo bar (agents/AgentChatItems.kt) */
-"Tasks" = "任務列表";
+"Tasks" = "任務清單";
 "All tasks completed" = "所有任務已完成";
-"Hide task list" = "隱藏任務列表";
-"Tasks, %lld of %lld done" = "任務列表，已完成 %1$lld / %2$lld";
+"Hide task list" = "隱藏任務清單";
+"Tasks, %lld of %lld done" = "任務清單，已完成 %1$lld / %2$lld";
 
 /* Multi-bot personal agents & collaborative rooms (settings/SettingsView.kt, personal/BotsViews.kt) */
 "Personal Bots & Rooms" = "個人機器人與房間";
@@ -1860,9 +1860,9 @@
 
 /* Settings → Features to Show (settings/Features.kt) */
 "Features to Show" = "顯示哪些功能";
-"Lists" = "列表";
+"Lists" = "清單";
 "Tools" = "工具";
-"Goals & Loops" = "目標和迴圈";
+"Goals & Loops" = "目標和循環";
 "Changes & Git" = "改動和 Git";
 
 /* The guide for Alma's browser extension, under a turn that needed the browser (Chat/BrowserGuideCard.swift) */
@@ -1888,7 +1888,7 @@
 "Reload the extension once" = "把擴充功能重新載入一次";
 "Press the reload button on Alma's card. After that it updates by itself." = "點一下 Alma 卡片上的重新載入按鈕，以後它會自動更新。";
 "Open this chat in Alma on your computer: the steps and the folder are there." = "在電腦上開啟 Alma 裡的這個對話，那裡有安裝步驟和要拖的資料夾。";
-"Coding Agents" = "程式設計代理程式";
+"Coding Agents" = "程式設計 Agent";
 "Not Installed" = "未安裝";
 "Update" = "更新";
 "Install" = "安裝";

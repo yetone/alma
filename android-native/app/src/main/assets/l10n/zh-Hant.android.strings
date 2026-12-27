@@ -10,7 +10,7 @@
 "Up to date" = "已是最新版本";
 "Update to %@" = "更新到 %@";
 "Alma %@ is available" = "Alma %@ 可以更新了";
-"Alma %@ is ready · Restart" = "Alma %@ 已就緒 · 重啟";
+"Alma %@ is ready · Restart" = "Alma %@ 已就緒 · 重新啟動";
 "Alma updated to %@" = "Alma 已更新到 %@";
 "Couldn't open the installer. Download the update instead." = "無法開啟安裝程式，請改為下載更新。";
 "Switch between your devices in Settings." = "可在設定中切換裝置。";
@@ -39,7 +39,7 @@
 "%@ min" = "%@ 分鐘";
 
 /* Screen */
-"Alma's screen helper on the computer stopped. Try again to restart it." = "電腦上的 Alma 螢幕助手已停止，重試即可重啟它。";
+"Alma's screen helper on the computer stopped. Try again to restart it." = "電腦上的 Alma 螢幕助手已停止，重試即可重新啟動它。";
 "The computer took too long to send its screen." = "電腦傳送螢幕畫面逾時。";
 "Mouse mode: switch to touch" = "滑鼠模式：切換到觸控";
 "Touch mode: switch to mouse" = "觸控模式：切換到滑鼠";
@@ -185,7 +185,7 @@
 "Restore" = "恢復";
 "Delete Now" = "立即刪除";
 "Delete Now?" = "立即刪除？";
-"This chat will be deleted for good. This can't be undone." = "此對話將被永久刪除，且無法撤銷。";
+"This chat will be deleted for good. This can't be undone." = "此對話將被永久刪除，且無法復原。";
 "Couldn't Restore the Chat" = "無法恢復對話";
 "Couldn't Delete the Chat" = "無法刪除對話";
 
@@ -206,7 +206,7 @@
 "Auto-detect" = "自動偵測";
 "Source and target are the same language, so nothing is translated" = "來源語言和目標語言相同，不會翻譯";
 "Tool Model" = "工具模型";
-"ACP agents can't run background tasks. Add an API provider to pick a tool model." = "ACP 代理程式不能執行背景任務，請新增一個 API 供應商來選擇工具模型。";
+"ACP agents can't run background tasks. Add an API provider to pick a tool model." = "ACP Agent 不能執行背景任務，請新增一個 API 供應商來選擇工具模型。";
 "No model to translate with: set a tool model" = "沒有可用的翻譯模型：請先設定工具模型";
 "Quote" = "引用";
 "Add as Reference" = "新增為參考";
@@ -247,7 +247,7 @@
 "The message you were changing isn't in the chat any more. Send again to send this as a new message." = "你在改的那則訊息已經不在對話裡了。再點一次傳送，就會作為新訊息發出。";
 "This agent's chats can't be rewound." = "這個 Agent 的對話不能退回。";
 "This chat can't be rewound." = "這個對話不能退回。";
-"Couldn't reach the agent's terminal." = "連不上 Agent 的終端。";
+"Couldn't reach the agent's terminal." = "連不上 Agent 的終端機。";
 "Couldn't rewind." = "退回失敗。";
 "Lost touch with the computer while rewinding. Check the chat." = "退回時和電腦斷開了連線，請檢視對話。";
 "Rewind the chat and its code to before a message" = "把對話和程式碼退回到某則訊息之前";
@@ -288,7 +288,7 @@
 
 /* herdr chat goal & loop (AgentGoal.kt) */
 "Goal" = "目標";
-"Loop" = "迴圈";
+"Loop" = "循環";
 "Goal met" = "目標已達成";
 "Goal failed" = "目標未達成";
 "Paused" = "已暫停";
@@ -306,16 +306,16 @@
 "%@ of %@ tokens" = "已用 %@ / %@ tokens";
 "%@ tokens" = "%@ tokens";
 "Clear goal" = "清除目標";
-"Stop loop" = "停止迴圈";
+"Stop loop" = "停止循環";
 "Self-paced" = "自訂節奏";
 "next soon" = "即將執行";
 "next in %@" = "%@ 後執行";
 "since %@" = "%@ 起";
 "Since %@" = "%@ 起";
 "Set a goal…" = "設定目標…";
-"Start a loop…" = "開始迴圈…";
-"Goal or loop…" = "目標或迴圈…";
-"Goal or Loop" = "目標或迴圈";
+"Start a loop…" = "開始循環…";
+"Goal or loop…" = "目標或循環…";
+"Goal or Loop" = "目標或循環";
 "Keep going until…" = "一直做下去，直到…";
 "What to run each time, e.g. /babysit-prs" = "每次要做的事，例如 /babysit-prs";
 "Sends" = "傳送";
@@ -323,7 +323,7 @@
 "to Codex" = "給 Codex";
 
 /* Safe mode (LaunchGuard) */
-"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this." = "Alma 最近兩次都沒能正常開啟，所以這次直接開啟對話列表，沒有恢復上次的頁面。更新 Alma 通常可以解決。";
+"Alma didn't finish opening the last two times, so it opened on the chat list without restoring the last page. Updating Alma usually fixes this." = "Alma 最近兩次都沒能正常開啟，所以這次直接開啟對話清單，沒有恢復上次的頁面。更新 Alma 通常可以解決。";
 "Share Crash Report" = "分享當機報告";
 
 /* The composer's tools row (Discord: Alex) */
@@ -444,7 +444,7 @@
 "Provider" = "供應商";
 "Models" = "模型";
 "Models (%lld/%lld)" = "模型（%lld/%lld）";
-"Fetch Models" = "取得模型列表";
+"Fetch Models" = "取得模型清單";
 "Add Model" = "新增模型";
 "Add Model…" = "新增模型…";
 "API Key" = "API Key";
