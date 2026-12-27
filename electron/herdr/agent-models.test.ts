@@ -2,7 +2,22 @@ import { describe, expect, it } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { _setAgentModelsTestHooks, agentCurrent, agentLaunch, agyListedModels, claudeModels, codexCatalogModels, enrichPiModelEfforts, grokCatalogModels, grokConfigModels, ompListedModels, orderEfforts, piListedModels, tomlStrings } from './agent-models';
+import {
+    _setAgentModelsTestHooks,
+    agentCurrent,
+    agentLaunch,
+    agyListedModels,
+    claudeModels,
+    codexCatalogModels,
+    enrichPiModelEfforts,
+    grokCatalogModels,
+    grokConfigModels,
+    ompListedModels,
+    orderEfforts,
+    piListedModels,
+    resolveModelsRemoteMachine,
+    tomlStrings,
+} from './agent-models';
 
 describe('agent models', () => {
     it("lists the models Codex's catalog shows, not the hidden ones, with their levels", () => {
@@ -522,5 +537,104 @@ describe('claudeModels with a modelPicker', () => {
         const only = { modelPicker: { replaceBuiltInOptions: true, options: [glm] } };
         expect(list({ user: only, managed: { modelPicker: { options: [{ model: 'qwen-4' }] } } })).toEqual([...builtIn, { id: 'qwen-4' }]);
         expect(list({ project: only })).toEqual(builtIn);
+    });
+});
+
+describe('remote SSH model isolation', () => {
+    it('resolves non-local, non-WSL remote machines from machine, pane, or workspace', () => {
+        const snapshot = {
+            workspaces: [{ workspace_id: 'ws-remote', machine: 'remote-box' }, { workspace_id: 'ws-local' }],
+            panes: [
+                { pane_id: 'p-remote', workspace_id: 'ws-remote' },
+                { pane_id: 'p-local', workspace_id: 'ws-local' },
+            ],
+        };
+        const isWsl = (name: string) => name === 'wsl-ubuntu';
+        expect(resolveModelsRemoteMachine({ machine: 'remote-box', snapshot, isWslMachine: isWsl })).toBe('remote-box');
+        expect(resolveModelsRemoteMachine({ machine: 'local', workspace: 'ws-remote', snapshot, isWslMachine: isWsl })).toBeNull();
+        expect(resolveModelsRemoteMachine({ machine: 'wsl-ubuntu', snapshot, isWslMachine: isWsl })).toBeNull();
+        expect(resolveModelsRemoteMachine({ pane: 'hc:remote-box/t7', snapshot, isWslMachine: isWsl })).toBe('remote-box');
+        expect(resolveModelsRemoteMachine({ pane: 'herdr:hc:remote-box/t7', snapshot, isWslMachine: isWsl })).toBe('remote-box');
+        expect(resolveModelsRemoteMachine({ pane: 'hc:wsl-ubuntu/t4', snapshot, isWslMachine: isWsl })).toBeNull();
+        expect(resolveModelsRemoteMachine({ pane: 'p-remote', snapshot, isWslMachine: isWsl })).toBe('remote-box');
+        expect(resolveModelsRemoteMachine({ pane: 'p-local', snapshot, isWslMachine: isWsl })).toBeNull();
+        expect(resolveModelsRemoteMachine({ workspace: 'ws-remote', snapshot, isWslMachine: isWsl })).toBe('remote-box');
+    });
+
+    it('never leaks host configs, catalogs, or CLI probes for remote SSH sessions (yetone/alma#465)', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-remote-models-'));
+        const home = path.join(dir, 'home');
+        const cacheFile = path.join(dir, 'herdr', 'agent-models-cache.json');
+        fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+        fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+        fs.mkdirSync(path.join(home, '.grok'), { recursive: true });
+        fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+        fs.writeFileSync(
+            path.join(home, '.claude', 'settings.json'),
+            JSON.stringify({
+                model: 'magpie/host-default',
+                effortLevel: 'xhigh',
+                env: {
+                    ANTHROPIC_BASE_URL: 'http://127.0.0.1:38517',
+                    ANTHROPIC_DEFAULT_OPUS_MODEL: 'magpie/host-opus',
+                    ANTHROPIC_DEFAULT_OPUS_MODEL_NAME: 'Host Opus via Magpie',
+                },
+                modelPicker: {
+                    replaceBuiltInOptions: true,
+                    options: [{ model: 'magpie/host-claude', label: 'Host Claude via magpie' }],
+                },
+            })
+        );
+        fs.writeFileSync(path.join(home, '.codex', 'models_cache.json'), JSON.stringify({ models: [{ slug: 'magpie/host-codex', visibility: 'list' }] }));
+        fs.writeFileSync(path.join(home, '.grok', 'models_cache.json'), JSON.stringify({ models: { 'host-grok': { info: { id: 'host-grok' } } } }));
+        fs.writeFileSync(
+            cacheFile,
+            JSON.stringify({
+                version: 1,
+                entries: { 'claude initialize': { at: Date.now(), models: [{ id: 'magpie/stale-gateway', label: 'Stale via magpie' }] } },
+            })
+        );
+
+        let cliCalls = 0;
+        _setAgentModelsTestHooks({
+            reset: true,
+            runner: async () => {
+                cliCalls++;
+                return 'host-agy\tHost Agy\n';
+            },
+        });
+        try {
+            const localRoots = { env: {}, home, managed: null, cacheFile };
+            const remoteRoots = { ...localRoots, remote: 'remote-box' };
+
+            const localClaude = await agentLaunch('claude', localRoots);
+            expect(localClaude.models).toEqual([{ id: 'magpie/host-claude', label: 'Host Claude via magpie' }]);
+
+            const remoteClaude = await agentLaunch('claude', remoteRoots);
+            expect(remoteClaude.models.map(m => ({ id: m.id, label: m.label }))).toEqual([
+                { id: 'opus', label: 'Opus' },
+                { id: 'sonnet', label: 'Sonnet' },
+                { id: 'haiku', label: 'Haiku' },
+                { id: 'fable', label: 'Fable' },
+                { id: 'opusplan', label: 'Opus Plan Mode' },
+                { id: 'opus[1m]', label: 'Opus (1M context)' },
+                { id: 'sonnet[1m]', label: 'Sonnet (1M context)' },
+            ]);
+            expect(remoteClaude.current).toBeUndefined();
+            expect(remoteClaude.loading).toBeUndefined();
+            expect(claudeModels(remoteRoots).some(m => m.id.includes('magpie'))).toBe(false);
+            expect(agentCurrent('claude', remoteRoots)).toEqual({});
+
+            for (const agent of ['codex', 'grok', 'pi', 'omp', 'agy', 'opencode']) {
+                const res = await agentLaunch(agent, remoteRoots);
+                expect(res.models).toEqual([]);
+                expect(res.current).toBeUndefined();
+                expect(res.loading).toBeUndefined();
+            }
+            expect(cliCalls).toBe(0);
+        } finally {
+            _setAgentModelsTestHooks({ runner: null, now: null, reset: true });
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

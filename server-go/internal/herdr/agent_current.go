@@ -52,6 +52,9 @@ type AgentConfigRoots struct {
 	// Wsl is the WSL distro these are in, "" for this computer: the agent's
 	// own commands are run there.
 	Wsl string
+	// Remote is the SSH machine these belong to, "" for this computer: this
+	// host's configs, CLIs, and caches are never read for it.
+	Remote string
 }
 
 func liveConfigRoots(cwd string) AgentConfigRoots {
@@ -1256,6 +1259,9 @@ func OpencodeCurrent(r AgentConfigRoots) AgentCurrent {
 // AgentCurrentWithModels is agentCurrent: what agent starts on with no flags,
 // resolving against models where the agent's config needs the catalog.
 func AgentCurrentWithModels(agent string, r AgentConfigRoots, models []AgentModel) AgentCurrent {
+	if r.Remote != "" {
+		return AgentCurrent{}
+	}
 	switch agent {
 	case "claude":
 		return ClaudeCurrent(r)
@@ -1289,6 +1295,9 @@ func AgentCurrentOf(agent string, r AgentConfigRoots) AgentCurrent {
 // replaces the built-in one, as in Claude Code's own /model
 // (Discord: runtu).
 func ClaudeModels(r AgentConfigRoots, listed []AgentModel) []AgentModel {
+	if r.Remote != "" {
+		return slices.Clone(claudeModels)
+	}
 	home := rootsHome(r)
 	customDir := jsonx.TrimJS(r.Env["CLAUDE_CONFIG_DIR"])
 	dir := filepath.Join(home, ".claude")

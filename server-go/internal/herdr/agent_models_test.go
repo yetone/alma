@@ -243,7 +243,8 @@ func TestAgentModels(t *testing.T) {
 		}
 	}
 	if idx := readNodeSource(t, "index.ts"); !strings.Contains(idx, "const fast = req.query.fast === '1' || req.query.fast === 'true';") ||
-		!strings.Contains(idx, "const result = await agentLaunch(agent, { cwd, fast, cacheFile });") {
+		!strings.Contains(idx, "const remote = svc.remoteModelsMachine(String(req.query.machine ?? ''), String(req.query.workspace ?? ''), String(req.query.pane ?? '')) ?? undefined;") ||
+		!strings.Contains(idx, "const result = await agentLaunch(agent, { cwd, fast, cacheFile, ...(remote ? { remote } : {}) });") {
 		t.Error("index.ts /api/herdr/models changed")
 	}
 }

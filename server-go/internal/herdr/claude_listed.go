@@ -1,11 +1,17 @@
 package herdr
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
@@ -129,12 +135,51 @@ func claudeBuiltIns(listed []AgentModel) []AgentModel {
 	return addClaudeModels(slices.Clone(listed), claudeModels)
 }
 
+// claudeListCacheKey scopes Claude Code's initialize cache by custom config
+// dir and ANTHROPIC_BASE_URL (from env, user, and managed settings, matching
+// runListCommand and runWslAgent which run in home with no project settings;
+// hashed so URLs or credentials are never stored in agent-models-cache.json),
+// keeping claudeListKey unchanged when both are unset. Disconnecting from a
+// gateway like Magpie then stops serving the gateway's stale model list when
+// local claude fails to refresh.
+func claudeListCacheKey(r AgentConfigRoots) string {
+	home := rootsHome(r)
+	defaultDir := filepath.Join(home, ".claude")
+	customDir := jsonx.TrimJS(r.Env["CLAUDE_CONFIG_DIR"])
+	dir := defaultDir
+	if customDir != "" {
+		dir = expandConfigHome(customDir, home)
+	}
+	managed := herdrtranscript.ManagedSettingsPath(runtime.GOOS)
+	if r.Managed != nil {
+		managed = *r.Managed
+	}
+	baseURL := strings.TrimRight(jsonx.TrimJS(r.Env["ANTHROPIC_BASE_URL"]), "/")
+	for _, layer := range herdrtranscript.SettingsLayers(dir, "", managed) {
+		if lo, ok := jsonx.AsObject(layer); ok {
+			if e, ok := jsonx.AsObject(lo.Val("env")); ok {
+				if v, ok := e.Val("ANTHROPIC_BASE_URL").(string); ok {
+					baseURL = strings.TrimRight(jsonx.TrimJS(v), "/")
+				}
+			}
+		}
+	}
+	if filepath.Clean(dir) == filepath.Clean(defaultDir) && baseURL == "" {
+		return claudeListKey
+	}
+	sum := sha256.Sum256([]byte(dir + "\x00" + baseURL))
+	return claudeListKey + " " + hex.EncodeToString(sum[:6])
+}
+
 // claudeListed is Claude Code's list, kept claudeListTTL and refreshed
 // behind the last one, as listedModels; loading while there is none yet. A
-// Claude Code that can't answer isn't asked again for piModelsTTL. wsl is the
-// distro whose Claude Code it is, "" for this computer's.
-func (s *Service) claudeListed(wsl string, fast bool) ([]AgentModel, bool) {
-	m, key := &s.models, wslListKey(wsl, claudeListKey)
+// Claude Code that can't answer isn't asked again for piModelsTTL.
+func (s *Service) claudeListed(r AgentConfigRoots, fast bool) ([]AgentModel, bool) {
+	if r.Remote != "" {
+		return nil, false
+	}
+	baseKey := claudeListCacheKey(r)
+	m, key := &s.models, wslListKey(r.Wsl, baseKey)
 	m.mu.Lock()
 	s.loadModelsDiskCacheLocked()
 	entry, now := m.cached[key], s.clock()
@@ -143,7 +188,7 @@ func (s *Service) claudeListed(wsl string, fast bool) ([]AgentModel, bool) {
 		m.mu.Unlock()
 		return entry.models, false
 	}
-	run := s.startModelsRefreshLocked(wsl, claudeListKey, ClaudeListedModels, "claude", claudeListArgs)
+	run := s.startModelsRefreshLocked(r.Wsl, baseKey, ClaudeListedModels, "claude", claudeListArgs)
 	m.mu.Unlock()
 	if len(entry.models) > 0 {
 		return entry.models, false
