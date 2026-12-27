@@ -271,7 +271,7 @@ func (a *App) netSProxyBlock(c *ui.Context, p *theme.Palette, st *netSTest, pref
 				a.netSTestProxy(st, prefix)
 			}
 			if r := st.result; r != nil {
-				netSResult(c, p, r)
+				a.netSResult(c, p, r)
 			}
 		})
 	})
@@ -287,7 +287,7 @@ func netSGrid2(c *ui.Context, left, right func()) {
 
 // netSResult is the test's text-sm green-600 / red-600 verdict, the
 // country's flag after it.
-func netSResult(c *ui.Context, p *theme.Palette, r *api.NetSProxyResult) {
+func (a *App) netSResult(c *ui.Context, p *theme.Palette, r *api.NetSProxyResult) {
 	T := i18n.T
 	if r.OK {
 		lat := "-"
@@ -299,7 +299,7 @@ func netSResult(c *ui.Context, p *theme.Palette, r *api.NetSProxyResult) {
 			ui.Text(c, T("settings.network.testProxySuccess", "Proxy OK · {{latency}} ms {{ip}}", "latency", lat, "ip", r.IP)).
 				FontSize(textSm).LineHeight(lhSm).TextColor(col)
 			if r.CountryFlag != "" {
-				ui.Box(c).Size(13, 13).Justify(ui.Center).AlignItems(ui.Center).Children(func() { polTwemoji(c, r.CountryFlag, textSm) }) // Twemoji (pol_twemoji.go)
+				ui.Box(c).Size(13, 13).Justify(ui.Center).AlignItems(ui.Center).Children(func() { a.polEmoji(c, r.CountryFlag, textSm) }) // pol_twemoji.go
 			}
 		})
 		return

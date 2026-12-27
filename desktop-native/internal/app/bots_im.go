@@ -711,7 +711,7 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
 		m.base, m.fg = s.prose.Theme, p.Foreground
 		m.o = markdown.Options{}
 		msgCopyOptions(&m.o, &s.prose)
-		m.o.LinkIcon, m.o.LinkLabel, m.o.InlineEmoji = s.prose.LinkIcon, s.prose.LinkLabel, msgInlineEmoji
+		m.o.LinkIcon, m.o.LinkLabel, m.o.InlineEmoji = s.prose.LinkIcon, s.prose.LinkLabel, s.prose.InlineEmoji
 		m.o.Reveal = nil // a bubble lands whole
 		th := *s.prose.Theme
 		k := th.FontSize / botIMTextSize

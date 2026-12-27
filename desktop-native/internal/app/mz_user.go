@@ -20,12 +20,12 @@ const mzURefScheme = "mz-uref:"
 
 // mzUserMD is the user bubble's markdown options and its text cache.
 type mzUserMD struct {
-	o                markdown.Options
-	ready, dark, dol bool
-	x2gen            int // x2_codetheme.go: a base46 change rebuilds
-	lh               float32
-	texts            map[string]*mzText
-	labels           map[string]string
+	o                          markdown.Options
+	ready, dark, dol, sysEmoji bool
+	x2gen                      int // x2_codetheme.go: a base46 change rebuilds
+	lh                         float32
+	texts                      map[string]*mzText
+	labels                     map[string]string
 }
 
 // mzUserBubble is MessageContent for a user message: one bubble (flex
@@ -439,10 +439,10 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	s := a.msgMarkdown(p)
 	u := &a.mzS().user
 	lh := czDenLH()
-	if u.ready && u.dark == p.Dark && u.dol == s.mdDollar && u.lh == lh && u.o.Theme != nil && u.o.Theme.Text == w3UserFg(p) && u.o.Theme.CodeFont == a.md.Theme.CodeFont && u.x2gen == a.x2ThemeGen(p) { // w3: + retro fg; x2: base46 gen
+	if u.ready && u.dark == p.Dark && u.dol == s.mdDollar && u.sysEmoji == s.mdEmoji && u.lh == lh && u.o.Theme != nil && u.o.Theme.Text == w3UserFg(p) && u.o.Theme.CodeFont == a.md.Theme.CodeFont && u.x2gen == a.x2ThemeGen(p) { // w3: + retro fg; x2: base46 gen
 		return &u.o
 	}
-	u.ready, u.dark, u.dol, u.lh = true, p.Dark, s.mdDollar, lh
+	u.ready, u.dark, u.dol, u.sysEmoji, u.lh = true, p.Dark, s.mdDollar, s.mdEmoji, lh
 	u.x2gen = a.x2ThemeGen(p)
 	if u.texts == nil {
 		u.texts = map[string]*mzText{}
@@ -491,7 +491,7 @@ func (a *App) mzUserOptions(p *theme.Palette) *markdown.Options {
 	o.Theme = &th
 	o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, p.MutedForeground, a.uiCodeFont()) }
 	o.InlineMath = msgInlineMath(fg)
-	o.InlineEmoji = msgInlineEmoji // pol_twemoji.go
+	o.InlineEmoji = a.polInlineEmoji() // pol_twemoji.go
 	o.LinkIcon, o.LinkLabel = nil, nil
 	o.LinkObject = func(dest, text string, size float32) (markdown.InlineObject, bool) {
 		key, uri, touch, ok := mzURef(dest)

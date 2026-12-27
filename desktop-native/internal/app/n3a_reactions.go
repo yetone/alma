@@ -296,7 +296,7 @@ func (a *App) n3aReactButton(c *ui.Context, p *theme.Palette, m *api.Message, g 
 					if sc = eb.AnimateWith(scaleKey{}, sc, 100*time.Millisecond, cssEase); sc != 1 {
 						eb.TransformOrigin(.5, .5).Scale(sc, sc)
 					}
-					eb.Children(func() { polTwemoji(c, e, 16.25) })
+					eb.Children(func() { a.polEmoji(c, e, 16.25) })
 					if eb.Clicked() && open {
 						a.n3aToggle(m, e)
 						s.picker = ""
@@ -338,7 +338,7 @@ func (a *App) n3aReactionChips(c *ui.Context, p *theme.Palette, m *api.Message, 
 			if b.Pressed() {
 				b.TransformOrigin(.5, .5).Scale(.95, .95)
 			}
-			b.Children(func() { polTwemoji(c, e, 13) })
+			b.Children(func() { a.polEmoji(c, e, 13) })
 			if b.Clicked() {
 				a.n3aToggle(m, e)
 			}

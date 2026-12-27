@@ -66,8 +66,8 @@ type uiSPage struct {
 	widths       map[string]float32 // each font's name measured in itself
 
 	global, code, term uiSCombo
-	sidebarW     float64
-	strongPick   tcEditor // Bold Text Color's picker (msg_strong_color.go)
+	sidebarW           float64
+	strongPick         tcEditor // Bold Text Color's picker (msg_strong_color.go)
 
 	labels uiSLabels
 }
@@ -229,6 +229,18 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						{"classic", T("settings.ui.replyStyleClassic", "Classic")},
 					}); ok {
 						s.set("ui.replyStyle", v)
+					}
+				}}))
+			// Emoji Style (pol_twemoji.go); no setting is twemoji
+			a2Mark(c, p, "settings-ui-emoji-style", sRowOf(c.Key("settings-ui-emoji-style"), p, sRowSpec{
+				title: T("settings.ui.emojiStyle", "Emoji Style"), reset: s.resetFor("ui.emojiStyle"),
+				control: func() {
+					cur := polEmojiStyle(s.str("ui.emojiStyle"))
+					if v, ok := sSegmented(c, p, "ui.emojiStyle", cur, []selOpt{
+						{"twemoji", T("settings.ui.emojiStyleTwemoji", "Twemoji")},
+						{"system", T("settings.ui.emojiStyleSystem", "System")},
+					}); ok {
+						s.set("ui.emojiStyle", v)
 					}
 				}}))
 		})

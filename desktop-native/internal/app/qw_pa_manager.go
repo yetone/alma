@@ -125,7 +125,7 @@ func (a *App) qwPaRows(c *ui.Context, p *theme.Palette, s *qwPaState) {
 				gfg = fadeColor(grip, fgKey{}, gfg, hoverDuration)
 				grip.Children(func() { ui.Icon(c, qwPaGripVertical).Size(16, 16).TextColor(gfg) })
 				ui.Box(c).Size(22.75, 22.75).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
-					polTwemoji(c, qwPaIcon(app.Icon), 16.25) // Twemoji (pol_twemoji.go)
+					a.polEmoji(c, qwPaIcon(app.Icon), 16.25) // pol_twemoji.go
 				})
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 					ui.Text(c, app.Name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)

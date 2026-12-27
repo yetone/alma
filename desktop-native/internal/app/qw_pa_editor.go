@@ -234,7 +234,7 @@ func (a *App) qwPaEdBasics(c *ui.Context, p *theme.Palette, ed *qwPaEditor) {
 				trig := ui.ButtonBase(c.Key("emoji")).Size(45.5, swControlH).Radius(swCardRadius).Justify(ui.Center).AlignItems(ui.Center).
 					Label(T("promptApps.editor.icon", "Icon"))
 				qwPaOutline(trig, p)
-				trig.Children(func() { polTwemoji(c, ed.icon, 19.5) }) // Twemoji (pol_twemoji.go)
+				trig.Children(func() { a.polEmoji(c, ed.icon, 19.5) }) // pol_twemoji.go
 				if trig.Clicked() {
 					ed.emojiOpen = !ed.emojiOpen
 					if ed.emojiOpen {

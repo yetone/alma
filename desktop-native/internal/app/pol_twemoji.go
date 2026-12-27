@@ -194,6 +194,41 @@ func polTwSVGKey(key string) *ui.SVG {
 	return s
 }
 
+const polEmojiStyleDefault = "twemoji"
+
+// polEmojiStyle is the chosen style's name: "system", else the default.
+func polEmojiStyle(v any) string {
+	if s, _ := v.(string); s == "system" {
+		return s
+	}
+	return polEmojiStyleDefault
+}
+
+// polSystemEmoji reports whether Settings → Appearance → Emoji Style is "system".
+func (a *App) polSystemEmoji() bool {
+	if a == nil {
+		return false
+	}
+	return polEmojiStyle(a.uiSSetting("emojiStyle")) == "system"
+}
+
+// polInlineEmoji returns markdown.Options.InlineEmoji for the active emoji style.
+func (a *App) polInlineEmoji() func(string, float32) (int, int, markdown.InlineObject, bool) {
+	if a.polSystemEmoji() {
+		return nil
+	}
+	return msgInlineEmoji
+}
+
+// polEmoji shows emoji according to ui.emojiStyle: system emoji text when
+// "system", otherwise Twemoji via polTwemoji.
+func (a *App) polEmoji(c *ui.Context, emoji string, size float32) ui.Element {
+	if a.polSystemEmoji() {
+		return ui.Text(c, emoji).FontSize(size).LineHeight(1).MaxLines(1)
+	}
+	return polTwemoji(c, emoji, size)
+}
+
 // polTwemoji shows emoji as a size×size Twemoji (img.twemoji: 1em
 // square), or as text in the system's emoji font when Twemoji lacks it.
 func polTwemoji(c *ui.Context, emoji string, size float32) ui.Element {

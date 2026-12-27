@@ -244,6 +244,7 @@ func (a *App) msgFullDialog(c *ui.Context, p *theme.Palette) {
 				f.open = false
 			}
 		})
+		s = a.msgMarkdown(p)
 		blocks := f.blocks
 		ui.List(c.Key("msg-full-list"), &f.list, len(blocks), func(i int) {
 			ui.Column(c.Key(i)).Padding(0, 22.75).Children(func() {

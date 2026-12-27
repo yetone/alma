@@ -133,6 +133,7 @@ func (a *App) qwPaCreateRunner(app *api.QwPaApp) {
 	rkey := c2PaRunnerKey(app.ID) // c2_pa.go
 	s.runners[rkey] = r
 	child.Attach(win)
+	a.rcRoot().gwTrack(win)
 	// The window's size, saved 500ms after the last resize.
 	win.OnResize(func() {
 		if r.sizeTimer != nil {
@@ -704,7 +705,7 @@ func (r *qwPaRunner) view(c *ui.Context) {
 		})
 	})
 	if r.hist != nil {
-		qwPaHistoryDialog(c, p, ch, r.hist, &r.histPres, r.histOpen, func() { r.histOpen = false }, func(tid string) {
+		qwPaHistoryDialog(c, p, ch, r.emojiOwner(), r.hist, &r.histPres, r.histOpen, func() { r.histOpen = false }, func(tid string) {
 			r.openInMain(tid) // the runner keeps its dialog open
 		}, func(v map[string]any) {
 			r.setValues(v)
@@ -713,11 +714,18 @@ func (r *qwPaRunner) view(c *ui.Context) {
 	}
 }
 
+func (r *qwPaRunner) emojiOwner() *App {
+	if r.main != nil {
+		return r.main.rcRoot()
+	}
+	return r.child
+}
+
 // titleBar is the h-12 px-4 drag region: emoji, name, "Alma", close.
 func (r *qwPaRunner) titleBar(c *ui.Context, p *theme.Palette) {
 	ui.Row(c.Key("title")).Height(39).Padding(0, 13).AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0).DragWindow().Children(func() {
 		ui.Row(c).Gap(8.125).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-			polTwemoji(c, qwPaIcon(r.app.Icon), 14.625) // Twemoji (pol_twemoji.go)
+			r.emojiOwner().polEmoji(c, qwPaIcon(r.app.Icon), 14.625) // pol_twemoji.go
 			ui.Text(c, r.app.Name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).LetterSpacing(-0.025 * textSm).TextColor(p.Foreground.Alpha(0.8)).MaxLines(1).Ellipsis("…").Shrink(1)
 			ui.Text(c, "Alma").FontSize(textXs).FontWeight(300).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.6))
 		})
