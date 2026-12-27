@@ -131,7 +131,7 @@ export class HerdrTranscript {
     ) {}
 
     /** At least `want` items (when the file has them) from the lines ending at or before `end`; `end < 0` means the end of the file. */
-    readBefore(end: number, want: number): HerdrChatPage {
+    readBefore(end: number, want: number, prior?: Map<string, HerdrChatItem>): HerdrChatPage {
         const fd = fs.openSync(this.path, 'r');
         try {
             const size = fs.fstatSync(fd).size;
@@ -156,7 +156,8 @@ export class HerdrTranscript {
                         start += i + 1;
                     }
                 }
-                const items = this.parse(buf, null, start);
+                prior?.clear();
+                const items = this.parse(buf, prior ?? null, start);
                 if (this.format === 'agy' && items.length > 2 * want) {
                     const page = this.agyTrim(buf, start, end, want, items.length);
                     if (page) return page;
@@ -271,7 +272,9 @@ export class HerdrTranscript {
         // those calls, as the live stream does.
         const tools = new Map<string, HerdrChatItem>();
         if (since > 0) {
-            for (const item of this.readBefore(since, 40).items) if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
+            const prior = new Map<string, HerdrChatItem>();
+            for (const item of this.readBefore(since, 40, prior).items) if (item.tool && !item.tool.done) tools.set(item.tool.id, item);
+            for (const [k, item] of prior) if (k.startsWith('async-msg:')) tools.set(k, item);
         }
         // A rewind among the lines since, or an index-only rewind ceiling active
         // on this file: what the client holds is the abandoned branch, which
@@ -1124,13 +1127,63 @@ export class HerdrTranscript {
                 const cellId = codexRunningCell(p.output);
                 if (cellId) local.set(`cell:${cellId}`, { id: `cell:${cellId}`, kind: 'tool', tool: { id: p.call_id, name: 'codex-cell', done: true } });
             }
+            const pushAssistant = (itemId: string, ts: string | undefined, raw: string): HerdrChatItem | null => {
+                const cleaned = stripCodexCitations(raw).trim();
+                if (!cleaned || isGuardianAssessment(cleaned)) return null;
+                const item: HerdrChatItem = { id: itemId, kind: 'assistant', time: ts, text: cleaned };
+                out.push(item);
+                return item;
+            };
             if (p.type === 'function_call' && p.name === 'wait') {
                 const cellId = codexWaitCell(p.arguments);
                 const mark = cellId ? (local.get(`cell:${cellId}`) ?? tools?.get(`cell:${cellId}`)) : undefined;
                 if (mark && p.call_id) local.set(`wait:${p.call_id}`, mark);
                 continue;
             }
+            // Codex 0.180+ sends mid-turn messages that need the user's attention
+            // via send_message_to_user_async (paired with an ignored AgentMessage
+            // item_completed and {"accepted":true} function_call_output). Surface
+            // them immediately as assistant replies, and retain a lightweight
+            // in-flight marker so explicit rejections/errors still surface without
+            // accumulating completed calls.
+            if (p.type === 'function_call' && p.name === 'send_message_to_user_async') {
+                const rawArgs: unknown = p.arguments;
+                const msg = codexAsyncUserMessage(rawArgs);
+                if (msg !== null) {
+                    const item = pushAssistant(id, time, msg);
+                    if (item && p.call_id) local.set(`async-msg:${p.call_id}`, item);
+                    continue;
+                }
+                if (rawArgs !== undefined && rawArgs !== null && typeof rawArgs !== 'string') {
+                    const callId = p.call_id ?? id;
+                    const input: Record<string, unknown> = { arguments: rawArgs };
+                    const item: HerdrChatItem = {
+                        id,
+                        kind: 'tool',
+                        time,
+                        tool: {
+                            id: callId,
+                            name: 'send_message_to_user_async',
+                            summary: toolSummary('send_message_to_user_async', input) || undefined,
+                            input: trimInput(input),
+                            done: false,
+                        },
+                    };
+                    local.set(callId, item);
+                    out.push(item);
+                    continue;
+                }
+            }
             if (p.type === 'function_call_output' && p.call_id) {
+                const asyncKey = `async-msg:${p.call_id}`;
+                if (local.has(asyncKey) || tools?.has(asyncKey)) {
+                    local.delete(asyncKey);
+                    tools?.delete(asyncKey);
+                    const { text, failed } = this.codexOutput(p.output);
+                    const reason = codexAsyncUserMessageFailure(text, failed);
+                    if (reason) out.push({ id, kind: 'notice', time, text: reason });
+                    continue;
+                }
                 const mark = local.get(`wait:${p.call_id}`) ?? tools?.get(`wait:${p.call_id}`);
                 if (mark?.tool) {
                     this.codexCellWaited(mark.tool.id, p, out, local, tools, touch, emitted);
@@ -1154,9 +1207,7 @@ export class HerdrTranscript {
                     } else if (p.role === 'assistant') {
                         // Codex hides `<oai-mem-citation>…</oai-mem-citation>` in its TUI/event
                         // stream, but writes the raw markup into rollout `response_item` text.
-                        const cleaned = stripCodexCitations(text).trim();
-                        // The approval reviewer's verdict, wherever Codex wrote it.
-                        if (cleaned && !isGuardianAssessment(cleaned)) out.push({ id, kind: 'assistant', time, text: cleaned });
+                        pushAssistant(id, time, text);
                     }
                     break;
                 }
@@ -3862,6 +3913,55 @@ function codexWaitCell(args: string | undefined): string | undefined {
     } catch {
         return undefined;
     }
+}
+
+/**
+ * Extracts the message string from a Codex `send_message_to_user_async` call,
+ * or null when arguments are malformed or lack a string `message` field.
+ */
+function codexAsyncUserMessage(args: unknown): string | null {
+    let v: unknown = args;
+    if (typeof v === 'string') {
+        if (!v) return null;
+        try {
+            v = JSON.parse(v);
+        } catch {
+            return null;
+        }
+    }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const msg = (v as { message?: unknown }).message;
+    return typeof msg === 'string' ? msg : null;
+}
+
+/**
+ * Returns null for a successful acknowledgement (`{"accepted":true}`), or a
+ * concise notice describing an explicit rejection or delivery error.
+ */
+function codexAsyncUserMessageFailure(text: string, failed: boolean): string | null {
+    const trimmed = text.replace(RE_ANSI, '').trim();
+    if (!failed) {
+        try {
+            const parsed: unknown = JSON.parse(trimmed);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                const rec = parsed as Record<string, unknown>;
+                if (typeof rec.accepted === 'boolean') {
+                    if (rec.accepted) return null;
+                    for (const k of ['error', 'reason', 'message']) {
+                        const raw = rec[k];
+                        if (typeof raw === 'string') {
+                            const detail = raw.replace(RE_ANSI, '').trim();
+                            if (detail) return `Message rejected by Codex: ${truncate(detail, 400)}`;
+                        }
+                    }
+                    return 'Message rejected by Codex';
+                }
+            }
+        } catch {
+            /* fall through to generic delivery failure */
+        }
+    }
+    return trimmed ? `Message delivery failed: ${truncate(trimmed, 400)}` : 'Message delivery failed';
 }
 
 interface CodexItem {

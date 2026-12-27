@@ -212,6 +212,135 @@ describe('Codex rollouts', () => {
         ]);
     });
 
+    it('surfaces send_message_to_user_async calls as assistant replies and preserves rejections and malformed fallbacks', () => {
+        const citation = '<oai-mem-citation>\n<citation_entries>\nMEMORY.md:1-1|note=[test]\n</citation_entries>\n<rollout_ids>\n01a2\n</rollout_ids>\n</oai-mem-citation>';
+        const dir = tmp('herdr-codex-');
+        const file = path.join(dir, 'rollout.jsonl');
+        const ts = '2026-12-27T02:59:07Z';
+        const line = (type: string, payload: unknown) => JSON.stringify({ timestamp: ts, type, payload }) + '\n';
+
+        const noIdLine = line('response_item', {
+            type: 'function_call',
+            name: 'send_message_to_user_async',
+            call_id: 'call_obj1',
+            arguments: { message: 'Second mid-turn note (object args).' },
+        });
+        fs.writeFileSync(
+            file,
+            line('session_meta', { id: 'abc' }) +
+                line('response_item', { type: 'function_call', id: 'fc_bash1', name: 'exec_command', call_id: 'call_bash1', arguments: '{"cmd":"codex features list"}' }) +
+                line('response_item', { type: 'function_call_output', call_id: 'call_bash1', output: 'image_generation false' }) +
+                line('response_item', {
+                    type: 'function_call',
+                    id: 'fc_msg1',
+                    name: 'send_message_to_user_async',
+                    call_id: 'call_msg1',
+                    arguments: JSON.stringify({ message: `Found the root cause.\n\n${citation}` }),
+                }) +
+                noIdLine +
+                line('response_item', {
+                    type: 'function_call',
+                    id: 'fc_rej',
+                    name: 'send_message_to_user_async',
+                    call_id: 'call_rej',
+                    arguments: JSON.stringify({ message: 'Please approve deployment.' }),
+                })
+        );
+
+        const t = new HerdrTranscript(file, null, false, 'codex');
+        const tools = new Map<string, HerdrChatItem>();
+        const first = t.readFrom(0, tools);
+        expect(first.items.map(i => [i.kind, i.id, i.time, i.text ?? i.tool?.name])).toEqual([
+            ['tool', 'fc_bash1', ts, 'Bash'],
+            ['assistant', 'fc_msg1', ts, 'Found the root cause.'],
+            ['assistant', first.items[2].id, ts, 'Second mid-turn note (object args).'],
+            ['assistant', 'fc_rej', ts, 'Please approve deployment.'],
+        ]);
+        expect(first.items[2].id).toMatch(/^codex-[0-9a-f]{16}$/);
+
+        // Paired AgentMessage + {"accepted":true} stay silent and clean tools map;
+        // rejection/error emit notices; blank/guardian are suppressed; malformed/non-string
+        // calls fall back deterministically matching Go.
+        fs.appendFileSync(
+            file,
+            line('event_msg', {
+                type: 'item_completed',
+                item: { type: 'AgentMessage', id: 'call_msg1', content: [{ type: 'Text', text: 'Found the root cause.' }], phase: 'final_answer' },
+            }) +
+                line('response_item', { type: 'function_call_output', call_id: 'call_msg1', output: '{"accepted":true}' }) +
+                line('response_item', { type: 'function_call_output', call_id: 'call_obj1', output: '{"accepted":true}' }) +
+                line('response_item', { type: 'function_call_output', id: 'fco_rej', call_id: 'call_rej', output: '{"accepted":false,"reason":"turn ended"}' }) +
+                line('response_item', {
+                    type: 'function_call',
+                    id: 'fc_err',
+                    name: 'send_message_to_user_async',
+                    call_id: 'call_err',
+                    arguments: JSON.stringify({ message: 'Attempting delivery.' }),
+                }) +
+                line('response_item', {
+                    type: 'function_call_output',
+                    id: 'fco_err',
+                    call_id: 'call_err',
+                    output: '{"output":"channel closed","metadata":{"exit_code":1}}',
+                }) +
+                line('response_item', { type: 'function_call', id: 'fc_empty', name: 'send_message_to_user_async', call_id: 'call_empty', arguments: '{"message":""}' }) +
+                line('response_item', { type: 'function_call_output', call_id: 'call_empty', output: '{"accepted":true}' }) +
+                line('response_item', {
+                    type: 'function_call',
+                    id: 'fc_ws',
+                    name: 'send_message_to_user_async',
+                    call_id: 'call_ws',
+                    arguments: JSON.stringify({ message: `   ${citation}` }),
+                }) +
+                line('response_item', {
+                    type: 'function_call',
+                    id: 'fc_guard',
+                    name: 'send_message_to_user_async',
+                    call_id: 'call_guard',
+                    arguments: JSON.stringify({ message: '{"risk_level":"low","risk_score":1,"rationale":"ok","evidence":[{"message":"m","why":"w"}]}' }),
+                }) +
+                line('response_item', {
+                    type: 'function_call',
+                    id: 'fc_fguard',
+                    name: 'send_message_to_user_async',
+                    call_id: 'call_fguard',
+                    arguments: JSON.stringify({ message: '```json\n{"risk_level":"low","risk_score":1,"rationale":"ok","evidence":[{"message":"m","why":"w"}]}\n```' }),
+                }) +
+                line('response_item', { type: 'function_call', id: 'fc_bad_str', name: 'send_message_to_user_async', call_id: 'call_bad_str', arguments: '{not-json' }) +
+                line('response_item', { type: 'function_call_output', call_id: 'call_bad_str', output: 'parse error' }) +
+                line('response_item', { type: 'function_call', id: 'fc_nonstr_str', name: 'send_message_to_user_async', call_id: 'call_nonstr_str', arguments: '{"message":123}' }) +
+                line('response_item', { type: 'function_call', id: 'fc_raw_obj', name: 'send_message_to_user_async', call_id: 'call_raw_obj', arguments: { message: 123 } }) +
+                line('response_item', { type: 'function_call', id: 'fc_raw_arr', name: 'send_message_to_user_async', call_id: 'call_raw_arr', arguments: [1] }) +
+                line('response_item', { type: 'function_call', id: 'fc_raw_num', name: 'send_message_to_user_async', call_id: 'call_raw_num', arguments: 42 }) +
+                line('response_item', { type: 'function_call', id: 'fc_raw_bool', name: 'send_message_to_user_async', call_id: 'call_raw_bool', arguments: true }) +
+                line('response_item', { type: 'function_call', id: 'fc_raw_null', name: 'send_message_to_user_async', call_id: 'call_raw_null', arguments: null }) +
+                line('response_item', { type: 'function_call', id: 'fc_omitted', name: 'send_message_to_user_async', call_id: 'call_omitted' })
+        );
+
+        const next = t.readFrom(first.offset, tools);
+        expect([...tools.keys()].filter(k => k.startsWith('async-msg:'))).toEqual([]);
+        expect(next.items.map(i => [i.id, i.kind, i.time, i.text ?? i.tool?.name, i.tool?.input, i.tool?.done, i.tool?.result])).toEqual([
+            ['fco_rej', 'notice', ts, 'Message rejected by Codex: turn ended', undefined, undefined, undefined],
+            ['fc_err', 'assistant', ts, 'Attempting delivery.', undefined, undefined, undefined],
+            ['fco_err', 'notice', ts, 'Message delivery failed: channel closed', undefined, undefined, undefined],
+            ['fc_bad_str', 'tool', ts, 'send_message_to_user_async', { arguments: '{not-json' }, true, 'parse error'],
+            ['fc_nonstr_str', 'tool', ts, 'send_message_to_user_async', { message: 123 }, false, undefined],
+            ['fc_raw_obj', 'tool', ts, 'send_message_to_user_async', { arguments: { message: 123 } }, false, undefined],
+            ['fc_raw_arr', 'tool', ts, 'send_message_to_user_async', { arguments: [1] }, false, undefined],
+            ['fc_raw_num', 'tool', ts, 'send_message_to_user_async', { arguments: 42 }, false, undefined],
+            ['fc_raw_bool', 'tool', ts, 'send_message_to_user_async', { arguments: true }, false, undefined],
+            ['fc_raw_null', 'tool', ts, 'send_message_to_user_async', {}, false, undefined],
+            ['fc_omitted', 'tool', ts, 'send_message_to_user_async', {}, false, undefined],
+        ]);
+
+        const combined = [...first.items, ...next.items];
+        expect(t.readBefore(-1, 50).items).toEqual(combined);
+        expect(t.readSince(0, 50, 1 << 20)?.items).toEqual(combined);
+        // Nonzero-offset reconnect between calls and outputs preserves rejection
+        // notices without duplicating prior assistant replies.
+        expect(t.readSince(first.offset, 50, 1 << 20)?.items).toEqual(next.items);
+    });
+
     it('attaches an output that arrives in a later read', () => {
         const dir = tmp('herdr-codex-');
         const file = path.join(dir, 'rollout.jsonl');
