@@ -3,6 +3,10 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"net/url"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -37,10 +41,12 @@ type bgdState struct {
 	looked   bool
 	pick     int
 
-	opened  bool            // the extensions page was opened (or its address copied)
-	again   bool            // "Add it again" on a card that thought it installed
-	closed  map[string]bool // message ids whose card was put away
-	entered map[string]bool // cards that have come in
+	opened     bool            // the extensions page was opened (or its address copied)
+	again      bool            // "Add it again" on a card that thought it installed
+	closed     map[string]bool // message ids whose card was put away
+	entered    map[string]bool // cards that have come in
+	pathCopied int             // generation of the 2s "Copied" flash; 0 = off
+	copyGen    int
 
 	panel   *mygo.Window // the folder, floating over the browser
 	leaving bool         // it has said it is connected and closes by itself
@@ -450,8 +456,13 @@ func (a *App) bgdSteps(c *ui.Context, p *theme.Palette, b bgdBrowser, here bool)
 		})
 		switch {
 		case path != "":
-			ui.Row(c.Key("folder")).Padding(0, 0, 2, 30).Children(func() {
-				a.bgdFolder(c, p, path)
+			ui.Column(c.Key("folder")).Padding(0, 0, 2, 30).Gap(6).Children(func() {
+				ui.Row(c.Key("tile-row")).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+					a.bgdFolder(c, p, path)
+					a.bgdCopyPathBtn(c, p, path)
+				})
+				ui.Text(c.Key("path"), path).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+					MaxLines(2).Ellipsis("…").Tooltip(path).Selectable()
 			})
 		case pathErr != "":
 			ui.Text(c.Key("folder-err"), pathErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).Padding(0, 0, 0, 30).Selectable()
@@ -489,6 +500,56 @@ func bgdSwitchPic(c *ui.Context, p *theme.Palette) {
 	})
 }
 
+// bgdCopyFlash marks the extension path copied for 2s.
+func (a *App) bgdCopyFlash() {
+	s := &a.bgd
+	s.copyGen++
+	gen := s.copyGen
+	s.pathCopied = gen
+	time.AfterFunc(2*time.Second, func() {
+		a.update(func() {
+			if s.pathCopied == gen {
+				s.pathCopied = 0
+			}
+		})
+	})
+}
+
+func (a *App) bgdCopyPathBtn(c *ui.Context, p *theme.Palette, path string) {
+	icon, label := siChromeRelayCopy, i18n.T("chat.endResource.copyPath", "Copy path")
+	if a.bgd.pathCopied != 0 {
+		icon, label = siChromeRelayCheck, i18n.T("settings.chromeRelay.copied", "Copied")
+	}
+	if g4Btn(c.Key("copy-path"), p, g4B{v: g4Outline, sm: true, icon: icon, label: label}).Clicked() {
+		c.WriteClipboard(path)
+		a.bgdCopyFlash()
+	}
+}
+
+// bgdFolderData returns the drag payload for the extension folder. On
+// Windows, transfer.FileData also offers UniformResourceLocatorW with a
+// file:// URL, which can make chrome://extensions open the folder as a tab
+// instead of loading the unpacked extension (#169); offer only FileList
+// (CF_HDROP) there, matching File Explorer.
+func bgdFolderData(path string) (transfer.Data, error) {
+	if runtime.GOOS == "windows" {
+		return bgdFileListOnly(path)
+	}
+	return transfer.FileData(path)
+}
+
+func bgdFileListOnly(path string) (transfer.Data, error) {
+	if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
+		return transfer.Data{}, errors.New("extension path must be absolute")
+	}
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	u := (&url.URL{Scheme: "file", Path: p}).String()
+	return transfer.New(transfer.NewItem(transfer.Bytes(transfer.FileList, []byte(u)))), nil
+}
+
 // bgdFolder is the extension's folder, to drag onto the page.
 func (a *App) bgdFolder(c *ui.Context, p *theme.Palette, path string) ui.Element {
 	tile := ui.Row(c.Key("tile")).Height(38).Gap(9).Padding(0, 12, 0, 10).Radius(9).Border(1, p.Border).AlignItems(ui.Center).Shrink(0).
@@ -500,7 +561,7 @@ func (a *App) bgdFolder(c *ui.Context, p *theme.Palette, path string) ui.Element
 	tile.Background(bg).Transition(colorFade(hoverDuration))
 	tile.DragDataFrom(func() transfer.Data {
 		a.ux59.last = path
-		d, err := transfer.FileData(path)
+		d, err := bgdFolderData(path)
 		if err != nil {
 			return transfer.Data{}
 		}
@@ -522,7 +583,7 @@ func (a *App) bgdFolder(c *ui.Context, p *theme.Palette, path string) ui.Element
 
 const (
 	bgdPanelW = 480
-	bgdPanelH = 76
+	bgdPanelH = 112
 )
 
 // bgdNewWindow makes the panel (tests see it asked for).
@@ -607,34 +668,48 @@ func (a *App) bgdPanelView(c *ui.Context) {
 		path = s.status.ExtensionPath
 	}
 	ui.Box(c).Fill().Padding(6).Children(func() {
-		ui.Row(c).Fill().AlignItems(ui.Center).Gap(12).Radius(14).Border(1, p.Border).Background(p.Card).Padding(0, 10, 0, 12).Children(func() {
+		ui.Column(c).Fill().Radius(14).Border(1, p.Border).Background(p.Card).Clip().Children(func() {
 			if ready {
-				ui.Column(c.Key("ok")).Size(22, 22).Shrink(0).Radius(11).Background(p.Foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c, siChromeRelayCheck).Size(13, 13).TextColor(p.Card)
-				})
-				b, _ := a.bgdBrowserNow(bgdReady)
-				if b.Name == "" {
-					b.Name = T("browserGuide.browser", "your browser")
-				}
-				ui.Text(c.Key("connected"), T("browserGuide.connected", "Connected to {{browser}}", "browser", b.Name)).FontSize(13).FontWeight(600).LineHeight(1.35).
-					TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0)
-				if g4Btn(c.Key("back"), p, g4B{v: g4Primary, sm: true, label: T("browserGuide.back", "Back to Chat")}).Clicked() {
-					a.bgdPanelClose()
-					if w := a.win; w != nil {
-						go func() { w.Show(); w.Focus() }()
+				ui.Row(c.Key("ready")).Grow(1).AlignItems(ui.Center).Gap(12).Padding(0, 10, 0, 12).Children(func() {
+					ui.Column(c.Key("ok")).Size(22, 22).Shrink(0).Radius(11).Background(p.Foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						ui.Icon(c, siChromeRelayCheck).Size(13, 13).TextColor(p.Card)
+					})
+					b, _ := a.bgdBrowserNow(bgdReady)
+					if b.Name == "" {
+						b.Name = T("browserGuide.browser", "your browser")
 					}
-				}
+					ui.Text(c.Key("connected"), T("browserGuide.connected", "Connected to {{browser}}", "browser", b.Name)).FontSize(13).FontWeight(600).LineHeight(1.35).
+						TextColor(p.Foreground).Grow(1).Basis(0).MinWidth(0)
+					if g4Btn(c.Key("back"), p, g4B{v: g4Primary, sm: true, label: T("browserGuide.back", "Back to Chat")}).Clicked() {
+						a.bgdPanelClose()
+						if w := a.win; w != nil {
+							go func() { w.Show(); w.Focus() }()
+						}
+					}
+				})
 				return
 			}
-			if path != "" {
-				a.bgdFolder(c, p, path)
-			}
-			ui.Column(c.Key("texts")).Grow(1).Basis(0).MinWidth(0).Gap(1).Children(func() {
-				ui.Text(c, T("browserGuide.panelDrag", "Drag this folder onto the page")).FontSize(13).FontWeight(600).LineHeight(1.35).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
-				ui.Text(c, T("browserGuide.panelMode", "Turn on Developer mode first, top right")).FontSize(textXs).LineHeight(1.4).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+			ui.Row(c.Key("top")).Grow(1).AlignItems(ui.Center).Gap(12).Padding(6, 10, 6, 12).Children(func() {
+				if path != "" {
+					a.bgdFolder(c, p, path)
+				}
+				ui.Column(c.Key("texts")).Grow(1).Basis(0).MinWidth(0).Gap(1).Children(func() {
+					ui.Text(c, T("browserGuide.panelDrag", "Drag this folder onto the page")).FontSize(13).FontWeight(600).LineHeight(1.35).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+					ui.Text(c, T("browserGuide.panelMode", "Turn on Developer mode first, top right")).FontSize(textXs).LineHeight(1.4).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+				})
+				if g4Btn(c.Key("close"), p, g4B{v: g4Ghost, sm: true, iconOnly: true, icon: hdciX, tip: T("common.dismiss", "Dismiss")}).Clicked() {
+					a.bgdPanelClose()
+				}
 			})
-			if g4Btn(c.Key("close"), p, g4B{v: g4Ghost, sm: true, iconOnly: true, icon: hdciX, tip: T("common.dismiss", "Dismiss")}).Clicked() {
-				a.bgdPanelClose()
+			if path != "" {
+				ui.Row(c.Key("path-row")).AlignItems(ui.Center).Gap(6).Padding(6, 10, 6, 12).BorderWidth(1, 0, 0, 0).BorderColor(lineSoft(p)).Children(func() {
+					ui.Text(c.Key("path"), path).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+						MaxLines(1).Ellipsis("…").Tooltip(path).Selectable().Grow(1).Basis(0).MinWidth(0)
+					a.bgdCopyPathBtn(c, p, path)
+					if g4Btn(c.Key("reveal"), p, g4B{v: g4Ghost, sm: true, iconOnly: true, icon: hdciFolder, tip: fileRevealLabel()}).Clicked() {
+						fileReveal(path)
+					}
+				})
 			}
 		})
 	})
