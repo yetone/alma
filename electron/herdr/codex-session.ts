@@ -343,6 +343,7 @@ export class CodexSessionFinder {
         const claimed = new Set([...shown, ...held]);
         for (const l of this.left.values()) if (l.sessionId) claimed.add(l.sessionId);
         const own = this.processesOf(ids, t);
+        const heldBy = this.heldRollouts(t);
         // A Codex started on the very thread the pane was just said to have
         // left, the leaving noted within moments of its start: the banner a
         // resumed Codex draws before its turns come back, taken for /new. A
@@ -450,6 +451,7 @@ export class CodexSessionFinder {
             this.matchProcesses(
                 own,
                 stale,
+                heldBy,
                 rollouts,
                 registry,
                 claimed,
@@ -468,7 +470,10 @@ export class CodexSessionFinder {
                 .filter(p => !own.has(p.pane_id))
                 .map(p => {
                     const seen = this.firstSeen.get(p.pane_id) ?? t;
-                    return [p.pane_id, rollouts.filter(r => r.cwd === p.cwd && r.started >= seen - LEAD_MS && !claimed.has(r.id))] as const;
+                    return [
+                        p.pane_id,
+                        rollouts.filter(r => r.cwd === p.cwd && r.started >= seen - LEAD_MS && !claimed.has(r.id) && !heldBy.has(r.id)),
+                    ] as const;
                 })
         );
         for (const [paneId, list] of fits) {
@@ -497,7 +502,7 @@ export class CodexSessionFinder {
             const list: Rollout[] = [];
             let fresh = false;
             for (const r of this.written(s, t)) {
-                if (!r.tui || r.cwd !== p.cwd || claimed.has(r.id)) continue;
+                if (!r.tui || r.cwd !== p.cwd || claimed.has(r.id) || heldBy.has(r.id)) continue;
                 if (r.started >= s - LEAD_MS) fresh = true; // one begun since: the fits' to give, not this
                 else if ((r.written ?? 0) >= s && (r.written ?? 0) >= t - FRESH_MS) list.push(r);
             }
@@ -565,6 +570,7 @@ export class CodexSessionFinder {
     private matchProcesses(
         own: Map<string, CodexProcess>,
         stale: Set<string>,
+        heldBy: Map<string, string>,
         rollouts: Rollout[],
         registry: CodexThread[] | null,
         claimed: Set<string>,
@@ -595,7 +601,12 @@ export class CodexSessionFinder {
             if (p.resumed && !l) continue;
             const cwd = cwdOf(p.paneId);
             const minStart = Math.max(p.started - PROCESS_SLACK_MS, l ? l.at - PROCESS_SLACK_MS : -Infinity);
-            const first = rollouts.filter(r => r.tui && r.cwd === cwd && r.started >= minStart && !claimed.has(r.id)).sort((a, b) => a.started - b.started)[0];
+            const first = rollouts
+                .filter(r => {
+                    const h = heldBy.get(r.id);
+                    return r.tui && r.cwd === cwd && r.started >= minStart && !claimed.has(r.id) && (h === undefined || h === p.paneId);
+                })
+                .sort((a, b) => a.started - b.started)[0];
             if (first && alone(p.paneId, first)) give(p.paneId, first.id);
         }
 
@@ -615,9 +626,16 @@ export class CodexSessionFinder {
         const options = new Map(
             resumed.map(p => {
                 const cwd = cwdOf(p.paneId);
-                const list = written.filter(
-                    r => r.cwd === cwd && r.started < p.started && (r.written ?? 0) >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id)
-                );
+                const list = written.filter(r => {
+                    const h = heldBy.get(r.id);
+                    return (
+                        r.cwd === cwd &&
+                        r.started < p.started &&
+                        (r.written ?? 0) >= p.started - PROCESS_SLACK_MS &&
+                        !claimed.has(r.id) &&
+                        (h === undefined || h === p.paneId)
+                    );
+                });
                 return [p.paneId, list] as const;
             })
         );
@@ -894,6 +912,25 @@ export class CodexSessionFinder {
             this.procs = { at: t, list };
         }
         return this.procs.list;
+    }
+
+    /**
+     * Rollouts open by a Codex outside herdr or by another pane's Codex, by
+     * holder pane id ('' for external): those are not a waiting pane's to
+     * take. A pane's managed daemon holds every pane's rollouts, so its open
+     * files are not counted.
+     */
+    private heldRollouts(t: number): Map<string, string> {
+        const held = new Map<string, string>();
+        for (const p of this.processList(t)) {
+            if (!p.rollout || p.daemon) continue;
+            if (!p.external && !p.paneId) continue;
+            const r = this.meta(p.rollout);
+            if (!r) continue;
+            if (p.external) held.set(r.id, '');
+            else if (!held.has(r.id)) held.set(r.id, p.paneId);
+        }
+        return held;
     }
 
     /** The Codex process of each of these panes, the newest when there are several. */

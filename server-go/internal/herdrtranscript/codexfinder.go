@@ -629,6 +629,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		claimed[id] = true
 	}
 	own := f.processesOf(ids, t)
+	heldBy := f.heldRollouts(t)
 	f.forgetResumeBanner(own, shown, held, claimed)
 	registry := f.threadsAt(t)
 	registered := registrySet(registry)
@@ -780,7 +781,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 	}
 	for more := true; more; {
 		before := len(out)
-		f.matchProcesses(own, stale, rollouts, registry, claimed, resumeTaken, given, cwdOf, alone, give, t)
+		f.matchProcesses(own, stale, heldBy, rollouts, registry, claimed, resumeTaken, given, cwdOf, alone, give, t)
 		more = len(out) > before
 	}
 
@@ -796,6 +797,9 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		seen := firstSeenOr(p.PaneID)
 		var list []Rollout
 		for _, r := range rollouts {
+			if _, ok := heldBy[r.ID]; ok {
+				continue
+			}
 			if sameFolder(r.Cwd, p.Cwd) && r.Started >= seen-codexLeadMs && !claimed[r.ID] {
 				list = append(list, r)
 			}
@@ -808,7 +812,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		}
 		give(ft.paneID, ft.list[0].ID)
 	}
-	f.matchWorking(waiting, own, claimed, given, startOf, give, t)
+	f.matchWorking(waiting, own, heldBy, claimed, given, startOf, give, t)
 
 	for _, p := range waiting {
 		if given[p.PaneID] || p.Cwd == "" {
@@ -852,6 +856,7 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 func (f *CodexSessionFinder) matchWorking(
 	waiting []CodexPane,
 	own *omap[CodexProcess],
+	heldBy map[string]string,
 	claimed, given map[string]bool,
 	startOf func(CodexPane) float64,
 	give func(string, string),
@@ -883,6 +888,9 @@ func (f *CodexSessionFinder) matchWorking(
 		var list []Rollout
 		fresh := false
 		for _, r := range f.written(s, t) {
+			if _, ok := heldBy[r.ID]; ok {
+				continue
+			}
 			if !r.TUI || !sameFolder(r.Cwd, p.Cwd) || claimed[r.ID] {
 				continue
 			}
@@ -932,6 +940,7 @@ func registrySet(registry []CodexThread) map[string]bool {
 func (f *CodexSessionFinder) matchProcesses(
 	own *omap[CodexProcess],
 	stale map[string]bool,
+	heldBy map[string]string,
 	rollouts []Rollout,
 	registry []CodexThread,
 	claimed map[string]bool,
@@ -985,6 +994,9 @@ func (f *CodexSessionFinder) matchProcesses(
 		}
 		var first *Rollout
 		for i, r := range rollouts {
+			if h, ok := heldBy[r.ID]; ok && h != p.PaneID {
+				continue
+			}
 			if r.TUI && has && sameFolder(r.Cwd, cwd) && r.Started >= minStart && !claimed[r.ID] {
 				if first == nil || r.Started < first.Started {
 					first = &rollouts[i]
@@ -1028,6 +1040,9 @@ func (f *CodexSessionFinder) matchProcesses(
 		cwd, has := cwdOf(p.PaneID)
 		var list []Rollout
 		for _, r := range written {
+			if h, ok := heldBy[r.ID]; ok && h != p.PaneID {
+				continue
+			}
 			if has && sameFolder(r.Cwd, cwd) && r.Started < p.Started && r.Written >= p.Started-codexProcessSlackMs && !claimed[r.ID] {
 				list = append(list, r)
 			}
@@ -1466,6 +1481,32 @@ func (f *CodexSessionFinder) processList(t float64) []CodexProcess {
 		}{t, list}
 	}
 	return f.procs.list
+}
+
+// heldRollouts are the rollouts open by a Codex outside herdr or by another
+// pane's Codex, by holder pane id ("" for external). Those are not a waiting
+// pane's to take. A pane's managed daemon holds every pane's rollouts, so its
+// open files are not counted.
+func (f *CodexSessionFinder) heldRollouts(t float64) map[string]string {
+	held := map[string]string{}
+	for _, p := range f.processList(t) {
+		if p.Rollout == "" || p.Daemon {
+			continue
+		}
+		if !p.External && p.PaneID == "" {
+			continue
+		}
+		r := f.meta(p.Rollout)
+		if r == nil {
+			continue
+		}
+		if p.External {
+			held[r.ID] = ""
+		} else if _, ok := held[r.ID]; !ok {
+			held[r.ID] = p.PaneID
+		}
+	}
+	return held
 }
 
 func (f *CodexSessionFinder) processesOf(ids map[string]bool, t float64) *omap[CodexProcess] {

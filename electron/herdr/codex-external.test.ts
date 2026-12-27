@@ -22,6 +22,7 @@ interface OpenCodex {
     argv: string;
     env: string;
     open: string[];
+    started?: number;
 }
 
 const dirs: string[] = [];
@@ -49,28 +50,29 @@ function rollout(dir: string, id: string, cwd: string, began: number, written: n
     return file;
 }
 
-/** codexProcessesAsync over these processes, all started at STARTED. */
-async function scan(platform: 'darwin' | 'linux', procs: OpenCodex[]): Promise<CodexProcess[]> {
+/** codexProcessesAsync over these processes, started at STARTED unless they name their own. */
+async function scan(platform: 'darwin' | 'linux', procs: OpenCodex[], base = STARTED): Promise<CodexProcess[]> {
     const pid = (i: number) => String(100 + i);
+    const at = (p: OpenCodex) => p.started ?? base;
     // ps's lstart, local: "Fri Dec 25 12:00:00 2026".
-    const lstart = new Date(STARTED).toString().replace(/^(\w+ \w+ \d+) (\d+) (\S+) .*$/, '$1 $3 $2');
+    const lstart = (ms: number) => new Date(ms).toString().replace(/^(\w+ \w+ \d+) (\d+) (\S+) .*$/, '$1 $3 $2');
     const printed: Record<string, string> = {
         pgrep: procs.map((_, i) => `${pid(i)}\n`).join(''),
         lsof: procs.map((p, i) => [`p${pid(i)}`, ...p.open.map(f => `n${f}`), ''].join('\n')).join(''),
-        ps: procs.map((p, i) => `  ${pid(i)} ${lstart}     ${p.argv} ${p.env}\n`).join(''),
+        ps: procs.map((p, i) => `  ${pid(i)} ${lstart(at(p))}     ${p.argv} ${p.env}\n`).join(''),
     };
     vi.mocked(execFile).mockImplementation(((cmd: string, _args: string[], _opts: unknown, done: (err: null, out: string) => void) =>
         done(null, printed[cmd] ?? '')) as unknown as typeof execFile);
     // The scan's /proc, in a folder of the test's own.
     const proc = tmp();
-    fs.writeFileSync(path.join(proc, 'stat'), `btime ${STARTED / 1000}\n`);
+    fs.writeFileSync(path.join(proc, 'stat'), `btime ${base / 1000}\n`);
     procs.forEach((p, i) => {
         const dir = path.join(proc, pid(i));
         fs.mkdirSync(path.join(dir, 'fd'), { recursive: true });
         p.open.forEach((f, n) => fs.symlinkSync(f, path.join(dir, 'fd', String(n))));
         fs.writeFileSync(path.join(dir, 'cmdline'), p.argv.split(' ').join('\0') + '\0');
         fs.writeFileSync(path.join(dir, 'environ'), p.env + '\0');
-        fs.writeFileSync(path.join(dir, 'stat'), `${pid(i)} (codex) S${' 1'.repeat(18)} 0 1000\n`);
+        fs.writeFileSync(path.join(dir, 'stat'), `${pid(i)} (codex) S${' 1'.repeat(18)} ${Math.round((at(p) - base) / 10)} 1000\n`);
     });
     const fsp = fs.promises;
     for (const name of ['readFile', 'readdir', 'readlink'] as const) {
@@ -129,5 +131,73 @@ describe.each(['darwin', 'linux'] as const)('a Codex pane beside an external Cod
             { argv: DESKTOP, env: 'HOME=/u', open: [other] },
         ]);
         expect(got).toEqual(moved);
+    });
+});
+
+describe.each(['darwin', 'linux'] as const)('a new empty Codex tab beside another client in its folder, on %s (issue #373)', platform => {
+    const BASE = NOW - 12 * 60 * MIN;
+    const TAB_STARTED = NOW - MIN;
+    const TAB = 'HERDR_PANE_ID=w1:b';
+    const OTHER_PANE = 'HERDR_PANE_ID=w1:a';
+    const PASEO = '/opt/homebrew/bin/codex app-server';
+    const PLAIN = '/opt/homebrew/bin/codex --no-daemon';
+
+    async function look(otherBegan: number, panes: { pane_id: string; cwd: string; agent: string }[], procs: (other: string, elsewhere: string) => OpenCodex[]) {
+        const dir = tmp();
+        const other = rollout(dir, OTHER, '/w', otherBegan, NOW - 1_000);
+        const elsewhere = rollout(dir, 'elsewhere', '/else', NOW - MIN, NOW - MIN);
+        const list = await scan(platform, procs(other, elsewhere), BASE);
+        const finder = new CodexSessionFinder(
+            dir,
+            () => NOW,
+            () => list,
+            () => null
+        );
+        return finder.find(panes);
+    }
+    const tab = [{ pane_id: 'w1:b', cwd: '/w', agent: 'codex' }];
+
+    it('stays unbound while an external client holds the active rollout', async () => {
+        const got = await look(NOW - 11 * 60 * MIN, tab, other => [
+            { argv: PLAIN, env: TAB, open: [], started: TAB_STARTED },
+            { argv: PASEO, env: 'HOME=/u', open: [other], started: BASE },
+        ]);
+        expect(got).toEqual([]);
+    });
+
+    it('stays unbound when the external client holds a rollout begun after the tab', async () => {
+        const got = await look(NOW - 30_000, tab, other => [
+            { argv: PLAIN, env: TAB, open: [], started: TAB_STARTED },
+            { argv: PASEO, env: 'HOME=/u', open: [other], started: BASE },
+        ]);
+        expect(got).toEqual([]);
+    });
+
+    it("stays unbound while another pane's Codex holds the rollout", async () => {
+        const got = await look(NOW - 11 * 60 * MIN, tab, other => [
+            { argv: PLAIN, env: OTHER_PANE, open: [other], started: NOW - 120 * MIN },
+            { argv: PLAIN, env: TAB, open: [], started: TAB_STARTED },
+        ]);
+        expect(got).toEqual([]);
+    });
+
+    it("gives the rollout to the other pane's Codex, not the empty tab", async () => {
+        const got = await look(
+            NOW - 11 * 60 * MIN,
+            [{ pane_id: 'w1:a', cwd: '/w', agent: 'codex' }, ...tab],
+            other => [
+                { argv: PLAIN, env: OTHER_PANE, open: [other], started: NOW - 120 * MIN },
+                { argv: PLAIN, env: TAB, open: [], started: TAB_STARTED },
+            ]
+        );
+        expect(got).toEqual([{ paneId: 'w1:a', sessionId: OTHER }]);
+    });
+
+    it('still names an unheld old rollout as a picker resume', async () => {
+        const got = await look(NOW - 11 * 60 * MIN, tab, (_other, elsewhere) => [
+            { argv: PLAIN, env: TAB, open: [], started: TAB_STARTED },
+            { argv: PASEO, env: 'HOME=/u', open: [elsewhere], started: BASE },
+        ]);
+        expect(got).toEqual([{ paneId: 'w1:b', sessionId: OTHER }]);
     });
 });
