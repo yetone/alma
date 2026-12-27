@@ -48,6 +48,9 @@ type Deps struct {
 	DB      func() *sql.DB
 	// APIPort is the local API port the agents' env points at.
 	APIPort string
+	// DataDir is the server's data directory, where parked ACP sessions are
+	// kept across restarts (acpsession.ParkedSessionsFile).
+	DataDir string
 	// Spawn overrides the agent process launch (tests).
 	Spawn  acp.SpawnFunc
 	Stderr io.Writer
@@ -145,6 +148,9 @@ func New(d Deps) *Host {
 		return personal.IsBackgroundSource(h.sources[threadID])
 	}
 	md.APIPort = d.APIPort
+	if md.DataDir == "" {
+		md.DataDir = d.DataDir
+	}
 	md.OnPendingCleanup = func(threadID string) {
 		if d.Questions != nil {
 			d.Questions.CancelThread(threadID)

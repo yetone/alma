@@ -47,11 +47,14 @@ type mgrRig struct {
 	ctxTurn  [2]string
 }
 
-func newRig(t *testing.T) *mgrRig {
-	r := &mgrRig{t: t, now: time.Unix(1_700_000_000, 0), writes: map[string][]TurnState{}}
+func newRig(t *testing.T) *mgrRig { return newRigAt(t, "", time.Unix(1_700_000_000, 0)) }
+
+func newRigAt(t *testing.T, dataDir string, now time.Time) *mgrRig {
+	r := &mgrRig{t: t, now: now, writes: map[string][]TurnState{}}
 	r.m = NewManager(ManagerDeps{
-		Host: fakeHost(t, nil),
-		Now:  func() time.Time { r.mu.Lock(); defer r.mu.Unlock(); return r.now },
+		Host:    fakeHost(t, nil),
+		DataDir: dataDir,
+		Now:     func() time.Time { r.mu.Lock(); defer r.mu.Unlock(); return r.now },
 		Spawn: func(req SpawnRequest) (Agent, error) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -527,4 +530,3 @@ func TestManagerReapWindowsDefersAndFormatsLogs(t *testing.T) {
 		t.Fatalf("did not reap once only conhost remained: %v", got)
 	}
 }
-

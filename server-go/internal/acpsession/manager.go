@@ -196,6 +196,9 @@ type ManagerDeps struct {
 	// read when a turn takes the thread's agent; ok false (a failed read)
 	// keeps the agent. nil: never compacted.
 	CompactionMark func(threadID string) (mark string, ok bool)
+	// DataDir is the server's data directory, where parked sessions are
+	// kept across restarts (ParkedSessionsFile); empty keeps them in memory.
+	DataDir string
 }
 
 // parkedSession is an agent session the idle reaper ended: the thread's
@@ -204,7 +207,7 @@ type parkedSession struct {
 	id                   string
 	system               string // the system prompt it had
 	threadID, providerID string
-	cfg                  SessionConfig
+	fingerprint          string
 	at                   time.Time
 }
 
@@ -277,8 +280,10 @@ func NewManager(d ManagerDeps) *Manager {
 			return d.Host.ClaudeCodeExecutableOverrides(c, a, ClaudeExecutableOptions{Env: plain})
 		}
 	}
-	return &Manager{d: d, sessions: map[string]*Session{}, listeners: map[string]map[int]func([]AvailableCommand){},
+	m := &Manager{d: d, sessions: map[string]*Session{}, listeners: map[string]map[int]func([]AvailableCommand){},
 		linkedModel: map[string]string{}, passthrough: map[string][]string{}, parked: map[string]parkedSession{}}
+	m.loadParked()
+	return m
 }
 
 // SessionKey is getSessionKey.
@@ -592,7 +597,10 @@ func (m *Manager) dropLocked(key string, s *Session) {
 		delete(m.sessions, key)
 	}
 	delete(m.listeners, key)
-	delete(m.parked, key)
+	if _, ok := m.parked[key]; ok {
+		delete(m.parked, key)
+		m.saveParkedLocked()
+	}
 }
 
 func agentSessionID(s *Session) string {
@@ -628,7 +636,13 @@ func (m *Manager) park(s *Session, id, system string, now time.Time) {
 			break
 		}
 	}
-	m.parked[s.Key] = parkedSession{id: id, system: system, threadID: s.ThreadID, providerID: s.ProviderID, cfg: s.Config, at: now}
+	m.parked[s.Key] = parkedSession{id: id, system: system, threadID: s.ThreadID, providerID: s.ProviderID, fingerprint: parkedFingerprint(s.Config), at: now}
+	m.evictParkedLocked()
+	m.saveParkedLocked()
+}
+
+// evictParkedLocked drops the oldest parked sessions past maxParked.
+func (m *Manager) evictParkedLocked() {
 	for len(m.parked) > maxParked {
 		oldest := ""
 		for k, p := range m.parked {
@@ -641,7 +655,8 @@ func (m *Manager) park(s *Session, id, system string, now time.Time) {
 }
 
 // unparkFor takes key's parked session id, and the system prompt it had,
-// when it ran the same agent (command, cwd, API-provider env); "" otherwise.
+// when it ran the same agent (command, cwd, API-provider env, additional
+// directories, compaction mark) and has not expired; "" otherwise.
 func (m *Manager) unparkFor(key string, cfg SessionConfig) (id, system string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -650,7 +665,11 @@ func (m *Manager) unparkFor(key string, cfg SessionConfig) (id, system string) {
 		return "", ""
 	}
 	delete(m.parked, key)
-	if p.cfg.Command != cfg.Command || !p.cfg.sameAgent(cfg) || p.cfg.CompactionMark != cfg.CompactionMark {
+	m.saveParkedLocked()
+	if m.d.Now().Sub(p.at) > parkedTTL {
+		return "", ""
+	}
+	if p.fingerprint != parkedFingerprint(cfg) {
 		return "", ""
 	}
 	return p.id, p.system
@@ -661,18 +680,28 @@ func (m *Manager) unparkFor(key string, cfg SessionConfig) (id, system string) {
 func (m *Manager) unpark(match func(p parkedSession) bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	changed := false
 	for k, p := range m.parked {
 		if match(p) {
 			delete(m.parked, k)
+			changed = true
 		}
+	}
+	if changed {
+		m.saveParkedLocked()
 	}
 }
 
-// Parked is the agent session id the reaper left for key ("" when none).
+// Parked is the agent session id the reaper left for key ("" when none or
+// expired).
 func (m *Manager) Parked(key string) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.parked[key].id
+	p, ok := m.parked[key]
+	if !ok || m.d.Now().Sub(p.at) > parkedTTL {
+		return ""
+	}
+	return p.id
 }
 
 // idleLimits is IdleLimits with the defaults filled in.
@@ -900,8 +929,19 @@ func (m *Manager) CleanupOtherProviders(threadID, keepProviderID string) int {
 }
 
 // CleanupAll is cleanupAllSessions: quit, so every tree is SIGKILLed now.
+// Idle agents are parked first so the next server process can resume them.
 func (m *Manager) CleanupAll() {
-	m.disposeAll(m.take(func(*Session) bool { return true }), true)
+	ss := m.take(func(*Session) bool { return true })
+	now := m.d.Now()
+	for _, s := range ss {
+		s.mu.Lock()
+		idle := s.activePrompts == 0
+		s.mu.Unlock()
+		if idle {
+			m.park(s, agentSessionID(s), agentSystemPrompt(s), now)
+		}
+	}
+	m.disposeAll(ss, true)
 	m.mu.Lock()
 	if m.reapStop != nil {
 		close(m.reapStop)
