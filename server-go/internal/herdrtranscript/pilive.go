@@ -428,14 +428,6 @@ func ReadPiLive(sessionID, home string) *PiLive {
 	return &PiLive{At: at, Message: m, MtimeMs: mtimeMs(fi)}
 }
 
-func piLiveFollowStamp(sessionID, home string) (string, bool) {
-	fi, err := os.Stat(piLiveFile(sessionID, home))
-	if err != nil {
-		return "", false
-	}
-	return strconv.FormatUint(fileIno(fi), 10) + ":" + fileStamp(fi), true
-}
-
 // PiLiveStamp is piLiveStamp: the file's change time and size; false when
 // no message is being written.
 func PiLiveStamp(sessionID, home string) (string, bool) {
@@ -488,8 +480,7 @@ type PiLiveFollow struct {
 	file, sessionID, home string
 
 	mu      sync.Mutex
-	seen    string
-	hasSeen bool
+	seen    os.FileInfo
 	done    map[string]bool
 	checked map[string]bool
 }
@@ -515,12 +506,19 @@ func (f *PiLiveFollow) Finished(ids []string) {
 // being written when its file moved; nil otherwise.
 func NextPiLive[T any](f *PiLiveFollow, parse func(message *jsonx.Object) []T) []T {
 	f.mu.Lock()
-	stamp, ok := piLiveFollowStamp(f.sessionID, f.home)
-	if !ok || (f.hasSeen && stamp == f.seen) {
+	st, err := StatForFollow(piLiveFile(f.sessionID, f.home))
+	if err != nil {
+		if os.IsNotExist(err) {
+			f.seen = nil
+		}
 		f.mu.Unlock()
 		return nil
 	}
-	f.seen, f.hasSeen = stamp, true
+	if prev := f.seen; prev != nil && st.Size() == prev.Size() && st.ModTime().Equal(prev.ModTime()) && os.SameFile(st, prev) {
+		f.mu.Unlock()
+		return nil
+	}
+	f.seen = st
 	live := ReadPiLive(f.sessionID, f.home)
 	if live == nil {
 		f.mu.Unlock()

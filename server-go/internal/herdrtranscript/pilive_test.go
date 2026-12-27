@@ -54,6 +54,36 @@ func TestPiLiveGolden(t *testing.T) {
 	}
 }
 
+func TestPiLiveSameSizeReplacement(t *testing.T) {
+	home := t.TempDir()
+	file := piLiveFile("s1", home)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	follow := NewPiLiveFollow(filepath.Join(home, "s1.jsonl"), "s1", home)
+	parse := func(m *jsonx.Object) []any { return []any{m.Val("content")} }
+	for _, text := range []string{"one", "two"} {
+		tmp := file + ".tmp"
+		row := `{"message":{"role":"assistant","timestamp":5,"content":"` + text + `"}}`
+		if err := os.WriteFile(tmp, []byte(row), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Unix(1_780_000_000, 0)
+		if err := os.Chtimes(tmp, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, file); err != nil {
+			t.Fatal(err)
+		}
+		if got := NextPiLive(follow, parse); len(got) != 1 || got[0] != text {
+			t.Fatalf("got %v, want %q", got, text)
+		}
+		if got := NextPiLive(follow, parse); got != nil {
+			t.Fatalf("replayed unchanged file: %v", got)
+		}
+	}
+}
+
 // plText is a step's file text: `parts` is [text, times] pairs, else `text`.
 func plText(v any) string {
 	if parts, ok := get(v, "parts").([]any); ok {

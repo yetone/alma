@@ -63,7 +63,7 @@ type ChatStream struct {
 	mu       sync.Mutex
 	stopped  bool
 	offset   int64
-	startIno uint64
+	original os.FileInfo
 	tools    map[string]*herdrtranscript.Item
 	agents   map[string]*herdrtranscript.Item
 	order    []string // agents' keys in the order they were first set (a Map's)
@@ -134,11 +134,9 @@ func (s *Service) OpenChatStream(pane, from string, send func(*jsonx.Object)) (*
 			c.offset = int64(n)
 		}
 	}
-	if size, ino, ok := c.fileStat(); ok {
-		c.startIno = ino
-		if c.offset > size {
-			c.offset = size
-		}
+	if st, err := herdrtranscript.StatForFollow(t.Path); err == nil {
+		c.original = st
+		c.offset = min(c.offset, st.Size())
 	}
 	c.piLive = c.piLiveFollow()
 	// Seed recent tool calls so results that arrive later find their call,
@@ -200,14 +198,6 @@ func (s *Service) OpenChatStream(pane, from string, send func(*jsonx.Object)) (*
 func (c *ChatStream) out(msg *jsonx.Object) {
 	c.send(msg)
 	c.lastSent = c.r.o.Now()
-}
-
-func (c *ChatStream) fileStat() (int64, uint64, bool) {
-	st, err := os.Stat(c.t.Path)
-	if err != nil {
-		return 0, 0, false
-	}
-	return st.Size(), fileIno(st), true
 }
 
 // piLiveFollow is piLiveFollowFor: a pi or omp session file on this computer
@@ -440,8 +430,11 @@ func (c *ChatStream) Tick() *ChatClose {
 	// The file was replaced under us (shorter, inode replaced, or resolved
 	// transcript file moved): the client starts over rather than taking the
 	// new file's history as new items or tailing a dead file.
-	size, ino, sized := c.fileStat()
-	replacedIno := sized && c.startIno > 0 && ino > 0 && ino != c.startIno
+	st, err := herdrtranscript.StatForFollow(c.t.Path)
+	if err == nil && c.original == nil {
+		c.original = st
+	}
+	replaced := err == nil && (st.Size() < c.offset || !os.SameFile(c.original, st))
 	c.pathTicks++
 	pathMoved := false
 	if c.pathTicks%agentCheckTicks == 0 {
@@ -455,7 +448,7 @@ func (c *ChatStream) Tick() *ChatClose {
 		ownFile = c.agyCopyTicks%agyIndexTicks == 0 &&
 			herdrtranscript.FindAgyTranscript(c.sessionID, herdrtranscript.AgyDataDirs(c.r.o.Home, c.r.o.Getenv)) != ""
 	}
-	if (sized && size < c.offset) || replacedIno || pathMoved || (c.agy && c.agyRewound()) || ownFile {
+	if replaced || pathMoved || (c.agy && c.agyRewound()) || ownFile {
 		c.out(obj("type", "session_changed", "session_id", c.sessionID))
 		return &ChatClose{1000, "transcript replaced"}
 	}
