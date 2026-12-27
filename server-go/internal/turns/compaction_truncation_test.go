@@ -27,7 +27,7 @@ func TestCompactionTruncationMirrorsNode(t *testing.T) {
 	if isTruncationResult(&UICompactResult{Summary: "## Active work\n- x", Head: []json.RawMessage{json.RawMessage(`{"id":"summary-1"}`)}}) {
 		t.Error("a summary is not a truncation")
 	}
-	if got := compactionIndicatorText(8, 10000, 2000, true); !strings.Contains(got, "8 earlier messages were removed without an AI summary") || !strings.Contains(got, "10,000 → 2,000 (saved ~8,000)") {
+	if got := compactionIndicatorText(8, 10000, 2000, true); !strings.Contains(got, "8 earlier messages were removed without an AI summary to save context space.") || !strings.Contains(got, "10,000 → 2,000 (saved ~8,000)") {
 		t.Errorf("divider: %q", got)
 	}
 }
