@@ -14,6 +14,7 @@ import {
     piArgvSession,
     piResumes,
     piScreenShowsNewSession,
+    piSessionDirName,
     piSessionIn,
     piReportSeq,
     piSessionReport,
@@ -22,6 +23,8 @@ import {
 
 const A = '/work/app';
 const B = '/work/other';
+// omp resolves an absolute working directory before encoding it, including the drive on Windows.
+const ompSessions = (home: string) => path.join(home, '.omp', 'agent', 'sessions', piSessionDirName(path.resolve(A)));
 
 describe('pi sessions for herdr panes without the pi extension (Discord: oioio)', () => {
     let home: string;
@@ -72,7 +75,7 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
     it("names an omp pane by the session omp began under ~/.omp, and tells herdr it is omp's", () => {
         const now = Date.parse('2026-11-01T03:00:00Z');
         write(A, now + 5_000, 'pis-own');
-        const dir = path.join(home, '.omp', 'agent', 'sessions', `--${A.slice(1).replace(/\//g, '-')}--`);
+        const dir = ompSessions(home);
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(path.join(dir, `${new Date(now + 3_000).toISOString().replace(/:/g, '-').replace('.', '-')}_omp-one.jsonl`), '{}\n');
         const finder = new PiSessionFinder(home);
@@ -137,7 +140,7 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
 
     it("doesn't give a second omp in a folder the session herdr has for the first by its file (X: @Orz_C)", () => {
         const now = Date.parse('2026-11-01T03:00:00Z');
-        const dir = path.join(home, '.omp', 'agent', 'sessions', `--${A.slice(1).replace(/\//g, '-')}--`);
+        const dir = ompSessions(home);
         const writeOmp = (at: number, id: string, mtime = at) => {
             fs.mkdirSync(dir, { recursive: true });
             const file = path.join(dir, `${new Date(at).toISOString().replace(/:/g, '-').replace('.', '-')}_${id}.jsonl`);
@@ -161,7 +164,7 @@ describe('pi sessions for herdr panes without the pi extension (Discord: oioio)'
     for (const agent of ['pi', 'omp'] as const) {
         it(`doesn't give an idle second ${agent} in a folder the session the first began later and keeps writing (X: @Orz_C)`, () => {
             const now = Date.parse('2026-11-01T03:00:00Z');
-            const dir = agent === 'omp' ? path.join(home, '.omp', 'agent', 'sessions', `--${A.slice(1).replace(/\//g, '-')}--`) : sessions(A);
+            const dir = agent === 'omp' ? ompSessions(home) : sessions(A);
             const writeAt = (at: number, id: string, mtime: number) => {
                 fs.mkdirSync(dir, { recursive: true });
                 const file = path.join(dir, `${new Date(at).toISOString().replace(/:/g, '-').replace('.', '-')}_${id}.jsonl`);
@@ -305,7 +308,7 @@ describe("omp's (oh-my-pi's) session folders, named as its session-paths.ts name
         try {
             const at = Date.parse('2026-11-15T03:53:28.724Z');
             const name = '2026-11-15T03-53-28-724Z_01a1dd56-b194-77fb-b7bb-a033d7a19258.jsonl';
-            const dir = path.join(home, '.omp', 'agent', 'sessions', '--work-app--');
+            const dir = ompSessions(home);
             fs.mkdirSync(dir, { recursive: true });
             fs.writeFileSync(path.join(dir, name), '{}\n');
             expect(piSessionIn(home, A, at - 1_000, new Set(), true, -Infinity, 'omp')).toBe('01a1dd56-b194-77fb-b7bb-a033d7a19258');

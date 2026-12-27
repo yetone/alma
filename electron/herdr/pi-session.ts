@@ -58,14 +58,14 @@ export function ompSessionAsPi<S extends { agent?: string | null; value?: string
  * the topic. A TSP terminal's plain `omp` names only the agent too. Null
  * when the title is none of these.
  */
-export function ompTitle(title: string | null | undefined, cwd?: string | null): string | null {
+export function ompTitle(title: string | null | undefined, cwd?: string | null, paths: typeof path.posix = path): string | null {
     const t = (title ?? '').trim();
     if (t === 'omp') return 'π';
     const m = /^π(?::\s+(.+)|\s+\S(?:\s+(.+))?|:?)$/u.exec(t);
     if (!m) return null;
     const label = (m[1] ?? m[2] ?? '').trim();
     if (!label) return 'π';
-    const folder = cwd ? path.basename(cwd.replace(/[\\/]+$/, '')) : '';
+    const folder = cwd ? paths.basename(cwd.replace(/[\\/]+$/, '')) : '';
     return label === folder ? `π - ${label}` : label;
 }
 
@@ -524,9 +524,10 @@ export function heldPiSession(files: readonly string[], home = os.homedir()): { 
     const roots = [path.join(home, '.pi', 'agent', 'sessions'), path.join(home, '.omp', 'agent', 'sessions')];
     for (const file of files) {
         if (!file.endsWith('.jsonl')) continue;
-        const root = roots.find(r => file.startsWith(r + path.sep));
+        const native = path.sep === '/' ? file : file.replaceAll('/', path.sep);
+        const root = roots.find(r => native.startsWith(r + path.sep));
         if (!root) continue;
-        const rest = file.slice(root.length + 1).split(path.sep);
+        const rest = native.slice(root.length + 1).split(path.sep);
         if (rest.length !== 2) continue;
         const m = /_([0-9a-f-]{8,})\.jsonl$/i.exec(rest[1]);
         if (m) return { id: m[1], file };

@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,6 +99,18 @@ func TestPiPath(t *testing.T) {
 			t.Errorf("%q: %q, want %q", c[0], got, c[1])
 		}
 	}
+	if os.PathSeparator == '\\' {
+		for _, c := range [][2]string{
+			{"file:///D:/pi%20home/sessions", `D:\pi home\sessions`},
+			{"file://server/share/pi", `\\server\share\pi`},
+			{"file:///D:/pi%2Fsessions", ""},
+			{`..\saved`, `C:\work\saved`},
+		} {
+			if got := piPath(c[0], `C:\home`, `C:\work\proj`); got != c[1] {
+				t.Errorf("%q: %q, want %q", c[0], got, c[1])
+			}
+		}
+	}
 	if got := piPath("s", "/h", ""); got != "" {
 		t.Errorf("no folder to go from: %q", got)
 	}
@@ -191,12 +204,20 @@ func TestPiSessionInAFolderOfItsOwn(t *testing.T) {
 		file := r.write(dir, "a1", r.cwd, "fix it", r.base+2_000)
 		r.finds("flag", r.term("t1", 10, "pi", "--session-dir", dir, "fix it"), "a1", file)
 	})
+	t.Run("file URL", func(t *testing.T) {
+		r := newPiLaunchRig(t)
+		dir := filepath.Join(t.TempDir(), "pi sessions")
+		r.procs(10)
+		file := r.write(dir, "a1", r.cwd, "fix it", r.base+2_000)
+		u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(dir), "/")}
+		r.finds("file URL", r.term("t1", 10, "pi", "--session-dir", u.String(), "fix it"), "a1", file)
+	})
 	t.Run("--agent-dir", func(t *testing.T) {
 		r := newPiLaunchRig(t)
-		dir := t.TempDir()
+		dir := filepath.Join(t.TempDir(), "pi agent")
 		r.procs(10)
 		file := r.write(filepath.Join(dir, "sessions", herdrtranscript.PiSessionDirName(r.cwd)), "a1", r.cwd, "fix it", r.base+2_000)
-		r.finds("flag", r.term("t1", 10, "zsh", "-c", "exec pi --agent-dir "+dir+" 'fix it'"), "a1", file)
+		r.finds("flag", r.term("t1", 10, "zsh", "-c", "exec pi --agent-dir '"+dir+"' 'fix it'"), "a1", file)
 	})
 	t.Run("the environment", func(t *testing.T) {
 		r := newPiLaunchRig(t)
