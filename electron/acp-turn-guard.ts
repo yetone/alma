@@ -90,6 +90,8 @@ interface GuardState {
     pendingUsage: UsageSlot | null;
     /** Latest matching `usage_update.used` from the most recent doStream turn. */
     turnContextUsed?: number;
+    /** Most recent ACP sessionId used on a prompt turn. */
+    lastSessionId?: string | null;
 }
 
 interface UsageSlot {
@@ -270,6 +272,9 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
         const pending = state.pending;
         state.pending = null;
         state.inflight = entry;
+        if (typeof params?.sessionId === 'string' && params.sessionId) {
+            state.lastSessionId = params.sessionId;
+        }
         // Registered before the provider awaits this promise, so the usage is
         // in the slot when the provider enqueues its (countless) finish.
         if (usageSlot) {
@@ -331,6 +336,13 @@ export function noteAcpSessionUpdate(model: unknown, params: { sessionId?: unkno
 /** Latest matching `usage_update.used` recorded during the model's most recent doStream turn. */
 export function getAcpTurnContextUsed(model: unknown): number | undefined {
     return stateOf(model)?.turnContextUsed;
+}
+
+/** Active or most recent ACP `sessionId` observed on the model's prompt turns. */
+export function getAcpSessionId(model: unknown): string | undefined {
+    const s = stateOf(model);
+    const id = s?.inflight?.sessionId || s?.lastSessionId;
+    return typeof id === 'string' && id ? id : undefined;
 }
 
 /**

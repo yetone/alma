@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -785,5 +786,352 @@ func TestLiveContextUsageUpdatesAcrossCompactionOnlyForActiveSession(t *testing.
 	}
 	if got := hub2.got(); strings.Join(got, "\n") != strings.Join(want2, "\n") {
 		t.Fatalf("compact-window events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
+	}
+}
+
+func TestSessionInfoTitleUpdate(t *testing.T) {
+	notify := func(conn *acp.Connection, sid, title string) {
+		_ = conn.SendNotification(acp.MethodSessionUpdate, jsjson.Obj(
+			"sessionId", sid,
+			"update", jsjson.Obj("sessionUpdate", "session_info_update", "title", title),
+		))
+	}
+	var agentConn *acp.Connection
+	a := &fakeAgent{
+		promptFn: func(_ context.Context, conn *acp.Connection) (any, error) {
+			agentConn = conn
+			notify(conn, "sess-1", `  "Initial ACP Title"  `)
+			notify(conn, "sess-1", "   ")
+			notify(conn, "child-sess", "Child Subagent Title")
+			return jsjson.Obj("stopReason", "end_turn"), nil
+		},
+	}
+	h, _ := newHost(t, a, nil)
+	var mu sync.Mutex
+	var got []string
+	donePost := make(chan struct{})
+	h.d.OnSessionTitle = func(_ context.Context, threadID, title string) {
+		mu.Lock()
+		got = append(got, threadID+":"+title)
+		n := len(got)
+		mu.Unlock()
+		if n == 2 {
+			close(donePost)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	c := cfg
+	c.Command = "agy-acp"
+	c.Cwd = t.TempDir()
+	pt := &nodebridge.TurnPrepareResponse{
+		ThreadID: "acp-th", ProviderID: "agy", ModelID: "default",
+		ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "agy-acp"},
+	}
+	m, err := h.Model(ctx, pt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.DoStream(ctx, provider.CallOptions{
+		Prompt: provider.Prompt{{Role: provider.RoleUser, Content: []provider.Part{{Type: provider.PartText, Text: "hi"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p := range res.Stream {
+		if p.Type == provider.StreamError {
+			t.Fatalf("stream error: %v", p.Error)
+		}
+	}
+
+	// Late post-turn session_info_update from the parked primary session still arrives,
+	// while a subagent session (RequestThreadID != ThreadID) never updates the parent title.
+	notify(agentConn, "child-sess", "Late Child Subagent")
+	notify(agentConn, "sess-1", "「Refined Post-Turn Title」")
+	select {
+	case <-donePost:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for post-turn session_info_update; got=%v", got)
+	}
+
+	subCfg := c
+	subCfg.RequestThreadID = "acp-th"
+	a.promptFn = func(_ context.Context, conn *acp.Connection) (any, error) {
+		notify(conn, "sess-1", "Subagent Session Title")
+		return jsjson.Obj("stopReason", "end_turn"), nil
+	}
+	mSub, err := h.Model(ctx, &nodebridge.TurnPrepareResponse{
+		ThreadID: "sub-th", ProviderID: "agy", ModelID: "default",
+		ACP: &nodebridge.TurnACP{Config: subCfg, AcpCommand: "agy-acp"},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resSub, err := mSub.DoStream(ctx, provider.CallOptions{
+		Prompt: provider.Prompt{{Role: provider.RoleUser, Content: []provider.Part{{Type: provider.PartText, Text: "sub"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for p := range resSub.Stream {
+		if p.Type == provider.StreamError {
+			t.Fatalf("subagent stream error: %v", p.Error)
+		}
+	}
+
+	mu.Lock()
+	snapshot := append([]string(nil), got...)
+	mu.Unlock()
+	want := []string{
+		"acp-th:Initial ACP Title",
+		"acp-th:Refined Post-Turn Title",
+	}
+	if strings.Join(snapshot, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("OnSessionTitle got %v, want %v", snapshot, want)
+	}
+}
+
+func TestSessionInfoTitleAsyncSerializedAndShutdown(t *testing.T) {
+	notifyTitle := func(conn *acp.Connection, sid, title string) {
+		_ = conn.SendNotification(acp.MethodSessionUpdate, jsjson.Obj(
+			"sessionId", sid,
+			"update", jsjson.Obj("sessionUpdate", "session_info_update", "title", title),
+		))
+	}
+	notifyText := func(conn *acp.Connection, sid, text string) {
+		_ = conn.SendNotification(acp.MethodSessionUpdate, jsjson.Obj(
+			"sessionId", sid,
+			"update", jsjson.Obj("sessionUpdate", "agent_message_chunk", "content", jsjson.Obj("type", "text", "text", text)),
+		))
+	}
+
+	a := &fakeAgent{
+		promptFn: func(_ context.Context, conn *acp.Connection) (any, error) {
+			notifyTitle(conn, "sess-1", "Title A1")
+			notifyTitle(conn, "sess-1", "Title A2")
+			notifyTitle(conn, "sess-1", "Title A3")
+			notifyText(conn, "sess-1", "streamed while title blocked")
+			return jsjson.Obj("stopReason", "end_turn"), nil
+		},
+	}
+	h, _ := newHost(t, a, nil)
+
+	a1Entered := make(chan struct{})
+	releaseA1 := make(chan struct{})
+	allADone := make(chan struct{})
+	bDone := make(chan struct{})
+	shutdownEntered := make(chan struct{})
+	shutdownCtxErr := make(chan error, 1)
+
+	var mu sync.Mutex
+	var orderA []string
+	inCallbackA := false
+	overlapA := false
+
+	h.d.OnSessionTitle = func(ctx context.Context, threadID, title string) {
+		switch threadID {
+		case "th-a":
+			mu.Lock()
+			if inCallbackA {
+				overlapA = true
+			}
+			inCallbackA = true
+			idx := len(orderA)
+			mu.Unlock()
+
+			if idx == 0 {
+				close(a1Entered)
+				<-releaseA1
+			}
+
+			mu.Lock()
+			orderA = append(orderA, title)
+			done := len(orderA) == 3
+			inCallbackA = false
+			mu.Unlock()
+			if done {
+				close(allADone)
+			}
+		case "th-b":
+			if title == "Title B1" {
+				close(bDone)
+			}
+		case "th-shutdown":
+			close(shutdownEntered)
+			<-ctx.Done()
+			shutdownCtxErr <- ctx.Err()
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	c := cfg
+	c.Command = "agy-acp"
+	c.Cwd = t.TempDir()
+	m, err := h.Model(ctx, &nodebridge.TurnPrepareResponse{
+		ThreadID: "th-a", ProviderID: "agy", ModelID: "default",
+		ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "agy-acp"},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.DoStream(ctx, provider.CallOptions{
+		Prompt: provider.Prompt{{Role: provider.RoleUser, Content: []provider.Part{{Type: provider.PartText, Text: "hi"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Stream chunks and end_turn must finish even while OnSessionTitle for th-a is blocked,
+	// proving acp.Connection.receive is never stalled by slow DB/HTTP title writes.
+	var streamed strings.Builder
+	for p := range res.Stream {
+		if p.Type == provider.StreamError {
+			t.Fatalf("stream error: %v", p.Error)
+		}
+		if p.Type == provider.StreamTextDelta {
+			streamed.WriteString(p.Delta)
+		}
+	}
+	if got := streamed.String(); got != "streamed while title blocked" {
+		t.Fatalf("streamed text = %q, want %q", got, "streamed while title blocked")
+	}
+
+	select {
+	case <-a1Entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for first OnSessionTitle on th-a")
+	}
+
+	// Another thread's session_info_update runs independently while th-a is blocked.
+	h.onSessionTitle("th-b", "Title B1")
+	select {
+	case <-bDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("th-b was blocked behind th-a")
+	}
+
+	close(releaseA1)
+	select {
+	case <-allADone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for serialized th-a titles")
+	}
+
+	mu.Lock()
+	gotOrder := append([]string(nil), orderA...)
+	hadOverlap := overlapA
+	mu.Unlock()
+	if hadOverlap {
+		t.Fatal("concurrent OnSessionTitle execution detected on th-a")
+	}
+	if strings.Join(gotOrder, ",") != "Title A1,Title A2,Title A3" {
+		t.Fatalf("th-a order = %v, want [Title A1 Title A2 Title A3]", gotOrder)
+	}
+
+	// CleanupAll cancels in-flight callbacks, drops queued items, and drains workers without leaking.
+	h.onSessionTitle("th-shutdown", "Block Until Shutdown")
+	h.onSessionTitle("th-shutdown", "Queued Behind Shutdown")
+	select {
+	case <-shutdownEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for th-shutdown worker")
+	}
+
+	cleanupDone := make(chan struct{})
+	go func() {
+		h.CleanupAll()
+		close(cleanupDone)
+	}()
+	select {
+	case <-cleanupDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("CleanupAll hung waiting for session title worker")
+	}
+	select {
+	case cerr := <-shutdownCtxErr:
+		if cerr == nil {
+			t.Fatal("expected non-nil canceled ctx.Err() on CleanupAll")
+		}
+	default:
+		t.Fatal("shutdown callback did not observe ctx cancellation")
+	}
+	h.mu.Lock()
+	left := len(h.titleQueues)
+	h.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("CleanupAll left %d title queues", left)
+	}
+}
+
+func TestSessionInfoTitleQueueCap(t *testing.T) {
+	h, _ := newHost(t, &fakeAgent{}, nil)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+
+	var mu sync.Mutex
+	var got []string
+	h.d.OnSessionTitle = func(_ context.Context, _ string, title string) {
+		mu.Lock()
+		first := len(got) == 0
+		mu.Unlock()
+		if first {
+			close(entered)
+			<-release
+		}
+		mu.Lock()
+		got = append(got, title)
+		finished := len(got) == maxPendingSessionTitles+1
+		mu.Unlock()
+		if finished {
+			close(done)
+		}
+	}
+
+	const total = maxPendingSessionTitles + 20
+	h.onSessionTitle("th-flood", "Title 0")
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for initial title callback")
+	}
+	for i := 1; i < total; i++ {
+		h.onSessionTitle("th-flood", fmt.Sprintf("Title %d", i))
+	}
+
+	h.mu.Lock()
+	q := h.titleQueues["th-flood"]
+	pendingLen := 0
+	if q != nil {
+		pendingLen = len(q.pending)
+	}
+	h.mu.Unlock()
+	if pendingLen != maxPendingSessionTitles {
+		close(release)
+		t.Fatalf("pending len = %d, want %d", pendingLen, maxPendingSessionTitles)
+	}
+
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for capped title queue to drain")
+	}
+
+	mu.Lock()
+	snapshot := append([]string(nil), got...)
+	mu.Unlock()
+	wantFirstQueued := "Title 1"
+	wantLast := fmt.Sprintf("Title %d", total-1)
+	if len(snapshot) != maxPendingSessionTitles+1 {
+		t.Fatalf("delivered %d titles, want %d", len(snapshot), maxPendingSessionTitles+1)
+	}
+	if snapshot[0] != "Title 0" || snapshot[1] != wantFirstQueued || snapshot[len(snapshot)-1] != wantLast {
+		t.Fatalf("unexpected delivery bounds: first=%q firstQueued=%q last=%q (want Title 0, %q, %q)",
+			snapshot[0], snapshot[1], snapshot[len(snapshot)-1], wantFirstQueued, wantLast)
 	}
 }

@@ -93,6 +93,7 @@ type TurnGuard struct {
 	grace           time.Duration
 	inflight        *inflightPrompt
 	turnContextUsed int
+	lastSessionID   string
 }
 
 // NewTurnGuard: grace 0 means DefaultCancelGrace, negative means none.
@@ -182,6 +183,19 @@ func (g *TurnGuard) TurnContextUsed() int {
 	return g.turnContextUsed
 }
 
+// SessionID returns the ACP session ID of the active or most recent prompt turn.
+func (g *TurnGuard) SessionID() string {
+	if g == nil {
+		return ""
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.inflight != nil && g.inflight.sessionID != "" {
+		return g.inflight.sessionID
+	}
+	return g.lastSessionID
+}
+
 func safe(f func()) {
 	if f == nil {
 		return
@@ -269,6 +283,9 @@ func (g *TurnGuard) Prompt(ctx context.Context, sessionID string, cancel func(se
 	g.mu.Lock()
 	g.inflight = entry
 	g.turnContextUsed = 0
+	if sessionID != "" {
+		g.lastSessionID = sessionID
+	}
 	g.mu.Unlock()
 	done := make(chan struct{})
 	stopWatch := make(chan struct{})

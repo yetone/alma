@@ -46,3 +46,25 @@ export async function scheduleTitleInGo(threadId: string, messages: UIMessage[],
         return false;
     }
 }
+
+/** true when Go handled the ACP session_info_update title; false when Node runs its own. */
+export async function applyAcpTitleInGo(threadId: string, title: string): Promise<boolean> {
+    const server = goServer;
+    if (!server) return false;
+    try {
+        const body = JSON.stringify({ threadId, title });
+        const res = await goBridgeFetch('/__alma_go/title/acp', body, () =>
+            fetch(server.base + '/__alma_go/title/acp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
+                body,
+            })
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const out = (await res.json()) as { done?: boolean };
+        return out.done === true;
+    } catch (error) {
+        console.warn('[GoTitle] ACP title bridge failed, applying here:', error);
+        return false;
+    }
+}

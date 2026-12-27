@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
+import { acpSessionTitleFromUpdate } from './acp-session-title';
 import { isAcpProgressTick } from './acp-progress-tick';
 import { acpContextWindowKey, claudeCodeSessionMeta, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
@@ -21,7 +22,7 @@ import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
 import { installAcpSystemPrompt } from './acp-system-prompt';
 import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
-import { guardAcpModel, noteAcpSessionUpdate, getAcpTurnContextUsed, softCancelAcpPrompt } from './acp-turn-guard';
+import { guardAcpModel, noteAcpSessionUpdate, getAcpSessionId, getAcpTurnContextUsed, softCancelAcpPrompt } from './acp-turn-guard';
 import {
     buildElicitationResponseContent,
     buildPermissionOutcomeMeta,
@@ -73,6 +74,9 @@ export type ACPToolExecutionResultCallback = (result: ACPToolExecutionResult) =>
 
 /** The agent's own context compaction, reported by the adapter (see acp-compaction-status.ts). */
 export type ACPCompactionStatusCallback = (threadId: string, status: AcpCompactionStatus) => void;
+
+/** Session title pushed by the ACP agent on `session_info_update`. */
+export type ACPSessionTitleCallback = (threadId: string, title: string) => void;
 
 // Type for the ACP provider instance returned by createACPProvider
 type ACPProviderInstance = ReturnType<typeof createACPProvider>;
@@ -490,6 +494,7 @@ class ACPSessionManager {
     // Callback for the agent's own compaction status (shown with Alma's indicator)
     onContextUsage?: (threadId: string, totalTokens: number, contextWindow: number) => void;
     private compactionStatusCallback: ACPCompactionStatusCallback | null = null;
+    private sessionTitleCallback: ACPSessionTitleCallback | null = null;
     private reapTimer: ReturnType<typeof setInterval> | null = null;
     private settingsSource: (() => unknown) | null = null;
     private secretsSource: AcpSecretsSource | null = null;
@@ -532,6 +537,10 @@ class ACPSessionManager {
 
     setCompactionStatusCallback(callback: ACPCompactionStatusCallback | null): void {
         this.compactionStatusCallback = callback;
+    }
+
+    setSessionTitleCallback(callback: ACPSessionTitleCallback | null): void {
+        this.sessionTitleCallback = callback;
     }
 
     /**
@@ -669,6 +678,23 @@ class ACPSessionManager {
                             session.liveContextUsed = liveUsed;
                             if (reportedWindow !== null) {
                                 this.onContextUsage?.(session.threadId, liveUsed, acpCompactWindowFor(session.config) ?? reportedWindow);
+                            }
+                        }
+                        const acpTitle = acpSessionTitleFromUpdate(params?.update);
+                        if (
+                            acpTitle !== null &&
+                            this.sessionTitleCallback &&
+                            session.threadId === session.almaThreadId &&
+                            this.sessions.get(sessionKey) === session
+                        ) {
+                            const providerWithId = session.provider as { getSessionId?: () => string | null | undefined };
+                            const mainSessionId =
+                                (typeof providerWithId.getSessionId === 'function' ? providerWithId.getSessionId() : null) ||
+                                (typeof internalModel?.sessionId === 'string' && internalModel.sessionId ? internalModel.sessionId : null) ||
+                                getAcpSessionId(internalModel) ||
+                                null;
+                            if (!mainSessionId || typeof params?.sessionId !== 'string' || !params.sessionId || params.sessionId === mainSessionId) {
+                                this.sessionTitleCallback(session.threadId, acpTitle);
                             }
                         }
                     } catch {

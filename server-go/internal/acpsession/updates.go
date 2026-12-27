@@ -73,6 +73,7 @@ type QuestionResult struct {
 type UpdateHooks struct {
 	OnCompaction         func(threadID string, s CompactionStatus)
 	OnContextUsage       func(threadID string, totalTokens, contextWindow int)
+	OnSessionTitle       func(threadID, title string)
 	OnToolResult         func(ToolExecutionResult)
 	streamsTool          func(toolCallID string) bool // acp.Model.StreamsTool, set by Observe
 	RequestApproval      func(ctx context.Context, r ApprovalRequest) (Approval, error)
@@ -163,6 +164,23 @@ func (s *Session) requestThread() string {
 		return s.Config.RequestThreadID
 	}
 	return s.ThreadID
+}
+
+func (s *Session) mainSessionID() string {
+	if s == nil {
+		return ""
+	}
+	if ma, ok := s.Agent.(*ModelAgent); ok && ma != nil && ma.Provider != nil {
+		if mod := ma.Provider.Model(); mod != nil {
+			if id := mod.SessionID(); id != "" {
+				return id
+			}
+		}
+	}
+	if s.Guard != nil {
+		return s.Guard.SessionID()
+	}
+	return ""
 }
 
 // Observe is setupSessionUpdateHandler: it installs the notification
@@ -285,6 +303,13 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 	}
 	if s.Guard != nil && IsReplyUsageUpdate(update) {
 		s.Guard.NoteReply(str(plain["sessionId"]))
+	}
+	if title, ok := SessionTitleOf(update); ok && h.OnSessionTitle != nil &&
+		s.ThreadID != "" && s.ThreadID == s.AlmaThreadID && m.isCurrentSession(s) {
+		mainSID := s.mainSessionID()
+		if sid := str(plain["sessionId"]); mainSID == "" || sid == "" || sid == mainSID {
+			h.OnSessionTitle(s.ThreadID, title)
+		}
 	}
 	// A bare elapsed-time tick would open a nameless tool row
 	// (progresstick.go); what it said about parentage is kept above.

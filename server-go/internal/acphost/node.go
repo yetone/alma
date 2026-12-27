@@ -65,12 +65,26 @@ func (h *Host) ServeNode(w http.ResponseWriter, r *http.Request) {
 func (h *Host) CleanupAll() {
 	h.mgr.CleanupAll()
 	h.mu.Lock()
+	cancel := h.titleCancel
+	h.titlesStop = true
+	for _, q := range h.titleQueues {
+		q.pending = nil
+	}
 	clear(h.sources)
 	clear(h.resets)
 	clear(h.deniedThreads)
 	clear(h.deniedIDs)
 	clear(h.pins)
 	clear(h.targets)
+	h.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	h.titleWG.Wait()
+	h.mu.Lock()
+	clear(h.titleQueues)
+	h.titleCtx, h.titleCancel = context.WithCancel(context.Background())
+	h.titlesStop = false
 	h.mu.Unlock()
 }
 

@@ -890,7 +890,17 @@ func New(cfg Config) *Server {
 		if r.Enabled(acphost.Group) {
 			s.ACP = acphost.New(acphost.Deps{Hooks: acpHooks{s}, Threads: s.Threads, DB: s.DB,
 				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals, Secrets: s.acpSecrets,
-				LiveTurn: tr.StreamingTurn})
+				LiveTurn: tr.StreamingTurn,
+				OnSessionTitle: func(ctx context.Context, threadID, title string) {
+					if s.titles != nil {
+						s.openDB()
+						s.titles.ApplyACPSessionTitle(ctx, threadID, title)
+						return
+					}
+					hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+					defer cancel()
+					_ = (acpHooks{s}).ACPHook(hctx, "session-title", map[string]any{"threadId": threadID, "title": title}, nil)
+				}})
 		}
 		tr.ACP = func() turns.ACPHost {
 			if s.ACP == nil {
@@ -2612,6 +2622,11 @@ func (s *Server) goCall(path string) http.HandlerFunc {
 			s.openDB()
 			s.titles.ServeTitleSchedule(w, r)
 		}
+	case path == threadshttp.TitleACPPath && s.titles != nil:
+		return func(w http.ResponseWriter, r *http.Request) {
+			s.openDB()
+			s.titles.ServeTitleACP(w, r)
+		}
 	case path == threadshttp.SnapshotPath && s.snapshots:
 		return threadshttp.ServeSnapshot
 	}
@@ -3349,6 +3364,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if s.titles != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.TitleSchedulePath && s.fromNode(r) {
 		s.openDB()
 		s.titles.ServeTitleSchedule(w, r)
+		return
+	}
+	if s.titles != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.TitleACPPath && s.fromNode(r) {
+		s.openDB()
+		s.titles.ServeTitleACP(w, r)
 		return
 	}
 	if s.slugs != nil && r.Method == http.MethodPost && r.URL.Path == threadshttp.SlugPath && s.fromNode(r) {
