@@ -1024,6 +1024,7 @@ func (a *App) botsDelete(st *botsSettingsState, botID string) {
 			st.selectedBotID = ""
 			st.loadedBotID = ""
 			st.msg = i18n.T("settings.bots.msgDeleted", "Deleted bot")
+			a.fetchThreads()
 			a.botsChanged()
 		})
 	}()

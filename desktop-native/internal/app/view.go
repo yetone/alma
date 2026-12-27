@@ -325,8 +325,9 @@ func (g ghostIcon) build(c *ui.Context, p *theme.Palette, icon *ui.SVG, label st
 
 func (a *App) visibleThreads() []api.Thread {
 	out := make([]api.Thread, 0, len(a.threads))
-	for _, t := range a.threads {
-		if hiddenFromThreadList(t) {
+	for i := range a.threads {
+		t := a.threads[i]
+		if hiddenFromThreadList(t) || a.botGone(&t) {
 			continue
 		}
 		out = append(out, t)

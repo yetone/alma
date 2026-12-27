@@ -77,6 +77,44 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 	s.botThreads = ths
 	reg := bots.NewRegistry(s.DB, userConfigDir(""))
 	reg.Trash = trash.Item
+	// Deleting a bot takes its chats with it: stop their turns first, then
+	// delete the threads in the bot's own transaction (empty ones for good,
+	// ones with messages to Recently Deleted) and run their cleanup after it
+	// commits.
+	reg.SetBeforeDeleteBot(func(ctx context.Context, bot *bots.BotProfile) error {
+		if s.botThreads == nil || bot == nil || s.Threads == nil {
+			return nil
+		}
+		dm := ""
+		if bot.DmThreadID != nil {
+			dm = *bot.DmThreadID
+		}
+		for _, id := range s.botThreads.BotThreadIDs(ctx, bot.ID, dm) {
+			s.Threads.Stop(id)
+		}
+		return nil
+	})
+	reg.SetDeleteBotHook(func(ctx context.Context, tx *sql.Tx, bot *bots.BotProfile) (func(), error) {
+		if s.botThreads == nil || bot == nil {
+			return nil, nil
+		}
+		dm := ""
+		if bot.DmThreadID != nil {
+			dm = *bot.DmThreadID
+		}
+		deleted, err := threadshttp.DeleteBotThreadsTx(ctx, tx, bot.ID, dm)
+		if err != nil {
+			return nil, err
+		}
+		if len(deleted) == 0 {
+			return nil, nil
+		}
+		return func() {
+			for _, d := range deleted {
+				s.botThreads.ThreadDeleted(ctx, d.ID, d.WorkspaceID)
+			}
+		}, nil
+	})
 	orch := bots.NewOrchestrator(reg)
 	host := &serverBotHost{s: s, ths: ths, gen: gen}
 	orch.Attach(host)

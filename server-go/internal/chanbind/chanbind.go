@@ -84,6 +84,18 @@ func Release(ctx context.Context, db *sql.DB, platform, chatID, threadID string)
 		return err
 	}
 	defer tx.Rollback()
+	if err := ReleaseTx(ctx, tx, platform, chatID, threadID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ReleaseTx is Release inside the caller's transaction, so a bot's channel
+// bindings are let go in the same transaction that deletes the bot.
+func ReleaseTx(ctx context.Context, tx *sql.Tx, platform, chatID, threadID string) error {
+	if tx == nil || threadID == "" {
+		return nil
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT external_user_id FROM channel_mappings WHERE platform = ? AND external_chat_id = ? AND thread_id = ? AND is_active = 1`,
 		platform, chatID, threadID)
 	if err != nil {
@@ -122,7 +134,7 @@ func Release(ctx context.Context, db *sql.DB, platform, chatID, threadID string)
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // LockedReply answers a command that would move a bound chat to another

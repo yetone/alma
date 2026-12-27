@@ -54,7 +54,7 @@ func (a *App) bgRunList() []*api.Thread {
 	out := a.sb.bgVis[:0]
 	for i := range a.threads {
 		t := &a.threads[i]
-		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux38Archived(t) || !bgRunTucked(t) {
+		if hiddenFromThreadList(*t) || a.botGone(t) || a.sb.mo.smoked[t.ID] || ux38Archived(t) || !bgRunTucked(t) {
 			continue
 		}
 		out = append(out, t)

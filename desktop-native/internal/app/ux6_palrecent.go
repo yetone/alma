@@ -28,6 +28,9 @@ func (a *App) ux6RecentThreads() []palThreadResult {
 		add(a.navBack[i])
 	}
 	for i := range a.threads {
+		if a.botGone(&a.threads[i]) {
+			continue
+		}
 		add(a.threads[i].ID)
 	}
 	return out

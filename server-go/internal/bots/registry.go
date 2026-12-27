@@ -394,6 +394,32 @@ type Registry struct {
 	state     runtimeState
 	onChanges []func()
 	ensured   bool
+
+	// beforeDeleteBot and deleteBotHook are the work that goes with deleting
+	// a bot beyond its own rows: its chats (threadshttp) and their cleanup.
+	beforeDeleteBot func(ctx context.Context, bot *BotProfile) error
+	deleteBotHook   DeleteBotHook
+}
+
+// DeleteBotHook runs inside DeleteBot's transaction, after the bot's channel
+// bindings are released and before the bot row is removed, so a bot's chats
+// and the bot go together. An error rolls the delete back. The returned
+// after func runs once the transaction has committed.
+type DeleteBotHook func(ctx context.Context, tx *sql.Tx, bot *BotProfile) (after func(), err error)
+
+// SetBeforeDeleteBot installs work that runs before DeleteBot's transaction
+// (for example stopping a turn in the bot's chats). An error stops the delete.
+func (r *Registry) SetBeforeDeleteBot(fn func(ctx context.Context, bot *BotProfile) error) {
+	r.mu.Lock()
+	r.beforeDeleteBot = fn
+	r.mu.Unlock()
+}
+
+// SetDeleteBotHook installs work that runs inside DeleteBot's transaction.
+func (r *Registry) SetDeleteBotHook(h DeleteBotHook) {
+	r.mu.Lock()
+	r.deleteBotHook = h
+	r.mu.Unlock()
 }
 
 // SetUILanguage installs the reader CreateBotFromTemplate uses to localize a
@@ -1139,15 +1165,42 @@ func (r *Registry) DeleteBot(ctx context.Context, idOrSlug string) error {
 	if bot.IsDefault || bot.ID == DefaultBotID {
 		return berr(400, "The default Alma bot cannot be deleted")
 	}
-	// The connection runs without PRAGMA foreign_keys, so the schema's
-	// ON DELETE CASCADE / SET NULL never fire: clear the bot's room seats
-	// and group memberships here, and hand a room it led to its next member
-	// (as RemoveRoomMember does), or rooms keep a ghost member and lead.
-	tx, err := db.BeginTx(ctx, nil)
+	r.mu.Lock()
+	before, hook := r.beforeDeleteBot, r.deleteBotHook
+	r.mu.Unlock()
+	if before != nil {
+		if err := before(ctx, bot); err != nil {
+			return err
+		}
+	}
+	// The transaction runs with foreign_keys on, as Node's connection does,
+	// so the schema's ON DELETE CASCADE / SET NULL fire for the bot's chats
+	// and channel mappings. Clear the bot's room seats and group memberships
+	// here too, and hand a room it led to its next member (as
+	// RemoveRoomMember does), or rooms keep a ghost member and lead.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
+		return err
+	}
+	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`) //nolint:errcheck
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := releaseBotChannels(ctx, tx, bot); err != nil {
+		return err
+	}
+	var after func()
+	if hook != nil {
+		if after, err = hook(ctx, tx, bot); err != nil {
+			return err
+		}
+	}
 	for _, q := range []struct {
 		sql  string
 		args []any
@@ -1167,6 +1220,9 @@ func (r *Registry) DeleteBot(ctx context.Context, idOrSlug string) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return err
+	}
+	if after != nil {
+		after()
 	}
 	if err := r.discardFolder(bot); err != nil {
 		log.Printf("[Bots] the folder of the deleted bot %s stays: %v", bot.ID, err)

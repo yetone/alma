@@ -255,7 +255,7 @@ func (a *App) ux38ProjectThreads(wsID string) []string {
 	held := a.ux38Held()
 	for i := range a.threads {
 		t := &a.threads[i]
-		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
+		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) || a.botGone(t) ||
 			bgRunTucked(t) || !a.ux38CanArchiveBut(t, held) {
 			continue
 		}
@@ -299,7 +299,7 @@ func (a *App) ux38List() []*api.Thread {
 	a.sb.arKey = k
 	out := a.sb.arVis[:0]
 	for i := range a.threads {
-		if t := &a.threads[i]; !hiddenFromThreadList(*t) && ux38Archived(t) {
+		if t := &a.threads[i]; !hiddenFromThreadList(*t) && !a.botGone(t) && ux38Archived(t) {
 			out = append(out, t)
 		}
 	}

@@ -180,75 +180,9 @@ func deleteThreadRows(ctx context.Context, db *sql.DB, id string, permanent bool
 	trashed := false
 	outcome = "transaction failed"
 	err := writeTx(ctx, db, func(tx *sql.Tx) error {
-		var gen sql.NullInt64
-		var ws sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT "is_generating", "workspace_id" FROM "chat_threads" WHERE "id" = ?`, id).Scan(&gen, &ws)
-		if errors.Is(err, sql.ErrNoRows) {
-			outcome = "missing"
-			return errDefer // rolls back, no log line
-		}
-		if err != nil {
-			return err
-		}
-		if gen.Valid && gen.Int64 != 0 {
-			outcome = "generating"
-			return errDefer // rolls back, no log line
-		}
-		if !permanent {
-			rows, err := rawRows(ctx, tx, `SELECT * FROM "chat_threads" WHERE "id" = ?`, id)
-			if err != nil {
-				return err
-			}
-			if len(rows) == 1 {
-				if trashed, err = trashThread(ctx, tx, rows[0]); err != nil {
-					return err
-				}
-			}
-		}
-		// databaseService.deleteThread, in its order.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM "chat_messages" WHERE "thread_id" = ?`, id); err != nil {
-			return err
-		}
-		// Use persistent messages_fts_map (when backfilled) for O(log N) rowid
-		// deletion (~0.05 ms vs ~90 ms full UNINDEXED messages_fts scan).
-		usedFtsMap := false
-		var ftsMapReady string
-		if err := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&ftsMapReady); err == nil && ftsMapReady == "1" {
-			var clFlag string
-			contentless := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'`).Scan(&clFlag) == nil && clFlag == "1"
-			var derr error
-			if contentless {
-				_, derr = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?)`, id)
-			} else {
-				_, derr = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?) AND thread_id = ?`, id, id)
-			}
-			if derr == nil {
-				_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE thread_id = ?`, id)
-				usedFtsMap = true
-			}
-		}
-		if !usedFtsMap {
-			tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE thread_id = ?`, id) //nolint:errcheck // Node logs and goes on
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM reference_links WHERE thread_id = ?`, id); err == nil {
-			tx.ExecContext(ctx, `DELETE FROM reference_snippets WHERE thread_id = ?`, id) //nolint:errcheck // Node's try/catch
-		}
-		tx.ExecContext(ctx, `DELETE FROM turn_contexts WHERE thread_id = ?`, id) //nolint:errcheck // Node's try/catch
-		res, err := tx.ExecContext(ctx, `DELETE FROM "chat_threads" WHERE "id" = ?`, id)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
-			outcome = "missing"
-			return errDefer // rolls back, no log line
-		}
-		// deleteThreadDiffStatsCache.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM "thread_diff_stats_cache" WHERE "id" = ?`, id); err != nil {
-			return err
-		}
-		outcome = "deleted"
-		workspaceID = ws.String
-		return nil
+		var err error
+		outcome, workspaceID, trashed, err = deleteThreadRowsTx(ctx, tx, id, permanent, false)
+		return err
 	})
 	if err != nil && outcome == "deleted" {
 		outcome = "transaction failed" // the commit failed
@@ -257,6 +191,79 @@ func deleteThreadRows(ctx context.Context, db *sql.DB, id string, permanent bool
 		workspaceID = ""
 	}
 	return outcome, workspaceID
+}
+
+// deleteThreadRowsTx is deleteThreadRows inside the caller's transaction
+// (foreign_keys on, as writeTx and DeleteBot's transaction run). force
+// deletes a thread whose is_generating is 1 (a bot being deleted stops its
+// turns first). The caller commits; errDefer means missing or generating
+// and nothing was written.
+func deleteThreadRowsTx(ctx context.Context, tx *sql.Tx, id string, permanent, force bool) (outcome, workspaceID string, trashed bool, err error) {
+	outcome = "transaction failed"
+	var gen sql.NullInt64
+	var ws sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT "is_generating", "workspace_id" FROM "chat_threads" WHERE "id" = ?`, id).Scan(&gen, &ws)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "missing", "", false, errDefer // rolls back, no log line
+	}
+	if err != nil {
+		return "transaction failed", "", false, err
+	}
+	if !force && gen.Valid && gen.Int64 != 0 {
+		return "generating", "", false, errDefer // rolls back, no log line
+	}
+	if !permanent {
+		rows, err := rawRows(ctx, tx, `SELECT * FROM "chat_threads" WHERE "id" = ?`, id)
+		if err != nil {
+			return "transaction failed", "", false, err
+		}
+		if len(rows) == 1 {
+			if trashed, err = trashThread(ctx, tx, rows[0]); err != nil {
+				return "transaction failed", "", false, err
+			}
+		}
+	}
+	// databaseService.deleteThread, in its order.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM "chat_messages" WHERE "thread_id" = ?`, id); err != nil {
+		return "transaction failed", "", false, err
+	}
+	// Use persistent messages_fts_map (when backfilled) for O(log N) rowid
+	// deletion (~0.05 ms vs ~90 ms full UNINDEXED messages_fts scan).
+	usedFtsMap := false
+	var ftsMapReady string
+	if err := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'fts_map_v1'`).Scan(&ftsMapReady); err == nil && ftsMapReady == "1" {
+		var clFlag string
+		contentless := tx.QueryRowContext(ctx, `SELECT value FROM fts_metadata WHERE key = 'messages_fts_contentless'`).Scan(&clFlag) == nil && clFlag == "1"
+		var derr error
+		if contentless {
+			_, derr = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?)`, id)
+		} else {
+			_, derr = tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE rowid IN (SELECT fts_rowid FROM messages_fts_map WHERE thread_id = ?) AND thread_id = ?`, id, id)
+		}
+		if derr == nil {
+			_, _ = tx.ExecContext(ctx, `DELETE FROM messages_fts_map WHERE thread_id = ?`, id)
+			usedFtsMap = true
+		}
+	}
+	if !usedFtsMap {
+		tx.ExecContext(ctx, `DELETE FROM messages_fts WHERE thread_id = ?`, id) //nolint:errcheck // Node logs and goes on
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM reference_links WHERE thread_id = ?`, id); err == nil {
+		tx.ExecContext(ctx, `DELETE FROM reference_snippets WHERE thread_id = ?`, id) //nolint:errcheck // Node's try/catch
+	}
+	tx.ExecContext(ctx, `DELETE FROM turn_contexts WHERE thread_id = ?`, id) //nolint:errcheck // Node's try/catch
+	res, err := tx.ExecContext(ctx, `DELETE FROM "chat_threads" WHERE "id" = ?`, id)
+	if err != nil {
+		return "transaction failed", "", false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return "missing", "", false, errDefer // rolls back, no log line
+	}
+	// deleteThreadDiffStatsCache.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM "thread_diff_stats_cache" WHERE "id" = ?`, id); err != nil {
+		return "transaction failed", "", false, err
+	}
+	return "deleted", ws.String, trashed, nil
 }
 
 // goalMaxUnits is MAX_CONDITION_LENGTH (electron/goal.ts), in UTF-16 units.

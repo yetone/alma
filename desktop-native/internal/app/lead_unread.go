@@ -135,7 +135,13 @@ func (a *App) threadUnread(id string) bool {
 // before the server hid them) is nothing to read, as in hdsAlmaUnread.
 func (a *App) hasAnyUnread() bool {
 	for id, on := range a.unread {
-		if on && (!a.threadsReady || a.threadSets().listed[id]) && !a.suppressLeadChildUnread(id) {
+		if !on || a.suppressLeadChildUnread(id) {
+			continue
+		}
+		if t := a.threadByID(id); t != nil && a.botGone(t) {
+			continue
+		}
+		if !a.threadsReady || a.threadSets().listed[id] {
 			return true
 		}
 	}

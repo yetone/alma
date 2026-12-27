@@ -25,6 +25,7 @@ type botsState struct {
 	channelBindings  []api.BotChannelBinding
 
 	loaded   bool
+	listed   bool // the bot list was read successfully at least once
 	loading  bool
 	dirty    bool
 	loadedAt time.Time
@@ -104,6 +105,7 @@ func (a *App) botsRefresh() {
 				}
 			}
 			if botsErr == nil && botsRes != nil {
+				a.bots.listed = true
 				a.bots.bots = botsInOrder(botsRes.Bots, a.bots.order.saving)
 				if a.bots.order.saving == nil {
 					a.bots.order.arranged = botsRes.Arranged
@@ -283,6 +285,18 @@ func (a *App) botByID(id string) *api.BotProfile {
 		}
 	}
 	return nil
+}
+
+// botGone reports whether t is a bot's chat whose bot no longer exists:
+// metadata.botDm names a bot that the bot list (once read) does not have.
+// Before the list is read nothing is hidden, so a slow or missing /api/bots
+// never hides a real bot's chat.
+func (a *App) botGone(t *api.Thread) bool {
+	if t == nil || !a.bots.listed || len(t.Metadata) == 0 {
+		return false
+	}
+	id := sbThreadMeta(t).BotDm
+	return id != "" && a.botByID(id) == nil
 }
 
 func (a *App) openBotDM(botID string) {

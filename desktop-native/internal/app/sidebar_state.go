@@ -301,7 +301,7 @@ func (a *App) sbVisible() []int {
 	a.sb.pers.ti = -1
 	for i := range a.threads {
 		t := &a.threads[i]
-		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || bgRunTucked(t) || a.ux39Out(t, scope) {
+		if hiddenFromThreadList(*t) || a.botGone(t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || bgRunTucked(t) || a.ux39Out(t, scope) {
 			continue
 		}
 		if t.ID == a.sb.pers.id && t.ID != "" && !k.po {

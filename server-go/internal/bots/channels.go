@@ -239,6 +239,58 @@ func (r *Registry) BindChannel(ctx context.Context, idOrSlug, platform, chatID, 
 	return r.GetBot(ctx, bot.ID)
 }
 
+// releaseBotChannels lets go of every chat bound to a bot whose DM thread
+// is being deleted with it: each mapping onto the DM thread is deactivated
+// and the chat goes back to the thread it had before the binding. Runs in
+// DeleteBot's transaction, before the thread rows are removed.
+func releaseBotChannels(ctx context.Context, tx *sql.Tx, bot *BotProfile) error {
+	if bot == nil || bot.DmThreadID == nil || *bot.DmThreadID == "" {
+		return nil
+	}
+	var one int
+	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'channel_mappings'`).Scan(&one); err != nil {
+		return nil // a profile without channel mappings
+	}
+	dm := *bot.DmThreadID
+	seen := map[string]bool{}
+	release := func(platform, chatID string) error {
+		key := platform + "\x00" + chatID
+		if seen[key] {
+			return nil
+		}
+		seen[key] = true
+		return chanbind.ReleaseTx(ctx, tx, platform, chatID, dm)
+	}
+	for _, b := range channelBindings(bot.ID, bot.ChannelConfig) {
+		if err := release(b.Platform, b.ChatID); err != nil {
+			return err
+		}
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT platform, external_chat_id FROM channel_mappings WHERE thread_id = ? AND is_active = 1`, dm)
+	if err != nil {
+		return err
+	}
+	var pairs [][2]string
+	for rows.Next() {
+		var p, c string
+		if err := rows.Scan(&p, &c); err != nil {
+			rows.Close()
+			return err
+		}
+		pairs = append(pairs, [2]string{p, c})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, pc := range pairs {
+		if err := release(pc[0], pc[1]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // UnbindChannel lets the chat go from the bot. Its mappings onto the bot's
 // thread are released, so the chat goes back to a thread of its own.
 func (r *Registry) UnbindChannel(ctx context.Context, idOrSlug, platform, chatID string) (*BotProfile, bool, error) {
