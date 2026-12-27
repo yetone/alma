@@ -91,6 +91,7 @@ data class TodayRow(
      */
     val detail: String
         get() {
+            if (status == "stopped") return summary.ifEmpty { "Stopped" }
             if (status != "failed") return summary.ifEmpty { kindLabel }
             when (failure) {
                 "quota" -> return "Out of quota"

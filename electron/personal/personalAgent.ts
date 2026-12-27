@@ -27,6 +27,7 @@ import type { ChatMessageReplyTo } from '../database-schema';
 import { routineReplyTo, type ReplyTargetOptions } from './replyTarget';
 import { VALID_REASONING_EFFORTS, normalizeReasoningEffort } from './reasoningEffort';
 import { isQuietRunReply } from '../services/heartbeatReply';
+import { filterPendingApprovals, isLive, selectLiveRuns, type TodayRange } from './today';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -550,12 +551,17 @@ export class PersonalAgent implements PersonalAgentApi {
 
     overview() {
         const s = this.settings();
+        const rawMain = s.threadId || '';
+        const exists = this.memoThreadExists();
+        const approvals = filterPendingApprovals(this.state.runs, this.pendingApprovals(), rawMain, exists);
+        const running = selectLiveRuns(this.state.runs, rawMain, exists, 0, r => r.status === 'running').length;
+        const threadId = rawMain && exists && exists(rawMain) ? rawMain : null;
         return {
-            threadId: this.mainThreadId(),
+            threadId,
             settings: s,
             today: { spentUsd: round(this.spentToday()), budgetUsd: s.dailyBudgetUsd, over: overBudget(this.spentToday(), s.dailyBudgetUsd) },
-            running: this.state.runs.filter(r => r.status === 'running').length,
-            pendingApprovals: this.pendingApprovals().length,
+            running,
+            pendingApprovals: approvals.length,
             /** Mac notification routing: off | ok | needs_access | unsupported | error. */
             notifications: this.notificationInfo,
         };
@@ -571,6 +577,58 @@ export class PersonalAgent implements PersonalAgentApi {
             .filter(r => !kind || r.kind === kind)
             .slice(-Math.max(1, Math.min(limit, MAX_RUNS)))
             .reverse();
+    }
+
+    private memoThreadExists(): ((id: string) => boolean) | undefined {
+        const host = this.host;
+        if (!host) return undefined;
+        const cache = new Map<string, boolean>();
+        return id => {
+            const hit = cache.get(id);
+            if (hit !== undefined) return hit;
+            const ok = host.threadExists(id);
+            cache.set(id, ok);
+            return ok;
+        };
+    }
+
+    /** Runs and pending approvals for HTTP reads, excluding entries whose non-main thread no longer exists. */
+    runsView(limit = 50, kind?: RunKind): { runs: BackgroundRun[]; approvals: Approval[] } {
+        const rawApprovals = this.pendingApprovals();
+        const mainId = this.settings().threadId || '';
+        const exists = this.memoThreadExists();
+        const max = Math.max(1, Math.min(limit, MAX_RUNS));
+        const approvals = filterPendingApprovals(this.state.runs, rawApprovals, mainId, exists);
+        const runs = selectLiveRuns(this.state.runs, mainId, exists, max, r => !kind || r.kind === kind);
+        return { runs, approvals };
+    }
+
+    /** Pending approvals for HTTP reads, excluding entries whose non-main thread no longer exists. */
+    pendingApprovalsView(): Approval[] {
+        const rawApprovals = this.pendingApprovals();
+        const mainId = this.settings().threadId || '';
+        const exists = this.memoThreadExists();
+        return filterPendingApprovals(this.state.runs, rawApprovals, mainId, exists);
+    }
+
+    /** Relevant runs and pending approvals for /api/personal/today, excluding orphaned non-main threads. */
+    todayInputs(rg: TodayRange): { runs: BackgroundRun[]; approvals: Approval[]; mainId: string } {
+        const live = isLive(rg);
+        const rawApprovals = live ? this.pendingApprovals() : [];
+        const mainId = this.settings().threadId || '';
+        const exists = this.memoThreadExists();
+        const approvals = filterPendingApprovals(this.state.runs, rawApprovals, mainId, exists);
+        const liveApprovalRunIds = new Set<string>();
+        for (const a of approvals) if (a.runId) liveApprovalRunIds.add(a.runId);
+        const from = rg.from.getTime();
+        const to = rg.to.getTime();
+        const runs = selectLiveRuns(this.state.runs, mainId, exists, 0, r => {
+            if (r.status === 'running' || r.status === 'waiting' || liveApprovalRunIds.has(r.id)) return true;
+            const at = r.completedAt || r.startedAt;
+            const t = at ? Date.parse(at) : NaN;
+            return Number.isFinite(t) && t >= from && t < to;
+        });
+        return { runs, approvals, mainId };
     }
 
     getRun(id: string): BackgroundRun | null {
@@ -1612,6 +1670,7 @@ export class PersonalAgent implements PersonalAgentApi {
                 this.maybeFollowUp(data).catch(err => console.warn('[Personal] follow-up check failed:', err instanceof Error ? err.message : err));
             } else if (type === 'generation_error') this.onError(data);
             else if (type === 'generation_stopped') this.onStopped(data);
+            else if (type === 'thread_deleted') this.onThreadDeleted(data.threadId);
         } finally {
             if (this.state.queue.length > 0 && data.threadId === this.mainThreadId()) {
                 this.flush();
@@ -1623,7 +1682,66 @@ export class PersonalAgent implements PersonalAgentApi {
     private onStopped(data: ThreadEventData): void {
         const run = this.runForThread(data.threadId);
         if (!run || (run.status !== 'running' && run.status !== 'waiting') || (run.kind === 'routine' && !run.resumed)) return;
+        run.stopped = true;
         this.finishRun(run, 'failed', undefined, 'Stopped', false);
+    }
+
+    /**
+     * Cleans up runs and pending approvals tied to a deleted non-main thread.
+     * Completed runs whose report already reached the main conversation keep
+     * their Today entry with threadId detached.
+     */
+    private onThreadDeleted(threadId: string): void {
+        if (!threadId || threadId === (this.settings().threadId || '')) return;
+        const host = this.host;
+        let changed = false;
+        const expireFor = (predicate: (a: Approval) => boolean) => {
+            for (const a of this.state.approvals) {
+                if (a.status !== 'pending' || !predicate(a)) continue;
+                a.status = 'expired';
+                a.decidedAt = new Date().toISOString();
+                changed = true;
+                if (a.messageId && host) {
+                    host.updateNoticeMeta(a.messageId, {
+                        type: 'approval',
+                        approvalId: a.id,
+                        runId: a.runId,
+                        threadId: a.threadId,
+                        category: a.category,
+                        status: 'expired',
+                        title: this.runTitle(a.runId),
+                        action: a.action,
+                    });
+                }
+            }
+        };
+        const dropped = new Set<string>();
+        const kept: BackgroundRun[] = [];
+        for (const r of this.state.runs) {
+            if (r.threadId !== threadId) {
+                kept.push(r);
+                continue;
+            }
+            expireFor(a => a.runId === r.id);
+            changed = true;
+            if (r.status === 'done' && r.reportMessageId) {
+                delete r.threadId;
+                kept.push(r);
+            } else {
+                dropped.add(r.id);
+            }
+        }
+        // Expire any remaining pending approvals directly referencing the deleted thread
+        // before dropping the run records so notice metadata still carries the run title.
+        expireFor(a => a.threadId === threadId);
+        this.state.runs = kept;
+        if (dropped.size > 0) {
+            this.state.queue = this.state.queue.filter(n => !(typeof n.meta.runId === 'string' && dropped.has(n.meta.runId) && n.meta.status === 'progress'));
+        }
+        if (changed) {
+            this.save();
+            this.changed();
+        }
     }
 
     private onCompleted(data: ThreadEventData): void {

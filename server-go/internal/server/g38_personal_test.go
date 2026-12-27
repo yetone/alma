@@ -198,7 +198,13 @@ func TestG38LocalEvent(t *testing.T) {
 	s.personalLocalEvent([]byte(`{"type":"generation_stopped","data":{"threadId":"bg"}}`))
 	for end := time.Now().Add(3 * time.Second); a.GetRun("r1").Val("status") == "running" && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 	}
-	if st := a.GetRun("r1").Val("status"); st != "failed" {
-		t.Fatalf("status %v", st)
+	if st := a.GetRun("r1").Val("status"); st != "failed" || a.GetRun("r1").Val("stopped") != true {
+		t.Fatalf("status %v stopped %v", st, a.GetRun("r1").Val("stopped"))
+	}
+	s.personalLocalEvent([]byte(`{"type":"thread_deleted","data":{"id":"bg"}}`))
+	for end := time.Now().Add(3 * time.Second); a.GetRun("r1") != nil && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	}
+	if a.GetRun("r1") != nil {
+		t.Fatalf("run survived thread_deleted: %s", a.GetRun("r1"))
 	}
 }

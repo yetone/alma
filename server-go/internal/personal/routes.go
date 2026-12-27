@@ -244,7 +244,7 @@ func (s *Service) runs(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if err != nil {
 		return fail(w, r, err)
 	}
-	runs := a.ListRuns(limit, kind)
+	runs, approvals := a.RunsView(r.Context(), limit, kind)
 	chats := []any{}
 	host := a.host
 	if host == nil && s.Node != nil && s.agent() == nil {
@@ -257,7 +257,7 @@ func (s *Service) runs(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	}
 	o := jsonx.NewObject()
 	o.Set("runs", runs)
-	o.Set("approvals", a.PendingApprovals())
+	o.Set("approvals", approvals)
 	o.Set("herdrChats", chats)
 	httpx.JSON(w, r, 200, o)
 	return nil
@@ -289,7 +289,7 @@ func (s *Service) today(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if !ok {
 		return fail(w, r, perr(400, "date must be YYYY-MM-DD"))
 	}
-	res, mainID := a.TodayRows(rg)
+	res, mainID := a.TodayRowsContext(r.Context(), rg)
 	host := a.host
 	if host == nil && s.Node != nil && s.agent() == nil {
 		host = s.Node // the idle agent (G22), as runs
@@ -346,7 +346,7 @@ func (s *Service) approvals(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 		return fail(w, r, err)
 	}
 	o := jsonx.NewObject()
-	o.Set("approvals", a.PendingApprovals())
+	o.Set("approvals", a.PendingApprovalsView(r.Context()))
 	httpx.JSON(w, r, 200, o)
 	return nil
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildToday, enrichToday, firstLine, gist, parseTodayRange, readFailure, todayMessageOf } from './today';
+import { buildToday, enrichToday, filterOrphanedRuns, firstLine, gist, parseTodayRange, readFailure, todayMessageOf } from './today';
 import type { Approval, BackgroundRun } from './personalAgent';
 
 const now = new Date('2026-11-25T12:00:00.000Z');
@@ -153,5 +153,110 @@ describe('personal today', () => {
         expect(res.items[0]).toMatchObject({ id: 'h', threadId: 'main', files: [{ path: '/x/01.mp4', title: '01.mp4' }] });
         expect(res.items[1]).toMatchObject({ id: 'brief', messageId: 'r1', threadId: 'main' });
         expect(res.items[1].files).toBeUndefined();
+    });
+
+    it('keeps stopped runs out of attention and marks them stopped in quiet', () => {
+        const run = (r: Partial<BackgroundRun>): BackgroundRun => ({ kind: 'dispatch', source: 'dispatch', costUsd: 0, title: r.id!, ...r }) as BackgroundRun;
+        const runs = [
+            run({
+                id: 'stopped-new',
+                status: 'failed',
+                resumed: false,
+                stopped: true,
+                error: 'Stopped',
+                reportStatus: 'skipped',
+                reportSkipReason: 'suppressed',
+                startedAt: '2026-11-25T10:00:00.000Z',
+                completedAt: '2026-11-25T10:01:00.000Z',
+            }),
+            run({
+                id: 'stopped-legacy',
+                status: 'failed',
+                error: 'Stopped',
+                reportStatus: 'skipped',
+                reportSkipReason: 'suppressed',
+                startedAt: '2026-11-25T10:05:00.000Z',
+                completedAt: '2026-11-25T10:06:00.000Z',
+            }),
+            run({
+                id: 'real-fail',
+                status: 'failed',
+                stopped: false,
+                error: 'wrangler: 401',
+                startedAt: '2026-11-25T10:10:00.000Z',
+                completedAt: '2026-11-25T10:11:00.000Z',
+            }),
+            run({
+                id: 'reported-stopped-msg',
+                status: 'failed',
+                error: 'Stopped',
+                reportStatus: 'delivered',
+                startedAt: '2026-11-25T10:15:00.000Z',
+                completedAt: '2026-11-25T10:16:00.000Z',
+            }),
+        ];
+        const rg = parseTodayRange(undefined, 1, 0, now)!;
+        const res = buildToday(runs, [], rg);
+        expect(res.attention.map(r => r.id)).toEqual(['reported-stopped-msg', 'real-fail']);
+        expect(res.attention[1]).toMatchObject({ status: 'failed', failure: 'auth' });
+        expect(res.quiet.map(r => [r.id, r.status, r.failure])).toEqual([
+            ['stopped-legacy', 'stopped', undefined],
+            ['stopped-new', 'stopped', undefined],
+        ]);
+    });
+
+    it('filters orphaned runs and approvals and detaches threadId from reported done runs', () => {
+        const runs = [
+            {
+                id: 'gone-fail',
+                kind: 'dispatch',
+                title: 'G',
+                status: 'failed',
+                threadId: 'd1',
+                source: 'dispatch',
+                startedAt: '2026-11-25T10:00:00.000Z',
+                costUsd: 0,
+            },
+            {
+                id: 'gone-done',
+                kind: 'dispatch',
+                title: 'R',
+                status: 'done',
+                threadId: 'd2',
+                reportMessageId: 'm1',
+                source: 'dispatch',
+                startedAt: '2026-11-25T10:01:00.000Z',
+                costUsd: 0,
+            },
+            {
+                id: 'main-fail',
+                kind: 'routine',
+                title: 'M',
+                status: 'failed',
+                threadId: 'main',
+                source: 'cron',
+                startedAt: '2026-11-25T10:02:00.000Z',
+                costUsd: 0,
+            },
+            {
+                id: 'alive-fail',
+                kind: 'dispatch',
+                title: 'A',
+                status: 'failed',
+                threadId: 'alive',
+                source: 'dispatch',
+                startedAt: '2026-11-25T10:03:00.000Z',
+                costUsd: 0,
+            },
+        ] as BackgroundRun[];
+        const aps = [
+            { id: 'ap1', runId: 'gone-fail', threadId: 'd1', category: 'spend', action: 'pay', status: 'pending', createdAt: '2026-11-25T10:00:00.000Z' },
+            { id: 'ap2', runId: 'alive-fail', threadId: 'alive', category: 'spend', action: 'pay2', status: 'pending', createdAt: '2026-11-25T10:03:00.000Z' },
+        ] as Approval[];
+        const out = filterOrphanedRuns(runs, aps, 'main', id => id === 'alive');
+        expect(out.runs.map(r => r.id)).toEqual(['gone-done', 'main-fail', 'alive-fail']);
+        expect(out.runs[0].threadId).toBeUndefined();
+        expect(runs[1].threadId).toBe('d2');
+        expect(out.approvals.map(a => a.id)).toEqual(['ap2']);
     });
 });

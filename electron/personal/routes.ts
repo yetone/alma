@@ -79,7 +79,8 @@ export function registerPersonalRoutes(
             const limit = Number(req.query.limit) || 50;
             const kind =
                 typeof req.query.kind === 'string' && ['routine', 'dispatch', 'inbound'].includes(req.query.kind) ? (req.query.kind as RunKind) : undefined;
-            const runs = need().listRuns(limit, kind);
+            const a = need();
+            const { runs, approvals } = a.runsView(limit, kind);
             let chats: PersonalHerdrChat[] = [];
             if (!kind) {
                 try {
@@ -88,7 +89,7 @@ export function registerPersonalRoutes(
                     /* herdr down: the runs alone */
                 }
             }
-            res.json({ runs, approvals: need().pendingApprovals(), herdrChats: chats });
+            res.json({ runs, approvals, herdrChats: chats });
         } catch (err) {
             fail(res, err);
         }
@@ -115,7 +116,8 @@ export function registerPersonalRoutes(
             );
             if (!rg) throw new PersonalError(400, 'date must be YYYY-MM-DD');
             const a = need();
-            const result = buildToday(a.listRuns(500), a.pendingApprovals(), rg);
+            const { runs, approvals, mainId: main } = a.todayInputs(rg);
+            const result = buildToday(runs, approvals, rg);
             if (isLive(rg)) {
                 try {
                     result.attention.push(...blockedHerdrRows(herdrChats() as any));
@@ -124,7 +126,6 @@ export function registerPersonalRoutes(
                     /* herdr down */
                 }
             }
-            const main = a.settings().threadId || '';
             if (main && todayMessages) {
                 const hour = 3600_000;
                 const msgs = todayMessages(main, new Date(rg.from.getTime() - hour).toISOString(), new Date(rg.to.getTime() + hour).toISOString());
@@ -152,7 +153,7 @@ export function registerPersonalRoutes(
 
     app.get('/api/personal/approvals', (_req, res) => {
         try {
-            res.json({ approvals: need().pendingApprovals() });
+            res.json({ approvals: need().pendingApprovalsView() });
         } catch (err) {
             fail(res, err);
         }

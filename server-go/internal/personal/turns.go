@@ -1821,9 +1821,12 @@ func (a *Agent) OnNotifications(ctx context.Context, b NotificationBatch) {
 
 // ── thread events ──────────────────────────────────────────────────────
 
-// ThreadEvent is onThreadEvent: fed every generation broadcast.
+// ThreadEvent is onThreadEvent: fed every generation broadcast (and thread_deleted).
 func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object) {
 	threadID := sv(data, "threadId")
+	if threadID == "" && typ == "thread_deleted" {
+		threadID = sv(data, "id")
+	}
 	if a.host == nil || threadID == "" {
 		return
 	}
@@ -1856,7 +1859,70 @@ func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object)
 		if run == nil || (run.Val("status") != "running" && run.Val("status") != "waiting") || (run.Val("kind") == "routine" && !jsonx.Truthy(run.Val("resumed"))) {
 			return
 		}
+		run.Set("stopped", true)
 		a.finishRunLocked(ctx, run, "failed", nil, sp("Stopped"), false)
+	case "thread_deleted":
+		a.onThreadDeletedLocked(ctx, threadID)
+	}
+}
+
+// onThreadDeletedLocked cleans up runs and pending approvals tied to a deleted
+// non-main thread. Completed runs whose report already reached the main
+// conversation keep their Today entry with threadId detached.
+func (a *Agent) onThreadDeletedLocked(ctx context.Context, threadID string) {
+	if threadID == "" || threadID == a.settingsLocked().ThreadID {
+		return
+	}
+	changed := false
+	dropped := map[any]bool{}
+	kept := make([]*jsonx.Object, 0, len(a.st.runs))
+	for _, r := range a.st.runs {
+		if sv(r, "threadId") != threadID {
+			kept = append(kept, r)
+			continue
+		}
+		a.dropApprovalsLocked(ctx, r)
+		changed = true
+		if sv(r, "status") == "done" && sv(r, "reportMessageId") != "" {
+			r.Delete("threadId")
+			kept = append(kept, r)
+			continue
+		}
+		dropped[r.Val("id")] = true
+	}
+	for _, ap := range a.st.approvals {
+		if ap.Val("status") != "pending" || sv(ap, "threadId") != threadID {
+			continue
+		}
+		ap.Set("status", "expired")
+		ap.Set("decidedAt", a.iso())
+		changed = true
+		if msg := sv(ap, "messageId"); msg != "" {
+			title := "A background run"
+			if rid := sv(ap, "runId"); rid != "" {
+				if r := a.getRunLocked(rid); r != nil && sv(r, "title") != "" {
+					title = sv(r, "title")
+				}
+			}
+			a.host.UpdateNoticeMeta(ctx, msg, obj("type", "approval", "approvalId", ap.Val("id"), "runId", ap.Val("runId"), "threadId", ap.Val("threadId"),
+				"category", ap.Val("category"), "status", "expired", "title", title, "action", ap.Val("action")))
+		}
+	}
+	a.st.runs = kept
+	if len(dropped) > 0 {
+		q := make([]*jsonx.Object, 0, len(a.st.queue))
+		for _, n := range a.st.queue {
+			m, _ := jsonx.AsObject(n.Val("meta"))
+			if m != nil && dropped[m.Val("runId")] && m.Val("status") == "progress" {
+				continue
+			}
+			q = append(q, n)
+		}
+		a.st.queue = q
+	}
+	if changed {
+		a.save()
+		a.changedLocked()
 	}
 }
 

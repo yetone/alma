@@ -214,7 +214,19 @@ func (h *NodeHost) ThreadExists(ctx context.Context, id string) bool {
 	if found, _, _, ok := h.threadRow(ctx, id); ok {
 		return found
 	}
-	return h.quick(ctx, "threadExists", "threadId", id) == true
+	if h.Call == nil {
+		return true
+	}
+	v, err := h.op(ctx, "threadExists", false, "threadId", id)
+	if err != nil {
+		return true
+	}
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	// Treat unexpected non-boolean responses as fail-open so transient hiccups
+	// do not hide valid runs during read-time orphan filtering.
+	return true
 }
 
 func (h *NodeHost) ThreadMetadata(ctx context.Context, id string) *jsonx.Object {

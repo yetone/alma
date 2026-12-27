@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // d6FakePersonal is /api/personal with a main conversation and the ones
@@ -510,5 +511,97 @@ func TestD6NewMainReusesUnusedMain(t *testing.T) {
 	frames(tt, 30)
 	if creates() != 2 || a.sb.pers.id != "new2" || a.current != "new2" {
 		t.Fatalf("calls %q main %q current %q, want new2", f.log(), a.sb.pers.id, a.current)
+	}
+}
+
+func TestD6StoppedBackgroundRunDisplay(t *testing.T) {
+	stoppedNew := api.D6BackgroundRun{
+		ID: "s1", Kind: "dispatch", Title: "Stopped new", Status: "failed",
+		Stopped: true, Error: "Stopped", ReportSkipReason: "suppressed",
+		StartedAt: "2026-11-25T10:00:00.000Z",
+	}
+	stoppedLegacy := api.D6BackgroundRun{
+		ID: "s2", Kind: "dispatch", Title: "Stopped legacy", Status: "failed",
+		Error: "Stopped", ReportSkipReason: "suppressed",
+		StartedAt: "2026-11-25T10:01:00.000Z",
+	}
+	realFail := api.D6BackgroundRun{
+		ID: "f1", Kind: "dispatch", Title: "Real fail", Status: "failed",
+		Error: "timeout", StartedAt: "2026-11-25T10:02:00.000Z",
+	}
+	reportedStoppedErr := api.D6BackgroundRun{
+		ID: "f2", Kind: "dispatch", Title: "Reported stopped err", Status: "failed",
+		Error: "Stopped", StartedAt: "2026-11-25T10:03:00.000Z",
+	}
+	if !stoppedNew.IsStopped() || !stoppedLegacy.IsStopped() || realFail.IsStopped() || reportedStoppedErr.IsStopped() {
+		t.Fatalf("IsStopped mismatch: new=%v legacy=%v fail=%v reported=%v",
+			stoppedNew.IsStopped(), stoppedLegacy.IsStopped(), realFail.IsStopped(), reportedStoppedErr.IsStopped())
+	}
+
+	fxWithLang(t, "en")
+	if got := d6FilterRuns([]api.D6BackgroundRun{stoppedNew, realFail}, false, "stopped"); len(got) != 1 || got[0].ID != "s1" {
+		t.Fatalf("filter stopped = %+v", got)
+	}
+	if got := d6FilterRuns([]api.D6BackgroundRun{stoppedNew, realFail}, false, "failed"); len(got) != 1 || got[0].ID != "f1" {
+		t.Fatalf("filter failed = %+v", got)
+	}
+	if got := d6RunBadge(d6DisplayStatus(&stoppedNew)); got.label != "Stopped" || got.bad || got.strong {
+		t.Fatalf("stopped badge = %+v, want muted Stopped badge", got)
+	}
+	if got := d6RunBadge(d6DisplayStatus(&realFail)); got.label != "Failed" || !got.bad {
+		t.Fatalf("failed badge = %+v, want destructive Failed badge", got)
+	}
+
+	runsJSON, _ := json.Marshal(map[string]any{
+		"runs":      []api.D6BackgroundRun{stoppedNew, stoppedLegacy, realFail},
+		"approvals": []api.D6Approval{},
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/personal":
+			w.Write([]byte(`{"threadId":"main","settings":{"threadId":"main","permissions":{},"routing":{}},"today":{"spentUsd":0}}`))
+		case "/api/personal/runs":
+			w.Write(runsJSON)
+		case "/api/personal/past":
+			w.Write([]byte(`{"threads":[]}`))
+		default:
+			w.Write([]byte(`{}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	a, _ := liveApp()
+	a.client = api.NewClient(srv.URL)
+	a.settingsTree = map[string]any{}
+	a.sw.tab, a.settingsTab, a.settingsOpen = "personal", "personal", true
+	var mu sync.Mutex
+	var posted []func()
+	a.post = func(fn func()) { mu.Lock(); posted = append(posted, fn); mu.Unlock() }
+	tt := ui.NewTester(a.SettingsView, 980, 900)
+	for i := 0; i < 40; i++ {
+		mu.Lock()
+		fs := posted
+		posted = nil
+		mu.Unlock()
+		for _, fn := range fs {
+			fn()
+		}
+		tt.Advance(8 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(time.Millisecond)
+	}
+	if got := len(tt.FindAll("Stopped")); got != 2 {
+		t.Fatalf("Stopped text count = %d, want 2 (no duplicate detail line): %q", got, tt.Texts())
+	}
+	if got := len(tt.FindAll("Failed")); got != 1 {
+		t.Fatalf("Failed text count = %d, want 1: %q", got, tt.Texts())
+	}
+
+	prev := i18n.Language()
+	i18n.SetLanguage("zh")
+	defer i18n.SetLanguage(prev)
+	if got := d6StatusLabel("stopped"); got != "已停止" {
+		t.Fatalf("zh stopped label = %q, want 已停止", got)
 	}
 }

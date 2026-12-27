@@ -88,6 +88,7 @@ struct BackgroundRun: Identifiable, Equatable, Sendable {
     var kind: String
     var title: String
     var status: Status
+    var stopped = false
     var threadId: String?
     var startedAt: Date?
     var summary: String?
@@ -102,10 +103,11 @@ struct BackgroundRun: Identifiable, Equatable, Sendable {
         kind = j["kind"]?.string ?? "routine"
         title = j["title"]?.string ?? String(localized: "Background run")
         status = Status(rawValue: j["status"]?.string ?? "") ?? .done
+        error = j["error"]?.string
+        stopped = j["stopped"]?.bool == true || (status == .failed && error == "Stopped" && j["reportSkipReason"]?.string == "suppressed")
         threadId = j["threadId"]?.string
         startedAt = j["startedAt"]?.string.flatMap(PersonalDates.parse)
         summary = j["summary"]?.string
-        error = j["error"]?.string
         costUsd = j["costUsd"]?.double ?? 0
         progress = j["milestone"]?.string ?? j["lastStep"]?.string
     }
@@ -119,6 +121,7 @@ struct BackgroundRun: Identifiable, Equatable, Sendable {
     }
 
     var statusLabel: String {
+        if stopped { return String(localized: "Stopped") }
         switch status {
         case .running: String(localized: "Running")
         case .waiting: String(localized: "Waiting for you")
