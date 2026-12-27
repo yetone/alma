@@ -2800,6 +2800,59 @@ describe('HerdrCoreSource', () => {
         await expect(source.call('tab.close', { tab_id: 'hc:tbnope' }, 5_000)).rejects.toThrow(/no tab hc:tbnope/);
     });
 
+    it('renames remote tabs that only their terminals name, and keeps local renaming', async () => {
+        core.machines.push({ name: 'labpc', target: 'user@labpc' });
+        core.terminals.set('t1', term('t1', { labels: { 'herdr.space': 'local' } }));
+        core.terminals.set('labpc/t1', term('labpc/t1', { cwd: '/home/u/app', labels: { 'herdr.space': 'remote' } }));
+        core.terminals.set('labpc/t2', term('labpc/t2', { cwd: '/home/u/app', labels: { 'herdr.space': 'remote' } }));
+        core.terminals.set('labpc/t3', term('labpc/t3', { labels: { 'herdr.space': 'only-terminals', 'herdr.tab': 'shared' } }));
+        core.terminals.set('labpc/t4', term('labpc/t4', { labels: { 'herdr.space': 'only-terminals', 'herdr.tab': 'shared' } }));
+        core.doc = {
+            value: {
+                spaces: [
+                    { id: 'local', folder: '/work/local', name: 'Local', tabs: [{ id: 'tb-local', name: '', root: { content: { terminal: 't1' } } }] },
+                    { id: 'remote', folder: '/home/u/app', name: 'Remote', tabs: [] },
+                ],
+            },
+            version: 1,
+        };
+        const tabs = async () => Object.fromEntries(((await source.snapshot()).tabs as { tab_id: string; label: string }[]).map(t => [t.tab_id, t.label]));
+
+        await source.call('tab.rename', { tab_id: 'hc:tb-local', label: 'Local name' }, 5_000);
+        await source.call('tab.rename', { tab_id: 'hc:new-labpc/t1', label: '远程标签' }, 5_000);
+        await source.call('tab.rename', { tab_id: 'hc:shared', label: 'Shared name' }, 5_000);
+        expect(await tabs()).toEqual({
+            'hc:tb-local': 'Local name',
+            'hc:new-labpc/t1': '远程标签',
+            'hc:new-labpc/t2': '',
+            'hc:shared': 'Shared name',
+        });
+        expect(core.terminals.get('labpc/t1')?.labels?.['herdr.space']).toBe('remote');
+        expect(core.doc.value?.spaces?.map(s => s.id)).toEqual(['local', 'remote']);
+
+        // Closing the first pane of a shared tab keeps the name on the rest.
+        core.terminals.get('labpc/t3')!.state = 'exited';
+        expect((await tabs())['hc:shared']).toBe('Shared name');
+
+        const original = source.client.call.bind(source.client);
+        const spy = vi.spyOn(source.client, 'call').mockImplementation(((method: string, params: Record<string, unknown>, timeout: number) => {
+            if (method === 'terminal.label' && (params.labels as Record<string, string> | undefined)?.['alma.tab_name'] !== undefined) {
+                return Promise.reject(new Error('remote machine is offline'));
+            }
+            return original(method, params, timeout);
+        }) as typeof source.client.call);
+        try {
+            await expect(source.call('tab.rename', { tab_id: 'hc:new-labpc/t1', label: 'Not saved' }, 5_000)).rejects.toThrow('remote machine is offline');
+        } finally {
+            spy.mockRestore();
+        }
+        expect((await tabs())['hc:new-labpc/t1']).toBe('远程标签');
+
+        await source.call('tab.rename', { tab_id: 'hc:new-labpc/t1', label: '' }, 5_000);
+        expect((await tabs())['hc:new-labpc/t1']).toBe('');
+        await expect(source.call('tab.rename', { tab_id: 'hc:missing', label: 'x' }, 5_000)).rejects.toMatchObject({ code: 'tab_not_found' });
+    });
+
     it('opens workspaces and tabs in the window doc, and edits it', async () => {
         const ws = (await source.call('workspace.create', { label: 'Docs', cwd: '/work/docs' }, 5_000)) as {
             workspace: { workspace_id: string };

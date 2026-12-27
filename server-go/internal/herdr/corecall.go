@@ -946,8 +946,28 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		return obj("workspace", obj("workspace_id", coreID(id)), "root_pane", obj("pane_id", coreID(address))), nil
 
 	case "tab.rename":
-		if _, _, err := s.findTab(paramStr(p, "tab_id")); err != nil {
+		space, tab, err := s.findTab(paramStr(p, "tab_id"))
+		if err != nil {
 			return nil, err
+		}
+		inLayout := false
+		spaceTabs, _ := val(space, "tabs").([]any)
+		for _, v := range spaceTabs {
+			if objOf(v) == tab {
+				inLayout = true
+				break
+			}
+		}
+		if !inLayout {
+			// Remote machines keep their own layout: their tabs are only
+			// named by their terminals here. Keep the name on those
+			// terminals without moving the tab into this computer's window.
+			for _, address := range terminalsIn(val(tab, "root"), nil) {
+				if _, err := s.client.Call("terminal.label", obj("terminal", address, "labels", obj(TabNameLabel, paramStr(p, "label"))), 5*time.Second); err != nil {
+					return nil, err
+				}
+			}
+			return okResult(), nil
 		}
 		want := fromCoreID(jsString(p, "tab_id"))
 		return s.editLayout(func(spaces []any) ([]any, any) {

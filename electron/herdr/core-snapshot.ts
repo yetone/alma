@@ -60,6 +60,8 @@ export interface AgentSession {
 /** The labels Herdr.app puts on the terminals it shows. */
 export const SPACE_LABEL = 'herdr.space';
 export const TAB_LABEL = 'herdr.tab';
+/** The name given in Alma to a tab only its terminals name (another machine's, say). */
+export const TAB_NAME_LABEL = 'alma.tab_name';
 
 /** Agents by the names the old herdr gives them. */
 const AGENTS = new Set([
@@ -439,9 +441,14 @@ export function coreSnapshot(
             if (t.labels?.[SPACE_LABEL] !== space.id || spaceTabs.some(tab => tab.addresses.includes(t.address))) continue;
             const tabId = t.labels?.[TAB_LABEL];
             const tab = tabId ? spaceTabs.find(x => x.id === tabId) : undefined;
-            if (tab) tab.addresses.push(t.address);
+            if (tab) {
+                tab.addresses.push(t.address);
+                if (!tab.name && t.labels?.[TAB_NAME_LABEL] && !space.tabs?.some(x => x.id === tab.id)) {
+                    tab.name = t.labels[TAB_NAME_LABEL];
+                }
+            }
             // Without herdr.tab, Herdr.app gives the terminal a tab of its own.
-            else spaceTabs.push({ id: tabId ?? `new-${t.address}`, name: null, addresses: [t.address] });
+            else spaceTabs.push({ id: tabId ?? `new-${t.address}`, name: t.labels?.[TAB_NAME_LABEL] || null, addresses: [t.address] });
         }
 
         const wsStatuses: string[] = [];
