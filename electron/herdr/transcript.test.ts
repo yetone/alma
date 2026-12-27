@@ -788,11 +788,12 @@ describe('findCodexTranscript (Discord: wyang1991)', () => {
     });
 
     it('takes the file written last, not the one whose name sorts last', () => {
+        const latest = `2026/10/27/rollout-2026-10-27T20-18-05-${ID}.jsonl`;
         const h = home([
-            [`2026/11/01/rollout-2026-11-01T10-00-00-${ID}_${NEW}.jsonl`, Date.parse('2026-11-06T10:00:00Z')],
-            [`2026/10/27/rollout-2026-10-27T20-18-05-${ID}.jsonl`, Date.parse('2026-10-27T20:30:00Z')],
+            [latest, Date.parse('2026-11-06T10:00:00Z')],
+            [`2026/11/01/rollout-2026-11-01T10-00-00-${ID}_${NEW}.jsonl`, Date.parse('2026-11-01T10:30:00Z')],
         ]);
-        expect(findCodexTranscript(ID, h)).toMatch(/2026\/11\/01\//);
+        expect(findCodexTranscript(ID, h)).toBe(path.join(h, '.codex', 'sessions', latest));
     });
 
     it('still finds a plain rollout and nothing for an unknown id', () => {
