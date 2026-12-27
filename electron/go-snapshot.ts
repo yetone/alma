@@ -8,8 +8,20 @@
  * failed: the caller logs it as its own failure) or {fallback: reason}
  * (nothing was done; the caller snapshots itself). No answer in time counts
  * as a failure too.
+ *
+ * The HTTP path (go_call frames off) is bounded too: a Go handler wedged on
+ * the folder must not hold the turn forever (#585 follow-up to 8e7f287f0).
  */
 import { goBridgeFetch } from './go-call-frame';
+
+export const GO_SNAPSHOT_TIMEOUT_MS = 120_000;
+
+export class GoSnapshotTimeoutError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'GoSnapshotTimeoutError';
+    }
+}
 
 let goServer: { base: string; secret: string } | null = null;
 
@@ -17,8 +29,8 @@ export function useGoSnapshot(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
 }
 
-/** The snapshot Go made; undefined when the caller snapshots itself. Throws Go's failure. */
-export async function createSnapshotInGo(workspacePath: string, message: string): Promise<{ id: string } | undefined> {
+/** The snapshot Go made; undefined when the caller snapshots itself. Throws Go's failure or a timeout. */
+export async function createSnapshotInGo(workspacePath: string, message: string, timeoutMs = GO_SNAPSHOT_TIMEOUT_MS): Promise<{ id: string } | undefined> {
     const server = goServer;
     if (!server) return undefined;
     let out: { snapshot?: { id?: unknown }; error?: unknown; fallback?: unknown };
@@ -29,6 +41,7 @@ export async function createSnapshotInGo(workspacePath: string, message: string)
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-Alma-Go-Secret': server.secret },
                 body,
+                signal: AbortSignal.timeout(timeoutMs),
             })
         );
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -37,6 +50,10 @@ export async function createSnapshotInGo(workspacePath: string, message: string)
         // Go took the call and is still reading the folder: a second walk here
         // would wait on the same files, without a limit (postmortem 691, #585).
         if (String(error).includes('no answer from Go')) throw error;
+        if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+            console.warn('[GoSnapshot] Go snapshot timed out; skipping Node fallback:', error);
+            throw new GoSnapshotTimeoutError(error.message);
+        }
         console.warn('[GoSnapshot] bridge failed, snapshotting here:', error);
         return undefined;
     }

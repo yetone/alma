@@ -371,7 +371,7 @@ import * as remoteHostService from './remote/remoteHostService';
 import { browseLocalDirectory, createLocalDirectory, LocalBrowseError, THIS_PC } from './localDirectoryBrowse';
 import { BAD_SSH_TARGET, isSshFlag, listSshConfigHosts } from './remote/sshConfig';
 import { getRemoteDaemon, disposeRemoteDaemon } from './remote/daemonManager';
-import { getSnapshotService, setSnapshotIgnoreModeReader, snapshotIgnoreModeFromSettingsJson } from './snapshotService';
+import { getSnapshotService, NODE_SNAPSHOT_TIMEOUT_MS, setSnapshotIgnoreModeReader, snapshotIgnoreModeFromSettingsJson } from './snapshotService';
 import { resolveAcpSpawn } from './acp-utils';
 import {
     syncAcpSessionModel,
@@ -28988,7 +28988,9 @@ ${memoryList}`;
                     const snapshotMessage = `before response to user message: ${capturedSavedUserMessageId}`;
                     const snapshot =
                         (await createSnapshotInGo(capturedWorkspacePath, snapshotMessage)) ??
-                        (await getSnapshotService(capturedWorkspacePath).createSnapshot(snapshotMessage));
+                        (await getSnapshotService(capturedWorkspacePath).createSnapshot(snapshotMessage, {
+                            timeoutMs: NODE_SNAPSHOT_TIMEOUT_MS,
+                        }));
                     console.log(`[Snapshot] Created pre-generation snapshot ${snapshot.id} for user message ${capturedSavedUserMessageId}`);
 
                     // Update the user message with the snapshot ID

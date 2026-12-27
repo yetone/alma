@@ -14,6 +14,9 @@ package threadshttp
 // SnapshotEnv, and Node snapshots itself.
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -35,6 +38,16 @@ const (
 	// SnapshotEnv tells the Node child Go makes snapshots.
 	SnapshotEnv = "ALMA_GO_SNAPSHOT_URL"
 )
+
+// snapshotTimeout bounds one turn-begin snapshot. It stays under goCallTimeout
+// (110 s) and Node's go_call wait (120 s), so Node gets Go's answer instead of
+// timing out the bridge call.
+var snapshotTimeout = 100 * time.Second
+
+// snapshotCreate is snapshots.Get(root).CreateContext, a seam for tests.
+var snapshotCreate = func(ctx context.Context, root, message string) (*snapshots.Snapshot, error) {
+	return snapshots.Get(root).CreateContext(ctx, message)
+}
 
 // SnapshotEnabled: turn begin S2 is on.
 func SnapshotEnabled() bool {
@@ -66,9 +79,14 @@ func ServeSnapshot(w http.ResponseWriter, r *http.Request) {
 	err = fsanswer.Check(root, 5*time.Second)
 	var snap *snapshots.Snapshot
 	if err == nil {
-		snap, err = snapshots.Get(root).Create(message)
+		ctx, cancel := context.WithTimeout(r.Context(), snapshotTimeout)
+		defer cancel()
+		snap, err = snapshotCreate(ctx, root, message)
 	}
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = fmt.Errorf("snapshot timed out after %s", snapshotTimeout)
+		}
 		o.Set("error", err.Error())
 		log.Printf("[Snapshot] create failed in Go: %v", err)
 		httpx.JSON(w, r, 200, o)

@@ -214,6 +214,26 @@ export class SnapshotTooLargeError extends Error {
     }
 }
 
+export class SnapshotTimeoutError extends Error {
+    constructor(workspaceRoot: string, timeoutMs: number) {
+        super(`Snapshot of ${workspaceRoot} timed out after ${timeoutMs}ms`);
+        this.name = 'SnapshotTimeoutError';
+    }
+}
+
+// Node's local snapshot fallback when Go is unavailable or handed it back.
+// A workspace on a blocked path (macOS TCC) can wedge a libuv worker forever;
+// the turn waits for this promise before streaming, so it must not hang.
+export const NODE_SNAPSHOT_TIMEOUT_MS = 60_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () => Error): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(onTimeout()), timeoutMs);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 // ============================================================================
 // Snapshot Service
 // ============================================================================
@@ -411,15 +431,21 @@ export class SnapshotService {
     /**
      * Create a snapshot of the current workspace state
      */
-    async createSnapshot(message: string): Promise<Snapshot> {
-        if (this.inFlight) return this.inFlight;
+    async createSnapshot(message: string, options?: { timeoutMs?: number }): Promise<Snapshot> {
+        const run = this.inFlight ?? this.startSnapshot(message);
+        const timeoutMs = options?.timeoutMs;
+        if (timeoutMs === undefined) return run;
+        return withTimeout(run, timeoutMs, () => new SnapshotTimeoutError(this.workspaceRoot, timeoutMs));
+    }
+
+    private startSnapshot(message: string): Promise<Snapshot> {
         const run = this.createSnapshotOnce(message);
         this.inFlight = run;
-        try {
-            return await run;
-        } finally {
-            this.inFlight = null;
-        }
+        const clear = () => {
+            if (this.inFlight === run) this.inFlight = null;
+        };
+        run.then(clear, clear);
+        return run;
     }
 
     private async createSnapshotOnce(message: string): Promise<Snapshot> {

@@ -145,13 +145,23 @@ func Get(root string) *Service {
 // Create is createSnapshot: a call while another runs shares its result
 // (the first caller's message included), as Node's inFlight does.
 func (s *Service) Create(message string) (*Snapshot, error) {
+	return s.CreateContext(context.Background(), message)
+}
+
+// CreateContext is Create bounded by ctx: a caller that gives up stops
+// waiting, while the scan itself (blocking filesystem I/O) runs on for the
+// first caller.
+func (s *Service) CreateContext(ctx context.Context, message string) (*Snapshot, error) {
 	c, owner := s.begin()
 	if owner {
-		s.run(c, message)
-	} else {
-		<-c.done
+		go s.run(c, message)
 	}
-	return c.snap, c.err
+	select {
+	case <-c.done:
+		return c.snap, c.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Start is Create in the background: the scan is in flight when Start

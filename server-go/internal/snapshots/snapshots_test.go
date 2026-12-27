@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -301,5 +302,18 @@ func TestStartAndAwait(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("done never called")
+	}
+}
+
+func TestCreateContextCanceled(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "a.txt", "hello")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Get(root).CreateContext(ctx, "canceled"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if err := Await(context.Background(), root); err != nil {
+		t.Fatal(err)
 	}
 }
