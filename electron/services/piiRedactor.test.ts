@@ -26,3 +26,38 @@ describe('redactPII custom rules', () => {
         expect(redacted).toBe('key [REDACTED:API_KEY] tel [REDACTED:CUSTOM]');
     });
 });
+
+describe('redactPII built-in credential patterns', () => {
+    it('redacts modern hyphenated sk- keys, GitHub fine-grained/OAuth tokens, and Slack tokens', () => {
+        const samples = [
+            'openai sk-proj-AbCdEf0123456789_xyz-9876543210',
+            'anthropic sk-ant-api03-AbCdEf0123456789_xyz-9876543210',
+            'openrouter sk-or-v1-0123456789abcdef0123456789abcdef',
+            'gh fine-grained github_pat_11ABCDEFG0_abcdefghijklmnopqrstuvwxyz1234',
+            'gh oauth gho_1234567890abcdefABCD1234',
+            'slack user xoxp-1234567890-abcdef',
+        ];
+        for (const s of samples) {
+            const { redacted, hits } = redactPII(s);
+            expect(redacted, s).toContain('[REDACTED:API_KEY]');
+            expect(hits.API_KEY, s).toBe(1);
+        }
+    });
+
+    it('redacts Bearer JWTs as BEARER_TOKEN and standalone JWTs as JWT', () => {
+        const bearerJwt = redactPII('auth: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.signature');
+        expect(bearerJwt.redacted).toBe('auth: [REDACTED:BEARER_TOKEN]');
+        expect(bearerJwt.hits.BEARER_TOKEN).toBe(1);
+
+        const jwt = redactPII('jwt: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123456');
+        expect(jwt.redacted).toBe('jwt: [REDACTED:JWT]');
+        expect(jwt.hits.JWT).toBe(1);
+    });
+
+    it('leaves ordinary non-secret text untouched', () => {
+        const text = 'short sk-test-123 and normal log output';
+        const { redacted, hits } = redactPII(text);
+        expect(redacted).toBe(text);
+        expect(hits).toEqual({});
+    });
+});

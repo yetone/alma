@@ -81,13 +81,14 @@ func patterns() []piiPattern {
 		piiPatterns = []piiPattern{
 			// [\s\S]*? : any character, lazily
 			{"PRIVATE_KEY", regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----(?s:.)*?-----END [A-Z ]*PRIVATE KEY-----`), nil},
-			p("API_KEY", `sk-[A-Za-z0-9]{20,}`, nil),
-			p("API_KEY", `ghp_[A-Za-z0-9]{20,}`, nil),
-			p("API_KEY", `xoxb-[A-Za-z0-9-]+`, nil),
+			p("API_KEY", `sk-[A-Za-z0-9_-]{20,}`, nil),
+			p("API_KEY", `github_pat_[A-Za-z0-9_]{20,}`, nil),
+			p("API_KEY", `gh[pousr]_[A-Za-z0-9]{20,}`, nil),
+			p("API_KEY", `xox[baprs]-[A-Za-z0-9-]+`, nil),
 			p("API_KEY", `AIza[0-9A-Za-z_-]{35}`, nil),
 			p("API_KEY", `AKIA[0-9A-Z]{16}`, nil),
-			p("JWT", `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`, nil),
 			p("BEARER_TOKEN", `Bearer\s+[A-Za-z0-9._~+/=-]{20,}`, nil),
+			p("JWT", `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`, nil),
 			p("CREDIT_CARD", `\b(?:\d[ -]*?){13,19}\b`, func(m string) bool {
 				var d []byte
 				for i := 0; i < len(m); i++ {
