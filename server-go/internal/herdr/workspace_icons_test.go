@@ -56,6 +56,19 @@ func TestWorkspaceIconsRoute(t *testing.T) {
 	if _, ok := icons.FilesOn("").(projecticon.Local); !ok || icons.FilesOn("box") != nil {
 		t.Fatal("filesOn")
 	}
+	// "all" is the desktop's All card: no workspace, kept and served the same, after a restart too.
+	const dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+	routetest.Obj(t, reg, "PUT", "/api/herdr/workspace-icons", `{"workspace":"all","image":"`+dot+`"}`, 200)
+	if u, _ := (&Service{DataDir: dir}).customIconsAll().Val("all").(string); !strings.HasPrefix(u, "data:image/png;base64,") {
+		t.Fatalf("all's icon after a restart: %q", u)
+	}
+	if got := routetest.Obj(t, reg, "GET", "/api/herdr/workspace-icons", "", 200).Val("custom").([]any); len(got) != 1 || got[0] != "all" {
+		t.Fatalf("custom: %v", got)
+	}
+	routetest.Obj(t, reg, "PUT", "/api/herdr/workspace-icons", `{"workspace":"all","image":null}`, 200)
+	if got := s.customIconsAll().Keys(); len(got) != 0 {
+		t.Fatalf("after the reset: %v", got)
+	}
 	// Configured workspace folder wins over a pane's transient child cwd (Discord: humorce).
 	snapAnchored := jobj(t, `{"workspaces":[{"workspace_id":"hc:sp1","label":"project","folder":"/code/project"}],
 		"tabs":[{"tab_id":"hc:tb1","workspace_id":"hc:sp1"}],

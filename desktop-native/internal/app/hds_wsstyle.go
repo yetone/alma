@@ -404,13 +404,20 @@ func hdsWsID(ws *herdr.Workspace) string {
 	return ws.ID
 }
 
-// hdsWsMenu opens a space's context menu, as its chip's.
+// hdsWsMenu opens a space's context menu, as its chip's. All's (nil) has
+// only its icon, so it opens where that can be changed.
 func (a *App) hdsWsMenu(sel hdsSel, b ui.Element, ws *herdr.Workspace) {
-	if ws == nil || !b.RightClicked() {
+	if !b.RightClicked() {
 		return
 	}
 	bb := b.Bounds()
 	x, y, _ := b.PointerPosition()
+	if ws == nil {
+		if offer, _ := a.hdsWsIconMenu(sel, nil); offer {
+			a.hdsOpenCtx(&hdsCtxMenu{all: true, x: bb.X + x, y: bb.Y + y})
+		}
+		return
+	}
 	w := *ws
 	muted := sel.State.Muted != nil && sel.State.Muted[ws.ID]
 	pinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws)

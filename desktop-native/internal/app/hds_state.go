@@ -35,6 +35,7 @@ type hdsPending struct {
 type hdsCtxMenu struct {
 	tab       *herdr.Tab
 	ws        *herdr.Workspace
+	all       bool // All's card: its icon only
 	group     *herdr.ThreadGroup
 	groupTabs []string
 	groupWS   *herdr.Workspace

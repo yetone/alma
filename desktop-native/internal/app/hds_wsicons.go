@@ -6,7 +6,8 @@ package app
 // and the Cards look shows it in place of the name's first letter. iOS and
 // Android show the same. A card's menu sets an icon of one's own (Change
 // icon…), kept by the host's Alma (custom-icons.ts) for every client, and
-// Reset icon goes back to the one found.
+// Reset icon goes back to the one found. All's card takes one too, kept
+// under hdsAllIconID beside the workspaces'.
 
 import (
 	"context"
@@ -23,6 +24,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // hdsIconHost is what is known of one computer's workspace logos.
@@ -34,6 +37,18 @@ type hdsIconHost struct {
 	folders string            // the pane folders last asked about
 	busy    bool
 	off     bool // the host's Alma doesn't have the route
+}
+
+// hdsAllIconID is what All's icon is kept under: All is no workspace, and
+// herdr's own ids (w2, hc:sp…) are never this.
+const hdsAllIconID = "all"
+
+// hdsWsIconID is what a card's icon is kept under; nil is All.
+func hdsWsIconID(ws *herdr.Workspace) string {
+	if ws == nil {
+		return hdsAllIconID
+	}
+	return ws.ID
 }
 
 // hdsIconEvery: a logo rarely changes; a new folder is asked about at once.
@@ -115,17 +130,21 @@ func (a *App) hdsPollWsIcons(sel hdsSel) {
 }
 
 // hdsWsIcon is a space's logo, nil for none: its own workspace's, else one
-// folded into it (same name, another id).
+// folded into it (same name, another id). "" is All, which has only the
+// one chosen for it.
 func (a *App) hdsWsIcon(sel hdsSel, id string) ui.ImageSource {
-	if sel.Host == nil || id == "" {
+	if sel.Host == nil {
 		return nil
+	}
+	if id == "" {
+		id = hdsAllIconID
 	}
 	h := a.hds.wsIcons[sel.Host.ID]
 	if h == nil || len(h.byWs) == 0 {
 		return nil
 	}
 	u := h.byWs[id]
-	if u == "" {
+	if u == "" && id != hdsAllIconID {
 		for _, pn := range sel.State.Snapshot.Panes {
 			if w := sel.State.Snapshot.SpaceOf(pn.WorkspaceID); w != nil && w.ID == id && h.byWs[pn.WorkspaceID] != "" {
 				u = h.byWs[pn.WorkspaceID]
@@ -144,22 +163,40 @@ func (a *App) hdsWsIcon(sel hdsSel, id string) ui.ImageSource {
 // can draw (project-icon.ts squareIcon).
 var hdsWsIconExts = []string{"png", "jpg", "jpeg", "webp", "svg", "ico"}
 
-// hdsWsIconMenu says whether a workspace's menu offers its icon (the cards
+// hdsWsIconMenu says whether a workspace's menu (All's for nil) offers its icon (the cards
 // show one; the host's Alma keeps them), and whether it has one of its own.
 func (a *App) hdsWsIconMenu(sel hdsSel, ws *herdr.Workspace) (offer, custom bool) {
-	if ws == nil || sel.Host == nil || sel.Store == nil || a.hds.wsStyle != hdsWsCards {
+	if sel.Host == nil || sel.Store == nil || a.hds.wsStyle != hdsWsCards {
 		return false, false
 	}
 	h := a.hds.wsIcons[sel.Host.ID]
 	if h == nil || h.off || !h.canSet {
 		return false, false
 	}
-	return true, h.custom[ws.ID]
+	return true, h.custom[hdsWsIconID(ws)]
+}
+
+// hdsWsIconMenuItems are Change icon… and, over a chosen one, Reset icon in
+// a workspace's menu, or All's for nil.
+func (a *App) hdsWsIconMenuItems(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, open bool) {
+	offer, custom := a.hdsWsIconMenu(sel, ws)
+	if !offer {
+		return
+	}
+	id := hdsWsIconID(ws)
+	if sbMenuItem(c, p, "ws-icon", luImage, p.Foreground, i18n.T("herdr.menu.changeIcon", "Change icon…"), p.Foreground, nil).Clicked() && open {
+		a.hds.ctxMenu = nil
+		a.hdsPickWsIcon(sel, id)
+	}
+	if custom && sbMenuItem(c, p, "ws-icon-reset", luRotateCcw, p.Foreground, i18n.T("herdr.menu.resetIcon", "Reset icon"), p.Foreground, nil).Clicked() && open {
+		a.hds.ctxMenu = nil
+		a.hdsResetWsIcon(sel, id)
+	}
 }
 
 // hdsPickWsIcon is Change icon…: a picture from disk, sent to the host's
 // Alma, which draws it into the card's square and keeps it.
-func (a *App) hdsPickWsIcon(sel hdsSel, ws herdr.Workspace) {
+func (a *App) hdsPickWsIcon(sel hdsSel, id string) {
 	if sel.Host == nil || sel.Store == nil {
 		return
 	}
@@ -180,17 +217,18 @@ func (a *App) hdsPickWsIcon(sel hdsSel, ws herdr.Workspace) {
 		if mt == "" {
 			mt = "application/octet-stream"
 		}
-		a.hdsPutWsIcon(be, hostID, ws.ID, "data:"+mt+";base64,"+base64.StdEncoding.EncodeToString(b))
+		a.hdsPutWsIcon(be, hostID, id, "data:"+mt+";base64,"+base64.StdEncoding.EncodeToString(b))
 	}()
 }
 
-// hdsResetWsIcon is Reset icon: the logo found in the folder again.
-func (a *App) hdsResetWsIcon(sel hdsSel, ws herdr.Workspace) {
+// hdsResetWsIcon is Reset icon: the logo found in the folder again, or
+// All's layers.
+func (a *App) hdsResetWsIcon(sel hdsSel, id string) {
 	if sel.Host == nil || sel.Store == nil {
 		return
 	}
 	be, hostID := sel.Store.Backend, sel.Host.ID
-	go a.hdsPutWsIcon(be, hostID, ws.ID, "")
+	go a.hdsPutWsIcon(be, hostID, id, "")
 }
 
 // hdsPutWsIcon sends a workspace's icon ("" for none) and shows the answer

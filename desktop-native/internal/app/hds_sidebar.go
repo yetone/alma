@@ -2466,6 +2466,10 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				a.hdsGroupCtxMenuItems(c, p, sel, m, open)
 				return
 			}
+			if m.all {
+				a.hdsWsIconMenuItems(c, p, sel, nil, open) // hds_wsicons.go
+				return
+			}
 			renameL, closeL := i18n.T("herdr.menu.renameTab", "Rename tab…"), i18n.T("herdr.menu.closeTab", "Close tab…")
 			muteL := i18n.T("herdr.menu.muteTab", "Mute notifications")
 			if m.muted {
@@ -2608,16 +2612,7 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					s.ctxMenu = nil
 					a.hdsOpenWorktree(*m.ws)
 				}
-				if offer, custom := a.hdsWsIconMenu(sel, m.ws); offer { // hds_wsicons.go
-					if sbMenuItem(c, p, "ws-icon", luImage, p.Foreground, i18n.T("herdr.menu.changeIcon", "Change icon…"), p.Foreground, nil).Clicked() && open {
-						s.ctxMenu = nil
-						a.hdsPickWsIcon(sel, *m.ws)
-					}
-					if custom && sbMenuItem(c, p, "ws-icon-reset", luRotateCcw, p.Foreground, i18n.T("herdr.menu.resetIcon", "Reset icon"), p.Foreground, nil).Clicked() && open {
-						s.ctxMenu = nil
-						a.hdsResetWsIcon(sel, *m.ws)
-					}
-				}
+				a.hdsWsIconMenuItems(c, p, sel, m.ws, open) // hds_wsicons.go
 			}
 			if m.canMu {
 				icon := hdsIBellOff
