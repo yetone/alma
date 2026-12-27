@@ -175,8 +175,10 @@ func (a *App) quotaFetch(f *quotaFrom, refresh bool) {
 
 // quotaLeft is what is left of the account in percent, and the window that
 // says so: its tightest one, of the group of models with the most left when
-// it counts by group. A window of one model only ("7 days · Fable") is not
-// the account's. ok is false when no window gives a figure.
+// it counts by group. For Antigravity, Gemini is the primary model group, so
+// a Gemini group is preferred over third-party model groups when present. A
+// window of one model only ("7 days · Fable") is not the account's. ok is
+// false when no window gives a figure.
 func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok bool) {
 	type tight struct {
 		left float64
@@ -199,7 +201,19 @@ func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok
 			}
 		}
 	}
-	for i, g := range groups {
+	pick := groups
+	if quotaVendor(q) == "agy" {
+		var gemini []string
+		for _, g := range groups {
+			if strings.Contains(strings.ToLower(g), "gemini") {
+				gemini = append(gemini, g)
+			}
+		}
+		if len(gemini) > 0 {
+			pick = gemini
+		}
+	}
+	for i, g := range pick {
 		if t := least[g]; i == 0 || t.left > left {
 			left, by, ok = t.left, t.by, true
 		}

@@ -44,6 +44,11 @@ func TestQuotaLeft(t *testing.T) {
 		{"one model's", quotaAcct("a", "claude", quotaWin("5 hours", 20), quotaWin("7 days · Fable", 100)), "80%", "5 hours", false},
 		{"only one model's", quotaAcct("a", "claude", quotaWin("7 days · Fable", 40)), "60%", "7 days · Fable", false},
 		{"groups", quotaAcct("a", "agy", grouped("Claude", "5 hours", 100), grouped("Claude", "Weekly", 10), grouped("Gemini", "5 hours", 30), grouped("Gemini", "Weekly", 5)), "70%", "5 hours", false},
+		{"agy prefers gemini over unused third-party", quotaAcct("a", "agy", grouped("Gemini Models", "Weekly", 30), grouped("Gemini Models", "5 hours", 53), grouped("Claude and GPT models", "Weekly", 0), grouped("Claude and GPT models", "5 hours", 0)), "47%", "5 hours", false},
+		{"agy prefers gemini regardless of order", quotaAcct("a", "antigravity", grouped("Claude and GPT models", "Weekly", 0), grouped("Claude and GPT models", "5 hours", 0), grouped("Gemini Models", "Weekly", 3), grouped("Gemini Models", "5 hours", 2)), "97%", "Weekly", false},
+		{"agy gemini exhausted while third-party full", quotaAcct("a", "agy-cli", grouped("Gemini Models", "5 hours", 100), grouped("Claude and GPT models", "5 hours", 0)), "0%", "5 hours", true},
+		{"agy falls back without gemini group", quotaAcct("a", "agy", grouped("Claude and GPT models", "Weekly", 20), grouped("Other", "Weekly", 5)), "95%", "Weekly", false},
+		{"non-agy keeps cross-group max", quotaAcct("a", "other", grouped("Gemini Models", "5 hours", 60), grouped("Claude and GPT models", "5 hours", 0)), "100%", "5 hours", false},
 		{"words", quotaAcct("a", "x", api.GatewayQuotaWindow{Name: "Plan", Text: "Pro"}, api.GatewayQuotaWindow{Name: "Chat", Unlimited: true}, quotaWin("Month", 95)), "5%", "Month", true},
 		{"over", quotaAcct("a", "x", quotaWin("Month", 130)), "0%", "Month", true},
 	} {
