@@ -26,6 +26,7 @@ type chromeRelayState struct {
 	token       string
 
 	copied                  int // generation of the 2s "Copied" flash; 0 = off
+	pathCopied              int
 	copyGen                 int
 	regenerating, launching bool
 	launchError             string
@@ -99,6 +100,14 @@ func (a *App) chromeRelayAdvanced(c *ui.Context, p *theme.Palette) {
 	}
 	if s := a.bgd.status; s != nil && s.ExtensionPath != "" {
 		sRow(c.Key("cr-folder"), p, T("settings.chromeRelay.extensionPath", "Extension Folder"), s.ExtensionPath, func() {
+			icon, label := siChromeRelayCopy, T("settings.chromeRelay.copy", "Copy")
+			if st.pathCopied != 0 {
+				icon, label = siChromeRelayCheck, T("settings.chromeRelay.copied", "Copied")
+			}
+			if g5Button(c.Key("cr-copy-path"), p, g5Btn{v: g5Outline, sm: true, icon: icon, iconGap: 4.875}, label).Clicked() {
+				c.WriteClipboard(s.ExtensionPath)
+				a.chromeRelayFlash(st, &st.pathCopied)
+			}
 			if a.ux59Local() && g5Button(c.Key("cr-reveal"), p, g5Btn{v: g5Outline, sm: true}, fileRevealLabel()).Clicked() {
 				fileReveal(s.ExtensionPath)
 			}

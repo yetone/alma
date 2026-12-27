@@ -8,12 +8,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -163,10 +165,18 @@ func TestBrowserGuideCard(t *testing.T) {
 	has := func(label string) bool { _, ok := tt.Find(label); return ok }
 	bgdSettle(tt)
 	for _, s := range []string{"Let Alma use your browser", "Open the extensions page", "Turn on Developer mode, top right", "Drag this folder onto that page",
-		"Alma's extension folder", "Waiting for the extension…", "Not Now"} {
+		"Alma's extension folder", dir, "Copy path", "Waiting for the extension…", "Not Now"} {
 		if !has(s) {
 			t.Errorf("no %q on the card", s)
 		}
+	}
+	tt.SetClipboard("")
+	click("Copy path")
+	if got := tt.Clipboard(); got != dir {
+		t.Errorf("copied %q, want %q", got, dir)
+	}
+	if !has("Copied") {
+		t.Error("Copy path did not flash Copied")
 	}
 	click("Edge")
 	click("Open Edge")
@@ -204,6 +214,71 @@ func TestBrowserGuideCard(t *testing.T) {
 	}
 	if has("Connected to Chrome") {
 		t.Error("the card stays after the chat went on")
+	}
+}
+
+func TestBrowserGuidePanelAndFolderData(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	defer i18n.SetLanguage(prev)
+	dir := filepath.Join(t.TempDir(), "chrome-extension")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var status atomic.Value
+	status.Store(map[string]any{"connected": false, "extensionPath": dir})
+	a, _ := bgdApp(t, 1280, &status)
+	revealed := ""
+	reveal := fileReveal
+	fileReveal = func(p string) { revealed = p }
+	defer func() { fileReveal = reveal }()
+
+	pt := ui.NewTester(a.bgdPanelView, bgdPanelW, bgdPanelH)
+	bgdSettle(pt)
+	for _, s := range []string{"Alma's extension folder", dir, "Copy path", fileRevealLabel()} {
+		if _, ok := pt.Find(s); !ok {
+			t.Errorf("no %q on the panel", s)
+		}
+	}
+	pt.SetClipboard("")
+	r, ok := pt.Find("Copy path")
+	if !ok {
+		t.Fatal("no Copy path on the panel")
+	}
+	pt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	bgdSettle(pt)
+	if got := pt.Clipboard(); got != dir {
+		t.Errorf("panel copied %q, want %q", got, dir)
+	}
+	if _, ok := pt.Find("Copied"); !ok {
+		t.Error("panel Copy path did not flash Copied")
+	}
+	r, ok = pt.Find(fileRevealLabel())
+	if !ok {
+		t.Fatalf("no %q on the panel", fileRevealLabel())
+	}
+	pt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	bgdSettle(pt)
+	if revealed != dir {
+		t.Errorf("panel showed %q, want %q", revealed, dir)
+	}
+
+	d, err := bgdFileListOnly(dir)
+	if err != nil {
+		t.Fatalf("bgdFileListOnly: %v", err)
+	}
+	if !slices.Contains(d.Formats(), transfer.FileList) {
+		t.Errorf("formats %v missing FileList", d.Formats())
+	}
+	if slices.Contains(d.Formats(), transfer.URIList) {
+		t.Errorf("formats %v should not advertise URIList", d.Formats())
+	}
+	files, err := d.Files()
+	if err != nil || len(files) != 1 || files[0] != dir {
+		t.Errorf("Files() = %v, %v; want [%q]", files, err, dir)
+	}
+	if _, err := bgdFileListOnly("relative/chrome-extension"); err == nil {
+		t.Error("bgdFileListOnly accepted a relative path")
 	}
 }
 
