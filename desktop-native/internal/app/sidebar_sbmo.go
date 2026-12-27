@@ -468,8 +468,15 @@ func (a *App) sbmoProjUpdateBadge(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Gap(4.875).AlignItems(ui.Center).
-		Label(label).Tooltip(i18n.T("updater.updateAvailable", "Update available"))
-	a.sbmoPillLook(c, p, b, cvaiCircleArrowUp, label)
+		Label(label)
+	compact := a.sbmoPillLook(c, p, b, cvaiCircleArrowUp, label)
+	// One tooltip: the label once the label is hidden, else "Update
+	// available" (#432).
+	tip := i18n.T("updater.updateAvailable", "Update available")
+	if compact {
+		tip = label
+	}
+	b.Tooltip(tip)
 	if b.Clicked() {
 		a.cvBadgeClicked()
 	}
