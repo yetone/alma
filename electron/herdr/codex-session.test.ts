@@ -1054,6 +1054,8 @@ describe('parseCodexCommand', () => {
         expect(parseCodexCommand('codex fix the app-server HERDR_PANE_ID=w2:pZ')).toEqual({ paneId: 'w2:pZ' });
         expect(parseCodexCommand('codex resume HC_SCOPE=x HC_TERMINAL_ID=t11 HOME=/u')).toEqual({ paneId: 't11', resumed: true });
         expect(parseCodexCommand('codex resume --last HC_TERMINAL_ID=t11')).toEqual({ paneId: 't11', resumed: true });
+        expect(parseCodexCommand('codex --no-daemon HC_TERMINAL_ID=t11')).toEqual({ paneId: 't11', noDaemon: true });
+        expect(parseCodexCommand('codex FOO=--no-daemon HC_TERMINAL_ID=t11')).toEqual({ paneId: 't11' });
         expect(parseCodexCommand('codex CODEX_HOME=/u/work-codex HC_TERMINAL_ID=t11')).toEqual({ paneId: 't11', home: '/u/work-codex' });
     });
 });
@@ -1216,5 +1218,28 @@ describe('CodexSessionFinder noteLeft / leftSession (Discord: xy)', () => {
             now += 100;
             expect(finder.find([{ ...codex('t1', '/p', 'old-1'), agent_status: 'idle' }])).toEqual([]);
         }
+    });
+
+    it('keeps a new empty --no-daemon tab unbound while another client updates an older session (issue #373)', () => {
+        const dir = home();
+        let now = NOW;
+        const otherId = '01a18dc8-bc13-7761-8ba1-d864c3c68b4d';
+        const otherPath = rollout(dir, otherId, '/p', now - 11 * 3_600_000);
+        fs.utimesSync(otherPath, new Date(now - 1_000), new Date(now - 1_000));
+        const procs = parseCodexPs(
+            `  501 ${lstart(now - 30_000)}     /opt/homebrew/bin/codex --no-daemon TERM=xterm HC_TERMINAL_ID=t1 HOME=/u\n`,
+            new Map()
+        );
+        const finder = new CodexSessionFinder(
+            dir,
+            () => now,
+            () => procs,
+            () => [{ id: otherId, cwd: '/p', created: now - 11 * 3_600_000, updated: now - 1_000, archived: false }]
+        );
+        expect(finder.find([codex('t1', '/p')])).toEqual([]);
+
+        now += 10_000;
+        rollout(dir, 'own-new', '/p', now - 1_000);
+        expect(finder.find([codex('t1', '/p')])).toEqual([{ paneId: 't1', sessionId: 'own-new' }]);
     });
 });

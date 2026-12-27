@@ -136,3 +136,98 @@ func TestCodexPaneBesideExternalCodex(t *testing.T) {
 		}
 	}
 }
+
+// A new, still-empty Codex tab in Herdr must not bind to an external client's
+// active session in the same folder, with --no-daemon or the shared daemon
+// (issue #373).
+func TestEmptyCodexTabBesideExternalCodex(t *testing.T) {
+	const (
+		ownID       = "01a18dc8-bc13-7761-8ba1-d864c3c68b4c"
+		otherID     = "01a18dc8-bc13-7761-8ba1-d864c3c68b4d"
+		tui         = "/opt/homebrew/bin/codex"
+		tuiNoDaemon = "/opt/homebrew/bin/codex --no-daemon"
+		tuiResume   = "/opt/homebrew/bin/codex resume " + otherID
+		daemon      = "/u/.codex/bin/codex app-server --listen unix:// --managed-daemon"
+		paseo       = "/Applications/Paseo.app/Contents/Resources/codex app-server"
+		pane        = "HC_TERMINAL_ID=t1"
+	)
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	started := now.Add(-45 * time.Second)
+	for _, c := range []struct {
+		name         string
+		otherBegan   time.Time
+		withRegistry bool
+		ownRollout   bool
+		procs        func(own, other string) []openCodex
+		want         string
+	}{
+		{"empty --no-daemon tab beside external app-server older session", now.Add(-11 * time.Hour), false, false, func(_, other string) []openCodex {
+			return []openCodex{{tuiNoDaemon, pane, nil}, {paseo, "HOME=/u", []string{other}}}
+		}, ""},
+		{"empty shared-daemon tab beside external app-server older session", now.Add(-11 * time.Hour), false, false, func(_, other string) []openCodex {
+			return []openCodex{{tui, pane, nil}, {daemon, pane, nil}, {paseo, "HOME=/u", []string{other}}}
+		}, ""},
+		{"empty shared-daemon tab beside external app-server older session in registry", now.Add(-11 * time.Hour), true, false, func(_, other string) []openCodex {
+			return []openCodex{{tui, pane, nil}, {daemon, pane, nil}, {paseo, "HOME=/u", []string{other}}}
+		}, ""},
+		{"empty shared-daemon tab beside external app-server newer session", now.Add(-10 * time.Second), false, false, func(_, other string) []openCodex {
+			return []openCodex{{tui, pane, nil}, {daemon, pane, nil}, {paseo, "HOME=/u", []string{other}}}
+		}, ""},
+		{"tab binds once its own new rollout begins beside external app-server", now.Add(-11 * time.Hour), false, true, func(own, other string) []openCodex {
+			return []openCodex{{tuiNoDaemon, pane, []string{own}}, {paseo, "HOME=/u", []string{other}}}
+		}, ownID},
+		{"explicit codex resume still binds even while external app-server has it open", now.Add(-11 * time.Hour), false, false, func(_, other string) []openCodex {
+			return []openCodex{{tuiResume, pane, nil}, {paseo, "HOME=/u", []string{other}}}
+		}, otherID},
+		{"pane whose own process also holds the rollout open still binds", now.Add(-11 * time.Hour), false, false, func(_, other string) []openCodex {
+			return []openCodex{{tuiNoDaemon, pane, []string{other}}, {paseo, "HOME=/u", []string{other}}}
+		}, otherID},
+	} {
+		for _, goos := range []string{"darwin", "linux"} {
+			t.Run(c.name+"/"+goos, func(t *testing.T) {
+				keepSeenHomes(t)
+				home := t.TempDir()
+				write := func(id, cwd string, began, written time.Time) string {
+					dir := filepath.Join(home, ".codex", "sessions", began.Format("2006"), began.Format("01"), began.Format("02"))
+					if err := os.MkdirAll(dir, 0o755); err != nil {
+						t.Fatal(err)
+					}
+					file := filepath.Join(dir, "rollout-"+began.Format("2006-01-02T15-04-05")+"-"+id+".jsonl")
+					meta := `{"type":"session_meta","payload":{"id":"` + id + `","cwd":"` + cwd + `","timestamp":"` + began.Format(time.RFC3339) + `","originator":"codex-tui","source":"vscode"}}` + "\n"
+					if err := os.WriteFile(file, []byte(meta), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chtimes(file, written, written); err != nil {
+						t.Fatal(err)
+					}
+					return file
+				}
+				other := write(otherID, "/w", c.otherBegan, now.Add(-time.Second))
+				var own string
+				if c.ownRollout {
+					own = write(ownID, "/w", now.Add(-5*time.Second), now.Add(-5*time.Second))
+				}
+				procs := scanOpenCodexes(t, goos, started, c.procs(own, other))
+				var threads []CodexThread
+				if c.withRegistry {
+					threads = []CodexThread{{ID: otherID, Cwd: "/w", Created: float64(c.otherBegan.UnixMilli()), Updated: float64(now.Add(-time.Second).UnixMilli())}}
+				}
+				f := NewCodexSessionFinder(CodexSessionFinderDeps{
+					Home:      home,
+					Now:       func() float64 { return float64(now.UnixMilli()) },
+					Processes: func() ([]CodexProcess, error) { return procs, nil },
+					Threads:   func() ([]CodexThread, error) { return threads, nil },
+					Zone:      time.UTC,
+				})
+				got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil)
+				var want []Named
+				if c.want != "" {
+					want = []Named{{PaneID: "t1", SessionID: c.want}}
+				}
+				if len(got) != len(want) || (len(want) > 0 && !reflect.DeepEqual(got, want)) {
+					t.Fatalf("got %+v, want %+v", got, want)
+				}
+			})
+		}
+	}
+}

@@ -48,6 +48,8 @@ export interface CodexProcess {
     rollout?: string;
     /** Started as `codex resume` without an ID (the picker or `--last`): its thread began before it. */
     resumed?: boolean;
+    /** Started with `--no-daemon`: its own process holds its rollout open, not the shared daemon. */
+    noDaemon?: boolean;
     /** The CODEX_HOME its environment points at, when it sets one. */
     home?: string;
     /**
@@ -359,6 +361,7 @@ export class CodexSessionFinder {
         }
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
+        const external = this.externalThreads(t);
         // A rollout Codex never registered that began before the process is a
         // leftover, not the thread the process is on (Discord: Fu Hsi).
         const stale = new Set(
@@ -370,7 +373,7 @@ export class CodexSessionFinder {
                 .map(p => p.paneId)
         );
         const since = Math.min(...this.firstSeen.values(), ...[...own.values()].map(p => p.started)) - LEAD_MS;
-        const rollouts = this.recent(since).filter(r => !claimed.has(r.id) && !this.reported.has(r.id));
+        const rollouts = this.recent(since).filter(r => !claimed.has(r.id) && !external.has(r.id) && !this.reported.has(r.id));
         const out: { paneId: string; sessionId: string }[] = [];
         const given = new Set<string>();
         const cwdOf = (paneId: string) => waiting.find(w => w.pane_id === paneId)?.cwd;
@@ -453,6 +456,7 @@ export class CodexSessionFinder {
                 rollouts,
                 registry,
                 claimed,
+                external,
                 id => shown.has(id) || out.some(o => o.sessionId === id),
                 given,
                 cwdOf,
@@ -497,7 +501,7 @@ export class CodexSessionFinder {
             const list: Rollout[] = [];
             let fresh = false;
             for (const r of this.written(s, t)) {
-                if (!r.tui || r.cwd !== p.cwd || claimed.has(r.id)) continue;
+                if (!r.tui || r.cwd !== p.cwd || claimed.has(r.id) || external.has(r.id)) continue;
                 if (r.started >= s - LEAD_MS) fresh = true; // one begun since: the fits' to give, not this
                 else if ((r.written ?? 0) >= s && (r.written ?? 0) >= t - FRESH_MS) list.push(r);
             }
@@ -568,6 +572,7 @@ export class CodexSessionFinder {
         rollouts: Rollout[],
         registry: CodexThread[] | null,
         claimed: Set<string>,
+        external: ReadonlySet<string>,
         /** Shown by another Codex pane or given this look: a thread only `held` is still a Codex's started on it. */
         resumeTaken: (id: string) => boolean,
         given: Set<string>,
@@ -607,16 +612,32 @@ export class CodexSessionFinder {
         // picker, which leaves no trace in its command line; and a resumed
         // thread may have begun in an ACP client, so its originator is not
         // codex-tui (Discord: Fu Hsi).
-        const resumed = [...own.values()].filter(p => !given.has(p.paneId) && (p.resumed || (!p.resume && (!p.rollout || stale.has(p.paneId)))));
+        const mayHaveResumedInPicker = (p: CodexProcess) => {
+            if (p.resume) return false;
+            if (stale.has(p.paneId)) return true;
+            // With --no-daemon the TUI opens any rollout it writes itself, so
+            // one with none open is still at its empty prompt (#373).
+            if (p.rollout || p.noDaemon) return false;
+            const t0 = told.get(p.paneId);
+            return !(t0 && t0.at >= p.started - LEAD_MS);
+        };
+        const resumed = [...own.values()].filter(p => !given.has(p.paneId) && (p.resumed || mayHaveResumedInPicker(p)));
         if (resumed.length === 0) return;
         const written = registry
             ? registry.filter(r => !r.archived && !r.side).map(r => ({ id: r.id, cwd: r.cwd, started: r.created, written: r.updated }))
             : this.written(Math.min(...resumed.map(p => p.started)) - PROCESS_SLACK_MS, t);
         const options = new Map(
             resumed.map(p => {
+                const l = this.left.get(p.paneId);
                 const cwd = cwdOf(p.paneId);
                 const list = written.filter(
-                    r => r.cwd === cwd && r.started < p.started && (r.written ?? 0) >= p.started - PROCESS_SLACK_MS && !claimed.has(r.id)
+                    r =>
+                        (!l || r.started >= l.at - PROCESS_SLACK_MS) &&
+                        r.cwd === cwd &&
+                        r.started < p.started &&
+                        (r.written ?? 0) >= p.started - PROCESS_SLACK_MS &&
+                        !claimed.has(r.id) &&
+                        !external.has(r.id)
                 );
                 return [p.paneId, list] as const;
             })
@@ -733,12 +754,7 @@ export class CodexSessionFinder {
         const claimed = new Set([...panes.map(p => p.agent_session?.value).filter((v): v is string => !!v), ...leftClaimed, ...held]);
         const registry = this.threadsAt(t);
         const registered = registry && new Set(registry.map(r => r.id));
-        // A thread a Codex outside herdr has open is that one's: Codex Desktop
-        // at work in the folder took the pane's chat over until the pane's own
-        // rollout was next written (#170).
-        const external = this.processList(t)
-            .map(p => (p.external && p.rollout ? this.meta(p.rollout)?.id : undefined))
-            .filter((v): v is string => !!v);
+        const external = this.externalThreads(t);
         const out: { paneId: string; sessionId: string }[] = [];
         for (const p of named) {
             const proc = own.get(p.pane_id);
@@ -894,6 +910,21 @@ export class CodexSessionFinder {
             this.procs = { at: t, list };
         }
         return this.procs.list;
+    }
+
+    /**
+     * Threads a Codex outside herdr has open: Codex Desktop or another
+     * app-server at work in the folder must neither move a bound pane onto
+     * its chat (#170) nor claim a new empty Codex tab (#373).
+     */
+    private externalThreads(t: number): Set<string> {
+        const out = new Set<string>();
+        for (const p of this.processList(t)) {
+            if (!p.external || !p.rollout) continue;
+            const id = this.meta(p.rollout)?.id;
+            if (id) out.add(id);
+        }
+        return out;
     }
 
     /** The Codex process of each of these panes, the newest when there are several. */
@@ -1503,11 +1534,12 @@ export function parseCodexCommand(command: string): Omit<CodexProcess, 'started'
     // HERDR_PANE_ID from the old herdr, HC_TERMINAL_ID from herdr-core.
     const pane = /(?:^|\s)(?:HERDR_PANE_ID|HC_TERMINAL_ID)=(\S+)/.exec(command)?.[1];
     if (!pane) return null;
+    const noDaemon = /(?:^|\s)--no-daemon(?:\s|$)/.test(command);
     const home = /(?:^|\s)CODEX_HOME=(\S+)/.exec(command)?.[1];
-    const withHome = (p: Omit<CodexProcess, 'started'>) => (home ? { ...p, home } : p);
+    const withOpts = (p: Omit<CodexProcess, 'started'>) => ({ ...p, ...(noDaemon ? { noDaemon: true } : {}), ...(home ? { home } : {}) });
     const resume = /(?:^|\s)resume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i.exec(command)?.[1];
-    if (resume) return withHome({ paneId: pane, resume });
-    return withHome(/(?:^|\s)resume(?:\s|$)/.test(command) ? { paneId: pane, resumed: true } : { paneId: pane });
+    if (resume) return withOpts({ paneId: pane, resume });
+    return withOpts(/(?:^|\s)resume(?:\s|$)/.test(command) ? { paneId: pane, resumed: true } : { paneId: pane });
 }
 
 const reDaemon = /^\s*\S*codex\s+app-server\s(?:.*\s)?--managed-daemon(?:\s|$)/;

@@ -35,6 +35,7 @@ type CodexProcess struct {
 	Resume   string
 	Rollout  string
 	Resumed  bool
+	NoDaemon bool
 	Home     string
 	Daemon   bool
 	External bool
@@ -51,6 +52,9 @@ func (p CodexProcess) json(started bool) *jsonx.Object {
 	}
 	if p.Resumed {
 		o.Set("resumed", true)
+	}
+	if p.NoDaemon {
+		o.Set("noDaemon", true)
 	}
 	if p.Home != "" {
 		o.Set("home", p.Home)
@@ -649,6 +653,7 @@ func isRollout(file string) bool {
 var (
 	reAppServer = lazyre.New(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server(?:` + jsS + `|$)`)
 	reDaemon    = lazyre.New(`^` + jsS + `*` + jsNS + `*codex` + jsS + `+app-server` + jsS + `(?:` + jsDot + `*` + jsS + `)?--managed-daemon(?:` + jsS + `|$)`)
+	reNoDaemon  = lazyre.New(`(?:^|` + jsS + `)--no-daemon(?:` + jsS + `|$)`)
 	// JS's /i, spelt out: Go's (?i) also folds ſ to s and K (Kelvin) to k.
 	reResumeID = lazyre.New(`(?:^|` + jsS + `)[Rr][Ee][Ss][Uu][Mm][Ee]` + jsS + `+([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:` + jsS + `|$)`)
 	reResume   = lazyre.New(`(?:^|` + jsS + `)resume(?:` + jsS + `|$)`)
@@ -667,6 +672,9 @@ func ParseCodexCommand(command string) (CodexProcess, bool) {
 		return CodexProcess{}, false
 	}
 	p := CodexProcess{PaneID: pane}
+	if strings.Contains(command, "--no-daemon") && reNoDaemon.MatchString(command) {
+		p.NoDaemon = true
+	}
 	if h, ok := envValue(command, "CODEX_HOME="); ok {
 		p.Home = h
 	}

@@ -630,3 +630,128 @@ func TestCodexSessionFinderToldPromptWithoutProcesses(t *testing.T) {
 		}
 	}
 }
+
+// A fresh `codex --no-daemon` tab sitting at an empty prompt must not bind to
+// an older session updated in the same folder by another client, while still
+// binding once it creates its own rollout or opens/resumes a session (#373).
+func TestCodexSessionFinderEmptyNoDaemonTabIgnoresOlderActiveSession(t *testing.T) {
+	now := float64(time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC).UnixMilli())
+	writeRollout := func(t *testing.T, home, id string, beganMs, writtenMs float64) string {
+		t.Helper()
+		ts := time.UnixMilli(int64(beganMs)).UTC()
+		dir := filepath.Join(home, ".codex", "sessions", ts.Format("2006"), ts.Format("01"), ts.Format("02"))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, "rollout-"+ts.Format("2006-01-02T15-04-05")+"-"+id+".jsonl")
+		meta := `{"timestamp":"` + ts.Format(time.RFC3339Nano) + `","type":"session_meta","payload":{"id":"` + id + `","cwd":"/w","timestamp":"` + ts.Format(time.RFC3339Nano) + `","originator":"codex-tui"}}` + "\n"
+		if err := os.WriteFile(p, []byte(meta), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := time.UnixMilli(int64(writtenMs))
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	const otherID = "01a18dc8-bc13-7761-8ba1-d864c3c68b4d"
+	otherBegan := now - 11*3_600_000
+	tabStarted := now - 30_000
+
+	t.Run("ParseCodexCommand records --no-daemon", func(t *testing.T) {
+		p, ok := ParseCodexCommand("/opt/homebrew/bin/codex --no-daemon TERM=xterm HC_TERMINAL_ID=t1 HOME=/u")
+		if !ok || p.PaneID != "t1" || p.Resume != "" || p.Resumed || !strings.Contains(jsonx.MarshalString(p.JSON()), `"noDaemon":true`) {
+			t.Fatalf("ParseCodexCommand(--no-daemon) = %+v (%s), %v", p, jsonx.MarshalString(p.JSON()), ok)
+		}
+		if pEnv, ok := ParseCodexCommand("/opt/homebrew/bin/codex FOO=--no-daemon HC_TERMINAL_ID=t1"); !ok || strings.Contains(jsonx.MarshalString(pEnv.JSON()), `"noDaemon"`) {
+			t.Fatalf("env FOO=--no-daemon must not set noDaemon: %s, %v", jsonx.MarshalString(pEnv.JSON()), ok)
+		}
+	})
+
+	for _, withRegistry := range []bool{false, true} {
+		name := "rollout files"
+		if withRegistry {
+			name = "registry"
+		}
+		t.Run("empty --no-daemon tab stays unbound/"+name, func(t *testing.T) {
+			home := t.TempDir()
+			writeRollout(t, home, otherID, otherBegan, now-1_000)
+			clock := now
+			psLine := "  501 " + time.UnixMilli(int64(tabStarted)).UTC().Format("Mon Jan _2 15:04:05 2006") +
+				"     /opt/homebrew/bin/codex --no-daemon TERM=xterm HC_TERMINAL_ID=t1 HOME=/u\n"
+			procs := ParseCodexPs(psLine, nil, time.UTC)
+			var threads []CodexThread
+			if withRegistry {
+				threads = []CodexThread{{ID: otherID, Cwd: "/w", Created: otherBegan, Updated: now - 1_000}}
+			}
+			f := NewCodexSessionFinder(CodexSessionFinderDeps{
+				Home:      home,
+				Now:       func() float64 { return clock },
+				Processes: func() ([]CodexProcess, error) { return procs, nil },
+				Threads:   func() ([]CodexThread, error) { return threads, nil },
+				Zone:      time.UTC,
+			})
+			if got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil); len(got) != 0 {
+				t.Fatalf("empty --no-daemon tab unexpectedly bound to %+v", got)
+			}
+
+			// Once the user sends a first message and creates a new rollout, it binds.
+			clock = now + 10_000
+			writeRollout(t, home, "own-new", clock-1_000, clock-1_000)
+			got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil)
+			if len(got) != 1 || got[0].PaneID != "t1" || got[0].SessionID != "own-new" {
+				t.Fatalf("Find after first message = %+v, want own-new", got)
+			}
+		})
+	}
+
+	t.Run("interactive /resume in --no-daemon binds once rollout is opened", func(t *testing.T) {
+		home := t.TempDir()
+		otherPath := writeRollout(t, home, otherID, otherBegan, now-1_000)
+		psLine := "  501 " + time.UnixMilli(int64(tabStarted)).UTC().Format("Mon Jan _2 15:04:05 2006") +
+			"     /opt/homebrew/bin/codex --no-daemon TERM=xterm HC_TERMINAL_ID=t1 HOME=/u\n"
+		procs := ParseCodexPs(psLine, map[string]string{"501": otherPath}, time.UTC)
+		f := NewCodexSessionFinder(CodexSessionFinderDeps{
+			Home:      home,
+			Now:       func() float64 { return now },
+			Processes: func() ([]CodexProcess, error) { return procs, nil },
+			Threads:   func() ([]CodexThread, error) { return nil, nil },
+			Zone:      time.UTC,
+		})
+		got := f.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil)
+		if len(got) != 1 || got[0].SessionID != otherID {
+			t.Fatalf("Find with open resumed rollout = %+v, want %s", got, otherID)
+		}
+	})
+
+	t.Run("explicit --no-daemon resume still binds", func(t *testing.T) {
+		home := t.TempDir()
+		writeRollout(t, home, otherID, otherBegan, now-1_000)
+		psExplicit := "  502 " + time.UnixMilli(int64(tabStarted)).UTC().Format("Mon Jan _2 15:04:05 2006") +
+			"     /opt/homebrew/bin/codex --no-daemon resume " + otherID + " HC_TERMINAL_ID=t1\n"
+		fExplicit := NewCodexSessionFinder(CodexSessionFinderDeps{
+			Home:      home,
+			Now:       func() float64 { return now },
+			Processes: func() ([]CodexProcess, error) { return ParseCodexPs(psExplicit, nil, time.UTC), nil },
+			Threads:   func() ([]CodexThread, error) { return nil, nil },
+			Zone:      time.UTC,
+		})
+		if got := fExplicit.Find([]CodexPane{{PaneID: "t1", Agent: "codex", Cwd: "/w"}}, nil, nil, nil); len(got) != 1 || got[0].SessionID != otherID {
+			t.Fatalf("Find explicit resume = %+v, want %s", got, otherID)
+		}
+
+		psLast := "  503 " + time.UnixMilli(int64(tabStarted)).UTC().Format("Mon Jan _2 15:04:05 2006") +
+			"     /opt/homebrew/bin/codex --no-daemon resume --last HC_TERMINAL_ID=t2\n"
+		fLast := NewCodexSessionFinder(CodexSessionFinderDeps{
+			Home:      home,
+			Now:       func() float64 { return now },
+			Processes: func() ([]CodexProcess, error) { return ParseCodexPs(psLast, nil, time.UTC), nil },
+			Threads:   func() ([]CodexThread, error) { return nil, nil },
+			Zone:      time.UTC,
+		})
+		if got := fLast.Find([]CodexPane{{PaneID: "t2", Agent: "codex", Cwd: "/w"}}, nil, nil, nil); len(got) != 1 || got[0].SessionID != otherID {
+			t.Fatalf("Find resume --last = %+v, want %s", got, otherID)
+		}
+	})
+}
