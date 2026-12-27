@@ -382,7 +382,8 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 	var marks []mark
 	var tips []string
 	used, now := float32(2*quotaMarkPad), time.Now()
-	for _, q := range quotaChosen(list, g.pinned()) {
+	pins := g.pinned()
+	for _, q := range quotaChosen(list, pins) {
 		text, low := quotaFigure(q)
 		tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11, Weight: 500})
 		need := quotaMarkBox + quotaMarkGap + tw + 1
@@ -405,6 +406,14 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 			return
 		}
 	}
+	// The foot is all pins or all automatic. A saved pin may be signed
+	// out or have no figure, so check the account actually shown.
+	pinned := len(marks) > 0 && slices.Contains(pins, marks[0].q.ID)
+	if pinned {
+		tips = append(tips, i18n.T("sidebar.pinned.title", "Pinned"))
+	} else if len(marks) > 0 {
+		tips = append(tips, i18n.T("chat.autoSelection.title", "Auto selection"))
+	}
 	b := ui.ButtonBase(c.Key("quota")).Shrink(0).Height(iconBtn).Padding(0, quotaMarkPad).Gap(quotaMarkSep).Radius(8.125).
 		AlignItems(ui.Center).Label(title + ": " + strings.Join(tips, ", "))
 	if !g.open {
@@ -415,6 +424,9 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {
+		if pinned {
+			ui.Icon(c, sbIPinFill).Absolute().Left(-1).Top(0).Size(10, 10).TextColor(p.Primary).PassThrough()
+		}
 		for _, m := range marks {
 			ui.Row(c.Key(m.q.ID)).Gap(quotaMarkGap).AlignItems(ui.Center).Shrink(0).Children(func() {
 				quotaIcon(c, p, m.q, quotaMarkBox)
@@ -544,9 +556,9 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 			}
 			on := slices.Contains(g.pinned(), q.ID)
 			if on || row.Hovered() {
-				icon, label := sbIPin, i18n.T("sidebar.quota.pin", "Show in the sidebar")
+				icon, label := sbIPin, i18n.T("sidebar.pinned.pin", "Pin to sidebar")
 				if on {
-					icon, label = sbIPinFill, i18n.T("sidebar.quota.unpin", "Take out of the sidebar")
+					icon, label = sbIPinFill, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar")
 				}
 				pb := ui.ButtonBase(c.Key("pin")).Size(19.5, 19.5).Shrink(0).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
 				if pb.Hovered() {
