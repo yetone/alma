@@ -198,8 +198,16 @@ func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) {
 	if !show {
 		return
 	}
+	// A footer too narrow: the icon alone (sx_sidebar.go). The badge holds
+	// one tooltip: its label once the label is hidden, else "Update
+	// available". Two would draw one on top of the other (#432).
+	compact := a.sbFootPill(c, label)
+	tip := i18n.T("updater.updateAvailable", "Update available")
+	if compact {
+		tip = label
+	}
 	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Padding(3.25, 6.5).Radius(radiusMd).Gap(4.875).AlignItems(ui.Center).
-		Label(label).Tooltip(i18n.T("updater.updateAvailable", "Update available"))
+		Label(label).Tooltip(tip)
 	bg := p.Primary.Alpha(0.15)
 	if b.Hovered() {
 		bg = p.Primary.Alpha(0.25)
@@ -208,9 +216,8 @@ func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) {
 	if b.Clicked() {
 		a.cvBadgeClicked()
 	}
-	compact := a.sbFootPill(c, label) // a footer too narrow: the icon alone (sx_sidebar.go)
 	if compact {
-		b.Padding(3.25, 5.6875).Tooltip(label)
+		b.Padding(3.25, 5.6875)
 	}
 	b.Children(func() {
 		ui.Icon(c, cvaiCircleArrowUp).Size(12, 12).TextColor(p.Primary) // ArrowUpCircle size={12}
