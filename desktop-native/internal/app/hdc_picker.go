@@ -348,6 +348,22 @@ func (a *App) hdcModelPickers(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d 
 	case "codex":
 		v.opts = opts
 		v.checked = hdcCheckedModel(opts, st, cur, false)
+		if m := opts.Listed(v.checked); m != nil && m.FastMode && !d.picker.continueAfterPick {
+			// /fast toggles. Only settings from this session can check the switch.
+			if st.ServiceTier != "" {
+				on := st.ServiceTier == "priority" || st.ServiceTier == "fast"
+				v.fast = &on
+			}
+			v.setFast = func(bool) {
+				a.hdcPrompt(ps, "/fast", false, func(err error) {
+					if err != nil {
+						a.showError(err.Error())
+						return
+					}
+					onSent("/fast")
+				})
+			}
+		}
 		// The transcript names a gateway's model without its prefix, and
 		// /model takes only the listed name: levels and the switch go by the
 		// entry (Discord: 尉迟恭).

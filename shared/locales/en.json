@@ -1027,6 +1027,7 @@
         "description": "Adjust the reasoning effort for models that support extended thinking.",
         "fast": "Fast",
         "fastDesc": "About 1.5× faster, uses plan limits faster. Subagents follow it.",
+        "codexFastDesc": "Uses more quota. In a running chat, Codex saves this choice.",
         "speed": "Speed",
         "standard": "Standard",
         "ultrafast": "Ultrafast",

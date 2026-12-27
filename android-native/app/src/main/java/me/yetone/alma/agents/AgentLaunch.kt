@@ -42,6 +42,7 @@ data class AgentModelOption(
      *  null: the agent's. */
     val efforts: List<String>? = null,
     val defaultEffort: String? = null,
+    val fastMode: Boolean = false,
 ) {
     val title: String get() = label?.trim()?.takeIf { it.isNotEmpty() } ?: id
 
@@ -55,6 +56,7 @@ data class AgentModelOption(
                 description = j["description"]?.string?.trim()?.takeIf { it.isNotEmpty() },
                 efforts = j["efforts"]?.array?.mapNotNull { it.string?.takeIf { s -> s.isNotBlank() } },
                 defaultEffort = j["defaultEffort"]?.string?.takeIf { it.isNotBlank() },
+                fastMode = j["fastMode"]?.bool == true,
             )
         }
     }
@@ -97,15 +99,16 @@ data class AgentLaunchPick(
 
 /** What the agent starts on with no flags, as its own config says
  *  (`current`): a model id or alias as written there, and a level. */
-data class AgentLaunchCurrent(val model: String? = null, val effort: String? = null) {
+data class AgentLaunchCurrent(val model: String? = null, val effort: String? = null, val serviceTier: String? = null) {
     companion object {
         fun from(j: JsonValue?): AgentLaunchCurrent? {
             if (j !is JsonValue.Obj) return null
             val c = AgentLaunchCurrent(
                 j["model"]?.string?.trim()?.takeIf { it.isNotEmpty() },
                 j["effort"]?.string?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
+                j["serviceTier"]?.string,
             )
-            return c.takeIf { it.model != null || it.effort != null }
+            return c.takeIf { it.model != null || it.effort != null || it.serviceTier != null }
         }
     }
 }
@@ -496,6 +499,9 @@ interface AgentModelPicking {
     val outdated: Boolean get() = false
     /** Said under the custom model's field. */
     val customNote: String? get() = null
+    val supportsFast: Boolean get() = catalog?.listed(checkedModel)?.fastMode == true
+    val fast: Boolean?
+    fun chooseFast(on: Boolean)
     fun chooseModel(id: String?, custom: Boolean = false)
     fun chooseEffort(level: String?)
     /** Screenshot rigs: "menu" opens the brain menu at once, "sheet" the
@@ -554,7 +560,17 @@ class AgentLaunchChoice(
     override val defaultEffort: String? get() = catalog?.currentEffort(pick.model)
 
     /** The flags the agent starts with. */
-    val args: List<String> get() = catalog?.args(pick).orEmpty()
+    val args: List<String> get() {
+        val base = catalog?.args(pick).orEmpty()
+        val on = fastPick?.takeIf { supportsFast } ?: return base
+        return base + listOf("-c", if (on) "service_tier=fast" else "service_tier=default")
+    }
+
+    private var fastPick by mutableStateOf<Boolean?>(null)
+    override val fast: Boolean get() = fastPick ?: (catalog?.current?.serviceTier in listOf("priority", "fast"))
+    override fun chooseFast(on: Boolean) {
+        if (agent == AgentKind.Codex && supportsFast) fastPick = on
+    }
 
     private fun normalize(c: AgentLaunchCatalog): AgentLaunchCatalog =
         if (agent == AgentKind.Agy) c.agyLaunchNormalized() else c
@@ -619,6 +635,7 @@ class AgentLaunchChoice(
         val m = id?.takeUnless { current != null && (it.equals(current, ignoreCase = true) || c.listed(current)?.id == it) }
         val perm = permissionMode ?: AgentLaunchPrefs.loadPermissionMode(agent)
         pick = c.withModel(pick, m, custom).copy(permissionMode = perm)
+        if (!supportsFast) fastPick = null
         AgentLaunchPrefs.save(agent, pick)
     }
 
@@ -633,6 +650,7 @@ class AgentLaunchChoice(
     }
 
     fun chooseAccount(account: HerdrAccount?) {
+        fastPick = null
         pickedAccount = account?.id
         AgentLaunchPrefs.saveAccount(agent, account?.id)
     }
@@ -1006,6 +1024,13 @@ class AgentSessionPick(
         val cur = now.checkedModel ?: chat.settings.model
         val command = effortCommand(resolvedAgent, level, cur) ?: return
         sendAssuming(command) { chat.assume(effort = level ?: if (resolvedAgent == "opencode") AgentOpenCodeModels.DEFAULT else "auto") }
+    }
+
+    // Codex toggles the tier. Let the session update the check, including
+    // a change made from another device.
+    override val fast: Boolean? get() = chat.settings.serviceTier?.let { it == "priority" || it == "fast" }
+    override fun chooseFast(on: Boolean) {
+        if (resolvedAgent == "codex" && supportsFast && fast != on) send("/fast") {}
     }
 
     private fun sendAssuming(command: String, assume: () -> Unit) {

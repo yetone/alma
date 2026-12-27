@@ -25,6 +25,9 @@ describe('agent models', () => {
             { id: 'gpt-6-luna' },
         ]);
         expect(codexCatalogModels('not json')).toEqual([]);
+        expect(codexCatalogModels('{"models":[{"slug":"a","service_tiers":[{"id":"priority"}]},{"slug":"b","additional_speed_tiers":["fast"]},{"slug":"c"}]}')).toEqual([
+            { id: 'a', fastMode: true }, { id: 'b', fastMode: true }, { id: 'c' },
+        ]);
         expect(orderEfforts(['persistent', 'high', 'ultra', 'low'])).toEqual(['low', 'high', 'ultra', 'persistent']);
     });
 
@@ -166,12 +169,12 @@ describe('agent models', () => {
 
         write(
             path.join(home, '.codex', 'config.toml'),
-            ['# Codex', 'model = "gpt-5.5-codex"', "model_reasoning_effort = 'High'", '', '[profiles.fast]', 'model = "gpt-5.5-mini"', '[mcp_servers.x]', 'model = "nope"'].join('\n')
+            ['# Codex', 'model = "gpt-5.5-codex"', "model_reasoning_effort = 'High'", '', '[profiles.fast]', 'service_tier = "fast"', 'model = "gpt-5.5-mini"', '[mcp_servers.x]', 'model = "nope"'].join('\n')
         );
         expect(agentCurrent('codex', roots)).toEqual({ model: 'gpt-5.5-codex', effort: 'high' });
         // A profile picks its own; the folder's file over the user's; CODEX_HOME moves it.
         write(path.join(project, '.codex', 'config.toml'), 'profile = "fast"\n');
-        expect(agentCurrent('codex', { ...roots, cwd: project })).toEqual({ model: 'gpt-5.5-mini', effort: 'high' });
+        expect(agentCurrent('codex', { ...roots, cwd: project })).toEqual({ model: 'gpt-5.5-mini', effort: 'high', serviceTier: 'fast' });
         expect(agentCurrent('codex', { ...roots, env: { CODEX_HOME: path.join(home, 'none') } })).toEqual({});
 
         // pi: ~/.pi/agent/settings.json, then <cwd>/.pi/settings.json; modelThinkingLevels["provider/model"] wins over defaultThinkingLevel; PI_CODING_AGENT_DIR moves global settings.

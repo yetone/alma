@@ -1025,6 +1025,7 @@
         "description": "调整支持扩展思考的模型的推理强度。",
         "fast": "Fast",
         "fastDesc": "约快 1.5 倍，额度消耗也更快。子 Agent 跟随。",
+        "codexFastDesc": "会消耗更多额度。在已有会话中切换时，Codex 会记住这个选择。",
         "speed": "速度",
         "standard": "标准",
         "ultrafast": "Ultrafast",

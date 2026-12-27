@@ -2493,3 +2493,4 @@
 "Your answer" = "等你回答";
 "Draft" = "草稿";
 "New Bot or Room" = "新建机器人或房间";
+"Uses more quota. In a running chat, Codex saves this choice." = "会消耗更多额度。在已有会话中切换时，Codex 会记住这个选择。";

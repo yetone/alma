@@ -62,6 +62,8 @@ type hdsPickerView struct {
 	// model is known.
 	modelTitle, fallback string
 	setModel, setEffort  func(string)
+	fast                 *bool // nil shows the command without guessing a running chat’s tier
+	setFast              func(bool)
 	actions              []hdsPickerAction
 }
 
@@ -474,6 +476,14 @@ func (a *App) hdsPickerModelList(c *ui.Context, p *theme.Palette, s *hdsPicker, 
 	}
 	if why != "" {
 		ui.Text(c.Key("problem"), why).Padding(8, 12, 10, 12).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+	}
+	if v.setFast != nil {
+		cmpFastRow(c.Key("codex-fast"), p, v.fast, v.busy, T("reasoning.codexFastDesc", "Uses more quota. In a running chat, Codex saves this choice."), func(on bool) {
+			v.setFast(on)
+			if !v.launch {
+				s.mpop.open = false
+			}
+		})
 	}
 	if len(v.actions) == 0 {
 		return

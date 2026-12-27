@@ -955,11 +955,11 @@ final class HerdrPaneChatTests: XCTestCase {
         let picked = try XCTUnwrap(AgentPickerState.modelCommand(agent: "codex", id: "gpt-5.5", custom: false))
         let level = try XCTUnwrap(AgentPickerState.effortCommand(agent: "codex", level: "high", currentModel: "gpt-5.5"))
         let bareLevel = try XCTUnwrap(AgentPickerState.effortCommand(agent: "codex", level: "low", currentModel: nil))
-        for m in [picked, level, bareLevel, " /model gpt-5.5"] {
+        for m in [picked, level, bareLevel, " /model gpt-5.5", "/fast", " /fast "] {
             XCTAssertTrue(codex.commandShowsOnScreen(m), m)
             XCTAssertFalse(codex.commandOpensScreen(m), m)
         }
-        for m in ["/model", "/model ", "/models x", "/review", "/status"] { XCTAssertTrue(codex.commandOpensScreen(m), m) }
+        for m in ["/model", "/model ", "/models x", "/review", "/status", "/faster"] { XCTAssertTrue(codex.commandOpensScreen(m), m) }
         // By itself it opens Alma's list, as agy's does; elsewhere it is the agent's own.
         for a in ["codex", "agy"] { XCTAssertTrue(AgentPickerState.opensPicker(" /model ", agent: a), a) }
         XCTAssertFalse(AgentPickerState.opensPicker("/model gpt-5.5", agent: "codex"))

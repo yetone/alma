@@ -1022,6 +1022,7 @@
         "description": "調整支援延伸思考的模型的推理強度。",
         "fast": "Fast",
         "fastDesc": "約快 1.5 倍，額度消耗也更快。子 Agent 跟隨。",
+        "codexFastDesc": "會消耗更多額度。在現有對話中切換時，Codex 會記住這個選擇。",
         "effortDesc": {
             "off": "停用延伸思考",
             "low": "快速回應，最少推理",

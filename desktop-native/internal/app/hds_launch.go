@@ -34,6 +34,7 @@ type hdsLaunch struct {
 	touched  bool
 	// model and effort: "" is the agent's own default.
 	model, effort string
+	fast          *bool // nil follows Codex; an explicit pick belongs to this draft only
 }
 
 func hdsLaunchCacheKey(host, agent, cwd, account string) string {
@@ -201,12 +202,28 @@ func (l *hdsLaunch) Args() []string {
 	if l == nil || !l.loaded {
 		return nil
 	}
-	return l.opts.Args(l.model, l.effort)
+	args := l.opts.Args(l.model, l.effort)
+	if l.fast != nil && l.supportsFast() {
+		tier := "default"
+		if *l.fast {
+			tier = "fast"
+		}
+		args = append(args, "-c", "service_tier="+tier)
+	}
+	return args
+}
+
+func (l *hdsLaunch) supportsFast() bool {
+	m := l.opts.Listed(l.opts.StartModel(l.model))
+	return l.agent == "codex" && m != nil && m.FastMode
 }
 
 func (l *hdsLaunch) setModel(id string) {
 	l.touched = true
 	l.model = id
+	if !l.supportsFast() {
+		l.fast = nil
+	}
 	if l.effort != "" && !slices.Contains(l.opts.EffortsFor(id), l.effort) {
 		l.effort = ""
 	}
@@ -272,12 +289,21 @@ func (a *App) hdsLaunchPickers(c *ui.Context, p *theme.Palette, l *hdsLaunch, bu
 		})
 		return
 	}
-	a.hdsPickers(c, p, &l.hdsPicker, hdsPickerView{
+	v := hdsPickerView{
 		agent: l.agent, opts: l.opts, launch: true,
 		model: l.model, effort: l.effort, checked: l.model,
 		levels: l.opts.EffortsFor(l.model), busy: busy,
 		modelTitle: i18n.T("herdr.launch.modelTitle", "Model to start on"),
 		fallback:   i18n.T("herdr.launch.defaultModel", "Default model"),
 		setModel:   l.setModel, setEffort: l.setEffort,
-	})
+	}
+	if l.supportsFast() {
+		v.fast = l.fast
+		if v.fast == nil {
+			on := l.opts.CurrentServiceTier == "priority" || l.opts.CurrentServiceTier == "fast"
+			v.fast = &on
+		}
+		v.setFast = func(on bool) { l.fast = &on }
+	}
+	a.hdsPickers(c, p, &l.hdsPicker, v)
 }

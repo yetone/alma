@@ -21,6 +21,7 @@ type AgentModelOption struct {
 	Efforts                       []string
 	HasEfforts                    bool
 	DefaultEffort                 string
+	FastMode                      bool
 }
 
 // Name is the label, else the ID.
@@ -59,6 +60,7 @@ func ParseAgentModels(v any) []AgentModelOption {
 			o.HasEfforts, o.Efforts = true, chatStrings(l)
 		}
 		o.DefaultEffort, _ = chatJstr(m["defaultEffort"])
+		o.FastMode = m["fastMode"] == true
 		out = append(out, o)
 	}
 	return out
@@ -86,6 +88,7 @@ type AgentLaunch struct {
 	Efforts                     []string
 	ModelArgs, EffortArgs       []string
 	CurrentModel, CurrentEffort string
+	CurrentServiceTier          string
 	// DefaultPermissionMode is the host's default permission mode ("ask" | "bypass")
 	// for Claude Code and Codex new chats; "" from older servers or other agents.
 	DefaultPermissionMode string
@@ -276,6 +279,7 @@ func ParseAgentLaunch(v any) AgentLaunch {
 		l.EffortArgs = chatStrings(t)
 	}
 	cur := chatJmap(m["current"])
+	l.CurrentServiceTier, _ = chatJstr(cur["serviceTier"])
 	if s, ok := chatJstr(cur["model"]); ok {
 		l.CurrentModel = strings.TrimSpace(s)
 	}

@@ -50,6 +50,32 @@ class AgentLaunchTest {
 
     private fun catalog(text: String) = AgentLaunchCatalog.decode(JsonValue.parse(text))!!
 
+    @Test fun codexFastFollowsTheChatAndStaysOutOfOtherLaunches() {
+        val c = catalog("""{"models":[{"id":"b","fastMode":true},{"id":"a"}],"launch":{"model":["-m","{model}"]},"current":{"model":"b","serviceTier":"fast"}}""")
+        val launch = AgentLaunchChoice(AgentKind.Codex) { c }.also { it.devSet(c) }
+        assertTrue(launch.supportsFast)
+        assertTrue(launch.fast)
+        assertTrue(launch.args.isEmpty())
+        launch.chooseFast(false)
+        assertEquals(listOf("-c", "service_tier=default"), launch.args)
+        launch.chooseFast(true)
+        assertEquals(listOf("-c", "service_tier=fast"), launch.args)
+        launch.chooseModel("a")
+        assertFalse(launch.supportsFast)
+        assertEquals(listOf("-m", "a"), launch.args)
+
+        val chat = AgentChatModel("p")
+        chat.assume(model = "b", effort = "high")
+        val sent = mutableListOf<String>()
+        val live = AgentSessionPick({ c }, chat, agent = "codex") { cmd, _ -> sent += cmd }.also { it.devSet(c) }
+        assertNull(live.fast)
+        live.chooseFast(true)
+        assertEquals(listOf("/fast"), sent)
+        assertNull(live.fast)
+        assertEquals("high", live.checkedEffort)
+        assertEquals("priority", HerdrAgentSettings.from(JsonValue.parse("""{"serviceTier":"priority"}""")).serviceTier)
+    }
+
     private val claude = """{
         "models":[
           {"id":"opus","label":"Opus","description":"Most capable"},

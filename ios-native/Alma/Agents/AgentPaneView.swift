@@ -4867,7 +4867,11 @@ struct AgentComposer: View, Equatable {
                 if !moreItems.isEmpty { AgentMoreButton { moreItems } }
                 if let picker = modelPicker {
                     if !picker.efforts.isEmpty { AgentEffortButton(state: picker) { switchEffort($0) } }
-                    AgentModelButton(state: picker, onModel: switchModel, request: modelRequest)
+                    AgentModelButton(state: picker, onModel: switchModel, request: modelRequest, onFast: { on in
+                        // /fast toggles. A change from another device may have reached the chat since the menu opened.
+                        guard let current = modelPicker, current.supportsFast, current.fast != on else { return }
+                        pick("/fast")
+                    })
                 } else if chat?.settings.model != nil || quickCommands.contains("model") {
                     AgentOwnModelButton(model: chat?.settings.model,
                                         onSwitch: quickCommands.contains("model") ? { pick("/model") } : nil)

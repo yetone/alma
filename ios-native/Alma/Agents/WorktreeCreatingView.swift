@@ -950,10 +950,10 @@ struct WorktreeCreatingView: View {
                                 picker.choose(effort: level)
                             }
                         }
-                        AgentModelButton(state: picker.state) { model, custom in
+                        AgentModelButton(state: picker.state, onModel: { model, custom in
                             Haptics.selection()
                             picker.choose(model: model, custom: custom)
-                        }
+                        }, onFast: picker.choose(fast:))
                     }
                     .disabled(c.busy)
                     // Only their colour: where they stand moves with the card.

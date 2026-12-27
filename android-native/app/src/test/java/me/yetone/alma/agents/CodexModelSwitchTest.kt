@@ -18,11 +18,11 @@ class CodexModelSwitchTest {
         val picked = AgentSessionPick.modelCommand("codex", "gpt-5.5", false)!!
         val level = AgentSessionPick.effortCommand("codex", "high", "gpt-5.5")!!
         val bareLevel = AgentSessionPick.effortCommand("codex", "low", null)!!
-        for (m in listOf(picked, level, bareLevel, " /model gpt-5.5")) {
+        for (m in listOf(picked, level, bareLevel, " /model gpt-5.5", "/fast", " /fast ")) {
             assertTrue(m, codex.commandShowsOnScreen(m))
             assertFalse(m, codex.commandOpensScreen(m))
         }
-        for (m in listOf("/model", "/model ", "/models x", "/review", "/status")) assertTrue(m, codex.commandOpensScreen(m))
+        for (m in listOf("/model", "/model ", "/models x", "/review", "/status", "/faster")) assertTrue(m, codex.commandOpensScreen(m))
     }
 
     @Test fun modelByItselfOpensAlmasList() {

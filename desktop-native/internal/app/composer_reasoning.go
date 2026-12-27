@@ -202,37 +202,49 @@ func (a *App) cmpReasoning(c *ui.Context, p *theme.Palette, key string, m *api.C
 			case showFast && cmpSupportsUltra(m):
 				a.cmpSpeedRow(c, p, key, m, disabled)
 			case showFast:
-				ui.Column(c).Padding(6.5, 13).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-					ui.Row(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).AlignItems(ui.Start).Children(func() {
-						lb := ui.ButtonBase(c).Grow(1).Shrink(1).Label(i18n.T("reasoning.fast", "Fast")).Disabled(disabled).Children(func() {
-							ui.Column(c).Children(func() {
-								ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-									if fastOn {
-										ui.Icon(c, cmpZapFill).Size(13, 13).TextColor(p.Foreground)
-									} else {
-										ui.Icon(c, cmpZap).Size(13, 13).TextColor(p.MutedForeground)
-									}
-									ui.Text(c, i18n.T("reasoning.fast", "Fast")).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
-								})
-								ui.Text(c, i18n.T("reasoning.fastDesc", "About 1.5× faster, uses plan limits faster. Subagents follow it.")).
-									FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground)
-							})
-						})
-						toggled := lb.Clicked()
-						ui.Box(c).Margin(1.625, 0, 0, 0).Children(func() {
-							if cmpSwitch(c, p, "reasoning-fast", fastOn, disabled) {
-								toggled = true
-							}
-						})
-						if toggled && !disabled {
-							a.cmpSetFast(key, !fastOn)
-						}
-					})
-				})
+				cmpFastRow(c, p, &fastOn, disabled, i18n.T("reasoning.fastDesc", "About 1.5× faster, uses plan limits faster. Subagents follow it."), func(on bool) { a.cmpSetFast(key, on) })
 			}
 		})
 	})
 	a.cmp.effortIn = panel.Hovered()
+}
+
+// cmpFastRow is shared by the reasoning card and Herdr's model picker.
+func cmpFastRow(c *ui.Context, p *theme.Palette, fast *bool, disabled bool, description string, set func(bool)) {
+	label := i18n.T("reasoning.fast", "Fast")
+	if fast == nil {
+		label += " · /fast"
+	}
+	fastOn := fast != nil && *fast
+	ui.Column(c).Padding(6.5, 13).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+		ui.Row(c).Margin(0, -6.5).Padding(4.875, 6.5).Gap(9.75).AlignItems(ui.Start).Children(func() {
+			lb := ui.ButtonBase(c).Grow(1).Shrink(1).Label(label).Disabled(disabled).Children(func() {
+				ui.Column(c).Children(func() {
+					ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
+						if fastOn {
+							ui.Icon(c, cmpZapFill).Size(13, 13).TextColor(p.Foreground)
+						} else {
+							ui.Icon(c, cmpZap).Size(13, 13).TextColor(p.MutedForeground)
+						}
+						ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(1.25).TextColor(p.Foreground)
+					})
+					ui.Text(c, description).
+						FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground)
+				})
+			})
+			toggled := lb.Clicked()
+			if fast != nil {
+				ui.Box(c).Margin(1.625, 0, 0, 0).Children(func() {
+					if cmpSwitch(c, p, "reasoning-fast", fastOn, disabled) {
+						toggled = true
+					}
+				})
+			}
+			if toggled && !disabled {
+				set(!fastOn)
+			}
+		})
+	})
 }
 
 func (a *App) cmpEffortRow(c *ui.Context, p *theme.Palette, key, o string, sel, disabled bool) {

@@ -1019,6 +1019,7 @@ data class HerdrAgentSettings(
     val contextTokens: Int? = null,
     /** How many the context holds, where the agent's transcript says (Codex). */
     val contextWindow: Int? = null,
+    val serviceTier: String? = null,
 ) {
     companion object {
         fun from(j: JsonValue?): HerdrAgentSettings {
@@ -1031,6 +1032,7 @@ data class HerdrAgentSettings(
                 defaultModel = config?.get("default")?.string,
                 start = text(config?.get("start")),
                 startEffort = text(config?.get("effort"))?.lowercase(),
+                serviceTier = text(j?.get("serviceTier")),
                 contextTokens = j?.get("contextTokens")?.int?.takeIf { it > 0 },
                 contextWindow = j?.get("contextWindow")?.int?.takeIf { it > 0 },
             )

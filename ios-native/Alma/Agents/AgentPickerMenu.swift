@@ -1,5 +1,7 @@
 import SwiftUI
 
+private let codexFastNote = String(localized: "Uses more quota. In a running chat, Codex saves this choice.")
+
 /// A chat's model, by name in the composer's row: a new chat's, picked for
 /// its start (WorktreeCreatingView), and a running one's, switched with
 /// `/model` (AgentComposer). The check sits on what runs: a pick, else what
@@ -11,6 +13,7 @@ struct AgentModelButton: View {
     var onModel: (_ model: String?, _ custom: Bool) -> Void
     /// Bumped to open the list from elsewhere (a bare `/model`).
     var request = 0
+    var onFast: ((Bool) -> Void)? = nil
     @State private var choosingModel = false
     @State private var typing = false
     @State private var typed = ""
@@ -29,7 +32,7 @@ struct AgentModelButton: View {
             button
                 .onChange(of: request) { choosingModel = true }
                 .apartSheet(isPresented: $choosingModel, size: AgentModelSheet.size(state)) {
-                    AgentModelSheet(state: state, onModel: onModel)
+                    AgentModelSheet(state: state, onModel: onModel, onFast: onFast)
                 }
                 .alert("Custom model", isPresented: $typing) {
                     TextField("Model ID", text: $typed)
@@ -83,6 +86,12 @@ struct AgentModelButton: View {
             typed = ""
             typing = true
         })
+        if state.supportsFast, let onFast {
+            rows.append(AttachMenuItem(title: state.fast == nil ? "Fast · /fast" : "Fast", image: "bolt",
+                                       subtitle: codexFastNote, startsGroup: true, checked: state.fast == true) {
+                onFast(state.fast != true)
+            })
+        }
         if state.stale {
             rows.append(AttachMenuItem(title: String(localized: "Update Alma on the computer to see which is in use"),
                                        disabled: true, startsGroup: true))
@@ -97,6 +106,7 @@ struct AgentModelButton: View {
 struct AgentModelSheet: View {
     let state: AgentPickerState
     var onModel: (_ model: String?, _ custom: Bool) -> Void
+    var onFast: ((Bool) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var typing = false
@@ -150,6 +160,21 @@ struct AgentModelSheet: View {
         }
         let typedID = q.isEmpty || launch.model(q) != nil || !AgentLaunch.validModel(q) ? nil : q
         let rows = List {
+            if q.isEmpty, state.supportsFast, let onFast {
+                Section {
+                    if let fast = state.fast {
+                        SpeedRow(speed: Binding(get: { fast ? .fast : .standard }, set: { speed in
+                            onFast(speed.isFast)
+                            dismiss()
+                        }), ultrafast: false)
+                        .accessibilityIdentifier("agentModelFast")
+                    } else {
+                        Button("Fast · /fast") { onFast(true); dismiss() }
+                    }
+                } footer: {
+                    Text(codexFastNote)
+                }
+            }
             if q.isEmpty, state.offersDefault || state.unlisted != nil {
                 Section {
                     if state.offersDefault {
