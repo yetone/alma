@@ -148,5 +148,7 @@ func sbOnPaint(pt *ui.Painter, r ui.Rect, radius float32, p *theme.Palette) {
 	pt.Fill(r, p.SidebarAccent, radius)
 }
 
-// mgNavHl is .nav-hl's ground: color-mix(fg 6.5%).
-func mgNavHl(p *theme.Palette) ui.Color { return p.Foreground.Alpha(0.065) }
+// mgNavHl is .nav-hl's ground: the muted fill a hovered sidebar row wears
+// (p.Muted), so an open or highlighted row stands out as clearly as the one
+// under the pointer.
+func mgNavHl(p *theme.Palette) ui.Color { return p.Muted }
