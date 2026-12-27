@@ -45,6 +45,34 @@ func openTestDB(t *testing.T) (*sql.DB, string) {
 	return db, dir
 }
 
+func TestBotProfileTruncationKeepsWholeRunes(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+
+	// The 64- and 500-byte limits fall inside the last character of each field.
+	name := strings.Repeat("星", 21)
+	desc := strings.Repeat("a", 498)
+	bot, err := reg.CreateBot(ctx, CreateBotInput{Name: name + "光", Description: desc + "🌟"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bot.Name != name || bot.Description != desc {
+		t.Errorf("CreateBot saved %q and %q", bot.Name, bot.Description)
+	}
+
+	name = strings.Repeat("b", 62)
+	desc = strings.Repeat("月", 166)
+	newName, newDesc := name+"🌙", desc+"光"
+	bot, err = reg.UpdateBot(ctx, bot.ID, UpdateBotInput{Name: &newName, Description: &newDesc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bot.Name != name || bot.Description != desc {
+		t.Errorf("UpdateBot saved %q and %q", bot.Name, bot.Description)
+	}
+}
+
 func TestRegistryCRUDTemplatesProposalsGroupsAndSpend(t *testing.T) {
 	ctx := context.Background()
 	db, dir := openTestDB(t)

@@ -829,10 +829,7 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	if _, err := r.EnsureDefaultBot(ctx, ""); err != nil {
 		return nil, err
 	}
-	name := strings.TrimSpace(in.Name)
-	if len(name) > 64 {
-		name = name[:64]
-	}
+	name := truncateUTF8(strings.TrimSpace(in.Name), 64)
 	if name == "" {
 		return nil, berr(400, "Bot name is required")
 	}
@@ -871,10 +868,7 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	if in.Avatar != nil && strings.TrimSpace(*in.Avatar) != "" {
 		avatar = avatarToken(*in.Avatar)
 	}
-	desc := strings.TrimSpace(in.Description)
-	if len(desc) > 500 {
-		desc = desc[:500]
-	}
+	desc := truncateUTF8(strings.TrimSpace(in.Description), 500)
 
 	soulPath := filepath.Join(r.configDir, "bots", id, "SOUL.md")
 	soulContent := in.Soul
@@ -976,14 +970,10 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 	}
 	name := existing.Name
 	if in.Name != nil {
-		n := strings.TrimSpace(*in.Name)
-		if len(n) > 64 {
-			n = n[:64]
-		}
-		if n == "" {
+		name = truncateUTF8(strings.TrimSpace(*in.Name), 64)
+		if name == "" {
 			return nil, berr(400, "Bot name cannot be empty")
 		}
-		name = n
 	}
 	avatar := existing.Avatar
 	if in.ClearAvatar {
@@ -1003,11 +993,7 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 	}
 	desc := existing.Description
 	if in.Description != nil {
-		d := strings.TrimSpace(*in.Description)
-		if len(d) > 500 {
-			d = d[:500]
-		}
-		desc = d
+		desc = truncateUTF8(strings.TrimSpace(*in.Description), 500)
 	}
 	dm := existing.DmThreadID
 	if in.ClearDmThreadID {
