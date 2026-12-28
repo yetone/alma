@@ -741,6 +741,7 @@ func firstPaneID(v any) (string, bool) {
 type taskRequest struct {
 	text                        string
 	pane, workspace, cwd, agent string // "" is undefined
+	account                     string // optional AgentAccount id
 	title                       string
 	// args are the agent's command-line arguments (nil: none).
 	args []string
@@ -1051,7 +1052,7 @@ func withSkipPermissions(agent string, args []string) []string {
 
 // startAgent opens an agent in a fresh pane with args; the name herdr knows
 // it by, "" when it typed the command instead.
-func (h *hubSession) startAgent(pane, agent string, args []string) (string, error) {
+func (h *hubSession) startAgent(pane, agent, account string, args []string) (string, error) {
 	name := agent + "-" + h.s.randHex()
 	if h.s.skipPermissions(h.ctx) {
 		args = withSkipPermissions(agent, args)
@@ -1069,6 +1070,9 @@ func (h *hubSession) startAgent(pane, agent string, args []string) (string, erro
 		p.Set("name", name)
 		p.Set("kind", agent)
 		p.Set("pane_id", pane)
+		if account != "" {
+			p.Set("account", account)
+		}
 		if len(args) > 0 {
 			p.Set("args", strs(args))
 		}
@@ -1345,7 +1349,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	name := ""
 	if !req.asleep {
 		var err error
-		if name, err = h.startAgent(pane, agent, req.args); err != nil {
+		if name, err = h.startAgent(pane, agent, req.account, req.args); err != nil {
 			h.dropBlank(pane, err)
 			return nil, err
 		}

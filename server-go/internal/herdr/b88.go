@@ -692,6 +692,7 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 		workspace:       trimmedStr(b.Val("workspace")),
 		cwd:             cwd,
 		agent:           agent,
+		account:         trimmedStr(b.Val("account")),
 		title:           trimmedStr(b.Val("title")),
 		args:            args,
 		newWorkspace:    newWorkspace,

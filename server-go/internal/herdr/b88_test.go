@@ -772,3 +772,65 @@ func TestCodexOpensItsSessionOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskForwardsAccountToAgentStart(t *testing.T) {
+	origIsDir := isDir
+	isDir = func(string) bool { return true }
+	defer func() { isDir = origIsDir }()
+
+	for _, tc := range []struct {
+		name        string
+		body        string
+		wantAccount any
+	}{
+		{
+			name:        "with account",
+			body:        `{"cwd":"/home/joe/proj","agent":"claude","account":"acct-a","text":"hi"}`,
+			wantAccount: "acct-a",
+		},
+		{
+			name:        "without account",
+			body:        `{"cwd":"/home/joe/proj","agent":"claude","text":"hi"}`,
+			wantAccount: nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHub()
+			f.snap = map[string]any{
+				"workspaces": []any{map[string]any{"workspace_id": "hc:sp1", "label": "proj", "folder": "/home/joe/proj"}},
+				"tabs":       []any{},
+				"panes":      []any{},
+			}
+			var startParams *jsonx.Object
+			f.calls["tab.create"] = func(*jsonx.Object) (any, *jsonx.Object) {
+				f.snap = map[string]any{
+					"workspaces": []any{map[string]any{"workspace_id": "hc:sp1", "label": "proj", "folder": "/home/joe/proj"}},
+					"tabs":       []any{map[string]any{"tab_id": "hc:tb1", "workspace_id": "hc:sp1"}},
+					"panes":      []any{map[string]any{"pane_id": "hc:t1", "tab_id": "hc:tb1", "workspace_id": "hc:sp1", "cwd": "/home/joe/proj"}},
+				}
+				return map[string]any{"tab": map[string]any{"tab_id": "hc:tb1"}, "root_pane": map[string]any{"pane_id": "hc:t1"}}, nil
+			}
+			f.calls["agent.start"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+				startParams = p
+				return map[string]any{"agent": map[string]any{"name": p.Val("name"), "pane_id": "hc:t1"}}, nil
+			}
+			f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) {
+				return map[string]any{"started": true}, nil
+			}
+			f.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+				return map[string]any{"read": map[string]any{"text": ""}}, nil
+			}
+			reg, _ := hubReg(f)
+			got := routetest.Obj(t, reg, "POST", "/api/herdr/task", tc.body, 200)
+			if got.Val("error") != nil {
+				t.Fatalf("POST /api/herdr/task failed: %s", js(got))
+			}
+			if startParams == nil {
+				t.Fatal("agent.start was not called")
+			}
+			if startParams.Val("account") != tc.wantAccount {
+				t.Fatalf("agent.start account = %#v, want %#v (params=%s)", startParams.Val("account"), tc.wantAccount, js(startParams))
+			}
+		})
+	}
+}
