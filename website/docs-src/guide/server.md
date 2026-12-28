@@ -99,6 +99,64 @@ Subscription providers (Codex, Cursor) sign in through a browser. On a server, *
 | `alma-server status` | Show what is connected |
 | `alma-server chat` | Chat in the terminal |
 
+## Remote screen on a headless server
+
+The phone app can show and control this machine's screen. On a server with no monitor there is no screen to show — but a virtual one works: Xvfb provides the display, a small window manager gives it windows, and `xdotool` carries the phone's taps and typing into it.
+
+```bash
+sudo apt install xvfb openbox xterm xdotool xclip   # Debian/Ubuntu
+Xvfb :99 -screen 0 1280x800x24 &
+DISPLAY=:99 openbox &
+DISPLAY=:99 xterm &
+```
+
+`xclip` is what clipboard sync between the phone and this desktop shells out to; without it, clipboard sync silently does nothing. 1280×800 matches a phone held sideways; a larger virtual screen only makes the text smaller on the phone.
+
+You do not need to pass `DISPLAY` to `alma-server`: when its own environment has no display, it looks for a graphical session belonging to the same user, including an X socket under `/tmp/.X11-unix`. Two ordering details matter in practice:
+
+- **Start Xvfb before `alma-server`.** Screen frames are picked up per connection, but the input path binds to the session that existed when the server started. If Xvfb starts after Alma, the phone sees the picture but taps and typing go nowhere until Alma restarts. With systemd, order the units (`After=`/`Wants=` on the Xvfb unit), or wait for `/tmp/.X11-unix/X99` to exist before starting Alma.
+- **Run Xvfb as the same user as Alma.** Session discovery only considers X sockets owned by Alma's user.
+
+A minimal pair of user units:
+
+```ini
+# ~/.config/systemd/user/xvfb.service
+[Unit]
+Description=Virtual display for Alma remote screen
+
+[Service]
+ExecStart=/usr/bin/Xvfb :99 -screen 0 1280x800x24
+ExecStartPost=/bin/sh -c 'DISPLAY=:99 openbox & DISPLAY=:99 xterm &'
+Restart=always
+
+[Install]
+WantedBy=default.target
+```
+
+```ini
+# in alma-server.service
+[Unit]
+After=xvfb.service
+Wants=xvfb.service
+
+[Service]
+Environment=LANG=C.UTF-8
+```
+
+The `LANG` line is for typing non-ASCII text from the phone: a service environment often has a POSIX locale, under which `xdotool type` rejects multibyte characters and the text never lands. A UTF-8 locale on the Alma service fixes it. If characters still drop from fast CJK input, that is `xdotool type --delay 0` losing keys against some X clients; a small `xdotool` wrapper earlier in `PATH` that raises the type delay (40 ms worked in testing) is a reliable workaround until the delay is configurable.
+
+This gives you a desktop you can look at and poke from the phone — a terminal, a browser, files. It is separate from the agent's own computer-use tool, which is macOS-only: on a Linux server the agent cannot drive this desktop itself.
+
+If the phone shows no picture, `GET /api/screen-live/diag` on the server reports what the screen path found.
+
+## Health check
+
+`GET /api/health` answers once the server is up, which makes it a convenient probe for systemd, a container healthcheck, or an uptime monitor:
+
+```bash
+curl -fsS http://127.0.0.1:23001/api/health
+```
+
 ## Updates
 
 The server updates itself. Every 30 minutes it checks for a release, downloads and verifies it, and restarts into it once no reply is being written, no scheduled task is due and no herdr agent is working. If a new version fails to start, the previous one keeps running. The phone app's Settings shows the server's version and can install an update right away.

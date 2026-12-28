@@ -99,6 +99,64 @@ ssh -N -L 23001:127.0.0.1:23001 you@your-server
 | `alma-server status` | 查看连接状态 |
 | `alma-server chat` | 在终端里聊天 |
 
+## 无头服务器上的远程屏幕
+
+手机 App 可以显示并控制这台机器的屏幕。没有显示器的服务器上没有屏幕可显示——但虚拟屏幕可以：Xvfb 提供显示，一个小窗口管理器给它窗口，`xdotool` 把手机上的点按和输入送进去。
+
+```bash
+sudo apt install xvfb openbox xterm xdotool xclip   # Debian/Ubuntu
+Xvfb :99 -screen 0 1280x800x24 &
+DISPLAY=:99 openbox &
+DISPLAY=:99 xterm &
+```
+
+`xclip` 是手机与这个桌面之间剪贴板同步实际调用的工具；没有它，剪贴板同步会静默失效。1280×800 与手机横屏对应；虚拟屏幕再大，手机上看到的字只会更小。
+
+不需要给 `alma-server` 传 `DISPLAY`：它自己的环境里没有显示时，会去找属于同一用户的图形会话，包括 `/tmp/.X11-unix` 下的 X socket。实际部署中有两个顺序细节要注意：
+
+- **先启动 Xvfb，再启动 `alma-server`。** 画面是每次连接时重新发现的，但输入路径绑定的是服务器启动时已存在的会话。如果 Xvfb 在 Alma 之后才启动，手机能看到画面，点按和输入却没有反应，直到重启 Alma。用 systemd 时给两个 unit 排好序（Alma 的 unit 里写 `After=`/`Wants=` 指向 Xvfb unit），或者等 `/tmp/.X11-unix/X99` 出现后再启动 Alma。
+- **Xvfb 与 Alma 用同一个用户运行。** 会话发现只考虑属于 Alma 用户的 X socket。
+
+一对最小的用户 unit：
+
+```ini
+# ~/.config/systemd/user/xvfb.service
+[Unit]
+Description=Virtual display for Alma remote screen
+
+[Service]
+ExecStart=/usr/bin/Xvfb :99 -screen 0 1280x800x24
+ExecStartPost=/bin/sh -c 'DISPLAY=:99 openbox & DISPLAY=:99 xterm &'
+Restart=always
+
+[Install]
+WantedBy=default.target
+```
+
+```ini
+# 写进 alma-server.service
+[Unit]
+After=xvfb.service
+Wants=xvfb.service
+
+[Service]
+Environment=LANG=C.UTF-8
+```
+
+`LANG` 这一行是为了从手机输入非 ASCII 文字：服务环境常常是 POSIX locale，在这种 locale 下 `xdotool type` 会拒绝多字节字符，文字根本落不进去。给 Alma 服务设一个 UTF-8 locale 即可。如果快速输入中文时仍然丢字，那是 `xdotool type --delay 0` 对某些 X 客户端丢键；在 `PATH` 前面放一个把 type delay 抬高的小 `xdotool` wrapper（实测 40 ms 可靠）是可行的临时办法，直到这个 delay 变得可配置。
+
+这样你就有了一个能从手机上看、能点的桌面——终端、浏览器、文件。它和 agent 自己的 computer-use 工具是两回事，后者只支持 macOS：在 Linux 服务器上，agent 不能自己操作这个桌面。
+
+如果手机上没有画面，服务器上的 `GET /api/screen-live/diag` 会报告屏幕路径找到了什么。
+
+## 健康检查
+
+服务器起来后 `GET /api/health` 就会响应，适合用作 systemd、容器 healthcheck 或 uptime 监控的探针：
+
+```bash
+curl -fsS http://127.0.0.1:23001/api/health
+```
+
 ## 更新
 
 服务器会自动更新：每 30 分钟检查一次新版本，下载并校验后，在没有回复正在生成、没有即将运行的定时任务、也没有 herdr 代理在工作时重启到新版本。新版本启动失败会自动回到上一个版本。手机 App 的设置里能看到服务器版本，也可以立即安装更新。
