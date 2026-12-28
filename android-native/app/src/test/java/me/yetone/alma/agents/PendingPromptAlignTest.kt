@@ -181,10 +181,154 @@ conversation with Alma. How should the real app work?  counts.
         assertFalse(p.shownOn("⏺ User answered Claude's questions:\n  · Which license? → MIT"))
     }
 
+    @Test fun ompAskDialogUsesCursorKeysAndCheckboxes() {
+        val single = """
+╭──────────────────────────────╮
+│ Which approach?              │
+├──────────────────────────────┤
+│ ❯ ○ Direct implementation    │
+│   ○ Plan first               │
+│                              │
+│ Enter select · n note · ↑/↓ move · Esc cancel │
+╰──────────────────────────────╯
+"""
+        val p = PendingPrompt.parse(single)!!
+        assertEquals(listOf("Direct implementation", "Plan first", "Type something."), p.options.map { it.label })
+        assertEquals(0, p.cursor)
+        assertTrue(p.bare)
+        assertFalse(p.spaceToggles)
+
+        val multi = """
+╭──────────────────────────────╮
+│ Pick areas                   │
+├──────────────────────────────┤
+│ ❯ ☐ Android                  │
+│   ☑ Backend                  │
+│   ☐ Other (type your own)    │
+│                              │
+│ Space toggle · Enter submit · ↑/↓ move · Esc cancel │
+╰──────────────────────────────╯
+"""
+        val m = PendingPrompt.parse(multi)!!
+        assertEquals(listOf("Android", "Backend", "Type something."), m.options.map { it.label })
+        assertEquals(listOf(false, true, false), m.options.map { it.checked })
+        assertTrue(m.isFreeText(2))
+        assertEquals(0, m.cursor)
+        assertTrue(m.spaceToggles)
+    }
+
+    @Test fun ompFormDialogUsesActiveFieldAndSubmitRow() {
+        val screen = """
+╭─ Ask · 2 of 3 answered ──────────────────────────────────────╮
+│ 背景：选清楚边界再定。                                        │
+│                                                              │
+│ ✓ 这个 agent 需要哪些能力？（可多选）                         │
+│    读屏/写字   发送任务   +2                                  │
+│                                                              │
+│ 部署与环境约束（可多选）                                      │
+│   ☐ 必须能脱离 Alma.app 独立运行                             │
+│ ❯ ☐ 希望单个可执行文件/小工具                                │
+│   ☐ 可以依赖 Alma server 在运行                              │
+│   ☐ 需要跨平台（macOS/Linux/Windows）                        │
+│   ☐ 只在本机 macOS 用                                        │
+│   ☐ Other: type your own                                     │
+│                                                              │
+│ ✓ 倾向的实现方案                                              │
+│    ✓ alma_cli   apis   +1                                    │
+│                                                              │
+│   Submit                                                     │
+╰──────────────────────────────────────────────────────────────╯
+"""
+        val ask = call("""{"id":"t1","name":"ask_user_question","input":{"questions":[
+          {"question":"这个 agent 需要哪些能力？","multiSelect":true,"options":[{"label":"读屏/写字"},{"label":"发送任务"},{"label":"新建任务"},{"label":"远程电脑"}]},
+          {"question":"部署与环境约束","multiSelect":true,"options":[
+            {"label":"必须能脱离 Alma.app 独立运行"},{"label":"希望单个可执行文件/小工具"},
+            {"label":"可以依赖 Alma server 在运行"},{"label":"需要跨平台（macOS/Linux/Windows）"},
+            {"label":"只在本机 macOS 用"}]},
+          {"question":"倾向的实现方案","options":[{"label":"alma_cli"},{"label":"apis"},{"label":"standalone"}]}
+        ]}}""")
+        val p = PendingPrompt.parse(screen)!!.aligned(listOf(ask))
+        assertTrue(p.ompForm)
+        assertFalse(p.ompSubmit)
+        assertEquals(1, p.callIndex)
+        assertEquals("部署与环境约束", p.question)
+        assertEquals(listOf(
+            "必须能脱离 Alma.app 独立运行",
+            "希望单个可执行文件/小工具",
+            "可以依赖 Alma server 在运行",
+            "需要跨平台（macOS/Linux/Windows）",
+            "只在本机 macOS 用",
+            "Type something.",
+        ), p.options.map { it.label })
+        assertEquals(listOf(false, false, false, false, false, false), p.options.map { it.checked })
+        assertEquals(1, p.cursor)
+        assertTrue(p.spaceToggles)
+        assertTrue(p.isFreeText(5))
+
+        val submitScreen = """
+╭─ Ask · 2 of 3 answered ──────────────────────────────────────╮
+│ ✓ 这个 agent 需要哪些能力？（可多选）                         │
+│    读屏/写字   发送任务   +2                                  │
+│                                                              │
+│ ○ 部署与环境约束（可多选）                                    │
+│    必须能脱离 Alma.app…   希望单个可执行文件/…   +3          │
+│                                                              │
+│ ✓ 倾向的实现方案                                              │
+│    ✓ alma_cli   apis   +1                                    │
+│                                                              │
+│ ❯ Submit                                                     │
+╰──────────────────────────────────────────────────────────────╯
+"""
+        val s = PendingPrompt.parse(submitScreen)!!
+        assertTrue(s.ompForm)
+        assertTrue(s.ompSubmit)
+        assertTrue(s.options.isEmpty())
+    }
+
+    @Test fun inlineHcMentionDoesNotBlankTheOmpForm() {
+        val screen = """
+ User injected via <hc from="t199">: create a test form.
+ Just call ask with form. Only form.
+╭─ Ask · 1 of 2 answered ──────────────────────────────╮
+│ 测试多选                                             │
+│ ❯ ☐ 甲                                               │
+│   ☐ 乙                                               │
+│   ☐ Other: type your own                             │
+│                                                      │
+│ ✓ 测试单选                                           │
+│    ✓ A   B                                           │
+│                                                      │
+│   Submit                                             │
+╰──────────────────────────────────────────────────────╯
+"""
+        val p = PendingPrompt.parse(screen)
+        assertTrue(p?.ompForm == true)
+        assertEquals("测试多选", p?.question)
+        assertEquals(listOf("甲", "乙", "Type something."), p?.options?.map { it.label })
+    }
+
+    @Test fun ompPromptKeysRequireAReadCursor() {
+        val p = PendingPrompt(
+            question = "Which?",
+            options = listOf(
+                PendingPrompt.Option("1", "A", selected = false),
+                PendingPrompt.Option("2", "B", selected = false),
+            ),
+            bare = true,
+        )
+        assertEquals(listOf("down", "enter"), ompPromptKeys(1, p.copy(cursor = 0), "enter"))
+        assertEquals(listOf("up", "space"), ompPromptKeys(0, p.copy(cursor = 1), "space"))
+        assertNull(ompPromptKeys(1, p, "space"))
+    }
+
     @Test fun choicesOfOtherKindsFromTheCall() {
-        val multi = PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}]}]}}""")))!!
-        assertEquals(listOf("A", "B"), multi.options.map { it.label })
-        assertEquals(listOf(false, false), multi.options.map { it.checked })
+        val multi = PendingPrompt.fromCall(
+            listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}] }]}}""")),
+            omp = true,
+        )!!
+        assertEquals(listOf("A", "B", "Type something."), multi.options.map { it.label })
+        assertEquals(listOf(false, false, false), multi.options.map { it.checked })
+        assertTrue(multi.isFreeText(2))
         val pi = PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"选哪个？","options":["甲","乙"]}]}}""")))!!
         assertEquals(listOf("甲", "乙"), pi.options.map { it.label })
         assertNull(PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"Bash","input":{"command":"ls"}}"""))))

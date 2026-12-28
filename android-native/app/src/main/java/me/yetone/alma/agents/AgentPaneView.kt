@@ -2911,6 +2911,8 @@ internal fun AgentPromptBanner(
     ceiling: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val scope = rememberCoroutineScope()
+    /** Whether this pane uses omp's ask dialog (Up/Down cursor, Enter/Space). */
+    val isOmpPrompt = pane.agent.equals("omp", ignoreCase = true)
     /** The question as read off the screen. */
     var parsed by remember { mutableStateOf<PendingPrompt?>(null) }
     var screen by remember { mutableStateOf("") }
@@ -2921,7 +2923,7 @@ internal fun AgentPromptBanner(
     /** The question as shown and answered: the screen's, in the transcript's
      *  words; or, while the screen isn't read or makes no sense, the
      *  transcript's question alone. */
-    val prompt = parsed?.aligned(pending) ?: PendingPrompt.fromCall(pending, plain)
+    val prompt = parsed?.aligned(pending) ?: PendingPrompt.fromCall(pending, plain, omp = isOmpPrompt)
     var showScreen by remember { mutableStateOf(false) }
     /** The choice just sent, ticked until the agent moves on. */
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -2998,7 +3000,8 @@ internal fun AgentPromptBanner(
 
     /** Enter on `row`, or the option's number when the cursor can't be seen;
      *  the option's own keys when it has them (agy's approval panel), a
-     *  pause between their groups. */
+     *  pause between their groups. omp's ask dialog always moves its
+     *  cursor: digits do nothing there, so an option tap used to be lost. */
     suspend fun press(number: String, row: Int, p: PendingPrompt) {
         val keys = p.keys(number)
         if (!keys.isNullOrEmpty()) {
@@ -3008,15 +3011,35 @@ internal fun AgentPromptBanner(
             }
             return
         }
+        if (isOmpPrompt) {
+            val keys = ompPromptKeys(row, p, "enter")
+                ?: throw IllegalStateException("Couldn't read the option cursor on the computer.")
+            agents.sendKeys(pane, keys)
+            return
+        }
         val steps = p.steps(row)
-        if (steps != null) agents.sendKeys(pane, move(steps) + "enter") else agents.sendText(pane, number)
+        if (steps != null) {
+            agents.sendKeys(pane, move(steps) + "enter")
+        } else {
+            agents.sendText(pane, number)
+        }
     }
 
-    /** Ticks the box on `row`: Enter, or Space where the keys under the
-     *  choices say so (agy, whose Enter answers the question). */
+    /** Ticks the box on `row`: Space for omp's multi-select ask dialog,
+     *  Space where the keys under the choices say so (agy), else Enter. */
     suspend fun tick(number: String, row: Int, p: PendingPrompt) {
+        if (isOmpPrompt && p.spaceToggles) {
+            val keys = ompPromptKeys(row, p, "space")
+                ?: throw IllegalStateException("Couldn't read the option cursor on the computer.")
+            agents.sendKeys(pane, keys)
+            return
+        }
         val steps = p.steps(row)
-        if (p.spaceToggles && steps != null) agents.sendKeys(pane, move(steps) + p.toggleKey) else press(number, row, p)
+        if (p.spaceToggles && steps != null) {
+            agents.sendKeys(pane, move(steps) + p.toggleKey)
+        } else {
+            press(number, row, p)
+        }
     }
 
     /** The question on screen now, when it is still `seen`: the same
@@ -3041,9 +3064,17 @@ internal fun AgentPromptBanner(
         // A question built from the transcript goes to the screen's when it
         // reads as the same question; when the screen makes no sense but
         // shows the question and its choices, by its numbers.
-        if (read == null && seen.fromCall) {
-            val built = PendingPrompt.fromCall(pending, plain)
-            if (built != null && built.isSameQuestion(seen) && built.shownOn(plain)) return built
+        if (seen.fromCall) {
+            val built = PendingPrompt.fromCall(pending, plain, omp = isOmpPrompt)
+            if (built != null && built.isSameQuestion(seen)) {
+                // OMP keeps the authoritative pending ask in the transcript,
+                // while its terminal dialog can be hidden behind the phone
+                // card or omit the question text from a short screen read.
+                // Do not drop a valid tap merely because that read cannot
+                // prove the same form; the pending tool call still has the
+                // exact question and options we are answering.
+                if (isOmpPrompt || (read == null && built.shownOn(plain))) return built
+            }
         }
         val now = read?.aligned(pending)
         if (now == null || !(if (seen.fromCall) now.question == seen.question else now.isSameAsk(seen))) {
@@ -3054,6 +3085,20 @@ internal fun AgentPromptBanner(
         }
         if (read != parsed) parsed = read
         return now
+    }
+
+    /** OMP's mobile card already represents the pending transcript question.
+     *  A second terminal read can be partial or hidden behind the card, so do
+     *  not reject a valid tap before sending its cursor keys. Other agents keep
+     *  the existing stale-screen confirmation. */
+    suspend fun promptForSend(seen: PendingPrompt, failed: (String) -> Unit = {}): PendingPrompt? {
+        if (!isOmpPrompt) return confirm(seen, failed)
+        if (!seen.fromCall) return seen
+        val reason = "Couldn't read the question on the computer."
+        failure = reason
+        failed(reason)
+        Haptics.notify(Haptics.Notify.Warning)
+        return null
     }
 
     /** Options go by Enter on their row rather than their number, which
@@ -3083,7 +3128,7 @@ internal fun AgentPromptBanner(
             }
             scope.launch {
                 var reason: String? = null
-                val now = confirm(seen) { reason = it } ?: run {
+                val now = promptForSend(seen) { reason = it } ?: run {
                     restoreCheck()
                     if (reason != null) failure = reason
                     return@launch
@@ -3093,7 +3138,11 @@ internal fun AgentPromptBanner(
                     tick(now.options[i].number, now.row(i), now)
                     delay(300)
                     reread()
-                    pendingChecks = pendingChecks - option.number
+                    // omp's ask dialog may be unreadable as a parsed prompt;
+                    // keep the optimistic tick until the screen reports the
+                    // box state (otherwise the Submit button never enables).
+                    val echoed = if (isOmpPrompt) parsed?.aligned(pending)?.options?.getOrNull(i)?.checked else true
+                    if (!isOmpPrompt || echoed != null) pendingChecks = pendingChecks - option.number
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -3117,7 +3166,7 @@ internal fun AgentPromptBanner(
                     me.yetone.alma.design.Hitstop.commit(reduceMotion)
                     onAnswer(seen)
                     var reason: String? = null
-                    val now = confirm(seen) { reason = it } ?: return@launch onNotSent(reason)
+                    val now = promptForSend(seen) { reason = it } ?: return@launch onNotSent(reason)
                     try {
                         val i = seen.indexIn(now, index)
                         press(now.options[i].number, now.row(i), now)
@@ -3161,7 +3210,7 @@ internal fun AgentPromptBanner(
         if (to == from) return
         Haptics.selection()
         pageScope.launch {
-            confirm(seen) ?: return@launch
+            promptForSend(seen) ?: return@launch
             runCatching { agents.sendKeys(pane, List(kotlin.math.abs(to - from)) { if (to < from) "left" else "right" }) }
             for (ms in listOf(200L, 500L)) {
                 delay(ms)
@@ -3177,7 +3226,7 @@ internal fun AgentPromptBanner(
         onAnswer(seen)
         pageScope.launch {
             var reason: String? = null
-            confirm(seen) { reason = it } ?: return@launch onNotSent(reason)
+            promptForSend(seen) { reason = it } ?: return@launch onNotSent(reason)
             try {
                 agents.sendKeys(pane, listOf("esc"))
             } catch (e: CancellationException) {
@@ -3211,7 +3260,7 @@ internal fun AgentPromptBanner(
         draftFor = null
         if (words.isEmpty()) return
         scope.launch {
-            val now = confirm(seen) ?: return@launch
+            val now = promptForSend(seen) ?: return@launch
             val i = seen.indexIn(now, index)
             val option = now.options[i]
             if (option.isWriteIn) {
@@ -3231,20 +3280,56 @@ internal fun AgentPromptBanner(
                 reread()
                 return@launch
             }
-            val steps = now.steps(now.row(i))
-            if (steps != null) {
-                val erase = if (option.hasNoWordsYet) 0 else graphemes(option.label).size
-                runCatching { agents.sendKeys(pane, move(steps) + List(erase) { "backspace" }) }
-            } else if (now.fromCall) {
-                // No cursor seen: the row's number takes the cursor to it.
-                runCatching { agents.sendText(pane, now.options[i].number) }
+            val row = now.row(i)
+            if (isOmpPrompt && now.ompForm) {
+                // omp 19.8+'s form edits the Other row inline: move the
+                // cursor there, type the text, then Enter commits a single
+                // choice or moves on. In a multi-select form the Next/Submit
+                // button leaves the field afterwards.
+                val steps = now.steps(row) ?: run {
+                    failure = "Couldn't read the option cursor on the computer."
+                    return@launch
+                }
+                if (steps != 0) agents.sendKeys(pane, move(steps))
+                delay(120)
+                runCatching { agents.sendText(pane, words) }
+                if (!now.spaceToggles) {
+                    chosen = now.options[i].number
+                    delay(120)
+                    runCatching { agents.sendKeys(pane, listOf("enter")) }
+                } else {
+                    pendingChecks = pendingChecks + (now.options[i].number to true)
+                }
+            } else if (isOmpPrompt) {
+                // Older OMP opens a text prompt after Enter on Other;
+                // send the row's cursor position first, then the text.
+                val keys = ompPromptKeys(row, now, "enter") ?: run {
+                    failure = "Couldn't read the option cursor on the computer."
+                    return@launch
+                }
+                agents.sendKeys(pane, keys)
+                delay(150)
+                runCatching { agents.sendText(pane, words) }
+                if (!now.spaceToggles) {
+                    chosen = now.options[i].number
+                    runCatching { agents.sendKeys(pane, listOf("enter")) }
+                }
             } else {
-                return@launch
-            }
-            runCatching { agents.sendText(pane, words) }
-            if (now.submit == null) {
-                chosen = now.options[i].number
-                runCatching { agents.sendKeys(pane, listOf("enter")) }
+                val steps = now.steps(row)
+                if (steps != null) {
+                    val erase = if (option.hasNoWordsYet) 0 else graphemes(option.label).size
+                    runCatching { agents.sendKeys(pane, move(steps) + List(erase) { "backspace" }) }
+                } else if (now.fromCall) {
+                    // No cursor seen: the row's number takes the cursor to it.
+                    runCatching { agents.sendText(pane, now.options[i].number) }
+                } else {
+                    return@launch
+                }
+                runCatching { agents.sendText(pane, words) }
+                if (now.submit == null) {
+                    chosen = now.options[i].number
+                    runCatching { agents.sendKeys(pane, listOf("enter")) }
+                }
             }
             delay(300)
             reread()
@@ -3278,7 +3363,10 @@ internal fun AgentPromptBanner(
         val q = prompt?.question
         if (q != lastQuestion && q != null) Haptics.notify(Haptics.Notify.Warning)
         // Words kept for a row belong to its question.
-        if (q != lastQuestion) draftFor = null
+        if (q != lastQuestion) {
+            draftFor = null
+            pendingChecks = emptyMap()
+        }
         lastQuestion = q
     }
 
@@ -3488,9 +3576,23 @@ internal fun AgentPromptBanner(
                     }
                 }
             }
-            val submitLabel = p.submit?.takeIf { p.cursor != null }?.first ?: if (p.submitsByEnter) L10n.tr("Submit") else null
+            val hasOmpMultiSelect = isOmpPrompt && p.options.any { it.checked != null }
+            val ompQuestions = pending.lastOrNull { it.name in me.yetone.alma.chat.questionToolNames }
+                ?.input?.get("questions")?.array ?: emptyList()
+            val ompQuestionCount = ompQuestions.size
+            val ompQuestionIndex = p.callIndex
+                ?: ompQuestions.indexOfFirst { it["question"]?.string == p.question }
+            val isOmpLastQuestion = ompQuestionCount <= 1 || ompQuestionIndex >= ompQuestionCount - 1
+            val ompFormSubmit = isOmpPrompt && p.ompSubmit
+            val submitLabel = p.submit?.takeIf { p.cursor != null }?.first
+                ?: when {
+                    ompFormSubmit -> L10n.tr("Submit")
+                    p.submitsByEnter || hasOmpMultiSelect ->
+                        L10n.tr(if (isOmpPrompt && !isOmpLastQuestion) "Next" else "Submit")
+                    else -> null
+                }
             if (submitLabel != null && editing == null) {
-                val ready = p.options.any { o ->
+                val ready = ompFormSubmit || p.options.any { o ->
                     val sc = o.checked ?: return@any false
                     pendingChecks[o.number] ?: sc
                 }
@@ -3502,13 +3604,64 @@ internal fun AgentPromptBanner(
                             Haptics.selection()
                             submitting = true
                             scope.launch {
-                                val now = confirm(p)
-                                // agy's: Enter answers from any row; else Enter on the Submit row.
-                                val keys = if (now?.submitsByEnter == true) listOf("enter") else now?.submit?.let { now.steps(it.second) }?.let { move(it) + "enter" }
-                                if (keys != null) {
-                                    runCatching { agents.sendKeys(pane, keys) }
-                                    delay(400)
-                                    reread()
+                                val now = promptForSend(p)
+                                if (now == null) {
+                                    submitting = false
+                                    return@launch
+                                }
+                                if (isOmpPrompt && now.ompForm) {
+                                    // Tab moves between omp's form fields without
+                                    // toggling or submitting; the last field needs
+                                    // one more Tab to the Submit row, then Enter.
+                                    val activeIndex = now.callIndex ?: ompQuestionIndex
+                                    val tabs = when {
+                                        now.ompSubmit || ompQuestionCount <= 1 -> 0
+                                        activeIndex < 0 -> -1
+                                        activeIndex >= ompQuestionCount - 1 -> ompQuestionCount - activeIndex
+                                        else -> 1
+                                    }
+                                    if (tabs < 0) {
+                                        failure = "Couldn't read the field position on the computer."
+                                    } else {
+                                        val submits = now.ompSubmit || ompQuestionCount <= 1 ||
+                                            activeIndex >= ompQuestionCount - 1
+                                        runCatching {
+                                            if (tabs > 0) {
+                                                agents.sendKeys(pane, List(tabs) { "tab" })
+                                                if (submits) delay(180)
+                                            }
+                                            if (submits) agents.sendKeys(pane, listOf("enter"))
+                                        }
+                                        delay(400)
+                                        reread()
+                                    }
+                                } else {
+                                    val isOmpMulti = isOmpPrompt && now.options.any { it.checked != null }
+                                    if (isOmpMulti) {
+                                        // Older omp ask dialog: a single question
+                                        // submits on Enter; the last of several
+                                        // advances to the review tab, then Enter.
+                                        runCatching {
+                                            agents.sendKeys(pane, listOf("enter"))
+                                            if (isOmpLastQuestion && ompQuestionCount > 1) {
+                                                delay(180)
+                                                agents.sendKeys(pane, listOf("enter"))
+                                            }
+                                        }
+                                        delay(400)
+                                        reread()
+                                    } else {
+                                        // agy's: Enter answers from any row; else Enter on the Submit row.
+                                        val keys = when {
+                                            now.submitsByEnter -> listOf("enter")
+                                            else -> now.submit?.let { now.steps(it.second) }?.let { move(it) + "enter" }
+                                        }
+                                        if (keys != null) {
+                                            runCatching { agents.sendKeys(pane, keys) }
+                                            delay(400)
+                                            reread()
+                                        }
+                                    }
                                 }
                                 submitting = false
                             }
