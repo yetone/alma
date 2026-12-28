@@ -26,16 +26,16 @@ func (e *AgentSaidError) AcpAgentSaid() bool { return true }
 // DiscoverSession is fetchProviderModels' ACP discovery (G442): a throwaway
 // agent's session/new answer, as JSON, the agent ended. Each try has
 // acpInitTimeoutMs; an npx launch gets a second one after its cache is
-// purged, unless the spawn itself failed. The error is what Node's catch
-// reads: an *AgentSaidError, else the message (a JSON-RPC error's with its
-// detail, the timeout's).
+// purged, unless the spawn itself failed or it is a Background one. The error
+// is what Node's catch reads: an *AgentSaidError, else the message (a
+// JSON-RPC error's with its detail, the timeout's).
 func (h *Host) DiscoverSession(ctx context.Context, l ProbeLaunch) ([]byte, error) {
 	timeout := l.Timeout
 	if timeout <= 0 {
 		timeout = time.Duration(acpsession.AcpInitTimeoutMs(l.Launcher)) * time.Millisecond
 	}
 	tries := 1
-	if l.Launcher == "npx" {
+	if l.Launcher == "npx" && !l.Background { // the cache is every agent's
 		tries = 2
 	}
 	for try := 1; ; try++ {
@@ -59,7 +59,7 @@ func (h *Host) DiscoverSession(ctx context.Context, l ProbeLaunch) ([]byte, erro
 func (h *Host) discoverOnce(ctx context.Context, l ProbeLaunch, timeout time.Duration) ([]byte, string, bool, error) {
 	tail := &stderrBuf{}
 	var w io.Writer = tail
-	if h.d.Stderr != nil {
+	if h.d.Stderr != nil && !l.Background { // it may quote a key, unasked
 		w = io.MultiWriter(h.d.Stderr, tail)
 	}
 	p := acp.NewProvider(acp.Settings{
@@ -69,7 +69,7 @@ func (h *Host) discoverOnce(ctx context.Context, l ProbeLaunch, timeout time.Dur
 		Stderr:       w,
 		Spawn:        h.d.Spawn,
 	})
-	defer h.mgr.DisposeLoose(&acpsession.ModelAgent{Provider: p})
+	defer h.mgr.DisposeLoose(&acpsession.ModelAgent{Provider: p}, l.Background)
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	resp, err := p.InitSession(tctx, nil)

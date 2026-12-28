@@ -16,6 +16,7 @@ func (m *Manager) LaunchEnv(command string, args []string, apiEnv map[string]*st
 
 // DisposeLoose is disposeAcpProvider for an agent no session owns (the
 // provider test's): its process tree is ended as a session's would be.
-func (m *Manager) DisposeLoose(a Agent) {
-	m.d.Dispose(&Session{Key: "provider-test", Agent: a}, false)
+// immediate kills it with no grace, as on app quit.
+func (m *Manager) DisposeLoose(a Agent, immediate bool) {
+	m.d.Dispose(&Session{Key: "provider-test", Agent: a}, immediate)
 }

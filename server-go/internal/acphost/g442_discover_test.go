@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,7 +20,7 @@ import (
 )
 
 // g442Host is a host whose agents come from spawn.
-func g442Host(t *testing.T, spawn *acp.SpawnFunc, spawns *int) *Host {
+func g442Host(t *testing.T, spawn *acp.SpawnFunc, spawns *int, disposed *[]bool) *Host {
 	t.Helper()
 	var mu sync.Mutex
 	h := New(Deps{
@@ -35,7 +36,10 @@ func g442Host(t *testing.T, spawn *acp.SpawnFunc, spawns *int) *Host {
 		Stderr: io.Discard,
 		Log:    func(string, ...any) {},
 		Manager: acpsession.ManagerDeps{
-			Dispose:             func(s *acpsession.Session, _ bool) { s.Agent.Close() },
+			Dispose: func(s *acpsession.Session, immediate bool) {
+				*disposed = append(*disposed, immediate)
+				s.Agent.Close()
+			},
 			ClaudeExecutableEnv: func(string, []string, map[string]*string) map[string]string { return nil },
 			ListProcesses:       func() []acpsession.ProcessInfo { return nil },
 			KillTurnCommands:    func(acpsession.TurnCommandPlan) int { return 0 },
@@ -83,7 +87,8 @@ func g442Silent(stderr string) acp.SpawnFunc {
 func TestG442DiscoverSession(t *testing.T) {
 	var spawn acp.SpawnFunc
 	spawns := 0
-	h := g442Host(t, &spawn, &spawns)
+	var disposed []bool
+	h := g442Host(t, &spawn, &spawns, &disposed)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	l := ProbeLaunch{AcpCommand: "claude-code-acp", Command: "fake-agent", Cwd: "/work", Timeout: 300 * time.Millisecond}
@@ -118,6 +123,29 @@ func TestG442DiscoverSession(t *testing.T) {
 	}
 	if !errors.As(err, &said) {
 		t.Error("not marked as said")
+	}
+
+	// A background refresh: one try and no purge, the agent's stderr kept off
+	// ours, its tree killed at once. A manual one does none of that.
+	var out strings.Builder
+	h.d.Stderr = &out
+	spawn = g442Silent("FAKE-KEY\n")
+	for _, c := range []struct {
+		background     bool
+		spawns, purged int
+		disposed       []bool
+		out            string
+	}{
+		{false, 2, 1, []bool{false, false}, "FAKE-KEY\nFAKE-KEY\n"},
+		{true, 1, 0, []bool{true}, ""},
+	} {
+		spawns, purged, disposed = 0, 0, nil
+		out.Reset()
+		bg := l
+		bg.Background = c.background
+		if _, err = h.DiscoverSession(ctx, bg); err == nil || spawns != c.spawns || purged != c.purged || !slices.Equal(disposed, c.disposed) || out.String() != c.out {
+			t.Fatalf("background %v: %v (spawns %d, purged %d, immediate %v, stderr %q)", c.background, err, spawns, purged, disposed, out.String())
+		}
 	}
 
 	// A spawn that fails outright: no retry, said under the configured name.
@@ -191,7 +219,7 @@ func TestG442DiscoverSessionProbesPerModelCapabilities(t *testing.T) {
 		}}, nil
 	}
 	spawns := 0
-	h := g442Host(t, &spawn, &spawns)
+	h := g442Host(t, &spawn, &spawns, new([]bool))
 	b, err := h.DiscoverSession(context.Background(), ProbeLaunch{AcpCommand: "agy", Command: "agy", Args: []string{"acp"}, Cwd: "/work", Timeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)

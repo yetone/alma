@@ -27,6 +27,8 @@ type Host struct {
 	Environ       func() []string
 	ResourcesPath string
 
+	NoProbeStore bool // a background check uses what a launch resolved, and resolves nothing for it
+
 	// FreshPath is the PATH as Windows has it now (winpath.Now); nil or ""
 	// leaves the one this process was started with.
 	FreshPath func() string
@@ -142,6 +144,9 @@ func (h Host) ResolveAcpCommand(command string) string {
 		return v
 	}
 	v = h.resolveAcpCommandUncached(command)
+	if h.NoProbeStore {
+		return v
+	}
 	probeMu.Lock()
 	acpCommandCache[command] = v
 	probeMu.Unlock()
@@ -463,6 +468,9 @@ func (h Host) isCommandOnPath(bin string) bool {
 		return v
 	}
 	v = len(h.commandCandidatesOnPath(bin)) > 0
+	if h.NoProbeStore {
+		return v
+	}
 	probeMu.Lock()
 	commandOnPathMap[bin] = v
 	probeMu.Unlock()

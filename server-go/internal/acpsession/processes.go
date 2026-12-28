@@ -513,7 +513,7 @@ func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 
 func defaultRun(argv []string) {
 	cmd := exec.Command(argv[0], argv[1:]...)
-	hideWindow(cmd)
+	setProcAttr(cmd)
 	if err := cmd.Start(); err != nil {
 		log.Printf("[ACP] %s: %v", argv[0], err)
 		return

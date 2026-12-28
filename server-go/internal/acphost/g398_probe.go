@@ -27,6 +27,9 @@ type ProbeLaunch struct {
 	Launcher string
 	Timeout  time.Duration
 	Purge    func()
+	// Background is a discovery nobody asked for: one try, the agent's
+	// stderr kept off Alma's, its tree killed at once.
+	Background bool
 }
 
 // ProbeSession is testProvider's ACP branch (G398): a throwaway agent, one
@@ -41,7 +44,7 @@ func (h *Host) ProbeSession(ctx context.Context, l ProbeLaunch) (int, error) {
 		Stderr:       h.d.Stderr,
 		Spawn:        h.d.Spawn,
 	})
-	defer h.mgr.DisposeLoose(&acpsession.ModelAgent{Provider: p})
+	defer h.mgr.DisposeLoose(&acpsession.ModelAgent{Provider: p}, false)
 	resp, err := p.InitSession(ctx, nil)
 	if err != nil {
 		if said := agentStartFailure(nodebridge.TurnACPConfig{Command: l.AcpCommand}, err); said != nil {

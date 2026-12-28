@@ -7,9 +7,11 @@ package acpsession
 // its bundled CLI's stream-json protocol.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -350,12 +352,14 @@ func fileFingerprint(file string) string {
 
 var jsScriptRE = lazyre.New(`(?i)\.(m?js|cjs)$`)
 
-func (h Host) runVersion(file, pathValue string) string {
+// runVersion asks file for its version; extra is laid over Alma's own env.
+func (h Host) runVersion(ctx context.Context, file, pathValue string,
+	extra map[string]string) string {
 	command, args := file, []string{"--version"}
 	if jsScriptRE.MatchString(file) {
 		command, args = "node", []string{file, "--version"}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), versionProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command, args...)
 	var env []string
@@ -367,12 +371,32 @@ func (h Host) runVersion(file, pathValue string) string {
 		env = append(env, kv)
 	}
 	cmd.Env = append(env, "PATH="+pathValue, "CLAUDECODE=", "CLAUDE_CODE_ENTRYPOINT=")
-	hideWindow(cmd)
-	out, err := cmd.Output()
-	if err != nil {
+	for k, v := range extra {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	setProcAttr(cmd)
+	// For a child it left holding the pipe; longer, so that the kill comes first.
+	cmd.WaitDelay = versionProbeTimeout + time.Second
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, io.Discard
+	if cmd.Start() != nil {
 		return ""
 	}
-	return ParseClaudeVersion(string(out))
+	kill, release, whole := startedTree(cmd.Process)
+	defer release()
+	if unasked := extra != nil; unasked && !whole { // a launch's read goes on, as before
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return ""
+	}
+	stop := context.AfterFunc(ctx, kill) // Wait watches ctx only until claude itself is gone
+	err := cmd.Wait()
+	late := !stop()
+	kill() // what it left; returns when that is done
+	if late || err != nil {
+		return ""
+	}
+	return ParseClaudeVersion(out.String())
 }
 
 // ProbeClaudeCliVersion is probeClaudeCliVersion: `claude --version`,
@@ -393,7 +417,7 @@ func (h Host) ProbeClaudeCliVersion(file, pathValue string) string {
 		ch := make(chan struct{})
 		versionInflight[key] = ch
 		versionMu.Unlock()
-		v := h.runVersion(file, pathValue)
+		v := h.runVersion(context.Background(), file, pathValue, nil)
 		versionMu.Lock()
 		versionCache[key] = versionEntry{v, time.Now()}
 		delete(versionInflight, key)

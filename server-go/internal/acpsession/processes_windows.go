@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"sync"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -137,4 +138,21 @@ func osSignal(pid int, _ Signal) error {
 
 func osOwnPgid() int { return 0 }
 
-func hideWindow(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+func setProcAttr(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+
+// startedTree is p, just started, and what it starts, in a Job Object as bun's
+// (bun/proc_windows.go): kill ends them once, also when p is gone. whole is
+// false where Windows gave none.
+var startedTree = func(p *os.Process) (kill, release func(), whole bool) {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return func() {}, func() {}, false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(p.Pid))
+	if err == nil {
+		err = windows.AssignProcessToJobObject(job, h)
+		_ = windows.CloseHandle(h)
+	}
+	return sync.OnceFunc(func() { _ = windows.TerminateJobObject(job, 1) }),
+		func() { _ = windows.CloseHandle(job) }, err == nil
+}

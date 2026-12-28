@@ -2,12 +2,12 @@ package providers
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/modelcaps"
@@ -44,14 +44,15 @@ func TestG442ACPFetch(t *testing.T) {
 	session := `{}`
 	var runErr error
 	runs := 0
-	r.svc.ACPDiscover = func(ctx context.Context, db *sql.DB, row *jsonx.Object) (func() ([]byte, error), bool) {
+	r.svc.ACPDiscover = func(context.Context, *jsonx.Object, *jsonx.Object,
+		acpsession.ClaudeCliProbe) (func() ([]byte, error), string, bool) {
 		return func() ([]byte, error) {
 			runs++
 			if runErr != nil {
 				return nil, runErr
 			}
 			return []byte(session), nil
-		}, true
+		}, "", true
 	}
 	t.Setenv("ALMA_NODE_ACP_FETCH", "")
 
@@ -194,7 +195,10 @@ func TestG442ACPFetch(t *testing.T) {
 		t.Errorf("env switch: %v", err)
 	}
 	t.Setenv("ALMA_NODE_ACP_FETCH", "")
-	r.svc.ACPDiscover = func(context.Context, *sql.DB, *jsonx.Object) (func() ([]byte, error), bool) { return nil, false }
+	r.svc.ACPDiscover = func(context.Context, *jsonx.Object, *jsonx.Object,
+		acpsession.ClaudeCliProbe) (func() ([]byte, error), string, bool) {
+		return nil, "", false
+	}
 	if _, err := r.do(t, "POST", "/api/providers/c/models/fetch", ""); httpx.DeferWhy(err) != "acp launch" {
 		t.Errorf("no launch: %v", err)
 	}
@@ -236,10 +240,11 @@ func TestG442GroupedConfigOptionsDSH(t *testing.T) {
 	r := newRig(t)
 	r.svc.Caps = g442Caps{}
 	var session string
-	r.svc.ACPDiscover = func(_ context.Context, _ *sql.DB, _ *jsonx.Object) (func() ([]byte, error), bool) {
+	r.svc.ACPDiscover = func(context.Context, *jsonx.Object, *jsonx.Object,
+		acpsession.ClaudeCliProbe) (func() ([]byte, error), string, bool) {
 		return func() ([]byte, error) {
 			return []byte(session), nil
-		}, true
+		}, "", true
 	}
 	t.Setenv("ALMA_NODE_ACP_FETCH", "")
 
@@ -320,8 +325,9 @@ func TestG442ACPFetchAppliesProbedPerModelCaps(t *testing.T) {
 			"gemini-4-carbon":{"effortValues":["low","medium","high"]},
 			"gemini-pro-orchestrator":{}
 		}}`
-	r.svc.ACPDiscover = func(context.Context, *sql.DB, *jsonx.Object) (func() ([]byte, error), bool) {
-		return func() ([]byte, error) { return []byte(session), nil }, true
+	r.svc.ACPDiscover = func(context.Context, *jsonx.Object, *jsonx.Object,
+		acpsession.ClaudeCliProbe) (func() ([]byte, error), string, bool) {
+		return func() ([]byte, error) { return []byte(session), nil }, "", true
 	}
 	// Pre-seed stale effort/fast on gemini-pro-orchestrator (probed empty -> cleared)
 	// and learned effort on claude-sonnet-5-5 (not probed -> kept).

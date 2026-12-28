@@ -288,6 +288,7 @@ type Server struct {
 	parkCtx       atomic.Pointer[context.Context] // G239: Run's context, for what a park starts again
 	hbOwner       atomic.Int32                    // G211: who holds the heartbeat (g211_heartown.go)
 	activityNow   func() time.Time                // G212: the digest's clock (tests; nil = time.Now)
+	acpModelsStop func()                          // ends the background model refresh; nil: none
 	Bun           *bun.Sandbox                    // the bun executions started through /api/bun/execute (B33)
 	Chrome        *chromerelay.Hub                // the Chrome extension's socket and token (B37); nil while Node owns them
 	ChromeLive    *chromelive.Service             // the Remote Browser's /ws/chrome (G198); nil while Node serves it
@@ -1339,6 +1340,7 @@ func New(cfg Config) *Server {
 	s.Providers = &providers.Service{DB: s.DB, Bridge: s.Bridge, Caps: s.Caps, NodeAddr: s.Child.Addr, WaitReady: s.waitReady, Admit: s.admitWS, ResolveSystemProxy: s.systemProxy}
 	s.Providers.ACPTest = s.acpTestGo         // G398
 	s.Providers.ACPDiscover = s.acpDiscoverGo // G442
+	s.Providers.ACPClaudeVersion = s.acpClaudeVersionGo
 	s.Providers.CodexCatalogFile = s.codexCatalogFile
 	s.Providers.TestModel = func(providerID, modelID, typ, baseURL string) (provider.LanguageModel, error) { // B43
 		// testProvider's getAIModel call: withLLMRequestDefaults(networkFetch).
@@ -2982,6 +2984,18 @@ func (s *Server) Run(ctx context.Context) error {
 	if gatewayLimitsRegistry(s.Registry).Enabled(providers.Group) { // G19b: 9bf95173f's startGatewayLimitsRefresh
 		go (&providers.GatewayLimits{Service: s.Providers, ResolveSystemProxy: s.systemProxy}).Run(ctx, s.goReady)
 	}
+	if s.Registry.Enabled(providers.Group) && s.ACP != nil {
+		modelsCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			(&providers.ACPModels{Service: s.Providers}).Run(modelsCtx, s.goReady)
+		}()
+		s.acpModelsStop = func() {
+			cancel()
+			<-done
+		}
+	}
 	// The Node child stops side by side with the Go services (it is bounded
 	// by its StopTimeout): a quit is over in the time Node's own shutdown
 	// takes, not in the sum of every stop.
@@ -3051,6 +3065,9 @@ func (s *Server) stopServices(budget time.Duration) {
 	stop("self-update", s.selfUpdateStop) // G182
 	if s.ACP != nil {
 		stop("acp", s.ACP.CleanupAll) // cleanupAllSessions: no agent outlives the app
+	}
+	if s.acpModelsStop != nil {
+		stop("acp-models", s.acpModelsStop) // nor the one listing its models
 	}
 	if s.MCP != nil {
 		stop("mcp", s.MCP.StopAll)

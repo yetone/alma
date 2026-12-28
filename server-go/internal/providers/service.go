@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/modelcaps"
@@ -67,8 +68,16 @@ type Service struct {
 	ACPTest func(ctx context.Context, db *sql.DB, row *jsonx.Object) (run func() (int, error), ok bool)
 	// ACPDiscover prepares an ACP provider's model discovery (G442): run
 	// starts a throwaway agent and answers with its session/new response
-	// as JSON. ok false (or nil) leaves the fetch to Node.
-	ACPDiscover func(ctx context.Context, db *sql.DB, row *jsonx.Object) (run func() ([]byte, error), ok bool)
+	// as JSON. ok false (or nil) leaves the fetch to Node. A background
+	// fetch, which ends with ctx, gives the Claude Code it is for in cli.
+	// version is that of the user's Claude Code, "" when run uses another. It
+	// is read before run: after an upgrade meanwhile the next check asks again.
+	ACPDiscover func(ctx context.Context, row, linked *jsonx.Object,
+		cli acpsession.ClaudeCliProbe) (run func() ([]byte, error), version string, ok bool)
+	// ACPClaudeVersion is the user's own Claude Code; Version is "" for
+	// another agent's provider or when it can't tell. The models an agent
+	// offers are stored with it (ACPModels).
+	ACPClaudeVersion func(ctx context.Context, row, linked *jsonx.Object) acpsession.ClaudeCliProbe
 	// CodexCatalogFile is codex's models_cache.json (G442; nil: none).
 	CodexCatalogFile func() string
 
@@ -573,6 +582,7 @@ func (s *Service) PutModels(w http.ResponseWriter, r *http.Request, body []byte,
 			o.Set("id", mid)
 			copyIfPresent(o, m, "name")
 			copyIfPresent(o, m, "isManual")
+			copyIfPresent(o, m, "claudeCodeVersion") // the request's, as its name is
 			if v := m.Val("apiFormat"); v != nil {
 				o.Set("apiFormat", v)
 			} else {

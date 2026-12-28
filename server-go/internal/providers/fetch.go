@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
@@ -66,6 +67,11 @@ type fetched struct {
 	// live configOptions (empty effort/fast is authoritative; do not
 	// resurrect stale values via keepACPCaps).
 	probedCaps bool
+	// placeholder is a model an ACP agent did not name: "default", standing
+	// in for an empty list, or a made-up "model-<i>".
+	placeholder bool
+	// claudeVersion is the Claude Code that offered the model ("" unknown).
+	claudeVersion string
 }
 
 // get is networkFetch: a *thrown for a rejection, errDefer for anything
@@ -296,7 +302,7 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	var warning string
 	if typ == "acp" {
 		var er *early
-		if list, er, err = s.fetchACP(ctx, db, row); err != nil {
+		if list, er, err = s.fetchACP(ctx, db, row, nil, acpsession.ClaudeCliProbe{}); err != nil {
 			return err
 		}
 		if er != nil {
@@ -328,52 +334,11 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		}
 	}
 
-	// Merge with the stored list, keeping the user's per-model settings.
-	fetchedIDs := map[string]bool{}
 	autoByID := map[string]*jsonx.Object{}
 	for _, f := range list {
-		fetchedIDs[f.id] = true
 		autoByID[f.id] = f.caps
 	}
-	toStore := make([]*jsonx.Object, 0, len(list))
-	for _, f := range list {
-		ex := existing[f.id]
-		o := jsonx.NewObject()
-		o.Set("id", f.id)
-		o.Set("name", f.name)
-		if f.description != "" {
-			o.Set("description", f.description)
-		}
-		if typ == "acp" && !f.probedCaps {
-			o.Set("capabilities", keepACPCaps(f.caps, ex))
-		} else {
-			o.Set("capabilities", f.caps)
-		}
-		if f.apiFormat != "" {
-			o.Set("apiFormat", f.apiFormat)
-		}
-		for _, k := range []string{"capabilityOverrides", "providerOptions", "customHeaders", "extraBody", "imageGenerationMode"} {
-			copyIfPresent(o, ex, k)
-		}
-		toStore = append(toStore, o)
-	}
-	stored, _ := row.Val("availableModels").([]any)
-	for _, e := range stored {
-		m, ok := jsonx.AsObject(e)
-		if !ok || !jsonx.Truthy(m.Val("isManual")) {
-			continue
-		}
-		mid, _ := m.Val("id").(string)
-		if mid == "" || fetchedIDs[mid] {
-			continue
-		}
-		o := jsonx.NewObject()
-		o.Set("id", mid)
-		for _, k := range []string{"name", "isManual", "apiFormat", "capabilityOverrides", "providerOptions", "customHeaders", "extraBody", "imageGenerationMode"} {
-			copyIfPresent(o, m, k)
-		}
-		toStore = append(toStore, o)
-	}
+	toStore := mergeFetched(typ, list, existing, row)
 
 	// The answer's capabilities, computed before the write so a bridge
 	// failure still defers cleanly.
@@ -443,6 +408,61 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 	out.Set("models", models)
 	httpx.JSON(w, r, 200, out)
 	return nil
+}
+
+// mergeFetched is the list to store: the fetched models with the user's
+// per-model settings from the stored ones, then the models added by hand.
+func mergeFetched(typ string, list []fetched, existing map[string]*jsonx.Object,
+	row *jsonx.Object) []*jsonx.Object {
+	fetchedIDs := map[string]bool{}
+	for _, f := range list {
+		fetchedIDs[f.id] = true
+	}
+	toStore := make([]*jsonx.Object, 0, len(list))
+	for _, f := range list {
+		ex := existing[f.id]
+		o := jsonx.NewObject()
+		o.Set("id", f.id)
+		o.Set("name", f.name)
+		if f.description != "" {
+			o.Set("description", f.description)
+		}
+		if typ == "acp" && !f.probedCaps {
+			o.Set("capabilities", keepACPCaps(f.caps, ex))
+		} else {
+			o.Set("capabilities", f.caps)
+		}
+		if f.apiFormat != "" {
+			o.Set("apiFormat", f.apiFormat)
+		}
+		if f.claudeVersion != "" {
+			o.Set("claudeCodeVersion", f.claudeVersion)
+		}
+		for _, k := range []string{"capabilityOverrides", "providerOptions", "customHeaders",
+			"extraBody", "imageGenerationMode"} {
+			copyIfPresent(o, ex, k)
+		}
+		toStore = append(toStore, o)
+	}
+	stored, _ := row.Val("availableModels").([]any)
+	for _, e := range stored {
+		m, ok := jsonx.AsObject(e)
+		if !ok || !jsonx.Truthy(m.Val("isManual")) {
+			continue
+		}
+		mid, _ := m.Val("id").(string)
+		if mid == "" || fetchedIDs[mid] {
+			continue
+		}
+		o := jsonx.NewObject()
+		o.Set("id", mid)
+		for _, k := range []string{"name", "isManual", "apiFormat", "capabilityOverrides",
+			"providerOptions", "customHeaders", "extraBody", "imageGenerationMode"} {
+			copyIfPresent(o, m, k)
+		}
+		toStore = append(toStore, o)
+	}
+	return toStore
 }
 
 // fetchList is fetchProviderModels' switch.
