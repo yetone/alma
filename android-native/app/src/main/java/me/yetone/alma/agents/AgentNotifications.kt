@@ -32,8 +32,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -141,7 +139,7 @@ object AgentNotifications {
             val tab = snap.tab(pane.tabID)
             if (snap.workspace(pane.workspaceID)?.let { model.isMuted(it) } == true) continue
             if (tab != null && model.isMuted(tab)) continue
-            val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            val foreground = PushCenter.agentsVisible
             if (foreground && model.visiblePane == pane.id) continue
             val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent = pane.agentStatus == AgentStatus.Blocked)
             if (ring == Ring.None) continue
@@ -200,7 +198,7 @@ object AgentNotifications {
     fun postRemote(paneId: String, title: String, body: String, category: String?, screen: String?, mac: String?, mesh: String? = null, quiet: Boolean = false) {
         val ring = NotifyGate.shared.remote(NotifySettings.prefs, NotifyGate.urgent("agent", category, null), quiet)
         if (ring == Ring.None) return
-        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val foreground = PushCenter.agentsVisible
         val app = AlmaApplication.app
         val peer = app.peerPairing(mac)
         val model = peer?.let { app.peerAgents[it.id] } ?: app.agents
@@ -252,7 +250,7 @@ object AgentNotifications {
         // With the app open, a pane that finished is already on the agents
         // list: it goes to the shade without a sound or a banner. A pane that
         // needs you still rings (Discord: xiangri1124).
-        if (ring == Ring.Quiet || (actions == "done" && ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))) {
+        if (ring == Ring.Quiet || (actions == "done" && PushCenter.agentsVisible)) {
             b.setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW)
         }
         try {

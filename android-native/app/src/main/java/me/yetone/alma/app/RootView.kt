@@ -47,6 +47,16 @@ import java.time.Instant
 
 @Composable
 fun RootView(app: AppModel) {
+    // A retained chat does not re-enter composition when the phone wakes
+    // or a sheet closes. Read a reply received behind it only on return.
+    val covered = PushCenter.covered(app)
+    androidx.lifecycle.compose.LifecycleResumeEffect(app, covered) {
+        val chat = app.visibleThread
+        if (!covered && chat != null && chat.pairingId == app.pairing?.id && chat.threadId in app.newReplies.unseen) {
+            app.newReplies.markSeen(chat.threadId)
+        }
+        onPauseOrDispose { }
+    }
     CompositionLocalProvider(
         LocalContentColor provides Theme.Text.primary,
         LocalApp provides app,

@@ -7,8 +7,8 @@
 // notification as an FCM data message (AlmaMessagingService → postRemote).
 // Independently of push, this file also raises the same notifications
 // locally from the live thread and question sockets while the process
-// lives; both paths share one collapse key, so whichever lands second
-// replaces the first silently instead of buzzing twice. It owns the three things iOS asks of the
+// lives; both paths share one card and ReplyAlerts
+// reconciles deliveries before updating it. It owns the three things iOS asks of the
 // AppDelegate/PushCenter pair — permission, posting, and what to do when a
 // notification is tapped — with the same payload (`alma` → threadId, kind,
 // mac) carried in the tap intent.
@@ -105,8 +105,8 @@ data class PushInfo(
     }
 }
 
-internal fun visibleChatForNotifications(state: Lifecycle.State?, chat: String?): String? =
-    chat.takeIf { state == Lifecycle.State.RESUMED }
+internal fun visibleChatForNotifications(state: Lifecycle.State?, chat: String?, covered: Boolean = false): String? =
+    chat.takeIf { state == Lifecycle.State.RESUMED && !covered }
 
 /** Permission state, posting, and the tap path. Main-thread only, like `@MainActor`. */
 object PushCenter {
@@ -144,8 +144,18 @@ object PushCenter {
     // ProcessLifecycleOwner delays its pause and stop. During that window
     // the chat is still composed, but a reply needs its own banner already.
     private var host: WeakReference<ComponentActivity>? = null
-    private fun visibleChat(app: AppModel): String? =
-        visibleChatForNotifications(host?.get()?.lifecycle?.currentState, (app.root ?: app).visibleThread?.threadId)
+    private val activityState get() = host?.get()?.lifecycle?.currentState
+
+    internal fun covered(app: AppModel): Boolean =
+        app.settingsOpen || me.yetone.alma.chat.FileViewer.shown != null
+
+    internal fun visibleChat(app: AppModel): String? {
+        val front = app.root ?: app
+        return visibleChatForNotifications(activityState, front.visibleThread?.threadId, covered(front))
+    }
+
+    internal val agentsVisible: Boolean
+        get() = activityState == Lifecycle.State.RESUMED && !covered(AlmaApplication.app)
 
     /** The activity hosts the system prompt; it must register before it starts. */
     fun attach(activity: ComponentActivity) {
@@ -197,7 +207,8 @@ object PushCenter {
 
         fun label(importance: Int, sound: Boolean): String = when {
             importance == NotificationManager.IMPORTANCE_NONE -> "Off"
-            this == Alerts && (!sound || importance < NotificationManager.IMPORTANCE_HIGH) -> "Off"
+            this == Alerts && importance < NotificationManager.IMPORTANCE_HIGH -> "Off"
+            this == Alerts && !sound -> "Muted"
             this == Progress && importance == NotificationManager.IMPORTANCE_MIN -> "Off"
             else -> "On"
         }
@@ -261,7 +272,7 @@ object PushCenter {
         val first = q.questions.firstOrNull()
         val body = listOfNotNull(first?.header?.trim(), first?.question?.trim()).filter { it.isNotEmpty() }.joinToString(" — ")
             .ifEmpty { "Alma has a question for you" }
-        post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body, urgent = true)
+        post(app, PushInfo(threadId, "question", app.pairing?.pushKey), title, body, urgent = true, requestId = q.requestId)
     }
 
     /** A new tool approval request: the agent waits until someone approves or denies. */
@@ -276,10 +287,12 @@ object PushCenter {
     }
 
     /** Which request a chat's notification answers, by its thread. */
+    private val alerts = ReplyAlerts()
     private val approvalShown = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** Answered, here or anywhere: its notification has nothing left to ask. */
     fun removeApproval(requestId: String) {
+        alerts.answered(requestId)
         val threadId = approvalShown.entries.firstOrNull { it.value == requestId }?.key ?: return
         approvalShown.remove(threadId)
         val tag = "question:$threadId"
@@ -348,7 +361,8 @@ object PushCenter {
             return
         }
         if (visible == threadId) return
-        show(PushInfo(threadId, kind, data["mac"]), title, body.ifEmpty { "Reply finished" }, ring)
+        show(PushInfo(threadId, kind, data["mac"]), title, body.ifEmpty { "Reply finished" }, ring,
+            requestId = data["requestId"], remote = true)
     }
 
     /** A chat read: its reply notification comes off the phone, as on iOS. */
@@ -361,18 +375,26 @@ object PushCenter {
      * `willPresent`: the reader looking at that very conversation already
      * has the reply on screen, a banner over it would be noise.
      */
-    private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean, approval: PendingApproval? = null) {
+    private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean, approval: PendingApproval? = null, requestId: String? = approval?.requestId) {
         if (visibleChat(app) == info.threadId) return
         val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent)
         if (ring == Ring.None) return
-        show(info, title, body, ring, approval = approval)
+        show(info, title, body, ring, approval = approval, requestId = requestId)
     }
 
-    private fun show(info: PushInfo, title: String, body: String, ring: Ring, tag: String? = null, approval: PendingApproval? = null) {
+    private fun show(info: PushInfo, title: String, body: String, ring: Ring, tag: String? = null, approval: PendingApproval? = null, requestId: String? = null, remote: Boolean = false) {
         refresh()
         if (!status.isOn) return
         // Each Legion question stands on its own; the rest replace their chat's last.
         val collapse = tag ?: ("${info.kind}:${info.threadId}" + (info.legionAsk?.let { ":$it" } ?: ""))
+        val chat = "${info.mac.orEmpty()}:${info.threadId}"
+        val action = when {
+            tag != null -> ReplyAlerts.Action.Alert
+            info.kind == "question" -> alerts.question(chat, requestId, approval != null)
+            info.kind == "reply" -> alerts.reply(chat, body, remote, android.os.SystemClock.elapsedRealtime())
+            else -> null
+        }
+        if (action == ReplyAlerts.Action.Skip) return
         val id = collapse.hashCode()
         val tap = info.into(
             Intent(context, AlmaActivity::class.java)
@@ -391,13 +413,14 @@ object PushCenter {
             .setSilent(quiet)
             .setGroup(if (tag != null) tag else info.threadId)
             .setAutoCancel(true)
-            // A summary is news of its own each time, even over the last one.
-            .setOnlyAlertOnce(tag == null)
+            // A new turn may replace an unread card. Only an upgrade
+            // of the same request (or an existing Legion card) stays quiet.
+            .setOnlyAlertOnce(action != ReplyAlerts.Action.Alert)
             .setContentIntent(pi)
             .apply { if (approval != null) ApprovalActions.add(this, context, approval, info.mac) }
             .build()
         // One a chat: a later question in it takes the buttons' place.
-        if (tag == null && info.kind == "question") approval?.let { approvalShown[info.threadId] = it.requestId } ?: approvalShown.remove(info.threadId)
+        if (tag == null && info.kind == "question") requestId?.let { approvalShown[info.threadId] = it } ?: approvalShown.remove(info.threadId)
         try {
             NotificationManagerCompat.from(context).notify(collapse, id, n)
             Log.app.info("notification posted (${info.kind}) → thread ${info.threadId}")

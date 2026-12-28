@@ -2893,7 +2893,7 @@ class AppModel private constructor(
             }
             "generating_snapshot" -> {
                 val next = e.data["ids"]?.array?.mapNotNull { it.string }?.toSet() ?: emptySet()
-                newReplies.snapshot(generatingIds, next, visibleThread?.threadId)
+                newReplies.snapshot(generatingIds, next, PushCenter.visibleChat(this))
                 generatingIds = next
                 // Only when a row changed: every new list recomposes all
                 // that reads it (postmortem 371).
@@ -2917,7 +2917,7 @@ class AppModel private constructor(
                     // A room's round that ended with no one posting ends with
                     // reason "reset": nothing new to read there.
                     val quietRoom = e.data["reason"]?.string == "reset" && bots.room(id) != null
-                    if (!on && !quietRoom) newReplies.generatingOff(id, was, visibleThread?.threadId)
+                    if (!on && !quietRoom) newReplies.generatingOff(id, was, PushCenter.visibleChat(this))
                     generatingIds = if (on) generatingIds + id else generatingIds - id
                     if (on && id in failedReplies) failedReplies = failedReplies - id
                     if (!on && id in subagentWorkingIds) scope.launch { settleLiveSubagents(id) }

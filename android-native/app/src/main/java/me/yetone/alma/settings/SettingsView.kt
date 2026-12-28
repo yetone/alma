@@ -745,6 +745,8 @@ private fun RoutePreferenceRow(separator: Boolean = false) {
 @Composable
 private fun ReplyChannelRow(title: String, channel: PushCenter.ReplyChannel, separator: Boolean = true) {
     var state by remember(channel, me.yetone.alma.app.NotifySettings.prefs.sound) { mutableStateOf(PushCenter.channelLabel(channel)) }
+    val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) { if (focused) state = PushCenter.channelLabel(channel) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state = PushCenter.channelLabel(channel) }
     Labeled(title, state, separator = separator, disclosure = true) { PushCenter.openChannel(channel) }
 }

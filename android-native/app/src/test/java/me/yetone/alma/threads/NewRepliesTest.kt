@@ -40,6 +40,21 @@ class NewRepliesTest {
 
     /** A reply's push lands with the app closed, maybe from a computer not
      *  on screen: it waits under that computer's New Replies. */
+    @Test fun aRetainedBackgroundChatIsNotReadByEitherSocketEvent() {
+        val reads = mutableListOf<String>()
+        val replies = NewReplies({ "mac" }, { setOf("t") }, { clock },
+            onRead = { reads.add(it) }, onEndedInView = { reads.add(it) })
+        val visible = me.yetone.alma.app.visibleChatForNotifications(androidx.lifecycle.Lifecycle.State.STARTED, "t")
+        replies.snapshot(emptySet(), setOf("t"), visible)
+        replies.generatingOff("t", true, visible)
+        replies.snapshot(setOf("t"), emptySet(), visible)
+        assertTrue(reads.isEmpty())
+        assertTrue("t" in replies.unseen)
+        replies.markSeen("t")
+        assertEquals(listOf("t"), reads)
+        assertTrue(replies.unseen.isEmpty())
+    }
+
     @Test fun aPushedReplyWaitsUnderItsOwnComputer() {
         val read = mutableListOf<String>()
         val r = NewReplies({ "mac-a" }, { setOf("a", "b") }, { clock }, onRead = { read += it })
