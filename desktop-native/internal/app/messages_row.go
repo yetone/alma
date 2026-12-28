@@ -43,9 +43,12 @@ type msgUIState struct {
 
 	editThread, editID string // the user message the composer is editing
 
+	// Notes and tool output borrow the reply's typography, not its heading overrides.
+	baseHeadings [6]markdown.HeadingStyle
+
 	mdDollar   bool   // chat.singleDollarTextMath, as the Options were built
 	mdClassic  bool   // ui.replyStyle classic, as the Options were built
-	mdStrong   string // ui.strongColor, as the Options were built (msg_strong_color.go)
+	mdColors   msgTextColors
 	mdCodeFont string // ui.codeFontFamily, as the Options were built (settings_ui_apply.go)
 	mdDark  bool
 	mdReady bool
@@ -82,12 +85,12 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 		s.prose.Around, s.think.Around = a.ltAround(&s.prose, p), a.ltAround(&s.think, p)
 	}()
 	classic := a.msgClassicProse()
-	strong, _ := a.polSetting("ui", "strongColor").(string)
+	colors := a.msgTextColors()
 	codeFont := a.uiCodeFont()
-	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdStrong == strong && s.mdCodeFont == codeFont {
+	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdColors == colors && s.mdCodeFont == codeFont {
 		return s
 	}
-	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic, s.mdStrong, s.mdCodeFont = true, p.Dark, dollar, classic, strong, codeFont
+	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic, s.mdColors, s.mdCodeFont = true, p.Dark, dollar, classic, colors, codeFont
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
 		msgCopyOptions(o, &a.md)
 		th := *a.md.Theme
@@ -113,8 +116,14 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	if classic {
 		msgClassicTheme(&pth, a.md.Theme, p)
 	}
-	if col, ok := msgStrongColor(strong); ok {
+	if col, ok := msgTextColor(colors.strong); ok {
 		pth.Strong = col
+	}
+	s.baseHeadings = pth.Headings
+	for i, value := range colors.headings {
+		if col, ok := msgTextColor(value); ok {
+			pth.Headings[i].Color = col
+		}
 	}
 	s.prose.Theme = &pth
 	s.prose.Block = a.msgImageBlock(p)

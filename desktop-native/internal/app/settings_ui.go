@@ -67,7 +67,7 @@ type uiSPage struct {
 
 	global, code, term uiSCombo
 	sidebarW     float64
-	strongPick   tcEditor // Bold Text Color's picker (msg_strong_color.go)
+	textColors   tcEditor
 
 	labels uiSLabels
 }
@@ -103,6 +103,24 @@ func (a *App) uiSLoadFonts(st *uiSPage) {
 	}()
 }
 
+func (s *settingsWindow) textColorRow(c *ui.Context, p *theme.Palette, st *uiSPage, path, title string) ui.Element {
+	return sRowOf(c.Key(path), p, sRowSpec{
+		title: title, reset: s.resetFor(path),
+		control: func() {
+			cur := s.str(path)
+			if _, ok := msgTextColor(cur); !ok {
+				cur = msgHex(p.Foreground)
+			}
+			if st.textColors.pickers == nil {
+				st.textColors.pickers = map[string]*tcPicker{}
+			}
+			if v, ok := st.textColors.colorPicker(c, p, path, cur, 104); ok {
+				s.set(path, v)
+			}
+		},
+	})
+}
+
 // uiAdvancedAnchors are the rows inside User Interface's Advanced fold.
 var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-sidebar-width":    true,
@@ -119,6 +137,7 @@ var uiAdvancedAnchors = map[string]bool{
 	"settings-ui-project-recent":   true,
 	"settings-ui-large-corners":    true,
 	"settings-ui-strong-color":     true,
+	"settings-ui-heading-colors":   true,
 }
 
 func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
@@ -332,21 +351,15 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.netSNumber(c, p, "ui.projectRecentLimit", T("settings.ui.projectRecentLimit", "Recent Chats per Project"), "", 1, sbRecentMax, 1)
 					})
 				}}))
-			// Bold Text Color: the ink of bold words in replies (Discord: WuSix).
-			a2Mark(c, p, "settings-ui-strong-color", sRowOf(c.Key("strong-color"), p, sRowSpec{
-				title: T("settings.ui.strongColor", "Bold Text Color"), reset: s.resetFor(msgStrongPath),
-				control: func() {
-					cur := s.str(msgStrongPath)
-					if _, ok := msgStrongColor(cur); !ok {
-						cur = msgHex(p.Foreground)
+			a2Mark(c, p, "settings-ui-strong-color", s.textColorRow(c, p, st, msgStrongPath, T("settings.ui.strongColor", "Bold Text Color")))
+			const anchor = "settings-ui-heading-colors"
+			a2Mark(c, p, anchor, sBlock(c.Key(anchor), p, func() {
+				sFold(c, p, "ui-heading-colors", T("settings.ui.headingColors", "Heading Colors"), map[string]bool{anchor: true}, false, func() {
+					for i, key := range msgHeadingKeys() {
+						s.textColorRow(c, p, st, "ui."+key, "H"+strconv.Itoa(i+1))
 					}
-					if st.strongPick.pickers == nil {
-						st.strongPick.pickers = map[string]*tcPicker{}
-					}
-					if v, ok := st.strongPick.colorPicker(c, p, "strong", cur, 104); ok {
-						s.set(msgStrongPath, v)
-					}
-				}}))
+				})
+			}))
 			switchRow("settings-ui-switcher-track", "ui.sidebarSwitcherTrack", T("settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background"), "")
 			if a.hdsHerdrOn() && a.hdsAlmaOn() { // both sides in use (hds_merge.go)
 				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr Agents in Alma's Sidebar"), "")

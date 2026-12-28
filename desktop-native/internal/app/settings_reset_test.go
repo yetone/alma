@@ -210,6 +210,7 @@ var movedSearchCases = []searchCase{
 	{"font size", "ui", "settings-ui-font-size", ""},
 	{"density", "ui", "settings-ui-density", ""},
 	{"bold text color", "ui", "settings-ui-strong-color", ""},
+	{"heading colors", "ui", "settings-ui-heading-colors", ""},
 	{"chat width", "ui", "settings-ui-chat-width", ""},
 	{"sidebar mode", "ui", "settings-ui-sidebar", ""},
 	{"project chat order", "ui", "settings-ui-project-thread-sort", ""},
@@ -333,5 +334,46 @@ func TestSettingsMovedRowsSearchable(t *testing.T) {
 			t.Errorf("%q: Advanced open = %v, want %v", tc.query, got, want)
 		}
 		sh.frames(300) // the highlight ends
+	}
+}
+
+func TestHeadingColorsFoldAndReset(t *testing.T) {
+	prev := sAdvOpen
+	sAdvOpen = map[string]bool{"ui": true}
+	t.Cleanup(func() { sAdvOpen = prev })
+	sh := newSettingsHarness(t, "ui", 3400)
+	sh.tt.SetRendering(false)
+	sh.frames(20)
+	if sh.tt.HasText("H1") {
+		t.Fatal("heading colors should start folded")
+	}
+	sh.click(t, "Heading Colors")
+	sh.frames(4)
+	for _, level := range []string{"H1", "H2", "H3", "H4", "H5", "H6"} {
+		if !sh.tt.HasText(level) {
+			t.Errorf("missing picker for %s", level)
+		}
+	}
+	s := &sh.a.sw
+	if sh.putCount() != 0 || s.dirty() {
+		t.Fatal("opening heading colors changed settings")
+	}
+	s.set("ui.h2Color", "#fab387")
+	s.set("ui.h6Color", "#a6e3a1")
+	sh.waitPut(t, 1)
+	sh.frames(5)
+	r, ok := resetNear(sh, "H2")
+	if !ok {
+		t.Fatal("missing reset for H2")
+	}
+	n := sh.putCount()
+	sh.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	sh.waitPut(t, n+1)
+	if s.str("ui.h2Color") != "" || s.str("ui.h6Color") != "#a6e3a1" {
+		t.Fatal("H2 reset should only clear H2")
+	}
+	sh.a.restoreDefaults("ui")
+	if s.str("ui.h6Color") != "" {
+		t.Fatal("page reset left H6 set")
 	}
 }

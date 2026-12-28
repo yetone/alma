@@ -106,6 +106,7 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		// not the system's color font.
 		o.InlineEmoji = msgInlineEmoji
 		th := *s.prose.Theme
+		th.Headings = s.baseHeadings
 		// The prose's list room is in rems (ems at the 13px body): keep it
 		// in pixels at this size.
 		k := th.FontSize / size
@@ -136,6 +137,7 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 	// of its own: pseudoyu saw herdr a size larger than Alma.
 	body := s.prose.Theme.FontSize
 	derive(&m.reply, body, s.prose.Theme.LineHeight, s.prose.Theme.Text)
+	m.reply.Theme.Headings = s.prose.Theme.Headings
 	m.reply.Theme.Strong = s.prose.Theme.Strong // the reply's ink is the prose's (messages_markdown.go)
 	// origin b1cc02bd: an agent's reply was written for a terminal, where
 	// every newline is a new line (Response hardBreaks).

@@ -182,6 +182,7 @@ func (a *App) w6SkillResult(c *ui.Context, p *theme.Palette, md string) {
 	if w6Skill.of != s.prose.Theme {
 		msgCopyOptions(&w6Skill.opts, &s.prose)
 		th := *s.prose.Theme
+		th.Headings = s.baseHeadings
 		th.FontSize = textSm
 		th.LineHeight = lhSm
 		w6Skill.opts.Theme, w6Skill.of = &th, s.prose.Theme

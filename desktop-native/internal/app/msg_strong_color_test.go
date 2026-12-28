@@ -22,9 +22,9 @@ func TestMsgStrongColor(t *testing.T) {
 		{"red", ui.Color{}, false},
 		{nil, ui.Color{}, false},
 	} {
-		got, ok := msgStrongColor(tc.in)
+		got, ok := msgTextColor(tc.in)
 		if ok != tc.ok || got != tc.want {
-			t.Errorf("msgStrongColor(%v) = %v, %v; want %v, %v", tc.in, got, ok, tc.want, tc.ok)
+			t.Errorf("msgTextColor(%v) = %v, %v; want %v, %v", tc.in, got, ok, tc.want, tc.ok)
 		}
 	}
 	if msgHex(ui.RGB(1, 0xab, 0xff)) != "#01abff" {

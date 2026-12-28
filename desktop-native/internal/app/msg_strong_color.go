@@ -12,9 +12,29 @@ import (
 // they keep the theme's foreground (msgProseTheme).
 const msgStrongPath = "ui.strongColor"
 
-// msgStrongColor reads ui.strongColor; ok is false when it is unset or
-// not a hex colour.
-func msgStrongColor(v any) (ui.Color, bool) {
+// Keep the six settings independent so a reset or a sync of one level
+// leaves the others alone.
+func msgHeadingKeys() [6]string {
+	return [6]string{"h1Color", "h2Color", "h3Color", "h4Color", "h5Color", "h6Color"}
+}
+
+type msgTextColors struct {
+	strong   string
+	headings [6]string
+}
+
+func (a *App) msgTextColors() msgTextColors {
+	settings, _ := a.polSetting("ui").(map[string]any)
+	var colors msgTextColors
+	colors.strong, _ = settings["strongColor"].(string)
+	for i, key := range msgHeadingKeys() {
+		colors.headings[i], _ = settings[key].(string)
+	}
+	return colors
+}
+
+// Unset or invalid overrides leave the current theme's ink in place.
+func msgTextColor(v any) (ui.Color, bool) {
 	s, _ := v.(string)
 	s = strings.TrimSpace(s)
 	if !tcHexInputRe.MatchString(s) {

@@ -18,6 +18,11 @@ import (
 // with no known default never shows a reset.
 
 func init() {
+	for _, key := range msgHeadingKeys() {
+		path := "ui." + key
+		settingsDefaults[path] = ""
+		settingsResetPaths["ui"] = append(settingsResetPaths["ui"], path)
+	}
 	// settingsApiService.ts's defaults the pages above did not register.
 	for k, v := range map[string]any{
 		"general.theme":                        "system",
