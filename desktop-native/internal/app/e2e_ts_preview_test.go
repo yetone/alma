@@ -46,7 +46,10 @@ func TestE2ETsPreviewError(t *testing.T) {
 			e.wait(t, "dock ready", a.artReady)
 			a.artSetTab(artTabPreview)
 			a.artSetOpen(true)
-			e.idle(1200 * time.Millisecond)
+			e.settle(t, "preview controls", func() bool {
+				tt.Advance(16 * time.Millisecond)
+				return tt.HasText("Run dev server")
+			})
 			tt.Move(640, 20)
 			shot(t, tt, name("idle"))
 

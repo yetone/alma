@@ -10,8 +10,13 @@ package app
 // opening as any link does (mxOpenHTTP).
 
 import (
+	"errors"
+	"net"
+	"net/url"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -97,7 +102,7 @@ func (a *App) tsCodeLinkOptions(p *theme.Palette, o *markdown.Options) {
 	a.tsCodeS().pal = p
 	prevObj, prevEl := o.LinkObject, o.LinkElement
 	o.LinkObject = func(dest, text string, size float32) (markdown.InlineObject, bool) {
-		if u, ok := strings.CutPrefix(dest, tsPreviewScheme); ok {
+		if u, ok := tsPreviewTarget(dest); ok {
 			return a.tsPreviewObject(u, size), true
 		}
 		if prevObj != nil {
@@ -106,7 +111,7 @@ func (a *App) tsCodeLinkOptions(p *theme.Palette, o *markdown.Options) {
 		return markdown.InlineObject{}, false
 	}
 	o.LinkElement = func(dest string, l ui.Element) {
-		if u, ok := strings.CutPrefix(dest, tsPreviewScheme); ok {
+		if u, ok := tsPreviewTarget(dest); ok {
 			a.tsPreviewElement(dest, u, l)
 			return
 		}
@@ -231,35 +236,131 @@ func (a *App) tsPreviewOpensExternal(mods ui.Modifiers) bool {
 		return true
 	}
 	s := a.artS()
-	if a.artSide(s).remote {
-		return false
-	}
-	if c := s.cl(a); c != nil && c.Remote {
+	if a.tsPreviewRemote(s) {
 		return false
 	}
 	return a.settingAt("chat.openLinksInApp") != true
+}
+
+func (a *App) tsPreviewRemote(s *artState) bool {
+	if c := s.cl(a); c != nil && c.Remote {
+		return true
+	}
+	if s.hd {
+		if sel := a.hdcSelection(); sel != nil && (sel.Remote || sel.Machine != "") {
+			return true
+		}
+	}
+	return a.artWorkspaceIsRemote(s)
+}
+
+// Markdown destinations can also carry the chip prefix. Only accept the
+// same local web addresses as tsCodeAddress before handing one to the OS.
+func tsPreviewTarget(link string) (string, bool) {
+	u, ok := strings.CutPrefix(link, tsPreviewScheme)
+	return u, ok && len(u) <= 256 && tsPreviewURL.MatchString(u)
 }
 
 // tsOpenPreviewLink opens a local preview chip in the system browser when
 // tsPreviewOpensExternal holds, otherwise in the dock's Preview tab.
 func (a *App) tsOpenPreviewLink(u string, mods ui.Modifiers) {
 	if a.tsPreviewOpensExternal(mods) {
-		brLinkOpen(u)
+		a.tsPreviewExternal(u)
 		return
 	}
 	a.tsOpenPreview()
+}
+
+// An agent can start its own server outside Alma. Only a refused local
+// connection should start the workspace preview. Never send an HTTP request
+// to the linked path just to find out whether the server is listening.
+func (a *App) tsPreviewExternal(u string) {
+	s := a.artS()
+	target, err := url.Parse(u)
+	if err != nil || !tsPreviewURL.MatchString(u) {
+		return
+	}
+	if webBuild || s.wsID == "" || s.cl(a) == nil || a.tsPreviewRemote(s) {
+		brLinkOpen(u)
+		return
+	}
+	port := target.Port()
+	if port == "" {
+		port = target.Scheme
+	}
+	ws, seq := s.wsID, s.brw.seq
+	go func() {
+		d := net.Dialer{Timeout: time.Second}
+		conn, err := d.DialContext(a.ctx, "tcp", net.JoinHostPort(target.Hostname(), port))
+		if conn != nil {
+			conn.Close()
+		}
+		a.update(func() {
+			if a.ctx.Err() != nil || a.artS() != s || s.wsID != ws || s.brw.seq != seq || a.tsPreviewRemote(s) {
+				return
+			}
+			if !errors.Is(err, syscall.ECONNREFUSED) {
+				brLinkOpen(u)
+				return
+			}
+			s.brw.externalLink = u
+			switch artPreviewStatus(s) {
+			case "running":
+				// The server may already be running on a different port.
+				a.tsPreviewFinishExternal(s)
+			case "starting", "installing":
+				a.artBrowserPoll(s)
+			default:
+				a.artBrowserStartEntry(s, "")
+			}
+		})
+	}()
+}
+
+// A managed preview may use a different port. Keep the clicked path and
+// query when the server starts, and show the usual retry UI on failure.
+func (a *App) tsPreviewFinishExternal(s *artState) {
+	link := s.brw.externalLink
+	if link == "" || s.preview == nil {
+		return
+	}
+	switch s.preview.Status {
+	case "starting", "installing":
+		return
+	case "stopped", "error":
+		if s.brw.requested {
+			return // initial socket snapshot before the start request
+		}
+	}
+	s.brw.externalLink = ""
+	if a.artS() != s || a.tsPreviewRemote(s) {
+		return
+	}
+	if s.preview.Status == "running" && tsPreviewURL.MatchString(s.preview.URL) {
+		dest, err := url.Parse(s.preview.URL)
+		src, srcErr := url.Parse(link)
+		if err == nil && srcErr == nil {
+			if src.Path != "" && src.Path != "/" {
+				dest.Path, dest.RawPath = src.Path, src.RawPath
+			}
+			dest.RawQuery, dest.Fragment, dest.RawFragment = src.RawQuery, src.Fragment, src.RawFragment
+			brLinkOpen(dest.String())
+			return
+		}
+	}
+	a.artOpen(artTabPreview)
 }
 
 // tsPreviewLinkMenu is the right-click menu for a local preview chip:
 // open in the system browser, open in the built-in preview, (on a remote
 // conversation) open on that computer, and copy the http(s) address.
 func (a *App) tsPreviewLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
-	u, ok := strings.CutPrefix(link, tsPreviewScheme)
-	if !ok || strings.TrimSpace(u) == "" {
+	u, ok := tsPreviewTarget(link)
+	if !ok {
 		return nil, false
 	}
 	items := []ui.LinkMenuItem{
-		{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { brLinkOpen(u) }},
+		{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { a.update(func() { a.tsPreviewExternal(u) }) }},
 		{Label: i18n.T("chat.linkMenu.openInApp", "Open in Built-in Browser"), Run: func() {
 			a.update(func() { a.tsOpenPreview() })
 		}},
@@ -275,6 +376,7 @@ func (a *App) tsPreviewLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
 // server started unless it is running, starting or installing.
 func (a *App) tsOpenPreview() {
 	s := a.artS()
+	s.brw.externalLink = ""
 	a.artOpen(artTabPreview)
 	switch artPreviewStatus(s) {
 	case "running", "starting", "installing":

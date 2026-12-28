@@ -9,6 +9,12 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,7 +34,11 @@ func TestE2ETsCodeLinks(t *testing.T) {
 			cs := a.tsCodeS()
 			e.wait(t, "workspace bound", func() bool { return a.artReady() })
 			id := "ts-codelink-" + artScheme(dark)
-			th := msgToolsThread(id, "What changed?", []map[string]any{{"type": "text", "state": "done", "text": tsCodeLinkText}})
+			live := httptest.NewServer(nil)
+			defer live.Close()
+			address := live.URL + "/"
+			body := strings.Replace(tsCodeLinkText, "http://localhost:5173/", address, 1)
+			th := msgToolsThread(id, "What changed?", []map[string]any{{"type": "text", "state": "done", "text": body}})
 			th["workspaceId"] = s.wsID
 			raw, _ := json.Marshal(map[string]any{"threads": []any{th}})
 			if _, err := api.NewClient(e.base).ImportData(context.Background(), map[string]any{"version": 1, "data": json.RawMessage(raw)}); err != nil {
@@ -36,7 +46,7 @@ func TestE2ETsCodeLinks(t *testing.T) {
 			}
 			a.fetchThreads()
 			a.openThread(id)
-			chip := tsPreviewScheme + "http://localhost:5173/"
+			chip := tsPreviewScheme + address
 			e.settle(t, "thread", func() bool {
 				ts := a.states[id]
 				return a.current == id && ts != nil && ts.data != nil && len(ts.data.Messages) == 2 && tt.HasText("notes.txt") && a.artReady() && cs.rects[chip].W > 0
@@ -46,12 +56,12 @@ func TestE2ETsCodeLinks(t *testing.T) {
 			shot(t, tt, "ts-codelink-"+artScheme(dark)+"-rest")
 
 			// Chips: the two local addresses, labelled without the scheme.
-			for _, u := range []string{"http://localhost:5173/", "http://127.0.0.1:3000/app", "http://127.0.0.1:8080"} {
+			for _, u := range []string{address, "http://127.0.0.1:3000/app", "http://127.0.0.1:8080"} {
 				if r := cs.rects[tsPreviewScheme+u]; !(r.W > 0) {
 					t.Errorf("%s: no chip", u)
 				}
 			}
-			if tt.HasText("http://localhost:5173/") {
+			if tt.HasText(address) {
 				t.Errorf("the chip shows its address as text")
 			}
 			// A link: the https address; plain code: the address without a
@@ -108,7 +118,8 @@ func TestE2ETsCodeLinks(t *testing.T) {
 			}
 			r = cs.rects[chip]
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-			if s.open || len(extOpened) != 1 || extOpened[0] != "http://localhost:5173/" {
+			e.wait(t, "system browser", func() bool { return len(extOpened) > 0 })
+			if s.open || s.brw.requested || len(extOpened) != 1 || extOpened[0] != address {
 				t.Fatalf("default click: open %v extOpened %q", s.open, extOpened)
 			}
 
@@ -126,5 +137,37 @@ func TestE2ETsCodeLinks(t *testing.T) {
 			e.idle(1500 * time.Millisecond)
 			shot(t, tt, "ts-codelink-"+artScheme(dark)+"-opened")
 		})
+	}
+}
+
+// A stopped link should start the workspace server and open its live URL.
+func TestE2ETsPreviewExternalStart(t *testing.T) {
+	e := artE2ESetup(t, false)
+	a := e.a
+	e.settle(t, "workspace bound", a.artReady)
+	s := a.artS()
+	if err := os.WriteFile(filepath.Join(e.ws, "index.html"), []byte("preview ready"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	defer a.client.ArtPreviewStop(a.ctx, s.wsID)
+	opened, _ := brLinkHooks(t)
+	stopped := httptest.NewServer(nil)
+	stopped.Close()
+	a.tsOpenPreviewLink(stopped.URL+"/?test=302", 0)
+	e.wait(t, "preview launch", func() bool { return len(*opened) > 0 || artPreviewStatus(s) == "error" })
+	if s.open || len(*opened) != 1 || s.preview == nil || s.preview.Status != "running" {
+		t.Fatalf("opened=%q dock=%v preview=%+v", *opened, s.open, s.preview)
+	}
+	if got, want := (*opened)[0], s.preview.URL+"?test=302"; got != want {
+		t.Fatalf("opened %q, want %q", got, want)
+	}
+	resp, err := http.Get((*opened)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "preview ready") {
+		t.Fatalf("page=%q err=%v", body, err)
 	}
 }
