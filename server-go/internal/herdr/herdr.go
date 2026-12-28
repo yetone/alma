@@ -71,6 +71,9 @@ type Service struct {
 	RPC     RPC    // the hub call for POST /api/herdr/rpc; nil leaves the route to Node
 	// PaneCwd is a pane's folder (B62); nil leaves commands and files to Node.
 	PaneCwd PaneCwd
+	// ReadCodexSkills asks the local CLI for its $ picker entries. Older
+	// installations without skills/list use the directory scan.
+	ReadCodexSkills func(ctx context.Context, home, cwd string) ([]any, error)
 	// RemoteTree is getRemoteDaemon(host).call('tree', {path, showHidden})
 	// for a pane whose folder is a remote host's workspace (G312); nil
 	// leaves that tree to Node.

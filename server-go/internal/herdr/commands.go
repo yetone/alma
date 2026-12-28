@@ -6,6 +6,7 @@ package herdr
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -685,6 +686,51 @@ func listAgentCommands(agent string, roots commandRoots) ([]agentCommand, bool) 
 // etcCodexSkills is the machine's codex skills folder (a variable for tests).
 var etcCodexSkills = "/etc/codex/skills"
 
+var codexSkillName = lazyre.New(`^[\p{L}\p{M}\p{N}_:.@\[\]-]+$`)
+
+// Ask Codex for the pane's actual catalog. A directory scan can't tell which
+// plugin versions are active or which individual skills have been disabled.
+func (s *Service) codexMentions(ctx context.Context, pane, accountID string, roots commandRoots) ([]agentCommand, bool) {
+	if rt := s.Runtime; rt != nil {
+		var account AgentAccount
+		if pane != "" {
+			account, _ = rt.paneAccount(pane, rt.PaneSession(pane))
+		} else if accountID != "" {
+			account, _ = rt.Accounts.Get(accountID)
+		}
+		if account.Agent == "codex" && account.Dir != "" {
+			roots.codexHome = account.Dir
+		}
+	}
+	if roots.codexHome == "" {
+		roots.codexHome = filepath.Join(roots.home, ".codex")
+	}
+	if s.ReadCodexSkills == nil || roots.cwd == "" || s.remoteHost(ctx, roots.cwd) != "" {
+		return codexSkills(roots)
+	}
+	skills, err := s.ReadCodexSkills(ctx, roots.codexHome, roots.cwd)
+	if err != nil {
+		return codexSkills(roots)
+	}
+	var found []agentCommand
+	seen := make(map[string]bool)
+	for _, item := range skills {
+		skill := objOf(item)
+		name, _ := strAt(skill, "name")
+		if !codexSkillName.MatchString(name) || seen[name] || skill.Val("enabled") == false {
+			continue
+		}
+		seen[name] = true
+		desc, _ := strAt(skill, "description")
+		desc, _ = utf16Prefix(strings.Join(strings.Fields(desc), " "), 200)
+		found = append(found, agentCommand{name: name, description: desc, source: "skill"})
+		if len(found) >= maxCommandEntries {
+			break
+		}
+	}
+	return found, true
+}
+
 // codexSkills is listCodexSkills: the "$" list of codex's TUI. The project's
 // .codex and .agents skills from the folder up to the repository's top,
 // then CODEX_HOME's, the user's .agents, codex's bundled .system ones and
@@ -707,7 +753,7 @@ func codexSkills(roots commandRoots) ([]agentCommand, bool) {
 			if !fine {
 				ok = false
 			}
-			if name == "" || !skillOwnName.MatchString(name) {
+			if !codexSkillName.MatchString(name) {
 				name = it.name
 			}
 			if seen[name] {
@@ -901,7 +947,12 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	list, ok := []agentCommand(nil), true
 	switch {
 	case q["kind"] == "mentions" && agent == "codex":
-		list, ok = codexSkills(roots)
+		if wsl || CoreRemoteAddress(true, q["pane"]) != "" {
+			// The local Codex process cannot see the guest's configuration.
+			list, ok = codexSkills(roots)
+		} else {
+			list, ok = s.codexMentions(r.Context(), q["pane"], q["account"], roots)
+		}
 	case q["kind"] == "mentions" && agent == "claude":
 		list, ok = claudeAgents(roots)
 	case q["kind"] != "mentions":

@@ -959,15 +959,25 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 	if !asked && mSigil != "" {
 		mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, d.text)
 	}
-	if backend != nil && mSigil != "" && (d.mentionsFor != ownKey || (mAsked && time.Since(d.mentionsAt) >= time.Minute)) {
-		d.mentionsFor, d.mentionsAt = ownKey, time.Now()
+	// Only launch Codex's skill lookup on '$'. Keep the existing prefetch
+	// for Claude's @ list.
+	account, mentionKey := "", ownKey
+	if mAsked && agent == "codex" {
+		account = cr.accountID()
+		mentionKey += "\x00" + account
+	}
+	if backend != nil && (mAsked || mSigil == "@") && (d.mentionsFor != mentionKey || (mAsked && time.Since(d.mentionsAt) >= time.Minute)) {
+		if d.mentionsFor != mentionKey {
+			d.mentions = nil
+		}
+		d.mentionsFor, d.mentionsAt = mentionKey, time.Now()
 		b, cwd := backend, cr.cwd
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			list := b.MentionsAt(ctx, "", cwd, agent)
+			list := b.MentionsAt(ctx, "", cwd, agent, account)
 			cancel()
 			a.update(func() {
-				if d.mentionsFor == ownKey {
+				if d.mentionsFor == mentionKey {
 					d.mentions = list
 				}
 			})

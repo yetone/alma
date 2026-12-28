@@ -16,6 +16,40 @@ import (
 // CODEX_HOME: `codex app-server`'s account/rateLimits/read, which asks
 // OpenAI with Codex's own login. The answer is its rateLimits.
 func (s *Service) ReadCodexLimits(ctx context.Context, home string) (*jsonx.Object, error) {
+	res, err := s.codexRequest(ctx, home, "account/rateLimits/read", nil)
+	if err != nil {
+		return nil, err
+	}
+	if l := codexOwnLimits(res); l != nil {
+		return l, nil
+	}
+	return nil, errString("codex: no limits in the answer")
+}
+
+// ReadCodexSkills asks the same CLI that resolves plugins, nested skills and
+// disabled entries for the TUI. An empty skills array is a valid answer.
+func (s *Service) ReadCodexSkills(ctx context.Context, home, cwd string) ([]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	res, err := s.codexRequest(ctx, home, "skills/list", map[string][]string{"cwds": {cwd}})
+	if err != nil {
+		return nil, err
+	}
+	data, _ := res.Val("data").([]any)
+	if len(data) == 1 {
+		entry, _ := data[0].(*jsonx.Object)
+		if entry == nil {
+			return nil, errString("codex: invalid skills entry")
+		}
+		if skills, ok := entry.Val("skills").([]any); ok {
+			return skills, nil
+		}
+	}
+	return nil, errString("codex: no skill list in the answer")
+}
+
+// codexRequest starts one stdio app-server for a single read, on the given account.
+func (s *Service) codexRequest(ctx context.Context, home, method string, params any) (*jsonx.Object, error) {
 	bin := s.Host.FindCommand("codex")
 	if bin == "" {
 		return nil, errString("codex is not installed")
@@ -49,13 +83,13 @@ func (s *Service) ReadCodexLimits(ctx context.Context, home string) (*jsonx.Obje
 		return nil, err
 	}
 	type answer struct {
-		limits *jsonx.Object
+		result *jsonx.Object
 		err    error
 	}
 	got := make(chan answer, 1)
 	go func() {
-		l, err := askCodexLimits(in, out)
-		got <- answer{l, err}
+		res, err := askCodex(in, out, method, params)
+		got <- answer{res, err}
 	}()
 	var a answer
 	select {
@@ -69,12 +103,18 @@ func (s *Service) ReadCodexLimits(ctx context.Context, home string) (*jsonx.Obje
 	stop := time.AfterFunc(3*time.Second, cancel)
 	defer stop.Stop()
 	_ = cmd.Wait()
-	return a.limits, a.err
+	return a.result, a.err
 }
 
-func askCodexLimits(in io.Writer, out io.Reader) (*jsonx.Object, error) {
+func askCodex(in io.Writer, out io.Reader, method string, params any) (*jsonx.Object, error) {
 	const hello = `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"alma","title":"Alma","version":"1"}}}` + "\n"
-	const ask = `{"method":"initialized"}` + "\n" + `{"id":2,"method":"account/rateLimits/read"}` + "\n"
+	request := jsonx.NewObject()
+	request.Set("id", 2)
+	request.Set("method", method)
+	if params != nil {
+		request.Set("params", params)
+	}
+	ask := `{"method":"initialized"}` + "\n" + request.String() + "\n"
 	if _, err := io.WriteString(in, hello); err != nil {
 		return nil, err
 	}
@@ -94,11 +134,11 @@ func askCodexLimits(in io.Writer, out io.Reader) (*jsonx.Object, error) {
 					if _, err := io.WriteString(in, ask); err != nil {
 						return nil, err
 					}
-				case id == 2 && res != nil:
-					if l := codexOwnLimits(res); l != nil {
-						return l, nil
+				case id == 2:
+					if res == nil {
+						return nil, errString("codex: missing result")
 					}
-					return nil, errString("codex: no limits in the answer")
+					return res, nil
 				}
 			}
 		}

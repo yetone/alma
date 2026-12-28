@@ -279,8 +279,18 @@ func agentSlashCommands(agent string) []SlashCommand {
 
 var reCommandName = lazyre.New(`^[\w:.@-]+$`)
 
+// Codex accepts names such as "demo[one]" and "tools:校对" in its $ picker.
+// Use the same characters for a partial query and a completed skill name.
+const codexSkillChar = `[\p{L}\p{M}\p{N}_:.@\[\]-]`
+
+var reCodexSkillName = lazyre.New(`^` + codexSkillChar + `+$`)
+
 // ParseSlashCommands is parseSlashCommands, given the "commands" array.
 func ParseSlashCommands(v any) []SlashCommand {
+	return parseCommands(v, false)
+}
+
+func parseCommands(v any, codexMentions bool) []SlashCommand {
 	list, _ := v.([]any)
 	var out []SlashCommand
 	for _, x := range list {
@@ -289,7 +299,11 @@ func ParseSlashCommands(v any) []SlashCommand {
 			continue
 		}
 		name, _ := m["name"].(string)
-		if !reCommandName.MatchString(name) {
+		validName := reCommandName
+		if codexMentions && m["source"] == "skill" {
+			validName = reCodexSkillName
+		}
+		if !validName.MatchString(name) {
 			continue
 		}
 		c := SlashCommand{Name: name, Source: "command"}
@@ -321,7 +335,7 @@ func MergeSlashCommands(builtins, own []SlashCommand) []SlashCommand {
 var reSlashQuery = lazyre.New(`^/([\w:.-]*)$`)
 
 var reMentionQuery = map[string]*lazyre.Regexp{
-	"$": lazyre.New(`(^|\s)\$([\w:.-]*)$`),
+	"$": lazyre.New(`(^|\s)\$(` + codexSkillChar + `*)$`),
 	"@": lazyre.New(`(^|\s)@([\w:.-]*)$`),
 }
 

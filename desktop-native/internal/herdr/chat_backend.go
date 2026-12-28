@@ -398,21 +398,24 @@ func (b *ChatBackend) CommandsAt(ctx context.Context, paneID, cwd, agent string)
 // xsw), Claude Code's subagents on "@" (X: @Michael25651150). nil for
 // other agents.
 func (b *ChatBackend) Mentions(ctx context.Context, paneID, agent string) []SlashCommand {
-	return b.MentionsAt(ctx, paneID, "", agent)
+	return b.MentionsAt(ctx, paneID, "", agent, "")
 }
 
-// MentionsAt is Mentions with an optional folder cwd for a lazy new chat
+// MentionsAt also takes the workspace and selected account of a new chat
 // whose pane does not exist yet.
-func (b *ChatBackend) MentionsAt(ctx context.Context, paneID, cwd, agent string) []SlashCommand {
+func (b *ChatBackend) MentionsAt(ctx context.Context, paneID, cwd, agent, account string) []SlashCommand {
 	q := "/api/herdr/commands?kind=mentions&pane=" + chatEncodeURI(paneID) + "&agent=" + chatEncodeURI(agent)
 	if cwd != "" {
 		q += "&cwd=" + chatEncodeURI(cwd)
+	}
+	if account != "" {
+		q += "&account=" + chatEncodeURI(account)
 	}
 	r, err := b.Get(ctx, q)
 	if err != nil || !r.OK {
 		return nil
 	}
-	return ParseSlashCommands(chatJmap(r.JSON)["commands"])
+	return parseCommands(chatJmap(r.JSON)["commands"], agent == "codex")
 }
 
 // SubagentResult is what GET /api/herdr/subagent says.

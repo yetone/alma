@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,6 +15,68 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
+func TestHdsLazyCodexSkillPicker(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("kind") == "mentions" && q.Get("agent") == "codex" && q.Get("cwd") == "/project" {
+			fmt.Fprintf(w, `{"commands":[{"name":"demo[%s]","source":"skill"}]}`, q.Get("account"))
+			return
+		}
+		fmt.Fprint(w, `{}`)
+	}))
+	defer server.Close()
+	a := New()
+	defer a.Close()
+	updates := make(chan func(), 32)
+	a.post = func(fn func()) { updates <- fn }
+	store, give := hdsAccountsStore(t)
+	give(map[string]any{"id": "a", "name": "Work", "agent": "codex"}, map[string]any{"id": "b", "name": "Private", "agent": "codex"})
+	pane := herdr.ChatPane{Agent: "codex", Cwd: "/project"}
+	cr := &hdsCreating{
+		agent: "codex", store: store, lazy: true, ws: herdr.Workspace{ID: "hc:w1"}, cwd: pane.Cwd,
+		account: "a", accountRestored: true,
+		draft: &hdcDraft{caret: -1, hov: -1, focus: true},
+	}
+	ps := &hdcPaneSt{
+		key: "local:creating:test",
+		sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", server.URL), Pane: pane},
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(640).Padding(16).Children(func() {
+			a.hdsLazyComposer(c, theme.Light(), hdsSel{}, cr, ps, pane)
+		})
+	}, 672, 360)
+	tt.Frame()
+	if cr.draft.mentionsFor != "" {
+		t.Fatal("looked up Codex skills before typing $")
+	}
+	cr.draft.text = "use $demo["
+	for _, account := range []string{"a", "b"} {
+		cr.account = account
+		tt.Frame()
+		deadline := time.After(3 * time.Second)
+		for len(cr.draft.mentions) == 0 {
+			select {
+			case fn := <-updates:
+				fn()
+			case <-deadline:
+				t.Fatal("waiting for skills on account", account)
+			}
+		}
+		tt.Frame()
+		tt.Frame()
+		if !tt.HasText("$demo[" + account + "]") {
+			t.Fatalf("wrong skills on account %s: %v", account, tt.Texts())
+		}
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if cr.draft.text != "use $demo[b] " {
+		t.Fatalf("after picking: %q", cr.draft.text)
+	}
+}
 
 // A newly opened lazy Herdr chat tab has no pane yet, so its composer must
 // fetch custom, plugin and project slash commands using the workspace cwd

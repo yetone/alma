@@ -1,6 +1,10 @@
 package herdr
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -161,6 +165,41 @@ func TestModels(t *testing.T) {
 	eq(ok, false)
 	_, _, ok = MentionQuery("echo a$b")
 	eq(ok, false)
+}
+
+func TestCodexSkillMentions(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"commands":[
+			{"name":"demo[one]","source":"skill"},
+			{"name":"tools:校对[2]","source":"skill"},
+			{"name":"bad name","source":"skill"},
+			{"name":"path/file","source":"skill"},
+			{"name":"bad\nname","source":"skill"},
+			{"name":"other[one]","source":"agent"}
+		]}`)
+	}))
+	defer srv.Close()
+	b := NewChatBackend(LocalHostID, srv.URL)
+	list := b.Mentions(context.Background(), "p1", "codex")
+	if len(list) != 2 || list[0].Name != "demo[one]" || list[1].Name != "tools:校对[2]" {
+		t.Fatalf("Codex skills: %+v", list)
+	}
+	for _, tc := range []struct{ partial, name string }{
+		{"demo[", "demo[one]"}, {"demo[one]", "demo[one]"}, {"校对[2", "tools:校对[2]"},
+	} {
+		const prefix = "请使用 "
+		q, at, ok := MentionQuery(prefix + "$" + tc.partial)
+		if !ok || q != tc.partial || at != len(prefix) {
+			t.Fatalf("query %q: %q, %d, %t", tc.partial, q, at, ok)
+		}
+		matches := MatchMentions("$", list, q)
+		if len(matches) != 1 || MentionText("$", matches[0].Name) != "$"+tc.name {
+			t.Errorf("%q matched %+v", q, matches)
+		}
+	}
+	if len(b.Commands(context.Background(), "p1", "codex")) != 0 || len(b.Mentions(context.Background(), "p1", "claude")) != 0 {
+		t.Fatal("Codex skill syntax leaked into slash commands or Claude mentions")
+	}
 }
 
 // Claude Code's "@" list: its subagents (X: @Michael25651150).

@@ -101,3 +101,47 @@ func TestReadCodexLimitsFails(t *testing.T) {
 		}
 	}
 }
+
+func TestReadCodexSkills(t *testing.T) {
+	s, home := codexScript(t, `
+read -r a
+echo '`+codexHello+`'
+echo '`+codexNotice+`'
+read -r a
+read -r a
+printf '%s' "$a" > "$CODEX_HOME/request"
+echo '{"id":2,"result":{"data":[{"cwd":"/sample dir","skills":[{"name":"plugin:sample","enabled":true}]}]}}'
+`)
+	skills, err := s.ReadCodexSkills(context.Background(), home, "/sample dir")
+	if err != nil || len(skills) != 1 || skills[0].(*jsonx.Object).Val("name") != "plugin:sample" {
+		t.Fatalf("skills %v, err %v", skills, err)
+	}
+	request, err := os.ReadFile(filepath.Join(home, "request"))
+	if err != nil || string(request) != `{"id":2,"method":"skills/list","params":{"cwds":["/sample dir"]}}` {
+		t.Fatalf("request %s, err %v", request, err)
+	}
+}
+
+func TestReadCodexSkillsEmptyAndMalformed(t *testing.T) {
+	for _, tc := range []struct {
+		result string
+		valid  bool
+	}{
+		{`{"data":[{"skills":[]}]}`, true},
+		{`{"data":[{}]}`, false},
+		{`{"data":[]}`, false},
+		{`null`, false},
+	} {
+		s, home := codexScript(t, `
+read -r a
+echo '`+codexHello+`'
+read -r a
+read -r a
+echo '{"id":2,"result":`+tc.result+`}'
+`)
+		skills, err := s.ReadCodexSkills(context.Background(), home, "/project")
+		if (err == nil) != tc.valid || len(skills) != 0 {
+			t.Errorf("%s: skills %v, err %v", tc.result, skills, err)
+		}
+	}
+}
