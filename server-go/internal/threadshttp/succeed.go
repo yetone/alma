@@ -50,10 +50,19 @@ func (s *Service) Succeed(ctx context.Context, oldID, newID, bareTitle string) e
 				set.Set(k, v)
 			}
 		}
+		var meta *jsonx.Object
 		if ultrafastOf(old.Val("metadata")) {
-			m := jsonx.NewObject()
-			m.Set(UltrafastKey, true)
-			set.Set("metadata", m)
+			meta = jsonx.NewObject()
+			meta.Set(UltrafastKey, true)
+		}
+		if acct := acpAccountOf(old.Val("metadata")); acct != "" {
+			if meta == nil {
+				meta = jsonx.NewObject()
+			}
+			meta.Set(ACPAccountKey, acct)
+		}
+		if meta != nil {
+			set.Set("metadata", meta)
 		}
 		if len(set.Keys()) > 0 {
 			if newRow, err = updateRow(tx, newID, set, true); err != nil {

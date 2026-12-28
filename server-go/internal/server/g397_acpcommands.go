@@ -28,6 +28,23 @@ func (s *Server) acpCommandsGo(ctx context.Context, db *sql.DB, threadID, provid
 	if !ok {
 		return nil, false
 	}
+	if acctID := threadACPAccount(ctx, db, threadID); acctID != "" {
+		acpCmd, _ := provider.Val("acpCommand").(string)
+		var acpArgs []string
+		if rawArgs, ok := provider.Val("acpArgs").([]any); ok {
+			for _, x := range rawArgs {
+				if sx, ok := x.(string); ok {
+					acpArgs = append(acpArgs, sx)
+				}
+			}
+		}
+		if agent := acpsession.AccountAgentFor(acpCmd, acpArgs); agent != "" {
+			if accEnv, ok := s.acpAccountEnv(agent, acctID); ok {
+				cfg.APIProviderEnv = acpsession.WithAccountEnv(cfg.APIProviderEnv, accEnv)
+				cfg.AccountID = acctID
+			}
+		}
+	}
 	cmds := s.ACP.Commands(context.WithoutCancel(ctx), threadID, providerID, cfg, "")
 	b, err := json.Marshal(cmds)
 	if err != nil {

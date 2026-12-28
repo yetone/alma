@@ -44,6 +44,10 @@ type ConfigDeps struct {
 	Cwd     func() string
 	Exists  func(string) bool
 	Inspect func(string) string
+	// AccountID is the thread's selected AgentAccount id ("" for default).
+	AccountID string
+	// AccountEnv resolves the isolation env vars for (agent, accountID).
+	AccountEnv func(agent, accountID string) (map[string]string, bool)
 }
 
 func str(o *jsonx.Object, k string) string {
@@ -192,9 +196,21 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		authMethodID = acpsession.AcpAuthMethodFor(acpCommand, str(provider, "acpAuthMethodId"))
 		env = acpsession.AcpAgentKeyEnv(acpCommand, str(provider, "apiKey"))
 	}
+	args := strList(provider.Val("acpArgs"))
 	env = acpsession.WithAcpUserEnv(env, provider.Val("acpEnv"))
+	resolvedAccountID := ""
+	if d.AccountID != "" && d.AccountEnv != nil {
+		if agent := acpsession.AccountAgentFor(acpCommand, args); agent != "" {
+			if accEnv, ok := d.AccountEnv(agent, d.AccountID); ok && len(accEnv) > 0 {
+				env = acpsession.WithAccountEnv(env, accEnv)
+				resolvedAccountID = d.AccountID
+			} else {
+				log.Printf("[ACP] Account %q for %s not found; falling back to default account", d.AccountID, agent)
+			}
+		}
+	}
 	compactWindow := UserContextWindow(provider, modelID)
-	env = acpsession.ClaudeCodeCompactEnv(env, acpsession.IsClaudeCodeAcp(acpCommand, strList(provider.Val("acpArgs"))), compactWindow)
+	env = acpsession.ClaudeCodeCompactEnv(env, acpsession.IsClaudeCodeAcp(acpCommand, args), compactWindow)
 
 	target := ""
 	if linkedID != "" {
@@ -211,7 +227,6 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		}
 	}
 
-	args := strList(provider.Val("acpArgs"))
 	spawn := d.Host.ResolveAcpSpawn(acpCommand, args)
 	cwd := workspacePath
 	if cwd == "" {
@@ -228,6 +243,7 @@ func BuildTurnACPConfig(ctx context.Context, d ConfigDeps, provider *jsonx.Objec
 		APIProviderEnv:   env,
 		LinkedProviderID: linkedID,
 		TargetModelID:    target,
+		AccountID:        resolvedAccountID,
 	}
 	if compactWindow > 0 {
 		c.CompactWindow = compactWindow // held for every agent

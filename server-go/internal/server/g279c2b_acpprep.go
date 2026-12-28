@@ -9,6 +9,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/acphost"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/llmproxy"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -87,7 +88,23 @@ func (s *Server) acpConfigDeps(db *sql.DB) acphost.ConfigDeps {
 		},
 		Host:         acpPrepHost(),
 		CopilotToken: s.acpCopilotToken(),
+		AccountEnv:   s.acpAccountEnv,
 	}
+}
+
+// acpAccountEnv resolves the isolation environment variables for an ACP
+// provider's agent kind ("claude", "codex", "agy") and AgentAccount id.
+func (s *Server) acpAccountEnv(agent, accountID string) (map[string]string, bool) {
+	store := s.AgentAccounts()
+	if store == nil || agent == "" || accountID == "" {
+		return nil, false
+	}
+	acc, ok := store.Get(accountID)
+	if !ok || acc.Agent != agent {
+		return nil, false
+	}
+	env := herdr.AccountEnv(acc, acpPrepHost().GOOS)
+	return env, len(env) > 0
 }
 
 // acpCopilotToken is the short-lived token a Codex agent linked to a
@@ -202,7 +219,7 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 			}
 		}
 	}
-	cfg, why := s.acpSessionConfig(ctx, db, row, modelID, wsPath)
+	cfg, why := s.acpSessionConfigForAccount(ctx, db, row, modelID, wsPath, threadACPAccount(ctx, db, threadID))
 	if why != "" {
 		return nil, why
 	}
@@ -214,7 +231,13 @@ func (s *Server) idleACP(ctx context.Context, db *sql.DB, threadID string, e tur
 // linked provider's models recorded for the host's proxies; a why when the
 // config is Node's to build or the agent can't start here.
 func (s *Server) acpSessionConfig(ctx context.Context, db *sql.DB, row *jsonx.Object, modelID, wsPath string) (*nodebridge.TurnACPConfig, string) {
-	cfg, err := acphost.BuildTurnACPConfig(ctx, s.acpConfigDeps(db), row, modelID, wsPath)
+	return s.acpSessionConfigForAccount(ctx, db, row, modelID, wsPath, "")
+}
+
+func (s *Server) acpSessionConfigForAccount(ctx context.Context, db *sql.DB, row *jsonx.Object, modelID, wsPath, accountID string) (*nodebridge.TurnACPConfig, string) {
+	deps := s.acpConfigDeps(db)
+	deps.AccountID = accountID
+	cfg, err := acphost.BuildTurnACPConfig(ctx, deps, row, modelID, wsPath)
 	var start *acphost.AgentStartError
 	switch {
 	case errors.Is(err, acphost.ErrConfigNode):
@@ -264,4 +287,19 @@ func threadUltrafast(ctx context.Context, db *sql.DB, threadID string) bool {
 	err := db.QueryRowContext(ctx, `SELECT json_extract("metadata", '$.`+threadshttp.UltrafastKey+`') = 1 FROM "chat_threads"
 		WHERE "id" = ? AND json_valid("metadata")`, threadID).Scan(&on)
 	return err == nil && on.Valid && on.Int64 == 1
+}
+
+// threadACPAccount returns the thread's chosen AgentAccount id
+// (metadata.acpAccountId), or "" for the default account.
+func threadACPAccount(ctx context.Context, db *sql.DB, threadID string) string {
+	if db == nil || threadID == "" {
+		return ""
+	}
+	var id sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT json_extract("metadata", '$.`+threadshttp.ACPAccountKey+`') FROM "chat_threads"
+		WHERE "id" = ? AND json_valid("metadata")`, threadID).Scan(&id)
+	if err != nil || !id.Valid {
+		return ""
+	}
+	return id.String
 }

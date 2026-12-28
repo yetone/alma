@@ -182,3 +182,74 @@ func TestG279CodexAcpAuth(t *testing.T) {
 		}
 	}
 }
+
+func TestG279BuildTurnACPConfigAccounts(t *testing.T) {
+	acpsession.ClearAcpProbeCaches()
+	t.Cleanup(acpsession.ClearAcpProbeCaches)
+	home, work := t.TempDir(), t.TempDir()
+	accounts := map[string]map[string]string{
+		"claude:a1": {"CLAUDE_CONFIG_DIR": "/acct/.claude-work"},
+		"codex:c1":  {"CODEX_HOME": "/acct/.codex-work"},
+		"agy:g1":    {"HOME": "/acct/.agy-work"},
+	}
+	baseDeps := func(accountID string) ConfigDeps {
+		return ConfigDeps{
+			Port:      23001,
+			Host:      acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: func(string) string { return "" }},
+			Cwd:       func() string { return work },
+			Inspect:   func(string) string { return "" },
+			AccountID: accountID,
+			AccountEnv: func(agent, id string) (map[string]string, bool) {
+				env, ok := accounts[agent+":"+id]
+				return env, ok
+			},
+		}
+	}
+	val := func(m map[string]*string, k string) string {
+		if v := m[k]; v != nil {
+			return *v
+		}
+		return "<unset>"
+	}
+	ctx := context.Background()
+
+	// Claude Code account overrides stale CLAUDE_CONFIG_DIR in acpEnv while keeping other env vars.
+	p := g279Obj(t, `{"type":"acp","acpCommand":"claude-code-acp","acpEnv":{"CLAUDE_CONFIG_DIR":"/stale","EXTRA":"ok"}}`)
+	c, err := BuildTurnACPConfig(ctx, baseDeps("a1"), p, "claude-opus", work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AccountID != "a1" || val(c.APIProviderEnv, "CLAUDE_CONFIG_DIR") != "/acct/.claude-work" || val(c.APIProviderEnv, "EXTRA") != "ok" {
+		t.Fatalf("claude account config: accountId=%q env=%v", c.AccountID, c.APIProviderEnv)
+	}
+
+	// Codex account injects CODEX_HOME.
+	p = g279Obj(t, `{"type":"acp","acpCommand":"codex-acp"}`)
+	c, err = BuildTurnACPConfig(ctx, baseDeps("c1"), p, "gpt-5", work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AccountID != "c1" || val(c.APIProviderEnv, "CODEX_HOME") != "/acct/.codex-work" {
+		t.Fatalf("codex account config: accountId=%q env=%v", c.AccountID, c.APIProviderEnv)
+	}
+
+	// Antigravity account injects HOME.
+	p = g279Obj(t, `{"type":"acp","acpCommand":"agy","acpArgs":["acp"]}`)
+	c, err = BuildTurnACPConfig(ctx, baseDeps("g1"), p, "gemini-4-neon", work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AccountID != "g1" || val(c.APIProviderEnv, "HOME") != "/acct/.agy-work" {
+		t.Fatalf("agy account config: accountId=%q env=%v", c.AccountID, c.APIProviderEnv)
+	}
+
+	// Unknown or mismatched account gracefully falls back to default (AccountID "").
+	p = g279Obj(t, `{"type":"acp","acpCommand":"claude-code-acp"}`)
+	c, err = BuildTurnACPConfig(ctx, baseDeps("c1"), p, "claude-opus", work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AccountID != "" || val(c.APIProviderEnv, "CLAUDE_CONFIG_DIR") != "<unset>" {
+		t.Fatalf("mismatched account should fall back: accountId=%q env=%v", c.AccountID, c.APIProviderEnv)
+	}
+}
