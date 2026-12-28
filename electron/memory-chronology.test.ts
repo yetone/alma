@@ -95,4 +95,17 @@ describe('memory original-date provenance', () => {
         expect(merge(24)[0].messageId).toBe('msg-23');
         expect(merge(100).map(a => a.messageId)).toEqual([...all.slice(0, 12), ...all.slice(88)].map(a => a.messageId));
     });
+    it('still accepts legacy anchor lists and keeps full stored anchors for duplicate identity', () => {
+        const base = Date.parse('2026-01-01T00:00:00.000Z');
+        const anchors = Array.from({ length: 300 }, (_, i) => ({
+            messageId: `m-${String(i).padStart(4, '0')}`,
+            sentAt: new Date(base + i * 3600_000).toISOString(),
+            timeZone: 'Asia/Shanghai',
+        }));
+        expect(validatedMemoryAnchors(anchors)).toHaveLength(300);
+        const changedMiddle = anchors.map((a, i) => (i === 150 ? { ...a, messageId: 'other' } : a));
+        expect(temporalDuplicateIdentity({ id: 'a', metadata: { originAnchors: anchors } })).not.toBe(
+            temporalDuplicateIdentity({ id: 'b', metadata: { originAnchors: changedMiddle } })
+        );
+    });
 });
