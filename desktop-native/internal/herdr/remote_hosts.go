@@ -105,6 +105,8 @@ type RemoteHosts struct {
 	stop     chan struct{}
 	lanMu    sync.Mutex
 	logMu    sync.Mutex
+
+	endpoints map[string]*LocalEndpoint
 	// learning: DirectURL's lookups over the relay still going.
 	learning sync.WaitGroup
 }
@@ -149,18 +151,28 @@ func (m *RemoteHosts) OnStatus(fn func(id string, st TunnelStatus)) {
 
 // Info is herdr-remote-info.
 func (m *RemoteHosts) Info() (string, bool, []RemoteHost, error) {
-	if m.cfg.Hosts == nil {
-		return m.token, false, nil, nil
+	var can bool
+	var hosts []RemoteHost
+	var err error
+	if m.cfg.Hosts != nil {
+		can, hosts, err = m.cfg.Hosts()
 	}
-	can, hosts, err := m.cfg.Hosts()
+	m.mu.Lock()
+	for _, h := range m.endpoints {
+		hosts = append(hosts, h.host)
+	}
+	m.mu.Unlock()
 	return m.token, can, hosts, err
 }
 
 // Status is herdr-remote-status.
 func (m *RemoteHosts) Status(id string) (TunnelStatus, error) {
 	m.mu.Lock()
-	t := m.tunnels[id]
+	t, ep := m.tunnels[id], m.endpoints[id]
 	m.mu.Unlock()
+	if ep != nil {
+		return TunnelStatus{State: TunnelReady, Route: "direct"}, nil
+	}
 	if t == nil {
 		return TunnelStatus{State: TunnelIdle}, nil
 	}
@@ -170,6 +182,9 @@ func (m *RemoteHosts) Status(id string) (TunnelStatus, error) {
 // Connect is herdr-remote-connect: dial now; the answer is in the status
 // events.
 func (m *RemoteHosts) Connect(id string) error {
+	if m.LocalEndpoint(id) != nil {
+		return nil
+	}
 	t, err := m.tunnelFor(id)
 	if err != nil {
 		return err
@@ -856,8 +871,15 @@ func (m *RemoteHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.RawQuery != "" {
 		full += "?" + r.URL.RawQuery
 	}
+	host, rest, ok := m.ParsePath(full)
+	if ok {
+		if ep := m.LocalEndpoint(host); ep != nil {
+			http.StripPrefix(strings.TrimSuffix(full, rest), ep.proxy).ServeHTTP(w, r)
+			return
+		}
+	}
 	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		m.serveSocket(w, r, full)
+		m.serveSocket(w, r, host, rest)
 		return
 	}
 	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && m.isScreenPage(r.URL.EscapedPath()) {
@@ -872,7 +894,6 @@ func (m *RemoteHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	host, rest, ok := m.ParsePath(full)
 	if !ok {
 		rmtJSONError(w, 404, "not_found", "unknown remote path")
 		return
@@ -952,14 +973,13 @@ type rmtOut struct {
 
 // serveSocket is handleHerdrRemoteSocket: bridges a local socket onto the
 // host's.
-func (m *RemoteHosts) serveSocket(w http.ResponseWriter, r *http.Request, full string) {
+func (m *RemoteHosts) serveSocket(w http.ResponseWriter, r *http.Request, host, rest string) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
 	conn.SetReadLimit(256 << 20)
-	host, rest, ok := m.ParsePath(full)
-	if !ok {
+	if host == "" {
 		conn.Close(4404, "unknown remote path")
 		return
 	}
