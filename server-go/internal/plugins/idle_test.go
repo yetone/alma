@@ -89,9 +89,14 @@ func TestIdleEntries(t *testing.T) {
 	}
 	exec2(`INSERT INTO plugins (id,name,version,description,author,source,source_path,manifest,enabled,settings,installed_at,updated_at)
 		VALUES ('a','A','1.0.0','d','Ann','global','x','{}',0,'{}','t','t')`)
+	exec2(`UPDATE plugins SET install_url = 'https://github.com/o/a' WHERE id = 'a'`)
 	snap2 := IdleBoot(ctx, db2, dir2)
-	if _, ok := IdleEntries(ctx, db2, dir2, snap2); !ok {
+	entries, ok := IdleEntries(ctx, db2, dir2, snap2)
+	if !ok || len(entries) != 1 {
 		t.Fatal("second boot")
+	}
+	if rt, ok := parseRuntime(entries[0]); !ok || rt.InstallURL != "https://github.com/o/a" {
+		t.Fatal("missing GitHub install URL after boot")
 	}
 	writePlugin(t, dir2, "a", "1.0.1", "")
 	if _, ok := IdleEntries(ctx, db2, dir2, snap2); ok {
