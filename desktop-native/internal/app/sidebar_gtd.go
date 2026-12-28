@@ -822,6 +822,8 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		if a.sb.mo.hl == id {
 			row.Shadow(0, 0, 0, 2, p.Primary.Alpha(0.5)) // ring-2 ring-primary/50
 		}
+		gx := a.sbExtraOf(id)
+		barCol, bgCol, hasBar, hasBg := a.sbRowAccent(p, t, gx.approvals > 0 || gx.questions > 0, a.sbBusy(id), a.threadUnread(id))
 		glide, under := a.sbGlideRow(row, active && !on)
 		switch {
 		case on:
@@ -834,13 +836,20 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			sbSideOnLook(row, p)
 		case hovered || menuOpen:
 			row.Background(sbHoverFill(p))
+		case hasBg:
+			row.Background(bgCol)
+		}
+		if hasBg && active && !on {
+			row.Border(1, barCol.Alpha(0.5))
 		}
 		row.Transition(colorFade(hoverDuration))
+		sbTactilePress(row)
 		tfg := p.SidebarForeground
 		if active || sideActive {
 			tfg = p.SidebarAccFg
 		}
 		row.Children(func() {
+			sbDrawAccentBar(c, barCol, hasBar, gx.approvals > 0 || gx.questions > 0 || a.sbBusy(id), 5)
 			fold = a.sbNestChevron(c, p, id, it.nest.kids, tfg) // fork_nest.go: a source folds its forks
 			m := sbThreadMeta(t)
 			auto := !sel && m.AutoTodo != nil && m.GtdStatus == "todo"

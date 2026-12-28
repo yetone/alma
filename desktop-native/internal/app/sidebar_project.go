@@ -1061,28 +1061,10 @@ func (a *App) sbNewThreadIn(wsID string) {
 	}()
 }
 
-// sbAddProject is handleAddProject: pick a folder, create the project
-// named after it.
+// sbAddProject opens the Add Project modal dialog (or the remote folder
+// browser directly when on a remote host).
 func (a *App) sbAddProject() {
-	c := a.client
-	if c == nil {
-		return
-	}
-	a.rcPickDir(func(path string) { // rc_browse.go: the chat's computer's folders
-		name := rcBase(path)
-		if name == "" || name == "." {
-			name = path
-		}
-		ws, err := c.CreateWorkspace(a.ctx, path, name)
-		if err != nil && !strings.Contains(err.Error(), "already exists") {
-			a.update(func() { a.showError(err.Error()) })
-			return
-		}
-		if err != nil {
-			ws = nil
-		}
-		a.update(func() { a.sbProjectAdded(path, ws) })
-	}, nil)
+	a.sbOpenAddProjectDialog()
 }
 
 // sbProjectCard is the Project-mode card: the drag strip with its
@@ -1115,6 +1097,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
 			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
+			a.sbQuickFilterBar(c, p)
 		}
 		if !collapsed {
 			// 3.25 on top: the first row sits as far under the tabs as
@@ -1310,6 +1293,7 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
 	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
+	barCol, bgCol, hasBar, hasBg := a.sbRowAccent(p, t, false, a.sbBusy(id), a.threadUnread(id))
 	switch {
 	case active:
 		row.Background(p.Muted.Alpha(0.6))
@@ -1317,6 +1301,11 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		sbSideOnLook(row, p)
 	case hovered:
 		row.Background(p.Muted.Alpha(0.5))
+	case hasBg:
+		row.Background(bgCol)
+	}
+	if hasBg && active {
+		row.Border(1, barCol.Alpha(0.5))
 	}
 	row.Transition(colorFade(rowDuration))
 	fg := p.SidebarForeground.Alpha(0.8)
@@ -1324,6 +1313,9 @@ func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 		fg = p.Foreground
 	}
 	row.Children(func() {
+		if hasBar {
+			ui.Box(c.Key("hl-bar")).Absolute().Left(2).Top(6).Bottom(6).Width(2.5).Radius(1.25).Background(barCol)
+		}
 		ui.Column(c).Grow(1).Children(func() {
 			a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
 			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0).
@@ -1356,11 +1348,17 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	row := ui.ButtonBase(c.Key("pin" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(sbTitle(t))
 	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
 	hovered := row.Hovered()
+	barCol, bgCol, hasBar, hasBg := a.sbRowAccent(p, t, false, a.sbBusy(id), a.threadUnread(id))
 	switch {
 	case active:
 		row.Background(mgNavHl(p))
 	case sideActive:
 		sbSideOnLook(row, p)
+	case hasBg:
+		row.Background(bgCol)
+	}
+	if hasBg && active {
+		row.Border(1, barCol.Alpha(0.5))
 	}
 	row.Transition(colorFade(rowDuration))
 	fg := mgCtlFg(p)
@@ -1370,6 +1368,7 @@ func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
 	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
 	unpinned := false
 	row.Children(func() {
+		sbDrawAccentBar(c, barCol, hasBar, a.sbBusy(id), 4)
 		var pin sbInk // sb_marks.go: a click unpins
 		pin, unpinned = sbMarkButton(c, "sb-unpin", sbIPin, 12, p.MutedForeground.Alpha(0.8), p.Foreground, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"))
 		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
@@ -1521,6 +1520,7 @@ func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
 			b.Background(sbHoverFill(p))
 		}
 		b.Transition(colorFade(200 * time.Millisecond))
+		sbTactilePress(b)
 		fg := p.MutedForeground.Alpha(0.75)
 		if hov {
 			fg = p.Foreground
@@ -1600,7 +1600,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		box := ui.Box(c.Key(it.key)).Padding(0, 0, 1, w3Num(sbNavSubInset, 26))
 		a.sbProjMotion(c, box, it, g.id)
 		box.Children(func() {
-			sbNavSubRule(c, p, it)
+			a.sbNavSubRule(c, p, it)
 			a.sbThreadGroupHeader(c, p, "ptg:"+g.id+":"+it.tg.ID, *it.tg, it.tgMembers, wsID)
 		})
 	case sbPKLgRow:
@@ -1608,7 +1608,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		box := ui.Box(c.Key(it.key)).Padding(0, 0, sbLastGap(it), leftPad)
 		a.sbProjMotion(c, box, it, g.id)
 		box.Children(func() {
-			sbNavSubRule(c, p, it)
+			a.sbNavSubRule(c, p, it)
 			rowGap := w3Num(6, 4.875)
 			ind := leadNestIndent(it.lgRow.depth, rowGap)
 			switch it.lgRow.kind {
@@ -1639,7 +1639,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		a.sbProjMotion(c, box, it, g.id)
 		a.sbmoRowMotion(c, box, t.ID, a.sbGhostAt(it.ti), pitch)
 		box.Children(func() {
-			sbNavSubRule(c, p, it)
+			a.sbNavSubRule(c, p, it)
 			if it.nest.isLgLeaf && !it.inTG {
 				lgLeafGuidePad(c, p, leftPad+lgLeafGuideX(it.nest.lgLeaf.baseDepth, w3Num(6, 4.875)), sbLastGap(it), it.nest.lgLeaf.last)
 			}
@@ -1683,7 +1683,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 				icon = sbIChevronDown
 			}
 			b := ui.ButtonBase(c.Key("fold")).MinHeight(21.9).Radius(radiusMd).Padding(3.25, w3Num(9, 8.125)).Gap(4.875).AlignItems(ui.Center).Label(label)
-			sbNavSubRule(c, p, it)
+			a.sbNavSubRule(c, p, it)
 			fg := p.MutedForeground.Alpha(0.8)
 			if b.Hovered() {
 				fg = p.Foreground
@@ -1705,7 +1705,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		box := ui.Box(c.Key(it.key)).Height(24+sbLastGap(it)).Shrink(0).Padding(0, 0, sbLastGap(it), w3Num(sbNavSubInset, 18))
 		a.sbProjMotion(c, box, it, g.id)
 		box.Children(func() {
-			sbNavSubRule(c, p, it)
+			a.sbNavSubRule(c, p, it)
 			empty := i18n.T("sidebar.project.noThreads", "No threads yet")
 			if g.filtered {
 				empty = i18n.T("sidebar.project.filterEmpty", "No matching chats")
@@ -1749,7 +1749,7 @@ func sbLastGap(it *sbProjItem) float32 {
 // sbNavSubRule is Magpie's .nav-sub edge: a 1px --line-2 rule down the
 // left of a project's threads, under its header's chevron. Retro themes
 // draw their own tree rail.
-func sbNavSubRule(c *ui.Context, p *theme.Palette, it *sbProjItem) {
+func (a *App) sbNavSubRule(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	if w3On() {
 		return
 	}
@@ -1757,7 +1757,15 @@ func sbNavSubRule(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	if it.last { // ends 3 short of the last row's foot, as .nav-sub::before
 		bottom = sbLastGap(it) + 3
 	}
-	ui.Box(c.Key("navsub")).Absolute().Left(sbNavSubRuleX).Top(0).Bottom(bottom).Width(1).Background(lineSoft(p)).PassThrough()
+	col := lineSoft(p)
+	w := float32(1)
+	if it.g >= 0 && it.g < len(a.sb.proj.groups) {
+		if _, hlCol, ok := a.sbProjectHighlight(a.sb.proj.groups[it.g].id); ok {
+			col = hlCol.Alpha(0.42)
+			w = 1.5
+		}
+	}
+	ui.Box(c.Key("navsub")).Absolute().Left(sbNavSubRuleX).Top(0).Bottom(bottom).Width(w).Background(col).PassThrough()
 }
 
 // sbGroupHeader is a project's header: chevron, tile, name, the count
@@ -1765,7 +1773,7 @@ func sbNavSubRule(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 	s := &a.sb
 	closed := s.projCollapsed[g.id] || s.mo.closeID == g.id
-	unread, failed, working := false, false, false
+	unread, failed, working, waiting := false, false, false, false
 	if closed {
 		for _, ti := range g.threads {
 			t := a.sbThread(ti)
@@ -1782,6 +1790,8 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			unread = unread || a.threadUnread(id)
 			failed = failed || a.ux26Failed(id)
 			working = working || a.sbBusy(id)
+			ex := a.sbExtraOf(id)
+			waiting = waiting || ex.approvals > 0 || ex.questions > 0
 		}
 	}
 	a.sbmoHeaderBox(c, g, ui.Box(c.Key(sbProjItemKey{sbPKHeader, g.id})).Padding(0, 0, w3Num(2, 3.25), 0)).Children(func() {
@@ -1792,15 +1802,26 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		hov := h.Hovered() // z6: Height 23.5 under retro: borderless 3+17.5+3
 		// Magpie's side-nav row: no edge and no ground, --pill under the
 		// pointer, open or shut alike.
+		_, hlCol, hasHl := a.sbProjectHighlight(g.id)
 		h.Border(1, ui.Color{})
 		if a.sb.mo.hlProj == g.id && g.id != "" {
 			h.Background(p.Foreground.Alpha(.09)) // just added: sb_reveal.go
+		} else if hasHl {
+			tintA := float32(0.14)
+			if p.Dark {
+				tintA = 0.20
+			}
+			if hov {
+				tintA += 0.06
+			}
+			h.Background(hlCol.Alpha(tintA))
 		} else if hov {
 			h.Background(sbHoverFill(p))
 		}
 		a.sbmoStickyStyle(h, p)
 		a.w8ProjHeaderDrag(h, g) // w8_dnd.go: project reorder
 		h.Transition(colorFade(200 * time.Millisecond))
+		sbTactilePress(h)
 		w3TreeHeader(h) // w3_tree.go
 		ho := float32(0)
 		if hov || a.w8PlusLive(c, g) { // w8_dnd.go: the "+" stays while it drags
@@ -1812,8 +1833,14 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			dot := sbSky.Alpha(0.7)
 			if failed {
 				dot = p.Destructive.Alpha(0.85)
+			} else if waiting {
+				dot = ui.Hex("#F59E0B")
 			}
-			ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
+			b := ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
+			if waiting {
+				pulse := sbPulseAlpha(c, 0.45, 1.0, 1200*time.Millisecond)
+				b.Opacity(pulse).Shadow(0, 0, 5, 0, dot.Alpha(0.5*pulse))
+			}
 		}
 		drawProposal := func() {
 			dot := sbAmber.Alpha(0.85)
@@ -1848,6 +1875,15 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			newClicked = btn("new", sbIPlus, i18n.T("chat.newChatDragHint", "New chat (drag onto a chat to split)"))
 		}
 		h.Children(func() {
+			if hasHl {
+				sbDrawAccentBar(c, hlCol, true, closed && (waiting || working), 4)
+			} else if closed && (waiting || working) {
+				liveCol := p.Primary
+				if waiting {
+					liveCol = ui.Hex("#F59E0B")
+				}
+				sbDrawAccentBar(c, liveCol, true, true, 4)
+			}
 			// MinWidth 0: a long name ellipsizes instead of pushing the
 			// count and New chat past the sidebar's edge (Discord: Sloan).
 			left := ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(w3Num(9, 6.5)).AlignItems(ui.Center)
@@ -1865,7 +1901,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				if g.proposal {
 					addRest(9.75)
 				}
-				if unread {
+				if unread || waiting {
 					addRest(6)
 				}
 				if working {
@@ -1902,24 +1938,33 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				tile := ui.Box(c).Size(w3Num(16, 18), w3Num(16, 18)).Radius(6).Shrink(0).Justify(ui.Center).AlignItems(ui.Center)
 				w3TreeGlyphs(c, ch, tile, closed) // w3_tree.go: [+] box and Folder98
 				tfg := p.MutedForeground
+				iconFg := tfg.Alpha(0.75)
+				if hasHl {
+					iconFg = hlCol
+				}
+				projSVG, projIconID, projManual := a.sbProjectIconSVG(g.ws)
 				img := a.ux55Image(g.ws) // ux55_project_favicon.go: a picture goes without the tile
-				if img == nil && w3On() {
+				if (projManual || img == nil) && w3On() {
 					tile.Radius(4.5).Background(p.Muted) // --pill: a quiet chip, no edge
 				}
 				tile.Children(func() {
 					switch {
+					case projManual:
+						ui.Icon(c.Key("proj-ic-"+projIconID), projSVG).Size(13, 13).TextColor(iconFg)
 					case img != nil:
 						ui.Image(c, img).Size(16, 16).Fit(ui.Contain).Radius(3.25)
 					case g.emoji:
 						ui.Text(c, g.glyph).FontSize(11).LineHeight(1)
 					case g.chats:
-						ui.Icon(c.Key("chats"), luMessageSquare).Size(13, 13).TextColor(tfg.Alpha(0.75))
+						ui.Icon(c.Key("chats"), luMessageSquare).Size(13, 13).TextColor(iconFg)
+					case projIconID != "folder":
+						ui.Icon(c.Key("proj-ic-"+projIconID), projSVG).Size(13, 13).TextColor(iconFg)
 					case w3On():
 						ui.Text(c, g.glyph).FontSize(9).FontWeight(600).LineHeight(1).TextColor(tfg)
 					default:
 						// A plain folder, not the name's first letter again:
 						// the letter said nothing the name beside it didn't.
-						ui.Icon(c.Key("fold"), luFolder).Size(13, 13).TextColor(tfg.Alpha(0.75))
+						ui.Icon(c.Key("fold"), luFolder).Size(13, 13).TextColor(iconFg)
 					}
 				})
 				ui.Text(c, g.name).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).
@@ -1932,7 +1977,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 					if g.remote {
 						ui.Icon(c, sbIServer).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.6)).Shrink(0)
 					}
-					if unread {
+					if unread || waiting {
 						drawUnreadDot()
 					}
 					if working {
@@ -1979,7 +2024,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 					if g.proposal {
 						drawProposal()
 					}
-					if unread {
+					if unread || waiting {
 						drawUnreadDot()
 					}
 					if working {
@@ -2036,6 +2081,8 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	row := ui.ButtonBase(c.Key("row")).Label(title)
 	if w3On() {
 		row.MinHeight(43.9).Radius(mgRowRadius).Border(1, ui.Color{}).PaddingY(5.2).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center)
+	} else if a.sbCompact() {
+		row.MinHeight(21).Radius(mgNavSubRadius).PaddingY(1.5).PaddingStart(9).PaddingEnd(8).AlignItems(ui.Center)
 	} else { // Magpie's .nav-sub > button: 26 high, 0 10 in, 6 round
 		row.MinHeight(mgNavSubH).Radius(mgNavSubRadius).PaddingY((mgNavSubH - 16.25) / 2).PaddingStart(9).PaddingEnd(8).AlignItems(ui.Center)
 	}
@@ -2051,6 +2098,11 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		a.z9RowDrag(row, it.g, id)     // z9_threadorder.go: dragged within its project
 	}
 	hovered := row.Hovered()
+	x := a.sbExtraOf(id)
+	waiting := x.approvals > 0 || x.questions > 0
+	busy := a.sbBusy(id)
+	unread := a.threadUnread(id)
+	barCol, bgCol, hasBar, hasBg := a.sbRowAccent(p, t, waiting, busy, unread)
 	glide, under := a.sbGlideRow(row, active)
 	switch { // Magpie: .nav-hl is the only shape; a row hovered has no ground of its own
 	case under: // the list's sliding selection (mg_glide.go)
@@ -2063,8 +2115,11 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		row.Background(sbHoverFill(p))
 	case menuOpen:
 		row.Background(mgNavHl(p))
+	case hasBg:
+		row.Background(bgCol)
 	}
 	row.Transition(colorFade(200 * time.Millisecond))
+	sbTactilePress(row)
 	fg := p.SidebarForeground
 	if !w3On() { // .nav-sub > button: --ctl-fg, --fg under the pointer
 		fg = mgCtlFg(p)
@@ -2078,19 +2133,22 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
 	fg = fadeColor(row, fgKey{}, fg, 200*time.Millisecond)
 	delClicked, starClicked, foldClicked := false, false, false
-	x := a.sbExtraOf(id)
 	show := hovered || menuOpen || a.armedDelete == id
-	split := !a.sbBusy(id) && a.sbInSplit(id)
+	split := !busy && a.sbInSplit(id)
 	// What stands at the line's end over the time: it gives way to them.
-	over := renaming || show || split || a.sbBusy(id) || a.threadUnread(id)
+	over := renaming || show || split || busy || unread
 	// The hover × and the armed Delete stand in the row's flow, at its end:
 	// laid over it they covered the title's end (the armed Delete half of
 	// it), and the title, no shorter for them, ran on under them.
-	inflow := show && !renaming && !split && !a.sbBusy(id)
+	inflow := show && !renaming && !split && !busy
 	if inflow {
 		row.PaddingEnd(4.875)
 	}
 	row.Children(func() {
+		if hasBg && active {
+			ui.Box(c.Key("hl-ring")).Absolute().Top(0).Right(0).Bottom(0).Left(0).Radius(mgNavSubRadius).Border(1, barCol.Alpha(0.5)).PassThrough()
+		}
+		sbDrawAccentBar(c, barCol, hasBar, waiting || busy, 4)
 		col := ui.Column(c).Grow(1).MinWidth(0)
 		switch {
 		case inflow:

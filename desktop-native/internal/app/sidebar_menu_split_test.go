@@ -40,6 +40,13 @@ func TestSidebarMenuOpensSplit(t *testing.T) {
 			tt.Frame()
 			tt.Advance(100 * time.Millisecond)
 		}
+		if err := tt.Click("Open & View"); err != nil {
+			t.Fatalf("open Open & View on t1: %v", err)
+		}
+		for i := 0; i < 4; i++ {
+			tt.Frame()
+			tt.Advance(100 * time.Millisecond)
+		}
 		if _, ok := tt.Find(side.label); ok {
 			t.Fatalf("the open thread's own menu offers %q", side.label)
 		}
@@ -50,6 +57,13 @@ func TestSidebarMenuOpensSplit(t *testing.T) {
 		}
 
 		a.sbOpenMenu("t2", 80, 120)
+		for i := 0; i < 4; i++ {
+			tt.Frame()
+			tt.Advance(100 * time.Millisecond)
+		}
+		if err := tt.Click("Open & View"); err != nil {
+			t.Fatalf("open Open & View on t2: %v", err)
+		}
 		for i := 0; i < 4; i++ {
 			tt.Frame()
 			tt.Advance(100 * time.Millisecond)

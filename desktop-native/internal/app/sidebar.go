@@ -53,7 +53,8 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
 		if !collapsed {
 			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
-			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+			a.hdsToggle(c, p, 0) // Alma/Herdr/Team (hds_toggle.go)
+			a.sbQuickFilterBar(c, p)
 		}
 		a.threadListView(c, p, collapsed)
 		if !collapsed {
@@ -385,6 +386,10 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		}
 	}
 	denH, denPS, denPY, denGap := p1DenRow() // p1: ui.density (p1_density.go)
+	if a.sbCompact() {
+		denH = max(24, denH-5)
+		denPY = max(2, denPY-2)
+	}
 	row := ui.ButtonBase(c.Key(id)).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(4.8).Gap(denGap).AlignItems(ui.Center).Label(title).Margin(0, 0, float32(math.Round(float64(denH+3.25)))-denH, 0)
 	if x.any() {
 		row.MinHeight(denH).PaddingY(denPY) // py-2 (5.2 under the UI density) h-auto: the row grows with its second lines
@@ -413,6 +418,10 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	if !renaming && !collapsed {
 		a.w8ThreadDrag(row, id, title) // w8_dnd.go: threadDragProps
 	}
+	waiting := x.approvals > 0 || x.questions > 0
+	busy := a.sbBusy(id)
+	unread := a.threadUnread(id)
+	barCol, bgCol, hasBar, hasBg := a.sbRowAccent(p, t, waiting, busy, unread)
 	glide, under := a.sbGlideRow(row, active)
 	switch {
 	case under: // the list's sliding selection (mg_glide.go)
@@ -423,6 +432,11 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		sbSideOnLook(row, p)
 	case menuOpen || hovered:
 		row.Background(sbHoverFill(p))
+	case hasBg && !collapsed:
+		row.Background(bgCol)
+	}
+	if hasBg && active && !collapsed {
+		row.Border(1, barCol.Alpha(0.5))
 	}
 	fg := p.SidebarForeground
 	if active || sideActive {
@@ -430,6 +444,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	}
 	fg = w3SideRow(c, row, active, fg) // w3_retro.go
 	row.Transition(colorFade(rowDuration))
+	sbTactilePress(row)
 	fg = fadeColor(row, fgKey{}, fg, rowDuration)
 	if collapsed {
 		row.Children(func() {})
@@ -437,6 +452,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	}
 	delClicked, foldClicked, starClicked := false, false, false
 	row.Children(func() {
+		sbDrawAccentBar(c, barCol, hasBar, waiting || busy, 5)
 		titleLine := func() {
 			// lead_nest.go: a lead folds its threads
 			foldClicked = a.leadNestChevron(c, p, id, fg)
@@ -460,9 +476,13 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				// the list cut them off. Its basis is its text's width, not
 				// Grow's 0, so a narrow row shortens the project tag before
 				// the title.
+				rw := sbRowWeight(active || sideActive)
+				if unread && rw < 500 {
+					rw = 500
+				}
 				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
-				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: sbRowWeight(active || sideActive)}); w > 0 {
+					FontSize(mgText).LineHeight(lhSm).FontWeight(rw).TextColor(fg)
+				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: rw}); w > 0 {
 					tt.Basis(w)
 				}
 				m1TitleDecorate(c, p, tt, id, title, false, false)                      // m1_title.go: thinking shimmer, typewriter caret
