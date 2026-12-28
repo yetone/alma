@@ -41,11 +41,20 @@ func init() {
 		leadUnreadPath:              false,
 		"ui.projectRecentLimit":     float64(sbRecentLimit),
 		"ui.toolCardDefaultExpand":  "auto",
+		chatBgImagePath:             "",
+		chatBgOpacityPath:           float64(termBgOpacityDefault),
+		chatBgStretchPath:           termBgStretchDefault,
+		chatBgAlignPath:             termBgAlignDefault,
+		bgCoverSidebarPath:          false,
 		"ui.haptics.enabled":        true,
 		"ui.haptics.style":          "edc",
 		"ui.haptics.strength":       "strong",
 		"terminal.fontFamily":       uiSTermFontDefault,
 		"terminal.fontSize":         float64(13),
+		termBgImagePath:             "",
+		termBgOpacityPath:           float64(termBgOpacityDefault),
+		termBgStretchPath:           termBgStretchDefault,
+		termBgAlignPath:             termBgAlignDefault,
 		"terminal.persistTerminals": true,
 		"terminal.cursorBlink":      true,
 		"terminal.confirmClose":     true,
@@ -231,6 +240,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set("ui.replyStyle", v)
 					}
 				}}))
+			a.chatBgRow(c, p) // term_bg.go
 		})
 
 		sGroup(c.Key("sidebar"), p, T("settings.groups.sidebar", "Sidebar"), func() {
@@ -295,6 +305,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			a2Mark(c, p, "settings-ui-terminal-font-size", sRowOf(c.Key("term-size"), p, sRowSpec{
 				title: T("settings.ui.terminalFontSize", "Font Size"), reset: s.resetFor("terminal.fontSize"),
 				control: px("terminal.fontSize", T("settings.ui.terminalFontSize", "Font Size"), 8, 24)}))
+			a.termBgRow(c, p) // term_bg.go
 		})
 
 		// Trackpad Haptics, macOS only.

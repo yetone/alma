@@ -392,14 +392,22 @@ func (a *App) sbSaveWidth(w float32) {
 // 8pt nearer the hairline than the window's edge, and Alma's list and
 // Herdr's met it at different distances (the user: "这两种Sidebar中的列表
 // 与两侧的间距是不一致的").
+// sbCoverBgActive is set during View when the root canvas paints the active
+// background across the sidebar as well (ui.backgroundCoverSidebar).
+var sbCoverBgActive bool
+
 func sbFlat(card ui.Element, p *theme.Palette, w float32) {
 	if w3On() {
 		return
+	}
+	bg := vbMicaFill(p.Sidebar, .35)
+	if sbCoverBgActive {
+		bg = ui.Transparent
 	}
 	// The hairline is at the main pane's edge, w+10, past the card's end:
 	// the right padding leaves the same room before it as the left does
 	// after the window's edge.
 	card.Left(0).Top(0).Bottom(0).Width(w+sidebarMargin).
 		Padding(sidebarMargin, sidebarMargin-(10-sidebarMargin), sidebarMargin, sidebarMargin).
-		Radius(0).Border(0, ui.Transparent).NoShadow().Background(vbMicaFill(p.Sidebar, .35))
+		Radius(0).Border(0, ui.Transparent).NoShadow().Background(bg)
 }

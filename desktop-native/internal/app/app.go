@@ -258,6 +258,8 @@ type App struct {
 	f6             f6State        // F6 between the window's parts, ux19_focus.go
 	menus          menusState     // menus_more.go, menus_sys.go
 	settingsTree   map[string]any // the decoded settings, for the palette's toggles
+	bgCoverActive   bool          // frame-scoped: root painted active bg across sidebar + main (view.go)
+	bgPaintedOnMain bool          // frame-scoped: main or root already painted active bg for main area
 	launchTree     map[string]any // the settings row read before the backend answered; all there is client-only (gd1_client_settings.go)
 	launchTC       map[string]any // themeConfig read before the backend answered (gd1_launch_theme.go)
 	launchUI       map[string]any // ui, likewise (uiLocal)

@@ -154,8 +154,31 @@ func (a *App) View(c *ui.Context) {
 	a.qwNtRouteSync()     // nt_route.go: the thread on screen puts its notification away
 	a.bpS().shown = false // bp_view.go sets it while the browser shows
 
+	cp := canvasPalette(p)
+	bg, useTc, active := a.activeMainBgLayer(cp)
+	cover := a.bgCoverSidebarOn() && active
+	prevCover := a.bgCoverActive
+	a.bgCoverActive = cover
+	defer func() { a.bgCoverActive = prevCover }()
+	prevSbCover := sbCoverBgActive
+	sbCoverBgActive = cover
+	defer func() { sbCoverBgActive = prevSbCover }()
+
 	uiFont, _ := a.uiSSetting("fontFamily").(string)
-	cgDocRootFont(ui.Box(c).Fill().Background(vbMicaFill(p.Background, 0)), uiSFontName(uiFont)).Children(func() { // cg_align.go
+	root := ui.Box(c).Fill()
+	if cover {
+		root.Background(cp.Background)
+		if bg.active() {
+			root.Draw(func(pt *ui.Painter, r ui.Rect) {
+				termBgPaint(pt, r, bg)
+			})
+		} else if useTc {
+			a.tcBgPaint(root, cp)
+		}
+	} else {
+		root.Background(vbMicaFill(p.Background, 0))
+	}
+	cgDocRootFont(root, uiSFontName(uiFont)).Children(func() { // cg_align.go
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.sbLayer(c, p)
