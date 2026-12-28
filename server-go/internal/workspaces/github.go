@@ -516,6 +516,10 @@ func (s *Service) getPR(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 		if branch == "" || strings.ContainsRune(branch, 0) {
 			return errDefer // not a string, or one spawn refuses
 		}
+		if strings.HasPrefix(branch, "-") {
+			httpx.JSON(w, r, 200, nil)
+			return nil
+		}
 		out, msg, ok := g.runGh(false, "pr", "view", branch, "--json", prFields)
 		if !ok {
 			return errDefer
@@ -603,10 +607,18 @@ func (s *Service) createPR(w http.ResponseWriter, r *http.Request, raw []byte, o
 		httpx.Error(w, r, 400, "Invalid branch name")
 		return nil
 	}
+	if strings.HasPrefix(base, "-") {
+		httpx.Error(w, r, 400, "Invalid base branch")
+		return nil
+	}
 	// A failing rev-list also covers a branch that has not been pushed yet.
 	remote, err := prRemote(ctx, db, g.dir, branch)
 	if err != nil {
 		httpx.Error(w, r, 500, withoutCredentials(err.Error()))
+		return nil
+	}
+	if strings.HasPrefix(remote, "-") || strings.ContainsRune(remote, 0) {
+		httpx.Error(w, r, 400, "Invalid git remote")
 		return nil
 	}
 	p, err := spawnIn(g.dir, os.Environ(), 0, git, "rev-list", "--count", remote+"/"+branch+".."+branch)
@@ -616,7 +628,7 @@ func (s *Service) createPR(w http.ResponseWriter, r *http.Request, raw []byte, o
 	if p.code != 0 || parseIntPositive(string(p.stdout)) {
 		env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 		ref := "refs/heads/" + branch
-		p, err := spawnIn(g.dir, env, 0, git, "push", remote, ref+":"+ref)
+		p, err := spawnIn(g.dir, env, 0, git, "push", "--", remote, ref+":"+ref)
 		if err != nil {
 			return errDefer // nothing ran
 		}
@@ -695,8 +707,9 @@ func (s *Service) prAction(merge bool) func(w http.ResponseWriter, r *http.Reque
 			}
 			if v, has := b.Get("method"); has {
 				m, isStr := v.(string)
-				if !isStr || strings.ContainsRune(m, 0) {
-					return errDefer // `--${method}` of a non-string
+				if !isStr || (m != "merge" && m != "squash" && m != "rebase") {
+					httpx.Error(w, r, 400, `Invalid merge method. Must be "merge", "squash", or "rebase"`)
+					return nil
 				}
 				method = m
 			}

@@ -42016,8 +42016,18 @@ ${memoryList}`;
                 return res.status(400).json({ error: 'Workspace is not a worktree' });
             }
 
+            if (workspace.worktreeBranch.startsWith('-') || workspace.worktreeBranch.includes(':') || workspace.worktreeBranch.includes('\0')) {
+                return res.status(400).json({ error: 'Invalid branch name' });
+            }
+            if (typeof baseBranch === 'string' && (baseBranch.startsWith('-') || baseBranch.includes('\0'))) {
+                return res.status(400).json({ error: 'Invalid base branch' });
+            }
+
             // Check if there are unpushed commits
             const remote = (await gitService.branchRemote(workspace.path, workspace.worktreeBranch, storedGitPrefs().defaultRemote)) ?? 'origin';
+            if (remote.startsWith('-') || remote.includes('\0')) {
+                return res.status(400).json({ error: 'Invalid git remote' });
+            }
             const hasUnpushed = await githubService.hasUnpushedCommits(workspace.path, workspace.worktreeBranch, remote);
             if (hasUnpushed) {
                 // Push the branch first
@@ -42054,6 +42064,9 @@ ${memoryList}`;
         try {
             const { id } = req.params;
             const { method = 'squash' } = req.body;
+            if (!githubService.isValidMergeMethod(method)) {
+                return res.status(400).json({ error: 'Invalid merge method. Must be "merge", "squash", or "rebase"' });
+            }
 
             const workspace = databaseService.getWorkspaceById(id);
             if (!workspace) {
