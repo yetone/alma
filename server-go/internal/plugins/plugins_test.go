@@ -822,6 +822,22 @@ func TestCheckAndUpdate(t *testing.T) {
 	}
 }
 
+func TestUpdateRejectsManifestIDMismatch(t *testing.T) {
+	g := withGitHub(t)
+	e := newEnv(t, "a")
+	g.registry = `{"plugins":[{"id":"a","version":"2.0.0","repository":"https://github.com/o/plugs","path":"a"}]}`
+	g.zips["/o/plugs/archive/refs/heads/main.zip"] = zipball(t, "plugs-main", map[string]string{
+		"a/manifest.json": manifestJSON("other", "2.0.0", ""),
+		"a/main.js":       "pwned",
+	})
+	if m := errMsg(e.want("POST", "/api/plugins/a/update", "", 500)); m != "Plugin update manifest ID mismatch: expected a, got other" {
+		t.Fatal(m)
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, "other")); !os.IsNotExist(err) {
+		t.Fatal("mismatched update wrote to another plugin directory")
+	}
+}
+
 func TestCheckRoundWithoutDatabase(t *testing.T) {
 	e := newEnv(t)
 	e.svc.DB = func() *sql.DB { return nil }

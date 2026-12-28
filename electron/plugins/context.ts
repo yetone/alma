@@ -16,6 +16,7 @@ import { createFileStorage } from './fileStorage';
 import { providerRegistry } from './providerRegistry';
 import { isRemoteSignInHost, offerCallback, offerLink } from './remoteSignIn';
 import { addPluginUIHelloProvider, sendToPluginUIHost, setPluginUIProgressCanceller, setPluginUIResponder, type PluginUIFrame } from './uiHost';
+import { isSafePathSegment, joinWithin } from '../pathContainment';
 
 // ============================================================================
 // Plugin UI target window selection
@@ -1309,8 +1310,13 @@ export function notifyPluginSettings(context: PluginContext, before: Record<stri
 export function createPluginContext(options: PluginContextOptions): PluginContext {
     const { plugin, checkPermission, getSettings, saveSettings } = options;
 
-    const pluginStoragePath = path.join(app.getPath('userData'), 'plugin-storage', plugin.id);
-    const globalStoragePath = path.join(app.getPath('userData'), 'plugin-global-storage', plugin.id);
+    const storageRoot = path.join(app.getPath('userData'), 'plugin-storage');
+    const globalStorageRoot = path.join(app.getPath('userData'), 'plugin-global-storage');
+    const pluginStoragePath = joinWithin(storageRoot, plugin.id);
+    const globalStoragePath = joinWithin(globalStorageRoot, plugin.id);
+    if (!pluginStoragePath || pluginStoragePath === path.resolve(storageRoot) || !globalStoragePath || globalStoragePath === path.resolve(globalStorageRoot)) {
+        throw new Error(`Invalid plugin ID for storage path: ${JSON.stringify(plugin.id)}`);
+    }
 
     // Ensure storage directories exist
     fs.mkdirSync(pluginStoragePath, { recursive: true });
@@ -1974,6 +1980,9 @@ export function createPluginContext(options: PluginContextOptions): PluginContex
                 }
 
                 // Create init context for the provider
+                if (!isSafePathSegment(provider.id)) {
+                    throw new Error(`Invalid provider ID: ${JSON.stringify(provider.id)}`);
+                }
                 const providerStoragePath = path.join(pluginStoragePath, 'providers', provider.id);
                 fs.mkdirSync(providerStoragePath, { recursive: true });
 

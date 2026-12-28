@@ -26,6 +26,7 @@ import { createPluginContext, notifyPluginSettings, setPluginActivating, setPlug
 import type { PluginThemeColors } from './themeManager';
 import { networkFetch } from '../network';
 import { pluginEntryPath } from './entryPath';
+import { realPathWithin } from '../pathContainment';
 
 const execFileAsync = promisify(execFile);
 
@@ -650,11 +651,18 @@ export default _default;
 
             // Load and execute plugin module
             const mainFile = plugin.manifest.main || 'main.js';
-            let mainPath = path.join(plugin.sourcePath, mainFile);
+            let mainPath = realPathWithin(plugin.sourcePath, mainFile);
+            if (!mainPath) {
+                throw new Error(`Plugin entry point escapes plugin directory: ${mainFile}`);
+            }
 
             // Check for TypeScript file if JS not found
             if (!fs.existsSync(mainPath)) {
-                const tsPath = mainPath.replace(/\.js$/, '.ts');
+                const tsFile = mainFile.replace(/\.js$/, '.ts');
+                const tsPath = realPathWithin(plugin.sourcePath, tsFile);
+                if (!tsPath) {
+                    throw new Error(`Plugin entry point escapes plugin directory: ${tsFile}`);
+                }
                 if (fs.existsSync(tsPath)) {
                     mainPath = tsPath;
                 } else {
@@ -1619,6 +1627,9 @@ export default _default;
             const manifest = this.parseManifest(manifestPath);
             if (!manifest) {
                 throw new Error(`Invalid manifest.json in update`);
+            }
+            if (manifest.id !== id) {
+                throw new Error(`Plugin update manifest ID mismatch: expected ${id}, got ${manifest.id}`);
             }
 
             // Copy to target directory
