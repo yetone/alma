@@ -137,63 +137,14 @@ func msgJoin(a, b string) string {
 
 type msgDiffLine struct {
 	op   byte // ' ', '-', '+'
-	old  int
-	new  int
+	old  int32
+	new  int32
 	text string
 }
 
-// msgLineDiff is a line LCS diff, old and new lines numbered apart.
-func msgLineDiff(a, b string) []msgDiffLine {
-	var x, y []string
-	if a != "" {
-		x = strings.Split(a, "\n")
-	}
-	if b != "" {
-		y = strings.Split(b, "\n")
-	}
-	n, m := len(x), len(y)
-	if n*m > 4_000_000 {
-		// Too big to align: all out, all in.
-		var out []msgDiffLine
-		for i, s := range x {
-			out = append(out, msgDiffLine{op: '-', old: i + 1, text: s})
-		}
-		for j, s := range y {
-			out = append(out, msgDiffLine{op: '+', new: j + 1, text: s})
-		}
-		return out
-	}
-	t := make([][]int32, n+1)
-	for i := range t {
-		t[i] = make([]int32, m+1)
-	}
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			if x[i] == y[j] {
-				t[i][j] = t[i+1][j+1] + 1
-			} else {
-				t[i][j] = max(t[i+1][j], t[i][j+1])
-			}
-		}
-	}
-	var out []msgDiffLine
-	i, j := 0, 0
-	for i < n || j < m {
-		switch {
-		case i < n && j < m && x[i] == y[j]:
-			out = append(out, msgDiffLine{op: ' ', old: i + 1, new: j + 1, text: x[i]})
-			i++
-			j++
-		case j < m && (i == n || t[i][j+1] > t[i+1][j]):
-			out = append(out, msgDiffLine{op: '+', new: j + 1, text: y[j]})
-			j++
-		default:
-			out = append(out, msgDiffLine{op: '-', old: i + 1, text: x[i]})
-			i++
-		}
-	}
-	return out
-}
+// msgLineDiff is a line diff (prefix/suffix trim + Myers), old and new
+// lines numbered apart.
+func msgLineDiff(a, b string) []msgDiffLine { return lineDiff(a, b) }
 
 // msgDiffBare is ToolInput bareDiff: EditToolDiff in a py-1 wrapper.
 func (a *App) msgDiffBare(c *ui.Context, p *theme.Palette, pt *api.Part, name string) {

@@ -156,6 +156,18 @@ type WindowOptions struct {
 	// material can show one, and it has no menu bar: Alt and F10 open its
 	// menus in a popup.
 	Vibrancy Vibrancy
+	// BackgroundBlur blurs what is behind the window by radius DIPs
+	// (0..100; 0 is none), independent of Vibrancy: with a transparent or
+	// translucent view the desktop behind shows through blurred. macOS
+	// shapes the blur to the window's rounded corners; on Windows 11 it
+	// turns on DWM's acrylic backdrop, whose radius the system fixes.
+	BackgroundBlur int
+	// BackdropReady tells Windows the window may switch to Vibrancy or
+	// BackgroundBlur after creation, as the Settings window does when the
+	// user picks a material: it opens without a redirection bitmap when
+	// Windows 11's system backdrops and DirectComposition are available, so
+	// the switch takes effect without reopening. Other platforms ignore it.
+	BackdropReady bool
 	// CornerRadius rounds a frameless window's corners on macOS, in DIPs,
 	// or a window whose title bar is hidden (TitleBarHidden,
 	// TitleBarHiddenInset): its content and material are cut to them, and
@@ -625,6 +637,8 @@ func (w *Window) platformOptions(o *WindowOptions) *platform.WindowOptions {
 		TitleBarHeight:    max(o.TitleBarHeight, 0),
 		HideWindowButtons: o.HideWindowButtons,
 		Vibrancy:          string(o.Vibrancy),
+		BackgroundBlur:    min(max(o.BackgroundBlur, 0), 100),
+		BackdropReady:     o.BackdropReady,
 		CornerRadius:      max(o.CornerRadius, 0),
 		Opacity:           o.Opacity,
 		Modal:             o.Modal,
@@ -1264,6 +1278,24 @@ func (w *Window) SetContentProtection(v bool) {
 func (w *Window) SetVibrancy(v Vibrancy) {
 	w.do(func(n platform.Window) { n.SetVibrancy(string(v)) })
 	// Native UI looks again whether the material shows.
+	w.Invalidate()
+}
+
+// SetBackgroundBlur blurs what is behind the window by radius DIPs, from
+// 0 (no blur) to 100. macOS uses CoreGraphics's
+// CGSSetWindowBackgroundBlurRadius, which shapes the blur to the window's
+// corners; Windows 11 turns on DWM's acrylic backdrop when the window has
+// no material of its own and the radius is above 0 (the system fixes the
+// radius there), and turns it off when the radius returns to 0. Linux and
+// the browser do nothing.
+func (w *Window) SetBackgroundBlur(radius int) {
+	radius = min(max(radius, 0), 100)
+	w.do(func(n platform.Window) {
+		if b, ok := n.(platform.BackgroundBlurrer); ok {
+			b.SetBackgroundBlur(radius)
+		}
+	})
+	// Native UI looks again whether something shows behind it.
 	w.Invalidate()
 }
 

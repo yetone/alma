@@ -46,6 +46,11 @@ type blockState struct {
 	// $$, and mathDone one that ended.
 	mathBracket bool
 	mathDone    bool
+	// mathEnv is a bare \begin{env} math block's environment name, with
+	// its optional star, or "".
+	mathEnv string
+	// directiveColons is a directive opener's count of colons.
+	directiveColons int32
 }
 
 func (s *blockState) mathClose() string {
@@ -556,6 +561,9 @@ func (p *blockParser) processLine(start, end int) {
 	container, ok := p.checkOpenBlocks(&allMatched)
 	if ok {
 		p.lastMatchedContainer = container
+		if p.closeDirective(container) {
+			return
+		}
 		p.openNewBlocks(&container, allMatched)
 		p.addTextToContainer(container)
 	}
@@ -607,7 +615,7 @@ func (p *blockParser) isBelow(c, parent int) bool {
 
 func canContain(parent, child Kind) bool {
 	switch parent {
-	case Root, Quote, Item, FootnoteDefinition:
+	case Root, Quote, Item, FootnoteDefinition, Directive:
 		return child != Item && child != TableRow && child != TableCell
 	case List:
 		return child == Item
@@ -1012,6 +1020,21 @@ func (p *blockParser) openNewBlocks(container *int, allMatched bool) {
 			b.End = p.lineStart + len(p.ln)
 			p.advanceOffset(len(p.ln)-p.offset, false)
 
+		case !indented && p.ext&ExtDirectives != 0 && depth < maxDepth && func() bool {
+			op, ok := scanDirectiveOpener(p.ln, p.firstNonspace)
+			if !ok {
+				return false
+			}
+			start := p.lineStart + p.firstNonspace
+			*container = p.addChild(cont, Directive, start)
+			b := &d.blocks[*container]
+			b.Directive, b.Title = op.name, op.title
+			b.parse.directiveColons = int32(op.colons)
+			b.End = p.lineStart + len(p.ln)
+			p.advanceOffset(len(p.ln)-p.offset, false)
+			return true
+		}():
+
 		case !indented && c == '<' && func() bool {
 			n = scanHTMLBlockStart(p.ln, p.firstNonspace)
 			if n == 0 && contKind != Paragraph && !(!allMatched && d.blocks[p.current].Kind == Paragraph) {
@@ -1243,6 +1266,27 @@ func (p *blockParser) taskMarker(item int) {
 // text after it, when it is math within a paragraph.
 func (p *blockParser) mathStart(container *int) bool {
 	rest := p.ln[p.firstNonspace:]
+	if env, ok := scanBareMathEnv(rest); ok {
+		start := p.lineStart + p.firstNonspace
+		m := p.addChild(*container, MathBlock, start)
+		b := &p.d.blocks[m]
+		b.parse.mathEnv = env
+		end := len(p.ln)
+		for end > p.firstNonspace && isSpaceOrTab(p.ln[end-1]) {
+			end--
+		}
+		if end > p.firstNonspace {
+			p.d.appendSeg(m, seg{start: int32(start), end: int32(p.lineStart + end)})
+			b = &p.d.blocks[m]
+		}
+		if strings.Contains(rest, `\end{`+env+`}`) {
+			b.parse.mathDone = true
+		}
+		b.End = p.lineStart + len(p.ln)
+		p.advanceOffset(len(p.ln)-p.offset, false)
+		*container = m
+		return true
+	}
 	var open, close string
 	switch {
 	case strings.HasPrefix(rest, "$$"):
@@ -1416,7 +1460,20 @@ func (p *blockParser) addTextToContainer(container int) {
 		// Its opening line, which mathStart took.
 	case cb.Kind == MathBlock && !cb.parse.mathDone:
 		rest := p.ln[p.offset:]
-		if cl := cb.parse.mathClose(); true {
+		if cb.parse.mathEnv != "" {
+			p.addLine(container)
+			cb = &d.blocks[container]
+			if strings.Contains(rest, `\end{`+cb.parse.mathEnv+`}`) {
+				s := &d.segs[cb.segB-1]
+				end := int(s.end)
+				for end > int(s.start) && isSpaceOrTab(d.src[end-1]) {
+					end--
+				}
+				s.end = int32(end)
+				cb.parse.mathDone = true
+				cb.End = p.lineStart + len(p.ln)
+			}
+		} else if cl := cb.parse.mathClose(); true {
 			if j := strings.LastIndex(rest, cl); j >= 0 && strings.Trim(rest[j+len(cl):], " \t") == "" {
 				if strings.Trim(rest[:j], " \t") != "" {
 					p.addLine(container)
@@ -1455,6 +1512,54 @@ func (p *blockParser) addTextToContainer(container int) {
 		p.addLine(container)
 	}
 	p.current = container
+}
+
+// closeDirective closes the open directive a closer line names, and
+// everything opened inside it, reporting whether the line was a closer.
+func (p *blockParser) closeDirective(container int) bool {
+	if p.ext&ExtDirectives == 0 || !p.takesBlocks(container) {
+		return false
+	}
+	p.findFirstNonspace()
+	if p.indent >= codeIndent {
+		return false
+	}
+	m, ok := scanDirectiveCloser(p.ln, p.firstNonspace)
+	if !ok {
+		return false
+	}
+	// Open directives from innermost to outermost.
+	var dirs []int
+	for i := container; i > 0; i = p.d.blocks[i].Parent {
+		b := &p.d.blocks[i]
+		if b.Kind == Directive && b.parse.open {
+			dirs = append(dirs, i)
+		}
+	}
+	target := -1
+	for _, i := range dirs {
+		if int(p.d.blocks[i].parse.directiveColons) == m {
+			target = i
+			break
+		}
+	}
+	if target < 0 {
+		for _, i := range dirs {
+			if int(p.d.blocks[i].parse.directiveColons) < m {
+				target = i
+				break
+			}
+		}
+	}
+	if target < 0 || p.current != target && !p.isBelow(p.current, target) {
+		return false
+	}
+	for p.current != target {
+		p.current = p.finalize(p.current)
+	}
+	p.d.blocks[target].End = p.lineStart + len(p.ln)
+	p.current = p.finalize(target)
+	return true
 }
 
 // addHeadingText adds the text of an ATX heading, without its closing

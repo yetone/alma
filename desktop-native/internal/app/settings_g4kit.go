@@ -354,7 +354,7 @@ func (a *App) g4Modal(c *ui.Context, p *theme.Palette, id string, d *g4Dlg, aler
 					// bg-black/30 backdrop-blur-[3px] over the whole window
 					// (sidebar and header too). Frosted once settled, as the
 					// other settings dialogs (frost) do; a plain fade before.
-					dnFrostFade(shade, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
+					dnFrostFade(shade, p, v, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
 					if shade.Clicked() && open {
 						d.open = false
 					}

@@ -94,7 +94,7 @@ func hdcDiffRuns(e ui.Element, oldS, newS string) []hdcDiffRun {
 	if dc.ok && dc.old == oldS && dc.new == newS {
 		return dc.runs
 	}
-	dc.old, dc.new, dc.ok, dc.runs = oldS, newS, true, hdcDiffRunsOf(msgLineDiff(oldS, newS))
+	dc.old, dc.new, dc.ok, dc.runs = oldS, newS, true, hdcDiffRunsOf(hdcDiffLines(oldS, newS))
 	return dc.runs
 }
 
@@ -117,7 +117,7 @@ func hdcDiffRunsOf(lines []msgDiffLine) []hdcDiffRun {
 				nums.WriteByte('\n')
 				text.WriteByte('\n')
 			}
-			nums.WriteString(strconv.Itoa(num) + " " + mark)
+			nums.WriteString(strconv.Itoa(int(num)) + " " + mark)
 			text.WriteString(l.text)
 		}
 		out = append(out, hdcDiffRun{op, i - from, nums.String(), text.String()})

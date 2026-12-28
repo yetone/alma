@@ -86,7 +86,7 @@ func hdcLineCounts(oldS, newS string) hdcCounts {
 			continue
 		}
 		if n.line == 0 && l.new > 0 {
-			n.line = l.new
+			n.line = int(l.new)
 		}
 	}
 	hdcCountMu.Lock()

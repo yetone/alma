@@ -68,6 +68,133 @@ func scanCloseFence(ln string, i int) int {
 	return n
 }
 
+// directiveOpener is a :::name directive line.
+type directiveOpener struct {
+	colons      int
+	name, title string
+}
+
+// scanDirectiveOpener reads a directive opener at i: three or more colons,
+// optional spaces or tabs, a known ASCII name, and an optional title.
+func scanDirectiveOpener(ln string, i int) (directiveOpener, bool) {
+	j := i
+	for j < len(ln) && ln[j] == ':' {
+		j++
+	}
+	colons := j - i
+	if colons < 3 {
+		return directiveOpener{}, false
+	}
+	for j < len(ln) && isSpaceOrTab(ln[j]) {
+		j++
+	}
+	if j >= len(ln) || !isASCIILetter(ln[j]) {
+		return directiveOpener{}, false
+	}
+	k := j
+	for k < len(ln) && (isASCIILetter(ln[k]) || isASCIIDigit(ln[k]) || ln[k] == '-') {
+		k++
+	}
+	if k < len(ln) && !isSpaceOrTab(ln[k]) && ln[k] != '[' {
+		return directiveOpener{}, false
+	}
+	name, ok := canonicalDirectiveName(ln[j:k])
+	if !ok {
+		return directiveOpener{}, false
+	}
+	title := strings.Trim(ln[k:], " \t")
+	if len(title) >= 2 && title[0] == '[' && title[len(title)-1] == ']' {
+		title = strings.Trim(title[1:len(title)-1], " \t")
+	}
+	return directiveOpener{colons: colons, name: name, title: title}, true
+}
+
+// scanDirectiveCloser reads a closer line at i: three or more colons and
+// only spaces or tabs after them.
+func scanDirectiveCloser(ln string, i int) (int, bool) {
+	j := i
+	for j < len(ln) && ln[j] == ':' {
+		j++
+	}
+	n := j - i
+	if n < 3 {
+		return 0, false
+	}
+	for ; j < len(ln); j++ {
+		if !isSpaceOrTab(ln[j]) {
+			return 0, false
+		}
+	}
+	return n, true
+}
+
+// canonicalDirectiveName maps a directive name or alias, ASCII
+// case-insensitively, to its canonical lower-case name.
+func canonicalDirectiveName(name string) (string, bool) {
+	switch strings.ToLower(name) {
+	case "details", "fold":
+		return "details", true
+	case "tabs":
+		return "tabs", true
+	case "tab":
+		return "tab", true
+	case "columns":
+		return "columns", true
+	case "column":
+		return "column", true
+	case "cards", "grid":
+		return "cards", true
+	case "card":
+		return "card", true
+	case "stats", "metrics":
+		return "stats", true
+	case "tree":
+		return "tree", true
+	}
+	return "", false
+}
+
+// bareMathEnvs are environments that may stand without $$ or \[.
+var bareMathEnvs = map[string]bool{
+	"matrix": true, "smallmatrix": true, "pmatrix": true, "bmatrix": true,
+	"Bmatrix": true, "vmatrix": true, "Vmatrix": true, "cases": true,
+	"dcases": true, "rcases": true, "drcases": true, "aligned": true,
+	"alignedat": true, "align": true, "alignat": true, "split": true,
+	"gathered": true, "gatheredat": true, "gather": true, "multline": true,
+	"equation": true, "eqnarray": true, "array": true, "subarray": true,
+}
+
+// scanBareMathEnv reads a bare \begin{env} math environment at the start
+// of s, returning the environment name including an optional star.
+func scanBareMathEnv(s string) (string, bool) {
+	if !strings.HasPrefix(s, `\begin{`) {
+		return "", false
+	}
+	rest := s[len(`\begin{`):]
+	n := 0
+	for n < len(rest) && isASCIILetter(rest[n]) {
+		n++
+	}
+	if n == 0 {
+		return "", false
+	}
+	star := n < len(rest) && rest[n] == '*'
+	if star {
+		n++
+	}
+	if n >= len(rest) || rest[n] != '}' {
+		return "", false
+	}
+	base := rest[:n]
+	if star {
+		base = base[:n-1]
+	}
+	if !bareMathEnvs[base] {
+		return "", false
+	}
+	return rest[:n], true
+}
+
 // scanSetextLine returns 1 for a line of =, 2 for one of -, or 0.
 func scanSetextLine(ln string, i int) int {
 	c := ln[i]

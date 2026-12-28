@@ -1106,16 +1106,19 @@ func (a *App) msgMermaidBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 			p = paletteDark
 		}
 		code := b.Code()
-		// One state per block: its code grows while it streams.
-		key := "mermaid-open"
+		// One state per block: its code grows while it streams. The open
+		// key includes the fence info so two streaming blocks of different
+		// fences do not share state.
+		key := "mermaid-open:" + b.Info
 		if !b.Open {
 			key = code
 		}
-		st := mdBlockState("mermaid:"+map[bool]string{true: "d", false: "l"}[dark]+":"+strconv.Itoa(b.Index), key)
+		block := "mermaid:" + map[bool]string{true: "d", false: "l"}[dark] + ":" + strconv.Itoa(b.Index) + ":" + b.Info
+		st := mdBlockState(block, key)
 		// Lay out again when the code changed: at most every 260ms while
 		// streaming, as the renderer's throttle.
 		if (st.merCode != code || m2BmStale(st.mer, code, b.Open)) && (!b.Open || st.mer == nil || c.Now().Sub(st.merAt) >= 260*time.Millisecond) {
-			if d, ok := a.m2MerParse(code, merPalette(p), b.Open); ok { // m2: beautiful-mermaid's render (m2_bm.go)
+			if d, ok := a.m2MerParseBlock(block, code, merPalette(p), b.Open); ok { // m2: native-first (m2_bm.go)
 				st.mer = d
 			} else if !b.Open {
 				st.mer = nil

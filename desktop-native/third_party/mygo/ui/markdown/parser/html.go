@@ -90,6 +90,19 @@ func (w *htmlWriter) block(i int) {
 		w.b.WriteString(`<div class="math display">`)
 		escapeHTML(&w.b, strings.TrimSuffix(d.Lines(i), "\n"))
 		w.b.WriteString("</div>\n")
+	case Directive:
+		w.cr()
+		w.b.WriteString(`<div class="directive" data-directive="`)
+		escapeHTML(&w.b, b.Directive)
+		w.b.WriteString(`">` + "\n")
+		if b.Title != "" {
+			w.b.WriteString("<p><strong>")
+			escapeHTML(&w.b, b.Title)
+			w.b.WriteString("</strong></p>\n")
+		}
+		w.blocks(i)
+		w.cr()
+		w.b.WriteString("</div>\n")
 	case Quote:
 		w.cr()
 		w.b.WriteString("<blockquote>\n")

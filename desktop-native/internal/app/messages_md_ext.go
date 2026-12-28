@@ -34,6 +34,21 @@ func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
 	code["infographic"] = a.msgInfographicBlock(p.Dark)
 	code["strudel"] = a.msgStrudelBlock(p.Dark)
 	code["tidal"] = code["strudel"]
+	code["diff"] = a.diffBlock(p, code["diff"])
+	code["patch"] = code["diff"]
+	code["chart"] = a.chartBlock(p, code["chart"])
+	code["charts"] = code["chart"]
+	code["vega-lite"] = code["chart"]
+	code["dot"] = a.dotBlock(p, code["dot"])
+	code["graphviz"] = code["dot"]
+	for _, l := range []string{"obj", "stl", "ply", "gltf", "glb", "wrl", "vrml", "x3dv", "usda", "usd"} {
+		code[l] = a.figure3DBlock(p, l, code[l])
+	}
+	mathBlock := mathFenceBlock(textBody, p.Foreground, p.MutedForeground, a.uiCodeFont())
+	code["math"] = mathBlock
+	code["tikz"] = a.tikzBlock(p, textBody, p.Foreground, p.MutedForeground, a.uiCodeFont(), false, code["tikz"])
+	code["latex"] = a.tikzBlock(p, textBody, p.Foreground, p.MutedForeground, a.uiCodeFont(), true, code["latex"])
+	code["tex"] = code["latex"]
 	for _, l := range []string{"svg", "xml", "html"} { // ms_svgblock.go: an SVG shows as its image
 		code[l] = a.msSvgBlock(p.Dark, code[l])
 	}
@@ -51,5 +66,7 @@ func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
 		o.o.LinkIcon, o.o.LinkLabel = icon, msgLinkLabel
 		o.o.Appear = m1MdAppear // m1_mdappear.go: blocks rise 4px as they stream in
 	}
+	mdInlineOptions(p, &s.prose)
+	mdInlineOptions(p, &s.think)
 	s.summary.InlineEmoji = msgInlineEmoji
 }

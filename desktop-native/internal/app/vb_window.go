@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // Window materials and corners, as Electron sets them on macOS, and Mica
@@ -26,15 +28,14 @@ func VbMainVibrancy() mygo.Vibrancy {
 	return mygo.VibrancyNone
 }
 
-// vbMica is whether the main window's frame shows its material, as View
-// last found it: the window's root draws nothing then, the sidebar draws
-// a thin veil of its tint (sbFlat) and the conversation stays opaque. A
-// retro theme (w3On) keeps its own opaque panes.
-var vbMica bool
+// vbMica reads this window's material; retro themes keep opaque panes.
+func vbMica(c *ui.Context) bool { return c.Vibrancy() && !w3On() }
 
-// vbMicaFill is fill, or its veil where the main window shows Mica.
-func vbMicaFill(fill ui.Color, veil float32) ui.Color {
-	if vbMica {
+// vbMicaFill is fill, or its veil where the main window shows Mica. Under
+// the glass material (p.Glass) the palette's alphas are already modulated,
+// so the fill is used as is.
+func vbMicaFill(c *ui.Context, p *theme.Palette, fill ui.Color, veil float32) ui.Color {
+	if vbMica(c) && !p.Glass {
 		return fill.Alpha(veil)
 	}
 	return fill

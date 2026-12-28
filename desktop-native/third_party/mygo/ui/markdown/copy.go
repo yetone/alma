@@ -250,6 +250,8 @@ func (st *viewState) srcAt(inf elemInfo, r int, end bool) int {
 	d := st.doc
 	b := d.Block(inf.block)
 	switch b.Kind {
+	case parser.Directive:
+		return b.Start
 	case parser.CodeBlock, parser.HTMLBlock, parser.MathBlock:
 		// Lines from inf.line on, each followed by a newline.
 		n := d.LineCount(inf.block)
@@ -350,6 +352,12 @@ func (st *viewState) copyMarkdown(parts []ui.SelectedText) string {
 	case lb.Kind == parser.CodeBlock:
 		if lb.Fenced && !lb.Open && atStart && fi.block == li.block {
 			b = lb.End
+		}
+	case lb.Kind == parser.Directive:
+		if fi.block == li.block {
+			b = lineEndOf(d.Source(), lb.Start)
+		} else {
+			b = lineEndOf(d.Source(), lb.End)
 		}
 	default:
 		b = lineEndOf(d.Source(), lb.End)

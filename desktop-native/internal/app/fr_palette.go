@@ -1,6 +1,10 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
 
 // The command palette's frost during its 200ms entrance.
 //
@@ -17,12 +21,12 @@ import "github.com/egoist/mygo/ui"
 const frPalFrostRamp = false // Electron parity: the blur snaps on (integrator choice)
 
 // frPalFrost is frost at open progress v.
-func frPalFrost(e ui.Element, v float32, settled bool, radius float32, tint ui.Color) {
+func frPalFrost(e ui.Element, p *theme.Palette, v float32, settled bool, radius float32, tint ui.Color) {
 	if !frPalFrostRamp {
-		frost(e, settled, radius, tint)
+		frost(e, p, settled, radius, tint)
 		return
 	}
-	dnFrostFade(e, v, radius, tint)
+	dnFrostFade(e, p, v, radius, tint)
 }
 
 // frPalAlpha is col faded with the open progress, while the root is not.

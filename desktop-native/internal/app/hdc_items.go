@@ -165,6 +165,7 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		ufg = w3UserFg(p) // the retro bubble is a light field
 	}
 	derive(&m.user, textBody, 1.55, ufg)
+	m.user.CopyCode = false
 	m.user.Block, m.user.Code = nil, nil
 	// What a person typed is escaped line for line, and Default's math
 	// reads the escaped \( … \) as TeX: no math in a user's text.

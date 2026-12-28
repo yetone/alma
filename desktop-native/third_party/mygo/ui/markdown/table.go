@@ -1,6 +1,8 @@
 package markdown
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -91,14 +93,14 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 			}
 			grid = ui.Column(c).Grow(0).Basis(sum).Shrink(1).MinWidth(least).Role(ui.RoleTable)
 		} else if th.TableFill {
-			grid = ui.Column(c).Border(1, th.TableBorder).Grow(1).Shrink(1).Role(ui.RoleTable)
+			grid = ui.Column(c).Border(1, th.TableBorder).Radius(10).Clip().Grow(1).Shrink(1).Role(ui.RoleTable)
 		} else {
-			grid = ui.Column(c).Border(1, th.TableBorder).Radius(th.em(0.3)).Clip().Shrink(0).Role(ui.RoleTable)
+			grid = ui.Column(c).Border(1, th.TableBorder).Radius(10).Clip().Shrink(0).Role(ui.RoleTable)
 		}
 		if th.TableNoFrame {
 			grid.Border(0, ui.Color{})
 		} else if th.TableFit {
-			grid.Border(1, th.TableBorder)
+			grid.Border(1, th.TableBorder).Radius(10).Clip()
 		}
 		grid.Children(func() {
 			n := 0
@@ -107,6 +109,8 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 				rowEl := ui.Row(c).Role(ui.RoleRow).AlignItems(ui.Stretch)
 				if row.Header {
 					rowEl.Background(th.TableHeader)
+				} else if rowEl.Hovered() {
+					rowEl.Background(th.TableHeader.Alpha(0.55))
 				} else if n%2 == 1 && th.TableStripe.A > 0 {
 					rowEl.Background(th.TableStripe)
 				} else if th.TableBody.A > 0 {
@@ -164,10 +168,7 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 							align = ui.End
 						}
 						box.Children(func() {
-							el := st.paragraph(c, cell, s).TextAlign(align)
-							if th.TableLineHeight > 0 {
-								el.FontSize(s.size).LineHeight(th.TableLineHeight)
-							}
+							st.tableCell(c, cell, s, align)
 						})
 						k++
 					}
@@ -179,6 +180,34 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 			}
 		})
 	})
+}
+
+// tableCell builds cell i, styling an exact high, medium or low cell as
+// a severity pill when Options.Badge makes one.
+func (st *viewState) tableCell(c *ui.Context, cell int, s spanStyle, align ui.Align) ui.Element {
+	d := st.doc
+	th := &st.th
+	size := th.FontSize
+	if s.size != 0 {
+		size = s.size
+	}
+	if st.o.Badge != nil {
+		if text := strings.TrimSpace(d.Lines(cell)); text != "" {
+			if sp, ok := st.o.Badge(text, "", size); ok {
+				el := ui.RichText(c, sp).TextAlign(align).FontSize(size)
+				if th.TableLineHeight > 0 {
+					el.LineHeight(th.TableLineHeight)
+				}
+				st.note(el.ID(), cell, -1)
+				return el
+			}
+		}
+	}
+	el := st.paragraph(c, cell, s).TextAlign(align)
+	if th.TableLineHeight > 0 {
+		el.FontSize(s.size).LineHeight(th.TableLineHeight)
+	}
+	return el
 }
 
 // headerStyle sets s, a header cell's text, in the header's style.
