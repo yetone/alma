@@ -145,5 +145,6 @@ func SpawnProcess(command string, args []string, cwd string, env []string, stder
 			}
 			return nil
 		},
+		Process: proc,
 	}, nil
 }

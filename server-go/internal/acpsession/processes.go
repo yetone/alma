@@ -2,14 +2,19 @@ package acpsession
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
@@ -509,6 +514,48 @@ func DisposeAgent(pid int, forceCleanup func(), deps DisposeDeps) {
 			d.Log(fmt.Sprintf("[ACP] %d agent process(es) of pid=%d outlived SIGTERM — SIGKILLed", killed, pid))
 		}
 	})
+}
+
+// EndFailedStart is acp.Settings.EndFailed: the tree of an agent that failed
+// its start is ended as a session's.
+func EndFailedStart(proc *acp.AgentProcess, cleanup func()) {
+	endFailedStart(proc, cleanup, DisposeDeps{
+		GOOS:          runtimeGOOS,
+		ListProcesses: ListProcessesDetailed,
+		KillDeps: KillDeps{
+			Signal: osSignal,
+			Log:    func(m string) { log.Printf("%s (failed start)", m) },
+		},
+	})
+}
+
+// endFailedStart does not take the pid for the agent: such an agent has often
+// ended by itself, and its pid can be another process's.
+func endFailedStart(proc *acp.AgentProcess, cleanup func(), deps DisposeDeps) {
+	pid, agent := proc.PID, proc.Process
+	if agent == nil {
+		DisposeAgent(pid, cleanup, deps)
+		return
+	}
+	signal := deps.Signal
+	deps.Signal = func(p int, sig Signal) error {
+		if p == proc.PID && sig == SIGKILL {
+			return agent.Kill()
+		}
+		return signal(p, sig)
+	}
+	switch gone := errors.Is(agent.Signal(syscall.Signal(0)), os.ErrProcessDone); {
+	case !gone:
+	case deps.GOOS == "windows":
+		pid = 0 // taskkill finds no tree without the agent
+	default:
+		table := deps.ListProcesses()
+		deps.ListProcesses = func() []ProcessInfo { return table }
+		if slices.ContainsFunc(table, func(p ProcessInfo) bool { return p.Pid == pid }) {
+			pid = 0 // another process, with a tree of its own
+		}
+	}
+	DisposeAgent(pid, cleanup, deps)
 }
 
 func defaultRun(argv []string) {

@@ -37,6 +37,7 @@ func (h *Host) ProbeSession(ctx context.Context, l ProbeLaunch) (int, error) {
 	p := acp.NewProvider(acp.Settings{
 		Command: l.Command, Args: l.Args, Env: h.mgr.LaunchEnv(l.Command, l.Args, l.APIEnv),
 		Session:      jsjson.Obj("cwd", l.Cwd, "mcpServers", []any{}),
+		EndFailed:    acpsession.EndFailedStart,
 		AuthMethodID: l.AuthMethodID,
 		Stderr:       h.d.Stderr,
 		Spawn:        h.d.Spawn,

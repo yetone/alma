@@ -62,9 +62,23 @@ func (h *Host) discoverOnce(ctx context.Context, l ProbeLaunch, timeout time.Dur
 	if h.d.Stderr != nil {
 		w = io.MultiWriter(h.d.Stderr, tail)
 	}
+	var tctx context.Context
+	var stderr string
+	var timedOut bool
+	// How the try failed, noted before the agent is ended: that can go past
+	// the try's time, and the agent can write more.
+	noteFailure := sync.OnceFunc(func() {
+		stderr = tail.String()
+		timedOut = errors.Is(tctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+	})
+	endFailed := func(proc *acp.AgentProcess, cleanup func()) {
+		noteFailure()
+		acpsession.EndFailedStart(proc, cleanup)
+	}
 	p := acp.NewProvider(acp.Settings{
 		Command: l.Command, Args: l.Args, Env: h.mgr.LaunchEnv(l.Command, l.Args, l.APIEnv),
 		Session:      jsjson.Obj("cwd", l.Cwd, "mcpServers", []any{}),
+		EndFailed:    endFailed,
 		AuthMethodID: l.AuthMethodID,
 		Stderr:       w,
 		Spawn:        h.d.Spawn,
@@ -74,8 +88,8 @@ func (h *Host) discoverOnce(ctx context.Context, l ProbeLaunch, timeout time.Dur
 	defer cancel()
 	resp, err := p.InitSession(tctx, nil)
 	if err != nil {
-		timedOut := errors.Is(tctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
-		return nil, tail.String(), timedOut, err
+		noteFailure()
+		return nil, stderr, timedOut, err
 	}
 	if resp == nil {
 		resp = jsjson.NewObject()

@@ -163,6 +163,7 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		// not as "System:" user text it would file the session under.
 		SystemPromptAppend: true,
 		PersistSession:     true,
+		EndFailed:          EndFailedStart,
 		Stderr:             o.Stderr,
 		Spawn:              o.Spawn,
 		ToolProxyServer:    o.ToolProxyServer,
