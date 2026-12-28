@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { icons as lucideIcons } from '@iconify-json/lucide';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { PRESENTATION_DESIGNS } from '../presentations/designCatalog';
 import { PRESENTATION_LAYOUTS } from '../presentations/layoutCatalog';

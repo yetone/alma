@@ -26,10 +26,8 @@ func TestG408ParkedHubIsGoBeforeClientsClose(t *testing.T) {
 			t.Fatal("local while the bridge is up")
 		}
 		var atClose []bool
-		was := closeBridged
-		closeBridged = func(*wshub.Channel) { atClose = append(atClose, svc.LocalOpen()) }
+		svc.closeBridged = func(*wshub.Channel) { atClose = append(atClose, svc.LocalOpen()) }
 		svc.Channel.OnUpstreamDown()
-		closeBridged = was
 		if len(atClose) != 1 {
 			t.Fatalf("clients closed %d times", len(atClose))
 		}

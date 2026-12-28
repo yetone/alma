@@ -133,6 +133,35 @@ func TestHerdrLaterCRUDPersistAndExpiry(t *testing.T) {
 	}
 }
 
+func TestHerdrLaterStaleExpiryCannotCancelReplacement(t *testing.T) {
+	now := time.Date(2026, 12, 25, 19, 0, 0, 0, time.UTC)
+	timer := time.NewTimer(time.Hour)
+	t.Cleanup(func() { timer.Stop() })
+	calls := 0
+	svc := &Service{
+		DataDir: t.TempDir(),
+		now:     func() time.Time { return now },
+		LaterChanged: func(_ context.Context, tabs map[string]int64) error {
+			calls++
+			if len(tabs) != 0 {
+				t.Errorf("expiry retained tabs: %v", tabs)
+			}
+			return nil
+		},
+	}
+	svc.later.loaded = true
+	svc.later.byTab = map[string]int64{"t": now.Add(-time.Second).UnixMilli()}
+	svc.later.timer, svc.later.generation = timer, 2
+	svc.onLaterExpired(1)
+	if calls != 0 || svc.later.timer != timer || len(svc.later.byTab) != 1 {
+		t.Fatal("an old expiry changed the replacement's tabs or timer")
+	}
+	svc.onLaterExpired(2)
+	if calls != 1 || svc.later.timer != nil || len(svc.later.byTab) != 0 {
+		t.Fatal("the current expiry did not prune and broadcast")
+	}
+}
+
 func TestHerdrLaterExpiryTimerBroadcasts(t *testing.T) {
 	dir := t.TempDir()
 	ch := make(chan map[string]int64, 4)

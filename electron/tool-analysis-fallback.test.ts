@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 
 const { toolPicksOrFallback, AUTO_TOOL_FALLBACK } = await import('./tool-analysis');

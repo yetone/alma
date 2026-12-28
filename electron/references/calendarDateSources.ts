@@ -34,7 +34,7 @@ export async function readCalendarDateSources(range: DateReferenceRange) {
     if (!Number.isFinite(duration) || duration <= 0 || duration > 366 * 86400000) throw new Error('Read valid calendar ranges of at most one year at a time');
     if (process.platform !== 'darwin')
         return { status: 'unsupported', events: [], error: 'Connect a calendar plugin on this host; native Calendar is macOS-only.' };
-    const helper = app.isPackaged ? path.join(process.resourcesPath, 'CalTool.app') : path.join(app.getAppPath(), 'caltool', 'CalTool.app');
+    const helper = app.isPackaged ? path.join(process.resourcesPath ?? '', 'CalTool.app') : path.join(app.getAppPath(), 'caltool', 'CalTool.app');
     await access(helper);
     const dir = await mkdtemp(path.join(tmpdir(), 'alma-date-calendar-'));
     try {

@@ -195,6 +195,10 @@ export function decodePng(buf: Buffer): { width: number; height: number; bgra: B
 }
 
 export const nativeImage = {
+    async createThumbnailFromPath(_file: string, _size: { width: number; height: number }): Promise<HeadlessImage> {
+        // OS shell/QuickLook thumbnails are owned by the native app.
+        return nativeImage.createEmpty();
+    },
     createEmpty(): HeadlessImage {
         return new HeadlessImage(Buffer.alloc(0), 0, 0);
     },

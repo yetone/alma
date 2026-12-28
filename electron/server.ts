@@ -240,7 +240,7 @@ import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-s
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType, type MCPRemoteConfigData, type MCPStdioConfigData } from './database-schema';
-import { getShellInfo, configureWindowsShellPreference, configureTerminalShell, isPwsh, getInteractiveShell, getTerminalShell } from './shellDetector';
+import { getShellInfo, configureWindowsShellPreference, configureTerminalShell, getInteractiveShell, getTerminalShell } from './shellDetector';
 import { terminalEnv } from './terminalEnv';
 import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
 import { coalesceLatest } from './tools/coalesceStream';
@@ -706,7 +706,27 @@ import {
 import { normalizeToolSchemas } from './turn-tools-schema';
 import { keyRouteFor, providerForModel, publicProvider, sealKeyRoutes } from './provider-key-routes';
 import { hasMultipleApiKeys, splitApiKeys } from './multi-key-fetch';
-import { GoTurnBridge, adoptGoPayload, goClaimAgrees, goTurnHermesBlocker, goTurnCustomHeadersBlocks, goTurnCustomHeadersPortable, goTurnNoBaseURLBlocks, goTurnProxyPortBlocks, publicProviderConfig, goTurnToolBlocker, registerGoTurnBridgeRoutes, toolSchemas, type GoRetryHost, type GoRowRequest, type GoSteerFold, type GoSteeringTake, type GoStreamSettings, type GoToolShellRequest, type GoTurnHost, type GoTurnSettle } from './go-turn-bridge';
+import {
+    GoTurnBridge,
+    adoptGoPayload,
+    goClaimAgrees,
+    goTurnHermesBlocker,
+    goTurnCustomHeadersBlocks,
+    goTurnCustomHeadersPortable,
+    goTurnNoBaseURLBlocks,
+    goTurnProxyPortBlocks,
+    publicProviderConfig,
+    goTurnToolBlocker,
+    registerGoTurnBridgeRoutes,
+    type GoRetryHost,
+    type GoRowRequest,
+    type GoSteerFold,
+    type GoSteeringTake,
+    type GoStreamSettings,
+    type GoToolShellRequest,
+    type GoTurnHost,
+    type GoTurnSettle,
+} from './go-turn-bridge';
 import { compactionArchiveEnabled, compactionArchiveRoot } from './compaction-archive';
 import type {
     AdoptedTurn,
@@ -841,7 +861,6 @@ import { LINK_DROPS_PATH, linkDropLines } from './link-drops';
 import { createIdempotencyMiddleware } from './idempotent-requests';
 import { GoMobileRelayLink } from './go-mobile-relay';
 import { GoTeamLink } from './go-team';
-import { normalizeReplyTo } from '../shared/lib/messageReply';
 import { MacNotificationWatcher, batchText, dropMutedChats, filterBatch, sqliteRecordReader } from './personal/macNotifications';
 import type { TelegramExternalMessage } from './channels/telegram-bot';
 import Database from 'better-sqlite3';
@@ -1157,7 +1176,7 @@ type GenMirrorLink = {
 /** go-bridge(turns) B30: 1 caught-up mirror read in this many is compared with Node's state, per site (all of them with GEN_MIRROR_DEBUG). */
 const GEN_MIRROR_SAMPLE_EVERY = 32;
 /** B28: genMirrorRead's answer. B29: Go's whenever Go is caught up (agrees or disagrees), Node's when lagging. B30: `unchecked` = Go's, not compared (sampled out). */
-type GenMirrorRead = { running: boolean; gid: number; claimed: boolean; verdict: 'agrees' | 'disagrees' | 'lagging' | 'unchecked' };
+type GenMirrorRead = { running: boolean; gid: number; claimed: boolean; verdict: 'agrees' | 'disagrees' | 'lagging' | 'unchecked' | 'no-mirror' };
 /**
  * go-bridge(gen-registry), lifecycle slice B: Go's registry owns every
  * generation entry, not only the threads Go streams or claims. Every Node
@@ -4256,7 +4275,7 @@ const GO_REMOTE_TOOL_SWITCHES: ReadonlyArray<[string, string]> = [
     ['Grep', 'ALMA_NODE_REMOTE_GREP'],
     ['Glob', 'ALMA_NODE_REMOTE_GLOB'],
 ];
-function goNativeRemoteConfig(root: string | undefined, hostId: string | null): { remote?: { root: string; hostId: string; kinds: string[] } } {
+function goNativeRemoteConfig(root: string | null | undefined, hostId: string | null): { remote?: { root: string; hostId: string; kinds: string[] } } {
     if (!root || !hostId || !root.startsWith('/') || process.env.ALMA_NODE_REMOTE_TOOLS === '1') return {};
     const kinds = GO_REMOTE_TOOL_SWITCHES.filter(([, env]) => process.env[env] !== '1').map(([kind]) => kind);
     const bash = goNativeRemoteBashConfig();
@@ -4346,7 +4365,7 @@ function storedGitPrefs(row?: { settingsData: string }) {
 }
 
 export class APIServer {
-    private app: express.Application;
+    private app: express.Express;
     private server: import('http').Server | null = null;
     private port: number;
     private wss: WebSocketServer | null = null;
@@ -5147,7 +5166,7 @@ export class APIServer {
     }
 
     /** Get the underlying Express app (for mounting on an external HTTP server). */
-    getExpressApp(): express.Application {
+    getExpressApp(): express.Express {
         return this.app;
     }
 
@@ -10255,7 +10274,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         // whatever relay client is live at send time (the client is rebuilt
         // whenever the relay settings change).
         mobilePush = new MobilePushService(databaseService, {
-            send: frame => this.mobileRelay?.push(frame) ?? false,
+            send: frame => this.mobileRelay?.push({ ...frame }) ?? false,
             pairingKey: () => mobilePairingKey(this.readMobileRelaySettings().connectCode),
             mute: leadChildPushMuted,
         });
@@ -19820,7 +19839,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             clearBashStreamingContextForThread(threadId);
         };
         return {
-            classifyTurn: (threadId, model, opts) => {
+            classifyTurn: (threadId, model, _opts) => {
                 if (checkModelAgainstBoundary(threadId, model)) return 'model-boundary';
                 const resolved = parseModelString(model) ? null : this.resolveUnprefixedModel(model);
                 const parsed = parseModelString(model) ?? (resolved ? parseModelString(resolved) : null);
@@ -19886,7 +19905,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // Lifecycle slice D1: Go retries an empty stream / a retryable error itself
             // (ALMA_NODE_TURN_RETRY=1 / ALMA_NODE_TURN_FINISH=1 keep it the shell's).
             retry: this.goRetryHost(),
-            beginStream: (turn, attempt, prepared, hooks) => {
+            beginStream: (turn, attempt, prepared, _hooks) => {
                 // streamTurn's start (see there): the row id, in-flight registration, trace.
                 // go-bridge(turns) B6: and its PM-011 active-tools guard (before preparedForWire).
                 prepared.initialActiveTools = this.guardActiveToolsInvariant(prepared);
@@ -20745,7 +20764,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             hasPluginProvider: providerId => !!providerRegistry.get(providerId),
             generateImageViaPluginProvider: (providerId, modelId, prompt, refs, aspectRatio) =>
                 this.generateImageViaPluginProvider(providerId, modelId, prompt, refs, aspectRatio),
-            rendererLocation: () => ({ resourcesPath: process.resourcesPath, devCwd: process.defaultApp ? process.cwd() : undefined }),
+            rendererLocation: () => ({ resourcesPath: process.resourcesPath ?? '', devCwd: process.defaultApp ? process.cwd() : undefined }),
         });
         // go-bridge(b33): hooks, bun path and herdr rpc (go-b33-bridge.ts).
         registerB33GoBridge(this.app, authorized);
@@ -32770,21 +32789,16 @@ ${memoryList}`;
             modelId,
             provider,
             effectiveProviderType,
-            effectiveToolKeys,
             selectedTools,
             usedMemories,
             systemPrompt,
-            autoCompactSettings,
             contextWindow,
-            summaryAiModel,
-            uiMessagesForCompaction,
             turnVisionInput,
             modelMessages,
             modelSupportsReasoning,
             modelServiceTiers,
             providerOptions,
             usesNativeContextManagement,
-            useWireSafeBinaryCompactionEstimate,
             sanitizeStatelessResponseMessages,
             systemWithCache,
             isGeminiTextModel,
@@ -40336,7 +40350,7 @@ ${memoryList}`;
             // `install: false`: when the runtime is missing this starts the
             // on-demand download in the background and answers 503 with its
             // progress, instead of holding a preview request open for ~400MB.
-            const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined, {
+            const rendererPath = await resolvePresentationRenderer(process.resourcesPath ?? '', process.defaultApp ? process.cwd() : undefined, {
                 install: false,
             });
             const controller = new AbortController();
@@ -41640,7 +41654,7 @@ ${memoryList}`;
             showInList: true,
             isWorktree: true,
             parentWorkspaceId: id,
-            worktreeBranch: wt.branch,
+            worktreeBranch: wt.branch ?? undefined,
             createdAt: now,
             updatedAt: now,
         });
@@ -44297,7 +44311,7 @@ ${result.logs}
                     if (!model) {
                         // Members only see what lands in the channel: keep their message
                         // and say why nothing answers — naming the computer that has to fix it.
-                        appendTeamMessage(threadId, message, metadata);
+                        appendTeamMessage(threadId, { ...message, id: databaseService.generateId() }, metadata);
                         this.persistGenerationFailureNoticeForAutomatedTurn(threadId, 'team', noTeamModelNotice(macDisplayName()));
                         return;
                     }
@@ -44892,6 +44906,9 @@ ${result.logs}
             }
         };
         const host: PersonalHost = {
+            voiceReply: (threadId, messageId) => {
+                this.maybeVoiceReply(threadId, messageId).catch(err => console.warn('[Voice] reply failed:', err instanceof Error ? err.message : err));
+            },
             // Coding goes to herdr only while it answers and its skill is on.
             herdrAvailable: () =>
                 codingGoesToHerdr(
@@ -45145,9 +45162,6 @@ ${result.logs}
                     .onNotifications({ bundleId: batch.bundleId, app: batch.app, subject, text, threadKey })
                     .catch(err => console.warn('[Personal] notification routing failed:', err instanceof Error ? err.message : err));
             },
-            voiceReply: (threadId, messageId) => {
-                this.maybeVoiceReply(threadId, messageId).catch(err => console.warn('[Voice] reply failed:', err instanceof Error ? err.message : err));
-            },
         });
         this.notificationWatcher = watcher;
         watcher.start();
@@ -45272,7 +45286,7 @@ ${result.logs}
         if (!thread || thread.isGenerating || this.threadBusy(threadId, 'cron post')) return null;
         const activePath = Array.isArray(thread.metadata?.activePath) ? thread.metadata.activePath : [];
         // A check-in is Alma texting first: a plain message, not a routine card.
-        const personal = meta.checkIn ? { type: 'message', jobId: meta.jobId } : meta;
+        const personal = meta.checkIn ? { type: 'message' as const, jobId: meta.jobId } : meta;
         // The message that asked for the routine, so its result says which one it is.
         const quote = meta.checkIn ? undefined : normalizeReplyTo(replyTo);
         const [saved] = databaseService.addMessage(

@@ -206,16 +206,16 @@ func TestProbeWindowsPipes(t *testing.T) {
 }
 
 func TestLoginShell(t *testing.T) {
-	// index.ts readLoginShellEnv's names, in its order.
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "electron", "herdr", "index.ts"))
+	// The Node login-shell helper's names, in its order.
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "electron", "herdr", "login-shell-env.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := "const names = ['" + strings.Join(loginShellNames, "', '") + "'];"
+	names := "const NAMES = ['" + strings.Join(loginShellNames, "', '") + "'];"
 	if !strings.Contains(string(b), names) {
-		t.Fatalf("index.ts lost %s", names)
+		t.Fatalf("login-shell-env.ts lost %s", names)
 	}
-	for _, want := range []string{"['-ilc', `echo __ALMA_ENV__; ${script}`]", "timeout: 15_000, killSignal: 'SIGKILL', detached: true", "process.env.SHELL || '/bin/zsh'"} {
+	for _, want := range []string{"['-ilc', `echo ${MARKER}; ${script}`]", "timeout: 15_000", "killSignal: 'SIGKILL'", "detached: true"} {
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("readLoginShellEnv changed: %q gone", want)
 		}

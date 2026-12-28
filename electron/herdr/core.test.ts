@@ -242,7 +242,7 @@ describe('coreSnapshot', () => {
     it("names the other machine a workspace is on, and not this computer's (Discord: yuan2514)", () => {
         const snap = coreSnapshot(
             [term('t1'), term('mac2/t4', { labels: { 'herdr.space': 'sp2' } })],
-            { spaces: [...layout.spaces, { id: 'sp2', folder: '/home/me/app', name: 'app', tabs: [] }] },
+            { spaces: [...(layout.spaces ?? []), { id: 'sp2', folder: '/home/me/app', name: 'app', tabs: [] }] },
             () => null,
             home
         );
@@ -257,7 +257,7 @@ describe('coreSnapshot', () => {
             [term('t1'), term('wsl-ubuntu/t4', { labels: { 'herdr.space': 'sp2' } }), term('mac2/t5', { labels: { 'herdr.space': 'sp3' } })],
             {
                 spaces: [
-                    ...layout.spaces,
+                    ...(layout.spaces ?? []),
                     { id: 'sp2', folder: '/home/me/app', name: 'app', tabs: [] },
                     { id: 'sp3', folder: '/home/me/web', name: 'web', tabs: [] },
                 ],

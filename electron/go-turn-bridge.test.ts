@@ -950,7 +950,7 @@ describe('goTurnHermesBlocker (b3: no native function calling)', () => {
 
 describe('GoTurnBridge B3 (Go-driven turns)', () => {
     it('begin() runs in-process, awaits an async classifyPrepared and adds the stream settings', async () => {
-        const settings = { streamTimeoutMs: 1000, toolTimeoutMs: 2000, chattyTimeoutMs: null, requestHeaders: { 'X-A': '1' } };
+        const settings = { streamTimeoutMs: 1000, toolTimeoutMs: 2000, chattyTimeoutMs: null, requestHeaders: { 'X-A': '1' }, overflowDir: '/tmp/overflow' };
         const h = makeHarness({ tools: echoTools(), classifyPrepared: async () => null, streamSettings: () => settings });
         const res = await h.bridge.begin('t1', 'p1:gpt-x', userMessage as any, undefined);
         expect(res.body).toMatchObject({ kind: 'go', ...settings });
@@ -1017,6 +1017,7 @@ describe('GoTurnBridge B3 (Go-driven turns)', () => {
             },
             steerMirrorCompare: (site, threadId, ids) => {
                 compares.push([site, threadId, ids]);
+                return true;
             },
             settleTurnEnd: (t, go) => {
                 settles.push([t, go]);
@@ -2058,13 +2059,12 @@ describe('goTurnNoBaseURLBlocks (#7)', () => {
             const prompt = { prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] } as any;
             // server.ts getAIModel: createAnthropic({ baseURL: provider.baseURL || undefined }),
             // createOpenAI({ baseURL: provider.baseURL! }) with the row's null.
-            await createAnthropic({ apiKey: 'k', baseURL: undefined, fetch })('m')
-                .doStream(prompt)
-                .catch(() => {});
-            await createOpenAI({ apiKey: 'k', baseURL: null as any, fetch })
-                .responses('m')
-                .doStream(prompt)
-                .catch(() => {});
+            await Promise.resolve(createAnthropic({ apiKey: 'k', baseURL: undefined, fetch })('m').doStream(prompt)).catch(() => {});
+            await Promise.resolve(
+                createOpenAI({ apiKey: 'k', baseURL: null as any, fetch })
+                    .responses('m')
+                    .doStream(prompt)
+            ).catch(() => {});
             expect(urls).toEqual(['https://api.anthropic.com/v1/messages', 'https://api.openai.com/v1/responses']);
         } finally {
             if (saved.a !== undefined) process.env.ANTHROPIC_BASE_URL = saved.a;

@@ -1587,8 +1587,9 @@ describe('PersonalAgent', () => {
                 messageText: () => '已推送到 origin/main。',
                 postNotice: (threadId, text, meta, replyTo) => {
                     if (busy) return null;
-                    posted.push({ threadId, text, meta, replyTo });
-                    return `n${posted.length}`;
+                    const id = `n${posted.length + 1}`;
+                    posted.push({ id, threadId, text, meta, replyTo });
+                    return id;
                 },
             });
             agent.updateSettings({ reportResults: false });

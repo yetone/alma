@@ -57,6 +57,14 @@ export interface AgentSession {
     value: string;
 }
 
+export interface CorePane extends Record<string, unknown> {
+    pane_id: string;
+    tab_id: string;
+    agent_status: string;
+    agent: string | null;
+    agent_session: AgentSession | null;
+}
+
 /** The labels Herdr.app puts on the terminals it shows. */
 export const SPACE_LABEL = 'herdr.space';
 export const TAB_LABEL = 'herdr.tab';
@@ -401,14 +409,14 @@ export function coreSnapshot(
     agentOf: (t: CoreTerminal) => string | null = coreAgentOf,
     /** hc machines that are this computer's own: a WSL distro on Windows. */
     wslMachines: ReadonlySet<string> = new Set()
-): { workspaces: unknown[]; tabs: unknown[]; panes: unknown[]; layouts: unknown[] } {
+): { workspaces: unknown[]; tabs: unknown[]; panes: CorePane[]; layouts: unknown[] } {
     const allByAddr = new Map(terminals.map(t => [t.address, t]));
     const live = new Map(terminals.filter(t => t.state === undefined || t.state === 'live').map(t => [t.address, t]));
     const placed = new Set<string>();
     const pendingParents: { pane: Record<string, unknown>; parent: string }[] = [];
     const workspaces: unknown[] = [];
     const tabs: unknown[] = [];
-    const panes: unknown[] = [];
+    const panes: CorePane[] = [];
     const layouts: unknown[] = [];
 
     const spaces = [...(layout?.spaces ?? [])];
@@ -477,7 +485,7 @@ export function coreSnapshot(
                 const title = (t.title ?? '').replace(TITLE_MARKS, '').trim();
                 const paneId = coreId(address);
                 const parent = parentIn(t, live, allByAddr);
-                const paneObj: Record<string, unknown> = {
+                const paneObj: CorePane = {
                     pane_id: paneId,
                     terminal_id: address,
                     workspace_id: wsId,

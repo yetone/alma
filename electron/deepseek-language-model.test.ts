@@ -148,7 +148,7 @@ describe('createDeepSeekLanguageModel', () => {
                         { role: 'user', content: [{ type: 'text', text: 'Hello.' }] },
                     ],
                     temperature: 0.7,
-                    providerOptions: { deepseek: buildDeepSeekProviderOptions(effort) as Record<string, never> },
+                    providerOptions: { deepseek: buildDeepSeekProviderOptions(effort) ?? {} },
                 })
             ).rejects.toThrow('request captured');
             return requestBody;

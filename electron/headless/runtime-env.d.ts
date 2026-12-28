@@ -10,10 +10,11 @@ declare module '*?raw' {
 declare namespace NodeJS {
     interface Process {
         resourcesPath?: string;
+        defaultApp?: boolean;
     }
     interface ProcessEnv {
-        APP_ROOT: string;
-        VITE_PUBLIC: string;
+        APP_ROOT?: string;
+        VITE_PUBLIC?: string;
     }
 }
 
@@ -41,6 +42,7 @@ declare namespace Electron {
         toPNG(): Buffer;
         toJPEG(quality: number): Buffer;
         toDataURL(): string;
+        toBitmap(): Buffer;
         getSize(): { width: number; height: number };
         resize(options: { width?: number; height?: number; quality?: string }): NativeImage;
     };

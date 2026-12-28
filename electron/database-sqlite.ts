@@ -5393,7 +5393,7 @@ export class DatabaseService {
      * detached) and its search index rebuilt. 'exists' = a thread with that id
      * is live (nothing written).
      */
-    restoreTrashedThread(threadId: string): { status: 'restored'; thread: ChatThread } | { status: 'missing' | 'exists' } {
+    restoreTrashedThread(threadId: string): { status: 'restored'; thread: ChatThread } | { status: 'missing' } | { status: 'exists' } {
         if (!this.sqlite) throw new Error('Database not initialized');
         const sqlite = this.sqlite;
         const restored = sqlite.transaction((): { status: 'restored'; messages: Array<{ id: string; message: string }> } | { status: 'missing' | 'exists' } => {

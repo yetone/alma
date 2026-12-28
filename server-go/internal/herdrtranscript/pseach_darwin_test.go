@@ -16,6 +16,15 @@ func psOut(args ...string) string {
 // psEachPid prints what one ps over the whole list prints, and asks ps
 // again only for a pid it hasn't seen.
 func TestPsEachPidMatchesPs(t *testing.T) {
+	psCache.mu.Lock()
+	previous := psCache.m
+	psCache.m = nil
+	psCache.mu.Unlock()
+	t.Cleanup(func() {
+		psCache.mu.Lock()
+		psCache.m = previous
+		psCache.mu.Unlock()
+	})
 	var kids []*exec.Cmd
 	for i := 0; i < 3; i++ {
 		c := exec.Command("sleep", "30")

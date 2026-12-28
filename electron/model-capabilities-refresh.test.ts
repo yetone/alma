@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const db = vi.hoisted(() => ({
     rows: [] as Array<{ id: string; capabilities: Record<string, unknown>; fetchedAt: string }>,
 }));
-const net = vi.hoisted(() => ({ fetch: null as unknown as ReturnType<typeof vi.fn> }));
+const net = vi.hoisted(() => ({ fetch: vi.fn<(...args: unknown[]) => Promise<Response>>() }));
 
 vi.mock('./database-sqlite', () => ({
     databaseService: {

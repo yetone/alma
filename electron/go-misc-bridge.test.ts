@@ -159,6 +159,10 @@ describe('POST /__alma_go/activity/memory-push', () => {
             hasStore: () => true,
             recorderStatus: () => null,
             pushMemory,
+            updateConfig: () => {},
+            start: () => {},
+            stop: () => {},
+            permissions: async () => ({ screen: 'granted', accessibility: true }),
         });
         server = await new Promise(resolve => {
             const s = app.listen(0, '127.0.0.1', () => resolve(s));

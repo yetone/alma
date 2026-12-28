@@ -112,6 +112,7 @@ interface RefMessage {
 }
 
 interface WeixinMessageItem {
+    [key: string]: unknown;
     type: number; // 1=TEXT, 2=IMAGE, 3=VOICE, 4=VIDEO, 5=FILE
     text_item?: { text: string };
     image_item?: {

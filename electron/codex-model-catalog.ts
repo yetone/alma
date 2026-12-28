@@ -178,7 +178,7 @@ export function isCodexAcpCommand(acpCommand: string | null | undefined, acpArgs
     return [acpCommand, ...(acpArgs ?? [])].some(a => typeof a === 'string' && /codex-acp/i.test(a));
 }
 
-type StoredModel = { id?: unknown; capabilities?: Record<string, unknown> | null };
+type StoredModel = { id?: unknown; capabilities?: object | null };
 
 /**
  * Mark Fast and the thinking-depth levels the catalog gives a model, where
@@ -191,7 +191,7 @@ export function withCodexCatalog<T extends StoredModel>(models: readonly T[], ca
     let changed = false;
     const next = models.map(m => {
         if (!m || typeof m.id !== 'string') return m;
-        let caps = m.capabilities ?? {};
+        let caps: Record<string, unknown> = { ...m.capabilities };
         if (caps.acpEffortLevels) {
             // A model that ran before Alma knew Ultrafast has no word on it yet: the
             // catalog's stands until its next session answers.

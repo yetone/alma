@@ -530,13 +530,13 @@ const windowFits = new WindowFits({
     place: (id, frame, expect) => computerUseManager.placeWindow(id, frame, expect),
 });
 
-function displayInfo(displayId?: number) {
+function displayInfo(displayId?: number): { id: number; width: number; height: number; scale: number; name?: string } {
     // The phone's display, before (and while) the Mac's list has it.
     const phone = phoneDisplays.current;
     if (phone && displayId === phone.id) return { id: phone.id, width: phone.width, height: phone.height, scale: phone.scale || 2 };
     const all = screen.getAllDisplays();
     const d = (displayId !== undefined ? all.find(x => x.id === displayId) : undefined) ?? screen.getPrimaryDisplay();
-    return { id: d.id, width: d.bounds.width, height: d.bounds.height, scale: d.scaleFactor };
+    return { id: d.id, width: d.bounds.width, height: d.bounds.height, scale: d.scaleFactor, name: d.label };
 }
 
 /** The Mac's displays for the phone's picker; the main display (menu bar) leads. */

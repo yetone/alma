@@ -261,6 +261,7 @@ type Cmd =
     | 'remote_cursor'
     | 'remote_cursor_shape'
     | 'remote_focus'
+    | 'remote_dock'
     | 'lock_screen'
     | 'unlock_screen'
     | 'lens'

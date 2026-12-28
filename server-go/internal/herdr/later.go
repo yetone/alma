@@ -29,10 +29,11 @@ import (
 type LaterChanged func(ctx context.Context, tabs map[string]int64) error
 
 type laterState struct {
-	mu     sync.Mutex
-	loaded bool
-	byTab  map[string]int64
-	timer  *time.Timer
+	mu         sync.Mutex
+	loaded     bool
+	byTab      map[string]int64
+	timer      *time.Timer
+	generation uint64
 }
 
 func (s *Service) laterFile() string { return filepath.Join(s.dir(), "later-tabs.json") }
@@ -104,6 +105,7 @@ func (s *Service) pruneLaterLocked(nowMs int64) bool {
 }
 
 func (s *Service) armLaterTimerLocked(nowMs int64) {
+	s.later.generation++
 	if s.later.timer != nil {
 		s.later.timer.Stop()
 		s.later.timer = nil
@@ -121,16 +123,15 @@ func (s *Service) armLaterTimerLocked(nowMs int64) {
 	if delay < 25*time.Millisecond {
 		delay = 25 * time.Millisecond
 	}
-	var t *time.Timer
-	t = time.AfterFunc(delay, func() {
-		s.onLaterExpired(t)
+	generation := s.later.generation
+	s.later.timer = time.AfterFunc(delay, func() {
+		s.onLaterExpired(generation)
 	})
-	s.later.timer = t
 }
 
-func (s *Service) onLaterExpired(fired *time.Timer) {
+func (s *Service) onLaterExpired(generation uint64) {
 	s.later.mu.Lock()
-	if s.later.timer != fired {
+	if s.later.timer == nil || s.later.generation != generation {
 		s.later.mu.Unlock()
 		return
 	}

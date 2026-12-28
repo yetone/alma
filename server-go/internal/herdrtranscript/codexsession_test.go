@@ -21,6 +21,15 @@ import (
 // electron/herdr/codexsession.golden.test.ts writes from codex-session.ts
 // (HERDR_GOLDEN_UPDATE=1).
 func TestCodexSessionGolden(t *testing.T) {
+	seenMu.Lock()
+	previousHomes := seenHomes
+	seenHomes = nil
+	seenMu.Unlock()
+	t.Cleanup(func() {
+		seenMu.Lock()
+		seenHomes = previousHomes
+		seenMu.Unlock()
+	})
 	raw, err := os.ReadFile("testdata/codexsession-cases.json")
 	if err != nil {
 		t.Fatal(err)

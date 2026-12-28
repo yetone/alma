@@ -236,7 +236,7 @@ describe('HerdrHub', () => {
 
     it('shows Herdr.app beside the old herdr, and is online with either', async () => {
         vi.useFakeTimers();
-        const corePane = { pane_id: 'hc:t1', tab_id: 'hc:tb1', workspace_id: 'hc:sp1', agent: 'claude', agent_status: 'idle' };
+        const corePane = { pane_id: 'hc:t1', tab_id: 'hc:tb1', workspace_id: 'hc:sp1', agent: 'claude', agent_status: 'idle', agent_session: null };
         const core = {
             client: { socket: __filename, sockets: () => [__filename], subscribe: vi.fn(() => () => {}) },
             snapshot: vi.fn(async () => ({ workspaces: [], tabs: [], panes: [corePane], layouts: [] })),
@@ -263,7 +263,7 @@ describe('HerdrHub', () => {
 
     it("keeps a backend's panes through a read of it that failed for a moment while the other answered (herdr chat emptied out)", async () => {
         vi.useFakeTimers();
-        const corePane = { pane_id: 'hc:t1', tab_id: 'hc:tb1', workspace_id: 'hc:sp1', agent: 'claude', agent_status: 'idle' };
+        const corePane = { pane_id: 'hc:t1', tab_id: 'hc:tb1', workspace_id: 'hc:sp1', agent: 'claude', agent_status: 'idle', agent_session: null };
         let fail: Error | null = null;
         const core = {
             client: { socket: __filename, sockets: () => [__filename], subscribe: vi.fn(() => () => {}) },
@@ -336,7 +336,18 @@ describe('HerdrHub and herdr-core titles', () => {
             snapshot: vi.fn(async () => ({
                 workspaces: [],
                 tabs: [],
-                panes: [{ pane_id: 'hc:t1', terminal_id: 't1', tab_id: 'hc:tb1', workspace_id: 'hc:sp1', agent: 'pi', agent_status: 'working', terminal_title: title }],
+                panes: [
+                    {
+                        pane_id: 'hc:t1',
+                        terminal_id: 't1',
+                        tab_id: 'hc:tb1',
+                        workspace_id: 'hc:sp1',
+                        agent: 'pi',
+                        agent_status: 'working',
+                        agent_session: null,
+                        terminal_title: title,
+                    },
+                ],
                 layouts: [],
             })),
         };

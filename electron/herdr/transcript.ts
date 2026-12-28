@@ -337,7 +337,7 @@ export class HerdrTranscript {
     agentSettings(tail = SETTINGS_TAIL): HerdrAgentSettings {
         const fd = fs.openSync(this.path, 'r');
         let buf: Buffer;
-        let head = Buffer.alloc(0);
+        let head: Buffer = Buffer.alloc(0);
         try {
             if (this.format === 'pi' || this.format === 'codex') {
                 // pi and Codex name the folder in the file's first line, which the tail may not reach.

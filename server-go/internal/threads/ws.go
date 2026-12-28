@@ -74,7 +74,10 @@ const Group = "threads"
 
 // Service owns the /ws/threads channel.
 type Service struct {
-	Channel *wshub.Channel
+	// Set before running the channel. Keep this hook per service so a
+	// fixture cannot replace the close callback of another live hub.
+	closeBridged func(*wshub.Channel)
+	Channel      *wshub.Channel
 	// crons: the cron identities of Node-less turns (cronowner.go).
 	crons cronOwners
 	// IsPhone reports whether a request comes from the paired phone app.
@@ -256,7 +259,7 @@ var openTimeout = 10 * time.Second
 
 // New returns the service and its channel.
 func New(upstream func() string, secret string, waitReady func(context.Context) error, admit func(*wshub.Client) bool, isPhone func(*http.Request) bool) *Service {
-	s := &Service{IsPhone: isPhone, ids: map[*wshub.Client]string{}, byID: map[string]*clientState{}}
+	s := &Service{IsPhone: isPhone, ids: map[*wshub.Client]string{}, byID: map[string]*clientState{}, closeBridged: closeBridged}
 	s.Channel = &wshub.Channel{
 		Name:      "threads",
 		Upstream:  upstream,
@@ -285,7 +288,7 @@ func New(upstream func() string, secret string, waitReady func(context.Context) 
 			// used to come in first and wake the Node just parked, which
 			// then ran on with nothing to do.
 			s.onParked()
-			closeBridged(s.Channel)
+			s.closeBridged(s.Channel)
 		},
 	}
 	return s
@@ -293,7 +296,7 @@ func New(upstream func() string, secret string, waitReady func(context.Context) 
 
 // closeBridged ends every client the bridge carried; each reconnects and
 // gets a fresh snapshot, as when Node itself restarts.
-var closeBridged = func(ch *wshub.Channel) { ch.CloseAll(websocket.StatusGoingAway, "") }
+func closeBridged(ch *wshub.Channel) { ch.CloseAll(websocket.StatusGoingAway, "") }
 
 type envelope struct {
 	Type     string `json:"type"`

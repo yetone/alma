@@ -867,10 +867,23 @@ func TestTranscriptUsageLimitMultiWindowSelection(t *testing.T) {
 
 func TestResumeSchedulerExpiredGuardWindowBackoffPersistenceAndBounce(t *testing.T) {
 	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	var clockMu sync.Mutex
+	clockNow := now
+	readNow := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clockNow
+	}
+	setNow := func(v time.Time) {
+		now = v
+		clockMu.Lock()
+		clockNow = v
+		clockMu.Unlock()
+	}
 	file := filepath.Join(t.TempDir(), "scheduled-resumes.json")
 	rs := &ResumeScheduler{
 		File: file,
-		Now:  func() time.Time { return now },
+		Now:  readNow,
 	}
 	defer rs.StopAll()
 
@@ -904,12 +917,12 @@ func TestResumeSchedulerExpiredGuardWindowBackoffPersistenceAndBounce(t *testing
 	}
 
 	// 4. Rapid bounce within 60s of auto-fire retains fired/autoRuns; >= 60s clears them.
-	now = now.Add(15 * time.Second)
+	setNow(now.Add(15 * time.Second))
 	rs.CancelBecauseWorking("hc:skew")
 	if dup := rs.ObserveUsageLimit("hc:skew", skew); dup != nil {
 		t.Fatalf("rapid bounce within 60s must retain fired dedup, got %+v", dup)
 	}
-	now = now.Add(60 * time.Second) // now 75s after fire
+	setNow(now.Add(60 * time.Second)) // now 75s after fire
 	rs.CancelBecauseWorking("hc:skew")
 	// Re-check with fresh future resetAt to confirm autoRuns/fired were cleared.
 	if srAfter := rs.ObserveUsageLimit("hc:skew", &UsageLimitInfo{Message: "New limit", ResetAt: now.Add(10 * time.Minute).UnixMilli()}); srAfter == nil {
@@ -951,7 +964,7 @@ func TestResumeSchedulerExpiredGuardWindowBackoffPersistenceAndBounce(t *testing
 	rs.Cancel("hc:dis")
 	rs.saveWg.Wait()
 
-	rs2 := &ResumeScheduler{File: file, Now: func() time.Time { return now }}
+	rs2 := &ResumeScheduler{File: file, Now: readNow}
 	defer rs2.StopAll()
 	rs2.Load()
 	if got := rs2.ObserveUsageLimit("hc:dis", disUL); got != nil {
@@ -962,7 +975,7 @@ func TestResumeSchedulerExpiredGuardWindowBackoffPersistenceAndBounce(t *testing
 	}
 
 	// Advancing clock by 36 days prunes persisted dismissed/fired/autoRuns on Load.
-	rs3 := &ResumeScheduler{File: file, Now: func() time.Time { return now.Add(36 * 24 * time.Hour) }}
+	rs3 := &ResumeScheduler{File: file, Now: func() time.Time { return readNow().Add(36 * 24 * time.Hour) }}
 	defer rs3.StopAll()
 	rs3.Load()
 	futureUL := &UsageLimitInfo{Message: "weekly limit #5", WindowKind: UsageLimitWindowWeekly}

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { getErrorMessage } from '@ai-sdk/provider';
 import { asSchema, safeValidateTypes } from '@ai-sdk/provider-utils';
 import { zodSchema } from 'ai';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { askUserQuestionTool } from './askUserQuestion';
 import { attemptCompletionTool } from './attemptCompletion';

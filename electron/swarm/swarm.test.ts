@@ -28,6 +28,8 @@ class FakeHerdr {
         return {
             online: () => true,
             ensureOnline: async () => true,
+            messages: async () => [],
+            sessionFile: async () => null,
             snapshot: () => ({ panes: this.panes }),
             join: () => () => {},
             start: async body => {

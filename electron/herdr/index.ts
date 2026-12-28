@@ -8,6 +8,7 @@
 
 import { appendAttachmentPaths, type SavedAttachment } from '../services/turnAttachments';
 import { execFile, execFileSync } from 'child_process';
+import { readHerdrLoginShellEnv } from './login-shell-env';
 import crypto from 'crypto';
 import express, { type Application, type Request, type Response } from 'express';
 import fs from 'fs';
@@ -374,25 +375,9 @@ let loginShellAsked = false;
 function readLoginShellEnv(): void {
     if (loginShellAsked || process.platform === 'win32') return;
     loginShellAsked = true;
-    const names = ['XDG_CONFIG_HOME', 'HERDR_SESSION', 'HERDR_SOCKET_PATH', 'HC_SOCKET', 'HC_SESSION', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR'];
-    const script = names.map(n => `printf '%s=%s\\n' ${n} "$${n}"`).join('; ');
-    // detached: no controlling terminal, so an interactive shell isn't stopped (SIGTTOU) when Alma was started in one.
-    execFile(
-        process.env.SHELL || '/bin/zsh',
-        ['-ilc', `echo __ALMA_ENV__; ${script}`],
-        { timeout: 15_000, killSignal: 'SIGKILL', detached: true },
-        (err, stdout) => {
-            if (err) return;
-            const env: NodeJS.ProcessEnv = {};
-            for (const line of stdout.split('__ALMA_ENV__').pop()!.split('\n')) {
-                const eq = line.indexOf('=');
-                const value = line.slice(eq + 1).trim();
-                // A relative path would resolve against Alma's directory, not the shell's.
-                if (eq > 0 && value && (/^(HERDR|HC)_SESSION=/.test(line) ? /^[\w.-]+$/.test(value) : path.isAbsolute(value))) env[line.slice(0, eq)] = value;
-            }
-            if (Object.keys(env).length) loginShellEnv = env;
-        }
-    );
+    void readHerdrLoginShellEnv(process.env.SHELL || '/bin/zsh').then(env => {
+        loginShellEnv = env;
+    });
 }
 
 const STREAM_POLL_MS = 350;
@@ -531,6 +516,7 @@ export interface HerdrAgentAlert {
 
 interface PaneSession {
     pane_id: string;
+    agent_status?: string | null;
     cwd?: string | null;
     foreground_cwd?: string | null;
     agent?: string | null;
@@ -5928,7 +5914,8 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             targetTabs = [b.tab.trim()];
         } else if (typeof b.pane === 'string' && b.pane.trim()) {
             const pane = b.pane.trim();
-            const snapPane = svc.hub.currentSnapshot()?.panes.find(x => x.pane_id === pane);
+            const snapshot = svc.hub.currentSnapshot() as { panes?: { pane_id: string; tab_id?: string }[] } | null;
+            const snapPane = snapshot?.panes?.find(x => x.pane_id === pane);
             if (!snapPane?.tab_id) return res.status(404).json({ error: { code: 'not_found', message: `no herdr pane ${pane}` } });
             targetTabs = [snapPane.tab_id];
         } else {

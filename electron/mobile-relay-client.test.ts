@@ -109,7 +109,7 @@ describe('MobileRelayClient replaced by another desktop', () => {
         expect(client.getStatus().state).toBe('connecting');
         const next = sockets[1];
         next.emit('open');
-        expect(JSON.parse(next.sent[0]).t).toBe('register');
+        expect(JSON.parse(String(next.sent[0])).t).toBe('register');
         next.emit('message', JSON.stringify({ t: 'registered' }));
         expect(client.getStatus().state).toBe('connected');
         expect(client.getStatus().lastError).toBeNull();
@@ -151,7 +151,7 @@ describe('MobileRelayClient replaced by another desktop', () => {
         expect(client.push(frame)).toBe(false);
         ws.emit('message', JSON.stringify({ t: 'registered' }));
         expect(client.push(frame)).toBe(true);
-        expect(JSON.parse(ws.sent[ws.sent.length - 1])).toEqual(frame);
+        expect(JSON.parse(String(ws.sent[ws.sent.length - 1]))).toEqual(frame);
         ws.emit('message', JSON.stringify({ t: 'pushed', id: 'p1', results: [{ token: 'a'.repeat(64), status: 200 }] }));
         expect(results).toEqual([{ t: 'pushed', id: 'p1', results: [{ token: 'a'.repeat(64), status: 200 }] }]);
         client.stop();

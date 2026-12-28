@@ -140,7 +140,7 @@ const waitForPageLoad = (wc: WebContents, maxWaitMs = 15_000): Promise<void> => 
 
             try {
                 const domSize = await withOperationTimeout(
-                    wc.executeJavaScript('document.body ? document.body.innerHTML.length : 0'),
+                    wc.executeJavaScript<number>('document.body ? document.body.innerHTML.length : 0'),
                     PAGE_JS_TIMEOUT_MS,
                     'Page probe'
                 );
@@ -192,17 +192,6 @@ const currentWorkspaceId = (): string | undefined => {
         const thread = databaseService.getThreadById(threadId);
         if (!thread) return undefined;
         return (thread.enableArtifacts && thread.artifactWorkspaceId ? thread.artifactWorkspaceId : thread.workspaceId) ?? undefined;
-    } catch {
-        return undefined;
-    }
-};
-
-/** The thread this tool runs for, so the PIP can name it and expand into it. */
-const currentThread = (): { id: string; title?: string } | undefined => {
-    try {
-        const threadId = toolHooksContext.getContext()?.threadId;
-        if (!threadId) return undefined;
-        return { id: threadId, title: databaseService.getThreadById(threadId)?.title ?? undefined };
     } catch {
         return undefined;
     }
@@ -360,7 +349,7 @@ class BrowserManager {
         if (usesNativeIabBrowser()) return nativeBrowser.click(selector);
         const wc = await this.getTarget();
         try {
-            const result = await wc.executeJavaScript(`
+            const result = await wc.executeJavaScript<{ success: boolean; error?: string }>(`
                 (function() {
                     const el = document.querySelector(${JSON.stringify(selector)});
                     if (!el) return { success: false, error: 'Element not found: ' + ${JSON.stringify(selector)} };
@@ -380,7 +369,7 @@ class BrowserManager {
         if (usesNativeIabBrowser()) return nativeBrowser.type(selector, text, pressEnter);
         const wc = await this.getTarget();
         try {
-            const result = await wc.executeJavaScript(`
+            const result = await wc.executeJavaScript<{ success: boolean; error?: string }>(`
                 (function() {
                     const el = document.querySelector(${JSON.stringify(selector)});
                     if (!el) return { success: false, error: 'Element not found: ' + ${JSON.stringify(selector)} };
@@ -477,7 +466,7 @@ class BrowserManager {
         // Inject Readability on a cloned document to preserve the live DOM
         await wc.executeJavaScript(getReadabilityBundle());
 
-        const article = await wc.executeJavaScript(`
+        const article = await wc.executeJavaScript<{ title?: string; content?: string } | null>(`
             (function() {
                 const Readability = window.Readability;
                 if (typeof Readability !== 'function') return null;
@@ -488,7 +477,7 @@ class BrowserManager {
             })()
         `);
 
-        const html = article?.content ?? (await wc.executeJavaScript(MAIN_CONTENT_HTML_SCRIPT));
+        const html = article?.content ?? (await wc.executeJavaScript<string>(MAIN_CONTENT_HTML_SCRIPT));
 
         const markdown = htmlToMarkdown(html);
         const truncated = markdown.length > MAX_MARKDOWN_CHARS;
@@ -538,7 +527,7 @@ class BrowserManager {
     async readDom(): Promise<{ url: string; title: string; elements: string }> {
         if (usesNativeIabBrowser()) return nativeBrowser.readDom(READ_DOM_SCRIPT);
         const wc = await this.getTarget();
-        const elements = await wc.executeJavaScript(READ_DOM_SCRIPT);
+        const elements = await wc.executeJavaScript<string>(READ_DOM_SCRIPT);
         const url = wc.getURL();
         const title = pageTitle(wc);
         return { url, title, elements };

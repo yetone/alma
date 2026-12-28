@@ -482,7 +482,7 @@ function isCommandOnPathUncached(binName: string): boolean {
  * with "Authentication required" until it is told to use its `cursor-agent
  * login` (Discord: AAA).
  */
-export function acpAuthMethodFor(acpCommand: string | undefined, configured: string | undefined): string | undefined {
+export function acpAuthMethodFor(acpCommand: string | null | undefined, configured: string | null | undefined): string | undefined {
     if (configured) return configured;
     if (acpCommand === 'cursor-agent' || acpCommand === 'agent') return 'cursor_login';
     return undefined;
@@ -494,7 +494,7 @@ export function acpAuthMethodFor(acpCommand: string | undefined, configured: str
  * `cmd login` (Discord: ndemonctur). undefined for an agent without one, or
  * no key.
  */
-export function acpAgentKeyEnv(acpCommand: string | undefined, apiKey: string | undefined): Record<string, string> | undefined {
+export function acpAgentKeyEnv(acpCommand: string | null | undefined, apiKey: string | null | undefined): Record<string, string> | undefined {
     const key = apiKey?.trim();
     if (!key) return undefined;
     if (acpCommand === 'commandcode') return { COMMAND_CODE_API_KEY: key };

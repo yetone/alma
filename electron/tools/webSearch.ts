@@ -836,7 +836,7 @@ const XIAOHONGSHU_SERP_EXTRACTOR_SOURCE = xiaohongshuSerpExtractor.toString().re
  * Extract search results using Electron's executeJavaScript
  */
 const extractSerpResults = async (wc: WebContents, extractorSource: string): Promise<BaseResult[]> => {
-    const rawResults = await wc.executeJavaScript(`
+    const rawResults = await wc.executeJavaScript<BaseResult[]>(`
         (function() {
             const factory = new Function('return (' + ${JSON.stringify(extractorSource)} + ');');
             const extractor = factory();
@@ -1293,7 +1293,7 @@ const visitAndExtract = async (result: BaseResult, query: string): Promise<Enric
         // Inject Readability and extract article
         await window.webContents.executeJavaScript(getReadabilityBundle());
 
-        const article = await window.webContents.executeJavaScript(`
+        const article = await window.webContents.executeJavaScript<{ title?: string; content?: string; textContent?: string } | null>(`
             (function() {
                 const Readability = window.Readability;
                 if (typeof Readability !== 'function') return null;
@@ -1308,7 +1308,7 @@ const visitAndExtract = async (result: BaseResult, query: string): Promise<Enric
             })()
         `);
 
-        const htmlContent = article?.content ?? (await window.webContents.executeJavaScript('document.body.innerHTML'));
+        const htmlContent = article?.content ?? (await window.webContents.executeJavaScript<string>('document.body.innerHTML'));
         return enrichFromMarkdown(result, query, htmlToMarkdown(htmlContent), article?.title);
     } catch (error) {
         return {
@@ -1325,7 +1325,7 @@ const visitAndExtract = async (result: BaseResult, query: string): Promise<Enric
  */
 const simulatePageScrolling = async (wc: WebContents): Promise<void> => {
     try {
-        const viewportHeight = await wc.executeJavaScript('window.innerHeight');
+        const viewportHeight = await wc.executeJavaScript<number>('window.innerHeight');
         const scrollIterations = 3;
         const scrollDistance = viewportHeight * 0.8;
 
@@ -1358,7 +1358,7 @@ const simulatePageScrolling = async (wc: WebContents): Promise<void> => {
  */
 const detectCaptcha = async (wc: WebContents): Promise<boolean> => {
     try {
-        return await wc.executeJavaScript(`
+        return await wc.executeJavaScript<boolean>(`
             (function() {
                 // Google reCAPTCHA indicators
                 if (document.querySelector('iframe[src*="recaptcha"]')) return true;
@@ -1473,7 +1473,7 @@ const waitForSelector = (
 
             try {
                 // Check if results are found
-                const found = await window.webContents.executeJavaScript(`!!document.querySelector('${selector}')`);
+                const found = await window.webContents.executeJavaScript<boolean>(`!!document.querySelector('${selector}')`);
                 if (found) {
                     clearInterval(checkInterval);
                     if (timeoutId) clearTimeout(timeoutId);
@@ -1527,7 +1527,7 @@ const waitForSelector = (
 const simulateGoogleSearch = async (window: BrowserWindow, query: string): Promise<boolean> => {
     try {
         // Wait for the search input to be ready
-        const inputReady = await window.webContents.executeJavaScript(`
+        const inputReady = await window.webContents.executeJavaScript<boolean>(`
             new Promise((resolve) => {
                 const checkInput = () => {
                     const input = document.querySelector('textarea[name="q"], input[name="q"]');
@@ -1549,7 +1549,7 @@ const simulateGoogleSearch = async (window: BrowserWindow, query: string): Promi
         }
 
         // Type the query into the search box and submit
-        const searchSuccess = await window.webContents.executeJavaScript(`
+        const searchSuccess = await window.webContents.executeJavaScript<boolean>(`
             new Promise((resolve) => {
                 const input = document.querySelector('textarea[name="q"], input[name="q"]');
                 if (!input) {
@@ -1693,7 +1693,7 @@ const collectSerpResults = async (
         await simulatePageScrolling(searchWindow.webContents);
 
         // Debug: log page title and URL
-        const pageTitle = await searchWindow.webContents.executeJavaScript('document.title');
+        const pageTitle = await searchWindow.webContents.executeJavaScript<string>('document.title');
         const pageUrl = searchWindow.webContents.getURL();
         console.log(`[WebSearch] Page loaded: "${pageTitle}" (${pageUrl})`);
 
@@ -1708,7 +1708,16 @@ const collectSerpResults = async (
             // Reported as "the selector must have changed" — the class was in
             // fact still there, so the guess cost a round trip. These counts
             // separate the two cases in one line of the user's log.
-            const diag = await searchWindow.webContents.executeJavaScript(`(() => {
+            const diag = await searchWindow.webContents.executeJavaScript<{
+                search: number;
+                rso: number;
+                mjjyud: number;
+                divg: number;
+                h3: number;
+                anchors: number;
+                chars: number;
+                preview: string;
+            }>(`(() => {
                 const q = sel => { try { return document.querySelectorAll(sel).length; } catch { return -1; } };
                 return {
                     search: q('#search'), rso: q('#rso'), mjjyud: q('#search .MjjYud'),
@@ -1872,7 +1881,7 @@ const performSearch = async (
     // For other search engines, extract full content
     // A Google /goto link that did not resolve is not visited: it would only spend
     // another redirect and read Google's "Verifying your request" page.
-    const enriched = await Promise.all(
+    const enriched: EnrichedResult[] = await Promise.all(
         filtered.map(candidate =>
             http && isGoogleGotoUrl(candidate.url) ? candidate : http ? visitAndExtractHttp(candidate, query, abortSignal) : visitAndExtract(candidate, query)
         )

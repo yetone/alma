@@ -179,7 +179,7 @@ const waitForPageLoad = async (wc: WebContents, maxWaitMs: number = 20000): Prom
 
             try {
                 // Check pending network requests and DOM size via JS
-                const pageState = await wc.executeJavaScript(`
+                const pageState = await wc.executeJavaScript<{ domSize: number; pendingResources: number }>(`
                     (function() {
                         const pending = window.performance.getEntriesByType('resource')
                             .filter(r => r.responseEnd === 0).length;
@@ -262,7 +262,7 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
         await waitForPageLoad(wc);
 
         // Debug: log page info
-        const pageInfo = await wc.executeJavaScript(`
+        const pageInfo = await wc.executeJavaScript<{ url: string; title: string; bodyLength: number; textLength: number }>(`
             (function() {
                 return {
                     url: window.location.href,
@@ -282,7 +282,7 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
         if (currentUrl.includes('xiaohongshu.com')) {
             console.log('[WebFetch] Detected Xiaohongshu, using site-specific extraction');
 
-            const xhsContent = await wc.executeJavaScript(`
+            const xhsContent = await wc.executeJavaScript<{ debug: Record<string, boolean | string | null>; content: string }>(`
                 (function() {
                     const noteContainer = document.querySelector('.note-content');
                     const detailTitle = document.querySelector('#detail-title');
@@ -328,7 +328,7 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
                 console.log('[WebFetch] Using Xiaohongshu extraction');
             } else {
                 // Fallback to body text for XHS
-                html = await wc.executeJavaScript('document.body ? document.body.innerText : ""');
+                html = await wc.executeJavaScript<string>('document.body ? document.body.innerText : ""');
                 console.log('[WebFetch] XHS fallback to body.innerText, length:', html.length);
             }
         } else {
@@ -347,7 +347,7 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
             // Inject Readability and extract article
             await wc.executeJavaScript(getReadabilityBundle());
 
-            const article = await wc.executeJavaScript(`
+            const article = await wc.executeJavaScript<{ title?: string; content?: string; textContent?: string; contentLength: number } | null>(`
                 (function() {
                     const Readability = window.Readability;
                     if (typeof Readability !== 'function') return null;
@@ -369,7 +369,7 @@ const fetchWithElectron = async (url: string): Promise<{ html: string; contentTy
                 html = article.content;
             } else {
                 // Fallback to body
-                html = await wc.executeJavaScript(`
+                html = await wc.executeJavaScript<string>(`
                     (function() {
                         const selectors = ['main', 'article', '[role="main"]', '.content', '#content', '.post', '.article'];
                         for (const sel of selectors) {

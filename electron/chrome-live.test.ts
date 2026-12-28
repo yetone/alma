@@ -22,7 +22,7 @@ function fakeRelay() {
     const relay = {
         connected: true,
         isConnected: () => relay.connected,
-        sendCDP: async (tab: number, method: string, params: Record<string, unknown> = {}) => {
+        sendCDP: async (tab: number, method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
             sent.push({ tab, method, params });
             if (method === 'Page.getNavigationHistory') return { currentIndex: 1, entries: [{ id: 41 }, { id: 42 }, { id: 43 }] };
             if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'S1' };

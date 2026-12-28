@@ -153,7 +153,7 @@ export const presentationRenderTool = tool({
     execute: async ({ presentation_id, output_dir, width, height }) => {
         const workspaceRoot = getWorkspaceRoot();
         const spec = await loadPresentationState(workspaceRoot, presentation_id);
-        const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined);
+        const rendererPath = await resolvePresentationRenderer(process.resourcesPath ?? '', process.defaultApp ? process.cwd() : undefined);
         const outputDir = output_dir
             ? resolveWorkspacePath(output_dir)
             : path.join(workspaceRoot, '.alma', 'presentations', presentation_id, `render-${spec.revision}`);
@@ -204,7 +204,7 @@ export const presentationReviewTool = tool({
         const visionModel = await getAIModelByProviderId(parsedModel.providerId, parsedModel.modelId);
         if (!visionModel) throw new Error(`Configured vision model is unavailable: ${configuredModel}`);
 
-        const rendererPath = await resolvePresentationRenderer(process.resourcesPath, process.defaultApp ? process.cwd() : undefined);
+        const rendererPath = await resolvePresentationRenderer(process.resourcesPath ?? '', process.defaultApp ? process.cwd() : undefined);
         const reviewDir = path.join(path.dirname(getPresentationStatePath(workspaceRoot, presentation_id)), `review-${spec.revision}`);
         const imageDir = path.join(reviewDir, 'slides');
         const images = await renderPresentationOffMainThread({

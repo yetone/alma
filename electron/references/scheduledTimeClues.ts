@@ -22,7 +22,7 @@ export interface ScheduledTimeClue {
 
 export interface ScheduledTimeClueThread {
     title: string;
-    isIncognito?: boolean;
+    isIncognito?: boolean | null;
 }
 
 const clockParts = (timeZone: string) =>

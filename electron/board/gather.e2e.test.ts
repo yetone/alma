@@ -41,6 +41,11 @@ describe('alma board gather', () => {
         started = [];
         let n = 0;
         const host: BoardHerdrHost = {
+            call: async () => {
+                throw new Error('Unexpected RPC in this board fixture');
+            },
+            messages: async () => [],
+            sessionFile: async () => null,
             online: () => true,
             ensureOnline: async () => true,
             snapshot: () => ({ panes, workspaces: [{ workspace_id: 'w1', label: 'alma' }, { workspace_id: 'w2', label: 'site' }] }),

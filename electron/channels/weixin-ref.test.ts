@@ -83,7 +83,7 @@ describe('WeixinBot quote replies', () => {
     });
 
     it('passes a quoted earlier message to the model when the quote has only svrid', async () => {
-        const onMessage = vi.fn(async () => ({ text: '' }));
+        const onMessage = vi.fn<ConstructorParameters<typeof WeixinBot>[0]>(async () => ({ text: '' }));
         const bot = new WeixinBot(onMessage);
         const b = bot as unknown as {
             credentials: unknown;

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { hashlineEditTool } from './edit';
 import { computeLineHash, formatLineTag } from './hashline';
@@ -168,7 +168,7 @@ async function build() {
             let output: unknown = null;
             let error: string | null = null;
             try {
-                output = await runWithWorkspaceAsync(root, () =>
+                output = await runWithWorkspaceAsync(root, async () =>
                     hashlineEditTool.execute!(JSON.parse(JSON.stringify(input)), { toolCallId: 'hl', messages: [] } as never)
                 );
             } catch (e) {

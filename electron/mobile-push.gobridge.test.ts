@@ -12,6 +12,7 @@ describe('MobilePushService with a transactional store', () => {
         const revoked = new Set<string>();
         let depth = 0;
         const writesOutside: string[] = [];
+        const transactionSpy = vi.fn<() => void>();
         const store = {
             listMobilePushDevices: () => [...rows.values()],
             upsertMobilePushDevice: (d: MobilePushDevice) => {
@@ -27,35 +28,36 @@ describe('MobilePushService with a transactional store', () => {
                 if (depth === 0) writesOutside.push(`revoke ${key}`);
                 revoked.add(key);
             },
-            mobilePushTransaction: vi.fn(<T>(fn: () => T): T => {
+            mobilePushTransaction: <T>(fn: () => T): T => {
+                transactionSpy();
                 depth++;
                 try {
                     return fn();
                 } finally {
                     depth--;
                 }
-            }),
+            },
         };
         const service = new MobilePushService(store, { send: () => true }, () => new Date('2026-09-21T10:00:00Z'));
-        return { rows, revoked, store, service, writesOutside };
+        return { rows, revoked, store, service, writesOutside, transactionSpy };
     }
 
     it('registers inside one transaction (supersede + upsert)', () => {
-        const { rows, store, service, writesOutside } = harness();
+        const { rows, transactionSpy, service, writesOutside } = harness();
         service.registerDevice({ token: TOKEN_A, deviceId: 'phone-0001' });
         service.registerDevice({ token: TOKEN_B, deviceId: 'phone-0001' });
         expect([...rows.keys()]).toEqual([TOKEN_B]);
-        expect(store.mobilePushTransaction).toHaveBeenCalledTimes(2);
+        expect(transactionSpy).toHaveBeenCalledTimes(2);
         expect(writesOutside).toEqual([]);
     });
 
     it('revokes inside one transaction and then refuses the phone', () => {
-        const { rows, revoked, store, service, writesOutside } = harness();
+        const { rows, revoked, transactionSpy, service, writesOutside } = harness();
         service.registerDevice({ token: TOKEN_A, deviceId: 'phone-0001' });
         const id = service.listPairedPhones()[0].id;
         expect(service.isRevoked('phone-0001')).toBe(false);
         expect(service.revokePairedPhone(id)).toEqual({ removed: true, revocable: true });
-        expect(store.mobilePushTransaction).toHaveBeenCalledTimes(2);
+        expect(transactionSpy).toHaveBeenCalledTimes(2);
         expect(writesOutside).toEqual([]);
         expect(rows.size).toBe(0);
         expect([...revoked]).toEqual(['device:phone-0001']);
@@ -65,8 +67,8 @@ describe('MobilePushService with a transactional store', () => {
     });
 
     it('rolls nothing into the cache when the transaction throws', () => {
-        const { store, service } = harness();
-        store.mobilePushTransaction.mockImplementationOnce(() => {
+        const { transactionSpy, service } = harness();
+        transactionSpy.mockImplementationOnce(() => {
             throw new Error('SQLITE_BUSY');
         });
         expect(() => service.registerDevice({ token: TOKEN_A })).toThrow('SQLITE_BUSY');

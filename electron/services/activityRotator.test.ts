@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import jpegJs from 'jpeg-js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 
 const { ActivityRotator, DEFAULT_ROTATOR_CONFIG, fitWithin, nativeImageRecompressor, sipsRecompressor } = await import('./activityRotator');
@@ -53,7 +53,7 @@ describe('ActivityRotator recompression', () => {
         expect(fitWithin(800, 600, 1280, 720)).toEqual({ width: 800, height: 600 });
     });
 
-    const encoders = [['nativeImage', nativeImageRecompressor] as const];
+    const encoders: Array<readonly [string, typeof nativeImageRecompressor]> = [['nativeImage', nativeImageRecompressor]];
     if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sips')) encoders.push(['sips', sipsRecompressor] as const);
 
     for (const [name, encoder] of encoders) {

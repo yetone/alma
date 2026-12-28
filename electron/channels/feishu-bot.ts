@@ -706,7 +706,7 @@ export class FeishuBot {
             const { networkFetch } = await import('../network');
             const audioBytes = await fs.promises.readFile(audioPath);
             const formData = new FormData();
-            formData.append('file', new Blob([audioBytes], { type: 'audio/ogg' }), 'voice.opus');
+            formData.append('file', new Blob([Uint8Array.from(audioBytes)], { type: 'audio/ogg' }), 'voice.opus');
             formData.append('model', 'whisper-1');
 
             const resp = await networkFetch('https://api.openai.com/v1/audio/transcriptions', {

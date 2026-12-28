@@ -15,6 +15,10 @@ import { nativeImage } from './native-image';
 import { createSafeStorage } from './safe-storage';
 import { hardExit } from './hard-exit';
 
+// Event emitters accept different argument tuples for different event names.
+// Keep that dynamic boundary separate from the values returned by the APIs.
+type ShimListener = (...args: any[]) => void;
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -74,6 +78,9 @@ export const app = {
     getLocale(): string {
         return Intl.DateTimeFormat().resolvedOptions().locale || 'en-US';
     },
+    async getFileIcon(_file: string, _options?: { size?: string }): Promise<Electron.NativeImage> {
+        return nativeImage.createEmpty();
+    },
     isPackaged: false,
     isReady(): boolean {
         return true;
@@ -128,6 +135,7 @@ class BrowserWindowShim {
         send(_channel: string, ..._args: unknown[]) {},
         on(_event: string, _handler: (...args: unknown[]) => void) { return this; },
         once(_event: string, _handler: (...args: unknown[]) => void) { return this; },
+        off(_event: string, _handler: ShimListener) { return this; },
         removeListener(_event: string, _handler: (...args: unknown[]) => void) { return this; },
         getTitle() { return ''; },
         getURL() { return ''; },
@@ -141,7 +149,14 @@ class BrowserWindowShim {
         sendInputEvent() {},
         isDestroyed() { return true; },
         isLoading() { return false; },
+        isLoadingMainFrame() { return false; },
         stop() {},
+        setUserAgent(_agent: string) {},
+        setAudioMuted(_muted: boolean) {},
+        setBackgroundThrottling(_enabled: boolean) {},
+        downloadURL(_url: string) {},
+        printToPDF: async () => { throw new Error('No web page can print in the headless server.'); },
+        insertCSS: async () => { throw new Error('No web page can load CSS in the headless server.'); },
         executeJavaScript(_code: string) {
             return Promise.reject(new Error('No web page can run in the headless server.'));
         },
@@ -204,25 +219,26 @@ export const BrowserWindow = BrowserWindowShim as unknown as typeof BrowserWindo
 // ipcMain
 // ---------------------------------------------------------------------------
 
-const ipcHandlers = new Map<string, Function>();
+type IpcHandler = (...args: any[]) => unknown;
+const ipcHandlers = new Map<string, IpcHandler>();
 
 export const ipcMain = {
-    handle(channel: string, handler: Function) {
+    handle(channel: string, handler: IpcHandler) {
         ipcHandlers.set(channel, handler);
     },
-    handleOnce(channel: string, handler: Function) {
+    handleOnce(channel: string, handler: IpcHandler) {
         ipcHandlers.set(channel, handler);
     },
     removeHandler(channel: string) {
         ipcHandlers.delete(channel);
     },
-    on(_channel: string, _handler: Function) {
+    on(_channel: string, _handler: ShimListener) {
         return ipcMain;
     },
-    once(_channel: string, _handler: Function) {
+    once(_channel: string, _handler: ShimListener) {
         return ipcMain;
     },
-    removeListener(_channel: string, _handler: Function) {
+    removeListener(_channel: string, _handler: ShimListener) {
         return ipcMain;
     },
     removeAllListeners(_channel?: string) {
@@ -262,6 +278,9 @@ export const keychainSafeStorage = createSafeStorage(process.env);
 // ---------------------------------------------------------------------------
 
 export const shell = {
+    readShortcutLink(_file: string): { target: string; icon: string } {
+        throw new Error('Shell shortcut links are unavailable in the headless server.');
+    },
     async openExternal(url: string): Promise<void> {
         console.log(`[headless] openExternal: ${url}`);
     },
@@ -296,6 +315,9 @@ export const shell = {
 
 export const net = {
     fetch: globalThis.fetch.bind(globalThis),
+    request(_options: unknown): import('node:http').ClientRequest {
+        throw new Error('Electron net.request is unavailable in the headless server; use networkFetch.');
+    },
     isOnline(): boolean {
         return true;
     },
@@ -306,9 +328,11 @@ export const net = {
 // ---------------------------------------------------------------------------
 
 const noopWebRequest = {
-    onBeforeSendHeaders(_filter: any, _handler?: any) {},
-    onHeadersReceived(_filter: any, _handler?: any) {},
-    onBeforeRequest(_filter: any, _handler?: any) {},
+    onBeforeSendHeaders(_filter: unknown, _handler?: ShimListener | null) {},
+    onHeadersReceived(_filter: unknown, _handler?: ShimListener | null) {},
+    onBeforeRequest(_filter: unknown, _handler?: ((details: { id: number; webContentsId?: number; url: string }, callback: (response: { cancel?: boolean; redirectURL?: string }) => void) => void) | null) {},
+    onCompleted(_filter: unknown, _handler?: ((details: { id: number; webContentsId?: number }) => void) | null) {},
+    onErrorOccurred(_filter: unknown, _handler?: ((details: { id: number; webContentsId?: number }) => void) | null) {},
 };
 
 export const session = {
@@ -317,10 +341,12 @@ export const session = {
         setProxy: async (_config: any) => {},
         resolveProxy: async (_url: string) => 'DIRECT',
         clearCache: async () => {},
-        clearStorageData: async () => {},
+        clearStorageData: async (_options?: unknown) => {},
+        on(_event: string, _handler: ShimListener) { return this; },
+        removeListener(_event: string, _handler: ShimListener) { return this; },
         cookies: {
             get: async () => [],
-            set: async () => {},
+            set: async (_details: { url: string; name: string; value: string; domain?: string; path?: string; secure?: boolean; httpOnly?: boolean; expirationDate?: number; sameSite?: string }) => {},
             remove: async () => {},
         },
     },
@@ -334,6 +360,7 @@ export const session = {
 // ---------------------------------------------------------------------------
 
 export const clipboard = {
+    has(_format: string): boolean { return false; },
     readText(): string { return ''; },
     writeText(_text: string): void {},
     readHTML(): string { return ''; },
@@ -348,13 +375,13 @@ export const clipboard = {
 // ---------------------------------------------------------------------------
 
 export const dialog = {
-    async showOpenDialog(_opts?: any): Promise<{ canceled: boolean; filePaths: string[] }> {
+    async showOpenDialog(_windowOrOptions?: unknown, _options?: unknown): Promise<{ canceled: boolean; filePaths: string[] }> {
         return { canceled: true, filePaths: [] };
     },
-    async showSaveDialog(_opts?: any): Promise<{ canceled: boolean; filePath?: string }> {
+    async showSaveDialog(_windowOrOptions?: unknown, _options?: unknown): Promise<{ canceled: boolean; filePath?: string }> {
         return { canceled: true };
     },
-    async showMessageBox(_opts?: any): Promise<{ response: number }> {
+    async showMessageBox(_windowOrOptions?: unknown, _options?: unknown): Promise<{ response: number }> {
         return { response: 0 };
     },
     showErrorBox(title: string, content: string): void {
@@ -466,13 +493,42 @@ function shimDisplays(v: unknown): Array<ShimDisplay & { primary: boolean }> | n
 const strip = ({ primary: _primary, ...d }: ShimDisplay & { primary: boolean }): ShimDisplay => d;
 
 export const screen = {
-    getPrimaryDisplay(): any {
+    getPrimaryDisplay(): ShimDisplay {
         if (nativeDisplays) return strip(nativeDisplays.find(d => d.primary) ?? nativeDisplays[0]);
-        return { workAreaSize: { width: 1920, height: 1080 }, scaleFactor: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
+        const bounds = { x: 0, y: 0, width: 1920, height: 1080 };
+        return { id: 0, label: '', bounds, workArea: { ...bounds }, size: { width: 1920, height: 1080 }, workAreaSize: { width: 1920, height: 1080 }, scaleFactor: 1, rotation: 0, internal: false };
     },
-    getAllDisplays(): any[] {
+    getAllDisplays(): ShimDisplay[] {
         if (nativeDisplays) return nativeDisplays.map(strip);
         return [screen.getPrimaryDisplay()];
+    },
+    getCursorScreenPoint(): { x: number; y: number } {
+        throw new Error('Cursor position is unavailable in the headless server; use the native computer-use host.');
+    },
+    getDisplayNearestPoint(point: { x: number; y: number }): ShimDisplay {
+        let nearest = screen.getPrimaryDisplay();
+        let distance = Infinity;
+        for (const display of screen.getAllDisplays()) {
+            const b = display.bounds;
+            const dx = Math.max(b.x - point.x, 0, point.x - b.x - b.width);
+            const dy = Math.max(b.y - point.y, 0, point.y - b.y - b.height);
+            if (dx * dx + dy * dy < distance) {
+                distance = dx * dx + dy * dy;
+                nearest = display;
+            }
+        }
+        return nearest;
+    },
+    getDisplayMatching(rect: ShimRect): ShimDisplay {
+        let match = screen.getDisplayNearestPoint({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
+        let overlap = 0;
+        for (const display of screen.getAllDisplays()) {
+            const b = display.bounds;
+            const area = Math.max(0, Math.min(rect.x + rect.width, b.x + b.width) - Math.max(rect.x, b.x)) *
+                Math.max(0, Math.min(rect.y + rect.height, b.y + b.height) - Math.max(rect.y, b.y));
+            if (area > overlap) { overlap = area; match = display; }
+        }
+        return match;
     },
 };
 
@@ -646,7 +702,7 @@ export class Notification {
     constructor(_options?: unknown) {}
     show(): void {}
     close(): void {}
-    on(): this {
+    on(_event: string, _listener: ShimListener): this {
         return this;
     }
 }
@@ -657,18 +713,19 @@ export type Debugger = {
     detach(): void;
     isAttached(): boolean;
     sendCommand(method: string, commandParams?: Record<string, unknown>): Promise<unknown>;
-    on(event: string, listener: (...args: unknown[]) => void): Debugger;
-    off?(event: string, listener: (...args: unknown[]) => void): Debugger;
-    removeListener(event: string, listener: (...args: unknown[]) => void): Debugger;
+    on(event: string, listener: ShimListener): Debugger;
+    off?(event: string, listener: ShimListener): Debugger;
+    removeListener(event: string, listener: ShimListener): Debugger;
 };
-export type Session = typeof session.defaultSession & Record<string, unknown>;
+export type Session = typeof session.defaultSession;
 export type WebContents = {
     id: number;
     debugger: Debugger;
     session: Session;
+    hostWebContents?: WebContents;
     isDestroyed(): boolean;
     send(channel: string, ...args: unknown[]): void;
-    executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
+    executeJavaScript<T = unknown>(code: string, userGesture?: boolean): Promise<T>;
     getURL(): string;
     getTitle(): string;
     loadURL(url: string, options?: unknown): Promise<void>;
@@ -677,10 +734,19 @@ export type WebContents = {
     goForward(): void;
     canGoBack(): boolean;
     canGoForward(): boolean;
-    capturePage(rect?: unknown): Promise<unknown>;
+    capturePage(rect?: unknown): Promise<Electron.NativeImage>;
+    stop(): void;
+    isLoading(): boolean;
+    isLoadingMainFrame(): boolean;
+    setUserAgent(agent: string): void;
+    setAudioMuted(muted: boolean): void;
+    setBackgroundThrottling(enabled: boolean): void;
+    downloadURL(url: string): void;
+    printToPDF(options?: unknown): Promise<Buffer>;
+    insertCSS(css: string, options?: { cssOrigin?: 'user' | 'author' }): Promise<string>;
     sendInputEvent(event: unknown): void;
-    on(event: string, listener: (...args: unknown[]) => void): WebContents;
-    once(event: string, listener: (...args: unknown[]) => void): WebContents;
-    removeListener(event: string, listener: (...args: unknown[]) => void): WebContents;
-    [key: string]: unknown;
+    on(event: string, listener: ShimListener): WebContents;
+    once(event: string, listener: ShimListener): WebContents;
+    off(event: string, listener: ShimListener): WebContents;
+    removeListener(event: string, listener: ShimListener): WebContents;
 };

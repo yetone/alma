@@ -18,9 +18,11 @@ type Out = { status: string; output: string | null };
 const tick = () => new Promise(r => setTimeout(r, 0));
 
 function exec(input: { task_id: string; block?: boolean; timeout?: number }, threadId = 'th1', sessionId?: string): Promise<Out> {
-    return toolHooksContext.runWithContext({ threadId, messageId: 'm1', sessionId }, () =>
-        (taskOutputTool.execute as (i: unknown, o: unknown) => Promise<Out>)({ block: true, timeout: 600000, ...input }, { toolCallId: 'c1', messages: [] })
-    );
+    return toolHooksContext.runWithContext({ threadId, messageId: 'm1', sessionId }, async () => {
+        const out = await taskOutputTool.execute!({ block: true, timeout: 600000, ...input }, { toolCallId: 'c1', messages: [], context: {} });
+        if (Symbol.asyncIterator in out) throw new Error('TaskOutput unexpectedly streamed its result');
+        return out;
+    });
 }
 
 function backgroundTask() {

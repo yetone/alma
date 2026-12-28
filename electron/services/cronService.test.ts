@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { UIMessage } from 'ai';
 
 const mocks = vi.hoisted(() => ({
     files: new Map<string, string>(),
@@ -11,7 +12,7 @@ const mocks = vi.hoisted(() => ({
     createThread: vi.fn((..._args: unknown[]) => ({ id: '' })),
     goneThreads: new Set<string>(),
     settings: '{"chat":{"defaultModel":"test:model"}}',
-    getMessage: vi.fn((id: string) => ({
+    getMessage: vi.fn((id: string): { threadId: string; message: Pick<UIMessage, 'role' | 'parts'> } => ({
         threadId: id.replace(/^reply:/, ''),
         message: { role: 'assistant', parts: [{ type: 'text', text: 'Reminder delivered' }] },
     })),
@@ -404,7 +405,15 @@ describe('one-shot cron lifecycle', () => {
             threadId: info.threadId,
             message: {
                 role: 'assistant',
-                parts: [{ type: 'tool-AttemptCompletion', state: 'output-available', input: { result: 'Stand up' }, output: { result: 'Stand up' } }],
+                parts: [
+                    {
+                        toolCallId: 'completion',
+                        type: 'tool-AttemptCompletion',
+                        state: 'output-available',
+                        input: { result: 'Stand up' },
+                        output: { result: 'Stand up' },
+                    },
+                ],
             },
         });
         complete(job.id);
@@ -632,7 +641,7 @@ describe('one-shot cron lifecycle', () => {
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);
         const info = service['activeIsolatedGenerations'].get(job.id)!;
-        const tool = { type: 'tool-Bash', state: 'output-available', input: {}, output: 'tabs' };
+        const tool = { toolCallId: 'bash', type: 'tool-Bash', state: 'output-available', input: {}, output: 'tabs' } as const;
         mocks.getMessage.mockReturnValueOnce({
             threadId: info.threadId,
             message: { role: 'assistant', parts: [{ type: 'text', text: "I'll check the Slack tabs first." }, tool, { type: 'text', text: '(no output)' }] },
@@ -648,7 +657,7 @@ describe('one-shot cron lifecycle', () => {
         const job = add();
         await vi.advanceTimersByTimeAsync(180_000);
         const info = service['activeIsolatedGenerations'].get(job.id)!;
-        const tool = { type: 'tool-Bash', state: 'output-available', input: {}, output: 'tabs' };
+        const tool = { toolCallId: 'bash', type: 'tool-Bash', state: 'output-available', input: {}, output: 'tabs' } as const;
         mocks.getMessage.mockReturnValueOnce({
             threadId: info.threadId,
             message: { role: 'assistant', parts: [{ type: 'text', text: '我来看一下 Slack' }, tool, { type: 'text', text: 'Josh 在等你回那份 infra 计划。' }] },

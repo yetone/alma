@@ -137,7 +137,12 @@ describe('go-subagent-bridge', () => {
     });
 
     it('reports a tool error as a string and an unknown tool as no-such-tool', async () => {
-        const bad = tool({ inputSchema: jsonSchema({ type: 'object' }), execute: async () => Promise.reject(new Error('boom')) });
+        const bad = tool({
+            inputSchema: jsonSchema({ type: 'object' }),
+            execute: async (): Promise<string> => {
+                throw new Error('boom');
+            },
+        });
         expect(await answerGoSubagentCall('tool', { toolName: 'bad', input: {} }, { tools: { bad } })).toEqual({ error: 'boom', errorString: expect.stringContaining('boom'), errorKind: 'execution' });
         expect(await answerGoSubagentCall('tool', { toolName: 'x' }, { tools: {} })).toMatchObject({ errorKind: 'no-such-tool' });
         const v = (await answerGoSubagentCall(

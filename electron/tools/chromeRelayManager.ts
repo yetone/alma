@@ -1835,14 +1835,14 @@ export class ChromeRelayManager {
 
     private getBundledExtensionPath(): string {
         if (app.isPackaged) {
-            return path.join(process.resourcesPath, 'chrome-extension');
+            return path.join(process.resourcesPath ?? '', 'chrome-extension');
         }
         // In dev mode, __dirname is out/main/ (compiled output), but source files
         // are at electron/chrome-extension/ relative to the project root.
         // alma-server isn't "packaged" but lays its resources out the same
         // way (Discord: yuancjun).
         const candidates = [
-            ...(process.resourcesPath ? [path.join(process.resourcesPath, 'chrome-extension')] : []),
+            ...(process.resourcesPath ? [path.join(process.resourcesPath ?? '', 'chrome-extension')] : []),
             path.join(app.getAppPath(), 'electron', 'chrome-extension'),
             path.join(app.getAppPath(), '..', 'electron', 'chrome-extension'),
         ];
