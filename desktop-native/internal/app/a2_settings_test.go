@@ -72,10 +72,28 @@ func TestA2SearchKeywordAliases(t *testing.T) {
 func TestA2TrueDefaults(t *testing.T) {
 	s := &settingsWindow{}
 	s.begin(map[string]any{"general": map[string]any{}})
-	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled", "security.autoApproveToolRequests"} {
+	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled"} {
 		if v := s.get(k); v != true {
 			t.Errorf("%s = %v, want true", k, v)
 		}
+	}
+}
+
+// security.autoApproveToolRequests is off unless stored as true, as the
+// server reads it (electron/tool-approval.ts, toolapproval.go): a fresh
+// profile must not show the switch on while tools still ask (#301).
+func TestA2AutoApproveDefaultsOff(t *testing.T) {
+	if v, ok := settingsDefaults["security.autoApproveToolRequests"]; !ok || v != false {
+		t.Fatalf("settingsDefaults[security.autoApproveToolRequests] = %v (ok=%v), want false", v, ok)
+	}
+	s := &settingsWindow{}
+	s.begin(map[string]any{})
+	if s.on("security.autoApproveToolRequests") {
+		t.Fatal("auto-approve reads on with no security field")
+	}
+	s.begin(map[string]any{"security": map[string]any{"autoApproveToolRequests": true}})
+	if !s.on("security.autoApproveToolRequests") {
+		t.Fatal("auto-approve reads off when stored true")
 	}
 }
 

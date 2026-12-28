@@ -115,6 +115,43 @@ func TestSettingsGeneralAdvancedFold(t *testing.T) {
 	}
 }
 
+// A fresh profile has no security field: the auto-approve switch shows
+// off, as the server treats it, and the high-risk-only switch is shown
+// (#301).
+func TestSettingsGeneralAutoApproveDefaultsOff(t *testing.T) {
+	sAdvOpen = map[string]bool{}
+	t.Cleanup(func() { sAdvOpen = map[string]bool{} })
+	sh := newSettingsHarness(t, "general", 2400)
+	sh.frames(20)
+	if sh.a.sw.on("security.autoApproveToolRequests") {
+		t.Fatal("auto-approve reads on with no security field")
+	}
+	if !sh.tt.HasText("Auto-approve all tool requests") {
+		t.Fatalf("no auto-approve row: %q", sh.tt.Texts())
+	}
+	if !sh.tt.HasText("Ask only for high-risk commands") {
+		t.Fatalf("high-risk-only row hidden while auto-approve is off: %q", sh.tt.Texts())
+	}
+	sh.clickSwitch(t, "Auto-approve all tool requests")
+	sh.waitPut(t, 1)
+	sh.frames(5)
+	sh.mu.Lock()
+	sec, _ := sh.puts[0]["security"].(map[string]any)
+	sh.mu.Unlock()
+	if sec["autoApproveToolRequests"] != true {
+		t.Fatalf("saved security = %v, want autoApproveToolRequests true", sec)
+	}
+	if sh.tt.HasText("Ask only for high-risk commands") {
+		t.Fatal("high-risk-only row stayed while auto-approve is on")
+	}
+	sh.clickSwitch(t, "Auto-approve all tool requests")
+	sh.waitPut(t, 2)
+	sh.frames(5)
+	if !sh.tt.HasText("Ask only for high-risk commands") {
+		t.Fatal("high-risk-only row did not come back after auto-approve went off")
+	}
+}
+
 // Opening the Activity Recorder page fills in its defaults without
 // saving them; only an edit saves.
 func TestSettingsActivityOpenNoSave(t *testing.T) {

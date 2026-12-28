@@ -337,10 +337,15 @@ func init() {
 // applyDefaultsAndNormalize's true defaults the General page reads with
 // `!== false` (or merges in): a profile that never stored them shows on.
 func init() {
-	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled", "security.autoApproveToolRequests"} {
+	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled"} {
 		if _, ok := settingsDefaults[k]; !ok {
 			settingsDefaults[k] = true
 		}
+	}
+	// The server reads security.autoApproveToolRequests === true (missing is
+	// off), so the switch must show off until the user turns it on (#301).
+	if _, ok := settingsDefaults["security.autoApproveToolRequests"]; !ok {
+		settingsDefaults["security.autoApproveToolRequests"] = false
 	}
 }
 
