@@ -121,7 +121,7 @@ func (a *App) d6OpenRunText(threadID, key string) {
 				a.navigate(threadID)
 				return
 			}
-			a.msgOpenFull("run-"+key, text)
+			a.msgOpenFull("run-"+key, text, a.chatDollarMath() || modelUsesSingleDollarMath(a.pickModel()))
 		})
 	}()
 }

@@ -50,7 +50,7 @@ func msgCapText(s string) (string, bool) {
 
 // msgHugeNote is the line under a cut text: how much of it shows, and
 // Open full text, which shows all of it in a dialog.
-func (a *App) msgHugeNote(c *ui.Context, p *theme.Palette, fg ui.Color, key, shown, full string) {
+func (a *App) msgHugeNote(c *ui.Context, p *theme.Palette, fg ui.Color, key, shown, full string, dollar bool) {
 	ui.Row(c.Key("huge:"+key)).Margin(6.5, 0, 0, 0).Gap(9.75).AlignItems(ui.Center).Wrap().Children(func() {
 		ui.Text(c, i18n.T("chat.longMessage", "This message is long; showing the first {{shown}} of {{total}}.",
 			"shown", w1FormatBytes(int64(len(shown))), "total", w1FormatBytes(int64(len(full))))).
@@ -63,7 +63,7 @@ func (a *App) msgHugeNote(c *ui.Context, p *theme.Palette, fg ui.Color, key, sho
 			b.TextColor(p.Primary.Alpha(.8))
 		}
 		if b.Clicked() {
-			a.msgOpenFull(key, full)
+			a.msgOpenFull(key, full, dollar)
 		}
 	})
 }
@@ -78,13 +78,15 @@ type msgFullUI struct {
 	blocks []string
 	list   ui.ListState
 	copied time.Time
+	dollar bool
 }
 
-func (a *App) msgOpenFull(key, text string) {
+func (a *App) msgOpenFull(key, text string, dollar bool) {
 	f := &a.msgState().full
 	if f.key != key || f.text != text {
 		f.key, f.text, f.blocks, f.list = key, text, msgFullBlocks(text, msgFullBlock), ui.ListState{}
 	}
+	f.dollar = dollar
 	f.open = true
 }
 
@@ -183,8 +185,12 @@ func msgFenceMark(t string) string {
 // actions on top (Copy, Open in default app), the text below as the chat
 // shows prose.
 func (a *App) msgFullDialog(c *ui.Context, p *theme.Palette) {
-	s := a.msgState()
-	f := &s.full
+	s := a.msgMarkdown(p)
+	f := &a.msgState().full
+	prose := &s.prose
+	if f.dollar || a.chatDollarMath() {
+		prose = &s.proseDollar
+	}
 	_, wh := c.Size()
 	msgDialog(c, p, "msg-full-dlg", &f.pres, f.open, func() { f.open = false }, msgFullDlgW, func() {
 		ui.Row(c).Padding(13, 13, 9.75, 22.75).Gap(4.875).AlignItems(ui.Center).Children(func() {
@@ -247,7 +253,7 @@ func (a *App) msgFullDialog(c *ui.Context, p *theme.Palette) {
 		blocks := f.blocks
 		ui.List(c.Key("msg-full-list"), &f.list, len(blocks), func(i int) {
 			ui.Column(c.Key(i)).Padding(0, 22.75).Children(func() {
-				markdown.View(c, blocks[i], &s.prose)
+				markdown.View(c, blocks[i], prose)
 			})
 		}).Height(wh*0.78).FillWidth().Padding(0, 0, 13, 0)
 	})

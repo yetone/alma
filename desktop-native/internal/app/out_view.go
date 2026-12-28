@@ -17,7 +17,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -132,7 +131,8 @@ func (a *App) outFullText(abs string) (text string, done, ok bool) {
 // what needs the dock's workspace (its links and pictures).
 func (a *App) outMdOptions(p *theme.Palette, st *outPanelSt) *markdown.Options {
 	codeFont := a.uiCodeFont()
-	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background && st.md.Theme != nil && st.md.Theme.CodeFont == codeFont {
+	ext := a.chatMarkdownExtensions()
+	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background && st.md.Theme != nil && st.md.Theme.CodeFont == codeFont && st.md.Extensions == ext {
 		return &st.md
 	}
 	st.mdSet, st.mdDark, st.mdBg = true, p.Dark, p.Background
@@ -157,7 +157,7 @@ func (a *App) outMdOptions(p *theme.Palette, st *outPanelSt) *markdown.Options {
 	fg, muted := p.Foreground, p.MutedForeground
 	st.md = markdown.Options{
 		Theme:      th,
-		Extensions: parser.Default | parser.ExtDollarMath,
+		Extensions: ext,
 		Math:       func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, muted, codeFont) },
 		InlineMath: msgInlineMath(fg),
 	}

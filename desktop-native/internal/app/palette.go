@@ -316,7 +316,6 @@ var paletteDefaults = map[string]any{
 	"chat.streamResponse":         true,
 	"chat.showTokenUsage":         true,
 	"chat.enableMarkdown":         true,
-	"chat.singleDollarTextMath":   true,
 	"chat.infographicEnabled":     true,
 	"chat.showNewChatSuggestions": true,
 	"chat.soundEffects.enabled":   false,

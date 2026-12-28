@@ -75,7 +75,7 @@ func (a *App) msgToolCardExt(c *ui.Context, p *theme.Palette, m *api.Message, pt
 		a.tkTaskOutputBlock(c, p, m, pt) // TaskOutputToolBlock (tk_task.go)
 		return true
 	case msgIsCompletion(name):
-		a.msgCompletionBlock(c, p, pt)
+		a.msgCompletionBlock(c, p, m, pt)
 		return true
 	}
 	return false
@@ -83,7 +83,7 @@ func (a *App) msgToolCardExt(c *ui.Context, p *theme.Palette, m *api.Message, pt
 
 // msgCompletionBlock is AttemptCompletionBlock: the answer as the reply's
 // own Markdown, streaming while the call's input still streams.
-func (a *App) msgCompletionBlock(c *ui.Context, p *theme.Palette, pt *api.Part) {
+func (a *App) msgCompletionBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part) {
 	in := msgInput(pt)
 	res, _ := in["result"].(string)
 	if res == "" {
@@ -94,12 +94,12 @@ func (a *App) msgCompletionBlock(c *ui.Context, p *theme.Palette, pt *api.Part) 
 	if res == "" {
 		return
 	}
-	s := a.msgMarkdown(p)
+	prose := a.msgProseOpts(p, m)
 	ui.Column(c).Padding(6.5, 0).Children(func() {
 		if pt.State == "input-streaming" {
-			markdown.Stream(c, res, &s.prose)
+			markdown.Stream(c, res, prose)
 		} else {
-			markdown.View(c, res, &s.prose)
+			markdown.View(c, res, prose)
 		}
 	})
 }

@@ -26,7 +26,7 @@ func init() {
 		"chat.streamResponse":                 true,
 		"chat.showTokenUsage":                 true,
 		"chat.enableMarkdown":                 true,
-		"chat.singleDollarTextMath":           true,
+		"chat.singleDollarTextMath":           false,
 		"chat.infographicEnabled":             true,
 		"chat.companionEnabled":               true,
 		"chat.autoCollapseReasoning":          false,

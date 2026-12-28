@@ -1091,6 +1091,7 @@ func msgPhaseDone(m *api.Message, ph *msgPhase) bool {
 // it shake (Discord: tangcuyu).
 func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segKey string, st *msgSegState, ph *msgPhase, phaseIdx int, live bool) {
 	s := a.msgMarkdown(p)
+	think := a.msgThinkOpts(p, m)
 	if ph.kind == "thinking" {
 		k := ph.keysFor(segKey, phaseIdx)
 		body := ui.Column(c.Key(k.wrap))
@@ -1110,9 +1111,9 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 			}
 			src := a.mzThinkText(m, phaseIdx, strings.Join(parts, "\n\n")) // mz_src.go
 			if live && !done {
-				markdown.Stream(c, src, &s.think)
+				markdown.Stream(c, src, think)
 			} else {
-				markdown.View(c, src, &s.think)
+				markdown.View(c, src, think)
 			}
 		})
 		return

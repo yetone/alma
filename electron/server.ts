@@ -31591,6 +31591,11 @@ ${memoryList}`;
         if (turnEndReason !== undefined) {
             postGenMetadata.turnEndReason = turnEndReason;
         }
+        // The model that wrote the reply, so the desktop can render $...$
+        // for Gemini and Antigravity without turning it on for every model.
+        if (providerId && modelId) {
+            postGenMetadata.model = `${providerId}:${modelId}`;
+        }
         // Backstop finalize: if no terminal stream hook fired (e.g. abnormal
         // completion), stamp the op now. Idempotent — a prior onFinish/onAbort wins.
         if (traceByGo) {

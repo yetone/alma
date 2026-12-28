@@ -90,6 +90,22 @@ func (t *turn) backupModel() string {
 	return t.p.Retry.Model
 }
 
+// replyModel is the model that wrote this attempt: the backup when one
+// stood in, else the turn's own provider:model.
+func (t *turn) replyModel() string {
+	if m := t.backupModel(); m != "" {
+		return m
+	}
+	if t.p == nil {
+		return ""
+	}
+	m := modelString(t.p)
+	if m == "" || m == ":" {
+		return ""
+	}
+	return m
+}
+
 // fallbackTried are the generation's models so far, this turn's last.
 func (t *turn) fallbackTried() []string {
 	t.mu.Lock()
