@@ -119,10 +119,21 @@ func main() {
 		if exe, err := os.Executable(); err == nil {
 			go sidecar.Wb1PruneWeb(exe)
 		}
-		a.BackendDeadline() // bk_wait.go: no endless spinner
 		go func() {
-			env := sync.OnceValue(app.SafeStorageEnv) // ss_server_key.go: the secrets table's keychain key
-			go env()                                  // asked now, waited for only when the server starts
+			env := sync.OnceValue(app.SafeStorageEnv)
+			if app.RequireLocalKeychain() {
+				// A manual approval is not a backend timeout. Never start
+				// the shared profile without its credential-store key.
+				if err := app.CheckLocalKeychain(env()); err != nil {
+					win.Update(func() { a.SetBackendError(err) })
+					a.Gd1ShowLocal()
+					return
+				}
+				log.Print("[safeStorage] local Keychain ready")
+			} else {
+				go env()
+			}
+			a.BackendDeadline()
 			s, err := sidecar.StartWith(context.Background(), sidecar.Options{
 				Attach:          true,
 				Output:          app.Fa6LogOutput(),

@@ -247,6 +247,7 @@
         "windowTitleNeedsInput": "入力待ち",
         "settled": "完了にしました",
         "unsettled": "{{status}} に戻しました",
+        "localKeychainRequired": "Alma にログインキーチェーンへのアクセスを許可してから、再試行してください。",
         "serverDidNotStart": "Alma サーバーを起動できませんでした",
         "serverStarting": "Alma サーバーを起動中…",
         "serverNotAnswering": "Alma サーバーが応答しません",

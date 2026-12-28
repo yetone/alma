@@ -247,6 +247,7 @@
         "windowTitleNeedsInput": "입력 필요",
         "settled": "완료로 표시했어요",
         "unsettled": "{{status}} 상태로 되돌렸어요",
+        "localKeychainRequired": "Alma가 로그인 키체인에 접근할 수 있도록 허용한 다음 다시 시도해 주세요.",
         "serverDidNotStart": "Alma 서버가 시작되지 않았어요",
         "serverStarting": "Alma 서버를 시작하는 중…",
         "serverNotAnswering": "Alma 서버가 응답하지 않아요",

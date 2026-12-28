@@ -170,3 +170,15 @@ func TestX3ElectronSealedSecretRows(t *testing.T) {
 		t.Fatal("an Electron-sealed row")
 	}
 }
+
+func TestLocalKeychainGuard(t *testing.T) {
+	key := make([]byte, 32)
+	for _, env := range [][]string{nil, ssEnv(nil, key), {ssServerKeyEnv + "=x"}} {
+		if CheckLocalKeychain(env) == nil {
+			t.Fatal("accepted missing or invalid key")
+		}
+	}
+	if err := CheckLocalKeychain(ssEnv(key, nil)); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -245,6 +245,7 @@
         "windowTitleNeedsInput": "等待你回覆",
         "settled": "已標記為完成",
         "unsettled": "已移回{{status}}",
+        "localKeychainRequired": "請允許 Alma 存取登入鑰匙圈，然後重試。",
         "serverDidNotStart": "Alma 服務沒能啟動",
         "serverStarting": "正在啟動 Alma 服務…",
         "serverNotAnswering": "Alma 服務沒有回應",

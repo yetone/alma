@@ -17,6 +17,7 @@ vi.mock('../database-sqlite', () => ({
     databaseService: {
         getSqlite: mocks.sqlite,
         getThreadById: mocks.thread,
+        getMessagesByThreadId: vi.fn(() => []),
         getChannelMappingsByThreadId: mocks.mappings,
         createThread: mocks.create,
         setActiveChannelMapping: mocks.remap,
@@ -91,7 +92,10 @@ describe('Telegram bridge event ownership and recovery', () => {
         });
         expect(generation.accumulatedText).toBe('Short answer from the mock.');
         // The first tool call sends the text so far, whole.
-        bridge['handleWsMessage']({ type: 'message_delta', data: { threadId: 'owned', messageId: 'a1', deltas: [{ type: 'part_add', part: { type: 'tool-Bash' } }] } });
+        bridge['handleWsMessage']({
+            type: 'message_delta',
+            data: { threadId: 'owned', messageId: 'a1', deltas: [{ type: 'part_add', part: { type: 'tool-Bash' } }] },
+        });
         expect(bot.sendMessage).toHaveBeenCalledWith(-100123, 'Short answer from the mock.', undefined, undefined, undefined);
     });
     it('sends nothing for NO_REPLY', async () => {

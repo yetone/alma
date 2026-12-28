@@ -247,6 +247,7 @@
         "windowTitleNeedsInput": "Needs input",
         "settled": "Marked as Done",
         "unsettled": "Moved back to {{status}}",
+        "localKeychainRequired": "Allow Alma to access the login Keychain, then retry.",
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
         "serverNotAnswering": "The Alma server isn't answering",

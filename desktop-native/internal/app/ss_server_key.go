@@ -5,10 +5,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"log"
+	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // The server's secrets table (electron/services/secretsService.ts) is
@@ -82,7 +85,7 @@ func ssEnv(key, electronKey []byte, cbcKey ...[]byte) []string {
 
 // SafeStorageEnv is what main.go adds to the server's environment: the
 // server's key, and on Windows Electron Alma's safeStorage key, so secrets
-// Electron sealed still open. Never blocks longer than ssKeyWait.
+// Electron sealed still open. Local builds may need interactive Keychain approval.
 func SafeStorageEnv() []string {
 	type result struct {
 		key []byte
@@ -98,17 +101,29 @@ func SafeStorageEnv() []string {
 		k, err := ssServerKey(ksSecrets())
 		ch <- result{k, err}
 	}()
-	deadline := time.NewTimer(ssKeyWait)
+	wait := ssKeyWait
+	if RequireLocalKeychain() {
+		wait = 2 * time.Minute
+	}
+	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	var key []byte
 	select {
 	case r := <-ch:
+		if r.err != nil && RequireLocalKeychain() {
+			log.Print("[safeStorage] local Keychain access unavailable")
+			return nil
+		}
 		if r.err != nil {
 			log.Printf("[safeStorage] no credential store key, secrets stay unencrypted: %v", r.err)
 		}
 		key = r.key
 	case <-deadline.C:
-		log.Printf("[safeStorage] the credential store did not answer in %s, secrets stay unencrypted", ssKeyWait)
+		if RequireLocalKeychain() {
+			log.Print("[safeStorage] timed out awaiting local Keychain access")
+			return nil
+		}
+		log.Printf("[safeStorage] the credential store did not answer in %s, secrets stay unencrypted", wait)
 		deadline.Reset(0) // the Electron key's wait is over too
 	}
 	var electronKey, cbcKey []byte
@@ -118,7 +133,7 @@ func SafeStorageEnv() []string {
 	select {
 	case cbcKey = <-cbc:
 	case <-deadline.C:
-		log.Printf("[safeStorage] the Keychain did not give Electron Alma's key in %s; its plugin secrets stay sealed", ssKeyWait)
+		log.Printf("[safeStorage] the Keychain did not give Electron Alma's key in %s; its plugin secrets stay sealed", wait)
 	}
 	return ssEnv(key, electronKey, cbcKey)
 }
@@ -136,4 +151,21 @@ func ssElectronCBCKey(dir string) []byte {
 		log.Printf("[safeStorage] Electron Alma's secrets stay sealed: %v", err)
 	}
 	return k
+}
+
+// RequireLocalKeychain is enabled by the local macOS launcher only.
+func RequireLocalKeychain() bool {
+	return runtime.GOOS == "darwin" && os.Getenv("ALMA_LOCAL_REQUIRE_KEYCHAIN") == "1"
+}
+
+// CheckLocalKeychain accepts only the server key, never a legacy Electron key alone.
+func CheckLocalKeychain(env []string) error {
+	for _, item := range env {
+		if v, ok := strings.CutPrefix(item, ssServerKeyEnv+"="); ok {
+			if raw, err := base64.StdEncoding.DecodeString(v); err == nil && len(raw) == 32 {
+				return nil
+			}
+		}
+	}
+	return errors.New(i18n.T("chat.localKeychainRequired", "Allow Alma to access the login Keychain, then retry."))
 }
