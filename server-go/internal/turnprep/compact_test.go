@@ -32,27 +32,75 @@ func TestAutoCompactBytes(t *testing.T) {
 func TestEffectiveContextWindow(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "context-limits.json"),
-		[]byte(`{"m1":{"rejectedAt":100000,"updatedAt":1},"m2":{"rejectedAt":100000,"acceptedAt":90000,"updatedAt":1},"m3":{"updatedAt":1},"m4":{"rejectedAt":1000},"m5":{"acceptedAt":400000,"updatedAt":1}}`), 0o644); err != nil {
+		[]byte(`{"m1":{"rejectedAt":100000,"updatedAt":1},"m2":{"rejectedAt":100000,"acceptedAt":90000,"updatedAt":1},"m3":{"updatedAt":1},"m4":{"rejectedAt":1000},"m5":{"acceptedAt":400000,"updatedAt":1},"m6":{"rejectedAt":1103946,"acceptedAt":194286,"updatedAt":1},"m7":{"rejectedAt":300000,"acceptedAt":280000,"updatedAt":1}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	obs := ObservedLimits(dir)
 	for _, c := range []struct {
 		key      string
 		declared float64
+		reserve  float64
 		want     float64
 	}{
-		{"x", 0, 128000}, {"x", 20_000_000, 128000}, {"x", 4_194_304, 4_194_304}, {"x", 200000, 200000}, {"x", 4000, 8000},
-		{"m1", 200000, 85000}, {"m2", 200000, 90000}, {"m3", 200000, 200000}, {"m4", 200000, 8000},
+		{"x", 0, 0, 128000}, {"x", 20_000_000, 0, 128000}, {"x", 4_194_304, 0, 4_194_304}, {"x", 200000, 0, 200000}, {"x", 4000, 0, 8000},
+		{"m1", 200000, 0, 85000}, {"m2", 200000, 0, 90000}, {"m3", 200000, 0, 200000}, {"m4", 200000, 0, 8000},
 		// Accepted only: a window nothing declares grows to it, a declared
 		// one stays (Discord: tangcuyu).
-		{"m5", 0, 400000}, {"m5", 200000, 200000}, {"m5", 1_000_000, 1_000_000}, {"m2", 0, 90000},
+		{"m5", 0, 0, 400000}, {"m5", 200000, 0, 200000}, {"m5", 1_000_000, 0, 1_000_000}, {"m2", 0, 0, 90000},
+		// An explicit max_tokens is reserved whole: 1M - 393216 = 606784.
+		{"x", 1_000_000, 393_216, 606_784},
+		// The rejection clamp subtracts it too: floor(1103946*0.85) - 393216.
+		{"m6", 1_000_000, 393_216, 545_138},
+		// The accepted floor is an input budget as well: 280000 - 100000.
+		{"m7", 1_000_000, 100_000, 180_000},
+		// A reserve larger than the window still leaves the 8k floor.
+		{"x", 200_000, 393_216, 8000},
 	} {
-		if got, ok := EffectiveContextWindow(obs, c.key, c.declared); !ok || got != c.want {
-			t.Errorf("%s %v: got %v want %v", c.key, c.declared, got, c.want)
+		if got, ok := EffectiveContextWindow(obs, c.key, c.declared, c.reserve); !ok || got != c.want {
+			t.Errorf("%s %v reserve %v: got %v want %v", c.key, c.declared, c.reserve, got, c.want)
 		}
 	}
 	if n := len(ObservedLimits(t.TempDir())); n != 0 {
 		t.Fatalf("missing file: %d", n)
+	}
+}
+
+func TestBuildPresendExplicitOutputReserve(t *testing.T) {
+	settings := jsonx.NewObject()
+	settings.Set("enabled", true)
+	win := 1_000_000.0
+	limit := 393_216.0
+	q := &Request{
+		ThreadID: "presend-explicit",
+		Compact:  &Compact{Settings: settings, Window: &win, OutputLimit: &limit, OutputExplicit: true},
+		Head:     &Head{SystemPrompt: "sys"},
+		Tools:    []string{},
+		Presend:  &PresendInputs{Rows: []any{}, Model: "m", Summary: jsonx.NewObject()},
+	}
+	nd := jsonx.NewObject()
+	nd.Set("toolDefinitionTokens", 0.0)
+	node := jsonx.NewObject()
+	node.Set("decide", nd)
+	w, _, why := buildPresend(q, &nodebridge.TurnPrepareResponse{}, node)
+	if w == nil {
+		t.Fatal(why)
+	}
+	d, ok := jsonx.AsObject(w.Val("decide"))
+	if !ok {
+		t.Fatal("no decide block")
+	}
+	if got := d.Val("contextWindow"); got != 606_784.0 {
+		t.Fatalf("contextWindow=%v want 606784", got)
+	}
+	// Not sent explicitly: the full window stays.
+	q.Compact.OutputExplicit = false
+	w, _, why = buildPresend(q, &nodebridge.TurnPrepareResponse{}, node)
+	if w == nil {
+		t.Fatal(why)
+	}
+	d, _ = jsonx.AsObject(w.Val("decide"))
+	if got := d.Val("contextWindow"); got != 1_000_000.0 {
+		t.Fatalf("non-explicit contextWindow=%v want 1000000", got)
 	}
 }
 

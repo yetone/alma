@@ -1250,6 +1250,8 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         usesNativeContextManagement: prepared.usesNativeContextManagement,
         useWireSafeBinaryCompactionEstimate: prepared.useWireSafeBinaryCompactionEstimate,
         compactOutputLimit: prepared.compactOutputLimit ?? null,
+        compactOutputExplicit: prepared.compactOutputExplicit === true,
+        maxOutputTokensExplicit: prepared.maxOutputTokensExplicit === true,
         compactOverhead: compactOverheadForWire(prepared),
         // go-bridge(compaction) C3: Go may make the mid-turn summary call (the turn's own DB-provider model).
         compactSummaryInGo: compactSummaryInGo(prepared),

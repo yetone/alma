@@ -463,6 +463,10 @@ type TurnPrepareResponse struct {
 	// CompactOutputLimit is the output limit prepare resolved for
 	// auto-compaction (null: none), read by the local step gate.
 	CompactOutputLimit *float64 `json:"compactOutputLimit,omitempty"`
+	// CompactOutputExplicit is whether the turn sends that limit as
+	// max_tokens: the provider counts it against the window, so the gate
+	// reserves the whole value instead of the 32k default.
+	CompactOutputExplicit bool `json:"compactOutputExplicit,omitempty"`
 	// CompactOverhead is what the step decision needs to price the fixed
 	// overhead (system prompt + active tools) itself; nil: Node decides.
 	CompactOverhead       *CompactOverhead `json:"compactOverhead,omitempty"`
@@ -478,6 +482,9 @@ type TurnPrepareResponse struct {
 	HasCalledOtherToolsInSession bool     `json:"hasCalledOtherToolsInSession,omitempty"`
 	IsAcpProvider                bool     `json:"isAcpProvider,omitempty"`
 	MaxOutputTokens              *float64 `json:"maxOutputTokens,omitempty"`
+	// MaxOutputTokensExplicit is whether MaxOutputTokens is sent as
+	// max_tokens (the provider requires it, or the user overrode it).
+	MaxOutputTokensExplicit bool `json:"maxOutputTokensExplicit,omitempty"`
 	// MaxOutputTokensInGo (go-bridge(turnmaxout), request build R2): prepare
 	// left maxOutputTokens to Go; these are turn-max-output-tokens.ts's
 	// inputs (turns.TurnMaxOutputTokensRequest), MaxOutputTokens is unset.
@@ -783,9 +790,9 @@ type TurnOutcome struct {
 	TotalUsage               json.RawMessage `json:"totalUsage,omitempty"`
 	// ACPContextTokens is the agent's latest usage_update.used for this turn
 	// (avoids double-counting cumulative outputTokens in context size checks).
-	ACPContextTokens         int             `json:"acpContextTokens,omitempty"`
-	AllSteps                 json.RawMessage `json:"allSteps,omitempty"`
-	CacheWriteInputTokens    *float64        `json:"cacheWriteInputTokens,omitempty"`
+	ACPContextTokens      int             `json:"acpContextTokens,omitempty"`
+	AllSteps              json.RawMessage `json:"allSteps,omitempty"`
+	CacheWriteInputTokens *float64        `json:"cacheWriteInputTokens,omitempty"`
 	// LoadedTools (StickyTools): the tools the turn ended with active, its
 	// row's metadata.loadedTools.
 	LoadedTools []string `json:"loadedTools,omitempty"`

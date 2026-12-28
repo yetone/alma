@@ -91,6 +91,7 @@ import type { JSONObject } from '@ai-sdk/provider';
 import { getStatelessResponseProviderKeys, stripUnpersistedResponseItemIds } from '../stateless-responses';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from '../resolve-model-capabilities';
 import { contextLimitKey, effectiveContextWindow, parseRejectedTokens, recordRejection } from '../contextLimits';
+import { resolveModelOutputReserve } from '../model-output-reserve';
 import { estimateModelMessagesTokens } from '../context-compactor';
 import { isTokenLimitError } from '../generation-error';
 import { estimateTokensFromText } from '../token-counter';
@@ -1999,15 +2000,20 @@ async function executeAgentRun(
         // window and the provider rejects every later step. Same trigger
         // arithmetic and compactor as the parent chat loop; the compacted
         // list stays live-only (the SDK carries it into the following steps).
+        let subagentOutputReserve = 0;
         const compactionStep = await (async () => {
             try {
                 const settingsResult = databaseService.getSettings();
                 const autoCompactSettings = resolveAutoCompactSettings(settingsResult ? JSON.parse(settingsResult.settingsData) : null);
                 if (!autoCompactSettings.enabled) return null;
                 const capabilities = await resolveModelCapabilitiesFromString(executionModelString ?? execModelId ?? '');
+                const outputReserve = resolveModelOutputReserve(executionModelString ?? execModelId ?? '', capabilities.maxOutputTokens);
+                subagentOutputReserve = outputReserve.reserve;
                 const contextWindow = effectiveContextWindow(
                     contextLimitKey(executionModelString ? parseModelString(executionModelString)?.providerId : undefined, execModelId ?? ''),
-                    capabilities.contextWindow
+                    capabilities.contextWindow,
+                    128_000,
+                    outputReserve.reserve
                 );
                 const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
                 const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
@@ -2015,6 +2021,7 @@ async function executeAgentRun(
                     label: task.id,
                     contextWindow,
                     outputLimit: capabilities.maxOutputTokens,
+                    outputExplicit: outputReserve.explicit,
                     thresholdPercent: autoCompactSettings.threshold,
                     keepRecentMessages: autoCompactSettings.keepRecentMessages,
                     systemPrompt,
@@ -2303,7 +2310,7 @@ async function executeAgentRun(
                                 ? estimateModelMessagesTokens(lastPreparedMessages, true) + estimateTokensFromText(systemPrompt) + estimateTokensFromText(JSON.stringify(tools)) + 50
                                 : 0);
                         if (rejected > 1000 && limitKey) recordRejection(limitKey, rejected);
-                        const baseClamp = rejected > 1000 ? Math.max(8_000, Math.floor(rejected * 0.85)) : lastOverrideWindow;
+                        const baseClamp = rejected > 1000 ? Math.max(8_000, Math.floor(rejected * 0.85) - subagentOutputReserve) : lastOverrideWindow;
                         const nextWindow =
                             baseClamp !== undefined
                                 ? reactiveAttempt > 0

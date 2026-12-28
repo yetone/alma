@@ -143,6 +143,35 @@ describe('createSubagentCompactionStep', () => {
         expect(log.mock.calls.some(([line]) => /compacted 1 of 3 messages/.test(line))).toBe(true);
     });
 
+    it('does not subtract the explicit max_tokens twice from an input-budget window (#255)', async () => {
+        const compact = vi.fn().mockResolvedValue({
+            messages: compactedMessages,
+            compactedCount: 1,
+            summary: 'summary',
+            originalTokenCount: 50_000,
+            compactedTokenCount: 10_000,
+        });
+        const step = createSubagentCompactionStep({
+            label: 't-explicit',
+            contextWindow: 606_784,
+            outputLimit: 393_216,
+            outputExplicit: true,
+            thresholdPercent: 95,
+            keepRecentMessages: 4,
+            systemPrompt: '',
+            toolDefinitionTokens: 0,
+            summaryModel: fakeModel,
+            compact: compact as never,
+            log: vi.fn(),
+        });
+        // 575k is above the old double-reserved trigger (574,784) but below
+        // 95% of the 606,784 input budget (576,444).
+        await expect(step({ steps: [toolStep(575_000, 100, '')], stepNumber: 1, messages: baseMessages })).resolves.toBeUndefined();
+        expect(compact).not.toHaveBeenCalled();
+        await expect(step({ steps: [toolStep(577_000, 100, '')], stepNumber: 3, messages: baseMessages })).resolves.toBe(compactedMessages);
+        expect(compact).toHaveBeenCalledTimes(1);
+    });
+
     it('compacts when the previous request already overflowed even if the estimate says otherwise', async () => {
         const { step, compact } = makeStep();
         const steps = [toolStep(63_000, 100, '')];

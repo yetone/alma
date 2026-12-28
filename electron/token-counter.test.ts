@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { UIMessage } from 'ai';
-import { estimateMessageTokens, estimateTokensFromText, estimateTotalContextTokens, NATIVE_IMAGE_TOKEN_ESTIMATE } from './token-counter';
+import {
+    compactInputBudget,
+    estimateMessageTokens,
+    estimateTokensFromText,
+    estimateTotalContextTokens,
+    gaugeOutputReserve,
+    isOverflow,
+    NATIVE_IMAGE_TOKEN_ESTIMATE,
+    OUTPUT_TOKEN_MAX,
+    outputTokenReserve,
+} from './token-counter';
 
 describe('estimateMessageTokens binary payloads', () => {
     it('prices a base64 image at image-cost, not chars/4', () => {
@@ -180,5 +190,33 @@ describe('image context token estimation (Discord: tangcuyu)', () => {
         };
         expect(Math.abs(estimateMessageTokens(inlineMsg) - estimateMessageTokens(cachedMsg))).toBeLessThan(20);
         expect(estimateTotalContextTokens('You are Alma.', [inlineMsg])).toBeLessThan(3_000);
+    });
+});
+
+describe('explicit max_tokens output reserve (#255)', () => {
+    it('reserves the whole explicit max_tokens, else the 32k default capped by the limit', () => {
+        expect(outputTokenReserve(393_216, true)).toBe(393_216);
+        expect(outputTokenReserve(393_216.9, true)).toBe(393_216);
+        expect(outputTokenReserve(393_216, false)).toBe(OUTPUT_TOKEN_MAX);
+        expect(outputTokenReserve(8_000, false)).toBe(8_000);
+        expect(outputTokenReserve(undefined, true)).toBe(OUTPUT_TOKEN_MAX);
+        expect(gaugeOutputReserve(393_216, true)).toBe(393_216);
+        expect(gaugeOutputReserve(393_216, false)).toBe(OUTPUT_TOKEN_MAX);
+    });
+
+    it('deducts only an explicit max_tokens from the input budget', () => {
+        expect(compactInputBudget(1_000_000, 393_216, true)).toBe(606_784);
+        expect(compactInputBudget(1_000_000, 393_216, false)).toBe(1_000_000);
+        expect(compactInputBudget(200_000, 393_216, true)).toBe(8_000);
+    });
+
+    it('isOverflow counts the explicit reserve against the window', () => {
+        expect(isOverflow({ inputTokens: 600_000, outputTokens: 0 }, 1_000_000, 393_216, true, false)).toBe(false);
+        expect(isOverflow({ inputTokens: 600_000, outputTokens: 0 }, 1_000_000, 393_216, true, true)).toBe(false);
+        expect(isOverflow({ inputTokens: 610_000, outputTokens: 0 }, 1_000_000, 393_216, true, false)).toBe(false);
+        expect(isOverflow({ inputTokens: 610_000, outputTokens: 0 }, 1_000_000, 393_216, true, true)).toBe(true);
+        // An explicit zero reserve means the window is already an input budget.
+        expect(isOverflow({ inputTokens: 580_000, outputTokens: 0 }, 606_784, 0, true, true)).toBe(false);
+        expect(isOverflow({ inputTokens: 580_000, outputTokens: 0 }, 606_784, 0, true, false)).toBe(true);
     });
 });

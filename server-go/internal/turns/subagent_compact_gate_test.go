@@ -37,6 +37,39 @@ func TestSubagentCompactDue(t *testing.T) {
 	}
 }
 
+func TestSubagentCompactGateExplicitReserve(t *testing.T) {
+	n := func(v int) *int { return &v }
+	usage := ai.Usage{InputTokens: n(575_000), OutputTokens: n(0)}
+	explicit := &subagentCompactGate{ContextWindow: 606_784, OutputLimit: fptr(393_216), OutputReserve: 393_216, OutputExplicit: true, Threshold: 95}
+	g := explicit.toCompactGate()
+	if g.trigger() != 576_444 {
+		t.Fatalf("explicit trigger=%v want 576444", g.trigger())
+	}
+	if v := g.decide(usage, nil); v.compact {
+		t.Fatalf("explicit input-budget window double-subtracted the reserve: %+v", v)
+	}
+	// Without the flag the same window still reserves the 32k default.
+	implicit := &subagentCompactGate{ContextWindow: 606_784, OutputLimit: fptr(393_216), Threshold: 95}
+	g = implicit.toCompactGate()
+	if g.trigger() != 574_784 {
+		t.Fatalf("implicit trigger=%v want 574784", g.trigger())
+	}
+	if v := g.decide(usage, nil); !v.compact {
+		t.Fatalf("implicit window should compact at 575k: %+v", v)
+	}
+}
+
+func TestSubagentReactiveWindowExplicitReserve(t *testing.T) {
+	gate := &subagentCompactGate{ContextWindow: 606_784, OutputLimit: fptr(393_216), OutputReserve: 393_216}
+	if got := subagentReactiveWindow(gate, 1_103_946, 0); got != 545_138 {
+		t.Fatalf("explicit reserve: got %v want 545138", got)
+	}
+	gate = &subagentCompactGate{ContextWindow: 1_000_000, OutputLimit: fptr(393_216)}
+	if got := subagentReactiveWindow(gate, 1_103_946, 0); got != 938_354 {
+		t.Fatalf("no explicit reserve: got %v want 938354", got)
+	}
+}
+
 func TestSubagentNothingToCompact(t *testing.T) {
 	n := func(v int) *int { return &v }
 	f := func(v float64) *float64 { return &v }

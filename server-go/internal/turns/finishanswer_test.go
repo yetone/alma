@@ -50,14 +50,25 @@ func TestFinishAnswerCompleted(t *testing.T) {
 }
 
 func TestIsOverflowJS(t *testing.T) {
-	if isOverflowJS(90000, 0, 0, 128000, nil) { // reserve 32000: usable 96000
+	if isOverflowJS(90000, 0, 0, 128000, nil, false) { // reserve 32000: usable 96000
 		t.Fatal("90000 overflows")
 	}
-	if !isOverflowJS(97000, 0, 0, 128000, fptr(0)) { // 0 || OUTPUT_TOKEN_MAX
+	if !isOverflowJS(97000, 0, 0, 128000, fptr(0), false) { // 0 || OUTPUT_TOKEN_MAX
 		t.Fatal("97000 does not overflow")
 	}
-	if isOverflowJS(1e9, 0, 0, 0, nil) {
+	if isOverflowJS(1e9, 0, 0, 0, nil, false) {
 		t.Fatal("no window overflows")
+	}
+	// An explicit max_tokens is reserved whole: 1M - 393216 = 606784.
+	if isOverflowJS(600000, 0, 0, 1_000_000, fptr(393_216), true) {
+		t.Fatal("600000 overflows an explicit 393216 reserve")
+	}
+	if !isOverflowJS(610000, 0, 0, 1_000_000, fptr(393_216), true) {
+		t.Fatal("610000 does not overflow an explicit 393216 reserve")
+	}
+	// The same capability not sent explicitly keeps the 32k reserve.
+	if isOverflowJS(610000, 0, 0, 1_000_000, fptr(393_216), false) {
+		t.Fatal("610000 overflows a non-explicit 393216 capability")
 	}
 }
 

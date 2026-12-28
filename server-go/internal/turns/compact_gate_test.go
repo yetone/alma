@@ -102,7 +102,7 @@ func TestEstimateToolMessagesTokens(t *testing.T) {
 
 func gateFor(t *testing.T, settings string, cw float64, out *float64) *compactGate {
 	t.Helper()
-	g := newCompactGate(json.RawMessage(settings), &cw, out, false)
+	g := newCompactGate(json.RawMessage(settings), &cw, out, false, false)
 	if g == nil {
 		t.Fatal("no gate")
 	}
@@ -157,8 +157,40 @@ func TestCompactGateDecide(t *testing.T) {
 	}
 	// Settings Node would coerce oddly: no gate.
 	cw := 1000.0
-	if newCompactGate(json.RawMessage(`{"threshold":"80"}`), &cw, nil, false) != nil || newCompactGate(nil, &cw, nil, false) != nil {
+	if newCompactGate(json.RawMessage(`{"threshold":"80"}`), &cw, nil, false, false) != nil || newCompactGate(nil, &cw, nil, false, false) != nil {
 		t.Fatal("odd settings gated")
+	}
+}
+
+func TestCompactGateExplicitOutputReserve(t *testing.T) {
+	ol := 393_216.0
+	cw := 1_000_000.0
+	g := newCompactGate(json.RawMessage(`{"enabled":true,"threshold":80}`), &cw, &ol, true, false)
+	if g == nil {
+		t.Fatal("no gate")
+	}
+	if g.reserve() != 393_216 || g.inputBudget() != 606_784 || g.trigger() != 606_784 {
+		t.Fatalf("reserve=%v inputBudget=%v trigger=%v", g.reserve(), g.inputBudget(), g.trigger())
+	}
+	// 550k input stays under the 606784 input budget with the local margin;
+	// 600k fits the budget but is close enough that Node decides; 610k
+	// exceeds it and compacts.
+	if v := g.decide(usageOf(550_000, 0, 0), nil); v.compact || !v.local {
+		t.Fatalf("550k: %+v", v)
+	}
+	if v := g.decide(usageOf(600_000, 0, 0), nil); v.compact || v.local {
+		t.Fatalf("600k: %+v", v)
+	}
+	if v := g.decide(usageOf(610_000, 0, 0), nil); !v.compact || v.local {
+		t.Fatalf("610k: %+v", v)
+	}
+	// The same capability not sent explicitly keeps the 32k reserve.
+	g = newCompactGate(json.RawMessage(`{"enabled":true,"threshold":80}`), &cw, &ol, false, false)
+	if g.reserve() != 32_000 || g.inputBudget() != 1_000_000 || g.trigger() != 800_000 {
+		t.Fatalf("non-explicit reserve=%v inputBudget=%v trigger=%v", g.reserve(), g.inputBudget(), g.trigger())
+	}
+	if v := g.decide(usageOf(610_000, 0, 0), nil); v.compact {
+		t.Fatalf("non-explicit 610k compacted: %+v", v)
 	}
 }
 

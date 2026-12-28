@@ -74,7 +74,7 @@ func TestRecordRejectionFile(t *testing.T) {
 	if r, ok := RejectionAt(dir, "c:z"); !changed || !ok || r != 20000 {
 		t.Fatal(changed, r, ok)
 	}
-	if w, ok := EffectiveContextWindow(ObservedLimits(dir), "c:z", 128000); !ok || w != 17000 {
+	if w, ok := EffectiveContextWindow(ObservedLimits(dir), "c:z", 128000, 0); !ok || w != 17000 {
 		t.Fatalf("the compaction reader sees it: %v %v", w, ok)
 	}
 	if changed, err := RecordRejection("", "c:z", 1500, 1); changed || err != nil {
@@ -146,7 +146,7 @@ func TestLimitKey(t *testing.T) {
 	if _, err := RecordRejection(dir, LimitKey("gateway", "m"), 100000, 1); err != nil {
 		t.Fatal(err)
 	}
-	if w, _ := EffectiveContextWindow(ObservedLimits(dir), LimitKey("workbuddy", "m"), 1000000); w != 1000000 {
+	if w, _ := EffectiveContextWindow(ObservedLimits(dir), LimitKey("workbuddy", "m"), 1000000, 0); w != 1000000 {
 		t.Fatalf("another provider's refusal clamped this one to %v", w)
 	}
 }

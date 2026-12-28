@@ -164,6 +164,7 @@ func applyMaxOutputTokensInGo(p *nodebridge.TurnPrepareResponse) error {
 		return err
 	}
 	p.MaxOutputTokens = n
+	p.MaxOutputTokensExplicit = explicit && n != nil && *n > 0
 	p.MaxOutputTokensInGo = nil
 	if req.HasProvider {
 		v := "undefined"

@@ -98,7 +98,10 @@ func limitEntry(e *jsonx.Object) bool {
 
 // EffectiveContextWindow is contextLimits.ts effectiveContextWindow (fallback
 // 128k); ok false: an observed entry JavaScript would read otherwise.
-func EffectiveContextWindow(observed map[string]*jsonx.Object, modelKey string, declared float64) (float64, bool) {
+// outputReserve is the maxOutputTokens a request sends explicitly (0 when the
+// model's capability is not sent): the provider counts it against the window,
+// so the effective input budget is the window less that reserve.
+func EffectiveContextWindow(observed map[string]*jsonx.Object, modelKey string, declared, outputReserve float64) (float64, bool) {
 	window := 128_000.0
 	if declared > 0 {
 		window = declared
@@ -125,7 +128,10 @@ func EffectiveContextWindow(observed map[string]*jsonx.Object, modelKey string, 
 			window = math.Max(window, floor)
 		}
 	}
-	return math.Max(8_000, window), true
+	if math.IsNaN(outputReserve) || math.IsInf(outputReserve, 0) || outputReserve < 0 {
+		outputReserve = 0
+	}
+	return math.Max(8_000, window-math.Floor(outputReserve)), true
 }
 
 // Compact is what Go built: the settings, and the window (nil: none, as
@@ -141,6 +147,11 @@ type Compact struct {
 	// and OutputWhy are "".
 	OutputLimit *float64
 	OutputWhy   string
+	// OutputExplicit is whether the turn sends that maxOutputTokens as
+	// max_tokens (the provider requires it, or the user overrode it): the
+	// provider then counts it against the window, so compaction reserves
+	// the whole value instead of the 32k default.
+	OutputExplicit bool
 }
 
 func checkAutoCompact(q *Request, p *nodebridge.TurnPrepareResponse) []Outcome {

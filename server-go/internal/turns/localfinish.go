@@ -394,6 +394,9 @@ func (t *turn) localSuccess(ctx context.Context, o *nodebridge.TurnOutcome, capt
 			reserve := float64(outputTokenMax)
 			if facts.MaxOut != nil {
 				reserve = math.Min(*facts.MaxOut, outputTokenMax)
+				if facts.MaxOutExplicit && *facts.MaxOut > 0 {
+					reserve = math.Floor(*facts.MaxOut)
+				}
 			}
 			log.Printf("[AutoCompact] Post-response overflow detected: inputTokens=%s, outputTokens=%s, cacheRead=%s, contextWindow=%s, outputReserve=%s",
 				jsjson.FormatNumber(*u.in), jsjson.FormatNumber(out), jsjson.FormatNumber(cache),

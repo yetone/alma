@@ -410,7 +410,11 @@ func (t *turn) tokenLimitCompact(ctx context.Context) (*bool, string) {
 	if t.r.DataDir != "" {
 		observed = turnprep.ObservedLimits(t.r.DataDir)
 	}
-	cw, ok := turnprep.EffectiveContextWindow(observed, turnprep.LimitKey(p.ProviderID, p.ModelID), declared)
+	reserve := 0.0
+	if p.MaxOutputTokensExplicit && p.MaxOutputTokens != nil && *p.MaxOutputTokens > 0 {
+		reserve = *p.MaxOutputTokens
+	}
+	cw, ok := turnprep.EffectiveContextWindow(observed, turnprep.LimitKey(p.ProviderID, p.ModelID), declared, reserve)
 	if !ok || cw <= 0 {
 		log.Printf("[TokenLimit] Cannot determine context window, cannot compact")
 		return &enabled, "no context window"

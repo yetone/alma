@@ -317,6 +317,10 @@ export interface PreparedTurnRequest {
     useWireSafeBinaryCompactionEstimate: boolean;
     /** The output limit prepare resolved for auto-compaction (a Go turn's local step gate reads it). */
     compactOutputLimit?: number;
+    /** compactOutputLimit is sent as max_tokens (the provider counts it against the window). */
+    compactOutputExplicit?: boolean;
+    /** maxOutputTokens is sent as max_tokens (the provider counts it against the window). */
+    maxOutputTokensExplicit?: boolean;
     /** The fixed overhead (system prompt + active tools) prepare remembered for the thread (a Go turn's step decision starts from it). */
     fixedOverheadAtPrepare?: number;
     sanitizeStatelessResponseMessages: (messages: ModelMessage[]) => ModelMessage[];

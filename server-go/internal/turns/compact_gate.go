@@ -372,10 +372,15 @@ func estimateToolMessagesTokens(msgs []ai.ModelMessage, wireSafe bool) (int, err
 
 // compactGate holds what the local decision needs from prepare.
 type compactGate struct {
-	contextWindow float64
-	threshold     float64  // autoCompactSettings.threshold || 80
-	outputLimit   *float64 // nil = undefined
-	wireSafe      bool
+	contextWindow  float64
+	threshold      float64  // autoCompactSettings.threshold || 80
+	outputLimit    *float64 // nil = undefined
+	outputExplicit bool     // outputLimit is sent as max_tokens
+	// reserveDeducted: contextWindow is already the input budget (the
+	// explicit max_tokens was taken out before it was sent), so no further
+	// output reserve is subtracted.
+	reserveDeducted bool
+	wireSafe        bool
 }
 
 // gateVerdict is the local decision: local true means Go answered `none`.
@@ -412,15 +417,11 @@ func (g *compactGate) decide(u ai.Usage, lastStepTools []ai.ModelMessage) gateVe
 	}
 	measured := computeTotalContextTokens(in, out, cache)
 	current := measured + float64(toolTokens) + 50
-	limit := float64(outputTokenMax)
-	if g.outputLimit != nil {
-		limit = *g.outputLimit
-	}
-	reserve := math.Min(limit, outputTokenMax)
+	reserve := g.reserve()
 	trigger := g.trigger()
 	// isOverflow: its reserve also falls back on a zero limit.
 	ovReserve := reserve
-	if ovReserve == 0 || math.IsNaN(ovReserve) {
+	if !g.reserveDeducted && (ovReserve == 0 || math.IsNaN(ovReserve)) {
 		ovReserve = outputTokenMax
 	}
 	overflowed := g.contextWindow != 0 && measured > g.contextWindow-ovReserve
@@ -430,13 +431,38 @@ func (g *compactGate) decide(u ai.Usage, lastStepTools []ai.ModelMessage) gateVe
 	return v
 }
 
-// trigger is prepareStepCompaction's thresholdTokens.
-func (g *compactGate) trigger() float64 {
+// reserve is the output tokens a request reserves out of the window: the
+// whole explicit max_tokens when the turn sends one, else the 32k default
+// capped by the model's output limit.
+func (g *compactGate) reserve() float64 {
+	if g.reserveDeducted {
+		return 0
+	}
 	limit := float64(outputTokenMax)
 	if g.outputLimit != nil {
 		limit = *g.outputLimit
 	}
-	reserve := math.Min(limit, outputTokenMax)
+	if g.outputExplicit && limit > 0 {
+		return math.Floor(limit)
+	}
+	return math.Min(limit, outputTokenMax)
+}
+
+// inputBudget is the window left for input once an explicit max_tokens is
+// reserved; the model's full window otherwise.
+func (g *compactGate) inputBudget() float64 {
+	if g.reserveDeducted {
+		return g.contextWindow
+	}
+	if g.outputExplicit && g.outputLimit != nil && *g.outputLimit > 0 {
+		return math.Max(8_000, g.contextWindow-math.Floor(*g.outputLimit))
+	}
+	return g.contextWindow
+}
+
+// trigger is prepareStepCompaction's thresholdTokens.
+func (g *compactGate) trigger() float64 {
+	reserve := g.reserve()
 	pct := math.Max(1, math.Min(g.threshold, 95))
 	return math.Floor(math.Max(1, math.Min(g.contextWindow*(pct/100), g.contextWindow-reserve)))
 }
@@ -474,7 +500,7 @@ func computeTotalContextTokens(in, out, cache float64) float64 {
 
 // newCompactGate reads prepare's settings; nil when a field is not the
 // plain value the local decision assumes (Node then decides every step).
-func newCompactGate(settings json.RawMessage, contextWindow *float64, outputLimit *float64, wireSafe bool) *compactGate {
+func newCompactGate(settings json.RawMessage, contextWindow *float64, outputLimit *float64, outputExplicit bool, wireSafe bool) *compactGate {
 	if contextWindow == nil || *contextWindow <= 0 {
 		return nil
 	}
@@ -498,7 +524,7 @@ func newCompactGate(settings json.RawMessage, contextWindow *float64, outputLimi
 			return nil
 		}
 	}
-	return &compactGate{contextWindow: *contextWindow, threshold: th, outputLimit: outputLimit, wireSafe: wireSafe}
+	return &compactGate{contextWindow: *contextWindow, threshold: th, outputLimit: outputLimit, outputExplicit: outputExplicit, wireSafe: wireSafe}
 }
 
 // sameToolSet reports whether two activeToolNames lists name the same set

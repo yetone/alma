@@ -537,6 +537,7 @@ import {
     recordRejection,
     recordReportedContextWindow,
 } from './contextLimits';
+import { resolveModelOutputReserve } from './model-output-reserve';
 import { buildEffectiveMessages, planCompactionMarks } from './compaction-view';
 import { applyToolOutputsCleared } from './tool-output-clearing';
 import { memoryAnchorsFromMessages } from './memory-chronology';
@@ -984,12 +985,13 @@ import {
     isOverflow,
     isToolHandoffUsage,
     gaugeOutputReserve,
+    compactInputBudget,
+    outputTokenReserve,
     computeTotalContextTokens,
     estimateMessagesTokens,
     estimateTokensFromText,
     NATIVE_IMAGE_TOKEN_ESTIMATE,
     type TokenUsage,
-    OUTPUT_TOKEN_MAX,
 } from './token-counter';
 import {
     compactContext,
@@ -17895,7 +17897,16 @@ Write it in the same language as the user's message (or the agent's reply if the
             const conversationParsed =
                 (requestedModel ? parseModelString(requestedModel) : null) ?? (thread.model ? parseModelString(thread.model) : null) ?? summaryParsed;
             const modelCapabilities = await resolveModelCapabilities(conversationParsed.providerId, conversationParsed.modelId, { forApiResponse: false, threadId: thread.id });
-            const contextWindow = effectiveContextWindow(contextLimitKey(conversationParsed.providerId, conversationParsed.modelId), modelCapabilities.contextWindow);
+            const outputReserve = resolveModelOutputReserve(
+                `${conversationParsed.providerId}:${conversationParsed.modelId}`,
+                modelCapabilities.maxOutputTokens
+            );
+            const contextWindow = effectiveContextWindow(
+                contextLimitKey(conversationParsed.providerId, conversationParsed.modelId),
+                modelCapabilities.contextWindow,
+                128_000,
+                outputReserve.reserve
+            );
 
             // Get workspace path from thread
             const workspace = thread.workspaceId ? databaseService.getAllWorkspaces().find(w => w.id === thread.workspaceId) : undefined;
@@ -19060,7 +19071,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 contextWindow,
                 // Mid-turn compaction (prepareStep) fires at the lower of the
                 // threshold and window − this reserve; the gauge shows that line.
-                outputReserve: gaugeOutputReserve(capabilities.maxOutputTokens),
+                outputReserve: gaugeOutputReserve(capabilities.maxOutputTokens, resolveModelOutputReserve(model, capabilities.maxOutputTokens).explicit),
                 compactWindow: this.acpCompactWindowFor(parsed.providerId, parsed.modelId, contextWindow, threadId),
                 // The window set for this chat, over its model's.
                 chatContextWindow: chatContextWindow(databaseService.getThreadById(threadId)?.metadata, parsed.providerId, parsed.modelId),
@@ -21737,7 +21748,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                             fixedOverhead: this.fixedOverheadFor(threadId),
                             wireRatio: this.wireRatioFor(threadId),
                             hostZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                            outputReserve: gaugeOutputReserve(capabilities.maxOutputTokens),
+                            outputReserve: gaugeOutputReserve(
+                                capabilities.maxOutputTokens,
+                                resolveModelOutputReserve(`${providerId}:${modelId}`, capabilities.maxOutputTokens).explicit
+                            ),
                             ...(acpLive ? { acpContextUsed: acpLive.used, acpContextInflight: acpLive.inflight } : {}),
                         });
                     }
@@ -29994,6 +30008,8 @@ ${memoryList}`;
 
         // Hoist these for prepareStep access
         let contextWindow: number | undefined;
+        let compactInputBudgetTokens: number | undefined;
+        let compactOutputExplicit = false;
         let autoCompactMaxOutputTokens: number | undefined;
         let summaryAiModel: LanguageModel | undefined;
         let summaryIsTurnModel = false;
@@ -30013,6 +30029,21 @@ ${memoryList}`;
             // could sail past 1.1M tokens on a model whose plugin claimed
             // far more than the endpoint accepts.
             contextWindow = effectiveContextWindow(contextLimitKey(providerId, modelId), modelCapabilities.contextWindow);
+            // A max_tokens the request sends explicitly is counted by the
+            // provider against the window: compaction budgets and the pre-send
+            // check plan against the input budget left after it. A capability
+            // maxOutputTokens that is not sent is not reserved.
+            const maxOut = await buildTurnMaxOutputTokens({
+                modelId,
+                hasProvider: !!provider,
+                providerType: provider?.type ?? null,
+                effectiveProviderType,
+                overrideSet: enabledModel?.capabilityOverrides?.maxOutputTokens !== undefined,
+                capsMaxOutputTokens: modelCapabilities.maxOutputTokens,
+            });
+            compactOutputExplicit = maxOut.explicit && typeof maxOut.maxOutputTokens === 'number' && maxOut.maxOutputTokens > 0;
+            const explicitReserve = compactOutputExplicit ? (maxOut.maxOutputTokens as number) : 0;
+            compactInputBudgetTokens = effectiveContextWindow(contextLimitKey(providerId, modelId), modelCapabilities.contextWindow, 128_000, explicitReserve);
             autoCompactMaxOutputTokens = modelCapabilities.maxOutputTokens;
 
             // Pre-initialize summary model for potential use in prepareStep.
@@ -30075,7 +30106,7 @@ ${memoryList}`;
                 // (presendInGo) when it would run it the same; prepare runs it
                 // here otherwise, or later (runPresendInNode) if a step that
                 // reads the messages stays Node's after all.
-                const presendContextWindow = contextWindow;
+                const presendContextWindow = compactInputBudgetTokens ?? contextWindow;
                 const presendSystemPrompt = systemPrompt;
                 presendDecideInput = () => {
                     const activeRows = databaseService.getActivePathMessages(threadId);
@@ -30784,6 +30815,7 @@ ${memoryList}`;
                 thresholdPercent: autoCompactSettings?.threshold || 80,
                 contextWindow: contextWindow ?? null,
                 maxOutputTokens: autoCompactMaxOutputTokens ?? null,
+                maxOutputTokensExplicit: compactOutputExplicit,
             },
             imageAspectRatio,
             userProviderOptions: enabledModel?.providerOptions ?? null,
@@ -31278,6 +31310,8 @@ ${memoryList}`;
             usesNativeContextManagement,
             useWireSafeBinaryCompactionEstimate,
             compactOutputLimit: autoCompactMaxOutputTokens,
+            compactOutputExplicit,
+            maxOutputTokensExplicit: compactOutputExplicit,
             fixedOverheadAtPrepare: fixedOverheadTokens,
             sanitizeStatelessResponseMessages,
             systemWithCache,
@@ -31949,12 +31983,13 @@ ${memoryList}`;
                                   cacheReadTokens: totalUsage.inputTokenDetails.cacheReadTokens ?? 0,
                               };
                     const outputLimit = caps.maxOutputTokens;
+                    const explicitOutput = prepared.compactOutputExplicit === true;
 
-                    if (isOverflow(usage, contextWindow, outputLimit, true)) {
+                    if (isOverflow(usage, contextWindow, outputLimit, true, explicitOutput)) {
                         console.log(
                             `[AutoCompact] Post-response overflow detected: inputTokens=${usage.inputTokens}, ` +
                                 `outputTokens=${usage.outputTokens}, cacheRead=${usage.cacheReadTokens}, ` +
-                                `contextWindow=${contextWindow}, outputReserve=${Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX)}`
+                                `contextWindow=${contextWindow}, outputReserve=${outputTokenReserve(outputLimit, explicitOutput)}`
                         );
                         // Notify frontend that compaction will be triggered on next request
                         cu.overflow = {
@@ -32350,6 +32385,8 @@ ${memoryList}`;
             systemPrompt,
             autoCompactSettings,
             contextWindow,
+            compactOutputLimit,
+            compactOutputExplicit,
             summaryAiModel,
             uiMessagesForCompaction,
             useWireSafeBinaryCompactionEstimate,
@@ -32364,6 +32401,8 @@ ${memoryList}`;
         if (!autoCompactSettings?.enabled || !contextWindow || !summaryAiModel) {
             return none;
         }
+        const explicitOutput = compactOutputExplicit === true;
+        const inputBudget = compactInputBudget(contextWindow, compactOutputLimit, explicitOutput);
 
         // The previous step's usage describes the request
         // BEFORE its newly produced tool result. Price the
@@ -32382,12 +32421,12 @@ ${memoryList}`;
 
         const thresholdPercent = Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95));
         const tryReArmSuspended = (currentTokens: number): boolean => {
-            const usagePct = (currentTokens / contextWindow) * 100;
+            const usagePct = (currentTokens / inputBudget) * 100;
             const suspendedAt =
                 typeof state.suspendedAtTokens === 'number' && Number.isFinite(state.suspendedAtTokens) && state.suspendedAtTokens > 0
                     ? state.suspendedAtTokens
                     : 0;
-            const reArmAt = thrashReArmThresholdTokens(contextWindow, suspendedAt);
+            const reArmAt = thrashReArmThresholdTokens(inputBudget, suspendedAt);
             if (usagePct < thresholdPercent - 10) {
                 state.suspended = false;
                 state.suspendedAtTokens = undefined;
@@ -32422,7 +32461,7 @@ ${memoryList}`;
         // the post-compaction request's actual usage — Discord: iamguantik).
         if (tokenUsage && state.verifyAfterCompaction) {
             const verifyCaps = await resolveModelCapabilities(providerId, modelId);
-            const verifyReserve = Math.min(verifyCaps.maxOutputTokens ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+            const verifyReserve = outputTokenReserve(verifyCaps.maxOutputTokens, explicitOutput);
             const verifyTrigger = Math.floor(Math.max(1, Math.min(contextWindow * (thresholdPercent / 100), contextWindow - verifyReserve)));
             const actualAfter = computeTotalContextTokens(tokenUsage.inputTokens, tokenUsage.outputTokens, tokenUsage.cacheReadTokens);
             state.verifyAfterCompaction = false;
@@ -32492,12 +32531,12 @@ ${memoryList}`;
         if (state.suspended && !handoff && !tryReArmSuspended(estimatedCurrentTokens)) {
             return none;
         }
-        const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+        const outputReserve = outputTokenReserve(outputLimit, explicitOutput);
         const thresholdTokens = Math.floor(
             Math.max(1, Math.min(contextWindow * (Math.max(1, Math.min(autoCompactSettings.threshold || 80, 95)) / 100), contextWindow - outputReserve))
         );
         const shouldCompactCurrentMessages = estimatedCurrentTokens >= thresholdTokens;
-        const previousRequestOverflowed = tokenUsage ? isOverflow(tokenUsage, contextWindow, outputLimit, true) : false;
+        const previousRequestOverflowed = tokenUsage ? isOverflow(tokenUsage, contextWindow, outputLimit, true, explicitOutput) : false;
         if (!shouldCompactCurrentMessages && !previousRequestOverflowed) {
             return none;
         }
@@ -32555,7 +32594,7 @@ ${memoryList}`;
 
             // Use compactModelMessages to directly handle ModelMessage[]
             const stepTargetTokenLimit = compactionTargetTokenLimit(
-                contextWindow,
+                inputBudget,
                 estimateTokensFromText(systemPrompt) + toolDefinitionTokens,
                 stepWireRatio,
                 autoCompactSettings.threshold || 80
@@ -35065,7 +35104,13 @@ ${memoryList}`;
                             // clamps by observed rejections — recovering from a token-limit error
                             // against a window the provider just rejected would loop forever.
                             const modelCapabilities = await resolveModelCapabilities(parsedModel.providerId, parsedModel.modelId, { threadId });
-                            const contextWindow = effectiveContextWindow(contextLimitKey(parsedModel.providerId, parsedModel.modelId), modelCapabilities.contextWindow);
+                            const outputReserve = resolveModelOutputReserve(model, modelCapabilities.maxOutputTokens);
+                            const contextWindow = effectiveContextWindow(
+                                contextLimitKey(parsedModel.providerId, parsedModel.modelId),
+                                modelCapabilities.contextWindow,
+                                128_000,
+                                outputReserve.reserve
+                            );
 
                             if (!contextWindow || contextWindow <= 0) {
                                 console.log('[TokenLimit] Cannot determine context window, cannot compact');

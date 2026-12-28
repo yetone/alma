@@ -28,6 +28,8 @@ export interface SubagentCompactionConfig {
     contextWindow: number;
     /** Model's max output tokens; bounds the output reserve. */
     outputLimit?: number;
+    /** contextWindow already has the explicit max_tokens reserved out of it. */
+    outputExplicit?: boolean;
     /** Auto-compact threshold in percent of the window (1–95). */
     thresholdPercent: number;
     /** Conversational turns the compactor always keeps. */
@@ -99,7 +101,10 @@ export function createSubagentCompactionStep(config: SubagentCompactionConfig) {
     const log = config.log ?? ((line: string) => console.log(line));
     const tag = `[Agent:AutoCompact ${config.label}]`;
     const fixedOverheadTokens = estimateTokensFromText(config.systemPrompt) + config.toolDefinitionTokens;
-    const trigger = subagentCompactionTrigger(config.contextWindow, config.thresholdPercent, config.outputLimit);
+    // An explicit max_tokens is already out of contextWindow; only the
+    // non-explicit 32k default still needs reserving here.
+    const outputReserve = config.outputExplicit ? 0 : config.outputLimit;
+    const trigger = subagentCompactionTrigger(config.contextWindow, config.thresholdPercent, outputReserve);
     const thresholdPct = Math.max(1, Math.min(config.thresholdPercent || 80, 95));
     let lastCompactionStep = Number.NEGATIVE_INFINITY;
     let verifyAfterCompaction = false;
@@ -163,7 +168,7 @@ export function createSubagentCompactionStep(config: SubagentCompactionConfig) {
                         `(in=${usage.inputTokens}, cacheRead=${usage.cacheReadTokens}, out=${usage.outputTokens}) of ${config.contextWindow}`
                 );
             }
-            const previousRequestOverflowed = usage ? isOverflow(usage, config.contextWindow, config.outputLimit, true) : false;
+            const previousRequestOverflowed = usage ? isOverflow(usage, config.contextWindow, outputReserve, true, config.outputExplicit === true) : false;
             if (current < trigger && !previousRequestOverflowed) return undefined;
         }
 

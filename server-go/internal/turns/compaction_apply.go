@@ -191,7 +191,7 @@ func (c *midTurnCompaction) plan(messages, tools []ai.ModelMessage, v gateVerdic
 	pl.rawEstimate = float64(sum) + overhead + 50
 	pl.ratio = wireToEstimateRatio(v.measured, pl.rawEstimate-float64(toolTokens))
 	pl.totalTokens = math.Max(v.measured, v.current)
-	pl.target = compactionTargetTokenLimitWithThreshold(c.gate.contextWindow, overhead, pl.ratio, c.gate.threshold)
+	pl.target = compactionTargetTokenLimitWithThreshold(c.gate.inputBudget(), overhead, pl.ratio, c.gate.threshold)
 
 	var clear func([]any) ([]any, bool)
 	if a.archive.Enabled && a.threadID != "" {
@@ -700,15 +700,6 @@ func (c *midTurnCompaction) broadcast(typ string, data any) {
 	if err := c.apply.threads.Broadcast(ctx, typ, data, nil); err != nil {
 		log.Printf("[turns] turn %s: %s broadcast: %v", c.turnID, typ, err)
 	}
-}
-
-// reserve is prepareStepCompaction's outputReserve.
-func (g *compactGate) reserve() float64 {
-	limit := float64(outputTokenMax)
-	if g.outputLimit != nil {
-		limit = *g.outputLimit
-	}
-	return math.Min(limit, outputTokenMax)
 }
 
 // previousClearedThrough is state.liveCompaction?.toolOutputsClearedThrough.

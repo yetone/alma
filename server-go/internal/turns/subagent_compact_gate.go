@@ -30,7 +30,14 @@ import (
 type subagentCompactGate struct {
 	ContextWindow float64  `json:"contextWindow"`
 	OutputLimit   *float64 `json:"outputLimit"`
-	Threshold     float64  `json:"threshold"`
+	// OutputReserve is the explicit max_tokens already taken out of
+	// ContextWindow: a provider refusal counts it too, so the reactive clamp
+	// subtracts it from rejected*0.85.
+	OutputReserve float64 `json:"outputReserve"`
+	// OutputExplicit: ContextWindow is the input budget after that reserve,
+	// so the gate must not subtract an output reserve again.
+	OutputExplicit bool    `json:"outputExplicit"`
+	Threshold      float64 `json:"threshold"`
 	// Overhead is estimateTokensFromText(systemPrompt) + toolDefinitionTokens.
 	Overhead float64 `json:"overhead"`
 	// KeepRecent is the settings' keepRecentMessages (absent: Node decides
@@ -49,7 +56,7 @@ func (g *subagentCompactGate) toCompactGate() *compactGate {
 	if th == 0 || math.IsNaN(th) {
 		th = 80 // thresholdPercent || 80
 	}
-	return &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
+	return &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, reserveDeducted: g.OutputExplicit, wireSafe: true}
 }
 
 func subagentStepUsage(o ai.PrepareStepOptions) (ai.Usage, []ai.ModelMessage, bool) {
@@ -165,7 +172,7 @@ func subagentCompactDue(label string, g *subagentCompactGate, o ai.PrepareStepOp
 	if th == 0 || math.IsNaN(th) {
 		th = 80 // thresholdPercent || 80
 	}
-	gate := &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
+	gate := &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, reserveDeducted: g.OutputExplicit, wireSafe: true}
 	usage, tools, _ := subagentStepUsage(o)
 	v, ok := gate.decideFull(usage, tools, o.Messages, g.Overhead)
 	if !ok || v.compact || v.current >= v.trigger*localGateMargin {
@@ -194,7 +201,7 @@ func subagentNothingToCompact(label string, g *subagentCompactGate, o ai.Prepare
 	if th == 0 || math.IsNaN(th) {
 		th = 80
 	}
-	gate := &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
+	gate := &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, reserveDeducted: g.OutputExplicit, wireSafe: true}
 	usage, tools, _ := subagentStepUsage(o)
 	v, ok := gate.decideFull(usage, tools, o.Messages, g.Overhead)
 	if !ok || !v.compact {

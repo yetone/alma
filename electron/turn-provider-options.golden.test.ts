@@ -111,8 +111,8 @@ const EFFORTS: Record<string, { supports: boolean; reasoning: Reasoning }> = {
     none: { supports: false, reasoning: { requested: 'high', threadEffort: null, projectDefault: null, levels: null } },
 };
 
-const AUTO_OFF = { enabled: false, thresholdPercent: 80, contextWindow: 200000, maxOutputTokens: 64000 };
-const AUTO_ON = { enabled: true, thresholdPercent: 80, contextWindow: 400000, maxOutputTokens: 128000 };
+const AUTO_OFF = { enabled: false, thresholdPercent: 80, contextWindow: 200000, maxOutputTokens: 64000, maxOutputTokensExplicit: false };
+const AUTO_ON = { enabled: true, thresholdPercent: 80, contextWindow: 400000, maxOutputTokens: 128000, maxOutputTokensExplicit: false };
 
 function req(prov: Prov, modelId: string, effort: keyof typeof EFFORTS, extra: Partial<TurnProviderOptionsRequest> = {}): TurnProviderOptionsRequest {
     return {
@@ -155,15 +155,20 @@ function cases(): Case[] {
 
     // Native context management thresholds.
     for (const [i, ac] of [
-        { enabled: true, thresholdPercent: 0, contextWindow: 200000, maxOutputTokens: null },
-        { enabled: true, thresholdPercent: 99, contextWindow: 1000000, maxOutputTokens: 0 },
-        { enabled: true, thresholdPercent: 0.5, contextWindow: 33000, maxOutputTokens: 40000 },
-        { enabled: true, thresholdPercent: 50, contextWindow: 10, maxOutputTokens: 8000 },
-        { enabled: true, thresholdPercent: 75, contextWindow: 272000.5, maxOutputTokens: 1234.5 },
-        { enabled: true, thresholdPercent: 80, contextWindow: null, maxOutputTokens: null },
-        { enabled: true, thresholdPercent: 80, contextWindow: 0, maxOutputTokens: null },
-        { enabled: true, thresholdPercent: 80, contextWindow: -5, maxOutputTokens: null },
-        { enabled: true, thresholdPercent: -20, contextWindow: 128000, maxOutputTokens: null },
+        { enabled: true, thresholdPercent: 0, contextWindow: 200000, maxOutputTokens: null, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 99, contextWindow: 1000000, maxOutputTokens: 0, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 0.5, contextWindow: 33000, maxOutputTokens: 40000, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 50, contextWindow: 10, maxOutputTokens: 8000, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 75, contextWindow: 272000.5, maxOutputTokens: 1234.5, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 80, contextWindow: null, maxOutputTokens: null, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 80, contextWindow: 0, maxOutputTokens: null, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 80, contextWindow: -5, maxOutputTokens: null, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: -20, contextWindow: 128000, maxOutputTokens: null, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 80, contextWindow: 1000000, maxOutputTokens: 393216, maxOutputTokensExplicit: true },
+        { enabled: true, thresholdPercent: 80, contextWindow: 400000, maxOutputTokens: 128000, maxOutputTokensExplicit: true },
+        { enabled: true, thresholdPercent: 80, contextWindow: 400000, maxOutputTokens: 128000, maxOutputTokensExplicit: false },
+        { enabled: true, thresholdPercent: 80, contextWindow: 272000.5, maxOutputTokens: 1234.5, maxOutputTokensExplicit: true },
+        { enabled: true, thresholdPercent: 80, contextWindow: 400000, maxOutputTokens: 0, maxOutputTokensExplicit: true },
     ].entries()) {
         add(`ncm-openai-${i}`, req(P.openai, 'gpt-5.4-mini', 'default', { autoCompact: ac }));
         add(`ncm-anthropic-${i}`, req(P.anthropic, 'claude-opus-4-8', 'default', { autoCompact: ac }));

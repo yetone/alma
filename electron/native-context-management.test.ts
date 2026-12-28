@@ -22,6 +22,28 @@ describe('resolveNativeContextManagement', () => {
         });
     });
 
+    it('reserves an explicit max_tokens out of the native compaction threshold (#255)', () => {
+        const explicit = resolveNativeContextManagement({
+            ...base,
+            providerType: 'openai',
+            modelId: 'gpt-6-astra',
+            baseURL: 'https://api.openai.com/v1',
+            maxOutputTokens: 393_216,
+            maxOutputTokensExplicit: true,
+        });
+        expect(explicit?.thresholdTokens).toBe(606_784);
+        expect(explicit?.options).toEqual({ contextManagement: [{ type: 'compaction', compactThreshold: 606_784 }] });
+        const capabilityOnly = resolveNativeContextManagement({
+            ...base,
+            providerType: 'openai',
+            modelId: 'gpt-6-astra',
+            baseURL: 'https://api.openai.com/v1',
+            maxOutputTokens: 393_216,
+            maxOutputTokensExplicit: false,
+        });
+        expect(capabilityOnly?.thresholdTokens).toBe(800_000);
+    });
+
     it('does not mistake a DeepSeek OpenAI-compatible endpoint for native compaction support', () => {
         expect(
             resolveNativeContextManagement({

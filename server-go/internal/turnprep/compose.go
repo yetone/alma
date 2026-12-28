@@ -604,7 +604,8 @@ func composeFlags(q *Request, c *Composed) {
 			v := *q.Compact.OutputLimit
 			p.CompactOutputLimit = &v
 		}
-		c.own("compactOutputLimit")
+		p.CompactOutputExplicit = q.Compact.OutputExplicit
+		c.own("compactOutputLimit", "compactOutputExplicit")
 	} else if q.Compact != nil {
 		c.not(orWhy(q.Compact.WindowWhy, q.Compact.OutputWhy), "compactOutputLimit")
 	}

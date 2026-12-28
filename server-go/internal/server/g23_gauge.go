@@ -82,7 +82,10 @@ func (s *Server) idleGaugeRead(ctx context.Context, threadID, providerID, modelI
 			return nil, "maxOutputTokens"
 		}
 	}
-	window, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(providerID, modelID), declared)
+	if n, explicit, why := s.turnExplicitMaxOutput(ctx, db, providerID, modelID); why == "" && explicit && n != nil && *n > 0 {
+		reserve = math.Floor(*n)
+	}
+	window, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(providerID, modelID), declared, 0)
 	if !ok {
 		return nil, "observed context limits"
 	}

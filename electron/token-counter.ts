@@ -389,13 +389,37 @@ export function computeTotalContextTokens(inputTokens: number, outputTokens: num
 }
 
 /**
+ * The output tokens a request reserves out of the context window: the whole
+ * explicit max_tokens when the turn sends one (the provider counts it against
+ * the window), else the 32k default capped by the model's output limit.
+ */
+export function outputTokenReserve(outputLimit?: number, explicit = false): number {
+    if (explicit && typeof outputLimit === 'number' && Number.isFinite(outputLimit) && outputLimit > 0) {
+        return Math.floor(outputLimit);
+    }
+    return Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+}
+
+/**
+ * The window left for input once an explicit max_tokens is reserved; the
+ * model's full window otherwise (a capability maxOutputTokens that is not
+ * sent is not reserved).
+ */
+export function compactInputBudget(contextWindow: number, outputLimit?: number, explicit = false): number {
+    if (explicit && typeof outputLimit === 'number' && Number.isFinite(outputLimit) && outputLimit > 0) {
+        return Math.max(8_000, contextWindow - Math.floor(outputLimit));
+    }
+    return contextWindow;
+}
+
+/**
  * The output reserve prepareStep keeps free: auto-compaction mid-turn fires
  * at min(threshold% of the window, window − this). The context gauge reports
  * it so its "auto-compacts at" line is the line that actually fires — at a
  * 116k window the reserve, not 80%, is the trigger (72%).
  */
-export function gaugeOutputReserve(outputLimit?: number): number {
-    return Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+export function gaugeOutputReserve(outputLimit?: number, explicit = false): number {
+    return outputTokenReserve(outputLimit, explicit);
 }
 
 /**
@@ -413,7 +437,13 @@ export function gaugeOutputReserve(outputLimit?: number): number {
  * @param autoCompactEnabled - Whether auto compaction is enabled (default: true)
  * @returns true if context has overflowed and compaction is needed
  */
-export function isOverflow(usage: TokenUsage, contextWindow: number, outputLimit?: number, autoCompactEnabled: boolean = true): boolean {
+export function isOverflow(
+    usage: TokenUsage,
+    contextWindow: number,
+    outputLimit?: number,
+    autoCompactEnabled: boolean = true,
+    explicit: boolean = false
+): boolean {
     // If auto compaction is disabled, never report overflow
     if (!autoCompactEnabled) return false;
 
@@ -423,9 +453,10 @@ export function isOverflow(usage: TokenUsage, contextWindow: number, outputLimit
     // Calculate total tokens used, handling different provider conventions
     const count = computeTotalContextTokens(usage.inputTokens, usage.outputTokens, usage.cacheReadTokens);
 
-    // Calculate output reserve (matching opencode's formula)
-    // output = Math.min(model.limit.output, OUTPUT_TOKEN_MAX) || OUTPUT_TOKEN_MAX
-    const outputReserve = Math.min(outputLimit ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX) || OUTPUT_TOKEN_MAX;
+    // Calculate output reserve (matching opencode's formula, or the whole
+    // explicit max_tokens the provider counts against the window). An
+    // explicit zero means the caller already deducted the reserve.
+    const outputReserve = explicit ? outputTokenReserve(outputLimit, true) : outputTokenReserve(outputLimit, false) || OUTPUT_TOKEN_MAX;
 
     // Calculate usable context (context minus output reserve)
     const usable = contextWindow - outputReserve;

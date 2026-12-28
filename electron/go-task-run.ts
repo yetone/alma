@@ -60,6 +60,7 @@ import { getReasoningProviderOptions, mergeProviderOptions } from './reasoning-p
 import type { JSONObject } from '@ai-sdk/provider';
 import { resolveModelCapabilities, resolveModelCapabilitiesFromString } from './resolve-model-capabilities';
 import { contextLimitKey, effectiveContextWindow } from './contextLimits';
+import { resolveModelOutputReserve } from './model-output-reserve';
 import { estimateTokensFromText } from './token-counter';
 import { resolveAutoCompactSettings } from '../shared/lib/autoCompactDefaults';
 import { createSubagentCompactionStep } from './tools/subagentCompaction';
@@ -228,20 +229,36 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
     const execProvider = typeof executionModel === 'string' ? null : executionModel.provider;
 
     // G3c: the step's trigger config, which Go checks before it asks the step.
-    let compactGate = null as { contextWindow: number; outputLimit?: number; threshold: number; overhead: number; keepRecent?: number } | null;
+    let compactGate = null as {
+        contextWindow: number;
+        outputLimit?: number;
+        outputReserve?: number;
+        outputExplicit?: boolean;
+        threshold: number;
+        overhead: number;
+        keepRecent?: number;
+    } | null;
     const compactionStep = await (async () => {
         try {
             const settingsResult = databaseService.getSettings();
             const autoCompactSettings = resolveAutoCompactSettings(settingsResult ? JSON.parse(settingsResult.settingsData) : null);
             if (!autoCompactSettings.enabled) return null;
             const capabilities = await resolveModelCapabilitiesFromString(executionModelString ?? execModelId ?? '');
-            const contextWindow = effectiveContextWindow(contextLimitKey(parsedExec.providerId, execModelId ?? ''), capabilities.contextWindow);
+            const outputReserve = resolveModelOutputReserve(executionModelString ?? execModelId ?? '', capabilities.maxOutputTokens);
+            const contextWindow = effectiveContextWindow(
+                contextLimitKey(parsedExec.providerId, execModelId ?? ''),
+                capabilities.contextWindow,
+                128_000,
+                outputReserve.reserve
+            );
             const summaryParsed = autoCompactSettings.summaryModel ? parseModelString(autoCompactSettings.summaryModel) : null;
             const summaryModel = (summaryParsed && (await getAIModelByProviderId(summaryParsed.providerId, summaryParsed.modelId))) || executionModel;
             const toolDefinitionTokens = estimateTokensFromText(JSON.stringify(tools));
             compactGate = {
                 contextWindow,
                 ...(typeof capabilities.maxOutputTokens === 'number' ? { outputLimit: capabilities.maxOutputTokens } : {}),
+                ...(outputReserve.reserve > 0 ? { outputReserve: outputReserve.reserve } : {}),
+                ...(outputReserve.explicit ? { outputExplicit: true } : {}),
                 threshold: autoCompactSettings.threshold,
                 overhead: estimateTokensFromText(systemPrompt) + toolDefinitionTokens,
                 // G3c: Go answers a due compact with nothing to compact itself (subagentNothingToCompact).
@@ -251,6 +268,7 @@ export async function goTaskRunSetup(body: Body): Promise<Body> {
                 label: task.id,
                 contextWindow,
                 outputLimit: capabilities.maxOutputTokens,
+                outputExplicit: outputReserve.explicit,
                 thresholdPercent: autoCompactSettings.threshold,
                 keepRecentMessages: autoCompactSettings.keepRecentMessages,
                 systemPrompt,
@@ -428,15 +446,18 @@ export async function goTaskSetupTemplate(threadId: string): Promise<Body | null
     } catch {
         return skipSetup('compaction settings'); // run-setup's catch turns compaction off and logs it: left to run-setup
     }
-    const compactFor = (modelId: string): Body | undefined =>
-        capabilities
-            ? {
-                  contextWindow: effectiveContextWindow(contextLimitKey(parsedExec.providerId, modelId), capabilities.contextWindow),
-                  ...(typeof capabilities.maxOutputTokens === 'number' ? { outputLimit: capabilities.maxOutputTokens } : {}),
-                  threshold: autoCompact.threshold,
-                  ...(typeof autoCompact.keepRecentMessages === 'number' ? { keepRecent: autoCompact.keepRecentMessages } : {}),
-              }
-            : undefined;
+    const compactFor = (modelId: string): Body | undefined => {
+        if (!capabilities) return undefined;
+        const outputReserve = resolveModelOutputReserve(`${parsedExec.providerId}:${modelId}`, capabilities.maxOutputTokens);
+        return {
+            contextWindow: effectiveContextWindow(contextLimitKey(parsedExec.providerId, modelId), capabilities.contextWindow, 128_000, outputReserve.reserve),
+            ...(typeof capabilities.maxOutputTokens === 'number' ? { outputLimit: capabilities.maxOutputTokens } : {}),
+            ...(outputReserve.reserve > 0 ? { outputReserve: outputReserve.reserve } : {}),
+            ...(outputReserve.explicit ? { outputExplicit: true } : {}),
+            threshold: autoCompact.threshold,
+            ...(typeof autoCompact.keepRecentMessages === 'number' ? { keepRecent: autoCompact.keepRecentMessages } : {}),
+        };
+    };
     const common = {
         threadId,
         providerId: parsedExec.providerId,

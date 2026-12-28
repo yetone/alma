@@ -152,6 +152,29 @@ describe('effectiveContextWindow', () => {
         recordRejection(MODEL, 1_001);
         expect(effectiveContextWindow(MODEL, 200_000)).toBeGreaterThanOrEqual(8_000);
     });
+
+    it('reserves an explicit max_tokens out of the window', () => {
+        // #255: a 1M model sending max_tokens=393216 has 606784 input tokens.
+        expect(effectiveContextWindow(MODEL, 1_000_000, 128_000, 393_216)).toBe(606_784);
+        expect(effectiveContextWindow(MODEL, 1_000_000, 128_000, 393_216.9)).toBe(606_784);
+        expect(effectiveContextWindow(MODEL, 1_000_000, 128_000, 0)).toBe(1_000_000);
+    });
+
+    it('subtracts the explicit reserve from the rejection clamp too', () => {
+        // floor(1,103,946 * 0.85) = 938,354; less 393,216 = 545,138.
+        recordRejection(MODEL, 1_103_946);
+        expect(effectiveContextWindow(MODEL, 1_000_000, 128_000, 393_216)).toBe(545_138);
+    });
+
+    it('subtracts the explicit reserve from the accepted floor', () => {
+        recordRejection(MODEL, 300_000);
+        recordAcceptance(MODEL, 280_000);
+        expect(effectiveContextWindow(MODEL, 1_000_000, 128_000, 100_000)).toBe(180_000);
+    });
+
+    it('keeps the 8k floor when the reserve exceeds the window', () => {
+        expect(effectiveContextWindow(MODEL, 200_000, 128_000, 393_216)).toBe(8_000);
+    });
 });
 
 // Discord: 0XF4 — an empty-body 400 carries no token count; the request's size is the bound.

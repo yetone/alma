@@ -84,10 +84,11 @@ type TurnProviderOptionsRequest struct {
 		Levels         []string `json:"levels"`
 	} `json:"reasoning"`
 	AutoCompact struct {
-		Enabled          bool     `json:"enabled"`
-		ThresholdPercent float64  `json:"thresholdPercent"`
-		ContextWindow    *float64 `json:"contextWindow"`
-		MaxOutputTokens  *float64 `json:"maxOutputTokens"`
+		Enabled                 bool     `json:"enabled"`
+		ThresholdPercent        float64  `json:"thresholdPercent"`
+		ContextWindow           *float64 `json:"contextWindow"`
+		MaxOutputTokens         *float64 `json:"maxOutputTokens"`
+		MaxOutputTokensExplicit bool     `json:"maxOutputTokensExplicit"`
 	} `json:"autoCompact"`
 	ImageAspectRatio    json.RawMessage `json:"imageAspectRatio"`
 	UserProviderOptions json.RawMessage `json:"userProviderOptions"`
@@ -415,6 +416,9 @@ func (req *TurnProviderOptionsRequest) nativeContextManagement(providerType stri
 	reserve := float64(outputTokenMax)
 	if ac.MaxOutputTokens != nil {
 		reserve = math.Min(*ac.MaxOutputTokens, outputTokenMax)
+		if ac.MaxOutputTokensExplicit && *ac.MaxOutputTokens > 0 {
+			reserve = math.Floor(*ac.MaxOutputTokens)
+		}
 	}
 	threshold = math.Max(1, math.Floor(math.Min(cw*(percent/100), cw-reserve)))
 	baseURL := ""

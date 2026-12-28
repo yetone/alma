@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -74,7 +75,7 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, threadID, pr
 			return c
 		}
 	}
-	w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(providerID, modelID), declared)
+	w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(providerID, modelID), declared, 0)
 	if !ok {
 		c.WindowWhy = "an observed limit JavaScript reads otherwise"
 		return c
@@ -89,7 +90,33 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, threadID, pr
 			c.OutputWhy = "a max output that is not a number"
 		}
 	}
+	if n, explicit, why := s.turnExplicitMaxOutput(ctx, db, providerID, modelID); why != "" {
+		if c.OutputWhy == "" {
+			c.OutputWhy = why
+		}
+	} else {
+		c.OutputExplicit = explicit && n != nil && *n > 0
+	}
 	return c
+}
+
+// turnExplicitMaxOutput is computeTurnMaxOutputTokens for a database
+// provider: the maxOutputTokens the turn sends and whether it is explicit
+// (the provider requires max_tokens, or the user overrode it).
+func (s *Server) turnExplicitMaxOutput(ctx context.Context, db *sql.DB, providerID, modelID string) (*float64, bool, string) {
+	reqObj, why := s.turnMaxOutInputs(ctx, db, providerID, modelID)
+	if why != "" {
+		return nil, false, why
+	}
+	var req turns.TurnMaxOutputTokensRequest
+	if err := json.Unmarshal(jsonx.Marshal(reqObj), &req); err != nil {
+		return nil, false, "max output request: " + err.Error()
+	}
+	n, explicit, err := turns.ComputeMaxOutputTokens(&req)
+	if err != nil {
+		return nil, false, err.Error()
+	}
+	return n, explicit, ""
 }
 
 // turnCaps is resolveModelCapabilities for a database provider (the row's

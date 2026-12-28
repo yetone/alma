@@ -915,7 +915,11 @@ func subagentReactiveWindow(gate *subagentCompactGate, rejected float64, attempt
 		win = gate.ContextWindow
 	}
 	if rejected > 1000 {
-		clamped := math.Max(8000, math.Floor(rejected*0.85))
+		reserve := 0.0
+		if gate != nil && gate.OutputReserve > 0 {
+			reserve = gate.OutputReserve
+		}
+		clamped := math.Max(8000, math.Floor(rejected*0.85)-reserve)
 		if win <= 0 || clamped < win {
 			win = clamped
 		}

@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+	"math"
 	"path/filepath"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
@@ -87,7 +88,11 @@ func buildPresend(q *Request, p *nodebridge.TurnPrepareResponse, node *jsonx.Obj
 	d.Set("systemPrompt", sys)
 	d.Set("toolDefinitionTokens", tdt)
 	d.Set("fixedOverheadTokens", float64(acpsession.EstimateTokens(sys))+tdt)
-	d.Set("contextWindow", *q.Compact.Window)
+	cw := *q.Compact.Window
+	if q.Compact.OutputExplicit && q.Compact.OutputLimit != nil && *q.Compact.OutputLimit > 0 {
+		cw = math.Max(8_000, cw-math.Floor(*q.Compact.OutputLimit))
+	}
+	d.Set("contextWindow", cw)
 	d.Set("threshold", orNumber(q.Compact.Settings.Val("threshold"), 80))
 	d.Set("configuredKeepRecentMessages", orNumber(q.Compact.Settings.Val("keepRecentMessages"), 4))
 	borrow := func(k, why string) {

@@ -80,7 +80,7 @@ func TestMidTurnCompactionConvergenceCircuitBreaker(t *testing.T) {
 
 	const tid = "th-midturn-breaker"
 	cw := 1_000_000.0
-	gate := newCompactGate(json.RawMessage(`{"enabled":true,"threshold":70}`), &cw, nil, false)
+	gate := newCompactGate(json.RawMessage(`{"enabled":true,"threshold":70}`), &cw, nil, false, false)
 	if gate == nil {
 		t.Fatal("nil gate")
 	}
@@ -167,7 +167,7 @@ func TestMidTurnVerifyCooldownAndSuspendedReArm(t *testing.T) {
 
 	const tid = "th-midturn-rearm"
 	cw := 272_000.0
-	gate := newCompactGate(json.RawMessage(`{"enabled":true,"threshold":65}`), &cw, nil, false)
+	gate := newCompactGate(json.RawMessage(`{"enabled":true,"threshold":65}`), &cw, nil, false, false)
 	if gate == nil {
 		t.Fatal("nil gate")
 	}
@@ -383,7 +383,7 @@ func TestToolHandoffDoesNotConsumeCompactionVerification(t *testing.T) {
 	cw, last := 272_000.0, 1.0
 	c := &midTurnCompaction{
 		enabled:            true,
-		gate:               newCompactGate(json.RawMessage(`{"enabled":true,"threshold":65}`), &cw, nil, false),
+		gate:               newCompactGate(json.RawMessage(`{"enabled":true,"threshold":65}`), &cw, nil, false, false),
 		overhead:           &overheadModel{systemTokens: overhead},
 		rememberedOverhead: &overhead,
 		state:              nodebridge.TurnCompactState{LastCompactionStep: &last, VerifyAfterCompaction: true},

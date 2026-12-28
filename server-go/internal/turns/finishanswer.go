@@ -49,10 +49,13 @@ type FinishFacts struct {
 	CronForWhy string
 	// Window is effectiveContextWindow(modelId, caps.contextWindow) and
 	// MaxOut caps.maxOutputTokens (nil: undefined) of
-	// resolveModelCapabilities, or WindowWhy.
-	Window    float64
-	MaxOut    *float64
-	WindowWhy string
+	// resolveModelCapabilities, or WindowWhy. MaxOutExplicit is whether the
+	// turn sends MaxOut as max_tokens (the provider counts it against the
+	// window).
+	Window         float64
+	MaxOut         *float64
+	MaxOutExplicit bool
+	WindowWhy      string
 	// HeartbeatQuiet (G7 (d) step 4): isQuietHeartbeatCompletion of a
 	// heartbeat turn's stored reply, as Go read it (nil: not read, the
 	// heartbeat completion is not built).
@@ -262,7 +265,7 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 				enabled = jsonx.Truthy(so.Val("enabled"))
 			}
 		}
-		if enabled && isOverflowJS(ovIn, ovOut, ovCache, w, facts.MaxOut) {
+		if enabled && isOverflowJS(ovIn, ovOut, ovCache, w, facts.MaxOut, facts.MaxOutExplicit) {
 			ov := jsonx.NewObject()
 			ov.Set("threadId", p.ThreadID)
 			ov.Set("totalTokens", tokens)
@@ -275,7 +278,7 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 }
 
 // isOverflowJS is token-counter.ts isOverflow (auto compaction on).
-func isOverflowJS(in, out, cache, window float64, outputLimit *float64) bool {
+func isOverflowJS(in, out, cache, window float64, outputLimit *float64, outputExplicit bool) bool {
 	if window == 0 {
 		return false
 	}
@@ -285,6 +288,9 @@ func isOverflowJS(in, out, cache, window float64, outputLimit *float64) bool {
 		limit = *outputLimit
 	}
 	reserve := math.Min(limit, outputTokenMax)
+	if outputExplicit && limit > 0 {
+		reserve = math.Floor(limit)
+	}
 	if reserve == 0 || math.IsNaN(reserve) {
 		reserve = outputTokenMax
 	}

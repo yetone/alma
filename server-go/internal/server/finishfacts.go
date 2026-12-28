@@ -76,12 +76,15 @@ func (s *Server) finishFacts(ctx context.Context, p *nodebridge.TurnPrepareRespo
 				return f
 			}
 		}
-		w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(p.ProviderID, p.ModelID), declared)
+		w, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(p.ProviderID, p.ModelID), declared, 0)
 		if !ok {
 			f.WindowWhy = "an observed limit JavaScript reads otherwise"
 			break
 		}
 		f.Window = w
+		if n, explicit, why := s.turnExplicitMaxOutput(ctx, db, p.ProviderID, p.ModelID); why == "" {
+			f.MaxOutExplicit = explicit && n != nil && *n > 0
+		}
 	}
 	return f
 }

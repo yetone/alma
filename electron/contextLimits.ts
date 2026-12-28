@@ -230,8 +230,13 @@ export function getObservedLimit(modelKey: string): ObservedLimit | undefined {
  * the other is a claim. An implausible declared window is discarded outright —
  * a catalog asserting tens of millions is a typo, and trusting it means never
  * compacting at all.
+ *
+ * `outputReserve` is the maxOutputTokens a request sends explicitly (the
+ * provider requires max_tokens, or the user overrode it): the provider counts
+ * it against the window, so the effective input budget is the window less
+ * that reserve. A capability maxOutputTokens that is not sent is not reserved.
  */
-export function effectiveContextWindow(modelKey: string, declared: number | undefined, fallback = 128_000): number {
+export function effectiveContextWindow(modelKey: string, declared: number | undefined, fallback = 128_000, outputReserve = 0): number {
     let window = declared && declared > 0 ? declared : fallback;
     if (window > IMPLAUSIBLE_WINDOW) window = fallback;
     const guessed = !(declared && declared > 0 && declared <= IMPLAUSIBLE_WINDOW);
@@ -248,7 +253,8 @@ export function effectiveContextWindow(modelKey: string, declared: number | unde
         // 128k. A declared window, the user's own above all, is never raised.
         if (guessed) window = Math.max(window, floor);
     }
-    return Math.max(8_000, window);
+    const reserve = Number.isFinite(outputReserve) && outputReserve > 0 ? Math.floor(outputReserve) : 0;
+    return Math.max(8_000, window - reserve);
 }
 
 /** Test seam. */

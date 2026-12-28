@@ -176,7 +176,11 @@ func (s *Server) planCompactManual(ctx context.Context, threadID, model string) 
 			return node("compact: context window not a number")
 		}
 	}
-	window, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(cpid, cmid), declared)
+	reserve := 0.0
+	if n, explicit, why := s.turnExplicitMaxOutput(ctx, db, cpid, cmid); why == "" && explicit && n != nil && *n > 0 {
+		reserve = *n
+	}
+	window, ok := turnprep.EffectiveContextWindow(turnprep.ObservedLimits(s.cfg.DataDir), turnprep.LimitKey(cpid, cmid), declared, reserve)
 	if !ok {
 		return node("compact: observed limits")
 	}

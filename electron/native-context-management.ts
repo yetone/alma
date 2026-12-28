@@ -1,4 +1,4 @@
-import { OUTPUT_TOKEN_MAX } from './token-counter';
+import { outputTokenReserve } from './token-counter';
 import type { JSONObject } from '@ai-sdk/provider';
 
 export interface NativeContextManagementConfig {
@@ -10,6 +10,8 @@ export interface NativeContextManagementConfig {
     contextWindow?: number;
     thresholdPercent: number;
     maxOutputTokens?: number;
+    /** maxOutputTokens is sent as max_tokens (the provider counts it against the window). */
+    maxOutputTokensExplicit?: boolean;
 }
 
 export interface NativeContextManagementOptions {
@@ -21,7 +23,7 @@ export interface NativeContextManagementOptions {
 function thresholdTokens(config: NativeContextManagementConfig): number | null {
     if (!config.enabled || !config.contextWindow || config.contextWindow <= 0) return null;
     const percent = Math.max(1, Math.min(config.thresholdPercent || 80, 95));
-    const outputReserve = Math.min(config.maxOutputTokens ?? OUTPUT_TOKEN_MAX, OUTPUT_TOKEN_MAX);
+    const outputReserve = outputTokenReserve(config.maxOutputTokens, config.maxOutputTokensExplicit === true);
     return Math.max(1, Math.floor(Math.min(config.contextWindow * (percent / 100), config.contextWindow - outputReserve)));
 }
 

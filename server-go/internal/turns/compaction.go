@@ -160,7 +160,7 @@ func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnC
 	}
 	c.enabled = settings.Enabled && p.ContextWindow != nil && *p.ContextWindow > 0 && p.HasSummaryModel && !p.UsesNativeContextManagement
 	if c.enabled && os.Getenv("ALMA_NODE_STEP_COMPACT_GATE") != "1" && os.Getenv("ALMA_NODE_COMPACT") != "1" {
-		c.gate = newCompactGate(p.AutoCompactSettings, p.ContextWindow, p.CompactOutputLimit, p.UseWireSafeBinaryCompactionEstimate)
+		c.gate = newCompactGate(p.AutoCompactSettings, p.ContextWindow, p.CompactOutputLimit, p.CompactOutputExplicit, p.UseWireSafeBinaryCompactionEstimate)
 		if c.gate != nil {
 			if c.overhead = newOverheadModel(p.CompactOverhead); c.overhead != nil && c.overhead.hasTools && goTools != nil {
 				c.overhead.tools = goTools
@@ -332,7 +332,7 @@ func (c *midTurnCompaction) tryReArmSuspended(stepNumber int, currentTokens floa
 	suspendedAt := c.state.SuspendedAtTokens
 	c.mu.Unlock()
 
-	cw := c.gate.contextWindow
+	cw := c.gate.inputBudget()
 	thresholdPct := math.Max(1, math.Min(c.gate.threshold, 95))
 	usagePct := (currentTokens / cw) * 100
 	reArmAt := thrashReArmThresholdTokens(cw, suspendedAt)

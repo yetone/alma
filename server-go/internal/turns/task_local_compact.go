@@ -234,7 +234,7 @@ func (b localTaskSide) compact(ctx context.Context, taskID string, raw json.RawM
 		if th == 0 || math.IsNaN(th) {
 			th = 80
 		}
-		gate = &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, wireSafe: true}
+		gate = &compactGate{contextWindow: g.ContextWindow, threshold: th, outputLimit: g.OutputLimit, reserveDeducted: g.OutputExplicit, wireSafe: true}
 	}
 	if !req.Force {
 		run.mu.Lock()
