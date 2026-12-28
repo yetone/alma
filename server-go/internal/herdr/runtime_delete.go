@@ -46,10 +46,15 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	err := func() error {
 		defer r.o.After(30_000, func() { r.Use.SetClosing(paneID, false) })
 		if others == 0 {
-			if err := r.keepWorkspace(jsonx.ToString(tabID)); err != nil {
-				return err
+			// Only deleting an agent chat (live or sleeping) opens a fresh
+			// terminal to keep its workspace; deleting a plain shell closes it
+			// for good (matching CloseTab's 6ea7cce2b / 537472992 behavior).
+			if jsonx.Truthy(agent) || jsonx.Truthy(session) {
+				if err := r.keepWorkspace(jsonx.ToString(tabID)); err != nil {
+					return err
+				}
 			}
-			_, err := r.Calls.Call("tab.close", obj("tab_id", tabID), archiveCallTimeout)
+			_, err := r.Calls.Call("tab.close", obj("tab_id", tabID, KeepWorkspaceParam, true), archiveCallTimeout)
 			return err
 		}
 		_, err := r.Calls.Call("pane.close", obj("pane_id", paneID), archiveCallTimeout)

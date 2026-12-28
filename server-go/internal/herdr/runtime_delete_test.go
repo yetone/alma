@@ -92,7 +92,7 @@ func TestDeleteChatRoute(t *testing.T) {
 	}
 	got := routetest.Obj(t, reg, "POST", "/api/herdr/delete", `{"pane":"w1:p1","session_record":true}`, 200)
 	wantJSON(t, got, `{"ok":true,"removed":[`+jsonx.MarshalString(filepath.Join(project, "sess-1.jsonl"))+`]}`)
-	if c := b.calls(); c != `tab.close {"tab_id":"w1:t1"}` {
+	if c := b.calls(); c != `tab.close {"tab_id":"w1:t1","keep_workspace":true}` {
 		t.Fatal(c)
 	}
 	if len(paused) != 1 || paused[0] != 1_500 {
@@ -120,7 +120,7 @@ func TestDeleteChatRouteMirrorsNode(t *testing.T) {
 		"const agent = p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null);",
 		"const session = p.agent_session?.value || this.sleep.get(paneId)?.agent_session.value || '';",
 		"const others = (snap?.panes ?? []).filter(q => q.tab_id === p.tab_id && q.pane_id !== paneId);",
-		"if (!others.length) await this.keepWorkspace(p.tab_id);\n            await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id });",
+		"if (!others.length && (agent || session)) await this.keepWorkspace(p.tab_id);\n            await this.call(others.length ? 'pane.close' : 'tab.close', others.length ? { pane_id: paneId } : { tab_id: p.tab_id, keep_workspace: true });",
 		"if (!others.length && this.pins.list().includes(p.tab_id)) this.pins.set(p.tab_id, false);",
 		"for (const c of this.archive.list()) if (c.agent === agent && c.session === session) this.archive.remove(c.id);\n            this.archive.hide(agent, session);",
 		"if (sessionRecord && session && hasSessionRecord(agent)) {",
@@ -131,4 +131,75 @@ func TestDeleteChatRouteMirrorsNode(t *testing.T) {
 			t.Errorf("index.ts no longer has %q", line)
 		}
 	}
+}
+
+func TestDeleteChatKeepWorkspace(t *testing.T) {
+	defer func(h func(string) string) { hostDir = h }(hostDir)
+	hostDir = func(string) string { return "" }
+
+	t.Run("plain shell last tab closes without spawning replacement", func(t *testing.T) {
+		dir, home := t.TempDir(), t.TempDir()
+		snap := jobj(t, `{"workspaces":[{"workspace_id":"w1","label":"shell","folder":"/code/shell"}],
+			"tabs":[{"tab_id":"w1:t1","workspace_id":"w1"}],
+			"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":null,"cwd":"/code/shell"}]}`)
+		r, b := routeRuntime(t, dir, home, snap, func(int) {})
+		reg := router.New("")
+		s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r}
+		s.sleep = func(int) {}
+		s.kill = func(float64, string) {}
+		s.Register(reg)
+
+		wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/delete", `{"pane":"w1:p1"}`, 200), `{"ok":true,"removed":[]}`)
+		if c := b.calls(); c != `tab.close {"tab_id":"w1:t1","keep_workspace":true}` {
+			t.Fatalf("calls = %s", c)
+		}
+	})
+
+	t.Run("agent chat last tab keeps workspace with replacement terminal", func(t *testing.T) {
+		dir, home := t.TempDir(), t.TempDir()
+		snap := jobj(t, `{"workspaces":[{"workspace_id":"w1","label":"app","folder":"/code/app"}],
+			"tabs":[{"tab_id":"w1:t1","workspace_id":"w1","label":"Fix"}],
+			"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","cwd":"/code/app",
+				"agent_session":{"agent":"claude","kind":"id","value":"sess-1"}}]}`)
+		r, b := routeRuntime(t, dir, home, snap, func(int) {})
+		reg := router.New("")
+		s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r}
+		s.sleep = func(int) {}
+		s.kill = func(float64, string) {}
+		s.Register(reg)
+
+		wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/delete", `{"pane":"w1:p1"}`, 200), `{"ok":true,"removed":[]}`)
+		want := "tab.create {\"workspace_id\":\"w1\",\"focus\":false,\"cwd\":\"/code/app\"}\ntab.close {\"tab_id\":\"w1:t1\",\"keep_workspace\":true}"
+		if c := b.calls(); c != want {
+			t.Fatalf("calls = %q, want %q", c, want)
+		}
+	})
+
+	t.Run("sleeping chat last tab keeps workspace with replacement terminal", func(t *testing.T) {
+		dir, home := t.TempDir(), t.TempDir()
+		snap := jobj(t, `{"workspaces":[{"workspace_id":"w1","label":"app","folder":"/code/app"}],
+			"tabs":[{"tab_id":"w1:t1","workspace_id":"w1","label":"Slept"}],
+			"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":null,"cwd":"/code/app"}]}`)
+		r, b := routeRuntime(t, dir, home, snap, func(int) {})
+		r.Sleep.Add(obj(
+			"pane_id", "w1:p1",
+			"tab_id", "w1:t1",
+			"workspace_id", "w1",
+			"agent", "claude",
+			"agent_session", obj("agent", "claude", "kind", "id", "value", "sess-slept"),
+			"cwd", "/code/app",
+			"asleep", true,
+		))
+		reg := router.New("")
+		s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r}
+		s.sleep = func(int) {}
+		s.kill = func(float64, string) {}
+		s.Register(reg)
+
+		wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/delete", `{"pane":"w1:p1"}`, 200), `{"ok":true,"removed":[]}`)
+		want := "tab.create {\"workspace_id\":\"w1\",\"focus\":false,\"cwd\":\"/code/app\"}\ntab.close {\"tab_id\":\"w1:t1\",\"keep_workspace\":true}"
+		if c := b.calls(); c != want {
+			t.Fatalf("calls = %q, want %q", c, want)
+		}
+	})
 }
