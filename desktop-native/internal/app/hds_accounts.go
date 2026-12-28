@@ -28,7 +28,48 @@ import (
 const hdsAccountsAnchor = "settings-general-agent-accounts"
 
 // hdsAccountKinds is the agents that can have more than one login.
-var hdsAccountKinds = []herdr.AgentKind{"claude", "codex"}
+var hdsAccountKinds = []herdr.AgentKind{"claude", "codex", "agy"}
+
+// hdsOpenAddAccount opens the shared Add Account dialog. When lockAgent is
+// true (opened from a specific ACP provider card), the agent selector is
+// hidden so only accounts for that provider can be created.
+func (a *App) hdsOpenAddAccount(agent string, lockAgent bool) {
+	s := &a.hds.accounts
+	s.open, s.edit, s.name, s.dir, s.err, s.advanced, s.lockAgent = true, "", "", "", "", false, lockAgent
+	if agent != "" {
+		s.agent = agent
+	} else if s.agent == "" {
+		s.agent = string(hdsAccountKinds[0])
+	}
+}
+
+// hdsAccountSignIn launches interactive browser sign-in for an Antigravity
+// account and refreshes both accounts and quotas once complete.
+func (a *App) hdsAccountSignIn(x api.AgentAccount) {
+	s := &a.hds.accounts
+	client := a.client
+	if client == nil || x.ID == "" || s.signingIn != "" {
+		return
+	}
+	s.signingIn = x.ID
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		_, err := client.LoginAgentAccount(ctx, x.ID)
+		a.update(func() {
+			s.signingIn = ""
+			if err != nil {
+				a.pushToast(toastError, hdsAccountWhy(err), "")
+				return
+			}
+			s.asking = false
+			a.hdsAccountsAsk(true)
+			if f := a.quotaHere(); f != nil {
+				a.quotaFetch(f, true)
+			}
+		})
+	}()
+}
 
 // ---- the new chat's chip ----
 
@@ -158,19 +199,26 @@ type hdsAccounts struct {
 	asking bool
 
 	// The Add dialog, or with edit the rename one.
-	open     bool
-	pres     presence
-	edit     string
-	agent    string
-	name     string
-	dir      string
-	advanced bool
-	busy     bool
-	err      string
+	open      bool
+	pres      presence
+	edit      string
+	agent     string
+	lockAgent bool
+	name      string
+	dir       string
+	advanced  bool
+	busy      bool
+	err       string
+	signingIn string
 
 	removing   bool
 	removePres presence
 	remove     api.AgentAccount
+
+	// Per-provider UI state in Settings → Providers (search & collapsible quota).
+	search    map[string]string
+	expanded  map[string]bool
+	expandAll map[string]bool
 }
 
 // hdsAccountsAsk reads them, at most every 30 s while Settings shows them.
@@ -221,12 +269,14 @@ func (a *App) hdsAccountsSetting(c *ui.Context, p *theme.Palette) {
 	row := sRowSpec{
 		title: T("settings.general.agentAccounts", "Agent accounts"),
 		control: func() {
-			if sButton(c.Key("add-account"), p, btnOutlineSm, T("settings.general.addAccount", "Add account…"), false).Clicked() {
-				s.open, s.edit, s.name, s.dir, s.err, s.advanced = true, "", "", "", "", false
-				if s.agent == "" {
-					s.agent = string(hdsAccountKinds[0])
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				if len(s.got.Accounts) > 0 {
+					a.accountMaskButton(c, p, "mask-accounts")
 				}
-			}
+				if sButton(c.Key("add-account"), p, btnOutlineSm, T("settings.general.addAccount", "Add account…"), false).Clicked() {
+					a.hdsOpenAddAccount("", false)
+				}
+			})
 		},
 	}
 	if len(s.got.Accounts) > 0 {
@@ -248,16 +298,26 @@ func (a *App) hdsAccountsList(c *ui.Context, p *theme.Palette) {
 				hdsAgentMark(c, p, x.Agent, false, false)
 				ui.Text(c, x.Name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
 					TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Tooltip(x.Dir)
-				who := x.Email
+				who := a.displayAccountEmail(x.Email)
 				if !x.SignedIn {
 					who = T("settings.general.accountSignsIn", "Signs in with its first chat")
 				}
 				if who != "" {
 					ui.Text(c, who).Shrink(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…")
 				}
-				ui.Row(c.Key("do")).Gap(1.625).Shrink(0).Children(func() {
+				ui.Row(c.Key("do")).Gap(1.625).Shrink(0).AlignItems(ui.Center).Children(func() {
+					if !x.SignedIn {
+						lbl := T("settings.general.accountSignIn", "Sign in")
+						busy := s.signingIn != ""
+						if s.signingIn == x.ID {
+							lbl = T("settings.general.accountSigningIn", "Signing in…")
+						}
+						if sButton(c.Key("signin"), p, btnOutlineSm, lbl, busy).Clicked() {
+							a.hdsAccountSignIn(x)
+						}
+					}
 					if sIconButton(c, p, hdsIPencil, T("settings.general.renameAccount", "Rename account"), 24, 24).Clicked() {
-						s.open, s.edit, s.agent, s.name, s.dir, s.err = true, x.ID, x.Agent, x.Name, x.Dir, ""
+						s.open, s.edit, s.agent, s.lockAgent, s.name, s.dir, s.err = true, x.ID, x.Agent, false, x.Name, x.Dir, ""
 					}
 					if sIconButton(c, p, hdsITrash2, T("settings.general.removeAccount", "Remove account"), 24, 24).Clicked() {
 						s.removing, s.remove = true, x
@@ -322,12 +382,15 @@ func (a *App) hdsAccountDialog(c *ui.Context, p *theme.Palette) {
 	title, do := T("settings.general.addAccountTitle", "Add an account"), T("herdr.add.add", "Add")
 	if s.edit != "" {
 		title, do = T("settings.general.renameAccount", "Rename account"), T("common.save", "Save")
+	} else if s.lockAgent && s.agent != "" {
+		agentLabel := herdr.ChatPane{Agent: s.agent}.AgentName()
+		title = T("settings.general.addAgentAccountTitle", "Add {{agent}} account", "agent", agentLabel)
 	}
 	label := func(t string) { g4Text(c, t, textXs, 13, 500, p.Foreground) }
 	msgDialog(c, p, "hds-account", &s.pres, s.open, cancel, 400, func() {
 		g4DlgHeader(c, p, title, "")
 		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
-			if s.edit == "" {
+			if s.edit == "" && !s.lockAgent {
 				ui.Row(c.Key("agents")).Gap(4.875).Children(func() {
 					for _, k := range hdsAccountKinds {
 						if hdsChip(c, p, "agent:"+string(k), herdr.ChatPane{Agent: string(k)}.AgentName(), s.agent == string(k)).Clicked() && s.agent != string(k) {

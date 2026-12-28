@@ -41,9 +41,11 @@ const AccountLabel = "alma.account"
 type AgentAccount struct {
 	ID    string // short, never changes
 	Name  string // what the person calls it
-	Agent string // "claude" or "codex"
+	Agent string // "claude", "codex", or "agy"
 	// Dir is the agent's folder, exactly as it is given to the agent:
-	// Claude Code names its keychain entry after this very text.
+	// Claude Code names its keychain entry after this very text, Codex reads
+	// CODEX_HOME from it, and Antigravity (agy) isolates its .gemini state
+	// and credentials under HOME/USERPROFILE.
 	Dir string
 }
 
@@ -55,8 +57,50 @@ func accountVar(agent string) string {
 		return "CLAUDE_CONFIG_DIR"
 	case "codex":
 		return "CODEX_HOME"
+	case "agy":
+		return "HOME"
 	}
 	return ""
+}
+
+// AccountEnv returns the environment variable overrides that isolate an agent
+// process to x on goos. Returns nil for unsupported agents or an empty Dir.
+func AccountEnv(x AgentAccount, goos string) map[string]string {
+	if x.Dir == "" {
+		return nil
+	}
+	switch x.Agent {
+	case "claude":
+		return map[string]string{"CLAUDE_CONFIG_DIR": x.Dir}
+	case "codex":
+		return map[string]string{"CODEX_HOME": x.Dir}
+	case "agy":
+		// Force file-backed OAuth storage so isolated HOME directories never
+		// hit macOS Keychain (which has no login.keychain-db in the isolated
+		// home and would pop a blocking "Keychain Not Found" system dialog).
+		if goos == "windows" {
+			return map[string]string{
+				"USERPROFILE":                      x.Dir,
+				"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1",
+			}
+		}
+		return map[string]string{
+			"HOME":                             x.Dir,
+			"AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1",
+		}
+	}
+	return nil
+}
+
+// DefaultAccountsFile returns the shared accounts.json path for this computer.
+func DefaultAccountsFile(home, sharedDir string) string {
+	if sharedDir == "" {
+		if home == "" {
+			return ""
+		}
+		sharedDir = HerdrSharedDir(home)
+	}
+	return filepath.Join(sharedDir, "accounts.json")
 }
 
 // AgentAccounts is the list, in a file every server on this herdr reads.
@@ -99,17 +143,21 @@ func (a *AgentAccounts) set(list []AgentAccount) {
 	a.list = list
 	clear(a.where)
 	clear(a.miss)
-	var claude, codex []string
+	var claude, codex, agy []string
 	names := map[string]string{}
 	for _, x := range list {
 		names[filepath.Clean(x.Dir)] = x.Name
-		if x.Agent == "claude" {
+		switch x.Agent {
+		case "claude":
 			claude = append(claude, x.Dir)
-		} else {
+		case "codex":
 			codex = append(codex, x.Dir)
+		case "agy":
+			agy = append(agy, x.Dir)
 		}
 	}
 	herdrtranscript.SetAccountDirs(claude, codex)
+	herdrtranscript.SetAgyAccountDirs(agy)
 	herdrtranscript.SetAccountNames(names)
 }
 
@@ -217,7 +265,7 @@ var notSlug = lazyre.New(`[^a-z0-9]+`)
 // named after the account.
 func (a *AgentAccounts) Add(agent, name, dir string) (AgentAccount, error) {
 	if accountVar(agent) == "" {
-		return AgentAccount{}, badAccount{"bad_request", "accounts are for claude and codex"}
+		return AgentAccount{}, badAccount{"bad_request", "accounts are for claude, codex and agy"}
 	}
 	name, err := accountName(name)
 	if err != nil {
@@ -238,7 +286,7 @@ func (a *AgentAccounts) Add(agent, name, dir string) (AgentAccount, error) {
 			return AgentAccount{}, badFolder(why)
 		}
 		dir = filepath.Clean(dir)
-		if sameFolder(dir, base) {
+		if sameFolder(dir, base) || (agent == "agy" && (sameFolder(dir, filepath.Join(a.home, ".gemini")) || sameFolder(dir, filepath.Join(a.home, ".gemini", "antigravity-cli")))) {
 			return AgentAccount{}, badFolder("that folder is the default account's")
 		}
 		if sameFolder(dir, a.home) {
@@ -265,7 +313,7 @@ func (a *AgentAccounts) Add(agent, name, dir string) (AgentAccount, error) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return AgentAccount{}, badFolder("the folder can't be made: " + err.Error())
 		}
-		shareAccountFiles(agent, base, dir)
+		shareAccountFiles(agent, a.home, base, dir)
 	}
 	x := AgentAccount{ID: a.freeID(), Name: name, Agent: agent, Dir: dir}
 	return x, a.save(append(slices.Clone(a.list), x))
@@ -285,9 +333,19 @@ func (a *AgentAccounts) freeID() string {
 // shareAccountFiles links the person's own instructions and skills into a
 // new account's folder, so the agent works there as it does on the default
 // login. Not its settings: they can name a gateway or a key, which would
-// answer in the account's place. A link that can't be made (Windows without
-// developer mode) is left out.
-func shareAccountFiles(agent, from, to string) {
+// answer in the account's place. For Antigravity (which isolates via HOME),
+// link common developer dotfiles (.gitconfig, .ssh, .npmrc, .netrc) from home
+// so tools spawned inside sessions keep working while .gemini stays isolated.
+// A link that can't be made (Windows without developer mode) is left out.
+func shareAccountFiles(agent, home, from, to string) {
+	if agent == "agy" {
+		for _, n := range []string{".gitconfig", ".ssh", ".npmrc", ".netrc"} {
+			if _, err := os.Stat(filepath.Join(home, n)); err == nil {
+				_ = os.Symlink(filepath.Join(home, n), filepath.Join(to, n))
+			}
+		}
+		return
+	}
 	names := []string{"CLAUDE.md", "skills", "agents", "commands"}
 	if agent == "codex" {
 		names = []string{"AGENTS.md", "skills", "prompts"}
@@ -375,11 +433,15 @@ func (a *AgentAccounts) Where(agent, session string) (id string, found bool) {
 
 // holds: whether the agent's folder dir has the session.
 func (a *AgentAccounts) holds(agent, dir, session string) bool {
-	if agent == "codex" {
+	switch agent {
+	case "codex":
 		file, _ := herdrtranscript.FindCodexRecord(session, []string{dir})
 		return file != ""
+	case "claude":
+		return herdrtranscript.ClaudeTranscriptIn(dir, session) != ""
+	default:
+		return false
 	}
-	return herdrtranscript.ClaudeTranscriptIn(dir, session) != ""
 }
 
 // For is the account agent is to be started on with args: the one whose
@@ -430,16 +492,32 @@ func openedSession(agent string, args []string) string {
 // is started at the same prompt later is on the default login again.
 func onAccount(shell, line string, x AgentAccount) string {
 	name := accountVar(x.Agent)
+	if x.Agent == "agy" && (shell == "pwsh" || shell == "powershell" || shell == "cmd") {
+		name = "USERPROFILE"
+	}
 	switch shell {
 	case "pwsh", "powershell":
 		// finally: Ctrl+C ends the line early, and the variable must not
 		// stay behind.
+		if x.Agent == "agy" {
+			return "$almaWas=$env:" + name + "; $almaTok=$env:AGY_CLI_FORCE_FILE_TOKEN_STORAGE; $env:" + name + "='" + strings.ReplaceAll(x.Dir, "'", "''") +
+				"'; $env:AGY_CLI_FORCE_FILE_TOKEN_STORAGE='1'; try { " + line + " } finally { $env:" + name + "=$almaWas; $env:AGY_CLI_FORCE_FILE_TOKEN_STORAGE=$almaTok }"
+		}
 		return "$almaWas=$env:" + name + "; $env:" + name + "='" + strings.ReplaceAll(x.Dir, "'", "''") +
 			"'; try { " + line + " } finally { $env:" + name + "=$almaWas }"
 	case "cmd":
+		if x.Agent == "agy" {
+			return `set "` + name + "=" + x.Dir + `" && set "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1" && ` + line + ` & set "` + name + `=" & set "AGY_CLI_FORCE_FILE_TOKEN_STORAGE="`
+		}
 		return `set "` + name + "=" + x.Dir + `" && ` + line + ` & set "` + name + `="`
 	case "csh", "tcsh":
+		if x.Agent == "agy" {
+			return "env " + name + "=" + shellQuote(x.Dir) + " AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 " + line
+		}
 		return "env " + name + "=" + shellQuote(x.Dir) + " " + line
+	}
+	if x.Agent == "agy" {
+		return name + "=" + shellQuote(x.Dir) + " AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 " + line
 	}
 	return name + "=" + shellQuote(x.Dir) + " " + line
 }
@@ -471,6 +549,18 @@ func readObject(file string) *jsonx.Object {
 // accountLogin is what the folder says about its login: whether the agent
 // has signed in there, and as whom when it says so.
 func accountLogin(x AgentAccount) (signedIn bool, email string) {
+	if x.Agent == "agy" {
+		cliDir := filepath.Join(x.Dir, ".gemini", "antigravity-cli")
+		for _, tok := range []string{"antigravity-oauth-token", "antigravity-oauth-token-unified"} {
+			if _, err := os.Stat(filepath.Join(cliDir, tok)); err == nil {
+				return true, ""
+			}
+		}
+		if entries, err := os.ReadDir(filepath.Join(cliDir, "conversations")); err == nil && len(entries) > 0 {
+			return true, ""
+		}
+		return false, ""
+	}
 	if x.Agent == "codex" {
 		o := readObject(filepath.Join(x.Dir, "auth.json"))
 		if o == nil {
@@ -495,7 +585,7 @@ func accountLogin(x AgentAccount) (signedIn bool, email string) {
 }
 
 // accountFolderName is what a second folder of an agent is usually called.
-var accountFolderName = lazyre.New(`^\.(claude|codex)[-_.][\w.-]+$`)
+var accountFolderName = lazyre.New(`^\.(claude|codex|agy)[-_.][\w.-]+$`)
 
 // Found is the folders in the home folder that look like further logins the
 // person set up by hand and that are no accounts yet, to be offered.
@@ -523,5 +613,17 @@ func (a *AgentAccounts) Found() []AgentAccount {
 	return out
 }
 
+// DefaultLogin checks whether the agent's system default folder (~/.claude,
+// ~/.codex, or home for agy) holds a local login on disk.
+func (a *AgentAccounts) DefaultLogin(agent string) (signedIn bool, email string) {
+	if a == nil || a.home == "" {
+		return false, ""
+	}
+	dir := filepath.Join(a.home, "."+agent)
+	if agent == "agy" {
+		dir = a.home
+	}
+	return accountLogin(AgentAccount{Agent: agent, Dir: dir})
+}
 // paneJSON is what a pane shows of its account.
 func (x AgentAccount) paneJSON() *jsonx.Object { return obj("id", x.ID, "name", x.Name) }

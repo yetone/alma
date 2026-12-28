@@ -1007,6 +1007,9 @@
         "voice": {
             "pause": "一時停止",
             "play": "再生"
+        },
+        "acpAccount": {
+            "switchHint": "アカウントを切り替えても、この会話のコンテキストは維持されます。"
         }
     },
     "reasoning": {
@@ -1733,7 +1736,10 @@
                 "enable": "匿名分析を有効にする",
                 "enableDesc": "Almaの改善に役立てるため匿名の使用データを送信します。個人データや会話内容は収集されません。無効にするとすべてのテレメトリーが停止します。"
             },
-            "autoResumeUsageLimit": "利用上限後に自動再開"
+            "autoResumeUsageLimit": "利用上限後に自動再開",
+            "accountSignIn": "サインイン",
+            "accountSigningIn": "サインイン中…",
+            "addAgentAccountTitle": "{{agent}} アカウントを追加"
         },
         "toolModel": {
             "title": "ツールモデル",
@@ -4034,7 +4040,11 @@
                 "piAcp": "pi-acp アダプター（`npm i -g pi-acp`）経由の pi コーディングエージェント——ローカルの pi を起動",
                 "ollama": "Ollama でオープンソース LLM をローカル実行",
                 "cloudflareAiGateway": "Cloudflare AI Gateway 経由でプロキシし、キャッシュ・レート制限・分析を利用"
-            }
+            },
+            "acpAccounts": "アカウント",
+            "acpAccountsHint": "各アカウントは独立したログインと設定を使います。チャット入力欄からいつでもコンテキストを保ったまま切り替えられます。",
+            "noAcpAccounts": "アカウントはまだ追加されていません。",
+            "systemLogin": "ローカルログイン"
         },
         "git": {
             "title": "Git",
@@ -4416,7 +4426,8 @@
         "play": "再生",
         "remove": "削除",
         "retry": "再試行",
-        "uninstall": "アンインストール"
+        "uninstall": "アンインストール",
+        "default": "デフォルト"
     },
     "phone": {
         "privacyCurtain": "Alma でリモート操作中",
@@ -4511,7 +4522,15 @@
         "quota": {
             "title": "利用枠の残り",
             "pin": "サイドバーに表示",
-            "unpin": "サイドバーに表示しない"
+            "unpin": "サイドバーに表示しない",
+            "all": "すべて",
+            "search": "アカウントを検索...",
+            "maskEmails": "メールアドレスを隠す",
+            "showEmails": "メールアドレスを表示",
+            "expandAll": "すべて展開",
+            "collapseAll": "すべて折りたたむ",
+            "active": "使用中",
+            "noMatch": "一致するアカウントがありません"
         },
         "background": {
             "shelf": "バックグラウンド",

@@ -137,3 +137,67 @@ func TestG186AgyUsageRoute(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAgyUsagePerAccount(t *testing.T) {
+	dir := t.TempDir()
+	agy := filepath.Join(dir, "agy")
+	if err := os.WriteFile(agy, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"AGY_BIN": agy, "PATH": dir}
+	var gotEnv []string
+	s := &Service{
+		Host: acpsession.Host{
+			GOOS:   "darwin",
+			Home:   dir,
+			Getenv: func(k string) string { return env[k] },
+			Environ: func() []string {
+				return []string{"HOME=" + dir, "PATH=" + dir}
+			},
+		},
+		AccountDir: func(agent, accountID string) (string, bool) {
+			if agent == "agy" && accountID == "work1" {
+				return "/accounts/.agy-work", true
+			}
+			return "", false
+		},
+		Run: func(_ context.Context, _ string, _ []string, e []string) (string, string, error) {
+			gotEnv = e
+			return usageOut, "", nil
+		},
+	}
+	r := router.New("")
+	s.Register(r)
+
+	routetest.Obj(t, r, http.MethodGet, "/api/acp/agy-usage?accountId=work1", "", 200)
+	foundHome := false
+	foundFileStorage := false
+	for _, kv := range gotEnv {
+		if kv == "HOME=/accounts/.agy-work" {
+			foundHome = true
+		}
+		if kv == "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1" {
+			foundFileStorage = true
+		}
+	}
+	if !foundHome || !foundFileStorage {
+		t.Fatalf("expected HOME and AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 in env, got %v", gotEnv)
+	}
+	// Unknown account returns 400.
+	routetest.Obj(t, r, http.MethodGet, "/api/acp/agy-usage?accountId=missing", "", 400)
+
+	// Windows uses USERPROFILE.
+	s.Host.GOOS = "windows"
+	if _, err := s.ReadAgyUsageIn(context.Background(), `C:\Users\me\.agy-work`); err != nil {
+		t.Fatal(err)
+	}
+	foundWin := false
+	for _, kv := range gotEnv {
+		if kv == `USERPROFILE=C:\Users\me\.agy-work` {
+			foundWin = true
+		}
+	}
+	if !foundWin {
+		t.Fatalf("expected USERPROFILE in windows env, got %v", gotEnv)
+	}
+}

@@ -369,6 +369,7 @@ func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, 
 		AuthMethodID: c.AuthMethodID, APIProviderEnv: c.APIProviderEnv, LinkedProviderID: c.LinkedProviderID,
 		TargetModelID: c.TargetModelID, PassthroughModelIDs: c.PassthroughModelIDs, MCPServers: c.MCPServers,
 		SpawnCwd: c.SpawnCwd, AdditionalDirectories: c.AdditionalDirectories, CompactWindow: c.CompactWindow,
+		AccountID: c.AccountID,
 	})
 	if err != nil {
 		return nil, err

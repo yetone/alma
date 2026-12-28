@@ -1391,6 +1391,9 @@ func (s *Service) branch(w http.ResponseWriter, r *http.Request, body []byte, ov
 			if srcMeta.Val(UltrafastKey) == true {
 				meta.Set(UltrafastKey, true)
 			}
+			if acct := acpAccountOf(srcMeta); acct != "" {
+				meta.Set(ACPAccountKey, acct)
+			}
 		}
 		if firstUser == 0 {
 			meta.Set("chronology", chron)

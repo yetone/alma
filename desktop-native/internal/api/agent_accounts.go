@@ -19,11 +19,19 @@ type AgentAccount struct {
 	Email    string `json:"email"`
 }
 
+// DefaultAgentLogin describes whether the system CLI's default folder holds a
+// signed-in login for an agent.
+type DefaultAgentLogin struct {
+	SignedIn bool   `json:"signed_in"`
+	Email    string `json:"email,omitempty"`
+}
+
 // AgentAccounts is what the computer has: its accounts, and the folders
 // there that hold a login it doesn't list yet.
 type AgentAccounts struct {
-	Accounts []AgentAccount `json:"accounts"`
-	Found    []AgentAccount `json:"found"`
+	Accounts []AgentAccount               `json:"accounts"`
+	Found    []AgentAccount               `json:"found"`
+	Defaults map[string]DefaultAgentLogin `json:"defaults,omitempty"`
 	// Off: the computer can't start an agent on one (no Herdr Core).
 	Off bool `json:"off"`
 }
@@ -78,6 +86,12 @@ func (c *Client) RenameAgentAccount(ctx context.Context, id, name string) (Agent
 // RemoveAgentAccount takes one off the list; its folder stays.
 func (c *Client) RemoveAgentAccount(ctx context.Context, id string) error {
 	return accountErr(c.do(ctx, http.MethodDelete, accountsPath+"/"+url.PathEscape(id), nil, nil))
+}
+
+// LoginAgentAccount starts interactive browser OAuth sign-in for an account
+// (currently Antigravity `agy login` in its isolated directory).
+func (c *Client) LoginAgentAccount(ctx context.Context, id string) (AgentAccount, error) {
+	return c.slowClient().agentAccount(ctx, http.MethodPost, accountsPath+"/"+url.PathEscape(id)+"/login", nil)
 }
 
 func (c *Client) agentAccount(ctx context.Context, method, path string, body any) (AgentAccount, error) {

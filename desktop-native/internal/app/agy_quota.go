@@ -72,6 +72,15 @@ func (a *App) agyQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *
 	if !s.asked {
 		a.agyQuotaFetch(s)
 	}
+	var extras []*api.QuotaAccount
+	if f := a.quotaHere(); f != nil {
+		for i := range f.accounts {
+			q := &f.accounts[i]
+			if quotaVendor(q) == "agy" && q.Label != "" && len(q.Windows) > 0 {
+				extras = append(extras, q)
+			}
+		}
+	}
 	brOaBox(c.Key("agy-quota"), p, false, 9.75, func() {
 		ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, brOaClT("usageQuota", "Usage Quota")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
@@ -92,6 +101,9 @@ func (a *App) agyQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *
 			})
 			if rb.Clicked() {
 				a.agyQuotaFetch(s)
+				if f := a.quotaHere(); f != nil {
+					a.quotaFetch(f, true)
+				}
 			}
 		})
 		switch {
@@ -117,6 +129,8 @@ func (a *App) agyQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *
 					})
 				}
 			})
+		case len(extras) > 0:
+			// Managed Antigravity accounts provide the quota rows below.
 		case s.loading:
 			r := ui.Row(c.Key("qload")).Padding(sgIconX, 0).Gap(sgIconX).AlignItems(ui.Center)
 			r.Children(func() {
@@ -125,6 +139,41 @@ func (a *App) agyQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *
 			})
 		default:
 			ui.Text(c.Key("qfail"), brOaClT("agyQuotaFailed", "Couldn't read agy usage.")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Padding(sgTextY, 0).Wrap()
+		}
+		for idx, q := range extras {
+			if len(s.windows) > 0 || idx > 0 {
+				ui.Box(c.Key("sep-"+q.ID)).Height(1).Margin(4, 0).Background(p.Border.Alpha(0.6))
+			}
+			title := q.Label
+			if masked := a.displayAccountEmail(q.Account); masked != "" {
+				title += " · " + masked
+			}
+			ui.Text(c.Key("lbl-"+q.ID), title).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+			ui.Column(c.Key("rows-"+q.ID)).Gap(sgCardListGap).Children(func() {
+				for i, w := range q.Windows {
+					if w.Text != "" {
+						continue
+					}
+					rem := max(0, min(100, 100-w.Used))
+					lbl := gwQuotaWindowName(w)
+					ui.Column(c.Key(fmt.Sprint("eq", i))).Gap(sgTight).Children(func() {
+						ui.Row(c).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgIconX).Children(func() {
+							ui.Text(c, lbl).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+							ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, brOaClT("left", "{{pct}} left", "pct", brOaPct(rem))).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground)
+								if w.ResetsAt != "" {
+									ui.Text(c, brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, time.Now()))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+								}
+							})
+						})
+						frac := float32(rem / 100)
+						ui.Row(c).Height(6.5).Radius(999).Background(p.Primary.Alpha(0.2)).Clip().Children(func() {
+							ui.Box(c).Height(6.5).Grow(frac).Background(brOaQuotaColor(w.Used))
+							ui.Box(c).Height(6.5).Grow(1 - frac)
+						})
+					})
+				}
+			})
 		}
 	})
 }

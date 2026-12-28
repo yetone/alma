@@ -177,10 +177,20 @@ type AgyUsageWindow struct {
 
 // AgyUsage reads the Antigravity CLI's quota (Discord: GuanM).
 func (c *Client) AgyUsage(ctx context.Context) ([]AgyUsageWindow, error) {
+	return c.AgyUsageForAccount(ctx, "")
+}
+
+// AgyUsageForAccount reads the Antigravity CLI's quota for a specific
+// AgentAccount id ("" for the default login).
+func (c *Client) AgyUsageForAccount(ctx context.Context, accountID string) ([]AgyUsageWindow, error) {
 	var out struct {
 		Windows []AgyUsageWindow `json:"windows"`
 	}
-	err := c.do(ctx, http.MethodGet, "/api/acp/agy-usage", nil, &out)
+	path := "/api/acp/agy-usage"
+	if accountID != "" {
+		path += "?accountId=" + url.QueryEscape(accountID)
+	}
+	err := c.do(ctx, http.MethodGet, path, nil, &out)
 	return out.Windows, err
 }
 

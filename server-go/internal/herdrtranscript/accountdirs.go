@@ -11,10 +11,10 @@ import (
 )
 
 var accountDirs struct {
-	mu            sync.Mutex
-	gen           uint64
-	claude, codex []string
-	names         map[string]string
+	mu                 sync.Mutex
+	gen                uint64
+	claude, codex, agy []string
+	names              map[string]string
 }
 
 // SetAccountDirs names the further Claude config folders and Codex homes.
@@ -24,6 +24,14 @@ func SetAccountDirs(claude, codex []string) {
 	accountDirs.gen++
 	accountDirs.claude = append([]string(nil), claude...)
 	accountDirs.codex = append([]string(nil), codex...)
+}
+
+// SetAgyAccountDirs names the further Antigravity (agy) account home folders.
+func SetAgyAccountDirs(agy []string) {
+	accountDirs.mu.Lock()
+	defer accountDirs.mu.Unlock()
+	accountDirs.gen++
+	accountDirs.agy = append([]string(nil), agy...)
 }
 
 // SetAccountNames tells what the person calls those logins, by folder.
@@ -60,6 +68,13 @@ func accountClaudeDirs() []string {
 	accountDirs.mu.Lock()
 	defer accountDirs.mu.Unlock()
 	return accountDirs.claude
+}
+
+// AccountAgyDirs is a copy of the registered further Antigravity home folders.
+func AccountAgyDirs() []string {
+	accountDirs.mu.Lock()
+	defer accountDirs.mu.Unlock()
+	return append([]string(nil), accountDirs.agy...)
 }
 
 func accountCodexHomes() []string {

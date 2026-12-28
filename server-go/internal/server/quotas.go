@@ -19,7 +19,7 @@ func (s *Server) quotas(claude *claudesub.Service, acp *acproutes.Service) *quot
 		quotas.Codex(func() []string {
 			return herdrtranscript.CodexHomes(home(), home(), os.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
 		}, acp.ReadCodexLimits),
-		quotas.Agy(home, acp.ReadAgyUsage),
+		quotas.AgyAccounts(home, herdrtranscript.AccountAgyDirs, acp.ReadAgyUsageIn, acp.ReadAgyLoginStatusIn),
 		quotas.OpenCodeGo(s.Providers.OpenCodeGoQuotaCards),
 		quotas.Magpie(s.Providers.MagpieQuotaCards),
 	}}
@@ -33,7 +33,7 @@ func loginLabel(dir string) string {
 		return name
 	}
 	home, _ := os.UserHomeDir()
-	if own := os.Getenv("CODEX_HOME"); dir == filepath.Join(home, ".codex") || own != "" && dir == filepath.Clean(own) {
+	if own := os.Getenv("CODEX_HOME"); dir == filepath.Clean(home) || dir == filepath.Join(home, ".codex") || dir == filepath.Join(home, ".claude") || own != "" && dir == filepath.Clean(own) {
 		return ""
 	}
 	return strings.TrimPrefix(filepath.Base(dir), ".")

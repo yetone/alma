@@ -301,6 +301,7 @@ type Server struct {
 	herdrRem      *herdrremote.Service // /api/herdr-remote/ (its HTTP route is in the registry; the socket is matched below)
 	herdrSvc      *herdr.Service       // /api/herdr/ file routes, and /ws/herdr while Node is idle (G57)
 	herdrRT       *herdr.Runtime       // G136: herdr on Go (ALMA_GO_HERDR=1)
+	agentAccounts *herdr.AgentAccounts // shared multi-account store for Claude Code, Codex and Antigravity (Herdr + ACP + Quotas)
 	su            selfUpdateState      // G182: the self-updater in Go
 	swarms        *swarm.Service       // G158: swarms on Go (with herdr)
 	leads         *lead.Service        // G159: leads on Go (with herdr)
@@ -1516,6 +1517,7 @@ func New(cfg Config) *Server {
 	// G136: the runtime first, so Register adds the routes it answers
 	// (G150: they were left to Node before).
 	s.herdrRT = s.herdrGoRuntime(herdr.RuntimeOptions{})
+	s.initAgentAccounts()
 	s.herdrSvc.Register(r)
 	var teamSignIn team.SignInFunc
 	if r.Enabled(mobilerelay.Group) {
@@ -1860,7 +1862,24 @@ func New(cfg Config) *Server {
 		s.ClaudeSub = claudeSvc
 	}
 	claudeSvc.Register(r)
-	acpSvc := &acproutes.Service{Host: acpsession.DefaultHost()}
+	acpSvc := &acproutes.Service{
+		Host: acpsession.DefaultHost(),
+		AccountDir: func(agent, accountID string) (string, bool) {
+			store := s.AgentAccounts()
+			if store == nil {
+				return "", false
+			}
+			acc, ok := store.Get(accountID)
+			if !ok || acc.Agent != agent {
+				return "", false
+			}
+			return acc.Dir, acc.Dir != ""
+		},
+	}
+	if s.herdrSvc != nil {
+		s.herdrSvc.AgentLoginStatus = acpSvc.ReadAgentLoginStatusIn
+		s.herdrSvc.AgentLogin = acpSvc.RunAgentLoginIn
+	}
 	acpSvc.Register(r) // G186
 	s.quotas(claudeSvc, acpSvc).Register(r)
 	copilotSvc := &copilot.Service{DataDir: s.cfg.DataDir, DB: s.DB}

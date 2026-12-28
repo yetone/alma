@@ -1012,6 +1012,9 @@
         "voice": {
             "pause": "暫停",
             "play": "播放"
+        },
+        "acpAccount": {
+            "switchHint": "切換帳號會保留目前對話的上下文。"
         }
     },
     "reasoning": {
@@ -1604,7 +1607,10 @@
                 "enable": "啟用匿名分析",
                 "enableDesc": "傳送匿名使用資料以幫助改進 Alma。不會收集任何個人資料或對話內容。關閉後將停止所有遙測上報。"
             },
-            "autoResumeUsageLimit": "觸發限流後自動延後並恢復"
+            "autoResumeUsageLimit": "觸發限流後自動延後並恢復",
+            "accountSignIn": "登入",
+            "accountSigningIn": "登入中…",
+            "addAgentAccountTitle": "新增 {{agent}} 帳號"
         },
         "toolModel": {
             "title": "工具模型",
@@ -4034,7 +4040,11 @@
                 "piAcp": "經 pi-acp 轉接器（`npm i -g pi-acp`）接入的 pi 程式設計 agent——啟動本機 pi 程序",
                 "ollama": "用 Ollama 在本機執行開源大模型",
                 "cloudflareAiGateway": "透過 Cloudflare AI Gateway 代理 AI 供應商，獲得快取、限流與分析"
-            }
+            },
+            "acpAccounts": "帳號",
+            "acpAccountsHint": "每個帳號使用獨立的登入與環境目錄，可在聊天底欄隨時切換且不遺失上下文。",
+            "noAcpAccounts": "尚未新增帳號。",
+            "systemLogin": "本機登入"
         },
         "git": {
             "title": "Git",
@@ -4389,7 +4399,8 @@
         "play": "播放",
         "remove": "移除",
         "retry": "重試",
-        "uninstall": "解除安裝"
+        "uninstall": "解除安裝",
+        "default": "預設"
     },
     "phone": {
         "privacyCurtain": "Alma 遠端控制中",
@@ -4657,6 +4668,19 @@
             "archiveGroup": "封存分組",
             "ungroupAll": "解散分組",
             "menu": "分組選項"
+        },
+        "quota": {
+            "title": "剩餘額度",
+            "pin": "在側邊欄顯示",
+            "unpin": "不在側邊欄顯示",
+            "all": "全部",
+            "search": "搜尋帳號...",
+            "maskEmails": "隱藏帳號信箱",
+            "showEmails": "顯示完整信箱",
+            "expandAll": "展開全部",
+            "collapseAll": "收起全部",
+            "active": "使用中",
+            "noMatch": "找不到符合的帳號"
         }
     },
     "windowControls": {

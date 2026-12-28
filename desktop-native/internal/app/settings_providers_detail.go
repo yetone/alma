@@ -139,8 +139,10 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 			})
 		case "acp":
 			a.provACPFields(c, p, st, prov, d, nil)
-			a.agyQuotaBox(c, p, st, prov)
-			a.ccQuotaBox(c, p, st, prov)
+			if !a.provACPAccountsSection(c, p, prov) {
+				a.agyQuotaBox(c, p, st, prov)
+				a.ccQuotaBox(c, p, st, prov)
+			}
 		default:
 			a.provAPIKeyField(c, p, st, prov, d.id)
 			a.gwQuotaBox(c, p, st, prov)
@@ -949,6 +951,7 @@ func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, 
 	}
 	provCardFrame(c, p, header, func() {
 		a.provACPFields(c, p, st, prov, nil, func() {
+			a.provACPAccountsSection(c, p, prov)
 			a.agyQuotaBox(c, p, st, prov)
 			a.ccQuotaBox(c, p, st, prov)
 			a.provModelsSection(c, p, st, prov, provModelsCfg{

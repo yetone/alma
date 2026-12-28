@@ -70,6 +70,10 @@ type SessionConfig struct {
 	// the next turn starts afresh with the compacted thread (Discord:
 	// xiaoyumuxi).
 	CompactionMark string
+	// AccountID is the selected AgentAccount id ("" for the default login).
+	// Part of the agent's identity (sameAgent): switching accounts disposes
+	// the previous process and starts a fresh isolated session with replay.
+	AccountID string
 }
 
 // AvailableCommand is an ACP slash command the agent advertises.
@@ -293,7 +297,7 @@ func envJSON(m map[string]*string) string {
 }
 
 func (c SessionConfig) sameAgent(o SessionConfig) bool {
-	return c.Cwd == o.Cwd && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
+	return c.Cwd == o.Cwd && c.AccountID == o.AccountID && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
 		strings.Join(c.AdditionalDirectories, "\x00") == strings.Join(o.AdditionalDirectories, "\x00")
 }
 
