@@ -258,6 +258,8 @@ export class LeadService {
     private live = new Map<string, Live>();
     /** When a herdr thread was last asked to start or given a message. */
     private freshAt = new Map<string, number>();
+    // Never persist a delivery across server restarts or retry an ambiguous paste.
+    private unsent = new Map<string, { text: string; agent: string; cwd?: string; workspace?: string; until: number }>();
     private startedAt = 0;
     private lastPolled = new Map<string, number>();
     private woken = new Set<string>();
@@ -597,6 +599,7 @@ export class LeadService {
         if (!l) throw new LeadError(404, 'not a lead');
         const was = l.active;
         l.active = false;
+        for (const child of l.children) this.unsent.delete(child.ref);
         l.updatedAt = this.now();
         this.save();
         if (p.kind === 'herdr' && was) this.herdrLeadModeChanged(ref, false, b.self === true);
@@ -957,7 +960,23 @@ export class LeadService {
             // A chat that opened but stopped at its trust or sign-in screen is
             // still the thread: it needs the user.
             const m = /--pane (\S+)/.exec(msg);
-            if (m) return m[1];
+            if (m) {
+                // Both task.ts and server-go/task.go return this refusal *before*
+                // typing anything. Other errors can mean the task already landed.
+                const pane = this.snapPanes()?.get(m[1]);
+                if (
+                    (err as { code?: string })?.code === 'agent_blocked' &&
+                    msg.startsWith(`the new chat ${m[1]} is waiting on the user at "`) &&
+                    msg.includes('", so the task was not sent.') &&
+                    !before.has(m[1]) && pane?.agent === body.agent && pane.agent_status === 'blocked'
+                ) {
+                    this.unsent.set(herdrRef(m[1]), {
+                        text: body.text, agent: body.agent, cwd: pane.cwd ?? undefined, workspace: pane.workspace_id,
+                        until: this.now() + 10 * 60_000,
+                    });
+                }
+                return m[1];
+            }
             const opened = [...(this.snapPanes()?.entries() ?? [])].filter(([id, p]) => !before.has(id) && (!p.agent || p.agent === body.agent));
             if (opened.length === 1) return opened[0][0];
             throw new LeadError(502, msg);
@@ -1020,6 +1039,7 @@ export class LeadService {
             const panes = this.snapPanes();
             if (panes && !panes.get(p.pane)) throw new LeadError(404, 'that chat is closed');
             if (panes?.get(p.pane)?.agent_status === 'working') throw new LeadError(409, 'that chat is mid-turn; wait for it (alma lead wait) and send again');
+            this.unsent.delete(c.ref); // a manual follow-up replaces the original brief
             try {
                 await h.start({ text, pane: p.pane });
             } catch (err) {
@@ -1057,7 +1077,8 @@ export class LeadService {
         const l = this.leadFor(b);
         const c = this.childOf(l, b.child);
         c.archived = b.archived === undefined ? true : b.archived === true;
-        if (!c.archived) this.woken.add(c.ref);
+        if (c.archived) this.unsent.delete(c.ref);
+        else this.woken.add(c.ref);
         l.updatedAt = this.now();
         this.save();
         const p = parseRef(c.ref);
@@ -1219,6 +1240,31 @@ export class LeadService {
         }
         const h = this.host.herdr();
         const pane = panes?.get(p.pane);
+        const pending = this.unsent.get(ref);
+        if (pending) {
+            if (!h || !pane || pane.agent !== pending.agent || pane.workspace_id !== pending.workspace ||
+                (pane.cwd ?? undefined) !== pending.cwd || this.now() >= pending.until ||
+                (pane.agent_status !== 'blocked' && pane.agent_status !== 'idle')) {
+                this.unsent.delete(ref);
+            } else if (pane.agent_status === 'idle') {
+                // A person may have resumed the chat directly. Read before
+                // claiming the brief, then recheck against concurrent wait/send.
+                const messages = await h.messages(p.pane, 1);
+                if (this.unsent.get(ref) !== pending) return;
+                this.unsent.delete(ref);
+                const current = this.snapPanes()?.get(p.pane);
+                if (!messages?.length && current?.agent_status === 'idle' && current.agent === pending.agent &&
+                    current.workspace_id === pending.workspace && (current.cwd ?? undefined) === pending.cwd) {
+                    try {
+                        await h.start({ pane: p.pane, text: pending.text });
+                        this.freshAt.set(ref, this.now());
+                        return this.setLive(ref, 'starting', null);
+                    } catch (err) {
+                        return this.setLive(ref, 'error', err instanceof Error ? err.message : String(err));
+                    }
+                }
+            }
+        }
         // Seen at work: the ask has landed, so its next stop is real.
         if (fresh && (pane?.agent_status === 'working' || pane?.agent_status === 'blocked')) this.freshAt.delete(ref);
         const state = herdrState(pane ? { agent: pane.agent, status: pane.agent_status } : null, {

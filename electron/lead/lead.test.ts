@@ -184,6 +184,10 @@ function fakeHost() {
             join: () => () => {},
             start: async body => {
                 herdrStarts.push(body);
+                if (body.title === 'Trust') {
+                    panes.push({ pane_id: 'hc:t90', agent: 'agy', agent_status: 'blocked', cwd: '/code/app' });
+                    throw Object.assign(new Error('the new chat hc:t90 is waiting on the user at "Trust?", so the task was not sent. Ask the user whether to trust that folder; then `alma herdr answer --pane hc:t90 --option 1`'), { code: 'agent_blocked' });
+                }
                 if (body.title === 'Blocked') {
                     panes.push({ pane_id: 'w1:p99', agent: body.agent ?? 'claude', agent_status: 'blocked' });
                     throw new Error('that chat is waiting on the user; answer it first, or open a new chat');
@@ -522,6 +526,39 @@ describe('LeadService', () => {
         expect(c).toMatchObject({ ref: 'herdr:w1:p99', n: 1 });
         await svc.sweep();
         expect((svc.links({ ref: 'alma:lead1' }) as { children: { state: string }[] }).children[0].state).toBe('needs_you');
+    });
+
+    it('delivers a withheld first brief once, only after the user cleared the trust screen', async () => {
+        const { svc, f } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        await svc.spawn({ lead: 'alma:lead1', agent: 'agy', title: 'Trust', brief: 'review the patch' });
+        await svc.sweep();
+        expect(f.herdrStarts).toHaveLength(1);
+        f.panes[0].agent_status = 'idle';
+        await svc.sweep();
+        await svc.sweep();
+        expect(f.herdrStarts.slice(1)).toEqual([{ pane: 'hc:t90', text: f.herdrStarts[0].text }]);
+    });
+
+    it.each(['manual', 'working', 'changed', 'expired', 'archived', 'other error', 'direct input', 'lead stopped'])('does not replay a brief after %s', async reason => {
+        const { svc, f } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        await svc.spawn({ lead: 'alma:lead1', agent: 'agy', title: reason === 'other error' ? 'Blocked' : 'Trust', brief: 'review' });
+        f.panes[0].agent_status = 'idle';
+        if (reason === 'manual') await svc.send({ lead: 'alma:lead1', child: '#1', text: 'new task' });
+        if (reason === 'lead stopped') svc.stopLead({ ref: 'alma:lead1' });
+        if (reason === 'direct input') {
+            const host = f.host.herdr()!;
+            f.host.herdr = () => ({ ...host, messages: async () => [{ role: 'user', text: 'another task' }] });
+        }
+        if (reason === 'changed') f.panes[0].cwd = '/other';
+        if (reason === 'working') f.panes[0].agent_status = 'working';
+        if (reason === 'expired') now += 11 * 60_000;
+        if (reason === 'archived') svc.archive({ lead: 'alma:lead1', child: '#1' });
+        await svc.sweep();
+        f.panes[0].agent_status = 'idle';
+        await svc.sweep();
+        expect(f.herdrStarts.slice(1).map(s => s.text)).toEqual(reason === 'manual' ? ['new task'] : []);
     });
 
     it('sends a herdr thread a follow-up and refuses one mid-turn', async () => {
