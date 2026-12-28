@@ -42,6 +42,10 @@ type cvState struct {
 	// across thread switches: leaving a thread mid-/compact and coming
 	// back found it idle while the server was still compacting it.
 	compactingIDs map[string]bool
+	// gaugeBusyIDs is every thread with a "Compact now" request in flight,
+	// so switching to another thread does not show its spinner or disable
+	// its button (#398).
+	gaugeBusyIDs map[string]bool
 
 	// The context's images in the gauge popover (chatview_gauge_images.go).
 	imgs       *api.ContextImages

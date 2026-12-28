@@ -223,6 +223,8 @@ func (a *App) cvGaugeSync() {
 		a.cv.gaugeThread = a.current
 		a.cv.compacting = a.current != "" && a.cvRouted().compactingIDs[a.current]
 		a.cv.overflowPending = false
+		a.cv.gaugeBusy = a.current != "" && a.cv.gaugeBusyIDs[a.current]
+		a.cv.gaugeErr, a.cv.gaugeNotice = "", false
 	}
 }
 
@@ -308,6 +310,10 @@ func (a *App) cvCompactNow() {
 		a.cmp.compacting = map[string]bool{}
 	}
 	a.cmp.compacting[id] = true
+	if a.cv.gaugeBusyIDs == nil {
+		a.cv.gaugeBusyIDs = map[string]bool{}
+	}
+	a.cv.gaugeBusyIDs[id] = true
 	a.cv.gaugeBusy, a.cv.gaugeErr = true, ""
 	here := a.cvHere()
 	go func() {
@@ -315,7 +321,11 @@ func (a *App) cvCompactNow() {
 		a.update(func() {
 			delete(a.cmp.compacting, id)
 			here(func() {
-				a.cv.gaugeBusy = false
+				delete(a.cv.gaugeBusyIDs, id)
+				a.cv.gaugeBusy = a.cv.gaugeBusyIDs[a.cv.gaugeThread]
+				if a.cv.gaugeThread != id {
+					return
+				}
 				switch {
 				case err != nil:
 					a.cv.gaugeErr, a.cv.gaugeNotice = err.Error(), false
