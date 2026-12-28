@@ -103,9 +103,11 @@ describe('alma skill create / uninstall path safety', () => {
         }
     });
 
-    it('uninstall rejects traversal and path names without deleting anything', async () => {
-        const payloads = ['..', '../..', '../../..', '.', 'sub/dir', '..\\..', 'a\\..\\..', 'name..evil', 'trailing.', 'C:evil'];
-        for (const bad of payloads) {
+    // Each payload runs two real Node processes. Give each isolated scenario
+    // its own normal test budget instead of timing all 20 startups together.
+    it.each(['..', '../..', '../../..', '.', 'sub/dir', '..\\..', 'a\\..\\..', 'name..evil', 'trailing.', 'C:evil'])(
+        'uninstall rejects %j without deleting anything',
+        async bad => {
             const { home, skillsDir, file } = sandbox();
             const created = await runCli(home, ['skill', 'create', 'real-skill', '--file', file]);
             expect(created.code).toBe(0);
@@ -118,7 +120,7 @@ describe('alma skill create / uninstall path safety', () => {
             expect(fs.existsSync(path.join(home, '.config', 'alma', 'keep.txt'))).toBe(true);
             expect(fs.existsSync(path.join(skillsDir, 'real-skill', 'SKILL.md'))).toBe(true);
         }
-    });
+    );
 
     it('uninstall rejects absolute paths pointing at a victim directory', async () => {
         const victim = makeTempDir('alma-skill-victim-');
