@@ -918,12 +918,14 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 	}
 	banner := ui.Column(c.Key("hdc-prompt")).FillWidth().Gap(6.5).Radius(14).Background(bg).
 		Shadow(0, 0, 0, .5, p.Border).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .04)).Padding(9.75, 4.875, 4.875, 4.875)
-	// ↑/↓ walk the choices from a focused one too (Tab); from an empty
-	// composer they come through ux1HerdrPromptKey.
+	// Inside the card, move focus with the highlight so Enter activates
+	// that row, not the old button or a selectable piece of context.
+	// Arrows from the empty composer leave focus there (ux1HerdrPromptKey).
+	focusOption := -1
 	if prompt != nil && pr.editing == "" && !pr.ghost {
 		for _, k := range []ui.Key{ui.KeyUp, ui.KeyDown} {
-			if banner.Shortcut(0, k) {
-				a.hdcPromptKey(ps, k)
+			if banner.Shortcut(0, k) && a.hdcPromptKey(ps, k) {
+				focusOption = hdcPromptKbRow(pr)
 			}
 		}
 	}
@@ -982,7 +984,7 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 						a.hdcPromptMore(c.Key("more-above"), p, ps, prompt, -prompt.MoreAbove)
 					}
 					for i := range prompt.Options {
-						a.hdcPromptOption(c.Key("o-"+prompt.Options[i].Number), p, ps, prompt, i, onChat)
+						a.hdcPromptOption(c.Key("o-"+prompt.Options[i].Number), p, ps, prompt, i, i == focusOption, onChat)
 					}
 					if prompt.MoreBelow > 0 {
 						a.hdcPromptMore(c.Key("more-below"), p, ps, prompt, prompt.MoreBelow)
@@ -1007,23 +1009,44 @@ func (a *App) hdcPromptBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, on
 			}
 		}
 	})
-	hdcDialog(c, p, "hdc-prompt-screen", &pr.screenPres, pr.showScreen, func() { pr.showScreen = false }, 860, .8,
-		i18n.T("herdr.pane.screen", "Terminal"), func() {
-			ui.Column(c.Key("hdc-screen-body")).FillWidth().Padding(0, 19.5, 19.5, 19.5).Children(func() {
-				a.n3bTerminalText(c, p, pr.screen)
+	if pr.ghost {
+		return
+	}
+	hdcDialogPanel(c, p, "hdc-prompt-screen", &pr.screenPres, pr.showScreen, func() { pr.showScreen = false }, 860, .8,
+		i18n.T("herdr.pane.screen", "Terminal"), func(panel ui.Element) {
+			if !hdcPaneHasLiveTerminal(sel, ps) {
+				ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Padding(0, 19.5, 19.5, 19.5).Children(func() {
+					a.n3bTerminalText(c, p, pr.screen)
+				})
+				return
+			}
+			// An unrecognized prompt can only be answered here. Give the
+			// terminal the keyboard and its own viewport, as in the main pane.
+			tp := a.hdtPaneOf(sel)
+			if pr.screenPres.entering {
+				pr.kb, pr.kbScroll = 0, false
+				st := a.hdtScreenFor(tp)
+				st.history, st.pinned, st.focusReq = nil, true, true
+			}
+			panel.FillHeight()
+			ui.Column(c.Key("hdc-screen-body")).FillWidth().Grow(1).MinHeight(0).IgnoreInput(!pr.showScreen).Children(func() {
+				a.hdtScreen(c, p, tp)
 			})
 		})
 }
 
-func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int, onChat func()) {
+func (a *App) hdcPromptOption(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, prompt *herdr.PendingPrompt, index int, focus bool, onChat func()) {
 	pr := &ps.prompt
 	o := prompt.Options[index]
 	if o.Value != "" {
-		a.hdcPromptField(c, p, ps, prompt, index)
+		a.hdcPromptField(c, p, ps, prompt, index, focus)
 		return
 	}
 	editing := pr.editing == o.Number
 	row := ui.ButtonBase(c).FillWidth().MinHeight(34).AlignItems(ui.Center).Gap(9.75).Radius(6.5).Padding(4.875, 9.75).Label(o.Label)
+	if focus {
+		row.FocusFromKeyboard()
+	}
 	fg, bg := p.Foreground.Alpha(.8), ui.Transparent
 	at := hdcPromptKbRow(pr) == index
 	if at && pr.kbScroll {
@@ -1261,6 +1284,13 @@ func hdcPrimaryBtn(c *ui.Context, p *theme.Palette, label string, spin, disabled
 // hdcDialog is the shadcn Dialog (cvDialog's panel) at max-w-[w] and
 // max-h-[maxH*100vh], with its title and X; the body scrolls.
 func hdcDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, onClose func(), width, maxH float32, title string, fn func()) {
+	hdcDialogPanel(c, p, key, pres, open, onClose, width, maxH, title, func(ui.Element) {
+		ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(fn)
+	})
+}
+
+// hdcDialogPanel leaves scrolling to the body, e.g. a live terminal.
+func hdcDialogPanel(c *ui.Context, p *theme.Palette, key string, pres *presence, open bool, onClose func(), width, maxH float32, title string, body func(ui.Element)) {
 	if !pres.shown(open) {
 		return
 	}
@@ -1296,7 +1326,7 @@ func hdcDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open
 			pres.dialogPanel(panel, open)
 			panel.Children(func() {
 				p1HdcDialogHead(c, p, key, title, onClose)
-				ui.Scroll(c.Key("scroll")).Shrink(1).MinHeight(0).Children(fn)
+				body(panel)
 			})
 		})
 	})

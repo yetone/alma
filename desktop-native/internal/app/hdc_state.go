@@ -349,6 +349,8 @@ func (ps *hdcPaneSt) effect(name, dep string, fn func(ctx context.Context)) {
 
 // stopEffects cancels everything the pane runs, as an unmount does.
 func (ps *hdcPaneSt) stopEffects() {
+	// Returning to this chat must not reopen a terminal taking live input.
+	ps.prompt.showScreen, ps.prompt.screenPres = false, presence{}
 	for k, e := range ps.effects {
 		if e.cancel != nil {
 			e.cancel()

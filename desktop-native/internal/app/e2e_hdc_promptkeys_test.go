@@ -26,6 +26,124 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
+const hdcUpdateMenu = "  Update available\n  Release notes: https://example.org/releases\n\n› 1. Update now\n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip\n"
+
+// A click on the selectable context leaves the keyboard inside the card
+// but outside any button. Enter must follow the arrows from there too.
+func TestE2EHdcPromptCardEnter(t *testing.T) {
+	for _, tc := range []struct {
+		label string
+		moves []ui.Key
+		want  string
+	}{
+		{"Update now", []ui.Key{ui.KeyUp}, "enter"},
+		{"Skip", []ui.Key{ui.KeyDown}, "down,enter"},
+		{"Skip until next version", []ui.Key{ui.KeyDown, ui.KeyDown}, "down,down,enter"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			sent := make(chan string, 4)
+			hdcE2ERPC = func(method string, params map[string]any) {
+				if method == "pane.send_keys" {
+					var keys []string
+					for _, k := range params["keys"].([]any) {
+						keys = append(keys, k.(string))
+					}
+					sent <- strings.Join(keys, ",")
+				}
+			}
+			t.Cleanup(func() { hdcE2ERPC = nil })
+			e := hdcPromptSetup(t, false, hdcUpdateMenu+strings.Repeat("\n", 100))
+			tt := e.tt
+			e.until(t, "the choices", func() bool { return tt.HasText("Skip until next version") })
+			if err := tt.Click("Update available"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyEnter) // no explicit choice yet
+			for _, k := range tc.moves {
+				tt.Key(0, k)
+			}
+			if !tt.Focused(tc.label) {
+				t.Fatalf("the arrows did not give %q the keyboard", tc.label)
+			}
+			tt.Key(0, ui.KeyEnter)
+			e.p.until(t, "Enter reaching the pane", 3*time.Second, tt, func() bool { return len(sent) > 0 })
+			if got := <-sent; got != tc.want {
+				t.Fatalf("Enter sent %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The screen button opens the pane's terminal. It must take the keys
+// without a second click, even when the banner has its own shortcuts.
+func TestE2EHdcPromptTerminalKeys(t *testing.T) {
+	const menu = hdcUpdateMenu
+	var mu sync.Mutex
+	var keys []string
+	hdcE2ESel = func(sel *hdcSel) {
+		sel.Pane.Agent, sel.Pane.SessionAgent = "codex", "codex"
+	}
+	hdcE2ERPC = func(method string, params map[string]any) {
+		if method != "pane.send_keys" {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if params["pane_id"] != "p2" {
+			t.Errorf("keys sent to %v, want p2", params["pane_id"])
+		}
+		for _, k := range params["keys"].([]any) {
+			keys = append(keys, k.(string))
+		}
+	}
+	hdcE2EScreen = func(id, text string) string {
+		mu.Lock()
+		defer mu.Unlock()
+		if id == "p2" && len(keys) > 0 && keys[0] == "down" {
+			return strings.Replace(menu, "› 1. Update now\n  2.", "  1. Update now\n› 2.", 1)
+		}
+		return text
+	}
+	t.Cleanup(func() { hdcE2ESel, hdcE2ERPC, hdcE2EScreen = nil, nil, nil })
+	e := hdcPromptSetup(t, false, menu+strings.Repeat("\n", 100))
+	tt := e.tt
+	e.until(t, "the update choices in the banner", func() bool { return tt.HasText("Skip until next version") })
+	if err := tt.Click("Show terminal"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(600 * time.Millisecond)
+	if r, ok := tt.Find("Terminal input"); !ok || r.W <= 0 || r.H <= 0 {
+		t.Fatalf("no interactive terminal in the prompt dialog: %v", r)
+	}
+	e.p.until(t, "the update menu", 5*time.Second, tt, func() bool {
+		return hdtGridRow(e.a.hdt().screens["local|p2"], "› 1. Update now") >= 0
+	})
+	tt.Key(0, ui.KeyDown)
+	e.p.until(t, "the selection moving to Skip", 5*time.Second, tt, func() bool {
+		return hdtGridRow(e.a.hdt().screens["local|p2"], "› 2. Skip") >= 0
+	})
+	shot(t, tt, "prompt-terminal-skip")
+	for _, k := range []ui.Key{ui.KeyUp, ui.KeyLeft, ui.KeyRight, ui.KeyDown, ui.KeyEnter} {
+		tt.Key(0, k)
+	}
+	e.p.until(t, "the keys reaching the pane", 5*time.Second, tt, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(keys) >= 6
+	})
+	tt.ClickAt(20, 150) // dismiss the dialog
+	tt.Advance(600 * time.Millisecond)
+	tt.Frame()
+	if _, ok := tt.Find("Terminal input"); ok {
+		t.Fatal("the prompt terminal stayed open after dismissal")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := strings.Join(keys, ","); got != "down,up,left,right,down,enter" {
+		t.Fatalf("unexpected terminal keys: %s", got)
+	}
+}
+
 const hdcPromptKeysN = 14
 
 func hdcPromptKeysScreen() string {

@@ -345,6 +345,18 @@ func ParsePrompt(screen string) *PendingPrompt {
 	if p := ompSwitchSheet(whole); p != nil {
 		return p
 	}
+	// Codex draws its update menu at the top of a tall pane. Count the
+	// last 40 rows from the key hints when only padding follows them.
+	// Without hints, keep the cutoff so old numbered output stays out.
+	if len(whole) > 40 {
+		end := len(whole)
+		for end > 0 && strings.TrimSpace(whole[end-1]) == "" {
+			end--
+		}
+		if end > 0 && end < len(whole) && hintRow(whole[end-1:end]) == 0 {
+			whole = whole[:end]
+		}
+	}
 	off := max(0, len(whole)-40)
 	raw := whole[off:]
 	d, ok := DividerColumn(raw)
