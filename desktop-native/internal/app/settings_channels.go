@@ -132,6 +132,14 @@ func chAnyList(l []string) []any {
 // chUpdate is update<X>({key: v}): onUpdate({x: {...x, key: v}}), the
 // section written whole.
 func chUpdate(s *settingsWindow, section, key string, v any) {
+	if id, ok := strings.CutPrefix(section, tgAccountPrefix); ok {
+		if m := tgAccount(s, id); m != nil {
+			next := maps.Clone(m)
+			next[key] = v
+			tgSetAccount(s, id, next)
+		}
+		return
+	}
 	m := map[string]any{}
 	if cur, ok := s.get(section).(map[string]any); ok {
 		for k, e := range cur {
@@ -271,6 +279,7 @@ func (a *App) chTelegram(c *ui.Context, p *theme.Palette, st *chState) {
 		}
 		a.chShowInList(c, p)
 	})
+	a.chTelegramAccounts(c.Key("tg-accounts"), p, st)
 	if !on {
 		return
 	}
@@ -567,7 +576,7 @@ func (a *App) chEffortSelect(c *ui.Context, p *theme.Palette, section string) {
 	for _, e := range cmpEffortOrder {
 		opts = append(opts, selOpt{e, cmpEffortLabel[e]})
 	}
-	if v, ok := a.provFitSelect(c, p, "ch-effort-"+section, s.str(section+".reasoningEffort"), opts); ok {
+	if v, ok := a.provFitSelect(c, p, "ch-effort-"+section, chString(s, section, "reasoningEffort"), opts); ok {
 		chUpdate(s, section, "reasoningEffort", v)
 	}
 }
@@ -579,8 +588,8 @@ func (a *App) chModelCombo(c *ui.Context, p *theme.Palette, st *chState, section
 	s := &a.sw
 	a.chLoadModels(st)
 	pk := st.pick(section)
-	value := s.str(section + ".defaultModel")
-	if value == "" {
+	value := chString(s, section, "defaultModel")
+	if value == "" && !strings.HasPrefix(section, tgAccountPrefix) {
 		value = s.str("chat.defaultModel")
 	}
 	display := ph

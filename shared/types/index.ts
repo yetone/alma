@@ -333,6 +333,16 @@ export interface AppSettings {
         botToken: string;
         allowedUserIds: string[]; // Telegram user IDs allowed to use the bot (empty = all)
         defaultModel?: string;
+        reasoningEffort?: string;
+        // Additional BotFather accounts. The original account stays at the top level.
+        accounts?: Array<{
+            botId: string; // persistent Alma bot ID, not a Telegram user ID
+            botToken: string;
+            enabled: boolean;
+            allowedUserIds: string[];
+            defaultModel?: string;
+            reasoningEffort?: string;
+        }>;
         channelWorkspaceMap?: Record<string, string>; // chatId -> workspaceId binding
         channelPromptMap?: Record<string, string>; // chatId -> optional custom prompt for bound workspace
     };

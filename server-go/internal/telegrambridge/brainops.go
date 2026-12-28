@@ -415,6 +415,9 @@ func (b *Bot) goWorkspace(chatKey string) (any, error) {
 
 // workspace is the 'workspace' call's workspaceId.
 func (b *Bot) workspace(chatID int64) (any, error) {
+	if b.accountID() != "" && chatID > 0 {
+		return nil, nil
+	} // keep the bot's project
 	if threadsInGo() {
 		if id, err := b.goWorkspace(strconv.FormatInt(chatID, 10)); err == nil {
 			return id, nil
@@ -522,6 +525,11 @@ type pending struct {
 
 // setCallbacks is the 'callbacks' call.
 func (b *Bot) setCallbacks(chatID int64, mappingUserID string, userMessageID, topicID int64, threadID string) error {
+	// Dedicated accounts resolve tool sends by thread (accountTurn). They
+	// must never replace the global pending callback of the legacy bot.
+	if b.accountID() != "" {
+		return nil
+	}
 	if !b.s.pendingInGo() {
 		_, err := b.call("callbacks", obj("chatId", chatID, "mappingUserId", mappingUserID, "userMessageId", opt(userMessageID), "topicId", opt(topicID), "threadId", threadID))
 		return err
@@ -539,6 +547,9 @@ func (b *Bot) setCallbacks(chatID int64, mappingUserID string, userMessageID, to
 
 // clearCallbacks is the 'clear-callbacks' call.
 func (b *Bot) clearCallbacks() {
+	if b.accountID() != "" {
+		return
+	}
 	if !b.s.pendingInGo() {
 		_, _ = b.call("clear-callbacks", nil)
 		return
@@ -587,4 +598,36 @@ func (s *Service) PendingSendVoice(ctx context.Context, text string) (*jsonx.Obj
 	}
 	res, err := v.bot.call("send-voice", obj("chatId", v.chatID, "topicId", opt(v.topicID), "threadId", v.threadID, "text", text))
 	return obj("success", err == nil && res == true), true
+}
+
+// accountTurn resolves the thread header supplied by the CLI. Chat IDs
+// alone cannot distinguish two bots talking to the same Telegram user.
+func (s *Service) accountTurn(threadID string) (*Bot, *gen) {
+	if threadID == "" {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.bots {
+		if b.accountID() == "" {
+			continue
+		}
+		b.mu.Lock()
+		g := b.gens[threadID]
+		active := g != nil && !g.completed
+		b.mu.Unlock()
+		if active {
+			return b, g
+		}
+	}
+	return nil, nil
+}
+
+func (s *Service) ThreadVoice(threadID, text string) (success, handled bool) {
+	b, g := s.accountTurn(threadID)
+	if b == nil {
+		return false, false
+	}
+	v, err := b.call("send-voice", obj("chatId", g.chatID, "topicId", opt(g.topicID), "threadId", threadID, "text", text))
+	return err == nil && v == true, true
 }

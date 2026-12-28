@@ -199,3 +199,53 @@ func mergeForUpdate(existing, incoming *jsonx.Object) *jsonx.Object {
 // IsImageOnlyModelName is isImageOnlyModelName (G7 6c(b): the skills
 // body's forceNoTools).
 func IsImageOnlyModelName(modelID string) bool { return isImageOnlyModelName(modelID) }
+
+// Validate the merged section, since a client can update the main token
+// independently of the account list. Never put a token in an error.
+func telegramAccountViolation(tg any) string {
+	raw := prop(tg, "accounts")
+	if raw == nil {
+		return ""
+	}
+	accounts, ok := raw.([]any)
+	if !ok {
+		return "telegram.accounts must be a list"
+	}
+	ids, tokens := map[string]bool{}, map[string]bool{}
+	main, _ := prop(tg, "botToken").(string)
+	tokens[strings.TrimSpace(main)] = true
+	for _, a := range accounts {
+		id, _ := prop(a, "botId").(string)
+		if id == "" || strings.TrimSpace(id) != id || ids[id] {
+			return "Each Telegram account needs a distinct bot ID"
+		}
+		ids[id] = true
+		token, _ := prop(a, "botToken").(string)
+		token = strings.TrimSpace(token)
+		if token != "" && tokens[token] {
+			return "Each Telegram account needs a different BotFather token"
+		}
+		tokens[token] = true
+		account, _ := jsonx.AsObject(a) // valid id above
+		if v, present := account.Get("allowedUserIds"); present {
+			list, ok := v.([]any)
+			if !ok {
+				return "Telegram allowedUserIds must be a list"
+			}
+			for _, user := range list {
+				if id, ok := user.(string); !ok || strings.TrimSpace(id) == "" {
+					return "Telegram user IDs must be nonempty strings"
+				}
+			}
+		}
+		if model, ok := prop(a, "defaultModel").(string); ok && isImageOnlyModelName(model) {
+			return "Cannot set a Telegram account to an image generation model"
+		}
+		if effort := prop(a, "reasoningEffort"); effort != nil && effort != "" {
+			if v, ok := effort.(string); !ok || !contains(reasoningEfforts, v) {
+				return "Invalid Telegram reasoning effort"
+			}
+		}
+	}
+	return ""
+}

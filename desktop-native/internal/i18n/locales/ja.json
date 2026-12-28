@@ -3262,6 +3262,13 @@
             "bindingChannelPlaceholder": "例：987654321"
         },
         "telegram": {
+            "accounts": "ボットのアカウント",
+            "addAccount": "アカウントを追加",
+            "accountHint": "ボットとの DM を Telegram で続ける",
+            "accountSetup": "「ボットとルーム」でボットを作成し、専用の BotFather トークンをここに追加します。",
+            "accountUnavailable": "ボットが無効か見つかりません",
+            "removeAccount": "{{name}} の Telegram アカウントを削除しますか？",
+            "accountAccess": "リストの全員がこのボットの DM とメモリを共有します。空欄の場合は誰でもアクセスできます。",
             "noInactiveSessions": "使われていないチャットはありません",
             "deletedInactiveSessions": "使われていないチャットを {{num}} 件削除しました",
             "deleteByPatternConfirm": "タイトルに「{{pattern}}」を含むチャットをすべて削除しますか？元に戻せません",

@@ -98,7 +98,7 @@ func (a *App) chSecretRow(c *ui.Context, p *theme.Palette, st *chState, section,
 		st.showToken = map[string]bool{}
 	}
 	spec.control = func() {
-		v, show := s.str(section+"."+key), st.showToken[section]
+		v, show := chString(s, section, key), st.showToken[section]
 		if ux23Mask(chField(c.Key("tok"), p, &v, placeholder), show).Label(spec.title).Changed() {
 			chUpdate(s, section, key, v)
 		}
@@ -125,7 +125,7 @@ func (a *App) chModelRow(c *ui.Context, p *theme.Palette, st *chState, section s
 			T("chat.searchModels", "Search models…"), T("chat.noModelFound", "No model found."))
 		a.chEffortSelect(c, p, section)
 	}}
-	if a.sw.str(section+".defaultModel") != "" {
+	if chString(&a.sw, section, "defaultModel") != "" {
 		spec.reset = func() { chUpdate(&a.sw, section, "defaultModel", "") }
 	}
 	sRowOf(c.Key("model"), p, spec)
@@ -143,7 +143,7 @@ func (a *App) chIDList(c *ui.Context, p *theme.Palette, st *chState, section, ke
 	if st.idInput == nil {
 		st.idInput = map[string]string{}
 	}
-	ids := chStrList(s.get(section + "." + key))
+	ids := chStrList(chValue(s, section, key))
 	in := section + "." + key // each list's draft is its own
 	put := func(id string) {
 		if id = strings.TrimSpace(id); id == "" || chHasID(ids, id) {

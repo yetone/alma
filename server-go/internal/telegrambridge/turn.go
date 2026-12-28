@@ -111,8 +111,17 @@ func (b *Bot) privateNotice(chatID int64, text string, topicID int64) {
 
 // handleMessage is MessageBridge.handleMessage.
 func (b *Bot) handleMessage(m inboundMessage) {
-	b.fatigue()
 	chatID, topicID := m.chatID, m.topicID
+	if b.accountID() != "" && chatID > 0 {
+		// deliver runs handlers concurrently. Two quick messages can both
+		// see an empty generation slot before the first has sent its frame.
+		b.own.dmMu.Lock()
+		defer b.own.dmMu.Unlock()
+		if b.ctx.Err() != nil {
+			return
+		}
+	}
+	b.fatigue()
 	text := m.text
 	defer func() {
 		if p := recover(); p != nil {
@@ -168,10 +177,14 @@ func (b *Bot) handleMessage(m inboundMessage) {
 		fail(err)
 		return
 	}
-	threadID, isNew, err := b.getOrCreateMapping(chatKey, mappingUserID, defaultModel, workspaceID)
+	// Resolve once: the mapping and bot identity must describe the same turn.
+	threadID, isNew, bd, err := b.getOrCreateMapping(chatKey, mappingUserID, defaultModel, workspaceID)
 	if err != nil {
 		fail(err)
 		return
+	}
+	if b.accountDM(chatKey) {
+		telegramDefaultModel = or(telegramDefaultModel, bd.Model)
 	}
 	if isNew && m.username != "" {
 		if err := b.updateThread(threadID, "title", "Telegram: "+m.username); err != nil {
@@ -197,8 +210,13 @@ func (b *Bot) handleMessage(m inboundMessage) {
 	// A running turn on this thread: steer it.
 	b.mu.Lock()
 	running := b.gens[threadID]
+	active := running != nil && !running.completed
 	b.mu.Unlock()
-	if running != nil && !running.completed {
+	if active {
+		if b.accountID() != "" && running.chatID != chatID {
+			b.privateNotice(chatID, "The bot is busy in another chat. Please try again shortly.", topicID)
+			return
+		}
 		if !b.wsIsOpen() {
 			b.privateNotice(chatID, "❌ 内部连接错误，请重试", topicID)
 			return
@@ -256,7 +274,7 @@ func (b *Bot) handleMessage(m inboundMessage) {
 		b.steered[threadID] = nowMS()
 		b.mu.Unlock()
 		data := obj("threadId", threadID, "model", or(telegramDefaultModel, threadModel, defaultModel), "userMessage", userMessage(steerParts), "source", source(chatID))
-		if err := b.wsSend("steer_generation", data); err != nil {
+		if err := b.sendTurn(chatID, "steer_generation", data); err != nil {
 			b.mu.Lock()
 			delete(b.steered, threadID)
 			b.mu.Unlock()
@@ -346,9 +364,9 @@ func (b *Bot) handleMessage(m inboundMessage) {
 			b.mu.Unlock()
 		}
 	}
-	if bd, ok := b.binding(strconv.FormatInt(chatID, 10)); ok {
+	if bd.BotID != "" {
 		data.Set("botId", bd.BotID)
-		if bd.Model != "" {
+		if bd.Model != "" && !b.accountDM(chatKey) {
 			data.Set("model", bd.Model)
 		}
 		b.mu.Lock()
@@ -359,11 +377,23 @@ func (b *Bot) handleMessage(m inboundMessage) {
 		data.Set("ephemeralContext", ec)
 	}
 	data.Set("source", source(chatID))
-	if err := b.wsSend("generate_response", data); err != nil {
+	if err := b.sendTurn(chatID, "generate_response", data); err != nil {
 		stopTyping()
 		b.privateNotice(chatID, "❌ 发送消息失败，请重试", topicID)
 		b.dropGen(threadID, g)
 	}
+}
+
+// Keep retries, steers and follow-ups on the same identity. Empty effort
+// explicitly leaves the thread's default instead of inheriting Alma's channel.
+func (b *Bot) sendTurn(chatID int64, typ string, data *jsonx.Object) error {
+	if id := b.accountID(); id != "" {
+		data.Set("reasoningEffort", str(b.own.account.Val("reasoningEffort")))
+		if chatID > 0 {
+			data.Set("botId", id)
+		}
+	}
+	return b.wsSend(typ, data)
 }
 
 func asList(v any) []any {
@@ -508,10 +538,21 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 		_, err := b.sendMessage(chatID, text, 0, 0)
 		return err
 	}
-	switch command {
-	case "new", "thread", "continue":
-		if bd, ok := b.binding(chatKey); ok {
-			return send(chanbind.LockedReply(channelcontinue.ZH, bd.BotName))
+	if b.accountDM(chatKey) {
+		bd, ok := b.binding(chatKey)
+		if !ok {
+			return send("Bot unavailable.")
+		}
+		switch command {
+		case "start", "new", "thread", "threads", "continue":
+			return send("This chat continues your DM with " + bd.BotName + " in Alma. To start a new conversation, open the bot in Alma and choose New chat.")
+		}
+	} else {
+		switch command {
+		case "new", "thread", "continue":
+			if bd, ok := b.binding(chatKey); ok {
+				return send(chanbind.LockedReply(channelcontinue.ZH, bd.BotName))
+			}
 		}
 	}
 	switch command {
@@ -522,7 +563,7 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 		if err != nil {
 			return err
 		}
-		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, platform, chatKey, userKey, args, chatID < 0)
+		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, b.mappingPlatform(), chatKey, userKey, args, chatID < 0)
 		if err != nil {
 			return err
 		}

@@ -273,7 +273,7 @@ func (b *Bot) reaction(body *jsonx.Object) {
 		return
 	}
 	recent := ""
-	if l := b.s.ledger(); l != nil {
+	if l := b.ledger(); l != nil {
 		l.mu.Lock()
 		h := l.history[chatID]
 		lines := []string{}
@@ -443,7 +443,7 @@ func jsParseInt(s string) float64 {
 // analyzeEmotion is analyzeContextEmotion.
 func (b *Bot) analyzeEmotion(chatID int64) {
 	var recent []*jsonx.Object
-	if l := b.s.ledger(); l != nil {
+	if l := b.ledger(); l != nil {
 		l.mu.Lock()
 		h := l.history[chatID]
 		recent = append(recent, h[max(0, len(h)-10):]...)

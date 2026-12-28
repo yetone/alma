@@ -496,11 +496,16 @@ export class MessageBridge {
      * Go hands over (a group message, media Go cannot fetch) and the Node
      * routes' sends, and reports back to Go's brain under that id.
      */
-    static headless(settings: TelegramSettings, port: number, opts?: { onExternal?: (m: TelegramExternalMessage) => void }): MessageBridge {
+    static headless(
+        settings: TelegramSettings,
+        port: number,
+        opts?: { onExternal?: (m: TelegramExternalMessage) => void },
+        id = GO_OWNED_TELEGRAM_ID
+    ): MessageBridge {
         const bridge = new MessageBridge(settings, port, opts);
         bridge.headlessGo = true;
-        bridge.goBrainId = GO_OWNED_TELEGRAM_ID;
-        bridge.makeGoBot(GO_OWNED_TELEGRAM_ID, { ledger: true, detect: true, sentiment: true, chatLog: true, media: true, groupMedia: true, group: true });
+        bridge.goBrainId = id;
+        bridge.makeGoBot(id, { ledger: true, detect: true, sentiment: true, chatLog: true, media: true, groupMedia: true, group: true });
         return bridge;
     }
 

@@ -90,12 +90,12 @@ func chatLogLine(dir string, body *jsonx.Object) (file, line string, ok bool) {
 }
 
 // chatLog writes one line; false when Node is to write it.
-func (s *Service) chatLog(body *jsonx.Object) bool {
+func (s *accountHistory) chatLog(body *jsonx.Object) bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return false
 	}
-	dir := filepath.Join(home, ".config", "alma", "chats")
+	dir := filepath.Join(home, ".config", "alma", "chats", s.dir)
 	file, line, ok := chatLogLine(dir, body)
 	if !ok {
 		return false
@@ -121,7 +121,7 @@ func (s *Service) chatLog(body *jsonx.Object) bool {
 	s.logs.seen[file] = true
 	s.logs.mu.Unlock()
 	if first {
-		s.cfg.Logf("[TelegramBrain] chat log written in Go: %s", filepath.Base(file))
+		s.logf("[TelegramBrain] chat log written in Go: %s", filepath.Base(file))
 	}
 	return true
 }

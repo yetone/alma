@@ -4660,7 +4660,7 @@ export class APIServer {
         }
     }
     private telegramBridge: MessageBridge | null = null;
-    private headlessTelegram: MessageBridge | null = null;
+    private headlessTelegram = new Map<string, MessageBridge>();
     /**
      * The Telegram bot's bridge: the running one, or, with the bot Go's (G39),
      * a headless one for the current token, which Go's brain also reaches.
@@ -4672,26 +4672,37 @@ export class APIServer {
     private set messageBridge(bridge: MessageBridge | null) {
         this.telegramBridge = bridge;
     }
-    private goTelegramHeadless(): MessageBridge | null {
+    private goTelegramHeadless(id = GO_OWNED_TELEGRAM_ID): MessageBridge | null {
         try {
             const row = databaseService.getSettings();
-            const telegram = row ? JSON.parse(row.settingsData)?.telegram : undefined;
-            if (!telegram?.enabled || !telegram?.botToken) return null;
-            if (this.headlessTelegram?.botToken !== telegram.botToken) {
-                this.headlessTelegram = MessageBridge.headless(
-                    {
-                        enabled: true,
-                        botToken: telegram.botToken,
-                        allowedUserIds: typeof telegram.allowedUserIds === 'string' ? JSON.parse(telegram.allowedUserIds) : telegram.allowedUserIds || [],
-                        ownerId: telegram.ownerId,
-                    },
-                    this.port,
-                    { onExternal: m => this.routeTelegramToPersonal(m) }
-                );
+            const main = row ? JSON.parse(row.settingsData)?.telegram : undefined;
+            const primary = id === GO_OWNED_TELEGRAM_ID;
+            // Go may delegate a send, a media download or building the turn input.
+            // Keep the originating poll ID all the way back to its callbacks.
+            const telegram = primary
+                ? main
+                : main?.accounts?.find((a: { botId: string }) => a?.botId && id === `${GO_OWNED_TELEGRAM_ID}:${a.botId}`);
+            if (!telegram?.enabled || !telegram?.botToken) {
+                this.headlessTelegram.delete(id);
+                return null;
             }
-            return this.headlessTelegram;
-        } catch (err) {
-            console.error('[TelegramBot] headless bridge failed:', err);
+            const cached = this.headlessTelegram.get(id);
+            if (cached && cached.botToken === telegram.botToken) return cached;
+            const bridge = MessageBridge.headless(
+                {
+                    enabled: true,
+                    botToken: telegram.botToken.trim(),
+                    allowedUserIds: typeof telegram.allowedUserIds === 'string' ? JSON.parse(telegram.allowedUserIds) : telegram.allowedUserIds || [],
+                    ownerId: telegram.ownerId,
+                },
+                this.port,
+                primary ? { onExternal: m => this.routeTelegramToPersonal(m) } : undefined,
+                id
+            );
+            this.headlessTelegram.set(id, bridge);
+            return bridge;
+        } catch {
+            console.error('[TelegramBot] headless bridge failed');
             return null;
         }
     }
@@ -21361,7 +21372,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // G39: Go's own bot ("go-telegram") has no running bridge here; a
             // headless MessageBridge runs what it hands over (group messages,
             // media Go cannot fetch) and answers its calls.
-            setGoTelegramFallback(id => (id === GO_OWNED_TELEGRAM_ID ? (this.goTelegramHeadless() ?? undefined) : undefined));
+            setGoTelegramFallback(id => this.goTelegramHeadless(id) ?? undefined);
         }
         this.app.post('/__alma_go/telegram-rt', async (req, res) => {
             if (!authorized(req)) return res.status(403).end();
@@ -43983,6 +43994,12 @@ ${result.logs}
     }
 
     async restartTelegramBot(): Promise<void> {
+        if (goTelegramBot()) {
+            // Headless bridges do not poll. Drop their cached credentials and
+            // allowlists without calling stop() on an active Go poll.
+            this.headlessTelegram.clear();
+            return;
+        }
         if (this.messageBridge) {
             await this.messageBridge.stop();
             this.messageBridge = null;

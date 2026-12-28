@@ -420,7 +420,7 @@ func (b *Bot) mediaJob(body *jsonx.Object) error {
 		if isGroup {
 			return
 		}
-		b.s.chatLog(obj("chatId", chatID, "from", sn, "text", text, "isBot", false, "timestamp", float64(nowMS()),
+		b.chatLog(obj("chatId", chatID, "from", sn, "text", text, "isBot", false, "timestamp", float64(nowMS()),
 			"messageId", optF(messageID), "userId", userID, "username", nilIfEmpty(username)))
 	}
 	prefixed := func(t string) string {
@@ -719,7 +719,7 @@ func (b *Bot) flushAlbum(id string, a *album) {
 			if from == "" {
 				from = jsonx.FormatNumber(float64(a.userID))
 			}
-			b.s.chatLog(obj("chatId", float64(a.chatID), "from", from, "text", jsonx.TrimJS("[album: "+n+" photos] "+rawCaption),
+			b.chatLog(obj("chatId", float64(a.chatID), "from", from, "text", jsonx.TrimJS("[album: "+n+" photos] "+rawCaption),
 				"isBot", false, "timestamp", float64(nowMS()), "messageId", optF(a.messageID), "userId", float64(a.userID), "username", nilIfEmpty(a.username)))
 		}
 		b.logf("Flushing media_group %s: %d images", id, len(all))
@@ -783,7 +783,7 @@ func (b *Bot) flushAlbum(id string, a *album) {
 			from = jsonx.FormatNumber(float64(a.userID))
 		}
 		total := jsonx.FormatNumber(float64(len(paths) + len(files)))
-		b.s.chatLog(obj("chatId", float64(a.chatID), "from", from, "text", jsonx.TrimJS("[album: "+total+" files] "+rawCaption),
+		b.chatLog(obj("chatId", float64(a.chatID), "from", from, "text", jsonx.TrimJS("[album: "+total+" files] "+rawCaption),
 			"isBot", false, "timestamp", float64(nowMS()), "messageId", optF(a.messageID), "userId", float64(a.userID), "username", nilIfEmpty(a.username)))
 	}
 	b.logf("Flushing media_group %s: %d images, %d files", id, len(all), len(files))

@@ -231,7 +231,7 @@ func (b *Bot) processDetection(chatID int64) {
 	mentionsAlma := strings.Contains(allText, "alma") || botUsername != "" && strings.Contains(allText, "@"+jsLower(botUsername))
 
 	var lastReply float64
-	if l := b.s.ledger(); l != nil {
+	if l := b.ledger(); l != nil {
 		l.mu.Lock()
 		v, ok := l.lastReply[chatID]
 		l.mu.Unlock()
@@ -487,7 +487,7 @@ func (b *Bot) directedPrompt(chatID int64, senderName, text string, isReplyToOth
 	var history []*jsonx.Object
 	var lastReply any
 	var hasReply bool
-	if l := b.s.ledger(); l != nil {
+	if l := b.ledger(); l != nil {
 		l.mu.Lock()
 		history = append(history, l.history[chatID]...)
 		lastReply, hasReply = l.lastReply[chatID]
