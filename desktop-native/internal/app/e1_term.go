@@ -64,12 +64,12 @@ func (a *App) e1TermScheme(dark bool) (map[string]string, string, string) {
 // own fallbacks when no scheme sets them.
 func (a *App) e1TermTheme(p *theme.Palette) *artTermTheme {
 	b16, typ, name := a.e1TermScheme(p.Dark)
-	key := fmt.Sprint(p.Dark, p.Background, p.Foreground, name)
+	key := fmt.Sprint(p.Dark, p.Background, p.TerminalBg, p.Foreground, name)
 	if ce := e1TermCache[a]; ce != nil && ce.key == key {
 		return ce.th
 	}
 	fb := artTermThemeFor(p.Dark)
-	t := &artTermTheme{bg: p.Background, fg: p.Foreground, sel: fb.sel}
+	t := &artTermTheme{bg: p.TerminalBackground(), fg: p.Foreground, sel: fb.sel}
 	red, green, yellow, blue := fb.ansi[1], fb.ansi[2], fb.ansi[3], fb.ansi[4]
 	magenta, cyan, comment := fb.ansi[5], fb.ansi[6], fb.ansi[8]
 	if b16 != nil {
@@ -88,7 +88,7 @@ func (a *App) e1TermTheme(p *theme.Palette) *artTermTheme {
 		t.sel = h(get("base02"))
 		red, green, yellow, blue = h(get("base08")), h(get("base0B")), h(get("base0A")), h(get("base0D"))
 		magenta, cyan = h(get("base0E")), h(get("base0C"))
-		comment = e1TermCommentContrast(h(get("base03")), h(get("base00")), isDark)
+		comment = e1TermCommentContrast(h(get("base03")), t.bg, isDark)
 	}
 	// The scheme's selection is drawn on the app's background, not the
 	// scheme's base00: where the two are near, the selection vanished

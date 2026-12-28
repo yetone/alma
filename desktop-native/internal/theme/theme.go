@@ -39,8 +39,21 @@ type Palette struct {
 	// derived from Foreground (fb1_markdown.go fb1InlineCode).
 	InlineCodeBg, InlineCodeFg ui.Color
 
+	// TerminalBg is a theme's own background for the terminal panel
+	// (base30 terminal_bg); zero: TerminalBackground() gives Background.
+	TerminalBg ui.Color
+
 	Radius   float32
 	FontSize float32
+}
+
+// TerminalBackground is the color the terminal panel is drawn on: the
+// theme's own TerminalBg when set, else the app Background.
+func (p *Palette) TerminalBackground() ui.Color {
+	if p.TerminalBg != (ui.Color{}) {
+		return p.TerminalBg
+	}
+	return p.Background
 }
 
 // Light is Magpie's light look, token for token (magpie

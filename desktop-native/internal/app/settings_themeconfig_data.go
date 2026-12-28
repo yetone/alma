@@ -313,6 +313,17 @@ func tcBubble(b map[string]string, key, follows string) ui.Color {
 // fill and ink with; left out, they follow the text color.
 var tcInlineCodeKeys = []string{"inline_code_bg", "inline_code_fg"}
 
+// tcTerminalBgKeys are the base30 keys a theme sets the terminal panel's
+// background with; left out, it follows the app background.
+var tcTerminalBgKeys = []string{"terminal_bg"}
+
+// tcLayTerminalBg gives p a base30 table's terminal background.
+func tcLayTerminalBg(p *theme.Palette, base30 map[string]string) {
+	if c, ok := tcColor(base30["terminal_bg"]); ok && c != (ui.Color{}) {
+		p.TerminalBg = c
+	}
+}
+
 // tcLayInlineCode gives p a base30 table's inline code colors.
 func tcLayInlineCode(p *theme.Palette, base30 map[string]string) {
 	tcSetInlineCode(&p.InlineCodeBg, base30["inline_code_bg"])
@@ -587,6 +598,7 @@ var tcBase30Groups = []tcColorGroup{
 	{"Primary Colors", "Main accent and theme colors", []string{"red", "baby_pink", "pink", "green", "vibrant_green", "blue", "nord_blue", "cyan", "teal", "yellow", "sun", "orange", "purple", "dark_purple"}, false},
 	{"UI Element Colors", "Specific UI component colors", []string{"pmenu_bg", "folder_bg"}, false},
 	{title: "Chat Bubble", desc: "Your messages in chat; unset follows the theme", keys: tcBubbleKeys, optional: true},
+	{title: "Terminal", desc: "The terminal panel's background; unset follows the app background", keys: tcTerminalBgKeys, optional: true},
 	{title: "Inline Code", desc: "Inline code in chat; unset follows the text color", keys: tcInlineCodeKeys, optional: true},
 }
 

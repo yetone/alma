@@ -658,6 +658,10 @@ func (e *tcEditor) optionalDefault(k string) string {
 		}
 		return apCSSHex(v.chatUserBg)
 	}
+	if slices.Contains(tcTerminalBgKeys, k) {
+		delete(b30, k)
+		return apCSSHex(tcPaletteFrom(e.typ == "dark", tcMap(e.typ, b30)).Background)
+	}
 	for _, key := range tcInlineCodeKeys {
 		delete(b30, key)
 	}

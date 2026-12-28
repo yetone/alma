@@ -390,6 +390,7 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 			if t.Name == strings.TrimPrefix(name, "custom:") && tcTypeMatchesMode(t.Type, dark) {
 				pal = tcPaletteFrom(dark, tcMap(t.Type, t.Base30))
 				tcLayInlineCode(pal, t.Base30)
+				tcLayTerminalBg(pal, t.Base30)
 			}
 		}
 	default:

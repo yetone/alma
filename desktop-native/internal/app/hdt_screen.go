@@ -354,7 +354,7 @@ func hdtColorOf(p *theme.Palette, c herdr.Color, def ui.Color) (ui.Color, bool) 
 	case herdr.ColorSecondary:
 		return p.MutedForeground, true
 	case herdr.ColorBackground:
-		return p.Background, true
+		return p.TerminalBackground(), true
 	case herdr.ColorRGB:
 		return ui.RGB(c.R, c.G, c.B), true
 	}

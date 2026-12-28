@@ -586,7 +586,7 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 		area := ui.Column(c.Key("art-term-area"))
 		a.artTermArea(c, st, area.LayoutBounds())
 		a.artTermAutoCreate(s, agent != nil)
-		area.Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(p.Background).Clip().Children(func() {
+		area.Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(p.TerminalBackground()).Clip().Children(func() {
 			if onAgent {
 				a.artHdAgentScreen(c, p, s, agent)
 				return
@@ -719,7 +719,7 @@ func artTermGhostBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string
 
 // artTermEmpty is "No active terminal" with its Create Terminal button.
 func (a *App) artTermEmpty(c *ui.Context, p *theme.Palette, s *artState) {
-	ui.Column(c.Key("art-term-empty")).Grow(1).FillWidth().Background(p.Background.Alpha(0.8)).
+	ui.Column(c.Key("art-term-empty")).Grow(1).FillWidth().Background(p.TerminalBackground().Alpha(0.8)).
 		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		ui.Text(c, i18n.T("artifactsUi.noActiveTerminal", "No active terminal")).FontSize(textSm).LineHeight(lhSm).
 			TextColor(p.MutedForeground).Margin(0, 0, 6.5, 0)
