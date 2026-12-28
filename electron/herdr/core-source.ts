@@ -13,6 +13,7 @@ import { handoffShell } from './core-handoff';
 import {
     SPACE_LABEL,
     TAB_LABEL,
+    TAB_NAME_LABEL,
     coreAgentOf,
     coreId,
     coreSnapshot,
@@ -2827,12 +2828,23 @@ export class HerdrCoreSource {
                 return { workspace: { workspace_id: coreId(id) }, root_pane: { pane_id: coreId(address) } };
             }
 
-            case 'tab.rename':
-                await this.findTab(String(params.tab_id ?? ''));
+            case 'tab.rename': {
+                const { space, tab } = await this.findTab(String(params.tab_id ?? ''));
+                if (!space.tabs?.includes(tab)) {
+                    // Remote machines keep their own layout: their tabs are
+                    // only named by their terminals here. Keep the name on
+                    // those terminals without moving the tab into this
+                    // computer's window.
+                    for (const address of terminalsIn(tab.root)) {
+                        await this.client.call('terminal.label', { terminal: address, labels: { [TAB_NAME_LABEL]: String(params.label ?? '') } }, 5_000);
+                    }
+                    return { ok: true };
+                }
                 return this.editLayout(spaces => {
                     for (const s of spaces) for (const t of s.tabs ?? []) if (t.id === fromCoreId(String(params.tab_id))) t.name = String(params.label ?? '');
                     return { ok: true };
                 });
+            }
 
             case 'workspace.rename': {
                 const space = await this.findSpace(String(params.workspace_id ?? ''));

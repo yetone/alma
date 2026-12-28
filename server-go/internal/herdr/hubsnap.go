@@ -26,6 +26,9 @@ const CorePrefix = "hc:"
 const (
 	SpaceLabel = "herdr.space"
 	TabLabel   = "herdr.tab"
+	// TabNameLabel is the name given in Alma to a tab only its terminals
+	// name (another machine's, say).
+	TabNameLabel = "alma.tab_name"
 )
 
 var coreAgents = map[string]bool{}
@@ -749,6 +752,7 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 		id        string
 		name      any
 		addresses []string
+		implicit  bool
 	}
 	for _, space := range spaces {
 		spaceID := jsonx.ToString(space.Val("id"))
@@ -784,12 +788,19 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 			}
 			if tab != nil {
 				tab.addresses = append(tab.addresses, a)
+				if name, _ := labelOf(t, TabNameLabel); tab.implicit && !jsonx.Truthy(tab.name) && name != "" {
+					tab.name = name
+				}
 			} else {
 				id := tabID
 				if !hasTab {
 					id = "new-" + a
 				}
-				spaceTabs = append(spaceTabs, &stab{id: id, addresses: []string{a}})
+				added := &stab{id: id, addresses: []string{a}, implicit: true}
+				if name, _ := labelOf(t, TabNameLabel); name != "" {
+					added.name = name
+				}
+				spaceTabs = append(spaceTabs, added)
 			}
 		}
 
