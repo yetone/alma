@@ -586,6 +586,7 @@ type sbMeta struct {
 	ThreadGroup     *sbThreadGroup `json:"threadGroup"`     // sb_groups.go
 	IsCron          bool           `json:"isCron"`          // sidebar_menu.go
 	ShowHiddenFiles bool           `json:"showHiddenFiles"` // artifacts_state.go
+	ImportedFrom    string         `json:"importedFrom"`    // sb_thread_icon.go
 
 	hasTeamChannel      bool
 	hasBotLane          bool // a bot room member's hidden thread
@@ -634,6 +635,7 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		ThreadGroup     *sbThreadGroup  `json:"threadGroup"`
 		IsCron          any             `json:"isCron"`
 		ShowHiddenFiles bool            `json:"showHiddenFiles"`
+		ImportedFrom    string          `json:"importedFrom"`
 		TeamChannel     json.RawMessage `json:"teamChannel"`
 		BotLane         json.RawMessage `json:"botLane"`
 		SideChat        json.RawMessage `json:"sideChat"`
@@ -653,6 +655,7 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		AutoSettleOff:   raw.AutoSettleOff,
 		ThreadGroup:     raw.ThreadGroup,
 		ShowHiddenFiles: raw.ShowHiddenFiles,
+		ImportedFrom:    raw.ImportedFrom,
 	}
 	if b, ok := raw.IsCron.(bool); ok {
 		m.IsCron = b

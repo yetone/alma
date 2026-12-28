@@ -2075,6 +2075,7 @@
             "useSystemCaretDesc": "Use native system caret instead of custom animated caret in the input area",
             "sidebarSwitcherTrack": "Sidebar Switcher Background",
             "sidebarMergeAgents": "Herdr Agents in Alma's Sidebar",
+            "sidebarThreadIcons": "Model & Agent Icons in Sidebar",
             "foldLeadThreads": "Fold a Lead's Chats Under It",
             "botDMChatView": "Bot DMs in the Chat View",
             "projectRecentLimit": "Recent Chats per Project",

@@ -2102,9 +2102,12 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 		col.Children(func() {
 			ui.Row(c).Gap(rowGap).AlignItems(ui.Center).Children(func() {
 				foldClicked = a.sbNestChevron(c, p, id, it.nest.kids, fg) // fork_nest.go: a source folds its forks
-				var star sbInk
+				var star, agentMark sbInk
 				if t.IsFavorited {
 					star, starClicked = a.sbStarMark(c, id, 13) // sb_marks.go: a click unfavourites
+				}
+				if !renaming {
+					agentMark = a.sbThreadIconMark(c, p, t, 12) // sb_thread_icon.go
 				}
 				var lit *sbLit // the torch lights the row's icons with its title
 				if renaming {
@@ -2113,7 +2116,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 					tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
 						FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
 					lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
-					lit.lightAll(star)
+					lit.lightAll(star, agentMark)
 					a.gwcRedact(tt, fg, gwcBar)
 					lit.lightAll(a.sbDraftPen(c, p, id, 12))
 				}

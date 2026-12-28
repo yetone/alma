@@ -871,6 +871,11 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			if auto {
 				autoMark()
 			}
+			if !renaming {
+				if m := a.sbThreadIconMark(c, p, t, 12); m.el != (ui.Element{}) {
+					marks = append(marks, m)
+				}
+			}
 			if renaming {
 				a.sbRenameInput(c, p, id, title, p.Foreground)
 			} else {

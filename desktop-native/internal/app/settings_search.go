@@ -286,6 +286,7 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-fold-lead", "settings.ui.foldLeadThreads", "Fold a Lead's Chats Under It", "lead sub chats threads children fold collapse nested sidebar default 子会话 收起 折叠 主会话 サブ 折りたたむ", ""},
 	{"ui", "settings-ui-bot-dm-view", "settings.ui.botDMChatView", "Bot DMs in the Chat View", "bot dm direct message private chat view bubble bubbles classic normal font 机器人 私聊 私信 气泡 普通 聊天 视图 字体 排版 ボット 吹き出し 表示", ""},
 	{"ui", "settings-ui-merge-agents", "settings.ui.sidebarMergeAgents", "Herdr Agents in Alma's Sidebar", "herdr agents merge merged unified combine one sidebar list alma threads together 合并 侧边栏 统一 エージェント 統合 サイドバー", ""},
+	{"ui", "settings-ui-thread-icons", "settings.ui.sidebarThreadIcons", "Model & Agent Icons in Sidebar", "sidebar thread model agent icon logo provider brand source 侧边栏 对话 模型 智能体 图标 标志 来源 サイドバー アイコン", ""},
 	{"ui", "settings-ui-switcher-track", "settings.ui.sidebarSwitcherTrack", "Sidebar Switcher Background", "sidebar switcher toggle capsule pill background track alma herdr 胶囊 背景", ""},
 	{"ui", "settings-ui-reset-layout", "layout.reset", "Reset Layout", "layout reset width panel", ""},
 	{"chat", "settings-chat-collapse-reasoning", "settings.chat.autoCollapseReasoning", "Fold thinking", "reasoning thinking thoughts collapse fold expand default 思考 推理 折叠 收起 展开 默认 思考プロセス 折りたたむ", ""},

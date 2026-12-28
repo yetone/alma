@@ -2073,6 +2073,7 @@
             "useSystemCaretDesc": "在输入区域使用系统原生光标，而非自定义动画光标",
             "sidebarSwitcherTrack": "侧边栏切换胶囊背景",
             "sidebarMergeAgents": "在 Alma 侧边栏中显示 Herdr Agent",
+            "sidebarThreadIcons": "在侧边栏显示对话的模型与 Agent 图标",
             "foldLeadThreads": "子会话默认收在主会话下",
             "botDMChatView": "机器人私聊用普通聊天视图",
             "projectRecentLimit": "每个项目显示的最近对话数",

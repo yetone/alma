@@ -2035,6 +2035,7 @@
             "useSystemCaretDesc": "在輸入區域使用系統原生游標，而非自訂動畫游標",
             "sidebarSwitcherTrack": "側邊欄切換膠囊背景",
             "sidebarMergeAgents": "在 Alma 側邊欄中顯示 Herdr Agent",
+            "sidebarThreadIcons": "在側邊欄顯示對話的模型與 Agent 圖示",
             "foldLeadThreads": "子工作階段預設收在主工作階段下",
             "botDMChatView": "機器人私聊用普通聊天檢視",
             "projectRecentLimit": "每個專案顯示的最近對話數",

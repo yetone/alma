@@ -451,6 +451,11 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			if t.IsIncognito {
 				marks = append(marks, sbInk{ui.Icon(c, luEye).Size(12, 12).TextColor(p.MutedForeground).Shrink(0), p.MutedForeground})
 			}
+			if !renaming {
+				if m := a.sbThreadIconMark(c, p, t, 12); m.el != (ui.Element{}) {
+					marks = append(marks, m)
+				}
+			}
 			if renaming {
 				a.sbRenameInput(c, p, id, title, fg)
 			} else {

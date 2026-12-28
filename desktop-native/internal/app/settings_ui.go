@@ -55,6 +55,7 @@ func init() {
 	}
 	settingsDefaults["ui.sidebarSwitcherTrack"] = hdsTrackDefault
 	settingsDefaults[hdsMergePath] = hdsMergeDefault
+	settingsDefaults[sbThreadIconsPath] = sbThreadIconsDefault
 }
 
 // uiSPage is the section's own state: the system font list, the two font
@@ -351,6 +352,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			if a.hdsHerdrOn() && a.hdsAlmaOn() { // both sides in use (hds_merge.go)
 				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr Agents in Alma's Sidebar"), "")
 			}
+			switchRow("settings-ui-thread-icons", sbThreadIconsPath, T("settings.ui.sidebarThreadIcons", "Model & Agent Icons in Sidebar"), "")
 			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a Lead's Chats Under It"), "")
 			switchRow("settings-ui-bot-dm-view", botDMChatViewPath, T("settings.ui.botDMChatView", "Bot DMs in the Chat View"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go
