@@ -37,6 +37,7 @@ import (
 type activeTurnBot struct {
 	BotID        string
 	RoomThreadID string
+	Model        string // "provider:model" the turn runs on ("": not known yet)
 }
 
 type turnBotMap struct {
@@ -44,7 +45,7 @@ type turnBotMap struct {
 	m  map[string]activeTurnBot
 }
 
-func (t *turnBotMap) set(threadID, botID, roomThreadID string) {
+func (t *turnBotMap) set(threadID, botID, roomThreadID, model string) {
 	if threadID == "" {
 		return
 	}
@@ -57,7 +58,7 @@ func (t *turnBotMap) set(threadID, botID, roomThreadID string) {
 	if t.m == nil {
 		t.m = map[string]activeTurnBot{}
 	}
-	t.m[threadID] = activeTurnBot{BotID: botID, RoomThreadID: roomThreadID}
+	t.m[threadID] = activeTurnBot{BotID: botID, RoomThreadID: roomThreadID, Model: model}
 }
 
 func (t *turnBotMap) get(threadID string) (activeTurnBot, bool) {
@@ -627,6 +628,9 @@ func (s *Server) botAuthorForThread(ctx context.Context, threadID string) *jsonx
 		o.Set("avatar", *a.Avatar)
 	}
 	o.Set("color", a.Color)
+	if cur, ok := s.turnBots.get(threadID); ok && cur.BotID == bot.ID {
+		stampBotRan(ctx, s.DB(), o, cur.Model)
+	}
 	return o
 }
 
@@ -672,7 +676,11 @@ func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turn
 	}
 	bot, roomID := s.resolveTurnBot(ctx, threadID, e.BotID, e.RoomThreadID)
 	if bot != nil {
-		s.turnBots.set(threadID, bot.ID, roomID)
+		model := e.Model
+		if e.Retry != nil && e.Retry.Model != "" {
+			model = e.Retry.Model // a backup model's attempt
+		}
+		s.turnBots.set(threadID, bot.ID, roomID, model)
 	}
 	if bot != nil && !bot.IsDefault {
 		out.SoulPath = bot.SoulPath
@@ -1053,7 +1061,7 @@ func (h *serverBotHost) StartBotTurn(ctx context.Context, opts bots.StartBotTurn
 	}
 	// Remember active bot for this thread before launching the turn so
 	// idleGenerating, InsertTurnAssistant, and Bash env all resolve it immediately.
-	h.s.turnBots.set(opts.ThreadID, opts.BotID, opts.RoomThreadID)
+	h.s.turnBots.set(opts.ThreadID, opts.BotID, opts.RoomThreadID, model)
 
 	data := jsonx.NewObject()
 	data.Set("threadId", opts.ThreadID)
@@ -1113,6 +1121,7 @@ func (h *serverBotHost) PostRoomMessage(ctx context.Context, threadID, text stri
 			ba.Set("avatar", *botAuthor.Avatar)
 		}
 		ba.Set("color", botAuthor.Color)
+		stampBotRan(ctx, db, ba, botAuthor.Model)
 		md.Set("botAuthor", ba)
 	}
 	if len(personalMeta) > 0 {

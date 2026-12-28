@@ -33,8 +33,13 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 	ui.Row(c.Key("bot-author-"+m.ID)).Padding(0, 13, 0, 13).Margin(0, 0, 3.25, 0).Gap(6).AlignItems(ui.Center).Children(func() {
 		botAvatarLive(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, a.botMessageMood(m, streaming, last), "msg-"+m.ID, false)
 		ui.Text(c, ba.Name).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
-		if ba.Slug != "" {
-			ui.Text(c, "@"+ba.Slug).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
+		// What wrote it, once the server says; the handle before that.
+		by := botRanLabel(ba.Name, ba.Harness, ba.ModelName)
+		if by == "" && ba.Slug != "" {
+			by = "@" + ba.Slug
+		}
+		if by != "" {
+			ui.Text(c, by).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Unselectable()
 		}
 	})
 }
@@ -279,12 +284,9 @@ func (a *App) botRoomBanner(c *ui.Context, p *theme.Palette, ts *threadState) {
 						label := m.Name
 						label += botRoomRoleSuffix(room.Mode, m.Role)
 						ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
-						// Who runs on what, while the members are being looked at.
-						if a.bots.roomMemberAddOpen == room.ThreadID {
-							if name, _ := a.botRoomModel(room, m.BotID); name != "" {
-								ui.Text(c, name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-									MaxWidth(160).MaxLines(1).Ellipsis("…").Unselectable()
-							}
+						if runs := a.botRoomRuns(room, &m); runs != "" {
+							ui.Text(c, runs).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+								MaxWidth(180).MaxLines(1).Ellipsis("…").Unselectable()
 						}
 					})
 				}

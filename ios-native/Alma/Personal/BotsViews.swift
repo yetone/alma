@@ -88,9 +88,10 @@ struct BotAuthorHeader: View {
             Text(author.name)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(tint)
-            Text("@\(author.slug)")
+            Text(author.ran ?? "@\(author.slug)")
                 .font(.caption2)
                 .foregroundStyle(Theme.Text.tertiary)
+                .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
@@ -602,8 +603,14 @@ private struct RoomMembersSheet: View {
         return BotRoomModels.caption(
             slug: m.slug,
             role: room.mode == "group" ? nil : botRoleLabel(m.role),
-            model: key.map { BotRoomModels.name($0, in: app.models) }
+            model: BotRoomModels.runs(bot: m.name, key: key, in: app.models)
         )
+    }
+
+    /// What a bot not in the room yet would run on here.
+    private func caption(_ b: BotProfile, roomModel: String?) -> String {
+        let key = BotRoomModels.key(bot: b.model, room: roomModel, fallback: app.settings.defaultModel)
+        return BotRoomModels.caption(slug: b.slug, role: nil, model: BotRoomModels.runs(bot: b.name, key: key, in: app.models))
     }
 
     var body: some View {
@@ -648,7 +655,7 @@ private struct RoomMembersSheet: View {
                                 BotAvatarCircle(avatar: b.avatar, fallback: b.slug, colorHex: b.color, size: 28)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(b.name).foregroundStyle(Theme.Text.primary)
-                                    Text("@\(b.slug)").font(.caption).foregroundStyle(.secondary)
+                                    Text(caption(b, roomModel: roomModel)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer()
                                 Image(systemName: "plus.circle.fill").foregroundStyle(Theme.accent)
@@ -956,10 +963,13 @@ struct BotsDirectoryView: View {
                                                 .foregroundStyle(.secondary)
                                         }
                                     }
-                                    Text(bot.description.isEmpty ? "@\(bot.slug)" : "@\(bot.slug) · \(bot.description)")
+                                    // The harness and model come before the
+                                    // description, which wraps.
+                                    Text(["@\(bot.slug)", app.botRuns(name: bot.name, model: bot.model, dmThreadId: bot.dmThreadId),
+                                          bot.description.isEmpty ? nil : bot.description].compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
                                 }
                             }
                         }
@@ -1258,7 +1268,7 @@ struct BotDetailView: View {
                 BotAvatarPickerView(avatar: $avatar, color: $color, seed: bot.slug)
             }
 
-            Section("Profile") {
+            Section {
                 TextField("Name", text: $name)
                 TextField("Description", text: $description, axis: .vertical).lineLimit(2...4)
                 TextField("Model override (optional)", text: $model)
@@ -1271,6 +1281,11 @@ struct BotDetailView: View {
                 }
                 Button("Save Profile") { saveProfile() }
                     .disabled(busy)
+            } header: {
+                Text("Profile")
+            } footer: {
+                // What the profile runs it on, as the model is typed.
+                if let runs = app.botRuns(name: name, model: model, dmThreadId: bot.dmThreadId) { Text(runs) }
             }
 
             Section("SOUL.md") {

@@ -194,7 +194,7 @@ fun BotAuthorHeader(author: BotAuthorMeta, modifier: Modifier = Modifier, mood: 
     ) {
         BotAvatarCircle(avatar = author.avatar, colorHex = author.color, size = 20.dp, seed = seed, mood = mood)
         T(author.name, IosFont.footnote.copy(fontWeight = FontWeight.SemiBold), tint, maxLines = 1)
-        T("@${author.slug}", IosFont.caption2, Theme.Text.tertiary, maxLines = 1)
+        T(author.ran ?: "@${author.slug}", IosFont.caption2, Theme.Text.tertiary, maxLines = 1)
     }
 }
 
@@ -631,8 +631,14 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
         return BotRoomModels.caption(
             slug = m.slug,
             role = if (room.mode == "group") null else botRoleLabel(m.role),
-            model = key?.let { BotRoomModels.name(it, app.models) },
+            model = BotRoomModels.runs(m.name, key, app.models),
         )
+    }
+
+    // What a bot not in the room yet would run on here.
+    fun caption(b: BotProfile): String {
+        val key = BotRoomModels.key(b.model, roomModel, app.settings.defaultModel)
+        return BotRoomModels.caption(b.slug, null, BotRoomModels.runs(b.name, key, app.models))
     }
 
     IosSheet(onDismiss = onDismiss, background = Theme.Surface.grouped, grabber = false) {
@@ -691,7 +697,7 @@ private fun RoomMembersSheet(app: AppModel, room: BotRoom, onDismiss: () -> Unit
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 T(b.name, IosFont.body, Theme.Text.primary, maxLines = 1)
-                                T("@${b.slug}", IosFont.caption, Sys.secondaryLabel, maxLines = 1)
+                                T(caption(b), IosFont.caption, Sys.secondaryLabel, maxLines = 1)
                             }
                             Sym("plus", 15.dp, Theme.accent)
                         }
@@ -1283,6 +1289,7 @@ private fun BotDirectoryRow(
         }
     }
     val anchor = rememberContextMenuAnchor()
+    val runs = app.botRuns(bot.name, bot.model, bot.dmThreadId)
     Box(Modifier.contextMenuAnchor(anchor)) {
         SwipeRow(
             trailing = if (bot.isDefault) emptyList() else listOf(
@@ -1292,7 +1299,7 @@ private fun BotDirectoryRow(
             fullSwipe = false,
         ) {
             BotDirectoryRowContent(
-                bot, mood, busy,
+                bot, runs, mood, busy,
                 Modifier.background(LocalSectionFill.current ?: Theme.Surface.cell),
                 onOpen, onOpenDM,
                 onLongClick = { Haptics.impact(Haptics.Impact.Medium); menu = true },
@@ -1307,7 +1314,7 @@ private fun BotDirectoryRow(
             }) else null,
             if (!bot.isDefault) MenuItem("Delete Bot", "trash", destructive = true) { onDelete() } else null,
         ), anchor, previewBackground = LocalSectionFill.current ?: Theme.Surface.cell) {
-            BotDirectoryRowContent(bot, mood, busy, Modifier, onOpen = {}, onOpenDM = {}, onLongClick = null, separator = false)
+            BotDirectoryRowContent(bot, runs, mood, busy, Modifier, onOpen = {}, onOpenDM = {}, onLongClick = null, separator = false)
         }
     }
 }
@@ -1315,6 +1322,7 @@ private fun BotDirectoryRow(
 @Composable
 private fun BotDirectoryRowContent(
     bot: BotProfile,
+    runs: String?,
     mood: BotMood,
     busy: Boolean,
     modifier: Modifier,
@@ -1347,11 +1355,12 @@ private fun BotDirectoryRowContent(
                     T("Off", IosFont.caption2, Sys.secondaryLabel, maxLines = 1)
                 }
             }
+            // The harness and model come before the description, which wraps.
             T(
-                if (bot.description.isEmpty()) "@${bot.slug}" else "@${bot.slug} · ${bot.description}",
+                listOfNotNull("@${bot.slug}", runs, bot.description.ifEmpty { null }).joinToString(" · "),
                 IosFont.caption,
                 Sys.secondaryLabel,
-                maxLines = 1,
+                maxLines = 2,
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -1466,7 +1475,8 @@ private fun BotDetailPage(
                 BotAvatarPicker(avatar, { avatar = it }, color, { color = it }, bot.slug)
             }
 
-            IosSection(header = "Profile") {
+            // What the profile runs it on, as the model is typed.
+            IosSection(header = "Profile", footer = app.botRuns(name, model, bot.dmThreadId)) {
                 FormInputField("Name", name, { name = it })
                 FormInputField("Description", description, { description = it }, singleLine = false, minHeight = 56.dp)
                 FormInputField("Model override (optional)", model, { model = it }, placeholder = "provider:model")

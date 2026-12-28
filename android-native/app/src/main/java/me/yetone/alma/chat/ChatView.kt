@@ -474,7 +474,7 @@ fun ChatView(
     // the page only follows which rows there are, and the last row reads its
     // own words (postmortem 436).
     val messages = if (imChat || personalChat) model.messages else model.shape.messages
-    val imRows = remember(messages, imChat) { if (imChat) BotIMChat.rows(messages) else emptyList() }
+    val imRows = remember(messages, imChat, botRoom != null) { if (imChat) BotIMChat.rows(messages, room = botRoom != null) else emptyList() }
     // The composer's More menu asks for these when it opens. One lambda for
     // the page's life, reading the latest chatMenu: a list or a fresh lambda
     // passed each time the chat redid itself redid the whole composer too

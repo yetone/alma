@@ -1,6 +1,7 @@
 // Screenshots of a bot's page with its routines and memory, no computer
 // needed: ALMA_DEV_SCREEN=botdetail opens Writer's page in Bots & Rooms;
-// ALMA_DEV_BOT picks another bot ("alma"), ALMA_DEV_BOT_PAGE pushes one of
+// ALMA_DEV_BOT picks another bot ("alma"; "dev", which runs on Claude Code;
+// "list", the bots themselves), ALMA_DEV_BOT_PAGE pushes one of
 // its pages on top ("routine:r2", "routine:new", "memory", "note:2026-12-19").
 
 package me.yetone.alma.personal
@@ -31,12 +32,13 @@ internal fun DevBotSurface(app: AppModel) {
         val models = listOfNotNull(
             JsonValue.parse("""{"providerId":"anthropic","providerName":"Anthropic","id":"claude-opus-5-5","name":"Claude Opus 5.5","capabilities":{"reasoning":true,"vision":true,"reasoningLevels":["low","medium","high","xhigh","max"]}}"""),
             JsonValue.parse("""{"providerId":"openai","providerName":"OpenAI","id":"gpt-5.5","name":"GPT-5.5","capabilities":{"reasoning":true,"vision":true}}"""),
+            JsonValue.parse("""{"providerId":"cc","providerType":"acp","providerName":"Claude Code (ACP)","id":"opus","name":"Opus 5.6"}"""),
         ).mapNotNull { me.yetone.alma.chat.ModelInfo.from(it) }
         app.devSeedModels(models, models.first().id, "high")
-        app.devUseBackend(DevBotBackend())
+        app.devUseBackend(DevBotBackend(more = listOf(mapOf("id" to "dev", "slug" to "dev", "name" to "Developer", "description" to "Fixes what breaks.", "model" to "cc:opus", "enabled" to true))))
         val bot = DevFlags.env("ALMA_DEV_BOT") ?: "writer"
         val page = DevFlags.env("ALMA_DEV_BOT_PAGE")
-        listOfNotNull(
+        if (bot == "list") emptyList() else listOfNotNull(
             "bot:$bot",
             when {
                 page == null -> null
@@ -61,7 +63,7 @@ internal class DevBotBackend(private val rooms: List<Any> = emptyList(), private
     private fun day(n: Long) = today.minusDays(n).toString()
 
     private val channel = mapOf("platform" to "feishu", "chatId" to "oc_design", "name" to "Design review", "botId" to "writer")
-    private fun bot(id: String) = when (id) {
+    private fun bot(id: String) = more.firstNotNullOfOrNull { b -> (b as? Map<*, *>)?.takeIf { it["id"] == id }?.entries?.associate { "${it.key}" to it.value } } ?: when (id) {
         "alma" -> mapOf(
             "id" to "alma", "slug" to "alma", "name" to "Alma", "description" to "Your everyday assistant.",
             "isDefault" to true, "enabled" to true, "dmThreadId" to "t-alma",

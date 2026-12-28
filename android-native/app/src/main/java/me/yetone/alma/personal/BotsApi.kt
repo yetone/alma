@@ -20,9 +20,17 @@ data class BotAuthorMeta(
     val name: String,
     val avatar: String?,
     val color: String?,
+    /** What this message was written with, as the computer recorded it: the
+     *  harness that ran the bot ("Claude Code", or "Alma" for its own loop)
+     *  and the model. Null on a message from before it did. */
+    val harness: String? = null,
+    val modelName: String? = null,
 ) {
     val badgeText: String
         get() = avatar?.takeIf { it.isNotEmpty() } ?: name.take(1).uppercase().ifEmpty { "B" }
+
+    /** "Claude Code · Opus 5.6", beside the name. */
+    val ran: String? get() = BotRoomModels.ran(name, harness, modelName)
 
     companion object {
         fun from(j: JsonValue?): BotAuthorMeta? {
@@ -37,6 +45,8 @@ data class BotAuthorMeta(
                 name = name.ifEmpty { slug },
                 avatar = j["avatar"]?.string?.takeIf { it.isNotEmpty() },
                 color = j["color"]?.string?.takeIf { it.isNotEmpty() },
+                harness = j["harness"]?.string?.takeIf { it.isNotEmpty() },
+                modelName = j["modelName"]?.string?.takeIf { it.isNotEmpty() },
             )
         }
     }

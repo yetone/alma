@@ -9,6 +9,8 @@ final class BotRoomModelsTests: XCTestCase {
         ["providerId": "p2", "id": "gpt-5.6", "name": "GPT-5.6"],
         ["providerId": "p1", "id": "both", "name": "Both, by one"],
         ["providerId": "p2", "id": "both", "name": "Both, by two"],
+        ["providerId": "cc", "providerType": "acp", "providerName": "Claude Code (ACP)", "id": "opus", "name": "Opus 5.6"],
+        ["providerId": "pi", "providerType": "acp", "providerName": "Pi (ACP)", "id": "default", "name": "Pi"],
     ] as [JSONValue]).compactMap(ModelInfo.init)
 
     func testTheBotsOwnThenTheRoomsThenTheDefault() {
@@ -26,6 +28,20 @@ final class BotRoomModelsTests: XCTestCase {
         XCTAssertEqual(BotRoomModels.name("both", in: models), "both")
         // Not in the list, and an id with a colon of its own (Ollama).
         XCTAssertEqual(BotRoomModels.name("gone:qwen3:8b", in: models), "qwen3:8b")
+    }
+
+    /// "Claude Code · Opus 5.6" (X: @ycyc0421 could not tell which harness a
+    /// bot runs on): an ACP agent's own, Alma's loop for every other model,
+    /// and no name said twice.
+    func testWhatABotRunsOn() {
+        XCTAssertEqual(BotRoomModels.runs(bot: "Dev", key: "cc:opus", in: models), "Claude Code · Opus 5.6")
+        XCTAssertEqual(BotRoomModels.runs(bot: "Dev", key: "p1:claude-opus-5-6", in: models), "Alma · Claude Opus 5.6")
+        XCTAssertEqual(BotRoomModels.runs(bot: "Alma", key: "p1:claude-opus-5-6", in: models), "Claude Opus 5.6")
+        XCTAssertEqual(BotRoomModels.runs(bot: "Alma", key: "cc:opus", in: models), "Claude Code · Opus 5.6")
+        XCTAssertEqual(BotRoomModels.runs(bot: "Dev", key: "pi:default", in: models), "Pi")
+        // Not on offer any more: itself, and no harness made up for it.
+        XCTAssertEqual(BotRoomModels.runs(bot: "Dev", key: "gone:qwen3:8b", in: models), "qwen3:8b")
+        XCTAssertNil(BotRoomModels.runs(bot: "Dev", key: nil, in: models))
     }
 
     func testCaption() {

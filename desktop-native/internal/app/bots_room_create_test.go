@@ -138,15 +138,15 @@ func (r *roomCreateRig) sent(prefix string) (out []string) {
 func TestRoomCreatesABotThatJoins(t *testing.T) {
 	r := newRoomCreateRig(t, false)
 	r.frames(3)
-	if r.tt.HasText("Create Bot…") || r.tt.HasText("Sonnet") {
-		t.Fatalf("the closed bar already says more than its members: %q", r.tt.Texts())
+	if r.tt.HasText("Create Bot…") {
+		t.Fatalf("the closed bar already offers a new bot: %q", r.tt.Texts())
+	}
+	// Who runs on what, without a click: Ava on its own, Kit on the default.
+	if !r.tt.HasText("Alma · Sonnet") || !r.tt.HasText("Alma · Mini") {
+		t.Fatalf("the bar doesn't say what the members run on: %q", r.tt.Texts())
 	}
 	r.tt.Click("+ Member")
 	r.frames(3)
-	// Who runs on what: Ava on its own, Kit on the default.
-	if !r.tt.HasText("Sonnet") || !r.tt.HasText("Mini") {
-		t.Fatalf("the open bar doesn't say the members' models: %q", r.tt.Texts())
-	}
 	artThumbShot(t, r.tt, "room-members-light")
 	r.tt.Click("Create Bot…")
 	r.frames(12)
@@ -206,17 +206,17 @@ func TestRoomMemberModelOrder(t *testing.T) {
 	r := newRoomCreateRig(t, false)
 	a, room := r.a, &r.a.bots.rooms[0]
 	line := func(id string) string { return a.botRoomModelLine(room, id) }
-	if got := line("b1"); got != "Sonnet · set on this bot" {
+	if got := line("b1"); got != "Alma · Sonnet · set on this bot" {
 		t.Errorf("own: %q", got)
 	}
-	if got := line("b2"); got != "Mini · default model" {
+	if got := line("b2"); got != "Alma · Mini · default model" {
 		t.Errorf("default: %q", got)
 	}
 	a.threads = append(a.threads, api.Thread{ID: "rm1", Model: "p2:big"})
-	if got := line("b2"); got != "Big · the room's model" {
+	if got := line("b2"); got != "Alma · Big · the room's model" {
 		t.Errorf("room: %q", got)
 	}
-	if got := line("b1"); got != "Sonnet · set on this bot" {
+	if got := line("b1"); got != "Alma · Sonnet · set on this bot" {
 		t.Errorf("own in a room with a model: %q", got)
 	}
 }

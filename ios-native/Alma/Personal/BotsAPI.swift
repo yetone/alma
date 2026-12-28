@@ -9,6 +9,14 @@ struct BotAuthorMeta: Equatable, Hashable, Sendable {
     var name: String
     var avatar: String?
     var color: String?
+    /// What this message was written with, as the computer recorded it: the
+    /// harness that ran the bot ("Claude Code", or "Alma" for its own loop)
+    /// and the model. Nil on a message from before it did.
+    var harness: String?
+    var modelName: String?
+
+    /// "Claude Code · Opus 5.6", beside the name.
+    var ran: String? { BotRoomModels.ran(bot: name, harness: harness, model: modelName) }
 
     init?(_ j: JSONValue?) {
         guard let j else { return nil }
@@ -20,6 +28,8 @@ struct BotAuthorMeta: Equatable, Hashable, Sendable {
         self.name = name.isEmpty ? self.slug : name
         self.avatar = j["avatar"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         self.color = j["color"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        self.harness = j["harness"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        self.modelName = j["modelName"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// A bot that came from a room member, a queued speaker or a bot profile

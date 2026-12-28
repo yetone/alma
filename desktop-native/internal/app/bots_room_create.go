@@ -126,11 +126,10 @@ func (a *App) botRoomCreateDialog(c *ui.Context, p *theme.Palette, room *api.Bot
 	})
 }
 
-// botRoomModel is the model a member's turns in the room run on, as the
+// botRoomModelKey is the model a member's turns in the room run on, as the
 // server picks it (Orchestrator.botTurnModel): the bot's own, else the
 // room's, else the default. from says which of the three.
-func (a *App) botRoomModel(room *api.BotRoom, botID string) (name, from string) {
-	key := ""
+func (a *App) botRoomModelKey(room *api.BotRoom, botID string) (key, from string) {
 	if b := a.botByID(botID); b != nil && b.Model != nil {
 		key, from = strings.TrimSpace(*b.Model), "own"
 	}
@@ -149,12 +148,16 @@ func (a *App) botRoomModel(room *api.BotRoom, botID string) (name, from string) 
 	if key == "" {
 		return "", ""
 	}
-	return a.ux29ModelName(botsQualifyModel(a.models, key)), from
+	return key, from
 }
 
-// botRoomModelLine is that model with where it comes from.
+// botRoomModelLine is that model and its harness, with where it comes from.
 func (a *App) botRoomModelLine(room *api.BotRoom, botID string) string {
-	name, from := a.botRoomModel(room, botID)
+	key, from := a.botRoomModelKey(room, botID)
+	harness, name := a.botRunsOn(key)
+	if l := botRanLabel("", harness, name); l != "" {
+		name = l
+	}
 	switch {
 	case name == "":
 		return ""

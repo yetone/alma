@@ -16,6 +16,12 @@ type BotAuthorMeta struct {
 	Name   string  `json:"name"`
 	Avatar *string `json:"avatar,omitempty"`
 	Color  *string `json:"color,omitempty"`
+
+	// What the reply was written with, on a message whose turn is known:
+	// "provider:model", that model's name, and the harness it ran in.
+	Model     string `json:"model,omitempty"`
+	ModelName string `json:"modelName,omitempty"`
+	Harness   string `json:"harness,omitempty"`
 }
 
 // BotGroupMembership binds a persistent bot to a Team channel or external group.

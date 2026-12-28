@@ -1143,7 +1143,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 			stdlog.Printf("[Room] %s in %s: stopped", bot.Slug, r.room)
 			return
 		}
-		hold := o.commitLane(ctx, host, r, room, bot, out.text)
+		hold := o.commitLane(ctx, host, r, room, bot, out.text, out.model(turnModel))
 		if hold == nil {
 			return
 		}
@@ -1414,6 +1414,15 @@ type laneOutcome struct {
 	data   *jsonx.Object
 }
 
+// model is the "provider:model" the turn ended on: a backup model when one
+// had to step in, so not always the one it was asked with.
+func (out laneOutcome) model(asked string) string {
+	if m := turnModelOf(out.data); m != "" {
+		return m
+	}
+	return asked
+}
+
 // waitLane registers the wait for the next end of a turn in lane.
 func (o *Orchestrator) waitLane(lane string) chan laneDone {
 	ch := make(chan laneDone, 1)
@@ -1605,18 +1614,28 @@ func (o *Orchestrator) recordLaneSpend(ctx context.Context, host RoomHost, room 
 	o.recordRoomSpend(context.WithoutCancel(ctx), room.ThreadID, cost)
 }
 
+// turnModelOf is the model a finished turn's generation_completed data names,
+// with its provider when the data has it apart.
+func turnModelOf(data *jsonx.Object) string {
+	if data == nil {
+		return ""
+	}
+	model, _ := data.Val("model").(string)
+	if provID, _ := data.Val("providerId").(string); model != "" && provID != "" && !strings.Contains(model, ":") {
+		model = provID + ":" + model
+	}
+	return model
+}
+
 // turnCost is a finished turn's price from its generation_completed data.
 func turnCost(ctx context.Context, host RoomHost, data *jsonx.Object) float64 {
-	modelStr, _ := data.Val("model").(string)
+	modelStr := turnModelOf(data)
 	if modelStr == "" {
 		return 0
 	}
 	usageObj, ok := jsonx.AsObject(data.Val("usage"))
 	if !ok || usageObj == nil {
 		return 0
-	}
-	if provID, _ := data.Val("providerId").(string); provID != "" && !strings.Contains(modelStr, ":") {
-		modelStr = provID + ":" + modelStr
 	}
 	uMap := map[string]any{}
 	for _, k := range usageObj.Keys() {
@@ -1727,8 +1746,8 @@ type roomHold struct {
 
 // commitLane passes a draft through the room's commit gate. It returns nil
 // when the run is over (posted, silent or dropped), else why it was HELD,
-// to think again.
-func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRunner, room *BotRoomSummary, bot *BotProfile, text string) *roomHold {
+// to think again. model is what the draft was written with.
+func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRunner, room *BotRoomSummary, bot *BotProfile, text, model string) *roomHold {
 	text = strings.TrimSpace(text)
 	if text == "" || personal.OpensQuiet(text) {
 		stdlog.Printf("[Room] %s in %s: (no output)", bot.Slug, room.ThreadID)
@@ -1831,6 +1850,7 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 		}
 	}
 	author := o.Registry.AuthorOf(bot)
+	author.Model = model
 	msgID := host.PostRoomMessage(context.WithoutCancel(ctx), room.ThreadID, text, &author, nil, "bot-room")
 	o.mu.Lock()
 	r.held = 0

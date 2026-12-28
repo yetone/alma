@@ -48,6 +48,10 @@ type BotAuthorMeta struct {
 	Name   string  `json:"name"`
 	Avatar *string `json:"avatar,omitempty"`
 	Color  string  `json:"color,omitempty"`
+
+	// Model is the "provider:model" a room post was written with. The host
+	// stamps it with its names (botRan), and it is on no other author.
+	Model string `json:"-"`
 }
 
 // BotGroupMembership binds a bot to an Alma Team channel or external group chat.

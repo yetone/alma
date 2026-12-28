@@ -5,7 +5,8 @@ import SwiftUI
 /// default bot and one of the user's own, to swipe, long-press and delete.
 /// ALMA_DEV_BOT=<id> opens that bot's page instead (its bound chats);
 /// ALMA_DEV_ROOM=1 a room's banner, over a stand-in computer that takes new
-/// bots and members.
+/// bots and members; ALMA_DEV_ROOM=list that computer's bots, and
+/// ALMA_DEV_ROOM=<id> one bot's page, each with what it runs on.
 struct DevBotsSurface: View {
     @AppEnvironment private var app
 
@@ -18,11 +19,16 @@ struct DevBotsSurface: View {
          ]],
     ] as [JSONValue]).compactMap(BotProfile.init)
 
-    private static let inRoom = ProcessInfo.processInfo.environment["ALMA_DEV_ROOM"] != nil
+    private static let room = ProcessInfo.processInfo.environment["ALMA_DEV_ROOM"]
+    private static let inRoom = room != nil
 
     var body: some View {
         NavigationStack {
-            if Self.inRoom {
+            if Self.room == "list" {
+                BotsDirectoryView()
+            } else if let bot = app.bots.bots.first(where: { $0.id == Self.room }) {
+                BotDetailView(bot: bot)
+            } else if Self.inRoom {
                 VStack {
                     if let room = app.bots.rooms.first { BotRoomBannerView(room: room) }
                     Spacer()
@@ -50,7 +56,7 @@ private final class DevRoomBackend: Backend, @unchecked Sendable {
     private let lock = NSLock()
     private var bots: [JSONValue] = [
         ["id": "ann", "slug": "ann", "name": "Ann", "color": "#3b82f6", "enabled": true, "model": "p2:gpt-5.6"],
-        ["id": "ben", "slug": "ben", "name": "Ben", "color": "#10b981", "enabled": true],
+        ["id": "ben", "slug": "ben", "name": "Ben", "color": "#10b981", "enabled": true, "model": "cc:opus"],
         ["id": "cleo", "slug": "cleo", "name": "Cleo", "color": "#ec4899", "enabled": true, "model": "a-very-long-local-model-name-instruct-q4_K_M"],
         ["id": "dan", "slug": "dan", "name": "Dan", "color": "#f59e0b", "enabled": true],
     ]
@@ -73,7 +79,8 @@ private final class DevRoomBackend: Backend, @unchecked Sendable {
             case ("GET", "/api/groups/targets"): return ["targets": [], "memberships": [], "bindings": []]
             case ("GET", "/api/settings"): return ["chat": ["defaultModel": "p1:claude-opus-5-6"]]
             case ("GET", "/api/models"):
-                return ["data": [["providerId": "p1", "id": "claude-opus-5-6", "name": "Claude Opus 5.6"], ["providerId": "p2", "id": "gpt-5.6", "name": "GPT-5.6"]]]
+                return ["data": [["providerId": "p1", "id": "claude-opus-5-6", "name": "Claude Opus 5.6"], ["providerId": "p2", "id": "gpt-5.6", "name": "GPT-5.6"],
+                                 ["providerId": "cc", "providerType": "acp", "providerName": "Claude Code (ACP)", "id": "opus", "name": "Opus 5.6"]]]
             case ("POST", "/api/bots"):
                 let name = sent?["name"]?.string ?? "Bot"
                 let bot: JSONValue = ["id": "new", "slug": .string(name.lowercased()), "name": .string(name), "enabled": true]

@@ -148,7 +148,7 @@ object BotIMChat {
      * that is only tool calls, a step start, a machine notice), so the list
      * keeps its message-for-item indexing.
      */
-    fun rows(messages: List<ChatMessage>, zone: ZoneId = ZoneId.systemDefault()): List<BotIMRow?> {
+    fun rows(messages: List<ChatMessage>, zone: ZoneId = ZoneId.systemDefault(), room: Boolean = false): List<BotIMRow?> {
         val out = ArrayList<BotIMRow?>(messages.size)
         // The last message that drew a row: a tool-only reply between two of
         // a bot's messages leaves them one run.
@@ -166,7 +166,7 @@ object BotIMChat {
                 out.add(null)
                 continue
             }
-            val key = senderKey(m)
+            val key = senderKey(m, room)
             val before = prev
             val gapSeconds = if (before == null) Long.MAX_VALUE else Duration.between(before.createdAt, m.createdAt).seconds
             val stamp = if (before == null || gapSeconds > STAMP_GAP_SECONDS || dayChanged(before.createdAt, m.createdAt, zone)) {
@@ -234,12 +234,13 @@ object BotIMChat {
     fun files(m: ChatMessage): List<Part> = m.parts.filter { it.kind == PartKind.File }
 
     /** Who wrote it, for the grouping rules: the two sides of the room, and
-     *  one key per bot. */
-    fun senderKey(m: ChatMessage): String {
+     *  one key per bot. In a [room] it is also what the reply was written
+     *  with, as the run's head names both. */
+    fun senderKey(m: ChatMessage, room: Boolean = false): String {
         if (m.role == MessageRole.User) return "self"
         if (m.role == MessageRole.System) return "system"
         val author = BotAuthorMeta.from(m.metadata.raw["botAuthor"])
-        return if (author != null) "bot:" + author.botId else "assistant"
+        return if (author != null) "bot:" + author.botId + (author.ran?.takeIf { room }?.let { "\n$it" } ?: "") else "assistant"
     }
 
     /** "15:49", the separator's one line. */
@@ -305,13 +306,17 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
                 ) {
                     val author = row.author
                     if (group && !row.self && row.head && author != null) {
-                        T(
-                            author.name,
-                            IosFont.caption,
-                            Theme.Text.secondary,
+                        Row(
                             Modifier.padding(start = 2.dp, bottom = 4.dp),
-                            maxLines = 1,
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            T(author.name, IosFont.caption, Theme.Text.secondary, Modifier.alignByBaseline(), maxLines = 1)
+                            // The harness and the model it was written with: a
+                            // room said only who (X: @ycyc0421).
+                            author.ran?.let {
+                                T(it, IosFont.caption2, Theme.Text.tertiary, Modifier.weight(1f, fill = false).alignByBaseline(), maxLines = 1)
+                            }
+                        }
                     }
                     if (row.text.isNotEmpty() || row.stocking || row.files.isNotEmpty() || message.metadata.voice != null) {
                         IMBubble(row, group, live, Modifier.widthIn(max = bubbleMax).contextMenuAnchor(anchor).longPressMenu { menu = true })

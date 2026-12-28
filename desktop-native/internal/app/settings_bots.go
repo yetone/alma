@@ -187,10 +187,14 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 	a.botsSettingsSyncSelected(st)
 
 	modelOpts := []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
-	for _, m := range a.models {
+	for i := range a.models {
+		m := &a.models[i]
 		lbl := m.Name
 		if lbl == "" {
 			lbl = m.ID
+		}
+		if h := botHarness(m); h != almaHarness {
+			lbl = botRanLabel("", h, lbl) // the same model may be on offer in both
 		}
 		// "providerId:modelId", as every model setting: a bare id read its
 		// first ":" as the provider's end, so an Ollama tag
@@ -278,7 +282,10 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 								lbl += "  " + T("settings.bots.badgeDisabled", "[Disabled]")
 							}
 							d6Sm(c, p, lbl)
-							meta := b.Description
+							meta := a.botRunsLabel(&b)
+							if b.Description != "" {
+								meta += " · " + b.Description
+							}
 							if b.DailyBudgetUsd != nil {
 								meta += " · " + T("settings.bots.spentBudget", "Spent {{spent}} / {{budget}}", "spent", d6Money(b.SpentTodayUsd), "budget", d6Money(*b.DailyBudgetUsd))
 							}
@@ -413,7 +420,7 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 					})
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 						ui.Text(c, T("settings.bots.model", "Model:")).FontSize(textXs).TextColor(p.MutedForeground)
-						ui.Column(c).Width(180).Children(func() {
+						ui.Column(c).Width(240).Children(func() {
 							if v, ok := a.sw.sSelect(c, p, "bot-model-"+selBot.ID, st.editModel, modelOpts); ok {
 								st.editModel = v
 							}
