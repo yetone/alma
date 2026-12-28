@@ -1519,12 +1519,13 @@ func (a *App) cvTeamMessages(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	cvTeamUpdatePin(st, st.scroll.WheelingUp(c), st.scroll.Wheeling(c))
 	cvTeamScrollRemember(st)
 	a.applyMarkdownTheme(p)
-	if !st.mdReady || st.mdDark != p.Dark || st.x2gen != a.x2ThemeGen(p) || st.mdTheme.CodeFont != a.md.Theme.CodeFont {
+	if !st.mdReady || st.mdDark != p.Dark || st.x2gen != a.x2ThemeGen(p) || st.mdTheme.CodeFont != a.md.Theme.CodeFont || st.md.Extensions != a.md.Extensions {
 		st.x2gen = a.x2ThemeGen(p)
 		st.mdTheme = *a.md.Theme
 		st.mdTheme.FontSize = textSm
 		m2TeamRemSpacing(&st.mdTheme) // m2: the prose spacings are rems (m2_team_md.go)
 		st.md.Theme = &st.mdTheme
+		st.md.Extensions = a.md.Extensions
 		st.md.CodeBlock, st.md.Code, st.md.OnLink, st.md.LoadImage = a.md.CodeBlock, a.md.Code, a.md.OnLink, a.md.LoadImage
 		st.md.OnLinkClick = a.md.OnLinkClick
 		st.md.Math, st.md.InlineMath = a.md.Math, a.md.InlineMath

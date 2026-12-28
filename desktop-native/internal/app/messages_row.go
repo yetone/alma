@@ -73,11 +73,26 @@ func (a *App) msgState() *msgUIState {
 	return s
 }
 
+// chatDollarMath reports whether single-dollar inline math ($x$) is enabled.
+// Unset defaults to true (via paletteDefaults); an explicit false opts out.
+func (a *App) chatDollarMath() bool {
+	return truthy(a.settingAt("chat.singleDollarTextMath"))
+}
+
+// chatMarkdownExtensions returns the Markdown parser extensions for chat
+// prose and thinking text.
+func (a *App) chatMarkdownExtensions() parser.Extensions {
+	if a.chatDollarMath() {
+		return parser.Default | parser.ExtDollarMath
+	}
+	return parser.Default
+}
+
 // msgMarkdown derives the row's other Markdown looks from a.md.
 func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	s := a.msgState()
 	a.applyMarkdownTheme(p)
-	dollar := truthy(a.settingAt("chat.singleDollarTextMath"))
+	dollar := a.chatDollarMath()
 	defer func() { // lt_live.go: live translation, of the thinking too (Discord: jujuxia)
 		s.prose.Around, s.think.Around = a.ltAround(&s.prose, p), a.ltAround(&s.think, p)
 	}()
@@ -121,10 +136,9 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	s.prose.Overlay = a.msgTableOverlay(p)
 	// chat.singleDollarTextMath: $x$ is math too (remark-math's
 	// singleDollarTextMath), in the reply and its thinking.
-	if dollar {
-		s.prose.Extensions = parser.Default | parser.ExtDollarMath
-		s.think.Extensions = s.prose.Extensions
-	}
+	ext := a.chatMarkdownExtensions()
+	s.prose.Extensions = ext
+	s.think.Extensions = ext
 	msgCopyOptions(&s.code, &a.md)
 	s.code.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
 		// pre p-4: Body pads em(0.25) on top.

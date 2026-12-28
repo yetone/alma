@@ -151,7 +151,8 @@ func (a *App) pjConsultDraft() {
 func (a *App) pjConsultTheme(p *theme.Palette) *markdown.Options {
 	cs := &a.pj().card.consult
 	codeFont := a.uiCodeFont()
-	if !cs.mdThemed || cs.mdDark != p.Dark || cs.x2gen != a.x2ThemeGen(p) || cs.md.Theme == nil || cs.md.Theme.CodeFont != codeFont {
+	ext := a.chatMarkdownExtensions()
+	if !cs.mdThemed || cs.mdDark != p.Dark || cs.x2gen != a.x2ThemeGen(p) || cs.md.Theme == nil || cs.md.Theme.CodeFont != codeFont || cs.md.Extensions != ext {
 		cs.mdThemed, cs.mdDark = true, p.Dark
 		cs.x2gen = a.x2ThemeGen(p)
 		fg := p.Foreground.Alpha(0.9)
@@ -160,6 +161,10 @@ func (a *App) pjConsultTheme(p *theme.Palette) *markdown.Options {
 			Link: p.Primary, Strong: fg, StrongWeight: 600, BlockSpacing: 0.75, ItemSpacing: 0.25,
 		}
 		fb1StreamdownMd(cs.md.Theme, p) // fb1_markdown.go
+		cs.md.Extensions = ext
+		muted := p.MutedForeground
+		cs.md.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, 10.5625, fg, muted, codeFont) }
+		cs.md.InlineMath = msgInlineMath(fg)
 	}
 	return &cs.md
 }

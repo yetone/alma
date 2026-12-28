@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -153,7 +154,13 @@ func (a *App) outMdOptions(p *theme.Palette, st *outPanelSt) *markdown.Options {
 	th.Headings[1] = markdown.HeadingStyle{Size: 1.3, Weight: 600, Top: 1.25, Bottom: 0.5}
 	th.Headings[2] = markdown.HeadingStyle{Size: 1.15, Weight: 600, Top: 1, Bottom: 0.5}
 	fb1StreamdownMd(th, p) // fb1_markdown.go
-	st.md = markdown.Options{Theme: th}
+	fg, muted := p.Foreground, p.MutedForeground
+	st.md = markdown.Options{
+		Theme:      th,
+		Extensions: parser.Default | parser.ExtDollarMath,
+		Math:       func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, muted, codeFont) },
+		InlineMath: msgInlineMath(fg),
+	}
 	return &st.md
 }
 

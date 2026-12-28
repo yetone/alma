@@ -77,6 +77,9 @@ func (a *App) w2ShareUserOptions(p *theme.Palette, md *markdown.Options) *markdo
 		u.th.Text, u.th.Strong = p.ChatUserFg, p.ChatUserFg
 		u.o.Theme = &u.th
 	}
+	fg, muted, codeFont := p.ChatUserFg, p.MutedForeground, a.uiCodeFont()
+	u.o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, muted, codeFont) }
+	u.o.InlineMath = msgInlineMath(fg)
 	u.from, u.fg = md.Theme, p.ChatUserFg
 	return &u.o
 }

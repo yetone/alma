@@ -641,7 +641,8 @@ func (a *App) versionNav(c *ui.Context, p *theme.Palette, ts *threadState, m *ap
 func (a *App) applyMarkdownTheme(p *theme.Palette) {
 	a.mdPal = p
 	codeFont := a.uiCodeFont()
-	if a.w2MdSchemeStale(p) || (a.md.Theme != nil && a.md.Theme.CodeFont != codeFont) {
+	ext := a.chatMarkdownExtensions()
+	if a.w2MdSchemeStale(p) || (a.md.Theme != nil && a.md.Theme.CodeFont != codeFont) || a.md.Extensions != ext {
 		a.md.Theme = nil
 		a.msgUI.mdReady = false
 	}
@@ -723,6 +724,10 @@ func (a *App) applyMarkdownTheme(p *theme.Palette) {
 		CodeBlockPadding:    1, // p-4
 		CodeColors:          ct,
 	}
+	a.md.Extensions = ext
+	fg, muted := p.Foreground, p.MutedForeground
+	a.md.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, muted, codeFont) }
+	a.md.InlineMath = msgInlineMath(fg)
 	a.md.CodeBlock = a.codeBlock
 	a.md.Theme.RuleSpacing = fb1ProseRule // fb1_markdown.go
 }
