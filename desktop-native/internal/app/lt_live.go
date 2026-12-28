@@ -203,6 +203,9 @@ func ltSame(source, target string) bool { return source != ltAuto && source == t
 
 // ltSetMode stores the mode, here at once and on the server.
 func (a *App) ltSetMode(mode string) {
+	if a.swClientOnly() {
+		return
+	}
 	if a.settingsTree == nil {
 		a.settingsTree = map[string]any{}
 	}

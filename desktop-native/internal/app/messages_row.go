@@ -9,16 +9,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 	"log"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
-	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -45,14 +45,15 @@ type msgUIState struct {
 
 	mdDollar   bool   // chat.singleDollarTextMath, as the Options were built
 	mdClassic  bool   // ui.replyStyle classic, as the Options were built
+	mdEmoji    bool   // ui.emojiStyle system, as the Options were built (pol_twemoji.go)
 	mdStrong   string // ui.strongColor, as the Options were built (msg_strong_color.go)
 	mdCodeFont string // ui.codeFontFamily, as the Options were built (settings_ui_apply.go)
-	mdDark  bool
-	mdReady bool
-	think   markdown.Options // the thinking body: text-sm, muted
-	code    markdown.Options // a bare highlighted block (tool args/results)
-	summary markdown.Options // the compaction summary: prose-xs
-	prose   markdown.Options // the assistant's text: .alma-prose
+	mdDark     bool
+	mdReady    bool
+	think      markdown.Options // the thinking body: text-sm, muted
+	code       markdown.Options // a bare highlighted block (tool args/results)
+	summary    markdown.Options // the compaction summary: prose-xs
+	prose      markdown.Options // the assistant's text: .alma-prose
 
 	media    msgMedia // images: fetched pictures and the lightbox
 	trace    msgTraceUI
@@ -82,12 +83,17 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 		s.prose.Around, s.think.Around = a.ltAround(&s.prose, p), a.ltAround(&s.think, p)
 	}()
 	classic := a.msgClassicProse()
+	sysEmoji := a.polSystemEmoji()
 	strong, _ := a.polSetting("ui", "strongColor").(string)
 	codeFont := a.uiCodeFont()
-	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdStrong == strong && s.mdCodeFont == codeFont {
+	if s.mdReady && s.mdDark == p.Dark && s.mdDollar == dollar && s.mdClassic == classic && s.mdEmoji == sysEmoji && s.mdStrong == strong && s.mdCodeFont == codeFont {
 		return s
 	}
-	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic, s.mdStrong, s.mdCodeFont = true, p.Dark, dollar, classic, strong, codeFont
+	emojiChanged := s.mdReady && s.mdEmoji != sysEmoji
+	s.mdReady, s.mdDark, s.mdDollar, s.mdClassic, s.mdEmoji, s.mdStrong, s.mdCodeFont = true, p.Dark, dollar, classic, sysEmoji, strong, codeFont
+	if emojiChanged {
+		markdown.Reread()
+	}
 	derive := func(o *markdown.Options, size, lh float32, fg ui.Color) {
 		msgCopyOptions(o, &a.md)
 		th := *a.md.Theme
@@ -287,7 +293,7 @@ func (a *App) msgRow(c *ui.Context, p *theme.Palette, ts *threadState, msgs []ap
 		return
 	}
 	a.botAuthorBadge(c, p, m, streaming, i == len(msgs)-1) // bots_chat.go: custom bot identity badge
-	if end := ryChainEnd(msgs, i); end > i { // ry_retrychain.go: the attempts a retry resumed, as one reply
+	if end := ryChainEnd(msgs, i); end > i {               // ry_retrychain.go: the attempts a retry resumed, as one reply
 		a.msgAssistant(c, p, ts, ryMerged(msgs, i, end), cpInlineFor(msgs, i), streaming, hovered)
 		return
 	}

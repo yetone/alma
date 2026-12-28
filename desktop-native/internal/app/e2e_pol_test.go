@@ -344,6 +344,8 @@ func TestE2EPolTwemoji(t *testing.T) {
 	dir := os.Getenv("ALMA_E2E_SHOTS")
 	lat := int64(182)
 	icons := []string{"📝", "🌐", "🧠", "🎨", "👩‍💻", "🔥"}
+	a := New()
+	defer a.Close()
 	for _, dark := range []bool{false, true} {
 		p := paletteLight
 		name := "light"
@@ -353,12 +355,12 @@ func TestE2EPolTwemoji(t *testing.T) {
 		img := ui.Render(func(c *ui.Context) {
 			ui.Column(c).Size(320, 260).Padding(13).Gap(6.5).Background(p.Background).Children(func() {
 				for _, f := range []string{"🇺🇸", "🇯🇵", "🇩🇪"} {
-					netSResult(c, p, &api.NetSProxyResult{OK: true, LatencyMs: &lat, IP: "203.0.113.7", CountryFlag: f})
+					a.netSResult(c, p, &api.NetSProxyResult{OK: true, LatencyMs: &lat, IP: "203.0.113.7", CountryFlag: f})
 				}
 				ui.Column(c).Width(220).Padding(3.25).Radius(12).Background(p.Popover).Border(1, p.Border).Children(func() {
 					for i, ic := range icons {
 						ic := ic
-						pmAppItem(c, p, api.PalPromptApp{Name: fmt.Sprintf("Prompt app %d", i+1), Icon: &ic})
+						a.pmAppItem(c, p, api.PalPromptApp{Name: fmt.Sprintf("Prompt app %d", i+1), Icon: &ic})
 					}
 				})
 			})

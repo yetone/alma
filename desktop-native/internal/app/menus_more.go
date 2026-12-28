@@ -227,7 +227,7 @@ func (a *App) pmContent(c *ui.Context, p *theme.Palette, open, retro bool) {
 				list.Children(func() {
 					for i := range apps {
 						app := apps[i]
-						if pmAppItem(c, p, app).Clicked() && open {
+						if a.pmAppItem(c, p, app).Clicked() && open {
 							a.palRunPromptApp(app)
 							done()
 						}
@@ -365,7 +365,7 @@ func pmItem(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) ui.Elem
 
 // pmAppItem is a prompt app's row: its emoji (TwemojiIcon, text-base) and
 // name. The emoji draws as Twemoji's SVG (pol_twemoji.go).
-func pmAppItem(c *ui.Context, p *theme.Palette, app api.PalPromptApp) ui.Element {
+func (a *App) pmAppItem(c *ui.Context, p *theme.Palette, app api.PalPromptApp) ui.Element {
 	icon := "📝"
 	if app.Icon != nil && *app.Icon != "" {
 		icon = *app.Icon
@@ -373,7 +373,7 @@ func pmAppItem(c *ui.Context, p *theme.Palette, app api.PalPromptApp) ui.Element
 	b := ui.ButtonBase(c).Height(pmItemH).Radius(12.125).Padding(0, pmItemPadX).Gap(pmItemGap).AlignItems(ui.Center).Label(app.Name)
 	pmItemLook(b, p)
 	return b.Children(func() {
-		polTwemoji(c, icon, 13) // Twemoji (pol_twemoji.go)
+		a.polEmoji(c, icon, 13) // pol_twemoji.go
 		pmLabel(c, p, app.Name)
 	})
 }

@@ -47,9 +47,9 @@ func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
 		size, fg := o.size, o.fg
 		o.o.Math = func(c *ui.Context, tex string) { msgMathBlock(c, tex, size, fg, p.MutedForeground, a.uiCodeFont()) }
 		o.o.InlineMath = msgInlineMath(fg)
-		o.o.InlineEmoji = msgInlineEmoji // pol_twemoji.go: as MessageContent's twemoji.parse
+		o.o.InlineEmoji = a.polInlineEmoji() // pol_twemoji.go: Twemoji or system font
 		o.o.LinkIcon, o.o.LinkLabel = icon, msgLinkLabel
 		o.o.Appear = m1MdAppear // m1_mdappear.go: blocks rise 4px as they stream in
 	}
-	s.summary.InlineEmoji = msgInlineEmoji
+	s.summary.InlineEmoji = a.polInlineEmoji()
 }

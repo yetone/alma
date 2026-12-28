@@ -79,7 +79,7 @@ func (a *App) qwPaOverlays(c *ui.Context, p *theme.Palette) {
 	a.qwPaEditorDialog(c, p, s)
 	if s.hist != nil {
 		h := s.hist
-		qwPaHistoryDialog(c, p, a, h, &s.histPres, s.histOpen, func() { s.histOpen = false }, func(threadID string) {
+		qwPaHistoryDialog(c, p, a, a.rcRoot(), h, &s.histPres, s.histOpen, func() { s.histOpen = false }, func(threadID string) {
 			// In the manager: close the dialog and open the chat.
 			s.histOpen = false
 			a.navigate(threadID)

@@ -102,9 +102,8 @@ func (a *App) hdcMarkdown(p *theme.Palette) *hdcMd {
 		o.LinkIcon, o.LinkLabel = s.prose.LinkIcon, s.prose.LinkLabel
 		o.OnLinkClick = click
 		o.CodeLink = codeLink
-		// Emoji draw as Twemoji, as Alma's messages do (pol_twemoji.go),
-		// not the system's color font.
-		o.InlineEmoji = msgInlineEmoji
+		// Emoji follow ui.emojiStyle (pol_twemoji.go), as Alma's messages do.
+		o.InlineEmoji = s.prose.InlineEmoji
 		th := *s.prose.Theme
 		// The prose's list room is in rems (ems at the 13px body): keep it
 		// in pixels at this size.

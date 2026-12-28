@@ -106,7 +106,7 @@ func qwPaFormatInputs(v map[string]any, order ...string) string {
 
 // qwPaHistoryDialog draws the dialog. openThread opens a run's chat;
 // rerun (nil outside the runner) refills the form.
-func qwPaHistoryDialog(c *ui.Context, p *theme.Palette, a *App, h *qwPaHist, pres *presence, open bool, onClose func(), openThread func(string), rerun func(map[string]any)) {
+func qwPaHistoryDialog(c *ui.Context, p *theme.Palette, a, uiOwner *App, h *qwPaHist, pres *presence, open bool, onClose func(), openThread func(string), rerun func(map[string]any)) {
 	T := i18n.T
 	qwPaDialog(c, p, "qw-pa-history", pres, open, qwPaMgrW, 0.8, onClose, func() {
 		fg := ui.Hex("#364153")
@@ -116,7 +116,7 @@ func qwPaHistoryDialog(c *ui.Context, p *theme.Palette, a *App, h *qwPaHist, pre
 		ui.Row(c).Padding(16.25, 16.25, 9.75, 16.25).Gap(6.5).AlignItems(ui.Center).Shrink(0).Children(func() {
 			// m2: text-xl Twemoji, its 1.21em advance and 1.4 line, as the manager's.
 			ui.Row(c).Size(19.7, 22.75).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				polTwemoji(c, h.icon, 16.25)
+				uiOwner.polEmoji(c, h.icon, 16.25)
 			})
 			ui.Text(c, h.name+" - "+T("promptApps.history.title", "History")).FontSize(13).FontWeight(500).LineHeight(1).LetterSpacing(-0.325).TextColor(fg).MaxLines(1).Ellipsis("…")
 		})

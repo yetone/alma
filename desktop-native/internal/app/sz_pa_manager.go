@@ -48,7 +48,7 @@ func (a *App) szPaDragGhost(c *ui.Context, p *theme.Palette, s *qwPaState) {
 		ghost.Children(func() {
 			ui.Icon(c, qwPaGripVertical).Size(16, 16).TextColor(p.MutedForeground).Shrink(0)
 			ui.Box(c).Size(22.75, 22.75).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
-				polTwemoji(c, qwPaIcon(app.Icon), 16.25)
+				a.polEmoji(c, qwPaIcon(app.Icon), 16.25)
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, app.Name).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
