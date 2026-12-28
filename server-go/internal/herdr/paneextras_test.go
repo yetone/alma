@@ -111,8 +111,15 @@ func runPaneExtrasCase(t *testing.T, c *jsonx.Object, dir string) any {
 			return n
 		},
 		OpencodeSession: func(cwd string, since float64) string {
-			rec("ocSession", cwd, since)
-			s, _ := at("oc", cwd).(string)
+			if cwd == "" {
+				return ""
+			}
+			// opencodeSessionsFor(cwd, 0), then the caller keeps what is not older than since.
+			rec("ocSession", cwd, 0.0)
+			s, ok := at("oc", cwd).(string)
+			if !ok || 1e15 < since {
+				return ""
+			}
 			return s
 		},
 		GrokSince: func(id string, agent any) float64 {
@@ -121,8 +128,15 @@ func runPaneExtrasCase(t *testing.T, c *jsonx.Object, dir string) any {
 			return n
 		},
 		GrokSession: func(cwd string, since float64) string {
-			rec("grokSession", cwd, since)
-			s, _ := at("grok", cwd).(string)
+			// grokSessionsFor, then the caller keeps what is not older than since.
+			rec("grokSession", cwd, 0.0)
+			if cwd == "" {
+				return ""
+			}
+			s, ok := at("grok", cwd).(string)
+			if !ok || 1e15 < since {
+				return ""
+			}
 			return s
 		},
 		RemoteAddress: func(id string) string {
@@ -163,6 +177,36 @@ func runPaneExtrasCase(t *testing.T, c *jsonx.Object, dir string) any {
 			n, ok := at("active", id).(float64)
 			return n, ok
 		},
+	}
+	x.PaneHealth = func(id string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo) {
+		status, _ := p.Val("agent_status").(string)
+		agent, _ := p.Val("agent").(string)
+		if status != "working" && !jsonx.Truthy(p.Val("sleeping")) {
+			if agent == "claude" || agent == "codex" || agent == "pi" || agent == "omp" {
+				x.RemoteAddress(id)
+			}
+		}
+		return nil, nil
+	}
+	x.PermissionMode = func(id string, p *jsonx.Object) string {
+		if m := asleep.PermissionMode(id); m != "" {
+			return m
+		}
+		agent, _ := p.Val("agent").(string)
+		if !SupportsPermissionMode(agent) {
+			return ""
+		}
+		base := ""
+		if agent == "pi" {
+			base = ReadPiPermissionMode(filepath.Join(dir, "home"), id)
+		}
+		if agent == "claude" {
+			x.RemoteAddress(id)
+		}
+		if base == "" {
+			base = DefaultPermissionModeForAgent(agent)
+		}
+		return base
 	}
 	if c.Has("core") {
 		ask := crAnswerer(c.Val("core"))

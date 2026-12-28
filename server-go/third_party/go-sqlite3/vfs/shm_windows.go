@@ -5,6 +5,7 @@ package vfs
 import (
 	"io"
 	"os"
+	"sync"
 	"sync/atomic"
 
 	"golang.org/x/sys/windows"
@@ -20,6 +21,16 @@ type vfsShm struct {
 	path     string
 	regions  []*sqlite3_wrap.MappedRegion
 	fileLock bool
+
+	// Windows 10 before 1803 has no placeholder APIs, so the WAL-index
+	// cannot be mapped into wasm memory: use the shadow-copy fallback.
+	legacy bool
+	wrp    *sqlite3_wrap.Wrapper
+	views  []legacyView
+	shared [][]byte
+	shadow [][_WALINDEX_PGSZ]byte
+	ptrs   []ptr_t
+	mu     sync.Mutex
 }
 
 func (s *vfsShm) shmOpen() error {
@@ -50,8 +61,12 @@ func (s *vfsShm) shmOpen() error {
 
 func (s *vfsShm) shmMap(wrp *sqlite3_wrap.Wrapper, id, size int32, extend bool) (_ ptr_t, err error) {
 	// Ensure pages are the expected size, and that we can map files.
-	if size != _WALINDEX_PGSZ || !wrp.CanMapFiles() {
+	if size != _WALINDEX_PGSZ {
 		return 0, _IOERR_SHMMAP
+	}
+	if !wrp.CanMapFiles() {
+		s.legacy = true
+		return s.shmMapLegacy(wrp, id, size, extend)
 	}
 
 	if err := s.shmOpen(); err != nil {
@@ -84,6 +99,9 @@ func (s *vfsShm) shmMap(wrp *sqlite3_wrap.Wrapper, id, size int32, extend bool) 
 }
 
 func (s *vfsShm) shmLock(offset, n int32, flags _ShmFlag) (err error) {
+	if s.legacy {
+		return s.shmLockLegacy(offset, n, flags)
+	}
 	if s.File == nil {
 		return _IOERR_SHMLOCK
 	}
@@ -104,6 +122,10 @@ func (s *vfsShm) shmUnmap(delete bool) {
 	if s.File == nil {
 		return
 	}
+	if s.legacy {
+		s.shmUnmapLegacy(delete)
+		return
+	}
 
 	// Unmap regions.
 	for _, r := range s.regions {
@@ -121,6 +143,10 @@ func (s *vfsShm) shmUnmap(delete bool) {
 }
 
 func (s *vfsShm) shmBarrier() {
+	if s.legacy {
+		s.shmBarrierLegacy()
+		return
+	}
 	var b atomic.Bool
 	b.Swap(true)
 }

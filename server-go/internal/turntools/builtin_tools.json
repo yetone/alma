@@ -420,20 +420,13 @@
                 "required": []
               }
             },
-            "required": [
-              "context",
-              "constraints",
-              "acceptanceCriteria",
-              "artifactRefs"
-            ],
-            "additionalProperties": false
+            "additionalProperties": false,
+            "required": []
           }
         },
         "required": [
           "description",
-          "prompt",
-          "max_steps",
-          "handoff"
+          "prompt"
         ],
         "additionalProperties": false
       }
