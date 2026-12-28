@@ -343,7 +343,7 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 			case "command":
 				b.handleCommand(num(body.Val("chatId")), num(body.Val("userId")), str(body.Val("command")), str(body.Val("args")))
 			case "callback":
-				b.handleCallbackQuery(str(body.Val("callbackQueryId")), num(body.Val("chatId")), str(body.Val("data")), num(body.Val("messageId")))
+				b.handleCallbackQuery(str(body.Val("callbackQueryId")), num(body.Val("chatId")), num(body.Val("userId")), str(body.Val("data")), num(body.Val("messageId")))
 			}
 		}()
 	default:

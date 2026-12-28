@@ -522,6 +522,14 @@ func (b *Bot) command(chatID, userID int64, command, args string) error {
 		if err != nil {
 			return err
 		}
+		if chatID > 0 {
+			if list, text, lerr := channelcontinue.List(context.Background(), db, channelcontinue.ZH, platform, chatKey, userKey); lerr == nil && len(list) > 0 && continuePicksList(args, len(list)) {
+				if _, err := b.botCall("sendMessageWithInlineKeyboard", chatID, text, continueKeyboard(list)); err != nil {
+					return err
+				}
+				return nil
+			}
+		}
 		reply, err := channelcontinue.Run(context.Background(), db, channelcontinue.ZH, platform, chatKey, userKey, args, chatID < 0)
 		if err != nil {
 			return err
@@ -683,8 +691,90 @@ func parseIntJS(s string) int64 {
 
 // --- the model picker ---
 
+// continuePicksList reports whether /continue's args leave Run to answer
+// with the choice list: anything but a number in 1..n (empty picks the
+// first).
+func continuePicksList(args string, n int) bool {
+	args = strings.TrimSpace(args)
+	if args == "" {
+		return false
+	}
+	v, err := strconv.Atoi(args)
+	return err != nil || strings.TrimLeft(args, "0123456789") != "" || v < 1 || v > n
+}
+
+// continueKeyboard is the inline keyboard of the /continue list: one
+// callback button per recent desktop thread, its callback_data the thread
+// id ("ct:<id>") so a press switches the chat in place, without a web page.
+func continueKeyboard(list []channelcontinue.Thread) []any {
+	rows := make([]any, 0, len(list))
+	for i, t := range list {
+		title := t.Title
+		if strings.TrimSpace(title) == "" {
+			title = "Untitled"
+		}
+		label := fmt.Sprintf("%d. %s", i+1, title)
+		if t.Current {
+			label += " ✅"
+		}
+		rows = append(rows, []any{obj("text", label, "callback_data", "ct:"+t.ID)})
+	}
+	return rows
+}
+
+// continueCallback is the press of a /continue list button: attach the
+// chat to the chosen desktop thread (as /continue <n> does), answer the
+// press with a toast, move the ✅ in the list message and say so in chat.
+func (b *Bot) continueCallback(answer func(any) error, chatID, userID int64, rawThreadID string, messageID int64) error {
+	threadID := strings.TrimSpace(rawThreadID)
+	if chatID < 0 {
+		return answer("/continue 只能在和机器人的私聊里用")
+	}
+	db, err := b.db()
+	if err != nil {
+		return err
+	}
+	chatKey := strconv.FormatInt(chatID, 10)
+	userKey := strconv.FormatInt(userID, 10)
+	if userID == 0 {
+		userKey = chatKey
+	}
+	list, _, err := channelcontinue.List(context.Background(), db, channelcontinue.ZH, platform, chatKey, userKey)
+	if err != nil {
+		return err
+	}
+	var picked *channelcontinue.Thread
+	for i := range list {
+		if list[i].ID == threadID {
+			picked = &list[i]
+			break
+		}
+	}
+	if picked == nil {
+		return answer("这个对话已不在最近列表里，请再发一次 /continue list")
+	}
+	title := picked.Title
+	if strings.TrimSpace(title) == "" {
+		title = "Untitled"
+	}
+	if picked.Current {
+		return answer("已在「" + title + "」")
+	}
+	if err := channelcontinue.Attach(context.Background(), db, platform, chatKey, userKey, threadID); err != nil {
+		return err
+	}
+	if nlist, text, err := channelcontinue.List(context.Background(), db, channelcontinue.ZH, platform, chatKey, userKey); err == nil && len(nlist) > 0 && messageID != 0 {
+		if _, err := b.botCall("editMessageWithInlineKeyboard", chatID, messageID, text, continueKeyboard(nlist)); err != nil {
+			b.logf("continue button edit: %v", err)
+		}
+	}
+	_ = answer("已切到「" + title + "」")
+	_, _ = b.sendMessage(chatID, "✅ 已切到「"+title+"」", 0, 0)
+	return nil
+}
+
 // handleCallbackQuery is MessageBridge.handleCallbackQuery.
-func (b *Bot) handleCallbackQuery(id string, chatID int64, data string, messageID int64) {
+func (b *Bot) handleCallbackQuery(id string, chatID, userID int64, data string, messageID int64) {
 	answer := func(text any) error {
 		_, err := b.botCall("answerCallbackQuery", id, text)
 		return err
@@ -748,6 +838,8 @@ func (b *Bot) handleCallbackQuery(id string, chatID int64, data string, messageI
 				}
 			}
 			return answer("Switched to " + modelID)
+		case strings.HasPrefix(data, "ct:"):
+			return b.continueCallback(answer, chatID, userID, data[3:], messageID)
 		case data == "mb":
 			current := b.currentModel()
 			kb, err := b.pickerCall("picker-providers", nil)
