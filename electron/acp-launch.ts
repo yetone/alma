@@ -275,19 +275,26 @@ function isNativeExecutable(file: string): boolean {
     return [0xcffaedfe, 0xcefaedfe, 0xfeedfacf, 0xfeedface, 0xcafebabe, 0x7f454c46].includes(magic);
 }
 
+// Match complete assignments and a complete executable word on one line.
+// Keep in sync with server-go/internal/acpsession/launch.go.
+const agyAssignment = /[A-Za-z_][A-Za-z0-9_]*=(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|'[^'\r\n]*'|(?:[^\s"'\\;&|]|\\[^\r\n])*)/;
+const agyTarget = /(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s"';&|]+))(?:[ \t\r\n;&|]|$)/;
+const agyExecRE = new RegExp(String.raw`^[ \t]*(?:${agyAssignment.source}[ \t]+)*exec[ \t]+${agyTarget.source}`, 'gm');
+
 /**
  * The CLI a `#!` wrapper named agy hands off to, when it is one: Homebrew's
  * `antigravity-cli` cask installs /opt/homebrew/bin/agy as a bash script that
- * exports AGY_CLI_DISABLE_AUTO_UPDATE and `exec`s the native binary in the
- * Caskroom. The IDE's shim is a VS Code launcher (ELECTRON_RUN_AS_NODE, cli.js)
- * and never execs a native agy, so it yields null.
+ * sets AGY_CLI_DISABLE_AUTO_UPDATE (via `export` or inline before `exec`) and
+ * `exec`s the native binary in the Caskroom. The IDE's shim is a VS Code
+ * launcher (ELECTRON_RUN_AS_NODE, cli.js) and never execs a native agy, so it
+ * yields null.
  */
 export function agyWrapperTarget(file: string): string | null {
     const head = readHead(file, 64 * 1024);
     if (!head || head.length < 2 || head.toString('latin1', 0, 2) !== '#!') return null;
     const text = head.toString('utf8');
     if (/ELECTRON_RUN_AS_NODE|\bcli\.js\b/.test(text)) return null;
-    for (const m of text.matchAll(/^\s*exec\s+(?:"([^"]+)"|'([^']+)'|([^\s"';&|]+))/gm)) {
+    for (const m of text.matchAll(agyExecRE)) {
         const target = m[1] ?? m[2] ?? m[3];
         if (target && path.isAbsolute(target) && isNativeExecutable(target)) return target;
     }
@@ -381,7 +388,11 @@ export function resolveAgyCliPath(pathValue: string, env: Record<string, string 
  * or the older community `agy-acp` adapter.
  */
 export function isAgyCommand(command: string | null | undefined): boolean {
-    const base = (command ?? '').split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
+    const base =
+        (command ?? '')
+            .split(/[\\/]/)
+            .pop()
+            ?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
     return base === 'agy' || base === 'agy-acp';
 }
 
@@ -391,7 +402,11 @@ export function isAgyCommand(command: string | null | undefined): boolean {
  * normalized as display names (X: @CNSA0422).
  */
 export function isDshCommand(command: string | null | undefined): boolean {
-    const base = (command ?? '').split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
+    const base =
+        (command ?? '')
+            .split(/[\\/]/)
+            .pop()
+            ?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
     return base === 'dsh';
 }
 
@@ -400,7 +415,11 @@ export function isDshCommand(command: string | null | undefined): boolean {
  * case-sensitive provider ids (GitHub: alma#162).
  */
 export function isPiCommand(command: string | null | undefined): boolean {
-    const base = (command ?? '').split(/[\\/]/).pop()?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
+    const base =
+        (command ?? '')
+            .split(/[\\/]/)
+            .pop()
+            ?.replace(/\.(cmd|exe|ps1)$/i, '') ?? '';
     return base === 'pi-acp';
 }
 

@@ -116,6 +116,56 @@ func TestAgyLaunch(t *testing.T) {
 	}
 }
 
+// Homebrew's antigravity-cli 1.6.4 cask sets AGY_CLI_DISABLE_AUTO_UPDATE inline
+// before exec on the same line (GitHub: yetone/alma#813).
+func TestAgyWrapperTargetInlineEnv(t *testing.T) {
+	h := fakeHost(t, nil)
+	tmp := t.TempDir()
+	shim := filepath.Join(tmp, "ide", "agy")
+	writeExe(t, shim, []byte("#!/bin/bash\nexec open -a Antigravity\n"))
+	cask := filepath.Join(tmp, "Caskroom", "antigravity-cli", "1.6.4")
+	bin := filepath.Join(cask, "antigravity")
+	writeExe(t, bin, []byte{0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0})
+
+	type wrapperCase struct{ name, script, want string }
+	cases := []wrapperCase{
+		{"export then exec", "#!/bin/bash\nexport AGY_CLI_DISABLE_AUTO_UPDATE=\"true\"\nexec \"" + bin + "\" \"$@\"\n", bin},
+		{"inline double-quoted env", "#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE=\"true\" exec \"" + bin + "\" \"$@\"\n", bin},
+		{"multiple inline envs and single-quoted target", "#!/bin/bash\n  FOO=\"a \\\"b\\\"\" BAR='c d' BAZ=1 EMPTY= exec '" + bin + "' \"$@\"\n", bin},
+		{"crlf inline env", "#!/bin/bash\r\nAGY_CLI_DISABLE_AUTO_UPDATE=true exec \"" + bin + "\" \"$@\"\r\n", bin},
+		{"commented exec", "#!/bin/bash\n# AGY_CLI_DISABLE_AUTO_UPDATE=\"true\" exec \"" + bin + "\" \"$@\"\n", ""},
+		{"non-assignment prefix", "#!/bin/bash\necho exec \"" + bin + "\" \"$@\"\n", ""},
+		{"invalid env name", "#!/bin/bash\n123=1 exec \"" + bin + "\" \"$@\"\n", ""},
+		{"escaped separator", "#!/bin/bash\nFOO=a\\ exec \"" + bin + "\" \"$@\"\n", ""},
+		{"partial target", "#!/bin/bash\nFOO=1 exec \"" + bin + "\".old \"$@\"\n", ""},
+		{"non-native target", "#!/bin/bash\nFOO=1 exec \"" + shim + "\" \"$@\"\n", ""},
+		{"ide electron marker", "#!/usr/bin/env bash\nELECTRON_RUN_AS_NODE=1 exec \"" + bin + "\" \"$CLI\"\n", ""},
+		{"ide cli.js marker", "#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE=\"true\" exec \"" + bin + "\" /app/cli.js \"$@\"\n", ""},
+		{"non-absolute command", "#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE=\"true\" exec open -a Antigravity \"$@\"\n", ""},
+	}
+	if !strings.ContainsAny(bin, " \t") {
+		cases = append(cases, wrapperCase{"inline env and unquoted target", "#!/bin/bash\nAGY_CLI_DISABLE_AUTO_UPDATE=true exec " + bin + " \"$@\"\n", bin})
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wrapper := filepath.Join(t.TempDir(), "agy")
+			writeExe(t, wrapper, []byte(tc.script))
+			if got := AgyWrapperTarget(wrapper); got != tc.want {
+				t.Fatalf("AgyWrapperTarget() = %q, want %q", got, tc.want)
+			}
+			if tc.want != "" {
+				search := filepath.Dir(shim) + h.delim() + filepath.Dir(wrapper)
+				if got := h.ResolveAgyCliPath(search, nil); got != wrapper {
+					t.Fatalf("ResolveAgyCliPath() = %q, want %q", got, wrapper)
+				}
+				if got := h.AgyLaunchOverrides(search, nil); !reflect.DeepEqual(got, map[string]string{"AGY_BIN": wrapper}) {
+					t.Fatalf("AgyLaunchOverrides() = %v, want wrapper %q", got, wrapper)
+				}
+			}
+		})
+	}
+}
+
 func TestResolveAcpLaunch(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX PATH shapes")
