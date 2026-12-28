@@ -289,7 +289,7 @@ func (a *App) modelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, cur 
 		panel.Children(func() {
 			ui.Row(c).Height(32.5).Padding(0, 9.75).Gap(6.5).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, luSearch).Size(13, 13).TextColor(p.MutedForeground)
-				ui.TextInputBase(c, &a.modelFilter).PlainSelection().TextColor(p.Foreground).AutoFocus().Placeholder("Search models...").Grow(1).
+				ui.TextInputBase(c, &a.modelFilter).PlainSelection().TextColor(p.Foreground).AutoFocus().Placeholder(i18n.T("nativeUi.models.searchPlaceholder", "Search models...")).Grow(1).
 					Padding(0).Background(ui.Transparent).BorderWidth(0).FontSize(textSm).LineHeight(lhSm)
 			})
 			q := strings.ToLower(strings.TrimSpace(a.modelFilter))
@@ -311,7 +311,7 @@ func (a *App) modelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, cur 
 			sort.Strings(order)
 			ui.Scroll(c).MaxHeight(320).Padding(4.3).Children(func() {
 				if len(order) == 0 {
-					ui.Text(c, "No models found").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(13, 6.5)
+					ui.Text(c, i18n.T("nativeUi.models.noneFound", "No models found")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(13, 6.5)
 					return
 				}
 				for _, g := range order {

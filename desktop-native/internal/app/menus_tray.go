@@ -264,7 +264,7 @@ func (a *App) menusDigest() {
 			msg = "No recent activity recorded yet."
 		}
 		_, _ = mygo.Dialog.Message(mygo.MessageOptions{
-			Type: mygo.MessageInfo, Title: "Activity Digest", Message: "Recent activity", Detail: msg,
+			Type: mygo.MessageInfo, Title: i18n.T("nativeUi.tray.activityDigest", "Activity Digest"), Message: i18n.T("nativeUi.tray.recentActivity", "Recent activity"), Detail: msg,
 			Buttons: []string{"OK"},
 		})
 	}()

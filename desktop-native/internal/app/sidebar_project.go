@@ -1043,7 +1043,7 @@ func (a *App) sbNewThreadIn(wsID string) {
 		t, err := c.CreateThread(a.ctx, body)
 		a.update(func() {
 			if err != nil {
-				a.showError("Couldn't create chat: " + err.Error())
+				a.showError(i18n.T("nativeUi.errors.createChat", "Couldn't create chat: {{err}}", "err", err.Error()))
 				return
 			}
 			a.mergeThreadMeta(*t)

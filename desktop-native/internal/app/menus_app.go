@@ -5,6 +5,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // menusAppMenu is main.ts's application menu, set on macOS only: the
@@ -26,13 +27,13 @@ func (a *App) menusAppMenu() {
 	}
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
-		{Label: "File", Submenu: []*mygo.MenuItem{
-			{Label: "Close Window", Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.menusCloseKey(w) }},
+		{Label: i18n.T("nativeUi.menu.file", "File"), Submenu: []*mygo.MenuItem{
+			{Label: i18n.T("nativeUi.menu.closeWindow", "Close Window"), Accelerator: "CmdOrCtrl+W", Click: func(_ *mygo.MenuItem, w *mygo.Window) { a.menusCloseKey(w) }},
 		}},
 		{Role: mygo.RoleEditMenu},
 		a.fa6ViewMenu(), // fa6_zoom.go: the zoom items act on native windows
-		{Label: "Window", Submenu: []*mygo.MenuItem{
-			{Label: "Minimize", Accelerator: "CmdOrCtrl+M", Click: func(_ *mygo.MenuItem, w *mygo.Window) {
+		{Label: i18n.T("nativeUi.menu.window", "Window"), Submenu: []*mygo.MenuItem{
+			{Label: i18n.T("nativeUi.menu.minimize", "Minimize"), Accelerator: "CmdOrCtrl+M", Click: func(_ *mygo.MenuItem, w *mygo.Window) {
 				if w = a.menusTarget(w); w != nil {
 					w.Minimize()
 				}
@@ -49,7 +50,7 @@ func (a *App) menusAppMenu() {
 			move("Move to Next Display", "Ctrl+Alt+Cmd+Right", 1),
 			move("Move to Previous Display", "Ctrl+Alt+Cmd+Left", -1),
 			mygo.Separator(),
-			{Label: "Alma on This Computer", Click: func(*mygo.MenuItem, *mygo.Window) {
+			{Label: i18n.T("nativeUi.menu.thisComputer", "Alma on This Computer"), Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.updRestoreCancelOSWorkspace("menu-show")
 				a.gd1ShowLocal()
 			}}, // gd1_launch.go

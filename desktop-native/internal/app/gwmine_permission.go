@@ -306,7 +306,7 @@ func gwmPermTexts(c *ui.Context, pal gwmPermPalette, title string, sub func()) {
 func gwmPermAX(c *ui.Context, pal gwmPermPalette, granted bool) {
 	tile := gwmPermTileShell(c, pal)
 	if !granted {
-		tile.Cursor(ui.CursorGrab).Tooltip("Drag onto the Accessibility list above")
+		tile.Cursor(ui.CursorGrab).Tooltip(i18n.T("nativeUi.perm.dragTooltip", "Drag onto the Accessibility list above"))
 		// The .app bundle as a native file drag (permission-overlay:start-drag).
 		tile.DragDataFrom(func() transfer.Data {
 			p := gwmOwnBundlePath()
@@ -320,12 +320,12 @@ func gwmPermAX(c *ui.Context, pal gwmPermPalette, granted bool) {
 			return d
 		}, transfer.DragOptions{Operations: transfer.Copy, Preview: gwmPermDragIcon(), Hotspot: image.Pt(32, 32)})
 	} else {
-		tile.Tooltip("Access granted")
+		tile.Tooltip(i18n.T("nativeUi.perm.granted", "Access granted"))
 	}
 	tile.Children(func() { gwmPermTile(c, pal, granted, nil) })
 	if granted {
 		gwmPermTexts(c, pal, "Accessibility enabled", func() {
-			ui.Text(c, "All set — this will close itself.").FontSize(11).LineHeight(1.375).TextColor(pal.subText)
+			ui.Text(c, i18n.T("nativeUi.perm.allSet", "All set — this will close itself.")).FontSize(11).LineHeight(1.375).TextColor(pal.subText)
 		})
 		return
 	}
@@ -338,7 +338,7 @@ func gwmPermAX(c *ui.Context, pal gwmPermPalette, granted bool) {
 			if link.Clicked() {
 				go gwmRevealOwnBundle()
 			}
-			ui.Text(c, " and drag the app from there.")
+			ui.Text(c, i18n.T("nativeUi.perm.dragSuffix", " and drag the app from there."))
 		})
 	})
 }
@@ -379,7 +379,7 @@ func gwmPermSR(c *ui.Context, pal gwmPermPalette, granted bool, now time.Time) {
 	})
 	if granted {
 		gwmPermTexts(c, pal, "Screen Recording enabled", func() {
-			ui.Text(c, "All set — this will close itself.").FontSize(11).LineHeight(1.375).TextColor(pal.subText)
+			ui.Text(c, i18n.T("nativeUi.perm.allSet", "All set — this will close itself.")).FontSize(11).LineHeight(1.375).TextColor(pal.subText)
 		})
 		return
 	}

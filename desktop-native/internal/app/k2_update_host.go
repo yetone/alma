@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // /api/update/* for the native app. In Electron the server answers them
@@ -396,9 +397,9 @@ func k2UpdAsk(a *App, source string) bool {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:        s.parent,
 		Type:          mygo.MessageQuestion,
-		Message:       "Restart Alma to install the update?",
-		Detail:        "Requested by " + source + ". Running tasks will be interrupted.",
-		Buttons:       []string{"Restart Now", "Later"},
+		Message:       i18n.T("nativeUi.update.restartTitle", "Restart Alma to install the update?"),
+		Detail:        i18n.T("nativeUi.update.restartDetail", "Requested by {{source}}. Running tasks will be interrupted.", "source", source),
+		Buttons:       []string{i18n.T("nativeUi.update.restartNow", "Restart Now"), i18n.T("nativeUi.update.later", "Later")},
 		DefaultButton: 1,
 		CancelButton:  1,
 	})

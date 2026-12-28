@@ -332,7 +332,7 @@ func (a *App) rtkGauge(c *ui.Context, p *theme.Palette, st *rtkState, pct float6
 		})
 		ui.Column(c).AlignItems(ui.Center).Margin(-sgRtkGaugeLift, 0, 0, 0).Children(func() {
 			ui.Text(c, rtkPct(clamped)).FontSize(24.375).FontWeight(700).LineHeight(29.25 / 24.375).TextColor(col).FontFeatures("tnum")
-			ui.Text(c, "compression rate").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T("nativeUi.rtk.compressionRate", "compression rate")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		})
 	})
 }

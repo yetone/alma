@@ -314,7 +314,7 @@ func (a *App) whisperRow(c *ui.Context, p *theme.Palette, st *whisperState, w wh
 // text-primary rounded "Recommended" badge.
 func whisperBadge(c *ui.Context, p *theme.Palette) {
 	ui.Box(c).Padding(sgChipPadY, sgChipPadX).Radius(3.25).Background(p.Primary.Alpha(0.1)).Children(func() {
-		ui.Text(c, "Recommended").FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.Primary)
+		ui.Text(c, i18n.T("nativeUi.whisper.recommended", "Recommended")).FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(p.Primary)
 	})
 }
 

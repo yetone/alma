@@ -384,7 +384,8 @@
         },
         "responseInterrupted": "回复已中断，以上内容可能不完整。可以继续提问。",
         "workedFor": "耗时 {{duration}}",
-        "backgroundAgentsRunning": "后台 {{count}} 个 agent 运行中 · 完成后自动继续",
+        "backgroundAgentsRunning_one": "后台 {{count}} 个 Agent 运行中 · 完成后自动继续",
+        "backgroundAgentsRunning_other": "后台 {{count}} 个 Agent 运行中 · 完成后自动继续",
         "title": "聊天",
         "newChat": "新建聊天",
         "newChatDragHint": "新对话 — 拖到对话区边缘可分屏新建",
@@ -435,7 +436,7 @@
             "delivered": "已送入模型",
             "dropped": "已停止 · 未送入模型",
             "stoppedTitle": "已停止生成",
-            "stoppedUnprocessed_one": "有 {{count}} 条引导消息尚未送入模型",
+            "stoppedUnprocessed_one": "有 1 条引导消息尚未送入模型",
             "stoppedUnprocessed_other": "有 {{count}} 条引导消息尚未送入模型",
             "sendNow": "立即发送给模型"
         },
@@ -538,9 +539,9 @@
             "after": "先做 {{deps}}"
         },
         "crew": {
-            "title": "Crew",
-            "kicker": "Agent Crew",
-            "mission": "Mission",
+            "title": "团队",
+            "kicker": "Agent 团队",
+            "mission": "任务",
             "run": "执行",
             "handoff": "交接",
             "handoffs": "交接数",
@@ -755,7 +756,7 @@
             "saveImage": "保存图片"
         },
         "artifacts": {
-            "button": "Artifacts",
+            "button": "产物",
             "enabled": "Artifacts 模式已开启",
             "disabled": "Artifacts 模式已关闭"
         },
@@ -961,6 +962,7 @@
             "locationProject": "项目",
             "locationTemp": "临时",
             "locationGlobal": "全局",
+            "filesChanged_one": "{{count}} 个文件已更改",
             "filesChanged_other": "{{count}} 个文件已更改",
             "reviewInSidebar": "在 Artifact 侧边栏预览",
             "openInApp": "用默认应用打开"
@@ -1023,11 +1025,11 @@
         "duration": "思考了 {{duration}} 秒",
         "button": "推理",
         "description": "调整支持扩展思考的模型的推理强度。",
-        "fast": "Fast",
+        "fast": "快速",
         "fastDesc": "约快 1.5 倍，额度消耗也更快。子 Agent 跟随。",
         "speed": "速度",
         "standard": "标准",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "极速",
         "ultrafastDesc": "最快的一档，适合等不得的活。",
         "effortDesc": {
             "off": "禁用扩展思考",
@@ -1543,7 +1545,7 @@
             "nameRequired": "名称为必填项",
             "nameFormatError": "名称只能包含字母、数字、连字符和下划线",
             "content": "内容",
-            "contentPlaceholder": "例如：清理 {{分支名}} 分支",
+            "contentPlaceholder": "例如：清理 {{branch}} 分支",
             "contentRequired": "内容为必填项",
             "noPrompts": "暂无提示",
             "addFirst": "添加您的第一个提示以开始使用"
@@ -1684,7 +1686,7 @@
             "disable": "关闭（不使用视觉模型）"
         },
         "codingAgent": {
-            "title": "Coding Agent",
+            "title": "编程 Agent",
             "description": "选择 `coder` 类型 subagent 执行代码任务时使用的后端。",
             "selectLabel": "默认 Coding Agent",
             "auto": "自动",
@@ -1693,14 +1695,14 @@
             "claudeCodeDesc": "直接使用本地安装的 Claude Code CLI。",
             "builtin": "内置 Agent",
             "builtinDesc": "使用 Alma 内置 subagent，并沿用当前聊天模型。",
-            "acpProviderGroup": "ACP Providers",
+            "acpProviderGroup": "ACP 提供商",
             "acpProviderDesc": "使用已配置的 ACP provider，例如 Codex CLI 或 Gemini CLI。",
             "manageProviders": "管理 Providers",
             "editor": "用以下应用打开工作区",
             "noAcpProviders": "还没有配置 ACP provider。"
         },
         "agents": {
-            "kicker": "Agent Crew",
+            "kicker": "Agent 团队",
             "title": "Agents",
             "tagline": "带着意图去委派",
             "description": "为 Alma 定义一套可管理的 specialist roster。这些托管 agent 位于底层 subagent 类型之上，因此 subagent 可以用更清晰的 brief 和执行分工，把工作交给设计师、产品经理、开发工程师、研究员或运维。",
@@ -1719,7 +1721,7 @@
             "subagentFastInherit": "跟随会话",
             "subagentFastOff": "关闭",
             "subagentFastOn": "开启",
-            "profileFast": "Fast",
+            "profileFast": "快速",
             "profileFastDesc": "仅对支持 Fast 档的模型生效。默认跟随总览里的“子 Agent 的 Fast”。",
             "profileFastInherit": "跟随子 Agent 默认",
             "flowHint": "运行时流程：父助手选择 agent profile -> Alma 映射到执行模式 -> 注入 specialist prompt -> 该 specialist 再按需继续通过 agent_id 委派。",
@@ -3218,7 +3220,7 @@
             "title": "Computer Use",
             "desc1": "让 Alma 在后台操作原生 Mac 应用而不抢占你当前应用的焦点。需要已签名的 helper（",
             "desc2": "）及 macOS 权限。",
-            "helperSection": "Helper",
+            "helperSection": "辅助程序",
             "helperPathMissing": "（未找到——请运行 `pnpm build:computer-use`）",
             "permissionsSection": "权限",
             "accessibility": "辅助功能",
@@ -3753,7 +3755,7 @@
             "setupStep3Before": "在 Bot → Privileged Gateway Intents 中启用",
             "setupStep3After": "。",
             "setupStep4Before": "进入 OAuth2 → URL Generator → 选择",
-            "setupStep4After": "scope",
+            "setupStep4After": "权限范围",
             "setupStep5": "选择权限：Send Messages、Read Messages/View Channels、Attach Files、Add Reactions、Read Message History",
             "setupStep6": "复制生成的 URL 并打开，把机器人邀请进你的服务器",
             "channelId": "频道 ID",
@@ -5667,7 +5669,7 @@
         "object": {
             "shellOutput": "shell 输出",
             "task": "任务 {{id}}",
-            "shell": "shell",
+            "shell": "Shell",
             "codeScript": "代码脚本",
             "todos": "待办事项"
         },
@@ -5687,13 +5689,20 @@
             "used": "已使用",
             "working": "进行中",
             "worked": "已完成",
+            "files_one": "{{count}} 个文件",
             "files_other": "{{count}} 个文件",
+            "places_one": "{{count}} 处",
             "places_other": "{{count}} 处",
+            "creates_one": "新建 {{count}}",
             "creates_other": "新建 {{count}}",
+            "edits_one": "编辑 {{count}}",
             "edits_other": "编辑 {{count}}",
+            "commands_one": "{{count}} 条命令",
             "commands_other": "{{count}} 条命令",
+            "steps_one": "{{count}} 步",
             "steps_other": "{{count}} 步"
         },
+        "toolsUsed_one": "用了 {{count}} 个工具",
         "toolsUsed_other": "用了 {{count}} 个工具",
         "timelineView": "时间线视图",
         "collapse": "收起活动",
@@ -5908,10 +5917,10 @@
         "noBranch": "无分支",
         "newBranchPlaceholder": "新分支名称...",
         "findOrCreateBranch": "查找或新建分支...",
-        "fetch": "Fetch",
-        "pull": "Pull",
+        "fetch": "获取",
+        "pull": "拉取",
         "noUpstream": "未设置上游分支",
-        "push": "Push",
+        "push": "推送",
         "pushSetUpstream": "Push 并设置上游",
         "unselectAll": "取消全选",
         "selectAll": "全选",
@@ -6602,6 +6611,7 @@
         "messages": {
             "yesterday": "昨天",
             "replyToThis": "回复这段",
+            "usedTools_one": "使用了 {{count}} 个工具",
             "usedTools_other": "使用了 {{count}} 个工具",
             "almaAnsweringEllipsis": "Alma 正在回答…",
             "imageN": "图片 {{n}}",
@@ -6618,9 +6628,11 @@
             "searching": "正在搜索",
             "searchingEllipsis": "正在搜索…",
             "noResults": "没有找到 <q>“{{query}}”</q> 的结果",
+            "results_one": "<q>“{{query}}”</q> 共 {{count}} 条消息",
             "results_other": "<q>“{{query}}”</q> 共 {{count}} 条消息",
             "newest50": "——最新的 50 条",
             "you": "你",
+            "images_one": "1 张图片",
             "images_other": "{{count}} 张图片"
         },
         "settings": {
@@ -6678,6 +6690,7 @@
             "address": "地址",
             "copyHostAddress": "复制主机地址",
             "noMembers": "还没有人加入。",
+            "membersOnline_one": "{{count}} 位成员 · {{online}} 在线",
             "membersOnline_other": "{{count}} 位成员 · {{online}} 在线",
             "revoked": "已撤销",
             "revoke": "撤销",
@@ -6710,6 +6723,7 @@
             "answersPerChannelAria": "每个频道每小时回答次数",
             "perChannel": "每个频道",
             "channelsHint": "每位成员都能看到所有频道。",
+            "posts_one": "{{count}} 条消息",
             "posts_other": "{{count}} 条消息",
             "newChannelPlaceholder": "新频道"
         },
@@ -6972,6 +6986,7 @@
             "more": "更多",
             "reconnect": "重新连接",
             "needsYou": "等你处理",
+            "panes_one": "{{count}} 个窗格",
             "panes_other": "{{count}} 个窗格",
             "workspaces": "工作区",
             "newTab": "新标签页",
@@ -7496,6 +7511,7 @@
             "outputLess": "收起",
             "noTranscript": "这个窗格的 Agent 不提供对话记录，请使用屏幕视图。",
             "unsupportedAgent": "请更新电脑上的 Alma，才能在这里阅读 {{name}} 的对话。在此之前请使用屏幕视图。",
+            "queued_one": "排队中",
             "queued_other": "{{count}} 条排队中",
             "sendQueuedNow": "立即发送",
             "sentWhileWorking": "在工作中发送",
@@ -7629,6 +7645,7 @@
             "working": "工作中",
             "failed": "失败",
             "done": "已完成",
+            "calls_one": "{{count}} 次工具调用",
             "calls_other": "{{count}} 次工具调用",
             "outdated": "请更新电脑上的 Alma 以查看子 Agent 的每一步。它的结果如下。",
             "missing": "没有找到这个子 Agent 的记录。",
@@ -7649,12 +7666,19 @@
         },
         "steps": {
             "separator": "，",
+            "command_one": "运行了 {{count}} 条命令",
             "command_other": "运行了 {{count}} 条命令",
+            "edit_one": "编辑了 {{count}} 个文件",
             "edit_other": "编辑了 {{count}} 个文件",
+            "read_one": "读了 {{count}} 个文件",
             "read_other": "读了 {{count}} 个文件",
+            "search_one": "搜索了 1 次",
             "search_other": "搜索了 {{count}} 次",
+            "web_one": "查了 {{count}} 个网页",
             "web_other": "查了 {{count}} 个网页",
+            "agent_one": "派出 {{count}} 个子代理",
             "agent_other": "派出 {{count}} 个子代理",
+            "other_one": "另外 {{count}} 步",
             "other_other": "另外 {{count}} 步"
         },
         "quote": {
@@ -8477,6 +8501,110 @@
             "autoThree": "{{a}}、{{b}} 和 {{c}}",
             "autoMore": "{{a}}、{{b}} 和另外 {{n}} 位",
             "create": "创建房间"
+        }
+    },
+    "nativeUi": {
+        "menu": {
+            "file": "文件",
+            "closeWindow": "关闭窗口",
+            "window": "窗口",
+            "minimize": "最小化",
+            "thisComputer": "此电脑上的 Alma"
+        },
+        "models": {
+            "searchPlaceholder": "搜索模型…",
+            "noneFound": "未找到匹配的模型"
+        },
+        "quickChat": {
+            "title": "快捷聊天",
+            "startHint": "开始一段对话…"
+        },
+        "notify": {
+            "testTitle": "来自 Alma 的通知",
+            "testBody": "这是一条测试通知。悬停可暂停自动关闭；向右滑动或点击 ✕ 可清除。",
+            "ok": "确定",
+            "dismiss": "关闭",
+            "panelTitle": "Alma 通知"
+        },
+        "update": {
+            "restartTitle": "重启 Alma 以安装更新？",
+            "restartDetail": "由 {{source}} 发起。正在运行的任务将会中断。",
+            "restartNow": "立即重启",
+            "later": "稍后"
+        },
+        "office": {
+            "slides": "幻灯片",
+            "loadFailed": "演示文稿加载失败：{{err}}",
+            "preparing": "正在准备演示文稿…",
+            "page": "第 {{cur}} / {{total}} 页"
+        },
+        "infographic": {
+            "hint": "滚轮缩放 • 拖拽平移 • 按 Esc 关闭"
+        },
+        "ppt": {
+            "freeformTooltip": "点击元素或框选任意区域，然后让 Alma 进行修改",
+            "freeformSelect": "自由框选",
+            "layersTooltip": "选择任意元素，包括被其他元素遮挡的图层",
+            "layers": "图层",
+            "canvasHint": "点击画布选择元素，或框选任意区域让 Alma 精准修改。"
+        },
+        "team": {
+            "channelArchived": "此频道已归档，无法继续发言。",
+            "reopen": "重新打开",
+            "imageLoadFailed": "图片加载失败"
+        },
+        "mermaid": {
+            "title": "Mermaid 图表"
+        },
+        "about": {
+            "eta": " · 剩余约 {{eta}}"
+        },
+        "rtk": {
+            "compressionRate": "压缩率"
+        },
+        "usage": {
+            "less": "少",
+            "more": "多"
+        },
+        "whisper": {
+            "recommended": "推荐"
+        },
+        "themeEditor": {
+            "namePlaceholder": "我的自定义主题",
+            "selectedItem": "已选项目",
+            "menuItem1": "菜单项 1",
+            "menuItem2": "菜单项 2",
+            "message": "消息",
+            "cardTitle": "卡片标题",
+            "mutedBody": "这是一段次要文本内容。"
+        },
+        "toolOutput": {
+            "largeWarning": "⚠ 输出较大：{{size}}"
+        },
+        "media": {
+            "loadFailed": "加载失败：{{url}}"
+        },
+        "perm": {
+            "dragTooltip": "拖到上方的辅助功能列表中",
+            "granted": "已授权",
+            "allSet": "已就绪，窗口即将自动关闭。",
+            "dragSuffix": "，然后从那里拖入应用。"
+        },
+        "errors": {
+            "loadChats": "无法加载对话：{{err}}",
+            "startChat": "无法开始对话：{{err}}",
+            "createChat": "无法创建对话：{{err}}"
+        },
+        "capture": {
+            "chooseBg": "选择背景图片",
+            "saveTitle": "保存截图"
+        },
+        "tray": {
+            "activityDigest": "活动摘要",
+            "recentActivity": "近期活动"
+        },
+        "emoji": {
+            "searchPlaceholder": "搜索表情…"
         }
     }
 }

@@ -139,7 +139,7 @@ func (a *App) w6Result(c *ui.Context, p *theme.Palette, pt *api.Part, out string
 					if p.Dark {
 						amber = ui.Hex("#d3bb93")
 					}
-					ui.Text(c, "⚠ Large output: "+size).FontSize(textXs).LineHeight(lhXs).TextColor(amber)
+					ui.Text(c, i18n.T("nativeUi.toolOutput.largeWarning", "⚠ Large output: {{size}}", "size", size)).FontSize(textXs).LineHeight(lhXs).TextColor(amber)
 				}, "Show full output (may be slow)")
 			case st.full:
 				ui.Scroll(c.Key("w6-out-full")).MaxHeight(wh*.6).Radius(radiusXs).Border(1, p.Border.Alpha(.6)).Background(p.Background.Alpha(.6)).

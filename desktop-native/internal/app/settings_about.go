@@ -359,7 +359,7 @@ func aboutProgress(c *ui.Context, p *theme.Palette, u *aboutUpdate) {
 				ui.Text(c, " · "+sp)
 			}
 			if eta := aboutEta(u.total-u.transferred, u.bps); eta != "" {
-				ui.Text(c, " · ETA "+eta)
+				ui.Text(c, i18n.T("nativeUi.about.eta", " · ETA {{eta}}", "eta", eta))
 			}
 		})
 	})
