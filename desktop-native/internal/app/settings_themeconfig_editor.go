@@ -243,7 +243,7 @@ func (a *App) tcEditorLeft(c *ui.Context, p *theme.Palette, e *tcEditor) {
 	ui.Grid(c).Columns(2).Gap(sgStep10).Margin(0, 0, sgStep12, 0).Children(func() {
 		ui.Column(c).Children(func() {
 			tcLabel(c, p, T("settings.themeEditor.displayName", "Display Name")).Margin(0, 0, sgStep10, 0)
-			in := ui.TextInputBase(c.Key("tc-ed-name"), &e.displayName).Placeholder("My Custom Theme").
+			in := ui.TextInputBase(c.Key("tc-ed-name"), &e.displayName).Placeholder(i18n.T("nativeUi.themeEditor.namePlaceholder", "My Custom Theme")).
 				PlaceholderColor(p.MutedForeground.Alpha(0.6)).TextColor(fg).FontSize(textSm).LineHeight(lhSm).
 				Height(swControlH).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
 				Padding(0, sgStep10)
@@ -745,17 +745,17 @@ func tcThemePreview(c *ui.Context, name, typ string, b30, b16 map[string]string)
 		ui.Row(c).Height(204).AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c).Width(78).Shrink(0).Background(v.sidebar).BorderWidth(0, 1, 0, 0).BorderColor(v.sidebarBorder).
 				Padding(sgStep6).Gap(sgStep4).Children(func() {
-				ui.Text(c, "Selected Item").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).Radius(3.25).
+				ui.Text(c, i18n.T("nativeUi.themeEditor.selectedItem", "Selected Item")).FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).Radius(3.25).
 					Background(v.sidebarAccent).TextColor(v.sidebarAccFg)
-				ui.Text(c, "Menu Item 1").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).TextColor(v.sidebarFg)
-				ui.Text(c, "Menu Item 2").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).TextColor(v.sidebarFg)
+				ui.Text(c, i18n.T("nativeUi.themeEditor.menuItem1", "Menu Item 1")).FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).TextColor(v.sidebarFg)
+				ui.Text(c, i18n.T("nativeUi.themeEditor.menuItem2", "Menu Item 2")).FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep6).TextColor(v.sidebarFg)
 			})
 			ui.Column(c).Grow(1).Shrink(1).Width(0).Padding(sgStep10, sgStep10, sgStep12, sgStep10).Background(v.background).Clip().Children(func() {
-				ui.Text(c, "Message").FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep10).Margin(0, 0, sgStep10, 0).
+				ui.Text(c, i18n.T("nativeUi.themeEditor.message", "Message")).FontSize(textXs).LineHeight(lhXs).Padding(sgStep4, sgStep10).Margin(0, 0, sgStep10, 0).
 					Radius(10, 2, 10, 10).AlignSelf(ui.End).Background(v.chatUserBg).TextColor(v.chatUserFg)
 				ui.Column(c).Radius(radiusMd).Border(1, v.border).Padding(sgStep10).Margin(0, 0, sgStep10, 0).Background(v.card).Children(func() {
-					ui.Text(c, "Card Title").FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(v.cardFg).Margin(0, 0, sgStep4, 0)
-					ui.Text(c, "This is muted text content.").FontSize(textXs).LineHeight(lhXs).TextColor(v.mutedFg)
+					ui.Text(c, i18n.T("nativeUi.themeEditor.cardTitle", "Card Title")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(v.cardFg).Margin(0, 0, sgStep4, 0)
+					ui.Text(c, i18n.T("nativeUi.themeEditor.mutedBody", "This is muted text content.")).FontSize(textXs).LineHeight(lhXs).TextColor(v.mutedFg)
 				})
 				ui.Row(c).Wrap().Gap(sgStep6).Margin(0, 0, sgStep10, 0).Children(func() {
 					for _, b := range []struct {

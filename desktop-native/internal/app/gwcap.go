@@ -705,7 +705,7 @@ func (a *App) gwcSetWallpaper(img image.Image) {
 func (a *App) gwcPickWallpaper() {
 	win := a.win
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: "Choose Background Image",
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: i18n.T("nativeUi.capture.chooseBg", "Choose Background Image"),
 			Filters: []mygo.FileFilter{{Name: "Images", Extensions: []string{"png", "jpg", "jpeg", "webp"}}}})
 		if err != nil {
 			a.update(func() { a.gwcFailed(err.Error()) })
@@ -937,7 +937,7 @@ func (a *App) gwcSave() {
 		st.exporting = true
 		go func() {
 			home, _ := os.UserHomeDir()
-			path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, Title: "Save Capture",
+			path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, Title: i18n.T("nativeUi.capture.saveTitle", "Save Capture"),
 				DefaultPath: filepath.Join(home, "Desktop", gwcFileName(time.Now())),
 				Filters:     []mygo.FileFilter{{Name: "PNG Image", Extensions: []string{"png"}}}})
 			if err == nil && path != "" {

@@ -1,6 +1,9 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+)
 
 // szPaEmojiPopover is the prompt app editor's icon popover as
 // PromptAppEditor.tsx has it: PopoverContent "w-auto p-0 border-none
@@ -19,7 +22,7 @@ func szPaEmojiPopover(c *ui.Context, trig ui.Element, ed *qwPaEditor) {
 			Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 4, 6, -4, ui.RGBA(0, 0, 0, 0.1))
 		ed.emojiPres.radix(panel, isOpen, 0, -slide, 0.5, 0)
 		panel.Children(func() {
-			szEmojiPicker(c, &ed.emojiSt, szEmojiOpts{W: 350, H: 400, Preview: true, Placeholder: "Search emoji..."}, func(e string) {
+			szEmojiPicker(c, &ed.emojiSt, szEmojiOpts{W: 350, H: 400, Preview: true, Placeholder: i18n.T("nativeUi.emoji.searchPlaceholder", "Search emoji...")}, func(e string) {
 				ed.icon, ed.emojiOpen = e, false
 			})
 		})

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // sbState is the sidebar's own state: the persisted width, the caches the
@@ -509,7 +510,7 @@ func (a *App) sbFetchThreads() {
 		ts, err := c.Threads(a.ctx, ext)
 		a.update(func() {
 			if err != nil {
-				a.showError("Couldn't load chats: " + err.Error())
+				a.showError(i18n.T("nativeUi.errors.loadChats", "Couldn't load chats: {{err}}", "err", err.Error()))
 				return
 			}
 			live := ts[:0:0]

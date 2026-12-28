@@ -133,7 +133,7 @@ func (a *App) qwQcCreate() {
 	wa := mygo.Screen.PrimaryDisplay().WorkArea
 	mac := runtime.GOOS == "darwin"
 	opts := mygo.WindowOptions{
-		Title:             "Quick Chat",
+		Title:             i18n.T("nativeUi.quickChat.title", "Quick Chat"),
 		Width:             w,
 		Height:            h,
 		X:                 wa.X + (wa.Width-w)/2,
@@ -366,7 +366,7 @@ func (a *App) qwQcBody(c *ui.Context, p *theme.Palette) {
 				ui.Spinner(c).FontSize(textBody)
 				return
 			}
-			ui.Text(c, "Start a conversation...").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T("nativeUi.quickChat.startHint", "Start a conversation...")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		})
 	} else {
 		a.chatOrBotIM(c, p, a.state(a.current))

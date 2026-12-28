@@ -251,13 +251,13 @@ func (a *App) usSHeatmap(c *ui.Context, p *theme.Palette, st *usSState, data []a
 			ui.Text(c, usSLocale(total)+" "+i18n.T("settings.usage.tokensInPeriod", "tokens in the past year")).
 				FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
 			ui.Row(c).Gap(sgStep2).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, "Less").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, sgStep6, 0, 0)
+				ui.Text(c, i18n.T("nativeUi.usage.less", "Less")).FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, sgStep6, 0, 0)
 				for i, col := range colors {
 					ui.Box(c.Key(i)).Size(usSBlock, usSBlock).Children(func() {
 						block("s", col).Margin(-sgHalf, 0, 0, -sgHalf)
 					})
 				}
-				ui.Text(c, "More").FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, 0, 0, sgStep6)
+				ui.Text(c, i18n.T("nativeUi.usage.more", "More")).FontSize(usSCalFont).LineHeight(czDenLH()).TextColor(p.Foreground).Margin(0, 0, 0, sgStep6)
 			})
 		})
 	})

@@ -8502,5 +8502,109 @@
             "autoMore": "{{a}}, {{b}} & {{n}} more",
             "create": "Create room"
         }
+    },
+    "nativeUi": {
+        "menu": {
+            "file": "File",
+            "closeWindow": "Close Window",
+            "window": "Window",
+            "minimize": "Minimize",
+            "thisComputer": "Alma on This Computer"
+        },
+        "models": {
+            "searchPlaceholder": "Search models...",
+            "noneFound": "No models found"
+        },
+        "quickChat": {
+            "title": "Quick Chat",
+            "startHint": "Start a conversation..."
+        },
+        "notify": {
+            "testTitle": "Hello from Alma",
+            "testBody": "This is a test notification. Hover to pause auto-dismiss; swipe right or click ✕ to clear.",
+            "ok": "OK",
+            "dismiss": "Dismiss",
+            "panelTitle": "Alma Notifications"
+        },
+        "update": {
+            "restartTitle": "Restart Alma to install the update?",
+            "restartDetail": "Requested by {{source}}. Running tasks will be interrupted.",
+            "restartNow": "Restart Now",
+            "later": "Later"
+        },
+        "office": {
+            "slides": "Slides",
+            "loadFailed": "Failed to load presentation: {{err}}",
+            "preparing": "Preparing presentation…",
+            "page": "Page {{cur}} / {{total}}"
+        },
+        "infographic": {
+            "hint": "Scroll to zoom • Drag to pan • Press Esc to close"
+        },
+        "ppt": {
+            "freeformTooltip": "Click an element or drag any area, then ask Alma to change it",
+            "freeformSelect": "Freeform select",
+            "layersTooltip": "Choose any element, including layers hidden behind other elements",
+            "layers": "Layers",
+            "canvasHint": "Click the canvas to select an element, or drag any area to ask Alma for a precise change."
+        },
+        "team": {
+            "channelArchived": "This channel is archived — nobody can post here.",
+            "reopen": "Reopen",
+            "imageLoadFailed": "Failed to load image"
+        },
+        "mermaid": {
+            "title": "Mermaid Diagram"
+        },
+        "about": {
+            "eta": " · ETA {{eta}}"
+        },
+        "rtk": {
+            "compressionRate": "compression rate"
+        },
+        "usage": {
+            "less": "Less",
+            "more": "More"
+        },
+        "whisper": {
+            "recommended": "Recommended"
+        },
+        "themeEditor": {
+            "namePlaceholder": "My Custom Theme",
+            "selectedItem": "Selected Item",
+            "menuItem1": "Menu Item 1",
+            "menuItem2": "Menu Item 2",
+            "message": "Message",
+            "cardTitle": "Card Title",
+            "mutedBody": "This is muted text content."
+        },
+        "toolOutput": {
+            "largeWarning": "⚠ Large output: {{size}}"
+        },
+        "media": {
+            "loadFailed": "Failed to load: {{url}}"
+        },
+        "perm": {
+            "dragTooltip": "Drag onto the Accessibility list above",
+            "granted": "Access granted",
+            "allSet": "All set — this will close itself.",
+            "dragSuffix": " and drag the app from there."
+        },
+        "errors": {
+            "loadChats": "Couldn't load chats: {{err}}",
+            "startChat": "Couldn't start the chat: {{err}}",
+            "createChat": "Couldn't create chat: {{err}}"
+        },
+        "capture": {
+            "chooseBg": "Choose Background Image",
+            "saveTitle": "Save Capture"
+        },
+        "tray": {
+            "activityDigest": "Activity Digest",
+            "recentActivity": "Recent activity"
+        },
+        "emoji": {
+            "searchPlaceholder": "Search emoji..."
+        }
     }
 }

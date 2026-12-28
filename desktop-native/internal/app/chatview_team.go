@@ -1935,7 +1935,7 @@ func (a *App) cvTeamHitRow(c *ui.Context, p *theme.Palette, st *cvTeamState, h *
 func (a *App) cvTeamArchivedNote(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 	ui.Row(c.Key("tm-archived-note")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(9.75).Padding(0, 16.25).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Children(func() {
-		ui.Text(c, "This channel is archived — nobody can post here.").FontSize(textSm).LineHeight(lhSm).
+		ui.Text(c, i18n.T("nativeUi.team.channelArchived", "This channel is archived — nobody can post here.")).FontSize(textSm).LineHeight(lhSm).
 			TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1)
 		if st.status.Mode != "host" {
 			return
@@ -1951,7 +1951,7 @@ func (a *App) cvTeamArchivedNote(c *ui.Context, p *theme.Palette, st *cvTeamStat
 		if b.Clicked() {
 			a.cvTeamSetArchived(st, false)
 		}
-		b.Children(func() { ui.Text(c, "Reopen").FontSize(textXs).LineHeight(lhXs).TextColor(fg) })
+		b.Children(func() { ui.Text(c, i18n.T("nativeUi.team.reopen", "Reopen")).FontSize(textXs).LineHeight(lhXs).TextColor(fg) })
 	})
 }
 

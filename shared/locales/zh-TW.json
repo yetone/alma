@@ -433,7 +433,7 @@
             "delivered": "已送入模型",
             "dropped": "已停止 · 未送入模型",
             "stoppedTitle": "已停止生成",
-            "stoppedUnprocessed_one": "有 {{count}} 則引導訊息尚未送入模型",
+            "stoppedUnprocessed_one": "有 1 則引導訊息尚未送入模型",
             "stoppedUnprocessed_other": "有 {{count}} 則引導訊息尚未送入模型",
             "sendNow": "立即傳送給模型"
         },
@@ -1533,7 +1533,7 @@
             "nameRequired": "名稱為必填欄位",
             "nameFormatError": "名稱只能包含字母、數字、連字號和底線",
             "content": "內容",
-            "contentPlaceholder": "例如：清理 {{分支名}} 分支",
+            "contentPlaceholder": "例如：清理 {{branch}} 分支",
             "contentRequired": "內容為必填欄位",
             "noPrompts": "暫無提示",
             "addFirst": "新增你的第一個提示以開始使用"

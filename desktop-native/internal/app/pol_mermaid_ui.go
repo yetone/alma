@@ -168,7 +168,7 @@ func (a *App) polMerPanel(c *ui.Context, p *theme.Palette) {
 	panel.Shadow(0, 10, 15, -3, ui.RGBA(0, 0, 0, 0.1))
 	panel.Children(func() {
 		ui.Row(c).Height(42.25).Padding(0, 9.75, 0, 13).AlignItems(ui.Center).Gap(6.5).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			ui.Text(c, "Mermaid Diagram").FontSize(textSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Grow(1).TextAlign(ui.Start)
+			ui.Text(c, i18n.T("nativeUi.mermaid.title", "Mermaid Diagram")).FontSize(textSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Grow(1).TextAlign(ui.Start)
 			const minZ, maxZ = 0.25, 4
 			if merToolBtn(c, p, mdIcZoomOut, i18n.T("infographic.zoomOut", "Zoom out"), ex.zoom <= minZ) {
 				ex.zoom = max(minZ, ex.zoom-0.25)

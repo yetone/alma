@@ -20,6 +20,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/theme"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // c1ArtPptRegionDrag is REGION_DRAG_THRESHOLD_PX.
@@ -320,7 +321,7 @@ func (a *App) c1ArtPptSub(c *ui.Context, p *theme.Palette, pv *apPrev, total int
 		}
 		b := ui.ButtonBase(c.Key("c1-design")).Height(22.75).Padding(0, 6.5).Gap(3.25).Radius(radiusMd).
 			AlignItems(ui.Center).Border(1, p.Border.Alpha(0.7)).Background(p.Background).
-			Tooltip("Click an element or drag any area, then ask Alma to change it").Label("Freeform select")
+			Tooltip(i18n.T("nativeUi.ppt.freeformTooltip", "Click an element or drag any area, then ask Alma to change it")).Label(i18n.T("nativeUi.ppt.freeformSelect", "Freeform select"))
 		fg := p.MutedForeground
 		switch {
 		case st.design:
@@ -333,7 +334,7 @@ func (a *App) c1ArtPptSub(c *ui.Context, p *theme.Palette, pv *apPrev, total int
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Children(func() {
 			ui.Icon(c, apIMousePointer2).Size(9.75, 9.75).TextColor(fg)
-			ui.Text(c, "Freeform select").FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(fg).NoWrap()
+			ui.Text(c, i18n.T("nativeUi.ppt.freeformSelect", "Freeform select")).FontSize(10).FontWeight(500).LineHeight(1.5).TextColor(fg).NoWrap()
 		})
 		if b.Clicked() {
 			st.design = !st.design
@@ -346,7 +347,7 @@ func (a *App) c1ArtPptSub(c *ui.Context, p *theme.Palette, pv *apPrev, total int
 func (a *App) c1ArtPptLayersButton(c *ui.Context, p *theme.Palette, st *c1ArtPptState, sl *api.C1PresentationSlide, cur int) {
 	b := ui.ButtonBase(c.Key("c1-layers")).Height(22.75).Padding(0, 6.5).Gap(3.25).Radius(radiusMd).
 		AlignItems(ui.Center).Border(1, p.Border.Alpha(0.7)).Background(p.Background).
-		Tooltip("Choose any element, including layers hidden behind other elements").Label("Layers")
+		Tooltip(i18n.T("nativeUi.ppt.layersTooltip", "Choose any element, including layers hidden behind other elements")).Label(i18n.T("nativeUi.ppt.layers", "Layers"))
 	fg := p.MutedForeground
 	if b.Hovered() || st.layers {
 		fg = p.Foreground
@@ -683,7 +684,7 @@ func (a *App) c1ArtPptHint(c *ui.Context, p *theme.Palette, pv *apPrev) {
 	}
 	ui.Row(c.Key("c1-ppt-hint")).Shrink(0).FillWidth().Height(29.25).Padding(0, 9.75).AlignItems(ui.Center).
 		BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.6)).Background(p.Background.Alpha(0.6)).Children(func() {
-		ui.Text(c, "Click the canvas to select an element, or drag any area to ask Alma for a precise change.").
+		ui.Text(c, i18n.T("nativeUi.ppt.canvasHint", "Click the canvas to select an element, or drag any area to ask Alma for a precise change.")).
 			FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground).SingleLine().MinWidth(0)
 	})
 }

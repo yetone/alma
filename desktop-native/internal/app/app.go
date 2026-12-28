@@ -30,6 +30,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/ledger"
 	"github.com/yetone/alma/desktop-native/internal/theme"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // maxLiveThreads bounds how many visited threads keep live state.
@@ -550,7 +551,7 @@ func (a *App) fetchThreads() {
 				return
 			}
 			if err != nil {
-				a.showError("Couldn't load chats: " + err.Error())
+				a.showError(i18n.T("nativeUi.errors.loadChats", "Couldn't load chats: {{err}}", "err", err.Error()))
 				return
 			}
 			live := ts[:0:0]

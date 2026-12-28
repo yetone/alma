@@ -256,10 +256,10 @@ func (a *App) qwNtClearAll() {
 // qwNtTest is alma-notification:public-test.
 func (a *App) qwNtTest() string {
 	return a.qwNtNotify(qwNtNotification{
-		Title:   "Hello from Alma",
-		Message: "This is a test notification. Hover to pause auto-dismiss; swipe right or click ✕ to clear.",
+		Title:   i18n.T("nativeUi.notify.testTitle", "Hello from Alma"),
+		Message: i18n.T("nativeUi.notify.testBody", "This is a test notification. Hover to pause auto-dismiss; swipe right or click ✕ to clear."),
 		CTA:     "Click for more",
-		Actions: []qwNtAction{{ID: "ok", Label: "OK"}, {ID: "dismiss", Label: "Dismiss", Destructive: true}},
+		Actions: []qwNtAction{{ID: "ok", Label: i18n.T("nativeUi.notify.ok", "OK")}, {ID: "dismiss", Label: i18n.T("nativeUi.notify.dismiss", "Dismiss"), Destructive: true}},
 	})
 }
 
@@ -439,7 +439,7 @@ func (a *App) qwNtTakeCard(x, y, pw, ph int) *qwNtCard {
 	}
 	cw := &qwNtCard{}
 	w := qwNtNewWindow(mygo.WindowOptions{
-		Title: "Alma Notifications", Width: pw, Height: ph, X: x, Y: y,
+		Title: i18n.T("nativeUi.notify.panelTitle", "Alma Notifications"), Width: pw, Height: ph, X: x, Y: y,
 		Hidden: true, Frameless: true, Transparent: true, BackgroundColor: "#00000000",
 		AlwaysOnTop: true, SkipTaskbar: true, Panel: true, DisableShadow: true,
 		DisableResize: true, DisableMove: true, DisableMinimize: true, DisableMaximize: true,
