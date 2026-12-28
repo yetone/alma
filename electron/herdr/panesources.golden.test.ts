@@ -136,7 +136,13 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
         rec(['lsof', args]);
         return String(env.lsof ?? '');
     };
-    s.core = c.core ? { agentProcesses: () => new Map() } : null;
+    s.core = c.core
+        ? {
+              agentProcesses: () => new Map(),
+              permissionMode: () => undefined,
+              claudeSettingsPerm: () => undefined,
+          }
+        : null;
     s.coreIds = null;
     s.claudeConfigDirsNow = () => {
         rec(['claudeDirs']);

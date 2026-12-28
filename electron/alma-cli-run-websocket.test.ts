@@ -9,17 +9,15 @@
  * like the packaged layout) against a fake alma-server, so the fallback path
  * is the one under test.
  */
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 
-const execFileAsync = promisify(execFile);
 const cliPath = path.resolve(process.cwd(), 'bin/alma');
 
 let server: Server | undefined;
@@ -102,16 +100,22 @@ async function fakeAlmaServer(onUpgrade: 'serve' | 'destroy'): Promise<string> {
 }
 
 async function runCli(baseUrl: string, cli: string = packagedCliPath()) {
-    try {
-        const { stdout, stderr } = await execFileAsync(process.execPath, [cli, 'run', '-m', 'test:model', 'hi'], {
+    return await new Promise<{ code: number; stdout: string; stderr: string }>(resolve => {
+        // No prompt on stdin: a pipe left open would have `alma run` wait its 10s for stdin.
+        const child = spawn(process.execPath, [cli, 'run', '-m', 'test:model', 'hi'], {
             env: { ...process.env, ALMA_API_URL: baseUrl },
-            timeout: 30_000,
+            stdio: ['ignore', 'pipe', 'pipe'],
         });
-        return { code: 0, stdout, stderr };
-    } catch (err) {
-        const e = err as { code?: number; stderr?: string; stdout?: string };
-        return { code: e.code, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
-    }
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', chunk => (stdout += chunk));
+        child.stderr.on('data', chunk => (stderr += chunk));
+        const timer = setTimeout(() => child.kill('SIGKILL'), 30_000);
+        child.on('close', code => {
+            clearTimeout(timer);
+            resolve({ code: code ?? 1, stdout, stderr });
+        });
+    });
 }
 
 describe('alma run WebSocket fallback (packaged CLI, no ws package)', () => {

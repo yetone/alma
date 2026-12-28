@@ -27,11 +27,19 @@ const stub = vi.hoisted(() => ({
 vi.mock('./opencode-history', async importOriginal => ({
     ...(await importOriginal<typeof import('./opencode-history')>()),
     opencodeSessionFor: (cwd: string, since: number) => stub.oc(cwd, since),
+    opencodeSessionsFor: (cwd: string, since = 0) => {
+        const id = stub.oc(cwd, since);
+        return id ? [{ id, title: '', timeUpdated: 1e15 }] : [];
+    },
 }));
 
 vi.mock('./grok-history', async importOriginal => ({
     ...(await importOriginal<typeof import('./grok-history')>()),
     grokSessionFor: (cwd: string, since: number) => stub.grok(cwd, since),
+    grokSessionsFor: (cwd: string) => {
+        const id = stub.grok(cwd, 0);
+        return id ? [{ id, written: 1e15 }] : [];
+    },
 }));
 
 const TESTDATA = path.join(__dirname, '..', '..', 'server-go', 'internal', 'herdr', 'testdata');

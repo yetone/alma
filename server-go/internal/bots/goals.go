@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // BotGoalDecision is one recorded decision on a Room's Goal Blackboard.
@@ -151,6 +152,8 @@ func HasDependencyCycle(nodes []DepNode) bool {
 type GoalBoard struct {
 	registry *Registry
 	onChange func(roomThreadID string)
+
+	addMu sync.Mutex
 }
 
 // NewGoalBoard constructs a GoalBoard backed by registry.
@@ -489,6 +492,8 @@ func (g *GoalBoard) AddDecision(ctx context.Context, roomThreadID, text, byBotID
 
 // AddTask inserts a DAG-validated task node on the room's active goal.
 func (g *GoalBoard) AddTask(ctx context.Context, roomThreadID string, in AddGoalTaskInput) (*BotGoalTask, error) {
+	g.addMu.Lock()
+	defer g.addMu.Unlock()
 	db, err := g.registry.db(ctx)
 	if err != nil {
 		return nil, err
@@ -524,6 +529,15 @@ func (g *GoalBoard) AddTask(ctx context.Context, roomThreadID string, in AddGoal
 	}
 	if owner == nil {
 		return nil, berr(404, fmt.Sprintf("Unknown owner bot: %s", ownerRef))
+	}
+
+	// A group room wakes every bot on the same prompt; they often add the
+	// same task. Return the live duplicate instead of inserting another.
+	key := normalizeTaskTitle(title)
+	for _, t := range goal.Tasks {
+		if t.OwnerBotID == owner.ID && t.Status != "done" && t.Status != "failed" && normalizeTaskTitle(t.Title) == key {
+			return g.GetTaskByID(ctx, t.ID)
+		}
 	}
 
 	existingIDs := map[string]bool{}
@@ -562,6 +576,10 @@ func (g *GoalBoard) AddTask(ctx context.Context, roomThreadID string, in AddGoal
 	_, _ = db.ExecContext(ctx, `UPDATE bot_goals SET updated_at = ? WHERE id = ?`, now, goal.ID)
 	g.emit(roomThreadID)
 	return g.GetTaskByID(ctx, id)
+}
+
+func normalizeTaskTitle(title string) string {
+	return strings.ToLower(strings.Join(strings.Fields(title), " "))
 }
 
 // UpdateTask patches an existing goal task and validates DAG acyclicity.

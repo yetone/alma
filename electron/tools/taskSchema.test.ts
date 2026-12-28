@@ -61,6 +61,11 @@ describe('Task JSON schema (what the model sees) survives the preprocess wrapper
         expect(handoff.properties?.harness).toBeTruthy();
         expect(handoff.properties?.harness?.properties?.enabled).toBeTruthy();
     });
+
+    it('does not mark preprocess-wrapped optional fields as required', () => {
+        expect(js?.required).not.toEqual(expect.arrayContaining(['max_steps', 'handoff']));
+        expect(js?.properties?.handoff?.required ?? []).not.toEqual(expect.arrayContaining(['context', 'constraints', 'acceptanceCriteria', 'artifactRefs']));
+    });
 });
 
 describe('taskInputSchema reasoning_effort (Discord: youngw)', () => {
