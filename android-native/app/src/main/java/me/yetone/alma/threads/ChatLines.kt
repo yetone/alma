@@ -51,7 +51,7 @@ internal sealed interface ChatLine {
         override val key = "#pinned"
     }
 
-    /** A project or a GTD section. */
+    /** A project, a GTD section, or a Smart category. */
     data class Group(
         val id: String,
         val title: String,
@@ -66,8 +66,22 @@ internal sealed interface ChatLine {
         val news: FaceMark? = null,
         val allFolded: Boolean = false,
         override val first: Boolean,
+        /** Leading SF Symbol for a Smart category header. */
+        val symbol: String? = null,
+        /** Server SmartCategory.id; null for non-smart groups or Uncategorized. */
+        val smartCategoryId: String? = null,
     ) : Label {
         override val key = "#g$id"
+    }
+
+    /** Status banner at the top of the Smart Classification layout. */
+    data class SmartBanner(val kind: Kind) : ChatLine {
+        sealed interface Kind {
+            data object Classifying : Kind
+            data object NoToolModel : Kind
+            data class Failed(val message: String) : Kind
+        }
+        override val key = "#smartBanner"
     }
 
     data class More(val id: String, val hidden: Int, val revealed: Boolean) : ChatLine {
@@ -131,6 +145,7 @@ internal object ChatLines {
                     if (searching) ChatLine.Empty.Why.Search else if (shape.hasChats) ChatLine.Empty.Why.Filter else ChatLine.Empty.Why.None,
                 )
                 shape.pick.layout == ThreadsLayout.Gtd -> gtd()
+                shape.pick.layout == ThreadsLayout.Smart -> smart()
                 byProject(shape) -> projects()
                 else -> days()
             }
@@ -150,6 +165,27 @@ internal object ChatLines {
                 // The first twenty, then the rest at a tap, as the desktop's
                 // sections do. A search lists every match.
                 if (!folded) chats(shape.nestedGtd[sec.id].orEmpty(), key, ThreadGrouping.GTD_LIMIT)
+            }
+        }
+
+        private fun smart() {
+            val st = shape.live.smart
+            when {
+                st.running -> out += ChatLine.SmartBanner(ChatLine.SmartBanner.Kind.Classifying)
+                st.errorCode == "no_tool_model" -> out += ChatLine.SmartBanner(ChatLine.SmartBanner.Kind.NoToolModel)
+                st.error.isNotEmpty() -> out += ChatLine.SmartBanner(ChatLine.SmartBanner.Kind.Failed(st.error))
+            }
+            val allFolded = shape.smart.isNotEmpty() && shape.smart.all { "smart:" + it.id in look.collapsed }
+            for (sec in shape.smart) {
+                val key = "smart:" + sec.id
+                val folded = key in look.collapsed && !searching
+                out += ChatLine.Group(
+                    key, sec.title, count = sec.threads.size,
+                    collapsed = folded, news = if (folded) news(sec.threads) else null,
+                    allFolded = allFolded, first = out.isEmpty(),
+                    symbol = sec.symbol, smartCategoryId = sec.categoryId,
+                )
+                if (!folded) chats(shape.nestedSmart[sec.id].orEmpty(), key, ThreadGrouping.GTD_LIMIT)
             }
         }
 

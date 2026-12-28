@@ -1946,7 +1946,9 @@
             "addLabel": "添加标签",
             "noLabels": "还没有创建标签",
             "deleteLabelTitle": "删除标签",
-            "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。"
+            "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。",
+            "sidebarSmart": "智能分类",
+            "sidebarSmartDesc": "使用工具模型按任务主题智能分组"
         },
         "network": {
             "title": "网络",
@@ -4203,6 +4205,24 @@
             "archiveGroup": "归档分组",
             "ungroupAll": "解散分组",
             "menu": "分组选项"
+        },
+        "smart": {
+            "title": "智能分类",
+            "reclassify": "重新分类",
+            "reclassifyTip": "使用工具模型重新归纳所有会话",
+            "classifying": "正在分类…",
+            "uncategorized": "未分类",
+            "noToolModel": "请在设置中配置工具模型以启用智能分类。",
+            "openSettings": "打开设置",
+            "failed": "智能分类失败。",
+            "categoryMenu": "分类操作",
+            "renameCategory": "重命名分类…",
+            "renameCategoryTitle": "重命名分类",
+            "namePlaceholder": "分类名称",
+            "emptyName": "请输入分类名称",
+            "deleteCategory": "删除分类",
+            "moveToCategory": "智能分类",
+            "moveToUncategorized": "移至未分类"
         }
     },
     "windowControls": {
@@ -6479,7 +6499,9 @@
             "later": "稍后",
             "queuePill": "{{blocked}} 个等你处理，{{done}} 个已完成",
             "mutedMark": "已静音",
-            "asleep": "已休眠"
+            "asleep": "已休眠",
+            "grouping": "分组方式",
+            "groupBySmart": "智能分类"
         },
         "scrub": {
             "label": "按时间和项目跳转",
@@ -7193,6 +7215,12 @@
             "missing": "{{name}} 已不在{{computer}}上",
             "tooBig": "{{name}} 超过 1 MB，无法在这里显示",
             "failed": "无法从{{computer}}取得 {{name}}"
+        },
+        "smart": {
+            "classifyFailed": "无法分类会话：{{error}}",
+            "assignFailed": "无法将对话移至该分类：{{error}}",
+            "renameFailed": "无法重命名分类：{{error}}",
+            "removeFailed": "无法删除分类：{{error}}"
         }
     },
     "themePicker": {

@@ -1954,7 +1954,9 @@
             "addLabel": "Добавить метку",
             "noLabels": "Метки пока не созданы",
             "deleteLabelTitle": "Удалить метку",
-            "deleteLabelDesc": "Точно удалить эту метку? Беседы с этой меткой больше не будут её иметь."
+            "deleteLabelDesc": "Точно удалить эту метку? Беседы с этой меткой больше не будут её иметь.",
+            "sidebarSmart": "Умные",
+            "sidebarSmartDesc": "Автогруппировка по темам с ИИ"
         },
         "network": {
             "title": "Сеть",
@@ -2009,6 +2011,7 @@
             "deepseekNote": "Использует ключ вашего провайдера DeepSeek с оплатой за запрос. Без него используется Google.",
             "mcp": "Сервер MCP",
             "mcpNote": "Ищет и читает страницы инструментами этого сервера. При сбое это делает сама Alma.",
+            "proxy": "Прокси для поиска",
             "mcpNone": "Нет подключённого MCP-сервера с инструментом веб-поиска.",
             "googleSettings": "Настройки Google",
             "googleSettingsDesc": "Язык, регион и Безопасный поиск.",
@@ -2797,6 +2800,11 @@
             "description": "«Авто» выбирает из включённых моделей изображений.",
             "aspectRatio": "Соотношение сторон",
             "addModel": "Добавить модель",
+            "addModelFailed": "Не удалось добавить модель.",
+            "customEndpoint": "Свой адрес…",
+            "customKey": "API-ключ",
+            "customModel": "ID модели",
+            "customAdd": "Добавить",
             "choose": "Выбрать…"
         },
         "translateTo": {
@@ -3037,7 +3045,9 @@
             "regionChina": "Китай",
             "regionSingapore": "Сингапур",
             "regionEurope": "Европа",
-            "regionUnitedStates": "США"
+            "regionUnitedStates": "США",
+            "openaiCompatible": "Совместимый с OpenAI",
+            "baseUrl": "Базовый URL"
         },
         "chatUi": {
             "enableStreamingSoundEffects": "Включить звуки при потоковом ответе",
@@ -4216,6 +4226,24 @@
             "archiveGroup": "Архивировать группу",
             "ungroupAll": "Расформировать группу",
             "menu": "Параметры группы"
+        },
+        "smart": {
+            "title": "Умные категории",
+            "reclassify": "Переклассифицировать",
+            "reclassifyTip": "Перегруппировать все сессии с помощью модели инструментов",
+            "classifying": "Классификация…",
+            "uncategorized": "Без категории",
+            "noToolModel": "Настройте модель инструментов в настройках, чтобы включить умную классификацию.",
+            "openSettings": "Открыть настройки",
+            "failed": "Не удалось выполнить умную классификацию.",
+            "categoryMenu": "Параметры категории",
+            "renameCategory": "Переименовать категорию…",
+            "renameCategoryTitle": "Переименовать категорию",
+            "namePlaceholder": "Название категории",
+            "emptyName": "Введите название категории",
+            "deleteCategory": "Удалить категорию",
+            "moveToCategory": "Умная категория",
+            "moveToUncategorized": "Переместить в «Без категории»"
         }
     },
     "windowControls": {
@@ -6541,7 +6569,9 @@
             "panes_few": "{{count}} панели",
             "panes_many": "{{count}} панелей",
             "wsTabs_few": "{{count}} вкладки",
-            "wsTabs_many": "{{count}} вкладок"
+            "wsTabs_many": "{{count}} вкладок",
+            "grouping": "Группировка",
+            "groupBySmart": "Умные категории"
         },
         "scrub": {
             "label": "Переход по времени и проекту",
@@ -7291,6 +7321,12 @@
             "missing": "{{name}} больше нет на {{computer}}",
             "tooBig": "{{name}} больше 1 МБ — слишком большой, чтобы показать здесь",
             "failed": "Не удалось получить {{name}} с {{computer}}"
+        },
+        "smart": {
+            "classifyFailed": "Не удалось классифицировать сессии: {{error}}",
+            "assignFailed": "Не удалось переместить чат в категорию: {{error}}",
+            "renameFailed": "Не удалось переименовать категорию: {{error}}",
+            "removeFailed": "Не удалось удалить категорию: {{error}}"
         }
     },
     "themePicker": {

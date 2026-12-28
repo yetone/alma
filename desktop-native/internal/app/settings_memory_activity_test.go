@@ -185,9 +185,9 @@ func TestMemoryActivityBesideMCP(t *testing.T) {
 		t.Fatalf("the built-in memory shows: %v", tt.Texts())
 	}
 	rfSave(t, tt, "memory-activity-mcp")
-	rs := tt.FindAll(sw) // the row's title, then its switch
-	r := rs[len(rs)-1]
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	if err := tt.Click(sw); err != nil {
+		t.Fatal(err)
+	}
 	wait(func() bool { return !a.sw.on("memory.activityInChats") })
 	if err := tt.Click("Clear all"); err != nil {
 		t.Fatal(err)

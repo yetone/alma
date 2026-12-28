@@ -1961,3 +1961,17 @@
 "The write-in field didn't open" = "填寫框沒有開啟";
 "Markdown with thinking and tools" = "Markdown（含思考與工具呼叫）";
 "Couldn't export the chat" = "無法匯出對話";
+"Smart" = "智慧分類";
+"Smart Categories" = "智慧分類";
+"Smart Category" = "智慧分類";
+"Reclassify" = "重新分類";
+"Classifying…" = "正在分類…";
+"Uncategorized" = "未分類";
+"Configure a Tool Model in Settings to enable smart classification." = "請在設定中設定工具模型以啟用智慧分類。";
+"Smart classification failed." = "智慧分類失敗。";
+"Rename Category" = "重新命名分類";
+"Rename Category…" = "重新命名分類…";
+"Category name" = "分類名稱";
+"Delete Category" = "刪除分類";
+"Move to Uncategorized" = "移至未分類";
+"Grouping" = "分組方式";

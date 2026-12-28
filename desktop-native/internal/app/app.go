@@ -680,6 +680,9 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		a.sbApplySettings(tree)
 		a.cmpPublishEffort() // rc_effort.go: a remote chat starts at this computer's level
 		a.sidebarMode = uiS.SidebarMode
+		if a.sidebarMode == "smart" {
+			a.sbSmartEnsureLoaded()
+		}
 		a.defaultModel = chat.DefaultModel
 		a.favoriteModel = fav
 		a.collapsedProv = folded
@@ -701,6 +704,10 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 // every frame, so the parent switches it.
 func (a *App) setSidebarMode(mode string) {
 	a.sidebarMode = mode
+	if mode == "smart" {
+		a.sb.smart.autoTriggered = false
+		a.sbSmartEnsureLoaded()
+	}
 	if p := a.rc.parent; p != nil {
 		p.setSidebarMode(mode)
 		return

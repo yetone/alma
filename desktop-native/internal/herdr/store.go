@@ -323,6 +323,9 @@ type State struct {
 	// DoneTabs maps tab ID → unix ms it was marked Done on this host; nil when
 	// the host's Alma keeps none, and nothing offers it.
 	DoneTabs map[string]int64
+	// SmartCategories holds the host's AI-generated session classification state;
+	// nil when the host's Alma does not support smart categories yet.
+	SmartCategories *SmartCategoriesState
 	Restarts map[string]Restart
 	// Archived is how many chats the host's Alma archived (archive.go);
 	// CanArchive is false against an older one, which can't.
@@ -679,6 +682,8 @@ func (s *Store) apply(j map[string]any) {
 		s.takeLater(j)
 	case "done":
 		s.takeDone(j)
+	case "smart_categories":
+		s.takeSmartCategories(j)
 	case "archived":
 		n, _ := jnum(j, "count")
 		s.update(func(st *State) { st.CanArchive, st.Archived = true, n })

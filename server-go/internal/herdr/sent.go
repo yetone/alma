@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -88,12 +89,18 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if !ok {
 		return httpx.ErrDefer
 	}
-	p := expandHome(q["path"])
-	if p == "" || !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
+	rawPath := q["path"]
+	p := expandHome(rawPath)
+	isPosixAbs := strings.HasPrefix(rawPath, "/")
+	if p == "" || (!filepath.IsAbs(p) && !isPosixAbs) || strings.ContainsRune(p, 0) {
 		text(w, r, http.StatusBadRequest, "absolute path required")
 		return nil
 	}
-	p = filepath.Clean(p)
+	if isPosixAbs && !filepath.IsAbs(p) {
+		p = path.Clean(rawPath)
+	} else {
+		p = filepath.Clean(p)
+	}
 	tpath, format, _, code, found, err := s.Transcript(r.Context(), q["pane"])
 	if err != nil || !found {
 		return httpx.ErrDefer
@@ -113,6 +120,19 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if !sent[p] {
 		text(w, r, http.StatusNotFound, "not a file this pane's agent sent")
 		return nil
+	}
+	if s.Runtime != nil && s.Runtime.Sources != nil {
+		if addr := s.Runtime.Sources.RemoteAddress(q["pane"]); addr != "" {
+			if machine := MachineOf(addr); machine != "" {
+				exec := s.Runtime.Router.machineExec()
+				if exec == nil {
+					end(w, http.StatusServiceUnavailable)
+					return nil
+				}
+				s.serveMachineFile(w, r, exec, machine, p)
+				return nil
+			}
+		}
 	}
 	f, err := os.Open(p)
 	if err != nil {

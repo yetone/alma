@@ -1799,6 +1799,11 @@
         "all": "Tüm Skill'ler",
         "none": "Skill Yok"
       },
+      "agentFollowUpBehavior": {
+        "title": "Ajan çalışırken Enter",
+        "agent": "Ajana ilet",
+        "stop": "Durdur, sonra gönder"
+      },
       "followUpBehavior": {
         "title": "Takip mesajları",
         "queue": "Kuyruk",
@@ -1940,7 +1945,9 @@
       "addLabel": "Etiket Ekle",
       "noLabels": "Henüz etiket oluşturulmadı",
       "deleteLabelTitle": "Etiketi Sil",
-      "deleteLabelDesc": "Bu etiketi silmek istediğinizden emin misiniz? Bu etiketi kullanan konular artık onunla etiketlenmez."
+      "deleteLabelDesc": "Bu etiketi silmek istediğinizden emin misiniz? Bu etiketi kullanan konular artık onunla etiketlenmez.",
+      "sidebarSmart": "Akıllı",
+      "sidebarSmartDesc": "Konuya göre yapay zekâ gruplaması"
     },
     "network": {
       "title": "Ağ",
@@ -3562,6 +3569,19 @@
     "git": {
       "title": "Git",
       "commitMessageLanguage": "İleti dili",
+      "defaultRemote": "Varsayılan Git uzak deposu",
+      "defaultRemoteDesc": "Boş bırakırsanız veya depoda bu uzak depo yoksa Alma birini kendisi seçer.",
+      "defaultBaseBranch": "Varsayılan temel dal",
+      "defaultBaseBranchDesc": "Projenin kendi temel dalı önceliklidir. Projede o an açık olan sürüm için HEAD yazın.",
+      "branchPrefix": "Dal öneki",
+      "branchPrefixDesc": "Yalnızca Alma'nın oluşturduğu dal adlarına uygulanır.",
+      "pushAfterCommit": "Commit'ten sonra gönder",
+      "pushAfterCommitDesc": "Masaüstü veya web Git panelindeki commit'ten sonra geçerli dalı otomatik gönderir. Asla zorla göndermez.",
+      "commitInstructions": "Commit iletisi talimatları",
+      "commitInstructionsDesc": "AI ile oluşturulan commit iletileri için ek talimatlar. En fazla 4.000 karakter.",
+      "instructionsTooLong": "Kaydedilmedi. Talimatları en fazla 4.000 karaktere kısaltın.",
+      "invalidName": "Kaydedilmedi. En fazla 100 baytlık geçerli bir Git adı kullanın.",
+      "invalidPrefix": "Kaydedilmedi. En fazla 99 baytlık geçerli bir dal öneki kullanın.",
       "poweredByAlma": "Alma tarafından destekleniyor rozeti",
       "poweredByAlmaDesc": "Alma'nın yazdığı PR açıklamaları, sorunlar ve belgeler sonuna küçük bir rozet eklenir",
       "leadFixCI": "Başarısız CI'yi konuya geri gönder",
@@ -4181,6 +4201,24 @@
       "title": "Kalan kota",
       "pin": "Kenar çubuğunda göster",
       "unpin": "Kenar çubuğundan çıkar"
+    },
+    "smart": {
+      "title": "Akıllı kategoriler",
+      "reclassify": "Yeniden sınıflandır",
+      "reclassifyTip": "Tüm oturumları Araç Modeli ile yeniden grupla",
+      "classifying": "Sınıflandırılıyor…",
+      "uncategorized": "Kategorisiz",
+      "noToolModel": "Akıllı sınıflandırmayı etkinleştirmek için Ayarlar'dan bir Araç Modeli yapılandırın.",
+      "openSettings": "Ayarları Aç",
+      "failed": "Akıllı sınıflandırma başarısız oldu.",
+      "categoryMenu": "Kategori seçenekleri",
+      "renameCategory": "Kategoriyi yeniden adlandır…",
+      "renameCategoryTitle": "Kategoriyi yeniden adlandır",
+      "namePlaceholder": "Kategori adı",
+      "emptyName": "Bir kategori adı girin",
+      "deleteCategory": "Kategoriyi sil",
+      "moveToCategory": "Akıllı kategori",
+      "moveToUncategorized": "Kategorisiz bölümüne taşı"
     }
   },
   "windowControls": {
@@ -6460,7 +6498,9 @@
       "queuePill": "{{blocked}} sizi bekliyor, {{done}} bitti",
       "mutedMark": "Sessize alındı",
       "asleep": "Uyuyor",
-      "wsStyleTree": "Ağaç"
+      "wsStyleTree": "Ağaç",
+      "grouping": "Gruplama",
+      "groupBySmart": "Akıllı kategoriler"
     },
     "scrub": {
       "label": "Zaman ve projeye göre atla",
@@ -7180,6 +7220,12 @@
       "missing": "{{name}} artık {{computer}} üzerinde değil",
       "tooBig": "{{name}} 1 MB'den büyük, burada gösterilemez",
       "failed": "{{name}} {{computer}}'den alınamadı"
+    },
+    "smart": {
+      "classifyFailed": "Oturumlar sınıflandırılamadı: {{error}}",
+      "assignFailed": "Sohbet kategoriye taşınamadı: {{error}}",
+      "renameFailed": "Kategori yeniden adlandırılamadı: {{error}}",
+      "removeFailed": "Kategori silinemedi: {{error}}"
     }
   },
   "themePicker": {

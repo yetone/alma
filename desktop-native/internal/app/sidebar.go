@@ -28,6 +28,8 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		a.sbProjectCard(c, p, op)
 	case "gtd":
 		a.sbGtdCard(c, p, op)
+	case "smart":
+		a.sbSmartCard(c, p, op)
 	default:
 		a.sbSimpleCard(c, p, op)
 	}

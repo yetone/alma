@@ -538,6 +538,86 @@ class AgentFleet(
     fun kick() { for (m in members) m.model.kick() }
     fun refreshAgents() { for (m in members) m.model.refreshAgents() }
 
+    // Smart Classification (merged across listed computers)
+
+    val smartCategories: me.yetone.alma.threads.SmartCategoriesState
+        get() {
+            if (members.isEmpty()) return me.yetone.alma.threads.SmartCategoriesState.Empty
+            if (members.size == 1 && members[0].scope == null) return members[0].model.smartCategories
+            val cats = ArrayList<me.yetone.alma.threads.SmartCategory>()
+            val asgs = LinkedHashMap<String, me.yetone.alma.threads.SmartAssignment>()
+            var running = false
+            var err = ""
+            var errCode = ""
+            var updatedAt = 0.0
+            var model = ""
+            for (m in members) {
+                val st = m.model.smartCategories
+                if (st.running) running = true
+                if (err.isEmpty() && st.error.isNotEmpty()) {
+                    err = st.error
+                    errCode = st.errorCode
+                }
+                if (st.updatedAt > updatedAt) updatedAt = st.updatedAt
+                if (model.isEmpty() && st.model.isNotEmpty()) model = st.model
+                for (c in st.orderedCategories) {
+                    val scopedId = HerdrScope.scoped(c.id, m.scope)
+                    val title = if (many) "${c.name} · ${m.title}" else c.name
+                    cats += c.copy(id = scopedId, name = title, order = cats.size)
+                }
+                for ((tid, a) in st.assignments) {
+                    asgs[HerdrScope.scoped(tid, m.scope)] = a.copy(categoryId = HerdrScope.scoped(a.categoryId, m.scope))
+                }
+            }
+            return me.yetone.alma.threads.SmartCategoriesState(
+                categories = cats,
+                assignments = asgs,
+                updatedAt = updatedAt,
+                model = model,
+                running = running,
+                error = err,
+                errorCode = errCode,
+            )
+        }
+
+    fun smartCategories(forTabId: String): List<me.yetone.alma.threads.SmartCategory> =
+        member(forTabId)?.model?.smartCategories?.orderedCategories.orEmpty()
+
+    fun smartCategoryId(forTabId: String): String? {
+        val m = member(forTabId) ?: return null
+        val local = HerdrScope.local(forTabId)
+        val cid = m.model.smartCategories.assignments[local]?.categoryId ?: return null
+        return if (m.model.smartCategories.categories.any { it.id == cid }) cid else null
+    }
+
+    suspend fun loadSmartCategories() = coroutineScope {
+        for (m in members) async { m.model.loadSmartCategories() }
+    }
+
+    suspend fun classifySmartCategories(mode: String = "recluster") = coroutineScope {
+        val lang = me.yetone.alma.threads.smartClassifyLanguageTag()
+        for (m in members) {
+            if (m.model.connected && m.model.herdrOnline) {
+                async { m.model.classifySmartCategories(mode, lang) }
+            }
+        }
+    }
+
+    suspend fun assignSmartCategory(tab: HerdrTab, categoryId: String) {
+        val m = member(tab.id) ?: return
+        m.model.assignSmartCategory(HerdrScope.local(tab.id), categoryId)
+    }
+
+    suspend fun renameSmartCategory(scopedCategoryId: String, name: String) {
+        val m = member(scopedCategoryId) ?: return
+        m.model.renameSmartCategory(HerdrScope.local(scopedCategoryId), name)
+    }
+
+    suspend fun removeSmartCategory(scopedCategoryId: String) {
+        val m = member(scopedCategoryId) ?: return
+        m.model.removeSmartCategory(HerdrScope.local(scopedCategoryId))
+    }
+
     /** The chats' own words, asked of every computer listed at once. */
     suspend fun searchChats(query: String): Map<String, String> = coroutineScope {
         val asks = members.map { m -> m.scope to async { m.model.searchChats(query) } }

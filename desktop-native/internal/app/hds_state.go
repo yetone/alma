@@ -23,13 +23,14 @@ func (hdsPrefs) Set(key string, v any)        { artPrefSet(key, v) }
 
 // hdsPending is the rename or close the sidebar asks about.
 type hdsPending struct {
-	kind  string // renameTab, renameWorkspace, closeTab, closeWorkspace, closeWorktree, mergePR, deleteChat, newGroup, renameGroup, moveAllCore, moveAllTui
-	tab   herdr.Tab
-	ws    herdr.Workspace
-	pr    hdsPR // mergePR: the PR, and the pane whose folder is on it
-	pane  herdr.Pane
-	group herdr.ThreadGroup
-	host  string // the computer it is on; empty: the selected one
+	kind     string // renameTab, renameWorkspace, closeTab, closeWorkspace, closeWorktree, mergePR, deleteChat, newGroup, renameGroup, renameSmartCat, moveAllCore, moveAllTui
+	tab      herdr.Tab
+	ws       herdr.Workspace
+	pr       hdsPR // mergePR: the PR, and the pane whose folder is on it
+	pane     herdr.Pane
+	group    herdr.ThreadGroup
+	smartCat herdr.SmartCategory
+	host     string // the computer it is on; empty: the selected one
 }
 
 // hdsCtxMenu is a row's or a chip's context menu.
@@ -37,6 +38,7 @@ type hdsCtxMenu struct {
 	tab       *herdr.Tab
 	ws        *herdr.Workspace
 	group     *herdr.ThreadGroup
+	smartCat  *herdr.SmartCategory
 	groupTabs []string
 	groupWS   *herdr.Workspace
 	host      string // the row's computer; empty: the selected one (All computers shows every one's rows)
@@ -175,9 +177,13 @@ type hdsState struct {
 	allHosts, allHostsRead         bool // All computers (hds_allhosts.go)
 	folded, foldedRead             bool
 	// The attention layout (hds_attention.go): byWorkspace is the old
-	// grouping instead; the Working and Settled sections fold; pinTab is
+	// grouping instead; bySmart groups by AI-inferred semantic categories
+	// (hds_smart.go); the Working and Settled sections fold; pinTab is
 	// the open conversation, kept in pinSec while it stays open.
-	byWorkspace bool
+	byWorkspace    bool
+	bySmart        bool
+	smartCollapsed map[string]map[string]bool
+	smartAutoAsked map[string]bool
 	computerOf  string // the open conversation last frame (hds_by_computer.go)
 	// tree is the Tree style's folders (hds_tree.go).
 	tree hdsTreeState

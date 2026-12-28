@@ -1961,3 +1961,17 @@
 "The write-in field didn't open" = "填写框没有打开";
 "Markdown with thinking and tools" = "Markdown（含思考与工具调用）";
 "Couldn't export the chat" = "无法导出对话";
+"Smart" = "智能分类";
+"Smart Categories" = "智能分类";
+"Smart Category" = "智能分类";
+"Reclassify" = "重新分类";
+"Classifying…" = "正在分类…";
+"Uncategorized" = "未分类";
+"Configure a Tool Model in Settings to enable smart classification." = "请在设置中配置工具模型以启用智能分类。";
+"Smart classification failed." = "智能分类失败。";
+"Rename Category" = "重命名分类";
+"Rename Category…" = "重命名分类…";
+"Category name" = "分类名称";
+"Delete Category" = "删除分类";
+"Move to Uncategorized" = "移至未分类";
+"Grouping" = "分组方式";

@@ -238,12 +238,14 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 				"project": T("settings.ui.sidebarProjectDesc", ""),
 				"simple":  T("settings.ui.sidebarSimpleDesc", ""),
 				"gtd":     T("settings.ui.sidebarGtdDesc", ""),
+				"smart":   T("settings.ui.sidebarSmartDesc", "AI-grouped by topic"),
 			}[mode]
 			seg("settings-ui-sidebar", "ui.sidebarMode", T("settings.ui.sidebarMode", "Sidebar mode"), desc, []selOpt{
 				{"project", T("settings.ui.sidebarProject", "Projects")},
 				{"simple", T("settings.ui.sidebarSimple", "Simple")},
 				{"gtd", T("settings.ui.sidebarGtd", "GTD")},
-			}, siUiFolderKanban, siUiList, siUiLayoutGrid)
+				{"smart", T("settings.ui.sidebarSmart", "Smart")},
+			}, siUiFolderKanban, siUiList, siUiLayoutGrid, ux23ISparkles)
 			sortMode := z9NormalizeSort(s.str("ui.projectThreadSort"))
 			sortDesc := T("settings.ui.projectThreadSortRecentDesc", "Active and newly updated chats move to the top")
 			if sortMode == z9SortManual {

@@ -205,7 +205,21 @@ type switchThumbKey struct{}
 func sSwitch(c *ui.Context, p *theme.Palette, label string, on bool) bool {
 	b := ui.ButtonBase(c).Label(label).Shrink(0)
 	switchIn(c, p, b, on)
-	return b.Clicked() || sTakeEnter()
+	pressed := sTakeRowPress()
+	return b.Clicked() || sTakeEnter() || pressed
+}
+
+// sRowText is the text of the row whose control is being drawn, nil once
+// the row's switch has taken it (sTakeRowPress).
+var sRowText *ui.Element
+
+// sTakeRowPress reports a click on the row's text, which flips the row's
+// switch as a label's does: the first switch the control draws. Rows
+// without a switch never ask, so their text stays plain.
+func sTakeRowPress() bool {
+	t := sRowText
+	sRowText = nil
+	return t != nil && t.Clicked()
 }
 
 // switchIn sizes b and draws the one switch into it: Magpie's under the
@@ -620,7 +634,7 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 	}
 	return row.Children(func() {
 		ui.Row(c).Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).Children(func() {
-			sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
+			text := sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY)).Children(func() {
 				if spec.badge != nil || spec.lead != nil {
 					ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).Wrap().Children(func() {
 						if spec.lead != nil {
@@ -670,7 +684,10 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 						spec.acts(op)
 					}
 					if spec.control != nil {
+						prev := sRowText
+						sRowText = &text
 						spec.control()
+						sRowText = prev
 					}
 				})
 			}

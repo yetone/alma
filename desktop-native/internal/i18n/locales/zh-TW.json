@@ -1283,6 +1283,9 @@
             "embeddingMissingDesc": "記憶照常儲存，按文字查詢。選一個嵌入模型，或使用本機模型，就能按意思查詢。",
             "embeddingFailed": "記憶的嵌入模型沒有正常回應",
             "embeddingFailedDesc": "暫時按文字查詢記憶。請換一個供應商提供的嵌入模型，或使用本機模型。",
+            "extractFailed": "記憶提取失敗",
+            "extractStoodIn": "記憶工具模型無法使用，這次改用了 {{model}}",
+            "extractFailedReason": "{{model}}：{{error}}",
             "setUp": "前往設定",
             "localModels": "本機模型",
             "downloadingModel": "正在下載模型…",
@@ -1464,6 +1467,23 @@
             "syncSidebarHost": "在 Alma 與 Herdr 之間同步切換電腦",
             "codingAgents": "程式設計代理程式",
             "installAgent": "安裝",
+            "updateAgent": "更新",
+            "updateAgents": "全部更新",
+            "agentQueued": "等待中",
+            "agentUpdating": "更新中",
+            "agentAccounts": "Agent 帳號",
+            "addAccount": "新增帳號…",
+            "addAccountTitle": "新增帳號",
+            "renameAccount": "重新命名帳號",
+            "removeAccount": "移除帳號",
+            "removeAccountTitle": "移除「{{name}}」？",
+            "removeAccountDescription": "它的資料夾會留在電腦上，登入狀態和對話都還在。",
+            "accountSignsIn": "首次對話時登入",
+            "accountNamePlaceholder": "工作",
+            "accountsFound": "這台電腦上已登入的",
+            "accountDir": "資料夾",
+            "accountTaken": "這個資料夾已經屬於另一個帳號。",
+            "accountFolder": "這個資料夾不能用。請填寫一個只給這個帳號使用的資料夾的完整路徑。",
             "use": {
                 "title": "使用",
                 "both": "Alma 和 Herdr",
@@ -1502,6 +1522,7 @@
             "configureProviders": "設定供應商",
             "autoDetected": "自動",
             "autoDetectedDesc": "依你的提供商自動選的，也可以換一個。",
+            "automatic": "自動選擇",
             "recommended": "推薦",
             "notConfigured": "工具模型未設定",
             "notConfiguredDesc": "設定工具模型以獲得更好的對話標題和記憶管理。",
@@ -1772,6 +1793,11 @@
                 "all": "全部技能",
                 "none": "停用技能"
             },
+            "agentFollowUpBehavior": {
+                "title": "Agent 工作時按 Enter",
+                "agent": "交給 Agent",
+                "stop": "先停止再傳送"
+            },
             "followUpBehavior": {
                 "title": "跟進訊息",
                 "queue": "排隊",
@@ -1810,6 +1836,11 @@
                 "title": "等待自動選擇工具和技能",
                 "desc": "超過這個時間，回覆不等選擇結果直接開始",
                 "seconds": "%s 秒"
+            },
+            "fallbackModels": {
+                "title": "備用模型",
+                "desc": "模型無法回答時，依序換下一個接著回答",
+                "add": "新增模型"
             },
             "skillModel": {
                 "title": "技能模型",
@@ -1908,7 +1939,9 @@
             "addLabel": "新增標籤",
             "noLabels": "還沒有建立標籤",
             "deleteLabelTitle": "刪除標籤",
-            "deleteLabelDesc": "確定要刪除此標籤嗎？使用此標籤的對話將不再被標記。"
+            "deleteLabelDesc": "確定要刪除此標籤嗎？使用此標籤的對話將不再被標記。",
+            "sidebarSmart": "智慧分類",
+            "sidebarSmartDesc": "使用工具模型依任務主題智慧分組"
         },
         "network": {
             "title": "網路",
@@ -2075,8 +2108,16 @@
                 "hintSlowAnswer": "中繼自己要 {{ms}} 才回應：看看伺服器的 CPU、記憶體，或者前面掛的代理。",
                 "hintOld": "中繼版本是 {{version}}。1.5 起電腦網路短暫斷開時手機不會跟著斷，建議升級中繼。",
                 "hintSlowTunnel": "電腦發給中繼再回來要 {{ms}}。如果比上面的連線時間長很多，說明中繼那條線路被佔滿了，通常是頻寬不夠。",
-                "hintBandwidth": "各段都很快。如果看圖、遠端桌面還是慢，多半卡在中繼的頻寬上，換成按流量計費、峰值更高的頻寬最有效。"
+                "hintBandwidth": "各段都很快。如果看圖、遠端桌面還是慢，多半卡在中繼的頻寬上，換成按流量計費、峰值更高的頻寬最有效。",
+                "push": "手機通知",
+                "pushMissing": "這個中繼沒有推送金鑰，無法向手機傳送通知。官方版 Alma App 只能透過 Alma 官方中繼收到通知。",
+                "turn": "TURN（遠端螢幕）",
+                "turnMissing": "這個中繼沒有提供 TURN 伺服器。在手機無法直接連到這台電腦的網路下，遠端螢幕可能連不上。",
+                "ready": "可用",
+                "notSetUp": "未設定",
+                "failed": "失敗"
             },
+            "removeKey": "移除",
             "switchTitle": "在手機上使用 Alma",
             "replacedTitle": "已被另一台電腦接管",
             "signedIn": "已登入",
@@ -3522,6 +3563,19 @@
         "git": {
             "title": "Git",
             "commitMessageLanguage": "提交資訊語言",
+            "defaultRemote": "預設 Git 遠端",
+            "defaultRemoteDesc": "留空或專案中沒有這個遠端時，Alma 會自動選擇。",
+            "defaultBaseBranch": "預設基礎分支",
+            "defaultBaseBranchDesc": "專案單獨設定的基礎分支優先。填寫 HEAD 會使用專案目前簽出的版本。",
+            "branchPrefix": "分支前綴",
+            "branchPrefixDesc": "只用於 Alma 自動產生的分支名稱。",
+            "pushAfterCommit": "提交後自動推送",
+            "pushAfterCommitDesc": "在桌面版或網頁版的 Git 面板提交後，自動推送目前分支，不會強制推送。",
+            "commitInstructions": "提交資訊生成指令",
+            "commitInstructionsDesc": "AI 生成提交資訊時遵循的額外要求，最多 4,000 個字元。",
+            "instructionsTooLong": "未儲存。請將指令縮短到 4,000 個字元以內。",
+            "invalidName": "未儲存。請輸入有效的 Git 名稱，最多 100 位元組。",
+            "invalidPrefix": "未儲存。請輸入有效的分支前綴，最多 99 位元組。",
             "poweredByAlma": "Powered by Alma 徽章",
             "poweredByAlmaDesc": "Alma 寫的 PR 描述、Issue 和文件末尾帶一個小徽章",
             "leadFixCI": "CI 失敗時交回討論串修",
@@ -3569,6 +3623,8 @@
             "dismiss": "忽略",
             "heading": "個人機器人",
             "badgeDefault": "預設",
+            "unanswered": "Alma 的伺服器目前不回應機器人和房間的請求。請重啟 Alma；如果還是不行，請重新安裝最新版本。",
+            "tryAgain": "重試",
             "badgeDisabled": "已停用",
             "spentBudget": "已花費 {{spent}} / {{budget}}",
             "groupCount_one": "{{count}} 個群聊",
@@ -3603,6 +3659,8 @@
             "saveProfile": "儲存設定",
             "soulPlaceholder": "定義這個機器人的人格、角色、專長和邊界…",
             "saveSoul": "儲存 SOUL.md",
+            "userTitle": "聊天對象（USER.md）",
+            "userPlaceholder": "對方的名字、怎麼稱呼…留空就用你自己的資料。",
             "groupMode": {
                 "on_mention": "被 @ 時回覆",
                 "active": "每則都回覆",
@@ -3636,6 +3694,7 @@
             "msgCreated": "已建立機器人 {{name}}",
             "msgSavedProfile": "已儲存機器人設定",
             "msgSavedSoul": "已儲存 SOUL.md",
+            "msgSavedUser": "已儲存 USER.md",
             "msgDeleted": "已刪除機器人",
             "msgProposalApproved": "已批准提案",
             "msgProposalDismissed": "已忽略提案",
@@ -3646,6 +3705,8 @@
             "avatar": "頭像",
             "avatarFace": "幾何",
             "avatarEmoji": "表情符號",
+            "avatarPicture": "圖片",
+            "pictureUnreadable": "無法讀取這張圖片，請使用 PNG、JPEG、WebP 或 GIF。",
             "randomize": "隨機",
             "customEmojiPlaceholder": "自訂表情符號（選填）",
             "shapes": {
@@ -4129,6 +4190,24 @@
             "archiveGroup": "封存分組",
             "ungroupAll": "解散分組",
             "menu": "分組選項"
+        },
+        "smart": {
+            "title": "智慧分類",
+            "reclassify": "重新分類",
+            "reclassifyTip": "使用工具模型重新歸納所有工作階段",
+            "classifying": "正在分類…",
+            "uncategorized": "未分類",
+            "noToolModel": "請在設定中設定工具模型以啟用智慧分類。",
+            "openSettings": "開啟設定",
+            "failed": "智慧分類失敗。",
+            "categoryMenu": "分類操作",
+            "renameCategory": "重新命名分類…",
+            "renameCategoryTitle": "重新命名分類",
+            "namePlaceholder": "分類名稱",
+            "emptyName": "請輸入分類名稱",
+            "deleteCategory": "刪除分類",
+            "moveToCategory": "智慧分類",
+            "moveToUncategorized": "移至未分類"
         }
     },
     "windowControls": {
@@ -6379,7 +6458,9 @@
             "pinned": "已置頂",
             "queuePill": "{{blocked}} 個等你處理，{{done}} 個已完成",
             "mutedMark": "已靜音",
-            "asleep": "已休眠"
+            "asleep": "已休眠",
+            "grouping": "分組方式",
+            "groupBySmart": "智慧分類"
         },
         "scrub": {
             "label": "按時間和專案跳轉",
@@ -7069,6 +7150,12 @@
             "missing": "{{name}} 已不在{{computer}}上",
             "tooBig": "{{name}} 超過 1 MB，無法在這裡顯示",
             "failed": "無法從{{computer}}取得 {{name}}"
+        },
+        "smart": {
+            "classifyFailed": "無法分類工作階段：{{error}}",
+            "assignFailed": "無法將對話移至該分類：{{error}}",
+            "renameFailed": "無法重新命名分類：{{error}}",
+            "removeFailed": "無法刪除分類：{{error}}"
         }
     },
     "themePicker": {

@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleRequest, sweepExpired } from '../src/worker.mjs';
+import { ensureSchema, handleRequest, sweepExpired } from '../src/worker.mjs';
 
 function makeEnv(extra = {}) {
   const objects = new Map();
   const rows = new Map();
   const rateLimits = new Map();
   const abuseReports = [];
+  const migrations = new Map();
+  const shareColumns = new Set(['slug', 'owner_sub', 'owner_token_hash', 'title', 'description', 'cover_asset', 'content_hash', 'asset_manifest', 'total_bytes', 'view_count', 'expires_at', 'created_at', 'updated_at', 'revoked_at']);
+  const executedSql = [];
 
   const SHARES_BUCKET = {
     async put(key, val, opts) {
@@ -26,105 +29,128 @@ function makeEnv(extra = {}) {
 
   const SHARES_DB = {
     prepare(sql) {
+      const runWithArgs = (args = []) => ({
+        async first() {
+          executedSql.push(sql.trim());
+          if (sql.includes('INSERT INTO rate_limits')) {
+            const [bucketKey, windowStart] = args;
+            const prev = rateLimits.get(bucketKey);
+            let count = 1;
+            if (prev && prev.window_start === windowStart) {
+              count = prev.count + 1;
+            }
+            rateLimits.set(bucketKey, { count, window_start: windowStart });
+            return { count };
+          }
+          if (sql.includes('SUM(total_bytes)')) {
+            const sub = args[0];
+            const hasExclude = sql.includes('slug != ?');
+            const excludeSlug = hasExclude ? args[1] : '';
+            const nowIso = hasExclude ? args[2] : args[1];
+            let cnt = 0;
+            let used_bytes = 0;
+            for (const r of rows.values()) {
+              if (r.owner_sub !== sub || r.revoked_at) continue;
+              if (excludeSlug && r.slug === excludeSlug) continue;
+              if (r.expires_at && r.expires_at <= nowIso) continue;
+              cnt++;
+              used_bytes += Number(r.total_bytes || 0);
+            }
+            return { cnt, used_bytes };
+          }
+          if (sql.includes('WHERE slug = ?')) {
+            return rows.get(args[0]) || null;
+          }
+          return null;
+        },
+        async all() {
+          executedSql.push(sql.trim());
+          if (sql.includes('FROM _schema_migrations')) {
+            return { results: [...migrations.values()] };
+          }
+          if (sql.includes('PRAGMA table_info(shares)')) {
+            return { results: [...shareColumns].map((name) => ({ name })) };
+          }
+          if (sql.includes('WHERE owner_sub = ?')) {
+            const sub = args[0];
+            return { results: [...rows.values()].filter((r) => r.owner_sub === sub && !r.revoked_at) };
+          }
+          if (sql.includes('expires_at <= ?')) {
+            const nowIso = args[0];
+            return { results: [...rows.values()].filter((r) => !r.revoked_at && r.expires_at && r.expires_at <= nowIso) };
+          }
+          return { results: [] };
+        },
+        async run() {
+          executedSql.push(sql.trim());
+          if (sql.includes('INSERT OR IGNORE INTO _schema_migrations')) {
+            const [id, name, applied_at] = args;
+            if (!migrations.has(id)) migrations.set(id, { id, name, applied_at });
+          } else if (sql.includes('ALTER TABLE shares ADD COLUMN')) {
+            const m = sql.match(/ADD COLUMN\s+([a-zA-Z0-9_]+)/);
+            if (m) {
+              if (shareColumns.has(m[1])) throw new Error(`duplicate column name: ${m[1]}`);
+              shareColumns.add(m[1]);
+            }
+          } else if (sql.includes('INSERT INTO shares')) {
+            const [
+              slug, owner_sub, owner_token_hash, title, description, cover_asset,
+              content_hash, asset_manifest, total_bytes,
+              visibility, passcode_hash, passcode_salt,
+              expires_at, created_at, updated_at,
+            ] = args;
+            rows.set(slug, {
+              slug, owner_sub, owner_token_hash, title, description, cover_asset,
+              content_hash, asset_manifest, total_bytes, view_count: 0,
+              visibility, passcode_hash, passcode_salt,
+              expires_at, created_at, updated_at, revoked_at: '',
+            });
+          } else if (sql.includes('INSERT INTO abuse_reports')) {
+            const [slug, reason, details, reporter_ip_hash, created_at] = args;
+            abuseReports.push({ id: abuseReports.length + 1, slug, reason, details, reporter_ip_hash, created_at });
+          } else if (sql.includes('SET title = ?')) {
+            const [
+              title, description, cover_asset, content_hash, asset_manifest, total_bytes,
+              visibility, passcode_hash, passcode_salt,
+              expires_at, updated_at, slug,
+            ] = args;
+            const r = rows.get(slug);
+            Object.assign(r, {
+              title, description, cover_asset, content_hash, asset_manifest, total_bytes,
+              visibility, passcode_hash, passcode_salt,
+              expires_at, updated_at,
+            });
+          } else if (sql.includes('SET expires_at = ?, visibility = ?')) {
+            const [expires_at, visibility, passcode_hash, passcode_salt, updated_at, slug] = args;
+            Object.assign(rows.get(slug), { expires_at, visibility, passcode_hash, passcode_salt, updated_at });
+          } else if (sql.includes('SET revoked_at = ?')) {
+            const [revoked_at, updated_at, slug] = args;
+            Object.assign(rows.get(slug), { revoked_at, updated_at });
+          } else if (sql.includes('view_count = view_count + 1')) {
+            const r = rows.get(args[0]);
+            if (r) r.view_count++;
+          } else if (sql.includes('DELETE FROM rate_limits WHERE window_start < ?')) {
+            const cutoff = args[0];
+            for (const [k, v] of rateLimits.entries()) {
+              if (v.window_start < cutoff) rateLimits.delete(k);
+            }
+          }
+          return { success: true };
+        },
+      });
       return {
+        ...runWithArgs([]),
         bind(...args) {
-          return {
-            async first() {
-              if (sql.includes('INSERT INTO rate_limits')) {
-                const [bucketKey, windowStart] = args;
-                const prev = rateLimits.get(bucketKey);
-                let count = 1;
-                if (prev && prev.window_start === windowStart) {
-                  count = prev.count + 1;
-                }
-                rateLimits.set(bucketKey, { count, window_start: windowStart });
-                return { count };
-              }
-              if (sql.includes('SUM(total_bytes)')) {
-                const sub = args[0];
-                const hasExclude = sql.includes('slug != ?');
-                const excludeSlug = hasExclude ? args[1] : '';
-                const nowIso = hasExclude ? args[2] : args[1];
-                let cnt = 0;
-                let used_bytes = 0;
-                for (const r of rows.values()) {
-                  if (r.owner_sub !== sub || r.revoked_at) continue;
-                  if (excludeSlug && r.slug === excludeSlug) continue;
-                  if (r.expires_at && r.expires_at <= nowIso) continue;
-                  cnt++;
-                  used_bytes += Number(r.total_bytes || 0);
-                }
-                return { cnt, used_bytes };
-              }
-              if (sql.includes('WHERE slug = ?')) {
-                return rows.get(args[0]) || null;
-              }
-              return null;
-            },
-            async all() {
-              if (sql.includes('WHERE owner_sub = ?')) {
-                const sub = args[0];
-                return { results: [...rows.values()].filter((r) => r.owner_sub === sub && !r.revoked_at) };
-              }
-              if (sql.includes('expires_at <= ?')) {
-                const nowIso = args[0];
-                return { results: [...rows.values()].filter((r) => !r.revoked_at && r.expires_at && r.expires_at <= nowIso) };
-              }
-              return { results: [] };
-            },
-            async run() {
-              if (sql.includes('INSERT INTO shares')) {
-                const [
-                  slug, owner_sub, owner_token_hash, title, description, cover_asset,
-                  content_hash, asset_manifest, total_bytes,
-                  visibility, passcode_hash, passcode_salt,
-                  expires_at, created_at, updated_at,
-                ] = args;
-                rows.set(slug, {
-                  slug, owner_sub, owner_token_hash, title, description, cover_asset,
-                  content_hash, asset_manifest, total_bytes, view_count: 0,
-                  visibility, passcode_hash, passcode_salt,
-                  expires_at, created_at, updated_at, revoked_at: '',
-                });
-              } else if (sql.includes('INSERT INTO abuse_reports')) {
-                const [slug, reason, details, reporter_ip_hash, created_at] = args;
-                abuseReports.push({ id: abuseReports.length + 1, slug, reason, details, reporter_ip_hash, created_at });
-              } else if (sql.includes('SET title = ?')) {
-                const [
-                  title, description, cover_asset, content_hash, asset_manifest, total_bytes,
-                  visibility, passcode_hash, passcode_salt,
-                  expires_at, updated_at, slug,
-                ] = args;
-                const r = rows.get(slug);
-                Object.assign(r, {
-                  title, description, cover_asset, content_hash, asset_manifest, total_bytes,
-                  visibility, passcode_hash, passcode_salt,
-                  expires_at, updated_at,
-                });
-              } else if (sql.includes('SET expires_at = ?, visibility = ?')) {
-                const [expires_at, visibility, passcode_hash, passcode_salt, updated_at, slug] = args;
-                Object.assign(rows.get(slug), { expires_at, visibility, passcode_hash, passcode_salt, updated_at });
-              } else if (sql.includes('SET revoked_at = ?')) {
-                const [revoked_at, updated_at, slug] = args;
-                Object.assign(rows.get(slug), { revoked_at, updated_at });
-              } else if (sql.includes('view_count = view_count + 1')) {
-                const r = rows.get(args[0]);
-                if (r) r.view_count++;
-              } else if (sql.includes('DELETE FROM rate_limits WHERE window_start < ?')) {
-                const cutoff = args[0];
-                for (const [k, v] of rateLimits.entries()) {
-                  if (v.window_start < cutoff) rateLimits.delete(k);
-                }
-              }
-              return { success: true };
-            },
-          };
+          return runWithArgs(args);
         },
       };
     },
     _rows: rows,
     _rateLimits: rateLimits,
     _abuseReports: abuseReports,
+    _migrations: migrations,
+    _shareColumns: shareColumns,
+    _executedSql: executedSql,
   };
 
   return {
@@ -650,7 +676,13 @@ test('passcode cookie cross-slug isolation, unlock rate limit, self-host key, an
   // Health GET & HEAD
   const hGet = await handleRequest(new Request('https://share.alma.now/health'), env);
   assert.equal(hGet.status, 200);
-  assert.deepEqual(await hGet.json(), { ok: true, service: 'alma-share' });
+  assert.deepEqual(await hGet.json(), {
+    ok: true,
+    service: 'alma-share',
+    schemaVersion: 2,
+    authRequired: false,
+    accountAuthConfigured: false,
+  });
   const hHead = await handleRequest(new Request('https://share.alma.now/health', { method: 'HEAD' }), env);
   assert.equal(hHead.status, 200);
 
@@ -702,4 +734,100 @@ test('passcode cookie cross-slug isolation, unlock rate limit, self-host key, an
   }), env);
   assert.equal(lockedOut.status, 429);
   assert.ok(Number(lockedOut.headers.get('retry-after')) >= 1);
+});
+
+test('COMMUNITY_API RPC service binding enforces mandatory account auth and ownership', async () => {
+  const validTokens = new Map([
+    ['tok-alice', { sub: 'acct_alice', email: 'alice@example.com' }],
+    ['tok-bob', { sub: 'acct_bob', email: 'bob@example.com' }],
+  ]);
+  const calls = [];
+  const env = makeEnv({
+    REQUIRE_ACCOUNT_AUTH: '1',
+    COMMUNITY_API: {
+      async verify(token) {
+        calls.push(token);
+        return validTokens.get(token) || null;
+      },
+    },
+  });
+
+  // /health reports authRequired=true and accountAuthConfigured=true
+  const healthRes = await handleRequest(new Request('https://share.alma.now/health'), env);
+  assert.equal(healthRes.status, 200);
+  assert.deepEqual(await healthRes.json(), {
+    ok: true,
+    service: 'alma-share',
+    schemaVersion: 2,
+    authRequired: true,
+    accountAuthConfigured: true,
+  });
+
+  // Missing token -> 401
+  const unauthRes = await handleRequest(new Request('https://share.alma.now/api/v1/shares', {
+    method: 'POST',
+    body: makeBundleForm({ title: 'No Auth' }),
+  }), env);
+  assert.equal(unauthRes.status, 401);
+  assert.match((await unauthRes.json()).error, /Sign in with your Alma account/i);
+
+  // Invalid / banned token -> 401
+  const badRes = await handleRequest(new Request('https://share.alma.now/api/v1/shares', {
+    method: 'POST',
+    headers: { authorization: 'Bearer tok-banned' },
+    body: makeBundleForm({ title: 'Bad Auth' }),
+  }), env);
+  assert.equal(badRes.status, 401);
+  assert.match((await badRes.json()).error, /Valid Alma account token required/i);
+
+  // Valid token -> 201 and bound to acct_alice
+  const okRes = await handleRequest(new Request('https://share.alma.now/api/v1/shares', {
+    method: 'POST',
+    headers: { authorization: 'Bearer tok-alice' },
+    body: makeBundleForm({ title: 'Alice RPC Card' }, '<p>via rpc</p>'),
+  }), env);
+  assert.equal(okRes.status, 201);
+  const created = await okRes.json();
+
+  // List shares returns Alice's card; Bob sees empty list
+  const aliceList = await (await handleRequest(new Request('https://share.alma.now/api/v1/shares', {
+    headers: { authorization: 'Bearer tok-alice' },
+  }), env)).json();
+  assert.equal(aliceList.shares.length, 1);
+  assert.equal(aliceList.shares[0].slug, created.slug);
+
+  const bobList = await (await handleRequest(new Request('https://share.alma.now/api/v1/shares', {
+    headers: { authorization: 'Bearer tok-bob' },
+  }), env)).json();
+  assert.equal(bobList.shares.length, 0);
+
+  // Bob cannot delete Alice's share; Alice can delete using only her account token
+  const bobDel = await handleRequest(new Request(`https://share.alma.now/api/v1/shares/${created.slug}`, {
+    method: 'DELETE',
+    headers: { authorization: 'Bearer tok-bob' },
+  }), env);
+  assert.equal(bobDel.status, 403);
+
+  const aliceDel = await handleRequest(new Request(`https://share.alma.now/api/v1/shares/${created.slug}`, {
+    method: 'DELETE',
+    headers: { authorization: 'Bearer tok-alice' },
+  }), env);
+  assert.equal(aliceDel.status, 200);
+  assert.ok(calls.includes('tok-alice'));
+  assert.ok(calls.includes('tok-bob'));
+  assert.ok(calls.includes('tok-banned'));
+});
+
+test('in-worker ensureSchema is idempotent and caches per DB instance', async () => {
+  const env = makeEnv();
+  await ensureSchema(env.SHARES_DB);
+  assert.equal(env.SHARES_DB._migrations.has(1), true);
+  assert.equal(env.SHARES_DB._migrations.has(2), true);
+  assert.equal(env.SHARES_DB._shareColumns.has('visibility'), true);
+  assert.equal(env.SHARES_DB._shareColumns.has('passcode_hash'), true);
+  assert.equal(env.SHARES_DB._shareColumns.has('passcode_salt'), true);
+
+  const sqlCountAfterFirst = env.SHARES_DB._executedSql.length;
+  await ensureSchema(env.SHARES_DB);
+  assert.equal(env.SHARES_DB._executedSql.length, sqlCountAfterFirst, 'second ensureSchema call should be cached');
 });

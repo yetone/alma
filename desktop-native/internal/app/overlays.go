@@ -234,7 +234,7 @@ func (a *App) sidebarModeSwitch(c *ui.Context, p *theme.Palette) {
 			for _, m := range []struct {
 				value, label string
 				icon         *ui.SVG
-			}{{"simple", "Simple", luList}, {"project", "Project", luFolderKanban}, {"gtd", "GTD", luLayoutGrid}} {
+			}{{"simple", "Simple", luList}, {"project", "Project", luFolderKanban}, {"gtd", "GTD", luLayoutGrid}, {"smart", "Smart", ux23ISparkles}} {
 				on := a.sidebarMode == m.value || a.sidebarMode == "" && m.value == "simple"
 				b := ui.ButtonBase(c).Grow(1).Height(22).Radius(radiusSm).Gap(4).Justify(ui.Center).AlignItems(ui.Center).Label(m.label)
 				fg := p.MutedForeground

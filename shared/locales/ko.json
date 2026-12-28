@@ -1948,7 +1948,9 @@
             "addLabel": "라벨 추가",
             "noLabels": "아직 만든 라벨이 없어요",
             "deleteLabelTitle": "라벨 삭제",
-            "deleteLabelDesc": "이 라벨을 삭제할까요? 이 라벨을 쓰는 채팅에서 라벨이 사라져요."
+            "deleteLabelDesc": "이 라벨을 삭제할까요? 이 라벨을 쓰는 채팅에서 라벨이 사라져요.",
+            "sidebarSmart": "스마트",
+            "sidebarSmartDesc": "툴 모델로 작업 주제별 자동 분류"
         },
         "network": {
             "title": "네트워크",
@@ -2729,7 +2731,7 @@
             "model": "모델",
             "auto": "자동",
             "modelAuto": "자동으로 두면 채팅의 모델을 사용하고, 없으면 기본 모델을 사용해요",
-            "reasoningEffort": "Reasoning Effort",
+            "reasoningEffort": "추론 강도",
             "reasoningEffortAuto": "자동으로 두면 채팅의 thinking 깊이를 사용하고, 없으면 기본값을 사용해요",
             "mcp": "MCP 서버",
             "moved": "이동했어요"
@@ -4205,6 +4207,24 @@
             "archiveGroup": "그룹 아카이브",
             "ungroupAll": "모두 그룹 해제",
             "menu": "그룹 옵션"
+        },
+        "smart": {
+            "title": "스마트 분류",
+            "reclassify": "다시 분류",
+            "reclassifyTip": "툴 모델로 모든 세션을 다시 분류합니다",
+            "classifying": "분류 중…",
+            "uncategorized": "미분류",
+            "noToolModel": "스마트 분류를 사용하려면 설정에서 툴 모델을 설정해 주세요.",
+            "openSettings": "설정 열기",
+            "failed": "스마트 분류에 실패했어요.",
+            "categoryMenu": "카테고리 옵션",
+            "renameCategory": "카테고리 이름 변경…",
+            "renameCategoryTitle": "카테고리 이름 변경",
+            "namePlaceholder": "카테고리 이름",
+            "emptyName": "카테고리 이름을 입력해 주세요",
+            "deleteCategory": "카테고리 삭제",
+            "moveToCategory": "스마트 분류",
+            "moveToUncategorized": "미분류로 이동"
         }
     },
     "windowControls": {
@@ -6494,7 +6514,9 @@
             "later": "나중에",
             "queuePill": "입력 필요 {{blocked}}개, 완료 {{done}}개",
             "mutedMark": "알림 꺼짐",
-            "asleep": "잠자는 중"
+            "asleep": "잠자는 중",
+            "grouping": "그룹화",
+            "groupBySmart": "스마트 분류"
         },
         "scrub": {
             "label": "시간과 프로젝트로 이동",
@@ -7217,6 +7239,12 @@
             "missing": "{{name}} 파일이 {{computer}}에 더 이상 없어요",
             "tooBig": "{{name}} 크기가 1 MB를 넘어 여기에 표시할 수 없어요",
             "failed": "{{computer}}에서 {{name}} 파일을 가져오지 못했어요"
+        },
+        "smart": {
+            "classifyFailed": "세션을 분류할 수 없어요: {{error}}",
+            "assignFailed": "대화를 카테고리로 이동할 수 없어요: {{error}}",
+            "renameFailed": "카테고리 이름을 변경할 수 없어요: {{error}}",
+            "removeFailed": "카테고리를 삭제할 수 없어요: {{error}}"
         }
     },
     "themePicker": {

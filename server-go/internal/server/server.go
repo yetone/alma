@@ -145,6 +145,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/skills"
 	"github.com/yetone/alma/server-go/internal/skillspath"
 	"github.com/yetone/alma/server-go/internal/smallws"
+	"github.com/yetone/alma/server-go/internal/smartclassify"
 	"github.com/yetone/alma/server-go/internal/soulgrow"
 	"github.com/yetone/alma/server-go/internal/startup"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -230,6 +231,7 @@ type Server struct {
 	Plugins   *plugins.Service // B94
 	Health    *health.Service
 	soulGrow  *soulgrow.Service
+	smartAlma *smartclassify.Service
 	SettingsW *wshub.Channel
 	SmallWS   *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
 	Threads   *threads.Service
@@ -1484,6 +1486,8 @@ func New(cfg Config) *Server {
 	(&promptapps.Service{DB: s.DB}).Register(r)
 	s.toolGroupSummaries = s.newToolGroupSummaryService()
 	s.toolGroupSummaries.Register(r)
+	s.smartAlma = s.newAlmaSmartClassify()
+	s.smartAlma.Register(r, smartclassify.Group, "/api/smart-categories")
 	toolmodel.Register(r, s.DB)
 	analysisGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
 	analysisRelay := func() (bool, bool) {

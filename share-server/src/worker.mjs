@@ -12,10 +12,11 @@
 // - Passcode-protected shares (visibility === 'passcode') gate /s/:slug,
 //   /raw/:slug, and /a/:slug/* behind an HMAC-signed HttpOnly cookie
 //   (`alma_pass_<slug>`) and store only salted PBKDF2-HMAC-SHA256 hashes in D1.
-// - Ownership is enforced via verified Alma Account HS256 JWT (when
-//   RELAY_TOKEN_SECRET is configured) and/or per-share 256-bit ownerToken
-//   stored as SHA-256 in D1.
+// - Ownership is enforced via verified Alma Account HS256 JWT (via
+//   RELAY_TOKEN_SECRET or same-account COMMUNITY_API RPC Service Binding)
+//   and/or per-share 256-bit ownerToken stored as SHA-256 in D1.
 
+const SCHEMA_VERSION = 2;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
 const MAX_BUNDLE_BYTES = 15 * 1024 * 1024;
 const MAX_ASSETS = 32;
@@ -308,6 +309,129 @@ export async function verifyRelayToken(token, secret) {
   }
 }
 
+const schemaInitByDb = new WeakMap();
+
+async function runSchemaMigrations(db) {
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS _schema_migrations (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    )
+  `).run();
+
+  const existingRes = await db.prepare('SELECT id FROM _schema_migrations').all();
+  const applied = new Set((existingRes?.results || []).map((r) => Number(r.id)));
+  const nowIso = new Date().toISOString();
+
+  if (!applied.has(1)) {
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS shares (
+        slug TEXT PRIMARY KEY,
+        owner_sub TEXT NOT NULL DEFAULT '',
+        owner_token_hash TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        description TEXT NOT NULL DEFAULT '',
+        cover_asset TEXT NOT NULL DEFAULT '',
+        content_hash TEXT NOT NULL DEFAULT '',
+        asset_manifest TEXT NOT NULL DEFAULT '[]',
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        view_count INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        revoked_at TEXT NOT NULL DEFAULT ''
+      )
+    `).run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_shares_owner ON shares(owner_sub)').run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_shares_expires ON shares(expires_at)').run();
+    await db.prepare('INSERT OR IGNORE INTO _schema_migrations (id, name, applied_at) VALUES (?, ?, ?)')
+      .bind(1, '0001_init', nowIso)
+      .run();
+  }
+
+  if (!applied.has(2)) {
+    const infoRes = await db.prepare('PRAGMA table_info(shares)').all();
+    const cols = new Set((infoRes?.results || []).map((c) => String(c.name || '')));
+    const alterCols = [
+      ['visibility', "ALTER TABLE shares ADD COLUMN visibility TEXT NOT NULL DEFAULT 'unlisted'"],
+      ['passcode_hash', "ALTER TABLE shares ADD COLUMN passcode_hash TEXT NOT NULL DEFAULT ''"],
+      ['passcode_salt', "ALTER TABLE shares ADD COLUMN passcode_salt TEXT NOT NULL DEFAULT ''"],
+    ];
+    for (const [colName, ddl] of alterCols) {
+      if (!cols.has(colName)) {
+        try {
+          await db.prepare(ddl).run();
+        } catch (err) {
+          const msg = String(err?.message || err || '').toLowerCase();
+          if (!msg.includes('duplicate column')) throw err;
+        }
+      }
+    }
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        bucket_key TEXT PRIMARY KEY,
+        count INTEGER NOT NULL DEFAULT 0,
+        window_start INTEGER NOT NULL
+      )
+    `).run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)').run();
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS abuse_reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        details TEXT NOT NULL DEFAULT '',
+        reporter_ip_hash TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )
+    `).run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_abuse_reports_slug ON abuse_reports(slug)').run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_abuse_reports_created ON abuse_reports(created_at)').run();
+    await db.prepare('INSERT OR IGNORE INTO _schema_migrations (id, name, applied_at) VALUES (?, ?, ?)')
+      .bind(2, '0002_hardening', nowIso)
+      .run();
+  }
+}
+
+export async function ensureSchema(db) {
+  if (!db) return;
+  let pending = schemaInitByDb.get(db);
+  if (!pending) {
+    pending = runSchemaMigrations(db).catch((err) => {
+      schemaInitByDb.delete(db);
+      throw err;
+    });
+    schemaInitByDb.set(db, pending);
+  }
+  await pending;
+}
+
+function hasAccountVerifier(env) {
+  return Boolean(
+    env.RELAY_TOKEN_SECRET ||
+    (env.COMMUNITY_API && typeof env.COMMUNITY_API.verify === 'function')
+  );
+}
+
+export async function verifyAccountToken(token, env) {
+  if (!token) return null;
+  if (env.RELAY_TOKEN_SECRET) {
+    return verifyRelayToken(token, env.RELAY_TOKEN_SECRET);
+  }
+  if (env.COMMUNITY_API && typeof env.COMMUNITY_API.verify === 'function') {
+    try {
+      const claims = await env.COMMUNITY_API.verify(token);
+      if (claims && typeof claims.sub === 'string' && claims.sub) {
+        return claims;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function bearerOf(req) {
   return String(req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
 }
@@ -320,14 +444,15 @@ async function authorizePublish(req, env) {
     }
     return { ok: true, ownerSub: 'self-host' };
   }
-  if (env.RELAY_TOKEN_SECRET && bearer) {
-    const claims = await verifyRelayToken(bearer, env.RELAY_TOKEN_SECRET);
+  const verifierReady = hasAccountVerifier(env);
+  if (verifierReady && bearer) {
+    const claims = await verifyAccountToken(bearer, env);
     if (claims) return { ok: true, ownerSub: String(claims.sub) };
     if (env.REQUIRE_ACCOUNT_AUTH === '1') {
       return { ok: false, status: 401, error: 'Valid Alma account token required' };
     }
   } else if (env.REQUIRE_ACCOUNT_AUTH === '1') {
-    if (!env.RELAY_TOKEN_SECRET) {
+    if (!verifierReady) {
       return { ok: false, status: 503, error: 'Account authentication is required but not configured' };
     }
     return { ok: false, status: 401, error: 'Sign in with your Alma account to share web pages' };
@@ -343,8 +468,8 @@ async function authorizeOwner(req, env, row) {
   }
   const bearer = bearerOf(req);
   if (env.SELF_HOST_API_KEY && safeEqual(bearer, env.SELF_HOST_API_KEY)) return true;
-  if (env.RELAY_TOKEN_SECRET && bearer && row.owner_sub) {
-    const claims = await verifyRelayToken(bearer, env.RELAY_TOKEN_SECRET);
+  if (hasAccountVerifier(env) && bearer && row.owner_sub) {
+    const claims = await verifyAccountToken(bearer, env);
     if (claims && String(claims.sub) === row.owner_sub) return true;
   }
   return false;
@@ -1166,18 +1291,33 @@ export async function handleRequest(req, env, ctx) {
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const origin = publicOrigin(req, env);
 
-  if ((req.method === 'GET' || req.method === 'HEAD') && path === '/health') {
-    return new Response(req.method === 'HEAD' ? null : JSON.stringify({ ok: true, service: 'alma-share' }), {
-      status: 200,
-      headers: {
-        'content-type': 'application/json; charset=utf-8',
-        'cache-control': 'no-store',
-      },
-    });
-  }
-
   if (req.method === 'GET' && path === '/') {
     return Response.redirect('https://alma.now', 302);
+  }
+
+  await ensureSchema(env.SHARES_DB);
+
+  if ((req.method === 'GET' || req.method === 'HEAD') && path === '/health') {
+    const authRequired = env.REQUIRE_ACCOUNT_AUTH === '1';
+    const accountAuthConfigured = hasAccountVerifier(env);
+    return new Response(
+      req.method === 'HEAD'
+        ? null
+        : JSON.stringify({
+            ok: true,
+            service: 'alma-share',
+            schemaVersion: SCHEMA_VERSION,
+            authRequired,
+            accountAuthConfigured,
+          }),
+      {
+        status: 200,
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+        },
+      }
+    );
   }
 
   // POST /api/v1/report — viewer abuse report (rate-limited per IP)
@@ -1630,6 +1770,7 @@ export async function handleRequest(req, env, ctx) {
 }
 
 export async function sweepExpired(env) {
+  await ensureSchema(env.SHARES_DB);
   const nowIso = new Date().toISOString();
   const res = await env.SHARES_DB.prepare(
     "SELECT slug, asset_manifest FROM shares WHERE revoked_at = '' AND expires_at != '' AND expires_at <= ? LIMIT 100"

@@ -359,6 +359,9 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			}
 			if !a.persThread(t.ID) && !sbIsCron(t) {
 				sub("group", luLayers, i18n.T("sidebar.groups.group", "Group")) // sb_groups.go
+				if a.sidebarMode == "smart" || len(a.sb.smart.state.Categories) > 0 {
+					sub("smartcat", ux23ISparkles, i18n.T("sidebar.smart.moveToCategory", "Smart category"))
+				}
 			}
 			if a.ux47Offer(t) {
 				if item("discard-draft", luX, p.Foreground, i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), p.Foreground) { // ux47_discard_draft.go
@@ -421,7 +424,7 @@ func (a *App) sbMenuDelete(id string) {
 func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y float32) ui.Element {
 	s := &a.sb
 	w := float32(104)
-	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "group" || s.subOpen == "bgroup" || s.subOpen == "ppast"
+	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "group" || s.subOpen == "bgroup" || s.subOpen == "smartcat" || s.subOpen == "ppast"
 	if fixed {
 		w = 208
 	}
@@ -488,6 +491,8 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 				ids = a.sbSelectedIDs()
 			}
 			a.sbGroupSubMenuItems(c, p, ids, fs, close)
+		case "smartcat": // sidebar_smart.go
+			a.sbSmartSubMenuItems(c, p, t.ID, fs, close)
 		case "status":
 			cur := sbThreadMeta(t).GtdStatus
 			for _, st := range sbGtdStatuses {
@@ -690,6 +695,7 @@ func (a *App) sbSummarize(ids []string) {
 func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 	a.sbGroupMenuView(c, p)
 	a.sbGroupDialog(c, p)
+	a.sbSmartOverlays(c, p)
 	a.botsSidebarDeleteDialog(c, p)
 	s := &a.sb
 	if s.delID != "" {

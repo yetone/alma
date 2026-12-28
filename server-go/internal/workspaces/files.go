@@ -630,7 +630,7 @@ var mimeTypes = map[string]string{
 var rangeRe = lazyre.New(`^bytes=(\d{1,15})-(\d{0,15})$`)
 
 func (s *Service) fileBinary(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return errDefer
 	}
 	db := s.db()
@@ -753,8 +753,10 @@ func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size 
 		h.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 		h.Set("Content-Type", ct)
 		w.WriteHeader(http.StatusPartialContent)
-		if _, err := f.Seek(start, io.SeekStart); err == nil {
-			io.CopyN(w, f, end-start+1) //nolint:errcheck
+		if r.Method != http.MethodHead {
+			if _, err := f.Seek(start, io.SeekStart); err == nil {
+				io.CopyN(w, f, end-start+1) //nolint:errcheck
+			}
 		}
 		return nil
 	}
@@ -766,7 +768,9 @@ func serveContent(w http.ResponseWriter, r *http.Request, f io.ReadSeeker, size 
 		h.Set("Content-Disposition", attachmentDisposition(filePath))
 	}
 	w.WriteHeader(http.StatusOK)
-	io.CopyN(w, f, size) //nolint:errcheck
+	if r.Method != http.MethodHead {
+		io.CopyN(w, f, size) //nolint:errcheck
+	}
 	return nil
 }
 

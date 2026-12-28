@@ -54,6 +54,7 @@ class ChatLinesTest {
             is ChatLine.Day -> "[${it.date.dayOfMonth}]"
             is ChatLine.Pinned -> "[pinned]"
             is ChatLine.Group -> "[${it.id}]"
+            is ChatLine.SmartBanner -> "!${it.kind}"
             is ChatLine.More -> if (it.revealed) "less" else "+${it.hidden}"
             is ChatLine.FilterEmpty -> "none"
             is ChatLine.Skeleton -> "..."

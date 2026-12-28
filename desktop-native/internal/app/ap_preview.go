@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -69,22 +70,36 @@ func apPrevStale(pv *apPrev, s *artState) bool {
 
 // apFilePreview is FilePreview's switch over the binary types.
 func (a *App) apFilePreview(c *ui.Context, p *theme.Palette, s *artState) {
+	v := &s.files.view
+	cl := s.cl(a) // a remote herdr pane's workspace is on its computer
+	if c1ArtIsAbs(v.path) {
+		cl = s.extCl(a)
+	}
+	src := ""
+	if cl != nil && (s.wsID != "" || c1ArtIsAbs(v.path)) {
+		src = c1ArtBinaryURL(cl, s.wsID, v.path)
+	}
+	a.apBinaryPreview(c, p, cl, s.wsID, s.wsID+"\x00"+v.path, v.path, v.kind, v.seq, src)
+}
+
+// apBinaryPreview renders a PDF, video, audio, DOCX, Excel, ZIP or PPTX file
+// fed from src via cl, shared by the workspace Files tab and the hc-machine
+// Files dock (hd_machine_files.go).
+func (a *App) apBinaryPreview(c *ui.Context, p *theme.Palette, cl *api.Client, ws, key, filePath, kind string, viewSeq int, src string) {
 	ps := a.apS()
 	ps.pvDrawn = true
-	v := &s.files.view
 	pv := ps.pv
-	if apPrevStale(pv, s) {
-		key := s.wsID + "\x00" + v.path
+	if pv == nil || pv.ws != ws || pv.path != filePath || pv.view != viewSeq {
 		if pv != nil && pv.web != nil {
 			pv.web.destroy()
 			delete(ps.webs, "file|"+pv.key)
 		}
-		pv = &apPrev{key: key, ws: s.wsID, path: v.path, kind: v.kind, view: v.seq, loading: true, scale: 1, page: 1}
+		pv = &apPrev{key: key, ws: ws, path: filePath, kind: kind, view: viewSeq, loading: true, scale: 1, page: 1}
 		ps.pv = pv
-		a.apPrevLoad(ps, s, pv, p.Dark, apCSSHex(p.Background))
+		a.apPrevLoadURL(ps, cl, ws, pv, src, p.Dark, apCSSHex(p.Background))
 	}
-	ui.Column(c.Key("ap-fp:" + v.kind)).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		switch v.kind {
+	ui.Column(c.Key("ap-fp:" + kind)).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		switch kind {
 		case artKindPDF:
 			a.apPdfView(c, p, pv)
 		case artKindVideo:
@@ -130,7 +145,14 @@ func (a *App) apPrevLoad(ps *apState, s *artState, pv *apPrev, dark bool, bg str
 		pv.loading = false
 		return
 	}
-	src := c1ArtBinaryURL(cl, s.wsID, pv.path)
+	a.apPrevLoadURL(ps, cl, s.wsID, pv, c1ArtBinaryURL(cl, s.wsID, pv.path), dark, bg)
+}
+
+func (a *App) apPrevLoadURL(ps *apState, cl *api.Client, ws string, pv *apPrev, src string, dark bool, bg string) {
+	if cl == nil || src == "" {
+		pv.loading = false
+		return
+	}
 	switch pv.kind {
 	case artKindPDF, artKindVideo, artKindAudio, artKindDocx:
 		srv := a.apServe()
@@ -170,7 +192,7 @@ func (a *App) apPrevLoad(ps *apState, s *artState, pv *apPrev, dark bool, bg str
 			ctx, cancel := context.WithTimeout(artCtx(a), 60*time.Second)
 			defer cancel()
 			if pv.kind == artKindPptx {
-				a.apPptLoad(ctx, cl, s.wsID, pv, seq)
+				a.apPptLoad(ctx, cl, ws, pv, seq)
 				return
 			}
 			b, err := cl.ArtFetchBytes(ctx, src, 256<<20)

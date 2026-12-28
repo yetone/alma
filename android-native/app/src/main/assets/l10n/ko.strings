@@ -2597,3 +2597,17 @@
 "Export" = "내보내기";
 "Markdown with thinking and tools" = "Markdown(Thinking 및 툴 포함)";
 "Couldn't export the chat" = "대화를 내보내지 못했어요";
+"Smart" = "스마트";
+"Smart Categories" = "스마트 분류";
+"Smart Category" = "스마트 분류";
+"Reclassify" = "다시 분류";
+"Classifying…" = "분류 중…";
+"Uncategorized" = "미분류";
+"Configure a Tool Model in Settings to enable smart classification." = "스마트 분류를 사용하려면 설정에서 툴 모델을 설정해 주세요.";
+"Smart classification failed." = "스마트 분류에 실패했어요.";
+"Rename Category" = "카테고리 이름 변경";
+"Rename Category…" = "카테고리 이름 변경…";
+"Category name" = "카테고리 이름";
+"Delete Category" = "카테고리 삭제";
+"Move to Uncategorized" = "미분류로 이동";
+"Grouping" = "그룹화";
