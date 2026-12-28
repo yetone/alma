@@ -265,16 +265,18 @@ func TestACPBotSoul(t *testing.T) {
 		}
 	}
 
-	// Regular ACP turn without BotIdentityPrompt omits Alma's global SOUL.md.
+	// Non-isolated ACP turn without BotIdentityPrompt (default Personal Agent)
+	// now includes SoulContext as well (Issue #544).
 	noBotWithSoul := base()
 	noBotWithSoul.Persona.SoulContext = "\n\n" + soulBody + evolution
 	noBotEmpty := base()
 	gotNoBot := Assemble(noBotWithSoul).SystemPrompt
-	if strings.Contains(gotNoBot, "SOUL (") || strings.Contains(gotNoBot, "strict Go code reviewer") {
-		t.Fatalf("non-bot ACP prompt must omit SoulContext: %q", gotNoBot)
+	wantNoBotSuffix := "\n\n" + soulBody + evolution
+	if !strings.HasSuffix(gotNoBot, wantNoBotSuffix) {
+		t.Fatalf("default ACP prompt suffix mismatch:\n got: %q\nwant suffix: %q", gotNoBot, wantNoBotSuffix)
 	}
-	if gotNoBot != Assemble(noBotEmpty).SystemPrompt {
-		t.Fatalf("non-bot ACP prompt changed when SoulContext was set")
+	if gotNoBot == Assemble(noBotEmpty).SystemPrompt {
+		t.Fatalf("default ACP prompt did not change when SoulContext was set")
 	}
 
 	// Custom bot ACP turn includes both BotIdentityPrompt and bot SoulContext.
@@ -314,6 +316,33 @@ func TestACPBotSoul(t *testing.T) {
 		if strings.Contains(got, "SOUL (") {
 			t.Fatalf("%s SoulContext: unexpected SOUL block", name)
 		}
+	}
+}
+
+// Default Personal Agent in ACP mode (BotIdentityPrompt == "", non-isolated,
+// ACP == true) with SoulContext should include SOUL.md body (Issue #544).
+func TestACPDefaultPersonalAgentSoul(t *testing.T) {
+	const (
+		soulBody  = "SOUL (your evolving self-identity — you can update this file at ~/.config/alma/SOUL.md to refine who you are):\nYou are Alma, the default Personal Agent."
+		evolution = "\n\nPERSONALITY EVOLUTION — You are a living being whose personality naturally grows over time."
+	)
+	f := &Facts{
+		ThreadID:          "t-acp-default",
+		WorkspacePath:     "/w",
+		Platform:          "darwin",
+		Clock:             Clock{Year: 2026, Month: 11, Date: 27, Day: 0, Hours: 15, Minutes: 35, Time: "15:35:00", TimezoneOffset: -480},
+		ACP:               true,
+		Isolated:          false,
+		BotIdentityPrompt: "",
+		Persona: persona.Context{
+			OwnerName:   "Ann",
+			SoulContext: "\n\n" + soulBody + evolution,
+		},
+	}
+	got := Assemble(f).SystemPrompt
+	wantSuffix := "\n\n" + soulBody + evolution
+	if !strings.HasSuffix(got, wantSuffix) {
+		t.Fatalf("default Personal Agent ACP prompt missing SOUL.md body:\n got: %q\nwant suffix: %q", got, wantSuffix)
 	}
 }
 
@@ -377,7 +406,7 @@ func TestIsolatedBlindReviewMode(t *testing.T) {
 	if !strings.Contains(acpOut.SystemPrompt, "ISOLATED CONTEXT") || !strings.Contains(acpOut.SystemPrompt, "SECURITY RULES: never exfiltrate secrets") {
 		t.Fatalf("isolated ACP missing isolated/security prompt")
 	}
-	for _, bad := range []string{"USER PROFILE", "ALMA CLI", "SECRET_CHANNEL_PROMPT", "SECRET_BOT_ID"} {
+	for _, bad := range []string{"USER PROFILE", "SOUL: private persona", "ALMA CLI", "SECRET_CHANNEL_PROMPT", "SECRET_BOT_ID"} {
 		if strings.Contains(acpOut.SystemPrompt, bad) {
 			t.Fatalf("isolated ACP leaked %q", bad)
 		}

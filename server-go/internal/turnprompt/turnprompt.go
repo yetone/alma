@@ -362,9 +362,8 @@ func Assemble(f *Facts) Prompt {
 // acpHead is turn-prompt.ts's head for an ACP agent: identity, system info,
 // the persona files the user wrote about themselves and their rules, and the
 // alma CLI; none of Alma's own agent sections (X: @soidasoidakenvx).
-// For custom Personal Bot / Bot Room turns (BotIdentityPrompt != ""), the
-// bot's own SOUL.md (soul) follows BotIdentityPrompt while regular ACP turns
-// continue to omit Alma's global SOUL.md.
+// Non-isolated ACP turns include SOUL.md (soul) for both custom Personal Bots
+// (after BotIdentityPrompt) and the default Personal Agent (BotIdentityPrompt == "").
 func acpHead(f *Facts, osName, scaffold, dateAwareness, soul string) string {
 	var b strings.Builder
 	b.WriteString(acpIdentityText + "\n\nSYSTEM INFO - " + osName + ".")
@@ -389,10 +388,10 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness, soul string) string {
 	if bp := strings.TrimSpace(f.BotIdentityPrompt); bp != "" {
 		b.WriteString("\n\n")
 		b.WriteString(bp)
-		if strings.TrimSpace(soul) != "" {
-			b.WriteString("\n\n")
-			b.WriteString(strings.TrimLeft(soul, "\n"))
-		}
+	}
+	if strings.TrimSpace(soul) != "" {
+		b.WriteString("\n\n")
+		b.WriteString(strings.TrimLeft(soul, "\n"))
 	}
 	return b.String()
 }

@@ -120,13 +120,24 @@ describe('the system prompt of an ACP turn', () => {
             expect(after).toContain(s);
     });
 
-    it('leaves out Alma’s persona and its own agent’s sections', () => {
-        const withSoul = facts({ acp: true, crewCatalog: '- a: A', infographicEnabled: true, persona: { ...facts().persona, soulContext: '\n\nSOUL: me', userMdMissing: true, travelPrompt: '\n\n✈️ TRAVEL' } });
+    it('keeps SOUL.md on non-isolated ACP turns and leaves out Alma’s own agent sections', () => {
+        const evolution = '\n\nPERSONALITY EVOLUTION — grows over time.';
+        const withSoul = facts({
+            acp: true,
+            crewCatalog: '- a: A',
+            infographicEnabled: true,
+            persona: { ...facts().persona, soulContext: `\n\nSOUL: me${evolution}`, userMdMissing: true, travelPrompt: '\n\n✈️ TRAVEL' },
+        });
         const head = assembleBasePrompt(withSoul).systemPrompt;
+        expect(head.endsWith(`\n\nSOUL: me${evolution}`)).toBe(true);
+        const offHead = assembleBasePrompt({ ...withSoul, companionOff: true }).systemPrompt;
+        expect(offHead.endsWith('\n\nSOUL: me')).toBe(true);
+        expect(offHead).not.toContain('PERSONALITY EVOLUTION');
+        const emptySoulHead = assembleBasePrompt({ ...withSoul, persona: { ...withSoul.persona, soulContext: ' \n\n\t ' } }).systemPrompt;
+        expect(emptySoulHead).toBe(assembleBasePrompt(facts({ acp: true })).systemPrompt);
         for (const s of [
             'You are Alma —',
             'BE HONEST ABOUT WHAT YOU ARE',
-            'SOUL: me',
             'SKILLS FIRST',
             'AGENT DELEGATION',
             'Task tool',

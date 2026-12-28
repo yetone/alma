@@ -77,9 +77,10 @@ export interface BasePromptFacts {
     /**
      * The turn's model is an ACP agent (agy, Claude Code, Codex …): it brings
      * its own tools, rules and persona, so the head is ACP_IDENTITY_PROMPT,
-     * the system info, SECURITY.md, USER.md and a pointer to the `alma` CLI,
-     * and the dynamic context leaves out the companion's emotion, fatigue and
-     * selfie sections (X: @soidasoidakenvx).
+     * the system info, SECURITY.md, USER.md, a pointer to the `alma` CLI,
+     * and SOUL.md (unless isolated; PERSONALITY EVOLUTION is stripped when
+     * companionOff is true), and the dynamic context leaves out the
+     * companion's emotion, fatigue and selfie sections (X: @soidasoidakenvx).
      */
     acp?: boolean;
     /**
@@ -620,11 +621,12 @@ Rules:
 
 WEB LINKS — When you cite a web page, weave it into the sentence as a markdown link with a short descriptive label (2–6 words, in the user's language) that says what the page is: \`[model card](https://huggingface.co/…)\`, \`[leaderboard source](https://…)\`. The chat draws the site's favicon in front of the label, so do not repeat the site name in it. Never paste bare URLs into prose — only show a raw URL when the user asks for it or needs to copy it.`;
 
+    const soul = f.companionOff === true ? withoutEvolution(soulContext) : soulContext;
     let systemPrompt =
         (useMinimalSystemPrompt ? minimalAlmaSystemPrompt : almaSystemPrompt) +
         (headless ? HEADLESS_RUN_PROMPT : '') +
         securityContext +
-        (f.companionOff === true ? withoutEvolution(soulContext) : soulContext) +
+        soul +
         userContext +
         (headless ? '' : globalConfigPrompt) +
         skillsFirstPrompt +
@@ -699,11 +701,13 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     const dynamicContext = `${dateReminder}${mood.state}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
 
     // An ACP agent: identity, system info, the persona files the user wrote
-    // about themselves and their rules, and the alma CLI. Alma's own agent
-    // sections (skills-first, Task/ToolSearch, deep links, notifications,
-    // crew, onboarding, infographic, strudel, recall, read-only) are for its
-    // built-in agent; agy took them as ~50 KB on every session (X: @soidasoidakenvx).
+    // about themselves and their rules (SECURITY.md, USER.md, SOUL.md), and
+    // the alma CLI. Alma's own agent sections (skills-first, Task/ToolSearch,
+    // deep links, notifications, crew, onboarding, infographic, strudel,
+    // recall, read-only) are for its built-in agent; agy took them as ~50 KB
+    // on every session (X: @soidasoidakenvx).
     if (acp) {
+        const soulBlock = soul.trim() ? `\n\n${soul.replace(/^\n+/, '')}` : '';
         const acpPrompt =
             ACP_IDENTITY_PROMPT +
             `\n\nSYSTEM INFO - ${osName}.` +
@@ -714,7 +718,8 @@ Keep it casual and warm — you're getting to know your new owner, not running a
             userContext +
             ACP_ALMA_CLI_PROMPT +
             (f.poweredByAlma === true ? POWERED_BY_ALMA_PROMPT : '') +
-            formatChannelBindingPrompt(f.channelBindingPrompt);
+            formatChannelBindingPrompt(f.channelBindingPrompt) +
+            soulBlock;
         return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext };
     }
 
