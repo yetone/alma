@@ -2,8 +2,10 @@ package app
 
 // Inline code holding an address, as async-code-block.tsx's AsyncCode
 // shows it ahead of a file reference: a local preview server's address is
-// a PreviewLinkChip (preview-link.tsx), which opens the dock's Preview
-// and starts the workspace's preview server; any other http(s) address
+// a PreviewLinkChip (preview-link.tsx), which follows chat.openLinksInApp
+// and Cmd/Ctrl+click like mxOpenHTTP (defaulting to the system browser on
+// a local workspace and to the dock's Preview on a remote one), with a
+// right-click menu offering both plus Copy Link; any other http(s) address
 // is an InlineCodeLink, the code in text-primary underlined on hover,
 // opening as any link does (mxOpenHTTP).
 
@@ -207,11 +209,65 @@ func (a *App) tsPreviewElement(dest, u string, l ui.Element) {
 		s.hov[dest], s.owner[dest] = f, l
 	}
 	s.rects[dest] = l.Bounds()
+	l.LinkTarget(dest) // its right-click menu (br_linkmenu.go)
 	l.Cursor(ui.CursorPointer)
-	l.Tooltip(i18n.T("chat.previewLink.open", "Open preview"))
-	if l.Clicked() {
-		a.tsOpenPreview()
+	if a.tsPreviewOpensExternal(0) {
+		l.Tooltip(i18n.T("chat.linkMenu.openExternal", "Open in System Browser"))
+	} else {
+		l.Tooltip(i18n.T("chat.previewLink.open", "Open preview"))
 	}
+	if l.Clicked() {
+		a.tsOpenPreviewLink(u, l.ClickModifiers())
+	}
+}
+
+// tsPreviewOpensExternal reports whether clicking a local preview chip
+// opens its address in the system browser rather than the dock's Preview
+// tab. It follows chat.openLinksInApp and Cmd/Ctrl+click like mxOpenHTTP,
+// while keeping remote workspaces in the dock's preview unless Cmd/Ctrl
+// forces the system browser.
+func (a *App) tsPreviewOpensExternal(mods ui.Modifiers) bool {
+	if mods&(ui.Super|ui.Ctrl) != 0 {
+		return true
+	}
+	s := a.artS()
+	if a.artSide(s).remote {
+		return false
+	}
+	if c := s.cl(a); c != nil && c.Remote {
+		return false
+	}
+	return a.settingAt("chat.openLinksInApp") != true
+}
+
+// tsOpenPreviewLink opens a local preview chip in the system browser when
+// tsPreviewOpensExternal holds, otherwise in the dock's Preview tab.
+func (a *App) tsOpenPreviewLink(u string, mods ui.Modifiers) {
+	if a.tsPreviewOpensExternal(mods) {
+		brLinkOpen(u)
+		return
+	}
+	a.tsOpenPreview()
+}
+
+// tsPreviewLinkMenu is the right-click menu for a local preview chip:
+// open in the system browser, open in the built-in preview, (on a remote
+// conversation) open on that computer, and copy the http(s) address.
+func (a *App) tsPreviewLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
+	u, ok := strings.CutPrefix(link, tsPreviewScheme)
+	if !ok || strings.TrimSpace(u) == "" {
+		return nil, false
+	}
+	items := []ui.LinkMenuItem{
+		{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { brLinkOpen(u) }},
+		{Label: i18n.T("chat.linkMenu.openInApp", "Open in Built-in Browser"), Run: func() {
+			a.update(func() { a.tsOpenPreview() })
+		}},
+	}
+	if label, run, ok := a.hdtRemoteLinkItem(u); ok {
+		items = append(items, ui.LinkMenuItem{Label: label, Run: func() { a.update(run) }})
+	}
+	return append(items, ui.LinkMenuItem{Label: i18n.T("chat.linkMenu.copy", "Copy Link"), Run: func() { brLinkCopy(u) }}), true
 }
 
 // tsOpenPreview is the opener ArtifactWorkspaceContext publishes for

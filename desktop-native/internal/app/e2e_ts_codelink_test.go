@@ -97,10 +97,26 @@ func TestE2ETsCodeLinks(t *testing.T) {
 				shot(t, tt, "ts-codelink-"+artScheme(dark)+"-hover-lan")
 			}
 
-			// The chip opens the dock on Preview and starts the server.
+			// With chat.openLinksInApp off (default), the chip opens the
+			// system browser instead of the dock.
+			var extOpened []string
+			prevOpen := brLinkOpen
+			brLinkOpen = func(u string) { extOpened = append(extOpened, u) }
+			t.Cleanup(func() { brLinkOpen = prevOpen })
 			if s.open {
 				t.Fatal("dock open before the click")
 			}
+			r = cs.rects[chip]
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			if s.open || len(extOpened) != 1 || extOpened[0] != "http://localhost:5173/" {
+				t.Fatalf("default click: open %v extOpened %q", s.open, extOpened)
+			}
+
+			// With chat.openLinksInApp on, the chip opens the dock on Preview
+			// and starts the server.
+			prevTree := a.settingsTree
+			a.settingsTree = map[string]any{"chat": map[string]any{"openLinksInApp": true}}
+			t.Cleanup(func() { a.settingsTree = prevTree })
 			r = cs.rects[chip]
 			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 			if !s.open || s.tab != artTabPreview || !s.brw.requested {

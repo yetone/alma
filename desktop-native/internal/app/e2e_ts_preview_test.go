@@ -89,7 +89,10 @@ func TestE2ETsPreviewError(t *testing.T) {
 			e.idle(300 * time.Millisecond)
 			shot(t, tt, name("retry"))
 
-			// A preview chip: the dock opens on Preview and fails the same way.
+			// A preview chip with chat.openLinksInApp enabled: the dock opens on Preview and fails the same way.
+			prevTree := a.settingsTree
+			a.settingsTree = map[string]any{"chat": map[string]any{"openLinksInApp": true}}
+			t.Cleanup(func() { a.settingsTree = prevTree })
 			a.artSetOpen(false)
 			s.preview = nil
 			id := "ts-preview-chip-" + artScheme(dark)
