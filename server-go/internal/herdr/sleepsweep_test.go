@@ -216,6 +216,7 @@ func runSweepSleepCase(t *testing.T, c *jsonx.Object, dir string) any {
 			calls = append(calls, []any{"goesOn", id})
 			return goes(id)
 		},
+		Draft: s.HasDraft,
 		Warnf: logf,
 	}
 
@@ -275,6 +276,7 @@ func TestSweepSleepMirrorsNode(t *testing.T) {
 			"if (!prefs.sleep_enabled && !prefs.reap_enabled) return 0;",
 			"await this.recheckAwaitingAnswer();",
 			"await this.recheckGoingOn();",
+			"await this.recheckSleepDrafts();",
 			"sleepMs: prefs.sleep_enabled ? prefs.sleep_minutes * 60_000 : null,",
 			"reapMs: prefs.reap_enabled ? prefs.reap_minutes * 60_000 : null,",
 			"spawned: new Set(this.spawnedChats(snapshot, now)),",
@@ -285,16 +287,20 @@ func TestSweepSleepMirrorsNode(t *testing.T) {
 			"followKeepsAwake(this.watches.get(p.pane_id), now) ||",
 			"!!this.remoteAddress(p.pane_id) ||",
 			"this.viewers.has(p.pane_id) ||",
+			"this.atTerminal(p.pane_id) ||",
 			"this.closing.has(p.pane_id) ||",
 			"this.waking.has(p.pane_id) ||",
 			"this.sleep.has(p.pane_id) ||",
 			"this.awaitingAnswer.has(p.pane_id) ||",
 			"this.goingOn.has(p.pane_id) ||",
+			"this.sleepDrafts.has(p.pane_id) ||",
 			"this.sleepBusy.has(p.pane_id),",
 			"for (const [id, at] of this.sleepBusy) if (now - at >= SLEEP_BUSY_RETRY_MS) this.sleepBusy.delete(id);",
 			"export const SLEEP_BUSY_RETRY_MS = 10 * 60_000;",
 			"if (await this.waitsOnAnswer(c.pane.pane_id)) {",
 			"if (await this.goesOn(c.pane.pane_id)) {",
+			"if (await this.hasDraft(c.pane.pane_id)) {",
+			"this.sleepDrafts.add(c.pane.pane_id);",
 			"if (err instanceof HerdrRpcError && err.code === 'busy') {",
 			"this.sleepBusy.set(c.pane.pane_id, now);",
 			"console.log(`[herdr] ${c.pane.pane_id} stays awake for now: ${err.message}`);",

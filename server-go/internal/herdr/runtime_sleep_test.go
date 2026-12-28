@@ -29,7 +29,12 @@ func TestRuntimeSleepSweep(t *testing.T) {
 	snap := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"claude","agent_status":"idle","cwd":"/w","agent_session":{"agent":"claude","kind":"id","value":"`+rtSession+`"}},
 		{"pane_id":"w1:p3","tab_id":"w1:t1","workspace_id":"w1","agent":null,"cwd":"/w3"}]}`)
 	old := &rbOld{fakeBackend: snapsClient(snap)}
-	old.answer = func(string, any) (any, error) { return obj("ok", true), nil }
+	old.answer = func(method string, _ any) (any, error) {
+		if method == "pane.read" {
+			return obj("read", obj("text", draftClaudeScreen)), nil
+		}
+		return obj("ok", true), nil
+	}
 	const now = 1_800_000_000_000
 	clock := newFakeClock()
 	timers := &runtimeTimers{}
@@ -59,6 +64,9 @@ func TestRuntimeSleepSweep(t *testing.T) {
 	w := r.Sweeper
 	if w == nil || w.Calls != r.Calls || w.SpawnedFile != filepath.Join(dir, "spawned-chats.json") {
 		t.Fatal("no sweep on the runtime")
+	}
+	if w.Draft == nil || !w.Draft("w1:p1") || w.Draft("w1:p3") {
+		t.Fatal("the sweep's draft check is not wired to the pane's screen")
 	}
 
 	// The archive's settings.

@@ -42,11 +42,13 @@ type SleepSweep struct {
 	UsedWithin func(p *jsonx.Object, idle float64) bool
 	// Viewed: someone has the chat open; Closing: its tab is closing;
 	// Restarting: its agent restarts; AtTerminal: the person is at its
-	// terminal, so a quit there is theirs.
+	// terminal (its view is open, or they typed there just now), so a quit
+	// there is theirs and the chat stays awake.
 	Viewed, Closing, Restarting, AtTerminal func(paneID string) bool
 	// WaitsOnAnswer: the agent asked the person something; GoesOn: it has
-	// a loop scheduled or a goal not reached (keep-going.ts).
-	WaitsOnAnswer, GoesOn func(paneID string) bool
+	// a loop scheduled or a goal not reached (keep-going.ts); Draft: the
+	// agent's input box holds unsent text (ComposerDraft).
+	WaitsOnAnswer, GoesOn, Draft func(paneID string) bool
 	// Rest puts a sleeping chat's shell to rest (corerest.go) and answers
 	// whether it did; nil: shells stay.
 	Rest func(paneID string) (bool, error)
@@ -90,6 +92,7 @@ type SleepSweep struct {
 	checking       bool
 	awaitingAnswer []string
 	goingOn        []string
+	drafts         []string
 	spawnedMissing map[string]float64
 	// sleepBusy: the chats the sweep last couldn't put asleep (work left in
 	// the background, a session herdr has wrong or doesn't name), and when:
@@ -198,7 +201,8 @@ func (w *SleepSweep) recheck(list *[]string, still func(string) bool) {
 // (four at most), and answers how many went. A chat Alma opened for a task
 // goes soon after the task is over (SleepLimit); one someone has open, a
 // task follows that still moves, another computer runs, or whose agent
-// waits on an answer or goes on (a loop, a goal) stays awake.
+// waits on an answer, goes on (a loop, a goal) or has an unsent draft stays
+// awake.
 func (w *SleepSweep) Sweep() int {
 	w.mu.Lock()
 	busy := w.sweeping
@@ -220,6 +224,7 @@ func (w *SleepSweep) Sweep() int {
 	c := w.Calls
 	w.recheck(&w.awaitingAnswer, w.WaitsOnAnswer)
 	w.recheck(&w.goingOn, w.GoesOn)
+	w.recheck(&w.drafts, w.Draft)
 	var snapshot any
 	if c.Router.Snapshot != nil {
 		if s := c.Router.Snapshot(); s != nil {
@@ -273,11 +278,13 @@ func (w *SleepSweep) Sweep() int {
 			return FollowKeepsAwake(w.follow(id), now) ||
 				c.Router.elsewhere(id) != "" ||
 				has(w.Viewed, id) ||
+				has(w.AtTerminal, id) ||
 				has(w.Closing, id) ||
 				c.Waking(id) ||
 				c.Asleep.Has(id) ||
 				w.held(&w.awaitingAnswer, id) ||
 				w.held(&w.goingOn, id) ||
+				w.held(&w.drafts, id) ||
 				w.busyHeld(id)
 		},
 	})
@@ -292,6 +299,11 @@ func (w *SleepSweep) Sweep() int {
 		// Quitting it would end its loop (a session cron, a wakeup) or stall its goal.
 		if has(w.GoesOn, id) {
 			w.hold(&w.goingOn, id)
+			continue
+		}
+		// Quitting it would lose the draft the person typed and hasn't sent.
+		if has(w.Draft, id) {
+			w.hold(&w.drafts, id)
 			continue
 		}
 		if err := c.SleepPane(id); err != nil {

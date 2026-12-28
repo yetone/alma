@@ -225,6 +225,47 @@ func jsHead(s string, n int) string {
 	return string(utf16.Decode(u[:n]))
 }
 
+// draftAgent is the agent whose input box ComposerDraft reads for a pane,
+// named as SleepAgent names it.
+func draftAgent(pane *jsonx.Object) string {
+	agentV := routeField(pane, "agent_session", "agent")
+	if agentV == nil {
+		agentV = pane.Val("agent")
+	}
+	if pane.Val("agent") == "omp" {
+		agentV = "omp"
+	}
+	agent, _ := agentV.(string)
+	return agent
+}
+
+// HasDraft reports whether the pane's agent has unsent text in its input
+// box (ComposerDraft), which quitting it would lose.
+func (c *SleepCalls) HasDraft(paneID string) bool {
+	shown := c.paneSession(paneID)
+	if shown == nil {
+		return false
+	}
+	return c.hasDraft(paneID, draftAgent(shown))
+}
+
+func (c *SleepCalls) hasDraft(paneID, agent string) bool {
+	switch agent {
+	case "claude", "codex", "pi", "omp":
+	default:
+		return false
+	}
+	res, err := c.Router.CallDirect("pane.read", obj("pane_id", paneID, "source", "visible", "format", "text"), 3*time.Second)
+	if err != nil {
+		return false
+	}
+	screen, ok := paneReadText(res)
+	if !ok {
+		return false
+	}
+	return ComposerDraft(agent, screen) != ""
+}
+
 // SleepPane is sleepPane: quits a chat's agent and keeps its tab; the first
 // input wakes it (WakePane). A chat in use, or whose agent left work
 // running, is RPCError busy.
@@ -248,6 +289,9 @@ func (c *SleepCalls) SleepPane(paneID string) error {
 	// would open the wrong one.
 	if routeField(shown, "agent_session", "source") == "alma:held" {
 		return &RPCError{Code: "busy", Message: "herdr has the agent's session wrong"}
+	}
+	if c.hasDraft(paneID, draftAgent(shown)) {
+		return &RPCError{Code: "busy", Message: "the chat has an unsent draft"}
 	}
 	if left := c.backgroundOf(paneID); len(left) > 0 {
 		cmds := make([]string, len(left))

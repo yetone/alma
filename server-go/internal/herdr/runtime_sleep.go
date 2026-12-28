@@ -42,9 +42,10 @@ func (r *Runtime) newSleepSweep() *SleepSweep {
 		AtTerminal: func(id string) bool { return r.Use.AtTerminal(id, r.o.Now()) },
 		TypedInto:  func(id string) bool { return r.Use.TypedInto(id, r.o.Now()) },
 		// Quitting the agent would cancel the question it asked, or end its
-		// loop or stall its goal.
+		// loop or stall its goal, or lose an unsent draft.
 		WaitsOnAnswer: r.PaneWaitsOnAnswer,
 		GoesOn:        r.GoesOn,
+		Draft:         r.Calls.HasDraft,
 		Rest:          r.restPane,
 		Archive: func(id string) error {
 			_, err := r.archivePane(id, ArchivedForRoom)

@@ -25,7 +25,7 @@ import { machineOf } from './core-machine';
 import { HerdrCoreIds, meshOf } from './core-ids';
 import { agyTurn, claudeTurn, codexTurn, goalPromptOpen, piTurn, piTurnRuns, tailLines, transcriptBusy, waitsOnPerson, type Turn } from './core-status';
 import { hasLivePendingSubagents, parsePendingSubagents, type PendingSubagent } from './subagents-active';
-import { SUBMIT_SETTLE_MS, ensureSubmitted, hasSlashArg, piComposerHolds } from './submit';
+import { SUBMIT_SETTLE_MS, composerDraft, ensureSubmitted, hasSlashArg, piComposerHolds } from './submit';
 import { HerdrCoreSource, isCoreCall } from './core-source';
 import { DEFAULT_AGENT, HerdrAgentSetup } from './agent-setup';
 import { coreEnv, HerdrCoreSetup, type HerdrSetupState } from './core-setup';
@@ -658,6 +658,8 @@ export class HerdrService {
     private awaitingAnswer = new Set<string>();
     /** Panes the sleep sweep found with a loop or goal of their own still going (keep-going.ts). */
     private goingOn = new Set<string>();
+    /** Panes the sleep sweep found with unsent text in their agent's input box. */
+    private sleepDrafts = new Set<string>();
     /**
      * Panes the sleep sweep last couldn't put asleep (work left in the
      * background, a session herdr has wrong or doesn't name), and when: tried
@@ -1945,6 +1947,25 @@ export class HerdrService {
     /** Chats found with a loop or goal still going stay awake until it is over, like those waiting on an answer. */
     private async recheckGoingOn(): Promise<void> {
         for (const id of [...this.goingOn]) if (!(await this.goesOn(id))) this.goingOn.delete(id);
+    }
+
+    /** Chats found with an unsent draft stay awake until the input box is empty. */
+    private async recheckSleepDrafts(): Promise<void> {
+        for (const id of [...this.sleepDrafts]) if (!(await this.hasDraft(id))) this.sleepDrafts.delete(id);
+    }
+
+    /** Whether the pane's agent has unsent text in its input box (composerDraft). */
+    private async hasDraft(paneId: string): Promise<boolean> {
+        const shown = this.paneSession(paneId) as (PaneSession & { agent_session?: { agent?: string } | null }) | null;
+        if (!shown) return false;
+        const agent = shown.agent === 'omp' ? 'omp' : (shown.agent_session?.agent ?? shown.agent ?? '');
+        if (agent !== 'claude' && agent !== 'codex' && agent !== 'pi' && agent !== 'omp') return false;
+        const res = (await this.callDirect('pane.read', { pane_id: paneId, source: 'visible', format: 'text' }, 3_000).catch(() => null)) as {
+            read?: { text?: string };
+        } | null;
+        const screen = res?.read?.text;
+        if (typeof screen !== 'string') return false;
+        return !!composerDraft(agent, screen);
     }
 
     /** The goal and loop of each chat on this machine, by pane, for their Goal chips (keep-going.ts). */
@@ -3887,8 +3908,8 @@ export class HerdrService {
      * Puts the chats nobody has used for a while to sleep: their agents quit
      * and their tabs stay (sleep.ts). A chat Alma opened for a task goes
      * soon after the task is over (sleepLimit); ones someone has open, a
-     * task follows that is still moving, or another computer runs stay
-     * awake. Returns how many went to sleep.
+     * task follows that is still moving, another computer runs, or whose
+     * agent has an unsent draft stay awake. Returns how many went to sleep.
      */
     async sweepSleep(): Promise<number> {
         // Claimed even when sleeping is off: the sweep is this Alma's, so
@@ -3901,6 +3922,7 @@ export class HerdrService {
         try {
             await this.recheckAwaitingAnswer();
             await this.recheckGoingOn();
+            await this.recheckSleepDrafts();
             const snapshot = this.hub.currentSnapshot();
             const now = Date.now();
             for (const [id, at] of this.sleepBusy) if (now - at >= SLEEP_BUSY_RETRY_MS) this.sleepBusy.delete(id);
@@ -3920,11 +3942,13 @@ export class HerdrService {
                     followKeepsAwake(this.watches.get(p.pane_id), now) ||
                     !!this.remoteAddress(p.pane_id) ||
                     this.viewers.has(p.pane_id) ||
+                    this.atTerminal(p.pane_id) ||
                     this.closing.has(p.pane_id) ||
                     this.waking.has(p.pane_id) ||
                     this.sleep.has(p.pane_id) ||
                     this.awaitingAnswer.has(p.pane_id) ||
                     this.goingOn.has(p.pane_id) ||
+                    this.sleepDrafts.has(p.pane_id) ||
                     this.sleepBusy.has(p.pane_id),
             });
             let n = 0;
@@ -3937,6 +3961,11 @@ export class HerdrService {
                 // Quitting it would end its loop (a session cron, a wakeup) or stall its goal.
                 if (await this.goesOn(c.pane.pane_id)) {
                     this.goingOn.add(c.pane.pane_id);
+                    continue;
+                }
+                // Quitting it would lose the draft the person typed and hasn't sent.
+                if (await this.hasDraft(c.pane.pane_id)) {
+                    this.sleepDrafts.add(c.pane.pane_id);
                     continue;
                 }
                 try {
@@ -4247,6 +4276,7 @@ export class HerdrService {
         if (shown.agent_status === 'working' || shown.agent_status === 'blocked') throw new HerdrRpcError('busy', 'the chat is in use');
         // herdr has another session than the one the agent holds: resumed, it would open the wrong one.
         if ((shown.agent_session as { source?: string } | null | undefined)?.source === 'alma:held') throw new HerdrRpcError('busy', "herdr has the agent's session wrong");
+        if (await this.hasDraft(paneId)) throw new HerdrRpcError('busy', 'the chat has an unsent draft');
         const left = await this.backgroundOf(paneId);
         if (left.length) throw new HerdrRpcError('busy', `the agent still runs ${left.map(p => p.command.slice(0, 60)).join('; ')}`);
         const deps = this.directDeps();
