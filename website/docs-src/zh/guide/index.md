@@ -51,3 +51,4 @@ Alma 可以记住重要信息，并在相关时自动检索上下文。
 
 - [安装 Alma](/zh/guide/installation)
 - [快速开始](/zh/guide/quick-start)
+- [服务商导入链接](/zh/guide/import-links)

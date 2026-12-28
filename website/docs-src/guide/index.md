@@ -44,4 +44,5 @@ A modern, clean interface with customizable themes, keyboard shortcuts, and atte
 
 1. [Install Alma](/guide/installation) - Download and install the application
 2. [Quick Start](/guide/quick-start) - Set up your first provider and start chatting
+3. [Provider Import Links](/guide/import-links) - Add a provider from a vendor's one-click link
 3. [Explore Features](/features/) - Learn about all available features
