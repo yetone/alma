@@ -7035,6 +7035,7 @@
             "stayed": "Nó vẫn ở lại Herdr Core: {{why}}"
         },
         "menu": {
+            "moveToWorkspace": "Chuyển đến",
             "moveToTui": "Chuyển sang herdr TUI",
             "archive": "Lưu trữ",
             "delete": "Xoá…",

@@ -365,3 +365,30 @@ func TestPastePlaceholderTitlesFallThrough(t *testing.T) {
 		t.Errorf("snapshot kept the placeholder turn: %+v", snap.Panes)
 	}
 }
+
+// A tab goes to another workspace of Herdr Core's on the same computer, and
+// only where the host's Alma can move it.
+func TestCanMoveTabTo(t *testing.T) {
+	snap := ParseSnapshotJSON([]byte(`{"workspaces":[{"workspace_id":"hc:a","label":"a"},{"workspace_id":"hc:b","label":"b"},
+	{"workspace_id":"hc:far","label":"far","machine":"mini"},{"workspace_id":"w1","label":"old"}],
+	"tabs":[{"tab_id":"hc:t1","workspace_id":"hc:a"},{"tab_id":"t2","workspace_id":"w1"}]}`))
+	st := State{MovesTabs: true, Snapshot: snap}
+	can := func(st State, tab int) string {
+		out := ""
+		for _, w := range snap.Workspaces {
+			if CanMoveTabTo(st, snap.Tabs[tab], w) {
+				out += w.Label + " "
+			}
+		}
+		return out
+	}
+	if got := can(st, 0); got != "b " {
+		t.Errorf("a Herdr Core tab: %q", got)
+	}
+	if got := can(st, 1); got != "" {
+		t.Errorf("the old herdr's tab: %q", got)
+	}
+	if got := can(State{Snapshot: snap}, 0); got != "" {
+		t.Errorf("an older Alma: %q", got)
+	}
+}

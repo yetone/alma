@@ -113,6 +113,7 @@ func (s *Service) infoIdle(ctx context.Context) (*jsonx.Object, bool) {
 	o.Set("host", e.Host)
 	o.Set("offline_reason", reason)
 	o.Set("herdr_error", ping)
+	o.Set("moves_tabs", true)
 	return o, true
 }
 

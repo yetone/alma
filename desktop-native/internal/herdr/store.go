@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -325,6 +326,9 @@ type State struct {
 	// CanArchive is false against an older one, which can't.
 	Archived   int
 	CanArchive bool
+	// MovesTabs: the host's Alma can move a tab to another workspace
+	// (MoveTabTo); an older one would only reorder it.
+	MovesTabs bool
 	// Installed is the agents a new tab can start on the host (its
 	// /api/herdr/agents); nil when it can't tell or is an older Alma, and
 	// the menus list every kind.
@@ -506,9 +510,10 @@ func (s *Store) run(ctx context.Context) {
 		}
 		_, isBool := jobj(r.JSON)["online"].(bool)
 		ok := r.OK && isBool
+		moves, _ := jobj(r.JSON)["moves_tabs"].(bool)
 		s.update(func(st *State) {
 			if ok {
-				st.Available = AvailYes
+				st.Available, st.MovesTabs = AvailYes, moves
 			} else {
 				st.Available = AvailNo
 			}
@@ -1956,6 +1961,51 @@ func (s *Store) MoveTab(ctx context.Context, t Tab, offset int) error {
 		st.Seq++
 	})
 	_, err := s.RPC(ctx, "tab.move", map[string]any{"tab_id": t.ID, "insert_index": offset})
+	return err
+}
+
+// CanMoveTabTo is whether t can go to workspace w: another one of Herdr
+// Core's, on the same computer.
+func CanMoveTabTo(st State, t Tab, w Workspace) bool {
+	if !st.MovesTabs || !strings.HasPrefix(t.ID, "hc:") || !strings.HasPrefix(w.ID, "hc:") {
+		return false
+	}
+	from := st.Snapshot.SpaceOf(t.WorkspaceID)
+	return from != nil && from.ID != w.ID && from.Machine == w.Machine
+}
+
+// MoveTabTo moves a tab to the end of another workspace. It shows at once;
+// a failed move is put back.
+func (s *Store) MoveTabTo(ctx context.Context, t Tab, w Workspace) error {
+	put := func(ws string) {
+		s.update(func(st *State) {
+			snap := st.Snapshot
+			tabs := make([]Tab, 0, len(snap.Tabs))
+			var moved []Tab
+			for _, x := range snap.Tabs {
+				if x.ID == t.ID {
+					x.WorkspaceID = ws
+					moved = append(moved, x)
+				} else {
+					tabs = append(tabs, x)
+				}
+			}
+			snap.Tabs = append(tabs, moved...)
+			snap.Panes = slices.Clone(snap.Panes)
+			for i := range snap.Panes {
+				if snap.Panes[i].TabID == t.ID {
+					snap.Panes[i].WorkspaceID = ws
+				}
+			}
+			st.Snapshot = snap
+			st.Seq++
+		})
+	}
+	put(w.ID)
+	_, err := s.RPC(ctx, "tab.move", map[string]any{"tab_id": t.ID, "workspace_id": w.ID})
+	if err != nil {
+		put(t.WorkspaceID)
+	}
 	return err
 }
 

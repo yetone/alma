@@ -45,5 +45,5 @@ func TestStatusReadsAnswerAStalledNode(t *testing.T) {
 	s.Hub = f.hub
 	f.host = "mac"
 	f.calls["ping"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"version": "1.2"}, nil }
-	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":true,"host":"mac","herdr":{"version":"1.2"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":true,"host":"mac","herdr":{"version":"1.2"},"moves_tabs":true}`)
 }

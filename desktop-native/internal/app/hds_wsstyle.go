@@ -678,7 +678,11 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	hov := b.Hovered() && !lifted
 	base, hover, raised := hdsWsSteps(p)
 	bg := base
+	drop := a.hdsMoveOver(c, b, sel, ws) // hds_move_ws.go: a chat dragged onto it
 	switch {
+	case drop:
+		bg = hover
+		b.Shadow(0, 0, 0, 1.5, p.Primary)
 	case on || lifted:
 		sbOnLook(b, p)
 		bg = raised

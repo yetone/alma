@@ -7032,6 +7032,7 @@
             "askTitle_other": "{{count}} 件のチャットを herdr TUI に移しますか？"
         },
         "menu": {
+            "moveToWorkspace": "ワークスペースへ移動",
             "moveToTui": "herdr TUI に移動",
             "archive": "アーカイブ",
             "delete": "削除…",

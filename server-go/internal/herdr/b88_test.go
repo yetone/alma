@@ -184,7 +184,7 @@ func TestB88Info(t *testing.T) {
 	f.host = "mac"
 	f.calls["ping"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"version": "1.2"}, nil }
 	reg, _ := hubReg(f)
-	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":true,"host":"mac","herdr":{"version":"1.2"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":true,"host":"mac","herdr":{"version":"1.2"},"moves_tabs":true}`)
 	if a := f.argsOf("call ping"); js(a) != `{"method":"ping","params":{},"timeoutMs":3000}` {
 		t.Fatalf("ping args %s", js(a))
 	}
@@ -192,10 +192,10 @@ func TestB88Info(t *testing.T) {
 	f.calls["ping"] = func(*jsonx.Object) (any, *jsonx.Object) {
 		return nil, rpcE("herdr_unavailable", "herdr is not running")
 	}
-	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":false,"host":"mac","offline_reason":"socket gone","herdr_error":"herdr is not running"}`)
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":false,"host":"mac","offline_reason":"socket gone","herdr_error":"herdr is not running","moves_tabs":true}`)
 	f.calls["ping"] = func(*jsonx.Object) (any, *jsonx.Object) { return nil, nil }
 	f.why = nil
-	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":false,"host":"mac"}`)
+	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/info", "", 200), `{"online":false,"host":"mac","moves_tabs":true}`)
 	f.fail["call ping"] = dialErr
 	wantDefer(t, reg, "GET", "/api/herdr/info", "")
 	f.found = false

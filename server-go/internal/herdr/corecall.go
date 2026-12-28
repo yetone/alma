@@ -995,6 +995,9 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		if err != nil {
 			return nil, err
 		}
+		if to := paramStr(p, "workspace_id"); to != "" {
+			return s.moveTabTo(paramStr(p, "tab_id"), to) // coremove.go
+		}
 		want := fromCoreID(jsString(p, "tab_id"))
 		return s.editLayout(func(spaces []any) ([]any, any) {
 			for _, v := range spaces {

@@ -7096,6 +7096,7 @@
             "askTitle_other": "Move {{count}} chats to the herdr TUI?"
         },
         "menu": {
+            "moveToWorkspace": "Move to",
             "moveToTui": "Move to herdr TUI",
             "archive": "Archive",
             "delete": "Delete…",

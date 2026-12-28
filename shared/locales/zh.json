@@ -7081,6 +7081,7 @@
             "askTitle_other": "把 {{count}} 个对话移到 herdr TUI？"
         },
         "menu": {
+            "moveToWorkspace": "移动到工作区",
             "moveToTui": "移到 herdr TUI",
             "archive": "归档",
             "delete": "删除…",

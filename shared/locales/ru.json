@@ -7143,6 +7143,7 @@
             "askTitle_other": "Перенести {{count}} чата в herdr TUI?"
         },
         "menu": {
+            "moveToWorkspace": "Переместить в",
             "moveToTui": "Перенести в herdr TUI",
             "archive": "В архив",
             "delete": "Удалить…",

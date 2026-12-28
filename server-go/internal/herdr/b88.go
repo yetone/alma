@@ -449,6 +449,7 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	case has:
 		o.Set("herdr", v)
 	}
+	o.Set("moves_tabs", true) // tab.move takes a workspace_id (coremove.go)
 	httpx.JSON(w, r, 200, o)
 	return nil
 }

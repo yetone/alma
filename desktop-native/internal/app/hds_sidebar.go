@@ -1018,6 +1018,7 @@ func (a *App) hdsNav(c *ui.Context, p *theme.Palette, sel hdsSel) {
 			nav.Opacity(.6)
 		}
 		nav.TrackScroll(&s.navScroll)
+		s.navTop = nav.Bounds().Y
 		nav.Children(func() {
 			in := ui.Column(c.Key("hds-nav-in")).FillWidth().Padding(0, 8, 10, 8)
 			a.hdsCullBegin(c, in)
@@ -1533,6 +1534,10 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 	radius := w3Num(mgRowRadius, 999)
 	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(radius).Label(title)
 	hov := b.Hovered()
+	if a.hdsMoveOver(c, b, sel, ws) { // hds_move_ws.go: a chat dragged onto it
+		hov = true
+		b.Shadow(0, 0, 0, 1.5, p.Primary)
+	}
 	fg := p.Foreground.Alpha(0.75)
 	switch {
 	case !retro && on:
@@ -2308,6 +2313,7 @@ func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold,
 	}
 	if sel.Host != nil {
 		m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
+		m.moves = len(a.hdsMoveTargets(sel, t)) > 0
 		if cv.Pane.AgentStatus == herdr.StatusDone && !a.hdsIsOpenPane(sel.Host.ID, cv.Pane.ID) {
 			m.pane, m.unread = cv.Pane.ID, cv.Unread
 		}
@@ -2524,6 +2530,16 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 					gb.Background(p.Muted)
 					subAt = gb.Bounds()
 				}
+				if m.moves {
+					mb := sbMenuItem(c, p, "move-ws", cmpFolderOpen, p.Foreground, i18n.T("herdr.menu.moveToWorkspace", "Move to"), p.Foreground, func() {
+						ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+					})
+					hover.trigger("move-ws", mb, open)
+					if s.ctxSubOpen == "move-ws" {
+						mb.Background(p.Muted)
+						subAt = mb.Bounds()
+					}
+				}
 			}
 			if m.permPane != nil && sel.Store != nil {
 				hostID := ""
@@ -2678,6 +2694,9 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if open && s.ctxSubOpen == "group" && m.tab != nil && subAt.W > 0 {
 			subPanel = a.hdsGroupSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
 			m1SubPlace(c, "hds-ctx", "group", subPanel, subAt, x+w-4, subAt.Y)
+		} else if open && s.ctxSubOpen == "move-ws" && m.moves && subAt.W > 0 {
+			subPanel = a.hdsMoveSubmenu(c, p, sel, *m.tab, x+w-4, subAt.Y, open) // hds_move_ws.go
+			m1SubPlace(c, "hds-ctx", "move-ws", subPanel, subAt, x+w-4, subAt.Y)
 		} else if open && s.ctxSubOpen == "perm" && m.permPane != nil && subAt.W > 0 {
 			subPanel = a.hdsPermSubmenu(c, p, sel, m, x+w-4, subAt.Y, open)
 			m1SubPlace(c, "hds-ctx", "perm", subPanel, subAt, x+w-4, subAt.Y)

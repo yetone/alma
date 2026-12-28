@@ -7096,6 +7096,7 @@
             "askTitle_other": "채팅 {{count}}개를 herdr TUI로 옮길까요?"
         },
         "menu": {
+            "moveToWorkspace": "워크스페이스로 이동",
             "moveToTui": "herdr TUI로 이동",
             "archive": "아카이브",
             "delete": "삭제…",

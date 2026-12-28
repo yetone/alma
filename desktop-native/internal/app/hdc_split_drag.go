@@ -29,6 +29,13 @@ type hdsSplitDrag struct {
 	leaf, zone   string  // the chat under the pointer and the side lit
 	pal          *theme.Palette
 
+	// tab is the row's; over is the workspace card under the pointer that
+	// takes it, as of frame overAt, and store its host's (hds_move_ws.go).
+	tab    herdr.Tab
+	over   *herdr.Workspace
+	overAt uint64
+	store  *herdr.Store
+
 	// frame is the last one that built the row still pressed. The list may
 	// go on without it: its agent ends, moves to another section, the
 	// computer reconnects.
@@ -58,7 +65,7 @@ func (a *App) hdsSplitDragRow(c *ui.Context, b ui.Element, p *theme.Palette, hos
 		// Another row of the same chat, or this one built elsewhere, while
 		// the button is down: hdsSplitGhost ends the drag.
 		if d != nil && d.id == id && !c.PointerHeld() {
-			a.hdsSplitEnd()
+			a.hdsSplitEnd(c)
 		}
 		return
 	}
@@ -66,26 +73,28 @@ func (a *App) hdsSplitDragRow(c *ui.Context, b ui.Element, p *theme.Palette, hos
 		d = &hdsSplitDrag{id: id, title: cv.Title, agent: agent}
 		s.split = d
 	}
-	d.pal, d.lift, d.frame = p, s.liftRows, c.Frame()
+	d.pal, d.lift, d.frame, d.tab = p, s.liftRows, c.Frame(), cv.Tab
 	d.dx += dx
 	d.dy += dy
 	if !d.moved && d.dx*d.dx+d.dy*d.dy >= 16 {
 		d.moved = true
 	}
 	x, _, _ := b.PointerPosition()
-	d.out = d.moved && (x < -8 || x > b.Bounds().W+8)
+	d.out = d.moved && (x < -8 || x > b.Bounds().W+8 || d.onto(c) != nil)
 }
 
 // hdsSplitEnd ends the drag as the button is let go: over a chat's lit side,
-// it opens there.
-func (a *App) hdsSplitEnd() {
+// it opens there; over a workspace, it moves there.
+func (a *App) hdsSplitEnd(c *ui.Context) {
 	s := &a.hds
 	d := s.split
 	s.split = nil
 	if d.moved {
 		s.dragged = time.Now()
 	}
-	if d.free() && d.leaf != "" && d.zone != "" {
+	if ws := d.onto(c); ws != nil {
+		a.hdsMoveTabTo(d.store, d.tab, *ws)
+	} else if d.free() && d.leaf != "" && d.zone != "" {
 		a.hdcSplitDrop(d.leaf, d.id, d.zone)
 	}
 	if a.win != nil {
@@ -165,7 +174,7 @@ func (a *App) hdsSplitGhost(c *ui.Context) {
 	d := s.split
 	if d != nil && d.frame != c.Frame() {
 		if !c.PointerHeld() {
-			a.hdsSplitEnd()
+			a.hdsSplitEnd(c)
 			return
 		}
 		d.lift = false // no row left to move in the list
@@ -177,8 +186,12 @@ func (a *App) hdsSplitGhost(c *ui.Context) {
 	layer := ui.Box(c.Key("hds-split-ghost")).Absolute().PassThrough().Left(0).Top(0).Right(0).Bottom(0)
 	px, py, _ := layer.PointerPosition()
 	const h = 26.5
+	top := py - h/2
+	if d.onto(c) != nil {
+		top = py + 14 // under the pointer, off the workspace's name
+	}
 	layer.Children(func() {
-		chip := ui.Row(c.Key("chip")).Absolute().PassThrough().Left(px-12).Top(py-h/2).
+		chip := ui.Row(c.Key("chip")).Absolute().PassThrough().Left(px-12).Top(top).
 			Height(h).MaxWidth(220).Gap(6.5).AlignItems(ui.Center).Radius(8.125).Border(1, p.Border.Alpha(0.6)).
 			Background(p.Background).Padding(3.25, 8.125, 3.25, 6.5).
 			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.1)).Shadow(0, 1, 2, -1, ui.RGBA(0, 0, 0, 0.1))

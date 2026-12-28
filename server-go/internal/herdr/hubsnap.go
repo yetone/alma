@@ -762,6 +762,11 @@ func CoreSnapshot(terminals []any, layout any, sessionOf func(t *jsonx.Object, a
 			if sp, ok := labelOf(t, SpaceLabel); !ok || sp != spaceID || space.Val("id") != any(spaceID) {
 				continue
 			}
+			// One the window has in a tab is where the window has it: its
+			// label says where it began until tab.move's catches up.
+			if laidOut[a] {
+				continue
+			}
 			inTab := false
 			for _, tab := range spaceTabs {
 				if firstIndex(tab.addresses, a) >= 0 {

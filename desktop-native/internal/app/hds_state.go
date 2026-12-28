@@ -74,6 +74,8 @@ type hdsCtxMenu struct {
 	moveTui string
 	// parentFold toggles manual collapse of a parent row's nested sub-sessions.
 	parentFold *hdsRowFold
+	// moves: the tab can go to another workspace (hds_move_ws.go).
+	moves bool
 }
 
 // hdsDrag is a row dragged within its space (SpaceRows).
@@ -340,6 +342,8 @@ type hdsState struct {
 	// top, for landing on a row (land).
 	rowAt  map[string]float32
 	navInY float32
+	// navTop is the list's top edge on screen (hds_move_ws.go).
+	navTop float32
 	land   *hdsLand
 	scrub  hdsScrub
 	// The pill's way down when nothing waits on you: the newest finished

@@ -7062,6 +7062,7 @@
       "newOnes": "Yeni çalışma alanları hâlâ Herdr Core’da açılır. Ayarlar → Genel bunu değiştirir."
     },
     "menu": {
+      "moveToWorkspace": "Şuraya taşı",
       "moveToTui": "Herdr TUI'na taşı",
       "archive": "Arşivle",
       "delete": "Sil…",
