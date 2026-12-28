@@ -49,10 +49,14 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	defer func() { a.f6.inSide = card.FocusWithin() }() // F6 (ux19_focus.go)
 	card.Children(func() {
-		// The h-12 drag strip; the button cluster floats over it (sbChrome).
-		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		sbDragTop(c, func() {
+			// The h-12 drag strip; the button cluster floats over it (sbChrome).
+			ui.Box(c).Height(39).Shrink(0)
+			if !collapsed {
+				a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
+			}
+		})
 		if !collapsed {
-			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 		}
 		a.threadListView(c, p, collapsed)

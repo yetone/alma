@@ -8,6 +8,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
+
 // The collapse motion is magpie's sidebar morph (--morph-t .32s,
 // --morph-ease cubic-bezier(.42,0,.58,1)): the layer, the main pane's
 // margin and the card's opacity move as one.
@@ -175,10 +176,8 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 		rot = 180 * (1 - min(max(s.fv.layerW/s.width, 0), 1))
 	}
 	split := a.sbClusterSplit()
-	row := ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(chromeTop, 3.625)).Gap(sbClusterGap).AlignItems(ui.Center)
-	if split > 0 {
-		row.PassThrough() // the room between the halves is the window's, not the row's
-	}
+	// PassThrough so gaps between cluster buttons fall through to the drag strip (or topBar).
+	row := ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(chromeTop, 3.625)).Gap(sbClusterGap).AlignItems(ui.Center).PassThrough()
 	a.cgRevealFade(c, row, cgRevButtons).Children(func() { // cg_reveal.go
 		tog := a.sbIconButton(c, p, luPanelLeftDashed, "Toggle sidebar", rot)
 		if !a.sidebarShown && a.hasAnyUnread() {
@@ -382,6 +381,20 @@ func (a *App) sbSaveWidth(w float32) {
 		return
 	}
 	a.sbSaveUI(map[string]any{"sidebarWidth": w})
+}
+
+// sbDragTop wraps a sidebar's top strip and host/header row as one window
+// drag handle. Under sbFlat the card's padding surrounds them, so the handle
+// pulls outward by that padding and puts it back inside: every child keeps
+// its position while the top edge, side gutters, and header blank space
+// drag the window too.
+func sbDragTop(c *ui.Context, fn func()) {
+	col := ui.Column(c.Key("sb-top")).Shrink(0).DragWindow()
+	if !w3On() {
+		col.Margin(-sidebarMargin, -sbClusterEndPad, 0, -sidebarMargin).
+			Padding(sidebarMargin, sbClusterEndPad, 0, sidebarMargin)
+	}
+	col.Children(fn)
 }
 
 // sbFlat lays the sidebar flat against the window's left edge in its own
