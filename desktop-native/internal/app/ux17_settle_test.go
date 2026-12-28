@@ -70,18 +70,60 @@ func TestUx17Settle(t *testing.T) {
 	}
 }
 
-// ⌘⌥N opens a new chat with no project, though a default is set.
-func TestUx17NewChatNoProject(t *testing.T) {
+func TestUx17NewChatDefaultProject(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		want   string
+		custom bool
+	}{
+		{"from another project", "w1", false},
+		{"no default", "", false},
+		{"custom binding", "w1", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ts := liveApp()
+			a.sidebarMode = "project"
+			other := "w2"
+			a.sb.workspaces = []api.Workspace{{ID: "w1"}, {ID: other}}
+			a.threads[0].WorkspaceID, ts.data.WorkspaceID = &other, &other
+			a.settingsTree = map[string]any{}
+			if tc.want != "" {
+				a.settingsTree["general"] = map[string]any{"defaultWorkspaceId": tc.want}
+			}
+			key := ui.KeyN
+			if tc.custom {
+				a.settingsTree["keybindings"] = map[string]any{"newChatWithoutProject": "Ctrl+Alt+Y"}
+				key = ui.KeyY
+			}
+			a.cmpWsPatch("", map[string]any{
+				"workspaceId":     "draft",
+				"enableArtifacts": true,
+				"metadata":        map[string]any{"useWorktree": true},
+			})
+			tt := ui.NewTester(a.View, 1100, 760)
+			tt.Frame()
+			tt.Key(ui.Cmd|ui.Alt, key)
+			tt.Frame()
+			if got := a.cmpWsSelection(""); a.current != "" || got != (cmpWsSel{id: tc.want}) {
+				t.Fatalf("open %q, selection %+v, want new chat with project %q only", a.current, got, tc.want)
+			}
+			body, patch := map[string]any{}, map[string]any{}
+			a.cmpWsCreateFields(body, patch)
+			for _, fields := range []map[string]any{body, patch} {
+				id, present := fields["workspaceId"]
+				if present != (tc.want != "") || (present && id != tc.want) {
+					t.Fatalf("first send: workspaceId in %v, want %q", fields, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestUx17MobileRelaySetupWithoutProject(t *testing.T) {
 	a, _ := liveApp()
 	a.settingsTree = map[string]any{"general": map[string]any{"defaultWorkspaceId": "w1"}}
-	if a.cmpWsSelection("").id != "w1" {
-		t.Fatal("the default project is not chosen")
-	}
-	tt := ui.NewTester(a.View, 1100, 760)
-	tt.Frame()
-	tt.Key(ui.Cmd|ui.Alt, ui.KeyN)
-	tt.Frame()
-	if a.current != "" || a.cmpWsSelection("").id != "" {
-		t.Fatalf("⌘⌥N: open %q, project %q", a.current, a.cmpWsSelection("").id)
+	a.mobileRelaySetupWithAlma()
+	if got := a.cmpWsSelection("").id; a.current != "" || got != "" {
+		t.Fatalf("Relay setup: open %q, project %q, want new chat without a project", a.current, got)
 	}
 }

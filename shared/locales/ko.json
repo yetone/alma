@@ -2704,8 +2704,8 @@
                 "description": "열린 채팅을 삭제해요 (되돌리기로 채팅을 복구할 수 있고, 에이전트 채팅은 먼저 확인해요)"
             },
             "newChatWithoutProject": {
-                "label": "프로젝트 없이 새 채팅",
-                "description": "기본값과 관계없이 프로젝트 없는 새 채팅을 시작해요"
+                "label": "기본 프로젝트에서 새 채팅",
+                "description": "다른 프로젝트가 열려 있어도 기본 프로젝트에서 새 채팅을 시작해요"
             },
             "toggleArtifacts": {
                 "label": "워크스페이스 패널 열기/닫기",

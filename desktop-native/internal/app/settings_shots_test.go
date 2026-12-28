@@ -26,7 +26,7 @@ var settingsPageShots = []struct {
 	{"ui", "ui", nil},
 	{"chat", "chat", nil},
 	{"reset", "ui", map[string]any{"ui.wordWrap": false, "ui.fontSize": 16.0, "ui.density": "compact"}},
-	// New Chat Without Project moved onto New Chat Thread's keys: Custom,
+	// New Chat in Default Project moved onto New Chat Thread's keys: Custom,
 	// and a conflict.
 	{"keys", "keybindings", map[string]any{"keybindings": shotKeybindings()}},
 }

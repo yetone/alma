@@ -2704,8 +2704,8 @@
                 "description": "Delete the open conversation (Undo brings a thread back; an agent chat asks first)"
             },
             "newChatWithoutProject": {
-                "label": "New Chat Without Project",
-                "description": "Start a new chat with no project, whatever the default is"
+                "label": "New Chat in Default Project",
+                "description": "Start a new chat in the default project, even when another project is open"
             },
             "toggleArtifacts": {
                 "label": "Toggle Workspace Panel",

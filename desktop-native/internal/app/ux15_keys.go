@@ -22,7 +22,7 @@ import (
 //   - ⌘⇧P adds the open thread to Favorites, or takes it out (thread.pin);
 //   - ⌘⌥⇧A steps the theme: Light, Dark, System (appearance.cycle), and
 //     ⌘⌥A lists the color themes to try on the window (theme.select);
-//   - ⌘⌥N opens a new chat with no project (chat.newWithoutProject);
+//   - ⌘⌥N opens a new chat in the default project, if configured;
 //   - ⌘J, ⌘D and ⌘⇧J open the dock on Terminal, Changes and Preview, or
 //     close it, and ⌘⌥B opens or closes it, and ⌘⌥F fills the window
 //     with it or restores it (terminal.toggle, diff.toggle,
@@ -91,7 +91,10 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 		a.ux17OpenEditor() // ux17_editor.go
 	}
 	if !a.pal.open && a.palKey(c, "newChatWithoutProject") {
-		a.ux17NewChatNoProject()
+		// Keep the stored binding, but let the home composer resolve the
+		// default without inheriting the open project or a draft override.
+		a.navigate("")
+		a.cmpWsHomeReset()
 	}
 	if !a.pal.open && a.palKey(c, "toggleArtifacts") {
 		a.ux17DockToggle() // ux17_dock.go
@@ -346,8 +349,7 @@ func (a *App) ux17ToggleWorkspace() {
 	w.focusReq = true
 }
 
-// ux17NewChatNoProject is ⌘⌥N: a new chat, its project set to none
-// rather than the default one.
+// Mobile Relay setup needs a chat without a project even when a default is set.
 func (a *App) ux17NewChatNoProject() {
 	a.newChat()
 	a.cmpWsPatch("", map[string]any{"workspaceId": nil})

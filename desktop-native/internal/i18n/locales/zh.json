@@ -2702,8 +2702,8 @@
                 "description": "删除当前打开的对话（对话可撤销；智能体对话会先确认）"
             },
             "newChatWithoutProject": {
-                "label": "新建无项目对话",
-                "description": "新建一个不带项目的对话，不使用默认项目"
+                "label": "新建默认项目对话",
+                "description": "即使当前打开了其他项目，也在默认项目中新建对话"
             },
             "toggleArtifacts": {
                 "label": "切换工作区面板",

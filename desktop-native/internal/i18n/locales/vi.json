@@ -2681,8 +2681,8 @@
                 "description": "Xoá cuộc trò chuyện đang mở (Hoàn tác khôi phục cuộc trò chuyện; trò chuyện agent sẽ hỏi trước)"
             },
             "newChatWithoutProject": {
-                "label": "Cuộc trò chuyện mới không có dự án",
-                "description": "Bắt đầu cuộc trò chuyện mới không gắn dự án, bất kể mặc định là gì"
+                "label": "Cuộc trò chuyện mới trong dự án mặc định",
+                "description": "Bắt đầu cuộc trò chuyện mới trong dự án mặc định ngay cả khi đang mở dự án khác"
             },
             "toggleArtifacts": {
                 "label": "Bật/tắt bảng điều khiển không gian làm việc",

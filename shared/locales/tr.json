@@ -2696,8 +2696,8 @@
         "description": "Açık konuşmayı sil (Geri Al bir konuyu geri getirir; bir ajans sohbeti önce sorar)"
       },
       "newChatWithoutProject": {
-        "label": "Projesiz Yeni Sohbet",
-        "description": "Varsayılan ne olursa olsun, projesiz yeni bir sohbet başlat"
+        "label": "Varsayılan Projede Yeni Sohbet",
+        "description": "Başka bir proje açık olsa bile varsayılan projede yeni bir sohbet başlat"
       },
       "toggleArtifacts": {
         "label": "Çalışma Alanı Panelini Aç/Kapa",

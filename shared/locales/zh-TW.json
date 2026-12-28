@@ -2656,8 +2656,8 @@
                 "description": "刪除目前開啟的對話（對話可撤銷；代理程式對話會先確認）"
             },
             "newChatWithoutProject": {
-                "label": "新增無專案對話",
-                "description": "新增一個不帶專案的對話，不使用預設專案"
+                "label": "新增預設專案對話",
+                "description": "即使目前開啟了其他專案，也在預設專案中新增對話"
             },
             "toggleArtifacts": {
                 "label": "切換工作區面板",

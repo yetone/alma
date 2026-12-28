@@ -200,7 +200,7 @@ The search field at the top of Settings filters sections by name.
 | Action | macOS |
 | --- | --- |
 | New Chat Thread | Cmd+N |
-| New Chat Without Project | Cmd+Alt+N |
+| New Chat in Default Project | Cmd+Alt+N |
 | New Local Chat (project's own checkout, not a worktree) | Cmd+Shift+N |
 | New Window | Cmd+Alt+Shift+N |
 | Quick Chat | Cmd+Shift+Space |
