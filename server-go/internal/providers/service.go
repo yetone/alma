@@ -271,11 +271,26 @@ func (s *Service) Create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return errDefer
 	}
 	defer tx.Rollback()
+	if id != "" {
+		existing, err := providerByID(ctx, tx, id)
+		if err != nil {
+			return errDefer
+		}
+		if existing != nil {
+			httpx.JSON(w, r, 200, existing)
+			return nil
+		}
+	}
 	now := timestamp(time.Now())
 	_, err = tx.ExecContext(ctx, `insert into "providers" ("id", "name", "type", "models", "available_models", "api_key", "base_url", "is_response_api", "use_max_completion_tokens", "image_generation_mode", "enabled", "created_at", "updated_at") values (?, ?, ?, '[]', '[]', ?, ?, 0, 0, 'sync', 1, ?, ?)`,
 		id, name, typ, apiKey, base, now, now)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed: providers.id") {
+			existing, lookupErr := providerByID(ctx, tx, id)
+			if lookupErr == nil && existing != nil {
+				httpx.JSON(w, r, 200, existing)
+				return nil
+			}
 			httpx.Error(w, r, 500, "Failed to create provider: UNIQUE constraint failed: providers.id")
 			return nil
 		}

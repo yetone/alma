@@ -256,6 +256,32 @@ func TestFetchAuthHeadersPerType(t *testing.T) {
 	}
 }
 
+func TestCreateDuplicateProviderReturnsExisting(t *testing.T) {
+	r := newRig(t)
+	r.insert(t, map[string]any{
+		"id":      "deepseek",
+		"type":    "deepseek",
+		"name":    "Stored DeepSeek",
+		"apiKey":  "stored-key",
+		"baseURL": "https://stored.example",
+	})
+	w, err := r.do(t, "POST", "/api/providers", "{\"id\":\"deepseek\",\"name\":\"DeepSeek\",\"type\":\"deepseek\",\"apiKey\":\"new-key\",\"enabled\":true}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != 200 {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	v, err := jsonx.Parse(w.Body.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok || o.Val("name") != "Stored DeepSeek" || o.Val("apiKey") != "stored-key" {
+		t.Fatalf("returned provider = %s", jsonx.MarshalString(v))
+	}
+}
+
 func TestFetchCustomFallsBackWithWarning(t *testing.T) {
 	r := newRig(t)
 	r.up.handle = func(w http.ResponseWriter, req *http.Request) { w.WriteHeader(404) }

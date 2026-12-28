@@ -97,6 +97,9 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 			})
 			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Padding(sgTextY, 0, 0, 0).Children(func() {
 				if prov == nil {
+					if !st.loaded || st.creating[d.id] {
+						return
+					}
 					if sButton(c.Key("enable"), p, btnPrimary, provT("settings.providersUi.enableProvider"), false).Clicked() {
 						a.provCreatePredefined(st, d)
 					}
@@ -190,11 +193,19 @@ func (a *App) provCreatePredefined(st *provState, d *provDef) {
 	if a.client == nil {
 		return
 	}
+	if st.creating == nil {
+		st.creating = map[string]bool{}
+	}
+	if st.creating[d.id] {
+		return
+	}
+	st.creating[d.id] = true
 	body := provPredefBody(d, "")
 	client := a.client
 	go func() {
 		_, err := client.ProvCreate(a.ctx, body)
 		a.update(func() {
+			delete(st.creating, d.id)
 			if err != nil {
 				a.showError(err.Error())
 			}

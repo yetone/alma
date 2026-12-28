@@ -110,6 +110,7 @@ type provState struct {
 	manual      map[string]*[2]string // id, name
 	drafts      map[string]*provDraft
 	updating    map[string]time.Time // optimistic writes in flight
+	creating    map[string]bool       // predefined provider creates in flight
 
 	// sortAt is each provider's models as they stood when it was opened:
 	// the list sorts enabled-first by that, not by each tick, so a model
@@ -176,6 +177,7 @@ func (a *App) provState() *provState {
 		st.manual = map[string]*[2]string{}
 		st.drafts = map[string]*provDraft{}
 		st.updating = map[string]time.Time{}
+		st.creating = map[string]bool{}
 		st.proxyOpen = map[string]bool{}
 		st.autoACP = map[string]bool{}
 		st.acpAsked = map[string]bool{}

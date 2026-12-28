@@ -11337,7 +11337,25 @@ Write it in the same language as the user's message (or the agent's reply if the
                     return res.status(201).json(publicProvider(updated));
                 }
             }
-            let newProvider = databaseService.createProvider(name, normalizedType, storedKey, normalizedBaseURL, magpie?.id ?? id);
+            const requestedId = magpie?.id ?? id;
+            if (requestedId) {
+                const existing = databaseService.getProviderByIdFromDatabaseOnly(requestedId);
+                if (existing) {
+                    return res.status(200).json(publicProvider(existing));
+                }
+            }
+            let newProvider: ReturnType<typeof databaseService.createProvider>;
+            try {
+                newProvider = databaseService.createProvider(name, normalizedType, storedKey, normalizedBaseURL, requestedId);
+            } catch (error) {
+                if (requestedId) {
+                    const existing = databaseService.getProviderByIdFromDatabaseOnly(requestedId);
+                    if (existing) {
+                        return res.status(200).json(publicProvider(existing));
+                    }
+                }
+                throw error;
+            }
 
             // Apply additional fields if provided (especially for ACP providers)
             const additionalUpdates: Record<string, unknown> = {};
