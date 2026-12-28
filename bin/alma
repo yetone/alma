@@ -1481,10 +1481,21 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
             resp = await fetch(`${baseURL}/images/edits`, { method: 'POST', headers, body: formData });
         } else {
             console.error(`Generating via ${baseURL}/images/generations...`);
+            // Match the server's image request defaults. The selected model, prompt and size take precedence.
+            const rawExtraBody = provider.availableModels?.find(m => m.id === modelId)?.extraBody;
+            let extraBody = {};
+            if (rawExtraBody) {
+                try {
+                    const value = JSON.parse(rawExtraBody);
+                    if (value && typeof value === 'object' && !Array.isArray(value)) extraBody = value;
+                } catch {
+                    console.error('[Image] Ignoring invalid model extra body');
+                }
+            }
             resp = await fetch(`${baseURL}/images/generations`, {
                 method: 'POST',
                 headers: { ...headers, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: modelId, prompt, ...(size && size !== 'auto' ? { size } : {}) }),
+                body: JSON.stringify({ ...extraBody, model: modelId, prompt, ...(size && size !== 'auto' ? { size } : {}) }),
             });
         }
     } catch (err) {
