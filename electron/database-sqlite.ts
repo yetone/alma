@@ -4086,6 +4086,19 @@ export class DatabaseService {
         }
     }
 
+    getActivePathIds(threadId: string): string[] | undefined {
+        if (!this.sqlite) return undefined;
+        try {
+            const row = this.sqlite.prepare(`SELECT metadata FROM chat_threads WHERE id = ?`).get(threadId) as { metadata: string | null } | undefined;
+            if (!row || !row.metadata) return [];
+            const parsed = JSON.parse(row.metadata) as { activePath?: unknown };
+            if (!Array.isArray(parsed?.activePath)) return [];
+            return parsed.activePath.filter((x): x is string => typeof x === 'string' && x.length > 0);
+        } catch {
+            return undefined;
+        }
+    }
+
     getThreadById(id: string): ChatThread | undefined {
         if (!this.db) {
             throw new Error('Database not initialized');

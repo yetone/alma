@@ -604,3 +604,44 @@ describe('the Context Window set on a Claude Code model', () => {
         expect(lastSession()).not.toHaveProperty('_meta');
     });
 });
+
+describe('after editing a message, switching branches, or retrying (GitHub: #840)', () => {
+    afterEach(() => acpSessionManager.useActivePath(() => []));
+
+    it('reuses the agent on forward turns and starts afresh when activePath diverges or retries', async () => {
+        let activePath: string[] | undefined = [];
+        acpSessionManager.useActivePath(() => activePath);
+
+        // Warmup on empty thread -> reused when first user message arrives and extends.
+        const first = await acpSessionManager.getOrCreateSession('br', 'codex', config());
+        activePath = ['br--u1'];
+        expect(await acpSessionManager.getOrCreateSession('br', 'codex', config())).toBe(first);
+        activePath = ['br--u1', 'br--a1', 'br--u2'];
+        expect(await acpSessionManager.getOrCreateSession('br', 'codex', config())).toBe(first);
+
+        // Failed DB read keeps the session.
+        activePath = undefined;
+        expect(await acpSessionManager.getOrCreateSession('br', 'codex', config())).toBe(first);
+
+        // Editing u1 diverges activePath: disposes old session and creates a fresh one.
+        activePath = ['br--u1v2'];
+        const afterEdit = await acpSessionManager.getOrCreateSession('br', 'codex', config());
+        expect(afterEdit).not.toBe(first);
+        expect(disposeAcpProvider).toHaveBeenCalledWith(first, expect.anything());
+        expect(await acpSessionManager.getOrCreateSession('br', 'codex', config())).toBe(afterEdit);
+
+        // Retrying an assistant reply in place (forceFresh + replaceTarget) starts afresh
+        // and aligns cleanly with the replacement branch once settled.
+        activePath = ['br--u1v2', 'br--a1v2'];
+        expect(await acpSessionManager.getOrCreateSession('br', 'codex', config())).toBe(afterEdit);
+        const afterRetry = await acpSessionManager.getOrCreateSession('br', 'codex', {
+            ...config(),
+            forceFresh: true,
+            replaceTarget: 'br--a1v2',
+        });
+        expect(afterRetry).not.toBe(afterEdit);
+        expect(disposeAcpProvider).toHaveBeenCalledWith(afterEdit, expect.anything());
+        activePath = ['br--u1v2', 'br--a1v3', 'br--u2'];
+        expect(await acpSessionManager.getOrCreateSession('br', 'codex', config())).toBe(afterRetry);
+    });
+});

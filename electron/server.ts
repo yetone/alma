@@ -4087,6 +4087,7 @@ delete process.env.ALMA_GO_ACP_URL;
 if (GO_ACP_URL) acpSessionManager.useGoServer(body => goBridgePost(GO_ACP_URL, '/__alma_go/acp-node', body));
 acpSessionManager.useSettings(() => parseStoredSettings(databaseService.getSettings()));
 acpSessionManager.useCompactionMark(threadId => databaseService.getLatestCompactionIndicatorId(threadId));
+acpSessionManager.useActivePath(threadId => databaseService.getActivePathIds(threadId));
 acpSessionManager.useSecrets({ env: () => secretsService.getEnvSecrets(), redact: text => secretsService.redactSecretValues(text) });
 // The Go server owns the Chrome Relay's socket, token and extension folder
 // (server-go/PLAN.md "B37"); the element tools here send their requests
@@ -14122,6 +14123,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             /** The chat's Fast choice for an agent that advertises a Fast switch (undefined: leave the agent's own). */
             fastMode?: boolean;
             ultrafast?: boolean;
+            /** Force a fresh ACP session when replacing an assistant reply in place (retry). */
+            forceFresh?: boolean;
+            /** Message ID replaced in place on a forceFresh retry turn. */
+            replaceTarget?: string;
         }
     ): Promise<LanguageModel> {
         let model: any;
@@ -14531,6 +14536,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                 }
                 const acpConfig = await this.buildAcpSessionConfig(provider, modelId, options.workspacePath, options.requestThreadId || options.threadId);
                 if (options.requestThreadId) acpConfig.requestThreadId = options.requestThreadId;
+                if (options.forceFresh) acpConfig.forceFresh = true;
+                if (options.replaceTarget) acpConfig.replaceTarget = options.replaceTarget;
 
                 const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
                 // Key the agent's reported context window (usage_update.size) to the model the
@@ -31126,6 +31133,8 @@ ${memoryList}`;
                     reasoningEffort: acpReasoningEffort,
                     fastMode: acpFastMode,
                     ultrafast: acpUltrafast,
+                    forceFresh: Boolean(opts?.retryOfMessageId),
+                    replaceTarget: opts?.retryOfMessageId || undefined,
                 });
             // go-bridge(turnaimodel): a Go-driven attempt on a provider type Go
             // streams leaves the model to Go (the runner builds its own anyway).

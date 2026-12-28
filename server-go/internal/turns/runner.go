@@ -1422,6 +1422,11 @@ func (t *turn) run() {
 	}
 	resp, err := t.turnFinish(ctx, req)
 	t.closeFinalizeWindow()
+	if p.ACP != nil && t.r.ACP != nil {
+		if hs, ok := t.r.ACP().(acpHistorySyncer); ok {
+			hs.SyncHistory(p.ThreadID, p.ProviderID)
+		}
+	}
 	if t.localRetry != nil {
 		// G25: the retry's backoff is a running turn's (Node's controller
 		// reset): a stop claims it and ends the shell (continueLocal).

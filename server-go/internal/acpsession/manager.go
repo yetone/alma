@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -70,6 +71,22 @@ type SessionConfig struct {
 	// the next turn starts afresh with the compacted thread (Discord:
 	// xiaoyumuxi).
 	CompactionMark string
+	// HistoryPath is the thread's activePath message ids that the session is
+	// aligned with; GetOrCreate populates it from ManagerDeps.ActivePath.
+	// When a later turn's activePath no longer extends HistoryPath (e.g. a
+	// message was edited, deleted, rolled back, or switched to another
+	// version), the agent still holds the old branch's context, so the next
+	// turn starts afresh rather than reusing or resuming it.
+	HistoryPath []string
+	// ForceFresh starts a fresh session (skipping both live reuse and parked
+	// resume) for turns replacing an assistant reply in place (retry), whose
+	// activePath update commits only on the first streamed chunk. Not part of
+	// the agent's identity (sameAgent).
+	ForceFresh bool
+	// ReplaceTarget is the message id replaced in place on a ForceFresh retry
+	// turn (when known), so the fresh session's initial HistoryPath stops
+	// before the replaced reply.
+	ReplaceTarget string
 }
 
 // AvailableCommand is an ACP slash command the agent advertises.
@@ -115,11 +132,68 @@ type Session struct {
 	turnMessage       string
 	// secretsStamp is which injected secrets the agent started with (G340).
 	secretsStamp string
+	// historyPath is the latest activePath prefix this session aligns with.
+	historyPath []string
 	// ctxUsed is the agent's last usage_update.used (g_compactguard.go).
 	ctxUsed   int
 	ctxUsedOK bool
 	// liveCtxUsed is the latest matching main-session usage_update.used (never a child's).
 	liveCtxUsed int
+}
+
+// activePathContinues reports whether current extends recorded without
+// replacing, reordering, or truncating any message already seen by the session.
+func activePathContinues(recorded, current []string) bool {
+	if len(recorded) > len(current) {
+		return false
+	}
+	for i := range recorded {
+		if recorded[i] != current[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// trimPathAt returns the prefix of path strictly before target, or nil when
+// target is empty or absent (so a fresh retry session adopts the committed
+// post-replacement activePath on turn end).
+func trimPathAt(path []string, target string) []string {
+	if target == "" {
+		return nil
+	}
+	for i, id := range path {
+		if id == target {
+			return slices.Clone(path[:i])
+		}
+	}
+	return nil
+}
+
+// HistoryPath returns a copy of the activePath prefix this session aligns with.
+func (s *Session) HistoryPath() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.historyPath)
+}
+
+// MatchesHistory reports whether current extends the session's recorded path.
+func (s *Session) MatchesHistory(current []string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return activePathContinues(s.historyPath, current)
+}
+
+func (s *Session) advanceHistoryLocked(current []string) {
+	if activePathContinues(s.historyPath, current) {
+		s.historyPath = slices.Clone(current)
+	}
+}
+
+func (s *Session) advanceHistory(current []string) {
+	s.mu.Lock()
+	s.advanceHistoryLocked(current)
+	s.mu.Unlock()
 }
 
 // LiveContextUsed returns the latest matching main-session usage_update.used.
@@ -196,6 +270,10 @@ type ManagerDeps struct {
 	// read when a turn takes the thread's agent; ok false (a failed read)
 	// keeps the agent. nil: never compacted.
 	CompactionMark func(threadID string) (mark string, ok bool)
+	// ActivePath is the thread's activePath message ids (nil/empty when none),
+	// read when a turn takes or finishes with the thread's agent; ok false (a
+	// failed read) keeps the agent. nil: history tracking disabled.
+	ActivePath func(threadID string) (path []string, ok bool)
 }
 
 // parkedSession is an agent session the idle reaper ended: the thread's
@@ -205,6 +283,7 @@ type parkedSession struct {
 	system               string // the system prompt it had
 	threadID, providerID string
 	cfg                  SessionConfig
+	historyPath          []string
 	at                   time.Time
 }
 
@@ -302,7 +381,8 @@ func (c SessionConfig) sameAgent(o SessionConfig) bool {
 var stoppedPromptWait = 3 * time.Second
 
 // GetOrCreate is getOrCreateSession: the thread's agent for providerID,
-// reused unless its cwd or API-provider env changed.
+// reused unless its cwd, API-provider env, compaction mark, or thread
+// activePath diverged.
 func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*Session, error) {
 	key := SessionKey(threadID, providerID)
 	m.mu.Lock()
@@ -317,10 +397,17 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 			cfg.CompactionMark = pre.Config.CompactionMark
 		}
 	}
+	var curPath []string
+	var pathOK bool
+	if m.d.ActivePath != nil {
+		curPath, pathOK = m.d.ActivePath(threadID)
+	}
 	// Send right after Stop: the agent is most often still ending the stopped
 	// prompt. Replacing it at once lost its context, its cache and its
-	// background tasks, so it gets a moment first.
-	if pre != nil && pre.Guard != nil && pre.secretsStamp == stamp && pre.Config.sameAgent(cfg) {
+	// background tasks, so it gets a moment first — unless the branch itself
+	// diverged (edit/retry), in which case we replace it immediately.
+	preDiverged := cfg.ForceFresh || (pathOK && pre != nil && !pre.MatchesHistory(curPath))
+	if pre != nil && pre.Guard != nil && pre.secretsStamp == stamp && pre.Config.sameAgent(cfg) && !preDiverged {
 		pre.Guard.waitCancelled(stoppedPromptWait)
 	}
 	m.mu.Lock()
@@ -332,16 +419,25 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		// Alma compacted the thread since the agent started: the agent's own
 		// history is the one that was too long.
 		compacted := ex.Config.CompactionMark != cfg.CompactionMark
+		// The thread's activePath diverged (message edited, deleted, rolled
+		// back, branch switched) or this turn replaces a reply in place (retry).
+		historyDiverged := cfg.ForceFresh || (pathOK && !ex.MatchesHistory(curPath))
 		stopping := ex.Guard != nil && ex.Guard.cancelledInflight()
 		agent, isModel := ex.Agent.(*ModelAgent)
 		disconnected := isModel && agent.disconnected()
-		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow && !compacted && !stopping && !disconnected {
+		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow && !compacted && !historyDiverged && !stopping && !disconnected {
 			ex.mu.Lock()
 			ex.lastActiveAt = m.d.Now()
+			if pathOK {
+				ex.advanceHistoryLocked(curPath)
+			}
 			ex.mu.Unlock()
 			m.mu.Unlock()
 			m.d.Log("[ACP] Reusing existing session for thread %s, provider %s", threadID, providerID)
 			return ex, nil
+		}
+		if historyDiverged {
+			m.d.Log("[ACP] Thread history diverged (edit/branch/retry); starting a fresh session (%s)", key)
 		}
 		if overWindow {
 			m.d.Log("[ACP] Context passed the window set on the model and the agent has no compact command; starting a fresh session (%s)", key)
@@ -390,7 +486,16 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	for k, v := range ThreadEnv(alma, turnFile, m.d.APIPort) {
 		env[k] = v
 	}
-	resume, resumeSystem := m.unparkFor(key, cfg)
+	var initPath []string
+	if pathOK {
+		if cfg.ForceFresh {
+			initPath = trimPathAt(curPath, cfg.ReplaceTarget)
+		} else {
+			initPath = slices.Clone(curPath)
+		}
+	}
+	cfg.HistoryPath = initPath
+	resume, resumeSystem := m.unparkFor(key, cfg, curPath, pathOK)
 	if resume != "" {
 		m.d.Log("[ACP] Resuming reaped session %s for thread %s, provider %s (command %s)", resume, threadID, providerID, cfg.Command)
 	} else {
@@ -403,7 +508,8 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	}
 	now := m.d.Now()
 	s := &Session{Key: key, ThreadID: threadID, ProviderID: providerID, Agent: agent, CreatedAt: now, Config: cfg,
-		AlmaThreadID: alma, TurnFile: turnFile, lastActiveAt: now, availableCommands: []AvailableCommand{}, secretsStamp: stamp}
+		AlmaThreadID: alma, TurnFile: turnFile, lastActiveAt: now, availableCommands: []AvailableCommand{},
+		secretsStamp: stamp, historyPath: slices.Clone(initPath)}
 	s.Guard = NewTurnGuard(m.hooks(s), m.d.CancelGrace)
 
 	m.mu.Lock()
@@ -417,6 +523,22 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	m.mu.Unlock()
 	m.ensureReaper()
 	return s, nil
+}
+
+// SyncHistory advances the current session's recorded activePath when the
+// thread's persisted activePath extends it (e.g. after a turn commits its
+// assistant reply).
+func (m *Manager) SyncHistory(threadID, providerID string) {
+	if m == nil || m.d.ActivePath == nil {
+		return
+	}
+	s := m.Get(threadID, providerID)
+	if s == nil {
+		return
+	}
+	if curPath, ok := m.d.ActivePath(threadID); ok {
+		s.advanceHistory(curPath)
+	}
 }
 
 // RecordLinkedProviderModels is recordLinkedProviderModels: a turn's
@@ -501,6 +623,11 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 					m.d.WriteTurnState(s.TurnFile, TurnState{ThreadID: s.AlmaThreadID})
 				}
 				m.mu.Unlock()
+				if m.d.ActivePath != nil {
+					if curPath, ok := m.d.ActivePath(s.ThreadID); ok {
+						s.advanceHistory(curPath)
+					}
+				}
 			}
 			m.ReapIdle(m.d.Now())
 		},
@@ -617,6 +744,15 @@ func (m *Manager) park(s *Session, id, system string, now time.Time) {
 	if id == "" || s.needsFresh(s.Config) {
 		return
 	}
+	parkPath := s.HistoryPath()
+	if m.d.ActivePath != nil {
+		if curPath, ok := m.d.ActivePath(s.ThreadID); ok {
+			if !activePathContinues(parkPath, curPath) {
+				return // the thread already branched/edited away: do not park stale context
+			}
+			parkPath = slices.Clone(curPath)
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.sessions[s.Key] != nil {
@@ -628,7 +764,7 @@ func (m *Manager) park(s *Session, id, system string, now time.Time) {
 			break
 		}
 	}
-	m.parked[s.Key] = parkedSession{id: id, system: system, threadID: s.ThreadID, providerID: s.ProviderID, cfg: s.Config, at: now}
+	m.parked[s.Key] = parkedSession{id: id, system: system, threadID: s.ThreadID, providerID: s.ProviderID, cfg: s.Config, historyPath: parkPath, at: now}
 	for len(m.parked) > maxParked {
 		oldest := ""
 		for k, p := range m.parked {
@@ -641,8 +777,9 @@ func (m *Manager) park(s *Session, id, system string, now time.Time) {
 }
 
 // unparkFor takes key's parked session id, and the system prompt it had,
-// when it ran the same agent (command, cwd, API-provider env); "" otherwise.
-func (m *Manager) unparkFor(key string, cfg SessionConfig) (id, system string) {
+// when it ran the same agent (command, cwd, API-provider env) and still aligns
+// with the thread's compaction mark and activePath; "" otherwise.
+func (m *Manager) unparkFor(key string, cfg SessionConfig, curPath []string, pathOK bool) (id, system string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.parked[key]
@@ -650,7 +787,8 @@ func (m *Manager) unparkFor(key string, cfg SessionConfig) (id, system string) {
 		return "", ""
 	}
 	delete(m.parked, key)
-	if p.cfg.Command != cfg.Command || !p.cfg.sameAgent(cfg) || p.cfg.CompactionMark != cfg.CompactionMark {
+	if cfg.ForceFresh || p.cfg.Command != cfg.Command || !p.cfg.sameAgent(cfg) || p.cfg.CompactionMark != cfg.CompactionMark ||
+		(m.d.ActivePath != nil && pathOK && !activePathContinues(p.historyPath, curPath)) {
 		return "", ""
 	}
 	return p.id, p.system

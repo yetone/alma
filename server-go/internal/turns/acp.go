@@ -56,6 +56,12 @@ type acpContextUsedReader interface {
 	TurnContextUsed(threadID, providerID string) int
 }
 
+// acpHistorySyncer is an optional capability on ACPHost (*acphost.Host) to
+// advance a session's recorded activePath once the turn's reply is persisted.
+type acpHistorySyncer interface {
+	SyncHistory(threadID, providerID string)
+}
+
 // acpSteerPoll is how often an ACP turn polls for a queued steering message
 // while its prompt is in flight.
 var acpSteerPoll = 250 * time.Millisecond

@@ -82,7 +82,7 @@ func (h *Host) Commands(ctx context.Context, threadID, providerID string, c node
 	needsInit := !h.mgr.Has(threadID, providerID)
 	if needsInit {
 		h.d.Log("[ACP] Creating session for commands request: thread=%s, provider=%s", threadID, providerID)
-		m, err := h.session(threadID, providerID, c, source)
+		m, err := h.session(threadID, providerID, c, source, false, "")
 		if err != nil {
 			h.d.Log("[ACP] Error creating session for commands: %v", err)
 			return []acpsession.AvailableCommand{}

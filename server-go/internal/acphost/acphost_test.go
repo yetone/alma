@@ -787,3 +787,116 @@ func TestLiveContextUsageUpdatesAcrossCompactionOnlyForActiveSession(t *testing.
 		t.Fatalf("compact-window events:\ngot:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want2, "\n"))
 	}
 }
+
+func TestModelResetsSessionOnActivePathEditAndRetry(t *testing.T) {
+	a := &fakeAgent{
+		promptFn: func(_ context.Context, conn *acp.Connection) (any, error) {
+			_ = conn.SendNotification(acp.MethodSessionUpdate, jsjson.Obj(
+				"sessionId", "sess-1",
+				"update", jsjson.Obj("sessionUpdate", "usage_update", "used", 42000, "size", 258400),
+			))
+			return jsjson.Obj("stopReason", "end_turn"), nil
+		},
+	}
+	db, err := store.Open(filepath.Join(t.TempDir(), store.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.Exec(`CREATE TABLE chat_threads (id TEXT PRIMARY KEY, metadata TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, metadata TEXT, created_at TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	setPath := func(meta string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT INTO chat_threads (id, metadata) VALUES ('th-edit', ?) ON CONFLICT(id) DO UPDATE SET metadata = excluded.metadata`, meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setPath(`{"activePath":["th-edit--u1"]}`)
+
+	h, _ := newHost(t, a, db)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	c := cfg
+	c.Command = "codex-acp"
+	c.Cwd = t.TempDir()
+	pt := &nodebridge.TurnPrepareResponse{
+		ThreadID: "th-edit", ProviderID: "codex-acp", ModelID: "gpt-6.3-astra",
+		ACP: &nodebridge.TurnACP{Config: c, AcpCommand: "codex-acp"},
+	}
+
+	m1, err := h.Model(ctx, pt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := m1.DoStream(ctx, provider.CallOptions{
+		Prompt: provider.Prompt{{Role: provider.RoleUser, Content: []provider.Part{{Type: provider.PartText, Text: "old prompt"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range res.Stream {
+	}
+
+	// Normal follow-up turn extends activePath and reuses the same model/session.
+	setPath(`{"activePath":["th-edit--u1","th-edit--a1"]}`)
+	h.SyncHistory("th-edit", "codex-acp")
+	if used, _, ok := h.LiveContextUsage("th-edit", "codex-acp", "gpt-6.3-astra"); !ok || used != 42000 {
+		t.Fatalf("LiveContextUsage before edit: used=%d ok=%v, want 42000 true", used, ok)
+	}
+	setPath(`{"activePath":["th-edit--u1","th-edit--a1","th-edit--u2"]}`)
+	m2, err := h.Model(ctx, pt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2 != m1 {
+		t.Fatal("normal follow-up turn recreated ACP model")
+	}
+
+	// Editing u1 replaces activePath with [th-edit--u1v2]: LiveContextUsage drops
+	// and the next Model() creates a brand-new ACP session.
+	setPath(`{"activePath":["th-edit--u1v2"]}`)
+	if _, _, ok := h.LiveContextUsage("th-edit", "codex-acp", "gpt-6.3-astra"); ok {
+		t.Fatal("LiveContextUsage must drop once activePath diverges")
+	}
+	m3, err := h.Model(ctx, pt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m3 == m1 {
+		t.Fatal("editing message reused stale ACP model/session")
+	}
+
+	// Retrying an assistant reply in place resets the ACP session even while the
+	// old assistant row is still on activePath, including Node-prepared retries
+	// that carry replaceAtMessageId in InsertOptions rather than RetryOf.
+	setPath(`{"activePath":["th-edit--u1v2","th-edit--a1v2"]}`)
+	h.SyncHistory("th-edit", "codex-acp")
+	replID := "th-edit--a1v3"
+	retryPT := *pt
+	retryPT.RetryReplacementStorageID = &replID
+	retryPT.InsertOptions = []byte(`{"replaceAtMessageId":"th-edit--a1v2"}`)
+	m4, err := h.Model(ctx, &retryPT, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m4 == m3 {
+		t.Fatal("retrying assistant message reused stale ACP model/session")
+	}
+	// After the retry commits its replacement reply, the next normal turn reuses
+	// the fresh retry session instead of resetting a second time.
+	setPath(`{"activePath":["th-edit--u1v2","th-edit--a1v3"]}`)
+	h.SyncHistory("th-edit", "codex-acp")
+	setPath(`{"activePath":["th-edit--u1v2","th-edit--a1v3","th-edit--u2"]}`)
+	m5, err := h.Model(ctx, pt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m5 != m4 {
+		t.Fatal("normal turn after retry unnecessarily recreated ACP model/session")
+	}
+}

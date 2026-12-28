@@ -178,6 +178,9 @@ func New(d Deps) *Host {
 	if md.CompactionMark == nil && d.DB != nil {
 		md.CompactionMark = h.compactionMark
 	}
+	if md.ActivePath == nil && d.DB != nil {
+		md.ActivePath = h.activePath
+	}
 	prevOnDispose := md.OnDispose
 	md.OnDispose = func(s *acpsession.Session) {
 		h.forgetSession(s)
@@ -206,6 +209,73 @@ func (h *Host) compactionMark(threadID string) (string, bool) {
 		return "", true
 	}
 	return id, err == nil
+}
+
+// activePath reads the thread's activePath message ids from chat_threads.metadata
+// for acpsession.ManagerDeps.ActivePath. A missing thread or missing activePath
+// returns (nil, true); a DB error returns (nil, false).
+func (h *Host) activePath(threadID string) ([]string, bool) {
+	db := h.d.DB()
+	if db == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var metaRaw sql.NullString
+	err := db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ?`, threadID).Scan(&metaRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, true
+	}
+	if err != nil {
+		return nil, false
+	}
+	if !metaRaw.Valid || metaRaw.String == "" {
+		return nil, true
+	}
+	v, err := jsonx.Parse([]byte(metaRaw.String))
+	if err != nil {
+		return nil, false
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return nil, true
+	}
+	arr, ok := o.Val("activePath").([]any)
+	if !ok {
+		return nil, true
+	}
+	path := make([]string, 0, len(arr))
+	for _, x := range arr {
+		if s, ok := x.(string); ok && s != "" {
+			path = append(path, s)
+		}
+	}
+	return path, true
+}
+
+// retryReplaceTarget returns the message id being replaced in place on a retry
+// turn: p.RetryOf on Go-composed turns, or InsertOptions.replaceAtMessageId on
+// Node-prepared turns where RetryOf is not sent over the wire.
+func retryReplaceTarget(p *nodebridge.TurnPrepareResponse) string {
+	if p == nil {
+		return ""
+	}
+	if p.RetryOf != "" {
+		return p.RetryOf
+	}
+	if len(p.InsertOptions) == 0 {
+		return ""
+	}
+	v, err := jsonx.Parse(p.InsertOptions)
+	if err != nil {
+		return ""
+	}
+	o, ok := jsonx.AsObject(v)
+	if !ok {
+		return ""
+	}
+	s, _ := o.Val("replaceAtMessageId").(string)
+	return s
 }
 
 // forgetSession drops per-model pin/target state when a session is retired
@@ -251,7 +321,9 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	if p.ACP == nil {
 		return nil, fmt.Errorf("ACP turn without a session config")
 	}
-	m, err := h.session(p.ThreadID, p.ProviderID, p.ACP.Config, p.ACP.Source)
+	replaceTarget := retryReplaceTarget(p)
+	forceFresh := p.RetryReplacementStorageID != nil || replaceTarget != ""
+	m, err := h.session(p.ThreadID, p.ProviderID, p.ACP.Config, p.ACP.Source, forceFresh, replaceTarget)
 	if err != nil {
 		return nil, err
 	}
@@ -363,12 +435,13 @@ func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID strin
 // session is getOrCreateSession + cleanupOtherProvidersForThread +
 // setupSessionUpdateHandler: the thread's agent for the provider, the
 // thread's other agents stopped, its update hooks wired.
-func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, source string) (*acp.Model, error) {
+func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, source string, forceFresh bool, replaceTarget string) (*acp.Model, error) {
 	s, err := h.mgr.GetOrCreate(threadID, providerID, acpsession.SessionConfig{
 		Command: c.Command, Args: c.Args, Cwd: c.Cwd, RequestThreadID: c.RequestThreadID,
 		AuthMethodID: c.AuthMethodID, APIProviderEnv: c.APIProviderEnv, LinkedProviderID: c.LinkedProviderID,
 		TargetModelID: c.TargetModelID, PassthroughModelIDs: c.PassthroughModelIDs, MCPServers: c.MCPServers,
 		SpawnCwd: c.SpawnCwd, AdditionalDirectories: c.AdditionalDirectories, CompactWindow: c.CompactWindow,
+		ForceFresh: forceFresh, ReplaceTarget: replaceTarget,
 	})
 	if err != nil {
 		return nil, err
@@ -499,7 +572,19 @@ func (h *Host) LiveContextUsage(threadID, providerID, modelID string) (used int,
 	if !markOK || mark != s.Config.CompactionMark {
 		return 0, false, false
 	}
+	if path, pathOK := h.activePath(threadID); pathOK && !s.MatchesHistory(path) {
+		return 0, false, false
+	}
 	return used, s.Guard != nil && s.Guard.HasInflight(), true
+}
+
+// SyncHistory advances the session's recorded activePath once a turn commits
+// its assistant reply, without overwriting a diverged branch.
+func (h *Host) SyncHistory(threadID, providerID string) {
+	if h == nil || h.mgr == nil {
+		return
+	}
+	h.mgr.SyncHistory(threadID, providerID)
 }
 
 // TurnContextUsed returns the latest matching usage_update.used recorded

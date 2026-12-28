@@ -221,6 +221,10 @@ export interface ACPSessionConfig {
      * the agent's session (acp-compact-guard.ts). Not part of the agent's
      * identity: changing it never restarts the agent by itself. */
     compactWindow?: number;
+    /** Force a fresh session for turns replacing an assistant reply in place (retry/regenerate). */
+    forceFresh?: boolean;
+    /** Message ID replaced in place on a forceFresh retry turn, when known. */
+    replaceTarget?: string;
 }
 
 interface ACPSession {
@@ -255,6 +259,8 @@ interface ACPSession {
     liveContextUsed?: number;
     /** The thread's latest compaction by Alma when the agent started (useCompactionMark). */
     compactionMark?: string;
+    /** The thread's activePath prefix this session is aligned with (useActivePath). */
+    historyPath?: string[];
 }
 
 /**
@@ -1116,6 +1122,7 @@ class ACPSessionManager {
     }
 
     private compactionMarkOf: ((threadId: string) => string | undefined) | null = null;
+    private activePathOf: ((threadId: string) => string[] | undefined) | null = null;
 
     /**
      * The thread's latest compaction by Alma: its indicator's id, '' for none,
@@ -1126,6 +1133,33 @@ class ACPSessionManager {
      */
     useCompactionMark(read: (threadId: string) => string | undefined): void {
         this.compactionMarkOf = read;
+    }
+
+    /**
+     * The thread's current activePath message ids: [] when none, undefined
+     * when it could not be read (the agent is kept). When a later turn's
+     * activePath no longer extends the session's recorded path (edit, branch
+     * switch, delete, rollback), the next turn starts a fresh session instead
+     * of reusing the old branch's agent. server-go acpsession Deps.ActivePath
+     * is the Go twin.
+     */
+    useActivePath(read: (threadId: string) => string[] | undefined): void {
+        this.activePathOf = read;
+    }
+
+    private activePathContinues(recorded: string[] | undefined, current: string[]): boolean {
+        if (!recorded || recorded.length === 0) return true;
+        if (recorded.length > current.length) return false;
+        for (let i = 0; i < recorded.length; i++) {
+            if (recorded[i] !== current[i]) return false;
+        }
+        return true;
+    }
+
+    private trimPathAt(path: string[] | undefined, target?: string): string[] | undefined {
+        if (!path || !target) return undefined;
+        const idx = path.indexOf(target);
+        return idx >= 0 ? path.slice(0, idx) : undefined;
     }
 
     private isClaudeCodeSession(session: ACPSession): boolean {
@@ -1144,8 +1178,11 @@ class ACPSessionManager {
         const preexisting = this.sessions.get(sessionKey);
         const secretEnv = this.secretEnv();
         const secretsStamp = acpSecretsStamp(secretEnv);
+        const prePath = this.activePathOf ? this.activePathOf(threadId) : undefined;
         const mayCreate =
             !preexisting ||
+            Boolean(config.forceFresh) ||
+            (prePath !== undefined && !this.activePathContinues(preexisting.historyPath, prePath)) ||
             preexisting.config.cwd !== config.cwd ||
             sameDirs(preexisting.config.additionalDirectories, config.additionalDirectories) === false ||
             (preexisting.secretsStamp ?? '') !== secretsStamp ||
@@ -1153,6 +1190,7 @@ class ACPSessionManager {
         const claudeExecutableEnv = mayCreate ? await claudeCodeExecutableOverrides(config.command, config.args, { env: config.apiProviderEnv }) : {};
         const existingSession = this.sessions.get(sessionKey);
         const compactionMark = this.compactionMarkOf ? (this.compactionMarkOf(threadId) ?? existingSession?.compactionMark) : undefined;
+        const activePath = this.activePathOf ? this.activePathOf(threadId) : undefined;
 
         if (existingSession) {
             // Check if cwd has changed - if so, we need to recreate the session
@@ -1172,7 +1210,12 @@ class ACPSessionManager {
                 acpCompactDue(existingSession.contextUsed, acpCompactWindowFor(config));
             // Alma compacted the thread since the agent started.
             const compacted = (existingSession.compactionMark ?? '') !== (compactionMark ?? '');
-            if (cwdChanged || envChanged || secretsChanged || overWindow || compacted) {
+            const historyDiverged =
+                Boolean(config.forceFresh) || (activePath !== undefined && !this.activePathContinues(existingSession.historyPath, activePath));
+            if (cwdChanged || envChanged || secretsChanged || overWindow || compacted || historyDiverged) {
+                if (historyDiverged) {
+                    console.log(`[ACP] Thread history diverged (edit/branch/retry); starting a fresh session`);
+                }
                 if (compacted) {
                     console.log(`[ACP] Alma compacted the thread; starting a fresh session with the compacted history`);
                 }
@@ -1202,6 +1245,9 @@ class ACPSessionManager {
             } else {
                 console.log(`[ACP] Reusing existing session for thread ${threadId}, provider ${providerId}`);
                 existingSession.lastActiveAt = Date.now();
+                if (activePath !== undefined && this.activePathContinues(existingSession.historyPath, activePath)) {
+                    existingSession.historyPath = [...activePath];
+                }
                 return existingSession.provider;
             }
         }
@@ -1283,6 +1329,7 @@ class ACPSessionManager {
         const provider = (await loadAcpSdk()).createACPProvider(providerOptions);
         if (launch.spawnCwd) pinAgentSpawnCwd(provider, launch.spawnCwd);
 
+        const initialHistoryPath = config.forceFresh ? this.trimPathAt(activePath, config.replaceTarget) : activePath ? [...activePath] : undefined;
         const session: ACPSession = {
             provider,
             threadId,
@@ -1297,6 +1344,7 @@ class ACPSessionManager {
             turnFile,
             secretsStamp,
             compactionMark,
+            historyPath: initialHistoryPath,
         };
 
         this.sessions.set(sessionKey, session);
@@ -1354,6 +1402,12 @@ class ACPSessionManager {
                 if (session.activePrompts === 0) {
                     writeAcpTurnState(session.turnFile, { threadId: session.almaThreadId });
                     session.procBaseline = undefined;
+                    if (this.activePathOf) {
+                        const curPath = this.activePathOf(session.threadId);
+                        if (curPath !== undefined && this.activePathContinues(session.historyPath, curPath)) {
+                            session.historyPath = [...curPath];
+                        }
+                    }
                 }
                 // A run that just ended may push the idle count over the cap.
                 void this.reapIdleSessions();
@@ -1755,6 +1809,10 @@ class ACPSessionManager {
         if (this.compactionMarkOf) {
             const currentMark = this.compactionMarkOf(threadId);
             if (currentMark === undefined || currentMark !== session.compactionMark) return undefined;
+        }
+        if (this.activePathOf) {
+            const curPath = this.activePathOf(threadId);
+            if (curPath !== undefined && !this.activePathContinues(session.historyPath, curPath)) return undefined;
         }
         return { used: session.liveContextUsed, inflight: session.activePrompts > 0 };
     }
