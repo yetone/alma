@@ -568,6 +568,8 @@ data class PendingPrompt(
     val ompForm: Boolean = false,
     /** omp's form is on its Submit row: Enter sends the whole form. */
     val ompSubmit: Boolean = false,
+    /** omp's form has this many top-level fields (from its title). */
+    val ompFormTotal: Int = 0,
     /** Which question of the pending call this prompt is (set by [aligned]
      *  or [fromCall]); needed to walk omp's form fields in order. */
     val callIndex: Int? = null,
@@ -616,6 +618,14 @@ data class PendingPrompt(
     fun isSameQuestion(other: PendingPrompt): Boolean =
         question == other.question && submit == other.submit &&
             options.map { Triple(it.number, it.label, it.checked) } == other.options.map { Triple(it.number, it.label, it.checked) }
+
+    /** The same question and choices, ignoring which boxes are ticked: a
+     *  tap's optimistic tick may reach the screen before a queued tap runs. */
+    fun isSamePromptShape(other: PendingPrompt): Boolean =
+        question == other.question && submit == other.submit &&
+            ompForm == other.ompForm && ompSubmit == other.ompSubmit &&
+            options.map { Triple(it.number, it.label, it.checked != null) } ==
+            other.options.map { Triple(it.number, it.label, it.checked != null) }
 
     /** Whether it asks about the same thing as [other]: background agents
      *  ask in turn the same question with the same choices ("Do you want to
@@ -695,7 +705,10 @@ data class PendingPrompt(
                 val labels = (q["options"]?.array ?: emptyList()).map { it["label"]?.string ?: it.string ?: "" }
                 if (labels.isEmpty() || labels.size > options.size) continue
                 val score = labels.zip(options).count { (a, b) -> sameStart(a, b.label) }
-                if (score >= maxOf(1, (labels.size + 1) / 2) && score > (best?.first ?: 0)) best = Triple(score, qi, q)
+                val title = q["question"]?.string
+                val titleBonus = if (this.question != null && title != null && sameStart(title, this.question)) 1 else 0
+                val rank = score * 2 + titleBonus
+                if (score >= maxOf(1, (labels.size + 1) / 2) && rank > (best?.first ?: 0)) best = Triple(rank, qi, q)
             }
             val (_, qi, question) = best ?: continue
             val choices = question["options"]?.array ?: emptyList()
@@ -843,9 +856,6 @@ data class PendingPrompt(
                 )
             }.toMutableList()
             if (options.isEmpty()) return null
-            if (omp && options.none { it.label.startsWith("Type something") }) {
-                options += Option(number = (options.size + 1).toString(), label = "Type something.", selected = false, checked = if (multi) false else null)
-            }
             if (!omp && call.name == "AskUserQuestion" && !multi) {
                 for (label in listOf("Type something.", "Chat about this")) {
                     options += Option(number = (options.size + 1).toString(), label = label, selected = false)
@@ -930,7 +940,9 @@ data class PendingPrompt(
         private val ompAskCheckboxMarkers = setOf("☐", "☑", "[ ]", "[x]", "[X]", "\uf096", "\uf14a")
         private val ompAskCheckedMarkers = setOf("◉", "☑", "(o)", "(O)", "[x]", "[X]", "\uf14a", "\uf192")
         private val ompFormTitle = Regex("""^\s*╭[─\-]*\s*Ask\b""")
+        private val ompFormProgress = Regex("""\b(\d+)\s+of\s+(\d+)\s+answered\b""")
         private val ompFormCursor = Regex("""^\s*([❯›→▶➤>]|\uf054)\s+(.+?)\s*$""")
+        private val ompFormSubmitRow = Regex("""^\s*(?:[❯›→▶➤>]|\uf054)?\s*Submit\s*$""")
         private const val OMP_ASK_OTHER = "Other (type your own)"
         private const val OMP_FORM_OTHER = "Other: type your own"
 
@@ -948,6 +960,7 @@ data class PendingPrompt(
             val footer = lines.indices.lastOrNull { i ->
                 ompAskFooter.containsMatchIn(trimFrame(lines[i]))
             } ?: return null
+            if (inputBoxBelow(lines, footer)) return null
             data class Row(val line: Int, val cursor: Boolean, val marker: String, val label: String)
             val rows = ArrayList<Row>()
             for (i in footer - 1 downTo maxOf(0, footer - 40)) {
@@ -960,10 +973,6 @@ data class PendingPrompt(
             rows.reverse()
             if (rows.size < 2) return null
             val multi = rows.any { it.marker in ompAskCheckboxMarkers }
-            if (rows.none { it.label == "Type something." }) {
-                val last = rows.last()
-                rows += last.copy(line = last.line + 1, cursor = false, label = "Type something.")
-            }
             val options = rows.mapIndexed { i, r ->
                 Option(
                     number = (i + 1).toString(),
@@ -1010,21 +1019,22 @@ data class PendingPrompt(
                     break
                 }
             }
+            if (bottom >= lines.size || inputBoxBelow(lines, bottom)) return null
+            val total = ompFormProgress.find(lines[title])?.groupValues?.get(2)?.toIntOrNull() ?: 1
+            var hasSubmitRow = false
             var submit = false
             var anchor = -1
             for (i in title + 1 until bottom) {
                 val t = trimFrame(lines[i])
-                val c = ompFormCursor.matchEntire(t)
-                if (c != null && c.groupValues[2].trim() == "Submit") {
-                    submit = true
-                    break
+                if (ompFormSubmitRow.matches(t)) {
+                    hasSubmitRow = true
+                    val c = ompFormCursor.matchEntire(t)
+                    if (c != null) submit = true
                 }
                 val m = ompAskRow.matchEntire(t)
-                if (m != null && m.groupValues[1].isNotEmpty()) {
-                    anchor = i
-                    break
-                }
+                if (anchor < 0 && m != null && m.groupValues[1].isNotEmpty()) anchor = i
             }
+            if (!hasSubmitRow) return null
             if (submit) {
                 return PendingPrompt(
                     question = "Review answers",
@@ -1033,6 +1043,7 @@ data class PendingPrompt(
                     cancel = true,
                     ompForm = true,
                     ompSubmit = true,
+                    ompFormTotal = total,
                 )
             }
             if (anchor < 0) return null
@@ -1081,6 +1092,7 @@ data class PendingPrompt(
                 bare = true,
                 cancel = true,
                 ompForm = true,
+                ompFormTotal = total,
                 spaceToggles = multi,
             )
         }
@@ -1093,8 +1105,8 @@ data class PendingPrompt(
             var whole = blankHcNotes(screen.split("\n"))
             agyApproval(whole)?.let { return it }
             ompApproval(whole)?.let { return it }
-            ompAskDialog(whole)?.let { return it }
             ompFormDialog(whole)?.let { return it }
+            ompAskDialog(whole)?.let { return it }
             ompSwitchSheet(whole)?.let { return it }
             val off = maxOf(0, whole.size - 40)
             var raw = whole.subList(off, whole.size)
@@ -1610,6 +1622,7 @@ data class PendingPrompt(
         fun screenDialog(screen: String): Boolean {
             val lines = blankHcNotes(screen.split("\n"))
             if (agyApprovalRow(lines) >= 0 || ompApprovalRow(lines) >= 0 || ompSwitchSheet(lines) != null) return true
+            if (ompFormDialog(lines) != null || ompAskDialog(lines) != null) return true
             val h = hintRow(lines)
             // Keys above the input box are the transcript's: a dialog takes its place.
             return h >= 0 && !underInputBox(lines, h) && !inputBoxBelow(lines, h)

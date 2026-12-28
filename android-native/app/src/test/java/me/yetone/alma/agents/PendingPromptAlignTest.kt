@@ -193,7 +193,7 @@ conversation with Alma. How should the real app work?  counts.
 ╰──────────────────────────────╯
 """
         val p = PendingPrompt.parse(single)!!
-        assertEquals(listOf("Direct implementation", "Plan first", "Type something."), p.options.map { it.label })
+        assertEquals(listOf("Direct implementation", "Plan first"), p.options.map { it.label })
         assertEquals(0, p.cursor)
         assertTrue(p.bare)
         assertFalse(p.spaceToggles)
@@ -250,6 +250,7 @@ conversation with Alma. How should the real app work?  counts.
         val p = PendingPrompt.parse(screen)!!.aligned(listOf(ask))
         assertTrue(p.ompForm)
         assertFalse(p.ompSubmit)
+        assertEquals(3, p.ompFormTotal)
         assertEquals(1, p.callIndex)
         assertEquals("部署与环境约束", p.question)
         assertEquals(listOf(
@@ -282,6 +283,7 @@ conversation with Alma. How should the real app work?  counts.
         val s = PendingPrompt.parse(submitScreen)!!
         assertTrue(s.ompForm)
         assertTrue(s.ompSubmit)
+        assertEquals(3, s.ompFormTotal)
         assertTrue(s.options.isEmpty())
     }
 
@@ -307,6 +309,55 @@ conversation with Alma. How should the real app work?  counts.
         assertEquals(listOf("甲", "乙", "Type something."), p?.options?.map { it.label })
     }
 
+    @Test fun ompAlignedBreaksIdenticalOptionTiesByQuestion() {
+        val screen = """
+╭─ Ask · 0 of 2 answered ──────────────────────────────╮
+│ Second question                                      │
+│ ❯ ○ Yes                                              │
+│   ○ No                                               │
+│   Submit                                             │
+╰──────────────────────────────────────────────────────╯
+"""
+        val ask = call("""{"id":"t1","name":"ask_user_question","input":{"questions":[
+          {"question":"First question","options":[{"label":"Yes"},{"label":"No"}]},
+          {"question":"Second question","options":[{"label":"Yes"},{"label":"No"}]}
+        ]}}""")
+        val p = PendingPrompt.parse(screen)!!.aligned(listOf(ask))
+        assertEquals(1, p.callIndex)
+        assertEquals("Second question", p.question)
+    }
+
+    @Test fun ompParsersIgnoreDialogsAboveTheInputBox() {
+        val oldAsk = """
+╭──────────────────────────────╮
+│ Which approach?              │
+├──────────────────────────────┤
+│ ❯ ○ Direct implementation    │
+│   ○ Plan first               │
+│ Enter select · ↑/↓ move · Esc cancel │
+╰──────────────────────────────╯
+╭──────────────────────────────╮
+│ ❯                            │
+│                              │
+╰──────────────────────────────╯
+"""
+        assertFalse(PendingPrompt.screenDialog(oldAsk))
+        val form = """
+╭─ Ask ────────────────────────────────────────────────╮
+│ Old question                                         │
+│ ❯ ☐ A                                                │
+│   ☐ B                                                │
+│   Submit                                             │
+╰──────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────╮
+│ ❯ type a message                                     │
+│                                                      │
+╰──────────────────────────────────────────────────────╯
+"""
+        assertFalse(PendingPrompt.screenDialog(form))
+        assertNull(PendingPrompt.parse(form))
+    }
+
     @Test fun ompPromptKeysRequireAReadCursor() {
         val p = PendingPrompt(
             question = "Which?",
@@ -326,9 +377,8 @@ conversation with Alma. How should the real app work?  counts.
             listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}] }]}}""")),
             omp = true,
         )!!
-        assertEquals(listOf("A", "B", "Type something."), multi.options.map { it.label })
-        assertEquals(listOf(false, false, false), multi.options.map { it.checked })
-        assertTrue(multi.isFreeText(2))
+        assertEquals(listOf("A", "B"), multi.options.map { it.label })
+        assertEquals(listOf(false, false), multi.options.map { it.checked })
         val pi = PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"选哪个？","options":["甲","乙"]}]}}""")))!!
         assertEquals(listOf("甲", "乙"), pi.options.map { it.label })
         assertNull(PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"Bash","input":{"command":"ls"}}"""))))
