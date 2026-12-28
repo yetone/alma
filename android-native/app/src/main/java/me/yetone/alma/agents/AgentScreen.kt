@@ -799,7 +799,7 @@ data class PendingPrompt(
         val firstLabel = flat(first.label)
         val numberedFirst = flat("1. " + first.label)
         val choicePresent = if (bare) seen.contains(firstLabel.take(16)) else seen.contains(numberedFirst.take(16))
-        return questionText.length >= 2 && firstLabel.length >= 2 &&
+        return questionText.isNotEmpty() && firstLabel.isNotEmpty() &&
             seen.contains(questionText.take(24)) && choicePresent
     }
 
@@ -845,7 +845,7 @@ data class PendingPrompt(
             val q = lowest?.third ?: questions[0]
             val qIndex = lowest?.second ?: 0
             val question = q["question"]?.string?.takeIf { it.isNotEmpty() } ?: return null
-            val multi = q["multiSelect"]?.bool ?: false
+            val multi = q["multiSelect"]?.bool == true || (omp && q["multi"]?.bool == true)
             val options = (q["options"]?.array ?: emptyList()).mapIndexed { i, choice ->
                 Option(
                     number = (i + 1).toString(),

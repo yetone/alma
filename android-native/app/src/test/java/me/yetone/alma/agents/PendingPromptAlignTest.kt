@@ -240,8 +240,8 @@ conversation with Alma. How should the real app work?  counts.
 ╰──────────────────────────────────────────────────────────────╯
 """
         val ask = call("""{"id":"t1","name":"ask_user_question","input":{"questions":[
-          {"question":"这个 agent 需要哪些能力？","multiSelect":true,"options":[{"label":"读屏/写字"},{"label":"发送任务"},{"label":"新建任务"},{"label":"远程电脑"}]},
-          {"question":"部署与环境约束","multiSelect":true,"options":[
+          {"question":"这个 agent 需要哪些能力？","multi":true,"options":[{"label":"读屏/写字"},{"label":"发送任务"},{"label":"新建任务"},{"label":"远程电脑"}]},
+          {"question":"部署与环境约束","multi":true,"options":[
             {"label":"必须能脱离 Alma.app 独立运行"},{"label":"希望单个可执行文件/小工具"},
             {"label":"可以依赖 Alma server 在运行"},{"label":"需要跨平台（macOS/Linux/Windows）"},
             {"label":"只在本机 macOS 用"}]},
@@ -374,11 +374,12 @@ conversation with Alma. How should the real app work?  counts.
 
     @Test fun choicesOfOtherKindsFromTheCall() {
         val multi = PendingPrompt.fromCall(
-            listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}] }]}}""")),
+            listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"Which?","multi":true,"options":[{"label":"A"},{"label":"B"}] }]}}""")),
             omp = true,
         )!!
         assertEquals(listOf("A", "B"), multi.options.map { it.label })
         assertEquals(listOf(false, false), multi.options.map { it.checked })
+        assertTrue(multi.spaceToggles)
         val normalized = PendingPrompt.fromCall(
             listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}] }]}}""")),
             omp = true,
@@ -389,5 +390,13 @@ conversation with Alma. How should the real app work?  counts.
         assertEquals(listOf("甲", "乙"), pi.options.map { it.label })
         assertNull(PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"Bash","input":{"command":"ls"}}"""))))
         assertNull(PendingPrompt.fromCall(emptyList()))
+    }
+
+    @Test fun shownOnAcceptsSingleCharacterQuestionAndOption() {
+        val prompt = PendingPrompt(
+            question = "?",
+            options = listOf(PendingPrompt.Option("1", "A", selected = false)),
+        )
+        assertTrue(prompt.shownOn("?\n1. A"))
     }
 }
