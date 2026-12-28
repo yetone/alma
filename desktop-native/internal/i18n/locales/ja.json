@@ -8393,7 +8393,12 @@
             "pausedReason": "一時停止：{{reason}}",
             "hideGoal": "目標を隠す",
             "showGoal": "目標を表示",
-            "manageMembers": "メンバー管理："
+            "manageMembers": "メンバー管理：",
+            "emptyTitle": "会話を始めましょう",
+            "emptyDetail": "ここはあなたとメンバーが一緒に話す共有ルームです。メッセージを送ると全員が読み、付け加えることがあれば返信します。@ でメンバーを指名すると、そのメンバーに直接尋ねられます。",
+            "emptyAction": "メッセージを書く",
+            "emptyPausedTitle": "このルームは一時停止中です",
+            "emptyPausedDetail": "上の「再開」でルームを再開すると、メンバーが返信します。"
         },
         "goal": {
             "title": "目標：{{title}}",

@@ -8469,7 +8469,12 @@
             "pausedReason": "Paused: {{reason}}",
             "hideGoal": "Hide Goal",
             "showGoal": "Show Goal",
-            "manageMembers": "Manage members:"
+            "manageMembers": "Manage members:",
+            "emptyTitle": "Start the conversation",
+            "emptyDetail": "This is a shared room for you and its members. Send a message and every member reads it, replying when they have something to add. Mention someone with @ to ask them directly.",
+            "emptyAction": "Write a message",
+            "emptyPausedTitle": "This room is paused",
+            "emptyPausedDetail": "Resume the room above to let its members reply."
         },
         "goal": {
             "title": "Goal: {{title}}",

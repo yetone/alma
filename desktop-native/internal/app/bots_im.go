@@ -342,10 +342,43 @@ func (a *App) botIMChat(c *ui.Context, p *theme.Palette, ts *threadState) {
 	a.cmpNoteFree(pane)            // composer_expand.go
 	a.mpThreadFade(c, pane, ts.id) // mp_messages.go
 	pane.Children(func() {
-		a.botIMList(c, p, ts, msgs)
+		if !a.botIMRoomEmpty(c, p, ts, msgs) {
+			a.botIMList(c, p, ts, msgs)
+		}
 		a.botIMApprovals(c, p, ts)
 		a.botIMBrowserGuide(c, p, ts, msgs)
 	})
+}
+
+// botIMRoomEmpty draws a room's first-run guide in place of an empty stream:
+// what the room is, how its members answer, and a button that puts the caret
+// in the composer. A room with no messages otherwise showed only the member
+// chips and blank space (yetone/alma#82). A paused room says to resume it
+// first; a bot DM keeps its own blank stream.
+func (a *App) botIMRoomEmpty(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message) bool {
+	room := a.botRoomFor(ts.id)
+	if room == nil || len(msgs) > 0 || a.generating[ts.id] || len(a.botRoomThinking(room)) > 0 {
+		return false
+	}
+	T := i18n.T
+	title := T("bots.room.emptyTitle", "Start the conversation")
+	detail := T("bots.room.emptyDetail", "This is a shared room for you and its members. Send a message and every member reads it, replying when they have something to add. Mention someone with @ to ask them directly.")
+	if room.Paused {
+		title = T("bots.room.emptyPausedTitle", "This room is paused")
+		detail = T("bots.room.emptyPausedDetail", "Resume the room above to let its members reply.")
+	}
+	ui.Column(c.Key("room-empty-"+room.ThreadID)).Grow(1).MinHeight(0).Justify(ui.Center).AlignItems(ui.Center).Padding(0, 19.5).Children(func() {
+		ui.Column(c).MaxWidth(360).AlignItems(ui.Center).Gap(6.5).Children(func() {
+			ui.Text(c, title).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Center)
+			ui.Text(c, detail).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Center).Wrap()
+			if !room.Paused {
+				if d6SmButton(c.Key("room-empty-write"), p, btnPrimary, T("bots.room.emptyAction", "Write a message"), false).Clicked() {
+					a.f6.cmpReq = true
+				}
+			}
+		})
+	})
+	return true
 }
 
 // botIMApprovals is every approval this thread waits on, under the stream.

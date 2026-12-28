@@ -8445,7 +8445,12 @@
             "pausedReason": "已暂停：{{reason}}",
             "hideGoal": "隐藏目标",
             "showGoal": "显示目标",
-            "manageMembers": "管理成员："
+            "manageMembers": "管理成员：",
+            "emptyTitle": "开始对话",
+            "emptyDetail": "这是一个你和成员共同参与的共享房间。发送一条消息，所有成员都会读到，并在有补充时回复；用 @ 提及某位成员可以直接向它提问。",
+            "emptyAction": "写一条消息",
+            "emptyPausedTitle": "房间已暂停",
+            "emptyPausedDetail": "在上方恢复房间后，成员才会回复。"
         },
         "goal": {
             "title": "目标：{{title}}",
