@@ -34,6 +34,7 @@ import (
 const (
 	cuConnectTimeout = 4 * time.Second
 	cuShotTimeout    = 30 * time.Second
+	cuDisplayTimeout = 8 * time.Second
 	cuIdleSeconds    = 900
 )
 
@@ -90,14 +91,19 @@ type cuReply struct {
 }
 
 // ShotDisplay is computerUseManager.shotDisplay({one_shot: true}): the
-// main display as a JPEG at out, at most maxWidth wide.
-func (d *CUDaemon) ShotDisplay(out string, maxWidth int, quality float64) (string, error) {
+// display displayID as a JPEG at out, at most maxWidth wide. 0 asks for
+// the main display and sends no display_id, as Node's shot does.
+func (d *CUDaemon) ShotDisplay(out string, maxWidth int, quality float64, displayID int) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.ensureLocked(); err != nil {
 		return "", err
 	}
-	data, err := d.sendLocked("shot_display", map[string]any{"out": out, "max_width": maxWidth, "quality": quality, "one_shot": true}, cuShotTimeout)
+	args := map[string]any{"out": out, "max_width": maxWidth, "quality": quality, "one_shot": true}
+	if displayID != 0 {
+		args["display_id"] = displayID
+	}
+	data, err := d.sendLocked("shot_display", args, cuShotTimeout)
 	if err != nil {
 		return "", err
 	}
@@ -108,6 +114,36 @@ func (d *CUDaemon) ShotDisplay(out string, maxWidth int, quality float64) (strin
 		return "", errors.New("shot_display: no path in reply")
 	}
 	return r.Path, nil
+}
+
+// ActiveDisplay is the display the user is working on: the one the
+// frontmost window is on, from the daemon's screen_windows (no icons, no
+// thumbnails: the recorder asks on every capture). A Mac with one display
+// answers with that display, an older daemon with an error, and both leave
+// the main display in use.
+func (d *CUDaemon) ActiveDisplay() (int, error) {
+	data, err := d.Call("screen_windows", map[string]any{"icons": false, "thumb_width": 0}, cuDisplayTimeout)
+	if err != nil {
+		return 0, err
+	}
+	var r struct {
+		Windows []struct {
+			DisplayID int  `json:"displayId"`
+			Focused   bool `json:"focused"`
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return 0, fmt.Errorf("screen_windows: %v", err)
+	}
+	// screen_windows marks the frontmost window of the frontmost app, and
+	// no row when that app has no window a person would call one: the
+	// desktop, a menu bar app. There is no display to follow then.
+	for _, w := range r.Windows {
+		if w.Focused && w.DisplayID != 0 {
+			return w.DisplayID, nil
+		}
+	}
+	return 0, errors.New("screen_windows: no focused window")
 }
 
 // Call sends one command to the daemon (started or adopted first) and

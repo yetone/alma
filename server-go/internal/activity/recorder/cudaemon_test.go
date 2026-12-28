@@ -89,7 +89,7 @@ func TestCUDaemonSpawnShotAndReuse(t *testing.T) {
 		mu.Unlock()
 	}, Grants: func() (bool, bool) { return true, true }}
 	out := filepath.Join(ud, "a.jpg")
-	p, err := d.ShotDisplay(out, 160, 0.4)
+	p, err := d.ShotDisplay(out, 160, 0.4, 0)
 	if err != nil || p != out {
 		t.Fatalf("shot: %q %v", p, err)
 	}
@@ -99,7 +99,7 @@ func TestCUDaemonSpawnShotAndReuse(t *testing.T) {
 	if !d.Started() {
 		t.Fatal("daemon not spawned")
 	}
-	if _, err := d.ShotDisplay(filepath.Join(ud, "b.jpg"), 160, 0.4); err != nil {
+	if _, err := d.ShotDisplay(filepath.Join(ud, "b.jpg"), 160, 0.4, 0); err != nil {
 		t.Fatal(err)
 	}
 	// One daemon, one connection, both shots on it; no permissions probe for
@@ -110,7 +110,7 @@ func TestCUDaemonSpawnShotAndReuse(t *testing.T) {
 	// A second client (Node, waking) adopts the same daemon: the grants
 	// match, so it is kept.
 	d2 := &CUDaemon{Helper: func() string { return bin }, UserData: filepath.Join(ud, "data"), Grants: func() (bool, bool) { return true, true }}
-	if _, err := d2.ShotDisplay(filepath.Join(ud, "c.jpg"), 160, 0.4); err != nil {
+	if _, err := d2.ShotDisplay(filepath.Join(ud, "c.jpg"), 160, 0.4, 0); err != nil {
 		t.Fatal(err)
 	}
 	if d2.Started() {
@@ -128,7 +128,7 @@ func TestCUDaemonSpawnShotAndReuse(t *testing.T) {
 	if d.Started() {
 		t.Fatal("daemon still running after Close")
 	}
-	if _, err := d.ShotDisplay(filepath.Join(ud, "d.jpg"), 160, 0.4); err == nil || err.Error() != "Alma is quitting." {
+	if _, err := d.ShotDisplay(filepath.Join(ud, "d.jpg"), 160, 0.4, 0); err == nil || err.Error() != "Alma is quitting." {
 		t.Fatalf("after Close: %v", err)
 	}
 }
@@ -138,9 +138,143 @@ func TestCUDaemonMissingFrameAndHelper(t *testing.T) {
 	if d.Available() {
 		t.Fatal("available without a helper")
 	}
-	if _, err := d.ShotDisplay("/x.jpg", 10, 10); err == nil || !strings.Contains(err.Error(), "helper not found") {
+	if _, err := d.ShotDisplay("/x.jpg", 10, 10, 0); err == nil || !strings.Contains(err.Error(), "helper not found") {
 		t.Fatal(err)
 	}
+}
+
+// A Mac with a second monitor: the daemon says which display the front
+// window is on, and the shot asks for that display by id. The main display
+// is asked for as Node asks for it, with no display_id.
+func TestCUDaemonActiveDisplayAndShotDisplay(t *testing.T) {
+	ud, sock, d := cuFakeClient(t)
+	defer d.Close()
+	f := serveCU(t, sock, `[{"id":1,"displayId":2},{"id":2,"displayId":7,"focused":true}]`)
+	if got, err := d.ActiveDisplay(); err != nil || got != 7 {
+		t.Fatalf("active display = %d, %v; want 7", got, err)
+	}
+	for _, id := range []int{7, 0} {
+		if _, err := d.ShotDisplay(filepath.Join(ud, "a.jpg"), 160, 0.4, id); err != nil {
+			t.Fatalf("shot of display %d: %v", id, err)
+		}
+	}
+	reqs := f.list()
+	if len(reqs) != 3 {
+		t.Fatalf("requests: %v", reqs)
+	}
+	// No icons, no thumbnails: the recorder asks on every capture.
+	if reqs[0].Cmd != "screen_windows" || reqs[0].Args["icons"] != false || reqs[0].Args["thumb_width"] != float64(0) {
+		t.Fatalf("screen_windows args: %v", reqs[0].Args)
+	}
+	if reqs[1].Cmd != "shot_display" || reqs[1].Args["display_id"] != float64(7) {
+		t.Fatalf("shot_display of the second display: %v", reqs[1].Args)
+	}
+	if _, ok := reqs[2].Args["display_id"]; ok {
+		t.Fatalf("the main display was asked for by id: %v", reqs[2].Args)
+	}
+}
+
+// No window to follow leaves the main display: the front app has no
+// window a person would call one, or the helper is older than
+// screen_windows and answers an error.
+func TestCUDaemonActiveDisplayUnknown(t *testing.T) {
+	for _, tc := range []struct{ name, windows string }{
+		{"no focused window", `[{"id":1,"displayId":2},{"id":2,"displayId":7}]`},
+		{"no windows", `[]`},
+		{"unknown cmd", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, sock, d := cuFakeClient(t)
+			defer d.Close()
+			serveCU(t, sock, tc.windows)
+			if got, err := d.ActiveDisplay(); err == nil || got != 0 {
+				t.Fatalf("active display = %d, %v; want an error", got, err)
+			}
+		})
+	}
+}
+
+// cuFakeClient is a CUDaemon on a socket of its own, and the socket.
+func cuFakeClient(t *testing.T) (ud, sock string, d *CUDaemon) {
+	t.Helper()
+	// A short folder: unix socket paths are limited to ~104 bytes.
+	ud, err := os.MkdirTemp("/tmp", "cu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(ud) })
+	helper := "/x/AlmaComputerUse"
+	return ud, CUSocketPath(ud, helper), &CUDaemon{Helper: func() string { return helper }, UserData: ud, Logf: t.Logf}
+}
+
+// cuReq is one request a fake daemon was asked.
+type cuReq struct {
+	Cmd  string
+	Args map[string]any
+}
+
+// cuServe is the requests a fake daemon was asked, for the test to read.
+type cuServe struct {
+	mu   sync.Mutex
+	reqs []cuReq
+}
+
+func (s *cuServe) list() []cuReq {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]cuReq(nil), s.reqs...)
+}
+
+// serveCU is the daemon side of the lane, on sock: screen_windows answers
+// windows ("" : an error, as a helper older than screen_windows answers
+// it), shot_display answers the path of args.out.
+
+func serveCU(t *testing.T, sock, windows string) *cuServe {
+	t.Helper()
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatalf("listen %s: %v", sock, err)
+	}
+	t.Cleanup(func() { ln.Close(); os.Remove(sock) })
+	s := &cuServe{}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				sc := bufio.NewScanner(c)
+				for sc.Scan() {
+					var req struct {
+						ID   json.RawMessage `json:"id"`
+						Cmd  string          `json:"cmd"`
+						Args map[string]any  `json:"args"`
+					}
+					if json.Unmarshal(sc.Bytes(), &req) != nil {
+						continue
+					}
+					s.mu.Lock()
+					s.reqs = append(s.reqs, cuReq{Cmd: req.Cmd, Args: req.Args})
+					s.mu.Unlock()
+					id := string(req.ID)
+					switch {
+					case req.Cmd == "screen_windows" && windows == "":
+						c.Write([]byte(`{"id":` + id + `,"ok":false,"error":{"code":"invalid_arg","message":"unknown cmd: screen_windows"}}` + "\n"))
+					case req.Cmd == "screen_windows":
+						c.Write([]byte(`{"id":` + id + `,"ok":true,"data":{"windows":` + windows + `}}` + "\n"))
+					case req.Cmd == "shot_display":
+						out, _ := json.Marshal(req.Args["out"])
+						c.Write([]byte(`{"id":` + id + `,"ok":true,"data":{"path":` + string(out) + `,"width":1280,"height":720}}` + "\n"))
+					default:
+						c.Write([]byte(`{"id":` + id + `,"ok":true,"data":{}}` + "\n"))
+					}
+				}
+			}(c)
+		}
+	}()
+	return s
 }
 
 // A daemon this process did not start that lacks a grant the app holds is
@@ -200,7 +334,7 @@ func TestCUDaemonReplacesForeignWithoutGrants(t *testing.T) {
 		mu.Unlock()
 	}}
 	defer d.Close()
-	if _, err := d.ShotDisplay(filepath.Join(ud, "a.jpg"), 160, 0.4); err != nil {
+	if _, err := d.ShotDisplay(filepath.Join(ud, "a.jpg"), 160, 0.4, 0); err != nil {
 		t.Fatal(err)
 	}
 	if !d.Started() {
