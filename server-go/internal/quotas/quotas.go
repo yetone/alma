@@ -66,6 +66,7 @@ type Account struct {
 	AsOf     string // the numbers are from then
 	Windows  []Window
 	own      bool   // read here, not told by a gateway
+	profile  string // provider id for an isolated CLI login, independent of its display name
 	dir      string // the agent's folder it was read from
 }
 
@@ -81,7 +82,8 @@ func (a Account) tells() bool {
 
 // Source is one place accounts are read from.
 type Source struct {
-	Name string
+	Name        string
+	profileName string // current display label of a configured CLI account
 	// Every is how long an answer stands.
 	Every time.Duration
 	// Due says, once Every is over, whether a read can tell anything new
@@ -100,8 +102,9 @@ type kept struct {
 
 // Service serves the accounts.
 type Service struct {
-	Sources []Source
-	Now     func() time.Time // a test sets it
+	Sources  []Source
+	Profiles func(context.Context) []Source // installed, enabled logins can change without a restart
+	Now      func() time.Time               // a test sets it
 	// Label names the login an agent keeps in dir, "" for the agent's own.
 	Label func(dir string) string
 
@@ -177,6 +180,10 @@ func (s *Service) start(src Source, refresh bool) chan struct{} {
 		accounts, ok := src.Read(ctx, refresh)
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if src.profileName != "" {
+			// A local /usage may itself touch the conversations directory.
+			now = s.now()
+		}
 		k.at, k.reading = now, nil
 		if ok {
 			k.accounts, k.told = accounts, now
@@ -189,12 +196,27 @@ func (s *Service) start(src Source, refresh bool) chan struct{} {
 // Accounts are the accounts with something to tell, the agents' own logins
 // first; pending says a read is still under way.
 func (s *Service) Accounts(ctx context.Context, refresh bool) (out []Account, pending bool) {
+	sources := s.Sources
+	if s.Profiles != nil {
+		sources = append(sources[:len(sources):len(sources)], s.Profiles(ctx)...)
+		active := make(map[string]bool, len(sources))
+		for _, src := range sources {
+			active[src.Name] = true
+		}
+		s.mu.Lock()
+		for key, k := range s.kept {
+			if !active[key] && k.reading == nil {
+				delete(s.kept, key)
+			}
+		}
+		s.mu.Unlock()
+	}
 	wait := answerWait
 	if refresh {
 		wait = refreshWait
 	}
 	var reads []chan struct{}
-	for _, src := range s.Sources {
+	for _, src := range sources {
 		if ch := s.start(src, refresh); ch != nil {
 			reads = append(reads, ch)
 		}
@@ -220,12 +242,15 @@ func (s *Service) Accounts(ctx context.Context, refresh bool) (out []Account, pe
 	}
 	s.mu.Lock()
 	var all []Account
-	for _, src := range s.Sources {
+	for _, src := range sources {
 		k := s.kept[src.Name]
 		if k == nil {
 			continue
 		}
 		for _, a := range k.accounts {
+			if src.profileName != "" {
+				a.Name = src.profileName
+			}
 			// A source that has stopped answering: say when it last did.
 			if a.AsOf == "" && k.at.Sub(k.told) > staleAfter {
 				a.AsOf = k.told.UTC().Format(time.RFC3339)
@@ -236,7 +261,7 @@ func (s *Service) Accounts(ctx context.Context, refresh bool) (out []Account, pe
 	s.mu.Unlock()
 	now := s.now()
 	for _, a := range all {
-		if a.own && told(all, a) {
+		if a.own && a.profile == "" && told(all, a) {
 			continue
 		}
 		if a.dir != "" && s.Label != nil {
@@ -325,7 +350,11 @@ func (a Account) id() string {
 		who = a.dir // the label may be changed
 	}
 	h := fnv.New64a()
-	h.Write([]byte(a.Provider + "\n" + a.Name + "\n" + who))
+	if a.profile != "" {
+		h.Write([]byte("profile\n" + a.profile))
+	} else {
+		h.Write([]byte(a.Provider + "\n" + a.Name + "\n" + who))
+	}
 	return a.Provider + ":" + strconv.FormatUint(h.Sum64(), 36)
 }
 

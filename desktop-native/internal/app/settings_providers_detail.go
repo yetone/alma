@@ -1,6 +1,7 @@
 package app
 
 import (
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -139,7 +140,9 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 			})
 		case "acp":
 			a.provACPFields(c, p, st, prov, d, nil)
-			a.agyQuotaBox(c, p, st, prov)
+			if runtime.GOOS != "windows" {
+				a.agyQuotaBox(c, p, st, prov)
+			}
 			a.ccQuotaBox(c, p, st, prov)
 		default:
 			a.provAPIKeyField(c, p, st, prov, d.id)
@@ -567,6 +570,10 @@ func (st *provState) compatible(types map[string]bool) []*api.ProvConfig {
 // API provider, model mapping and MCP servers, then (models, for a custom
 // ACP provider) the installation help.
 func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, d *provDef, models func()) {
+	if runtime.GOOS == "windows" {
+		a.codexQuotaBox(c, p, prov)
+		a.agyQuotaBox(c, p, st, prov)
+	}
 	id := prov.ID
 	if !st.mcpAsked && a.client != nil {
 		st.mcpAsked = true
@@ -949,7 +956,9 @@ func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, 
 	}
 	provCardFrame(c, p, header, func() {
 		a.provACPFields(c, p, st, prov, nil, func() {
-			a.agyQuotaBox(c, p, st, prov)
+			if runtime.GOOS != "windows" {
+				a.agyQuotaBox(c, p, st, prov)
+			}
 			a.ccQuotaBox(c, p, st, prov)
 			a.provModelsSection(c, p, st, prov, provModelsCfg{
 				title: provT("settings.providersUi.models"), fetch: true, headerMb: sgFieldY,

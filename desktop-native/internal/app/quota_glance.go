@@ -58,6 +58,14 @@ type quotaFrom struct {
 
 // quotaHere is this computer's.
 func (a *App) quotaHere() *quotaFrom {
+	if !a.featOn(featQuota) {
+		return nil
+	}
+	return a.localQuotas()
+}
+
+// The sidebar visibility preference does not hide an open provider card.
+func (a *App) localQuotas() *quotaFrom {
 	return a.quotaBy("", func() func(context.Context, bool) (api.QuotaReply, bool, error) {
 		if a.client == nil {
 			return nil
@@ -76,7 +84,7 @@ func (a *App) quotaOf(sel hdsSel) *quotaFrom {
 	if sel.Host == nil || !sel.Host.Remote {
 		return a.quotaHere()
 	}
-	if sel.Store == nil || !sel.State.Connected {
+	if !a.featOn(featQuota) || sel.Store == nil || !sel.State.Connected {
 		return nil
 	}
 	be := sel.Store.Backend
@@ -103,9 +111,6 @@ func (e quotaError) Error() string { return string(e) }
 const errQuotaStatus = quotaError("quotas: not answered")
 
 func (a *App) quotaBy(host string, ask func() func(context.Context, bool) (api.QuotaReply, bool, error)) *quotaFrom {
-	if !a.featOn(featQuota) {
-		return nil
-	}
 	fn := ask()
 	if fn == nil {
 		return nil
@@ -304,12 +309,16 @@ func (g *quotaGlance) togglePin(id string) {
 	cvLocalSet(quotaPinKey, string(raw))
 }
 
+func quotaName(q *api.QuotaAccount) string {
+	if q.Label != "" {
+		return q.Name + " · " + q.Label
+	}
+	return q.Name
+}
+
 // quotaTip is a mark's line in the tooltip.
 func quotaTip(q *api.QuotaAccount, now time.Time) string {
-	s := q.Name
-	if q.Label != "" {
-		s += " · " + q.Label
-	}
+	s := quotaName(q)
 	if _, by, ok := quotaLeft(q); ok {
 		s += " · " + gwQuotaWindowName(by) + " · " + brOaClT("left", "{{pct}} left", "pct", brOaPct(math.Round(100-by.Used)))
 		if by.ResetsAt != "" {

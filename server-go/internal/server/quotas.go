@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,7 @@ import (
 // quotas gathers what is left on each account, for the sidebar.
 func (s *Server) quotas(claude *claudesub.Service, acp *acproutes.Service) *quotas.Service {
 	home := func() string { h, _ := os.UserHomeDir(); return h }
-	return &quotas.Service{Label: loginLabel, Sources: []quotas.Source{
+	service := &quotas.Service{Label: loginLabel, Sources: []quotas.Source{
 		quotas.ClaudeAccounts(home, herdrtranscript.AccountClaudeDirs, claude.IsAuthenticated, claude.Quota),
 		quotas.Codex(func() []string {
 			return herdrtranscript.CodexHomes(home(), home(), os.Getenv("CODEX_HOME"), herdrtranscript.SeenCodexHomes())
@@ -23,6 +24,16 @@ func (s *Server) quotas(claude *claudesub.Service, acp *acproutes.Service) *quot
 		quotas.OpenCodeGo(s.Providers.OpenCodeGoQuotaCards),
 		quotas.Magpie(s.Providers.MagpieQuotaCards),
 	}}
+	if acp.Host.GOOS == "windows" {
+		acp.AgyProfiles = s.Providers.AgyQuotaProfiles
+		service.Profiles = func(ctx context.Context) (sources []quotas.Source) {
+			for _, p := range acp.AgyProfiles(ctx) {
+				sources = append(sources, quotas.AgyProfile(p, acp.ReadAgyProfile))
+			}
+			return sources
+		}
+	}
+	return service
 }
 
 // loginLabel tells an agent's further logins apart: what the person calls the

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
@@ -28,9 +29,16 @@ const Group = "acp-routes"
 // Service serves the group.
 type Service struct {
 	Host acpsession.Host
+	// AgyProfiles lists isolated local accounts. Only the server chooses
+	// their directories, never the request.
+	AgyProfiles   func(context.Context) []AgyProfile
+	profileReads  sync.Map // active CLI invocations, by isolated login
+	usageSessions sync.Map // only session IDs created by the legacy /usage reader
+	profileOnce   sync.Once
+	profileSlots  chan struct{}
 	// Run runs a command and gives its output (exec; a test sets it).
 	Run func(ctx context.Context, bin string, args, env []string) (stdout, stderr string, err error)
-	// Timeout is readAgyUsage's 20s.
+	// Timeout overrides the CLI deadline in tests.
 	Timeout time.Duration
 	// Runs is readSubagentRun's state (G187); Now is Date.now() (a test
 	// sets it).
@@ -171,6 +179,13 @@ func (deferErr) Error() string { return "left to Node" }
 // ReadAgyUsage is readAgyUsage: `agy usage`'s windows, or why there are
 // none.
 func (s *Service) ReadAgyUsage(ctx context.Context) ([]Window, error) {
+	if s.Host.GOOS == "windows" {
+		return s.sharedAgyUsage(ctx, AgyProfile{})
+	}
+	return s.readAgyUsage(ctx, AgyProfile{})
+}
+
+func (s *Service) readAgyUsage(ctx context.Context, profile AgyProfile) ([]Window, error) {
 	key, value := s.Host.AugmentedAcpPath()
 	env := map[string]string{"AGY_BIN": ""}
 	if s.Host.Getenv != nil {
@@ -183,6 +198,10 @@ func (s *Service) ReadAgyUsage(ctx context.Context) ([]Window, error) {
 	timeout := s.Timeout
 	if timeout <= 0 {
 		timeout = 20 * time.Second
+		if s.Host.GOOS == "windows" {
+			// Concurrent ACP startup and the keyring lookup can exceed 20s.
+			timeout = 35 * time.Second
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -195,7 +214,14 @@ func (s *Service) ReadAgyUsage(ctx context.Context) ([]Window, error) {
 		run = runCommand
 	}
 	win := s.Host.GOOS == "windows"
-	stdout, stderr, err := run(ctx, bin, []string{"usage"}, withEnv(withEnv(environ, key, value, win), agyNoUpdateEnv, "true", win))
+	environ = withEnv(withEnv(environ, key, value, win), agyNoUpdateEnv, "true", win)
+	if profile.ID != "" {
+		environ = profile.environment(environ)
+		if !profile.standardLayout() {
+			return s.acpUsage(ctx, profile, bin, environ)
+		}
+	}
+	stdout, stderr, err := run(ctx, bin, []string{"usage"}, environ)
 	rows, ok := ParseAgyUsage(stdout)
 	if !ok {
 		return nil, deferErr{}
@@ -223,7 +249,34 @@ func (e errString) Error() string { return string(e) }
 
 // GET /api/acp/agy-usage → {windows}, or 500 {error}.
 func (s *Service) agyUsage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-	rows, err := s.ReadAgyUsage(r.Context())
+	var profile AgyProfile
+	if id := r.URL.Query().Get("providerId"); id != "" {
+		if s.AgyProfiles != nil {
+			for _, p := range s.AgyProfiles(r.Context()) {
+				if p.ID == id {
+					profile = p
+					break
+				}
+			}
+		}
+		if profile.ID == "" {
+			httpx.Error(w, r, http.StatusNotFound, "Unknown Antigravity profile")
+			return nil
+		}
+	}
+	var rows []Window
+	var err error
+	if profile.ID == "" {
+		rows, err = s.ReadAgyUsage(r.Context())
+	} else {
+		rows, err = s.ReadAgyProfile(r.Context(), profile)
+	}
+	if err != nil && profile.ID != "" {
+		// Never defer an isolated request to the default login or expose
+		// the CLI's stderr, which may contain private account information.
+		httpx.Error(w, r, http.StatusBadGateway, errProfile.Error())
+		return nil
+	}
 	if _, ok := err.(deferErr); ok {
 		return httpx.ErrDefer
 	}
@@ -236,6 +289,9 @@ func (s *Service) agyUsage(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		list[i] = row.Object()
 	}
 	o := jsonx.NewObject()
+	if profile.ID != "" {
+		o.Set("providerId", profile.ID)
+	}
 	o.Set("windows", list)
 	httpx.JSON(w, r, 200, o)
 	return nil

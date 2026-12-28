@@ -86,9 +86,10 @@ type provModelsErr struct{ msg, details string }
 
 // provState is the tab's state (pageState "providers").
 type provState struct {
-	agyQuota   agyQuotaState            // agy_quota.go
-	ccQuota    ccQuotaState             // agy_quota.go
-	gwQuota    map[string]*gwQuotaState // magpie_quota.go, by provider
+	agyQuota   agyQuotaState             // agy_quota.go
+	agyByID    map[string]*agyQuotaState // isolated logins by provider
+	ccQuota    ccQuotaState              // agy_quota.go
+	gwQuota    map[string]*gwQuotaState  // magpie_quota.go, by provider
 	asked      bool
 	loaded     bool
 	loadSeq    int
@@ -518,6 +519,11 @@ func (st *provState) mergeList(ps []api.ProvConfig) {
 		out = append(out, p)
 	}
 	st.list = out
+	for id := range st.agyByID {
+		if pr := st.byID(id); pr == nil || !pr.Enabled {
+			delete(st.agyByID, id)
+		}
+	}
 }
 
 // availFetched tells a fetched capability list (kept across reloads)

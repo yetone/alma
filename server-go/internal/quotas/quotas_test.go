@@ -408,6 +408,47 @@ func TestAgySignedInHasNoTokenFile(t *testing.T) {
 	}
 }
 
+func TestAgyProfilesFollowProviderChanges(t *testing.T) {
+	first := acproutes.AgyProfile{ID: "first", Name: "Work", Dir: t.TempDir(), Data: "antigravity-cli"}
+	second := acproutes.AgyProfile{ID: "second", Name: "Work", Dir: t.TempDir(), Data: "antigravity-acp"}
+	profiles := []acproutes.AgyProfile{first, second}
+	read := func(_ context.Context, p acproutes.AgyProfile) ([]acproutes.Window, error) {
+		left := 0.0
+		if p.ID == first.ID {
+			left = 60
+		}
+		return []acproutes.Window{{Window: "weekly", Remaining: left, ResetsAt: "2099-01-01T00:00:00Z"}}, nil
+	}
+	s := Service{Profiles: func(context.Context) (src []Source) {
+		for _, p := range profiles {
+			src = append(src, AgyProfile(p, read))
+		}
+		return src
+	}}
+	got, pending := s.Accounts(t.Context(), false)
+	if pending || len(got) != 2 || got[0].id() == got[1].id() || got[0].Windows[0].Used != 40 || got[1].Windows[0].Used != 100 {
+		t.Fatalf("different logins with the same name and reset: %+v", got)
+	}
+	id := got[1].id()
+	second.Name = "Personal"
+	profiles = []acproutes.AgyProfile{second}
+	got, _ = s.Accounts(t.Context(), false)
+	if len(got) != 1 || got[0].Name != second.Name || got[0].id() != id || len(s.kept) != 1 {
+		t.Fatalf("removed or renamed profile did not update: %+v", got)
+	}
+	second.Dir = t.TempDir()
+	profiles = []acproutes.AgyProfile{second}
+	read = func(context.Context, acproutes.AgyProfile) ([]acproutes.Window, error) {
+		return nil, errors.New("not signed in")
+	}
+	if got, _ := s.Accounts(t.Context(), false); len(got) != 0 {
+		t.Fatal("a replacement login inherited the previous quota")
+	}
+	if got, ok := AgyProfile(first, read).Read(t.Context(), true); !ok || got != nil {
+		t.Fatal("an unavailable isolated login should clear its previous quota")
+	}
+}
+
 func fixed(name string, every time.Duration, read func() ([]Account, bool)) Source {
 	return Source{Name: name, Every: every, Read: func(context.Context, bool) ([]Account, bool) { return read() }}
 }
