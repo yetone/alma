@@ -158,6 +158,11 @@ func gwFetchBytes(a *App, client *api.Client, u string) ([]byte, error) {
 	if strings.HasPrefix(u, "data:") && strings.Contains(u, ",") {
 		return cvTeamFetch(a, client, u)
 	}
+	// A picture on disk a reply names (file:// or a path): read as the chat
+	// reads it inline, from this computer or the chat's. GwFetch is HTTP only.
+	if client != nil && msgLocalImage(u) {
+		return msgFetchImage(a.ctx, client, u, "")
+	}
 	b, _, err := client.GwFetch(a.ctx, u)
 	return b, err
 }

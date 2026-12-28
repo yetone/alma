@@ -122,12 +122,14 @@ func (a *App) w5MdImage(c *ui.Context, p *theme.Palette, ts *threadState, u stri
 			}
 			img.Opacity(img.AnimateWith("op", op, 150*time.Millisecond, ui.CubicBezier(.4, 0, .2, 1)))
 			if img.Clicked() {
-				a.msgLightbox(c, u, name, threadID, false)
+				// resolved: a relative path resolved in the workspace, so the
+				// Lightbox window (gwFetchBytes) can read the file.
+				a.msgLightbox(c, resolved, name, threadID, false)
 			}
 		}
-		a.w5ImageMenu(c, img, pic, u, name, threadID)
+		a.w5ImageMenu(c, img, pic, resolved, name, threadID)
 		if annot {
-			a.msgAnnotateButton(c, ts, u, name, hov)
+			a.msgAnnotateButton(c, ts, resolved, name, hov)
 		}
 	})
 }
@@ -229,9 +231,9 @@ func (a *App) w5MdOptions(p *theme.Palette, s *msgUIState) {
 			}
 			el.Opacity(el.AnimateWith("w5op", op, 150*time.Millisecond, ui.CubicBezier(.4, 0, .2, 1)))
 			if el.Clicked() {
-				a.msgLightbox(c, dest, name, threadID, false)
+				a.msgLightbox(c, resolved, name, threadID, false)
 			}
 		}
-		a.w5ImageMenu(c, el, pic, dest, name, threadID)
+		a.w5ImageMenu(c, el, pic, resolved, name, threadID)
 	}
 }
