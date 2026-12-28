@@ -69,7 +69,7 @@ func (s *Service) callbackQuery(b *Bot, cq any) {
 				s.cfg.Logf("[TelegramBrain] callback handler panic: %v", p)
 			}
 		}()
-		b.handleCallbackQuery(id, num(chatID), str(data), num(get(cq, "message", "message_id")))
+		b.handleCallbackQuery(id, num(chatID), num(get(cq, "from", "id")), str(data), num(get(cq, "message", "message_id")))
 	}()
 }
 

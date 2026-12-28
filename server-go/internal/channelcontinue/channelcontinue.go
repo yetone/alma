@@ -234,6 +234,27 @@ func titleOf(t Thread) string {
 	return t.Title
 }
 
+// List is the pick list behind /continue list: the recent desktop threads
+// in Recent's order and the message listing them, without attaching.
+// list is empty (with l's "nothing yet" message) when there is nothing to
+// continue.
+func List(ctx context.Context, db *sql.DB, l Lang, platform, chatID, userID string) ([]Thread, string, error) {
+	if db == nil {
+		return nil, "", errors.New("database not open")
+	}
+	list, err := Recent(ctx, db, platform, chatID, userID, Choices)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(list) == 0 {
+		if l == EN {
+			return nil, "No conversations in the Alma app to continue yet.", nil
+		}
+		return nil, "Alma 桌面上还没有可以接着聊的对话。", nil
+	}
+	return list, listText(l, list), nil
+}
+
 // Run is /continue [n] for one chat: it attaches the chat and returns the
 // reply. isGroup refuses it: a group would see the user's desktop history.
 func Run(ctx context.Context, db *sql.DB, l Lang, platform, chatID, userID, args string, isGroup bool) (string, error) {
@@ -246,22 +267,19 @@ func Run(ctx context.Context, db *sql.DB, l Lang, platform, chatID, userID, args
 	if db == nil {
 		return "", errors.New("database not open")
 	}
-	list, err := Recent(ctx, db, platform, chatID, userID, Choices)
+	list, text, err := List(ctx, db, l, platform, chatID, userID)
 	if err != nil {
 		return "", err
 	}
 	if len(list) == 0 {
-		if l == EN {
-			return "No conversations in the Alma app to continue yet.", nil
-		}
-		return "Alma 桌面上还没有可以接着聊的对话。", nil
+		return text, nil
 	}
 	args = strings.TrimSpace(args)
 	pick := 1
 	if args != "" {
 		n, err := strconv.Atoi(args)
 		if err != nil || strings.TrimLeft(args, "0123456789") != "" || n < 1 || n > len(list) {
-			return listText(l, list), nil
+			return text, nil
 		}
 		pick = n
 	}
