@@ -2683,6 +2683,10 @@
                 "label": "変更の切り替え",
                 "description": "パネルを変更で開く、または閉じます"
             },
+            "toggleCommit": {
+                "label": "コミットの切り替え",
+                "description": "パネルをコミットで開く、または閉じます"
+            },
             "togglePreview": {
                 "label": "プレビューの切り替え",
                 "description": "パネルをプレビューで開く、または閉じます"

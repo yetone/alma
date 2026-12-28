@@ -311,6 +311,7 @@ func artTip(c *ui.Context, p *theme.Palette, anchor ui.Element, label, keys stri
 var artTabBinding = map[string]string{
 	artTabTerminal: "toggleTerminal",
 	artTabDiff:     "toggleDiff",
+	artTabCommit:   "toggleCommit",
 	artTabPreview:  "togglePreview",
 	artTabFiles:    "filePicker",
 	artTabSideChat: "sideChat",

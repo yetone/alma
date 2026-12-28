@@ -41,7 +41,7 @@ func TestTipsNameTheirKeys(t *testing.T) {
 	hover("Collapse Sidebar", kbLabel("Cmd+B"))
 	hover("Search", kbLabel("Cmd+K"))
 
-	for id, want := range map[string]string{"goBack": "Cmd+[", "goForward": "Cmd+]", "toggleTerminal": "Cmd+J", "toggleDiff": "Cmd+D"} {
+	for id, want := range map[string]string{"goBack": "Cmd+[", "goForward": "Cmd+]", "toggleTerminal": "Cmd+J", "toggleDiff": "Cmd+D", "toggleCommit": "Cmd+G"} {
 		if got := a.kbTipKeys(id); got != kbLabel(want) {
 			t.Fatalf("%s's tip keys %q, want %q", id, got, kbLabel(want))
 		}

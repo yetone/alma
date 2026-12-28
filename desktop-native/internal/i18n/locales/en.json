@@ -2723,6 +2723,10 @@
                 "label": "Toggle Changes",
                 "description": "Open the panel on Changes, or close it"
             },
+            "toggleCommit": {
+                "label": "Toggle Commit",
+                "description": "Open the panel on Commit, or close it"
+            },
             "togglePreview": {
                 "label": "Toggle Preview",
                 "description": "Open the panel on Preview, or close it"
