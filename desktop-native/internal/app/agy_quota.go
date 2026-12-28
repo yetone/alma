@@ -46,7 +46,13 @@ func (a *App) agyQuotaFetch(s *agyQuotaState) {
 			s.loading = false
 			s.failed = err != nil || len(w) == 0
 			if !s.failed {
-				s.windows = w
+				s.windows = w[:0]
+				for _, win := range w {
+					if !strings.EqualFold(win.Group, "Claude and GPT models") {
+						s.windows = append(s.windows, win)
+					}
+				}
+				s.failed = len(s.windows) == 0
 			}
 		})
 	}()
