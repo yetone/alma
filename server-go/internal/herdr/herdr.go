@@ -108,6 +108,16 @@ type Service struct {
 	// Runtime is the Go herdr runtime, Hub its RuntimeHub; nil leaves the
 	// archive routes to Node (archive_routes.go).
 	Runtime *Runtime
+	// Accounts is the shared multi-account store for Claude Code, Codex and
+	// Antigravity. When nil, Runtime.Accounts is used.
+	Accounts *AgentAccounts
+	// ACPAccounts reports whether the server can start ACP agents on an
+	// AgentAccount even without Herdr Core.
+	ACPAccounts bool
+	// AgentLoginStatus checks CLI login status for (agent, dir) (optional).
+	AgentLoginStatus func(ctx context.Context, agent, dir string) (signedIn bool, email string)
+	// AgentLogin launches interactive browser OAuth sign-in for (agent, dir) (optional).
+	AgentLogin func(ctx context.Context, agent, dir string) error
 	// SweepSleep is svc.sweepSleep, run after the sleep settings change
 	// (nil: none yet).
 	SweepSleep func()
@@ -203,6 +213,13 @@ func (s *Service) Register(r *router.Registry) {
 		if s.Runtime != nil {
 			s.registerRuntime(r)
 		}
+	}
+	if (s.Hub == nil || s.Runtime == nil) && s.Accounts != nil {
+		r.Handle(http.MethodGet, "/api/herdr/accounts", Group, false, s.accountsList)
+		r.Handle(http.MethodPost, "/api/herdr/accounts", Group, true, s.accountAdd)
+		r.Handle(http.MethodPut, "/api/herdr/accounts/:id", Group, true, s.accountRename)
+		r.Handle(http.MethodDelete, "/api/herdr/accounts/:id", Group, true, s.accountRemove)
+		r.Handle(http.MethodPost, "/api/herdr/accounts/:id/login", Group, false, s.accountLoginRoute)
 	}
 }
 

@@ -35,6 +35,7 @@ func (s *Service) registerRuntime(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/accounts", Group, true, s.accountAdd)
 	r.Handle(http.MethodPut, "/api/herdr/accounts/:id", Group, true, s.accountRename)
 	r.Handle(http.MethodDelete, "/api/herdr/accounts/:id", Group, true, s.accountRemove)
+	r.Handle(http.MethodPost, "/api/herdr/accounts/:id/login", Group, false, s.accountLoginRoute)
 	s.registerWorkspaceRoutes(r)
 	s.registerOngoingRoutes(r)
 	s.registerSetupRoutes(r) // G148

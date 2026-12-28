@@ -19,7 +19,11 @@ import (
 // accountsIn is a list in home, forgotten again for the tests after it.
 func accountsIn(t *testing.T, home string) *AgentAccounts {
 	t.Helper()
-	t.Cleanup(func() { herdrtranscript.SetAccountDirs(nil, nil); herdrtranscript.SetAccountNames(nil) })
+	t.Cleanup(func() {
+		herdrtranscript.SetAccountDirs(nil, nil)
+		herdrtranscript.SetAgyAccountDirs(nil)
+		herdrtranscript.SetAccountNames(nil)
+	})
 	return NewAgentAccounts(filepath.Join(home, "accounts.json"), home, nil)
 }
 
@@ -72,12 +76,14 @@ func TestAccountsStore(t *testing.T) {
 		t.Fatalf("%+v %v", again, err)
 	}
 	for _, c := range []struct{ agent, name, dir, why string }{
-		{"agy", "x", "", "claude and codex"},
+		{"pi", "x", "", "claude, codex and agy"},
 		{"claude", "  ", "", "name is required"},
 		{"claude", strings.Repeat("x", 41), "", "too long"},
 		{"claude", "x", "relative/dir", "full path"},
 		{"claude", "x", "~", "folder of its own"},
 		{"claude", "x", "~/.claude/", "default account's"},
+		{"agy", "x", "~/.gemini", "default account's"},
+		{"agy", "x", "~/.gemini/antigravity-cli", "default account's"},
 		{"claude", "x", filepath.Join(home, ".claude-work-account"), "another account's"},
 		{"claude", "x", filepath.Join(home, "a\nrm -rf b"), "can't be used"},
 		{"claude", "x", filepath.Join(home, ".claude", "settings.json"), "not a folder"},
@@ -362,6 +368,70 @@ func TestAccountLogin(t *testing.T) {
 	writeAt(t, `{"OPENAI_API_KEY":"k"}`, dir, "auth.json")
 	if in, email := accountLogin(x); !in || email != "" {
 		t.Error(in, email)
+	}
+	agyDir := t.TempDir()
+	ag := AgentAccount{Agent: "agy", Dir: agyDir}
+	if in, _ := accountLogin(ag); in {
+		t.Error("agy signed in with nothing there")
+	}
+	// Gemini CLI's google_accounts.json must NOT be mistaken for an agy login.
+	writeAt(t, `{"active":"gemini-cli@example.com"}`, agyDir, ".gemini", "google_accounts.json")
+	if in, _ := accountLogin(ag); in {
+		t.Error("gemini cli google_accounts.json should not count as agy login")
+	}
+	agyDir2 := t.TempDir()
+	writeAt(t, `tok`, agyDir2, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+	if in, _ := accountLogin(AgentAccount{Agent: "agy", Dir: agyDir2}); !in {
+		t.Error("agy oauth token file should count as signed in")
+	}
+}
+
+func TestAgyAccountStoreAndRoutes(t *testing.T) {
+	home := t.TempDir()
+	writeAt(t, "[user]\nname = Test\n", home, ".gitconfig")
+	writeAt(t, `tok`, home, ".agy-existing", ".gemini", "antigravity-cli", "antigravity-oauth-token")
+	a := accountsIn(t, home)
+
+	// Found discovers ~/.agy-existing.
+	found := a.Found()
+	if len(found) != 1 || found[0].Agent != "agy" || found[0].Name != "existing" {
+		t.Fatalf("Found = %+v", found)
+	}
+
+	// Add creates ~/.agy-work, shares .gitconfig (not .gemini), and publishes dir to herdrtranscript.
+	work, err := a.Add("agy", "Work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if work.Agent != "agy" || work.Dir != filepath.Join(home, ".agy-work") {
+		t.Fatalf("work = %+v", work)
+	}
+	if runtime.GOOS != "windows" {
+		if b, err := os.ReadFile(filepath.Join(work.Dir, ".gitconfig")); err != nil || !strings.Contains(string(b), "Test") {
+			t.Errorf(".gitconfig not shared: %q %v", b, err)
+		}
+	}
+	if dirs := herdrtranscript.AccountAgyDirs(); !slices.Equal(dirs, []string{work.Dir}) {
+		t.Errorf("AccountAgyDirs = %v, want [%s]", dirs, work.Dir)
+	}
+	if env := AccountEnv(work, "darwin"); env["HOME"] != work.Dir || env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] != "1" {
+		t.Errorf("AccountEnv(darwin) = %v", env)
+	}
+	if env := AccountEnv(work, "windows"); env["USERPROFILE"] != work.Dir || env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] != "1" {
+		t.Errorf("AccountEnv(windows) = %v", env)
+	}
+
+	// Standalone ACPAccounts route works without Herdr Runtime and omits off:true.
+	reg := router.New("")
+	s := &Service{Accounts: a, ACPAccounts: true}
+	s.Register(reg)
+	got := routetest.Obj(t, reg, "GET", "/api/herdr/accounts", "", 200)
+	if got.Val("off") != nil {
+		t.Errorf("ACPAccounts=true should not set off: %v", got)
+	}
+	accs := asList(got.Val("accounts"))
+	if len(accs) != 1 || jsStr(objOf(accs[0]).Val("agent")) != "agy" {
+		t.Fatalf("accounts = %v", accs)
 	}
 }
 
