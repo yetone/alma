@@ -152,6 +152,8 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
         s[k] = async () => undefined;
     for (const k of ['announceMigrate', 'noteUse', 'nameNewPanes', 'nameCodexSessions', 'nameClaudeSessions', 'namePiSessions', 'used', 'statusChanged'])
         s[k] = () => undefined;
+    s.panePermissionMode = () => undefined;
+    s.paneHealthOf = () => ({ limit: null, disc: null, bareShell: false });
     s.activity = { update: () => undefined };
     const AgySessions = s.agy.constructor;
     s.agy = new AgySessions(

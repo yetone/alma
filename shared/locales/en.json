@@ -4239,6 +4239,7 @@
             "msgJoinedGroup": "Bot joined group chat",
             "msgLeftGroup": "Bot left group chat",
             "errPickMember": "Pick at least one bot member",
+            "errSlugTaken": "The handle @{{slug}} is already in use. Pick another one.",
             "msgDeletedRoom": "Deleted room",
             "avatar": "Avatar",
             "avatarFace": "Geometric",

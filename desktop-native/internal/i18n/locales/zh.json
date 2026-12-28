@@ -4237,6 +4237,7 @@
             "msgJoinedGroup": "机器人已加入群聊",
             "msgLeftGroup": "机器人已退出群聊",
             "errPickMember": "请至少选择一个机器人成员",
+            "errSlugTaken": "别名 @{{slug}} 已被占用，请换一个。",
             "msgDeletedRoom": "已删除房间",
             "avatar": "头像",
             "avatarFace": "几何",

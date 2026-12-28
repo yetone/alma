@@ -4195,6 +4195,7 @@
             "msgJoinedGroup": "ボットがグループチャットに参加しました",
             "msgLeftGroup": "ボットがグループチャットから退出しました",
             "errPickMember": "ボットメンバーを 1 人以上選択してください",
+            "errSlugTaken": "ハンドル @{{slug}} はすでに使われています。別の名前にしてください。",
             "msgDeletedRoom": "ルームを削除しました",
             "avatar": "アバター",
             "avatarFace": "ジオメトリ",

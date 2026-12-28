@@ -141,6 +141,11 @@ type CreateBotInput struct {
 	Routing         map[string]any    `json:"routing,omitempty"`
 	ChannelConfig   map[string]any    `json:"channelConfig,omitempty"`
 	Enabled         *bool             `json:"enabled,omitempty"`
+
+	// allowSlugSuffix lets a taken preferred slug fall back to base-2,
+	// base-3… instead of 409. CreateBotFromTemplate sets it for the
+	// template's own slug; an explicit slug from the API still conflicts.
+	allowSlugSuffix bool
 }
 
 // UpdateBotInput patches a bot profile (non-nil fields applied).
@@ -846,25 +851,15 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 		return nil, berr(400, "Bot name is required")
 	}
 	rawSlug := in.Slug
-	if strings.TrimSpace(rawSlug) == "" {
+	explicit := strings.TrimSpace(rawSlug) != ""
+	if !explicit {
 		rawSlug = name
 	}
 	baseSlug := NormalizeBotSlug(rawSlug)
-	slug := baseSlug
-	for attempt := range 50 {
-		var one int
-		err := db.QueryRowContext(ctx, `SELECT 1 FROM bots WHERE lower(slug) = lower(?) LIMIT 1`, slug).Scan(&one)
-		if errors.Is(err, sql.ErrNoRows) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		if in.Slug != "" && attempt == 0 {
-			return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", slug))
-		}
-		slug = fmt.Sprintf("%s-%d", baseSlug, attempt+2)
-	}
+	// A template's own slug is a default, not a demand: when it is taken the
+	// bot gets planner-2, planner-3… like a bot named after it. An explicit
+	// slug from the API still conflicts.
+	suffixOK := !explicit || in.allowSlugSuffix
 
 	id := strings.TrimSpace(in.ID)
 	if id == "" {
@@ -875,10 +870,6 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	color := strings.TrimSpace(in.Color)
 	if !hexColorRE.MatchString(color) {
 		color = botColorPalette[count%len(botColorPalette)]
-	}
-	var avatar any = DefaultFaceAvatar(slug)
-	if in.Avatar != nil && strings.TrimSpace(*in.Avatar) != "" {
-		avatar = avatarToken(*in.Avatar)
 	}
 	desc := strings.TrimSpace(in.Description)
 	if len(desc) > 500 {
@@ -928,23 +919,61 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 		enabled = 0
 	}
 	now := nowISO()
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO bots (
-			id, slug, name, avatar, color, description, is_default, soul_path,
-			dm_thread_id, model, reasoning_effort, workspace_id, skill_ids,
-			permissions, daily_budget_usd, proactive, routing, channel_config,
-			enabled, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, slug, name, avatar, color, desc, soulPath,
-		nullStrPtr(in.Model), nullStrPtr(in.ReasoningEffort), nullStrPtr(in.WorkspaceID),
-		skillJSON, permJSON, budget, proactive, routingJSON, chanJSON,
-		enabled, now, now,
-	)
-	if err != nil {
+	slug := baseSlug
+	inserted := false
+	for attempt := range 50 {
+		if attempt > 0 {
+			slug = fmt.Sprintf("%s-%d", baseSlug, attempt+1)
+		}
+		var one int
+		qerr := db.QueryRowContext(ctx, `SELECT 1 FROM bots WHERE lower(slug) = lower(?) LIMIT 1`, slug).Scan(&one)
+		if qerr == nil {
+			if !suffixOK {
+				return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", slug))
+			}
+			continue
+		}
+		if !errors.Is(qerr, sql.ErrNoRows) {
+			return nil, qerr
+		}
+		var avatar any = DefaultFaceAvatar(slug)
+		if in.Avatar != nil && strings.TrimSpace(*in.Avatar) != "" {
+			avatar = avatarToken(*in.Avatar)
+		}
+		_, err = db.ExecContext(ctx, `
+			INSERT INTO bots (
+				id, slug, name, avatar, color, description, is_default, soul_path,
+				dm_thread_id, model, reasoning_effort, workspace_id, skill_ids,
+				permissions, daily_budget_usd, proactive, routing, channel_config,
+				enabled, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, slug, name, avatar, color, desc, soulPath,
+			nullStrPtr(in.Model), nullStrPtr(in.ReasoningEffort), nullStrPtr(in.WorkspaceID),
+			skillJSON, permJSON, budget, proactive, routingJSON, chanJSON,
+			enabled, now, now,
+		)
+		if err == nil {
+			inserted = true
+			break
+		}
+		if isSlugUniqueErr(err) {
+			// Another create took this slug between the check and the insert.
+			if !suffixOK {
+				return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", slug))
+			}
+			continue
+		}
 		return nil, err
+	}
+	if !inserted {
+		return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", slug))
 	}
 	r.emitChange()
 	return r.GetBot(ctx, id)
+}
+
+func isSlugUniqueErr(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: bots.slug")
 }
 
 func nullStrPtr(p *string) any {
@@ -1109,6 +1138,9 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 		permJSON, budgetVal, boolInt(proactive), boolInt(enabled), now, existing.ID,
 	)
 	if err != nil {
+		if isSlugUniqueErr(err) {
+			return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", slug))
+		}
 		return nil, err
 	}
 	if in.Soul != nil {
@@ -1306,11 +1338,12 @@ func (r *Registry) CreateBotFromTemplate(ctx context.Context, templateID string,
 	// explicit overrides below still win.
 	local := localizedTemplate(*tpl, r.language(ctx))
 	in := CreateBotInput{
-		Name:        local.Name,
-		Slug:        local.Slug,
-		Color:       local.Color,
-		Description: local.Description,
-		Soul:        local.Soul,
+		Name:            local.Name,
+		Slug:            local.Slug,
+		Color:           local.Color,
+		Description:     local.Description,
+		Soul:            local.Soul,
+		allowSlugSuffix: true,
 	}
 	av := local.Avatar
 	in.Avatar = &av
@@ -1323,6 +1356,7 @@ func (r *Registry) CreateBotFromTemplate(ctx context.Context, templateID string,
 	}
 	if strings.TrimSpace(overrides.Slug) != "" {
 		in.Slug = overrides.Slug
+		in.allowSlugSuffix = false
 	}
 	if overrides.Avatar != nil {
 		in.Avatar = overrides.Avatar

@@ -74,7 +74,7 @@ func (a *App) botsSaveUser(st *botsSettingsState, u *botUserState) {
 		a.update(func() {
 			st.busy = false
 			if err != nil {
-				st.err = err.Error()
+				st.err = botsErrText(err)
 				return
 			}
 			u.saved = content
