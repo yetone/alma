@@ -28,7 +28,7 @@ func quotaWin(name string, used float64) api.GatewayQuotaWindow {
 }
 
 // The account's figure is its tightest window: not one model's own, nor the
-// words and the unlimited ones, and of groups the one with the most left.
+// words and the unlimited ones, and of groups the one that will run out first.
 func TestQuotaLeft(t *testing.T) {
 	grouped := func(group, name string, used float64) api.GatewayQuotaWindow {
 		return api.GatewayQuotaWindow{Name: name, Group: group, Used: used}
@@ -43,7 +43,10 @@ func TestQuotaLeft(t *testing.T) {
 		{"tightest", quotaAcct("a", "claude", quotaWin("5 hours", 20), quotaWin("7 days", 61.6)), "38%", "7 days", false},
 		{"one model's", quotaAcct("a", "claude", quotaWin("5 hours", 20), quotaWin("7 days · Fable", 100)), "80%", "5 hours", false},
 		{"only one model's", quotaAcct("a", "claude", quotaWin("7 days · Fable", 40)), "60%", "7 days · Fable", false},
-		{"groups", quotaAcct("a", "agy", grouped("Claude", "5 hours", 100), grouped("Claude", "Weekly", 10), grouped("Gemini", "5 hours", 30), grouped("Gemini", "Weekly", 5)), "70%", "5 hours", false},
+		{"groups", quotaAcct("a", "agy", grouped("Claude", "5 hours", 100), grouped("Claude", "Weekly", 10), grouped("Gemini", "5 hours", 30), grouped("Gemini", "Weekly", 5)), "0%", "5 hours", true},
+		{"one group", quotaAcct("a", "agy", grouped("Gemini Models", "Weekly", 3), grouped("Gemini Models", "5 hours", 2)), "97%", "Weekly", false},
+		{"two groups, one unused", quotaAcct("a", "agy", grouped("Gemini Models", "Weekly", 3), grouped("Gemini Models", "5 hours", 2), grouped("Claude and GPT models", "Weekly", 0), grouped("Claude and GPT models", "5 hours", 0)), "97%", "Weekly", false},
+		{"unused group first", quotaAcct("a", "agy", grouped("Claude and GPT models", "Weekly", 0), grouped("Claude and GPT models", "5 hours", 0), grouped("Gemini Models", "Weekly", 3), grouped("Gemini Models", "5 hours", 2)), "97%", "Weekly", false},
 		{"words", quotaAcct("a", "x", api.GatewayQuotaWindow{Name: "Plan", Text: "Pro"}, api.GatewayQuotaWindow{Name: "Chat", Unlimited: true}, quotaWin("Month", 95)), "5%", "Month", true},
 		{"over", quotaAcct("a", "x", quotaWin("Month", 130)), "0%", "Month", true},
 	} {
@@ -57,6 +60,9 @@ func TestQuotaLeft(t *testing.T) {
 	bal.Balance = "$3.20"
 	if text, _ := quotaFigure(&bal); text != "$3.20" {
 		t.Errorf("a balance reads %q", text)
+	}
+	if _, _, ok := quotaLeft(&bal); ok {
+		t.Error("no windows gives a figure")
 	}
 }
 
@@ -190,12 +196,12 @@ func TestQuotaGlance(t *testing.T) {
 	}
 
 	waitFor("figures in the foot", func() bool { return tt.HasText("24%") })
-	for _, want := range []string{"62%", "96%"} { // Codex's account with the most left, agy's group with the most
+	for _, want := range []string{"62%", "20%"} { // Codex's account with the most left, agy's group that will run out first
 		if !tt.HasText(want) {
 			t.Errorf("the foot lacks %s", want)
 		}
 	}
-	for _, not := range []string{"6%", "0%", "¥42.10"} { // whole texts: "96%" has a 6%
+	for _, not := range []string{"6%", "0%", "¥42.10"} { // whole texts: "20%" has a 0%
 		if slices.Contains(tt.Texts(), not) {
 			t.Errorf("the foot shows %s", not)
 		}
@@ -256,7 +262,7 @@ func TestQuotaGlance(t *testing.T) {
 	a.sb.width = 150
 	frames(10)
 	n := 0
-	for _, s := range []string{"24%", "62%", "96%"} {
+	for _, s := range []string{"24%", "62%", "20%"} {
 		if r, ok := tt.Find(s); ok {
 			n++
 			if r.X+r.W > a.sb.width {
@@ -272,7 +278,7 @@ func TestQuotaGlance(t *testing.T) {
 
 	// The agents' side has them too.
 	click("Herdr")
-	waitFor("figures on the agents' side", func() bool { return a.hdsSidebarOn() && tt.HasText("24%") && tt.HasText("96%") })
+	waitFor("figures on the agents' side", func() bool { return a.hdsSidebarOn() && tt.HasText("24%") && tt.HasText("20%") })
 	shot("herdr")
 	i18n.SetLanguage("zh")
 	tt.SetDark(true)

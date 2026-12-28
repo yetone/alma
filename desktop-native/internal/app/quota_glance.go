@@ -174,9 +174,9 @@ func (a *App) quotaFetch(f *quotaFrom, refresh bool) {
 // ---- the figures ----
 
 // quotaLeft is what is left of the account in percent, and the window that
-// says so: its tightest one, of the group of models with the most left when
-// it counts by group. A window of one model only ("7 days · Fable") is not
-// the account's. ok is false when no window gives a figure.
+// says so: its tightest one, of the group of models that will run out first
+// when it counts by group. A window of one model only ("7 days · Fable") is
+// not the account's. ok is false when no window gives a figure.
 func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok bool) {
 	type tight struct {
 		left float64
@@ -200,7 +200,7 @@ func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok
 		}
 	}
 	for i, g := range groups {
-		if t := least[g]; i == 0 || t.left > left {
+		if t := least[g]; i == 0 || t.left < left {
 			left, by, ok = t.left, t.by, true
 		}
 	}
