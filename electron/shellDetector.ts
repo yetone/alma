@@ -8,6 +8,8 @@ export interface ShellInfo {
     type: 'bash' | 'powershell' | 'cmd';
 }
 
+/** Basename of the niubash executable (unixwin/niubash). */
+const NIU_EXE = 'niu.exe';
 /** Basename of the PowerShell 7+ (PowerShell Core) executable. */
 const PWSH_EXE = 'pwsh.exe';
 /** Windows PowerShell 5.1 — always present, always the last resort. */
@@ -15,16 +17,17 @@ const LEGACY_POWERSHELL_EXE = 'powershell.exe';
 
 let cachedShellInfo: ShellInfo | null = null;
 
-export type WindowsShellPreference = 'auto' | 'gitbash' | 'powershell';
+export type WindowsShellPreference = 'auto' | 'gitbash' | 'powershell' | 'niubash';
 let windowsShellPreference: WindowsShellPreference = 'auto';
 
 /**
  * Set the user's Windows shell preference (settings general.windowsShell).
- * 'auto' keeps the historical behavior: Git Bash when installed, PowerShell
- * otherwise. Resets the cached resolution so changes apply to the next spawn.
+ * 'auto' keeps the historical behavior: Git Bash when installed, then
+ * niubash, then PowerShell. Resets the cached resolution so changes apply
+ * to the next spawn.
  */
 export function configureWindowsShellPreference(pref: unknown): void {
-    const next: WindowsShellPreference = pref === 'powershell' || pref === 'gitbash' ? pref : 'auto';
+    const next: WindowsShellPreference = pref === 'powershell' || pref === 'gitbash' || pref === 'niubash' ? pref : 'auto';
     if (next !== windowsShellPreference) {
         windowsShellPreference = next;
         cachedShellInfo = null;
@@ -78,6 +81,36 @@ export function getWindowsGitBashPath(): string | null {
 }
 
 /**
+ * Get the niubash path on Windows: `niu.exe` as found on PATH first (the
+ * setup.exe and winget installers put the install directory on PATH, and
+ * Scoop's shim lives on PATH too), then the installers' usual locations.
+ * niubash resolves the winuxcmd tools it bundles relative to its own
+ * executable, so the bare `niu.exe` is all a spawn needs — no PATH entry
+ * for the bundled tree is required.
+ *
+ * `env` and `exists` are injectable so the resolution order is testable off
+ * Windows; production callers use the defaults.
+ */
+export function getWindowsNiubashPath(
+    env: Record<string, string | undefined> = process.env,
+    exists: (file: string) => boolean = fs.existsSync
+): string | null {
+    for (const directory of (env.PATH || '').split(path.delimiter).filter(Boolean)) {
+        const candidate = path.join(directory, NIU_EXE);
+        if (exists(candidate)) return candidate;
+    }
+    const commonPaths = [
+        path.join(env.LOCALAPPDATA || '', 'Programs', 'Niubash', NIU_EXE),
+        path.join(env.ProgramFiles || 'C:\\Program Files', 'Niubash', NIU_EXE),
+        path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Niubash', NIU_EXE),
+    ];
+    for (const p of commonPaths) {
+        if (p && exists(p)) return p;
+    }
+    return null;
+}
+
+/**
  * Resolve the PowerShell executable on Windows. PowerShell 7 (`pwsh.exe`) is
  * a separate install that never replaces the built-in Windows PowerShell 5.1
  * (`powershell.exe`), so spawning `powershell.exe` by name silently ignores a
@@ -126,8 +159,8 @@ export function isGitBashAvailable(): boolean {
 /**
  * Get the appropriate shell for the current platform
  * - macOS/Linux: Uses system bash or user's default shell
- * - Windows: Prefers Git Bash, falls back to PowerShell (pwsh 7+ when
- *   installed, otherwise Windows PowerShell 5.1)
+ * - Windows: Prefers Git Bash, then niubash, and falls back to PowerShell
+ *   (pwsh 7+ when installed, otherwise Windows PowerShell 5.1)
  */
 export function getShellInfo(): ShellInfo {
     if (cachedShellInfo) return cachedShellInfo;
@@ -144,6 +177,18 @@ export function getShellInfo(): ShellInfo {
             cachedShellInfo = powershell;
             return cachedShellInfo;
         }
+        if (windowsShellPreference === 'niubash') {
+            const niuPath = getWindowsNiubashPath();
+            if (niuPath) {
+                cachedShellInfo = {
+                    path: niuPath,
+                    args: ['-l', '-c'], // login shell, command
+                    type: 'bash',
+                };
+                return cachedShellInfo;
+            }
+            // niubash preferred but not installed — resolve as 'auto' below.
+        }
         const gitBashPath = getWindowsGitBashPath();
         if (gitBashPath) {
             cachedShellInfo = {
@@ -151,6 +196,18 @@ export function getShellInfo(): ShellInfo {
                 args: ['-l', '-c'], // login shell, command
                 type: 'bash',
             };
+        } else if (windowsShellPreference === 'auto') {
+            // 'auto' prefers a bash-family shell over PowerShell: niubash
+            // when Git Bash is absent. An explicit 'gitbash' preference
+            // keeps its historical PowerShell fallback.
+            const niuPath = getWindowsNiubashPath();
+            cachedShellInfo = niuPath
+                ? {
+                      path: niuPath,
+                      args: ['-l', '-c'], // login shell, command
+                      type: 'bash',
+                  }
+                : powershell;
         } else {
             // Git Bash unavailable (or 'gitbash' preferred but missing) —
             // PowerShell is the dependable fallback.

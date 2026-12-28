@@ -61,8 +61,68 @@ func TestG292Resolve(t *testing.T) {
 	}
 }
 
+func TestNiubashResolve(t *testing.T) {
+	sep := string(os.PathListSeparator)
+	// PATH fixtures are drive-less: on POSIX hosts the PATH list separator
+	// is ':' and a drive prefix would be split as a separator (the same
+	// reason the fixtures in electron/shellDetector.test.ts are drive-less).
+	shimDir := filepath.Join("scoop", "shims")
+	shimNiu := filepath.Join(shimDir, "niu.exe")
+	local := filepath.Join("G:", "Local")
+	localNiu := filepath.Join(local, "Programs", "Niubash", "niu.exe")
+	pf := filepath.Join("E:", "Apps")
+	pfNiu := filepath.Join(pf, "Niubash", "niu.exe")
+	gitDir := filepath.Join("tools", "Git")
+	bash := filepath.Join(gitDir, "bin", "bash.exe")
+	bashInfo := Info{Path: bash, Args: []string{"-l", "-c"}, Type: "bash"}
+	psInfo := Info{Path: "powershell.exe", Args: []string{"-Command"}, Type: "powershell"}
+
+	cases := []struct {
+		name  string
+		pref  string
+		env   map[string]string
+		files []string
+		want  Info
+	}{
+		{"niubash preferred, Scoop shim on PATH", "niubash",
+			map[string]string{"PATH": shimDir}, []string{shimNiu},
+			Info{Path: shimNiu, Args: []string{"-l", "-c"}, Type: "bash"}},
+		{"niubash preferred, per-user install", "niubash",
+			map[string]string{"LOCALAPPDATA": local}, []string{localNiu},
+			Info{Path: localNiu, Args: []string{"-l", "-c"}, Type: "bash"}},
+		{"niubash preferred, Program Files install", "niubash",
+			map[string]string{"ProgramFiles": pf}, []string{pfNiu},
+			Info{Path: pfNiu, Args: []string{"-l", "-c"}, Type: "bash"}},
+		{"niubash preferred but missing falls back to Git Bash", "niubash",
+			map[string]string{"PATH": filepath.Join(gitDir, "cmd")}, []string{filepath.Join(gitDir, "cmd", "git.exe"), bash},
+			bashInfo},
+		{"niubash preferred but missing, nothing else: PowerShell", "niubash",
+			map[string]string{}, nil, psInfo},
+		{"auto: Git Bash still wins over niubash", "auto",
+			map[string]string{"PATH": filepath.Join(gitDir, "cmd") + sep + shimDir},
+			[]string{filepath.Join(gitDir, "cmd", "git.exe"), bash, shimNiu},
+			bashInfo},
+		{"auto: no Git Bash, niubash before PowerShell", "auto",
+			map[string]string{"PATH": shimDir}, []string{shimNiu},
+			Info{Path: shimNiu, Args: []string{"-l", "-c"}, Type: "bash"}},
+		{"gitbash preferred: niubash is not substituted", "gitbash",
+			map[string]string{"PATH": shimDir}, []string{shimNiu}, psInfo},
+		{"powershell preferred: niubash is not substituted", "powershell",
+			map[string]string{"PATH": shimDir}, []string{shimNiu}, psInfo},
+	}
+	for _, c := range cases {
+		got := Resolve(c.pref, fakeEnv(c.env), fakeFS(c.files...))
+		if got.Path != c.want.Path || got.Type != c.want.Type || strings.Join(got.Args, " ") != strings.Join(c.want.Args, " ") {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	if got := NiubashPath(fakeEnv(map[string]string{}), fakeFS()); got != "" {
+		t.Errorf("NiubashPath with nothing installed = %q, want \"\"", got)
+	}
+}
+
 func TestG292PrefAndPwsh(t *testing.T) {
-	for v, want := range map[any]string{"powershell": "powershell", "gitbash": "gitbash", "auto": "auto", "PowerShell": "auto", nil: "auto", 1.0: "auto"} {
+	for v, want := range map[any]string{"powershell": "powershell", "gitbash": "gitbash", "niubash": "niubash", "auto": "auto", "PowerShell": "auto", nil: "auto", 1.0: "auto"} {
 		if got := Pref(v); got != want {
 			t.Errorf("Pref(%v) = %q, want %q", v, got, want)
 		}

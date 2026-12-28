@@ -131,6 +131,8 @@ func (s *settingsWindow) termShellDefault() string {
 		return "PowerShell"
 	case "gitbash":
 		return "Git Bash"
+	case "niubash":
+		return "Niubash"
 	}
 	return ""
 }

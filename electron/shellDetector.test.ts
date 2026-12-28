@@ -9,6 +9,7 @@ import {
     getShellInfo,
     getTerminalShell,
     getUserShell,
+    getWindowsNiubashPath,
     getWindowsPowerShellPath,
     isPwsh,
     resolveTerminalShell,
@@ -52,6 +53,34 @@ describe('getWindowsPowerShellPath', () => {
     });
 });
 
+describe('getWindowsNiubashPath', () => {
+    it('prefers niu.exe found on PATH (an installer dir or a Scoop shim) over the default install locations', () => {
+        const onPath = j('tools', 'niu', 'niu.exe');
+        const installed = j('C:', 'Users', 'u', 'AppData', 'Local', 'Programs', 'Niubash', 'niu.exe');
+        const env = {
+            PATH: [j('Windows', 'System32'), j('tools', 'niu')].join(path.delimiter),
+            LOCALAPPDATA: j('C:', 'Users', 'u', 'AppData', 'Local'),
+        };
+        expect(getWindowsNiubashPath(env, existsIn([onPath, installed]))).toBe(onPath);
+    });
+
+    it('finds the per-user installer location under LOCALAPPDATA\\Programs\\Niubash', () => {
+        const installed = j('C:', 'Users', 'u', 'AppData', 'Local', 'Programs', 'Niubash', 'niu.exe');
+        const env = { PATH: j('Windows', 'System32'), LOCALAPPDATA: j('C:', 'Users', 'u', 'AppData', 'Local') };
+        expect(getWindowsNiubashPath(env, existsIn([installed]))).toBe(installed);
+    });
+
+    it('finds the all-users install under Program Files', () => {
+        const installed = j('C:', 'Program Files', 'Niubash', 'niu.exe');
+        const env = { PATH: '', ProgramFiles: j('C:', 'Program Files') };
+        expect(getWindowsNiubashPath(env, existsIn([installed]))).toBe(installed);
+    });
+
+    it('is null when niubash is installed nowhere', () => {
+        expect(getWindowsNiubashPath({ PATH: j('Windows', 'System32') }, () => false)).toBeNull();
+    });
+});
+
 describe('isPwsh', () => {
     it('recognises pwsh by basename regardless of case or location', () => {
         expect(isPwsh(j('C:', 'Program Files', 'PowerShell', '7', 'pwsh.exe'))).toBe(true);
@@ -80,6 +109,17 @@ describe('Windows shell preference', () => {
         Object.defineProperty(process, 'platform', { value: 'win32' });
         configureWindowsShellPreference('powershell');
         expect(getShellInfo().args).toEqual(['-Command']);
+    });
+
+    it('a niubash preference with niubash nowhere installed falls back instead of failing', () => {
+        // Relies on the test host having neither niubash nor Git Bash where
+        // the (Windows-spelled) detectors look; the fallback chain must land
+        // on PowerShell, never throw or return an empty path.
+        Object.defineProperty(process, 'platform', { value: 'win32' });
+        configureWindowsShellPreference('niubash');
+        const info = getShellInfo();
+        expect(info.type).toBe('powershell');
+        expect(info.path).toBeTruthy();
     });
 });
 

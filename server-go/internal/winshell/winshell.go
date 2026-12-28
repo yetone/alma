@@ -1,8 +1,8 @@
 // Package winshell is electron/shellDetector.ts's Windows half: the shell
 // Node's tool commands run on win32 (getShellInfo), from the settings'
 // general.windowsShell preference, Git Bash found from PATH or its usual
-// install folders, and PowerShell 7 (pwsh.exe) before Windows PowerShell
-// 5.1 (G292).
+// install folders, niubash's niu.exe likewise, and PowerShell 7 (pwsh.exe)
+// before Windows PowerShell 5.1 (G292).
 package winshell
 
 import (
@@ -34,9 +34,9 @@ const (
 )
 
 // Pref is configureWindowsShellPreference's reading of
-// general.windowsShell: "powershell", "gitbash" or "auto".
+// general.windowsShell: "powershell", "gitbash", "niubash" or "auto".
 func Pref(v any) string {
-	if v == "powershell" || v == "gitbash" {
+	if v == "powershell" || v == "gitbash" || v == "niubash" {
 		return v.(string)
 	}
 	return "auto"
@@ -91,6 +91,29 @@ func GitBashPath(env Env, exists Exists) string {
 	return ""
 }
 
+// NiubashPath is getWindowsNiubashPath: niu.exe on PATH first (an
+// installer directory or a Scoop shim), then the installers' usual
+// locations; "" when there is none. niubash resolves the winuxcmd tools
+// it bundles relative to its own executable, so the bare niu.exe is all
+// a spawn needs.
+func NiubashPath(env Env, exists Exists) string {
+	for _, dir := range pathDirs(env) {
+		if c := filepath.Join(dir, "niu.exe"); exists(c) {
+			return c
+		}
+	}
+	for _, p := range []string{
+		filepath.Join(env("LOCALAPPDATA"), "Programs", "Niubash", "niu.exe"),
+		filepath.Join(or(env("ProgramFiles"), `C:\Program Files`), "Niubash", "niu.exe"),
+		filepath.Join(or(env("ProgramFiles(x86)"), `C:\Program Files (x86)`), "Niubash", "niu.exe"),
+	} {
+		if p != "" && exists(p) {
+			return p
+		}
+	}
+	return ""
+}
+
 // PowerShellPath is getWindowsPowerShellPath: pwsh.exe on PATH, then in
 // its install folders, else powershell.exe.
 func PowerShellPath(env Env, exists Exists) string {
@@ -124,8 +147,19 @@ func Resolve(pref string, env Env, exists Exists) Info {
 	if pref == "powershell" {
 		return ps
 	}
+	if pref == "niubash" {
+		if niu := NiubashPath(env, exists); niu != "" {
+			return Info{Path: niu, Args: []string{"-l", "-c"}, Type: "bash"}
+		}
+		// niubash preferred but not installed — resolve as "auto" below.
+	}
 	if bash := GitBashPath(env, exists); bash != "" {
 		return Info{Path: bash, Args: []string{"-l", "-c"}, Type: "bash"}
+	}
+	if pref == "auto" {
+		if niu := NiubashPath(env, exists); niu != "" {
+			return Info{Path: niu, Args: []string{"-l", "-c"}, Type: "bash"}
+		}
 	}
 	return ps
 }

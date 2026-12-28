@@ -36,8 +36,8 @@ export interface AppSettings {
         // Enable anonymous analytics (PostHog). When false, no telemetry is sent.
         analyticsEnabled?: boolean;
         // Windows only: which shell the Bash tool uses. 'auto' = Git Bash when
-        // installed, PowerShell otherwise.
-        windowsShell?: 'auto' | 'gitbash' | 'powershell';
+        // installed, then niubash, then PowerShell.
+        windowsShell?: 'auto' | 'gitbash' | 'powershell' | 'niubash';
         // Download a newly found version in the background, then prompt to
         // restart. Default: false (the user starts downloads).
         autoDownloadUpdates?: boolean;
