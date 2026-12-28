@@ -9,8 +9,9 @@ import (
 
 // PresendRows (G7 step 4.2h) is the rows of prepareTurnRequest's pre-send
 // decision input: getActivePathMessages(threadId) as {id, uiId, role,
-// metadata: {isCompacted, isCompactionIndicator, liveTurnMessageId, usage}},
-// in Node's key order, an undefined value left out as JSON.stringify does.
+// metadata: {isCompacted, isCompactionIndicator, liveTurnMessageId, usage,
+// isOutsideNotice?}}, in Node's key order, an undefined value left out as
+// JSON.stringify does.
 func PresendRows(ctx context.Context, db *sql.DB, threadID string) ([]any, error) {
 	var t *jsonx.Object
 	err := readTx(ctx, db, func(tx dbtx) error {
@@ -41,6 +42,7 @@ func PresendRowsOf(t *jsonx.Object) ([]any, error) {
 		if id, has := o.Get("id"); has {
 			r.Set("id", id)
 		}
+		outsideNotice := false
 		msg, _ := jsonx.AsObject(o.Val("message"))
 		if msg != nil {
 			if id, has := msg.Get("id"); has {
@@ -48,6 +50,9 @@ func PresendRowsOf(t *jsonx.Object) ([]any, error) {
 			}
 			if role, has := msg.Get("role"); has {
 				r.Set("role", role)
+			}
+			if own, ok := jsonx.AsObject(msg.Val("metadata")); ok && own.Val("threadNotice") == true {
+				outsideNotice = true
 			}
 		}
 		meta := jsonx.NewObject()
@@ -57,6 +62,12 @@ func PresendRowsOf(t *jsonx.Object) ([]any, error) {
 					meta.Set(k, v)
 				}
 			}
+			if m.Val("threadNotice") == true || jsonx.Truthy(m.Val("personal")) {
+				outsideNotice = true
+			}
+		}
+		if outsideNotice {
+			meta.Set("isOutsideNotice", true)
 		}
 		r.Set("metadata", meta)
 		out = append(out, r)
