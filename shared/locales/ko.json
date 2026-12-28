@@ -1017,6 +1017,9 @@
         "voice": {
             "pause": "일시 중지",
             "play": "재생"
+        },
+        "acpAccount": {
+            "switchHint": "계정을 전환해도 이 대화의 컨텍스트는 유지돼요."
         }
     },
     "reasoning": {
@@ -1633,7 +1636,10 @@
                 "enable": "익명 분석 활성화",
                 "enableDesc": "Alma를 개선할 수 있도록 익명 사용 데이터를 보내요. 개인정보나 대화 내용은 수집하지 않아요. 끄면 모든 원격 측정이 중단돼요."
             },
-            "autoResumeUsageLimit": "사용량 제한이 풀리면 재개"
+            "autoResumeUsageLimit": "사용량 제한이 풀리면 재개",
+            "accountSignIn": "로그인",
+            "accountSigningIn": "로그인 중…",
+            "addAgentAccountTitle": "{{agent}} 계정 추가"
         },
         "toolModel": {
             "title": "툴 모델",
@@ -4082,7 +4088,11 @@
                 "piAcp": "pi-acp 어댑터(`npm i -g pi-acp`)로 연결하는 pi 코딩 에이전트 - 로컬 pi 프로세스 실행",
                 "ollama": "Ollama로 오픈 소스 LLM을 로컬에서 실행",
                 "cloudflareAiGateway": "Cloudflare AI Gateway로 AI provider를 프록시해 캐싱, 속도 제한, 분석 사용"
-            }
+            },
+            "acpAccounts": "계정",
+            "acpAccountsHint": "각 계정은 독립된 로그인과 설정을 써요. 채팅 Composer에서 대화를 잃지 않고 언제든 계정을 전환할 수 있어요.",
+            "noAcpAccounts": "아직 추가된 계정이 없어요.",
+            "systemLogin": "로컬 로그인"
         },
         "git": {
             "title": "Git",
@@ -4460,7 +4470,8 @@
         "play": "재생",
         "remove": "제거",
         "retry": "다시 시도",
-        "uninstall": "설치 제거"
+        "uninstall": "설치 제거",
+        "default": "기본값"
     },
     "phone": {
         "privacyCurtain": "Alma로 원격 사용 중",
@@ -4553,7 +4564,15 @@
         "quota": {
             "title": "남은 할당량",
             "pin": "사이드바에 표시",
-            "unpin": "사이드바에서 빼기"
+            "unpin": "사이드바에서 빼기",
+            "all": "전체",
+            "search": "계정 검색...",
+            "maskEmails": "계정 이메일 가리기",
+            "showEmails": "전체 이메일 표시",
+            "expandAll": "모두 펼치기",
+            "collapseAll": "모두 접기",
+            "active": "사용 중",
+            "noMatch": "일치하는 계정이 없어요."
         },
         "background": {
             "shelf": "백그라운드",

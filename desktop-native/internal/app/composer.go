@@ -409,6 +409,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.cmpImageAspect(c, p, key, m, busy)
 				}
 				a.cmpModelChip(c, p, key, cur, showLabel)
+				if !qc && m != nil && m.ProviderType == "acp" {
+					a.cmpACPAccountChip(c, p, key, m)
+				}
 				if !home && !qc {
 					a.contextGauge(c, p) // a side chat has it too (Discord: Kayphoon)
 				}

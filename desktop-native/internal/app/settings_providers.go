@@ -619,6 +619,10 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	a.provACPDialog(c, p, st)
 	a.provOptionsDialog(c, p, st)
 	a.provConfirmDelete(c, p, st)
+	if sCap == nil {
+		a.hdsAccountDialog(c, p)
+		a.hdsAccountRemoveDialog(c, p)
+	}
 }
 
 // provHeader is the search Input (pl-10, Search icon left-3) and the

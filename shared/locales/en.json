@@ -1017,6 +1017,9 @@
         "voice": {
             "pause": "Pause",
             "play": "Play"
+        },
+        "acpAccount": {
+            "switchHint": "Switching accounts keeps this conversation's context."
         }
     },
     "reasoning": {
@@ -1633,7 +1636,10 @@
                 "enable": "Enable anonymous analytics",
                 "enableDesc": "Send anonymous usage data to help improve Alma. No personal data or conversation content is collected. Disable to stop all telemetry."
             },
-            "autoResumeUsageLimit": "Resume after usage limits"
+            "autoResumeUsageLimit": "Resume after usage limits",
+            "accountSignIn": "Sign in",
+            "accountSigningIn": "Signing in…",
+            "addAgentAccountTitle": "Add {{agent}} account"
         },
         "toolModel": {
             "title": "Tool Model",
@@ -4082,7 +4088,11 @@
                 "piAcp": "pi coding agent through the pi-acp adapter (`npm i -g pi-acp`) - spawns local pi process",
                 "ollama": "Run open-source LLMs locally with Ollama",
                 "cloudflareAiGateway": "Proxy AI providers through Cloudflare AI Gateway for caching, rate limiting & analytics"
-            }
+            },
+            "acpAccounts": "Accounts",
+            "acpAccountsHint": "Each account uses its own isolated login and settings. Switch accounts anytime in the chat composer without losing context.",
+            "noAcpAccounts": "No accounts added yet.",
+            "systemLogin": "System login"
         },
         "git": {
             "title": "Git",
@@ -4460,7 +4470,8 @@
         "play": "Play",
         "remove": "Remove",
         "retry": "Retry",
-        "uninstall": "Uninstall"
+        "uninstall": "Uninstall",
+        "default": "Default"
     },
     "phone": {
         "privacyCurtain": "In use remotely with Alma",
@@ -4553,7 +4564,15 @@
         "quota": {
             "title": "Quota left",
             "pin": "Show in the sidebar",
-            "unpin": "Take out of the sidebar"
+            "unpin": "Take out of the sidebar",
+            "all": "All",
+            "search": "Search accounts...",
+            "maskEmails": "Mask account emails",
+            "showEmails": "Show full emails",
+            "expandAll": "Expand all",
+            "collapseAll": "Collapse all",
+            "active": "In use",
+            "noMatch": "No matching accounts"
         },
         "background": {
             "shelf": "Background",

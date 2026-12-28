@@ -78,7 +78,10 @@ type cmpState struct {
 
 	effort      map[string]string // explicit choices; "" key = home
 	fast        map[string]*bool
-	ultra       map[string]bool // Fast raised to Ultrafast; counts beside a choice in fast
+	ultra       map[string]bool   // Fast raised to Ultrafast; counts beside a choice in fast
+	acpAccount  map[string]string // selected AgentAccount id per thread ("" = default)
+	acpAccountP cmpHover          // ACP account switcher popover (composer_account.go)
+	acpAccountQ string            // search filter when many ACP accounts exist
 	tools       map[string]*cmpSel
 	skills      map[string]*cmpSel
 	mcp         map[string][]string
@@ -223,6 +226,7 @@ func (a *App) cmpInit() {
 	s.effort = map[string]string{}
 	s.fast = map[string]*bool{}
 	s.ultra = map[string]bool{}
+	s.acpAccount = map[string]string{}
 	s.tools = map[string]*cmpSel{}
 	s.skills = map[string]*cmpSel{}
 	s.mcp = map[string][]string{}
@@ -1270,7 +1274,8 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 		patch["fastMode"] = *v
 	}
 	ultra := a.cmpUltra("", m)
-	home := cmpHome{tools: a.cmpTools(""), skills: a.cmpSkills(""), mcp: a.cmp.mcp[""], effort: a.cmp.effort[""], fast: a.cmp.fast[""], ultra: a.cmp.ultra[""], cv: a.cmp.compactView[""]}
+	acpAcct := a.cmpACPAccount("", m)
+	home := cmpHome{tools: a.cmpTools(""), skills: a.cmpSkills(""), mcp: a.cmp.mcp[""], effort: a.cmp.effort[""], fast: a.cmp.fast[""], ultra: a.cmp.ultra[""], acpAccount: acpAcct, cv: a.cmp.compactView[""]}
 	if !a.qwQuickChat() { // QuickChat leaves the default alone
 		a.rememberNewChatModel(model)
 	}
@@ -1281,6 +1286,9 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 	a.cmpWsCreateFields(body, patch)
 	if ultra {
 		cmpUltraPatch(patch)
+	}
+	if acpAcct != "" {
+		cmpACPAccountPatch(patch, acpAcct)
 	}
 	a.cmp.submitting = true
 	// A goal/loop set before this chat existed is consumed here and
@@ -1357,6 +1365,9 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 				a.cmp.fast[t.ID] = home.fast
 				a.cmp.ultra[t.ID] = home.ultra
 			}
+			if home.acpAccount != "" {
+				a.cmp.acpAccount[t.ID] = home.acpAccount
+			}
 			if home.cv != nil {
 				a.cmp.compactView[t.ID] = home.cv
 			}
@@ -1378,6 +1389,7 @@ type cmpHome struct {
 	effort        string
 	fast          *bool
 	ultra         bool
+	acpAccount    string
 	cv            *bool
 }
 
