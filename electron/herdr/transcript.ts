@@ -338,6 +338,7 @@ export class HerdrTranscript {
         const fd = fs.openSync(this.path, 'r');
         let buf: Buffer;
         let head = Buffer.alloc(0);
+        let codex: HerdrAgentSettings | undefined;
         try {
             if (this.format === 'pi' || this.format === 'codex') {
                 // pi and Codex name the folder in the file's first line, which the tail may not reach.
@@ -355,6 +356,7 @@ export class HerdrTranscript {
                 const i = buf.indexOf(NEWLINE);
                 buf = i < 0 ? Buffer.alloc(0) : buf.subarray(i + 1);
             }
+            if (this.format === 'codex') codex = readCodexSettings(buf, head, () => olderCodexSettings(fd, size - buf.length));
         } finally {
             fs.closeSync(fd);
         }
@@ -366,7 +368,7 @@ export class HerdrTranscript {
             if (out.cwd) out.gitBranch = gitBranchOf(out.cwd) ?? out.gitBranch;
             return out;
         }
-        const out = this.format === 'pi' ? readPiSettings(buf, head) : readCodexSettings(buf, head);
+        const out = codex ?? readPiSettings(buf, head);
         // Neither records the branch as it is now: the folder's checkout says.
         if (out.cwd) out.gitBranch = gitBranchOf(out.cwd) ?? out.gitBranch;
         return out;
@@ -1675,6 +1677,8 @@ export function replayQueue(buf: Buffer): HerdrQueuedMessage[] {
 
 /** What a Claude Code session runs on, for the phone's model and effort picker and the desktop chat's info row; null when the file doesn't say. */
 export interface HerdrAgentSettings {
+    /** The active Codex service tier, when the session recorded one. */
+    serviceTier?: string;
     /** A model ID from the latest reply ("claude-opus-5-5"), or the name `/model` set since ("Opus 5.5"). */
     model: string | null;
     /** The level `/effort` set last ("high"). */
@@ -1909,31 +1913,34 @@ export function readPiSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): Her
  * input in it), null after a compaction it hasn't counted since. `head` is
  * the file's first line, the `session_meta`.
  */
-export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): HerdrAgentSettings {
+export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0), earlier?: () => Iterable<Buffer>): HerdrAgentSettings {
     const out: HerdrAgentSettings = { ...NO_AGENT_SETTINGS };
     let turnKnown = false;
+    let tierKnown = false;
     let contextKnown = false;
-    let end = buf.length;
-    while (end > 0 && !(turnKnown && contextKnown)) {
-        const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
-        const line = buf.subarray(start, end).toString('utf8');
-        end = start > 0 ? start - 1 : 0;
-        const turn = !turnKnown && (line.includes('"turn_context"') || line.includes('"thread_settings_applied"'));
-        const wanted = turn || (!contextKnown && (line.includes('"token_count"') || line.includes('"compacted"')));
-        if (!wanted) continue;
-        const e = parseLine(line);
+    function visit(line: Buffer) {
+        const turn = !(turnKnown && tierKnown) && (line.includes('"turn_context"') || line.includes('"thread_settings_applied"'));
+        if (!turn && (contextKnown || !(line.includes('"token_count"') || line.includes('"compacted"')))) return;
+        const e = parseLine(line.toString('utf8'));
         const p = e?.payload;
-        if (!p || typeof p !== 'object') continue;
-        if (e!.type === 'turn_context' && !turnKnown) {
-            out.model = str(p.model);
-            out.effort = str(p.effort)?.toLowerCase() ?? null;
-            out.cwd = str(p.cwd);
-            turnKnown = true;
-        } else if (e!.type === 'event_msg' && p.type === 'thread_settings_applied' && !turnKnown && str(p.thread_settings?.model)) {
-            out.model = str(p.thread_settings.model);
-            out.effort = str(p.thread_settings.reasoning_effort)?.toLowerCase() ?? null;
-            out.cwd = str(p.thread_settings.cwd);
-            turnKnown = true;
+        if (!p || typeof p !== 'object') return;
+        if (e!.type === 'turn_context' || (e!.type === 'event_msg' && p.type === 'thread_settings_applied')) {
+            const applied = e!.type === 'event_msg';
+            const settings = applied ? p.thread_settings : p;
+            const model = str(settings?.model);
+            if (!model) return;
+            // A newer turn often omits the tier. Stop at the previous turn on older CLIs.
+            if (!tierKnown) {
+                const tier = str(settings.service_tier);
+                if (tier && (!turnKnown || (applied && model === out.model))) out.serviceTier = tier;
+                tierKnown = applied || turnKnown || !!out.serviceTier;
+            }
+            if (!turnKnown) {
+                out.model = model;
+                out.effort = str(applied ? settings.reasoning_effort : settings.effort)?.toLowerCase() ?? null;
+                out.cwd = str(settings.cwd);
+                turnKnown = true;
+            }
         } else if (e!.type === 'compacted') {
             contextKnown = true;
         } else if (e!.type === 'event_msg' && p.type === 'token_count' && !contextKnown) {
@@ -1944,12 +1951,39 @@ export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): 
             }
         }
     }
+
+    let end = buf.length;
+    while (end > 0 && !(turnKnown && tierKnown && contextKnown)) {
+        const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
+        visit(buf.subarray(start, end));
+        end = start > 0 ? start - 1 : 0;
+    }
+    if (earlier && !(turnKnown && tierKnown)) {
+        contextKnown = true;
+        for (const line of earlier()) {
+            visit(line);
+            if (turnKnown && tierKnown) break;
+        }
+    }
     const meta = parseLine(head.toString('utf8'));
     if (meta?.type === 'session_meta' && meta.payload && typeof meta.payload === 'object') {
         if (out.cwd === null) out.cwd = str(meta.payload.cwd);
         if (out.cwd === str(meta.payload.cwd)) out.gitBranch = str(meta.payload.git?.branch);
     }
     return out;
+}
+
+// A large result can push the current turn out of the tail. Read only
+// the earlier settings lines, leaving usage and compaction in the tail.
+function* olderCodexSettings(fd: number, end: number): Iterable<Buffer> {
+    const markers = [Buffer.from('"turn_context"'), Buffer.from('"thread_settings_applied"')];
+    while (end > 0) {
+        const at = lastIndexBefore(fd, markers, end);
+        if (at < 0) break;
+        const { start, line } = lineAt(fd, at, end);
+        yield line;
+        end = start;
+    }
 }
 
 /** The levels agy's model names end with, as `/effort` takes them: "Gemini 4 Neon (High)" runs Gemini 4 Neon at high. */

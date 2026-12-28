@@ -497,7 +497,7 @@ func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok && f != Agy {
 		return &Settings{}, nil
 	}
-	buf, err := t.tail(settingsTail)
+	buf, start, err := t.tailAt(settingsTail)
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +515,10 @@ func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	} else if f == Pi {
 		s = readPiSettings(buf, head)
 	} else {
-		s = readCodexSettings(buf, head)
+		s, err = t.readCodexSettings(buf, head, start)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// None records the branch as it is now: the folder's checkout says.
 	if s.Cwd != nil {

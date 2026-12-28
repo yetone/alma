@@ -104,3 +104,28 @@ func TestHdcCodexEffortKeepsTheGatewayPrefix(t *testing.T) {
 		})
 	}
 }
+
+func TestHdcCodexSessionEffort(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	a := New()
+	defer a.Close()
+	pane := herdr.ChatPane{ID: "p1", Agent: "codex", Cwd: "/w", AgentStatus: "idle"}
+	ps := &hdcPaneSt{key: "local:p1", sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", ""), Pane: pane}}
+	d := a.hdcSt().draft(ps.key)
+	d.picker.askFor, d.picker.askAt = "local\x00codex\x00/w", time.Now()
+	d.picker.opts = herdr.AgentLaunch{
+		CurrentModel: "a", CurrentEffort: "xhigh",
+		Models: []herdr.AgentModelOption{{ID: "gateway/b", DefaultEffort: "medium"}},
+	}
+	for _, tc := range []struct{ model, effort, want string }{
+		{"", "", "xhigh"}, {"b", "", "medium"}, {"b", "high", "high"},
+	} {
+		tt := ui.NewTester(func(c *ui.Context) {
+			a.hdcModelPickers(c, theme.Light(), ps, d, pane, &herdr.AgentSettings{Model: tc.model, Effort: tc.effort}, nil, nil, func(string) {})
+		}, 600, 500)
+		tt.Frame()
+		if !slices.Contains(tt.Texts(), hdsEffortName(tc.want)) {
+			t.Errorf("session %+v: %v", tc, tt.Texts())
+		}
+	}
+}

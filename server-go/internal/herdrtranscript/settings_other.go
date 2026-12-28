@@ -2,6 +2,8 @@ package herdrtranscript
 
 import (
 	"bytes"
+	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -194,48 +196,48 @@ func readPiSettings(buf, head []byte) *Settings {
 
 // readCodexSettings is readCodexSettings: what Codex's status line shows,
 // from a Codex rollout.
-func readCodexSettings(buf, head []byte) *Settings {
+func (t *Transcript) readCodexSettings(buf, head []byte, start int64) (*Settings, error) {
 	out := &Settings{}
-	turnKnown, contextKnown := false, false
-	end := len(buf)
-	for end > 0 && !(turnKnown && contextKnown) {
-		start := bytes.LastIndexByte(buf[:end], '\n') + 1
-		line := decode(buf[start:end])
-		if start > 0 {
-			end = start - 1
-		} else {
-			end = 0
+	turnKnown, tierKnown, contextKnown := false, false, false
+	// A turn_context often follows thread_settings_applied without
+	// repeating its service tier. Keep the newer model and effort.
+	visit := func(line []byte) bool {
+		turn := !(turnKnown && tierKnown) && (bytes.Contains(line, []byte(`"turn_context"`)) || bytes.Contains(line, []byte(`"thread_settings_applied"`)))
+		if !turn && (contextKnown || !(bytes.Contains(line, []byte(`"token_count"`)) || bytes.Contains(line, []byte(`"compacted"`)))) {
+			return false
 		}
-		wanted := (!turnKnown && (bytes.Contains([]byte(line), []byte(`"turn_context"`)) || bytes.Contains([]byte(line), []byte(`"thread_settings_applied"`)))) ||
-			(!contextKnown && (bytes.Contains([]byte(line), []byte(`"token_count"`)) || bytes.Contains([]byte(line), []byte(`"compacted"`))))
-		if !wanted {
-			continue
-		}
-		e := parseLine(line)
+		e := parseLine(decode(line))
 		p := get(e, "payload")
 		if !jsObject(p) {
-			continue
+			return false
 		}
 		typ := get(e, "type")
 		switch {
-		case typ == "turn_context" && !turnKnown:
-			out.Model = str(get(p, "model"))
-			out.Effort = nil
-			if ef := str(get(p, "effort")); ef != nil {
-				out.Effort = ptr(jsLower(*ef))
+		case typ == "turn_context" || (typ == "event_msg" && is(p, "type", "thread_settings_applied")):
+			applied := typ == "event_msg"
+			key := "effort"
+			if applied {
+				p = get(p, "thread_settings")
+				key = "reasoning_effort"
 			}
-			out.Cwd = str(get(p, "cwd"))
-			turnKnown = true
-		case typ == "event_msg" && is(p, "type", "thread_settings_applied") && !turnKnown && str(get(get(p, "thread_settings"), "model")) != nil:
-			// `/model` writes this at once; the next turn's context follows.
-			ts := get(p, "thread_settings")
-			out.Model = str(get(ts, "model"))
-			out.Effort = nil
-			if ef := str(get(ts, "reasoning_effort")); ef != nil {
-				out.Effort = ptr(jsLower(*ef))
+			model := str(get(p, "model"))
+			if model == nil {
+				return false
 			}
-			out.Cwd = str(get(ts, "cwd"))
-			turnKnown = true
+			if !tierKnown {
+				// Stop at the previous turn on older CLIs that report no tier.
+				if !turnKnown || (applied && *model == *out.Model) {
+					out.ServiceTier = str(get(p, "service_tier"))
+				}
+				tierKnown = applied || turnKnown || out.ServiceTier != nil
+			}
+			if !turnKnown {
+				out.Model, out.Cwd = model, str(get(p, "cwd"))
+				if ef := str(get(p, key)); ef != nil {
+					out.Effort = ptr(jsLower(*ef))
+				}
+				turnKnown = true
+			}
 		case typ == "compacted":
 			contextKnown = true
 		case typ == "event_msg" && is(p, "type", "token_count") && !contextKnown:
@@ -244,6 +246,19 @@ func readCodexSettings(buf, head []byte) *Settings {
 				out.ContextTokens = &tokens
 				contextKnown = true
 			}
+		}
+		return turnKnown && tierKnown && contextKnown
+	}
+	reverseLines(buf, visit)
+	// A single tool result can push the last turn outside settingsTail.
+	// Only extend the search for settings, never for pre-compaction usage.
+	if start > 0 && !(turnKnown && tierKnown) {
+		contextKnown = true
+		_, err := t.LinesBackAt(context.Background(), math.MaxInt64, func(line []byte, end int64) bool {
+			return end > start || !visit(line)
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	if meta := parseLine(decode(head)); is(meta, "type", "session_meta") && jsObject(get(meta, "payload")) {
@@ -255,7 +270,7 @@ func readCodexSettings(buf, head []byte) *Settings {
 			out.GitBranch = str(get(get(mp, "git"), "branch"))
 		}
 	}
-	return out
+	return out, nil
 }
 
 var (
