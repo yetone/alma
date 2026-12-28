@@ -39,6 +39,7 @@ interface Fake {
 function fakeHerdr(dataDir: string, list: Chat[], startNow: number): Fake {
     const svc = new HerdrService({ dataDir });
     const s = svc as unknown as Record<string, any>;
+    s.hub.stop();
     const open = new Map(list.map(c => [c.tab, c]));
     const calls: string[] = [];
     const slept: string[] = [];
@@ -158,6 +159,7 @@ describe('HerdrService: no chat is archived by itself', () => {
         );
         const svc = new HerdrService({ dataDir });
         const s = svc as unknown as Record<string, any>;
+        s.hub.stop();
         const panes: Record<string, unknown>[] = [
             { pane_id: alreadyOpen.pane, tab_id: alreadyOpen.tab, workspace_id: 'w1', agent: 'claude', agent_status: 'idle', agent_session: { agent: 'claude', kind: 'id', value: alreadyOpen.session } },
         ];
@@ -205,6 +207,7 @@ describe('HerdrService: no chat is archived by itself', () => {
         );
         const svc = new HerdrService({ dataDir });
         const s = svc as unknown as Record<string, any>;
+        s.hub.stop();
         s.hub.currentSnapshot = () => ({ workspaces: [], tabs: [], panes: [] });
         s.hub.isOnline = () => true;
         s.callDirect = async (method: string) => {
