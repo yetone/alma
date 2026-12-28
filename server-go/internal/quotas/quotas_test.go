@@ -553,3 +553,73 @@ func TestServeShape(t *testing.T) {
 		t.Errorf("got  %s\nwant …%s", w.Body, want)
 	}
 }
+
+func TestAgyAccountsAggregation(t *testing.T) {
+	home := t.TempDir()
+	work := filepath.Join(home, ".agy-work")
+	personal := filepath.Join(home, ".agy-personal")
+	if err := os.MkdirAll(filepath.Join(home, ".gemini", "antigravity-cli", "conversations"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(personal, ".gemini", "antigravity-cli", "conversations"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reset := time.Now().Add(4 * time.Hour).UTC().Format(time.RFC3339)
+	var called []string
+	src := AgyAccounts(
+		func() string { return home },
+		func() []string { return []string{work, personal} },
+		func(_ context.Context, homeDir string) ([]acproutes.Window, error) {
+			called = append(called, homeDir)
+			switch homeDir {
+			case "":
+				return []acproutes.Window{{Group: "Gemini Models", Window: "fiveHour", Remaining: 80, ResetsAt: reset}}, nil
+			case work:
+				return []acproutes.Window{{Group: "Gemini Models", Window: "fiveHour", Remaining: 45, ResetsAt: reset}}, nil
+			case personal:
+				return []acproutes.Window{{Group: "Gemini Models", Window: "fiveHour", Remaining: 95, ResetsAt: reset}}, nil
+			default:
+				return nil, nil
+			}
+		},
+		func(_ context.Context, homeDir string) (bool, string) {
+			switch homeDir {
+			case "":
+				return true, "default@example.com"
+			case work:
+				return true, "work@example.com"
+			default:
+				return false, ""
+			}
+		},
+	)
+	labels := map[string]string{work: "Work", personal: "Personal"}
+	svc := &Service{
+		Label:   func(dir string) string { return labels[filepath.Clean(dir)] },
+		Sources: []Source{src},
+	}
+	got, pending := svc.Accounts(context.Background(), false)
+	if pending || len(got) != 3 {
+		t.Fatalf("got %d accounts (pending=%v): %+v", len(got), pending, got)
+	}
+	if got[0].Label != "" || got[0].Windows[0].Used != 20 {
+		t.Errorf("default account = %+v", got[0])
+	}
+	if got[1].Label != "Work" || got[1].Account != "work@example.com" || got[1].Windows[0].Used != 55 {
+		t.Errorf("work account = %+v", got[1])
+	}
+	if got[2].Label != "Personal" || got[2].Windows[0].Used != 5 {
+		t.Errorf("personal account = %+v", got[2])
+	}
+	// Each account gets a distinct id.
+	ids := map[string]bool{got[0].id(): true, got[1].id(): true, got[2].id(): true}
+	if len(ids) != 3 {
+		t.Fatalf("expected 3 unique account ids, got %v", ids)
+	}
+	if len(called) != 3 {
+		t.Fatalf("called = %v, want 3 calls", called)
+	}
+}

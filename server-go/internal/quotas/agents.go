@@ -535,41 +535,135 @@ func newest(dir string) (at time.Time) {
 	return at
 }
 
-// Agy reads `agy usage`, when one of the Antigravity CLI's conversations went
-// on since the last read: the command starts agy and asks the vendor.
-//
-// Only agy knows whether it is signed in. Its login is in the system's
-// keyring; the antigravity-oauth-token file is there only where agy could not
-// reach one (over SSH, in its daemon), so on most computers there is none.
-// Signed out, `agy usage` says so and ends, and asks for no login.
+// Agy reads `agy usage` for the default login, when one of the Antigravity
+// CLI's conversations went on since the last read.
 func Agy(home func() string, usage func(ctx context.Context) ([]acproutes.Window, error)) Source {
-	dir := func() string { return filepath.Join(home(), ".gemini", "antigravity-cli") }
+	return AgyAccounts(home, nil, func(ctx context.Context, _ string) ([]acproutes.Window, error) {
+		return usage(ctx)
+	}, nil)
+}
+
+// AgyAccounts reads `agy usage` for the default login and any further
+// Antigravity AgentAccount folders from extraDirs. loginStatus, when provided,
+// resolves the real Antigravity login state and email (`agy login --status`)
+// instead of reading Gemini CLI's ~/.gemini/google_accounts.json.
+func AgyAccounts(
+	home func() string,
+	extraDirs func() []string,
+	usage func(ctx context.Context, homeDir string) ([]acproutes.Window, error),
+	loginStatus func(ctx context.Context, homeDir string) (signedIn bool, email string),
+) Source {
+	cliDir := func(root string) string { return filepath.Join(root, ".gemini", "antigravity-cli") }
+	extra := func() []string {
+		if extraDirs == nil {
+			return nil
+		}
+		return extraDirs()
+	}
+	agyActive := func(ctx context.Context, root string, isDefault, refresh bool) (bool, string) {
+		var email string
+		if !isDefault && loginStatus != nil {
+			if signedIn, em := loginStatus(ctx, root); signedIn {
+				return true, em
+			}
+		}
+		if !modTime(filepath.Join(cliDir(root), "conversations")).IsZero() {
+			if isDefault && loginStatus != nil {
+				_, email = loginStatus(ctx, "")
+			}
+			return true, email
+		}
+		if isDefault {
+			return false, ""
+		}
+		if refresh && !modTime(root).IsZero() {
+			return true, ""
+		}
+		if !modTime(filepath.Join(cliDir(root), "antigravity-oauth-token")).IsZero() ||
+			!modTime(filepath.Join(cliDir(root), "antigravity-oauth-token-unified")).IsZero() {
+			return true, ""
+		}
+		return false, ""
+	}
 	return Source{
 		Name: "agy", Every: agyEvery,
-		Due: func(last time.Time) bool { return newest(filepath.Join(dir(), "conversations")).After(last) },
-		Read: func(ctx context.Context, _ bool) ([]Account, bool) {
-			if modTime(filepath.Join(dir(), "conversations")).IsZero() {
-				return nil, true // never used here
+		Due: func(last time.Time) bool {
+			if newest(filepath.Join(cliDir(home()), "conversations")).After(last) {
+				return true
 			}
-			rows, err := usage(ctx)
-			if err != nil && strings.Contains(err.Error(), "sign in") {
-				return nil, true
-			}
-			if err != nil || len(rows) == 0 {
-				return nil, false
-			}
-			a := Account{Provider: "agy", Name: "Antigravity", own: true}
-			for _, r := range rows {
-				name := r.Window
-				switch name {
-				case "fiveHour":
-					name = "5 hours"
-				case "weekly":
-					name = "Weekly"
+			for _, dir := range extra() {
+				if dir != "" && newest(filepath.Join(cliDir(dir), "conversations")).After(last) {
+					return true
 				}
-				a.Windows = append(a.Windows, Window{Name: name, Group: r.Group, Used: 100 - r.Remaining, ResetsAt: r.ResetsAt})
 			}
-			return []Account{a}, true
+			return false
+		},
+		Read: func(ctx context.Context, refresh bool) ([]Account, bool) {
+			var out []Account
+			anyOK := false
+			readOne := func(root string, isDefault bool) {
+				active, email := agyActive(ctx, root, isDefault, refresh)
+				if !active {
+					if isDefault {
+						anyOK = true // never used here
+					}
+					return
+				}
+				usageHome := root
+				if isDefault {
+					usageHome = ""
+				}
+				rows, err := usage(ctx, usageHome)
+				if err != nil && strings.Contains(err.Error(), "sign in") {
+					anyOK = true
+					return
+				}
+				if err != nil || len(rows) == 0 {
+					return
+				}
+				anyOK = true
+				a := Account{Provider: "agy", Name: "Antigravity", own: true, Account: email}
+				if !isDefault {
+					a.dir = filepath.Clean(root)
+				}
+				for _, r := range rows {
+					name := r.Window
+					switch name {
+					case "fiveHour":
+						name = "5 hours"
+					case "weekly":
+						name = "Weekly"
+					}
+					a.Windows = append(a.Windows, Window{Name: name, Group: r.Group, Used: 100 - r.Remaining, ResetsAt: r.ResetsAt})
+				}
+				if a.Account != "" {
+					for _, prev := range out {
+						if strings.EqualFold(prev.Account, a.Account) {
+							return
+						}
+					}
+				}
+				out = append(out, a)
+			}
+
+			defHome := home()
+			readOne(defHome, true)
+			seen := map[string]bool{filepath.Clean(defHome): true}
+			for _, dir := range extra() {
+				if dir == "" {
+					continue
+				}
+				clean := filepath.Clean(dir)
+				if seen[clean] {
+					continue
+				}
+				seen[clean] = true
+				readOne(clean, false)
+			}
+			if len(out) > 0 {
+				return out, true
+			}
+			return nil, anyOK
 		},
 	}
 }
