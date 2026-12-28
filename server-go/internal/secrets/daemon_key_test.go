@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -134,6 +135,30 @@ func TestLoadDaemonKeyWithMockProvider(t *testing.T) {
 			t.Fatalf("err = %v, want ErrDaemonKeyNotFound", err)
 		}
 	})
+}
+
+func TestLoadDaemonKeyStopsOnDenied(t *testing.T) {
+	origLookup := daemonKeyLookup
+	origFallback := daemonKeyFallback
+	t.Cleanup(func() {
+		daemonKeyLookup = origLookup
+		daemonKeyFallback = origFallback
+	})
+
+	var probed []string
+	daemonKeyLookup = func(_ context.Context, service, _ string) (string, error) {
+		probed = append(probed, service)
+		return "", fmt.Errorf("denied: %w", errDaemonKeyDenied)
+	}
+	daemonKeyFallback = func(string) (string, error) { return "", ErrDaemonKeyNotFound }
+
+	_, _, err := LoadDaemonKey(context.Background(), "", "")
+	if !errors.Is(err, errDaemonKeyDenied) {
+		t.Fatalf("err = %v, want errDaemonKeyDenied", err)
+	}
+	if len(probed) != 1 || probed[0] != "com.yetone.alma" {
+		t.Fatalf("probed = %v, want only the first service", probed)
+	}
 }
 
 func TestMirroredKeyFilePathsIncludesDataDir(t *testing.T) {

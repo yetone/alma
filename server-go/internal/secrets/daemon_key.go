@@ -18,6 +18,11 @@ const DaemonKeyAccount = "server-safe-storage-key"
 // ErrDaemonKeyNotFound indicates no matching entry exists in the OS credential store.
 var ErrDaemonKeyNotFound = errors.New("secrets: daemon key not found in credential store")
 
+// errDaemonKeyDenied marks a credential-store prompt the user declined (or
+// that could not be shown). LoadDaemonKey stops probing other service names
+// so the user is not asked again for each one.
+var errDaemonKeyDenied = errors.New("secrets: credential store access denied")
+
 // defaultDaemonServices lists the mygo.Secrets service names desktop-native
 // may have stored DaemonKeyAccount under, in priority order:
 //   - com.yetone.alma: packaged release builds (almapack/stage.go)
@@ -82,6 +87,10 @@ func LoadDaemonKey(ctx context.Context, explicitService, dataDir string) (keyBas
 			}
 			lastErr = fmt.Errorf("credential store entry %q/%q is not a valid 32-byte base64 key", svc, DaemonKeyAccount)
 			continue
+		}
+		if errors.Is(lerr, errDaemonKeyDenied) {
+			lastErr = lerr
+			break
 		}
 		if !errors.Is(lerr, ErrDaemonKeyNotFound) && !errors.Is(lerr, errors.ErrUnsupported) {
 			lastErr = lerr

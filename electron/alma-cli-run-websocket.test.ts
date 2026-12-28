@@ -15,11 +15,9 @@ import { createRequire } from 'node:module';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
 
-const execFileAsync = promisify(execFile);
 const cliPath = path.resolve(process.cwd(), 'bin/alma');
 
 let server: Server | undefined;
@@ -102,16 +100,25 @@ async function fakeAlmaServer(onUpgrade: 'serve' | 'destroy'): Promise<string> {
 }
 
 async function runCli(baseUrl: string, cli: string = packagedCliPath()) {
-    try {
-        const { stdout, stderr } = await execFileAsync(process.execPath, [cli, 'run', '-m', 'test:model', 'hi'], {
-            env: { ...process.env, ALMA_API_URL: baseUrl },
-            timeout: 30_000,
-        });
-        return { code: 0, stdout, stderr };
-    } catch (err) {
-        const e = err as { code?: number; stderr?: string; stdout?: string };
-        return { code: e.code, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };
-    }
+    return new Promise<{ code: number | undefined; stdout: string; stderr: string }>(resolve => {
+        const child = execFile(
+            process.execPath,
+            [cli, 'run', '-m', 'test:model', 'hi'],
+            {
+                env: { ...process.env, ALMA_API_URL: baseUrl },
+                timeout: 30_000,
+            },
+            (err, stdout, stderr) => {
+                if (!err) {
+                    resolve({ code: 0, stdout, stderr });
+                    return;
+                }
+                const e = err as { code?: number };
+                resolve({ code: typeof e.code === 'number' ? e.code : 1, stdout: stdout ?? '', stderr: stderr ?? '' });
+            }
+        );
+        child.stdin?.end();
+    });
 }
 
 describe('alma run WebSocket fallback (packaged CLI, no ws package)', () => {
