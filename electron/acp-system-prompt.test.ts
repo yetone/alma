@@ -24,6 +24,7 @@ import {
     withSystemPromptAppend,
 } from './acp-system-prompt';
 import { loadAcpSdk } from './acp-sdk';
+import { syncAcpSessionEffort, syncAcpSessionModel } from './acp-session-model';
 
 const FAKE_AGENT = String.raw`
 const fs = require('node:fs');
@@ -34,9 +35,15 @@ const name = process.env.FAKE_NAME || 'fake';
 const failResume = process.env.FAKE_FAIL_RESUME === '1';
 const options = process.env.FAKE_OPTIONS === '1';
 const variants = process.env.FAKE_VARIANTS === '1';
+const ignoreNewConfig = process.env.FAKE_IGNORE_NEW_CONFIG === '1';
 let buf = '';
 let n = 0;
 let failModeOnce = process.env.FAKE_FAIL_MODE_NEW === '1';
+const sessionConfig = new Map();
+const buildConfigOptions = (state) => [
+    { id: 'model', category: 'model', type: 'select', name: 'Model', currentValue: state.model, options: [{ value: 'default', name: 'Default' }, { value: 'picked', name: 'Picked' }] },
+    { id: 'reasoning_effort', category: 'thought_level', type: 'select', name: 'Effort', currentValue: state.effort, options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] },
+];
 const send = m => process.stdout.write(JSON.stringify(m) + '\n');
 process.stdin.on('data', d => {
     buf += d;
@@ -62,16 +69,29 @@ process.stdin.on('data', d => {
                     authMethods: [],
                 });
                 break;
-            case 'session/new':
+            case 'session/new': {
                 ++n;
                 if (n > 1 && process.env.FAKE_INVALID_NEW === '1') { reply({}); break; }
-                const chosen = (m.params.configOptions || []).find(o => o.configId === 'model')?.value || 'default';
-                reply({ sessionId: 'sess-' + n, ...(options ? {
-                    models: { currentModelId: variants ? chosen + '[high]' : 'default', availableModels: [{ modelId: variants ? 'default[high]' : 'default', name: 'Default' }, { modelId: variants ? 'picked[high]' : 'picked', name: 'Picked' }] },
+                const sid = 'sess-' + n;
+                const chosen = ignoreNewConfig ? 'default' : ((m.params.configOptions || []).find(o => o.configId === 'model')?.value || 'default');
+                const effort = ignoreNewConfig ? 'medium' : ((m.params.configOptions || []).find(o => o.configId === 'reasoning_effort')?.value || 'medium');
+                if (ignoreNewConfig) sessionConfig.set(sid, { model: chosen, effort });
+                reply({ sessionId: sid, ...(options ? {
+                    models: {
+                        currentModelId: variants ? chosen + '[high]' : 'default',
+                        availableModels: variants && ignoreNewConfig
+                            ? [{ modelId: 'default[low]', name: 'Default Low' }, { modelId: 'default[high]', name: 'Default High' }, { modelId: 'picked[low]', name: 'Picked Low' }, { modelId: 'picked[high]', name: 'Picked High' }]
+                            : [{ modelId: variants ? 'default[high]' : 'default', name: 'Default' }, { modelId: variants ? 'picked[high]' : 'picked', name: 'Picked' }],
+                    },
                     modes: { currentModeId: 'workspace-write', availableModes: [{ id: 'workspace-write', name: 'Workspace' }, { id: 'read-only', name: 'Read only' }] },
-                    ...(variants ? { configOptions: [{ id: 'model', category: 'model', type: 'select', name: 'Model', currentValue: chosen, options: [{ value: 'default', name: 'Default' }, { value: 'picked', name: 'Picked' }] }] } : {}),
+                    ...(variants ? {
+                        configOptions: ignoreNewConfig
+                            ? buildConfigOptions({ model: chosen, effort })
+                            : [{ id: 'model', category: 'model', type: 'select', name: 'Model', currentValue: chosen, options: [{ value: 'default', name: 'Default' }, { value: 'picked', name: 'Picked' }] }],
+                    } : {}),
                 } : {}) });
                 break;
+            }
             case 'session/resume':
                 if (failResume) send({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'no' } });
                 else reply({});
@@ -79,9 +99,18 @@ process.stdin.on('data', d => {
             case 'session/prompt':
                 reply({ stopReason: 'end_turn' });
                 break;
-            case 'session/set_config_option':
-                reply({ configOptions: [] });
+            case 'session/set_config_option': {
+                if (ignoreNewConfig) {
+                    const state = sessionConfig.get(m.params.sessionId) || { model: 'default', effort: 'medium' };
+                    if (m.params.configId === 'model') state.model = m.params.value;
+                    if (m.params.configId === 'reasoning_effort') state.effort = m.params.value;
+                    sessionConfig.set(m.params.sessionId, state);
+                    reply({ configOptions: buildConfigOptions(state) });
+                } else {
+                    reply({ configOptions: [] });
+                }
                 break;
+            }
             case 'session/set_mode':
                 if (failModeOnce && m.params.sessionId !== 'sess-1') {
                     failModeOnce = false;
@@ -388,6 +417,57 @@ describe('installAcpSystemPrompt with the real provider', () => {
         await turn(model, 'Alma instructions', 'question');
         expect(live.currentModelId).toBe('picked');
         expect(sent('session/set_model')).toHaveLength(0);
+        expect(promptTexts(0)).toEqual(['question']);
+    });
+
+    it('keeps warm Codex model and effort switches on config_option when session/new ignores params.configOptions', async () => {
+        const model = await makeModel({
+            FAKE_STD: '1',
+            FAKE_NAME: '@agentclientprotocol/codex-acp',
+            FAKE_OPTIONS: '1',
+            FAKE_VARIANTS: '1',
+            FAKE_IGNORE_NEW_CONFIG: '1',
+        });
+        await model.initSession();
+        const live = model as unknown as Parameters<typeof syncAcpSessionModel>[0] & {
+            getSessionId(): string | null;
+            currentModelId: string;
+        };
+        await syncAcpSessionModel(live, 'picked');
+        await syncAcpSessionEffort(live, 'high');
+        await turn(model, 'Alma instructions', 'question');
+        expect(live.getSessionId()).toBe('sess-2');
+        expect(live.currentModelId).toBe('picked');
+        expect(sent('session/set_model')).toHaveLength(0);
+        const sess2Sets = sent('session/set_config_option').filter(s => s.params.sessionId === 'sess-2');
+        expect(sess2Sets.map(s => `${s.params.configId}=${s.params.value}`)).toContain('model=picked');
+        expect(sess2Sets.map(s => `${s.params.configId}=${s.params.value}`)).toContain('reasoning_effort=high');
+        expect(promptTexts(0)).toEqual(['question']);
+    });
+
+    it('restores direct setSessionConfigOption model and effort switches on warm Codex replacement', async () => {
+        const model = await makeModel({
+            FAKE_STD: '1',
+            FAKE_NAME: '@agentclientprotocol/codex-acp',
+            FAKE_OPTIONS: '1',
+            FAKE_VARIANTS: '1',
+            FAKE_IGNORE_NEW_CONFIG: '1',
+        });
+        await model.initSession();
+        const live = model as typeof model & {
+            getSessionId(): string | null;
+            currentModelId: string;
+            connection: { setSessionConfigOption(params: Record<string, unknown>): Promise<unknown> };
+        };
+        await live.connection.setSessionConfigOption({ sessionId: 'sess-1', configId: 'model', value: 'picked' });
+        await live.connection.setSessionConfigOption({ sessionId: 'sess-1', configId: 'reasoning_effort', value: 'high' });
+        live.currentModelId = 'picked';
+        await turn(model, 'Alma instructions', 'question');
+        expect(live.getSessionId()).toBe('sess-2');
+        expect(live.currentModelId).toBe('picked');
+        expect(sent('session/set_model')).toHaveLength(0);
+        const sess2Sets = sent('session/set_config_option').filter(s => s.params.sessionId === 'sess-2');
+        expect(sess2Sets.map(s => `${s.params.configId}=${s.params.value}`)).toEqual(['model=picked', 'reasoning_effort=high']);
         expect(promptTexts(0)).toEqual(['question']);
     });
 

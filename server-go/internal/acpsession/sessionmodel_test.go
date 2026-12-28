@@ -419,3 +419,62 @@ func TestPersistentEffortLevel(t *testing.T) {
 		t.Fatalf("ResolveEffortValue(persistent, claude) = %q, want max", v)
 	}
 }
+
+func TestResolveLegacyModelIDAndStalePin(t *testing.T) {
+	ctx := context.Background()
+	available := []struct {
+		ModelID string `json:"modelId,omitempty"`
+	}{
+		{"gpt-5.4[low]"},
+		{"gpt-5.4[medium]"},
+		{"gpt-5.4[high]"},
+		{"gpt-5.3-codex[high]"},
+	}
+	f := &fakeModel{
+		sid:      "c1",
+		legacyOK: true,
+		current:  "gpt-5.3-codex[high]",
+		resp: &SessionResponse{
+			SessionID: "c1",
+			Models: &LegacyModels{
+				CurrentModelID:  "gpt-5.3-codex[high]",
+				AvailableModels: available,
+			},
+		},
+	}
+	// Bare slug resolves to matching effort from current model.
+	if m, err := ApplySessionModel(ctx, f, "gpt-5.4"); m != AppliedSetModel || err != nil {
+		t.Fatalf("got %v %v", m, err)
+	}
+	if len(f.setModel) != 1 || f.setModel[0] != "gpt-5.4[high]" {
+		t.Fatalf("setModel = %v, want [gpt-5.4[high]]", f.setModel)
+	}
+	// Without matching effort, falls back to [medium].
+	f.resp.Models.CurrentModelID = "other[xhigh]"
+	if m, err := ApplySessionModel(ctx, f, "gpt-5.4"); m != AppliedSetModel || err != nil {
+		t.Fatalf("got %v %v", m, err)
+	}
+	if f.setModel[1] != "gpt-5.4[medium]" {
+		t.Fatalf("setModel = %v, want [gpt-5.4[medium]]", f.setModel[1])
+	}
+	// Already bracketed or unknown stays unchanged.
+	if got := resolveLegacyModelID(f.resp.Models, "gpt-5.4[low]", "gpt-5.4[high]"); got != "gpt-5.4[low]" {
+		t.Fatalf("bracketed = %q", got)
+	}
+	if got := resolveLegacyModelID(f.resp.Models, "unknown-model", "gpt-5.4[high]"); got != "unknown-model" {
+		t.Fatalf("unknown = %q", got)
+	}
+	// ModelPin.AfterStartSession compares CurrentModel(m), not stale m.CurrentModelID().
+	pin := &ModelPin{}
+	f.current = "gpt-5.4[high]"
+	if _, err := pin.Sync(ctx, f, "gpt-5.4[high]"); err != nil {
+		t.Fatal(err)
+	}
+	f.sid = "c2"
+	f.resp = &SessionResponse{SessionID: "c2", Models: &LegacyModels{CurrentModelID: "default[high]", AvailableModels: available}}
+	prev := len(f.setModel)
+	pin.AfterStartSession(ctx, f)
+	if len(f.setModel) != prev+1 || f.setModel[len(f.setModel)-1] != "gpt-5.4[high]" {
+		t.Fatalf("expected re-apply on stale legacy session, got %v", f.setModel)
+	}
+}

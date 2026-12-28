@@ -13,6 +13,7 @@ import {
     getAcpEffortValues,
     probeAcpModelCapabilities,
     resolveAcpEffortValue,
+    resolveLegacyAcpModelId,
     sameAcpEffortLevels,
     syncAcpSessionEffort,
     syncAcpSessionFast,
@@ -153,6 +154,36 @@ describe('acp-session-model', () => {
         // No agent "default" option: leave the agent's own choice alone.
         expect(await applyAcpSessionModel(model, 'default')).toBe('skipped');
         expect(setModel).toHaveBeenCalledTimes(1);
+    });
+
+    it('resolves bare legacy model ids against model[effort] variants and re-applies stale legacy pins', async () => {
+        const availableModels = [{ modelId: 'gpt-5.4[low]' }, { modelId: 'gpt-5.4[medium]' }, { modelId: 'gpt-5.4[high]' }, { modelId: 'gpt-5.3-codex[high]' }];
+        expect(resolveLegacyAcpModelId(availableModels, 'gpt-5.4', 'gpt-5.3-codex[high]')).toBe('gpt-5.4[high]');
+        expect(resolveLegacyAcpModelId(availableModels, 'gpt-5.4', 'other[xhigh]')).toBe('gpt-5.4[medium]');
+        expect(resolveLegacyAcpModelId([{ modelId: 'gpt-5.4[low]' }, { modelId: 'gpt-5.4[high]' }], 'gpt-5.4', null)).toBe('gpt-5.4[low]');
+        expect(resolveLegacyAcpModelId(availableModels, 'gpt-5.4[low]', 'gpt-5.4[high]')).toBe('gpt-5.4[low]');
+        expect(resolveLegacyAcpModelId(availableModels, 'unknown', 'gpt-5.4[high]')).toBe('unknown');
+
+        const setModel = vi.fn(async () => {});
+        const model: AcpLanguageModelLike = {
+            sessionId: 'c1',
+            currentModelId: 'gpt-5.3-codex[high]',
+            sessionResponse: { sessionId: 'c1', models: { currentModelId: 'gpt-5.3-codex[high]', availableModels } },
+            setModel,
+            async startSession(...args: unknown[]) {
+                if (args[0] === 'tools-added') {
+                    this.sessionId = 'c2';
+                    // Provider opened a fresh session at default[high] while stale currentModelId stays gpt-5.4[high].
+                    this.sessionResponse = { sessionId: 'c2', models: { currentModelId: 'default[high]', availableModels } };
+                }
+            },
+        };
+        await syncAcpSessionModel(model, 'gpt-5.4');
+        expect(setModel).toHaveBeenLastCalledWith('gpt-5.4[high]');
+        model.currentModelId = 'gpt-5.4';
+        await model.startSession!('tools-added');
+        expect(setModel).toHaveBeenCalledTimes(2);
+        expect(setModel).toHaveBeenLastCalledWith('gpt-5.4[high]');
     });
 
     it('re-applies the pinned model to a session the provider opens later', async () => {
@@ -453,9 +484,18 @@ describe('acp-session-model', () => {
         // codex-acp 2.16 renamed the option's values: off, fast and, for some models, ultrafast.
         it('knows the off/fast/ultrafast select too', async () => {
             const speeds = (currentValue: string): AcpConfigOption[] => [
-                { id: 'fast-mode', name: 'Speed', category: 'speed', type: 'select', currentValue, options: [{ value: 'off' }, { value: 'fast' }, { value: 'ultrafast' }] },
+                {
+                    id: 'fast-mode',
+                    name: 'Speed',
+                    category: 'speed',
+                    type: 'select',
+                    currentValue,
+                    options: [{ value: 'off' }, { value: 'fast' }, { value: 'ultrafast' }],
+                },
             ];
-            const setSessionConfigOption = vi.fn(async ({ value }: { sessionId: string; configId: string; value: string }) => ({ configOptions: speeds(value) }));
+            const setSessionConfigOption = vi.fn(async ({ value }: { sessionId: string; configId: string; value: string }) => ({
+                configOptions: speeds(value),
+            }));
             const model: AcpLanguageModelLike = {
                 sessionId: 's1',
                 sessionResponse: { sessionId: 's1', configOptions: speeds('off') },
@@ -552,7 +592,13 @@ describe('acp-session-model', () => {
                     sessionId: 's1',
                     configOptions: [
                         { id: 'model', category: 'model', type: 'select', currentValue: 'a', options: [{ value: 'a' }, { value: 'b' }, { value: 'c' }] },
-                        { id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low' }, { value: 'high' }] },
+                        {
+                            id: 'thought_level',
+                            category: 'thought_level',
+                            type: 'select',
+                            currentValue: 'high',
+                            options: [{ value: 'low' }, { value: 'high' }],
+                        },
                     ],
                 },
                 connection: { setSessionConfigOption },

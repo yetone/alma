@@ -256,6 +256,68 @@ func sessionConfigModelID(resp *jsjson.Object) string {
 	return models.GetString("currentModelId")
 }
 
+func isSelectConfigOption(o *jsjson.Object) bool {
+	if o == nil || o.GetString("id") == "" {
+		return false
+	}
+	t := o.GetString("type")
+	return t == "" || t == "select"
+}
+
+func sessionConfigModelOptionID(resp *jsjson.Object) string {
+	options, _ := mustGet(resp, "configOptions").([]any)
+	for _, v := range options {
+		if o, _ := v.(*jsjson.Object); isSelectConfigOption(o) && o.GetString("category") == "model" {
+			return o.GetString("id")
+		}
+	}
+	for _, v := range options {
+		if o, _ := v.(*jsjson.Object); isSelectConfigOption(o) && o.GetString("id") == "model" {
+			return o.GetString("id")
+		}
+	}
+	return ""
+}
+
+func findSessionConfigOption(resp *jsjson.Object, configID string) *jsjson.Object {
+	options, _ := mustGet(resp, "configOptions").([]any)
+	for _, v := range options {
+		if o, _ := v.(*jsjson.Object); o != nil && o.GetString("id") == configID {
+			return o
+		}
+	}
+	return nil
+}
+
+func sessionOptionValue(options []any, configID string) (any, bool) {
+	for _, v := range options {
+		if o, _ := v.(*jsjson.Object); o != nil && o.GetString("configId") == configID {
+			return o.Get("value")
+		}
+	}
+	return nil, false
+}
+
+func (m *Model) setSessionConfigOptionValue(ctx context.Context, conn *ClientSideConnection, sid, configID string, value any) error {
+	res, err := conn.SetSessionConfigOption(ctx, jsjson.Obj("sessionId", sid, "configId", configID, "value", value))
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sessionResponse != nil {
+		if arr, ok := mustGet(res, "configOptions").([]any); ok && len(arr) > 0 {
+			m.sessionResponse.Set("configOptions", arr)
+		} else if opt := findSessionConfigOption(m.sessionResponse, configID); opt != nil {
+			opt.Set("currentValue", value)
+		}
+	}
+	if cur := sessionConfigModelID(m.sessionResponse); cur != "" {
+		m.currentModelID = cur
+	}
+	return nil
+}
+
 // replaceUnpromptedCodexSession runs under setupMu, before any prompt is sent.
 // Codex's UI warmup session has no persisted rollout yet: resume cannot add its
 // first developer instructions. Create it with the prompt instead (GitHub #308).
@@ -318,15 +380,52 @@ func (m *Model) replaceUnpromptedCodexSession(ctx context.Context, conn *ClientS
 	m.mu.Unlock()
 	// The id the first session opened with is nobody's choice (Codex spells it
 	// "model[effort]"): only a model set since is put back.
-	opened, _ := mustGet(oldResponse, "models").(*jsjson.Object)
-	if modelID != "" && modelID != opened.GetString("currentModelId") && modelID != m.CurrentModelID() {
-		if err := m.SetModel(ctx, modelID); err != nil {
+	oldOpenedModel := sessionConfigModelID(oldResponse)
+	modelOptID := sessionConfigModelOptionID(resp)
+	desiredModel := ""
+	if modelOptID != "" {
+		if v, ok := sessionOptionValue(options, modelOptID); ok {
+			if s, ok := v.(string); ok && s != "" {
+				desiredModel = s
+			}
+		}
+	}
+	if desiredModel == "" && modelID != "" && modelID != oldOpenedModel {
+		desiredModel = modelID
+	}
+	if desiredModel != "" && desiredModel != m.CurrentModelID() {
+		if modelOptID != "" {
+			if err := m.setSessionConfigOptionValue(ctx, conn, newID, modelOptID, desiredModel); err != nil {
+				return true, err
+			}
+		} else if err := m.SetModel(ctx, desiredModel); err != nil {
 			return true, err
 		}
 	}
 	if modeID != "" && modeID != m.CurrentModeID() {
 		if err := m.SetMode(ctx, modeID); err != nil {
 			return true, err
+		}
+	}
+	for _, v := range options {
+		option, _ := v.(*jsjson.Object)
+		cid := option.GetString("configId")
+		if cid == "" || cid == modelOptID {
+			continue
+		}
+		val, ok := option.Get("value")
+		if !ok {
+			continue
+		}
+		m.mu.Lock()
+		liveOpt := findSessionConfigOption(m.sessionResponse, cid)
+		liveVal, _ := liveOpt.Get("currentValue")
+		m.mu.Unlock()
+		if liveOpt == nil || liveVal == val {
+			continue
+		}
+		if err := m.setSessionConfigOptionValue(ctx, conn, newID, cid, val); err != nil {
+			logf("[ACP] Could not restore Codex config option %q: %v", cid, err)
 		}
 	}
 	m.applySessionDelay()

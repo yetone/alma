@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -579,5 +580,44 @@ func TestOfferedAuthMethod(t *testing.T) {
 		if got := offeredAuthMethod(c.methods, c.want); got != c.out {
 			t.Errorf("offeredAuthMethod(%v, %q) = %q, want %q", c.methods, c.want, got, c.out)
 		}
+	}
+}
+
+func TestStartSessionPrefersConfigOptionAndRefreshesOnToolsAdded(t *testing.T) {
+	a := newFakeAgent()
+	created := 0
+	makeOpts := func(model string) []any {
+		return []any{jsjson.Obj("id", "model", "category", "model", "type", "select", "currentValue", model,
+			"options", []any{jsjson.Obj("value", "default"), jsjson.Obj("value", "picked")})}
+	}
+	a.newSession = func(_ *jsjson.Object) any {
+		created++
+		return jsjson.Obj("sessionId", fmt.Sprintf("sess-%d", created),
+			"models", jsjson.Obj("currentModelId", "default[high]",
+				"availableModels", []any{jsjson.Obj("modelId", "default[high]"), jsjson.Obj("modelId", "picked[high]")}),
+			"modes", jsjson.Obj("currentModeId", "workspace-write"),
+			"configOptions", makeOpts("default"))
+	}
+	a.onSetConfigOption = func(p *jsjson.Object) (any, error) {
+		return jsjson.Obj("configOptions", makeOpts(p.GetString("value"))), nil
+	}
+	m := NewModel("picked", "", Settings{Command: "fake", Spawn: a.spawn(t), PersistSession: true})
+	defer m.ForceCleanup()
+	ctx := context.Background()
+	if err := m.EnsureConnected(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if countMethod(a, MethodSessionSetModel) != 0 || countMethod(a, MethodSessionSetConfigOption) != 1 {
+		t.Fatalf("expected set_config_option instead of set_model: %v", a.methods())
+	}
+	if m.CurrentModelID() != "picked" || m.CurrentModeID() != "workspace-write" {
+		t.Fatalf("got model=%q mode=%q", m.CurrentModelID(), m.CurrentModeID())
+	}
+	// Adding tools opens a fresh session and refreshes currentModelID back to the new session's default.
+	if err := m.EnsureConnected(ctx, []Tool{{Name: "ping", Description: "ping"}}); err != nil {
+		t.Fatal(err)
+	}
+	if created != 2 || m.SessionID() != "sess-2" || m.CurrentModelID() != "default" {
+		t.Fatalf("toolsAdded fresh session: created=%d sid=%s model=%q", created, m.SessionID(), m.CurrentModelID())
 	}
 }

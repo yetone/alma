@@ -646,3 +646,66 @@ func TestCodexWarmSessionKeepsTheModelItOpenedWith(t *testing.T) {
 		t.Fatalf("created %d sessions, methods %v, prompt %s", created, a.methods(), lastPrompt(a))
 	}
 }
+
+func TestCodexWarmReplacementReplaysConfigOptionsWhenNewIgnoresThem(t *testing.T) {
+	a := newFakeAgent()
+	a.initResult = agentInit("@agentclientprotocol/codex-acp", true)
+	created := 0
+	makeOpts := func(model, effort string) []any {
+		return []any{
+			jsjson.Obj("id", "model", "category", "model", "type", "select", "currentValue", model,
+				"options", []any{jsjson.Obj("value", "default"), jsjson.Obj("value", "picked")}),
+			jsjson.Obj("id", "reasoning_effort", "category", "thought_level", "type", "select", "currentValue", effort,
+				"options", []any{jsjson.Obj("value", "low"), jsjson.Obj("value", "medium"), jsjson.Obj("value", "high")}),
+		}
+	}
+	state := map[string]struct{ model, effort string }{}
+	a.newSession = func(_ *jsjson.Object) any {
+		created++
+		sid := fmt.Sprintf("sess-%d", created)
+		state[sid] = struct{ model, effort string }{"default", "medium"}
+		return jsjson.Obj("sessionId", sid,
+			"models", jsjson.Obj("currentModelId", "default[high]",
+				"availableModels", []any{
+					jsjson.Obj("modelId", "default[low]"),
+					jsjson.Obj("modelId", "default[high]"),
+					jsjson.Obj("modelId", "picked[low]"),
+					jsjson.Obj("modelId", "picked[high]"),
+				}),
+			"configOptions", makeOpts("default", "medium"))
+	}
+	a.onSetConfigOption = func(p *jsjson.Object) (any, error) {
+		sid := p.GetString("sessionId")
+		st := state[sid]
+		switch p.GetString("configId") {
+		case "model":
+			st.model = p.GetString("value")
+		case "reasoning_effort":
+			st.effort = p.GetString("value")
+		}
+		state[sid] = st
+		return jsjson.Obj("configOptions", makeOpts(st.model, st.effort)), nil
+	}
+	m := agyModel(t, a, Settings{SystemPromptAppend: true})
+	defer m.ForceCleanup()
+	ctx := context.Background()
+	if _, err := m.InitSession(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Connection().SetSessionConfigOption(ctx, jsjson.Obj("sessionId", "sess-1", "configId", "model", "value", "picked")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Connection().SetSessionConfigOption(ctx, jsjson.Obj("sessionId", "sess-1", "configId", "reasoning_effort", "value", "high")); err != nil {
+		t.Fatal(err)
+	}
+	streamTurn(t, m, sysTurn("Alma instructions", userMsg("question")))
+	if created != 2 || countMethod(a, MethodSessionSetModel) != 0 {
+		t.Fatalf("created=%d set_model=%d methods=%v", created, countMethod(a, MethodSessionSetModel), a.methods())
+	}
+	if got := state["sess-2"]; got.model != "picked" || got.effort != "high" {
+		t.Fatalf("sess-2 state = %+v, want picked/high", got)
+	}
+	if m.CurrentModelID() != "picked" || lastPrompt(a) != `[{"type":"text","text":"question"}]` {
+		t.Fatalf("model=%q prompt=%s", m.CurrentModelID(), lastPrompt(a))
+	}
+}

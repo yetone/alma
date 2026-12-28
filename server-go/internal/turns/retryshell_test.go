@@ -241,3 +241,18 @@ func TestGiveUpMessageMatchesNode(t *testing.T) {
 		}
 	}
 }
+
+func TestFatalACPUnavailableModelNotRetried(t *testing.T) {
+	e := &nodebridge.TurnError{
+		Message: `Model "gpt-5.4" is not available (Current: "gpt-5.3-codex[high]"). Available models: foo-500[high], bar-429[low]`,
+	}
+	if got := fatalProviderError(e); got != "client" {
+		t.Fatalf("fatalProviderError = %q, want client", got)
+	}
+	if isRetryableTurnError(e) {
+		t.Fatal("expected local ACP unavailable model error not to be retryable")
+	}
+	if got := fatalProviderError(&nodebridge.TurnError{Message: `Mode "bad" is not available`}); got != "client" {
+		t.Fatalf("mode fatalProviderError = %q, want client", got)
+	}
+}

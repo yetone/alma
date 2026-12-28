@@ -315,6 +315,19 @@ function patchConnection(connection: AcpConnectionLike, state: State): void {
     }
 }
 
+function findConfigOption(response: unknown, configId: string): Rec | undefined {
+    const options = isRec(response) && Array.isArray(response.configOptions) ? response.configOptions : undefined;
+    if (!options) return undefined;
+    return options.find(o => isRec(o) && o.id === configId) as Rec | undefined;
+}
+
+function findModelOption(response: unknown): Rec | undefined {
+    const options = isRec(response) && Array.isArray(response.configOptions) ? response.configOptions : undefined;
+    if (!options) return undefined;
+    const isSelect = (o: unknown): o is Rec => isRec(o) && typeof o.id === 'string' && (o.type === undefined || o.type === 'select');
+    return options.find(o => isSelect(o) && o.category === 'model') ?? options.find(o => isSelect(o) && o.id === 'model');
+}
+
 /** A warm Codex session has no rollout yet, so resume cannot add its first
  * developer instructions. Replace only an unused, locally created session,
  * retaining its explicit options and the provider's normal model-pin hook. */
@@ -340,6 +353,14 @@ async function replaceUnpromptedCodexSession(model: AcpModelLike, state: State, 
         modelId: model.modelId,
         modeId: model.modeId,
     };
+    const oldModelOpt = findModelOption(old.response);
+    const oldModelOptId = typeof oldModelOpt?.id === 'string' ? oldModelOpt.id : undefined;
+    const oldOpenedModel =
+        (oldModelOpt && typeof oldModelOpt.currentValue === 'string' ? oldModelOpt.currentValue : undefined) ??
+        (isRec(old.response) && isRec(old.response.models) && typeof old.response.models.currentModelId === 'string'
+            ? old.response.models.currentModelId
+            : undefined);
+    const usesConfigModel = !!oldModelOpt || (oldModelOptId !== undefined && session.overrides.has(oldModelOptId)) || session.overrides.has('model');
     const initial = Array.isArray(model.config.session?.configOptions) ? model.config.session.configOptions : [];
     if (session.overrides.size) {
         const options = new Map(
@@ -353,11 +374,59 @@ async function replaceUnpromptedCodexSession(model: AcpModelLike, state: State, 
     }
     model.sessionId = null;
     model.sessionResponse = null;
-    model.modelId = old.modelId || old.currentModel || undefined;
+    model.modelId = usesConfigModel ? undefined : old.modelId || old.currentModel || undefined;
     model.modeId = old.modeId || old.currentMode || undefined;
     try {
         await model.startSession();
         if (!model.sessionId || model.sessionId === id) throw new Error('Codex did not create a new session for the system prompt');
+        const newModelOpt = findModelOption(model.sessionResponse);
+        const newModelOptId = typeof newModelOpt?.id === 'string' ? newModelOpt.id : undefined;
+        const modelOverride = (newModelOptId ? session.overrides.get(newModelOptId)?.value : undefined) ?? session.overrides.get('model')?.value;
+        const desiredModel =
+            typeof modelOverride === 'string'
+                ? modelOverride
+                : usesConfigModel && old.currentModel && old.currentModel !== oldOpenedModel
+                  ? old.currentModel
+                  : undefined;
+        if (newModelOpt && newModelOptId && desiredModel && newModelOpt.currentValue !== desiredModel && model.connection?.setSessionConfigOption) {
+            const res = (await model.connection.setSessionConfigOption({
+                sessionId: model.sessionId,
+                configId: newModelOptId,
+                value: desiredModel,
+            })) as { configOptions?: unknown } | null | undefined;
+            if (isRec(model.sessionResponse)) {
+                if (Array.isArray(res?.configOptions) && res.configOptions.length > 0) {
+                    model.sessionResponse.configOptions = res.configOptions;
+                } else {
+                    newModelOpt.currentValue = desiredModel;
+                }
+            }
+            const updatedModelOpt = findModelOption(model.sessionResponse);
+            model.currentModelId =
+                (updatedModelOpt && typeof updatedModelOpt.currentValue === 'string' ? updatedModelOpt.currentValue : undefined) ?? desiredModel;
+        }
+        for (const [configId, override] of session.overrides) {
+            if (configId === newModelOptId || configId === 'model') continue;
+            if (!('value' in override) || !model.connection?.setSessionConfigOption) continue;
+            const liveOpt = findConfigOption(model.sessionResponse, configId);
+            if (!liveOpt || liveOpt.currentValue === override.value) continue;
+            try {
+                const res = (await model.connection.setSessionConfigOption({
+                    sessionId: model.sessionId,
+                    configId,
+                    value: override.value,
+                })) as { configOptions?: unknown } | null | undefined;
+                if (isRec(model.sessionResponse)) {
+                    if (Array.isArray(res?.configOptions) && res.configOptions.length > 0) {
+                        model.sessionResponse.configOptions = res.configOptions;
+                    } else {
+                        liveOpt.currentValue = override.value;
+                    }
+                }
+            } catch (err) {
+                state.log(`[ACP] Could not restore Codex config option "${configId}": ${err instanceof Error ? err.message : String(err)}`);
+            }
+        }
     } catch (error) {
         const failed = model.sessionId;
         model.sessionId = id;

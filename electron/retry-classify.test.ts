@@ -4,11 +4,13 @@ import { fatalProviderError, getRetryAfterMs, RETRY_AFTER_CAP_MS, retryAfterExce
 describe('fatalProviderError', () => {
     it('a refused connection under fetch failed', () => {
         const e = new TypeError('fetch failed');
-        (e as any).cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7890'), { code: 'ECONNREFUSED' });
+        (e as Error & { cause?: unknown }).cause = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7890'), { code: 'ECONNREFUSED' });
         expect(fatalProviderError(e)).toBe('unreachable');
     });
     it("Go's refused dial", () => {
-        expect(fatalProviderError(new Error('Failed after 3 attempts. Last error: Cannot connect to API: dial tcp 127.0.0.1:7777: connect: connection refused'))).toBe('unreachable');
+        expect(
+            fatalProviderError(new Error('Failed after 3 attempts. Last error: Cannot connect to API: dial tcp 127.0.0.1:7777: connect: connection refused'))
+        ).toBe('unreachable');
     });
     it('the usage limit Sloan hit', () => {
         const e = Object.assign(new Error('The usage limit has been reached (not asked again before 03:50 UTC-5)'), { statusCode: 429 });
@@ -24,7 +26,9 @@ describe('fatalProviderError', () => {
         expect(fatalProviderError(e)).toBe('usage-limit');
     });
     it('insufficient_quota in the body', () => {
-        expect(fatalProviderError(Object.assign(new Error('429'), { statusCode: 429, responseBody: '{"error":{"code":"insufficient_quota"}}' }))).toBe('usage-limit');
+        expect(fatalProviderError(Object.assign(new Error('429'), { statusCode: 429, responseBody: '{"error":{"code":"insufficient_quota"}}' }))).toBe(
+            'usage-limit'
+        );
     });
     it('retries what may pass', () => {
         expect(fatalProviderError(Object.assign(new Error('Too Many Requests'), { statusCode: 429 }))).toBeNull();
@@ -34,6 +38,12 @@ describe('fatalProviderError', () => {
         expect(fatalProviderError(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }))).toBeNull();
         expect(fatalProviderError(new Error('STREAM_INACTIVITY_TIMEOUT'))).toBeNull();
         expect(fatalProviderError(Object.assign(new Error('Floating point NaN (not-a-number) is detected'), { statusCode: 400 }))).toBeNull();
+    });
+    it('classifies local ACP unavailable model and mode validation errors as client', () => {
+        expect(
+            fatalProviderError(new Error('Model "gpt-5.4" is not available (Current: "gpt-5.3-codex[high]"). Available models: foo-500[high], bar-429[low]'))
+        ).toBe('client');
+        expect(fatalProviderError(new Error('Mode "bad" is not available'))).toBe('client');
     });
 });
 

@@ -57,6 +57,7 @@ export function fatalProviderError(error: unknown): FatalReason | null {
     if (USAGE_LIMIT.test(text)) return 'usage-limit';
     // A provider fault mislabelled as a 400 (Fireworks' NaN): isRetryableError retries it.
     if (/floating point nan|not-a-number/i.test(text)) return null;
+    if (/(?:Model|Mode)\s+"[^"]+"\s+is not available\b/.test(text)) return 'client';
     for (const r of links) {
         const s = typeof r.statusCode === 'number' ? r.statusCode : typeof r.status === 'number' ? r.status : undefined;
         if (s !== undefined && s >= 400 && s < 500 && s !== 408 && s !== 409 && s !== 429 && s !== 499) return 'client';
@@ -191,13 +192,18 @@ export function usageLimitResetFromText(text: string, now = Date.now()): string 
         const ms = (rel[1] ? Number(rel[1]) * 3_600_000 : 0) + (rel[2] ? Number(rel[2]) * 60_000 : 0) + (rel[3] ? Number(rel[3]) * 1000 : 0);
         if (ms > 0) return new Date(now + ms).toISOString();
     }
-    const iso = /(?:before|after|until|at|resets?(?: at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?/i.exec(text);
+    const iso =
+        /(?:before|after|until|at|resets?(?: at)?)\s+(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?)\s*(?:\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?\s*\)?|Z)?/i.exec(
+            text
+        );
     if (iso) {
         const off = iso[2] ? Number(iso[2]) * 60 + Math.sign(Number(iso[2]) || 1) * Number(iso[3] ?? 0) : 0;
         const base = Date.parse(iso[1].replace(' ', 'T') + 'Z');
         if (Number.isFinite(base)) return new Date(base - off * MS_MIN).toISOString();
     }
-    const iana = /(?:before|after|until|try again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(([A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+)\)/i.exec(text);
+    const iana = /(?:before|after|until|try again\s+at|resets?(?:\s+at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(([A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)+)\)/i.exec(
+        text
+    );
     if (iana && (iana[2] || iana[3])) {
         let h = Number(iana[1]);
         const m = iana[2] ? Number(iana[2]) : 0;
@@ -215,7 +221,9 @@ export function usageLimitResetFromText(text: string, now = Date.now()): string 
             if (cand !== null && Number.isFinite(cand)) return new Date(cand).toISOString();
         }
     }
-    const clock = /(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?/i.exec(text);
+    const clock = /(?:before|after|until|at|resets?(?: at)?)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*\(?\s*(?:UTC|GMT)\s*([+-]\d{1,2})?(?::?(\d{2}))?/i.exec(
+        text
+    );
     if (!clock || (!clock[2] && !clock[3])) return undefined;
     let h = Number(clock[1]);
     const m = clock[2] ? Number(clock[2]) : 0;

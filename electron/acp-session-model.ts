@@ -84,6 +84,30 @@ export function getAcpCurrentModel(model: AcpLanguageModelLike): string | undefi
     return model.sessionResponse?.models?.currentModelId ?? model.currentModelId ?? undefined;
 }
 
+/** Resolve a bare legacy model id against `model[effort]` entries advertised by codex-acp. */
+export function resolveLegacyAcpModelId(
+    availableModels: ReadonlyArray<{ modelId?: string }> | null | undefined,
+    modelId: string,
+    currentModelId?: string | null
+): string {
+    if (!availableModels?.length || modelId.includes('[') || availableModels.some(m => m?.modelId === modelId)) {
+        return modelId;
+    }
+    const prefix = `${modelId}[`;
+    const matches = availableModels.map(m => m?.modelId).filter((id): id is string => typeof id === 'string' && id.startsWith(prefix) && id.endsWith(']'));
+    if (matches.length === 0) return modelId;
+    if (currentModelId) {
+        const open = currentModelId.lastIndexOf('[');
+        if (open >= 0 && currentModelId.endsWith(']')) {
+            const preferred = `${modelId}${currentModelId.slice(open)}`;
+            if (matches.includes(preferred)) return preferred;
+        }
+    }
+    const medium = `${modelId}[medium]`;
+    if (matches.includes(medium)) return medium;
+    return matches[0];
+}
+
 /**
  * Push `modelId` to the agent's live session. Throws when the agent rejects it.
  * "default" means "let the agent choose": it is only sent when the agent lists a
@@ -106,7 +130,7 @@ export async function applyAcpSessionModel(model: AcpLanguageModelLike, modelId:
         // Keep the cached session response in step with the agent, so later lookups
         // (current model, the option's id) see what the agent actually runs.
         if (model.sessionResponse) {
-            if (Array.isArray(result?.configOptions)) {
+            if (Array.isArray(result?.configOptions) && result.configOptions.length > 0) {
                 model.sessionResponse.configOptions = result.configOptions;
             } else {
                 option.currentValue = modelId;
@@ -119,7 +143,8 @@ export async function applyAcpSessionModel(model: AcpLanguageModelLike, modelId:
     const legacyModels = model.sessionResponse?.models?.availableModels;
     if (modelId === 'default' && !legacyModels?.some(m => m?.modelId === 'default')) return 'skipped';
     if (typeof model.setModel !== 'function') throw new Error('ACP language model has no setModel()');
-    await model.setModel(modelId);
+    const resolvedModelId = resolveLegacyAcpModelId(legacyModels, modelId, model.sessionResponse?.models?.currentModelId ?? model.currentModelId);
+    await model.setModel(resolvedModelId);
     return 'set_model';
 }
 
@@ -309,7 +334,7 @@ function pinFor(model: AcpLanguageModelLike): PinState {
             if (!pin || !model.sessionId || model.sessionId === pin.appliedSessionId) return;
             if (pin.modelId) {
                 // The provider's own fresh-session path already applied a legacy set_model.
-                if (!(!usesModelConfigOption(model) && model.currentModelId === pin.modelId)) {
+                if (usesModelConfigOption(model) || getAcpCurrentModel(model) !== pin.modelId) {
                     try {
                         await applyAcpSessionModel(model, pin.modelId);
                     } catch (error) {

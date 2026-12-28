@@ -169,9 +169,10 @@ func isStreamTermination(e *nodebridge.TurnError, depth int) bool {
 
 // retry-classify.ts.
 var (
-	usageLimitRE = lazyre.New(`(?i)usage limit|usage_limit|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|\d+-hour limit\b|weekly limit\b|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限`)
-	unreachRE    = lazyre.New(`(?i)\bECONNREFUSED\b|\bENOTFOUND\b|connect: connection refused|: no such host\b`)
-	nanRE        = lazyre.New(`(?i)floating point nan|not-a-number`)
+	usageLimitRE     = lazyre.New(`(?i)usage limit|usage_limit|hit your (?:(?:weekly|daily|\d+-hour|session)\s+)?(?:usage\s+)?limit|\d+-hour limit\b|weekly limit\b|insufficient_quota|exceeded your current quota|quota (?:has been )?exceeded|out of credits|credit balance is too low|insufficient (?:balance|credits?)|billing hard limit|余额不足|额度已用完|用量已达上限`)
+	unreachRE        = lazyre.New(`(?i)\bECONNREFUSED\b|\bENOTFOUND\b|connect: connection refused|: no such host\b`)
+	nanRE            = lazyre.New(`(?i)floating point nan|not-a-number`)
+	acpUnavailableRE = lazyre.New(`(?:Model|Mode)\s+"[^"]+"\s+is not available\b`)
 )
 
 // errChain is retry-classify.ts chain: the error and what it wraps
@@ -218,6 +219,9 @@ func fatalProviderError(e *nodebridge.TurnError) string {
 	}
 	if nanRE.MatchString(t) {
 		return ""
+	}
+	if acpUnavailableRE.MatchString(t) {
+		return "client"
 	}
 	for _, r := range links {
 		if s := r.StatusCode; s != 0 && s >= 400 && s < 500 && s != 408 && s != 409 && s != 429 && s != 499 {

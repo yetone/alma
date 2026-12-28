@@ -784,9 +784,12 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 		if err != nil {
 			return err
 		}
+		modes, _ := mustGet(resp, "modes").(*jsjson.Object)
 		m.mu.Lock()
 		m.sessionResponse = resp
 		m.sessionID = resp.GetString("sessionId")
+		m.currentModelID = sessionConfigModelID(resp)
+		m.currentModeID = modes.GetString("currentModeId")
 		m.isFresh = true
 		m.resumed = false
 		m.mu.Unlock()
@@ -822,20 +825,22 @@ func (m *Model) startSession(ctx context.Context, tools []Tool) error {
 	}
 	m.mu.Lock()
 	resp := m.sessionResponse
-	if models, _ := mustGet(resp, "models").(*jsjson.Object); models != nil {
-		if id, _ := mustGet(models, "currentModelId").(string); id != "" {
-			m.currentModelID = id
-		}
+	if id := sessionConfigModelID(resp); id != "" {
+		m.currentModelID = id
 	}
 	if modes, _ := mustGet(resp, "modes").(*jsjson.Object); modes != nil {
 		if id, _ := mustGet(modes, "currentModeId").(string); id != "" {
 			m.currentModeID = id
 		}
 	}
-	modelID, modeID, curModel, curMode := m.modelID, m.modeID, m.currentModelID, m.currentModeID
+	sid, modelID, modeID, curModel, curMode := m.sessionID, m.modelID, m.modeID, m.currentModelID, m.currentModeID
 	m.mu.Unlock()
 	if modelID != "" && modelID != curModel {
-		if err := m.SetModel(ctx, modelID); err != nil {
+		if optID := sessionConfigModelOptionID(resp); optID != "" {
+			if err := m.setSessionConfigOptionValue(ctx, conn, sid, optID, modelID); err != nil {
+				return err
+			}
+		} else if err := m.SetModel(ctx, modelID); err != nil {
 			return err
 		}
 	}

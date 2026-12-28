@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 	"sync"
 )
 
@@ -146,6 +147,37 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
+// resolveLegacyModelID resolves a bare legacy model id against `model[effort]`
+// entries advertised by codex-acp.
+func resolveLegacyModelID(models *LegacyModels, modelID, currentModelID string) string {
+	if models == nil || len(models.AvailableModels) == 0 || strings.Contains(modelID, "[") {
+		return modelID
+	}
+	prefix := modelID + "["
+	var matches []string
+	for _, am := range models.AvailableModels {
+		if am.ModelID == modelID {
+			return modelID
+		}
+		if strings.HasPrefix(am.ModelID, prefix) && strings.HasSuffix(am.ModelID, "]") {
+			matches = append(matches, am.ModelID)
+		}
+	}
+	if len(matches) == 0 {
+		return modelID
+	}
+	if open := strings.LastIndex(currentModelID, "["); open >= 0 && strings.HasSuffix(currentModelID, "]") {
+		preferred := modelID + currentModelID[open:]
+		if contains(matches, preferred) {
+			return preferred
+		}
+	}
+	if medium := modelID + "[medium]"; contains(matches, medium) {
+		return medium
+	}
+	return matches[0]
+}
+
 // ApplySessionModel is applyAcpSessionModel. "default" is only sent when the
 // agent lists a "default" option of its own.
 func ApplySessionModel(ctx context.Context, m ModelTarget, modelID string) (ApplyMethod, error) {
@@ -162,7 +194,7 @@ func ApplySessionModel(ctx context.Context, m ModelTarget, modelID string) (Appl
 		if err != nil {
 			return "", err
 		}
-		if opts != nil {
+		if len(opts) > 0 {
 			r.ConfigOptions = opts
 		} else {
 			o.CurrentValue = modelID
@@ -185,7 +217,15 @@ func ApplySessionModel(ctx context.Context, m ModelTarget, modelID string) (Appl
 			return ApplySkipped, nil
 		}
 	}
-	if err := m.SetModel(ctx, modelID); err != nil {
+	var legacy *LegacyModels
+	cur := m.CurrentModelID()
+	if r != nil && r.Models != nil {
+		legacy = r.Models
+		if r.Models.CurrentModelID != "" {
+			cur = r.Models.CurrentModelID
+		}
+	}
+	if err := m.SetModel(ctx, resolveLegacyModelID(legacy, modelID, cur)); err != nil {
 		return "", err
 	}
 	return AppliedSetModel, nil
@@ -476,7 +516,7 @@ func (p *ModelPin) AfterStartSession(ctx context.Context, m ModelTarget) {
 	if (pinned == "" && effort == "" && fast == nil) || sid == "" || sid == applied {
 		return
 	}
-	if pinned != "" && (UsesModelConfigOption(m) || m.CurrentModelID() != pinned) {
+	if pinned != "" && CurrentModel(m) != pinned {
 		if _, err := ApplySessionModel(ctx, m, pinned); err != nil {
 			log.Printf("[ACP] Could not re-apply model %q to new session %s: %v", pinned, sid, err)
 			return
