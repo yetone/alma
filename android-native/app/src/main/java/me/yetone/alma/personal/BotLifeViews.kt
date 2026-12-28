@@ -150,7 +150,11 @@ private fun ProactiveRow(app: AppModel, bot: BotProfile, separator: Boolean, onC
             on = v
             scope.launch {
                 try {
-                    api.updateBot(bot.id, JsonValue.of("proactive" to v))
+                    if (bot.isDefault) {
+                        on = api.updatePersonalRules(JsonValue.of("proactive" to v)).rules.proactive
+                    } else {
+                        on = api.updateBot(bot.id, JsonValue.of("proactive" to v)).proactive ?: v
+                    }
                     app.bots.refresh(api)
                     onChanged()
                 } catch (e: CancellationException) {

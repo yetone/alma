@@ -2237,7 +2237,10 @@ func New(cfg Config) *Server {
 		s.recov.clearPending(id)
 	}
 	personalHost.OnPendingState = s.personalStateChanged
-	personalHost.OnStateChanged = s.macNotifyStateChanged
+	personalHost.OnStateChanged = func(snapshot *jsonx.Object) {
+		s.macNotifyStateChanged(snapshot)
+		s.syncAlmaProactive(snapshot)
+	}
 	s.personalNoticesGo(personalHost, ths) // G167: g167_notices.go
 	if macNotifyGoOn(s.Registry) {         // G38b: the watcher is Go's
 		personalHost.GoPoll = s.macNotifyPoll

@@ -87,6 +87,15 @@ func (s *Service) checkInBotOf(id any) string {
 	return ""
 }
 
+func (s *Service) personalCheckInOf(id any) bool {
+	for _, j := range s.listJobs() {
+		if strictEq(get(j, "id"), id) && truthy(get(get(j, "payload"), "personalCheckIn")) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) checkInRemoved(botID string) {
 	if botID != "" && s.BotCheckInRemoved != nil {
 		go s.BotCheckInRemoved(botID)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bots"
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 // A proactive bot checks in the way the personal agent does: a routine of
@@ -74,6 +75,39 @@ func (s *Server) botCheckInRemoved(botID string) {
 	}
 }
 
+func (s *Server) personalCheckInRemoved() {
+	a := s.ensurePersonalAgentForBots()
+	if a == nil {
+		return
+	}
+	patch := jsonx.NewObject()
+	patch.Set("proactive", false)
+	a.UpdateSettings(patch)
+}
+
+func (s *Server) syncAlmaProactive(snapshot *jsonx.Object) {
+	if s.Bots == nil || snapshot == nil {
+		return
+	}
+	settings, ok := jsonx.AsObject(snapshot.Val("settings"))
+	if !ok {
+		return
+	}
+	proactive, ok := settings.Val("proactive").(bool)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	b, _ := s.Bots.Registry.GetBot(ctx, bots.DefaultBotID)
+	if b == nil || b.Proactive == proactive {
+		return
+	}
+	if _, err := s.Bots.Registry.UpdateBot(ctx, b.ID, bots.UpdateBotInput{Proactive: &proactive}); err != nil {
+		log.Printf("[bots] syncing Alma proactive setting: %v", err)
+	}
+}
+
 func (s *Server) wireBotCheckIns() {
 	if s.Cron == nil || s.Bots == nil {
 		return
@@ -85,5 +119,6 @@ func (s *Server) wireBotCheckIns() {
 	}
 	s.Cron.OnStarted = sync
 	s.Cron.BotCheckInRemoved = s.botCheckInRemoved
+	s.Cron.PersonalCheckInRemoved = s.personalCheckInRemoved
 	s.Bots.Registry.AddOnChange(func() { go sync() })
 }

@@ -2328,14 +2328,11 @@ func (a *Agent) syncCheckIn(ctx context.Context, s Settings, main string) error 
 			found = found || j.Val("id") == id
 		}
 		if !found {
-			// The user deleted it: they don't want her texting first.
+			// A stale id can remain after a deletion made before the personal
+			// agent saw it. Forget it and let this explicit on setting create
+			// the replacement job in the same sync.
 			a.st.checkInJobID = ""
-			s.Proactive = false
-			a.st.settings = s.JS()
 			a.save()
-			a.changedLocked()
-			a.mu.Unlock()
-			return nil
 		}
 	}
 	a.mu.Unlock()

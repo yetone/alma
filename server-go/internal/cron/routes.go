@@ -184,9 +184,13 @@ func (s *Service) routeDelete(w http.ResponseWriter, r *http.Request, _ []byte, 
 	s.run(func(t *task) {
 		if started = s.started; started {
 			checkIn := s.checkInBotOf(id)
+			personalCheckIn := s.personalCheckInOf(id)
 			removed, err = s.removeJob(t, id)
 			if removed && err == nil {
 				s.checkInRemoved(checkIn)
+				if personalCheckIn && s.PersonalCheckInRemoved != nil {
+					go s.PersonalCheckInRemoved()
+				}
 			}
 		}
 	})

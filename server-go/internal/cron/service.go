@@ -68,6 +68,9 @@ type Service struct {
 	// BotCheckInRemoved runs (in its own goroutine) when someone deletes a
 	// bot's check-in routine: they don't want the bot texting first.
 	BotCheckInRemoved func(botID string)
+	// PersonalCheckInRemoved runs when someone deletes Alma's own check-in
+	// routine: the personal agent's proactive setting follows the deletion.
+	PersonalCheckInRemoved func()
 	// Notify is onStateChanged: broadcastThreadSync('cron_state_changed', {}).
 	Notify func()
 	// WSURL is ws://127.0.0.1:<public port>/ws/threads.

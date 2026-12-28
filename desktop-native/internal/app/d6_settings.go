@@ -480,6 +480,10 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 		// Toggles.
 		sCard(c.Key("d6-toggles"), p, func() {
 			ui.Column(c).Gap(sgStackY).Children(func() {
+				if d6SwitchRow(c.Key("d6-proactive"), p, T("settings.personal.proactive", "Text you first"),
+					T("settings.personal.proactiveHint", "A few times a day Alma looks around and texts you when something is worth saying."), set.Proactive) {
+					a.d6Save(st, map[string]any{"proactive": !set.Proactive})
+				}
 				if d6SwitchRow(c.Key("d6-report"), p, T("settings.personal.report", "Report results to the main conversation"),
 					T("settings.personal.reportHint", "A short conclusion with a link to the run."), set.ReportResults) {
 					a.d6Save(st, map[string]any{"reportResults": !set.ReportResults})

@@ -38,6 +38,7 @@ type D6Routing struct {
 type D6PersonalSettings struct {
 	ThreadID       *string                     `json:"threadId"`
 	ReportResults  bool                        `json:"reportResults"`
+	Proactive      bool                        `json:"proactive"`
 	Permissions    map[string]D6PermissionMode `json:"permissions"`
 	DailyBudgetUsd *float64                    `json:"dailyBudgetUsd"`
 	Routing        D6Routing                   `json:"routing"`
