@@ -260,12 +260,14 @@ func (s *Session) endLocked(gone bool) {
 	s.heldButtonDisplayID = nil
 	s.heldButtonWindowID = nil
 	// Unlocked from the phone and the phone has gone: lock it again.
-	if relock {
+	// Always evaluate LockWhenPhoneLeaves as well when the last socket
+	// closes, without marking non-unlock timers as owed re-locks.
+	if lastSocket && (relock || s.opts.LockWhenPhoneLeaves != nil) {
 		delay := relockGrace
 		if s.leaving {
 			delay = relockLeave
 		}
-		h.scheduleRelock(delay, s.opts.RelockWhenPhoneLeaves)
+		h.scheduleRelock(delay, relock, s.opts.RelockWhenPhoneLeaves, s.opts.LockWhenPhoneLeaves)
 	}
 	if own := s.own; own != nil {
 		go ownClose(own)

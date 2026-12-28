@@ -247,6 +247,7 @@ func (s *Server) screenLiveSocket(w http.ResponseWriter, r *http.Request) bool {
 	}
 	opts := screenlive.ParseQuery(q)
 	opts.RelockWhenPhoneLeaves = s.relockWhenPhoneLeaves
+	opts.LockWhenPhoneLeaves = s.lockWhenPhoneLeaves
 	iab := s.Iab
 	opts.IceServers = func(context.Context) ([]any, error) { return iab.IceServers(), nil }
 	s.ScreenLive.ServeHTTP(w, r, opts, s.revoked(r.Context(), r.Header), phone)
@@ -277,6 +278,33 @@ func relockIn(st *jsonx.Object) bool {
 		return true
 	}
 	return screen.Val("relockWhenPhoneLeaves") != false
+}
+
+// lockWhenPhoneLeaves is lockWhenPhoneLeavesIn(settingsData): only an
+// explicit true locks a computer the phone did not unlock when the phone
+// leaves.
+func (s *Server) lockWhenPhoneLeaves() (bool, error) {
+	if s.Settings == nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	st, err := s.Settings.Stored(ctx)
+	if err != nil {
+		return false, err
+	}
+	return lockWhenPhoneLeavesIn(st), nil
+}
+
+func lockWhenPhoneLeavesIn(st *jsonx.Object) bool {
+	if st == nil {
+		return false
+	}
+	screen, _ := jsonx.AsObject(st.Val("screen"))
+	if screen == nil {
+		return false
+	}
+	return screen.Val("lockWhenPhoneLeaves") == true
 }
 
 // screenLiveDiag is GET /api/screen-live/diag (screenLiveDiagnostics).

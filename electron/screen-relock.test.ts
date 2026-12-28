@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { relockWhenPhoneLeaves, relockWhenPhoneLeavesIn } from './screen-relock';
+import { lockWhenPhoneLeaves, lockWhenPhoneLeavesIn, relockWhenPhoneLeaves, relockWhenPhoneLeavesIn } from './screen-relock';
 
 describe('relockWhenPhoneLeaves', () => {
     it('re-locks by default', () => {
@@ -22,5 +22,29 @@ describe('relockWhenPhoneLeaves', () => {
         expect(relockWhenPhoneLeavesIn(JSON.stringify({ general: {} }))).toBe(true);
         expect(relockWhenPhoneLeavesIn(undefined)).toBe(true);
         expect(relockWhenPhoneLeavesIn('{not json')).toBe(true);
+    });
+});
+
+describe('lockWhenPhoneLeaves', () => {
+    it('is off by default', () => {
+        expect(lockWhenPhoneLeaves(undefined)).toBe(false);
+        expect(lockWhenPhoneLeaves({})).toBe(false);
+        expect(lockWhenPhoneLeaves({ screen: {} })).toBe(false);
+        expect(lockWhenPhoneLeaves({ screen: null })).toBe(false);
+    });
+
+    it('locks only when explicitly turned on', () => {
+        expect(lockWhenPhoneLeaves({ screen: { lockWhenPhoneLeaves: true } })).toBe(true);
+        expect(lockWhenPhoneLeaves({ screen: { lockWhenPhoneLeaves: false } })).toBe(false);
+        // Not a boolean true: stays off.
+        expect(lockWhenPhoneLeaves({ screen: { lockWhenPhoneLeaves: 1 } })).toBe(false);
+        expect(lockWhenPhoneLeaves({ screen: { lockWhenPhoneLeaves: 'true' } })).toBe(false);
+    });
+
+    it('reads the stored settings JSON, staying off when it cannot', () => {
+        expect(lockWhenPhoneLeavesIn(JSON.stringify({ screen: { lockWhenPhoneLeaves: true } }))).toBe(true);
+        expect(lockWhenPhoneLeavesIn(JSON.stringify({ general: {} }))).toBe(false);
+        expect(lockWhenPhoneLeavesIn(undefined)).toBe(false);
+        expect(lockWhenPhoneLeavesIn('{not json')).toBe(false);
     });
 });

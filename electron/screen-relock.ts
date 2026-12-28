@@ -23,3 +23,29 @@ export function relockWhenPhoneLeavesIn(settingsData: string | undefined | null)
         return true;
     }
 }
+
+/**
+ * Settings → Remote Access → Advanced → "Lock the computer when the phone
+ * leaves" (settings.screen.lockWhenPhoneLeaves). Unlike the re-lock above,
+ * this locks the computer even when the phone did not unlock it: the screen
+ * was left unlocked and its owner wants it locked once the phone's session
+ * ends. Off by default — only an explicit true locks it.
+ */
+
+/** The setting in a settings object; only an explicit true locks the computer. */
+export function lockWhenPhoneLeaves(settings: unknown): boolean {
+    if (!settings || typeof settings !== 'object') return false;
+    const screen = (settings as { screen?: unknown }).screen;
+    if (!screen || typeof screen !== 'object') return false;
+    return (screen as { lockWhenPhoneLeaves?: unknown }).lockWhenPhoneLeaves === true;
+}
+
+/** The stored settings JSON's setting; unreadable settings keep it off. */
+export function lockWhenPhoneLeavesIn(settingsData: string | undefined | null): boolean {
+    if (!settingsData) return false;
+    try {
+        return lockWhenPhoneLeaves(JSON.parse(settingsData));
+    } catch {
+        return false;
+    }
+}

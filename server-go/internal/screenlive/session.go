@@ -115,6 +115,10 @@ type Options struct {
 	Ack, Bin  bool
 	// RelockWhenPhoneLeaves reads Settings → Remote Access; nil: locked again.
 	RelockWhenPhoneLeaves func() (bool, error)
+	// LockWhenPhoneLeaves reads Settings → Remote Access's "Lock the
+	// computer when the phone leaves": the computer is locked when the
+	// phone's session ends even if the phone did not unlock it; nil: off.
+	LockWhenPhoneLeaves func() (bool, error)
 	// IceServers are the TURN servers for the video (nil or none: STUN only).
 	IceServers func(ctx context.Context) ([]any, error)
 }
@@ -241,6 +245,10 @@ type Hub struct {
 	d           *Deps
 	liveSockets int
 	relock      *timer
+	// relockForUnlock reports whether relock exists because the phone
+	// unlocked the computer (as opposed to only checking
+	// LockWhenPhoneLeaves when the last socket closes).
+	relockForUnlock bool
 	// owedRelock: the Mac was unlocked from a phone that has left while
 	// another socket was open; it is locked again when the last one goes.
 	owedRelock bool
@@ -290,7 +298,9 @@ func (h *Hub) claimPendingRelock() bool {
 	}
 	h.relock.cancel()
 	h.relock = nil
-	return true
+	forUnlock := h.relockForUnlock
+	h.relockForUnlock = false
+	return forUnlock
 }
 
 // notOursToRelockLocked: the computer is locked (again), so an unlock that
@@ -302,10 +312,11 @@ func (s *Session) notOursToRelockLocked() {
 	s.hub.mu.Unlock()
 }
 
-func (h *Hub) scheduleRelock(delay time.Duration, relockWhen func() (bool, error)) {
+func (h *Hub) scheduleRelock(delay time.Duration, forUnlock bool, relockWhen, lockWhen func() (bool, error)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.relock.cancel()
+	h.relockForUnlock = forUnlock
 	t := &timer{}
 	h.relock = t
 	t.stop = h.d.AfterFunc(delay, func() {
@@ -315,27 +326,50 @@ func (h *Hub) scheduleRelock(delay time.Duration, relockWhen func() (bool, error
 			return
 		}
 		h.relock = nil
+		owedForUnlock := h.relockForUnlock
+		h.relockForUnlock = false
 		live := h.liveSockets
 		if live > 0 {
 			// A socket opened in the grace without claiming it (it was
 			// open before the one that left had closed): it inherits it.
-			h.owedRelock = true
+			if owedForUnlock {
+				h.owedRelock = true
+			}
 		}
 		h.mu.Unlock()
 		if live > 0 {
 			return
 		}
-		relock := true
-		if relockWhen != nil {
-			if v, err := relockWhen(); err != nil {
-				h.d.Logf("[screen-live] re-lock setting unreadable, locking again: %v", err)
-			} else {
-				relock = v
+		shouldRelock := false
+		if owedForUnlock {
+			shouldRelock = true
+			if relockWhen != nil {
+				if v, err := relockWhen(); err != nil {
+					h.d.Logf("[screen-live] re-lock setting unreadable, locking again: %v", err)
+				} else {
+					shouldRelock = v
+				}
 			}
 		}
-		if !relock {
-			h.d.Logf(`[screen-live] not re-locking: "Lock the computer again when the phone leaves" is off`)
+		// LockWhenPhoneLeaves defaults off: only an explicit true locks,
+		// and unreadable settings keep the computer unlocked.
+		shouldAlwaysLock := false
+		if lockWhen != nil {
+			if v, err := lockWhen(); err != nil {
+				h.d.Logf("[screen-live] lock-when-phone-leaves setting unreadable, keeping unlocked: %v", err)
+			} else {
+				shouldAlwaysLock = v
+			}
+		}
+		if !shouldRelock && !shouldAlwaysLock {
+			if owedForUnlock {
+				h.d.Logf(`[screen-live] not re-locking: "Lock the computer again when the phone leaves" is off`)
+			}
 			return
+		}
+		verb, notLockingVerb := "re-lock", "not re-locking"
+		if !owedForUnlock {
+			verb, notLockingVerb = "lock", "not locking"
 		}
 		ctx := context.Background()
 		if h.d.OwnGrabs != "" {
@@ -343,13 +377,13 @@ func (h *Hub) scheduleRelock(delay time.Duration, relockWhen func() (bool, error
 			// locked again, as a Mac is.
 			if h.d.OwnRelock != nil {
 				if err := h.d.OwnRelock(ctx); err != nil {
-					h.d.Logf("[screen-live] re-lock failed: %v", err)
+					h.d.Logf("[screen-live] %s failed: %v", verb, err)
 				}
 			}
 			return
 		}
 		if h.d.ScreenLockSetting != nil && h.d.ScreenLockSetting(ctx) == "off" {
-			h.d.Logf("[screen-live] not re-locking: this Mac has its lock screen turned off")
+			h.d.Logf("[screen-live] %s: this Mac has its lock screen turned off", notLockingVerb)
 			return
 		}
 		if h.d.Helper == nil {
@@ -360,7 +394,7 @@ func (h *Hub) scheduleRelock(delay time.Duration, relockWhen func() (bool, error
 			_, err = h.d.Helper.Call(ctx, "unlock", "lock_screen", jsonx.NewObject(), 5*time.Second)
 		}
 		if err != nil {
-			h.d.Logf("[screen-live] re-lock failed: %v", err)
+			h.d.Logf("[screen-live] %s failed: %v", verb, err)
 		}
 	})
 }

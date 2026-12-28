@@ -144,6 +144,13 @@ export interface ScreenLiveOptions {
      * Absent: locked again.
      */
     relockWhenPhoneLeaves?: () => boolean;
+    /**
+     * Settings → Remote Access → "Lock the computer when the phone leaves"
+     * (screen-relock.ts), read when the lock is due: the computer is locked
+     * when the phone's session ends even if the phone did not unlock it.
+     * Absent: off.
+     */
+    lockWhenPhoneLeaves?: () => boolean;
 }
 
 /** How long a socket opened with `?fit=` waits for the phone's display before showing the Mac's own meanwhile. */
@@ -304,6 +311,12 @@ const RELOCK_GRACE_MS = 30_000;
  */
 const RELOCK_LEAVE_MS = 1_500;
 let relockTimer: NodeJS.Timeout | null = null;
+/**
+ * Whether the pending relockTimer exists because the phone unlocked the
+ * computer (as opposed to only checking "Lock the computer when the phone
+ * leaves" when the last socket closes).
+ */
+let relockTimerForUnlock = false;
 /**
  * The Mac was unlocked from a phone that left while another socket was still
  * open (the phone back already, its old socket not yet given up on): it is
@@ -471,41 +484,68 @@ function claimPendingRelock(): boolean {
     if (!relockTimer) return false;
     clearTimeout(relockTimer);
     relockTimer = null;
-    return true;
+    const forUnlock = relockTimerForUnlock;
+    relockTimerForUnlock = false;
+    return forUnlock;
 }
 
-function scheduleRelock(delayMs = RELOCK_GRACE_MS, relockWhenPhoneLeaves?: () => boolean) {
+function scheduleRelock(
+    delayMs = RELOCK_GRACE_MS,
+    forUnlock = true,
+    relockWhenPhoneLeaves?: () => boolean,
+    lockWhenPhoneLeaves?: () => boolean
+) {
     if (relockTimer) clearTimeout(relockTimer);
+    relockTimerForUnlock = forUnlock;
     relockTimer = setTimeout(() => {
         relockTimer = null;
+        const owedForUnlock = relockTimerForUnlock;
+        relockTimerForUnlock = false;
         if (liveSockets > 0) {
-            relockOwed = true;
+            if (owedForUnlock) relockOwed = true;
             return;
         }
-        // Its owner keeps it unlocked for the agents at work on it (X: @JasonLeeForOnly).
-        let relock = true;
-        try {
-            relock = relockWhenPhoneLeaves?.() ?? true;
-        } catch (e) {
-            console.warn('[screen-live] re-lock setting unreadable, locking again:', e instanceof Error ? e.message : e);
+        let shouldRelock = false;
+        if (owedForUnlock) {
+            // Its owner keeps it unlocked for the agents at work on it (X: @JasonLeeForOnly).
+            shouldRelock = true;
+            try {
+                shouldRelock = relockWhenPhoneLeaves?.() ?? true;
+            } catch (e) {
+                console.warn('[screen-live] re-lock setting unreadable, locking again:', e instanceof Error ? e.message : e);
+            }
         }
-        if (!relock) {
-            console.log('[screen-live] not re-locking: "Lock the computer again when the phone leaves" is off');
+        // "Lock the computer when the phone leaves" defaults off: only an
+        // explicit true locks, and unreadable settings keep it unlocked.
+        let shouldAlwaysLock = false;
+        if (lockWhenPhoneLeaves) {
+            try {
+                shouldAlwaysLock = lockWhenPhoneLeaves() === true;
+            } catch (e) {
+                console.warn('[screen-live] lock-when-phone-leaves setting unreadable, keeping unlocked:', e instanceof Error ? e.message : e);
+            }
+        }
+        if (!shouldRelock && !shouldAlwaysLock) {
+            if (owedForUnlock) {
+                console.log('[screen-live] not re-locking: "Lock the computer again when the phone leaves" is off');
+            }
             return;
         }
+        const verb = owedForUnlock ? 're-lock' : 'lock';
+        const notLockingVerb = owedForUnlock ? 'not re-locking' : 'not locking';
         if (process.platform === 'win32') {
             // Unlocked from the phone through the Alma Screen service: lock
             // it again, as a Mac is.
             void (async () => {
                 if (!(await nativeScreenState()).locked) await nativeScreenLock();
-            })().catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
+            })().catch(e => console.warn(`[screen-live] ${verb} failed:`, e instanceof Error ? e.message : e));
             return;
         }
         if (process.platform === 'linux') {
             // Unlocked by the password the phone typed blind: lock it again.
             void (async () => {
                 if (!(await linuxSessionLocked())) await lockLinuxSession();
-            })().catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
+            })().catch(e => console.warn(`[screen-live] ${verb} failed:`, e instanceof Error ? e.message : e));
             return;
         }
         void (async () => {
@@ -513,12 +553,12 @@ function scheduleRelock(delayMs = RELOCK_GRACE_MS, relockWhenPhoneLeaves?: () =>
             // ... Never") never locks itself: leave it the way they keep it,
             // rather than turning every phone visit into a lock screen.
             if ((await readScreenLockSetting()) === 'off') {
-                console.log('[screen-live] not re-locking: this Mac has its lock screen turned off');
+                console.log(`[screen-live] ${notLockingVerb}: this Mac has its lock screen turned off`);
                 return;
             }
             const s = await computerUseManager.sessionState();
             if (!s.locked) await computerUseManager.lockScreen();
-        })().catch(e => console.warn('[screen-live] re-lock failed:', e instanceof Error ? e.message : e));
+        })().catch(e => console.warn(`[screen-live] ${verb} failed:`, e instanceof Error ? e.message : e));
     }, delayMs);
 }
 
@@ -2665,9 +2705,19 @@ export function attachScreenLiveSocket(ws: WebSocket, options: ScreenLiveOptions
             macChromeRestore.unref?.();
         }
         // Unlocked from the phone and the phone has gone: lock it again.
+        // Always evaluate "Lock the computer when the phone leaves" as well
+        // when the last socket closes, without marking non-unlock timers as
+        // owed re-locks.
         const relock = unlockedByPhone || relockOwed;
         relockOwed = relock && liveSockets > 0;
-        if (relock && liveSockets === 0) scheduleRelock(leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS, options.relockWhenPhoneLeaves);
+        if (liveSockets === 0 && (relock || options.lockWhenPhoneLeaves)) {
+            scheduleRelock(
+                leaving ? RELOCK_LEAVE_MS : RELOCK_GRACE_MS,
+                relock,
+                options.relockWhenPhoneLeaves,
+                options.lockWhenPhoneLeaves
+            );
+        }
         ownScreen?.close();
         if (powerSaveBlocker.isStarted(sleepBlocker)) powerSaveBlocker.stop(sleepBlocker);
         stopRtc('closed');
