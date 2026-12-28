@@ -379,6 +379,12 @@ conversation with Alma. How should the real app work?  counts.
         )!!
         assertEquals(listOf("A", "B"), multi.options.map { it.label })
         assertEquals(listOf(false, false), multi.options.map { it.checked })
+        val normalized = PendingPrompt.fromCall(
+            listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"Which?","multiSelect":true,"options":[{"label":"A"},{"label":"B"}] }]}}""")),
+            omp = true,
+        )!!
+        assertEquals(listOf(false, false), normalized.options.map { it.checked })
+        assertTrue(normalized.spaceToggles)
         val pi = PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"ask_user_question","input":{"questions":[{"question":"选哪个？","options":["甲","乙"]}]}}""")))!!
         assertEquals(listOf("甲", "乙"), pi.options.map { it.label })
         assertNull(PendingPrompt.fromCall(listOf(call("""{"id":"t1","name":"Bash","input":{"command":"ls"}}"""))))
