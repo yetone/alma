@@ -2653,7 +2653,7 @@
             },
             "settleThread": {
                 "label": "完了にして次へ",
-                "description": "開いているスレッドを完了にして次を開きます。完了済みのスレッドでもう一度押すと元に戻します"
+                "description": "開いている会話（エージェントのチャットも）を完了にして次を開きます。完了済みの会話でもう一度押すと元に戻します"
             },
             "archiveConversation": {
                 "label": "会話をアーカイブ",
@@ -6830,12 +6830,24 @@
             "oldCore": "{{name}} の Herdr Core は古すぎます。Alma がアップデートできます。",
             "installAdd": "インストールして追加",
             "updateAdd": "アップデートして追加",
-            "unreachable": "{{name}} に接続できません：{{error}}。「ssh {{name}}」がパスワードなしでログインできるか確認してください。",
+            "unreachable": "{{name}} に接続できません：{{error}}。ターミナルで「ssh {{name}}」がつながるか確認してください。",
             "alreadyAdded": "そのコンピュータはすでに追加されています。",
             "nameTaken": "同じ名前のコンピュータがすでにあります。",
             "badName": "名前に使えるのは英字 a–z、数字、- _ . です。",
             "noCore": "SSH を使うには、このコンピュータで Herdr Core が動作している必要があります。",
-            "installFailed": "{{name}} に Herdr Core をインストールできませんでした：{{error}}"
+            "installFailed": "{{name}} に Herdr Core をインストールできませんでした：{{error}}",
+            "password": "パスワード",
+            "passwordOnce": "このコンピュータの SSH 鍵を {{name}} に置くために一度だけ使います。Alma は保存しません。",
+            "newKey": "{{name}} への初めての接続です。相手の鍵：",
+            "signInAdd": "ログインして追加",
+            "trustAdd": "信頼して追加",
+            "wrongPassword": "{{name}} はこのパスワードを受け付けませんでした。",
+            "keysOnly": "{{name}} は SSH 鍵でのログインだけを受け付けます。このコンピュータの SSH 鍵を置いてから、もう一度追加してください。",
+            "needsCode": "{{name}} はパスワード以外の認証も求めています。このコンピュータの SSH 鍵を置いてから、もう一度追加してください。",
+            "keyChanged": "{{name}} の鍵が、このコンピュータの覚えているものと違います。再セットアップした場合は ~/.ssh/known_hosts から古い鍵を消して、もう一度追加してください。",
+            "keyLocked": "このコンピュータの SSH 鍵にはパスフレーズがあります。ssh-agent に追加してから、もう一度お試しください。",
+            "keyFailed": "このコンピュータの SSH 鍵を {{name}} に置けませんでした：{{error}}",
+            "keyRefused": "このコンピュータの SSH 鍵は {{name}} に置かれましたが、まだログインできません。相手の SSH 設定を確認してください。"
         },
         "manage": {
             "title": "コンピュータ",
@@ -6928,7 +6940,7 @@
             "showAll": "すべて表示",
             "allRead": "すべて既読です",
             "workingSection": "作業中",
-            "settled": "完了",
+            "settled": "対応済み",
             "newWorkspaceOn": "{{name}} に新しいワークスペースを作成",
             "groupByWorkspace": "ワークスペースでまとめる",
             "groupByStatus": "状態でまとめる",
@@ -7655,6 +7667,13 @@
             "moved": "あとでに移動 · {{when}}",
             "changeFailed": "あとでを更新できませんでした: {{error}}"
         },
+        "done": {
+            "menu": "完了にする",
+            "section": "完了",
+            "back": "リストに戻しました",
+            "busy": "このチャットはまだ終わっていません",
+            "changeFailed": "完了を更新できませんでした: {{error}}"
+        },
         "widget": {
             "thisComputer": "このコンピュータ",
             "missing": "{{name}} は{{computer}}にもうありません",
@@ -8364,6 +8383,9 @@
             "roleLead": "リード",
             "roleReviewer": "監査",
             "addMember": "+ メンバー",
+            "modelOwn": "{{model}} · このボットの設定",
+            "modelRoom": "{{model}} · ルームのモデル",
+            "modelDefault": "{{model}} · デフォルトモデル",
             "done": "完了",
             "resume": "再開",
             "pause": "一時停止",

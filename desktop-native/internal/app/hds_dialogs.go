@@ -18,6 +18,9 @@ import (
 // hdsAsk opens the rename or close dialog for pd.
 func (a *App) hdsAsk(pd *hdsPending) {
 	s := &a.hds
+	if pd.host == "" {
+		pd.host = s.askHost
+	}
 	s.pending = pd
 	s.renameErr, s.renameBusy, s.renameSelected, s.closeSkip, s.deleteRecord = "", false, false, false, false
 	switch pd.kind {
@@ -72,6 +75,9 @@ func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		s.pendingShown = s.pending
 	}
 	pd := s.pendingShown
+	if pd != nil {
+		sel = a.hdsOnHost(sel, pd.host)
+	}
 	renaming := s.pending != nil && (strings.HasPrefix(s.pending.kind, "rename") || s.pending.kind == "newGroup")
 	closing := s.pending != nil && strings.HasPrefix(s.pending.kind, "close")
 	// The one last asked about stays shown while it leaves.

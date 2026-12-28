@@ -190,10 +190,10 @@ class AgentFleet(
 
     val needsYou: List<HerdrPane>
         // Stable: each computer's own order within an urgency.
-        get() = members.flatMap { m -> AgentsModel.waitingOnYou(snapshotOf(m), m.model.handled).map { it.scoped(m.scope) } }.filter { it.id !in mirrored }.sortedBy { it.urgency }
+        get() = members.flatMap { m -> snapshotOf(m).let { s -> AgentsModel.waitingOnYou(s, m.model.handled, m.model.putAwayDone(s)) }.map { it.scoped(m.scope) } }.filter { it.id !in mirrored }.sortedBy { it.urgency }
 
     val doneUnread: List<HerdrPane>
-        get() = members.flatMap { m -> AgentsModel.doneUnread(snapshotOf(m), m.model.readDone).map { it.scoped(m.scope) } }
+        get() = members.flatMap { m -> snapshotOf(m).let { s -> AgentsModel.doneUnread(s, m.model.readDone, m.model.putAwayDone(s)) }.map { it.scoped(m.scope) } }
             .filter { it.id !in mirrored }
             .sortedByDescending { it.lastActive ?: java.time.Instant.MIN }
 
@@ -223,6 +223,20 @@ class AgentFleet(
         }
 
     fun keepsLater(tabID: String): Boolean = member(tabID)?.model?.later != null
+
+    /** The chats marked Done, and when; null when no computer listed keeps
+     *  them (older Alma everywhere). */
+    val doneTabs: Map<String, java.time.Instant>?
+        get() {
+            val keeping = members.filter { it.model.doneTabs != null }
+            if (keeping.isEmpty()) return null
+            return buildMap {
+                for (m in keeping) for ((tabId, at) in m.model.doneTabs.orEmpty()) put(HerdrScope.scoped(tabId, m.scope), at)
+            }
+        }
+
+    /** Whether the computer of this tab keeps the chats marked Done. */
+    fun keepsDone(tabID: String): Boolean = member(tabID)?.model?.doneTabs != null
 
     val swarmUnder: Map<String, String>
         get() = buildMap {
@@ -407,6 +421,10 @@ class AgentFleet(
 
     fun setLater(tab: HerdrTab, until: java.time.Instant?) {
         member(tab.id)?.model?.setLater(HerdrScope.local(tab.id), until)
+    }
+
+    suspend fun setDone(tab: HerdrTab, done: Boolean, at: java.time.Instant? = null) {
+        member(tab.id)?.model?.setDone(HerdrScope.local(tab.id), done, at)
     }
 
     /** Whether the computer of this id is answering with its own snapshot:

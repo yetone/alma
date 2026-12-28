@@ -324,7 +324,7 @@ object PushCenter {
      */
     private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean, approval: PendingApproval? = null) {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        if (foreground && app.visibleThread?.threadId == info.threadId) return
+        if (foreground && (app.root ?: app).visibleThread?.threadId == info.threadId) return
         val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent)
         if (ring == Ring.None) return
         show(info, title, body, ring, approval = approval)

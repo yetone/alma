@@ -324,6 +324,9 @@ fun SlashMenu(
     onPlugin: (PluginCommandInfo) -> Unit,
     onCompact: () -> Unit,
     onNew: () -> Unit,
+    /** /side: a question beside this chat (SideChatPage). */
+    canSide: Boolean = false,
+    onSide: () -> Unit = {},
 ) {
     val q = query.lowercase()
     fun score(name: String, body: String): Int = slashScore(q, name, body)
@@ -332,18 +335,22 @@ fun SlashMenu(
     val matchedPlugins = (plugins ?: emptyList()).map { it to score(it.id, it.title + "\n" + it.description) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
     val showCompact = canCompact && "compact".startsWith(q)
     val showNew = canNew && "new".startsWith(q)
+    val showSide = canSide && ("side".startsWith(q) || "btw".startsWith(q))
     val loading = skills == null || prompts == null || plugins == null
-    val isEmpty = !showCompact && !showNew && matchedSkills.isEmpty() && matchedPrompts.isEmpty() && matchedPlugins.isEmpty()
+    val isEmpty = !showCompact && !showNew && !showSide && matchedSkills.isEmpty() && matchedPrompts.isEmpty() && matchedPlugins.isEmpty()
 
     PickerPanel(300.dp) {
         // Rows without keys: see SlashCommandList.
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 6.dp)) {
-            if (showNew || showCompact) item { PickerSectionHeader("Commands") }
+            if (showNew || showCompact || showSide) item { PickerSectionHeader("Commands") }
             if (showNew) item {
                 PickerRow("square.and.pencil", "/new", "Start over with this bot in a new chat; this one is archived", action = onNew)
             }
             if (showCompact) item {
                 PickerRow("rectangle.compress.vertical", "/compact", "Fold older turns into a summary", action = onCompact)
+            }
+            if (showSide) item {
+                PickerRow("plus.bubble", "/side", "Ask a side question with this chat's context, apart from it", action = onSide)
             }
             if (matchedPrompts.isNotEmpty()) {
                 item { PickerSectionHeader("Prompts") }

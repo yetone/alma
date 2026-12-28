@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -47,6 +48,10 @@ type BotAuthorMeta struct {
 	Name   string  `json:"name"`
 	Avatar *string `json:"avatar,omitempty"`
 	Color  string  `json:"color,omitempty"`
+
+	// Model is the "provider:model" a room post was written with. The host
+	// stamps it with its names (botRan), and it is on no other author.
+	Model string `json:"-"`
 }
 
 // BotGroupMembership binds a bot to an Alma Team channel or external group chat.
@@ -379,6 +384,9 @@ var defaultTemplates = []BotTemplate{
 type Registry struct {
 	getDB     func() *sql.DB
 	configDir string
+	// Trash moves a deleted bot's folder to the user's trash; nil, or an
+	// error from it (Windows has none), keeps it in bots/.deleted.
+	Trash func(path string) error
 	stateFile string
 	// uiLang reports Settings → General → Language ("" when unread or "auto"):
 	// templates are instantiated in it so a bot created from a template is not
@@ -477,6 +485,7 @@ func (r *Registry) db(ctx context.Context) (*sql.DB, error) {
 		if err := EnsureTables(ctx, db); err != nil {
 			return nil, err
 		}
+		namesFromChats(ctx, db, "") // renamed before observeRename was there
 		didMigrate := false
 		if !migrated {
 			didMigrate = migrateLegacyDefaultAvatars(ctx, db)
@@ -1163,8 +1172,32 @@ func (r *Registry) DeleteBot(ctx context.Context, idOrSlug string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	if err := r.discardFolder(bot); err != nil {
+		log.Printf("[Bots] the folder of the deleted bot %s stays: %v", bot.ID, err)
+	}
 	r.emitChange()
 	return nil
+}
+
+// discardFolder puts a deleted bot's own folder (its persona, memory and
+// notes) in the trash, or, where there is none to move it to, in
+// bots/.deleted: what it learned can still be got back (Discord: jujuxia).
+func (r *Registry) discardFolder(bot *BotProfile) error {
+	dir := r.MemoryDir(bot)
+	if dir == r.configDir || filepath.Dir(dir) != filepath.Join(r.configDir, "bots") {
+		return nil
+	}
+	if _, err := os.Lstat(dir); err != nil {
+		return nil // it never had one
+	}
+	if r.Trash != nil && r.Trash(dir) == nil {
+		return nil
+	}
+	old := filepath.Join(r.configDir, "bots", ".deleted")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(dir, filepath.Join(old, filepath.Base(dir)))
 }
 
 // ReadSoul reads a bot's SOUL.md file.

@@ -83,6 +83,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -132,6 +133,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.core.content.res.ResourcesCompat
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -661,6 +663,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
         SelectTextSheet(
             parsed.plain,
             onQuote = if (thread != null && !message.isOptimistic) { s -> thread.beginReply(message, s) } else null,
+            onAskSide = if (thread != null && !message.isOptimistic) LocalSideChatDoor.current?.asks(message) else null,
         ) { selecting = false }
     }
     DeleteMessageConfirm(message, thread, deleting) { deleting = false }
@@ -1407,6 +1410,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
         SelectTextSheet(
             menuText?.takeIf { it.isNotBlank() } ?: message.plainText,
             onQuote = if (quotable) { s -> thread?.beginReply(message, s) } else null,
+            onAskSide = if (quotable) LocalSideChatDoor.current?.asks(message) else null,
         ) { selecting = false }
     }
     DeleteMessageConfirm(message, thread, deleting) { deleting = false }
@@ -1478,7 +1482,9 @@ internal fun LongReplyRow(text: String, message: ChatMessage, last: Boolean, per
             MessagePreview(text, user = false)
         }
     }
-    if (selecting) SelectTextSheet(text, onQuote = null) { selecting = false }
+    if (selecting) SelectTextSheet(
+        text, onAskSide = if (personal || message.isOptimistic) null else LocalSideChatDoor.current?.asks(message),
+    ) { selecting = false }
 }
 
 /**
@@ -2116,23 +2122,27 @@ internal object PreviewHead {
 // MARK: - Select Text
 
 private const val QUOTE_ACTION_ID = 0x51A0
+private const val ASK_SIDE_ACTION_ID = 0x51A1
 
 /** The message as plain selectable text: drag the handles to copy any part,
  *  or quote it: [onQuote] replies to the message with just that passage
  *  (null where the message can't be replied to: still streaming, not saved).
  *  [onQuoteSelection] is the same with where the passage was picked, so a
- *  passage that shows more than once is quoted from that place. */
+ *  passage that shows more than once is quoted from that place.
+ *  [onAskSide] asks about the passage beside the chat (SideChatPage.kt). */
 @Composable
 fun SelectTextSheet(
     text: String,
     onQuote: ((String) -> Unit)? = null,
     onQuoteSelection: ((QuotedSelection) -> Unit)? = null,
+    onAskSide: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     var selection by remember { mutableStateOf(QuotedSelection()) }
     val wants = onQuoteSelection ?: onQuote?.let { q -> { s: QuotedSelection -> q(s.text) } }
     val quote: ((QuotedSelection) -> Unit)? = wants?.let { q -> { s: QuotedSelection -> Haptics.selection(); q(s); onDismiss() } }
+    val askSide: ((QuotedSelection) -> Unit)? = onAskSide?.let { ask -> { s: QuotedSelection -> Haptics.selection(); ask(s.text); onDismiss() } }
     IosSheet(onDismiss, background = Theme.Surface.background) {
         NavBar(
             title = { NavTitle("Select Text") },
@@ -2145,25 +2155,40 @@ fun SelectTextSheet(
             },
             trailing = { NavTextButton("Done") { onDismiss() } },
         )
-        SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote)
-        if (quote != null) {
+        SelectableText(text, Modifier.fillMaxWidth().weight(1f), onSelection = { selection = it }, onQuote = quote, onAskSide = askSide)
+        if (quote != null || askSide != null) {
             val enabled = selection.text.isNotEmpty()
-            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Sys.fill)
-                        .pressable(enabled = enabled) { quote(selection) }
-                        .padding(horizontal = 18.dp, vertical = 11.dp)
-                        .alpha(if (enabled) 1f else 0.4f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Sym("text.quote", 17.dp, Theme.accent)
-                    T(if (enabled) "Quote Selection" else "Select a passage to quote", IosFont.body, Theme.accent)
+            // One under the other where the two don't fit on a line.
+            FlowRow(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Theme.Spacing.gutter, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (quote != null) SelectionPill("text.quote", if (enabled) "Quote Selection" else "Select a passage to quote", enabled) { quote(selection) }
+                // Until something is selected there is one hint, not two.
+                if (askSide != null && (enabled || quote == null)) {
+                    SelectionPill("plus.bubble", "Ask in Side Chat", enabled, Modifier.testTag("askInSideChat")) { askSide(selection) }
                 }
             }
         }
+    }
+}
+
+/** What to do with the passage selected, under the text. */
+@Composable
+private fun SelectionPill(icon: String, title: String, enabled: Boolean, modifier: Modifier = Modifier, action: () -> Unit) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(Sys.fill)
+            .pressable(enabled = enabled, onClick = action)
+            .padding(horizontal = 18.dp, vertical = 11.dp)
+            .alpha(if (enabled) 1f else 0.4f),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Sym(icon, 17.dp, Theme.accent)
+        T(title, IosFont.body, Theme.accent)
     }
 }
 
@@ -2173,11 +2198,12 @@ fun SelectTextSheet(
 data class QuotedSelection(val text: String = "", val start: Int = -1, val end: Int = -1)
 
 @Composable
-private fun SelectableText(text: String, modifier: Modifier, onSelection: (QuotedSelection) -> Unit = {}, onQuote: ((QuotedSelection) -> Unit)? = null) {
+private fun SelectableText(text: String, modifier: Modifier, onSelection: (QuotedSelection) -> Unit = {}, onQuote: ((QuotedSelection) -> Unit)? = null, onAskSide: ((QuotedSelection) -> Unit)? = null) {
     val label = Sys.label.toArgb()
     val link = Theme.accent.toArgb()
     val currentSelection by rememberUpdatedState(onSelection)
     val currentQuote by rememberUpdatedState(onQuote)
+    val currentAskSide by rememberUpdatedState(onAskSide)
     // The TextView scrolls itself (SelectableScrollText): wrapped in
     // Compose's verticalScroll it took every touch and never scrolled, and
     // inside a NestedScrollView a selection could not be dragged past what
@@ -2201,13 +2227,18 @@ private fun SelectableText(text: String, modifier: Modifier, onSelection: (Quote
                 customSelectionActionModeCallback = object : android.view.ActionMode.Callback {
                     override fun onCreateActionMode(mode: android.view.ActionMode, menu: android.view.Menu): Boolean {
                         if (currentQuote != null) menu.add(android.view.Menu.NONE, QUOTE_ACTION_ID, 0, "Quote")
+                        if (currentAskSide != null) menu.add(android.view.Menu.NONE, ASK_SIDE_ACTION_ID, 1, L10n.tr("Ask in Side Chat"))
                         return true
                     }
                     override fun onPrepareActionMode(mode: android.view.ActionMode, menu: android.view.Menu) = false
                     override fun onActionItemClicked(mode: android.view.ActionMode, item: android.view.MenuItem): Boolean {
-                        if (item.itemId != QUOTE_ACTION_ID) return false
+                        val act = when (item.itemId) {
+                            QUOTE_ACTION_ID -> currentQuote
+                            ASK_SIDE_ACTION_ID -> currentAskSide
+                            else -> return false
+                        }
                         val s = selected()
-                        if (s.text.isNotEmpty()) currentQuote?.invoke(s)
+                        if (s.text.isNotEmpty()) act?.invoke(s)
                         mode.finish()
                         return true
                     }
@@ -2392,20 +2423,10 @@ fun ReasoningRow(parts: List<Part>, streaming: Boolean, duration: Double?) {
                     drawRect(bar, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
                 }.padding(start = 12.dp),
             ) {
-                ReasoningBody(ReasoningText.joined(parts.map { it.text }), Sys.secondaryLabel)
+                LiveThinking(ReasoningText.joined(parts.map { it.text }), streaming, IosFont.subheadline, Sys.secondaryLabel)
             }
         }
     }
-}
-
-/**
- * The model's own thinking, as it streams. Not through `T`: that looks the
- * string up in the UI-language table and caches it, so in Chinese every
- * streamed token parsed and kept one more copy of the whole growing text.
- */
-@Composable
-internal fun ReasoningBody(text: String, color: Color) {
-    androidx.compose.material3.Text(text, color = color, style = IosFont.subheadline)
 }
 
 object ReasoningText {
@@ -2908,9 +2929,10 @@ fun Modifier.shimmer(active: Boolean, rest: Float = 1f): Modifier = composed {
     // a tool does redrew the window twice as often. Read only where it is
     // drawn, so a step redraws the row, never recomposes it.
     val phaseState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val shown = me.yetone.alma.design.rememberOnScreen()
     androidx.compose.runtime.LaunchedEffect(Unit) {
         var start = -1L
-        me.yetone.alma.design.ambientFrames(me.yetone.alma.design.Ambient.Move) { t ->
+        me.yetone.alma.design.ambientFrames(shown, me.yetone.alma.design.Ambient.Move) { t ->
             if (start < 0) start = t
             phaseState.floatValue = ((t - start) / 1_000_000L % period).toFloat() / period
         }

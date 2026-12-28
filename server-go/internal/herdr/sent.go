@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/alma/server-go/internal/chatpic"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/httpx"
 )
@@ -94,6 +95,9 @@ func (s *Service) sentFile(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	}
 	if st.Size() > sentLimit {
 		text(w, r, http.StatusRequestEntityTooLarge, "too large to open here")
+		return nil
+	}
+	if chatpic.Serve(w, r, p, "private, no-cache") {
 		return nil
 	}
 	h := w.Header()

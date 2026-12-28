@@ -28,6 +28,9 @@ type CodexPane struct {
 	Agent   string
 	Session *CodexPaneSession
 	Status  string
+	// Title is its terminal's, where Codex names the thread it shows
+	// (codextitle.go); Node has none.
+	Title string
 }
 
 // CodexPaneSession is a pane's agent_session.
@@ -809,6 +812,15 @@ func (f *CodexSessionFinder) match(panes []CodexPane, mayRename func(string) boo
 		give(ft.paneID, ft.list[0].ID)
 	}
 	f.matchWorking(waiting, own, claimed, given, startOf, give, t)
+	// A thread opened from Codex's own list of sessions, of whatever folder.
+	for _, p := range waiting {
+		if given[p.PaneID] {
+			continue
+		}
+		if th := f.titled(p, startOf(p), registry, t); th != nil && !claimed[th.ID] {
+			give(p.PaneID, th.ID)
+		}
+	}
 
 	for _, p := range waiting {
 		if given[p.PaneID] || p.Cwd == "" {
@@ -1248,8 +1260,19 @@ func (f *CodexSessionFinder) switched(panes []CodexPane, mayRename func(string) 
 		// and switched B -> A (Discord: 阿肥).
 		if open == nil || open.Side {
 			var pp *CodexProcess
+			start, _ := f.watching.get(p.PaneID)
 			if hasProc {
-				pp = &proc
+				pp, start = &proc, proc.Started
+			}
+			// Its title names the thread it shows, one of another folder too:
+			// the folder's newest is only a guess beside that.
+			if th := f.titled(p, start, registry, t); th != nil {
+				if was, ok := f.renamed.get(p.PaneID); th.ID != p.session() && !claimed[th.ID] && !(ok && was == th.ID) {
+					f.renamed.set(p.PaneID, th.ID)
+					claimed[th.ID] = true
+					out = append(out, Named{PaneID: p.PaneID, SessionID: th.ID})
+				}
+				continue
 			}
 			taken := maps.Clone(claimed)
 			maps.Copy(taken, external)

@@ -2646,7 +2646,7 @@
             },
             "settleThread": {
                 "label": "標記完成並前往下一個對話",
-                "description": "將目前對話標記為完成並開啟下一個；對已完成的對話再按一次則恢復"
+                "description": "將目前對話（包括 Agent 對話）標記為完成並開啟下一個；對已完成的對話再按一次則恢復"
             },
             "archiveConversation": {
                 "label": "封存對話",
@@ -7587,6 +7587,19 @@
             "cancelFailed": "無法取消暫緩：{{error}}",
             "snoozeFailed": "無法暫緩：{{error}}"
         },
+        "later": {
+            "menu": "稍後",
+            "backToList": "移回列表",
+            "moved": "已移到稍後 · {{when}}",
+            "changeFailed": "無法更新稍後狀態：{{error}}"
+        },
+        "done": {
+            "menu": "完成",
+            "section": "已完成",
+            "back": "已移回列表",
+            "busy": "這個對話還沒結束",
+            "changeFailed": "無法更新完成狀態：{{error}}"
+        },
         "widget": {
             "thisComputer": "這台電腦",
             "missing": "{{name}} 已不在{{computer}}上",
@@ -8277,6 +8290,9 @@
             "roleLead": "主導",
             "roleReviewer": "審核",
             "addMember": "+ 成員",
+            "modelOwn": "{{model}} · 該機器人自己的模型",
+            "modelRoom": "{{model}} · 房間的模型",
+            "modelDefault": "{{model}} · 預設模型",
             "done": "完成",
             "resume": "繼續",
             "pause": "暫停",

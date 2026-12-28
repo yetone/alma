@@ -9,10 +9,35 @@ final class HerdrLaterTests: XCTestCase {
         let isEncrypted = false
         let lock = NSLock()
         var later: [String: Double] = [:]
+        /// nil: a host too old to keep them.
+        var done: [String: Double]?
+        /// A tab whose agent works: the host won't mark it.
+        var busy: String?
         var failPut = false
         var lastPutBody: JSONValue?
 
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
+            if path.hasPrefix("/api/herdr/done") {
+                let parsed = method == "PUT" ? body.flatMap { JSONValue.parse($0) } : nil
+                return lock.withLock {
+                    guard done != nil else { return HTTPResponse(status: 404, headers: [:], body: Data()) }
+                    if let tab = parsed?["tab"]?.string {
+                        lastPutBody = parsed
+                        if tab == busy {
+                            let refusal: JSONValue = ["error": ["code": "busy", "message": "This chat isn't finished yet."]]
+                            return HTTPResponse(status: 409, headers: [:], body: refusal.encoded())
+                        }
+                        if let ms = parsed?["done"]?.double {
+                            done?[tab] = ms
+                        } else {
+                            done?[tab] = parsed?["done"]?.bool == true ? 1_800_000_000_000 : nil
+                        }
+                        if done?[tab] != nil { later[tab] = nil }
+                    }
+                    let tabs = (done ?? [:]).mapValues { JSONValue.number($0) }
+                    return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: (["tabs": .object(tabs)] as JSONValue).encoded())
+                }
+            }
             if path.hasPrefix("/api/herdr/later") {
                 if method == "PUT" {
                     let parsed = body.flatMap { JSONValue.parse($0) }
@@ -27,6 +52,7 @@ final class HerdrLaterTests: XCTestCase {
                         } else if let tab = parsed?["tab"]?.string {
                             if let ms = parsed?["until"]?.double, ms > 0 {
                                 later[tab] = ms
+                                done?[tab] = nil
                             } else {
                                 later.removeValue(forKey: tab)
                             }
@@ -81,6 +107,66 @@ final class HerdrLaterTests: XCTestCase {
         } catch {}
         XCTAssertNil(model.later?["tab-fail"])
         XCTAssertEqual(model.later?["tab-2"]?.timeIntervalSince1970, t2.timeIntervalSince1970)
+    }
+
+    func testDoneIsKeptByTheHostAndExcludesLater() async throws {
+        let backend = MockLaterBackend()
+        backend.done = [:]
+        let model = AgentsModel(backend: backend)
+        XCTAssertNil(model.doneTabs, "nothing is offered before the host has answered")
+
+        let marked = Date(timeIntervalSince1970: 1_790_000_000)
+        XCTAssertTrue(model.apply(["type": "done", "tabs": ["tab-1": .number(marked.timeIntervalSince1970 * 1000)]]))
+        XCTAssertEqual(model.doneTabs, ["tab-1": marked])
+
+        // A chat put off is put off no longer once it is Done.
+        let until = Date(timeIntervalSince1970: 1_900_000_000)
+        try await model.setLater("tab-2", until: until)
+        try await model.setDone("tab-2", true)
+        XCTAssertEqual(backend.lock.withLock { backend.lastPutBody }, ["tab": "tab-2", "done": true])
+        XCTAssertEqual(model.doneTabs?["tab-2"], Date(timeIntervalSince1970: 1_800_000_000), "the host's own time")
+        XCTAssertNil(model.later?["tab-2"])
+
+        // And the other way round.
+        try await model.setLater("tab-2", until: until)
+        XCTAssertNil(model.doneTabs?["tab-2"])
+        XCTAssertEqual(model.later?["tab-2"], until)
+
+        // Undo of that gives the mark back as it was.
+        try await model.setDone("tab-2", true, at: marked)
+        XCTAssertEqual(backend.lock.withLock { backend.lastPutBody }, ["tab": "tab-2", "done": .number(1_790_000_000_000)])
+        XCTAssertEqual(model.doneTabs?["tab-2"], marked)
+
+        try await model.setDone("tab-2", false)
+        XCTAssertEqual(backend.lock.withLock { backend.lastPutBody }, ["tab": "tab-2", "done": false])
+        XCTAssertNil(model.doneTabs?["tab-2"])
+    }
+
+    func testAChatStillAtWorkIsNotMarkedDone() async throws {
+        let backend = MockLaterBackend()
+        backend.done = [:]
+        backend.busy = "tab-1"
+        let model = AgentsModel(backend: backend)
+        let until = Date(timeIntervalSince1970: 1_900_000_000)
+        try await model.setLater("tab-1", until: until)
+        do {
+            try await model.setDone("tab-1", true)
+            XCTFail("the host refused")
+        } catch let error as AgentError {
+            XCTAssertEqual(error.code, "busy")
+        }
+        XCTAssertEqual(model.doneTabs, [:])
+        XCTAssertEqual(model.later, ["tab-1": until], "still put off")
+    }
+
+    func testAHostWithoutDoneOffersNone() async {
+        let backend = MockLaterBackend()
+        let model = AgentsModel(backend: backend)
+        do {
+            try await model.setDone("tab-1", true)
+            XCTFail("no such route")
+        } catch {}
+        XCTAssertNil(model.doneTabs)
     }
 
     func testNarrowScreenDenseIconsWrapInsteadOfCrushingTitle() {

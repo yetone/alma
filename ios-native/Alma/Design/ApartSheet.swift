@@ -32,13 +32,16 @@ extension View {
     /// `inRow`: on a row of a list, where the view the sheet is asked from is
     /// made only for a sheet that is open. Elsewhere it is there from the
     /// start, and the sheet comes up in the frame it was asked in.
-    func apartSheet<Page: View>(isPresented: Binding<Bool>, stage: SheetStage? = nil, size: SheetSize = .full, inRow: Bool = false, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Page) -> some View {
-        modifier(ApartSheet(isPresented: isPresented, size: size, inRow: inRow, dismissed: onDismiss, page: content, stage: stage ?? SheetStage()))
+    ///
+    /// `background`: `presentationBackground` with a colour, which UIKit
+    /// doesn't hear from the page either.
+    func apartSheet<Page: View>(isPresented: Binding<Bool>, stage: SheetStage? = nil, size: SheetSize = .full, background: Color? = nil, inRow: Bool = false, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Page) -> some View {
+        modifier(ApartSheet(isPresented: isPresented, size: size, fill: background, inRow: inRow, dismissed: onDismiss, page: content, stage: stage ?? SheetStage()))
     }
 
     /// `sheet(item:)`, the same way.
-    func apartSheet<Item: Identifiable, Page: View>(item: Binding<Item?>, size: SheetSize = .full, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Page) -> some View {
-        modifier(ApartItemSheet(item: item, size: size, dismissed: onDismiss, page: content))
+    func apartSheet<Item: Identifiable, Page: View>(item: Binding<Item?>, size: SheetSize = .full, background: Color? = nil, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (Item) -> Page) -> some View {
+        modifier(ApartItemSheet(item: item, size: size, fill: background, dismissed: onDismiss, page: content))
     }
 }
 
@@ -94,11 +97,48 @@ enum SheetSize {
     case tall
     /// Halfway, with a grabber to pull it all the way.
     case half
+    /// Halfway and no further, for a page with a field or two.
+    case short
+
+    /// On glass, as iOS 26 has every sheet that isn't all the way up.
+    var onGlass: Bool { self == .half || self == .short }
+}
+
+/// A page's hold on the sheet it stands in, when that is one of these.
+@MainActor
+private final class SheetGrip {
+    weak var host: UIViewController?
+
+    func raise() {
+        guard let sheet = host?.sheetPresentationController, sheet.selectedDetentIdentifier != .large else { return }
+        sheet.animateChanges { sheet.selectedDetentIdentifier = .large }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry fileprivate var sheetGrip: SheetGrip? = nil
+}
+
+extension View {
+    /// Pulls a half sheet all the way up once `raised` is true: what a page
+    /// does through `presentationDetents(_:selection:)` in a sheet of
+    /// SwiftUI's.
+    func raisesSheet(_ raised: Bool) -> some View { modifier(RaisesSheet(raised: raised)) }
+}
+
+private struct RaisesSheet: ViewModifier {
+    let raised: Bool
+    @Environment(\.sheetGrip) private var grip
+
+    func body(content: Content) -> some View {
+        content.onChange(of: raised) { _, up in if up { grip?.raise() } }
+    }
 }
 
 private struct ApartSheet<Page: View>: ViewModifier {
     @Binding var isPresented: Bool
     let size: SheetSize
+    let fill: Color?
     let inRow: Bool
     let dismissed: (() -> Void)?
     let page: () -> Page
@@ -110,7 +150,7 @@ private struct ApartSheet<Page: View>: ViewModifier {
         if SheetStage.applies {
             content.background {
                 if isPresented || !inRow {
-                    SheetAsk(isPresented: $isPresented, size: size, dismissed: dismissed, page: { [page] in AnyView(page()) }, stage: stage)
+                    SheetAsk(isPresented: $isPresented, size: size, fill: fill, dismissed: dismissed, page: { [page] in AnyView(page()) }, stage: stage)
                 }
             }
         } else {
@@ -122,6 +162,7 @@ private struct ApartSheet<Page: View>: ViewModifier {
 private struct ApartItemSheet<Item: Identifiable, Page: View>: ViewModifier {
     @Binding var item: Item?
     let size: SheetSize
+    let fill: Color?
     let dismissed: (() -> Void)?
     let page: (Item) -> Page
     @State private var stage = SheetStage()
@@ -129,7 +170,7 @@ private struct ApartItemSheet<Item: Identifiable, Page: View>: ViewModifier {
     func body(content: Content) -> some View {
         if SheetStage.applies {
             content.background {
-                SheetAsk(isPresented: Binding { item != nil } set: { if !$0 { item = nil } }, size: size, dismissed: dismissed,
+                SheetAsk(isPresented: Binding { item != nil } set: { if !$0 { item = nil } }, size: size, fill: fill, dismissed: dismissed,
                          page: item.map { shown in { [page] in AnyView(page(shown).id(shown.id)) } }, stage: stage)
             }
         } else {
@@ -142,6 +183,7 @@ private struct ApartItemSheet<Item: Identifiable, Page: View>: ViewModifier {
 private struct SheetAsk: View {
     @Binding var isPresented: Bool
     let size: SheetSize
+    let fill: Color?
     let dismissed: (() -> Void)?
     /// Nil once the item it is about is gone: the sheet goes with the page it
     /// had.
@@ -157,13 +199,13 @@ private struct SheetAsk: View {
     var body: some View {
         // The stage keeps these: naming `self` or the stage in them would
         // keep both, and the chat they come from, for good.
-        SheetAnchor(stage: stage, size: size, page: page, room: { [app, computer, openOnComputer, personalChat, ink, size, weak stage] in
+        SheetAnchor(stage: stage, size: size, fill: fill, page: page, room: { [app, computer, openOnComputer, personalChat, ink, size, weak stage] in
             AnyView(stage.map {
                 ApartPage(stage: $0)
                     .environment(\.herdrComputer, computer)
                     .environment(\.openOnComputer, openOnComputer)
                     .environment(\.personalChat, personalChat)
-                    .environment(\.ownGlass, size == .half)
+                    .environment(\.ownGlass, size.onGlass)
                     .modifier(HandedInk(color: ink))
                     .modifier(AppSurroundings(app: app))
             })
@@ -190,6 +232,7 @@ private struct ApartPage: View {
 private struct SheetAnchor: UIViewRepresentable {
     let stage: SheetStage
     let size: SheetSize
+    let fill: Color?
     let page: (() -> AnyView)?
     let room: () -> AnyView
     let closed: () -> Void
@@ -223,6 +266,7 @@ private struct SheetAnchor: UIViewRepresentable {
         stage.hasPage = page != nil
         stage.room = room
         stage.size = size
+        stage.fill = fill
         stage.closed = closed
         stage.dismissed = dismissed
     }
@@ -250,6 +294,7 @@ final class SheetStage {
     /// Observed: a sheet on show is drawn from the newest one.
     fileprivate var page: (() -> AnyView)?
     @ObservationIgnored fileprivate var size = SheetSize.full
+    @ObservationIgnored fileprivate var fill: Color?
     @ObservationIgnored fileprivate var closed: (() -> Void)?
     @ObservationIgnored fileprivate var dismissed: (() -> Void)?
     /// Whether the view still hands it a page.
@@ -290,7 +335,7 @@ final class SheetStage {
 
     private func make() -> Stand? {
         guard let room, let behind = anchor?.window, let scene = behind.windowScene else { return nil }
-        return Stand(page: room(), size: size, scene: scene, behind: behind)
+        return Stand(page: room(), size: size, fill: fill, scene: scene, behind: behind)
     }
 
     /// One opening: the window, its empty floor, and the page raised from it.
@@ -301,7 +346,7 @@ final class SheetStage {
         private let host: Host
         private weak var behind: UIWindow?
 
-        init(page: AnyView, size: SheetSize, scene: UIWindowScene, behind: UIWindow) {
+        init(page: AnyView, size: SheetSize, fill: Color?, scene: UIWindowScene, behind: UIWindow) {
             self.behind = behind
             window = UIWindow(windowScene: scene)
             window.windowLevel = behind.windowLevel + 1
@@ -316,13 +361,24 @@ final class SheetStage {
             window.accessibilityViewIsModal = true
             floor.view.backgroundColor = .clear
             window.rootViewController = floor
-            host = Host(rootView: page)
+            let grip = SheetGrip()
+            host = Host(rootView: AnyView(page.environment(\.sheetGrip, grip)))
+            grip.host = host
             // Its own would be the system's page colour, which iOS mixes into the glass of a half sheet:
             // white in light, a lighter grey in dark. A sheet of SwiftUI's has none.
-            host.view.backgroundColor = nil
+            host.view.backgroundColor = fill.map { UIColor($0) }
             if size != .full, let sheet = host.sheetPresentationController {
-                sheet.detents = size == .half ? [.medium(), .large()] : [.large()]
-                sheet.prefersGrabberVisible = true
+                sheet.detents = switch size {
+                case .half: [.medium(), .large()]
+                case .short: [.medium()]
+                case .tall, .full: [.large()]
+                }
+                sheet.prefersGrabberVisible = size != .short
+                // With only a painted view the sheet is still glass underneath, with glass's
+                // darker rim. SwiftUI's `presentationBackground` has neither.
+                if #available(iOS 26.1, *), let fill {
+                    for detent in sheet.detents { detent.backgroundEffect = UIColorEffect(color: UIColor(fill)) }
+                }
             }
         }
 

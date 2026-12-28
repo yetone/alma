@@ -306,6 +306,10 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.providers")
                         NavigationLink("Coding Agents") { CodingAgentsSettings() }
                             .accessibilityIdentifier("settings.codingAgents")
+                        NavigationLink("Quota Left") { QuotaPage() }
+                            .accessibilityIdentifier("settings.quota")
+                        NavigationLink("Usage") { UsagePage() }
+                            .accessibilityIdentifier("settings.usage")
                         BackgroundModelRow(kind: .tool)
                     }
                     Section {

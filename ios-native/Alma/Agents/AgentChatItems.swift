@@ -378,7 +378,8 @@ private struct AgentStepsGroup: View {
                 if item.kind == .thinking, latest == nil || thinking {
                     StepThought(
                         text: item.text ?? "",
-                        label: AgentStepsSummary.thoughtLabel(item: item, previousTime: index > 0 ? items[index - 1].time : prevTime, live: thinking)
+                        label: AgentStepsSummary.thoughtLabel(item: item, previousTime: index > 0 ? items[index - 1].time : prevTime, live: thinking),
+                        live: thinking
                     )
                     .environment(\.rowFoldKey, item.id)
                 } else {
@@ -403,6 +404,8 @@ private struct AgentStepsGroup: View {
 private struct StepThought: View {
     let text: String
     let label: String
+    /// The agent is still thinking it.
+    let live: Bool
     @KeptChoice("thought") private var choice
     @Environment(\.activityFolding) private var folding
 
@@ -432,11 +435,7 @@ private struct StepThought: View {
                 // sibling intercepts taps aimed at a compact button directly above it.
                 .zIndex(1)
                 if open {
-                    Text(trimmed)
-                        .font(.footnote)
-                        .italic()
-                        .foregroundStyle(Theme.Text.secondary)
-                        .textSelection(.enabled)
+                    LiveThinking(text: trimmed, live: live, look: .init(font: .footnote, italic: true))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -478,6 +477,7 @@ private struct AssistantText: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrQuote) private var quote
     @Environment(\.herdrPaneID) private var paneID
+    @Environment(\.sideChatDoor) private var sideChatDoor
     @Environment(\.herdrArrivals) private var arrivals
     @Environment(\.herdrTurnUsers) private var turnUsers
     @Environment(\.herdrRetry) private var retry
@@ -568,7 +568,7 @@ private struct AssistantText: View {
             if let cite = Cite(quoting: s.text, in: shown, selected: s.range, messageId: id, threadId: paneID ?? "") {
                 quote(AgentQuote(cite: cite, text: s.text.trimmingCharacters(in: .whitespacesAndNewlines)))
             }
-        } }) }
+        } }, onAskSide: id.isEmpty ? nil : sideChatDoor?.asks(about: id, in: paneID ?? "", role: .assistant, shown: text)) }
     }
 }
 
@@ -580,6 +580,7 @@ private struct UserBubble: View {
     @Environment(\.herdrCites) private var cites
     @Environment(\.herdrQuote) private var quote
     @Environment(\.herdrPaneID) private var paneID
+    @Environment(\.sideChatDoor) private var sideChatDoor
     /// Rewind to before this message (AgentRewind.swift), where the chat can be.
     @Environment(\.herdrRewind) private var rewind
     /// Edit and Retry (AgentResend.swift): the message again, changed or not.
@@ -686,7 +687,7 @@ private struct UserBubble: View {
                                 if let c = Cite(quoting: s.text, in: shown, selected: s.range, messageId: item.id, threadId: paneID ?? "") {
                                     quote(AgentQuote(cite: c, text: s.text.trimmingCharacters(in: .whitespacesAndNewlines)))
                                 }
-                            } })
+                            } }, onAskSide: item.id.hasPrefix("sending-") ? nil : sideChatDoor?.asks(about: item.id, in: paneID ?? "", role: .user, shown: bodyText))
                         }
                 }
                 if let boardContext { BoardContextFold(context: boardContext) }
@@ -847,11 +848,7 @@ private struct ThinkingView: View {
             .buttonStyle(.plain)
             .zIndex(1)
             if open {
-                Text(text)
-                    .font(.footnote)
-                    .italic()
-                    .foregroundStyle(Theme.Text.secondary)
-                    .textSelection(.enabled)
+                LiveThinking(text: text, look: .init(font: .footnote, italic: true))
                     .padding(.leading, 10)
                     .overlay(alignment: .leading) { Rectangle().fill(Theme.Surface.separator).frame(width: 2) }
                     .contentShape(Rectangle())

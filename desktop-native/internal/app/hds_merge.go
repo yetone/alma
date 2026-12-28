@@ -146,10 +146,13 @@ func hdsMergeOrder(list []herdr.Conversation) []hdsUnit {
 }
 
 func hdsMergeOrderWithLeads(list []herdr.Conversation, activeLeads map[string]bool) []hdsUnit {
-	return hdsMergeOrderWithLater(list, activeLeads, nil)
+	return hdsMergeOrderPutAway(list, activeLeads, nil, nil)
 }
 
-func hdsMergeOrderWithLater(list []herdr.Conversation, activeLeads map[string]bool, later map[string]int64) []hdsUnit {
+// hdsMergeOrderPutAway puts the snoozed and the ones in Later last, and those
+// in Done, over with, not at all.
+func hdsMergeOrderPutAway(list []herdr.Conversation, activeLeads map[string]bool, later, done map[string]int64) []hdsUnit {
+	_, list = hdsSplitDone(done, list)
 	var agents []herdr.Conversation
 	for _, cv := range list {
 		if cv.Pane.Agent != "" || cv.Pane.SessionAgent != "" {
@@ -251,7 +254,7 @@ func (a *App) hdsMergeUnits() (hdsSel, []hdsUnit, bool) {
 		return hdsSel{}, nil, false
 	}
 	act := sel.Activity.State()
-	units := hdsMergeOrderWithLater(a.hdsConversations(sel, &act, ""), a.hdsActiveHerdrLeads(sel.Host.ID), a.hdsLaterTabs(sel.Host.ID))
+	units := hdsMergeOrderPutAway(a.hdsConversations(sel, &act, ""), a.hdsActiveHerdrLeads(sel.Host.ID), a.hdsLaterTabs(sel.Host.ID), sel.State.DoneTabs)
 	return sel, units, len(units) > 0
 }
 

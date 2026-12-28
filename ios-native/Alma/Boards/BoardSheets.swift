@@ -164,6 +164,7 @@ private struct BoardModelPicker: View {
                     }
                 }
         }
+        .clearOnGlass()
         .navigationTitle("Model")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: [agent, cwd]) {
@@ -362,6 +363,7 @@ struct BoardCardSheet: View {
                     Section { Text(error).foregroundStyle(Theme.Text.destructive) }
                 }
             }
+            .clearOnGlass()
             .navigationTitle("New Card")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -864,6 +866,7 @@ struct BoardSettingsSheet: View {
                     }
                 }
             }
+            .clearOnGlass()
             .navigationTitle(board == nil ? "New Board" : "Board Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1041,6 +1044,7 @@ private struct BoardProjectPicker: View {
                 }
             }
         }
+        .clearOnGlass()
         .navigationTitle("Sync with Project")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }

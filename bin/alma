@@ -1735,7 +1735,7 @@ Usage:
   alma image generate ...              Generate an image (supports --model, --reference, --aspect)
   alma image edit ...                  Edit an image (supports --model, --aspect)
 
-  alma skill list                      List installed skills
+  alma skill list                      List installed skills; the ones turned off are named on the last line
   alma skill search <query>            Search skills (via skills.sh)
   alma skill find <query>              Alias for search
   alma skill install <source>          Install a skill (skills.sh or GitHub)
@@ -5482,9 +5482,14 @@ Environment:
     if (cmd === 'skill' && (args[1] === 'list' || !args[1])) {
         const skills = await api('GET', '/api/skills');
         if (Array.isArray(skills)) {
+            // A skill turned off in Settings is not one to use: an agent looking
+            // for a skill took it from this list (Discord: zgjja).
             for (const s of skills) {
+                if (s.enabled === false) continue;
                 console.log(`${s.name || s.id}  [${s.source || 'unknown'}]  ${s.description || ''}`);
             }
+            const off = skills.filter(s => s.enabled === false).map(s => s.name || s.id);
+            if (off.length) console.log(`\nTurned off by the user, not available: ${off.join(', ')}`);
         } else {
             prettyPrint(skills);
         }

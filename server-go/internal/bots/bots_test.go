@@ -394,6 +394,7 @@ type postedMsg struct {
 	text     string
 	botID    string
 	source   string
+	model    string // what the author says it was written with
 }
 
 func (f *fakeHost) CreateRoomThread(ctx context.Context, title, _, _ string) (string, error) {
@@ -588,12 +589,12 @@ func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, aut
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.msgSeq++
-	bid := ""
+	bid, ran := "", ""
 	if author != nil {
-		bid = author.BotID
+		bid, ran = author.BotID, author.Model
 	}
 	id := "msg_" + strconv.Itoa(f.msgSeq)
-	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source})
+	f.posted = append(f.posted, postedMsg{threadID: threadID, text: text, botID: bid, source: source, model: ran})
 	if f.msgTexts == nil {
 		f.msgTexts = map[string]string{}
 	}

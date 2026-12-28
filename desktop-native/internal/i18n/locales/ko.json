@@ -2693,7 +2693,7 @@
             },
             "settleThread": {
                 "label": "완료로 표시하고 다음으로",
-                "description": "열린 채팅을 완료로 표시하고 다음 채팅을 열어요. 완료된 채팅에서 다시 누르면 원래대로 돌아가요"
+                "description": "열린 채팅(에이전트 채팅 포함)을 완료로 표시하고 다음 채팅을 열어요. 완료된 채팅에서 다시 누르면 원래대로 돌아가요"
             },
             "archiveConversation": {
                 "label": "채팅 아카이브",
@@ -6893,12 +6893,24 @@
             "oldCore": "{{name}}에 있는 Herdr Core가 너무 오래됐어요. Alma가 업데이트할 수 있어요.",
             "installAdd": "설치하고 추가",
             "updateAdd": "업데이트하고 추가",
-            "unreachable": "{{name}}에 연결할 수 없어요: {{error}}. \"ssh {{name}}\" 명령으로 비밀번호 없이 로그인되는지 확인하세요.",
+            "unreachable": "{{name}}에 연결할 수 없어요: {{error}}. 터미널에서 \"ssh {{name}}\" 명령이 되는지 확인하세요.",
             "alreadyAdded": "이미 추가한 컴퓨터예요.",
             "nameTaken": "다른 컴퓨터가 이미 그 이름을 쓰고 있어요.",
             "badName": "이름에는 영문 소문자 a–z, 숫자, - _ .만 쓸 수 있어요.",
             "noCore": "SSH를 쓰려면 이 컴퓨터에서 Herdr Core가 실행 중이어야 해요.",
-            "installFailed": "{{name}}에 Herdr Core를 설치하지 못했어요: {{error}}"
+            "installFailed": "{{name}}에 Herdr Core를 설치하지 못했어요: {{error}}",
+            "password": "비밀번호",
+            "passwordOnce": "이 컴퓨터의 SSH 키를 {{name}}에 넣는 데 한 번만 써요. Alma는 저장하지 않아요.",
+            "newKey": "{{name}}에 처음 연결해요. 그 컴퓨터의 키:",
+            "signInAdd": "로그인하고 추가",
+            "trustAdd": "신뢰하고 추가",
+            "wrongPassword": "{{name}}에서 이 비밀번호를 받지 않았어요.",
+            "keysOnly": "{{name}}은(는) SSH 키로만 로그인할 수 있어요. 이 컴퓨터의 SSH 키를 넣은 뒤 다시 추가하세요.",
+            "needsCode": "{{name}}은(는) 비밀번호 말고도 다른 인증이 필요해요. 이 컴퓨터의 SSH 키를 넣은 뒤 다시 추가하세요.",
+            "keyChanged": "{{name}}의 키가 이 컴퓨터가 기억하는 것과 달라요. 새로 설치한 컴퓨터라면 ~/.ssh/known_hosts에서 예전 키를 지운 뒤 다시 추가하세요.",
+            "keyLocked": "이 컴퓨터의 SSH 키에 암호가 걸려 있어요. ssh-agent에 추가한 뒤 다시 시도하세요.",
+            "keyFailed": "이 컴퓨터의 SSH 키를 {{name}}에 넣지 못했어요: {{error}}",
+            "keyRefused": "이 컴퓨터의 SSH 키를 {{name}}에 넣었지만 아직 로그인되지 않아요. 그 컴퓨터의 SSH 설정을 확인하세요."
         },
         "manage": {
             "title": "컴퓨터",
@@ -7728,6 +7740,13 @@
             "moved": "'나중에'로 옮겼어요 · {{when}}",
             "changeFailed": "'나중에' 목록을 업데이트하지 못했어요: {{error}}"
         },
+        "done": {
+            "menu": "완료로 표시",
+            "section": "완료",
+            "back": "목록으로 되돌렸어요",
+            "busy": "이 채팅은 아직 끝나지 않았어요",
+            "changeFailed": "'완료' 목록을 업데이트하지 못했어요: {{error}}"
+        },
         "widget": {
             "thisComputer": "이 컴퓨터",
             "missing": "{{name}} 파일이 {{computer}}에 더 이상 없어요",
@@ -8440,6 +8459,9 @@
             "roleLead": "Lead",
             "roleReviewer": "리뷰어",
             "addMember": "+ 멤버",
+            "modelOwn": "{{model}} · 이 봇에 설정됨",
+            "modelRoom": "{{model}} · 룸의 모델",
+            "modelDefault": "{{model}} · 기본 모델",
             "done": "완료",
             "resume": "재개",
             "pause": "일시 중지",

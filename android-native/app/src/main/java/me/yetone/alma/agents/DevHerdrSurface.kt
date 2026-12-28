@@ -16,6 +16,8 @@
 // computer's first n steps told (all six: 6), still at it.
 // ALMA_DEV_HERDR_PICK=menu|sheet: an open Claude chat's brain menu (model
 // and level) or model sheet, open.
+// ALMA_DEV_HERDR_DONE=<tab>[,…]: those chats are marked Done, the first one
+// last; =none: the computer is too old to keep any (404).
 // ALMA_DEV_HERDR_LAUNCH=<agent>[:menu|:sheet]: a new chat's page for that
 // agent with its brain menu by + (a fixture's models), the menu or the
 // model sheet open.
@@ -78,6 +80,7 @@ fun DevHerdrSurface(app: AppModel) {
             val loop = JsonValue.of("prompt" to "Summarize yesterday's commits", "every" to null, "cron" to "0 10 * * *", "next" to next.toDouble(), "runs" to 3, "since" to (System.currentTimeMillis() - 3 * 86_400_000L).toDouble(), "last" to null)
             here.devGoalLoops(JsonValue.of("ongoing" to JsonValue.of("p5" to JsonValue.of("goal" to null, "loop" to loop))))
         }
+        DevHerdrFixture.doneTabs?.let(here::devDone)
         app.devUseAgents(here, asBackend = DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1")
         for ((i, raw) in (DevFlags.env("ALMA_DEV_HERDR_PEERS") ?: "").split(',').filter { it.isNotBlank() }.withIndex()) {
             val offline = raw.endsWith("!")
@@ -196,9 +199,23 @@ internal object DevHerdrFixture {
     }
 
     /** A computer that never answers: the list shows what it was given. */
+    /** The chats marked Done on the stand-in computer; null: too old. */
+    var doneTabs: Map<String, Instant>? = DevFlags.env("ALMA_DEV_HERDR_DONE").orEmpty().let { set ->
+        if (set == "none") null else set.split(',').filter { it.isNotBlank() }.withIndex().associate { (i, t) -> t to Instant.now().minusSeconds(60L * i) }
+    }
+
     class Offline(override val displayName: String) : Backend {
         override val isEncrypted = false
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            if (path == "/api/herdr/done" && doneTabs != null) {
+                body?.takeIf { method == "PUT" }?.let { JsonValue.parse(it) }?.let { b ->
+                    val tab = b["tab"]?.string.orEmpty()
+                    val at = b["done"]?.double?.let { Instant.ofEpochMilli(it.toLong()) } ?: Instant.now().takeIf { b["done"]?.bool == true }
+                    doneTabs = doneTabs.orEmpty() - tab + listOfNotNull(at?.let { tab to it })
+                }
+                val tabs = JsonValue.Obj(LinkedHashMap(doneTabs.orEmpty().mapValues { JsonValue.Num(it.value.toEpochMilli().toDouble()) }))
+                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("tabs" to tabs).encoded())
+            }
             if (path.startsWith("/api/herdr/chat") && path.contains("pane=p3") && DevFlags.env("ALMA_DEV_HERDR_RAIL") == "1") {
                 // A Claude session the computer reads as Opus 5.5 at high.
                 val settings = JsonValue.of("model" to "claude-opus-5-5", "effort" to "high", "contextTokens" to 48200)

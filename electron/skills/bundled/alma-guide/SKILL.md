@@ -44,6 +44,11 @@ don't go on to read Alma's own program files or change other settings.
   - Threads have a **Status** and **Labels** ("Tagged by Alma" when Alma
     labelled it). Cmd/Ctrl+Shift+S marks the open thread Done and opens the
     next one.
+  - Herdr side: agent chats, those that need you first. Hover a chat for
+    **Later** (put off until a time) and **Done** (Cmd/Ctrl+Shift+S for
+    the open one); both fold away at the bottom of the list. Later ends at its
+    time or when the agent asks something; Done ends when there is new work, a
+    question or a message to it, or with "Back to list" in its menu.
 - **Chat** (middle): the conversation. Cmd/Ctrl+Alt+↑/↓ jumps between your
   prompts; Cmd/Ctrl+Alt+S opens a **Side Chat** — a side question with this
   chat's context, in the workspace panel beside it. Several can be open at
@@ -51,6 +56,8 @@ don't go on to read Alma's own program files or change other settings.
   It works beside a Herdr coding agent too (also `/side` in its composer, or
   select words and "Ask in side chat"): the agent is not asked and not
   interrupted, until **Bring back** quotes the side chat in its composer.
+  Beside an agent on another paired computer it runs in that computer's own
+  Alma, where the session and its files are.
 - **Composer** (bottom of the chat). Placeholder "Ask anything — @ for files,
   / for commands".
   - `@` mentions files, `/` lists commands, prompts and skills (prompts are
@@ -254,8 +261,9 @@ and agents all live on the computer.
   Reference, Later, Delete. The project menu has New Chat, Reorder
   Projects…, New Project…; "Filter Chats" narrows a project's list.
 - **herdr**: the coding agents running on the computer — their terminals,
-  replies, files they changed, and a composer to answer them. "Open at
-  Launch" in settings can make herdr the first page.
+  replies, files they changed, and a composer to answer them. Swipe a chat
+  (or long-press it) for Later and Done. "Open at Launch" in settings can
+  make herdr the first page.
 - **Control Computer**: the remote screen of the computer, with mouse and
   keyboard modes; the terminal lives here too.
 - **Settings** (gear on the chat list):

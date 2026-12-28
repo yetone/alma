@@ -305,7 +305,7 @@ struct TodayView: View {
 
 /// One item of the page's lazy stack: a section's name, a run, or the line
 /// the quiet runs fold under. A card is the run of rows between its first
-/// and its last, each drawing its own strip of it (TodaySlice).
+/// and its last, each drawing its own strip of it (CardSlice).
 struct TodayLine: Identifiable, Equatable {
     enum Title: Hashable {
         case needsYou, day(Date), part(PartOfDay)
@@ -395,11 +395,11 @@ private struct TodayLineView: View {
         case let .row(row, dim):
             TodayRowView(row: row, dim: dim) { open(row) }
                 .overlay(alignment: .bottom) { if !line.last { TodayHairline() } }
-                .modifier(TodaySlice(first: line.first, last: line.last))
+                .modifier(CardSlice(radius: TodayMetrics.radius, first: line.first, last: line.last))
         case let .quiet(count):
             quiet(count)
                 .overlay(alignment: .bottom) { if !line.last { TodayHairline() } }
-                .modifier(TodaySlice(first: true, last: line.last))
+                .modifier(CardSlice(radius: TodayMetrics.radius, first: true, last: line.last))
         case let .empty(span):
             TodayEmpty(symbol: "tray", title: Text(span.empty))
         }
@@ -605,30 +605,6 @@ private struct TodayCard<Content: View>: View {
             .padding(.horizontal, TodayMetrics.inset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .personalGlass(RoundedRectangle(cornerRadius: TodayMetrics.radius, style: .continuous))
-    }
-}
-
-/// One row's strip of a card: the whole card's glass, drawn past the row
-/// where the card goes on and cut at the row's edge, so a card of a
-/// hundred rows needs only the rows in view.
-private struct TodaySlice: ViewModifier {
-    let first: Bool
-    let last: Bool
-    /// Past the corner, which a continuous curve starts well before its
-    /// radius.
-    private static let over: CGFloat = -2 * TodayMetrics.radius
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, TodayMetrics.inset)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                Color.clear
-                    .personalGlass(RoundedRectangle(cornerRadius: TodayMetrics.radius, style: .continuous))
-                    .padding(.top, first ? 0 : Self.over)
-                    .padding(.bottom, last ? 0 : Self.over)
-                    .clipped()
-            }
     }
 }
 

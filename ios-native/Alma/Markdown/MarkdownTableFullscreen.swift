@@ -652,7 +652,7 @@ private struct TableFullscreenHostView: View {
         }
         .environment(\.herdrComputer, item.context.herdrComputer)
         .environment(\.openOnComputer, item.context.openOnComputer)
-        .environment(\.openURL, OpenURLAction { ThreadLink.open($0) })
+        .environment(\.openURL, OpenURLAction { [weak app = item.context.app] in ThreadLink.open($0, in: app) })
         .modifier(LoopbackOpensOnComputer())
         .modifier(TextSizeOverride())
     }

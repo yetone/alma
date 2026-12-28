@@ -489,7 +489,7 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 		entry, _ := rawModelEntry(p.ModelID, availableModels.String)
 		headers := withSessionHeaders(modelHeaders(entry, parseCustomHeaders(customHeaders.String)), base, p.ThreadID)
 		sdkH, hErr := sdkHeaders(headers)
-		fetch := withModelExtraBody(entry, fetch)
+		fetch := withModelExtraBody(entry, withCustomUserAgent(headers, fetch))
 		if hErr != nil {
 			// #7: the SDK's getHeaders throws Headers' TypeError inside
 			// doStream, before any fetch (ALMA_NODE_CUSTOM_HEADERS=1 keeps

@@ -150,8 +150,9 @@ private fun MoodDot(color: Color, breathes: Boolean) {
     val ring = Theme.Surface.background
     var phase by remember { mutableFloatStateOf(0.25f) }
     if (breathes && !still) {
+        val shown = me.yetone.alma.design.rememberOnScreen()
         LaunchedEffect(Unit) {
-            ambientFrames(Ambient.Fade) { phase = (it % 1_600_000_000L) / 1.6e9f }
+            ambientFrames(shown, Ambient.Fade) { phase = (it % 1_600_000_000L) / 1.6e9f }
         }
     }
     Canvas(Modifier.fillMaxSize()) {

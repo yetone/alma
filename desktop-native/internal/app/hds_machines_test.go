@@ -33,7 +33,7 @@ func TestHdmIsLink(t *testing.T) {
 
 func TestHdsMachineErrText(t *testing.T) {
 	got := hdsMachineErrText("vps", &herdr.MachineError{Code: "unreachable", Message: "cannot reach ssh://vps: Connection refused."})
-	if want := "Can't reach vps: Connection refused. Check that “ssh vps” logs in without asking for a password."; got != want {
+	if want := "Can't reach vps: Connection refused. Check that “ssh vps” works in a terminal."; got != want {
 		t.Errorf("unreachable: %q", got)
 	}
 	if got := hdsMachineErrText("vps", &herdr.MachineError{Message: "HTTP 404"}); got != "SSH needs Herdr Core running on this computer." {
@@ -64,6 +64,7 @@ type sshBox struct {
 	calls    []string
 	agents   chan struct{} // the agents answer waits for this one
 	coreless bool          // vps has no Herdr Core until it is installed
+	password string        // vps wants it, then has this computer's key
 }
 
 func (b *sshBox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +88,16 @@ func (b *sshBox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case target == "nowhere":
 			fail(422, "unreachable", "cannot reach ssh://nowhere: Could not resolve hostname nowhere")
 			return
+		case b.password != "" && body["password"] == nil:
+			w.WriteHeader(422)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "needs_login", "message": "Permission denied",
+				"host": target + " (10.0.0.2)", "fingerprint": "SHA256:uNiVztksCsDhcc0u9e8BgrJXVGDgtnKfFtNdwLdJfLM"}})
+			return
+		case b.password != "" && body["password"] != b.password:
+			fail(422, "wrong_password", "Permission denied (password).")
+			return
 		case b.coreless && body["install"] != true:
+			b.password = "" // the key is there
 			fail(422, "hc_missing", "hc is not installed on "+target)
 			return
 		}
@@ -129,7 +139,10 @@ func (b *sshBox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // install it, then New workspace opens on that computer, with its agents and
 // folders. Computers renames and forgets it.
 func TestHdsMachinesFlow(t *testing.T) {
-	box := &sshBox{coreless: true, agents: make(chan struct{})}
+	was := hdsMachineAgentsWait
+	hdsMachineAgentsWait = 5 * time.Minute // a slow test machine draws for longer than that
+	defer func() { hdsMachineAgentsWait = was }()
+	box := &sshBox{coreless: true, password: "s3 cret", agents: make(chan struct{})}
 	srv := httptest.NewServer(box)
 	defer srv.Close()
 	a := New()
@@ -211,20 +224,51 @@ func TestHdsMachinesFlow(t *testing.T) {
 	waitFor("the error", func() bool { return strings.Contains(strings.Join(tt.Texts(), "\n"), "Can't reach nowhere") })
 	shot("unreachable")
 
-	// Herdr Core isn't there yet: a second press installs it.
+	// It wants a password, and is new here. A wrong one is asked for again.
 	a.hds.hdm.addLink = ""
 	settle()
 	click("vps")
 	click("Add")
+	waitFor("the question", func() bool { return has("Sign in and add") })
+	if !has("First connection to vps (10.0.0.2). Its key:") || !has("SHA256:uNiVztksCsDhcc0u9e8BgrJXVGDgtnKfFtNdwLdJfLM") {
+		t.Errorf("no word of its key: %v", tt.Texts())
+	}
+	shot("password")
+	settle()
+	tt.Key(0, ui.KeyEnter)
+	step()
+	if a.hds.hdm.addBusy {
+		t.Error("sent without a password")
+	}
+	settle()
+	tt.Type("nope")
+	step()
+	if strings.Contains(strings.Join(tt.Texts(), "\n"), "nope") {
+		t.Error("the password shows")
+	}
+	click("Sign in and add")
+	waitFor("the wrong one", func() bool { return has("vps didn't take that password.") })
+	shot("wrong-password")
+	settle()
+	tt.Type("s3 cret")
+	step()
+	click("Sign in and add")
+
+	// Herdr Core isn't there yet: a second press installs it.
 	waitFor("the offer", func() bool { return has("Install and add") })
 	if !has("Herdr Core isn't on vps yet. Alma can install it there.") {
 		t.Errorf("no word of what is missing: %v", tt.Texts())
 	}
 	shot("install")
+	if a.hds.hdm.addPass != "" {
+		t.Error("the password is kept")
+	}
 	click("Install and add")
 	waitFor("the computer", func() bool { return !a.hds.hdm.adding && a.hds.newWs })
 	box.mu.Lock()
-	if n := len(box.adds); n != 3 || box.adds[1]["install"] == true || box.adds[2]["install"] != true || box.adds[2]["target"] != "vps" {
+	if n := len(box.adds); n != 5 || box.adds[1]["password"] != nil || box.adds[2]["password"] != "nope" || box.adds[3]["password"] != "s3 cret" ||
+		box.adds[3]["hostKey"] != "SHA256:uNiVztksCsDhcc0u9e8BgrJXVGDgtnKfFtNdwLdJfLM" || box.adds[3]["install"] == true ||
+		box.adds[4]["install"] != true || box.adds[4]["target"] != "vps" || box.adds[4]["password"] != nil {
 		t.Errorf("asked to add %v", box.adds)
 	}
 	box.mu.Unlock()
@@ -298,7 +342,7 @@ func TestHdsMachinesFlow(t *testing.T) {
 	if a.hds.hdm.renaming != "ssh:vps" {
 		t.Fatalf("renaming %q", a.hds.hdm.renaming)
 	}
-	tt.Key(ui.Super, ui.KeyA)
+	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("web")
 	step()
 	tt.Key(0, ui.KeyEnter)

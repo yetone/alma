@@ -54,7 +54,9 @@ type botsState struct {
 	del botDeleteConfirm
 	// newRoom is the sidebar's "New room" popover (bots_newroom.go).
 	newRoom botsNewRoom
-	order   botsOrder // bots_order.go
+	// roomCreate is a room's "Create Bot…" dialog (bots_room_create.go).
+	roomCreate botRoomCreate
+	order      botsOrder // bots_order.go
 }
 
 func (a *App) botsEnsureMaps() {

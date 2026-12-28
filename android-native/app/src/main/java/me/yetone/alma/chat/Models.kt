@@ -45,9 +45,11 @@ data class ChatThread(
 
     /** No conversation of the person's, so in no list, search or count: the
      *  hidden thread a bot room's member thinks in (`metadata.botLane`,
-     *  "Room lane · …"), or a team channel. `AppModel.threads` never holds
-     *  one (postmortem/450). */
-    val isHidden: Boolean = raw["metadata"]?.get("botLane")?.isNull == false || raw["metadata"]?.get("teamChannel")?.truthy == true
+     *  "Room lane · …"), a team channel, or a side chat about an agent's
+     *  session (`metadata.sideChat`), which that session's page lists.
+     *  `AppModel.threads` never holds one (postmortem/450). */
+    val isHidden: Boolean = raw["metadata"]?.get("botLane")?.isNull == false || raw["metadata"]?.get("teamChannel")?.truthy == true ||
+        raw["metadata"]?.get("sideChat")?.obj != null
 
     /** The bot this is (or was) the 1:1 chat of (`metadata.botDm`). */
     val botDmId: String? = raw["metadata"]?.get("botDm")?.get("botId")?.string
@@ -78,6 +80,12 @@ data class ChatThread(
     val leadParentId: String? = raw["metadata"]?.get("leadParentId")?.string?.trim()?.takeIf { it.isNotEmpty() && it != id }
 
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
+
+    /** With `metadata[key]` set, as the computer will send it. */
+    fun withMetadata(key: String, value: JsonValue): ChatThread {
+        val top = raw.obj ?: emptyMap()
+        return copy(raw = JsonValue.Obj(top + ("metadata" to JsonValue.Obj((top["metadata"]?.obj ?: emptyMap()) + (key to value)))))
+    }
 
     companion object {
         /** The server only auto-names threads whose title is exactly this sentinel. */
@@ -376,9 +384,13 @@ data class ReplyTo(val messageId: String, val threadId: String, val role: Messag
          *  bubble the Mac has not stored yet (its id is about to change). */
         fun replyingTo(message: ChatMessage, text: String): ReplyTo? {
             if (message.isOptimistic || message.role == MessageRole.System) return null
+            return ReplyTo(message.id, message.threadId, message.role, excerpt(text))
+        }
+
+        /** [text] on one line, cut to what a reply keeps. */
+        fun excerpt(text: String): String {
             val oneLine = text.split(whitespaceRe).filter { it.isNotEmpty() }.joinToString(" ")
-            val excerpt = if (oneLine.length > EXCERPT_MAX) oneLine.take(EXCERPT_MAX - 1) + "…" else oneLine
-            return ReplyTo(message.id, message.threadId, message.role, excerpt)
+            return if (oneLine.length > EXCERPT_MAX) oneLine.take(EXCERPT_MAX - 1) + "…" else oneLine
         }
     }
 }

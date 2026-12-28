@@ -93,7 +93,7 @@ struct LegionHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task(id: "\(app.connectionGeneration)|\(app.legionTick)") { await load() }
-        .sheet(item: $deploying) { s in
+        .apartSheet(item: $deploying, size: .half) { s in
             LegionDeploySheet(squad: s) { lead, op in open(lead: lead, op: op) }
                 .presentationDetents([.medium, .large])
         }
@@ -227,6 +227,7 @@ struct LegionDeploySheet: View {
                     if let error { Text(error).foregroundStyle(.red) }
                 }
             }
+            .clearOnGlass()
             .navigationTitle(squad.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

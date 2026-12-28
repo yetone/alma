@@ -154,6 +154,7 @@ describe('the system prompt of an ACP turn', () => {
         expect(dynamicContext).toContain('THREAD ID - Your current thread ID is: thread-1');
         expect(fileMemoryContext).toContain('FILE-BASED MEMORY');
         for (const s of ['EMOTION SYSTEM', 'FATIGUE', 'SELFIE ALBUM']) expect(dynamicContext).not.toContain(s);
+        expect(assembleBasePrompt(facts({ acp: true })).once).toBeUndefined();
         expect(assembleBasePrompt(facts()).dynamicContext).toContain('EMOTION SYSTEM');
     });
 

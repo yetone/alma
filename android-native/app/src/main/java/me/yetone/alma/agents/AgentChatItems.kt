@@ -47,10 +47,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import me.yetone.alma.design.*
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.LiveThinking
+import me.yetone.alma.chat.LocalSideChatDoor
 import me.yetone.alma.chat.MacVoice
 import me.yetone.alma.chat.MessageContextMenu
 import me.yetone.alma.chat.MessageMenu
 import me.yetone.alma.chat.MessagePreview
+import me.yetone.alma.chat.MessageRole
 import me.yetone.alma.chat.SelectTextSheet
 import me.yetone.alma.chat.SpeechText
 import kotlinx.coroutines.launch
@@ -318,6 +321,7 @@ private fun AgentStepsGroup(
                             InlineStepThinkingView(
                                 text = it.text ?: "",
                                 label = StepsSummary.thoughtLabel(it, itemPrevTime, isLiveThought),
+                                live = isLiveThought,
                                 open = thinkOpen,
                                 onToggle = { thoughts = thoughts + (it.id to !thinkOpen) },
                             )
@@ -346,6 +350,7 @@ private fun AgentStepsGroup(
                             InlineStepThinkingView(
                                 text = it.text ?: "",
                                 label = StepsSummary.thoughtLabel(it, itemPrevTime, true),
+                                live = true,
                                 open = thinkOpen,
                                 onToggle = { thoughts = thoughts + (it.id to !thinkOpen) },
                             )
@@ -368,6 +373,7 @@ private fun AgentStepsGroup(
 private fun InlineStepThinkingView(
     text: String,
     label: String,
+    live: Boolean,
     open: Boolean,
     onToggle: () -> Unit,
 ) {
@@ -387,7 +393,7 @@ private fun InlineStepThinkingView(
             }
             AnimatedVisibility(open, enter = fadeIn(Motion.snappy()), exit = fadeOut(Motion.snappy())) {
                 SelectionContainer {
-                    T(trimmed, IosFont.footnote.italic, Theme.Text.secondary)
+                    LiveThinking(trimmed, live, IosFont.footnote.italic, Theme.Text.secondary)
                 }
             }
         }
@@ -613,6 +619,7 @@ private fun AssistantText(text: String, id: String = "") {
                 }
             }
         },
+        onAskSide = if (id.isEmpty()) null else LocalSideChatDoor.current?.asks(id, paneID ?: "", MessageRole.Assistant),
     ) { selecting = false }
 }
 
@@ -725,6 +732,7 @@ private fun UserBubble(item: HerdrChatItem) {
                             }
                         }
                     },
+                    onAskSide = if (item.id.startsWith("sending-")) null else LocalSideChatDoor.current?.asks(item.id, paneID ?: "", MessageRole.User),
                 ) { selecting = false }
             }
             if (boardContext != null) BoardContextFold(boardContext)
@@ -817,14 +825,11 @@ private fun ThinkingView(text: String) {
         if (open) {
             val bar = Theme.Surface.separator
             SelectionContainer {
-                T(
-                    text,
-                    IosFont.footnote.italic,
-                    Theme.Text.secondary,
+                Box(
                     Modifier.drawBehind { drawRect(bar, Offset.Zero, androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }
                         .padding(start = 10.dp)
                         .onShortTap { open = false },
-                )
+                ) { LiveThinking(text, live = false, IosFont.footnote.italic, Theme.Text.secondary) }
             }
         }
     }

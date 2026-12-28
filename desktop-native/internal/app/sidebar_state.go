@@ -504,7 +504,7 @@ func (a *App) sbFetchThreads() {
 	if c == nil {
 		return
 	}
-	ext := a.showExternal
+	ext, asked := a.showExternal, time.Now()
 	go func() {
 		ts, err := c.Threads(a.ctx, ext)
 		a.update(func() {
@@ -518,6 +518,7 @@ func (a *App) sbFetchThreads() {
 					live = append(live, t)
 				}
 			}
+			a.ux34Adopt(live, asked)
 			a.threads = live
 			a.threadsReady = true
 			a.ux25SettleLoaded() // ux25_autosettle.go

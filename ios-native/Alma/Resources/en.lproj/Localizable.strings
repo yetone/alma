@@ -99,3 +99,6 @@
 "Tasks, %lld of %lld done" = "Tasks, %lld of %lld done";
 "settings.toolCalls.expanded" = "Expanded";
 "settings.toolCalls.folded" = "Folded";
+
+/* herdr: the section of the chats marked Done */
+"herdr.done.section" = "Done";

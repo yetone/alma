@@ -28,6 +28,8 @@ import me.yetone.alma.chat.FieldSelection
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.LocalReduceMotion
 import me.yetone.alma.design.ambientFrame
+import me.yetone.alma.design.onScreen
+import me.yetone.alma.design.rememberOnScreen
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.PairingScoped
@@ -370,11 +372,13 @@ fun AlmaBusy(side: Dp = 24.dp, modifier: Modifier = Modifier) {
     val sheet = remember { AlmaBusySheet.get(res) }
     val still = me.yetone.alma.design.plainEffects
     var frame by remember { mutableIntStateOf(0) }
+    val shown = rememberOnScreen()
     LaunchedEffect(still) {
         if (still) { frame = 0; return@LaunchedEffect }
         // Eight a second, woken for each one (a frame callback every vsync
         // kept the app up at the display's rate for an 8 fps sprite).
         while (true) {
+            shown.onScreen()
             ambientFrame(Ambient.Move) { frame = ((System.currentTimeMillis() / 125) % 32).toInt() }
             kotlinx.coroutines.delay(125 - System.currentTimeMillis() % 125)
         }

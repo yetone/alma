@@ -1184,6 +1184,24 @@ type ListItem struct {
 	Counts          Counts   `json:"counts"`
 }
 
+// Workers puts each worker's pane in out with its coordinator's.
+func (s *Service) Workers(out map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range s.order {
+		st := s.swarms[id]
+		c := st.Members.Get(Coordinator)
+		if c == nil || c.PaneID == "" {
+			continue
+		}
+		for _, m := range st.Members.Values() {
+			if !m.Killed && m.PaneID != "" && m.PaneID != c.PaneID {
+				out[m.PaneID] = c.PaneID
+			}
+		}
+	}
+}
+
 // ListOf is list's answer.
 type ListOf struct {
 	Swarms []ListItem `json:"swarms"`

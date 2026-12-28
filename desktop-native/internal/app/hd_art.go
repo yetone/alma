@@ -39,7 +39,10 @@ var artHdStates = map[*App]*artState{} // under artStatesMu
 // no thread routed.
 // A side chat drawn in that dock has its own thread routed meanwhile (sideHd,
 // ux34DockTab).
-func (a *App) artHdMode() bool { return a.sideHd != "" || a.current == "" && a.hdsOn() }
+// A dock App (ux34_side_home.go) has no other page.
+func (a *App) artHdMode() bool {
+	return a.rc.dock || a.sideHd != "" || a.current == "" && a.hdsOn()
+}
 
 // artIsHd is whether a dock owner is a herdr pane.
 func artIsHd(owner string) bool { return strings.HasPrefix(owner, "hd:") }
@@ -49,6 +52,9 @@ func artHdOwnerOf(sel *hdcSel) string { return "hd:" + sel.HostID + ":" + sel.Pa
 // artOwner is what the dock on screen belongs to: the thread, or on the
 // herdr page the selected pane ("" with none, or a pane without a folder).
 func (a *App) artOwner() string {
+	if a.rc.dock {
+		return a.rc.parent.artOwner()
+	}
 	if a.sideHd != "" {
 		return a.sideHd
 	}
@@ -123,7 +129,7 @@ func (a *App) apClientFor(u string) *api.Client {
 		return c
 	}
 	artStatesMu.Lock()
-	s := artHdStates[a]
+	s := artHdStates[a.artHost()]
 	artStatesMu.Unlock()
 	if s != nil {
 		for _, c := range s.hdClients {
@@ -144,92 +150,15 @@ func artHdHost(owner string) string {
 	return rest
 }
 
-const artHdOpenPref = "herdr.artifactDock"
-
-// artHdNew is the herdr page's dock state: open as it was left.
+// artHdNew is the herdr page's dock state. The chat on screen brings its own
+// open or closed and its tab (artHdSwitch).
 func artHdNew() *artState {
 	s := &artState{hd: true, tab: artTabFiles, width: artDefaultWidth, explorerW: artExplorerDefault}
 	s.railPinned = artPrefBool("alma:artifact-rail-pinned", true)
-	s.open = artPrefBool(artHdOpenPref, false)
-	// The chat's Outputs panel of before is the dock's Outputs tab now:
-	// left open, the dock opens on it once.
-	if artPrefBool(hdcOutPref, false) {
-		artPrefSet(hdcOutPref, false)
-		artPrefSet(artHdOpenPref, true)
-		s.open, s.tab = true, artTabOutputs
-	}
-	s.contentVisible = s.open
+	// The one switch all the chats shared, and the panel before it.
+	artPrefDel("herdr.artifactDock")
+	artPrefDel("herdr.outputsPanel")
 	return s
-}
-
-// artHdSwitch is artThreadSwitch for the herdr page: the dock stays open
-// or closed as it was, and follows the selected pane.
-func (a *App) artHdSwitch() {
-	s := a.artS()
-	owner := a.artOwner()
-	if owner == s.lastCurrent {
-		return
-	}
-	s.lastCurrent = owner
-	if owner == "" {
-		return
-	}
-	if s.hdShown != owner {
-		delete(s.hdNew, s.hdShown) // seen and left: no longer new
-		s.hdShown = owner
-	}
-	if _, fresh := s.hdNew[owner]; fresh && s.open && s.tab == artTabTerminal {
-		a.artHdShut(s)
-	}
-	if !s.open {
-		return
-	}
-	a.artBind(owner)
-}
-
-// artHdGuardNewChat keeps the Terminal from coming up unasked beside a chat
-// its first message has just made. The new-chat page has no pane and so no
-// dock, but the dock is still open as another chat left it, and slides in
-// with the new chat: on the Terminal it was left on, or on the one its
-// folder was last on. here is whether the new-chat page is still on screen;
-// when it isn't, the chat there keeps its dock, and the new one is guarded
-// once it is opened.
-func (a *App) artHdGuardNewChat(owner string, here bool) {
-	s := a.artSFor(true)
-	if s.hdNew == nil {
-		s.hdNew = map[string]bool{}
-	}
-	s.hdNew[owner] = true
-	if here && s.open && s.tab == artTabTerminal {
-		a.artHdShut(s)
-	}
-}
-
-// artHdPicked notes that the person picked a tab in the chat on screen: the
-// Terminal makes a new chat one like any other, another tab stays.
-func (a *App) artHdPicked(s *artState, tab string) {
-	owner := a.artOwner()
-	if _, fresh := s.hdNew[owner]; !fresh {
-		return
-	}
-	if tab == artTabTerminal {
-		delete(s.hdNew, owner)
-	} else {
-		s.hdNew[owner] = false
-	}
-}
-
-// artHdShut closes the herdr page's dock for a new chat. Not the person's
-// close: focus mode is kept for the next dock, as on a thread switch.
-func (a *App) artHdShut(s *artState) {
-	if a.artS() != s { // an Alma chat is on screen, with a dock of its own
-		s.open, s.contentVisible, s.contentAt, s.contentFlip = false, false, time.Time{}, false
-		artPrefSet(artHdOpenPref, false)
-		return
-	}
-	s.switchClose = true
-	a.artSetOpen(false)
-	s.switchClose = false
 }
 
 // artHdClient is the client for a pane's computer, made once per host.
@@ -299,6 +228,12 @@ func (a *App) artHdBind(owner string) {
 				return
 			}
 			s.binding = false
+			if a.artS() != s {
+				// An Alma chat is on screen, with a dock of its own: this
+				// one is bound on coming back (artHealBinding).
+				s.bindTried = time.Time{}
+				return
+			}
 			if err != nil || ws == nil || ws.ID == "" {
 				var he *api.Error
 				if cwd != sel.Pane.Cwd && errors.As(err, &he) && (he.Status == 404 || he.Status == 400) {
@@ -319,12 +254,9 @@ func (a *App) artHdBind(owner string) {
 				return
 			}
 			same := s.wsID == ws.ID && s.client == cl
-			untouched, fresh := s.hdNew[owner]
-			if fresh {
-				s.hdNew[owner] = false
-			}
 			s.threadID, s.hdCwd = owner, cwd
 			a.bpSetHost(ws.ID, host)
+			a.artHdLanded(s, ws.ID) // hd_dock_keep.go
 			if same {
 				// Another chat in the same folder: the files are the same,
 				// the terminals are this chat's own.
@@ -345,17 +277,6 @@ func (a *App) artHdBind(owner string) {
 			s.hdTrees = nil
 			a.artHdLoadTrees(s, ws.ID) // hd_workdir.go
 			s.pollAt = time.Time{}
-			if _, plug := plpTabPanel(s.tab); plug && s.open {
-				// A plugin's panel on screen stays (plp_panel.go).
-			} else if s.tab == artTabSideChat && s.open {
-				// So do side chats: this session's now (ux34_side_agent.go).
-			} else if t := artSavedTab(ws.ID); t != "" && artHdTab(t) {
-				if !fresh || !s.open || t != artTabTerminal {
-					s.tab = t
-				} else if untouched {
-					a.artHdShut(s)
-				} // else the tab on screen stays: its folder moved
-			}
 			a.artWatch(ws.ID)
 			a.artWorkspaceBound()
 		})

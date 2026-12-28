@@ -38,8 +38,9 @@ private struct ChatThreadFields: Sendable, Equatable {
     var isBackgroundRun: Bool
     /// No conversation of the person's, so in no list, search or count: the
     /// hidden thread a bot room's member thinks in (`metadata.botLane`,
-    /// "Room lane · …"), or a team channel. `AppModel.threads` never holds
-    /// one (postmortem/450).
+    /// "Room lane · …"), a team channel, or a side chat about a coding
+    /// agent's session (`metadata.sideChat`, SideChat.swift). `AppModel.threads`
+    /// never holds one (postmortem/450).
     var isHidden: Bool
     /// The bot this is (or was) the 1:1 chat of (metadata.botDm).
     var botDmId: String?
@@ -82,6 +83,7 @@ private struct ChatThreadFields: Sendable, Equatable {
         raw = json.saying(flags: ChatThread.flags)
         isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
         isHidden = !(json["metadata"]?["botLane"]?.isNull ?? true) || json["metadata"]?["teamChannel"]?.truthy == true
+            || json["metadata"]?["sideChat"]?.object != nil
         botDmId = json["metadata"]?["botDm"]?["botId"]?.string
         let status = json["metadata"]?["gtdStatus"]?.string ?? ""
         gtdStatus = status.isEmpty ? "inbox" : status
@@ -182,6 +184,15 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var createdAt: Date { _read { yield box.fields.createdAt } _modify { yield &own.createdAt } }
     var updatedAt: Date { _read { yield box.fields.updatedAt } _modify { yield &own.updatedAt } }
     var raw: JSONValue { _read { yield box.fields.raw } _modify { yield &own.raw } }
+
+    /// One of its metadata set here, as the computer will send it back.
+    mutating func setMetadata(_ key: String, _ value: JSONValue) {
+        var o = raw.object ?? [:]
+        var meta = o["metadata"]?.object ?? [:]
+        meta[key] = value
+        o["metadata"] = .object(meta)
+        raw = .object(o)
+    }
 }
 
 /// The chat list as the server sent it, in its order, with the ETag it had:
@@ -443,9 +454,13 @@ struct ReplyTo: Sendable, Equatable {
     /// the Mac has not stored yet (its id is about to change).
     init?(replyingTo message: ChatMessage, text: String) {
         guard !message.isOptimistic, message.role != .system else { return nil }
+        self.init(messageId: message.id, threadId: message.threadId, role: message.role, excerpt: Self.excerpt(of: text))
+    }
+
+    /// `text` on one line, as much of it as is kept.
+    static func excerpt(of text: String) -> String {
         let oneLine = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        self.init(messageId: message.id, threadId: message.threadId, role: message.role,
-                  excerpt: oneLine.count > Self.excerptMax ? String(oneLine.prefix(Self.excerptMax - 1)) + "…" : oneLine)
+        return oneLine.count > excerptMax ? String(oneLine.prefix(excerptMax - 1)) + "…" : oneLine
     }
 
     var json: JSONValue {

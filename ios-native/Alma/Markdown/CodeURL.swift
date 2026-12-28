@@ -186,12 +186,13 @@ struct SelectableUnlessLinked: ViewModifier {
 /// the phone: where an agent's computer can open it, it opens there.
 struct LoopbackOpensOnComputer: ViewModifier {
     @Environment(\.openOnComputer) private var openOnComputer
+    @Environment(AppModel.self) private var app: AppModel?
 
     func body(content: Content) -> some View {
         if let openOnComputer {
-            content.environment(\.openURL, OpenURLAction { url in
-                if ThreadLink.id(url) != nil || ComposeLink.parse(url) != nil { return ThreadLink.open(url) } // the root's action, which this one hides
-                guard CodeURL.loopback(url) else { return ThreadLink.web(url) }
+            content.environment(\.openURL, OpenURLAction { [weak app] url in
+                if ThreadLink.id(url) != nil || ComposeLink.parse(url) != nil { return ThreadLink.open(url, in: app) } // the root's action, which this one hides
+                guard CodeURL.loopback(url) else { return ThreadLink.web(url, in: app) }
                 openOnComputer(url)
                 return .handled
             })
@@ -213,7 +214,8 @@ enum ThreadLink {
         return id
     }
 
-    static func open(_ url: URL) -> OpenURLAction.Result {
+    /// `app`: whose computer the message is on, when not the one on screen.
+    static func open(_ url: URL, in app: AppModel? = nil) -> OpenURLAction.Result {
         if let compose = ComposeLink.parse(url) {
             MainActor.assumeIsolated {
                 Haptics.impact(.light)
@@ -221,11 +223,11 @@ enum ThreadLink {
             }
             return .handled
         }
-        guard let id = id(url) else { return web(url) }
+        guard let id = id(url) else { return web(url, in: app) }
         // A light tap as the chat comes in, so the jump is felt (Discord: Been).
         MainActor.assumeIsolated {
             Haptics.impact(.light)
-            AppDelegate.app?.open(threadId: id, push: true)
+            (app ?? AppDelegate.app)?.open(threadId: id, push: true)
         }
         return .handled
     }
@@ -234,10 +236,10 @@ enum ThreadLink {
     /// reading it and coming back is one swipe; Safari is one tap further,
     /// in the page's own toolbar and in the message's long-press menu
     /// (Discord: EC).
-    static func web(_ url: URL) -> OpenURLAction.Result {
+    static func web(_ url: URL, in app: AppModel? = nil) -> OpenURLAction.Result {
         // A file on the computer opens in the file preview (Discord: TheSiren).
         if let path = FileLink.path(url) {
-            MainActor.assumeIsolated { FileLink.open(path) }
+            MainActor.assumeIsolated { FileLink.open(path, in: app) }
             return .handled
         }
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else { return .systemAction }

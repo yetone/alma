@@ -116,6 +116,11 @@ final class AgentsModel {
     /// Chats put off until later kept by the host (/api/herdr/later);
     /// nil when the host is an older Alma without synced Later.
     private(set) var later: [String: Date]?
+    /// The chats marked Done and when, kept by the host (/api/herdr/done),
+    /// which brings each back once something happens in it; nil when the
+    /// host is an older Alma without Done. Only a person marks a chat: an
+    /// agent that finished is `AgentStatus.done`, another thing.
+    private(set) var doneTabs: [String: Date]?
     /// The agents a new tab can start on the computer (its
     /// /api/herdr/agents); nil when it can't tell, or is an older Alma,
     /// and the menus list every kind.
@@ -183,6 +188,7 @@ final class AgentsModel {
     @ObservationIgnored private var pinsSeq = 0
     @ObservationIgnored private var groupsSeq = 0
     @ObservationIgnored private var laterSeq = 0
+    @ObservationIgnored private var doneSeq = 0
     @ObservationIgnored private var archiveSeq = 0
 
     func chatModel(for paneID: String) -> AgentChatModel {
@@ -276,8 +282,11 @@ final class AgentsModel {
     var needsYou: [HerdrPane] { needsYou(in: snapshot) }
 
     func needsYou(in snapshot: HerdrSnapshot) -> [HerdrPane] {
-        snapshot.needsYou.filter { pane in
+        let away = putAwayDone(in: snapshot)
+        return snapshot.needsYou.filter { pane in
             if pane.agent != nil, pane.agentStatus == .done { return false }
+            // The host takes a chat out of Done as soon as it asks.
+            if away.contains(pane.tabID) { return false }
             return pane.attentionKey.map { !handled.contains($0) } ?? true
         }
     }
@@ -285,9 +294,16 @@ final class AgentsModel {
     /// Finished chats not opened since, newest first: news, not requests,
     /// so they stay out of Needs You, but the queue walks them after it.
     var doneUnread: [HerdrPane] {
-        snapshot.panes
-            .filter { $0.agent != nil && $0.agentStatus == .done && !readDone.contains($0.id) }
+        let away = putAwayDone(in: snapshot)
+        return snapshot.panes
+            .filter { $0.agent != nil && $0.agentStatus == .done && !readDone.contains($0.id) && !away.contains($0.tabID) }
             .sorted { ($0.lastActive ?? .distantPast) > ($1.lastActive ?? .distantPast) }
+    }
+
+    /// The tabs of the chats marked Done, with those listed under them.
+    private func putAwayDone(in snapshot: HerdrSnapshot) -> Set<String> {
+        guard let doneTabs, !doneTabs.isEmpty else { return [] }
+        return AgentAttention.away(done: doneTabs, under: AgentSwarmTeam.under(snapshot, swarms))
     }
 
     /// What to go through next, one chat each: what waits on you, then
@@ -444,6 +460,7 @@ final class AgentsModel {
         await loadPins()
         await loadGroups()
         await loadLater()
+        await loadDone()
         await loadAgents()
         var delay: Double = 1
         // A socket that just closed redials once straight away before the
@@ -556,6 +573,8 @@ final class AgentsModel {
             takeGroups(j)
         case "later":
             takeLater(j)
+        case "done":
+            takeDone(j)
         case "migrate":
             let m = HerdrMigration(j)
             if m != migration { migration = m }
@@ -2129,15 +2148,21 @@ final class AgentsModel {
 
     @discardableResult
     private func takeLater(_ json: JSONValue?) -> Bool {
-        guard let raw = json?["tabs"]?.object else { return false }
+        guard let next = Self.tabDates(json) else { return false }
+        later = next
+        return true
+    }
+
+    /// The host's map of tabs to unix ms.
+    private static func tabDates(_ json: JSONValue?) -> [String: Date]? {
+        guard let raw = json?["tabs"]?.object else { return nil }
         var next: [String: Date] = [:]
         for (tabID, val) in raw {
             let tid = tabID.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !tid.isEmpty, let ms = val.double, ms.isFinite, ms > 0 else { continue }
             next[tid] = Date(timeIntervalSince1970: ms / 1000)
         }
-        later = next
-        return true
+        return next
     }
 
     /// Sets a tab's Later expiry on the computer, or cancels it when `until == nil`.
@@ -2156,7 +2181,15 @@ final class AgentsModel {
         }
         laterSeq += 1
         later = next
-        try await putLater(body, rollback: prev)
+        // Put off, it is Done no longer: the host does the same.
+        let marked = until == nil ? nil : doneTabs?[tabID]
+        if marked != nil { doneSeq += 1; doneTabs?[tabID] = nil }
+        do {
+            try await putLater(body, rollback: prev)
+        } catch {
+            if marked != nil { await loadDone() }
+            throw error
+        }
     }
 
     /// Replaces the entire Later map (used once when migrating legacy local entries).
@@ -2184,6 +2217,46 @@ final class AgentsModel {
         } catch {
             later = prev
             await loadLater()
+            throw error
+        }
+    }
+
+    private func loadDone() async {
+        doneSeq += 1
+        let seq = doneSeq
+        guard let r = try? await backend.get("/api/herdr/done"), r.isOK else { return }
+        guard seq == doneSeq else { return }
+        takeDone(r.json)
+    }
+
+    @discardableResult
+    private func takeDone(_ json: JSONValue?) -> Bool {
+        guard let next = Self.tabDates(json) else { return false }
+        doneTabs = next
+        return true
+    }
+
+    /// Marks a chat Done on the computer, or puts it back in the list. `at`
+    /// gives back a mark it had before (an undo). A chat marked Done is put
+    /// off no longer. The computer won't take one that works or asks.
+    func setDone(_ tabID: String, _ done: Bool, at: Date? = nil) async throws {
+        let prev = doneTabs, put = later?[tabID]
+        doneTabs = doneTabs ?? [:]
+        doneTabs?[tabID] = done ? at ?? .now : nil
+        doneSeq += 1
+        if done, put != nil { laterSeq += 1; later?[tabID] = nil }
+        let mark: JSONValue = done ? at.map { .number(($0.timeIntervalSince1970 * 1000).rounded()) } ?? true : false
+        do {
+            let r = try await backend.put("/api/herdr/done", json: ["tab": .string(tabID), "done": mark])
+            guard r.isOK, takeDone(r.json) else {
+                if r.json?["error"]?["code"]?.string == "busy" { throw AgentError(message: String(localized: "This chat isn't finished yet"), code: "busy") }
+                throw AgentError(message: String(localized: "The computer answered with HTTP \(r.status)."))
+            }
+        } catch {
+            doneTabs = prev
+            if done, let put { later?[tabID] = put }
+            await loadDone()
+            if done, put != nil { await loadLater() }
             throw error
         }
     }

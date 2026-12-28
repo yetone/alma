@@ -479,6 +479,7 @@ func hdcE2ESetup(t *testing.T, dark bool) *hdcE2E {
 		}
 		cgDocRoot(ui.Box(c).Fill().Background(pl.Background)).Children(func() {
 			if hdcE2EDock {
+				a.hdsFollowRoute() // as hdsPage does: the dock is the routed chat's
 				ui.Row(c.Key("hdc-e2e-row")).Fill().AlignItems(ui.Stretch).Padding(0, 0, 0, 266).Children(func() {
 					if a.bpFocusActive() { // the dock fills, as main() steps aside
 						a.hdcFillFrame()

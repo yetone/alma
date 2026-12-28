@@ -2670,7 +2670,7 @@
             },
             "settleThread": {
                 "label": "Đánh dấu xong và tiếp theo",
-                "description": "Đánh dấu cuộc trò chuyện đang mở là Xong và mở cuộc tiếp theo; nhấn lại trên cuộc đã Xong sẽ đưa về như cũ"
+                "description": "Đánh dấu cuộc trò chuyện đang mở (kể cả trò chuyện với agent) là Xong và mở cuộc tiếp theo; nhấn lại trên cuộc đã Xong sẽ đưa về như cũ"
             },
             "archiveConversation": {
                 "label": "Lưu trữ cuộc trò chuyện",
@@ -6843,12 +6843,24 @@
             "oldCore": "Herdr Core trên {{name}} quá cũ. Alma có thể cập nhật nó ở đó.",
             "installAdd": "Cài đặt và thêm",
             "updateAdd": "Cập nhật và thêm",
-            "unreachable": "Không thể kết nối tới {{name}}: {{error}}. Hãy kiểm tra rằng “ssh {{name}}” đăng nhập mà không hỏi mật khẩu.",
+            "unreachable": "Không thể kết nối tới {{name}}: {{error}}. Hãy kiểm tra rằng “ssh {{name}}” chạy được trong terminal.",
             "alreadyAdded": "Máy tính đó đã được thêm rồi.",
             "nameTaken": "Máy tính khác đã dùng tên đó.",
             "badName": "Dùng chữ cái a–z, chữ số, - _ và . trong tên.",
             "noCore": "SSH cần Herdr Core đang chạy trên máy tính này.",
-            "installFailed": "Không thể cài Herdr Core trên {{name}}: {{error}}"
+            "installFailed": "Không thể cài Herdr Core trên {{name}}: {{error}}",
+            "password": "Mật khẩu",
+            "passwordOnce": "Chỉ dùng một lần để đặt khoá SSH của máy tính này lên {{name}}. Alma không lưu lại.",
+            "newKey": "Lần đầu kết nối tới {{name}}. Khoá của máy đó:",
+            "signInAdd": "Đăng nhập và thêm",
+            "trustAdd": "Tin cậy và thêm",
+            "wrongPassword": "{{name}} không chấp nhận mật khẩu đó.",
+            "keysOnly": "{{name}} chỉ nhận khoá SSH. Hãy đặt khoá SSH của máy tính này lên đó rồi thêm lại.",
+            "needsCode": "{{name}} yêu cầu nhiều hơn mật khẩu. Hãy đặt khoá SSH của máy tính này lên đó rồi thêm lại.",
+            "keyChanged": "Khoá của {{name}} khác với khoá máy tính này đã biết. Nếu máy đó được cài lại, hãy xoá khoá cũ khỏi ~/.ssh/known_hosts rồi thêm lại.",
+            "keyLocked": "Khoá SSH của máy tính này có cụm mật khẩu. Hãy thêm nó vào ssh-agent rồi thử lại.",
+            "keyFailed": "Không thể đặt khoá SSH của máy tính này lên {{name}}: {{error}}",
+            "keyRefused": "Khoá SSH của máy tính này đã có trên {{name}}, nhưng vẫn không vào được. Hãy kiểm tra cài đặt SSH ở đó."
         },
         "manage": {
             "title": "Máy tính",
@@ -7643,6 +7655,13 @@
             "moved": "Đã chuyển vào Để sau · {{when}}",
             "changeFailed": "Không thể cập nhật mục Để sau: {{error}}"
         },
+        "done": {
+            "menu": "Đánh dấu xong",
+            "section": "Xong",
+            "back": "Đã quay lại danh sách",
+            "busy": "Cuộc trò chuyện này chưa xong",
+            "changeFailed": "Không thể cập nhật mục Xong: {{error}}"
+        },
         "widget": {
             "thisComputer": "máy tính này",
             "missing": "{{name}} không còn trên {{computer}}",
@@ -8333,6 +8352,9 @@
             "roleLead": "Trưởng",
             "roleReviewer": "Duyệt",
             "addMember": "+ Thành viên",
+            "modelOwn": "{{model}} · đặt cho bot này",
+            "modelRoom": "{{model}} · mô hình của phòng",
+            "modelDefault": "{{model}} · mô hình mặc định",
             "done": "Xong",
             "resume": "Tiếp tục",
             "pause": "Tạm dừng",

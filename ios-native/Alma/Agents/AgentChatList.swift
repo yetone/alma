@@ -154,6 +154,8 @@ struct AgentRowEnvironment {
     var jumper: CiteJumper
     var openSubagent: (HerdrToolCall) -> Void
     var sendPrompt: (String) -> Void
+    /// Ask in Side Chat; nil where there are none.
+    var sideChatDoor: SideChatDoor?
 
     /// Whether the rows would draw differently. The callbacks call the
     /// page's latest (TranscriptActions), so only their being there counts.
@@ -174,6 +176,7 @@ struct AgentRowEnvironment {
             || (retry == nil) != (other.retry == nil)
             || (branch == nil) != (other.branch == nil)
             || branching != other.branching
+            || sideChatDoor !== other.sideChatDoor
     }
 }
 
@@ -255,6 +258,7 @@ private struct AgentRowEnvironmentReader: ViewModifier {
             .environment(\.herdrArrivals, env.arrivals)
             .environment(\.openHerdrSubagent, env.openSubagent)
             .environment(\.herdrSendPrompt, env.sendPrompt)
+            .environment(\.sideChatDoor, env.sideChatDoor)
             .environment(\.herdrComputer, env.computer)
             .environment(\.openOnComputer, env.openOnComputer)
             .environment(\.openURL, env.openURL)

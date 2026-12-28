@@ -3,7 +3,8 @@ package herdr
 // The computers Herdr Core reaches over ssh (`hc machine add can@10.0.0.7`):
 // listed, added, renamed and forgotten from Alma, and a workspace opened in
 // a folder of one. Adding needs only that ssh logs in there without a
-// question (X: @databottle).
+// question (X: @databottle); where it doesn't yet, a password puts this
+// computer's key there first (machine_signin.go).
 
 import (
 	"bytes"
@@ -21,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/sshlogin"
 )
 
 const (
@@ -180,9 +182,11 @@ func badMachineName(w http.ResponseWriter, r *http.Request) {
 	rpcError(w, r, http.StatusBadRequest, "bad_name", "a computer's name is letters, digits, - _ and .")
 }
 
-// machinesAdd is POST /api/herdr/machines {target, name?, install?}: adds
-// the computer ssh reaches as target. hc_missing and incompatible say that
-// Herdr Core isn't there, or is too old; install copies this one there.
+// machinesAdd is POST /api/herdr/machines {target, name?, install?,
+// password?, hostKey?}: adds the computer ssh reaches as target. hc_missing
+// and incompatible say that Herdr Core isn't there, or is too old; install
+// copies this one there. What password and hostKey are for is in
+// machine_signin.go.
 func (s *Service) machinesAdd(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
@@ -200,17 +204,9 @@ func (s *Service) machinesAdd(w http.ResponseWriter, r *http.Request, body []byt
 		badMachineName(w, r)
 		return nil
 	}
-	var res any
-	var err error
-	if b.Val("install") == true {
-		res, err = s.installMachine(r.Context(), target, name)
-	} else {
-		p := obj("target", target)
-		if name != "" {
-			p.Set("name", name)
-		}
-		res, err = s.machineCall("machine.add", p, machineAddTimeout)
-	}
+	password, _ := b.Val("password").(string)
+	hostKey, _ := b.Val("hostKey").(string)
+	res, err := s.addMachine(r.Context(), target, name, b.Val("install") == true, password, hostKey)
 	if err != nil {
 		machineFailed(w, r, err)
 		return nil
@@ -279,7 +275,10 @@ func (s *Service) machineCall(method string, p *jsonx.Object, timeout time.Durat
 // Herdr Core's hint.
 func machineFailed(w http.ResponseWriter, r *http.Request, err error) {
 	var e *RPCError
-	if !errors.As(err, &e) {
+	var signIn *sshlogin.Error
+	if errors.As(err, &signIn) {
+		e = &RPCError{Code: signIn.Code, Message: signIn.Message}
+	} else if !errors.As(err, &e) {
 		e = unavailable(err.Error())
 	}
 	status := http.StatusUnprocessableEntity
@@ -289,6 +288,10 @@ func machineFailed(w http.ResponseWriter, r *http.Request, err error) {
 	o := obj("code", e.Code, "message", e.Message)
 	if e.Hint != "" {
 		o.Set("hint", e.Hint)
+	}
+	if signIn != nil && signIn.Key != nil {
+		o.Set("host", signIn.Key.Host)
+		o.Set("fingerprint", signIn.Key.Fingerprint)
 	}
 	httpx.JSON(w, r, status, obj("error", o))
 }

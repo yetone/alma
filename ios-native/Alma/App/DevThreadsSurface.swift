@@ -129,6 +129,11 @@ struct DevThreadsSurface: View {
                 }
                 app.useBackendForTesting(far)
             }
+            if FakeSideChatBackend.enabled {
+                let side = FakeSideChatBackend(behind: nil)
+                app.useBackendForTesting(side)
+                app.devListen(side)
+            }
             // ALMA_DEV_THREADS_FILES=1: a stand-in Mac serving the files a reply sent.
             if DevChatFilesFixture.enabled {
                 app.useBackendForTesting(FakeChatFilesBackend())

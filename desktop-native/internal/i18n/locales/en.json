@@ -2694,7 +2694,7 @@
             },
             "settleThread": {
                 "label": "Mark Done and Next",
-                "description": "Mark the open thread Done and open the next one; again on a Done thread puts it back"
+                "description": "Mark the open conversation Done, an agent chat too, and open the next one; again on a Done one puts it back"
             },
             "archiveConversation": {
                 "label": "Archive Conversation",
@@ -6894,12 +6894,24 @@
             "oldCore": "Herdr Core on {{name}} is too old. Alma can update it there.",
             "installAdd": "Install and add",
             "updateAdd": "Update and add",
-            "unreachable": "Can't reach {{name}}: {{error}}. Check that “ssh {{name}}” logs in without asking for a password.",
+            "unreachable": "Can't reach {{name}}: {{error}}. Check that “ssh {{name}}” works in a terminal.",
             "alreadyAdded": "That computer is already added.",
             "nameTaken": "Another computer already has that name.",
             "badName": "Use letters a–z, digits, - _ and . in the name.",
             "noCore": "SSH needs Herdr Core running on this computer.",
-            "installFailed": "Couldn't install Herdr Core on {{name}}: {{error}}"
+            "installFailed": "Couldn't install Herdr Core on {{name}}: {{error}}",
+            "password": "Password",
+            "passwordOnce": "Used once, to put this computer's SSH key on {{name}}. Alma doesn't keep it.",
+            "newKey": "First connection to {{name}}. Its key:",
+            "signInAdd": "Sign in and add",
+            "trustAdd": "Trust and add",
+            "wrongPassword": "{{name}} didn't take that password.",
+            "keysOnly": "{{name}} takes SSH keys only. Put this computer's SSH key there, then add it again.",
+            "needsCode": "{{name}} asks for more than a password. Put this computer's SSH key there, then add it again.",
+            "keyChanged": "The key of {{name}} isn't the one this computer knows. If it was set up anew, remove the old key from ~/.ssh/known_hosts, then add it again.",
+            "keyLocked": "This computer's SSH key has a passphrase. Add it to ssh-agent, then try again.",
+            "keyFailed": "Couldn't put this computer's SSH key on {{name}}: {{error}}",
+            "keyRefused": "This computer's SSH key is on {{name}} now, but it still isn't let in. Check the SSH settings there."
         },
         "manage": {
             "title": "Computers",
@@ -7729,6 +7741,13 @@
             "moved": "Moved to Later · {{when}}",
             "changeFailed": "Couldn't update Later: {{error}}"
         },
+        "done": {
+            "menu": "Done",
+            "section": "Done",
+            "back": "Back in the list",
+            "busy": "This chat isn't finished yet",
+            "changeFailed": "Couldn't update Done: {{error}}"
+        },
         "widget": {
             "thisComputer": "this computer",
             "missing": "{{name}} is no longer on {{computer}}",
@@ -8441,6 +8460,9 @@
             "roleLead": "Lead",
             "roleReviewer": "Rev",
             "addMember": "+ Member",
+            "modelOwn": "{{model}} · set on this bot",
+            "modelRoom": "{{model}} · the room's model",
+            "modelDefault": "{{model}} · default model",
             "done": "Done",
             "resume": "Resume",
             "pause": "Pause",

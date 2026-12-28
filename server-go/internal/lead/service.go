@@ -1069,6 +1069,25 @@ func (s *Service) AllAlmaPairs() [][2]string {
 	return out
 }
 
+// HerdrPairs puts the pane of each herdr thread still on a lead's list in out
+// with the lead's pane, both on this computer.
+func (s *Service) HerdrPairs(out map[string]string) {
+	s.lock()
+	defer s.mu.Unlock()
+	for _, k := range s.order {
+		l := s.leads[k]
+		lp := ParseRef(l.Ref)
+		if lp == nil || lp.Kind != "herdr" || lp.ComputerID != "" {
+			continue
+		}
+		for _, c := range l.Children {
+			if cp := ParseRef(c.Ref); !c.Archived && cp != nil && cp.Kind == "herdr" && cp.ComputerID == "" && cp.Pane != lp.Pane {
+				out[cp.Pane] = lp.Pane
+			}
+		}
+	}
+}
+
 // IsAlmaChild reports whether threadID is an Alma child belonging to any Lead
 // recorded in leads.json (excluding self-references).
 func (s *Service) IsAlmaChild(threadID string) bool {

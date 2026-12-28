@@ -91,6 +91,7 @@ struct ComputerFolderPage: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.grouped)
+        .clearOnGlass()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

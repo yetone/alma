@@ -14,7 +14,7 @@
 //	             + channel.system
 //	             + (project != "" ? "\n\n" + project : "")
 //	dynamicContext = prompt.dynamicContext + channel.dynamic + guide.clues
-//	once = [skills.picked, ...referenceContextBlocks(refs)]
+//	once = [...prompt.once, skills.picked, <time_clues>, ...referenceContextBlocks(refs)]
 //
 // Go composes the same from its own answers (ComposeHead). Node tags both
 // frames with one prepareId; Go keeps the turn_prompt answer until the
@@ -113,6 +113,14 @@ func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
 	dyn, ok2 := bo.Val("dynamicContext").(string)
 	if !ok1 || !ok2 {
 		return nil, "prompt"
+	}
+	// The mood's rules (turnprompt.Prompt.Once).
+	if l, _ := bo.Val("once").([]any); len(l) > 0 {
+		for _, b := range l {
+			if s, _ := b.(string); s != "" {
+				once = append(once, s)
+			}
+		}
 	}
 	g, ok := jsonx.AsObject(guide)
 	if !ok {

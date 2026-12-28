@@ -339,6 +339,11 @@ private final class AgentsFrozenState {
     var nest: [String: String] = [:]
     /// The same whatever space is chosen: the scrubber's, over them all.
     var wholeNest: [String: String] = [:]
+    /// Every nested chat's lead, whatever was put off.
+    var under: [String: String] = [:]
+    /// The tabs out of the list's own sections: put off until later, or
+    /// marked Done, those under a Done one with it.
+    var away: Set<String> = []
     /// `nest` the other way round: each lead's workers' tabs.
     var workers: [String: [String]] = [:]
     /// The scrubber's grid as last made: the same whichever space is chosen,
@@ -503,6 +508,7 @@ struct AgentsHomeView: View {
     /// them once.
     @AppStorage(MacScope.active("agents.later")) private var laterRaw = ""
     @AppStorage("agents.laterFolded") private var laterFolded = false
+    @AppStorage("agents.doneFolded") private var doneFolded = true
     @AppStorage("agents.snoozedFolded") private var snoozedFolded = false
     /// The chat whose Later times are being picked.
     @State private var snoozing: HerdrTab?
@@ -531,6 +537,7 @@ struct AgentsHomeView: View {
     @State private var simulatorsShown = false
     /// More → Games: the games, any time, not only while an agent works.
     @State private var gamesShown = false
+    @State private var quotaShown = false
     /// How many squads this computer has; nil before it says.
     @State private var legionSquads: Int?
     @AppStorage(AgentGame.storageKey) private var game: AgentGame = .bubbles
@@ -708,7 +715,7 @@ struct AgentsHomeView: View {
         let settings: [AnyHashable?] = [
             selected, chatSort, spaceSort, byWorkspace, workspaceStyle, computerFilter, game,
             needsYouFolded, workingFolded, settledFolded, yesterdayFolded, weekFolded, earlierFolded,
-            pinnedFolded, laterFolded, snoozedFolded,
+            pinnedFolded, laterFolded, doneFolded, snoozedFolded,
             pinnedRaw, pinnedWorkspacesRaw, laterRaw, foldedParentsRaw, treeFoldedRaw, migrateClosed,
         ]
         let shown: [AnyHashable?] = [
@@ -719,7 +726,7 @@ struct AgentsHomeView: View {
         ]
         let sheets: [AnyHashable?] = [
             renaming?.id, closing?.id, renamingSpace?.id, closingSpace?.id, foldersOf?.id, worktreeOf?.id,
-            merging?.id, movingAll?.id, snoozing?.id, handOff, handOffShown, creatingWorkspace, simulatorsShown, gamesShown,
+            merging?.id, movingAll?.id, snoozing?.id, handOff, handOffShown, creatingWorkspace, simulatorsShown, gamesShown, quotaShown,
             simulator, desktop.map(ObjectIdentifier.init),
         ]
         let handed: [AnyHashable?] = [
@@ -755,6 +762,7 @@ struct AgentsHomeView: View {
         }()
         let _ = frozen.index(snapshot, at: clock, needsYou: active ? agents?.needsYou ?? [] : nil)
         let _ = frozen.nest = workOutSwarmNest(snapshot)
+        let _ = frozen.away = AgentAttention.away(done: doneTabs, under: frozen.wholeNest).union(later.keys)
         let _ = frozen.workers = AgentAttention.workers(snapshot, under: frozen.nest)
         let _ = frozen.leads = AgentAlmaLead.over(snapshot, fleet?.almaLeads ?? [], nest: frozen.nest)
         let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
@@ -895,6 +903,7 @@ struct AgentsHomeView: View {
         .modifier(RaisedList(sidebar: sidebarSelection != nil, raised: raised))
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         .pageSheet(isPresented: $gamesShown, size: .tall) { BubbleWrapSheet() }
+        .pageSheet(isPresented: $quotaShown, size: .tall) { QuotaSheet(computer: fleet?.primary?.scope) }
         .computerCover(item: $desktop) { desktop in
             ComputerSheet(live: desktop, link: nil) { self.desktop = nil }
         }
@@ -946,7 +955,7 @@ struct AgentsHomeView: View {
             }
         }
         #endif
-        .sheet(isPresented: $creatingWorkspace) {
+        .apartSheet(isPresented: $creatingWorkspace, size: .half) {
             // On the computer on screen, or the one the list is filtered
             // to; with several listed, the sheet picks among them.
             if let agents, let first = workspaceTarget(agents, snapshot) {
@@ -957,7 +966,7 @@ struct AgentsHomeView: View {
                 }
             }
         }
-        .sheet(item: $foldersOf) { ws in
+        .apartSheet(item: $foldersOf, size: .half) { ws in
             let member = fleet?.member(for: ws.id)
             MoreFoldersSheet(title: ws.title, initial: ws.extraDirs,
                              api: member.flatMap { $0.scope == nil ? nil : AlmaAPI(backend: $0.model.backend) }) { dirs in
@@ -965,7 +974,7 @@ struct AgentsHomeView: View {
                 return try await fleet.setWorkspaceDirs(ws, dirs)
             }
         }
-        .sheet(item: $worktreeOf) { ws in
+        .apartSheet(item: $worktreeOf, size: .short) { ws in
             WorktreeSheet(title: ws.title, initial: ws.worktree) { on, base in
                 guard let fleet else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
                 return try await fleet.setWorktree(ws, on: on, base: base)
@@ -1035,13 +1044,13 @@ struct AgentsHomeView: View {
         }
         .overlay(alignment: .bottom) {
             if let toast {
-                UndoToast(text: toast.text) {
+                UndoToast(text: toast.text, undo: toast.undo.map { undo in {
                     Haptics.selection()
                     withAnimation(Motion.snappy) {
-                        toast.undo()
+                        undo()
                         self.toast = nil
                     }
-                }
+                } })
                 .id(toast.id)
                 .padding(.bottom, 8)
             }
@@ -1179,6 +1188,7 @@ struct AgentsHomeView: View {
                 attentionSections(snapshot, urgent: urgent)
             }
             laterSection(snapshot)
+            doneSection(snapshot)
             boardsEndSection
             archivedSection
         }
@@ -1197,22 +1207,23 @@ struct AgentsHomeView: View {
 
     /// The chats the query finds in the spaces shown, in the list's own
     /// order: Pinned, Needs You, then Working and Settled (or each space's
-    /// chats), then Later.
+    /// chats), then Later and Done.
     private func searchHits(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> [SearchHit] {
-        let later = later
+        let away = frozen.away
         let spaces = shown(snapshot)
         let ids = Set(spaces.map(\.id))
         let needs = AgentAttention.needsYou(snapshot, urgent: urgent, under: swarmNest(snapshot))
         var routes: [String: String] = [:]
         for row in needs { routes[row.tab.id] = AgentRoute.pane(row.pane.id) }
-        var order = pinnedTabs(snapshot).filter { later[$0.id] == nil } + needs.map(\.tab)
+        var order = pinnedTabs(snapshot).filter { !away.contains($0.id) } + needs.map(\.tab)
         if byWorkspace || treeOn {
-            order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
+            order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }.filter { !away.contains($0.id) }
         } else {
-            let split = AgentAttention.split(snapshot, workspaces: spaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys), under: swarmNest(snapshot), activeLeadPanes: app.workingHerdrLeadPaneIds)
+            let split = AgentAttention.split(snapshot, workspaces: spaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(away), under: swarmNest(snapshot), activeLeadPanes: app.workingHerdrLeadPaneIds)
             order += split.working + split.settled
         }
         order += later.sorted { $0.value < $1.value }.compactMap { snapshot.tab($0.key) }
+        order += AgentAttention.newestFirst(doneTabs).compactMap { snapshot.tab($0) }
         // Anything the sections above leave out is still found, last.
         order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
         let agents = fleet
@@ -1388,10 +1399,14 @@ struct AgentsHomeView: View {
                 do { try await agents.setLater(tab.id, until: date) } catch { Haptics.notify(.error) }
             }
             if let date {
+                // Later took it out of Done: Undo gives the mark back.
+                let marked = doneTabs[tab.id]
                 withAnimation(Motion.snappy) {
                     toast = UndoNote(text: String(localized: "Moved to Later · \(LaterChoice.when(date))")) {
                         Task {
-                            do { try await agents.setLater(tab.id, until: before) } catch { Haptics.notify(.error) }
+                            do {
+                                if let marked { try await agents.setDone(tab.id, true, at: marked) } else { try await agents.setLater(tab.id, until: before) }
+                            } catch { Haptics.notify(.error) }
                         }
                     }
                 }
@@ -1406,6 +1421,74 @@ struct AgentsHomeView: View {
                 }
             }
         }
+    }
+
+    // MARK: Done
+
+    /// The chats marked Done, and when. The computer takes one out as soon
+    /// as it works or asks again, or a message is sent to it.
+    private var doneTabs: [String: Date] { fleet?.doneTabs ?? [:] }
+
+    /// Whether the chat can be marked Done: its computer keeps the marks,
+    /// and nothing in it works or waits.
+    private func canDone(_ tab: HerdrTab, _ snapshot: HerdrSnapshot) -> Bool {
+        fleet?.keepsDone(tab.id) == true && AgentAttention.canSettle(tab.id, snapshot, under: frozen.under, activeLeadPanes: app.workingHerdrLeadPaneIds)
+    }
+
+    /// Marks a chat Done, or puts it back in the list.
+    private func setDone(_ tab: HerdrTab, _ done: Bool) {
+        guard let agents = fleet else { return }
+        Haptics.selection()
+        let now = Date()
+        // It was put off: Undo puts it back there.
+        let until = laterAll[tab.id].flatMap { $0 > now ? $0 : nil }
+        var said: UUID?
+        if done {
+            let note = UndoNote(text: String(localized: "Marked as Done")) {
+                Task {
+                    do {
+                        if let until, until > .now { try await agents.setLater(tab.id, until: until) } else { try await agents.setDone(tab.id, false) }
+                    } catch { Haptics.notify(.error) }
+                }
+            }
+            said = note.id
+            withAnimation(Motion.snappy) { toast = note }
+        }
+        Task {
+            do {
+                try await agents.setDone(tab.id, done)
+            } catch {
+                Haptics.notify(.error)
+                // The note said it was done: it says why it isn't instead.
+                guard toast == nil || toast?.id == said else { return }
+                withAnimation(Motion.snappy) { toast = UndoNote(text: error.localizedDescription, undo: nil) }
+            }
+        }
+    }
+
+    /// The chats the user is done with, last of all, the newest marked
+    /// first, folded until opened. Those listed under one come along.
+    @ViewBuilder
+    private func doneSection(_ snapshot: HerdrSnapshot) -> some View {
+        let done = editMode.isEditing ? [:] : doneTabs
+        let later = later
+        let snz = snoozedPanes(in: snapshot)
+        let spaces = Set(shown(snapshot).map(\.id))
+        let nest = swarmNest(snapshot)
+        let tabs = AgentAttention.newestFirst(done).compactMap { snapshot.tab($0) }
+            .filter { spaces.contains($0.workspaceID) && nest[$0.id] == nil && later[$0.id] == nil && snz[$0.id] == nil }
+        Section {
+            if !doneFolded {
+                ForEach(lines(tabs, id: \.id, snapshot: snapshot, nest: nest)) { line in
+                    lineRow(line, snapshot: snapshot, time: true, dimmed: true, foldKey: "done")
+                }
+            }
+        } header: {
+            if !tabs.isEmpty {
+                foldHeader("herdr.done.section", key: "done", count: tabs.count, folded: $doneFolded)
+            }
+        }
+        .listSectionSeparator(.hidden)
     }
 
     /// Takes what a chat waits for out of Needs You, until it waits again.
@@ -1719,7 +1802,9 @@ struct AgentsHomeView: View {
 
     private func workOutSwarmNest(_ snapshot: HerdrSnapshot) -> [String: String] {
         frozen.wholeNest = [:]
-        guard let under = fleet?.swarmUnder(in: snapshot), !under.isEmpty else { return [:] }
+        frozen.under = fleet?.swarmUnder(in: snapshot) ?? [:]
+        let under = frozen.under
+        guard !under.isEmpty else { return [:] }
         let later = later
         let whole = under.filter { child, parent in later[child] == nil && later[parent] == nil && snapshot.tab(parent) != nil }
         frozen.wholeNest = whole
@@ -1739,10 +1824,10 @@ struct AgentsHomeView: View {
     /// empty, as the header's does.
     @ViewBuilder
     private func pinnedSection(_ snapshot: HerdrSnapshot) -> some View {
-        let later = later
+        let away = frozen.away
         let snz = snoozedPanes(in: snapshot)
         let nest = swarmNest(snapshot)
-        let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot).filter { later[$0.id] == nil && snz[$0.id] == nil }
+        let tabs = editMode.isEditing ? [] : pinnedTabs(snapshot).filter { !away.contains($0.id) && snz[$0.id] == nil }
         Section {
             if !pinnedFolded {
                 ForEach(lines(tabs, id: \.agentsPinRowID, snapshot: snapshot, nest: nest)) { line in
@@ -1764,9 +1849,9 @@ struct AgentsHomeView: View {
     private var treeOn: Bool { workspaceStyle == .tree && workspaceID == nil }
 
     /// The chats' folders, in the workspaces' order and each one's chats in
-    /// theirs; what has a section of its own (Pinned, Later, Snoozed) isn't here.
+    /// theirs; what has a section of its own (Pinned, Later, Done, Snoozed) isn't here.
     private func tree(_ snapshot: HerdrSnapshot, nest: [String: String]) -> FolderTree {
-        let elsewhere = Set(pinnedIDs).union(later.keys).union(snoozedPanes(in: snapshot).keys)
+        let elsewhere = Set(pinnedIDs).union(frozen.away).union(snoozedPanes(in: snapshot).keys)
         let agents = fleet
         var rows: [FolderTree.Row] = [], spaces: [FolderTree.Space] = []
         for ws in agents?.byComputer(shown(snapshot)) ?? shown(snapshot) {
@@ -1865,7 +1950,7 @@ struct AgentsHomeView: View {
 
     @ViewBuilder
     private func workspaceSections(_ snapshot: HerdrSnapshot) -> some View {
-        let pins = editMode.isEditing ? [] : Set(pinnedIDs).union(later.keys)
+        let pins = editMode.isEditing ? [] : Set(pinnedIDs).union(frozen.away)
         // Reordering moves tabs: a swarm's workers are rows of their own then.
         let nest = editMode.isEditing ? [:] : swarmNest(snapshot)
         let agents = fleet
@@ -1937,7 +2022,7 @@ struct AgentsHomeView: View {
     private func attentionSections(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
         let nest = swarmNest(snapshot)
         let snz = snoozedPanes(in: snapshot)
-        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(later.keys).union(snz.keys), under: nest, activeLeadPanes: app.workingHerdrLeadPaneIds)
+        let split = AgentAttention.split(snapshot, workspaces: shown(snapshot), sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(frozen.away).union(snz.keys), under: nest, activeLeadPanes: app.workingHerdrLeadPaneIds)
         let open = sidebarSelection?.wrappedValue
         Section {
             if !workingFolded {
@@ -2069,7 +2154,7 @@ struct AgentsHomeView: View {
     /// to need it and the computer says when they moved.
     private func scrubGrid(_ snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> AgentScrubGrid? {
         let key = ScrubKey(snapshot: snapshot, sort: chatSort, urgent: urgent.map(\.tabID), pinTab: pin?.tab, pinWorking: pin?.working ?? false,
-                           pinned: Set(pinnedIDs).union(later.keys), under: frozen.wholeNest, leads: app.workingHerdrLeadPaneIds,
+                           pinned: Set(pinnedIDs).union(frozen.away), under: frozen.wholeNest, leads: app.workingHerdrLeadPaneIds,
                            space: workspaceID, columns: sidebarSelection != nil ? 4 : 6, now: clock)
         return frozen.scrub(key) {
             guard snapshot.knowsTimes else { return nil }
@@ -2284,11 +2369,17 @@ struct AgentsHomeView: View {
                         Task { try? await agents.cancelScheduledResume(snoozedPane) }
                     }
                     .tint(Theme.Swipe.neutral)
+                } else if doneTabs[tab.id] != nil {
+                    Button("Back to List", systemImage: "arrow.uturn.backward") { setDone(tab, false) }
+                        .tint(Theme.Swipe.neutral)
                 } else if later[tab.id] != nil {
                     Button("Back to List", systemImage: "arrow.uturn.backward") { setLater(tab, nil) }
                         .tint(Theme.Swipe.neutral)
                 } else {
-                    if let waiting {
+                    if canDone(tab, snapshot) {
+                        Button("Done", systemImage: "checkmark") { setDone(tab, true) }
+                            .tint(Theme.Swipe.done)
+                    } else if let waiting {
                         Button("Handled", systemImage: "checkmark") { handle(waiting) }
                             .tint(Theme.Swipe.done)
                     }
@@ -2320,8 +2411,15 @@ struct AgentsHomeView: View {
                 }
                 pinButton(tab)
                 if snoozedPanes(in: snapshot)[tab.id] == nil {
-                    if later[tab.id] != nil {
-                        Button("Back to List", systemImage: "arrow.uturn.backward") { setLater(tab, nil) }
+                    if doneTabs[tab.id] != nil {
+                        Button("Back to List", systemImage: "arrow.uturn.backward") { setDone(tab, false) }
+                    } else {
+                        if later[tab.id] != nil {
+                            Button("Back to List", systemImage: "arrow.uturn.backward") { setLater(tab, nil) }
+                        }
+                        if canDone(tab, snapshot) {
+                            Button("Done", systemImage: "checkmark") { setDone(tab, true) }
+                        }
                     }
                     Button("Later", systemImage: "clock") { snoozing = tab }
                 }
@@ -2350,7 +2448,7 @@ struct AgentsHomeView: View {
         let leadWorking = !app.workingHerdrLeadPaneIds.isEmpty && snapshot.panes(in: tab).contains {
             $0.agent != nil && !$0.sleeping && $0.agentStatus != .blocked && app.workingHerdrLeadPaneIds.contains($0.id)
         }
-        let rowContent = TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: agents?.isReadDone(tab, in: snapshot) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, landed: agents?.landed(for: tab, in: snapshot), ongoing: agents?.rowOngoing(for: tab, in: snapshot), time: at, snippet: snippet, query: snippet == nil ? nil : query,
+        let rowContent = TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: doneTabs[tab.id] != nil || agents?.isReadDone(tab, in: snapshot) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, landed: agents?.landed(for: tab, in: snapshot), ongoing: agents?.rowOngoing(for: tab, in: snapshot), time: at, snippet: snippet, query: snippet == nil ? nil : query,
                                 computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true, workingOverride: leadWorking, placed: placed)
         if kids.canFoldParent {
             HStack(spacing: 8) {
@@ -2883,6 +2981,10 @@ struct AgentsHomeView: View {
         if app.settings.shows(.simulator) {
             rows.append(AttachMenuItem(title: String(localized: "Simulators"), image: "iphone") { simulatorsShown = true })
         }
+        // What the agents' logins have left (X: @Karmiator, #236).
+        if app.settings.shows(.quota) {
+            rows.append(AttachMenuItem(title: String(localized: "Quota Left"), image: "gauge.with.dots.needle.33percent") { quotaShown = true })
+        }
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
         rows.append(AttachMenuItem(title: String(localized: "Games"), image: "gamecontroller", children: AgentGame.allCases.map { g in
@@ -3089,6 +3191,33 @@ enum AgentAttention {
     /// The tab whose row a tab's agents are listed under.
     static func home(_ tab: String, _ under: [String: String]) -> String { under[tab] ?? tab }
 
+    /// The tabs put away as Done: the chats marked, with those listed under
+    /// one, which go along. A chat under another goes where that one is,
+    /// whatever its own mark.
+    static func away(done: [String: Date], under: [String: String]) -> Set<String> {
+        guard !done.isEmpty else { return [] }
+        let leads = Set(done.keys.lazy.filter { under[$0] == nil })
+        return leads.union(under.lazy.filter { leads.contains($0.value) }.map(\.key))
+    }
+
+    /// The chats marked Done, the last one marked first.
+    static func newestFirst(_ done: [String: Date]) -> [String] {
+        done.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
+    }
+
+    /// Whether a chat can be marked Done: it has a row of its own, and no
+    /// agent in it or listed under it works or asks. One out of quota has
+    /// stopped.
+    static func canSettle(_ tab: String, _ snapshot: HerdrSnapshot, under: [String: String], activeLeadPanes: Set<String> = []) -> Bool {
+        guard under[tab] == nil else { return false }
+        let tabs = [tab] + under.lazy.filter { $0.value == tab }.map(\.key)
+        return !tabs.contains { id in
+            snapshot.panes(inTab: id).contains {
+                atWork($0, activeLeadPanes) || ($0.agent != nil && $0.agentStatus == .blocked && $0.usageLimit == nil)
+            }
+        }
+    }
+
     static func split(_ snapshot: HerdrSnapshot, workspaces: [HerdrWorkspace], sort: AgentSort, urgent: [HerdrPane], pin: (tab: String, working: Bool)?, pinned: Set<String> = [], under: [String: String] = [:], activeLeadPanes: Set<String> = []) -> (working: [HerdrTab], settled: [HerdrTab]) {
         let carded = Set(urgent.map { home($0.tabID, under) }).union(pinned)
         let busyHomes = workingHomes(snapshot, under: under, activeLeadPanes: activeLeadPanes)
@@ -3280,6 +3409,7 @@ private struct RenameTabSheet: View {
                     }
                 }
             }
+            .clearOnGlass()
             .navigationTitle(heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3323,7 +3453,7 @@ private struct TabDialogs: ViewModifier {
             // A sheet, not an alert: iOS 26 lays an alert's text field out
             // wider than the alert, and an alert has no room for the titles
             // the tab's agents gave their sessions.
-            .sheet(item: $renaming) { tab in
+            .apartSheet(item: $renaming, size: .short) { tab in
                 RenameTabSheet(tab: tab, titles: agents?.snapshot.sessionTitles(of: tab) ?? []) { label in
                     Task { try? await agents?.rename(tab, to: label) }
                 }
@@ -3339,7 +3469,7 @@ private struct TabDialogs: ViewModifier {
             } message: {
                 Text("Everything running in this tab on your computer stops.")
             }
-            .sheet(item: $renamingSpace) { ws in
+            .apartSheet(item: $renamingSpace, size: .short) { ws in
                 RenameTabSheet(workspace: ws) { label in
                     Task {
                         do { try await agents?.rename(ws, to: label) } catch { Haptics.notify(.error) }
@@ -4319,6 +4449,7 @@ private struct NewWorkspaceSheet: View {
                     Section { Text(error).foregroundStyle(Theme.Text.destructive) }
                 }
             }
+            .clearOnGlass()
             .navigationTitle("New Workspace")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -4366,6 +4497,7 @@ private struct NewWorkspaceSheet: View {
             if !empty { detent = .large }
         }
         .presentationDetents([.medium, .large], selection: $detent)
+        .raisesSheet(!browse.isEmpty)
         // A folder or an agent picked on one computer means nothing on another.
         .task(id: computerID) {
             await agents.loadAgents()
@@ -4743,7 +4875,8 @@ enum RowNote: Hashable {
 struct UndoNote {
     let id = UUID()
     let text: String
-    let undo: () -> Void
+    /// nil when there is nothing to take back: it says why it didn't happen.
+    let undo: (() -> Void)?
     /// What makes it final once Undo is no longer on offer.
     var commit: (() -> Void)? = nil
 }
@@ -4779,7 +4912,7 @@ struct LaterChoice {
 /// bottom of the list for a few seconds.
 struct UndoToast: View {
     let text: String
-    let undo: () -> Void
+    let undo: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -4787,13 +4920,15 @@ struct UndoToast: View {
                 .font(.subheadline)
                 .foregroundStyle(Theme.Text.primary)
                 .lineLimit(1)
-            Button("Undo", action: undo)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-                .buttonStyle(.pressable)
+            if let undo {
+                Button("Undo", action: undo)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .buttonStyle(.pressable)
+            }
         }
         .padding(.leading, 18)
-        .padding(.trailing, 16)
+        .padding(.trailing, undo == nil ? 18 : 16)
         .frame(height: 44)
         .floatingChrome(Capsule())
         .transition(.floatUp)

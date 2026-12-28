@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,7 +95,8 @@ type provState struct {
 	list       []api.ProvConfig
 	active     string
 	activeInit bool
-	search     string // provider search
+	search     string   // provider search
+	found      []string // ids found on this computer (frQsProbe)
 	lastActive string
 
 	modelSearch string
@@ -385,10 +387,11 @@ type provSideItem struct {
 	ptype string
 	def   *provDef
 	inst  *api.ProvConfig
+	here  bool // found on this computer and not set up yet
 }
 
 // sidebar is sidebarProviders: filtered by name, enabled first, then
-// built-in, plugin, custom, custom ACP; built-ins in their order, the
+// those found on this computer, then built-in, plugin, custom, custom ACP; built-ins in their order, the
 // rest by name.
 func (st *provState) sidebar() []provSideItem {
 	q := strings.ToLower(strings.TrimSpace(st.search))
@@ -397,22 +400,24 @@ func (st *provState) sidebar() []provSideItem {
 	for i := range provPredefined {
 		d := &provPredefined[i]
 		if match(d.name) {
-			items = append(items, provSideItem{"predefined", d.id, d.name, d.typ, d, st.forPredef(d)})
+			inst := st.forPredef(d)
+			items = append(items, provSideItem{kind: "predefined", id: d.id, label: d.name, ptype: d.typ, def: d, inst: inst,
+				here: inst == nil && slices.Contains(st.found, d.id)})
 		}
 	}
 	for _, p := range st.customList() {
 		if match(p.Name) {
-			items = append(items, provSideItem{"custom", p.ID, p.Name, "custom", nil, p})
+			items = append(items, provSideItem{kind: "custom", id: p.ID, label: p.Name, ptype: "custom", inst: p})
 		}
 	}
 	for _, p := range st.customACPList() {
 		if match(p.Name) {
-			items = append(items, provSideItem{"customACP", p.ID, p.Name, "acp", nil, p})
+			items = append(items, provSideItem{kind: "customACP", id: p.ID, label: p.Name, ptype: "acp", inst: p})
 		}
 	}
 	for _, p := range st.pluginList() {
 		if match(p.Name) {
-			items = append(items, provSideItem{"plugin", p.ID, p.Name, "plugin", nil, p})
+			items = append(items, provSideItem{kind: "plugin", id: p.ID, label: p.Name, ptype: "plugin", inst: p})
 		}
 	}
 	typeOrder := map[string]int{"predefined": 0, "plugin": 1, "custom": 2, "customACP": 3}
@@ -421,6 +426,9 @@ func (st *provState) sidebar() []provSideItem {
 		ae, be := a.inst != nil && a.inst.Enabled, b.inst != nil && b.inst.Enabled
 		if ae != be {
 			return ae
+		}
+		if a.here != b.here {
+			return a.here
 		}
 		if a.kind != b.kind {
 			return typeOrder[a.kind] < typeOrder[b.kind]
@@ -564,6 +572,11 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	if !st.asked {
 		st.asked = true
 		a.provLoad(st)
+		a.frQsLook()
+	}
+	st.found = nil
+	if st.loaded {
+		st.found = a.cv.qs.found
 	}
 	items := st.sidebar()
 	// activeTab: the first enabled entry once the list is known, else
@@ -682,6 +695,10 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 				provListBadge(c, p, "ACP")
 			}
 		})
+		if it.here {
+			a.provUseHere(c, p, st, it.def)
+			return
+		}
 		dot := ui.Hex("#d1d5dc") // bg-gray-300
 		if p.Dark {
 			dot = ui.Hex("#4a5565") // dark:bg-gray-600
@@ -692,6 +709,30 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 		ui.Box(c).Size(8.125, 8.125).Radius(4.0625).Shrink(0).Background(dot)
 	})
 	return b.Clicked()
+}
+
+// provUseHere is the first run's one-click "Use" on the row of a provider
+// this computer already has (Claude Code, Codex, Magpie, Ollama). That card
+// is gone once any provider is set up, so one passed over there had to be
+// found in the list, added, and its models fetched by hand
+// (X: @Tom75921632).
+func (a *App) provUseHere(c *ui.Context, p *theme.Palette, st *provState, d *provDef) {
+	qs := &a.cv.qs
+	if qs.busy == d.id {
+		ui.Spinner(c).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		return
+	}
+	use := mgBtn(c.Key("use"), p, btnOpt{V: btnOutline, Sm: true, Label: i18n.T("main.quickSetup.use", "Use"), Disabled: qs.busy != ""})
+	use.Height(22).Padding(0, sgStep8).Shrink(0)
+	if use.Clicked() && qs.busy == "" {
+		st.active = d.id
+		a.frQsConnectThen(d, "", func(failed string) {
+			if failed != "" {
+				a.showError(failed)
+			}
+			a.provLoad(st)
+		})
+	}
 }
 
 // provListBadge is Badge variant="secondary" text-[10px] uppercase

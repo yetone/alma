@@ -355,7 +355,7 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 		m := a.hdsTabCtxMenu(sel, cv, nil, bb.X+x, bb.Y+y, nowMs)
 		pn := *targetPane
 		m.snoozedPane = &pn
-		m.laterTabID, m.laterUntil = "", 0
+		m.laterTabID, m.laterUntil, m.doneTabID, m.isDone = "", 0, "", false
 		if m.handoff == "" && sel.Host != nil && pn.ID != "" && (pn.Agent != "" || pn.SessionAgent != "") && a.client != nil {
 			m.handoff, m.handoffHost, m.handoffRemote = pn.ID, sel.Host.ID, sel.Host.Remote
 		}

@@ -196,6 +196,28 @@ final class ApartSheetTests: XCTestCase {
         XCTAssertEqual(spots(), 1)
     }
 
+    /// One page in a sheet of this size, up and at rest. `lower()` before the
+    /// test ends: one still up would be the first the next test finds, and
+    /// `tearDown` can't wait for it, as nothing on the main queue runs in there.
+    private func raise(_ size: SheetSize, background: Color? = nil, @ViewBuilder _ page: @escaping () -> some View) {
+        window.rootViewController = UIHostingController(rootView: Raised(asked: asked, size: size, fill: background, page: page).environment(AppModel()))
+        asked.open = true
+        wait("on the screen") { up }
+    }
+
+    private func lower() {
+        asked.open = false
+        wait("gone") { above.isEmpty }
+    }
+
+    private struct Raised<Page: View>: View {
+        @Bindable var asked: Asked
+        let size: SheetSize
+        let fill: Color?
+        let page: () -> Page
+        var body: some View { Color.clear.apartSheet(isPresented: $asked.open, size: size, background: fill, content: page) }
+    }
+
     private func showChats() {
         window.rootViewController = UIHostingController(rootView: Chats(asked: asked).environment(AppModel()))
         pause(0.3)
@@ -300,28 +322,79 @@ final class ApartSheetTests: XCTestCase {
         wait("gone") { above.isEmpty }
     }
 
+    /// Halfway and no further, plain rather than glass when it has a colour.
+    func testAShortSheetHasOneStopAndItsOwnColour() throws {
+        raise(.short, background: .red) { Text("Page") }
+        defer { lower() }
+        let page = try XCTUnwrap(above.first?.rootViewController?.presentedViewController)
+        let sheet = try XCTUnwrap(page.sheetPresentationController)
+        XCTAssertEqual(sheet.detents.map(\.identifier), [.medium])
+        XCTAssertFalse(sheet.prefersGrabberVisible)
+        XCTAssertEqual(page.view.backgroundColor, UIColor(Color.red))
+        if #available(iOS 26.1, *) { XCTAssertTrue(sheet.detents[0].backgroundEffect is UIColorEffect) }
+    }
+
+    /// Going a level in gives the page the whole height, and coming back keeps it.
+    func testAPageCanPullItsSheetUp() throws {
+        let typed = Typed()
+        raise(.half) { Browsing(typed: typed) }
+        defer { lower() }
+        let sheet = try XCTUnwrap(above.first?.rootViewController?.presentedViewController?.sheetPresentationController)
+        XCTAssertNotEqual(sheet.selectedDetentIdentifier, .large)
+        typed.some = true
+        wait("all the way up") { sheet.selectedDetentIdentifier == .large }
+        typed.some = false
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(sheet.selectedDetentIdentifier, .large)
+    }
+
+    /// A page with something typed in it isn't lost to a stray pull.
+    func testAPageCanKeepItsSheetFromBeingPulledDown() throws {
+        let typed = Typed()
+        raise(.half) { Typing(typed: typed) }
+        defer { lower() }
+        let page = try XCTUnwrap(above.first?.rootViewController?.presentedViewController)
+        XCTAssertFalse(page.isModalInPresentation, "nothing typed yet")
+        typed.some = true
+        wait("held") { page.isModalInPresentation }
+        typed.some = false
+        wait("let go") { !page.isModalInPresentation }
+    }
+    @Observable final class Typed { var some = false }
+    private struct Browsing: View {
+        let typed: Typed
+        var body: some View { Text("Folders").raisesSheet(typed.some) }
+    }
+
+    private struct Typing: View {
+        let typed: Typed
+        var body: some View {
+            NavigationStack { Text("Typing").interactiveDismissDisabled(typed.some) }
+        }
+    }
+
     /// A `NavigationStack` lays the page colour of the system behind what it
     /// shows, unless it stands in a sheet of SwiftUI's.
     func testNothingIsPaintedUnderAHalfSheetsPage() throws {
-        let window = try UIWindow(windowScene: XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        defer { window.isHidden = true }
-        window.rootViewController = UIHostingController(rootView: Color.clear
-            .apartSheet(isPresented: .constant(true), size: .half) {
-                ScheduledSendSheet(current: nil, schedule: { _, _ in true }, cancel: {})
-            }
-            .environment(AppModel()))
-        window.makeKeyAndVisible()
-        wait("on the screen") { above.first?.rootViewController?.presentedViewController?.isBeingPresented == false }
-        let page = try XCTUnwrap(above.first?.rootViewController?.presentedViewController?.view)
+        try XCTAssertEqual(painted { ScheduledSendSheet(current: nil, schedule: { _, _ in true }, cancel: {}) }, [])
+        try XCTAssertEqual(painted { WorktreeSheet(title: "alma", initial: .init()) { _, _ in .init() } }, [])
+        try XCTAssertEqual(painted { MoreFoldersSheet(title: "alma", initial: ["/Users/me/notes"]) { $0 } }, [])
+        try XCTAssertEqual(painted { BoardSettingsSheet(board: nil) { _ in } }, [])
+    }
+
+    private func painted(@ViewBuilder _ page: @escaping () -> some View) throws -> [String] {
+        raise(.half, page)
+        defer { lower() }
+        let sheet = try XCTUnwrap(above.first?.rootViewController?.presentedViewController?.view)
         var painted: [String] = [], seen = 0
         func look(_ view: UIView) {
             seen += 1
             if view.bounds.width > 300, view.bounds.height > 300, view.backgroundColor == .systemBackground { painted.append("\(type(of: view))") }
             view.subviews.forEach(look)
         }
-        look(page)
+        look(sheet)
         XCTAssertGreaterThan(seen, 20)
-        XCTAssertEqual(painted, [])
+        return painted
     }
 
     func testAChatThatGoesTakesItsSheetAndIsLetGo() {

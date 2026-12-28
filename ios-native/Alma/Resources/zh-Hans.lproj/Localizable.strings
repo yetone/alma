@@ -550,7 +550,7 @@
 "Session" = "会话";
 "Session Title" = "会话标题";
 "Settings" = "设置";
-"Settled" = "已完成";
+"Settled" = "已处理";
 "Shake" = "摇动";
 "Share" = "分享";
 "Share file" = "分享文件";
@@ -1067,6 +1067,9 @@
 "Back to List" = "移回列表";
 "Moved to Later · %@" = "已移到稍后 · %@";
 "Marked as handled" = "已标记为已处理";
+"herdr.done.section" = "已完成";
+"Marked as Done" = "已标记为完成";
+"This chat isn't finished yet" = "这个对话还没结束";
 "In 1 Hour" = "1 小时后";
 "This Evening · %@" = "今晚 · %@";
 "Tomorrow Morning · %@" = "明早 · %@";
@@ -2494,3 +2497,55 @@
 "Draft" = "草稿";
 "New Bot or Room" = "新建机器人或房间";
 "Uses more quota. In a running chat, Codex saves this choice." = "会消耗更多额度。在已有会话中切换时，Codex 会记住这个选择。";
+
+/* Side chats: a quick question beside a chat or a coding agent's session. */
+"Side Chat" = "旁聊";
+"Side Chats" = "旁聊";
+"Side chat: %@" = "旁聊：%@";
+"New Side Chat" = "新建旁聊";
+"Earlier Side Chats" = "之前的旁聊";
+"Delete Side Chat" = "删除旁聊";
+"Delete this side chat?" = "删除这个旁聊？";
+"Bring Back" = "带回";
+"Can run commands" = "允许执行命令";
+"Ask in Side Chat" = "在旁聊中提问";
+"Ask a side question…" = "在旁聊中提问…";
+"Ask a side question with this chat's context, apart from it" = "带着当前对话的上下文另问一句，不打扰主对话";
+"Ask follow-up questions here without interrupting the main chat" = "这里继续提问，不会打断主聊天";
+"Ask about this session without interrupting %@" = "就这个会话提问，不会打断 %@";
+"Ask about this session without interrupting the agent" = "就这个会话另问一句，不会打断 Agent";
+"Side chats cannot start side chats." = "旁聊里不能再开旁聊。";
+"Side chats start after the first message." = "发出第一条消息后才能开旁聊。";
+"The rest of this side chat couldn't be loaded." = "这个旁聊的其余内容没能载入。";
+"Update Alma on your computer to use side chats here." = "更新电脑上的 Alma 后才能在这里用旁聊。";
+
+/* Quota left and usage. */
+"Quota Left" = "剩余额度";
+"Usage" = "使用量";
+"7 Days" = "7 天";
+"Month" = "本月";
+"Year" = "今年";
+"Period" = "时间范围";
+"Estimated Cost" = "估算费用";
+"Cost" = "费用";
+"Tokens" = "Token";
+"Cache Read" = "缓存读取";
+"Cache Write" = "缓存写入";
+"Messages" = "消息数";
+"By Provider" = "按提供商统计";
+"By Model" = "按模型统计";
+"Included" = "套餐内";
+"No Price" = "未定价";
+"No usage yet" = "暂无使用数据";
+"Show All %lld" = "显示全部 %lld 个";
+"Costs are estimated from list prices. Coding agents' own sessions aren't included." = "费用按标价估算。编程智能体自己的会话不计入。";
+"No subscriptions signed in on your computer" = "电脑上没有已登录的订阅";
+"5-hour" = "5 小时";
+"7-day" = "7 天";
+"Weekly" = "每周";
+"Monthly" = "每月";
+"Unlimited" = "不限";
+"resets %@" = "%@ 重置";
+"as of %@" = "截至 %@";
+"Running low" = "所剩不多";
+"Used up" = "已用完";

@@ -234,11 +234,10 @@ object Swarm {
         fun walk(m: SwarmMember, d: Int) {
             if (!placed.add(m.name)) return
             out += m to d
-            kids[m.name]?.forEach { walk(it, d + 1) }
+            // The coordinator's own are the workers, in line with it.
+            kids[m.name]?.forEach { walk(it, if (m.isCoordinator) 0 else d + 1) }
         }
-        for (m in roots.sortedBy { if (it.isCoordinator) 0 else 1 }) {
-            walk(m, if (!m.isCoordinator && m.parent == COORD) 1 else 0)
-        }
+        for (m in roots.sortedBy { if (it.isCoordinator) 0 else 1 }) walk(m, 0)
         // A helper whose parent was killed, or a loop: still listed.
         for (m in s.members) if (!m.killed && m.name !in placed) { placed += m.name; out += m to 0 }
         killed.forEach { out += it to 0 }
@@ -266,6 +265,41 @@ object Swarm {
         val rest = s.members.filter { !it.isCoordinator && !it.killed && it.name !in placed }
         if (rest.isNotEmpty()) out += Section("rest", if (out.isEmpty()) SwarmL.tasks else SwarmL.other, "", rest)
         return out
+    }
+
+    /** Where a worker stands, in the order the progress bar lists them. */
+    val standings = listOf("done", "working", "blocked", "waiting", "stopped")
+
+    fun standing(m: SwarmMember): String = when {
+        m.done -> "done"
+        m.state == "starting" -> "working"
+        m.state in standings -> m.state
+        else -> "waiting"
+    }
+
+    /** Whether a post goes under the one before it, without its author again:
+     *  the same one's, of the same kind (talk, or a round of briefs), within
+     *  two minutes. */
+    fun grouped(prev: SwarmPost, post: SwarmPost): Boolean =
+        prev.agent == post.agent && prev.channelName == post.channelName && prev.kind == post.kind &&
+            (post.kind.isNullOrEmpty() || post.kind == "brief") && prev.time != null && post.time != null &&
+            java.time.Duration.between(prev.time, post.time).seconds < 120
+
+    /** How many lines a long post shows until it is opened. */
+    const val CLAMP = 6
+
+    /** Whether a post is long: a few lines past the clamp, so More always has
+     *  more than a line or two to show. A wide character takes two columns. */
+    fun isLong(text: String, width: Float, font: Float): Boolean {
+        val per = maxOf(16, ((if (width > 0) width else 300f) / (font * 0.5f)).toInt())
+        var lines = 0
+        for (line in text.lineSequence()) {
+            var cols = 0
+            for (c in line) cols += if (c.code >= 0x1100) 2 else 1
+            lines += maxOf(1, (cols + per - 1) / per)
+            if (lines > CLAMP + 3) return true
+        }
+        return false
     }
 
     private val token = Regex("""@#?[a-z0-9][a-z0-9_-]*|#\d+\b|\[done]|\[stall]""", RegexOption.IGNORE_CASE)
@@ -428,12 +462,15 @@ object SwarmL {
     )
     val you get() = p("You", "你", "あなた", "나")
     val more get() = p("More", "展开", "続き", "더 보기")
+    val less get() = p("Show less", "收起", "閉じる", "간단히 보기")
     val placeholder get() = p("Post to the board — @name wakes them", "发到看板 — @名字 会叫醒对方", "ボードに投稿 — @名前 で呼び出し", "보드에 게시 — @이름을 쓰면 그 멤버를 깨워요")
     fun placeholderIn(ch: String) = p("Post to #$ch", "发到 #$ch", "#$ch に投稿", "#${ch}에 게시")
     val send get() = p("Post", "发送", "投稿", "게시")
     val coordinator get() = p("coordinator", "协调者", "コーディネーター", "Coordinator")
     fun kill(name: String) = p("Kill $name", "终止 $name", "$name を停止", "$name Kill")
     val killConfirm get() = p("Kill", "终止", "停止", "Kill")
+    fun killAsk(name: String) = p("Kill $name?", "终止 $name？", "$name を停止しますか？", "$name 멤버를 kill할까요?")
+    val killMessage get() = p("Its pane closes and it leaves the swarm.", "它的窗格会关闭，并离开这个 Swarm。", "ペインが閉じ、Swarm から外れます。", "멤버의 pane이 닫히고 swarm에서 빠져요.")
     val replay get() = p("Replay", "回放", "リプレイ", "다시 재생")
     val stopReplay get() = p("Stop", "停止", "停止", "중지")
     val noGraph get() = p("Mentions between members show up here", "成员之间的 @ 会显示在这里", "メンバー間のメンションがここに表示されます", "멤버끼리 주고받은 멘션이 여기에 표시돼요")

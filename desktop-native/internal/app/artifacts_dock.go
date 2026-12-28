@@ -227,6 +227,12 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	a.plpDockFrame(c, s) // plp_panel.go
+	snap := s.hdSnap // another chat's dock (hd_dock_keep.go)
+	if snap {
+		s.hdSnap = false
+		s.contentVisible, s.contentAt = s.open, time.Time{}
+		c.Invalidate() // the title strip was drawn beside the dock before
+	}
 	open := s.open && a.artOwner() != ""
 	winW, _ := c.Size()
 	effW := a.artEffectiveWidth(winW)
@@ -245,7 +251,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	switch {
 	case s.resizing && s.snapping:
 		w = box.AnimateWith(artWidthKey{}, target, 200*time.Millisecond, twEaseOut)
-	case s.resizing:
+	case s.resizing || snap:
 		w = box.Jump(artWidthKey{}, target)
 	default:
 		w = box.AnimateWith(artWidthKey{}, target, artAnimDuration, twEaseOut)
@@ -265,7 +271,11 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	if open {
 		op = 1
 	}
-	op = box.AnimateWith(artOpacityKey{}, op, artAnimDuration, twEaseOut)
+	if snap {
+		op = box.Jump(artOpacityKey{}, op)
+	} else {
+		op = box.AnimateWith(artOpacityKey{}, op, artAnimDuration, twEaseOut)
+	}
 	// The content is laid out at the width the dock settles at, not the
 	// animated one, and the box clips it (the TSX's overflow-hidden): a
 	// reflow of every tab's contents at each frame's width (the file tree,
@@ -539,6 +549,9 @@ func (a *App) artTabWidths(c *ui.Context, s *artState) (full float32, compact []
 // artTabCount is a tab's badge count: uncommitted files on Commit, AI file
 // writes on Changes.
 func artTabCount(s *artState, id string) int {
+	if s.hd && s.threadID != s.lastCurrent {
+		return 0 // the counts are the chat's the dock was last opened in
+	}
 	switch id {
 	case artTabCommit:
 		return s.uncommitted()

@@ -67,17 +67,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.delay
-import kotlin.math.ceil
 
 /**
  * The page, loaded as it shows, on the computer coming back, on each
@@ -129,8 +120,6 @@ private object TodayMetrics {
     const val QUIET_MS = 240
 }
 
-private val cardShape = RoundedCornerShape(TodayMetrics.radius)
-
 @Composable
 fun TodayContent(model: TodayModel, top: Dp, open: (TodayRow) -> Unit) {
     val page = model.page
@@ -147,7 +136,7 @@ fun TodayContent(model: TodayModel, top: Dp, open: (TodayRow) -> Unit) {
     val lines = remember(page, model.span, fold, rest && quietOpen) {
         page?.let { TodayLine.lines(it, model.span, if (rest && quietOpen) fold else null) }.orEmpty()
     }
-    val paint = rememberCardPaint()
+    val paint = rememberCardPaint(TodayMetrics.radius)
     // Lazy, and each row an item of its own: Earlier is a week of runs, all
     // of them built before the page could answer the tap (postmortem/703).
     LazyColumn(
@@ -235,7 +224,7 @@ private fun Line(line: TodayLine, page: TodayPage, span: TodaySpan, fold: Int, q
         is TodayLine.Kind.NeedsYou -> SectionTitle(if (L10n.chinese) L10n.tr("Needs you (Today)") else "Needs you", k.count)
         is TodayLine.Kind.Day -> SectionTitle(dayTitle(k.day))
         is TodayLine.Kind.Part -> SectionTitle(k.part.title)
-        is TodayLine.Kind.Row -> Card(paint, first = line.first, last = line.last) {
+        is TodayLine.Kind.Row -> CardStrip(paint, first = line.first, last = line.last) {
             RowView(k.row, k.dim, open)
             if (!line.last) Hairline()
         }
@@ -285,63 +274,6 @@ private fun SectionTitle(title: String, count: Int? = null) {
             }
         }
     }
-}
-
-/** A card, or with [first] or [last] off the strip of one that goes on in the lines beside it. */
-@Composable
-private fun Card(paint: CardPaint, modifier: Modifier = Modifier, first: Boolean = true, last: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier.fillMaxWidth().drawBehind { with(paint) { strip(first, last) } }.padding(horizontal = TodayMetrics.inset),
-        content = content,
-    )
-}
-
-/**
- * The page's cards, drawn a row's strip at a time: what [personalGlass]
- * draws around a whole one. Its glass is a solid colour here, so nothing
- * is blurred behind it, and the shadow (the dark look only) is one small
- * picture for every card instead of one blurred for each.
- */
-private class CardPaint(val glass: Color, val edge: Color, val shadow: Color, val near: Color) {
-    private var far: ShadowPicture? = null
-    private var close: ShadowPicture? = null
-    private var madeAt = 0f
-
-    fun DrawScope.strip(first: Boolean, last: Boolean) {
-        val r = TodayMetrics.radius.toPx()
-        // Where the card goes on, it is drawn past the strip and cut off.
-        val on = r + 4.dp.toPx()
-        val out = 44.dp.toPx()
-        val top = if (first) 0f else -on
-        val card = Size(size.width, size.height + (if (last) 0f else on) - top)
-        clipRect(-out, if (first) -out else 0f, size.width + out, if (last) size.height + out else size.height) {
-            translate(top = top) {
-                if (shadow.alpha > 0f || near.alpha > 0f) {
-                    if (madeAt != density) {
-                        madeAt = density
-                        // Room for two corners and all their blur reaches.
-                        val small = Size(104.dp.toPx(), 104.dp.toPx())
-                        far = shadowPicture(cardShape, shadow, 15.dp, 10.dp, small)
-                        close = shadowPicture(cardShape, near, 1.dp, 1.dp, small)
-                    }
-                    far?.drawStretched(this, card)
-                    close?.drawStretched(this, card)
-                }
-                drawRoundRect(glass, size = card, cornerRadius = CornerRadius(r))
-                val w = ceil(0.5.dp.toPx())
-                drawRoundRect(edge, Offset(w / 2, w / 2), Size(card.width - w, card.height - w), CornerRadius(r - w / 2), Stroke(w))
-            }
-        }
-    }
-}
-
-@Composable
-private fun rememberCardPaint(): CardPaint {
-    val glass = Theme.Personal.glass
-    val edge = Theme.Personal.glassEdge
-    val shadow = Theme.Personal.shadow
-    val near = Theme.Personal.shadowNear
-    return remember(glass, edge, shadow, near) { CardPaint(glass, edge, shadow, near) }
 }
 
 /** A rule between rows: from under the text to the card's inset. */
@@ -494,7 +426,7 @@ private fun FileChip(f: TodayFile, modifier: Modifier) {
 private fun Quiet(count: Int, rows: List<TodayRow>, last: Boolean, shown: Boolean, toggle: () -> Unit, paint: CardPaint, open: (TodayRow) -> Unit) {
     val reduce = LocalReduceMotion.current
     val turn by animateFloatAsState(if (shown) 180f else 0f, tween(if (reduce) 0 else 200, easing = Motion.move), label = "quiet-chevron")
-    Card(paint, Modifier.padding(top = TodayMetrics.sectionGap), last = last) {
+    CardStrip(paint, Modifier.padding(top = TodayMetrics.sectionGap), last = last) {
         Row(
             Modifier.fillMaxWidth()
                 .pressableRow {
@@ -529,7 +461,7 @@ private fun Quiet(count: Int, rows: List<TodayRow>, last: Boolean, shown: Boolea
 /** Empty, loading failed, or the computer too old: still a card, never bare text. */
 @Composable
 private fun Empty(symbol: String, text: String, paint: CardPaint) {
-    Card(paint, Modifier.padding(top = TodayMetrics.sectionGap)) {
+    CardStrip(paint, Modifier.padding(top = TodayMetrics.sectionGap)) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -546,7 +478,7 @@ private fun Empty(symbol: String, text: String, paint: CardPaint) {
 private fun Skeleton(paint: CardPaint) {
     Column(Modifier.padding(top = TodayMetrics.sectionGap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.padding(start = TodayMetrics.inset).size(64.dp, 10.dp).clip(RoundedCornerShape(4.dp)).background(Theme.Personal.glassLight))
-        Card(paint) {
+        CardStrip(paint) {
             repeat(3) { i ->
                 Row(Modifier.padding(vertical = TodayMetrics.rowPad), horizontalArrangement = Arrangement.spacedBy(TodayMetrics.iconGap), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(TodayMetrics.icon).clip(RoundedCornerShape(9.dp)).background(Theme.Personal.well))

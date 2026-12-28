@@ -135,6 +135,7 @@ func (a *App) hdsSetLater(sel hdsSel, tabID string, untilMs int64) {
 	if prev <= now.UnixMilli() {
 		prev = 0
 	}
+	doneAt := a.hdsDoneTabs(host)[tabID]
 	showToast := func() {
 		if untilMs <= 0 {
 			return
@@ -142,7 +143,13 @@ func (a *App) hdsSetLater(sel hdsSel, tabID string, untilMs int64) {
 		when := hdsLaterWhen(time.UnixMilli(untilMs), now)
 		it := a.pushToast(toastSuccess, i18n.T("herdr.later.moved", "Moved to Later · {{when}}", "when", when), "")
 		it.action = i18n.T("common.undo", "Undo")
-		it.onAction = func() { a.hdsSetLater(sel, tabID, prev) }
+		it.onAction = func() {
+			if prev == 0 && doneAt > 0 {
+				a.hdsPutDone(sel, tabID, doneAt, true) // it was in Done: back there
+				return
+			}
+			a.hdsSetLater(sel, tabID, prev)
+		}
 	}
 	if st, _ := a.hdsLaterStore(host); st != nil {
 		showToast()
@@ -301,25 +308,31 @@ func hdsLaterWhen(at, now time.Time) string {
 
 // hdsLaterSubmenu renders the preset Later submenu for a Herdr tab row.
 func (a *App) hdsLaterSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, tabID string, x, y float32, open bool) ui.Element {
+	sub := ctxMenuPanel(c, "hds-ctx-later", p, hdsLaterMenuW).Absolute().Left(x).Top(y)
+	sub.Children(func() { a.hdsLaterItems(c, p, sel, tabID, open) })
+	return sub
+}
+
+const hdsLaterMenuW = 200
+
+// hdsLaterItems are the times to put a chat off to: in the row menu's Later,
+// or alone from the clock at the row's end (hds_rowactions.go).
+func (a *App) hdsLaterItems(c *ui.Context, p *theme.Palette, sel hdsSel, tabID string, open bool) {
 	s := &a.hds
 	now := time.Now()
-	sub := ctxMenuPanel(c, "hds-ctx-later", p, 200).Absolute().Left(x).Top(y)
-	sub.Children(func() {
-		for _, ps := range hdsLaterPresets(now) {
-			when := hdsLaterWhen(ps.at, now)
-			if ps.id == "tomorrow" {
-				when = ps.at.Format("15:04")
-			}
-			tr := func() {
-				ui.Text(c, when).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().MarginStart(13)
-			}
-			if sbMenuItem(c, p, "hds-lt-"+ps.id, nil, p.Foreground, i18n.T(ps.key, ps.en), p.Foreground, tr).Clicked() && open {
-				s.ctxMenu, s.ctxSubOpen = nil, ""
-				a.hdsSetLater(sel, tabID, ps.at.UnixMilli())
-			}
+	for _, ps := range hdsLaterPresets(now) {
+		when := hdsLaterWhen(ps.at, now)
+		if ps.id == "tomorrow" {
+			when = ps.at.Format("15:04")
 		}
-	})
-	return sub
+		tr := func() {
+			ui.Text(c, when).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().MarginStart(13)
+		}
+		if sbMenuItem(c, p, "hds-lt-"+ps.id, nil, p.Foreground, i18n.T(ps.key, ps.en), p.Foreground, tr).Clicked() && open {
+			s.ctxMenu, s.ctxSubOpen = nil, ""
+			a.hdsSetLater(sel, tabID, ps.at.UnixMilli())
+		}
+	}
 }
 
 // hdsLaterSection renders the collapsible "Later" section at the bottom of the

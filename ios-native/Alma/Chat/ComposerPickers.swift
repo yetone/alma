@@ -387,11 +387,14 @@ struct SlashMenu: View {
     let canCompact: Bool
     /// In a bot's 1:1 chat: /new starts it over (BotNewChat).
     let canNew: Bool
+    /// /side: a question beside this chat (SideChatPage).
+    var canSide = false
     let onSkill: (SkillInfo) -> Void
     let onPrompt: (PromptInfo) -> Void
     let onPlugin: (PluginCommandInfo) -> Void
     let onCompact: () -> Void
     let onNew: () -> Void
+    var onSide: () -> Void = {}
 
     private var q: String { query.lowercased() }
     /// 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the
@@ -423,13 +426,14 @@ struct SlashMenu: View {
     }
     private var showCompact: Bool { canCompact && "compact".hasPrefix(q) }
     private var showNew: Bool { canNew && "new".hasPrefix(q) }
+    private var showSide: Bool { canSide && ("side".hasPrefix(q) || "btw".hasPrefix(q)) }
     private var loading: Bool { skills == nil || prompts == nil || plugins == nil }
 
     var body: some View {
         let prompts = matchedPrompts, plugins = matchedPlugins, skills = matchedSkills
         PickerPanel(maxHeight: 300) {
             PickerScroll(rows: prompts.count + plugins.count + skills.count, most: 300) {
-                if showNew || showCompact {
+                if showNew || showCompact || showSide {
                     PickerSectionHeader(title: String(localized: "Commands"))
                 }
                 if showNew {
@@ -437,6 +441,9 @@ struct SlashMenu: View {
                 }
                 if showCompact {
                     PickerRow(symbol: "rectangle.compress.vertical", title: "/compact", subtitle: String(localized: "Fold older turns into a summary"), action: onCompact)
+                }
+                if showSide {
+                    PickerRow(symbol: "plus.bubble", title: "/side", subtitle: String(localized: "Ask a side question with this chat's context, apart from it"), action: onSide)
                 }
                 if !prompts.isEmpty {
                     PickerSectionHeader(title: String(localized: "Prompts"))
@@ -456,7 +463,7 @@ struct SlashMenu: View {
                         PickerRow(symbol: "wand.and.rays", title: s.name, subtitle: s.description.isEmpty ? nil : s.description, selected: selectedSkillIds.contains(s.id)) { onSkill(s) }
                     }
                 }
-                if !showCompact && !showNew && prompts.isEmpty && plugins.isEmpty && skills.isEmpty {
+                if !showCompact && !showNew && !showSide && prompts.isEmpty && plugins.isEmpty && skills.isEmpty {
                     if loading {
                         HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Loading…") }
                             .font(.caption).foregroundStyle(Theme.Text.secondary)

@@ -33,6 +33,9 @@ type laterState struct {
 	loaded bool
 	byTab  map[string]int64
 	timer  *time.Timer
+	// asked is the panes that were already asking when their tab was put
+	// off (tabwatch.go); nil until read.
+	asked map[string][]string
 }
 
 func (s *Service) laterFile() string { return filepath.Join(s.dir(), "later-tabs.json") }
@@ -121,16 +124,16 @@ func (s *Service) armLaterTimerLocked(nowMs int64) {
 	if delay < 25*time.Millisecond {
 		delay = 25 * time.Millisecond
 	}
-	var t *time.Timer
-	t = time.AfterFunc(delay, func() {
+	t := new(*time.Timer) // read with mu held: it may fire before it is stored
+	*t = time.AfterFunc(delay, func() {
 		s.onLaterExpired(t)
 	})
-	s.later.timer = t
+	s.later.timer = *t
 }
 
-func (s *Service) onLaterExpired(fired *time.Timer) {
+func (s *Service) onLaterExpired(fired **time.Timer) {
 	s.later.mu.Lock()
-	if s.later.timer != fired {
+	if s.later.timer != *fired {
 		s.later.mu.Unlock()
 		return
 	}
@@ -208,18 +211,23 @@ func (s *Service) laterPayloadLocked() *jsonx.Object {
 }
 
 func (s *Service) writeLaterDiskLocked(m map[string]int64) {
+	s.writeTabFile(s.laterFile(), laterToJSON(m))
+}
+
+// writeTabFile writes o to file, whole or not at all.
+func (s *Service) writeTabFile(file string, o *jsonx.Object) {
 	if err := os.MkdirAll(s.dir(), 0o755); err != nil {
 		return
 	}
-	data := jsonx.Marshal(laterToJSON(m))
-	tmp := s.laterFile() + ".tmp"
+	data := jsonx.Marshal(o)
+	tmp := file + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err == nil {
-		if os.Rename(tmp, s.laterFile()) == nil {
+		if os.Rename(tmp, file) == nil {
 			return
 		}
 		_ = os.Remove(tmp)
 	}
-	_ = os.WriteFile(s.laterFile(), data, 0o644)
+	_ = os.WriteFile(file, data, 0o644)
 }
 
 func (s *Service) saveLaterLocked(next map[string]int64) *jsonx.Object {
@@ -253,22 +261,21 @@ func (s *Service) LaterTabs() *jsonx.Object {
 	return laterToJSON(s.later.byTab)
 }
 
-// unlater removes tab from Later when its tab is deleted or archived.
-func (s *Service) unlater(tab string) {
-	if tab == "" {
-		return
-	}
+// unlater takes tabs out of Later: deleted or archived, marked Done, or
+// asking something (tabwatch.go).
+func (s *Service) unlater(tabs ...string) {
 	s.later.mu.Lock()
 	defer s.later.mu.Unlock()
 	if !s.loadLaterLocked() {
 		return
 	}
-	if _, ok := s.later.byTab[tab]; !ok {
-		return
-	}
 	next := cloneLaterMap(s.later.byTab)
-	delete(next, tab)
-	s.saveLaterLocked(next)
+	for _, t := range tabs {
+		delete(next, t)
+	}
+	if len(next) != len(s.later.byTab) {
+		s.saveLaterLocked(next)
+	}
 }
 
 func (s *Service) getLater(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
@@ -308,12 +315,24 @@ func (s *Service) putLater(w http.ResponseWriter, r *http.Request, body []byte, 
 		rpcError(w, r, http.StatusBadRequest, "bad_request", "tab or tabs is required")
 		return nil
 	}
+	put, err := s.putLaterTabs(w, r, o, tab, tabsObj, hasTabsKey, s.asking())
+	if len(put) > 0 {
+		s.undone(put...) // put off isn't done with
+		s.TabsSeen()
+	}
+	return err
+}
+
+// putLaterTabs is putLater's change; the tabs newly put off. What one of them
+// asks already (asking) waits with it.
+func (s *Service) putLaterTabs(w http.ResponseWriter, r *http.Request, o *jsonx.Object, tab string, tabsObj *jsonx.Object, hasTabsKey bool, asking map[string][]string) ([]string, error) {
 	s.later.mu.Lock()
 	defer s.later.mu.Unlock()
 	if !s.loadLaterLocked() {
-		return httpx.ErrDefer
+		return nil, httpx.ErrDefer
 	}
 	nowMs := s.clock().UnixMilli()
+	was := s.later.byTab
 	var next map[string]int64
 	if hasTabsKey {
 		next = cleanLaterObject(tabsObj, nowMs)
@@ -329,9 +348,19 @@ func (s *Service) putLater(w http.ResponseWriter, r *http.Request, body []byte, 
 			delete(next, tab)
 		} else {
 			rpcError(w, r, http.StatusBadRequest, "bad_request", "until must be a unix ms number or null")
-			return nil
+			return nil, nil
 		}
 	}
-	httpx.JSON(w, r, http.StatusOK, s.saveLaterLocked(next))
-	return nil
+	asked := s.cloneAskedLocked()
+	var put []string
+	for t, until := range next {
+		if was[t] != until {
+			put = append(put, t)
+			asked[t] = asking[t]
+		}
+	}
+	out := s.saveLaterLocked(next)
+	s.keepAskedLocked(asked)
+	httpx.JSON(w, r, http.StatusOK, out)
+	return put, nil
 }

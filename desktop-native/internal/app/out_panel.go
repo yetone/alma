@@ -971,10 +971,6 @@ func hdcOutSubStop(ps *hdcPaneSt) {
 	ps.effect("out-sub", "", func(context.Context) {})
 }
 
-// hdcOutPref was the herdr chat's own Outputs panel, open or not; the
-// dock's Outputs tab took its place (hd_art.go reads it once).
-const hdcOutPref = "herdr.outputsPanel"
-
 // outMention puts @path at the end of text, a space apart.
 func outMention(text, path string) string {
 	if strings.ContainsAny(path, " \t") {

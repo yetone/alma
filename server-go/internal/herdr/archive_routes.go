@@ -157,9 +157,12 @@ func (s *Service) archiveChat(w http.ResponseWriter, r *http.Request, body []byt
 	if err != nil {
 		return runtimeFailed(w, r, err)
 	}
-	if s.LaterChanged != nil && !hasOtherInTab {
-		if tid := jsonx.ToString(tab); tid != "" {
+	if tid := jsonx.ToString(tab); tid != "" && !hasOtherInTab {
+		if s.LaterChanged != nil {
 			s.unlater(tid)
+		}
+		if s.DoneChanged != nil {
+			s.undone(tid)
 		}
 	}
 	if s.Crew != nil {
@@ -189,7 +192,7 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request, body []byte
 		return nil
 	}
 	var unpin func(string)
-	if s.PinsChanged != nil || s.GroupsChanged != nil || s.LaterChanged != nil {
+	if s.PinsChanged != nil || s.GroupsChanged != nil || s.LaterChanged != nil || s.DoneChanged != nil {
 		unpin = func(tab string) {
 			if s.PinsChanged != nil {
 				s.unpin(tab)
@@ -199,6 +202,9 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request, body []byte
 			}
 			if s.LaterChanged != nil {
 				s.unlater(tab)
+			}
+			if s.DoneChanged != nil {
+				s.undone(tab)
 			}
 		}
 	}

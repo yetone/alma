@@ -61,6 +61,8 @@ type threadState struct {
 	loading           bool
 	fetching          int  // thread fetches in flight
 	stale             bool // refetchLive: changed while off screen; read again when drawn
+	readTries         int  // readAgain: reads in a row that failed over messages on screen
+	readAgainSet      bool // readAgain: one is waiting
 	slow              bool // the loading watchdog has fired: say it is still loading
 	gaveUp            bool // the watchdog stopped: say so, with Retry
 	err               string
@@ -346,6 +348,9 @@ func (a *App) Close() {
 	for id := range a.rc.kids {
 		a.rc.kids[id].Close()
 	}
+	for id := range a.rc.docks {
+		a.rc.docks[id].Close()
+	}
 	a.nwCloseKids() // nw_window.go
 	if a.rc.parent != nil || a.nwExtra() {
 		if a.socket != nil {
@@ -502,7 +507,8 @@ func (a *App) refreshAll() {
 	a.fetchThreads()
 	a.botsRefresh()
 	a.sb.pers.stale = true // and which is Alma's (sidebar_personal.go)
-	for id := range a.states {
+	for id, ts := range a.states {
+		ts.readTries = 0
 		a.refetchLive(id)
 	}
 }
@@ -527,10 +533,10 @@ func (a *App) refetchLive(id string) {
 
 func (a *App) fetchThreads() {
 	c := a.client
-	if c == nil {
+	if c == nil || a.rc.dock { // a dock App lists none (ux34_side_home.go)
 		return
 	}
-	seq := a.threadsFetchSeq.Add(1)
+	seq, asked := a.threadsFetchSeq.Add(1), time.Now()
 	// The list honors Show External Chats from the first fetch: a kept
 	// "on" left channel chats (Telegram…) out after a start or reload
 	// until the More menu was opened (Discord: doraemon).
@@ -553,6 +559,8 @@ func (a *App) fetchThreads() {
 					live = append(live, t)
 				}
 			}
+			a.ux34Adopt(live, asked)
+			a.ux34ShareOld(c)
 			a.threads = live
 			a.threadsReady = true
 			a.ux25SettleLoaded()  // ux25_autosettle.go
@@ -811,9 +819,16 @@ func (a *App) openThread(id string) {
 }
 
 // fetchThread loads a thread and folds the snapshot in through the ledger.
-func (a *App) fetchThread(id string) {
+func (a *App) fetchThread(id string) { a.fetchThreadThen(id, nil) }
+
+// fetchThreadThen is fetchThread with then (nil for none) run once the answer
+// is in place, or failed.
+func (a *App) fetchThreadThen(id string, then func()) {
 	c := a.client
 	if c == nil || id == "" {
+		if then != nil {
+			then()
+		}
 		return
 	}
 	ts := a.state(id)
@@ -825,6 +840,9 @@ func (a *App) fetchThread(id string) {
 	go func() {
 		snap, err := c.ThreadWindow(a.ctx, id, ltTail, "", 0) // lt_window.go
 		a.update(func() {
+			if then != nil {
+				defer then()
+			}
 			elapsed := time.Since(started)
 			ts := a.states[id]
 			if ts == nil {
@@ -843,8 +861,10 @@ func (a *App) fetchThread(id string) {
 				}
 				log.Printf("[thread-load] error thread=%s elapsedMs=%d err=%v", id, elapsed.Milliseconds(), err)
 				ts.err = err.Error()
+				a.readAgain(ts)
 				return
 			}
+			ts.readTries = 0
 			ts.err, ts.gaveUp, ts.slow = "", false, false
 			stitched := a.ltStitch(ts, snap)
 			if elapsed > threadLoadSlowLog {
@@ -853,6 +873,39 @@ func (a *App) fetchThread(id string) {
 			a.applySnapshot(ts, stitched, requestedAt)
 		})
 	}()
+}
+
+// How long readAgain waits before the first try, at most, and how many times it
+// tries. A connection that comes back later reads every thread anyway
+// (refreshAll).
+var (
+	readAgainFirst = time.Second
+	readAgainMax   = 30 * time.Second
+	readAgainTries = 10
+)
+
+// readAgain asks for a thread again after a read of it failed over messages
+// already on screen. That read was asked for because they may have changed
+// where the socket couldn't say so, as after a reconnect to another computer;
+// dropped, it left the first half of a reply on screen until Alma was started
+// again (Discord: watsonldac). With no messages to show, the pane says what went
+// wrong itself, with Retry (gb1Watch).
+func (a *App) readAgain(ts *threadState) {
+	if ts.data == nil || len(ts.data.Messages) == 0 || ts.readAgainSet || ts.readTries >= readAgainTries {
+		return
+	}
+	wait := min(readAgainFirst<<ts.readTries, readAgainMax)
+	ts.readTries++
+	ts.readAgainSet = true
+	time.AfterFunc(wait, func() {
+		a.update(func() {
+			ts.readAgainSet = false
+			if a.states[ts.id] != ts || a.ctx.Err() != nil || ts.err == "" || ts.fetching > 0 {
+				return // closed, or another read answered or is out
+			}
+			a.refetchLive(ts.id)
+		})
+	})
 }
 
 func (a *App) applySnapshot(ts *threadState, snap *api.ThreadWithMessages, requestedAt int64) {
@@ -1020,6 +1073,7 @@ func (a *App) mergeThreadMeta(t api.Thread) {
 		return
 	}
 	a.sbTouch()
+	a.ux34AdoptRow(&t, time.Now())
 	if neverListed(t) {
 		a.threads = slices.DeleteFunc(a.threads, func(x api.Thread) bool { return x.ID == t.ID })
 		return

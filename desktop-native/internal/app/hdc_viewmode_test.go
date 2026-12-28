@@ -223,7 +223,7 @@ func TestHdcViewModeDockYieldsAgentTerminal(t *testing.T) {
 	a.post = func(fn func()) { fn() }
 	a.current, a.cv.page = "", "/agents"
 
-	dock := &artState{hd: true, tab: artTabTerminal, open: true}
+	dock := &artState{hd: true, tab: artTabTerminal, open: true, lastCurrent: "hd:local:p1"}
 	dock.term.active = artTermAgentID
 	artStatesMu.Lock()
 	artHdStates[a] = dock

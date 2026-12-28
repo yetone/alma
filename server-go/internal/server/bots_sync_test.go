@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/threads"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/trash"
 )
 
 // Creating, updating, or deleting a bot via HTTP must broadcast
@@ -20,6 +21,10 @@ import (
 func TestBotHTTPMutationsBroadcastAfterWireBotCheckIns(t *testing.T) {
 	db, dir := openBotsServerTestDB(t)
 	t.Setenv("ALMA_USER_DATA_DIR", dir)
+	home := t.TempDir() // the deleted bot's folder goes to this home's trash
+	t.Setenv("XDG_DATA_HOME", home)
+	defer func(old func() (string, error)) { trash.Home = old }(trash.Home)
+	trash.Home = func() (string, error) { return home, nil }
 
 	s := &Server{
 		cfg:      Config{DataDir: dir},

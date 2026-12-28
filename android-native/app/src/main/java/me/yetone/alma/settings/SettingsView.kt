@@ -15,6 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
@@ -25,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -82,6 +87,8 @@ private object SettingsPage {
     const val BOTS = "personal.bots"
     const val FEATURES = "features"
     const val AGENTS = "coding.agents"
+    const val QUOTA = "quota"
+    const val USAGE = "usage"
     const val MODEL = "model."
 }
 
@@ -112,6 +119,8 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
             "connlog" -> path.push(SettingsPage.LOG)
             "features" -> path.push(SettingsPage.FEATURES)
             "codingagents" -> path.push(SettingsPage.AGENTS)
+            "quota" -> path.push(SettingsPage.QUOTA)
+            "usage" -> path.push(SettingsPage.USAGE)
             "toolmodel" -> path.push(SettingsPage.MODEL + BackgroundModel.Tool.name)
             "translationmodel" -> path.push(SettingsPage.MODEL + BackgroundModel.Translation.name)
         }
@@ -151,6 +160,8 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.SKILLS -> SkillsSettings(app)
                         SettingsPage.FEATURES -> FeaturesSettings(app)
                         SettingsPage.AGENTS -> CodingAgentsSettings(app)
+                        SettingsPage.QUOTA -> QuotaPage(app)
+                        SettingsPage.USAGE -> UsagePage(app)
                         ProvidersStore.PAGE -> ProvidersSettings(app, providers)
                         ProvidersStore.ADD -> AddProviderPage(app, providers)
                         SettingsPage.BOTS -> me.yetone.alma.personal.BotsDirectoryPage(app) { tid ->
@@ -416,6 +427,8 @@ private fun SettingsRoot(
                 if (app.api != null) Labeled("Features to Show", Feature.summary(app.settings.hiddenFeatures), Sys.secondaryLabel, disclosure = true) { push(SettingsPage.FEATURES) }
                 Labeled("Providers", "", separator = app.api != null, disclosure = true) { push(ProvidersStore.PAGE) }
                 if (app.api != null) Labeled("Coding Agents", "", disclosure = true) { push(SettingsPage.AGENTS) }
+                if (app.api != null) Labeled("Quota Left", "", disclosure = true) { push(SettingsPage.QUOTA) }
+                if (app.api != null) Labeled("Usage", "", disclosure = true) { push(SettingsPage.USAGE) }
                 if (app.api != null) BackgroundModelRow(app, BackgroundModel.Tool) { push(SettingsPage.MODEL + it.name) }
             }
 
@@ -887,20 +900,51 @@ internal fun SettingsPageScaffold(title: String, trailing: @Composable RowScope.
 
 /** [SettingsPageScaffold] for a page with a long list on it: only the rows near the screen are made (postmortem 679). */
 @Composable
-internal fun SettingsListScaffold(title: String, trailing: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) =
-    SettingsPageFrame(title, trailing) {
+internal fun SettingsListScaffold(
+    title: String,
+    trailing: @Composable RowScope.() -> Unit = {},
+    /** False where the page is the whole sheet, with nothing to go back to. */
+    back: Boolean = true,
+    /** `.refreshable`. */
+    onRefresh: (suspend () -> Unit)? = null,
+    content: LazyListScope.() -> Unit,
+) = SettingsPageFrame(title, trailing, back) {
+    val bar = SettingsGrid.sheetTop + SettingsGrid.navBarH
+    val list = @Composable {
         LazyColumn(
             Modifier.fillMaxSize().glassSource(),
-            contentPadding = PaddingValues(
-                top = SettingsGrid.sheetTop + SettingsGrid.navBarH + SettingsGrid.pushedTop,
-                bottom = iosBottomInsets.asPaddingValues().calculateBottomPadding(),
-            ),
+            contentPadding = PaddingValues(top = bar + SettingsGrid.pushedTop, bottom = iosBottomInsets.asPaddingValues().calculateBottomPadding()),
             content = content,
         )
     }
+    if (onRefresh == null) list() else Refreshable(bar, onRefresh, list)
+}
+
+/** `.refreshable` over a list that runs under a bar [top] tall. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Refreshable(top: Dp, onRefresh: suspend () -> Unit, list: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
+    val pull = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            scope.launch {
+                try { onRefresh() } finally { refreshing = false }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        state = pull,
+        indicator = {
+            PullToRefreshDefaults.Indicator(pull, refreshing, Modifier.align(Alignment.TopCenter).padding(top = top))
+        },
+    ) { list() }
+}
 
 @Composable
-private fun SettingsPageFrame(title: String, trailing: @Composable RowScope.() -> Unit, list: @Composable () -> Unit) {
+private fun SettingsPageFrame(title: String, trailing: @Composable RowScope.() -> Unit, back: Boolean = true, list: @Composable () -> Unit) {
     val nav = LocalNav.current
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         list()
@@ -909,7 +953,7 @@ private fun SettingsPageFrame(title: String, trailing: @Composable RowScope.() -
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
             scrollEdge = Theme.Surface.grouped,
             inSheet = true,
-            leading = { NavCircleButton("chevron.left", "Back") { nav?.pop() } },
+            leading = { if (back) NavCircleButton("chevron.left", "Back") { nav?.pop() } },
             trailing = trailing,
         )
     }

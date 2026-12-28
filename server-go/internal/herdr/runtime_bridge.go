@@ -195,3 +195,12 @@ func (r *Runtime) RuntimeLater() LaterChanged {
 		return nil
 	}
 }
+
+// RuntimeDone is DoneChanged on the runtime: the clients on /ws/herdr hear
+// the updated tab→markedMs map.
+func (r *Runtime) RuntimeDone() DoneChanged {
+	return func(_ context.Context, tabs map[string]int64) error {
+		r.Hub.Notify(obj("type", "done", "tabs", laterToJSON(tabs)))
+		return nil
+	}
+}

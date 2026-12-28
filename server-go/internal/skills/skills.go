@@ -543,6 +543,11 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 	add(codex, isPinned)
 	add(claudeCode, isBundled)
 	add(personal, isBundled)
+	for _, sk := range personal {
+		if k := lowerName(sk); bundledNames[k] && !pinned[k] && replacesBuiltIn(sk) {
+			byName.set(k, sk) // the user's version of it (owncopy.go)
+		}
+	}
 	for _, sk := range bundled {
 		if k := lowerName(sk); !byName.has(k) {
 			byName.set(k, sk)

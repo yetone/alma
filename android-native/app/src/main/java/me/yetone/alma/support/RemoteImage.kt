@@ -21,12 +21,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +95,7 @@ object ImageCache {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private val inflight = HashMap<String, Deferred<LoadOutcome>>()
+    private val whole = SharedFetch<ByteArray>(fetchScope)
     private val lastScopeForUrl = HashMap<String, String>()
     private var memoryWatch: android.content.ComponentCallbacks2? = null
 
@@ -114,8 +117,8 @@ object ImageCache {
             images.get(key)?.let { return LoadOutcome.Loaded(it) }
             inflight[key] ?: fetchScope.async {
                 val outcome = try {
-                    val data = api.imageData(url)
                     val screen = screenPixels()
+                    val data = api.chatImageData(url, screen.second)
                     val bmp = withContext(Dispatchers.Default) { decode(data, screen) }
                     if (bmp != null) LoadOutcome.Loaded(bmp)
                     else {
@@ -154,7 +157,8 @@ object ImageCache {
     private suspend fun bytes(url: String, api: AlmaApi?, file: File?): ByteArray? =
         file?.let { withContext(Dispatchers.IO) { runCatching { it.readBytes() }.getOrNull() } }
         ?: if (url.startsWith("data:")) withContext(Dispatchers.Default) { java.util.Base64.getDecoder().decode(url.substringAfter(',')) }
-        else api?.imageData(url)
+        // The page and the look whether it moves ask at the same moment.
+        else api?.let { whole.of(cacheKey(url, it.scope)) { it.imageData(url) } }
 
     /** The picture as sent, for the full-screen viewer and saving. Not kept decoded; its bytes come from the disk cache when the chat showed it. */
     suspend fun fullImage(url: String, api: AlmaApi?, file: File? = null): Bitmap? {
@@ -403,6 +407,13 @@ internal enum class Turn(/** The number a JPEG has for it. */ val said: Int, val
 
 private val RETRY_DELAYS_MS = longArrayOf(600L, 1500L, 3000L)
 
+/**
+ * Called by a row that has just become taller by itself, before the frame it
+ * grew in is measured: a chat resting on its end goes on resting there
+ * (postmortem/742). The same lambda each time, or every row composes again.
+ */
+val LocalKeepsEnd = staticCompositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 fun RemoteImage(url: String, maxHeight: Dp = 260.dp, parts: List<String> = emptyList()) {
     val app = LocalApp.current
@@ -429,6 +440,14 @@ fun RemoteImage(url: String, maxHeight: Dp = 260.dp, parts: List<String> = empty
     var retryTick by remember(resolvedScope, url) { mutableIntStateOf(0) }
 
     val img = image ?: ImageCache.cached(url, resolvedScope)
+    val keepsEnd = LocalKeepsEnd.current
+    val shown = remember(resolvedScope, url) { booleanArrayOf(img != null) }
+    SideEffect {
+        if (img != null && !shown[0]) {
+            shown[0] = true
+            keepsEnd?.invoke()
+        }
+    }
     if (img != null) {
         val aspect = img.width.toFloat() / img.height.coerceAtLeast(1)
         val long = aspect < ImageCache.NARROWEST

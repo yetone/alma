@@ -195,10 +195,10 @@ struct PersonalHomeView: View {
         // look, and the cost grows with its length (postmortem/523).
         .cut()
         .addMacSheet($addingMac)
-        .sheet(isPresented: $showBots) {
+        .apartSheet(isPresented: $showBots) {
             BotsDirectorySheet()
         }
-        .sheet(isPresented: $showRuns) {
+        .apartSheet(isPresented: $showRuns, size: .half, background: Theme.Personal.page) {
             PersonalRunsSheet(model: runs)
                 .presentationDetents([.medium, .large])
                 .presentationBackground(Theme.Personal.page)

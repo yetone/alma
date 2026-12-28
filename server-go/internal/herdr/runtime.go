@@ -67,6 +67,10 @@ type RuntimeOptions struct {
 	OnLiveActivity func(push *jsonx.Object)
 	// Muted is mutes.has(workspace, tab).
 	Muted func(workspaceID, tabID string) bool
+	// TabsSeen and TabPrompted are the Service's (tabwatch.go): each
+	// snapshot, and a message on its way to a pane.
+	TabsSeen    func()
+	TabPrompted func(pane string)
 	// Checkpoints is the worktrees' checkpoints (nil: none).
 	Checkpoints *Checkpoints
 
@@ -439,6 +443,9 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		if p := r.PaneSession(pane); p != nil && p.Val("agent") == "agy" {
 			r.agyQueue.prompted(pane, text, r.o.Now())
 		}
+		if o.TabPrompted != nil {
+			o.TabPrompted(pane)
+		}
 	}
 	resumeFile := ""
 	if o.DataDir != "" {
@@ -644,10 +651,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		PhoneSeen:           r.phoneSeen.Load,
 		OnAgentNeedsYou:     o.OnAgentNeedsYou,
 		Muted:               o.Muted,
-		IsSnoozed: func(id string) bool {
-			sr := r.Resume.Get(id)
-			return sr != nil && sr.SendAt > int64(r.o.Now())
-		},
+		IsSnoozed:           r.waitsForLimit,
 		ObserveUsageLimitScreen: func(id, screen string) bool {
 			ul := ParseScreenUsageLimit(screen, time.UnixMilli(int64(r.o.Now())))
 			if ul == nil {
@@ -699,6 +703,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		Namers:      r.Namers,
 		Sources:     r.Sources,
 		Resume:      r.Resume,
+		Tabs:        o.TabsSeen,
 		Now:         r.o.Now,
 		OnHerdrState: func(nowOnline bool) {
 			becameOnline := seenOnlineState && !wasOnline && nowOnline
@@ -921,6 +926,16 @@ func (r *Runtime) Stop() {
 	r.Hub.Stop()
 	r.Listener.Wait()
 	r.keptTurns.Save()
+}
+
+// waitsForLimit is whether the pane waits for its usage limit to end, to be
+// sent on by itself then.
+func (r *Runtime) waitsForLimit(paneID string) bool {
+	if r.Resume == nil {
+		return false
+	}
+	sr := r.Resume.Get(paneID)
+	return sr != nil && sr.SendAt > int64(r.o.Now())
 }
 
 // snapshot is hub.currentSnapshot(), a nil any for none.

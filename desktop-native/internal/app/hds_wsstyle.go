@@ -414,7 +414,11 @@ func (a *App) hdsWsMenu(sel hdsSel, b ui.Element, ws *herdr.Workspace) {
 	w := *ws
 	muted := sel.State.Muted != nil && sel.State.Muted[ws.ID]
 	pinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws)
-	a.hdsOpenCtx(&hdsCtxMenu{ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil, pinned: pinned})
+	host := ""
+	if sel.Host != nil {
+		host = sel.Host.ID
+	}
+	a.hdsOpenCtx(&hdsCtxMenu{host: host, ws: &w, x: bb.X + x, y: bb.Y + y, muted: muted, canMu: sel.State.Muted != nil, pinned: pinned})
 }
 
 // hdsWsPress is a card's press: a little smaller while held.

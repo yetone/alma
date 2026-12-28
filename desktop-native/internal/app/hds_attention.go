@@ -57,6 +57,10 @@ func (a *App) hdsPrefs() {
 	var v string
 	artPrefGet("alma.herdr.earlierFolded", &v)
 	s.earlierFolded = v != "0"
+	// So do the ones done with.
+	v = ""
+	artPrefGet("alma.herdr.doneFolded", &v)
+	s.doneFolded = v != "0"
 }
 
 func hdsPrefFlag(key string, on bool) {

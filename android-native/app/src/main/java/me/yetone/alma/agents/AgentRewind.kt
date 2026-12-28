@@ -115,6 +115,10 @@ object HerdrRewind {
     fun withCommand(list: List<AgentCommand>, command: AgentCommand = this.command): List<AgentCommand> =
         list.filter { it.name != command.name } + command
 
+    /** With Alma's side chat, wherever the agent's session can have one. */
+    fun withSide(list: List<AgentCommand>, offered: Boolean): List<AgentCommand> =
+        if (offered) withCommand(list, AgentCommand("side", "Ask about this session without interrupting the agent")) else list
+
     fun parseInfo(json: JsonValue?): HerdrRewindInfo {
         val points = (json?.get("points")?.array ?: emptyList()).mapNotNull { p ->
             val id = p["id"]?.string?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null

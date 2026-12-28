@@ -55,7 +55,7 @@ import { normalizeReplyTo, replyOrCitesContextText, withNormalizedReplyTo } from
 import { normalizeVoiceNote, voiceOf, voiceReplyPolicy, withNormalizedVoice, type VoiceNote } from './personal/voiceNote';
 import { prepareVoiceAudio } from './personal/voiceAudio';
 import { isHerdrFollowUpThread } from './personal/herdrFollowUp';
-import { isAgentSideChat } from './agent-side-chat';
+import { askedSideChat, isAgentSideChat } from './agent-side-chat';
 import { isBotLaneThread, notBotLaneSql } from './bot-lane';
 import { stripMarkdownForSpeech } from './tts/sherpa/text-clean';
 import { forgetAllTeamClues, forgetTeamMessageClues, indexTeamMentionClues, teamPostCluesCurrent, type TeamPostForClues } from './references/teamTimeClues';
@@ -479,6 +479,7 @@ const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gp
 import { parseStoredSettings } from './services/storedSettings';
 import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
 import { withSessionHeaders } from './custom-session-headers';
+import { withCustomUserAgent } from './services/customUserAgent';
 import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
 import { botTurnCue, endsOnUser, isBotPerspectiveTurn, projectBotPerspective } from './bot-perspective';
 import { resolveWorktreesDir, setWorktreesDirSettingSource, worktreesDirOverride, worktreesDirSetting } from './worktrees-dir';
@@ -621,6 +622,7 @@ import { compareGoHead, type GoPrepareHead, type GoPreparePiece } from './go-pre
 import { createAutoWorktreeInGo, useGoWorktree } from './go-worktree';
 import { generateImageInGo, useGoImageGen, type GoImageBranch } from './go-image-gen';
 import { autoSkills, gateSkillTool, searchableBuiltins } from './turn-skill-gate';
+import { isClaudeModel, isPlainChat } from './plainChat';
 import { goSkillAnalysisOn, useGoSkillAnalysis } from './go-skill-analysis';
 import { goMemoryRetrievalOn, retrieveMemoriesInGo, useGoMemoryRetrieval, type MemoryRetrievalProgress } from './go-memory-retrieval';
 import { formatMcpMemories, mcpMemorySearch, mcpMemoryServer, threadProjectFolder } from './mcpMemory';
@@ -14453,9 +14455,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // promises (Discord: 小布haly).
                 const modelEntry = provider.availableModels?.find(m => m.id === modelId);
                 customHeadersObj = withModelHeaders(modelEntry?.customHeaders, customHeadersObj);
-                const modelFetch = withModelExtraBody(modelEntry?.extraBody, openaiNetworkFetch);
                 // The chat's id where Command Code (or a {{sessionId}} header) asks for one (Discord: cgyy).
                 customHeadersObj = withSessionHeaders(customHeadersObj, provider.baseURL, options?.threadId);
+                // A User-Agent the user set goes out as written: the SDK appends
+                // "ai-sdk/…" to it, and some gateways refuse that (Discord: weeme).
+                const modelFetch = withModelExtraBody(modelEntry?.extraBody, withCustomUserAgent(customHeadersObj, openaiNetworkFetch));
                 // Determine API format: use apiFormat if set, fallback to isResponseAPI for backwards compatibility;
                 // a model its gateway passes Responses through for goes on Responses (Magpie's Codex/Grok/Copilot GPT).
                 const format = resolveCustomApiFormat(provider, modelId);
@@ -17213,6 +17217,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         try {
             const { id: sourceThreadId } = req.params;
             const { targetMessageId, title } = req.body as { targetMessageId: string; title?: string };
+            const side = askedSideChat((req.body as { side?: unknown }).side);
 
             if (!targetMessageId) {
                 return res.status(400).json({ error: 'targetMessageId is required' });
@@ -17270,6 +17275,17 @@ Write it in the same language as the user's message (or the agent's reply if the
                 {
                     metadata: {
                         branchOf: sourceThreadId,
+                        // How many copies the clients leave out: those with parts,
+                        // as the loop below makes them.
+                        ...(side
+                            ? {
+                                  side: {
+                                      parent: sourceThreadId,
+                                      base: sourceThread.messages.slice(0, targetIndex + 1).filter(m => m.message.parts?.length).length,
+                                      run: side.run,
+                                  },
+                              }
+                            : {}),
                         ...(srcGroup ? { threadGroup: srcGroup } : {}),
                         ...(srcBot ? { botChat: { botId: srcBot } } : {}),
                         // A context window set for the chat is this one's too.
@@ -29095,8 +29111,8 @@ ${memoryList}`;
 
         // Force disable all tools and skills for image generation models (e.g., nano-banana)
         // These models generate images and should not have access to tools or skills
-        const forceNoTools = isImageOnlyModelName(modelId);
-        if (forceNoTools) {
+        const imageOnlyModel = isImageOnlyModelName(modelId);
+        if (imageOnlyModel) {
             console.log(`[Tools] Force-disabling all tools and skills for image generation model: ${modelId}`);
         }
 
@@ -29230,6 +29246,22 @@ ${memoryList}`;
         // enabledMCPServerIds) start active, whole: no analysis picks them
         // (Discord: dcca233 — a cron run could not use MCP).
         const cronMcpTools = threadForAnalysis && isCronThread(threadForAnalysis) ? mcpToolsForAnalysis.map(t => t.id) : [];
+        // Everything is switched off for this turn: no tools and the short prompt (plainChat.ts).
+        const plainChat = isPlainChat({
+            toolKeys: opts?.toolKeys,
+            enabledMCPServerIds: opts?.enabledMCPServerIds,
+            source: opts?.source,
+            acp: provider?.type === 'acp',
+            headless: headlessRun,
+            isolated: isolatedRun,
+            cron: !!threadForAnalysis && isCronThread(threadForAnalysis),
+            lead: isLeadThread(threadId),
+            artifacts: !!threadForAnalysis?.enableArtifacts,
+            threadSkillIds,
+            messages: turn.messages,
+            claude: isClaudeModel(effectiveProviderType, provider?.type === 'custom' ? resolveCustomApiFormat(provider, modelId) : '', modelId),
+        });
+        const forceNoTools = imageOnlyModel || plainChat;
 
         _perfPhase('pre-analysis setup');
 
@@ -29643,11 +29675,12 @@ ${memoryList}`;
             workspacePath: turn.workspacePath,
             workspaceHostId: turn.workspaceHostId,
             now,
-            crewCatalog: !isolatedRun && subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
+            crewCatalog: !isolatedRun && !plainChat && subagentsEnabled() ? getManagedAgentCatalogPrompt(undefined, { requireDelegationEnabled: false }) : null,
             headless: headlessRun,
             // An ACP agent brings its own tools and persona: a short head (turn-prompt.ts).
             acp: provider?.type === 'acp',
             ...(isolatedRun ? { isolated: true } : {}),
+            ...(plainChat ? { plainChat: true } : {}),
         };
         const sentAtTimeZone = opts?.userMessageMetadata?.sentAtTimeZone;
         const guideRequest = () => ({
@@ -29731,7 +29764,8 @@ ${memoryList}`;
         // What grows as the thread goes on (the picked skills, the cards of the
         // objects mentioned) stays out of the system prompt, which is in front
         // of the whole history: once blocks of the dynamic context (turnContext.ts).
-        const onceContext: string[] = [];
+        // The mood's rules come first (mood-once.ts).
+        const onceContext: string[] = [...(basePrompt.once ?? [])];
         // Today's time clues (turn-guide.ts): a once block, before the references.
         let turnClues = '';
         const turnGuide = async (framed?: { result?: { prompt: string; clues?: string }; fallback?: string }) => {

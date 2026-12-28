@@ -325,12 +325,8 @@ struct ActivitySegment: View {
                             // uneven gaps, and each burst popped in whole.
                             // The same view before and after the edge moves
                             // on, so what is still pending flows in too.
-                            Reveal(text: text, streaming: liveEdge && phase.parts.contains { $0.state == "streaming" }, fromStart: false) { shown, _, tail in
-                                Text(shown)
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.Text.secondary)
-                                    .modifier(StreamTail(tail: tail))
-                                    .textSelection(.enabled)
+                            Reveal(text: text, streaming: liveEdge && phase.parts.contains { $0.state == "streaming" }, fromStart: false) { shown, live, tail in
+                                LiveThinking(text: shown, live: live, tail: tail)
                             }
                         }
                     }

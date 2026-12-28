@@ -22,21 +22,35 @@ func (m SSHMachine) Connected() bool { return m.State == "connected" }
 // MachineError is why a computer wasn't added, renamed or forgotten.
 type MachineError struct {
 	// Code: unreachable, hc_missing, incompatible, already_added, name_taken,
-	// install_failed, bad_name, invalid_params, herdr_unavailable; "" when the
-	// computer asked is older than all this.
+	// install_failed, bad_name, invalid_params, herdr_unavailable; needs_login
+	// (its password is wanted), host_unknown (its key is new here),
+	// wrong_password, password_off, needs_code, host_changed, key_locked,
+	// key_failed, key_refused; "" when the computer asked is older than all
+	// this.
 	Code, Message, Hint string
+	// Host and Fingerprint are a key this computer sees for the first time.
+	Host, Fingerprint string
+}
+
+// MachineAdd is a computer to add: the one ssh reaches as Target, under Name
+// ("" is Herdr Core's pick). Password puts this computer's ssh key there first, HostKey
+// is the fingerprint the person said is right.
+type MachineAdd struct {
+	Target, Name      string
+	Install           bool
+	Password, HostKey string
 }
 
 func (e *MachineError) Error() string { return e.Message }
 
 const (
-	machineAddTimeout     = 100 * time.Second
+	machineAddTimeout     = 260 * time.Second // signing in is up to 80 s of it, twice
 	machineInstallTimeout = 11 * time.Minute
 )
 
 func machineErrorOf(r Response) *MachineError {
 	o := jobj(jobj(r.JSON)["error"])
-	return &MachineError{Code: jstr(o, "code"), Message: jstr(o, "message"), Hint: jstr(o, "hint")}
+	return &MachineError{Code: jstr(o, "code"), Message: jstr(o, "message"), Hint: jstr(o, "hint"), Host: jstr(o, "host"), Fingerprint: jstr(o, "fingerprint")}
 }
 
 func sshMachineOf(v any) (SSHMachine, bool) {
@@ -77,14 +91,20 @@ func (s *Store) machinePost(ctx context.Context, path string, body map[string]an
 	return r, nil
 }
 
-// AddMachine adds the computer ssh reaches as target, under name ("" is
-// Herdr Core's pick); install copies Herdr Core there first.
-func (s *Store) AddMachine(ctx context.Context, target, name string, install bool) (SSHMachine, error) {
-	body, timeout := map[string]any{"target": target}, machineAddTimeout
-	if name != "" {
-		body["name"] = name
+// AddMachine adds a computer ssh reaches; Install copies Herdr Core there
+// first.
+func (s *Store) AddMachine(ctx context.Context, add MachineAdd) (SSHMachine, error) {
+	body, timeout := map[string]any{"target": add.Target}, machineAddTimeout
+	if add.Name != "" {
+		body["name"] = add.Name
 	}
-	if install {
+	if add.Password != "" {
+		body["password"] = add.Password
+	}
+	if add.HostKey != "" {
+		body["hostKey"] = add.HostKey
+	}
+	if add.Install {
 		body["install"], timeout = true, machineInstallTimeout
 	}
 	r, err := s.machinePost(ctx, "/api/herdr/machines", body, timeout)

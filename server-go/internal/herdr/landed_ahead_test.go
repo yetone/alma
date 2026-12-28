@@ -32,7 +32,7 @@ func plainAhead(t *testing.T, cwd, base, head string) int {
 	if err != nil {
 		return n
 	}
-	if landsByContent(ctx, landedGit, cwd, base, head, strings.TrimSpace(mb)) {
+	if landsByContent(ctx, landedGitLines, cwd, base, head, strings.TrimSpace(mb)) {
 		return 0
 	}
 	return n

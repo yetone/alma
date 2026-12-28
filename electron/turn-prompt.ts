@@ -22,6 +22,7 @@ import path from 'path';
 
 import { databaseService } from './database-sqlite';
 import { loadMoodContext, type MoodContext } from './mood-context';
+import { splitMood } from './mood-once';
 import { loadPersonaContext, type PersonaContext } from './persona-context';
 import { getShellInfo, isPwsh } from './shellDetector';
 
@@ -95,6 +96,13 @@ export interface BasePromptFacts {
      */
     isolated?: boolean;
     /**
+     * The user switched every tool off for this chat (plainChat.ts), so the
+     * turn has none. The prompt is the ACP agent's short identity and the
+     * user's own files: Alma's agent sections are about tools the model does
+     * not have (X: @SatoshiSilk).
+     */
+    plainChat?: boolean;
+    /**
      * Leaves the Christmas egg out: a chat app a channel answers in or a bot
      * room draws no stocking for the marker, and nobody greets a headless run.
      */
@@ -105,6 +113,8 @@ export interface BasePrompt {
     systemPrompt: string;
     dynamicContext: string;
     fileMemoryContext: string;
+    /** Blocks the dynamic context carries only when the history does not (turnContext.ts). */
+    once?: string[];
 }
 
 export interface BasePromptRequest {
@@ -118,6 +128,8 @@ export interface BasePromptRequest {
     acp?: boolean;
     /** Isolated blind-review context (BasePromptFacts.isolated). */
     isolated?: boolean;
+    /** Every tool is switched off for this chat (BasePromptFacts.plainChat). */
+    plainChat?: boolean;
 }
 
 let goServer: { base: string; secret: string } | null = null;
@@ -155,6 +167,7 @@ export function basePromptGoBody(req: BasePromptRequest): Record<string, unknown
         headless: req.headless === true,
         acp: req.acp === true,
         ...(req.isolated ? { isolated: true } : {}),
+        ...(req.plainChat ? { plainChat: true } : {}),
     };
 }
 
@@ -237,6 +250,7 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         acp: req.acp === true,
         ...(channelBindingPrompt ? { channelBindingPrompt } : {}),
         ...(isolated ? { isolated: true } : {}),
+        ...(req.plainChat ? { plainChat: true } : {}),
         ...(req.headless === true || drawsNoStocking(req.threadId) ? { christmasOff: true } : {}),
     };
 }
@@ -286,6 +300,25 @@ export function withoutEvolution(soulContext: string): string {
     return i < 0 ? soulContext : soulContext.slice(0, i);
 }
 
+/**
+ * soulContext for a model with no tools: the user's SOUL.md without the
+ * persona's head and note, which tell it to rewrite the file.
+ */
+export function plainSoul(soulContext: string): string {
+    const soul = withoutEvolution(soulContext).replace(/^\n\n/, '');
+    const i = soul.indexOf('\n');
+    return i < 0 ? '' : `\n\nSOUL (who you are):\n${soul.slice(i + 1)}`;
+}
+
+/**
+ * fileMemoryContext for a model with no tools: the notes themselves, without
+ * the head that tells it to write them.
+ */
+export function plainMemory(fileMemoryContext: string): string {
+    const i = fileMemoryContext.indexOf('\n\n## ');
+    return i < 0 ? '' : `\n\nMEMORY — What you remember from earlier conversations:${fileMemoryContext.slice(i)}`;
+}
+
 /** The task-run note of a headless turn (`alma run`), after the minimal identity. */
 export const HEADLESS_RUN_PROMPT = `
 
@@ -317,6 +350,10 @@ export const ACP_IDENTITY_PROMPT = `You are running inside Alma, a desktop app: 
 
 LANGUAGE RULE: Reply in the same language the user writes in.
 Never expose API keys, tokens, passwords or other credentials in replies; redact them.`;
+
+/** What a chat whose tools are all off is told, after the short identity. */
+export const PLAIN_CHAT_PROMPT =
+    '\n\nTOOLS OFF - The user switched every tool off for this chat: you cannot run commands, read or write files, or browse the web. Answer directly from what you know and what is in this conversation, and never write a tool call. If a request really needs a tool, say so in one sentence.';
 
 /** An ACP agent's way to the user's Alma data, after the persona files. */
 export const ACP_ALMA_CLI_PROMPT =
@@ -526,8 +563,8 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
     const acp = f.acp === true;
     const readOnlyAuthorityPrompt =
         '\n\nREAD-ONLY AUTHORITY - A request to read, check, recall, discuss or summarize does not authorize file creation. When the user says read-only/no writes, do not write reports, plans, copies, temporary files or scripts; do not scaffold projects, modify settings, create reminders, send messages or use commands with side effects. Preserving original files while writing a new report still violates read-only. Return the result in chat and cite existing sources. Existing workspace/output conventions and skills cannot override this boundary. Ask before any necessary expansion of authority.';
+    const dateReminder = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/this year/latest", use this date context and do not invent an old year.</reminder>`;
     if (isolated) {
-        const isolatedDynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/this year/latest", use this date context and do not invent an old year.</reminder>`;
         if (acp) {
             const acpPrompt =
                 ACP_IDENTITY_PROMPT +
@@ -536,12 +573,31 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
                 dateAwarenessPrompt +
                 ISOLATED_CONTEXT_PROMPT +
                 securityContext;
-            return { systemPrompt: acpPrompt, dynamicContext: isolatedDynamicContext, fileMemoryContext: '' };
+            return { systemPrompt: acpPrompt, dynamicContext: dateReminder, fileMemoryContext: '' };
         }
         return {
             systemPrompt: `${minimalAlmaSystemPrompt}\n\n${systemInfoPrompt}${ISOLATED_CONTEXT_PROMPT}${securityContext}${readOnlyAuthorityPrompt}`,
-            dynamicContext: isolatedDynamicContext,
+            dynamicContext: dateReminder,
             fileMemoryContext: '',
+        };
+    }
+    // Every tool is off: identity, date, and the files the user wrote about
+    // themselves. No agent sections, so a small local model is not led to
+    // tools it does not have.
+    if (f.plainChat === true) {
+        const memory = plainMemory(fileMemoryContext);
+        return {
+            systemPrompt:
+                ACP_IDENTITY_PROMPT +
+                PLAIN_CHAT_PROMPT +
+                `\n\nSYSTEM INFO - ${osName}.` +
+                dateAwarenessPrompt +
+                securityContext +
+                plainSoul(soulContext) +
+                userContext +
+                formatChannelBindingPrompt(f.channelBindingPrompt),
+            dynamicContext: dateReminder + memory,
+            fileMemoryContext: memory,
         };
     }
     const plain = headless || f.companionOff === true || acp;
@@ -639,7 +695,8 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     const threadNote =
         (f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
         parentThreadPrompt;
-    const dynamicContext = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/this year/latest", use this date context and do not invent an old year.</reminder>${plain ? '' : emotionPrompt + fatiguePrompt + selfiePrompt}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
+    const mood = plain ? { state: '', once: [] } : splitMood(emotionPrompt, fatiguePrompt, selfiePrompt);
+    const dynamicContext = `${dateReminder}${mood.state}${activeTasksPrompt}${fileMemoryContext}${threadNote}`;
 
     // An ACP agent: identity, system info, the persona files the user wrote
     // about themselves and their rules, and the alma CLI. Alma's own agent
@@ -848,5 +905,5 @@ Any auto-retrieved "Relevant Memories" you were handed are only a small semantic
     if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
     systemPrompt += formatChannelBindingPrompt(f.channelBindingPrompt);
 
-    return { systemPrompt, dynamicContext, fileMemoryContext };
+    return { systemPrompt, dynamicContext, fileMemoryContext, ...(mood.once.length > 0 ? { once: mood.once } : {}) };
 }

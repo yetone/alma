@@ -50,9 +50,9 @@ func (a *App) hdsShowHost(id string) {
 // hdsAllRows is one computer's chats for All computers, its pinned ones
 // apart; none while the computer can't show any yet.
 type hdsAllRows struct {
-	list, pinned, later []herdr.Conversation
-	laterMap            map[string]int64
-	activeTab           string
+	list, pinned, later, done []herdr.Conversation
+	laterMap                  map[string]int64
+	activeTab                 string
 }
 
 func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
@@ -78,6 +78,7 @@ func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		})
 	}
 	a.hdsAllLater(c, p, hss, rows, now)
+	a.hdsAllDone(c, p, hss, rows, now) // hds_done.go
 }
 
 // hdsAllRowsOf is hs's chats, pinned ones apart (hds_pinned.go).
@@ -92,16 +93,18 @@ func (a *App) hdsAllRowsOf(hs hdsSel, now int64) hdsAllRows {
 	_, list = hdsSplitSnoozed(list, now)
 	laterMap := a.hdsLaterTabs(hs.Host.ID)
 	laterRows, list := hdsSplitLater(laterMap, list, now)
+	doneRows, list := hdsSplitDone(st.DoneTabs, list)
 	activeTab := ""
 	if pane := st.Snapshot.FindPane(hdsActivePane(hs, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(st.Snapshot, pane.ID)
 	}
 	if a.hds.unreadOnly {
 		laterRows = hdsUnreadOf(laterRows, activeTab)
+		doneRows = hdsUnreadOf(doneRows, activeTab)
 		list = hdsUnreadOf(list, activeTab)
 	}
 	pinned, list := hdsSplitPinned(a.hdsPinnedTabs(hs.Host.ID), list)
-	return hdsAllRows{list: list, pinned: pinned, later: laterRows, laterMap: laterMap, activeTab: activeTab}
+	return hdsAllRows{list: list, pinned: pinned, later: laterRows, done: doneRows, laterMap: laterMap, activeTab: activeTab}
 }
 
 // hdsAllLater is the combined Later section at the bottom of All computers.
@@ -234,8 +237,8 @@ func (a *App) hdsAllHost(c *ui.Context, p *theme.Palette, hs hdsSel, rows hdsAll
 
 	list, activeTab := rows.list, rows.activeTab
 	if len(list) == 0 {
-		if len(rows.pinned) > 0 || len(rows.later) > 0 {
-			return // all of them are in Pinned or Later
+		if len(rows.pinned) > 0 || len(rows.later) > 0 || len(rows.done) > 0 {
+			return // all of them are in Pinned, Later or Done
 		}
 		if s.unreadOnly {
 			note(i18n.T("herdr.sidebar.allRead", "All caught up"))

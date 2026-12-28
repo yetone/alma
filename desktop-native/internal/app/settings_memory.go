@@ -952,29 +952,18 @@ func (a *App) memSearchCard(c *ui.Context, p *theme.Palette, st *memState) {
 	})
 }
 
-// memDurabilityChip is the temporary (stone) / permanent (slate) chip.
+// memDurabilityChip is the temporary / permanent chip, drawn like the chips
+// beside it: the icon and the word tell the two apart, not a colour.
 func memDurabilityChip(c *ui.Context, p *theme.Palette, durability, label string, px float32) ui.Element {
-	temp := durability == "temporary"
-	var edge, fg, bg ui.Color
-	switch {
-	case temp && p.Dark:
-		edge, fg, bg = ui.Hex("#44403b").Alpha(0.4), ui.Hex("#79716b"), ui.Hex("#292524").Alpha(0.2)
-	case temp:
-		edge, fg, bg = ui.Hex("#e7e5e4").Alpha(0.5), ui.Hex("#a6a09b"), ui.Hex("#fafaf9").Alpha(0.3)
-	case p.Dark:
-		edge, fg, bg = ui.Hex("#314158").Alpha(0.4), ui.Hex("#62748e"), ui.Hex("#1d293d").Alpha(0.2)
-	default:
-		edge, fg, bg = ui.Hex("#e2e8f0").Alpha(0.5), ui.Hex("#90a1b9"), ui.Hex("#f8fafc").Alpha(0.3)
-	}
 	icon := siMemInfinity
-	if temp {
+	if durability == "temporary" {
 		icon = siMemClock
 	}
-	chip := ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Padding(sgChipPadY, px).Radius(4).Border(1, edge).Background(bg)
+	chip := ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Padding(sgChipPadY, px).Radius(4).Border(1, p.Border.Alpha(0.6))
 	chip.Children(func() {
-		ui.Icon(c, icon).Size(9.75, 9.75).Shrink(0).TextColor(fg)
+		ui.Icon(c, icon).Size(9.75, 9.75).Shrink(0).TextColor(p.MutedForeground)
 		if label != "" {
-			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).MaxLines(1)
+			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
 		}
 	})
 	return chip
@@ -1020,11 +1009,7 @@ func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState, activit
 			ui.Text(c, T("settings.memory.loading", "Loading memories...")).Padding(sgEmptyPadY, 0).TextAlign(ui.Center).FontSize(13).LineHeight(czDenLH()).TextColor(muted)
 		case len(st.memories) == 0:
 			ui.Column(c).Padding(sgEmptyPadY, 0).AlignItems(ui.Center).Children(func() {
-				col := ui.Hex("#d1d5dc")
-				if p.Dark {
-					col = ui.Hex("#4a5565")
-				}
-				ui.Icon(c, siMemBrain).Size(39, 39).TextColor(col).Margin(0, 0, sgListItemPad, 0)
+				ui.Icon(c, siMemBrain).Size(39, 39).TextColor(muted.Alpha(0.5)).Margin(0, 0, sgListItemPad, 0)
 				ui.Text(c, T("settings.memory.noMemories", "")).FontSize(13).LineHeight(czDenLH()).TextAlign(ui.Center).TextColor(muted)
 			})
 		default:
@@ -1043,11 +1028,9 @@ func (a *App) memListCard(c *ui.Context, p *theme.Palette, st *memState, activit
 func (a *App) memItem(c *ui.Context, p *theme.Palette, st *memState, m api.Memory) {
 	T := i18n.T
 	muted := p.MutedForeground
-	bg, edge := ui.Hex("#f9fafb"), ui.Hex("#e5e7eb")
-	if p.Dark {
-		bg, edge = ui.Hex("#1e2939"), ui.Hex("#364153")
-	}
-	ui.Column(c.Key("m"+m.ID)).Padding(sgStackY).Radius(swCardRadius).Background(bg).Border(1, edge).Children(func() {
+	// The card's own colour shows through, as in the search results and the
+	// statistics above.
+	ui.Column(c.Key("m"+m.ID)).Padding(sgStackY).Radius(swCardRadius).Border(1, p.Border.Alpha(0.6)).Children(func() {
 		if st.editID == m.ID {
 			sStack(c, sgCardListGap, func() {
 				g3Textarea(c.Key("edit"), p, &st.editText, "", 0).MinHeight(80).Radius(swCardRadius)

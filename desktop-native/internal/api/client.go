@@ -297,11 +297,47 @@ func (c *Client) BranchThread(ctx context.Context, sourceID, targetMessageID str
 // BranchThreadTitled is BranchThread with the new thread's title ("" lets
 // the server name it).
 func (c *Client) BranchThreadTitled(ctx context.Context, sourceID, targetMessageID, title string) (*ThreadWithMessages, error) {
-	var out ThreadWithMessages
 	body := map[string]any{"targetMessageId": targetMessageID}
 	if title != "" {
 		body["title"] = title
 	}
+	return c.branchThread(ctx, sourceID, body)
+}
+
+// BranchSideChat branches a thread into a side chat beside it: a branch
+// marked with what it is beside, how much of it is copied, and run, whether
+// it may run commands (metadata.side; an older server leaves the mark out).
+func (c *Client) BranchSideChat(ctx context.Context, sourceID, targetMessageID, title string, run bool) (*ThreadWithMessages, error) {
+	return c.branchThread(ctx, sourceID, map[string]any{"targetMessageId": targetMessageID, "title": title, "side": map[string]any{"run": run}})
+}
+
+// SideChat is a row of GET /api/side-chats.
+type SideChat struct {
+	ID        string          `json:"id"`
+	Title     string          `json:"title"`
+	Parent    string          `json:"parent"`
+	Base      int             `json:"base"`
+	Run       bool            `json:"run"`
+	UpdatedAt string          `json:"updatedAt"`
+	SideChat  json.RawMessage `json:"sideChat"`
+}
+
+// SideChats is the side chats beside parent: a thread's ID, or
+// "agent:<host>:<session>". An older server has no such route (404).
+func (c *Client) SideChats(ctx context.Context, parent string) ([]SideChat, error) {
+	var out []SideChat
+	return out, c.do(ctx, http.MethodGet, "/api/side-chats?parent="+url.QueryEscape(parent), nil, &out)
+}
+
+// ThreadsByID is GET /api/threads?ids=…: those of ids that are there, the
+// ones no list shows too.
+func (c *Client) ThreadsByID(ctx context.Context, ids []string) ([]Thread, error) {
+	var out []Thread
+	return out, c.do(ctx, http.MethodGet, "/api/threads?ids="+url.QueryEscape(strings.Join(ids, ",")), nil, &out)
+}
+
+func (c *Client) branchThread(ctx context.Context, sourceID string, body map[string]any) (*ThreadWithMessages, error) {
+	var out ThreadWithMessages
 	if err := c.do(ctx, http.MethodPost, "/api/threads/"+url.PathEscape(sourceID)+"/branch", body, &out); err != nil {
 		return nil, err
 	}

@@ -589,10 +589,7 @@ func (a *App) deleteButton(c *ui.Context, p *theme.Palette, id string) bool {
 	}
 	var b ui.Element
 	if armed {
-		// Armed, it is the destructive text button (mgBtn), small.
-		confirm := i18n.T("common.confirmDelete", "Click again to confirm")
-		b = mgBtn(c.Key("sbDel"), p, btnOpt{V: btnDestructive, Sm: true, Icon: luTrash2, Label: i18n.T("common.delete", "Delete")}).
-			Shrink(0).Label(confirm).Tooltip(confirm)
+		b = sbArmedDelete(c, p)
 	} else {
 		b = ui.ButtonBase(c.Key("sbDel")).Height(22).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
 	}
@@ -627,6 +624,36 @@ func (a *App) deleteButton(c *ui.Context, p *theme.Palette, id string) bool {
 	c.After(3 * time.Second)
 	return true
 }
+
+// sbArmedDelete is the armed "Delete" at a list row's end: a small pill
+// with the same air (4 to 5) over, under and after it in a 28 to 30 high
+// row. mgBtn's small button is 26 high and set in the title's size: it
+// filled the row from edge to edge. What takes the click is 22 high, as
+// the × it stands in for, so the second click lands where the first did.
+func sbArmedDelete(c *ui.Context, p *theme.Palette) ui.Element {
+	confirm := i18n.T("common.confirmDelete", "Click again to confirm")
+	b := ui.ButtonBase(c.Key("sbDel")).Height(22).AlignItems(ui.Center).Shrink(0).Label(confirm).Tooltip(confirm)
+	hovered, down := b.Hovered(), b.Pressed()
+	return b.Children(func() {
+		pill := ui.Row(c.Key("pill")).Height(sbArmedH).Padding(0, 7).Radius(sbArmedRadius).AlignItems(ui.Center)
+		bg, fg := p.Destructive.Alpha(0.12), p.Destructive // --red-soft
+		if hovered {
+			bg = p.Destructive.Alpha(0.17)
+		}
+		pill.Background(bg)
+		fg = w3Button(pill, btnDestructive, hovered, down, fg) // w3_retro.go
+		mgPress(pill, .96, down)
+		pill.Transition(colorFade(hoverDuration))
+		pill.Children(func() {
+			ui.Text(c, i18n.T("common.delete", "Delete")).FontSize(mgTextLabel).LineHeight(1.3).FontWeight(500).TextColor(fg).NoWrap()
+		})
+	})
+}
+
+const (
+	sbArmedH      = 20
+	sbArmedRadius = 5
+)
 
 // selectBar heads the list in Select Mode (mb-2 px-1): "N selected", the
 // destructive ghost Delete, and X to leave.

@@ -97,10 +97,12 @@ func botTitleFace(c *ui.Context, p *theme.Palette, bot *api.BotProfile, size flo
 // botIMSender is who a row of the stream belongs to.
 type botIMSender struct {
 	key    string // identity: rows of one sender in one group
+	slug   string
 	name   string
 	avatar *string
 	color  string
-	self   bool // the user's own message, on the right
+	self   bool   // the user's own message, on the right
+	ran    string // what a bot's reply was written with, beside its name
 }
 
 // botIMSenderOf reads a message's sender: the user, the botAuthor the server
@@ -161,7 +163,7 @@ func botIMSenderOfMeta(ba api.BotAuthorMeta) botIMSender {
 	if key == "" {
 		key = ba.Name
 	}
-	return botIMSender{key: "bot:" + key, name: ba.Name, avatar: ba.Avatar, color: color}
+	return botIMSender{key: "bot:" + key, slug: ba.Slug, name: ba.Name, avatar: ba.Avatar, color: color, ran: botRanLabel(ba.Name, ba.Harness, ba.ModelName)}
 }
 
 // botAuthorMetaOf is a BotProfile as metadata.botAuthor.
@@ -288,7 +290,9 @@ func (a *App) botIMRows(ts *threadState, msgs []api.Message) []botIMRow {
 		rows = append(rows, botIMRow{msg: m, s: a.botIMSenderOf(ts, m), t: botIMMsgTime(m), dm: dm, live: generating && i == tail})
 	}
 	sameGroup := func(a, b *botIMRow) bool {
-		if a.s.key != b.s.key {
+		// A bot moved to another model says its name again. In its own chat
+		// neither is drawn.
+		if a.s.key != b.s.key || !dm && a.s.ran != b.s.ran {
 			return false
 		}
 		if a.t.IsZero() || b.t.IsZero() {
@@ -485,13 +489,20 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 			}
 			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(botIMBodyPct(r))
 			herdrChats := !r.s.self && len(botIMHerdrChats(r.msg)) > 0
-			if herdrChats {
-				col.AlignItems(ui.Start) // the cards' width doesn't stretch a short bubble
+			named := r.head && !r.s.self && !r.dm && r.s.name != ""
+			if herdrChats || named && r.s.ran != "" {
+				col.AlignItems(ui.Start) // the cards' or the name's width doesn't stretch a short bubble
 			}
 			col.Children(func() {
-				if r.head && !r.s.self && !r.dm && r.s.name != "" {
-					ui.Text(c, r.s.name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-						MaxLines(1).Ellipsis("…").Margin(0, 0, 3, 0).Unselectable()
+				if named {
+					ui.Row(c.Key("im-name")).Gap(6).MaxWidthPercent(100).Margin(0, 0, 3, 0).Children(func() {
+						ui.Text(c, r.s.name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+							MaxLines(1).Ellipsis("…").MinWidth(0).Unselectable()
+						if r.s.ran != "" {
+							ui.Text(c, r.s.ran).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(.6)).
+								MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Unselectable()
+						}
+					})
 				}
 				if botIMHasBubble(r.msg) {
 					a.botIMBubble(c, p, ts, r, avail)
@@ -517,10 +528,12 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 	})
 }
 
-// botIMSeed is a sender's avatar seed: its slug, else its name.
+// botIMSeed is a sender's avatar seed: its slug, else its name, as wherever
+// else its face is drawn. A bot that never picked a face had another one
+// beside its bubbles than on the room's bar, from its id.
 func botIMSeed(s botIMSender) string {
-	if s.key != "" {
-		return strings.TrimPrefix(s.key, "bot:")
+	if s.slug != "" {
+		return s.slug
 	}
 	return s.name
 }

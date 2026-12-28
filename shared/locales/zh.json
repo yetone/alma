@@ -2692,7 +2692,7 @@
             },
             "settleThread": {
                 "label": "标记完成并前往下一个对话",
-                "description": "将当前对话标记为完成并打开下一个；对已完成的对话再按一次则恢复"
+                "description": "将当前对话（包括 Agent 对话）标记为完成并打开下一个；对已完成的对话再按一次则恢复"
             },
             "archiveConversation": {
                 "label": "归档对话",
@@ -6880,12 +6880,24 @@
             "oldCore": "{{name}} 上的 Herdr Core 版本太旧，Alma 可以更新它。",
             "installAdd": "安装并添加",
             "updateAdd": "更新并添加",
-            "unreachable": "连不上 {{name}}：{{error}}。请确认“ssh {{name}}”无需输入密码就能登录。",
+            "unreachable": "连不上 {{name}}：{{error}}。请在终端里确认“ssh {{name}}”能连上。",
             "alreadyAdded": "这台电脑已经添加过了。",
             "nameTaken": "已有另一台电脑使用这个名称。",
             "badName": "名称只能用字母 a–z、数字和 - _ .。",
             "noCore": "使用 SSH 需要这台电脑上运行着 Herdr Core。",
-            "installFailed": "无法在 {{name}} 上安装 Herdr Core：{{error}}"
+            "installFailed": "无法在 {{name}} 上安装 Herdr Core：{{error}}",
+            "password": "密码",
+            "passwordOnce": "只用一次，用来把这台电脑的 SSH 密钥放到 {{name}} 上，Alma 不会保存。",
+            "newKey": "第一次连接 {{name}}，它的密钥是：",
+            "signInAdd": "登录并添加",
+            "trustAdd": "信任并添加",
+            "wrongPassword": "{{name}} 不接受这个密码。",
+            "keysOnly": "{{name}} 只接受 SSH 密钥登录。请先把这台电脑的 SSH 密钥放过去，再重新添加。",
+            "needsCode": "{{name}} 除了密码还要求别的验证。请先把这台电脑的 SSH 密钥放过去，再重新添加。",
+            "keyChanged": "{{name}} 的密钥和这台电脑记住的不一样。如果那台电脑重装过，请从 ~/.ssh/known_hosts 里删掉旧密钥，再重新添加。",
+            "keyLocked": "这台电脑的 SSH 密钥设有口令。请先把它加入 ssh-agent，再试一次。",
+            "keyFailed": "无法把这台电脑的 SSH 密钥放到 {{name}} 上：{{error}}",
+            "keyRefused": "这台电脑的 SSH 密钥已经放到 {{name}} 上，但对方仍不让登录。请检查那边的 SSH 设置。"
         },
         "manage": {
             "title": "电脑",
@@ -7705,6 +7717,13 @@
             "moved": "已移到稍后 · {{when}}",
             "changeFailed": "无法更新稍后状态：{{error}}"
         },
+        "done": {
+            "menu": "完成",
+            "section": "已完成",
+            "back": "已移回列表",
+            "busy": "这个对话还没结束",
+            "changeFailed": "无法更新完成状态：{{error}}"
+        },
         "widget": {
             "thisComputer": "这台电脑",
             "missing": "{{name}} 已不在{{computer}}上",
@@ -8417,6 +8436,9 @@
             "roleLead": "主导",
             "roleReviewer": "审核",
             "addMember": "+ 成员",
+            "modelOwn": "{{model}} · 该机器人自己的模型",
+            "modelRoom": "{{model}} · 房间的模型",
+            "modelDefault": "{{model}} · 默认模型",
             "done": "完成",
             "resume": "继续",
             "pause": "暂停",

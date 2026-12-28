@@ -44,6 +44,7 @@ struct WorktreeSheet: View {
                     Section { Text(error).foregroundStyle(Theme.Text.destructive) }
                 }
             }
+            .clearOnGlass()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

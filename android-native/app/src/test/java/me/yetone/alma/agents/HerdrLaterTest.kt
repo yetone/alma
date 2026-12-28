@@ -2,6 +2,7 @@ package me.yetone.alma.agents
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
@@ -22,8 +23,32 @@ class HerdrLaterTest {
         val later = LinkedHashMap<String, Long>()
         var failPut = false
         var lastPut: JsonValue? = null
+        /** null: a host too old to keep them. */
+        var done: LinkedHashMap<String, Long>? = null
+        /** A tab whose agent works: the host won't mark it. */
+        var busy: String? = null
 
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+            if (path.startsWith("/api/herdr/done")) {
+                val marks = done ?: return HttpResponse(404, emptyMap(), ByteArray(0))
+                if (method == "PUT") {
+                    val parsed = body?.let { JsonValue.parse(it) }
+                    lastPut = parsed
+                    val tab = parsed?.get("tab")?.string.orEmpty()
+                    if (tab == busy) {
+                        val refusal = JsonValue.of("error" to JsonValue.of("code" to "busy", "message" to "This chat isn't finished yet."))
+                        return HttpResponse(409, emptyMap(), refusal.encoded())
+                    }
+                    val at = parsed?.get("done")?.long
+                    when {
+                        at != null -> marks[tab] = at
+                        parsed?.get("done")?.bool == true -> marks[tab] = 1_800_000_000_000L
+                        else -> marks.remove(tab)
+                    }
+                    if (tab in marks) later.remove(tab)
+                }
+                return HttpResponse(200, mapOf("content-type" to "application/json"), JsonValue.of("tabs" to marks).encoded())
+            }
             if (path.startsWith("/api/herdr/later")) {
                 if (method == "PUT") {
                     val parsed = body?.let { JsonValue.parse(it) }
@@ -39,7 +64,7 @@ class HerdrLaterTest {
                         val tab = parsed?.get("tab")?.string
                         val until = parsed?.get("until")?.long
                         if (tab != null) {
-                            if (until != null && until > 0) later[tab] = until else later.remove(tab)
+                            if (until != null && until > 0) { later[tab] = until; done?.remove(tab) } else later.remove(tab)
                         }
                     }
                 }
@@ -90,6 +115,77 @@ class HerdrLaterTest {
         model.setLater("tab-fail", t2)
         assertNull(model.later?.get("tab-fail"))
         assertEquals(t2, model.later?.get("tab-2"))
+    }
+
+    @Test fun doneIsKeptByTheHostAndExcludesLater() = runBlocking {
+        val backend = FakeLaterBackend().apply { done = LinkedHashMap() }
+        val model = AgentsModel(backend, CoroutineScope(Dispatchers.Unconfined))
+        assertNull("nothing is offered before the host has answered", model.doneTabs)
+
+        val marked = Instant.ofEpochMilli(1_790_000_000_000L)
+        assertTrue(model.apply(JsonValue.of("type" to "done", "tabs" to mapOf("tab-1" to marked.toEpochMilli()))))
+        assertEquals(mapOf("tab-1" to marked), model.doneTabs)
+
+        assertTrue(model.apply(JsonValue.of("type" to "later", "tabs" to emptyMap<String, Long>())))
+        // A chat put off is put off no longer once it is Done.
+        val until = Instant.ofEpochMilli(1_900_000_000_000L)
+        model.setLater("tab-2", until)
+        model.setDone("tab-2", true)
+        assertEquals(JsonValue.of("tab" to "tab-2", "done" to true), backend.lastPut)
+        assertEquals("the host's own time", Instant.ofEpochMilli(1_800_000_000_000L), model.doneTabs?.get("tab-2"))
+        assertNull(model.later?.get("tab-2"))
+
+        // And the other way round.
+        model.setLater("tab-2", until)
+        assertNull(model.doneTabs?.get("tab-2"))
+        assertEquals(until, model.later?.get("tab-2"))
+
+        // Undo of that gives the mark back as it was.
+        model.setDone("tab-2", true, marked)
+        assertEquals(marked.toEpochMilli(), backend.lastPut?.get("done")?.long)
+        assertEquals(marked, model.doneTabs?.get("tab-2"))
+
+        model.setDone("tab-2", false)
+        assertEquals(JsonValue.of("tab" to "tab-2", "done" to false), backend.lastPut)
+        assertNull(model.doneTabs?.get("tab-2"))
+    }
+
+    @Test fun aChatStillAtWorkIsNotMarkedDone() = runBlocking {
+        val backend = FakeLaterBackend().apply { done = LinkedHashMap(); busy = "tab-1" }
+        val model = AgentsModel(backend, CoroutineScope(Dispatchers.Unconfined))
+        val until = Instant.ofEpochMilli(1_900_000_000_000L)
+        assertTrue(model.apply(JsonValue.of("type" to "later", "tabs" to emptyMap<String, Long>())))
+        model.setLater("tab-1", until)
+        val e = runCatching { model.setDone("tab-1", true) }.exceptionOrNull()
+        assertEquals("This chat isn't finished yet", e?.message)
+        assertEquals(emptyMap<String, Instant>(), model.doneTabs)
+        assertEquals("still put off", mapOf("tab-1" to until), model.later)
+    }
+
+    @Test fun aHostWithoutDoneOffersNone() = runBlocking {
+        val model = AgentsModel(FakeLaterBackend(), CoroutineScope(Dispatchers.Unconfined))
+        assertTrue(runCatching { model.setDone("tab-1", true) }.isFailure)
+        assertNull(model.doneTabs)
+    }
+
+    @Test fun fleetScopesDoneAcrossComputers() = runBlocking {
+        val b1 = FakeLaterBackend().apply { done = LinkedHashMap() }
+        val m1 = AgentsModel(b1, CoroutineScope(Dispatchers.Unconfined)).apply { devShow(snap("t1"), live = true) }
+        // The second computer runs an older Alma.
+        val m2 = AgentsModel(FakeLaterBackend(), CoroutineScope(Dispatchers.Unconfined)).apply { devShow(snap("t1"), live = true) }
+        assertTrue(m1.apply(JsonValue.of("type" to "done", "tabs" to emptyMap<String, Long>())))
+        val fleet = AgentFleet(listOf(
+            AgentFleet.Member("mac", "Mac", m1, null),
+            AgentFleet.Member("studio", "Studio", m2, "studio"),
+        ))
+        val other = HerdrScope.scoped("t1", "studio")
+        assertTrue(fleet.keepsDone("t1"))
+        assertFalse(fleet.keepsDone(other))
+        // Both finished and weren't opened: news of each, until one is Done.
+        assertEquals(setOf("t1", other), fleet.doneUnread.map { it.tabID }.toSet())
+        fleet.setDone(fleet.snapshot.tab("t1")!!, true)
+        assertEquals(setOf("t1"), fleet.doneTabs?.keys)
+        assertEquals(listOf(other), fleet.doneUnread.map { it.tabID })
     }
 
     @Test fun fleetScopesLaterAcrossComputers() {

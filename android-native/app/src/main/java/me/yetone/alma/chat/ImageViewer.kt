@@ -270,6 +270,7 @@ fun ImageLightboxView(
     }
     LaunchedEffect(Unit) { if (item.startAnnotating && onEdit != null) annotating = true }
 
+    me.yetone.alma.design.HidesWhatItCovers { dragY.value == 0f }
     Box(Modifier.fillMaxSize().onSizeChanged { room = it }) {
         Box(
             Modifier.fillMaxSize()

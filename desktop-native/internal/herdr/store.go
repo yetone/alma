@@ -319,7 +319,10 @@ type State struct {
 	Groups map[string]ThreadGroup
 	// Later maps tab ID → unix ms expiry on this host; nil when the host is
 	// an older Alma that doesn't keep Later (the app falls back to local prefs).
-	Later    map[string]int64
+	Later map[string]int64
+	// DoneTabs maps tab ID → unix ms it was marked Done on this host; nil when
+	// the host's Alma keeps none, and nothing offers it.
+	DoneTabs map[string]int64
 	Restarts map[string]Restart
 	// Archived is how many chats the host's Alma archived (archive.go);
 	// CanArchive is false against an older one, which can't.
@@ -522,6 +525,7 @@ func (s *Store) run(ctx context.Context) {
 	go s.loadPins(ctx)
 	go s.loadGroups(ctx)
 	go s.loadLater(ctx)
+	go s.loadDone(ctx)
 	go s.loadAgents(ctx)
 	delay := time.Second
 	// A socket that just closed redials once straight away before the page
@@ -673,6 +677,8 @@ func (s *Store) apply(j map[string]any) {
 		s.takeGroups(j)
 	case "later":
 		s.takeLater(j)
+	case "done":
+		s.takeDone(j)
 	case "archived":
 		n, _ := jnum(j, "count")
 		s.update(func(st *State) { st.CanArchive, st.Archived = true, n })

@@ -97,10 +97,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** How close to the end still counts as "at the bottom" (points). */
-private val bottomSlack = 48.dp
+internal val bottomSlack = 48.dp
 
-private const val FOOTER_KEY = "footer"
-private const val BOTTOM_KEY = "bottom"
+internal const val FOOTER_KEY = "footer"
+internal const val BOTTOM_KEY = "bottom"
 
 internal object ChatListMath {
     fun bottomIndex(messageCount: Int, hasFooter: Boolean): Int =
@@ -225,7 +225,7 @@ class ScrollMemo {
 
 /** `onChange(of:)`: runs [action] when [value] changes after the first composition. */
 @Composable
-private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
+internal fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
     val holder = remember { arrayOf<Any?>(value) }
     LaunchedEffect(value) {
         @Suppress("UNCHECKED_CAST") val old = holder[0] as T
@@ -241,7 +241,7 @@ private fun <T> OnChange(value: T, action: suspend CoroutineScope.(old: T, new: 
  * composed the whole page and its composer again (X: @Orz_C).
  */
 @Composable
-private fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
+internal fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T, new: T) -> Unit) {
     val get by rememberUpdatedState(read)
     val act by rememberUpdatedState(action)
     LaunchedEffect(Unit) {
@@ -257,7 +257,7 @@ private fun <T> OnChangeOf(read: () -> T, action: suspend CoroutineScope.(old: T
 
 /** Its own recompose scope: what [content] reads recomposes only it. */
 @Composable
-private fun Scoped(content: @Composable () -> Unit) = content()
+internal fun Scoped(content: @Composable () -> Unit) = content()
 
 /** Bodies run, for tests that count what a tap redoes (ChatTapCostTest). */
 internal object ChatStats { @JvmField var chat = 0; @JvmField var rows = 0; @JvmField var composer = 0 }
@@ -299,6 +299,12 @@ fun ChatView(
     LaunchedEffect(lead?.links) { lead?.links?.let { model.leading = it.lead?.active == true } }
     var handOff by remember { mutableStateOf(false) }
     var scheduleShown by remember { mutableStateOf(false) }
+    // The side chat over this one (SideChatPage.kt): a quick question beside
+    // the chat. Not from Alma's own conversation, a bot's, or a chat that is
+    // a side chat itself.
+    val sideDoor = rememberSideChatDoor { quote, question -> SideChatAsk.beside(app, model, quote, question) }
+    val offersSide = !LocalPersonalChat.current && app.bots.room(model.threadId) == null &&
+        app.bots.dmBot(model.threadId) == null && model.side == null && app.settings.shows(Feature.SideChat)
     var roomBannerHeight by remember { mutableFloatStateOf(0f) }
     // The chat's own actions: held on the title, and in the composer's More
     // (which has the model beside it, so not Change Model).
@@ -331,6 +337,17 @@ fun ChatView(
             ))
         }
         if (app.settings.shows(Feature.ScheduledSend)) add(MenuItem("Schedule a Send…", "clock", enabled = app.status.isOnline && model.thread != null) { scheduleShown = true })
+        val side = model.side
+        if (offersSide) {
+            add(MenuItem("Side Chat", "plus.bubble", enabled = app.status.isOnline && model.thread != null && model.messages.isNotEmpty()) { sideDoor.open() })
+        } else if (side != null && !side.away) {
+            // Open here from the chat list, a side chat keeps its limits,
+            // and this is where they are lifted.
+            add(MenuItem("Can run commands", "terminal", checked = side.canRun) {
+                Haptics.selection()
+                scope.launch { model.allowCommands(!side.canRun) }
+            })
+        }
         add(MenuItem.Divider)
         // The chat directs threads instead of doing the work.
         add(MenuItem(LeadL.leadMode, "arrow.triangle.branch", checked = model.leading, enabled = app.status.isOnline && lead != null && leadBackend != null) {
@@ -457,7 +474,7 @@ fun ChatView(
     // the page only follows which rows there are, and the last row reads its
     // own words (postmortem 436).
     val messages = if (imChat || personalChat) model.messages else model.shape.messages
-    val imRows = remember(messages, imChat) { if (imChat) BotIMChat.rows(messages) else emptyList() }
+    val imRows = remember(messages, imChat, botRoom != null) { if (imChat) BotIMChat.rows(messages, room = botRoom != null) else emptyList() }
     // The composer's More menu asks for these when it opens. One lambda for
     // the page's life, reading the latest chatMenu: a list or a fresh lambda
     // passed each time the chat redid itself redid the whole composer too
@@ -1052,6 +1069,14 @@ fun ChatView(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
+    // A picture takes its real size when it arrives, and the end is held in
+    // that very frame (postmortem/742).
+    val holdEnd = rememberUpdatedState {
+        val gliding = memo.pinJob?.isActive == true
+        if (gliding) memo.pinAgain = true
+        if (follow && !memo.dragging && !gliding && !listState.isScrollInProgress) listState.requestScrollToItem(pinIndex())
+    }
+
     // MARK: layout
 
     val systemUris = LocalUriHandler.current
@@ -1061,12 +1086,14 @@ fun ChatView(
         LocalThread provides model,
         me.yetone.alma.design.LocalSendFlight provides model.flight,
         LocalLightbox provides lightbox,
+        me.yetone.alma.support.LocalKeepsEnd provides remember { { holdEnd.value() } },
         me.yetone.alma.design.LocalChatCanvas provides true,
         LocalAnswerAnchors provides answerAnchors,
         LocalUriHandler provides remember(ws, systemUris) { WorkspaceUriHandler(ws, systemUris) },
         LocalListScrolling provides remember(listState) { { listState.isScrollInProgress } },
         LocalHasTurnRail provides remember(hasTurnRailRef) { { hasTurnRailRef[0] } },
         LocalOpenSubagentPart provides remember { { id: String -> openSubagentPartId = id } },
+        LocalSideChatDoor provides sideDoor.takeIf { offersSide },
     ) {
         Box(
             Modifier.fillMaxSize().background(Theme.Personal.page)
@@ -1469,7 +1496,7 @@ fun ChatView(
                     }
                     // What this chat waits on, to Allow or Deny (Discord: fan).
                     ComposerApprovals(model.threadId, personalChat, Modifier.padding(start = Theme.Spacing.gutter, end = Theme.Spacing.gutter, bottom = 8.dp))
-                    ComposerView(model, composerMore)
+                    ComposerView(model, more = composerMore)
                 }
             }
 
@@ -1610,6 +1637,7 @@ fun ChatView(
                 cancel = { scope.launch { app.setScheduledSend(model.threadId, null) } },
             )
         }
+        sideDoor.ask?.let { SideChatSheet(it) { sideDoor.ask = null } }
         if (showSubagents) {
             SubagentListSheet(
                 model.threadId,
@@ -1660,7 +1688,7 @@ fun ChatView(
  * that waits on a tunnel still being dialled must not look hung.
  */
 @Composable
-private fun LoadingHint(status: ConnectionStatus) {
+internal fun LoadingHint(status: ConnectionStatus) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spinner()
         when (status) {
@@ -1910,7 +1938,7 @@ object ReadMarks {
 
 /** The row a reply quote jumped to: an accent wash that holds a moment, then fades. */
 @Composable
-private fun Modifier.replyFlash(token: Int?): Modifier {
+internal fun Modifier.replyFlash(token: Int?): Modifier {
     val a = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(token) {
         if (token == null) { a.snapTo(0f); return@LaunchedEffect }
@@ -1933,7 +1961,7 @@ private fun Modifier.replyFlash(token: Int?): Modifier {
  * just generated) opens it in the panel, rendered; anything else goes to
  * the system as before. A relative link handed to the system went nowhere.
  */
-private class WorkspaceUriHandler(
+internal class WorkspaceUriHandler(
     private val ws: me.yetone.alma.artifacts.WorkspaceModel,
     private val system: androidx.compose.ui.platform.UriHandler,
 ) : androidx.compose.ui.platform.UriHandler {

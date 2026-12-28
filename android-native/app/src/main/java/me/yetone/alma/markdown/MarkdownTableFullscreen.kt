@@ -62,6 +62,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -342,6 +343,9 @@ object MarkdownTablePresenter {
         val columnCount: Int,
         val herdrComputer: String? = null,
         val openOnComputer: ((String) -> Unit)? = null,
+        /** Opens its links, where that isn't as everywhere else: a side chat
+         *  on another computer. */
+        val links: androidx.compose.ui.platform.UriHandler? = null,
     ) {
         val totalRowCount: Int get() = rows.size
     }
@@ -355,6 +359,7 @@ object MarkdownTablePresenter {
         table: TableBlock,
         herdrComputer: String? = null,
         openOnComputer: ((String) -> Unit)? = null,
+        links: androidx.compose.ui.platform.UriHandler? = null,
     ) {
         val rows = extractTableRows(table)
         val cols = rows.maxOfOrNull { it.size } ?: 0
@@ -365,6 +370,7 @@ object MarkdownTablePresenter {
             columnCount = cols,
             herdrComputer = herdrComputer,
             openOnComputer = openOnComputer,
+            links = links,
         )
     }
 
@@ -385,6 +391,10 @@ internal fun MarkdownTableCard(table: TableBlock) {
     val shape = RoundedCornerShape(Theme.Radius.code)
     val herdrComputer = LocalHerdrComputer.current
     val openOnComputer = LocalOpenOnComputer.current
+    // A side chat on another computer opens links there.
+    val app = me.yetone.alma.app.LocalApp.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val links = remember(app) { if (app?.isAside == true) me.yetone.alma.app.appLinks(context, app) else null }
     val expandDesc = L10n.tr("Expand table")
 
     Column(
@@ -415,7 +425,7 @@ internal fun MarkdownTableCard(table: TableBlock) {
                         }
                         .pressable(scale = 0.92f, dim = 0.75f) {
                             Haptics.selection()
-                            MarkdownTablePresenter.present(table, herdrComputer, openOnComputer)
+                            MarkdownTablePresenter.present(table, herdrComputer, openOnComputer, links)
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -535,7 +545,9 @@ fun MarkdownTableFullscreenHost() {
             CompositionLocalProvider(
                 LocalHerdrComputer provides item.herdrComputer,
                 LocalOpenOnComputer provides item.openOnComputer,
+                LocalUriHandler provides (item.links ?: LocalUriHandler.current),
             ) {
+                me.yetone.alma.design.HidesWhatItCovers()
                 MarkdownTableFullscreenView(item) {
                     Haptics.selection()
                     MarkdownTablePresenter.dismiss()

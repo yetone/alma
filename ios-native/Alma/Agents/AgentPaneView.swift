@@ -59,6 +59,10 @@ struct AgentPaneView: View {
     @State private var dockTab: AgentDockSheet.Tab = .files
     /// A passage picked in Files, on its way to the chat's composer.
     @State private var fileQuote: AgentFileQuote?
+    /// The side chat over this session (SideChatPage), and what one brought
+    /// back, on its way to the chat's composer.
+    @State private var sideDoor = SideChatDoor()
+    @State private var sideBack: AgentQuote?
     /// Bumped to open the chat's find bar.
     @State private var findRequest = 0
     @State private var merging: PRTarget?
@@ -169,7 +173,7 @@ struct AgentPaneView: View {
             Group {
                 switch current {
                 case .chat:
-                    AgentChatView(agents: agents, pane: pane, lead: lead, rail: rail, findRequest: findRequest, fileQuote: $fileQuote) { withAnimation(Motion.snappy) { mode = .screen } }
+                    AgentChatView(agents: agents, pane: pane, lead: lead, rail: rail, findRequest: findRequest, fileQuote: $fileQuote, sideBack: $sideBack) { withAnimation(Motion.snappy) { mode = .screen } }
                         .id(pane.id).transition(.opacity)
                         // A tapped link opens in the phone's browser; the
                         // message's long-press menu can open it on the
@@ -238,6 +242,11 @@ struct AgentPaneView: View {
             }
             .headerInPage(headerInPage) { paneHeader(agents, pane, current) }
             .environment(lightbox)
+            .sideChats(sideDoor, offered: offersSide(pane)) { askSide(pane, quote: $0, question: $1) }
+            // Asked ahead, so a side chat opens without a wait.
+            .task(id: agents.connected) {
+                if let computer, agents.connected, offersSide(pane) { await app.askRunsSideChats(computer) }
+            }
             .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
             #if DEBUG
             .task {
@@ -488,6 +497,9 @@ extension AgentPaneView {
             items += PRMenuItems.rows(target, agents: agents, merge: { merging = target }, open: { _ = ThreadLink.open($0) })
         }
         let lead = leadMode
+        if offersSide(pane) {
+            group(nil, [AttachMenuItem(title: String(localized: "Side Chat"), image: "plus.bubble", disabled: !agents.connected) { sideDoor.open() }])
+        }
         group(nil, [
             AttachMenuItem(title: String(localized: "lead.handoff.menu", defaultValue: "Hand Off…"), image: "arrowshape.turn.up.right",
                            disabled: !agents.connected) { handOffShown = true },
@@ -495,6 +507,18 @@ extension AgentPaneView {
                            disabled: !agents.connected, checked: lead.wrappedValue) { lead.wrappedValue.toggle() },
         ])
         return items
+    }
+
+    private func offersSide(_ pane: HerdrPane) -> Bool { pane.takesSideChat && app.settings.shows(.sideChat) }
+
+    /// A side chat about the session here; what it brings back is quoted in
+    /// the chat's composer, as a passage of a file is.
+    private func askSide(_ pane: HerdrPane, quote: ReplyTo?, question: String?) -> SideChatAsk? {
+        app.sideAsk(pane, on: computer, title: name(of: pane), quote: quote, question: question) { text, lastId in
+            withAnimation(Motion.snappy) { mode = .chat }
+            sideBack = AgentQuote(cite: Cite(messageId: lastId ?? "", threadId: SideAgent.prefix + pane.id, text: String(text.prefix(Cite.textMax)), prefix: "", suffix: ""),
+                                  text: text)
+        }
     }
 
     /// Lead mode (docs/lead.md, herdr chats): the agent is told, and its
@@ -1437,16 +1461,20 @@ private struct AgentChatView: View {
     /// A passage picked in the pane's Files (AgentFileQuote): a quote goes
     /// over the composer, a reference beside its files.
     @Binding var fileQuote: AgentFileQuote?
+    /// What a side chat brought back, for the composer to quote.
+    @Binding var sideBack: AgentQuote?
+    @Environment(\.sideChatDoor) private var sideChatDoor
     /// Flips the page to the pane's screen.
     let showScreen: () -> Void
 
-    init(agents: AgentsModel, pane: HerdrPane, lead: LeadModel, rail: Bool = false, findRequest: Int = 0, fileQuote: Binding<AgentFileQuote?> = .constant(nil), showScreen: @escaping () -> Void) {
+    init(agents: AgentsModel, pane: HerdrPane, lead: LeadModel, rail: Bool = false, findRequest: Int = 0, fileQuote: Binding<AgentFileQuote?> = .constant(nil), sideBack: Binding<AgentQuote?> = .constant(nil), showScreen: @escaping () -> Void) {
         self.agents = agents
         self.pane = pane
         self.lead = lead
         self.rail = rail
         self.findRequest = findRequest
         self._fileQuote = fileQuote
+        self._sideBack = sideBack
         self.showScreen = showScreen
         _model = State(initialValue: agents.chatModel(for: pane.id))
         #if DEBUG
@@ -1886,6 +1914,12 @@ private struct AgentChatView: View {
             withAnimation(Motion.snappy) { HerdrQuote.add(q.agentQuote(paneID: pane.id), to: &quotes) }
             composerFocus += 1
             fileQuote = nil
+        }
+        .onChange(of: sideBack, initial: true) {
+            guard let q = sideBack else { return }
+            withAnimation(Motion.snappy) { HerdrQuote.add(q, to: &quotes) }
+            composerFocus += 1
+            sideBack = nil
         }
         .onChange(of: findKey) { old, new in refind(queryChanged: old.query != new.query || old.open != new.open) }
         .task(id: app.connectionGeneration) {
@@ -2525,7 +2559,8 @@ private struct AgentChatView: View {
             branching: branching,
             jumper: actions.jumper,
             openSubagent: actions.onOpenSubagent,
-            sendPrompt: actions.onSendPrompt
+            sendPrompt: actions.onSendPrompt,
+            sideChatDoor: sideChatDoor
         )
         let page = ZStack(alignment: .bottom) {
             AgentChatList(
@@ -4577,6 +4612,7 @@ struct AgentComposer: View, Equatable {
 
     /// Carries an image annotated in the viewer to this field.
     @Environment(Lightbox.self) private var lightbox: Lightbox?
+    @Environment(\.sideChatDoor) private var sideChatDoor
 
     @State private var text = ""
     @State private var draftFocus = 0
@@ -4734,7 +4770,8 @@ struct AgentComposer: View, Equatable {
                     .transition(.floatUp)
             }
             ForEach(quotes.wrappedValue) { q in
-                ReplyStrip(title: Text("Replying to \(pane.agent?.capitalized ?? String(localized: "the agent"))"), cite: q.cite) {
+                ReplyStrip(title: q.cite.threadId.hasPrefix(SideAgent.prefix) ? Text("Side Chat")
+                           : Text("Replying to \(pane.agent?.capitalized ?? String(localized: "the agent"))"), cite: q.cite) {
                     Haptics.selection()
                     withAnimation(Motion.snappy) { quotes.wrappedValue.removeAll { $0.id == q.id } }
                 }
@@ -4747,7 +4784,7 @@ struct AgentComposer: View, Equatable {
                 chipRow.transition(.floatUp)
             }
             if let slash = slashQuery {
-                SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable)),
+                SlashCommandList(commands: AgentCommand.matching(slash, in: AgentCommand.withSide(AgentCommand.withRewind(commands ?? AgentCommand.builtIn(pane.agent), rewindable), sideChatDoor != nil)),
                                  prompts: PromptInfo.matching(slash, in: prompts ?? []), pickPrompt: pickPrompt) { command in
                     Haptics.selection()
                     if rewindable, command.name == AgentCommand.rewind.name {
@@ -5407,6 +5444,10 @@ struct AgentComposer: View, Equatable {
             calls.rewind()
             return
         }
+        if attachments.isEmpty, let sideChatDoor, let question = SideChat.command(text, names: ["/side"]) {
+            startSideChat(question, at: sideChatDoor)
+            return
+        }
         if attachments.isEmpty, quotes.wrappedValue.isEmpty, modelPicker?.showsModel == true,
            AgentPickerState.opensPicker(text, agent: pane.agent) {
             // Alma's own list, not the picker on the agent's terminal.
@@ -5426,6 +5467,28 @@ struct AgentComposer: View, Equatable {
         }
         withAnimation(Motion.snappy) { quotes.wrappedValue = [] }
         send(HerdrQuote.compose(qs.map(\.text), message: message), quoted: qs)
+    }
+
+    /// "/side": what follows is asked beside the session, with the passages
+    /// quoted here. The agent hears nothing of it. Only this name: Claude
+    /// Code and omp have a /btw of their own.
+    private func startSideChat(_ question: String, at door: SideChatDoor) {
+        let typed = text, quoted = quotes.wrappedValue
+        TextComposition.endComposition()
+        ComposerHistory.herdr.add(typed, box: pane.id)
+        error = nil
+        notice = nil
+        withAnimation(Motion.snappy) { quotes.wrappedValue = [] }
+        text = ""
+        justSent = SentEcho(text: typed.trimmingCharacters(in: .whitespacesAndNewlines), at: Date())
+        TextComposition.clearLeftover(typed) { [text = $text] in text.wrappedValue.isEmpty }
+        AgentComposerDrafts.save(pane.id, text: "", attachments: [], mac: mac)
+        AgentComposerDrafts.flush()
+        if quoted.count > 1, !question.isEmpty {
+            door.open(question: HerdrQuote.compose(quoted.map(\.text), message: question))
+        } else {
+            door.open(quote: ReplyTo(quoted, paneID: pane.id), question: question)
+        }
     }
 
     /// The message as changed, sent in the original's place (the pane
@@ -5538,6 +5601,9 @@ struct AgentComposer: View, Equatable {
             let blank = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             rows.append(AttachMenuItem(title: String(localized: "Schedule a Send…"), image: "clock",
                                        disabled: offline || editing.wrappedValue != nil || blank) { scheduling = true })
+        }
+        if let sideChatDoor {
+            rows.append(AttachMenuItem(title: String(localized: "Side Chat"), image: "plus.bubble", disabled: offline) { sideChatDoor.open() })
         }
         if canCompact {
             rows.append(AttachMenuItem(title: String(localized: "Compact context"), image: "rectangle.compress.vertical") { pick("/compact") })

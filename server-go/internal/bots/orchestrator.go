@@ -1099,6 +1099,10 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 		return
 	}
 	typ, _ := top.Val("type").(string)
+	if typ == "thread_updated" {
+		o.observeRename(top)
+		return
+	}
 	if typ != "generation_completed" && typ != "generation_stopped" && typ != "generation_error" {
 		return
 	}
@@ -1133,6 +1137,48 @@ func (o *Orchestrator) ObserveThreadEvent(frame []byte) {
 		return
 	}
 	go o.onTurnCompleted(ctx, threadID, data)
+}
+
+// observeRename gives a room the name its chat was given in the chat list:
+// Settings, `alma room list` and the members kept the old one (Discord:
+// jujuxia). Only a name a person typed counts (metadata.titleByUser).
+func (o *Orchestrator) observeRename(top *jsonx.Object) {
+	row, _ := jsonx.AsObject(top.Val("data"))
+	if row == nil {
+		return
+	}
+	id, _ := row.Val("id").(string)
+	meta, _ := jsonx.AsObject(row.Val("metadata"))
+	if id == "" || meta == nil || !jsonx.Truthy(meta.Val("botRoom")) || !jsonx.Truthy(meta.Val("titleByUser")) {
+		return
+	}
+	go func() { // the sender may still hold the database's one connection
+		ctx := context.Background()
+		db, err := o.Registry.db(ctx)
+		if err == nil && namesFromChats(ctx, db, id) > 0 {
+			o.emitRoomChanged(ctx, id)
+		}
+	}()
+}
+
+// namesFromChats gives the room threadID, or every room for "", the name a
+// person typed for its chat, and is how many had another one. A room renamed
+// in Settings has given its chat that name already.
+func namesFromChats(ctx context.Context, db *sql.DB, threadID string) int64 {
+	res, err := db.ExecContext(ctx, `
+		UPDATE bot_rooms
+		SET title = (SELECT trim(t.title) FROM chat_threads t WHERE t.id = bot_rooms.thread_id), updated_at = ?
+		WHERE (? = '' OR thread_id = ?) AND EXISTS (
+			SELECT 1 FROM chat_threads t
+			WHERE t.id = bot_rooms.thread_id AND trim(t.title) NOT IN ('', bot_rooms.title)
+			  AND json_valid(t.metadata) AND json_extract(t.metadata, '$.titleByUser')
+		)`, nowISO(), threadID, threadID)
+	if err != nil {
+		log.Printf("[Room] names from the chat list weren't read: %v", err)
+		return 0
+	}
+	n, _ := res.RowsAffected()
+	return n
 }
 
 func (o *Orchestrator) onTurnCompleted(ctx context.Context, threadID string, data *jsonx.Object) {

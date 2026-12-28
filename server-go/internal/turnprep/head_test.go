@@ -28,6 +28,8 @@ func TestComposeHead(t *testing.T) {
 			"BASE+GUIDE+SK+CH\n\nPROJ", "DYN+CD", "<time_clues>\nCLUES\n</time_clues>|REFS", ""},
 		{"picks, time clues and references are once blocks", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":"<available_skills>\nA\n</available_skills>"}},"project":{"result":""},"refs":{"result":"<referenced_objects>\nRULES\n\nCARDS\n\nMORE\n</referenced_objects>"}}`,
 			"BASE+GUIDE+SK", "DYN", "<available_skills>\nA\n</available_skills>|<time_clues>\nCLUES\n</time_clues>|<reference_rules>\nRULES\n</reference_rules>|<referenced_objects>\nCARDS\n\nMORE\n</referenced_objects>", ""},
+		{"the prompt's own once blocks come first", `{"prompt":{"result":{"systemPrompt":"BASE","dynamicContext":"DYN","fileMemoryContext":"F","once":["<emotion_rules>\nE\n</emotion_rules>","<fatigue_rules>\nT\n</fatigue_rules>"]}},"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":"<available_skills>\nA\n</available_skills>"}},"project":{"result":""},"refs":{"result":""}}`,
+			"BASE+GUIDE+SK", "DYN", "<emotion_rules>\nE\n</emotion_rules>|<fatigue_rules>\nT\n</fatigue_rules>|<available_skills>\nA\n</available_skills>|<time_clues>\nCLUES\n</time_clues>", ""},
 		{"no skills picked, empty card and refs, no channel", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":"+SK"}},"project":{"result":""},"refs":{"result":""}}`,
 			"BASE+GUIDE", "DYN", "<time_clues>\nCLUES\n</time_clues>", ""},
 		{"skills fell back", `{` + base + `,"skills":{"fallback":"x"},"project":{"result":""},"refs":{"result":""}}`, "", "", "", "skills"},

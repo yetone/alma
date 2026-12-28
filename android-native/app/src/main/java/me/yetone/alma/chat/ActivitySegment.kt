@@ -310,7 +310,9 @@ fun ActivitySegment(
                                     ActivityLabel(verb, rest, emphasis = 0.85f)
                                 }
                                 val text = if (open) ReasoningText.joined(phase.parts.map { it.text }) else ""
-                                if (text.isNotEmpty()) ReasoningBody(text, Theme.Text.secondary)
+                                if (text.isNotEmpty()) {
+                                    LiveThinking(text, liveEdge && phase.parts.any { it.state == "streaming" }, IosFont.subheadline, Theme.Text.secondary)
+                                }
                             }
                         } else {
                             Column {

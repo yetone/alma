@@ -20,6 +20,7 @@ import {
     capSummaryInput,
     compactableKeepTurns,
     compactContext,
+    extractLatestUserObjective,
     extractSummaryBody,
     compactModelMessages,
     estimateModelMessagesTokens,
@@ -1611,5 +1612,25 @@ describe('bounded compaction growth and budget trimming (Discord: iamguantik)', 
 
         // After 14 rounds, archive block shows the latest 10 with pointer to earlier files.
         expect(lastSummary).toContain(`showing the latest ${MAX_RENDERED_ARCHIVE_REFS} files, oldest first`);
+    });
+});
+
+describe('extractLatestUserObjective', () => {
+    const context = `[Context: EMOTION SYSTEM — ${'rule '.repeat(500)}]\n\n`;
+    const sentAt = '[Message sent-at: 2026-12-28 03:00:00 Mon]';
+    const user = (...texts: string[]): ModelMessage => ({ role: 'user', content: texts.map(text => ({ type: 'text', text })) });
+
+    it('is what the user wrote, not the context in front of it', () => {
+        const messages = [user(`${context}${sentAt}`, 'an older ask'), user(`${context}${sentAt}`, '把第三章改完')];
+        expect(extractLatestUserObjective(messages)).toBe('把第三章改完');
+    });
+
+    it('is nothing for a message of pictures alone', () => {
+        expect(extractLatestUserObjective([user(`${context}${sentAt}`, 'an older ask'), user(`${context}${sentAt}`)])).toBeNull();
+    });
+
+    it('keeps the first 1,200 characters of a long ask', () => {
+        const got = extractLatestUserObjective([user(`${context}${sentAt}`, `改${'长'.repeat(3000)}`)]);
+        expect(got).toBe(`改${'长'.repeat(1199)}...`);
     });
 });

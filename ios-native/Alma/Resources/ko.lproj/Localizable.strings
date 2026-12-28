@@ -1067,6 +1067,9 @@
 "Back to List" = "목록으로 되돌리기";
 "Moved to Later · %@" = "나중으로 옮김 · %@";
 "Marked as handled" = "처리 완료로 표시했어요";
+"herdr.done.section" = "완료";
+"Marked as Done" = "완료로 표시했어요";
+"This chat isn't finished yet" = "아직 끝나지 않은 대화예요";
 "In 1 Hour" = "1시간 후";
 "This Evening · %@" = "오늘 저녁 · %@";
 "Tomorrow Morning · %@" = "내일 아침 · %@";
@@ -2493,3 +2496,55 @@
 "Your answer" = "답변 필요";
 "Draft" = "초안";
 "New Bot or Room" = "새 봇 또는 룸";
+
+/* Side chats: a quick question beside a chat or a coding agent's session. */
+"Side Chat" = "사이드 채팅";
+"Side Chats" = "사이드 채팅";
+"Side chat: %@" = "사이드 채팅: %@";
+"New Side Chat" = "새 사이드 채팅";
+"Earlier Side Chats" = "이전 사이드 채팅";
+"Delete Side Chat" = "사이드 채팅 삭제";
+"Delete this side chat?" = "이 사이드 채팅을 삭제할까요?";
+"Bring Back" = "가져오기";
+"Can run commands" = "명령 실행 허용";
+"Ask in Side Chat" = "사이드 채팅에서 질문";
+"Ask a side question…" = "사이드 채팅에서 질문…";
+"Ask a side question with this chat's context, apart from it" = "이 채팅의 맥락으로 따로 질문해요. 원래 채팅은 그대로예요";
+"Ask follow-up questions here without interrupting the main chat" = "여기서 이어 질문해도 원래 채팅은 방해받지 않아요";
+"Ask about this session without interrupting %@" = "%@의 작업을 방해하지 않고 이 세션에 대해 질문해요";
+"Ask about this session without interrupting the agent" = "에이전트를 방해하지 않고 이 세션에 대해 질문해요";
+"Side chats cannot start side chats." = "사이드 채팅에서는 사이드 채팅을 시작할 수 없어요.";
+"Side chats start after the first message." = "첫 메시지를 보낸 뒤에 사이드 채팅을 시작할 수 있어요.";
+"The rest of this side chat couldn't be loaded." = "이 사이드 채팅의 나머지를 불러오지 못했어요.";
+"Update Alma on your computer to use side chats here." = "여기서 사이드 채팅을 쓰려면 컴퓨터의 Alma를 업데이트하세요.";
+
+/* Quota left and usage. */
+"Quota Left" = "남은 할당량";
+"Usage" = "사용량";
+"7 Days" = "7일";
+"Month" = "이번 달";
+"Year" = "올해";
+"Period" = "기간";
+"Estimated Cost" = "예상 비용";
+"Cost" = "비용";
+"Tokens" = "토큰";
+"Cache Read" = "캐시 읽기";
+"Cache Write" = "캐시 쓰기";
+"Messages" = "메시지";
+"By Provider" = "제공자별";
+"By Model" = "모델별";
+"Included" = "플랜 포함";
+"No Price" = "단가 없음";
+"No usage yet" = "아직 사용량이 없어요";
+"Show All %lld" = "전체 %lld개 보기";
+"Costs are estimated from list prices. Coding agents' own sessions aren't included." = "비용은 정가 기준 추정치예요. 코딩 에이전트의 자체 세션은 포함되지 않아요.";
+"No subscriptions signed in on your computer" = "컴퓨터에 로그인된 구독이 없어요";
+"5-hour" = "5시간";
+"7-day" = "7일";
+"Weekly" = "주간";
+"Monthly" = "월간";
+"Unlimited" = "무제한";
+"resets %@" = "%@ 초기화";
+"as of %@" = "%@ 기준";
+"Running low" = "얼마 남지 않음";
+"Used up" = "모두 사용함";

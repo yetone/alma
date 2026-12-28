@@ -87,7 +87,7 @@ final class ImageCache {
         let task = Task<LoadOutcome, Never> {
             let data: Data
             do {
-                data = try await api.imageData(url: url)
+                data = try await api.chatImageData(url: url, tall: screen.tall)
             } catch let e as APIError {
                 Log.app.info("image load HTTP \(e.status) for \(url): \(e.message)")
                 if e.status == 404 { return .notFound }

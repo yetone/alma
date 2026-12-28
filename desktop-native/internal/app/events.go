@@ -15,19 +15,26 @@ import (
 
 // handleEvent applies one /ws/threads frame. Runs on the UI thread.
 func (a *App) handleEvent(ev api.Event) {
+	if a.rc.dock && !a.ux34DockWants(ev) { // ux34_side_home.go
+		return
+	}
 	n4Ctx.main = true
 	defer func() { n4Ctx.main = false }()
 	defer a.ux28OnEvent(ev) // ux28_snooze.go: a snoozed thread that asks or fails wakes now
 	a.cvOnEvent(ev)
 	a.cvCrewOnEvent(ev)
 	a.pjOnEvent(ev)
-	a.qwNtOnEvent(ev) // desktop notifications (qw_nt_triggers.go)
+	if !a.rc.dock {
+		a.qwNtOnEvent(ev) // desktop notifications (qw_nt_triggers.go)
+	}
 	a.msgToolOnEvent(ev)
 	a.c2OnEvent(ev)   // c2_refs.go: date page live refresh
 	a.d6OnEvent(ev)   // d6_settings.go: personal_state_changed
 	a.botsOnEvent(ev) // bots_state.go: bot_state_changed, room_state_changed, thread_generating
 	a.w6OnEvent(ev)   // w6_imagegen.go: imageGeneratingThreadId
-	a.w4OnEvent(ev)   // w4_tts.go: auto-read replies, remote_host_status
+	if !a.rc.dock {
+		a.w4OnEvent(ev) // w4_tts.go: auto-read replies, remote_host_status
+	}
 	a.y2OnEvent(ev)   // y2_origin.go: generating_snapshot compacting, typing-indicator state
 	a.extOnEvent(ev)  // ext_live.go: a bot chat new to the list, with Show External Chats on
 	a.bdOnEvent(ev)   // bd_api.go: board_changed
@@ -113,7 +120,9 @@ func (a *App) handleEvent(ev api.Event) {
 			a.bumpThreadActivity(id, ev.Timestamp)
 			a.w8OnCompleted(ev) // w8_shell.go: UnreadThreadsContext
 			// gb1_analytics.go: the analytics event
-			a.gb1GenCompleted(ev)
+			if !a.rc.dock {
+				a.gb1GenCompleted(ev)
+			}
 		} else {
 			var d struct {
 				UnprocessedSteerCount int `json:"unprocessedSteerCount"`
@@ -759,7 +768,19 @@ const optimisticChecks = 4
 // confirmOptimistic watches a send sock wrote for the server's echo; call it
 // right after the write succeeded.
 func (a *App) confirmOptimistic(sock *api.Socket, threadID, oid, typ string, payload map[string]any) {
-	a.watchOptimistic(sock, sock.Session(), threadID, oid, typ, payload, 0)
+	n := sock.Session()
+	a.watchOptimistic(&sentWatch{sock: sock, sent: n, seen: n, wait: optimisticWatch, threadID: threadID, oid: oid, typ: typ, payload: payload})
+}
+
+// sentWatch is a send waiting for its echo.
+type sentWatch struct {
+	sock               *api.Socket
+	sent               uint64 // the connection the frame went out on, 0 = none
+	seen               uint64 // the last connection it was looked for on
+	wait               time.Duration
+	threadID, oid, typ string
+	payload            map[string]any
+	checks             int
 }
 
 // watchOptimistic refetches the thread while the bubble waits for its echo
@@ -771,30 +792,67 @@ func (a *App) confirmOptimistic(sock *api.Socket, threadID, oid, typ string, pay
 // user rows, each running as a steer (Discord: pseudoyu, 0.4.1082). The
 // resend carries the same optimisticId, and the server takes a send once
 // per id (electron/send-dedupe.ts), so a copy that did arrive is dropped.
-func (a *App) watchOptimistic(sock *api.Socket, sent uint64, threadID, oid, typ string, payload map[string]any, checks int) {
-	time.AfterFunc(optimisticWatch, func() {
+//
+// It looks as soon as the socket is back, not at the next optimisticWatch: a
+// remote computer's tunnel changes from the relay to the direct route about a
+// second after it opens, and a question asked in that second sat there for 15
+// (postmortem 751). The phones do the same (postmortem 268).
+func (a *App) watchOptimistic(w *sentWatch) {
+	ctx := a.ctxOrBg()
+	go func() {
+		back := w.sock.WaitLater(ctx, w.seen, w.wait)
+		if ctx.Err() != nil {
+			return
+		}
 		a.update(func() {
-			ts := a.states[threadID]
-			if ts == nil || ts.data == nil || indexOf(ts.data.Messages, oid) < 0 {
+			if !a.unechoed(w) {
 				return // echoed (placeholder replaced) or thread gone
 			}
-			a.fetchThread(threadID)
-			if checks+1 >= optimisticChecks || a.socket != sock {
+			if back {
+				w.seen = w.sock.Session()
+				// The thread says first whether the frame made it.
+				a.fetchThreadThen(w.threadID, func() {
+					if a.unechoed(w) {
+						a.resendLost(w)
+					}
+				})
 				return
 			}
-			if sent != 0 && sock.Session() == sent || a.generating[threadID] {
-				a.watchOptimistic(sock, sent, threadID, oid, typ, payload, checks+1)
-				return
+			a.fetchThread(w.threadID)
+			if w.checks++; w.checks < optimisticChecks {
+				a.resendLost(w)
 			}
-			go func() {
-				if sock.Send(a.ctx, typ, payload) == nil {
-					a.watchOptimistic(sock, sock.Session(), threadID, oid, typ, payload, checks+1)
-				} else {
-					a.watchOptimistic(sock, 0, threadID, oid, typ, payload, checks+1) // still down
-				}
-			}()
 		})
-	})
+	}()
+}
+
+// unechoed reports that the send's bubble still waits for the server's row.
+func (a *App) unechoed(w *sentWatch) bool {
+	ts := a.states[w.threadID]
+	return ts != nil && ts.data != nil && indexOf(ts.data.Messages, w.oid) >= 0
+}
+
+// resendLost writes the frame again when the connection it went out on is
+// gone, and goes on watching. A thread at work took a send, but only this
+// connection's own snapshot says so: what the last one left (the send marks
+// the thread itself) kept the frame back for another optimisticWatch, as a
+// server still starting its Node answers the snapshot late.
+func (a *App) resendLost(w *sentWatch) {
+	if a.socket != w.sock {
+		return
+	}
+	if w.sent != 0 && w.sock.Session() == w.sent || a.genSnapSeen && a.generating[w.threadID] {
+		a.watchOptimistic(w)
+		return
+	}
+	go func() {
+		w.sent = 0 // still down
+		if w.sock.Send(a.ctx, w.typ, w.payload) == nil {
+			w.sent = w.sock.Session()
+			w.seen = w.sent
+		}
+		a.watchOptimistic(w)
+	}()
 }
 
 func (a *App) stop(threadID string) { a.stopWith(threadID, false) }

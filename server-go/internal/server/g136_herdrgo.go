@@ -86,6 +86,7 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 		o.Hub.Home = o.Home
 	}
 	o.Muted = s.herdrSvc.Muted
+	o.TabsSeen, o.TabPrompted = s.herdrSvc.TabsSeen, s.herdrSvc.TabPrompted
 	if o.OnAgentNeedsYou == nil {
 		o.OnAgentNeedsYou = s.herdrAgentPush // G137
 	}
@@ -133,11 +134,26 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	svc.PinsChanged = rt.RuntimePins()
 	svc.GroupsChanged = rt.RuntimeGroups()
 	svc.LaterChanged = rt.RuntimeLater()
+	svc.DoneChanged = rt.RuntimeDone()
+	svc.MainChats = s.herdrMainChats
 	svc.Hub = rt.RuntimeHub(hub)
 	svc.Idle = nil // the runtime answers, offline or not
 	// G138: the sleep settings changed, so the sweep runs now.
 	svc.SweepSleep = func() { rt.Sweeper.Sweep() }
 	return rt
+}
+
+// herdrMainChats is each swarm worker's and lead's thread's pane, with its
+// main chat's: the rows every client nests under another.
+func (s *Server) herdrMainChats() map[string]string {
+	out := map[string]string{}
+	if s.leads != nil {
+		s.leads.HerdrPairs(out)
+	}
+	if s.swarms != nil {
+		s.swarms.Workers(out)
+	}
+	return out
 }
 
 // herdrGoStart starts the runtime, and Herdr Core when it is installed,
@@ -250,6 +266,7 @@ func (s *Server) herdrSocketGo(w http.ResponseWriter, r *http.Request) bool {
 			PinnedWorkspaces: s.herdrSvc.PinnedWorkspaces,
 			Groups:           s.herdrSvc.TabGroups,
 			Later:            s.herdrSvc.LaterTabs,
+			Done:             s.herdrSvc.DoneTabs,
 		})
 		defer leave()
 	case "/ws/herdr/chat":

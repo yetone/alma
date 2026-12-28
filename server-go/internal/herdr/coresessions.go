@@ -574,6 +574,7 @@ func (p *sessPane) kind() string {
 
 func (p *sessPane) codex() herdrtranscript.CodexPane {
 	c := herdrtranscript.CodexPane{PaneID: p.id, Cwd: p.codexCwd, Agent: p.agent, Status: p.status}
+	c.Title, _ = p.t.Val("title").(string)
 	if p.session != nil {
 		a, _ := strAt(p.session, "agent")
 		c.Session = &herdrtranscript.CodexPaneSession{Agent: a, Value: p.value()}

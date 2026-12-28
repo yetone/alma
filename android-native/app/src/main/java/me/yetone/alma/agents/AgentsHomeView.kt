@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.settings.Feature
+import me.yetone.alma.settings.QuotaSheet
 import me.yetone.alma.settings.shows
 import me.yetone.alma.design.*
 import me.yetone.alma.design.Ambient
@@ -283,6 +284,8 @@ fun AgentsHomeView(
     val simulators = rememberSimulatorLaunch()
     // More → Games: the games, any time, not only while an agent works.
     var gamesShown by remember { mutableStateOf(false) }
+    // More → Quota Left: what the computer's subscriptions still have.
+    var quotaShown by remember { mutableStateOf(false) }
     /** The computer's desktop, driven from the phone. */
     var desktop by remember { mutableStateOf<ScreenLiveModel?>(null) }
     /** Over a phone's chat list: the switch back to the chats (SideSwitch.kt). */
@@ -294,6 +297,7 @@ fun AgentsHomeView(
     /** The chats put off until later, per computer: `tabID\t<unix seconds>` a line. */
     var laterRaw by remember(app.pairing?.id) { mutableStateOf(me.yetone.alma.support.PairingScoped.get(LATER_KEY, app.pairing?.id) ?: "") }
     var laterFolded by remember { mutableStateOf(Defaults.bool("agents.laterFolded")) }
+    var doneFolded by remember { mutableStateOf(Defaults.bool("agents.doneFolded", true)) }
     var snoozedFolded by remember { mutableStateOf(Defaults.bool("agents.snoozedFolded")) }
     /** The chat whose Later times are being picked. */
     var snoozing by remember { mutableStateOf<HerdrTab?>(null) }
@@ -380,6 +384,9 @@ fun AgentsHomeView(
     /** The chats put off until later, and until when; the ones whose time
      *  has come are back in the list. */
     val later = laterUntil.filter { it.value > clock }
+    /** The chats marked Done, and when. The computer takes one out as soon
+     *  as it works or asks again, or a message is sent to it. */
+    val doneTabs = agents?.doneTabs.orEmpty()
     // One-time migration of legacy local Later entries up to a host that syncs them.
     val hostLater = agents?.here?.model?.later
     LaunchedEffect(isActive, hostLater) {
@@ -500,10 +507,15 @@ fun AgentsHomeView(
         clock = now
         val model = agents
         if (model != null && model.keepsLater(tab.id)) {
+            // Later takes it out of Done: Undo gives the mark back.
+            val marked = doneTabs[tab.id]
             model.setLater(tab, date)
             if (date != null) {
                 val text = L10n.tr("Moved to Later · ${LaterChoice.`when`(date)}")
-                toast = UndoNote(text) { model.setLater(tab, before) }
+                toast = UndoNote(text) {
+                    if (marked == null) model.setLater(tab, before)
+                    else scope.launch { runCatching { model.setDone(tab, true, marked) } }
+                }
             }
             return
         }
@@ -516,6 +528,30 @@ fun AgentsHomeView(
         if (date != null) {
             val text = L10n.tr("Moved to Later · ${LaterChoice.`when`(date)}")
             toast = UndoNote(text) { putLocal(before) }
+        }
+    }
+
+    /** Marks a chat Done, or puts it back in the list. */
+    fun setDone(tab: HerdrTab, done: Boolean) {
+        val model = agents ?: return
+        Haptics.selection()
+        val now = java.time.Instant.now()
+        // It was put off: Undo puts it back there.
+        val until = laterUntil[tab.id]?.takeIf { it > now }
+        val note = if (!done) null else UndoNote(L10n.tr("Marked as Done")) {
+            if (until != null && until > java.time.Instant.now()) model.setLater(tab, until)
+            else scope.launch { runCatching { model.setDone(tab, false) } }
+        }
+        if (note != null) toast = note
+        scope.launch {
+            try {
+                model.setDone(tab, done)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // The note said it was done: it says why it isn't instead.
+                if (toast == null || toast?.id == note?.id) toast = UndoNote(me.yetone.alma.support.ErrorText.of(e, e.toString()), null)
+            }
         }
     }
 
@@ -590,9 +626,12 @@ fun AgentsHomeView(
      *  for those listed under their lead's row: only when neither was put off
      *  until later and the lead's workspace is visible in the current filter. */
     val shownSpaces = shown(snapshot).map { it.id }.toSet()
-    val nest: Map<String, String> = agents?.swarmUnder.orEmpty().filter { (w, c) ->
-        later[w] == null && later[c] == null && snapshot.tab(c)?.workspaceID in shownSpaces
-    }
+    val swarmUnder = agents?.swarmUnder.orEmpty()
+    val wholeNest = swarmUnder.filter { (w, c) -> later[w] == null && later[c] == null && snapshot.tab(c) != null }
+    val nest: Map<String, String> = wholeNest.filter { (_, c) -> snapshot.tab(c)?.workspaceID in shownSpaces }
+    /** The tabs out of the list's own sections: put off until later, or
+     *  marked Done, those under a Done one with it. */
+    val away: Set<String> = AgentAttention.away(doneTabs, wholeNest) + later.keys
     /** The leads whose finished children are unfolded (AgentKidFold);
      *  in memory only. */
     val kidsOpen = remember { mutableStateMapOf<String, Boolean>() }
@@ -640,9 +679,9 @@ fun AgentsHomeView(
         if (leadRows.folded(lead.id)) foldLead(lead.id, false)
     }
     /** The chats' folders, in the workspaces' order and each one's chats in
-     *  theirs; what has a section of its own (Pinned, Later, Snoozed) isn't here. */
+     *  theirs; what has a section of its own (Pinned, Later, Done, Snoozed) isn't here. */
     val folderTree: FolderTree? = if (!treeOn || editing) null else {
-        val elsewhere = agents?.pinned.orEmpty().toSet() + later.keys + snoozedByTab.keys
+        val elsewhere = agents?.pinned.orEmpty().toSet() + away + snoozedByTab.keys
         val rows = mutableListOf<FolderTree.Row>()
         val spaces = mutableListOf<FolderTree.Space>()
         for (ws in agents?.byComputer(shown(snapshot)) ?: shown(snapshot)) {
@@ -793,18 +832,19 @@ fun AgentsHomeView(
         val pins = agents?.pinned.orEmpty()
         val spaces = shown(snapshot).map { it.id }.toSet()
         val out = mutableListOf<Pair<HerdrTab, String>>()
-        pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null }.forEach { out += it to route(it) }
+        pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && it.id !in away }.forEach { out += it to route(it) }
         val needs = AgentAttention.needsYou(snapshot, urgent, nest)
         // A chat that waits on you opens the pane that asked, wherever it is listed.
         val asked = needs.associate { (tab, pane) -> tab.id to AgentRoute.pane(pane.id) }
         needs.forEach { (tab, pane) -> out += tab to AgentRoute.pane(pane.id) }
         if (byWorkspace || treeOn) {
-            for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).forEach { out += it to route(it) }
+            for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).filter { it.id !in away }.forEach { out += it to route(it) }
         } else {
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys, nest, activeLeadPanes)
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + away, nest, activeLeadPanes)
             (working + settled).forEach { out += it to route(it) }
         }
         later.entries.sortedBy { it.value }.mapNotNull { snapshot.tab(it.key) }.forEach { out += it to route(it) }
+        AgentAttention.newestFirst(doneTabs).mapNotNull { snapshot.tab(it) }.forEach { out += it to route(it) }
         // Anything the sections above leave out is still found, last.
         for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).forEach { out += it to route(it) }
         return out.filter { it.first.workspaceID in spaces }.map { (tab, r) -> tab to (asked[tab.id] ?: r) }
@@ -878,7 +918,7 @@ fun AgentsHomeView(
      *  to need it and the computer says when they moved. */
     val scrubGrid: AgentScrubGrid? = run {
         if (!snapshot.knowsTimes || searching || byWorkspace || treeOn || editing) return@run null
-        val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + later.keys, nest, activeLeadPanes)
+        val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + away, nest, activeLeadPanes)
         // One space's page: its own chats, with no project columns.
         val tabs = if (workspaceID != null) settledAll.filter { it.workspaceID == (snapshot.workspace(workspaceID)?.id ?: workspaceID) } else settledAll
         if (tabs.size < 12) return@run null
@@ -1034,6 +1074,7 @@ fun AgentsHomeView(
             desktop = ScreenLiveModel(app, agents?.primary?.scope)
         })
         if (app.settings.shows(Feature.Simulator)) add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
+        if (app.settings.shows(Feature.Quota)) add(MenuItem("Quota Left", "gauge.with.dots.needle.33percent") { quotaShown = true })
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
         add(
@@ -1295,11 +1336,13 @@ fun AgentsHomeView(
                 AnimatedVisibility(toast != null, enter = floatUpEnter(), exit = floatUpExit()) {
                     shownToast?.let { t ->
                         key(t.id) {
-                            UndoToast(t.text, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)) {
-                                Haptics.selection()
-                                t.undo()
-                                toast = null
-                            }
+                            UndoToast(t.text, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), undo = t.undo?.let { undo ->
+                                {
+                                    Haptics.selection()
+                                    undo()
+                                    toast = null
+                                }
+                            })
                         }
                     }
                 }
@@ -1432,6 +1475,7 @@ fun AgentsHomeView(
             val prModel = agents?.pr(tab)?.let { (_, pane) -> agents.prModel(pane) }
             val pr = agents?.pr(tab)?.let { (pr, pane) -> PRTarget(pr, pane.local, prModel) }
             val goal = agents?.goalLoop(tab)
+            val canDone = agents?.keepsDone(tab.id) == true && AgentAttention.canSettle(tab.id, snapshot, swarmUnder, activeLeadPanes)
             val leadWorking = activeLeadPanes.isNotEmpty() && snapshot.panes(tab).any {
                 it.agent != null && !it.sleeping && it.agentStatus != AgentStatus.Blocked && it.id in activeLeadPanes
             }
@@ -1444,7 +1488,7 @@ fun AgentsHomeView(
                 computer = agents?.computer(tab.id),
                 offline = agents?.many == true && agents.isOffline(tab.id),
                 muted = agents?.isMuted(tab) == true,
-                read = agents?.isReadDone(tab) == true,
+                read = doneTabs[tab.id] != null || agents?.isReadDone(tab) == true,
                 note = note(tab),
                 pr = pr?.pr,
                 ready = { app.ready(route) },
@@ -1461,7 +1505,12 @@ fun AgentsHomeView(
                     emptyList()
                 } else {
                     listOfNotNull(
-                        if (later[tab.id] != null) MenuItem("Back to List", "arrow.uturn.backward") { setLater(tab, null) } else null,
+                        when {
+                            doneTabs[tab.id] != null -> MenuItem("Back to List", "arrow.uturn.backward") { setDone(tab, false) }
+                            later[tab.id] != null -> MenuItem("Back to List", "arrow.uturn.backward") { setLater(tab, null) }
+                            else -> null
+                        },
+                        if (canDone && doneTabs[tab.id] == null) MenuItem("Done", "checkmark") { setDone(tab, true) } else null,
                         MenuItem("Later", "clock") { snoozing = tab },
                     )
                 },
@@ -1484,19 +1533,22 @@ fun AgentsHomeView(
                     val sr = sp.scheduledResume
                     val manual = sr?.isManualWakeOnly == true
                     listOf(
-                        SwipeAction(if (manual) "Wake Now" else "Resume Now", "arrow.clockwise", Sys.green, stays = true) {
+                        SwipeAction(if (manual) "Wake Now" else "Resume Now", "arrow.clockwise", Theme.Swipe.done, stays = true) {
                             scope.launch { runCatching { agents?.resumeNow(sp, sendPrompt = !manual) } }
                         },
-                        SwipeAction("Cancel Snooze", "xmark", Sys.indigo, stays = true) {
+                        SwipeAction("Cancel Snooze", "xmark", Theme.Swipe.neutral, stays = true) {
                             scope.launch { runCatching { agents?.cancelScheduledResume(sp) } }
                         },
                     )
-                } ?: if (later[tab.id] != null) {
-                    listOf(SwipeAction("Back to List", "arrow.uturn.backward", Sys.indigo, stays = true) { setLater(tab, null) })
+                } ?: if (doneTabs[tab.id] != null) {
+                    listOf(SwipeAction("Back to List", "arrow.uturn.backward", Theme.Swipe.neutral, stays = true) { setDone(tab, false) })
+                } else if (later[tab.id] != null) {
+                    listOf(SwipeAction("Back to List", "arrow.uturn.backward", Theme.Swipe.neutral, stays = true) { setLater(tab, null) })
                 } else {
                     listOfNotNull(
-                        waiting?.let { w -> SwipeAction("Handled", "checkmark", Sys.green, stays = true) { handle(w) } },
-                        SwipeAction("Later", "clock", Sys.indigo, stays = true) { snoozing = tab },
+                        if (canDone) SwipeAction("Done", "checkmark", Theme.Swipe.done, stays = true) { setDone(tab, true) }
+                        else waiting?.let { w -> SwipeAction("Handled", "checkmark", Theme.Swipe.done, stays = true) { handle(w) } },
+                        SwipeAction("Later", "clock", Theme.Swipe.neutral, stays = true) { snoozing = tab },
                     )
                 },
                 prItems = if (pr != null && prModel != null) prMenuItems(pr, prModel, scope, uri) { merging = it } else emptyList(),
@@ -1713,7 +1765,7 @@ fun AgentsHomeView(
             .sortedBy { it.scheduledResume?.sendAt }
             .mapNotNull { snapshot.tab(it.tabID) }
             .filter { it.workspaceID in spaces }
-        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && later[it.id] == null && it.id !in snoozedTabIDs && nest[it.id] == null }
+        val pinnedTabs = pins.mapNotNull { snapshot.tab(it) }.filter { it.workspaceID in spaces && it.id !in away && it.id !in snoozedTabIDs && nest[it.id] == null }
         if (pinnedTabs.isNotEmpty()) {
             item("pinned") {
                 Column(foldingSection()) {
@@ -1812,7 +1864,7 @@ fun AgentsHomeView(
                 heads[ws.id]?.let { computer ->
                     item("computer-" + ws.id) { ComputerHeader(computer, offline = agents?.isOffline(ws.id) == true) }
                 }
-                val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins && (editing || (later[it.id] == null && it.id !in snoozedTabIDs && nest[it.id] == null)) }
+                val tabs = snapshot.tabs(ws, chatSort).filter { it.id !in pins && (editing || (it.id !in away && it.id !in snoozedTabIDs && nest[it.id] == null)) }
                 val lone = current(snapshot) != null
                 val wsHeader = if (lone) "Chats" else if (agents?.many == true) ws.title else (agents?.workspaceTitle(ws, snapshot) ?: ws.title)
                 val wsPinned = !lone && agents?.isWorkspacePinned(ws) == true
@@ -1841,7 +1893,7 @@ fun AgentsHomeView(
             }
         } else {
             // Working, dimmed: nothing to do there yet; then Snoozed; then Settled.
-            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + later.keys + snoozedTabIDs, nest, activeLeadPanes)
+            val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + away + snoozedTabIDs, nest, activeLeadPanes)
             if (working.isNotEmpty() || starting != null) {
                 item("working") {
                     Column(foldingSection()) {
@@ -1926,6 +1978,29 @@ fun AgentsHomeView(
                 }
             }
             item("later-end") { Spacer(Modifier.height(18.dp)) }
+        }
+
+        // The chats the user is done with, last of all, the newest marked
+        // first, folded until opened. Those listed under one come along.
+        val doneRows = if (editing) emptyList() else AgentAttention.newestFirst(doneTabs).mapNotNull { snapshot.tab(it) }
+            .filter { it.workspaceID in spaces && nest[it.id] == null && later[it.id] == null && it.id !in snoozedTabIDs }
+        if (doneRows.isNotEmpty()) {
+            item("done") {
+                Column(Modifier.animateItem()) {
+                    FoldHeader(if (L10n.chinese) "已完成" else "Done", doneRows.size, doneFolded) {
+                        doneFolded = !doneFolded
+                        Defaults.set("agents.doneFolded", doneFolded)
+                    }
+                }
+            }
+            if (!doneFolded) {
+                doneRows.forEachIndexed { i, tab ->
+                    item("done-row-${tab.id}") {
+                        Column(Modifier.animateItem()) { unitRows(tab, separator = i < doneRows.lastIndex, time = true, dimmed = true) }
+                    }
+                }
+            }
+            item("done-end") { Spacer(Modifier.height(18.dp)) }
         }
 
         // No boards yet: a row like Archived's at the very bottom, out of the way.
@@ -2019,6 +2094,7 @@ fun AgentsHomeView(
     }
     SimulatorLauncher(simulators, devHook = workspaceID == null)
     if (gamesShown) BubbleWrapSheet { gamesShown = false }
+    if (quotaShown) QuotaSheet(app, agents?.primary?.scope) { quotaShown = false }
     desktop?.let { d -> me.yetone.alma.artifacts.ComputerSheet(d, null) { desktop = null } }
 }
 
@@ -2077,9 +2153,9 @@ internal fun TabListRow(
         SwipeRow(
             leading = leading,
             trailing = listOfNotNull(
-                SwipeAction("Close", "xmark", Sys.red, close),
-                archive?.let { SwipeAction("Archive", "archivebox", Sys.indigo, it) },
-                pin?.let { SwipeAction(it.title, it.symbol ?: "pin", Sys.orange, it.action) },
+                SwipeAction("Close", "xmark", Theme.Swipe.destructive, close),
+                archive?.let { SwipeAction("Archive", "archivebox", Theme.Swipe.quiet, it) },
+                pin?.let { SwipeAction(it.title, it.symbol ?: "pin", Theme.Swipe.pin, it.action) },
             ),
         ) {
             // The page's own colour, so a swipe slides the row over its buttons.
@@ -2960,13 +3036,14 @@ fun AgentWorkingIndicator(size: androidx.compose.ui.unit.Dp = 14.dp, time: Doubl
     // Visual effects off (or Remove animations): one still frame, the band
     // on the middle diagonal.
     val plain = me.yetone.alma.design.plainEffects
+    val shown = me.yetone.alma.design.rememberOnScreen()
     val clock by produceState(0.0, time, plain) {
         if (time != null || plain) return@produceState
         // Frame times share one monotonic origin, so every indicator is at
         // the same phase; on the ambient beat they are drawn on the same
         // frames too. Each on a 25 fps clock of its own, eight rows that
         // began apart kept the window drawing at close to the screen's rate.
-        ambientFrames(Ambient.Fade) { value = it / 1e9 }
+        ambientFrames(shown, Ambient.Fade) { value = it / 1e9 }
     }
     val ink = Theme.Text.secondary
     androidx.compose.foundation.Canvas(Modifier.size(size).semantics { contentDescription = "Working" }) {
@@ -3729,6 +3806,30 @@ object AgentAttention {
     /** The swarm workers and nested child tabs listed under a tab's row, in herdr's order. */
     fun workers(tab: HerdrTab, snapshot: HerdrSnapshot, under: Map<String, String>): List<HerdrTab> =
         if (tab.id !in under.values) emptyList() else snapshot.tabs.filter { under[it.id] == tab.id }
+
+    /** The tabs put away as Done: the chats marked, with those listed under
+     *  one, which go along. A chat under another goes where that one is,
+     *  whatever its own mark. */
+    fun away(done: Map<String, java.time.Instant>, under: Map<String, String>): Set<String> {
+        if (done.isEmpty()) return emptySet()
+        val leads = done.keys.filter { under[it] == null }.toSet()
+        return leads + under.filterValues { it in leads }.keys
+    }
+
+    /** The chats marked Done, the last one marked first. */
+    fun newestFirst(done: Map<String, java.time.Instant>): List<String> =
+        done.entries.sortedWith(compareByDescending<Map.Entry<String, java.time.Instant>> { it.value }.thenBy { it.key }).map { it.key }
+
+    /** Whether a chat can be marked Done: it has a row of its own, and no
+     *  agent in it or listed under it works or asks. One out of quota has
+     *  stopped. */
+    fun canSettle(tab: String, snapshot: HerdrSnapshot, under: Map<String, String>, activeLeadPanes: Set<String> = emptySet()): Boolean {
+        if (under[tab] != null) return false
+        return snapshot.panes.none {
+            home(it.tabID, under) == tab &&
+                (atWork(it, activeLeadPanes) || (it.agent != null && it.agentStatus == AgentStatus.Blocked && it.usageLimit == null))
+        }
+    }
 
     fun split(
         snapshot: HerdrSnapshot,

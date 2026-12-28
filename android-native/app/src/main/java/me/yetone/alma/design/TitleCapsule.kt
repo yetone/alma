@@ -121,7 +121,7 @@ private fun Modifier.titleMarquee(title: String): Modifier {
                     delay(1600)
                     var from = -1L
                     do {
-                        ambientFrame(Ambient.Move) { t ->
+                        ambientFrame(Ambient.Move, steady = true) { t ->
                             if (from < 0) from = t
                             ran.floatValue = min((t - from) / 1e9f * speed, whole.toFloat())
                         }
