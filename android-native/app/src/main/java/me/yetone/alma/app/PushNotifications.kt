@@ -32,7 +32,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.CompletableDeferred
 import me.yetone.alma.R
 import me.yetone.alma.chat.ChatThread
@@ -105,6 +105,9 @@ data class PushInfo(
     }
 }
 
+internal fun visibleChatForNotifications(state: Lifecycle.State?, chat: String?): String? =
+    chat.takeIf { state == Lifecycle.State.RESUMED }
+
 /** Permission state, posting, and the tap path. Main-thread only, like `@MainActor`. */
 object PushCenter {
     /** Rings Alma's chime (NotificationChime); "alma.replies" was the system sound's. */
@@ -138,8 +141,15 @@ object PushCenter {
         status = read()
     }
 
+    // ProcessLifecycleOwner delays its pause and stop. During that window
+    // the chat is still composed, but a reply needs its own banner already.
+    private var host: WeakReference<ComponentActivity>? = null
+    private fun visibleChat(app: AppModel): String? =
+        visibleChatForNotifications(host?.get()?.lifecycle?.currentState, (app.root ?: app).visibleThread?.threadId)
+
     /** The activity hosts the system prompt; it must register before it starts. */
     fun attach(activity: ComponentActivity) {
+        host = WeakReference(activity)
         launcher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             pending?.complete(granted)
             pending = null
@@ -178,6 +188,36 @@ object PushCenter {
         Log.app.info("notification permission ${if (granted) "granted" else "declined"}")
         refresh()
         return granted
+    }
+
+    // Channel importance is owned by Android. Never recreate a blocked
+    // channel or stop the socket service when its icon is hidden.
+    internal enum class ReplyChannel(val id: String) {
+        Progress(ReplyKeepAlive.CHANNEL), Alerts(CHANNEL);
+
+        fun label(importance: Int, sound: Boolean): String = when {
+            importance == NotificationManager.IMPORTANCE_NONE -> "Off"
+            this == Alerts && (!sound || importance < NotificationManager.IMPORTANCE_HIGH) -> "Off"
+            this == Progress && importance == NotificationManager.IMPORTANCE_MIN -> "Off"
+            else -> "On"
+        }
+    }
+
+    internal fun channelLabel(channel: ReplyChannel): String {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val importance = nm?.getNotificationChannel(channel.id)?.importance
+            ?: if (channel == ReplyChannel.Progress) NotificationManager.IMPORTANCE_LOW else NotificationManager.IMPORTANCE_NONE
+        return channel.label(importance, NotifySettings.prefs.sound)
+    }
+
+    internal fun openChannel(channel: ReplyChannel) {
+        runCatching {
+            if (channel == ReplyChannel.Progress) ReplyKeepAlive.ensureChannel(context)
+            context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, channel.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { openSystemSettings() }
     }
 
     fun openSystemSettings() {
@@ -287,9 +327,8 @@ object PushCenter {
         }
         val ask = data["legionAsk"]?.takeIf { it.isNotEmpty() }
         val ring = NotifyGate.shared.remote(prefs, NotifyGate.urgent(kind, data["category"], ask), quiet)
-        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val app = AlmaApplication.app
-        val visible = app.visibleThread?.threadId.takeIf { foreground }
+        val visible = visibleChat(app)
         if (kind == "reply") {
             // New Replies, even with the app closed: the live socket that
             // would have noted the turn's end wasn't there to hear it.
@@ -323,8 +362,7 @@ object PushCenter {
      * has the reply on screen, a banner over it would be noise.
      */
     private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean, approval: PendingApproval? = null) {
-        val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        if (foreground && (app.root ?: app).visibleThread?.threadId == info.threadId) return
+        if (visibleChat(app) == info.threadId) return
         val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent)
         if (ring == Ring.None) return
         show(info, title, body, ring, approval = approval)

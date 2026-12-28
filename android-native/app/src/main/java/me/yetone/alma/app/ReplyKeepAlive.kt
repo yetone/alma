@@ -126,7 +126,7 @@ class ReplyKeepAlive : Service() {
 
     companion object {
         /** IMPORTANCE_LOW: a MIN channel's notification can't be a Live Update. */
-        private const val CHANNEL = "reply-live"
+        internal const val CHANNEL = "reply-live"
         private const val OLD_CHANNEL = "reply-keepalive"
         private const val NOTIFICATION_ID = 7301
         private const val ACTION_STOP_REPLY = "me.yetone.alma.STOP_REPLY"
@@ -219,8 +219,8 @@ class ReplyKeepAlive : Service() {
                 .onFailure { Log.app.error("keep-alive refused: ${it.message}") }
         }
 
-        /** [fields]: this phone shows a button that takes words in the shade. */
-        internal fun notification(c: Context, s: ReplyLive, fields: Boolean = !LiveUpdate.hidesFields() && !XiaomiFocus.on): Notification {
+        // Settings can open this channel even before the first turn.
+        internal fun ensureChannel(c: Context) {
             val nm = c.getSystemService(NotificationManager::class.java)
             if (nm != null && nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
@@ -231,6 +231,11 @@ class ReplyKeepAlive : Service() {
                 )
                 runCatching { nm.deleteNotificationChannel(OLD_CHANNEL) }
             }
+        }
+
+        /** [fields]: this phone shows a button that takes words in the shade. */
+        internal fun notification(c: Context, s: ReplyLive, fields: Boolean = !LiveUpdate.hidesFields() && !XiaomiFocus.on): Notification {
+            ensureChannel(c)
             val tap = Intent(c, AlmaActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .let { i -> s.threadId?.let { PushInfo(it, "reply", s.mac).into(i.setAction(PushInfo.ACTION_OPEN)) } ?: i }

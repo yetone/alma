@@ -742,9 +742,16 @@ private fun RoutePreferenceRow(separator: Boolean = false) {
     }
 }
 
+@Composable
+private fun ReplyChannelRow(title: String, channel: PushCenter.ReplyChannel, separator: Boolean = true) {
+    var state by remember(channel, me.yetone.alma.app.NotifySettings.prefs.sound) { mutableStateOf(PushCenter.channelLabel(channel)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { state = PushCenter.channelLabel(channel) }
+    Labeled(title, state, separator = separator, disclosure = true) { PushCenter.openChannel(channel) }
+}
+
 /** What reaches the phone, whether it rings, and how often (X: @Orz_C):
  *  the phone's own settings, which every paired computer is given
- *  (app/NotifyPrefs.kt). Off leaves only the one row. */
+ *  (app/NotifyPrefs.kt). Progress is independent of reply alerts. */
 @Composable
 private fun NotifyRows(last: Boolean) {
     val p = me.yetone.alma.app.NotifySettings.prefs
@@ -754,9 +761,11 @@ private fun NotifyRows(last: Boolean) {
         me.yetone.alma.app.NotifyLevel.entries.map { l ->
             MenuItem(me.yetone.alma.app.NotifySettings.levelLabel(l), checked = l == p.level) { me.yetone.alma.app.NotifySettings.set(p.copy(level = l)) }
         },
-        separator = on || !last,
+        separator = true,
     )
+    ReplyChannelRow("Reply progress icon", PushCenter.ReplyChannel.Progress, separator = on || !last)
     if (!on) return
+    ReplyChannelRow("Reply banners", PushCenter.ReplyChannel.Alerts)
     IosRow(contentPadding = SettingsGrid.controlRowPadding) {
         T("Sound", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
         IosToggle(p.sound, { me.yetone.alma.app.NotifySettings.set(p.copy(sound = it)) })
