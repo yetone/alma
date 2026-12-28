@@ -539,11 +539,15 @@ struct ThreadsView: View {
 
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    private var separateMainId: String? {
+        let dm = botsShown ? app.bots.bots.first { $0.isDefault && $0.enabled }?.dmThreadId : nil
+        return BotsSidebar.separateMainId(personalId: PersonalThread.stored(for: app.pairing?.id),
+                                          home: personalHomeShown, entry: personalEntryShown, faceDM: dm, searching: searching)
+    }
+
     private var filtered: [ChatThread] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        // Beside the list the personal conversation has its own row on top.
-        let personal = personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil
-        let all = personal.map { id in app.threads.filter { $0.id != id } } ?? app.threads
+        let personal = separateMainId
         let later = later
         // A chat put off is under Later, but a search still finds it.
         // One that asks for you, or has answered, is always listed, with what
@@ -557,8 +561,8 @@ struct ThreadsView: View {
         // Rooms and bots' 1:1 chats are in the cards on top (Discord: yetone,
         // "为什么有两个 all").
         let inCards = q.isEmpty && botsListed ? BotsSidebar.cardThreadIds(bots: app.bots.bots, rooms: app.bots.rooms) : []
-        let base = all.filter { t in
-            !removed.contains(t.id) && !inCards.contains(t.id)
+        let base = app.threads.filter { t in
+            t.id != personal && !removed.contains(t.id) && !inCards.contains(t.id)
                 && (!q.isEmpty || calls.contains(t.id) || (later[t.id] == nil && (keepsArchived || !t.isArchived)))
         }
         // Background runs are off the list (the foot has a row for them),
@@ -597,7 +601,6 @@ struct ThreadsView: View {
         var removed: Set<String>
         var later: [String: Date]
         var layout: ThreadsLayout
-        var personalEntryShown: Bool
         var personalId: String?
         var projectScopeRaw: String
         var spaceRaw: String
@@ -607,8 +610,7 @@ struct ThreadsView: View {
 
     private var listSections: ListSections {
         let key = ListKey(query: query, removed: removed, later: later, layout: layout,
-                          personalEntryShown: personalEntryShown,
-                          personalId: personalEntryShown ? PersonalThread.stored(for: app.pairing?.id) : nil,
+                          personalId: separateMainId,
                           projectScopeRaw: projectScopeRaw, spaceRaw: spaceRaw,
                           projectsSortRaw: projectsSortRaw, gtdSortRaw: gtdSortRaw)
         return listMemo[layout](key, hold: listHold) { workOutSections() }
@@ -675,7 +677,11 @@ struct ThreadsView: View {
 
     private func isFolded(_ g: ThreadGrouping.Group) -> Bool { collapsed.contains(g.id) && !searching }
 
-    private var pinned: [ChatThread] { searching ? [] : ThreadGrouping.pinned(app.threads) }
+    private var pinned: [ChatThread] {
+        guard !searching else { return [] }
+        let personal = separateMainId
+        return ThreadGrouping.pinned(app.threads).filter { $0.id != personal }
+    }
 
     private func setCollapsed(_ id: String, _ on: Bool) {
         Haptics.selection()
@@ -2741,6 +2747,7 @@ struct ThreadsView: View {
     /// Opens a chat from the list or the faces: picked beside it, pushed
     /// over it on a phone.
     private func openFromCard(_ id: String) {
+        if personalHomeShown, id == PersonalThread.stored(for: app.pairing?.id) { return openPersonal() }
         if usesSplit || Self.folds {
             var t = Transaction()
             t.disablesAnimations = true

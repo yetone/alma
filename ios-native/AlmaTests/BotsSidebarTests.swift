@@ -5,6 +5,15 @@ import XCTest
 /// which chats the list then leaves out (BotsSidebar).
 @MainActor
 final class BotsSidebarTests: XCTestCase {
+    func testMainChatLeavesTheListOnlyWithItsOwnEntry() {
+        XCTAssertEqual(BotsSidebar.separateMainId(personalId: "main", home: true, entry: false, faceDM: nil), "main")
+        XCTAssertEqual(BotsSidebar.separateMainId(personalId: "new", home: false, entry: true, faceDM: "old"), "new")
+        XCTAssertEqual(BotsSidebar.separateMainId(personalId: nil, home: true, entry: false, faceDM: "dm"), "dm")
+        XCTAssertEqual(BotsSidebar.separateMainId(personalId: "old", home: false, entry: false, faceDM: "dm"), "dm")
+        XCTAssertNil(BotsSidebar.separateMainId(personalId: "main", home: false, entry: false, faceDM: nil))
+        XCTAssertNil(BotsSidebar.separateMainId(personalId: "main", home: true, entry: false, faceDM: nil, searching: true))
+    }
+
     private func bot(_ id: String, enabled: Bool = true, isDefault: Bool? = nil, dm: String? = nil) -> BotProfile {
         var j: [String: JSONValue] = ["id": .string(id), "slug": .string(id), "name": .string(id.capitalized), "enabled": .bool(enabled)]
         if let isDefault { j["isDefault"] = .bool(isDefault) }

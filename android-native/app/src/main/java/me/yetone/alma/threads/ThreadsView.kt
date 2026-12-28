@@ -149,15 +149,15 @@ fun ThreadsView(app: AppModel) {
     // The id is stored when the personal page first opens. Beside the list
     // nothing opens it at launch, so ask the computer which conversation is
     // Alma's (a read) rather than listing it as a plain chat until tapped.
-    var fetchedPersonal by remember(app.pairing?.id) { mutableStateOf<String?>(null) }
     val personalId = if (personalOn) me.yetone.alma.personal.PersonalThread.devThread
-        ?: me.yetone.alma.personal.PersonalThread.stored(app.pairing?.id) ?: fetchedPersonal else null
+        ?: me.yetone.alma.personal.PersonalThread.stored(app.pairing?.id) else null
     LaunchedEffect(personalEntryShown, app.pairing?.id, app.api) {
         if (!personalEntryShown || personalId != null) return@LaunchedEffect
         val api = app.api ?: return@LaunchedEffect
         val id = runCatching { api.personalOverview()?.threadId }.getOrNull() ?: return@LaunchedEffect
-        me.yetone.alma.personal.PersonalThread.store(id, app.pairing?.id)
-        fetchedPersonal = id
+        if (app.pairing?.id == pairingId && me.yetone.alma.personal.PersonalThread.stored(pairingId) == null) {
+            me.yetone.alma.personal.PersonalThread.store(id, pairingId)
+        }
     }
     var query by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
@@ -493,6 +493,9 @@ fun ThreadsView(app: AppModel) {
     // Hidden (settings/Features.kt), the bots' chats still stay out of the
     // list under them, as on the desktop.
     val botsShown = botsListed && app.settings.shows(Feature.Bots)
+    val almaDM by remember(app) {
+        derivedStateOf { app.bots.bots.firstOrNull { it.isDefault && it.enabled }?.dmThreadId }
+    }
     // A picked workspace's projects still on this computer (none left keeps
     // the list to nothing, as the desktop does), else the menu's.
     val scopeNow = if (searching) emptySet() else currentSpace?.let { sp ->
@@ -515,7 +518,8 @@ fun ThreadsView(app: AppModel) {
             edits = app.listEdits,
             query = query,
             layout = layout,
-            hiddenId = if (personalEntryShown) personalId else null,
+            hiddenId = BotsSidebar.separateMainId(personalId, personalHome, personalEntryShown,
+                if (botsShown) almaDM else null, searching),
             favorites = app.pendingFavorites,
             showLeadUnread = app.showLeadChildrenInUnread,
             scope = scopeNow,
@@ -659,11 +663,18 @@ fun ThreadsView(app: AppModel) {
     // recomposed (every thread event) recomposed every visible row with it.
     val gtdLayout = layout == ThreadsLayout.Gtd
     val pickActions = remember(app) { PickActions(app) { picking = null } }
-    val actions = remember(app, wide, gtdLayout, picking) {
+    val homeId = if (personalHome) personalId else null
+    val actions = remember(app, wide, gtdLayout, picking, homeId) {
         RowActions(
             app = app,
             // Beside the list a pick opens that page alone, like iOS's sidebar selection.
-            open = { if (wide) path.set(listOf(it.id)) else path.push(it.id) },
+            open = {
+                when {
+                    it.id == homeId -> app.requestedThreadId = it.id
+                    wide -> path.set(listOf(it.id))
+                    else -> path.push(it.id)
+                }
+            },
             rename = { rename = RenameDraft.begin(it.id, it.title) },
             copyReference = ::copyReference,
             gtdLayout = gtdLayout,

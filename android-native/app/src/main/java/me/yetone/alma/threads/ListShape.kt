@@ -79,7 +79,7 @@ internal class ListShape private constructor(
         val edits: Int,
         val query: String,
         val layout: ThreadsLayout,
-        /** Alma's conversation, when it has its own row on top. */
+        /** Alma's conversation when it has its own entry. */
         val hiddenId: String?,
         /** Stars still on their way to the computer. */
         val favorites: Map<String, Boolean>,
@@ -129,7 +129,6 @@ internal class ListShape private constructor(
             }
             val byWorkspace = live.workspaces.associateBy { it.id }
 
-            // Beside the list the personal conversation has its own row on top.
             // A chat that waits for you or has a new reply keeps its place: the
             // end of its row says so.
             // An archived chat is off Chats and Projects, as on the desktop: GTD
@@ -161,7 +160,7 @@ internal class ListShape private constructor(
                 filtered = filtered,
                 groups = groups,
                 gtd = gtd,
-                pinned = if (searching) emptyList() else ThreadGrouping.pinned(threads),
+                pinned = if (searching) emptyList() else ThreadGrouping.pinned(threads).filterNot { it.id == pick.hiddenId },
                 nested = ThreadGrouping.nested(filtered),
                 nestedGroups = groups.associate { it.id to ThreadGrouping.nested(it.threads) },
                 nestedGtd = gtd.associate { it.id to ThreadGrouping.nested(it.threads) },

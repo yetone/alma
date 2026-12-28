@@ -75,8 +75,14 @@ enum class PersonalTab {
 /** Which thread is "the" conversation, per paired computer. */
 object PersonalThread {
     private fun key(pairingId: String?) = "personal.thread.${pairingId ?: "none"}"
-    fun stored(pairingId: String?): String? = Defaults.string(key(pairingId))
-    fun store(id: String, pairingId: String?) = Defaults.set(key(pairingId), id)
+    // The list may already be on screen when home resolves or changes its
+    // conversation. SharedPreferences alone doesn't notify Compose.
+    private val resolved = me.yetone.alma.support.sharedStateMapOf<String, String>()
+    fun stored(pairingId: String?): String? = resolved[key(pairingId)] ?: Defaults.string(key(pairingId))
+    fun store(id: String, pairingId: String?) {
+        Defaults.set(key(pairingId), id)
+        resolved[key(pairingId)] = id
+    }
 
     /**
      * The conversation was on the list and is not any more (deleted on the

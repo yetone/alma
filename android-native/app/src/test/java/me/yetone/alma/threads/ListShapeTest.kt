@@ -58,6 +58,23 @@ class ListShapeTest {
 
     private fun ids(l: List<ChatThread>) = l.map { it.id }
 
+    @Test fun theMainChatHasOneEntryOnPhonesAndInSplitView() {
+        val l = live(listOf(chat("home", pin = 1), chat("other")), unseen = mapOf("home" to start))
+        for (layout in ThreadsLayout.entries) {
+            val id = BotsSidebar.separateMainId("home", home = true, entry = false, faceDM = null)
+            val s = ListShape.of(l, pick(layout = layout, hidden = id))
+            assertEquals(listOf("other"), ids(s.filtered))
+            assertTrue(s.pinned.isEmpty())
+            assertTrue("the face still has the unread state", "home" in s.unreadIds)
+        }
+        assertEquals("new", BotsSidebar.separateMainId("new", home = false, entry = true, faceDM = "old"))
+        assertEquals("dm", BotsSidebar.separateMainId(null, home = true, entry = false, faceDM = "dm"))
+        assertEquals("dm", BotsSidebar.separateMainId("old", home = false, entry = false, faceDM = "dm"))
+        assertEquals(null, BotsSidebar.separateMainId("home", home = false, entry = false, faceDM = null))
+        val search = BotsSidebar.separateMainId("home", home = true, entry = false, faceDM = null, searching = true)
+        assertEquals(listOf("home"), ids(ListShape.of(l, pick(query = "Chat home", hidden = search)).filtered))
+    }
+
     /** A bot's chat and a room stand on top of the list, never in it too. */
     @Test fun botsAndRoomsOnTopLeaveTheList() {
         val l = live(listOf(chat("a"), chat("dm"), chat("room"), chat("b")))
