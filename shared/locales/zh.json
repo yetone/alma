@@ -4067,6 +4067,7 @@
                 "kimiCodingPlan": "Kimi For Coding——K2 模型的 Anthropic 兼容 API",
                 "opencodeGo": "OpenCode Go 订阅模型，自动路由 OpenAI/Anthropic 协议",
                 "openrouter": "通过 OpenRouter 统一 API 访问数百个 AI 模型",
+                "trustedrouter": "通过 TrustedRouter 统一 API 访问数百个 AI 模型",
                 "azure": "具备企业特性的 Microsoft Azure OpenAI 服务",
                 "copilot": "通过 GitHub Copilot 订阅使用 AI 模型（需要 OAuth）",
                 "claudeSubscription": "通过 Anthropic Pro/Max 订阅使用 Claude 模型（需要 OAuth）",

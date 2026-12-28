@@ -33,7 +33,7 @@ import (
 const frQsMaxModels = 6
 
 // frQsKeyProviders are the providers a pasted key can be for, as chips.
-var frQsKeyProviders = []string{"openai", "anthropic", "gemini", "deepseek", "openrouter"}
+var frQsKeyProviders = []string{"openai", "anthropic", "gemini", "deepseek", "openrouter", "trustedrouter"}
 
 type frQsState struct {
 	probed bool
@@ -194,8 +194,8 @@ func frQsLogo(c *ui.Context, p *theme.Palette, d *provDef, size float32) {
 		}
 	}
 	icon := ""
-	if d.id == "magpie" {
-		icon = provMagpieIconID
+	if provPresetIcons[d.id] != nil {
+		icon = d.id
 	}
 	provLogo(c, p, d.typ, icon, size, color)
 }
@@ -320,6 +320,8 @@ func frQsGuess(key string) string {
 		return "anthropic"
 	case strings.HasPrefix(k, "sk-or-"):
 		return "openrouter"
+	case strings.HasPrefix(k, "sk-tr-"):
+		return "trustedrouter"
 	case strings.HasPrefix(k, "AIza"):
 		return "gemini"
 	case strings.HasPrefix(k, "sk-proj-"), strings.HasPrefix(k, "sk-svcacct-"), strings.HasPrefix(k, "sk-admin-"):
@@ -345,6 +347,7 @@ var frQsPrefer = map[string][]string{
 	"codex-acp":       {"gpt-5", "codex"},
 	"gemini":          {"gemini-3", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2"},
 	"openrouter":      {"anthropic/claude-sonnet", "openai/gpt-5", "google/gemini-2.5-pro", "deepseek/"},
+	"trustedrouter":   {"anthropic/claude-sonnet", "openai/gpt-5", "google/gemini-2.5-pro", "deepseek/"},
 }
 
 // frQsSkip are model kinds a chat never uses.

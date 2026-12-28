@@ -13,6 +13,10 @@ describe('providerIconOf', () => {
         expect(providerIconOf({ id: 'muq', baseURL: 'http://localhost:3425' })).toBe('magpie');
         expect(providerIconOf({ id: 'muq', baseURL: 'http://[::1]:3425/v1' })).toBe('magpie');
     });
+    it('gives the TrustedRouter preset its mark', () => {
+        expect(providerIconOf({ id: 'trustedrouter', icon: null, baseURL: 'https://api.trustedrouter.com/v1' })).toBe('trustedrouter');
+        expect(providerIconOf({ id: 'trustedrouter', icon: 'deepseek' })).toBe('deepseek');
+    });
     it('leaves everything else alone', () => {
         expect(providerIconOf({ id: 'o', baseURL: 'https://api.openai.com/v1' })).toBeNull();
         expect(providerIconOf({ id: 'o', baseURL: 'http://127.0.0.1:34250/v1' })).toBeNull();

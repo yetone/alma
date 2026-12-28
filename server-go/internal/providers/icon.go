@@ -9,7 +9,8 @@ import (
 
 // IconOf is providerIconOf (electron/provider-icon.ts): the icon the user
 // picked; otherwise Magpie's mark for the Magpie preset and for any
-// provider, of any type, whose base URL is Magpie's local gateway.
+// provider, of any type, whose base URL is Magpie's local gateway; or the
+// TrustedRouter preset's own.
 func IconOf(row *jsonx.Object) any {
 	if v := row.Val("icon"); jsonx.Truthy(v) {
 		return v
@@ -17,6 +18,9 @@ func IconOf(row *jsonx.Object) any {
 	base, _ := row.Val("baseURL").(string)
 	if row.Val("id") == "magpie" || AtMagpieGateway(base) {
 		return "magpie"
+	}
+	if row.Val("id") == "trustedrouter" {
+		return "trustedrouter"
 	}
 	return nil
 }

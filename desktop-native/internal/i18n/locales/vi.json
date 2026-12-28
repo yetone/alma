@@ -4046,6 +4046,7 @@
                 "kimiCodingPlan": "Kimi For Coding - API tương thích Anthropic với các mô hình K2",
                 "opencodeGo": "Các mô hình gói đăng ký OpenCode Go với định tuyến giao thức OpenAI/Anthropic tự động",
                 "openrouter": "Truy cập hàng trăm mô hình AI qua API hợp nhất của OpenRouter",
+                "trustedrouter": "Truy cập hàng trăm mô hình AI qua API hợp nhất của TrustedRouter",
                 "azure": "Microsoft Azure OpenAI Service với các tính năng doanh nghiệp",
                 "copilot": "Truy cập các mô hình AI qua gói đăng ký GitHub Copilot của bạn (yêu cầu OAuth)",
                 "claudeSubscription": "Truy cập các mô hình Claude qua gói đăng ký Anthropic Pro/Max của bạn (yêu cầu OAuth)",

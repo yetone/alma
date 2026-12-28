@@ -1,5 +1,7 @@
 package app
 
+import "github.com/egoist/mygo/ui"
+
 // provMagpieIcon is Magpie's own mark (magpie build/icon/magpie-small.svg),
 // for the Magpie preset — its local gateway — in place of the custom
 // provider's Blocks.
@@ -12,15 +14,29 @@ const provMagpiePath = "M1.5 5.5C1.3 5.7 1.2 6.5 1.2 6.9C1.2 6.9 1.2 7 1.2 7.1C1
 // provider's type.
 const provMagpieIconID = "magpie"
 
+// provTrustedRouterIcon is TrustedRouter's own mark (its favicon without the
+// tile), for the TrustedRouter preset; provTrustedRouterIconID draws it.
+var provTrustedRouterIcon = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.4 7.5H6.5L11 12M1.4 16.5H4L8.5 12M1.4 12H22.6"/><circle cx="15.5" cy="12" r="1.9" fill="currentColor" stroke="none"/></svg>`)
+
+const provTrustedRouterIconID = "trustedrouter"
+
+// provPresetIcons are the presets of type custom drawn with their own mark,
+// by icon id, which is also the preset's id.
+var provPresetIcons = map[string]*ui.SVG{provMagpieIconID: provMagpieIcon, provTrustedRouterIconID: provTrustedRouterIcon}
+
 // provIconFor is providerIconOf (electron/provider-icon.ts, server-go
 // providers.IconOf) — the one rule for the icon a provider is drawn with:
 // the icon the user picked; otherwise Magpie's mark for the Magpie preset
 // (saved before it carried an icon) and for any provider, of any type,
 // whose base URL is Magpie's local gateway (an "openai" one added by hand
-// drew OpenAI's knot in the model picker).
+// drew OpenAI's knot in the model picker). The TrustedRouter preset has its
+// own mark in the same way.
 func provIconFor(id, icon, baseURL string) string {
 	if icon == "" && (id == "magpie" || provAtMagpieGateway(baseURL)) {
 		return provMagpieIconID
+	}
+	if icon == "" && id == "trustedrouter" {
+		return provTrustedRouterIconID
 	}
 	return icon
 }

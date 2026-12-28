@@ -4069,6 +4069,7 @@
                 "kimiCodingPlan": "Kimi For Coding - K2 모델을 쓰는 Anthropic 호환 API",
                 "opencodeGo": "OpenAI/Anthropic 프로토콜을 자동으로 라우팅하는 OpenCode Go 구독 모델",
                 "openrouter": "OpenRouter 통합 API로 수백 개의 AI 모델 사용",
+                "trustedrouter": "TrustedRouter 통합 API로 수백 개의 AI 모델 사용",
                 "azure": "엔터프라이즈 기능을 갖춘 Microsoft Azure OpenAI Service",
                 "copilot": "GitHub Copilot 구독으로 AI 모델 사용 (OAuth 필요)",
                 "claudeSubscription": "Anthropic Pro/Max 구독으로 Claude 모델 사용 (OAuth 필요)",

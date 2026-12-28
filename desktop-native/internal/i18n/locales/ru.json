@@ -4065,6 +4065,7 @@
                 "kimiCodingPlan": "Kimi For Coding — API, совместимый с Anthropic, с моделями K2",
                 "opencodeGo": "Модели по подписке OpenCode Go с автоматической маршрутизацией по протоколам OpenAI и Anthropic",
                 "openrouter": "Сотни ИИ-моделей через единый API OpenRouter",
+                "trustedrouter": "Сотни ИИ-моделей через единый API TrustedRouter",
                 "azure": "Microsoft Azure OpenAI Service с корпоративными возможностями",
                 "copilot": "Доступ к ИИ-моделям через подписку GitHub Copilot (нужен OAuth)",
                 "claudeSubscription": "Доступ к моделям Claude через подписку Anthropic Pro/Max (нужен OAuth)",

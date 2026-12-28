@@ -4021,6 +4021,7 @@
                 "kimiCodingPlan": "Kimi For Coding——K2 モデルの Anthropic 互換 API",
                 "opencodeGo": "OpenAI/Anthropic プロトコルを自動ルーティングする OpenCode Go サブスクリプションモデル",
                 "openrouter": "OpenRouter 統一 API で数百の AI モデルにアクセス",
+                "trustedrouter": "TrustedRouter 統一 API で数百の AI モデルにアクセス",
                 "azure": "エンタープライズ機能を備えた Microsoft Azure OpenAI Service",
                 "copilot": "GitHub Copilot サブスクリプション経由で AI モデルを利用（OAuth 必要）",
                 "claudeSubscription": "Anthropic Pro/Max サブスクリプション経由で Claude モデルを利用（OAuth 必要）",

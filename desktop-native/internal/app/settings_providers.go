@@ -192,6 +192,7 @@ type provDef struct {
 	acpArgs                         []string
 	isACP, isOAuth                  bool
 	requiresBaseURL, noAPIKey       bool
+	headers                         string // customHeaders of a new record, JSON
 }
 
 // magpie's local gateway: every model the user has in magpie under one id
@@ -215,6 +216,7 @@ var provPredefined = []provDef{
 	{id: "kimi-coding-plan", name: "Kimi Coding Plan", typ: "kimi-coding-plan", descKey: "settings.providersUi.providerDescriptions.kimiCodingPlan", baseURL: "https://api.kimi.com/coding/v1", models: []string{"kimi-for-coding"}},
 	{id: "opencode-go", name: "OpenCode Go", typ: "opencode-go", descKey: "settings.providersUi.providerDescriptions.opencodeGo", baseURL: "https://opencode.ai/inference/go/v1"},
 	{id: "openrouter", name: "OpenRouter", typ: "openrouter", descKey: "settings.providersUi.providerDescriptions.openrouter", baseURL: "https://openrouter.ai/api/v1", models: []string{"openai/gpt-4o-mini", "openai/gpt-4o", "anthropic/claude-3.5-sonnet", "google/gemini-pro-1.5", "meta-llama/llama-3.2-90b-instruct"}},
+	{id: "trustedrouter", name: "TrustedRouter", typ: "custom", descKey: "settings.providersUi.providerDescriptions.trustedrouter", baseURL: "https://api.trustedrouter.com/v1", headers: `{"X-Title":"Alma"}`},
 	{id: "azure", name: "Azure OpenAI", typ: "azure", descKey: "settings.providersUi.providerDescriptions.azure", models: []string{"gpt-4o-mini", "gpt-4o", "gpt-4", "gpt-4-turbo", "gpt-35-turbo", "model-router"}, requiresBaseURL: true},
 	{id: "copilot", name: "GitHub Copilot", typ: "copilot", descKey: "settings.providersUi.providerDescriptions.copilot", baseURL: "https://api.githubcopilot.com", models: []string{"gpt-4o-mini", "gpt-4o", "claude-3.5-sonnet", "claude-sonnet-4", "o1", "o1-mini", "o3-mini"}, isOAuth: true},
 	{id: "claude-subscription", name: "Claude Subscription", typ: "claude-subscription", descKey: "settings.providersUi.providerDescriptions.claudeSubscription", baseURL: "https://api.anthropic.com", models: []string{"claude-sonnet-4-20250514", "claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022", "claude-3-opus-20240229", "claude-opus-4-20250514"}, isOAuth: true},
@@ -258,6 +260,7 @@ var provAPIKeyLinks = map[string][2]string{
 	"moonshot":              {"https://platform.moonshot.cn/console/api-keys", "Moonshot Console"},
 	"aihubmix":              {"https://aihubmix.com/?aff=pb1N", "AiHubMix"},
 	"openrouter":            {"https://openrouter.ai/keys", "OpenRouter Keys"},
+	"trustedrouter":         {"https://trustedrouter.com/console/api-keys?utm_source=alma", "TrustedRouter Keys"},
 	"azure":                 {"https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI", "Azure OpenAI Portal"},
 	"zai-coding-plan":       {"https://z.ai/manage-apikey/apikey-list", "Z.AI API Keys"},
 	"kimi-coding-plan":      {"https://www.kimi.com/code/console", "Kimi Coding Plan Console"},
@@ -290,7 +293,8 @@ func (st *provState) forPredef(d *provDef) *api.ProvConfig {
 	}
 	for i := range st.list {
 		p := &st.list[i]
-		if p.Type == d.typ && (p.BaseURL == "" || p.BaseURL == d.baseURL) {
+		// a custom provider with no address yet is the user's own, no preset's
+		if p.Type == d.typ && (p.BaseURL == d.baseURL || p.BaseURL == "" && d.typ != "custom") {
 			return p
 		}
 	}
@@ -811,9 +815,9 @@ func provLogo(c *ui.Context, p *theme.Palette, ptype, icon string, size float32,
 	if ptype == "" {
 		return
 	}
-	if icon == provMagpieIconID {
-		// Magpie's own gateway, not a custom provider borrowing a brand: no "*".
-		ui.Icon(c, provMagpieIcon).Size(size, size).Shrink(0).TextColor(color)
+	if svg := provPresetIcons[icon]; svg != nil {
+		// A preset's own gateway, not a custom provider borrowing a brand: no "*".
+		ui.Icon(c, svg).Size(size, size).Shrink(0).TextColor(color)
 		return
 	}
 	if ptype == "custom" || ptype == "plugin" {
