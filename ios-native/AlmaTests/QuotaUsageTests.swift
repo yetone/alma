@@ -53,6 +53,196 @@ final class QuotaUsageTests: XCTestCase {
         XCTAssertFalse(QuotaAccount.isLow(10.6))
     }
 
+    func testGlancePicksOneLoginPerVendorUnlessPinned() {
+        let accounts = QuotaAccount.sorted([
+            Self.account("cash", "gateway", [], ["balance": "$3.20"]),
+            Self.account("x", "openai", [Self.window("Weekly", 104)]),
+            Self.account("c", "claude", [Self.window("5 hours", 1), Self.window("7 days", 80)]),
+            Self.account("work", "anthropic", [Self.window("Weekly", 42.5)]),
+            Self.account("tie", "claude", [Self.window("Weekly", 42.5)]),
+            Self.account("words", "grok", [Self.window("Credit", 0, ["text": "12 left"])]),
+        ].compactMap(QuotaAccount.init))
+        let auto = QuotaAccount.glance(accounts, pins: [])
+        XCTAssertEqual(auto.map(\.id), ["work", "x"])
+        XCTAssertEqual(auto.map(\.figure), ["58%", "0%"])
+        XCTAssertEqual(auto.map(\.group), [nil, nil])
+        XCTAssertEqual(auto.map(\.groupLabel), [nil, nil])
+        XCTAssertEqual(QuotaAccount.glance(accounts, pins: ["missing", "words"]), auto)
+        let pinned = QuotaAccount.glance(accounts, pins: ["work", "c", "cash", "missing"])
+        XCTAssertEqual(pinned.map(\.id), ["c", "work", "cash"])
+        XCTAssertEqual(pinned.map(\.figure), ["20%", "58%", "$3.20"])
+        XCTAssertTrue(QuotaAccount.glance([], pins: ["c"]).isEmpty)
+    }
+
+    func testMultiPoolPinningAndFallback() throws {
+        let singleUngrouped = try read(Self.account("c1", "claude", [Self.window("5 hours", 20)]))
+        let singleNamed = try read(Self.account("s1", "agy", [Self.window("5 hours", 30, ["group": "Gemini Models"])]))
+        let oneCalculablePool = try read(Self.account("u1", "agy", [
+            Self.window("5 hours", 30, ["group": "Gemini Models"]),
+            Self.window("Credits", 0, ["group": "Bonus", "text": "12 left"]),
+            Self.window("On-demand", 0, ["group": "Unlimited", "unlimited": true]),
+        ]))
+        XCTAssertFalse(singleUngrouped.hasMultiplePools)
+        XCTAssertFalse(singleNamed.hasMultiplePools)
+        XCTAssertFalse(singleNamed.canPinPool("Gemini Models", pins: []))
+        XCTAssertFalse(oneCalculablePool.hasMultiplePools)
+        XCTAssertFalse(oneCalculablePool.canPinPool("Gemini Models", pins: []))
+        XCTAssertFalse(oneCalculablePool.canPinPool("Bonus", pins: []))
+
+        let agy = try read(Self.account("a1", "agy", [
+            Self.window("5 hours", 5, ["group": "Gemini Models"]),
+            Self.window("Weekly", 2, ["group": "Gemini Models"]),
+            Self.window("7 days · Fable", 97, ["group": "Gemini Models"]),
+            Self.window("Weekly", 10, ["group": "Claude and GPT models"]),
+            Self.window("5 hours", 92, ["group": "Claude and GPT models"]),
+        ], ["name": "Antigravity", "account": "me@example.com"]))
+        XCTAssertTrue(agy.hasMultiplePools)
+        XCTAssertEqual(agy.pools, [
+            QuotaAccount.Pool(name: "Gemini Models", left: 95),
+            QuotaAccount.Pool(name: "Claude and GPT models", left: 8),
+        ])
+        XCTAssertTrue(agy.canPinPool("Gemini Models", pins: []))
+        XCTAssertTrue(agy.canPinPool("Claude and GPT models", pins: []))
+
+        // Official default when unpinned: highest-remaining pool (95%), no group hint.
+        XCTAssertEqual(agy.left, 95)
+        let unpinned = QuotaAccount.glance([agy], pins: [])
+        XCTAssertEqual(unpinned.map(\.id), ["a1"])
+        XCTAssertEqual(unpinned.map(\.figure), ["95%"])
+        XCTAssertEqual(unpinned.map(\.group), [nil])
+        XCTAssertEqual(unpinned.map(\.groupLabel), [nil])
+        XCTAssertEqual(unpinned.map(\.isLow), [false])
+
+        // Pin one low-quota pool directly.
+        let claudeKey = agy.pinKey(forGroup: "Claude and GPT models")
+        XCTAssertEqual(claudeKey, "a1::Claude and GPT models")
+        let onlyClaude = QuotaAccount.glance([agy], pins: [claudeKey])
+        XCTAssertEqual(onlyClaude.map(\.id), [claudeKey])
+        XCTAssertEqual(onlyClaude.map(\.group), ["Claude and GPT models"])
+        XCTAssertEqual(onlyClaude.map(\.figure), ["8%"])
+        XCTAssertEqual(onlyClaude.map(\.groupLabel), ["Claude/GPT"])
+        XCTAssertEqual(onlyClaude.map(\.isLow), [true])
+        XCTAssertEqual(onlyClaude.first?.accessibilityText, "Antigravity me@example.com Claude and GPT models 8%")
+
+        // Pin both pools on the same account: preserves window group order & per-pool low state.
+        let geminiKey = agy.pinKey(forGroup: "Gemini Models")
+        let bothPools = QuotaAccount.glance([agy], pins: [claudeKey, geminiKey])
+        XCTAssertEqual(bothPools.map(\.id), [geminiKey, claudeKey])
+        XCTAssertEqual(bothPools.map(\.figure), ["95%", "8%"])
+        XCTAssertEqual(bothPools.map(\.groupLabel), ["Gemini", "Claude/GPT"])
+        XCTAssertEqual(bothPools.map(\.isLow), [false, true])
+        XCTAssertEqual(bothPools.first?.accessibilityText, "Antigravity me@example.com Gemini Models 95%")
+
+        // Pin both the account itself and one pool.
+        let accountAndPool = QuotaAccount.glance([agy], pins: ["a1", claudeKey])
+        XCTAssertEqual(accountAndPool.map(\.id), ["a1", claudeKey])
+        XCTAssertEqual(accountAndPool.map(\.group), [nil, "Claude and GPT models"])
+        XCTAssertEqual(accountAndPool.map(\.groupLabel), [nil, "Claude/GPT"])
+
+        // Low threshold boundary & one-model-only pool.
+        let boundary = try read(Self.account("b1", "agy", [
+            Self.window("5 hours", 89.6, ["group": "Pool Low"]), // 10.4% left -> low
+            Self.window("5 hours", 89.4, ["group": "Pool OK"]), // 10.6% left -> not low
+            Self.window("7 days · Solo", 97, ["group": "Solo Only"]), // 3% left -> low
+        ]))
+        let boundaryItems = QuotaAccount.glance([boundary], pins: [
+            boundary.pinKey(forGroup: "Pool Low"),
+            boundary.pinKey(forGroup: "Pool OK"),
+            boundary.pinKey(forGroup: "Solo Only"),
+        ])
+        XCTAssertEqual(boundaryItems.map(\.figure), ["10%", "11%", "3%"])
+        XCTAssertEqual(boundaryItems.map(\.isLow), [true, false, true])
+
+        // Previously pinned pool remains unpinnable if its sibling disappears; missing pool falls back.
+        let singleStillPinned = QuotaAccount.poolPinKey(accountId: "s1", group: "Gemini Models")
+        XCTAssertTrue(singleNamed.canPinPool("Gemini Models", pins: [singleStillPinned]))
+        XCTAssertEqual(QuotaAccount.glance([singleNamed], pins: [singleStillPinned]).map(\.id), [singleStillPinned])
+        XCTAssertEqual(QuotaAccount.glance([agy], pins: ["a1::Vanished"]).map(\.id), ["a1"])
+
+        // Concise pool label formatting.
+        XCTAssertEqual(QuotaAccount.shortPoolLabel("Gemini Models"), "Gemini")
+        XCTAssertEqual(QuotaAccount.shortPoolLabel("Claude and GPT models"), "Claude/GPT")
+        XCTAssertEqual(QuotaAccount.shortPoolLabel("Models"), "Models")
+        XCTAssertEqual(
+            QuotaAccount.shortPoolLabel("Gemini 2.5 Pro", among: ["Gemini 2.5 Pro", "Gemini 2.5 Flash"]),
+            "Pro"
+        )
+        XCTAssertEqual(
+            QuotaAccount.shortPoolLabel("Gemini 2.5 Flash", among: ["Gemini 2.5 Pro", "Gemini 2.5 Flash"]),
+            "Flash"
+        )
+        XCTAssertEqual(QuotaAccount.shortPoolLabel("Very Long Reasoning Pool"), "Very Long R…")
+    }
+
+    func testQuotaSwitchesAndPinsSurviveRelaunchAndStayScoped() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let display = QuotaDisplay(defaults: defaults)
+        var settings = AppSettings(nil)
+        XCTAssertTrue(display.shows(.chats, settings: settings))
+        XCTAssertTrue(display.shows(.herdr, settings: settings))
+        display.chats = false
+        XCTAssertFalse(display.shows(.chats, settings: settings))
+        XCTAssertTrue(display.shows(.herdr, settings: settings))
+        display.model("a").togglePin("id")
+        display.model("a").togglePin(QuotaAccount.poolPinKey(accountId: "a1", group: "Gemini Models"))
+        XCTAssertTrue(display.model("b").pins.isEmpty)
+        let again = QuotaDisplay(defaults: defaults)
+        XCTAssertFalse(again.chats)
+        XCTAssertEqual(again.model("a").pins, ["id", "a1::Gemini Models"])
+        again.chats = true
+        again.herdr = false
+        settings.hiddenFeatures = Feature.setting(.quota, shown: false, in: ["boards"])
+        XCTAssertFalse(again.shows(.chats, settings: settings))
+        XCTAssertFalse(again.shows(.herdr, settings: settings))
+        settings.hiddenFeatures = Feature.setting(.quota, shown: true, in: settings.hiddenFeatures)
+        XCTAssertTrue(again.shows(.chats, settings: settings))
+        XCTAssertFalse(again.shows(.herdr, settings: settings))
+        again.model("a").togglePin("id")
+        again.model("a").togglePin("a1::Gemini Models")
+        XCTAssertTrue(QuotaDisplay(defaults: defaults).model("a").pins.isEmpty)
+        again.model("a").togglePin("id")
+        MacScope.forget("a", defaults: defaults)
+        again.forget("a")
+        XCTAssertTrue(again.model("a").pins.isEmpty)
+    }
+
+    func testHomeAndPageShareFiguresAndOnlyRefreshOnRequest() async throws {
+        let a = Self.account("c", "claude", [Self.window("5 hours", 80)])
+        let b = StatsBackend([["accounts": .array([a])], ["accounts": []]])
+        let api = AlmaAPI(backend: b)
+        let display = QuotaDisplay()
+        let model = display.model("a")
+        XCTAssertTrue(model.glance.isEmpty)
+        let first = Task { await model.follow { api } }
+        let second = Task { await display.model("a").follow { api } }
+        defer { first.cancel(); second.cancel() }
+        for _ in 0 ..< 100 where model.state == .loading { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(b.asked, ["GET /api/quotas"])
+        XCTAssertEqual(model.glance.first?.figure, "20%")
+        XCTAssertTrue(display.model("b").glance.isEmpty)
+        await model.load(api, refresh: true)
+        XCTAssertTrue(model.glance.isEmpty)
+        XCTAssertEqual(b.asked.last, "POST /api/quotas/refresh")
+    }
+
+    func testSlowHomeReadCannotUndoManualRefresh() async throws {
+        let stale = Self.account("c", "claude", [Self.window("Weekly", 94)])
+        let fresh = Self.account("c", "claude", [Self.window("Weekly", 2)])
+        let gate = AsyncStream<Void>.makeStream()
+        let backend = StatsBackend([["accounts": .array([stale])], ["accounts": .array([fresh])]], holdRead: gate.stream)
+        let api = AlmaAPI(backend: backend)
+        let model = QuotaModel()
+        let read = Task { await model.load(api) }
+        for _ in 0 ..< 100 where backend.asked.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        await model.load(api, refresh: true)
+        gate.continuation.finish()
+        await read.value
+        XCTAssertEqual(backend.asked, ["GET /api/quotas", "POST /api/quotas/refresh"])
+        XCTAssertEqual(model.glance.first?.figure, "98%")
+    }
+
     func testWindowsReadTheirNamesAndFigures() throws {
         let a = try read(Self.account("a", "agy", [
             Self.window("5 hours", 12.6, ["group": "Gemini", "resetsAt": "2026-12-28T09:30:00Z"]),
@@ -212,7 +402,11 @@ private final class StatsBackend: Backend, @unchecked Sendable {
     private var _asked: [String] = []
     private var _status = 200
 
-    init(_ answers: [JSONValue]) { self.answers = answers }
+    private let holdRead: AsyncStream<Void>?
+    init(_ answers: [JSONValue], holdRead: AsyncStream<Void>? = nil) {
+        self.answers = answers
+        self.holdRead = holdRead
+    }
     var asked: [String] { lock.withLock { _asked } }
     var status: Int {
         get { lock.withLock { _status } }
@@ -225,6 +419,7 @@ private final class StatsBackend: Backend, @unchecked Sendable {
             _asked.append("\(method) \(path)")
             return (answers.count > 1 ? answers.removeFirst() : answers.first ?? [:], _status)
         }
+        if method == "GET", let holdRead { for await _ in holdRead {} }
         let json: JSONValue = status == 200 ? answer : ["error": "no"]
         return HTTPResponse(status: status, headers: ["content-type": "application/json"], body: json.encoded())
     }

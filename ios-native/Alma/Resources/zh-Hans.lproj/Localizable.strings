@@ -2520,6 +2520,10 @@
 
 /* Quota left and usage. */
 "Quota Left" = "剩余额度";
+"Show Quota Left" = "显示剩余额度";
+"Alma chat list" = "Alma 对话列表";
+"Herdr home" = "Herdr 首页";
+"Pin accounts or model groups to show them on both lists. With no pins, each provider shows the account with the most quota left." = "置顶账号或模型池后，两个首页只显示这些项目。未置顶时，每家服务商显示剩余额度比例最高的账号。";
 "Usage" = "使用量";
 "7 Days" = "7 天";
 "Month" = "本月";

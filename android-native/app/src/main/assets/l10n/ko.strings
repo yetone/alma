@@ -2520,6 +2520,10 @@
 
 /* Quota left and usage. */
 "Quota Left" = "남은 할당량";
+"Show Quota Left" = "남은 할당량 표시";
+"Alma chat list" = "Alma 채팅 목록";
+"Herdr home" = "Herdr 홈";
+"Pin accounts or model groups to show them on both lists. With no pins, each provider shows the account with the most quota left." = "계정이나 모델 그룹을 pin하면 두 목록에 pin한 항목만 표시돼요. pin한 항목이 없으면 provider마다 남은 할당량 비율이 가장 높은 계정이 표시돼요.";
 "Usage" = "사용량";
 "7 Days" = "7일";
 "Month" = "이번 달";

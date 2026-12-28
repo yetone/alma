@@ -220,6 +220,7 @@ class AppModel private constructor(
     val personalRuns = me.yetone.alma.personal.PersonalRunStore(scope)
     /** The computer's boards (docs/board.md). */
     val boards = me.yetone.alma.agents.BoardStore(scope)
+    internal val quotaDisplay by lazy { me.yetone.alma.settings.QuotaDisplay() }
     var threadsLoaded by mutableStateOf(false); private set
     /** Bumped by a change made to the list on this phone (a chat deleted,
      *  renamed, filed elsewhere, marked read): the list shows it in the same
@@ -604,6 +605,7 @@ class AppModel private constructor(
         PairingStore.remove(id)
         PairingScoped.forget(id)
         me.yetone.alma.chat.CardShareStore.reset(id)
+        quotaDisplay.forget(id)
         me.yetone.alma.agents.AgentCache.forPairing(id)?.clear()
         me.yetone.alma.chat.ThreadCache.forPairing(id)?.clear()
         pairings = PairingStore.loadAll()
@@ -645,6 +647,7 @@ class AppModel private constructor(
         boards.reset()
         me.yetone.alma.chat.CardShareStore.reset(null)
         pairing?.id?.let { me.yetone.alma.chat.CardShareStore.invalidateLoaded(it) }
+        quotaDisplay.reset()
         requestedThreadId = null
         requestedPush = false
         composerIntent = null

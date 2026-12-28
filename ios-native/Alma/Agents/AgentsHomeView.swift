@@ -1128,8 +1128,10 @@ struct AgentsHomeView: View {
                 ListLinkStripRow(links: links, inset: boxGutter, placement: cardsPlacement)
             }
         } header: {
-            if (workspaceID == nil && snapshot.workspaces.count > 1 && !cardRows && !treeOn) || heading {
-                VStack(alignment: .leading, spacing: raised ? 0 : 14) {
+            let spaces = workspaceID == nil && snapshot.workspaces.count > 1 && !cardRows && !treeOn
+            let glance = workspaceID == nil && hits == nil && !editMode.isEditing && app.quotaDisplay.shows(.herdr, settings: app.settings)
+            if spaces || heading || glance {
+                VStack(alignment: .leading, spacing: 0) {
                     // An iPad's sidebar is too narrow for the title beside
                     // the bar's buttons: it heads the list instead.
                     if raised {
@@ -1148,8 +1150,14 @@ struct AgentsHomeView: View {
                         }
                         .padding(.horizontal, Theme.Spacing.gutter)
                     }
-                    if workspaceID == nil, snapshot.workspaces.count > 1, !cardRows, !treeOn {
+                    if glance {
+                        QuotaGlanceBar(home: .herdr, computer: boardsComputer, active: isActive && !covered) {
+                            quotaShown = true
+                        }
+                    }
+                    if spaces {
                         workspaces(snapshot, links: hits == nil ? links : [])
+                            .padding(.top, heading && !raised ? 14 : 0)
                     }
                 }
                 .textCase(nil)
@@ -1161,7 +1169,7 @@ struct AgentsHomeView: View {
                 // rows below start at.
                 .listRowInsets(sidebarSelection != nil && !rail ? EdgeInsets() : nil)
                 .padding(.leading, heading ? rowInset - 16 : 0)
-                .padding(.bottom, 4)
+                .padding(.bottom, spaces || heading ? 4 : 0)
             }
         }
         .id(Self.topRowID)

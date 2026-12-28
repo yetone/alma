@@ -213,6 +213,7 @@ final class AppModel {
     let personalRuns = PersonalRunStore()
     /// The Mac's boards (docs/board.md), for the Boards page.
     let boards = BoardStore()
+    let quotaDisplay = QuotaDisplay()
     private(set) var threadsLoaded = false
     private(set) var workspaces: [Workspace] = [] {
         didSet { rootProjects = ThreadProjects(workspaces) }
@@ -512,6 +513,7 @@ final class AppModel {
         PairingStore.remove(id)
         MacScope.forget(id)
         CardShareStore.shared.clear(computer: id)
+        quotaDisplay.forget(id)
         pairings = PairingStore.loadAll()
         guard isActive else { syncPeerAgents(); return }
         if let next = pairings.first {
@@ -570,6 +572,7 @@ final class AppModel {
         boards.reset()
         CardShareStore.shared.invalidate(computer: pairing?.id)
         CardShareStore.shared.clear(computer: nil)
+        quotaDisplay.reset()
         requestedThreadId = nil
         landOnAnswerThreadId = nil
         landOnAnswerAskedAt = nil

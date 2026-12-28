@@ -32,7 +32,8 @@ object PairingScoped {
     const val AGENT_DRAFTS = "agent.composer.drafts"
     const val NAV_STATE = "nav.lastState"
     const val NAV_SUBAGENT = "nav.lastSubagent"
-    val keys = listOf(OUTBOX, DRAFTS, MODEL, EFFORT, FAST, AGENT_WORKSPACE, AGENT_DRAFTS, NAV_STATE, NAV_SUBAGENT)
+    const val QUOTA_PINS = "quota.pins"
+    val keys = listOf(OUTBOX, DRAFTS, MODEL, EFFORT, FAST, AGENT_WORKSPACE, AGENT_DRAFTS, NAV_STATE, NAV_SUBAGENT, QUOTA_PINS)
 
     /** Where `MIGRATED` says the global values were already moved. */
     private const val MIGRATED = "pairingScoped.migrated"

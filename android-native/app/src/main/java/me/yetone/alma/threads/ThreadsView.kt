@@ -78,6 +78,9 @@ import me.yetone.alma.chat.ChatView
 import me.yetone.alma.chat.ComposerReferences
 import me.yetone.alma.design.*
 import me.yetone.alma.settings.Feature
+import me.yetone.alma.settings.QuotaDisplay
+import me.yetone.alma.settings.QuotaGlanceBar
+import me.yetone.alma.settings.QuotaSheet
 import me.yetone.alma.settings.shows
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
@@ -234,6 +237,7 @@ fun ThreadsView(app: AppModel) {
     }
     var rename by remember { mutableStateOf(RenameDraft()) }
     var picking by remember { mutableStateOf<Set<String>?>(null) }
+    var quotaShown by remember { mutableStateOf(false) }
     var layout by remember {
         // Dev: ALMA_DEV_LAYOUT=projects|recents|gtd opens on that tab without touching the saved choice.
         val dev = DevFlags.env("ALMA_DEV_LAYOUT")
@@ -871,6 +875,12 @@ fun ThreadsView(app: AppModel) {
     val facesNow = rememberUpdatedState<@Composable () -> Unit> { Faces() }
     val titlesNow = rememberUpdatedState<@Composable (androidx.compose.foundation.lazy.LazyListState, Modifier) -> Unit> { list, m -> Titles(list, m) }
 
+    val quotaBar: @Composable () -> Unit = {
+        if (!searching && picking == null) {
+            QuotaGlanceBar(app, QuotaDisplay.Home.Chats, Modifier.padding(horizontal = gutter),
+                active = !listCovered && (wide || phoneSide == SidebarSide.Alma)) { quotaShown = true }
+        }
+    }
     val listColumn: @Composable () -> Unit = {
             // In a sidebar the panel behind is the background (iOS's sidebar glass).
             val sidebar = LocalInSidebar.current
@@ -943,6 +953,7 @@ fun ThreadsView(app: AppModel) {
                         }
                     }
                     if (sidebar) {
+                        quotaBar()
                         // Above the list, not in it: Alma's figure is a WebView,
                         // which the list's glass source can't record.
                         if ((personalEntryShown || botsShown) && !searching) Faces()
@@ -1018,7 +1029,10 @@ fun ThreadsView(app: AppModel) {
                         ) {
                             if (!sidebar) {
                                 item(key = "#top", contentType = "top") {
-                                    if (personalEntryShown || botsShown) facesNow.value() else Spacer(Modifier.height(1.dp))
+                                    Column {
+                                        quotaBar()
+                                        if (personalEntryShown || botsShown) facesNow.value() else Spacer(Modifier.height(1.dp))
+                                    }
                                 }
                                 stickyHeader(key = "#titles", contentType = "titles") {
                                     // Stuck at the top, the rows go out under it over a
@@ -1276,6 +1290,7 @@ fun ThreadsView(app: AppModel) {
             if (id == null) path.set(listOf(target)) else app.requestedThreadId = target
         }
     }
+    if (quotaShown) QuotaSheet(app, null) { quotaShown = false }
     RenameThreadSheet(app, rename) { rename = it }
     PaletteLayer(app, palette, { palette = false }) { palette = false; newChat(null) }
 }

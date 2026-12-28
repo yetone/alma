@@ -61,6 +61,8 @@ import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.settings.Feature
 import me.yetone.alma.settings.QuotaSheet
+import me.yetone.alma.settings.QuotaDisplay
+import me.yetone.alma.settings.QuotaGlanceBar
 import me.yetone.alma.settings.shows
 import me.yetone.alma.design.*
 import me.yetone.alma.design.Ambient
@@ -1444,6 +1446,10 @@ fun AgentsHomeView(
         // The workspace bar sits in a header, never a row, so the glass is
         // not clipped to a cell.
         item("header") {
+            if (workspaceID == null && !searching && !editing) {
+                QuotaGlanceBar(app, QuotaDisplay.Home.Herdr, Modifier.padding(horizontal = HomeMargin),
+                    computer = boardsComputer, active = isActive && LocalLayerActive.current) { quotaShown = true }
+            }
             if (workspaceID == null && snapshot.workspaces.size > 1 && !treeOn) {
                 Column(Modifier.fillMaxWidth().padding(top = HomeHeaderTop, bottom = if (linkRow) 3.dp else if (linksOnCards && links.isNotEmpty() && !searching) HomeHeaderBottom - 7.dp else HomeHeaderBottom), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val muted = agents?.muted ?: emptySet()

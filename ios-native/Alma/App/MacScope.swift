@@ -21,6 +21,7 @@ enum MacScope {
         "agents.workspace",
         "agents.pinned",
         "agents.pinnedWorkspaces",
+        "quota.pins",
         "agents.later",
         "launch.lastAgentPage",
         "launch.shown",

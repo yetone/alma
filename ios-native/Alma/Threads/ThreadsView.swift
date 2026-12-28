@@ -43,6 +43,7 @@ struct ThreadsView: View {
     @State private var listHold = ListHold()
     /// Select mode: the chats picked, nil when it is off (ThreadPickBar).
     @State private var picking: Set<String>?
+    @State private var quotaShown = false
     @State private var pickMemo = ObservedMemo<Set<String>, ThreadPickMenu>()
     @AppStorage(MacScope.active("threads.later")) private var laterRaw = ""
     @State private var snoozing: ChatThread?
@@ -1644,7 +1645,7 @@ struct ThreadsView: View {
     }
 
     private var threadList: some View {
-        almaListBody.cut()
+        let base = almaListBody.cut()
         // In an iPad's sidebar the system's glass panel is the background.
         .background {
             if !split {
@@ -1890,6 +1891,7 @@ struct ThreadsView: View {
         .toolbar(removing: narrowBar && columns != .detailOnly && !toolsBeside ? .sidebarToggle : nil)
         .background(RailProbe(rail: $rail))
         .cut()
+        return base
         .modifier(ListTop(apart: inSidebar) {
             // Chrome above the list: a phone's header, an iPad's faces and
             // titles, and while refreshing the spinner in the room it opens
@@ -1901,6 +1903,7 @@ struct ThreadsView: View {
                 if headerInPage { listHeader }
                 if split { computerRow }
                 if inSidebar {
+                    quotaBar
                     if facesShown { faces.padding(.top, 4).padding(.bottom, 12) }
                     titlesHeader
                 }
@@ -1919,6 +1922,8 @@ struct ThreadsView: View {
             .background(pageFill, ignoresSafeAreaEdges: inSidebar ? [] : rail ? [.top, .trailing] : [.top])
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { listTop = $0 }
         })
+        .pageSheet(isPresented: $quotaShown, size: .tall) { QuotaSheet() }
+        .cut()
         .sheet(item: Binding(get: { app.pendingShare }, set: { if $0 == nil { app.pendingShare = nil } })) { p in
             ShareTargetSheet(payload: p) { id in placeShare(p, in: id) }
         }
@@ -1985,11 +1990,21 @@ struct ThreadsView: View {
         }
     }
 
+    @ViewBuilder private var quotaBar: some View {
+        if !searching, picking == nil {
+            QuotaGlanceBar(home: .chats, active: !inAgents && (!sidebarLike || phoneSide == .alma)) {
+                quotaShown = true
+            }
+            .padding(.horizontal, ChatHome.margin)
+        }
+    }
+
     /// Always there, and the only row that reports the pull: a second probe
     /// further down reads as a pull the moment the list lays out, and the
     /// two together refresh over and over.
     private var topRow: some View {
         VStack(spacing: 0) {
+            if !inSidebar { quotaBar }
             if facesShown, !inSidebar {
                 faces.padding(.top, 10).padding(.bottom, 14)
             } else {
