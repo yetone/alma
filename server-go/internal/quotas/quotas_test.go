@@ -424,13 +424,14 @@ func TestOneLoginIsShownOnce(t *testing.T) {
 			return []Account{{Provider: "codex", Name: "Codex", own: true, Windows: []Window{{Name: "7 days", Used: 2, ResetsAt: reset}}}}, true
 		}),
 		fixed("agy", time.Hour, func() ([]Account, bool) {
-			return []Account{{Provider: "agy", Name: "Antigravity", own: true, Windows: []Window{{Name: "Weekly", Used: 3}}}}, true
+			return []Account{{Provider: "agy", Name: "Antigravity", own: true, Windows: []Window{{Name: "Weekly", Used: 3, ResetsAt: reset}}}}, true
 		}),
 		fixed("magpie", time.Hour, func() ([]Account, bool) {
 			return []Account{
 				{Provider: "claude", Name: "Claude Code", Account: "me@example.com", Windows: []Window{{Name: "5 hours", Used: 4}}},
 				{Provider: "codex", Name: "Codex", Account: "Work", Windows: []Window{{Name: "7 days", Used: 5, ResetsAt: near}}},
 				{Provider: "agy-tui", Name: "Antigravity", Account: "else@example.com", Windows: []Window{{Name: "Weekly", Used: 6}}},
+				{Provider: "agy-cli", Name: "Antigravity (local agy CLI)", Windows: []Window{{Name: "Weekly", Used: 3, ResetsAt: near}}},
 				{Provider: "deepseek", Name: "DeepSeek", Balance: "$7.00"},
 				{Provider: "words", Name: "Words", Windows: []Window{{Name: "Page", Text: "open"}}},
 				{Provider: "none", Name: "None"},
@@ -442,7 +443,32 @@ func TestOneLoginIsShownOnce(t *testing.T) {
 	for _, a := range got {
 		names = append(names, a.Provider)
 	}
-	if want := "agy claude codex agy-tui deepseek"; strings.Join(names, " ") != want || pending {
+	if want := "claude codex agy-tui agy-cli deepseek"; strings.Join(names, " ") != want || pending {
+		t.Fatalf("%v, pending %v; want %s", names, pending, want)
+	}
+}
+
+// TestAgyCLIAnotherAccountIsKept: Magpie's agy-cli is the same vendor as the
+// local agy login, but a different account with its own reset time stays a
+// card of its own.
+func TestAgyCLIAnotherAccountIsKept(t *testing.T) {
+	at := time.Now().Add(time.Hour).UTC()
+	reset := at.Format(time.RFC3339)
+	other := at.Add(3 * time.Hour).Format(time.RFC3339)
+	s := &Service{Sources: []Source{
+		fixed("agy", time.Hour, func() ([]Account, bool) {
+			return []Account{{Provider: "agy", Name: "Antigravity", Account: "me@example.com", own: true, Windows: []Window{{Name: "Weekly", Used: 3, ResetsAt: reset}}}}, true
+		}),
+		fixed("magpie", time.Hour, func() ([]Account, bool) {
+			return []Account{{Provider: "agy-cli", Name: "Antigravity (local agy CLI)", Account: "other@example.com", Windows: []Window{{Name: "Weekly", Used: 6, ResetsAt: other}}}}, true
+		}),
+	}}
+	got, pending := s.Accounts(context.Background(), false)
+	var names []string
+	for _, a := range got {
+		names = append(names, a.Provider)
+	}
+	if want := "agy agy-cli"; strings.Join(names, " ") != want || pending {
 		t.Fatalf("%v, pending %v; want %s", names, pending, want)
 	}
 }

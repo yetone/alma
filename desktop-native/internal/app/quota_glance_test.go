@@ -94,6 +94,34 @@ func TestQuotaChosen(t *testing.T) {
 	}
 }
 
+// Magpie's agy-cli is the same vendor as the local agy login, so the foot
+// lists and chooses them as one vendor's accounts.
+func TestQuotaVendorAgyCLI(t *testing.T) {
+	for _, p := range []string{"agy", "agy-cli", "agy-tui", "antigravity"} {
+		if got := quotaVendor(&api.QuotaAccount{Provider: p}); got != "agy" {
+			t.Errorf("%s is %q, want agy", p, got)
+		}
+	}
+	list := quotaOrder([]api.QuotaAccount{
+		quotaAcct("cc", "claude", quotaWin("5 hours", 1)),
+		quotaAcct("cli", "agy-cli", quotaWin("Weekly", 20)),
+		quotaAcct("local", "agy", quotaWin("Weekly", 50)),
+	})
+	ids := func(l []*api.QuotaAccount) string {
+		var s []string
+		for _, q := range l {
+			s = append(s, q.ID)
+		}
+		return strings.Join(s, " ")
+	}
+	if got, want := ids(list), "cc cli local"; got != want {
+		t.Errorf("listed %s, want %s", got, want)
+	}
+	if got, want := ids(quotaChosen(list, nil)), "cc cli"; got != want {
+		t.Errorf("chosen %s, want %s", got, want)
+	}
+}
+
 // A gateway's icon or provider name finds the vendor's mark.
 func TestQuotaBrand(t *testing.T) {
 	for _, x := range []struct{ provider, icon, brand string }{

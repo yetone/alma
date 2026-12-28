@@ -279,7 +279,7 @@ func vendor(provider string) string {
 	switch provider {
 	case "claude", "codex":
 		return provider
-	case "agy", "agy-tui", "antigravity":
+	case "agy", "agy-cli", "agy-tui", "antigravity":
 		return "agy"
 	}
 	return ""
