@@ -271,7 +271,7 @@ export interface PersonalHost {
     endedOnCompletion?(messageId: string): boolean;
     /** Abort the thread's running turn, as the Stop button does. */
     stopGeneration?(threadId: string): void;
-    pushPhone(threadId: string, title: string, body: string): void;
+    pushPhone(threadId: string, title: string, body: string, messageId?: string): void;
     costOf(model: string, usage: Record<string, number | undefined>): number;
     /** A quick completion from the tool model, or from `model` when given. */
     smallText(system: string, prompt: string, model?: string): Promise<string | null>;
@@ -1953,7 +1953,7 @@ export class PersonalAgent implements PersonalAgentApi {
                 const a = this.state.approvals.find(x => x.id === n.onPosted!.slice(9));
                 if (a) a.messageId = id;
             }
-            if (n.push) host.pushPhone(main, n.push.title, n.push.body);
+            if (n.push) host.pushPhone(main, n.push.title, n.push.body, id);
         }
         this.save();
         if (this.state.queue.length) this.scheduleFlush();

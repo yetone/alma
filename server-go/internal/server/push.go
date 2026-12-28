@@ -545,7 +545,11 @@ func (s *Server) replyNotifyGo(ctx context.Context, db *sql.DB, threadID, messag
 	if s.atDesk() {
 		return nil
 	}
-	frame, err := s.Push.Notify(ctx, mobilepush.Content{ThreadID: threadID, Title: title, Body: preview, Kind: "reply"})
+	c := mobilepush.Content{ThreadID: threadID, Title: title, Body: preview, Kind: "reply"}
+	if msgID := strings.TrimSpace(messageID); msgID != "" {
+		c.Data = [][2]string{{"messageId", msgID}}
+	}
+	frame, err := s.Push.Notify(ctx, c)
 	if frame != nil {
 		n, _ := frame.Val("notifications").([]any)
 		log.Printf("[ReplyNotification] phone push queued { threadId: %s, devices: %d }", threadID, len(n))

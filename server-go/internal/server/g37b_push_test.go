@@ -164,6 +164,39 @@ func TestCronReplyNotifyLeavesNodeIdle(t *testing.T) {
 	}
 }
 
+func TestG37bReplyNotifyDistinctCollapseIDPerMessage(t *testing.T) {
+	s, db, _ := pushServer(t)
+	t.Setenv("ALMA_MOBILE_PUSH_IGNORE_IDLE", "1")
+	var collapseIDs []string
+	s.Push.Send = func(f *jsonx.Object) bool {
+		n, _ := jsonx.AsObject(f.Val("notifications").([]any)[0])
+		collapseIDs = append(collapseIDs, n.Val("collapseId").(string))
+		return true
+	}
+	if _, err := db.Exec(`INSERT INTO chat_threads (id, title) VALUES ('my3426odzatux3u9hgx', 'Alma')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_messages (id, message) VALUES ('efbcced7', ?), ('11d22bd5', ?)`,
+		`{"role":"assistant","parts":[{"type":"text","text":"Reminder 1"}]}`,
+		`{"role":"assistant","parts":[{"type":"text","text":"Reminder 2"}]}`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, msgID := range []string{"efbcced7", "11d22bd5", "efbcced7"} {
+		if err := s.replyNotifyGo(ctx, db, "my3426odzatux3u9hgx", msgID, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{
+		"reply:my3426odzatux3u9hgx:efbcced7",
+		"reply:my3426odzatux3u9hgx:11d22bd5",
+		"reply:my3426odzatux3u9hgx:efbcced7",
+	}
+	if strings.Join(collapseIDs, ",") != strings.Join(want, ",") {
+		t.Fatalf("collapseIds = %v, want %v", collapseIDs, want)
+	}
+}
+
 func TestG37bQuestionPushGo(t *testing.T) {
 	s, db, sent := pushServer(t)
 	ctx := context.Background()

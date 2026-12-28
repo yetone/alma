@@ -394,7 +394,7 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
             h.stopGeneration?.(str(b.threadId));
             return null;
         case 'pushPhone':
-            h.pushPhone(str(b.threadId), str(b.title), str(b.body));
+            h.pushPhone(str(b.threadId), str(b.title), str(b.body), str(b.messageId) || undefined);
             return null;
         case 'costOf': {
             const u = (b.usage ?? {}) as Record<string, unknown>;

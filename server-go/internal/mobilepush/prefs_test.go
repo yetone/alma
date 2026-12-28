@@ -225,4 +225,35 @@ func TestDigestMatchesNode(t *testing.T) {
 	if f, _ := s.Notify(ctx, done("t5", "pi")); f == nil {
 		t.Fatal("held after a quiet window")
 	}
+
+	// Batched reply summaries still collapse under "digest", while a lone held reply keeps its per-message collapseId.
+	advance(10 * time.Minute)
+	reply := func(id, body string) Content {
+		return Content{ThreadID: "main", Title: "Alma", Body: body, Kind: "reply", Data: [][2]string{{"messageId", id}}}
+	}
+	f0, _ := s.Notify(ctx, reply("m0", "first"))
+	n0, _ := jsonx.AsObject(f0.Val("notifications").([]any)[0])
+	if n0.Val("collapseId") != "reply:main:m0" {
+		t.Fatalf("first reply collapseId: %v", n0.Val("collapseId"))
+	}
+	if f, _ := s.Notify(ctx, reply("m1", "second")); f != nil {
+		t.Fatal("second reply not held")
+	}
+	if f, _ := s.Notify(ctx, reply("m2", "third")); f != nil {
+		t.Fatal("third reply not held")
+	}
+	advance(5 * time.Minute)
+	nd, _ := jsonx.AsObject(sent[len(sent)-1].Val("notifications").([]any)[0])
+	if nd.Val("collapseId") != "digest" {
+		t.Fatalf("batched replies collapseId: %v", nd.Val("collapseId"))
+	}
+	advance(time.Minute)
+	if f, _ := s.Notify(ctx, reply("m3", "fourth")); f != nil {
+		t.Fatal("fourth reply not held")
+	}
+	advance(4 * time.Minute)
+	nl, _ := jsonx.AsObject(sent[len(sent)-1].Val("notifications").([]any)[0])
+	if nl.Val("collapseId") != "reply:main:m3" {
+		t.Fatalf("lone held reply collapseId: %v", nl.Val("collapseId"))
+	}
 }

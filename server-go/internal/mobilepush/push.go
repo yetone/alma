@@ -292,6 +292,10 @@ func (s *Sender) build(d device, c Content, quiet, digest bool) *jsonx.Object {
 		collapseID = "digest"
 	} else if c.Mesh != nil {
 		collapseID = MeshCollapseID(c.Mesh.Key)
+	} else if c.Kind == "reply" {
+		if msgID := strings.TrimSpace(c.data("messageId")); msgID != "" {
+			collapseID = ReplyCollapseID(c.ThreadID, msgID)
+		}
 	}
 	category := c.Category
 	if digest {
