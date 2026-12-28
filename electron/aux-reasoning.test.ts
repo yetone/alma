@@ -1,4 +1,5 @@
 import { createOpenAI } from '@ai-sdk/openai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { addAuxReasoning, auxGoogleThinkingConfig, buildAuxReasoningProviderOptions, isOpenAIReasoningModelId, normalizeAuxThinking, withAuxReasoning } from './aux-reasoning';
@@ -41,6 +42,46 @@ describe('tool-model reasoning floor (X: @Xezn_w)', () => {
     it('snaps to the lowest level the model lists', () => {
         expect(buildAuxReasoningProviderOptions(ctx({ pluginSdkType: 'openai', modelId: 'gpt-5.1-codex-mini', reasoningLevels: ['medium', 'high'] }))?.openai).toMatchObject({
             reasoningEffort: 'medium',
+        });
+    });
+
+    it('uses none as the least effort when the model lists it (OpenCode GO hy4-flash)', () => {
+        const levels = ['none', 'high'];
+        expect(
+            buildAuxReasoningProviderOptions(
+                ctx({ providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'magpie', modelId: 'oc-go/hy4-flash', reasoningLevels: levels })
+            )
+        ).toEqual({
+            openai: { reasoningEffort: 'none', reasoningSummary: null },
+            magpie: { reasoningEffort: 'none' },
+        });
+        expect(
+            buildAuxReasoningProviderOptions(ctx({ providerType: 'opencode-go', openCodeGoFormat: 'openai-chat', modelId: 'hy4-flash', reasoningLevels: levels }))
+        ).toEqual({
+            'opencode-go': { reasoningEffort: 'none' },
+        });
+        expect(
+            buildAuxReasoningProviderOptions(
+                ctx({ providerType: 'opencode-go', openCodeGoFormat: 'openai-responses', modelId: 'hy4-flash', reasoningLevels: levels })
+            )?.openai
+        ).toMatchObject({
+            reasoningEffort: 'none',
+            forceReasoning: true,
+        });
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'openrouter', modelId: 'openai/gpt-6-luna', reasoningLevels: levels }))).toEqual({
+            openrouter: { reasoning: { effort: 'none', exclude: true } },
+        });
+        expect(buildAuxReasoningProviderOptions(ctx({ providerType: 'openai', modelId: 'gpt-5.1', reasoningLevels: levels }))).toEqual({
+            openai: { reasoningEffort: 'none', reasoningSummary: null },
+        });
+        // Medium still snaps up to the nearest listed level.
+        expect(
+            buildAuxReasoningProviderOptions(
+                ctx({ providerType: 'opencode-go', openCodeGoFormat: 'openai-chat', modelId: 'hy4-flash', reasoningLevels: levels }),
+                'medium'
+            )
+        ).toEqual({
+            'opencode-go': { reasoningEffort: 'high' },
         });
     });
 
@@ -124,6 +165,30 @@ describe('tool-model reasoning floor (X: @Xezn_w)', () => {
         body = undefined;
         await generateText({ model: openai.responses('gpt-6-luna'), prompt: 'hi', maxRetries: 0 }).catch(() => undefined);
         expect((body as Record<string, unknown> | undefined)?.reasoning).toBeUndefined();
+    });
+
+    it('sends reasoning_effort none on the wire for a Magpie model that lists none and high', async () => {
+        let body: Record<string, unknown> | undefined;
+        const magpie = createOpenAICompatible({
+            name: 'magpie',
+            apiKey: 'test',
+            baseURL: 'http://127.0.0.1:3425/v1',
+            fetch: (async (_url: string, init: RequestInit) => {
+                body = JSON.parse(String(init.body));
+                return new Response(JSON.stringify({ error: { message: 'stop here' } }), { status: 400, headers: { 'content-type': 'application/json' } });
+            }) as typeof fetch,
+        });
+        const aux = buildAuxReasoningProviderOptions(
+            ctx({
+                providerType: 'custom',
+                customApiFormat: 'openai-chat',
+                customOptionsKey: 'magpie',
+                modelId: 'oc-go/hy4-flash',
+                reasoningLevels: ['none', 'high'],
+            })
+        );
+        await generateText({ model: withAuxReasoning(magpie('oc-go/hy4-flash'), aux), prompt: 'hi', maxRetries: 0 }).catch(() => undefined);
+        expect(body?.reasoning_effort).toBe('none');
     });
 });
 

@@ -16,10 +16,24 @@ describe('applyGatewayModelHints', () => {
         expect(caps).toMatchObject({ reasoning: true, reasoningLevels: ['low', 'high', 'max'], contextWindow: 1_000_000, maxOutputTokens: 64_000 });
     });
 
-    it('accepts plain string levels, dropping ones the composer does not know', () => {
+    it('accepts plain string levels, keeping none and dropping ones the composer does not know', () => {
         const caps = applyGatewayModelHints({}, { id: 'x', supported_reasoning_levels: ['minimal', 'low', 'medium', 'ultra', 'none'] });
         expect(caps.reasoning).toBe(true);
-        expect(caps.reasoningLevels).toEqual(['low', 'medium']);
+        expect(caps.reasoningLevels).toEqual(['none', 'low', 'medium']);
+    });
+
+    it('keeps none for a model that only offers none and high (OpenCode GO hy4-flash)', () => {
+        const caps = applyGatewayModelHints(
+            {},
+            {
+                id: 'oc-go/hy4-flash',
+                reasoning: true,
+                reasoning_levels: ['none', 'high'],
+                supported_reasoning_levels: [{ effort: 'none' }, { effort: 'high' }],
+            }
+        );
+        expect(caps.reasoning).toBe(true);
+        expect(caps.reasoningLevels).toEqual(['none', 'high']);
     });
 
     it('keeps persistent when a gateway advertises it (e.g. gpt-6.3-astra)', () => {

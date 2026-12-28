@@ -60,6 +60,10 @@ func TestAuxReasoningOptions(t *testing.T) {
 		{"deepseek", "DeepSeek", "deepseek-chat", nil, `null`},
 		{"openrouter", "OpenRouter", "openai/o4-mini", nil, `{"openrouter":{"reasoning":{"effort":"low","exclude":true}}}`},
 		{"openrouter", "OpenRouter", "anthropic/claude-sonnet-4.5", &modelEntry{reasoning: true}, `null`},
+		// A model that lists none and high asks for none at least (OpenCode GO hy4-flash).
+		{"custom", "magpie", "oc-go/hy4-flash", &modelEntry{reasoning: true, levels: []string{"none", "high"}}, `{"magpie":{"reasoningEffort":"none"},"openai":{"reasoningEffort":"none","reasoningSummary":null}}`},
+		{"openai", "OpenAI", "gpt-5.1", &modelEntry{reasoning: true, levels: []string{"none", "high"}}, `{"openai":{"reasoningEffort":"none","reasoningSummary":null}}`},
+		{"openrouter", "OpenRouter", "openai/gpt-6-luna", &modelEntry{reasoning: true, levels: []string{"none", "high"}}, `{"openrouter":{"reasoning":{"effort":"none","exclude":true}}}`},
 	}
 	for _, c := range cases {
 		if got := optsJSON(t, auxReasoningOptions(c.typ, c.name, c.model, c.entry, "")); got != c.want {

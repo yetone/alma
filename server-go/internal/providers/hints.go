@@ -29,7 +29,7 @@ func HasInferredReasoningLevels(modelID string) bool { return inferReasoningLeve
 // deepseekLevels is [...DEEPSEEK_REASONING_LEVELS].
 func deepseekLevels() []any { return []any{"low", "high", "max"} }
 
-var knownLevels = []string{"low", "medium", "high", "xhigh", "max", "persistent"}
+var knownLevels = []string{"none", "low", "medium", "high", "xhigh", "max", "persistent"}
 
 // positive is gateway-model-hints' positive(): the first finite number > 0.
 func positive(vals ...any) (float64, bool) {

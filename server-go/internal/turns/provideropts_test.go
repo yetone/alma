@@ -86,6 +86,95 @@ func TestProviderOptionsChildEnv(t *testing.T) {
 	}
 }
 
+func TestProviderOptionsNone(t *testing.T) {
+	levels := []string{"none", "high"}
+	base := func(ptype, modelID string) TurnProviderOptionsRequest {
+		var req TurnProviderOptionsRequest
+		req.ThreadID = "thread-1"
+		req.ProviderID = "p-" + ptype
+		req.ModelID = modelID
+		req.ModelSupportsReasoning = true
+		req.Provider = &struct {
+			Type            string          `json:"type"`
+			BaseURL         string          `json:"baseURL"`
+			APIFormat       string          `json:"apiFormat"`
+			IsResponseAPI   bool            `json:"isResponseAPI"`
+			Name            *string         `json:"name"`
+			AvailableModels json.RawMessage `json:"availableModels"`
+		}{Type: ptype}
+		req.Reasoning.Levels = levels
+		return req
+	}
+	off := "off"
+	none := "none"
+	low := "low"
+	medium := "medium"
+	po := func(t *testing.T, req *TurnProviderOptionsRequest) string {
+		t.Helper()
+		got, err := ComputeProviderOptions(req)
+		if err != nil {
+			t.Fatalf("ComputeProviderOptions: %v", err)
+		}
+		po, _ := got.Get("providerOptions")
+		return jsjson.MarshalString(po)
+	}
+
+	// Off on a model that lists none sends reasoning_effort: "none" instead of
+	// omitting the field (which lets the provider think by default).
+	for _, tc := range []struct {
+		name, ptype, model, format, want string
+	}{
+		{"openai", "openai", "gpt-5.1", "", `{"openai":{"promptCacheKey":"thread-1","reasoningEffort":"none","store":false,"include":["reasoning.encrypted_content"],"reasoningSummary":"auto"}}`},
+		{"custom chat", "custom", "oc-go/hy4-flash", "openai-chat", `{"openai":{"reasoningEffort":"none"}}`},
+		{"custom responses", "custom", "oc-go/hy4-flash", "openai-responses", `{"openai":{"promptCacheKey":"thread-1","reasoningEffort":"none","store":false,"forceReasoning":true,"systemMessageMode":"system"}}`},
+		{"opencode-go chat", "opencode-go", "hy4-flash", "", `{"opencode-go":{"reasoningEffort":"none"}}`},
+		{"opencode-go responses", "opencode-go", "gpt-5.2", "", `{"openai":{"store":false,"include":["reasoning.encrypted_content"],"reasoningSummary":"auto","promptCacheKey":"thread-1","reasoningEffort":"none"}}`},
+		{"openrouter", "openrouter", "openai/gpt-5.1", "", `{"openrouter":{"reasoning":{"effort":"none"}}}`},
+		{"anthropic", "anthropic", "claude-opus-4-7", "", `{}`},
+		{"google", "google", "gemini-3-flash", "", `{"google":{"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","threshold":"OFF"},{"category":"HARM_CATEGORY_DANGEROUS_CONTENT","threshold":"OFF"},{"category":"HARM_CATEGORY_HARASSMENT","threshold":"OFF"},{"category":"HARM_CATEGORY_SEXUALLY_EXPLICIT","threshold":"OFF"}]}}`},
+		{"deepseek", "deepseek", "deepseek-v4", "", `{"deepseek":{"thinking":{"type":"disabled"}}}`},
+	} {
+		req := base(tc.ptype, tc.model)
+		if tc.format != "" {
+			req.Provider.APIFormat = tc.format
+		}
+		req.Reasoning.Requested = &off
+		if got := po(t, &req); got != tc.want {
+			t.Errorf("%s off: got %s, want %s", tc.name, got, tc.want)
+		}
+	}
+
+	// An explicit none is sent as none, not dropped as empty.
+	req := base("custom", "oc-go/hy4-flash")
+	req.Provider.APIFormat = "openai-chat"
+	req.Reasoning.Requested = &none
+	if got := po(t, &req); got != `{"openai":{"reasoningEffort":"none"}}` {
+		t.Errorf("explicit none: %s", got)
+	}
+	// Off without none in the model's levels keeps omitting the field.
+	req = base("custom", "oc-go/hy4-flash")
+	req.Provider.APIFormat = "openai-chat"
+	req.Reasoning.Levels = []string{"high"}
+	req.Reasoning.Requested = &off
+	if got := po(t, &req); got != `{"openai":{}}` {
+		t.Errorf("off without none: %s", got)
+	}
+	// Low snaps to none when the model only lists none and high.
+	req = base("custom", "oc-go/hy4-flash")
+	req.Provider.APIFormat = "openai-chat"
+	req.Reasoning.Requested = &low
+	if got := po(t, &req); got != `{"openai":{"reasoningEffort":"none"}}` {
+		t.Errorf("low snapped to none: %s", got)
+	}
+	// Medium snaps to high.
+	req = base("custom", "oc-go/hy4-flash")
+	req.Provider.APIFormat = "openai-chat"
+	req.Reasoning.Requested = &medium
+	if got := po(t, &req); got != `{"openai":{"reasoningEffort":"high"}}` {
+		t.Errorf("medium snapped to high: %s", got)
+	}
+}
+
 func TestProviderOptionsPersistent(t *testing.T) {
 	persistent := "persistent"
 	var req TurnProviderOptionsRequest

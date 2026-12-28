@@ -30802,7 +30802,7 @@ ${memoryList}`;
         const turnProviderOptions = providerOptionsInGo ? null : await buildTurnProviderOptions(turnProviderOptionsRequest);
         // Deferred: read only by ACP's level and OpenRouter's rule, neither of which defers.
         const effectiveReasoningEffort = (turnProviderOptions?.effort ?? 'off') as ReasoningEffort;
-        const reasoningEnabled = effectiveReasoningEffort !== 'off';
+        const reasoningEnabled = effectiveReasoningEffort !== 'off' && effectiveReasoningEffort !== 'none';
         const providerOptions: Record<string, any> = turnProviderOptions?.providerOptions ?? {};
         const usesNativeContextManagement = turnProviderOptions?.usesNativeContextManagement ?? false;
         // Client-managed compaction is the compatibility path for every

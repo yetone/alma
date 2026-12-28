@@ -19,6 +19,9 @@ describe('resolveReasoningEffort', () => {
     });
     it('keeps off, and returns off for non-reasoning models', () => {
         expect(resolveReasoningEffort({ supportsReasoning: true, requested: 'off', levels: ['low', 'high'] })).toBe('off');
+        expect(resolveReasoningEffort({ supportsReasoning: true, requested: 'none', levels: ['low', 'high'] })).toBe('none');
+        expect(resolveReasoningEffort({ supportsReasoning: true, requested: 'low', levels: ['none', 'high'] })).toBe('none');
+        expect(resolveReasoningEffort({ supportsReasoning: true, requested: 'medium', levels: ['none', 'high'] })).toBe('high');
         expect(resolveReasoningEffort({ supportsReasoning: false, threadEffort: 'high' })).toBe('off');
     });
     it('keeps persistent when supported and snaps to highest level otherwise', () => {

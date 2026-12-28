@@ -213,7 +213,10 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
         projectDefault: req.reasoning.projectDefault as ReasoningEffort | null,
         levels: req.reasoning.levels,
     });
-    const reasoningEnabled = effectiveReasoningEffort !== 'off';
+    const reasoningEnabled = effectiveReasoningEffort !== 'off' && effectiveReasoningEffort !== 'none';
+    // Off means "no thinking"; a model that lists `none` gets that explicit
+    // wire value instead of an omitted field (which falls back to thinking).
+    const wireEffort = effectiveReasoningEffort === 'off' && req.reasoning.levels?.includes('none') ? 'none' : effectiveReasoningEffort;
     const thinkingOff = saidOff(
         modelSupportsReasoning,
         effectiveReasoningEffort,
@@ -285,7 +288,13 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
 
     // OpenRouter provider options (reasoning) - skip for plugin providers
     if (provider?.type === 'openrouter' && modelSupportsReasoning) {
-        if (reasoningEnabled) {
+        if (wireEffort === 'none') {
+            providerOptions.openrouter = {
+                reasoning: {
+                    effort: 'none',
+                },
+            };
+        } else if (reasoningEnabled) {
             providerOptions.openrouter = {
                 reasoning: {
                     max_tokens: getThinkingBudget(effectiveReasoningEffort),
@@ -316,7 +325,7 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
     const isCustomOpenAIProvider = provider?.type === 'custom' && (customProviderFormat === 'openai-chat' || customProviderFormat === 'openai-responses');
     const isOpenAIProvider = provider?.type === 'openai' || provider?.type === 'copilot' || pluginSdkType === 'openai' || isCustomOpenAIProvider;
     if (isOpenAIProvider) {
-        const openaiReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
+        const openaiReasoningEffort = getOpenAIReasoningEffort(wireEffort);
 
         // Responses transports send the thread id as prompt_cache_key behind
         // any base URL (relays route on it too); Chat-format compatible APIs
@@ -400,7 +409,7 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
     // created with name `plugin-${providerId}`, and @ai-sdk/openai-compatible only
     // reads providerOptions under that exact key.
     if (isPluginProvider && pluginSdkType === 'openai-compatible' && (modelSupportsReasoning || thinkingOff)) {
-        const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
+        const compatibleReasoningEffort = getOpenAIReasoningEffort(wireEffort);
         if (compatibleReasoningEffort) {
             const pluginOptionsKey = `plugin-${providerId}`;
             providerOptions[pluginOptionsKey] = {
@@ -420,7 +429,7 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
     // @ai-sdk/openai-compatible derives (first dot-segment, trimmed).
     if (isCustomOpenAIProvider && provider) {
         const customOptionsKey = getOpenAICompatibleOptionsKey(provider.name);
-        const compatibleReasoningEffort = getOpenAIReasoningEffort(effectiveReasoningEffort);
+        const compatibleReasoningEffort = getOpenAIReasoningEffort(wireEffort);
         if (customOptionsKey && compatibleReasoningEffort) {
             providerOptions[customOptionsKey] = {
                 ...(providerOptions[customOptionsKey] || {}),
@@ -441,7 +450,7 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
     // Anthropic options assembled above.
     if (provider?.type === 'opencode-go' && effectiveProviderType === 'custom') {
         const openCodeGoFormat = getOpenCodeGoModelApiFormat(modelId, provider.availableModels as any);
-        const compatibleReasoningEffort = modelSupportsReasoning ? getOpenAIReasoningEffort(effectiveReasoningEffort) : undefined;
+        const compatibleReasoningEffort = modelSupportsReasoning ? getOpenAIReasoningEffort(wireEffort) : undefined;
         if (openCodeGoFormat === 'google') {
             if (modelSupportsReasoning && reasoningEnabled) {
                 providerOptions.google = {
@@ -485,14 +494,14 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
             store: false,
             // Without this the SDK drops reasoningEffort for any id it
             // doesn't know as an OpenAI reasoning model.
-            ...(modelSupportsReasoning && getOpenAIReasoningEffort(effectiveReasoningEffort) ? getForcedResponsesReasoningOptions(modelId) : {}),
+            ...(modelSupportsReasoning && getOpenAIReasoningEffort(wireEffort) ? getForcedResponsesReasoningOptions(modelId) : {}),
         };
         logs.push({ msg: `[ProviderOptions] Set store=false for custom openai-responses provider: ${providerId}` });
     }
 
     // An OpenAI-type provider always talks Responses (see getAIModel), so a
     // gateway serving deepseek/qwen/… under it hit the same SDK gate.
-    if (provider?.type === 'openai' && modelSupportsReasoning && getOpenAIReasoningEffort(effectiveReasoningEffort)) {
+    if (provider?.type === 'openai' && modelSupportsReasoning && getOpenAIReasoningEffort(wireEffort)) {
         providerOptions.openai = { ...(providerOptions.openai || {}), ...getForcedResponsesReasoningOptions(modelId) };
     }
 

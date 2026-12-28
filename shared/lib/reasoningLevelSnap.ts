@@ -3,7 +3,7 @@
  * server (what a turn actually sends) and the model options dialog (the
  * mapping table it shows), so the two can never disagree.
  */
-export const REASONING_LEVEL_ORDER = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+export const REASONING_LEVEL_ORDER = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 
 /** The nearest listed level; on a tie the higher one, so a turn never thinks less than asked. */
 export function snapReasoningLevel(requested: string, levels: string[]): string {

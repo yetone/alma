@@ -254,7 +254,8 @@ func (s *Server) turnReasoningOn(ctx context.Context, db *sql.DB, row *jsonx.Obj
 	if !ok {
 		return nil, "reasoning levels that are not strings"
 	}
-	on := turns.ResolveReasoningEffort(supports, requested, threadEffort, projectDefault, levels) != "off"
+	effort := turns.ResolveReasoningEffort(supports, requested, threadEffort, projectDefault, levels)
+	on := effort != "off" && effort != "none"
 	return &on, ""
 }
 

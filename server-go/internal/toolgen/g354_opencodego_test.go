@@ -91,6 +91,7 @@ func TestG354OpenCodeGoAuxReasoning(t *testing.T) {
 		{"claude-opus-5", reasoning, `null`},
 		{"deepseek-v4", reasoning, `{"opencode-go":{"thinking":{"type":"disabled"}}}`},
 		{"glm-5", reasoning, `{"opencode-go":{"reasoningEffort":"low"}}`},
+		{"hy4-flash", &modelEntry{reasoning: true, levels: []string{"none", "high"}}, `{"opencode-go":{"reasoningEffort":"none"}}`},
 		{"glm-5", nil, `null`},
 		{"gpt-5.5", nil, `{"openai":{"reasoningEffort":"low","reasoningSummary":null`},
 	} {

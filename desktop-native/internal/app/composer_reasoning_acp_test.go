@@ -28,6 +28,26 @@ func TestCmpSupportsReasoningACP(t *testing.T) {
 	}
 }
 
+// A model that lists none and high offers Off and High; Off is the no-thinking
+// choice (the server sends reasoning_effort: "none" for it). A model that lists
+// only none offers Off alone.
+func TestCmpNoneEffort(t *testing.T) {
+	hy4 := &api.CmpModel{ProviderType: "custom", ID: "oc-go/hy4-flash", Capabilities: api.CmpCaps{Reasoning: true, ReasoningLevels: []string{"none", "high"}}}
+	if got := cmpAllowedEfforts(hy4); !slices.Equal(got, []string{"high"}) {
+		t.Fatalf("hy4 allowed = %v, want [high]", got)
+	}
+	if got := cmpClampEffort("none", cmpAllowedEfforts(hy4)); got != "off" {
+		t.Fatalf("clamp none = %q, want off", got)
+	}
+	noneOnly := &api.CmpModel{ProviderType: "custom", ID: "none-only", Capabilities: api.CmpCaps{Reasoning: true, ReasoningLevels: []string{"none"}}}
+	if got := cmpAllowedEfforts(noneOnly); len(got) != 0 {
+		t.Fatalf("none-only allowed = %v, want none", got)
+	}
+	if got := cmpClampEffort("medium", cmpAllowedEfforts(noneOnly)); got != "off" {
+		t.Fatalf("clamp medium on none-only = %q, want off", got)
+	}
+}
+
 // A capability-only change (same list) still refetches the composer's models.
 func TestCmpModelsSigFollowsTheLoadGeneration(t *testing.T) {
 	a := &App{models: []api.Model{{ProviderID: "p", ID: "m"}}}

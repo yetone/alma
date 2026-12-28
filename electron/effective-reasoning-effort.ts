@@ -7,6 +7,7 @@
  * whose API rejects `medium` (GLM: "use low, high or max") failed every
  * resumed turn. The thread's own choice now comes before those defaults, and
  * a level the model does not list is snapped to the nearest one it does.
+ * Off and none are no-thinking choices and are never snapped.
  */
 import type { ReasoningEffort } from './database-schema';
 import { snapReasoningLevel } from '../shared/lib/reasoningLevelSnap';
@@ -21,7 +22,7 @@ export function resolveReasoningEffort(input: {
 }): ReasoningEffort {
     if (!input.supportsReasoning) return 'off';
     const effort = (input.requested ?? input.threadEffort ?? input.projectDefault ?? 'medium') as ReasoningEffort;
-    if (effort === 'off' || !input.levels?.length) return effort;
+    if (effort === 'off' || effort === 'none' || !input.levels?.length) return effort;
     return snapReasoningLevel(effort, input.levels) as ReasoningEffort;
 }
 

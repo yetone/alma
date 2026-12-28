@@ -204,6 +204,9 @@ function cases(): Case[] {
         { requested: null, threadEffort: null, projectDefault: 'max', levels: ['bogus'] },
         { requested: 'ultra', threadEffort: null, projectDefault: null, levels: ['low', 'medium', 'high'] },
         { requested: 'off', threadEffort: null, projectDefault: null, levels: ['low'] },
+        { requested: 'off', threadEffort: null, projectDefault: null, levels: ['none', 'high'] },
+        { requested: 'none', threadEffort: null, projectDefault: null, levels: ['none', 'high'] },
+        { requested: 'low', threadEffort: null, projectDefault: null, levels: ['none', 'high'] },
     ];
     for (const [i, reasoning] of efforts.entries()) {
         for (const p of ['openai', 'anthropic', 'deepseek', 'openrouter', 'google', 'copilot', 'custom-chat', 'opencode-go']) {

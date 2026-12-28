@@ -104,3 +104,19 @@ func TestProvConfigurableLevelsOnlyAddsPersistentWhenDeclared(t *testing.T) {
 		t.Fatalf("snap persistent = %q, want max", got)
 	}
 }
+
+func TestProvConfigurableLevelsKeepsNone(t *testing.T) {
+	hy4 := &provOptsDlg{
+		auto: map[string]any{"reasoningLevels": []any{"none", "high"}},
+		caps: map[string]any{},
+	}
+	if got := hy4.configurableLevels(); !slices.Equal(got, []string{"none", "low", "medium", "high", "xhigh", "max"}) {
+		t.Fatalf("hy4 configurable = %v", got)
+	}
+	if got := hy4.autoLevels(); !slices.Equal(got, []string{"none", "high"}) {
+		t.Fatalf("hy4 autoLevels = %v", got)
+	}
+	if got := provSnapLevel("low", []string{"none", "high"}); got != "none" {
+		t.Fatalf("snap low = %q, want none", got)
+	}
+}

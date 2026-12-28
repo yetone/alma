@@ -512,6 +512,13 @@ func TestReasoningHints(t *testing.T) {
 	if got := jsonx.MarshalString(applyGatewayModelHints(jsonx.NewObject(), astraItem, false)); got != `{"reasoning":true,"reasoningLevels":["low","medium","high","xhigh","max","persistent"]}` {
 		t.Errorf("astra hints: %s", got)
 	}
+	noneItem, _ := jsonx.AsObject(func() any {
+		v, _ := jsonx.Parse([]byte(`{"id":"oc-go/hy4-flash","reasoning":true,"reasoning_levels":["none","high"],"supported_reasoning_levels":[{"effort":"none"},{"effort":"high"}]}`))
+		return v
+	}())
+	if got := jsonx.MarshalString(applyGatewayModelHints(jsonx.NewObject(), noneItem, false)); got != `{"reasoning":true,"reasoningLevels":["none","high"]}` {
+		t.Errorf("none hints: %s", got)
+	}
 }
 
 func TestTimeoutMessage(t *testing.T) {

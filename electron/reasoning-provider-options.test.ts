@@ -49,6 +49,47 @@ describe('buildReasoningProviderOptions', () => {
         expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'anthropic' }, 'low')).not.toHaveProperty('openai');
     });
 
+    it('sends none explicitly instead of dropping it', () => {
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openai', modelId: 'gpt-5.1' }, 'none')).toEqual({
+            openai: { reasoningEffort: 'none' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'magpie' }, 'none')).toEqual({
+            openai: { reasoningEffort: 'none' },
+            magpie: { reasoningEffort: 'none' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'opencode-go', openCodeGoFormat: 'openai-chat' }, 'none')).toEqual({
+            'opencode-go': { reasoningEffort: 'none' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'opencode-go', openCodeGoFormat: 'openai-responses' }, 'none')).toEqual({
+            openai: { reasoningEffort: 'none' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openrouter' }, 'none')).toEqual({
+            openrouter: { reasoning: { effort: 'none' } },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'anthropic', modelId: 'claude-opus-4-7' }, 'none')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'google', modelId: 'gemini-3-flash' }, 'none')).toBeUndefined();
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'deepseek' }, 'none')).toEqual({
+            deepseek: { thinking: { type: 'disabled' } },
+        });
+        // Off on a model that lists none sends none instead of omitting the field.
+        expect(
+            buildReasoningProviderOptions(
+                { ...base, providerType: 'custom', customApiFormat: 'openai-chat', customOptionsKey: 'magpie', reasoningLevels: ['none', 'high'] },
+                'off'
+            )
+        ).toEqual({
+            openai: { reasoningEffort: 'none' },
+            magpie: { reasoningEffort: 'none' },
+        });
+        expect(buildReasoningProviderOptions({ ...base, providerType: 'openrouter', reasoningLevels: ['none', 'high'] }, 'off')).toEqual({
+            openrouter: { reasoning: { effort: 'none' } },
+        });
+        // Off without none in the model's levels keeps omitting the field.
+        expect(
+            buildReasoningProviderOptions({ ...base, providerType: 'custom', customApiFormat: 'openai-chat', reasoningLevels: ['high'] }, 'off')
+        ).toBeUndefined();
+    });
+
     it('forces the effort through @ai-sdk/openai for non-OpenAI ids on a custom Responses provider', () => {
         const responses = { ...base, providerType: 'custom', customApiFormat: 'openai-responses' };
         expect(buildReasoningProviderOptions({ ...responses, modelId: 'workbuddy-ai/deepseek-v4.1-flash' }, 'high')).toEqual({

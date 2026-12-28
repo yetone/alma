@@ -162,7 +162,7 @@ func poMerge(o *jsjson.Object, key string, extra *jsjson.Object) error {
 	return nil
 }
 
-var reasoningLevelOrder = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+var reasoningLevelOrder = []string{"none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
 
 func poIndex(list []string, s string) int {
 	for i, l := range list {
@@ -213,7 +213,8 @@ func ResolveReasoningEffort(supports bool, requested, threadEffort, projectDefau
 	return resolveReasoningEffort(supports, requested, threadEffort, projectDefault, levels)
 }
 
-// resolveReasoningEffort is effective-reasoning-effort.ts.
+// resolveReasoningEffort is effective-reasoning-effort.ts. Off and none are
+// no-thinking choices and are never snapped.
 func resolveReasoningEffort(supports bool, requested, threadEffort, projectDefault *string, levels []string) string {
 	if !supports {
 		return "off"
@@ -225,7 +226,7 @@ func resolveReasoningEffort(supports bool, requested, threadEffort, projectDefau
 			break
 		}
 	}
-	if effort == "off" || len(levels) == 0 {
+	if effort == "off" || effort == "none" || len(levels) == 0 {
 		return effort
 	}
 	return snapReasoningLevel(effort, levels)
@@ -267,7 +268,7 @@ func thinkingBudget(effort string) float64 {
 
 func openAIReasoningEffort(effort string) string {
 	switch effort {
-	case "low", "medium", "high", "xhigh", "max", "ultra", "persistent":
+	case "none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent":
 		return effort
 	}
 	return ""
@@ -581,7 +582,13 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 
 	r := req.Reasoning
 	effort := resolveReasoningEffort(req.ModelSupportsReasoning, r.Requested, r.ThreadEffort, r.ProjectDefault, r.Levels)
-	enabled := effort != "off"
+	enabled := effort != "off" && effort != "none"
+	// Off means "no thinking"; a model that lists `none` gets that explicit
+	// wire value instead of an omitted field (which falls back to thinking).
+	wireEffort := effort
+	if effort == "off" && slices.Contains(r.Levels, "none") {
+		wireEffort = "none"
+	}
 	reasoning := req.ModelSupportsReasoning
 	off := saidOff(reasoning, effort, r.Requested, r.ThreadEffort, r.ProjectDefault)
 
@@ -628,7 +635,9 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 	}
 
 	if ptype == "openrouter" && reasoning {
-		if enabled {
+		if wireEffort == "none" {
+			po.Set("openrouter", jsjson.Obj("reasoning", jsjson.Obj("effort", "none")))
+		} else if enabled {
 			po.Set("openrouter", jsjson.Obj("reasoning", jsjson.Obj("max_tokens", thinkingBudget(effort))))
 		} else {
 			po.Set("openrouter", jsjson.Obj("reasoning", jsjson.Obj("exclude", true)))
@@ -655,7 +664,7 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 	}
 	customOpenAI := ptype == "custom" && (customFormat == "openai-chat" || customFormat == "openai-responses")
 	if ptype == "openai" || ptype == "copilot" || sdk == "openai" || customOpenAI {
-		oe := openAIReasoningEffort(effort)
+		oe := openAIReasoningEffort(wireEffort)
 		extra := jsjson.NewObject()
 		if sendsOpenAIPromptCacheKey(ptype, sdk, customFormat) {
 			extra.Set("promptCacheKey", req.cacheKey())
@@ -699,7 +708,7 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 	}
 
 	if req.IsPluginProvider && sdk == "openai-compatible" && (reasoning || off) {
-		if oe := openAIReasoningEffort(effort); oe != "" {
+		if oe := openAIReasoningEffort(wireEffort); oe != "" {
 			if err := poMerge(po, "plugin-"+req.ProviderID, jsjson.Obj("reasoningEffort", oe)); err != nil {
 				return nil, err
 			}
@@ -717,7 +726,7 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 			key = jsTrim(first)
 		}
 		var o *jsjson.Object
-		if oe := openAIReasoningEffort(effort); oe != "" {
+		if oe := openAIReasoningEffort(wireEffort); oe != "" {
 			o = jsjson.Obj("reasoningEffort", oe)
 		} else if off && customFormat == "openai-chat" {
 			// Off has to be said: these models think unless told not to.
@@ -736,7 +745,7 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 	if ptype == "opencode-go" && effectiveType == "custom" {
 		oe := ""
 		if reasoning {
-			oe = openAIReasoningEffort(effort)
+			oe = openAIReasoningEffort(wireEffort)
 		}
 		switch {
 		case ocgFormat == "google":
@@ -770,7 +779,7 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 
 	if ptype == "custom" && (p.APIFormat == "openai-responses" || p.IsResponseAPI) {
 		o := jsjson.Obj("store", false)
-		if reasoning && openAIReasoningEffort(effort) != "" {
+		if reasoning && openAIReasoningEffort(wireEffort) != "" {
 			f := forcedResponsesReasoningOptions(modelID)
 			for _, k := range f.Keys() {
 				v, _ := f.Get(k)
@@ -783,7 +792,7 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 		logs = append(logs, poLog("[ProviderOptions] Set store=false for custom openai-responses provider: "+req.ProviderID, false))
 	}
 
-	if ptype == "openai" && reasoning && openAIReasoningEffort(effort) != "" {
+	if ptype == "openai" && reasoning && openAIReasoningEffort(wireEffort) != "" {
 		if err := poMerge(po, "openai", forcedResponsesReasoningOptions(modelID)); err != nil {
 			return nil, err
 		}

@@ -93,7 +93,7 @@ export function embeds(m: object): boolean {
 }
 
 /** The levels the composer knows, low → high; anything else a gateway lists is dropped. */
-const KNOWN_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
+const KNOWN_LEVELS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'persistent'];
 
 function positive(...values: unknown[]): number | undefined {
     for (const v of values) if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v;

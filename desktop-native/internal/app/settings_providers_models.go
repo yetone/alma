@@ -709,8 +709,8 @@ func (a *App) provToggleFavorite(v string) {
 var (
 	provPricingKeys    = []string{"input", "output", "cacheRead", "cacheWrite"}
 	provLevels         = []string{"low", "medium", "high", "xhigh", "max"}
-	provLevelOrder     = []string{"low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
-	provLevelLabels    = map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
+	provLevelOrder     = []string{"none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"}
+	provLevelLabels    = map[string]string{"none": "None", "low": "Low", "medium": "Medium", "high": "High", "xhigh": "XHigh", "max": "Max", "ultra": "Ultra", "persistent": "Persistent"}
 	provStandardLevels = []string{"low", "medium", "high", "xhigh"}
 	provCapBoolKeys    = []string{"vision", "imageOutput", "functionCalling", "reasoning", "embedding"}
 )
