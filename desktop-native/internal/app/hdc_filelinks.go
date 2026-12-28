@@ -455,7 +455,7 @@ func hdcPreviewsInDock(abs string) bool {
 
 // hdcOpenFileLink opens a link in an agent's chat that names a file here,
 // reporting whether it was one. A chat on another computer has its files
-// there: its links are left to the browser. Code goes to the editor; a
+// there: its links are left to the browser. By default code goes to the editor; a
 // document, sheet, deck or media file to its own app (hdcOpensInApp), and
 // so does every file when no editor is here; a program is shown in its
 // folder. Cmd/Ctrl-click always takes the file to the editor. Right-click
@@ -481,6 +481,9 @@ func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
 			return true
 		}
 		return false
+	}
+	if mods&(ui.Super|ui.Ctrl) == 0 && sel.Machine == "" && a.preferFileApp() && a.openLocalLinkInApp(abs) {
+		return true
 	}
 	a.hdcOpenLocalFile(abs, line, col, mods)
 	return true

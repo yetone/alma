@@ -89,8 +89,8 @@ func (a *App) hdcFileLinkMenu(link string) ([]ui.LinkMenuItem, bool) {
 	return a.hdcFileMenuItems(abs, line, col), true
 }
 
-// hdcFileMenuItems: what the click does first, then the other ways to
-// open it, its folder, its path.
+// Keep explicit preview and editor actions available regardless of the
+// default action for a plain click.
 func (a *App) hdcFileMenuItems(abs string, line, col int) []ui.LinkMenuItem {
 	run := func(f func()) func() { return func() { a.update(f) } }
 	var items []ui.LinkMenuItem

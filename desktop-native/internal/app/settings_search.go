@@ -291,6 +291,7 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-collapse-reasoning", "settings.chat.autoCollapseReasoning", "Fold thinking", "reasoning thinking thoughts collapse fold expand default 思考 推理 折叠 收起 展开 默认 思考プロセス 折りたたむ", ""},
 	{"chat", "settings-chat-new-chat-suggestions", "settings.chat.showNewChatSuggestions", "Show suggested prompts on new chats", "suggested prompts new chat suggestions pills empty hero 推荐 提示词 新对话 おすすめ プロンプト", ""},
 	{"chat", "settings-chat-incognito-default", "settings.chat.incognitoByDefault", "Start new chats in incognito", "incognito private memory new chat default 无痕 隐身 默认 シークレット", ""},
+	{"chat", "settings-chat-file-links", "settings.chat.openFileLinksInDefaultApp", "Open local file links in the default app", "external system app sidebar preview local files Herdr", ""},
 	{"chat", "settings-chat-open-links", "settings.chat.openLinksInApp", "Open links in the built-in browser", "links browser open", ""},
 	{"chat", "settings-chat-agent-follow-up", "settings.chat.agentFollowUpBehavior.title", "Enter while an agent works", "enter agent working follow-up steer queue interrupt stop send 回车 智能体 打断 停下 发送 排队 エージェント 停止 送信", ""},
 	{"chat", "settings-chat-browser-pip", "settings.chat.browserAutoPip", "Show picture-in-picture when the AI uses the browser", "pip picture browser floating 画中画 悬浮 浏览器 ピクチャーインピクチャー", ""},
@@ -374,6 +375,7 @@ func (a *App) settingsIndex() []settingsHit {
 	}
 	for _, it := range settingsExtra {
 		if it.goos != "" && it.goos != runtime.GOOS ||
+			it.anchor == "settings-chat-file-links" && webFileUI ||
 			it.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() ||
 			it.anchor == "settings-general-daemon" && !a.daemonRowShown() {
 			continue

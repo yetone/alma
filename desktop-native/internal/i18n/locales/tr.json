@@ -1994,6 +1994,8 @@
       "incognitoByDefault": "Yeni sohbetleri gizli modda başlat",
       "openLinksInApp": "Bağlantıları yerleşik tarayıcıda aç",
       "openLinksInAppDesc": "Yanıtlardaki bağlantılar, kaynakları Alma'dan ayrılmadan doğrulayabilmeniz için kenar çubuğu tarayıcısında açılır. Cmd/Ctrl+tıklama her zaman sistem tarayıcısını açar.",
+      "openFileLinksInDefaultApp": "Yerel dosya bağlantılarını varsayılan uygulamada aç",
+      "openFileLinksInDefaultAppDesc": "Sohbette ve Herdr’da desteklenen dosyalar için geçerlidir. Diğer seçenekler için sağ tıklayın.",
       "browserAutoPip": "Yapay zekâ tarayıcıyı kullanırken resim içinde resim göster",
       "browserAutoPipDesc": "Yapay zekâ yerleşik tarayıcıyı kullanırken paneli görünüm dışındaysa ne yaptığını gösteren küçük bir yüzen pencere açılır. Açılmasını istemiyorsanız kapatın; yine de elle açabilirsiniz.",
       "browserPipAboveApps": "Resim içinde resmi diğer uygulamaların üstünde tut",

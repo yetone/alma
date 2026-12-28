@@ -34,6 +34,7 @@ func init() {
 		"whisper.enabled":                      false,
 		"tts.autoReadReplies":                  false,
 		"tts.readNotifications":                false,
+		"chat.openFileLinksInDefaultApp":       false,
 		"chat.openLinksInApp":                  false, // off unless true: a click opens the system browser
 		"chat.browserAutoPip":                  true,  // on unless false
 		"chat.browserPipAboveApps":             false, // bp_pip_level.go: off unless true
@@ -72,7 +73,7 @@ var settingsResetPaths = map[string][]string{
 	},
 	"chat": {
 		"chat.streamResponse", "chat.enableMarkdown", "chat.showTokenUsage", "ui.toolCardDefaultExpand", "chat.autoCollapseReasoning",
-		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.incognitoByDefault", "chat.openLinksInApp", "chat.defaultToolSelection", "chat.defaultSkillSelection",
+		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.incognitoByDefault", "chat.openLinksInApp", "chat.openFileLinksInDefaultApp", "chat.defaultToolSelection", "chat.defaultSkillSelection",
 		"chat.soundEffects.enabled", "chat.soundEffects.synthPreset", "chat.soundEffects.volume",
 		"chat.autoCompact.enabled", "chat.autoCompact.threshold", "chat.autoCompact.keepRecentMessages",
 		"chat.autoCompact.summaryModel", "chat.autoSettleDays", "chat.autoArchiveInactiveDays",
@@ -118,6 +119,9 @@ func themeOf(v string) string {
 
 // settingDefault is path's known default.
 func settingDefault(path string) (any, bool) {
+	if webFileUI && path == "chat.openFileLinksInDefaultApp" {
+		return nil, false
+	}
 	d, ok := settingsDefaults[path]
 	return d, ok
 }

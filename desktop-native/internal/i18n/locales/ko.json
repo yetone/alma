@@ -2002,6 +2002,8 @@
             "incognitoByDefault": "새 채팅을 시크릿 모드로 시작",
             "openLinksInApp": "내장 브라우저에서 링크 열기",
             "openLinksInAppDesc": "답변의 링크를 도크 브라우저에서 열어 Alma를 벗어나지 않고 출처를 확인할 수 있어요. Cmd/Ctrl+클릭하면 항상 시스템 브라우저로 열려요.",
+            "openFileLinksInDefaultApp": "로컬 파일 링크를 기본 앱으로 열기",
+            "openFileLinksInDefaultAppDesc": "채팅과 Herdr에서 지원하는 파일에 적용돼요. 마우스 오른쪽 버튼을 클릭해 다른 방법을 선택할 수 있어요.",
             "browserAutoPip": "AI가 브라우저를 쓸 때 PIP 표시",
             "browserAutoPipDesc": "AI가 내장 브라우저를 조작하는데 패널이 보이지 않으면, 작은 플로팅 창으로 무엇을 하는지 보여 줘요. 끄면 자동으로 뜨지 않으며, 필요할 때 직접 열 수 있어요.",
             "browserPipAboveApps": "PIP를 다른 앱 위에 유지",

@@ -1961,6 +1961,8 @@
             "incognitoByDefault": "新しいチャットをシークレットで始める",
             "openLinksInApp": "内蔵ブラウザでリンクを開く",
             "openLinksInAppDesc": "返信内のリンクをドックの内蔵ブラウザで開き、Alma を離れずに検証できます。Cmd/Ctrl+クリックで常にシステムブラウザを使用。",
+            "openFileLinksInDefaultApp": "ローカルファイルのリンクを既定のアプリで開く",
+            "openFileLinksInDefaultAppDesc": "チャットと Herdr で対応するファイルに適用されます。右クリックで他の開き方を選べます。",
             "browserAutoPip": "AI がブラウザを操作するときにピクチャーインピクチャーを表示",
             "browserAutoPipDesc": "AI が内蔵ブラウザを使うとき、ブラウザパネルが見えていなければ小さなフローティングウィンドウで様子を表示します。オフにすると自動では開かず、必要なときに手動で開けます。",
             "browserPipAboveApps": "ピクチャーインピクチャーを他のアプリより前面に表示",

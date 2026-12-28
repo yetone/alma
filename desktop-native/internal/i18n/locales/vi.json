@@ -1979,6 +1979,8 @@
             "incognitoByDefault": "Bắt đầu cuộc trò chuyện mới ở chế độ ẩn danh",
             "openLinksInApp": "Mở liên kết trong trình duyệt tích hợp",
             "openLinksInAppDesc": "Liên kết trong câu trả lời mở trong trình duyệt ở khung bên để bạn kiểm chứng nguồn mà không rời Alma. Cmd/Ctrl+click luôn mở bằng trình duyệt hệ thống.",
+            "openFileLinksInDefaultApp": "Mở liên kết tệp cục bộ bằng ứng dụng mặc định",
+            "openFileLinksInDefaultAppDesc": "Áp dụng cho các tệp được hỗ trợ trong cuộc trò chuyện và Herdr. Nhấp chuột phải để xem các tùy chọn khác.",
             "browserAutoPip": "Hiện cửa sổ nổi khi AI dùng trình duyệt",
             "browserAutoPipDesc": "Khi AI điều khiển trình duyệt tích hợp và bảng điều khiển của nó khuất khỏi tầm nhìn, một cửa sổ nổi nhỏ sẽ cho biết AI đang làm gì. Tắt để không tự hiện; bạn vẫn có thể mở thủ công.",
             "browserPipAboveApps": "Giữ cửa sổ nổi trên các ứng dụng khác",

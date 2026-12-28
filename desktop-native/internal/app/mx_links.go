@@ -41,7 +41,7 @@ func (a *App) brOpenInDock(u string) {
 // response.tsx's link renderer does: http(s) through mxOpenHTTP, with
 // Cmd/Ctrl-click forcing the system browser, mailto to the system; a
 // #heading link scrolls to its heading in the message (left to the
-// view); a link naming a file opens it in the dock's Files tab
+// view); a link naming a file follows the local file preference
 // (mxFileLinkPath); other schemes do nothing.
 func (a *App) mxMdOptions(p *theme.Palette, s *msgUIState) {
 	_ = p
@@ -58,7 +58,7 @@ func (a *App) mxMdOptions(p *theme.Palette, s *msgUIState) {
 			if dir := a.mxLocalDirLink(u); dir != "" {
 				mxOpenDirOrReveal(dir)
 			} else if path := mxFileLinkPath(u); path != "" {
-				a.tsOpenFileRef(path) // ts_fileref.go: the dock's Files tab, PDFs included
+				a.tsClickFileRef(path)
 			}
 		}
 		return true

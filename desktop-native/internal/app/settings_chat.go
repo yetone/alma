@@ -148,6 +148,10 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 				T("settings.chat.incognitoByDefault", "Start new chats in incognito"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-open-links", "chat.openLinksInApp", T("settings.chat.openLinksInApp", "Open links in the built-in browser"),
 				T("settings.chatShort.openLinks", "Cmd/Ctrl+click still opens the system browser"), false, nil)
+			if !webFileUI {
+				chatSwitch(c, p, s, "settings-chat-file-links", "chat.openFileLinksInDefaultApp", T("settings.chat.openFileLinksInDefaultApp", "Open local file links in the default app"),
+					T("settings.chat.openFileLinksInDefaultAppDesc", "Applies to supported files in chat and Herdr. Right-click for other options."), false, nil)
+			}
 			chatSelectRow(c, p, s, "chat.followUpBehavior", "settings.chat.followUpBehavior", "queue", "steer")
 		})
 		a.chatLiveTranslate(c.Key("live-translate"), p) // lt_settings.go

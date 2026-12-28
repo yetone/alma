@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
-	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -191,7 +190,7 @@ func w4UserLinkPath(dest string) (string, bool) {
 
 // w4UserLinkOptions wraps the bubble's markdown options (mzUserOptions)
 // for the two link kinds: a backticked path is a CodeLink, the click
-// opens the sidebar preview, a skill shows as its badge.
+// follows the file link preference, a skill shows as its badge.
 func (a *App) w4UserLinkOptions(p *theme.Palette, o *markdown.Options) {
 	fg := p.ChatUserFg
 	prevCode := o.CodeLink
@@ -208,7 +207,7 @@ func (a *App) w4UserLinkOptions(p *theme.Palette, o *markdown.Options) {
 	prevClick := o.OnLinkClick
 	o.OnLinkClick = func(dest string, mods ui.Modifiers) bool {
 		if path, ok := w4UserLinkPath(dest); ok {
-			a.tsOpenFileRef(path)
+			a.tsClickFileRef(path)
 			return true
 		}
 		if strings.HasPrefix(dest, w4SkillScheme) {
@@ -232,15 +231,16 @@ func (a *App) w4UserLinkOptions(p *theme.Palette, o *markdown.Options) {
 	}
 	prevEl := o.LinkElement
 	o.LinkElement = func(dest string, l ui.Element) {
-		if _, ok := w4UserLinkPath(dest); ok {
-			// cursor-pointer underline decoration-current/50
-			// hover:decoration-current, titled "Preview in sidebar".
+		if path, ok := w4UserLinkPath(dest); ok {
+			if a.preferFileApp() && !a.artWorkspaceIsRemote(a.artS()) {
+				l.LinkTarget(tsFileRefScheme + path)
+			}
 			d := fg.Alpha(.5)
 			if l.Hovered() {
 				d = fg
 			}
 			l.Cursor(ui.CursorPointer).Underline().DecorationColor(d)
-			l.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"))
+			l.Tooltip(a.fileLinkTip())
 			if strings.HasPrefix(dest, w4CodeScheme) {
 				l.TextColor(p.Foreground) // <code className="… text-foreground">
 			}

@@ -2002,6 +2002,8 @@
             "incognitoByDefault": "Start new chats in incognito",
             "openLinksInApp": "Open links in the built-in browser",
             "openLinksInAppDesc": "Links in replies open in the dock browser so you can verify sources without leaving Alma. Cmd/Ctrl+click always opens the system browser.",
+            "openFileLinksInDefaultApp": "Open local file links in the default app",
+            "openFileLinksInDefaultAppDesc": "Applies to supported files in chat and Herdr. Right-click for other options.",
             "browserAutoPip": "Show picture-in-picture when the AI uses the browser",
             "browserAutoPipDesc": "When the AI drives the built-in browser and its panel is out of view, a small floating window shows what it is doing. Turn off to stop it popping up; you can still open it by hand.",
             "browserPipAboveApps": "Keep picture-in-picture above other apps",

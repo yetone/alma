@@ -2000,6 +2000,8 @@
             "incognitoByDefault": "新对话默认无痕",
             "openLinksInApp": "在内置浏览器打开链接",
             "openLinksInAppDesc": "回复中的链接在侧栏内置浏览器打开，核验证据不用离开 Alma。Cmd/Ctrl+点击 始终使用系统浏览器。",
+            "openFileLinksInDefaultApp": "用默认应用打开本地文件链接",
+            "openFileLinksInDefaultAppDesc": "适用于聊天和 Herdr 中支持的文件。右键点击可选择其他打开方式。",
             "browserAutoPip": "AI 操作浏览器时弹出画中画",
             "browserAutoPipDesc": "AI 用内置浏览器时，如果浏览器面板不在眼前，会弹出一个悬浮小窗让你看它在做什么。关掉后不再自动弹出，需要时仍可手动打开。",
             "browserPipAboveApps": "画中画浮在其他应用之上",

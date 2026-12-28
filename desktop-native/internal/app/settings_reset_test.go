@@ -245,6 +245,7 @@ var movedSearchCases = []searchCase{
 	{"suggested prompts", "chat", "settings-chat-new-chat-suggestions", ""},
 	{"incognito", "chat", "settings-chat-incognito-default", ""},
 	{"open links", "chat", "settings-chat-open-links", ""},
+	{"default app", "chat", "settings-chat-file-links", ""},
 	{"enter while an agent", "chat", "settings-chat-agent-follow-up", ""},
 	{"tool selection", "chat", "settings-chat-tool-selection", ""},
 	{"skill selection", "chat", "settings-chat-skill-selection", ""},

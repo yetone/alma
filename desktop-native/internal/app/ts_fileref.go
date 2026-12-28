@@ -2,9 +2,7 @@ package app
 
 // Inline code that names a file, as async-code-block.tsx's AsyncCode shows
 // it: a link (text-primary, no background; hover bg-primary/10 and an
-// underline) titled "Preview in sidebar", which opens the file in the
-// dock's Files tab (fileReference.ts's openFileReferenceLive), or says it
-// is not in the workspace.
+// underline) that follows the file link preference on click.
 
 import (
 	"context"
@@ -189,7 +187,7 @@ func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 		if abs == "" && !tsLooksLikeFilePath(t) && tsResolveFileRef(t, st.files.tree, st.wsPath) == "" {
 			return "", ""
 		}
-		return tsFileRefScheme + code, i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar")
+		return tsFileRefScheme + code, a.fileLinkTip()
 	}
 	wrap := func(prev func(string, ui.Element)) func(string, ui.Element) {
 		return func(dest string, l ui.Element) {
@@ -203,7 +201,15 @@ func (a *App) tsMdOptions(p *theme.Palette, s *msgUIState) {
 		}
 	}
 	s.prose.CodeLink, s.think.CodeLink = codeLink, codeLink
-	s.prose.CodeLinkRev, s.think.CodeLinkRev = pathLateFinds.Load, pathLateFinds.Load
+	linkRev := func() uint64 {
+		// Markdown caches the tooltip with the file link.
+		rev := pathLateFinds.Load() << 1
+		if a.preferFileApp() {
+			rev++
+		}
+		return rev
+	}
+	s.prose.CodeLinkRev, s.think.CodeLinkRev = linkRev, linkRev
 	s.prose.LinkElement, s.think.LinkElement = wrap(s.prose.LinkElement), wrap(s.think.LinkElement)
 	a.tsCodeLinkOptions(p, &s.prose) // ts_codelink.go
 	a.tsCodeLinkOptions(p, &s.think)
@@ -217,7 +223,7 @@ func (a *App) tsFileRefElement(p *theme.Palette, raw string, l ui.Element) {
 		l.Background(p.Primary.Alpha(.1))
 	}
 	if l.Clicked() {
-		a.tsOpenFileRef(raw)
+		a.tsClickFileRef(raw)
 	}
 }
 
@@ -252,27 +258,51 @@ func (a *App) tsEffectiveWS(s *artState, triggerBind bool) (wsID, wsPath string,
 	return s.wsID, s.wsPath, s.files.tree
 }
 
+func (a *App) tsClickFileRef(raw string) {
+	a.tsFollowFileRef(raw, a.preferFileApp())
+}
+
+// Explicit preview never follows the default-app preference, even if
+// resolving the link needs a fresh workspace tree.
 func (a *App) tsOpenFileRef(raw string) {
+	a.tsFollowFileRef(raw, false)
+}
+
+func (a *App) tsFollowFileRef(raw string, preferApp bool) {
 	defer pathsPatient()() // slow_paths.go
 	s := a.artS()
+	open := func(root, path string) bool {
+		if !preferApp || a.artWorkspaceIsRemote(s) {
+			return false
+		}
+		if root != "" && !c1ArtIsAbs(path) {
+			path = rcJoin(root, path)
+		}
+		return a.openLocalLinkInApp(path)
+	}
 	name := raw
 	if abs, dir := a.tsLocalPath(s, raw); dir { // a folder: Finder / File Explorer (a .app bundle reveals rather than launches)
 		mxOpenDirOrReveal(abs)
 		return
 	}
 	raw = a.tsHomePath(s, raw) // ~/… is this computer's home folder, wherever the workspace is
-	if p := strings.TrimSpace(raw); artIsHTML(p) && c1ArtIsAbs(p) && a.c1ArtFilePath(p) == p && a.artOpenAbsHTML(p) {
+	if p := strings.TrimSpace(raw); artIsHTML(p) && c1ArtIsAbs(p) && a.c1ArtFilePath(p) == p && (open("", p) || a.artOpenAbsHTML(p)) {
 		return // a page outside the workspace renders, as its file card does
 	}
 	wsID, wsPath, tree := a.tsEffectiveWS(s, true)
 	if wsID != "" && wsID == s.wsID {
 		if p := tsResolveFileRef(raw, tree, wsPath); p != "" {
-			a.tsOpenFile(s, p)
+			if !open(wsPath, p) {
+				a.tsOpenFile(s, p)
+			}
 			return
 		}
 	}
 	abs, dirs := a.tsLeadFileRef(s, raw)
 	if abs != "" {
+		if open("", abs) {
+			return
+		}
 		if wsID == "" || wsID != s.wsID { // no workspace or dock bind still catching up: preview absolute path in dock (Discord: Lifesign, dalek)
 			if !s.hd && !hdcRunsWhenOpened(abs) {
 				a.artOpenChatFile(abs)
@@ -311,6 +341,9 @@ func (a *App) tsOpenFileRef(raw string) {
 					a.artSetTree(s, files)
 				}
 				if p := tsResolveFileRef(raw, files, curPath); p != "" {
+					if open(curPath, p) {
+						return
+					}
 					if s.wsID != id && !c1ArtIsAbs(p) && curPath != "" {
 						a.artOpenChatFile(rcJoin(curPath, p))
 						a.artSetExplorerCollapsed(s, true)
@@ -320,6 +353,9 @@ func (a *App) tsOpenFileRef(raw string) {
 					return
 				}
 				if abs, _ := a.tsLeadFileRef(s, raw); abs != "" { // written since
+					if open("", abs) {
+						return
+					}
 					if s.wsID != id {
 						a.artOpenChatFile(abs)
 						a.artSetExplorerCollapsed(s, true)

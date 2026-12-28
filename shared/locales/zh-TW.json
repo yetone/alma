@@ -1967,6 +1967,8 @@
             "incognitoByDefault": "新對話預設無痕",
             "openLinksInApp": "在內建瀏覽器開啟連結",
             "openLinksInAppDesc": "回覆中的連結在側邊欄內建瀏覽器開啟，核驗證據不用離開 Alma。Cmd/Ctrl+點選 始終使用系統瀏覽器。",
+            "openFileLinksInDefaultApp": "用預設應用程式開啟本機檔案連結",
+            "openFileLinksInDefaultAppDesc": "適用於聊天和 Herdr 中支援的檔案。按右鍵可選擇其他開啟方式。",
             "browserAutoPip": "AI 操作瀏覽器時彈出畫中畫",
             "browserAutoPipDesc": "AI 用內建瀏覽器時，如果瀏覽器面板不在眼前，會彈出一個懸浮小窗讓你看它在做什麼。關掉後不再自動彈出，需要時仍可手動開啟。",
             "browserPipAboveApps": "畫中畫浮在其他應用程式之上",

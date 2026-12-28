@@ -104,6 +104,7 @@ export interface AppSettings {
         };
         // Open http(s) links from chat in the built-in dock browser (default true).
         openLinksInApp?: boolean;
+        openFileLinksInDefaultApp?: boolean;
         // Pop up the floating picture-in-picture mirror when the agent drives the
         // built-in browser while its panel is out of view (default true).
         browserAutoPip?: boolean;
