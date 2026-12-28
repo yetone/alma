@@ -79,6 +79,40 @@ func TestContainedPathSymlinks(t *testing.T) {
 	if _, ok, unsure := containedPath(alias, "a/b.txt", false, followAll); !ok || unsure {
 		t.Errorf("aliased root: ok=%v unsure=%v", ok, unsure)
 	}
+	// Dangling symlinks pointing outside the workspace must be rejected under
+	// followAll so create/write/upload cannot create files outside the root.
+	if err := os.Symlink(filepath.Join(outside, "future.txt"), filepath.Join(root, "dangling-abs")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../outside/rel-future.txt", filepath.Join(root, "dangling-rel")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "dangling-abs"), filepath.Join(root, "dangling-chain")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("inside-future.txt", filepath.Join(root, "dangling-inside")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "sub", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..", filepath.Join(root, "sub", "deep", "up")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../outside/tricky.txt", filepath.Join(root, "sub", "dangling-tricky")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []string{"dangling-abs", "dangling-rel", "dangling-chain", "sub/deep/up/dangling-tricky"} {
+		if _, ok, unsure := containedPath(root, tc, false, followAll); ok || unsure {
+			t.Errorf("dangling escape %q: ok=%v unsure=%v, want ok=false unsure=false", tc, ok, unsure)
+		}
+	}
+	if _, ok, unsure := containedPath(root, "dangling-abs", false, leafAsIs); !ok || unsure {
+		t.Errorf("leafAsIs refused dangling link entry itself: ok=%v unsure=%v", ok, unsure)
+	}
+	if _, ok, unsure := containedPath(root, "dangling-inside", false, followAll); !ok || unsure {
+		t.Errorf("internal dangling link refused: ok=%v unsure=%v", ok, unsure)
+	}
 }
 
 func TestWithin(t *testing.T) {

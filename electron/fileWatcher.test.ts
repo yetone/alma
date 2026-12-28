@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildFileTree, getFileContent, invalidateFileTreeCache, isUNCPath, shouldIgnore, workspaceFileWatcher } from './fileWatcher';
+import { buildFileTree, getFileContent, invalidateFileTreeCache, isUNCPath, shouldIgnore, touchFile, workspaceFileWatcher, writeTextFile } from './fileWatcher';
 
 describe('file watcher ignore rules', () => {
     it('ignores build and VCS directories by whole segment', () => {
@@ -141,6 +141,40 @@ describe('getFileContent', () => {
             await expect(getFileContent('', appDir)).rejects.toMatchObject({ code: 'EISDIR' });
         } finally {
             fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('blocks symlink and dangling-symlink escapes in getFileContent, writeTextFile, and touchFile', async () => {
+        const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'filewatcher-symlink-')));
+        const ws = path.join(tmp, 'ws');
+        const outside = path.join(tmp, 'outside');
+        fs.mkdirSync(ws, { recursive: true });
+        fs.mkdirSync(outside, { recursive: true });
+        const secret = path.join(outside, 'secret.txt');
+        fs.writeFileSync(secret, 'top-secret');
+        const created = path.join(outside, 'created.txt');
+
+        fs.symlinkSync(outside, path.join(ws, 'dir-link'), 'dir');
+        fs.symlinkSync(secret, path.join(ws, 'file-link'));
+        fs.symlinkSync(created, path.join(ws, 'dangling-link'));
+
+        try {
+            await expect(getFileContent(ws, 'dir-link/secret.txt')).rejects.toThrow('Path traversal detected');
+            await expect(getFileContent(ws, 'file-link')).rejects.toThrow('Path traversal detected');
+
+            await expect(writeTextFile(ws, 'dir-link/pwned.txt', 'bad')).rejects.toThrow('Path traversal detected');
+            await expect(writeTextFile(ws, 'file-link', 'bad')).rejects.toThrow('Path traversal detected');
+            await expect(writeTextFile(ws, 'dangling-link', 'bad')).rejects.toThrow('Path traversal detected');
+
+            await expect(touchFile(ws, 'dir-link/touched.txt')).rejects.toThrow('Path traversal detected');
+            await expect(touchFile(ws, 'dangling-link')).rejects.toThrow('Path traversal detected');
+
+            expect(fs.readFileSync(secret, 'utf8')).toBe('top-secret');
+            expect(fs.existsSync(created)).toBe(false);
+            expect(fs.existsSync(path.join(outside, 'pwned.txt'))).toBe(false);
+            expect(fs.existsSync(path.join(outside, 'touched.txt'))).toBe(false);
+        } finally {
+            fs.rmSync(tmp, { recursive: true, force: true });
         }
     });
 });
