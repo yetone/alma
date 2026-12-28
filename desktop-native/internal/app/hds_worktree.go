@@ -345,6 +345,7 @@ type hdsCreating struct {
 	cwd      string
 	worktree bool
 	lazy     bool
+	beside   bool // in the split, not on a route of its own (hdc_split_new.go)
 	busy     bool
 	attempt  int
 	started  time.Time
@@ -432,7 +433,12 @@ func (a *App) hdsSeedFresh(cr *hdsCreating, id string, worktree bool) {
 		cwd = "" // the worktree's, as the snapshot will show
 	}
 	s := &a.hds
-	s.fresh, s.freshHost, s.freshUntil = herdr.Pane{ID: id, WorkspaceID: cr.ws.ID, Cwd: cwd, Agent: string(cr.agent), Scrollback: -1}, cr.host, time.Now().Add(hdsFreshFor)
+	pane := herdr.Pane{ID: id, WorkspaceID: cr.ws.ID, Cwd: cwd, Agent: string(cr.agent), Scrollback: -1}
+	if cr.beside {
+		a.hdsSeedBeside(cr.host, pane)
+		return
+	}
+	s.fresh, s.freshHost, s.freshUntil = pane, cr.host, time.Now().Add(hdsFreshFor)
 	time.AfterFunc(hdsFreshFor, func() { a.update(func() {}) })
 }
 
@@ -488,6 +494,26 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 				cr.draft.sending = false
 			}
 			mine := s.creating == cr
+			// In the split its pane takes its place there, whatever chat is
+			// on screen by now; shown is whether that place is.
+			place := cr.beside && cvSplitTreeOf(a.hdcSplit().trees, cr.splitID()) != nil
+			shown := place && a.hdcSplitShown(cr.host, cr.id)
+			if cr.beside && (err == nil || id != "" || !place) {
+				delete(s.beside, cr.splitID())
+			}
+			// takePlace puts the pane there, and is its state there if shown.
+			takePlace := func() *hdcState {
+				a.hdcSplitRename(cr.splitID(), hdcSplitID(cr.host, id))
+				if !shown {
+					return nil
+				}
+				sp := a.hdcSplitPaneOf(hdcSplitID(cr.host, id))
+				sp.typing = !lazy
+				if sp.st == nil {
+					sp.st = &hdcState{panes: map[string]*hdcPaneSt{}, drafts: a.hdcSt().drafts}
+				}
+				return sp.st
+			}
 			here := mine && a.cvRoute() == herdr.PaneRoute(cr.host, cr.id)
 			if err != nil {
 				// The agent asks first (agy's "Do you trust the contents of
@@ -512,20 +538,27 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 					if d.text == "" && len(d.atts) == 0 {
 						d.text, d.atts, d.caret = typed, atts, utf8.RuneCountInString(typed)
 					}
-					d.focus = d.focus || here && cr.typing
+					d.focus = d.focus || (here || shown) && cr.typing
 					d.err = err.Error()
 					if here {
 						a.hdsReplace(herdr.PaneRoute(cr.host, id))
 						a.hdsFollowPane(cr.host, id)
 						n3bRequestNewPaneFocus(id, time.Now())
-					} else {
+						return
+					}
+					if place {
+						takePlace()
+					}
+					if !shown {
 						a.pushToast(toastError, err.Error(), "")
 					}
 					return
 				}
-				if here {
+				if here || place {
 					cr.err = err.Error()
 					cr.pinBottom = true
+				}
+				if here || shown {
 					return
 				}
 				if mine {
@@ -538,11 +571,18 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 				s.creating = nil
 			}
 			if id == "" {
+				if place {
+					a.hdcSplitClose(cr.splitID())
+				}
 				return
 			}
 			a.hdsSeedFresh(cr, id, worktree)
 			if cr.group != nil {
 				a.hdsSetPaneGroup(cr.host, cr.store, id, cr.group)
+			}
+			var split *hdcState
+			if place {
+				split = takePlace()
 			}
 			if lazy {
 				key := cr.host + ":" + id
@@ -557,7 +597,7 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 						}
 					}
 				}
-				if here {
+				if here || shown {
 					// The typing goes on in the chat's box. The ask below is
 					// for a field that has it, and this page's still does.
 					next.focus = next.focus || cr.typing
@@ -574,6 +614,10 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 					hdc.handedSending[key] = pid
 					if here {
 						hdc.handCard(key, cr)
+					}
+					if split != nil {
+						split.handedSending = map[string]string{key: pid}
+						split.handCard(key, cr)
 					}
 				}
 			}
@@ -707,6 +751,16 @@ func (a *App) hdsCreatingPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 }
 
 func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCreating) {
+	ps := a.hdsLazyReady(sel, cr)
+	pane := ps.sel.Pane
+	ui.Column(c.Key("hdc-main")).Grow(1).FillWidth().FillHeight().MinHeight(0).MinWidth(0).Children(func() {
+		a.hdsLazyHeader(c, p, cr, pane)
+		a.hdsLazyBody(c, p, sel, cr, ps, nil)
+	})
+}
+
+// hdsLazyReady is cr's chat state, its workspace and draft up to date.
+func (a *App) hdsLazyReady(sel hdsSel, cr *hdsCreating) *hdcPaneSt {
 	if !cr.busy && cr.pending == "" {
 		if w := sel.State.Snapshot.FindWorkspace(cr.ws.ID); w != nil {
 			cr.ws = *w
@@ -715,12 +769,17 @@ func (a *App) hdsLazyPage(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCr
 	if cr.draft == nil {
 		cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
 	}
-	ps := cr.paneSt(a, sel)
+	return cr.paneSt(a, sel)
+}
+
+// hdsLazyBody is the page under its header: what it is, or the message on
+// its way, then the composer. split is its selection in the split, nil on
+// the page of its own.
+func (a *App) hdsLazyBody(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCreating, ps *hdcPaneSt, split *hdcSel) {
 	pane := ps.sel.Pane
-	ui.Column(c.Key("hdc-main")).Grow(1).FillWidth().FillHeight().MinHeight(0).MinWidth(0).Children(func() {
-		a.hdsLazyHeader(c, p, cr, pane)
+	ui.Column(c.Key("hdc-new")).Grow(1).FillWidth().MinHeight(0).MinWidth(0).Children(func() {
 		chatCol := ui.Column(c.Key("hdc-chat")).Grow(1).MinHeight(0).FillWidth().Padding(0, 0, 9.75, 9.75)
-		colW, _ := a.paneHdcColWidths(chatCol, nil, chatCol.LayoutBounds().W)
+		colW, _ := a.paneHdcColWidths(chatCol, split, chatCol.LayoutBounds().W)
 		rowsL, rowsR, botL, botR := a.hdcColumn(colW)
 		chatCol.Children(func() {
 			if cr.pending == "" {
@@ -916,7 +975,7 @@ func hdsWtStepDur(d time.Duration) string {
 
 func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *hdsCreating, ps *hdcPaneSt, pane herdr.ChatPane) {
 	d := cr.draft
-	if !a.hds.worktree.open {
+	if !a.hds.worktree.open && !cr.beside { // stray typing is the routed chat's
 		a.hdcRedirect(c, ps, d)
 	}
 	agent := herdr.SlashAgent(pane.Agent, "")

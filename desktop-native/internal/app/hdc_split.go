@@ -27,6 +27,7 @@ type hdcSplitSt struct {
 	loaded bool
 	trees  []*cvSplitBranch
 	panes  map[string]*hdcSplitPane
+	soloW  float32 // the routed chat's width while it is alone
 }
 
 // hdcSplitPane is one chat beside the routed one: its own chat state and
@@ -39,6 +40,7 @@ type hdcSplitPane struct {
 	selRaw    herdr.Pane
 	restart   hdcRestart
 	restartOK bool
+	typing    bool // just made beside: its terminal gets the typing
 }
 
 var (
@@ -73,10 +75,11 @@ func hdcSplitParts(id string) (hostID, paneID string) {
 func (a *App) hdcSplitSet(next []*cvSplitBranch) {
 	s := a.hdcSplit()
 	s.trees = next
-	if len(next) == 0 {
+	a.hdsBesideSweep()
+	if kept := hdcSplitStored(next); len(kept) == 0 {
 		cvSplitLocalDel(hdcSplitTreesKey)
 	} else {
-		cvLocalSet(hdcSplitTreesKey, cvSplitJSON(next))
+		cvLocalSet(hdcSplitTreesKey, cvSplitJSON(kept))
 	}
 	if a.win != nil {
 		a.win.Invalidate()
@@ -149,6 +152,9 @@ func (a *App) hdcSplitHost(c *ui.Context, p *theme.Palette, sel *hdcSel, body fu
 	if tree == nil {
 		// A sidebar row dragged over it opens beside it (hdc_split_drag.go).
 		solo := ui.Column(c.Key("hdc-split-solo")).Grow(1).MinWidth(0).MinHeight(0).FillWidth()
+		if w := solo.LayoutBounds().W; w > 0 {
+			s.soloW = w
+		}
 		solo.Children(func() {
 			body()
 			a.hdcSplitDropZone(c, p, solo, cur, cur)
@@ -267,12 +273,15 @@ func (a *App) hdcSplitPrune(cur string) {
 	}
 	next := s.trees
 	for _, id := range cvSplitLeaves(cvSplitNode{br: tree}, nil) {
-		if id == cur {
+		if id == cur || a.hdsBeside(id) != nil {
 			continue
 		}
 		host, pane := hdcSplitParts(id)
 		st, _ := a.hdsWatch(host)
 		state := st.State()
+		if state.Snapshot.FindPane(pane) != nil {
+			delete(a.hds.besideFresh, id) // listed now
+		}
 		if state.Live && state.Snapshot.FindPane(pane) == nil && a.hdsFresh(host, pane) == nil {
 			next = cvSplitRemove(next, id)
 		}
@@ -332,16 +341,30 @@ func (a *App) hdcSplitSel(sp *hdcSplitPane, id string) *hdcSel {
 // hdcSplitLeaf is a chat beside the routed one: Alma's secondary pane
 // frame (a slim row with the title and a close), then the chat.
 func (a *App) hdcSplitLeaf(c *ui.Context, p *theme.Palette, id, cur string) {
+	if cr := a.hdsBeside(id); cr != nil {
+		a.hdsBesideLeaf(c, p, id, cur, cr)
+		return
+	}
 	sp := a.hdcSplitPaneOf(id)
 	sel := a.hdcSplitSel(sp, id)
+	title := ""
+	if sel != nil {
+		title = sel.Pane.ConversationTitle()
+	}
+	a.hdcSplitFrame(c, p, id, cur, title, func() {
+		if sel != nil && sel.Backend != nil {
+			a.hdcSplitBody(c, p, sp, sel)
+		}
+	})
+}
+
+// hdcSplitFrame is the frame of the chat id beside the routed one (cur):
+// the row with title and the close, then body.
+func (a *App) hdcSplitFrame(c *ui.Context, p *theme.Palette, id, cur, title string, body func()) {
 	leaf := ui.Column(c).Fill().MinHeight(0)
 	defer leaf.Children(func() { a.hdcSplitDropZone(c, p, leaf, id, cur) })
 	leaf.Children(func() {
 		ui.Row(c.Key("hdc-split-head")).Height(29.25).Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 6.5, 0, 9.75).Children(func() {
-			title := ""
-			if sel != nil {
-				title = sel.Pane.ConversationTitle()
-			}
 			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).
 				Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").TextAlign(ui.Start)
 			label := i18n.T("chat.splitPane.close", "Close split")
@@ -350,11 +373,7 @@ func (a *App) hdcSplitLeaf(c *ui.Context, p *theme.Palette, id, cur string) {
 				a.hdcSplitClose(id)
 			}
 		})
-		ui.Column(c.Key("hdc-split-body")).Grow(1).MinWidth(0).MinHeight(0).FillWidth().Children(func() {
-			if sel != nil && sel.Backend != nil {
-				a.hdcSplitBody(c, p, sp, sel)
-			}
-		})
+		ui.Column(c.Key("hdc-split-body")).Grow(1).MinWidth(0).MinHeight(0).FillWidth().Children(body)
 	})
 }
 
@@ -407,10 +426,14 @@ func (a *App) hdcSplitBody(c *ui.Context, p *theme.Palette, sp *hdcSplitPane, se
 		hdcStatesMu.Unlock()
 	}()
 
+	defer func() { sp.typing = false }()
 	chatCapable := sel.Pane.OpensAsChat() || restart.Running()
 	if hdcPaneEffectiveMode(sel, ps, chatCapable) == "chat" {
 		a.hdcChatView(c.Key("hdc-chat-"+sel.Pane.ID), p, st, ps, restart)
 	} else {
+		if sp.typing {
+			a.hdtScreenFor(a.hdtPaneOf(sel)).focusReq = true
+		}
 		a.hdtScreen(c.Key("hdc-screen-"+sel.Pane.ID), p, a.hdtPaneOf(sel))
 	}
 }

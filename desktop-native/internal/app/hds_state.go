@@ -293,6 +293,10 @@ type hdsState struct {
 	// A tab whose worktree its computer is still making: its page shows
 	// at once, under a route of its own (hds_worktree.go).
 	creating *hdsCreating
+	// New chats in the split beside the routed one, by their id there, and
+	// the panes they became until the snapshot lists them (hdc_split_new.go).
+	beside      map[string]*hdsCreating
+	besideFresh map[string]hdsFreshPane
 	// Last raw /api/herdr/models answers by host+agent+cwd (and host+agent),
 	// so reopening a new chat or a running chat shows model & effort immediately
 	// while refreshing in the background (hds_launch.go, hdc_picker.go).
@@ -559,6 +563,9 @@ const hdsFreshFor = 10 * time.Second
 // the page that was open stayed up meanwhile (Discord: smithereens).
 func (a *App) hdsFresh(hostID, paneID string) *herdr.Pane {
 	s := &a.hds
+	if f, ok := s.besideFresh[hdcSplitID(hostID, paneID)]; ok && time.Now().Before(f.until) {
+		return &f.pane
+	}
 	if paneID == "" || s.fresh.ID != paneID || s.freshHost != hostID || !time.Now().Before(s.freshUntil) {
 		return nil
 	}

@@ -7035,6 +7035,9 @@
             "stayed": "Nó vẫn ở lại Herdr Core: {{why}}"
         },
         "menu": {
+            "newChatRight": "Cuộc trò chuyện mới bên phải",
+            "newChatRightNoRoom": "Cửa sổ quá hẹp để thêm một cuộc trò chuyện",
+            "newChatRightUnsent": "Hãy gửi tin nhắn đầu tiên của cuộc trò chuyện mới trước",
             "moveToTui": "Chuyển sang herdr TUI",
             "archive": "Lưu trữ",
             "delete": "Xoá…",

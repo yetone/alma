@@ -7062,6 +7062,9 @@
       "newOnes": "Yeni çalışma alanları hâlâ Herdr Core’da açılır. Ayarlar → Genel bunu değiştirir."
     },
     "menu": {
+      "newChatRight": "Sağda yeni sohbet",
+      "newChatRightNoRoom": "Pencere bir sohbet daha için çok dar",
+      "newChatRightUnsent": "Önce yeni sohbetin ilk mesajını gönderin",
       "moveToTui": "Herdr TUI'na taşı",
       "archive": "Arşivle",
       "delete": "Sil…",

@@ -7096,6 +7096,9 @@
             "askTitle_other": "채팅 {{count}}개를 herdr TUI로 옮길까요?"
         },
         "menu": {
+            "newChatRight": "오른쪽에 새 채팅",
+            "newChatRightNoRoom": "창이 좁아 채팅을 더 나란히 열 수 없어요",
+            "newChatRightUnsent": "먼저 새 채팅의 첫 메시지를 보내세요",
             "moveToTui": "herdr TUI로 이동",
             "archive": "아카이브",
             "delete": "삭제…",

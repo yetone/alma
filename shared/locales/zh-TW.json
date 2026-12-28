@@ -6972,6 +6972,9 @@
             "stayed": "沒有移動，仍在 Herdr Core：{{why}}"
         },
         "menu": {
+            "newChatRight": "在右側新增對話",
+            "newChatRightNoRoom": "視窗太窄，放不下更多分割畫面",
+            "newChatRightUnsent": "先送出目前新對話的第一則訊息",
             "moveToTui": "移到 herdr TUI",
             "archive": "封存",
             "delete": "刪除…",

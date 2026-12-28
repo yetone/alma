@@ -20,7 +20,8 @@ import (
 
 // hdsSplitDrag is a sidebar row pressed, and where its drag would open it.
 type hdsSplitDrag struct {
-	id           string // hdcSplitID of the row's pane
+	id           string            // hdcSplitID of the row's pane, "" for a new chat
+	start        func(hdsBesideAt) // opens the new chat (hdsPenDrag)
 	title, agent string
 	dx, dy       float32 // how far the pointer moved since the press
 	moved        bool    // past the few DIPs that start a drag
@@ -66,7 +67,13 @@ func (a *App) hdsSplitDragRow(c *ui.Context, b ui.Element, p *theme.Palette, hos
 		d = &hdsSplitDrag{id: id, title: cv.Title, agent: agent}
 		s.split = d
 	}
-	d.pal, d.lift, d.frame = p, s.liftRows, c.Frame()
+	d.lift = s.liftRows
+	d.follow(c, b, p, dx, dy)
+}
+
+// follow takes the drag dx, dy further, b being what is pressed.
+func (d *hdsSplitDrag) follow(c *ui.Context, b ui.Element, p *theme.Palette, dx, dy float32) {
+	d.pal, d.frame = p, c.Frame()
 	d.dx += dx
 	d.dy += dy
 	if !d.moved && d.dx*d.dx+d.dy*d.dy >= 16 {
@@ -86,7 +93,11 @@ func (a *App) hdsSplitEnd() {
 		s.dragged = time.Now()
 	}
 	if d.free() && d.leaf != "" && d.zone != "" {
-		a.hdcSplitDrop(d.leaf, d.id, d.zone)
+		if d.start != nil {
+			d.start(hdsBesideAt{anchor: d.leaf, side: d.zone})
+		} else {
+			a.hdcSplitDrop(d.leaf, d.id, d.zone)
+		}
 	}
 	if a.win != nil {
 		a.win.Invalidate()
@@ -218,6 +229,9 @@ func (a *App) hdsSplitPartners(id string) (title string, column, ok bool) {
 // hdsSplitTitle is a group member's conversation title, from its host's
 // snapshot.
 func (a *App) hdsSplitTitle(id string) string {
+	if a.hdsBeside(id) != nil {
+		return i18n.T("herdr.newTab.title", "New chat")
+	}
 	hostID, paneID := hdcSplitParts(id)
 	if hdcSplitTestSel != nil {
 		if sel := hdcSplitTestSel(a, hostID, paneID); sel != nil {

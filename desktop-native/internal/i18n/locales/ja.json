@@ -7032,6 +7032,9 @@
             "askTitle_other": "{{count}} 件のチャットを herdr TUI に移しますか？"
         },
         "menu": {
+            "newChatRight": "右側に新しいチャット",
+            "newChatRightNoRoom": "ウィンドウの幅が足りず、これ以上並べられません",
+            "newChatRightUnsent": "先に新しいチャットの最初のメッセージを送信してください",
             "moveToTui": "herdr TUI に移動",
             "archive": "アーカイブ",
             "delete": "削除…",

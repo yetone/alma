@@ -7096,6 +7096,9 @@
             "askTitle_other": "Move {{count}} chats to the herdr TUI?"
         },
         "menu": {
+            "newChatRight": "New chat on right",
+            "newChatRightNoRoom": "The window is too narrow for another chat",
+            "newChatRightUnsent": "Send the new chat's first message first",
             "moveToTui": "Move to herdr TUI",
             "archive": "Archive",
             "delete": "Delete…",

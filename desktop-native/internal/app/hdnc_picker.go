@@ -28,6 +28,8 @@ type hdncState struct {
 	asked string
 	// group is the sidebar group the chat goes in (New chat in group).
 	group *herdr.ThreadGroup
+	// at is where in the split it opens, nil for the whole page.
+	at *hdsBesideAt
 	// The pointer selects a row only once it moves: a still pointer under
 	// the panel as it opens is not a choice.
 	ptrX, ptrY float32
@@ -77,13 +79,19 @@ func (a *App) hdncNewChat() bool {
 // asks. Whatever starts a chat without listing the agents itself goes
 // through here, so "Ask every time" means every time (Discord: Felix).
 func (a *App) hdncNewChatIn(sel hdsSel, ws herdr.Workspace, group *herdr.ThreadGroup) {
+	a.hdncNewChatAt(sel, ws, group, nil)
+}
+
+// hdncNewChatAt is hdncNewChatIn with the chat opened at at in the split,
+// unless it is nil.
+func (a *App) hdncNewChatAt(sel hdsSel, ws herdr.Workspace, group *herdr.ThreadGroup, at *hdsBesideAt) {
 	s := &a.hds
 	if kind, ok := a.hdsDefaultAgent(); ok && ws.ID != "" && hdsAgentUsable(sel.State.Installed, kind) {
-		a.hdsNewTabWithGroup(sel, ws, kind, group)
+		a.hdsNewTabAt(sel, ws, kind, group, at)
 		return
 	}
 	s.newTabMenu = false
-	s.nc = hdncState{open: true, ws: ws.ID, group: group}
+	s.nc = hdncState{open: true, ws: ws.ID, group: group, at: at}
 	rows := hdncRows(sel.State.Installed)
 	var last string
 	artPrefGet(hdncPrefKind, &last)
@@ -152,7 +160,7 @@ func (a *App) hdncStart(sel hdsSel, kind herdr.AgentKind) {
 		name = hdncTerminal
 	}
 	artPrefSet(hdncPrefKind, name)
-	a.hdsNewTabWithGroup(sel, *ws, kind, s.nc.group)
+	a.hdsNewTabAt(sel, *ws, kind, s.nc.group, s.nc.at)
 }
 
 // hdncPicker draws the picker while it is open, and while it leaves.

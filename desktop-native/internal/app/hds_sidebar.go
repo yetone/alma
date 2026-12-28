@@ -921,6 +921,12 @@ func (a *App) hdsNewTab(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind) {
 }
 
 func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind, group *herdr.ThreadGroup) {
+	a.hdsNewTabAt(sel, ws, agent, group, nil)
+}
+
+// hdsNewTabAt is hdsNewTabWithGroup with the tab opened at at in the split,
+// beside the chats on screen, unless it is nil.
+func (a *App) hdsNewTabAt(sel hdsSel, ws herdr.Workspace, agent herdr.AgentKind, group *herdr.ThreadGroup, at *hdsBesideAt) {
 	s := &a.hds
 	if sel.Store == nil || sel.Host == nil || s.starting {
 		return
@@ -952,8 +958,17 @@ func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.Age
 		if lazy {
 			cr.draft = &hdcDraft{caret: -1, hov: -1, focus: true}
 		}
-		s.creating = cr
-		a.navigate(herdr.PaneRoute(host, cr.id))
+		if at != nil {
+			cr.beside = true
+			if s.beside == nil {
+				s.beside = map[string]*hdsCreating{}
+			}
+			s.beside[cr.splitID()] = cr
+			a.hdsPlaceBeside(*at, cr.splitID())
+		} else {
+			s.creating = cr
+			a.navigate(herdr.PaneRoute(host, cr.id))
+		}
 		if !lazy {
 			a.hdsCreate(cr, wt)
 		}
@@ -973,6 +988,12 @@ func (a *App) hdsNewTabWithGroup(sel hdsSel, ws herdr.Workspace, agent herdr.Age
 			}
 			if id != "" {
 				artHdDockDrop(host, id)
+			}
+			if at != nil && id != "" {
+				a.hdsSeedBeside(host, herdr.Pane{ID: id, WorkspaceID: ws.ID, Cwd: freshCwd, Agent: string(agent), Scrollback: -1})
+				a.hdcSplitPaneOf(hdcSplitID(host, id)).typing = true
+				a.hdsPlaceBeside(*at, hdcSplitID(host, id))
+				return
 			}
 			// Open it now, not once the snapshot lists it: herdr has the
 			// pane, and its screen reads by id.
@@ -2488,6 +2509,7 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				return &hdsPending{kind: kind + "Tab", tab: *m.tab}
 			}
 			a.hdsSplitMenuItems(c, p, sel, m, open) // hdc_split.go
+			a.hdsBesideItem(c, p, sel, m, open)     // hdc_split_new.go
 			if m.ws != nil && sel.Host != nil {
 				icon, iconFg, label := sbIPin, p.Foreground, i18n.T("herdr.menu.pin", "Pin")
 				if m.pinned {

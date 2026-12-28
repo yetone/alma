@@ -188,11 +188,17 @@ func hdsSavedPermMode(agent herdr.AgentKind) string {
 // untouched new-chat composer for the same agent.
 func (a *App) hdsRememberPerm(agent herdr.AgentKind, mode string) {
 	hdsRememberPermMode(agent, mode)
-	if a != nil && a.hds.creating != nil && a.hds.creating.agent == agent && !a.hds.creating.permTouched &&
-		(mode == herdr.PermissionModeAsk || mode == herdr.PermissionModeBypass) {
-		a.hds.creating.permSaved = mode
-		a.hds.creating.permRestored = true
-		a.hds.creating.permMode = mode
+	if a == nil || mode != herdr.PermissionModeAsk && mode != herdr.PermissionModeBypass {
+		return
+	}
+	set := func(cr *hdsCreating) {
+		if cr != nil && cr.agent == agent && !cr.permTouched {
+			cr.permSaved, cr.permRestored, cr.permMode = mode, true, mode
+		}
+	}
+	set(a.hds.creating)
+	for _, cr := range a.hds.beside {
+		set(cr)
 	}
 }
 

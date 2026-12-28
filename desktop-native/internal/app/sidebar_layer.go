@@ -259,7 +259,12 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 		s.newTabMenu = !s.newTabMenu
 		s.newTabAsked = ""
 	}
-	if b.Clicked() && online && !s.starting {
+	if !screen && online && !s.starting {
+		if ws := hdsNewTabWs(sel.State.Snapshot, r.hdsProjectOf(sel), hdsActivePane(sel, r.cvRoute())); ws != nil {
+			r.hdsPenDrag(c, b, p, sel, *ws) // hdc_split_new.go
+		}
+	}
+	if b.Clicked() && online && !s.starting && time.Since(s.dragged) > 300*time.Millisecond {
 		switch {
 		case screen:
 			r.hdsOpenNewWorkspace(sel)
