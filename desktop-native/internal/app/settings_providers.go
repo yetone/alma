@@ -133,6 +133,7 @@ type provState struct {
 
 	custom  provCustomDlg
 	acpDlg  provACPDlg
+	agyDlg  agyAccountDialog
 	opts    provOptsDlg
 	signin  provSignIn
 	pops    map[string]*provPop
@@ -595,7 +596,10 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	}
 	a.provAutoFillACP(st)
 
-	_, wh := c.Size()
+	ww, wh := c.Size()
+	// With two sidebars, a small settings window leaves no room for
+	// the provider's account selector and actions. Keep the search.
+	compact := a.agyAccountsLocal() && ww < 860
 	// The page fills the window's height: the list and the card scroll
 	// on their own, and end a page padding above the window's bottom.
 	top := float32(sgChromeH)
@@ -605,9 +609,20 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	h := wh - top - 2*sgPagePadY
 	a.provSignInDialog(c, p, st)
 	ui.Column(c.Key("providers-root")).Height(h).MinHeight(0).Gap(sgCardGap).Children(func() {
-		a.provHeader(c, p, st)
+		a.provHeader(c, p, st, compact)
+		if compact {
+			opts := make([]selOpt, 0, len(items))
+			for _, it := range items {
+				opts = append(opts, selOpt{it.id, it.label})
+			}
+			if id, ok := a.sw.sSelect(c, p, "prov-compact", st.active, opts); ok {
+				st.active = id
+			}
+		}
 		sgMark(sgProbeBlock, ui.Row(c.Key("providers-body")).Grow(1).MinHeight(0).Gap(sgCardGap).AlignItems(ui.Stretch)).Children(func() {
-			a.provSidebar(c, p, st, items)
+			if !compact {
+				a.provSidebar(c, p, st, items)
+			}
 			ui.Column(c.Key("providers-detail")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 				a.provDetail(c, p, st)
 			})
@@ -615,14 +630,19 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	})
 	a.provCustomDialog(c, p, st)
 	a.provACPDialog(c, p, st)
+	a.agyAccountDialog(c, p, st)
 	a.provOptionsDialog(c, p, st)
 	a.provConfirmDelete(c, p, st)
 }
 
 // provHeader is the search Input (pl-10, Search icon left-3) and the
 // two ml-auto buttons, mb-6.
-func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
-	sgMark(sgProbeBlock, ui.Row(c.Key("prov-header")).Shrink(0).Gap(sgCardListGap).AlignItems(ui.Center)).Children(func() {
+func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState, compact bool) {
+	header := ui.Row(c.Key("prov-header")).Shrink(0).Gap(sgCardListGap).AlignItems(ui.Center)
+	if compact {
+		header.Wrap()
+	}
+	sgMark(sgProbeBlock, header).Children(func() {
 		ui.Box(c.Key("prov-search")).Basis(208).Shrink(1).MinWidth(104).MaxWidth(208).Children(func() {
 			ph := i18n.T("settings.providers.searchProvidersPlaceholder", "Search providers...")
 			in := provInput(c.Key("prov-search-in"), p, &st.search, ph)
@@ -631,7 +651,11 @@ func (a *App) provHeader(c *ui.Context, p *theme.Palette, st *provState) {
 				TextColor(ui.Hex("#99a1af"))
 		})
 		ui.Box(c).Grow(1)
-		ui.Row(c).Shrink(0).Gap(sgIconX).Children(func() {
+		actions := ui.Row(c).Shrink(0).Gap(sgIconX)
+		if compact {
+			actions.Shrink(1).Wrap()
+		}
+		actions.Children(func() {
 			label := provT("settings.providersUi.addCustomAcpProvider")
 			if sButtonIcon(c.Key("prov-add-acp"), p, btnOutline, siProvTerminal, false, label, false).Clicked() {
 				st.acpDlg.open = true
@@ -691,6 +715,10 @@ func (a *App) provTrigger(c *ui.Context, p *theme.Palette, st *provState, it pro
 				ui.Box(c).Grow(1)
 				provListBadge(c, p, strings.ToUpper(provT("settings.providersUi.custom")))
 			case "customACP":
+				if agyManaged(it.inst) {
+					b.Tooltip(it.label)
+					break
+				}
 				ui.Box(c).Grow(1)
 				provListBadge(c, p, "ACP")
 			}

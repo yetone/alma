@@ -16,7 +16,8 @@ func init() {
 		if !ok {
 			return nil
 		}
-		if st.custom.open || st.custom.busy || st.acpDlg.open || st.acpDlg.busy || st.opts.open || st.connecting != "" {
+		if st.custom.open || st.custom.busy || st.acpDlg.open || st.acpDlg.busy || st.opts.open || st.connecting != "" ||
+			st.agyDlg.open || st.agyDlg.saving {
 			st.confirmOpen, st.confirmDelete = false, ""
 			st.pops = nil
 			return st

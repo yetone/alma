@@ -117,10 +117,17 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 		})
 	}
 	if prov == nil {
+		if d.id == agyProviderID && a.agyAccountsLocal() {
+			provCardFrame(c, p, header, func() { a.agyAccounts(c, p, st) })
+			return
+		}
 		provCardFrame(c, p, header, nil)
 		return
 	}
 	provCardFrame(c, p, header, func() {
+		if d.id == agyProviderID && a.agyAccountsLocal() {
+			a.agyAccounts(c, p, st)
+		}
 		a.provProxySection(c, p, st, prov.ID, prov.Name, d.typ, prov.Models, "")
 		switch d.typ {
 		case "copilot", "claude-subscription":
@@ -579,6 +586,39 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		}()
 	}
 	patch := func(m map[string]any, local func(*api.ProvConfig)) { a.provPatch(st, id, m, local, nil) }
+	if d == nil {
+		provField(c, p, "name", provT("settings.providersUi.providerName"), func() {
+			key := "name-" + id
+			a.provDebounced(c, p, st, key, prov.Name, provT("settings.providersUi.providerNamePlaceholder"), false, func(v string) {
+				if agyManaged(prov) {
+					if st.agyNameError(id, v) != "" {
+						return
+					}
+					v = strings.TrimSpace(v)
+				}
+				patch(map[string]any{"name": v}, func(x *api.ProvConfig) { x.Name = v })
+			})
+			if agyManaged(prov) {
+				if why := st.agyNameError(id, st.drafts[key].val); why != "" {
+					provNote(c, p, provT(why)).Wrap()
+				}
+			}
+		})
+	}
+	if !agyManaged(prov) {
+		a.provACPConnection(c, p, st, prov, d, patch)
+	}
+	a.provACPMCP(c, p, st, prov, patch)
+	if models != nil {
+		models()
+	}
+	if !agyManaged(prov) {
+		a.provACPHelp(c, p)
+	}
+}
+
+func (a *App) provACPConnection(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, d *provDef, patch func(map[string]any, func(*api.ProvConfig))) {
+	id := prov.ID
 	cmdPh, argsPh := provT("settings.providersUi.commandPlaceholder"), provT("settings.providersUi.argsPlaceholder")
 	if d != nil {
 		if d.acpCommand != "" {
@@ -587,13 +627,6 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		if len(d.acpArgs) > 0 {
 			argsPh = strings.Join(d.acpArgs, " ")
 		}
-	}
-	if d == nil {
-		provField(c, p, "name", provT("settings.providersUi.providerName"), func() {
-			a.provDebounced(c, p, st, "name-"+id, prov.Name, provT("settings.providersUi.providerNamePlaceholder"), false, func(v string) {
-				patch(map[string]any{"name": v}, func(x *api.ProvConfig) { x.Name = v })
-			})
-		})
 	}
 	ui.Column(c.Key("cmd")).Children(func() {
 		ui.Row(c).Gap(sgTight).AlignItems(ui.Center).Margin(0, 0, sgIconX, 0).Children(func() {
@@ -619,7 +652,7 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 		})
 		provHintText(c, p, provT("settings.providersUi.argsHint")).Margin(sgTight, 0, 0, 0)
 	})
-	if methods := a2ACPAuthMethods(prov.AcpCommand, models != nil); len(methods) > 0 { // a2_settings.go
+	if methods := a2ACPAuthMethods(prov.AcpCommand, d == nil); len(methods) > 0 { // a2_settings.go
 		provField(c, p, "auth", provT("settings.providersUi.authenticationMethod"), func() {
 			cur := prov.AcpAuthMethodID
 			if cur == "" {
@@ -713,6 +746,9 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			"settings.providersUi.usesBuiltinCodexAuth", "settings.providersUi.noCompatibleProvidersOpenai")
 	}
 	a.provAcpEnvSection(c, p, st, prov) // settings_providers_acpenv.go
+}
+
+func (a *App) provACPMCP(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig, patch func(map[string]any, func(*api.ProvConfig))) {
 	if len(st.mcp) > 0 {
 		provPickField(c, p, "mcp", provT("settings.providersUi.mcpServers"), func() {
 			ui.Scroll(c.Key("mcp-list")).MaxHeight(130).Radius(swCardRadius).Border(1, p.Border).Children(func() {
@@ -752,9 +788,9 @@ func (a *App) provACPFields(c *ui.Context, p *theme.Palette, st *provState, prov
 			provHintText(c, p, provT("settings.providersUi.selectMcpServersHint")).Margin(sgTight, 0, 0, 0)
 		})
 	}
-	if models != nil {
-		models()
-	}
+}
+
+func (a *App) provACPHelp(c *ui.Context, p *theme.Palette) {
 	provInfoBox(c, p, "acp-install", provT("settings.providersUi.installation"), func() {
 		ui.Row(c).Gap(sgTextY).AlignItems(ui.Center).Wrap().Children(func() {
 			provInfoText(c, p, provT("settings.providersUi.installNoSetupBefore"))
@@ -935,7 +971,9 @@ func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, 
 					provListBadge(c, p, "ACP")
 					provStatusBadge(c, p, prov.Enabled)
 				})
-				ui.Text(c, prov.AcpCommand+" "+strings.Join(prov.AcpArgs, " ")).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).Wrap()
+				if !agyManaged(prov) {
+					ui.Text(c, prov.AcpCommand+" "+strings.Join(prov.AcpArgs, " ")).Margin(sgTextY, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(spGray600).Wrap()
+				}
 				provTestLine(c, p, st, id)
 			})
 			ui.Row(c).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
@@ -948,14 +986,26 @@ func (a *App) provCustomACPCard(c *ui.Context, p *theme.Palette, st *provState, 
 		})
 	}
 	provCardFrame(c, p, header, func() {
+		if a.agyAccountsLocal() && isAgyACP(prov.AcpCommand) {
+			a.agyAccounts(c, p, st)
+		}
+		if agyManaged(prov) {
+			// The unscoped CLI quota below belongs to the default login.
+			a.provACPFields(c, p, st, prov, nil, func() { a.provCustomACPModels(c, p, st, prov) })
+			return
+		}
 		a.provACPFields(c, p, st, prov, nil, func() {
 			a.agyQuotaBox(c, p, st, prov)
 			a.ccQuotaBox(c, p, st, prov)
-			a.provModelsSection(c, p, st, prov, provModelsCfg{
-				title: provT("settings.providersUi.models"), fetch: true, headerMb: sgFieldY,
-				manual: true, manualPh: provT("settings.providersUi.modelIdAcpPlaceholder"), manualHint: provT("settings.providersUi.manualAddHint"),
-				loading: provT("settings.providersUi.loadingModels"), showing: "settings.providersUi.showingModelsEnabledFirst",
-			})
+			a.provCustomACPModels(c, p, st, prov)
 		})
+	})
+}
+
+func (a *App) provCustomACPModels(c *ui.Context, p *theme.Palette, st *provState, prov *api.ProvConfig) {
+	a.provModelsSection(c, p, st, prov, provModelsCfg{
+		title: provT("settings.providersUi.models"), fetch: true, headerMb: sgFieldY,
+		manual: true, manualPh: provT("settings.providersUi.modelIdAcpPlaceholder"), manualHint: provT("settings.providersUi.manualAddHint"),
+		loading: provT("settings.providersUi.loadingModels"), showing: "settings.providersUi.showingModelsEnabledFirst",
 	})
 }

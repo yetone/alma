@@ -351,7 +351,11 @@ func (a *App) provConfirmDelete(c *ui.Context, p *theme.Palette, st *provState) 
 	}
 	id := st.confirmDelete
 	msg := provT("settings.providers.deleteProviderConfirm")
-	if ui.AlertDialog(c, &st.confirmOpen, msg, "", provT("settings.providersUi.cancel"), i18n.T("common.delete", "Delete")) == 1 {
+	detail := ""
+	if agyManaged(st.byID(id)) {
+		detail = provT("settings.providersUi.agyRemoveHint")
+	}
+	if ui.AlertDialog(c, &st.confirmOpen, msg, detail, provT("settings.providersUi.cancel"), i18n.T("common.delete", "Delete")) == 1 {
 		a.provDelete(st, id)
 	}
 }
@@ -371,6 +375,9 @@ func (a *App) provDelete(st *provState, id string) {
 			}
 			if st.active == id {
 				st.active = "openai"
+				if agyManaged(st.byID(id)) {
+					st.active = agyProviderID
+				}
 			}
 			a.provLoad(st)
 			a.provModelsChanged()
