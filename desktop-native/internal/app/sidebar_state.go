@@ -154,6 +154,23 @@ type sbState struct {
 	// The double-click rename guard: the row a first click activated.
 	clickID string
 	clickAt time.Time
+
+	// Inline quick-filter & sidebar color/highlight state (sidebar_quickfilter.go, sidebar_colors.go, sidebar_project_style.go).
+	qf                string
+	qfActive          bool
+	qfGroup           string
+	qfColor           string
+	compact           bool
+	compactLoaded     bool
+	groupColors       map[string]string
+	threadHighlights  map[string]string
+	projectHighlights map[string]string
+	projectIcons      map[string]string
+
+	// Improved Add Project modal dialog (sidebar_add_project.go).
+	addProjDlg      *sbAddProjDialogState
+	addProjDlgShown sbAddProjDialogState
+	addProjDlgPres  presence
 }
 
 type sbVisKey struct {
@@ -165,6 +182,10 @@ type sbVisKey struct {
 	sc       string // ux39: the projects the list keeps to
 	cur      string // ux39: the open thread, which a scope keeps
 	po       bool   // no card for Alma (persCardOff): her thread is a row
+	qf       string
+	qfActive bool
+	qfGroup  string
+	qfColor  string
 	botsPtr  unsafe.Pointer
 	botsN    int
 	roomsPtr unsafe.Pointer
@@ -258,6 +279,7 @@ func (a *App) sbVisKeyNow() sbVisKey {
 	k := sbVisKey{
 		n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver,
 		arc: a.ux38Hides(), sc: a.ux39ScopeKey(), po: a.persCardOff(),
+		qf: a.sb.qf, qfActive: a.sb.qfActive, qfGroup: a.sb.qfGroup, qfColor: a.sb.qfColor,
 		botsN: len(a.bots.bots), roomsN: len(a.bots.rooms),
 	}
 	if k.sc != "" {
@@ -301,7 +323,7 @@ func (a *App) sbVisible() []int {
 	a.sb.pers.ti = -1
 	for i := range a.threads {
 		t := &a.threads[i]
-		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || bgRunTucked(t) || a.ux39Out(t, scope) {
+		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || bgRunTucked(t) || a.ux39Out(t, scope) || !a.sbQuickFilterMatch(t) {
 			continue
 		}
 		if t.ID == a.sb.pers.id && t.ID != "" && !k.po {

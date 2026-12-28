@@ -39,6 +39,7 @@ type sbGroupDialogState struct {
 	ids      []string
 	group    sbThreadGroup
 	text     string
+	color    string
 	err      string
 	selected bool
 }
@@ -552,9 +553,20 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 
 	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).Height(w3Num(mgRowH, 29.3)).
 		Radius(mgRowRadius).Padding(0, 8).Gap(6).AlignItems(ui.Center).Label(g.Name)
+	_, gCol, hasCol := a.sbGroupColor(g.ID)
 	hov := (b.Hovered() && s.menu == nil && s.groupMenu == nil) || menuOpen
 	if hov {
-		b.Background(p.Muted.Alpha(0.55))
+		if hasCol {
+			b.Background(gCol.Alpha(0.14))
+		} else {
+			b.Background(p.Muted.Alpha(0.55))
+		}
+	} else if hasCol {
+		tint := float32(0.06)
+		if p.Dark {
+			tint = 0.09
+		}
+		b.Background(gCol.Alpha(tint))
 	}
 	a.sbGroupDropTarget(p, b, g)
 
@@ -577,9 +589,16 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 		if collapsed {
 			rot = -90
 		}
-		ic := ui.Icon(c.Key("chev"), sbIChevronDown).Size(12, 12).Shrink(0).TextColor(mutedFg)
+		chevFg := mutedFg
+		if hasCol {
+			chevFg = gCol.Alpha(0.85)
+		}
+		ic := ui.Icon(c.Key("chev"), sbIChevronDown).Size(12, 12).Shrink(0).TextColor(chevFg)
 		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
 			ic.Rotate(rot)
+		}
+		if hasCol {
+			ui.Box(c.Key("gcol")).Size(8, 8).Radius(4).Background(gCol).Shrink(0)
 		}
 		ui.Text(c, g.Name).FontSize(mgText).LineHeight(lhSm).FontWeight(500).TextColor(fg).
 			Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
@@ -633,11 +652,25 @@ func (a *App) sbGroupSubMenuItems(c *ui.Context, p *theme.Palette, ids []string,
 	}
 	for _, g := range groups {
 		g := g
-		var tr func()
-		if curID != "" && curID == g.ID {
-			tr = check
+		_, gCol, hasCol := a.sbGroupColor(g.ID)
+		b := ui.ButtonBase(c.Key("tg-"+g.ID)).MinHeight(26).Radius(radiusSm).Padding(4.875, sbMenuItemPadX).
+			Gap(sbMenuItemGap).AlignItems(ui.Center).Label(g.Name).Margin(0, 0, 1.625, 0).FocusRing(false)
+		if b.Hovered() || b.FocusVisible() {
+			b.Background(p.Muted)
 		}
-		if fs(sbMenuItem(c, p, "tg-"+g.ID, luLayers, p.MutedForeground, g.Name, p.Foreground, tr)).Clicked() {
+		b.Children(func() {
+			if hasCol {
+				ui.Box(c.Key("dot")).Size(9, 9).Radius(4.5).Background(gCol).Shrink(0)
+			} else {
+				ui.Icon(c, luLayers).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
+			}
+			ui.Text(c, g.Name).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).
+				FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).SingleLine().Ellipsis("…")
+			if curID != "" && curID == g.ID {
+				check()
+			}
+		})
+		if fs(b).Clicked() {
 			gCopy := g
 			a.sbSetThreadGroup(ids, &gCopy)
 			close()
@@ -661,14 +694,17 @@ func (a *App) sbGroupSubMenuItems(c *ui.Context, p *theme.Palette, ids []string,
 func (a *App) sbOpenGroupDialog(kind string, ids []string, g sbThreadGroup) {
 	s := &a.sb
 	text := ""
+	col := "blue"
 	if kind == "rename" {
 		text = g.Name
+		col, _, _ = a.sbGroupColor(g.ID)
 	}
 	s.groupDlg = &sbGroupDialogState{
 		kind:  kind,
 		ids:   append([]string(nil), ids...),
 		group: g,
 		text:  text,
+		color: col,
 	}
 }
 
@@ -699,6 +735,16 @@ func (a *App) sbGroupMenuView(c *ui.Context, p *theme.Palette) {
 				a.sbOpenGroupDialog("rename", nil, m.group)
 				closeMenu()
 			}
+			menuSeparator(c, p)
+			curCol, _, _ := a.sbGroupColor(m.group.ID)
+			ui.Column(c.Key("g-col-wrap")).Padding(4, 6.5).Gap(4).Children(func() {
+				ui.Text(c, i18n.T("sidebar.groups.color", "Color")).FontSize(11).LineHeight(1.2).TextColor(p.MutedForeground).SingleLine()
+				sbColorDotRow(c, p, "g-col-row", curCol, func(cid string) {
+					a.sbSetGroupColor(m.group.ID, cid)
+					closeMenu()
+				})
+			})
+			menuSeparator(c, p)
 			if len(m.members) > 0 {
 				if sbMenuItem(c, p, "g-archive", sbIArchive, p.Foreground, i18n.T("sidebar.groups.archiveGroup", "Archive group"), p.Foreground, nil).Clicked() && open {
 					a.ux38ArchiveMany(m.members)
@@ -746,15 +792,23 @@ func (a *App) sbGroupDialog(c *ui.Context, p *theme.Palette) {
 		}
 		if s.groupDlg.kind == "rename" {
 			a.sbRenameThreadGroup(s.groupDlg.group.ID, name)
+			a.sbSetGroupColor(s.groupDlg.group.ID, s.groupDlg.color)
 		} else {
 			g := sbThreadGroup{ID: herdr.NewThreadGroupID(), Name: name}
-			a.sbSetThreadGroup(s.groupDlg.ids, &g)
+			a.sbSetGroupColor(g.ID, s.groupDlg.color)
+			if len(s.groupDlg.ids) > 0 {
+				a.sbSetThreadGroup(s.groupDlg.ids, &g)
+			} else if a.current != "" && !a.persThread(a.current) {
+				a.sbSetThreadGroup([]string{a.current}, &g)
+			} else {
+				a.sbNewThreadInGroup(g, "")
+			}
 		}
 		s.groupDlg = nil
 	}
 	msgDialog(c, p, "sb-group-dlg", &s.groupDlgPres, open, cancel, 400, func() {
 		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(8).Padding(6.5, 19.5).Children(func() {
 			in := g3Input(c.Key("sb-group-in"), p, &dlg.text, i18n.T("sidebar.groups.namePlaceholder", "Group name"))
 			if s.groupDlgPres.entering {
 				in.Focus()
@@ -766,6 +820,14 @@ func (a *App) sbGroupDialog(c *ui.Context, p *theme.Palette) {
 			if in.Submitted() {
 				submit()
 			}
+			ui.Row(c.Key("sb-group-col")).Gap(8).AlignItems(ui.Center).Padding(2, 0).Children(func() {
+				ui.Text(c, i18n.T("sidebar.groups.color", "Color")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine()
+				sbColorDotRow(c, p, "sb-dlg-colors", dlg.color, func(cid string) {
+					if s.groupDlg != nil {
+						s.groupDlg.color = cid
+					}
+				})
+			})
 			if dlg.err != "" {
 				g4Xs(c, dlg.err, p.Destructive)
 			}

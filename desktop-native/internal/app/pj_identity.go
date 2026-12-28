@@ -101,6 +101,16 @@ func (a *App) pjIdentity(c *ui.Context, p *theme.Palette, ws *api.Workspace) {
 			}
 		}
 		trig.Transition(colorFade(hoverDuration)).Children(func() {
+			projSVG, projIconID, projManual := a.sbProjectIconSVG(ws)
+			_, hlCol, hasHl := a.sbProjectHighlight(ws.ID)
+			iconFg := p.MutedForeground
+			if hasHl {
+				iconFg = hlCol
+			}
+			if projManual {
+				ui.Icon(c.Key("pj-ic-"+projIconID), projSVG).Size(14, 14).TextColor(iconFg)
+				return
+			}
 			if isImg {
 				ui.Image(c, img).Size(22.75, 22.75).Fit(ui.Contain).Radius(4.875)
 				return
@@ -108,8 +118,10 @@ func (a *App) pjIdentity(c *ui.Context, p *theme.Palette, ws *api.Workspace) {
 			g, emoji := sbGlyph(ws, name)
 			if emoji {
 				ui.Text(c, g).FontSize(12.2).LineHeight(1)
+			} else if projIconID != "folder" {
+				ui.Icon(c.Key("pj-ic-"+projIconID), projSVG).Size(14, 14).TextColor(iconFg)
 			} else {
-				ui.Text(c, g).FontSize(9.75).FontWeight(600).LineHeight(1).TextColor(p.MutedForeground)
+				ui.Text(c, g).FontSize(9.75).FontWeight(600).LineHeight(1).TextColor(iconFg)
 			}
 		})
 		if trig.Clicked() {

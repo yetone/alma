@@ -138,21 +138,12 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 		return true
 	}
 	gtd := a.sidebarMode == "gtd"
-	proj := a.sidebarMode == "project"
-	batch := a.selectMode && a.selected[t.ID]
-	w := float32(156)
+	w := float32(168)
 	if gtd {
 		w = 182
 	}
 	if t.ID == a.sb.pers.id && !a.selectMode {
 		w = 196 // Alma's card: New conversation, Past conversations (d6_persona.go)
-	}
-	var newInLbl string
-	if !batch {
-		if lbl, ok := a.ux40NewLabelFit(c, t); ok {
-			newInLbl = lbl
-			w = ux40MenuWidth(c, w, lbl)
-		}
 	}
 	ui.Overlay(c, func() {
 		panel := ctxMenuPanel(c, "sb-thread-menu", p, w)
@@ -189,9 +180,6 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			item := func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
 				return itemEl(sbMenuItem(c, p, key, icon, iconFg, label, fg, nil), key)
 			}
-			itemSingle := func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
-				return itemEl(sbMenuItemSingleLine(c, p, key, icon, iconFg, label, fg, nil), key)
-			}
 			sub := func(key string, icon *ui.SVG, label string) {
 				b := sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
 					ui.Icon(c, sbIChevronRight).Size(14, 14).TextColor(p.Foreground).Shrink(0)
@@ -227,17 +215,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				return
 			}
 			a.persMenuItems(c, p, t, item, sub, close) // d6_persona.go
-			if gtd && !a.selectMode {
-				if item("sel", luSquareCheckBig, p.Foreground, i18n.T("sidebar.gtd.selectMode", "Select Mode"), p.Foreground) {
-					a.sbEnterSelect(t.ID, m.inst)
-					close()
-				}
-				menuSeparator(c, p)
-			}
-			if item("find", luTextSearch, p.Foreground, i18n.T("sidebar.contextMenu.findInThread", "Find in chat"), p.Foreground) { // ux43_find_item.go
-				a.ux43Find(t)
-				close()
-			}
+			// ── Primary Quick Actions ──────────────────────────────────────
 			// Alma's card shows Alma's name, not the chat's: nothing there to rename.
 			// A bot's own chat goes by the bot's (Edit Bot… changes it).
 			botNamed := a.botTitled(t.ID) != nil
@@ -245,22 +223,16 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 				a.renaming, a.renameText = t.ID, sbTitle(t)
 				close()
 			}
-			// Named by the model from what the chat says, beside Rename
-			// rather than under More (Discord: lxcontract).
-			if !sbIsCron(t) && !botNamed && item("regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground) {
-				a.ux23RegenTitle(t.ID) // ux23_title.go
+			favIcon, favFg := luStar, p.Foreground
+			favLabel := i18n.T("sidebar.contextMenu.favorite", "Add to Favorites")
+			if t.IsFavorited {
+				favIcon, favFg = sbIStarFill, sbAmber.Alpha(0.75)
+				favLabel = i18n.T("sidebar.contextMenu.unfavorite", "Remove from Favorites")
+			}
+			if item("fav", favIcon, favFg, favLabel, p.Foreground) {
+				a.sbToggleFavorite(t.ID)
 				close()
 			}
-			if s.toolGrants[t.ID] && item("revoke-tools", luShieldCheck, p.Foreground, i18n.T("sidebar.contextMenu.revokeTools", "Revoke Tool Access"), p.Foreground) {
-				a.cgRevoke(t.ID) // chat_grants.go
-				close()
-			}
-			sub("copy", luCopy, i18n.T("sidebar.contextMenu.copy", "Copy")) // ux37_copy_thread.go
-			if !gtd && item("link", luLink2, p.Foreground, i18n.T("sidebar.contextMenu.copyLink", "Copy Link"), p.Foreground) {
-				a.sessionLinkCopy(t.ID) // session_link.go; GTD has it beside "Have Alma read this conversation"
-				close()
-			}
-			sub("export", apIDownload, i18n.T("sidebar.contextMenu.export", "Export")) // ex_thread_export.go
 			if !a.qwQuickChat() {
 				on := a.threadUnread(t.ID)
 				if item("unread", luMailDot, p.Foreground, ux36Label(on, 1), p.Foreground) { // ux36_mark_unread.go
@@ -268,88 +240,15 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 					close()
 				}
 			}
-			if a.nwCan() && item("window", nwIAppWindow, p.Foreground, i18n.T("sidebar.contextMenu.openInNewWindow", "Open in New Window"), p.Foreground) {
-				a.nwOpen(t.ID) // nw_window.go
-				close()
-			}
-			// Split view, as dragging the row to the chat's edge or ⌘↵ in
-			// the palette does (chatview_split.go): beside the open thread.
-			if a.nwCan() && a.current != "" && t.ID != a.current {
-				if item("split-right", cvsiColumns2, p.Foreground, i18n.T("chat.splitPane.openRight", "Open on the right"), p.Foreground) {
-					a.cvSplitDrop(a.current, t.ID, "right")
-					close()
-				}
-				if item("split-bottom", cvsiRows2, p.Foreground, i18n.T("chat.splitPane.openBottom", "Open below"), p.Foreground) {
-					a.cvSplitDrop(a.current, t.ID, "bottom")
-					close()
-				}
-			}
-			favIcon, favFg := luStar, p.Foreground
-			favLabel := i18n.T("sidebar.contextMenu.favorite", "Add to Favorites")
-			if t.IsFavorited {
-				favIcon, favFg = sbIStarFill, sbAmber.Alpha(0.5)
-				favLabel = i18n.T("sidebar.contextMenu.unfavorite", "Remove from Favorites")
-			}
-			if item("fav", favIcon, favFg, favLabel, p.Foreground) {
-				a.sbToggleFavorite(t.ID)
-				close()
-			}
-			if !sbIsCron(t) {
-				sub("snooze", sbIClock, i18n.T("sidebar.snooze.menu", "Snooze")) // ux28_snooze.go
-			}
-			if a.sbMoreCount(c, p, t) > 0 {
-				sub("more", luEllipsis, i18n.T("chat.messageMenu.more", "More")) // the rarely used rest
-			}
-			if proj {
-				pinned := t.SidebarPinSlot != nil
-				switch {
-				case pinned:
-					if item("pin", sbIPinFill, p.Primary, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"), p.Foreground) {
-						a.sbSetPin(t.ID, 0)
-						close()
-					}
-				case a.sbFreePinSlot() > 0:
-					if item("pin", sbIPin, p.Foreground, i18n.T("sidebar.pinned.pin", "Pin to sidebar"), p.Foreground) {
-						a.sbSetPin(t.ID, a.sbFreePinSlot())
-						close()
-					}
-				default:
-					sub("pin", sbIPin, i18n.T("sidebar.pinned.pin", "Pin to sidebar"))
-				}
-			}
-			if gtd {
-				menuSeparator(c, p)
-				sub("status", sbIListTodo, i18n.T("sidebar.gtd.setStatus", "Set Status"))
-				if len(a.sb.lp.labels.list) > 0 {
-					sub("labels", sbITag, i18n.T("sidebar.gtd.setLabels", "Set Labels"))
-				}
-				menuSeparator(c, p)
-				// The two-line label squeezes the unshrunk Compass to ~11.25.
-				summ := sbMenuItemSized(c, p, "summ", sbICompass, 11.25, p.Foreground, i18n.T("sidebar.gtd.summarize", "Have Alma read this conversation"), p.Foreground, nil)
-				if itemEl(summ, "summ") {
-					a.sbSummarize([]string{t.ID})
-					close()
-				}
-				if item("link", luLink2, p.Foreground, i18n.T("sidebar.contextMenu.copyLink", "Copy Link"), p.Foreground) {
-					a.sessionLinkCopy(t.ID) // session_link.go
-					close()
-				}
-				menuSeparator(c, p)
-			} else {
-				menuSeparator(c, p)
-				if item("sel", luSquareCheckBig, p.Foreground, i18n.T("sidebar.contextMenu.selectMode", "Select Mode"), p.Foreground) {
-					a.sbEnterSelect(t.ID, t.ID)
-					close()
-				}
-			}
-			if newInLbl != "" {
-				if itemSingle("newin", luSquarePen, p.Foreground, newInLbl, p.Foreground) { // ux39_project_scope.go
-					a.sbNewThreadIn(*t.WorkspaceID)
-					close()
-				}
+			menuSeparator(c, p)
+
+			// ── Categorized Submenus ───────────────────────────────────────
+			sub("cat-open", nwIAppWindow, i18n.T("sidebar.contextMenu.openAndView", "Open & View"))
+			sub("cat-organize", sbITag, i18n.T("sidebar.contextMenu.organize", "Organize"))
+			if !a.persThread(t.ID) && !sbIsCron(t) {
+				sub("group", luLayers, i18n.T("sidebar.groups.group", "Group")) // sb_groups.go
 			}
 			if a.mvBusy(t) { // sidebar_move.go: dimmed, not gone, while a turn runs
-				// No tooltip: it would sit over the item above; a click says why.
 				b := sbMenuItem(c, p, "move", luFolderInput, p.MutedForeground, mvLabel(), p.MutedForeground, nil).Opacity(.6).Cursor(ui.CursorNotAllowed)
 				if itemEl(b, "move") {
 					a.showToast(mvBusyLabel())
@@ -357,15 +256,22 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			} else if a.mvOffer(t) {
 				sub("move", luFolderInput, mvLabel()) // sidebar_move.go
 			}
-			if !a.persThread(t.ID) && !sbIsCron(t) {
-				sub("group", luLayers, i18n.T("sidebar.groups.group", "Group")) // sb_groups.go
+			sub("cat-share", luCopy, i18n.T("sidebar.contextMenu.copyAndExport", "Copy & Export"))
+			if !sbIsCron(t) {
+				sub("snooze", sbIClock, i18n.T("sidebar.snooze.menu", "Snooze")) // ux28_snooze.go
 			}
-			if a.ux47Offer(t) {
-				if item("discard-draft", luX, p.Foreground, i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), p.Foreground) { // ux47_discard_draft.go
-					a.ux47Discard(t.ID)
-					close()
+			sub("cat-tools", ux23ISparkles, i18n.T("sidebar.contextMenu.toolsAndAI", "Tools & AI"))
+
+			if gtd {
+				menuSeparator(c, p)
+				sub("status", sbIListTodo, i18n.T("sidebar.gtd.setStatus", "Set Status"))
+				if len(a.sb.lp.labels.list) > 0 {
+					sub("labels", sbITag, i18n.T("sidebar.gtd.setLabels", "Set Labels"))
 				}
 			}
+			menuSeparator(c, p)
+
+			// ── Destructive / Exit ─────────────────────────────────────────
 			if !gtd && a.ux38CanArchive(t) {
 				if item("archive", sbIArchive, p.Foreground, i18n.T("sidebar.contextMenu.archive", "Archive"), p.Foreground) { // ux38_archive.go
 					a.ux38Archive(t.ID)
@@ -421,9 +327,9 @@ func (a *App) sbMenuDelete(id string) {
 func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y float32) ui.Element {
 	s := &a.sb
 	w := float32(104)
-	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "group" || s.subOpen == "bgroup" || s.subOpen == "ppast"
+	fixed := s.subOpen == "pin" || s.subOpen == "move" || s.subOpen == "bmove" || s.subOpen == "group" || s.subOpen == "bgroup" || s.subOpen == "highlight" || s.subOpen == "ppast" || s.subOpen == "cat-open" || s.subOpen == "cat-organize" || s.subOpen == "cat-share" || s.subOpen == "cat-tools"
 	if fixed {
-		w = 208
+		w = 216
 	}
 	var scopeLbl string
 	if s.subOpen == "more" {
@@ -449,6 +355,210 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 			ui.Icon(c, sbICircleCheck).Size(12, 12).TextColor(p.Primary).Shrink(0).MarginStart(6.5)
 		}
 		switch s.subOpen {
+		case "cat-open":
+			subHeader := func(lbl string) {
+				ui.Text(c, lbl).FontSize(10.5).LineHeight(1.2).FontWeight(600).
+					TextColor(p.MutedForeground.Alpha(0.8)).Padding(3, sbMenuItemPadX, 2, sbMenuItemPadX).SingleLine()
+			}
+			subHeader(i18n.T("sidebar.contextMenu.catView", "VIEW"))
+			if fs(sbMenuItem(c, p, "find", luTextSearch, p.Foreground, i18n.T("sidebar.contextMenu.findInThread", "Find in chat"), p.Foreground, nil)).Clicked() {
+				a.ux43Find(t)
+				close()
+			}
+			if a.nwCan() {
+				if fs(sbMenuItem(c, p, "window", nwIAppWindow, p.Foreground, i18n.T("sidebar.contextMenu.openInNewWindow", "Open in New Window"), p.Foreground, nil)).Clicked() {
+					a.nwOpen(t.ID)
+					close()
+				}
+			}
+			if a.nwCan() && a.current != "" && t.ID != a.current {
+				if fs(sbMenuItem(c, p, "split-right", cvsiColumns2, p.Foreground, i18n.T("chat.splitPane.openRight", "Open on the right"), p.Foreground, nil)).Clicked() {
+					a.cvSplitDrop(a.current, t.ID, "right")
+					close()
+				}
+				if fs(sbMenuItem(c, p, "split-bottom", cvsiRows2, p.Foreground, i18n.T("chat.splitPane.openBottom", "Open below"), p.Foreground, nil)).Clicked() {
+					a.cvSplitDrop(a.current, t.ID, "bottom")
+					close()
+				}
+			}
+			proj := a.sidebarMode == "project"
+			hasProjItems := (!proj && !ux38Archived(t)) || a.ux44Project(t) != ""
+			if _, ok := a.ux39MenuLabel(t); ok {
+				hasProjItems = true
+			}
+			if hasProjItems {
+				menuSeparator(c, p)
+				subHeader(i18n.T("sidebar.contextMenu.catProject", "PROJECT"))
+				if !proj && !ux38Archived(t) {
+					if fs(sbMenuItem(c, p, "show-in-project", luTarget, p.Foreground, sbShowInProjectLabel(), p.Foreground, nil)).Clicked() {
+						a.sbReveal(t.ID, true)
+						close()
+					}
+				}
+				if ws := a.ux44Project(t); ws != "" {
+					if fs(sbMenuItem(c, p, "card", sbIIdCard, p.Foreground, i18n.T("projectCard.open", "Project card"), p.Foreground, nil)).Clicked() {
+						a.pjOpenProjectCard(ws)
+						close()
+					}
+				}
+				if lbl, ok := a.ux39MenuLabel(t); ok {
+					if fs(sbMenuItemSingleLine(c, p, "scope", luFolderTree, p.Foreground, lbl, p.Foreground, nil)).Clicked() {
+						a.ux39Toggle(t)
+						close()
+					}
+				}
+			}
+		case "cat-organize":
+			if !a.persThread(t.ID) && !sbIsCron(t) {
+				curHl, _, _ := a.sbThreadHighlight(t.ID)
+				ui.Column(c.Key("org-hl-wrap")).Padding(3, sbMenuItemPadX, 4, sbMenuItemPadX).Gap(4).Children(func() {
+					ui.Text(c, i18n.T("sidebar.highlight.header", "HIGHLIGHT")).FontSize(10.5).LineHeight(1.2).
+						FontWeight(600).TextColor(p.MutedForeground.Alpha(0.8)).SingleLine()
+					sbColorDotRow(c, p, "org-hl-row", curHl, func(cid string) {
+						a.sbSetThreadHighlight([]string{t.ID}, cid)
+						close()
+					})
+				})
+				menuSeparator(c, p)
+			}
+			if a.sidebarMode == "project" {
+				pinned := t.SidebarPinSlot != nil
+				switch {
+				case pinned:
+					if fs(sbMenuItem(c, p, "pin", sbIPinFill, p.Primary, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"), p.Foreground, nil)).Clicked() {
+						a.sbSetPin(t.ID, 0)
+						close()
+					}
+				case a.sbFreePinSlot() > 0:
+					if fs(sbMenuItem(c, p, "pin", sbIPin, p.Foreground, i18n.T("sidebar.pinned.pin", "Pin to sidebar"), p.Foreground, nil)).Clicked() {
+						a.sbSetPin(t.ID, a.sbFreePinSlot())
+						close()
+					}
+				default:
+					if fs(sbMenuItem(c, p, "pin", sbIPin, p.Foreground, i18n.T("sidebar.pinned.pin", "Pin to sidebar"), p.Foreground, nil)).Clicked() {
+						a.sbSetPin(t.ID, 1)
+						close()
+					}
+				}
+			}
+			if a.sidebarMode != "gtd" && t.IsFavorited {
+				ic, fg := luStar, p.MutedForeground
+				label := i18n.T("sidebar.contextMenu.pinFavorite", "Add to Project Card")
+				if t.IsFavoritePinned {
+					ic, fg = sbIStarFill, sbAmber
+					label = i18n.T("sidebar.contextMenu.unpinFavorite", "Remove from Project Card")
+				}
+				if fs(sbMenuItem(c, p, "pinfav", ic, fg, label, p.Foreground, nil)).Clicked() {
+					a.sbToggleFavoritePin(t.ID)
+					close()
+				}
+			}
+			if !a.selectMode {
+				if fs(sbMenuItem(c, p, "sel", luSquareCheckBig, p.Foreground, i18n.T("sidebar.contextMenu.selectMode", "Select Mode"), p.Foreground, nil)).Clicked() {
+					var inst any = t.ID
+					if s.menu != nil && s.menu.inst != nil {
+						inst = s.menu.inst
+					}
+					a.sbEnterSelect(t.ID, inst)
+					close()
+				}
+			}
+			if lbl, ok := a.ux40NewLabelFit(c, t); ok && lbl != "" {
+				if fs(sbMenuItemSingleLine(c, p, "newin", luSquarePen, p.Foreground, lbl, p.Foreground, nil)).Clicked() {
+					a.sbNewThreadIn(*t.WorkspaceID)
+					close()
+				}
+			}
+			if a.ux41Offer(t) && !a.generating[t.ID] {
+				if fs(sbMenuItem(c, p, "toproj", luFolderPlus, p.Foreground, i18n.T("sidebar.contextMenu.turnIntoProject", "Turn into project"), p.Foreground, nil)).Clicked() {
+					a.ux41Turn(t)
+					close()
+				}
+			}
+			if lbl, ok := a.ux45Label(t); ok {
+				if fs(sbMenuItem(c, p, "autosettle", sbIClock, p.Foreground, lbl, p.Foreground, nil)).Clicked() {
+					a.ux45Toggle(t)
+					close()
+				}
+			}
+		case "cat-share":
+			ui.Text(c, i18n.T("sidebar.contextMenu.catCopy", "COPY")).FontSize(10.5).LineHeight(1.2).
+				FontWeight(600).TextColor(p.MutedForeground.Alpha(0.8)).Padding(3, sbMenuItemPadX, 2, sbMenuItemPadX).SingleLine()
+			if fs(sbMenuItem(c, p, "link", luLink2, p.Foreground, i18n.T("sidebar.contextMenu.copyLink", "Copy Link"), p.Foreground, nil)).Clicked() {
+				a.sessionLinkCopy(t.ID)
+				close()
+			}
+			a.ux37SubMenu(c, p, t, fs, close)
+			menuSeparator(c, p)
+			ui.Text(c, i18n.T("sidebar.contextMenu.catExport", "EXPORT & SHARE")).FontSize(10.5).LineHeight(1.2).
+				FontWeight(600).TextColor(p.MutedForeground.Alpha(0.8)).Padding(3, sbMenuItemPadX, 2, sbMenuItemPadX).SingleLine()
+			a.exSubMenu(c, p, t, fs, close)
+			if !sbIsCron(t) {
+				if fs(sbMenuItem(c, p, "share", luShare2, p.Foreground, i18n.T("sidebar.contextMenu.shareAsImage", "Share as image…"), p.Foreground, nil)).Clicked() {
+					a.ux46Share(t)
+					close()
+				}
+			}
+			if a.sb.teamHosting && !sbIsCron(t) {
+				shared := sbThreadMeta(t).TeamShared
+				on := shared != nil && shared != false
+				label := i18n.T("sidebar.contextMenu.shareWithTeam", "Share with team")
+				if on {
+					label = i18n.T("sidebar.contextMenu.stopSharingWithTeam", "Stop sharing with team")
+				}
+				if fs(sbMenuItem(c, p, "team", sbIUsers, p.Foreground, label, p.Foreground, nil)).Clicked() {
+					a.sbShareWithTeam(t.ID, !on)
+					close()
+				}
+			}
+		case "cat-tools":
+			if !sbIsCron(t) {
+				if fs(sbMenuItem(c, p, "regen-title", ux23ISparkles, p.Foreground, i18n.T("sidebar.contextMenu.regenerateTitle", "Regenerate title"), p.Foreground, nil)).Clicked() {
+					a.ux23RegenTitle(t.ID)
+					close()
+				}
+			}
+			if a.sidebarMode == "gtd" {
+				if fs(sbMenuItemSized(c, p, "summ", sbICompass, 11.25, p.Foreground, i18n.T("sidebar.gtd.summarize", "Have Alma read this conversation"), p.Foreground, nil)).Clicked() {
+					a.sbSummarize([]string{t.ID})
+					close()
+				}
+			}
+			if !sbIsCron(t) {
+				a.leadThreadMenuItems(c, p, t, func(key string, icon *ui.SVG, iconFg ui.Color, label string, fg ui.Color) bool {
+					return fs(sbMenuItem(c, p, key, icon, iconFg, label, fg, nil)).Clicked()
+				}, func(key string, icon *ui.SVG, label string, on bool) bool {
+					return fs(sbMenuItem(c, p, key, icon, p.Foreground, label, p.Foreground, func() {
+						if on {
+							ui.Icon(c, luCheck).Size(14, 14).TextColor(p.Foreground).Shrink(0)
+						}
+					})).Clicked()
+				}, close)
+			}
+			if a.persMakeMainOffer(t) {
+				if fs(sbMenuItem(c, p, "pmain", d6UserRoundCheck, p.Foreground, i18n.T("sidebar.contextMenu.makePersonalMain", "Make Alma's main chat"), p.Foreground, nil)).Clicked() {
+					a.persMakeMain(t.ID)
+					close()
+				}
+			}
+			if !a.generating[t.ID] {
+				if fs(sbMenuItem(c, p, "dedupe-replies", luLayers, p.Foreground, i18n.T("chat.dedupeReplies.menu", "Remove duplicate replies"), p.Foreground, nil)).Clicked() {
+					a.dedupeReplies(t.ID, "")
+					close()
+				}
+			}
+			if s.toolGrants[t.ID] {
+				if fs(sbMenuItem(c, p, "revoke-tools", luShieldCheck, p.Foreground, i18n.T("sidebar.contextMenu.revokeTools", "Revoke Tool Access"), p.Foreground, nil)).Clicked() {
+					a.cgRevoke(t.ID)
+					close()
+				}
+			}
+			if a.ux47Offer(t) {
+				if fs(sbMenuItem(c, p, "discard-draft", luX, p.Foreground, i18n.T("sidebar.contextMenu.discardDraft", "Discard draft"), p.Foreground, nil)).Clicked() {
+					a.ux47Discard(t.ID)
+					close()
+				}
+			}
 		case "snooze":
 			a.ux28SubMenu(c, p, t, fs, close)
 		case "ppast":
@@ -488,6 +598,12 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 				ids = a.sbSelectedIDs()
 			}
 			a.sbGroupSubMenuItems(c, p, ids, fs, close)
+		case "highlight": // sidebar_colors.go
+			ids := []string{t.ID}
+			if a.selectMode && a.selected[t.ID] {
+				ids = a.sbSelectedIDs()
+			}
+			a.sbHighlightSubMenuItems(c, p, ids, fs, close)
 		case "status":
 			cur := sbThreadMeta(t).GtdStatus
 			for _, st := range sbGtdStatuses {
@@ -690,6 +806,7 @@ func (a *App) sbSummarize(ids []string) {
 func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 	a.sbGroupMenuView(c, p)
 	a.sbGroupDialog(c, p)
+	a.sbAddProjectDialog(c, p)
 	a.botsSidebarDeleteDialog(c, p)
 	s := &a.sb
 	if s.delID != "" {
@@ -805,7 +922,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 	}
 	sps := a.ux72Spaces()
 	in := a.ux72SpaceOf(ws.ID)
-	w := float32(156)
+	w := float32(216)
 	if openLabel != "" {
 		w = ux40MenuWidth(c, w, openLabel)
 	}
@@ -827,6 +944,30 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 		panel.Absolute().Left(x).Top(y)
 		s.wsMenuPres.radix(panel, open, dx, 0, .5, .5)
 		panel.Children(func() {
+			// Inline folder/project highlight color & icon pickers (sidebar_project_style.go).
+			curHl, _, _ := a.sbProjectHighlight(ws.ID)
+			ui.Column(c.Key("ws-hl")).Padding(4, sbMenuItemPadX, 4, sbMenuItemPadX).Gap(4).Children(func() {
+				ui.Text(c, i18n.T("sidebar.highlight.label", "HIGHLIGHT")).FontSize(10).LineHeight(1.2).FontWeight(600).TextColor(p.MutedForeground).SingleLine()
+				sbColorDotRow(c, p, "ws-hl-dots", curHl, func(colID string) {
+					if open {
+						a.sbSetProjectHighlight(ws.ID, colID)
+						s.wsMenu = nil
+					}
+				})
+			})
+			if ws.ID != sbUncat {
+				ui.Column(c.Key("ws-ic")).Padding(2, sbMenuItemPadX, 4, sbMenuItemPadX).Gap(4).Children(func() {
+					ui.Text(c, i18n.T("sidebar.projectIcon.label", "ICON")).FontSize(10).LineHeight(1.2).FontWeight(600).TextColor(p.MutedForeground).SingleLine()
+					a.sbProjectIconPicker(c, p, ws, func(iconID string) {
+						if open {
+							a.sbSetProjectIcon(ws.ID, iconID)
+							s.wsMenu = nil
+						}
+					})
+				})
+			}
+			menuSeparator(c, p)
+
 			if a.sidebarMode == "project" { // pa_projall.go
 				icon, label := tfChevronsDownUp, i18n.T("sidebar.collapseAllProjects", "Collapse All Projects")
 				all := a.paAllCollapsed()
@@ -937,6 +1078,24 @@ func (a *App) sbShortcuts(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyF2) && a.current != "" && a.renaming == "" && !a.persThread(a.current) {
 		if t := a.threadByID(a.current); t != nil {
 			a.renaming, a.renameText = t.ID, sbTitle(t)
+		}
+	}
+	// Quick thread highlight shortcuts: Cmd+Shift+1..7 toggles color 1..7, Cmd+Shift+0 clears.
+	if a.current != "" && a.renaming == "" && !a.persThread(a.current) {
+		hlKeys := [...]ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7}
+		for i, k := range hlKeys {
+			if i < len(sbColorPalette) && c.Shortcut(ui.Cmd|ui.Shift, k) {
+				cid := sbColorPalette[i].ID
+				if cur, _, ok := a.sbThreadHighlight(a.current); ok && cur == cid {
+					a.sbSetThreadHighlight([]string{a.current}, "")
+				} else {
+					a.sbSetThreadHighlight([]string{a.current}, cid)
+				}
+				break
+			}
+		}
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.Key0) {
+			a.sbSetThreadHighlight([]string{a.current}, "")
 		}
 	}
 	if c.Shortcut(0, ui.KeyEscape) {

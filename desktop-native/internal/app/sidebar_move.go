@@ -331,7 +331,11 @@ func (a *App) mvItems(c *ui.Context, p *theme.Palette, cur string, uncat bool, w
 				tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.MutedForeground).Shrink(0).MarginStart(6.5) }
 			}
 			key := "mv-" + ws.ID
-			b := wrap(key, sbMenuItem(c, p, key, luFolder, iconFg, sbWsName(ws), fg, tr).Disabled(on))
+			wsIcon, _, _ := a.sbProjectIconSVG(ws)
+			if _, hlCol, hasHl := a.sbProjectHighlight(ws.ID); hasHl {
+				iconFg = hlCol
+			}
+			b := wrap(key, sbMenuItem(c, p, key, wsIcon, iconFg, sbWsName(ws), fg, tr).Disabled(on))
 			if !on && b.Clicked() {
 				pick(ws.ID)
 			}
