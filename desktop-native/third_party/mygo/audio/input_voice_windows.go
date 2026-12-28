@@ -3,6 +3,7 @@
 package audio
 
 import (
+	"errors"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -27,6 +28,7 @@ var (
 	iidIMediaObject          = guid{0xd8ad0f58, 0x5494, 0x4102, [8]byte{0x97, 0xc5, 0xec, 0x79, 0x8e, 0x59, 0xbc, 0xf4}}
 	iidIMediaBuffer          = guid{0x59eff8b9, 0x938c, 0x4a26, [8]byte{0x82, 0xf2, 0x95, 0xcb, 0x84, 0xcd, 0xc8, 0x37}}
 	iidIUnknown              = guid{0x00000000, 0x0000, 0x0000, [8]byte{0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
+	iidIAudioSessionManager2 = guid{0x77aa99a0, 0x1bd6, 0x484f, [8]byte{0x8b, 0xc7, 0x2c, 0x65, 0x4c, 0x9a, 0x9b, 0x6f}}
 	iidIAudioSessionControl  = guid{0xf4b1a599, 0x7266, 0x4319, [8]byte{0xa8, 0xca, 0xe7, 0x0a, 0xcb, 0x11, 0xe8, 0xcd}}
 	iidIAudioSessionControl2 = guid{0xbfb7ff88, 0x7239, 0x4fc9, [8]byte{0x8f, 0xa2, 0x07, 0xc9, 0x50, 0xbe, 0x9c, 0x6d}}
 	iidIPropertyStore        = guid{0x886d8eeb, 0x8cf2, 0x4446, [8]byte{0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99}}
@@ -47,6 +49,7 @@ const (
 	aecSingleChannel         = 0 // SINGLE_CHANNEL_AEC
 	aecDeviceIndexesKey      = 4 // MFPKEY_WMAAECMA_DEVICE_INDEXES
 	deviceStateActive        = 1
+	audioSessionStateActive  = 1
 	dmoIncomplete            = 0x01000000
 	dspRate                  = 16000
 	dspBufferBytes           = dspRate * 2 / 10 // 100 ms of 16-bit mono
@@ -287,6 +290,64 @@ func deviceID(dev uintptr) string {
 	return syscall.UTF16ToString(unsafe.Slice(p, n))
 }
 
+// packAECDeviceIndexes packs the active capture (mic) and render (spk)
+// endpoint indexes for MFPKEY_WMAAECMA_DEVICE_INDEXES: the high 16 bits
+// are the rendering device and the low 16 bits are the capture device.
+func packAECDeviceIndexes(mic, spk int) int64 {
+	return int64(int32(uint32(uint16(spk))<<16 | uint32(uint16(mic))))
+}
+
+var errNoActiveRender = errors.New("audio: the default output has no active stream")
+
+// endpointHasActiveSession reports whether dev has an audio session in
+// AudioSessionStateActive. In source mode the Voice Capture DSP pulls from
+// the rendering device and produces no output while nothing plays on it
+// (for example an idle Bluetooth A2DP sink).
+func endpointHasActiveSession(dev uintptr) (active, ok bool) {
+	var mgr uintptr
+	if failed(comCall(dev, 3, uintptr(unsafe.Pointer(&iidIAudioSessionManager2)), clsctxAll, 0, uintptr(unsafe.Pointer(&mgr)))) || mgr == 0 {
+		return false, false
+	}
+	defer release(mgr)
+	var enum uintptr
+	if failed(comCall(mgr, 5, uintptr(unsafe.Pointer(&enum)))) || enum == 0 {
+		return false, false
+	}
+	defer release(enum)
+	var count int32
+	if failed(comCall(enum, 3, uintptr(unsafe.Pointer(&count)))) {
+		return false, false
+	}
+	for i := range count {
+		var ctrl uintptr
+		if failed(comCall(enum, 4, uintptr(i), uintptr(unsafe.Pointer(&ctrl)))) || ctrl == 0 {
+			continue
+		}
+		var state uint32
+		hr := comCall(ctrl, 3, uintptr(unsafe.Pointer(&state)))
+		release(ctrl)
+		if !failed(hr) && state == audioSessionStateActive {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+func defaultRenderActive() (active, ok bool) {
+	var en uintptr
+	if hr, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)), 0, clsctxAll,
+		uintptr(unsafe.Pointer(&iidIMMDeviceEnumerator)), uintptr(unsafe.Pointer(&en))); failed(hr) {
+		return false, false
+	}
+	defer release(en)
+	var def uintptr
+	if failed(comCall(en, 4, eRender, eConsole, uintptr(unsafe.Pointer(&def)))) || def == 0 {
+		return false, false
+	}
+	defer release(def)
+	return endpointHasActiveSession(def)
+}
+
 // openVoiceDSP records through the Voice Capture DSP.
 func openVoiceDSP(rate int, onFrames func([]float32)) (func(), Processing, error) {
 	opened := make(chan error, 1)
@@ -298,6 +359,10 @@ func openVoiceDSP(rate int, onFrames func([]float32)) (func(), Processing, error
 		defer runtime.UnlockOSThread()
 		if hr, _, _ := procCoInitializeEx.Call(0, coinitMultithreaded); failed(hr) {
 			opened <- hresult("CoInitializeEx", hr)
+			return
+		}
+		if active, ok := defaultRenderActive(); ok && !active {
+			opened <- errNoActiveRender
 			return
 		}
 		var dmo uintptr
@@ -321,7 +386,7 @@ func openVoiceDSP(rate int, onFrames func([]float32)) (func(), Processing, error
 			// apps down.
 			if mic, spk, ok := consoleDeviceIndexes(); ok {
 				key = propertyKey{fmtid: mfpkeyWMAAECMA, pid: aecDeviceIndexesKey}
-				v = propVariant{vt: vtI4, val: int64(uint32(mic)<<16 | uint32(uint16(spk)))}
+				v = propVariant{vt: vtI4, val: packAECDeviceIndexes(mic, spk)}
 				hr = comCall(props, 6, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&v)))
 			}
 		}

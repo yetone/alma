@@ -57,6 +57,12 @@ const spSilentProbe = spRate * 3 / 2
 // shorten it.
 var spStallAfter = 1500 * time.Millisecond
 
+// spFirstFrameAfter is how long a voice-processed input gets to deliver its
+// first frame before it is reopened as a plain input: every live voice path
+// delivers within ~100 ms, while an idle Bluetooth A2DP Voice Capture DSP
+// delivers nothing at all (#932).
+var spFirstFrameAfter = 300 * time.Millisecond
+
 // spSilent reports whether every sample is under spSilence.
 func spSilent(samples []float32) bool {
 	for _, v := range samples {
@@ -120,9 +126,24 @@ func spOpenGuarded(open func(voice bool, onFrames func([]float32)) (spSource, er
 // its ProcessOutput failed and the input ended without a frame, so every
 // dictation said "No audio data captured" (#967).
 func (g *spGuarded) watch(open func(bool, func([]float32)) (spSource, error), onFrames func([]float32)) {
+	timer := time.NewTimer(min(spStallAfter, spFirstFrameAfter))
+	defer timer.Stop()
+	select {
+	case <-g.stop:
+		return
+	case <-timer.C:
+	}
+	if g.switched.Load() {
+		return
+	}
+	last := g.fed.Load()
+	if last == 0 {
+		log.Printf("[speech] the voice-processed input stopped delivering audio; recording from a plain input")
+		g.switchPlain(open, onFrames)
+		return
+	}
 	t := time.NewTicker(spStallAfter)
 	defer t.Stop()
-	var last int64
 	for {
 		select {
 		case <-g.stop:
