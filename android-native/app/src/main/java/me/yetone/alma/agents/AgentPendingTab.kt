@@ -187,7 +187,8 @@ internal class PendingTab(
     /** Its words on their way from the composer to their bubble. */
     val flight = SendFlight()
     /** Live draft in the composer (first message before submit, or follow-up while preparing). */
-    var draft by mutableStateOf("")
+    internal val composerDraft = AgentFieldDraft()
+    var draft by composerDraft::text
     /** The blank of a prompt just picked, for the field to select. */
     var blankSelection by mutableStateOf<FieldSelection?>(null)
         private set
@@ -1090,8 +1091,7 @@ private fun LazyComposerBar(t: PendingTab, scope: CoroutineScope, focusRequest: 
         AgentComposerCard(onTap = onRequestFocus) {
             Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
                 AgentComposerField(
-                    text = t.draft,
-                    onTextChange = { t.draft = it },
+                    state = t.composerDraft.state,
                     placeholder = placeholder,
                     modifier = Modifier.fillMaxWidth().agentCardField()
                         // Inside the padding: the words' own box.

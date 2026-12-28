@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -3565,7 +3566,9 @@ private fun AgentComposer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
+    val field = rememberTextFieldState()
+    val composerDraft = remember(field) { AgentFieldDraft(field) }
+    var text by composerDraft::text
     val attachments = remember { mutableStateListOf<ComposerAttachment>() }
     var sending by remember { mutableStateOf(false) }
     // Where the field's words are, for a send's flight to leave from.
@@ -4311,9 +4314,8 @@ private fun AgentComposer(
                 val trailingOptDp = (if (showOptimize) 30.dp else 0.dp) + (if (showOptimizeUndo) 30.dp else 0.dp)
                 Box(Modifier.fillMaxWidth().heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
                     CompositionLocalProvider(LocalBubbleHandover provides chat?.handover) { AgentComposerField(
-                        text = text,
+                        state = field,
                         cameBack = cameBack,
-                        onTextChange = { text = it },
                         placeholder = if (editing != null) "Edit message" else placeholder,
                         modifier = Modifier.fillMaxWidth()
                             .historySwipe { up ->
