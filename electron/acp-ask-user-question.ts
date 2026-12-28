@@ -17,7 +17,7 @@
  * @see acp-extension-claude/dist/elicitation.js — the authoritative wire contract.
  */
 
-export type AskUserQuestionSource = 'claude' | 'codex';
+export type AskUserQuestionSource = 'claude' | 'codex' | 'acp';
 
 export interface AskUserQuestionOption {
     label: string;
@@ -354,6 +354,72 @@ export function parseAskUserQuestionPermissionMeta(meta: unknown): AskUserQuesti
         if (parsed) return parsed;
     }
     return null;
+}
+
+// ============================================================================
+// Option-style permission requests (MiniMax Code ask_user)
+// ============================================================================
+
+export interface PermissionOptionQuestion {
+    question: AskUserQuestionItem;
+    /** Shown label -> the optionId the agent expects back. */
+    optionIds: Record<string, string>;
+    /** The agent's reject_once/reject_always option ("Reply in chat instead"), if any. */
+    rejectOptionId?: string;
+}
+
+/**
+ * Parse an option-style `session/request_permission`: an agent's ask_user tool
+ * (MiniMax Code's questionnaire) whose options are the answers, not allow/deny
+ * scopes. The question is the tool call's title and the choices are the
+ * options' names. Returns null for an ordinary tool approval.
+ */
+export function parseAskUserQuestionPermissionOptions(params: unknown): PermissionOptionQuestion | null {
+    if (!isRecord(params)) return null;
+    const toolCall = isRecord(params.toolCall) ? params.toolCall : {};
+    const kind = typeof toolCall.kind === 'string' ? toolCall.kind : '';
+    const title = typeof toolCall.title === 'string' ? toolCall.title : '';
+    const options = Array.isArray(params.options) ? params.options : [];
+    let questionnaire = false;
+    const seen = new Set<string>();
+    const labels: string[] = [];
+    const optionIds: Record<string, string> = {};
+    let allowOnce = 0;
+    let rejectOnceId: string | undefined;
+    let rejectAlwaysId: string | undefined;
+    for (const option of options) {
+        if (!isRecord(option)) continue;
+        const id = typeof option.optionId === 'string' ? option.optionId : '';
+        if (id.startsWith('questionnaire:')) questionnaire = true;
+        const optionKind = typeof option.kind === 'string' ? option.kind : '';
+        if (optionKind === 'reject_once' || optionKind === 'reject_always') {
+            if (id) {
+                if (optionKind === 'reject_once' && !rejectOnceId) rejectOnceId = id;
+                else if (optionKind === 'reject_always' && !rejectAlwaysId) rejectAlwaysId = id;
+            }
+            continue;
+        }
+        const name = typeof option.name === 'string' ? option.name : '';
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        labels.push(name);
+        optionIds[name] = id;
+        if (optionKind === 'allow_once') allowOnce++;
+    }
+    if (!questionnaire && !(kind === 'other' && title !== '' && allowOnce >= 2)) return null;
+    if (labels.length === 0) return null;
+    const rejectOptionId = rejectOnceId || rejectAlwaysId;
+    return {
+        question: {
+            header: '',
+            question: title,
+            multiSelect: false,
+            allowCustomAnswer: false,
+            options: labels.map(label => ({ label })),
+        },
+        optionIds,
+        ...(rejectOptionId ? { rejectOptionId } : {}),
+    };
 }
 
 // ============================================================================

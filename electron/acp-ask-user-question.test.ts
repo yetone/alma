@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildElicitationResponseContent, parseAskUserQuestionElicitation } from './acp-ask-user-question';
+import { buildElicitationResponseContent, parseAskUserQuestionElicitation, parseAskUserQuestionPermissionOptions } from './acp-ask-user-question';
 
 // agy acp's ask_question, as `agy acp` 1.5.22 sends it (Discord: tovelo).
 const agyRequest = {
@@ -64,6 +64,90 @@ describe('agy ask_question elicitation', () => {
         const content = buildElicitationResponseContent(parsed, [{ selected: [], custom: '精度要 6 位小数' }, { selected: ['JSON 格式'] }]);
         // A typed answer in q1 is not one of its consts: agy records "User Skipped".
         expect(content).toEqual({ q1_other: '精度要 6 位小数', q2: '2' });
+    });
+});
+
+// MiniMax Code's ask_user, as `mcode acp` sends it (yetone/alma#334).
+const minimaxPermission = {
+    sessionId: 'mvs_0764a420a2294f4e93ba97189c361974',
+    toolCall: { toolCallId: 'ask_4fbd4cf4a1dd3732c320ebff', title: '你更喜欢哪种水果？', kind: 'other', status: 'pending' },
+    options: [
+        { optionId: 'questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt1', name: '苹果', kind: 'allow_once' },
+        { optionId: 'questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt2', name: '香蕉', kind: 'allow_once' },
+        { optionId: 'questionnaire:ask_4fbd4cf4a1dd3732c320ebff:cancel', name: 'Reply in chat instead', kind: 'reject_once' },
+    ],
+};
+
+describe('option-style permission requests (MiniMax Code ask_user)', () => {
+    it('shows the question title and the option names, mapping each back to its optionId', () => {
+        const parsed = parseAskUserQuestionPermissionOptions(minimaxPermission)!;
+        expect(parsed.question).toEqual({
+            header: '',
+            question: '你更喜欢哪种水果？',
+            multiSelect: false,
+            allowCustomAnswer: false,
+            options: [{ label: '苹果' }, { label: '香蕉' }],
+        });
+        expect(parsed.optionIds).toEqual({
+            苹果: 'questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt1',
+            香蕉: 'questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt2',
+        });
+        expect(parsed.rejectOptionId).toBe('questionnaire:ask_4fbd4cf4a1dd3732c320ebff:cancel');
+    });
+
+    it('detects the heuristic without the questionnaire: prefix (kind other, two distinct allow_once)', () => {
+        const parsed = parseAskUserQuestionPermissionOptions({
+            toolCall: { toolCallId: 'ask-1', title: 'Pick one', kind: 'other' },
+            options: [
+                { optionId: 'a', name: 'Alpha', kind: 'allow_once' },
+                { optionId: 'b', name: 'Beta', kind: 'allow_once' },
+                { optionId: 'r', name: 'No', kind: 'reject_once' },
+            ],
+        })!;
+        expect(parsed.question.options.map(o => o.label)).toEqual(['Alpha', 'Beta']);
+        expect(parsed.optionIds).toEqual({ Alpha: 'a', Beta: 'b' });
+        expect(parsed.rejectOptionId).toBe('r');
+    });
+
+    it('leaves ordinary tool approvals and ambiguous requests to the allow/deny dialog', () => {
+        const cases = [
+            {
+                toolCall: { toolCallId: 'tc-1', title: 'Bash', kind: 'execute' },
+                options: [
+                    { optionId: 'o-once', name: 'Allow', kind: 'allow_once' },
+                    { optionId: 'o-always', name: 'Always', kind: 'allow_always' },
+                    { optionId: 'o-rej', name: 'Deny', kind: 'reject_once' },
+                ],
+            },
+            {
+                toolCall: { toolCallId: 'tc-2', title: 'Q', kind: 'other' },
+                options: [
+                    { optionId: 'a', name: 'Alpha', kind: 'allow_once' },
+                    { optionId: 'r', name: 'No', kind: 'reject_once' },
+                ],
+            },
+            {
+                toolCall: { toolCallId: 'tc-3', title: 'Q', kind: 'other' },
+                options: [
+                    { optionId: 'a', name: 'Same', kind: 'allow_once' },
+                    { optionId: 'b', name: 'Same', kind: 'allow_once' },
+                ],
+            },
+            {
+                toolCall: { toolCallId: 'tc-4', kind: 'other' },
+                options: [
+                    { optionId: 'a', name: 'Alpha', kind: 'allow_once' },
+                    { optionId: 'b', name: 'Beta', kind: 'allow_once' },
+                ],
+            },
+            {
+                toolCall: { toolCallId: 'tc-5', title: 'Q', kind: 'other' },
+                options: [{ optionId: 'questionnaire:x:cancel', name: 'Reply in chat instead', kind: 'reject_once' }],
+            },
+        ];
+        for (const c of cases) {
+            expect(parseAskUserQuestionPermissionOptions(c)).toBeNull();
+        }
     });
 });
 

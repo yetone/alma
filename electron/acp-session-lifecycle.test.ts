@@ -92,6 +92,8 @@ function fakeProvider() {
 vi.mock('@mcpc-tech/acp-ai-provider', () => ({ createACPProvider: vi.fn(() => fakeProvider()) }));
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { requestToolApproval } from './tool-approval';
+import { requestUserQuestion } from './user-question';
 import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpIdleLimitsFromSettings, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 
 // A project folder must be here: a missing one is an error, not a spawn that fails.
@@ -379,6 +381,82 @@ describe('idle reaping', () => {
         } finally {
             vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
         }
+    });
+});
+
+// MiniMax Code's ask_user arrives as an option-style permission request: the
+// options are the answers, not allow/deny scopes (yetone/alma#334).
+describe('option-style permission requests (MiniMax Code ask_user)', () => {
+    const minimaxParams = {
+        sessionId: 'mvs_1',
+        toolCall: { toolCallId: 'ask_1', title: '你更喜欢哪种水果？', kind: 'other', status: 'pending' },
+        options: [
+            { optionId: 'questionnaire:ask_1:opt1', name: '苹果', kind: 'allow_once' },
+            { optionId: 'questionnaire:ask_1:opt2', name: '香蕉', kind: 'allow_once' },
+            { optionId: 'questionnaire:ask_1:cancel', name: 'Reply in chat instead', kind: 'reject_once' },
+        ],
+    };
+
+    async function permissionHandler(threadId: string) {
+        const provider = await acpSessionManager.getOrCreateSession(threadId, 'minimax', config());
+        const model = provider.languageModel() as unknown as { client?: Record<string, unknown> };
+        const setPermissionRequestHandler = vi.fn();
+        model.client = { sessionUpdate: vi.fn(), setSessionUpdateHandler: vi.fn(), setPermissionRequestHandler };
+        expect(acpSessionManager.setupSessionUpdateHandler(threadId, 'minimax')).toBe(true);
+        return setPermissionRequestHandler.mock.calls[0][0] as (params: unknown) => Promise<unknown>;
+    }
+
+    beforeEach(() => {
+        vi.mocked(requestUserQuestion).mockReset();
+        vi.mocked(requestToolApproval).mockReset();
+    });
+
+    it('renders the question card and returns the chosen optionId, never auto-approving', async () => {
+        vi.mocked(requestUserQuestion).mockResolvedValueOnce({
+            requestId: 'q1',
+            action: 'accept',
+            answers: [{ selected: ['香蕉'] }],
+            reason: 'answered',
+        });
+        const handle = await permissionHandler('opt-q');
+        expect(await handle(minimaxParams)).toEqual({ outcome: { outcome: 'selected', optionId: 'questionnaire:ask_1:opt2' } });
+        expect(requestToolApproval).not.toHaveBeenCalled();
+        expect(requestUserQuestion).toHaveBeenCalledWith(
+            expect.objectContaining({
+                source: 'acp',
+                threadId: 'opt-q',
+                questions: [
+                    expect.objectContaining({
+                        question: '你更喜欢哪种水果？',
+                        allowCustomAnswer: false,
+                        options: [{ label: '苹果' }, { label: '香蕉' }],
+                    }),
+                ],
+            })
+        );
+    });
+
+    it('dismissing the card answers with reject_once ("Reply in chat instead")', async () => {
+        vi.mocked(requestUserQuestion).mockResolvedValueOnce({ requestId: 'q2', action: 'cancel', answers: [], reason: 'cancelled' });
+        const handle = await permissionHandler('opt-cancel');
+        expect(await handle(minimaxParams)).toEqual({ outcome: { outcome: 'selected', optionId: 'questionnaire:ask_1:cancel' } });
+        expect(requestToolApproval).not.toHaveBeenCalled();
+    });
+
+    it('an ordinary tool approval still asks for approval', async () => {
+        vi.mocked(requestToolApproval).mockResolvedValueOnce({ requestId: 'a1', approved: true, reason: 'approved', action: 'allow_once' });
+        const handle = await permissionHandler('opt-normal');
+        const out = await handle({
+            sessionId: 's',
+            toolCall: { toolCallId: 'tc-1', title: 'Bash', kind: 'execute' },
+            options: [
+                { optionId: 'o-once', name: 'Allow', kind: 'allow_once' },
+                { optionId: 'o-rej', name: 'Deny', kind: 'reject_once' },
+            ],
+        });
+        expect(out).toEqual({ outcome: { outcome: 'selected', optionId: 'o-once' } });
+        expect(requestToolApproval).toHaveBeenCalledOnce();
+        expect(requestUserQuestion).not.toHaveBeenCalled();
     });
 });
 

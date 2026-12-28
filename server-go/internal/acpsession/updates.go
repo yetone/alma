@@ -467,6 +467,31 @@ func (m *Manager) permission(ctx context.Context, s *Session, h UpdateHooks, par
 		return selected(allow["optionId"], meta), nil
 	}
 
+	if q := ParsePermissionOptions(tc, options); q != nil {
+		name := str(tc["title"])
+		if name == "" {
+			name = "AskUserQuestion"
+		}
+		result(ToolExecutionResult{ToolName: name, Status: "permission-requested"})
+		if h.RequestUserQuestion == nil {
+			return cancelled(), nil
+		}
+		res, err := h.RequestUserQuestion(ctx, QuestionRequest{Source: "acp", Questions: []QuestionItem{q.Question}, ThreadID: thread,
+			Metadata: metadata("providerId", s.ProviderID, "toolCallId", toolCallID, "source", source, "isSubagent", subagent)})
+		if err != nil {
+			return nil, err
+		}
+		if res.Action == "accept" {
+			if id := chosenOptionID(q, res.Answers); id != "" {
+				return selected(id, nil), nil
+			}
+		}
+		if q.RejectID != "" {
+			return selected(q.RejectID, nil), nil
+		}
+		return cancelled(), nil
+	}
+
 	result(ToolExecutionResult{ToolName: toolName, Status: "permission-requested"})
 	raw := formatRawInput(tc["rawInput"])
 	lines := []string{"ACP requested permission for tool: " + toolName}
@@ -509,6 +534,23 @@ func (m *Manager) permission(ctx context.Context, s *Session, h UpdateHooks, par
 	}
 	result(ToolExecutionResult{ToolName: toolName, Output: nilIfEmpty(out), IsError: true, Status: "permission-denied", ApprovalDecision: decision})
 	return cancelled(), nil
+}
+
+// chosenOptionID maps the user's answer to the optionId the agent expects.
+func chosenOptionID(q *PermissionOptionQuestion, answers []QuestionAnswer) string {
+	if len(answers) == 0 {
+		return ""
+	}
+	a := answers[0]
+	if c := jsTrim(a.Custom); c != "" {
+		return q.OptionIDs[c]
+	}
+	for _, s := range a.Selected {
+		if id, ok := q.OptionIDs[s]; ok {
+			return id
+		}
+	}
+	return ""
 }
 
 func nilIfEmpty(s string) any {

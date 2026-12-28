@@ -67,6 +67,97 @@ func TestParseElicitationSingleAndRejects(t *testing.T) {
 	}
 }
 
+// MiniMax Code's ask_user, as `mcode acp` sends it (yetone/alma#334).
+const minimaxQuestionParams = `{"sessionId":"mvs_0764a420a2294f4e93ba97189c361974","toolCall":{"toolCallId":"ask_4fbd4cf4a1dd3732c320ebff","title":"你更喜欢哪种水果？","kind":"other","status":"pending"},"options":[
+	{"optionId":"questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt1","name":"苹果","kind":"allow_once"},
+	{"optionId":"questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt2","name":"香蕉","kind":"allow_once"},
+	{"optionId":"questionnaire:ask_4fbd4cf4a1dd3732c320ebff:cancel","name":"Reply in chat instead","kind":"reject_once"}]}`
+
+func TestParsePermissionOptions(t *testing.T) {
+	params := toPlain(jobj(t, minimaxQuestionParams))
+	tc, _ := params["toolCall"].(map[string]any)
+	options, _ := params["options"].([]any)
+	q := ParsePermissionOptions(tc, options)
+	if q == nil {
+		t.Fatal("questionnaire not detected")
+	}
+	if q.Question.Question != "你更喜欢哪种水果？" || q.Question.MultiSelect || q.Question.AllowCustomAnswer {
+		t.Fatalf("question %+v", q.Question)
+	}
+	if !reflect.DeepEqual(q.Question.Options, []QuestionOption{{Label: "苹果"}, {Label: "香蕉"}}) {
+		t.Fatalf("options %+v", q.Question.Options)
+	}
+	if q.OptionIDs["苹果"] != "questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt1" ||
+		q.OptionIDs["香蕉"] != "questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt2" {
+		t.Fatalf("option ids %v", q.OptionIDs)
+	}
+	if q.RejectID != "questionnaire:ask_4fbd4cf4a1dd3732c320ebff:cancel" {
+		t.Fatalf("reject id %q", q.RejectID)
+	}
+
+	// The heuristic without the questionnaire: prefix: kind "other" with two
+	// distinct allow_once choices.
+	heuristic := ParsePermissionOptions(map[string]any{"kind": "other", "title": "Pick one"}, []any{
+		map[string]any{"optionId": "a", "name": "Alpha", "kind": "allow_once"},
+		map[string]any{"optionId": "b", "name": "Beta", "kind": "allow_once"},
+		map[string]any{"optionId": "r", "name": "No", "kind": "reject_once"},
+	})
+	if heuristic == nil || len(heuristic.Question.Options) != 2 || heuristic.OptionIDs["Beta"] != "b" || heuristic.RejectID != "r" {
+		t.Fatalf("heuristic %+v", heuristic)
+	}
+
+	// The questionnaire: prefix alone identifies the request, even with one choice.
+	prefixed := ParsePermissionOptions(map[string]any{"kind": "execute", "title": "Q"}, []any{
+		map[string]any{"optionId": "questionnaire:x:1", "name": "Only", "kind": "allow_once"},
+	})
+	if prefixed == nil || len(prefixed.Question.Options) != 1 {
+		t.Fatalf("prefixed %+v", prefixed)
+	}
+
+	for name, c := range map[string]struct {
+		tc      map[string]any
+		options []any
+	}{
+		"ordinary bash approval": {
+			map[string]any{"kind": "execute", "title": "Bash"},
+			[]any{
+				map[string]any{"optionId": "o-once", "name": "Allow", "kind": "allow_once"},
+				map[string]any{"optionId": "o-always", "name": "Always", "kind": "allow_always"},
+				map[string]any{"optionId": "o-rej", "name": "Deny", "kind": "reject_once"},
+			},
+		},
+		"other with one allow_once": {
+			map[string]any{"kind": "other", "title": "Q"},
+			[]any{
+				map[string]any{"optionId": "a", "name": "Alpha", "kind": "allow_once"},
+				map[string]any{"optionId": "r", "name": "No", "kind": "reject_once"},
+			},
+		},
+		"other with duplicate allow_once names": {
+			map[string]any{"kind": "other", "title": "Q"},
+			[]any{
+				map[string]any{"optionId": "a", "name": "Same", "kind": "allow_once"},
+				map[string]any{"optionId": "b", "name": "Same", "kind": "allow_once"},
+			},
+		},
+		"other without a title": {
+			map[string]any{"kind": "other"},
+			[]any{
+				map[string]any{"optionId": "a", "name": "Alpha", "kind": "allow_once"},
+				map[string]any{"optionId": "b", "name": "Beta", "kind": "allow_once"},
+			},
+		},
+		"questionnaire prefix with only a reject": {
+			map[string]any{"kind": "other", "title": "Q"},
+			[]any{map[string]any{"optionId": "questionnaire:x:cancel", "name": "Reply in chat instead", "kind": "reject_once"}},
+		},
+	} {
+		if got := ParsePermissionOptions(c.tc, c.options); got != nil {
+			t.Errorf("%s: detected %+v", name, got)
+		}
+	}
+}
+
 func TestParsePermissionMetaClaude(t *testing.T) {
 	p := ParsePermissionMeta(decode(t, `{"claudeCode":{"askUserQuestion":{"allowCustomAnswer":true,"questions":[
 		{"question":"Q1?","header":"Same","multiSelect":true,"options":[{"label":"a","description":"A"}]},

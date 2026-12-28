@@ -152,6 +152,8 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
         rec(['grokSession', cwd, since]);
         return env.grok?.[cwd] ?? null;
     };
+    s.resolveOpencodeSession = (_id: string, cwd: string, _title: string, since: number) => stub.oc(cwd, since);
+    s.resolveGrokSession = (_id: string, cwd: string, since: number) => stub.grok(cwd, since);
     s.remoteAddress = (id: string) => {
         rec(['remote', id]);
         return has('remote', id) ? id.slice(3) : null;
@@ -171,6 +173,8 @@ async function runCase(c: Json, dir: string): Promise<unknown> {
     s.piGoalGoesOn = (id: string) => has('piGoal', id);
     s.subagentsRunning = (id: string) => has('subagents', id);
     s.sessionTitle = () => null;
+    s.panePermissionMode = () => undefined;
+    s.paneHealthOf = () => ({ limit: null, disc: null, bareShell: false });
     s.paneTurns.get = (id: string, session: string | null | undefined) => {
         rec(['turn', id, session ?? null]);
         const t = env.turns?.[id];

@@ -40,7 +40,7 @@ type QuestionAnswer struct {
 
 // ParsedQuestion is AskUserQuestionParsed.
 type ParsedQuestion struct {
-	Source          string         `json:"source"` // claude | codex
+	Source          string         `json:"source"` // claude | codex | acp
 	Kind            string         `json:"kind"`   // elicitation | permission
 	Questions       []QuestionItem `json:"questions"`
 	FieldKeys       []string       `json:"fieldKeys"`
@@ -388,6 +388,81 @@ func parseCodexPermission(cx jrec) *ParsedQuestion {
 		raws = append(raws, rawQ{id: id, question: question, header: header})
 	}
 	return permissionShape("codex", items, raws)
+}
+
+// PermissionOptionQuestion is an option-style session/request_permission:
+// an agent's ask_user tool (MiniMax Code's questionnaire) whose options are
+// the answers rather than allow/deny scopes. OptionIDs maps each shown label
+// back to the optionId the agent expects.
+type PermissionOptionQuestion struct {
+	Question  QuestionItem
+	OptionIDs map[string]string
+	RejectID  string
+}
+
+// ParsePermissionOptions detects an option-style permission request: the
+// tool call is kind "other" with at least two distinct allow_once choices, or
+// its options carry MiniMax's "questionnaire:" prefix. nil for an ordinary
+// tool approval.
+func ParsePermissionOptions(toolCall map[string]any, options []any) *PermissionOptionQuestion {
+	kind := str(toolCall["kind"])
+	title := str(toolCall["title"])
+	questionnaire := false
+	seen := map[string]bool{}
+	var labels []string
+	optionIDs := map[string]string{}
+	allowOnce := 0
+	var rejectOnceID, rejectAlwaysID string
+	for _, o := range options {
+		om, ok := o.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := str(om["optionId"])
+		if strings.HasPrefix(id, "questionnaire:") {
+			questionnaire = true
+		}
+		k := str(om["kind"])
+		if k == "reject_once" || k == "reject_always" {
+			if id != "" {
+				if k == "reject_once" && rejectOnceID == "" {
+					rejectOnceID = id
+				} else if k == "reject_always" && rejectAlwaysID == "" {
+					rejectAlwaysID = id
+				}
+			}
+			continue
+		}
+		name := str(om["name"])
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		labels = append(labels, name)
+		optionIDs[name] = id
+		if k == "allow_once" {
+			allowOnce++
+		}
+	}
+	if !questionnaire && !(kind == "other" && title != "" && allowOnce >= 2) {
+		return nil
+	}
+	if len(labels) == 0 {
+		return nil
+	}
+	opts := make([]QuestionOption, len(labels))
+	for i, l := range labels {
+		opts[i] = QuestionOption{Label: l}
+	}
+	rejectID := rejectOnceID
+	if rejectID == "" {
+		rejectID = rejectAlwaysID
+	}
+	return &PermissionOptionQuestion{
+		Question:  QuestionItem{Question: title, Options: opts},
+		OptionIDs: optionIDs,
+		RejectID:  rejectID,
+	}
 }
 
 // ParsePermissionMeta is parseAskUserQuestionPermissionMeta.

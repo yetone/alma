@@ -27,7 +27,9 @@ import {
     buildPermissionOutcomeMeta,
     parseAskUserQuestionElicitation,
     parseAskUserQuestionPermissionMeta,
+    parseAskUserQuestionPermissionOptions,
     type AskUserQuestionParsed,
+    type PermissionOptionQuestion,
 } from './acp-ask-user-question';
 import { AgySubagentFolder } from './acp-agy-subagents';
 import { buildAcpEnv, codexAcpAuthMethodId, isAgyCommand } from './acp-launch';
@@ -886,6 +888,14 @@ class ACPSessionManager {
                             return this.handlePermissionAskUserQuestion(parsedQuestion, params, requestThreadId, providerId, isSubagentExecution);
                         }
 
+                        // Option-style permission request (MiniMax Code's ask_user): the
+                        // options are the answers, so render the question card instead of
+                        // the binary allow/deny dialog and return the chosen optionId.
+                        const optionQuestion = parseAskUserQuestionPermissionOptions(params);
+                        if (optionQuestion) {
+                            return this.handlePermissionOptionQuestion(optionQuestion, params, requestThreadId, providerId, isSubagentExecution);
+                        }
+
                         if (this.toolExecutionResultCallback) {
                             this.toolExecutionResultCallback({
                                 toolCallId: params.toolCall.toolCallId,
@@ -1102,6 +1112,54 @@ class ACPSessionManager {
                 ...(Object.keys(answersMeta).length > 0 ? { _meta: answersMeta } : {}),
             },
         } as ACPRequestPermissionResponse;
+    }
+
+    /**
+     * Handle an option-style `session/request_permission` (MiniMax Code's
+     * ask_user questionnaire): render the question card with the agent's
+     * options and return the chosen option's optionId. Dismissing the card
+     * answers with the agent's reject option ("Reply in chat instead") when it
+     * has one, else cancels the permission.
+     */
+    private async handlePermissionOptionQuestion(
+        parsed: PermissionOptionQuestion,
+        params: ACPRequestPermissionRequest,
+        threadId: string,
+        providerId: string,
+        isSubagent: boolean
+    ): Promise<ACPRequestPermissionResponse> {
+        if (this.toolExecutionResultCallback) {
+            this.toolExecutionResultCallback({
+                toolCallId: params.toolCall.toolCallId,
+                toolName: params.toolCall.title || 'AskUserQuestion',
+                output: null,
+                isError: false,
+                status: 'permission-requested',
+                threadId,
+                providerId,
+            });
+        }
+
+        const result = await requestUserQuestion({
+            source: 'acp',
+            questions: [parsed.question],
+            threadId,
+            metadata: { providerId, toolCallId: params.toolCall.toolCallId, source: toolHooksContext.getContext()?.source, isSubagent },
+        });
+
+        if (result.action === 'accept') {
+            const answer = result.answers[0];
+            const custom = typeof answer?.custom === 'string' ? answer.custom.trim() : '';
+            const label = custom || answer?.selected?.find(s => typeof s === 'string' && s) || '';
+            const optionId = label ? parsed.optionIds[label] : undefined;
+            if (optionId) {
+                return { outcome: { outcome: 'selected', optionId } };
+            }
+        }
+        if (parsed.rejectOptionId) {
+            return { outcome: { outcome: 'selected', optionId: parsed.rejectOptionId } };
+        }
+        return { outcome: { outcome: 'cancelled' } };
     }
 
     /** Extract a toolCallId from an elicitation request (agent forwards it verbatim). */

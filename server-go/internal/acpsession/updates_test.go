@@ -262,6 +262,77 @@ func TestAllowInThisChatStaysInThisChat(t *testing.T) {
 	}
 }
 
+// MiniMax Code's ask_user arrives as an option-style permission request: the
+// options are the answers, not allow/deny scopes (yetone/alma#334).
+func TestPermissionOptionQuestion(t *testing.T) {
+	r := newUpdRig(t)
+	// Auto-approve must not answer the question for the user.
+	r.approval = Approval{Approved: true, Action: "allow_once"}
+	r.answer = QuestionResult{Action: "accept", Answers: []QuestionAnswer{{Selected: []string{"香蕉"}}}}
+	out, err := r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, minimaxQuestionParams)))
+	if err != nil || outcome(t, out) != `{"outcome":{"outcome":"selected","optionId":"questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt2"}}` {
+		t.Fatalf("selected: %s %v", outcome(t, out), err)
+	}
+	if len(r.approvals) != 0 {
+		t.Fatalf("auto-approve intercepted the question: %+v", r.approvals)
+	}
+	if len(r.questions) != 1 {
+		t.Fatalf("questions %+v", r.questions)
+	}
+	q := r.questions[0]
+	if q.Source != "acp" || len(q.Questions) != 1 || q.Questions[0].Question != "你更喜欢哪种水果？" ||
+		q.Questions[0].AllowCustomAnswer || q.Questions[0].MultiSelect ||
+		len(q.Questions[0].Options) != 2 || q.Questions[0].Options[0].Label != "苹果" || q.Questions[0].Options[1].Label != "香蕉" {
+		t.Fatalf("question request %+v", q)
+	}
+	if md := jsjson.MarshalString(q.Metadata); md != `{"providerId":"prov","toolCallId":"ask_4fbd4cf4a1dd3732c320ebff","source":"chat","isSubagent":false}` {
+		t.Fatalf("metadata %s", md)
+	}
+	if len(r.results) != 1 || r.results[0].Status != "permission-requested" || r.results[0].ToolName != "你更喜欢哪种水果？" {
+		t.Fatalf("results %+v", r.results)
+	}
+
+	// A custom answer that names an option maps to its optionId; one that
+	// names none falls back to the agent's reject option.
+	r = newUpdRig(t)
+	r.answer = QuestionResult{Action: "accept", Answers: []QuestionAnswer{{Custom: " 苹果 "}}}
+	if out, _ = r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, minimaxQuestionParams))); outcome(t, out) != `{"outcome":{"outcome":"selected","optionId":"questionnaire:ask_4fbd4cf4a1dd3732c320ebff:q1_d14a4421_opt1"}}` {
+		t.Fatalf("custom match: %s", outcome(t, out))
+	}
+	r = newUpdRig(t)
+	r.answer = QuestionResult{Action: "accept", Answers: []QuestionAnswer{{Custom: "西瓜"}}}
+	if out, _ = r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, minimaxQuestionParams))); outcome(t, out) != `{"outcome":{"outcome":"selected","optionId":"questionnaire:ask_4fbd4cf4a1dd3732c320ebff:cancel"}}` {
+		t.Fatalf("custom miss: %s", outcome(t, out))
+	}
+
+	// Dismissing the card answers with reject_once ("Reply in chat instead").
+	for _, action := range []string{"cancel", "decline"} {
+		r = newUpdRig(t)
+		r.answer = QuestionResult{Action: action}
+		if out, _ = r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, minimaxQuestionParams))); outcome(t, out) != `{"outcome":{"outcome":"selected","optionId":"questionnaire:ask_4fbd4cf4a1dd3732c320ebff:cancel"}}` {
+			t.Fatalf("%s: %s", action, outcome(t, out))
+		}
+	}
+
+	// No reject option: dismissing cancels the permission.
+	r = newUpdRig(t)
+	r.answer = QuestionResult{Action: "cancel"}
+	out, _ = r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, `{"toolCall":{"toolCallId":"ask-1","title":"Pick","kind":"other"},
+		"options":[{"optionId":"a","name":"Alpha","kind":"allow_once"},{"optionId":"b","name":"Beta","kind":"allow_once"}]}`)))
+	if outcome(t, out) != `{"outcome":{"outcome":"cancelled"}}` {
+		t.Fatalf("no reject: %s", outcome(t, out))
+	}
+
+	// The heuristic without the questionnaire: prefix still renders the card.
+	r = newUpdRig(t)
+	r.answer = QuestionResult{Action: "accept", Answers: []QuestionAnswer{{Selected: []string{"Beta"}}}}
+	out, _ = r.m.permission(context.Background(), r.s, r.h, toPlain(jobj(t, `{"toolCall":{"toolCallId":"ask-2","title":"Pick","kind":"other"},
+		"options":[{"optionId":"a","name":"Alpha","kind":"allow_once"},{"optionId":"b","name":"Beta","kind":"allow_once"},{"optionId":"r","name":"No","kind":"reject_once"}]}`)))
+	if outcome(t, out) != `{"outcome":{"outcome":"selected","optionId":"b"}}` || len(r.approvals) != 0 {
+		t.Fatalf("heuristic: %s %+v", outcome(t, out), r.approvals)
+	}
+}
+
 func TestElicitationBridge(t *testing.T) {
 	r := newUpdRig(t)
 	out, _ := r.m.elicitation(context.Background(), r.s, r.h, jobj(t, `{"mode":"url"}`))
