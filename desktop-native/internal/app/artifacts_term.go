@@ -55,6 +55,7 @@ type artTermSession struct {
 	frame      uint32
 	cacheKey   string
 	lastChange uint32
+	bgImg      bool // term_bg.go: art-term-area already painted the background image
 }
 
 // artTermState is the tab's state (TerminalContext).
@@ -586,7 +587,19 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 		area := ui.Column(c.Key("art-term-area"))
 		a.artTermArea(c, st, area.LayoutBounds())
 		a.artTermAutoCreate(s, agent != nil)
-		area.Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(p.Background).Clip().Children(func() {
+		bg := a.termBgResolved()
+		paintAreaBg := !onAgent && bg.active()
+		areaBg := p.Background
+		if paintAreaBg {
+			areaBg = canvasPalette(p).Background
+		}
+		area.Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(areaBg).Clip()
+		if paintAreaBg {
+			area.Draw(func(pt *ui.Painter, r ui.Rect) {
+				termBgPaint(pt, r, bg)
+			})
+		}
+		area.Children(func() {
 			if onAgent {
 				a.artHdAgentScreen(c, p, s, agent)
 				return
@@ -595,6 +608,7 @@ func (a *App) artTerminalTab(c *ui.Context, p *theme.Palette, s *artState, visib
 				a.artTermEmpty(c, p, s)
 				return
 			}
+			ss.bgImg = paintAreaBg
 			ui.Column(c.Key("art-term-inset")).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Padding(artTermInset).Children(func() {
 				a.artTermGrid(c.Key("grid-"+ss.id), p, s, ss)
 			})

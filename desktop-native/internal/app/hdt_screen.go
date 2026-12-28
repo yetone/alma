@@ -414,6 +414,12 @@ func hdtPaint(pt *ui.Painter, p *theme.Palette, rows []*hdtRow, m hdtMetrics, x,
 // hdtPaintOn is hdtPaint with def the text color a run with none of its
 // own inherits (a painted screen's, herdr.ScreenBackground).
 func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook) {
+	hdtPaintOnBg(pt, p, def, rows, m, x, y, clip, sel, look, false, herdr.Color{})
+}
+
+// hdtPaintOnBg is hdtPaintOn that can skip cell fills matching defaultBg so
+// a configured terminal wallpaper stays visible behind uniform TUI canvases.
+func hdtPaintOnBg(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, m hdtMetrics, x, y float32, clip ui.Rect, sel hdtSel, look n3bLook, skipDefaultBg bool, defaultBg herdr.Color) {
 	if sc := pt.Scale(); sc > 0 {
 		x = float32(math.Round(float64(x*sc))) / sc
 		y = float32(math.Round(float64(y*sc))) / sc
@@ -431,6 +437,9 @@ func hdtPaintOn(pt *ui.Painter, p *theme.Palette, def ui.Color, rows []*hdtRow, 
 			_, bgc, op := herdr.SpanColors(ru.style)
 			if ru.style.Cursor && look.drawn() {
 				pt.Fill(ui.Rect{X: x + ru.x, Y: boxY, W: ru.w, H: boxH}, n3bCellFg(p, ru.style), 0) // n3b: the block
+				continue
+			}
+			if skipDefaultBg && bgc == defaultBg {
 				continue
 			}
 			if bg, ok := hdtColorOf(p, bgc, ui.Transparent); ok {
@@ -942,18 +951,32 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		})
 		look := a.n3bLookOf(st, face)
 		a.n3bDrop(g, st)
+		bg := a.termBgResolved()
+		paintedOnMain := a.bgPaintedOnMain
 		services := c.Services()
 		g.Draw(func(pt *ui.Painter, r ui.Rect) {
 			if !animating && r.W > 0 && r.H > 0 && (math.Abs(float64(r.W-b.W)) > 0.5 || math.Abs(float64(r.H-b.H)) > 0.5) {
 				services.Invalidate()
 			}
 			pt.Live() // a new screen is painted as it comes (paintNew)
+			cp := canvasPalette(p)
 			paintBg, paintFg, painted := st.paintColors(p)
-			if painted {
+			skipDefaultBg := false
+			var defaultBg herdr.Color
+			if bg.active() {
+				if !paintedOnMain {
+					pt.Fill(r, cp.Background, 0)
+					termBgPaint(pt, r, bg)
+				}
+				if painted {
+					skipDefaultBg = true
+					defaultBg = st.paintBg
+				}
+			} else if painted {
 				pt.Fill(r, paintBg, 0) // the scroller's own background: under its padding and gutter too
 			}
 			pt.Clip(ui.Rect{X: r.X, Y: r.Y, W: r.W - z6cbGutterW(), H: r.H}, 0, func() { // z6: not under the gutter
-				hdtPaintOn(pt, p, paintFg, st.rows, st.metrics, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, st.sel, look.at(pt))
+				hdtPaintOnBg(pt, p, paintFg, st.rows, st.metrics, r.X+hdtPadX-st.scrollX, r.Y+st.top-st.scrollY, r, st.sel, look.at(pt), skipDefaultBg, defaultBg)
 			})
 			hdtPaintBar(pt, p, st, r)
 		})

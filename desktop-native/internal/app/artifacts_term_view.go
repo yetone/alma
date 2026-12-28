@@ -297,7 +297,9 @@ func (a *App) artTermGrid(c *ui.Context, p *theme.Palette, s *artState, ss *artT
 // cursor.
 func (ss *artTermSession) draw(p *ui.Painter, r ui.Rect, m *artTermMetrics, th *artTermTheme, focused, blinkOn bool) {
 	vt := ss.vt
-	p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H}, th.bg, 0)
+	if !ss.bgImg {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H}, th.bg, 0)
+	}
 	if vt == nil {
 		return
 	}

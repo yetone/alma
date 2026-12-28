@@ -67,7 +67,11 @@ var settingsResetPaths = map[string][]string{
 		"ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
 		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", hdsMergePath, leadFoldPath, botDMChatViewPath, "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle", msgStrongPath,
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",
-		"terminal.fontFamily", "terminal.fontSize", "terminal.persistTerminals", "terminal.cursorBlink",
+		chatBgImagePath, chatBgOpacityPath, chatBgStretchPath, chatBgAlignPath,
+		bgCoverSidebarPath,
+		"terminal.fontFamily", "terminal.fontSize",
+		termBgImagePath, termBgOpacityPath, termBgStretchPath, termBgAlignPath,
+		"terminal.persistTerminals", "terminal.cursorBlink",
 		"terminal.confirmClose",
 	},
 	"chat": {

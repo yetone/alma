@@ -156,6 +156,21 @@ export interface AppSettings {
         // Render Edit/Write tool calls as full syntax-highlighted diff views (default true);
         // disable on low-end hardware to avoid streaming jank — a lightweight summary is shown instead
         showEditDiffPreview?: boolean;
+        // Chat background image settings (desktop-native term_bg.go)
+        chatBackgroundImage?: string; // Path to an imported chat background image; '' for none
+        chatBackgroundImageOpacity?: number; // Background image opacity (0-1)
+        chatBackgroundImageStretchMode?: 'uniformToFill' | 'uniform' | 'fill' | 'none'; // Background stretch mode
+        chatBackgroundImageAlignment?:
+            | 'center'
+            | 'left'
+            | 'top'
+            | 'right'
+            | 'bottom'
+            | 'topLeft'
+            | 'topRight'
+            | 'bottomLeft'
+            | 'bottomRight'; // Background alignment
+        backgroundCoverSidebar?: boolean; // Paint active main background across sidebar as well
         // Trackpad haptic feedback for the conversation timeline rail (macOS Force Touch only)
         haptics?: {
             enabled: boolean;
@@ -468,6 +483,19 @@ export interface AppSettings {
     terminal: {
         fontFamily: string; // Font family for terminal (e.g., 'Menlo', 'Fira Code')
         fontSize: number; // Font size in pixels (8-24)
+        backgroundImage?: string; // Path to an imported terminal background image; '' for none
+        backgroundImageOpacity?: number; // Background image opacity (0-1, Windows Terminal compatible)
+        backgroundImageStretchMode?: 'uniformToFill' | 'uniform' | 'fill' | 'none'; // Windows Terminal stretch mode
+        backgroundImageAlignment?:
+            | 'center'
+            | 'left'
+            | 'top'
+            | 'right'
+            | 'bottom'
+            | 'topLeft'
+            | 'topRight'
+            | 'bottomLeft'
+            | 'bottomRight'; // Windows Terminal alignment
         persistTerminals: boolean; // Keep terminals alive across thread switches
         cursorBlink: boolean; // Whether the terminal cursor should blink
         shell?: string; // Program a new terminal tab runs; '' or missing for the default (shellDetector.getTerminalShell)
