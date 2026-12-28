@@ -222,6 +222,9 @@ func toSession(r row) (*jsonx.Object, error) {
 	m.json("highlights", r.get("highlights"), emptyArr)
 	m.raw("createdAt", r.get("created_at"))
 	m.raw("updatedAt", r.get("updated_at"))
+	if d, ok := r.get("device_id").(string); ok && d != "" && d != "local" {
+		m.put("deviceId", d, nil)
+	}
 	return m.done()
 }
 

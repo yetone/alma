@@ -368,7 +368,10 @@ func (a *App) hdsConnect(base string) {
 			return
 		}
 		reg := herdr.NewRegistry(base, hdmRemote(), hdsPrefs{})
-		hdmRemote().OnStatus(reg.TakeStatus)
+		hdmRemote().OnStatus(func(id string, st herdr.TunnelStatus) {
+			reg.TakeStatus(id, st)
+			guiActivityOnTunnelStatus(id, st)
+		})
 		a.hds.reg = reg
 		a.hds.watched = map[string]bool{}
 		reg.Subscribe(func() { a.update(func() { a.updRestoreStep() }) })
@@ -391,7 +394,10 @@ func (a *App) hdsConnectClientOnly() {
 			return
 		}
 		reg := herdr.NewRegistry("", hdmRemote(), hdsPrefs{})
-		hdmRemote().OnStatus(reg.TakeStatus)
+		hdmRemote().OnStatus(func(id string, st herdr.TunnelStatus) {
+			reg.TakeStatus(id, st)
+			guiActivityOnTunnelStatus(id, st)
+		})
 		a.hds.reg = reg
 		a.hds.watched = map[string]bool{}
 		reg.Subscribe(func() { a.update(func() { a.updRestoreStep() }) })

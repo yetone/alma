@@ -128,6 +128,7 @@ func (a *App) fa6PowerStart(client *api.Client) {
 
 // fa6PowerEvent tells the server a power event.
 func (a *App) fa6PowerEvent(name string) {
+	guiActivityPowerEvent(name)
 	client := a.fa6Power().client.Load()
 	if client == nil {
 		return

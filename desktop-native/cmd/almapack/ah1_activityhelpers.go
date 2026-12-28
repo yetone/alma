@@ -19,7 +19,7 @@ func (p *packer) ah1StageActivityHelpers(srv string) {
 	if p.goos != "darwin" {
 		return
 	}
-	out := filepath.Join(srv, "resources", "activity-helpers")
+	out := filepath.Join(filepath.Dir(srv), "activity-helpers")
 	if runtime.GOOS != "darwin" {
 		logf("warning: the Activity Recorder's helpers need macOS (swiftc) to build; shipping without them")
 		return
@@ -36,5 +36,5 @@ func (p *packer) ah1StageActivityHelpers(srv string) {
 		logf("warning: the Activity Recorder's helpers do not build (%v); shipping without them", err)
 		return
 	}
-	logf("Staged %s", filepath.Join("alma-server", "resources", "activity-helpers"))
+	logf("Staged %s", filepath.Join("Resources", "activity-helpers"))
 }
