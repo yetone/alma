@@ -111,5 +111,9 @@ final class HerdrSentTests: XCTestCase {
         XCTAssertEqual(items.first { $0.name == "path" }?.value, "~/out/C++ & co=1.pdf")
         XCTAssertEqual(HerdrSent.name("/Users/me/out/报告.pdf"), "报告.pdf")
         XCTAssertEqual(HerdrSent.name(#"C:\Users\me\r.pdf"#), "r.pdf")
+        let videoPath = "/tmp/breeze_ref/promo_A.mp4"
+        XCTAssertTrue(ChatFilePart.isVideoName(HerdrSent.name(videoPath)))
+        let videoRoute = HerdrSent.url(pane: "hc:t1kc", path: videoPath)
+        XCTAssertEqual(AlmaAPI.backendImagePath(for: videoRoute), videoRoute)
     }
 }

@@ -293,6 +293,19 @@ data class Part(
     fun withThread(id: String) = copy(threadIdHint = id)
 
     companion object {
+        /**
+         * An ACP agent's title for a shell call is the whole script, up to
+         * 100 KB of it, and a name is read at every step of a scroll (#814).
+         * One line is all that ever shows; `input` and `raw` keep the script.
+         */
+        const val NAME_MAX = 1000
+
+        fun cutName(s: String): String {
+            if (s.length <= NAME_MAX) return s
+            val n = if (s[NAME_MAX - 1].isHighSurrogate()) NAME_MAX - 1 else NAME_MAX
+            return s.substring(0, n) + "…"
+        }
+
         fun from(json: JsonValue, index: Int = 0): Part {
             val type = json["type"]?.string ?: ""
             var toolName: String? = null
@@ -301,8 +314,8 @@ data class Part(
                 type == "reasoning" -> PartKind.Reasoning
                 type == "file" -> PartKind.File
                 type == "step-start" -> PartKind.StepStart
-                type == "dynamic-tool" -> { toolName = json["toolName"]?.string ?: "tool"; PartKind.Tool }
-                type.startsWith("tool-") -> { toolName = type.removePrefix("tool-"); PartKind.Tool }
+                type == "dynamic-tool" -> { toolName = cutName(json["toolName"]?.string ?: "tool"); PartKind.Tool }
+                type.startsWith("tool-") -> { toolName = cutName(type.removePrefix("tool-")); PartKind.Tool }
                 else -> PartKind.Other(type)
             }
             val so = json["streamingOutput"]

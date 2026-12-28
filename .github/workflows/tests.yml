@@ -12,7 +12,10 @@ on:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a run is left to finish: pushes come faster than the unit tests
+  # run, and cancelling left 47 of 60 runs without a verdict and none green.
+  # A newer push still replaces the one that waits.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   unit:

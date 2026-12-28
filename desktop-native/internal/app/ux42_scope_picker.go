@@ -220,7 +220,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 		panel.Children(func() {
 			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, luSearch).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.5)
-				ph := i18n.T("workspace.searchProjects", "Search projects...")
+				ph := i18n.T("workspace.searchProjects", "Search projects…")
 				in := ui.TextInputBase(c.Key("ux42-search"), &st.q).PlainSelection().Placeholder(ph).Label(ph).
 					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(textSm).LineHeight(lhSm).
 					Grow(1).Height(32.5).Padding(0, 6.5).Background(ui.Transparent).BorderWidth(0)

@@ -116,6 +116,7 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 	s.fv.clusterX = anim(sbClusterKey{}, a.sbClusterRest(open), sbLayerDur)
 	outer.Width(s.fv.mainLeft)
 	if !open && op < 0.004 {
+		a.hdsDialogsAlone(c, p) // hds_dialogs.go
 		return
 	}
 	outer.Children(func() {

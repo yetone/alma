@@ -26,7 +26,7 @@ enum class Feature(val id: String, private val title: String) {
     Bots("bots", "Bots & Rooms"),
     Boards("boards", "Boards"),
     Legion("legion", ""),
-    Quota("quota", "Quota Left"),
+    Quota("quota", "Quota left"),
     Goals("goals", "Goals & Loops"),
     ScheduledSend("scheduledSend", "Schedule a Send"),
     PromptOptimize("promptOptimize", "Optimize prompt"),
@@ -71,7 +71,7 @@ fun AppSettings.shows(f: Feature): Boolean = f.id !in hiddenFeatures
 
 @Composable
 fun FeaturesSettings(app: AppModel) {
-    SettingsPageScaffold("Features to Show") {
+    SettingsPageScaffold("Features to show") {
         for ((title, items) in Feature.groups) {
             IosSection(header = title) {
                 for (f in items) {

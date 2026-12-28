@@ -377,11 +377,11 @@ struct Part: Sendable, Equatable, Identifiable {
         case "step-start": kind = .stepStart
         case "dynamic-tool":
             kind = .tool
-            toolName = json["toolName"]?.string ?? "tool"
+            toolName = Self.cutName(json["toolName"]?.string ?? "tool")
         default:
             if type.hasPrefix("tool-") {
                 kind = .tool
-                toolName = String(type.dropFirst(5))
+                toolName = Self.cutName(type.dropFirst(5))
             } else {
                 kind = .other(type)
             }
@@ -400,6 +400,15 @@ struct Part: Sendable, Equatable, Identifiable {
         if let so = json["streamingOutput"] {
             streamingOutput = StreamingOutput(stdout: so["stdout"]?.string ?? "", stderr: so["stderr"]?.string ?? "")
         }
+    }
+
+    /// An ACP agent's title for a shell call is the whole script, up to
+    /// 100 KB of it, and a name is read at every step of a scroll (#814).
+    /// One line is all that ever shows; `input` and `raw` keep the script.
+    static let nameMax = 1000
+
+    static func cutName(_ s: some StringProtocol) -> String {
+        s.utf8.count <= nameMax ? String(s) : String(s.prefix(nameMax)) + "…"
     }
 
     /// Set by the row that renders the part; parts don't carry their thread.

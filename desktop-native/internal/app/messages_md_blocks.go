@@ -513,12 +513,12 @@ func (a *App) msgStrudelBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 					icon := luCopy
 					label := i18n.T("common.copy", "Copy")
 					if mdCopied(c, st) {
-						icon, label = luCheck, i18n.T("codeBlock.copied", "Copied!")
+						icon, label = luCheck, i18n.T("codeBlock.copied", "Copied")
 					}
 					if (ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.MutedForeground}).build(c, p, icon, label).Clicked() {
 						mdCopy(c, st, code)
 					}
-					if (ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.MutedForeground}).build(c, p, mdIcExternalLink, i18n.T("liveCoding.openInEditor", "Open in Editor")).Clicked() {
+					if (ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.MutedForeground}).build(c, p, mdIcExternalLink, i18n.T("liveCoding.openInEditor", "Open in editor")).Clicked() {
 						a.msgOpenLiveCoding(code, false)
 					}
 				})
@@ -538,7 +538,7 @@ func (a *App) msgStrudelBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 				if b.Open {
 					btn.Opacity(0.5)
 				}
-				btn.Children(func() { ui.Icon(c, mdIcPlay).Size(13, 13).Margin(0, 0, 0, 1.625).TextColor(p.Foreground) })
+				btn.Children(func() { ui.Icon(c, mdIcPlay).Size(13, 13).TextColor(p.Foreground) })
 				if btn.Clicked() && !b.Open {
 					a.msgOpenLiveCoding(code, true)
 				}

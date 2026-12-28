@@ -103,7 +103,7 @@ func (a *App) ssDialogFor(c *ui.Context, p *theme.Palette, hd *hdcPaneSt) {
 	}
 	msgDialog(c, p, "ss-dialog", &ssDlg.pres, ssDlg.open, cancel, 380, func() {
 		g4DlgHeader(c, p, i18n.T("chat.scheduledSend.title", "Schedule a send"), "")
-		ui.Column(c).Gap(8).Padding(0, 19.5, 6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(8).Padding(0, sgStep16, sgStep6, sgStep16).Children(func() {
 			msg := g3Input(c.Key("ss-text"), p, &ssDlg.text, i18n.T("chat.scheduledSend.continue", "Continue")).MinWidth(0).Radius(swCardRadius)
 			if msg.Submitted() {
 				submit()

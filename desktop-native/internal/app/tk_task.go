@@ -509,9 +509,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 							ui.Column(c.Key(r.msg.ID)).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.2)).
 								Padding(9.75).Gap(6.5).Children(func() {
 								ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, strings.ToUpper(i18n.T("chat.taskResume.runLabel", "Run {{index}}", "index", ri+1))).
-										FontSize(10).LineHeight(1.4).FontWeight(500).LetterSpacing(1.8).TextColor(p.SecondaryFg).
-										Background(p.Secondary).Padding(1.625, 6.5).Radius(radiusMd)
+									mgLabelText(c, p, i18n.T("chat.taskResume.runLabel", "Run {{index}}", "index", ri+1))
 									if r.streaming {
 										ui.Text(c, i18n.T("chat.taskResume.resuming", "Resuming…")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 									}

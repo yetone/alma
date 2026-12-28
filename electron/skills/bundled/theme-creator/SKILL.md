@@ -55,7 +55,7 @@ Alma custom themes use the **NvChad Base46** structure (`base30` for UI surfaces
 
 ### Record Fields (`POST /api/custom-themes` & `PUT /api/custom-themes/:id`)
 - `name` (**required**, unique string): lowercase kebab-case internal slug (`^[a-z0-9-]+$`, e.g. `"kyoto-matcha-dark"`). Selection in settings references `"custom:<name>"` (NOT `id` or `displayName`).
-- `displayName` (**required**, string): human-readable name shown in `Settings → Color Scheme` (e.g. `"Kyoto Matcha Dark"`).
+- `displayName` (**required**, string): human-readable name shown in `Settings → Color scheme` (e.g. `"Kyoto Matcha Dark"`).
 - `type` (**required**, `"dark"` | `"light"`): controls how Alma maps `base30` tokens to UI surfaces and which mode grid displays the theme.
 - `base30` (**required**, object): all 30 standard UI color tokens (+ 4 optional tokens: chat bubble and inline code).
 - `base16` (**required**, object): all 16 syntax & terminal tokens (`base00`–`base0F`).
@@ -269,5 +269,5 @@ To remove an unwanted draft (`DELETE /api/custom-themes/<id>`), first reset `the
 Once verified, give a concise summary:
 - Theme **display name**, internal name (`custom:<name>`), ID, and mode (`dark` / `light`)
 - Key swatches used (canvas, sidebar/card, primary text, primary accent, secondary accent)
-- Confirmation that it is applied live now (and that they can inspect, fine-tune, export, or switch anytime in `Settings → Color Scheme`)
+- Confirmation that it is applied live now (and that they can inspect, fine-tune, export, or switch anytime in `Settings → Color scheme`)
 - 2–4 quick follow-up ideas (e.g., higher contrast, warmer/cooler background, softer/bolder accent, custom inline code colors, square corners or retro chrome, or creating a matching Light/Dark companion theme)

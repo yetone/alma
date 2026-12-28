@@ -76,7 +76,12 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
 			if !a.qwQuickChat() {
 				split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
-				cmpInColumnW(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW(), a.paneComposerW(col, split))
+				w := a.paneComposerW(col, split)
+				if ts != nil && a.botIMThread(ts.id) {
+					cmpInBotIMColumnW(col, a.ccwMaxW(), w)
+				} else {
+					cmpInColumnW(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW(), w)
+				}
 			}
 			a.cgRevealFade(c, col, cgRevInput).Children(func() { // cg_reveal.go
 				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
@@ -857,4 +862,22 @@ func cmpInColumnW(col ui.Element, listR, maxW, w float32) {
 	lerp := func(a, b float32) float32 { return a + (b-a)*f }
 	el, er := ccwExtra(w, maxW, cgListPadL, listR)
 	col.Padding(0, lerp(9.1, listR+cmpColPadR)+er, lerp(9.75, cmpColPadB), lerp(9.75, cmpColPadL)+el)
+}
+
+// cmpInBotIMColumnW stands the composer on a bot room's or bot DM's IM
+// bubble column (bots_im.go): the stream has no timeline rail and no
+// extra row padding (its bubbles span [botIMPadX+el, w-botIMPadX-er]),
+// so the composer takes the same column instead of chatList's deeper
+// insets (which left it narrower than the bubbles). Below 560pt (where
+// ccwExtra is always 0) it eases back toward the 9.75/9.1 insets so the
+// toolbar keeps its room and the composer is never narrower than the
+// stream.
+func cmpInBotIMColumnW(col ui.Element, maxW, w float32) {
+	f := float32(1)
+	if w > 0 {
+		f = min(max((w-380)/180, 0), 1)
+	}
+	lerp := func(a, b float32) float32 { return a + (b-a)*f }
+	el, er := ccwExtra(w, maxW, botIMPadX, botIMPadX)
+	col.Padding(0, lerp(9.1, botIMPadX)+er, lerp(9.75, cmpColPadB), lerp(9.75, botIMPadX)+el)
 }

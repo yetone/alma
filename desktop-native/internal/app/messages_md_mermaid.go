@@ -1180,7 +1180,7 @@ func (a *App) msgMermaidBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 				mdDivider(c, p, 1.625)
 				icon, label := msgIcCopy, i18n.T("codeBlock.copyCode", "Copy code")
 				if mdCopied(c, st) {
-					icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied!")
+					icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied")
 				}
 				if merToolBtn(c, p, icon, label, false) {
 					mdCopy(c, st, code)

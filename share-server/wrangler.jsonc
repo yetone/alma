@@ -1,0 +1,35 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4/config-schema.json",
+  "name": "alma-share",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "share.alma.now", "custom_domain": true }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "SHARES_BUCKET",
+      "bucket_name": "alma-shares"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "SHARES_DB",
+      "database_name": "alma-shares-db",
+      "database_id": "5e7b79a6-a34c-4f9b-b189-ffc940a8f6b1",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  },
+  // Secrets (wrangler secret put):
+  //   COOKIE_SIGNING_SECRET  HMAC signing key for passcode unlock cookies (alma_pass_<slug>)
+  //   RELAY_TOKEN_SECRET     shared with relay.alma.now & Alma account service; set REQUIRE_ACCOUNT_AUTH="1" once bound
+  //   SELF_HOST_API_KEY      optional static bearer key for self-hosted deployments
+  "vars": {
+    "PUBLIC_ORIGIN": "https://share.alma.now"
+  },
+  "observability": { "enabled": true }
+}

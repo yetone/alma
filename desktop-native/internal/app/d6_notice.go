@@ -209,7 +209,8 @@ func (a *App) d6NoticeActions(c *ui.Context, p *theme.Palette, m *api.Message, s
 	})
 }
 
-// d6ErrText is err.message: the server's error text ("Already approved").
+// d6ErrText is an error as people read it: the server's own words ("Already
+// approved"), without the "alma api 409:" a client error starts with.
 func d6ErrText(err error) string {
 	var ae *api.Error
 	if errors.As(err, &ae) && ae.Message != "" {

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -307,10 +306,7 @@ fun ChatVideoCard(url: String, name: String) {
                 contentAlignment = Alignment.Center,
             ) {
                 if (loading) Spinner(SpinnerSize.small)
-                else Sym(
-                    if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary,
-                    Modifier.offset(x = if (failure == null) 2.dp else 0.dp),
-                )
+                else Sym(if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary)
             }
             T(
                 failure ?: name, IosFont.caption2, Theme.Text.secondary,

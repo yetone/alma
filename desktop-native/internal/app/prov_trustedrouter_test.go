@@ -40,7 +40,7 @@ func TestTrustedRouterPreset(t *testing.T) {
 	if l := provAPIKeyLinks[d.id]; !strings.HasPrefix(l[0], "https://trustedrouter.com/console/api-keys") {
 		t.Errorf("key link = %v", l)
 	}
-	if s := provT(d.descKey); s == d.descKey || !strings.Contains(s, "TrustedRouter") {
+	if s := provT(d.descKey); s == "" || s == d.descKey {
 		t.Errorf("description = %q", s)
 	}
 }

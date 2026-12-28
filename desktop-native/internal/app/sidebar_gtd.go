@@ -461,6 +461,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		area := ui.Column(c.Key("sbGtdArea")).Grow(1).MinHeight(0)
 		area.Children(func() {
 			g := &s.gtdGlide
+			g.wash = true           // nested under a group's rule, as a project's chats
 			g.begin(p, mgRowRadius) // the sliding selection (mg_glide.go)
 			s.glideIn = g
 			list := ui.List(c, &s.gtdList, lead+len(s.gtdItems), func(i int) {
@@ -769,8 +770,10 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 			ch.Rotate(ch.AnimateWith(sbGtdChevKey{}, rot, sbProjChevDur, sbGtdChevEase))
 			ch.Opacity(fadeValue(ch, sbGtdChevShowKey{}, show, hoverDuration))
 		})
-		ui.Text(c, strconv.Itoa(it.count)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
-			TextColor(p.MutedForeground.Alpha(0.8)).NoWrap().Shrink(0).MarginEnd(2)
+		if it.count > 0 {
+			ui.Text(c, strconv.Itoa(it.count)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
+				TextColor(p.MutedForeground.Alpha(0.8)).NoWrap().Shrink(0)
+		}
 	})
 	if b.Clicked() {
 		a.sbGtdToggle(it.sec)
@@ -802,7 +805,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		lgLeafGuide(c, p, sbGtdRowX()+lgLeafGuideX(it.nest.lgLeaf.baseDepth, denGap), it.nest.lgLeaf.last)
 	}
 	ui.Box(c.Key(it.key)).Padding(0, sbGtdInset, 0, sbGtdRowX()).Children(func() {
-		row := ui.ButtonBase(c.Key("row")).MinHeight(denH).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(11.7).PaddingY(denPY).Gap(denGap)
+		row := ui.ButtonBase(c.Key("row")).MinHeight(denH).Radius(mgRowRadius).PaddingStart(denPS).PaddingEnd(8).PaddingY(denPY).Gap(denGap)
 		row.AlignItems(ui.Center).Label(title)
 		if it.nest.isLgLeaf {
 			row.MarginStart(lgLeafIndent(it.nest.lgLeaf.baseDepth, it.nest.lgLeaf.sessDepth, denGap)) // legion_nest.go
@@ -827,8 +830,10 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 		case on:
 			row.Background(p.Primary.Alpha(0.2))
 		case under: // the list's sliding selection (mg_glide.go)
-		case active && !glide: // Magpie: the open one lifted white on its ring
+		case active && !glide && w3On(): // retro themes keep their own card
 			sbOnLook(row, p)
+		case active && !glide:
+			row.Background(mgNavHl(p))
 		case active:
 		case sideActive:
 			sbSideOnLook(row, p)
@@ -1121,7 +1126,7 @@ func (a *App) sbGtdMenu(c *ui.Context, p *theme.Palette) {
 		panel.Children(func() {
 			l := &s.lp.labels
 			if m.labelID == "" {
-				if sbMenuItem(c, p, "add", sbITag, p.Foreground, i18n.T("sidebar.gtd.addLabel", "Add Label"), p.Foreground, nil).Margin(0).Clicked() && open {
+				if sbMenuItem(c, p, "add", sbITag, p.Foreground, i18n.T("sidebar.gtd.addLabel", "Add label"), p.Foreground, nil).Margin(0).Clicked() && open {
 					a.uiSOpenLabelDialog(l, nil)
 					s.gtdMenu = nil
 				}
@@ -1143,7 +1148,7 @@ func (a *App) sbGtdMenu(c *ui.Context, p *theme.Palette) {
 				s.gtdMenu = nil
 			}
 			menuSeparator(c, p)
-			if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.gtd.deleteLabel", "Delete Label"), p.Destructive, nil).Margin(0).Clicked() && open {
+			if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("sidebar.gtd.deleteLabel", "Delete label"), p.Destructive, nil).Margin(0).Clicked() && open {
 				l.del, l.delShow = lb, true
 				fa1GTDLabelDel(l, lb) // fa1_gtdlabel.go: the sidebar.gtd wording
 				s.gtdMenu = nil

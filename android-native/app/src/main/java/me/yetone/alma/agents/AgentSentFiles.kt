@@ -40,6 +40,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.ChatFileParts
+import me.yetone.alma.chat.ChatVideoCard
 import me.yetone.alma.chat.FileChip
 import me.yetone.alma.chat.WidgetPlaceholder
 import me.yetone.alma.chat.WidgetView
@@ -250,7 +252,9 @@ object HerdrSent {
         return words
     }
 
-    fun name(path: String): String = path.trimEnd('/').substringAfterLast('/').takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "file"
+    fun name(path: String): String =
+        path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
+            .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "file"
 
     fun isImage(path: String): Boolean = name(path).substringAfterLast('.', "").lowercase() in HerdrMedia.extensions
 
@@ -321,7 +325,7 @@ object HerdrSent {
 }
 
 /** Under a group of steps, the files its calls sent: pictures as
- *  pictures, widgets drawn, other files as cards. */
+ *  pictures, videos as video cards, widgets drawn, other files as cards. */
 @Composable
 fun AgentSentFiles(sent: List<HerdrSent.Sent>) {
     val pane = LocalHerdrPaneID.current ?: return
@@ -335,8 +339,13 @@ fun AgentSentFiles(sent: List<HerdrSent.Sent>) {
         }
         others.forEach {
             key(it.path) {
-                if (it.widget) AgentSentWidget(pane, it.path, it.title)
-                else SentFileCard(HerdrSent.url(pane, it.path), it.path)
+                val route = HerdrSent.url(pane, it.path)
+                val name = HerdrSent.name(it.path)
+                when {
+                    it.widget -> AgentSentWidget(pane, it.path, it.title)
+                    ChatFileParts.isVideo(name, null) -> ChatVideoCard(route, name)
+                    else -> SentFileCard(route, it.path)
+                }
             }
         }
     }
@@ -382,13 +391,19 @@ fun AgentSentWidget(pane: String, path: String, title: String) {
         SentFileCard(route, path)
         return
     }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (title.isNotEmpty()) {
-            Text(title, style = IosFont.footnote.copy(fontWeight = FontWeight.Medium), color = Theme.Text.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        val page = html
-        if (page == null) WidgetPlaceholder()
-        else WidgetView(null, page, onPrompt = sendPrompt) { SentFileCard(route, path) }
+    val page = html
+    if (page == null) {
+        WidgetPlaceholder()
+    } else {
+        WidgetView(
+            part = null,
+            html = page,
+            titleOverride = title.ifEmpty { HerdrSent.name(path) },
+            herdrPane = pane,
+            herdrPath = path,
+            computer = computer,
+            onPrompt = sendPrompt,
+        ) { SentFileCard(route, path) }
     }
 }
 

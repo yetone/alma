@@ -968,6 +968,40 @@ private fun AgentChatView(
         }
         return true
     }
+    /** Edit on the queue: what waits comes back out of the agent and into the
+     *  field, ahead of what is there, its quotes and files with it. On the
+     *  app's scope: the words are out of the agent, whoever is looking. */
+    suspend fun editQueued() {
+        val p = latestPane
+        val chat = model
+        sendScope.launch {
+            // One just sent is still on its way there, and comes back as well.
+            var waited = 0
+            while (chat.asChip.isNotEmpty() && waited < 30) { delay(100); waited++ }
+            chat.takeBack()
+            try {
+                val back = agents.backend.takeQueue(p.id)
+                val text = AgentQueued.display(back.text)
+                val split = HerdrQuote.splitAll(text)
+                Haptics.impact(Haptics.Impact.Light)
+                chat.tookBack(true)
+                AgentUnsent.giveBack(agents.pairingId, p.id, AgentUnsent.Message(
+                    split?.second ?: text,
+                    back.files.map(ComposerAttachment::sent),
+                    split?.let { HerdrQuote.agentQuotes(it.first, chat.items, p.id) }.orEmpty(),
+                    focuses = true,
+                ))
+            } catch (e: CancellationException) {
+                chat.tookBack(false)
+                throw e
+            } catch (e: Throwable) {
+                chat.tookBack(false)
+                val said = HerdrResend.errorText(e)
+                if (e is HerdrQueue.Taken) Haptics.notify(Haptics.Notify.Warning)
+                restoredPrompt = if (e is HerdrQueue.Taken) RestoredPrompt("", notice = said) else RestoredPrompt("", error = said)
+            }
+        }.join()
+    }
     val resendActions = remember(pane.id, canRewind) {
         if (!canRewind) null else HerdrResendActions(
             edit = { editing = it },
@@ -1463,7 +1497,7 @@ private fun AgentChatView(
             Column(Modifier.foldedAway(find.open, folded)) {
             val chips = model.chips
             val waits = remember(model) { LastChips() }
-            if (chips.isNotEmpty()) waits.keep(chips, AgentQueued.sendNowKeys(pane.agent, model.queued))
+            if (chips.isNotEmpty()) waits.keep(chips, AgentQueued.sendNowKeys(pane.agent, model.queued), HerdrQueue.canEdit(model.queued))
             // One in the queue again can go out of it again.
             SideEffect { chips.forEach { model.handover.forget(it.key) } }
             CompositionLocalProvider(LocalSendFlight provides model.flight, LocalBubbleHandover provides model.handover) {
@@ -1482,9 +1516,15 @@ private fun AgentChatView(
                     enter = if (LocalReduceMotion.current) EnterTransition.None else if (chips.any { model.flight.hides(it.key) || model.handover.hides(BubbleHandover.Spot(BubbleHandover.Place.Queue, it.key)) }) fadeIn(Motion.snappy()) else floatUpEnter(),
                     exit = if (LocalReduceMotion.current) ExitTransition.None else floatUpExit(),
                 ) {
-                    Box(Modifier.padding(bottom = 8.dp)) { AgentQueuedStack(waits.chips, waits.sendNow?.let { keys -> {
-                        runCatching { agents.sendKeys(pane, keys) }.onFailure { Haptics.notify(Haptics.Notify.Error) }
-                    } }) }
+                    Box(Modifier.padding(bottom = 8.dp)) {
+                        AgentQueuedStack(
+                            waits.chips,
+                            waits.sendNow?.let { keys -> {
+                                runCatching { agents.sendKeys(pane, keys) }.onFailure { Haptics.notify(Haptics.Notify.Error) }
+                            } },
+                            if (waits.edits && editing == null) { -> editQueued() } else null,
+                        )
+                    }
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3024,7 +3064,7 @@ internal fun AgentPromptBanner(
     fun choose(index: Int, seen: PendingPrompt) {
         val option = seen.options[index]
         if (seen.isFreeText(index)) {
-            if (draftFor != option.number) draft = if (option.label.startsWith("Type something")) "" else option.label
+            if (draftFor != option.number) draft = if (option.hasNoWordsYet) "" else option.label
             draftFor = option.number
             editing = option.number
             scope.launch {
@@ -3149,8 +3189,22 @@ internal fun AgentPromptBanner(
         }
     }
 
+    /** Opens agy's write-in field and waits for it: words typed at the
+     *  closed row are dropped, and a digit in them picks another row. */
+    suspend fun openWriteIn(i: Int, now: PendingPrompt): Boolean {
+        val option = now.options[i]
+        if (option.writeInIsOpen) return true
+        if (runCatching { press(option.number, now.row(i), now) }.isFailure) return false
+        repeat(12) {
+            delay(150)
+            if (read().getOrNull()?.let { ANSIText.strip(it).contains(PendingPrompt.WRITE_IN_OPEN) } == true) return true
+        }
+        return false
+    }
+
     /** The user's own words on the "Type something" row: Claude Code ticks
-     *  the row as text lands on it, and a single choice goes with Enter. */
+     *  the row as text lands on it, and a single choice goes with Enter.
+     *  agy's row opens a field first, and Enter sends it in every question. */
     fun type(text: String, index: Int, seen: PendingPrompt) {
         val words = text.trim()
         editing = null
@@ -3159,10 +3213,27 @@ internal fun AgentPromptBanner(
         scope.launch {
             val now = confirm(seen) ?: return@launch
             val i = seen.indexIn(now, index)
+            val option = now.options[i]
+            if (option.isWriteIn) {
+                if (!openWriteIn(i, now)) {
+                    failure = "The write-in field didn't open"
+                    // Another tap on the row brings the words back.
+                    draft = words
+                    draftFor = seen.options[index].number
+                    Haptics.notify(Haptics.Notify.Error)
+                    reread()
+                    return@launch
+                }
+                runCatching { agents.sendText(pane, words) }
+                chosen = option.number
+                runCatching { agents.sendKeys(pane, listOf("enter")) }
+                delay(300)
+                reread()
+                return@launch
+            }
             val steps = now.steps(now.row(i))
             if (steps != null) {
-                val old = now.options[i].label
-                val erase = if (old.startsWith("Type something")) 0 else graphemes(old).size
+                val erase = if (option.hasNoWordsYet) 0 else graphemes(option.label).size
                 runCatching { agents.sendKeys(pane, move(steps) + List(erase) { "backspace" }) }
             } else if (now.fromCall) {
                 // No cursor seen: the row's number takes the cursor to it.
@@ -3381,7 +3452,7 @@ internal fun AgentPromptBanner(
                                             Box {
                                                 if (draft.isEmpty()) {
                                                     T(
-                                                        if (option.label.startsWith("Type something")) "Type something" else option.label,
+                                                        if (option.hasNoWordsYet) "Type something" else option.label,
                                                         IosFont.subheadline, Sys.tertiaryLabel, maxLines = 1,
                                                     )
                                                 }
@@ -4690,8 +4761,17 @@ internal fun AttachmentPreview(a: ComposerAttachment) {
                 ) { Sym("play.fill", 11.dp, Color.White) }
             }
         }
-    } else if (a.isVideo) {
+    } else if (a.isVideo || a.fetches) {
         Box(Modifier.size(64.dp).background(Theme.Text.primary.copy(alpha = 0.06f), RoundedCornerShape(12.dp)))
+        val path = a.path
+        if (a.fetches && path != null) {
+            val api = LocalApp.current?.api(LocalHerdrComputer.current)
+            // Without the picture the tile has the file's name.
+            LaunchedEffect(a, api) {
+                a.thumbnail = me.yetone.alma.support.ImageCache.image(HerdrMedia.url(path), api)?.asImageBitmap()
+                a.fetches = false
+            }
+        }
     } else {
         Column(
             Modifier.size(width = 88.dp, height = 64.dp)
@@ -4849,8 +4929,10 @@ internal fun Modifier.pinsEndOnInset(
 private class LastChips {
     var chips: List<QueuedChip> = emptyList(); private set
     var sendNow: List<String>? = null; private set
-    fun keep(chips: List<QueuedChip>, sendNow: List<String>?) {
+    var edits = false; private set
+    fun keep(chips: List<QueuedChip>, sendNow: List<String>?, edits: Boolean) {
         this.chips = chips
         this.sendNow = sendNow
+        this.edits = edits
     }
 }

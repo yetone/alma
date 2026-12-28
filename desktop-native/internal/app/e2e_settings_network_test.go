@@ -9,10 +9,13 @@ import "time"
 func init() {
 	g6Extras["network"] = func(x *g6Ctx) {
 		tt := x.tt
-		if err := tt.Click("Enable Proxy"); err != nil {
-			x.t.Errorf("network: %v", err)
+		rs := tt.FindAll("Enable proxy") // the row's title, then its switch
+		if len(rs) < 2 {
+			x.t.Errorf("network: no proxy switch: %q", tt.Texts())
 			return
 		}
+		sw := rs[len(rs)-1]
+		tt.ClickAt(sw.X+sw.W/2, sw.Y+sw.H/2)
 		tt.Move(1, 1)
 		x.settle(800 * time.Millisecond)
 		x.shot("net-proxy")
@@ -30,7 +33,7 @@ func init() {
 		x.settle(500 * time.Millisecond)
 		x.shot("net-proxy-system")
 
-		if err := tt.Click("Test Proxy"); err == nil {
+		if err := tt.Click("Test"); err == nil {
 			tt.Move(1, 1)
 			x.settle(6 * time.Second)
 			x.shot("net-proxy-test")

@@ -2983,7 +2983,7 @@ struct AgentsHomeView: View {
         }
         // What the agents' logins have left (X: @Karmiator, #236).
         if app.settings.shows(.quota) {
-            rows.append(AttachMenuItem(title: String(localized: "Quota Left"), image: "gauge.with.dots.needle.33percent") { quotaShown = true })
+            rows.append(AttachMenuItem(title: String(localized: "Quota left"), image: "gauge.with.dots.needle.33percent") { quotaShown = true })
         }
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.

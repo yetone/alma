@@ -712,7 +712,6 @@ struct HoldToTalkPanel: View {
             VStack(spacing: 10) {
                 Text(status)
                     .font(.footnote.weight(.medium))
-                    .tracking(0.4)
                     .foregroundStyle(lit ? look.domeInk : Color.white.opacity(0.85))
                     .contentTransition(.opacity)
                 LevelMeter(level: dictation.level, active: dictation.state == .listening && !busy && !aim.cancels,

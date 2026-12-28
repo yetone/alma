@@ -339,7 +339,7 @@ struct BoardCardSheet: View {
                         .lineLimit(4...12)
                 }
                 Section {
-                    DisclosureGroup("Advanced", isExpanded: $advanced) {
+                    FoldRow("Advanced", isExpanded: $advanced) {
                         BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "Board’s")
                         BoardAgentPicker(agent: agentBinding, inherit: "Board’s")
                         BoardModelField(
@@ -560,7 +560,7 @@ struct BoardCardDetail: View {
             if card.column == .todo {
                 let board = app.boards.board
                 Section {
-                    DisclosureGroup("Advanced", isExpanded: $advanced) {
+                    FoldRow("Advanced", isExpanded: $advanced) {
                         BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "Board’s")
                         BoardAgentPicker(agent: agentBinding(boardAgent: board?.agent), inherit: "Board’s")
                         BoardModelField(
@@ -813,7 +813,7 @@ struct BoardSettingsSheet: View {
                     BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "None")
                 }
                 Section {
-                    DisclosureGroup("Advanced", isExpanded: $advanced) {
+                    FoldRow("Advanced", isExpanded: $advanced) {
                         BoardAgentPicker(agent: agentBinding, inherit: "Default")
                         BoardModelField(agent: agent, cwd: startFolder, inheritedModel: nil, inheritTitle: String(localized: "Default"), model: $model)
                         Toggle("Auto-run To do", isOn: $autoRun)

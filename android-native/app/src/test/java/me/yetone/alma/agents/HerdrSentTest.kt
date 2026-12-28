@@ -1,5 +1,7 @@
 package me.yetone.alma.agents
 
+import me.yetone.alma.chat.ChatFileParts
+import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.L10n
 import org.junit.Assert.assertEquals
@@ -109,6 +111,10 @@ class HerdrSentTest {
         assertEquals("/api/herdr/sent?pane=p%201&path=/Users/me/a%20b.pdf", HerdrSent.url("p 1", "/Users/me/a b.pdf"))
         assertEquals("/api/herdr/sent?pane=p1&path=~/Downloads/r.pdf", HerdrSent.url("p1", "~/Downloads/r.pdf"))
         assertEquals("报告 (v2).pdf", HerdrSent.name("/Users/me/out/报告 (v2).pdf"))
+        assertEquals("r.pdf", HerdrSent.name("""C:\Users\me\r.pdf"""))
+        val videoRoute = HerdrSent.url("hc:t1kc", "/tmp/breeze_ref/promo_A.mp4")
+        assertEquals(true, ChatFileParts.isVideo(HerdrSent.name("/tmp/breeze_ref/promo_A.mp4"), null))
+        assertEquals(videoRoute, AlmaApi.backendImagePath(videoRoute))
         assertEquals(true, HerdrSent.isImage("/tmp/x.PNG"))
         assertEquals(false, HerdrSent.isImage("/tmp/x.pdf"))
         assertEquals("Update Alma on your computer to do this from here.", HerdrSent.failure(404, "Route not found"))

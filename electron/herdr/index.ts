@@ -6196,11 +6196,16 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         if (!pane) return res.status(400).json({ error: { code: 'bad_request', message: 'expected {pane, option?, text?, submit?}' } });
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });
         try {
-            const read = async () =>
-                parsePrompt(
-                    ((await svc.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, 3_000)) as { read?: { text?: string } }).read?.text ??
-                        ''
-                );
+            const screen = async () =>
+                ((await svc.call('pane.read', { pane_id: pane, source: 'visible', format: 'text' }, 3_000)) as { read?: { text?: string } }).read?.text ?? '';
+            const read = async () => parsePrompt(await screen());
+            const shows = async (words: string) => {
+                for (let i = 0; i < 12; i++) {
+                    if ((await screen()).includes(words)) return true;
+                    await new Promise(r => setTimeout(r, 150));
+                }
+                return false;
+            };
             const prompt = await read();
             if (!prompt) {
                 return res.json({
@@ -6218,6 +6223,10 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             });
             if (typeof steps === 'string') return res.json({ error: { code: 'bad_answer', message: steps }, prompt });
             for (const step of steps) {
+                if ('until' in step) {
+                    if (await shows(step.until)) continue;
+                    return res.json({ error: { code: 'bad_answer', message: 'the write-in field did not open, so nothing was typed' }, prompt });
+                }
                 if ('keys' in step) {
                     if (step.keys.length) await svc.call('pane.send_keys', { pane_id: pane, keys: step.keys });
                 } else await svc.call('pane.send_text', { pane_id: pane, text: step.text });

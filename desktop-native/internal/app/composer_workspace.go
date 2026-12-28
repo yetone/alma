@@ -354,7 +354,7 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 
 	hasWs := sel.id != "" && cur != nil
 	active := hasWs || sel.artifacts
-	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select Project"), disabled || w.picking)
+	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select project"), disabled || w.picking)
 	fg := p.MutedForeground
 	if active {
 		fg = p.Foreground.Alpha(0.85)
@@ -445,7 +445,7 @@ func (a *App) cmpWsLockedRow(c *ui.Context, p *theme.Palette, key string) bool {
 	hostDown := hostID != "" && w.hostState[hostID] == "error"
 	name, icon, _ := cmpWsChip(cur, icon)
 	if cur.Name == "Default" && !cur.IsWorktree {
-		name = i18n.T("workspace.defaultWorkspace", "Default Project")
+		name = i18n.T("workspace.defaultWorkspace", "Default project")
 	}
 	row := ui.Row(c.Key("cmp-more-ws")).Height(mgRowH).PaddingStart(8).PaddingEnd(8).Gap(9).AlignItems(ui.Center).
 		Label(i18n.T("workspace.locked", "Project locked"))
@@ -478,7 +478,7 @@ func (a *App) cmpWsLocked(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace
 	if hostDown {
 		label := i18n.T("workspace.remote.reconnect", "Reconnect")
 		if w.reconnect {
-			label = i18n.T("workspace.remote.reconnecting", "Reconnecting...")
+			label = i18n.T("workspace.remote.reconnecting", "Reconnecting…")
 		}
 		rb := cmpAction(c, p, label, w.reconnect)
 		spin := w.reconnect
@@ -557,8 +557,8 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 			FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground).Margin(3.25, 0, 0, 0)
 		ui.Box(c).Margin(6.5, 0, 0, 0).Children(func() {
 			in := ui.TextInputBase(c, &w.q).TextColor(p.Foreground).
-				Placeholder(i18n.T("workspace.searchProjects", "Search projects...")).
-				Label(i18n.T("workspace.searchProjects", "Search projects...")). // p1: the placeholder is its accessible name (as the DOM input's)
+				Placeholder(i18n.T("workspace.searchProjects", "Search projects…")).
+				Label(i18n.T("workspace.searchProjects", "Search projects…")). // p1: the placeholder is its accessible name (as the DOM input's)
 				Height(29.25).Padding(0, 9.75, 0, 26).Radius(radiusMd).Border(1, p.Input).Background(ui.Transparent).
 				FontSize(textSm).LineHeight(lhSm)
 			if p.Dark {
@@ -601,7 +601,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 				TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).Tooltip(w.hostErr[hostID])
 			label := i18n.T("workspace.remote.reconnect", "Reconnect")
 			if w.reconnect {
-				label = i18n.T("workspace.remote.reconnecting", "Reconnecting...")
+				label = i18n.T("workspace.remote.reconnecting", "Reconnecting…")
 			}
 			rb := ui.ButtonBase(c).Height(19.5).Padding(0, 6.5).Radius(radiusMd).Gap(3.25).AlignItems(ui.Center).Label(label).Disabled(w.reconnect)
 			if rb.Hovered() && !w.reconnect {
@@ -678,10 +678,10 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 
 	// footer: Select Directory..., Remote Folder...
 	ui.Column(c).Shrink(0).Gap(4.875).Padding(9.75).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-		if cmpWsFooterButton(c.Key("ws-dir"), p, cmpPlus, i18n.T("workspace.selectDirectory", "Select Directory..."), w.picking).Clicked() && !w.picking {
+		if cmpWsFooterButton(c.Key("ws-dir"), p, cmpPlus, i18n.T("workspace.selectDirectory", "Select directory…"), w.picking).Clicked() && !w.picking {
 			a.cmpWsPickDirectory(key)
 		}
-		if cmpWsFooterButton(c.Key("ws-remote"), p, cmpServer, i18n.T("workspace.remote.selectRemoteFolder", "Remote Folder..."), w.picking).Clicked() && !w.picking {
+		if cmpWsFooterButton(c.Key("ws-remote"), p, cmpServer, i18n.T("workspace.remote.selectRemoteFolder", "Remote folder…"), w.picking).Clicked() && !w.picking {
 			// RemoteFolderPicker: the SSH host browser dialog (tk_remote.go).
 			w.p.open = false
 			w.p.gen++
@@ -700,7 +700,7 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 		}
 	}
 	if !hasWs || sel.artifacts {
-		if cmpWsToggleRow(c.Key("ws-art"), p, luBlocks, i18n.T("workspace.artifacts.title", "Artifacts Mode"),
+		if cmpWsToggleRow(c.Key("ws-art"), p, luBlocks, i18n.T("workspace.artifacts.title", "Artifacts mode"),
 			i18n.T("workspace.artifacts.description", ""), sel.artifacts, false) {
 			a.cmpWsPatch(key, map[string]any{"enableArtifacts": !sel.artifacts})
 		}

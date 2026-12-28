@@ -1074,7 +1074,7 @@ fun AgentsHomeView(
             desktop = ScreenLiveModel(app, agents?.primary?.scope)
         })
         if (app.settings.shows(Feature.Simulator)) add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
-        if (app.settings.shows(Feature.Quota)) add(MenuItem("Quota Left", "gauge.with.dots.needle.33percent") { quotaShown = true })
+        if (app.settings.shows(Feature.Quota)) add(MenuItem("Quota left", "gauge.with.dots.needle.33percent") { quotaShown = true })
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
         add(

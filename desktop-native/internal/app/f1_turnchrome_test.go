@@ -77,7 +77,7 @@ func TestF1ComposerMore(t *testing.T) {
 	if _, ok := tt.Find("Keep this thread working"); ok {
 		t.Errorf("Keep this thread working is still in the toolbar")
 	}
-	for _, k := range []string{"Attach files", "More options", "Send Message"} {
+	for _, k := range []string{"Attach files", "More options", "Send message"} {
 		if _, ok := tt.Find(k); !ok {
 			t.Errorf("no %q in the toolbar: %q", k, tt.Texts())
 		}

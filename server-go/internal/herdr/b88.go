@@ -862,6 +862,25 @@ func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, ov
 	return nil
 }
 
+const writeInShut = "the write-in field did not open, so nothing was typed"
+
+// screenShows waits a moment for words on the pane's screen.
+func (s *Service) screenShows(h *hubSession, pane, words string) (bool, error) {
+	for i := 0; i < 12; i++ {
+		v, has, err := h.call("pane.read", paneRead(pane), 3000)
+		if err != nil {
+			return false, err
+		}
+		if has && v != nil {
+			if screen, typeErr := readText(v); !typeErr && strings.Contains(screen, words) {
+				return true, nil
+			}
+		}
+		s.pause(150)
+	}
+	return false, nil
+}
+
 // readPrompt is answer's read(): the choice on the pane's screen. ok is
 // false where answer's read() throws (no answer, a screen that is not a
 // string); hard says the screen is one parsePrompt here may split
@@ -988,6 +1007,23 @@ func (s *Service) answer(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	for _, st := range steps {
+		if st.until != "" {
+			open, err := s.screenShows(h, pane, st.until)
+			if err != nil {
+				return hubFailed(w, r, err)
+			}
+			if !open {
+				e := jsonx.NewObject()
+				e.Set("code", "bad_answer")
+				e.Set("message", writeInShut)
+				o := jsonx.NewObject()
+				o.Set("error", e)
+				o.Set("prompt", prompt.json())
+				httpx.JSON(w, r, 200, o)
+				return nil
+			}
+			continue
+		}
 		var err error
 		switch {
 		case st.isText:

@@ -37,7 +37,7 @@ func cmpCardsSeed(t *testing.T) (*App, *ui.Tester, map[string]ui.Rect, func(time
 	}
 	run(300 * time.Millisecond)
 	trig := map[string]ui.Rect{}
-	for _, l := range []string{"Select Project", "Tools & Skills", "Reasoning", "Aspect ratio"} {
+	for _, l := range []string{"Select project", "Tools & Skills", "Reasoning", "Aspect ratio"} {
 		r, ok := tt.Find(l)
 		if !ok {
 			t.Fatalf("no %q trigger: %q", l, tt.Texts())
@@ -90,7 +90,7 @@ func TestCmpCardsOneAtATime(t *testing.T) {
 		t.Fatalf("after resting on Aspect ratio: aspect %v, reasoning %v", a.cmp.aspectP.open, a.cmp.effortP.open)
 	}
 	// A quick sweep, a trigger every 24ms, back and forth.
-	order := []string{"Reasoning", "Tools & Skills", "Select Project", "Tools & Skills", "Reasoning", "Aspect ratio", "Reasoning", "Tools & Skills", "Select Project"}
+	order := []string{"Reasoning", "Tools & Skills", "Select project", "Tools & Skills", "Reasoning", "Aspect ratio", "Reasoning", "Tools & Skills", "Select project"}
 	opened := map[string]bool{}
 	for _, l := range order {
 		tt.Move(cmpCardsCenter(trig[l]))

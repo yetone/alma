@@ -87,7 +87,7 @@ var featGroups = []featGroup{
 		{featSimulator, "settings.features.simulator", "Simulator"},
 	}},
 	{"settings.features.panel", "Side panel", []featItem{
-		{featGit, "settings.features.git", "Changes & Commit"},
+		{featGit, "settings.features.git", "Changes & commit"},
 		{featTerminal, "artifactsUi.tabTerminal", "Terminal"},
 		{featBrowser, "artifactsUi.tabBrowser", "Browser"},
 		{featOutputs, "outputs.files", "Outputs"},

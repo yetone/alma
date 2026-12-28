@@ -249,13 +249,12 @@ private struct OptionRow: View {
 private struct HeaderChip: View {
     let text: String
     var body: some View {
-        Text(text.uppercased())
-            .font(.caption2.weight(.semibold))
-            .tracking(0.6)
+        Text(text)
+            .font(.caption.weight(.medium))
             .foregroundStyle(Theme.accent)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Theme.accent.opacity(0.12), in: Capsule())
+            .background(Theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 

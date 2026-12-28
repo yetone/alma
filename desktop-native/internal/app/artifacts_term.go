@@ -646,7 +646,7 @@ func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, activ
 			case artTermConnected:
 				dot, label = ui.RGB(0x22, 0xc5, 0x5e), i18n.T("artifactsUi.connected", "Connected")
 			case artTermConnecting:
-				label = i18n.T("artifactsUi.connecting", "Connecting...")
+				label = i18n.T("artifactsUi.connecting", "Connecting…")
 				dot = ui.RGB(0xea, 0xb3, 0x08) // yellow-500
 			}
 			ui.Box(c).Size(4.875, 4.875).Radius(4.875).Background(dot).Shrink(0)

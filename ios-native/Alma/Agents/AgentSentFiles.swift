@@ -266,7 +266,7 @@ extension HerdrChatItem {
 }
 
 /// Under a group of steps, the files its calls sent: pictures as
-/// pictures, other files as cards.
+/// pictures, videos as video cards, widgets drawn, other files as cards.
 struct AgentSentFiles: View {
     let tools: [HerdrToolCall]
     @Environment(\.herdrPaneID) private var paneID
@@ -278,12 +278,16 @@ struct AgentSentFiles: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(files, id: \.path) { sent in
                     let path = sent.path
+                    let name = HerdrSent.name(path)
+                    let route = HerdrSent.url(pane: paneID, path: path)
                     if sent.widget {
                         AgentSentWidget(paneID: paneID, path: path, title: sent.title)
-                    } else if FileKind.isImage(HerdrSent.name(path)) {
-                        RemoteImage(url: HerdrSent.url(pane: paneID, path: path))
+                    } else if FileKind.isImage(name) {
+                        RemoteImage(url: route)
+                    } else if ChatFilePart.isVideoName(name) {
+                        ChatVideoCard(url: route, name: name)
                     } else {
-                        SentFileCard(name: HerdrSent.name(path), route: HerdrSent.url(pane: paneID, path: path))
+                        SentFileCard(name: name, route: route)
                     }
                 }
             }
@@ -315,24 +319,21 @@ struct AgentSentWidget: View {
         Group {
             if asFile {
                 SentFileCard(name: HerdrSent.name(path), route: route)
+            } else if let html {
+                WidgetView(
+                    html: html,
+                    titleOverride: title.isEmpty ? HerdrSent.name(path) : title,
+                    herdrPane: paneID,
+                    herdrPath: path,
+                    computer: computer,
+                    onPrompt: sendPrompt
+                ) { asFile = true }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !title.isEmpty {
-                        Text(title)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(Theme.Text.secondary)
-                            .lineLimit(1)
-                    }
-                    if let html {
-                        WidgetView(html: html, onPrompt: sendPrompt) { asFile = true }
-                    } else {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Theme.Surface.code)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 120)
-                            .overlay { ProgressView() }
-                    }
-                }
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Theme.Surface.code)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 120)
+                    .overlay { ProgressView() }
             }
         }
         .task(id: route) { await load() }

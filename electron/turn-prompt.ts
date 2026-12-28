@@ -375,7 +375,9 @@ export function assembleBasePrompt(f: BasePromptFacts): BasePrompt {
     const platform = f.platform;
     const platformInfo =
         platform === 'darwin'
-            ? `macOS (you can use osascript via Bash to interact with system features like Reminders, Mail, Notifications, and other apps).
+            ? `macOS (you can use osascript via Bash to interact with system features like Mail, Notifications, and other apps).
+
+REMINDERS: when the user asks to be reminded of something, schedule it in Alma with 'alma cron add'. Use the macOS Reminders app only when the user names it; never open it to look around or to check access, because that launches the app and asks the user for permission.
 
 IMPORTANT for AppleScript date handling: When setting dates in AppleScript (for Reminders, Calendar, etc.), use the current date as a base and modify it. Do NOT use string date parsing like 'date "2025-12-09 16:00:00"' as it's unreliable. Instead use:
   set targetDate to current date

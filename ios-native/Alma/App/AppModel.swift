@@ -511,6 +511,7 @@ final class AppModel {
         }
         PairingStore.remove(id)
         MacScope.forget(id)
+        CardShareStore.shared.clear(computer: id)
         pairings = PairingStore.loadAll()
         guard isActive else { syncPeerAgents(); return }
         if let next = pairings.first {
@@ -567,6 +568,8 @@ final class AppModel {
         generatingSeenAt = [:]
         personalRuns.reset()
         boards.reset()
+        CardShareStore.shared.invalidate(computer: pairing?.id)
+        CardShareStore.shared.clear(computer: nil)
         requestedThreadId = nil
         landOnAnswerThreadId = nil
         landOnAnswerAskedAt = nil
@@ -1260,7 +1263,7 @@ final class AppModel {
     /// Asks the computer every two seconds until it is back from the
     /// restart: nothing else would. Through the relay the phone's own link
     /// may outlive the computer's restart, so no connect or resume comes to
-    /// ask again, and Settings said "Restarting to Update…" beside the old
+    /// ask again, and Settings said "Restarting to update…" beside the old
     /// version long after the computer was back on the new one.
     private func followDesktopRestart(_ restart: DesktopRestart) {
         desktopRestartPoll?.cancel()
@@ -3036,6 +3039,8 @@ final class AppModel {
         case "board_changed":
             // The payload names the board (none: the list); what's shown is refetched.
             boards.changed(boardId: e.data["boardId"]?.string, api: api)
+        case "card_share_updated":
+            CardShareStore.shared.applyEvent(e.data, computer: pairing?.id)
         case "workspace_created", "workspace_updated", "workspace_deleted":
             // Same as the desktop hook: the payload is a hint, the list is the truth.
             Task { await refreshWorkspaces() }

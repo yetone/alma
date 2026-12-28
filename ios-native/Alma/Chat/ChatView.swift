@@ -77,6 +77,7 @@ struct ChatView: View {
     @State private var legionShown = false
     @State private var handOffShown = false
     @State private var scheduleShown = false
+    @State private var export = ThreadExportDoor()
     /// The side chat over this one (SideChatPage).
     @State private var sideDoor = SideChatDoor()
     @State private var workspaceTab: WorkspaceSheet.Tab = DevFlags.workspaceTab
@@ -228,6 +229,7 @@ struct ChatView: View {
                 Button { scheduleShown = true } label: { Label("Schedule a Send…", systemImage: "clock") }
                     .disabled(!app.status.isOnline || model.thread == nil)
             }
+            exportMenu
             if offersSide {
                 Button { sideDoor.open() } label: { Label("Side Chat", systemImage: "plus.bubble") }
                     .disabled(!canStartSide)
@@ -244,6 +246,21 @@ struct ChatView: View {
             }
             .disabled(!app.status.isOnline || leadContext == nil)
         }
+    }
+
+    private var exportOff: Bool { !app.status.isOnline || model.thread == nil || model.tail.count == 0 || export.busy }
+
+    private var exportMenu: some View {
+        Menu {
+            Button("Markdown") { exportChat(full: false) }
+            Button("Markdown with thinking and tools") { exportChat(full: true) }
+        } label: { Label("Export", systemImage: "square.and.arrow.up") }
+        .disabled(exportOff)
+    }
+
+    private func exportChat(full: Bool) {
+        Haptics.impact(.light)
+        export.open(app.api, model.threadId, title: model.title, full: full)
     }
 
     /// chatMenu(model: false) as the composer's More rows: a UIKit menu
@@ -276,6 +293,10 @@ struct ChatView: View {
                 scheduleShown = true
             })
         }
+        items.append(AttachMenuItem(title: String(localized: "Export"), image: "square.and.arrow.up", disabled: exportOff, children: [
+            AttachMenuItem(title: String(localized: "Markdown"), image: nil) { exportChat(full: false) },
+            AttachMenuItem(title: String(localized: "Markdown with thinking and tools"), image: nil) { exportChat(full: true) },
+        ]))
         if offersSide {
             items.append(AttachMenuItem(title: String(localized: "Side Chat"), image: "plus.bubble", disabled: !canStartSide) { sideDoor.open() })
         } else if let sideRuns {
@@ -886,6 +907,7 @@ struct ChatView: View {
                 Task { await app.setScheduledSend(model.threadId, text: nil) }
             })
         }
+        .threadExport(export)
         .legion(legion, context: personalChat ? nil : LegionContext.alma(model.threadId), sheetShown: $legionShown)
         .cut()
         .bottomBand(page: Theme.Personal.page) {

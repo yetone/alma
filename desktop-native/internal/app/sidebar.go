@@ -33,6 +33,8 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	}
 	if a.sidebarShown {
 		a.hdsMergeOverlays(c, p) // the merged agents' menu and dialogs (hds_merge.go)
+	} else {
+		a.hdsDialogsAlone(c, p) // hds_dialogs.go
 	}
 }
 

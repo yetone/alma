@@ -229,10 +229,10 @@ private fun OptionRow(option: UserQuestion.Option, multi: Boolean, checked: Bool
 @Composable
 private fun HeaderChip(text: String) {
     T(
-        text.uppercase(),
-        IosFont.caption2.semibold.copy(letterSpacing = 0.6.sp),
+        text,
+        IosFont.caption.medium,
         Theme.accent,
-        Modifier.clip(CircleShape).background(Theme.accent.copy(alpha = 0.12f)).padding(horizontal = 7.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(6.dp)).background(Theme.accent.copy(alpha = 0.12f)).padding(horizontal = 7.dp, vertical = 3.dp),
     )
 }
 

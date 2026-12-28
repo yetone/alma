@@ -255,7 +255,7 @@ func TestE2EComposer(t *testing.T) {
 			step("c7b-caps-compact", "Switch layout")
 			_ = tt.Click("Switch layout")
 			tt.Advance(700 * time.Millisecond)
-			step("c7c-caps-mcp", "MCP Servers")
+			step("c7c-caps-mcp", "MCP servers")
 			step("c7d-caps-skills", "Skills")
 			// The search box sits right over the tab strip.
 			if r, ok := tt.Find("Skills"); ok {
@@ -279,7 +279,7 @@ func TestE2EComposer(t *testing.T) {
 		w := a.cmpWs()
 		w.homeSet, w.homeID, w.homeTree, w.homeArtifs = false, nil, nil, false
 		wsOpen := func() bool {
-			r, ok := tt.Find("Select Project")
+			r, ok := tt.Find("Select project")
 			if !ok {
 				t.Logf("no workspace action: %v", tt.Texts())
 				return false
@@ -311,7 +311,7 @@ func TestE2EComposer(t *testing.T) {
 		if wsOpen() {
 			tt.Advance(900 * time.Millisecond)
 			shot(t, tt, scheme+"-c8c-ws-selected")
-			if r, ok := tt.Find("Search projects..."); ok { // p1: the field is labeled now; click it and type, as the ref's fill
+			if r, ok := tt.Find("Search projects…"); ok { // p1: the field is labeled now; click it and type, as the ref's fill
 				tt.Move(r.X+r.W/2, r.Y+r.H/2)
 				tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 				tt.Frame()

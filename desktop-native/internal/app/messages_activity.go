@@ -7,11 +7,13 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"hash/maphash"
 	"math"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 	"unsafe"
 
@@ -128,7 +130,11 @@ func msgPhaseKind(pt *api.Part) string {
 	if pt.Type == "reasoning" {
 		return "thinking"
 	}
-	n := " " + msgToolName(pt) + " "
+	n := msgToolName(pt)
+	if len(n) > msgSigType {
+		return "generic" // no name in the lists is this long
+	}
+	n = " " + n + " "
 	switch {
 	case strings.Contains(msgExploringTools, n):
 		return "exploring"
@@ -146,6 +152,11 @@ func msgStandalone(pt *api.Part) bool {
 	return fa1Standalone(msgToolName(pt)) // fa1_standalone.go: origin's exact names
 }
 
+// msgSigType is how much of a part's type the signature holds. The grouping
+// asks only for names it knows, all of them shorter; an ACP agent's title
+// for a shell call is the whole command (#814).
+const msgSigType = 64
+
 // msgSignature appends what a reply's grouping hangs on to b: its parts'
 // kinds and states.
 func msgSignature(b []byte, m *api.Message, streaming bool) []byte {
@@ -155,7 +166,7 @@ func msgSignature(b []byte, m *api.Message, streaming bool) []byte {
 	b = append(b, '|')
 	for i := range m.Message.Parts {
 		pt := &m.Message.Parts[i]
-		b = append(b, pt.Type...)
+		b = append(b, pt.Type[:min(len(pt.Type), msgSigType)]...)
 		b = append(b, ':')
 		b = append(b, pt.State...)
 		b = append(b, ',')
@@ -554,32 +565,86 @@ var msgVerbAsk = map[string]string{
 // that already has spaces is an ACP agent's title for the call, often the
 // whole command line: it is only put on one line, never split at its
 // dashes, which turned `scp -o` into `scp  o` and km204-tls.html into
-// km204 tls.html (Discord: watsonldac).
+// km204 tls.html (Discord: watsonldac). A row shows one line of it, and asks
+// at every frame, so no more than msgTitleMax bytes are read (#814).
 func msgPrettyName(n string) string {
 	if strings.ContainsAny(n, " \t\r\n") {
-		return strings.Join(strings.Fields(n), " ")
+		if len(n) > msgTitleMax {
+			k := msgTitleMax
+			for k > 0 && !utf8.RuneStart(n[k]) {
+				k--
+			}
+			n = n[:k]
+		}
+		return msgOneLine(n)
 	}
 	return strings.Join(strings.FieldsFunc(n, func(r rune) bool { return r == '_' || r == '-' }), " ")
+}
+
+const msgTitleMax = 300
+
+// msgOneLine is strings.Join(strings.Fields(s), " ") in one piece, and s
+// itself when it is on one line already.
+func msgOneLine(s string) string {
+	s = strings.TrimSpace(s)
+	at, gap := -1, false // the first space that has to go
+	for i, r := range s {
+		sp := unicode.IsSpace(r)
+		if sp && (gap || r != ' ') {
+			at = i
+			break
+		}
+		gap = sp
+	}
+	if at < 0 {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	b.WriteString(strings.TrimRight(s[:at], " "))
+	gap = true
+	for _, r := range s[at:] {
+		if unicode.IsSpace(r) {
+			gap = true
+			continue
+		}
+		if gap {
+			b.WriteByte(' ')
+			gap = false
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // msgLongVerb: a verb this long is a title, not a word, and must give way
 // to the column like the object does.
 func msgLongVerb(v string) bool { return utf8.RuneCountInString(v) > 24 }
 
+// msgInputKeysCache is by the input's hash and length: the JSON itself as
+// the key kept a second copy of every script an agent ran.
 var msgInputKeysCache = struct {
 	sync.RWMutex
-	m map[string][]string
-}{m: map[string][]string{}}
+	m map[msgInputHash][]string
+}{m: map[msgInputHash][]string{}}
+
+type msgInputHash struct {
+	h uint64
+	n int
+}
+
+var msgInputSeed = maphash.MakeSeed()
 
 // msgInputKeys is the input object's keys in their JSON order, as
-// Object.entries gives them (cached by JSON text; Discord: Shovelry).
+// Object.entries gives them (cached; Discord: Shovelry).
 func msgInputKeys(pt *api.Part) []string {
 	raw := pt.Input
 	if len(raw) == 0 {
 		return nil
 	}
+	at := msgInputHash{maphash.Bytes(msgInputSeed, raw), len(raw)}
 	msgInputKeysCache.RLock()
-	if cached, ok := msgInputKeysCache.m[string(raw)]; ok {
+	if cached, ok := msgInputKeysCache.m[at]; ok {
 		msgInputKeysCache.RUnlock()
 		return cached
 	}
@@ -613,7 +678,7 @@ func msgInputKeys(pt *api.Part) []string {
 	if len(msgInputKeysCache.m) >= 4096 {
 		clear(msgInputKeysCache.m)
 	}
-	msgInputKeysCache.m[string(raw)] = keys
+	msgInputKeysCache.m[at] = keys
 	msgInputKeysCache.Unlock()
 	return keys
 }
@@ -722,13 +787,16 @@ func msgPhaseLabelHeld(m *api.Message, ph *msgPhase, live bool, secs int, held f
 	case "running":
 		return pick("running", "Running", "ran", "Ran"), msgPlural("activity.phase.commands", "{{count}} command", "{{count}} commands", n)
 	}
-	names := map[string]bool{}
-	name := ""
-	for _, i := range ph.items {
-		name = msgToolName(&m.Message.Parts[i])
-		names[name] = true
+	name, one := "", len(ph.items) > 0
+	for k, i := range ph.items {
+		if nm := msgToolName(&m.Message.Parts[i]); k == 0 {
+			name = nm
+		} else if nm != name {
+			one = false
+			break
+		}
 	}
-	if len(names) == 1 {
+	if one {
 		nm := msgPrettyName(name)
 		if n > 1 {
 			nm = fmt.Sprintf("%s ×%d", nm, n)

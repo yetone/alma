@@ -89,7 +89,7 @@ func (a *App) azIgHeaderBtns(c *ui.Context, p *theme.Palette, st *msgMdBlock, co
 	icon := msgIcCopy
 	label := i18n.T("infographic.copySourceCode", "Copy source code")
 	if mdCopied(c, st) {
-		icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied!")
+		icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied")
 	}
 	if mdHeaderBtn(c, p, icon, label, false) {
 		mdCopy(c, st, code)
@@ -100,7 +100,7 @@ func (a *App) azIgHeaderBtns(c *ui.Context, p *theme.Palette, st *msgMdBlock, co
 	}
 	icon, label = luImage, i18n.T("infographic.copyAsPng", "Copy as PNG")
 	if !g.pngAt.IsZero() && c.Now().Sub(g.pngAt) < 2*time.Second {
-		icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied!")
+		icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied")
 	}
 	if mdHeaderBtn(c, p, icon, label, false) && ready {
 		if data := azIgRasterPNG(doc, dark, g.w, g.h); data != nil {

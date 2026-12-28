@@ -147,7 +147,8 @@ func jsRound(v float64) int { return int(math.Floor(v + 0.5)) }
 
 // menusCloseKey is ⌘W. In the main window it first closes what is open
 // over the chat, the search or palette, then the right panel (T3Code's
-// rightPanel.close), and only then the window.
+// rightPanel.close), then an agent's chat on Herdr's side, and only then
+// the window.
 func (a *App) menusCloseKey(w *mygo.Window) {
 	if w = a.menusTarget(w); w == nil {
 		return
@@ -166,15 +167,18 @@ func (a *App) menusCloseKey(w *mygo.Window) {
 // menusCloseInWindow closes the topmost layer ⌘W takes in the main
 // window, reporting whether there was one.
 func (a *App) menusCloseInWindow() bool {
+	_, agent := a.convHerdrOpen()
 	switch {
 	case a.ps.open:
 		a.ux18CloseSearch()
 	case a.pal.open:
 		a.closePalette()
-	case a.current != "" && a.artS().open:
+	case a.hds.pending != nil:
+		a.hds.pending = nil // its Cancel
+	case (a.current != "" || agent) && a.artS().open:
 		a.artSetOpen(false)
 	default:
-		return false
+		return a.hdsCloseShown()
 	}
 	return true
 }

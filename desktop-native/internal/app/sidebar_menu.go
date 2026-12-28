@@ -747,7 +747,7 @@ func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 			if g3AlertButton(c, p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
 				s.wsDel = nil
 			}
-			if g3AlertButton(c, p, true, i18n.T("workspace.deleteKeepThreads.confirm", "Delete Project")).Clicked() && s.wsDel != nil {
+			if g3AlertButton(c, p, true, i18n.T("workspace.deleteKeepThreads.confirm", "Delete project")).Clicked() && s.wsDel != nil {
 				a.sbDeleteWorkspace(s.wsDel.ID)
 				s.wsDel = nil
 			}
@@ -891,7 +891,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				if on {
 					tr = func() { ui.Icon(c, luCheck).Size(13, 13).TextColor(p.Foreground).Shrink(0).MarginStart(6.5) }
 				}
-				if sbMenuItem(c, p, "trust", luShieldCheck, p.Foreground, i18n.T("workspace.trustProject", "Trust This Project"), p.Foreground, tr).Clicked() && open {
+				if sbMenuItem(c, p, "trust", luShieldCheck, p.Foreground, i18n.T("workspace.trustProject", "Trust this project"), p.Foreground, tr).Clicked() && open {
 					a.tpSet(ws.ID, !on)
 					s.wsMenu = nil
 				}
@@ -911,7 +911,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				if canOpen {
 					menuSeparator(c, p)
 				}
-				if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("workspace.deleteKeepThreads.menu", "Delete Project…"), p.Destructive, nil).Margin(0).Clicked() && open {
+				if sbMenuItem(c, p, "del", luTrash2, p.Destructive, i18n.T("workspace.deleteKeepThreads.menu", "Delete project…"), p.Destructive, nil).Margin(0).Clicked() && open {
 					w := *ws
 					s.wsDel = &w
 					s.wsDelCount = a.sbWsThreadCount(ws.ID)

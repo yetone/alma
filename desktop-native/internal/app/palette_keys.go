@@ -98,8 +98,12 @@ func (a *App) palShortcuts(c *ui.Context) {
 }
 
 // palStepThread is Layout's navigateToThread: the next or previous chat,
-// wrapping; the first one when no chat (or an unknown one) is open.
+// wrapping; the first one when no chat (or an unknown one) is open. With
+// agents in the sidebar it goes by its rows.
 func (a *App) palStepThread(dir int) {
+	if a.ux3Step(dir) { // ux3_jump.go
+		return
+	}
 	ts := a.threads
 	if len(ts) == 0 {
 		return

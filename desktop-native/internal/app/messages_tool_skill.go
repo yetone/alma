@@ -127,8 +127,7 @@ func (a *App) msgSkillExtraction(c *ui.Context, p *theme.Palette, m *api.Message
 				return
 			}
 			sk := pr.Skill
-			ui.Text(c, i18n.T("chat.skillExtraction.title", "Skill Extracted")).FontSize(11).LineHeight(1.4).FontWeight(500).
-				LetterSpacing(.5).TextColor(p.MutedForeground.Alpha(.6)).Unselectable()
+			mgLabelText(c, p, i18n.T("chat.skillExtraction.title", "Skill Extracted")).Unselectable()
 			name := sk.Name
 			if at, ok := s.typedAt[m.ID]; !ok {
 				s.typedAt[m.ID] = time.Now()
@@ -207,8 +206,7 @@ func (a *App) msgSkillSuggestion(c *ui.Context, p *theme.Palette, m *api.Message
 		ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Background(p.Muted).
 			Children(func() { ui.Icon(c, msgIcWand2).Size(13, 13).TextColor(p.MutedForeground) })
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(3.25).Children(func() {
-			ui.Text(c, i18n.T("chat.skillExtraction.suggestedTitle", "Suggested Skill")).FontSize(11).LineHeight(1.4).FontWeight(500).
-				LetterSpacing(.5).TextColor(p.MutedForeground.Alpha(.6)).Unselectable()
+			mgLabelText(c, p, i18n.T("chat.skillExtraction.suggestedTitle", "Suggested Skill")).Unselectable()
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
 				ui.Icon(c, msgIcSparkles).Size(11.375, 11.375).TextColor(p.Foreground.Alpha(.7)).Shrink(0)
 				ui.Text(c, sk.Name).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)

@@ -181,10 +181,8 @@ func (a *App) wsPickerDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 		if pk.active != nil {
 			title, desc = pk.active.Name, T("workspace.remote.browseDescription", "")
 		}
-		g2DialogHeader(c, p, title, desc, func() {
-			ui.Icon(c, siWsServer).Size(13, 13).Shrink(0).TextColor(dialogTitleFg(p))
-		})
-		ui.Column(c).Padding(sgStep4, sgStep20).Gap(sgStep10).Children(func() {
+		g2DialogHeader(c, p, title, desc)
+		ui.Column(c).Padding(sgStep6, sgStep16).Gap(sgStep10).Children(func() {
 			if pk.err != "" {
 				ui.Text(c, pk.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).
 					Padding(sgStep6, sgStep10).Radius(radiusMd).Border(1, p.Destructive.Alpha(0.4)).Background(p.Destructive.Alpha(0.05))
@@ -201,7 +199,7 @@ func (a *App) wsPickerDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 			}
 			if pk.active != nil {
 				dis := pk.browse == nil || pk.loading || pk.confirming
-				if wsButtonSpin(c, p, T("workspace.remote.useThisFolder", "Use This Folder"), dis, pk.confirming).Clicked() {
+				if wsButtonSpin(c, p, T("workspace.remote.useThisFolder", "Use this folder"), dis, pk.confirming).Clicked() {
 					a.wsConfirmFolder(st)
 				}
 			}
@@ -215,13 +213,6 @@ func wsButtonSpin(c *ui.Context, p *theme.Palette, label string, disabled, spin 
 		return sButton(c, p, btnPrimary, label, disabled)
 	}
 	return wsButton(c, p, btnPrimary, nil, 4.875, label, swControlH, disabled, true)
-}
-
-func dialogTitleFg(p *theme.Palette) ui.Color {
-	if p.Dark {
-		return ui.Hex("#e5e7eb")
-	}
-	return ui.Hex("#374151")
 }
 
 func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) {
@@ -241,8 +232,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 				}
 			}
 			if len(pk.cfgHosts) > 0 {
-				ui.Text(c, strings.ToUpper(T("workspace.remote.fromSshConfig", "From ~/.ssh/config"))).FontSize(11).FontWeight(500).
-					LineHeight(16.5/11).LetterSpacing(0.025*11).TextColor(p.MutedForeground).Padding(sgStep6, sgStep6, sgStep4, sgStep6)
+				mgLabelText(c, p, T("workspace.remote.fromSshConfig", "From ~/.ssh/config")).Padding(sgStep6, sgStep6, sgStep4, sgStep6)
 				for _, ch := range pk.cfgHosts {
 					ch := ch
 					b := wsListButton(c.Key("cfg-"+ch.Alias), p, ch.Alias, 6.5, 8.125, radiusMd, false)
@@ -293,7 +283,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 				return
 			}
 			b := ui.ButtonBase(c.Key("ws-add-manual")).FillWidth().Padding(sgStep6).Gap(sgStep8).AlignItems(ui.Center).Radius(radiusMd).
-				Label(T("workspace.remote.addHost", "Add host manually...")).Transition(colorFade(hoverDuration))
+				Label(T("workspace.remote.addHost", "Add host manually…")).Transition(colorFade(hoverDuration))
 			fg := p.MutedForeground
 			if b.Hovered() {
 				b.Background(p.Muted)
@@ -301,7 +291,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 			}
 			b.Children(func() {
 				ui.Icon(c, siWsPlus).Size(13, 13).Shrink(0).TextColor(fg)
-				ui.Text(c, T("workspace.remote.addHost", "Add host manually...")).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
+				ui.Text(c, T("workspace.remote.addHost", "Add host manually…")).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1)
 			})
 			if b.Clicked() {
 				pk.manual = true
@@ -538,11 +528,9 @@ func (a *App) wsPinsDialog(c *ui.Context, p *theme.Palette, st *wsState) {
 		a.wsPinsSearch(ps)
 	}
 	ps.dlg.show(c.Key("ws-pins"), p, 520, func() {
-		g2DialogHeader(c, p, T("workspace.pins.title", "Pinned references — {{name}}", "name", ps.name),
-			T("workspace.pins.description", ""), func() {
-				ui.Icon(c, siWsPin).Size(16, 16).Shrink(0).TextColor(dialogTitleFg(p))
-			})
-		col := ui.Column(c).Padding(0, sgStep20, sgStep20, sgStep20).Gap(sgStep10)
+		g2DialogHeader(c, p, T("workspace.pins.title", "Pinned references in {{name}}", "name", ps.name),
+			T("workspace.pins.description", ""))
+		col := ui.Column(c).Padding(sgStep6, sgStep16, sgStep16, sgStep16).Gap(sgStep10)
 		col.Children(func() {
 			if ps.loading {
 				ui.Row(c).Padding(sgStep20, 0).Justify(ui.Center).Children(func() { g2Spinner(c, col, 13, p.MutedForeground) })

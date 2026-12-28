@@ -129,9 +129,9 @@ struct VoiceInputSettings: View {
 
             if selected == .doubao {
                 Section {
-                    SecureField("API Key", text: $apiKey)
+                    SecureField("API key", text: $apiKey)
                 } header: {
-                    Text("Volcengine Keys")
+                    Text("Volcengine keys")
                 } footer: {
                     Text("The new Doubao Speech console gives one API Key. The old console gives an App ID and Access Token instead.")
                 }
@@ -140,7 +140,7 @@ struct VoiceInputSettings: View {
                         .textContentType(.username)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    SecureField("Access Token", text: $accessToken)
+                    SecureField("Access token", text: $accessToken)
                     TextField("Resource ID", text: $resourceID, prompt: Text(DoubaoKeys.defaultResource))
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -153,7 +153,7 @@ struct VoiceInputSettings: View {
                         Task { await testKeys() }
                     } label: {
                         HStack {
-                            Text("Test Connection")
+                            Text("Test connection")
                             Spacer()
                             if testing { ProgressView() }
                         }
@@ -178,7 +178,7 @@ struct VoiceInputSettings: View {
         .scrollContentBackground(.hidden)
         .background(Theme.Surface.grouped)
         .listRowBackground(Theme.Surface.cell)
-        .navigationTitle("Voice Input")
+        .navigationTitle("Voice input")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             let keys = DoubaoKeys.load()
@@ -221,12 +221,12 @@ struct VoiceInputSettings: View {
             Button("Cancel", role: .cancel) { downloads.cancel(m) }
         case .ready:
             LabeledContent("Status", value: String(localized: "Ready"))
-            Button("Remove Model", role: .destructive) { removing = m }
+            Button("Remove model", role: .destructive) { removing = m }
         case .failed(let message):
             Text(message)
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.destructive)
-            Button("Try Again") { downloads.start(m) }
+            Button("Try again") { downloads.start(m) }
         }
     }
 

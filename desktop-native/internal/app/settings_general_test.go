@@ -100,12 +100,12 @@ func TestSettingsGeneralAdvancedFold(t *testing.T) {
 	t.Cleanup(func() { sAdvOpen = map[string]bool{} })
 	sh := newSettingsHarness(t, "general", 2400)
 	sh.frames(20)
-	if sh.tt.HasText("Start minimized to system tray") || sh.tt.HasText("Title instructions") {
+	if sh.tt.HasText("Start minimized") || sh.tt.HasText("Title instructions") {
 		t.Fatalf("Advanced rows show while it is shut: %q", sh.tt.Texts())
 	}
 	sh.click(t, "Advanced")
 	sh.frames(30)
-	for _, s := range []string{"Start minimized to system tray", "Title instructions", "App Icon"} {
+	for _, s := range []string{"Start minimized", "Title instructions", "App icon"} {
 		if !sh.tt.HasText(s) {
 			t.Errorf("no %q in the open fold: %q", s, sh.tt.Texts())
 		}
@@ -188,7 +188,7 @@ func TestSettingsGeneralToolThinkingInModelsCard(t *testing.T) {
 	sh.frames(30)
 
 	// Visible right inside the Tool Model block while Advanced stays shut.
-	toolRect, ok := sh.tt.Find("Tool Model")
+	toolRect, ok := sh.tt.Find("Tool model")
 	if !ok {
 		t.Fatalf("no Tool Model row: %q", sh.tt.Texts())
 	}
@@ -200,7 +200,7 @@ func TestSettingsGeneralToolThinkingInModelsCard(t *testing.T) {
 	if !ok {
 		t.Fatalf("Tool model thinking not shown while Advanced is shut: %q", sh.tt.Texts())
 	}
-	visionRect, ok := sh.tt.Find("Vision Model")
+	visionRect, ok := sh.tt.Find("Vision model")
 	if !ok {
 		t.Fatalf("no Vision Model row: %q", sh.tt.Texts())
 	}

@@ -106,7 +106,7 @@ struct ChatVideoCard: View {
                                 Image(systemName: failure == nil ? "play.fill" : "arrow.clockwise")
                                     .font(.system(size: 20, weight: .semibold))
                                     .foregroundStyle(Theme.Text.primary)
-                                    .offset(x: failure == nil ? 2 : 0)
+                                    .offset(x: failure == nil ? 0.5 : 0)
                             }
                         }
                 }

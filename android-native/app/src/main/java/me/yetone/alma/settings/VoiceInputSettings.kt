@@ -162,17 +162,17 @@ fun VoiceInputSettings() {
 
             if (selected == DictationEngine.Doubao) {
                 IosSection(
-                    header = "Volcengine Keys",
+                    header = "Volcengine keys",
                     footer = "The new Doubao Speech console gives one API Key. The old console gives an App ID and Access Token instead.",
                 ) {
-                    FieldRow(apiKey, "API Key", secure = true, separator = false) { apiKey = it; testResult = null; DoubaoKeys.setApiKey(it) }
+                    FieldRow(apiKey, "API key", secure = true, separator = false) { apiKey = it; testResult = null; DoubaoKeys.setApiKey(it) }
                 }
                 IosSection(
                     footer = "From the Volcengine console → Doubao Speech → Streaming Speech Recognition (big model). " +
                         "Keys stay on this device, encrypted; audio goes to Volcengine while you dictate.",
                 ) {
                     FieldRow(appID, "App ID") { appID = it; testResult = null; DoubaoKeys.setAppID(it) }
-                    FieldRow(accessToken, "Access Token", secure = true) { accessToken = it; testResult = null; DoubaoKeys.setAccessToken(it) }
+                    FieldRow(accessToken, "Access token", secure = true) { accessToken = it; testResult = null; DoubaoKeys.setAccessToken(it) }
                     FieldRow(
                         resourceID, DoubaoKeys.defaultResource,
                         style = IosFont.callout.monospaced, separator = false,
@@ -181,7 +181,7 @@ fun VoiceInputSettings() {
                 IosSection {
                     val keys = DoubaoKeys.load()
                     ButtonRow(
-                        if (testing) "Testing…" else "Test Connection",
+                        if (testing) "Testing…" else "Test connection",
                         color = if (testing || keys == null) Sys.tertiaryLabel else Theme.accent,
                         separator = testResult != null,
                     ) {
@@ -213,7 +213,7 @@ fun VoiceInputSettings() {
             }
         }
         NavBar(
-            title = { NavTitle("Voice Input") },
+            title = { NavTitle("Voice input") },
             modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
             scrollEdge = Theme.Surface.grouped,
             inSheet = true,
@@ -262,11 +262,11 @@ private fun ModelRows(m: ASRModel, onRemove: () -> Unit) {
                 T("Status", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                 T("Ready", IosFont.body, Theme.Text.secondary, maxLines = 1)
             }
-            ButtonRow("Remove Model", color = Theme.Text.destructive, separator = false, onClick = onRemove)
+            ButtonRow("Remove model", color = Theme.Text.destructive, separator = false, onClick = onRemove)
         }
         is ASRDownloads.Status.Failed -> {
             IosRow { T(status.message, IosFont.footnote, Theme.Text.destructive, Modifier.weight(1f)) }
-            ButtonRow("Try Again", separator = false) { ASRDownloads.start(m) }
+            ButtonRow("Try again", separator = false) { ASRDownloads.start(m) }
         }
     }
 }

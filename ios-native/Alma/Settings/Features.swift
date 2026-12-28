@@ -28,7 +28,7 @@ enum Feature: String, CaseIterable, Identifiable {
         case .bots: String(localized: "Bots & Rooms")
         case .boards: String(localized: "Boards")
         case .legion: String(localized: "legion.home.title", defaultValue: "Legion")
-        case .quota: String(localized: "Quota Left")
+        case .quota: String(localized: "Quota left")
         case .goals: String(localized: "Goals & Loops")
         case .scheduledSend: String(localized: "Schedule a Send")
         case .promptOptimize: String(localized: "Optimize prompt")
@@ -84,7 +84,7 @@ struct FeaturesSettings: View {
                 }
             }
         }
-        .navigationTitle("Features to Show")
+        .navigationTitle("Features to show")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

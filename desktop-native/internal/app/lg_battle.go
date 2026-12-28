@@ -1305,7 +1305,7 @@ func (a *App) lgSwapDialog(c *ui.Context, p *theme.Palette, v *api.LegionOpView)
 	}
 	bdDialog(c, p, "lg-swap-"+v.Op.ID, &u.swapPres, m != nil, close, 420, func() {
 		g4DlgHeader(c, p, i18n.T("legion.swap.title", "Swap {{name}}", "name", name), "")
-		ui.Column(c).Gap(10).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(10).Padding(sgStep6, sgStep16).Children(func() {
 			if m == nil {
 				return
 			}
@@ -1624,7 +1624,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 	}
 	bdDialog(c, p, "lg-perk", &st.perkPres, u != nil, close, 460, func() {
 		g4DlgHeader(c, p, title, desc)
-		ui.Column(c).Gap(8).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(8).Padding(sgStep6, sgStep16).Children(func() {
 			if u == nil {
 				return
 			}

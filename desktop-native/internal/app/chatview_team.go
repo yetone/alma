@@ -2466,7 +2466,11 @@ func (a *App) cvTeamMembers(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 						}
 						ui.Spacer(c)
 						if !r.me {
-							a.teamSavePerson(c, p, &st.ts, r.id, r.name, hover)
+							op := float32(0)
+							if hover {
+								op = 1
+							}
+							a.teamSavePerson(c.Key("save"), p, &st.ts, r.id, r.name, fadeValue(e, teamOpacityKey{}, op, hoverDuration))
 						}
 					})
 				}

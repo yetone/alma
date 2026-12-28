@@ -382,8 +382,7 @@ func pmAppItem(c *ui.Context, p *theme.Palette, app api.PalPromptApp) ui.Element
 // Projects / GTD segmented control (settings.ui.sidebarMode).
 func (a *App) pmModeSwitch(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Padding(1.625, 3.25, 3.25, 3.25).Children(func() {
-		ui.Text(c, strings.ToUpper(i18n.T("settings.ui.sidebarMode", "Sidebar Mode"))).FontSize(10).LineHeight(1.4).FontWeight(500).
-			LetterSpacing(0.8).TextColor(p.MutedForeground.Alpha(0.7)).Padding(0, 3.25, 3.25, 3.25).MaxLines(1)
+		mgLabelText(c, p, i18n.T("settings.ui.sidebarMode", "Sidebar mode")).Padding(0, 3.25, 3.25, 3.25).MaxLines(1)
 		track := p.Muted.Alpha(0.6)
 		if p.Dark {
 			track = ui.RGBA(255, 255, 255, 0.04)

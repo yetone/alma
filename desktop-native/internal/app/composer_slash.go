@@ -412,7 +412,7 @@ func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit
 		}
 		return t
 	}
-	if t, ok := a.tkSlashPick(it, base, submit); ok {
+	if t, ok := a.tkSlashPick(it, base); ok {
 		return t
 	}
 	tok := "<" + it.name + ">"

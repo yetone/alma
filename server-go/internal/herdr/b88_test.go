@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -302,6 +303,70 @@ func TestB88Answer(t *testing.T) {
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":1}`, 200), `{"error":{"code":"pane_not_found","message":"no pane p1"}}`)
 	f.online = false
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1"}`, 502), `{"error":{"code":"herdr_unavailable","message":"herdr is not running"}}`)
+}
+
+const agyAsk = "Question 1/1: Which colour?\n\n%s 1. Red\n  2. Blue\n%s 3. %s\n\n  ↑/↓ Navigate · enter Select · esc Skip\n"
+
+// agy's write-in row drops letters until Enter has opened its field, and a
+// digit picks another row: the words wait until the field shows (X:
+// @EonLeehhhh).
+func TestB88AnswerAgyWriteIn(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		opens int // reads after Enter before the field shows; -1 never
+		sent  string
+		want  string
+	}{
+		{"opens", 3, `["down","down","enter"] teal 2 ["enter"]`, `{"ok":true,"chosen":"Write-in...","next":null}`},
+		{"stays shut", -1, `["down","down","enter"]`, ``},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newHub()
+			reads, state := 0, "shut"
+			f.calls["pane.read"] = func(*jsonx.Object) (any, *jsonx.Object) {
+				screen := fmt.Sprintf(agyAsk, ">", " ", "Write-in...")
+				if state == "entered" {
+					if reads++; tc.opens >= 0 && reads > tc.opens {
+						state = "open"
+					}
+				}
+				switch state {
+				case "open":
+					screen = fmt.Sprintf(agyAsk, " ", ">", "Write-in reply...")
+				case "done":
+					screen = "done"
+				}
+				return map[string]any{"read": map[string]any{"text": screen}}, nil
+			}
+			var sent []string
+			f.calls["pane.send_keys"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+				sent = append(sent, js(p.Val("keys")))
+				if state == "shut" {
+					state = "entered"
+				} else if state == "open" {
+					state = "done"
+				}
+				return map[string]any{}, nil
+			}
+			f.calls["pane.send_text"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+				if state != "open" {
+					t.Errorf("typed %v while the field was %s", p.Val("text"), state)
+				}
+				sent = append(sent, p.Val("text").(string))
+				return map[string]any{}, nil
+			}
+			reg, _ := hubReg(f)
+			got := routetest.Obj(t, reg, "POST", "/api/herdr/answer", `{"pane":"p1","option":3,"text":"teal 2"}`, 200)
+			if s := strings.Join(sent, " "); s != tc.sent {
+				t.Errorf("sent %s, want %s", s, tc.sent)
+			}
+			if tc.want != "" {
+				wantJSON(t, got, tc.want)
+			} else if s := js(got); !strings.Contains(s, `"code":"bad_answer"`) || !strings.Contains(s, "nothing was typed") {
+				t.Errorf("answer %s", s)
+			}
+		})
+	}
 }
 
 func TestB88Task(t *testing.T) {

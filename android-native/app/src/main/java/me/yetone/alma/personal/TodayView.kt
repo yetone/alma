@@ -264,7 +264,7 @@ private fun SectionTitle(title: String, count: Int? = null) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        T(title, sysFont(13, FontWeight.SemiBold).copy(letterSpacing = 0.2.sp), if (count == null) Theme.Personal.mutedOnPage else Theme.Personal.ink, maxLines = 1)
+        T(title, sysFont(13, FontWeight.SemiBold), if (count == null) Theme.Personal.mutedOnPage else Theme.Personal.ink, maxLines = 1)
         if (count != null) {
             Box(
                 Modifier.defaultMinSize(18.dp, 18.dp).clip(CircleShape).background(Theme.Personal.ochre).padding(horizontal = 6.dp),

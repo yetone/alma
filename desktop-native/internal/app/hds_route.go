@@ -155,6 +155,16 @@ func hdsPi(fills []string) *ui.SVG {
 	return svgLit(s + `</svg>`)
 }
 
+// hdsHasAgentMark reports whether agent has a dedicated mark rendered by
+// hdsAgentMark / hdsAgentMarkSized.
+func hdsHasAgentMark(agent string) bool {
+	switch agent {
+	case "claude", "codex", "pi", "omp", "amp", "opencode", "grok", "hermes", "devin", "agy":
+		return true
+	}
+	return false
+}
+
 // hdsAgentMark is AgentMark: small is the rows' 11px box, else 14; muted
 // draws it in fg/.4. Anything but a known agent is an empty box of the
 // same size.

@@ -778,7 +778,7 @@ func (a *App) lgAssemble(c *ui.Context, p *theme.Palette) {
 						st.assembling = false
 					}
 				}
-				if g4Btn(c.Key("lg-add-project"), p, g4B{v: g4Primary, label: i18n.T("workspace.addWorkspace", "Add Project")}).Clicked() {
+				if g4Btn(c.Key("lg-add-project"), p, g4B{v: g4Primary, label: i18n.T("workspace.addWorkspace", "Add project")}).Clicked() {
 					a.lgAddProject() // pick a folder on this computer or the remote one; the page follows once the project list comes back
 				}
 			})
@@ -1248,7 +1248,7 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 	most := min(24, max(8, int((wh-300)/20)))
 	bdDialog(c, p, "lg-deploy-dlg", &f.pres, f.open, close, 640, func() {
 		g4DlgHeader(c, p, i18n.T("legion.deployTitle", "Deploy {{name}}", "name", name), folder)
-		ui.Column(c).Gap(10).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(10).Padding(sgStep6, sgStep16).Children(func() {
 			in := g3Textarea(c.Key("lg-task"), p, &f.task, i18n.T("legion.taskPlaceholder", "What is the operation? e.g. Ship offline mode for the iOS app"), most).Lines(8, most)
 			if f.pres.entering {
 				in.Focus()

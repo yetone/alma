@@ -76,7 +76,7 @@ func TestSbProjectListAligned(t *testing.T) {
 		}
 		rows := []string{"Inbox"}
 		if mode == "project" {
-			rows = []string{"Website", "Backend", "Add Project"}
+			rows = []string{"Website", "Backend", "Add project"}
 		}
 		for _, l := range rows {
 			if x := row(l); x-host > 0.6 || host-x > 0.6 {

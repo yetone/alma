@@ -24,8 +24,8 @@ func fastRoomTiming(t *testing.T, o *Orchestrator) {
 	roomHeldBackoff, roomSpokenYield, roomSpokenYieldJitter = time.Millisecond, 2*time.Millisecond, 2*time.Millisecond
 	roomSpokenYieldStep, roomSpokenYieldMax, roomSpokenDeferPoll = time.Millisecond, 8*time.Millisecond, time.Millisecond
 	roomSpokenYieldLimit = time.Second
-	rw, rp := roomRestartWithin, roomRoutedPoll
-	roomRoutedPoll = time.Millisecond
+	rw, rp, li, fr := roomRestartWithin, roomRoutedPoll, roomLaneIdle, roomFailedRetry
+	roomRoutedPoll, roomFailedRetry = time.Millisecond, 5*time.Millisecond
 	lp, lsa, lag, lse, lr, lrc := roomLanePoll, roomLaneStopAfter, roomLaneStopAgain, roomLaneSettle, roomLaneRetry, roomLaneRetryCap
 	roomLanePoll, roomLaneStopAfter, roomLaneStopAgain, roomLaneSettle = 2*time.Millisecond, 5*time.Millisecond, 20*time.Millisecond, 10*time.Millisecond
 	roomLaneRetry, roomLaneRetryCap = 10*time.Millisecond, 40*time.Millisecond
@@ -47,7 +47,7 @@ func fastRoomTiming(t *testing.T, o *Orchestrator) {
 		roomWakeDebounce, roomLaneBusyWait, roomPreemptWait, roomTriageTimeout, roomRouteTimeout = d, bw, pw, tt, rt
 		roomHeldBackoff, roomSpokenYield, roomSpokenYieldJitter, roomSpokenYieldStep, roomSpokenYieldMax, roomSpokenDeferPoll = hb, sy, sj, ss, sm, sp
 		roomSpokenYieldLimit = sl
-		roomRestartWithin, roomRoutedPoll = rw, rp
+		roomRestartWithin, roomRoutedPoll, roomLaneIdle, roomFailedRetry = rw, rp, li, fr
 		roomLanePoll, roomLaneStopAfter, roomLaneStopAgain, roomLaneSettle, roomLaneRetry, roomLaneRetryCap = lp, lsa, lag, lse, lr, lrc
 	})
 	o.pacer = newAdaptivePacer(time.Millisecond, 8*time.Millisecond)
@@ -632,8 +632,9 @@ func TestRoomIdenticalRepliesPostOnce(t *testing.T) {
 	}
 }
 
-// A bot the room keeps moving under is HELD, told to stop re-deciding from
-// the third HOLD on, and dropped past the ceiling instead of looping.
+// A bot the room keeps moving under is HELD, and told to stop re-deciding
+// from the third HOLD on. Past the ceiling the answer the owner asked for
+// goes out as it is, instead of nothing.
 func TestRoomHeldBudgetConverges(t *testing.T) {
 	g := newGroupFixture(t)
 	var mu sync.Mutex
@@ -656,8 +657,8 @@ func TestRoomHeldBudgetConverges(t *testing.T) {
 
 	g.owner(t, "@developer 你看下这个")
 	g.settle(t)
-	if p := g.posts(); len(p) != 0 {
-		t.Fatalf("a draft written against a stale room was posted: %q", postTexts(p))
+	if got, want := postTexts(g.posts()), []string{fmt.Sprintf("draft %d", 1+roomHeldCeiling)}; !slices.Equal(got, want) {
+		t.Fatalf("posts = %q, want %q", got, want)
 	}
 	var devTexts []string
 	for _, tr := range g.turns() {

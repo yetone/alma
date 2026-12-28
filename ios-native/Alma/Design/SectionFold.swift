@@ -111,6 +111,38 @@ struct FoldHeader: View {
     }
 }
 
+/// A row that opens the rows after it. A DisclosureGroup moves those in from
+/// the edge; here they line up with the rest of the list.
+struct FoldRow<Rows: View>: View {
+    let title: LocalizedStringKey
+    @Binding var isExpanded: Bool
+    @ViewBuilder let rows: Rows
+
+    init(_ title: LocalizedStringKey, isExpanded: Binding<Bool>, @ViewBuilder rows: () -> Rows) {
+        self.title = title
+        _isExpanded = isExpanded
+        self.rows = rows()
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(Motion.snappy) { isExpanded.toggle() }
+        } label: {
+            HStack {
+                Text(title).foregroundStyle(Theme.Text.primary)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+        if isExpanded { rows }
+    }
+}
+
 extension View {
     /// A row of a folding section: see-through while its section folds or unfolds.
     func foldingRow(_ folds: SectionFolds, _ key: String) -> some View {

@@ -266,6 +266,30 @@ func hdcStatusLabel(status string) string {
 	return i18n.T("herdr.status.unknown", "—")
 }
 
+// hdcPaneAgent returns the effective agent kind for a Herdr pane's mark:
+// the active/session agent (preserving omp over pi), falling back to a
+// disconnected session's agent. Returns "" for plain shells.
+func hdcPaneAgent(pane herdr.ChatPane) string {
+	if a := herdr.SlashAgent(pane.Agent, pane.SessionAgent); a != "" {
+		return a
+	}
+	if pane.Disconnected != nil && pane.Disconnected.Agent != "" {
+		return pane.Disconnected.Agent
+	}
+	return ""
+}
+
+// hdcHeaderAgentMark renders the current agent's brand mark right before the
+// conversation title in a Herdr pane header. Plain shells and unknown agents
+// render nothing so no blank gap appears after "/".
+func hdcHeaderAgentMark(c *ui.Context, p *theme.Palette, pane herdr.ChatPane) ui.Element {
+	agent := hdcPaneAgent(pane)
+	if !hdsHasAgentMark(agent) {
+		return ui.Element{}
+	}
+	return hdsAgentMark(c.Key("hdc-agent-mark"), p, agent, false, false).MarginEnd(-1.5)
+}
+
 func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPaneSt, restart *hdcRestart, chatCapable bool, current string, info *herdr.AgentSettings, home string) {
 	pane := sel.Pane
 	// h-12 pr-[18px] pl-[22px] gap-3. The title is leading-5 (16.25; m2).
@@ -314,6 +338,7 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 					ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
 					ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 				}
+				hdcHeaderAgentMark(c, p, pane)
 				ui.Text(c, pane.ConversationTitle()).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
 					SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 				if pane.CanRestart() {

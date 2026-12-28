@@ -117,7 +117,7 @@ func qwQcSaveSize(w, h int) {
 
 func (a *App) qwQcCreate() {
 	if a.client == nil {
-		a.showToast(i18n.T("common.loading", "Loading..."))
+		a.showToast(i18n.T("common.loading", "Loading…"))
 		return
 	}
 	child := New()

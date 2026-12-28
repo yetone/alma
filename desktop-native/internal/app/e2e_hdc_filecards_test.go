@@ -164,7 +164,7 @@ func TestE2EHdcSentWidgetRemote(t *testing.T) {
 			case q.Get("path") == demo:
 				w.Write([]byte(`<style>.n{font:600 28px var(--font-sans);color:var(--foreground)}</style><div class="n">Demo from the mini</div>`))
 			case q.Get("path") == big:
-				w.Write([]byte(strings.Repeat("x", 3<<19)))
+				w.Write([]byte(strings.Repeat("x", hdcWidgetLimit+1)))
 			default:
 				http.Error(w, `{"error":"not found"}`, 404)
 			}
@@ -230,4 +230,81 @@ func TestE2EHdcSentWidgetLocalNotes(t *testing.T) {
 		}
 	}
 	shot(t, tt, "hdc-sentwidget-local-notes")
+}
+
+// TestE2EHdcSentVideoAndFileRemote: videos and non-image files sent with
+// `alma send video|file` in a remote herdr pane show in the chat — videos as
+// inline players proxied from the remote host's /api/herdr/sent, and other
+// files as clickable file cards instead of being skipped when sel.Remote.
+func TestE2EHdcSentVideoAndFileRemote(t *testing.T) {
+	const (
+		vidA = "/tmp/remote-ichor/promo_A.mp4"
+		vidB = "/tmp/remote-ichor/promo_B.mp4"
+		pdf  = "/tmp/remote-ichor/brief.pdf"
+	)
+	hdcE2EMux = func(m *http.ServeMux) {
+		m.HandleFunc("/api/herdr/sent", func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if q.Get("pane") != "p2" {
+				http.NotFound(w, r)
+				return
+			}
+			switch q.Get("path") {
+			case vidA, vidB:
+				w.Header().Set("Content-Type", "video/mp4")
+				w.Header().Set("Accept-Ranges", "bytes")
+				_, _ = w.Write([]byte("fake-mp4"))
+			case pdf:
+				w.Header().Set("Content-Type", "application/pdf")
+				_, _ = w.Write([]byte("%PDF-1.4"))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+	}
+	hdcE2ESel = func(s *hdcSel) {
+		s.HostID, s.HostName, s.Remote = "mini", "Mac mini", true
+		s.Backend = herdr.NewChatBackend("mini", s.Backend.Base)
+	}
+	hdcE2EFixture = func(fx *hdcFixture) {
+		ts := time.Now().UTC().Format(time.RFC3339)
+		items := []any{
+			map[string]any{"id": "u1", "kind": "user", "text": "把两个视频和文档发过来。", "time": ts},
+			map[string]any{"id": "t1", "kind": "tool", "time": ts, "tool": map[string]any{
+				"id": "t1", "name": "Bash", "summary": "Send videos and brief", "done": true,
+				"result": "✅ Sent " + vidA + " to the user: it shows in their Alma chat as a file they can open.\r\n" +
+					"✅ Sent " + vidB + " to the user: it shows in their Alma chat as a file they can open.\r\n" +
+					"✅ Sent " + pdf + " to the user: it shows in their Alma chat as a file they can open.\r\n",
+				"input": map[string]any{"command": `alma send video "` + vidA + `" && alma send video "` + vidB + `" && alma send file "` + pdf + `"`},
+			}},
+			map[string]any{"id": "a1", "kind": "assistant", "time": ts, "text": "已发送两个宣传片视频和文档。"},
+		}
+		var chat map[string]any
+		json.Unmarshal(fx.Chats["p2"], &chat)
+		chat["page"] = map[string]any{"start": 0, "end": len(items), "items": items}
+		fx.Chats["p2"], _ = json.Marshal(chat)
+	}
+	t.Cleanup(func() { hdcE2EFixture, hdcE2EMux, hdcE2ESel = nil, nil, nil })
+	e := hdcE2ESetup(t, true)
+	tt := e.tt
+	e.cur = "p2"
+	tt.Frame()
+	e.until(t, "the reply", func() bool { return tt.HasText("已发送两个宣传片视频和文档。") })
+	e.until(t, "the remote pdf card", func() bool { return tt.HasText("brief.pdf") && tt.HasText("Document · PDF") })
+	e.until(t, "both remote inline videos", func() bool {
+		var sawA, sawB bool
+		for k, v := range e.a.apS().vids {
+			if !strings.HasPrefix(k, "hdc-vid:") || v.err != "" || v.web == nil {
+				continue
+			}
+			if strings.Contains(v.src, "promo_A.mp4") && strings.Contains(v.src, "%2Fapi%2Fherdr%2Fsent") {
+				sawA = true
+			}
+			if strings.Contains(v.src, "promo_B.mp4") && strings.Contains(v.src, "%2Fapi%2Fherdr%2Fsent") {
+				sawB = true
+			}
+		}
+		return sawA && sawB
+	})
+	shot(t, tt, "hdc-sentvideo-remote")
 }

@@ -976,23 +976,7 @@ func (a *App) agentModelSelect(c *ui.Context, p *theme.Palette, key string, pk *
 			}
 		}
 	}
-	trig := ui.ButtonBase(c.Key(key+"-trigger")).FillWidth().Height(swControlH).Padding(0, sgInputPadX).Gap(sgIconX).Radius(swCardRadius).
-		Border(sgRule, p.Input).AlignItems(ui.Center).Label(display)
-	if p.Dark {
-		bg := p.Input.Alpha(0.3)
-		if trig.Hovered() {
-			bg = p.Input.Alpha(0.5)
-		}
-		trig.Background(bg)
-	}
-	fg := p.Foreground
-	if value == "" {
-		fg = p.MutedForeground
-	}
-	trig.Children(func() {
-		ui.Text(c, display).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0).TextAlign(ui.Start)
-		ui.Icon(c, siChevronDown).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(0.4)
-	})
+	trig := mgPick(c, p, key+"-trigger", pickOpt{label: display, open: pk.open, empty: value == ""}).FillWidth()
 	if trig.Clicked() {
 		pk.open = !pk.open
 		if pk.open {
@@ -1000,7 +984,7 @@ func (a *App) agentModelSelect(c *ui.Context, p *theme.Palette, key string, pk *
 		}
 	}
 	a.modelTip(c, p, trig, key, picked, pk.open) // model_tip.go
-	a.chModelPopover(c, p, pk, trig, opts, value, T("settings.agents.searchModels", "Search models..."), T("settings.agents.noModels", "No models found"), choose)
+	a.chModelPopover(c, p, pk, trig, opts, value, T("settings.agents.searchModels", "Search models…"), T("settings.agents.noModels", "No models found"), choose)
 }
 
 // bdEffortField picks an optional reasoning effort for a card's run: empty is

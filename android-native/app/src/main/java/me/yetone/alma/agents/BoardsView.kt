@@ -1794,11 +1794,11 @@ private fun CountStepper(value: Int, min: Int, max: Int, set: (Int) -> Unit) {
 
 /** A collapsed "Advanced" row that opens onto the rarely changed fields. */
 @Composable
-internal fun AdvancedSection(open: Boolean, toggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun AdvancedSection(open: Boolean, toggle: () -> Unit, title: String = "Advanced", content: @Composable ColumnScope.() -> Unit) {
     val turn by animateFloatAsState(if (open) 90f else 0f, tween(200, easing = Motion.move), label = "chevron")
     IosSection {
         IosRow(onClick = toggle, separator = open) {
-            T("Advanced", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+            T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f))
             Sym("chevron.right", IosFont.footnote.semibold, Sys.tertiaryLabel, Modifier.graphicsLayer { rotationZ = turn })
         }
         AnimatedVisibility(

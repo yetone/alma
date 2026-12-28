@@ -497,7 +497,7 @@ func (a *App) sbmoPillLook(c *ui.Context, p *theme.Palette, b ui.Element, icon *
 	b.Children(func() {
 		ui.Icon(c, icon).Size(12, 12).TextColor(fg).Shrink(0)
 		if !compact {
-			ui.Text(c, label).FontSize(11).FontWeight(500).LetterSpacing(0.11).LineHeight(lhXs).TextColor(fg).NoWrap()
+			ui.Text(c, label).FontSize(11).FontWeight(500).LineHeight(lhXs).TextColor(fg).NoWrap()
 		}
 	})
 	return compact

@@ -1004,8 +1004,11 @@ func (a *App) sbFreePinSlot() int {
 }
 
 // sbNavigateRelative is app:nextThread / app:previousThread (Ctrl+Tab):
-// through the visible list with wrap-around.
+// through the visible list with wrap-around, agents too.
 func (a *App) sbNavigateRelative(dir int) {
+	if a.ux3Step(dir) { // ux3_jump.go
+		return
+	}
 	vis := a.sbVisible()
 	if len(vis) == 0 {
 		return

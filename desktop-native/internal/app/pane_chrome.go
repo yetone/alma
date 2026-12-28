@@ -362,6 +362,9 @@ func (a *App) paneHdcRestGutter(chatCol ui.Element) float32 {
 func (a *App) paneComposerW(col ui.Element, split bool) float32 {
 	restW := ui.Local(col, paneListRestKey{}, func() float32 { return 0 })
 	w := col.Bounds().W
+	if w <= 0 && !split && a.pc.mainNow > 0 {
+		w = a.pc.mainNow
+	}
 	if restW == nil {
 		return w
 	}

@@ -471,14 +471,14 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 		_, wh := c.Size()
 		ui.Scroll(c.Key("cron-ed-body")).AlignSelf(ui.Stretch).Shrink(1).MinHeight(0).Padding(3).Margin(-3).Children(func() {
 			ui.Column(c).Gap(sgStep12).Children(func() {
-				mcField(c, p, T("settings.cron.prompt", "What to do"), true, "", func() {
+				mcField(c, p, T("settings.cron.prompt", "What to do"), "", func() {
 					in := g4Area(c.Key("cron-ed-prompt"), p, &f.prompt, T("settings.cron.promptPlaceholder", "Summarize my unread email"))
 					in.MinHeight(78).Lines(3, 12).MaxHeight(max(78, min(wh*0.4, 260)))
 					if open && st.edit.pres.entering && st.editID == "" {
 						in.Focus()
 					}
 				})
-				mcField(c, p, T("settings.cron.when", "When"), true, "", func() {
+				mcField(c, p, T("settings.cron.when", "When"), "", func() {
 					ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 						opts := []selOpt{
 							{"daily", T("settings.cron.daily", "Every day")},
@@ -530,17 +530,17 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 					}
 				})
 				if f.bot && st.bot != nil {
-					mcField(c, p, T("settings.bots.routines.deliverTo", "Deliver to"), false, "", func() {
+					mcField(c, p, T("settings.bots.routines.deliverTo", "Deliver to"), "", func() {
 						if v, ok := a.sw.sSelect(c, p, "cron-ed-deliver", f.deliver, cronBotDeliverOpts(st.bot, f.deliver)); ok && open {
 							f.deliver = v
 						}
 					})
 				}
-				mcField(c, p, T("settings.cron.name", "Name"), false, "", func() {
+				mcField(c, p, T("settings.cron.name", "Name"), "", func() {
 					g4Input(c.Key("cron-ed-name"), p, &f.name, cronAutoName(f.prompt))
 				})
 				if f.switchable {
-					label := T("settings.cron.postToThread", "Post the result in the conversation")
+					label := T("settings.cron.postToThread", "Post the result in the chat")
 					ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
 						g4Text(c, label, textSm, 16.25, 500, p.Foreground).Shrink(1).MinWidth(0)
 						if sSwitch(c.Key("cron-ed-post"), p, label, f.post) && open {
@@ -550,18 +550,18 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 				}
 				// Model and effort are seldom changed: folded (open when set).
 				a.bdAdvanced(c, p, "cron-ed-adv", &f.adv, func() {
-					mcField(c, p, T("settings.cron.model", "Model"), false, T("settings.cron.modelAuto", "Automatic uses the chat's model, else the default model"), func() {
+					mcField(c, p, T("settings.cron.model", "Model"), T("settings.cron.modelAuto", "Automatic uses the chat's model, else the default model"), func() {
 						if v, ok := a.sw.sSelect(c, p, "cron-ed-model", f.model, a.cronModelOpts(f.model)); ok && open {
 							f.model = v
 						}
 					})
-					mcField(c, p, T("settings.cron.reasoningEffort", "Reasoning effort"), false, T("settings.cron.reasoningEffortAuto", "Automatic uses the chat's thinking depth, else the default"), func() {
+					mcField(c, p, T("settings.cron.reasoningEffort", "Reasoning effort"), T("settings.cron.reasoningEffortAuto", "Automatic uses the chat's thinking depth, else the default"), func() {
 						if v, ok := a.sw.sSelect(c, p, "cron-ed-effort", f.effort, cronEffortOpts(f.effort)); ok && open {
 							f.effort = v
 						}
 					})
 					if ids := a.cronMCPServers(f); len(ids) > 0 {
-						mcField(c, p, T("settings.cron.mcp", "MCP servers"), false, "", func() {
+						mcField(c, p, T("settings.cron.mcp", "MCP servers"), "", func() {
 							ui.Column(c).Gap(sgStep6).Children(func() {
 								for _, id := range ids {
 									ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(sgStep6).Children(func() {
