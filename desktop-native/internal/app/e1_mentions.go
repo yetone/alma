@@ -104,12 +104,13 @@ func (a *App) e1MentionActions(c *ui.Context, p *theme.Palette, s *artState, r *
 	t := a.e1MentionLoad(r.ID)
 	st := a.e1MentionS()
 	a.applyMarkdownTheme(p)
-	if !st.mdOK || st.dark != p.Dark || st.x2gn != a.x2ThemeGen(p) || st.th.CodeFont != a.md.Theme.CodeFont {
+	if !st.mdOK || st.dark != p.Dark || st.x2gn != a.x2ThemeGen(p) || st.th.CodeFont != a.md.Theme.CodeFont || st.md.Extensions != a.md.Extensions {
 		st.x2gn = a.x2ThemeGen(p)
 		st.th = *a.md.Theme
 		st.th.FontSize = textSm
 		fb1StreamdownMd(&st.th, p) // fb1_markdown.go
 		st.md.Theme = &st.th
+		st.md.Extensions = a.md.Extensions
 		st.md.CodeBlock, st.md.Code, st.md.OnLink, st.md.LoadImage = a.md.CodeBlock, a.md.Code, a.md.OnLink, a.md.LoadImage
 		st.md.OnLinkClick = a.md.OnLinkClick
 		st.md.Math, st.md.InlineMath = a.md.Math, a.md.InlineMath

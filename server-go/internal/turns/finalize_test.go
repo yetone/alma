@@ -123,8 +123,12 @@ func TestFinalizePostGenLoadedTools(t *testing.T) {
 	}
 	// A backup model's reply (fallback.go) names it, last of the keys.
 	post, _ = (&turn{p: &nodebridge.TurnPrepareResponse{Retry: &nodebridge.TurnRetryState{Model: "p:backup"}}}).postGenMetadata(o, resp, sel)
-	if got := string(jsonx.Marshal(post)); !strings.HasSuffix(got, `"turnEndReason":"stop","fallbackModel":"p:backup"}`) {
+	if got := string(jsonx.Marshal(post)); !strings.HasSuffix(got, `"turnEndReason":"stop","model":"p:backup","fallbackModel":"p:backup"}`) {
 		t.Fatalf("backup: %s", got)
+	}
+	post, _ = (&turn{p: &nodebridge.TurnPrepareResponse{ProviderID: "antigravity-acp", ModelID: "gemini-pro-orchestrator"}}).postGenMetadata(o, resp, sel)
+	if got := string(jsonx.Marshal(post)); !strings.HasSuffix(got, `"turnEndReason":"stop","model":"antigravity-acp:gemini-pro-orchestrator"}`) {
+		t.Fatalf("model: %s", got)
 	}
 }
 

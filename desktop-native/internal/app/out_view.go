@@ -131,7 +131,8 @@ func (a *App) outFullText(abs string) (text string, done, ok bool) {
 // what needs the dock's workspace (its links and pictures).
 func (a *App) outMdOptions(p *theme.Palette, st *outPanelSt) *markdown.Options {
 	codeFont := a.uiCodeFont()
-	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background && st.md.Theme != nil && st.md.Theme.CodeFont == codeFont {
+	ext := a.chatMarkdownExtensions()
+	if st.mdSet && st.mdDark == p.Dark && st.mdBg == p.Background && st.md.Theme != nil && st.md.Theme.CodeFont == codeFont && st.md.Extensions == ext {
 		return &st.md
 	}
 	st.mdSet, st.mdDark, st.mdBg = true, p.Dark, p.Background
@@ -153,7 +154,13 @@ func (a *App) outMdOptions(p *theme.Palette, st *outPanelSt) *markdown.Options {
 	th.Headings[1] = markdown.HeadingStyle{Size: 1.3, Weight: 600, Top: 1.25, Bottom: 0.5}
 	th.Headings[2] = markdown.HeadingStyle{Size: 1.15, Weight: 600, Top: 1, Bottom: 0.5}
 	fb1StreamdownMd(th, p) // fb1_markdown.go
-	st.md = markdown.Options{Theme: th}
+	fg, muted := p.Foreground, p.MutedForeground
+	st.md = markdown.Options{
+		Theme:      th,
+		Extensions: ext,
+		Math:       func(c *ui.Context, tex string) { msgMathBlock(c, tex, textBody, fg, muted, codeFont) },
+		InlineMath: msgInlineMath(fg),
+	}
 	return &st.md
 }
 

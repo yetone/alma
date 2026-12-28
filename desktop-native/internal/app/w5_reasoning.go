@@ -153,9 +153,9 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			body := ui.Column(c.Key("w5rbody")).Margin(13, 0, 0, 0).PaddingStart(13).BorderWidth(0, 0, 0, 2).BorderColor(w5Gray300()).Gap(6.5)
 			body.Children(func() {
 				shown, cut := msgCapText(rp.Text) // msg_huge.go
-				markdown.View(c, shown, a.w5ReasonOptions(p))
+				markdown.View(c, shown, a.w5ReasonOptions(p, m))
 				if cut {
-					a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-r"+itoa(g.start), shown, rp.Text)
+					a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-r"+itoa(g.start), shown, rp.Text, a.msgWantsDollarMath(m))
 				}
 				ui.Box(c).Margin(6.5, 0, 0, 0).AlignSelf(ui.Start).MaxWidthPercent(100).Children(func() {
 					a.msgImage(c, p, ts, ip.URL, ip.Filename, 208, 8.125, true)
@@ -171,19 +171,19 @@ func w5Gray300() ui.Color { return ui.Hex("#d1d5dc") }
 
 // w5ReasonOptions is the reasoning's markdown: text-sm in the popover's
 // foreground, rebuilt when the reply's markdown theme is.
-func (a *App) w5ReasonOptions(p *theme.Palette) *markdown.Options {
+func (a *App) w5ReasonOptions(p *theme.Palette, m *api.Message) *markdown.Options {
 	rs := &a.w5().reason
-	s := a.msgMarkdown(p)
-	if rs.opts != nil && rs.base == s.think.Theme {
+	think := a.msgThinkOpts(p, m)
+	if rs.opts != nil && rs.base == think.Theme && rs.opts.Extensions == think.Extensions {
 		return rs.opts
 	}
 	o := &markdown.Options{}
-	msgCopyOptions(o, &s.think)
-	th := *s.think.Theme
+	msgCopyChatOptions(o, think)
+	th := *think.Theme
 	th.Text, th.Strong, th.Marker = p.PopoverForeground, p.PopoverForeground, p.PopoverForeground
 	th.LineHeight = lhSm
 	th.BlockSpacing = 6.5 / textSm // grid gap-2
 	o.Theme = &th
-	rs.opts, rs.base = o, s.think.Theme
+	rs.opts, rs.base = o, think.Theme
 	return o
 }

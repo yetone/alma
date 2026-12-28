@@ -203,7 +203,7 @@ func (a *App) mzUserTextPart(c *ui.Context, p *theme.Palette, m *api.Message, k 
 	text, cut := msgCapText(text) // msg_huge.go: its start, the rest as a file
 	if cut {
 		defer func() {
-			a.msgHugeNote(c, p, w3UserFg(p).Alpha(.72), m.ID+"-u"+strconv.Itoa(k), text, full)
+			a.msgHugeNote(c, p, w3UserFg(p).Alpha(.72), m.ID+"-u"+strconv.Itoa(k), text, full, a.chatDollarMath())
 		}()
 	}
 	q, rest := msgParseQuote(text)

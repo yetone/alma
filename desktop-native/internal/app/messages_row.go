@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -43,16 +44,18 @@ type msgUIState struct {
 
 	editThread, editID string // the user message the composer is editing
 
-	mdDollar   bool   // chat.singleDollarTextMath, as the Options were built
-	mdClassic  bool   // ui.replyStyle classic, as the Options were built
-	mdStrong   string // ui.strongColor, as the Options were built (msg_strong_color.go)
-	mdCodeFont string // ui.codeFontFamily, as the Options were built (settings_ui_apply.go)
-	mdDark  bool
-	mdReady bool
-	think   markdown.Options // the thinking body: text-sm, muted
-	code    markdown.Options // a bare highlighted block (tool args/results)
-	summary markdown.Options // the compaction summary: prose-xs
-	prose   markdown.Options // the assistant's text: .alma-prose
+	mdDollar    bool   // chat.singleDollarTextMath, as the Options were built
+	mdClassic   bool   // ui.replyStyle classic, as the Options were built
+	mdStrong    string // ui.strongColor, as the Options were built (msg_strong_color.go)
+	mdCodeFont  string // ui.codeFontFamily, as the Options were built (settings_ui_apply.go)
+	mdDark      bool
+	mdReady     bool
+	think       markdown.Options // the thinking body: text-sm, muted
+	code        markdown.Options // a bare highlighted block (tool args/results)
+	summary     markdown.Options // the compaction summary: prose-xs
+	prose       markdown.Options // the assistant's text: .alma-prose
+	proseDollar markdown.Options // prose with $...$ math, for models that write it
+	thinkDollar markdown.Options // thinking with $...$ math
 
 	media    msgMedia // images: fetched pictures and the lightbox
 	trace    msgTraceUI
@@ -73,13 +76,81 @@ func (a *App) msgState() *msgUIState {
 	return s
 }
 
+// chatDollarMath reports whether the user asked every reply to parse $...$.
+// Unset stays off: Gemini and Antigravity still get $...$ from the model.
+func (a *App) chatDollarMath() bool {
+	return truthy(a.settingAt("chat.singleDollarTextMath"))
+}
+
+// chatMarkdownExtensions is the shared chat Markdown syntax. Single-dollar
+// math is added here only when the setting is on; otherwise each reply
+// picks it from the model that wrote it.
+func (a *App) chatMarkdownExtensions() parser.Extensions {
+	if a.chatDollarMath() {
+		return parser.Default | parser.ExtDollarMath
+	}
+	return parser.Default
+}
+
+// modelUsesSingleDollarMath reports models that write inline math as $...$
+// rather than \(...\). Cursor model ids carry a [params] suffix.
+func modelUsesSingleDollarMath(model string) bool {
+	s := strings.ToLower(model)
+	if i := strings.IndexByte(s, '['); i >= 0 {
+		s = s[:i]
+	}
+	return strings.Contains(s, "gemini") || strings.Contains(s, "antigravity")
+}
+
+// msgReplyModel is the model that wrote m: the reply's own metadata when
+// it has it, else the conversation's current model.
+func (a *App) msgReplyModel(m *api.Message) string {
+	if m != nil {
+		var id string
+		if msgMeta(m, "model", &id) && id != "" {
+			return id
+		}
+		if msgMeta(m, "fallbackModel", &id) && id != "" {
+			return id
+		}
+		if m.ThreadID != "" {
+			if model := a.pickModelFor(m.ThreadID); model != "" {
+				return model
+			}
+		}
+	}
+	return a.pickModel()
+}
+
+// msgWantsDollarMath is whether this reply should parse $...$ as math.
+func (a *App) msgWantsDollarMath(m *api.Message) bool {
+	return a.chatDollarMath() || modelUsesSingleDollarMath(a.msgReplyModel(m))
+}
+
+func (a *App) msgProseOpts(p *theme.Palette, m *api.Message) *markdown.Options {
+	s := a.msgMarkdown(p)
+	if a.msgWantsDollarMath(m) {
+		return &s.proseDollar
+	}
+	return &s.prose
+}
+
+func (a *App) msgThinkOpts(p *theme.Palette, m *api.Message) *markdown.Options {
+	s := a.msgMarkdown(p)
+	if a.msgWantsDollarMath(m) {
+		return &s.thinkDollar
+	}
+	return &s.think
+}
+
 // msgMarkdown derives the row's other Markdown looks from a.md.
 func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	s := a.msgState()
 	a.applyMarkdownTheme(p)
-	dollar := truthy(a.settingAt("chat.singleDollarTextMath"))
+	dollar := a.chatDollarMath()
 	defer func() { // lt_live.go: live translation, of the thinking too (Discord: jujuxia)
 		s.prose.Around, s.think.Around = a.ltAround(&s.prose, p), a.ltAround(&s.think, p)
+		s.proseDollar.Around, s.thinkDollar.Around = a.ltAround(&s.proseDollar, p), a.ltAround(&s.thinkDollar, p)
 	}()
 	classic := a.msgClassicProse()
 	strong, _ := a.polSetting("ui", "strongColor").(string)
@@ -121,10 +192,9 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	s.prose.Overlay = a.msgTableOverlay(p)
 	// chat.singleDollarTextMath: $x$ is math too (remark-math's
 	// singleDollarTextMath), in the reply and its thinking.
-	if dollar {
-		s.prose.Extensions = parser.Default | parser.ExtDollarMath
-		s.think.Extensions = s.prose.Extensions
-	}
+	ext := a.chatMarkdownExtensions()
+	s.prose.Extensions = ext
+	s.think.Extensions = ext
 	msgCopyOptions(&s.code, &a.md)
 	s.code.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
 		// pre p-4: Body pads em(0.25) on top.
@@ -136,7 +206,28 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	a.mxMdOptions(p, s)         // mx_links.go
 	a.tsMdOptions(p, s)         // ts_fileref.go
 	a.w5MdOptions(p, s)         // w5_media.go
+	msgCopyChatOptions(&s.proseDollar, &s.prose)
+	s.proseDollar.Extensions = s.prose.Extensions | parser.ExtDollarMath
+	msgCopyChatOptions(&s.thinkDollar, &s.think)
+	s.thinkDollar.Extensions = s.think.Extensions | parser.ExtDollarMath
 	return s
+}
+
+// msgCopyChatOptions copies a chat Markdown look, including the extras
+// msgCopyOptions leaves behind (emoji, cites, file links, translation).
+func msgCopyChatOptions(dst, src *markdown.Options) {
+	msgCopyOptions(dst, src)
+	dst.HardBreaks = src.HardBreaks
+	dst.LinkIcon, dst.LinkLabel = src.LinkIcon, src.LinkLabel
+	dst.LinkObject, dst.LinkElement = src.LinkObject, src.LinkElement
+	dst.CodeLink, dst.CodeLinkRev = src.CodeLink, src.CodeLinkRev
+	dst.InlineImage, dst.ImageElement = src.InlineImage, src.ImageElement
+	dst.InlineEmoji = src.InlineEmoji
+	dst.Around, dst.Replace = src.Around, src.Replace
+	dst.Appear = src.Appear
+	dst.Highlight, dst.Highlighted, dst.HighlightCurrent = src.Highlight, src.Highlighted, src.HighlightCurrent
+	dst.Visible = src.Visible
+	dst.Revision = src.Revision
 }
 
 // msgCopyOptions copies the settings of src into dst, leaving dst's image
@@ -415,7 +506,7 @@ func msgThousands(n int) string {
 func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, cp *api.Message, streaming, hovered bool) {
 	defer a.msgPassFor(m)() // msg_pass.go
 	d := a.msgDerive(m, streaming)
-	s := a.msgMarkdown(p)
+	mdOpts := a.msgProseOpts(p, m)
 	a.w5Floor(m, streaming, ui.Column(c)).Children(func() { // w5_floor.go: useLiveHeightFloor's box
 		a.w5FloorContent(c, ts, m, streaming, ui.Column(c).Padding(0, 13, 0, 13).Gap(6.5)).Children(func() { // w5_floor.go: its content
 			if v, ok := m.Voice(); ok { // vc_voice.go: the reply read aloud, above its text
@@ -448,10 +539,10 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					if shown, cut := msgCapText(pt.Text); cut { // msg_huge.go: its start, the rest as a file
 						ui.Column(c.Key(groupKey+"-huge")).Padding(6.5, 0).Children(func() {
 							func() {
-								defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
-								markdown.View(c, shown, &s.prose)
+								defer a.findMD(mdOpts, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
+								markdown.View(c, shown, mdOpts)
 							}()
-							a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-"+strconv.Itoa(g.start), shown, pt.Text)
+							a.msgHugeNote(c, p, p.MutedForeground, m.ID+"-"+strconv.Itoa(g.start), shown, pt.Text, a.msgWantsDollarMath(m))
 						})
 						break
 					}
@@ -466,11 +557,11 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 								if strings.TrimSpace(piece) != "" {
 									key := "t" + strconv.Itoa(g.start) + "-" + strconv.Itoa(i)
 									func() {
-										defer a.findMD(&s.prose, m.ID, key)()
+										defer a.findMD(mdOpts, m.ID, key)()
 										if streaming && last && pt.State != "done" {
-											markdown.Stream(c.Key(key), piece, &s.prose)
+											markdown.Stream(c.Key(key), piece, mdOpts)
 										} else {
-											markdown.View(c.Key(key), piece, &s.prose)
+											markdown.View(c.Key(key), piece, mdOpts)
 										}
 									}()
 								}
@@ -487,12 +578,12 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 					prose := ui.Column(c.Key(groupKey)).Padding(6.5, 0)
 					a.w5ProseW(c, prose.LayoutBounds()) // w5_media.go: images within text fit it
 					prose.Children(func() {
-						defer a.findMD(&s.prose, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
-						defer a.ctMarkMD(c, p, &s.prose, m.ID)()                    // ct_cite.go: a cite's jump marks its passage
+						defer a.findMD(mdOpts, m.ID, "t"+strconv.Itoa(g.start))() // ux12_find.go
+						defer a.ctMarkMD(c, p, mdOpts, m.ID)()                    // ct_cite.go: a cite's jump marks its passage
 						if streaming && last && pt.State != "done" {
-							markdown.Stream(c, a.srcCiteText(c, m, g.start, pt.Text), &s.prose)
+							markdown.Stream(c, a.srcCiteText(c, m, g.start, pt.Text), mdOpts)
 						} else {
-							markdown.View(c, a.srcCiteText(c, m, g.start, pt.Text), &s.prose)
+							markdown.View(c, a.srcCiteText(c, m, g.start, pt.Text), mdOpts)
 						}
 					})
 				case msgGroupTool:
