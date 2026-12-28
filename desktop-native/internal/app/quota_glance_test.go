@@ -146,7 +146,7 @@ func TestQuotaGlance(t *testing.T) {
 	store, path := filepath.Join(t.TempDir(), "local.json"), cvLocalPath
 	cvLocalPath = func() string { return store }
 	t.Cleanup(func() { localFiles.flush(); cvLocalPath = path })
-	env := newHdtLayoutHarness(t, 1200, &hdtLayoutHost{}, true, 260)
+	env := newHdtLayoutHarness(t, 1200, &hdtLayoutHost{cols: 80, rows: 24}, true, 260)
 	a, tt := env.a, env.tt
 	a.client = api.NewClient(srv.URL)
 	frames := func(n int) {
@@ -234,7 +234,7 @@ func TestQuotaGlance(t *testing.T) {
 	at, _ := tt.Find("¥42.10")
 	tt.Move(at.X+at.W/2, at.Y+at.H/2)
 	frames(5)
-	click("Show in the sidebar")
+	click("Pin to sidebar")
 	if got := a.sb.quota.pinned(); len(got) != 1 || got[0] != "deepseek:1" {
 		t.Fatalf("pinned %v", got)
 	}
@@ -291,6 +291,57 @@ func TestQuotaGlance(t *testing.T) {
 	frames(10)
 	if tt.HasText("24%") || asked.Load() != was {
 		t.Error("hidden, it still shows or asks")
+	}
+}
+
+// Pinning the only account leaves its figure unchanged. The closed foot
+// must still tell a pin from an automatic choice, even with a stale pin.
+func TestQuotaPinFeedback(t *testing.T) {
+	lsDelayed(t, 0)
+	fxWithLang(t, "en")
+	cvLocalSet(quotaPinKey, `["gone"]`)
+	a := New()
+	f := &quotaFrom{busy: true, accounts: []api.QuotaAccount{quotaAcct("a", "agy", quotaWin("Weekly", 25))}}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillHeight().AlignItems(ui.Start).Justify(ui.End).Children(func() {
+			a.quotaMarks(c, a.palette(c), f, 55, 0)
+		})
+	}, 360, 180)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(500 * time.Millisecond)
+	}
+	toggle := func(label string) {
+		t.Helper()
+		click("75%")
+		row, ok := tt.Find("agy")
+		if !ok {
+			t.Fatal("no account row")
+		}
+		tt.Move(row.X+row.W/2, row.Y+row.H/2)
+		click(label)
+		tt.Move(350, 10)
+		tt.Key(0, ui.KeyEscape)
+		tt.Advance(500 * time.Millisecond)
+	}
+	foot := func(mode string) []byte {
+		t.Helper()
+		if a.sb.quota.open || !tt.HasText(mode) || !slices.Contains(tt.Texts(), "75%") {
+			t.Errorf("want %s and 75%% in the closed foot, got %q", mode, tt.Texts())
+		}
+		return slices.Clone(tt.Image().Pix)
+	}
+	auto := foot("Auto selection")
+	toggle("Pin to sidebar")
+	if slices.Equal(auto, foot("Pinned")) {
+		t.Error("pinning the only account left the foot unchanged")
+	}
+	toggle("Unpin from sidebar")
+	if !slices.Equal(auto, foot("Auto selection")) {
+		t.Error("unpinning did not restore the automatic foot")
 	}
 }
 
