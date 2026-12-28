@@ -187,3 +187,38 @@ func TestUx17ToggleCommit(t *testing.T) {
 		t.Fatalf("kbTipKeys(toggleCommit) is empty")
 	}
 }
+
+func TestUx17ToggleCommitRebindAndClear(t *testing.T) {
+	a, _ := liveApp()
+	custom := ui.Cmd | ui.Alt
+	binding := kbSFormat(custom, ui.KeyG)
+	kb := map[string]any{"toggleCommit": binding}
+	a.settingsTree = map[string]any{"keybindings": kb}
+	tt := ui.NewTester(a.View, 1300, 800)
+	tt.Frame()
+	tt.Frame()
+	s := a.artS()
+	press := func(mods ui.Modifiers, key ui.Key, want string) {
+		t.Helper()
+		tt.Key(mods, key)
+		tt.Frame()
+		if !s.open || s.tab != want {
+			t.Fatalf("%s: open=%v tab=%q, want open on %q", kbSFormat(mods, key), s.open, s.tab, want)
+		}
+	}
+
+	if got := a.kbTipKeys("toggleCommit"); got != kbLabel(binding) {
+		t.Fatalf("rebound Commit tip = %q, want %q", got, kbLabel(binding))
+	}
+	press(ui.Cmd, ui.KeyD, artTabDiff)
+	press(ui.Cmd, ui.KeyG, artTabDiff)
+	press(custom, ui.KeyG, artTabCommit)
+
+	kb["toggleCommit"] = ""
+	tt.Frame() // Refresh the window's shortcut registrations.
+	if got := a.kbTipKeys("toggleCommit"); got != "" {
+		t.Fatalf("cleared Commit tip still shows %q", got)
+	}
+	press(custom, ui.KeyG, artTabCommit)
+	press(ui.Cmd, ui.KeyG, artTabCommit)
+}
