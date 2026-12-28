@@ -229,8 +229,8 @@ func (h *HeldPi) check(snapshot any) {
 }
 
 // LastActive is lastActiveMinute: the minute a pane's chat was last active,
-// its session file's last write, or its last use in this run before there
-// is a file.
+// its last message where the file's own time doesn't tell, else its session
+// file's last write, or its last use in this run before there is a file.
 type LastActive struct {
 	// Session is the pane's agent_session.value (nil for none);
 	// TranscriptPath is transcriptFor's file (ok false for an error);
@@ -238,7 +238,12 @@ type LastActive struct {
 	Session        func(paneID string) any
 	TranscriptPath func(paneID string) (string, bool)
 	LastUsed       func(paneID string) float64
-	Now            func() float64
+	// Said is when the last message in a pane's session file was written
+	// (ok false: go by the file's own time). Claude Code touches the file
+	// of every session left open once an hour, with nothing new in it.
+	// Asked again only once the file changed. Nil: never.
+	Said func(paneID string) (float64, bool)
+	Now  func() float64
 
 	mu      sync.Mutex
 	written map[string]lastWrite
@@ -247,6 +252,10 @@ type LastActive struct {
 type lastWrite struct {
 	at, checked float64
 	key         any
+	// The file at was read from, as it was then.
+	file  string
+	mtime float64
+	size  int64
 }
 
 // Prune forgets the panes ids doesn't have (noteUse's writtenAt).
@@ -273,15 +282,25 @@ func (l *LastActive) Minute(paneID string) (float64, bool) {
 	w, ok := l.written[paneID]
 	l.mu.Unlock()
 	if !ok || !jsSame(w.key, key) || now-w.checked > 60_000 {
-		at := 0.0
+		next := lastWrite{checked: now, key: key}
 		if l.TranscriptPath != nil {
 			if file, ok := l.TranscriptPath(paneID); ok {
 				if st, err := os.Stat(file); err == nil {
-					at = mtimeMS(st)
+					next.file, next.mtime, next.size = file, mtimeMS(st), st.Size()
+					if next.file == w.file && next.mtime == w.mtime && next.size == w.size {
+						next.at = w.at
+					} else {
+						next.at = next.mtime
+						if l.Said != nil {
+							if at, ok := l.Said(paneID); ok {
+								next.at = at
+							}
+						}
+					}
 				}
 			}
 		}
-		w = lastWrite{at: at, checked: now, key: key}
+		w = next
 		l.mu.Lock()
 		if l.written == nil {
 			l.written = map[string]lastWrite{}
@@ -293,7 +312,7 @@ func (l *LastActive) Minute(paneID string) (float64, bool) {
 	if l.LastUsed != nil {
 		used = l.LastUsed(paneID)
 	}
-	// The session file is the chat's last word; opening or focusing a
+	// What the session file says is the chat's last word; opening or focusing a
 	// chat moves no time (Discord: Cerk). Use only stands in while there
 	// is no file yet.
 	t := w.at
