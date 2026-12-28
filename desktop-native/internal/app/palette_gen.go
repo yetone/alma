@@ -8,7 +8,7 @@ var paletteNav = []paletteNavItem{
 	{id: "general", labelKey: "settings.general.title", label: "General", keywords: []string{"general", "language", "theme", "tray", "autostart"}, icon: piCog},
 	{id: "providers", labelKey: "settings.providers.title", label: "Providers", keywords: []string{"providers", "api", "keys", "openai", "anthropic", "gemini"}, icon: piBot},
 	{id: "agents", labelKey: "settings.agents.title", label: "Agents", keywords: []string{"agents", "orchestration"}, icon: piGitBranch},
-	{id: "channels", labelKey: "settings.channels.title", label: "Channels", keywords: []string{"channels", "telegram", "discord", "feishu", "dingtalk"}, icon: piRadio},
+	{id: "channels", labelKey: "settings.channels.title", label: "Channels", keywords: []string{"channels", "telegram", "discord", "feishu", "dingtalk", "qq"}, icon: piRadio},
 	{id: "workspace", labelKey: "workspace.title", label: "Projects", keywords: []string{"workspace", "project", "worktree"}, icon: piFolderOpen},
 	{id: "chat", labelKey: "settings.chat.title", label: "Chat", keywords: []string{"chat", "temperature", "tokens", "model", "streaming"}, icon: piMessageCircleMore},
 	{id: "rtkSavings", labelKey: "settings.rtk.title", label: "Token Savings", keywords: []string{"rtk", "savings", "token", "efficiency"}, icon: piZap},

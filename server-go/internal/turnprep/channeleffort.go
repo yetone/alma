@@ -13,6 +13,7 @@ var channelEffortSections = map[string]string{
 	"weixin":         "weixin",
 	"raft":           "raft",
 	"dingtalk":       "dingtalk", // Go's alone (yetone/alma-releases#960)
+	"qq":             "qq",       // Go's alone
 }
 
 // channelEfforts is channel-effort.ts EFFORTS.

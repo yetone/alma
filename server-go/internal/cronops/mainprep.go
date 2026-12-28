@@ -151,7 +151,7 @@ func deliveryPlatform(payload *jsonx.Object) (string, bool) {
 	if !has || p == "telegram" {
 		return "telegram", true
 	}
-	if p == "discord" || p == "weixin" || p == "dingtalk" { // dingtalk: Go's alone (#960)
+	if p == "discord" || p == "weixin" || p == "dingtalk" || p == "qq" { // dingtalk & qq: Go's alone
 		return p.(string), true
 	}
 	if p, ok := p.(string); ok && strings.HasPrefix(p, "plugin:") { // a plugin's channel: Go's alone (#512)

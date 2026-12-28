@@ -242,7 +242,7 @@ func hasExecutedToolWork(parts []ai.UIMessagePart) bool {
 // messaging channel bridge (where a model may intentionally stay silent).
 func isChannelSource(source string) bool {
 	switch source {
-	case "feishu", "lark", "telegram", "telegram-group", "discord", "weixin", "dingtalk", "raft":
+	case "feishu", "lark", "telegram", "telegram-group", "discord", "weixin", "dingtalk", "raft", "qq":
 		return true
 	}
 	return false

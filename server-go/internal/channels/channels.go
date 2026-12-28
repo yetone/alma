@@ -42,7 +42,7 @@ const distinctSQL = `SELECT cm.external_chat_id, ct.title, cm.updated_at
 func list(w http.ResponseWriter, r *http.Request, dbf func() *sql.DB) error {
 	platform := router.Param(r, "platform")
 	switch platform {
-	case "telegram", "discord", "feishu", "lark", "weixin", "dingtalk":
+	case "telegram", "discord", "feishu", "lark", "weixin", "dingtalk", "qq":
 	default:
 		httpx.Error(w, r, http.StatusBadRequest, "Invalid platform")
 		return nil

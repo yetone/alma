@@ -479,3 +479,78 @@ func (c *Client) PluginChannels(ctx context.Context) ([]PluginChannel, error) {
 	}
 	return out.Channels, nil
 }
+
+// CHQQStatus is GET /api/qq/status: the QQ bot's Gateway connection and who
+// its allowlist turned away.
+type CHQQStatus struct {
+	Running       bool        `json:"running"`
+	Connected     bool        `json:"connected"`
+	StartedAt     *int64      `json:"startedAt"`
+	LastEventTime *int64      `json:"lastEventTime"`
+	LastError     string      `json:"lastError"`
+	Blocked       []CHBlocked `json:"blocked,omitempty"`
+}
+
+// CHQQStatusGet is GET /api/qq/status.
+func (c *Client) CHQQStatusGet(ctx context.Context) (*CHQQStatus, error) {
+	var out CHQQStatus
+	if err := c.wsDo(ctx, http.MethodGet, "/api/qq/status", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CHTestQQ is POST /api/settings/test-qq: whether the QQ Open Platform takes
+// the App ID and App Secret ("" and nil when it does).
+func (c *Client) CHTestQQ(ctx context.Context, appID, appSecret string) (string, error) {
+	var out struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	if err := c.wsDo(ctx, http.MethodPost, "/api/settings/test-qq", map[string]any{"appId": appID, "appSecret": appSecret}, &out); err != nil {
+		return "", err
+	}
+	if !out.OK && out.Error == "" {
+		out.Error = "Test failed"
+	}
+	return out.Error, nil
+}
+
+// CHQQRestart is POST /api/qq/restart.
+func (c *Client) CHQQRestart(ctx context.Context) error {
+	return c.wsDo(ctx, http.MethodPost, "/api/qq/restart", nil, nil)
+}
+
+// CHQQQRStatus is GET /api/qq/qr/status or POST /api/qq/qr/start.
+type CHQQQRStatus struct {
+	Phase      string `json:"phase"`
+	URL        string `json:"url"`
+	QRDataURL  string `json:"qrDataUrl"`
+	AppID      string `json:"appId"`
+	AppSecret  string `json:"appSecret"`
+	UserOpenid string `json:"userOpenid"`
+	Error      string `json:"error"`
+}
+
+// CHQQQRStart is POST /api/qq/qr/start.
+func (c *Client) CHQQQRStart(ctx context.Context) (*CHQQQRStatus, error) {
+	var out CHQQQRStatus
+	if err := c.wsDo(ctx, http.MethodPost, "/api/qq/qr/start", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CHQQQRStatusGet is GET /api/qq/qr/status.
+func (c *Client) CHQQQRStatusGet(ctx context.Context) (*CHQQQRStatus, error) {
+	var out CHQQQRStatus
+	if err := c.wsDo(ctx, http.MethodGet, "/api/qq/qr/status", nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CHQQQRCancel is POST /api/qq/qr/cancel.
+func (c *Client) CHQQQRCancel(ctx context.Context) error {
+	return c.wsDo(ctx, http.MethodPost, "/api/qq/qr/cancel", nil, nil)
+}

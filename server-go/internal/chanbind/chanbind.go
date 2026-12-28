@@ -34,7 +34,7 @@ type Binding struct {
 type Resolver func(ctx context.Context, platform, chatID string) (Binding, bool)
 
 // Platforms are the channels a chat can be bound from.
-var Platforms = []string{"telegram", "discord", "feishu", "lark", "weixin"}
+var Platforms = []string{"telegram", "discord", "feishu", "lark", "weixin", "qq"}
 
 // ValidPlatform reports whether p is one of Platforms.
 func ValidPlatform(p string) bool {

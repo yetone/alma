@@ -61,6 +61,7 @@ type chState struct {
 	wx chWeixinState
 	rf chRaftState
 	dt chDingtalkState
+	qq chQQState
 	em chEmailState
 	pc chPluginState
 }
@@ -94,6 +95,7 @@ var chDefaults = map[string]map[string]any{
 	"weixin":   {"enabled": false, "defaultModel": ""},
 	"raft":     {"enabled": false, "credential": "", "defaultModel": ""},
 	"dingtalk": {"enabled": false, "clientId": "", "clientSecret": "", "defaultModel": "", "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
+	"qq":       {"enabled": false, "appId": "", "appSecret": "", "defaultModel": "", "streamingEnabled": true, "allowlistOnly": false, "allowedUserIds": []any{}, "allowedChatIds": []any{}},
 
 	"pluginChannels": {"chats": []any{}},
 }
@@ -153,7 +155,7 @@ func chUpdate(s *settingsWindow, section, key string, v any) {
 		m["allowedUserIds"] = chAnyList(chStrList(m["allowedUserIds"]))
 		m["allowedChatIds"] = chAnyList(chStrList(m["allowedChatIds"]))
 		m["noMentionChatIds"] = chAnyList(chStrList(m["noMentionChatIds"]))
-	case "dingtalk":
+	case "dingtalk", "qq":
 		m["allowedUserIds"] = chAnyList(chStrList(m["allowedUserIds"]))
 		m["allowedChatIds"] = chAnyList(chStrList(m["allowedChatIds"]))
 	}
@@ -183,6 +185,8 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 				a.chWeixin(c, p, st)
 			case "dingtalk":
 				a.chDingtalk(c, p, st)
+			case "qq":
+				a.chQQ(c, p, st)
 			case "raft":
 				a.chRaft(c, p, st)
 			case "email":
@@ -196,7 +200,7 @@ func (a *App) settingsChannels(c *ui.Context, p *theme.Palette) {
 
 var chTabs = []chTab{
 	{"telegram", "Telegram"}, {"discord", "Discord"}, {"feishu", "飞书"},
-	{"lark", "Lark"}, {"dingtalk", "钉钉"}, {"weixin", "WeChat"}, {"raft", "Raft"}, {"email", "Email"},
+	{"lark", "Lark"}, {"dingtalk", "钉钉"}, {"qq", "QQ"}, {"weixin", "WeChat"}, {"raft", "Raft"}, {"email", "Email"},
 }
 
 type chTabBgKey struct{}
@@ -431,6 +435,8 @@ func (a *App) chIDList(c *ui.Context, p *theme.Palette, st *chState, section, ke
 			a.chFeishuBlocked(c, p, st, section, key, ids)
 		case "dingtalk":
 			a.chDingtalkBlocked(c, p, st, key, ids)
+		case "qq":
+			a.chQQBlocked(c, p, st, key, ids)
 		}
 		if r := chIDChips(c, p, ids); r != "" {
 			var next []string

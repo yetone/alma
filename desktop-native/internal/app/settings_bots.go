@@ -629,7 +629,7 @@ func (a *App) botsChannelSection(c *ui.Context, p *theme.Palette, st *botsSettin
 			}
 			ui.Column(c).Width(110).Children(func() {
 				opts := []selOpt{}
-				for _, pl := range []string{"telegram", "discord", "feishu", "lark", "weixin"} {
+				for _, pl := range []string{"telegram", "discord", "feishu", "lark", "weixin", "qq"} {
 					opts = append(opts, selOpt{value: pl, label: botPlatformLabel(pl)})
 				}
 				if v, ok := a.sw.sSelect(c, p, "chan-plat-"+bot.ID, plat, opts); ok {
@@ -716,6 +716,7 @@ func (a *App) botsGroupSection(c *ui.Context, p *theme.Palette, st *botsSettings
 		{value: "feishu", label: botPlatformLabel("feishu")},
 		{value: "lark", label: botPlatformLabel("lark")},
 		{value: "weixin", label: botPlatformLabel("weixin")},
+		{value: "qq", label: botPlatformLabel("qq")},
 	}
 
 	ui.Column(c.Key("bot-groups-"+bot.ID)).Margin(12, 0, 0, 0).Gap(8).Padding(10, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
@@ -1183,6 +1184,8 @@ func botPlatformLabel(platform string) string {
 		return i18n.T("settings.bots.platform.lark", "Lark")
 	case "weixin":
 		return i18n.T("settings.bots.platform.weixin", "WeChat")
+	case "qq":
+		return i18n.T("settings.qq.brand", "QQ")
 	case "team":
 		return i18n.T("settings.bots.platform.team", "Team")
 	default:

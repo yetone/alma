@@ -226,7 +226,7 @@ var settingsSearchKeywords = map[string]string{
 	"general":           "tool model vision coding agent app icon language default notification herdr 通用 工具模型 视觉 语言 图标 通知 智能体",
 	"providers":         "api key base url model openai anthropic gemini copilot provider 供应商 密钥 模型",
 	"agents":            "agent subagent profile crew 智能体 代理",
-	"channels":          "telegram discord feishu lark dingtalk weixin wechat raft bot channel 频道 飞书 钉钉 微信 external 外部对话 会话列表",
+	"channels":          "telegram discord feishu lark dingtalk qq weixin wechat raft bot channel 频道 飞书 钉钉 微信 external 外部对话 会话列表",
 	"projects":          "project workspace folder 项目 工作区",
 	"git":               "git commit message language 提交 信息 语言",
 	"chat":              "auto compact context memory message stream 聊天 压缩 上下文 记忆",

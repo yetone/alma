@@ -311,13 +311,13 @@ func getDeliveryPlatform(payload any) (string, error) {
 	if isUndef(p) || p == "telegram" {
 		return "telegram", nil
 	}
-	if p == "discord" || p == "weixin" || p == "feishu" || p == "lark" || p == "dingtalk" {
+	if p == "discord" || p == "weixin" || p == "feishu" || p == "lark" || p == "dingtalk" || p == "qq" {
 		return p.(string), nil
 	}
 	if p, ok := p.(string); ok && strings.HasPrefix(p, "plugin:") { // a plugin's channel (#512)
 		return p, nil
 	}
-	return "", errors.New("deliveryPlatform must be telegram, discord, weixin, feishu, lark, dingtalk or a plugin's channel (plugin:<plugin>:<channel>)")
+	return "", errors.New("deliveryPlatform must be telegram, discord, weixin, feishu, lark, dingtalk, qq or a plugin's channel (plugin:<plugin>:<channel>)")
 }
 
 func (s *Service) applyDefaultTimezone(scheduleType any, payload any) *jsonx.Object {

@@ -76,7 +76,7 @@ func TestSetPolishShots(t *testing.T) {
 		sh.a.settingsTree = map[string]any{"general": map[string]any{"theme": mode}}
 		sh.tt.SetDark(dark)
 		sh.frames(20)
-		for _, tab := range []string{"telegram", "discord", "feishu", "lark", "dingtalk", "weixin", "raft", "email"} {
+		for _, tab := range []string{"telegram", "discord", "feishu", "lark", "dingtalk", "qq", "weixin", "raft", "email"} {
 			pageState[chState](&sh.a.sw, "channels").tab = tab
 			sh.frames(20)
 			save(sh, "ch-"+tab+"-"+mode)

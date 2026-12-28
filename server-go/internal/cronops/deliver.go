@@ -36,6 +36,8 @@ func (o *Ops) deliver(b *jsonx.Object) (*jsonx.Object, error) {
 		return o.deliverWeixin(b)
 	case "dingtalk":
 		return o.deliverDingtalk(b)
+	case "qq":
+		return o.deliverQQ(b)
 	case "feishu", "lark":
 		// Never the Telegram send below: a Feishu/Lark chat id is not a
 		// Telegram chat.
@@ -184,6 +186,24 @@ func (o *Ops) deliverDingtalk(b *jsonx.Object) (*jsonx.Object, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := o.Dingtalk(ctx, target, text); err != nil {
+		return nil, err
+	}
+	return jsonx.NewObject(), nil
+}
+
+// deliverQQ sends a job's result to a QQ chat.
+func (o *Ops) deliverQQ(b *jsonx.Object) (*jsonx.Object, error) {
+	target, ok := b.Val("target").(string)
+	text, ok2 := b.Val("text").(string)
+	if !ok || !ok2 || target == "" {
+		return nil, errors.New("QQ delivery needs a chat id")
+	}
+	if o.QQ == nil {
+		return nil, errors.New("QQ bot not active")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	if err := o.QQ(ctx, target, text); err != nil {
 		return nil, err
 	}
 	return jsonx.NewObject(), nil

@@ -386,7 +386,7 @@ func skipsForChannelSource(in Input) bool {
 		return true
 	}
 	switch s {
-	case "discord", "feishu", "lark", "dingtalk", "weixin", "cron", "heartbeat", "dispatch", "routed":
+	case "discord", "feishu", "lark", "dingtalk", "weixin", "qq", "cron", "heartbeat", "dispatch", "routed":
 		return true
 	}
 	return false
@@ -394,7 +394,7 @@ func skipsForChannelSource(in Input) bool {
 
 func channelPlatform(p string) bool {
 	switch p {
-	case "telegram", "discord", "feishu", "lark", "dingtalk", "weixin":
+	case "telegram", "discord", "feishu", "lark", "dingtalk", "weixin", "qq":
 		return true
 	}
 	return false

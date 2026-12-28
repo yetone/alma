@@ -66,6 +66,8 @@ type Service struct {
 	// Dingtalk sends to DingTalk (yetone/alma-releases#960): the robot is
 	// Go's alone, so its answer is final.
 	Dingtalk func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
+	// QQ sends to QQ Open Platform: the robot is Go's alone, so its answer is final.
+	QQ func(ctx context.Context, req *jsonx.Object) (out *jsonx.Object, ok bool)
 	// Plugin sends to an allowed chat of a plugin's channel (#512,
 	// pluginchannels.Service.Push).
 	Plugin func(ctx context.Context, channel, chat, text string, files []pluginchannels.File) error
@@ -96,7 +98,7 @@ func (s *Service) Register(r *router.Registry) {
 }
 
 // platforms are the ones a send-text may name.
-var platforms = map[string]bool{"telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true, "dingtalk": true}
+var platforms = map[string]bool{"telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true, "dingtalk": true, "qq": true}
 
 // POST /api/chat/:chatId/send-text: {text, platform?} sends the text as it
 // is (no model, no file; newlines kept) — `alma send text`. A WeChat chat
@@ -181,10 +183,14 @@ func Platform(ctx context.Context, db *sql.DB, chatID string) string {
 	if err := db.QueryRowContext(ctx, platformSQL, chatID).Scan(&v); err == nil {
 		if p, ok := v.(string); ok {
 			switch p {
-			case "discord", "feishu", "lark", "weixin", "dingtalk":
+			case "discord", "feishu", "lark", "weixin", "dingtalk", "qq":
 				return p
 			}
 		}
+	}
+	// Canonical QQ chat ids ("c2c:<openid>" / "group:<openid>"): never a Telegram number.
+	if strings.HasPrefix(chatID, "c2c:") || strings.HasPrefix(chatID, "group:") {
+		return "qq"
 	}
 	// A DingTalk group's conversation id: never a Telegram number.
 	if strings.HasPrefix(chatID, "cid") {
@@ -206,6 +212,7 @@ var inactive = map[string]string{
 	"telegram": "Telegram bot not active",
 	"weixin":   "WeChat bot not active",
 	"dingtalk": "DingTalk bot not active",
+	"qq":       "QQ bot not active",
 }
 
 // telegramChat is `Number(raw)` with the route's `!chatId || isNaN(chatId)`
@@ -330,6 +337,14 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, platform string, 
 			out = jsonx.NewObject()
 			out.Set("inactive", true)
 		} else if o, ok := s.Dingtalk(r.Context(), req); ok {
+			out = o
+		}
+	}
+	if platform == "qq" {
+		if s.QQ == nil {
+			out = jsonx.NewObject()
+			out.Set("inactive", true)
+		} else if o, ok := s.QQ(r.Context(), req); ok {
 			out = o
 		}
 	}
