@@ -465,18 +465,17 @@ func (r *Runner) ServeSubagent(w http.ResponseWriter, req *http.Request) {
 // subagentSystemPrompt is the run's system prompt: Go's own build of it
 // when Runner.SubagentPrompt can make it exactly, else Node's string.
 func (r *Runner) subagentSystemPrompt(ctx context.Context, in *SubagentRequest) string {
-	if r.SubagentPrompt == nil || len(in.SystemPromptInput) == 0 || string(in.SystemPromptInput) == "null" {
-		return in.SystemPrompt
+	base := in.SystemPrompt
+	if r.SubagentPrompt != nil && len(in.SystemPromptInput) > 0 && string(in.SystemPromptInput) != "null" {
+		if p, err := r.SubagentPrompt(ctx, in.SystemPromptInput); err == nil {
+			if p != in.SystemPrompt {
+				// A parity gap: Go's build is the one sent, so the difference shows.
+				log.Printf("[subagent %s] system prompt differs from Node's (go %d bytes, node %d bytes)", in.RunID, len(p), len(in.SystemPrompt))
+			}
+			base = p
+		}
 	}
-	p, err := r.SubagentPrompt(ctx, in.SystemPromptInput)
-	if err != nil {
-		return in.SystemPrompt
-	}
-	if p != in.SystemPrompt {
-		// A parity gap: Go's build is the one sent, so the difference shows.
-		log.Printf("[subagent %s] system prompt differs from Node's (go %d bytes, node %d bytes)", in.RunID, len(p), len(in.SystemPrompt))
-	}
-	return p
+	return r.appendSubagentWorkspaceContext(ctx, in.ThreadID, base)
 }
 
 // subagentModel builds the run's model (getAIModelByProviderId's database
