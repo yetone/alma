@@ -29,6 +29,35 @@ func TestTermCtrlTabSwitchesThreads(t *testing.T) {
 	}
 }
 
+// A Ctrl+Tab that reaches a focused Herdr terminal before the window shortcut
+// is committed still switches threads instead of becoming a PTY key.
+func TestHdtCtrlTabFallbackSwitchesThreads(t *testing.T) {
+	a := New()
+	defer a.Close()
+	a.settingsTree = map[string]any{
+		"general": map[string]any{"almaEnabled": true, "herdrEnabled": false},
+	}
+	a.threadsReady = true
+	a.threads = []api.Thread{
+		{ID: "a", Title: "A", CreatedAt: "2026-01-03T00:00:00Z"},
+		{ID: "b", Title: "B", CreatedAt: "2026-01-02T00:00:00Z"},
+	}
+	a.current = "a"
+	st, pane := &hdtScreenState{}, &hdtPane{}
+	if !a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyTab, Mods: ui.Ctrl}) {
+		t.Fatal("Ctrl+Tab fallback was not consumed")
+	}
+	if a.current != "b" {
+		t.Fatalf("fallback Ctrl+Tab opened %q, want b", a.current)
+	}
+	if !a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyTab, Mods: ui.Ctrl | ui.Shift}) {
+		t.Fatal("Ctrl+Shift+Tab fallback was not consumed")
+	}
+	if a.current != "a" {
+		t.Fatalf("fallback Ctrl+Shift+Tab opened %q, want a", a.current)
+	}
+}
+
 func TestOpenExternalWebOnlyWeb(t *testing.T) {
 	for u, want := range map[string]bool{
 		"https://example.com/login": true,

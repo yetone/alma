@@ -386,7 +386,9 @@ func hdsRecentFoldersOn(snap herdr.Snapshot, machine string) []string {
 
 // hdsEnterSpace shows a workspace just made, by its first shell pane: a
 // chat agent on its new chat page, which starts it there on the first send
-// (hds_launch.go), any other started already, or the shell itself.
+// (hds_launch.go), unless Terminal is the saved main-pane view, in which case
+// the agent starts immediately in its TUI. Other agents are already started,
+// or the shell itself is shown.
 func (a *App) hdsEnterSpace(host string, st *herdr.Store, pane string, agent herdr.AgentKind, cwd, permMode string) {
 	chat := herdr.AgentHasChat(string(agent))
 	snap := st.State().Snapshot
@@ -399,7 +401,7 @@ func (a *App) hdsEnterSpace(host string, st *herdr.Store, pane string, agent her
 			cwd = p.Cwd
 		}
 	}
-	if !chat || ws == nil {
+	if !chat || ws == nil || hdcViewModeGet() == "terminal" {
 		if chat {
 			go st.StartAgentWithPerm(agent, pane, permMode)
 		}
@@ -443,9 +445,11 @@ func (a *App) hdsNewWorkspaceDialog(c *ui.Context, p *theme.Palette, sel hdsSel)
 		s.newWsBusy, s.newWsErr = true, ""
 		label, folder, agent := strings.TrimSpace(s.newWsName), strings.TrimSpace(s.newWsFolder), s.newWsAgent
 		dirs, machine := hdsDirsWithTyped(s.newWsDirs, s.newWsDirIn), s.newWsMachine
-		// A chat agent waits on its new chat page, where the model and
-		// thinking level are picked; the first send starts it in the
-		// workspace's first shell (hds_launch.go).
+		// A chat agent normally waits on its new chat page, where the model
+		// and thinking level are picked; the first send starts it in the
+		// workspace's first shell (hds_launch.go). Terminal-first mode lets
+		// hdsEnterSpace start the agent immediately so the new conversation
+		// opens in its TUI.
 		chat := herdr.AgentHasChat(string(agent))
 		start := agent
 		if chat {

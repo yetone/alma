@@ -137,6 +137,13 @@ func (s *hdncState) step(wss []herdr.Workspace, dir int) {
 
 // hdncStart starts kind in the picked workspace and closes the picker.
 func (a *App) hdncStart(sel hdsSel, kind herdr.AgentKind) {
+	a.hdncStartMode(sel, kind, "")
+}
+
+// hdncStartMode starts the selected agent, optionally beside the chat that
+// opened the picker. A split starts the tab eagerly so the new pane has a
+// real Herdr id before it is inserted into the split tree.
+func (a *App) hdncStartMode(sel hdsSel, kind herdr.AgentKind, splitSide string) {
 	s := &a.hds
 	s.nc.open = false
 	snap := sel.State.Snapshot
@@ -152,7 +159,15 @@ func (a *App) hdncStart(sel hdsSel, kind herdr.AgentKind) {
 		name = hdncTerminal
 	}
 	artPrefSet(hdncPrefKind, name)
+	if splitSide != "" {
+		a.hdsNewTabWithGroupSplit(sel, *ws, kind, s.nc.group, splitSide)
+		return
+	}
 	a.hdsNewTabWithGroup(sel, *ws, kind, s.nc.group)
+}
+
+func hdncSplitBinding() (ui.Modifiers, ui.Key) {
+	return ui.Cmd, ui.KeyEnter
 }
 
 // hdncPicker draws the picker while it is open, and while it leaves.
@@ -264,10 +279,11 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// hdncKeys reads the picker's keys: ↑↓ (and ⌃P/⌃N, ⌃K/⌃J), ↵, 1–9, ←→
-// for the workspace, Esc, and ⌘N again to close.
+// hdncKeys reads the picker's keys: ↑↓ (and ⌃P/⌃N, ⌃K/⌃J), ↵, ⌘↵ to split,
+// 1–9, ←→ for the workspace, Esc, and ⌘N again to close.
 func (a *App) hdncKeys(root ui.Element, sel hdsSel, rows []herdr.AgentKindInfo, wss []herdr.Workspace) {
 	s := &a.hds
+	splitMods, splitKey := hdncSplitBinding()
 	move := func(d int) {
 		n := len(rows)
 		s.nc.sel = ((s.nc.sel+d)%n + n) % n
@@ -290,6 +306,11 @@ func (a *App) hdncKeys(root ui.Element, sel hdsSel, rows []herdr.AgentKindInfo, 
 		s.nc.step(wss, -1)
 	case root.OverlayShortcut(0, ui.KeyEnter):
 		a.hdncStart(sel, rows[s.nc.sel].Kind)
+		return
+	case root.OverlayShortcut(splitMods, splitKey):
+		if a.hdcSplitAnchor() != "" {
+			a.hdncStartMode(sel, rows[s.nc.sel].Kind, "right")
+		}
 		return
 	}
 	for i, k := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9} {
@@ -429,6 +450,10 @@ func (a *App) hdncFooter(c *ui.Context, p *theme.Palette, many bool) {
 			hint("←→", 32.5, i18n.T("herdr.newTab.hintWorkspace", "workspace"))
 		}
 		hint("↵", 20.5, i18n.T("herdr.newTab.hintStart", "start"))
+		if a.hdcSplitAnchor() != "" {
+			keys := ux3Mod() + "↵"
+			hint(keys, 20.5+float32(len([]rune(keys))-1)*12, tx.openBeside)
+		}
 		hint("esc", 26.5, tx.hintClose)
 	})
 }

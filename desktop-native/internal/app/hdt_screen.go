@@ -1133,6 +1133,10 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		if st.composing != "" {
 			return false
 		}
+		if dir, ok := a.palThreadStepForEvent(ev); ok {
+			a.palStepThread(dir)
+			return true
+		}
 		if st.clipKey(ev) {
 			return true
 		}

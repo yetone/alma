@@ -337,18 +337,19 @@ const hdsCreatingPrefix = "~wt-"
 // the agent, and sending the prompt wait until the first message is sent.
 // Bare terminals create the worktree immediately on the centered wait page.
 type hdsCreating struct {
-	id, host string
-	store    *herdr.Store
-	ws       herdr.Workspace
-	agent    herdr.AgentKind
-	group    *herdr.ThreadGroup
-	cwd      string
-	worktree bool
-	lazy     bool
-	busy     bool
-	attempt  int
-	started  time.Time
-	err      string
+	id, host  string
+	store     *herdr.Store
+	ws        herdr.Workspace
+	agent     herdr.AgentKind
+	group     *herdr.ThreadGroup
+	cwd       string
+	worktree  bool
+	splitSide string // open the created pane beside the current one
+	lazy      bool
+	busy      bool
+	attempt   int
+	started   time.Time
+	err       string
 	// log is what the computer (and then agent launch / send) reported, oldest first.
 	log []hdsWtLine
 
@@ -577,6 +578,10 @@ func (a *App) hdsCreate(cr *hdsCreating, worktree bool) {
 						hdc.handCard(key, cr)
 					}
 				}
+			}
+			if cr.splitSide != "" {
+				a.hdcOpenSplit(cr.host, id, cr.splitSide)
+				return
 			}
 			if here {
 				a.hdsReplace(herdr.PaneRoute(cr.host, id))

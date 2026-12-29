@@ -143,6 +143,54 @@ func TestHdcViewModeHeaderToggleAndPersistence(t *testing.T) {
 	}
 }
 
+func TestChatComposerFocusTargetsHerdrTerminalView(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	srv := newHdcViewModeServer(t)
+	defer srv.Close()
+
+	a := New()
+	defer a.Close()
+	a.post = func(fn func()) { fn() }
+	a.current, a.cv.page = "", "/agents"
+
+	sel := &hdcSel{
+		HostID:  "local",
+		Backend: herdr.NewChatBackend("local", srv.URL),
+		Pane: herdr.ChatPane{
+			ID:           "p1",
+			Agent:        "claude",
+			SessionAgent: "claude",
+			SessionKind:  "id",
+			SessionID:    "s1",
+			Cwd:          "/tmp/proj",
+		},
+	}
+	hdcTestSelect = func(*App) *hdcSel { return sel }
+	t.Cleanup(func() { hdcTestSelect = nil })
+
+	_, ps := a.hdcSync(sel)
+	ps.mode, ps.shown = "screen", "screen"
+	a.chatComposerFocus()
+
+	st := a.hdt().screens["local|p1"]
+	if st == nil || !st.focusReq {
+		t.Fatalf("⌘L did not request focus for the Herdr terminal: state=%+v", st)
+	}
+	if d := a.hdcSt().draft("local:p1"); d.focus {
+		t.Fatal("⌘L also focused the hidden Herdr composer")
+	}
+
+	// Exercise the actual window shortcut path as well as the focus helper.
+	st.focusReq = false
+	tt := ui.NewTester(func(c *ui.Context) { a.ux15Shortcuts(c) }, 400, 200)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyL)
+	tt.Frame()
+	if !st.focusReq {
+		t.Fatal("⌘L window shortcut did not request focus for the Herdr terminal")
+	}
+}
+
 func TestHdcViewModeSleepingAndReadOnlyFallback(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	srv := newHdcViewModeServer(t)

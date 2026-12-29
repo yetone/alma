@@ -55,6 +55,39 @@ func (a *App) palKey(c *ui.Context, id string) bool {
 	return c.Shortcut(mods, key)
 }
 
+// palThreadStepForEvent is the terminal's fallback for the two thread
+// shortcuts. The window normally claims these before a focused terminal sees
+// them. A terminal can receive the first key after it mounts or regains focus,
+// before that window claim has been committed, so handle the configured
+// binding here instead of sending Ctrl+Tab to the PTY.
+func (a *App) palThreadStepForEvent(ev ui.InputEvent) (int, bool) {
+	if ev.Kind != ui.InputKeyDown {
+		return 0, false
+	}
+	for _, b := range []struct {
+		id  string
+		dir int
+	}{
+		{id: "nextThread", dir: 1},
+		{id: "previousThread", dir: -1},
+	} {
+		v, ok := a.palBinding(b.id)
+		if !ok {
+			continue
+		}
+		mods, key, ok := kbSParse(v)
+		if !ok || mods&(ui.Super|ui.Ctrl|ui.Alt) == 0 {
+			// Match palKey: an unmodified binding stays with the focused
+			// terminal's text input.
+			continue
+		}
+		if ev.Mods == mods && ev.Key == key {
+			return b.dir, true
+		}
+	}
+	return 0, false
+}
+
 // palShortcuts registers every keybinding action.
 func (a *App) palShortcuts(c *ui.Context) {
 	if a.palKey(c, "newChatThread") && !a.hdncNewChat() { // on the herdr side, a new agent chat (hdnc_picker.go)

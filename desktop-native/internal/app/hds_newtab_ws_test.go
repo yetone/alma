@@ -5,11 +5,33 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
+
+func TestHdsNewTabLazyFollowsMainViewPreference(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+
+	if !hdsNewTabStartsLazy(herdr.AgentKind("claude")) {
+		t.Fatal("chat-capable new tabs should be lazy in the default Chat view")
+	}
+	if hdsNewTabStartsLazy(herdr.AgentKind("")) {
+		t.Fatal("plain terminal tabs should never be lazy")
+	}
+
+	hdcViewModeSet("terminal")
+	if hdsNewTabStartsLazy(herdr.AgentKind("claude")) {
+		t.Fatal("chat-capable new tabs should start immediately in Terminal view")
+	}
+
+	hdcViewModeSet("chat")
+	if !hdsNewTabStartsLazy(herdr.AgentKind("claude")) {
+		t.Fatal("switching back to Chat should restore lazy new tabs")
+	}
+}
 
 // With no project picked, the New Tab menu starts the tab in the active
 // tab's workspace, and lists the agents installed there: a WSL

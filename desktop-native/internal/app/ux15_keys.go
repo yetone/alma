@@ -155,6 +155,8 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	// dock, or the pointer rests on the page with no field of Alma's
 	// focused, as when the page has the keyboard; a terminal's Ctrl+L
 	// (clear) is its own while it has the focus (artifacts_term_view.go).
+	// A Herdr pane in Terminal view sends Focus Input to its main terminal
+	// instead of its hidden composer (art_conv.go).
 	if bs := a.bpS(); bs.shown && (a.f6.inDock || bs.pageHov && !c.TextFocused()) {
 		if c.Shortcut(ui.Cmd, ui.KeyL) {
 			bs.addrFocus = true // bp_view.go

@@ -46,16 +46,22 @@ func (a *App) artConvOf(s *artState) artConv {
 	return x
 }
 
-// chatComposerFocus puts the caret in the composer of the chat on screen
-// (F6, ⌘L): on the herdr page the selected pane's draft — the Alma
-// composer's request would wait there, unseen, and take the focus in the
-// next Alma chat — floating, open, over a filled dock.
+// chatComposerFocus focuses the input for the chat on screen (F6, ⌘L): on
+// the herdr page that is the selected pane's terminal while Terminal view is
+// shown, otherwise its composer. The Alma composer's request would wait in a
+// hidden chat when a Herdr terminal owns the main pane.
 func (a *App) chatComposerFocus() {
 	if !a.artHdMode() {
 		a.f6.cmpReq = true // composer.go
 		return
 	}
 	if sel := a.hdcSelection(); sel != nil {
+		if a.hdcMainShowsScreen(sel) {
+			if tp := a.hdtPaneOf(sel); tp != nil {
+				a.hdtScreenFor(tp).focusReq = true
+			}
+			return
+		}
 		a.hdcSt().draft(sel.HostID + ":" + sel.Pane.ID).focus = true
 		if b := a.bpS(); a.bpFocusActive() { // the filled dock's floating one
 			b.fcExpanded, b.fcHidden = true, false
