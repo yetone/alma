@@ -602,7 +602,7 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	}
 	a.provAutoFillACP(st)
 
-	_, wh := c.Size()
+	ww, wh := c.Size()
 	// The page fills the window's height: the list and the provider scroll
 	// on their own, and end a page padding above the window's bottom.
 	top := float32(sgChromeH)
@@ -610,9 +610,16 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 		top = a.sw.pageTop
 	}
 	h := wh - top - sgPageTop - sgPagePadY
+	stacked := ww < provSplitW
 	a.provSignInDialog(c, p, st)
-	sgMark(sgProbeBlock, ui.Row(c.Key("providers-root")).Height(h).MinHeight(0).Gap(sgCardGap).AlignItems(ui.Stretch)).Children(func() {
-		a.provSidebar(c, p, st, items)
+	var root ui.Element
+	if stacked {
+		root = ui.Column(c.Key("providers-root"))
+	} else {
+		root = ui.Row(c.Key("providers-root"))
+	}
+	sgMark(sgProbeBlock, root.Height(h).MinHeight(0).Gap(sgCardGap).AlignItems(ui.Stretch)).Children(func() {
+		a.provSidebar(c, p, st, items, stacked, h)
 		ui.Column(c.Key("providers-detail")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			a.provDetail(c, p, st)
 		})
@@ -623,10 +630,16 @@ func (a *App) settingsProviders(c *ui.Context, p *theme.Palette) {
 	a.provConfirmDelete(c, p, st)
 }
 
-// provSidebar is the page's left side: the search with the button that adds
-// a provider beside it, over the list.
-func (a *App) provSidebar(c *ui.Context, p *theme.Palette, st *provState, items []provSideItem) {
-	ui.Column(c.Key("prov-side")).Width(sgSplitListW).Shrink(0).MinHeight(0).Gap(sgCardListGap).Children(func() {
+// provSidebar is the page's left side (or top in a narrow window): the search
+// with the button that adds a provider beside it, over the list.
+func (a *App) provSidebar(c *ui.Context, p *theme.Palette, st *provState, items []provSideItem, stacked bool, pageH float32) {
+	side := ui.Column(c.Key("prov-side")).Shrink(0).MinHeight(0).Gap(sgCardListGap)
+	if stacked {
+		side.Height(min(provStackedListH, pageH*0.38))
+	} else {
+		side.Width(sgSplitListW)
+	}
+	side.Children(func() {
 		ui.Row(c.Key("prov-side-head")).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 			sSearchField(c.Key("prov-search"), p, &st.search, i18n.T("settings.providers.searchProvidersPlaceholder", "Search providers…"))
 			mgBtn(c.Key("prov-add"), p, btnOpt{V: btnGhost, Sm: true, Icon: artXIPlus, IconOnly: true, Label: provT("settings.providersUi.addProvider")}).

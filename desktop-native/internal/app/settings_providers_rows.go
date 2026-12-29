@@ -17,6 +17,17 @@ const (
 	// provWideW is the window's width from which a place to type sits at its
 	// row's end; under it, it goes below the row's title.
 	provWideW float32 = 960
+	// provSplitW is the window's width from which the provider list sits
+	// beside the chosen provider's detail; under it, the list sits above it
+	// so the detail keeps a usable width down to the window's minimum.
+	provSplitW float32 = 800
+	// provHeadRowW is the detail column's least width to keep the provider's
+	// heading actions beside its name and description; under it, the actions
+	// drop onto their own line below.
+	provHeadRowW float32 = 380
+	// provStackedListH is the provider list's height when it sits above the
+	// chosen provider's detail in a narrow window.
+	provStackedListH float32 = 240
 	// provFieldW is how wide that place is there.
 	provFieldW float32 = 260
 	// provLogoSize is the logo beside a provider's name.
@@ -27,6 +38,16 @@ const (
 	// provQuotaLeftW holds "100% left", so the bars of a group line up.
 	provQuotaLeftW float32 = 64
 )
+
+// provDetailW is the chosen provider's detail column width at a Settings
+// window width of winW.
+func provDetailW(winW float32) float32 {
+	pageW := min(winW-swSidebarW-2*sgPagePadX, float32(sgPageMaxW))
+	if winW < provSplitW {
+		return pageW
+	}
+	return pageW - sgSplitListW - sgCardGap
+}
 
 // provACPInstall is how to get the agent behind a command.
 var provACPInstall = map[string]string{
@@ -48,6 +69,8 @@ type provHeading struct {
 // provFrame is a provider's page: the heading stays, and what is under it
 // scrolls to the window's edge.
 func (a *App) provFrame(c *ui.Context, p *theme.Palette, st *provState, h provHeading, body func()) {
+	winW, _ := c.Size()
+	stackActs := h.acts != nil && provDetailW(winW) < provHeadRowW
 	ui.Column(c).Grow(1).MinHeight(0).Gap(sgCardGap).Children(func() {
 		ui.Column(c.Key("head")).Shrink(0).Padding(0, sgTitlePadX).Children(func() {
 			ui.Row(c).Gap(sgStackY).AlignItems(ui.Center).MinHeight(swControlH).Children(func() {
@@ -59,15 +82,20 @@ func (a *App) provFrame(c *ui.Context, p *theme.Palette, st *provState, h provHe
 					}
 					ui.Row(c).Wrap().GapX(sgIconX).AlignItems(ui.Center).Children(func() {
 						if h.desc != "" {
-							sDesc(c, p, h.desc, 0).TextAlign(ui.Start)
+							sDesc(c, p, h.desc, 0).TextAlign(ui.Start).Shrink(1).MinWidth(0)
 						}
 						if h.link != "" && sLink(c.Key("link"), p, h.linkText).Clicked() {
 							provOpenExternal(h.link)
 						}
 					})
 				})
-				ui.Row(c.Key("acts")).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(h.acts)
+				if h.acts != nil && !stackActs {
+					ui.Row(c.Key("acts")).Shrink(0).Gap(sgIconX).AlignItems(ui.Center).Children(h.acts)
+				}
 			})
+			if stackActs {
+				ui.Row(c.Key("acts")).Shrink(0).Wrap().Gap(sgIconX).Margin(sgFieldY, 0, 0, 0).AlignItems(ui.Center).Children(h.acts)
+			}
 			if h.test != "" {
 				provTestLine(c, p, st, h.test)
 			}
