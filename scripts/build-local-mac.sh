@@ -11,8 +11,7 @@ node="$(node -p 'process.execPath')"
     echo 'Run pnpm rebuild:node with the same Node version, then rebuild.' >&2
     exit 1
 }
-"$node" scripts/fix-node-pty.mjs
-node_modules/.bin/tsx scripts/build-server.ts
+pnpm build:server
 mkdir -p "$server/runtime" "$server/go" "$server/resources"
 ln -sfn "$node" "$server/runtime/node"
 ln -sfn "$root/bin" "$server/lib"
@@ -26,10 +25,11 @@ if [[ -d "$support" ]]; then
         [[ -e "$dest" ]] || cp -cR "$src" "$dest"
     done
 fi
-printf 'alma-server %s\n' "$version" > "$server/VERSION"
 (cd server-go && go build -ldflags "-X main.buildVersion=$version" -o "$server/go/alma-server" ./cmd/alma-server)
 # Keep the single-instance identity and credential service shared with Alma.
 mygo=github.com/egoist/mygo
 (cd desktop-native && go build -ldflags "-X $mygo.packageIdentifier=com.yetone.alma -X $mygo.packageName=Alma -X $mygo.packageVersion=$version" -o "$out/Alma" .)
 "$server/runtime/node" -e 'new (require("module").createRequire(process.argv[1])("better-sqlite3"))(":memory:").close()' "$server/lib/server.mjs"
+# Mark the build current only after both binaries and the Node bundle succeed.
+printf 'alma-server %s\n' "$version" > "$server/VERSION"
 echo "Built Alma $version in $out"
