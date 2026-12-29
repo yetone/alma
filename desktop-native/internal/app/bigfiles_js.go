@@ -20,7 +20,7 @@ var (
 // Left out: a page has no web views, which show what these are for
 // (the previews of artifacts, the live coding engine), nor window captures
 // to lay on a background.
-var gwcAssets, apAssets, gwlFS embed.FS
+var gwcAssets, apAssets, gwlFS, openUIAssets embed.FS
 
 // Asked for while a view is built: nil, and drawn again once they are here.
 func polTwArchive() []byte { return twemojiFile.Bytes() }

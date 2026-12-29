@@ -414,6 +414,7 @@ func msgThousands(n int) string {
 // the reply from.
 func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, cp *api.Message, streaming, hovered bool) {
 	defer a.msgPassFor(m)() // msg_pass.go
+	a.msgPass.streaming = streaming
 	d := a.msgDerive(m, streaming)
 	s := a.msgMarkdown(p)
 	a.w5Floor(m, streaming, ui.Column(c)).Children(func() { // w5_floor.go: useLiveHeightFloor's box

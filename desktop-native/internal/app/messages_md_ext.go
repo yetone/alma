@@ -5,6 +5,7 @@ package app
 // the streaming word fade, and Twemoji for emoji (pol_twemoji.go).
 
 import (
+	"maps"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -51,5 +52,9 @@ func (a *App) msgMdExtras(p *theme.Palette, s *msgUIState) {
 		o.o.LinkIcon, o.o.LinkLabel = icon, msgLinkLabel
 		o.o.Appear = m1MdAppear // m1_mdappear.go: blocks rise 4px as they stream in
 	}
+	// OpenUI is for replies, not the separate reasoning view.
+	s.prose.Code = maps.Clone(code)
+	s.prose.Code["openui"] = a.msgOpenUIBlock(p)
+	s.prose.Code["OpenUI"] = s.prose.Code["openui"]
 	s.summary.InlineEmoji = msgInlineEmoji
 }
