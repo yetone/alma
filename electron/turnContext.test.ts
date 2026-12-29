@@ -42,6 +42,46 @@ describe('placeTurnContexts', () => {
         expect(placed?.context).toEqual({ memory: '', dynamic: 'date2 ' });
     });
 
+    it.each([
+        ['AAB', 'A-B'],
+        ['ABA', 'ABA'],
+        ['AABA', 'A-BA'],
+        ['ABBA', 'AB-A'],
+        ['AAA', 'A--'],
+        ['AXA', 'AXA'],
+        ['AYA', 'AYA'],
+    ])('replays the latest visible file memory for %s', (sequence, expected) => {
+        const saved = new Map<string, TurnContext>();
+        const ids: string[] = [];
+        const replay: ModelMessage[] = [];
+        for (const [i, value] of [...sequence].entries()) {
+            const id = String(i);
+            const messages = [...ids.flatMap(() => [user('q'), assistant('ok')]), user('q')];
+            ids.push(id);
+            const values: Record<string, string> = { X: 'AB', Y: "A\n\n## Today's Notes (2026-12-28)\nextra" };
+            const fileMemory = '\n\nFILE-BASED MEMORY — test\n\nLanguage = ' + (values[value] ?? value);
+            const tail = '\n\nTHREAD ID - fixture';
+            const fresh = { memory: '', dynamic: id + fileMemory + tail, fileMemory, once: [] };
+            const placed = placeTurnContexts(messages, ids, saved, fresh)!;
+            const dynamic = id + (expected[i] === '-' ? '' : fileMemory) + tail;
+            expect(placed.context.dynamic).toBe(dynamic);
+            replay.push(user('[Context: ' + dynamic + ']\n\nq'));
+            expect(messages.filter(m => m.role === 'user')).toEqual(replay);
+            saved.set(id, placed.context);
+        }
+    });
+
+    it('restores file memory when only a deduplicated turn remains visible', () => {
+        const fileMemory = '\n\nFILE-BASED MEMORY — test\n\nLanguage = A';
+        const saved = new Map([
+            ['u1', { memory: '', dynamic: 'date1' + fileMemory }],
+            ['u2', { memory: '', dynamic: 'date2' }],
+        ]);
+        const fresh = { memory: '', dynamic: 'date3' + fileMemory, fileMemory, once: [] };
+        const placed = placeTurnContexts([user('two'), user('three')], ['u2', 'u3'], saved, fresh);
+        expect(placed?.context.dynamic).toBe(fresh.dynamic);
+    });
+
     it('only touches the last user message when the pairing is unknown', () => {
         const saved = new Map<string, TurnContext>([['u1', { memory: '', dynamic: 'date1' }]]);
         const messages = [user('one'), assistant('ok'), user('two')];

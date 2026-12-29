@@ -69,12 +69,37 @@ export function newOnceBlocks(once: readonly string[], earlier: readonly TurnCon
     });
 }
 
+// 旧快照只保存拼接后的正文。文件内也有空行，只有已知的下一段上下文才算边界。
+const afterFileMemory = [
+    '<',
+    'THREAD ID - ',
+    'PARENT THREAD — ',
+    'TELEGRAM GROUPS ',
+    'ACTIVE DISCORD CHANNELS — ',
+    '## Recent activity context',
+    '## Relevant past activity',
+];
+
+/** 从可见历史倒查最近一次明确传入的文件记忆，跳过因去重而省略的轮次。 */
+function sameFileMemory(file: string, earlier: readonly TurnContext[]): boolean {
+    const header = '\n\nFILE-BASED MEMORY';
+    const marker = file.startsWith(header) ? header : file;
+    for (let i = earlier.length - 1; i >= 0; i--) {
+        const { dynamic } = earlier[i];
+        const start = dynamic.indexOf(marker);
+        if (start < 0) continue;
+        if (!dynamic.startsWith(file, start)) return false;
+        const end = start + file.length;
+        return end === dynamic.length || afterFileMemory.some(prefix => dynamic.startsWith('\n\n' + prefix, end));
+    }
+    return false;
+}
+
 /**
  * Apply the saved contexts to the earlier user messages and decide the current
  * one: its saved context when it has one (a continuation or a retry), else the
- * fresh one, minus the file memory and retrieved memories when an earlier turn
- * in the history already carries the same text, plus the `once` blocks it does
- * not carry yet. Returns the current turn's
+ * fresh one with unchanged file memory and repeated retrievals omitted, plus
+ * the missing once blocks. Returns the current turn's
  * context and whether it is new and should be saved.
  *
  * User UI messages and user model messages pair up by order; when their counts
@@ -107,7 +132,7 @@ export function placeTurnContexts(
         context = kept;
     } else {
         let { memory, dynamic } = fresh;
-        if (fresh.fileMemory && earlier.some(c => c.dynamic.includes(fresh.fileMemory))) {
+        if (fresh.fileMemory && sameFileMemory(fresh.fileMemory, earlier)) {
             dynamic = dynamic.replace(fresh.fileMemory, '');
         }
         if (memory && earlier.some(c => c.memory === memory)) memory = '';

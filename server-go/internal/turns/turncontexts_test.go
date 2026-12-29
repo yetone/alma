@@ -2,6 +2,7 @@ package turns
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -76,6 +77,60 @@ func TestPlaceTurnContexts(t *testing.T) {
 
 	if _, _, ok := placeTurnContexts([]ai.ModelMessage{tcAssistant("x")}, []string{"u1"}, nil, fresh, file, nil); ok {
 		t.Fatal("no user message: want Node's null")
+	}
+}
+
+// 对照 TypeScript 的逐轮输入，检查新增文件块和历史消息回放。
+func TestPlaceTurnContextsFileMemory(t *testing.T) {
+	for _, tc := range []struct{ sequence, want string }{
+		{"AAB", "A-B"}, {"ABA", "ABA"}, {"AABA", "A-BA"},
+		{"ABBA", "AB-A"}, {"AAA", "A--"}, {"AXA", "AXA"}, {"AYA", "AYA"},
+	} {
+		t.Run(tc.sequence, func(t *testing.T) {
+			saved := map[string]turnContext{}
+			var ids []string
+			var replay []ai.ModelMessage
+			for i, value := range tc.sequence {
+				id := strconv.Itoa(i)
+				var msgs []ai.ModelMessage
+				for range ids {
+					msgs = append(msgs, tcUser("q"), tcAssistant("ok"))
+				}
+				msgs = append(msgs, tcUser("q"))
+				ids = append(ids, id)
+				text := string(value)
+				switch value {
+				case 'X':
+					text = "AB"
+				case 'Y':
+					text = "A\n\n## Today's Notes (2026-12-28)\nextra"
+				}
+				file := "\n\nFILE-BASED MEMORY — test\n\nLanguage = " + text
+				const tail = "\n\nTHREAD ID - fixture"
+				fresh := turnContext{dynamic: id + file + tail}
+				c, _, _ := placeTurnContexts(msgs, ids, saved, fresh, file, nil)
+				want := fresh.dynamic
+				if tc.want[i] == '-' {
+					want = id + tail
+				}
+				replay = append(replay, tcUser("[Context: "+want+"]\n\nq"))
+				if c.dynamic != want || !reflect.DeepEqual(msgs, replay) {
+					t.Fatalf("turn %d: file memory or replay mismatch", i+1)
+				}
+				saved[id] = c
+				replay = append(replay, tcAssistant("ok"))
+			}
+		})
+	}
+}
+
+func TestPlaceTurnContextsFileMemoryCompacted(t *testing.T) {
+	const file = "\n\nFILE-BASED MEMORY — test\n\nLanguage = A"
+	saved := map[string]turnContext{"u1": {dynamic: "date1" + file}, "u2": {dynamic: "date2"}}
+	fresh := turnContext{dynamic: "date3" + file}
+	c, _, _ := placeTurnContexts([]ai.ModelMessage{tcUser("two"), tcUser("three")}, []string{"u2", "u3"}, saved, fresh, file, nil)
+	if c != fresh {
+		t.Fatal("file memory must return when its last explicit version is no longer visible")
 	}
 }
 

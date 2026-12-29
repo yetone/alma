@@ -102,10 +102,43 @@ next:
 	return out
 }
 
-// placeTurnContexts is turnContext.ts's: the saved contexts go into the
-// earlier user messages (paired by order when the counts match), the current
-// one gets its saved context or the fresh one minus what an earlier turn
-// already carries, plus the once blocks it does not. ok=false: no user message or no id (Node's null).
+// 旧快照只保存拼接后的正文。文件内也有空行，只有已知的下一段上下文才算边界。
+func fileMemoryEndsHere(tail string) bool {
+	if tail == "" {
+		return true
+	}
+	for _, prefix := range []string{
+		"<", "THREAD ID - ", "PARENT THREAD — ", "TELEGRAM GROUPS ",
+		"ACTIVE DISCORD CHANNELS — ", "## Recent activity context", "## Relevant past activity",
+	} {
+		if strings.HasPrefix(tail, "\n\n"+prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameFileMemory 从可见历史倒查最近一次明确传入的文件记忆，跳过省略的轮次。
+func sameFileMemory(file string, earlier []turnContext) bool {
+	const header = "\n\nFILE-BASED MEMORY"
+	marker := file
+	if strings.HasPrefix(file, header) {
+		marker = header
+	}
+	for i := len(earlier) - 1; i >= 0; i-- {
+		dynamic := earlier[i].dynamic
+		start := strings.Index(dynamic, marker)
+		if start < 0 {
+			continue
+		}
+		tail, match := strings.CutPrefix(dynamic[start:], file)
+		return match && fileMemoryEndsHere(tail)
+	}
+	return false
+}
+
+// placeTurnContexts 回放已保存的上下文，新轮次省略未变化的文件记忆和重复的检索结果。
+// 找不到用户消息或 ID 时返回 ok=false，与 TypeScript 的 null 对应。
 func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[string]turnContext, fresh turnContext, fileMemory string, once []string) (ctx turnContext, isNew, ok bool) {
 	var users []int
 	for i := range msgs {
@@ -132,13 +165,8 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 		ctx = kept
 	} else {
 		memory, dynamic := fresh.memory, fresh.dynamic
-		if fileMemory != "" {
-			for _, c := range earlier {
-				if strings.Contains(c.dynamic, fileMemory) {
-					dynamic = strings.Replace(dynamic, fileMemory, "", 1)
-					break
-				}
-			}
+		if fileMemory != "" && sameFileMemory(fileMemory, earlier) {
+			dynamic = strings.Replace(dynamic, fileMemory, "", 1)
 		}
 		if memory != "" {
 			for _, c := range earlier {
