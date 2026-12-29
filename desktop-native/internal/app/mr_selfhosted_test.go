@@ -121,3 +121,88 @@ func TestSelfHostedRelayTurnsOnWithoutKey(t *testing.T) {
 		t.Fatal("the switch posted nothing")
 	}
 }
+
+// Re-typing or keeping the current self-hosted relay address must not hide
+// Save for the registration key (Use this relay is disabled when the URL is
+// unchanged, so hiding Save left no way to submit the key).
+func TestSelfHostedRelayKeySavedWhenSameAddressTyped(t *testing.T) {
+	status := map[string]any{"enabled": true, "serverUrl": "https://relay.example.com", "hasToken": false, "state": "error",
+		"lastError": "Relay connection closed (4003: Invalid registration key)", "e2eEncryption": true, "autoDeviceName": "Desk",
+		"pairingLink": "alma://connect?u=https%3A%2F%2Frelay.example.com&k=4hkhciVxqZqxvLkhouES9u8abcdefghijklmnopqrstu&e2e=1"}
+	var mu sync.Mutex
+	posted := make(chan map[string]any, 4)
+	sh := newSettingsHarnessWith(t, "mobileRelay", 1600, func(w http.ResponseWriter, r *http.Request) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/mobile-relay/status":
+			_ = json.NewEncoder(w).Encode(status)
+		case "/api/mobile-relay/token":
+			var b map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&b)
+			posted <- b
+			status["hasToken"] = true
+			status["state"] = "connected"
+			status["lastError"] = nil
+			_ = json.NewEncoder(w).Encode(status)
+		default:
+			return false
+		}
+		return true
+	})
+	was := sAdvOpen["mobileRelay"]
+	sAdvOpen["mobileRelay"] = true
+	t.Cleanup(func() { sAdvOpen["mobileRelay"] = was })
+	st := pageState[mobileRelayState](&sh.a.sw, "mobileRelay")
+	sh.until(t, "the page", func() bool { return sh.tt.HasText("Use this relay") })
+
+	// Type the same URL (with a trailing slash) and a registration key.
+	st.customRelayInput = "https://relay.example.com/"
+	st.customKeyInput = "my-relay-secret"
+	sh.frames(10)
+
+	hint, ok := sh.tt.Find("Use this relay")
+	if !ok {
+		t.Fatalf("missing Use this relay button: %q", sh.tt.Texts())
+	}
+	saves := sh.tt.FindAll("Save")
+	if len(saves) == 0 || saves[len(saves)-1].Y < hint.Y {
+		t.Fatalf("Save button hidden under Use this relay when address matches current relay: %q", sh.tt.Texts())
+	}
+	save := saves[len(saves)-1]
+	sh.tt.ClickAt(save.X+save.W/2, save.Y+save.H/2)
+	sh.frames(20)
+	select {
+	case b := <-posted:
+		if b["relayToken"] != "my-relay-secret" {
+			t.Fatalf("posted %v, want relayToken=my-relay-secret", b)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("clicking Save posted nothing")
+	}
+	sh.until(t, "key cleared", func() bool { return st.customKeyInput == "" && sh.tt.HasText("Remove") })
+}
+
+// A self-hosted relay refusing the connection with 4003 / Invalid registration
+// key surfaces the key prompt above Advanced without requiring the user to
+// expand Advanced first.
+func TestSelfHostedRelayRefusedByRegistrationKeyShowsKeyRow(t *testing.T) {
+	status := map[string]any{"enabled": true, "serverUrl": "https://relay.example.com", "hasToken": false, "state": "error",
+		"lastError": "Relay connection closed (4003: Invalid registration key)", "e2eEncryption": true, "autoDeviceName": "Desk",
+		"pairingLink": "alma://connect?u=https%3A%2F%2Frelay.example.com&k=4hkhciVxqZqxvLkhouES9u8abcdefghijklmnopqrstu&e2e=1"}
+	sh := newSettingsHarnessWith(t, "mobileRelay", 1200, func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/mobile-relay/status" {
+			_ = json.NewEncoder(w).Encode(status)
+			return true
+		}
+		return false
+	})
+	was := sAdvOpen["mobileRelay"]
+	sAdvOpen["mobileRelay"] = false
+	t.Cleanup(func() { sAdvOpen["mobileRelay"] = was })
+	sh.until(t, "key required prompt", func() bool {
+		return sh.tt.HasText("The relay asks for a valid key.") && sh.tt.HasText("Save")
+	})
+}

@@ -90,7 +90,7 @@ func (a *App) mobileRelaySetupWithAlma() {
 }
 
 var (
-	mobileRelayUnauthorizedRE = lazyre.New(`(?i)token|sign in|account`)
+	mobileRelayUnauthorizedRE = lazyre.New(`(?i)token|sign in|account|registration key|\b4003\b`)
 	mobileRelayRelayRE        = lazyre.New(`^https?://[^\s/]+`)
 )
 
@@ -698,8 +698,8 @@ func (a *App) mobileRelayServerRows(c *ui.Context, p *theme.Palette, st *mobileR
 		})
 		// The registration key a relay may ask for (Discord: _hyvex_a). With
 		// a new address, Use this relay takes the key along; on the relay
-		// already in use it is saved alone.
-		if v.custom && typed == "" {
+		// already in use (empty or matching address) it is saved alone.
+		if v.custom && (typed == "" || typed == v.relayURL) {
 			a.mobileRelayKeyRow(c.Key("mr-key"), p, st, v)
 		} else {
 			key := T("settings.mobileRelay.registrationKey", "Registration key")
