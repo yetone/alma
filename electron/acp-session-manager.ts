@@ -1250,14 +1250,15 @@ class ACPSessionManager {
             // Advertise form-elicitation support so the agent (acp-extension-claude)
             // enables the AskUserQuestion tool and surfaces its questions to us as an
             // `elicitation/create` request (handled via `client.extMethod` below).
-            // Without this capability the agent hard-disables AskUserQuestion.
+            // Without this capability the agent hard-disables AskUserQuestion. ACP defines
+            // `form` as an object: agents drop a bare `true`, or refuse the handshake over it.
             // `elicitation` is newer than Alma's bundled SDK types, hence the cast; the
             // client-side `initialize` forwards clientCapabilities verbatim (no strip).
             initialize: {
                 clientCapabilities: {
                     fs: { readTextFile: false, writeTextFile: false },
                     terminal: false,
-                    elicitation: { form: true },
+                    elicitation: { form: {} },
                 },
             } as unknown as Parameters<typeof createACPProvider>[0]['initialize'],
             persistSession: true,
