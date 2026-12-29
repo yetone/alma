@@ -19,7 +19,7 @@ import (
 // snNoteBodies is the notes of a user message that carries nothing else:
 // no words of its own, no attachment, no picked elements or image edit.
 func snNoteBodies(m *api.Message) []string {
-	if _, ok := m.Voice(); ok {
+	if _, ok := m.Voice(); ok || m.Role() != "user" {
 		return nil
 	}
 	var out []string
@@ -44,6 +44,21 @@ func snNoteBodies(m *api.Message) []string {
 		}
 	}
 	return out
+}
+
+// snShown is a sent message as a list names it: one that begins with a note
+// by the words after it, or by what a note is called. The server cuts a long
+// one off before its end.
+func snShown(s string) string {
+	if !strings.HasPrefix(s, "<system-reminder>") {
+		return s
+	}
+	if at := strings.LastIndex(s, "</system-reminder>"); at >= 0 {
+		if words := strings.TrimSpace(s[at+len("</system-reminder>"):]); words != "" {
+			return words
+		}
+	}
+	return i18n.T("chat.systemNote", "System note")
 }
 
 // snNotes draws a notes-only user message: each note's pill, centred.
