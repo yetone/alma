@@ -93,6 +93,15 @@ func (t *streamableTransport) send(ctx context.Context, msg *jsonx.Object) error
 	}
 	h.Set("content-type", "application/json")
 	h.Set("accept", "application/json, text/event-stream")
+	if v := requestVersion(msg); v != "" {
+		h.Set("MCP-Protocol-Version", v)
+		if method, _ := msg.Val("method").(string); method != "" {
+			h.Set("Mcp-Method", method)
+			if name := requestName(method, msg); name != "" {
+				h.Set("Mcp-Name", headerValue(name))
+			}
+		}
+	}
 	req, err := http.NewRequestWithContext(t.ctx, http.MethodPost, t.url, bytes.NewReader(jsonx.Marshal(msg)))
 	if err != nil {
 		return &fetchFailed{cause: err}

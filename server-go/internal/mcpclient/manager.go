@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/userquestion"
 )
 
 // Timeouts from MCPClientManager, in seconds (the error messages name them
@@ -125,6 +126,8 @@ type Manager struct {
 	// Plugins adds the servers of installed Agent Plugins to mcp.json's
 	// (agentplugins.Merge); nil: mcp.json's alone.
 	Plugins func(servers *jsonx.Object) *jsonx.Object
+	// Questions prompts the user for 2026-07-28 form elicitation (nil: decline).
+	Questions *userquestion.Dispatcher
 
 	opMu        sync.Mutex // initialize / refresh / reconnect / stop
 	initialized bool
@@ -715,6 +718,7 @@ func receivedJS(v any) string {
 
 // connect starts the transport and runs the handshake, capped at secs.
 func (m *Manager) connect(conn *rpc, secs float64) (*jsonx.Object, error) {
+	conn.onInputRequired = m.handleInputRequired
 	d := secsDuration(secs)
 	caps, err := race(d, "Connection timeout after "+jsonx.FormatNumber(secs)+"s", func() (*jsonx.Object, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), d+time.Second)
@@ -722,6 +726,11 @@ func (m *Manager) connect(conn *rpc, secs float64) (*jsonx.Object, error) {
 		if err := conn.t.start(ctx); err != nil {
 			conn.close()
 			return nil, err
+		}
+		if _, isStreamable := conn.t.(*streamableTransport); isStreamable {
+			if caps, ok := probeModern(ctx, conn, d+time.Second); ok {
+				return caps, nil
+			}
 		}
 		caps, err := conn.initialize(ctx, d+time.Second)
 		if err != nil {

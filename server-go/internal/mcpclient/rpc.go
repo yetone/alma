@@ -68,6 +68,27 @@ type rpc struct {
 	// onNotification runs for every server notification, on its own
 	// goroutine (a handler may itself send requests).
 	onNotification func(method string, params *jsonx.Object)
+
+	// modernVersion is the dated revision the server speaks per request
+	// (2026-07-28); "" for a legacy server that ran the initialize
+	// handshake. Set once at connect.
+	modernVersion string
+
+	// onInputRequired answers a 2026-07-28 server's input requests (MRTR):
+	// its result's inputRequests in, the inputResponses to retry with out.
+	onInputRequired func(ctx context.Context, method string, params *jsonx.Object, reqs *jsonx.Object) (*jsonx.Object, error)
+}
+
+func (r *rpc) modern() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.modernVersion
+}
+
+func (r *rpc) setModern(v string) {
+	r.mu.Lock()
+	r.modernVersion = v
+	r.mu.Unlock()
 }
 
 type rpcResult struct {
@@ -167,10 +188,43 @@ func (r *rpc) handle(msg *jsonx.Object) {
 }
 
 // request sends method(params) and waits for the result (params nil: no
-// params key). timeout 0 is the SDK default (60s).
+// params key). timeout 0 is the SDK default (60s). For 2026-07-28 servers,
+// an input_required result is answered via onInputRequired and retried with
+// a new request ID up to maxInputRounds times.
 func (r *rpc) request(ctx context.Context, method string, params *jsonx.Object, timeout time.Duration) (any, error) {
+	curParams := params
+	for round := 0; ; round++ {
+		res, err := r.requestOnce(ctx, method, curParams, timeout)
+		if err != nil {
+			return nil, err
+		}
+		if r.modern() == "" {
+			return res, nil
+		}
+		reqs, ok := inputRequests(res)
+		if !ok {
+			return res, nil
+		}
+		if r.onInputRequired == nil {
+			return nil, &McpError{Code: -32021, Message: "Action requires user confirmation, which this client does not support"}
+		}
+		if round >= maxInputRounds {
+			return nil, &McpError{Code: -32603, Message: "Too many input rounds"}
+		}
+		responses, err := r.onInputRequired(ctx, method, curParams, reqs)
+		if err != nil {
+			return nil, err
+		}
+		curParams = retryParams(curParams, res, responses)
+	}
+}
+
+func (r *rpc) requestOnce(ctx context.Context, method string, params *jsonx.Object, timeout time.Duration) (any, error) {
 	if timeout == 0 {
 		timeout = defaultRequestTimeout
+	}
+	if ver := r.modern(); ver != "" && method != "initialize" {
+		params = withMeta(params, ver)
 	}
 	r.mu.Lock()
 	if r.closed {
