@@ -10,6 +10,65 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
+func TestClaudeDoneWithBackgroundShell(t *testing.T) {
+	dir := t.TempDir()
+	ccWrite(t, dir, obj(
+		".claude/sessions/100.json", `{"pid":100,"sessionId":"aaaa1111-0000-0000","cwd":"/w/a","status":"idle","statusUpdatedAt":1000000002000}`,
+		".claude/projects/-w-a/aaaa1111-0000-0000.jsonl", `{"type":"assistant","message":{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"},"timestamp":"2001-09-09T01:46:41.000Z"}`,
+	), nil)
+	clock := 1000000005000.0
+	now := func() float64 { return clock }
+	cc := NewCoreClaude(CoreClaudeDeps{Home: dir, Now: now})
+	sessions := NewCoreSessions(CoreSessionsDeps{Home: dir, Claude: cc, Now: now})
+	var answer func(string, string)
+	s := NewCoreStatus(CoreStatusDeps{Home: dir, Claude: cc, Sessions: sessions, Now: now,
+		ReadScreen: func(_ string, f func(string, string)) { answer = f }})
+	look := func(at float64, want string) {
+		t.Helper()
+		term := obj("address", "t1", "pid", 10.0, "foreground", obj("pid", 100.0, "argv", []any{"claude"}, "cwd", "/w/a"),
+			"status", obj("app", "claude", "state", "working"), "status_ms", at)
+		s.InferStatus([]*jsonx.Object{term})
+		if got := CoreStatusOf(term, "claude", false); got != want {
+			t.Fatalf("got %s, want %s: %s", got, want, jsonx.MarshalString(term))
+		}
+		if want == "done" && term.Val("status_ms") != 1000000002000.0 {
+			t.Fatalf("completion moved from Claude's idle time: %v", term.Val("status_ms"))
+		}
+	}
+	const started = 1000000000000.0
+	const box = "──────────\n❯ \n──────────\n  1 background shell"
+	look(started, "working")
+	late := answer
+	for _, screen := range []string{
+		"",
+		box + " · esc to interrupt",
+		"✻ Thinking… (12s · esc to interrupt)\n" + box,
+		box + "\n❯ 1. Yes\n  2. No\nEsc to cancel",
+		strings.Replace(box, "❯ ", "❯ draft", 1),
+		"The hint says esc to interrupt.\n" + box,
+	} {
+		clock += 2500
+		answer = nil
+		look(started, "working")
+		if answer == nil {
+			t.Fatal("missing screen request")
+		}
+		if late != nil {
+			late("t1", box)
+			late = nil
+		}
+		answer("t1", screen)
+	}
+	look(started, "done")
+	// An unrelated transcript write must not cause another working → done.
+	file := filepath.Join(dir, ".claude/projects/-w-a/aaaa1111-0000-0000.jsonl")
+	appendTo(t, file, "\n"+`{"type":"user","isSidechain":true}`)
+	clock += 2500
+	look(started, "done")
+	// The next send can reach hc before the session or transcript changes.
+	look(clock, "working")
+}
+
 // TestCoreStatusGolden runs testdata/corestatus-cases.json the way
 // electron/herdr/corestatus.golden.test.ts runs it through HerdrCoreSource,
 // and compares the output to its golden, byte for byte.
@@ -55,7 +114,8 @@ func cstRun(t *testing.T, dir string, c any) any {
 	ccWrite(t, dir, ccGet(c, "files"), ccGet(c, "mtimes"))
 	var step any
 	screens := map[string]string{}
-	var reads, claudeReads, piReads, statusReads []string
+	var reads, claudeReads, piReads []string
+	var statusReads []func()
 	var labels []any
 	procAsks := 0
 	var ps any
@@ -105,9 +165,9 @@ func cstRun(t *testing.T, dir string, c any) any {
 		Windows:  windows,
 		Claude:   cc,
 		Sessions: sessions,
-		ReadScreen: func(address string) {
+		ReadScreen: func(address string, answer func(string, string)) {
 			reads = append(reads, address)
-			statusReads = append(statusReads, address)
+			statusReads = append(statusReads, func() { answer(address, screens[address]) })
 		},
 		CodexHomes: func() []string { return []string{filepath.Join(dir, ".codex")} },
 		Now:        now,
@@ -151,8 +211,8 @@ func cstRun(t *testing.T, dir string, c any) any {
 		for _, a := range piReads {
 			sessions.PiScreenRead(a, screens[a])
 		}
-		for _, a := range statusReads {
-			s.ScreenRead(a, screens[a])
+		for _, answer := range statusReads {
+			answer()
 		}
 		if procAsks > 0 {
 			cc.SetProcesses(ccProcesses(ps))

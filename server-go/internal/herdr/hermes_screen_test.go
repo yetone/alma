@@ -61,7 +61,8 @@ func TestHermesStateFromItsScreen(t *testing.T) {
 	now := func() float64 { return clock }
 	cc := NewCoreClaude(CoreClaudeDeps{Home: t.TempDir(), Now: now})
 	reads := 0
-	s := NewCoreStatus(CoreStatusDeps{Home: cc.Deps.Home, Claude: cc, Now: now, ReadScreen: func(string) { reads++ }})
+	var answer func(string, string)
+	s := NewCoreStatus(CoreStatusDeps{Home: cc.Deps.Home, Claude: cc, Now: now, ReadScreen: func(_ string, f func(string, string)) { reads++; answer = f }})
 	look := func() *jsonx.Object {
 		term, err := jsonx.Parse([]byte(`{"address":"t1","state":"live","cwd":"/work","status":null,"foreground":{"pid":7,"name":"hermes","argv":["hermes"],"cwd":"/work"}}`))
 		if err != nil {
@@ -79,7 +80,7 @@ func TestHermesStateFromItsScreen(t *testing.T) {
 		if reads != before+1 {
 			t.Fatalf("%s: the screen was not read", shot)
 		}
-		s.ScreenRead("t1", shot)
+		answer("t1", shot)
 		o := look()
 		st := objOf(o.Val("status"))
 		got, _ := strAt(st, "state")

@@ -249,14 +249,12 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 		Now:        opts.Now,
 	})
 	s.Status = NewCoreStatus(CoreStatusDeps{
-		Home:     s.home,
-		Windows:  opts.Windows,
-		Claude:   s.Claude,
-		Sessions: s.Sessions,
-		ReadScreen: func(address string) {
-			s.readScreen(address, s.Status.ScreenRead)
-		},
-		Now: opts.Now,
+		Home:       s.home,
+		Windows:    opts.Windows,
+		Claude:     s.Claude,
+		Sessions:   s.Sessions,
+		ReadScreen: s.readScreen,
+		Now:        opts.Now,
 	})
 	return s
 }

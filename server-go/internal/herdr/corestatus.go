@@ -33,9 +33,8 @@ type CoreStatusDeps struct {
 	Claude  *CoreClaude
 	// Sessions gives each terminal's session (sessionOf).
 	Sessions *CoreSessions
-	// ReadScreen wants a terminal's screen, for whether it waits on the
-	// person; answered with ScreenRead.
-	ReadScreen func(address string)
+	// ReadScreen asks for a terminal's screen and answers asynchronously.
+	ReadScreen func(address string, answer func(address, text string))
 	// CodexHomes are the folders Codex keeps its sessions in; nil:
 	// herdrtranscript.CodexHomes for Home.
 	CodexHomes func() []string
@@ -51,6 +50,9 @@ type statusTurn struct {
 	turn    *Turn
 	state   string // "" for null
 	since   float64
+
+	// When Claude's screen showed an empty composer for this transcript.
+	readyAt float64
 }
 
 type transcriptAt struct {
@@ -70,8 +72,8 @@ type CoreStatus struct {
 	// asking: whether a terminal's screen, as last read, waits on the person.
 	asking map[string]bool
 	// screenOf: the agent whose own way a terminal's screen was last read:
-	// "agy" for a dialog of its own (AgyDialogAsks), "hermes" for all it does
-	// (HermesScreen), none for WaitsOnPerson.
+	// "claude" for an idle prompt, "agy" for a dialog of its own,
+	// "hermes" for all it does (HermesScreen), none for WaitsOnPerson.
 	screenOf map[string]string
 	// hermes: what a terminal's Hermes did when its screen last told.
 	hermes        map[string]string
@@ -215,11 +217,19 @@ func (c *CoreClaude) shellKeepsAgent(t *jsonx.Object) bool {
 	return len(c.procs.By) == 0 || c.agentUnderShell(t) != nil
 }
 
-// ScreenRead is a terminal's screen read for whether it waits on the person.
-func (s *CoreStatus) ScreenRead(address, text string) {
+// Ignore a late reply to a previous read. A terminal.read can take longer
+// than the two seconds between requests.
+func (s *CoreStatus) screenRead(address, text string, at float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.screenReadAt[address] != at {
+		return
+	}
 	switch s.screenOf[address] {
+	case "claude":
+		if entry := s.turns[address]; entry != nil && claudePromptReady(text) {
+			entry.readyAt = at
+		}
 	case "agy":
 		s.asking[address] = AgyDialogAsks(text)
 	case "hermes":
@@ -229,6 +239,22 @@ func (s *CoreStatus) ScreenRead(address, text string) {
 	default:
 		s.asking[address] = WaitsOnPerson(text)
 	}
+}
+
+func claudePromptReady(screen string) bool {
+	draft, ok := ClaudeComposer(screen)
+	if !ok || draft != "" || WaitsOnPerson(screen) {
+		return false
+	}
+	// The reply itself can quote "esc to interrupt". Look for the hint
+	// in the footer or on the spinner just above the input box.
+	prompt := strings.LastIndex(screen, "❯")
+	if prompt < 0 || turnRuns.MatchString(screen[prompt:]) {
+		return false
+	}
+	above := strings.TrimRight(screen[:prompt], " \t\r\n─")
+	last := above[strings.LastIndexByte(above, '\n')+1:]
+	return !strings.HasSuffix(last, ")") || !turnRuns.MatchString(last)
 }
 
 // readScreen is readScreen: a terminal's screen read in the background, at
@@ -245,7 +271,7 @@ func (s *CoreStatus) readScreen(address, of string) {
 		delete(s.screenOf, address)
 	}
 	if s.Deps.ReadScreen != nil {
-		s.Deps.ReadScreen(address)
+		s.Deps.ReadScreen(address, func(address, text string) { s.screenRead(address, text, now) })
 	}
 }
 
@@ -353,9 +379,8 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 		if MachineOf(address) != "" {
 			continue
 		}
-		// A status hc reports stands, except that a Claude Code question
-		// still unanswered in the transcript waits on the person: hc
-		// has called such a turn done, and the phone never asked.
+		// Check Claude's transcript even when hc reports a status: it can
+		// miss a question or keep a finished turn working for a background shell.
 		status := objOf(t.Val("status"))
 		var reported any
 		if status != nil {
@@ -467,7 +492,13 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			if entry != nil {
 				since = entry.since
 			}
-			entry = &statusTurn{file: file, mtime: mtime, size: size, written: written, turn: read(TailLines(file, 0)), state: state, since: since}
+			turn := read(TailLines(file, 0))
+			// Sidechain and metadata writes do not start another turn.
+			var readyAt float64
+			if same && turn != nil && entry.turn != nil && *turn == *entry.turn {
+				readyAt = entry.readyAt
+			}
+			entry = &statusTurn{file: file, mtime: mtime, size: size, written: written, turn: turn, state: state, since: since, readyAt: readyAt}
 			s.turns[address] = entry
 		}
 		turn := entry.turn
@@ -477,6 +508,9 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 		if jsonx.Truthy(reported) {
 			if !turn.Asks {
 				entry.state = ""
+				if reported == "working" && turn.State == "done" && turn.HasAt {
+					s.checkClaudeDone(t, status, entry, value)
+				}
 				continue
 			}
 			if entry.state != "blocked" {
@@ -551,6 +585,27 @@ func (s *CoreStatus) InferStatus(terminals []*jsonx.Object) {
 			delete(s.screenAskedAt, a)
 		}
 	}
+}
+
+// A background shell can keep hc reporting working after Claude has
+// answered. Require the end of this turn, the same session going idle,
+// then an empty prompt. A new working status beats the previous reply
+// even before Claude writes the next transcript line.
+func (s *CoreStatus) checkClaudeDone(t, status *jsonx.Object, entry *statusTurn, sessionID string) {
+	started, ok := numAt(t, "status_ms")
+	if !ok || started <= 0 || started > entry.turn.At {
+		return
+	}
+	idle, ok := s.Deps.Claude.idleAt(t, sessionID)
+	if !ok || idle < entry.turn.At {
+		return
+	}
+	if entry.readyAt < idle {
+		s.readScreen(addressOf(t), "claude")
+		return
+	}
+	t.Set("status", statusWith(status, "", "done", ""))
+	t.Set("status_ms", idle)
 }
 
 // idleAt is claudeIdleAt: when the Claude in a terminal last said it was
