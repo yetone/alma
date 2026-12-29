@@ -223,6 +223,9 @@ const HANDOFFS_MAX = 2_000;
 const CHILDREN_MAX = 60;
 const REPLY_MAX = 600;
 const REPORT_MAX = 6_000;
+// The pane id in an herdr task error: its hints wrap the command in
+// backticks (`alma herdr read --pane hc:t3`), so the id ends at one too.
+const PANE_IN_MSG = /--pane ([^\s\x60]+)/;
 const REMOTE_AGENTS_TTL_MS = 60_000;
 const REMOTE_AGENTS_TIMEOUT_MS = 7_000;
 const REMOTE_AGENTS_OTHER_TIMEOUT_MS = 2_500;
@@ -941,7 +944,7 @@ export class LeadService {
             const o = r.body as { result?: { pane_id?: string }; error?: { message?: string } } | null;
             if (o?.result?.pane_id) return o.result.pane_id;
             const msg = o?.error?.message ?? `HTTP ${r.status}`;
-            const m = /--pane (\S+)/.exec(msg);
+            const m = PANE_IN_MSG.exec(msg);
             if (m) return m[1];
             throw new LeadError(r.status >= 400 ? r.status : 502, `${computer.label}: ${msg}`);
         }
@@ -956,7 +959,7 @@ export class LeadService {
             const msg = err instanceof Error ? err.message : String(err);
             // A chat that opened but stopped at its trust or sign-in screen is
             // still the thread: it needs the user.
-            const m = /--pane (\S+)/.exec(msg);
+            const m = PANE_IN_MSG.exec(msg);
             if (m) return m[1];
             const opened = [...(this.snapPanes()?.entries() ?? [])].filter(([id, p]) => !before.has(id) && (!p.agent || p.agent === body.agent));
             if (opened.length === 1) return opened[0][0];

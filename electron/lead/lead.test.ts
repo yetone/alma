@@ -137,6 +137,7 @@ function fakeHost() {
     let nextId = 1;
     let leadBusy = false;
     let nextSendSteered = false;
+    let herdrStartErr: string | null = null;
     const host: LeadHost = {
         thread: id => {
             const t = threads.get(id);
@@ -184,6 +185,7 @@ function fakeHost() {
             join: () => () => {},
             start: async body => {
                 herdrStarts.push(body);
+                if (herdrStartErr) throw new Error(herdrStartErr);
                 if (body.title === 'Blocked') {
                     panes.push({ pane_id: 'w1:p99', agent: body.agent ?? 'claude', agent_status: 'blocked' });
                     throw new Error('that chat is waiting on the user; answer it first, or open a new chat');
@@ -239,6 +241,7 @@ function fakeHost() {
         sentRemote,
         setLeadBusy: (b: boolean) => (leadBusy = b),
         setNextSendSteered: (v: boolean) => (nextSendSteered = v),
+        setHerdrStartErr: (m: string | null) => (herdrStartErr = m),
     };
 }
 
@@ -513,6 +516,14 @@ describe('LeadService', () => {
         now += 100_000;
         await svc.sweep();
         expect(f.leadTurns).toHaveLength(2);
+    });
+
+    it('recovers a pane id from a Markdown-wrapped herdr task error', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        f.setHerdrStartErr('Look at that chat (`alma herdr read --pane w1:p42`): the task may still be sitting in its input box');
+        const c = await svc.spawn({ lead: 'alma:lead1', agent: 'claude', title: 'Fix', brief: 'fix' });
+        expect(c.ref).toBe('herdr:w1:p42');
     });
 
     it('keeps a new chat that stopped at a screen for the user', async () => {

@@ -1901,7 +1901,10 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	return s.view(ctx, child), nil
 }
 
-var paneInMsg = lazyre.New(`--pane ([^` + jsWS + `]+)`)
+// paneInMsg picks the pane id out of an herdr task error. Its hints wrap
+// the command in inline code (`alma herdr read --pane hc:t3`), so the id
+// ends at a backtick as well as at whitespace.
+var paneInMsg = lazyre.New(`--pane ([^\x60` + jsWS + `]+)`)
 
 func (s *Service) home() string {
 	if s.o.Home != "" {
