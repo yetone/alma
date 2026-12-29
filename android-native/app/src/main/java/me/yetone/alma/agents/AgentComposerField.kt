@@ -25,7 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -69,10 +69,21 @@ import me.yetone.alma.design.windowRect
 /** What came back to the field the [id]th time. */
 data class AgentWordsBack(val id: Int, val text: String)
 
+// The field is the draft. Mirroring it through a String and writing it back
+// in an effect could put an older dictation partial over the next one. With
+// a composing region, that programmatic edit makes Compose restart the IME.
+internal class AgentFieldDraft(val state: TextFieldState = TextFieldState()) {
+    private val words by derivedStateOf { state.text.toString() }
+    var text: String
+        get() = words
+        set(value) {
+            if (value != words) state.setTextAndPlaceCursorAtEnd(value)
+        }
+}
+
 @Composable
 fun AgentComposerField(
-    text: String,
-    onTextChange: (String) -> Unit,
+    state: TextFieldState,
     placeholder: String,
     modifier: Modifier = Modifier,
     maxLines: Int = 8,
@@ -100,11 +111,8 @@ fun AgentComposerField(
     onPasteImages: (List<Bitmap>) -> Unit,
 ) {
     val context = LocalContext.current
-    val state = rememberTextFieldState(text)
     val focus = remember { FocusRequester() }
     // Read as it is now: the collector below outlives every change of it.
-    val currentText by rememberUpdatedState(text)
-    val currentOnChange by rememberUpdatedState(onTextChange)
     val currentOnPaste by rememberUpdatedState(onPasteImages)
     val currentOnReturn by rememberUpdatedState(onReturn)
     val currentOnEscape by rememberUpdatedState(onEscape)
@@ -126,25 +134,15 @@ fun AgentComposerField(
         }
     }
 
-    // The binding, both ways: what's typed goes up, a cleared or replaced
-    // draft comes down.
-    LaunchedEffect(text) {
-        if (state.text.toString() != text) state.setTextAndPlaceCursorAtEnd(text)
-    }
-    // After the effect above, which puts the caret at the end of a new text.
-    // Once: the caret is the reader's from then on.
+    // Select a newly inserted blank once. The caret is the reader's from then on.
     val keyboard = LocalSoftwareKeyboardController.current
     var lastSelect by remember { mutableStateOf(select) }
-    LaunchedEffect(text, select) {
-        if (select == null || select === lastSelect || select.text != text) return@LaunchedEffect
+    LaunchedEffect(state, select) {
+        if (select == null || select === lastSelect || select.text != state.text.toString()) return@LaunchedEffect
         lastSelect = select
-        if (state.text.toString() != text) return@LaunchedEffect
         state.edit { this.selection = select.range }
         runCatching { focus.requestFocus() }
         keyboard?.show()
-    }
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { if (it != currentText) currentOnChange(it) }
     }
     val ime = WindowInsets.ime
     val density = LocalDensity.current
