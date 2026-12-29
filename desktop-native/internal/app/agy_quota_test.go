@@ -82,7 +82,7 @@ func TestAgyQuotaBox(t *testing.T) {
 	tt.Frame()
 	run(func() bool { return !st.agyQuota.loading && st.agyQuota.asked })
 	texts := strings.Join(tt.Texts(), "\n")
-	for _, want := range []string{"Gemini Models · Weekly", "Gemini Models · 5-hour", "95% left", "18% left", "Claude and GPT models · 5-hour"} {
+	for _, want := range []string{"Gemini Models · Weekly", "Gemini Models · 5-hour", "95% left", "18% left"} {
 		if !strings.Contains(texts, want) {
 			t.Errorf("missing %q in\n%s", want, texts)
 		}

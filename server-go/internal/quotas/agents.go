@@ -560,6 +560,9 @@ func Agy(home func() string, usage func(ctx context.Context) ([]acproutes.Window
 			}
 			a := Account{Provider: "agy", Name: "Antigravity", own: true}
 			for _, r := range rows {
+				if strings.EqualFold(r.Group, "Claude and GPT models") {
+					continue
+				}
 				name := r.Window
 				switch name {
 				case "fiveHour":
