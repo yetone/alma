@@ -535,6 +535,22 @@ func newest(dir string) (at time.Time) {
 	return at
 }
 
+// agyGeminiRows keeps Gemini's group when agy reports one. The Claude and
+// GPT models group is an add-on and does not say how much Gemini is left;
+// with no Gemini group, show what agy gave.
+func agyGeminiRows(rows []acproutes.Window) []acproutes.Window {
+	var own []acproutes.Window
+	for _, r := range rows {
+		if strings.Contains(strings.ToLower(r.Group), "gemini") {
+			own = append(own, r)
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	return rows
+}
+
 // Agy reads `agy usage`, when one of the Antigravity CLI's conversations went
 // on since the last read: the command starts agy and asks the vendor.
 //
@@ -558,6 +574,7 @@ func Agy(home func() string, usage func(ctx context.Context) ([]acproutes.Window
 			if err != nil || len(rows) == 0 {
 				return nil, false
 			}
+			rows = agyGeminiRows(rows)
 			a := Account{Provider: "agy", Name: "Antigravity", own: true}
 			for _, r := range rows {
 				name := r.Window

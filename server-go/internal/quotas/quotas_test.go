@@ -377,7 +377,12 @@ func TestClaudeAccountsKeepsTheDefaultLogin(t *testing.T) {
 // (X: @Coffee12s).
 func TestAgySignedInHasNoTokenFile(t *testing.T) {
 	home, ran := t.TempDir(), 0
-	rows := []acproutes.Window{{Group: "Gemini", Window: "fiveHour", Remaining: 90}, {Group: "Gemini", Window: "weekly", Remaining: 25.5, ResetsAt: "2099-01-01T00:00:00Z"}}
+	rows := []acproutes.Window{
+		{Group: "Gemini", Window: "fiveHour", Remaining: 90},
+		{Group: "Gemini", Window: "weekly", Remaining: 25.5, ResetsAt: "2099-01-01T00:00:00Z"},
+		{Group: "Claude and GPT models", Window: "fiveHour", Remaining: 100},
+		{Group: "Claude and GPT models", Window: "weekly", Remaining: 98},
+	}
 	var fails error
 	src := Agy(func() string { return home }, func(context.Context) ([]acproutes.Window, error) {
 		ran++
@@ -394,7 +399,7 @@ func TestAgySignedInHasNoTokenFile(t *testing.T) {
 		t.Error("a first conversation isn't due")
 	}
 	got, ok := src.Read(context.Background(), false)
-	if !ok || len(got) != 1 || got[0].Windows[0] != (Window{Name: "5 hours", Group: "Gemini", Used: 10}) || got[0].Windows[1].Used != 74.5 || got[0].Windows[1].Name != "Weekly" {
+	if !ok || len(got) != 1 || len(got[0].Windows) != 2 || got[0].Windows[0] != (Window{Name: "5 hours", Group: "Gemini", Used: 10}) || got[0].Windows[1].Used != 74.5 || got[0].Windows[1].Name != "Weekly" {
 		t.Fatalf("%v %+v", ok, got)
 	}
 	// What agy 1.6.4 prints when nobody is signed in: an answer, no account.

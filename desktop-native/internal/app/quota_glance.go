@@ -178,6 +178,15 @@ func (a *App) quotaFetch(f *quotaFrom, refresh bool) {
 
 // ---- the figures ----
 
+// quotaWindows are the windows to show for q. Antigravity's own group is
+// Gemini's; the Claude and GPT group it lends is not shown beside it.
+func quotaWindows(q *api.QuotaAccount) []api.GatewayQuotaWindow {
+	if quotaVendor(q) != "agy" {
+		return q.Windows
+	}
+	return preferGemini(q.Windows, func(w api.GatewayQuotaWindow) string { return w.Group })
+}
+
 // quotaLeft is what is left of the account in percent, and the window that
 // says so: its tightest one, of the group of models with the most left when
 // it counts by group. Antigravity's is Gemini's: what it lends of Claude and
@@ -191,8 +200,9 @@ func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok
 	}
 	var groups []string
 	least := map[string]tight{}
+	windows := quotaWindows(q)
 	for pass := 0; pass < 2 && len(groups) == 0; pass++ {
-		for _, w := range q.Windows {
+		for _, w := range windows {
 			if w.Text != "" || w.Unlimited || (pass == 0 && strings.Contains(w.Name, " · ")) {
 				continue
 			}
@@ -204,12 +214,6 @@ func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok
 			if !seen || l < t.left {
 				least[w.Group] = tight{l, w}
 			}
-		}
-	}
-	if quotaVendor(q) == "agy" {
-		own := slices.DeleteFunc(slices.Clone(groups), func(g string) bool { return !strings.Contains(strings.ToLower(g), "gemini") })
-		if len(own) > 0 {
-			groups = own
 		}
 	}
 	for i, g := range groups {
@@ -231,11 +235,21 @@ type quotaMark struct {
 	win  bool // by is set
 }
 
+// quotaHasChosen reports whether one of wins is a window q shows.
+func quotaHasChosen(q *api.QuotaAccount, wins []string) bool {
+	for _, w := range quotaWindows(q) {
+		if w.Text == "" && !w.Unlimited && slices.Contains(wins, quotaWinID(w)) {
+			return true
+		}
+	}
+	return false
+}
+
 // quotaFigures are the account's figures in the foot: the windows chosen for
 // it, in the panel's order, else the one that says what is left.
 func quotaFigures(q *api.QuotaAccount, wins []string) (out []quotaMark) {
 	if len(wins) > 0 {
-		for _, w := range quotaByGroup(q.Windows) {
+		for _, w := range quotaByGroup(quotaWindows(q)) {
 			if w.Text == "" && !w.Unlimited && slices.Contains(wins, quotaWinID(w)) {
 				left := max(0, min(100, 100-w.Used))
 				out = append(out, quotaMark{brOaPct(math.Round(left)), left <= quotaLow, w, true})
@@ -313,7 +327,7 @@ func quotaChosen(list []*api.QuotaAccount, pins []string, wins map[string][]stri
 	}
 	at, picked := map[string]int{}, map[string]bool{}
 	for _, q := range list {
-		if len(wins[q.ID]) > 0 {
+		if quotaHasChosen(q, wins[q.ID]) {
 			picked[quotaVendor(q)] = true
 		}
 	}
@@ -325,7 +339,7 @@ func quotaChosen(list []*api.QuotaAccount, pins []string, wins map[string][]stri
 		v := quotaVendor(q)
 		i, seen := at[v]
 		if picked[v] {
-			if len(wins[q.ID]) > 0 {
+			if quotaHasChosen(q, wins[q.ID]) {
 				out = append(out, q)
 			}
 		} else if !seen {
@@ -523,7 +537,7 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 	for _, q := range quotaChosen(list, g.pinned(), g.windows()) {
 		wins := g.windows()[q.ID]
 		if figs := quotaFigures(q, wins); len(figs) > 0 {
-			marks = append(marks, quotaShown{q, figs, len(wins) > 0})
+			marks = append(marks, quotaShown{q, figs, quotaHasChosen(q, wins)})
 		}
 	}
 	marks = quotaFit(marks, w-taken-2*quotaMarkPad, func(text string) float32 {
@@ -705,7 +719,7 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 			}
 		})
 		group := ""
-		for i, w := range quotaByGroup(q.Windows) {
+		for i, w := range quotaByGroup(quotaWindows(q)) {
 			// The models a window is for stand once above their windows:
 			// beside them there is only room for one of the two names.
 			if w.Group != group {

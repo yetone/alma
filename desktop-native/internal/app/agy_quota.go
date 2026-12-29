@@ -22,6 +22,22 @@ type agyQuotaState struct {
 	windows []api.AgyUsageWindow
 }
 
+// preferGemini keeps the Gemini group's rows when agy reports one. Claude
+// and GPT are an add-on; showing them beside Gemini makes Antigravity's
+// quota look unused. With no Gemini group, keep what agy gave.
+func preferGemini[T any](all []T, group func(T) string) []T {
+	var own []T
+	for _, v := range all {
+		if strings.Contains(strings.ToLower(group(v)), "gemini") {
+			own = append(own, v)
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	return all
+}
+
 // isAgyACP is electron/acp-launch.ts isAgyCommand: agy itself (agy acp) or
 // the older agy-acp adapter.
 func isAgyACP(command string) bool {
@@ -40,6 +56,9 @@ func (a *App) agyQuotaFetch(s *agyQuotaState) {
 	client, ctx := a.client, a.ctx
 	go func() {
 		w, err := client.AgyUsage(ctx)
+		if err == nil {
+			w = preferGemini(w, func(w api.AgyUsageWindow) string { return w.Group })
+		}
 		a.update(func() {
 			s.loading = false
 			s.failed = err != nil || len(w) == 0

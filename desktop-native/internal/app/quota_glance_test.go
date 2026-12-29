@@ -278,7 +278,7 @@ func TestQuotaGlance(t *testing.T) {
 			t.Errorf("the foot lacks %s", want)
 		}
 	}
-	for _, not := range []string{"6%", "0%", "¥42.10"} { // whole texts: "96%" has a 6%
+	for _, not := range []string{"6%", "20%", "0%", "¥42.10"} { // whole texts: "96%" has a 6%
 		if slices.Contains(tt.Texts(), not) {
 			t.Errorf("the foot shows %s", not)
 		}
@@ -297,17 +297,21 @@ func TestQuotaGlance(t *testing.T) {
 	}
 	// A group's models are named once, whole, above its windows
 	// (Discord: manyu: "Gemini Models ·…" twice, with no window to read).
+	// Antigravity's bundled Claude and GPT group is not shown.
 	named := 0
 	for _, s := range tt.Texts() {
 		if strings.Contains(s, "Models ·") && !strings.HasPrefix(s, "Quota left: ") { // the foot's own label
 			t.Errorf("a window still named with its group: %q", s)
 		}
-		if s == "Gemini Models" || s == "Claude and GPT Models" {
+		if s == "Claude and GPT Models" {
+			t.Errorf("the panel shows Antigravity's Claude and GPT group: %q", s)
+		}
+		if s == "Gemini Models" {
 			named++
 		}
 	}
-	if named != 2 {
-		t.Errorf("%d group names, want each of the two once; texts: %q", named, tt.Texts())
+	if named != 1 {
+		t.Errorf("%d group names, want Gemini Models once; texts: %q", named, tt.Texts())
 	}
 	shot("panel")
 	click("Refresh")
@@ -338,7 +342,6 @@ func TestQuotaGlance(t *testing.T) {
 	// Windows chosen in the panel are the account's figures, the others stay.
 	frames(10)
 	click("24%")
-	click("Claude and GPT Models") // no window: nothing chosen
 	line := func(group string, i int) {
 		t.Helper()
 		at, ok := tt.Find(group)
@@ -351,10 +354,10 @@ func TestQuotaGlance(t *testing.T) {
 		tt.ClickAt(at.X+30, y)
 		frames(20)
 	}
+	line("Gemini Models", 1)
 	line("Gemini Models", 2)
-	line("Claude and GPT Models", 1)
 	shot("windows")
-	if got := a.sb.quota.windows()["agy:1"]; !slices.Equal(got, []string{"Gemini Models|5 hours", "Claude and GPT Models|Weekly"}) {
+	if got := a.sb.quota.windows()["agy:1"]; !slices.Equal(got, []string{"Gemini Models|Weekly", "Gemini Models|5 hours"}) {
 		t.Errorf("windows chosen: %q", got)
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -373,14 +376,14 @@ func TestQuotaGlance(t *testing.T) {
 		}
 	}
 	// Room for three: the chosen ones stay, one that Alma picked goes.
-	foots("narrow", "24%", "98%", "20%")
+	foots("narrow", "24%", "96%", "98%")
 	a.sb.width = 320
 	frames(60)
-	foots("wide", "24%", "62%", "98%", "20%")
+	foots("wide", "24%", "62%", "96%", "98%")
 	shot("windows-foot-wide")
 	a.sb.width = 260
+	a.sb.quota.toggleWindow("agy:1", "Gemini Models|Weekly")
 	a.sb.quota.toggleWindow("agy:1", "Gemini Models|5 hours")
-	a.sb.quota.toggleWindow("agy:1", "Claude and GPT Models|Weekly")
 	frames(10)
 
 	// A narrow sidebar has what fits, whole.
