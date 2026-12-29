@@ -125,6 +125,10 @@ jobs:
           ./internal/turnprompt ./internal/toolapproval
           ./internal/acphost ./internal/acpsession ./ai/acp
 
+      - name: Room lane privacy
+        working-directory: server-go
+        run: go test -count=1 -timeout 5m ./internal/server -run '^TestRoomLane'
+
       # The runner has Chrome, and Ubuntu's own rules about its sandbox.
       - name: The server's browser, on a real Chrome
         working-directory: server-go
