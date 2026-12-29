@@ -668,10 +668,9 @@ func (g *GoalBoard) UpdateTask(ctx context.Context, taskID string, in UpdateGoal
 	if in.ClearSummary {
 		summary = nil
 	} else if in.ResultSummary != nil {
-		s := *in.ResultSummary
-		if len(s) > 2000 {
-			s = s[:2000]
-		}
+		// Defect #2 (gtask_eae10aa540): the old s[:2000] byte cut could
+		// split a multi-byte rune and persist invalid UTF-8.
+		s := truncateUTF8(*in.ResultSummary, 2000)
 		summary = &s
 	}
 	arts := existing.Artifacts
