@@ -97,12 +97,20 @@ func (a *App) ux3Step(dir int) bool {
 		}
 	}
 	host, pane, _ := hdsRouteOf(r.cvRoute())
-	i := slices.IndexFunc(rows, func(t ux3Target) bool {
-		if pane != "" {
-			return t.Pane == pane && t.Host == host
+	findRow := func(h, p string) int {
+		return slices.IndexFunc(rows, func(t ux3Target) bool {
+			if p != "" {
+				return t.Pane == p && t.Host == h
+			}
+			return t.Thread != "" && t.Thread == a.current
+		})
+	}
+	i := findRow(host, pane)
+	if i < 0 && pane != "" {
+		if ch, cp := r.hdsAllCanonicalPane(host, pane); ch != host || cp != pane {
+			i = findRow(ch, cp)
 		}
-		return t.Thread != "" && t.Thread == a.current
-	})
+	}
 	switch n := len(rows); {
 	case i >= 0:
 		i = (i + dir + n) % n

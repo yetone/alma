@@ -256,8 +256,11 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	s := &a.hds
 	snap := sel.State.Snapshot
 	project := a.hdsProjectOf(sel)
+	allHosts := a.hdsAllHostsOn(sel)
 	unread := 0
-	if sel.Store != nil {
+	if allHosts {
+		unread = a.hdsAllUnreadCount(sel, c.Now().UnixMilli())
+	} else if sel.Store != nil {
 		act := sel.Activity.State()
 		pid := ""
 		if project != nil {
@@ -273,7 +276,6 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	// Over the toggle, where the chat sidebar's rc-head is (rc_host.go).
 	ui.Row(c.Key("hds-head")).Shrink(0).Height(28).Margin(0, 8, 4, 8).Gap(2).AlignItems(ui.Center).Children(func() {
 		// The computer, or All computers.
-		allHosts := a.hdsAllHostsOn(sel)
 		hostName := hdsHostName(sel.Host)
 		if allHosts {
 			hostName = i18n.T("herdr.host.allComputers", "All computers")
@@ -753,7 +755,14 @@ func (a *App) hdsMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 			}
 		}
 		// Every unread conversation read at once (Discord: Cerk).
-		if ids := hdsUnreadPanes(sel); len(ids) > 0 {
+		if a.hdsAllHostsOn(sel) {
+			if a.hdsAllUnreadCount(sel, c.Now().UnixMilli()) > 0 {
+				if hdsPopItem(c, p, "allread", luCheckCheck, ux42MarkAllLabel(), p.Foreground, false).Clicked() && s.moreMenu {
+					s.moreMenu = false
+					a.hdsAllMarkAllRead(sel)
+				}
+			}
+		} else if ids := hdsUnreadPanes(sel); len(ids) > 0 {
 			if hdsPopItem(c, p, "allread", luCheckCheck, ux42MarkAllLabel(), p.Foreground, false).Clicked() && s.moreMenu {
 				s.moreMenu = false
 				sel.Activity.MarkAllSeen(ids)
