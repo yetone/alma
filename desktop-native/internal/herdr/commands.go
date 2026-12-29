@@ -6,6 +6,8 @@ package herdr
 import (
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
 )
@@ -318,7 +320,7 @@ func MergeSlashCommands(builtins, own []SlashCommand) []SlashCommand {
 	return append(out, own...)
 }
 
-var reSlashQuery = lazyre.New(`^/([\w:.-]*)$`)
+var reSlashQuery = lazyre.New(`(^|[\s\p{Z}])/([\w:.-]*)$`)
 
 var reMentionQuery = map[string]*lazyre.Regexp{
 	"$": lazyre.New(`(^|\s)\$([\w:.-]*)$`),
@@ -392,13 +394,88 @@ func MentionText(sigil, name string) string {
 	return sigil + name
 }
 
-// SlashQuery is slashQuery; ok is false when text isn't just a command name.
-func SlashQuery(text string) (string, bool) {
-	m := reSlashQuery.FindStringSubmatch(text)
-	if m == nil {
-		return "", false
+// SlashQueryAt is the "/name" being typed at the start of text or after
+// whitespace: the query and the byte index where its "/" starts. ok is
+// false when text doesn't end in a standalone slash command token (for
+// example paths like "/tmp/me/shot.png" or "src/main.go", or URLs like
+// "https://example.com/foo").
+func SlashQueryAt(text string) (query string, at int, ok bool) {
+	slash := strings.LastIndexByte(text, '/')
+	if slash < 0 {
+		return "", 0, false
 	}
-	return m[1], true
+	off := slash
+	if slash > 0 {
+		_, size := utf8.DecodeLastRuneInString(text[:slash])
+		off = slash - size
+	}
+	m := reSlashQuery.FindStringSubmatchIndex(text[off:])
+	if m == nil {
+		return "", 0, false
+	}
+	return text[off+m[4] : off+m[5]], off + m[4] - 1, true
+}
+
+// SlashQueryAtCaret is SlashQueryAt on text[:caretByte], returning ok=false
+// when the non-whitespace token immediately following the caret contains "/"
+// (so placing the caret inside a path like "/Users|/me/shot.png" or
+// "/Us|ers/me/shot.png" does not open the slash picker).
+func SlashQueryAtCaret(text string, caretByte int) (query string, at int, ok bool) {
+	if caretByte < 0 || caretByte > len(text) {
+		caretByte = len(text)
+	}
+	tail := text[caretByte:]
+	if i := strings.IndexFunc(tail, unicode.IsSpace); i >= 0 {
+		tail = tail[:i]
+	}
+	if strings.ContainsRune(tail, '/') {
+		return "", 0, false
+	}
+	return SlashQueryAt(text[:caretByte])
+}
+
+// SlashQuery is SlashQueryAt without the start index.
+func SlashQuery(text string) (string, bool) {
+	q, _, ok := SlashQueryAt(text)
+	return q, ok
+}
+
+// ReplaceSlashQuery replaces the trailing "/query" token in text (starting
+// at byte index at, as returned by SlashQueryAt) with "/<name> ", preserving
+// any preceding text.
+func ReplaceSlashQuery(text string, at int, name string) string {
+	if at < 0 || at > len(text) {
+		return "/" + name + " "
+	}
+	return text[:at] + "/" + name + " "
+}
+
+// JoinPickedTail joins a completed picker prefix (ending in " ") with any
+// text that followed the caret, avoiding a duplicate space before inline
+// horizontal whitespace while keeping the trailing space before newlines.
+// It returns the joined text and the new caret offset in runes.
+func JoinPickedTail(head, tail string) (string, int) {
+	caret := utf8.RuneCountInString(head)
+	if tail == "" {
+		return head, caret
+	}
+	if strings.HasSuffix(head, " ") {
+		if r, _ := utf8.DecodeRuneInString(tail); unicode.IsSpace(r) && r != '\n' && r != '\r' {
+			return head[:len(head)-1] + tail, caret
+		}
+	}
+	return head + tail, caret
+}
+
+// ReplaceSlashQueryAt replaces the "/query" token spanning text[at:caretByte]
+// with "/<name> ", preserving both any preceding text and any text after
+// caretByte. It returns the updated text and the new caret offset in runes.
+func ReplaceSlashQueryAt(text string, at, caretByte int, name string) (string, int) {
+	if caretByte < 0 || caretByte > len(text) {
+		caretByte = len(text)
+	}
+	head := ReplaceSlashQuery(text[:caretByte], at, name)
+	return JoinPickedTail(head, text[caretByte:])
 }
 
 // MatchSlashCommands is matchSlashCommands.

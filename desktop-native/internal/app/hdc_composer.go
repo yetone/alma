@@ -65,13 +65,14 @@ type hdcDraft struct {
 	mentionsFor string
 	mentionsAt  time.Time
 	// picker: the model and thinking pickers (hdc_picker.go).
-	picker   hdcPicker
-	sel      int
-	hov      int
-	scroll   bool
-	closed   bool
-	closedAt string
-	pop      cmpHover
+	picker    hdcPicker
+	sel       int
+	hov       int
+	scroll    bool
+	closed    bool
+	closedAt  string
+	slashHead string
+	pop       cmpHover
 
 	marks cmpMarks // links and commands drawn as one piece (cmp_marks.go)
 	caret int      // set the caret here next frame; -1: leave it
@@ -525,72 +526,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		suggestion = ""
 	}
 
-	// The "/" list, while the message is just a command name.
 	agent := herdr.SlashAgent(pane.Agent, pane.SessionAgent)
 	builtins := herdr.BuiltinSlashCommands(agent)
-	query, asked := "", false
-	if len(d.atts) == 0 {
-		query, asked = herdr.SlashQuery(d.text)
-	}
-	if asked && agent != "" && len(builtins) > 0 && (d.ownFor != agent || time.Since(d.ownAt) >= time.Minute) {
-		d.ownFor, d.ownAt = agent, time.Now()
-		b, paneID := sel.Backend, pane.ID
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			own := b.Commands(ctx, paneID, agent)
-			cancel()
-			a.update(func() {
-				if d.ownFor == agent {
-					d.own = own
-				}
-			})
-		}()
-	}
-	var matches []herdr.SlashCommand
-	if asked {
-		matches = herdr.MatchSlashCommands(herdr.MergeSlashCommands(a.ux34SlashCommands(sel, builtins), d.own), query)
-	}
-	// The "$" list: codex's skills, while a "$name" is typed at the end, as
-	// codex's own composer lists them (Discord: xsw); the "@" list: Claude
-	// Code's subagents, as its own lists them (X: @Michael25651150).
 	mSigil := herdr.MentionSigil(agent)
-	mQuery, mAt, mAsked := "", 0, false
-	if !asked && mSigil != "" {
-		mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, d.text)
-	}
-	if mAsked && (d.mentionsFor != agent || time.Since(d.mentionsAt) >= time.Minute) {
-		d.mentionsFor, d.mentionsAt = agent, time.Now()
-		b, paneID := sel.Backend, pane.ID
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			list := b.Mentions(ctx, paneID, agent)
-			cancel()
-			a.update(func() {
-				if d.mentionsFor == agent {
-					d.mentions = list
-				}
-			})
-		}()
-	}
-	sigil := "/"
-	if mAsked {
-		sigil, matches = mSigil, herdr.MatchMentions(mSigil, d.mentions, mQuery)
-	}
-	if d.closed && d.closedAt != d.text {
-		d.closed = false
-	}
-	commandsOpen := len(matches) > 0 && !d.closed
-	if d.sel >= len(matches) {
-		d.sel = 0
-	}
-	pick := func(cmd herdr.SlashCommand) {
-		if mAsked {
-			d.text = d.text[:mAt] + herdr.MentionText(mSigil, cmd.Name) + " "
-		} else {
-			d.text = "/" + cmd.Name + " "
-		}
-		d.caret, d.focus = utf8.RuneCountInString(d.text), true
-	}
+	var pk hdcPickerState
 
 	if ps.focusComposer {
 		ps.focusComposer, d.focus = false, true
@@ -683,8 +622,6 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			ui.Box(c.Key("hdc-snow")).Absolute().Top(-14).Left(-4).Right(-4).Height(42).PassThrough().Children(func() {
 				a.cvSnowAccumulation(c, p, "hdc-composer", cvSnowPilingRounded, cardR, 1, true)
 			})
-			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
-			a.hdcSlashPicker(c, p, d, anchor, matches, commandsOpen, sigil, pick)
 			if len(d.cites) > 0 {
 				d.citesShown = d.cites
 			}
@@ -761,25 +698,8 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						d.text, d.caret = s, utf8.RuneCountInString(s)
 						return true
 					}
-					if commandsOpen {
-						n := len(matches)
-						switch {
-						// PromptsPicker: Ctrl+N / Ctrl+P move too, and Enter
-						// picks whatever the modifiers.
-						case k.Key == ui.KeyDown || k.Key == ui.KeyTab && k.Mods&ui.Shift == 0 || k.Key == ui.KeyN && k.Mods == ui.Ctrl:
-							d.sel, d.scroll = (d.sel+1)%n, true
-							return true
-						case k.Key == ui.KeyUp || k.Key == ui.KeyTab || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
-							d.sel, d.scroll = (d.sel-1+n)%n, true
-							return true
-						case k.Key == ui.KeyEnter:
-							pick(matches[d.sel])
-							k.SetText(d.text)
-							return true
-						case k.Key == ui.KeyEscape:
-							d.closed, d.closedAt = true, k.Text()
-							return true
-						}
+					if d.hdcPickerKey(&pk, k) {
+						return true
 					}
 					if ghost != "" && k.Key == ui.KeyTab && k.Mods == 0 && k.Text() == "" {
 						k.SetText(ghost)
@@ -864,6 +784,73 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")
 					submit()
 				})
+			})
+			// The "/" list, while a command name is being typed at the start
+			// or after whitespace before the caret (even with attachments,
+			// preceding text, or trailing text after the caret).
+			at, selEnd := ta.TextSelection()
+			head, tail := d.text, ""
+			hasSelection := at >= 0 && at != selEnd
+			if !hasSelection {
+				head, tail = cmpSlashSplit(d.text, at)
+			}
+			caretByte := len(head)
+			query, slashAt, asked := "", 0, false
+			if !hasSelection {
+				query, slashAt, asked = herdr.SlashQueryAtCaret(d.text, caretByte)
+			}
+			if asked && agent != "" && len(builtins) > 0 && (d.ownFor != agent || time.Since(d.ownAt) >= time.Minute) {
+				d.ownFor, d.ownAt = agent, time.Now()
+				b, paneID := sel.Backend, pane.ID
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					own := b.Commands(ctx, paneID, agent)
+					cancel()
+					a.update(func() {
+						if d.ownFor == agent {
+							d.own = own
+						}
+					})
+				}()
+			}
+			var matches []herdr.SlashCommand
+			if asked {
+				cmds := builtins
+				// Alma's own /side only runs as the leading command with no attachments.
+				if len(d.atts) == 0 && strings.TrimSpace(head[:slashAt]) == "" {
+					cmds = a.ux34SlashCommands(sel, builtins)
+				}
+				matches = herdr.MatchSlashCommands(herdr.MergeSlashCommands(cmds, d.own), query)
+			}
+			// The "$" list: codex's skills, while a "$name" is typed before the
+			// caret, as codex's own composer lists them (Discord: xsw); the "@"
+			// list: Claude Code's subagents, as its own lists them (X: @Michael25651150).
+			mQuery, mAt, mAsked := "", 0, false
+			if !hasSelection && !asked && mSigil != "" {
+				mQuery, mAt, mAsked = herdr.MentionQueryOf(mSigil, head)
+			}
+			if mAsked && (d.mentionsFor != agent || time.Since(d.mentionsAt) >= time.Minute) {
+				d.mentionsFor, d.mentionsAt = agent, time.Now()
+				b, paneID := sel.Backend, pane.ID
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					list := b.Mentions(ctx, paneID, agent)
+					cancel()
+					a.update(func() {
+						if d.mentionsFor == agent {
+							d.mentions = list
+						}
+					})
+				}()
+			}
+			sigil, tokenAt := "/", slashAt
+			if mAsked {
+				sigil, tokenAt, matches = mSigil, mAt, herdr.MatchMentions(mSigil, d.mentions, mQuery)
+			}
+			pk = d.hdcPickerPrepare(matches, sigil, mSigil, mAsked, head, tail, tokenAt, caretByte)
+			anchor := ui.Box(c.Key("slash-anchor")).Absolute().Top(0).Left(0).Size(0, 0).PassThrough()
+			a.hdcSlashPicker(c, p, d, anchor, pk.matches, pk.open, pk.sigil, pk.head, func(cmd herdr.SlashCommand) {
+				d.hdcPickerApply(&pk, cmd)
 			})
 		})
 	})
@@ -1081,11 +1068,107 @@ func (a *App) hdcAnnotateAtt(ps *hdcPaneSt, x *hdcAtt) {
 	a.gwOpenLightboxAnnotate([]api.GwImage{{ID: u, MediaType: "image/png", URL: u}}, 0)
 }
 
+// hdcPickerState holds the frame's resolved slash/mention picker state for
+// keyboard and mouse selection in both active and lazy Herdr composers.
+type hdcPickerState struct {
+	matches []herdr.SlashCommand
+	open    bool
+	sigil   string
+	mSigil  string
+	mention bool
+	head    string
+	tail    string
+	at      int
+	caret   int
+}
+
+func (d *hdcDraft) hdcPickerPrepare(matches []herdr.SlashCommand, sigil, mSigil string, mention bool, head, tail string, at, caret int) hdcPickerState {
+	if d.closed && d.closedAt != head {
+		d.closed = false
+	}
+	if head != d.slashHead {
+		d.slashHead = head
+		d.sel, d.scroll = 0, true
+	}
+	open := len(matches) > 0 && !d.closed
+	if d.sel >= len(matches) {
+		d.sel = 0
+	}
+	return hdcPickerState{
+		matches: matches,
+		open:    open,
+		sigil:   sigil,
+		mSigil:  mSigil,
+		mention: mention,
+		head:    head,
+		tail:    tail,
+		at:      at,
+		caret:   caret,
+	}
+}
+
+func (d *hdcDraft) hdcPickerApply(pk *hdcPickerState, cmd herdr.SlashCommand) {
+	if pk.mention {
+		newHead := pk.head[:pk.at] + herdr.MentionText(pk.mSigil, cmd.Name) + " "
+		d.text, d.caret = herdr.JoinPickedTail(newHead, pk.tail)
+	} else {
+		d.text, d.caret = herdr.ReplaceSlashQueryAt(d.text, pk.at, pk.caret, cmd.Name)
+	}
+	d.focus = true
+}
+
+func (d *hdcDraft) hdcPickerKey(pk *hdcPickerState, k ui.TextKey) bool {
+	if !pk.open || len(pk.matches) == 0 {
+		return false
+	}
+	n := len(pk.matches)
+	switch {
+	// PromptsPicker: Ctrl+N / Ctrl+P move too, and Enter picks whatever the modifiers.
+	case k.Key == ui.KeyDown || k.Key == ui.KeyTab && k.Mods&ui.Shift == 0 || k.Key == ui.KeyN && k.Mods == ui.Ctrl:
+		d.sel, d.scroll = (d.sel+1)%n, true
+		return true
+	case k.Key == ui.KeyUp || k.Key == ui.KeyTab || k.Key == ui.KeyP && k.Mods == ui.Ctrl:
+		d.sel, d.scroll = (d.sel-1+n)%n, true
+		return true
+	case k.Key == ui.KeyEnter:
+		st, en := k.Selection()
+		if st != en {
+			return false
+		}
+		cur := k.Text()
+		curHead, curTail := cmpSlashSplit(cur, st)
+		cmd := pk.matches[d.sel]
+		if pk.mention {
+			q, curAt, ok := herdr.MentionQueryOf(pk.mSigil, curHead)
+			if !ok || len(herdr.MatchMentions(pk.mSigil, []herdr.SlashCommand{cmd}, q)) == 0 {
+				return false
+			}
+			newHead := curHead[:curAt] + herdr.MentionText(pk.mSigil, cmd.Name) + " "
+			d.text, d.caret = herdr.JoinPickedTail(newHead, curTail)
+		} else {
+			q, curAt, ok := herdr.SlashQueryAtCaret(cur, len(curHead))
+			if !ok || len(herdr.MatchSlashCommands([]herdr.SlashCommand{cmd}, q)) == 0 {
+				return false
+			}
+			d.text, d.caret = herdr.ReplaceSlashQueryAt(cur, curAt, len(curHead), cmd.Name)
+		}
+		d.focus = true
+		k.SetText(d.text)
+		return true
+	case k.Key == ui.KeyEscape:
+		st, _ := k.Selection()
+		escHead, _ := cmpSlashSplit(k.Text(), st)
+		d.closed, d.closedAt = true, escHead
+		return true
+	}
+	return false
+}
+
 // hdcSlashPicker is the PromptsPicker of the agent's commands, over the box.
 // sigil is what the names are typed after: "/" for commands, "$" for
 // codex's skills, "@" for Claude Code's subagents.
 func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, anchor ui.Element, matches []herdr.SlashCommand, open bool,
-	sigil string, pick func(herdr.SlashCommand)) {
+	sigil, closedAt string, pick func(herdr.SlashCommand)) {
 	if !open && !d.pop.open && !d.pop.pres.leaving {
 		d.pop.pres.shown(false)
 		return
@@ -1151,7 +1234,7 @@ func (a *App) hdcSlashPicker(c *ui.Context, p *theme.Palette, d *hdcDraft, ancho
 	})
 	if open && !d.pop.open {
 		// Escape or a press outside closed it.
-		d.closed, d.closedAt = true, d.text
+		d.closed, d.closedAt = true, closedAt
 	}
 }
 
