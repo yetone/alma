@@ -1622,6 +1622,7 @@ Usage:
   alma project list                    List projects (workspaces) with thread counts
   alma project create <name> [--path <dir>]  Create a new project (path defaults to ~/AlmaProjects/<slug>)
   alma project show <id>               Show project details (path, thread count, etc.)
+  alma project rename <id|current> <new-name>  Rename a project (keeps its path and threads)
   alma project delete <id>             Delete an empty project
   alma project current                 Show current thread's project (uses $ALMA_THREAD_ID)
   alma project card <id|current>       Show the project card (brief/focus/resume + config)
@@ -1691,7 +1692,7 @@ Usage:
   alma bot templates                   List starter templates (from managed agent profiles)
   alma bot create <name> [--slug s] [--avatar e] [--color hex] [--model m] [--description d] [--soul text]
   alma bot from-template <tpl> [--name n] [--slug s] [--model m]
-  alma bot update <id|slug> [--name n] [--model m] [--budget usd] [--enabled true|false]
+  alma bot update <id|slug> [--name n] [--slug s] [--avatar e] [--color hex] [--description d] [--model m] [--budget usd] [--enabled true|false]
   alma bot delete <id|slug>            Delete a custom bot (user only)
   alma bot soul <id|slug> [set <text>] Read or update a bot's SOUL.md
   alma bot dm <id|slug>                Open or create a bot's 1:1 DM thread
@@ -5789,6 +5790,23 @@ Environment:
             return thread.workspaceId;
         };
 
+        if (subcmd === 'rename') {
+            if (args[2] === '--help' || args[2] === '-h') {
+                console.log('Usage: alma project rename <id|current> <new-name>');
+                return;
+            }
+            const target = args[2];
+            const name = args.slice(3).join(' ').trim();
+            if (!target || !name) {
+                console.error('Usage: alma project rename <id|current> <new-name>');
+                process.exit(1);
+            }
+            const id = await resolveProjectId(target);
+            const ws = await api('PUT', `/api/workspaces/${encodeURIComponent(id)}`, { name });
+            console.log(`✅ Renamed project ${ws.id} → "${ws.name}"`);
+            return;
+        }
+
         if (subcmd === 'card') {
             const action = args[2] && !args[2].startsWith('alma://') && ['propose', 'set', 'draft'].includes(args[2]) ? args[2] : null;
             if (!action) {
@@ -6093,7 +6111,7 @@ Environment:
             return;
         }
 
-        console.error('Usage: alma project <list|create|show|delete|current|switch|assign>');
+        console.error('Usage: alma project <list|create|show|rename|delete|current|card|config|folders|switch|assign>');
         process.exit(1);
     }
 
@@ -10114,19 +10132,43 @@ Without --squad: the squad of the project this folder is in.`;
             return;
         }
         if (sub === 'update') {
-            const id = rest.shift();
-            if (!id) {
-                console.error('Usage: alma bot update <id|slug> [--name n] [--model m] [--description d] [--budget usd] [--enabled true|false]');
+            const usage =
+                'Usage: alma bot update <id|slug> [--name n] [--slug s] [--avatar e] [--color #hex] [--description d] [--model m] [--budget usd|none] [--enabled true|false]';
+            if (rest.includes('--help') || rest.includes('-h')) {
+                console.log(usage);
+                return;
+            }
+            const takeVal = name => {
+                const i = rest.indexOf(name);
+                if (i < 0) return undefined;
+                if (i + 1 >= rest.length) {
+                    console.error(`Error: ${name} requires a value`);
+                    console.error(usage);
+                    process.exit(1);
+                }
+                const v = rest[i + 1];
+                rest.splice(i, 2);
+                return v;
+            };
+            const name = takeVal('--name');
+            const slug = takeVal('--slug');
+            const avatar = takeVal('--avatar');
+            const color = takeVal('--color');
+            const description = takeVal('--description');
+            const model = takeVal('--model');
+            const budgetRaw = takeVal('--budget');
+            const enabledRaw = takeVal('--enabled');
+            const unknownFlag = rest.find(a => a.startsWith('-'));
+            if (unknownFlag) {
+                console.error(`Error: unknown option ${unknownFlag}`);
+                console.error(usage);
                 process.exit(1);
             }
-            const name = flag('--name');
-            const slug = flag('--slug');
-            const avatar = flag('--avatar');
-            const color = flag('--color');
-            const description = flag('--description');
-            const model = flag('--model');
-            const budgetRaw = flag('--budget');
-            const enabledRaw = flag('--enabled');
+            const id = rest.shift();
+            if (!id || rest.length > 0) {
+                console.error(usage);
+                process.exit(1);
+            }
             const patch = {};
             if (name !== undefined) patch.name = name;
             if (slug !== undefined) patch.slug = slug;
@@ -10134,8 +10176,32 @@ Without --squad: the squad of the project this folder is in.`;
             if (color !== undefined) patch.color = color;
             if (description !== undefined) patch.description = description;
             if (model !== undefined) patch.model = model || null;
-            if (budgetRaw !== undefined) patch.dailyBudgetUsd = budgetRaw === 'none' ? null : Number(budgetRaw);
-            if (enabledRaw !== undefined) patch.enabled = enabledRaw === 'true' || enabledRaw === '1';
+            if (budgetRaw !== undefined) {
+                if (budgetRaw === 'none') {
+                    patch.dailyBudgetUsd = null;
+                } else {
+                    const n = Number(budgetRaw);
+                    if (budgetRaw.trim() === '' || !Number.isFinite(n) || n < 0) {
+                        console.error('Error: --budget must be a non-negative number or "none"');
+                        process.exit(1);
+                    }
+                    patch.dailyBudgetUsd = n;
+                }
+            }
+            if (enabledRaw !== undefined) {
+                const norm = enabledRaw.trim().toLowerCase();
+                if (norm === 'true' || norm === '1') patch.enabled = true;
+                else if (norm === 'false' || norm === '0') patch.enabled = false;
+                else {
+                    console.error('Error: --enabled must be true or false');
+                    process.exit(1);
+                }
+            }
+            if (Object.keys(patch).length === 0) {
+                console.error('Error: specify at least one field to update');
+                console.error(usage);
+                process.exit(1);
+            }
             const b = await api('PUT', `/api/bots/${encodeURIComponent(id)}`, patch);
             console.log(`Updated bot ${b.name} (@${b.slug})`);
             return;

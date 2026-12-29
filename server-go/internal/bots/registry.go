@@ -203,6 +203,7 @@ var (
 	validPlatforms   = map[string]bool{"team": true, "telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true}
 	slugNonAlnumRE   = lazyre.New(`[^a-z0-9_-]+`)
 	slugCollapseRE   = lazyre.New(`[-_]{2,}`)
+	validBotSlugRE   = lazyre.New(`^[a-z0-9](?:[a-z0-9_-]{0,30}[a-z0-9])?$`)
 	hexColorRE      = lazyre.New(`^#[0-9a-fA-F]{3,8}$`)
 	botColorPalette = []string{
 		"#1f1f23", "#52647a", "#527966", "#9a6374", "#a8844c", "#565e8a",
@@ -319,6 +320,22 @@ func NormalizeBotSlug(raw string) string {
 		return "bot-" + shortID()[:6]
 	}
 	return s
+}
+
+// ValidateBotSlug checks an explicitly supplied @slug for updates. It trims
+// whitespace and a single optional leading '@', lowercases ASCII letters, and
+// rejects empty, malformed, overlong (>32 chars), or reserved (@all) slugs.
+func ValidateBotSlug(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(s, "@")
+	s = strings.ToLower(s)
+	if s == "" || !validBotSlugRE.MatchString(s) {
+		return "", berr(400, "Bot slug must be 1-32 lowercase letters, digits, '-' or '_', starting and ending with a letter or digit")
+	}
+	if s == "all" {
+		return "", berr(400, "Bot slug @all is reserved")
+	}
+	return s, nil
 }
 
 func starterSoul(name, description string) string {
@@ -970,15 +987,27 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 
 	slug := existing.Slug
 	if in.Slug != nil {
-		if existing.IsDefault && strings.ToLower(strings.TrimSpace(*in.Slug)) != DefaultBotID {
+		next, err := ValidateBotSlug(*in.Slug)
+		if err != nil {
+			if existing.IsDefault {
+				return nil, berr(400, "The default Alma bot slug cannot be changed")
+			}
+			return nil, err
+		}
+		if existing.IsDefault && next != DefaultBotID {
 			return nil, berr(400, "The default Alma bot slug cannot be changed")
 		}
-		next := NormalizeBotSlug(*in.Slug)
+		if !existing.IsDefault && next == DefaultBotID {
+			return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", next))
+		}
 		if !strings.EqualFold(next, existing.Slug) {
 			var clash string
 			err := db.QueryRowContext(ctx, `SELECT id FROM bots WHERE lower(slug) = lower(?) AND id != ? LIMIT 1`, next, existing.ID).Scan(&clash)
 			if err == nil {
 				return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", next))
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
 			}
 		}
 		slug = next
@@ -1007,8 +1036,14 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 		}
 	}
 	color := existing.Color
-	if in.Color != nil && hexColorRE.MatchString(strings.TrimSpace(*in.Color)) {
-		color = strings.TrimSpace(*in.Color)
+	if in.Color != nil {
+		c := strings.TrimSpace(*in.Color)
+		if c != "" {
+			if !hexColorRE.MatchString(c) {
+				return nil, berr(400, "Bot color must be a hex color like #527966")
+			}
+			color = c
+		}
 	}
 	desc := existing.Description
 	if in.Description != nil {
@@ -1071,7 +1106,10 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 	budget := existing.DailyBudgetUsd
 	if in.ClearDailyBudget {
 		budget = nil
-	} else if in.DailyBudgetUsd != nil && !math.IsNaN(*in.DailyBudgetUsd) && *in.DailyBudgetUsd >= 0 {
+	} else if in.DailyBudgetUsd != nil {
+		if math.IsNaN(*in.DailyBudgetUsd) || math.IsInf(*in.DailyBudgetUsd, 0) || *in.DailyBudgetUsd < 0 {
+			return nil, berr(400, "Daily budget must be a non-negative number")
+		}
 		v := *in.DailyBudgetUsd
 		budget = &v
 	}
@@ -1109,6 +1147,9 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 		permJSON, budgetVal, boolInt(proactive), boolInt(enabled), now, existing.ID,
 	)
 	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") && strings.Contains(err.Error(), "bots.slug") {
+			return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", slug))
+		}
 		return nil, err
 	}
 	if in.Soul != nil {
