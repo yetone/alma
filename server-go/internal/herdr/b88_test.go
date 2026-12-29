@@ -32,6 +32,7 @@ type fakeHub struct {
 	host     any
 	stops    bool
 	follower map[string]string
+	bot      map[string]string // a follower that is a bot, in the room it is told in
 	attach   *jsonx.Object // the attachments answer, without found
 	// calls answers a hub call: a result (nil for undefined) or an error.
 	calls map[string]func(p *jsonx.Object) (any, *jsonx.Object)
@@ -102,6 +103,10 @@ func (f *fakeHub) hub(_ context.Context, op string, args *jsonx.Object) (*jsonx.
 		o.Set("stops", f.stops)
 		if fl, ok := f.follower[args.Val("thread").(string)]; ok {
 			o.Set("follower", fl)
+			if b := f.bot[args.Val("thread").(string)]; b != "" {
+				o.Set("bot", b)
+				o.Set("room", fl)
+			}
 		} else {
 			o.Set("follower", nil)
 		}

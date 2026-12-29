@@ -26,9 +26,9 @@ type RuntimeHubOptions struct {
 	// Host is macDisplayName() (nil: null).
 	Host func() any
 	// Follows is !!options.onTaskStopped; FollowerOf is options.followerOf
-	// (nil, or "" with ok false: null).
+	// (nil, or ok false: null).
 	Follows    bool
-	FollowerOf func(thread string) (string, bool)
+	FollowerOf func(thread string) (Follower, bool)
 	// TurnAttachments is options.turnAttachments (nil: has false);
 	// message nil is undefined.
 	TurnAttachments func(thread string, message *string) (any, error)
@@ -148,6 +148,11 @@ func (r *Runtime) hubOp(o RuntimeHubOptions, op string, b *jsonx.Object) (*jsonx
 			}
 			watch.Set(k, v)
 		}
+		for _, k := range []string{"botId", "roomId"} {
+			if s, _ := w.Val(k).(string); s != "" {
+				watch.Set(k, s)
+			}
+		}
 		r.Watches.Watch(watch)
 		return found(), nil
 	case "unwatch":
@@ -165,7 +170,10 @@ func (r *Runtime) hubOp(o RuntimeHubOptions, op string, b *jsonx.Object) (*jsonx
 		var follower any
 		if thread != "" && o.Follows && o.FollowerOf != nil {
 			if f, ok := o.FollowerOf(thread); ok {
-				follower = f
+				if f.BotID != "" {
+					return found("stops", true, "follower", f.ThreadID, "bot", f.BotID, "room", f.RoomID), nil
+				}
+				follower = f.ThreadID
 			}
 		}
 		return found("stops", o.Follows, "follower", follower), nil

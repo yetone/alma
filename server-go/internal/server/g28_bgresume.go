@@ -498,9 +498,28 @@ func (s *Server) startBgResume(threadID string, items []bgCompletion) bool {
 		log.Printf("[BGResume] no model resolvable for thread %s; cannot resume", threadID)
 		return true
 	}
+	frame := resumeFrame(threadID, model, standIn, bgResumeText(items))
+	log.Printf("[BGResume] resuming thread %s with %d completed background task(s)", threadID, len(items))
+	claim, sent, busy := s.Threads.StartTurn(threadID, frame)
+	switch {
+	case sent:
+		log.Printf("[BGResume] thread %s: turn started from Go (claim %s, model %s)", threadID, claim, model)
+		return true
+	case busy:
+		// A turn started between the flush's check and this one: it owns
+		// the results until it ends.
+		s.bgResume.requeue(threadID, items)
+		return true
+	}
+	return false
+}
+
+// resumeFrame is the generate_response of a background-resume turn told
+// text: one Alma starts in an idle thread, that a user's send supersedes.
+func resumeFrame(threadID, model string, standIn bool, text string) []byte {
 	part := jsonx.NewObject()
 	part.Set("type", "text")
-	part.Set("text", bgResumeText(items))
+	part.Set("text", text)
 	user := jsonx.NewObject()
 	user.Set("role", "user")
 	user.Set("parts", []any{part})
@@ -517,19 +536,7 @@ func (s *Server) startBgResume(threadID string, items []bgCompletion) bool {
 	frame := jsonx.NewObject()
 	frame.Set("type", "generate_response")
 	frame.Set("data", data)
-	log.Printf("[BGResume] resuming thread %s with %d completed background task(s)", threadID, len(items))
-	claim, sent, busy := s.Threads.StartTurn(threadID, jsonx.Marshal(frame))
-	switch {
-	case sent:
-		log.Printf("[BGResume] thread %s: turn started from Go (claim %s, model %s)", threadID, claim, model)
-		return true
-	case busy:
-		// A turn started between the flush's check and this one: it owns
-		// the results until it ends.
-		s.bgResume.requeue(threadID, items)
-		return true
-	}
-	return false
+	return jsonx.Marshal(frame)
 }
 
 // bgFold is generateChatResponse's fold-in for a user's send while

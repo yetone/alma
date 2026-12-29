@@ -1781,7 +1781,7 @@ Usage:
   alma herdr archive <pane>...         Archive chats (several at once): they close and stay in Past chats to open again
   alma herdr delete <pane>... [--session-record]   Delete chats: they close and Alma forgets them (--session-record: the agent's session record too)
   alma herdr close --pane P            Close a chat; and its workspace too when alma herdr new opened it and no other chat is left there
-  alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent), or stop following it
+  alma herdr follow --pane P <task> | --stop   Follow a chat until its task is done (personal agent, bots), or stop following it
   alma herdr run --pane P "<cmd>" [--wait S]   Type a command into a pane's terminal and press Enter (a shell with no agent too)
   alma herdr keys --pane P <key>...    Press keys in a pane (ctrl+c, enter, escape, up, tab)
   alma herdr read --pane P [--lines N] A pane's screen; --lines: its last N lines instead (history too)

@@ -362,6 +362,7 @@ type Server struct {
 	nodeBin string
 	// G28b: the background shells' resume while Node is idle (g28_bgresume.go).
 	bgResume   bgResumes
+	herdrSay   func(thread, text string) (sent bool) // tests: herdrBotTurn
 	bgResumeOn bool
 	// A limit's turn continues when the limit lifts (limitresume.go).
 	limitResume *limitResume

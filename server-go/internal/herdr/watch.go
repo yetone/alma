@@ -470,7 +470,7 @@ func (ws *TaskWatches) Watch(w *jsonx.Object) {
 	now := ws.now()
 	pane := jsonx.ToString(w.Val("paneId"))
 	task := jsonx.ToString(w.Val("task"))
-	if prev := ws.get(pane); prev != nil && strictEq(prev.Val("threadId"), w.Val("threadId")) {
+	if prev := ws.get(pane); prev != nil && strictEq(prev.Val("threadId"), w.Val("threadId")) && strictEq(prev.Val("botId"), w.Val("botId")) {
 		was := jsonx.ToString(prev.Val("task"))
 		if jsonx.TrimJS(was) != jsonx.TrimJS(task) {
 			prev.Set("task", keepTask(was+"\n\n[Later sent to it:]\n"+task))
@@ -483,12 +483,17 @@ func (ws *TaskWatches) Watch(w *jsonx.Object) {
 				prev.Set(k, v)
 			}
 		}
+		if FollowerOf(prev).BotID != "" {
+			ws.owe(prev, "work")
+			prev.Set("activeAt", now)
+		}
 	} else {
 		n := w.Clone()
 		n.Set("task", keepTask(task))
 		n.Set("stops", 0.0)
 		n.Set("startedAt", now)
 		n.Set("activeAt", now)
+		ws.owe(n, "work")
 		ws.set(pane, n)
 	}
 	ws.save()
@@ -519,9 +524,10 @@ func (ws *TaskWatches) Active(pane string) {
 	if w == nil {
 		return
 	}
-	was := jsonx.Truthy(w.Val("stalled"))
+	was := jsonx.Truthy(w.Val("stalled")) || FollowerOf(w).BotID != "" && w.Val("owed") != "work"
 	w.Set("activeAt", ws.now())
 	w.Set("stalled", false)
+	ws.owe(w, "work")
 	if was {
 		ws.save()
 	}
@@ -584,6 +590,7 @@ func (ws *TaskWatches) CheckedOn(pane string) *jsonx.Object {
 	w.Set("stalled", true)
 	n, ok := w.Get("nudges")
 	w.Set("nudges", jsPlusOne(n, ok))
+	ws.owe(w, "stop")
 	ws.countStop(pane, w)
 	ws.save()
 	return cloneWatch(w)
@@ -592,7 +599,7 @@ func (ws *TaskWatches) CheckedOn(pane string) *jsonx.Object {
 func (ws *TaskWatches) countStop(pane string, w *jsonx.Object) {
 	stops := numOf(w, "stops") + 1
 	w.Set("stops", stops)
-	if stops >= MaxStops {
+	if stops >= MaxStops && FollowerOf(w).BotID == "" { // a bot's: Told
 		ws.delete(pane)
 	}
 }
@@ -613,13 +620,10 @@ func (ws *TaskWatches) Stopped(pane string) *jsonx.Object {
 	if w == nil {
 		return nil
 	}
-	stops := numOf(w, "stops") + 1
-	w.Set("stops", stops)
 	w.Set("activeAt", ws.now())
 	w.Set("stalled", false)
-	if stops >= MaxStops {
-		ws.delete(pane)
-	}
+	ws.owe(w, "stop")
+	ws.countStop(pane, w)
 	ws.save()
 	return cloneWatch(w)
 }

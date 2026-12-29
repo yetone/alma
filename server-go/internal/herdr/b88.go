@@ -268,34 +268,37 @@ func (h *hubSession) state(snapshot, followed, host bool) (*hubState, error) {
 }
 
 // follower is who follows thread's chats: stops says chats are followed at
-// all (onTaskStopped); follower "" is null.
-func (h *hubSession) follower(thread string) (stops bool, follower string, err error) {
+// all (onTaskStopped); its ThreadID "" is null.
+func (h *hubSession) follower(thread string) (stops bool, follower Follower, err error) {
 	a := jsonx.NewObject()
 	a.Set("thread", thread)
 	o, err := h.op("follower", a, false)
 	if err != nil {
-		return false, "", err
+		return false, follower, err
 	}
 	stops, _ = o.Val("stops").(bool)
 	switch f := o.Val("follower").(type) {
 	case nil:
 	case string:
-		follower = f
+		follower.ThreadID = f
 	default:
-		return false, "", errHubDefer
+		return false, follower, errHubDefer
 	}
+	follower.BotID, _ = o.Val("bot").(string)
+	follower.RoomID, _ = o.Val("room").(string)
 	return stops, follower, nil
 }
 
 type taskWatch struct {
-	pane, thread, task, workspace, workspaceID, agent string
-	opts                                              watchOptions // G141: the follow's
+	Follower
+	pane, task, workspace, workspaceID, agent string
+	opts                                      watchOptions // G141: the follow's
 }
 
 func (h *hubSession) watch(w taskWatch) error {
 	o := jsonx.NewObject()
 	o.Set("paneId", w.pane)
-	o.Set("threadId", w.thread)
+	o.Set("threadId", w.ThreadID)
 	o.Set("task", w.task)
 	o.Set("workspace", w.workspace)
 	o.Set("workspaceId", w.workspaceID)
@@ -308,6 +311,10 @@ func (h *hubSession) watch(w taskWatch) error {
 	}
 	if w.opts.projectID != "" {
 		o.Set("projectId", w.opts.projectID)
+	}
+	if w.BotID != "" {
+		o.Set("botId", w.BotID)
+		o.Set("roomId", w.RoomID)
 	}
 	a := jsonx.NewObject()
 	a.Set("watch", o)
@@ -702,22 +709,22 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 	if err != nil {
 		return nil, nil, err
 	}
-	stops, follower := false, ""
+	stops, follower := false, Follower{}
 	if jsTrim(text) != "" {
 		if stops, follower, err = h.follower(thread); err != nil {
 			log.Printf("[herdr] task %s: who follows it: %v", result.pane, err)
-			stops, follower = false, ""
+			stops, follower = false, Follower{}
 		}
 		if !stops {
-			follower = ""
+			follower = Follower{}
 		}
 	}
-	if follower != "" {
+	if follower.ThreadID != "" {
 		task := text
 		if followTask != nil {
 			task = *followTask
 		}
-		err := h.watch(taskWatch{pane: result.pane, thread: follower, task: task, workspace: result.ws, workspaceID: result.wsID, agent: result.agent})
+		err := h.watch(taskWatch{Follower: follower, pane: result.pane, task: task, workspace: result.ws, workspaceID: result.wsID, agent: result.agent})
 		if err != nil {
 			log.Printf("[herdr] task %s: follow: %v", result.pane, err)
 		}
@@ -726,9 +733,9 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 	out = jsonx.NewObject()
 	out.Set("result", result.json())
 	out.Set("line", taskLine(result))
-	out.Set("followed", follower != "")
+	out.Set("followed", follower.ThreadID != "")
 	if jsTrim(text) != "" && stops {
-		if nf := followRefusal(thread, follower); nf != nil {
+		if nf := followRefusal(thread, follower.ThreadID); nf != nil {
 			out.Set("notFollowed", nf)
 		}
 	}
@@ -783,7 +790,7 @@ func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	thread, _ := b.Val("thread_id").(string)
-	follower := ""
+	follower := Follower{}
 	if thread != "" {
 		stops, f, err := h.follower(thread)
 		if err != nil {
@@ -793,7 +800,7 @@ func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, ov
 			follower = f
 		}
 	}
-	if refusal := followRefusal(thread, follower); refusal != nil {
+	if refusal := followRefusal(thread, follower.ThreadID); refusal != nil {
 		o := jsonx.NewObject()
 		o.Set("error", refusal)
 		httpx.JSON(w, r, 200, o)
@@ -855,7 +862,7 @@ func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, ov
 		httpx.JSON(w, r, 200, o)
 		return nil
 	}
-	if err := h.watch(taskWatch{pane: pane, thread: follower, task: task, workspace: label, workspaceID: p.workspace, agent: agent, opts: opts}); err != nil {
+	if err := h.watch(taskWatch{Follower: follower, pane: pane, task: task, workspace: label, workspaceID: p.workspace, agent: agent, opts: opts}); err != nil {
 		return hubFailed(w, r, err)
 	}
 	reply(true)

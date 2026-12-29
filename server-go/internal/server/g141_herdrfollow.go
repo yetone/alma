@@ -39,7 +39,7 @@ func (s *Server) herdrFollow(o *herdr.RuntimeOptions, hub *herdr.RuntimeHubOptio
 	}
 	hub.Follows = o.OnTaskStopped != nil
 	if hub.FollowerOf == nil {
-		hub.FollowerOf = s.herdrFollowerOf
+		hub.FollowerOf = s.herdrFollower
 	}
 }
 
@@ -95,6 +95,10 @@ func (s *Server) herdrFollowerOf(thread string) (string, bool) {
 // herdrTaskStopped is onTaskStopped: the conversation is written for the
 // agent to read, and the stop is handed to it.
 func (s *Server) herdrTaskStopped(stop herdr.TaskStop) {
+	if stop.Watch != nil && herdr.FollowerOf(stop.Watch).BotID != "" {
+		s.herdrBotStopped(stop.Watch)
+		return
+	}
 	a := s.personalAgentNow()
 	if a == nil || stop.Watch == nil {
 		return

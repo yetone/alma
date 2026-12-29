@@ -271,6 +271,7 @@ func (o *Orchestrator) buildRoomPromptContext(ctx context.Context, room *BotRoom
 		"Write short, the way a person types in a group chat; stay in your own identity and specialty and never speak for a teammate. @mention a teammate only when you need something specific from them. After your work is complete and your reply is written, end the turn. Do NOT restate it, summarise it, or narrate what you just did.",
 		"",
 		"- For multi-step work use the Goal Blackboard (`alma room goal set`, `alma room task add`, `alma room goal start`, `alma room decision add`).",
+		"- Code work goes to herdr (`alma herdr new` / `send`). When the command says you'll be told when the chat stops, say in one line what you handed over and end your turn: you, and only you, are woken in this room each time it stops, with what it said, to move it on or to post the outcome. Never wait for it here: no sleep, no polling `alma herdr chats`, no `alma cron` or timer.",
 		"- If a decision needs the owner, run `alma room pause \"<question>\"`.",
 		fmt.Sprintf("- What is in front of you may be only the recent part of this chat; the room keeps all of it. Look further back only when a reply depends on something that is not in front of you — who said something earlier, a decision or number agreed before, what was settled last week: `alma room history %s --grep \"<words>\"` searches the whole room, `alma room history %s --limit 30 --before <messageId>` pages back. Do not read the history otherwise.", room.ThreadID, room.ThreadID),
 	}
