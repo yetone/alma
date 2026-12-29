@@ -30,6 +30,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -85,6 +86,9 @@ type qwShare struct {
 	toastOK bool
 	toastAt time.Time
 	sz      szShareState // sz_share.go: zoom tween, sonner toasts
+
+	mdDollar     markdown.Options
+	mdDollarFrom *markdown.Theme
 }
 
 func init() {
@@ -257,6 +261,7 @@ func (a *App) qwShareExportView(c *ui.Context, msgs []api.Message, title string,
 		c.SetTheme(&cp)
 	}
 	p := a.palette(c)
+	a.applyMarkdownTheme(p)
 	ui.Column(c).Width(qwShareExportW).Children(func() {
 		ui.Column(c).Width(qwShareExportW).Background(p.Background).Padding(26).Children(func() {
 			if header {
@@ -335,8 +340,27 @@ func (a *App) qwShareExportMessage(c *ui.Context, p *theme.Palette, md *markdown
 			return
 		}
 		// MessageContent from=assistant: bg-secondary rounded-lg px-4 py-0.
-		ui.Column(c).Padding(0, 13, r1ShareTailPad(text), 13).Radius(8.125).Background(p.Secondary).Children(func() { markdown.View(c, text, md) })
+		asstMD := a.qwShareAssistantOptions(md, m)
+		ui.Column(c).Padding(0, 13, r1ShareTailPad(text), 13).Radius(8.125).Background(p.Secondary).Children(func() { markdown.View(c, text, asstMD) })
 	})
+}
+
+func (a *App) qwShareAssistantOptions(md *markdown.Options, m *api.Message) *markdown.Options {
+	if !a.msgWantsDollarMath(m) || md.Extensions&parser.ExtDollarMath != 0 {
+		return md
+	}
+	s := a.qw.share
+	if s == nil {
+		s = &qwShare{}
+		a.qw.share = s
+	}
+	wantExt := md.Extensions | parser.ExtDollarMath
+	if s.mdDollarFrom != md.Theme || s.mdDollar.Extensions != wantExt {
+		msgCopyOptions(&s.mdDollar, md)
+		s.mdDollar.Extensions = wantExt
+		s.mdDollarFrom = md.Theme
+	}
+	return &s.mdDollar
 }
 
 func qwShareDataImage(u string) *ui.Bitmap {

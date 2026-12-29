@@ -126,9 +126,21 @@ func TestFinalizePostGenLoadedTools(t *testing.T) {
 	if got := string(jsonx.Marshal(post)); !strings.HasSuffix(got, `"turnEndReason":"stop","model":"p:backup","fallbackModel":"p:backup"}`) {
 		t.Fatalf("backup: %s", got)
 	}
-	post, _ = (&turn{p: &nodebridge.TurnPrepareResponse{ProviderID: "antigravity-acp", ModelID: "gemini-pro-orchestrator"}}).postGenMetadata(o, resp, sel)
+	post, _ = (&turn{p: &nodebridge.TurnPrepareResponse{ProviderID: "antigravity-acp", ModelID: "gemini-pro-orchestrator", GoEntered: &nodebridge.TurnEnteredFacts{Model: "unprefixed-model"}}}).postGenMetadata(o, resp, sel)
 	if got := string(jsonx.Marshal(post)); !strings.HasSuffix(got, `"turnEndReason":"stop","model":"antigravity-acp:gemini-pro-orchestrator"}`) {
 		t.Fatalf("model: %s", got)
+	}
+	for _, partial := range []*nodebridge.TurnPrepareResponse{
+		{ProviderID: "prov", ModelID: "", GoEntered: &nodebridge.TurnEnteredFacts{Model: "prov:"}},
+		{ProviderID: "", ModelID: "only-model", GoEntered: &nodebridge.TurnEnteredFacts{Model: ":only-model"}},
+		{GoEntered: &nodebridge.TurnEnteredFacts{Model: "prov:"}},
+		{Retry: &nodebridge.TurnRetryState{Model: "prov:"}},
+		{Retry: &nodebridge.TurnRetryState{Model: ":backup"}},
+	} {
+		post, _ = (&turn{p: partial}).postGenMetadata(o, resp, sel)
+		if got := string(jsonx.Marshal(post)); strings.Contains(got, `"model"`) || strings.Contains(got, `"fallbackModel"`) {
+			t.Fatalf("partial model leaked into metadata (%+v): %s", partial, got)
+		}
 	}
 }
 
@@ -184,6 +196,8 @@ func TestFinalizeNodeLessAdoptsDirtySnapshotAndSettlesText(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := nodeLessTurn(t, db, t.TempDir())
+	tr.p.ProviderID = "google"
+	tr.p.ModelID = "gemini-2.5-pro"
 	tr.r.PublicPort = 23001
 	tr.r.Threads = &recThreads{}
 	zero := 0.0
@@ -261,6 +275,8 @@ func TestNodeLessStreamAndStoppedImageRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := nodeLessTurn(t, db, t.TempDir())
+	tr.p.ProviderID = "google"
+	tr.p.ModelID = "gemini-2.5-pro"
 	tr.r.PublicPort = 23001
 	tr.r.Threads = &recThreads{}
 	tr.r.TurnRows = &fakeRowStore{}
@@ -285,7 +301,50 @@ func TestNodeLessStreamAndStoppedImageRow(t *testing.T) {
 	if err := db.QueryRow(`SELECT message, metadata FROM chat_messages WHERE id = 'th--a'`).Scan(&stoppedMsg, &stoppedMeta); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stoppedMsg.String, `"state":"done"`) || !strings.Contains(stoppedMeta.String, `"stopped":true`) || !strings.Contains(stoppedMeta.String, `"turnEndReason":"abort"`) {
+	if !strings.Contains(stoppedMsg.String, `"state":"done"`) || !strings.Contains(stoppedMeta.String, `"stopped":true`) || !strings.Contains(stoppedMeta.String, `"turnEndReason":"abort"`) || !strings.Contains(stoppedMeta.String, `"model":"google:gemini-2.5-pro"`) {
 		t.Fatalf("unexpected stopped row: msg=%s meta=%s", stoppedMsg.String, stoppedMeta.String)
+	}
+}
+
+func TestFinalizeEnsureRowModelOnAbortAndError(t *testing.T) {
+	db := routetest.DB(t, `
+		CREATE TABLE chat_threads (id TEXT PRIMARY KEY, title TEXT);
+		CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT, message TEXT, metadata TEXT, created_at TEXT, updated_at TEXT);
+	`)
+	if _, err := db.Exec(`INSERT INTO chat_threads VALUES ('th', 'T')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO chat_messages VALUES ('th--a', 'th', '{"id":"a","role":"assistant","parts":[{"type":"text","text":"partial","state":"done"}]}', '{}', '2026-12-15T00:00:00Z', '2026-12-15T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	tr := nodeLessTurn(t, db, t.TempDir())
+	tr.p.ProviderID = "google"
+	tr.p.ModelID = "gemini-2.5-pro"
+	tr.storageID = "th--a"
+	rec := &recThreads{}
+	tr.r.Threads = rec
+	tr.r.BroadcastRow = func(_ context.Context, rowID string) *jsonx.Object {
+		var m string
+		if err := db.QueryRow(`SELECT metadata FROM chat_messages WHERE id = ?`, rowID).Scan(&m); err != nil {
+			return nil
+		}
+		o := jsonx.NewObject()
+		o.Set("id", rowID)
+		o.Set("metadata", m)
+		return o
+	}
+
+	// Error ending with non-empty remaining assistant row persists metadata.model.
+	tr.localErrorEnd(context.Background(), &nodebridge.TurnError{Name: "Error", Message: "boom"}, nil)
+	var meta string
+	if err := db.QueryRow(`SELECT metadata FROM chat_messages WHERE id = 'th--a'`).Scan(&meta); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(meta, `"model":"google:gemini-2.5-pro"`) {
+		t.Fatalf("error end did not persist metadata.model: %s", meta)
+	}
+	// Idempotent when already stamped.
+	if tr.ensureRowModel(context.Background(), "th--a") {
+		t.Fatal("ensureRowModel should not rewrite identical metadata.model")
 	}
 }

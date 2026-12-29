@@ -570,7 +570,7 @@ import {
 import { computeThreadDiffStats, DIFF_STATS_CACHE_VERSION } from './thread-diff-stats';
 import { DEFAULT_INTERVAL_MS, createLoop, decideLoopTick, describeInterval, isLoopActive, markFired, normalizeInterval, parseInterval, stopLoop, type LoopState } from './loop';
 import { createScheduledSend, decideScheduledSend, nextCheckDelay, readScheduledSend, type ScheduledSend } from './scheduledSend';
-import { parseModelString, extractModelId } from './model-utils';
+import { parseModelString, extractModelId, formatReplyModel } from './model-utils';
 import { deriveThreadTitleFallback } from './thread-title';
 import { sniffImageMediaType, sniffImageMediaTypeFromBase64 } from './image-utils';
 import { ToolGroupSummaryManager, toolGroupSegmentKey } from './tool-group-summary';
@@ -4558,7 +4558,7 @@ export class APIServer {
     // The assistant message currently being streamed per thread, so `alma send
     // photo` (running inside a live bash tool call) can target it. Keyed by
     // threadId → { messageStorageId, uiMessageId }.
-    private inflightAssistantMessages = new Map<string, { messageStorageId: string; uiMessageId: string }>();
+    private inflightAssistantMessages = new Map<string, { messageStorageId: string; uiMessageId: string; model?: string }>();
     // Out-of-band parts to splice INTO an in-flight assistant message, keyed by
     // messageStorageId. Each entry pins a part right after the tool call that
     // produced it (afterToolCallId). The streaming loop re-merges these every
@@ -19680,7 +19680,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
         const uiMessageId = databaseService.generateId();
         attempt.messageStorageId = `${threadId}--${uiMessageId}`;
-        this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId });
+        this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId, model: attempt.replyModel });
         const updatedActivePath = activePathOf();
         const insertOptions = {
             parentId: updatedActivePath.length > 0 ? updatedActivePath[updatedActivePath.length - 1] : null,
@@ -19895,7 +19895,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const uiMessageId = prepared.goStreamUiMessageId || databaseService.generateId();
                 attempt.messageStorageId = `${threadId}--${uiMessageId}`;
                 attempt.retryReplacementStorageId = turn.opts?.retryOfMessageId ? attempt.messageStorageId : null;
-                this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId });
+                attempt.replyModel ??= formatReplyModel(prepared.providerId, prepared.modelId);
+                this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId, model: attempt.replyModel });
                 // go-bridge(turn-trace): Go starts the op (server-go/internal/turns/trace.go);
                 // ALMA_NODE_TURN_TRACE=1 keeps it here.
                 const traceByGo = process.env.ALMA_NODE_TURN_TRACE !== '1';
@@ -20460,8 +20461,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                 // B25: a new row (a retry's replacement included) is Go's one transaction.
                 const [message] = await this.addMessageForTurn(turn.opts, threadId, this.persistUIMessageImages(truncateMessageForStorage(msg)), insertOptions);
                 let m = message;
+                const firstPatch: Record<string, unknown> = {};
+                if (attempt.replyModel) firstPatch.model = attempt.replyModel;
                 const reasoningSeconds = req.reasoningEnded ? totalAnnotatedReasoningSeconds(msg.parts) : undefined;
-                if (reasoningSeconds != null) m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: reasoningSeconds }) ?? m;
+                if (reasoningSeconds != null) firstPatch.reasoningDuration = reasoningSeconds;
+                if (Object.keys(firstPatch).length > 0) m = databaseService.updateMessageMetadata(message.id, firstPatch) ?? m;
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(this.extractAndPersistImages(m)));
                 return { parts: m.message.parts ?? [] };
             }
@@ -20484,7 +20488,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                         ...insertOptions,
                         skipFtsIndex: true,
                     });
-                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, stoppedReplyMetadata(inserted.metadata)) ?? inserted) : inserted;
+                    const stopPatch: Record<string, unknown> = {
+                        ...stoppedReplyMetadata(inserted?.metadata),
+                        ...(attempt.replyModel ? { model: attempt.replyModel } : {}),
+                    };
+                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, stopPatch) ?? inserted) : inserted;
                     if (persisted) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(persisted)));
                 } catch (err) {
                     console.warn('[GoTurn] failed to persist the stopped turn snapshot:', err);
@@ -20549,7 +20557,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
         const uiMessageId = databaseService.generateId();
         attempt.messageStorageId = `${threadId}--${uiMessageId}`;
-        this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId });
+        this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId, model: attempt.replyModel });
         const steerThread = databaseService.getThreadById(threadId);
         const steerMeta = (steerThread?.metadata || {}) as Record<string, unknown>;
         const steerActivePath: string[] = Array.isArray(steerMeta.activePath) ? (steerMeta.activePath as string[]) : [];
@@ -20628,7 +20636,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             this.pendingMessagePartInjections.delete(attempt.messageStorageId);
         }
         attempt.messageStorageId = fold.messageStorageId;
-        this.inflightAssistantMessages.set(threadId, { messageStorageId: fold.messageStorageId, uiMessageId: fold.uiMessageId });
+        this.inflightAssistantMessages.set(threadId, { messageStorageId: fold.messageStorageId, uiMessageId: fold.uiMessageId, model: attempt.replyModel });
         turn.capturedStreamError = null;
         console.log(`[Steering] folded ${steers.length} steering message(s) into Go turn on thread ${threadId}; continuing turn (fold run by Go)`);
     }
@@ -26149,7 +26157,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (needsStoppedMark) {
                 // Only the current assistant owns the turn. Child rows and
                 // the fallback last row may belong to already finished work.
-                const patch = target.id === inflight?.messageStorageId ? stoppedReplyMetadata(target.metadata) : { stopped: true };
+                const patch: Record<string, unknown> =
+                    target.id === inflight?.messageStorageId
+                        ? { ...stoppedReplyMetadata(target.metadata), ...(inflight.model ? { model: inflight.model } : {}) }
+                        : { stopped: true };
                 databaseService.updateMessageMetadata(target.id, patch);
             }
             const result = stoppedParts
@@ -29108,6 +29119,7 @@ ${memoryList}`;
         }
         const { providerId, modelId } = parsedModel;
         attempt.activeProviderId = providerId;
+        attempt.replyModel = formatReplyModel(providerId, modelId);
 
         // Force disable all tools and skills for image generation models (e.g., nano-banana)
         // These models generate images and should not have access to tools or skills
@@ -31592,9 +31604,10 @@ ${memoryList}`;
             postGenMetadata.turnEndReason = turnEndReason;
         }
         // The model that wrote the reply, so the desktop can render $...$
-        // for Gemini and Antigravity without turning it on for every model.
-        if (providerId && modelId) {
-            postGenMetadata.model = `${providerId}:${modelId}`;
+        // for Gemini without turning it on for every model.
+        const finalizedReplyModel = formatReplyModel(providerId, modelId);
+        if (finalizedReplyModel) {
+            postGenMetadata.model = finalizedReplyModel;
         }
         // Backstop finalize: if no terminal stream hook fired (e.g. abnormal
         // completion), stamp the op now. Idempotent — a prior onFinish/onAbort wins.
@@ -32149,6 +32162,22 @@ ${memoryList}`;
         // turn discards only its own active-tail assistant row.
         if (error instanceof Error && error.message === 'LLM_EMPTY_STREAM' && attempt.messageStorageId) {
             this.discardAttemptRow(threadId, opts, attempt);
+        } else if (attempt.messageStorageId) {
+            const errReplyModel =
+                attempt.replyModel ??
+                (() => {
+                    const parsed = parseModelString(model);
+                    return parsed ? formatReplyModel(parsed.providerId, parsed.modelId) : undefined;
+                })();
+            if (errReplyModel) {
+                const existing = databaseService.getMessageById(attempt.messageStorageId);
+                if (existing && existing.message.role === 'assistant' && existing.metadata?.model !== errReplyModel) {
+                    const stamped = databaseService.updateMessageMetadata(existing.id, { model: errReplyModel });
+                    if (stamped) {
+                        this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(stamped)));
+                    }
+                }
+            }
         }
 
         // Re-throw LLM_EMPTY_STREAM and STREAM_INACTIVITY_TIMEOUT immediately
@@ -32891,9 +32920,11 @@ ${memoryList}`;
         let uiMessageId = databaseService.generateId();
         attempt.messageStorageId = `${threadId}--${uiMessageId}`;
         attempt.retryReplacementStorageId = opts?.retryOfMessageId ? attempt.messageStorageId : null;
+        const streamReplyModel = formatReplyModel(providerId, modelId) ?? attempt.replyModel;
+        attempt.replyModel = streamReplyModel;
         let hasVisibleAssistantOutput = false;
         // Register as the in-flight message so `alma send photo` can splice into it.
-        this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId });
+        this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId, model: streamReplyModel });
 
         // Debug: Log the actual tools being passed to the LLM
         console.log(`[Tools Debug] modelId: ${modelId}`);
@@ -34000,12 +34031,15 @@ ${memoryList}`;
                         insertOptions
                     );
                     let m = message;
+                    const firstMetaPatch: Record<string, unknown> = {};
+                    if (streamReplyModel) firstMetaPatch.model = streamReplyModel;
                     const isReasoning = uiMessage.parts?.some(part => part.type === 'reasoning' && part.state === 'streaming');
                     if (!isReasoning && prevIsReasoning) {
                         const reasoningSeconds = totalAnnotatedReasoningSeconds(uiMessage.parts);
-                        if (reasoningSeconds != null) {
-                            m = databaseService.updateMessageMetadata(message.id, { reasoningDuration: reasoningSeconds })!;
-                        }
+                        if (reasoningSeconds != null) firstMetaPatch.reasoningDuration = reasoningSeconds;
+                    }
+                    if (Object.keys(firstMetaPatch).length > 0) {
+                        m = databaseService.updateMessageMetadata(message.id, firstMetaPatch) ?? m;
                     }
                     prevIsReasoning = isReasoning;
 
@@ -34077,7 +34111,11 @@ ${memoryList}`;
                     });
                     // Same stop mark as stopGeneration's settle: this row's
                     // trailing reasoning is cut-off thinking, not an answer.
-                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, stoppedReplyMetadata(inserted.metadata)) ?? inserted) : inserted;
+                    const stopPatch: Record<string, unknown> = {
+                        ...stoppedReplyMetadata(inserted?.metadata),
+                        ...(streamReplyModel ? { model: streamReplyModel } : {}),
+                    };
+                    const persisted = inserted ? (databaseService.updateMessageMetadata(inserted.id, stopPatch) ?? inserted) : inserted;
                     if (persisted) {
                         this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(this.extractAndPersistImages(persisted)));
                     }
@@ -34209,7 +34247,7 @@ ${memoryList}`;
                         this.pendingMessagePartInjections.delete(attempt.messageStorageId);
                         uiMessageId = databaseService.generateId();
                         attempt.messageStorageId = `${threadId}--${uiMessageId}`;
-                        this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId });
+                        this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId, model: streamReplyModel });
 
                         const steerThread = databaseService.getThreadById(threadId);
                         const steerMeta = (steerThread?.metadata || {}) as Record<string, unknown>;
@@ -34348,7 +34386,7 @@ ${memoryList}`;
                 uiMessageId = databaseService.generateId();
                 attempt.messageStorageId = `${threadId}--${uiMessageId}`;
                 // Retarget the in-flight message; drop injections queued for the old one.
-                this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId });
+                this.inflightAssistantMessages.set(threadId, { messageStorageId: attempt.messageStorageId, uiMessageId, model: streamReplyModel });
 
                 // Recompute insertOptions for the new assistant message position
                 const updatedThread = databaseService.getThreadById(threadId);
@@ -35784,7 +35822,11 @@ ${memoryList}`;
             // Use the same insertOptions as normal chat flow (handles retry branching correctly).
             // persistUIMessageImages rewrites the generated image's data URL to a
             // gallery_cache URL so neither the DB row nor the broadcast carries base64.
-            const [savedMsg] = databaseService.addMessage(threadId, this.persistUIMessageImages(finalMessage), insertOptions);
+            const imgReplyModel = formatReplyModel(provider.id, modelId);
+            const [savedMsg] = databaseService.addMessage(threadId, this.persistUIMessageImages(finalMessage), {
+                ...insertOptions,
+                ...(imgReplyModel ? { metadata: { model: imgReplyModel } } : {}),
+            });
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMsg));
         } catch (error: any) {
             console.error(`[ImageGeneration] Failed to generate image:`, error);
@@ -35795,7 +35837,11 @@ ${memoryList}`;
                 role: 'assistant',
                 parts: [{ type: 'text', text: `Image generation failed: ${error.message}` }],
             };
-            const [savedError] = databaseService.addMessage(threadId, errorContent, insertOptions);
+            const imgReplyModel = formatReplyModel(provider.id, modelId);
+            const [savedError] = databaseService.addMessage(threadId, errorContent, {
+                ...insertOptions,
+                ...(imgReplyModel ? { metadata: { model: imgReplyModel } } : {}),
+            });
             this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedError));
             this.broadcastThreadSync('generation_error', {
                 threadId,

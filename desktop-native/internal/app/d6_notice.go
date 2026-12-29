@@ -98,6 +98,36 @@ func d6ClippedReport(text string) bool {
 	return n >= 600 && n <= 1500
 }
 
+// d6RunWantsDollarMath decides whether a run thread's reply should parse
+// $...$ in the full-text dialog: the reply's own model metadata first, then
+// the fetched run thread's stored model, then msgReplyModel for threadID.
+func (a *App) d6RunWantsDollarMath(threadID string, th *api.ThreadWithMessages, reply *api.Message) bool {
+	if a.chatDollarMath() {
+		return true
+	}
+	if reply != nil {
+		var id string
+		if msgMeta(reply, "model", &id) && id != "" {
+			return modelUsesSingleDollarMath(id)
+		}
+		if msgMeta(reply, "fallbackModel", &id) && id != "" {
+			return modelUsesSingleDollarMath(id)
+		}
+	}
+	if th != nil && strings.TrimSpace(th.Model) != "" {
+		return modelUsesSingleDollarMath(th.Model)
+	}
+	if threadID != "" {
+		if model := a.threadStoredModel(threadID); model != "" {
+			return modelUsesSingleDollarMath(model)
+		}
+		if model := a.pickModelFor(threadID); model != "" {
+			return modelUsesSingleDollarMath(model)
+		}
+	}
+	return a.msgWantsDollarMath(reply)
+}
+
 // d6OpenRunText shows the last reply of a run's thread in the full-text
 // dialog (msg_huge.go); with none to read, it opens the thread.
 func (a *App) d6OpenRunText(threadID, key string) {
@@ -109,10 +139,18 @@ func (a *App) d6OpenRunText(threadID, key string) {
 	go func() {
 		th, err := cl.ThreadWindow(a.ctx, threadID, 8, "", 0)
 		text := ""
+		var reply *api.Message
 		if err == nil && th != nil {
 			for i := len(th.Messages) - 1; i >= 0 && text == ""; i-- {
 				if th.Messages[i].Role() == "assistant" {
 					text = strings.TrimSpace(messageText(&th.Messages[i]))
+					if text != "" {
+						cp := th.Messages[i]
+						if cp.ThreadID == "" {
+							cp.ThreadID = threadID
+						}
+						reply = &cp
+					}
 				}
 			}
 		}
@@ -121,7 +159,7 @@ func (a *App) d6OpenRunText(threadID, key string) {
 				a.navigate(threadID)
 				return
 			}
-			a.msgOpenFull("run-"+key, text, a.chatDollarMath() || modelUsesSingleDollarMath(a.pickModel()))
+			a.msgOpenFull("run-"+key, text, a.d6RunWantsDollarMath(threadID, th, reply))
 		})
 	}()
 }

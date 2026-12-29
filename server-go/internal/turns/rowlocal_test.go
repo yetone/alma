@@ -73,10 +73,12 @@ func TestAppendInsertOptions(t *testing.T) {
 
 type fakeRowStore struct{ marked []string }
 
-func (*fakeRowStore) InsertTurnAssistant(context.Context, string, string, []byte, []byte, *float64) (*jsonx.Object, bool) {
+func (*fakeRowStore) InsertTurnAssistant(context.Context, string, string, []byte, []byte, *float64, string) (*jsonx.Object, bool) {
 	return nil, false
 }
-func (*fakeRowStore) StopTurnAssistant(context.Context, string, []byte) *jsonx.Object { return nil }
+func (*fakeRowStore) StopTurnAssistant(context.Context, string, []byte, string) *jsonx.Object {
+	return nil
+}
 func (f *fakeRowStore) MarkReasoningDuration(_ context.Context, id string, s float64) bool {
 	f.marked = append(f.marked, fmt.Sprintf("%s=%v", id, s))
 	return true

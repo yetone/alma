@@ -593,6 +593,7 @@ func (a *App) msgTaskError(c *ui.Context, p *theme.Palette, e string) {
 // is dropped when it is the result shown below.
 func (a *App) msgSubTranscript(c *ui.Context, p *theme.Palette, m *api.Message, live, lastRun bool, result string, md *msgUIState) {
 	defer a.msgPassFor(m)() // msg_pass.go
+	mdOpts := a.msgProseOpts(p, m)
 	d := a.msgDerive(m, live)
 	for gi := range d.groups {
 		g := &d.groups[gi]
@@ -608,9 +609,9 @@ func (a *App) msgSubTranscript(c *ui.Context, p *theme.Palette, m *api.Message, 
 			}
 			ui.Column(c.Key(fmt.Sprint(m.ID, g.start))).Children(func() {
 				if live && last && pt.State != "done" {
-					markdown.Stream(c, pt.Text, &md.prose)
+					markdown.Stream(c, pt.Text, mdOpts)
 				} else {
-					markdown.View(c, pt.Text, &md.prose)
+					markdown.View(c, pt.Text, mdOpts)
 				}
 			})
 		case msgGroupTool:

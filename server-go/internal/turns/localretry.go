@@ -86,6 +86,7 @@ func (t *turn) localAttemptCleanup(ctx context.Context, storageID string, e *nod
 		localGap(t, "the attempt's stuck tool states are not fixed")
 	}
 	if e.Message != "LLM_EMPTY_STREAM" {
+		t.ensureRowModel(ctx, storageID)
 		return
 	}
 	t.localDiscardAttempt(ctx, storageID)

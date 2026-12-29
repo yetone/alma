@@ -57,8 +57,8 @@ func localRowInGo() bool {
 
 // TurnRowStore writes a Go turn's assistant row (*threadshttp.Service).
 type TurnRowStore interface {
-	InsertTurnAssistant(ctx context.Context, threadID, rowID string, stored, insertOptions []byte, reasoningSeconds *float64) (row *jsonx.Object, written bool)
-	StopTurnAssistant(ctx context.Context, rowID string, stored []byte) *jsonx.Object
+	InsertTurnAssistant(ctx context.Context, threadID, rowID string, stored, insertOptions []byte, reasoningSeconds *float64, model string) (row *jsonx.Object, written bool)
+	StopTurnAssistant(ctx context.Context, rowID string, stored []byte, model string) *jsonx.Object
 	// MarkReasoningDuration is the stream op's updateMessageMetadata(row,
 	// {reasoningDuration}) once reasoning ended; false: nothing written.
 	MarkReasoningDuration(ctx context.Context, rowID string, seconds float64) bool
@@ -129,7 +129,7 @@ func (t *turn) firstRowGo(body []byte, ended bool) (resp *nodebridge.TurnRowResp
 	if ended {
 		secs = totalAnnotatedReasoningSeconds(body)
 	}
-	row, written := rows.InsertTurnAssistant(ctx, t.p.ThreadID, t.storageID, stored, gate.InsertOptions, secs)
+	row, written := rows.InsertTurnAssistant(ctx, t.p.ThreadID, t.storageID, stored, gate.InsertOptions, secs, t.replyModel())
 	if img != nil && written {
 		if db := t.r.DB(); db != nil {
 			if tx, err := db.BeginTx(ctx, nil); err == nil {
@@ -215,7 +215,7 @@ func (t *turn) stoppedRowGo(body []byte) bool {
 		}
 		return t.stoppedImageRowGo(ctx, rowID, stored, img)
 	}
-	row := rows.StopTurnAssistant(ctx, rowID, stored)
+	row := rows.StopTurnAssistant(ctx, rowID, stored, t.replyModel())
 	if row == nil {
 		return false
 	}
@@ -255,6 +255,9 @@ func (t *turn) stoppedImageRowGo(ctx context.Context, rowID string, stored []byt
 		patch.Set("stopped", true)
 		if curObj == nil || !jsonx.Truthy(curObj.Val("turnEndReason")) {
 			patch.Set("turnEndReason", "abort")
+		}
+		if m := t.replyModel(); m != "" {
+			patch.Set("model", m)
 		}
 		merged, err := mergeMessageMetadata(curObj, patch)
 		if err != nil {
@@ -482,4 +485,72 @@ func (t *turn) readRowGo() (m *ai.UIMessage, ok bool) {
 		return nil, true
 	}
 	return &msg, true
+}
+
+// ensureRowModel stamps metadata.model onto an existing assistant row when
+// a turn ends in abort or error with the row still in the database, and
+// broadcasts message_updated when a change was written.
+func (t *turn) ensureRowModel(ctx context.Context, rowID string) bool {
+	model := t.replyModel()
+	if rowID == "" || model == "" || t.r == nil || t.r.DB == nil {
+		return false
+	}
+	db := t.r.DB()
+	if db == nil {
+		return false
+	}
+	wrote := false
+	err := func() error {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		var msgStr, curMeta sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT message, metadata FROM chat_messages WHERE id = ?`, rowID).Scan(&msgStr, &curMeta); err != nil {
+			return err
+		}
+		if msgStr.Valid {
+			if v, err := jsonx.Parse([]byte(msgStr.String)); err == nil {
+				if mo, ok := jsonx.AsObject(v); !ok || mo.Val("role") != "assistant" {
+					return nil
+				}
+			}
+		}
+		var curObj *jsonx.Object
+		if curMeta.Valid && curMeta.String != "" {
+			if v, err := jsonx.Parse([]byte(curMeta.String)); err == nil {
+				curObj, _ = jsonx.AsObject(v)
+			}
+		}
+		if curObj != nil && curObj.Val("model") == model {
+			return nil
+		}
+		patch := jsonx.NewObject()
+		patch.Set("model", model)
+		merged, err := mergeMessageMetadata(curObj, patch)
+		if err != nil {
+			merged = patch
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE chat_messages SET metadata = ?, updated_at = ? WHERE id = ?`,
+			string(jsonx.Marshal(merged)), dbrow.Now(), rowID)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err == nil && n == 1 {
+			wrote = true
+		}
+		return tx.Commit()
+	}()
+	if err != nil || !wrote {
+		return false
+	}
+	if t.r.BroadcastRow != nil && t.r.Threads != nil {
+		if row := t.r.BroadcastRow(ctx, rowID); row != nil {
+			if err := t.r.Threads.Broadcast(ctx, "message_updated", row, nil); err != nil {
+				log.Printf("[turns] turn %s: model metadata message_updated of %s: %v", t.p.TurnID, rowID, err)
+			}
+		}
+	}
+	return true
 }

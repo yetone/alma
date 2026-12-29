@@ -742,12 +742,12 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 		post.Set("turnEndReason", *o.TurnEndReason)
 	}
 	// The model that wrote the reply, so the desktop can render $...$
-	// for Gemini and Antigravity without turning it on for every model.
+	// for Gemini without turning it on for every model.
 	if m := t.replyModel(); m != "" {
 		post.Set("model", m)
 	}
 	// Not Node's: the reply says so when a backup model wrote it (fallback.go).
-	if m := t.backupModel(); m != "" {
+	if m := validProviderModel(t.backupModel()); m != "" {
 		post.Set("fallbackModel", m)
 	}
 	return post, nil

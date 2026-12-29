@@ -36,7 +36,7 @@ func TestInsertAndStopTurnAssistant(t *testing.T) {
 	stored := []byte(`{"id":"m","role":"assistant","parts":[{"type":"text","text":"hi","state":"streaming"}]}`)
 
 	// No Reindex: nothing is written.
-	if row, written := svc.InsertTurnAssistant(ctx, "t", "t--m", stored, []byte(`{"parentId":"t--u1","slotId":null,"depth":1,"appendToActivePath":true}`), nil); row != nil || written {
+	if row, written := svc.InsertTurnAssistant(ctx, "t", "t--m", stored, []byte(`{"parentId":"t--u1","slotId":null,"depth":1,"appendToActivePath":true}`), nil, "google:gemini-2.5-pro"); row != nil || written {
 		t.Fatalf("no reindex: %v %v", row, written)
 	}
 	var reindexed []string
@@ -46,12 +46,12 @@ func TestInsertAndStopTurnAssistant(t *testing.T) {
 	}
 	exec(t, db, `INSERT INTO gallery_images (id, message_id) VALUES ('g', 't--m')`)
 	secs := 1.5
-	row, written := svc.InsertTurnAssistant(ctx, "t", "t--m", stored, []byte(`{"parentId":"t--u1","slotId":null,"depth":1,"appendToActivePath":true}`), &secs)
+	row, written := svc.InsertTurnAssistant(ctx, "t", "t--m", stored, []byte(`{"parentId":"t--u1","slotId":null,"depth":1,"appendToActivePath":true}`), &secs, "google:gemini-2.5-pro")
 	if row == nil || !written {
 		t.Fatalf("insert: %v %v", row, written)
 	}
 	got := string(jsonx.Marshal(row))
-	for _, want := range []string{`"id":"t--m"`, `"threadId":"t"`, `"parentId":"t--u1"`, `"slotId":"t--m"`, `"depth":1`, `"reasoningDuration":1.5`, `"text":"hi"`} {
+	for _, want := range []string{`"id":"t--m"`, `"threadId":"t"`, `"parentId":"t--u1"`, `"slotId":"t--m"`, `"depth":1`, `"model":"google:gemini-2.5-pro"`, `"reasoningDuration":1.5`, `"text":"hi"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("message_added row lacks %s: %s", want, got)
 		}
@@ -68,21 +68,21 @@ func TestInsertAndStopTurnAssistant(t *testing.T) {
 		t.Fatalf("reindexed %v", reindexed)
 	}
 	// An existing row is Node's op (its update path).
-	if row, written := svc.InsertTurnAssistant(ctx, "t", "t--m", stored, []byte(`{"parentId":"t--u1","slotId":null,"depth":1,"appendToActivePath":true}`), nil); row != nil || written {
+	if row, written := svc.InsertTurnAssistant(ctx, "t", "t--m", stored, []byte(`{"parentId":"t--u1","slotId":null,"depth":1,"appendToActivePath":true}`), nil, ""); row != nil || written {
 		t.Fatalf("again: %v %v", row, written)
 	}
 	// Options Go does not reproduce: Node's op.
-	if row, written := svc.InsertTurnAssistant(ctx, "t", "t--m2", stored, []byte(`{"metadata":{}}`), nil); row != nil || written {
+	if row, written := svc.InsertTurnAssistant(ctx, "t", "t--m2", stored, []byte(`{"metadata":{}}`), nil, ""); row != nil || written {
 		t.Fatalf("metadata option: %v %v", row, written)
 	}
 
 	settled := []byte(`{"id":"m","role":"assistant","parts":[{"type":"text","text":"hi","state":"done"}]}`)
-	out := svc.StopTurnAssistant(ctx, "t--m", settled)
+	out := svc.StopTurnAssistant(ctx, "t--m", settled, "google:gemini-2.5-pro")
 	if out == nil {
 		t.Fatal("stopped: nil")
 	}
 	got = string(jsonx.Marshal(out))
-	for _, want := range []string{`"id":"t--m"`, `"stopped":true`, `"turnEndReason":"abort"`, `"reasoningDuration":1.5`, `"state":"done"`} {
+	for _, want := range []string{`"id":"t--m"`, `"model":"google:gemini-2.5-pro"`, `"stopped":true`, `"turnEndReason":"abort"`, `"reasoningDuration":1.5`, `"state":"done"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("message_updated row lacks %s: %s", want, got)
 		}
@@ -90,10 +90,10 @@ func TestInsertAndStopTurnAssistant(t *testing.T) {
 	// A turn that already ended another way keeps its reason.
 	message(t, db, "t--m9", "t", "t--m9", "2026-01-01T00:00:02.000Z", "2026-01-01T00:00:02.000Z")
 	exec(t, db, `UPDATE chat_messages SET metadata = '{"turnEndReason":"error"}' WHERE id = 't--m9'`)
-	if out := svc.StopTurnAssistant(ctx, "t--m9", settled); out == nil || !strings.Contains(string(jsonx.Marshal(out)), `"turnEndReason":"error"`) {
-		t.Fatalf("an earlier reason was replaced: %s", jsonx.Marshal(out))
+	if out := svc.StopTurnAssistant(ctx, "t--m9", settled, "anthropic:claude-opus-4-6"); out == nil || !strings.Contains(string(jsonx.Marshal(out)), `"turnEndReason":"error"`) || !strings.Contains(string(jsonx.Marshal(out)), `"model":"anthropic:claude-opus-4-6"`) {
+		t.Fatalf("an earlier reason was replaced or model missing: %s", jsonx.Marshal(out))
 	}
-	if svc.StopTurnAssistant(ctx, "t--gone", settled) != nil {
+	if svc.StopTurnAssistant(ctx, "t--gone", settled, "") != nil {
 		t.Fatal("a missing row is Node's op")
 	}
 	if len(reindexed) != 1 {

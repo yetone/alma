@@ -140,3 +140,13 @@ export function extractProviderId(modelString: string): string | null {
 export function createModelString(providerId: string, modelId: string): string {
     return `${providerId}:${modelId}`;
 }
+
+/**
+ * Format a canonical "providerId:modelId" string for reply metadata, returning
+ * undefined when either part is missing or blank.
+ */
+export function formatReplyModel(providerId: string | null | undefined, modelId: string | null | undefined): string | undefined {
+    const p = typeof providerId === 'string' ? providerId.trim() : '';
+    const m = typeof modelId === 'string' ? modelId.trim() : '';
+    return p && m ? `${p}:${m}` : undefined;
+}

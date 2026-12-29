@@ -318,7 +318,7 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	// Both need Markdown rendering: dim while it is off.
 	md := !s.on("chat.enableMarkdown")
 	chatSwitch(c, p, s, "settings-chat-single-dollar", "chat.singleDollarTextMath",
-		T("settings.chat.singleDollarTextMath", "Render Single Dollar Sign Math"), T("settings.chatShort.singleDollar", "Inline math like $x = y$"), md, nil)
+		T("settings.chat.singleDollarTextMath", "Always Render Single Dollar Sign Math"), T("settings.chatShort.singleDollar", "Inline math like $x = y$ for every model (Gemini replies always render it)"), md, nil)
 	chatSwitch(c, p, s, "settings-chat-infographic", "chat.infographicEnabled",
 		T("settings.chat.infographicEnabled", "Enable Infographic Visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
 	// Off: a plain assistant, no emotion/fatigue/selfie/personality-growth

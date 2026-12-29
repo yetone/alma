@@ -174,7 +174,7 @@ func (pushingThreads) PushSteerFolded(context.Context, []byte) error { return ni
 // insertingRows is a row store that writes every first row.
 type insertingRows struct{ fakeRowStore }
 
-func (*insertingRows) InsertTurnAssistant(_ context.Context, _, id string, _, _ []byte, _ *float64) (*jsonx.Object, bool) {
+func (*insertingRows) InsertTurnAssistant(_ context.Context, _, id string, _, _ []byte, _ *float64, _ string) (*jsonx.Object, bool) {
 	o := jsonx.NewObject()
 	o.Set("id", id)
 	return o, true

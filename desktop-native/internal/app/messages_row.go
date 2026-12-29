@@ -92,18 +92,79 @@ func (a *App) chatMarkdownExtensions() parser.Extensions {
 	return parser.Default
 }
 
-// modelUsesSingleDollarMath reports models that write inline math as $...$
-// rather than \(...\). Cursor model ids carry a [params] suffix.
-func modelUsesSingleDollarMath(model string) bool {
-	s := strings.ToLower(model)
-	if i := strings.IndexByte(s, '['); i >= 0 {
-		s = s[:i]
+// replyModelID extracts the bare model identifier from a "providerId:modelId"
+// or "plugin:pluginId:providerLocalId:modelId" string, unwrapping dsh JSON
+// array IDs (["upstream","model"]), trailing Cursor [params] suffixes, and
+// leading gateway/vendor slash prefixes.
+func replyModelID(model string) string {
+	s := strings.TrimSpace(model)
+	if s == "" {
+		return ""
 	}
-	return strings.Contains(s, "gemini") || strings.Contains(s, "antigravity")
+	if strings.HasPrefix(strings.ToLower(s), "plugin:") {
+		parts := strings.SplitN(s, ":", 4)
+		if len(parts) < 4 {
+			return ""
+		}
+		s = strings.TrimSpace(parts[3])
+	} else if i := strings.IndexByte(s, ':'); i >= 0 {
+		s = strings.TrimSpace(s[i+1:])
+	}
+	if strings.HasPrefix(s, "[") {
+		var arr []string
+		if json.Unmarshal([]byte(s), &arr) != nil || len(arr) == 0 {
+			return ""
+		}
+		s = strings.TrimSpace(arr[len(arr)-1])
+	}
+	if !strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		if i := strings.IndexByte(s, '['); i > 0 {
+			s = strings.TrimSpace(s[:i])
+		}
+	}
+	if i := strings.LastIndexByte(s, '/'); i >= 0 {
+		s = strings.TrimSpace(s[i+1:])
+	}
+	return s
+}
+
+// modelUsesSingleDollarMath reports models that write inline math as $...$
+// rather than \(...\), matching on the actual model ID rather than the
+// provider or proxy prefix.
+func modelUsesSingleDollarMath(model string) bool {
+	s := strings.ToLower(replyModelID(model))
+	if s == "" {
+		return false
+	}
+	for _, nonGemini := range []string{"claude", "sonnet", "opus", "haiku", "gpt", "codex", "grok"} {
+		if strings.Contains(s, nonGemini) {
+			return false
+		}
+	}
+	return strings.Contains(s, "gemini") ||
+		s == "orchestrator" ||
+		strings.HasPrefix(s, "orchestrator ") ||
+		strings.HasPrefix(s, "orchestrator-") ||
+		strings.HasPrefix(s, "orchestrator(")
+}
+
+// threadStoredModel returns threadID's persisted Model even when that model
+// is currently disabled or its provider has been removed.
+func (a *App) threadStoredModel(threadID string) string {
+	if threadID == "" {
+		return ""
+	}
+	if ts := a.states[threadID]; ts != nil && ts.data != nil && strings.TrimSpace(ts.data.Model) != "" {
+		return ts.data.Model
+	}
+	if t := a.threadByID(threadID); t != nil && strings.TrimSpace(t.Model) != "" {
+		return t.Model
+	}
+	return ""
 }
 
 // msgReplyModel is the model that wrote m: the reply's own metadata when
-// it has it, else the conversation's current model.
+// it has it, else the thread's stored model, else the usable fallback.
 func (a *App) msgReplyModel(m *api.Message) string {
 	if m != nil {
 		var id string
@@ -114,10 +175,16 @@ func (a *App) msgReplyModel(m *api.Message) string {
 			return id
 		}
 		if m.ThreadID != "" {
+			if model := a.threadStoredModel(m.ThreadID); model != "" {
+				return model
+			}
 			if model := a.pickModelFor(m.ThreadID); model != "" {
 				return model
 			}
 		}
+	}
+	if model := a.threadStoredModel(a.current); model != "" {
+		return model
 	}
 	return a.pickModel()
 }

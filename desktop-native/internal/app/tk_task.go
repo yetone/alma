@@ -274,6 +274,25 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	if isOutput {
 		callID, taskID = "", strings.TrimSpace(msgStr(in["task_id"]))
 	}
+	parentModel := a.msgReplyModel(m)
+	subReplyMsg := func(id, uiID, model string, parts []api.Part) api.Message {
+		effModel := model
+		if effModel == "" {
+			effModel = parentModel
+		}
+		var meta api.Meta
+		if effModel != "" {
+			if raw, err := json.Marshal(effModel); err == nil {
+				meta.Extra = map[string]json.RawMessage{"model": raw}
+			}
+		}
+		return api.Message{
+			ID:       id,
+			ThreadID: m.ThreadID,
+			Message:  api.UIMessage{ID: uiID, Role: "assistant", Parts: parts},
+			Metadata: meta,
+		}
+	}
 	if (!isOutput || outputWaiting && taskID != "") && m != nil {
 		for _, r := range a.msgTaskRuns(callID, taskID) {
 			if t := msgSubKeyTime(r.key); t > 0 && (startMs == 0 || t < startMs) {
@@ -282,16 +301,19 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			if r.taskID != "" {
 				latestTask = r.taskID
 			}
-			if r.model != "" {
-				runModel, runEffort = r.model, r.effort
+			rm := r.model
+			if rm == "" && r.acc != nil {
+				_ = msgMeta(&r.acc.Msg, "subagentModel", &rm)
+			}
+			if rm != "" {
+				runModel, runEffort = rm, r.effort
 			}
 			parts := msgSubParts(r.acc.Msg.Message.Parts, r.streaming)
 			isStreaming = isStreaming || r.streaming
 			if len(parts) == 0 {
 				continue
 			}
-			runs = append(runs, run{api.Message{ID: "sub:" + r.key, ThreadID: m.ThreadID,
-				Message: api.UIMessage{ID: r.key, Role: "assistant", Parts: parts}}, r.streaming})
+			runs = append(runs, run{subReplyMsg("sub:"+r.key, r.key, rm, parts), r.streaming})
 		}
 		kids := msgAcpChildren(m, pt.ToolCallID)
 		// A background subagent goes on after the turn's stream ends: once
@@ -302,8 +324,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			sr := a.tkSubRunPoll(pt.ToolCallID, msgCreatedMs(m))
 			if sr.run != nil && len(sr.run.Parts) > 0 {
 				live := !sr.run.Finished
-				runs = append(runs, run{api.Message{ID: "acp:" + pt.ToolCallID, ThreadID: m.ThreadID,
-					Message: api.UIMessage{ID: "acp:" + pt.ToolCallID, Role: "assistant", Parts: msgSubParts(sr.run.Parts, live)}}, live})
+				runs = append(runs, run{subReplyMsg("acp:"+pt.ToolCallID, "acp:"+pt.ToolCallID, "", msgSubParts(sr.run.Parts, live)), live})
 				isStreaming = isStreaming || live
 				kids = nil
 			} else if a.tkSubRunRunning(m, pt.ToolCallID, sr, time.Now()) {
@@ -311,8 +332,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			}
 		}
 		if !isOutput && len(runs) == 0 && len(kids) > 0 {
-			runs = append(runs, run{api.Message{ID: "acp:" + pt.ToolCallID, ThreadID: m.ThreadID,
-				Message: api.UIMessage{ID: "acp:" + pt.ToolCallID, Role: "assistant", Parts: msgSubParts(kids, messageStreaming)}}, messageStreaming})
+			runs = append(runs, run{subReplyMsg("acp:"+pt.ToolCallID, "acp:"+pt.ToolCallID, "", msgSubParts(kids, messageStreaming)), messageStreaming})
 			isStreaming = isStreaming || messageStreaming
 		}
 		hasContent = len(runs) > 0
@@ -530,7 +550,12 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 							})
 						}
 						if displayResult != "" && pt.State == "output-available" && displayError == "" && !hideResult {
-							section(i18n.T("taskTool.result", "Result"), func() { markdown.View(c, displayResult, a.mzResultMD(md)) })
+							resModel := runModel
+							if resModel == "" {
+								resModel = parentModel
+							}
+							resDollar := a.chatDollarMath() || modelUsesSingleDollarMath(resModel)
+							section(i18n.T("taskTool.result", "Result"), func() { markdown.View(c, displayResult, a.mzResultMD(md, resDollar)) })
 						}
 						if displayError != "" && pt.State == "output-available" {
 							section(i18n.T("taskTool.errorLabel", "Error"), func() {

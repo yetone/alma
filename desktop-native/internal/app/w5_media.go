@@ -164,7 +164,9 @@ func (a *App) w5ProseW(c *ui.Context, r ui.Rect) {
 	w := min(r.W, w5InlineImgMaxW)
 	if w != a.w5().mdW {
 		a.w5().mdW = w
-		a.msgState().prose.Revision++
+		s := a.msgState()
+		s.prose.Revision++
+		s.proseDollar.Revision++
 		c.Services().Invalidate()
 	}
 }

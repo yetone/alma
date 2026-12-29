@@ -165,12 +165,14 @@ type mzText struct {
 }
 
 type mzState struct {
-	think    map[string]*mzText
-	user     mzUserMD
-	imgs     map[string]*mzImgEntry
-	tasks    map[string]*mzTaskScroll
-	result   *markdown.Options
-	resultOf *markdown.Theme
+	think          map[string]*mzText
+	user           mzUserMD
+	imgs           map[string]*mzImgEntry
+	tasks          map[string]*mzTaskScroll
+	result         *markdown.Options
+	resultOf       *markdown.Theme
+	resultDollar   *markdown.Options
+	resultDollarOf *markdown.Theme
 }
 
 var (

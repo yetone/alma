@@ -19,6 +19,7 @@ import (
 	"context"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
@@ -90,20 +91,48 @@ func (t *turn) backupModel() string {
 	return t.p.Retry.Model
 }
 
-// replyModel is the model that wrote this attempt: the backup when one
-// stood in, else the turn's own provider:model.
+// formatReplyModel formats providerId:modelId when both parts are non-empty,
+// matching Node's postGenMetadata.model and omitting partial values.
+func formatReplyModel(providerID, modelID string) string {
+	p, m := strings.TrimSpace(providerID), strings.TrimSpace(modelID)
+	if p == "" || m == "" {
+		return ""
+	}
+	return p + ":" + m
+}
+
+// validProviderModel validates a "provider:model" (or
+// "plugin:pluginId:providerLocalId:modelId") string, returning "" if either
+// part is missing.
+func validProviderModel(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "plugin:") {
+		parts := strings.SplitN(s, ":", 4)
+		if len(parts) < 4 || strings.TrimSpace(parts[1]) == "" || strings.TrimSpace(parts[2]) == "" || strings.TrimSpace(parts[3]) == "" {
+			return ""
+		}
+		return "plugin:" + strings.TrimSpace(parts[1]) + ":" + strings.TrimSpace(parts[2]) + ":" + strings.TrimSpace(parts[3])
+	}
+	p, m, ok := strings.Cut(s, ":")
+	if !ok {
+		return ""
+	}
+	return formatReplyModel(p, m)
+}
+
+// replyModel is the model that wrote this attempt in canonical
+// providerId:modelId form, or "" when either part is missing.
 func (t *turn) replyModel() string {
-	if m := t.backupModel(); m != "" {
-		return m
-	}
-	if t.p == nil {
+	if t == nil || t.p == nil {
 		return ""
 	}
-	m := modelString(t.p)
-	if m == "" || m == ":" {
-		return ""
+	if t.p.ProviderID != "" || t.p.ModelID != "" {
+		return formatReplyModel(t.p.ProviderID, t.p.ModelID)
 	}
-	return m
+	return validProviderModel(t.backupModel())
 }
 
 // fallbackTried are the generation's models so far, this turn's last.

@@ -167,6 +167,7 @@ func (t *turn) localTurnEnd(ctx context.Context, b localBridge, req nodebridge.T
 	}
 	t.localToolVisits(req.Rearview)
 	if t.isAborted() {
+		t.ensureRowModel(ctx, t.storageID)
 		t.mu.Lock()
 		watchdog := t.localAbortReason != ""
 		t.mu.Unlock()
@@ -202,6 +203,8 @@ func (t *turn) localErrorEnd(ctx context.Context, e, captured *nodebridge.TurnEr
 	retry := t.localRetryOn()
 	if retry {
 		t.localAttemptCleanup(ctx, t.storageID, e)
+	} else if e == nil || e.Message != "LLM_EMPTY_STREAM" {
+		t.ensureRowModel(ctx, t.storageID)
 	}
 	// executeWithRetry's catch: the attempt that threw finalizes its op
 	// (finalizeOpenOpsForThread) before any retry spins up a new one.

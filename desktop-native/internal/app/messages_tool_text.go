@@ -427,6 +427,10 @@ func (a *App) msgTextWithArtifacts(c *ui.Context, p *theme.Palette, ts *threadSt
 		return false
 	}
 	md := a.msgMarkdown(p)
+	mdOpts := &md.prose
+	if m.Role() != "user" {
+		mdOpts = a.msgProseOpts(p, m)
+	}
 	byID := map[string]*msgArtifact{}
 	for i := range arts {
 		byID[arts[i].id] = &arts[i]
@@ -440,11 +444,11 @@ func (a *App) msgTextWithArtifacts(c *ui.Context, p *theme.Palette, ts *threadSt
 				return
 			}
 			ui.Column(c.Key(fmt.Sprint("t", last))).Children(func() {
-				defer a.findMD(&md.prose, m.ID, fmt.Sprint("t", idx, ":", last))() // ux12_find.go
+				defer a.findMD(mdOpts, m.ID, fmt.Sprint("t", idx, ":", last))() // ux12_find.go
 				if tail && stream {
-					markdown.Stream(c, a.srcCiteText(c, m, idx*1000+last, s), &md.prose)
+					markdown.Stream(c, a.srcCiteText(c, m, idx*1000+last, s), mdOpts)
 				} else {
-					markdown.View(c, a.srcCiteText(c, m, idx*1000+last, s), &md.prose)
+					markdown.View(c, a.srcCiteText(c, m, idx*1000+last, s), mdOpts)
 				}
 			})
 		}

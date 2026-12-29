@@ -61,20 +61,25 @@ func (e *mzTaskScroll) handleWheel(ev ui.InputEvent) bool {
 }
 
 // mzResultMD is RESULT_MARKDOWN_CLASS: the task's result in the prose
-// look at text-sm (11.375px over 18.2px).
-func (a *App) mzResultMD(md *msgUIState) *markdown.Options {
+// look at text-sm (11.375px over 18.2px), keeping separate caches for plain
+// and $...$ math so mixed task cards in one frame do not thrash.
+func (a *App) mzResultMD(md *msgUIState, dollar bool) *markdown.Options {
 	s := a.mzS()
-	if s.result == nil || s.resultOf != md.prose.Theme {
+	src := &md.prose
+	slot, slotOf := &s.result, &s.resultOf
+	if dollar {
+		src = &md.proseDollar
+		slot, slotOf = &s.resultDollar, &s.resultDollarOf
+	}
+	if *slot == nil || *slotOf != src.Theme || (*slot).Extensions != src.Extensions {
 		o := &markdown.Options{}
-		src := &md.prose
-		msgCopyOptions(o, src)
-		o.Block, o.LinkObject, o.LinkElement = src.Block, src.LinkObject, src.LinkElement
-		o.LinkIcon, o.LinkLabel, o.CodeLink = src.LinkIcon, src.LinkLabel, src.CodeLink
-		o.CodeLinkRev = src.CodeLinkRev
+		msgCopyChatOptions(o, src)
 		th := *src.Theme
 		th.FontSize = textSm
 		o.Theme = &th
-		s.result, s.resultOf = o, src.Theme
+		*slot, *slotOf = o, src.Theme
 	}
-	return s.result
+	(*slot).Revision = src.Revision
+	(*slot).Around = src.Around
+	return *slot
 }

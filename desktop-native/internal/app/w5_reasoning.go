@@ -33,9 +33,11 @@ const w5GroupReasoning = 100
 const w5ReasonAutoClose = time.Second
 
 type w5ReasonState struct {
-	blocks map[string]*w5ReasonBlock
-	opts   *markdown.Options
-	base   *markdown.Theme // s.think's theme opts derives from
+	blocks     map[string]*w5ReasonBlock
+	opts       *markdown.Options
+	optsDollar *markdown.Options
+	base       *markdown.Theme // s.think's theme opts derives from
+	baseDollar *markdown.Theme // s.thinkDollar's theme optsDollar derives from
 }
 
 type w5ReasonBlock struct {
@@ -170,12 +172,22 @@ func (a *App) w5Reasoning(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 func w5Gray300() ui.Color { return ui.Hex("#d1d5dc") }
 
 // w5ReasonOptions is the reasoning's markdown: text-sm in the popover's
-// foreground, rebuilt when the reply's markdown theme is.
+// foreground, rebuilt when the reply's markdown theme is. Plain and $...$
+// math replies keep separate cached slots so mixed chats do not reallocate.
 func (a *App) w5ReasonOptions(p *theme.Palette, m *api.Message) *markdown.Options {
 	rs := &a.w5().reason
-	think := a.msgThinkOpts(p, m)
-	if rs.opts != nil && rs.base == think.Theme && rs.opts.Extensions == think.Extensions {
-		return rs.opts
+	dollar := a.msgWantsDollarMath(m)
+	s := a.msgMarkdown(p)
+	think := &s.think
+	slot, base := &rs.opts, &rs.base
+	if dollar {
+		think = &s.thinkDollar
+		slot, base = &rs.optsDollar, &rs.baseDollar
+	}
+	if *slot != nil && *base == think.Theme && (*slot).Extensions == think.Extensions {
+		(*slot).Around = think.Around
+		(*slot).Revision = think.Revision
+		return *slot
 	}
 	o := &markdown.Options{}
 	msgCopyChatOptions(o, think)
@@ -184,6 +196,6 @@ func (a *App) w5ReasonOptions(p *theme.Palette, m *api.Message) *markdown.Option
 	th.LineHeight = lhSm
 	th.BlockSpacing = 6.5 / textSm // grid gap-2
 	o.Theme = &th
-	rs.opts, rs.base = o, think.Theme
+	*slot, *base = o, think.Theme
 	return o
 }

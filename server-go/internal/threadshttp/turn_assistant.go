@@ -90,7 +90,7 @@ func turnInsertRequest(threadID, rowID string, stored []byte, opts []byte) (msgt
 // InsertTurnAssistant is the `first` op: the row's insert, indexing and
 // reasoningDuration, then the enriched row for message_added. written
 // reports whether the row was committed (row nil: the rest is Node's op).
-func (s *Service) InsertTurnAssistant(ctx context.Context, threadID, rowID string, stored, insertOptions []byte, reasoningSeconds *float64) (row *jsonx.Object, written bool) {
+func (s *Service) InsertTurnAssistant(ctx context.Context, threadID, rowID string, stored, insertOptions []byte, reasoningSeconds *float64, model string) (row *jsonx.Object, written bool) {
 	db, err := s.db()
 	if err != nil || s.Reindex == nil {
 		return nil, false
@@ -100,12 +100,21 @@ func (s *Service) InsertTurnAssistant(ctx context.Context, threadID, rowID strin
 		log.Printf("[turn-row] thread %s: insert options Go does not reproduce; Node writes %s", threadID, rowID)
 		return nil, false
 	}
+	var md *jsonx.Object
 	if s.ThreadBotAuthor != nil {
 		if ba := s.ThreadBotAuthor(ctx, threadID); ba != nil {
-			md := jsonx.NewObject()
+			md = jsonx.NewObject()
 			md.Set("botAuthor", ba)
-			req.Row.Metadata = jsonx.MarshalString(md)
 		}
+	}
+	if model != "" {
+		if md == nil {
+			md = jsonx.NewObject()
+		}
+		md.Set("model", model)
+	}
+	if md != nil {
+		req.Row.Metadata = jsonx.MarshalString(md)
 	}
 	if err := msgtree.Insert(ctx, db, req); err != nil {
 		return nil, false // ErrDefer (an existing row, …) or a failure: nothing written
@@ -138,7 +147,7 @@ func (s *Service) InsertTurnAssistant(ctx context.Context, threadID, rowID strin
 // StopTurnAssistant is the `stopped` op for the settled message stored:
 // the row's update, {stopped: true}, and the enriched row for
 // message_updated. nil: Node's op (a missing row is its insert path).
-func (s *Service) StopTurnAssistant(ctx context.Context, rowID string, stored []byte) *jsonx.Object {
+func (s *Service) StopTurnAssistant(ctx context.Context, rowID string, stored []byte, model string) *jsonx.Object {
 	db, err := s.db()
 	if err != nil {
 		return nil
@@ -162,6 +171,9 @@ func (s *Service) StopTurnAssistant(ctx context.Context, rowID string, stored []
 		patch.Set("stopped", true)
 		if o, ok := jsonx.AsObject(cur); !ok || !jsonx.Truthy(o.Val("turnEndReason")) {
 			patch.Set("turnEndReason", "abort")
+		}
+		if model != "" {
+			patch.Set("model", model)
 		}
 		return patch, nil
 	}, true)

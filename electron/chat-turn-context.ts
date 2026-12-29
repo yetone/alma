@@ -228,6 +228,8 @@ export interface TurnAttempt {
     earlierBubbleIds?: string[];
     retryReplacementStorageId: string | null;
     activeProviderId: string | undefined;
+    /** Canonical `providerId:modelId` actually writing this attempt's reply, set once prepared. */
+    replyModel?: string;
     /**
      * Captured in finalizeTurnError BEFORE fixMessageStuckToolStates mutates
      * input-streaming parts into output-error: true when this attempt's row has

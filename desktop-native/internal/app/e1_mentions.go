@@ -9,6 +9,7 @@ import (
 	mi18n "github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
@@ -23,12 +24,13 @@ var e1MentionReminder = lazyre.New(`(?s)<system-reminder>.*?</system-reminder>`)
 
 // e1MentionThreads is the ['mention-thread', id] SWR, per App.
 type e1MentionThreads struct {
-	byID map[string]*e1MentionThread
-	md   markdown.Options
-	th   markdown.Theme
-	dark bool
-	mdOK bool
-	x2gn int // x2_codetheme.go: a base46 change rebuilds
+	byID     map[string]*e1MentionThread
+	md       markdown.Options
+	mdDollar markdown.Options
+	th       markdown.Theme
+	dark     bool
+	mdOK     bool
+	x2gn     int // x2_codetheme.go: a base46 change rebuilds
 }
 
 type e1MentionThread struct {
@@ -115,6 +117,9 @@ func (a *App) e1MentionActions(c *ui.Context, p *theme.Palette, s *artState, r *
 		st.md.OnLinkClick = a.md.OnLinkClick
 		st.md.Math, st.md.InlineMath = a.md.Math, a.md.InlineMath
 		a.w1MentionTxBlock(p, &st.md) // w1_selection.go: translations read in place
+		msgCopyChatOptions(&st.mdDollar, &st.md)
+		st.mdDollar.Extensions = st.md.Extensions | parser.ExtDollarMath
+		a.w1MentionTxBlock(p, &st.mdDollar)
 		st.mdOK, st.dark = true, p.Dark
 	}
 	ui.Column(c.Key("e1-mt")).FillWidth().Gap(9.75).Children(func() {
@@ -179,8 +184,12 @@ func (a *App) e1MentionActions(c *ui.Context, p *theme.Palette, s *artState, r *
 						}
 					})
 					ui.Column(c.Key("md")).FillWidth().MinWidth(0).Children(func() {
-						defer a.x1TxOwn(m.ID)()                                                // x1_translate.go
-						a.w5SelSource(markdown.View(c.Key("v"), row.text, &st.md), r.ID, m.ID) // w5_select.go: data-selection-message-id
+						defer a.x1TxOwn(m.ID)() // x1_translate.go
+						mdOpts := &st.md
+						if a.e1MentionRowWantsDollarMath(m, t.thread, pl.Model) {
+							mdOpts = &st.mdDollar
+						}
+						a.w5SelSource(markdown.View(c.Key("v"), row.text, mdOpts), r.ID, m.ID) // w5_select.go: data-selection-message-id
 					})
 				})
 			}
@@ -191,6 +200,32 @@ func (a *App) e1MentionActions(c *ui.Context, p *theme.Palette, s *artState, r *
 type e1MentionRow struct {
 	m    *api.Message
 	text string
+}
+
+// e1MentionRowWantsDollarMath keeps user bubbles on the global setting and
+// gives assistant rows per-reply $...$ parsing from the message metadata,
+// the fetched thread's stored model, or the mention reference payload's model.
+func (a *App) e1MentionRowWantsDollarMath(m *api.Message, th *api.ThreadWithMessages, payloadModel string) bool {
+	if m == nil || m.Role() == "user" {
+		return a.chatDollarMath()
+	}
+	if a.chatDollarMath() {
+		return true
+	}
+	var id string
+	if msgMeta(m, "model", &id) && id != "" {
+		return modelUsesSingleDollarMath(id)
+	}
+	if msgMeta(m, "fallbackModel", &id) && id != "" {
+		return modelUsesSingleDollarMath(id)
+	}
+	if th != nil && strings.TrimSpace(th.Model) != "" {
+		return modelUsesSingleDollarMath(th.Model)
+	}
+	if strings.TrimSpace(payloadModel) != "" {
+		return modelUsesSingleDollarMath(payloadModel)
+	}
+	return a.msgWantsDollarMath(m)
 }
 
 // e1MentionTurns is MentionThreadView's turns: the visible words of each
