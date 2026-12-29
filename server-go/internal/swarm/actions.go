@@ -38,7 +38,7 @@ func lowerName(v any) string { return strings.ToLower(jsonx.TrimJS(strOr(v))) }
 func trimHash(s string) string { return strings.TrimPrefix(s, "#") }
 
 var (
-	paneInErr = lazyre.New(`--pane ([^` + jsS + `]+)`)
+	paneInErr = lazyre.New("--pane ([^" + jsS + "`]+)")
 	modelRE   = lazyre.New(`^[A-Za-z0-9_./:@\[\]-]+$`)
 	channelRE = NameRE
 )
@@ -76,6 +76,10 @@ func (s *Service) Add(b *jsonx.Object) (*AddResult, error) {
 	brief := jsonx.TrimJS(str(b.Val("brief")))
 	if brief == "" {
 		return nil, fail(400, "no_brief", "a worker needs a brief: --brief \"<everything it needs to know>\"")
+	}
+	wanted := jsonx.TrimJS(str(b.Val("agent")))
+	if wanted != "" && !contains(agents, wanted) {
+		return nil, fail(400, "bad_agent", "--agent is one of "+strings.Join(agents, ", "))
 	}
 	var tasks []string
 	if arr, ok := b.Val("tasks").([]any); ok {
@@ -205,9 +209,6 @@ func (s *Service) addMembers(st *State, adder *Member, b *jsonx.Object, name, br
 		}
 	}
 	wanted := jsonx.TrimJS(str(b.Val("agent")))
-	if wanted != "" && !contains(agents, wanted) {
-		return nil, nil, fail(400, "bad_agent", "--agent is one of "+strings.Join(agents, ", "))
-	}
 	// Unset: the user's coding agent (Settings), which startHerdrTask picks.
 	agent := wanted
 	if agent == "" && contains(agents, adder.Agent) {

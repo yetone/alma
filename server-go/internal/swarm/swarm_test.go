@@ -336,6 +336,28 @@ func TestAddCoordinatorAndBrief(t *testing.T) {
 	}
 }
 
+func TestBadAgentDoesNotCreateCoordinator(t *testing.T) {
+	r := newRig(t)
+	_, err := r.svc.Add(obj("pane", "w1:p1", "name", "parser", "brief", "b", "agent", "unsupported-agent"))
+	var swarmErr *Error
+	if !errors.As(err, &swarmErr) || swarmErr.Code != "bad_agent" {
+		t.Fatalf("error = %v, want bad_agent", err)
+	}
+	r.svc.mu.Lock()
+	defer r.svc.mu.Unlock()
+	if len(r.svc.swarms) != 0 {
+		t.Fatalf("bad agent created %d swarms", len(r.svc.swarms))
+	}
+}
+
+func TestPaneFromNotStartedErrorStopsAtMarkdownDelimiter(t *testing.T) {
+	message := "Look at that chat (alma herdr read --pane hc:t42" + string(rune(96)) + "): the task may still be sitting in its input box"
+	got := paneInErr.FindStringSubmatch(message)
+	if len(got) != 2 || got[1] != "hc:t42" {
+		t.Fatalf("pane match = %v, want hc:t42", got)
+	}
+}
+
 func TestWakesWaitingMemberOnce(t *testing.T) {
 	r := newRig(t)
 	r.add("pane", "w1:p1", "name", "parser", "brief", "b")

@@ -146,6 +146,15 @@ describe('core', () => {
     });
 });
 
+describe('add validation', () => {
+    it('rejects a bad agent before creating a coordinator swarm', async () => {
+        await expect(
+            svc.add({ pane: 'w1:p1', name: 'parser', brief: 'Review this', agent: 'unsupported-agent' })
+        ).rejects.toMatchObject({ code: 'bad_agent' });
+        expect(svc.snapshot({ pane: 'w1:p1' }).swarm).toBeNull();
+    });
+});
+
 describe('SwarmService', () => {
     it.each(['share', 'branch'])('tells the %s worker the actual branch even when its prefix starts with swarm/', async workspace => {
         const cwd = path.join(fs.realpathSync(dir), 'repo');
