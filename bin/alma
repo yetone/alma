@@ -10761,6 +10761,10 @@ Without --squad: the squad of the project this folder is in.`;
                     const idx = raw.indexOf(':');
                     return idx > 0 ? { label: raw.slice(0, idx), uri: raw.slice(idx + 1) } : { label: raw, uri: raw };
                 });
+                // Defect #5a (gtask_eae10aa540): to report real changes,
+                // read the task's state before the first PUT.
+                const board = await api('GET', `/api/rooms/${encodeURIComponent(roomId)}`);
+                const prev = ((board && board.goal && board.goal.tasks) || []).find(x => x && x.id === taskId) || null;
                 // Defect #4 (gtask_eae10aa540): the protocol carries a
                 // single addArtifact per PUT, so repeat the request once per
                 // --artifact instead of silently dropping all but the first.
@@ -10776,7 +10780,68 @@ Without --squad: the squad of the project this folder is in.`;
                         ...(i === 0 && herdrPaneId ? { herdrPaneId } : {}),
                     });
                 }
-                console.log(`Updated task ${t.id} → ${t.status}.`);
+                // Defect #5a: the old receipt printed "Updated task X → Y."
+                // even when nothing changed — artifact-only and pure no-op
+                // calls echoed the current status as if it had been set.
+                // Report exactly which fields changed instead.
+                const parts = [];
+                let changed = false;
+                const prevArtifacts = prev && Array.isArray(prev.artifacts) ? prev.artifacts.length : null;
+                if (status !== undefined) {
+                    if (prev && prev.status !== t.status) {
+                        parts.push(`status ${prev.status} → ${t.status}`);
+                        changed = true;
+                    } else if (prev) {
+                        parts.push(`status unchanged (${t.status}${status !== t.status ? `; requested "${status}" not applied by server` : ''})`);
+                    } else {
+                        parts.push(`status: ${t.status}`);
+                        changed = true;
+                    }
+                }
+                if (resultSummary !== undefined) {
+                    const sent = new TextEncoder().encode(resultSummary).length;
+                    const stored = t.resultSummary != null ? new TextEncoder().encode(t.resultSummary).length : 0;
+                    if (prev && (prev.resultSummary || null) === (t.resultSummary || null)) {
+                        parts.push('summary unchanged (identical content)');
+                    } else {
+                        parts.push(`summary set${stored < sent ? ` (truncated to ${stored}B by server cap)` : ` (${stored}B)`}`);
+                        changed = true;
+                    }
+                }
+                if (ownerBotId) {
+                    if (prev && prev.ownerBotId !== t.ownerBotId) {
+                        parts.push(`owner ${prev.ownerBotId} → ${t.ownerBotId}`);
+                        changed = true;
+                    } else if (prev) {
+                        parts.push(`owner unchanged (${t.ownerBotId})`);
+                    } else {
+                        parts.push(`owner: ${t.ownerBotId}`);
+                        changed = true;
+                    }
+                }
+                if (herdrPaneId) {
+                    if (prev && prev.herdrPaneId !== t.herdrPaneId) {
+                        parts.push(`herdrPane ${prev.herdrPaneId || '—'} → ${t.herdrPaneId}`);
+                        changed = true;
+                    } else if (prev) {
+                        parts.push('herdrPane unchanged');
+                    } else {
+                        parts.push(`herdrPane: ${t.herdrPaneId}`);
+                        changed = true;
+                    }
+                }
+                if (addArtifacts.length) {
+                    const added = prevArtifacts != null ? t.artifacts.length - prevArtifacts : t.artifacts.length;
+                    if (added > 0) {
+                        parts.push(`+${added} artifact(s) (${t.artifacts.length} total)`);
+                        changed = true;
+                    } else {
+                        parts.push(`no artifact added (${t.artifacts.length} total; duplicate URI skipped?)`);
+                    }
+                }
+                if (!parts.length) console.log(`No changes requested for task ${t.id} (status: ${t.status}).`);
+                else if (changed) console.log(`Updated task ${t.id}: ${parts.join('; ')}.`);
+                else console.log(`No effective changes for task ${t.id}: ${parts.join('; ')}.`);
                 return;
             }
             if (action === 'delete') {
