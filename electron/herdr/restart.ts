@@ -363,6 +363,7 @@ interface PaneInfo {
 }
 
 interface ProcessInfo {
+    terminal_has_shell?: boolean;
     shell_pid?: number;
     foreground_process_group_id?: number;
     foreground_processes?: { pid: number; argv?: string[]; cwd?: string }[];
@@ -502,6 +503,8 @@ export async function sleepAgent(
     if (!pane.agent || !isResumable(agent)) throw new HerdrRpcError('unsupported_agent', `${agent ?? 'this agent'} can't be opened again later`);
     if (!session) throw new HerdrRpcError('no_agent_session', 'the agent has no session to open again');
     const proc = await processInfo(deps, paneId);
+    // Quitting the terminal's own program ends the pane and its wake path.
+    if (proc?.terminal_has_shell === false) throw new HerdrRpcError('busy', 'the terminal has no shell to return to');
     const group = proc?.foreground_process_group_id;
     const leader = proc?.foreground_processes?.find(p => p.pid === group);
     const launch: PaneLaunch = { agent, session, flags: keptFlags(agent, leader?.argv ?? []), cwd: leader?.cwd || pane.foreground_cwd || null };

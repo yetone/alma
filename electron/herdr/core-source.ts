@@ -237,6 +237,13 @@ const programName = (p: string) =>
         .replace(/\.exe$/i, '')
         .toLowerCase();
 
+/** Only shell invocations with known interactive or login flags can safely outlive an agent. */
+function terminalHasShell(argv: string[] | undefined): boolean {
+    if (!argv?.length) return true;
+    if (!SHELLS.has(programName(argv[0]))) return false;
+    return argv.slice(1).every(arg => /^(?:-[il]+|--interactive|--login)$/.test(arg));
+}
+
 export function isShell(t: CoreTerminal | undefined): boolean {
     const argv = t?.foreground?.argv ?? [];
     return SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
@@ -2636,6 +2643,8 @@ export class HerdrCoreSource {
                 }
                 return {
                     process_info: {
+                        // A program started directly has no guaranteed shell to return to.
+                        terminal_has_shell: terminalHasShell(t.argv),
                         // The shell the terminal was started with, when it was.
                         shell_pid: !t.argv?.length || SHELLS.has(programName(t.argv[0])) ? (t.pid ?? undefined) : isShell(t) ? fg?.pid : undefined,
                         foreground_process_group_id: fg?.pid,
