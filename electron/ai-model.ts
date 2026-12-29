@@ -34,6 +34,7 @@ import { providerForModel } from './provider-key-routes';
 import { withResponsesMessageType } from './responses-message-type';
 import { withSessionHeaders } from './custom-session-headers';
 import { withModelExtraBody, withModelHeaders } from './model-overrides';
+import { createGeminiWebLoopbackModel } from './gemini-web-loopback-model';
 
 // Every provider below talks to a model: LLM timeout and retries unless the
 // call names its own (withLLMRequestDefaults).
@@ -51,6 +52,11 @@ async function getRawAIModel(provider: Provider, modelId: string, options?: { se
     // A per-model key (alma-releases#894) stands in for the provider's own.
     provider = providerForModel(provider, modelId);
     switch (provider.type) {
+        case 'gemini-web': {
+            // Turns stream in Go's runner; non-turn callers bridge over loopback
+            // (ephemeral tab unless an explicit thread id was supplied).
+            return createGeminiWebLoopbackModel(modelId, { sessionThreadId: options?.sessionId });
+        }
         case 'openai': {
             const openai = createOpenAI({
                 apiKey: provider.apiKey,

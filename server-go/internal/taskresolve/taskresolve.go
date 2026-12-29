@@ -288,6 +288,7 @@ func parseModelString(s string) (providerID, modelID string, ok bool) {
 var simpleTypes = map[string]bool{
 	"openai": true, "anthropic": true, "google": true, "openrouter": true, "moonshot": true,
 	"claude-subscription": true, "zai-coding-plan": true, "kimi-coding-plan": true, "ollama": true, "volcengine": true,
+	"gemini-web": true,
 }
 
 // modelAvailable is whether getAIModelByProviderId(parsed) (its .catch

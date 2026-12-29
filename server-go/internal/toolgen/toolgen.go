@@ -71,6 +71,8 @@ type Service struct {
 	Internal ai.Internal
 	// Now stamps the aux usage rows (default time.Now).
 	Now func() time.Time
+	// GeminiWeb builds a browser-session model with an ephemeral conversation.
+	GeminiWeb func(modelID string) (provider.LanguageModel, error)
 }
 
 const kimiBeta = "interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14"
@@ -424,6 +426,12 @@ func (s *Service) raw(r row, modelID string, models []modelEntry) (provider.Lang
 		if r.aihubmixResponses != nil {
 			return turns.AihubmixRawModel(key, base, modelID, *r.aihubmixResponses, net), nil
 		}
+	}
+	if r.typ == "gemini-web" && s.GeminiWeb != nil {
+		if strings.HasPrefix(modelID, "gemini-web-task-") {
+			modelID = "gemini-web-helium"
+		}
+		return s.GeminiWeb(modelID)
 	}
 	return nil, nodeBecause("provider type " + typeWord(r.typ))
 }

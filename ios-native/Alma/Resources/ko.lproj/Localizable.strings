@@ -2394,6 +2394,19 @@
 "Add model…" = "모델 추가…";
 "Connected · %lld ms" = "연결됨 · %lld ms";
 "Sign-in and command-line providers are set up on your computer." = "로그인 방식과 명령줄 방식의 provider는 컴퓨터에서 설정해요.";
+"Gemini Web bridge" = "Gemini Web 브리지";
+"Browser Extension" = "브라우저 확장";
+"Magpie Browser" = "Magpie 브라우저";
+"Browser transport" = "브라우저 전송 방식";
+"Browser Profile" = "브라우저 프로필";
+"Default (*)" = "기본값 (*)";
+"Refresh profiles" = "프로필 새로고침";
+"Google Account (/u/)" = "Google 계정 (/u/)";
+"Connector & MCP" = "커넥터 및 MCP";
+"Auto-attach @Connector" = "@Connector 자동 첨부";
+"Auto-approve MCP tool calls" = "MCP 도구 호출 자동 승인";
+"Reset browser sessions" = "브라우저 세션 재설정";
+"Browser sessions reset" = "브라우저 세션이 재설정되었습니다";
 
 /* Bot channel bindings */
 "Channels" = "채널";

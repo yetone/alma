@@ -50,5 +50,5 @@ export class CompletionRecovery {
  * ("Tool results are missing for tool calls …").
  */
 export function usesAttemptCompletion(modelId: string, providerType: string | undefined, imageOutput: boolean): boolean {
-    return modelId.toLowerCase().includes('gemini') && !imageOutput && providerType !== 'acp';
+    return modelId.toLowerCase().includes('gemini') && !imageOutput && providerType !== 'acp' && providerType !== 'gemini-web';
 }

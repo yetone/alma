@@ -57,7 +57,7 @@ func UsesAttemptCompletion(req *TurnAttemptCompletionRequest) (uses, ok bool) {
 			return false, false
 		}
 	}
-	acp := req.ProviderType != nil && *req.ProviderType == "acp"
+	acp := req.ProviderType != nil && (*req.ProviderType == "acp" || *req.ProviderType == "gemini-web")
 	return strings.Contains(strings.ToLower(req.ModelID), "gemini") && !req.ImageOutput && !acp, true
 }
 

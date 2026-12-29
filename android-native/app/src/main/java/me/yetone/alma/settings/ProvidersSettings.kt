@@ -54,6 +54,7 @@ internal data class ProviderConfig(
 ) {
     val isPlugin get() = type == "plugin"
     val isACP get() = type == "acp"
+    val isGeminiWeb get() = type == "gemini-web"
     /** An OpenAI-compatible endpoint of the user's own: its API format is theirs to pick. */
     val isCustom get() = type == "custom"
 
@@ -115,12 +116,13 @@ internal data class ProviderKind(
         var key = apiKey.trim()
         if (key.isEmpty()) {
             if (id == "magpie") key = "magpie-alma" else if (type == "ollama") key = "ollama"
+            else if (type == "gemini-web") key = "gemini-web"
         }
         val body = linkedMapOf<String, Any?>(
             "name" to name.trim(),
             "type" to type,
             "apiKey" to key,
-            "models" to emptyList<String>(),
+            "models" to (if (type == "gemini-web") GEMINI_WEB_MODELS else emptyList<String>()),
             "enabled" to true,
         )
         if (id.isNotEmpty()) body["id"] = id
@@ -131,6 +133,8 @@ internal data class ProviderKind(
     }
 
     companion object {
+        val GEMINI_WEB_MODELS = listOf("gemini-web-carbon", "gemini-web-neon", "gemini-web-helium", "gemini-web-task-carbon", "gemini-web-task-neon")
+
         val custom = ProviderKind("", "Custom (OpenAI-compatible)", "custom", "", needsBaseURL = true)
 
         val predefined = listOf(
@@ -147,6 +151,7 @@ internal data class ProviderKind(
             ProviderKind("opencode-go", "OpenCode Go", "opencode-go", "https://opencode.ai/inference/go/v1"),
             ProviderKind("volcengine", "Volcengine", "volcengine", "https://ark.cn-beijing.volces.com/api/v3"),
             ProviderKind("azure", "Azure OpenAI", "azure", "", needsBaseURL = true),
+            ProviderKind("gemini-web", "Gemini Web (Browser)", "gemini-web", "", noKey = true),
             ProviderKind("ollama", "Ollama", "ollama", "http://localhost:11434/v1", noKey = true),
             ProviderKind("cloudflare-ai-gateway", "Cloudflare AI Gateway", "cloudflare-ai-gateway", "", needsBaseURL = true),
         )
@@ -411,7 +416,7 @@ internal fun ProviderDetail(app: AppModel, store: ProvidersStore, id: String) {
                 }
             }
         }
-        if (!p.isPlugin && !p.isACP) {
+        if (!p.isPlugin && !p.isACP && !p.isGeminiWeb) {
             IosSection {
                 val keyPrompt = if (p.hasKey) (if (p.keyHint.isEmpty()) "••••••••" else "••••" + p.keyHint) else "API key"
                 SettingsField(key, { key = it }, keyPrompt, secure = true, tag = "provider.apiKey", onDone = ::saveKey)
@@ -428,6 +433,8 @@ internal fun ProviderDetail(app: AppModel, store: ProvidersStore, id: String) {
                 }
             }
         }
+
+        if (p.isGeminiWeb) GeminiWebProviderSection(app)
 
         val rows = p.modelRows
         val q = query.trim()
@@ -462,7 +469,7 @@ internal fun ProviderDetail(app: AppModel, store: ProvidersStore, id: String) {
                 else row()
             }
             if (q.isEmpty()) {
-                if (!p.isACP) {
+                if (!p.isACP && !p.isGeminiWeb) {
                     IosRow(
                         onClick = {
                             if (busy != null || !online) return@IosRow

@@ -25,6 +25,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'cloudflare-ai-gateway',
     'ollama',
     'volcengine',
+    'gemini-web',
 ] as const;
 
 export type DatabaseProviderType = (typeof DATABASE_PROVIDER_TYPES)[number];
@@ -109,6 +110,7 @@ export function isProviderReady(provider: {
     isAuthenticated?: boolean;
 }): boolean {
     if (!provider.enabled) return false;
+    if (provider.type === 'gemini-web' || provider.type === 'ollama') return true;
     if (provider.type === 'plugin') return !!provider.isAuthenticated;
     if (provider.apiKey) return true;
     return provider.type === 'custom' && !!provider.baseURL;

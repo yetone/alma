@@ -51,7 +51,8 @@ export interface ModelWithProvider {
         | 'claude-subscription'
         | 'zai-coding-plan'
         | 'kimi-coding-plan'
-        | 'opencode-go';
+        | 'opencode-go'
+        | 'gemini-web';
     /** Custom provider icon: an @lobehub/icons brand id; only set for custom providers */
     providerIcon?: string | null;
     id: string;
@@ -141,6 +142,7 @@ export interface ProviderConfig {
         | 'cloudflare-ai-gateway'
         | 'ollama'
         | 'volcengine'
+        | 'gemini-web'
         | 'plugin';
     apiKey: string;
     baseURL?: string | null;

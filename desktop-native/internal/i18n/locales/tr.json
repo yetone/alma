@@ -3566,7 +3566,8 @@
         "codexAcp": "Codex CLI’yi bu bilgisayarda çalıştırır",
         "piAcp": "pi’yi pi-acp üzerinden bu bilgisayarda çalıştırır (`npm i -g pi-acp`)",
         "ollama": "Bu bilgisayarda çalışan açık modeller",
-        "cloudflareAiGateway": "Diğer sağlayıcılar Cloudflare üzerinden, önbellek ve hız sınırıyla"
+        "cloudflareAiGateway": "Diğer sağlayıcılar Cloudflare üzerinden, önbellek ve hız sınırıyla",
+        "geminiWeb": "Arka plan sekmesinde oturum açılmış gemini.google.com oturumunuzla doğrudan sohbet edin (API anahtarı gerekmez)"
       },
       "groupEnabled": "Etkin",
       "groupHere": "Bu bilgisayarda",
@@ -3581,7 +3582,29 @@
       "versionHint": "İstekler başarısız olursa /v1 gibi bir sürüm yolu ekleyin",
       "modelsOn": "{{on}} / {{total}} açık",
       "accounts": "Hesaplar",
-      "noAccounts": "Henüz hesap yok"
+      "noAccounts": "Henüz hesap yok",
+      "geminiWeb": {
+        "bridgeStatus": "Browser bridge connection",
+        "chromeRelay": "Alma Browser Extension",
+        "magpieBrowser": "Magpie Browser",
+        "transport": "Browser transport",
+        "transportAuto": "Auto",
+        "transportChromeRelay": "Alma Browser Extension",
+        "transportMagpie": "Magpie Browser",
+        "transportHint": "Auto prefers the Alma Browser Extension and falls back to Magpie Browser. Tabs open in the background without stealing focus.",
+        "autoMention": "Auto-attach @Connector",
+        "autoMentionPh": "ör. Alma veya Alma MCP",
+        "autoMentionHint": "Automatically attaches this custom MCP connector capsule in Gemini Web before sending, so @Alma can call back your local Herdr CLI.",
+        "autoApproveMcp": "Auto-approve MCP tool calls",
+        "autoApproveMcpHint": "Automatically clicks Allow / Run on Gemini Web's MCP tool confirmation cards while streaming so @Alma -> Herdr runs end-to-end.",
+        "browserProfile": "Tarayıcı Profili",
+        "browserProfileDefault": "Varsayılan (*)",
+        "browserProfileHint": "Magpie Browser'a bağlı her Comet / Chrome profili burada görünür; Gemini Web'i belirli bir profile sabitleyebilirsiniz.",
+        "accountIndex": "Google Hesabı (/u/)",
+        "accountIndexDefault": "Varsayılan",
+        "accountIndexHint": "Seçilen tarayıcı profilindeki hangi Google hesabının (/u/0, /u/1, /u/2) Gemini Web kullanacağını belirler.",
+        "refreshProfiles": "Yenile"
+      }
     },
     "git": {
       "title": "Git",

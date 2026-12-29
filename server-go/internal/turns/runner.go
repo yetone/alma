@@ -112,6 +112,10 @@ type Runner struct {
 	// ChromeRelay is the Go server's Chrome extension hub (nil, or a nil
 	// result: Node runs the ChromeRelay* tools).
 	ChromeRelay func() ChromeRelayHost
+	// GeminiWeb, when non-nil, builds the LanguageModel for provider.type
+	// "gemini-web" (native browser-session Gemini Web chat via ChromeRelay or
+	// Magpie Browser). Nil leaves gemini-web unsupported.
+	GeminiWeb func(threadID, modelID string) (provider.LanguageModel, error)
 	// Bun is the Go server's Bun sandbox for the native run_script (nil, or
 	// a nil result: Node runs run_script).
 	Bun func() BunHost
@@ -474,6 +478,12 @@ func (r *Runner) dbModelWith(p *nodebridge.TurnPrepareResponse, fetch providerut
 	if key.Valid {
 		k := key.String
 		apiKey = &k
+	}
+	if typ == "gemini-web" {
+		if r.GeminiWeb == nil {
+			return nil, fmt.Errorf("gemini-web provider is not available")
+		}
+		return r.GeminiWeb(p.ThreadID, p.ModelID)
 	}
 	var m provider.LanguageModel
 	switch typ {
@@ -1556,18 +1566,19 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		// sanitizeStatelessResponseMessages on the prepared messages.
 		current = stripUnpersistedResponseItemIDs(current, statelessResponseProviderKeys(runnerProviderOptions(p)))
 	}
-	if p.TurnContexts != nil {
+	isGeminiWeb := (p.Provider != nil && p.Provider.Type == "gemini-web") || p.EffectiveProviderType == "gemini-web"
+	if p.TurnContexts != nil && !isGeminiWeb {
 		// go-bridge(turncontexts): prepare's placeTurnContexts + save, before the markers.
 		current = t.placeTurnContextsInGo(current, p.TurnContexts)
 	}
-	if p.PromptCacheInGo {
+	if p.PromptCacheInGo && !isGeminiWeb {
 		// go-bridge(turnpromptcache): prepare's applyCaching + buildSystemWithCacheControl.
 		current = applyCaching(current, p.EffectiveProviderType)
 		sys := buildSystemWithCacheControl(p.SystemPrompt, p.EffectiveProviderType)
 		instructions = ai.InstructionsMessages(sys...)
 		log.Printf("[PromptCache] Applied cache markers for %s provider (system: %d part(s), messages: last 2 marked)", p.EffectiveProviderType, len(sys))
 	}
-	if p.ThoughtSignaturesInGo {
+	if p.ThoughtSignaturesInGo && !isGeminiWeb {
 		// go-bridge(turnthoughtsig): prepare's injectThoughtSignaturesForGemini, after the markers.
 		current = injectThoughtSignaturesForGemini(current)
 		log.Printf("[ThoughtSignature] Injected dummy thought signatures for Gemini image generation model: %s (Go)", p.ModelID)
@@ -1648,6 +1659,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			}
 		}
 	}
+	if isGeminiWeb {
+		geminiCompletion = false
+	}
 	recovery := newCompletionRecovery(p.HasCalledOtherToolsInSession)
 	// B6: prepareStep's mid-turn compaction (compaction.go).
 	compaction := t.newCompaction(sink, statelessKeys)
@@ -1663,6 +1677,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
 		iterCtx, iterCancel := context.WithCancel(t.ctx)
 		wd := newWatchdog(p, iterCancel, t.userWait())
+		if isGeminiWeb {
+			wd.localModel()
+		}
 		iterCtx = providers.WithLocalModelNotice(iterCtx, wd.localModel)
 		t.mu.Lock()
 		t.wd = wd

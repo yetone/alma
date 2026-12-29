@@ -455,6 +455,19 @@
 "Custom (OpenAI-compatible)" = "自訂（OpenAI 相容）";
 "Connected · %@ ms" = "已連線 · %@ ms";
 "Sign-in and command-line providers are set up on your computer." = "需要登入或命令列的供應商請在電腦上設定。";
+"Gemini Web bridge" = "Gemini Web 橋接";
+"Browser Extension" = "瀏覽器擴充功能";
+"Magpie Browser" = "Magpie 瀏覽器";
+"Browser transport" = "瀏覽器通道";
+"Browser Profile" = "瀏覽器設定檔";
+"Default (*)" = "預設 (*)";
+"Refresh profiles" = "重新整理設定檔";
+"Google Account (/u/)" = "Google 帳號 (/u/)";
+"Connector & MCP" = "連接器與 MCP";
+"Auto-attach @Connector" = "自動附加 @Connector";
+"Auto-approve MCP tool calls" = "自動核准 MCP 工具呼叫";
+"Reset browser sessions" = "重設瀏覽器工作階段";
+"Browser sessions reset" = "瀏覽器工作階段已重設";
 
 /* A bot's routines and memory (Bots & Rooms → bot page) */
 "New Routine" = "新增例行任務";

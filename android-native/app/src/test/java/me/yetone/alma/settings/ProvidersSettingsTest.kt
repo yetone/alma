@@ -103,4 +103,39 @@ class ProvidersSettingsTest {
         assertEquals("删除“OpenAI”？", t.lookup("Delete “OpenAI”?"))
         assertEquals("搜索模型", t.lookup("Search models"))
     }
+
+    @Test fun geminiWebProviderKindAndStatus() {
+        val kind = ProviderKind.predefined.first { it.id == "gemini-web" }
+        assertEquals("gemini-web", kind.type)
+        assertTrue(kind.noKey)
+        assertTrue(ProviderKind.canAdd(kind, "", "", ""))
+        val body = kind.createBody("Gemini Web", "", "", "")
+        assertEquals("gemini-web", body["apiKey"]?.string)
+        assertEquals(5, body["models"]?.array?.size)
+        assertEquals("gemini-web-carbon", body["models"]?.array?.get(0)?.string)
+        assertTrue(parse("""{"id":"gemini-web","type":"gemini-web"}""").isGeminiWeb)
+        assertFalse(parse("""{"id":"openai","type":"openai"}""").isGeminiWeb)
+
+        val st = GeminiWebStatus.from(JsonValue.parse(
+            """{"transport":"magpie-browser","autoMention":"Alma","autoApproveMcp":true,"magpieBrowserId":"b1",
+               "accountIndex":"1","chromeRelay":{"connected":true,"browser":"Chrome"},
+               "magpieBrowser":{"connected":true,"browsers":[{"id":"b1","label":"Chrome"}]},"connected":true,"sessionCount":3}""",
+        )!!)!!
+        assertEquals("magpie-browser", st.transport)
+        assertEquals("Alma", st.autoMention)
+        assertTrue(st.autoApproveMcp)
+        assertEquals("Chrome", st.chromeBrowser)
+        assertEquals(listOf("b1"), st.magpieBrowsers.map { it.id })
+        assertEquals(3, st.sessionCount)
+        assertNull(GeminiWebStatus.from(JsonValue.parse("""{"foo":1}""")!!))
+
+        val t = L10n.Table().apply {
+            for (f in listOf("zh-Hans.strings", "zh-Hans.android.strings")) load(File("src/main/assets/l10n/$f").readText())
+        }
+        assertEquals("Gemini Web 桥接", t.lookup("Gemini Web bridge"))
+        assertEquals("浏览器通道", t.lookup("Browser transport"))
+        assertEquals("重置浏览器会话", t.lookup("Reset browser sessions"))
+        val kt = L10n.Table().apply { load(File("src/main/assets/l10n/ko.strings").readText()) }
+        assertEquals("브라우저 전송 방식", kt.lookup("Browser transport"))
+    }
 }

@@ -896,3 +896,12 @@ func TestComposeStickyTools(t *testing.T) {
 		t.Fatalf("no keys: %q", c.Not["stickyTools"])
 	}
 }
+
+func TestGoTurnProviderTypeGeminiWeb(t *testing.T) {
+	if !GoTurnProviderType("gemini-web", func(string) string { return "" }) {
+		t.Fatal("gemini-web must compose in Go without waking Node")
+	}
+	if GoTurnProviderType("unknown-custom-type", func(string) string { return "" }) {
+		t.Fatal("unknown provider type must stay false")
+	}
+}

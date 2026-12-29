@@ -106,6 +106,15 @@ func (h *Hub) status(w http.ResponseWriter, r *http.Request, body []byte, over b
 	return nil
 }
 
+// BrowserName reports the browser the extension is connected to (or was last
+// seen in), for settings cards that label the connected ChromeRelay browser.
+func (h *Hub) BrowserName() string {
+	o := jsonx.NewObject()
+	h.about(o)
+	s, _ := o.Val("browser").(string)
+	return s
+}
+
 func (h *Hub) getToken(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	if _, ok := reqBody(r, body, over); !ok {
 		return httpx.ErrDefer

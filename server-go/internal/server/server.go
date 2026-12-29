@@ -75,6 +75,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/feishubridge"
 	"github.com/yetone/alma/server-go/internal/fsbrowse"
 	"github.com/yetone/alma/server-go/internal/gallery"
+	"github.com/yetone/alma/server-go/internal/geminiweb"
 	"github.com/yetone/alma/server-go/internal/genreg"
 	"github.com/yetone/alma/server-go/internal/genui"
 	"github.com/yetone/alma/server-go/internal/ghstatus"
@@ -294,6 +295,7 @@ type Server struct {
 	activityNow   func() time.Time                // G212: the digest's clock (tests; nil = time.Now)
 	Bun           *bun.Sandbox                    // the bun executions started through /api/bun/execute (B33)
 	Chrome        *chromerelay.Hub                // the Chrome extension's socket and token (B37); nil while Node owns them
+	GeminiWeb     *geminiweb.Engine               // the Gemini Web browser-session engine
 	ChromeLive    *chromelive.Service             // the Remote Browser's /ws/chrome (G198); nil while Node serves it
 	SimLive       *simulators.Live                // the Simulator screen's /ws/simulator/<iOS udid> (G199); nil while Node serves it
 	ScreenLive    *screenlive.Sockets             // the phone's Screen tab, /ws/screen (G201e2); nil while Node serves it
@@ -808,7 +810,7 @@ func New(cfg Config) *Server {
 		// The native ToolSearch and the Bash permission analysis ask the tool
 		// model through toolgen, at its least reasoning: the turn waits on both
 		// (X: @Xezn_w).
-		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
+		toolText := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}
 		tr.ToolText = func(ctx context.Context, providerID, modelID, instructions, prompt string) (string, bool, error) {
 			text, ok, err := toolText.Text(ctx, providerID, modelID, instructions, prompt, toolgen.Usage{MinReasoning: true})
 			if errors.Is(err, toolgen.ErrNode) {
@@ -1101,25 +1103,25 @@ func New(cfg Config) *Server {
 		}
 	}
 	if threadshttp.SlugEnabled() && s.Registry.Enabled(threadshttp.GroupSlug) {
-		ths.Slugs = &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
+		ths.Slugs = &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}
 		s.slugs = ths
 	}
 	s.snapshots = threadshttp.SnapshotEnabled() && s.Registry.Enabled(threadshttp.GroupSnapshot)
 	if threadshttp.WorktreeEnabled() && s.Registry.Enabled(threadshttp.GroupWorktree) {
 		ths.Worktrees = &threadshttp.Worktrees{
-			Gen:    &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+			Gen:    &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel},
 			Create: autoWorktree,
 			Rename: workspaces.RenameAutoWorktree,
 		}
 		s.worktrees = ths
 	}
 	if threadshttp.TitleEnabled() && s.Registry.Enabled(threadshttp.GroupTitle) {
-		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, Generic: herdr.IsGenericTurnTitle}
+		ths.Titles = &threadshttp.Titles{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}, Generic: herdr.IsGenericTurnTitle}
 		s.titles = ths
 	}
 	s.afterTurn = &afterturn.Service{
 		DB:        s.DB,
-		Gen:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+		Gen:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel},
 		Write:     ths.UpdateMessageMetadata,
 		WriteWith: ths.UpdateMessageMetadataWith,
 		Node:      s.Bridge.ThreadsRT,
@@ -1143,7 +1145,7 @@ func New(cfg Config) *Server {
 		}
 	}
 	if threadshttp.GoalEnabled() && s.Registry.Enabled(threadshttp.GroupGoal) {
-		ths.Goals = &threadshttp.Goals{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, NodeLong: s.Bridge.ThreadsRTLong}
+		ths.Goals = &threadshttp.Goals{Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}, NodeLong: s.Bridge.ThreadsRTLong}
 		if s.Threads != nil {
 			ths.Goals.StartTurn = s.Threads.StartTurn // go-bridge(goal-continue)
 			ths.Goals.TurnModel = s.chatTurnModel
@@ -1375,6 +1377,10 @@ func New(cfg Config) *Server {
 				}
 			}
 		}
+		// gemini-web: in-process browser model (no HTTP fetch or API key needed).
+		if typ == "gemini-web" {
+			return cr.CompletionModelWith(net, providerID, modelID, tp, false)
+		}
 		// G370: getAIModel's aihubmix wire, from AIHubMix's catalog.
 		return cr.CompletionModelWith(net, providerID, modelID, tp, typ == "aihubmix" && s.Caps.AihubmixResponses(context.Background(), modelID))
 	}
@@ -1430,7 +1436,7 @@ func New(cfg Config) *Server {
 			}
 			return t, false, nil
 		}}
-	refsGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
+	refsGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}
 	s.Refs.Small = func(ctx context.Context, system, prompt string) (string, bool, bool) { // G394: referenceSmallText
 		return genSmallText(ctx, refsGen, s.DB, system, prompt, "", "[References] generateSmallText failed")
 	}
@@ -1439,11 +1445,11 @@ func New(cfg Config) *Server {
 	s.Archive.Register(r)
 	s.UsageMig = &usage.Migrator{DB: s.DB, ThreadSync: s.Bridge.ThreadSync} // B55
 	s.UsageMig.Register(r)
-	speechtext.Register(r)                                                                                                                             // B56
-	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G191
+	speechtext.Register(r)                                                                                                                                                             // B56
+	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}}).Register(r) // G191
 	(&promptopt.Service{
 		DB:  s.DB,
-		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel},
 		FallbackModel: func(ctx context.Context, threadID, preferred string) (string, string) {
 			db := s.DB()
 			if db == nil {
@@ -1458,8 +1464,8 @@ func New(cfg Config) *Server {
 			return s.automatedTurnModel(ctx, db, threadID, "PromptOptimize", preferred, threadModel)
 		},
 	}).Register(r)
-	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G192
-	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r)                                                                                      // G193
+	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}}).Register(r) // G192
+	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r)                                                                                                                      // G193
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
 	ttsSvc := &tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
@@ -1469,7 +1475,7 @@ func New(cfg Config) *Server {
 		CloudReady: s.cloudSpeaker().Ready, Local: true} // G344: on-device read-aloud in Go
 	ttsSvc.Register(r)
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
-		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}}
 	wss.Resolve = s.Refs.Resolve // G23: the card names its resume pointers
 	wss.BunPath = s.bunPath      // G274: Go's resolveBunPath while Node is idle
 	wss.SessionRoot = threadshttp.SessionRoot
@@ -1495,7 +1501,7 @@ func New(cfg Config) *Server {
 	s.smartAlma = s.newAlmaSmartClassify()
 	s.smartAlma.Register(r, smartclassify.Group, "/api/smart-categories")
 	toolmodel.Register(r, s.DB)
-	analysisGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
+	analysisGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}
 	analysisRelay := func() (bool, bool) {
 		if s.Chrome == nil {
 			return false, false
@@ -1631,7 +1637,7 @@ func New(cfg Config) *Server {
 			ResolveSystemProxy: s.systemProxy,
 			WSURL:              func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 			Logf:               log.Printf,
-			Gen:                &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+			Gen:                &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel},
 			// G13d: the brain's Bot API sends go out with the token of
 			// Go's poll; no poll, or a request Go cannot make, is Node's.
 			Send: func(ctx context.Context, brain, method string, body []byte) (any, error) {
@@ -1680,7 +1686,7 @@ func New(cfg Config) *Server {
 				if db == nil {
 					return errors.New("no database")
 				}
-				small := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
+				small := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}}
 				_, err := refs.IndexMessageTimeClues(ctx, db, small.smallText, id)
 				return err
 			},
@@ -1722,7 +1728,7 @@ func New(cfg Config) *Server {
 			Logf:       log.Printf,
 			// G20: the default workspace's path; the commitment classifier.
 			DataDir: s.cfg.DataDir,
-			Gen:     &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+			Gen:     &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel},
 			// G20c: networkFetch's "system" proxy (the avatar cache), the
 			// send dedup and the brain's own REST sends.
 			ResolveProxy: s.systemProxy,
@@ -1839,7 +1845,7 @@ func New(cfg Config) *Server {
 	att.RegisterVoice(r) // B99
 	planmode.Register(r)
 	(&plan.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
-	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, GoEmbedReady: s.localEmbed.Ready}
+	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}, GoEmbedReady: s.localEmbed.Ready}
 	s.Briefs = &threadbriefs.Service{DB: s.DB, Settings: s.Settings, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT,
 		Accept: &threadbriefs.AcceptHooks{ // B50
 			ThreadExists: ths.ThreadExists, ProjectAt: wss.ProjectAt, ConfirmCard: wss.ConfirmCard, LinkThread: ths.LinkWorkspace,
@@ -2197,13 +2203,13 @@ func New(cfg Config) *Server {
 	rv.Register(r)
 	s.Refs.Rearview = rv.SearchEntries        // B84
 	(&support.Service{Rearview: rv, DB: s.DB, // B75
-		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel},
 		Chain:  rvChain}).Register(r)
 	s.Activity = &activity.Service{DB: s.DB, State: s.activityState, IdleConfig: s.activityConfigIdle, // B34, B87a, B87b; G19b, G22: idle answers
 		Control: s.activityControl, OpenURL: activity.OpenExternal, // G23: idle update-config and stop
-		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel},
 		Model: activity.Model{
-			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel},
 			MemoryPush: s.activityMemoryPush, // G322
 		}}
 	s.Activity.Analyzer = s.recorderAnalyzer     // G24: sessions/retry-failed
@@ -2352,6 +2358,7 @@ func New(cfg Config) *Server {
 	} else {
 		browserrelay.Register(r, nil)
 	}
+	s.registerGeminiWeb(r, cr)
 	testworkspaceroute.Register(r)
 	if r.Enabled(mcpclient.Group) {
 		oauthMgr := &mcpoauth.Manager{DB: s.DB, HTTP: providers.GlobalClient(s.DB), Port: cfg.PublicPort,
@@ -2474,7 +2481,7 @@ func New(cfg Config) *Server {
 			IsPhone:   func(r *http.Request) bool { return isPhoneRequest(r.Header) },
 		}
 	}
-	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}
+	memGen := &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}, GeminiWeb: s.geminiWebAuxModel}
 	s.MemSleep = &memories.Sleep{Gen: memGen, NodeMerge: s.Bridge.MemorySleepMerge, Event: s.memorySleepEvent} // B76
 	s.soulGrow = s.newSoulGrowth()
 	soulgrow.Register(r, s.soulGrow)

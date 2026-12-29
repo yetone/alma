@@ -26,6 +26,7 @@ import {
 import './ws-proxy-patch';
 import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { withModelExtraBody, withModelHeaders } from './model-overrides';
+import { createGeminiWebLoopbackModel } from './gemini-web-loopback-model';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { wrapFetchWithRefusedParams } from './refusedParamsFallback';
 import { titleLanguageHint } from './title-language';
@@ -14100,6 +14101,16 @@ Write it in the same language as the user's message (or the agent's reply if the
         provider = providerForModel(provider, modelId);
 
         switch (provider.type) {
+            case 'gemini-web': {
+                // Turns stream in Go's runner; Node non-turn callers bridge over
+                // loopback. Only keep a persistent tab for a chat thread that is
+                // this turn's own model, never for background title/summary calls.
+                const bgPurposes = new Set(['title', 'summary', 'summarize', 'tool', 'memory', 'suggestion']);
+                const purpose = typeof (options as any)?.usage?.purpose === 'string' ? (options as any).usage.purpose : '';
+                const keepThread = options?.threadId && !bgPurposes.has(purpose) ? options.threadId : undefined;
+                model = createGeminiWebLoopbackModel(modelId, { sessionThreadId: keepThread });
+                break;
+            }
             case 'openai': {
                 // Check if model requires Responses API (gpt-5* models)
                 const openaiRequiresResponsesApi = modelId.toLowerCase().startsWith('gpt-5');
@@ -19593,6 +19604,7 @@ Write it in the same language as the user's message (or the agent's reply if the
      */
     private static goTurnSdkTypes(): Record<string, string> {
         return {
+            'gemini-web': 'gemini-web',
             custom: 'custom',
             openai: 'openai',
             anthropic: 'anthropic',
@@ -19824,6 +19836,10 @@ Write it in the same language as the user's message (or the agent's reply if the
                     return this.goTurnPluginBlocker(prepared);
                 }
                 if (!prepared.provider || !APIServer.GO_TURN_PROVIDER_TYPES.has(prepared.provider.type)) return 'provider-type';
+                // gemini-web streams from the user's signed-in browser tab via Go's
+                // geminiweb provider; its tools run inside Gemini Web's own MCP
+                // connectors (@Alma -> Herdr), never as Node/Go built-in tools.
+                if (prepared.provider.type === 'gemini-web') return null;
                 // go-bridge(turns) B7: MCP tools; B10: plugin tools (PLUGIN_TOOL_META).
                 const toolReason = goTurnToolBlocker(prepared.selectedTools, builtInTools);
                 if (toolReason) return toolReason;

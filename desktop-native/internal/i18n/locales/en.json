@@ -3569,7 +3569,8 @@
                 "codexAcp": "Runs Codex CLI on this computer",
                 "piAcp": "Runs pi on this computer, through pi-acp (`npm i -g pi-acp`)",
                 "ollama": "Open models that run on this computer",
-                "cloudflareAiGateway": "Other providers through Cloudflare, with caching and rate limits"
+                "cloudflareAiGateway": "Other providers through Cloudflare, with caching and rate limits",
+                "geminiWeb": "Chat with your signed-in gemini.google.com browser session in background tabs (no API key)"
             },
             "groupEnabled": "Enabled",
             "groupHere": "On this computer",
@@ -3584,7 +3585,29 @@
             "versionHint": "If requests fail, try adding a version path such as /v1",
             "modelsOn": "{{on}} of {{total}} on",
             "accounts": "Accounts",
-            "noAccounts": "No accounts yet"
+            "noAccounts": "No accounts yet",
+            "geminiWeb": {
+                "bridgeStatus": "Browser bridge connection",
+                "chromeRelay": "Alma Browser Extension",
+                "magpieBrowser": "Magpie Browser",
+                "transport": "Browser transport",
+                "transportAuto": "Auto",
+                "transportChromeRelay": "Alma Browser Extension",
+                "transportMagpie": "Magpie Browser",
+                "transportHint": "Auto prefers the Alma Browser Extension and falls back to Magpie Browser. Tabs open in the background without stealing focus.",
+                "autoMention": "Auto-attach @Connector",
+                "autoMentionPh": "e.g. Alma or Alma MCP",
+                "autoMentionHint": "Automatically attaches this custom MCP connector capsule in Gemini Web before sending, so @Alma can call back your local Herdr CLI.",
+                "autoApproveMcp": "Auto-approve MCP tool calls",
+                "autoApproveMcpHint": "Automatically clicks Allow / Run on Gemini Web's MCP tool confirmation cards while streaming so @Alma -> Herdr runs end-to-end.",
+                "browserProfile": "Browser Profile",
+                "browserProfileDefault": "Default (*)",
+                "browserProfileHint": "Each connected Comet or Chrome profile running Magpie Browser appears here, so you can pin Gemini Web to a specific browser profile.",
+                "accountIndex": "Google Account (/u/)",
+                "accountIndexDefault": "Default",
+                "accountIndexHint": "Picks which signed-in Google account inside the selected browser profile handles Gemini Web (/u/0, /u/1, /u/2).",
+                "refreshProfiles": "Refresh"
+            }
         },
         "git": {
             "title": "Git",

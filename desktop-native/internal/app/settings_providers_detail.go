@@ -62,7 +62,7 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 		switch prov.Type {
 		case "acp":
 			off = prov.AcpCommand == ""
-		case "ollama":
+		case "ollama", "gemini-web":
 			off = false
 		}
 		a.provTestButton(c, p, st, prov, off || st.testing[prov.ID])
@@ -74,6 +74,8 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 			a.brOaProviderAuth(c, p, st, prov, d.typ) // br_oa_providers.go
 		case "acp":
 			a.provACPConnection(c, p, st, prov, d)
+		case "gemini-web":
+			a.provGeminiWebFields(c, p, st, prov, d)
 		default:
 			sGroup(c.Key("connection"), p, provT("settings.providersUi.connection"), func() {
 				if d.typ == "ollama" {
@@ -93,13 +95,13 @@ func (a *App) provPredefCard(c *ui.Context, p *theme.Palette, st *provState, d *
 		}
 		if d.typ == "acp" {
 			more = append(more, a.provACPMore(c, p, st, prov, d)...)
-		} else if d.typ != "copilot" && d.typ != "claude-subscription" && d.typ != "ollama" && prov.APIKey != "" {
+		} else if d.typ != "copilot" && d.typ != "claude-subscription" && d.typ != "ollama" && d.typ != "gemini-web" && prov.APIKey != "" {
 			more = append(more, func() { a.provKeyRoutesRow(c, p, st, prov) }) // settings_providers_keyroutes.go
 		}
 		more = append(more, a.provProxyRows(c, p, st, prov.ID, d.typ, prov.Models, "")...)
 		a.provQuotas(c, p, st, prov)
 		provMore(c, p, prov.ID, more)
-		if prov.APIKey == "" {
+		if prov.APIKey == "" || d.typ == "gemini-web" {
 			return
 		}
 		cfg := provModelsCfg{title: provT("settings.providersUi.models"), fetch: true, search: provT("settings.providersUi.searchModelsPlaceholder")}
@@ -156,12 +158,18 @@ func provPredefBody(d *provDef, apiKey string) map[string]any {
 			key = "acp-provider"
 		case "ollama":
 			key = "ollama"
+		case "gemini-web":
+			key = "gemini-web"
 		}
 		if d.id == "magpie" {
 			key = magpieGatewayAPIKey
 		}
 	}
-	body := map[string]any{"id": d.id, "name": d.name, "type": d.typ, "apiKey": key, "models": []string{}, "enabled": true}
+	models := []string{}
+	if d.typ == "gemini-web" {
+		models = append(models, d.models...)
+	}
+	body := map[string]any{"id": d.id, "name": d.name, "type": d.typ, "apiKey": key, "models": models, "enabled": true}
 	if d.id == "magpie" {
 		body["apiFormat"] = "openai-chat"
 		body["icon"] = provMagpieIconID

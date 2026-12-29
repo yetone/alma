@@ -41,6 +41,7 @@ struct ProviderConfig: Identifiable, Sendable, Equatable {
 
     var isPlugin: Bool { type == "plugin" }
     var isACP: Bool { type == "acp" }
+    var isGeminiWeb: Bool { type == "gemini-web" }
     /// An OpenAI-compatible endpoint of the user's own: its API format is theirs to pick.
     var isCustom: Bool { type == "custom" }
 
@@ -82,6 +83,8 @@ struct ProviderKind: Identifiable, Hashable, Sendable {
     var needsBaseURL = false
     var noKey = false
 
+    static let geminiWebModels = ["gemini-web-carbon", "gemini-web-neon", "gemini-web-helium", "gemini-web-task-carbon", "gemini-web-task-neon"]
+
     static let custom = ProviderKind(id: "", name: "Custom (OpenAI-compatible)", type: "custom", baseURL: "", needsBaseURL: true)
 
     static let predefined: [ProviderKind] = [
@@ -98,6 +101,7 @@ struct ProviderKind: Identifiable, Hashable, Sendable {
         ProviderKind(id: "opencode-go", name: "OpenCode Go", type: "opencode-go", baseURL: "https://opencode.ai/inference/go/v1"),
         ProviderKind(id: "volcengine", name: "Volcengine", type: "volcengine", baseURL: "https://ark.cn-beijing.volces.com/api/v3"),
         ProviderKind(id: "azure", name: "Azure OpenAI", type: "azure", baseURL: "", needsBaseURL: true),
+        ProviderKind(id: "gemini-web", name: "Gemini Web (Browser)", type: "gemini-web", baseURL: "", noKey: true),
         ProviderKind(id: "ollama", name: "Ollama", type: "ollama", baseURL: "http://localhost:11434/v1", noKey: true),
         ProviderKind(id: "cloudflare-ai-gateway", name: "Cloudflare AI Gateway", type: "cloudflare-ai-gateway", baseURL: "", needsBaseURL: true),
     ]
@@ -112,7 +116,7 @@ struct ProviderKind: Identifiable, Hashable, Sendable {
     func createBody(name: String, apiKey: String, baseURL: String, apiFormat: String) -> JSONValue {
         var key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if key.isEmpty {
-            if id == "magpie" { key = "magpie-alma" } else if type == "ollama" { key = "ollama" }
+            if id == "magpie" { key = "magpie-alma" } else if type == "ollama" { key = "ollama" } else if type == "gemini-web" { key = "gemini-web" }
         }
         var body: [String: JSONValue] = [
             "name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -125,6 +129,7 @@ struct ProviderKind: Identifiable, Hashable, Sendable {
         let url = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !url.isEmpty { body["baseURL"] = .string(url) }
         if type == "custom" { body["apiFormat"] = .string(apiFormat.isEmpty ? "openai-chat" : apiFormat) }
+        if type == "gemini-web" { body["models"] = .array(Self.geminiWebModels.map(JSONValue.string)) }
         return .object(body)
     }
 }
@@ -303,7 +308,7 @@ private struct ProviderDetail: View {
                             .toggleStyle(.almaSwitch)
                     }
                 }
-                if !p.isPlugin && !p.isACP {
+                if !p.isPlugin && !p.isACP && !p.isGeminiWeb {
                     Section {
                         SecureField(p.hasKey ? (p.keyHint.isEmpty ? "••••••••" : "••••" + p.keyHint) : String(localized: "API key"), text: $key)
                             .textContentType(.password)
@@ -326,6 +331,7 @@ private struct ProviderDetail: View {
                         }
                     }
                 }
+                if p.isGeminiWeb { GeminiWebProviderSection() }
                 modelsSection(p)
                 Section {
                     FoldRow("Advanced", isExpanded: $advanced) {
@@ -395,7 +401,7 @@ private struct ProviderDetail: View {
                 }
             }
             if q.isEmpty {
-                if !p.isACP {
+                if !p.isACP && !p.isGeminiWeb {
                     Button {
                         Task { await fetchModels() }
                     } label: {
@@ -637,7 +643,7 @@ private struct AddProviderSheet: View {
             dismiss()
             // Its models, asked for once it is there (the desktop lists them
             // as the provider opens); one it can't reach is fetched by hand.
-            if let id = made?.id {
+            if let id = made?.id, k.type != "gemini-web" {
                 _ = try? await api.fetchProviderModels(id)
                 await added()
             }

@@ -32,12 +32,14 @@ var testModelTypes = map[string]bool{
 	"custom": true, "openai": true, "anthropic": true,
 	"google": true, "deepseek": true, "azure": true, "openrouter": true, "moonshot": true, "volcengine": true,
 	"zai-coding-plan": true, "kimi-coding-plan": true, "ollama": true, "cloudflare-ai-gateway": true,
-	"opencode-go": true, "aihubmix": true,
+	"opencode-go": true, "aihubmix": true, "gemini-web": true,
 }
 
 // defaultTestModel is testProvider's getDefaultTestModel.
 func defaultTestModel(typ string) string {
 	switch typ {
+	case "gemini-web":
+		return "gemini-web-helium"
 	case "anthropic":
 		return "claude-3-5-haiku-latest"
 	case "google":
@@ -134,7 +136,7 @@ func (s *Service) Test(w http.ResponseWriter, r *http.Request, body []byte, over
 	// G399: key routes are opened by CompletionModelWith (ModelAPIKey; a
 	// route sealed by Electron fails the build, which defers), and several
 	// keys are tried in turn by the fetch (WithMultiKeyRotation).
-	if !jsonx.Truthy(row.Val("apiKey")) {
+	if typ != "gemini-web" && !jsonx.Truthy(row.Val("apiKey")) {
 		httpx.Error(w, r, 400, "API key is required")
 		return nil
 	}

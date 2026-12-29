@@ -659,7 +659,7 @@ var summaryModelTypes = map[string]bool{
 	"openai": true, "anthropic": true, "google": true, "aihubmix": true, "openrouter": true,
 	"deepseek": true, "moonshot": true, "volcengine": true, "copilot": true,
 	"claude-subscription": true, "azure": true, "zai-coding-plan": true, "kimi-coding-plan": true,
-	"opencode-go": true, "cloudflare-ai-gateway": true, "ollama": true, "custom": true,
+	"opencode-go": true, "cloudflare-ai-gateway": true, "ollama": true, "custom": true, "gemini-web": true,
 }
 
 // turnSummaryInputs (G7 (d) step 1) is prepare's summary model

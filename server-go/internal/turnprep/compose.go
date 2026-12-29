@@ -686,7 +686,7 @@ func composeFlags(q *Request, c *Composed) {
 func GoTurnProviderType(typ string, env func(string) string) bool {
 	switch typ {
 	case "custom", "openai", "anthropic", "google", "deepseek", "azure", "openrouter", "moonshot", "volcengine",
-		"zai-coding-plan", "kimi-coding-plan", "ollama", "cloudflare-ai-gateway", "opencode-go", "aihubmix":
+		"zai-coding-plan", "kimi-coding-plan", "ollama", "cloudflare-ai-gateway", "opencode-go", "aihubmix", "gemini-web":
 		return true
 	case "claude-subscription":
 		return env("ALMA_GO_CLAUDE_SUB_URL") != ""

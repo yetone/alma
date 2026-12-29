@@ -61,3 +61,31 @@ final class ProvidersSettingsTests: XCTestCase {
         XCTAssertEqual(offered.last, .custom)
     }
 }
+
+extension ProvidersSettingsTests {
+    func testGeminiWebProviderKindAndStatus() throws {
+        let kind = try XCTUnwrap(ProviderKind.predefined.first { $0.id == "gemini-web" })
+        XCTAssertEqual(kind.type, "gemini-web")
+        XCTAssertTrue(kind.noKey)
+        let body = kind.createBody(name: "Gemini Web", apiKey: "", baseURL: "", apiFormat: "")
+        XCTAssertEqual(body["apiKey"]?.string, "gemini-web")
+        XCTAssertEqual(body["models"]?.array?.compactMap { $0.string }, ProviderKind.geminiWebModels)
+        XCTAssertEqual(ProviderKind.geminiWebModels.count, 5)
+        let p = try provider(#"{"id":"gemini-web","type":"gemini-web","enabled":true}"#)
+        XCTAssertTrue(p.isGeminiWeb)
+
+        let st = GeminiWebStatus(JSONValue.parse(#"""
+        {"transport":"magpie-browser","autoMention":"Alma","autoApproveMcp":true,"magpieBrowserId":"b1","accountIndex":"1",
+         "chromeRelay":{"connected":true,"browser":"Chrome"},"magpieBrowser":{"connected":true,"browsers":[{"id":"b1","label":"Chrome"}]},
+         "connected":true,"sessionCount":3}
+        """#))
+        XCTAssertNotNil(st)
+        XCTAssertEqual(st?.transport, "magpie-browser")
+        XCTAssertEqual(st?.autoMention, "Alma")
+        XCTAssertEqual(st?.autoApproveMcp, true)
+        XCTAssertEqual(st?.chromeBrowser, "Chrome")
+        XCTAssertEqual(st?.magpieBrowsers.map(\.id), ["b1"])
+        XCTAssertEqual(st?.sessionCount, 3)
+        XCTAssertNil(GeminiWebStatus(JSONValue.parse(#"{"foo":1}"#)))
+    }
+}

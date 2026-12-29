@@ -3565,7 +3565,8 @@
                 "codexAcp": "Chạy Codex CLI trên máy tính này",
                 "piAcp": "Chạy pi trên máy tính này qua pi-acp (`npm i -g pi-acp`)",
                 "ollama": "Các mô hình mở chạy trên máy tính này",
-                "cloudflareAiGateway": "Các nhà cung cấp khác qua Cloudflare, có bộ nhớ đệm và giới hạn tốc độ"
+                "cloudflareAiGateway": "Các nhà cung cấp khác qua Cloudflare, có bộ nhớ đệm và giới hạn tốc độ",
+                "geminiWeb": "Trò chuyện trực tiếp với phiên gemini.google.com đã đăng nhập trong tab nền của trình duyệt (không cần API key)"
             },
             "groupEnabled": "Đang bật",
             "groupHere": "Trên máy này",
@@ -3580,7 +3581,29 @@
             "versionHint": "Nếu yêu cầu lỗi, thử thêm đường dẫn phiên bản như /v1",
             "modelsOn": "Bật {{on}} / {{total}}",
             "accounts": "Tài khoản",
-            "noAccounts": "Chưa có tài khoản"
+            "noAccounts": "Chưa có tài khoản",
+            "geminiWeb": {
+                "bridgeStatus": "Browser bridge connection",
+                "chromeRelay": "Alma Browser Extension",
+                "magpieBrowser": "Magpie Browser",
+                "transport": "Browser transport",
+                "transportAuto": "Auto",
+                "transportChromeRelay": "Alma Browser Extension",
+                "transportMagpie": "Magpie Browser",
+                "transportHint": "Auto prefers the Alma Browser Extension and falls back to Magpie Browser. Tabs open in the background without stealing focus.",
+                "autoMention": "Auto-attach @Connector",
+                "autoMentionPh": "vd. Alma hoặc Alma MCP",
+                "autoMentionHint": "Automatically attaches this custom MCP connector capsule in Gemini Web before sending, so @Alma can call back your local Herdr CLI.",
+                "autoApproveMcp": "Auto-approve MCP tool calls",
+                "autoApproveMcpHint": "Automatically clicks Allow / Run on Gemini Web's MCP tool confirmation cards while streaming so @Alma -> Herdr runs end-to-end.",
+                "browserProfile": "Hồ sơ trình duyệt",
+                "browserProfileDefault": "Mặc định (*)",
+                "browserProfileHint": "Mỗi hồ sơ Comet / Chrome kết nối qua Magpie Browser đều hiện ở đây để bạn ghim Gemini Web vào một hồ sơ cụ thể.",
+                "accountIndex": "Tài khoản Google (/u/)",
+                "accountIndexDefault": "Mặc định",
+                "accountIndexHint": "Chọn tài khoản Google đã đăng nhập nào (/u/0, /u/1, /u/2) trong hồ sơ trình duyệt được chọn sẽ chạy Gemini Web.",
+                "refreshProfiles": "Làm mới"
+            }
         },
         "git": {
             "title": "Git",

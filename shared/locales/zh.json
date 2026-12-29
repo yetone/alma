@@ -3567,7 +3567,8 @@
                 "codexAcp": "在这台电脑上运行 Codex CLI",
                 "piAcp": "通过 pi-acp 在这台电脑上运行 pi（`npm i -g pi-acp`）",
                 "ollama": "在这台电脑上运行开源模型",
-                "cloudflareAiGateway": "经 Cloudflare 使用其他提供商，带缓存和限流"
+                "cloudflareAiGateway": "经 Cloudflare 使用其他提供商，带缓存和限流",
+                "geminiWeb": "直接在你的浏览器后台调用已登录的 gemini.google.com 会话对话（无需 API Key）"
             },
             "groupEnabled": "已启用",
             "groupHere": "这台电脑上",
@@ -3582,7 +3583,29 @@
             "versionHint": "请求失败时，试试在末尾加上版本路径，例如 /v1",
             "modelsOn": "已开 {{on}} / {{total}}",
             "accounts": "账号",
-            "noAccounts": "还没有账号"
+            "noAccounts": "还没有账号",
+            "geminiWeb": {
+                "bridgeStatus": "浏览器桥连接状态",
+                "chromeRelay": "Alma 浏览器扩展",
+                "magpieBrowser": "Magpie 浏览器",
+                "transport": "浏览器通道",
+                "transportAuto": "自动（优先 Alma 扩展）",
+                "transportChromeRelay": "Alma 浏览器扩展",
+                "transportMagpie": "Magpie 浏览器",
+                "transportHint": "自动模式优先使用 Alma 浏览器扩展，未连接时回退到 Magpie 浏览器。页签始终在后台打开与复用，绝不抢占前台焦点。",
+                "autoMention": "自动挂载 @连接器 胶囊",
+                "autoMentionPh": "例如 Alma 或 Alma MCP",
+                "autoMentionHint": "发送消息前自动在 Gemini Web 输入框触发 @ 弹窗并确认挂载该自定义 MCP 连接器胶囊，使 @Alma 可以回调本机 Herdr CLI 执行命令。",
+                "autoApproveMcp": "自动放行 MCP 工具调用",
+                "autoApproveMcpHint": "流式生成期间自动点击 Gemini Web 的 Allow / Run 确认按钮，让 @Alma -> Herdr 端到端自动执行不中断。",
+                "browserProfile": "浏览器 Profile",
+                "browserProfileDefault": "默认 (*)",
+                "browserProfileHint": "接入 Magpie Browser 的每个 Comet / Chrome 浏览器 Profile 都会显示在这里，可将 Gemini Web 固定到指定 Profile。",
+                "accountIndex": "Google 账号 (/u/)",
+                "accountIndexDefault": "默认",
+                "accountIndexHint": "指定所选浏览器 Profile 内哪个已登录的 Google 账号处理 Gemini Web（/u/0、/u/1、/u/2）。",
+                "refreshProfiles": "刷新"
+            }
         },
         "git": {
             "title": "Git",

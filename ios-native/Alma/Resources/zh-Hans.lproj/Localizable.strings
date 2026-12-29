@@ -2394,6 +2394,19 @@
 "Add model…" = "添加模型…";
 "Connected · %lld ms" = "已连接 · %lld 毫秒";
 "Sign-in and command-line providers are set up on your computer." = "需要登录或命令行的提供商请在电脑上设置。";
+"Gemini Web bridge" = "Gemini Web 桥接";
+"Browser Extension" = "浏览器扩展";
+"Magpie Browser" = "Magpie 浏览器";
+"Browser transport" = "浏览器通道";
+"Browser Profile" = "浏览器配置文件";
+"Default (*)" = "默认 (*)";
+"Refresh profiles" = "刷新配置文件";
+"Google Account (/u/)" = "Google 账号 (/u/)";
+"Connector & MCP" = "连接器与 MCP";
+"Auto-attach @Connector" = "自动附加 @Connector";
+"Auto-approve MCP tool calls" = "自动批准 MCP 工具调用";
+"Reset browser sessions" = "重置浏览器会话";
+"Browser sessions reset" = "浏览器会话已重置";
 
 /* Bot channel bindings */
 "Channels" = "渠道";

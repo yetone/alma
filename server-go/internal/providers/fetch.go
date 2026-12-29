@@ -282,6 +282,32 @@ func (s *Service) FetchModels(w http.ResponseWriter, r *http.Request, _ []byte, 
 		return nil
 	}
 	typ, _ := row.Val("type").(string)
+	if typ == "gemini-web" {
+		specs := [][2]string{
+			{"gemini-web-carbon", "Gemini Carbon (Web)"},
+			{"gemini-web-neon", "Gemini Neon (Web)"},
+			{"gemini-web-helium", "Gemini Helium (Web)"},
+			{"gemini-web-task-carbon", "Gemini Carbon · Task (Web)"},
+			{"gemini-web-task-neon", "Gemini Neon · Task (Web)"},
+		}
+		ids := make([]any, len(specs))
+		models := make([]any, len(specs))
+		for i, sp := range specs {
+			ids[i] = sp[0]
+			m := jsonx.NewObject()
+			m.Set("id", sp[0])
+			m.Set("name", sp[1])
+			caps := jsonx.NewObject()
+			caps.Set("reasoning", true)
+			m.Set("capabilities", caps)
+			models[i] = m
+		}
+		out := jsonx.NewObject()
+		out.Set("data", ids)
+		out.Set("models", models)
+		httpx.JSON(w, r, 200, out)
+		return nil
+	}
 	if deferredFetchTypes[typ] && !(typ == "acp" && s.acpFetchInGo()) {
 		return httpx.DeferBecause("provider type " + typ)
 	}

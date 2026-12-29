@@ -42,6 +42,7 @@ export const DATABASE_PROVIDER_TYPES = [
     'cloudflare-ai-gateway',
     'ollama',
     'volcengine',
+    'gemini-web',
 ] as const;
 
 export type DatabaseProviderType = (typeof DATABASE_PROVIDER_TYPES)[number];
@@ -777,6 +778,7 @@ export const providers = sqliteTable('providers', {
             'cloudflare-ai-gateway',
             'ollama',
             'volcengine',
+            'gemini-web',
         ],
     }).notNull(),
     models: text('models', { mode: 'json' }).$type<string[]>().notNull(), // Enabled model IDs (references availableModels)

@@ -110,3 +110,16 @@ func TestAttemptCompletionInRunnerChildEnv(t *testing.T) {
 		t.Setenv(k, "")
 	}
 }
+
+func TestUsesAttemptCompletionExcludesGeminiWeb(t *testing.T) {
+	pt := "gemini-web"
+	uses, ok := UsesAttemptCompletion(&TurnAttemptCompletionRequest{ModelID: "gemini-web-carbon", ProviderType: &pt})
+	if !ok || uses {
+		t.Fatalf("gemini-web provider type must not use AttemptCompletion: uses=%v ok=%v", uses, ok)
+	}
+	gt := "google"
+	uses, ok = UsesAttemptCompletion(&TurnAttemptCompletionRequest{ModelID: "gemini-web-carbon", ProviderType: &gt})
+	if !ok || !uses {
+		t.Fatalf("control: google provider with gemini model id still uses AttemptCompletion: %v %v", uses, ok)
+	}
+}

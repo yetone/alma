@@ -228,6 +228,7 @@ var provPredefined = []provDef{
 	{id: "cursor-acp", name: "Cursor CLI (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.cursorAcp", acpCommand: "cursor-agent", acpArgs: []string{"acp"}, isACP: true},                              // the Cursor CLI serves ACP itself, `agent acp` (Discord: AAA)
 	{id: "deepseek-harness-acp", name: "DeepSeek Harness (ACP)", typ: "acp", descKey: "settings.providersUi.providerDescriptions.deepseekHarnessAcp", acpCommand: "dsh", acpArgs: []string{"--profile", "acp"}, isACP: true}, // `dsh --profile acp` is its own ACP server (Discord: ivan_lu)
 	{id: "volcengine", name: "Volcengine", typ: "volcengine", descKey: "providers.volcengine.description", baseURL: "https://ark.cn-beijing.volces.com/api/v3"},
+	{id: "gemini-web", name: "Gemini Web (Browser)", typ: "gemini-web", descKey: "settings.providersUi.providerDescriptions.geminiWeb", models: []string{"gemini-web-carbon", "gemini-web-neon", "gemini-web-helium", "gemini-web-task-carbon", "gemini-web-task-neon"}, noAPIKey: true},
 	{id: "ollama", name: "Ollama", typ: "ollama", descKey: "settings.providersUi.providerDescriptions.ollama", baseURL: "http://localhost:11434/v1", noAPIKey: true},
 	{id: "cloudflare-ai-gateway", name: "Cloudflare AI Gateway", typ: "cloudflare-ai-gateway", descKey: "settings.providersUi.providerDescriptions.cloudflareAiGateway", requiresBaseURL: true},
 }

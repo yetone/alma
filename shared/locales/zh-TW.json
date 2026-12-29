@@ -3560,7 +3560,8 @@
                 "codexAcp": "在這台電腦上執行 Codex CLI",
                 "piAcp": "透過 pi-acp 在這台電腦上執行 pi（`npm i -g pi-acp`）",
                 "ollama": "在這台電腦上執行開源模型",
-                "cloudflareAiGateway": "經 Cloudflare 使用其他提供商，附快取與限流"
+                "cloudflareAiGateway": "經 Cloudflare 使用其他提供商，附快取與限流",
+                "geminiWeb": "直接在瀏覽器背景呼叫已登入的 gemini.google.com 工作階段對話（無需 API Key）"
             },
             "groupEnabled": "已啟用",
             "groupHere": "這台電腦上",
@@ -3575,7 +3576,29 @@
             "versionHint": "請求失敗時，試試在結尾加上版本路徑，例如 /v1",
             "modelsOn": "已開 {{on}} / {{total}}",
             "accounts": "帳號",
-            "noAccounts": "還沒有帳號"
+            "noAccounts": "還沒有帳號",
+            "geminiWeb": {
+                "bridgeStatus": "Browser bridge connection",
+                "chromeRelay": "Alma Browser Extension",
+                "magpieBrowser": "Magpie Browser",
+                "transport": "Browser transport",
+                "transportAuto": "Auto",
+                "transportChromeRelay": "Alma Browser Extension",
+                "transportMagpie": "Magpie Browser",
+                "transportHint": "Auto prefers the Alma Browser Extension and falls back to Magpie Browser. Tabs open in the background without stealing focus.",
+                "autoMention": "Auto-attach @Connector",
+                "autoMentionPh": "例如 Alma 或 Alma MCP",
+                "autoMentionHint": "Automatically attaches this custom MCP connector capsule in Gemini Web before sending, so @Alma can call back your local Herdr CLI.",
+                "autoApproveMcp": "Auto-approve MCP tool calls",
+                "autoApproveMcpHint": "Automatically clicks Allow / Run on Gemini Web's MCP tool confirmation cards while streaming so @Alma -> Herdr runs end-to-end.",
+                "browserProfile": "瀏覽器 Profile",
+                "browserProfileDefault": "預設 (*)",
+                "browserProfileHint": "接入 Magpie Browser 的每個 Comet / Chrome 瀏覽器 Profile 都會顯示在這裡，可將 Gemini Web 固定到指定 Profile。",
+                "accountIndex": "Google 帳號 (/u/)",
+                "accountIndexDefault": "預設",
+                "accountIndexHint": "指定所選瀏覽器 Profile 內哪個已登入的 Google 帳號處理 Gemini Web（/u/0、/u/1、/u/2）。",
+                "refreshProfiles": "重新整理"
+            }
         },
         "git": {
             "title": "Git",
