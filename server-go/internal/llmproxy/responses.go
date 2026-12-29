@@ -17,6 +17,43 @@ type responsesRun struct {
 	ro   *jsonx.Object
 	seq  int
 	emit func(ev *jsonx.Object)
+	// customArgs buffers a freeform ("custom") tool call's chat arguments by
+	// item id: they arrive as JSON {"input": "..."} while the client expects
+	// the raw string (customToolInput at closeLast).
+	customArgs map[string]string
+}
+
+// isCustomTool reports whether the request declared a freeform ("custom")
+// tool by this name — sent to the chat model as a function with one `input`
+// string argument (respChatPayload), its call coming back as custom_tool_call.
+func (r *responsesRun) isCustomTool(name any) bool {
+	s, ok := name.(string)
+	if !ok || s == "" {
+		return false
+	}
+	list, _ := r.ro.Val("tools").([]any)
+	for _, x := range list {
+		if t, ok := x.(*jsonx.Object); ok && t.Val("type") == "custom" && t.Val("name") == s {
+			return true
+		}
+	}
+	return false
+}
+
+// customToolInput turns a chat function call's arguments into a freeform
+// tool's input: {"input": "..."} → the string; anything else is used as-is.
+func customToolInput(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if v, err := jsonx.Parse([]byte(raw)); err == nil {
+		if o, ok := jsonx.AsObject(v); ok {
+			if s, ok := o.Val("input").(string); ok {
+				return s
+			}
+		}
+	}
+	return raw
 }
 
 func (r *responsesRun) send(ev *jsonx.Object) {
@@ -174,14 +211,30 @@ func (r *responsesRun) oneTurn(chat *upstream) (err error) {
 				} else {
 					callID = uniqueID("call")
 				}
-				item := obj("type", "function_call", "id", uniqueID("fc"), "call_id", callID, "name", get(get(tc, "function"), "name"), "arguments", "")
+				name := get(get(tc, "function"), "name")
+				var item *jsonx.Object
+				if r.isCustomTool(name) {
+					item = obj("type", "custom_tool_call", "id", uniqueID("ctc"), "call_id", callID, "name", name, "input", "")
+				} else {
+					item = obj("type", "function_call", "id", uniqueID("fc"), "call_id", callID, "name", name, "arguments", "")
+				}
 				r.push(item)
 				r.send(ev("type", "response.output_item.added", "output_index", r.lastIndex(), "item", item))
 			}
 			if args := opt(get(tc, "function"), "arguments"); truthy(args) {
 				cur := last(r.output())
-				setProp(cur, "arguments", jsAdd(get(cur, "arguments"), args))
-				r.send(ev("type", "response.function_call_arguments.delta", "item_id", get(cur, "id"), "output_index", r.lastIndex(), "delta", args))
+				if c, ok := cur.(*jsonx.Object); ok && strictEq(c.Val("type"), "custom_tool_call") {
+					// A freeform call's JSON arguments are buffered; its raw input
+					// is sent when the item closes.
+					if r.customArgs == nil {
+						r.customArgs = map[string]string{}
+					}
+					id := toStr(c.Val("id"))
+					r.customArgs[id] += toStr(args)
+				} else {
+					setProp(cur, "arguments", jsAdd(get(cur, "arguments"), args))
+					r.send(ev("type", "response.function_call_arguments.delta", "item_id", get(cur, "id"), "output_index", r.lastIndex(), "delta", args))
+				}
 			}
 		}
 	}
@@ -258,6 +311,17 @@ func (r *responsesRun) closeLast() {
 		r.send(ev("type", "response.output_item.done", "output_index", idx, "item", item))
 	case "function_call":
 		r.send(ev("type", "response.function_call_arguments.done", "item_id", item.Val("id"), "output_index", idx, "arguments", item.Val("arguments")))
+		setv(item, "status", "completed")
+		r.send(ev("type", "response.output_item.done", "output_index", idx, "item", item))
+	case "custom_tool_call":
+		id := toStr(item.Val("id"))
+		input := customToolInput(r.customArgs[id])
+		delete(r.customArgs, id)
+		item.Set("input", input)
+		if input != "" {
+			r.send(ev("type", "response.custom_tool_call_input.delta", "item_id", item.Val("id"), "output_index", idx, "delta", input))
+		}
+		r.send(ev("type", "response.custom_tool_call_input.done", "item_id", item.Val("id"), "output_index", idx, "input", input))
 		setv(item, "status", "completed")
 		r.send(ev("type", "response.output_item.done", "output_index", idx, "item", item))
 	}

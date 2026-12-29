@@ -379,6 +379,16 @@ func parseRespItem(v any) (*jsonx.Object, bool) {
 		if str("call_id") && str("output") && optKey("id", isStr) && optKey("status", status) {
 			return obj("type", "function_call_output", "call_id", o.Val("call_id"), "output", o.Val("output")), true
 		}
+	case "custom_tool_call":
+		// A freeform tool's call (Codex's code-mode `exec`): its input is raw
+		// text, sent back to a chat model as the {"input": ...} argument.
+		if optKey("id", isStr) && str("call_id") && str("name") && str("input") && optKey("status", status) {
+			return obj("type", "custom_tool_call", "call_id", o.Val("call_id"), "name", o.Val("name"), "input", o.Val("input")), true
+		}
+	case "custom_tool_call_output":
+		if str("call_id") && str("output") && optKey("id", isStr) && optKey("status", status) {
+			return obj("type", "custom_tool_call_output", "call_id", o.Val("call_id"), "output", o.Val("output")), true
+		}
 	}
 	switch t := o.Val("type").(type) {
 	case string:
@@ -604,25 +614,54 @@ func normalizeJSONSchema(v any) (any, bool) {
 	return v, true
 }
 
+// respCustomToolNote tells the chat model how a freeform (custom) tool's raw
+// input fits its single `input` string argument.
+const respCustomToolNote = "\n\nCall this tool with its input as the single string in the `input` field."
+
+// respCustomToolParameters is the chat function schema a Responses `custom`
+// (freeform) tool becomes: one string argument, `input`.
+func respCustomToolParameters() *jsonx.Object {
+	return obj("type", "object",
+		"properties", obj("input", obj("type", "string", "description", "The tool input, as one raw string.")),
+		"required", []any{"input"})
+}
+
 // respChatPayload is buildChatCompletionPayload.
 func respChatPayload(r *respReq) (*jsonx.Object, bool) {
 	var tools []any
 	if list, ok := r.tools.([]any); ok {
 		for _, x := range list {
 			t := x.(*jsonx.Object)
-			if t.Val("type") != "function" {
-				continue // web_search, code_interpreter, ...: not chat tools
+			switch t.Val("type") {
+			case "function":
+				params := get(t, "parameters")
+				if isUndef(params) {
+					params = jsonx.NewObject()
+				}
+				np, ok := normalizeJSONSchema(params)
+				if !ok {
+					return nil, false
+				}
+				tools = append(tools, obj("type", "function", "function",
+					obj("name", t.Val("name"), "parameters", np, "description", get(t, "description"), "strict", get(t, "strict"))))
+			case "custom":
+				// A freeform tool (Codex's code-mode `exec`, apply_patch) carries
+				// no JSON schema; a chat model can only take it as a function
+				// with one string argument (its call comes back as custom_tool_call,
+				// see responses.go).
+				name, ok := t.Val("name").(string)
+				if !ok || name == "" {
+					continue
+				}
+				desc := respCustomToolNote
+				if s, ok := get(t, "description").(string); ok {
+					desc = s + respCustomToolNote
+				}
+				tools = append(tools, obj("type", "function", "function",
+					obj("name", name, "parameters", respCustomToolParameters(), "description", desc)))
+			default:
+				continue // web_search, namespace, tool_search, ...: not chat tools
 			}
-			params := get(t, "parameters")
-			if isUndef(params) {
-				params = jsonx.NewObject()
-			}
-			np, ok := normalizeJSONSchema(params)
-			if !ok {
-				return nil, false
-			}
-			tools = append(tools, obj("type", "function", "function",
-				obj("name", t.Val("name"), "parameters", np, "description", get(t, "description"), "strict", get(t, "strict"))))
 		}
 	}
 
@@ -647,6 +686,24 @@ func respChatPayload(r *respReq) (*jsonx.Object, bool) {
 				obj("id", id, "type", "function", "function", obj("name", it.Val("name"), "arguments", it.Val("arguments"))),
 			}))
 		case "function_call_output":
+			out := it.Val("output").(string)
+			id, ok := jsSlice(it.Val("call_id").(string), 64)
+			if !ok || len(out) > respMaxOutput && utf16Len(out) > respMaxOutput {
+				return nil, false
+			}
+			msgs = append(msgs, obj("role", "tool", "content", out, "tool_call_id", id))
+		case "custom_tool_call":
+			// The freeform call in history: the chat model made it as a function
+			// call with {"input": ...}, which is how it is replayed here.
+			id, ok := jsSlice(it.Val("call_id").(string), 64)
+			if !ok {
+				return nil, false
+			}
+			args := jsonx.MarshalString(obj("input", it.Val("input")))
+			msgs = append(msgs, obj("role", "assistant", "content", nil, "tool_calls", []any{
+				obj("id", id, "type", "function", "function", obj("name", it.Val("name"), "arguments", args)),
+			}))
+		case "custom_tool_call_output":
 			out := it.Val("output").(string)
 			id, ok := jsSlice(it.Val("call_id").(string), 64)
 			if !ok || len(out) > respMaxOutput && utf16Len(out) > respMaxOutput {
