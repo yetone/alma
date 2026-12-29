@@ -1101,15 +1101,22 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 			// Node's watcher keeps the agent's exit for the restart, not
 			// for noteAgentExits (svc.restarting).
 			h.markRestarting(pane, true)
-			if s.Runtime != nil {
-				if s.Runtime.Sources != nil {
-					s.Runtime.Sources.Readers.ClearPaneHealth(pane)
+			if rt := s.Runtime; rt != nil {
+				if rt.Sources != nil {
+					rt.Sources.Readers.ClearPaneHealth(pane)
 				}
-				if s.Runtime.Sleep != nil {
-					s.Runtime.Sleep.Wake(pane, -1)
+				// A plain Restart of a sleeping pane only needs to reopen its
+				// session. The shell alone can't tell us which one to resume.
+				plain := then == "" && permMode == "" && fallbackAgent == "" && fallbackSession == ""
+				if plain && rt.Calls != nil && rt.Sleep != nil && rt.Sleep.Has(pane) {
+					run.session, run.err = rt.Calls.wakePane(pane)
+				} else if rt.Sleep != nil {
+					rt.Sleep.Wake(pane, -1)
 				}
 			}
-			run.session, run.err = h.restartAgentWithOptions(pane, then, fallbackAgent, fallbackSession, permMode)
+			if run.session == "" && run.err == nil {
+				run.session, run.err = h.restartAgentWithOptions(pane, then, fallbackAgent, fallbackSession, permMode)
+			}
 			if run.err == nil && permMode != "" && s.Runtime != nil {
 				s.Runtime.SetPanePermHint(pane, permMode)
 			}
@@ -1129,7 +1136,7 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 		if !errors.Is(run.err, errHubDefer) {
 			log.Printf("[herdr] restart %s failed: %v", pane, run.err)
 		}
-		return hubFailed(w, r, run.err)
+		return runtimeFailed(w, r, run.err)
 	}
 	res := jsonx.NewObject()
 	res.Set("session_id", run.session)

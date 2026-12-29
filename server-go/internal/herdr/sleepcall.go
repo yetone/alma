@@ -77,8 +77,9 @@ type SleepCalls struct {
 
 // sleepRun is a wake (or a sleep) under way: done closes when it is over.
 type sleepRun struct {
-	done chan struct{}
-	err  error
+	done    chan struct{}
+	session string
+	err     error
 }
 
 func (c *SleepCalls) pause(ms int) {
@@ -169,11 +170,18 @@ func (c *SleepCalls) Call(method string, params any, timeout time.Duration) (any
 // until the agent takes input. One wake per pane at a time: a second
 // caller waits for the first one's.
 func (c *SleepCalls) WakePane(paneID string) error {
+	_, err := c.wakePane(paneID)
+	return err
+}
+
+// wakePane returns the session it actually started. A pane already running
+// an agent still needs a normal restart, even if its sleep entry lingered.
+func (c *SleepCalls) wakePane(paneID string) (string, error) {
 	c.mu.Lock()
 	if run := c.waking[paneID]; run != nil {
 		c.mu.Unlock()
 		<-run.done
-		return run.err
+		return run.session, run.err
 	}
 	run := &sleepRun{done: make(chan struct{})}
 	if c.waking == nil {
@@ -181,13 +189,13 @@ func (c *SleepCalls) WakePane(paneID string) error {
 	}
 	c.waking[paneID] = run
 	c.mu.Unlock()
-	run.err = c.wake(paneID)
+	run.session, run.err = c.wake(paneID)
 	c.mu.Lock()
 	delete(c.waking, paneID)
 	c.mu.Unlock()
 	c.kick()
 	close(run.done)
-	return run.err
+	return run.session, run.err
 }
 
 // Waking is whether a wake of the pane is under way (this.waking.has).
@@ -225,7 +233,7 @@ func (c *SleepCalls) SleepOp(paneID string) bool {
 	return c.sleepOps[paneID] != nil
 }
 
-func (c *SleepCalls) wake(paneID string) error {
+func (c *SleepCalls) wake(paneID string) (string, error) {
 	c.mu.Lock()
 	op := c.sleepOps[paneID]
 	c.mu.Unlock()
@@ -234,16 +242,17 @@ func (c *SleepCalls) wake(paneID string) error {
 	}
 	e := c.Asleep.Get(paneID)
 	if e == nil || !jsonx.Truthy(e.Val("asleep")) {
-		return nil
+		return "", nil
 	}
 	session, _ := routeField(e, "agent_session", "value").(string)
 	if session == "" {
-		return nil
+		return "", nil
 	}
 	got, err := c.Router.CallDirect("pane.get", obj("pane_id", paneID), 10*time.Second)
 	if err != nil {
-		return err
+		return "", err
 	}
+	var started string
 	if now := objOf(routeField(got, "pane")); now == nil || !jsonx.Truthy(now.Val("agent")) {
 		agent := jsonx.ToString(e.Val("agent"))
 		c.logf("[herdr] waking %s: %s %s", paneID, agent, session)
@@ -258,12 +267,13 @@ func (c *SleepCalls) wake(paneID string) error {
 		// Its shell first: the cd StartSession may type must reach a shell.
 		if c.WakeShell != nil {
 			if err := c.WakeShell(paneID); err != nil {
-				return err
+				return "", err
 			}
 		}
 		if _, err := StartSession(c.callDirect, c.pause, c.randHex, paneID, launch); err != nil {
-			return err
+			return "", err
 		}
+		started = session
 		// agent.start returns once the agent is up; wait, briefly, for the
 		// snapshot to say it is waiting for input.
 		for waited := 0; waited < 15_000; waited += 500 {
@@ -285,7 +295,7 @@ func (c *SleepCalls) wake(paneID string) error {
 	if c.LastUsed != nil {
 		c.LastUsed(paneID, c.now())
 	}
-	return nil
+	return started, nil
 }
 
 // readyIn is whether the snapshot shows the pane's agent awake and waiting.
