@@ -1500,6 +1500,16 @@ function cachedModelsForEffort(agent: string, roots: AgentConfigRoots): AgentMod
     }
 }
 
+function findAgentModel(list: AgentModel[], model: string): AgentModel | undefined {
+    const lower = model.toLowerCase();
+    return list.find(m => m.id === model) ?? list.find(m => m.id.toLowerCase() === lower);
+}
+
+/** A local model's advertised levels. An explicit empty list means no reasoning. */
+export function codexModelEfforts(cwd: string | undefined, model: string): string[] | undefined {
+    return findAgentModel(cachedModelsForEffort('codex', { cwd }), model)?.efforts;
+}
+
 /**
  * Resolves CLI flags for a task's optional `reasoningEffort` against the
  * resolved agent's launch template and known model capabilities, omitting the
@@ -1521,8 +1531,7 @@ export function effortLaunchArgs(
     if (!targetModel) targetModel = agentCurrent(resolvedAgent, roots, list).model;
     let allowed = spec.efforts;
     if (targetModel) {
-        const lower = targetModel.toLowerCase();
-        const hit = list.find(m => m.id === targetModel) ?? list.find(m => m.id.toLowerCase() === lower);
+        const hit = findAgentModel(list, targetModel);
         if (hit && hit.efforts !== undefined) {
             allowed = hit.efforts;
         } else if (resolvedAgent === 'pi') {

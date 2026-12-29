@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 )
@@ -85,7 +86,7 @@ var herdrAgentEfforts = map[string]herdrEffortSpec{
 
 const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok"
 
-func resolveLeadEffort(agent, effort string) ([]string, error) {
+func resolveLeadEffort(agent, effort, model, cwd string, computer *Computer) ([]string, error) {
 	if effort == "" {
 		return nil, nil
 	}
@@ -98,6 +99,14 @@ func resolveLeadEffort(agent, effort string) ([]string, error) {
 	spec, ok := herdrAgentEfforts[agent]
 	if !ok {
 		return nil, errf(400, "--effort is not supported for --agent %s (supported: %s)", agent, herdrEffortSupportedList)
+	}
+	if agent == "codex" && model != "" && computer == nil {
+		if levels := herdr.CodexModelEfforts(cwd, model); levels != nil {
+			if len(levels) == 0 {
+				return nil, errf(400, "--effort is not supported for codex model %s", model)
+			}
+			spec.efforts = levels
+		}
 	}
 	if !containsStr(spec.efforts, effort) {
 		return nil, errf(400, "effort for %s is %s", agent, strings.Join(spec.efforts, ", "))
@@ -1769,7 +1778,19 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	if effort == "" {
 		effort = trimmed(b.Val("reasoningEffort"))
 	}
-	herdrEffortArgs, err := resolveLeadEffort(agent, effort)
+	fromCompID, toCompID := "", ""
+	if leadP.Kind == "herdr" {
+		fromCompID = leadP.ComputerID
+	}
+	if computer != nil {
+		toCompID = computer.ID
+	}
+	sameComputer := fromCompID == toCompID
+	where := cwd
+	if where == "" && workspace == "" && (sameComputer || fromCompID == "") {
+		where = leadDesc.cwd
+	}
+	herdrEffortArgs, err := resolveLeadEffort(agent, effort, model, where, computer)
 	if err != nil {
 		return nil, err
 	}
@@ -1835,18 +1856,6 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 		s.live[ref] = &liveRec{State: "starting", Updated: s.now()}
 		s.changed(leadRef, ref)
 		return s.view(ctx, child), nil
-	}
-	fromCompID, toCompID := "", ""
-	if leadP.Kind == "herdr" {
-		fromCompID = leadP.ComputerID
-	}
-	if computer != nil {
-		toCompID = computer.ID
-	}
-	sameComputer := fromCompID == toCompID
-	where := cwd
-	if where == "" && workspace == "" && (sameComputer || fromCompID == "") {
-		where = leadDesc.cwd
 	}
 	newWorkspace := b.Val("newWorkspace") == true || b.Val("new_workspace") == true
 	body := jsonx.NewObject()

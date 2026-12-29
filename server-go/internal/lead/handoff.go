@@ -282,7 +282,21 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if effort == "" {
 		effort = trimmed(b.Val("reasoningEffort"))
 	}
-	herdrEffortArgs, err := resolveLeadEffort(agent, effort)
+	d := s.describeRef(ctx, fromP)
+	model := trimmed(to.Val("model"))
+	cwd := trimmed(to.Val("cwd"))
+	fromCompID, toCompID := "", ""
+	if fromP.Kind == "herdr" {
+		fromCompID = fromP.ComputerID
+	}
+	if computer != nil {
+		toCompID = computer.ID
+	}
+	sameComputer := fromCompID == toCompID
+	if cwd == "" && sameComputer {
+		cwd = d.cwd
+	}
+	herdrEffortArgs, err := resolveLeadEffort(agent, effort, model, cwd, computer)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +304,6 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	if n, ok := b.Val("note").(string); ok {
 		note = slice16(jsonx.TrimJS(n), 8000)
 	}
-	d := s.describeRef(ctx, fromP)
 	s.lock()
 	var fromComputer *Computer
 	if fromP.Kind == "herdr" && fromP.ComputerID != "" {
@@ -326,14 +339,6 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		summary = excerptSummary(messages, 6000)
 	}
 	// The session file is read where it lies: named with its computer when the next agent runs on another.
-	fromCompID, toCompID := "", ""
-	if fromP.Kind == "herdr" {
-		fromCompID = fromP.ComputerID
-	}
-	if computer != nil {
-		toCompID = computer.ID
-	}
-	sameComputer := fromCompID == toCompID
 	sessionFileOn := ""
 	if !sameComputer {
 		sessionFileOn = "the computer it was handed off from"
@@ -347,7 +352,6 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 	}
 	brief := handoffBrief(fromRef, fromTitle, fromAgent, summary, note, "alma lead read "+fromRef+" --limit 40", file, sessionFileOn)
 	title := clip(fromTitle, 120)
-	model := trimmed(to.Val("model"))
 	var toRef string
 	if agent == "alma" {
 		projectID := trimmed(to.Val("projectId"))
@@ -373,10 +377,6 @@ func (s *Service) Handoff(ctx context.Context, b *jsonx.Object) (*jsonx.Object, 
 		s.live[toRef] = &liveRec{State: "starting", Updated: s.now()}
 		s.mu.Unlock()
 	} else {
-		cwd := trimmed(to.Val("cwd"))
-		if cwd == "" && sameComputer {
-			cwd = d.cwd
-		}
 		workspace := trimmed(to.Val("workspace"))
 		newWorkspace := to.Val("newWorkspace") == true || to.Val("new_workspace") == true || b.Val("newWorkspace") == true || b.Val("new_workspace") == true
 		if computer != nil && cwd == "" && workspace == "" {

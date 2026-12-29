@@ -1,7 +1,8 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LegionService } from '../legion/legion';
 import { almaState, childBrief, clipEnds, herdrState, leadBashRefusal, leadContext, parseRef, remoteCwd, reportText } from './core';
 import { LeadError, LeadService, type LeadHost } from './lead';
 import { isLeadThread, leadBashGate, leadToolGate, setLeadThreadCheck } from './gate';
@@ -410,6 +411,63 @@ describe('LeadService', () => {
         await expect(svc.spawn({ lead: 'alma:lead1', agent: 'opencode', effort: 'high', title: 'Bad1', brief: 'b' })).rejects.toThrow(/--effort is not supported for --agent opencode/);
         // Unsupported effort level for an agent rejects explicitly.
         await expect(svc.spawn({ lead: 'alma:lead1', agent: 'codex', effort: 'max', title: 'Bad2', brief: 'b' })).rejects.toThrow(/effort for codex is/);
+    });
+
+    it('uses the selected Codex model’s effort levels for local spawn and handoff', async () => {
+        const { f, svc } = make();
+        f.threads.get('lead1')!.cwd = dir;
+        const legion = new LegionService({
+            file: path.join(dir, 'legion.json'),
+            host: {
+                computers: f.host.computers,
+                createThread: f.host.createThread,
+                project: () => null,
+                projectAt: () => null,
+                installedAgents: async () => ['claude', 'codex'],
+                sendAlma: (id, text, opts) => f.host.sendAlma(id, text, opts ?? {}),
+                startLead: b => svc.startLead(b),
+                leadSpawn: b => svc.spawn(b),
+            },
+        });
+        const project = path.join(dir, '.codex');
+        fs.mkdirSync(project);
+        fs.writeFileSync(path.join(dir, 'go.mod'), 'module example\n');
+        fs.writeFileSync(path.join(project, 'config.toml'), 'model_catalog_json = "custom.json"');
+        fs.writeFileSync(
+            path.join(project, 'custom.json'),
+            JSON.stringify({
+                models: [
+                    { slug: 'gateway/astra', supported_reasoning_levels: [{ effort: 'high' }, { effort: 'max' }] },
+                    { slug: 'older', supported_reasoning_levels: [{ effort: 'high' }] },
+                    { slug: 'plain', supported_reasoning_levels: [] },
+                ],
+            })
+        );
+        vi.stubEnv('CODEX_HOME', dir);
+        try {
+            const squad = await legion.scaffold({ cwd: dir, template: 'light' });
+            const { callsign } = squad.slots.find(s => s.unit?.role !== 'cmd')!.unit!;
+            const selected = { agent: 'codex', model: 'gateway/astra', effort: 'max' };
+            expect(legion.updateUnit({ unit: callsign, ...selected })).toMatchObject(selected);
+            legion.updateSquad({ squad: squad.id, orders: { confirmBrief: false } });
+            const { op } = await legion.deploy({ squad: squad.id, task: 'QA', lead: 'alma:lead1', self: true });
+            expect(op.members!.find(m => m.callsign === callsign)).toMatchObject(selected);
+            legion.plan({ op: op.id, plan: { rounds: [{ title: 'R1', tasks: [{ callsign, what: 'test' }] }] } });
+            await legion.spawn({ op: op.id, callsign, text: 'test' });
+            await svc.handoff({ from: 'alma:lead1', to: { agent: 'codex', model: 'gateway/astra', reasoningEffort: 'max' }, note: 'go' });
+            expect(f.herdrStarts).toHaveLength(2);
+            expect(f.herdrStarts[0]?.args).toEqual(['--model', 'gateway/astra', '-c', 'model_reasoning_effort=max']);
+            expect(f.herdrStarts.at(-1)?.args).toEqual(['--model', 'gateway/astra', '-c', 'model_reasoning_effort=max']);
+            const member = { lead: 'alma:lead1', agent: 'codex', effort: 'max', title: 'QA', brief: 'test' };
+            await expect(svc.spawn({ ...member, model: 'unlisted' })).rejects.toThrow(/low, medium, high, xhigh/);
+            await expect(svc.spawn({ ...member, model: 'older' })).rejects.toThrow(/effort for codex is high/);
+            await expect(svc.spawn({ ...member, model: 'plain', effort: 'high' })).rejects.toThrow(/--effort is not supported/);
+            await expect(svc.spawn({ ...member, model: 'gateway/astra', computer: 'mac1', cwd: dir })).rejects.toThrow(/effort for codex is/);
+        } finally {
+            legion.stop();
+            svc.stop();
+            vi.unstubAllEnvs();
+        }
     });
 
     it('supports --effort / reasoningEffort on lead send and lead handoff (Discord: youngw)', async () => {

@@ -9,6 +9,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { BoardHerdrHost } from '../herdr';
+import { codexModelEfforts } from '../herdr/agent-models';
 import {
     AGENT_LABELS,
     CODING_AGENTS,
@@ -61,7 +62,13 @@ const HERDR_AGENT_EFFORTS: Readonly<Record<string, { efforts: readonly string[];
     grok: { efforts: ['low', 'medium', 'high', 'xhigh'], args: e => ['--reasoning-effort', e] },
 };
 
-function resolveLeadEffort(agent: LeadAgent, effort: string | undefined): { effort?: string; herdrArgs: string[] } {
+function resolveLeadEffort(
+    agent: LeadAgent,
+    effort: string | undefined,
+    model: string | undefined,
+    cwd: string | undefined,
+    computer: LeadComputer | null
+): { effort?: string; herdrArgs: string[] } {
     if (!effort) return { herdrArgs: [] };
     if (agent === 'alma') {
         if (!LEAD_EFFORTS.includes(effort)) throw new LeadError(400, `effort is ${LEAD_EFFORTS.join(', ')}`);
@@ -71,8 +78,10 @@ function resolveLeadEffort(agent: LeadAgent, effort: string | undefined): { effo
     if (!spec) {
         throw new LeadError(400, `--effort is not supported for --agent ${agent} (supported: alma, ${Object.keys(HERDR_AGENT_EFFORTS).join(', ')})`);
     }
-    if (!spec.efforts.includes(effort)) {
-        throw new LeadError(400, `effort for ${agent} is ${spec.efforts.join(', ')}`);
+    const levels = agent === 'codex' && model && !computer ? (codexModelEfforts(cwd, model) ?? spec.efforts) : spec.efforts;
+    if (!levels.length) throw new LeadError(400, `--effort is not supported for codex model ${model}`);
+    if (!levels.includes(effort)) {
+        throw new LeadError(400, `effort for ${agent} is ${levels.join(', ')}`);
     }
     return { effort, herdrArgs: spec.args(effort) };
 }
@@ -853,7 +862,10 @@ export class LeadService {
         const n = l.children.reduce((m, x) => Math.max(m, x.n), 0) + 1;
         const text = childBrief({ leadTitle: this.info(l).title, leadRef, title, brief, n, isolated });
         const model = str(b.model);
-        const { effort, herdrArgs: herdrEffortArgs } = resolveLeadEffort(agent, str(b.effort) ?? str(b.reasoningEffort));
+        const fromCompId = leadP.kind === 'herdr' ? (leadP.computerId ?? null) : null;
+        const sameComputer = fromCompId === (computer?.id ?? null);
+        const where = cwd ?? (workspace ? undefined : sameComputer || !fromCompId ? (leadDesc.cwd ?? undefined) : undefined);
+        const { effort, herdrArgs: herdrEffortArgs } = resolveLeadEffort(agent, str(b.effort) ?? str(b.reasoningEffort), model, where, computer);
         let ref: string;
         if (agent === 'alma') {
             const explicitProject = str(b.projectId);
@@ -888,9 +900,6 @@ export class LeadService {
             this.changed(leadRef, ref);
             return this.view(child);
         }
-        const fromCompId = leadP.kind === 'herdr' ? (leadP.computerId ?? null) : null;
-        const sameComputer = fromCompId === (computer?.id ?? null);
-        const where = cwd ?? (workspace ? undefined : sameComputer || !fromCompId ? (leadDesc.cwd ?? undefined) : undefined);
         const newWorkspace = b.newWorkspace === true || b.new_workspace === true;
         const mergedArgs = [...(model ? ['--model', model] : []), ...herdrEffortArgs];
         const args = mergedArgs.length > 0 ? mergedArgs : undefined;
@@ -1671,12 +1680,18 @@ export class LeadService {
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const computer = await this.findComputer(to.computer);
         if (agent === 'alma' && computer) throw new LeadError(400, 'an Alma chat runs on this computer');
+        const d = await this.describeRef(fromP);
+        const sameComputer = (fromP.kind === 'herdr' ? (fromP.computerId ?? null) : null) === (computer?.id ?? null);
+        const cwd = str(to.cwd) ?? (sameComputer ? (d.cwd ?? undefined) : undefined);
+        const model = str(to.model);
         const { effort, herdrArgs: herdrEffortArgs } = resolveLeadEffort(
             agent,
-            str(to.effort) ?? str(to.reasoningEffort) ?? str(b.effort) ?? str(b.reasoningEffort)
+            str(to.effort) ?? str(to.reasoningEffort) ?? str(b.effort) ?? str(b.reasoningEffort),
+            model,
+            cwd,
+            computer
         );
         const note = typeof b.note === 'string' ? b.note.trim().slice(0, 8000) : '';
-        const d = await this.describeRef(fromP);
         const fromComputer = fromP.kind === 'herdr' && fromP.computerId ? this.computerLabel(fromP.computerId) : null;
         const fromAgent: LeadAgent = d.agent;
         const fromTitle = d.title;
@@ -1689,7 +1704,6 @@ export class LeadService {
             summary = await this.host.summarize(transcript).catch(() => null);
         }
         // The session file is read where it lies: named with its computer when the next agent runs on another.
-        const sameComputer = (fromP.kind === 'herdr' ? (fromP.computerId ?? null) : null) === (computer?.id ?? null);
         const brief = handoffBrief({
             fromRef,
             fromTitle,
@@ -1701,7 +1715,6 @@ export class LeadService {
             sessionFileOn: sameComputer ? null : (fromComputer?.label ?? 'the computer it was handed off from'),
         });
         const title = clip(fromTitle, 120);
-        const model = str(to.model);
         let toRef: string;
         if (agent === 'alma') {
             const projectId = str(to.projectId) ?? d.projectId;
@@ -1718,7 +1731,6 @@ export class LeadService {
             if (r.status >= 400) throw new LeadError(r.status, (r.body as { error?: string })?.error ?? `HTTP ${r.status}`);
             this.live.set(toRef, { state: 'starting', lastReply: null, updatedAt: this.now() });
         } else {
-            const cwd = str(to.cwd) ?? (sameComputer ? (d.cwd ?? undefined) : undefined);
             const workspace = str(to.workspace);
             const newWorkspace = to.newWorkspace === true || to.new_workspace === true || b.newWorkspace === true || b.new_workspace === true;
             if (computer && !cwd && !workspace) throw new LeadError(400, `a folder on ${computer.label} is needed (cwd)`);

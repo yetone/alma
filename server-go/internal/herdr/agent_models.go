@@ -1158,6 +1158,17 @@ func hasEffortArg(args []string) bool {
 	return false
 }
 
+// CodexModelEfforts returns a local model's advertised levels, or nil if
+// the catalog doesn't specify any. An explicit empty list means no reasoning.
+func CodexModelEfforts(cwd, model string) []string {
+	var s Service
+	m := findAgentModel(s.effortModels("codex", s.modelRoots(cwd)), model)
+	if m != nil && m.HasEfforts {
+		return m.Efforts
+	}
+	return nil
+}
+
 // effortLaunchArgs resolves CLI flags for reasoningEffort on agent (with
 // optional model from args and cwd), validating against the resolved agent's
 // and known model's supported effort levels so an unsupported level is omitted.

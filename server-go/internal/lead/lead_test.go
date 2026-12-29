@@ -1970,6 +1970,58 @@ func TestSpawnIsolatedBlindReview(t *testing.T) {
 	}
 }
 
+func TestLeadCodexModelEffort(t *testing.T) {
+	r := newRig(t)
+	t.Setenv("CODEX_HOME", r.dir)
+	r.f.threads["lead1"].cwd = r.dir
+	project := filepath.Join(r.dir, ".codex")
+	if err := os.Mkdir(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "config.toml"), []byte(`model_catalog_json = "custom.json"`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	catalog := `{"models":[
+		{"slug":"gateway/astra","supported_reasoning_levels":[{"effort":"high"},{"effort":"max"}]},
+		{"slug":"older","supported_reasoning_levels":[{"effort":"high"}]},
+		{"slug":"plain","supported_reasoning_levels":[]}
+	]}`
+	if err := os.WriteFile(filepath.Join(project, "custom.json"), []byte(catalog), 0600); err != nil {
+		t.Fatal(err)
+	}
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	member := obj(t, `{"lead":"alma:lead1","agent":"codex","model":"gateway/astra","effort":"max","title":"QA","brief":"test"}`)
+	must(r.svc.Spawn(r.ctx, member))
+	must(r.svc.Handoff(r.ctx, obj(t, `{"from":"alma:lead1","to":{"agent":"codex","model":"gateway/astra","reasoningEffort":"max"},"note":"go"}`)))
+	if len(r.f.herdrStarts) != 2 {
+		t.Fatalf("got %d launches, want spawn and handoff", len(r.f.herdrStarts))
+	}
+	for _, start := range r.f.herdrStarts {
+		if got := jsonx.MarshalString(start.Val("args")); got != `["--model","gateway/astra","-c","model_reasoning_effort=max"]` {
+			t.Fatalf("codex args = %s", got)
+		}
+	}
+	member.Set("computer", "mac1")
+	member.Set("cwd", r.dir)
+	if _, err := r.svc.Spawn(r.ctx, member); err == nil || !strings.Contains(err.Error(), "effort for codex is") {
+		t.Fatalf("remote spawn used local catalog: %v", err)
+	}
+	member.Set("computer", "")
+	member.Set("model", "unlisted")
+	if _, err := r.svc.Spawn(r.ctx, member); err == nil || !strings.Contains(err.Error(), "low, medium, high, xhigh") {
+		t.Fatalf("expected default levels for an unlisted model, got %v", err)
+	}
+	member.Set("model", "older")
+	if _, err := r.svc.Spawn(r.ctx, member); err == nil || !strings.Contains(err.Error(), "effort for codex is high") {
+		t.Fatalf("expected older model's own levels, got %v", err)
+	}
+	member.Set("model", "plain")
+	member.Set("effort", "high")
+	if _, err := r.svc.Spawn(r.ctx, member); err == nil || !strings.Contains(err.Error(), "--effort is not supported") {
+		t.Fatalf("expected no effort support, got %v", err)
+	}
+}
+
 func TestSpawnCodingAgentEffortForwardingAndValidation(t *testing.T) {
 	dir := t.TempDir()
 	f := newFake()
