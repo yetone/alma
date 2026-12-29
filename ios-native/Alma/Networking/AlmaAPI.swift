@@ -127,6 +127,10 @@ final class AlmaAPI: Sendable {
     /// one's files apart. Nil (tests, dev surfaces): nothing is kept on disk.
     let scope: String?
     let disk: DiskCache?
+    /// Set once this computer answers a video's `?preview=` with raw non-preview
+    /// bytes (an older Alma predating video cover frames), so other video cards
+    /// on the same session don't poke it again.
+    private let videoPreviewUnsupported = OSAllocatedUnfairLock(initialState: false)
 
     init(backend: any Backend, scope: String? = nil, disk: DiskCache? = nil) {
         self.backend = backend
@@ -747,6 +751,13 @@ final class AlmaAPI: Sendable {
         disk.remove(DiskCache.key(scope, path, Self.smallCopy))
     }
 
+    /// Drops only the cached small preview copy, leaving the original file
+    /// (for a video, the full clip bytes) intact.
+    func forgetPreview(url: String) {
+        guard let disk, let scope, let path = Self.backendImagePath(for: url), Self.isImmutable(path) else { return }
+        disk.remove(DiskCache.key(scope, path, Self.smallCopy))
+    }
+
     /// The disk cache's version of a picture's small copy, beside "" for the
     /// picture itself.
     static let smallCopy = "small"
@@ -757,6 +768,15 @@ final class AlmaAPI: Sendable {
             || path.hasPrefix("/api/herdr/image/") || path.hasPrefix("/api/herdr/sent?") || path.hasPrefix("/api/herdr/file?")
     }
 
+    /// The backend preview path for a media `url` drawn `tall` pixels high,
+    /// or nil when the route doesn't serve previews (open web, `data:`, etc.).
+    static func previewPath(for url: String, tall: Int) -> String? {
+        guard tall > 0, !url.hasPrefix("data:"), let path = backendImagePath(for: url), hasSmallCopy(path) else {
+            return nil
+        }
+        return path + (path.contains("?") ? "&" : "?") + "preview=\(tall)"
+    }
+
     /// The picture as a chat needs it to draw it `tall` pixels high. A
     /// computer's screenshot is a megabyte and more, of which a phone shows
     /// a third, and over the relay all of it was waited for (#707). Opening,
@@ -764,10 +784,9 @@ final class AlmaAPI: Sendable {
     /// is here the chat uses it too. An older computer sends the picture
     /// whichever is asked for, and it is kept as what it is.
     func chatImageData(url: String, tall: Int) async throws -> Data {
-        guard tall > 0, !url.hasPrefix("data:"), let path = Self.backendImagePath(for: url), Self.hasSmallCopy(path) else {
+        guard let path = Self.backendImagePath(for: url), let ask = Self.previewPath(for: url, tall: tall) else {
             return try await imageData(url: url)
         }
-        let ask = path + (path.contains("?") ? "&" : "?") + "preview=\(tall)"
         guard let scope, let disk, Self.isImmutable(path) else { return try check(await backend.get(ask)).body }
         let whole = DiskCache.key(scope, path, ""), small = DiskCache.key(scope, path, Self.smallCopy)
         if let hit = disk.data(for: whole) ?? disk.data(for: small) { return hit }
@@ -775,6 +794,70 @@ final class AlmaAPI: Sendable {
         let isSmall = answer.headers.contains { $0.key.caseInsensitiveCompare("x-alma-preview") == .orderedSame }
         disk.store(answer.body, for: isSmall ? small : whole)
         return answer.body
+    }
+
+    /// Triggers `AsyncThrowingStream`'s cancellation handler immediately so
+    /// `RelayTunnel` sends `hcancel` and `DirectBackend` cancels `URLSession`
+    /// without draining the rest of an unwanted response body.
+    private static func cancelStream(_ stream: AsyncThrowingStream<Data, Error>) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.cancelAll()
+            group.addTask {
+                var it = stream.makeAsyncIterator()
+                _ = try? await it.next()
+            }
+        }
+    }
+
+    /// The cover frame of a video drawn `tall` pixels high (#685). Uses the
+    /// same `?preview=` parameter as `chatImageData`, inspecting response
+    /// headers via `stream` first so an older computer that answers with the
+    /// whole video is cancelled immediately without downloading or caching
+    /// the clip. Returns nil when no preview is available (204, unsupported
+    /// route, or an older computer).
+    func videoPosterData(url: String, tall: Int) async throws -> Data? {
+        guard let path = Self.backendImagePath(for: url), let ask = Self.previewPath(for: url, tall: tall) else {
+            return nil
+        }
+        let smallKey: String? = if let scope, disk != nil, Self.isImmutable(path) {
+            DiskCache.key(scope, path, Self.smallCopy)
+        } else {
+            nil
+        }
+        if let smallKey, let hit = disk?.data(for: smallKey) { return hit }
+        if videoPreviewUnsupported.withLock({ $0 }) { return nil }
+        let (head, stream) = try await backend.stream("GET", ask, headers: [:], body: nil)
+        if head.status == 204 {
+            await Self.cancelStream(stream)
+            return nil
+        }
+        guard head.status == 200 else {
+            await Self.cancelStream(stream)
+            throw APIError(status: head.status, message: "HTTP \(head.status)")
+        }
+        let isSmall = head.headers.contains { $0.key.caseInsensitiveCompare("x-alma-preview") == .orderedSame }
+        let contentType = head.headers.first { $0.key.caseInsensitiveCompare("content-type") == .orderedSame }?.value.lowercased()
+        let isImage = contentType.map { $0.hasPrefix("image/") } ?? true
+        guard isSmall && isImage else {
+            // Older computer ignored `?preview=` and began sending the clip:
+            // cancel the stream immediately before reading any body.
+            await Self.cancelStream(stream)
+            videoPreviewUnsupported.withLock { $0 = true }
+            return nil
+        }
+        var data = Data()
+        let limit = 4 << 20
+        for try await chunk in stream {
+            if data.count + chunk.count > limit {
+                await Self.cancelStream(stream)
+                return nil
+            }
+            data.append(chunk)
+        }
+        try Task.checkCancellation()
+        guard !data.isEmpty else { return nil }
+        if let smallKey { disk?.store(data, for: smallKey) }
+        return data
     }
 
     /// Fetch bytes for an image URL the server handed us. Host-local gallery

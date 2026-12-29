@@ -42,6 +42,7 @@ struct EndResource: Identifiable, Equatable, Sendable {
     var name: String { title ?? (kind == .file ? HerdrSent.name(target) : target) }
 
     var isImage: Bool { kind == .file && FileKind.isImage(HerdrSent.name(target)) }
+    var isVideo: Bool { kind == .file && ChatFilePart.isVideoName(HerdrSent.name(target)) }
 
     /// The Mac route that serves the file (`/api/files-abs-binary`, as the
     /// desktop's own previews read files on disk).
@@ -67,6 +68,8 @@ struct EndResourceCards: View {
                 ForEach(resources) { r in
                     if r.isImage {
                         RemoteImage(url: r.target)
+                    } else if r.isVideo, let route = r.route {
+                        ChatVideoCard(url: route, name: r.name)
                     } else if let route = r.route {
                         SentFileCard(name: r.name, route: route, detail: r.detail)
                     } else if let url = r.webURL {

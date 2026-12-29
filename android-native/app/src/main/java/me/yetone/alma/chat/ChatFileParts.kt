@@ -9,9 +9,12 @@
 package me.yetone.alma.chat
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,8 +25,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,6 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -45,6 +55,7 @@ import kotlinx.coroutines.withContext
 import me.yetone.alma.agents.HerdrSent
 import me.yetone.alma.agents.LocalHerdrComputer
 import me.yetone.alma.app.AppModel
+import me.yetone.alma.app.ConnectionStatus
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Spinner
@@ -57,6 +68,8 @@ import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.OwnTraffic
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.ImageCache
+import me.yetone.alma.support.LocalKeepsEnd
 import java.io.File
 import java.net.URI
 import java.net.URL
@@ -182,6 +195,20 @@ object ChatFileParts {
         }.getOrNull()
     }
 
+    /** Clamps extreme video dimensions so the card stays well-proportioned. */
+    fun clampedAspect(width: Float, height: Float): Float? {
+        if (width <= 0f || height <= 0f) return null
+        return (width / height).coerceIn(0.4f, 2.5f)
+    }
+
+    /** Already-downloaded local file for an immutable video URL, if present. */
+    internal fun cachedFile(context: Context, url: String, name: String): File? {
+        val path = AlmaApi.backendImagePath(url) ?: return null
+        if (!AlmaApi.isImmutable(path)) return null
+        val file = File(File(context.cacheDir, "share/chat/" + Integer.toHexString(url.hashCode())), name)
+        return file.takeIf { it.length() > 0 }
+    }
+
     /** The clip's width over its height as it is shown (rotation applied). */
     suspend fun aspect(file: File): Float? = withContext(Dispatchers.IO) {
         val r = MediaMetadataRetriever()
@@ -190,7 +217,21 @@ object ChatFileParts {
             val w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: return@withContext null
             val h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: return@withContext null
             val turn = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            if (w <= 0f || h <= 0f) null else if (turn % 180 != 0) h / w else w / h
+            if (turn % 180 != 0) clampedAspect(h, w) else clampedAspect(w, h)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { r.release() }
+        }
+    }
+
+    /** First frame extracted locally once the clip is on disk (fallback when
+     *  talking to an older computer or one without a frame extractor). */
+    suspend fun frame(file: File): Bitmap? = withContext(Dispatchers.IO) {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(file.path)
+            r.getFrameAtTime(0)?.let { f -> ImageCache.shrink(f, ImageCache.DISPLAY_PIXELS) }
         } catch (_: Throwable) {
             null
         } finally {
@@ -243,9 +284,10 @@ fun ChatFileCard(url: String, name: String, mediaType: String) {
 }
 
 /**
- * A video in the chat: a quiet card with a play button. A tap brings the
- * clip over and plays it full screen on a page of its own (FileViewer); it
- * played inside the bubble, too small to watch (Discord: TheSiren).
+ * A video in the chat: its first-frame cover with a play button (or a quiet
+ * card when no cover is available). A tap brings the clip over and plays it
+ * full screen on a page of its own (FileViewer); it played inside the bubble,
+ * too small to watch (Discord: TheSiren).
  */
 @Composable
 fun ChatVideoCard(url: String, name: String) {
@@ -253,10 +295,64 @@ fun ChatVideoCard(url: String, name: String) {
     val computer = LocalHerdrComputer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val resolvedApi = app?.api(computer)
+    val resolvedScope = resolvedApi?.scope ?: computer ?: app?.pairing?.id
+    val hasApi = resolvedApi != null
+    val linkSignal = if (computer != null) {
+        "$computer:$hasApi:${app?.agents(computer)?.connected == true}"
+    } else {
+        "${app?.connectionGeneration ?: 0}:$hasApi:${app?.status == ConnectionStatus.Online}:${app?.route}"
+    }
+    var poster by remember(resolvedScope, url) { mutableStateOf(ImageCache.cachedVideoPoster(url, resolvedScope)) }
     var aspect by remember(url) { mutableFloatStateOf(16f / 9f) }
     var loading by remember(url) { mutableStateOf(false) }
     var failure by remember(url) { mutableStateOf<String?>(null) }
+    var posterRetryable by remember(resolvedScope, url) { mutableStateOf(false) }
+    var retryTick by remember(resolvedScope, url) { mutableIntStateOf(0) }
     val shape = RoundedCornerShape(14.dp)
+
+    val img = poster ?: ImageCache.cachedVideoPoster(url, resolvedScope)
+    val cardAspect = img?.let { ChatFileParts.clampedAspect(it.width.toFloat(), it.height.toFloat()) } ?: aspect
+    val keepsEnd = LocalKeepsEnd.current
+    val shown = remember(resolvedScope, url) { booleanArrayOf(img != null) }
+    SideEffect {
+        if (img != null && !shown[0]) {
+            shown[0] = true
+            keepsEnd?.invoke()
+        }
+    }
+
+    LaunchedEffect(linkSignal) {
+        if (posterRetryable && poster == null && resolvedApi != null) {
+            posterRetryable = false
+            retryTick += 1
+        }
+    }
+
+    LaunchedEffect(resolvedScope, hasApi, url, retryTick) {
+        ImageCache.cachedVideoPoster(url, resolvedScope)?.let {
+            poster = it
+            posterRetryable = false
+            return@LaunchedEffect
+        }
+        ChatFileParts.cachedFile(context, url, name)?.let { local ->
+            ChatFileParts.frame(local)?.let { bmp ->
+                ImageCache.storeVideoPoster(url, resolvedScope, bmp)
+                poster = bmp
+                return@LaunchedEffect
+            }
+        }
+        val api = resolvedApi
+        if (api == null || AlmaApi.previewPath(url, 1) == null) return@LaunchedEffect
+        when (val outcome = ImageCache.loadVideoPoster(url, api)) {
+            is ImageCache.LoadOutcome.Loaded -> {
+                poster = outcome.bitmap
+                posterRetryable = false
+            }
+            ImageCache.LoadOutcome.Retryable -> posterRetryable = true
+            ImageCache.LoadOutcome.NotFound, ImageCache.LoadOutcome.Permanent -> posterRetryable = false
+        }
+    }
 
     fun play() {
         if (loading) return
@@ -272,6 +368,12 @@ fun ChatVideoCard(url: String, name: String) {
                 val file = ChatFileParts.fetch(context, app, computer, url, name)
                 FileViewer.video(name, Uri.fromFile(file))
                 ChatFileParts.aspect(file)?.let { aspect = it }
+                if (poster == null && ImageCache.cachedVideoPoster(url, resolvedScope) == null) {
+                    ChatFileParts.frame(file)?.let { bmp ->
+                        ImageCache.storeVideoPoster(url, resolvedScope, bmp)
+                        poster = bmp
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -281,11 +383,12 @@ fun ChatVideoCard(url: String, name: String) {
         }
     }
 
+    val hasPoster = img != null
     Box(
         Modifier
             .widthIn(max = 300.dp)
             .heightIn(max = 380.dp)
-            .aspectRatio(aspect)
+            .aspectRatio(cardAspect)
             .clip(shape)
             .background(Theme.Surface.code),
         contentAlignment = Alignment.Center,
@@ -301,15 +404,42 @@ fun ChatVideoCard(url: String, name: String) {
                 .pressable(enabled = !loading) { play() },
             contentAlignment = Alignment.Center,
         ) {
+            if (img != null) {
+                Image(
+                    img.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.55f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.55f),
+                            ),
+                        ),
+                )
+            }
             Box(
-                Modifier.size(52.dp).clip(CircleShape).background(Theme.Surface.background.copy(alpha = 0.92f)),
+                Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(if (hasPoster) Color.Black.copy(alpha = 0.48f) else Theme.Surface.background.copy(alpha = 0.92f))
+                    .then(if (hasPoster) Modifier.border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
-                if (loading) Spinner(SpinnerSize.small)
-                else Sym(if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary)
+                if (loading) {
+                    if (hasPoster) Spinner(SpinnerSize.small, color = Color.White) else Spinner(SpinnerSize.small)
+                } else Sym(
+                    if (failure == null) "play.fill" else "arrow.clockwise", 20.dp,
+                    if (hasPoster) Color.White else Theme.Text.primary,
+                )
             }
             T(
-                failure ?: name, IosFont.caption2, Theme.Text.secondary,
+                failure ?: name, IosFont.caption2,
+                if (hasPoster) Color.White.copy(alpha = 0.92f) else Theme.Text.secondary,
                 Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                 maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
             )

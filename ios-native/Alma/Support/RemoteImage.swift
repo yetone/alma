@@ -116,6 +116,61 @@ final class ImageCache {
         return outcome
     }
 
+    private static func videoPosterKey(for url: String, scope: String?) -> String {
+        "video-poster\n" + cacheKey(for: url, scope: scope)
+    }
+
+    func cachedVideoPoster(_ url: String, scope: String? = nil) -> UIImage? {
+        images.object(forKey: Self.videoPosterKey(for: url, scope: scope) as NSString)
+    }
+
+    func storeVideoPoster(_ image: UIImage, for url: String, scope: String?) {
+        let key = Self.videoPosterKey(for: url, scope: scope)
+        images.setObject(image, forKey: key as NSString, cost: Self.bytes(image))
+    }
+
+    /// Cover frame for a video card (#685): asks the computer for `?preview=`,
+    /// decoded off the main thread and kept in the same memory-bounded cache.
+    func loadVideoPoster(url: String, api: AlmaAPI?) async -> LoadOutcome {
+        let key = Self.videoPosterKey(for: url, scope: api?.scope)
+        if let i = images.object(forKey: key as NSString) { return .loaded(i) }
+        if let t = inflight[key] { return await t.value }
+        guard let api else { return .retryable }
+        let screen = Self.screenPixels()
+        let task = Task<LoadOutcome, Never> {
+            let data: Data?
+            do {
+                data = try await api.videoPosterData(url: url, tall: screen.tall)
+            } catch let e as APIError {
+                Log.app.info("video poster HTTP \(e.status) for \(url): \(e.message)")
+                if e.status == 404 { return .notFound }
+                if (400..<500).contains(e.status) && e.status != 408 && e.status != 429 { return .permanent }
+                return .retryable
+            } catch let e as URLError where e.code == .unsupportedURL {
+                return .permanent
+            } catch {
+                Log.app.info("video poster failed for \(url): \(error.localizedDescription)")
+                return .retryable
+            }
+            guard let data else { return .permanent }
+            guard let decoded = await Task.detached(priority: .userInitiated, operation: {
+                Self.decode(data, maxPixels: Self.displayPixels, screen: screen)
+            }).value else {
+                Log.app.info("video poster decode failed for \(url) (\(data.count) bytes)")
+                api.forgetPreview(url: url)
+                return .permanent
+            }
+            return .loaded(decoded)
+        }
+        inflight[key] = task
+        let outcome = await task.value
+        if inflight[key] == task { inflight[key] = nil }
+        if case .loaded(let img) = outcome {
+            images.setObject(img, forKey: key as NSString, cost: Self.bytes(img))
+        }
+        return outcome
+    }
+
     /// A picture for the viewer's page: the pixels that `box` (the page, in
     /// pixels) can show of it at `zoom`, not every pixel it was sent with.
     /// `have`, a copy already in memory, saves the decode when it holds as

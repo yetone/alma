@@ -1,5 +1,7 @@
 package me.yetone.alma.chat
 
+import me.yetone.alma.agents.HerdrSent
+import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.JsonValue
 import org.junit.Assert.*
 import org.junit.Test
@@ -64,5 +66,21 @@ class ChatFilePartsTest {
         assertArrayEquals(byteArrayOf(0, 1, 2), ChatFileParts.dataBytes("data:video/mp4;base64,AAEC"))
         assertEquals("a b", ChatFileParts.dataBytes("data:text/plain,a%20b")?.toString(Charsets.UTF_8))
         assertNull(ChatFileParts.dataBytes("data:video/mp4;base64"))
+    }
+
+    @Test fun videoPreviewPathAndClampedAspect() {
+        assertEquals("/api/gallery/cache/clip.mp4?preview=780", AlmaApi.previewPath("http://localhost:23001/api/gallery/cache/clip.mp4", 780))
+        val sent = HerdrSent.url("w1:p1", "/Users/me/clip.mp4")
+        assertEquals("$sent&preview=780", AlmaApi.previewPath(sent, 780))
+        assertTrue(AlmaApi.previewPath("/Users/me/clip.mp4", 780)?.endsWith("&preview=780") == true)
+        assertNull(AlmaApi.previewPath("https://example.com/clip.mp4", 780))
+        assertNull(AlmaApi.previewPath("data:video/mp4;base64,AAAA", 780))
+        assertNull(AlmaApi.previewPath("http://localhost:23001/api/gallery/cache/clip.mp4", 0))
+
+        assertEquals(16f / 9f, ChatFileParts.clampedAspect(1920f, 1080f)!!, 0.001f)
+        assertEquals(9f / 16f, ChatFileParts.clampedAspect(1080f, 1920f)!!, 0.001f)
+        assertEquals(0.4f, ChatFileParts.clampedAspect(100f, 1000f)!!, 0.0001f)
+        assertEquals(2.5f, ChatFileParts.clampedAspect(1000f, 100f)!!, 0.0001f)
+        assertNull(ChatFileParts.clampedAspect(0f, 100f))
     }
 }

@@ -152,6 +152,69 @@ object ImageCache {
         return deferred.await()
     }
 
+    private fun videoPosterKey(url: String, scope: String?): String =
+        "video-poster\n" + cacheKey(url, scope)
+
+    fun cachedVideoPoster(url: String, scope: String? = null): Bitmap? =
+        images.get(videoPosterKey(url, scope))
+
+    fun storeVideoPoster(url: String, scope: String?, bitmap: Bitmap) {
+        watchMemory()
+        images.put(videoPosterKey(url, scope), bitmap)
+    }
+
+    /** Cover frame for a video card (#685): asks the computer for `?preview=`,
+     *  decoded off the main thread and kept in the same memory-bounded cache. */
+    suspend fun loadVideoPoster(url: String, api: AlmaApi?): LoadOutcome {
+        val scope = api?.scope
+        val key = videoPosterKey(url, scope)
+        images.get(key)?.let { return LoadOutcome.Loaded(it) }
+        if (api == null) return LoadOutcome.Retryable
+        watchMemory()
+        val deferred = synchronized(lock) {
+            images.get(key)?.let { return LoadOutcome.Loaded(it) }
+            inflight[key] ?: fetchScope.async {
+                val outcome = try {
+                    val screen = screenPixels()
+                    val data = api.videoPosterData(url, screen.second)
+                    if (data == null) {
+                        LoadOutcome.Permanent
+                    } else {
+                        val bmp = withContext(Dispatchers.Default) { decode(data, screen) }
+                        if (bmp != null) LoadOutcome.Loaded(bmp)
+                        else {
+                            Log.app.info("video poster decode failed for $url (${data.size} bytes)")
+                            withContext(Dispatchers.IO) { api.forgetPreview(url) }
+                            LoadOutcome.Permanent
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: ApiError) {
+                    Log.app.info("video poster HTTP ${e.status} for $url: ${e.message}")
+                    when {
+                        e.status == 404 -> LoadOutcome.NotFound
+                        e.status in 400..499 && e.status != 408 && e.status != 429 -> LoadOutcome.Permanent
+                        else -> LoadOutcome.Retryable
+                    }
+                } catch (e: UnsupportedOperationException) {
+                    LoadOutcome.Permanent
+                } catch (e: Throwable) {
+                    Log.app.info("video poster failed for $url: ${e.message}")
+                    LoadOutcome.Retryable
+                }
+                if (outcome is LoadOutcome.Loaded) {
+                    images.put(key, outcome.bitmap)
+                }
+                outcome
+            }.also { d ->
+                inflight[key] = d
+                d.invokeOnCompletion { synchronized(lock) { if (inflight[key] === d) inflight.remove(key) } }
+            }
+        }
+        return deferred.await()
+    }
+
     /** What was sent. A photo waiting to be sent has it in its own address and
      *  opens without a computer: its chip is far too small to stand in for it. */
     private suspend fun bytes(url: String, api: AlmaApi?, file: File?): ByteArray? =

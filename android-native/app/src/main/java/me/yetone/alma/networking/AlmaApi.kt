@@ -176,6 +176,11 @@ data class SubagentRow(val toolCallId: String, val taskId: String?, val message:
 class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? = null) {
     val disk: DiskCache? = disk ?: if (scope == null) null else DiskCache.shared
 
+    /** Set once this computer answers a video's `?preview=` with raw non-preview
+     *  bytes (an older Alma predating video cover frames), so other video cards
+     *  on the same session don't poke it again. */
+    @Volatile private var videoPreviewUnsupported = false
+
     fun check(r: HttpResponse): HttpResponse {
         if (!r.isOK) throw ApiError(r.status, r.json?.get("error")?.string ?: "HTTP ${r.status}")
         return r
@@ -212,6 +217,17 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     }
 
     /**
+     * Drops only the cached small preview copy, leaving the original file
+     * (for a video, the full clip bytes) intact.
+     */
+    fun forgetPreview(url: String) {
+        val d = disk ?: return
+        val s = scope ?: return
+        val path = backendImagePath(url)?.takeIf { isImmutable(it) } ?: return
+        d.remove(DiskCache.key(s, path, SMALL_COPY))
+    }
+
+    /**
      * The picture as a chat needs it to draw it [tall] pixels high. A
      * computer's screenshot is a megabyte and more, of which a phone shows a
      * third, and over the relay all of it was waited for (#707). Opening,
@@ -220,11 +236,10 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
      * is asked for, and it is kept as what it is. Port of iOS `chatImageData`.
      */
     suspend fun chatImageData(url: String, tall: Int): ByteArray {
-        val path = (if (tall > 0 && !url.startsWith("data:")) backendImagePath(url) else null)
-            ?.takeIf { hasSmallCopy(it) } ?: return imageData(url)
-        val ask = path + (if ('?' in path) "&" else "?") + "preview=$tall"
+        val path = backendImagePath(url)
+        val ask = previewPath(url, tall) ?: return imageData(url)
         val d = disk
-        if (scope == null || d == null || !isImmutable(path)) return check(backend.get(ask)).body
+        if (path == null || scope == null || d == null || !isImmutable(path)) return check(backend.get(ask)).body
         val whole = DiskCache.key(scope, path, "")
         val small = DiskCache.key(scope, path, SMALL_COPY)
         withContext(Dispatchers.IO) { d.data(whole) ?: d.data(small) }?.let { return it }
@@ -232,6 +247,60 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         val isSmall = answer.headers.keys.any { it.equals("x-alma-preview", ignoreCase = true) }
         withContext(Dispatchers.IO) { d.store(answer.body, if (isSmall) small else whole) }
         return answer.body
+    }
+
+    /**
+     * Cover frame of a video drawn [tall] pixels high (#685). Uses the same
+     * `?preview=` parameter as [chatImageData], inspecting response headers
+     * via `stream` first so an older computer that answers with the whole
+     * video is cancelled immediately without downloading or caching the clip.
+     * Returns null when no preview is available (204, unsupported route, or an
+     * older computer). Port of iOS `videoPosterData`.
+     */
+    suspend fun videoPosterData(url: String, tall: Int): ByteArray? {
+        val path = backendImagePath(url) ?: return null
+        val ask = previewPath(url, tall) ?: return null
+        val d = disk
+        val smallKey = if (scope != null && d != null && isImmutable(path)) DiskCache.key(scope, path, SMALL_COPY) else null
+        if (smallKey != null && d != null) {
+            withContext(Dispatchers.IO) { d.data(smallKey) }?.let { return it }
+        }
+        if (videoPreviewUnsupported) return null
+        val (head, body) = backend.stream("GET", ask)
+        if (head.status == 204) {
+            runCatching { body.cancel() }
+            return null
+        }
+        if (head.status != 200) {
+            runCatching { body.cancel() }
+            throw ApiError(head.status, "HTTP ${head.status}")
+        }
+        val isSmall = head.headers.keys.any { it.equals("x-alma-preview", ignoreCase = true) }
+        val contentType = head.headers.entries.firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value?.lowercase()
+        val isImage = contentType == null || contentType.startsWith("image/")
+        if (!isSmall || !isImage) {
+            runCatching { body.cancel() }
+            videoPreviewUnsupported = true
+            return null
+        }
+        val out = java.io.ByteArrayOutputStream()
+        val limit = 4 shl 20
+        try {
+            for (chunk in body.chunks) {
+                if (out.size() + chunk.size > limit) {
+                    runCatching { body.cancel() }
+                    return null
+                }
+                out.write(chunk)
+            }
+        } catch (e: Throwable) {
+            runCatching { body.cancel() }
+            throw e
+        }
+        val bytes = out.toByteArray()
+        if (bytes.isEmpty()) return null
+        if (smallKey != null && d != null) withContext(Dispatchers.IO) { d.store(bytes, smallKey) }
+        return bytes
     }
 
     suspend fun health(): Boolean {
@@ -815,6 +884,14 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         fun hasSmallCopy(path: String): Boolean =
             path.startsWith("/api/gallery/cache/") || path.startsWith("/api/files-abs-binary?") ||
                 path.startsWith("/api/herdr/image/") || path.startsWith("/api/herdr/sent?") || path.startsWith("/api/herdr/file?")
+
+        /** The backend preview path for a media [url] drawn [tall] pixels high,
+         *  or null when the route doesn't serve previews (open web, `data:`, etc.). */
+        fun previewPath(url: String, tall: Int): String? {
+            if (tall <= 0 || url.startsWith("data:")) return null
+            val path = backendImagePath(url)?.takeIf { hasSmallCopy(it) } ?: return null
+            return path + (if ('?' in path) "&" else "?") + "preview=$tall"
+        }
 
         /** `http://localhost:23001/api/gallery/cache/x.png` → `/api/gallery/cache/x.png` */
         /**

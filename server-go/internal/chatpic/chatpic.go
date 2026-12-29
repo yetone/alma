@@ -1,12 +1,15 @@
-// Package chatpic makes the copy of a picture a phone draws in a chat. A
-// screenshot of 2,880 × 1,800 is a megabyte or more, and a chat shows it
-// 1,248 pixels wide at the most; over the relay the rest is waited for, and
-// paid for, without ever being seen (#707, postmortem 740). The picture as
-// it was sent is what the full-screen viewer, saving and sharing ask for.
+// Package chatpic makes the copy of a picture, or the cover frame of a
+// video, a phone draws in a chat. A screenshot of 2,880 × 1,800 is a
+// megabyte or more, and a chat shows it 1,248 pixels wide at the most; a
+// video is tens of megabytes when the bubble only needs its first frame.
+// Over the relay the rest is waited for, and paid for, without ever being
+// seen (#707, #685, postmortem 740). The original file is what full-screen
+// viewing, playback, saving and sharing ask for.
 package chatpic
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -52,23 +55,34 @@ const (
 	quality = 85
 )
 
-// Serve answers a request for file with the copy it asks for and reports
-// whether it did. It doesn't when no copy is asked for, and when the picture
-// itself is as good: the caller then sends that.
+// Serve answers a request for file with the copy (or, for a video, the cover
+// frame) it asks for and reports whether it did. It doesn't when no copy is
+// asked for, and when a picture itself is as good: the caller then sends that.
+// For a video whose cover frame cannot be extracted, Serve answers 204 No
+// Content rather than letting the caller stream the whole video back to a
+// preview fetch.
 //
-// Nothing is kept here. A phone keeps what it got, so it asks for a picture
-// once, and no second copy of somebody's picture outlives the first.
+// Nothing is kept on disk here. A phone keeps what it got, so it asks for an
+// immutable file once, and no second copy of somebody's media outlives the
+// first.
 func Serve(w http.ResponseWriter, r *http.Request, file, cacheControl string) bool {
 	tall := asked(r)
 	if tall == 0 {
 		return false
 	}
-	body, kind := small(file, tall)
-	if body == nil {
+	body, kind, handled := small(r.Context(), file, tall)
+	if !handled {
 		return false
 	}
 	h := w.Header()
 	httpx.Common(h)
+	if body == nil {
+		if r.Context().Err() == nil {
+			h.Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return true
+	}
 	if cacheControl != "" {
 		h.Set("Cache-Control", cacheControl)
 	}
@@ -98,27 +112,46 @@ func asked(r *http.Request) int {
 // for all of them together, and each takes the memory of a whole picture.
 var making = make(chan struct{}, 2)
 
-func small(file string, tall int) ([]byte, string) {
+func small(ctx context.Context, file string, tall int) (body []byte, kind string, handled bool) {
 	f, err := os.Open(file)
 	if err != nil {
-		return nil, ""
+		return nil, "", false
 	}
-	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() < fewBytes || st.Size() > manyBytes {
-		return nil, ""
+	if err != nil || !st.Mode().IsRegular() {
+		f.Close()
+		return nil, "", false
 	}
-	making <- struct{}{}
-	defer func() { <-making }()
 	head := make([]byte, 32)
-	if _, err := io.ReadFull(f, head); err != nil || kindOf(head) == 0 {
-		return nil, ""
+	n, _ := io.ReadFull(f, head)
+	head = head[:n]
+	if kindOf(head) != 0 {
+		defer f.Close()
+		if st.Size() < fewBytes || st.Size() > manyBytes {
+			return nil, "", false
+		}
+		select {
+		case making <- struct{}{}:
+			defer func() { <-making }()
+		case <-ctx.Done():
+			return nil, "", false
+		}
+		raw := make([]byte, st.Size())
+		if _, err := io.ReadFull(io.NewSectionReader(f, 0, st.Size()), raw); err != nil {
+			return nil, "", false
+		}
+		body, kind = Make(raw, tall)
+		return body, kind, body != nil
 	}
-	raw := make([]byte, st.Size())
-	if _, err := io.ReadFull(io.NewSectionReader(f, 0, st.Size()), raw); err != nil {
-		return nil, ""
+	f.Close()
+	if !isVideo(file, head) {
+		return nil, "", false
 	}
-	return Make(raw, tall)
+	body = videoPoster(ctx, file, st, tall)
+	if body == nil {
+		return nil, "", true
+	}
+	return body, kindJPEG, true
 }
 
 const (

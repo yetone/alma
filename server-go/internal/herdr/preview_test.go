@@ -2,12 +2,15 @@ package herdr
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/chatpic"
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
@@ -51,6 +54,43 @@ func TestSentPicturePreview(t *testing.T) {
 	// Asking for the small copy opens nothing the agent didn't send.
 	want(t, reg, "GET", sentURL("p1", other)+"&preview=600", "", "", 404)
 	want(t, reg, "GET", sentURL("p2", shot)+"&preview=600", "", "", 404)
+}
+
+func TestSentVideoPreview(t *testing.T) {
+	frame := routetest.Screenshot(t)
+	fail := false
+	defer chatpic.SetVideoExtractorForTest(func(context.Context, string, int) ([]byte, error) {
+		if fail {
+			return nil, errors.New("no ffmpeg")
+		}
+		return frame, nil
+	})()
+	reg, root, transcript := sentSetup(t)
+	clipBytes := "\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00clip"
+	clip, other := filepath.Join(root, "out", "demo.mp4"), filepath.Join(root, "out", "other.mp4")
+	write(t, clip, clipBytes)
+	write(t, other, clipBytes)
+	write(t, transcript, bashCall(t, "t1", "alma send video "+filepath.ToSlash(clip))+bashResult(t, "t1", false))
+
+	w := want(t, reg, "GET", sentURL("p1", clip)+"&preview=600", "", "", 200)
+	if w.Header().Get("X-Alma-Preview") != "small" || w.Header().Get("Content-Type") != "image/jpeg" ||
+		w.Header().Get("Cache-Control") != "private, no-cache" || w.Body.Len() == 0 {
+		t.Fatal(w.Header(), w.Body.Len())
+	}
+	// Without preview, full video bytes are served as before.
+	w = want(t, reg, "GET", sentURL("p1", clip), "", "", 200)
+	if w.Header().Get("X-Alma-Preview") != "" || w.Body.String() != clipBytes {
+		t.Fatal(w.Header(), w.Body.Len())
+	}
+	// Extractor unavailable: 204 No Content instead of streaming the video.
+	fail = true
+	w = want(t, reg, "GET", sentURL("p1", clip)+"&preview=700", "", "", 204)
+	if w.Header().Get("Cache-Control") != "no-store" || w.Body.Len() != 0 {
+		t.Fatal(w.Header(), w.Body.Len())
+	}
+	// Asking for a video cover opens nothing the agent didn't send.
+	want(t, reg, "GET", sentURL("p1", other)+"&preview=600", "", "", 404)
+	want(t, reg, "GET", sentURL("p2", clip)+"&preview=600", "", "", 404)
 }
 
 func TestFilePreview(t *testing.T) {

@@ -10,6 +10,12 @@ final class DiskCacheTests: XCTestCase {
         var body = Data("picture".utf8)
         /// What an up-to-date computer answers a chat's `preview` with.
         var small: Data?
+        /// Configurable response for `stream` (video poster tests).
+        var streamStatus = 200
+        var streamHeaders: [String: String] = [:]
+        var streamBody = Data("video-bytes".utf8)
+        var streamCancels = 0
+        var heldContinuations: [AsyncThrowingStream<Data, Error>.Continuation] = []
         var displayName: String { "fake" }
         var isEncrypted: Bool { true }
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
@@ -20,7 +26,32 @@ final class DiskCacheTests: XCTestCase {
             return HTTPResponse(status: 200, headers: [:], body: self.body)
         }
         func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
-            throw RelayError.notConnected
+            lock.withLock { gets.append(path) }
+            let status = streamStatus
+            let respHeaders: [String: String]
+            let payload: Data
+            if let small, path.contains("preview="), status == 200 {
+                respHeaders = ["x-alma-preview": "small", "content-type": "image/jpeg"]
+                payload = small
+            } else {
+                respHeaders = streamHeaders
+                payload = status == 204 ? Data() : streamBody
+            }
+            let head = RelayResponseHead(status: status, headers: respHeaders)
+            let (s, continuation) = AsyncThrowingStream<Data, Error>.makeStream()
+            continuation.onTermination = { [weak self] term in
+                if case .cancelled = term {
+                    self?.lock.withLock { self?.streamCancels += 1 }
+                }
+            }
+            if !payload.isEmpty { continuation.yield(payload) }
+            // Keep non-preview streams open and retained (as RelayTunnel does) until cancelled.
+            if respHeaders["x-alma-preview"] != nil || status != 200 {
+                continuation.finish()
+            } else {
+                lock.withLock { heldContinuations.append(continuation) }
+            }
+            return (head, s)
         }
         func socket(path: String) async throws -> any BackendSocket { throw RelayError.notConnected }
         func shutdown() async {}
@@ -165,5 +196,79 @@ final class DiskCacheTests: XCTestCase {
         XCTAssertNil(AlmaAPI(backend: CountingBackend()).disk)
         XCTAssertFalse(AlmaAPI.isImmutable("/api/files-abs-binary?path=/x.png"))
         XCTAssertTrue(AlmaAPI.isImmutable("/api/gallery/cache/inline-abc.png"))
+    }
+
+    /// A video's cover frame comes down via `?preview=` and stays cached under
+    /// `small` separately from the clip itself (#685).
+    func testAVideosCoverComesDownSmallAndStaysApartFromClip() async throws {
+        let backend = CountingBackend()
+        backend.body = Data("mp4-clip-bytes".utf8)
+        backend.small = Data("poster-jpeg".utf8)
+        let api = AlmaAPI(backend: backend, scope: "mac-1", disk: DiskCache(directory: dir, capacity: 1 << 20))
+        let clip = "http://localhost:23001/api/gallery/cache/inline-0123456789abcdef.mp4"
+
+        for _ in 0..<2 {
+            let poster = try await api.videoPosterData(url: clip, tall: 780)
+            XCTAssertEqual(poster, Data("poster-jpeg".utf8))
+        }
+        XCTAssertEqual(backend.gets, ["/api/gallery/cache/inline-0123456789abcdef.mp4?preview=780"])
+
+        // Playing the video fetches and caches the whole clip under "",
+        // leaving the cover frame intact under `small`.
+        let whole = try await api.imageData(url: clip)
+        XCTAssertEqual(whole, Data("mp4-clip-bytes".utf8))
+        let stillPoster = try await api.videoPosterData(url: clip, tall: 780)
+        XCTAssertEqual(stillPoster, Data("poster-jpeg".utf8))
+        XCTAssertEqual(backend.gets.count, 2)
+
+        // Forgetting a bad preview drops only `small`, not the cached clip.
+        api.forgetPreview(url: clip)
+        let refetched = try await api.videoPosterData(url: clip, tall: 780)
+        XCTAssertEqual(refetched, Data("poster-jpeg".utf8))
+        XCTAssertEqual(backend.gets.count, 3)
+        let stillWhole = try await api.imageData(url: clip)
+        XCTAssertEqual(stillWhole, Data("mp4-clip-bytes".utf8))
+        XCTAssertEqual(backend.gets.count, 3)
+
+        // Non-immutable video routes (herdr sent & host paths) pass `&preview=`.
+        let sent = HerdrSent.url(pane: "w1:p2", path: "/Users/me/out/demo.mp4")
+        let sentPoster = try await api.videoPosterData(url: sent, tall: 780)
+        XCTAssertEqual(sentPoster, Data("poster-jpeg".utf8))
+        XCTAssertTrue(backend.gets.last?.hasSuffix("&preview=780") == true, backend.gets.last ?? "")
+        let absPoster = try await api.videoPosterData(url: "/Users/me/out/demo.mp4", tall: 780)
+        XCTAssertEqual(absPoster, Data("poster-jpeg".utf8))
+        XCTAssertTrue(backend.gets.last?.hasSuffix("&preview=780") == true, backend.gets.last ?? "")
+
+        // Open-web, data:, and zero-height requests never touch the backend.
+        let countBefore = backend.gets.count
+        XCTAssertNil(try await api.videoPosterData(url: "https://example.com/a.mp4", tall: 780))
+        XCTAssertNil(try await api.videoPosterData(url: "data:video/mp4;base64,AAAA", tall: 780))
+        XCTAssertNil(try await api.videoPosterData(url: clip, tall: 0))
+        XCTAssertEqual(backend.gets.count, countBefore)
+    }
+
+    /// 204 No Content (missing ffmpeg) and older computers (raw video/mp4
+    /// without X-Alma-Preview) both degrade gracefully without caching clips.
+    func testAVideosCoverFallsBackOn204AndOlderComputer() async throws {
+        // 204 No Content: returns nil, does not poison later videos.
+        let b204 = CountingBackend()
+        b204.streamStatus = 204
+        let api204 = AlmaAPI(backend: b204, scope: "mac-1", disk: DiskCache(directory: dir, capacity: 1 << 20))
+        let clip1 = "http://localhost:23001/api/gallery/cache/inline-111.mp4"
+        let clip2 = "http://localhost:23001/api/gallery/cache/inline-222.mp4"
+        XCTAssertNil(try await api204.videoPosterData(url: clip1, tall: 780))
+        b204.streamStatus = 200
+        b204.small = Data("ok-poster".utf8)
+        XCTAssertEqual(try await api204.videoPosterData(url: clip2, tall: 780), Data("ok-poster".utf8))
+
+        // Older computer: returns 200 video/mp4 without X-Alma-Preview.
+        // Stream is cancelled immediately, nothing cached, and session stops asking.
+        let old = CountingBackend()
+        old.streamHeaders = ["content-type": "video/mp4"]
+        let apiOld = AlmaAPI(backend: old, scope: "mac-2", disk: DiskCache(directory: dir, capacity: 1 << 20))
+        XCTAssertNil(try await apiOld.videoPosterData(url: clip1, tall: 780))
+        XCTAssertEqual(old.streamCancels, 1)
+        XCTAssertNil(try await apiOld.videoPosterData(url: clip2, tall: 780))
+        XCTAssertEqual(old.gets.count, 1)
     }
 }

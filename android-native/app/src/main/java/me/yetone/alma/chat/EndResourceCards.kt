@@ -27,6 +27,8 @@ data class EndResource(val isFile: Boolean, val target: String, val title: Strin
 
     val isImage: Boolean get() = isFile && HerdrSent.isImage(target)
 
+    val isVideo: Boolean get() = isFile && ChatFileParts.isVideo(HerdrSent.name(target), null)
+
     /** The computer's route for the file (`/api/files-abs-binary`, as the
      *  desktop's own previews read files on disk). */
     val route: String? get() = if (isFile) AlmaApi.backendImagePath(target) else null
@@ -74,6 +76,7 @@ fun EndResourceCards(resources: List<EndResource>, modifier: Modifier = Modifier
                 val web = r.webUrl
                 when {
                     r.isImage && route != null -> RemoteImage(route)
+                    r.isVideo && route != null -> ChatVideoCard(route, r.name)
                     route != null -> SentFileCard(route, r.target, r.name, r.about)
                     web != null -> FileChip(r.name, "", Modifier.pressable { runCatching { uri.openUri(web) } }, detail = r.about ?: runCatching { java.net.URI(web).host }.getOrNull())
                 }

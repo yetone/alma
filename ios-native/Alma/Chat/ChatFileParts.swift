@@ -9,6 +9,7 @@
 import AVFoundation
 import AVKit
 import SwiftUI
+import UIKit
 
 struct ChatFilePart: View {
     let part: Part
@@ -49,7 +50,7 @@ struct ChatFilePart: View {
     }
 
     /// A file name the phone plays as video.
-    static func isVideoName(_ name: String) -> Bool {
+    nonisolated static func isVideoName(_ name: String) -> Bool {
         ["mp4", "m4v", "mov"].contains((name as NSString).pathExtension.lowercased())
     }
 
@@ -72,18 +73,22 @@ struct ChatFilePart: View {
     }
 }
 
-/// A video in the chat: a quiet card with a play button; a tap brings the
-/// clip over and plays it on a page of its own, full screen, with the
-/// system's controls (FullScreenVideo). It played inside the bubble, where
-/// SwiftUI's player has no full-screen button (Discord: TheSiren).
+/// A video in the chat: its first-frame cover with a play button (or a quiet
+/// card when no cover is available); a tap brings the clip over and plays it
+/// on a page of its own, full screen, with the system's controls
+/// (FullScreenVideo). It played inside the bubble, where SwiftUI's player has
+/// no full-screen button (Discord: TheSiren).
 struct ChatVideoCard: View {
     let url: String
     let name: String
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrComputer) private var computer
+    @State private var poster: UIImage?
     @State private var aspect: CGFloat = 16 / 9
     @State private var loading = false
     @State private var failure: String?
+    @State private var posterRetryable = false
+    @State private var retryTick = 0
 
     /// Clips already brought over this session, by url: scrolled back to,
     /// one plays again without fetching.
@@ -91,21 +96,60 @@ struct ChatVideoCard: View {
 
     private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
+    private var resolvedAPI: AlmaAPI? { app?.api(on: computer) }
+    private var resolvedScope: String? { resolvedAPI?.scope ?? computer ?? app?.pairing?.id }
+    private var linkSignal: String {
+        let hasAPI = resolvedAPI != nil ? "1" : "0"
+        if let computer {
+            let up = app?.agents(on: computer)?.connected == true ? "1" : "0"
+            return "\(computer):\(hasAPI):\(up)"
+        }
+        let online = app?.status == .online ? "1" : "0"
+        let route = app?.route?.rawValue ?? "-"
+        let gen = app?.connectionGeneration ?? 0
+        return "\(gen):\(hasAPI):\(online):\(route)"
+    }
+
+    /// Clamps extreme video dimensions so the card stays well-proportioned.
+    nonisolated static func clampedAspect(width: CGFloat, height: CGFloat) -> CGFloat? {
+        guard width > 0, height > 0 else { return nil }
+        return min(max(width / height, 0.4), 2.5)
+    }
+
     var body: some View {
+        let shown = poster ?? ImageCache.shared.cachedVideoPoster(url, scope: resolvedScope)
+        let cardAspect = shown.flatMap { Self.clampedAspect(width: $0.size.width, height: $0.size.height) } ?? aspect
         ZStack {
             Button(action: play) {
                 ZStack {
                     Theme.Surface.code
+                    if let shown {
+                        Image(uiImage: shown)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                            .clipped()
+                        LinearGradient(
+                            colors: [.clear, Color.black.opacity(0.55)],
+                            startPoint: UnitPoint(x: 0.5, y: 0.55),
+                            endPoint: .bottom
+                        )
+                    }
                     Circle()
-                        .fill(.regularMaterial)
+                        .fill(shown != nil ? AnyShapeStyle(Color.black.opacity(0.45)) : AnyShapeStyle(Material.regularMaterial))
+                        .overlay {
+                            if shown != nil {
+                                Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                            }
+                        }
                         .frame(width: 52, height: 52)
                         .overlay {
                             if loading {
-                                Spinner(size: .small)
+                                Spinner(size: .small, tint: shown != nil ? .white : nil)
                             } else {
                                 Image(systemName: failure == nil ? "play.fill" : "arrow.clockwise")
                                     .font(.system(size: 20, weight: .semibold))
-                                    .foregroundStyle(Theme.Text.primary)
+                                    .foregroundStyle(shown != nil ? Color.white : Theme.Text.primary)
                                     .offset(x: failure == nil ? 0.5 : 0)
                             }
                         }
@@ -113,7 +157,7 @@ struct ChatVideoCard: View {
                 .overlay(alignment: .bottomLeading) {
                     Text(failure ?? name)
                         .font(.caption2)
-                        .foregroundStyle(Theme.Text.secondary)
+                        .foregroundStyle(shown != nil ? Color.white.opacity(0.92) : Theme.Text.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .padding(.horizontal, 10)
@@ -130,9 +174,43 @@ struct ChatVideoCard: View {
             .accessibilityHint(Text("Plays the video"))
             .accessibilityIdentifier("chat.video")
         }
-        .aspectRatio(aspect, contentMode: .fit)
+        .aspectRatio(cardAspect, contentMode: .fit)
         .frame(maxWidth: 300, maxHeight: 380)
         .clipShape(shape)
+        .onChange(of: linkSignal) { _, _ in
+            if posterRetryable, poster == nil, resolvedAPI != nil {
+                posterRetryable = false
+                retryTick &+= 1
+            }
+        }
+        .task(id: "\(resolvedScope ?? "")\n\(resolvedAPI != nil)\n\(url)\n\(retryTick)") {
+            if let cached = ImageCache.shared.cachedVideoPoster(url, scope: resolvedScope) {
+                poster = cached
+                posterRetryable = false
+                return
+            }
+            if let copy = Self.copies[url], FileManager.default.fileExists(atPath: copy.path) {
+                if let local = await Self.frame(of: copy) {
+                    guard !Task.isCancelled else { return }
+                    ImageCache.shared.storeVideoPoster(local, for: url, scope: resolvedScope)
+                    poster = local
+                    return
+                }
+            }
+            guard AlmaAPI.previewPath(for: url, tall: 1) != nil, let api = resolvedAPI else { return }
+            switch await ImageCache.shared.loadVideoPoster(url: url, api: api) {
+            case .loaded(let img):
+                guard !Task.isCancelled else { return }
+                poster = img
+                posterRetryable = false
+            case .retryable:
+                guard !Task.isCancelled else { return }
+                posterRetryable = true
+            case .notFound, .permanent:
+                guard !Task.isCancelled else { return }
+                posterRetryable = false
+            }
+        }
     }
 
     private func play() {
@@ -147,7 +225,7 @@ struct ChatVideoCard: View {
             start(remote)
             return
         }
-        guard let api = app?.api(on: computer) else {
+        guard let api = resolvedAPI else {
             failure = String(localized: "Not connected to your computer.")
             return
         }
@@ -171,8 +249,17 @@ struct ChatVideoCard: View {
 
     private func start(_ file: URL) {
         FullScreenVideo.present(file)
-        // The card takes the clip's shape for the next look at it.
-        Task { if let shape = await Self.aspect(of: file) { aspect = shape } }
+        let scope = resolvedScope
+        let needsPoster = poster == nil && ImageCache.shared.cachedVideoPoster(url, scope: scope) == nil
+        // The card takes the clip's shape (and, when no server cover was
+        // available, its first frame) for the next look at it.
+        Task {
+            if let shape = await Self.aspect(of: file) { aspect = shape }
+            if needsPoster, file.isFileURL, let img = await Self.frame(of: file) {
+                ImageCache.shared.storeVideoPoster(img, for: url, scope: scope)
+                poster = img
+            }
+        }
     }
 
     /// The clip's width over its height, as it is shown (rotation applied).
@@ -181,9 +268,17 @@ struct ChatVideoCard: View {
         guard let track = try? await asset.loadTracks(withMediaType: .video).first,
               let loaded = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
         let shown = loaded.0.applying(loaded.1)
-        let w = abs(shown.width), h = abs(shown.height)
-        guard w > 0, h > 0 else { return nil }
-        return w / h
+        return clampedAspect(width: abs(shown.width), height: abs(shown.height))
+    }
+
+    /// First frame extracted locally once the clip is on disk (fallback when
+    /// talking to an older computer or one without a frame extractor).
+    private nonisolated static func frame(of file: URL) async -> UIImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: ImageCache.displayPixels, height: ImageCache.displayPixels)
+        guard let cg = try? await generator.image(at: .zero).image else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     /// The bytes under the clip's own name (AVPlayer goes by the extension).
