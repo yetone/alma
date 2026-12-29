@@ -56,7 +56,7 @@ type Window struct {
 
 // Account is one login's or key's allowance.
 type Account struct {
-	Provider string // claude, codex, agy, or Magpie's own id
+	Provider string // claude, codex, agy, kiro, or Magpie's own id
 	Icon     string // Magpie's icon id
 	Name     string
 	Account  string
@@ -277,7 +277,7 @@ func (a Account) at(now time.Time) Account {
 // in to by itself.
 func vendor(provider string) string {
 	switch provider {
-	case "claude", "codex":
+	case "claude", "codex", "kiro":
 		return provider
 	case "agy", "agy-tui", "antigravity":
 		return "agy"
