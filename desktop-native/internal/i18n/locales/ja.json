@@ -1826,6 +1826,7 @@
             },
             "hashlineEditLabel": "Hashline 編集モード（実験的）",
             "autoCollapseReasoning": "思考プロセスを折りたたむ",
+            "autoCollapseTurnProcess": "回答完了後に実行過程を折りたたむ",
             "listUnpickedSkills": {
                 "title": "選ばれなかったスキルを名前で一覧表示",
                 "desc": "自動選択で漏れたスキルを AI が読み込めるようにします"

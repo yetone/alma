@@ -36,11 +36,12 @@ const tfSnapFor = 150 * time.Millisecond
 // turnFold is what of a turn folds: its activity segments with their tool
 // rows, and its reasoning-with-images blocks.
 type turnFold struct {
-	msg     string // the message's id
-	segs    []turnFoldSeg
-	reasons []string // w5 reasoning block keys
-	tasks   []string // subagent (Task) card keys, as tkTaskBlock keys them
-	units   int      // tool calls and thinking blocks
+	processKey string // outer fold for a completed reply, when enabled
+	msg        string // the message's id
+	segs       []turnFoldSeg
+	reasons    []string // w5 reasoning block keys
+	tasks      []string // subagent (Task) card keys, as tkTaskBlock keys them
+	units      int      // tool calls and thinking blocks
 }
 
 type turnFoldSeg struct {
@@ -100,6 +101,12 @@ func (a *App) turnFoldAnyOpen(fs []turnFold, live bool) bool {
 	s := a.msgState()
 	segs := a.w5().act.segs
 	for _, f := range fs {
+		if f.processKey != "" {
+			if s.processOpen[f.processKey] {
+				return true
+			}
+			continue
+		}
 		for _, seg := range f.segs {
 			if sg := segs[seg.key]; live && sg != nil {
 				if sg.shown && !sg.pinned {
@@ -133,6 +140,9 @@ func (a *App) turnFoldSet(fs []turnFold, open bool, now time.Time) {
 	s.foldSnap, s.foldSnapUntil = s.foldSnap[:0], now.Add(tfSnapFor)
 	a.w5().floor.hand = now // w5FloorLetGo
 	for _, f := range fs {
+		if f.processKey != "" {
+			s.processOpen[f.processKey] = open
+		}
 		for _, seg := range f.segs {
 			st := s.segs[seg.key]
 			if st == nil {
@@ -206,7 +216,11 @@ func (a *App) userTurnFold(ts *threadState, msgs []api.Message, i int) (fs []tur
 		}
 		streaming := gen && j <= tail && tail <= end // as chatList hands it to msgRow
 		live = live || streaming
-		f := turnFoldFor(m, a.msgDerive(m, streaming))
+		d := a.msgDerive(m, streaming)
+		f := turnFoldFor(m, d)
+		if process, _ := a.completedProcess(m, d, streaming); process.processKey != "" {
+			f = &process
+		}
 		if f.units > 0 {
 			fs = append(fs, *f)
 			units += f.units

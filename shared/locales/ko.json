@@ -1776,6 +1776,7 @@
             "companionEnabled": "컴패니언 페르소나",
             "sidebarAlmaCard": "사이드바 상단의 Alma 카드",
             "autoCollapseReasoning": "Thinking 접기",
+            "autoCollapseTurnProcess": "답변 완료 후 진행 과정 접기",
             "autoSettle": {
                 "title": "활동 없는 채팅을 완료로 표시",
                 "description": "Inbox에서 한동안 활동이 없는 채팅을 완료로 옮겨요.",

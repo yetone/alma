@@ -29,6 +29,7 @@ func init() {
 		"chat.singleDollarTextMath":           false,
 		"chat.infographicEnabled":             true,
 		"chat.companionEnabled":               true,
+		"chat.autoCollapseTurnProcess":        false,
 		"chat.autoCollapseReasoning":          false,
 		"chat.defaultToolSelection":           "auto",
 		"chat.defaultSkillSelection":          "auto",
@@ -138,6 +139,8 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 			chatToolCallsRow(c, p, s)
 			chatSwitch(c, p, s, "settings-chat-collapse-reasoning", "chat.autoCollapseReasoning",
 				T("settings.chat.autoCollapseReasoning", "Fold thinking"), "", false, nil)
+			chatSwitch(c, p, s, "settings-chat-collapse-turn", "chat.autoCollapseTurnProcess",
+				T("settings.chat.autoCollapseTurnProcess", "Fold progress after each reply"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-suggestions", "chat.autoSuggestions.enabled",
 				T("settings.chat.autoSuggestions.enable", "Enable quick reply suggestions"), "", false, func(v bool) {
 					chatSetIn(s, "chat.autoSuggestions", []string{"enabled"}, "enabled", v)

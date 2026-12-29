@@ -1772,6 +1772,7 @@
             "companionEnabled": "Nhân vật đồng hành",
             "sidebarAlmaCard": "Thẻ Alma ở đầu thanh bên",
             "autoCollapseReasoning": "Tự động thu gọn quá trình suy luận",
+            "autoCollapseTurnProcess": "Thu gọn quá trình thực hiện sau mỗi phản hồi",
             "autoSettle": {
                 "title": "Đánh dấu Hoàn tất cho luồng không hoạt động",
                 "description": "Luồng trong Hộp thư không có hoạt động một thời gian sẽ chuyển sang Hoàn tất.",

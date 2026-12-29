@@ -146,6 +146,10 @@ Sections, top to bottom, with what each holds:
 - **Chat** — Temperature, Max tokens, turn time and cost limits, Show token
   usage, "Alma card at the top of the sidebar", auto-collapse of reasoning,
   history retention, marking inactive threads Done and auto-archiving.
+  Under Responses, "Fold progress after each reply" is off by default.
+  When enabled, progress stays visible while Alma works. Once it answers,
+  click the step count above the answer to review thinking, tool calls,
+  tasks and intermediate text.
 - **Image generation** — the model the image-gen skill uses.
 - **Token savings** — what RTK compression has saved.
 - **Prompts** — quick prompts you trigger with `/` in the composer.

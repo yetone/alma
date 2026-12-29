@@ -1776,6 +1776,7 @@
             "companionEnabled": "Companion persona",
             "sidebarAlmaCard": "Alma card at the top of the sidebar",
             "autoCollapseReasoning": "Fold thinking",
+            "autoCollapseTurnProcess": "Fold progress after each reply",
             "autoSettle": {
                 "title": "Mark inactive threads Done",
                 "description": "Inbox threads with no activity for a while move to Done.",
