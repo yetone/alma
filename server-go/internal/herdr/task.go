@@ -908,6 +908,23 @@ func (h *hubSession) failIfTrustPrompt(pane string) error {
 		"Ask the user whether to trust that folder; then `alma herdr answer --pane "+pane+" --option "+strconv.Itoa(trustYes(screen))+"` and `alma herdr send --pane "+pane+" \"<task>\"`")
 }
 
+func (h *hubSession) failIfDisconnectedShell(pane string) error {
+	screen, err := h.screenText(pane)
+	if err != nil {
+		return err
+	}
+	if screen == "" {
+		return nil
+	}
+	if disc := ParseScreenDisconnected(screen); disc != nil {
+		return rpcErr("agent_disconnected", disconnectedText(pane, disc.Agent, disc.JSON()))
+	}
+	if IsBareShellScreen(screen) {
+		return rpcErr("agent_disconnected", disconnectedText(pane, "", nil))
+	}
+	return nil
+}
+
 func (h *hubSession) paste(pane, text string) error {
 	if _, _, err := h.call("pane.send_text", paneParams(pane, "text", "\x1b[200~"+text+"\x1b[201~"), 0); err != nil {
 		return err
@@ -1003,6 +1020,11 @@ func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 			continue
 		}
 		if notReady || notActiveAgent.MatchString(e.message) {
+			if !waitReady && notActiveAgent.MatchString(e.message) {
+				if err := h.failIfDisconnectedShell(pane); err != nil {
+					return err
+				}
+			}
 			return h.paste(pane, text)
 		}
 		if e.isCode("agent_blocked") {
@@ -1158,6 +1180,9 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		}
 		if chat.agent == "" {
 			return nil, rpcErr("no_agent", req.pane+" is a shell with no agent in it; type a command into it with `alma herdr run --pane "+req.pane+" \"<command>\"`, or open a new chat in "+ws.label)
+		}
+		if chat.disconnected != nil || chat.status == "disconnected" {
+			return nil, rpcErr("agent_disconnected", disconnectedText(req.pane, chat.agent, chat.disconnected))
 		}
 		if chat.status == "working" {
 			return nil, rpcErr("busy", busyText(req.pane))
@@ -1624,6 +1649,24 @@ func busyText(pane string) string {
 
 func blockedText(pane string) string {
 	return pane + " is waiting on the user (`alma herdr answer --pane " + pane + "` answers its screen). To only show the user where it is, run `alma herdr card --pane " + pane + "`; to hand work over, pick a free chat or open a new one"
+}
+
+func disconnectedText(pane, agent string, disc *jsonx.Object) string {
+	label := "its agent"
+	if agent != "" {
+		label = agent
+	} else if disc != nil {
+		if a, _ := disc.Val("agent").(string); a != "" {
+			label = a
+		}
+	}
+	msg := pane + " is disconnected (" + label + " exited back to the shell), so nothing was sent."
+	if disc != nil {
+		if cmd, _ := disc.Val("command").(string); cmd != "" {
+			return msg + " Reconnect it first (e.g. `" + cmd + "`), restart the chat, or open a new chat with `alma herdr new`"
+		}
+	}
+	return msg + " Restart the chat or open a new chat with `alma herdr new`"
 }
 
 // coreFirst is coreFirst: Herdr Core's workspaces ahead of the old herdr's,
