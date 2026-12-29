@@ -726,6 +726,7 @@ func botIdentityPrompt(bot *bots.BotProfile, memDir string) string {
 		"- Chat history: when the answer depends on something said before and not in front of you — a past decision, who said what, a number or name agreed earlier, old context for a task — search it by keyword instead of guessing: `alma messages search \"<words>\" --bot " + bot.Slug + "` (your own chats; drop --bot to search every chat), `--sort time` for the newest first (default: best match), `--since 7d` / `--until 2026-12-01` for a time range, then `alma thread messages <threadId>` to read around a hit. Not for things already in this conversation.",
 		"- YOUR OWN ROUTINES: `alma bot routines " + bot.Slug + "` lists them. To schedule work for yourself, run `alma cron add <name> <at|every|cron> <schedule> --prompt \"...\" --bot " + bot.Slug + "`; each run wakes you and its result is posted in your DM (add `--deliver-to <chatId> --delivery-platform <platform>` to post it in one of your bound channels instead).",
 	}
+	lines = append(lines, "- YOUR HERDR CHATS: when `alma herdr new` / `send` / `follow` says you'll be told when the chat stops, say in a line what you handed over and end your turn. You are woken each time it stops, with what it said, to move it on or report the outcome. Never wait for it in your turn: no sleep, no polling `alma herdr chats`, no `alma cron` or timer.")
 	if bot.Description != "" {
 		lines = append(lines, "- Specialty: "+bot.Description)
 	}

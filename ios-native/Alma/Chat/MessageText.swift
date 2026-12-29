@@ -130,6 +130,16 @@ enum MessageText {
         return out
     }
 
+    /// A sent message as a list names it: one that begins with a note by the
+    /// words after it, or by what a note is called. The computer cuts a long
+    /// one off before its end.
+    static func shown(_ text: String) -> String {
+        guard text.hasPrefix("<system-reminder>") else { return text }
+        let end = text.range(of: "</system-reminder>", options: .backwards)?.upperBound ?? text.endIndex
+        let words = text[end...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? String(localized: "System note") : words
+    }
+
     // MARK: Markers
 
     /// The JSON on a reminder's first line after `<prefix>:`, if that is what it starts with.

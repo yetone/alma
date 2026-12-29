@@ -976,3 +976,27 @@ func TestBotIMAttemptCompletion(t *testing.T) {
 		t.Errorf("silent sentinel leaked into Bot IM stream: %q", texts)
 	}
 }
+
+// TestBotIMHidesSystemNotes: a turn Alma starts by herself in a bot's chat (a
+// herdr chat it handed work to stopped, a background task finished) opens with
+// a user message that is a system note and nothing else. It drew as a bubble
+// of the user's, tags and all. A list names it by what it is.
+func TestBotIMHidesSystemNotes(t *testing.T) {
+	at := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
+	const note = "<system-reminder>\n[A herdr chat you handed a coding task to has stopped.]\n</system-reminder>"
+	for text, shown := range map[string]string{note: "", note + "\n\nand now?": "and now?", "hi": "hi"} {
+		m := botIMMsgAt(t, "m", "user", at, map[string]any{"type": "text", "text": text})
+		if botIMVisible(&m) != (shown != "") {
+			t.Errorf("%q: visible %v", text, shown == "")
+		}
+		if shown == "" {
+			shown = "System note"
+		}
+		if got := snShown(text); got != shown {
+			t.Errorf("%q is listed as %q", text, got)
+		}
+	}
+	if got := snShown(note[:30]); got != "System note" {
+		t.Errorf("one cut off is listed as %q", got)
+	}
+}

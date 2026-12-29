@@ -379,4 +379,19 @@ class BotIMChatTest {
         val row = BotIMChat.rows(listOf(m), zone).single()
         assertEquals("Hey! It's past 1am — can't sleep? 😪", row!!.text)
     }
+
+    // A turn Alma starts by herself in a bot's chat (a herdr chat it handed
+    // work to stopped, a background task finished) opens with a user message
+    // that is a system note and nothing else: it drew as the user's own
+    // bubble, tags and all.
+    @Test fun systemNotesDrawNoBubble() {
+        val note = "<system-reminder>\n[A herdr chat you handed a coding task to has stopped.]\n</system-reminder>"
+        fun hidden(vararg parts: Part) = BotIMChat.hidden(message("u", MessageRole.User, parts.toList(), at(7, 0)))
+        assertEquals(true, hidden(text(0, note)))
+        assertEquals(false, hidden(text(0, "$note\nand now?")))
+        assertEquals(false, hidden(text(0, note), image(1)))
+        assertEquals("System note", TurnRailMark.of("u", note).text)
+        assertEquals("System note", TurnRailMark.of("u", note.take(30)).text)
+        assertEquals("and now?", TurnRailMark.of("u", "$note\nand now?").text)
+    }
 }

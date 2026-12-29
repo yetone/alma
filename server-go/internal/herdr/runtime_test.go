@@ -213,14 +213,15 @@ func TestRuntimeFollowsTasks(t *testing.T) {
 	timers.mu.Lock()
 	every := append([]float64(nil), timers.every...)
 	timers.mu.Unlock()
-	// The idle check, the restore of auto-archived chats, the move of
-	// settled chats into Herdr Core, the sleep sweep and the agent exits.
-	if len(every) != 5 || every[0] != 5*60_000 || every[1] != 60_000 || every[2] != 60_000 || every[3] != 60_000 || every[4] != 5_000 {
+	// The idle check, the bots' missed stops, the restore of auto-archived
+	// chats, the move of settled chats into Herdr Core, the sleep sweep and
+	// the agent exits.
+	if len(every) != 6 || every[0] != 5*60_000 || every[1] != 60_000 || every[2] != 60_000 || every[3] != 60_000 || every[4] != 60_000 || every[5] != 5_000 {
 		t.Fatalf("checks every %v", every)
 	}
 	r.Stop()
 	r.Stop()
-	if timers.stopped != 5 {
+	if timers.stopped != 6 {
 		t.Fatalf("the checks stopped %d times", timers.stopped)
 	}
 	n := old.snapshotCalls()

@@ -29,6 +29,13 @@ object RecoveryMessage {
     }
 }
 
+/** A turn Alma starts by herself ("a background task you started has
+ *  finished") opens with a user message that is a system note and nothing
+ *  else: nobody sent it. */
+val ChatMessage.isSystemNote: Boolean
+    get() = role == MessageRole.User && metadata.voice == null && parts.none { it.kind == PartKind.File } &&
+        MessageText.cached(plainText).run { notes.isNotEmpty() && copy(notes = mutableListOf()).isEmpty }
+
 /** The mark (0.4.1278+), `source: "recovery"` (2026-09+), or, for rows from before either, the envelope. */
 val ChatMessage.isRecoveryInjected: Boolean
     get() {

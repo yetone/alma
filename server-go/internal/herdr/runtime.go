@@ -29,6 +29,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -593,6 +594,8 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		PaneSession: r.PaneSession,
 		Items:       o.Items,
 		ReadScreen:  o.ReadScreen,
+		BotItems:    func(id string) ([]any, bool) { return r.paneItems(id, 60) },
+		BotScreen:   r.paneScreen,
 		SendRetry:   o.SendRetry,
 		DataDir:     o.DataDir,
 		Now:         r.o.Now,
@@ -894,6 +897,7 @@ func (r *Runtime) Start() {
 	r.Hub.Start()
 	if r.o.OnTaskStopped != nil {
 		r.stopTck = append(r.stopTck, r.o.Every(5*60_000, r.Follow.CheckIdle))
+		r.stopTck = append(r.stopTck, r.o.Every(60_000, r.Follow.CatchUp))
 	}
 	if r.o.Session == "" {
 		r.stopTck = append(r.stopTck, r.o.Every(60_000, func() { go r.RestoreAutoArchived() }))
@@ -984,7 +988,8 @@ func (r *Runtime) NameActivityTurns() { r.Turns.NameActivityTurns(r.snapshot()) 
 // Followed is followed(): the chats the personal agent follows, as the
 // running-tasks list shows them (none while herdr is down).
 func (r *Runtime) Followed() ([]*jsonx.Object, error) {
-	return FollowedChats(r.Watches.All(), r.snapshot(), r.Hub.Online())
+	mine := slices.DeleteFunc(r.Watches.All(), func(w *jsonx.Object) bool { return FollowerOf(w).BotID != "" })
+	return FollowedChats(mine, r.snapshot(), r.Hub.Online())
 }
 
 // MarkPhoneSeen is markPhoneSeen: the phone opened the agents screen, and

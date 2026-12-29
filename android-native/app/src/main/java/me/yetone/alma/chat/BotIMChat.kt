@@ -213,10 +213,11 @@ object BotIMChat {
      *  keep a promise (personalNudge), whose "[System: Your last message
      *  told the user…" showed as the user's own bubble (Discord: junjie), and
      *  startup recovery's envelope (RecoveryMessage.kt), whose "[System: The
-     *  app was restarted…" did the same (yetone, 12-22). */
+     *  app was restarted…" did the same (yetone, 12-22), and a system
+     *  note (isSystemNote). */
     fun hidden(m: ChatMessage): Boolean =
         m.metadata.isCompactionSummary || m.metadata.isCompactionIndicator || m.isSilentReply || m.isHiddenRepeat ||
-            (m.role == MessageRole.User && m.metadata.raw["personalNudge"]?.bool == true) || m.isRecoveryInjected
+            (m.role == MessageRole.User && m.metadata.raw["personalNudge"]?.bool == true) || m.isRecoveryInjected || m.isSystemNote
 
     /** The words a bubble shows: text parts (and a completion's answer), with
      *  the model's tool-placeholder lines taken out. */

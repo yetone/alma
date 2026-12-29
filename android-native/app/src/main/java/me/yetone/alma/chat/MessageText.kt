@@ -10,6 +10,7 @@
 package me.yetone.alma.chat
 
 import me.yetone.alma.support.JsonValue
+import me.yetone.alma.support.L10n
 
 object MessageText {
     data class Quote(
@@ -115,6 +116,13 @@ object MessageText {
         out.segments = segments(text, skills)
         return out
     }
+
+    /** A sent message as a list names it: one that begins with a note by the
+     *  words after it, or by what a note is called. The computer cuts a long
+     *  one off before its end. */
+    fun shown(text: String): String =
+        if (!text.startsWith("<system-reminder>")) text
+        else text.substringAfterLast("</system-reminder>", "").trim().ifEmpty { L10n.tr("System note") }
 
     // MARK: Markers
 

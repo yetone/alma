@@ -330,6 +330,8 @@ type roomRunner struct {
 	// putOff: the run at work left its answer to a later try. The try's
 	// timer (retry) can fire before the run has ended, so it is no sign.
 	putOff bool
+	// news: the run at work has news for this bot alone (room_news.go).
+	news bool
 }
 
 // roomLaneState is a room's concurrent floor.
@@ -1036,7 +1038,13 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	log := host.RoomLog(ctx, r.room, roomLogWindow)
 	unread := roomUnreadSince(log, bot.ID, seen)
 	turnModel := o.botTurnModel(ctx, host, bot, r.room)
+	news, newsDone := o.memberNews(ctx, host, r)
+	answered := false
+	defer func() { newsDone(answered) }()
 	wake, note, why := resumed && len(unread) > 0, "", ""
+	if news != "" {
+		wake, note = true, roomNewsWhy
+	}
 	if !wake {
 		wake, note, why = o.roomTriageGate(ctx, host, room, bot, log, unread, directed, humanAt, turnModel)
 	}
@@ -1111,6 +1119,9 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 	// newest state.
 	log = host.RoomLog(ctx, r.room, roomLogWindow)
 	delta, newest, files := roomDelta(room, bot, log, seen, fresh)
+	if news != "" {
+		delta = strings.TrimSpace(news + "\n\n" + delta)
+	}
 	if delta == "" {
 		return
 	}
@@ -1179,6 +1190,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 		}
 		hold := o.commitLane(ctx, host, r, room, bot, out.text, out.model(turnModel))
 		if hold == nil {
+			answered = true
 			return
 		}
 		if _, stop := o.roomBudgetSpent(context.WithoutCancel(ctx), host, r.room); stop {
@@ -1854,7 +1866,7 @@ func (o *Orchestrator) commitLane(ctx context.Context, host RoomHost, r *roomRun
 	pausedSelf := r.pausedRoom
 	owes, ownerHeld, heldRun := !r.owed.IsZero(), r.ownerHeld, r.heldRun
 	// The owner waits for this member and has not heard from it.
-	unanswered := owes && st.spoke[bot.ID] == 0
+	unanswered := owes && (r.news || st.spoke[bot.ID] == 0)
 	directed := maps2Clone(st.directed)
 	o.mu.Unlock()
 	if roomPaused && !pausedSelf {

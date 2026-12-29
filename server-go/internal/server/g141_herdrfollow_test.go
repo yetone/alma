@@ -103,8 +103,8 @@ func TestG141HerdrFollow(t *testing.T) {
 		"run-other": "", "chat": "", "gone": "",
 	} {
 		got, ok := hub.FollowerOf(thread)
-		if got != want || ok != (want != "") {
-			t.Errorf("followerOf(%s) = %q %v, want %q", thread, got, ok, want)
+		if got.ThreadID != want || got.BotID != "" || ok != (want != "") {
+			t.Errorf("followerOf(%s) = %+v %v, want %q", thread, got, ok, want)
 		}
 	}
 
@@ -166,7 +166,7 @@ func TestG141HerdrFollowNoAgent(t *testing.T) {
 	if !hub.Follows {
 		t.Fatal("follows is !!onTaskStopped")
 	}
-	if f, ok := hub.FollowerOf("main"); ok || f != "" {
+	if f, ok := hub.FollowerOf("main"); ok || f.ThreadID != "" {
 		t.Fatal(f)
 	}
 	w, _ := jsonx.Parse([]byte(`{"paneId":"w1:p2","threadId":"main","task":"x","workspace":"Alma"}`))
@@ -180,9 +180,9 @@ func TestG141HerdrFollowNoAgent(t *testing.T) {
 	}
 	// Hooks a caller brings are kept.
 	o2 := herdr.RuntimeOptions{OnTaskStopped: func(herdr.TaskStop) {}}
-	hub2 := herdr.RuntimeHubOptions{FollowerOf: func(string) (string, bool) { return "x", true }}
+	hub2 := herdr.RuntimeHubOptions{FollowerOf: func(string) (herdr.Follower, bool) { return herdr.Follower{ThreadID: "x"}, true }}
 	g.s.herdrFollow(&o2, &hub2)
-	if f, _ := hub2.FollowerOf("y"); f != "x" {
+	if f, _ := hub2.FollowerOf("y"); f.ThreadID != "x" {
 		t.Fatal(f)
 	}
 }

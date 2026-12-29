@@ -280,7 +280,7 @@ func cvBuildTurns(msgs []api.Message, srv []api.ThreadTurn, turns []cvTurn, ids 
 				continue
 			}
 			text := strings.TrimSpace(x.Text)
-			turns = append(turns, cvTurn{msg: -1, title: relayShown(text), length: len(text)})
+			turns = append(turns, cvTurn{msg: -1, title: relayShown(snShown(text)), length: len(text)})
 			ids = append(ids, x.ID)
 		}
 	}

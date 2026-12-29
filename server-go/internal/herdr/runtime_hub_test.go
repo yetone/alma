@@ -56,9 +56,9 @@ func TestRuntimeHub(t *testing.T) {
 	hub := r.RuntimeHub(RuntimeHubOptions{
 		Host:    func() any { return "Studio" },
 		Follows: true,
-		FollowerOf: func(thread string) (string, bool) {
+		FollowerOf: func(thread string) (Follower, bool) {
 			follows = true
-			return "agent-" + thread, thread == "t1"
+			return Follower{ThreadID: "agent-" + thread}, thread == "t1"
 		},
 	})
 	op := func(name, args string) string {

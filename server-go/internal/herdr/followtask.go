@@ -38,6 +38,9 @@ type TaskFollowOptions struct {
 	Items func(paneID string) (items []any, ok bool)
 	// ReadScreen is pane.read of the visible text, in 3 s.
 	ReadScreen func(paneID string) (string, error)
+	// BotItems and BotScreen are the two for a bot's chat.
+	BotItems  func(paneID string) (items []any, ok bool)
+	BotScreen func(paneID string) (string, error)
 	// SendRetry sends the chat "继续" (sendTask with the pane), then kicks
 	// the hub.
 	SendRetry func(paneID string) error
@@ -247,12 +250,17 @@ func (f *TaskFollow) waitsOnItself(pane string) bool {
 func (f *TaskFollow) stopOf(watch *jsonx.Object, status string) TaskStop {
 	pane, _ := watch.Val("paneId").(string)
 	items, _ := f.items(pane)
+	readScreen := f.o.ReadScreen
+	if FollowerOf(watch).BotID != "" && f.o.BotItems != nil {
+		items, _ = f.o.BotItems(pane)
+		readScreen = f.o.BotScreen
+	}
 	question, _ := PendingQuestion(items)
 	var prompt *pendingPrompt
 	if status == "blocked" || question != "" {
 		screen := ""
-		if f.o.ReadScreen != nil {
-			if s, err := f.o.ReadScreen(pane); err == nil {
+		if readScreen != nil {
+			if s, err := readScreen(pane); err == nil {
 				screen = s
 			}
 		}
