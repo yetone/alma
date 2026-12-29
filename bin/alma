@@ -16,18 +16,28 @@ const BASE_URL = process.env.ALMA_API_URL || 'http://localhost:23001';
  * A command run by an ACP agent (codex-acp, Claude Code via ACP) gets its
  * thread from the agent's spawn env, and the turn in flight from the file
  * ALMA_TURN_FILE names, which Alma rewrites at each prompt — the agent process
- * outlives the turn, so its env cannot carry the message id
+ * outlives the turn, so its env cannot carry the message id or bot authority
  * (electron/acp-thread-env.ts).
  */
 (function fillFromAcpTurnFile() {
     const file = process.env.ALMA_TURN_FILE;
     if (!file) return;
+    // A reusable ACP process may have inherited another turn's authority.
+    // Only the current file can supply it; native Bash has no turn file.
+    delete process.env.ALMA_BOT_ID;
+    delete process.env.ALMA_ROOM_ID;
+    delete process.env.ALMA_TURN_TOKEN;
     try {
         const turn = JSON.parse(_fs.readFileSync(file, 'utf8'));
         if (!turn || typeof turn.threadId !== 'string' || !turn.threadId) return;
         if (!process.env.ALMA_THREAD_ID) process.env.ALMA_THREAD_ID = turn.threadId;
         if (process.env.ALMA_THREAD_ID !== turn.threadId) return;
         if (!process.env.ALMA_MESSAGE_ID && typeof turn.messageId === 'string' && turn.messageId) process.env.ALMA_MESSAGE_ID = turn.messageId;
+        if (typeof turn.messageId !== 'string' || !turn.messageId || process.env.ALMA_MESSAGE_ID !== turn.messageId) return;
+        if (typeof turn.botId !== 'string' || !turn.botId || typeof turn.turnToken !== 'string' || !turn.turnToken) return;
+        process.env.ALMA_BOT_ID = turn.botId;
+        process.env.ALMA_TURN_TOKEN = turn.turnToken;
+        if (typeof turn.roomThreadId === 'string' && turn.roomThreadId) process.env.ALMA_ROOM_ID = turn.roomThreadId;
     } catch {
         // No turn file (the session ended): ALMA_THREAD_ID from the env still stands.
     }

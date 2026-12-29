@@ -73,6 +73,8 @@ type Deps struct {
 	// says between turns; false when the thread can't take it now. nil: such
 	// words are dropped.
 	Say func(threadID, text string) bool
+	// BotTurnEnv mints authority for one prompt; its cleanup revokes it.
+	BotTurnEnv func(ctx context.Context, threadID string) (map[string]string, func())
 }
 
 // Host is the server's ACP host; one per server.
@@ -143,6 +145,7 @@ func New(d Deps) *Host {
 	md := d.Manager
 	md.Spawn = acpsession.ModelSpawn(acpsession.ModelSpawnOptions{Stderr: d.Stderr, Spawn: d.Spawn, ToolProxyServer: acp.NodeToolProxyServer})
 	md.TurnContext = acpsession.TurnFromContext
+	md.BotTurnEnv = d.BotTurnEnv
 	md.EndAtReply = func(threadID string) bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()

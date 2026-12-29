@@ -72,11 +72,11 @@ func TestTurnStateFor(t *testing.T) {
 		tid, mid string
 		want     TurnState
 	}{
-		{"t-1", "m-1", TurnState{"t-1", "m-1"}},
+		{"t-1", "m-1", TurnState{ThreadID: "t-1", MessageID: "m-1"}},
 		{"t-2", "m-2", TurnState{ThreadID: "t-1"}},
 		{"", "", TurnState{ThreadID: "t-1"}},
 		{"t-1", "", TurnState{ThreadID: "t-1"}},
-		{"", "m-3", TurnState{"t-1", "m-3"}},
+		{"", "m-3", TurnState{ThreadID: "t-1", MessageID: "m-3"}},
 	}
 	for _, c := range cases {
 		if got := TurnStateFor("t-1", c.tid, c.mid); got != c.want {
