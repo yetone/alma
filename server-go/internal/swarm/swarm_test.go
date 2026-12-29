@@ -694,6 +694,17 @@ func TestRevivesStoppedWorker(t *testing.T) {
 	}
 }
 
+func TestAgyAgentAddAndModelGuard(t *testing.T) {
+	r := newRig(t)
+	res := r.add("pane", "w1:p1", "name", "scout", "agent", "agy", "model", "gemini-4-hydrogen-high", "brief", "inspect")
+	if len(res.Added) != 1 || res.Added[0].Name != "scout" {
+		t.Fatalf("%+v", res)
+	}
+	if _, err := r.svc.Model(obj("pane", "w1:p1", "name", "scout", "model", "gemini-4-neon-medium")); err == nil || !strings.Contains(err.Error(), "Codex and agy change model only via kill and add") {
+		t.Fatalf("expected agy model-switch refusal, got %v", err)
+	}
+}
+
 func TestRefusals(t *testing.T) {
 	r := newRig(t)
 	if _, err := r.svc.PostText(obj("pane", "w1:p9", "text", "hi")); err == nil || !strings.Contains(err.Error(), "no swarm") {

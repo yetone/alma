@@ -10,8 +10,8 @@ import { MARKER } from '../herdr/send-skill';
 export const SWARM_SKILL_NAME = 'alma-swarm';
 
 export const SWARM_SKILL = `---
-name: swarm
-description: "Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID set). Also read this if your first message says you are a member of a swarm."
+name: alma-swarm
+description: "Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/alma-swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID set). Also read this if your first message says you are a member of a swarm."
 allowed-tools:
   - Bash
 ---
@@ -89,7 +89,7 @@ alma swarm add parser --brief "You own src/parser.rs. Make the three failing cas
      conversation. Say what it owns, what it must not touch, what it needs to
      know that it cannot easily find, and what "done" looks like.
    - Workers run your own agent and model unless the user asks otherwise
-     (\`--agent claude|codex|pi\`, \`--model <m>\`). Never pick other models on
+     (\`--agent claude|codex|pi|agy\`, \`--model <m>\`). Never pick other models on
      your own initiative.
    - Many copies of one role: \`--n 4\` (or \`--task "slice 1" --task "slice 2"\`)
      makes \`name-1\`…\`name-k\`; \`@name\` and \`kill name\` address the group.
@@ -163,7 +163,7 @@ is nothing left for them; a waiting worker costs nothing.
 ## Things that will bite
 
 - \`kill\` is permanent and closes the chat; it is never a pause.
-- A switched model keeps the member's conversation; Codex can't be switched,
+- A switched model keeps the member's conversation; Codex and agy can't be switched,
   kill and re-add it with \`--model\` instead. Switch only a waiting member.
 - The board outlives every turn: \`alma swarm read --since 0\` if you lose
   your place.

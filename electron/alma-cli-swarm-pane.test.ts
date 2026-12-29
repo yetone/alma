@@ -63,6 +63,19 @@ describe('alma swarm in a herdr chat', () => {
         expect(alma.panes).toEqual(['w1:p3']);
     });
 
+    it('accepts --pane override outside a herdr chat', async () => {
+        const alma = await fakeAlma();
+        const base = { ...process.env };
+        delete base.HERDR_PANE_ID;
+        delete base.HC_TERMINAL_ID;
+        const { stdout, stderr } = await execFileAsync(process.execPath, [cliPath, 'swarm', 'status', '--pane', 'hc:t9'], {
+            env: { ...base, ALMA_API_URL: alma.url } as NodeJS.ProcessEnv,
+        });
+        expect(stderr).toBe('');
+        expect(stdout).toContain('ok');
+        expect(alma.panes).toEqual(['hc:t9']);
+    });
+
     it('still refuses outside any herdr chat', async () => {
         const alma = await fakeAlma();
         const r = await run({ ALMA_API_URL: alma.url });

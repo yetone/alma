@@ -112,7 +112,7 @@ function isAgyDir(dir: string): boolean {
  * (electron/swarm/skill.ts).
  */
 export function skillStaysOut(name: string, dir: string): boolean {
-    return name === 'alma-swarm' && (isAgyDir(dir) || (path.basename(dir) === 'skills' && path.basename(path.dirname(dir)) === '.agents'));
+    return name === 'alma-swarm' && isAgyDir(dir);
 }
 
 /**
@@ -225,7 +225,7 @@ export function installManagedSkill(name: string, text: string, dirs = agentSkil
             continue;
         }
         if (isAgyDir(dir)) continue; // agy has it from ~/.agents/skills
-        if (out.length === 0 && inAgentsDir(name, dirs) && hasInAgentsDir(name, dir, dirs)) {
+        if (inAgentsDir(name, dirs) && hasInAgentsDir(name, dir, dirs)) {
             removeManagedSkill(name, [dir]);
             continue;
         }
