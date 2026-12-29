@@ -154,6 +154,9 @@ func (a *App) pickFolderFrom(from string, set func(string)) {
 		}
 		return
 	}
+	if a.pickFolderInWeb(from, set) {
+		return
+	}
 	go func() {
 		// Looked at here and not by the picker: a stopped WSL distro starts
 		// for it, and that takes seconds.

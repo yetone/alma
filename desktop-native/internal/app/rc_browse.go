@@ -36,10 +36,23 @@ func (a *App) rcPickDir(done func(dir string), cancel func()) {
 	a.rcPickDirAt("", "", done, cancel)
 }
 
+// pickFolderInWeb asks for a folder through the server's folder browser
+// when the app runs in a browser tab (no native folder dialog); it reports
+// whether it took the request. done runs on the UI goroutine.
+func (a *App) pickFolderInWeb(from string, done func(string)) bool {
+	if !webFileUI {
+		return false
+	}
+	a.rcPickDirAt(from, "", func(dir string) {
+		a.update(func() { done(dir) })
+	}, nil)
+	return true
+}
+
 // rcPickDirAt is rcPickDir opening at start ("" for the default), titled
 // title.
 func (a *App) rcPickDirAt(start, title string, done func(dir string), cancel func()) {
-	if !a.rcRemote() && !webBuild {
+	if !a.rcRemote() && !webFileUI {
 		if !mygo.App.IsReady() {
 			if cancel != nil {
 				cancel()

@@ -759,7 +759,7 @@ func (a *App) rcView(c *ui.Context) bool {
 // sidebar draws them on its side), and a remote chat's parent's plugin
 // and prompt-app boxes.
 func (a *App) rcOverlays(c *ui.Context, p *theme.Palette) {
-	if a.rcRemote() || webBuild {
+	if a.rcRemote() || webFileUI {
 		a.rcBrowseDialog(c, p) // rc_browse.go
 	}
 	r := a.rcRoot()

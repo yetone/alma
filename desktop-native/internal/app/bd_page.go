@@ -837,6 +837,9 @@ func (a *App) bdPickFolder(v *string) {
 	if !bdPickReady() {
 		return
 	}
+	if a.pickFolderInWeb("", func(path string) { *v = path }) {
+		return
+	}
 	win := a.win
 	go func() {
 		if path := bdPickDir(win); path != "" {
