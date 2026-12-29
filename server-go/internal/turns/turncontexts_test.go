@@ -79,6 +79,26 @@ func TestPlaceTurnContexts(t *testing.T) {
 	}
 }
 
+func TestPlaceTurnContextsRepeatsRestoredFileMemory(t *testing.T) {
+	fileA := "\n\nFILE-BASED MEMORY — Language = A"
+	fileB := "\n\nFILE-BASED MEMORY — Language = B"
+	saved := map[string]turnContext{
+		"u1": {dynamic: "date" + fileA},
+		"u2": {dynamic: "date"},
+		"u3": {dynamic: "date" + fileB},
+	}
+	msgs := []ai.ModelMessage{
+		tcUser("one"), tcAssistant("ok"),
+		tcUser("two"), tcAssistant("ok"),
+		tcUser("three"), tcAssistant("ok"), tcUser("four"),
+	}
+	fresh := turnContext{dynamic: "date" + fileA}
+	c, _, ok := placeTurnContexts(msgs, []string{"u1", "u2", "u3", "u4"}, saved, fresh, fileA, nil)
+	if !ok || c.dynamic != "date"+fileA {
+		t.Fatalf("context = %#v, want restored file memory", c)
+	}
+}
+
 // The skills picked and the cards of the objects mentioned are said once, and
 // again only when they change or the message that said them is gone.
 func TestPlaceTurnContextsOnce(t *testing.T) {

@@ -102,6 +102,21 @@ next:
 	return out
 }
 
+func fileMemoryFromDynamic(dynamic string) string {
+	const marker = "\n\nFILE-BASED MEMORY —"
+	start := strings.Index(dynamic, marker)
+	if start < 0 {
+		return ""
+	}
+	end := len(dynamic)
+	for _, boundary := range []string{"\n\nTHREAD ID -", "\n\nPARENT THREAD"} {
+		if i := strings.Index(dynamic[start+len(marker):], boundary); i >= 0 {
+			end = min(end, start+len(marker)+i)
+		}
+	}
+	return dynamic[start:end]
+}
+
 // placeTurnContexts is turnContext.ts's: the saved contexts go into the
 // earlier user messages (paired by order when the counts match), the current
 // one gets its saved context or the fresh one minus what an earlier turn
@@ -132,13 +147,26 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 		ctx = kept
 	} else {
 		memory, dynamic := fresh.memory, fresh.dynamic
-		if fileMemory != "" {
+		latestFileMemory := ""
+		for i := len(earlier) - 1; i >= 0; i-- {
+			if current := fileMemoryFromDynamic(earlier[i].dynamic); current != "" {
+				latestFileMemory = current
+				break
+			}
+		}
+		fileMemoryWasRepeated := latestFileMemory != ""
+		if fileMemoryWasRepeated {
+			fileMemoryWasRepeated = latestFileMemory == fileMemory
+		} else {
 			for _, c := range earlier {
 				if strings.Contains(c.dynamic, fileMemory) {
-					dynamic = strings.Replace(dynamic, fileMemory, "", 1)
+					fileMemoryWasRepeated = true
 					break
 				}
 			}
+		}
+		if fileMemory != "" && fileMemoryWasRepeated {
+			dynamic = strings.Replace(dynamic, fileMemory, "", 1)
 		}
 		if memory != "" {
 			for _, c := range earlier {

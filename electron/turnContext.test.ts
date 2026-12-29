@@ -42,6 +42,23 @@ describe('placeTurnContexts', () => {
         expect(placed?.context).toEqual({ memory: '', dynamic: 'date2 ' });
     });
 
+    it('repeats a file memory restored after a newer file version', () => {
+        const fileA = '\n\nFILE-BASED MEMORY — Language = A';
+        const fileB = '\n\nFILE-BASED MEMORY — Language = B';
+        const saved = new Map<string, TurnContext>([
+            ['u1', { memory: '', dynamic: 'date' + fileA }],
+            ['u2', { memory: '', dynamic: 'date' }],
+            ['u3', { memory: '', dynamic: 'date' + fileB }],
+        ]);
+        const placed = placeTurnContexts(
+            [user('one'), assistant('ok'), user('two'), assistant('ok'), user('three'), assistant('ok'), user('four')],
+            ['u1', 'u2', 'u3', 'u4'],
+            saved,
+            { memory: '', dynamic: 'date' + fileA, fileMemory: fileA, once: [] },
+        );
+        expect(placed?.context.dynamic).toBe('date' + fileA);
+    });
+
     it('only touches the last user message when the pairing is unknown', () => {
         const saved = new Map<string, TurnContext>([['u1', { memory: '', dynamic: 'date1' }]]);
         const messages = [user('one'), assistant('ok'), user('two')];

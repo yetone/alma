@@ -69,6 +69,16 @@ export function newOnceBlocks(once: readonly string[], earlier: readonly TurnCon
     });
 }
 
+function fileMemoryFromDynamic(dynamic: string): string {
+    const start = dynamic.indexOf('\n\nFILE-BASED MEMORY —');
+    if (start < 0) return '';
+    const ends = ['\n\nTHREAD ID -', '\n\nPARENT THREAD']
+        .map(marker => dynamic.indexOf(marker, start + 2))
+        .filter(index => index >= 0);
+    const end = ends.length > 0 ? Math.min(...ends) : dynamic.length;
+    return dynamic.slice(start, end);
+}
+
 /**
  * Apply the saved contexts to the earlier user messages and decide the current
  * one: its saved context when it has one (a continuation or a retry), else the
@@ -107,7 +117,11 @@ export function placeTurnContexts(
         context = kept;
     } else {
         let { memory, dynamic } = fresh;
-        if (fresh.fileMemory && earlier.some(c => c.dynamic.includes(fresh.fileMemory))) {
+        const latestFileMemory = [...earlier].reverse().map(c => fileMemoryFromDynamic(c.dynamic)).find(Boolean);
+        const fileMemoryWasRepeated = latestFileMemory
+            ? latestFileMemory === fresh.fileMemory
+            : earlier.some(c => c.dynamic.includes(fresh.fileMemory));
+        if (fresh.fileMemory && fileMemoryWasRepeated) {
             dynamic = dynamic.replace(fresh.fileMemory, '');
         }
         if (memory && earlier.some(c => c.memory === memory)) memory = '';
