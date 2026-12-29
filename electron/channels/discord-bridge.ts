@@ -8,6 +8,7 @@
  */
 
 import { WebSocket } from 'ws';
+import { extractFilePaths } from './file-paths';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
@@ -1246,7 +1247,6 @@ export class DiscordBridge {
 
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
             const parts = parsed.parts || [];
-            const filePathRegex = /([/~](?:[^\s`"'<>()[\]{}])+\.\w+)/g;
 
             const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tiff', 'heic', 'heif', 'avif']);
             const VIDEO_EXTS = new Set(['mp4', 'mov', 'avi', 'mkv', 'webm']);
@@ -1257,8 +1257,8 @@ export class DiscordBridge {
                 if (!partType.startsWith('tool-')) continue;
                 const text = typeof part.result === 'string' ? part.result : part.text || '';
                 if (!text) continue;
-                for (const match of text.matchAll(filePathRegex)) {
-                    let fp = match[1].replace(/[.,;:!?)]+$/, '');
+                for (const candidate of extractFilePaths(text)) {
+                    let fp = candidate;
                     if (fp.startsWith('~')) fp = fp.replace('~', process.env.HOME || os.homedir());
                     if (fp.includes('/selfies/') || fp.includes('/alma/selfies')) continue;
                     if (alreadySent.has(fp)) continue;
@@ -1563,16 +1563,12 @@ export class DiscordBridge {
             const voiceSentByTool = this.voiceSentByToolIn(data.threadId, resolvedMessageId);
 
             // Extract file paths and send as attachments
-            const filePathRegex = /([/~](?:[^\s`"'<>()[\]{}])+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|ogg|opus|aac|pdf|zip|csv|xlsx))/gi;
-            const filePaths: string[] = [];
-            let match;
-            while ((match = filePathRegex.exec(finalText)) !== null) {
-                const fp = match[1];
-                if (fs.existsSync(fp)) filePaths.push(fp);
-            }
+            const filePaths = extractFilePaths(finalText).filter((fp) => fs.existsSync(fp));
 
             // Send text (split if > 2000 chars)
-            const cleanedText = finalText.replace(filePathRegex, '').trim();
+            let cleanedText = finalText;
+            for (const fp of filePaths) cleanedText = cleanedText.split(fp).join('');
+            cleanedText = cleanedText.trim();
             debugLog(
                 `[DiscordBridge] handleGenerationCompleted: cleanedText length=${cleanedText.length}, channelId=${gen.channelId}, filePaths=${filePaths.length}`
             );

@@ -132,6 +132,7 @@ import { listModelPickerProviders, getModelPickerProvider } from './model-picker
 import { shouldSendVoiceSmart as decideVoiceReply } from './tts-utils';
 import { transcribeCloud } from '../speech';
 import { isSilentReply } from './silent-reply';
+import { extractFilePaths } from './file-paths';
 import {
     DeliveredMessageTracker,
     addBridgeDeltaText,
@@ -2635,8 +2636,6 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
             if (!lastAsst) return;
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
             const parts = parsed.parts || [];
-            // Match any file path in tool results
-            const filePathRegex = /([/~](?:[^\s`"'<>()[\]{}])+\.\w+)/g;
             const sentPaths = new Set<string>();
 
             const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tiff', 'tif', 'heic', 'heif', 'avif']);
@@ -2648,10 +2647,8 @@ Reply with ONLY "YES" or "NO". Nothing else.`,
                 if (!partType.startsWith('tool-')) continue;
                 const text = typeof part.result === 'string' ? part.result : part.text || '';
                 if (!text) continue;
-                const matches = text.matchAll(filePathRegex);
-                for (const match of matches) {
-                    let filePath = match[1];
-                    filePath = filePath.replace(/[.,;:!?)]+$/, '');
+                for (const candidate of extractFilePaths(text)) {
+                    let filePath = candidate;
                     if (filePath.startsWith('~')) {
                         filePath = filePath.replace('~', process.env.HOME || os.homedir());
                     }

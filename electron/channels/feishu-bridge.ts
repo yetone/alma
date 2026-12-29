@@ -37,6 +37,7 @@ import {
 import { stripSentPrefix } from './sent-text';
 import { transcribeVoiceFile } from './voice-file';
 import { isEmptyStreamError, isSilentReply } from './silent-reply';
+import { extractFilePaths } from './file-paths';
 import { databaseService } from '../database-sqlite';
 import { goFeishuBrain } from './go-brain-wire';
 
@@ -996,7 +997,6 @@ SELFIE RULES: wear normal everyday clothes (T-shirt, hoodie, sweater, blouse). K
 
             const parsed = typeof lastAsst.message === 'string' ? JSON.parse(lastAsst.message) : lastAsst.message;
             const parts = parsed.parts || [];
-            const filePathRegex = /([/~](?:[^\s`"'<>()[\]{}])+\.\w+)/g;
 
             const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'tiff', 'heic', 'heif', 'avif']);
 
@@ -1005,8 +1005,8 @@ SELFIE RULES: wear normal everyday clothes (T-shirt, hoodie, sweater, blouse). K
                 if (!partType.startsWith('tool-')) continue;
                 const text = typeof part.result === 'string' ? part.result : part.text || '';
                 if (!text) continue;
-                for (const match of text.matchAll(filePathRegex)) {
-                    let fp = match[1].replace(/[.,;:!?)]+$/, '');
+                for (const candidate of extractFilePaths(text)) {
+                    let fp = candidate;
                     if (fp.startsWith('~')) fp = fp.replace('~', process.env.HOME || os.homedir());
                     if (fp.includes('/selfies/') || fp.includes('/alma/selfies')) continue;
                     if (alreadySent.has(fp)) continue;
@@ -1170,16 +1170,13 @@ SELFIE RULES: wear normal everyday clothes (T-shirt, hoodie, sweater, blouse). K
             }
 
             // 提取文件路径并作为附件发送
-            const filePathRegex = /(?:^|\s)(\/[\w./-]+\.(?:jpg|jpeg|png|gif|webp|mp4|mp3|wav|pdf|zip|csv|xlsx))\b/gi;
-            const filePaths: string[] = [];
-            let match;
-            while ((match = filePathRegex.exec(finalText)) !== null) {
-                const fp = match[1];
-                if (fs.existsSync(fp)) filePaths.push(fp);
-            }
+            const filePaths = extractFilePaths(finalText).filter((fp) => fs.existsSync(fp));
 
-            // 发送文本
-            const cleanedText = finalText.replace(filePathRegex, '').trim();
+            // 发送文本:每次只移除已确认存在的文件路径本身,原生的空格与 CJK 路径
+            // 不再因为正则匹配失败而留在正文里 (#601)
+            let cleanedText = finalText;
+            for (const fp of filePaths) cleanedText = cleanedText.split(fp).join('');
+            cleanedText = cleanedText.trim();
             if (cleanedText) {
                 // Log bot reply
                 this.appendChatLog(gen.channelId, 'Alma', cleanedText.substring(0, 500), true, Date.now());
