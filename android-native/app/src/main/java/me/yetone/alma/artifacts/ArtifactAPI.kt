@@ -6,6 +6,7 @@ package me.yetone.alma.artifacts
 import me.yetone.alma.chat.Workspace
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
+import me.yetone.alma.networking.DownloadProgress
 import me.yetone.alma.support.JsonValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -49,8 +50,8 @@ suspend fun AlmaApi.fileContent(workspaceId: String, path: String, maxBytes: Int
 }
 
 /** [version] (the file's size and modification time, when known) lets the disk cache answer for a file that hasn't changed since. */
-suspend fun AlmaApi.fileBytes(workspaceId: String, path: String, version: String? = null): ByteArray =
-    cachedBody("/api/workspaces/$workspaceId/files-binary/${AlmaApi.encodePath(path)}", version)
+suspend fun AlmaApi.fileBytes(workspaceId: String, path: String, version: String? = null, onProgress: ((DownloadProgress) -> Unit)? = null): ByteArray =
+    cachedBody("/api/workspaces/$workspaceId/files-binary/${AlmaApi.encodePath(path)}", version, onProgress)
 
 /** A file outside any workspace, by its absolute path on the computer (a reply's link to an agent's output). */
 suspend fun AlmaApi.absoluteFileContent(path: String, maxBytes: Int = 400_000): FileContent {
@@ -59,12 +60,12 @@ suspend fun AlmaApi.absoluteFileContent(path: String, maxBytes: Int = 400_000): 
     return FileContent.from(j)
 }
 
-suspend fun AlmaApi.absoluteFileBytes(path: String): ByteArray =
-    check(backend.get("/api/files-abs-binary" + AlmaApi.query("path" to path))).body
+suspend fun AlmaApi.absoluteFileBytes(path: String, onProgress: ((DownloadProgress) -> Unit)? = null): ByteArray =
+    check(backend.get("/api/files-abs-binary" + AlmaApi.query("path" to path), onProgress)).body
 
 /** [path] of workspace [workspaceId], or the computer's own file when [path] is absolute. */
-suspend fun AlmaApi.anyFileBytes(workspaceId: String?, path: String, version: String? = null): ByteArray =
-    if (WorkspaceLinks.isAbsolute(path) || workspaceId == null) absoluteFileBytes(path) else fileBytes(workspaceId, path, version)
+suspend fun AlmaApi.anyFileBytes(workspaceId: String?, path: String, version: String? = null, onProgress: ((DownloadProgress) -> Unit)? = null): ByteArray =
+    if (WorkspaceLinks.isAbsolute(path) || workspaceId == null) absoluteFileBytes(path, onProgress) else fileBytes(workspaceId, path, version, onProgress)
 
 suspend fun AlmaApi.anyFileContent(workspaceId: String?, path: String): FileContent =
     if (WorkspaceLinks.isAbsolute(path) || workspaceId == null) absoluteFileContent(path) else fileContent(workspaceId, path)

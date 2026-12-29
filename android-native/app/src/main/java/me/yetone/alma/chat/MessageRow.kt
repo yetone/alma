@@ -75,6 +75,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.sp
+import me.yetone.alma.design.DownloadBar
+import me.yetone.alma.design.DownloadRing
+import me.yetone.alma.networking.DownloadProgress
 import me.yetone.alma.app.LocalApp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -976,22 +979,53 @@ private fun QuoteCard(quote: MessageText.Quote) {
 /** A document the user sent along: icon, name, and what kind of thing it is
  *  ([detail] in its place when given). Also an agent's sent files (agents/AgentSentFiles.kt). */
 @Composable
-internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, detail: String? = null, busy: Boolean = false) {
-    Row(
+internal fun FileChip(
+    name: String,
+    mediaType: String,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    busy: Boolean = false,
+    progress: DownloadProgress? = null,
+) {
+    val activeProgress = if (busy) progress else null
+    val subtitle = when {
+        busy && activeProgress != null -> activeProgress.label()
+        busy -> "Downloading…"
+        else -> detail ?: fileKindLabel(name, mediaType)
+    }
+    Column(
         Modifier.widthIn(max = 240.dp)
             .then(modifier)
             .clip(RoundedCornerShape(Theme.Radius.chip))
-            .background(Theme.Surface.code)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(Theme.Surface.code),
     ) {
-        Sym(FileKind.of(name, isDirectory = false).symbol, IosFont.body, Theme.accent)
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            T(name, IosFont.subheadline.medium, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            T(detail ?: fileKindLabel(name, mediaType), IosFont.caption2, Sys.secondaryLabel, maxLines = 2)
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Sym(FileKind.of(name, isDirectory = false).symbol, IosFont.body, Theme.accent)
+            Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                T(name, IosFont.subheadline.medium, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                T(
+                    subtitle,
+                    if (busy && activeProgress != null) IosFont.caption2.tabular else IosFont.caption2,
+                    Sys.secondaryLabel,
+                    maxLines = 2,
+                )
+            }
+            if (busy) {
+                DownloadRing(
+                    activeProgress,
+                    size = if (activeProgress?.fraction != null) SpinnerSize.small else SpinnerSize.mini,
+                    color = Theme.accent,
+                    indeterminateColor = Sys.secondaryLabel,
+                )
+            }
         }
-        if (busy) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
+        if (activeProgress?.fraction != null) {
+            DownloadBar(activeProgress, height = 2.5.dp)
+        }
     }
 }
 

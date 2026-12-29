@@ -46,6 +46,7 @@ import me.yetone.alma.agents.HerdrSent
 import me.yetone.alma.agents.LocalHerdrComputer
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.design.DownloadRing
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.SpinnerSize
@@ -53,13 +54,15 @@ import me.yetone.alma.design.Sym
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
+import me.yetone.alma.design.semibold
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.DownloadProgress
+import me.yetone.alma.networking.HttpDownload
 import me.yetone.alma.networking.OwnTraffic
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.File
 import java.net.URI
-import java.net.URL
 
 object ChatFileParts {
     /** A part the chat shows as a file (video or card): a file that isn't a picture. */
@@ -125,50 +128,55 @@ object ChatFileParts {
      * streamed to disk; gallery-cache files never change under their name,
      * so one brought over before is used again.
      */
-    suspend fun fetch(context: Context, app: AppModel?, computer: String?, url: String, name: String): File {
+    suspend fun fetch(
+        context: Context,
+        app: AppModel?,
+        computer: String?,
+        url: String,
+        name: String,
+        onProgress: ((DownloadProgress) -> Unit)? = null,
+    ): File {
         val dir = File(context.cacheDir, "share/chat/" + Integer.toHexString(url.hashCode()))
         val file = File(dir, name)
         val path = AlmaApi.backendImagePath(url)
         if (path != null && AlmaApi.isImmutable(path) && file.length() > 0) return file
-        val tmp = File(dir, ".${file.name}.part")
         if (path != null) {
             val backend = app?.backend(computer) ?: throw Failure("Not connected to your computer.")
-            val (head, body) = OwnTraffic.on { backend.stream("GET", path) }
-            if (head.status !in 200..299) {
-                runCatching { body.cancel() }
-                throw Failure(if (head.status == 404) "This file is no longer on your computer." else "Couldn't open")
-            }
-            try {
+            return fetchFromBackend(backend, path, dir, file, onProgress)
+        }
+        return when {
+            url.startsWith("data:") -> {
+                val bytes = withContext(Dispatchers.IO) { dataBytes(url) ?: throw Failure("Couldn't open") }
+                val tmp = File(dir, ".${file.name}.part")
                 withContext(Dispatchers.IO) {
                     dir.mkdirs()
-                    tmp.outputStream().use { out -> for (chunk in body.chunks) { OwnTraffic.heard(); out.write(chunk) } }
+                    tmp.writeBytes(bytes)
+                    if (!tmp.renameTo(file)) {
+                        tmp.copyTo(file, overwrite = true)
+                        tmp.delete()
+                    }
                 }
-            } catch (e: Throwable) {
-                runCatching { body.cancel() }
-                tmp.delete()
-                throw e
+                file
             }
-        } else {
-            // A data: URL (a file still on its way up) or one on the open web.
-            val bytes = withContext(Dispatchers.IO) {
-                when {
-                    url.startsWith("data:") -> dataBytes(url) ?: throw Failure("Couldn't open")
-                    url.startsWith("http://") || url.startsWith("https://") -> URL(url).readBytes()
-                    else -> throw Failure("Couldn't open")
-                }
-            }
-            withContext(Dispatchers.IO) {
-                dir.mkdirs()
-                tmp.writeBytes(bytes)
-            }
+            url.startsWith("http://") || url.startsWith("https://") ->
+                HttpDownload.downloadUrlToFile(url, dir, file, onProgress)
+            else -> throw Failure("Couldn't open")
         }
-        withContext(Dispatchers.IO) {
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+    }
+
+    internal suspend fun fetchFromBackend(
+        backend: me.yetone.alma.networking.Backend,
+        path: String,
+        dir: File,
+        file: File,
+        onProgress: ((DownloadProgress) -> Unit)? = null,
+    ): File {
+        val (head, body) = OwnTraffic.on { backend.stream("GET", path) }
+        if (head.status !in 200..299) {
+            runCatching { body.cancel() }
+            throw Failure(if (head.status == 404) "This file is no longer on your computer." else "Couldn't open")
         }
-        return file
+        return HttpDownload.writeStreamToFile(head, body, dir, file, onProgress)
     }
 
     /** What a `data:` URL holds, or null when it is malformed. */
@@ -219,26 +227,32 @@ fun ChatFileCard(url: String, name: String, mediaType: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(url) { mutableStateOf(false) }
+    var progress by remember(url) { mutableStateOf<DownloadProgress?>(null) }
     var error by remember(url) { mutableStateOf<String?>(null) }
     FileChip(
         name, mediaType,
         Modifier.testTag("chat.file").semantics { contentDescription = name }.pressable(enabled = !busy) {
             busy = true
+            progress = null
             error = null
             scope.launch {
                 try {
-                    FileViewer.show(context, ChatFileParts.fetch(context, app, computer, url, name))
+                    val file = ChatFileParts.fetch(context, app, computer, url, name) { p -> progress = p }
+                    FileViewer.show(context, file)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
                     error = if (e is ChatFileParts.Failure) e.message else ErrorText.of(e, "Couldn't open")
                     Haptics.notify(Haptics.Notify.Error)
+                } finally {
+                    busy = false
+                    progress = null
                 }
-                busy = false
             }
         },
         detail = error,
         busy = busy,
+        progress = if (busy) progress else null,
     )
 }
 
@@ -255,6 +269,7 @@ fun ChatVideoCard(url: String, name: String) {
     val scope = rememberCoroutineScope()
     var aspect by remember(url) { mutableFloatStateOf(16f / 9f) }
     var loading by remember(url) { mutableStateOf(false) }
+    var progress by remember(url) { mutableStateOf<DownloadProgress?>(null) }
     var failure by remember(url) { mutableStateOf<String?>(null) }
     val shape = RoundedCornerShape(14.dp)
 
@@ -266,21 +281,25 @@ fun ChatVideoCard(url: String, name: String) {
             return
         }
         loading = true
+        progress = null
         failure = null
         scope.launch {
             try {
-                val file = ChatFileParts.fetch(context, app, computer, url, name)
+                val file = ChatFileParts.fetch(context, app, computer, url, name) { p -> progress = p }
                 FileViewer.video(name, Uri.fromFile(file))
                 ChatFileParts.aspect(file)?.let { aspect = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 failure = if (e is ChatFileParts.Failure) e.message else ErrorText.of(e, "Couldn't open")
+            } finally {
+                loading = false
+                progress = null
             }
-            loading = false
         }
     }
 
+    val activeProgress = if (loading) progress else null
     Box(
         Modifier
             .widthIn(max = 300.dp)
@@ -296,7 +315,7 @@ fun ChatVideoCard(url: String, name: String) {
                 .testTag("chat.video")
                 .semantics {
                     contentDescription = name
-                    stateDescription = failure ?: if (loading) "Loading…" else ""
+                    stateDescription = failure ?: if (loading) (activeProgress?.label() ?: "Loading…") else ""
                 }
                 .pressable(enabled = !loading) { play() },
             contentAlignment = Alignment.Center,
@@ -305,11 +324,22 @@ fun ChatVideoCard(url: String, name: String) {
                 Modifier.size(52.dp).clip(CircleShape).background(Theme.Surface.background.copy(alpha = 0.92f)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (loading) Spinner(SpinnerSize.small)
-                else Sym(if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary)
+                if (loading) {
+                    val pct = activeProgress?.percent
+                    if (pct != null) {
+                        DownloadRing(activeProgress, size = 44.dp, color = Theme.accent)
+                        T("$pct%", IosFont.caption2.semibold.copy(fontFeatureSettings = "tnum"), Theme.Text.primary, maxLines = 1)
+                    } else {
+                        Spinner(SpinnerSize.small)
+                    }
+                } else {
+                    Sym(if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary)
+                }
             }
             T(
-                failure ?: name, IosFont.caption2, Theme.Text.secondary,
+                failure ?: activeProgress?.label() ?: name,
+                if (activeProgress != null) IosFont.caption2.copy(fontFeatureSettings = "tnum") else IosFont.caption2,
+                Theme.Text.secondary,
                 Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                 maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
             )

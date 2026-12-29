@@ -49,6 +49,9 @@ import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.DownloadProgress
+import me.yetone.alma.networking.HttpDownload
+import me.yetone.alma.networking.OwnTraffic
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.JsonValue
@@ -262,35 +265,44 @@ object HerdrSent {
 
     /** The file under its own name in the app's cache, where the
      *  FileProvider hands it to other apps (xml/workspace_file_paths). */
-    suspend fun download(context: Context, backend: Backend, pane: String, path: String): File =
-        downloadFrom(context, backend, url(pane, path), path)
+    suspend fun download(
+        context: Context,
+        backend: Backend,
+        pane: String,
+        path: String,
+        onProgress: ((DownloadProgress) -> Unit)? = null,
+    ): File = downloadFrom(context, backend, url(pane, path), path, onProgress)
 
     /** A file the computer serves at `route` (a herdr send, or a file a
      *  reply hands over in metadata.endResources), saved as [download]. */
-    suspend fun downloadFrom(context: Context, backend: Backend, route: String, path: String): File {
-        val (head, body) = backend.stream("GET", route)
+    suspend fun downloadFrom(
+        context: Context,
+        backend: Backend,
+        route: String,
+        path: String,
+        onProgress: ((DownloadProgress) -> Unit)? = null,
+    ): File = downloadToDir(
+        File(context.cacheDir, "share/sent/" + Integer.toHexString(path.hashCode())),
+        backend,
+        route,
+        path,
+        onProgress,
+    )
+
+    internal suspend fun downloadToDir(
+        dir: File,
+        backend: Backend,
+        route: String,
+        path: String,
+        onProgress: ((DownloadProgress) -> Unit)? = null,
+    ): File {
+        val (head, body) = OwnTraffic.on { backend.stream("GET", route) }
         if (head.status !in 200..299) {
             val text = runCatching { body.readAll() }.getOrNull()
             throw AgentError(failure(head.status, text?.let { JsonValue.parse(it) }?.get("error")?.string))
         }
-        val dir = File(context.cacheDir, "share/sent/" + Integer.toHexString(path.hashCode()))
         val file = File(dir, name(path))
-        val tmp = File(dir, ".${file.name}.part")
-        try {
-            withContext(Dispatchers.IO) {
-                dir.mkdirs()
-                tmp.outputStream().use { out -> for (chunk in body.chunks) out.write(chunk) }
-                if (!tmp.renameTo(file)) {
-                    tmp.copyTo(file, overwrite = true)
-                    tmp.delete()
-                }
-            }
-        } catch (e: Throwable) {
-            body.cancel()
-            tmp.delete()
-            throw e
-        }
-        return file
+        return HttpDownload.writeStreamToFile(head, body, dir, file, onProgress)
     }
 
     /** What a card says when the computer won't hand the file over. */
@@ -415,6 +427,7 @@ fun SentFileCard(route: String, path: String, title: String? = null, about: Stri
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(route) { mutableStateOf(false) }
+    var progress by remember(route) { mutableStateOf<DownloadProgress?>(null) }
     var error by remember(route) { mutableStateOf<String?>(null) }
     val name = title ?: HerdrSent.name(path)
     FileChip(
@@ -427,20 +440,25 @@ fun SentFileCard(route: String, path: String, title: String? = null, about: Stri
                 return@pressable
             }
             busy = true
+            progress = null
             error = null
             scope.launch {
                 try {
-                    HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, path))
+                    val file = HerdrSent.downloadFrom(context, backend, route, path) { p -> progress = p }
+                    HerdrSent.open(context, file)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
                     error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
                     Haptics.notify(Haptics.Notify.Error)
+                } finally {
+                    busy = false
+                    progress = null
                 }
-                busy = false
             }
         },
         detail = error ?: about,
         busy = busy,
+        progress = if (busy) progress else null,
     )
 }

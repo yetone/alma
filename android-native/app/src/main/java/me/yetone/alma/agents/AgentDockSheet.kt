@@ -78,6 +78,8 @@ import me.yetone.alma.chat.ImageLightboxView
 import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.LocalLightbox
 import me.yetone.alma.design.AlertButton
+import me.yetone.alma.design.DownloadRing
+import me.yetone.alma.networking.DownloadProgress
 import me.yetone.alma.design.ContentUnavailable
 import me.yetone.alma.design.Disclosure
 import me.yetone.alma.design.FullScreenCover
@@ -958,27 +960,35 @@ private fun SentOutputRow(model: AgentDockModel, f: HerdrOutputs.File, folder: S
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(f.path) { mutableStateOf(false) }
+    var progress by remember(f.path) { mutableStateOf<DownloadProgress?>(null) }
     var error by remember(f.path) { mutableStateOf<String?>(null) }
+    val activeProgress = if (busy) progress else null
     DockFileRow(
-        f.name, error ?: folder,
+        f.name,
+        error ?: folder,
+        detail = if (busy) (activeProgress?.shortLabel() ?: "Downloading…") else null,
         onClick = {
             if (busy) return@DockFileRow
             busy = true
+            progress = null
             error = null
             scope.launch {
                 try {
                     val route = HerdrSent.url(model.paneID, f.path)
-                    HerdrSent.open(context, HerdrSent.downloadFrom(context, model.backend, route, f.path))
+                    val file = HerdrSent.downloadFrom(context, model.backend, route, f.path) { p -> progress = p }
+                    HerdrSent.open(context, file)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
                     error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
                     Haptics.notify(Haptics.Notify.Error)
+                } finally {
+                    busy = false
+                    progress = null
                 }
-                busy = false
             }
         },
     ) {
-        if (busy) Spinner(16.dp) else Sym("paperplane", IosFont.footnote, Sys.tertiaryLabel)
+        if (busy) DownloadRing(activeProgress, size = 16.dp) else Sym("paperplane", IosFont.footnote, Sys.tertiaryLabel)
     }
 }

@@ -6,6 +6,7 @@ package me.yetone.alma.networking
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -88,6 +89,33 @@ interface Backend {
     suspend fun get(path: String): HttpResponse {
         val r = request("GET", path)
         // Whoever asked reads it on the main thread, most often: a long one is read here first.
+        if (r.headers["content-type"]?.contains("json") == true) r.read { }
+        return r
+    }
+
+    /**
+     * Like [request], reporting transfer progress as response body bytes arrive.
+     * Implementations that negotiate compression (Relay gzip) or short-circuit
+     * via ETag 304 still report monotonic progress and deliver the decoded body.
+     */
+    suspend fun requestWithProgress(
+        method: String,
+        path: String,
+        headers: Map<String, String> = emptyMap(),
+        body: ByteArray? = null,
+        onProgress: ((DownloadProgress) -> Unit)? = null,
+    ): HttpResponse {
+        val r = request(method, path, headers, body)
+        if (onProgress != null && r.isOK) {
+            val size = r.body.size.toLong()
+            onProgress(DownloadProgress(size, size))
+        }
+        return r
+    }
+
+    suspend fun get(path: String, onProgress: ((DownloadProgress) -> Unit)?): HttpResponse {
+        if (onProgress == null) return get(path)
+        val r = requestWithProgress("GET", path, onProgress = onProgress)
         if (r.headers["content-type"]?.contains("json") == true) r.read { }
         return r
     }
@@ -231,10 +259,58 @@ class DirectBackend(base: URI) : Backend {
 
     private fun headersOf(r: Response) = r.headers.toMultimap().mapKeys { it.key.lowercase() }.mapValues { it.value.joinToString(", ") }
 
-    override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse = OwnTraffic.on {
+    override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse =
+        requestWithProgress(method, path, headers, body, onProgress = null)
+
+    override suspend fun requestWithProgress(
+        method: String,
+        path: String,
+        headers: Map<String, String>,
+        body: ByteArray?,
+        onProgress: ((DownloadProgress) -> Unit)?,
+    ): HttpResponse = OwnTraffic.on {
         enter()
         val r = execute(makeRequest(method, path, headers, body))
-        r.use { withContext(Dispatchers.IO) { HttpResponse(it.code, headersOf(it), it.body?.bytes() ?: ByteArray(0)) } }
+        r.use { resp ->
+            withContext(Dispatchers.IO) {
+                val respHeaders = headersOf(resp)
+                val respBody = resp.body
+                if (onProgress == null || respBody == null || resp.code !in 200..299) {
+                    HttpResponse(resp.code, respHeaders, respBody?.bytes() ?: ByteArray(0))
+                } else {
+                    val total = respBody.contentLength().takeIf { it > 0L } ?: HttpDownload.contentLength(respHeaders)
+                    val compressed = HttpDownload.isGzip(respHeaders)
+                    val reporter = ProgressReporter(onProgress)
+                    if (total != null) reporter.emit(DownloadProgress(0L, total, compressed = compressed))
+                    val out = java.io.ByteArrayOutputStream()
+                    var received = 0L
+                    val watch = currentCoroutineContext()[Job]?.invokeOnCompletion { if (it != null) runCatching { resp.close() } }
+                    try {
+                        respBody.byteStream().use { input ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                if (n > 0) {
+                                    OwnTraffic.heard()
+                                    out.write(buf, 0, n)
+                                    received += n
+                                    reporter.report(DownloadProgress(received, total, compressed = compressed))
+                                }
+                            }
+                        }
+                    } catch (e: IOException) {
+                        currentCoroutineContext().ensureActive()
+                        throw e
+                    } finally {
+                        watch?.dispose()
+                    }
+                    reporter.finish(DownloadProgress(received, total ?: received.takeIf { it > 0L }, compressed = compressed))
+                    HttpResponse(resp.code, respHeaders, out.toByteArray())
+                }
+            }
+        }
     }
 
     override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> {
@@ -244,7 +320,7 @@ class DirectBackend(base: URI) : Backend {
         val reader = Thread {
             try {
                 r.body?.byteStream()?.use { s ->
-                    val buf = ByteArray(4096)
+                    val buf = ByteArray(16 * 1024)
                     while (true) {
                         val n = s.read(buf)
                         if (n < 0) break
@@ -331,52 +407,28 @@ class RelayBackend(origin: URI, code: String) : Backend {
         if (closed) throw BackendShutDown()
     }
 
-    override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
+    override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse =
+        requestWithProgress(method, path, headers, body, onProgress = null)
+
+    override suspend fun requestWithProgress(
+        method: String,
+        path: String,
+        headers: Map<String, String>,
+        body: ByteArray?,
+        onProgress: ((DownloadProgress) -> Unit)?,
+    ): HttpResponse {
         enter()
-        val upper = method.uppercase()
-        val hasCallerConditional = headers.keys.any {
-            it.equals("if-none-match", ignoreCase = true) ||
-                it.equals("range", ignoreCase = true) ||
-                it.equals("authorization", ignoreCase = true)
+        return executeRequest(
+            method = method,
+            path = path,
+            headers = headers,
+            etagCache = etagCache,
+            alive = { !closed },
+            connect = { tunnel.connect() },
+            onProgress = onProgress,
+        ) { reqHeaders ->
+            tunnel.request(method, path, reqHeaders, body)
         }
-        val useETag = upper == "GET" && path != "/__alma_lan__" && !hasCallerConditional
-        val cached = if (useETag) etagCache.get(path) else null
-        val reqHeaders = buildMap {
-            putAll(headers)
-            put(GZIP_HEADER, "1")
-            if (useETag) {
-                put(ETAG_HEADER, "1")
-                if (cached != null) put("If-None-Match", cached.etag)
-            }
-        }
-        val response = OwnTraffic.on {
-            deliverAcrossDrops(
-                keyed = headers.containsKey(Idempotency.HEADER),
-                windowMs = RESEND_WINDOW_MS,
-                alive = { !closed },
-                safe = upper == "GET" || upper == "HEAD",
-                connect = { tunnel.connect() },
-            ) {
-                val (head, stream) = tunnel.request(method, path, reqHeaders, body)
-                unpacked(HttpResponse(head.status, head.headers, stream.readAll()))
-            }
-        }
-        if (useETag && response.status == 304 && cached != null) {
-            val merged = cached.headers.toMutableMap()
-            val etKey = response.headers.keys.firstOrNull { it.equals("etag", ignoreCase = true) }
-            val et = etKey?.let { response.headers[it] }
-            if (!et.isNullOrEmpty()) merged["etag"] = et
-            return HttpResponse(200, merged, cached.body)
-        }
-        if (useETag && response.status == 200 && !response.interrupted) {
-            val et = response.headers.entries.firstOrNull { it.key.equals("etag", ignoreCase = true) }?.value
-            val ct = response.headers.entries.firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value?.lowercase().orEmpty()
-            val cc = response.headers.entries.firstOrNull { it.key.equals("cache-control", ignoreCase = true) }?.value?.lowercase().orEmpty()
-            if (!et.isNullOrEmpty() && !ct.contains("text/event-stream") && !cc.contains("no-store")) {
-                etagCache.put(path, et, response.headers, response.body)
-            }
-        }
-        return response
     }
 
     companion object {
@@ -390,13 +442,93 @@ class RelayBackend(origin: URI, code: String) : Backend {
         const val GZIP_HEADER = "x-alma-gzip"
         const val ETAG_HEADER = "x-alma-etag"
 
+        /**
+         * Shared Relay request pipeline (gzip negotiation, ETag 304 cache,
+         * drop-retry, and progress tracking). Exposed internally so unit tests
+         * exercise the exact production path over fake tunnel streams.
+         */
+        internal suspend fun executeRequest(
+            method: String,
+            path: String,
+            headers: Map<String, String>,
+            etagCache: RelayETagCache,
+            alive: () -> Boolean = { true },
+            connect: suspend () -> Unit = {},
+            windowMs: Long = RESEND_WINDOW_MS,
+            backoffMs: Long = 250L,
+            log: (String) -> Unit = { Log.relay.info(it) },
+            onProgress: ((DownloadProgress) -> Unit)? = null,
+            minIntervalMs: Long = ProgressReporter.DEFAULT_INTERVAL_MS,
+            nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
+            send: suspend (Map<String, String>) -> Pair<RelayResponseHead, TunnelBody>,
+        ): HttpResponse {
+            val upper = method.uppercase()
+            val hasCallerConditional = headers.keys.any {
+                it.equals("if-none-match", ignoreCase = true) ||
+                    it.equals("range", ignoreCase = true) ||
+                    it.equals("authorization", ignoreCase = true)
+            }
+            val useETag = upper == "GET" && path != "/__alma_lan__" && !hasCallerConditional
+            val cached = if (useETag) etagCache.get(path) else null
+            val reqHeaders = buildMap {
+                putAll(headers)
+                put(GZIP_HEADER, "1")
+                if (useETag) {
+                    put(ETAG_HEADER, "1")
+                    if (cached != null) put("If-None-Match", cached.etag)
+                }
+            }
+            val response = OwnTraffic.on {
+                deliverAcrossDrops(
+                    keyed = headers.containsKey(Idempotency.HEADER),
+                    windowMs = windowMs,
+                    backoffMs = backoffMs,
+                    alive = alive,
+                    log = log,
+                    safe = upper == "GET" || upper == "HEAD",
+                    connect = connect,
+                ) {
+                    val (head, stream) = send(reqHeaders)
+                    val wireBody = if (onProgress != null && head.status in 200..299) {
+                        HttpDownload.readBody(head, stream, onProgress, minIntervalMs, nowMs)
+                    } else {
+                        stream.readAll()
+                    }
+                    unpacked(HttpResponse(head.status, head.headers, wireBody))
+                }
+            }
+            if (useETag && response.status == 304 && cached != null) {
+                val merged = cached.headers.toMutableMap()
+                val etKey = response.headers.keys.firstOrNull { it.equals("etag", ignoreCase = true) }
+                val et = etKey?.let { response.headers[it] }
+                if (!et.isNullOrEmpty()) merged["etag"] = et
+                if (onProgress != null) {
+                    val size = cached.body.size.toLong()
+                    onProgress(DownloadProgress(size, size, compressed = false))
+                }
+                return HttpResponse(200, merged, cached.body)
+            }
+            if (useETag && response.status == 200 && !response.interrupted) {
+                val et = response.headers.entries.firstOrNull { it.key.equals("etag", ignoreCase = true) }?.value
+                val ct = response.headers.entries.firstOrNull { it.key.equals("content-type", ignoreCase = true) }?.value?.lowercase().orEmpty()
+                val cc = response.headers.entries.firstOrNull { it.key.equals("cache-control", ignoreCase = true) }?.value?.lowercase().orEmpty()
+                if (!et.isNullOrEmpty() && !ct.contains("text/event-stream") && !cc.contains("no-store")) {
+                    etagCache.put(path, et, response.headers, response.body)
+                }
+            }
+            return response
+        }
+
         /** The answer as the server wrote it: a gzipped body unpacked, its
          *  encoding and length dropped from the headers. */
         fun unpacked(r: HttpResponse): HttpResponse {
             val key = r.headers.keys.firstOrNull { it.equals("content-encoding", ignoreCase = true) } ?: return r
             if (!r.headers[key].equals("gzip", ignoreCase = true)) return r
-            val body = java.util.zip.GZIPInputStream(r.body.inputStream()).use { it.readBytes() }
             val headers = r.headers.filterKeys { !it.equals("content-encoding", ignoreCase = true) && !it.equals("content-length", ignoreCase = true) }
+            if (r.body.isEmpty() && (r.status == 304 || r.status == 204)) {
+                return HttpResponse(r.status, headers, r.body, r.interrupted)
+            }
+            val body = java.util.zip.GZIPInputStream(r.body.inputStream()).use { it.readBytes() }
             return HttpResponse(r.status, headers, body, r.interrupted)
         }
     }
@@ -424,7 +556,7 @@ private class TunnelBackendSocket(private val s: TunneledSocket) : BackendSocket
     override suspend fun close() = s.close(1000, "")
 }
 
-private class RelayETagCache(
+internal class RelayETagCache(
     private val maxEntries: Int = 64,
     private val maxBytes: Int = 16 * 1024 * 1024,
     private val maxEntryBytes: Int = 2 * 1024 * 1024,

@@ -104,9 +104,9 @@ import me.yetone.alma.design.UnavailableActionButton
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.LocalDark
 import me.yetone.alma.design.Motion
+import me.yetone.alma.design.DownloadLoadingView
 import me.yetone.alma.design.NavButtonGroup
 import me.yetone.alma.design.NavGroupIcon
-import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
@@ -115,6 +115,7 @@ import me.yetone.alma.markdown.Highlighter
 import me.yetone.alma.markdown.MarkdownDocument
 import me.yetone.alma.markdown.expandTabs
 import me.yetone.alma.networking.ApiError
+import me.yetone.alma.networking.DownloadProgress
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
 import java.io.File
@@ -147,6 +148,7 @@ fun FilePreviewView(
     var documentRevision by remember(path) { mutableIntStateOf(0) }
     var error by remember(path) { mutableStateOf<String?>(null) }
     var loading by remember(path) { mutableStateOf(true) }
+    var downloadProgress by remember(path) { mutableStateOf<DownloadProgress?>(null) }
     var showSource by remember(path) { mutableStateOf(false) }
     // HTML pages laid out as on a computer; kept, so every page opens the way it was last read (Discord: EC).
     var desktopSite by remember { mutableStateOf(Defaults.bool("filePreview.desktopSite")) }
@@ -172,16 +174,20 @@ fun FilePreviewView(
         if (api == null || (wid == null && !absolute)) {
             error = "No workspace."; loading = false; return
         }
-        if (!quiet) loading = true
+        if (!quiet) {
+            loading = true
+            downloadProgress = null
+        }
+        val onProgress: ((DownloadProgress) -> Unit)? = if (quiet) null else ({ p -> downloadProgress = p })
         try {
             when {
                 isImage -> {
-                    val data = api.anyFileBytes(wid, path, ws.cacheVersion(path))
+                    val data = api.anyFileBytes(wid, path, ws.cacheVersion(path), onProgress)
                     if (!picture.open(data)) throw ApiError(0, "Not a readable image.")
                     imageFile = withContext(Dispatchers.IO) { runCatching { pictureCopy(context, path, data) }.getOrNull() }
                 }
                 isDocument -> {
-                    val data = api.anyFileBytes(wid, path, ws.cacheVersion(path))
+                    val data = api.anyFileBytes(wid, path, ws.cacheVersion(path), onProgress)
                     val file = withContext(Dispatchers.IO) { tempCopy(context, "documents", name, data) }
                     document = file
                     documentRevision += 1
@@ -191,7 +197,7 @@ fun FilePreviewView(
                     val c = api.anyFileContent(wid, path)
                     if (FileKind.looksBinary(c.content)) {
                         // Bytes under a name we don't know: hand them on whole.
-                        val data = api.anyFileBytes(wid, path, ws.cacheVersion(path))
+                        val data = api.anyFileBytes(wid, path, ws.cacheVersion(path), onProgress)
                         val file = withContext(Dispatchers.IO) { tempCopy(context, "documents", name, data) }
                         content = null
                         document = file
@@ -199,6 +205,7 @@ fun FilePreviewView(
                         shareFile = file
                         error = null
                         loading = false
+                        downloadProgress = null
                         return
                     }
                     content = c
@@ -215,6 +222,7 @@ fun FilePreviewView(
             if (!quiet) error = me.yetone.alma.support.ErrorText.of(e, e.toString())
         }
         loading = false
+        downloadProgress = null
     }
 
     // Keyed on the binding too: a file opened before the sheet's workspace
@@ -313,7 +321,7 @@ fun FilePreviewView(
             val err = error
             when {
                 loading && c == null && img == null && doc == null ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DownloadLoadingView(downloadProgress) }
                 err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't open", "doc.questionmark", err) {
                         UnavailableActionButton("Try Again") { scope.launch { load() } }

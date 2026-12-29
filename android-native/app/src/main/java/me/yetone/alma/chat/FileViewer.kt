@@ -51,15 +51,16 @@ import kotlinx.coroutines.withContext
 import me.yetone.alma.agents.HerdrSent
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.artifacts.SourceView
+import me.yetone.alma.design.DownloadLoadingView
 import me.yetone.alma.design.FullScreenCover
 import me.yetone.alma.design.IosFont
-import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.markdown.MarkdownDocument
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.DownloadProgress
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.File
@@ -67,7 +68,7 @@ import me.yetone.alma.support.sharedStateOf
 
 object FileViewer {
     sealed interface Shown { val name: String }
-    data class Loading(override val name: String) : Shown
+    data class Loading(override val name: String, val progress: DownloadProgress? = null) : Shown
     data class Video(override val name: String, val uri: Uri) : Shown
     data class Text(override val name: String, val text: String, val markdown: Boolean) : Shown
     data class Failed(override val name: String, val message: String) : Shown
@@ -139,8 +140,14 @@ object FileViewer {
         shown = Loading(name)
         val ctx = context.applicationContext
         job = scope.launch {
+            val mine = coroutineContext[Job]
             try {
-                show(ctx, ChatFileParts.fetch(ctx, app, null, path, name))
+                val file = ChatFileParts.fetch(ctx, app, null, path, name) { p ->
+                    scope.launch {
+                        if (job === mine && shown is Loading) shown = Loading(name, p)
+                    }
+                }
+                show(ctx, file)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -242,7 +249,8 @@ private fun ReaderPage(s: FileViewer.Shown) {
                     s.message, IosFont.callout, Theme.Text.secondary,
                     Modifier.align(Alignment.Center).padding(32.dp), align = TextAlign.Center,
                 )
-                else -> Box(Modifier.align(Alignment.Center)) { Spinner() }
+                is FileViewer.Loading -> Box(Modifier.align(Alignment.Center)) { DownloadLoadingView(s.progress) }
+                else -> Box(Modifier.align(Alignment.Center)) { DownloadLoadingView(null) }
             }
         }
     }

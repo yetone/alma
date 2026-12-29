@@ -54,6 +54,8 @@ import me.yetone.alma.design.BorderedButton
 import me.yetone.alma.design.ContentUnavailable
 import me.yetone.alma.design.UnavailableActionButton
 import me.yetone.alma.design.Disclosure
+import me.yetone.alma.design.DownloadLoadingView
+import me.yetone.alma.design.DownloadRing
 import me.yetone.alma.design.FullScreenCover
 import me.yetone.alma.design.IosMenu
 import me.yetone.alma.design.ListSeparator
@@ -68,12 +70,12 @@ import me.yetone.alma.design.NavPath
 import me.yetone.alma.design.NavStack
 import me.yetone.alma.design.NavTextButton
 import me.yetone.alma.design.NavTitle
-import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.iosBottomInset
 import me.yetone.alma.design.pressableRow
 import me.yetone.alma.markdown.MarkdownDocument
 import me.yetone.alma.networking.Backend
+import me.yetone.alma.networking.DownloadProgress
 import me.yetone.alma.networking.HttpResponse
 import me.yetone.alma.support.Defaults
 import me.yetone.alma.support.Haptics
@@ -178,8 +180,8 @@ class AgentFilesModel(val paneID: String, private val backend: Backend) {
         return FileContent.from(r.json ?: throw AgentError("Bad file payload"))
     }
 
-    suspend fun fileBytes(file: String): ByteArray =
-        checked(backend.get(path("/api/herdr/files/binary", "path" to file))).body
+    suspend fun fileBytes(file: String, onProgress: ((DownloadProgress) -> Unit)? = null): ByteArray =
+        checked(backend.get(path("/api/herdr/files/binary", "path" to file), onProgress)).body
 }
 
 /** A pushed page: the inline bar with a back button over its content. */
@@ -209,14 +211,17 @@ internal fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
     val nodes = model.children(folder)
     /** The row whose long-press menu is open. */
     var menuFor by remember { mutableStateOf<String?>(null) }
-    var exporting by remember { mutableStateOf(false) }
+    var exportingPath by remember { mutableStateOf<String?>(null) }
+    var exportProgress by remember { mutableStateOf<DownloadProgress?>(null) }
     var exportError by remember { mutableStateOf<String?>(null) }
+    val exporting = exportingPath != null
     fun export(n: FileNode, share: Boolean) {
         if (exporting) return
-        exporting = true
+        exportingPath = n.path
+        exportProgress = null
         scope.launch {
             try {
-                val file = AgentFileExport.save(context, model, n.path)
+                val file = AgentFileExport.save(context, model, n.path) { p -> exportProgress = p }
                 if (share) AgentFileExport.share(context, file) else {
                     AgentFileExport.copy(context, file)
                     Haptics.impact(Haptics.Impact.Light)
@@ -226,7 +231,8 @@ internal fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
             } catch (e: Throwable) {
                 exportError = me.yetone.alma.support.ErrorText.of(e, e.toString())
             } finally {
-                exporting = false
+                exportingPath = null
+                exportProgress = null
             }
         }
     }
@@ -278,7 +284,8 @@ internal fun AgentFolderBody(model: AgentFilesModel, folder: String?) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.weight(1f)) { FileRow(n) }
-                            Disclosure()
+                            if (exportingPath == n.path) DownloadRing(exportProgress, size = 16.dp)
+                            else Disclosure()
                         }
                         IosMenu(menuFor == n.path, { menuFor = null }, menu)
                     }
@@ -305,13 +312,15 @@ internal fun AgentFilePreview(model: AgentFilesModel, path: String, onQuote: (St
     var imageFile by remember(path) { mutableStateOf<File?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
     var loading by remember(path) { mutableStateOf(true) }
+    var downloadProgress by remember(path) { mutableStateOf<DownloadProgress?>(null) }
     var showSource by remember(path) { mutableStateOf(false) }
 
     suspend fun load() {
         loading = true
+        downloadProgress = null
         try {
             if (isImage) {
-                val data = model.fileBytes(path)
+                val data = model.fileBytes(path) { p -> downloadProgress = p }
                 if (!picture.open(data)) throw AgentError("Not a readable image.")
                 // What the full-screen viewer zooms in to.
                 imageFile = withContext(Dispatchers.IO) { runCatching { pictureCopy(context, path, data) }.getOrNull() }
@@ -325,6 +334,7 @@ internal fun AgentFilePreview(model: AgentFilesModel, path: String, onQuote: (St
             error = me.yetone.alma.support.ErrorText.of(e, e.toString())
         }
         loading = false
+        downloadProgress = null
     }
     LaunchedEffect(path) { load() }
 
@@ -360,7 +370,7 @@ internal fun AgentFilePreview(model: AgentFilesModel, path: String, onQuote: (St
             val img = picture.shown
             val err = error
             when {
-                loading && c == null && img == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+                loading && c == null && img == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { DownloadLoadingView(downloadProgress) }
                 err != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ContentUnavailable("Couldn't open", "doc.questionmark", err) {
                         UnavailableActionButton("Try Again") { scope.launch { load() } }
@@ -390,8 +400,13 @@ internal fun AgentFilePreview(model: AgentFilesModel, path: String, onQuote: (St
 /** A file of the agent's folder handed to other apps: a temp copy under its
  *  own name, where the FileProvider serves it (xml/workspace_file_paths). */
 internal object AgentFileExport {
-    suspend fun save(context: android.content.Context, model: AgentFilesModel, path: String): java.io.File {
-        val bytes = model.fileBytes(path)
+    suspend fun save(
+        context: android.content.Context,
+        model: AgentFilesModel,
+        path: String,
+        onProgress: ((DownloadProgress) -> Unit)? = null,
+    ): java.io.File {
+        val bytes = model.fileBytes(path, onProgress)
         return withContext(Dispatchers.IO) {
             val dir = java.io.File(context.cacheDir, "share/agent/" + Integer.toHexString((model.paneID + "/" + path).hashCode()))
             dir.mkdirs()

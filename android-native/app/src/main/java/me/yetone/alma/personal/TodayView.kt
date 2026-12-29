@@ -57,6 +57,7 @@ import me.yetone.alma.app.AppModel
 import me.yetone.alma.artifacts.FileKind
 import me.yetone.alma.design.*
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.DownloadProgress
 import me.yetone.alma.support.DevFlags
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
@@ -393,31 +394,44 @@ private fun FileChip(f: TodayFile, modifier: Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(f.path) { mutableStateOf(false) }
+    var progress by remember(f.path) { mutableStateOf<DownloadProgress?>(null) }
     val route = AlmaApi.backendImagePath(f.path)
+    val activeProgress = if (busy) progress else null
     Row(
         modifier.widthIn(max = 160.dp).height(26.dp).clip(RoundedCornerShape(9.dp)).background(Theme.Personal.well)
             .semantics { contentDescription = f.name }
             .pressable(enabled = !busy && route != null) {
                 val backend = app?.backend ?: return@pressable
                 busy = true
+                progress = null
                 scope.launch {
                     try {
-                        HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route!!, f.path))
+                        val file = HerdrSent.downloadFrom(context, backend, route!!, f.path) { p -> progress = p }
+                        HerdrSent.open(context, file)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Throwable) {
                         Haptics.notify(Haptics.Notify.Error)
+                    } finally {
+                        busy = false
+                        progress = null
                     }
-                    busy = false
                 }
             }
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (busy) Spinner(11.dp, Theme.Personal.muted) else Sym(FileKind.of(f.name, isDirectory = false).symbol, 11.dp, Theme.Personal.muted)
+        if (busy) {
+            DownloadRing(activeProgress, size = 11.dp, color = Theme.accent, indeterminateColor = Theme.Personal.muted)
+        } else {
+            Sym(FileKind.of(f.name, isDirectory = false).symbol, 11.dp, Theme.Personal.muted)
+        }
         // The end of a name goes, never its middle.
         T(f.name, sysFont(12, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        activeProgress?.shortLabel()?.let { pct ->
+            T(pct, sysFont(11, FontWeight.Medium).copy(fontFeatureSettings = "tnum"), Theme.Personal.muted, maxLines = 1)
+        }
     }
 }
 

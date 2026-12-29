@@ -77,6 +77,7 @@ import me.yetone.alma.chat.effortLabel
 import me.yetone.alma.design.*
 import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.networking.AlmaApi
+import me.yetone.alma.networking.DownloadProgress
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.ImageCache
@@ -1324,8 +1325,10 @@ private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, sep
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(a.id) { mutableStateOf(false) }
+    var progress by remember(a.id) { mutableStateOf<DownloadProgress?>(null) }
     var error by remember(a.id) { mutableStateOf<String?>(null) }
     val name = a.name.ifBlank { "file" }
+    val activeProgress = if (busy) progress else null
     IosRow(
         Modifier.semantics { contentDescription = name },
         onClick = if (busy) null else ({
@@ -1335,11 +1338,13 @@ private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, sep
                 Haptics.notify(Haptics.Notify.Error)
             } else {
                 busy = true
+                progress = null
                 error = null
                 scope.launch {
                     try {
                         val route = BoardAttachment.route(cardId, a.id)
-                        HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, "boards/$cardId/${a.id}/$name"))
+                        val file = HerdrSent.downloadFrom(context, backend, route, "boards/$cardId/${a.id}/$name") { p -> progress = p }
+                        HerdrSent.open(context, file)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -1347,6 +1352,7 @@ private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, sep
                         Haptics.notify(Haptics.Notify.Error)
                     } finally {
                         busy = false
+                        progress = null
                     }
                 }
             }
@@ -1356,15 +1362,26 @@ private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, sep
     ) {
         Sym(me.yetone.alma.artifacts.FileKind.of(name, isDirectory = false).symbol, IosFont.title3, Theme.accent)
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, color = Theme.Text.primary, style = IosFont.body, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             val e = error
-            if (e != null) T(e, IosFont.footnote, Sys.red, maxLines = 2)
-            else Text(a.size, color = Theme.Text.secondary, style = IosFont.footnote, maxLines = 1)
+            when {
+                e != null -> T(e, IosFont.footnote, Sys.red, maxLines = 2)
+                busy -> T(
+                    activeProgress?.label() ?: "Downloading…",
+                    if (activeProgress != null) IosFont.footnote.copy(fontFeatureSettings = "tnum") else IosFont.footnote,
+                    Theme.Text.secondary,
+                    maxLines = 1,
+                )
+                else -> Text(a.size, color = Theme.Text.secondary, style = IosFont.footnote, maxLines = 1)
+            }
+            if (activeProgress?.fraction != null) {
+                DownloadBar(activeProgress, height = 2.5.dp)
+            }
         }
         if (busy) {
             Spacer(Modifier.width(8.dp))
-            Spinner(16.dp)
+            DownloadRing(activeProgress, size = 16.dp)
         }
     }
 }

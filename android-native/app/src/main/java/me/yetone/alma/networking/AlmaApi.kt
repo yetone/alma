@@ -186,12 +186,12 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
      * under it can't have changed (null: always from the computer). Read
      * once, an attachment no longer comes down the relay again.
      */
-    suspend fun cachedBody(path: String, version: String?): ByteArray {
+    suspend fun cachedBody(path: String, version: String?, onProgress: ((DownloadProgress) -> Unit)? = null): ByteArray {
         val d = disk
-        if (version == null || scope == null || d == null) return check(backend.get(path)).body
+        if (version == null || scope == null || d == null) return check(backend.get(path, onProgress)).body
         val key = DiskCache.key(scope, path, version)
         withContext(Dispatchers.IO) { d.data(key) }?.let { return it }
-        val body = check(backend.get(path)).body
+        val body = check(backend.get(path, onProgress)).body
         withContext(Dispatchers.IO) { d.store(body, key) }
         return body
     }
