@@ -29,6 +29,15 @@ final class BoardStore {
     /// The board open, as last fetched, and its cards (in column, then order).
     private(set) var board: Board?
     private(set) var cards: [BoardCard] = []
+    var showingToday = false
+    @ObservationIgnored var publishToday: ((BoardTodaySnapshot?) -> Void)?
+    @ObservationIgnored private var scope = 0
+    @ObservationIgnored private var loaded = false
+
+    func updateToday() {
+        guard loaded, editsInFlight == 0 else { return }
+        publishToday?(board?.todaySnapshot(cards, day: BoardTodaySnapshot.localDay()))
+    }
     /// Why the open board couldn't be fetched, while it can't.
     private(set) var loadError: String?
     /// Each herdr pane started from a card: the card and its board, as last
@@ -64,6 +73,7 @@ final class BoardStore {
         refetch = nil
         computer = nil
         pairing = nil
+        showingToday = false
         available = nil
         knownCount = nil
         clearList()
@@ -71,6 +81,10 @@ final class BoardStore {
     }
 
     private func clearList() {
+        scope &+= 1
+        editsInFlight = 0
+        loaded = false
+        publishToday?(nil)
         boards = []
         listLoaded = false
         board = nil
@@ -140,6 +154,10 @@ final class BoardStore {
             let list = try await BoardAPI(backend: api.backend).boards()
             // The list moved to another computer meanwhile.
             guard asked == (computer, pairing) else { return .unreachable }
+            if let openID, !list.contains(where: { $0.id == openID && $0.supportsPlanning }) {
+                loaded = false
+                publishToday?(nil)
+            }
             boards = list
             listLoaded = true
             available = true
@@ -149,6 +167,8 @@ final class BoardStore {
         } catch let e as BoardError where e.unsupported {
             guard asked == (computer, pairing) else { return .unreachable }
             available = false
+            loaded = false
+            publishToday?(nil)
             knownCount = nil
             remember(-1)
             return .unsupported
@@ -177,6 +197,8 @@ final class BoardStore {
     /// Show this board (nil: none) and fetch it.
     func open(_ id: String?, api: AlmaAPI?) async {
         if openID != id {
+            loaded = false
+            publishToday?(nil)
             openID = id
             board = boards.first { $0.id == id }
             cards = []
@@ -189,17 +211,20 @@ final class BoardStore {
     private func fetch(_ id: String, api: AlmaAPI?) async {
         guard let api else { return }
         let epoch = editEpoch
+        let source = scope
         do {
             let (b, c) = try await BoardAPI(backend: api.backend).board(id)
-            guard openID == id else { return }
+            guard scope == source, openID == id, b.id == id else { return }
             // An edit started meanwhile: this answer may be from before it.
             guard epoch == editEpoch, editsInFlight == 0 else { return changed(boardId: id, api: api, computer: computer) }
             board = b
             cards = c
+            loaded = true
+            updateToday()
             loadError = nil
             if let i = boards.firstIndex(where: { $0.id == id }) { boards[i] = b }
         } catch {
-            guard openID == id, !error.isCancellation else { return }
+            guard scope == source, openID == id, !error.isCancellation else { return }
             if cards.isEmpty { loadError = error.localizedDescription }
         }
     }
@@ -258,8 +283,13 @@ final class BoardStore {
         refetch = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(200))
             guard let self, !Task.isCancelled else { return }
-            await self.refreshList(api: api)
-            if let open = self.openID, boardId == nil || boardId == open { await self.fetch(open, api: api) }
+            let source = self.scope
+            let answer = await self.refreshList(api: api)
+            guard !Task.isCancelled, source == self.scope, answer != .unsupported else { return }
+            if let open = self.openID, boardId == nil || boardId == open {
+                if answer == .boards, !self.boards.contains(where: { $0.id == open }) { return }
+                await self.fetch(open, api: api)
+            }
         }
     }
 
@@ -267,17 +297,23 @@ final class BoardStore {
 
     private func editing<T>(_ api: AlmaAPI?, _ work: (BoardAPI) async throws -> T) async throws -> T {
         guard let api else { throw BoardError(status: 0, code: nil, message: String(localized: "Not connected")) }
+        let source = scope
         editEpoch &+= 1
         editsInFlight += 1
         defer {
-            editsInFlight -= 1
-            if editsInFlight == 0, let open = openID { changed(boardId: open, api: api, computer: computer) }
+            if scope == source {
+                editsInFlight -= 1
+                if editsInFlight == 0, let open = openID { changed(boardId: open, api: api, computer: computer) }
+            }
         }
-        return try await work(BoardAPI(backend: api.backend))
+        let value = try await work(BoardAPI(backend: api.backend))
+        guard source == scope else { throw CancellationError() }
+        return value
     }
 
     private func put(_ card: BoardCard?) {
         guard let card, card.boardId == openID || card.boardId.isEmpty else { return }
+        defer { updateToday() }
         if let i = cards.firstIndex(where: { $0.id == card.id }) {
             if cards[i].column == card.column { cards[i] = card; return }
             cards.remove(at: i)
@@ -318,7 +354,7 @@ final class BoardStore {
     func deleteBoard(_ id: String, api: AlmaAPI?) async throws {
         try await editing(api) { try await $0.deleteBoard(id) }
         boards.removeAll { $0.id == id }
-        if openID == id { board = nil; cards = [] }
+        if openID == id { board = nil; cards = []; loaded = false; publishToday?(nil) }
     }
 
     /// Returns why it couldn't start, when it was added into In progress.
@@ -340,6 +376,7 @@ final class BoardStore {
     @discardableResult
     func move(_ id: String, to column: BoardColumn, index: Int? = nil, api: AlmaAPI?) async throws -> String? {
         guard let i = cards.firstIndex(where: { $0.id == id }) else { return nil }
+        let source = scope
         var card = cards.remove(at: i)
         let was = card.column
         card.column = column
@@ -352,7 +389,7 @@ final class BoardStore {
             put(fresh)
             return error
         } catch {
-            if let j = cards.firstIndex(where: { $0.id == id }) {
+            if scope == source, let j = cards.firstIndex(where: { $0.id == id }) {
                 var back = cards.remove(at: j)
                 back.column = was
                 place(back, at: nil)
@@ -412,12 +449,14 @@ final class BoardStore {
     }
 
     func deleteCard(_ id: String, api: AlmaAPI?) async throws {
+        let source = scope
         let had = cards
         cards.removeAll { $0.id == id }
         do {
             try await editing(api) { try await $0.deleteCard(id) }
+            updateToday()
         } catch {
-            cards = had
+            if scope == source { cards = had }
             throw error
         }
     }

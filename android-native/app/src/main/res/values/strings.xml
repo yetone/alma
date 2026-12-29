@@ -10,4 +10,9 @@
     <string name="widget_action_alma">Alma</string>
     <string name="widget_action_voice">Voice</string>
     <string name="widget_action_agents">Agents</string>
+    <string name="widget_today_name">Today</string>
+    <string name="widget_today_description">See today\'s personal to-dos from your Alma board.</string>
+    <string name="widget_today_title">Today</string>
+    <string name="widget_today_empty">No to-dos for today</string>
+    <string name="widget_today_more">+%1$d more</string>
 </resources>

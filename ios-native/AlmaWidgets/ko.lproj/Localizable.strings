@@ -28,3 +28,11 @@
 "Alma · New Chat" = "Alma · 새 채팅";
 "Alma · Voice" = "Alma · 음성";
 "Alma · Agents" = "Alma · 에이전트";
+
+/* 看板的今日待办 */
+"Add a to-do" = "할 일 추가";
+"No to-dos for today" = "오늘 할 일이 없어요";
+"+%lld more" = "%lld개 더 보기";
+"Today" = "오늘";
+"Open a board in Alma" = "Alma에서 보드 열기";
+"See today’s to-dos from your board." = "보드에서 오늘 할 일을 확인해요.";

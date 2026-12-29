@@ -47,7 +47,7 @@ func TestG153BoardByPaneCard(t *testing.T) {
 		{"id":"c2","boardId":"b1","column":"done","chat":{"paneId":"w1:p2"}},
 		{"id":"c3","boardId":"b1","title":"T","column":"done","chat":{"paneId":"w1:p1","status":"old","workspace":"Alma"},"attachments":null,"startedAt":"2026-02-01T00:00:00.000Z","history":[{"at":"x"}],"needsYou":true},
 		{"id":"c4","boardId":"b1","column":"review","chat":{"paneId":"w1:p3"},"attachments":[{"name":"a.png"}]}]}`)
-	const board = `{"id":"b1","name":"Alma","parallel":0,"counts":{"todo":0,"doing":0,"review":2,"done":2,"needsYou":0}}`
+	const board = `{"id":"b1","name":"Alma","parallel":0,"counts":{"todo":0,"doing":0,"review":2,"done":2,"needsYou":0},"supportsPlanning":true}`
 	const panes = `{"panes":[
 		{"pane_id":"w1:p1","agent":"claude","agent_status":"idle","turn_title":"","terminal_title_stripped":"Fix it"},
 		{"pane_id":"w1:p2","agent":null,"agent_status":"idle","turn_title":"Shell"},

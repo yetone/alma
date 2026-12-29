@@ -467,6 +467,8 @@ final class AppModel {
         }
         #endif
         loadMacPrefs()
+        boards.publishToday = BoardTodaySnapshot.publish
+        if pairing == nil { BoardTodaySnapshot.publish(nil) }
         if pairing != nil { connect() }
         watchPushMirrors()
     }
@@ -520,7 +522,11 @@ final class AppModel {
         MacScope.forget(id)
         CardShareStore.shared.clear(computer: id)
         pairings = PairingStore.loadAll()
-        guard isActive else { syncPeerAgents(); return }
+        guard isActive else {
+            if boards.computer == id { boards.reset() }
+            syncPeerAgents()
+            return
+        }
         if let next = pairings.first {
             switchTo(next.id, force: true)
         } else {

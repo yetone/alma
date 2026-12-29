@@ -99,6 +99,7 @@ struct AlmaApp: App {
                 AppPresence.becameActive()
                 AppIconStore.shared.refresh()
                 app.resume()
+                app.boards.updateToday()
                 app.takeShares()
             }
             switch phase {

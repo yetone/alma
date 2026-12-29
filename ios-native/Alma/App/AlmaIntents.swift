@@ -23,6 +23,7 @@ struct PendingIntent: Equatable {
         case personalChat
         /// The Herdr / Agents list.
         case agents
+        case boardToday
         /// Alma's conversation, these words sent.
         case send(String)
 
@@ -30,7 +31,7 @@ struct PendingIntent: Equatable {
         var targetsPersonal: Bool {
             switch self {
             case .voiceChat, .personalChat, .send: true
-            case .newChat, .agents: false
+            case .newChat, .agents, .boardToday: false
             }
         }
     }
@@ -52,6 +53,7 @@ extension AlmaWidgetAction {
         case .personalChat: .personalChat
         case .voiceChat: .voiceChat
         case .agents: .agents
+        case .boardToday: .boardToday
         }
     }
 }

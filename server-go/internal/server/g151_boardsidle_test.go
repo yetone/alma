@@ -55,8 +55,8 @@ func TestG151BoardsIdleList(t *testing.T) {
 		{"id":"c6","boardId":"b2","column":"later"},
 		{"boardId":"b2","column":"doing"}` + "%s" + `]}`
 	write(strings.Replace(boards, "%s", "", 1))
-	want := `[{"id":"b1","name":"Alma","parallel":5,"follow":false,"createdAt":"2026-12-01T00:00:00.000Z","updatedAt":"2026-12-02T00:00:00.000Z","counts":{"todo":1,"doing":0,"review":1,"done":1,"needsYou":0}},` +
-		`{"id":"b2","name":"Side","parallel":0,"follow":true,"createdAt":"2026-12-01T00:00:00.000Z","updatedAt":"2026-12-01T00:00:00.000Z","counts":{"todo":1,"doing":0,"review":0,"done":0,"needsYou":0}}]`
+	want := `[{"id":"b1","name":"Alma","parallel":5,"follow":false,"createdAt":"2026-12-01T00:00:00.000Z","updatedAt":"2026-12-02T00:00:00.000Z","counts":{"todo":1,"doing":0,"review":1,"done":1,"needsYou":0},"supportsPlanning":true},` +
+		`{"id":"b2","name":"Side","parallel":0,"follow":true,"createdAt":"2026-12-01T00:00:00.000Z","updatedAt":"2026-12-01T00:00:00.000Z","counts":{"todo":1,"doing":0,"review":0,"done":0,"needsYou":0},"supportsPlanning":true}]`
 	if got, ok := list(); !ok || got != want {
 		t.Fatalf("got %v %s\nwant %s", ok, got, want)
 	}
@@ -70,7 +70,7 @@ func TestG151BoardsIdleList(t *testing.T) {
 	}
 	cwd, _ := json.Marshal(repo)
 	write(strings.Replace(strings.Replace(boards, "%s", "", 1), `"name":"Side",`, `"name":"Side","cwd":`+string(cwd)+`,`, 1))
-	if got, ok := list(); !ok || !strings.HasSuffix(got, `"needsYou":0},"issueRemote":{"provider":"github","host":"github.com","repo":"acme/app"}}]`) {
+	if got, ok := list(); !ok || !strings.HasSuffix(got, `"needsYou":0},"supportsPlanning":true,"issueRemote":{"provider":"github","host":"github.com","repo":"acme/app"}}]`) {
 		t.Fatalf("issueRemote: %v %s", ok, got)
 	}
 	// Node's to answer: a card In progress, a card auto-run would start,
@@ -89,6 +89,11 @@ func TestG151BoardsIdleList(t *testing.T) {
 		if got, ok := list(); ok {
 			t.Errorf("%s: answered %s", name, got)
 		}
+	}
+	manualBoards := strings.Replace(strings.Replace(strings.Replace(boards, "%s", "", 1), `"parallel":0`, `"parallel":2`, 1), `"title":"By hand","order":0`, `"title":"By hand","manual":true,"order":0`, 1)
+	write(manualBoards)
+	if got, ok := list(); !ok || !strings.Contains(got, `"supportsPlanning":true`) {
+		t.Fatalf("manual card should remain idle-answerable: %v %s", ok, got)
 	}
 	for p, runs := range map[string]bool{`null`: false, `0`: false, `-1`: false, `false`: false, `""`: false, `"3"`: true, `true`: true, `{}`: true} {
 		v, _ := jsonx.Parse([]byte(p))
@@ -168,7 +173,7 @@ func TestG151BoardsIdleRoutes(t *testing.T) {
 		err := h(w, httptest.NewRequest(http.MethodGet, p, nil), nil, false)
 		return strings.TrimSpace(w.Body.String()), err
 	}
-	if body, err := get(s.boardsIdle, "/api/boards"); err != nil || body != `{"boards":[{"id":"b1","name":"Alma","parallel":5,"counts":{"todo":0,"doing":0,"review":0,"done":0,"needsYou":0}}]}` {
+	if body, err := get(s.boardsIdle, "/api/boards"); err != nil || body != `{"boards":[{"id":"b1","name":"Alma","parallel":5,"counts":{"todo":0,"doing":0,"review":0,"done":0,"needsYou":0},"supportsPlanning":true}]}` {
 		t.Fatal(body, err)
 	}
 	// herdr on Node: its hub's state is not Go's to read.
@@ -194,11 +199,11 @@ func TestG151BoardsIdleNodeSource(t *testing.T) {
 			"    list(): BoardView[] {\n        this.syncProjects();\n        const panes = this.panes();\n        return this.boards.filter(b => !this.absent.has(b.id)).map(b => this.boardView(b, panes));",
 			"needsYou: status === 'blocked' && c.column === 'doing',",
 			"const counts = { todo: 0, doing: 0, review: 0, done: 0, needsYou: 0 };",
-			"return { ...b, counts };",
+			"return { ...b, counts, supportsPlanning: true };",
 			"const remote = b.issues ? { provider: b.issues.provider, host: b.issues.host, repo: b.issues.repo } : this.remoteOf(b);",
-			"if (remote) return { ...b, counts, issueRemote: remote };",
+			"if (remote) return { ...b, counts, supportsPlanning: true, issueRemote: remote };",
 			"if (!board || board.parallel <= 0 || this.absent.has(boardId) || this.autoRunning.has(boardId)) return;",
-			"const next = this.cardsOf(boardId, 'todo').find(c => !c.error && !this.starting.has(c.id));",
+			"const next = this.cardsOf(boardId, 'todo').find(c => !c.manual && !c.error && !this.starting.has(c.id));",
 			"if (c.column !== 'doing' || !c.chat || this.starting.has(c.id)) continue;",
 		},
 		"board/routes.ts": {"route('get', '/api/boards', () => ({ boards: boards.list() }));"},

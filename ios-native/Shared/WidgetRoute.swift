@@ -14,6 +14,7 @@ enum AlmaWidgetAction: String, CaseIterable, Sendable, Hashable {
     case voiceChat = "voice"
     /// Open the Herdr / Agents list.
     case agents = "agents"
+    case boardToday = "board-today"
 
     static let scheme = "alma"
     static let host = "widget"

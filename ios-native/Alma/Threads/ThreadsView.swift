@@ -226,6 +226,10 @@ struct ThreadsView: View {
             if sidebarLike { phoneSide = .alma }
             openPersonal()
             app.composerIntent = p
+        case .boardToday:
+            app.boards.showingToday = true
+            app.requestedThreadId = AgentRoute.boards
+            openRequestedThread()
         case .agents:
             if sidebarLike {
                 phoneSide = .herdr

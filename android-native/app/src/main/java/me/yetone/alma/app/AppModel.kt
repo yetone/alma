@@ -329,6 +329,9 @@ class AppModel private constructor(
     /** What a launcher shortcut asked for (Shortcuts.kt); ThreadsView
      *  opens the page and hands the composer its part. */
     var pendingIntent by mutableStateOf<PendingShortcut?>(null)
+    /** A widget asked to open this board after the app verifies the active pairing. */
+    var pendingBoardId by mutableStateOf<String?>(null)
+    var pendingBoardComputer by mutableStateOf<String?>(null)
     /** Alma's conversation is on screen for a shortcut: its composer listens. */
     var composerIntent by mutableStateOf<PendingShortcut?>(null)
     /** Text shared from another app, waiting for the reader to pick its
@@ -652,6 +655,8 @@ class AppModel private constructor(
         newReplies.reset()
         personalRuns.reset()
         boards.reset()
+        pendingBoardId = null
+        pendingBoardComputer = null
         me.yetone.alma.chat.CardShareStore.reset(null)
         pairing?.id?.let { me.yetone.alma.chat.CardShareStore.invalidateLoaded(it) }
         requestedThreadId = null

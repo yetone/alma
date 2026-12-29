@@ -193,9 +193,14 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 		default:
 			a.bdHeader(c, p)
 			bdIssuesError(c, p, st.board())
-			a.bdColumns(c, p, root.LayoutBounds().W)
+			if st.matrixView() {
+				a.bdMatrix(c, p, root.LayoutBounds().W)
+			} else {
+				a.bdColumns(c, p, root.LayoutBounds().W)
+			}
 		}
 	})
+	a.bdNewTaskDialog(c, p)
 	a.bdBoardDialog(c, p)
 	a.bdDeleteBoardDialog(c, p)
 	a.bdCardDialog(c, p)
@@ -218,7 +223,12 @@ func (a *App) bdNoBoards(c *ui.Context, p *theme.Palette) {
 func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 	st := a.bdSt()
 	bd := st.board()
-	ui.Row(c.Key("bd-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).PaddingStart(16).PaddingEnd(18).Children(func() {
+	height := float32(39)
+	if st.matrixView() {
+		height = 54
+	}
+	head := ui.Row(c.Key("bd-head"))
+	head.Height(height).Shrink(0).AlignItems(ui.Center).Gap(6.5).PaddingStart(16).PaddingEnd(18).Children(func() {
 		name := ""
 		if bd != nil {
 			name = bd.Name
@@ -242,7 +252,10 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 			st.switcher = !st.switcher
 		}
 		a.bdSwitcher(c, p, sw)
-		if bd != nil && bd.Parallel > 0 {
+		if st.planning() {
+			a.bdViewButton(c, p, st, head.LayoutBounds().W)
+		}
+		if bd != nil && bd.Parallel > 0 && (!st.matrixView() || head.LayoutBounds().W >= 720) {
 			z6Title(c, p, ui.Row(c.Key("bd-auto")).Shrink(0).Gap(4).AlignItems(ui.Center).Padding(0, 6.5).Height(20).Radius(10).
 				Background(p.Foreground.Alpha(.05)), i18n.T("board.autoRunTip", "Starts the cards in To do by itself")).Children(func() {
 				ui.Icon(c, bdIPlay).Size(8, 8).TextColor(p.MutedForeground)
@@ -250,6 +263,9 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 			})
 		}
 		ui.Spacer(c).Grow(1)
+		if st.planning() {
+			a.bdTimerHeader(c, p, st, head.LayoutBounds().W)
+		}
 		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
 		if bd != nil && (bd.Issues != nil || bd.ProjectSync != nil) {
 			tip := i18n.T("board.syncNow", "Sync issues now")
@@ -262,6 +278,11 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 			}
 			if sb.Clicked() {
 				a.bdSyncIssues(st, true)
+			}
+		}
+		if st.matrixView() {
+			if g.build(c.Key("bd-new-task"), p, bdIPlus, i18n.T("board.matrix.add", "Add task")).Clicked() {
+				st.newTask(3)
 			}
 		}
 		if bd != nil {
@@ -569,16 +590,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		if s := strings.TrimSpace(f.body); s != "" {
 			body["body"] = s
 		}
-		bdPutPlace(body, f.place)
-		if f.agent != "" {
-			body["agent"] = f.agent
-		}
-		if model := strings.TrimSpace(f.model); model != "" {
-			body["model"] = model
-		}
-		if effort := strings.TrimSpace(f.effort); effort != "" {
-			body["reasoningEffort"] = effort
-		}
+		f.putAgent(body)
 		f.busy = true
 		a.bdMutate(http.MethodPost, bdPath(st.boardID, "cards"), body, func(_ *bdCard, _ string, err error) {
 			f.busy = false
@@ -624,14 +636,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 		})
 		a.bdComposerFiles(c, p, f)
 		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
-			a.bdPlaceField(c, p, "bd-add-place", f, true)
-			prevAgent := f.agent
-			bdAgentChips(c, p, "bd-add-agent", &f.agent, a.bdInstalled(f, true))
-			if f.agent != prevAgent {
-				a.bdClampEffort(st, f, true)
-			}
-			a.bdModelField(c, p, "bd-add-model", f, true)
-			a.bdEffortField(c, p, "bd-add-effort", f, true)
+			a.bdAgentFields(c, p, "bd-add", f)
 		})
 		if f.err != "" {
 			g4Xs(c, f.err, p.Destructive)
@@ -651,6 +656,30 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	})
+}
+
+func (f *bdForm) putAgent(body map[string]any) {
+	bdPutPlace(body, f.place)
+	if f.agent != "" {
+		body["agent"] = f.agent
+	}
+	if model := strings.TrimSpace(f.model); model != "" {
+		body["model"] = model
+	}
+	if effort := strings.TrimSpace(f.effort); effort != "" {
+		body["reasoningEffort"] = effort
+	}
+}
+
+func (a *App) bdAgentFields(c *ui.Context, p *theme.Palette, prefix string, f *bdForm) {
+	a.bdPlaceField(c, p, prefix+"-place", f, true)
+	prevAgent := f.agent
+	bdAgentChips(c, p, prefix+"-agent", &f.agent, a.bdInstalled(f, true))
+	if f.agent != prevAgent {
+		a.bdClampEffort(a.bdSt(), f, true)
+	}
+	a.bdModelField(c, p, prefix+"-model", f, true)
+	a.bdEffortField(c, p, prefix+"-effort", f, true)
 }
 
 // bdCanAdd is whether the composer can add its card: a title, or details

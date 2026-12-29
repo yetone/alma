@@ -2627,3 +2627,11 @@
 "Only dangerous commands ask" = "只有危险命令才问你";
 "Nothing asks in this chat" = "这个对话里不再询问";
 "Default permission mode" = "默认权限模式";
+
+/* 看板的今日待办 */
+"Add a to-do" = "添加待办";
+"No to-dos for today" = "今天没有待办";
+"+%lld more" = "还有 %lld 项";
+"Mark as done" = "标为完成";
+"Personal to-do for today" = "今天的个人待办";
+"Run with agent" = "交给 Agent 运行";

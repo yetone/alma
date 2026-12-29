@@ -10,4 +10,9 @@
     <string name="widget_action_alma">Alma</string>
     <string name="widget_action_voice">음성</string>
     <string name="widget_action_agents">에이전트</string>
+    <string name="widget_today_name">오늘</string>
+    <string name="widget_today_description">Alma 보드의 오늘 개인 할 일을 확인해요.</string>
+    <string name="widget_today_title">오늘</string>
+    <string name="widget_today_empty">오늘 할 일이 없어요</string>
+    <string name="widget_today_more">%1$d개 더 보기</string>
 </resources>

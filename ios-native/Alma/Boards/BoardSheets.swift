@@ -313,7 +313,10 @@ private struct BoardModelPicker: View {
 struct BoardCardSheet: View {
     @AppEnvironment private var app
     let board: Board
-    let added: () -> Void
+    let forToday: Bool
+    let added: (Bool) -> Void
+    @State private var personal = false
+    private var manual: Bool { forToday || personal }
 
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
@@ -331,6 +334,9 @@ struct BoardCardSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if board.supportsPlanning && !forToday {
+                    Toggle("Personal to-do for today", isOn: $personal)
+                }
                 Section {
                     TextField("Title", text: $title, axis: .vertical)
                         .lineLimit(1...3)
@@ -338,25 +344,27 @@ struct BoardCardSheet: View {
                     TextField("What to do", text: $detail, axis: .vertical)
                         .lineLimit(4...12)
                 }
-                Section {
-                    FoldRow("Advanced", isExpanded: $advanced) {
-                        BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "Board’s")
-                        BoardAgentPicker(agent: agentBinding, inherit: "Board’s")
-                        BoardModelField(
-                            agent: BoardModelRules.effectiveAgent(card: agent, board: board.agent),
-                            cwd: startFolder,
-                            inheritedModel: BoardModelRules.inheritedModel(cardAgent: agent, board: board),
-                            inheritTitle: BoardModelRules.inheritsBoard(cardAgent: agent, boardAgent: board.agent)
-                                ? String(localized: "Board’s")
-                                : String(localized: "Default"),
-                            model: $model
-                        )
-                        BoardEffortField(
-                            agent: BoardModelRules.effectiveAgent(card: agent, board: board.agent),
-                            cwd: startFolder,
-                            model: Optional(model).trimmedNonEmpty ?? BoardModelRules.inheritedModel(cardAgent: agent, board: board),
-                            effort: $effort
-                        )
+                if !manual {
+                    Section {
+                        FoldRow("Advanced", isExpanded: $advanced) {
+                            BoardPlaceFields(workspace: $workspace, folder: $folder, inherit: "Board’s")
+                            BoardAgentPicker(agent: agentBinding, inherit: "Board’s")
+                            BoardModelField(
+                                agent: BoardModelRules.effectiveAgent(card: agent, board: board.agent),
+                                cwd: startFolder,
+                                inheritedModel: BoardModelRules.inheritedModel(cardAgent: agent, board: board),
+                                inheritTitle: BoardModelRules.inheritsBoard(cardAgent: agent, boardAgent: board.agent)
+                                    ? String(localized: "Board’s")
+                                    : String(localized: "Default"),
+                                model: $model
+                            )
+                            BoardEffortField(
+                                agent: BoardModelRules.effectiveAgent(card: agent, board: board.agent),
+                                cwd: startFolder,
+                                model: Optional(model).trimmedNonEmpty ?? BoardModelRules.inheritedModel(cardAgent: agent, board: board),
+                                effort: $effort
+                            )
+                        }
                     }
                 }
                 if let error {
@@ -364,7 +372,7 @@ struct BoardCardSheet: View {
                 }
             }
             .clearOnGlass()
-            .navigationTitle("New Card")
+            .navigationTitle(forToday ? String(localized: "Add a to-do") : String(localized: "New Card"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -401,7 +409,7 @@ struct BoardCardSheet: View {
         BoardModelRules.folder(workspace: workspace, folder: folder, board: board, in: app.agents(on: app.boards.computer)?.snapshot)
     }
 
-    private func add() {
+    private func agentFields() -> JSONValue {
         var fields: [String: JSONValue] = ["title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines))]
         let body = detail.trimmingCharacters(in: .whitespacesAndNewlines)
         if !body.isEmpty { fields["body"] = .string(body) }
@@ -415,14 +423,29 @@ struct BoardCardSheet: View {
         let ag = BoardModelRules.effectiveAgent(card: agent, board: board.agent)
         let lv = BoardEffortField.kept(effort, agent: ag, model: Optional(model).trimmedNonEmpty ?? BoardModelRules.inheritedModel(cardAgent: agent, board: board), catalog: app.boards.launch(ag, cwd: startFolder))
         if !lv.isEmpty { fields["reasoningEffort"] = .string(lv) }
+        return .object(fields)
+    }
+
+    private func add() {
+        let manual = self.manual
+        let fields: JSONValue
+        if manual {
+            guard let task = board.todayFields(title: title, body: detail, day: BoardTodaySnapshot.localDay()) else { return }
+            fields = task
+        } else {
+            fields = agentFields()
+        }
         saving = true
         error = nil
         Task {
             defer { saving = false }
             do {
-                try await app.boards.addCard(.object(fields), api: app.boardsAPI)
+                guard app.boards.board?.id == board.id, !manual || app.boards.board?.supportsPlanning == true else {
+                    throw BoardError(status: 404, code: nil, message: String(localized: "This board is gone."))
+                }
+                try await app.boards.addCard(fields, api: app.boardsAPI)
                 Haptics.notify(.success)
-                added()
+                added(manual)
                 dismiss()
             } catch {
                 Haptics.notify(.error)
@@ -504,6 +527,7 @@ struct BoardCardDetail: View {
                 TextField("Title", text: $title, axis: .vertical)
                     .lineLimit(1...4)
                     .font(.headline)
+                    .accessibilityIdentifier("board.detail.\(card.id)")
                 // Markdown, as the chat draws it; its source behind a pencil
                 // (BoardText.swift, X: @JonahFu).
                 BoardCardText(text: $detail, editing: $editingDetail)
@@ -610,7 +634,12 @@ struct BoardCardDetail: View {
         switch card.column {
         case .todo:
             Section {
-                Button("Start", systemImage: "play.fill") { start(card) }
+                if card.manual {
+                    Button("Mark as done", systemImage: "checkmark.circle") { move(card, to: .done) }
+                    Button("Run with agent", systemImage: "play.fill") { start(card) }
+                } else {
+                    Button("Start", systemImage: "play.fill") { start(card) }
+                }
             }
         case .review:
             Section {

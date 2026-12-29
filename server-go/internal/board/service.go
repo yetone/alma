@@ -539,6 +539,7 @@ func (s *Service) boardView(b *Board, panes map[string]*Pane) *jsonx.Object {
 		co.Set(k, counts[k])
 	}
 	o.Set("counts", co)
+	o.Set("supportsPlanning", true)
 	if b.Issues != nil {
 		o.Set("issueRemote", b.Issues.IssueRemote.json())
 	} else if r, ok := s.remoteOf(b); ok {
@@ -810,6 +811,17 @@ func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.O
 	if err != nil {
 		return nil, err
 	}
+	manual, err := flagOf(in, "manual")
+	if err != nil {
+		return nil, err
+	}
+	plan, err := cardPlan(in, nil)
+	if err != nil {
+		return nil, err
+	}
+	if manual != nil && *manual && title == "" {
+		return nil, bad("a manual card needs a title")
+	}
 	// Only details: the card is named from them (Discord: edc).
 	if title == "" && trim(details) != "" {
 		title = s.nameCard(ctx, details)
@@ -831,7 +843,7 @@ func (s *Service) AddCard(ctx context.Context, boardIDOrName string, in *jsonx.O
 		stored = "todo"
 	}
 	at := s.nowIso()
-	c := &Card{ID: newID("c"), BoardID: b.ID, Title: title, Body: details, Column: stored, Order: len(s.cardsOf(b.ID, stored)), CreatedAt: at, UpdatedAt: at}
+	c := &Card{ID: newID("c"), BoardID: b.ID, Title: title, Body: details, Manual: manual != nil && *manual, Plan: plan, Column: stored, Order: len(s.cardsOf(b.ID, stored)), CreatedAt: at, UpdatedAt: at}
 	if err := s.setPlace(c, in); err != nil {
 		s.unlock()
 		return nil, err
@@ -952,6 +964,10 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 		}
 		index = int(n)
 	}
+	plan, err := cardPlan(in, c.Plan)
+	if err != nil {
+		return nil, err
+	}
 	detach, err := idList(in, "detach")
 	if err != nil {
 		return nil, err
@@ -987,8 +1003,11 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 	if err := s.setPlace(c, in); err != nil {
 		return nil, err
 	}
-	// Edited or moved by the person: an old start error is theirs to retry.
-	c.Error = nil
+	c.Plan = plan
+	// 只改计划时保留上次启动的错误，否则自动运行会重试这张卡片。
+	if in.Len() > 1 || !in.Has("plan") {
+		c.Error = nil
+	}
 	c.UpdatedAt = s.nowIso()
 	was := c.Column
 	if column != "" || index >= 0 {
@@ -1377,7 +1396,7 @@ func (s *Service) autoNext(b *Board) (*Card, Host) {
 		// A card that failed to start waits for the person (edit or move clears it).
 		var next *Card
 		for _, c := range s.cardsOf(b.ID, "todo") {
-			if c.Error == nil && !s.starting[c.ID] {
+			if !c.Manual && c.Error == nil && !s.starting[c.ID] {
 				next = c
 				break
 			}

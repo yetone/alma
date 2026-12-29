@@ -1987,3 +1987,12 @@
 "Only dangerous commands ask" = "只有危險指令才問你";
 "Nothing asks in this chat" = "這個對話裡不再詢問";
 "Default permission mode" = "預設權限模式";
+
+
+/* 看板的今日待办 */
+"Add a to-do" = "新增待辦";
+"No to-dos for today" = "今天沒有待辦";
+"+%lld more" = "還有 %lld 項";
+"Mark as done" = "標為完成";
+"Personal to-do for today" = "今天的個人待辦";
+"Run with agent" = "交給 Agent 執行";

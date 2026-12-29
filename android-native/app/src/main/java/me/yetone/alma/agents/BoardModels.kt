@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.yetone.alma.app.TodayWidgetSnapshot
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.networking.ApiError
 import me.yetone.alma.networking.HttpResponse
@@ -189,6 +190,8 @@ data class Board(
     val model: String? = null,
     val parallel: Int = 0,
     val follow: Boolean = false,
+    /** Whether the computer supports manual cards and planning fields. */
+    val supportsPlanning: Boolean = false,
     val counts: BoardCounts = BoardCounts(),
     val updatedAt: Instant? = null,
     /** The project folder whose `.alma/boards.json` keeps the board; null =
@@ -222,6 +225,7 @@ data class Board(
                 j["workspace"]?.string?.takeIf { it.isNotBlank() }, j["cwd"]?.string?.takeIf { it.isNotBlank() },
                 AgentKind.of(j["agent"]?.string), j["model"]?.string?.trim()?.takeIf { it.isNotEmpty() },
                 j["parallel"]?.int ?: 0, j["follow"]?.bool ?: false,
+                j["supportsPlanning"]?.bool ?: false,
                 BoardCounts.from(j["counts"]), Iso.parse(j["updatedAt"]?.string),
                 j["projectDir"]?.string?.takeIf { it.isNotBlank() },
                 BoardIssues.from(j["issues"]), IssueRemote.from(j["issueRemote"]),
@@ -293,6 +297,29 @@ data class BoardAttachment(
     }
 }
 
+data class CardPlan(
+    val important: Boolean = false,
+    val urgent: Boolean = false,
+    val minutes: Int = 0,
+    val date: String? = null,
+    val project: String? = null,
+    val tags: String? = null,
+) {
+    companion object {
+        fun from(j: JsonValue?): CardPlan? {
+            if (j == null || j.isNull) return null
+            return CardPlan(
+                j["important"]?.bool ?: false,
+                j["urgent"]?.bool ?: false,
+                j["minutes"]?.int ?: 0,
+                j["date"]?.string?.takeIf { it.isNotBlank() },
+                j["project"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+                j["tags"]?.string?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+}
+
 data class BoardCard(
     val id: String,
     val boardId: String,
@@ -300,6 +327,8 @@ data class BoardCard(
     val body: String = "",
     val column: BoardColumn = BoardColumn.Todo,
     val order: Double = 0.0,
+    val manual: Boolean = false,
+    val plan: CardPlan? = null,
     val workspace: String? = null,
     val cwd: String? = null,
     val agent: AgentKind? = null,
@@ -334,6 +363,7 @@ data class BoardCard(
             return BoardCard(
                 id, j["boardId"]?.string ?: "", j["title"]?.string ?: "", j["body"]?.string ?: "",
                 BoardColumn.of(j["column"]?.string), j["order"]?.double ?: 0.0,
+                j["manual"]?.bool ?: false, CardPlan.from(j["plan"]),
                 j["workspace"]?.string?.takeIf { it.isNotBlank() }, j["cwd"]?.string?.takeIf { it.isNotBlank() },
                 AgentKind.of(j["agent"]?.string), j["model"]?.string?.trim()?.takeIf { it.isNotEmpty() },
                 BoardChat.from(j["chat"]), j["needsYou"]?.bool ?: false,
@@ -711,6 +741,7 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
         details.clear()
         revisions.clear()
         models.clear()
+        TodayWidgetSnapshot.clear()
         val kept = pairing?.let { memory?.get(memoryKey(it))?.toIntOrNull() }
         supported = kept?.let { it >= 0 }
         knownCount = kept?.takeIf { it >= 0 }
@@ -847,5 +878,6 @@ class BoardStore(private val scope: CoroutineScope, private val memory: KeyValue
         revisions.clear()
         panes.clear()
         models.clear()
+        TodayWidgetSnapshot.clear()
     }
 }

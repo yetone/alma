@@ -13,6 +13,8 @@ struct BoardsView: View {
     @AppStorage("boards.column") private var column = BoardColumn.todo
     @State private var width: CGFloat = 0
     @State private var adding = false
+    @State private var day = BoardTodaySnapshot.localDay()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var creatingBoard = false
     @State private var editingBoard = false
     @State private var detail: CardRef?
@@ -26,6 +28,7 @@ struct BoardsView: View {
 
     private var store: BoardStore { app.boards }
     private var wide: Bool { width >= Self.wideWidth }
+    private var today: Bool { store.showingToday && store.board?.supportsPlanning == true }
     /// The board shown: the one chosen while it exists, else the first.
     private var shownID: String? {
         store.boards.contains { $0.id == openID } ? openID : store.boards.first?.id
@@ -34,7 +37,16 @@ struct BoardsView: View {
     var body: some View {
         let board = store.board
         Group {
-            if wide {
+            if today, let board {
+                ScrollView {
+                    BoardTodayCard(cards: board.todayCards(store.cards, day: day), open: open,
+                                   complete: { move($0.id, .done, nil) }, add: { adding = true })
+                        .id([store.computer ?? "", board.id, day])
+                        .frame(maxWidth: .infinity).padding(Theme.Spacing.gutter)
+                }
+                .refreshable { await reload() }
+                .topBand { columnBar }
+            } else if wide {
                 VStack(spacing: 0) {
                     ForEach(board?.syncErrors ?? [], id: \.self) { BoardIssuesErrorLine(message: $0).padding(.horizontal, Theme.Spacing.gutter) }
                     BoardColumnsView(store: store, open: open, menu: { cardMenu($0) }, add: { adding = true }, move: move)
@@ -43,6 +55,13 @@ struct BoardsView: View {
                 compact
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            day = BoardTodaySnapshot.localDay()
+            store.updateToday()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { day = BoardTodaySnapshot.localDay() }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Surface.background.ignoresSafeArea())
         .overlay { emptyState }
@@ -50,6 +69,12 @@ struct BoardsView: View {
         .routeTitle(board?.name ?? String(localized: "Boards"), menuShown: !store.boards.isEmpty) { switcher }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if wide, board?.supportsPlanning == true {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(today ? String(localized: "Boards") : String(localized: "Today"),
+                           systemImage: today ? "rectangle.split.3x1" : "checkmark.circle") { store.showingToday.toggle() }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
                     Button("Board Settings", systemImage: "slider.horizontal.3") { editingBoard = true }
@@ -61,7 +86,7 @@ struct BoardsView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Add Card", systemImage: "plus") { adding = true }
+                Button(today ? String(localized: "Add a to-do") : String(localized: "Add Card"), systemImage: "plus") { adding = true }
                     .disabled(board == nil)
             }
         }
@@ -77,9 +102,19 @@ struct BoardsView: View {
                 store.changed(boardId: nil, api: app.boardsAPI, computer: computer)
             }
         }
-        .onChange(of: shownID) { _, id in Task { await store.open(id, api: app.boardsAPI) } }
+        .onChange(of: shownID) { _, id in
+            adding = false
+            detail = nil
+            Task { await store.open(id, api: app.boardsAPI) }
+        }
+        .onChange(of: store.computer) { _, _ in adding = false; detail = nil }
         .apartSheet(isPresented: $adding, size: .half) {
-            if let board { BoardCardSheet(board: board) { if !wide { column = .todo } } }
+            if let board {
+                BoardCardSheet(board: board, forToday: today) { manual in
+                    store.showingToday = manual
+                    if !wide { column = .todo }
+                }
+            }
         }
         .apartSheet(isPresented: $creatingBoard, size: .half) {
             BoardSettingsSheet(board: nil) { openID = $0 }
@@ -146,16 +181,18 @@ struct BoardsView: View {
                 }
             }
         }
-        .topBand {
-            if let board = store.board {
-                VStack(spacing: 0) {
-                    BoardColumnBar(store: store, selected: $column)
-                        .padding(.vertical, 6)
-                    ForEach(board.syncErrors, id: \.self) { e in
-                        BoardIssuesErrorLine(message: e)
-                            .padding(.horizontal, Theme.Spacing.gutter)
-                            .padding(.bottom, 6)
-                    }
+        .topBand { columnBar }
+    }
+
+    @ViewBuilder
+    private var columnBar: some View {
+        if let board = store.board {
+            VStack(spacing: 0) {
+                if !wide { BoardColumnBar(store: store, selected: $column).padding(.vertical, 6) }
+                ForEach(board.syncErrors, id: \.self) { e in
+                    BoardIssuesErrorLine(message: e)
+                        .padding(.horizontal, Theme.Spacing.gutter)
+                        .padding(.bottom, 6)
                 }
             }
         }
@@ -165,7 +202,11 @@ struct BoardsView: View {
     private func forwardSwipe(_ card: BoardCard) -> some View {
         switch card.column {
         case .todo:
-            Button("Start", systemImage: "play.fill") { run(card) }.tint(Theme.Swipe.neutral)
+            if card.manual {
+                Button("Mark as done", systemImage: "checkmark") { move(card.id, .done, nil) }.tint(Theme.Swipe.done)
+            } else {
+                Button("Start", systemImage: "play.fill") { run(card) }.tint(Theme.Swipe.neutral)
+            }
         case .review:
             Button("Accept", systemImage: "checkmark") { move(card.id, .done, nil) }.tint(Theme.Swipe.done)
         case .doing, .done:
@@ -181,7 +222,7 @@ struct BoardsView: View {
             Button("Open Chat", systemImage: "bubble.left.and.text.bubble.right") { openChat(chat.paneId) }
         }
         if card.column == .todo {
-            Button("Start", systemImage: "play") { run(card) }
+            Button(card.manual ? String(localized: "Run with agent") : String(localized: "Start"), systemImage: "play") { run(card) }
         }
         if card.column == .review {
             Button("Accept", systemImage: "checkmark.circle") { move(card.id, .done, nil) }
@@ -379,6 +420,21 @@ struct BoardColumnBar: View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    if store.board?.supportsPlanning == true {
+                        Button {
+                            Haptics.selection()
+                            store.showingToday = true
+                        } label: {
+                            Label("Today", systemImage: "checkmark.circle.fill")
+                                .font(.subheadline.weight(.semibold)).lineLimit(1)
+                                .foregroundStyle(store.showingToday ? Theme.Surface.background : Theme.Text.primary)
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .floatingChrome(Capsule(), tint: store.showingToday ? Theme.Text.primary : nil, interactive: false)
+                        }
+                        .buttonStyle(.plain).id("today")
+                        .accessibilityIdentifier("board.today")
+                        .accessibilityAddTraits(store.showingToday ? .isSelected : [])
+                    }
                     ForEach(BoardColumn.allCases) { c in chip(c).id(c) }
                 }
                 .padding(.horizontal, Theme.Spacing.gutter)
@@ -386,7 +442,11 @@ struct BoardColumnBar: View {
             }
             .noScrollEdges()
             .scrollClipDisabled()
-            .onAppear { reader.scrollTo(selected) }
+            .onAppear {
+                if store.board?.supportsPlanning == true && (store.showingToday || selected == .todo) {
+                    reader.scrollTo("today")
+                } else { reader.scrollTo(selected) }
+            }
             .onChange(of: selected) { _, c in
                 withAnimation(Motion.snappy) { reader.scrollTo(c) }
             }
@@ -394,12 +454,13 @@ struct BoardColumnBar: View {
     }
 
     private func chip(_ c: BoardColumn) -> some View {
-        let on = selected == c
+        let on = selected == c && !(store.showingToday && store.board?.supportsPlanning == true)
         let cards = store.cards(in: c)
         let count = store.cards.isEmpty ? (store.board?.counts[c] ?? 0) : cards.count
         let waiting = cards.contains { $0.needsYou }
         return Button {
             Haptics.selection()
+            store.showingToday = false
             selected = c
         } label: {
             HStack(spacing: 6) {

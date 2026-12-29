@@ -119,6 +119,7 @@ func boardViewIdle(b *jsonx.Object, cards []*jsonx.Object, workspaces func() []b
 	counts.Set("needsYou", float64(0))
 	v := b.Clone()
 	v.Set("counts", counts)
+	v.Set("supportsPlanning", true)
 	if workspaces == nil {
 		workspaces = func() []board.Workspace { return nil }
 	}
@@ -185,7 +186,7 @@ func boardsIdleLoad(file string) (boards, cards []*jsonx.Object, ok bool) {
 		if col == "doing" {
 			return nil, nil, false // followed by Node's sweep
 		}
-		if col == "todo" && !jsonx.Truthy(o.Val("error")) {
+		if col == "todo" && !jsonx.Truthy(o.Val("error")) && !jsonx.Truthy(o.Val("manual")) {
 			for _, b := range boards {
 				if p, has := b.Get("parallel"); b.Val("id") == bid && (!has || boardAutoRuns(p)) {
 					return nil, nil, false // autoRun would start it

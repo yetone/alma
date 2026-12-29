@@ -504,6 +504,17 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		put(&c.Agent, sharedAgent(ce))
 		put(&c.Model, sharedStr(ce, "model"))
 		put(&c.ReasoningEffort, strings.ToLower(trim(sharedStr(ce, "reasoningEffort"))))
+		// 旧客户端写回项目文件时会省略这两个字段，不能因此自动启动个人任务。
+		if manual, ok := ce.Val("manual").(bool); ok && c.Manual != manual {
+			c.Manual = manual
+			changed = true
+		}
+		if ce.Has("plan") {
+			if plan, err := cardPlan(ce, nil); err == nil && jsonx.MarshalString(c.Plan) != jsonx.MarshalString(plan) {
+				c.Plan = plan
+				changed = true
+			}
+		}
 		if ref := IssueRefFrom(ce.Val("issue")); !sameRef(c.Issue, ref) {
 			c.Issue = ref
 			changed = true
@@ -544,6 +555,7 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 		o.Set("body", c.Body)
 		o.Set("column", c.Column)
 		o.Set("order", float64(c.Order))
+		c.putPlan(o)
 		for _, f := range [][2]string{{"agent", c.Agent}, {"model", c.Model}, {"reasoningEffort", c.ReasoningEffort}} {
 			if f[1] != "" {
 				o.Set(f[0], f[1])

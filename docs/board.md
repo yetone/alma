@@ -7,6 +7,40 @@ person writes cards, drags them, reviews and accepts; Alma opens the chats
 and keeps the board current. The personal agent drives the same boards
 through `alma board` (skill `board`).
 
+## 看板视图
+
+桌面端和浏览器在服务端返回 `supportsPlanning: true` 时默认显示“协作矩阵”。顶部的视图菜单提供四种形态，传统四列看板、Agent 协作矩阵、艾森豪威尔优先级矩阵和个人 Today 视图。旧版本服务端继续使用原有看板。
+
+### Agent 协作矩阵
+
+协作矩阵把四个格子当作 Agent 工作流的状态入口，用户可以从任务行直接进入下一步。
+
+- “待安排”包含 `todo` 卡片。委派任务可以点“启动 Agent”，个人记录不会自动执行。
+- “Agent 工作中”包含 `doing` 且聊天正在工作的卡片。点“继续对话”会打开对应 Herdr 对话。
+- “等你处理”包含 `doing` 且 `needsYou` 为真或聊天状态为 `blocked` 的卡片。打开对话即可提供输入。
+- “待验收”包含 `review` 卡片。任务行支持验收或打开详情后附说明退回。完成的卡片仍通过左侧“完成”筛选查看和恢复。
+- 拖动到“Agent 工作中”会调用看板的 `column: doing` 规则，由服务端启动 Agent。拖动到“待验收”只移动列，不会重复启动 Agent。
+- 任务行显示 Agent 状态、最近回复和对话入口。卡片详情继续提供完整的启动、继续对话、退回和验收操作。
+
+### 艾森豪威尔优先级矩阵
+
+优先级矩阵按重要、紧急两个标记排列未完成的卡片。拖动只改这两个标记。未分类的旧卡片在右下角，估时留空。每格统计筛选后可见的任务数和预计总时间。
+
+### Today 视图
+
+“今天”只显示当前看板中计划日期是本地今天、还未完成的个人记录，不包含普通 Agent 任务、未安排日期或其他日期的记录。默认显示前七项，点剩余数量可展开。点标题打开原卡片，点左侧圆圈移到“完成”，需要恢复时可从“完成”移回“待办”。
+
+手机上进入 **看板 → 今天**，点 **＋** 添加个人待办。此入口保存 `manual: true` 和 `plan.date`，不会自动启动 Agent。电脑端需支持 `supportsPlanning`，旧版看板不提供这个入口。
+
+也可以在手机主屏幕添加 Alma 的“今天”小组件。先在手机上打开要显示的看板；组件显示手机最近同步的当日摘要，不会自行连接电脑。点组件回到 Alma 看板操作。日期变更后，打开看板可刷新摘要。
+
+### 计划字段和计时
+
+点格内的加号新建任务，或按 `N` 快速添加。默认日期为本地今天，预计用时 45 分钟。新任务默认委派给 Agent，也可以明确选择“个人记录”。个人记录不会自动调度，详情中的“交给智能体运行”会通过显式运行接口启动。播放按钮只用于个人计时，同一时刻计时一条任务，切换任务时自动暂停上一条。累计时间保存在本机或当前浏览器，计时与 Agent 工作时间相互独立。
+
+- `POST /api/boards/:boardId/cards` 接受 `manual: true`，表示个人记录，必须提供标题。自动调度会跳过它，用户依然可以主动交给 Agent 执行。
+- 创建或更新卡片可带 `plan`。例如 `{"important":true,"urgent":false,"date":"2026-12-28","minutes":45,"project":"Inbox","tags":"设计, 发布"}`。`PATCH` 按字段合并。`date` 是本地日历日期或空字符串，`minutes` 是 0 到 525600 之间的整数，0 表示未估时。项目名和标签栏各限 500 个 UTF-16 码元。项目看板会将 `manual` 和 `plan` 连同任务内容写入共享的 `.alma/boards.json`。
+
 ## Columns
 
 | id | en | zh | means |
@@ -57,8 +91,8 @@ GET    /api/boards/by-pane/:paneId      → { card, board }               (the c
 PATCH  /api/boards/:boardId             { name?, workspace?, workspaceFolder?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
-POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, workspaceFolder?, cwd?, agent?, attach?: [id] } → { card, error? }
-PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, workspaceFolder?, cwd?, agent?, attach?: [id], detach?: [id] } → { card, error? }
+POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, workspaceFolder?, cwd?, agent?, manual?, plan?, attach?: [id] } → { card, error? }
+PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, workspaceFolder?, cwd?, agent?, plan?, attach?: [id], detach?: [id] } → { card, error? }
 DELETE /api/boards/cards/:cardId        → { ok: true }
 POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start now (a new chat, or continue free chat `pane`)
 POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send its chat a follow-up ("not yet: …"); card → doing
@@ -126,6 +160,7 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
   "id": "c_7hd2ma", "boardId": "b_k3x9q2",
   "title": "Fix login timeout", "body": "The login form …",
   "column": "doing", "order": 0,
+  "manual": false, "plan": { "important": true, "minutes": 45, "project": "Inbox" },
   "workspace": null, "cwd": null, "agent": null,
   "chat": { "paneId": "w2:p31", "workspaceId": "w2", "workspace": "alma", "agent": "claude",
             "status": "working", "title": "Raising the timeout to 30s" },
@@ -196,7 +231,7 @@ A board can be kept in its project, to share it through git: `project: true`
   the request is a 400. A board with neither has no switch.
 - **The file holds what a team shares**: per board `id`, `name`, `agent`,
   `model`, `pause`, `archiveDone`, `createdAt`, `updatedAt` and `cards`; per
-  card `id`, `title`, `body`, `column`, `order`, `agent`, `model`,
+  card `id`, `title`, `body`, `column`, `order`, `agent`, `model`, `manual`, `plan`,
   `createdAt`, `updatedAt`, `startedAt`, `finishedAt`. Keys are sorted,
   boards and cards are sorted by id (byte order), indents are two spaces and
   it ends in a newline, so the same board is the same bytes on every computer

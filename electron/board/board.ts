@@ -133,8 +133,56 @@ export interface CardAttachment {
     addedAt: string;
 }
 
+export interface CardPlan {
+    important?: boolean;
+    urgent?: boolean;
+    minutes?: number;
+    date?: string;
+    project?: string;
+    tags?: string;
+}
+
+// 拖动只改重要、紧急两项，保留其他客户端刚修改的日期和估时。
+function cardPlan(value: unknown, previous?: CardPlan): CardPlan | undefined {
+    if (value === undefined) return previous;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+    const patch = value as Record<string, unknown>;
+    const plan = { ...previous };
+    for (const key of ['important', 'urgent'] as const) {
+        if (key in patch) {
+            if (typeof patch[key] !== 'boolean') return undefined;
+            plan[key] = patch[key];
+        }
+    }
+    if ('minutes' in patch) {
+        const n = patch.minutes;
+        if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 525600) return undefined;
+        plan.minutes = n;
+    }
+    for (const key of ['date', 'project', 'tags'] as const) {
+        if (key in patch) {
+            const text = patch[key];
+            if (typeof text !== 'string' || text.length > 500) return undefined;
+            plan[key] = text;
+        }
+    }
+    if (plan.date) {
+        const d = new Date(`${plan.date}T00:00:00Z`);
+        if (plan.date.length !== 10 || !Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== plan.date) return undefined;
+    }
+    return plan;
+}
+
+function checkedPlan(input: Record<string, unknown>, previous?: CardPlan) {
+    const plan = cardPlan(input.plan, previous);
+    if (input.plan !== undefined && !plan) throw new BoardError(400, 'bad_request', 'invalid card plan');
+    return plan;
+}
+
 export interface Card {
     id: string;
+    manual?: boolean;
+    plan?: CardPlan;
     boardId: string;
     title: string;
     body: string;
@@ -175,6 +223,7 @@ export interface CardView extends Omit<Card, 'chat'> {
 }
 
 export interface BoardView extends Board {
+    supportsPlanning: true;
     counts: Record<Column | 'needsYou', number>;
     /** The GitHub or Gitea repo of the board's folder, whose issues it can sync; absent when it has none. */
     issueRemote?: IssueRemote;
@@ -450,7 +499,7 @@ const SIBLINGS_MAX = 15;
 export function cardPrompt(
     card: Pick<Card, 'id' | 'title' | 'body' | 'workspace' | 'workspaceFolder' | 'cwd' | 'agent' | 'model' | 'attachments'>,
     board: Pick<Board, 'id' | 'name' | 'workspace' | 'workspaceFolder' | 'projectDir' | 'cwd' | 'agent' | 'model' | 'parallel'>,
-    cards: Pick<Card, 'id' | 'title' | 'column'>[],
+    cards: Pick<Card, 'id' | 'title' | 'column' | 'manual'>[],
     column: Column,
     run: { workspace?: string; cwd?: string; agent?: string; model?: string } = {}
 ): string {
@@ -467,7 +516,7 @@ export function cardPrompt(
     const model = run.model ?? cardModel(card, board);
     const where = [workspace && `workspace ${workspace}`, cwd && `folder ${cwd}`, agent && `agent ${agent}`, model && `model ${model}`].filter(Boolean);
     if (where.length) lines.push(`It runs in: ${where.join(', ')}.`);
-    const others = cards.filter(c => c.id !== card.id && c.column !== 'done');
+    const others = cards.filter(c => !c.manual && c.id !== card.id && c.column !== 'done');
     if (others.length) {
         lines.push('Other open cards on this board:');
         for (const col of ['todo', 'doing', 'review'] as const) {
@@ -709,8 +758,8 @@ export class BoardService {
             if (this.cardView(c, panes).needsYou) counts.needsYou++;
         }
         const remote = b.issues ? { provider: b.issues.provider, host: b.issues.host, repo: b.issues.repo } : this.remoteOf(b);
-        if (remote) return { ...b, counts, issueRemote: remote };
-        return { ...b, counts };
+        if (remote) return { ...b, counts, supportsPlanning: true, issueRemote: remote };
+        return { ...b, counts, supportsPlanning: true };
     }
 
     // ── Boards ─────────────────────────────────────────────────────
@@ -949,6 +998,9 @@ export class BoardService {
         const board = this.findBoard(boardIdOrName);
         let title = text(input.title, 'title', TITLE_MAX)?.trim();
         const details = text(input.body, 'body') ?? '';
+        const manual = flagOf(input.manual, 'manual');
+        const plan = checkedPlan(input);
+        if (manual && !title) throw new BoardError(400, 'bad_request', 'a manual card needs a title');
         // Only details: the card is named from them (Discord: edc).
         if (!title && details.trim()) title = await this.nameCard(details);
         if (!title) throw new BoardError(400, 'bad_request', 'a card needs a title, or details to name it from');
@@ -961,6 +1013,8 @@ export class BoardService {
             body: details,
             column: column === 'doing' ? 'todo' : column,
             order: this.cardsOf(board.id, column === 'doing' ? 'todo' : column).length,
+            ...(manual && { manual }),
+            ...(plan && { plan }),
             createdAt: at,
             updatedAt: at,
         };
@@ -1011,6 +1065,7 @@ export class BoardService {
             index = Number(input.index);
             if (!Number.isInteger(index) || index < 0) throw new BoardError(400, 'bad_request', 'index is a whole number from 0');
         }
+        const plan = checkedPlan(input, card.plan);
         const detach = idList(input.detach, 'detach');
         const staged = this.staged(card, idList(input.attach, 'attach'), card.attachments?.filter(a => detach.includes(a.id)).length);
         this.detach(card, detach);
@@ -1025,8 +1080,9 @@ export class BoardService {
         setOptional(card, 'agent', agentOf(input.agent));
         setOptional(card, 'model', modelOf(input.model));
         setOptional(card, 'reasoningEffort', reasoningEffortOf(input.reasoningEffort));
-        // Edited or moved by the person: an old start error is theirs to retry.
-        delete card.error;
+        if (plan) card.plan = plan;
+        // 仅修改计划不能重试上次启动失败的任务。
+        if (input.plan === undefined || Object.keys(input).length > 1) delete card.error;
         card.updatedAt = nowIso();
         const was = card.column;
         if (column !== undefined || index !== undefined) this.place(card, column ?? card.column, index);
@@ -1309,7 +1365,7 @@ export class BoardService {
                 const doing = busy.size;
                 if (doing >= board.parallel) return;
                 // A card that failed to start waits for the person (edit or move clears it).
-                const next = this.cardsOf(boardId, 'todo').find(c => !c.error && !this.starting.has(c.id));
+                const next = this.cardsOf(boardId, 'todo').find(c => !c.manual && !c.error && !this.starting.has(c.id));
                 if (!next) return;
                 await this.startCard(next, {});
             }
@@ -2348,6 +2404,10 @@ export class BoardService {
             put(card, 'agent', agentFrom(ce.agent));
             put(card, 'model', str(ce.model));
             put(card, 'reasoningEffort', str(ce.reasoningEffort)?.trim().toLowerCase());
+            // 旧客户端写回项目文件时会省略这两个字段，不能因此自动启动个人任务。
+            if (typeof ce.manual === 'boolean') put(card, 'manual', ce.manual || undefined);
+            const plan = cardPlan(ce.plan);
+            if (plan) putJson(card, 'plan', plan);
             putJson(card, 'issue', issueRefFrom(ce.issue));
             putJson(card, 'item', itemRefFrom(ce.item));
             keep(card, 'createdAt', ce.createdAt);
@@ -2382,6 +2442,8 @@ export class BoardService {
                     agent: c.agent,
                     model: c.model,
                     reasoningEffort: c.reasoningEffort,
+                    manual: c.manual,
+                    plan: c.plan,
                     issue: c.issue,
                     item: c.item,
                     createdAt: c.createdAt,
@@ -2447,6 +2509,7 @@ export class BoardService {
             const ids = new Set(this.boards.map(b => b.id));
             this.cards = Array.isArray(raw.cards) ? raw.cards.filter(c => c?.id && ids.has(c.boardId) && (COLUMNS as readonly string[]).includes(c.column)) : [];
             for (const c of this.cards) {
+                if (c.plan) c.plan = cardPlan(c.plan);
                 if (c.attachments === undefined) continue;
                 c.attachments = Array.isArray(c.attachments) ? c.attachments.filter(a => a?.id && a.name && a.path) : [];
                 if (!c.attachments.length) delete c.attachments;

@@ -28,3 +28,11 @@
 "Alma · New Chat" = "Alma · 新对话";
 "Alma · Voice" = "Alma · 语音";
 "Alma · Agents" = "Alma · Agent";
+
+/* 看板的今日待办 */
+"Add a to-do" = "添加待办";
+"No to-dos for today" = "今天没有待办";
+"+%lld more" = "还有 %lld 项";
+"Today" = "今天";
+"Open a board in Alma" = "在 Alma 中打开看板";
+"See today’s to-dos from your board." = "查看看板里今天的个人待办。";

@@ -278,6 +278,8 @@ describe('BoardService', () => {
         expect(got.column).toBe('todo');
         expect(got.error).toBe('herdr is not running');
         const tries = herdr.started.length;
+        await svc.updateCard(card.id, { plan: { important: true } });
+        expect(svc.card(card.id).error).toBe('herdr is not running');
         await svc.autoRun(b.id);
         expect(herdr.started.length).toBe(tries);
         herdr.failWith(null);
@@ -335,6 +337,23 @@ describe('BoardService', () => {
         expect(got.column).toBe('doing');
         expect(got.needsYou).toBe(true);
         expect(svc.list()[0].counts.needsYou).toBe(1);
+    });
+
+    it('个人任务跳过自动运行，拖动象限只改优先级', async () => {
+        const b = board({ parallel: 1 });
+        expect(b.supportsPlanning).toBe(true);
+        const plan = { date: '2028-02-29', minutes: 45, urgent: true, tags: 'docs', project: 'P' };
+        const { card } = await svc.addCard(b.id, { title: 'personal', manual: true, plan });
+        const change = { urgent: false, important: true };
+        await svc.updateCard(card.id, { plan: change });
+        for (const invalid of [{ date: '2027-02-29' }, { minutes: -1 }, { urgent: 'yes' }]) {
+            await expect(svc.updateCard(card.id, { plan: invalid })).rejects.toThrow(/invalid card plan/);
+        }
+        await svc.addCard(b.id, { title: 'next' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(herdr.started).toHaveLength(1);
+        expect(JSON.stringify(herdr.started)).not.toContain('personal');
+        expect(svc.card(card.id)).toMatchObject({ column: 'todo', manual: true, plan: { ...plan, ...change } });
     });
 
     it('auto-run keeps `parallel` cards in progress, starting the next when one stops', async () => {
@@ -851,6 +870,23 @@ describe('boards kept in their project', () => {
             [two.id, 'Two', '', 'doing', undefined],
         ]);
         expect(seen.cards[1].chat).toBeUndefined();
+    });
+
+    it('共享项目保留手动任务及估时', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Shared', cwd: proj, project: true, parallel: 0 });
+        const plan = { urgent: true, minutes: 30 };
+        await svc.addCard(b.id, { title: 'Personal', manual: true, plan });
+        herdr.host.snapshot = () => ({ panes: [], workspaces: [{ workspace_id: 'w7', label: 'app', worktree: { repo_root: proj } }] });
+        const other = service(path.join(root, 'other', 'boards.json'));
+        expect(other.get(b.id).cards[0]).toMatchObject({ manual: true, plan });
+        edit(raw => {
+            const card = raw.boards[0].cards[0];
+            card.title = 'Edited';
+            delete card.manual;
+            delete card.plan;
+        });
+        expect(other.get(b.id).cards[0]).toMatchObject({ title: 'Edited', manual: true, plan });
     });
 
     it('never puts what only this computer knows in the project', async () => {

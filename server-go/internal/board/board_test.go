@@ -587,6 +587,8 @@ func TestG162FailedStart(t *testing.T) {
 	eq(t, str(got, "column"), "todo")
 	eq(t, str(got, "error"), "herdr is not running")
 	tries := len(r.herdr.starts())
+	r.update(str(card, "id"), "plan", in("important", true))
+	eq(t, str(r.card(str(card, "id")), "error"), "herdr is not running")
 	r.svc.AutoRun(b)
 	r.svc.Wait()
 	eq(t, len(r.herdr.starts()), tries)

@@ -41,6 +41,8 @@ final class WidgetRouteTests: XCTestCase {
         XCTAssertEqual(AlmaWidgetAction.personalChat.intentAction, .personalChat)
         XCTAssertEqual(AlmaWidgetAction.voiceChat.intentAction, .voiceChat)
         XCTAssertEqual(AlmaWidgetAction.agents.intentAction, .agents)
+        XCTAssertEqual(AlmaWidgetAction.boardToday.intentAction, .boardToday)
+        XCTAssertFalse(PendingIntent.Action.boardToday.targetsPersonal)
 
         XCTAssertFalse(PendingIntent.Action.newChat.targetsPersonal)
         XCTAssertFalse(PendingIntent.Action.agents.targetsPersonal)

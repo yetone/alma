@@ -17,6 +17,14 @@ class AlmaWidgetRouteTest {
     }
 
     @Test
+    fun boardRouteKeepsBoardAndComputerIdentifiers() {
+        val route = AlmaWidgetRoute.board("board/one", "mac two")
+        assertEquals("board/one" to "mac two", AlmaWidgetRoute.boardTarget(route))
+        assertNull(AlmaWidgetRoute.boardTarget("alma://widget/board"))
+        assertNull(AlmaWidgetRoute.boardTarget("https://alma.now/widget/board?id=b1"))
+    }
+
+    @Test
     fun normalizesCaseQueryAndTrailingSlash() {
         assertEquals(PendingShortcut.Action.NewChat, AlmaWidgetRoute.parse("ALMA://WIDGET/New-Chat/"))
         assertEquals(PendingShortcut.Action.PersonalChat, AlmaWidgetRoute.parse("alma://widget/personal?source=home"))

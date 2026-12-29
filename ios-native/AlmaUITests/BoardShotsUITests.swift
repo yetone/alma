@@ -41,6 +41,41 @@ final class BoardShotsUITests: XCTestCase {
         if c.exists, c.isHittable { c.tap(); usleep(400_000) }
     }
 
+    @MainActor
+    func testTodayCard() throws {
+        let app = launch(["ALMA_DEV_BOARD_TODAY": "1"])
+        let today = app.buttons["board.today"]
+        XCTAssertTrue(today.waitForExistence(timeout: 20))
+        today.tap()
+        let more = app.buttons["today.more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertEqual(more.label, "+5 more")
+        shot("board-today")
+        app.buttons["today.open.today-1"].tap()
+        let detail = app.descendants(matching: .any)["board.detail.today-1"].firstMatch
+        let opened = detail.waitForExistence(timeout: 8)
+        shot("board-today-detail")
+        XCTAssertTrue(opened, "没有打开所点待办的详情")
+        XCTAssertTrue(app.buttons["Mark as done"].exists)
+        XCTAssertTrue(app.buttons["Run with agent"].exists)
+        app.navigationBars.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 5))
+        more.tap()
+        XCTAssertTrue(app.buttons["today.open.today-7"].waitForExistence(timeout: 4))
+        more.tap()
+        app.buttons["today.done.today-0"].tap()
+        XCTAssertTrue(app.buttons["today.open.today-0"].waitForNonExistence(timeout: 4))
+        XCTAssertEqual(more.label, "+4 more")
+        app.navigationBars.buttons["Add a to-do"].firstMatch.tap()
+        let title = app.textFields["Title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Advanced"].exists)
+        title.typeText("Manual task")
+        app.navigationBars.buttons["Add"].firstMatch.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 4))
+        XCTAssertEqual(more.label, "+5 more")
+    }
+
     func testBoardFlow() throws {
         let app = launch()
         XCTAssertTrue(card(app, "Add a dark variant of the app icon").waitForExistence(timeout: 30), "the board didn't open")

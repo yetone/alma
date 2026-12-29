@@ -157,6 +157,15 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
             card("c8", "done", "Ship relay 1.4", chat: ("p2", "gone", "")),
             card("c9", "todo", "Rewrite the hero copy", board: "b_site"),
         ]
+        if ProcessInfo.processInfo.environment["ALMA_DEV_BOARD_TODAY"] == "1" {
+            let names = ["[self] 准备周会材料", "[设计] 确认配色", "整理产品反馈", "[self] 核对下周日程", "检查手机看板", "[测试] 验证离线提示", "完成发布说明", "复查清单", "准备演示", "归档资料", "发送纪要", "更新计划"]
+            for (i, name) in names.enumerated() {
+                var task = card("today-\(i)", "todo", name)
+                task["manual"] = true
+                task["plan"] = ["date": .string(BoardTodaySnapshot.localDay()), "project": .string("P\(max(i - 2, 0))")]
+                cards.append(task)
+            }
+        }
         // Files on the first card: two pictures and a PDF, served below.
         cards[0]["attachments"] = .array(DevBoardFiles.all.map { f in
             ["id": .string(f.id), "name": .string(f.name), "path": .string("/Users/me/Library/Application Support/alma/boards/b_alma/attachments/c1/\(f.name)"),
@@ -176,6 +185,7 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
 
     private func boardView(_ b: [String: JSONValue]) -> JSONValue {
         var b = b
+        if ProcessInfo.processInfo.environment["ALMA_DEV_BOARD_TODAY"] == "1" { b["supportsPlanning"] = true }
         let mine = cards.filter { $0["boardId"] == b["id"] }
         var counts: [String: JSONValue] = [:]
         for col in BoardColumn.allCases { counts[col.rawValue] = .number(Double(mine.filter { $0["column"]?.string == col.rawValue }.count)) }
@@ -348,6 +358,8 @@ final class FakeBoardBackend: Backend, @unchecked Sendable {
                 var c: [String: JSONValue] = ["id": .string("c\(nextID)"), "boardId": .string(id), "title": input["title"] ?? "", "body": input["body"] ?? "",
                                               "column": input["column"] ?? "todo"]
                 for k in ["workspace", "cwd", "agent"] { if let v = input[k]?.string, !v.isEmpty { c[k] = .string(v) } }
+                c["manual"] = input["manual"]
+                c["plan"] = input["plan"]
                 let col = c["column"]?.string ?? "todo"
                 let same = cards.indices.filter { cards[$0]["boardId"]?.string == id && cards[$0]["column"]?.string == col }
                 cards.insert(c, at: same.last.map { $0 + 1 } ?? cards.endIndex)

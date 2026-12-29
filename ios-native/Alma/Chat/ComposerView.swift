@@ -1662,7 +1662,7 @@ struct ComposerView: View {
             guard !personalChat, model.draftId != nil else { return }
         case .personalChat, .voiceChat, .send:
             guard personalChat else { return }
-        case .agents:
+        case .agents, .boardToday:
             return
         }
         app.composerIntent = nil
@@ -1677,7 +1677,7 @@ struct ComposerView: View {
             if !app.status.isOnline { note(IntentWords.offline, for: 3) }
             VoiceOut.shared.forgetReply(thread: model.threadId)
             Task { await model.send(text: words, files: [], replyTo: nil) }
-        case .agents:
+        case .agents, .boardToday:
             break
         }
     }

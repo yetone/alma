@@ -235,6 +235,11 @@ class AlmaActivity : ComponentActivity() {
         }
         val data = intent?.dataString ?: return
         PairingLink.parse(data)?.let { app.pendingPairingLink = it; return }
+        AlmaWidgetRoute.boardTarget(data)?.let { (id, computer) ->
+            app.pendingBoardId = id
+            app.pendingBoardComputer = computer
+            return
+        }
         AlmaWidgetRoute.parse(data)?.let { action ->
             Log.app.info("widget $action")
             app.pendingIntent = PendingShortcut(action)

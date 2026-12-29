@@ -13,6 +13,10 @@ package me.yetone.alma.app
 
 import android.content.Intent
 import android.os.SystemClock
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 /** What a shortcut asked for. Stale after 30 s: a page that opens much
  *  later (pairing, a slow launch) shouldn't suddenly start listening. */
@@ -47,11 +51,35 @@ object AlmaWidgetRoute {
     const val VOICE_CHAT = "alma://widget/voice"
     const val AGENTS = "alma://widget/agents"
 
+    fun board(boardId: String, computer: String? = null): String = buildString {
+        append("alma://widget/board?id=").append(queryValue(boardId))
+        computer?.takeIf { it.isNotBlank() }?.let { append("&computer=").append(queryValue(it)) }
+    }
+
+    private fun queryValue(value: String): String =
+        URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
+
     fun uriFor(action: PendingShortcut.Action): String = when (action) {
         PendingShortcut.Action.NewChat -> NEW_CHAT
         PendingShortcut.Action.PersonalChat -> PERSONAL_CHAT
         PendingShortcut.Action.VoiceChat -> VOICE_CHAT
         PendingShortcut.Action.Agents -> AGENTS
+    }
+
+    fun boardTarget(raw: String?): Pair<String, String?>? {
+        val uri = runCatching { raw?.trim()?.let(::URI) }.getOrNull() ?: return null
+        if (!uri.scheme.equals("alma", ignoreCase = true) || !uri.host.equals("widget", ignoreCase = true) || uri.path != "/board") return null
+        fun query(name: String): String? = uri.rawQuery.orEmpty()
+            .split('&')
+            .asSequence()
+            .mapNotNull { part ->
+                val equals = part.indexOf('=')
+                if (equals < 0 || part.substring(0, equals) != name) null
+                else runCatching { URLDecoder.decode(part.substring(equals + 1), StandardCharsets.UTF_8.name()) }.getOrNull()
+            }
+            .firstOrNull()
+        val id = query("id")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return id to query("computer")?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     fun parse(raw: String?): PendingShortcut.Action? {

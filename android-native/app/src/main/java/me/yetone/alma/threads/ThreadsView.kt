@@ -362,6 +362,34 @@ fun ThreadsView(app: AppModel) {
         app.requestedPush = true
         app.requestedThreadId = id
     }
+    // A Today widget carries only a board id. The app checks the active
+    // pairing's board API and opens the board here. The widget never writes.
+    LaunchedEffect(app.pendingBoardId, app.pendingBoardComputer, app.pairing) {
+        val boardId = app.pendingBoardId ?: return@LaunchedEffect
+        val targetComputer = app.pendingBoardComputer ?: app.pairing?.id ?: return@LaunchedEffect
+        if (app.pairing?.id != targetComputer) {
+            if (app.pairings.any { it.id == targetComputer }) {
+                app.switchTo(targetComputer, force = true)
+                app.pendingBoardId = boardId
+                app.pendingBoardComputer = targetComputer
+            } else {
+                app.pendingBoardId = null
+                app.pendingBoardComputer = null
+            }
+            return@LaunchedEffect
+        }
+        app.pendingBoardId = null
+        app.pendingBoardComputer = null
+        app.settingsOpen = false
+        if (!wide) {
+            herdrWarmed = true
+            phoneSide = SidebarSide.Herdr
+            val base = if (personalHome) listOf(me.yetone.alma.personal.PersonalRoute.THREADS) else emptyList()
+            path.set(base + listOf(AgentRoute.HOME, AgentRoute.board(boardId)))
+        } else {
+            path.set(agentsPath(path.ids, overList = personalHome) + AgentRoute.board(boardId))
+        }
+    }
     // A launcher shortcut or Home Screen widget lands on its page, whatever
     // was open, the way a tapped notification does. New Chat focuses the
     // draft composer; Alma / Voice open Alma's conversation (and focus or listen).

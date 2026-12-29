@@ -46,7 +46,7 @@ class BoardModelsTest {
         val b = Board.from(
             JsonValue.of(
                 "id" to "b1", "name" to "Alma", "workspace" to "alma", "cwd" to "", "agent" to "codex",
-                "parallel" to 2, "follow" to true,
+                "parallel" to 2, "follow" to true, "supportsPlanning" to true,
                 "counts" to JsonValue.of("todo" to 3, "doing" to 1, "review" to 0, "done" to 4, "needsYou" to 1),
             ),
         )!!
@@ -56,6 +56,7 @@ class BoardModelsTest {
         assertEquals(AgentKind.Codex, b.agent)
         assertEquals(2, b.parallel)
         assertTrue(b.follow)
+        assertTrue(b.supportsPlanning)
         assertEquals(3, b.counts[BoardColumn.Todo])
         assertEquals(1, b.counts.needsYou)
         assertNull(b.projectDir)
@@ -74,6 +75,8 @@ class BoardModelsTest {
         )
         assertEquals(BoardColumn.Review, c.column)
         assertEquals("Done.", c.lastReply)
+        assertFalse(c.manual)
+        assertNull(c.plan)
         assertNull(c.error)
         assertEquals(BoardChatStatus.Done, c.chat!!.status)
         assertEquals("p1", c.openPane)

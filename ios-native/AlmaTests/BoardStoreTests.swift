@@ -44,6 +44,70 @@ final class BoardStoreTests: XCTestCase {
     private static let board: JSONValue = ["id": "b1", "name": "Alma", "parallel": 0, "follow": false,
                                            "counts": ["todo": 2, "doing": 0, "review": 0, "done": 0, "needsYou": 0]]
 
+    func testTodayCardAndWidgetOnlyContainThisBoardsManualTasks() throws {
+        let day = "2026-12-28"
+        let board = try XCTUnwrap(Board(["id": "b1", "supportsPlanning": true]))
+        let old = try XCTUnwrap(Board(Self.board))
+        let cards = try (0..<12).map { index -> BoardCard in
+            try XCTUnwrap(BoardCard(["id": .string("task-\(index)"), "boardId": "b1", "manual": true,
+                                     "title": .string("[self] \(index)"), "body": "private notes",
+                                     "plan": ["date": .string(day), "project": "紧急"]]))
+        }
+        var extras = Array(cards.prefix(6))
+        extras[0].boardId = "b2"
+        extras[1].manual = false
+        extras[2].column = .done
+        extras[3].planDate = nil
+        extras[4].planDate = "2026-12-27"
+        extras[5].planDate = "2026-12-29"
+        XCTAssertEqual(board.todayCards(extras + cards, day: day), cards)
+        XCTAssertNil(old.todaySnapshot(cards, day: day))
+        XCTAssertNil(old.todayFields(title: "Task", body: "", day: day))
+        XCTAssertNil(board.todayFields(title: "  ", body: "", day: day))
+        let snapshot = try XCTUnwrap(board.todaySnapshot(cards + extras, day: day))
+        XCTAssertEqual(snapshot.rows.map(\.title), cards.prefix(7).map(\.title))
+        XCTAssertEqual(snapshot.total - snapshot.rows.count, 5)
+        XCTAssertEqual(Set(snapshot.rows.map(\.tint)).count, 1)
+        let json = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+        XCTAssertFalse(json.contains("private notes"))
+        XCTAssertFalse(json.contains("task-"))
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-27T16:00:00Z"))
+        XCTAssertEqual(BoardTodaySnapshot.localDay(instant, zone: TimeZone(secondsFromGMT: 28800)!), day)
+        XCTAssertEqual(BoardTodaySnapshot.localDay(instant, zone: .gmt), "2026-12-27")
+    }
+
+    func testTodayAddAndCompleteUseTheBoardAndClearOnComputerSwitch() async throws {
+        let day = BoardTodaySnapshot.localDay()
+        let board: JSONValue = ["id": "b1", "supportsPlanning": true, "parallel": 5]
+        let card: JSONValue = ["id": "c1", "boardId": "b1", "manual": true, "column": "todo",
+                               "title": "Task", "plan": ["date": .string(day)]]
+        let mac = Scripted()
+        let api = AlmaAPI(backend: mac)
+        let store = BoardStore(memory: nil)
+        var last: BoardTodaySnapshot?
+        store.publishToday = { last = $0 }
+        store.show(computer: nil, pairing: "here")
+        mac.routes["GET /api/boards/b1"] = (200, ["board": board, "cards": []])
+        await store.open("b1", api: api)
+        XCTAssertEqual(last?.total, 0)
+        let fields = try XCTUnwrap(store.board?.todayFields(title: " Task ", body: " Notes ", day: day))
+        mac.routes["POST /api/boards/b1/cards"] = (200, ["card": card])
+        try await store.addCard(fields, api: api)
+        XCTAssertEqual(mac.bodies["POST /api/boards/b1/cards"], ["title": "Task", "body": "Notes", "manual": true, "plan": ["date": .string(day)]])
+        XCTAssertEqual(last?.total, 1)
+        mac.routes["PATCH /api/boards/cards/c1"] = (400, ["error": ["message": "offline"]])
+        do { try await store.move("c1", to: .done, api: api); XCTFail() } catch is BoardError {}
+        XCTAssertEqual(last?.total, 1)
+        XCTAssertEqual(store.card("c1")?.column, .todo)
+        mac.routes["PATCH /api/boards/cards/c1"] = (200, ["card": Self.card("c1", "done")])
+        try await store.move("c1", to: .done, api: api)
+        XCTAssertEqual(mac.bodies["PATCH /api/boards/cards/c1"], ["column": "done"])
+        XCTAssertEqual(last?.total, 0)
+        XCTAssertFalse(mac.calls.contains { $0.hasSuffix("/run") })
+        store.show(computer: "other", pairing: "other")
+        XCTAssertNil(last)
+    }
+
     func testChatState() {
         func state(_ status: String?, needsYou: Bool = false) -> BoardChatState? {
             BoardCard(Self.card("c", "doing", status: status, needsYou: needsYou))?.chatState

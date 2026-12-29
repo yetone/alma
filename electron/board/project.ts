@@ -20,7 +20,7 @@ export const PROJECT_FILE_VERSION = 1;
 /** The board fields the project file shares (besides `id` and `cards`). */
 export const SHARED_BOARD_FIELDS = ['name', 'agent', 'model', 'pause', 'archiveDone', 'issues', 'projectSync', 'createdAt', 'updatedAt'] as const;
 /** The card fields the project file shares (besides `id`). */
-export const SHARED_CARD_FIELDS = ['title', 'body', 'column', 'order', 'agent', 'model', 'issue', 'item', 'createdAt', 'updatedAt', 'startedAt', 'finishedAt'] as const;
+export const SHARED_CARD_FIELDS = ['title', 'body', 'column', 'order', 'agent', 'model', 'manual', 'plan', 'issue', 'item', 'createdAt', 'updatedAt', 'startedAt', 'finishedAt'] as const;
 
 export const projectFile = (dir: string) => path.join(dir, PROJECT_BOARDS_FILE);
 

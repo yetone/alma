@@ -95,9 +95,11 @@ fun RootView(app: AppModel) {
         // A shortcut with no Mac to talk to: say so rather than open on
         // the pairing page with nothing happening.
         var unpairedIntent by remember { mutableStateOf(false) }
-        LaunchedEffect(app.pendingIntent, app.pairing) {
-            if (app.pendingIntent != null && app.pairing == null) {
+        LaunchedEffect(app.pendingIntent, app.pendingBoardId, app.pairing) {
+            if ((app.pendingIntent != null || app.pendingBoardId != null) && app.pairing == null) {
                 app.pendingIntent = null
+                app.pendingBoardId = null
+                app.pendingBoardComputer = null
                 unpairedIntent = true
             }
         }

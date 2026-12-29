@@ -147,6 +147,7 @@ func (a *App) bdOpenBoardOf(host, id string) {
 	st := a.bdUse(host)
 	if st.boardID != id {
 		st.boardID = id
+		st.filters, st.planOpen = bdFilters{}, false
 		st.cards, st.cardsFor = nil, ""
 		artPrefSet(st.lastKey(), id)
 	}

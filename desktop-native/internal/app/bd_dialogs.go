@@ -389,6 +389,8 @@ func (a *App) bdOpenCard(id string) {
 	}
 	st.detail, st.detFor = id, id
 	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.SpaceDir, cd.Cwd), agent: cd.Agent, model: cd.Model, effort: cd.ReasoningEffort}
+	st.detForm.plan = bdEditPlan(cd.Plan)
+	delete(szPaDates, &st.detForm.plan.Date)
 	st.note, st.noteOn = "", false
 	st.detEdit, st.detFocus, st.detFocused = false, false, false // bd_text.go: it opens rendered
 }
@@ -397,6 +399,11 @@ func (a *App) bdOpenCard(id string) {
 func (st *bdState) cardEdits(cd *bdCard) map[string]any {
 	f := &st.detForm
 	m := map[string]any{}
+	if st.planning() && f.plan.validate() == "" {
+		if patch := f.plan.changes(f.plan.original); len(patch) > 0 {
+			m["plan"] = patch
+		}
+	}
 	if t := strings.TrimSpace(f.name); t != "" && t != cd.Title {
 		m["title"] = t
 	}
@@ -443,13 +450,19 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 		return st.cardEdits(cd)
 	}
 	close := func() {
+		if st.planning() && f.plan.validate() != "" {
+			return
+		}
 		if m := edits(); len(m) > 0 {
-			a.bdMutate(http.MethodPatch, bdPath("cards", cd.ID), m, nil)
+			a.bdMutate(http.MethodPatch, bdPath("cards", cd.ID), m, a.bdPlanResult)
 		}
 		st.detail = ""
 	}
 	// act sends the edits with a column change (Start, Accept) and closes.
 	act := func(kind string, extra map[string]any) {
+		if st.planning() && f.plan.validate() != "" {
+			return
+		}
 		m := edits()
 		if m == nil {
 			m = map[string]any{}
@@ -472,7 +485,7 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 	}
 	sendBack := func() {
 		note := strings.TrimSpace(st.note)
-		if note == "" || st.acting != "" {
+		if note == "" || st.acting != "" || (st.planning() && f.plan.validate() != "") {
 			return
 		}
 		id := cd.ID
@@ -490,6 +503,28 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			if st.detail == id {
 				st.detail = ""
 			}
+		})
+	}
+	runManual := func() {
+		if st.planning() && f.plan.validate() != "" || st.acting != "" {
+			return
+		}
+		id := cd.ID
+		m := edits()
+		if len(m) == 0 {
+			a.bdRunCard(st, id)
+			st.detail = ""
+			return
+		}
+		st.acting = "start"
+		a.bdMutate(http.MethodPatch, bdPath("cards", id), m, func(_ *bdCard, _ string, err error) {
+			st.acting = ""
+			if err != nil {
+				a.pushToast(toastError, i18n.T("board.toast.moveFailed", "Couldn't save the card: {{error}}", "error", err.Error()), "")
+				return
+			}
+			a.bdRunCard(st, id)
+			st.detail = ""
 		})
 	}
 	// Files: dropped anywhere on the details, pasted into its text, or
@@ -519,6 +554,9 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			})
 			title := g3Input(c.Key("bd-det-title"), p, &f.name, i18n.T("board.cardTitle", "Title"))
 			title.FontSize(13).FontWeight(500).OnPaste(paste)
+			if st.matrixView() || cd.Manual || cd.Plan != (bdPlan{}) {
+				bdPlanFields(c, p, &f.plan)
+			}
 			a.bdCardBody(c, p, st, f, paste) // bd_text.go: Markdown, its source behind a pencil
 			if cardID != "" {
 				a.bdCardFiles(c, p, cd, up) // bd_files.go
@@ -550,14 +588,7 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 				}
 			}
 			a.bdAdvanced(c, p, "bd-det-adv", &f.adv, func() {
-				a.bdPlaceField(c, p, "bd-det-place", f, true)
-				prevAgent := f.agent
-				bdAgentChips(c, p, "bd-det-agent", &f.agent, a.bdInstalled(f, true))
-				if f.agent != prevAgent {
-					a.bdClampEffort(st, f, true)
-				}
-				a.bdModelField(c, p, "bd-det-model", f, true)
-				a.bdEffortField(c, p, "bd-det-effort", f, true)
+				a.bdAgentFields(c, p, "bd-det", f)
 			})
 		})
 		g4DlgFooter(c, func() {
@@ -580,9 +611,20 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			ui.Box(c).Grow(1)
 			switch cd.Column {
 			case "todo":
-				if g4Btn(c.Key("bd-start"), p, g4B{v: g4Primary, icon: bdIPlay, iconSize: 10, label: i18n.T("board.start", "Start"),
-					spin: st.acting == "start", disabled: st.acting != ""}).Clicked() {
-					act("start", map[string]any{"column": "doing"})
+				start, variant := i18n.T("board.start", "Start"), g4Primary
+				if cd.Manual {
+					start, variant = i18n.T("board.matrix.delegate", "Run with agent"), g4Outline
+					if g4Btn(c.Key("bd-manual-save"), p, g4B{v: g4Primary, label: i18n.T("common.save", "Save")}).Clicked() {
+						close()
+					}
+				}
+				if g4Btn(c.Key("bd-start"), p, g4B{v: variant, icon: bdIPlay, iconSize: 10, label: start,
+					spin: st.acting == "start" || st.acting == "run", disabled: st.acting != ""}).Clicked() {
+					if cd.Manual {
+						runManual()
+					} else {
+						act("start", map[string]any{"column": "doing"})
+					}
 				}
 			case "review":
 				if st.noteOn {

@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.app.TodayWidgetSnapshot
 import me.yetone.alma.chat.ImageLightboxView
 import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.effortLabel
@@ -182,6 +183,7 @@ class BoardUi(column: BoardColumn = BoardColumn.Todo) {
     /** The card whose long-press menu is open. */
     var menu by mutableStateOf<String?>(null)
     var adding by mutableStateOf(false)
+    var addingToday by mutableStateOf(false)
     var settings by mutableStateOf(false)
     var creating by mutableStateOf(false)
     var switcher by mutableStateOf(false)
@@ -241,9 +243,14 @@ internal fun BoardScreen(
 ) {
     val scope = rememberCoroutineScope()
     val nav = LocalNav.current
+    val app = LocalApp.current
     val detail = store.details[boardId]
     var loadError by remember(boardId) { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(boardId) {
+        TodayWidgetSnapshot.clear()
+        onDispose {}
+    }
     LaunchedEffect(boardId, store.revision(boardId), api, reload) {
         val a = api ?: return@LaunchedEffect
         try {
@@ -254,6 +261,10 @@ internal fun BoardScreen(
         } catch (e: Throwable) {
             loadError = ErrorText.of(e, e.toString())
         }
+    }
+
+    LaunchedEffect(detail, store.computer, app?.pairing?.id) {
+        detail?.let { TodayWidgetSnapshot.save(it.board, it.cards, store.computer ?: app?.pairing?.id) }
     }
 
     // Board issue sync (X: @JonahFu): opening a board that syncs issues pulls
@@ -414,8 +425,15 @@ internal fun BoardScreen(
                 if (e != null) ContentUnavailable("Couldn't load the board", "exclamationmark.triangle.fill", e) { BorderedButton("Retry") { reload++ } }
                 else Spinner()
             }
-            wide -> WideBoard(detail, top, drag, add = { ui.adding = true }, tile = tile)
-            else -> PhoneBoard(detail, top, ui, drag, add = { ui.adding = true }, tile = tile)
+            wide -> WideBoard(detail, top, drag, add = { ui.addingToday = false; ui.adding = true }, tile = tile)
+            else -> PhoneBoard(
+                detail, top, ui, drag,
+                add = { ui.addingToday = false; ui.adding = true },
+                tile = tile,
+                openToday = { ui.open = it.id },
+                completeToday = { move(it, BoardColumn.Done) },
+                addToday = { ui.addingToday = true; ui.adding = true },
+            )
         }
         // The held card, under the finger.
         val held = drag.card
@@ -458,7 +476,7 @@ internal fun BoardScreen(
             },
             trailing = {
                 NavButtonGroup {
-                    NavGroupIcon("plus", enabled = detail != null, contentDescription = "Add Card", tint = Theme.accent) { ui.adding = true }
+                    NavGroupIcon("plus", enabled = detail != null, contentDescription = "Add Card", tint = Theme.accent) { ui.addingToday = false; ui.adding = true }
                     // More, as iOS's ellipsis menu: Board Settings, Sync from
                     // Agents (X: @Orz_C), New Board.
                     Box {
@@ -485,7 +503,8 @@ internal fun BoardScreen(
     if (d != null && ui.adding) {
         AddCardSheet(
             d.board, snapshot, store, api,
-            onDismiss = { ui.adding = false },
+            today = ui.addingToday,
+            onDismiss = { ui.adding = false; ui.addingToday = false },
             add = { fields ->
                 val a = api ?: throw me.yetone.alma.relay.RelayError.NotConnected()
                 val r = a.addCard(boardId, fields)
@@ -600,33 +619,56 @@ private fun PhoneBoard(
     drag: BoardDrag,
     add: () -> Unit,
     tile: @Composable (BoardCard, Modifier) -> Unit,
+    openToday: (BoardCard) -> Unit,
+    completeToday: (BoardCard) -> Unit,
+    addToday: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = ui.column.ordinal) { BoardColumn.entries.size }
+    val today = remember { mutableStateOf(todayDate()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = java.time.ZonedDateTime.now(java.time.ZoneId.systemDefault())
+            val next = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+            delay(java.time.Duration.between(now, next).toMillis().coerceAtLeast(1_000L))
+            today.value = todayDate()
+        }
+    }
     LaunchedEffect(pager.currentPage) { ui.column = BoardColumn.entries[pager.currentPage] }
     LaunchedEffect(ui.column) { if (pager.currentPage != ui.column.ordinal && !pager.isScrollInProgress) pager.animateScrollToPage(ui.column.ordinal) }
     DisposableEffect(Unit) { onDispose { drag.targets.clear(); drag.list = Rect.Zero } }
-    Box(Modifier.fillMaxSize()) {
-        HorizontalPager(
-            pager,
-            Modifier.fillMaxSize().onGloballyPositioned { drag.list = it.boundsInRoot() },
-            userScrollEnabled = drag.card == null,
-            beyondViewportPageCount = 1,
-            key = { BoardColumn.entries[it].raw },
-        ) { page ->
-            val column = BoardColumn.entries[page]
-            CardColumn(
-                detail.cards(column), column,
-                PaddingValues(start = 16.dp, end = 16.dp, top = top + TabsHeight + 6.dp, bottom = 24.dp + iosBottomInset),
-                add, tile,
-                notes = if (column == BoardColumn.Todo) detail.board.syncErrors else emptyList(),
+    Column(Modifier.fillMaxSize().padding(top = top)) {
+        if (detail.board.supportsPlanning) {
+            TodayBoardPanel(
+                cards = todayCards(detail.board, detail.cards, today.value),
+                open = openToday,
+                complete = completeToday,
+                add = addToday,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
-        Box(Modifier.fillMaxWidth().padding(top = top).background(Theme.Surface.background).padding(horizontal = 16.dp, vertical = 6.dp)) {
-            ColumnTabs(ui.column, detail.board.counts, drag) { c ->
-                Haptics.selection()
-                ui.column = c
-                scope.launch { pager.animateScrollToPage(c.ordinal) }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            HorizontalPager(
+                pager,
+                Modifier.fillMaxSize().onGloballyPositioned { drag.list = it.boundsInRoot() },
+                userScrollEnabled = drag.card == null,
+                beyondViewportPageCount = 1,
+                key = { BoardColumn.entries[it].raw },
+            ) { page ->
+                val column = BoardColumn.entries[page]
+                CardColumn(
+                    detail.cards(column), column,
+                    PaddingValues(start = 16.dp, end = 16.dp, top = TabsHeight + 6.dp, bottom = 24.dp + iosBottomInset),
+                    add, tile,
+                    notes = if (column == BoardColumn.Todo) detail.board.syncErrors else emptyList(),
+                )
+            }
+            Box(Modifier.fillMaxWidth().background(Theme.Surface.background).padding(horizontal = 16.dp, vertical = 6.dp)) {
+                ColumnTabs(ui.column, detail.board.counts, drag) { c ->
+                    Haptics.selection()
+                    ui.column = c
+                    scope.launch { pager.animateScrollToPage(c.ordinal) }
+                }
             }
         }
     }
@@ -1385,6 +1427,7 @@ private fun AddCardSheet(
     snapshot: HerdrSnapshot,
     store: BoardStore,
     api: AlmaApi?,
+    today: Boolean = false,
     onDismiss: () -> Unit,
     add: suspend (Map<String, Any?>) -> Unit,
 ) {
@@ -1415,13 +1458,18 @@ private fun AddCardSheet(
                     buildMap<String, Any?> {
                         put("title", title.trim())
                         if (body.isNotBlank()) put("body", body.trim())
-                        if (workspace.isNotBlank()) putAll(BoardModelRules.fields(workspace))
-                        cwd.trim().takeIf { it.isNotEmpty() }?.let { put("cwd", it) }
-                        agent?.let { put("agent", it.raw) }
-                        BoardModelRules.normalize(model)?.let { put("model", it) }
-                        val ag = BoardModelRules.effectiveAgent(agent, board.agent)
-                        keptEffort(effort, store?.launch(ag, folder), BoardModelRules.normalize(model) ?: BoardModelRules.inheritedModel(agent, board))
-                            .takeIf { it.isNotEmpty() }?.let { put("reasoningEffort", it) }
+                        if (today) {
+                            put("manual", true)
+                            put("plan", mapOf("date" to todayDate(), "minutes" to 45))
+                        } else {
+                            if (workspace.isNotBlank()) putAll(BoardModelRules.fields(workspace))
+                            cwd.trim().takeIf { it.isNotEmpty() }?.let { put("cwd", it) }
+                            agent?.let { put("agent", it.raw) }
+                            BoardModelRules.normalize(model)?.let { put("model", it) }
+                            val ag = BoardModelRules.effectiveAgent(agent, board.agent)
+                            keptEffort(effort, store?.launch(ag, folder), BoardModelRules.normalize(model) ?: BoardModelRules.inheritedModel(agent, board))
+                                .takeIf { it.isNotEmpty() }?.let { put("reasoningEffort", it) }
+                        }
                     },
                 )
                 Haptics.notify(Haptics.Notify.Success)
@@ -1439,7 +1487,7 @@ private fun AddCardSheet(
 
     IosSheet({ if (!adding) onDismiss() }, rememberSheetState(skipPartiallyExpanded = false), twoDetents = true, background = Theme.Surface.grouped) {
         NavBar(
-            title = { NavTitle("New Card") },
+            title = { NavTitle(if (today) "Add a to-do" else "New Card") },
             leading = { NavTextButton("Cancel", enabled = !adding) { onDismiss() } },
             trailing = {
                 if (adding) Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Spinner() }
@@ -1449,9 +1497,9 @@ private fun AddCardSheet(
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 8.dp).iosBottomSafeArea().imePadding()) {
             IosSection {
                 IosRow { FormField(title, { title = it }, "Title", Modifier.focusRequester(focus), ImeAction.Next) }
-                IosRow(separator = false) { FormArea(body, { body = it }, "What should the agent do?", minHeight = 110.dp) }
+                IosRow(separator = false) { FormArea(body, { body = it }, if (today) "Details" else "What should the agent do?", minHeight = 110.dp) }
             }
-            AdvancedSection(advanced, { advanced = !advanced }) {
+            if (!today) AdvancedSection(advanced, { advanced = !advanced }) {
                 PlaceRows(workspace, { workspace = it }, cwd, { cwd = it }, snapshot)
                 AgentPicker(agent, { next ->
                     val was = BoardModelRules.effectiveAgent(agent, board.agent)

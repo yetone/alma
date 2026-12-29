@@ -119,6 +119,8 @@ type Attachment struct {
 
 // Card is one card as boards.json keeps it.
 type Card struct {
+	Manual          bool
+	Plan            *jsonx.Object
 	ID              string
 	BoardID         string
 	Title           string
@@ -494,7 +496,7 @@ func CardPrompt(c *Card, b *Board, cards []*Card, column string, run Run) string
 	}
 	var others []*Card
 	for _, o := range cards {
-		if o.ID != c.ID && o.Column != "done" {
+		if !o.Manual && o.ID != c.ID && o.Column != "done" {
 			others = append(others, o)
 		}
 	}

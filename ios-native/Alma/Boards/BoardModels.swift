@@ -52,6 +52,7 @@ struct BoardCounts: Hashable, Sendable {
 struct Board: Identifiable, Hashable, Sendable {
     var id: String
     var name: String
+    var supportsPlanning: Bool
     /// Where its cards' chats open: a herdr workspace (id, label or
     /// folder) or a folder. Either may be absent.
     var workspace: String?
@@ -89,6 +90,7 @@ struct Board: Identifiable, Hashable, Sendable {
         guard let id = j["id"]?.string else { return nil }
         self.id = id
         name = j["name"]?.string ?? ""
+        supportsPlanning = j["supportsPlanning"]?.bool == true
         workspace = j["workspace"]?.string.trimmedNonEmpty
         workspaceFolder = j["workspaceFolder"]?.string.trimmedNonEmpty
         cwd = j["cwd"]?.string.trimmedNonEmpty
@@ -340,6 +342,9 @@ struct BoardAttachment: Identifiable, Hashable, Sendable {
 struct BoardCard: Identifiable, Hashable, Sendable {
     var id: String
     var boardId: String
+    var manual: Bool
+    var planDate: String?
+    var planProject: String?
     var title: String
     var body: String
     var column: BoardColumn
@@ -366,6 +371,9 @@ struct BoardCard: Identifiable, Hashable, Sendable {
         guard let id = j["id"]?.string else { return nil }
         self.id = id
         boardId = j["boardId"]?.string ?? ""
+        manual = j["manual"]?.bool == true
+        planDate = j["plan"]?["date"]?.string
+        planProject = j["plan"]?["project"]?.string.trimmedNonEmpty
         title = j["title"]?.string ?? ""
         body = j["body"]?.string ?? ""
         column = j["column"]?.string.flatMap(BoardColumn.init(rawValue:)) ?? .todo

@@ -147,13 +147,27 @@ A=$D/Alma.xcarchive/Products/Applications/Alma.app
 plutil -p $A/Info.plist | grep -q '"DTSDKName" => "iphoneos27' || { echo "not built with the iOS 27 SDK"; exit 1; }
 ID=$(security find-identity -v -p codesigning | awk '/Apple Distribution: .*LY7MVTUDZG/{print $2; exit}')
 for f in $A/Frameworks/*.framework(N) $A/Frameworks/*.dylib(N); do codesign -f -s $ID --timestamp=none $f; done
+# 离线签名使用独立的权限文件。只改本次构建的副本，不替换主应用默认的钥匙串组。
+for k in app widget; do
+  cp $P/sign/$k.ent $D/$k.ent
+  groups=keychain-access-groups
+  group=LY7MVTUDZG.me.yetone.alma.widgets
+  if ! plutil -extract $groups xml1 -o - $D/$k.ent >/dev/null 2>&1; then
+    plutil -insert $groups -json '[]' $D/$k.ent
+    plutil -insert $groups -string "$(plutil -extract application-identifier raw $D/$k.ent)" -append $D/$k.ent
+  fi
+  if ! plutil -extract $groups xml1 -o - $D/$k.ent | grep -Fq "<string>$group</string>"; then
+    plutil -insert $groups -string $group -append $D/$k.ent
+  fi
+done
 for x in $A/PlugIns/*.appex(N); do
-  k=widget; [[ ${x:t} == AlmaShare.appex ]] && k=share
+  k=widget; ent=$D/widget.ent
+  if [[ ${x:t} == AlmaShare.appex ]]; then k=share; ent=$P/sign/share.ent; fi
   cp $P/sign/$k.mobileprovision $x/embedded.mobileprovision
-  codesign -f -s $ID --entitlements $P/sign/$k.ent --timestamp=none $x
+  codesign -f -s $ID --entitlements $ent --timestamp=none $x
 done
 cp $P/sign/app.mobileprovision $A/embedded.mobileprovision
-codesign -f -s $ID --entitlements $P/sign/app.ent --timestamp=none $A
+codesign -f -s $ID --entitlements $D/app.ent --timestamp=none $A
 codesign --verify --deep --strict $A
 xcodebuild -exportArchive -archivePath $D/Alma.xcarchive -exportPath $D/export -exportOptionsPlist $P/ExportOptions.plist -allowProvisioningUpdates >| $D/export.log 2>&1 || { tail -5 $D/export.log; exit 1; }
 

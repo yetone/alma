@@ -159,6 +159,18 @@
                 android:resource="@xml/alma_quick_chat_widget_info" />
         </receiver>
 
+        <receiver
+            android:name=".app.AlmaTodayWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_today_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/alma_today_widget_info" />
+        </receiver>
+
         <service
             android:name=".app.AlmaMessagingService"
             android:exported="false">

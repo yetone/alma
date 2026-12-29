@@ -196,10 +196,12 @@ targets:
       configs:
         Debug:
           CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_ENTITLEMENTS: AlmaWidgets/AlmaWidgets.entitlements
         Release:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Alma Widgets App Store
+          CODE_SIGN_ENTITLEMENTS: AlmaWidgets/AlmaWidgets.entitlements
   # "Alma" in the share sheet: what was shared goes to the shared keychain group
   # (Shared/ShareInbox.swift) and the app asks which chat it goes to.
   AlmaShare:

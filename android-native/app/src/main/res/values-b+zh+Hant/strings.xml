@@ -10,4 +10,9 @@
     <string name="widget_action_alma">Alma</string>
     <string name="widget_action_voice">語音</string>
     <string name="widget_action_agents">Agents</string>
+    <string name="widget_today_name">今天</string>
+    <string name="widget_today_description">查看 Alma 看板中的今天個人待辦。</string>
+    <string name="widget_today_title">今天</string>
+    <string name="widget_today_empty">今天沒有待辦</string>
+    <string name="widget_today_more">還有 %1$d 項</string>
 </resources>

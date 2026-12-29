@@ -5,6 +5,7 @@
     <color name="widget_input">#25252B</color>
     <color name="widget_pill">#2A2A30</color>
     <color name="widget_border">#34343B</color>
+    <color name="widget_hairline">#34343B</color>
     <color name="widget_ink">#EFEFF3</color>
     <color name="widget_muted">#90909A</color>
     <color name="widget_accent_bg">#EFEFF3</color>

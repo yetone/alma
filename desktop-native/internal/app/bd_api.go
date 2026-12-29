@@ -39,19 +39,20 @@ type bdCounts struct {
 }
 
 type bdBoard struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Workspace   string   `json:"workspace"`
-	SpaceDir    string   `json:"workspaceFolder,omitempty"` // the folder that workspace had when it was picked, which tells it from others of its name
-	Cwd         string   `json:"cwd"`
-	Agent       string   `json:"agent"`
-	Model       string   `json:"model"`
-	Parallel    int      `json:"parallel"`
-	Pause       string   `json:"pause"` // hours auto-run starts nothing, "14:00-18:00, 20:00-02:00"
-	Follow      bool     `json:"follow"`
-	ArchiveDone bool     `json:"archiveDone"`          // a card moved to Done has its chat archived
-	ProjectDir  string   `json:"projectDir,omitempty"` // the project folder whose .alma/boards.json keeps it; "" = Alma's own file
-	Counts      bdCounts `json:"counts"`
+	SupportsPlanning bool     `json:"supportsPlanning"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name"`
+	Workspace        string   `json:"workspace"`
+	SpaceDir         string   `json:"workspaceFolder,omitempty"` // the folder that workspace had when it was picked, which tells it from others of its name
+	Cwd              string   `json:"cwd"`
+	Agent            string   `json:"agent"`
+	Model            string   `json:"model"`
+	Parallel         int      `json:"parallel"`
+	Pause            string   `json:"pause"` // hours auto-run starts nothing, "14:00-18:00, 20:00-02:00"
+	Follow           bool     `json:"follow"`
+	ArchiveDone      bool     `json:"archiveDone"`          // a card moved to Done has its chat archived
+	ProjectDir       string   `json:"projectDir,omitempty"` // the project folder whose .alma/boards.json keeps it; "" = Alma's own file
+	Counts           bdCounts `json:"counts"`
 
 	Issues      *bdIssues    `json:"issues,omitempty"`      // its repo's issues come in as cards (bd_issues.go); nil = off
 	IssueRemote *bdIssueRepo `json:"issueRemote,omitempty"` // the repo of its folder whose issues it can sync; nil = none
@@ -74,6 +75,8 @@ type bdChat struct {
 }
 
 type bdCard struct {
+	Manual          bool    `json:"manual"`
+	Plan            bdPlan  `json:"plan"`
 	ID              string  `json:"id"`
 	BoardID         string  `json:"boardId"`
 	Title           string  `json:"title"`
@@ -104,6 +107,8 @@ type bdCard struct {
 // (a new card, the card's details): place is a herdr workspace or a
 // folder, as one field.
 type bdForm struct {
+	plan                     bdPlanForm
+	manual                   bool // 个人任务不参加自动调度
 	name, body, place, agent string
 	model                    string // the agent's --model; "" = its own default
 	effort                   string // optional reasoning effort; "" = agent/model default
@@ -128,7 +133,21 @@ type bdForm struct {
 	ups                      []*bdUp     // files going up (bd_files.go)
 }
 
+type bdViewMode uint8
+
+const (
+	bdViewBoard bdViewMode = iota
+	bdViewCollab
+	bdViewPriority
+	bdViewToday
+)
+
 type bdState struct {
+	view            bdViewMode
+	filters         bdFilters
+	planOpen        bool
+	planPres        presence
+	planForm        bdForm
 	host            string         // the computer they live on (herdr.LocalHostID or a remembered one)
 	be              *herdr.Backend // its server, once known
 	probing, probed bool           // GET /api/boards asked / answered
@@ -152,6 +171,8 @@ type bdState struct {
 	seq, mutSeq int // fetch/mutation order: a fetch older than a move is dropped
 	inflight    int // mutations on their way
 	stale       bool
+
+	todayExpanded string // 只在展开当天显示所有待办
 
 	// drag: where a dragged card would land
 	overCol string
@@ -217,8 +238,9 @@ type bdRect struct{ y, h float32 }
 // board lives on the computer whose herdr runs its chats, so a remembered
 // computer's boards are its own Alma's, reached through the tunnel.
 type bdHosts struct {
-	cur *bdState
-	by  map[string]*bdState
+	timer *bdTimer
+	cur   *bdState
+	by    map[string]*bdState
 }
 
 // bdSt is the boards of the computer the sidebar shows (this one until a
@@ -240,6 +262,18 @@ func (a *App) bdUse(host string) *bdState {
 		return st
 	}
 	st := &bdState{host: host}
+	// 每台电脑独立记住视图。支持计划的看板首次进入协作矩阵，旧偏好继续保留。
+	if !artPrefGet(st.lastKey()+".view", &st.view) || st.view > bdViewToday {
+		st.view = bdViewCollab
+		var kanban bool
+		if artPrefGet(st.lastKey()+".kanban", &kanban) {
+			if kanban {
+				st.view = bdViewBoard
+			} else {
+				st.view = bdViewPriority
+			}
+		}
+	}
 	if a.bd.by == nil {
 		a.bd.by = map[string]*bdState{}
 	}
@@ -407,6 +441,10 @@ func (a *App) bdPickBoardOf(st *bdState) {
 		}
 	}
 	if st.board() != nil {
+		// 从偏好或聊天链接恢复的只有看板 ID，首次打开仍要获取任务。
+		if st.cardsFor != st.boardID && !st.loading {
+			a.bdFetchBoardOf(st)
+		}
 		return
 	}
 	id := ""
@@ -431,6 +469,8 @@ func (a *App) bdSelectOf(st *bdState, id string) {
 		return
 	}
 	st.boardID = id
+	st.filters, st.planOpen = bdFilters{}, false
+	st.todayExpanded = ""
 	st.detail = ""
 	st.adding = false
 	if id != "" {
@@ -505,6 +545,7 @@ func (a *App) bdFetchBoardOf(st *bdState) {
 				return
 			}
 			st.cards, st.cardsFor = out.Cards, id
+			a.bdTimerSync(st)
 			for i := range st.boards {
 				if st.boards[i].ID == id {
 					st.boards[i] = out.Board
@@ -587,6 +628,9 @@ func (a *App) bdMutateOf(st *bdState, method, path string, body any, done func(c
 				startErr = s
 			}
 			if err == nil && out.Card != nil {
+				if out.Card.Column == "done" && a.bdClock().Key == st.host+"/"+out.Card.BoardID+"/"+out.Card.ID {
+					a.bdToggleTimer("")
+				}
 				if cd := st.card(out.Card.ID); cd != nil {
 					*cd = *out.Card
 				} else if out.Card.BoardID == st.boardID {

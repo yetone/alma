@@ -119,6 +119,7 @@ func (c *Card) fields(view bool) *jsonx.Object {
 	o.Set("body", c.Body)
 	o.Set("column", c.Column)
 	o.Set("order", c.Order)
+	c.putPlan(o)
 	o.Set("createdAt", c.CreatedAt)
 	o.Set("updatedAt", c.UpdatedAt)
 	for _, f := range [][2]string{{"workspace", c.Workspace}, {"workspaceFolder", c.WorkspaceFolder}, {"cwd", c.Cwd}, {"agent", c.Agent}, {"model", c.Model}, {"reasoningEffort", c.ReasoningEffort}} {
@@ -252,6 +253,8 @@ func (s *Service) load() {
 		}
 		c.Issue = IssueRefFrom(o.Val("issue"))
 		c.Item = ItemRefFrom(o.Val("item"))
+		c.Manual = o.Val("manual") == true
+		c.Plan, _ = cardPlan(o, nil)
 		c.Tracked = o.Val("tracked") == true
 		if ch, ok := jsonx.AsObject(o.Val("chat")); ok {
 			c.Chat = &Chat{PaneID: str(ch, "paneId"), WorkspaceID: str(ch, "workspaceId"), Workspace: str(ch, "workspace"), Agent: str(ch, "agent")}
