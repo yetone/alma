@@ -86,8 +86,8 @@ func artAgentPanePos(tree *cvSplitBranch, idx, total int) string {
 }
 
 func (a *App) artAgentThreadTitle(id string) string {
-	if a.persThread(id) {
-		return persName()
+	if name, ok := a.persTitled(id); ok {
+		return name
 	}
 	if t := a.threadByID(id); t != nil && t.Title != "" && t.Title != api.NewThreadTitle {
 		return t.Title
