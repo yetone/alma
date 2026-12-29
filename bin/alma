@@ -10735,7 +10735,7 @@ Without --squad: the squad of the project this folder is in.`;
             if (action === 'update') {
                 const taskId = rest.shift();
                 if (!taskId) {
-                    console.error('Usage: alma room task update [roomId] <taskId> [--status ...] [--summary ...] [--artifact label:uri]');
+                    console.error('Usage: alma room task update [roomId] <taskId> [--status ...] [--summary ...] [--artifact label:uri] [--owner botId] [--herdr-pane id]');
                     process.exit(1);
                 }
                 const status = flag('--status');
@@ -10743,6 +10743,15 @@ Without --squad: the squad of the project this folder is in.`;
                 const ownerBotId = flag('--owner');
                 const artifactRaw = flag('--artifact');
                 const herdrPaneId = flag('--herdr-pane');
+                // Defect #1 (gtask_eae10aa540): unknown flags used to be
+                // silently dropped here — e.g. a nonexistent --run-thread-id
+                // was swallowed while the receipt still printed "Updated".
+                // Anything still in `rest` was consumed by neither a known
+                // flag nor a positional, so reject it before any request.
+                if (rest.length) {
+                    console.error(`Unknown argument(s) for 'room task update': ${rest.join(' ')}\nSupported flags: --room --status --summary --owner --artifact --herdr-pane`);
+                    process.exit(1);
+                }
                 let addArtifact;
                 if (artifactRaw) {
                     const idx = artifactRaw.indexOf(':');
