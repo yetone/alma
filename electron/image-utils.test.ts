@@ -12,6 +12,7 @@ describe('sniffImageMediaType', () => {
     it('detects JPEG / PNG / GIF / WebP from magic bytes', () => {
         expect(sniffImageMediaType(JPEG)).toBe('image/jpeg');
         expect(sniffImageMediaType(PNG)).toBe('image/png');
+        expect(sniffImageMediaType(Buffer.from('GIF87a'))).toBe('image/gif');
         expect(sniffImageMediaType(GIF)).toBe('image/gif');
         expect(sniffImageMediaType(WEBP)).toBe('image/webp');
     });
@@ -21,6 +22,15 @@ describe('sniffImageMediaType', () => {
         expect(sniffImageMediaType(Buffer.from([0x01, 0x02]))).toBeUndefined();
         expect(sniffImageMediaType(undefined)).toBeUndefined();
         expect(sniffImageMediaType(null)).toBeUndefined();
+    });
+
+    it('requires a complete PNG or GIF signature before overriding an attachment type', () => {
+        const badPng = Buffer.from(PNG);
+        badPng[7] = 0;
+        for (const bytes of [PNG.subarray(0, 7), badPng, GIF.subarray(0, 5), Buffer.from('GIF8-bit'), Buffer.from('GIF89b')]) {
+            expect(sniffImageMediaType(bytes)).toBeUndefined();
+            expect(sniffImageMediaTypeFromBase64(bytes.toString('base64'))).toBeUndefined();
+        }
     });
 
     it('does not false-positive WebP on a RIFF container that is not WEBP', () => {
