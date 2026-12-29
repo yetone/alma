@@ -31,6 +31,9 @@ type hdsAgentVersions struct {
 	// update asked for, is out of date.
 	seq   atomic.Int64
 	floor int64
+	// daemonAsk 是 Codex daemon 更新确认弹窗是否打开，daemonPres 负责它的进出场动画。
+	daemonAsk  bool
+	daemonPres presence
 }
 
 // hdsVersionsEvery is how often the list is asked while something is being
@@ -66,6 +69,121 @@ func (a *App) hdsAgentsUpdate(kinds ...string) {
 	}
 	v.list = list
 	a.hdsVersionsFollow(kinds)
+}
+
+// hdsCodexDaemonUpdate 请求电脑把 Codex 共享 daemon 同步到当前 CLI 版本，并开始轮询结果。
+func (a *App) hdsCodexDaemonUpdate(force bool) {
+	v := &a.hds.versions
+	list := append([]api.AgentVersion(nil), v.list...)
+	found := false
+	for i := range list {
+		if list[i].Kind != "codex" || list[i].Daemon == nil || list[i].Daemon.Busy() {
+			continue
+		}
+		d := *list[i].Daemon
+		d.Phase, d.Error, d.Code, d.Log = "queued", "", "", ""
+		list[i].Daemon = &d
+		found = true
+		break
+	}
+	if !found {
+		return
+	}
+	v.list = list
+	a.hdsCodexDaemonFollow(force)
+}
+
+// hdsCodexDaemonFollow 发出 daemon 更新请求，并在任务结束前持续拉取最新状态。
+func (a *App) hdsCodexDaemonFollow(force bool) {
+	v := &a.hds.versions
+	client := a.client
+	v.asked = time.Now()
+	v.following = true
+	seq := v.seq.Add(1)
+	v.floor = seq
+	take := func(seq int64, list []api.AgentVersion) bool {
+		done := make(chan bool, 1)
+		a.update(func() {
+			if seq >= v.floor {
+				v.list, v.asked = list, time.Now()
+			}
+			busy := slices.ContainsFunc(v.list, api.AgentVersion.Busy)
+			if !busy {
+				v.following = false
+			}
+			done <- busy
+		})
+		select {
+		case busy := <-done:
+			return busy
+		case <-time.After(time.Minute):
+			return false
+		}
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		list, err := client.UpdateCodexDaemon(ctx, force)
+		cancel()
+		if err != nil {
+			a.update(func() {
+				if seq < v.floor {
+					return
+				}
+				for i := range v.list {
+					if v.list[i].Kind != "codex" || v.list[i].Daemon == nil {
+						continue
+					}
+					d := *v.list[i].Daemon
+					d.Phase, d.Error, d.Code = "failed", err.Error(), "request"
+					v.list[i].Daemon = &d
+				}
+				v.following = false
+			})
+			log.Printf("coding agents: codex daemon: %v", err)
+			return
+		}
+		if !take(seq, list) {
+			return
+		}
+		failures, delay := 0, hdsVersionsEvery
+		for {
+			time.Sleep(delay)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			list, err := client.AgentVersions(ctx)
+			cancel()
+			if err != nil {
+				log.Printf("coding agents: codex daemon: %v", err)
+				failures++
+				if failures >= 3 {
+					a.update(func() {
+						if seq < v.floor {
+							return
+						}
+						for i := range v.list {
+							if v.list[i].Kind != "codex" || v.list[i].Daemon == nil {
+								continue
+							}
+							d := *v.list[i].Daemon
+							d.Phase, d.Error, d.Code = "failed", err.Error(), "poll"
+							v.list[i].Daemon = &d
+						}
+						v.following = false
+					})
+					return
+				}
+				delay *= 2
+				if delay > 4*hdsVersionsEvery {
+					delay = 4 * hdsVersionsEvery
+				}
+				continue
+			}
+			failures, delay = 0, hdsVersionsEvery
+			seq = v.seq.Add(1)
+			if !take(seq, list) {
+				return
+			}
+		}
+	}()
 }
 
 // hdsVersionsFollow asks for an update of kinds (none: only asks), then for
@@ -140,6 +258,10 @@ func hdsVersionLines(list []api.AgentVersion) []hdsAgentsLine {
 				continue
 			}
 			l := hdsAgentsLine{kind: k.Kind, title: k.Title, installed: v.Installed, version: v.Version}
+			if v.Daemon != nil {
+				d := *v.Daemon
+				l.daemon = &d
+			}
 			if v.Update {
 				l.latest = v.Latest
 			}

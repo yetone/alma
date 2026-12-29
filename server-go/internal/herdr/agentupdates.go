@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +37,27 @@ type agentUpdate struct {
 const npmLatest = "https://registry.npmjs.org/%s/latest"
 
 func npm(pkg string) string { return fmt.Sprintf(npmLatest, pkg) }
+
+// codexDaemonKind 是 AgentUpdates 队列里 Codex 共享 daemon 的同步任务名，不放进 agentUpdates 列表。
+const codexDaemonKind = "codex-daemon"
+
+// codexDaemonMinVersion 是首个在 Windows 下为 hooks 设置 CREATE_NO_WINDOW 的 Codex 版本。
+const codexDaemonMinVersion = "0.177.4"
+
+// codexDaemonProbeCode 标记 daemon 状态探测失败，供前端区别于 CLI 不支持管理 daemon。
+const codexDaemonProbeCode = "probe"
+
+// agentDaemonTTL 是 daemon 状态的缓存时间，避免每次列出智能体都启动一次 Codex CLI。
+const agentDaemonTTL = 30 * time.Second
+
+var (
+	errCodexDaemonNotInstalled     = errors.New("Codex is not installed")
+	errCodexDaemonUnsupported      = errors.New("this Codex CLI does not support managed daemon updates")
+	errCodexDaemonProbeFailed      = errors.New("could not read the Codex daemon status")
+	errCodexDaemonUpdateCodexFirst = errors.New("update Codex before updating the shared daemon")
+	errCodexDaemonConfirmRequired  = errors.New("updating the shared daemon requires confirmation")
+	errCodexDaemonVersionUnknown   = errors.New("could not verify the Codex version")
+)
 
 var agentUpdates = []agentUpdate{
 	{Kind: "claude", Args: []string{"update"}, Latest: npm("@anthropic-ai/claude-code")},
@@ -110,6 +132,81 @@ func versionNumbers(v string) []int {
 	return out
 }
 
+// codexVersionLess 按 SemVer 顺序比较 Codex 版本，避免把 alpha 预发布版当作正式版。
+func codexVersionLess(version, otherVersion string) bool {
+	if version == "" || otherVersion == "" {
+		return false
+	}
+	versionCore, versionPrerelease := codexVersionParts(version)
+	otherCore, otherPrerelease := codexVersionParts(otherVersion)
+	if newerVersion(versionCore, otherCore) {
+		return true
+	}
+	if newerVersion(otherCore, versionCore) {
+		return false
+	}
+	if versionPrerelease == otherPrerelease || versionPrerelease == "" {
+		return false
+	}
+	if otherPrerelease == "" {
+		return true
+	}
+	return codexPrereleaseLess(versionPrerelease, otherPrerelease)
+}
+
+func codexVersionParts(version string) (string, string) {
+	version, _, _ = strings.Cut(version, "+")
+	core, prerelease, _ := strings.Cut(version, "-")
+	return core, prerelease
+}
+
+func codexPrereleaseLess(prerelease, otherPrerelease string) bool {
+	parts := strings.Split(prerelease, ".")
+	otherParts := strings.Split(otherPrerelease, ".")
+	for i := 0; i < min(len(parts), len(otherParts)); i++ {
+		part, otherPart := parts[i], otherParts[i]
+		if part == otherPart {
+			continue
+		}
+		partNumeric, otherPartNumeric := codexNumericIdentifier(part), codexNumericIdentifier(otherPart)
+		if partNumeric && otherPartNumeric {
+			return codexNumericIdentifierLess(part, otherPart)
+		}
+		if partNumeric != otherPartNumeric {
+			return partNumeric
+		}
+		return part < otherPart
+	}
+	return len(parts) < len(otherParts)
+}
+
+func codexNumericIdentifier(identifier string) bool {
+	if identifier == "" {
+		return false
+	}
+	for _, digit := range identifier {
+		if digit < '0' || digit > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func codexNumericIdentifierLess(identifier, otherIdentifier string) bool {
+	identifier = strings.TrimLeft(identifier, "0")
+	otherIdentifier = strings.TrimLeft(otherIdentifier, "0")
+	if identifier == "" {
+		identifier = "0"
+	}
+	if otherIdentifier == "" {
+		otherIdentifier = "0"
+	}
+	if len(identifier) != len(otherIdentifier) {
+		return len(identifier) < len(otherIdentifier)
+	}
+	return identifier < otherIdentifier
+}
+
 // buildRe is the build named after a version's numbers.
 var buildRe = lazyre.New(`(?:\+.*|-g[0-9a-f]{6,}.*)$`)
 
@@ -134,6 +231,24 @@ type AgentLine struct {
 	Error    string   `json:"error,omitempty"`
 	Code     string   `json:"code,omitempty"`
 	Log      string   `json:"log,omitempty"`
+	// Daemon 是 Codex 共享 app-server daemon 的状态，只有 Codex 行会带。
+	Daemon *CodexDaemon `json:"daemon,omitempty"`
+}
+
+// CodexDaemon 是 Codex 共享 app-server daemon 的状态；CLI 不支持管理 daemon 时为 nil。
+type CodexDaemon struct {
+	Running    bool   `json:"running"`
+	Version    string `json:"version,omitempty"`
+	CliVersion string `json:"cliVersion,omitempty"`
+	Outdated   bool   `json:"outdated,omitempty"`
+	CanUpdate  bool   `json:"canUpdate,omitempty"`
+	CanRetry   bool   `json:"canRetry,omitempty"`
+	// Sessions 是打开着的 Codex 会话数；重启共享 daemon 会中断它们。
+	Sessions int    `json:"sessions,omitempty"`
+	Phase    string `json:"phase,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Code     string `json:"code,omitempty"`
+	Log      string `json:"log,omitempty"`
 }
 
 // AgentUpdatesOptions are what AgentUpdates works with; the zero values are
@@ -155,6 +270,8 @@ type AgentUpdatesOptions struct {
 	// Latest reads a version's page.
 	Latest func(ctx context.Context, url string) string
 	Now    func() time.Time
+	// ActiveCodex 是当前打开着的 Codex 会话数；重启共享 daemon 会中断它们。
+	ActiveCodex func() int
 }
 
 const (
@@ -191,6 +308,11 @@ type AgentUpdates struct {
 	// had here yet (a stable channel, Homebrew's formula a day behind).
 	// It isn't offered again until something newer is out.
 	kept map[string]string
+	// daemon 是最近一次探测到的 Codex 共享 daemon 状态，daemonKnown 区分“尚未探测”和“不支持”。
+	daemonLook   sync.Mutex
+	daemon       *CodexDaemon
+	daemonKnown  bool
+	daemonLooked time.Time
 }
 
 // NewAgentUpdates makes it.
@@ -215,6 +337,14 @@ func NewAgentUpdates(o AgentUpdatesOptions) *AgentUpdates {
 func (u *AgentUpdates) Lines(ctx context.Context, fresh bool) []AgentLine {
 	installed := u.o.Installed()
 	u.lookup(ctx, installed, fresh)
+	var daemon *CodexDaemon
+	var daemonErr error
+	if containsString(installed, "codex") {
+		daemon, daemonErr = u.codexDaemon(ctx, fresh)
+		if daemonErr != nil {
+			daemon = &CodexDaemon{Code: codexDaemonProbeCode, Error: daemonErr.Error()}
+		}
+	}
 	var states []AgentInstallState
 	installable := map[string]bool{}
 	if u.o.Setup != nil {
@@ -230,7 +360,7 @@ func (u *AgentUpdates) Lines(ctx context.Context, fresh bool) []AgentLine {
 		l := AgentLine{Kind: k, Name: agentNames[k], Installed: containsString(installed, k), Installable: installable[k]}
 		if l.Installed {
 			l.Version, l.Latest = shownVersion(u.versions[k]), shownVersion(u.latest[k].version)
-			l.Update = newerVersion(l.Version, l.Latest) && (u.kept[k] == "" || newerVersion(u.kept[k], l.Latest))
+			l.Update = u.hasUpdateLocked(k, l.Version, l.Latest)
 		}
 		// An update that failed, and was done by hand since, is over.
 		if j, ok := u.jobs[k]; ok && (j.phase != "failed" || l.Update || l.Version == "" || l.Latest == "") {
@@ -243,11 +373,274 @@ func (u *AgentUpdates) Lines(ctx context.Context, fresh bool) []AgentLine {
 				}
 			}
 		}
+		if k == "codex" && l.Installed {
+			j, hasJob := u.jobs[codexDaemonKind]
+			if daemon != nil || hasJob {
+				var d CodexDaemon
+				if daemon != nil {
+					d = *daemon
+				}
+				cliRaw := u.versions[k]
+				d = codexDaemonWithCLI(d, cliRaw, l.Update)
+				d.Sessions = 0
+				if u.o.ActiveCodex != nil {
+					d.Sessions = u.o.ActiveCodex()
+				}
+				if hasJob && j.phase == "failed" && daemonErr == nil && d.Running && d.Version != "" && cliRaw != "" && !d.Outdated {
+					delete(u.jobs, codexDaemonKind)
+					hasJob = false
+				}
+				if hasJob && daemonErr == nil && (j.phase != "failed" || d.Outdated || !d.Running) {
+					d.Phase, d.Error, d.Code, d.Log = j.phase, j.err, j.code, j.log
+				}
+				if hasJob && daemonErr == nil && j.phase == "failed" && !d.Running && codexCLIReady(cliRaw, l.Update) {
+					d.CanRetry = true
+				}
+				l.Daemon = &d
+			}
+		}
 		if l.Installed || l.Installable {
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+func (u *AgentUpdates) hasUpdateLocked(kind, version, latest string) bool {
+	newer := newerVersion
+	if kind == "codex" {
+		newer = codexVersionLess
+	}
+	return newer(version, latest) && (u.kept[kind] == "" || newer(u.kept[kind], latest))
+}
+
+func codexCLIReady(cliRaw string, cliUpdate bool) bool {
+	return cliRaw != "" && !codexVersionLess(cliRaw, codexDaemonMinVersion) && !cliUpdate
+}
+
+// codexDaemonWithCLI 根据当前 CLI 版本和待处理的 CLI 更新，计算 daemon 是否落后以及是否可以同步；CLI 自己仍低于安全版本或还有 CLI 更新时，不允许把 daemon 钉到旧版。
+func codexDaemonWithCLI(d CodexDaemon, cliRaw string, cliUpdate bool) CodexDaemon {
+	d.CliVersion = shownVersion(cliRaw)
+	d.Outdated = d.Running && d.Version != "" && cliRaw != "" &&
+		(codexVersionLess(d.Version, cliRaw) || codexVersionLess(d.Version, codexDaemonMinVersion))
+	d.CanUpdate = d.Outdated && codexCLIReady(cliRaw, cliUpdate)
+	return d
+}
+
+// codexDaemon 返回缓存的 Codex 共享 daemon 状态；缓存过期或 fresh 时重新查询。
+func (u *AgentUpdates) codexDaemon(ctx context.Context, fresh bool) (*CodexDaemon, error) {
+	return u.codexDaemonProbe(ctx, fresh, false)
+}
+
+func (u *AgentUpdates) codexDaemonProbe(ctx context.Context, fresh, force bool) (*CodexDaemon, error) {
+	u.daemonLook.Lock()
+	defer u.daemonLook.Unlock()
+	now := u.o.Now()
+	u.mu.Lock()
+	daemonBusy := u.jobs[codexDaemonKind].phase == "queued" || u.jobs[codexDaemonKind].phase == "updating"
+	cliBusy := u.jobs["codex"].phase == "queued" || u.jobs["codex"].phase == "updating"
+	known, at, cur := u.daemonKnown, u.daemonLooked, u.daemon
+	u.mu.Unlock()
+	need := force || !known || now.Sub(at) >= agentDaemonTTL || (fresh && now.Sub(at) >= 3*time.Second)
+	if daemonBusy || cliBusy {
+		need = false
+	}
+	if need {
+		d, err := u.readCodexDaemon(ctx)
+		if err == nil && ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		if err != nil {
+			if cur != nil {
+				copy := *cur
+				return &copy, err
+			}
+			return nil, err
+		}
+		u.mu.Lock()
+		u.daemon, u.daemonKnown, u.daemonLooked = d, true, now
+		u.mu.Unlock()
+		cur = d
+	}
+	if cur == nil {
+		return nil, nil
+	}
+	copy := *cur
+	return &copy, nil
+}
+
+// readCodexDaemon 调用当前 PATH 上的 Codex CLI 查询共享 daemon；不支持的旧版返回 nil。
+func (u *AgentUpdates) readCodexDaemon(ctx context.Context) (*CodexDaemon, error) {
+	env := u.o.Env(ctx)
+	file := u.file(env, "codex")
+	if file == "" {
+		return nil, errCodexDaemonNotInstalled
+	}
+	cctx, cancel := context.WithTimeout(ctx, agentVersionTimeout)
+	defer cancel()
+	var mu sync.Mutex
+	var b strings.Builder
+	runErr := u.o.Run(cctx, env, file, []string{"app-server", "daemon", "version"}, func(s string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if b.Len() < 1<<16 {
+			b.WriteString(s)
+		}
+	})
+	mu.Lock()
+	out := b.String()
+	mu.Unlock()
+	if d := parseCodexDaemonVersion(out); d != nil {
+		return d, nil
+	}
+	if codexDaemonUnsupported(out) {
+		return nil, nil
+	}
+	detail := LastMeaningfulLine(out)
+	switch {
+	case cctx.Err() == context.DeadlineExceeded:
+		detail = "timed out"
+	case detail == "":
+		detail = "unrecognized daemon version output"
+	}
+	if runErr != nil {
+		return nil, fmt.Errorf("%s: %w", detail, runErr)
+	}
+	return nil, errors.New(detail)
+}
+
+func codexDaemonUnsupported(out string) bool {
+	low := strings.ToLower(out)
+	return strings.Contains(low, "unrecognized subcommand") ||
+		strings.Contains(low, "unknown subcommand") ||
+		strings.Contains(low, "unrecognized command") ||
+		strings.Contains(low, "unknown command")
+}
+
+// parseCodexDaemonVersion 解析 `codex app-server daemon version` 的输出；连接失败视为已支持但未运行，无法识别则视为不支持。
+func parseCodexDaemonVersion(out string) *CodexDaemon {
+	raw := strings.TrimSpace(out)
+	if i, j := strings.Index(raw, "{"), strings.LastIndex(raw, "}"); i >= 0 && j > i {
+		var v struct {
+			Status              string `json:"status"`
+			AppServerVersion    string `json:"appServerVersion"`
+			ManagedCodexVersion string `json:"managedCodexVersion"`
+		}
+		if json.Unmarshal([]byte(raw[i:j+1]), &v) == nil &&
+			(v.Status != "" || v.AppServerVersion != "" || v.ManagedCodexVersion != "") {
+			d := &CodexDaemon{Running: v.Status == "running"}
+			if d.Running {
+				d.Version = v.AppServerVersion
+				if d.Version == "" {
+					d.Version = v.ManagedCodexVersion
+				}
+			}
+			return d
+		}
+	}
+	low := strings.ToLower(raw)
+	if strings.Contains(low, "failed to connect") ||
+		strings.Contains(low, "connection refused") ||
+		strings.Contains(low, "actively refused") ||
+		strings.Contains(low, "os error 10061") {
+		return &CodexDaemon{}
+	}
+	return nil
+}
+
+// CodexDaemonSessions 返回重启共享 daemon 会中断的打开会话数。
+func (u *AgentUpdates) CodexDaemonSessions() int {
+	if u == nil || u.o.ActiveCodex == nil {
+		return 0
+	}
+	return u.o.ActiveCodex()
+}
+
+func (u *AgentUpdates) codexDaemonBusy() bool {
+	if u == nil {
+		return false
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	p := u.jobs[codexDaemonKind].phase
+	return p == "queued" || p == "updating"
+}
+
+// StartCodexDaemon 把 Codex 共享 daemon 同步到当前 CLI 版本的任务排入更新队列。
+func (u *AgentUpdates) StartCodexDaemon(ctx context.Context, force bool) error {
+	if u == nil {
+		return errCodexDaemonUnsupported
+	}
+	installed := u.o.Installed()
+	if !containsString(installed, "codex") {
+		return errCodexDaemonNotInstalled
+	}
+	u.mu.Lock()
+	if p := u.jobs[codexDaemonKind].phase; p == "queued" || p == "updating" {
+		u.mu.Unlock()
+		return nil
+	}
+	if p := u.jobs["codex"].phase; p == "queued" || p == "updating" {
+		u.mu.Unlock()
+		return errCodexDaemonUpdateCodexFirst
+	}
+	u.mu.Unlock()
+
+	u.lookup(ctx, installed, true)
+	d, err := u.codexDaemonProbe(ctx, true, true)
+	if err != nil {
+		if errors.Is(err, errCodexDaemonNotInstalled) {
+			return errCodexDaemonNotInstalled
+		}
+		return fmt.Errorf("%w: %v", errCodexDaemonProbeFailed, err)
+	}
+	if d == nil {
+		u.mu.Lock()
+		daemonBusy := u.jobs[codexDaemonKind].phase == "queued" || u.jobs[codexDaemonKind].phase == "updating"
+		cliBusy := u.jobs["codex"].phase == "queued" || u.jobs["codex"].phase == "updating"
+		u.mu.Unlock()
+		if daemonBusy {
+			return nil
+		}
+		if cliBusy {
+			return errCodexDaemonUpdateCodexFirst
+		}
+		return errCodexDaemonUnsupported
+	}
+	env := u.o.Env(ctx)
+	cliRaw := u.readVersion(ctx, env, "codex")
+	if cliRaw == "" {
+		return errCodexDaemonVersionUnknown
+	}
+
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if p := u.jobs[codexDaemonKind].phase; p == "queued" || p == "updating" {
+		return nil
+	}
+	if p := u.jobs["codex"].phase; p == "queued" || p == "updating" {
+		return errCodexDaemonUpdateCodexFirst
+	}
+	cliUpdate := u.hasUpdateLocked("codex", shownVersion(cliRaw), shownVersion(u.latest["codex"].version))
+	state := codexDaemonWithCLI(*d, cliRaw, cliUpdate)
+	failedJob := u.jobs[codexDaemonKind].phase == "failed"
+	recovery := !state.Running && failedJob
+	if !recovery && (!state.Running || !state.Outdated) {
+		return nil
+	}
+	if !codexCLIReady(cliRaw, cliUpdate) {
+		return errCodexDaemonUpdateCodexFirst
+	}
+	if !force {
+		return errCodexDaemonConfirmRequired
+	}
+	u.jobs[codexDaemonKind] = agentJob{phase: "queued"}
+	u.queue = append(u.queue, codexDaemonKind)
+	if !u.running {
+		u.running = true
+		go u.drain()
+	}
+	return nil
 }
 
 func (u *AgentUpdates) lookup(ctx context.Context, installed []string, fresh bool) {
@@ -411,11 +804,15 @@ func (u *AgentUpdates) Start(kinds []string) {
 	installed := u.o.Installed()
 	var missing []string
 	u.mu.Lock()
+	daemonBusy := u.jobs[codexDaemonKind].phase == "queued" || u.jobs[codexDaemonKind].phase == "updating"
 	for _, k := range kinds {
 		if !containsString(installed, k) {
 			if u.o.Setup != nil && u.o.Setup.Recipe(k) != nil {
 				missing = append(missing, k)
 			}
+			continue
+		}
+		if k == "codex" && daemonBusy {
 			continue
 		}
 		if agentUpdateOf(k) == nil || u.jobs[k].phase == "queued" || u.jobs[k].phase == "updating" {
@@ -450,8 +847,26 @@ func (u *AgentUpdates) drain() {
 		k := u.queue[0]
 		u.queue = u.queue[1:]
 		u.jobs[k] = agentJob{phase: "updating"}
-		before, want := u.versions[k], u.latest[k].version
+		var before, want string
+		if k != codexDaemonKind {
+			before, want = u.versions[k], u.latest[k].version
+		}
 		u.mu.Unlock()
+
+		if k == codexDaemonKind {
+			job := u.updateCodexDaemon()
+			u.mu.Lock()
+			u.daemonKnown = false
+			u.daemonLooked = time.Time{}
+			if job.phase == "" {
+				delete(u.jobs, codexDaemonKind)
+			} else {
+				u.jobs[codexDaemonKind] = job
+			}
+			u.mu.Unlock()
+			u.o.Forget()
+			continue
+		}
 
 		job, after := u.update(k)
 
@@ -467,6 +882,11 @@ func (u *AgentUpdates) drain() {
 			delete(u.kept, k)
 			if after == before && want != "" {
 				u.kept[k] = want
+			}
+			if k == "codex" {
+				// CLI 版本变了，下一次列表查询必须重新探测共享 daemon，才能提示版本错位。
+				u.daemonKnown = false
+				u.daemonLooked = time.Time{}
 			}
 		} else {
 			u.jobs[k] = job
@@ -513,6 +933,61 @@ func (u *AgentUpdates) update(kind string) (agentJob, string) {
 		return failed(message)
 	}
 	return agentJob{}, u.readVersion(ctx, env, kind)
+}
+
+// updateCodexDaemon 用当前 CLI 包同步并重启共享 daemon，完成后重新查询版本确认结果。
+func (u *AgentUpdates) updateCodexDaemon() agentJob {
+	ctx, cancel := context.WithTimeout(context.Background(), agentUpdateTimeout)
+	defer cancel()
+	env := u.o.Env(ctx)
+	log := NewLogTail(0)
+	args := []string{"app-server", "daemon", "update", "--from-cli", "--yes"}
+	log.Push("$ codex " + strings.Join(args, " "))
+	failed := func(message string) agentJob {
+		text := log.Text()
+		return agentJob{phase: "failed", err: message, code: ClassifyFailure(text), log: text}
+	}
+	file := u.file(env, "codex")
+	if file == "" {
+		log.Push("codex: command not found")
+		return failed("command not found")
+	}
+	if err := u.o.Run(ctx, env, file, args, func(s string) { log.Write("out", s) }); err != nil {
+		text := log.Text()
+		message := LastMeaningfulLine(text)
+		switch {
+		case ctx.Err() == context.DeadlineExceeded:
+			message = "timed out"
+		case message == "":
+			message = err.Error()
+		}
+		return failed(message)
+	}
+	d, probeErr := u.readCodexDaemon(ctx)
+	if probeErr != nil {
+		log.Push("could not verify daemon: " + probeErr.Error())
+		return agentJob{phase: "failed", err: "could not verify daemon", code: "verify", log: log.Text()}
+	}
+	if d == nil || !d.Running || d.Version == "" {
+		log.Push("daemon did not answer after update")
+		return agentJob{phase: "failed", err: "daemon did not start", code: "verify", log: log.Text()}
+	}
+	cli := u.readVersion(ctx, env, "codex")
+	if cli == "" {
+		log.Push("could not verify the Codex version")
+		return agentJob{phase: "failed", err: "could not verify Codex version", code: "verify", log: log.Text()}
+	}
+	if codexVersionLess(d.Version, codexDaemonMinVersion) {
+		message := fmt.Sprintf("daemon %s is older than required %s", d.Version, codexDaemonMinVersion)
+		log.Push(message)
+		return agentJob{phase: "failed", err: message, code: "verify", log: log.Text()}
+	}
+	if codexVersionLess(d.Version, cli) {
+		message := fmt.Sprintf("daemon %s is still older than Codex %s", d.Version, cli)
+		log.Push(message)
+		return agentJob{phase: "failed", err: message, code: "verify", log: log.Text()}
+	}
+	return agentJob{}
 }
 
 const loginEnvMark = "__ALMA_LOGIN_ENV__"
@@ -620,7 +1095,7 @@ func runAgentCLI(ctx context.Context, env []string, file string, args []string, 
 	w := &logWriter{log} // one writer, compared by address: one pipe, lines in order
 	cmd.Stdout, cmd.Stderr = w, w
 	cmd.WaitDelay = 2 * time.Second
-	installerProcAttr(cmd)
+	runAgentCLIProcAttr(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

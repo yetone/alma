@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -35,6 +36,8 @@ type hdsAgentsLine struct {
 	// version is the installed one, "" when unknown; latest is the one it
 	// can be updated to.
 	version, latest string
+	// daemon 是 Codex 共享 app-server daemon 的状态，只有 Codex 行会带。
+	daemon *api.AgentDaemon
 }
 
 // hdsAgentsLines is st's agents for the list, in menu order: the installed
@@ -113,9 +116,11 @@ func (a *App) hdsAgentsSetting(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	busy := func(k herdr.AgentKind) bool { return o.busy[herdr.LocalHostID+"/"+string(k)] }
+	daemonUpdate := func(force bool) { a.hdsCodexDaemonUpdate(force) }
+	daemonAsk := func() { a.hds.versions.daemonAsk = true }
 	row := sRowSpec{
 		title: i18n.T("settings.general.codingAgents", "Coding agents"),
-		below: func() { hdsAgentsList(c, p, lines, busy, install) },
+		below: func() { hdsAgentsList(c, p, lines, busy, install, daemonAsk) },
 	}
 	if old := hdsAgentsOutdated(lines); len(old) > 1 {
 		row.control = func() {
@@ -125,12 +130,42 @@ func (a *App) hdsAgentsSetting(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	a2Mark(c, p, hdsAgentsAnchor, sRowOf(c.Key("coding-agents"), p, row))
+
+	var codexDaemon *api.AgentDaemon
+	for _, l := range lines {
+		if l.kind == "codex" {
+			codexDaemon = l.daemon
+			break
+		}
+	}
+	v := &a.hds.versions
+	if codexDaemon != nil && ((codexDaemon.Outdated && codexDaemon.CanUpdate) || codexDaemon.CanRetry) {
+		title := i18n.T("settings.general.codexDaemonUpdateTitle", "Update Codex daemon?")
+		desc := i18n.T("settings.general.codexDaemonUpdateWarningNoSessions", "Restarting the shared daemon may interrupt active Codex work in other Codex clients. Continue?")
+		if codexDaemon.Sessions > 0 {
+			desc = i18n.T("settings.general.codexDaemonUpdateWarning", "Restarting the shared daemon will interrupt {{count}} open Codex sessions and may also interrupt other Codex clients. Continue?", "count", fmt.Sprint(codexDaemon.Sessions))
+		}
+		g3AlertDialog(c, p, "codex-daemon-update", &v.daemonPres, v.daemonAsk, func() { v.daemonAsk = false }, title, desc, func() {
+			if g3AlertButton(c.Key("cancel"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() {
+				v.daemonAsk = false
+			}
+			if g3AlertButton(c.Key("confirm"), p, true, i18n.T("settings.general.codexDaemonUpdateAnyway", "Update anyway")).Clicked() {
+				v.daemonAsk = false
+				daemonUpdate(true)
+			}
+		})
+	} else {
+		v.daemonAsk = false
+	}
 }
 
 // hdsAgentsOutdated is the kinds that can be updated and aren't being.
 func hdsAgentsOutdated(lines []hdsAgentsLine) []string {
 	var out []string
 	for _, l := range lines {
+		if codexDaemonBusy(l) {
+			continue
+		}
 		if l.latest != "" && (l.job == nil || !hdsJobBusy(l.job)) {
 			out = append(out, string(l.kind))
 		}
@@ -140,10 +175,15 @@ func hdsAgentsOutdated(lines []hdsAgentsLine) []string {
 
 func hdsJobBusy(j *herdr.AgentInstall) bool { return j.Busy() || j.Phase == "updating" }
 
-// hdsAgentsList is the agents, one line each: its mark and name, then its
-// version with a check, or Update when there is a newer one; the install's
-// or update's progress; a failure with Try again; or Install.
-func hdsAgentsList(c *ui.Context, p *theme.Palette, lines []hdsAgentsLine, busy func(herdr.AgentKind) bool, install func(herdr.AgentKind)) {
+func codexDaemonBusy(l hdsAgentsLine) bool {
+	return l.kind == "codex" && l.daemon != nil && l.daemon.Busy()
+}
+
+// hdsAgentsList 按顺序绘制编码智能体：名称、版本、更新状态与操作按钮；Codex 行下方额外显示共享 daemon 状态与更新入口。
+func hdsAgentsList(c *ui.Context, p *theme.Palette, lines []hdsAgentsLine, busy func(herdr.AgentKind) bool, install func(herdr.AgentKind), daemonAsk func()) {
+	if daemonAsk == nil {
+		daemonAsk = func() {}
+	}
 	ui.Column(c.Key("hds-agents")).Children(func() {
 		for _, l := range lines {
 			l := l
@@ -179,6 +219,8 @@ func hdsAgentsList(c *ui.Context, p *theme.Palette, lines []hdsAgentsLine, busy 
 					if sButton(c.Key("retry-"+string(l.kind)), p, btnOutlineSm, i18n.T("herdr.onboard.retry", "Try again"), false).Shrink(0).Clicked() {
 						install(l.kind)
 					}
+				case l.latest != "" && codexDaemonBusy(l):
+					quiet(hdsVersionText(l))
 				case l.latest != "":
 					quiet(hdsVersionText(l))
 					if sButton(c.Key("update-"+string(l.kind)), p, btnOutlineSm, i18n.T("settings.general.updateAgent", "Update"), false).Shrink(0).Clicked() {
@@ -195,6 +237,89 @@ func hdsAgentsList(c *ui.Context, p *theme.Palette, lines []hdsAgentsLine, busy 
 					}
 				}
 			})
+			if l.kind == "codex" && l.daemon != nil {
+				hdsCodexDaemonRow(c, p, l, daemonAsk)
+			}
+		}
+	})
+}
+
+// hdsCodexDaemonRow 在 Codex 行下方显示共享 daemon 的版本、状态和同步按钮。
+func hdsCodexDaemonRow(c *ui.Context, p *theme.Palette, l hdsAgentsLine, ask func()) {
+	d := l.daemon
+	if d == nil {
+		return
+	}
+	quiet := func(s string) {
+		ui.Text(c, s).Shrink(0).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+	}
+	word := func(s string) {
+		ui.Text(c, s).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+	}
+	label := func() string {
+		if d.Version != "" {
+			return i18n.T("settings.general.codexDaemonVersion", "Daemon {{version}}", "version", d.Version)
+		}
+		return i18n.T("settings.general.codexDaemon", "Codex daemon")
+	}
+	versionText := func() string {
+		if d.Version != "" && d.CliVersion != "" && d.Version != d.CliVersion {
+			return i18n.T("settings.general.codexDaemonVersion", "Daemon {{version}}", "version", d.Version+" → "+d.CliVersion)
+		}
+		return label()
+	}
+	trigger := func() {
+		ask()
+	}
+	ui.Row(c.Key("hds-codex-daemon")).MinHeight(24).AlignItems(ui.Center).Gap(8.125).Children(func() {
+		ui.Box(c).Width(18).Shrink(0)
+		switch {
+		case d.Code == "probe":
+			quiet(i18n.T("settings.general.codexDaemon", "Codex daemon"))
+			status := ui.Text(c, i18n.T("settings.general.codexDaemonVersionUnknown", "Couldn't read daemon version")).Shrink(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+			if d.Error != "" {
+				status.Tooltip(d.Error)
+			}
+		case d.Busy():
+			quiet(label())
+			status := i18n.T("settings.general.agentQueued", "Waiting")
+			if d.Phase == "updating" {
+				status = i18n.T("settings.general.agentUpdating", "Updating")
+			}
+			word(status)
+			hdsSpin(ui.Icon(c, hdsILoader2).Size(13, 13).Shrink(0).TextColor(p.MutedForeground))
+		case d.Phase == "failed":
+			quiet(label())
+			t := ui.Text(c, i18n.T("settings.general.codexDaemonUpdateFailed", "Daemon update failed")).Shrink(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(1).Ellipsis("…")
+			if d.Error != "" {
+				t.Tooltip(d.Error)
+			}
+			if d.CanUpdate || d.CanRetry {
+				if sButton(c.Key("retry-codex-daemon"), p, btnOutlineSm, i18n.T("herdr.onboard.retry", "Try again"), false).Shrink(0).Clicked() {
+					trigger()
+				}
+			} else if d.Outdated || l.latest != "" {
+				word(i18n.T("settings.general.updateCodexFirst", "Update Codex first"))
+			}
+		case d.Outdated && d.CanUpdate:
+			quiet(versionText())
+			if sButton(c.Key("update-codex-daemon"), p, btnOutlineSm, i18n.T("settings.general.updateCodexDaemon", "Update daemon"), false).Shrink(0).Clicked() {
+				trigger()
+			}
+		case d.Outdated && !d.CanUpdate:
+			quiet(versionText())
+			word(i18n.T("settings.general.updateCodexFirst", "Update Codex first"))
+		case !d.Running:
+			word(i18n.T("settings.general.codexDaemonNotRunning", "Daemon not running"))
+		case d.Version == "":
+			quiet(i18n.T("settings.general.codexDaemon", "Codex daemon"))
+			word(i18n.T("settings.general.codexDaemonVersionUnknown", "Couldn't read daemon version"))
+		case d.CliVersion == "":
+			quiet(label())
+			word(i18n.T("settings.general.codexVersionUnknown", "Couldn't read Codex version"))
+		default:
+			quiet(label())
+			ui.Icon(c, hdsICheck).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 		}
 	})
 }

@@ -9,6 +9,7 @@ package herdr
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"sync"
@@ -24,6 +25,7 @@ func (s *Service) registerSetupRoutes(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/agents/dismiss", Group, true, s.agentsDismissRoute)
 	r.Handle(http.MethodGet, "/api/herdr/agents/versions", Group, false, s.agentVersionsRoute)
 	r.Handle(http.MethodPost, "/api/herdr/agents/update", Group, true, s.agentsUpdateRoute)
+	r.Handle(http.MethodPost, "/api/herdr/agents/codex-daemon/update", Group, true, s.codexDaemonUpdateRoute)
 	r.Handle(http.MethodGet, "/api/herdr/migrate", Group, false, s.migrateGet)
 	r.Handle(http.MethodPost, "/api/herdr/migrate", Group, true, s.migratePost)
 	r.Handle(http.MethodPost, "/api/herdr/move-to-tui", Group, true, s.moveToTuiPost)
@@ -237,7 +239,46 @@ func (s *Service) agentsUpdateRoute(w http.ResponseWriter, r *http.Request, body
 		rpcError(w, r, http.StatusBadRequest, "bad_request", "kinds is required")
 		return nil
 	}
+	if containsString(kinds, "codex") && u.codexDaemonBusy() {
+		rpcError(w, r, http.StatusConflict, "busy", "a Codex daemon update is under way; update Codex after it finishes")
+		return nil
+	}
 	u.Start(kinds)
+	s.agentLines(w, r, false)
+	return nil
+}
+
+// codexDaemonUpdateRoute 是 POST /api/herdr/agents/codex-daemon/update {force}：把 Codex 共享 daemon 同步到当前 CLI 版本，打开着 Codex 会话时需显式 force 确认。
+func (s *Service) codexDaemonUpdateRoute(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
+	u := s.Runtime.AgentUpdates
+	if u == nil {
+		unsupported(w, r)
+		return nil
+	}
+	b, ok := b88Body(r, body, over)
+	if !ok {
+		return httpx.ErrDefer
+	}
+	force, _ := b.Val("force").(bool)
+	if err := u.StartCodexDaemon(r.Context(), force); err != nil {
+		switch {
+		case errors.Is(err, errCodexDaemonConfirmRequired):
+			message := "restarting the shared daemon may interrupt other Codex clients; confirm to update the daemon"
+			if n := u.CodexDaemonSessions(); n > 0 {
+				message = fmt.Sprintf("%d open Codex sessions and other Codex clients may be interrupted; confirm to update the daemon", n)
+			}
+			rpcError(w, r, http.StatusConflict, "busy", message)
+		case errors.Is(err, errCodexDaemonUpdateCodexFirst):
+			rpcError(w, r, http.StatusConflict, "codex_update_required", err.Error())
+		case errors.Is(err, errCodexDaemonVersionUnknown), errors.Is(err, errCodexDaemonProbeFailed):
+			rpcError(w, r, http.StatusServiceUnavailable, "unavailable", err.Error())
+		case errors.Is(err, errCodexDaemonNotInstalled), errors.Is(err, errCodexDaemonUnsupported):
+			rpcError(w, r, http.StatusBadRequest, "bad_request", err.Error())
+		default:
+			rpcError(w, r, http.StatusInternalServerError, "internal", err.Error())
+		}
+		return nil
+	}
 	s.agentLines(w, r, false)
 	return nil
 }

@@ -45,11 +45,12 @@ func (s *Server) herdrAgentSetup(rt *herdr.Runtime) {
 	herdr.SetAgentLoginEnv(env)
 	rt.AgentUpdates = herdr.NewAgentUpdates(herdr.AgentUpdatesOptions{
 		GOOS: runtime.GOOS, Arch: runtime.GOARCH,
-		Installed: rt.Installed.Kinds,
-		Forget:    rt.Installed.Forget,
-		Env:       env,
-		AgyPath:   host.DefaultAgyBinaryPath(),
-		Setup:     rt.AgentSetup,
+		Installed:   rt.Installed.Kinds,
+		Forget:      rt.Installed.Forget,
+		Env:         env,
+		AgyPath:     host.DefaultAgyBinaryPath(),
+		Setup:       rt.AgentSetup,
+		ActiveCodex: rt.ActiveCodexSessions,
 	})
 }
 

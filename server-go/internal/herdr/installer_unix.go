@@ -15,6 +15,11 @@ func installerProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
+// runAgentCLIProcAttr 让智能体 CLI 在独立会话中运行，不接管或弹出终端。
+func runAgentCLIProcAttr(cmd *exec.Cmd) {
+	installerProcAttr(cmd)
+}
+
 // killInstaller is process.kill(-child.pid, 'SIGKILL'): the whole session.
 func killInstaller(cmd *exec.Cmd) {
 	if cmd.Process == nil {

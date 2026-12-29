@@ -15,6 +15,11 @@ func installerProcAttr(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 }
 
+// runAgentCLIProcAttr 以不创建控制台窗口的隐藏进程启动智能体 CLI。
+func runAgentCLIProcAttr(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+}
+
 // killInstaller is child.kill('SIGKILL').
 func killInstaller(cmd *exec.Cmd) {
 	if cmd.Process != nil {

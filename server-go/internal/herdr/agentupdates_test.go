@@ -3,6 +3,7 @@ package herdr
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,6 +56,29 @@ func TestNewerVersion(t *testing.T) {
 	}
 }
 
+func TestCodexVersionLess(t *testing.T) {
+	for _, test := range []struct {
+		version, other string
+		want           bool
+	}{
+		{"0.180.0-alpha.4", "0.180.0-alpha.5.1", true},
+		{"0.180.0-alpha.5.9", "0.180.0-alpha.5.10", true},
+		{"0.180.0-alpha.5.1", "0.180.0", true},
+		{"0.180.0", "0.180.0-alpha.5.1", false},
+		{"0.180.0+build.2", "0.180.0+build.1", false},
+	} {
+		if got := codexVersionLess(test.version, test.other); got != test.want {
+			t.Errorf("codexVersionLess(%q, %q) = %v, want %v", test.version, test.other, got, test.want)
+		}
+	}
+	if codexCLIReady("0.177.4-alpha.1", false) {
+		t.Fatal("pre-release below the minimum was accepted")
+	}
+	if !codexCLIReady("0.177.4+local", false) {
+		t.Fatal("build metadata changed the minimum version comparison")
+	}
+}
+
 // Every agent Alma knows has a name and a way to be updated.
 func TestEveryAgentCanBeUpdated(t *testing.T) {
 	for _, k := range taskAgents {
@@ -74,6 +98,17 @@ type updatesRig struct {
 	latest  map[string]string
 	now     time.Time
 	u       *AgentUpdates
+	// Codex 共享 daemon 的假状态；默认不支持，这样旧测试不会被新的探测命令影响。
+	daemonOn               bool
+	daemonRunning          bool
+	daemonVersion          string
+	daemonSessions         int
+	daemonUpdateErr        error
+	daemonRuns             []string
+	daemonProbeBroken      bool
+	daemonUpdateGate       chan struct{}
+	daemonKeepStopped      bool
+	daemonBlankAfterUpdate bool
 }
 
 func (r *updatesRig) lock(f func()) { r.mu.Lock(); defer r.mu.Unlock(); f() }
@@ -83,12 +118,16 @@ func newUpdatesRig(t *testing.T, version map[string]string, setup *AgentSetup) *
 	bin := t.TempDir()
 	r := &updatesRig{version: version, latest: map[string]string{}, now: time.Unix(1_800_000_000, 0)}
 	for k := range version {
-		if err := os.WriteFile(filepath.Join(bin, k), []byte("x"), 0o755); err != nil {
+		name := k
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("x"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.u = NewAgentUpdates(AgentUpdatesOptions{
-		GOOS: "darwin", Arch: "arm64", Setup: setup,
+		GOOS: runtime.GOOS, Arch: runtime.GOARCH, Setup: setup,
 		Installed: func() []string {
 			r.mu.Lock()
 			defer r.mu.Unlock()
@@ -102,7 +141,50 @@ func newUpdatesRig(t *testing.T, version map[string]string, setup *AgentSetup) *
 		},
 		Env: func(context.Context) []string { return []string{"PATH=" + bin} },
 		Run: func(_ context.Context, _ []string, file string, args []string, log func(string)) error {
-			kind := filepath.Base(file)
+			kind := strings.TrimSuffix(filepath.Base(file), ".exe")
+			if len(args) >= 3 && args[0] == "app-server" && args[1] == "daemon" {
+				r.lock(func() { r.daemonRuns = append(r.daemonRuns, kind+" "+strings.Join(args, " ")) })
+				r.mu.Lock()
+				on, running, ver, updateErr := r.daemonOn, r.daemonRunning, r.daemonVersion, r.daemonUpdateErr
+				broken, gate := r.daemonProbeBroken, r.daemonUpdateGate
+				r.mu.Unlock()
+				switch args[2] {
+				case "version":
+					if !on {
+						log("error: unrecognized subcommand 'daemon'\n")
+						return errors.New("exit status 2")
+					}
+					if broken {
+						log("unexpected transient failure\n")
+						return errors.New("exit status 1")
+					}
+					if !running {
+						log("Error: failed to connect to app-server-control socket\n")
+						return errors.New("exit status 1")
+					}
+					log(fmt.Sprintf(`{"status":"running","appServerVersion":%q,"managedCodexVersion":%q}`+"\n", ver, ver))
+					return nil
+				case "update":
+					if updateErr != nil {
+						log("permission denied\n")
+						return updateErr
+					}
+					if gate != nil {
+						<-gate
+					}
+					log("daemon updated\n")
+					r.lock(func() {
+						if r.daemonBlankAfterUpdate {
+							r.daemonVersion = ""
+						} else {
+							r.daemonVersion = r.version["codex"]
+						}
+						r.daemonRunning = !r.daemonKeepStopped
+					})
+					return nil
+				}
+				return errors.New("unsupported daemon command")
+			}
 			r.lock(func() { r.runs = append(r.runs, kind+" "+strings.Join(args, " ")) })
 			if args[0] == "--version" {
 				r.lock(func() { log(kind + " " + r.version[kind] + "\n") })
@@ -127,6 +209,11 @@ func newUpdatesRig(t *testing.T, version map[string]string, setup *AgentSetup) *
 			return ""
 		},
 		Now: func() time.Time { r.mu.Lock(); defer r.mu.Unlock(); return r.now },
+		ActiveCodex: func() int {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.daemonSessions
+		},
 	})
 	return r
 }
@@ -150,6 +237,22 @@ func (r *updatesRig) wait(t *testing.T, what string, ok func() bool) {
 		}
 	}
 	t.Fatalf("never: %s", what)
+}
+
+func (r *updatesRig) daemonCommands() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.daemonRuns...)
+}
+
+func (r *updatesRig) daemonUpdateCalls() int {
+	n := 0
+	for _, cmd := range r.daemonCommands() {
+		if strings.Contains(cmd, "app-server daemon update ") {
+			n++
+		}
+	}
+	return n
 }
 
 func TestAgentLinesNameWhatIsNewer(t *testing.T) {
@@ -408,6 +511,443 @@ func TestLoginEnv(t *testing.T) {
 	}
 	if envValue(env, "KEEP") != "1" {
 		t.Errorf("%q", env)
+	}
+}
+
+func TestParseCodexDaemonVersion(t *testing.T) {
+	if d := parseCodexDaemonVersion(`{"status":"running","appServerVersion":"0.177.4","managedCodexVersion":"0.177.4"}` + "\n"); d == nil || !d.Running || d.Version != "0.177.4" {
+		t.Fatalf("running: %+v", d)
+	}
+	if d := parseCodexDaemonVersion("Error: failed to connect to app-server-control.sock\n"); d == nil || d.Running {
+		t.Fatalf("not running: %+v", d)
+	}
+	if d := parseCodexDaemonVersion(`{"status":"not_running"}`); d == nil || d.Running {
+		t.Fatalf("json not running: %+v", d)
+	}
+	if d := parseCodexDaemonVersion("error: unrecognized subcommand 'daemon'\n"); d != nil {
+		t.Fatalf("unsupported CLI: %+v", d)
+	}
+	if !codexDaemonUnsupported("error: unrecognized subcommand 'daemon'\n") || codexDaemonUnsupported("permission denied\n") {
+		t.Fatal("unsupported CLI detection is wrong")
+	}
+}
+
+func TestCodexDaemonProbeFailureIsNotCached(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+		r.daemonProbeBroken = true
+	})
+	if d := r.line(t, "codex").Daemon; d == nil || d.Code != codexDaemonProbeCode || !strings.Contains(d.Error, "unexpected transient failure") {
+		t.Fatalf("broken probe should be visible without caching: %+v", d)
+	}
+	if err := r.u.StartCodexDaemon(context.Background(), true); !errors.Is(err, errCodexDaemonProbeFailed) {
+		t.Fatalf("broken probe error = %v, want errCodexDaemonProbeFailed", err)
+	}
+	r.lock(func() { r.daemonProbeBroken = false })
+	if d := r.line(t, "codex").Daemon; d == nil || d.Version != "0.158.0" {
+		t.Fatalf("probe failure was cached: %+v", d)
+	}
+}
+
+func TestCodexDaemonUpdateVerificationRequiresVersion(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+		r.daemonBlankAfterUpdate = true
+	})
+	r.line(t, "codex")
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("StartCodexDaemon: %v", err)
+	}
+	r.wait(t, "verification failure", func() bool {
+		r.u.mu.Lock()
+		defer r.u.mu.Unlock()
+		j := r.u.jobs[codexDaemonKind]
+		return j.phase == "failed" && j.code == "verify"
+	})
+}
+
+func TestCodexDaemonUpdateRecoveryRetriesStoppedDaemon(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+		r.daemonKeepStopped = true
+	})
+	r.line(t, "codex")
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("StartCodexDaemon: %v", err)
+	}
+	r.wait(t, "stopped after failed update", func() bool {
+		r.u.mu.Lock()
+		defer r.u.mu.Unlock()
+		return r.u.jobs[codexDaemonKind].phase == "failed"
+	})
+	r.lock(func() { r.daemonKeepStopped = false })
+	l := r.line(t, "codex")
+	if l.Daemon == nil || l.Daemon.Running || l.Daemon.Phase != "failed" || !l.Daemon.CanRetry {
+		t.Fatalf("stopped daemon should be retryable: %+v", l.Daemon)
+	}
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("retry stopped daemon: %v", err)
+	}
+	r.wait(t, "daemon recovered", func() bool {
+		d := r.line(t, "codex").Daemon
+		return d != nil && d.Running && d.Version == "0.177.4" && d.Phase == ""
+	})
+}
+
+func TestCodexDaemonFailureClearsAfterManualRecovery(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+		r.daemonUpdateErr = errors.New("exit status 1")
+	})
+	r.line(t, "codex")
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("StartCodexDaemon: %v", err)
+	}
+	r.wait(t, "failed update", func() bool {
+		r.u.mu.Lock()
+		defer r.u.mu.Unlock()
+		return r.u.jobs[codexDaemonKind].phase == "failed"
+	})
+	r.lock(func() {
+		r.daemonUpdateErr = nil
+		r.daemonVersion = "0.177.4"
+	})
+	if d := r.line(t, "codex").Daemon; d == nil || d.Phase != "" || d.Outdated {
+		t.Fatalf("manually recovered daemon retained failure: %+v", d)
+	}
+	r.u.mu.Lock()
+	_, hasJob := r.u.jobs[codexDaemonKind]
+	r.u.mu.Unlock()
+	if hasJob {
+		t.Fatal("resolved daemon failure remained stored")
+	}
+	r.lock(func() {
+		r.daemonRunning = false
+		r.now = r.now.Add(agentDaemonTTL + time.Second)
+	})
+	if d := r.line(t, "codex").Daemon; d == nil || d.Phase == "failed" || d.CanRetry {
+		t.Fatalf("ordinary stop revived the old failure: %+v", d)
+	}
+}
+
+func TestCodexDaemonUpdateBlocksCodexQueueDuringDaemonUpdate(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	gate := make(chan struct{})
+	released := false
+	defer func() {
+		if !released {
+			close(gate)
+		}
+	}()
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+		r.daemonUpdateGate = gate
+	})
+	r.line(t, "codex")
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("StartCodexDaemon: %v", err)
+	}
+	r.wait(t, "daemon updating", func() bool {
+		r.u.mu.Lock()
+		defer r.u.mu.Unlock()
+		return r.u.jobs[codexDaemonKind].phase == "updating"
+	})
+	r.u.Start([]string{"codex"})
+	r.u.mu.Lock()
+	phase := r.u.jobs["codex"].phase
+	r.u.mu.Unlock()
+	if phase != "" {
+		t.Fatalf("codex queued behind daemon update: %q", phase)
+	}
+	s := &Service{Runtime: &Runtime{AgentUpdates: r.u}}
+	w := httptest.NewRecorder()
+	body := []byte(`{"kinds":["codex"]}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/herdr/agents/update", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	if err := s.agentsUpdateRoute(w, req, body, false); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "daemon update is under way") {
+		t.Fatalf("agents update route during daemon update = %d %s", w.Code, w.Body.String())
+	}
+	close(gate)
+	released = true
+	r.wait(t, "daemon update done", func() bool {
+		d := r.line(t, "codex").Daemon
+		return d != nil && d.Version == "0.177.4" && d.Phase == ""
+	})
+}
+
+func TestCodexDaemonLineAndOutdated(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion, r.daemonSessions = true, true, "0.158.0", 2
+	})
+	l := r.line(t, "codex")
+	if l.Daemon == nil || !l.Daemon.Running || l.Daemon.Version != "0.158.0" || l.Daemon.CliVersion != "0.177.4" || !l.Daemon.Outdated || !l.Daemon.CanUpdate || l.Daemon.Sessions != 2 {
+		t.Fatalf("outdated daemon: %+v", l.Daemon)
+	}
+	r.lock(func() {
+		r.daemonVersion = "0.177.4"
+		r.now = r.now.Add(agentDaemonTTL + time.Second)
+	})
+	l = r.line(t, "codex")
+	if l.Daemon == nil || l.Daemon.Outdated || l.Daemon.CanUpdate {
+		t.Fatalf("current daemon: %+v", l.Daemon)
+	}
+
+	// CLI 自己仍低于安全版本时，不能拿 --from-cli 把旧版再钉回 daemon。
+	oldCLI := newUpdatesRig(t, map[string]string{"codex": "0.170.0"}, nil)
+	oldCLI.lock(func() {
+		oldCLI.daemonOn, oldCLI.daemonRunning, oldCLI.daemonVersion = true, true, "0.158.0"
+	})
+	if d := oldCLI.line(t, "codex").Daemon; d == nil || !d.Outdated || d.CanUpdate {
+		t.Fatalf("old CLI daemon: %+v", d)
+	}
+
+	// CLI 支持 daemon 管理但当前没运行时，只显示未运行，不当作可更新。
+	stopped := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	stopped.lock(func() { stopped.daemonOn = true })
+	if d := stopped.line(t, "codex").Daemon; d == nil || d.Running || d.Outdated || d.CanUpdate {
+		t.Fatalf("stopped daemon: %+v", d)
+	}
+
+	// CLI 自己还有新版时，不能先点 daemon 更新，把 daemon 钉到即将过时的版本。
+	cliUpdate := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	cliUpdate.latest = map[string]string{"codex": "0.180.0"}
+	cliUpdate.lock(func() {
+		cliUpdate.daemonOn, cliUpdate.daemonRunning, cliUpdate.daemonVersion = true, true, "0.158.0"
+	})
+	l = cliUpdate.line(t, "codex")
+	if !l.Update || l.Daemon == nil || !l.Daemon.Outdated || l.Daemon.CanUpdate {
+		t.Fatalf("CLI update pending: update=%v daemon=%+v", l.Update, l.Daemon)
+	}
+}
+
+func TestCodexDaemonPrereleaseUpdate(t *testing.T) {
+	if !codexDaemonWithCLI(CodexDaemon{Running: true, Version: "0.180.0-alpha.4"}, "0.180.0-alpha.5.1", false).CanUpdate {
+		t.Fatal("older daemon pre-release was not updateable")
+	}
+	if !codexDaemonWithCLI(CodexDaemon{Running: true, Version: "0.177.4-alpha.1"}, "0.177.4", false).Outdated {
+		t.Fatal("pre-release below the minimum was treated as current")
+	}
+	r := newUpdatesRig(t, map[string]string{"codex": "0.180.0-alpha.5.1"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.180.0-alpha.4"
+	})
+	if d := r.line(t, "codex").Daemon; d == nil || !d.Outdated || !d.CanUpdate {
+		t.Fatalf("alpha daemon was not marked outdated: %+v", d)
+	}
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("StartCodexDaemon: %v", err)
+	}
+	r.wait(t, "alpha daemon updated", func() bool {
+		d := r.line(t, "codex").Daemon
+		return d != nil && d.Version == "0.180.0-alpha.5.1" && !d.Outdated && d.Phase == ""
+	})
+	stable := newUpdatesRig(t, map[string]string{"codex": "0.180.0-alpha.5.1"}, nil)
+	stable.latest = map[string]string{"codex": "0.180.0"}
+	if l := stable.line(t, "codex"); !l.Update {
+		t.Fatal("stable Codex update was not offered over a pre-release")
+	}
+}
+
+func TestCodexDaemonUpdateRunsFromCli(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+	})
+	if d := r.line(t, "codex").Daemon; d == nil || !d.Outdated {
+		t.Fatalf("before update: %+v", d)
+	}
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("StartCodexDaemon: %v", err)
+	}
+	r.wait(t, "daemon updated", func() bool {
+		d := r.line(t, "codex").Daemon
+		return d != nil && d.Running && d.Version == "0.177.4" && !d.Outdated && d.Phase == ""
+	})
+	n := 0
+	for _, cmd := range r.daemonCommands() {
+		if cmd == "codex app-server daemon update --from-cli --yes" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("daemon update ran %d times: %v", n, r.daemonCommands())
+	}
+}
+
+func TestCodexDaemonUpdateFailsAndRetries(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+		r.daemonUpdateErr = errors.New("exit status 1")
+	})
+	r.line(t, "codex")
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("StartCodexDaemon: %v", err)
+	}
+	r.wait(t, "failed", func() bool {
+		d := r.line(t, "codex").Daemon
+		return d != nil && d.Phase == "failed"
+	})
+	if d := r.line(t, "codex").Daemon; d == nil || d.Code != "permission" || !strings.Contains(d.Error, "permission denied") || !strings.Contains(d.Log, "$ codex app-server daemon update --from-cli --yes") {
+		t.Fatalf("failure: %+v", d)
+	}
+	r.lock(func() { r.daemonUpdateErr = nil })
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	r.wait(t, "retried", func() bool {
+		d := r.line(t, "codex").Daemon
+		return d != nil && d.Phase == "" && d.Version == "0.177.4" && !d.Outdated
+	})
+}
+
+func TestCodexDaemonUpdateRequiresCliUpdateFirst(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.latest = map[string]string{"codex": "0.180.0"}
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+	})
+	gate := make(chan struct{})
+	r.update = func(kind string) error {
+		<-gate
+		r.lock(func() { r.version[kind] = r.latest[kind] })
+		return nil
+	}
+	r.line(t, "codex")
+	r.u.Start([]string{"codex"})
+	r.wait(t, "cli updating", func() bool { return r.line(t, "codex").Phase == "updating" })
+	if err := r.u.StartCodexDaemon(context.Background(), true); !errors.Is(err, errCodexDaemonUpdateCodexFirst) {
+		t.Fatalf("daemon update during CLI update = %v, want errCodexDaemonUpdateCodexFirst", err)
+	}
+	if got := r.daemonUpdateCalls(); got != 0 {
+		t.Fatalf("daemon update ran during CLI update: %d", got)
+	}
+	close(gate)
+	r.wait(t, "cli updated", func() bool {
+		l := r.line(t, "codex")
+		return l.Phase == "" && l.Version == "0.180.0"
+	})
+	l := r.line(t, "codex")
+	if l.Daemon == nil || !l.Daemon.Outdated || !l.Daemon.CanUpdate {
+		t.Fatalf("daemon should be update-ready after CLI update: %+v", l.Daemon)
+	}
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("daemon update after CLI update: %v", err)
+	}
+	r.wait(t, "both done", func() bool {
+		l := r.line(t, "codex")
+		return l.Daemon != nil && l.Daemon.Phase == "" && l.Daemon.Version == "0.180.0" && !l.Daemon.Outdated
+	})
+}
+
+func TestCodexDaemonUpdateRoute(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion, r.daemonSessions = true, true, "0.158.0", 2
+	})
+	r.line(t, "codex")
+	s := &Service{Runtime: &Runtime{AgentUpdates: r.u}}
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/herdr/agents/codex-daemon/update", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if err := s.codexDaemonUpdateRoute(w, req, []byte(body), false); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	if w := post(`{}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "open Codex sessions") {
+		t.Fatalf("busy without force: %d %s", w.Code, w.Body.String())
+	}
+	if got := r.daemonUpdateCalls(); got != 0 {
+		t.Fatalf("daemon updated without confirmation: %d", got)
+	}
+	if w := post(`{"force":true}`); w.Code != http.StatusOK {
+		t.Fatalf("forced: %d %s", w.Code, w.Body.String())
+	}
+	r.wait(t, "forced update done", func() bool {
+		d := r.line(t, "codex").Daemon
+		return d != nil && d.Phase == "" && d.Version == "0.177.4" && !d.Outdated
+	})
+	if got := r.daemonUpdateCalls(); got != 1 {
+		t.Fatalf("forced daemon update ran %d times", got)
+	}
+	if w := post(`{"force":true}`); w.Code != http.StatusOK {
+		t.Fatalf("already current: %d %s", w.Code, w.Body.String())
+	}
+	if got := r.daemonUpdateCalls(); got != 1 {
+		t.Fatalf("already current daemon restarted: %d", got)
+	}
+
+	idle := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	idle.lock(func() {
+		idle.daemonOn, idle.daemonRunning, idle.daemonVersion = true, true, "0.158.0"
+	})
+	idle.line(t, "codex")
+	s = &Service{Runtime: &Runtime{AgentUpdates: idle.u}}
+	if w := post(`{}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "other Codex clients") {
+		t.Fatalf("idle without confirmation: %d %s", w.Code, w.Body.String())
+	}
+	if got := idle.daemonUpdateCalls(); got != 0 {
+		t.Fatalf("idle daemon updated without confirmation: %d", got)
+	}
+	if w := post(`{"force":true}`); w.Code != http.StatusOK {
+		t.Fatalf("idle forced: %d %s", w.Code, w.Body.String())
+	}
+	idle.wait(t, "idle update done", func() bool {
+		d := idle.line(t, "codex").Daemon
+		return d != nil && d.Phase == "" && d.Version == "0.177.4" && !d.Outdated
+	})
+
+	old := newUpdatesRig(t, map[string]string{"codex": "0.170.0"}, nil)
+	old.lock(func() {
+		old.daemonOn, old.daemonRunning, old.daemonVersion = true, true, "0.158.0"
+	})
+	old.line(t, "codex")
+	s = &Service{Runtime: &Runtime{AgentUpdates: old.u}}
+	if w := post(`{"force":true}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "update Codex") {
+		t.Fatalf("old CLI: %d %s", w.Code, w.Body.String())
+	}
+	if got := old.daemonUpdateCalls(); got != 0 {
+		t.Fatalf("old CLI queued daemon update: %d", got)
+	}
+
+	w := httptest.NewRecorder()
+	if err := (&Service{Runtime: &Runtime{}}).codexDaemonUpdateRoute(w, httptest.NewRequest(http.MethodPost, "/api/herdr/agents/codex-daemon/update", strings.NewReader(`{}`)), []byte(`{}`), false); err != nil || w.Code != 400 {
+		t.Fatalf("unsupported: %v %d %s", err, w.Code, w.Body.String())
+	}
+}
+
+func TestCodexDaemonUpdateRechecksCurrentState(t *testing.T) {
+	r := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	r.lock(func() {
+		r.daemonOn, r.daemonRunning, r.daemonVersion = true, true, "0.158.0"
+	})
+	r.line(t, "codex")
+	r.lock(func() { r.daemonVersion = "0.177.4" })
+	if err := r.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("already current: %v", err)
+	}
+	if got := r.daemonUpdateCalls(); got != 0 {
+		t.Fatalf("stale cache restarted current daemon: %d", got)
+	}
+
+	stopped := newUpdatesRig(t, map[string]string{"codex": "0.177.4"}, nil)
+	stopped.lock(func() { stopped.daemonOn = true })
+	stopped.line(t, "codex")
+	if err := stopped.u.StartCodexDaemon(context.Background(), true); err != nil {
+		t.Fatalf("stopped daemon: %v", err)
+	}
+	if got := stopped.daemonUpdateCalls(); got != 0 {
+		t.Fatalf("stopped daemon update ran: %d", got)
 	}
 }
 

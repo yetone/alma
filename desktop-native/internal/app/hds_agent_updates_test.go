@@ -18,14 +18,26 @@ import (
 // asked for waits, runs and is done, a step each time the list is asked.
 type hdsVersionsFake struct {
 	hdsAgentsFake
-	vmu    sync.Mutex
-	agents []api.AgentVersion
-	posts  [][]string
-	steps  bool // take a step at each question
-	broken string
+	vmu          sync.Mutex
+	agents       []api.AgentVersion
+	posts        [][]string
+	daemonPosts  []bool
+	failVersions int
+	steps        bool // take a step at each question
+	broken       string
 }
 
 func (f *hdsVersionsFake) serve(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path == "/api/herdr/agents/versions" {
+		f.vmu.Lock()
+		if f.failVersions > 0 {
+			f.failVersions--
+			f.vmu.Unlock()
+			http.Error(w, "backend down", http.StatusInternalServerError)
+			return true
+		}
+		f.vmu.Unlock()
+	}
 	switch r.URL.Path {
 	case "/api/herdr/agents/versions":
 		f.vmu.Lock()
@@ -44,6 +56,17 @@ func (f *hdsVersionsFake) serve(w http.ResponseWriter, r *http.Request) bool {
 				f.agents[i].Phase, f.agents[i].Code = "queued", ""
 			}
 		}
+	case "/api/herdr/agents/codex-daemon/update":
+		var body struct{ Force bool }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.vmu.Lock()
+		defer f.vmu.Unlock()
+		f.daemonPosts = append(f.daemonPosts, body.Force)
+		for i := range f.agents {
+			if f.agents[i].Kind == "codex" && f.agents[i].Daemon != nil {
+				f.agents[i].Daemon.Phase, f.agents[i].Daemon.Error, f.agents[i].Daemon.Code = "queued", "", ""
+			}
+		}
 	default:
 		return f.hdsAgentsFake.serve(w, r)
 	}
@@ -53,6 +76,25 @@ func (f *hdsVersionsFake) serve(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (f *hdsVersionsFake) step() {
+	for i := range f.agents {
+		if f.agents[i].Kind != "codex" || f.agents[i].Daemon == nil {
+			continue
+		}
+		d := f.agents[i].Daemon
+		switch d.Phase {
+		case "queued":
+			d.Phase = "updating"
+			return
+		case "updating":
+			if f.broken == "codex-daemon" {
+				f.broken = ""
+				d.Phase, d.Code, d.Error = "failed", "permission", "permission denied"
+				return
+			}
+			d.Phase, d.Version, d.Running, d.Outdated, d.CanUpdate, d.CanRetry = "", d.CliVersion, true, false, false, false
+			return
+		}
+	}
 	for i := range f.agents {
 		v := &f.agents[i]
 		switch v.Phase {
@@ -75,6 +117,12 @@ func (f *hdsVersionsFake) asked() [][]string {
 	f.vmu.Lock()
 	defer f.vmu.Unlock()
 	return append([][]string(nil), f.posts...)
+}
+
+func (f *hdsVersionsFake) daemonAsked() []bool {
+	f.vmu.Lock()
+	defer f.vmu.Unlock()
+	return append([]bool(nil), f.daemonPosts...)
 }
 
 func hdsVersionsAgents() []api.AgentVersion {
@@ -190,6 +238,158 @@ func TestHdsAgentUpdateFailsAndInstalls(t *testing.T) {
 	want := [][]string{{"claude"}, {"claude"}, {"agy"}}
 	if got := f.asked(); len(got) != 3 || !slices.EqualFunc(got, want, slices.Equal[[]string]) {
 		t.Fatalf("asked %v, want %v", got, want)
+	}
+}
+
+func TestHdsCodexDaemonUpdate(t *testing.T) {
+	f := &hdsVersionsFake{agents: []api.AgentVersion{{
+		Kind: "codex", Name: "Codex", Installed: true, Installable: true, Version: "0.180.0", Latest: "0.180.0",
+		Daemon: &api.AgentDaemon{Running: true, Version: "0.158.0", CliVersion: "0.180.0", Outdated: true, CanUpdate: true},
+	}}}
+	sh := newHdsVersions(t, f, false)
+	sh.tt.SetScale(1)
+	hdsWaitText(t, sh, "Daemon 0.158.0 → 0.180.0", "Update daemon")
+	hdsAgentsShot(t, sh.tt, "settings-codex-daemon-update")
+	sh.click(t, "Update daemon")
+	hdsWaitText(t, sh, "Update Codex daemon?", "Restarting the shared daemon may interrupt active Codex work in other Codex clients. Continue?")
+	if got := f.daemonAsked(); len(got) != 0 {
+		t.Fatalf("posted without confirming other Codex clients: %v", got)
+	}
+	sh.click(t, "Update anyway")
+	hdsWaitText(t, sh, "Waiting")
+	if got := f.daemonAsked(); len(got) != 1 || !got[0] {
+		t.Fatalf("daemon update request = %v, want [true]", got)
+	}
+	f.vmu.Lock()
+	f.steps = true
+	f.vmu.Unlock()
+	hdsWaitText(t, sh, "Daemon 0.180.0")
+	hdsAgentsShot(t, sh.tt, "settings-codex-daemon-updated")
+	if sh.tt.HasText("Update daemon") {
+		t.Fatalf("daemon still offered: %v", sh.tt.Texts())
+	}
+}
+
+func TestHdsCodexDaemonUpdateConfirmsOpenSessions(t *testing.T) {
+	f := &hdsVersionsFake{agents: []api.AgentVersion{{
+		Kind: "codex", Name: "Codex", Installed: true, Installable: true, Version: "0.180.0", Latest: "0.180.0",
+		Daemon: &api.AgentDaemon{Running: true, Version: "0.158.0", CliVersion: "0.180.0", Outdated: true, CanUpdate: true, Sessions: 2},
+	}}}
+	sh := newHdsVersions(t, f, false)
+	sh.tt.SetScale(1)
+	hdsWaitText(t, sh, "Update daemon")
+	sh.click(t, "Update daemon")
+	hdsWaitText(t, sh, "Update Codex daemon?", "Restarting the shared daemon will interrupt 2 open Codex sessions and may also interrupt other Codex clients. Continue?")
+	hdsAgentsShot(t, sh.tt, "settings-codex-daemon-confirm")
+	if got := f.daemonAsked(); len(got) != 0 {
+		t.Fatalf("posted before confirmation: %v", got)
+	}
+	sh.click(t, "Update anyway")
+	hdsWaitText(t, sh, "Waiting")
+	if got := f.daemonAsked(); len(got) != 1 || !got[0] {
+		t.Fatalf("daemon update request = %v, want [true]", got)
+	}
+	f.vmu.Lock()
+	f.steps = true
+	f.vmu.Unlock()
+	hdsWaitText(t, sh, "Daemon 0.180.0")
+}
+
+func TestHdsCodexDaemonPollFailureStopsFollowing(t *testing.T) {
+	f := &hdsVersionsFake{agents: []api.AgentVersion{{
+		Kind: "codex", Name: "Codex", Installed: true, Installable: true, Version: "0.180.0", Latest: "0.180.0",
+		Daemon: &api.AgentDaemon{Running: true, Version: "0.158.0", CliVersion: "0.180.0", Outdated: true, CanUpdate: true},
+	}}}
+	sh := newHdsVersions(t, f, false)
+	sh.tt.SetScale(1)
+	hdsWaitText(t, sh, "Update daemon")
+	f.vmu.Lock()
+	f.failVersions = 3
+	f.vmu.Unlock()
+	sh.click(t, "Update daemon")
+	hdsWaitText(t, sh, "Update Codex daemon?")
+	sh.click(t, "Update anyway")
+	hdsWaitText(t, sh, "Daemon update failed", "Try again")
+	if sh.a.hds.versions.following {
+		t.Fatal("daemon polling continued after repeated failures")
+	}
+}
+
+func TestHdsCodexDaemonConfirmClearsWhenMissing(t *testing.T) {
+	f := &hdsVersionsFake{agents: []api.AgentVersion{{
+		Kind: "codex", Name: "Codex", Installed: true, Installable: true, Version: "0.180.0", Latest: "0.180.0",
+	}}}
+	sh := newHdsVersions(t, f, false)
+	hdsWaitText(t, sh, "0.180.0")
+	sh.a.hds.versions.daemonAsk = true
+	sh.frames(2)
+	if sh.a.hds.versions.daemonAsk {
+		t.Fatal("stale daemon confirmation stayed open after the daemon row disappeared")
+	}
+}
+
+func TestHdsCodexDaemonUnknownCodexVersion(t *testing.T) {
+	f := &hdsVersionsFake{agents: []api.AgentVersion{{
+		Kind: "codex", Name: "Codex", Installed: true, Installable: true, Version: "0.177.4", Latest: "0.177.4",
+		Daemon: &api.AgentDaemon{Running: true, Version: "0.158.0"},
+	}}}
+	sh := newHdsVersions(t, f, false)
+	sh.tt.SetScale(1)
+	hdsWaitText(t, sh, "Daemon 0.158.0", "Couldn't read Codex version")
+	if sh.tt.HasText("Daemon not running") {
+		t.Fatal("unknown Codex version was rendered as a stopped daemon")
+	}
+}
+
+func TestHdsCodexDaemonProbeFailureIsVisible(t *testing.T) {
+	f := &hdsVersionsFake{agents: []api.AgentVersion{{
+		Kind: "codex", Name: "Codex", Installed: true, Installable: true, Version: "0.180.0", Latest: "0.180.0",
+		Daemon: &api.AgentDaemon{Code: "probe", Error: "temporary command failure"},
+	}}}
+	sh := newHdsVersions(t, f, false)
+	sh.tt.SetScale(1)
+	hdsWaitText(t, sh, "Couldn't read daemon version")
+	if sh.tt.HasText("Daemon not running") || sh.tt.HasText("Update daemon") {
+		t.Fatalf("probe failure was rendered as a daemon state: %v", sh.tt.Texts())
+	}
+}
+
+func TestHdsCodexDaemonRetryStoppedAfterFailure(t *testing.T) {
+	f := &hdsVersionsFake{agents: []api.AgentVersion{{
+		Kind: "codex", Name: "Codex", Installed: true, Installable: true, Version: "0.177.4", Latest: "0.177.4",
+		Daemon: &api.AgentDaemon{
+			Version: "0.177.4", CliVersion: "0.177.4", Phase: "failed", Error: "daemon did not start", CanRetry: true,
+		},
+	}}}
+	sh := newHdsVersions(t, f, false)
+	sh.tt.SetScale(1)
+	hdsWaitText(t, sh, "Daemon update failed", "Try again")
+	sh.click(t, "Try again")
+	hdsWaitText(t, sh, "Update Codex daemon?")
+	sh.click(t, "Update anyway")
+	hdsWaitText(t, sh, "Waiting")
+	if got := f.daemonAsked(); len(got) != 1 || !got[0] {
+		t.Fatalf("daemon update request = %v, want [true]", got)
+	}
+	f.vmu.Lock()
+	f.steps = true
+	f.vmu.Unlock()
+	hdsWaitText(t, sh, "Daemon 0.177.4")
+	if sh.tt.HasText("Daemon update failed") {
+		t.Fatal("failed daemon state stayed after recovery")
+	}
+}
+
+func TestHdsCodexDaemonBusyHidesCodexCliUpdate(t *testing.T) {
+	f := &hdsVersionsFake{agents: []api.AgentVersion{{
+		Kind: "codex", Name: "Codex", Installed: true, Installable: true, Version: "0.177.4", Latest: "0.180.0", Update: true,
+		Daemon: &api.AgentDaemon{Running: true, Version: "0.158.0", CliVersion: "0.177.4", Outdated: true, Phase: "updating"},
+	}}}
+	sh := newHdsVersions(t, f, false)
+	sh.tt.SetScale(1)
+	hdsWaitText(t, sh, "0.177.4 → 0.180.0", "Updating")
+	if n := len(hdsDistinct(sh.tt.FindAll("Update"))); n != 0 {
+		t.Fatalf("Codex CLI Update buttons while daemon updates = %d, want 0", n)
 	}
 }
 

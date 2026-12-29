@@ -16,6 +16,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -65,6 +66,16 @@ func TestHdsAgentsLines(t *testing.T) {
 	}
 }
 
+func TestHdsAgentsOutdatedSkipsCodexWhileDaemonBusy(t *testing.T) {
+	lines := []hdsAgentsLine{
+		{kind: "codex", latest: "0.180.0", daemon: &api.AgentDaemon{Phase: "updating"}},
+		{kind: "claude", latest: "2.1.358"},
+	}
+	if got := hdsAgentsOutdated(lines); !slices.Equal(got, []string{"claude"}) {
+		t.Fatalf("outdated agents = %v, want [claude]", got)
+	}
+}
+
 // An installed agent shows a check and no Install; one missing shows
 // Install, which installs that one; one installing shows its progress and
 // one that failed says why with Try again.
@@ -84,7 +95,7 @@ func TestHdsAgentsListView(t *testing.T) {
 	p := theme.Light()
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Width(420).Padding(13).Children(func() {
-			hdsAgentsList(c, p, hdsAgentsLines(st), func(herdr.AgentKind) bool { return false }, func(k herdr.AgentKind) { asked = append(asked, k) })
+			hdsAgentsList(c, p, hdsAgentsLines(st), func(herdr.AgentKind) bool { return false }, func(k herdr.AgentKind) { asked = append(asked, k) }, nil)
 		})
 	}, 480, 260)
 	tt.Frame()

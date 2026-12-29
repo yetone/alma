@@ -500,25 +500,25 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		File:       schedFile,
 	}
 	r.Sources = NewPaneSources(PaneSourcesOptions{
-		Home:              r.o.Home,
-		Getenv:            r.o.Getenv,
-		GOOS:              runtime.GOOS,
-		Call:              r.Calls.Call,
-		CallDirect:        r.Router.CallDirect,
-		HasCore:           r.hasCore,
-		CoreIds:           r.CoreIds,
-		Sleep:             r.Sleep,
-		Redecorate:        r.Hub.Redecorate,
-		Snapshot:          r.Hub.CurrentSnapshot,
-		RawSnapshot:       r.Hub.RawSnapshot,
-		ClaudeDirs:        r.o.ClaudeDirs,
-		Lsof:              r.o.Lsof,
-		TranscriptPath:    r.o.TranscriptPath,
-		LastUsed:          r.Use.LastUsed,
-		AgyLook:           r.agyLook(),
-		Now:               r.o.Now,
-		After:             r.o.After,
-		EnableHealth: o.EnableHealth || (o.Old == nil && o.Core == nil),
+		Home:           r.o.Home,
+		Getenv:         r.o.Getenv,
+		GOOS:           runtime.GOOS,
+		Call:           r.Calls.Call,
+		CallDirect:     r.Router.CallDirect,
+		HasCore:        r.hasCore,
+		CoreIds:        r.CoreIds,
+		Sleep:          r.Sleep,
+		Redecorate:     r.Hub.Redecorate,
+		Snapshot:       r.Hub.CurrentSnapshot,
+		RawSnapshot:    r.Hub.RawSnapshot,
+		ClaudeDirs:     r.o.ClaudeDirs,
+		Lsof:           r.o.Lsof,
+		TranscriptPath: r.o.TranscriptPath,
+		LastUsed:       r.Use.LastUsed,
+		AgyLook:        r.agyLook(),
+		Now:            r.o.Now,
+		After:          r.o.After,
+		EnableHealth:   o.EnableHealth || (o.Old == nil && o.Core == nil),
 		OnCodexNewSession: func(paneID, sessionID string) {
 			if isCoreID(paneID) && r.CoreSource != nil {
 				r.CoreSource.ClearCodexSession(fromCoreID(paneID), sessionID)
@@ -1089,6 +1089,25 @@ func (r *Runtime) SessionInSnapshot(paneID string) string {
 		return ""
 	}
 	return ""
+}
+
+// ActiveCodexSessions 返回当前打开着的 Codex 会话数；重启共享 daemon 会中断这些会话。
+func (r *Runtime) ActiveCodexSessions() int {
+	if r == nil || r.Hub == nil {
+		return 0
+	}
+	snap := r.Hub.CurrentSnapshot()
+	if snap == nil {
+		return 0
+	}
+	n := 0
+	for _, raw := range asAnyList(snap.Val("panes")) {
+		p := objOf(raw)
+		if p != nil && p.Val("agent") == "codex" {
+			n++
+		}
+	}
+	return n
 }
 
 type panePermHint struct {
