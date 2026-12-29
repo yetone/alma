@@ -36,6 +36,13 @@ data class DesktopRestart(val from: String?, val at: Instant) {
     fun isOver(u: DesktopUpdate) = u.current != from || !u.ready
 }
 
+private fun AppModel.hasDesktopUpdateAction(): Boolean {
+    val u = desktopUpdate ?: return false
+    return desktopRestarting != null || u.ready || u.available || u.downloading || u.canCheck
+}
+
+internal fun AppModel.hasDesktopUpdateRows() = desktopUpdate?.current != null || hasDesktopUpdateAction()
+
 /** The Settings rows under the computer's connection. */
 @Composable
 fun DesktopUpdateRows(app: AppModel) {
@@ -44,29 +51,29 @@ fun DesktopUpdateRows(app: AppModel) {
     var asking by remember { mutableStateOf(false) }
     var checkError by remember { mutableStateOf<String?>(null) }
     u.current?.let { current ->
-        IosRow {
+        IosRow(separator = app.hasDesktopUpdateAction()) {
             T("Alma on the computer", IosFont.body, Theme.Text.primary, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             T(current, IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
     }
     when {
-        app.desktopRestarting != null -> IosRow {
+        app.desktopRestarting != null -> IosRow(separator = false) {
             Spinner(SpinnerSize.small)
             Spacer(Modifier.width(SettingsGrid.inlineGapX))
             T("Restarting to update…", IosFont.body, Sys.secondaryLabel, maxLines = 1)
         }
-        u.ready -> IosRow(onClick = if (asking) null else ({ Haptics.selection(); confirming = true })) {
+        u.ready -> IosRow(separator = false, onClick = if (asking) null else ({ Haptics.selection(); confirming = true })) {
             T("Restart to update", IosFont.body, if (asking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             u.version?.let { T(it, IosFont.body, Sys.secondaryLabel, maxLines = 1) }
         }
-        u.available -> IosRow(onClick = { Haptics.selection(); app.downloadDesktopUpdate() }) {
+        u.available -> IosRow(separator = false, onClick = { Haptics.selection(); app.downloadDesktopUpdate() }) {
             T("Download update", IosFont.body, Theme.accent, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             u.version?.let { T(it, IosFont.body, Sys.secondaryLabel, maxLines = 1) }
         }
-        u.downloading -> IosRow {
+        u.downloading -> IosRow(separator = false) {
             Column(verticalArrangement = Arrangement.spacedBy(SettingsGrid.stackGapY)) {
                 Row {
                     T("Downloading update", IosFont.body, Theme.Text.primary, maxLines = 1)
@@ -78,7 +85,7 @@ fun DesktopUpdateRows(app: AppModel) {
                 }
             }
         }
-        u.canCheck -> IosRow(onClick = if (u.checking) null else ({ Haptics.selection(); app.scope.launch { checkError = app.checkDesktopUpdate() } })) {
+        u.canCheck -> IosRow(separator = false, onClick = if (u.checking) null else ({ Haptics.selection(); app.scope.launch { checkError = app.checkDesktopUpdate() } })) {
             T("Check for updates", IosFont.body, if (u.checking) Sys.tertiaryLabel else Theme.accent, maxLines = 1)
             Spacer(Modifier.width(SettingsGrid.valueGapX).weight(1f))
             if (u.checking) Spinner(SpinnerSize.small)
