@@ -777,9 +777,9 @@ func (s *Service) Model(b *jsonx.Object) (*OK, error) {
 		s.mu.Unlock()
 		return nil, fail(403, "not_yours", "@"+t.Name+" is not your helper")
 	}
-	if t.Agent == "codex" {
+	if t.Agent == "codex" || t.Agent == "agy" {
 		s.mu.Unlock()
-		return nil, fail(400, "unsupported", "Codex changes model only from its own /model menu; kill and add the member with --model instead")
+		return nil, fail(400, "unsupported", "Codex and agy change model only via kill and add with --model instead")
 	}
 	if stateOf(s.states(st, s.panes()), name) == "working" {
 		s.mu.Unlock()

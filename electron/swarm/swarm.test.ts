@@ -375,6 +375,13 @@ describe('SwarmService', () => {
         expect((svc.snapshot({ pane: 'w1:p1' }) as { members: { name: string; pane: string }[] }).members.find(m => m.name === 'parser')!.pane).toBe('w1:p3');
     });
 
+    it('accepts agy workers and rejects in-place model switching on agy', async () => {
+        const r = await svc.add({ pane: 'w1:p1', name: 'scout', agent: 'agy', model: 'gemini-4-hydrogen-high', brief: 'inspect' });
+        expect(r.added).toEqual([{ name: 'scout', pane: 'w1:p2' }]);
+        expect(herdr.starts[0]).toMatchObject({ agent: 'agy', args: ['--model', 'gemini-4-hydrogen-high'] });
+        await expect(svc.model({ pane: 'w1:p1', name: 'scout', model: 'gemini-4-neon-medium' })).rejects.toThrow(/Codex and agy change model only via kill and add/);
+    });
+
     it('refuses calls from a chat in no swarm, and adds without a brief', async () => {
         expect(() => svc.post({ pane: 'w1:p9', text: 'hi' })).toThrow(/no swarm/);
         await expect(svc.add({ pane: 'w1:p1', name: 'x' })).rejects.toThrow(/brief/);

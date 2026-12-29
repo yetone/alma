@@ -88,7 +88,7 @@ export interface SwarmServiceOptions {
     now?: () => number;
 }
 
-const AGENTS = ['claude', 'codex', 'pi'];
+const AGENTS = ['claude', 'codex', 'pi', 'agy'];
 const TICK_MS = 5_000;
 /** A stop held this long ends a turn: chats flip through states as they answer. */
 const SETTLE_MS = 4_000;
@@ -871,8 +871,8 @@ export class SwarmService {
         const t = s.members[name];
         if (!t || t.killed) throw new SwarmError(404, 'no_member', `no live @${name}`);
         if (t.name !== by && !this.mayManage(s, by, t)) throw new SwarmError(403, 'not_yours', `@${t.name} is not your helper`);
-        if (t.agent === 'codex')
-            throw new SwarmError(400, 'unsupported', 'Codex changes model only from its own /model menu; kill and add the member with --model instead');
+        if (t.agent === 'codex' || t.agent === 'agy')
+            throw new SwarmError(400, 'unsupported', 'Codex and agy change model only via kill and add with --model instead');
         const states = this.states(s);
         if (states[name] === 'working') throw new SwarmError(409, 'busy', `@${name} is in the middle of a turn; try when it waits`);
         await this.host().start({ text: `/model ${model}`, pane: t.paneId });

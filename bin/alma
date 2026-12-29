@@ -8663,9 +8663,9 @@ Without --squad: the squad of the project this folder is in.`;
             rest.splice(i, 1);
             return true;
         };
-        const pane = herdrChatPane();
-        const usage = `Usage: alma swarm <command> (run inside a herdr chat)
-  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi] [--model M]
+        const pane = flag('--pane') || herdrChatPane();
+        const usage = `Usage: alma swarm <command> (run inside a herdr chat, or pass --pane PANE)
+  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi|agy] [--model M] [--pane PANE]
              [--workspace inherit|share|branch] [--channel C …] [--cwd DIR] [--title "…"]
   post "<text with @name>" [--channel C]
   read [--since N] [--mentions]

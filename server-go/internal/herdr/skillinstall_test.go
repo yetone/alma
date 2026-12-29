@@ -209,18 +209,19 @@ func TestInstallBootSkills(t *testing.T) {
 	}
 	pending := BootSkillsPending(home, env, nil)
 	written := InstallBootSkills(home, env, nil)
-	// pi and omp read ~/.agents/skills: only the swarm, which stays out of
-	// it, goes to their own folders (Discord: cheng).
+	// alma-swarm now installs into ~/.agents/skills (overwriting old managed copy)
+	// and deduplicates pi/omp just like the other managed skills.
 	if len(written) != 11 || len(pending) != 11 {
 		t.Fatalf("written %d %v, pending %d %v; want 11", len(written), written, len(pending), pending)
 	}
-	if _, err := os.Stat(filepath.Dir(agy)); err == nil {
-		t.Fatal("Alma's swarm left in ~/.agents/skills")
-	}
+	foundAgy := false
 	for _, f := range written {
 		if f == agy {
-			t.Fatal("swarm written to ~/.agents/skills")
+			foundAgy = true
 		}
+	}
+	if !foundAgy {
+		t.Fatal("swarm not written to ~/.agents/skills")
 	}
 	for _, f := range written {
 		b, _ := os.ReadFile(f)

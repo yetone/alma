@@ -124,7 +124,7 @@ func skillWrite(dir, name, text string) (string, bool) {
 // @blankrezzz). The same goes for agy's own folders (AgySkillDirs). Claude
 // Code, Codex, pi and omp have it in their own folders.
 func SkillStaysOut(name, dir string) bool {
-	return name == SwarmSkillName && (isAgyDir(dir) || filepath.Base(dir) == "skills" && filepath.Base(filepath.Dir(dir)) == ".agents")
+	return name == SwarmSkillName && isAgyDir(dir)
 }
 
 // RealPlace is send-skill.ts realPlace: where a path really is, its links
@@ -237,7 +237,7 @@ func InstallManagedSkill(name, text string, dirs []string) []string {
 		if isAgyDir(dir) {
 			continue // agy has it from ~/.agents/skills
 		}
-		if len(out) == 0 && skills.InAgentsDir(name, dirs) != "" && skills.HasInAgentsDir(name, dir, dirs) {
+		if skills.InAgentsDir(name, dirs) != "" && skills.HasInAgentsDir(name, dir, dirs) {
 			RemoveManagedSkill(name, []string{dir})
 			continue
 		}
@@ -497,8 +497,8 @@ const SendSkill = "---\n" +
 
 // SwarmSkill is electron/swarm/skill.ts SWARM_SKILL.
 const SwarmSkill = "---\n" +
-	"name: swarm\n" +
-	"description: \"Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID set). Also read this if your first message says you are a member of a swarm.\"\n" +
+	"name: alma-swarm\n" +
+	"description: \"Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/alma-swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID set). Also read this if your first message says you are a member of a swarm.\"\n" +
 	"allowed-tools:\n" +
 	"  - Bash\n" +
 	"---\n" +
@@ -576,7 +576,7 @@ const SwarmSkill = "---\n" +
 	"     conversation. Say what it owns, what it must not touch, what it needs to\n" +
 	"     know that it cannot easily find, and what \"done\" looks like.\n" +
 	"   - Workers run your own agent and model unless the user asks otherwise\n" +
-	"     (`--agent claude|codex|pi`, `--model <m>`). Never pick other models on\n" +
+	"     (`--agent claude|codex|pi|agy`, `--model <m>`). Never pick other models on\n" +
 	"     your own initiative.\n" +
 	"   - Many copies of one role: `--n 4` (or `--task \"slice 1\" --task \"slice 2\"`)\n" +
 	"     makes `name-1`…`name-k`; `@name` and `kill name` address the group.\n" +
@@ -650,7 +650,7 @@ const SwarmSkill = "---\n" +
 	"## Things that will bite\n" +
 	"\n" +
 	"- `kill` is permanent and closes the chat; it is never a pause.\n" +
-	"- A switched model keeps the member's conversation; Codex can't be switched,\n" +
+	"- A switched model keeps the member's conversation; Codex and agy can't be switched,\n" +
 	"  kill and re-add it with `--model` instead. Switch only a waiting member.\n" +
 	"- The board outlives every turn: `alma swarm read --since 0` if you lose\n" +
 	"  your place.\n" +

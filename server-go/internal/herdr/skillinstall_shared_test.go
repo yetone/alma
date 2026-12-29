@@ -35,7 +35,7 @@ func (s sharedHome) file(agent, name string) string {
 func TestSkillGoesOnceToAgentsThatReadAgentsDir(t *testing.T) {
 	cuSkill(t, true)
 	s := newSharedHome(t, ".claude", ".codex", ".agents", ".pi/agent", ".omp/agent")
-	names := []string{SendSkillName, LeadSkillName, LegionSkillName, ComputerUseSkillName}
+	names := []string{SendSkillName, SwarmSkillName, LeadSkillName, LegionSkillName, ComputerUseSkillName}
 	readers := []string{".codex", ".pi/agent", ".omp/agent"}
 	// As every Alma before this one left it: a copy everywhere, and a skill
 	// of the user's own.
@@ -60,12 +60,6 @@ func TestSkillGoesOnceToAgentsThatReadAgentsDir(t *testing.T) {
 			if exists(filepath.Dir(s.file(r, n))) {
 				t.Fatalf("%s is in %s as well as in ~/.agents/skills", n, r)
 			}
-		}
-	}
-	// The swarm stays out of ~/.agents/skills, so each has its own.
-	for _, r := range append([]string{".claude"}, readers...) {
-		if !exists(s.file(r, SwarmSkillName)) {
-			t.Fatalf("%s has no swarm", r)
 		}
 	}
 	for _, r := range readers {
