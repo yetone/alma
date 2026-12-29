@@ -68,7 +68,7 @@ struct EndResourceCards: View {
                     if r.isImage {
                         RemoteImage(url: r.target)
                     } else if let route = r.route {
-                        SentFileCard(name: r.name, route: route, detail: r.detail)
+                        SentFileCard(name: r.name, route: route, detail: r.detail, sourcePath: r.target)
                     } else if let url = r.webURL {
                         Link(destination: url) {
                             FileChip(name: r.name, mediaType: "", detail: r.detail ?? url.host(), symbol: "globe")

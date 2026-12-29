@@ -1998,7 +1998,7 @@ internal const val LONG_PRESS_MENU_MS = 550L
 private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.longPressGesture(scrolling: () -> Boolean, onLongPress: () -> Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        if (scrolling()) return@awaitEachGesture
+        if (scrolling() || ChildLongPress.claimed(down.id.value, down.uptimeMillis)) return@awaitEachGesture
         val slop = viewConfiguration.touchSlop
         var ended = false
         withTimeoutOrNull(maxOf(viewConfiguration.longPressTimeoutMillis, LONG_PRESS_MENU_MS)) {

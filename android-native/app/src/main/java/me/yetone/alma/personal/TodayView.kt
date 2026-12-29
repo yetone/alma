@@ -386,7 +386,8 @@ private fun Files(files: List<TodayFile>) {
     }
 }
 
-/** A file the run handed over: tapping fetches it from the computer and opens it, as in the chat. */
+/** A file the run handed over: tapping fetches it from the computer and opens it, as in the chat.
+ *  A long press offers "Save to Device". */
 @Composable
 private fun FileChip(f: TodayFile, modifier: Modifier) {
     val app = me.yetone.alma.app.LocalApp.current
@@ -394,30 +395,48 @@ private fun FileChip(f: TodayFile, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     var busy by remember(f.path) { mutableStateOf(false) }
     val route = AlmaApi.backendImagePath(f.path)
-    Row(
-        modifier.widthIn(max = 160.dp).height(26.dp).clip(RoundedCornerShape(9.dp)).background(Theme.Personal.well)
-            .semantics { contentDescription = f.name }
-            .pressable(enabled = !busy && route != null) {
-                val backend = app?.backend ?: return@pressable
-                busy = true
-                scope.launch {
-                    try {
-                        HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route!!, f.path))
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (_: Throwable) {
-                        Haptics.notify(Haptics.Notify.Error)
+    val saver = me.yetone.alma.chat.rememberAttachmentSaver(
+        key = f.path,
+        fileName = me.yetone.alma.chat.AttachmentSave.suggestedFileName(f.name, f.path),
+        canFetch = { route != null && app?.backend != null },
+        showErrorToast = true,
+        fetch = {
+            val backend = app?.backend ?: throw me.yetone.alma.agents.AgentError("Not connected to your computer.")
+            HerdrSent.downloadFrom(context.applicationContext, backend, route!!, f.path)
+        },
+    )
+    val working = busy || saver.busy
+    Box(modifier) {
+        Row(
+            Modifier.widthIn(max = 160.dp).height(26.dp).clip(RoundedCornerShape(9.dp)).background(Theme.Personal.well)
+                .semantics { contentDescription = f.name }
+                .pressable(
+                    enabled = !working && route != null,
+                    onLongClick = { saver.openMenu() },
+                ) {
+                    val backend = app?.backend ?: return@pressable
+                    busy = true
+                    saver.clearFeedback()
+                    scope.launch {
+                        try {
+                            HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route!!, f.path))
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            Haptics.notify(Haptics.Notify.Error)
+                        }
+                        busy = false
                     }
-                    busy = false
                 }
-            }
-            .padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (busy) Spinner(11.dp, Theme.Personal.muted) else Sym(FileKind.of(f.name, isDirectory = false).symbol, 11.dp, Theme.Personal.muted)
-        // The end of a name goes, never its middle.
-        T(f.name, sysFont(12, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (working) Spinner(11.dp, Theme.Personal.muted) else Sym(FileKind.of(f.name, isDirectory = false).symbol, 11.dp, Theme.Personal.muted)
+            // The end of a name goes, never its middle.
+            T(f.name, sysFont(12, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        me.yetone.alma.chat.AttachmentSaveMenu(saver, enabled = !busy && route != null)
     }
 }
 

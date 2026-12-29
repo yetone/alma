@@ -2627,3 +2627,5 @@
 "Only dangerous commands ask" = "위험한 명령만 묻습니다";
 "Nothing asks in this chat" = "이 대화에서는 묻지 않습니다";
 "Default permission mode" = "기본 권한 모드";
+"Save to Files" = "파일에 저장";
+"Saving…" = "저장 중…";

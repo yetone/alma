@@ -238,3 +238,6 @@
 "Failed to load share config (%lld)" = "공유 설정을 불러오지 못했어요 (%lld)";
 "Failed to save share config (%lld)" = "공유 설정을 저장하지 못했어요 (%lld)";
 "Couldn't load shared web pages" = "공유된 웹 페이지를 불러오지 못했어요";
+"Save to Device" = "기기에 저장";
+"No file manager available to save files." = "파일을 저장할 파일 관리자가 없어요.";
+"Permission denied while saving." = "파일 저장 권한이 거부되었어요.";

@@ -211,7 +211,8 @@ fun ChatFilePart(part: Part) {
     }
 }
 
-/** A file: a tap brings it over and opens it in the app that views its kind. */
+/** A file: a tap brings it over and opens it in the app that views its kind.
+ *  A long press offers "Save to Device" through Android's system Save-As sheet. */
 @Composable
 fun ChatFileCard(url: String, name: String, mediaType: String) {
     val app = LocalApp.current
@@ -220,32 +221,49 @@ fun ChatFileCard(url: String, name: String, mediaType: String) {
     val scope = rememberCoroutineScope()
     var busy by remember(url) { mutableStateOf(false) }
     var error by remember(url) { mutableStateOf<String?>(null) }
-    FileChip(
-        name, mediaType,
-        Modifier.testTag("chat.file").semantics { contentDescription = name }.pressable(enabled = !busy) {
-            busy = true
-            error = null
-            scope.launch {
-                try {
-                    FileViewer.show(context, ChatFileParts.fetch(context, app, computer, url, name))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    error = if (e is ChatFileParts.Failure) e.message else ErrorText.of(e, "Couldn't open")
-                    Haptics.notify(Haptics.Notify.Error)
-                }
-                busy = false
-            }
-        },
-        detail = error,
-        busy = busy,
+    val saver = rememberAttachmentSaver(
+        key = url,
+        fileName = AttachmentSave.suggestedFileName(name, url, mediaType),
+        mediaType = mediaType,
+        canFetch = { AlmaApi.backendImagePath(url) == null || app?.backend(computer) != null },
+        fetch = { ChatFileParts.fetch(context.applicationContext, app, computer, url, name) },
     )
+    val working = busy || saver.busy
+    Box {
+        FileChip(
+            name, mediaType,
+            Modifier
+                .testTag("chat.file")
+                .semantics { contentDescription = name }
+                .claimChildLongPress()
+                .pressable(enabled = !working, onLongClick = { saver.openMenu() }) {
+                    busy = true
+                    error = null
+                    saver.clearFeedback()
+                    scope.launch {
+                        try {
+                            FileViewer.show(context, ChatFileParts.fetch(context, app, computer, url, name))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            error = if (e is ChatFileParts.Failure) e.message else ErrorText.of(e, "Couldn't open")
+                            Haptics.notify(Haptics.Notify.Error)
+                        }
+                        busy = false
+                    }
+                },
+            detail = error ?: saver.error ?: if (saver.busy) AttachmentSave.SAVING_LABEL else saver.status,
+            busy = working,
+        )
+        AttachmentSaveMenu(saver, enabled = !busy)
+    }
 }
 
 /**
  * A video in the chat: a quiet card with a play button. A tap brings the
  * clip over and plays it full screen on a page of its own (FileViewer); it
  * played inside the bubble, too small to watch (Discord: TheSiren).
+ * A long press offers "Save to Device".
  */
 @Composable
 fun ChatVideoCard(url: String, name: String) {
@@ -256,11 +274,19 @@ fun ChatVideoCard(url: String, name: String) {
     var aspect by remember(url) { mutableFloatStateOf(16f / 9f) }
     var loading by remember(url) { mutableStateOf(false) }
     var failure by remember(url) { mutableStateOf<String?>(null) }
+    val saver = rememberAttachmentSaver(
+        key = url,
+        fileName = AttachmentSave.suggestedFileName(name, url, null),
+        canFetch = { AlmaApi.backendImagePath(url) == null || app?.backend(computer) != null },
+        fetch = { ChatFileParts.fetch(context.applicationContext, app, computer, url, name) },
+    )
+    val working = loading || saver.busy
     val shape = RoundedCornerShape(14.dp)
 
     fun play() {
-        if (loading) return
+        if (working) return
         Haptics.selection()
+        saver.clearFeedback()
         if (ChatFileParts.streamsDirectly(url)) {
             FileViewer.video(name, Uri.parse(url))
             return
@@ -281,6 +307,7 @@ fun ChatVideoCard(url: String, name: String) {
         }
     }
 
+    val statusText = failure ?: saver.error ?: if (saver.busy) AttachmentSave.SAVING_LABEL else saver.status
     Box(
         Modifier
             .widthIn(max = 300.dp)
@@ -296,23 +323,25 @@ fun ChatVideoCard(url: String, name: String) {
                 .testTag("chat.video")
                 .semantics {
                     contentDescription = name
-                    stateDescription = failure ?: if (loading) "Loading…" else ""
+                    stateDescription = statusText ?: if (loading) "Loading…" else ""
                 }
-                .pressable(enabled = !loading) { play() },
+                .claimChildLongPress()
+                .pressable(enabled = !working, onLongClick = { saver.openMenu() }) { play() },
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier.size(52.dp).clip(CircleShape).background(Theme.Surface.background.copy(alpha = 0.92f)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (loading) Spinner(SpinnerSize.small)
+                if (working) Spinner(SpinnerSize.small)
                 else Sym(if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary)
             }
             T(
-                failure ?: name, IosFont.caption2, Theme.Text.secondary,
+                statusText ?: name, IosFont.caption2, Theme.Text.secondary,
                 Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                 maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
             )
         }
+        AttachmentSaveMenu(saver, enabled = !loading)
     }
 }

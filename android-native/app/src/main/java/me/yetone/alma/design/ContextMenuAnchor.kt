@@ -105,7 +105,7 @@ private class ContextMenuAnchorNode(private var anchor: ContextMenuAnchor) :
                 f.down(touch.position)
                 wait = coroutineScope.launch {
                     delay((held.longPressTimeoutMillis - AHEAD_MS).coerceAtLeast(0))
-                    if (f.waiting) anchor.nearing = true
+                    if (f.waiting && !me.yetone.alma.chat.ChildLongPress.claimed(touch.id.value, touch.uptimeMillis)) anchor.nearing = true
                 }
             }
             PointerEventType.Move -> if (finger?.waiting == true && finger?.move(touch.position) == false) leave()

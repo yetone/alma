@@ -15,6 +15,7 @@ import android.content.Intent
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
@@ -40,11 +41,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.app.LocalApp
+import me.yetone.alma.chat.AttachmentSave
+import me.yetone.alma.chat.AttachmentSaveMenu
 import me.yetone.alma.chat.ChatFileParts
 import me.yetone.alma.chat.ChatVideoCard
 import me.yetone.alma.chat.FileChip
 import me.yetone.alma.chat.WidgetPlaceholder
 import me.yetone.alma.chat.WidgetView
+import me.yetone.alma.chat.claimChildLongPress
+import me.yetone.alma.chat.rememberAttachmentSaver
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
@@ -407,7 +412,8 @@ fun AgentSentWidget(pane: String, path: String, title: String) {
     }
 }
 
-/** One sent file: a tap fetches it from the computer (`route`) and opens it. */
+/** One sent file: a tap fetches it from the computer (`route`) and opens it.
+ *  A long press offers "Save to Device" via Android's system Save-As picker. */
 @Composable
 fun SentFileCard(route: String, path: String, title: String? = null, about: String? = null) {
     val app = LocalApp.current
@@ -417,30 +423,47 @@ fun SentFileCard(route: String, path: String, title: String? = null, about: Stri
     var busy by remember(route) { mutableStateOf(false) }
     var error by remember(route) { mutableStateOf<String?>(null) }
     val name = title ?: HerdrSent.name(path)
-    FileChip(
-        name, "",
-        Modifier.semantics { contentDescription = name }.pressable(enabled = !busy) {
-            val backend = app?.backend(computer)
-            if (backend == null) {
-                error = "Couldn't open"
-                Haptics.notify(Haptics.Notify.Error)
-                return@pressable
-            }
-            busy = true
-            error = null
-            scope.launch {
-                try {
-                    HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, path))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
-                    Haptics.notify(Haptics.Notify.Error)
-                }
-                busy = false
-            }
+    val saver = rememberAttachmentSaver(
+        key = route,
+        fileName = AttachmentSave.suggestedFileName(title, path),
+        canFetch = { app?.backend(computer) != null },
+        fetch = {
+            val backend = app?.backend(computer) ?: throw AgentError("Not connected to your computer.")
+            HerdrSent.downloadFrom(context.applicationContext, backend, route, path)
         },
-        detail = error ?: about,
-        busy = busy,
     )
+    val working = busy || saver.busy
+    Box {
+        FileChip(
+            name, "",
+            Modifier
+                .semantics { contentDescription = name }
+                .claimChildLongPress()
+                .pressable(enabled = !working, onLongClick = { saver.openMenu() }) {
+                    val backend = app?.backend(computer)
+                    if (backend == null) {
+                        error = "Couldn't open"
+                        Haptics.notify(Haptics.Notify.Error)
+                        return@pressable
+                    }
+                    busy = true
+                    error = null
+                    saver.clearFeedback()
+                    scope.launch {
+                        try {
+                            HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, path))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
+                            Haptics.notify(Haptics.Notify.Error)
+                        }
+                        busy = false
+                    }
+                },
+            detail = error ?: saver.error ?: (if (saver.busy) AttachmentSave.SAVING_LABEL else saver.status) ?: about,
+            busy = working,
+        )
+        AttachmentSaveMenu(saver, enabled = !busy)
+    }
 }

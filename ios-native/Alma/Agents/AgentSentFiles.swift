@@ -360,11 +360,15 @@ struct AgentSentWidget: View {
 
 /// A sent file's card: a tap brings it over from `route` (a backend path, or
 /// a chat file part's url) and opens it in the file preview, or the share
-/// sheet for what the phone can't show itself.
+/// sheet for what the phone can't show itself. A long press saves it to Files.
 struct SentFileCard: View {
     let name: String
     let route: String
     var detail: String? = nil
+    /// Underlying path/URL when `name` is a custom display title without an extension.
+    var sourcePath: String? = nil
+    /// Optional MIME type from a chat file part, used as an extension fallback.
+    var mediaType: String? = nil
     /// A one-line capsule (the Today page's rows) instead of the card.
     var compact = false
     /// A list row (a form's section) instead of the card: no surface of its own.
@@ -376,16 +380,20 @@ struct SentFileCard: View {
     @State private var preview: SentFileSource?
     @State private var shared: ExportedFiles?
     @State private var failure: String?
+    @State private var saver = AttachmentSaver()
+
+    private var busy: Bool { loading || saver.saving }
+    private var shownDetail: String? { saver.statusText ?? detail }
 
     var body: some View {
         Button(action: open) {
             if compact {
                 HStack(spacing: 5) {
-                    Image(systemName: FileKind.of(name: name, isDirectory: false).symbol)
+                    Image(systemName: saver.saved ? "checkmark" : FileKind.of(name: name, isDirectory: false).symbol)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.accent)
-                        .opacity(loading ? 0 : 1)
-                        .overlay { if loading { ProgressView().controlSize(.mini) } }
+                        .opacity(busy ? 0 : 1)
+                        .overlay { if busy { ProgressView().controlSize(.mini) } }
                     Text(name)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.Personal.ink)
@@ -401,28 +409,30 @@ struct SentFileCard: View {
                         .font(.title3)
                         .foregroundStyle(Theme.accent)
                         .frame(width: 28)
-                        .opacity(loading ? 0 : 1)
-                        .overlay { if loading { ProgressView().controlSize(.small) } }
+                        .opacity(busy ? 0 : 1)
+                        .overlay { if busy { ProgressView().controlSize(.small) } }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(name)
                             .foregroundStyle(Theme.Text.primary)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        if let detail {
-                            Text(detail).font(.caption).foregroundStyle(Theme.Text.secondary)
+                        if let shownDetail {
+                            Text(shownDetail).font(.caption).foregroundStyle(Theme.Text.secondary)
                         }
                     }
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             } else {
-                FileChip(name: name, mediaType: "", loading: loading, detail: detail)
+                FileChip(name: name, mediaType: mediaType ?? "", loading: busy, detail: shownDetail)
             }
         }
         .buttonStyle(.pressable)
-        .disabled(loading)
+        .disabled(busy)
         .accessibilityLabel(Text(name))
         .accessibilityHint(Text("Open file"))
+        .modifier(PreviewShape(compact: compact, row: row))
+        .attachmentSaveMenu(saver: saver, disabled: busy, onSave: save)
         .sheet(item: $preview) { source in
             NavigationStack {
                 FilePreviewView(ws: source, path: source.name)
@@ -444,7 +454,7 @@ struct SentFileCard: View {
     }
 
     private func open() {
-        guard let backend = app?.backend(on: computer), !loading else { return }
+        guard let backend = app?.backend(on: computer), !busy else { return }
         Haptics.selection()
         loading = true
         Task {
@@ -471,6 +481,36 @@ struct SentFileCard: View {
                 }
             } catch {
                 failure = error.localizedDescription
+            }
+        }
+    }
+
+    private func save() {
+        guard !busy else { return }
+        Haptics.selection()
+        let app = app
+        let computer = computer
+        let route = route
+        saver.save(
+            fileName: name,
+            sourcePathOrUrl: sourcePath ?? route,
+            mediaType: mediaType
+        ) {
+            try await AttachmentSave.fetchData(route: route, app: app, computer: computer)
+        }
+    }
+
+    private struct PreviewShape: ViewModifier {
+        let compact: Bool
+        let row: Bool
+
+        func body(content: Content) -> some View {
+            if compact {
+                content.contentShape(.contextMenuPreview, Capsule())
+            } else if row {
+                content
+            } else {
+                content.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
             }
         }
     }

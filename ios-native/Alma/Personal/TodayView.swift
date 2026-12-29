@@ -727,7 +727,7 @@ private struct TodayRowView: View {
         HStack(spacing: 6) {
             ForEach(list) { f in
                 if let route = f.route {
-                    SentFileCard(name: f.name, route: route, compact: true)
+                    SentFileCard(name: f.name, route: route, sourcePath: f.target, compact: true)
                 }
             }
             if more > 0 {

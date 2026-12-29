@@ -576,3 +576,6 @@
 "Passcode" = "存取密碼";
 "Share an interactive card from a chat to publish it as a web link." = "在對話中分享互動卡片，即可將其發佈為網頁連結。";
 "Anyone with the link will no longer be able to view this page." = "擁有連結的人將無法再檢視此頁面。";
+"Save to Device" = "儲存到裝置";
+"No file manager available to save files." = "沒有可用於儲存檔案的檔案管理員。";
+"Permission denied while saving." = "儲存檔案時權限遭拒。";

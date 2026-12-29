@@ -1318,7 +1318,8 @@ private fun AttachmentThumb(cardId: String, a: BoardAttachment, api: AlmaApi?, l
 }
 
 /** A file that isn't an image: its kind's icon, name and size. A tap fetches
- *  it into the cache and hands it to the app that views it. */
+ *  it into the cache and hands it to the app that views it; a long press
+ *  offers "Save to Device". */
 @Composable
 private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, separator: Boolean) {
     val context = LocalContext.current
@@ -1326,46 +1327,66 @@ private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, sep
     var busy by remember(a.id) { mutableStateOf(false) }
     var error by remember(a.id) { mutableStateOf<String?>(null) }
     val name = a.name.ifBlank { "file" }
-    IosRow(
-        Modifier.semantics { contentDescription = name },
-        onClick = if (busy) null else ({
-            val backend = api?.backend
-            if (backend == null) {
-                error = "Couldn't open"
-                Haptics.notify(Haptics.Notify.Error)
-            } else {
-                busy = true
-                error = null
-                scope.launch {
-                    try {
-                        val route = BoardAttachment.route(cardId, a.id)
-                        HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, "boards/$cardId/${a.id}/$name"))
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
-                        Haptics.notify(Haptics.Notify.Error)
-                    } finally {
-                        busy = false
+    val saver = me.yetone.alma.chat.rememberAttachmentSaver(
+        key = a.id,
+        fileName = me.yetone.alma.chat.AttachmentSave.suggestedFileName(name),
+        canFetch = { api?.backend != null },
+        fetch = {
+            val backend = api?.backend ?: throw AgentError("Not connected to your computer.")
+            val route = BoardAttachment.route(cardId, a.id)
+            HerdrSent.downloadFrom(context.applicationContext, backend, route, "boards/$cardId/${a.id}/$name")
+        },
+    )
+    val working = busy || saver.busy
+    Box {
+        IosRow(
+            Modifier.semantics { contentDescription = name },
+            onClick = if (working) null else ({
+                val backend = api?.backend
+                if (backend == null) {
+                    error = "Couldn't open"
+                    Haptics.notify(Haptics.Notify.Error)
+                } else {
+                    busy = true
+                    error = null
+                    saver.clearFeedback()
+                    scope.launch {
+                        try {
+                            val route = BoardAttachment.route(cardId, a.id)
+                            HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, "boards/$cardId/${a.id}/$name"))
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
+                            Haptics.notify(Haptics.Notify.Error)
+                        } finally {
+                            busy = false
+                        }
                     }
                 }
+            }),
+            onLongClick = if (working) null else ({ saver.openMenu() }),
+            separator = separator,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Sym(me.yetone.alma.artifacts.FileKind.of(name, isDirectory = false).symbol, IosFont.title3, Theme.accent)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(name, color = Theme.Text.primary, style = IosFont.body, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                val e = error ?: saver.error
+                val status = if (saver.busy) me.yetone.alma.chat.AttachmentSave.SAVING_LABEL else saver.status
+                when {
+                    e != null -> T(e, IosFont.footnote, Sys.red, maxLines = 2)
+                    status != null -> T(status, IosFont.footnote, Theme.Text.secondary, maxLines = 1)
+                    else -> Text(a.size, color = Theme.Text.secondary, style = IosFont.footnote, maxLines = 1)
+                }
             }
-        }),
-        separator = separator,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Sym(me.yetone.alma.artifacts.FileKind.of(name, isDirectory = false).symbol, IosFont.title3, Theme.accent)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(name, color = Theme.Text.primary, style = IosFont.body, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            val e = error
-            if (e != null) T(e, IosFont.footnote, Sys.red, maxLines = 2)
-            else Text(a.size, color = Theme.Text.secondary, style = IosFont.footnote, maxLines = 1)
+            if (working) {
+                Spacer(Modifier.width(8.dp))
+                Spinner(16.dp)
+            }
         }
-        if (busy) {
-            Spacer(Modifier.width(8.dp))
-            Spinner(16.dp)
-        }
+        me.yetone.alma.chat.AttachmentSaveMenu(saver, enabled = !busy)
     }
 }
 

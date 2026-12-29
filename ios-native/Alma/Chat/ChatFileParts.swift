@@ -18,9 +18,9 @@ struct ChatFilePart: View {
         if (part.url ?? "").isEmpty {
             FileChip(name: name, mediaType: part.mediaType ?? "")
         } else if Self.isVideo(part) {
-            ChatVideoCard(url: part.url ?? "", name: name)
+            ChatVideoCard(url: part.url ?? "", name: name, mediaType: part.mediaType)
         } else {
-            SentFileCard(name: name, route: part.url ?? "")
+            SentFileCard(name: name, route: part.url ?? "", mediaType: part.mediaType)
                 .accessibilityIdentifier("chat.file")
         }
     }
@@ -79,17 +79,20 @@ struct ChatFilePart: View {
 struct ChatVideoCard: View {
     let url: String
     let name: String
+    var mediaType: String? = nil
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrComputer) private var computer
     @State private var aspect: CGFloat = 16 / 9
     @State private var loading = false
     @State private var failure: String?
+    @State private var saver = AttachmentSaver()
 
     /// Clips already brought over this session, by url: scrolled back to,
     /// one plays again without fetching.
     @MainActor private static var copies: [String: URL] = [:]
 
     private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+    private var busy: Bool { loading || saver.saving }
 
     var body: some View {
         ZStack {
@@ -100,7 +103,7 @@ struct ChatVideoCard: View {
                         .fill(.regularMaterial)
                         .frame(width: 52, height: 52)
                         .overlay {
-                            if loading {
+                            if busy {
                                 Spinner(size: .small)
                             } else {
                                 Image(systemName: failure == nil ? "play.fill" : "arrow.clockwise")
@@ -111,7 +114,7 @@ struct ChatVideoCard: View {
                         }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    Text(failure ?? name)
+                    Text(failure ?? saver.statusText ?? name)
                         .font(.caption2)
                         .foregroundStyle(Theme.Text.secondary)
                         .lineLimit(1)
@@ -122,21 +125,23 @@ struct ChatVideoCard: View {
                 .contentShape(shape)
             }
             .buttonStyle(.pressable)
-            .disabled(loading)
+            .disabled(busy)
             // On the button itself (not a wrapper around it), so it reads
             // and is found as one button.
             .accessibilityLabel(Text(name))
-            .accessibilityValue(Text(failure ?? (loading ? String(localized: "Loading…") : "")))
+            .accessibilityValue(Text(failure ?? saver.statusText ?? (loading ? String(localized: "Loading…") : "")))
             .accessibilityHint(Text("Plays the video"))
             .accessibilityIdentifier("chat.video")
         }
         .aspectRatio(aspect, contentMode: .fit)
         .frame(maxWidth: 300, maxHeight: 380)
         .clipShape(shape)
+        .contentShape(.contextMenuPreview, shape)
+        .attachmentSaveMenu(saver: saver, disabled: busy, onSave: save)
     }
 
     private func play() {
-        guard !loading else { return }
+        guard !busy else { return }
         Haptics.selection()
         if let copy = Self.copies[url], FileManager.default.fileExists(atPath: copy.path) {
             start(copy)
@@ -166,6 +171,24 @@ struct ChatVideoCard: View {
             } catch {
                 failure = error.localizedDescription
             }
+        }
+    }
+
+    private func save() {
+        guard !busy else { return }
+        Haptics.selection()
+        let app = app
+        let computer = computer
+        let url = url
+        saver.save(
+            fileName: name,
+            sourcePathOrUrl: url,
+            mediaType: mediaType
+        ) {
+            if let copy = Self.copies[url], FileManager.default.fileExists(atPath: copy.path) {
+                return try await Task.detached(priority: .userInitiated) { try Data(contentsOf: copy) }.value
+            }
+            return try await AttachmentSave.fetchData(route: url, app: app, computer: computer)
         }
     }
 

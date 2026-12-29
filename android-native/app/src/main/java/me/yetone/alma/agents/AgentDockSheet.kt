@@ -952,33 +952,48 @@ private fun OutputRow(model: AgentDockModel, f: HerdrOutputs.File, subagent: Str
 }
 
 /** A file sent from outside the chat's folder: a tap fetches it from the
- *  pane's computer and opens it. */
+ *  pane's computer and opens it; a long press offers "Save to Device". */
 @Composable
 private fun SentOutputRow(model: AgentDockModel, f: HerdrOutputs.File, folder: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(f.path) { mutableStateOf(false) }
     var error by remember(f.path) { mutableStateOf<String?>(null) }
-    DockFileRow(
-        f.name, error ?: folder,
-        onClick = {
-            if (busy) return@DockFileRow
-            busy = true
-            error = null
-            scope.launch {
-                try {
-                    val route = HerdrSent.url(model.paneID, f.path)
-                    HerdrSent.open(context, HerdrSent.downloadFrom(context, model.backend, route, f.path))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
-                    Haptics.notify(Haptics.Notify.Error)
-                }
-                busy = false
-            }
+    val saver = me.yetone.alma.chat.rememberAttachmentSaver(
+        key = f.path,
+        fileName = me.yetone.alma.chat.AttachmentSave.suggestedFileName(f.name, f.path),
+        fetch = {
+            val route = HerdrSent.url(model.paneID, f.path)
+            HerdrSent.downloadFrom(context.applicationContext, model.backend, route, f.path)
         },
-    ) {
-        if (busy) Spinner(16.dp) else Sym("paperplane", IosFont.footnote, Sys.tertiaryLabel)
+    )
+    val working = busy || saver.busy
+    Box {
+        DockFileRow(
+            f.name,
+            error ?: saver.error ?: (if (saver.busy) me.yetone.alma.chat.AttachmentSave.SAVING_LABEL else saver.status) ?: folder,
+            onLongClick = { if (!working) saver.openMenu() },
+            onClick = {
+                if (working) return@DockFileRow
+                busy = true
+                error = null
+                saver.clearFeedback()
+                scope.launch {
+                    try {
+                        val route = HerdrSent.url(model.paneID, f.path)
+                        HerdrSent.open(context, HerdrSent.downloadFrom(context, model.backend, route, f.path))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
+                        Haptics.notify(Haptics.Notify.Error)
+                    }
+                    busy = false
+                }
+            },
+        ) {
+            if (working) Spinner(16.dp) else Sym("paperplane", IosFont.footnote, Sys.tertiaryLabel)
+        }
+        me.yetone.alma.chat.AttachmentSaveMenu(saver, enabled = !busy)
     }
 }
