@@ -373,7 +373,12 @@ enum Capture {
         if LockScreen.isLocked {
             return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
         }
-        if #available(macOS 12.3, *) {
+        // macOS 12.x (Monterey): display-level SCStream starts cleanly in
+        // replayd on 12.7.6 but delivers 0 frames (frameCount=0) until timeout,
+        // while window-level SCK and CGDisplayCreateImage both work. Route
+        // display capture to legacy CGDisplayCreateImage on < 13.0 and keep
+        // SCK unchanged on macOS 13+.
+        if #available(macOS 13.0, *) {
             do {
                 return try await captureDisplaySCK(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, showsCursor: showsCursor, inline: inline)
             } catch {
@@ -388,7 +393,7 @@ enum Capture {
             throw CUError.scDenied()
         }
         guard PrivacyScreen.windowIDs().isEmpty else {
-            throw CUError.internalError("The privacy screen can't be left out of the capture on macOS 12.0-12.2")
+            throw CUError.internalError("The privacy screen can't be left out of the capture on macOS 12")
         }
         let r = try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
         return Result(path: r.path, width: r.width, height: r.height, showsCursor: false, jpegData: r.jpegData)
