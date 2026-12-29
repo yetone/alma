@@ -1,5 +1,6 @@
 import { convertToModelMessages, type ModelMessage, type UIMessage } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
+import { buildEffectiveMessages } from './compaction-view';
 import { steeringModelMessages } from './steeringModelMessages';
 
 const LOCAL_URL = 'http://localhost:23001/api/gallery/cache/upload-abc.jpg';
@@ -39,6 +40,38 @@ const deps = (readable: boolean, recordAttachments = vi.fn(async () => [])) => (
 });
 
 describe('steeringModelMessages', () => {
+    it.each(['Asia/Shanghai', 'unknown'])('folds the same user context as the next history read (%s)', async sentAtTimeZone => {
+        const steer = steerWithImage();
+        const row = {
+            id: 't--steer-1',
+            createdAt: '2026-12-29T01:02:03.456Z',
+            metadata: { sentAtTimeZone, steering: true },
+            message: steerWithImage(),
+        };
+        const inline = { type: 'file' as const, mediaType: 'image/jpeg', url: 'data:image/jpeg;base64,/9j/AA==' };
+        steer.parts[1] = inline;
+        const savedRow = vi.fn(() => row);
+        const result = await steeringModelMessages([steer], true, {
+            ...deps(true),
+            savedRow,
+            prepare: async messages => {
+                expect(messages[0].parts).toContainEqual(inline);
+                return messages;
+            },
+        });
+        const replay = await fakeProcessFileParts(true)(await convertToModelMessages(buildEffectiveMessages([row])));
+
+        expect(result).toEqual(replay);
+        expect(savedRow).toHaveBeenCalledWith('steer-1');
+        expect(steer.parts).toHaveLength(2);
+    });
+
+    it('keeps the original parts when a steering row is no longer available', async () => {
+        const steer: UIMessage = { id: 'missing', role: 'user', parts: [{ type: 'text', text: 'continue' }] };
+        const result = await steeringModelMessages([steer], false, { ...deps(true), savedRow: () => undefined });
+        expect(result).toEqual(await convertToModelMessages([steer]));
+    });
+
     it('never sends a steering image as a same-server URL — it goes through the attachment pipeline', async () => {
         const d = deps(true);
         const out = await steeringModelMessages([steerWithImage()], true, d);

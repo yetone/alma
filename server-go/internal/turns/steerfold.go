@@ -94,6 +94,14 @@ func (t *turn) foldSteersInGo() (*steerFold, string) {
 	if files && !local {
 		return nil, "file part"
 	}
+	if t.r.SteerForModel != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+		bodies = slices.Clone(bodies)
+		for i, body := range bodies {
+			bodies[i] = t.r.SteerForModel(ctx, threadID, body)
+		}
+		cancel()
+	}
 	steers, err := ConvertHistory(&TurnHistoryRequest{Messages: bodies})
 	switch {
 	case err != nil:

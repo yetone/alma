@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/tzcanon"
 )
@@ -97,6 +98,45 @@ func (s *Service) saveSteerUser(ctx context.Context, threadID string, userMessag
 		s.listSteeredRun(ctx, threadID)
 	}
 	return out, msg, participation, ""
+}
+
+// SteerForModel gives a live steer the same row notes as its next history read.
+// Keep the queue's original parts (including inline files) and never write the notes back.
+func (s *Service) SteerForModel(ctx context.Context, threadID string, body json.RawMessage, hostZone string) json.RawMessage {
+	v, err := jsonx.Parse(body)
+	msg, ok := jsonx.AsObject(v)
+	if err != nil || !ok || msg.Val("role") != "user" {
+		return body
+	}
+	id, _ := msg.Val("id").(string)
+	if id == "" {
+		return body
+	}
+	if !strings.HasPrefix(id, threadID+"--") {
+		id = threadID + "--" + id
+	}
+	db, err := s.db()
+	if err != nil {
+		return body
+	}
+	row, err := messagesTable.Scan(db.QueryRowContext(ctx, `SELECT `+messagesTable.Columns()+` FROM chat_messages WHERE id = ? AND thread_id = ?`, id, threadID))
+	if err != nil {
+		return body
+	}
+	row.Set("message", msg)
+	rows, err := effRows([]any{row})
+	if err != nil {
+		return body
+	}
+	m, err := pushRow(rows[0], rows[0].parts, rows[0].hasParts, hostZone)
+	if err != nil {
+		return body
+	}
+	out, err := uiMessage(m)
+	if err != nil {
+		return body
+	}
+	return jsonx.Marshal(out)
 }
 
 // steerMetadata is {...messageOriginMetadata(withNormalizedReplyTo(meta)),

@@ -1188,6 +1188,9 @@ func New(cfg Config) *Server {
 			// G7 (d) step 4: a Node-less turn's message_updated and estimate.
 			tr.BroadcastRow = ths.TurnAssistantForBroadcast
 			tr.MarkSteeringState = markSteer
+			tr.SteerForModel = func(ctx context.Context, threadID string, body json.RawMessage) json.RawMessage {
+				return ths.SteerForModel(ctx, threadID, body, s.hostZone())
+			}
 			// G7 (d) step 4 part 2: a Node-less turn's side-channel tool
 			// results (Go's ACP host; Node's when Node owns the agents).
 			tr.SideChannel = func(id string) (any, bool, bool) {

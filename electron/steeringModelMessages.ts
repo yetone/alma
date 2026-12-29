@@ -1,4 +1,5 @@
 import type { ModelMessage, UIMessage } from 'ai';
+import { buildEffectiveMessages, type CompactionViewRow } from './compaction-view';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { stripImagesForNonVisionModel } from './visionImagePolicy';
 
@@ -14,6 +15,8 @@ import { stripImagesForNonVisionModel } from './visionImagePolicy';
  * "Error while downloading file".
  */
 export interface SteeringModelMessageDeps {
+    /** The row as saved, with its original timestamp and sender zone. */
+    savedRow?(id: string): CompactionViewRow | undefined;
     /** normalizeMessagesForConversion + rehydrateToolImagesForModel. */
     prepare(messages: UIMessage[]): Promise<UIMessage[]>;
     /** convertToModelMessages, with the turn's tools and vision input. */
@@ -31,7 +34,13 @@ export async function steeringModelMessages(
     turnVisionInput: boolean | undefined,
     deps: SteeringModelMessageDeps
 ): Promise<ModelMessage[]> {
-    let messages = withSanitizedModelMessages(await deps.convert(await deps.prepare(steers)));
+    // Use the same row notes as the next turn so the provider sees a stable prefix.
+    // Keep the queued parts: the stored copy may already contain local attachment URLs.
+    const forModel = steers.map(steer => {
+        const row = deps.savedRow?.(steer.id);
+        return row ? (buildEffectiveMessages([{ ...row, message: steer }])[0] ?? steer) : steer;
+    });
+    let messages = withSanitizedModelMessages(await deps.convert(await deps.prepare(forModel)));
     if (deps.recordAttachments && steers.some(hasFileParts)) {
         await deps.recordAttachments().catch(e => console.warn('[attachments] record failed for steering message:', e));
     }

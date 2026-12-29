@@ -106,6 +106,27 @@ func TestSteerFoldLocal(t *testing.T) {
 	}
 }
 
+func TestSteerFoldAnnotatesOnlyTheProviderCopy(t *testing.T) {
+	tr, _, _, _, _ := localFoldTurn(t, `{"id":"a","role":"assistant","parts":[]}`)
+	_, queued := tr.r.SteerBodies("th")
+	tr.r.SteerForModel = func(_ context.Context, threadID string, body json.RawMessage) json.RawMessage {
+		if threadID != "th" {
+			t.Fatalf("unexpected thread %q", threadID)
+		}
+		return json.RawMessage(strings.Replace(string(body), `"parts":[`, `"parts":[{"type":"text","text":"note"},`, 1))
+	}
+	f, why := tr.foldSteersInGo()
+	if f == nil || len(f.steers) != 2 {
+		t.Fatalf("fold: %+v %s", f, why)
+	}
+	for i, text := range []string{"wait", "use Go"} {
+		parts := f.steers[i].Parts
+		if len(parts) != 2 || parts[0].Text != "note" || parts[1].Text != text || strings.Contains(string(queued[i]), "note") {
+			t.Errorf("steer %d: model %+v, queued %s", i, parts, queued[i])
+		}
+	}
+}
+
 // TestSteerFoldLocalNoSettle: a bubble with nothing streaming is not
 // written; one Go would not write as Node does leaves the fold undone,
 // the queue untouched.

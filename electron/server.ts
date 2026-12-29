@@ -20468,6 +20468,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         const { selectedTools, turnVisionInput, effectiveProviderType } = prepared;
         const conversionTools = this.historyConversionTools(steers, selectedTools);
         return steeringModelMessages(steers, turnVisionInput, {
+            savedRow: id => databaseService.getMessageById(id.startsWith(`${threadId}--`) ? id : `${threadId}--${id}`),
             prepare: messages => this.rehydrateToolImagesForModel(normalizeMessagesForConversion(messages), conversionTools),
             convert: messages =>
                 runWithVisionInput(turnVisionInput, () => convertToModelMessages(messages, conversionTools ? { tools: conversionTools } : undefined)),
