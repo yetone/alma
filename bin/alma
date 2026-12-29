@@ -1719,7 +1719,7 @@ Usage:
   alma room goal start|done|cancel [roomId]
   alma room decision add [roomId] "<text>"
   alma room task add [roomId] --owner <slug> --title t [--depends id1,id2] "<description>"
-  alma room task update [roomId] <taskId> [--status todo|running|review|done|failed|blocked] [--summary s] [--artifact label:uri]
+  alma room task update [roomId] <taskId> [--status todo|running|review|done|failed|blocked] [--summary s] [--artifact label:uri]...
   alma skill create <name> --file <f|->  Install a personal skill from a full SKILL.md (frontmatter required)
 
   alma memory list                     List all memories
@@ -10741,7 +10741,12 @@ Without --squad: the squad of the project this folder is in.`;
                 const status = flag('--status');
                 const resultSummary = flag('--summary');
                 const ownerBotId = flag('--owner');
-                const artifactRaw = flag('--artifact');
+                const artifactRaws = [];
+                for (;;) {
+                    const v = flag('--artifact');
+                    if (v === undefined) break;
+                    artifactRaws.push(v);
+                }
                 const herdrPaneId = flag('--herdr-pane');
                 // Defect #1 (gtask_eae10aa540): unknown flags used to be
                 // silently dropped here — e.g. a nonexistent --run-thread-id
@@ -10752,18 +10757,25 @@ Without --squad: the squad of the project this folder is in.`;
                     console.error(`Unknown argument(s) for 'room task update': ${rest.join(' ')}\nSupported flags: --room --status --summary --owner --artifact --herdr-pane`);
                     process.exit(1);
                 }
-                let addArtifact;
-                if (artifactRaw) {
-                    const idx = artifactRaw.indexOf(':');
-                    addArtifact = idx > 0 ? { label: artifactRaw.slice(0, idx), uri: artifactRaw.slice(idx + 1) } : { label: artifactRaw, uri: artifactRaw };
-                }
-                const t = await api('PUT', `/api/rooms/${encodeURIComponent(roomId)}/goal/tasks/${encodeURIComponent(taskId)}`, {
-                    ...(status ? { status } : {}),
-                    ...(resultSummary !== undefined ? { resultSummary } : {}),
-                    ...(ownerBotId ? { ownerBotId } : {}),
-                    ...(addArtifact ? { addArtifact } : {}),
-                    ...(herdrPaneId ? { herdrPaneId } : {}),
+                const addArtifacts = artifactRaws.map(raw => {
+                    const idx = raw.indexOf(':');
+                    return idx > 0 ? { label: raw.slice(0, idx), uri: raw.slice(idx + 1) } : { label: raw, uri: raw };
                 });
+                // Defect #4 (gtask_eae10aa540): the protocol carries a
+                // single addArtifact per PUT, so repeat the request once per
+                // --artifact instead of silently dropping all but the first.
+                // The first request also carries any status/summary/owner/
+                // herdr-pane change; the rest only add artifacts.
+                let t = null;
+                for (let i = 0; i < Math.max(addArtifacts.length, 1); i++) {
+                    t = await api('PUT', `/api/rooms/${encodeURIComponent(roomId)}/goal/tasks/${encodeURIComponent(taskId)}`, {
+                        ...(i === 0 && status ? { status } : {}),
+                        ...(i === 0 && resultSummary !== undefined ? { resultSummary } : {}),
+                        ...(i === 0 && ownerBotId ? { ownerBotId } : {}),
+                        ...(addArtifacts.length ? { addArtifact: addArtifacts[i] } : {}),
+                        ...(i === 0 && herdrPaneId ? { herdrPaneId } : {}),
+                    });
+                }
                 console.log(`Updated task ${t.id} → ${t.status}.`);
                 return;
             }
