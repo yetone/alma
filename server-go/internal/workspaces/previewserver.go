@@ -207,12 +207,24 @@ func portFree(network, host string, port int) bool {
 	return true
 }
 
+func portListening(network, host string, port int) bool {
+	c, err := net.DialTimeout(network, net.JoinHostPort(host, strconv.Itoa(port)), 150*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}
+
 // findAvailablePort is findAvailablePort(start): free on 127.0.0.1, ::1
 // (a host without IPv6 fails this, as Node's listen error does) and
-// 0.0.0.0, within a hundred ports.
+// 0.0.0.0, with no listener already answering on loopback (on Windows a
+// dual-stack wildcard listener lets 127.0.0.1, ::1 and 0.0.0.0 bind again
+// and steal loopback traffic, #1122), within a hundred ports.
 func findAvailablePort(start int) (int, error) {
 	for p := start; p < start+100; p++ {
-		if portFree("tcp4", "127.0.0.1", p) && portFree("tcp6", "::1", p) && portFree("tcp4", "0.0.0.0", p) {
+		if portFree("tcp4", "127.0.0.1", p) && portFree("tcp6", "::1", p) && portFree("tcp4", "0.0.0.0", p) &&
+			!portListening("tcp4", "127.0.0.1", p) && !portListening("tcp6", "::1", p) {
 			return p, nil
 		}
 	}

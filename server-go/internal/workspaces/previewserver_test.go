@@ -3,11 +3,13 @@ package workspaces
 import (
 	"bytes"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -353,5 +355,46 @@ func TestPreviewWhoMayRead(t *testing.T) {
 		if got := rec.Header().Get("Access-Control-Allow-Origin"); rec.Code != c.code || got != c.cors {
 			t.Errorf("%s from %q: %d %q, want %d %q", c.host, c.origin, rec.Code, got, c.code, c.cors)
 		}
+	}
+}
+
+// On Windows a dual-stack wildcard listener (:port) lets 127.0.0.1, ::1 and
+// 0.0.0.0 bind again without EADDRINUSE, which would let the static preview
+// hijack loopback traffic from a local service (#1122).
+func TestPreviewSkipsWildcardListener(t *testing.T) {
+	ln, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("gateway"))
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	busy := ln.Addr().(*net.TCPAddr).Port
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("preview-page"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := previews.startLocal("t-1122", root, entryArg{}, false, "static", busy, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { previews.stop("t-1122") })
+
+	got := int(jsonx.ToNumber(info.Val("port")))
+	if got == busy {
+		t.Fatalf("preview bound occupied wildcard port %d and hijacked loopback", busy)
+	}
+
+	resp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(busy) + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "gateway" {
+		t.Fatalf("existing loopback listener answered %q, want \"gateway\"", string(body))
 	}
 }
