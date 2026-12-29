@@ -1,7 +1,9 @@
 package acpsession
 
 import (
+	"os"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -293,6 +295,198 @@ func TestBackgroundProcessesIgnoresAgyAndCodexInfra(t *testing.T) {
 	}
 }
 
+func TestBackgroundProcessesSeparatePgidHelpersAndDescendants(t *testing.T) {
+	// Minimal deterministic repro from GitHub #805.
+	minimal := []ProcessInfo{
+		{Pid: 100, Ppid: 99, Pgid: 90, Comm: "codex"},
+		{Pid: 101, Ppid: 100, Pgid: 101, Comm: "codex-code-mode-host"},
+	}
+	if got := BackgroundProcesses("darwin", 100, map[int]bool{100: true}, minimal); len(got) != 0 {
+		t.Fatalf("minimal #805 repro should return empty, got %+v", got)
+	}
+
+	base := AgentTree(200, before)
+	helpersOnly := append(slices.Clone(before),
+		pi(311, 203, "codex-code-mode-host", 311),
+		pi(312, 203, "/opt/agy/language_server_macos_arm64", 312),
+		pi(313, 203, "/Users/me/.local/bin/antigravity", 313),
+		pi(314, 203, "/Users/me/.local/bin/magpie", 314),
+		pi(315, 203, "cua_node", 315),
+		ProcessInfo{Pid: 316, Ppid: 203, Pgid: 316, Comm: "/usr/bin/git", CmdLine: "/usr/bin/git -C /repo fsmonitor--daemon run --ipc-threads=8"},
+		ProcessInfo{Pid: 317, Ppid: 203, Pgid: 317, Comm: "node", CmdLine: `node -e "process.env.ACP_TOOL_PROXY_PORT"`},
+	)
+	if got := BackgroundProcesses("darwin", 200, base, helpersOnly); len(got) != 0 {
+		t.Fatalf("separate-pgid helpers should be empty, got %+v", got)
+	}
+
+	// Descendants of helpers (even same-pgid node worker under a fresh helper) and subagent CLIs survive.
+	withChildren := append(slices.Clone(before),
+		pi(311, 203, "codex-code-mode-host", 311),
+		ProcessInfo{Pid: 312, Ppid: 311, Pgid: 311, Comm: "python3", CmdLine: "python3 /Users/me/work/monitor.py"},
+		ProcessInfo{Pid: 313, Ppid: 311, Pgid: 311, Comm: "node", CmdLine: "node /Users/me/work/worker.js"},
+		pi(314, 203, "codex-code-mode-host", 203),
+		ProcessInfo{Pid: 315, Ppid: 314, Pgid: 203, Comm: "node", CmdLine: "node /Users/me/work/same-pgid-worker.js"},
+		ProcessInfo{Pid: 316, Ppid: 203, Pgid: 316, Comm: "/opt/homebrew/bin/codex", CmdLine: "/opt/homebrew/bin/codex exec --full-auto fix bug"},
+		ProcessInfo{Pid: 317, Ppid: 203, Pgid: 317, Comm: "claude", CmdLine: `claude -p "long task"`},
+	)
+	got := BackgroundProcesses("darwin", 200, base, withChildren)
+	var pids []int
+	for _, p := range got {
+		pids = append(pids, p.Pid)
+	}
+	if !reflect.DeepEqual(sorted(pids), []int{312, 313, 315, 316, 317}) {
+		t.Fatalf("helper descendants and subagents: got %+v", got)
+	}
+}
+
+func TestBackgroundProcessesConfiguredMCPTransportsVsUserWork(t *testing.T) {
+	base := AgentTree(200, before)
+	mcps := []ConfiguredStdioMCP{
+		{Name: "wigolo", Command: "/opt/homebrew/bin/npx", Args: []string{"-y", "wigolo"}},
+		{Name: "fs", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-filesystem", "/tmp/docs"}},
+		{Name: "pytool", Command: "/Users/me/.venv/bin/python", Args: []string{"-u", "/Users/me/mcp/server.py", "--stdio"}},
+		{Name: "uvtool", Command: "uvx", Args: []string{"my-mcp-tool>=0.2"}},
+		{Name: "bare-python", Command: "python3"}, // must NOT blanket-exempt python
+	}
+	mcpOnly := append(slices.Clone(before),
+		ProcessInfo{Pid: 301, Ppid: 203, Pgid: 301, Comm: "npm exec wigolo", CmdLine: "npm exec wigolo"},
+		ProcessInfo{Pid: 302, Ppid: 301, Pgid: 301, Comm: "sh", CmdLine: "sh -c wigolo"},
+		ProcessInfo{Pid: 303, Ppid: 302, Pgid: 301, Comm: "node", CmdLine: "/opt/homebrew/bin/node /Users/me/.npm/_npx/abc/node_modules/.bin/wigolo"},
+		ProcessInfo{Pid: 310, Ppid: 203, Pgid: 310, Comm: "npm exec @modelcontextprotocol/server-filesystem", CmdLine: "npm exec @modelcontextprotocol/server-filesystem"},
+		ProcessInfo{Pid: 311, Ppid: 310, Pgid: 310, Comm: "sh", CmdLine: "sh -c mcp-server-filesystem /tmp/docs"},
+		ProcessInfo{Pid: 312, Ppid: 311, Pgid: 310, Comm: "node", CmdLine: "/opt/homebrew/bin/node /Users/me/.npm/_npx/def/node_modules/.bin/mcp-server-filesystem /tmp/docs"},
+		ProcessInfo{Pid: 320, Ppid: 203, Pgid: 320, Comm: "codex-code-mode-host"},
+		ProcessInfo{Pid: 330, Ppid: 203, Pgid: 330, Comm: "python", CmdLine: "/Users/me/.venv/bin/python /Users/me/mcp/server.py --stdio"},
+		ProcessInfo{Pid: 340, Ppid: 203, Pgid: 340, Comm: "python", CmdLine: "/Users/me/.cache/uv/archive-v0/1/bin/python3 /Users/me/.cache/uv/archive-v0/1/bin/my-mcp-tool"},
+	)
+	if got := BackgroundProcessesWithOptions("darwin", 200, base, mcpOnly, BackgroundOptions{MCPServers: mcps}); len(got) != 0 {
+		t.Fatalf("MCP + helper only should be empty, got %+v", got)
+	}
+
+	withUserJobs := append(slices.Clone(mcpOnly),
+		ProcessInfo{Pid: 350, Ppid: 203, Pgid: 350, Comm: "python", CmdLine: "/Users/me/.venv/bin/python /Users/me/app/server.py"},
+		ProcessInfo{Pid: 351, Ppid: 203, Pgid: 351, Comm: "python3", CmdLine: `python3 -c "import time; time.sleep(3600)"`},
+		ProcessInfo{Pid: 352, Ppid: 203, Pgid: 352, Comm: "node", CmdLine: "node /Users/me/app/dev-server.js"},
+		ProcessInfo{Pid: 353, Ppid: 303, Pgid: 353, Comm: "sleep", CmdLine: "sleep 3600"},
+		ProcessInfo{Pid: 354, Ppid: 301, Pgid: 301, Comm: "sh", CmdLine: `sh -c "sleep 3600"`},
+		ProcessInfo{Pid: 355, Ppid: 301, Pgid: 301, Comm: "sh", CmdLine: `sh -c "wigolo && sleep 3600"`},
+	)
+	got := BackgroundProcessesWithOptions("darwin", 200, base, withUserJobs, BackgroundOptions{MCPServers: mcps})
+	var pids []int
+	for _, p := range got {
+		pids = append(pids, p.Pid)
+	}
+	if !reflect.DeepEqual(sorted(pids), []int{350, 351, 352, 353, 354, 355}) {
+		t.Fatalf("expected user jobs to survive alongside MCPs, got %+v", got)
+	}
+
+	// Without MCP config, npm exec wigolo and python remain blockers (no blanket exemption).
+	noMcpGot := BackgroundProcesses("darwin", 200, base, mcpOnly)
+	pids = nil
+	for _, p := range noMcpGot {
+		pids = append(pids, p.Pid)
+	}
+	if !reflect.DeepEqual(sorted(pids), []int{301, 310, 330, 340}) {
+		t.Fatalf("without MCP config expected [301 310 330 340], got %+v", noMcpGot)
+	}
+
+	// Windows configured Python MCP server vs user Python script (lazy queryCmdLine).
+	winBefore := []ProcessInfo{
+		{Pid: 100, Ppid: 1, Comm: "Alma.exe"},
+		{Pid: 200, Ppid: 100, Comm: "codex-acp.exe"},
+		{Pid: 201, Ppid: 200, Comm: "codex.exe"},
+	}
+	winTable := append(slices.Clone(winBefore),
+		ProcessInfo{Pid: 210, Ppid: 201, Comm: "python.exe"},
+		ProcessInfo{Pid: 211, Ppid: 201, Comm: "python.exe"},
+	)
+	winCmds := map[int]string{
+		210: `"C:\venv\python.exe" C:\tools\mcp\server.py`,
+		211: `"C:\venv\python.exe" C:\work\train.py`,
+	}
+	winGot := BackgroundProcessesWithOptions("windows", 200, AgentTree(200, winBefore), winTable, BackgroundOptions{
+		MCPServers:   []ConfiguredStdioMCP{{Name: "pymcp", Command: `C:\venv\python.exe`, Args: []string{`C:\tools\mcp\server.py`}}},
+		QueryCmdLine: func(pid int) string { return winCmds[pid] },
+	})
+	if len(winGot) != 1 || winGot[0].Pid != 211 {
+		t.Fatalf("windows MCP vs user python: got %+v", winGot)
+	}
+}
+
+func TestMCPConfigReadersAndDiagnostics(t *testing.T) {
+	parsed := ParsePsCmdLines("  101 /opt/homebrew/bin/python /Users/me/my mcp/server.py --stdio\n  bad\n 202 npm exec wigolo\n")
+	if parsed[101] != "/opt/homebrew/bin/python /Users/me/my mcp/server.py --stdio" || parsed[202] != "npm exec wigolo" || len(parsed) != 2 {
+		t.Fatalf("ParsePsCmdLines: %+v", parsed)
+	}
+
+	table := []ProcessInfo{
+		{Pid: 200, Ppid: 100, Pgid: 200, Comm: "codex"},
+		{Pid: 301, Ppid: 200, Pgid: 301, Comm: "/usr/bin/python3", CmdLine: "python3 --token=supersecret"},
+		{Pid: 302, Ppid: 200, Pgid: 302, Comm: "sleep"},
+		{Pid: 303, Ppid: 200, Pgid: 303, Comm: "cargo"},
+		{Pid: 304, Ppid: 200, Pgid: 304, Comm: "watch"},
+	}
+	diag := FormatBackgroundProcessDiagnostics(table[1:], table)
+	wantDiag := "pid=301 ppid=200 pgid=301 parentPgid=200 comm=python3, pid=302 ppid=200 pgid=302 parentPgid=200 comm=sleep, pid=303 ppid=200 pgid=303 parentPgid=200 comm=cargo, +1 more"
+	if diag != wantDiag {
+		t.Fatalf("diag = %q, want %q", diag, wantDiag)
+	}
+	if ShouldWarnPersistentDeferral(2) || !ShouldWarnPersistentDeferral(3) || ShouldWarnPersistentDeferral(4) || !ShouldWarnPersistentDeferral(8) {
+		t.Fatal("ShouldWarnPersistentDeferral schedule mismatch")
+	}
+
+	userToml := `
+[mcp_servers.wigolo]
+command = "npx"
+args = ["-y", "wigolo"]
+
+[mcp_servers.wigolo.env]
+TOKEN = "secret"
+
+[mcp_servers."my-py-mcp"]
+command = '/Users/me/.venv/bin/python'
+args = [
+  "/Users/me/mcp/server.py", # comment
+  "--stdio",
+]
+
+[mcp_servers.remote]
+url = "https://example.com/mcp"
+`
+	projToml := `
+[mcp_servers.wigolo]
+enabled = false
+
+[mcp_servers.local_uv]
+command = "uvx"
+args = ["local-mcp"]
+`
+	files := map[string]string{
+		"/home/u/.codex/config.toml":   userToml,
+		"/work/app/.codex/config.toml": projToml,
+		"/home/u/.claude.json":         `{"mcpServers":{"globalMcp":{"command":"npx","args":["-y","global-mcp"]}},"projects":{"/work/app":{"mcpServers":{"projMcp":{"command":"python3","args":["/work/app/mcp.py"]}}}}}`,
+		"/work/app/.mcp.json":          `{"mcpServers":{"globalMcp":{"disabled":true},"dotMcp":{"command":"node","args":["/work/app/dot-mcp.js"]}}}`,
+	}
+	readFile := func(p string) string { return files[normalizePathSlashes(p)] }
+	codex := ReadCodexConfigMCPServers("", "/home/u", "/work/app", readFile)
+	if len(codex) != 2 || codex[0].Name != "my-py-mcp" || !reflect.DeepEqual(codex[0].Args, []string{"/Users/me/mcp/server.py", "--stdio"}) || codex[1].Name != "local_uv" {
+		t.Fatalf("codex config MCPs: %+v", codex)
+	}
+	claude := ReadClaudeConfigMCPServers("/home/u", "/work/app", readFile)
+	names := map[string]string{}
+	for _, s := range claude {
+		names[s.Name] = s.Command
+	}
+	if !reflect.DeepEqual(names, map[string]string{"projMcp": "python3", "dotMcp": "node"}) {
+		t.Fatalf("claude config MCPs: %+v", claude)
+	}
+	if runtime.GOOS != "windows" {
+		if cmds := ListProcessCmdLines([]int{os.Getpid()}); cmds[os.Getpid()] == "" {
+			t.Fatalf("ListProcessCmdLines(%d) returned empty on %s", os.Getpid(), runtime.GOOS)
+		}
+	}
+}
+
 func TestDisposeAgentSignalsOwnProcessGroup(t *testing.T) {
 	// Agent pid=50 leads its own process group (pgid=50), distinct from Alma's ownPgid=100;
 	// pid=52 was reparented to init (ppid=1) while staying in pgid=50.
@@ -343,4 +537,3 @@ func TestDisposeAgentSignalsOwnProcessGroup(t *testing.T) {
 		}
 	}
 }
-

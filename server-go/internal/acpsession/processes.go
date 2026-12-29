@@ -131,30 +131,6 @@ var windowsConsolePlumbing = map[string]bool{
 	"werfault.exe": true, "dllhost.exe": true, "fontdrvhost.exe": true,
 }
 
-var agentInfraComms = map[string]bool{
-	"node": true, "node.exe": true,
-	"codex": true, "codex.exe": true, "codex-acp": true, "codex-acp.exe": true,
-	"codex-code-mode-host": true, "codex-code-mode-host.exe": true,
-	"claude": true, "claude.exe": true, "claude-code": true, "claude-code.exe": true,
-	"claude-agent-acp": true, "claude-agent-acp.exe": true,
-	"claude-code-acp": true, "claude-code-acp.exe": true,
-	"agy": true, "agy.exe": true, "agy-acp": true, "agy-acp.exe": true,
-	"antigravity": true, "antigravity.exe": true,
-	"magpie": true, "magpie.exe": true,
-	"npm": true, "npx": true,
-	"conhost": true, "conhost.exe": true, "openconsole": true, "openconsole.exe": true,
-}
-
-func isAgentInfraComm(baseLower string) bool {
-	return agentInfraComms[baseLower] || strings.HasPrefix(baseLower, "language_server_")
-}
-
-var windowsNodeInfraMarkers = []string{
-	"node_repl", "code-mode-host", "codex-acp", "claude-code-acp",
-	"claude-agent-acp", "@anthropic-ai/claude-code", "acp_tool_proxy_port",
-	"mcp protocol version", "tool-proxy", "mcp-server", "@mcpc-tech/acp-ai-provider",
-}
-
 func baseNameCrossPlatform(comm string) string {
 	s := strings.TrimSpace(comm)
 	if i := strings.LastIndexAny(s, `/\`); i >= 0 {
@@ -169,40 +145,38 @@ func IsCommandRoot(comm string) bool {
 	return commandRoots[strings.TrimPrefix(filepath.Base(comm), "-")]
 }
 
-func isWindowsAgentInfra(baseLower string, p ProcessInfo, queryCmd func(int) string) bool {
+func isWindowsAgentInfra(baseLower string, cmdLine string) bool {
 	if baseLower != "node.exe" {
-		return isAgentInfraComm(baseLower)
+		return isVerifiedAgentHelper(baseLower, cmdLine) || genericSameGroupInfraComms[baseLower]
 	}
-	cmd := p.CmdLine
-	if cmd == "" && queryCmd != nil {
-		cmd = queryCmd(p.Pid)
-	}
-	if cmd == "" {
-		return false
-	}
-	lower := strings.ToLower(cmd)
-	for _, marker := range windowsNodeInfraMarkers {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	return isVerifiedNodeInfra(cmdLine)
 }
 
 // BackgroundProcesses returns the roots of active turn-spawned background
 // worker processes still alive under agentPid that were not present in
-// sessionBaseline (ignoring OS console plumbing and agent internal helpers).
+// sessionBaseline (ignoring OS console plumbing, verified agent-owned helpers
+// even in separate process groups, and verified idle local stdio MCP servers).
 func BackgroundProcesses(goos string, agentPid int, baseline map[int]bool, table []ProcessInfo) []ProcessInfo {
-	return backgroundProcessesWithCmdLine(goos, agentPid, baseline, table, queryWindowsCmdLine)
+	return BackgroundProcessesWithOptions(goos, agentPid, baseline, table, BackgroundOptions{QueryCmdLine: queryWindowsCmdLine})
 }
 
 func backgroundProcessesWithCmdLine(goos string, agentPid int, baseline map[int]bool, table []ProcessInfo, queryCmd func(int) string) []ProcessInfo {
+	return BackgroundProcessesWithOptions(goos, agentPid, baseline, table, BackgroundOptions{QueryCmdLine: queryCmd})
+}
+
+// BackgroundProcessesWithOptions classifies surviving non-baseline descendants
+// under agentPid using optional session MCP server specs and lazy cmdLine lookup.
+func BackgroundProcessesWithOptions(goos string, agentPid int, baseline map[int]bool, table []ProcessInfo, opts BackgroundOptions) []ProcessInfo {
 	if agentPid <= 0 || baseline == nil || len(table) == 0 {
 		return nil
 	}
 	byPid := make(map[int]ProcessInfo, len(table))
+	childrenByPid := make(map[int][]ProcessInfo, len(table))
 	for _, p := range table {
 		byPid[p.Pid] = p
+		if p.Pid != p.Ppid {
+			childrenByPid[p.Ppid] = append(childrenByPid[p.Ppid], p)
+		}
 	}
 	var fresh []int
 	for _, pid := range DescendantsOf(agentPid, table) {
@@ -213,6 +187,30 @@ func backgroundProcessesWithCmdLine(goos string, agentPid int, baseline map[int]
 	if len(fresh) == 0 {
 		return nil
 	}
+
+	var mcpMatchers []*compiledMCPMatcher
+	for _, srv := range opts.MCPServers {
+		if m := compileMCPMatcher(srv, opts.HomeDir); m != nil {
+			mcpMatchers = append(mcpMatchers, m)
+		}
+	}
+
+	cmdCache := map[int]string{}
+	cmdLineOf := func(p ProcessInfo) string {
+		if p.CmdLine != "" {
+			return p.CmdLine
+		}
+		if cached, ok := cmdCache[p.Pid]; ok {
+			return cached
+		}
+		if opts.QueryCmdLine != nil {
+			v := opts.QueryCmdLine(p.Pid)
+			cmdCache[p.Pid] = v
+			return v
+		}
+		return ""
+	}
+
 	leadsOwnGroup := func(p ProcessInfo) bool {
 		if p.Pgid <= 0 || p.Pgid != p.Pid {
 			return false
@@ -227,6 +225,69 @@ func backgroundProcessesWithCmdLine(goos string, agentPid int, baseline map[int]
 		parent, ok := byPid[p.Ppid]
 		return ok && parent.Pgid > 0 && p.Pgid != parent.Pgid
 	}
+	inDetachedGroup := func(p ProcessInfo) bool {
+		if p.Pgid <= 0 {
+			return false
+		}
+		cur := p
+		seen := map[int]bool{}
+		for !seen[cur.Pid] {
+			seen[cur.Pid] = true
+			parent, ok := byPid[cur.Ppid]
+			if !ok {
+				return false
+			}
+			if baseline[parent.Pid] {
+				return parent.Pgid > 0 && p.Pgid != parent.Pgid
+			}
+			cur = parent
+		}
+		return false
+	}
+
+	matchedMCPLauncher := map[int]*compiledMCPMatcher{}
+	matchConfiguredMCP := func(p ProcessInfo, baseLower, cmdLine string) (*compiledMCPMatcher, bool) {
+		if len(mcpMatchers) == 0 {
+			return nil, false
+		}
+		for _, m := range mcpMatchers {
+			if matchesMCPDirectly(p, cmdLine, m) {
+				return m, m.kind == "launcher" && isLauncherProcess(p, cmdLine)
+			}
+		}
+		if parentMatcher, ok := matchedMCPLauncher[p.Ppid]; ok {
+			if isLauncherCacheTransport(p, cmdLine, parentMatcher) {
+				return parentMatcher, false
+			}
+			if shellWrappers[baseLower] {
+				trimmed := strings.TrimSpace(cmdLine)
+				if trimmed != "" && !shellChainRE.MatchString(trimmed) {
+					if tokensMatchTargets(TokenizeCommandLine(trimmed), parentMatcher) {
+						return parentMatcher, true
+					}
+					kids := childrenByPid[p.Pid]
+					if len(kids) > 0 {
+						allMatch := true
+						for _, k := range kids {
+							kCmd := cmdLineOf(k)
+							kBase := strings.ToLower(baseNameCrossPlatform(k.Comm))
+							if !matchesMCPDirectly(k, kCmd, parentMatcher) &&
+								!isLauncherCacheTransport(k, kCmd, parentMatcher) &&
+								!isVerifiedAgentHelper(kBase, kCmd) {
+								allMatch = false
+								break
+							}
+						}
+						if allMatch {
+							return parentMatcher, true
+						}
+					}
+				}
+			}
+		}
+		return nil, false
+	}
+
 	covered := map[int]bool{}
 	var roots []ProcessInfo
 	for _, pid := range fresh {
@@ -237,25 +298,40 @@ func backgroundProcessesWithCmdLine(goos string, agentPid int, baseline map[int]
 		if !ok {
 			continue
 		}
+		base := baseNameCrossPlatform(p.Comm)
+		baseLower := strings.ToLower(base)
+		var cmdLine string
+		if p.CmdLine != "" {
+			cmdLine = p.CmdLine
+		} else if goos == "windows" && opts.QueryCmdLine != nil &&
+			(len(mcpMatchers) > 0 || baseLower == "node.exe" || baseLower == "git.exe" || agentBinaryComms[baseLower]) {
+			cmdLine = cmdLineOf(p)
+		}
+
 		isBg := false
-		if goos == "windows" {
-			baseLower := strings.ToLower(baseNameCrossPlatform(p.Comm))
+		if m, handoff := matchConfiguredMCP(p, baseLower, cmdLine); m != nil {
+			if handoff {
+				matchedMCPLauncher[p.Pid] = m
+			}
+			isBg = false
+		} else if goos == "windows" {
 			switch {
 			case baseLower == "" || windowsConsolePlumbing[baseLower]:
 				isBg = false
 			case windowsCommandRoots[baseLower]:
 				isBg = true
-			case isWindowsAgentInfra(baseLower, p, queryCmd):
+			case isWindowsAgentInfra(baseLower, cmdLine):
 				isBg = false
 			default:
 				isBg = true
 			}
 		} else {
-			base := baseNameCrossPlatform(p.Comm)
 			switch {
-			case IsCommandRoot(p.Comm) || leadsOwnGroup(p) || inDifferentGroup(p):
+			case base == "" || isVerifiedAgentHelper(baseLower, cmdLine):
+				isBg = false
+			case IsCommandRoot(p.Comm) || leadsOwnGroup(p) || inDifferentGroup(p) || inDetachedGroup(p):
 				isBg = true
-			case base == "" || isAgentInfraComm(strings.ToLower(base)):
+			case genericSameGroupInfraComms[baseLower] && baseline[p.Ppid]:
 				isBg = false
 			default:
 				isBg = true

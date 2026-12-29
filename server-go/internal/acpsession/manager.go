@@ -123,6 +123,9 @@ type Session struct {
 	ctxUsedOK bool
 	// liveCtxUsed is the latest matching main-session usage_update.used (never a child's).
 	liveCtxUsed int
+	// deferCount counts consecutive eligible idle-reap passes deferred by surviving background processes.
+	deferCount      int
+	firstDeferredAt time.Time
 }
 
 // LiveContextUsed returns the latest matching main-session usage_update.used.
@@ -171,12 +174,17 @@ type ManagerDeps struct {
 	// ClaudeExecutableEnv is ClaudeCodeExecutableOverrides (nil = the real one).
 	ClaudeExecutableEnv func(command string, args []string, env map[string]*string) map[string]string
 	ListProcesses       func() []ProcessInfo
-	KillTurnCommands    func(plan TurnCommandPlan) int
-	WriteTurnState      func(file string, st TurnState)
-	RemoveTurnFile      func(file string)
-	TurnDir             string
-	APIPort             string
-	OwnPid              int
+	// ListProcessCmdLines lazily resolves POSIX command lines for fresh candidate PIDs.
+	// When nil and ListProcesses is also nil (real OS mode), defaults to ListProcessCmdLines.
+	ListProcessCmdLines func(pids []int) map[int]string
+	// AgentMCPConfigReader optionally overrides Codex/Claude local MCP config discovery.
+	AgentMCPConfigReader func(command string, args []string, cwd string) []ConfiguredStdioMCP
+	KillTurnCommands     func(plan TurnCommandPlan) int
+	WriteTurnState       func(file string, st TurnState)
+	RemoveTurnFile       func(file string)
+	TurnDir              string
+	APIPort              string
+	OwnPid               int
 	// TurnContext is the in-flight Alma turn (toolHooksContext): thread and message id.
 	TurnContext func(ctx context.Context) (threadID, messageID string)
 	CancelGrace time.Duration
@@ -222,7 +230,8 @@ type systemPrompter interface{ SessionSystemPrompt() string }
 
 // Manager is ACPSessionManager's lifecycle half.
 type Manager struct {
-	d ManagerDeps
+	d             ManagerDeps
+	realProcesses bool
 
 	mu          sync.Mutex
 	sessions    map[string]*Session
@@ -246,8 +255,12 @@ func NewManager(d ManagerDeps) *Manager {
 	if d.Log == nil {
 		d.Log = log.Printf
 	}
+	realProcesses := d.ListProcesses == nil
 	if d.ListProcesses == nil {
 		d.ListProcesses = ListProcessesDetailed
+		if d.ListProcessCmdLines == nil {
+			d.ListProcessCmdLines = ListProcessCmdLines
+		}
 	}
 	if d.KillTurnCommands == nil {
 		d.KillTurnCommands = func(p TurnCommandPlan) int { return KillTurnCommands(p, KillDeps{}) }
@@ -280,7 +293,7 @@ func NewManager(d ManagerDeps) *Manager {
 			return d.Host.ClaudeCodeExecutableOverrides(c, a, ClaudeExecutableOptions{Env: plain})
 		}
 	}
-	return &Manager{d: d, sessions: map[string]*Session{}, listeners: map[string]map[int]func([]AvailableCommand){},
+	return &Manager{d: d, realProcesses: realProcesses, sessions: map[string]*Session{}, listeners: map[string]map[int]func([]AvailableCommand){},
 		linkedModel: map[string]string{}, passthrough: map[string][]string{}, parked: map[string]parkedSession{}}
 }
 
@@ -341,6 +354,8 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		if ex.Config.sameAgent(cfg) && !secretsChanged && !overWindow && !compacted && !stopping && !disconnected {
 			ex.mu.Lock()
 			ex.lastActiveAt = m.d.Now()
+			ex.deferCount = 0
+			ex.firstDeferredAt = time.Time{}
 			ex.mu.Unlock()
 			m.mu.Unlock()
 			m.d.Log("[ACP] Reusing existing session for thread %s, provider %s", threadID, providerID)
@@ -467,6 +482,8 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 			s.mu.Lock()
 			s.activePrompts++
 			s.lastActiveAt = m.d.Now()
+			s.deferCount = 0
+			s.firstDeferredAt = time.Time{}
 			tid, mid := s.turnThread, s.turnMessage
 			r := &baselineRead{done: make(chan struct{})}
 			s.baseline = r
@@ -753,6 +770,32 @@ func formatBackgroundProcesses(procs []ProcessInfo) string {
 	return strings.Join(parts, ", ")
 }
 
+func (m *Manager) configuredStdioMCPsFor(s *Session, fileCache map[string]string) []ConfiguredStdioMCP {
+	out := ExtractConfiguredStdioMCPs(s.Config.MCPServers, s.Config.Cwd)
+	// Remote SSH sessions run on the remote host, not this machine.
+	if s.Config.StdinFirst != "" {
+		return out
+	}
+	if m.d.AgentMCPConfigReader != nil {
+		out = append(out, m.d.AgentMCPConfigReader(s.Config.Command, s.Config.Args, s.Config.Cwd)...)
+		return out
+	}
+	readFile := func(filePath string) string {
+		if v, ok := fileCache[filePath]; ok {
+			return v
+		}
+		v := defaultReadSmallFile(filePath)
+		fileCache[filePath] = v
+		return v
+	}
+	if IsCodexAcpCommand(s.Config.Command, s.Config.Args) {
+		out = append(out, ReadCodexConfigMCPServers(m.d.Host.getenv("CODEX_HOME"), m.d.Host.Home, s.Config.Cwd, readFile)...)
+	} else if IsClaudeCodeAcp(s.Config.Command, s.Config.Args) {
+		out = append(out, ReadClaudeConfigMCPServers(m.d.Host.Home, s.Config.Cwd, readFile)...)
+	}
+	return out
+}
+
 // ReapIdle is reapIdleSessions: kills agents idle past AcpIdleTTL and the
 // oldest idle ones beyond AcpMaxIdleSessions, never one with a prompt in
 // flight or active turn-spawned background worker processes still alive under
@@ -796,29 +839,117 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 		return reaped
 	}
 
-	var table []ProcessInfo
+	var rawTable []ProcessInfo
 	if needProcs {
-		table = m.d.ListProcesses()
+		rawTable = m.d.ListProcesses()
 	}
 
 	trulyIdle := idle
-	if len(table) > 0 {
-		trulyIdle = make([]entry, 0, len(idle))
-		for i, e := range idle {
+	if len(rawTable) > 0 {
+		type baseInfo struct {
+			pid   int
+			base  map[int]bool
+			fresh []int
+		}
+		byPid := make(map[int]ProcessInfo, len(rawTable))
+		for _, row := range rawTable {
+			byPid[row.Pid] = row
+		}
+		bases := make(map[string]baseInfo, len(idle))
+		var cmdLinePids []int
+		for _, e := range idle {
 			pid := e.s.Agent.Pid()
 			if pid > 0 {
 				if base := e.s.sessionBaselineOf(); base != nil {
-					if bg := BackgroundProcesses(m.d.Host.GOOS, pid, base, table); len(bg) > 0 {
-						idleFor := now.Sub(e.last)
-						if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
-							m.d.Log("[ACP] Deferring idle reap of %s (idle %ds): %d background process(es) still running (%s)",
-								e.s.Key, int(idleFor.Round(time.Second)/time.Second), len(bg), formatBackgroundProcesses(bg))
+					var fresh []int
+					for _, desc := range DescendantsOf(pid, rawTable) {
+						if !base[desc] {
+							fresh = append(fresh, desc)
+							if byPid[desc].CmdLine == "" {
+								cmdLinePids = append(cmdLinePids, desc)
+							}
 						}
-						continue
 					}
+					bases[e.s.Key] = baseInfo{pid: pid, base: base, fresh: fresh}
 				}
 			}
+		}
+
+		table := rawTable
+		if m.d.Host.GOOS != "windows" && len(cmdLinePids) > 0 && m.d.ListProcessCmdLines != nil {
+			if cmdLines := m.d.ListProcessCmdLines(cmdLinePids); len(cmdLines) > 0 {
+				enriched := make([]ProcessInfo, len(rawTable))
+				copy(enriched, rawTable)
+				for i := range enriched {
+					if enriched[i].CmdLine == "" {
+						if cl := cmdLines[enriched[i].Pid]; cl != "" {
+							enriched[i].CmdLine = cl
+						}
+					}
+				}
+				table = enriched
+			}
+		}
+
+		var queryWinCmd func(int) string
+		if m.d.Host.GOOS == "windows" && isWindows && m.realProcesses {
+			queryWinCmd = queryWindowsCmdLine
+		}
+		fileCache := map[string]string{}
+		type deferredEntry struct {
+			key             string
+			idleFor         time.Duration
+			deferCount      int
+			firstDeferredAt time.Time
+			bg              []ProcessInfo
+		}
+		var deferred []deferredEntry
+		trulyIdle = make([]entry, 0, len(idle))
+		for i, e := range idle {
+			if info, ok := bases[e.s.Key]; ok && len(info.fresh) > 0 {
+				mcpServers := m.configuredStdioMCPsFor(e.s, fileCache)
+				bg := BackgroundProcessesWithOptions(m.d.Host.GOOS, info.pid, info.base, table, BackgroundOptions{
+					MCPServers:   mcpServers,
+					HomeDir:      m.d.Host.Home,
+					QueryCmdLine: queryWinCmd,
+				})
+				if len(bg) > 0 {
+					idleFor := now.Sub(e.last)
+					if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
+						e.s.mu.Lock()
+						e.s.deferCount++
+						if e.s.firstDeferredAt.IsZero() {
+							e.s.firstDeferredAt = now
+						}
+						dc, first := e.s.deferCount, e.s.firstDeferredAt
+						e.s.mu.Unlock()
+						deferred = append(deferred, deferredEntry{
+							key:             e.s.Key,
+							idleFor:         idleFor,
+							deferCount:      dc,
+							firstDeferredAt: first,
+							bg:              bg,
+						})
+					}
+					continue
+				}
+			}
+			e.s.mu.Lock()
+			e.s.deferCount = 0
+			e.s.firstDeferredAt = time.Time{}
+			e.s.mu.Unlock()
 			trulyIdle = append(trulyIdle, e)
+		}
+
+		for _, d := range deferred {
+			idleSec := int(d.idleFor.Round(time.Second) / time.Second)
+			m.d.Log("[ACP] Deferring idle reap of %s (idle %ds): %d background process(es) still running (%s)",
+				d.key, idleSec, len(d.bg), formatBackgroundProcesses(d.bg))
+			if ShouldWarnPersistentDeferral(d.deferCount) {
+				deferredSec := max(0, int(now.Sub(d.firstDeferredAt).Round(time.Second)/time.Second))
+				m.d.Log("[ACP] Persistently deferred idle reap of %s (idle %ds, deferred %d passes over %ds, %d idle session(s) deferred): %s",
+					d.key, idleSec, d.deferCount, deferredSec, len(deferred), FormatBackgroundProcessDiagnostics(d.bg, table))
+			}
 		}
 	}
 

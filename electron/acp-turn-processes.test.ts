@@ -6,16 +6,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import {
+    ACP_PERSISTENT_DEFER_WARN_PASSES,
     agentTree,
     backgroundProcesses,
     baseNameCrossPlatform,
+    type ConfiguredStdioMcpServer,
+    formatBackgroundProcessDiagnostics,
     formatBackgroundProcesses,
     isCommandRoot,
     killTurnCommands,
+    listProcessCmdLines,
     listProcessesDetailed,
+    parseCodexTomlMcpServers,
+    parsePsCmdLines,
     parsePsDetailed,
     parseWindowsProcessesDetailed,
     type ProcessInfo,
+    readClaudeConfigMcpServers,
+    readCodexConfigMcpServers,
+    shouldWarnPersistentDeferral,
     turnCommands,
 } from './acp-turn-processes';
 
@@ -178,6 +187,202 @@ describe('backgroundProcesses', () => {
         const bg = backgroundProcesses(200, baseline, table, 'win32');
         expect(bg.map(r => r.pid)).toEqual([300, 310]);
     });
+
+    it('GitHub #805: ignores separate-pgid dedicated agent helpers while keeping helper descendants and subagents', () => {
+        // Minimal deterministic repro from #805.
+        const minimal: ProcessInfo[] = [
+            { pid: 100, ppid: 99, pgid: 90, comm: 'codex' },
+            { pid: 101, ppid: 100, pgid: 101, comm: 'codex-code-mode-host' },
+        ];
+        expect(backgroundProcesses(100, new Set([100]), minimal, 'darwin')).toEqual([]);
+
+        // Other dedicated helpers in their own process groups and verified node/git helpers are ignored.
+        const baseline = agentTree(200, before);
+        const helpersOnly: ProcessInfo[] = [
+            ...before,
+            p(311, 203, 'codex-code-mode-host', 311),
+            p(312, 203, '/opt/agy/language_server_macos_arm64', 312),
+            p(313, 203, '/Users/me/.local/bin/antigravity', 313),
+            p(314, 203, '/Users/me/.local/bin/magpie', 314),
+            p(315, 203, 'cua_node', 315),
+            { pid: 316, ppid: 203, pgid: 316, comm: '/usr/bin/git', cmdLine: '/usr/bin/git -C /repo fsmonitor--daemon run --ipc-threads=8' },
+            { pid: 317, ppid: 203, pgid: 317, comm: 'node', cmdLine: 'node -e "process.env.ACP_TOOL_PROXY_PORT"' },
+        ];
+        expect(backgroundProcesses(200, baseline, helpersOnly, 'darwin')).toEqual([]);
+
+        // Descendants of a helper (including same-pgid node worker under a fresh helper) and CLI subagents survive.
+        const withHelperChildren: ProcessInfo[] = [
+            ...before,
+            p(311, 203, 'codex-code-mode-host', 311),
+            { pid: 312, ppid: 311, pgid: 311, comm: 'python3', cmdLine: 'python3 /Users/me/work/monitor.py' },
+            { pid: 313, ppid: 311, pgid: 311, comm: 'node', cmdLine: 'node /Users/me/work/worker.js' },
+            p(314, 203, 'codex-code-mode-host', 203), // same pgid as codex, fresh
+            { pid: 315, ppid: 314, pgid: 203, comm: 'node', cmdLine: 'node /Users/me/work/same-pgid-worker.js' },
+            { pid: 316, ppid: 203, pgid: 316, comm: '/opt/homebrew/bin/codex', cmdLine: '/opt/homebrew/bin/codex exec --full-auto fix bug' },
+            { pid: 317, ppid: 203, pgid: 317, comm: 'claude', cmdLine: 'claude -p "long task"' },
+        ];
+        expect(
+            backgroundProcesses(200, baseline, withHelperChildren, 'darwin')
+                .map(r => r.pid)
+                .sort((a, b) => a - b)
+        ).toEqual([312, 313, 315, 316, 317]);
+    });
+
+    it('GitHub #805: distinguishes configured idle stdio MCP transports from live Python/Node/shell work', () => {
+        const baseline = agentTree(200, before);
+        const mcpServers: ConfiguredStdioMcpServer[] = [
+            { name: 'wigolo', command: '/opt/homebrew/bin/npx', args: ['-y', 'wigolo'] },
+            { name: 'fs', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/docs'] },
+            { name: 'pytool', command: '/Users/me/.venv/bin/python', args: ['-u', '/Users/me/mcp/server.py', '--stdio'] },
+            { name: 'uvtool', command: 'uvx', args: ['my-mcp-tool>=0.2'] },
+            { name: 'bare-python', command: 'python3', args: [] }, // must NOT become a blanket exemption
+        ];
+
+        const mcpOnly: ProcessInfo[] = [
+            ...before,
+            { pid: 301, ppid: 203, pgid: 301, comm: 'npm exec wigolo', cmdLine: 'npm exec wigolo' },
+            { pid: 302, ppid: 301, pgid: 301, comm: 'sh', cmdLine: 'sh -c wigolo' },
+            { pid: 303, ppid: 302, pgid: 301, comm: 'node', cmdLine: '/opt/homebrew/bin/node /Users/me/.npm/_npx/abc/node_modules/.bin/wigolo' },
+            {
+                pid: 310,
+                ppid: 203,
+                pgid: 310,
+                comm: 'npm exec @modelcontextprotocol/server-filesystem',
+                cmdLine: 'npm exec @modelcontextprotocol/server-filesystem',
+            },
+            { pid: 311, ppid: 310, pgid: 310, comm: 'sh', cmdLine: 'sh -c mcp-server-filesystem /tmp/docs' },
+            {
+                pid: 312,
+                ppid: 311,
+                pgid: 310,
+                comm: 'node',
+                cmdLine: '/opt/homebrew/bin/node /Users/me/.npm/_npx/def/node_modules/.bin/mcp-server-filesystem /tmp/docs',
+            },
+            { pid: 320, ppid: 203, pgid: 320, comm: 'codex-code-mode-host' },
+            { pid: 330, ppid: 203, pgid: 330, comm: 'python', cmdLine: '/Users/me/.venv/bin/python /Users/me/mcp/server.py --stdio' },
+            {
+                pid: 340,
+                ppid: 203,
+                pgid: 340,
+                comm: 'python',
+                cmdLine: '/Users/me/.cache/uv/archive-v0/1/bin/python3 /Users/me/.cache/uv/archive-v0/1/bin/my-mcp-tool',
+            },
+        ];
+        expect(backgroundProcesses(200, baseline, mcpOnly, 'darwin', { mcpServers })).toEqual([]);
+
+        // User Python/Node jobs (even with same filename in another dir) and descendants of MCP servers survive.
+        const withUserJobs: ProcessInfo[] = [
+            ...mcpOnly,
+            { pid: 350, ppid: 203, pgid: 350, comm: 'python', cmdLine: '/Users/me/.venv/bin/python /Users/me/app/server.py' },
+            { pid: 351, ppid: 203, pgid: 351, comm: 'python3', cmdLine: 'python3 -c "import time; time.sleep(3600)"' },
+            { pid: 352, ppid: 203, pgid: 352, comm: 'node', cmdLine: 'node /Users/me/app/dev-server.js' },
+            { pid: 353, ppid: 303, pgid: 353, comm: 'sleep', cmdLine: 'sleep 3600' }, // descendant of wigolo MCP server
+            { pid: 354, ppid: 301, pgid: 301, comm: 'sh', cmdLine: 'sh -c "sleep 3600"' }, // unrelated shell under launcher
+            { pid: 355, ppid: 301, pgid: 301, comm: 'sh', cmdLine: 'sh -c "wigolo && sleep 3600"' }, // chained shell
+        ];
+        expect(
+            backgroundProcesses(200, baseline, withUserJobs, 'darwin', { mcpServers })
+                .map(r => r.pid)
+                .sort((a, b) => a - b)
+        ).toEqual([350, 351, 352, 353, 354, 355]);
+
+        // Without matching MCP config, npm exec wigolo and python remain blockers (no blanket exemption).
+        expect(backgroundProcesses(200, baseline, mcpOnly, 'darwin').map(r => r.pid)).toEqual([301, 310, 330, 340]);
+    });
+
+    it('Windows: distinguishes configured Python stdio MCP servers from user Python jobs', () => {
+        const winBefore: ProcessInfo[] = [
+            { pid: 100, ppid: 1, pgid: 0, comm: 'Alma.exe' },
+            { pid: 200, ppid: 100, pgid: 0, comm: 'codex-acp.exe' },
+            { pid: 201, ppid: 200, pgid: 0, comm: 'codex.exe' },
+        ];
+        const baseline = agentTree(200, winBefore);
+        const mcpServers: ConfiguredStdioMcpServer[] = [{ name: 'pymcp', command: 'C:\\venv\\python.exe', args: ['C:\\tools\\mcp\\server.py'] }];
+        const table: ProcessInfo[] = [
+            ...winBefore,
+            { pid: 210, ppid: 201, pgid: 0, comm: 'python.exe', cmdLine: '"C:\\venv\\python.exe" C:\\tools\\mcp\\server.py' },
+            { pid: 211, ppid: 201, pgid: 0, comm: 'python.exe', cmdLine: '"C:\\venv\\python.exe" C:\\work\\train.py' },
+        ];
+        expect(backgroundProcesses(200, baseline, table, 'win32', { mcpServers }).map(r => r.pid)).toEqual([211]);
+    });
+});
+
+describe('MCP config readers and diagnostics helpers', () => {
+    it('parses ps -ww -o pid=,args= lines and formats safe process diagnostics', () => {
+        const parsed = parsePsCmdLines('  101 /opt/homebrew/bin/python /Users/me/my mcp/server.py --stdio\n  bad line\n 202 npm exec wigolo\n');
+        expect(parsed.get(101)).toBe('/opt/homebrew/bin/python /Users/me/my mcp/server.py --stdio');
+        expect(parsed.get(202)).toBe('npm exec wigolo');
+        expect(parsed.size).toBe(2);
+
+        const table: ProcessInfo[] = [
+            { pid: 200, ppid: 100, pgid: 200, comm: 'codex' },
+            { pid: 301, ppid: 200, pgid: 301, comm: '/usr/bin/python3', cmdLine: 'python3 --secret=supersecret' },
+            { pid: 302, ppid: 200, pgid: 302, comm: 'sleep' },
+            { pid: 303, ppid: 200, pgid: 303, comm: 'cargo' },
+            { pid: 304, ppid: 200, pgid: 304, comm: 'watch' },
+        ];
+        const diag = formatBackgroundProcessDiagnostics(table.slice(1), table);
+        expect(diag).toBe(
+            'pid=301 ppid=200 pgid=301 parentPgid=200 comm=python3, pid=302 ppid=200 pgid=302 parentPgid=200 comm=sleep, pid=303 ppid=200 pgid=303 parentPgid=200 comm=cargo, +1 more'
+        );
+        expect(diag).not.toContain('supersecret');
+        expect(shouldWarnPersistentDeferral(ACP_PERSISTENT_DEFER_WARN_PASSES - 1)).toBe(false);
+        expect(shouldWarnPersistentDeferral(ACP_PERSISTENT_DEFER_WARN_PASSES)).toBe(true);
+        expect(shouldWarnPersistentDeferral(ACP_PERSISTENT_DEFER_WARN_PASSES + 1)).toBe(false);
+        expect(shouldWarnPersistentDeferral(ACP_PERSISTENT_DEFER_WARN_PASSES + 5)).toBe(true);
+    });
+
+    it('reads Codex config.toml and Claude MCP configs with overrides and disabled entries', () => {
+        const userToml = `
+[mcp_servers.wigolo]
+command = "npx"
+args = ["-y", "wigolo"]
+
+[mcp_servers.wigolo.env]
+TOKEN = "secret"
+
+[mcp_servers."my-py-mcp"]
+command = '/Users/me/.venv/bin/python'
+args = [
+  "/Users/me/mcp/server.py", # comment
+  "--stdio",
+]
+
+[mcp_servers.remote]
+url = "https://example.com/mcp"
+`;
+        const projToml = `
+[mcp_servers.wigolo]
+enabled = false
+
+[mcp_servers.local_uv]
+command = "uvx"
+args = ["local-mcp"]
+`;
+        expect(parseCodexTomlMcpServers(userToml).get('my-py-mcp')?.args).toEqual(['/Users/me/mcp/server.py', '--stdio']);
+        const files: Record<string, string> = {
+            '/home/u/.codex/config.toml': userToml,
+            '/work/app/.codex/config.toml': projToml,
+            '/home/u/.claude.json': JSON.stringify({
+                mcpServers: { globalMcp: { command: 'npx', args: ['-y', 'global-mcp'] } },
+                projects: { '/work/app': { mcpServers: { projMcp: { command: 'python3', args: ['/work/app/mcp.py'] } } } },
+            }),
+            '/work/app/.mcp.json': JSON.stringify({
+                mcpServers: { globalMcp: { disabled: true }, dotMcp: { command: 'node', args: ['/work/app/dot-mcp.js'] } },
+            }),
+        };
+        const readFile = (p: string) => files[p.replace(/\\/g, '/')] ?? null;
+        const codexServers = readCodexConfigMcpServers({ env: {}, home: '/home/u', cwd: '/work/app', readFile });
+        expect(codexServers.map(s => [s.name, s.command, s.args])).toEqual([
+            ['my-py-mcp', '/Users/me/.venv/bin/python', ['/Users/me/mcp/server.py', '--stdio']],
+            ['local_uv', 'uvx', ['local-mcp']],
+        ]);
+        const claudeServers = readClaudeConfigMcpServers({ home: '/home/u', cwd: '/work/app', readFile });
+        expect(claudeServers.map(s => [s.name, s.command, s.args])).toEqual([
+            ['projMcp', 'python3', ['/work/app/mcp.py']],
+            ['dotMcp', 'node', ['/work/app/dot-mcp.js']],
+        ]);
+    });
 });
 
 describe('killTurnCommands', () => {
@@ -243,6 +448,11 @@ describe.skipIf(process.platform === 'win32')('with real processes', () => {
         for (const end = Date.now() + ms; Date.now() < end && !cond(); ) await new Promise(r => setTimeout(r, 50));
         return cond();
     };
+
+    it('listProcessCmdLines reads real command lines on POSIX', async () => {
+        const cmds = await listProcessCmdLines([process.pid]);
+        expect(cmds.get(process.pid)).toBeTruthy();
+    });
 
     it("Stop kills the turn's commands and their children; the agent's own processes live on", async () => {
         const agent = spawn(process.execPath, ['-e', AGENT], { stdio: ['pipe', 'pipe', 'inherit'] });

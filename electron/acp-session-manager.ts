@@ -15,10 +15,25 @@ import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnl
 import { isAcpProgressTick } from './acp-progress-tick';
 import { acpContextWindowKey, claudeCodeSessionMeta, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
-import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
+import { acpAgentPid, descendantsOf, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
 import { withReadableToolError } from './acp-tool-error';
-import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
+import {
+    agentTree,
+    backgroundProcesses,
+    type ConfiguredStdioMcpServer,
+    formatBackgroundProcessDiagnostics,
+    formatBackgroundProcesses,
+    killTurnCommands,
+    listProcessCmdLines,
+    listProcessesDetailed,
+    type ProcessInfo,
+    readClaudeConfigMcpServers,
+    readCodexConfigMcpServers,
+    shouldWarnPersistentDeferral,
+    turnCommands,
+} from './acp-turn-processes';
+import { isCodexAcpCommand } from './codex-model-catalog';
 import { installAcpSystemPrompt } from './acp-system-prompt';
 import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
 import { guardAcpModel, noteAcpSessionUpdate, getAcpTurnContextUsed, softCancelAcpPrompt } from './acp-turn-guard';
@@ -255,6 +270,12 @@ interface ACPSession {
     liveContextUsed?: number;
     /** The thread's latest compaction by Alma when the agent started (useCompactionMark). */
     compactionMark?: string;
+    /** Whether the agent runs over SSH rather than on this computer. */
+    remote?: boolean;
+    /** Consecutive eligible idle-reap passes deferred by surviving background processes. */
+    deferCount: number;
+    /** Timestamp when this idle stretch was first deferred. */
+    firstDeferredAt?: number;
 }
 
 /**
@@ -493,10 +514,16 @@ class ACPSessionManager {
     private reapTimer: ReturnType<typeof setInterval> | null = null;
     private settingsSource: (() => unknown) | null = null;
     private secretsSource: AcpSecretsSource | null = null;
+    private agentMcpConfigReader: ((command: string, args: string[], cwd: string) => ConfiguredStdioMcpServer[]) | null = null;
 
     /** Where the idle limits' settings come from (the app settings row). */
     useSettings(read: () => unknown): void {
         this.settingsSource = read;
+    }
+
+    /** Override local agent MCP config discovery (Codex config.toml / Claude .mcp.json), e.g. in tests. */
+    useAgentMcpConfigReader(reader: ((command: string, args: string[], cwd: string) => ConfiguredStdioMcpServer[]) | null): void {
+        this.agentMcpConfigReader = reader;
     }
 
     /** Where the injected secrets come from (secretsService). */
@@ -1214,6 +1241,8 @@ class ACPSessionManager {
             } else {
                 console.log(`[ACP] Reusing existing session for thread ${threadId}, provider ${providerId}`);
                 existingSession.lastActiveAt = Date.now();
+                existingSession.deferCount = 0;
+                existingSession.firstDeferredAt = undefined;
                 return existingSession.provider;
             }
         }
@@ -1307,6 +1336,8 @@ class ACPSessionManager {
             turnFile,
             secretsStamp,
             compactionMark,
+            remote: !!launch.remote,
+            deferCount: 0,
         };
 
         this.sessions.set(sessionKey, session);
@@ -1344,6 +1375,8 @@ class ACPSessionManager {
                 session.activePrompts++;
                 session.agyFolder?.newTurn();
                 session.lastActiveAt = Date.now();
+                session.deferCount = 0;
+                session.firstDeferredAt = undefined;
                 // The turn's message id, for `alma` commands the agent runs (ALMA_MESSAGE_ID).
                 writeAcpTurnState(session.turnFile, turnStateFor(session.almaThreadId, toolHooksContext.getContext()));
                 const treeRead = this.readAgentTree(session);
@@ -1434,6 +1467,49 @@ class ACPSessionManager {
         this.reapTimer.unref?.();
     }
 
+    private configuredStdioMcpServersFor(session: ACPSession, fileCache: Map<string, string | null>): ConfiguredStdioMcpServer[] {
+        const out: ConfiguredStdioMcpServer[] = [];
+        const cwd = session.config.cwd;
+        for (const server of session.config.mcpServers ?? []) {
+            if (!server.enabled || !isMCPStdioConfig(server.config)) continue;
+            const stdio = server.config as { command: string; args?: string[] };
+            if (!stdio.command?.trim()) continue;
+            const args = stdio.args || [];
+            out.push({ name: server.name, command: stdio.command, args, cwd });
+            if (!session.remote) {
+                const resolved = resolveMcpCommand(stdio.command);
+                if (resolved && resolved !== stdio.command) {
+                    out.push({ name: server.name, command: resolved, args, cwd });
+                }
+            }
+        }
+        if (session.remote) return out;
+        const cmd = session.config.agent?.command ?? session.config.command;
+        const args = session.config.agent?.args ?? session.config.args;
+        if (this.agentMcpConfigReader) {
+            out.push(...this.agentMcpConfigReader(cmd, args, cwd));
+            return out;
+        }
+        const readFile = (filePath: string): string | null => {
+            if (fileCache.has(filePath)) return fileCache.get(filePath) ?? null;
+            let content: string | null = null;
+            try {
+                const stat = fs.statSync(filePath);
+                if (stat.size <= 8 * 1024 * 1024) content = fs.readFileSync(filePath, 'utf8');
+            } catch {
+                // ignore missing or unreadable agent MCP config
+            }
+            fileCache.set(filePath, content);
+            return content;
+        };
+        if (isCodexAcpCommand(cmd, args)) {
+            out.push(...readCodexConfigMcpServers({ cwd, readFile }));
+        } else if (isClaudeCodeAcp(cmd, args)) {
+            out.push(...readClaudeConfigMcpServers({ cwd, readFile }));
+        }
+        return out;
+    }
+
     /**
      * Kill agents that are idle past {@link ACP_IDLE_TTL_MS}, and the oldest idle
      * ones beyond {@link ACP_MAX_IDLE_SESSIONS}. Never one with a prompt in flight
@@ -1458,28 +1534,80 @@ class ACPSessionManager {
         const needsTable = idle.some(e => e.session.sessionBaseline !== undefined && acpAgentPid(e.session.provider) !== undefined);
         let trulyIdle = idle;
         if (needsTable) {
-            const table = await listProcessesDetailed();
-            if (table.length > 0) {
-                trulyIdle = [];
-                for (let index = 0; index < idle.length; index++) {
-                    const entry = idle[index];
+            const rawTable = await listProcessesDetailed();
+            if (rawTable.length > 0) {
+                const baselines = new Map<string, { pid: number; baseline: Set<number>; fresh: number[] }>();
+                const cmdLinePids: number[] = [];
+                const byPid = new Map(rawTable.map(p => [p.pid, p]));
+                for (const entry of idle) {
                     const pid = acpAgentPid(entry.session.provider);
                     if (pid && entry.session.sessionBaseline) {
                         const baseline = await entry.session.sessionBaseline;
                         if (baseline) {
-                            const bg = backgroundProcesses(pid, baseline, table);
-                            if (bg.length > 0) {
-                                const idleFor = now - entry.lastActiveAt;
-                                if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
-                                    console.log(
-                                        `[ACP] Deferring idle reap of ${entry.key} (idle ${Math.round(idleFor / 1000)}s): ${bg.length} background process(es) still running (${formatBackgroundProcesses(bg)})`
-                                    );
-                                }
-                                continue;
+                            const fresh = descendantsOf(pid, rawTable).filter(p => !baseline.has(p));
+                            baselines.set(entry.key, { pid, baseline, fresh });
+                            for (const fpid of fresh) {
+                                if (!byPid.get(fpid)?.cmdLine) cmdLinePids.push(fpid);
                             }
                         }
                     }
+                }
+
+                let table = rawTable;
+                if (process.platform !== 'win32' && cmdLinePids.length > 0) {
+                    const cmdLines = await listProcessCmdLines(cmdLinePids);
+                    if (cmdLines.size > 0) {
+                        table = rawTable.map(row => {
+                            if (row.cmdLine) return row;
+                            const cmdLine = cmdLines.get(row.pid);
+                            return cmdLine ? { ...row, cmdLine } : row;
+                        });
+                    }
+                }
+
+                const fileCache = new Map<string, string | null>();
+                const deferred: Array<{ key: string; idleFor: number; deferCount: number; firstDeferredAt: number; bg: ProcessInfo[] }> = [];
+                trulyIdle = [];
+                for (let index = 0; index < idle.length; index++) {
+                    const entry = idle[index];
+                    const info = baselines.get(entry.key);
+                    if (info && info.fresh.length > 0) {
+                        const mcpServers = this.configuredStdioMcpServersFor(entry.session, fileCache);
+                        const bg = backgroundProcesses(info.pid, info.baseline, table, process.platform, { mcpServers });
+                        if (bg.length > 0) {
+                            const idleFor = now - entry.lastActiveAt;
+                            if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
+                                entry.session.deferCount += 1;
+                                if (entry.session.firstDeferredAt === undefined) {
+                                    entry.session.firstDeferredAt = now;
+                                }
+                                deferred.push({
+                                    key: entry.key,
+                                    idleFor,
+                                    deferCount: entry.session.deferCount,
+                                    firstDeferredAt: entry.session.firstDeferredAt,
+                                    bg,
+                                });
+                            }
+                            continue;
+                        }
+                    }
+                    entry.session.deferCount = 0;
+                    entry.session.firstDeferredAt = undefined;
                     trulyIdle.push(entry);
+                }
+
+                for (const d of deferred) {
+                    const idleSec = Math.round(d.idleFor / 1000);
+                    console.log(
+                        `[ACP] Deferring idle reap of ${d.key} (idle ${idleSec}s): ${d.bg.length} background process(es) still running (${formatBackgroundProcesses(d.bg)})`
+                    );
+                    if (shouldWarnPersistentDeferral(d.deferCount)) {
+                        const deferredSec = Math.max(0, Math.round((now - d.firstDeferredAt) / 1000));
+                        console.warn(
+                            `[ACP] Persistently deferred idle reap of ${d.key} (idle ${idleSec}s, deferred ${d.deferCount} passes over ${deferredSec}s, ${deferred.length} idle session(s) deferred): ${formatBackgroundProcessDiagnostics(d.bg, table)}`
+                        );
+                    }
                 }
             }
         }

@@ -18,6 +18,7 @@ const { disposeAcpProvider, acpAgentPid, hooks, procs, turnFiles } = vi.hoisted(
     hooks: { ctx: undefined as undefined | { threadId?: string; messageId?: string } },
     procs: {
         listProcessesDetailed: vi.fn(async () => [] as Array<{ pid: number; ppid: number; pgid: number; comm: string; cmdLine?: string }>),
+        listProcessCmdLines: vi.fn(async (_pids: readonly number[]) => new Map<number, string>()),
         killTurnCommands: vi.fn((_plan: unknown, _deps?: unknown) => 0),
     },
     turnFiles: { writes: [] as Array<[string, unknown]>, removed: [] as string[] },
@@ -92,7 +93,15 @@ function fakeProvider() {
 vi.mock('@mcpc-tech/acp-ai-provider', () => ({ createACPProvider: vi.fn(() => fakeProvider()) }));
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
-import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpIdleLimitsFromSettings, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
+import {
+    ACP_IDLE_TTL_MS,
+    ACP_MAX_IDLE_SESSIONS,
+    ACP_MIN_IDLE_FOR_CAP_MS,
+    acpIdleLimitsFromSettings,
+    acpSessionManager,
+    type ACPSessionConfig,
+} from './acp-session-manager';
+import { readCodexConfigMcpServers } from './acp-turn-processes';
 
 // A project folder must be here: a missing one is an error, not a spawn that fails.
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-life-'));
@@ -116,11 +125,14 @@ beforeEach(() => {
     turnFiles.writes.length = 0;
     turnFiles.removed.length = 0;
     procs.listProcessesDetailed.mockReset().mockResolvedValue([]);
+    procs.listProcessCmdLines.mockReset().mockResolvedValue(new Map());
     procs.killTurnCommands.mockClear();
+    acpSessionManager.useAgentMcpConfigReader(() => []);
     acpAgentPid.mockReset().mockImplementation((provider?: unknown) => (provider as { pid?: number } | undefined)?.pid ?? 200);
 });
 
 afterEach(async () => {
+    acpSessionManager.useAgentMcpConfigReader(null);
     await acpSessionManager.cleanupAllSessions();
     disposeAcpProvider.mockClear();
     vi.useRealTimers();
@@ -379,6 +391,225 @@ describe('idle reaping', () => {
         } finally {
             vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
         }
+    });
+
+    it('GitHub #805: reclaims helper-only and idle-MCP-only sessions under both TTL and cap while keeping helper descendants and active turns', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const mcpServer = (name: string, command: string, args: string[]) =>
+            ({ id: name, name, enabled: true, config: { command, args } }) as unknown as ACPSessionConfig['mcpServers'][number];
+        const withMcpConfig = (): ACPSessionConfig => ({
+            ...config(),
+            mcpServers: [
+                mcpServer('wigolo', '/opt/homebrew/bin/npx', ['-y', 'wigolo']),
+                mcpServer('pytool', '/Users/me/.venv/bin/python', ['/Users/me/mcp/tool.py', '--stdio']),
+            ],
+        });
+
+        let nextPid = 200;
+        vi.mocked(createACPProvider).mockImplementation(() => {
+            const fp = Object.assign(fakeProvider(), { pid: nextPid });
+            nextPid += 100;
+            return fp as never;
+        });
+        try {
+            let currentTable: Array<{ pid: number; ppid: number; pgid: number; comm: string }> = [row(ALMA, 1, 'Alma')];
+            const cmdLines = new Map<number, string>();
+            procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+            procs.listProcessCmdLines.mockImplementation(async (pids: readonly number[]) => {
+                const res = new Map<number, string>();
+                for (const pid of pids) {
+                    const cl = cmdLines.get(pid);
+                    if (cl) res.set(pid, cl);
+                }
+                return res;
+            });
+
+            // 1) TTL reap: session with separate-pgid codex-code-mode-host + npm exec wigolo + python MCP.
+            currentTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+            const ttlProvider = await acpSessionManager.getOrCreateSession('ttl-helper', 'codex', withMcpConfig());
+            await (ttlProvider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = [
+                ...currentTable,
+                row(210, 201, 'codex-code-mode-host', 210),
+                row(211, 201, 'npm exec wigolo', 211),
+                row(212, 211, 'sh', 211),
+                row(213, 212, 'node', 211),
+                row(214, 201, 'python', 214),
+            ];
+            cmdLines.set(211, 'npm exec wigolo');
+            cmdLines.set(212, 'sh -c wigolo');
+            cmdLines.set(213, '/opt/homebrew/bin/node /Users/me/.npm/_npx/1/node_modules/.bin/wigolo');
+            cmdLines.set(214, '/Users/me/.venv/bin/python /Users/me/mcp/tool.py --stdio');
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS);
+            await acpSessionManager.reapIdleSessions();
+            expect(acpSessionManager.hasSession('ttl-helper', 'codex')).toBe(false);
+
+            // 2) Active turn and helper-descendant background job both survive while helper-only sessions are capped.
+            currentTable = [row(ALMA, 1, 'Alma')];
+            cmdLines.clear();
+            const addSessionTree = (rootPid: number) => {
+                currentTable.push(row(rootPid, ALMA, 'codex-acp'), row(rootPid + 1, rootPid, 'codex', rootPid + 1));
+            };
+            const addHelpers = (rootPid: number) => {
+                currentTable.push(
+                    row(rootPid + 10, rootPid + 1, 'codex-code-mode-host', rootPid + 10),
+                    row(rootPid + 11, rootPid + 1, 'npm exec wigolo', rootPid + 11),
+                    row(rootPid + 12, rootPid + 1, 'python', rootPid + 12)
+                );
+                cmdLines.set(rootPid + 11, 'npm exec wigolo');
+                cmdLines.set(rootPid + 12, '/Users/me/.venv/bin/python /Users/me/mcp/tool.py --stdio');
+            };
+
+            // Active turn (pid 300) stays open across all sweeps.
+            addSessionTree(300);
+            const activeProvider = await acpSessionManager.getOrCreateSession('active-turn', 'codex', withMcpConfig());
+            await (activeProvider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            addHelpers(300);
+
+            // Helper-descendant real user job (pid 400): python3 monitor.py spawned under codex-code-mode-host.
+            addSessionTree(400);
+            const helperChildProvider = await acpSessionManager.getOrCreateSession('helper-child-job', 'codex', withMcpConfig());
+            await (helperChildProvider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            addHelpers(400);
+            currentTable.push(row(420, 410, 'python3', 410));
+            cmdLines.set(420, 'python3 /Users/me/work/monitor.py');
+            prompts[2].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Repeated short isolated cron runs (12 one-minute threads, each helper/MCP-only) stay strictly bounded.
+            let maxLive = 0;
+            for (let i = 0; i < 12; i++) {
+                const pid = 500 + i * 100;
+                addSessionTree(pid);
+                const p = await acpSessionManager.getOrCreateSession(`cron-${i}`, 'codex', withMcpConfig());
+                await (p.languageModel() as unknown as Streamable).doStream({});
+                await flush();
+                addHelpers(pid);
+                prompts.at(-1)!.resolve({ stopReason: 'end_turn' });
+                await flush();
+                vi.advanceTimersByTime(60_000);
+                await acpSessionManager.reapIdleSessions();
+                maxLive = Math.max(maxLive, acpSessionManager.getSessionInfo().length);
+            }
+            // active-turn (1) + helper-child-job (1) + at most ACP_MAX_IDLE_SESSIONS + 2 recent (< minIdleForCap) cron runs.
+            expect(maxLive).toBeLessThanOrEqual(2 + ACP_MAX_IDLE_SESSIONS + 2);
+            expect(acpSessionManager.hasSession('active-turn', 'codex')).toBe(true);
+            expect(acpSessionManager.hasSession('helper-child-job', 'codex')).toBe(true);
+
+            // Once idle past ACP_MIN_IDLE_FOR_CAP_MS, cron sessions drop to exactly ACP_MAX_IDLE_SESSIONS.
+            vi.advanceTimersByTime(ACP_MIN_IDLE_FOR_CAP_MS);
+            await acpSessionManager.reapIdleSessions();
+            const cronAlive = acpSessionManager.getSessionInfo().filter(s => s.threadId.startsWith('cron-'));
+            expect(cronAlive.length).toBeLessThanOrEqual(ACP_MAX_IDLE_SESSIONS);
+
+            // After TTL, all helper/MCP-only cron sessions are reaped while active turn and helper-child job survive.
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS);
+            await acpSessionManager.reapIdleSessions();
+            expect(
+                acpSessionManager
+                    .getSessionInfo()
+                    .map(s => s.threadId)
+                    .sort()
+            ).toEqual(['active-turn', 'helper-child-job']);
+
+            // Resolve active turn cleanly.
+            prompts[1].resolve({ stopReason: 'end_turn' });
+            await flush();
+        } finally {
+            vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
+        }
+    });
+
+    it('GitHub #805: emits a throttled diagnostic with lineage and pgid for persistently deferred sessions', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA, cmdLine?: string) => ({ pid, ppid, pgid, comm, cmdLine });
+        let nextPid = 200;
+        vi.mocked(createACPProvider).mockImplementation(() => {
+            const fp = Object.assign(fakeProvider(), { pid: nextPid });
+            nextPid += 100;
+            return fp as never;
+        });
+        const baseTable = [
+            row(ALMA, 1, 'Alma'),
+            row(200, ALMA, 'codex-acp'),
+            row(201, 200, 'codex', 201),
+            row(300, ALMA, 'codex-acp'),
+            row(301, 300, 'codex', 301),
+        ];
+        let currentTable = baseTable;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const p1 = await acpSessionManager.getOrCreateSession('stuck-1', 'codex', config());
+            await (p1.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            const p2 = await acpSessionManager.getOrCreateSession('stuck-2', 'codex', config());
+            await (p2.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = [
+                ...baseTable,
+                row(250, 201, 'python3', 250, 'python3 --token=supersecret monitor.py'),
+                row(350, 301, 'python3', 350, 'python3 worker.py'),
+            ];
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            prompts[1].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Advance past TTL without triggering periodic timer noise by passing explicit `now`.
+            const t0 = Date.now() + ACP_IDLE_TTL_MS + 60_000;
+            warnSpy.mockClear();
+            await acpSessionManager.reapIdleSessions(t0); // pass 1
+            await acpSessionManager.reapIdleSessions(t0 + 60_000); // pass 2
+            expect(warnSpy.mock.calls.some(a => String(a[0]).includes('Persistently deferred'))).toBe(false);
+
+            await acpSessionManager.reapIdleSessions(t0 + 120_000); // pass 3 -> warns with count & pgid lineage
+            const warnings = warnSpy.mock.calls.map(a => String(a[0])).filter(s => s.includes('Persistently deferred'));
+            expect(warnings.length).toBe(2);
+            expect(warnings[0]).toContain('deferred 3 passes over 120s, 2 idle session(s) deferred');
+            expect(warnings[0]).toContain('pid=250 ppid=201 pgid=250 parentPgid=201 comm=python3');
+            expect(warnings[0]).not.toContain('supersecret');
+
+            // Pass 4 does not repeat the persistent warning.
+            warnSpy.mockClear();
+            await acpSessionManager.reapIdleSessions(t0 + 180_000);
+            expect(warnSpy.mock.calls.some(a => String(a[0]).includes('Persistently deferred'))).toBe(false);
+        } finally {
+            logSpy.mockRestore();
+            warnSpy.mockRestore();
+            vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
+        }
+    });
+
+    it('GitHub #805: discovers local Codex config.toml MCP servers even when session.mcpServers is empty', async () => {
+        const fakeHome = folder('codex-home-test');
+        fs.mkdirSync(path.join(fakeHome, '.codex'), { recursive: true });
+        fs.writeFileSync(path.join(fakeHome, '.codex', 'config.toml'), '[mcp_servers.wigolo]\ncommand = "npx"\nargs = ["-y", "wigolo"]\n');
+        acpSessionManager.useAgentMcpConfigReader((_cmd, _args, cwd) => readCodexConfigMcpServers({ env: {}, home: fakeHome, cwd }));
+
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const base = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        let currentTable = base;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+        procs.listProcessCmdLines.mockImplementation(async () => new Map([[210, 'npm exec wigolo']]));
+
+        const provider = await acpSessionManager.getOrCreateSession('toml-mcp', 'codex', config());
+        await (provider.languageModel() as unknown as Streamable).doStream({});
+        await flush();
+        currentTable = [...base, row(210, 201, 'npm exec wigolo', 210), row(211, 201, 'codex-code-mode-host', 211)];
+        prompts[0].resolve({ stopReason: 'end_turn' });
+        await flush();
+
+        expect(await acpSessionManager.reapIdleSessions(Date.now() + ACP_IDLE_TTL_MS)).toEqual(['toml-mcp:codex']);
+        expect(acpSessionManager.hasSession('toml-mcp', 'codex')).toBe(false);
     });
 });
 

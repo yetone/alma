@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -528,3 +529,268 @@ func TestManagerReapWindowsDefersAndFormatsLogs(t *testing.T) {
 	}
 }
 
+func TestManagerReapHelperAndMCPOnlyBoundedCronAndHelperDescendants(t *testing.T) {
+	r := newRig(t)
+	nextPid := 200
+	r.m.d.Spawn = func(req SpawnRequest) (Agent, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.spawns = append(r.spawns, req)
+		a := &mgrAgent{pid: nextPid}
+		nextPid += 100
+		r.agents = append(r.agents, a)
+		return a, nil
+	}
+	cmdLines := map[int]string{}
+	r.m.d.ListProcessCmdLines = func(pids []int) map[int]string {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		out := map[int]string{}
+		for _, pid := range pids {
+			if cl := cmdLines[pid]; cl != "" {
+				out[pid] = cl
+			}
+		}
+		return out
+	}
+
+	mcpCfg := ConvertMCPServers([]MCPServer{
+		{Name: "wigolo", Enabled: true, Config: map[string]any{"command": "/opt/homebrew/bin/npx", "args": []any{"-y", "wigolo"}}},
+		{Name: "pytool", Enabled: true, Config: map[string]any{"command": "/Users/me/.venv/bin/python", "args": []any{"/Users/me/mcp/tool.py", "--stdio"}}},
+	})
+	cfg := SessionConfig{Command: "codex-acp", Cwd: "/w", MCPServers: mcpCfg}
+
+	// 1) Helper + idle MCP only session is reclaimed on TTL.
+	r.table = []ProcessInfo{pi(alma, 1, "Alma"), pi(200, alma, "codex-acp"), pi(201, 200, "codex", 201)}
+	sTTL := r.session("ttl-helper", cfg)
+	r.m.Prompt(context.Background(), sTTL, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = append(r.table,
+			pi(210, 201, "codex-code-mode-host", 210),
+			pi(211, 201, "npm exec wigolo", 211),
+			pi(212, 211, "sh", 211),
+			pi(213, 212, "node", 211),
+			pi(214, 201, "python", 214),
+		)
+		cmdLines[211] = "npm exec wigolo"
+		cmdLines[212] = "sh -c wigolo"
+		cmdLines[213] = "/opt/homebrew/bin/node /Users/me/.npm/_npx/1/node_modules/.bin/wigolo"
+		cmdLines[214] = "/Users/me/.venv/bin/python /Users/me/mcp/tool.py --stdio"
+		r.mu.Unlock()
+		return nil, nil
+	})
+	r.advance(AcpIdleTTL)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"ttl-helper:p"}) || r.m.Has("ttl-helper", "p") {
+		t.Fatalf("helper/MCP-only session should reap at TTL, got %v", got)
+	}
+
+	// 2) Active turn + helper-descendant user job survive while 12 one-minute cron runs remain bounded.
+	r.mu.Lock()
+	r.table = []ProcessInfo{pi(alma, 1, "Alma")}
+	cmdLines = map[int]string{}
+	r.mu.Unlock()
+	addTree := func(rootPid int) {
+		r.mu.Lock()
+		r.table = append(r.table, pi(rootPid, alma, "codex-acp"), pi(rootPid+1, rootPid, "codex", rootPid+1))
+		r.mu.Unlock()
+	}
+	addHelpers := func(rootPid int) {
+		r.mu.Lock()
+		r.table = append(r.table,
+			pi(rootPid+10, rootPid+1, "codex-code-mode-host", rootPid+10),
+			pi(rootPid+11, rootPid+1, "npm exec wigolo", rootPid+11),
+			pi(rootPid+12, rootPid+1, "python", rootPid+12),
+		)
+		cmdLines[rootPid+11] = "npm exec wigolo"
+		cmdLines[rootPid+12] = "/Users/me/.venv/bin/python /Users/me/mcp/tool.py --stdio"
+		r.mu.Unlock()
+	}
+
+	// Active turn (pid 300).
+	addTree(300)
+	sActive := r.session("active-turn", cfg)
+	activeStarted := make(chan struct{})
+	activeRelease := make(chan struct{})
+	activeDone := make(chan struct{})
+	go func() {
+		r.m.Prompt(context.Background(), sActive, "sid", func() (any, error) {
+			time.Sleep(15 * time.Millisecond)
+			addHelpers(300)
+			close(activeStarted)
+			<-activeRelease
+			return nil, nil
+		})
+		close(activeDone)
+	}()
+	<-activeStarted
+
+	// Helper-descendant user job (pid 400).
+	addTree(400)
+	sChild := r.session("helper-child-job", cfg)
+	r.m.Prompt(context.Background(), sChild, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		addHelpers(400)
+		r.mu.Lock()
+		r.table = append(r.table, pi(420, 410, "python3", 410))
+		cmdLines[420] = "python3 /Users/me/work/monitor.py"
+		r.mu.Unlock()
+		return nil, nil
+	})
+
+	maxLive := 0
+	for i := 0; i < 12; i++ {
+		pid := 500 + i*100
+		addTree(pid)
+		s := r.session(fmt.Sprintf("cron-%d", i), cfg)
+		r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+			time.Sleep(10 * time.Millisecond)
+			addHelpers(pid)
+			return nil, nil
+		})
+		r.advance(time.Minute)
+		r.m.ReapIdle(r.m.d.Now())
+		if n := len(r.m.Info()); n > maxLive {
+			maxLive = n
+		}
+	}
+	if maxLive > 2+AcpMaxIdleSessions+2 {
+		t.Fatalf("repeated isolated runs exceeded bound: maxLive=%d", maxLive)
+	}
+	if !r.m.Has("active-turn", "p") || !r.m.Has("helper-child-job", "p") {
+		t.Fatal("active turn or helper-descendant job was reaped")
+	}
+
+	r.advance(AcpMinIdleForCap)
+	r.m.ReapIdle(r.m.d.Now())
+	cronAlive := 0
+	for _, info := range r.m.Info() {
+		if strings.HasPrefix(info.ThreadID, "cron-") {
+			cronAlive++
+		}
+	}
+	if cronAlive > AcpMaxIdleSessions {
+		t.Fatalf("cron sessions over cap: %d > %d", cronAlive, AcpMaxIdleSessions)
+	}
+
+	r.advance(AcpIdleTTL)
+	r.m.ReapIdle(r.m.d.Now())
+	var remaining []string
+	for _, info := range r.m.Info() {
+		remaining = append(remaining, info.ThreadID)
+	}
+	slices.Sort(remaining)
+	if !reflect.DeepEqual(remaining, []string{"active-turn", "helper-child-job"}) {
+		t.Fatalf("after TTL expected only active-turn and helper-child-job, got %v", remaining)
+	}
+	close(activeRelease)
+	<-activeDone
+}
+
+func TestManagerPersistentDeferralDiagnostic(t *testing.T) {
+	r := newRig(t)
+	nextPid := 200
+	r.m.d.Spawn = func(req SpawnRequest) (Agent, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		a := &mgrAgent{pid: nextPid}
+		nextPid += 100
+		r.agents = append(r.agents, a)
+		return a, nil
+	}
+	var logs []string
+	r.m.d.Log = func(format string, a ...any) {
+		r.mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, a...))
+		r.mu.Unlock()
+	}
+	baseTable := []ProcessInfo{
+		pi(alma, 1, "Alma"),
+		pi(200, alma, "codex-acp"),
+		pi(201, 200, "codex", 201),
+		pi(300, alma, "codex-acp"),
+		pi(301, 300, "codex", 301),
+	}
+	r.table = baseTable
+	s1 := r.session("stuck-1")
+	s2 := r.session("stuck-2")
+	r.m.Prompt(context.Background(), s1, "sid", func() (any, error) { time.Sleep(10 * time.Millisecond); return nil, nil })
+	r.m.Prompt(context.Background(), s2, "sid", func() (any, error) { time.Sleep(10 * time.Millisecond); return nil, nil })
+	r.mu.Lock()
+	r.table = append(slices.Clone(baseTable),
+		ProcessInfo{Pid: 250, Ppid: 201, Pgid: 250, Comm: "python3", CmdLine: "python3 --token=supersecret monitor.py"},
+		ProcessInfo{Pid: 350, Ppid: 301, Pgid: 350, Comm: "python3", CmdLine: "python3 worker.py"},
+	)
+	logs = nil
+	r.mu.Unlock()
+
+	r.advance(AcpIdleTTL + time.Minute)
+	r.m.ReapIdle(r.m.d.Now()) // pass 1
+	r.advance(time.Minute)
+	r.m.ReapIdle(r.m.d.Now()) // pass 2
+	for _, l := range logs {
+		if strings.Contains(l, "Persistently deferred") {
+			t.Fatalf("unexpected early persistent warning: %s", l)
+		}
+	}
+
+	r.mu.Lock()
+	logs = nil
+	r.mu.Unlock()
+	r.advance(time.Minute)
+	r.m.ReapIdle(r.m.d.Now()) // pass 3 -> persistent diagnostic
+	var persistent []string
+	for _, l := range logs {
+		if strings.Contains(l, "Persistently deferred") {
+			persistent = append(persistent, l)
+		}
+	}
+	if len(persistent) != 2 {
+		t.Fatalf("expected 2 persistent warnings, got %v", persistent)
+	}
+	if !strings.Contains(persistent[0], "deferred 3 passes over 120s, 2 idle session(s) deferred") ||
+		!strings.Contains(persistent[0], "pid=250 ppid=201 pgid=250 parentPgid=201 comm=python3") ||
+		strings.Contains(persistent[0], "supersecret") {
+		t.Fatalf("unexpected persistent diagnostic: %s", persistent[0])
+	}
+
+	// Pass 4 is throttled.
+	r.mu.Lock()
+	logs = nil
+	r.mu.Unlock()
+	r.advance(time.Minute)
+	r.m.ReapIdle(r.m.d.Now())
+	for _, l := range logs {
+		if strings.Contains(l, "Persistently deferred") {
+			t.Fatalf("persistent warning was not throttled on pass 4: %s", l)
+		}
+	}
+}
+
+func TestManagerReapDiscoversCodexConfigTomlMCPServers(t *testing.T) {
+	r := newRig(t)
+	codexDir := filepath.Join(r.m.d.Host.Home, ".codex")
+	if err := os.MkdirAll(codexDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(codexDir, "config.toml"), []byte("[mcp_servers.wigolo]\ncommand = \"npx\"\nargs = [\"-y\", \"wigolo\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.m.d.ListProcessCmdLines = func(pids []int) map[int]string {
+		return map[int]string{210: "npm exec wigolo"}
+	}
+	base := []ProcessInfo{pi(alma, 1, "Alma"), pi(200, alma, "codex-acp"), pi(201, 200, "codex", 201)}
+	r.table = base
+	s := r.session("toml-mcp")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = append(slices.Clone(base), pi(210, 201, "npm exec wigolo", 210), pi(211, 201, "codex-code-mode-host", 211))
+		r.mu.Unlock()
+		return nil, nil
+	})
+	r.advance(AcpIdleTTL)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"toml-mcp:p"}) || r.m.Has("toml-mcp", "p") {
+		t.Fatalf("session with config.toml MCP server should reap at TTL, got %v", got)
+	}
+}

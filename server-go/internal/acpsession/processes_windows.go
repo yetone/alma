@@ -138,3 +138,5 @@ func osSignal(pid int, _ Signal) error {
 func osOwnPgid() int { return 0 }
 
 func hideWindow(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+
+func queryPOSIXCmdLines([]int) map[int]string { return nil }
