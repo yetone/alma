@@ -1,7 +1,9 @@
 package turns
 
 import (
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -108,6 +110,97 @@ func TestPlaceTurnContextsOnce(t *testing.T) {
 	} {
 		if got := ask(tc.id, tc.earlier, tc.once...); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// File memory is a current state: consecutive identical blocks are said once,
+// a changed block is said again, and returning to an earlier block is a change
+// too. Turns without a block (it was unchanged) are skipped; if compaction
+// dropped every visible copy, the block comes back.
+func TestPlaceTurnContextsFileMemory(t *testing.T) {
+	block := func(pref string) string {
+		return "\n\nFILE-BASED MEMORY — Your persistent memory across sessions. Read these to remember context. Write to ~/.config/alma/memory/2026-12-29.md for today's notes, and update ~/.config/alma/MEMORY.md for long-term memories.\n\n## Long-term Memory (/home/u/.config/alma/MEMORY.md)\nLanguage = " + pref
+	}
+	plain := func(pref string) string {
+		return "\n\nMEMORY — What you remember from earlier conversations:\n\n## Long-term Memory (/home/u/.config/alma/MEMORY.md)\nLanguage = " + pref
+	}
+	// ask places a turn whose fresh dynamic carries the file-memory block.
+	ask := func(saved map[string]turnContext, id string, ids []string, fm string) string {
+		var msgs []ai.ModelMessage
+		for range ids {
+			msgs = append(msgs, tcUser("q"), tcAssistant("ok"))
+		}
+		msgs = append(msgs, tcUser("q"))
+		c, _, _ := placeTurnContexts(msgs, append(append([]string{}, ids...), id), saved, turnContext{dynamic: "<reminder>date</reminder>" + fm}, fm, nil)
+		saved[id] = c
+		return c.dynamic
+	}
+	for _, tc := range []struct {
+		name  string
+		prefs []string
+		want  []bool
+	}{
+		{"A → A → B", []string{"A", "A", "B"}, []bool{true, false, true}},
+		{"A → B → A", []string{"A", "B", "A"}, []bool{true, true, true}},
+		{"A → A → B → A", []string{"A", "A", "B", "A"}, []bool{true, false, true, true}},
+	} {
+		saved := map[string]turnContext{}
+		var ids []string
+		for i, pref := range tc.prefs {
+			id := fmt.Sprintf("u%d", i+1)
+			got := ask(saved, id, ids, block(pref))
+			ids = append(ids, id)
+			has := strings.Contains(got, "FILE-BASED MEMORY")
+			if has != tc.want[i] {
+				t.Errorf("%s turn %d: contains file memory = %t, want %t (%q)", tc.name, i+1, has, tc.want[i], got)
+			}
+		}
+	}
+	// Compaction dropped the turn that carried the block; u2 carried none.
+	{
+		saved := map[string]turnContext{}
+		ask(saved, "u1", nil, block("A"))
+		ask(saved, "u2", []string{"u1"}, block("A"))
+		if got := ask(saved, "u3", []string{"u2"}, block("A")); !strings.Contains(got, "FILE-BASED MEMORY") {
+			t.Errorf("compacted away: %q", got)
+		}
+	}
+	// A new day changes the header, so the block is sent again.
+	{
+		saved := map[string]turnContext{}
+		yesterday := strings.Replace(block("A"), "2026-12-29", "2026-12-28", 1)
+		ask(saved, "u1", nil, yesterday)
+		if got := ask(saved, "u2", []string{"u1"}, block("A")); !strings.Contains(got, "2026-12-29") {
+			t.Errorf("new day's block omitted: %q", got)
+		}
+	}
+	// A shorter block is not the same as a longer one that contains it.
+	{
+		saved := map[string]turnContext{}
+		ask(saved, "u1", nil, block("A")+"\nExtra line")
+		if got := ask(saved, "u2", []string{"u1"}, block("A")); !strings.Contains(got, "FILE-BASED MEMORY") {
+			t.Errorf("shorter block treated as unchanged: %q", got)
+		}
+	}
+	// A block from another source (plain chat) is not this block.
+	{
+		saved := map[string]turnContext{}
+		ask(saved, "u1", nil, block("A"))
+		ask(saved, "u2", []string{"u1"}, plain("B"))
+		if got := ask(saved, "u3", []string{"u1", "u2"}, block("A")); !strings.Contains(got, "FILE-BASED MEMORY") {
+			t.Errorf("another source suppressed the block: %q", got)
+		}
+	}
+	// The block is followed by thread, activity and once sections.
+	{
+		saved := map[string]turnContext{}
+		fm := block("A")
+		dyn := "<reminder>date</reminder>" + fm + "\n\nTHREAD ID - Your current thread ID is: t1.\n\n## Recent activity context\n- x\n\n<emotion_rules>\nR\n</emotion_rules>"
+		first, _, _ := placeTurnContexts([]ai.ModelMessage{tcUser("q")}, []string{"u1"}, saved, turnContext{dynamic: dyn}, fm, nil)
+		saved["u1"] = first
+		if got := ask(saved, "u2", []string{"u1"}, fm); strings.Contains(got, "FILE-BASED MEMORY") {
+			t.Errorf("unchanged block repeated: %q", got)
 		}
 	}
 }

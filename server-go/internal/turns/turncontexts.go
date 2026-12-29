@@ -102,10 +102,97 @@ next:
 	return out
 }
 
+// afterFileMemory are the dynamic-context sections that can follow the
+// file-memory block. The block has no closing tag, so this tells where it
+// ended in an earlier turn.
+var afterFileMemory = []string{
+	"\n\nTHREAD ID - ",
+	"\n\nPARENT THREAD — ",
+	"\n\nTELEGRAM GROUPS — ",
+	"\n\nACTIVE DISCORD CHANNELS — ",
+	"\n\nTELEGRAM GROUPS DIRECTORY:",
+	"\n\n## Recent activity context",
+	"\n\n## Relevant past activity (matched to your message)",
+	"\n\n<",
+}
+
+// fileMemoryHeaders identify a file-memory block in a dynamic context (the
+// default agent's, a bot's own, and plain chat's).
+var fileMemoryHeaders = []string{
+	"\n\nFILE-BASED MEMORY — ",
+	"\n\nMEMORY — What you remember from earlier conversations:",
+}
+
+// fileMemorySource is turnContext.ts fileMemorySource: the source marker of a
+// file-memory block without a known header (tests and future formats), the
+// first sentence of its first line. The date and path after it may change from
+// day to day or bot to bot.
+func fileMemorySource(fileMemory string) string {
+	body := strings.TrimPrefix(fileMemory, "\n\n")
+	line, _, _ := strings.Cut(body, "\n")
+	if stop := strings.Index(line, ". "); stop >= 0 {
+		return line[:stop+1]
+	}
+	return line
+}
+
+// fileMemoryBlockStart is turnContext.ts fileMemoryBlockStart: where the
+// file-memory block starts in dynamic, or -1 when it carries none.
+func fileMemoryBlockStart(dynamic, fileMemory string) int {
+	for _, header := range fileMemoryHeaders {
+		if at := strings.Index(dynamic, header); at >= 0 {
+			return at
+		}
+	}
+	source := fileMemorySource(fileMemory)
+	if source == "" {
+		return -1
+	}
+	at := strings.Index(dynamic, source)
+	if at < 0 {
+		return -1
+	}
+	if strings.HasPrefix(fileMemory, "\n\n") && at >= 2 && dynamic[at-2:at] == "\n\n" {
+		return at - 2
+	}
+	return at
+}
+
+// earlierFileMemoryMatches is turnContext.ts earlierFileMemoryMatches:
+// whether the most recent file-memory block in the visible history is exactly
+// fileMemory. Turns that carried no block (it was unchanged) are skipped; a
+// block that was compacted away, came from another source, or changed means
+// the current block is sent again.
+func earlierFileMemoryMatches(fileMemory string, earlier []turnContext) bool {
+	for i := len(earlier) - 1; i >= 0; i-- {
+		dynamic := earlier[i].dynamic
+		start := fileMemoryBlockStart(dynamic, fileMemory)
+		if start < 0 {
+			continue
+		}
+		if !strings.HasPrefix(dynamic[start:], fileMemory) {
+			return false
+		}
+		rest := dynamic[start+len(fileMemory):]
+		if rest == "" {
+			return true
+		}
+		for _, prefix := range afterFileMemory {
+			if strings.HasPrefix(rest, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
 // placeTurnContexts is turnContext.ts's: the saved contexts go into the
 // earlier user messages (paired by order when the counts match), the current
-// one gets its saved context or the fresh one minus what an earlier turn
-// already carries, plus the once blocks it does not. ok=false: no user message or no id (Node's null).
+// one gets its saved context or the fresh one minus the file memory when the
+// last visible file-memory block is identical, minus retrieved memories when
+// an earlier turn already carries the same text, plus the once blocks it does
+// not. ok=false: no user message or no id (Node's null).
 func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[string]turnContext, fresh turnContext, fileMemory string, once []string) (ctx turnContext, isNew, ok bool) {
 	var users []int
 	for i := range msgs {
@@ -132,13 +219,8 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 		ctx = kept
 	} else {
 		memory, dynamic := fresh.memory, fresh.dynamic
-		if fileMemory != "" {
-			for _, c := range earlier {
-				if strings.Contains(c.dynamic, fileMemory) {
-					dynamic = strings.Replace(dynamic, fileMemory, "", 1)
-					break
-				}
-			}
+		if fileMemory != "" && earlierFileMemoryMatches(fileMemory, earlier) {
+			dynamic = strings.Replace(dynamic, fileMemory, "", 1)
 		}
 		if memory != "" {
 			for _, c := range earlier {

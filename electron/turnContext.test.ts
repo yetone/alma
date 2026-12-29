@@ -42,6 +42,88 @@ describe('placeTurnContexts', () => {
         expect(placed?.context).toEqual({ memory: '', dynamic: 'date2 ' });
     });
 
+    describe('file memory', () => {
+        const block = (preference: string): string =>
+            `\n\nFILE-BASED MEMORY — Your persistent memory across sessions. Read these to remember context. Write to ~/.config/alma/memory/2026-12-29.md for today's notes, and update ~/.config/alma/MEMORY.md for long-term memories.\n\n## Long-term Memory (/home/u/.config/alma/MEMORY.md)\nLanguage = ${preference}`;
+        const plain = (preference: string): string =>
+            `\n\nMEMORY — What you remember from earlier conversations:\n\n## Long-term Memory (/home/u/.config/alma/MEMORY.md)\nLanguage = ${preference}`;
+        const ask = (saved: Map<string, TurnContext>, ids: string[], nextId: string, fileMemory: string) => {
+            const messages = [...ids.flatMap(() => [user('q'), assistant('ok')]), user('q')];
+            const placed = placeTurnContexts(messages, [...ids, nextId], saved, {
+                memory: '',
+                dynamic: `<reminder>date</reminder>${fileMemory}`,
+                fileMemory,
+                once: [],
+            });
+            saved.set(nextId, placed!.context);
+            return { dynamic: placed!.context.dynamic, messages };
+        };
+
+        it('omits consecutive identical blocks and sends a changed one (A → A → B)', () => {
+            const saved = new Map<string, TurnContext>();
+            expect(ask(saved, [], 'u1', block('A')).dynamic).toContain('Language = A');
+            expect(ask(saved, ['u1'], 'u2', block('A')).dynamic).not.toContain('FILE-BASED MEMORY');
+            expect(ask(saved, ['u1', 'u2'], 'u3', block('B')).dynamic).toContain('Language = B');
+        });
+
+        it('sends the block again when it changes back (A → B → A)', () => {
+            const saved = new Map<string, TurnContext>();
+            ask(saved, [], 'u1', block('A'));
+            ask(saved, ['u1'], 'u2', block('B'));
+            const third = ask(saved, ['u1', 'u2'], 'u3', block('A'));
+            expect(third.dynamic).toContain('Language = A');
+            expect(third.dynamic).not.toContain('Language = B');
+            const texts = third.messages.map(m => (m.content as { text: string }[])[0].text);
+            expect(texts[0]).toContain('Language = A');
+            expect(texts[2]).toContain('Language = B');
+            expect(texts[4]).toContain('Language = A');
+        });
+
+        it('skips deduped turns when finding the last explicit block (A → A → B → A)', () => {
+            const saved = new Map<string, TurnContext>();
+            expect(ask(saved, [], 'u1', block('A')).dynamic).toContain('Language = A');
+            expect(ask(saved, ['u1'], 'u2', block('A')).dynamic).not.toContain('FILE-BASED MEMORY');
+            expect(ask(saved, ['u1', 'u2'], 'u3', block('B')).dynamic).toContain('Language = B');
+            expect(ask(saved, ['u1', 'u2', 'u3'], 'u4', block('A')).dynamic).toContain('Language = A');
+        });
+
+        it('sends the block again when compaction dropped every visible copy', () => {
+            const saved = new Map<string, TurnContext>();
+            ask(saved, [], 'u1', block('A'));
+            ask(saved, ['u1'], 'u2', block('A'));
+            // Only u2 (which carried no block) is visible.
+            expect(ask(saved, ['u2'], 'u3', block('A')).dynamic).toContain('Language = A');
+        });
+
+        it('sends the block again when its header changed (a new day)', () => {
+            const saved = new Map<string, TurnContext>();
+            ask(saved, [], 'u1', block('A').replace('2026-12-29', '2026-12-28'));
+            expect(ask(saved, ['u1'], 'u2', block('A')).dynamic).toContain('2026-12-29');
+        });
+
+        it('does not treat a shorter block as the same as a longer one that contains it', () => {
+            const saved = new Map<string, TurnContext>();
+            ask(saved, [], 'u1', `${block('A')}\nExtra line`);
+            expect(ask(saved, ['u1'], 'u2', block('A')).dynamic).toContain('FILE-BASED MEMORY');
+        });
+
+        it('sends the block again when another source came after it', () => {
+            const saved = new Map<string, TurnContext>();
+            ask(saved, [], 'u1', block('A'));
+            ask(saved, ['u1'], 'u2', plain('B'));
+            expect(ask(saved, ['u1', 'u2'], 'u3', block('A')).dynamic).toContain('FILE-BASED MEMORY');
+        });
+
+        it('recognizes a block followed by thread, activity and once sections', () => {
+            const saved = new Map<string, TurnContext>();
+            const fm = block('A');
+            const dynamic = `<reminder>date</reminder>${fm}\n\nTHREAD ID - Your current thread ID is: t1.\n\n## Recent activity context\n- x\n\n<emotion_rules>\nR\n</emotion_rules>`;
+            const first = placeTurnContexts([user('q')], ['u1'], saved, { memory: '', dynamic, fileMemory: fm, once: [] });
+            saved.set('u1', first!.context);
+            expect(ask(saved, ['u1'], 'u2', fm).dynamic).not.toContain('FILE-BASED MEMORY');
+        });
+    });
+
     it('only touches the last user message when the pairing is unknown', () => {
         const saved = new Map<string, TurnContext>([['u1', { memory: '', dynamic: 'date1' }]]);
         const messages = [user('one'), assistant('ok'), user('two')];
