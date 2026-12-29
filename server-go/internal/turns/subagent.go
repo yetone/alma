@@ -555,6 +555,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 	}
 	const maxSubagentReactiveCompactions = 2
 	cutReasks := 0
+	transientRetries := 0
 	lastCompaction := -1 << 30
 	var compactThrash subagentCompactThrash
 	live, endLive := beginSubagentLive(in.RunID, in.ThreadID, cancel) // alma subagent send/stop
@@ -733,6 +734,7 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 		attemptSteps := awaitSteps(result)
 		if len(attemptSteps) > 0 {
 			allSteps = append(allSteps, attemptSteps...)
+			transientRetries = 0
 		}
 		if u, ok := awaitUsage(result); ok {
 			totalUsage = addSubagentUsage(totalUsage, u)
@@ -790,6 +792,23 @@ func (r *Runner) runSubagent(ctx context.Context, cancel context.CancelFunc, run
 							in.RunID, reactiveAttempts, len(lastPreparedMsgs), len(compactedMsgs))
 						continue
 					}
+				}
+			}
+			if ctx.Err() == nil && transientRetries < maxSubagentTransientRetries && len(allSteps) < maxSteps && isSubagentTransientStreamFailure(failure) {
+				transientRetries++
+				backoff := subagentTransientBackoffBase * time.Duration(1<<(transientRetries-1))
+				log.Printf("[Subagent %s] transient stream failure after %d completed step(s) (%v); retrying step in %v (%d/%d)",
+					in.RunID, len(allSteps), failure, backoff, transientRetries, maxSubagentTransientRetries)
+				select {
+				case <-time.After(backoff):
+				case <-ctx.Done():
+				}
+				if ctx.Err() == nil {
+					if len(lastPreparedMsgs) > 0 {
+						curMessages = lastPreparedMsgs
+					}
+					committedParts = settledSubagentParts(last, committedParts, len(attemptSteps))
+					continue
 				}
 			}
 			if capturedStreamErr != nil {
