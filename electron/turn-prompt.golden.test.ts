@@ -45,6 +45,18 @@ describe('assembleBasePrompt golden', () => {
         expect(got).toBe(fs.readFileSync(GOLDEN, 'utf8'));
     });
 
+    it('teaches no links to a chat a channel answers in', () => {
+        const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
+        const facts = cases.find(c => c.name === 'darwin-plain')!.facts;
+        const app = assembleBasePrompt(facts).systemPrompt;
+        const channel = assembleBasePrompt({ ...facts, channelChat: true }).systemPrompt;
+        for (const s of ['DEEP LINKS', 'WEB LINKS', 'alma://compose']) {
+            expect(app).toContain(s);
+            expect(channel).not.toContain(s);
+        }
+        for (const s of ['SKILLS FIRST', '<notification_protocol>']) expect(channel).toContain(s);
+    });
+
     it('gives a headless run (alma run) a task profile: no persona, mood, onboarding or chat-UI sections', () => {
         const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
         const facts = cases.find(c => c.name === 'linux-headless-run')!.facts;

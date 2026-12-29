@@ -346,10 +346,6 @@ func writeTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
 		return errDefer
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
-		return errDefer
-	}
-	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`) //nolint:errcheck
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return errDefer
@@ -563,8 +559,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 				return err
 			}
 			// includeCron=true (alma threads --cron): the cron-run threads
-			// too, so a plugin can find their ids (Discord: Lutra.x).
-			if !cron || q["includeCron"] == "true" {
+			// too, so a plugin can find their ids (Discord: Lutra.x). A run
+			// the person wrote in is a chat of theirs: always listed.
+			if !cron || q["includeCron"] == "true" || jsonx.Truthy(metaField(t, "cronFollowUp")) {
 				out = append(out, t)
 			}
 		}

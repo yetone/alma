@@ -563,6 +563,12 @@ func edAtCommand(goos, id, path string, line, col int) (argv []string, u string)
 	if col > 0 {
 		loc += ":" + strconv.Itoa(col)
 	}
+	if id == edOwn {
+		if e, ok := edOwnApp(); ok {
+			return edOwnAt(goos, e, loc), ""
+		}
+		return nil, ""
+	}
 	scheme := map[string]string{"vscode": "vscode", "cursor": "cursor", "windsurf": "windsurf", "vscode-insiders": "vscode-insiders"}[id]
 	if goos == "darwin" {
 		if scheme == "" {

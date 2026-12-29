@@ -96,10 +96,6 @@ func writeTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) error {
 		return errDefer
 	}
 	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
-		return errDefer
-	}
-	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = OFF`) //nolint:errcheck
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return errDefer

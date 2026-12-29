@@ -99,6 +99,39 @@ ssh -N -L 23001:127.0.0.1:23001 you@your-server
 | `alma-server status` | 查看连接状态 |
 | `alma-server chat` | 在终端里聊天 |
 
+## 服务器上的浏览器
+
+智能体用服务器自己的 Chrome 或 Chromium 打开和操作网页，不需要窗口。装一个就行。Debian：
+
+```bash
+sudo apt install chromium
+```
+
+Ubuntu 的 `chromium` 是 snap 包，请改用 [Google Chrome 的安装包](https://www.google.com/chrome/)，或者 Playwright 的浏览器（也有 arm64 版）：
+
+```bash
+npx playwright install --with-deps chromium
+```
+
+Ubuntu 23.10 及以后的版本不让 Playwright 的浏览器建立沙箱，要设置 `ALMA_BROWSER_NO_SANDBOX=1` 才能运行，这会削弱对恶意网页的防护。Chrome 的安装包没有这个问题。
+
+不用再做别的设置：智能体第一次用到时它才启动，Cookie 和登录状态保存在服务器的数据目录里。Alma 桌面应用连着这台服务器时，智能体改用桌面应用里的浏览器。
+
+| 变量 | 作用 |
+|------|------|
+| `ALMA_BROWSER_PATH` | 指定要运行的浏览器（不在常见位置时） |
+| `ALMA_BROWSER_NO_SANDBOX=1` | 不用浏览器自己的沙箱（系统不允许时） |
+| `ALMA_SERVER_BROWSER=0` | 这台服务器不用浏览器 |
+
+Docker 镜像里没有浏览器。需要时在它上面再加一层：
+
+```dockerfile
+FROM ghcr.io/yetone/alma-server
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-noto-cjk
+USER alma
+```
+
 ## 更新
 
 服务器会自动更新：每 30 分钟检查一次新版本，下载并校验后，在没有回复正在生成、没有即将运行的定时任务、也没有 herdr 代理在工作时重启到新版本。新版本启动失败会自动回到上一个版本。手机 App 的设置里能看到服务器版本，也可以立即安装更新。

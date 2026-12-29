@@ -104,7 +104,7 @@ func TestInstalledAgentsProbe(t *testing.T) {
 		"const login = 's=$(getent passwd \"$(id -un)\" 2>/dev/null | cut -d: -f7); exec \"${s:-${SHELL:-/bin/sh}}\" -ilc \"$0\"';",
 		"return ['-d', distro, '-e', 'sh', '-c', login, wslProbeScript()];",
 		"const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');",
-		"{ timeout: SHELL_TIMEOUT_MS, cwd: os.homedir(), env: { ...process.env, TERM: 'dumb' }, maxBuffer: 1 << 20 },",
+		"{ timeout: SHELL_TIMEOUT_MS, cwd: os.homedir(), env: { ...process.env, TERM: 'dumb' }, maxBuffer: 1 << 20, detached: true };",
 		"const host = /^\\/(?![\\\\/])/.test(folder) ? toHost(folder) : folder;",
 		"if (!/^[\\w.-]+$/.test(distro)) return Promise.resolve(null);",
 		"execFile('wsl.exe', wslProbeArgs(distro), { timeout: 10_000, windowsHide: true, maxBuffer: 1 << 20 }, (_err, stdout) => {",

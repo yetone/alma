@@ -830,6 +830,38 @@ class ThreadModel private constructor(
         }
     }
 
+    /** The conversation this one's replies can be sent to: the routine's,
+     *  when this is one of its runs (RoutinePostBack.kt). */
+    val postBackTarget: String? get() = thread?.cronFor
+    val postBackName: String? get() = postBackTarget?.let { app.postBackName(it) }
+    var postBackNotice by mutableStateOf<PostBackNotice?>(null); private set
+    private var postBackClear: Job? = null
+
+    suspend fun postBack(messageId: String) {
+        val api = liveApi ?: return
+        if (postBackNotice == PostBackNotice.Sending) return
+        Haptics.impact(Haptics.Impact.Light)
+        updatePostBackNotice(PostBackNotice.Sending)
+        try {
+            val to = api.postBack(messageId)
+            updatePostBackNotice(PostBackNotice.Sent(to, app.postBackName(to)))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            updatePostBackNotice(PostBackNotice.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't send the reply")))
+        }
+    }
+
+    private fun updatePostBackNotice(n: PostBackNotice) {
+        postBackNotice = n
+        postBackClear?.cancel()
+        if (n == PostBackNotice.Sending) return
+        postBackClear = app.scope.launch {
+            delay(5000)
+            postBackNotice = null
+        }
+    }
+
     private fun updateDedupeNotice(n: DedupeNotice?) {
         dedupeNotice = n
         dedupeClear?.cancel()

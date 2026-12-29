@@ -107,6 +107,12 @@ export interface BasePromptFacts {
      * room draws no stocking for the marker, and nobody greets a headless run.
      */
     christmasOff?: boolean;
+    /**
+     * A chat app answers in this thread (Telegram, Discord, …): no
+     * `alma://` links, which only Alma opens, and no Markdown links, which
+     * most channels' own rules forbid.
+     */
+    channelChat?: boolean;
 }
 
 export interface BasePrompt {
@@ -252,19 +258,26 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
         ...(isolated ? { isolated: true } : {}),
         ...(req.plainChat ? { plainChat: true } : {}),
         ...(req.headless === true || drawsNoStocking(req.threadId) ? { christmasOff: true } : {}),
+        ...(answersInChannel(req.threadId) ? { channelChat: true } : {}),
     };
+}
+
+function threadHasRow(sql: string, threadId: string): boolean {
+    try {
+        return databaseService.getSqlite?.()?.prepare(sql).get(threadId) !== undefined;
+    } catch {
+        return false;
+    }
+}
+
+/** Go's answersInChannel: the thread answers in a chat app. */
+function answersInChannel(threadId: string): boolean {
+    return threadHasRow('SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1', threadId);
 }
 
 /** Go's noStocking: the thread answers in a chat app or a bot room. */
 function drawsNoStocking(threadId: string): boolean {
-    const has = (sql: string): boolean => {
-        try {
-            return databaseService.getSqlite?.()?.prepare(sql).get(threadId) !== undefined;
-        } catch {
-            return false;
-        }
-    };
-    return has('SELECT 1 FROM channel_mappings WHERE thread_id = ? LIMIT 1') || has('SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1');
+    return answersInChannel(threadId) || threadHasRow('SELECT 1 FROM bot_rooms WHERE thread_id = ? LIMIT 1', threadId);
 }
 
 function resolveChannelBindingPrompt(threadId: string, parsed: Record<string, unknown> | null): string {
@@ -630,7 +643,7 @@ WEB LINKS — When you cite a web page, weave it into the sentence as a markdown
         userContext +
         (headless ? '' : globalConfigPrompt) +
         skillsFirstPrompt +
-        (headless ? '' : deepLinksPrompt);
+        (headless || f.channelChat === true ? '' : deepLinksPrompt);
 
     // Hidden notification channel: the model hands us a one-line
     // task overview that becomes the desktop-notification body when

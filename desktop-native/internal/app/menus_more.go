@@ -26,7 +26,7 @@ const (
 	pmArrowW     = 16 // ARROW_WIDTH
 	pmArrowH     = 8  // ARROW_HEIGHT
 	pmMinW       = 200
-	pmMaxW       = 260
+	pmMaxW       = 304
 	pmPad        = 3.25 // p-1, and gap-1 between the rows
 	pmItemH      = 26   // Button size="sm"
 	pmItemPadX   = 9.75 // px-2 under the density CSS
@@ -430,6 +430,7 @@ var pmModes = []struct {
 	{"simple", "settings.ui.sidebarSimple", "Simple", "settings.ui.sidebarSimpleDesc", "Clean chronological list", luList},
 	{"project", "settings.ui.sidebarProject", "Projects", "settings.ui.sidebarProjectDesc", "Grouped by workspace", luFolderKanban},
 	{"gtd", "settings.ui.sidebarGtd", "GTD", "settings.ui.sidebarGtdDesc", "Status, labels & favorites", luLayoutGrid},
+	{"smart", "settings.ui.sidebarSmart", "Smart", "settings.ui.sidebarSmartDesc", "AI-grouped by topic", ux23ISparkles},
 }
 
 // pmFeats are the menu's features in its order, as features_shown.go
@@ -495,13 +496,14 @@ func (a *App) pmWidth(c *ui.Context, retro bool) float32 {
 	for _, l := range labels {
 		inner = max(inner, item(l))
 	}
-	// Each mode segment takes a third (flex-1): wide enough for the
+	// Each mode segment takes an equal share (flex-1): wide enough for the
 	// widest label, so none truncates.
 	seg := float32(0)
 	for _, md := range pmModes {
 		seg = max(seg, 2*4.875+12+3.25+text(i18n.T(md.labelKey, md.label), 11))
 	}
-	inner = max(inner, 3*seg+2*1.625+2*1.625+2*3.25+2)
+	nModes := float32(len(pmModes))
+	inner = max(inner, nModes*seg+(nModes-1)*1.625+2*1.625+2*3.25+2)
 	w := min(max(inner+2*pmPad+2, pmMinW), pmMaxW)
 	m.w, m.wKey = w, k
 	return w

@@ -389,6 +389,14 @@ func (a *App) generalCodingAgent(c *ui.Context, p *theme.Palette) {
 	a2Mark(c, p, "settings-general-editor", sRow(c.Key("editor"), p, T("settings.codingAgent.editor", "Open workspaces in"), "", func() { // ux17_editor.go
 		cur, _ := a.edFavorite()
 		if v, ok := s.rowSelect(c, p, "editor", cur, edOptions()); ok {
+			if v == edChoose {
+				win := s.win
+				if win == nil {
+					win = a.win
+				}
+				a.edPick(win, nil)
+				return
+			}
 			artPrefSet(edPref, v)
 		}
 	}))

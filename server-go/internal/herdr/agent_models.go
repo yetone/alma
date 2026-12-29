@@ -632,32 +632,47 @@ func SetAgentLoginEnv(env func(context.Context) []string) { agentLoginEnv.Store(
 // server looks in, or whose interpreter isn't, is looked for on the login
 // shell's PATH: a server started by systemd or launchd has none of
 // ~/.zshrc's (Discord: jym).
+//
+// OpenCode is looked for on the login shell's PATH first. A computer can have
+// two of it (npm's latest is still 1.x, its own installer's is 2.x and only
+// ~/.bashrc puts that in front), and 1.x can't open the database 2.x keeps:
+// the terminal's sessions had no models to choose (X: @elespitter).
 func runAgentCommand(dir, name string, args ...string) (string, error) {
-	out, err := runAgentOnPath("", dir, name, args...)
+	loginPath := func() string {
+		env := agentLoginEnv.Load()
+		if env == nil || runtime.GOOS == "windows" {
+			return ""
+		}
+		return envValue((*env)(context.Background()), "PATH")
+	}
+	if name == "opencode" {
+		return runAgentOnPath(loginPath(), "", dir, name, args...)
+	}
+	out, err := runAgentOnPath("", "", dir, name, args...)
 	var exit *exec.ExitError
 	missing := errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) ||
 		errors.As(err, &exit) && exit.ExitCode() == 127
-	if !missing || runtime.GOOS == "windows" {
+	if !missing {
 		return out, err
 	}
-	env := agentLoginEnv.Load()
-	if env == nil {
-		return out, err
-	}
-	more := envValue((*env)(context.Background()), "PATH")
+	more := loginPath()
 	if more == "" {
 		return out, err
 	}
-	return runAgentOnPath(more, dir, name, args...)
+	return runAgentOnPath("", more, dir, name, args...)
 }
 
-// runAgentOnPath is runAgentCommand with the folders of more behind PATH's.
-func runAgentOnPath(more, dir, name string, args ...string) (string, error) {
+// runAgentOnPath is runAgentCommand with the folders of first before PATH's
+// and those of more behind them.
+func runAgentOnPath(first, more, dir, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
 	defer cancel()
 	home, _ := os.UserHomeDir()
 	host := acpsession.Host{GOOS: runtime.GOOS, Home: home, Getenv: os.Getenv, Environ: os.Environ, FreshPath: winpath.Now}
 	pathKey, pathVal := host.AugmentedAcpPath()
+	if first != "" {
+		pathVal = first + string(os.PathListSeparator) + pathVal
+	}
 	if more != "" {
 		pathVal += string(os.PathListSeparator) + more
 	}

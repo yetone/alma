@@ -103,6 +103,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** User- or agent-defined tab groups kept by the host (/api/herdr/groups);
      *  null when the host is an older Alma without groups. */
     var groups by mutableStateOf<Map<String, me.yetone.alma.chat.ThreadGroup>?>(null); private set
+    /** Smart Classification state kept by the host (/api/herdr/smart-categories). */
+    var smartCategories by mutableStateOf(me.yetone.alma.threads.SmartCategoriesState.Empty); private set
+    var smartCategoriesLoaded by mutableStateOf(false); private set
+    private var smartSeq = 0
     /** Chats put off until later kept by the host (/api/herdr/later);
      *  null when the host is an older Alma without synced Later. */
     var later by mutableStateOf<Map<String, java.time.Instant>?>(null); private set
@@ -621,6 +625,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         loadMutes()
         loadPins()
         loadGroups()
+        loadSmartCategories()
         loadLater()
         loadDone()
         scope.launch { loadAgents() }
@@ -730,6 +735,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             "accounts" -> refreshAgents()
             // Another phone, computer or agent updated chat groups.
             "groups" -> j["groups"]?.obj?.let { takeGroups(it) }
+            // Smart Classification state updated on host.
+            "smart_categories" -> j["state"]?.let { takeSmartCategories(it) }
             // Another phone or computer updated Later tabs.
             "later" -> takeLater(j)
             "done" -> takeDone(j)
@@ -1954,6 +1961,85 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                 loadGroups()
             }
         }
+    }
+
+    private fun takeSmartCategories(json: JsonValue?) {
+        if (json == null || json is JsonValue.Null) return
+        smartCategories = me.yetone.alma.threads.SmartCategoriesState.from(json)
+        smartCategoriesLoaded = true
+    }
+
+    suspend fun loadSmartCategories() {
+        val seq = ++smartSeq
+        val r = try { backend.get("/api/herdr/smart-categories") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (seq != smartSeq) return
+        r?.takeIf { it.isOK }?.json?.let { takeSmartCategories(it) }
+    }
+
+    suspend fun classifySmartCategories(
+        mode: String = "recluster",
+        language: String = me.yetone.alma.threads.smartClassifyLanguageTag(),
+    ) {
+        smartSeq += 1
+        smartCategories = smartCategories.copy(running = true, error = "", errorCode = "")
+        val fields = mutableListOf<Pair<String, Any?>>("mode" to mode)
+        if (language.isNotEmpty()) fields += "language" to language
+        try {
+            val r = backend.post("/api/herdr/smart-categories/classify", JsonValue.of(*fields.toTypedArray()))
+            if (r.isOK && r.json != null) {
+                takeSmartCategories(r.json)
+            } else {
+                val msg = r.json?.get("error")?.let { it.string ?: it["message"]?.string }
+                    ?: "The computer answered with HTTP ${r.status}."
+                smartCategories = smartCategories.copy(running = false, error = msg, errorCode = "failed")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            smartCategories = smartCategories.copy(
+                running = false,
+                error = me.yetone.alma.support.ErrorText.of(e, e.message ?: "Smart classification failed."),
+                errorCode = "failed",
+            )
+        }
+    }
+
+    suspend fun assignSmartCategory(tabId: String, categoryId: String) {
+        val seq = ++smartSeq
+        val r = try {
+            backend.put("/api/herdr/smart-categories", JsonValue.of("assign" to JsonValue.of("id" to tabId, "categoryId" to categoryId)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (seq == smartSeq && r?.isOK == true) r.json?.let { takeSmartCategories(it) }
+    }
+
+    suspend fun renameSmartCategory(id: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val seq = ++smartSeq
+        val r = try {
+            backend.put("/api/herdr/smart-categories", JsonValue.of("rename" to JsonValue.of("id" to id, "name" to trimmed)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (seq == smartSeq && r?.isOK == true) r.json?.let { takeSmartCategories(it) }
+    }
+
+    suspend fun removeSmartCategory(id: String) {
+        val seq = ++smartSeq
+        val r = try {
+            backend.put("/api/herdr/smart-categories", JsonValue.of("remove" to JsonValue.of("id" to id)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (seq == smartSeq && r?.isOK == true) r.json?.let { takeSmartCategories(it) }
     }
 
     private suspend fun loadLater() {

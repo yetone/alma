@@ -745,6 +745,35 @@ final class ThreadModel {
         }
     }
 
+    /// The conversation this one's replies can be sent to: the routine's,
+    /// when this is one of its runs (RoutinePostBack.swift).
+    var postBackTarget: String? { thread?.cronFor }
+    private(set) var postBackNotice: PostBackNotice?
+    private var postBackClear: Task<Void, Never>?
+
+    func postBack(_ messageId: String) async {
+        guard let api, postBackNotice != .sending else { return }
+        Haptics.impact(.light)
+        setPostBackNotice(.sending)
+        do {
+            let to = try await api.postBack(messageId: messageId)
+            setPostBackNotice(.sent(threadId: to, name: app.postBackName(of: to)))
+        } catch {
+            setPostBackNotice(.failed(error.localizedDescription))
+        }
+    }
+
+    private func setPostBackNotice(_ n: PostBackNotice) {
+        postBackNotice = n
+        postBackClear?.cancel()
+        guard n != .sending else { return }
+        postBackClear = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.postBackNotice = nil
+        }
+    }
+
     private func setDedupeNotice(_ n: DedupeNotice?) {
         dedupeNotice = n
         dedupeClear?.cancel()

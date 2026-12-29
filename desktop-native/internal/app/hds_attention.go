@@ -45,6 +45,10 @@ func (a *App) hdsPrefs() {
 	s.snoozedFolded = flag("alma.herdr.snoozedFolded")
 	s.laterFolded = flag("alma.herdr.laterFolded")
 	s.byWorkspace = flag("alma.herdr.groupByWorkspace")
+	s.bySmart = flag("alma.herdr.groupBySmart")
+	if s.bySmart {
+		s.byWorkspace = false
+	}
 	artPrefGet(hdsWsStylePref, &s.wsStyle)
 	if !hdsWsStyleOK(s.wsStyle) {
 		s.wsStyle = hdsWsChips

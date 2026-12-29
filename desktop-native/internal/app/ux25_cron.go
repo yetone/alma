@@ -575,48 +575,66 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 		if open && st.move.pres.entering {
 			in.Focus()
 		}
-		targets := a.cronMoveTargets(cur, st.moveQ)
 		// The main chat leads the list: a job moved there follows whichever
 		// chat is main, as an unassigned one does (Discord: humorce).
-		mainLabel := T("settings.personal.main", "Main chat")
-		q := strings.ToLower(strings.TrimSpace(st.moveQ))
-		showMain := main != "" && !follows && (q == "" || strings.Contains(strings.ToLower(mainLabel), q))
-		if open && in.Submitted() { // Return takes the first match
-			if showMain {
-				a.cronMove(st, st.moveID, "")
-			} else if len(targets) > 0 {
-				a.cronMove(st, st.moveID, targets[0].ID)
-			}
+		if to, ok := a.cronChatList(c, p, "cron-move", cur, st.moveQ, main != "" && !follows, open && in.Submitted()); ok && open {
+			a.cronMove(st, st.moveID, to)
 		}
-		if len(targets) == 0 && !showMain {
-			g4Sm(c, T("settings.cron.moveEmpty", "No chats"), p.MutedForeground).Padding(sgStep6, 0)
-			return
+	})
+}
+
+// cronChatListMax is how many conversations the list draws; the search
+// narrows it to the ones looked for.
+const cronChatListMax = 50
+
+// cronChatList is the conversations a task can work in, filtered by q,
+// without cur; main puts the main chat ("") first. It answers the one
+// picked, the first one when enter is true.
+func (a *App) cronChatList(c *ui.Context, p *theme.Palette, key, cur, q string, main, enter bool) (string, bool) {
+	T := g4T
+	picked, ok := "", false
+	targets := a.cronMoveTargets(cur, q)
+	mainLabel := T("settings.personal.main", "Main chat")
+	if lq := strings.ToLower(strings.TrimSpace(q)); lq != "" && !strings.Contains(strings.ToLower(mainLabel), lq) {
+		main = false
+	}
+	if len(targets) == 0 && !main {
+		g4Sm(c, T("settings.cron.moveEmpty", "No chats"), p.MutedForeground).Padding(sgStep6, 0)
+		return "", false
+	}
+	if enter { // Return takes the first match
+		if ok = true; !main {
+			picked = targets[0].ID
 		}
-		row := func(key, title string, to string) {
-			it := ui.ButtonBase(c.Key(key)).Padding(sgStep6, sgStep8).Radius(radiusMd).AlignItems(ui.Center).Label(title)
-			if it.Hovered() {
-				it.Background(p.Muted)
-			}
-			it.Transition(colorFade(hoverDuration))
-			it.Children(func() {
-				ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).
-					TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-			})
-			if it.Clicked() && open {
-				a.cronMove(st, st.moveID, to)
-			}
+	}
+	if len(targets) > cronChatListMax {
+		targets = targets[:cronChatListMax]
+	}
+	row := func(rk, title, to string) {
+		it := ui.ButtonBase(c.Key(rk)).Padding(sgStep6, sgStep8).Radius(radiusMd).AlignItems(ui.Center).Label(title)
+		if it.Hovered() {
+			it.Background(p.Muted)
 		}
-		ui.Scroll(c.Key("cron-move-list")).MaxHeight(300).Shrink(1).Children(func() {
-			ui.Column(c).Gap(sgStep2).Children(func() {
-				if showMain {
-					row("cron-mvt-main", mainLabel, "")
-				}
-				for _, t := range targets {
-					row("cron-mvt-"+t.ID, sbTitle(t), t.ID)
-				}
-			})
+		it.Transition(colorFade(hoverDuration))
+		it.Children(func() {
+			ui.Text(c, title).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).
+				TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		})
+		if it.Clicked() {
+			picked, ok = to, true
+		}
+	}
+	ui.Scroll(c.Key(key + "-list")).MaxHeight(300).Shrink(1).Children(func() {
+		ui.Column(c).Gap(sgStep2).Children(func() {
+			if main {
+				row(key+"-main", mainLabel, "")
+			}
+			for _, t := range targets {
+				row(key+"-"+t.ID, sbTitle(t), t.ID)
+			}
 		})
 	})
+	return picked, ok
 }
 
 // cronPlatforms are where a job's results can go besides Alma: the

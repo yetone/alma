@@ -1388,6 +1388,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                     Haptics.selection()
                     thread.branch(message.id)
                 })
+                if (quotable && !workOnly) postBackMenuItem(thread, message, scope)?.let { add(it) }
                 if (!workOnly) add(MenuItem.Divider)
             }
             if (!workOnly) addAll(MessageMenu(if (personalMenu) words ?: message.plainText else message.plainText) { selecting = true })

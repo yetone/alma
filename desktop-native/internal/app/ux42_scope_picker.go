@@ -296,7 +296,7 @@ func (a *App) ux42Popover(c *ui.Context, p *theme.Palette, trig ui.Element) {
 						ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
 						ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(fg).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).TextAlign(ui.Start)
 						if id == "" && len(unread) > 0 || isSpace && ux42SpaceUnread(names[spID], unread) || isProject && unread[id] {
-							ui.Box(c).Size(6, 6).Radius(3).Background(sbSky.Alpha(0.7)).Shrink(0)
+							ui.Box(c).Size(6, 6).Radius(3).Background(sbNewsInk(p)).Shrink(0)
 						}
 						if isSpace && (hov || st.armed == spID) {
 							acted = a.ux42SpaceActions(c, p, names[spID])

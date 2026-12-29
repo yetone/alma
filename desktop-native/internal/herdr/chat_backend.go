@@ -224,14 +224,27 @@ func (b *ChatBackend) Screen(ctx context.Context, paneID string, ansi bool) (str
 // host and returns its path there. A named file goes as octet-stream (a
 // .json sent as application/json would be parsed by the host's JSON parser).
 func (b *ChatBackend) Upload(ctx context.Context, data []byte, mimeType, name string) (string, error) {
-	q := ""
+	return b.UploadTo(ctx, data, mimeType, name, "")
+}
+
+// UploadTo is Upload targeted at an hc machine when machine is non-empty,
+// so files attached to a chat on another machine land on that machine's disk.
+func (b *ChatBackend) UploadTo(ctx context.Context, data []byte, mimeType, name, machine string) (string, error) {
+	var params []string
 	ct := mimeType
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
 	if name != "" {
-		q = "?name=" + chatEncodeURI(name)
+		params = append(params, "name="+chatEncodeURI(name))
 		ct = "application/octet-stream"
+	}
+	if machine != "" {
+		params = append(params, "machine="+chatEncodeURI(machine))
+	}
+	q := ""
+	if len(params) > 0 {
+		q = "?" + strings.Join(params, "&")
 	}
 	r, err := b.Request(ctx, "POST", "/api/herdr/upload"+q, data, ct)
 	if err != nil {

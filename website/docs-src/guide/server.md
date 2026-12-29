@@ -99,6 +99,39 @@ Subscription providers (Codex, Cursor) sign in through a browser. On a server, *
 | `alma-server status` | Show what is connected |
 | `alma-server chat` | Chat in the terminal |
 
+## A browser on the server
+
+Agents open and use web pages in Chrome or Chromium on the server itself, without a window. Install one of them. On Debian:
+
+```bash
+sudo apt install chromium
+```
+
+On Ubuntu, where `chromium` is a snap, use [Google Chrome's package](https://www.google.com/chrome/), or the browser of Playwright, which also comes for arm64:
+
+```bash
+npx playwright install --with-deps chromium
+```
+
+Ubuntu 23.10 and later don't let Playwright's browser set up its sandbox; it then needs `ALMA_BROWSER_NO_SANDBOX=1`, which weakens the protection against hostile pages. Chrome's package doesn't.
+
+Nothing else to set up: it starts when an agent first needs it, and cookies and sign-ins stay in the server's data folder. While the Alma desktop app is connected to the server, agents use the app's browser instead.
+
+| Variable | Effect |
+|----------|--------|
+| `ALMA_BROWSER_PATH` | the browser to run, when it isn't in a usual place |
+| `ALMA_BROWSER_NO_SANDBOX=1` | run it without its own sandbox, for a system that doesn't allow one |
+| `ALMA_SERVER_BROWSER=0` | no browser on this server |
+
+The Docker image has no browser. To add one, build on top of it:
+
+```dockerfile
+FROM ghcr.io/yetone/alma-server
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-noto-cjk
+USER alma
+```
+
 ## Updates
 
 The server updates itself. Every 30 minutes it checks for a release, downloads and verifies it, and restarts into it once no reply is being written, no scheduled task is due and no herdr agent is working. If a new version fails to start, the previous one keeps running. The phone app's Settings shows the server's version and can install an update right away.

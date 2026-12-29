@@ -134,6 +134,9 @@ func (a *App) apClientFor(u string) *api.Client {
 	s := artHdStates[a.artHost()]
 	artStatesMu.Unlock()
 	if s != nil {
+		if s.hdMach != nil && s.hdMach.cl != nil && strings.HasPrefix(u, s.hdMach.cl.Base+"/") {
+			return s.hdMach.cl
+		}
 		for _, c := range s.hdClients {
 			if c != nil && strings.HasPrefix(u, c.Base+"/") {
 				return c

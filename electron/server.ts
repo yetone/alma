@@ -395,7 +395,7 @@ import { extractTrailingAcpNotices, setAcpPendingNotices } from './acp-system-pr
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
 import { handoffGoTurn } from './go-turn-handoff';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentModelId, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexKeyLaunch, isAgyCommand, acpAgentModelId, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -477,7 +477,7 @@ const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
  */
 const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gpt-image)/i.test(modelId.slice(modelId.lastIndexOf('/') + 1));
 import { parseStoredSettings } from './services/storedSettings';
-import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
+import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, followUpPatch, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
 import { withSessionHeaders } from './custom-session-headers';
 import { withCustomUserAgent } from './services/customUserAgent';
 import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
@@ -3546,9 +3546,9 @@ function isCronThread(t: { title: string; metadata: any }): boolean {
     return !!(t.metadata as any)?.isCron || t.title.startsWith('⏰ Cron:');
 }
 
-/** Kept out of the thread list: cron runs and herdr follow-ups. */
+/** Kept out of the thread list: cron runs the person never wrote in, and herdr follow-ups. */
 function isListHidden(t: { title: string; metadata: any }): boolean {
-    return isCronThread(t) || isHerdrFollowUpThread(t);
+    return (isCronThread(t) && !(t.metadata as any)?.cronFollowUp) || isHerdrFollowUpThread(t);
 }
 
 // Go server bridge (server-go/): read once, and kept out of every child
@@ -11519,38 +11519,24 @@ Write it in the same language as the user's message (or the agent's reply if the
                                     OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
                                 };
                             }
-                        } else {
-                            // No linked provider — try reading key from ~/.codex/auth.json
-                            try {
-                                const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
-                                if (fs.existsSync(codexAuthPath)) {
-                                    const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
-                                    const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
-                                    if (codexKey) {
-                                        (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
-                                            ? 'codex-api-key'
-                                            : 'openai-api-key';
-                                        (acpOptions as unknown as Record<string, unknown>).env = {
-                                            ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
-                                            ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
-                                        };
-                                    }
-                                }
-                            } catch {
-                                // Ignore - will fall through to timeout with helpful error
-                            }
                         }
+                        // Not linked: Codex runs on its own login. A key in ~/.codex/auth.json needs
+                        // no sign-in, and one would write over the ChatGPT login beside it.
                     } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId)) {
                         (acpOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
                     }
                     // Augment the env with PATH / isolated npm cache (for the npx fallback)
                     // on top of any auth env set above, so an un-installed agent still launches.
-                    (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAcpAuthMethodId(
+                    const testKey = codexKeyLaunch(
+                        !!provider.acpApiProviderId,
                         (acpOptions as unknown as Record<string, unknown>).authMethodId as string | undefined,
                         resolvedSpawn.command,
-                        resolvedSpawn.args
+                        resolvedSpawn.args,
+                        withAcpUserEnv((acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv)
                     );
-                    const testApiEnv = withAcpUserEnv((acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
+                    (acpOptions as unknown as Record<string, unknown>).authMethodId = testKey.authMethodId;
+                    (acpOptions as unknown as Record<string, unknown>).args = testKey.args;
+                    const testApiEnv = testKey.env;
                     (acpOptions as unknown as Record<string, unknown>).env = {
                         ...buildAcpEnv(resolvedSpawn.command, testApiEnv, resolvedSpawn.args),
                         ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: testApiEnv })),
@@ -13263,10 +13249,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 }
                             }
                         } else if (provider.acpCommand === 'codex-acp') {
-                            // Codex ACP requires authentication via authMethodId + env vars.
-                            // Without auth, session/new hangs indefinitely causing timeout.
-                            // Interactive auth methods (e.g. "chatgpt" OAuth) cannot work headless,
-                            // so we always use "openai-api-key" with the key from linked provider or ~/.codex/auth.json.
+                            // A linked provider's key goes along with the launch (codexKeyLaunch).
                             if (provider.acpApiProviderId) {
                                 const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
                                 if (linkedProv?.apiKey) {
@@ -13276,28 +13259,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                                         OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
                                     };
                                 }
-                            } else {
-                                // No linked provider — try reading key from ~/.codex/auth.json
-                                try {
-                                    const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
-                                    if (fs.existsSync(codexAuthPath)) {
-                                        const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
-                                        const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
-                                        if (codexKey) {
-                                            console.log('[ACP] Using API key from ~/.codex/auth.json for model discovery');
-                                            (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
-                                                ? 'codex-api-key'
-                                                : 'openai-api-key';
-                                            (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
-                                                ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
-                                                ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
-                                            };
-                                        }
-                                    }
-                                } catch {
-                                    console.log('[ACP] Could not read ~/.codex/auth.json, skipping');
-                                }
                             }
+                            // Not linked: Codex runs on its own login. A key in ~/.codex/auth.json needs
+                            // no sign-in, and one would write over the ChatGPT login beside it.
                         } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId)) {
                             // Other ACP agents: pass configured authMethodId
                             (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
@@ -13307,16 +13271,19 @@ Write it in the same language as the user's message (or the agent's reply if the
                             const o = acpDiscoverOptions as unknown as Record<string, unknown>;
                             o.env = { ...((o.env as Record<string, string>) ?? {}), ...agentKeyEnv };
                         }
-                        // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
                         const discoverOpts = acpDiscoverOptions as unknown as Record<string, unknown>;
-                        discoverOpts.authMethodId = codexAcpAuthMethodId(
+                        const discoverKey = codexKeyLaunch(
+                            !!provider.acpApiProviderId,
                             discoverOpts.authMethodId as string | undefined,
                             resolvedSpawn.command,
-                            resolvedSpawn.args
+                            resolvedSpawn.args,
+                            withAcpUserEnv(discoverOpts.env as Record<string, string | undefined> | undefined, provider.acpEnv)
                         );
+                        discoverOpts.authMethodId = discoverKey.authMethodId;
+                        discoverOpts.args = discoverKey.args;
                         // Augment env with PATH / isolated npm cache (for the npx fallback)
                         // on top of any auth env set above.
-                        const discoverApiEnv = withAcpUserEnv((acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
+                        const discoverApiEnv = discoverKey.env;
                         (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
                             ...buildAcpEnv(resolvedSpawn.command, discoverApiEnv, resolvedSpawn.args),
                             ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: discoverApiEnv })),
@@ -13952,7 +13919,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                     // Path-based routing: /proxy/{providerId}/v1/responses
                     // Use proxy base URL; the proxy will forward to the linked provider.
                     apiProviderEnv = {
-                        OPENAI_BASE_URL: `http://localhost:${this.port}/proxy/${linkedProvider.id}`,
+                        // An SSH project's Codex can't reach the proxy here.
+                        OPENAI_BASE_URL:
+                            workspacePath && remoteHostService.resolveHostIdForPath(workspacePath)
+                                ? baseURL
+                                : `http://localhost:${this.port}/proxy/${linkedProvider.id}`,
                         // Special-case Copilot: it needs a short-lived OAuth token, not the stored "apiKey" field.
                         OPENAI_API_KEY:
                             linkedProvider.type === 'copilot'
@@ -13977,7 +13948,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         if (apiProviderEnv) {
             // When using external API providers:
             // - Claude Code ACP: skip authMethodId (uses ANTHROPIC_AUTH_TOKEN directly via env)
-            // - Codex ACP: set authMethodId to "openai-api-key" to use OPENAI_API_KEY env var
+            // - Codex ACP: the key goes along with the launch, no sign-in (codexKeyLaunch below)
             authMethodId = provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined;
         } else {
             // Use the configured auth method
@@ -14010,16 +13981,16 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
 
         const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
+        const keyed = codexKeyLaunch(!!codexLinkedProviderId, authMethodId, resolvedSpawn.command, resolvedSpawn.args, apiProviderEnv);
         return {
             command: resolvedSpawn.command,
-            args: resolvedSpawn.args,
+            args: keyed.args,
             cwd: workspacePath || process.cwd(),
             agent: { command: provider.acpCommand, args: provider.acpArgs || [] },
             additionalDirectories: workspacePath ? additionalPathsForWorkspacePath(workspacePath) : undefined,
             mcpServers,
-            // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
-            authMethodId: codexAcpAuthMethodId(authMethodId, resolvedSpawn.command, resolvedSpawn.args),
-            apiProviderEnv,
+            authMethodId: keyed.authMethodId,
+            apiProviderEnv: keyed.env,
             // Store linked provider ID and target model for proxy
             linkedProviderId: codexLinkedProviderId,
             targetModelId: actualTargetModelId,
@@ -25403,6 +25374,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             { ...messageOriginMetadata(userMessageMetadata), steering: true, steeringState: 'queued' },
             (savedMessage, byGo) => {
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
+                this.listSteeredRun(threadId, userMessageMetadata);
                 const queued = this.pendingSteeringMessages.get(threadId) ?? [];
                 queued.push({ id: messageId, role: userMessage.role, parts: userMessage.parts });
                 this.pendingSteeringMessages.set(threadId, queued);
@@ -25454,6 +25426,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             metadata: { ...messageOriginMetadata(userMessageMetadata), steering: true, steeringState: 'queued' },
         });
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
+        this.listSteeredRun(threadId, userMessageMetadata);
 
         // Model copy keeps the original parts so attachments stay inline.
         const queued = this.pendingSteeringMessages.get(threadId) ?? [];
@@ -25461,6 +25434,15 @@ Write it in the same language as the user's message (or the agent's reply if the
         this.pendingSteeringMessages.set(threadId, queued);
         console.log(`[Steering] queued user message for in-flight generation on thread ${threadId} (${queued.length} pending)`);
         return true;
+    }
+
+    /** followUpPatch for a message that joins the turn at work: a routine's run the person steers is listed too. */
+    private listSteeredRun(threadId: string, userMessageMetadata?: Record<string, unknown>): void {
+        if (userMessageMetadata?.automated) return;
+        const patch = followUpPatch(databaseService.getThreadById(threadId)?.metadata, null);
+        if (!patch) return;
+        databaseService.updateThread(threadId, { metadata: patch }, { skipUpdatedAt: true });
+        this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
     }
 
     /**
@@ -28467,8 +28449,12 @@ ${memoryList}`;
         const threadWithMessages = databaseService.getThreadWithMessages(threadId);
         if (savedUserMessageId && threadWithMessages) {
             // A message sent in an archived chat brings it back (by hand or
-            // auto-archived alike): metadata only, under the event below.
-            const revive = revivePatch(threadWithMessages.metadata);
+            // auto-archived alike), and one marked Done is open again:
+            // metadata only, under the event below.
+            const back = revivePatch(threadWithMessages.metadata);
+            // A send with a source is a routine's own prompt, a channel's or
+            // an automation's, not the person's in the app.
+            const revive = opts?.source ? back : followUpPatch(threadWithMessages.metadata, back);
             if (revive) databaseService.updateThread(threadId, { metadata: revive }, { skipUpdatedAt: true });
             // Small metadata event only: the sidebar otherwise kept the old
             // participation time until reload. Never send a message snapshot.
@@ -31125,6 +31111,7 @@ ${memoryList}`;
                     command: launch.command,
                     args: launch.args,
                     spawnCwd: launch.spawnCwd,
+                    stdinFirst: launch.stdinFirst,
                     mcpServers: convertMcpServersToACPFormat(config.mcpServers, { local: !launch.remote }),
                 } as unknown as Record<string, unknown>,
                 acpCommand: provider.acpCommand ?? undefined,

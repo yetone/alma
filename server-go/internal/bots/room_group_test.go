@@ -986,6 +986,50 @@ func TestRoomContextPointsToTheWholeHistoryForWhenItIsNeeded(t *testing.T) {
 	}
 }
 
+// A wake whose timer has fired and only waits for the lock can't be stopped
+// through the timer any more. Taken away by a Stop, it must not run.
+func TestRoomStopTakesAFiredWakeAway(t *testing.T) {
+	g := newGroupFixture(t)
+	room, bot := g.room.ThreadID, DefaultBotID
+	roomWakeDebounce = time.Hour // the timer's own call never comes: the test makes it
+	runner := func() *roomRunner {
+		g.orch.mu.Lock()
+		defer g.orch.mu.Unlock()
+		return g.orch.runnerLocked(room, bot)
+	}
+	busy := func(r *roomRunner) bool {
+		g.orch.mu.Lock()
+		defer g.orch.mu.Unlock()
+		return r.busy || r.timer != nil
+	}
+
+	g.orch.wakeRunner(room, bot)
+	r := runner()
+	g.orch.StopRoom(room)
+	ran := r.ranAt
+	g.orch.runRunner(room, bot)
+	if !r.ranAt.Equal(ran) || busy(r) {
+		t.Fatal("the bot ran after the room was stopped")
+	}
+
+	// A put-off wake is the same.
+	g.orch.mu.Lock()
+	r.retry = time.AfterFunc(time.Hour, func() {})
+	g.orch.mu.Unlock()
+	g.orch.StopRoom(room)
+	g.orch.retryWake(r)
+	if busy(r) {
+		t.Fatal("a put-off wake came back after the room was stopped")
+	}
+
+	// One nobody took away still runs.
+	g.orch.wakeRunner(room, bot)
+	g.orch.runRunner(room, bot)
+	if r.ranAt.Equal(ran) {
+		t.Fatal("a wake nobody stopped must run")
+	}
+}
+
 // ── The triage gate ─────────────────────────────────────────────────────
 
 func TestRoomTriageGateRules(t *testing.T) {

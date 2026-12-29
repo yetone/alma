@@ -236,7 +236,7 @@ func (a *App) sbBotsUnderCard() bool {
 		return false
 	}
 	switch a.sidebarMode {
-	case "project", "gtd":
+	case "project", "gtd", "smart":
 		return !a.selectMode
 	}
 	return a.threadsReady

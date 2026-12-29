@@ -65,11 +65,14 @@ export function shellProbeScript(): string {
 function agentsInShell(): Promise<Set<string>> {
     if (process.platform === 'win32') return Promise.resolve(new Set());
     const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash');
+    // detached: no controlling terminal. An interactive shell with one that is
+    // not in front stops its whole process group, and that was this server.
+    const opts = { timeout: SHELL_TIMEOUT_MS, cwd: os.homedir(), env: { ...process.env, TERM: 'dumb' }, maxBuffer: 1 << 20, detached: true };
     return new Promise(resolve => {
         execFile(
             shell,
             ['-ilc', shellProbeScript()],
-            { timeout: SHELL_TIMEOUT_MS, cwd: os.homedir(), env: { ...process.env, TERM: 'dumb' }, maxBuffer: 1 << 20 },
+            opts,
             (_err, stdout) => resolve(parseShellProbe(String(stdout ?? ''))),
         );
     });

@@ -63,6 +63,9 @@ type Settings struct {
 	// cwd: an SSH project's agent is ssh, started here, while session/new
 	// carries the host's path (Discord: tovelo).
 	SpawnCwd string
+	// StdinFirst goes to the process ahead of the protocol's first message:
+	// what an SSH project's agent needs and its command line must not show.
+	StdinFirst string
 	// ToolProxyServer replaces the tool proxy's MCP server entry
 	// (NodeToolProxyServer: node -e RuntimeCode).
 	ToolProxyServer ToolProxyServerConfig
@@ -531,6 +534,23 @@ func (m *Model) ConnectClient(ctx context.Context) error {
 	return m.connectClient(ctx)
 }
 
+// firstWriter puts first in front of the first write. The connection makes
+// its writes one at a time.
+type firstWriter struct {
+	w     io.Writer
+	first string
+}
+
+func (f *firstWriter) Write(p []byte) (int, error) {
+	if f.first == "" {
+		return f.w.Write(p)
+	}
+	n, err := f.w.Write(append([]byte(f.first), p...))
+	n = max(n-len(f.first), 0)
+	f.first = ""
+	return n, err
+}
+
 func (m *Model) connectClient(ctx context.Context) error {
 	m.debug.ensure()
 	m.mu.Lock()
@@ -560,7 +580,11 @@ func (m *Model) connectClient(ctx context.Context) error {
 		return errors.New("Failed to spawn agent process with stdio")
 	}
 	client := m.newClient()
-	conn := NewClientSideConnection(client, proc.Stdout, proc.Stdin)
+	var stdin io.Writer = proc.Stdin
+	if m.settings.StdinFirst != "" {
+		stdin = &firstWriter{w: proc.Stdin, first: m.settings.StdinFirst}
+	}
+	conn := NewClientSideConnection(client, proc.Stdout, stdin)
 	conn.onConfigOption = m.rememberSessionConfig
 	m.mu.Lock()
 	m.proc, m.client, m.conn = proc, client, conn

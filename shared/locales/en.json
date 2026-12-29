@@ -276,6 +276,15 @@
             "unsupported": "{{model}} has no Fast mode"
         },
         "branchFailed": "Couldn't create the branch",
+        "postBack": {
+            "send": "Send to “{{title}}”",
+            "sendPlain": "Send to its conversation",
+            "sent": "Sent to “{{title}}”",
+            "sentPlain": "Sent to its conversation",
+            "busy": "The conversation is busy, try again in a moment",
+            "gone": "The conversation was deleted",
+            "failed": "Couldn’t send the reply"
+        },
         "forkCommand": {
             "description": "Fork this chat into a new one from its latest message"
         },
@@ -1578,6 +1587,8 @@
             "acpProviderDesc": "Use a configured ACP provider such as Codex CLI or Gemini CLI.",
             "manageProviders": "Manage providers",
             "editor": "Open workspaces in",
+            "editorChoose": "Choose app…",
+            "editorNotApp": "{{name}} isn't an app that can be opened",
             "noAcpProviders": "No ACP providers configured yet."
         },
         "agents": {
@@ -1949,7 +1960,9 @@
             "addLabel": "Add label",
             "noLabels": "No labels created yet",
             "deleteLabelTitle": "Delete label",
-            "deleteLabelDesc": "Are you sure you want to delete this label? Threads using this label will no longer be tagged with it."
+            "deleteLabelDesc": "Are you sure you want to delete this label? Threads using this label will no longer be tagged with it.",
+            "sidebarSmart": "Smart",
+            "sidebarSmartDesc": "AI-grouped by topic"
         },
         "network": {
             "title": "Network",
@@ -2692,7 +2705,11 @@
             "emptyHint": "Ask the agent to do something on a schedule, such as \"every morning at 9, summarize my inbox\".",
             "deleteTitle": "Delete this scheduled task?",
             "deleteDesc": "It won't run again. Chats it already wrote stay.",
-            "postToThread": "Post the result in the chat",
+            "chat": "Chat",
+            "chatNew": "New chat for each run",
+            "chatOwn": "One chat for all runs",
+            "chatPick": "Choose a chat…",
+            "chatCurrent": "Current chat",
             "move": "Move to another chat",
             "moveEmpty": "No chats",
             "moveSearch": "Search chats",
@@ -4212,6 +4229,24 @@
             "archiveGroup": "Archive group",
             "ungroupAll": "Ungroup all",
             "menu": "Group options"
+        },
+        "smart": {
+            "title": "Smart categories",
+            "reclassify": "Reclassify",
+            "reclassifyTip": "Re-group all sessions using the Tool Model",
+            "classifying": "Classifying…",
+            "uncategorized": "Uncategorized",
+            "noToolModel": "Configure a Tool Model in Settings to enable smart classification.",
+            "openSettings": "Open Settings",
+            "failed": "Smart classification failed.",
+            "categoryMenu": "Category options",
+            "renameCategory": "Rename category…",
+            "renameCategoryTitle": "Rename category",
+            "namePlaceholder": "Category name",
+            "emptyName": "Enter a category name",
+            "deleteCategory": "Delete category",
+            "moveToCategory": "Smart category",
+            "moveToUncategorized": "Move to Uncategorized"
         }
     },
     "windowControls": {
@@ -6501,7 +6536,9 @@
             "later": "Later",
             "queuePill": "{{blocked}} waiting on you, {{done}} finished",
             "mutedMark": "Muted",
-            "asleep": "Asleep"
+            "asleep": "Asleep",
+            "grouping": "Grouping",
+            "groupBySmart": "Smart categories"
         },
         "scrub": {
             "label": "Jump by time and project",
@@ -7224,6 +7261,12 @@
             "missing": "{{name}} is no longer on {{computer}}",
             "tooBig": "{{name}} is over 1 MB, too big to show here",
             "failed": "Couldn't get {{name}} from {{computer}}"
+        },
+        "smart": {
+            "classifyFailed": "Couldn't classify sessions: {{error}}",
+            "assignFailed": "Couldn't move chat to category: {{error}}",
+            "renameFailed": "Couldn't rename category: {{error}}",
+            "removeFailed": "Couldn't delete category: {{error}}"
         }
     },
     "themePicker": {

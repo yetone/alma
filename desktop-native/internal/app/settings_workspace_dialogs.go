@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 type wsPickerState struct {
 	dlg        g2Dialog
 	hosts      []api.WSRemoteHost
+	computers  []api.WSComputer // the agents page's, not registered here yet
 	cfgHosts   []api.WSSshConfigHost
 	active     *api.WSRemoteHost
 	browse     *api.WSBrowse
@@ -60,14 +62,39 @@ func (a *App) wsOpenPicker(st *wsState) {
 	go func() {
 		hosts, err := client.WSRemoteHosts(a.ctx)
 		cfg, _ := client.WSSshConfigHosts(a.ctx)
+		pcs, _ := client.WSComputers(a.ctx)
 		a.update(func() {
 			if err != nil {
 				pk.err = wsErrMsg(err)
 				return
 			}
-			pk.hosts, pk.cfgHosts = hosts, cfg
+			pk.hosts = hosts
+			pk.computers, pk.cfgHosts = wsNewComputers(hosts, pcs, cfg)
 		})
 	}()
+}
+
+// wsNewComputers is the agents page's computers that aren't among the hosts,
+// and the ssh config's aliases without the ones those go by.
+func wsNewComputers(hosts []api.WSRemoteHost, pcs []api.WSComputer, cfg []api.WSSshConfigHost) ([]api.WSComputer, []api.WSSshConfigHost) {
+	at := map[string]bool{}
+	for _, h := range hosts {
+		at[h.SSHTarget] = true
+	}
+	var fresh []api.WSComputer
+	for _, m := range pcs {
+		if !at[m.Target] {
+			at[m.Target] = true
+			fresh = append(fresh, m)
+		}
+	}
+	var rest []api.WSSshConfigHost
+	for _, h := range cfg {
+		if !at[h.Alias] {
+			rest = append(rest, h)
+		}
+	}
+	return fresh, rest
 }
 
 func (a *App) wsBrowseTo(pk *wsPickerState, host api.WSRemoteHost, path string) {
@@ -99,14 +126,14 @@ func (a *App) wsPickHost(pk *wsPickerState, h api.WSRemoteHost) {
 	a.wsBrowseTo(pk, h, "")
 }
 
-func (a *App) wsCreateAndPick(pk *wsPickerState, target, source string, after func()) {
+func (a *App) wsCreateAndPick(pk *wsPickerState, name, target, source string, after func()) {
 	pk.err = ""
 	client := a.client
 	if client == nil {
 		return
 	}
 	go func() {
-		h, err := client.WSCreateRemoteHost(a.ctx, target, source)
+		h, err := client.WSCreateRemoteHost(a.ctx, name, target, source)
 		a.update(func() {
 			if err != nil {
 				var we *api.WSError
@@ -219,16 +246,25 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 	T := i18n.T
 	ui.Scroll(c.Key("ws-picker-hosts")).MaxHeight(320).Children(func() {
 		ui.Column(c).Gap(sgStep4).Children(func() {
-			for _, h := range pk.hosts {
-				h := h
-				b := wsListButton(c.Key("h-"+h.ID), p, h.Name, 6.5, 8.125, radiusMd, false)
+			host := func(key, name, target string) ui.Element {
+				b := wsListButton(c.Key(key), p, name, 6.5, 8.125, radiusMd, false)
 				b.Children(func() {
 					ui.Icon(c, siWsServer).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-					ui.Text(c, h.Name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
-					ui.Text(c, h.SSHTarget).Shrink(1).MaxWidth(130).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
+					ui.Text(c, name).Grow(1).Shrink(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
+					ui.Text(c, target).Shrink(1).MaxWidth(130).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1)
 				})
-				if b.Clicked() {
+				return b
+			}
+			for _, h := range pk.hosts {
+				if host("h-"+h.ID, h.Name, h.SSHTarget).Clicked() {
 					a.wsPickHost(pk, h)
+				}
+			}
+			for _, m := range pk.computers {
+				if host("pc-"+m.Name, m.Name, m.Target).Clicked() {
+					a.wsCreateAndPick(pk, m.Name, m.Target, "", func() {
+						pk.computers = slices.DeleteFunc(slices.Clone(pk.computers), func(x api.WSComputer) bool { return x.Target == m.Target })
+					})
 				}
 			}
 			if len(pk.cfgHosts) > 0 {
@@ -247,7 +283,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 					})
 					if b.Clicked() {
 						alias := ch.Alias
-						a.wsCreateAndPick(pk, alias, "ssh_config", func() {
+						a.wsCreateAndPick(pk, "", alias, "ssh_config", func() {
 							out := pk.cfgHosts[:0:0]
 							for _, x := range pk.cfgHosts {
 								if x.Alias != alias {
@@ -259,7 +295,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 					}
 				}
 			}
-			if len(pk.hosts) == 0 && len(pk.cfgHosts) == 0 && !pk.manual {
+			if len(pk.hosts) == 0 && len(pk.computers) == 0 && len(pk.cfgHosts) == 0 && !pk.manual {
 				ui.Text(c, T("workspace.remote.noHosts", "")).FontSize(textXs).LineHeight(lhXs).TextAlign(ui.Center).
 					TextColor(p.MutedForeground).Padding(sgStep12, sgStep6)
 			}
@@ -271,7 +307,7 @@ func (a *App) wsPickerHosts(c *ui.Context, p *theme.Palette, pk *wsPickerState) 
 						if t == "" {
 							return
 						}
-						a.wsCreateAndPick(pk, t, "", func() { pk.manualText, pk.manual = "", false })
+						a.wsCreateAndPick(pk, "", t, "", func() { pk.manualText, pk.manual = "", false })
 					}
 					if in.Submitted() {
 						submit()

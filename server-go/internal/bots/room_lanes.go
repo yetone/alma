@@ -685,7 +685,10 @@ func (o *Orchestrator) ResumeMember(roomID, botID string) bool {
 	return true
 }
 
-// runRunner runs a bot's turns until no wake is left over.
+// runRunner runs a bot's turns until no wake is left over. It is what a
+// wake's timer calls, and r.timer is that wake: Timer.Stop doesn't hold back
+// one that has fired and is waiting for the lock, so a wake taken away in the
+// meantime (Stop, a new word from the owner) is found missing here.
 func (o *Orchestrator) runRunner(roomID, botID string) {
 	o.mu.Lock()
 	st := o.rooms[roomID]
@@ -693,7 +696,7 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 	if st != nil {
 		r = st.runners[botID]
 	}
-	if r == nil {
+	if r == nil || r.timer == nil {
 		o.mu.Unlock()
 		return
 	}
@@ -716,9 +719,9 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 	}
 	r.yieldSince = time.Time{}
 	r.busy = true
-	o.mu.Unlock()
 	for {
-		o.mu.Lock()
+		// o.mu is held from the decision to run until cancel is in place, or
+		// a Stop in between finds nothing to stop.
 		r.pending = false
 		r.pausedRoom = false
 		ctx, cancel := context.WithCancel(context.Background())
@@ -758,12 +761,22 @@ func (o *Orchestrator) runRunner(roomID, botID string) {
 		}
 		if !again {
 			r.busy = false
-		}
-		o.mu.Unlock()
-		if !again {
+			o.mu.Unlock()
 			o.syncRoomGenerating(roomID)
 			return
 		}
+	}
+}
+
+// retryWake is what a put-off wake's timer calls. Like runRunner, it does
+// nothing when the wake was taken away after its timer had fired.
+func (o *Orchestrator) retryWake(r *roomRunner) {
+	o.mu.Lock()
+	gone := r.retry == nil
+	r.retry = nil
+	o.mu.Unlock()
+	if !gone {
+		o.wakeRunner(r.room, r.botID)
 	}
 }
 
@@ -943,9 +956,11 @@ func (o *Orchestrator) dropRoomLanes(ctx context.Context, roomID, botID string) 
 			}
 			if r.timer != nil {
 				r.timer.Stop()
+				r.timer = nil
 			}
 			if r.retry != nil {
 				r.retry.Stop()
+				r.retry = nil
 			}
 			if r.cancel != nil {
 				r.cancel()
@@ -1007,13 +1022,7 @@ func (o *Orchestrator) runLane(ctx context.Context, r *roomRunner) {
 		// Backing off after a rate limit: try again when it is over.
 		r.putOff = true
 		if r.retry == nil {
-			roomID, botID := r.room, r.botID
-			r.retry = time.AfterFunc(wait, func() {
-				o.mu.Lock()
-				r.retry = nil
-				o.mu.Unlock()
-				o.wakeRunner(roomID, botID)
-			})
+			r.retry = time.AfterFunc(wait, func() { o.retryWake(r) })
 		}
 		o.mu.Unlock()
 		return
@@ -1795,13 +1804,7 @@ func (o *Orchestrator) wakeRunnerAt(r *roomRunner, d time.Duration) {
 	if r.retry != nil {
 		return
 	}
-	roomID, botID := r.room, r.botID
-	r.retry = time.AfterFunc(d, func() {
-		o.mu.Lock()
-		r.retry = nil
-		o.mu.Unlock()
-		o.wakeRunner(roomID, botID)
-	})
+	r.retry = time.AfterFunc(d, func() { o.retryWake(r) })
 }
 
 func firstLine(s string) string {

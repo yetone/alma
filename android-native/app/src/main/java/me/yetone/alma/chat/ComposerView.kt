@@ -1548,6 +1548,12 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             if (dedupe != null) last = dedupe
             last?.let { DedupeStrip(it) }
         }
+        val sent = model.postBackNotice
+        AnimatedVisibility(sent != null, enter = enterBottom, exit = exitBottom) {
+            var last by remember { mutableStateOf(sent) }
+            if (sent != null) last = sent
+            last?.let { s -> PostBackStrip(s) { app.open(it, push = true) } }
+        }
         val plugin = model.pluginNotice
         AnimatedVisibility(plugin != null, enter = enterBottom, exit = exitBottom) {
             var last by remember { mutableStateOf(plugin) }

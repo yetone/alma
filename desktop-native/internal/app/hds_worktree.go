@@ -409,6 +409,7 @@ func (cr *hdsCreating) paneSt(a *App, sel hdsSel) *hdcPaneSt {
 		HostID:   cr.host,
 		HostName: hdsHostName(sel.Host),
 		Remote:   sel.Host != nil && sel.Host.Remote,
+		Machine:  cr.ws.Machine,
 		Backend:  a.hdg().chatOf(cr.store.Backend),
 		Pane: herdr.ChatPane{
 			ID:             cr.id,

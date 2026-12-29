@@ -33,6 +33,8 @@ func (a *App) hdsAsk(pd *hdsPending) {
 		s.renameText = ""
 	case "renameGroup":
 		s.renameText = pd.group.Name
+	case "renameSmartCat":
+		s.renameText = pd.smartCat.Name
 	}
 }
 
@@ -127,6 +129,9 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 	case "renameGroup":
 		title = i18n.T("herdr.groups.renameTitle", "Rename group")
 		placeholder = i18n.T("herdr.groups.namePlaceholder", "Group name")
+	case "renameSmartCat":
+		title = i18n.T("sidebar.smart.renameCategoryTitle", "Rename category")
+		placeholder = i18n.T("sidebar.smart.namePlaceholder", "Category name")
 	}
 	cancel := func() {
 		if !s.renameBusy {
@@ -138,6 +143,19 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 			return
 		}
 		label := strings.TrimSpace(s.renameText)
+		if pd.kind == "renameSmartCat" {
+			if label == "" {
+				s.renameErr = i18n.T("sidebar.smart.emptyName", "Enter a category name")
+				return
+			}
+			hostID := ""
+			if sel.Host != nil {
+				hostID = sel.Host.ID
+			}
+			a.hdsSmartRename(hostID, pd.smartCat.ID, label)
+			s.pending = nil
+			return
+		}
 		if pd.kind == "newGroup" || pd.kind == "renameGroup" {
 			cleanName := herdr.CleanThreadGroupName(label)
 			if cleanName == "" {

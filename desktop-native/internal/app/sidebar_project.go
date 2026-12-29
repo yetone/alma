@@ -1807,7 +1807,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		ho = fadeValue(h, sbHoverKey{}, ho, 200*time.Millisecond)
 		newClicked, cardClicked := false, false
 		drawUnreadDot := func() {
-			dot := sbSky.Alpha(0.7)
+			dot := sbNewsInk(p)
 			if failed {
 				dot = p.Destructive.Alpha(0.85)
 			}
@@ -2108,8 +2108,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				if renaming {
 					a.sbRenameInput(c, p, id, title, fg)
 				} else {
+					wt, fg := a.sbTitleFace(p, id, active || sideActive, a.threadUnread(id), fg)
 					tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
-						FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
+						FontWeight(wt).TextColor(fg)
 					lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
 					lit.lightAll(star)
 					a.gwcRedact(tt, fg, gwcBar)

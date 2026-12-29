@@ -618,22 +618,27 @@ func (a *App) assistantActions(c *ui.Context, p *theme.Palette, ts *threadState,
 	})
 }
 
+// versionNav is "‹ 2/2 ›" of a message with other versions: a reply that was
+// regenerated, or a question that was edited. It shows without a hover, as on
+// the phones: after Regenerate nothing else says the old reply is still there
+// (X: @heyiwei5). It waits while a turn runs, as there.
 func (a *App) versionNav(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message) {
 	vc, vi := m.Metadata.VersionCount, m.Metadata.VersionIndex
 	if vc == nil || *vc <= 1 || vi == nil {
 		return
 	}
 	btn := ghostIcon{w: 19.5, radius: radiusMd, icon: 11.4, fg: p.MutedForeground}
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
+	busy := a.generating[ts.id]
+	ui.Row(c.Key("msg-versions")).AlignItems(ui.Center).Shrink(0).Children(func() {
 		b := btn
-		b.disabled = *vi <= 0
-		if b.build(c, p, luChevronLeft, i18n.T("chat.messageMenu.previousVersion", "Previous version")).Clicked() && *vi > 0 {
+		b.disabled = *vi <= 0 || busy
+		if b.build(c, p, luChevronLeft, i18n.T("chat.messageMenu.previousVersion", "Previous version")).Clicked() && !b.disabled {
 			a.switchVersion(ts.id, m.ID, "prev")
 		}
 		ui.Text(c, fmt.Sprintf("%d/%d", *vi+1, *vc)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		b = btn
-		b.disabled = *vi >= *vc-1
-		if b.build(c, p, luChevronRight, i18n.T("chat.messageMenu.nextVersion", "Next version")).Clicked() && *vi < *vc-1 {
+		b.disabled = *vi >= *vc-1 || busy
+		if b.build(c, p, luChevronRight, i18n.T("chat.messageMenu.nextVersion", "Next version")).Clicked() && !b.disabled {
 			a.switchVersion(ts.id, m.ID, "next")
 		}
 	})

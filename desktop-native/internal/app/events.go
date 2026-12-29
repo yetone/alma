@@ -250,6 +250,9 @@ func (a *App) handleEvent(ev api.Event) {
 		// thread not on screen is read when it is drawn (refetchLive).
 		a.refetchLive(t.ID)
 
+	case "smart_categories_updated":
+		a.sbSmartOnEvent(ev.Data)
+
 	case "thread_workspace_set":
 		var d struct {
 			ID            string `json:"id"`

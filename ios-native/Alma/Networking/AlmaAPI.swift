@@ -858,6 +858,33 @@ final class AlmaAPI: Sendable {
         if let q = u.query { path += "?\(q)" }
         return path
     }
+
+    // MARK: Smart Categories
+
+    func smartCategories() async throws -> SmartCategoriesState {
+        SmartCategoriesState(try check(await backend.get("/api/smart-categories")).json)
+    }
+
+    func classifySmartCategories(mode: String = "incremental", language: String = "") async throws -> SmartCategoriesState {
+        var obj: [String: JSONValue] = ["mode": .string(mode)]
+        if !language.isEmpty { obj["language"] = .string(language) }
+        return SmartCategoriesState(try check(await backend.post("/api/smart-categories/classify", json: .object(obj))).json)
+    }
+
+    func assignSmartCategory(threadId: String, categoryId: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["assign": .object(["id": .string(threadId), "categoryId": .string(categoryId)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
+    }
+
+    func renameSmartCategory(id: String, name: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["rename": .object(["id": .string(id), "name": .string(name)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
+    }
+
+    func removeSmartCategory(id: String) async throws -> SmartCategoriesState {
+        let body: JSONValue = .object(["remove": .object(["id": .string(id)])])
+        return SmartCategoriesState(try check(await backend.put("/api/smart-categories", json: body)).json)
+    }
 }
 
 /// A folder on the computer and the folders inside it (GET /api/fs/browse).

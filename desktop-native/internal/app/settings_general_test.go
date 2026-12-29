@@ -1,7 +1,10 @@
 package app
 
 import (
+	"bytes"
+	"image/png"
 	"net/http"
+	"os"
 	"runtime"
 	"testing"
 
@@ -267,5 +270,32 @@ func TestSettingsGeneralToolThinkingInModelsCard(t *testing.T) {
 			t.Errorf("lang=%s query=%q: jump opened Advanced", tc.lang, tc.query)
 		}
 		sh.frames(300)
+	}
+}
+
+// A profile that never touched auto-approve shows it off, with "Ask only
+// for high-risk commands" under it, and turning it on is saved: the server
+// approves only on a stored true (#301; X: @T_t__biu).
+func TestSettingsGeneralAutoApproveNeverSet(t *testing.T) {
+	sAdvOpen = map[string]bool{}
+	t.Cleanup(func() { sAdvOpen = map[string]bool{} })
+	sh := newSettingsHarness(t, "general", 1400)
+	sh.frames(20)
+	if dir := os.Getenv("ALMA_SHOTS"); dir != "" {
+		var buf bytes.Buffer
+		_ = png.Encode(&buf, sh.tt.Image())
+		_ = os.WriteFile(dir+"/auto-approve.png", buf.Bytes(), 0o644)
+	}
+	const risk = "Ask only for high-risk commands"
+	if sh.a.sw.on("security.autoApproveToolRequests") || !sh.tt.HasText(risk) {
+		t.Fatalf("shown on with nothing stored: %q", sh.tt.Texts())
+	}
+	sh.click(t, "Auto-approve all tool requests")
+	sh.frames(200)
+	if !sh.a.sw.on("security.autoApproveToolRequests") || sh.tt.HasText(risk) {
+		t.Fatalf("still off after a click: %q", sh.tt.Texts())
+	}
+	if sh.putCount() == 0 {
+		t.Fatal("turning it on was not saved")
 	}
 }

@@ -276,6 +276,15 @@
             "unsupported": "{{model}} には Fast モードがありません"
         },
         "branchFailed": "ブランチを作成できませんでした",
+        "postBack": {
+            "send": "「{{title}}」に送る",
+            "sendPlain": "元の会話に送る",
+            "sent": "「{{title}}」に送りました",
+            "sentPlain": "元の会話に送りました",
+            "busy": "会話が処理中です。少し待ってからもう一度お試しください",
+            "gone": "会話は削除されています",
+            "failed": "返信を送れませんでした"
+        },
         "forkCommand": {
             "description": "最新のメッセージまでをコピーした新しいチャットに分岐します"
         },
@@ -1673,6 +1682,8 @@
             "acpProviderDesc": "Codex CLI や Gemini CLI など、設定済みの ACP provider を使います。",
             "manageProviders": "Providers を管理",
             "editor": "ワークスペースを開くアプリ",
+            "editorChoose": "アプリを選択…",
+            "editorNotApp": "{{name}} は開けるアプリではありません",
             "noAcpProviders": "ACP provider はまだ設定されていません。"
         },
         "channels": {
@@ -1927,7 +1938,9 @@
             "addLabel": "ラベルを追加",
             "noLabels": "ラベルがまだ作成されていません",
             "deleteLabelTitle": "ラベルを削除",
-            "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルを使用している会話はタグ付けされなくなります。"
+            "deleteLabelDesc": "このラベルを削除してもよろしいですか？このラベルを使用している会話はタグ付けされなくなります。",
+            "sidebarSmart": "スマート",
+            "sidebarSmartDesc": "ツールモデルでトピック別に自動分類"
         },
         "network": {
             "title": "ネットワーク",
@@ -2670,7 +2683,11 @@
             "emptyHint": "エージェントに「毎朝 9 時に受信箱を要約して」のように頼むと作成されます。",
             "deleteTitle": "このスケジュールタスクを削除しますか？",
             "deleteDesc": "今後は実行されません。作成済みのスレッドは残ります。",
-            "postToThread": "結果を会話に投稿",
+            "chat": "会話",
+            "chatNew": "実行ごとに新しい会話",
+            "chatOwn": "すべての実行を同じ会話で",
+            "chatPick": "会話を選択…",
+            "chatCurrent": "現在の会話",
             "move": "別の会話に移動",
             "moveEmpty": "会話がありません",
             "moveSearch": "会話を検索",
@@ -4194,6 +4211,24 @@
             "archiveGroup": "グループをアーカイブ",
             "ungroupAll": "グループを解除",
             "menu": "グループオプション"
+        },
+        "smart": {
+            "title": "スマート分類",
+            "reclassify": "再分類",
+            "reclassifyTip": "ツールモデルですべてのセッションを再分類します",
+            "classifying": "分類中…",
+            "uncategorized": "未分類",
+            "noToolModel": "スマート分類を有効にするには、設定でツールモデルを構成してください。",
+            "openSettings": "設定を開く",
+            "failed": "スマート分類に失敗しました。",
+            "categoryMenu": "カテゴリー操作",
+            "renameCategory": "カテゴリー名を変更…",
+            "renameCategoryTitle": "カテゴリー名を変更",
+            "namePlaceholder": "カテゴリー名",
+            "emptyName": "カテゴリー名を入力してください",
+            "deleteCategory": "カテゴリーを削除",
+            "moveToCategory": "スマート分類",
+            "moveToUncategorized": "未分類に移動"
         }
     },
     "windowControls": {
@@ -6463,7 +6498,9 @@
             "later": "あとで",
             "queuePill": "{{blocked}} 件が対応待ち、{{done}} 件が完了",
             "mutedMark": "ミュート中",
-            "asleep": "スリープ中"
+            "asleep": "スリープ中",
+            "grouping": "グループ化",
+            "groupBySmart": "スマート分類"
         },
         "scrub": {
             "label": "時間とプロジェクトで移動",
@@ -7177,6 +7214,12 @@
             "missing": "{{name}} は{{computer}}にもうありません",
             "tooBig": "{{name}} は 1 MB を超えているため、ここには表示できません",
             "failed": "{{computer}}から {{name}} を取得できませんでした"
+        },
+        "smart": {
+            "classifyFailed": "セッションを分類できませんでした：{{error}}",
+            "assignFailed": "チャットをカテゴリーに移動できませんでした：{{error}}",
+            "renameFailed": "カテゴリー名を変更できませんでした：{{error}}",
+            "removeFailed": "カテゴリーを削除できませんでした：{{error}}"
         }
     },
     "themePicker": {

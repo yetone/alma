@@ -57,6 +57,9 @@ type SessionConfig struct {
 	// SpawnCwd is where the process starts when that is not Cwd (an SSH
 	// project's ssh).
 	SpawnCwd string
+	// StdinFirst is what the process reads before the protocol: an SSH
+	// project's agent's environment.
+	StdinFirst string
 	// AdditionalDirectories are the project's additional folders, the
 	// session's additionalDirectories.
 	AdditionalDirectories []string

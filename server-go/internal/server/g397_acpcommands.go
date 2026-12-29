@@ -109,10 +109,12 @@ func acpCommandsConfig(ctx context.Context, db *sql.DB, threadID string, p *json
 		cwd = wd
 	}
 	spawn := host.ResolveAcpSpawn(acpCommand, args)
+	authMethodID, launchArgs, env := acpsession.CodexKeyLaunch(false, authMethodID, spawn.Command, spawn.Args,
+		acpsession.WithAcpUserEnv(acpsession.AcpAgentKeyEnv(acpCommand, apiKey), p.Val("acpEnv")), nil)
 	c := nodebridge.TurnACPConfig{
-		Command: spawn.Command, Args: spawn.Args, Cwd: cwd,
+		Command: spawn.Command, Args: launchArgs, Cwd: cwd,
 		AuthMethodID:   authMethodID,
-		APIProviderEnv: acpsession.WithAcpUserEnv(acpsession.AcpAgentKeyEnv(acpCommand, apiKey), p.Val("acpEnv")),
+		APIProviderEnv: env,
 	}
 	if remote, _ := acpWorkspaceAt(ctx, db, cwd); remote != "" {
 		c.MCPServers = acpsession.ConvertMCPServers(servers)

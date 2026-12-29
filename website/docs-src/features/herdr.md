@@ -50,7 +50,7 @@ While an agent works, Alma keeps the computer from going to sleep on its own, so
 
 ## How much quota is left
 
-The foot of the sidebar shows what each account has left, so you don't have to open them one by one. Each vendor shows its tightest window, and with several accounts at one vendor, the account with the most left. Click it for every account, with what is left in each window and when it resets. Pin the accounts you always want to see.
+The foot of the sidebar shows what each account has left, so you don't have to open them one by one. Each vendor shows its tightest window (for Antigravity, of Gemini's own quota), and with several accounts at one vendor, the account with the most left. Click it for every account, with what is left in each window and when it resets. Click a window there to have its figure in the sidebar instead: the 5 hours or the week, or both. Pin the accounts you always want to see.
 
 - **Claude Code**, **Codex** and **Antigravity** need no setup: Alma reads the usage they record on this computer. When an agent hasn't run for a while, its figure says what time it is from.
 - With **Magpie** as a provider, the accounts it manages are listed too, including those with only a balance.
@@ -91,7 +91,7 @@ Alma runs agents in Herdr Core. If you already have chats in the herdr TUI, a no
 
 One Alma can drive the agents of several computers. In **Add computer…**, paste the pairing link from **Settings › Remote Access** in Alma on the other computer. Alma connects straight over the local network when it can, and through the end-to-end encrypted Alma relay otherwise.
 
-A computer without Alma works too, as long as you can `ssh` to it: enter `user@host` (or a name from your `~/.ssh/config`) in the same dialog. If it wants a password, the dialog asks once and uses it to put this computer's SSH key there; Alma doesn't keep it. If Herdr Core isn't there yet, Alma offers to install it. That computer then shows in **New Workspace**, where you pick its folder and an agent installed on it; what runs there goes on when your own computer sleeps. This needs Herdr Core on the computer Alma runs on, and is for macOS and Linux computers at the other end. New worktrees and model choices aren't offered there yet.
+A computer without Alma works too, as long as you can `ssh` to it: enter `user@host` (or a name from your `~/.ssh/config`) in the same dialog. If it wants a password, the dialog asks once and uses it to put this computer's SSH key there; Alma doesn't keep it. If Herdr Core isn't there yet, Alma offers to install it. That computer then shows in **New Workspace**, where you pick its folder and an agent installed on it; what runs there goes on when your own computer sleeps. This needs Herdr Core on the computer Alma runs on, and is for macOS and Linux computers at the other end. **Delete** on a chat there ends it on that computer and leaves the agent's own session files in place. New worktrees and model choices aren't offered there yet.
 
 To see the list computer by computer, choose **Group by workspace** in the list's **More** menu on the desktop: each computer you reach over SSH gets a heading with its workspaces under it, and the **+** on the heading starts a workspace there.
 

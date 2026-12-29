@@ -426,7 +426,7 @@ func (a *App) wsAddHost(st *wsState) {
 	st.addingHost, st.addHostErr = true, ""
 	client := a.client
 	go func() {
-		_, err := client.WSCreateRemoteHost(a.ctx, target, "")
+		_, err := client.WSCreateRemoteHost(a.ctx, "", target, "")
 		var we *api.WSError
 		dup := errors.As(err, &we) && we.Host != nil
 		var hosts []api.WSRemoteHost

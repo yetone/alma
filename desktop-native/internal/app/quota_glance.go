@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
 	"net/http"
 	"reflect"
@@ -29,6 +30,7 @@ const (
 	quotaMarkMax = 4
 	quotaLow     = 10 // percent left from which a figure stands out
 	quotaPinKey  = "alma-quota-pins"
+	quotaWinKey  = "alma-quota-windows"
 
 	quotaPanelW = 332
 	quotaNameW  = 96 // the windows' names, so every bar starts at one line
@@ -41,6 +43,9 @@ type quotaGlance struct {
 	open bool
 	pres presence
 	pins []string // the accounts chosen for the foot, by id; nil until read
+	// wins are the windows chosen as an account's figures, by its id
+	// (quotaWinID); an account without any shows its tightest.
+	wins map[string][]string
 	read bool
 }
 
@@ -175,8 +180,10 @@ func (a *App) quotaFetch(f *quotaFrom, refresh bool) {
 
 // quotaLeft is what is left of the account in percent, and the window that
 // says so: its tightest one, of the group of models with the most left when
-// it counts by group. A window of one model only ("7 days · Fable") is not
-// the account's. ok is false when no window gives a figure.
+// it counts by group. Antigravity's is Gemini's: what it lends of Claude and
+// GPT hid that Gemini was nearly used up (X: @Gordo_Cheung). A window of one
+// model only ("7 days · Fable") is not the account's. ok is false when no
+// window gives a figure.
 func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok bool) {
 	type tight struct {
 		left float64
@@ -199,6 +206,12 @@ func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok
 			}
 		}
 	}
+	if quotaVendor(q) == "agy" {
+		own := slices.DeleteFunc(slices.Clone(groups), func(g string) bool { return !strings.Contains(strings.ToLower(g), "gemini") })
+		if len(own) > 0 {
+			groups = own
+		}
+	}
 	for i, g := range groups {
 		if t := least[g]; i == 0 || t.left > left {
 			left, by, ok = t.left, t.by, true
@@ -207,7 +220,40 @@ func quotaLeft(q *api.QuotaAccount) (left float64, by api.GatewayQuotaWindow, ok
 	return left, by, ok
 }
 
-// quotaFigure is the account's figure in the foot.
+// quotaWinID names a window within its account.
+func quotaWinID(w api.GatewayQuotaWindow) string { return w.Group + "|" + w.Name }
+
+// quotaMark is one figure in the foot, and the window it is of.
+type quotaMark struct {
+	text string
+	low  bool
+	by   api.GatewayQuotaWindow
+	win  bool // by is set
+}
+
+// quotaFigures are the account's figures in the foot: the windows chosen for
+// it, in the panel's order, else the one that says what is left.
+func quotaFigures(q *api.QuotaAccount, wins []string) (out []quotaMark) {
+	if len(wins) > 0 {
+		for _, w := range quotaByGroup(q.Windows) {
+			if w.Text == "" && !w.Unlimited && slices.Contains(wins, quotaWinID(w)) {
+				left := max(0, min(100, 100-w.Used))
+				out = append(out, quotaMark{brOaPct(math.Round(left)), left <= quotaLow, w, true})
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	text, low := quotaFigure(q)
+	if text == "" {
+		return nil
+	}
+	_, by, ok := quotaLeft(q)
+	return []quotaMark{{text, low, by, ok}}
+}
+
+// quotaFigure is the account's figure in the foot when none is chosen.
 func quotaFigure(q *api.QuotaAccount) (text string, low bool) {
 	if left, _, ok := quotaLeft(q); ok {
 		return brOaPct(math.Round(left)), left <= quotaLow
@@ -254,8 +300,9 @@ func quotaOrder(all []api.QuotaAccount) []*api.QuotaAccount {
 func quotaRanked(rank map[string]int, v string) bool { _, ok := rank[v]; return ok }
 
 // quotaChosen are the accounts for the foot: the ones pinned, else each
-// vendor's account with the most left, which is the one to go on with.
-func quotaChosen(list []*api.QuotaAccount, pins []string) (out []*api.QuotaAccount) {
+// vendor's: those with a window chosen, or the one with the most left, which
+// is the one to go on with.
+func quotaChosen(list []*api.QuotaAccount, pins []string, wins map[string][]string) (out []*api.QuotaAccount) {
 	for _, q := range list {
 		if text, _ := quotaFigure(q); text != "" && slices.Contains(pins, q.ID) {
 			out = append(out, q)
@@ -264,7 +311,12 @@ func quotaChosen(list []*api.QuotaAccount, pins []string) (out []*api.QuotaAccou
 	if len(out) > 0 {
 		return out
 	}
-	at := map[string]int{}
+	at, picked := map[string]int{}, map[string]bool{}
+	for _, q := range list {
+		if len(wins[q.ID]) > 0 {
+			picked[quotaVendor(q)] = true
+		}
+	}
 	for _, q := range list {
 		left, _, ok := quotaLeft(q)
 		if !ok {
@@ -272,7 +324,11 @@ func quotaChosen(list []*api.QuotaAccount, pins []string) (out []*api.QuotaAccou
 		}
 		v := quotaVendor(q)
 		i, seen := at[v]
-		if !seen {
+		if picked[v] {
+			if len(wins[q.ID]) > 0 {
+				out = append(out, q)
+			}
+		} else if !seen {
 			at[v] = len(out)
 			out = append(out, q)
 		} else if most, _, _ := quotaLeft(out[i]); left > most {
@@ -282,38 +338,88 @@ func quotaChosen(list []*api.QuotaAccount, pins []string) (out []*api.QuotaAccou
 	return out
 }
 
-func (g *quotaGlance) pinned() []string {
-	if !g.read {
-		g.read = true
-		if raw, ok := cvLocalGet(quotaPinKey); ok {
-			_ = json.Unmarshal([]byte(raw), &g.pins)
-		}
+func (g *quotaGlance) load() {
+	if g.read {
+		return
 	}
+	g.read = true
+	if raw, ok := cvLocalGet(quotaPinKey); ok {
+		_ = json.Unmarshal([]byte(raw), &g.pins)
+	}
+	if raw, ok := cvLocalGet(quotaWinKey); ok {
+		_ = json.Unmarshal([]byte(raw), &g.wins)
+	}
+}
+
+func (g *quotaGlance) pinned() []string {
+	g.load()
 	return g.pins
 }
 
-func (g *quotaGlance) togglePin(id string) {
-	pins := slices.Clone(g.pinned())
-	if i := slices.Index(pins, id); i >= 0 {
-		pins = slices.Delete(pins, i, i+1)
-	} else {
-		pins = append(pins, id)
-	}
-	g.pins = pins
-	raw, _ := json.Marshal(pins)
-	cvLocalSet(quotaPinKey, string(raw))
+func (g *quotaGlance) windows() map[string][]string {
+	g.load()
+	return g.wins
 }
 
-// quotaTip is a mark's line in the tooltip.
-func quotaTip(q *api.QuotaAccount, now time.Time) string {
+func (g *quotaGlance) keep(pins []string, wins map[string][]string) {
+	g.pins, g.wins = pins, wins
+	raw, _ := json.Marshal(pins)
+	cvLocalSet(quotaPinKey, string(raw))
+	raw, _ = json.Marshal(wins)
+	cvLocalSet(quotaWinKey, string(raw))
+}
+
+// togglePin puts an account in the foot or takes it out, with the windows
+// chosen of it. The first one pinned keeps the accounts that already have a
+// window chosen: theirs were put there too.
+func (g *quotaGlance) togglePin(id string) {
+	pins, wins := slices.Clone(g.pinned()), maps.Clone(g.windows())
+	if i := slices.Index(pins, id); i >= 0 {
+		pins = slices.Delete(pins, i, i+1)
+		delete(wins, id)
+	} else {
+		if len(pins) == 0 {
+			pins = slices.Sorted(maps.Keys(wins))
+		}
+		if !slices.Contains(pins, id) {
+			pins = append(pins, id)
+		}
+	}
+	g.keep(pins, wins)
+}
+
+// toggleWindow makes a window one of its account's figures in the foot, or
+// no longer one. With accounts pinned, the account is pinned with it.
+func (g *quotaGlance) toggleWindow(id, win string) {
+	pins, wins := slices.Clone(g.pinned()), maps.Clone(g.windows())
+	if wins == nil {
+		wins = map[string][]string{}
+	}
+	of := slices.Clone(wins[id])
+	if i := slices.Index(of, win); i >= 0 {
+		of = slices.Delete(of, i, i+1)
+	} else {
+		of = append(of, win)
+		if len(pins) > 0 && !slices.Contains(pins, id) {
+			pins = append(pins, id)
+		}
+	}
+	if wins[id] = of; len(of) == 0 {
+		delete(wins, id)
+	}
+	g.keep(pins, wins)
+}
+
+// quotaTip is a figure's line in the tooltip.
+func quotaTip(q *api.QuotaAccount, m quotaMark, now time.Time) string {
 	s := q.Name
 	if q.Label != "" {
 		s += " · " + q.Label
 	}
-	if _, by, ok := quotaLeft(q); ok {
-		s += " · " + gwQuotaWindowName(by) + " · " + brOaClT("left", "{{pct}} left", "pct", brOaPct(math.Round(100-by.Used)))
-		if by.ResetsAt != "" {
-			s += " · " + brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(by.ResetsAt, now))
+	if m.win {
+		s += " · " + gwQuotaWindowName(m.by) + " · " + brOaClT("left", "{{pct}} left", "pct", m.text)
+		if m.by.ResetsAt != "" {
+			s += " · " + brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(m.by.ResetsAt, now))
 		}
 	} else if q.Balance != "" {
 		s += " · " + q.Balance
@@ -361,9 +467,48 @@ func quotaBrand(q *api.QuotaAccount) *ui.SVG {
 const (
 	quotaMarkBox = 12
 	quotaMarkGap = 3.5
+	quotaMarkFig = 5 // between two figures of one account
 	quotaMarkSep = 8
 	quotaMarkPad = 5.6875
 )
+
+// quotaShown is an account in the foot with its figures.
+type quotaShown struct {
+	q      *api.QuotaAccount
+	figs   []quotaMark
+	chosen bool // the figures were, in the panel
+}
+
+// quotaFit leaves out what a foot with room for that much has no place for,
+// from the end: the accounts Alma picked itself before a figure someone
+// chose.
+func quotaFit(marks []quotaShown, room float32, wide func(text string) float32) []quotaShown {
+	if len(marks) > quotaMarkMax {
+		marks = marks[:quotaMarkMax]
+	}
+	for len(marks) > 0 {
+		need := float32(len(marks)-1) * quotaMarkSep
+		last := len(marks) - 1
+		for i, m := range marks {
+			need += quotaMarkBox + quotaMarkGap + float32(len(m.figs)-1)*quotaMarkFig
+			for _, f := range m.figs {
+				need += wide(f.text)
+			}
+			if !m.chosen {
+				last = i
+			}
+		}
+		if need <= room {
+			break
+		}
+		if m := &marks[last]; m.chosen && len(m.figs) > 1 {
+			m.figs = m.figs[:len(m.figs)-1]
+		} else {
+			marks = slices.Delete(marks, last, last+1)
+		}
+	}
+	return marks
+}
 
 // quotaMarks draws as many of the chosen accounts as fit in a foot w wide
 // with taken of it in use.
@@ -374,27 +519,23 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 		return
 	}
 	list := quotaOrder(f.accounts)
-	type mark struct {
-		q    *api.QuotaAccount
-		text string
-		low  bool
+	var marks []quotaShown
+	for _, q := range quotaChosen(list, g.pinned(), g.windows()) {
+		wins := g.windows()[q.ID]
+		if figs := quotaFigures(q, wins); len(figs) > 0 {
+			marks = append(marks, quotaShown{q, figs, len(wins) > 0})
+		}
 	}
-	var marks []mark
-	var tips []string
-	used, now := float32(2*quotaMarkPad), time.Now()
-	for _, q := range quotaChosen(list, g.pinned()) {
-		text, low := quotaFigure(q)
+	marks = quotaFit(marks, w-taken-2*quotaMarkPad, func(text string) float32 {
 		tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11, Weight: 500})
-		need := quotaMarkBox + quotaMarkGap + tw + 1
-		if len(marks) > 0 {
-			need += quotaMarkSep
+		return tw + 1
+	})
+	var tips []string
+	now := time.Now()
+	for _, m := range marks {
+		for _, f := range m.figs {
+			tips = append(tips, quotaTip(m.q, f, now))
 		}
-		if len(marks) == quotaMarkMax || used+need > w-taken {
-			break
-		}
-		used += need
-		marks = append(marks, mark{q, text, low})
-		tips = append(tips, quotaTip(q, now))
 	}
 	title := i18n.T("sidebar.quota.title", "Quota left")
 	if len(marks) == 0 {
@@ -418,14 +559,19 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 		for _, m := range marks {
 			ui.Row(c.Key(m.q.ID)).Gap(quotaMarkGap).AlignItems(ui.Center).Shrink(0).Children(func() {
 				quotaIcon(c, p, m.q, quotaMarkBox)
-				fg := p.MutedForeground
-				if m.low {
-					fg = brOaRed500
+				for i, f := range m.figs {
+					fg := p.MutedForeground
+					if f.low {
+						fg = brOaRed500
+					}
+					if m.q.AsOf != "" {
+						fg = fg.Alpha(0.55) // the figure of an earlier day
+					}
+					t := ui.Text(c, f.text).FontSize(11).FontWeight(500).LineHeight(lhXs).TextColor(fg).NoWrap()
+					if i > 0 {
+						t.Margin(0, 0, 0, quotaMarkFig-quotaMarkGap)
+					}
 				}
-				if m.q.AsOf != "" {
-					fg = fg.Alpha(0.55) // the figure of an earlier day
-				}
-				ui.Text(c, m.text).FontSize(11).FontWeight(500).LineHeight(lhXs).TextColor(fg).NoWrap()
 			})
 		}
 	})
@@ -571,13 +717,37 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 					}
 				}
 			}
+			id := quotaWinID(w)
 			w.Group = ""
-			ui.Row(c.Key(i)).Height(16.25).Gap(8).AlignItems(ui.Center).PaddingStart(20.5).Children(func() {
-				if w.Text != "" || w.Unlimited {
+			if w.Text != "" || w.Unlimited {
+				ui.Row(c.Key(i)).Height(16.25).Gap(8).AlignItems(ui.Center).PaddingStart(20.5).Children(func() {
 					small(gwQuotaWindowName(w), p.MutedForeground).Grow(1).MinWidth(0)
 					small(gwQuotaWindowLeft(w), p.MutedForeground).Shrink(1).MinWidth(0)
-					return
-				}
+				})
+				continue
+			}
+			// The whole line is the window's pin; its mark stands under the
+			// account's own.
+			on := slices.Contains(g.windows()[q.ID], id)
+			icon, label := sbIPin, i18n.T("sidebar.quota.pin", "Show in the sidebar")
+			if on {
+				icon, label = sbIPinFill, i18n.T("sidebar.quota.unpin", "Take out of the sidebar")
+			}
+			line := ui.ButtonBase(c.Key(i)).Height(16.25).Gap(8).Justify(ui.Start).AlignItems(ui.Center).
+				Label(gwQuotaWindowName(w) + ": " + label).Tooltip(label)
+			if line.Clicked() {
+				g.toggleWindow(q.ID, id)
+			}
+			name := p.MutedForeground
+			if line.Hovered() {
+				name = p.Foreground
+			}
+			line.Children(func() {
+				ui.Row(c).Size(12.5, 14).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+					if on || line.Hovered() {
+						ui.Icon(c, icon).Size(10, 10).TextColor(p.MutedForeground)
+					}
+				})
 				left := max(0, min(100, 100-w.Used))
 				ink := p.Foreground.Alpha(0.55)
 				switch {
@@ -586,7 +756,7 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 				case left <= 30:
 					ink = brOaYellow
 				}
-				small(gwQuotaWindowName(w), p.MutedForeground).Width(quotaNameW).Shrink(0)
+				small(gwQuotaWindowName(w), name).Width(quotaNameW).Shrink(0)
 				ui.Row(c).Height(3).Grow(1).MinWidth(0).Radius(999).Background(p.Foreground.Alpha(0.08)).Clip().Children(func() {
 					ui.Box(c).Height(3).Grow(float32(left / 100)).Background(ink)
 					ui.Box(c).Height(3).Grow(float32(1 - left/100))

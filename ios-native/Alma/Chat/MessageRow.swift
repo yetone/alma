@@ -1204,6 +1204,7 @@ private struct AssistantRow: View {
             }
             // Not the reply being written: Branch, whatever is running.
             if quotable { BranchMenuItem(thread: thread, message: message) }
+            if quotable, !workOnly { PostBackMenuItem(thread: thread, message: message) }
             if !workOnly { Divider() }
         }
         if !workOnly {

@@ -56,8 +56,9 @@ type sbGtdItem struct {
 	color string // a label header's dot
 	count int
 	open  bool
-	ti    int // the thread, as an index into a.threads
-	more  int // hidden rows behind Show more
+	list  []int // a header's threads, as indexes into a.threads
+	ti    int   // the thread, as an index into a.threads
+	more  int   // hidden rows behind Show more
 	exp   bool
 	gap   bool       // a header after another group's rows: air above it
 	last  bool       // a group's last row (or its Show more): its rule ends short
@@ -85,8 +86,10 @@ func sbSameLabels(a, b []api.UISThreadLabel) bool {
 }
 
 // sbGtdOpen reports a section's open state (closed unless saved open, except
-// status-in_progress which opens automatically while it has live active
-// threads unless the user explicitly collapsed it).
+// the Inbox, which is open until the user shuts it: a chat goes back there
+// when its reply ends, and behind a shut header it looked gone (X:
+// @nnnnnnmsl); and status-in_progress, which opens automatically while it has
+// live active threads unless the user explicitly collapsed it).
 func (a *App) sbGtdOpen(sec string) bool {
 	o := a.sb.gtdOpen
 	switch {
@@ -97,7 +100,7 @@ func (a *App) sbGtdOpen(sec string) bool {
 		if v, set := o[id]; set {
 			return v
 		}
-		return id == "in_progress" && a.sb.gtdInProgressLive
+		return id == "inbox" || id == "in_progress" && a.sb.gtdInProgressLive
 	case strings.HasPrefix(sec, "label-"):
 		return o["label:"+sec[len("label-"):]]
 	}
@@ -325,13 +328,13 @@ func (a *App) sbGtdBuild() {
 	}
 	if nf := len(pinnedFav) + len(fav); nf > 0 {
 		open := a.sbGtdOpen("favorites")
-		header(sbGtdItem{key: "favorites", kind: sbGKHeader, sec: "favorites", title: i18n.T("sidebar.gtd.favorites", "Favorites"), icon: luStar, amber: true, count: nf, open: open})
+		// Combine pinned and unpinned favorites so unpinned Lead children
+		// still nest cleanly under a pinned favorite Lead parent.
+		allFav := make([]int, 0, nf)
+		allFav = append(allFav, pinnedFav...)
+		allFav = append(allFav, fav...)
+		header(sbGtdItem{key: "favorites", kind: sbGKHeader, sec: "favorites", title: i18n.T("sidebar.gtd.favorites", "Favorites"), icon: luStar, amber: true, count: nf, open: open, list: allFav})
 		if open {
-			// Combine pinned and unpinned favorites so unpinned Lead children
-			// still nest cleanly under a pinned favorite Lead parent.
-			allFav := make([]int, 0, nf)
-			allFav = append(allFav, pinnedFav...)
-			allFav = append(allFav, fav...)
 			rows(allFav, "favorites")
 		}
 	}
@@ -343,7 +346,7 @@ func (a *App) sbGtdBuild() {
 		}
 		sec := "status-" + st.id
 		open := a.sbGtdOpen(sec)
-		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: i18n.T(st.key, st.en), icon: st.icon, count: len(list), open: open})
+		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: i18n.T(st.key, st.en), icon: st.icon, count: len(list), open: open, list: list})
 		if open && len(list) > 0 {
 			rows(list, sec)
 		}
@@ -353,7 +356,7 @@ func (a *App) sbGtdBuild() {
 		list := byLabel[lb.ID]
 		sec := "label-" + lb.ID
 		open := a.sbGtdOpen(sec)
-		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: lb.Name, icon: sbITag, color: lb.Color, count: len(list), open: open})
+		header(sbGtdItem{key: sec, kind: sbGKHeader, sec: sec, title: lb.Name, icon: sbITag, color: lb.Color, count: len(list), open: open, list: list})
 		if open && len(list) > 0 {
 			rows(list, sec)
 		}
@@ -727,6 +730,32 @@ func (a *App) sbGtdItemView(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 	}
 }
 
+// sbGtdNews is an unread chat behind a shut header, a failed one first; ""
+// when nothing waits there. The open chat is being read, and an archived one
+// has no mark of its own either (sbGtdRow).
+func (a *App) sbGtdNews(it *sbGtdItem) string {
+	if it.open || len(a.unread) == 0 {
+		return ""
+	}
+	news := ""
+	for _, ti := range it.list {
+		if ti >= len(a.threads) {
+			break
+		}
+		t := &a.threads[ti]
+		if t.ID == a.current || !a.threadUnread(t.ID) || a.sbBusy(t.ID) || ux38Archived(t) {
+			continue
+		}
+		if a.ux26Failed(t.ID) {
+			return t.ID
+		}
+		if news == "" {
+			news = t.ID
+		}
+	}
+	return news
+}
+
 // sbGtdHeader is a collapsible group: its icon (a label's dot) in the
 // icon column, the name, the chevron while shut or under the pointer, and
 // the count in bare muted figures, as a project's header.
@@ -770,6 +799,9 @@ func (a *App) sbGtdHeader(c *ui.Context, p *theme.Palette, it *sbGtdItem) {
 			ch.Rotate(ch.AnimateWith(sbGtdChevKey{}, rot, sbProjChevDur, sbGtdChevEase))
 			ch.Opacity(fadeValue(ch, sbGtdChevShowKey{}, show, hoverDuration))
 		})
+		if id := a.sbGtdNews(it); id != "" {
+			ui.Box(c.Key("news")).Size(6, 6).Radius(3).Shrink(0).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
+		}
 		if it.count > 0 {
 			ui.Text(c, strconv.Itoa(it.count)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
 				TextColor(p.MutedForeground.Alpha(0.8)).NoWrap().Shrink(0)
@@ -879,8 +911,9 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			if renaming {
 				a.sbRenameInput(c, p, id, title, p.Foreground)
 			} else {
+				wt, tfg := a.sbTitleFace(p, id, active || sideActive, unread, tfg)
 				tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active || sideActive)).TextColor(tfg)
+					FontSize(mgText).LineHeight(lhSm).FontWeight(wt).TextColor(tfg)
 				lit := a.sbLamp(c, p, row, tt, id, tfg, active || sideActive || on || menuOpen) // sidebar_lamp.go
 				lit.lightAll(marks...)
 				a.gwcRedact(tt, tfg, gwcBar)
@@ -903,7 +936,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			})
 		case unread && !canArchive:
 			ui.Row(c).Absolute().Right(9.75).Top(0).Bottom(0).AlignItems(ui.Center).PassThrough().Children(func() {
-				ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(a.ux26DotColor(p, id))
+				ui.Box(c).Size(6, 6).Radius(3).Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
 			})
 		}
 		if renaming || fold {

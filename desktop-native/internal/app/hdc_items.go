@@ -458,6 +458,22 @@ func hdcImageURL(b *herdr.ChatBackend, src string) string {
 	return b.URL(herdr.MediaPath(src))
 }
 
+// hdcImageURLFor resolves an image path for sel: on an hc machine pane, POSIX
+// paths live on that machine and are served through /api/herdr/machine/read.
+func hdcImageURLFor(sel *hdcSel, src string) string {
+	if sel == nil || sel.Backend == nil {
+		return src
+	}
+	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "data:") {
+		return src
+	}
+	if sel.Machine != "" && strings.HasPrefix(src, "/") {
+		q := url.Values{"machine": {sel.Machine}, "path": {src}}
+		return sel.Backend.URL("/api/herdr/machine/read?" + q.Encode())
+	}
+	return hdcImageURL(sel.Backend, src)
+}
+
 // hdcImageVersioned is url marked with the time the file at src was last
 // written, on this computer: an agent that makes a picture again under the
 // same name shows the new one, not the one it showed before (Discord: edc).
@@ -543,8 +559,8 @@ func (a *App) hdcImageCol(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src st
 }
 
 func (a *App) hdcImageIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32, vp ui.Rect, fit bool) {
-	url := hdcImageURL(ps.sel.Backend, src)
-	if !ps.sel.Remote {
+	url := hdcImageURLFor(ps.sel, src)
+	if !ps.sel.Remote && ps.sel.Machine == "" {
 		url = hdcImageVersioned(url, src, hdcHome())
 	}
 	// Sized for where it's drawn, at 2x: up to maxH DIPs tall and as wide as

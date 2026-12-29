@@ -113,6 +113,9 @@ final class AgentsModel {
     /// User- or agent-defined tab groups kept by the host (/api/herdr/groups);
     /// nil when the host is an older Alma without groups.
     private(set) var groups: [String: ThreadGroup]?
+    /// AI-generated smart categories kept by the host (/api/herdr/smart-categories);
+    /// nil when the host is an older Alma without smart classification.
+    private(set) var smartCategories: SmartCategoriesState?
     /// Chats put off until later kept by the host (/api/herdr/later);
     /// nil when the host is an older Alma without synced Later.
     private(set) var later: [String: Date]?
@@ -459,6 +462,7 @@ final class AgentsModel {
         await loadMutes()
         await loadPins()
         await loadGroups()
+        await loadSmartCategories()
         await loadLater()
         await loadDone()
         await loadAgents()
@@ -571,6 +575,8 @@ final class AgentsModel {
             Task { await loadAgents() }
         case "groups":
             takeGroups(j)
+        case "smart_categories":
+            takeSmartCategories(j["state"])
         case "later":
             takeLater(j)
         case "done":
@@ -2136,6 +2142,43 @@ final class AgentsModel {
             await loadGroups()
             throw error
         }
+    }
+
+    func loadSmartCategories() async {
+        guard let r = try? await backend.get("/api/herdr/smart-categories"), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
+    private func takeSmartCategories(_ json: JSONValue?) {
+        guard json?.object != nil else { return }
+        smartCategories = SmartCategoriesState(json)
+    }
+
+    func classifySmartCategories(mode: String = "recluster", language: String = "") async {
+        var obj: [String: JSONValue] = ["mode": .string(mode)]
+        if !language.isEmpty { obj["language"] = .string(language) }
+        guard let r = try? await backend.post("/api/herdr/smart-categories/classify", json: .object(obj)), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
+    func assignSmartCategory(tabID: String, categoryID: String) async {
+        let body: JSONValue = .object(["assign": .object(["id": .string(tabID), "categoryId": .string(categoryID)])])
+        guard let r = try? await backend.put("/api/herdr/smart-categories", json: body), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
+    func renameSmartCategory(id: String, name: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let body: JSONValue = .object(["rename": .object(["id": .string(id), "name": .string(trimmed)])])
+        guard let r = try? await backend.put("/api/herdr/smart-categories", json: body), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
+    func removeSmartCategory(id: String) async {
+        let body: JSONValue = .object(["remove": .object(["id": .string(id)])])
+        guard let r = try? await backend.put("/api/herdr/smart-categories", json: body), r.isOK else { return }
+        takeSmartCategories(r.json)
     }
 
     private func loadLater() async {

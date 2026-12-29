@@ -276,6 +276,15 @@
             "unsupported": "{{model}} 没有 Fast 模式"
         },
         "branchFailed": "无法创建分支",
+        "postBack": {
+            "send": "发到「{{title}}」",
+            "sendPlain": "发到目标会话",
+            "sent": "已发到「{{title}}」",
+            "sentPlain": "已发到目标会话",
+            "busy": "目标会话正忙，请稍后再试",
+            "gone": "目标会话已被删除",
+            "failed": "没能发送这条回复"
+        },
         "forkCommand": {
             "description": "从最新一条消息分出一个新对话，原对话不变"
         },
@@ -1576,6 +1585,8 @@
             "acpProviderDesc": "使用已配置的 ACP provider，例如 Codex CLI 或 Gemini CLI。",
             "manageProviders": "管理 Providers",
             "editor": "用以下应用打开工作区",
+            "editorChoose": "选择应用…",
+            "editorNotApp": "{{name}} 不是可以打开的应用",
             "noAcpProviders": "还没有配置 ACP provider。"
         },
         "agents": {
@@ -1947,7 +1958,9 @@
             "addLabel": "添加标签",
             "noLabels": "还没有创建标签",
             "deleteLabelTitle": "删除标签",
-            "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。"
+            "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。",
+            "sidebarSmart": "智能分类",
+            "sidebarSmartDesc": "使用工具模型按任务主题智能分组"
         },
         "network": {
             "title": "网络",
@@ -2690,7 +2703,11 @@
             "emptyHint": "让 Agent 按计划做事即可创建，例如“每天早上 9 点总结我的收件箱”。",
             "deleteTitle": "删除这个定时任务？",
             "deleteDesc": "它不会再运行。已经写出的对话会保留。",
-            "postToThread": "结果发到对话",
+            "chat": "对话",
+            "chatNew": "每次新建对话",
+            "chatOwn": "一直用同一个对话",
+            "chatPick": "选择对话…",
+            "chatCurrent": "当前的对话",
             "move": "移到其他对话",
             "moveEmpty": "没有对话",
             "moveSearch": "搜索对话",
@@ -4210,6 +4227,24 @@
             "archiveGroup": "归档分组",
             "ungroupAll": "解散分组",
             "menu": "分组选项"
+        },
+        "smart": {
+            "title": "智能分类",
+            "reclassify": "重新分类",
+            "reclassifyTip": "使用工具模型重新归纳所有会话",
+            "classifying": "正在分类…",
+            "uncategorized": "未分类",
+            "noToolModel": "请在设置中配置工具模型以启用智能分类。",
+            "openSettings": "打开设置",
+            "failed": "智能分类失败。",
+            "categoryMenu": "分类操作",
+            "renameCategory": "重命名分类…",
+            "renameCategoryTitle": "重命名分类",
+            "namePlaceholder": "分类名称",
+            "emptyName": "请输入分类名称",
+            "deleteCategory": "删除分类",
+            "moveToCategory": "智能分类",
+            "moveToUncategorized": "移至未分类"
         }
     },
     "windowControls": {
@@ -6486,7 +6521,9 @@
             "later": "稍后",
             "queuePill": "{{blocked}} 个等你处理，{{done}} 个已完成",
             "mutedMark": "已静音",
-            "asleep": "已休眠"
+            "asleep": "已休眠",
+            "grouping": "分组方式",
+            "groupBySmart": "智能分类"
         },
         "scrub": {
             "label": "按时间和项目跳转",
@@ -7200,6 +7237,12 @@
             "missing": "{{name}} 已不在{{computer}}上",
             "tooBig": "{{name}} 超过 1 MB，无法在这里显示",
             "failed": "无法从{{computer}}取得 {{name}}"
+        },
+        "smart": {
+            "classifyFailed": "无法分类会话：{{error}}",
+            "assignFailed": "无法将对话移至该分类：{{error}}",
+            "renameFailed": "无法重命名分类：{{error}}",
+            "removeFailed": "无法删除分类：{{error}}"
         }
     },
     "themePicker": {

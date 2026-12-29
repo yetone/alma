@@ -28,6 +28,8 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		a.sbProjectCard(c, p, op)
 	case "gtd":
 		a.sbGtdCard(c, p, op)
+	case "smart":
+		a.sbSmartCard(c, p, op)
 	default:
 		a.sbSimpleCard(c, p, op)
 	}
@@ -462,9 +464,10 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				// the list cut them off. Its basis is its text's width, not
 				// Grow's 0, so a narrow row shortens the project tag before
 				// the title.
+				wt, fg := a.sbTitleFace(p, id, active || sideActive, a.threadUnread(id), fg)
 				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
-				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: sbRowWeight(active || sideActive)}); w > 0 {
+					FontSize(mgText).LineHeight(lhSm).FontWeight(wt).TextColor(fg)
+				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: wt}); w > 0 {
 					tt.Basis(w)
 				}
 				m1TitleDecorate(c, p, tt, id, title, false, false)                      // m1_title.go: thinking shimmer, typewriter caret

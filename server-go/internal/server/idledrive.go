@@ -319,7 +319,9 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 			msg, _ = jsonx.Parse([]byte(raw.String))
 		}
 		s.titles.ScheduleSendTitle(ctx, in.ThreadID, msg)
-		s.titles.ReviveOnSend(ctx, in.ThreadID)
+		// A send with a source is a routine's own prompt, a channel's or an
+		// automation's, not the person's in the app.
+		s.titles.ReviveOnSend(ctx, in.ThreadID, !e.Sourced())
 	}
 
 	// prepareTurn's first write: the thread is generating (and on the

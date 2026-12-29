@@ -14502,7 +14502,8 @@ Options:
         }
 
         if (!subcmd || subcmd === 'help') {
-            console.log(`alma iab — control the in-app browser (artifact Preview panel) via CDP
+            console.log(`alma iab — control the in-app browser via CDP (the artifact Preview panel; on a server
+without the desktop app, the server's own Chromium)
 
   alma iab status                       List open in-app browsers
   alma iab info                         Current url / title / nav state / environment
@@ -14556,7 +14557,7 @@ Options:
 
         if (subcmd === 'status') {
             const data = await api('GET', '/api/iab/status');
-            if (!data.targets || data.targets.length === 0) console.log('No in-app browser open. Open the artifact Preview panel.');
+            if (!data.targets || data.targets.length === 0) console.log('No in-app browser open. Open a page: alma iab goto <url>');
             else
                 for (const t of data.targets)
                     console.log(`  [${t.workspaceId}] ${t.url || '(blank)'}${t.env && t.env !== 'Default' ? `  (env: ${t.env})` : ''}`);

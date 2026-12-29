@@ -106,6 +106,9 @@ type Runner struct {
 	// IAB is the Go server's in-app browser host (nil, or a nil result:
 	// none, and the Browser* tools go through Node).
 	IAB func() IABHost
+	// Browser is where the Browser* tools go when that is not IAB: a server
+	// without the desktop app has a browser of its own (nil: IAB).
+	Browser func() IABHost
 	// ChromeRelay is the Go server's Chrome extension hub (nil, or a nil
 	// result: Node runs the ChromeRelay* tools).
 	ChromeRelay func() ChromeRelayHost

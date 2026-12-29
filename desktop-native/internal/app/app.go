@@ -224,6 +224,7 @@ type App struct {
 	msgFlash           string // the menu row showing its success state
 	msgFlashUntil      time.Time
 	msgBranching       bool
+	cronPosting        map[string]bool // replies on their way to a routine's conversation (cron_postback.go)
 	copiedMsg          string
 	copiedUntil        time.Time
 	modelMenuH         float32
@@ -680,6 +681,9 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		a.sbApplySettings(tree)
 		a.cmpPublishEffort() // rc_effort.go: a remote chat starts at this computer's level
 		a.sidebarMode = uiS.SidebarMode
+		if a.sidebarMode == "smart" {
+			a.sbSmartEnsureLoaded()
+		}
 		a.defaultModel = chat.DefaultModel
 		a.favoriteModel = fav
 		a.collapsedProv = folded
@@ -701,6 +705,10 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 // every frame, so the parent switches it.
 func (a *App) setSidebarMode(mode string) {
 	a.sidebarMode = mode
+	if mode == "smart" {
+		a.sb.smart.autoTriggered = false
+		a.sbSmartEnsureLoaded()
+	}
 	if p := a.rc.parent; p != nil {
 		p.setSidebarMode(mode)
 		return
@@ -1163,17 +1171,19 @@ func threadListedBefore(x, y *api.Thread) bool {
 // hiddenFromThreadList mirrors origin src/lib/threadListVisibility.ts: the
 // threads GET /api/threads leaves out of the sidebar (cron/routine runs,
 // legacy '⏰ Cron:' titles, team channels, room lanes, prompt-app threads,
-// herdr follow-ups). A
+// herdr follow-ups; not a run the person wrote in, metadata.cronFollowUp). A
 // thread_updated broadcast for one must not bring it into the list.
 func hiddenFromThreadList(t api.Thread) bool {
-	if t.PromptAppID != nil || strings.HasPrefix(t.Title, "⏰ Cron:") {
+	if t.PromptAppID != nil {
 		return true
 	}
+	run := strings.HasPrefix(t.Title, "⏰ Cron:")
 	if len(t.Metadata) == 0 {
-		return false
+		return run
 	}
 	m := sbThreadMeta(&t)
-	if m.hasTeamChannel || m.hasBotLane || m.hasAgentSide || m.isCronTruthy {
+	run = (run || m.isCronTruthy) && !m.CronFollowUp
+	if run || m.hasTeamChannel || m.hasBotLane || m.hasAgentSide {
 		return true
 	}
 	// A herdr follow-up posts its result back to the main conversation, so

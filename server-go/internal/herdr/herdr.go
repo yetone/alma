@@ -28,6 +28,7 @@
 package herdr
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -54,6 +55,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/smartclassify"
 	"github.com/yetone/alma/server-go/internal/toolgroupsummary"
 )
 
@@ -117,6 +119,11 @@ type Service struct {
 	// StepSummaries persists and generates human-readable step group titles
 	// for Herdr chats (POST /api/herdr/step-summaries).
 	StepSummaries *toolgroupsummary.Service
+	// SmartCategories owns AI-driven semantic grouping for Herdr chats
+	// (GET/PUT /api/herdr/smart-categories, POST /api/herdr/smart-categories/classify).
+	SmartCategories *smartclassify.Service
+	// SmartCategoriesChanged broadcasts smart category state changes on /ws/herdr.
+	SmartCategoriesChanged func(ctx context.Context, state *jsonx.Object) error
 
 	chatStreamsMu sync.Mutex
 	chatStreams   map[*ChatStream]struct{}
@@ -154,6 +161,9 @@ func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/herdr/put", Group, true, s.put) // G23: no herdr, Node idle (g23put.go)
 	if s.StepSummaries != nil {
 		r.Handle(http.MethodPost, "/api/herdr/step-summaries", Group, true, s.stepSummariesRoute)
+	}
+	if s.SmartCategories != nil {
+		s.SmartCategories.Register(r, Group, "/api/herdr/smart-categories")
 	}
 	if s.RPC != nil {
 		r.Handle(http.MethodPost, "/api/herdr/rpc", Group, true, s.rpc)
@@ -543,6 +553,15 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	rawName, hasName := q["name"]
 	name := uploadName(rawName, hasName)
+	machine := strings.TrimSpace(q["machine"])
+	var machineCall coreCallFn
+	if machine != "" {
+		if s.Runtime == nil || s.Runtime.CoreSource == nil || s.Runtime.CoreSource.client == nil {
+			text(w, r, http.StatusServiceUnavailable, "herdr-core is not running")
+			return nil
+		}
+		machineCall = s.Runtime.CoreSource.client.Call
+	}
 	data := s.dir()
 	if now := s.clock(); now.UnixMilli()-s.uploadsPruned.Load() >= 3_600_000 {
 		s.uploadsPruned.Store(now.UnixMilli())
@@ -575,6 +594,20 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 			httpx.JSON(w, r, http.StatusOK, o)
 			return nil
 		}
+		if machine != "" {
+			f, err := os.Open(file)
+			if err != nil {
+				_ = os.Remove(file)
+				return uploadFail(w, r, err)
+			}
+			dest, err := uploadRemoteMachineFile(machineCall, machine, s.stamp(), name, "", f)
+			_ = f.Close()
+			_ = os.Remove(file)
+			if err != nil {
+				return uploadFail(w, r, err)
+			}
+			return pathAnswer(w, r, dest)
+		}
 		dir := filepath.Join(data, "uploads", s.stamp())
 		dest := filepath.Join(dir, name)
 		if err := uploadMkdir(dir); err != nil {
@@ -596,6 +629,13 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	base := s.stamp()
+	if machine != "" {
+		dest, err := uploadRemoteMachineFile(machineCall, machine, base, name, ext, bytes.NewReader(body))
+		if err != nil {
+			return uploadFail(w, r, err)
+		}
+		return pathAnswer(w, r, dest)
+	}
 	dir := filepath.Join(data, "uploads")
 	file := filepath.Join(dir, base+ext)
 	if name != "" {

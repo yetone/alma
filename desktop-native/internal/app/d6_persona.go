@@ -163,7 +163,7 @@ func (a *App) persMakeMain(id string) {
 func (a *App) persMakeMainOffer(t *api.Thread) bool {
 	s := &a.sb.pers
 	return a.client != nil && t != nil && t.ID != "" && t.ID != s.id && (s.id != "" || s.none) &&
-		!a.selectMode && !sbIsCron(t) && !ux38Archived(t)
+		!a.selectMode && !sbIsRun(t) && !ux38Archived(t)
 }
 
 // persMainSet takes a new main thread into the card and the lists.

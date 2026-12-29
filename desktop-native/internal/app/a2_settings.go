@@ -336,11 +336,15 @@ func init() {
 // applyDefaultsAndNormalize's true defaults the General page reads with
 // `!== false` (or merges in): a profile that never stored them shows on.
 func init() {
-	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled", "security.autoApproveToolRequests"} {
+	for _, k := range []string{"general.quickChatInjectScreenContext", "general.analyticsEnabled"} {
 		if _, ok := settingsDefaults[k]; !ok {
 			settingsDefaults[k] = true
 		}
 	}
+	// Auto-approve is off unless stored as true: that is how the server
+	// decides (toolapproval.AutoApproveOn). Shown on here, it promised what
+	// nobody did, and every command still asked (#301; X: @T_t__biu).
+	settingsDefaults["security.autoApproveToolRequests"] = false
 }
 
 // a2AdoptConfig is CrystalCard / ThreadBriefCard's mutate() after a save:

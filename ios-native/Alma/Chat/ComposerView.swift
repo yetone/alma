@@ -459,6 +459,10 @@ struct ComposerView: View {
             DedupeStrip(state: dedupe)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+        if let sent = model.postBackNotice {
+            PostBackStrip(state: sent) { app.open(threadId: $0, push: true) }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
         if let plugin = model.pluginNotice {
             PluginStrip(state: plugin)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -784,6 +788,7 @@ struct ComposerView: View {
         let trigger: ComposerTrigger?
         let compaction: ThreadModel.Compaction?
         let dedupeNotice: ThreadModel.DedupeNotice?
+        let postBackNotice: PostBackNotice?
         let pluginNotice: ThreadModel.PluginNotice?
         let recording: Bool
         let hasHoldNote: Bool
@@ -796,6 +801,7 @@ struct ComposerView: View {
             trigger: trigger,
             compaction: model.compaction,
             dedupeNotice: model.dedupeNotice,
+            postBackNotice: model.postBackNotice,
             pluginNotice: model.pluginNotice,
             recording: hold == .recording,
             hasHoldNote: holdNote != nil
