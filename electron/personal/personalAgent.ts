@@ -1118,9 +1118,9 @@ export class PersonalAgent implements PersonalAgentApi {
         if (overBudget(this.spentToday(), s.dailyBudgetUsd)) {
             throw new PersonalError(402, `Daily background budget ($${s.dailyBudgetUsd?.toFixed(2)}) reached; raise it or wait until tomorrow`);
         }
-        const reasoningEffort = parsePersonalEffort(input.reasoningEffort);
+        const reasoningEffort = parsePersonalEffort(input.reasoningEffort) ?? s.backgroundReasoningEffort ?? undefined;
         const title = clip((input.title ?? '').trim() || conclusionOf(task, 60) || 'Work', 80);
-        const model = input.model || (s.threadId ? host.threadModel(s.threadId) : null) || host.defaultModel();
+        const model = input.model || s.backgroundModel || (s.threadId ? host.threadModel(s.threadId) : null) || host.defaultModel();
         if (!model) throw new PersonalError(400, 'No model configured');
         // What the user asked for, so its result quotes it. A herdr follow-up
         // answers no message of theirs; a dispatch from another thread has

@@ -17,6 +17,7 @@ import (
 
 var personalSettingsShape = obj{
 	"threadId": "string|null", "reportResults": "bool", "proactive": "bool",
+	"backgroundModel": "string|null", "backgroundReasoningEffort": "string|null",
 	"permissions":    obj{"web": "string", "browser": "string", "files": "string", "send": "string", "spend": "string"},
 	"dailyBudgetUsd": "number|null",
 	"routing":        obj{"email": "bool", "telegram": "bool", "notifications": "bool", "mutedApps": arr{"string"}, "ignoreFrom": arr{"string"}, "onlyFrom": arr{"string"}, "mutedChats": arr{"string"}, "autoHandle": "bool"},
@@ -245,7 +246,10 @@ func TestCtPersonalDispatchAndProgress(t *testing.T) {
 	if !strings.HasPrefix(str(r["error"]), "Daily background budget ($0.00) reached") {
 		t.Fatalf("dispatch over budget: %v", r)
 	}
-	c.put("/api/personal/settings", map[string]any{"dailyBudgetUsd": nil}).Want(200)
+	llm := ctLLM(t)
+	model := b5Provider(t, c, llm, "custom", map[string]any{"apiFormat": "openai-chat"},
+		map[string]any{"capabilityOverrides": map[string]any{"functionCalling": true, "reasoning": true}})
+	c.put("/api/personal/settings", map[string]any{"dailyBudgetUsd": nil, "backgroundModel": model, "backgroundReasoningEffort": "high"}).Want(200)
 
 	// route: POST /api/personal/progress
 	assertShape(t, "progress no thread", c.post("/api/personal/progress", map[string]any{"text": "x"}).Want(400).Obj(),
@@ -253,13 +257,11 @@ func TestCtPersonalDispatchAndProgress(t *testing.T) {
 	assertShape(t, "progress not a run", c.post("/api/personal/progress", map[string]any{"threadId": uniq("t"), "text": "x"}).Want(404).Obj(),
 		obj{"error": "This thread is not a running background run"})
 
-	llm := ctLLM(t)
-	_, model := ctProvider(t, c, llm, "custom")
 	task := "Find the options " + uniq("task")
 	// Slow enough that the run is still going when progress is reported.
 	llm.On(mockllm.MatchUserText(task), mockllm.Reply{Text: "Done: three options found, all fine.", ChunkSize: 2, Delay: 150 * time.Millisecond})
 	title := uniq("ct dispatch")
-	run := c.post("/api/personal/dispatch", map[string]any{"task": task, "title": title, "model": model}).Want(200).Obj()
+	run := c.post("/api/personal/dispatch", map[string]any{"task": task, "title": title}).Want(200).Obj()
 	assertShape(t, "dispatch", run, personalRunShape)
 	assertShape(t, "dispatch", run, obj{"kind": "dispatch", "status": "running", "title": title, "source": "dispatch", "threadId": "string"})
 	runID, thread := str(run["id"]), str(run["threadId"])
@@ -267,10 +269,12 @@ func TestCtPersonalDispatchAndProgress(t *testing.T) {
 
 	// The run's thread exists and is marked as the run's.
 	th := c.get("/api/threads/" + esc(thread)).Want(200).Obj()
-	assertShape(t, "run thread", th, obj{"metadata": obj{"personalRun": obj{"runId": runID, "kind": "dispatch"}}})
-	if _, ok := llm.WaitFor(10*time.Second, mockllm.MatchUserText(task)); !ok {
+	assertShape(t, "run thread", th, obj{"model": model, "reasoningEffort": "high", "metadata": obj{"personalRun": obj{"runId": runID, "kind": "dispatch"}}})
+	req, ok := llm.WaitFor(10*time.Second, mockllm.MatchUserText(task))
+	if !ok {
 		t.Fatalf("the dispatched turn never reached the model")
 	}
+	assertShape(t, "dispatch request", req.JSON, obj{"model": "mock-custom", "reasoning_effort": "high"})
 
 	assertShape(t, "progress empty", c.post("/api/personal/progress", map[string]any{"threadId": thread, "text": " \n "}).Want(400).Obj(),
 		obj{"error": "text is required"})

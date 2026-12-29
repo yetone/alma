@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
@@ -37,6 +38,10 @@ type Settings struct {
 	DailyBudgetUsd *float64
 	Routing        Routing
 	AckReaction    *string
+
+	// Defaults for new personal dispatches. Empty keeps the usual inheritance.
+	BackgroundModel           string
+	BackgroundReasoningEffort string
 }
 
 type Routing struct {
@@ -74,6 +79,8 @@ func (s Settings) JS() *jsonx.Object {
 	} else {
 		o.Set("threadId", s.ThreadID)
 	}
+	o.Set("backgroundModel", strOrNil(s.BackgroundModel, s.BackgroundModel != ""))
+	o.Set("backgroundReasoningEffort", strOrNil(s.BackgroundReasoningEffort, s.BackgroundReasoningEffort != ""))
 	o.Set("reportResults", s.ReportResults)
 	o.Set("proactive", s.Proactive)
 	p := jsonx.NewObject()
@@ -209,6 +216,14 @@ func NormalizeSettings(raw any) Settings {
 		if s, ok := v.(string); ok {
 			out.ThreadID = s
 		}
+	}
+	fields, _ := jsonx.AsObject(raw)
+	model := jsonx.TrimJS(sv(fields, "backgroundModel"))
+	if _, _, ok := embeddings.ParseModelString(model); ok {
+		out.BackgroundModel = model
+	}
+	if effort := jsonx.TrimJS(sv(fields, "backgroundReasoningEffort")); threadshttp.IsValidReasoningEffort(effort) {
+		out.BackgroundReasoningEffort = effort
 	}
 	out.ReportResults = boolField(raw, "reportResults", d.ReportResults)
 	out.Proactive = boolField(raw, "proactive", d.Proactive)
