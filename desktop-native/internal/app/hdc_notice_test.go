@@ -202,6 +202,61 @@ func TestHdcCompactedSummaryFolds(t *testing.T) {
 	}
 }
 
+func TestHdcInformationalNotice(t *testing.T) {
+	a := New()
+	short := "dividers: 12:34 · 12k tokens · cache 95% · 42 tok/s"
+	longLine := "dividers: 2026-12-28 20:00 · in 12.3k · out 1.4k · cache 94% · 42.1 tok/s · claude-opus-5-5"
+	items := []herdr.ChatItem{
+		{ID: "n1", Kind: herdr.KindNotice, Text: short},
+		{ID: "n2", Kind: herdr.KindNotice, Text: longLine},
+		{ID: "w1", Kind: herdr.KindNotice, Text: "Unknown command: /chat-sse"},
+		{ID: "e1", Kind: herdr.KindNotice, Text: "failed"},
+	}
+	for _, dark := range []bool{false, true} {
+		p := theme.Light()
+		if dark {
+			p = theme.Dark()
+		}
+		ps := &hdcPaneSt{open: map[string]bool{}}
+		tt := ui.NewTester(func(c *ui.Context) {
+			ui.Column(c).Fill().Background(p.Background).Padding(24).Gap(12).Children(func() {
+				for i := range items {
+					it := &items[i]
+					ui.Column(c.Key(it.ID)).FillWidth().Children(func() {
+						a.hdcNotice(c, p, ps, it)
+					})
+				}
+			})
+		}, 760, 260)
+		tt.Frame()
+		for _, want := range []string{short, longLine, "Unknown command: /chat-sse", "failed"} {
+			if !tt.HasText(want) {
+				t.Fatalf("dark=%v: missing notice text %q; got %v", dark, want, tt.Texts())
+			}
+		}
+		// Informational notices must stay neutral muted grey, never red error or amber warning.
+		img := tt.Image()
+		b := img.Bounds()
+		bgR, bgG, bgB, _ := img.At(b.Min.X+2, b.Min.Y+2).RGBA()
+		diffPixels := 0
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				r, g, bl, _ := img.At(x, y).RGBA()
+				if r != bgR || g != bgG || bl != bgB {
+					diffPixels++
+				}
+				r8, g8, b8 := int(r>>8), int(g>>8), int(bl>>8)
+				if r8-g8 > 4 || r8-b8 > 4 {
+					t.Fatalf("dark=%v: unexpected warm/error tint at (%d,%d): rgb(%d,%d,%d)", dark, x, y, r8, g8, b8)
+				}
+			}
+		}
+		if diffPixels == 0 {
+			t.Fatalf("dark=%v: notice rendered blank image", dark)
+		}
+	}
+}
+
 func hdcNoticeShot(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
 	dir := os.Getenv("ALMA_HDC_NOTICE_SHOTS")

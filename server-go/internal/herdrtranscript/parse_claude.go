@@ -68,7 +68,7 @@ func (t *Transcript) parseClaude(src *span, tools map[string]*Item, base int64) 
 			if s, ok := get(e, "content").(string); ok {
 				text = trim(stripANSI(s))
 			}
-			if text != "" && (is(e, "level", "warning") || is(e, "level", "error")) {
+			if text != "" && (is(e, "level", "warning") || is(e, "level", "error") || is(e, "level", "notice")) {
 				p.push(&Item{ID: lineID(e, "uuid"), Kind: "notice", Time: timeOf(e), Text: truncate(text, 2000)})
 			}
 			return

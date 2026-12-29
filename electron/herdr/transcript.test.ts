@@ -751,6 +751,33 @@ describe("Claude Code 2.1's local commands (Discord: lazyeo)", () => {
         ]);
     });
 
+    it('shows informational entries with level "notice" while keeping other levels dropped (GitHub: yetone/alma#1051)', () => {
+        const longNotice = 'x'.repeat(2100);
+        const info = (extra: Record<string, unknown>) => JSON.stringify({ type: 'system', subtype: 'informational', isMeta: false, ...extra });
+        const items = writeTranscript(
+            info({ uuid: 'n1', level: 'notice', content: 'dividers: 12:34 · 12k tokens · cache 95% · 42 tok/s', timestamp: '2026-10-30T09:02:00.000Z' }),
+            info({ uuid: 'n2', level: 'notice', content: '\u001b[2m  dividers: ok  \u001b[0m' }),
+            info({ uuid: 'n3', level: 'notice', content: '  \u001b[0m  ' }),
+            info({ uuid: 'n4', level: 'notice', content: 'meta notice', isMeta: true }),
+            info({ uuid: 'n5', level: 'notice', content: 'side notice', isSidechain: true }),
+            info({ uuid: 'n6', level: 'notice', content: 42 }),
+            info({ uuid: 'n7', level: 'notice', content: longNotice }),
+            info({ uuid: 'u1', level: 'info', content: 'routine' }),
+            info({ uuid: 'u2', level: 'debug', content: 'verbose' }),
+            info({ uuid: 'u3', content: 'no level' }),
+            info({ uuid: 'w1', level: 'warning', content: 'warn line' }),
+            info({ uuid: 'e1', level: 'error', content: 'err line' })
+        ).transcript.readBefore(-1, 100).items;
+        expect(items.map(i => [i.id, i.kind, i.text])).toEqual([
+            ['n1', 'notice', 'dividers: 12:34 · 12k tokens · cache 95% · 42 tok/s'],
+            ['n2', 'notice', 'dividers: ok'],
+            ['n7', 'notice', 'x'.repeat(2000) + '\n…'],
+            ['w1', 'notice', 'warn line'],
+            ['e1', 'notice', 'err line'],
+        ]);
+        expect(items[0].time).toBe('2026-10-30T09:02:00.000Z');
+    });
+
     it('still reads the user records older Claude Code wrote', () => {
         const items = writeTranscript(
             `{"type":"user","uuid":"u1","message":{"role":"user","content":"<command-name>/cost</command-name>\\n<command-args></command-args>"}}`,
