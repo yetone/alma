@@ -464,10 +464,10 @@ func (g *GoalBoard) AddDecision(ctx context.Context, roomThreadID, text, byBotID
 	if goal == nil {
 		return nil, berr(404, "No active goal in this room")
 	}
+	// Defect #3 (gtask_eae10aa540): byte slicing here could split a
+	// multi-byte rune; the invalid tail became U+FFFD after JSON encoding.
 	clean := strings.TrimSpace(text)
-	if len(clean) > 600 {
-		clean = clean[:600]
-	}
+	clean = truncateUTF8(clean, 600)
 	if clean == "" {
 		return nil, berr(400, "Decision text is required")
 	}
