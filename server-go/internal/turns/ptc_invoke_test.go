@@ -91,6 +91,7 @@ func TestPtcInvokeNative(t *testing.T) {
 		`{"name":"Bash","args":{"command":"ls"}}`,
 		`{"name":"Nope","args":{}}`,
 		`{"name":"Read","args":{"file_path":"a.png"}}`,
+		`{"name":"Read","args":{"path":"a.png"}}`,
 		`{"name":"Read","args":"{\"file_path\":\"a.txt\"}"}`,
 	} {
 		if _, _, ok := invoke(ctx, []byte(body)); ok {

@@ -294,7 +294,19 @@ func (t *turn) runScriptOpen(ctx context.Context, b PTCBridge, toolCallID string
 		}
 		// ptcOpenSession: toolHooksContext's threadId and messageId, 'ptc'
 		// when empty.
-		c := ptchost.Context{ThreadID: t.p.ThreadID, MessageID: t.messageStorageID(), Source: "ptc-sandbox", ParentToolCallID: toolCallID, TurnID: t.p.TurnID}
+		var visionInput *bool
+		if t.p.TurnVisionInput != nil {
+			v := *t.p.TurnVisionInput
+			visionInput = &v
+		}
+		c := ptchost.Context{
+			ThreadID:         t.p.ThreadID,
+			MessageID:        t.messageStorageID(),
+			Source:           "ptc-sandbox",
+			ParentToolCallID: toolCallID,
+			TurnID:           t.p.TurnID,
+			VisionInput:      visionInput,
+		}
 		if c.ThreadID == "" {
 			c.ThreadID = "ptc"
 		}

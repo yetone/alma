@@ -1,12 +1,22 @@
 package turns
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/ptchost"
+	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/toolapproval"
 )
 
@@ -119,5 +129,116 @@ func TestRunScriptCleanProfile(t *testing.T) {
 	}
 	if _, ok := out.(*jsjson.Object); !ok {
 		t.Fatalf("clean: %T", out)
+	}
+}
+
+func TestRunScriptOpenPropagatesVisionInput(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("APPDATA", filepath.Join(home, "AppData"))
+	t.Setenv("XDG_DATA_HOME", "")
+
+	var mu sync.Mutex
+	var gotHeaders []string
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotHeaders = append(gotHeaders, r.Header.Get(ptchost.ContextHeader))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"result":"ok"}`))
+	}))
+	t.Cleanup(node.Close)
+
+	addr := strings.TrimPrefix(node.URL, "http://")
+	host := ptchost.New(func() string { return addr }, "s3cret", http.DefaultTransport)
+	reg := router.New("")
+	host.Register(reg)
+
+	yes, no := true, false
+	cases := []struct {
+		name      string
+		vision    *bool
+		wantField bool
+		wantVal   bool
+	}{
+		{name: "vision_true", vision: &yes, wantField: true, wantVal: true},
+		{name: "vision_false", vision: &no, wantField: true, wantVal: false},
+		{name: "vision_nil", vision: nil, wantField: false},
+	}
+
+	root := t.TempDir()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mu.Lock()
+			gotHeaders = nil
+			mu.Unlock()
+
+			ev := &ptcEvents{}
+			tr := &turn{
+				r:         &Runner{Threads: ev, PTC: host},
+				storageID: "msg-1",
+				p: &nodebridge.TurnPrepareResponse{
+					ThreadID:        "th-1",
+					TurnID:          "tu-1",
+					TurnVisionInput: tc.vision,
+					NativeTools: &nodebridge.TurnNativeTools{
+						Root: root,
+						TurnMCPDirect: nodebridge.TurnMCPDirect{
+							TimeoutMs: 60000, LongTimeoutMs: 600000, MaxTimeoutMs: 600000,
+						},
+						RunScript: &nodebridge.TurnNativeRunScript{
+							PTC: &nodebridge.TurnNativePTC{
+								Preamble: "// pre", APIBaseURL: "http://localhost:23005", AlmaBin: "/b/alma", WorkingDirectory: root,
+							},
+						},
+					},
+					Tools: []nodebridge.TurnTool{
+						{Name: "Read", Type: "function", InputSchema: []byte(`{"type":"object","properties":{"file_path":{"type":"string"}}}`), Native: &nodebridge.TurnNativeTool{Kind: "Read"}},
+						{Name: "BrowserScreenshot", Type: "function", InputSchema: []byte(`{"type":"object"}`), Native: &nodebridge.TurnNativeTool{Kind: "BrowserScreenshot"}},
+					},
+				},
+			}
+
+			open, gotHost, err := tr.runScriptOpen(context.Background(), nil, "call-vision")
+			if err != nil || gotHost == nil {
+				t.Fatalf("runScriptOpen: host=%v err=%v", gotHost, err)
+			}
+			defer gotHost.Discard(open.Session)
+
+			for _, reqBody := range []string{
+				`{"name":"BrowserScreenshot","args":{},"session":"` + open.Session + `","token":"` + open.Token + `"}`,
+				`{"name":"Read","args":{"file_path":"shot.png"},"session":"` + open.Session + `","token":"` + open.Token + `"}`,
+			} {
+				w, err := routetest.Do(t, reg, "POST", "/api/tools/invoke", reqBody)
+				if err != nil || w.Code != http.StatusOK {
+					t.Fatalf("invoke %s: status=%d err=%v body=%s", reqBody, w.Code, err, w.Body.String())
+				}
+			}
+
+			mu.Lock()
+			headers := append([]string(nil), gotHeaders...)
+			mu.Unlock()
+			if len(headers) != 2 {
+				t.Fatalf("forwarded %d calls, want 2", len(headers))
+			}
+			for i, hdr := range headers {
+				raw, err := base64.StdEncoding.DecodeString(hdr)
+				if err != nil {
+					t.Fatalf("call %d bad base64 %q: %v", i, hdr, err)
+				}
+				var payload map[string]any
+				if err := json.Unmarshal(raw, &payload); err != nil {
+					t.Fatalf("call %d bad json %q: %v", i, raw, err)
+				}
+				val, present := payload["visionInput"]
+				if present != tc.wantField {
+					t.Fatalf("call %d visionInput present=%v (val=%v), want present=%v; raw=%s", i, present, val, tc.wantField, raw)
+				}
+				if tc.wantField && val != tc.wantVal {
+					t.Fatalf("call %d visionInput=%v, want %v; raw=%s", i, val, tc.wantVal, raw)
+				}
+			}
+		})
 	}
 }
