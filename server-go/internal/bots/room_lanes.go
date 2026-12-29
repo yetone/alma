@@ -2038,6 +2038,8 @@ func roomRepeatOf(log []RoomLine, botID, text string) (RoomLine, bool) {
 	return RoomLine{}, false
 }
 
+// roomHeldLine summarizes a duplicate of the bot's own draft. Newly seen
+// messages must use roomLineFull so their task details are not lost.
 func roomHeldLine(l RoomLine, maxLen int) string {
 	t := strings.Join(strings.Fields(l.Text), " ")
 	if r := []rune(t); len(r) > maxLen {
@@ -2073,7 +2075,7 @@ func roomHeldFresh(newer []RoomLine, posted []string, held int) string {
 	shown := roomHeldLines(newer)
 	lines := make([]string, 0, len(shown))
 	for _, l := range shown {
-		lines = append(lines, roomHeldLine(l, 200))
+		lines = append(lines, roomLineFull(l, ""))
 	}
 	out := fmt.Sprintf("[Room] HELD — your reply was NOT posted. %d newer message(s) in the room you had not been shown:\n%s", len(newer), strings.Join(lines, "\n"))
 	out += roomHeldPosted(posted)
@@ -2096,7 +2098,7 @@ func roomHeldRepeat(peer RoomLine, later []RoomLine, posted []string, held int) 
 		later = roomHeldLines(later)
 		lines := make([]string, 0, len(later))
 		for _, l := range later {
-			lines = append(lines, roomHeldLine(l, 200))
+			lines = append(lines, roomLineFull(l, ""))
 		}
 		out += "\n\nPosted since:\n" + strings.Join(lines, "\n")
 	}
@@ -2168,7 +2170,7 @@ func roomDelta(room *BotRoomSummary, bot *BotProfile, log []RoomLine, seen int64
 		lines = lines[len(lines)-roomDeltaMaxLines:]
 	}
 	for _, l := range lines {
-		b.WriteString(roomLineFull(l, bot.ID, 2000))
+		b.WriteString(roomLineFull(l, bot.ID))
 		b.WriteByte('\n')
 	}
 	if !fresh {

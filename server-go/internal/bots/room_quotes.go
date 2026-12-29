@@ -50,14 +50,12 @@ func (q RoomQuote) passage() string {
 
 // roomLineFull is a room message as a lane reads it: its author, whose
 // message it replies to, the quoted passage on a "> " line, then the text.
-func roomLineFull(l RoomLine, botID string, maxLen int) string {
-	t := l.Text
-	if r := []rune(t); len(r) > maxLen {
-		t = string(r[:maxLen]) + "…"
-	}
+// Keep the body intact: later sections and handoffs are part of the task,
+// and advancing the lane's seen cursor means they will not be sent again.
+func roomLineFull(l RoomLine, botID string) string {
 	label := roomLineLabelFor(l, botID)
 	if len(l.Quotes) == 0 {
-		return fmt.Sprintf("[%s]: %s", label, t)
+		return fmt.Sprintf("[%s]: %s", label, l.Text)
 	}
 	var b strings.Builder
 	one := len(l.Quotes) == 1
@@ -77,7 +75,7 @@ func roomLineFull(l RoomLine, botID string, maxLen int) string {
 			fmt.Fprintf(&b, "(on this passage: %s)\n", q.Note)
 		}
 	}
-	b.WriteString(t)
+	b.WriteString(l.Text)
 	return b.String()
 }
 
