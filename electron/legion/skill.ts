@@ -1,4 +1,4 @@
-// The `legion` skill for the coding agents in herdr (Claude Code, Codex, pi,
+// The `alma-legion` skill for the coding agents in herdr (Claude Code, Codex, pi,
 // agy): Alma writes it into each agent's skills folder as `alma-legion`
 // (installManagedSkill). Alma's own copy is
 // electron/skills/bundled/legion/SKILL.md; legion.test keeps the two bodies
@@ -74,8 +74,8 @@ before deploying it.
 `;
 
 export const LEGION_SKILL = `---
-name: legion
-description: "Legion: the user's standing roster of agents with callsigns and ranks, grouped into squads per project. Use when the user mentions a legion, squad, roster or deploying a squad (/legion), or when a message carries <legion-op>."
+name: alma-legion
+description: "When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set), use the user's standing roster of agents with callsigns and ranks, grouped into squads per project. Use when the user mentions a legion, squad, roster or deploying a squad (/alma-legion), or when a message carries <legion-op>."
 allowed-tools:
   - Bash
 ---

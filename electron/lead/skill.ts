@@ -1,7 +1,7 @@
-// The `lead` skill for the coding agents in herdr (Claude Code, Codex, pi,
-// agy): Alma writes it into each agent's skills folder as `alma-lead`
-// (installManagedSkill), so `/lead` works there as it does in Alma. Alma's
-// own copy is electron/skills/bundled/lead/SKILL.md; skill.test keeps the
+// The `alma-lead` skill for the coding agents in herdr (Claude Code, Codex,
+// pi, agy): Alma writes it into each agent's skills folder as `alma-lead`
+// (installManagedSkill), so `/alma-lead` works there; Alma's own copy is
+// electron/skills/bundled/lead/SKILL.md (`lead`), and skill.test keeps the
 // two bodies the same. docs/lead.md has the rest.
 
 import { MARKER } from '../herdr/send-skill';
@@ -112,8 +112,8 @@ another computer. Tell the user where it continues.
 `;
 
 export const LEAD_SKILL = `---
-name: lead
-description: "Lead: direct several threads — coding agents (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Hermes, Antigravity, Grok Build) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when a message carries <lead-report>."
+name: alma-lead
+description: "When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set), lead several threads — coding agents (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Hermes, Antigravity, Grok Build) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/alma-lead, /handoff). Also read it when a message carries <lead-report>."
 allowed-tools:
   - Bash
 ---

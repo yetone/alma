@@ -497,8 +497,8 @@ const SendSkill = "---\n" +
 
 // SwarmSkill is electron/swarm/skill.ts SWARM_SKILL.
 const SwarmSkill = "---\n" +
-	"name: swarm\n" +
-	"description: \"Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID set). Also read this if your first message says you are a member of a swarm.\"\n" +
+	"name: alma-swarm\n" +
+	"description: \"When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set), run an Alma swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for /alma-swarm, or explicitly for several agents to work on something at once. Also read this if your first message says you are a member of a swarm.\"\n" +
 	"allowed-tools:\n" +
 	"  - Bash\n" +
 	"---\n" +
@@ -659,8 +659,8 @@ const SwarmSkill = "---\n" +
 
 // LeadSkill is electron/lead/skill.ts LEAD_SKILL.
 const LeadSkill = "---\n" +
-	"name: lead\n" +
-	"description: \"Lead: direct several threads — coding agents (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Hermes, Antigravity, Grok Build) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/lead, /handoff). Also read it when a message carries <lead-report>.\"\n" +
+	"name: alma-lead\n" +
+	"description: \"When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set), lead several threads — coding agents (Claude Code, Codex, pi, omp, Amp, OpenCode, Devin, Hermes, Antigravity, Grok Build) in herdr chats on this computer or another of the user's computers, and Alma chats — instead of doing the work yourself. Use when the user asks you to lead, coordinate or orchestrate work, to split a goal across agents or computers, to run pieces in parallel, or to hand this conversation off to another agent (/alma-lead, /handoff). Also read it when a message carries <lead-report>.\"\n" +
 	"allowed-tools:\n" +
 	"  - Bash\n" +
 	"---\n" +
@@ -770,8 +770,8 @@ const LeadSkill = "---\n" +
 
 // LegionSkill is electron/legion/skill.ts LEGION_SKILL.
 const LegionSkill = "---\n" +
-	"name: legion\n" +
-	"description: \"Legion: the user's standing roster of agents with callsigns and ranks, grouped into squads per project. Use when the user mentions a legion, squad, roster or deploying a squad (/legion), or when a message carries <legion-op>.\"\n" +
+	"name: alma-legion\n" +
+	"description: \"When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set), use the user's standing roster of agents with callsigns and ranks, grouped into squads per project. Use when the user mentions a legion, squad, roster or deploying a squad (/alma-legion), or when a message carries <legion-op>.\"\n" +
 	"allowed-tools:\n" +
 	"  - Bash\n" +
 	"---\n" +

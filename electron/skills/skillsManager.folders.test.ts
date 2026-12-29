@@ -55,6 +55,15 @@ describe('external skill folders', () => {
         fs.rmSync(path.join(home, '.codex/skills/herdr'), { recursive: true });
     });
 
+    it("does not list Alma's managed coding-agent skills as Alma skills", async () => {
+        const managed = ['alma-send-file', 'alma-swarm', 'alma-lead', 'alma-legion', 'alma-computer-use'];
+        for (const name of managed) writeSkill('.agents/skills', name);
+        skillsManager.invalidateCache();
+        const loaded = await sources();
+        for (const name of managed) expect(loaded).not.toHaveProperty(name);
+        for (const name of managed) fs.rmSync(path.join(home, '.agents/skills', name), { recursive: true });
+    });
+
     it('stops reading a folder that is turned off, without waiting for the cache', async () => {
         disabled = ['codex', 'agents'];
         const loaded = await sources();

@@ -20,7 +20,9 @@ Code:
 - `electron/legion/legion.ts`: the service, which also handles storage,
   deploy and debrief.
 - `electron/legion/routes.ts`: the routes.
-- `electron/skills/bundled/legion/SKILL.md`: the managed `legion` skill.
+- `electron/skills/bundled/legion/SKILL.md`: Alma's bundled `legion` skill.
+- `electron/legion/skill.ts`: the `alma-legion` skill installed for coding
+  agents.
 - `bin/alma legion`: the CLI.
 - `desktop-native/internal/app/lg_page.go`: the desktop page on
   `/agents/legion`.

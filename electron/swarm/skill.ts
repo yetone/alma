@@ -1,8 +1,9 @@
-// The `swarm` skill: how an agent in a herdr chat runs a swarm — several
+// The `alma-swarm` skill: how an agent in a herdr chat runs a swarm — several
 // agents, each in a chat of its own, working on one task through a shared
 // board — with `alma swarm …`. Alma writes it into each agent's skills
-// folder (installManagedSkill) as `alma-swarm`; its name is `swarm`, so
-// `/swarm <task>` starts one in Claude Code and pi. docs/swarm.md has the
+// folder (installManagedSkill) as `alma-swarm`; its frontmatter name is
+// `alma-swarm` too, so `/alma-swarm <task>` starts one in Claude Code and pi
+// without shadowing Antigravity's built-in `/swarm`. docs/swarm.md has the
 // rest; the board's rules are in core.ts.
 
 import { MARKER } from '../herdr/send-skill';
@@ -10,8 +11,8 @@ import { MARKER } from '../herdr/send-skill';
 export const SWARM_SKILL_NAME = 'alma-swarm';
 
 export const SWARM_SKILL = `---
-name: swarm
-description: "Run a swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for a swarm (/swarm), or explicitly for several agents to work on something at once. Needs a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID set). Also read this if your first message says you are a member of a swarm."
+name: alma-swarm
+description: "When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set), run an Alma swarm: several agents working in parallel on one task, each in its own herdr chat, collaborating through a shared message board that the user watches in Alma. Use when the user asks for /alma-swarm, or explicitly for several agents to work on something at once. Also read this if your first message says you are a member of a swarm."
 allowed-tools:
   - Bash
 ---

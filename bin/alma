@@ -1736,6 +1736,7 @@ Usage:
   alma image edit ...                  Edit an image (supports --model, --aspect)
 
   alma skill list                      List installed skills; the ones turned off are named on the last line
+  alma skill agents [<name> on|off]    Show or change which Alma skills sync into coding agents' folders
   alma skill search <query>            Search skills (via skills.sh)
   alma skill find <query>              Alias for search
   alma skill install <source>          Install a skill (skills.sh or GitHub)
@@ -5475,6 +5476,40 @@ Environment:
             runSkillsCli(runner, ['find', query], { stdio: 'inherit' });
         } catch (e) {
             console.error('Search failed:', e.message);
+        }
+        return;
+    }
+
+    if (cmd === 'skill' && args[1] === 'agents') {
+        const managed = ['alma-send-file', 'alma-swarm', 'alma-lead', 'alma-legion', 'alma-computer-use'];
+        const name = args[2];
+        const state = args[3];
+        const settings = await api('GET', '/api/settings');
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+            console.error('Could not read settings');
+            process.exit(1);
+        }
+        const general = settings.general && typeof settings.general === 'object' && !Array.isArray(settings.general) ? settings.general : {};
+        const master = general.installAgentSkills !== false;
+        const off = Array.isArray(general.agentSkillsOff) ? general.agentSkillsOff.filter(n => typeof n === 'string') : [];
+        if (!name) {
+            console.log(`Coding-agent skill sync: ${master ? 'on' : 'off'}`);
+            for (const n of managed) console.log(`  ${n}  ${off.includes(n) ? 'off' : 'on'}`);
+            return;
+        }
+        if (!managed.includes(name) || (state !== 'on' && state !== 'off')) {
+            console.error('Usage: alma skill agents [<name> on|off]');
+            process.exit(1);
+        }
+        general.agentSkillsOff = off.filter(n => n !== name);
+        if (state === 'off') general.agentSkillsOff.push(name);
+        delete settings.needsEmbeddingRebuild;
+        settings.general = general;
+        await api('PUT', '/api/settings', settings);
+        if (state === 'on' && !master) {
+            console.log(`✅ ${name} enabled, but coding-agent skill sync is off; turn it on in Settings → General.`);
+        } else {
+            console.log(`✅ ${name} coding-agent sync: ${state}`);
         }
         return;
     }

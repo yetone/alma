@@ -131,6 +131,25 @@ func TestSkillTextsMirrorNode(t *testing.T) {
 	}
 }
 
+func TestManagedSkillFrontmatterNames(t *testing.T) {
+	for _, s := range []struct{ name, text string }{
+		{SendSkillName, SendSkill},
+		{SwarmSkillName, SwarmSkill},
+		{LeadSkillName, LeadSkill},
+		{LegionSkillName, LegionSkill},
+	} {
+		if !strings.HasPrefix(s.text, "---\nname: "+s.name+"\n") {
+			t.Errorf("%s does not use its folder name in frontmatter", s.name)
+		}
+	}
+	if !strings.Contains(SwarmSkill, `description: "When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set)`) {
+		t.Error("SwarmSkill description does not lead with the Herdr pane condition")
+	}
+	if !strings.Contains(SwarmSkill, "/alma-swarm") || strings.Contains(SwarmSkill, "(/swarm)") {
+		t.Error("SwarmSkill does not advertise its own /alma-swarm command")
+	}
+}
+
 func firstDiff(node, goText string) string {
 	n, g := strings.Split(node, "\n"), strings.Split(goText, "\n")
 	for i := 0; i < len(n) || i < len(g); i++ {

@@ -9,13 +9,17 @@ in-process agents.
 
 ## Starting one
 
-In a herdr chat with Claude Code, pi or Codex, type `/swarm <task>`. Alma
-installs the `swarm` skill (`alma-swarm` in each agent's skills folder,
-`electron/swarm/skill.ts`); it tells the agent how to run the swarm with
+In a herdr chat with Claude Code, pi or Codex, type `/alma-swarm <task>`.
+Alma installs the `alma-swarm` skill (`electron/swarm/skill.ts`) into each
+agent's skills folder; its frontmatter name matches the folder, so it does
+not claim `/swarm`; it tells the agent how to run the swarm with
 `alma swarm …`. The first `alma swarm add` makes that chat the coordinator.
+To stop Alma syncing it, turn off **Swarm** under **Settings → General →
+Install Alma's skills for coding agents**, or run
+`alma skill agents alma-swarm off` (`general.agentSkillsOff`).
 
-The skill stays out of `~/.agents/skills` (`skillStaysOut`): Antigravity CLI
-reads that folder too, and with Alma's `swarm` there beside its own `/swarm`
+The skill also stays out of `~/.agents/skills` (`skillStaysOut`): Antigravity
+CLI reads that folder too, and with Alma's skill there beside its own `/swarm`
 it ran one or the other. An agy chat's `/swarm` is agy's own. That holds
 through links too (`skillLandsOut`): an agent's skills folder that is
 `~/.agents/skills` under another name gets no swarm (that agent goes without

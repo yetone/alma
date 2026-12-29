@@ -2,6 +2,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
+import { LEAD_SKILL, LEAD_SKILL_NAME } from '../lead/skill';
+import { LEGION_SKILL, LEGION_SKILL_NAME } from '../legion/skill';
+import { SWARM_SKILL, SWARM_SKILL_NAME } from '../swarm/skill';
 import {
     agentSkillDirs,
     agentSkillsOff,
@@ -52,7 +55,12 @@ describe('send skill', () => {
         const h = home();
         for (const d of ['.claude', '.agents', path.join('.pi', 'agent')]) fs.mkdirSync(path.join(h, d), { recursive: true });
         const agentsSkills = path.join(h, '.agents', 'skills');
-        return { h, agentsSkills, agentsSwarm: path.join(agentsSkills, 'alma-swarm', 'SKILL.md'), claude: path.join(h, '.claude', 'skills', 'alma-swarm', 'SKILL.md') };
+        return {
+            h,
+            agentsSkills,
+            agentsSwarm: path.join(agentsSkills, 'alma-swarm', 'SKILL.md'),
+            claude: path.join(h, '.claude', 'skills', 'alma-swarm', 'SKILL.md'),
+        };
     };
     const text = `swarm\n${MARKER}\n`;
 
@@ -271,5 +279,35 @@ describe('send skill', () => {
         installSendSkill(dirs);
         removeManagedSkill(SEND_SKILL_NAME, dirs);
         expect(fs.existsSync(path.dirname(claude))).toBe(false);
+    });
+});
+
+describe('managed coding-agent skill metadata', () => {
+    const skills = [
+        [SEND_SKILL_NAME, SEND_SKILL],
+        [SWARM_SKILL_NAME, SWARM_SKILL],
+        [LEAD_SKILL_NAME, LEAD_SKILL],
+        [LEGION_SKILL_NAME, LEGION_SKILL],
+    ] as const;
+
+    it('uses the same name as the skills folder', () => {
+        for (const [name, text] of skills) expect(text.startsWith(`---\nname: ${name}\n`)).toBe(true);
+    });
+
+    it("keeps Alma's swarm behind a Herdr pane condition and its own /alma-swarm name", () => {
+        const frontmatter = SWARM_SKILL.slice(0, SWARM_SKILL.indexOf('\n---\n', 4));
+        expect(frontmatter).toContain('description: "When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set)');
+        expect(frontmatter).toContain('/alma-swarm');
+        expect(frontmatter).not.toContain('(/swarm)');
+    });
+
+    it('uses the prefixed slash commands in the lead and legion descriptions', () => {
+        for (const text of [LEAD_SKILL, LEGION_SKILL]) {
+            expect(text).toContain('description: "When running inside a Herdr pane (HERDR_PANE_ID or HC_TERMINAL_ID is set)');
+        }
+        expect(LEAD_SKILL).toContain('(/alma-lead, /handoff)');
+        expect(LEAD_SKILL).not.toContain('(/lead,');
+        expect(LEGION_SKILL).toContain('(/alma-legion)');
+        expect(LEGION_SKILL).not.toContain('(/legion)');
     });
 });
