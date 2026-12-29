@@ -869,6 +869,23 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if err != nil || !found {
 		return httpx.ErrDefer
 	}
+	// A pane on another herdr-core machine (or a lazy tab targeting one via
+	// machine=) keeps its commands and skills on that machine's disk, not here.
+	if machine, remote := s.commandMachine(q["pane"], q["machine"]); remote {
+		var list []agentCommand
+		if machine != "" {
+			if cwd == "" {
+				if asked := q["cwd"]; asked != "" {
+					if _, _, ok := normalizeRemoteCwd(asked); ok {
+						cwd = asked
+					}
+				}
+			}
+			list = s.machineCommands(r.Context(), machine, agent, q["kind"], cwd)
+		}
+		httpx.JSON(w, r, http.StatusOK, obj("commands", encodeAgentCommands(list)))
+		return nil
+	}
 	// A lazy new chat has no pane yet, so it passes its workspace folder
 	// (cwd=, absolute) to discover project/plugin slash commands before the
 	// first message is sent (Discord: humorce).
@@ -910,6 +927,11 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 	if !ok {
 		return httpx.ErrDefer
 	}
+	httpx.JSON(w, r, http.StatusOK, obj("commands", encodeAgentCommands(list)))
+	return nil
+}
+
+func encodeAgentCommands(list []agentCommand) []any {
 	out := make([]any, len(list))
 	for i, c := range list {
 		o := jsonx.NewObject()
@@ -921,8 +943,7 @@ func (s *Service) commands(w http.ResponseWriter, r *http.Request, _ []byte, _ b
 		o.Set("source", c.source)
 		out[i] = o
 	}
-	httpx.JSON(w, r, http.StatusOK, obj("commands", out))
-	return nil
+	return out
 }
 
 // obj builds an ordered object from key/value pairs.

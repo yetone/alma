@@ -932,16 +932,20 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 	// has not been created yet. Prefetch once on tab open and refresh after
 	// 60s when "/" is typed.
 	var backend *herdr.ChatBackend
+	machine := cr.ws.Machine
 	if ps != nil && ps.sel != nil {
 		backend = ps.sel.Backend
+		if machine == "" {
+			machine = ps.sel.Machine
+		}
 	}
-	ownKey := agent + "\x00" + cr.cwd
+	ownKey := agent + "\x00" + machine + "\x00" + cr.cwd
 	if backend != nil && agent != "" && len(builtins) > 0 && (d.ownFor != ownKey || (asked && time.Since(d.ownAt) >= time.Minute)) {
 		d.ownFor, d.ownAt = ownKey, time.Now()
-		b, cwd := backend, cr.cwd
+		b, cwd, mach := backend, cr.cwd, machine
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			own := b.CommandsAt(ctx, "", cwd, agent)
+			own := b.CommandsOn(ctx, "", cwd, mach, agent)
 			cancel()
 			a.update(func() {
 				if d.ownFor == ownKey {
@@ -961,10 +965,10 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 	}
 	if backend != nil && mSigil != "" && (d.mentionsFor != ownKey || (mAsked && time.Since(d.mentionsAt) >= time.Minute)) {
 		d.mentionsFor, d.mentionsAt = ownKey, time.Now()
-		b, cwd := backend, cr.cwd
+		b, cwd, mach := backend, cr.cwd, machine
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			list := b.MentionsAt(ctx, "", cwd, agent)
+			list := b.MentionsOn(ctx, "", cwd, mach, agent)
 			cancel()
 			a.update(func() {
 				if d.mentionsFor == ownKey {
