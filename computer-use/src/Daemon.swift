@@ -2093,13 +2093,17 @@ func runAsync<T>(timeout: TimeInterval = 30, _ body: @escaping () async throws -
     Task {
         let r: Result<T, Error>
         do { r = .success(try await body()) } catch { r = .failure(error) }
-        box.lock.withLock { box.result = r }
+        box.lock.lock()
+        box.result = r
+        box.lock.unlock()
         sem.signal()
     }
     if sem.wait(timeout: .now() + timeout) == .timedOut {
         throw CUError(code: "helper_timeout", message: "The helper gave up after \(Int(timeout))s waiting for the system.", hint: nil)
     }
-    let result = box.lock.withLock { box.result! }
+    box.lock.lock()
+    let result = box.result!
+    box.lock.unlock()
     switch result {
     case .success(let v): return v
     case .failure(let e):
@@ -2113,11 +2117,14 @@ func runAsync<T>(timeout: TimeInterval = 30, _ body: @escaping () async throws -
 /// shared cache); failure means not authorized.
 enum SCPermissionProbe {
     static func check() -> Bool {
-        // Bounded like runAsync: a hung enumeration must not hold the
-        // connection. Undecided in time → the last answer we had.
-        let ok = (try? runAsync(timeout: 5) { await ShareableContentCache.shared.permissionGranted() }) ?? lastAnswer
-        lastAnswer = ok
-        return ok
+        if #available(macOS 12.3, *) {
+            // Bounded like runAsync: a hung enumeration must not hold the
+            // connection. Undecided in time → the last answer we had.
+            let ok = (try? runAsync(timeout: 5) { await ShareableContentCache.shared.permissionGranted() }) ?? lastAnswer
+            lastAnswer = ok
+            return ok
+        }
+        return CGPreflightScreenCaptureAccess()
     }
     private static var lastAnswer = false
 }

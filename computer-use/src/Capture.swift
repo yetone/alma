@@ -76,6 +76,7 @@ final class SCKWatch {
 /// answer almost never changes. Displays are reused for `displayTTL`; window
 /// lookups reuse the list for `windowTTL` and re-enumerate once on a miss (a
 /// window opened after the last enumeration). Failed captures invalidate.
+@available(macOS 12.3, *)
 actor ShareableContentCache {
     static let shared = ShareableContentCache()
 
@@ -281,6 +282,15 @@ enum Capture {
     }
 
     static func captureWindow(windowId: CGWindowID, outputPath: String, maxWidth: Int?) async throws -> Result {
+        guard #available(macOS 12.3, *) else {
+            if let r = captureWindowFast(windowId: windowId, outputPath: outputPath, maxWidth: maxWidth) {
+                return r
+            }
+            if !CGPreflightScreenCaptureAccess() {
+                throw CUError.scDenied()
+            }
+            throw CUError.internalError("Failed to capture window \(windowId) via CGWindowListCreateImage on macOS < 12.3")
+        }
         guard let target = try await ShareableContentCache.shared.window(id: windowId) else {
             throw CUError.internalError("No SCWindow with id \(windowId) (was the window closed?)")
         }
@@ -304,19 +314,27 @@ enum Capture {
         config.width = targetW
         config.height = targetH
         config.showsCursor = false
-        config.capturesAudio = false
+        if #available(macOS 13.0, *) {
+            config.capturesAudio = false
+        }
+        #if swift(>=5.9)
         if #available(macOS 14.0, *) {
             config.ignoreShadowsSingleWindow = true
         }
+        #endif
         // We want still frames, not a stream.
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
 
         let image: CGImage
+        #if swift(>=5.9)
         if #available(macOS 14.0, *) {
             image = try await SCKWatch.shared.track("window capture") { try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
         } else {
-            image = try await captureImageFallback(filter: filter, config: config)
+            image = try await SCKWatch.shared.track("window capture") { try await captureImageFallback(filter: filter, config: config) }
         }
+        #else
+        image = try await SCKWatch.shared.track("window capture") { try await captureImageFallback(filter: filter, config: config) }
+        #endif
 
         try writeJPEG(image, to: outputPath)
         return Result(path: outputPath, width: image.width, height: image.height)
@@ -355,15 +373,25 @@ enum Capture {
         if LockScreen.isLocked {
             return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
         }
-        do {
-            return try await captureDisplaySCK(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, showsCursor: showsCursor, inline: inline)
-        } catch {
-            // The session can lock between the check and the capture.
-            if LockScreen.isLocked {
-                return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
+        if #available(macOS 12.3, *) {
+            do {
+                return try await captureDisplaySCK(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, showsCursor: showsCursor, inline: inline)
+            } catch {
+                // The session can lock between the check and the capture.
+                if LockScreen.isLocked {
+                    return try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
+                }
+                throw error
             }
-            throw error
         }
+        guard CGPreflightScreenCaptureAccess() else {
+            throw CUError.scDenied()
+        }
+        guard PrivacyScreen.windowIDs().isEmpty else {
+            throw CUError.internalError("The privacy screen can't be left out of the capture on macOS 12.0-12.2")
+        }
+        let r = try captureLegacy(displayID: displayID, outputPath: outputPath, maxWidth: maxWidth, quality: quality, inline: inline)
+        return Result(path: r.path, width: r.width, height: r.height, showsCursor: false, jpegData: r.jpegData)
     }
 
     private static func captureLegacy(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, inline: Bool = false) throws -> Result {
@@ -371,6 +399,7 @@ enum Capture {
         return try finishJPEG(image, outputPath: outputPath, quality: quality, inline: inline)
     }
 
+    @available(macOS 12.3, *)
     private static func captureDisplaySCK(displayID: CGDirectDisplayID?, outputPath: String, maxWidth: Int?, quality: Double, showsCursor: Bool, inline: Bool = false) async throws -> Result {
         let curtain = PrivacyScreen.windowIDs()
         let (display, excluded) = try await ShareableContentCache.shared.display(id: displayID, excluding: curtain)
@@ -394,7 +423,9 @@ enum Capture {
         config.width = targetW
         config.height = targetH
         config.showsCursor = showsCursor
-        config.capturesAudio = false
+        if #available(macOS 13.0, *) {
+            config.capturesAudio = false
+        }
         config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
 
         let id = display.displayID
@@ -411,6 +442,7 @@ enum Capture {
                 if id == CGMainDisplayID() || StreamTruth.shared.trusted(id) {
                     return try finishJPEG(liveImg, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
                 }
+                #if swift(>=5.9)
                 if #available(macOS 14.0, *),
                    let still = try? await SCKWatch.shared.track("display capture", {
                        try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
@@ -423,17 +455,22 @@ enum Capture {
                     }
                     return try finishJPEG(right ? liveImg : still, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
                 }
+                #endif
                 return try finishJPEG(liveImg, outputPath: outputPath, quality: quality, showsCursor: showsCursor, inline: inline)
             }
         }
 
         let image: CGImage
         do {
+            #if swift(>=5.9)
             if #available(macOS 14.0, *) {
                 image = try await SCKWatch.shared.track("display capture") { try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
             } else {
-                image = try await captureImageFallback(filter: filter, config: config)
+                image = try await SCKWatch.shared.track("display capture") { try await captureImageFallback(filter: filter, config: config) }
             }
+            #else
+            image = try await SCKWatch.shared.track("display capture") { try await captureImageFallback(filter: filter, config: config) }
+            #endif
         } catch {
             // A cached SCDisplay can go stale (display unplugged, permission
             // revoked); drop it so the next capture enumerates afresh.
@@ -465,18 +502,19 @@ final class StreamTruth: @unchecked Sendable {
     private var verdicts: [CGDirectDisplayID: (right: Bool, at: Date)] = [:]
 
     func broken(_ id: CGDirectDisplayID) -> Bool {
-        lock.withLock { verdicts[id].map { !$0.right } ?? false }
+        lock.lock(); defer { lock.unlock() }
+        return verdicts[id].map { !$0.right } ?? false
     }
 
     func trusted(_ id: CGDirectDisplayID) -> Bool {
-        lock.withLock {
-            guard let v = verdicts[id] else { return false }
-            return v.right && Date().timeIntervalSince(v.at) < Self.trustFor
-        }
+        lock.lock(); defer { lock.unlock() }
+        guard let v = verdicts[id] else { return false }
+        return v.right && Date().timeIntervalSince(v.at) < Self.trustFor
     }
 
     func record(_ id: CGDirectDisplayID, right: Bool) {
-        lock.withLock { verdicts[id] = (right, Date()) }
+        lock.lock(); defer { lock.unlock() }
+        verdicts[id] = (right, Date())
     }
 
     /// The mean difference per colour channel of two pictures, each drawn
@@ -530,6 +568,7 @@ final class StreamTruth: @unchecked Sendable {
 /// `SCStream` inside `SCScreenshotManager` on every frame (100-250 ms WindowServer
 /// CPU per frame -> ~1-3 ms grab from the live ring buffer). Stops itself after
 /// 6 seconds without a grab so idle Macs pay zero WindowServer overhead.
+@available(macOS 12.3, *)
 private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     static let shared = LiveDisplayStream()
 
@@ -571,45 +610,42 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
     }
 
     private func beginGrab(_ key: Key) -> GrabAction {
-        lock.withLock {
-            lastGrabAt = Date()
-            scheduleIdleLocked()
-            if activeKey == key, stream != nil {
-                if let img = latestImage { return .hit(img) }
-                if starting { return .wait }
-            }
-            let old = stream
-            stream = nil
-            latestImage = nil
-            activeKey = key
-            pending = nil
-            starting = true
-            return .start(old)
+        lock.lock(); defer { lock.unlock() }
+        lastGrabAt = Date()
+        scheduleIdleLocked()
+        if activeKey == key, stream != nil {
+            if let img = latestImage { return .hit(img) }
+            if starting { return .wait }
         }
+        let old = stream
+        stream = nil
+        latestImage = nil
+        activeKey = key
+        pending = nil
+        starting = true
+        return .start(old)
     }
 
     private func finishStart(_ key: Key, stream s: SCStream) -> (accepted: Bool, already: CGImage?) {
-        lock.withLock {
-            guard activeKey == key else { return (false, nil) }
-            stream = s
-            pending = nil
-            starting = false
-            return (true, latestImage)
-        }
+        lock.lock(); defer { lock.unlock() }
+        guard activeKey == key else { return (false, nil) }
+        stream = s
+        pending = nil
+        starting = false
+        return (true, latestImage)
     }
 
     private func failStart(_ key: Key) -> [CheckedContinuation<CGImage?, Never>] {
-        lock.withLock {
-            if activeKey == key {
-                activeKey = nil
-                stream = nil
-                pending = nil
-                starting = false
-            }
-            let pending = waiters
-            waiters.removeAll()
-            return pending
+        lock.lock(); defer { lock.unlock() }
+        if activeKey == key {
+            activeKey = nil
+            stream = nil
+            pending = nil
+            starting = false
         }
+        let pending = waiters
+        waiters.removeAll()
+        return pending
     }
 
     func grab(display: SCDisplay, excluding excluded: [SCWindow] = [], width: Int, height: Int, showsCursor: Bool) async -> CGImage? {
@@ -630,16 +666,19 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
             cfg.width = width
             cfg.height = height
             cfg.showsCursor = showsCursor
-            cfg.capturesAudio = false
+            if #available(macOS 13.0, *) {
+                cfg.capturesAudio = false
+            }
             cfg.pixelFormat = kCVPixelFormatType_32BGRA
             cfg.queueDepth = 2
             cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
             let s = SCStream(filter: filter, configuration: cfg, delegate: self)
-            let current = lock.withLock { () -> Bool in
+            let current: Bool = {
+                lock.lock(); defer { lock.unlock() }
                 guard activeKey == key else { return false }
                 pending = s
                 return true
-            }
+            }()
             if !current { return nil }
             do {
                 try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
@@ -660,22 +699,24 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
 
     private func waitForFirstFrame(timeoutNs: UInt64) async -> CGImage? {
         await withCheckedContinuation { cont in
-            let immediate: CGImage? = lock.withLock {
+            let immediate: CGImage? = {
+                lock.lock(); defer { lock.unlock() }
                 if let img = latestImage { return img }
                 waiters.append(cont)
                 return nil
-            }
+            }()
             if let immediate {
                 cont.resume(returning: immediate)
                 return
             }
             sampleQueue.asyncAfter(deadline: .now() + .nanoseconds(Int(timeoutNs))) { [weak self] in
                 guard let self else { return }
-                let (pending, img) = self.lock.withLock { () -> ([CheckedContinuation<CGImage?, Never>], CGImage?) in
+                let (pending, img): ([CheckedContinuation<CGImage?, Never>], CGImage?) = {
+                    self.lock.lock(); defer { self.lock.unlock() }
                     let p = self.waiters
                     self.waiters.removeAll()
                     return (p, self.latestImage)
-                }
+                }()
                 for w in pending { w.resume(returning: img) }
             }
         }
@@ -741,7 +782,7 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
         for w in pending { w.resume(returning: nil) }
     }
 
-    private static func cgImage(from pixelBuffer: CVPixelBuffer) -> CGImage? {
+    fileprivate static func cgImage(from pixelBuffer: CVPixelBuffer) -> CGImage? {
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
@@ -763,11 +804,92 @@ private final class LiveDisplayStream: NSObject, SCStreamOutput, SCStreamDelegat
     }
 }
 
-    @available(macOS, deprecated: 14.0, message: "Use SCScreenshotManager.captureImage")
+    @available(macOS 12.3, *)
+    private final class OneShotStreamGrabber: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        private let sampleQueue = DispatchQueue(label: "com.yetone.alma.cu.oneshot", qos: .userInitiated)
+        private var cont: CheckedContinuation<CGImage, Error>?
+        private var resumed = false
+        private var timeoutWork: DispatchWorkItem?
+
+        func capture(filter: SCContentFilter, config: SCStreamConfiguration, timeout: TimeInterval = 5.0) async throws -> CGImage {
+            config.pixelFormat = kCVPixelFormatType_32BGRA
+            config.queueDepth = 2
+            let stream = SCStream(filter: filter, configuration: config, delegate: self)
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
+            let result: Swift.Result<CGImage, Error>
+            do {
+                let image = try await withCheckedThrowingContinuation { (c: CheckedContinuation<CGImage, Error>) in
+                    let work = DispatchWorkItem { [weak self] in
+                        self?.finish(.failure(CUError.internalError("Timed out waiting for ScreenCaptureKit frame")))
+                    }
+                    lock.lock()
+                    self.cont = c
+                    self.timeoutWork = work
+                    lock.unlock()
+                    sampleQueue.asyncAfter(deadline: .now() + timeout, execute: work)
+                    stream.startCapture { [weak self] error in
+                        if let error = error {
+                            self?.finish(.failure(error))
+                        }
+                    }
+                }
+                result = .success(image)
+            } catch {
+                result = .failure(error)
+            }
+            lock.lock()
+            let work = timeoutWork
+            timeoutWork = nil
+            lock.unlock()
+            work?.cancel()
+            try? await stream.stopCapture()
+            withExtendedLifetime(self) {}
+            return try result.get()
+        }
+
+        private func finish(_ result: Swift.Result<CGImage, Error>) {
+            lock.lock()
+            guard !resumed, let c = cont else {
+                lock.unlock()
+                return
+            }
+            resumed = true
+            cont = nil
+            let work = timeoutWork
+            timeoutWork = nil
+            lock.unlock()
+            work?.cancel()
+            c.resume(with: result)
+        }
+
+        func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+            guard type == .screen, CMSampleBufferIsValid(sampleBuffer) else { return }
+            if let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+               let statusRaw = attachments.first?[.status] as? Int,
+               let status = SCFrameStatus(rawValue: statusRaw),
+               status != .complete {
+                return
+            }
+            guard let pb = CMSampleBufferGetImageBuffer(sampleBuffer),
+                  let img = LiveDisplayStream.cgImage(from: pb) else {
+                return
+            }
+            finish(.success(img))
+        }
+
+        func stream(_ stream: SCStream, didStopWithError error: Error) {
+            finish(.failure(error))
+        }
+    }
+
+    @available(macOS 12.3, *)
     private static func captureImageFallback(filter: SCContentFilter, config: SCStreamConfiguration) async throws -> CGImage {
-        // Pre-14 fallback: spin up a one-shot stream, grab a single frame.
-        // (Kept minimal — a v1 nicety for users on Sonoma betas.)
-        throw CUError.internalError("SCScreenshotManager requires macOS 14+. Please update macOS.")
+        // macOS 12.3-13.x fallback: SCScreenshotManager requires macOS 14+,
+        // so spin up a one-shot SCStream, capture the first complete frame,
+        // and tear it down immediately.
+        let grabber = OneShotStreamGrabber()
+        return try await grabber.capture(filter: filter, config: config)
     }
 
     /// Encodes a CGImage directly to JPEG bytes via ImageIO (thread-safe, avoids

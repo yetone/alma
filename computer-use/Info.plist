@@ -19,7 +19,7 @@
     <key>LSUIElement</key>
     <true/>
     <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
+    <string>12.0</string>
     <key>NSAccessibilityUsageDescription</key>
     <string>Alma Computer Use controls other applications on your behalf when the AI agent needs to interact with desktop apps. This permission is used only while an automation command is running.</string>
     <key>NSScreenCaptureUsageDescription</key>

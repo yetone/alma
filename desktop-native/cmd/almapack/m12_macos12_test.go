@@ -85,7 +85,7 @@ func TestM12CheckMinOS(t *testing.T) {
 		"Contents/Resources/resources/bun/bun":                                                         m12Macho(13, 0, false),
 		"Contents/Resources/resources/alma-server/lib/node_modules/onnxruntime-node/bin/x/b.node":      m12Macho(13, 3, false),
 		"Contents/Resources/resources/alma-server/lib/node_modules/sqlite-vec-darwin-arm64/vec0.dylib": m12Macho(14, 0, false),
-		"Contents/Resources/resources/Alma Computer Use.app/Contents/MacOS/AlmaComputerUse":            m12Macho(13, 0, false),
+		"Contents/Resources/resources/Alma Computer Use.app/Contents/MacOS/AlmaComputerUse":            m12Macho(12, 0, false),
 	}
 	if err := m12CheckApp(m12App(t, "12.0", ok)); err != nil {
 		t.Fatalf("m12CheckApp: %v", err)
@@ -93,13 +93,14 @@ func TestM12CheckMinOS(t *testing.T) {
 
 	bad := map[string][]byte{
 		"Contents/MacOS/Alma": m12Macho(13, 0, false),
-		"Contents/Resources/resources/alma-server/runtime/alma-server": m12Macho(13, 5, false),
+		"Contents/Resources/resources/alma-server/runtime/alma-server":                      m12Macho(13, 5, false),
+		"Contents/Resources/resources/Alma Computer Use.app/Contents/MacOS/AlmaComputerUse": m12Macho(13, 0, false),
 	}
 	err := m12CheckApp(m12App(t, "12.0", bad))
 	if err == nil {
 		t.Fatal("m12CheckApp passed an app whose executable needs macOS 13")
 	}
-	for _, want := range []string{"Contents/MacOS/Alma (macOS 13.0)", "runtime/alma-server (macOS 13.5)"} {
+	for _, want := range []string{"Contents/MacOS/Alma (macOS 13.0)", "runtime/alma-server (macOS 13.5)", "AlmaComputerUse (macOS 13.0)"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not name %q:\n%v", want, err)
 		}

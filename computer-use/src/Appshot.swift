@@ -274,7 +274,8 @@ enum Appshot {
         let imagePathForRpc = imagePath
         if AXBridge.isTrusted(prompt: false) {
             DispatchQueue.global(qos: .userInitiated).async {
-                var axText = ""
+                final class AxBox: @unchecked Sendable { var text = "" }
+                let axText = AxBox()
                 let done = DispatchSemaphore(value: 0)
                 let worker = DispatchQueue(label: "alma-appshot-ax-worker-\(stamp)")
                 worker.async {
@@ -288,9 +289,9 @@ enum Appshot {
                             store: store,
                             wakeupSeconds: 0.2
                         )
-                        axText = renderAxOutline(elements: snap.elements, title: snap.windowTitle)
+                        axText.text = renderAxOutline(elements: snap.elements, title: snap.windowTitle)
                     } catch {
-                        axText = ""
+                        axText.text = ""
                     }
                     done.signal()
                 }
@@ -302,7 +303,7 @@ enum Appshot {
                 AppshotEvents.shared.broadcast(topic: "appshot.update", payload: [
                     "type": "axText",
                     "imagePath": imagePathForRpc,
-                    "axText": axText,
+                    "axText": axText.text,
                 ])
             }
         }
