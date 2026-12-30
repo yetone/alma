@@ -37,9 +37,11 @@ type headless struct {
 	cursor        Cursor
 	ime           platform.TextInputState
 	opened        []string
-	// escapes counts the Escapes nothing handled.
-	escapes int
-	openErr error
+	// escapes counts the Escapes nothing handled; windowDrags counts presses
+	// on DragWindow elements (alma patch, for tests).
+	escapes     int
+	windowDrags int
+	openErr     error
 	// later are what the view asked to run after the frame, as a window
 	// posts them to the main thread.
 	later  []func()
@@ -116,7 +118,7 @@ func (h *headless) setCursor(c Cursor)                         { h.cursor = c }
 func (h *headless) setTextInput(t platform.TextInputState)     { h.ime = t }
 func (h *headless) updateAccessibility(t *platform.AccessTree) { h.keepAccess(t) }
 func (h *headless) writeClipboard(s string)                    { h.clipboard, h.clipboardData = s, transfer.Data{} }
-func (h *headless) startDrag()                                 {}
+func (h *headless) startDrag()                                 { h.windowDrags++ }
 func (h *headless) setDropFormats([]transfer.Format)           {}
 func (h *headless) readClipboard() string {
 	if r := h.reading; r != nil {
@@ -959,6 +961,10 @@ func (t *Tester) Focused(s string) bool {
 	}
 	return false
 }
+
+// WindowDrags returns how many presses started a window drag via DragWindow
+// (alma patch, for tests).
+func (t *Tester) WindowDrags() int { return t.h.windowDrags }
 
 // PlacedWebViews lists the web views the last frame placed, bottom to
 // top as the host stacks them, and whether each is inert (alma patch,

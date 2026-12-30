@@ -675,7 +675,7 @@ func (a *App) artTabBar(c *ui.Context, p *theme.Palette, s *artState, winW, effW
 	// Its middle is the title strip's line (chromeMid), where the traffic
 	// lights, the chat's title and Herdr's chat header are.
 	ui.Row(c.Key("art-tabbar")).FillWidth().Height(w3Num(2*chromeMid, 39)).Shrink(0).AlignItems(ui.Center).
-		Padding(0, padR, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+		Padding(0, padR, 0, padL).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).DragWindow().Children(func() {
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 			strip := ui.Row(c.Key("art-tabstrip")).MaxWidthPercent(100).AlignItems(ui.Center).Gap(artTabGap).Clip()
 			var on ui.Element

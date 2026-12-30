@@ -157,16 +157,18 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 		card.Opacity(op)
 	}
 	card.Children(func() {
-		ui.Box(c).Height(39).Shrink(0).DragWindow()
 		screenSide := hdsSideOf(a.cvRoute()) == hdsSideScreen
-		if sel.Reg != nil && !screenSide {
-			a.hdsHeader(c, p, sel) // the computer over the toggle, as Alma's side (rcHostBar)
-		} else if sel.Reg != nil {
-			// Remote Desktop lists its computers below, but keeps the
-			// row's room so the tabs stay where the other two sides put
-			// them (Discord: sukkk — they jumped 32px on switching).
-			ui.Box(c.Key("hds-head-room")).Shrink(0).Height(28).Margin(0, 8, 4, 8)
-		}
+		sbDragTop(c, func() {
+			ui.Box(c).Height(39).Shrink(0)
+			if sel.Reg != nil && !screenSide {
+				a.hdsHeader(c, p, sel) // the computer over the toggle, as Alma's side (rcHostBar)
+			} else if sel.Reg != nil {
+				// Remote Desktop lists its computers below, but keeps the
+				// row's room so the tabs stay where the other two sides put
+				// them (Discord: sukkk — they jumped 32px on switching).
+				ui.Box(c.Key("hds-head-room")).Shrink(0).Height(28).Margin(0, 8, 4, 8)
+			}
+		})
 		if !collapsed {
 			a.hdsToggle(c, p, 0)
 		}
