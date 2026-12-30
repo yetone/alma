@@ -223,16 +223,47 @@ func (s *Service) Models(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	if err != nil {
 		return errDefer
 	}
-	list := make([]any, 0, len(entries)+len(plugins))
+	// Magpie syncs its image-generation drawer into the magpie provider with
+	// imageOutput: true solely for Settings → Image Generation
+	// (GET /api/image/models); exclude auto-detected image models from the
+	// chat model list (Discord: 南京最清纯), while keeping chat models where
+	// the user explicitly enabled capabilityOverrides.imageOutput (GitHub: #1384).
+	exclude := make([]bool, len(entries))
+	var autoOps []modelcaps.Op
+	var autoAt []int
 	for k, e := range entries {
-		merged := res[k]
-		// Magpie syncs its image-generation drawer into the magpie provider
-		// with imageOutput: true solely for Settings → Image Generation
-		// (GET /api/image/models); exclude it from the chat model list
-		// (Discord: 南京最清纯).
-		if IsMagpieProviderRow(e.row) && merged.Val("imageOutput") == true {
+		if !IsMagpieProviderRow(e.row) || res[k].Val("imageOutput") != true {
 			continue
 		}
+		if propOf(propOf(e.data, "capabilityOverrides"), "imageOutput") != true {
+			exclude[k] = true
+			continue
+		}
+		stored := propOf(e.data, "capabilities")
+		if propOf(stored, "imageOutput") == true || isImageModelForPicker(e.modelID, nil) {
+			exclude[k] = true
+			continue
+		}
+		autoOps = append(autoOps, modelcaps.Op{Fn: "withOverridesSync", ModelID: e.modelID, ProviderType: e.typ, Options: forProvider(overrideOptions(nil, stored, hasStoredCaps(stored)), e.row)})
+		autoAt = append(autoAt, k)
+	}
+	if len(autoOps) > 0 {
+		autoRes, err := s.caps(ctx, false, autoOps)
+		if err != nil {
+			return err
+		}
+		for i, k := range autoAt {
+			if autoRes[i].Val("imageOutput") == true {
+				exclude[k] = true
+			}
+		}
+	}
+	list := make([]any, 0, len(entries)+len(plugins))
+	for k, e := range entries {
+		if exclude[k] {
+			continue
+		}
+		merged := res[k]
 		o := jsonx.NewObject()
 		o.Set("providerId", e.row.Val("id"))
 		o.Set("providerName", e.row.Val("name"))
