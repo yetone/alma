@@ -799,16 +799,34 @@ func TestOrchestratorSchedulingMentionsCircuitBreakersAndGoalDispatch(t *testing
 		t.Fatalf("expected 1 task dispatched, got status=%s dispatched=%d", goal.Status, len(dispatched))
 	}
 
-	// Complete t1 -> automatically dispatches t2!
+	// A run finishing is announce-only: the card stays where the lifecycle
+	// left it (running), result_summary is not written, the goal does not move.
 	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_"+t1.ID, "th_"+t1.ID, "done", "Hero mockup exported", "")
+	t1Now, err := orch.Goals.GetTaskByID(ctx, t1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t1Now.Status != "running" || t1Now.ResultSummary != nil {
+		t.Fatalf("expected announce-only finish (running, no summary), got status=%s summary=%v", t1Now.Status, t1Now.ResultSummary)
+	}
+
+	// A real done transition dispatches t2!
+	done := "done"
+	if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	orch.SettleGoalAfterTaskTransition(ctx, room.ThreadID)
 	host.mu.Lock()
 	if len(host.dispatched) != 2 || host.dispatched[1].GoalTaskID != t2.ID {
-		t.Fatalf("expected t2 dispatched after t1 finished, got %+v", host.dispatched)
+		t.Fatalf("expected t2 dispatched after t1 done, got %+v", host.dispatched)
 	}
 	host.mu.Unlock()
 
 	// Complete t2 -> goal moves to review!
-	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t2.ID, "run_"+t2.ID, "th_"+t2.ID, "done", "Hero implemented", "")
+	if _, err := orch.Goals.UpdateTask(ctx, t2.ID, UpdateGoalTaskInput{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	orch.SettleGoalAfterTaskTransition(ctx, room.ThreadID)
 	gFinal, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
 	if err != nil {
 		t.Fatal(err)
@@ -858,14 +876,154 @@ func TestGoalFailedDependencyWakesRoomBotsWhenBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A run finishing with a failure is still announce-only: no card write,
+	// no wake, the goal does not move.
 	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_"+t1.ID, "th_"+t1.ID, "failed", "", "Interrupted (Alma quit while it ran)")
-
+	t1Now, err := orch.Goals.GetTaskByID(ctx, t1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t1Now.Status != "running" || t1Now.ResultSummary != nil {
+		t.Fatalf("expected announce-only failure (running, no summary), got status=%s summary=%v", t1Now.Status, t1Now.ResultSummary)
+	}
 	orch.mu.Lock()
 	st := orch.rooms[room.ThreadID]
 	woke := st != nil && st.activeLocked()
 	orch.mu.Unlock()
+	if woke {
+		t.Fatal("announce-only finish must not wake the room")
+	}
+
+	// The real failed transition wakes the room when remaining todo tasks
+	// are blocked on it.
+	failed := "failed"
+	if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &failed}); err != nil {
+		t.Fatal(err)
+	}
+	orch.SettleGoalAfterTaskTransition(ctx, room.ThreadID)
+	orch.mu.Lock()
+	st = orch.rooms[room.ThreadID]
+	woke = st != nil && st.activeLocked()
+	orch.mu.Unlock()
 	if !woke {
 		t.Fatal("expected room bots to wake when remaining todo tasks are blocked on a failed dependency")
+	}
+}
+
+// TestFinishedHookIsAnnounceOnly pins the contract that fixed the Finished
+// hook defect: a background run ending posts its outcome to the room and
+// writes nothing on the card — no status, no result_summary, no run
+// pointers, no goal row touch — whatever the card's status is (running,
+// review, blocked, done). The goal board only moves when a real transition
+// is written (SettleGoalAfterTaskTransition from a route update).
+func TestFinishedHookIsAnnounceOnly(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+	dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch := NewOrchestrator(reg)
+	host := &fakeHost{db: db, msgTexts: map[string]string{}}
+	orch.Attach(host)
+
+	room, err := orch.CreateRoom(ctx, CreateRoomInput{
+		Title:        "Announce Only Room",
+		MemberBotIDs: []string{dev.ID},
+		LeadBotID:    dev.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Start executing right away (no approval gate): the DAG must only move
+	// on real transitions, which is exactly what this test pins.
+	if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Ship", LeadBotID: dev.ID, Status: "executing"}); err != nil {
+		t.Fatal(err)
+	}
+	kept := "Evaluator PASS summary (authoritative)"
+	t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Implement", OwnerBotID: dev.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Walk the card to a governance mid-state without any run: review with a
+	// kept summary, like a card waiting for independent acceptance.
+	review := "review"
+	if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &review, ResultSummary: &kept}); err != nil {
+		t.Fatal(err)
+	}
+	taskBefore, err := orch.Goals.GetTaskByID(ctx, t1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goalBefore, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The dispatch turn for this card ends. Announce-only: post, nothing else.
+	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_retry", "th_retry", "done", "the reply text that used to clobber the card", "")
+
+	t1Now, err := orch.Goals.GetTaskByID(ctx, t1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t1Now.Status != "review" {
+		t.Fatalf("expected review card to stay review, got %s", t1Now.Status)
+	}
+	if t1Now.ResultSummary == nil || *t1Now.ResultSummary != kept {
+		t.Fatalf("expected kept summary, got %v", t1Now.ResultSummary)
+	}
+	if t1Now.RunID != nil || t1Now.RunThreadID != nil {
+		t.Fatalf("expected run pointers untouched, got run_id=%v run_thread_id=%v", t1Now.RunID, t1Now.RunThreadID)
+	}
+	if t1Now.UpdatedAt != taskBefore.UpdatedAt {
+		t.Fatalf("expected card untouched (updated_at %s), got %s", taskBefore.UpdatedAt, t1Now.UpdatedAt)
+	}
+	goalNow, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if goalNow.Status != "executing" || goalNow.UpdatedAt != goalBefore.UpdatedAt {
+		t.Fatalf("expected goal untouched (executing, updated_at %s), got status=%s updated_at=%s", goalBefore.UpdatedAt, goalNow.Status, goalNow.UpdatedAt)
+	}
+	host.mu.Lock()
+	posted := len(host.posted) == 1 && strings.Contains(host.posted[0].text, `Finished "Implement":`)
+	host.mu.Unlock()
+	if !posted {
+		t.Fatalf("expected exactly one Finished post, got %+v", host.posted)
+	}
+
+	// A real done transition moves the goal to review (sole task done)...
+	done := "done"
+	if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	orch.SettleGoalAfterTaskTransition(ctx, room.ThreadID)
+	gMid, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gMid.Status != "review" {
+		t.Fatalf("expected real done transition to move goal to review, got %s", gMid.Status)
+	}
+
+	// ...and a stale run ending afterwards must not touch card or goal.
+	orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_late", "th_late", "done", "late reply", "")
+	gFinal, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gFinal.Status != "review" {
+		t.Fatalf("expected goal to stay review after a bare run end, got %s", gFinal.Status)
+	}
+	t1Final, err := orch.Goals.GetTaskByID(ctx, t1.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if t1Final.Status != "done" || t1Final.ResultSummary == nil || *t1Final.ResultSummary != kept {
+		t.Fatalf("expected done card with kept summary, got status=%s summary=%v", t1Final.Status, t1Final.ResultSummary)
 	}
 }
 

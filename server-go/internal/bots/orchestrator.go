@@ -1462,7 +1462,15 @@ func (o *Orchestrator) DispatchReadyGoalTasks(ctx context.Context, roomThreadID 
 	return started
 }
 
-// OnBackgroundRunFinished handles completion of a goal task's background run.
+// OnBackgroundRunFinished announces that a goal task's background run has
+// ended. It only posts the run's outcome to the room; the card itself is
+// owned by the task's lifecycle (bots claim it, set review, and — after an
+// evaluator PASS — mark it done via `alma room task update`). Writing the
+// status or the result summary here made every dispatch turn finish
+// overwrite running/review/blocked/done cards with "done" and clobber
+// result_summary with the reply text, so a bare turn end could finish a
+// task nobody had accepted. Run pointers are already bound at dispatch
+// time by DispatchReadyGoalTasks, so there is nothing to write at all.
 func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText string) {
 	if roomThreadID == "" || goalTaskID == "" {
 		return
@@ -1472,10 +1480,8 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 		return
 	}
 	failed := status == "failed" || status == "skipped"
-	st := "done"
 	sum := strings.TrimSpace(summary)
 	if failed {
-		st = "failed"
 		if errText != "" {
 			sum = errText
 		}
@@ -1485,17 +1491,6 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	} else if sum == "" {
 		sum = "Completed"
 	}
-	var ridPtr, rthPtr *string
-	if runID != "" {
-		ridPtr = &runID
-	}
-	if runThreadID != "" {
-		rthPtr = &runThreadID
-	}
-	_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{
-		Status: &st, ResultSummary: &sum, RunID: ridPtr, RunThreadID: rthPtr,
-	})
-
 	owner, _ := o.Registry.GetBot(ctx, task.OwnerBotID)
 	prefix := fmt.Sprintf(`Finished "%s":`, task.Title)
 	if failed {
@@ -1511,12 +1506,21 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 			"type":     "report",
 			"runId":    runID,
 			"threadId": runThreadID,
-			"status":   st,
+			"status":   status,
 			"title":    task.Title,
 			"botId":    task.OwnerBotID,
 		}, "goal-task")
 	}
+}
 
+// SettleGoalAfterTaskTransition cascades a task transition that was really
+// written (a route update landing on done or failed): it dispatches newly
+// unblocked tasks, then — when nothing is active and no todo remains —
+// moves an executing goal to review, or wakes the room when the remaining
+// todo tasks are blocked on a failed dependency. Call it only from paths
+// where a transition was persisted, never on bare run endings: the goal
+// board must move because a card changed state, not because a turn ended.
+func (o *Orchestrator) SettleGoalAfterTaskTransition(ctx context.Context, roomThreadID string) {
 	// Cascade newly unblocked tasks.
 	dispatched := o.DispatchReadyGoalTasks(ctx, roomThreadID)
 
