@@ -316,6 +316,7 @@ func (a *App) hdsPinnedSection(c *ui.Context, p *theme.Palette, sel hdsSel, rows
 		s.accW = hdsAccWidth(c, rows, now)
 		ui.Column(c.Key("pn-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
 			a.hdsRenderBlocks(c, p, sel, "pn", units, showProject, activeTab, now, false, false)
+			a.hdsPinDragEnd(c)
 		})
 		s.accW = w // Needs you and the spaces below keep the list's
 	})

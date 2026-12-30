@@ -485,7 +485,13 @@ func (a *App) hdsRenderBlocks(c *ui.Context, p *theme.Palette, sel hdsSel, keyPr
 				continue
 			}
 			el.Children(func() {
-				hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim) })
+				var row ui.Element
+				hdsUnitIn(c).Children(func() { row = a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim) })
+				if hdsPinnedPlace(keyPrefix) { // hds_pin_drag.go
+					pin := hdsPinBlock{host: hostID, tab: u.Lead.Tab.ID}
+					a.hdsPinGrab(row, pin)
+					a.hdsPinTarget(c, p, el, pin)
+				}
 			})
 			continue
 		}
@@ -561,8 +567,14 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 	}
 
 	gKey := keyPrefix + ":grp:" + g.ID
-	ui.Column(c.Key(gKey)).Shrink(0).Margin(0, 0, 2, 0).Transition(hdsItem()).Children(func() {
+	el := ui.Column(c.Key(gKey)).Shrink(0).Margin(0, 0, 2, 0).Transition(hdsItem())
+	el.Children(func() {
 		head := a.hdsGroupHeader(c, p, sel, gKey, g, blk.Units, singleWS, showProject && !multiWS, collapsed)
+		if hdsPinnedPlace(keyPrefix) { // hds_pin_drag.go
+			pin := hdsPinBlock{host: hostID, group: g.ID}
+			a.hdsPinGrab(head, pin)
+			a.hdsPinTarget(c, p, el, pin)
+		}
 		above := float32(0)
 		if head.Valid() {
 			if h := head.LayoutBounds().H; h > 0 {
@@ -694,7 +706,7 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 				FontFeatures("tnum").TextColor(mutedFg).Shrink(0)
 		}
 	})
-	if b.Clicked() && !moreClicked {
+	if b.Clicked() && !moreClicked && (s.pinDrag == nil || !s.pinDrag.moved) {
 		a.hdsToggleGroupCollapsed(hostID, g.ID)
 	}
 	if b.RightClicked() {
