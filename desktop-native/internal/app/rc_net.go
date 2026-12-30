@@ -27,7 +27,11 @@ import (
 // rcNetOpenFn opens the host's /ws/net-tunnel?to=addr on the computer id
 // (hdmRemote's tunnel); tests replace it.
 var rcNetOpenFn = func(id, addr string, h herdr.RemoteSocketHandlers) (hoNetSocket, error) {
-	s, err := hdmRemote().OpenNetSocket(id, addr, h)
+	m := hdmRemote()
+	if ep := m.LocalEndpoint(id); ep != nil {
+		return ep.OpenNetSocket(addr, h)
+	}
+	s, err := m.OpenNetSocket(id, addr, h)
 	if err != nil {
 		return nil, err
 	}

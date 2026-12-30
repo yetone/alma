@@ -17,8 +17,16 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
+// Only paired computers have a saved name and link to edit or forget.
+func hdmCanManage(h herdr.Host) bool {
+	return h.Remote && hdmRemote().LocalEndpoint(h.ID) == nil
+}
+
 // hdmState is the two dialogs' state.
 type hdmState struct {
+	wslDistros       []string
+	wslStarting      string
+	wslListing       bool
 	adding           bool
 	addPres          presence
 	addLink, addName string
@@ -256,7 +264,7 @@ func (a *App) hdmManage(c *ui.Context, p *theme.Palette, from string, hosts []he
 	}
 	var remote []herdr.Host
 	for _, h := range hosts {
-		if h.Remote {
+		if hdmCanManage(h) {
 			remote = append(remote, h)
 		}
 	}

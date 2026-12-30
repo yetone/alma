@@ -298,6 +298,7 @@ func (a *App) hdsHeader(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		if b.Clicked() {
 			s.hostMenu = !s.hostMenu
 			if s.hostMenu {
+				a.hdmListWSL()
 				a.hdsLoadMachines(a.hdsLocal())
 			}
 		}
@@ -640,7 +641,7 @@ func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 		for i := range hosts {
 			h := hosts[i]
 			if h.Remote {
-				remote = true
+				remote = remote || hdmCanManage(h)
 				if h.Status != nil && h.Status.State != herdr.TunnelReady && h.Status.State != herdr.TunnelIdle {
 					away = append(away, h.ID)
 				}
@@ -672,6 +673,7 @@ func (a *App) hdsHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, se
 				a.hdsShowHost(h.ID)
 			}
 		}
+		a.hdmWSLRows(c, p, &s.hostMenu, a.hdsShowHost)
 		hdsPopSep(c, p)
 		if len(away) > 0 && hdsPopItem(c, p, "reconnect", hdsIRefreshCw, i18n.T("herdr.host.reconnect", "Reconnect"), p.Foreground, false).Clicked() && s.hostMenu {
 			s.hostMenu = false

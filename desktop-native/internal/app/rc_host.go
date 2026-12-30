@@ -636,6 +636,7 @@ func (a *App) rcHostBar(c *ui.Context, p *theme.Palette, top float32) {
 		if b.Clicked() {
 			r.rc.menu = !r.rc.menu
 			if r.rc.menu {
+				r.hdmListWSL()
 				r.rcPreload()
 				r.hdsLoadMachines(r.hdsLocal())
 			}
@@ -667,7 +668,7 @@ func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st 
 		for i := range st.Hosts {
 			h := st.Hosts[i]
 			if h.Remote {
-				remote = true
+				remote = remote || hdmCanManage(h)
 				if h.Status != nil && h.Status.State != herdr.TunnelReady && h.Status.State != herdr.TunnelIdle {
 					away = append(away, h.ID)
 				}
@@ -698,6 +699,7 @@ func (a *App) rcHostMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, st 
 				r.rcSelect(h.ID)
 			}
 		}
+		r.hdmWSLRows(c, p, &r.rc.menu, r.rcSelect)
 		hdsPopSep(c, p)
 		if len(away) > 0 && hdsPopItem(c, p, "rc-reconnect", hdsIRefreshCw, i18n.T("herdr.host.reconnect", "Reconnect"), p.Foreground, false).Clicked() && r.rc.menu {
 			r.rc.menu = false
