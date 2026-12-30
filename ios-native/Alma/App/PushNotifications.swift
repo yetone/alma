@@ -81,6 +81,13 @@ struct PushInfo: Sendable {
         mesh = text("mesh")
     }
 
+    // A thread can have several delivered replies. Reading one Mac's
+    // conversation must leave newer replies and other computers alone.
+    func clearsOnRead(thread: String, sender: String?, delivered: Date, through: Date) -> Bool {
+        kind == "reply" && paneId == nil && digest == nil && threadId == thread &&
+            (mac == nil || mac == sender) && delivered <= through
+    }
+
     /// A legion question: it waits on the person, so it shows even over
     /// its own conversation, and its tap opens the battle sheet.
     var isLegionQuestion: Bool { kind == "legion" && legionOp != nil && legionAsk != nil }
@@ -88,11 +95,11 @@ struct PushInfo: Sendable {
 
 extension PushCenter {
     /// Takes a chat's reply notifications off the phone once it's read.
-    nonisolated static func removeReplyNotifications(threadId: String) {
+    nonisolated static func removeReplyNotifications(threadId: String, mac: String?, through: Date = .now) {
         UNUserNotificationCenter.current().getDeliveredNotifications { notes in
             let ids = notes.filter {
                 guard let info = PushInfo($0.request.content.userInfo) else { return false }
-                return info.threadId == threadId && info.kind == "reply" && info.paneId == nil
+                return info.clearsOnRead(thread: threadId, sender: mac, delivered: $0.date, through: through)
             }.map(\.request.identifier)
             if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
         }
@@ -170,6 +177,10 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
                     let sameMac = info.mac == nil || app.pairing?.pushKey == info.mac
                     let scope = sameMac ? nil : app.peerPairing(pushKey: info.mac)?.id
                     return (sameMac || scope != nil) && app.visibleAgentPane == HerdrScope.scoped(pane, scope)
+                }
+                if info.kind == "reply", let mac = info.mac {
+                    let sender = mac == app.pairing?.pushKey ? app.pairing?.id : app.peerPairing(pushKey: mac)?.id
+                    guard let sender, sender == app.visibleThread?.mac else { return false }
                 }
                 return app.visibleThread?.threadId == info.threadId
             }

@@ -17,6 +17,24 @@ final class NotifyPrefsTests: XCTestCase {
         return d
     }
 
+    func testReadClearsAllOlderRepliesOnlyOnTheirComputer() {
+        let read = Date(timeIntervalSince1970: 100)
+        func clears(_ fields: [String: String], after: Double = 0) -> Bool {
+            let data = ["threadId": "chat", "kind": "reply", "mac": "a"].merging(fields) { _, new in new }
+            return PushInfo(["alma": data])!.clearsOnRead(thread: "chat", sender: "a",
+                delivered: read.addingTimeInterval(after), through: read)
+        }
+        XCTAssertTrue(clears(["messageId": "m1"], after: -1))
+        XCTAssertTrue(clears(["messageId": "m2"]))
+        XCTAssertFalse(clears(["messageId": "m3"], after: 1))
+        XCTAssertFalse(clears(["mac": "b"]))
+        XCTAssertFalse(clears(["threadId": "other"]))
+        XCTAssertFalse(clears(["kind": "question"]))
+        XCTAssertFalse(clears(["digest": "2"]))
+        XCTAssertTrue(PushInfo(["alma": ["threadId": "chat"]])!.clearsOnRead(
+            thread: "chat", sender: "a", delivered: read, through: read))
+    }
+
     func testDefaultsAreAllWithSoundAtOnce() {
         XCTAssertEqual(NotifyPrefs.current(defaults()), .init(level: .all, sound: true, batch: 0))
     }

@@ -74,7 +74,7 @@ func TestG252ePersonalFeed(t *testing.T) {
 	if r := next(); !parkStateFeed(r) {
 		t.Fatalf("stateChanged: %q", r)
 	}
-	h.PushPhone(context.Background(), "t", "x", "y")
+	h.PushPhone(context.Background(), "t", "x", "y", "m1")
 	if r := next(); parkStateFeed(r) {
 		t.Fatalf("pushPhone: %q", r)
 	}

@@ -171,5 +171,24 @@ describe('push prefs', () => {
             expect(f?.notifications.map(n => n.token)).toEqual([TOKA]);
             expect(sent).toHaveLength(2);
         });
+
+        it('still collapses batched reply summaries under digest while keeping lone reply collapseId', () => {
+            const { service, sent } = harness();
+            service.registerDevice({ token: TOKA, notify: { batch: 5, lang: 'en' } });
+            service.notify({ threadId: 'main', title: 'Alma', body: 'first', kind: 'reply', data: { messageId: 'm0' } });
+            service.notify({ threadId: 'main', title: 'Alma', body: 'second', kind: 'reply', data: { messageId: 'm1' } });
+            service.notify({ threadId: 'main', title: 'Alma', body: 'third', kind: 'reply', data: { messageId: 'm2' } });
+            expect(sent).toHaveLength(1);
+            expect(sent[0].notifications[0].collapseId).toBe('reply:main:m0');
+            vi.advanceTimersByTime(5 * 60_000);
+            expect(sent).toHaveLength(2);
+            expect(sent[1].notifications[0].collapseId).toBe('digest');
+            // A lone held reply flushes with its own per-message collapseId.
+            vi.advanceTimersByTime(60_000);
+            service.notify({ threadId: 'main', title: 'Alma', body: 'fourth', kind: 'reply', data: { messageId: 'm3' } });
+            vi.advanceTimersByTime(4 * 60_000);
+            expect(sent).toHaveLength(3);
+            expect(sent[2].notifications[0].collapseId).toBe('reply:main:m3');
+        });
     });
 });

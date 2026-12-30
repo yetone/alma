@@ -261,7 +261,7 @@ class AppModel private constructor(
     /** Replies that ended while their chat was closed (New Replies). */
     val newReplies = me.yetone.alma.threads.NewReplies(
         { pairing?.id }, { threads.mapTo(HashSet()) { it.id } },
-        onRead = { PushCenter.removeReply(it); postReadIfNew(it) },
+        onRead = { PushCenter.removeReply(it, pairing?.pushKey); postReadIfNew(it) },
         onEndedInView = { postRead(it) },
         shouldSuppress = { shouldSuppressLeadChildUnread(it) },
         off = isAside,
@@ -3220,7 +3220,7 @@ class AppModel private constructor(
             "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
             "card_share_updated" -> me.yetone.alma.chat.CardShareStore.applyEvent(e.data, computer = pairing?.id)
             // Read on another device: not a new reply here any more.
-            "thread_read" -> e.threadId?.let { PushCenter.removeReply(it); newReplies.readElsewhere(it) }
+            "thread_read" -> e.threadId?.let { PushCenter.removeReply(it, pairing?.pushKey); newReplies.readElsewhere(it) }
             // A pat on her face from another device (PersonalPats).
             "pats_updated" -> {
                 val tid = e.threadId

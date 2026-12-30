@@ -417,7 +417,7 @@ func (h *fakeHost) HideRepeat(_ context.Context, messageID, ofID string) {
 	h.hidden = append(h.hidden, messageID+"|"+ofID)
 }
 
-func (h *fakeHost) PushPhone(_ context.Context, threadID, _, _ string) {
+func (h *fakeHost) PushPhone(_ context.Context, threadID, _, _, _ string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.pushes = append(h.pushes, threadID)

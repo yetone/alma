@@ -1394,10 +1394,11 @@ function notificationTitle(threadId: string): string {
     }
 }
 
-function firePhoneReplyNotification(threadId: string, title: string, body: string): void {
+function firePhoneReplyNotification(threadId: string, title: string, body: string, messageId?: string): void {
     if (!mobilePush || !mobilePush.hasDevices) return;
     if (userIsAtDesk()) return;
-    const frame = mobilePush.notify({ threadId, title, body, kind: 'reply' });
+    const trimmedMessageId = messageId?.trim();
+    const frame = mobilePush.notify({ threadId, title, body, kind: 'reply', ...(trimmedMessageId ? { data: { messageId: trimmedMessageId } } : {}) });
     if (frame) console.info('[ReplyNotification] phone push queued', { threadId, devices: frame.notifications.length });
 }
 
@@ -1506,7 +1507,7 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         // main conversation; a second push from the run's own thread is noise.
         // A Lead child's finished reply is muted by Settings → Notifications
         // (leadChildPushMuted, MobilePushTransport.mute).
-        if (!getPersonalAgent()?.ownsNotification(threadId)) firePhoneReplyNotification(threadId, title, preview);
+        if (!getPersonalAgent()?.ownsNotification(threadId)) firePhoneReplyNotification(threadId, title, preview, messageStorageId);
 
         if (focusedOnThread) return;
     } catch (err) {
@@ -45021,7 +45022,7 @@ ${result.logs}
                 return Array.isArray(parts) && endedOnCompletion(parts);
             },
             stopGeneration: threadId => this.stopGeneration(threadId),
-            pushPhone: (threadId, title, body) => firePhoneReplyNotification(threadId, title, body),
+            pushPhone: (threadId, title, body, messageId) => firePhoneReplyNotification(threadId, title, body, messageId),
             costOf: (model, usage) => {
                 if (!isCapabilitiesCacheReady()) {
                     initializeCapabilitiesCache().catch(() => {});

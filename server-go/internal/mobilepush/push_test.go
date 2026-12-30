@@ -16,6 +16,8 @@ const (
 	goldenQuestion = `[{"token":"TOKA","environment":"production","collapseId":"question:t1","payload":{"aps":{"alert":{"title":"My thread","body":"Hello world"},"sound":"alma-chime.wav","thread-id":"t1"},"alma":{"kind":"question","threadId":"t1","mac":"abcd1234abcd1234","requestId":"r1"}}},` +
 		`{"token":"FCM","environment":"development","platform":"android","collapseId":"question:t1","payload":{"data":{"title":"My thread","body":"Hello world","kind":"question","threadId":"t1","mac":"abcd1234abcd1234","requestId":"r1"}}}]`
 	goldenAgent = `[{"token":"TOKA","environment":"production","collapseId":"COLLAPSE","payload":{"aps":{"alert":{"title":"Alma","body":"BODY"},"sound":"alma-chime.wav","thread-id":"TID","category":"herdr.yn"},"alma":{"kind":"agent","threadId":"TID","paneId":"p1"}}}]`
+	goldenReply = `[{"token":"TOKA","environment":"production","collapseId":"reply:t1:m1","payload":{"aps":{"alert":{"title":"Alma","body":"Reminder 1"},"sound":"alma-chime.wav","thread-id":"t1"},"alma":{"kind":"reply","threadId":"t1","messageId":"m1"}}},` +
+		`{"token":"FCM","environment":"development","platform":"android","payload":{"data":{"title":"Alma","body":"Reminder 1","kind":"reply","threadId":"t1","messageId":"m1"}}}]`
 )
 
 func pushDB(t *testing.T) *sql.DB {
@@ -90,9 +92,65 @@ func TestNotifyMatchesNode(t *testing.T) {
 	if f, _ := s.Notify(ctx, Content{ThreadID: "t1", Title: "T", Body: " \n\t", Kind: "reply"}); f != nil || len(sent) != before {
 		t.Fatal("empty body sent")
 	}
+
+	// Reply with messageId matches Node's golden (iOS + Android) and isolates per-message collapseIds.
+	seedDevice(t, db, fcm, "android", "development", "2026-01-02T00:00:00.000Z")
+	f, err = s.Notify(ctx, Content{ThreadID: "t1", Title: "Alma", Body: "Reminder 1", Kind: "reply", Data: [][2]string{{"messageId", "m1"}}})
+	if err != nil || f == nil {
+		t.Fatal(f, err)
+	}
+	want = strings.NewReplacer("TOKA", tokA, "FCM", fcm).Replace(goldenReply)
+	if got := string(jsonx.Marshal(f.Val("notifications"))); got != want {
+		t.Fatalf("reply\n got %s\nwant %s", got, want)
+	}
+	f2, _ := s.Notify(ctx, Content{ThreadID: "t1", Title: "Alma", Body: "Reminder 2", Kind: "reply", Data: [][2]string{{"messageId", "m2"}}})
+	n1, _ := jsonx.AsObject(f.Val("notifications").([]any)[0])
+	n2, _ := jsonx.AsObject(f2.Val("notifications").([]any)[0])
+	if n1.Val("collapseId") != "reply:t1:m1" || n2.Val("collapseId") != "reply:t1:m2" {
+		t.Fatalf("reply collapseIds: %v vs %v", n1.Val("collapseId"), n2.Val("collapseId"))
+	}
+
 	open = false
 	if f, _ := s.Notify(ctx, Content{ThreadID: "t1", Title: "T", Body: "B", Kind: "reply"}); f != nil {
 		t.Fatal("closed socket returned a frame")
+	}
+}
+
+func TestAndroidOfflineReplyKeys(t *testing.T) {
+	s := &Sender{}
+	d := device{platform: "android"}
+	c := Content{ThreadID: "chat", Kind: "reply", Title: "Alma", Body: "News"}
+	if got := s.build(d, c, false, false).Val("collapseId"); got != "reply:chat" {
+		t.Fatalf("legacy reply: %v", got)
+	}
+	for _, id := range []string{"1", "2", "3", "4", "5", "1"} {
+		c.Data = [][2]string{{"messageId", id}}
+		n := s.build(d, c, false, false)
+		if n.Has("collapseId") || !strings.Contains(jsonx.MarshalString(n), `"messageId":"`+id+`"`) {
+			t.Fatalf("offline reply %s: %s", id, jsonx.MarshalString(n))
+		}
+	}
+	if got := s.build(d, c, false, true).Val("collapseId"); got != "digest" {
+		t.Fatalf("digest: %v", got)
+	}
+}
+
+func TestReplyCollapseID(t *testing.T) {
+	if got := ReplyCollapseID("my3426odzatux3u9hgx", "efbcced7"); got != "reply:my3426odzatux3u9hgx:efbcced7" {
+		t.Fatalf("short: %q", got)
+	}
+	longThread := "550e8400-e29b-41d4-a716-446655440000"
+	a := ReplyCollapseID(longThread, "6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+	b := ReplyCollapseID(longThread, "6ba7b810-9dad-11d1-80b4-00c04fd430c9")
+	if a != "reply:h:a57d27f0aae4d977" {
+		t.Fatalf("long hash: %q", a)
+	}
+	if len(a) > 64 || a == b {
+		t.Fatalf("long cap/distinct: %q vs %q", a, b)
+	}
+	cjk := ReplyCollapseID(strings.Repeat("线程", 10), strings.Repeat("消息", 5))
+	if len(cjk) > 64 || !strings.HasPrefix(cjk, "reply:h:") {
+		t.Fatalf("cjk: %q (%d bytes)", cjk, len(cjk))
 	}
 }
 

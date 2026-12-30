@@ -17,7 +17,7 @@
 // 'android'). Their notifications ride the same frame, marked
 // `platform: 'android'`, with a payload already shaped for FCM HTTP v1: a
 // flat string map under `data` (data-only, so the app draws the notification
-// itself, with the same buttons and collapse key as on iOS). The relay sends
+// itself, with the same buttons as on iOS). The relay sends
 // those to FCM with its service-account key instead of to APNs.
 
 import { createHash } from 'crypto';
@@ -192,6 +192,18 @@ export function pushRoute(prefs: MobilePushPrefs, content: MobilePushContent): '
 /** A mesh terminal's collapse id: the same on every computer of the mesh. */
 export function meshCollapseId(key: string): string {
     return 'agent:m:' + createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+/**
+ * A reply's collapse id: scoped to the message so distinct replies in one
+ * thread (e.g. concurrent main-thread reminders) do not overwrite each other
+ * in APNs, while retries of the same message still coalesce. Stays within
+ * APNs's 64-byte limit.
+ */
+export function replyCollapseId(threadId: string, messageId: string): string {
+    const raw = `reply:${threadId}:${messageId}`;
+    if (Buffer.byteLength(raw, 'utf8') <= 64) return raw;
+    return 'reply:h:' + createHash('sha256').update(`${threadId}\x00${messageId}`).digest('hex').slice(0, 16);
 }
 
 /** The summary of what a phone's window held, newest last. */
@@ -533,7 +545,14 @@ export class MobilePushService {
     private build(d: MobilePushDevice, content: MobilePushContent, quiet: boolean, digest = false): MobilePushNotification {
         const title = clamp(content.title, TITLE_MAX) || 'Alma';
         const body = clamp(content.body, BODY_MAX);
-        const collapseId = digest ? 'digest' : content.mesh ? meshCollapseId(content.mesh.key) : `${content.kind}:${content.threadId}`.slice(0, 64);
+        const replyMessageId = content.kind === 'reply' ? content.data?.messageId?.trim() : undefined;
+        const collapseId = digest
+            ? 'digest'
+            : content.mesh
+              ? meshCollapseId(content.mesh.key)
+              : replyMessageId
+                ? replyCollapseId(content.threadId, replyMessageId)
+                : `${content.kind}:${content.threadId}`.slice(0, 64);
         const mac = this.transport.pairingKey?.() ?? null;
         const category = digest ? undefined : content.category;
         const payload: Record<string, unknown> = {
@@ -568,7 +587,10 @@ export class MobilePushService {
             ...(aps.category ? { category: aps.category } : {}),
             ...Object.fromEntries(Object.entries(payload.alma as Record<string, unknown>).map(([k, v]) => [k, String(v)])),
         };
-        return { token: d.token, environment: d.environment, platform: 'android', collapseId, payload: { data: androidData } };
+        // FCM keeps only four distinct collapse keys per token. Leave
+        // individual replies non-collapsible and deduplicate on the phone.
+        const key = replyMessageId && !digest && !content.mesh ? {} : { collapseId };
+        return { token: d.token, environment: d.environment, platform: 'android', ...key, payload: { data: androidData } };
     }
 
     /**

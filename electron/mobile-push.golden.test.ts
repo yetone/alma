@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mobilePairingKey } from './mobile-identity';
-import { MobilePushService, type MobilePushDevice } from './mobile-push';
+import { MobilePushService, replyCollapseId, type MobilePushDevice } from './mobile-push';
 
 // The Go server builds the same pushes while Node is idle (G37b,
 // server-go/internal/mobilepush/push.go). These goldens are the ones
@@ -12,6 +12,9 @@ const GOLDEN_QUESTION =
     '{"token":"FCM","environment":"development","platform":"android","collapseId":"question:t1","payload":{"data":{"title":"My thread","body":"Hello world","kind":"question","threadId":"t1","mac":"abcd1234abcd1234","requestId":"r1"}}}]';
 const GOLDEN_AGENT =
     '[{"token":"TOKA","environment":"production","collapseId":"COLLAPSE","payload":{"aps":{"alert":{"title":"Alma","body":"BODY"},"sound":"alma-chime.wav","thread-id":"TID","category":"herdr.yn"},"alma":{"kind":"agent","threadId":"TID","paneId":"p1"}}}]';
+const GOLDEN_REPLY =
+    '[{"token":"TOKA","environment":"production","collapseId":"reply:t1:m1","payload":{"aps":{"alert":{"title":"Alma","body":"Reminder 1"},"sound":"alma-chime.wav","thread-id":"t1"},"alma":{"kind":"reply","threadId":"t1","messageId":"m1"}}},' +
+    '{"token":"FCM","environment":"development","platform":"android","payload":{"data":{"title":"Alma","body":"Reminder 1","kind":"reply","threadId":"t1","messageId":"m1"}}}]';
 
 function device(token: string, platform: 'ios' | 'android', environment: 'production' | 'development'): MobilePushDevice {
     const at = '2026-01-01T00:00:00.000Z';
@@ -48,6 +51,11 @@ describe('MobilePushService.notify goldens shared with the Go server', () => {
         const big = service.notify({ threadId: 't1', title: 'T', body: 'word '.repeat(30), kind: 'agent', data: { screen: 'y'.repeat(3600) } });
         const payload = big?.notifications[0].payload as { aps: { alert: { body: string } } };
         expect(payload.aps.alert.body).toBe('word '.repeat(19) + 'word…');
+
+        devices = [device(TOKA, 'ios', 'production'), device(FCM, 'android', 'development')];
+        const r = service.notify({ threadId: 't1', title: 'Alma', body: 'Reminder 1', kind: 'reply', data: { messageId: 'm1' } });
+        expect(JSON.stringify(r?.notifications)).toBe(GOLDEN_REPLY.replace('TOKA', TOKA).replace('FCM', FCM));
+        expect(replyCollapseId('550e8400-e29b-41d4-a716-446655440000', '6ba7b810-9dad-11d1-80b4-00c04fd430c8')).toBe('reply:h:a57d27f0aae4d977');
     });
 
     it('names the Mac as push_test.go TestPairingKey does', () => {

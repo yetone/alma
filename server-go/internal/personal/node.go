@@ -99,7 +99,7 @@ type NodeHost struct {
 	// running (ok false: unknown, taken as none).
 	GoBackgroundTasks func(threadID string) (n int, ok bool)
 	// G171: pushPhone through Go's push sender; false asks Node.
-	GoPushPhone func(ctx context.Context, threadID, title, body string) bool
+	GoPushPhone func(ctx context.Context, threadID, title, body, messageID string) bool
 	// G172: costOf priced in Go; ok false asks Node.
 	GoCostOf func(ctx context.Context, model string, usage any) (float64, bool)
 	// G173: createThread written in Go; ok false asks Node.
@@ -387,8 +387,12 @@ func (h *NodeHost) MessageText(ctx context.Context, messageID string) string {
 	return h.str(ctx, "messageText", "messageId", messageID)
 }
 
-func (h *NodeHost) PushPhone(ctx context.Context, threadID, title, body string) {
-	if h.GoPushPhone != nil && h.GoPushPhone(ctx, threadID, title, body) {
+func (h *NodeHost) PushPhone(ctx context.Context, threadID, title, body, messageID string) {
+	if h.GoPushPhone != nil && h.GoPushPhone(ctx, threadID, title, body, messageID) {
+		return
+	}
+	if messageID != "" {
+		h.quick(ctx, "pushPhone", "threadId", threadID, "title", title, "body", body, "messageId", messageID)
 		return
 	}
 	h.quick(ctx, "pushPhone", "threadId", threadID, "title", title, "body", body)
