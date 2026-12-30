@@ -947,6 +947,7 @@ type serverBotHost struct {
 func (h *serverBotHost) CreateRoomThread(ctx context.Context, title, model, workspaceID string) (string, error) {
 	meta := jsonx.NewObject()
 	meta.Set("botRoom", true)
+	meta.Set("readAt", float64(time.Now().UnixMilli()))
 	if workspaceID != "" {
 		meta.Set("projectId", workspaceID)
 	}
@@ -1381,6 +1382,99 @@ func roomAuthor(msg, md *jsonx.Object) bots.RoomLine {
 		line.BotID, line.Name, line.Slug = bots.DefaultBotID, "Alma", "alma"
 	}
 	return line
+}
+
+// RoomUnreadBotIDs returns distinct bot IDs (newest first) that posted visible
+// replies in roomThreadID strictly after its metadata.readAt timestamp (and
+// after the owner's latest message, if any). A room with no readAt yet returns
+// empty so existing rooms don't falsely light up before being read once.
+func (h *serverBotHost) RoomUnreadBotIDs(ctx context.Context, roomThreadID string) []string {
+	h.s.openDB()
+	db := h.s.DB()
+	if db == nil || roomThreadID == "" {
+		return []string{}
+	}
+	var threadMetaRaw sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ?`, roomThreadID).Scan(&threadMetaRaw); err != nil {
+		return []string{}
+	}
+	tmeta := roomRowMeta(threadMetaRaw)
+	readAtMs, ok := tmeta.Val("readAt").(float64)
+	if !ok || readAtMs <= 0 {
+		return []string{}
+	}
+	readTime := time.UnixMilli(int64(readAtMs)).UTC()
+
+	rows, err := db.QueryContext(ctx, `
+		SELECT "message", "metadata", "created_at", "timestamp" FROM "chat_messages"
+		WHERE "thread_id" = ? AND "parent_tool_call_id" IS NULL
+		ORDER BY rowid DESC LIMIT 64`, roomThreadID)
+	if err != nil {
+		return []string{}
+	}
+	defer rows.Close()
+
+	out := []string{}
+	seen := map[string]bool{}
+	for rows.Next() {
+		var msgRaw, mdRaw, createdRaw, tsRaw sql.NullString
+		if rows.Scan(&msgRaw, &mdRaw, &createdRaw, &tsRaw) != nil {
+			continue
+		}
+		if t, ok := parseRoomRowTime(createdRaw, tsRaw); ok && !t.After(readTime) {
+			break
+		}
+		mv, err := jsonx.Parse([]byte(msgRaw.String))
+		mo, _ := jsonx.AsObject(mv)
+		if err != nil || mo == nil {
+			continue
+		}
+		if mo.Val("role") == "user" {
+			break
+		}
+		md := roomRowMeta(mdRaw)
+		line := roomAuthor(mo, md)
+		if line.Kind != "bot" || line.BotID == "" {
+			continue
+		}
+		text := extractTextParts(mo)
+		hasFile := false
+		if text == "" {
+			parts, _ := mo.Val("parts").([]any)
+			for _, p := range parts {
+				part, ok := jsonx.AsObject(p)
+				if ok && part.Val("type") == "file" {
+					if url, _ := part.Val("url").(string); url != "" {
+						hasFile = true
+						break
+					}
+				}
+			}
+		}
+		if (text == "" && !hasFile) || personal.IsQuietRunReply(text) || jsonx.Truthy(md.Val("personalDuplicateOf")) {
+			continue
+		}
+		if !seen[line.BotID] {
+			seen[line.BotID] = true
+			out = append(out, line.BotID)
+		}
+	}
+	return out
+}
+
+func parseRoomRowTime(createdRaw, tsRaw sql.NullString) (time.Time, bool) {
+	for _, raw := range []sql.NullString{createdRaw, tsRaw} {
+		if !raw.Valid || raw.String == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, raw.String); err == nil {
+			return t.UTC(), true
+		}
+		if t, err := time.Parse(time.RFC3339, raw.String); err == nil {
+			return t.UTC(), true
+		}
+	}
+	return time.Time{}, false
 }
 
 // RoomLanes is each member's hidden lane thread in a room.

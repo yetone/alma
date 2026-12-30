@@ -38,6 +38,7 @@ type BotRoomRuntime struct {
 	SpeakingBotID       *string  `json:"speakingBotId,omitempty"`
 	ThinkingBotIDs      []string `json:"thinkingBotIds"`
 	SpeakingBotIDs      []string `json:"speakingBotIds"`
+	UnreadBotIDs        []string `json:"unreadBotIds"`
 	QueuedBotIDs        []string `json:"queuedBotIds"`
 	ConsecutiveBotTurns int      `json:"consecutiveBotTurns"`
 }
@@ -157,6 +158,9 @@ type RoomHost interface {
 	ThreadMessageCount(ctx context.Context, threadID string) int
 	// NotifyRoomReply tells the owner's devices a bot replied in a room.
 	NotifyRoomReply(ctx context.Context, roomThreadID, messageID string)
+	// RoomUnreadBotIDs returns distinct bot IDs (newest first) that posted
+	// visible replies in the room after the owner's last readAt.
+	RoomUnreadBotIDs(ctx context.Context, roomThreadID string) []string
 }
 
 type floorState struct {
@@ -409,6 +413,11 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 	r.Goal, _ = o.Goals.GetActiveGoal(ctx, threadID)
 
 	r.Runtime = o.roomRuntime(threadID)
+	if h := o.getHost(); h != nil {
+		if ids := h.RoomUnreadBotIDs(ctx, threadID); len(ids) > 0 {
+			r.Runtime.UnreadBotIDs = ids
+		}
+	}
 	return &r, nil
 }
 

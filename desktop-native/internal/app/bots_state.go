@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -40,9 +41,15 @@ type botsState struct {
 	// room_state_changed said (thinkingAt: when), so they light up at
 	// once and a reread that started before it cannot put back an older
 	// set.
-	thinking      map[string][]string
-	thinkingAt    map[string]time.Time
-	goalCollapsed map[string]bool
+	thinking   map[string][]string
+	thinkingAt map[string]time.Time
+	// roomUnread is each room's distinct unread speakers (newest first) from
+	// live message_added events or local clears (roomUnreadAt: when), fenced
+	// against older ListRooms rereads just like thinking/thinkingAt.
+	roomUnread     map[string][]string
+	roomUnreadAt   map[string]time.Time
+	roomReadSeeded map[string]bool
+	goalCollapsed  map[string]bool
 	// roomMemberAddOpen is the room whose members popover is open, and
 	// roomMembersFor the one it was last opened for, which plays its exit
 	// (bots_room_header.go).
@@ -71,6 +78,13 @@ func (a *App) botsEnsureMaps() {
 	if a.bots.thinking == nil {
 		a.bots.thinking = map[string][]string{}
 		a.bots.thinkingAt = map[string]time.Time{}
+	}
+	if a.bots.roomUnread == nil {
+		a.bots.roomUnread = map[string][]string{}
+		a.bots.roomUnreadAt = map[string]time.Time{}
+	}
+	if a.bots.roomReadSeeded == nil {
+		a.bots.roomReadSeeded = map[string]bool{}
 	}
 	if a.bots.goalCollapsed == nil {
 		a.bots.goalCollapsed = map[string]bool{}
@@ -121,6 +135,11 @@ func (a *App) botsRefresh() {
 			}
 			if roomsErr == nil {
 				a.bots.rooms = rooms
+				for i := range rooms {
+					for j := range rooms[i].Members {
+						a.botPicNeed(rooms[i].Members[j].Avatar)
+					}
+				}
 				a.sbTouch()
 				// The reread is newer than an event it started after.
 				for id, at := range a.bots.thinkingAt {
@@ -128,6 +147,15 @@ func (a *App) botsRefresh() {
 						delete(a.bots.thinking, id)
 						delete(a.bots.thinkingAt, id)
 					}
+				}
+				for id, at := range a.bots.roomUnreadAt {
+					if at.Before(started) {
+						delete(a.bots.roomUnread, id)
+						delete(a.bots.roomUnreadAt, id)
+					}
+				}
+				if a.current != "" && a.w8().focused && a.botRoomHasUnread(a.current) {
+					a.rsRead(a.current)
 				}
 			}
 			if templates != nil {
@@ -182,6 +210,7 @@ func (a *App) botsOnEvent(ev api.Event) {
 		if ev.Type == "room_state_changed" && json.Unmarshal(ev.Data, &d) == nil && d.ThreadID != "" && d.ThinkingBotIDs != nil {
 			a.bots.thinking[d.ThreadID] = *d.ThinkingBotIDs
 			a.bots.thinkingAt[d.ThreadID] = time.Now()
+			a.sbTouch()
 		}
 		a.bots.dirty = true
 		a.botsRefresh()
@@ -203,10 +232,141 @@ func (a *App) botsOnEvent(ev api.Event) {
 				if a.botRoomFor(d.ID) != nil {
 					a.bots.thinking[d.ID] = nil
 					a.bots.thinkingAt[d.ID] = time.Now()
+					a.sbTouch()
 				}
 			}
 		}
 	}
+}
+
+// botRoomUnread returns the room's distinct unread speakers (newest first):
+// live events/clears win over an older room list reread.
+func (a *App) botRoomUnread(room *api.BotRoom) []string {
+	if room == nil {
+		return nil
+	}
+	if ids, ok := a.bots.roomUnread[room.ThreadID]; ok {
+		return ids
+	}
+	return room.Runtime.UnreadBotIDs
+}
+
+func (a *App) botRoomHasUnread(threadID string) bool {
+	return len(a.botRoomUnread(a.botRoomFor(threadID))) > 0
+}
+
+// botRoomNeedsReadSeed reports whether opening threadID should seed
+// metadata.readAt once so future bot replies in an older room persist as unread
+// across restarts.
+func (a *App) botRoomNeedsReadSeed(threadID string) bool {
+	if threadID == "" || a.botRoomFor(threadID) == nil {
+		return false
+	}
+	if a.bots.roomReadSeeded[threadID] {
+		return false
+	}
+	if t := a.threadByID(threadID); t != nil && !rsReadAt(*t).IsZero() {
+		a.botsEnsureMaps()
+		a.bots.roomReadSeeded[threadID] = true
+		return false
+	}
+	return true
+}
+
+func (a *App) botRoomMarkSeeded(threadID string) {
+	if threadID == "" {
+		return
+	}
+	a.botsEnsureMaps()
+	a.bots.roomReadSeeded[threadID] = true
+}
+
+func (a *App) botRoomClearUnread(threadID string) {
+	if threadID == "" {
+		return
+	}
+	a.botsEnsureMaps()
+	a.bots.roomUnread[threadID] = nil
+	a.bots.roomUnreadAt[threadID] = time.Now()
+	a.bots.roomReadSeeded[threadID] = true
+	if r := a.botRoomFor(threadID); r != nil {
+		r.Runtime.UnreadBotIDs = nil
+	}
+	a.sbTouch()
+}
+
+// botRoomRefreshReadFence advances the clear timestamp after MarkThreadRead
+// lands on the server, unless a newer unread arrived in the meantime.
+func (a *App) botRoomRefreshReadFence(threadID string) {
+	if ids, ok := a.bots.roomUnread[threadID]; ok && len(ids) == 0 {
+		a.bots.roomUnreadAt[threadID] = time.Now()
+	}
+}
+
+// botsOnRoomMessage tracks per-bot unread replies in collaborative rooms as
+// message_added events arrive, even when the room thread has not been opened.
+func (a *App) botsOnRoomMessage(m api.Message) {
+	if m.ThreadID == "" || m.ParentToolCallID != nil {
+		return
+	}
+	room := a.botRoomFor(m.ThreadID)
+	if room == nil {
+		return
+	}
+	if m.Role() == "user" {
+		a.botRoomClearUnread(room.ThreadID)
+		return
+	}
+	if m.Role() != "assistant" {
+		return
+	}
+	var src string
+	if m.Metadata.Get("source", &src) && src == "room-system" {
+		return
+	}
+	var dup string
+	if m.Metadata.Get("personalDuplicateOf", &dup) && dup != "" {
+		return
+	}
+	var ba api.BotAuthorMeta
+	if !m.Metadata.Get("botAuthor", &ba) {
+		return
+	}
+	botID := ba.BotID
+	if botID == "" && ba.Slug != "" {
+		for _, mem := range room.Members {
+			if mem.Slug == ba.Slug {
+				botID = mem.BotID
+				break
+			}
+		}
+	}
+	if botID == "" {
+		return
+	}
+	if room.ThreadID == a.current && a.w8().focused {
+		a.botRoomClearUnread(room.ThreadID)
+		if cl := a.client; cl != nil {
+			tid := room.ThreadID
+			go func() {
+				_ = cl.MarkThreadRead(context.WithoutCancel(a.ctx), tid)
+				a.update(func() { a.botRoomRefreshReadFence(tid) })
+			}()
+		}
+		return
+	}
+	a.botsEnsureMaps()
+	cur := a.botRoomUnread(room)
+	next := make([]string, 0, len(cur)+1)
+	next = append(next, botID)
+	for _, id := range cur {
+		if id != "" && id != botID {
+			next = append(next, id)
+		}
+	}
+	a.bots.roomUnread[room.ThreadID] = next
+	a.bots.roomUnreadAt[room.ThreadID] = time.Now()
+	a.sbTouch()
 }
 
 func (a *App) botRoomFor(threadID string) *api.BotRoom {

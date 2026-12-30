@@ -15,15 +15,31 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-// rsRead clears id's dot, and tells the other devices when there was one.
+// rsRead clears id's dot (and any room unread avatars), and tells the other
+// devices when there was one.
 func (a *App) rsRead(id string) {
-	if id == "" || !a.unread[id] {
+	if id == "" {
+		return
+	}
+	roomUnread := a.botRoomHasUnread(id)
+	roomNeedsSeed := !roomUnread && a.botRoomNeedsReadSeed(id)
+	if !a.unread[id] && !roomUnread && !roomNeedsSeed {
 		return
 	}
 	delete(a.unread, id)
 	delete(a.w8().manualUnread, id)
+	if roomUnread {
+		a.botRoomClearUnread(id)
+	} else if roomNeedsSeed {
+		a.botRoomMarkSeeded(id)
+	}
 	if cl := a.client; cl != nil {
-		go func() { _ = cl.MarkThreadRead(context.WithoutCancel(a.ctx), id) }()
+		go func() {
+			_ = cl.MarkThreadRead(context.WithoutCancel(a.ctx), id)
+			if roomUnread {
+				a.update(func() { a.botRoomRefreshReadFence(id) })
+			}
+		}()
 	}
 }
 
@@ -34,6 +50,9 @@ func (a *App) rsOnRead(id string) {
 	}
 	delete(a.unread, id)
 	delete(a.w8().manualUnread, id)
+	if a.botRoomFor(id) != nil {
+		a.botRoomClearUnread(id)
+	}
 }
 
 // rsReadAt is metadata.readAt (epoch ms), zero when unset.

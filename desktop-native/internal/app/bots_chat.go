@@ -342,7 +342,7 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					ui.Icon(c, luHash).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.75))
 				})
 				sbBotsRowText(c, p, room.Title, active)
-				if n := len(room.Members); n > 0 {
+				if n := len(room.Members); !a.sbRoomActivity(c, p, &room, active) && n > 0 {
 					ui.Text(c, strconv.Itoa(n)).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 				}
 			})

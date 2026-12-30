@@ -180,6 +180,9 @@ type BotRoom struct {
 		// rooms, which only has SpeakingBotID.
 		ThinkingBotIDs      []string `json:"thinkingBotIds"`
 		SpeakingBotIDs      []string `json:"speakingBotIds"`
+		// UnreadBotIDs: distinct members (newest first) that posted visible
+		// replies in this room strictly after metadata.readAt.
+		UnreadBotIDs        []string `json:"unreadBotIds"`
 		ConsecutiveBotTurns int      `json:"consecutiveBotTurns"`
 	} `json:"runtime"`
 }

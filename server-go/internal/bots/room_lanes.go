@@ -605,7 +605,7 @@ func (o *Orchestrator) LaneOf(threadID string) (botID, roomThreadID string) {
 func (o *Orchestrator) roomRuntime(roomID string) BotRoomRuntime {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	rt := BotRoomRuntime{QueuedBotIDs: []string{}, ThinkingBotIDs: []string{}, SpeakingBotIDs: []string{}}
+	rt := BotRoomRuntime{QueuedBotIDs: []string{}, ThinkingBotIDs: []string{}, SpeakingBotIDs: []string{}, UnreadBotIDs: []string{}}
 	st := o.rooms[roomID]
 	if st == nil {
 		return rt

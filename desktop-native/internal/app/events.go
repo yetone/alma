@@ -183,6 +183,9 @@ func (a *App) handleEvent(ev api.Event) {
 			}
 			a.bumpThreadActivity(m.ThreadID, ts)
 		}
+		if ev.Type == "message_added" && m.ParentToolCallID == nil {
+			a.botsOnRoomMessage(m)
+		}
 		a.onMessage(m, ev.Type == "message_added")
 	case "message_delta":
 		d, err := ev.Delta()

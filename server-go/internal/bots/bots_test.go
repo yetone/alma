@@ -584,6 +584,9 @@ func (f *fakeHost) NotifyRoomReply(_ context.Context, _, messageID string) {
 	f.notified = append(f.notified, messageID)
 	f.mu.Unlock()
 }
+func (f *fakeHost) RoomUnreadBotIDs(_ context.Context, _ string) []string {
+	return nil
+}
 
 func (f *fakeHost) PostRoomMessage(_ context.Context, threadID, text string, author *BotAuthorMeta, _ map[string]any, source string) string {
 	f.mu.Lock()
