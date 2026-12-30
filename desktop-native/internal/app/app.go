@@ -96,6 +96,7 @@ type App struct {
 	sideHd     string                      // the herdr dock's owner while a side chat is drawn in it (ux34DockTab)
 	bd         bdHosts                     // boards, per computer (bd_api.go)
 	rc         rcState                     // the Alma side on another computer (rc_host.go)
+	all        rcAllState                  // All computers on the Alma side (rc_all.go)
 	nw         nwState                     // another window, on a chat of its own (nw_window.go)
 	plp        plpState                    // plugin panels (plp_panel.go)
 	rcb        rcBrowseState               // its folder browser (rc_browse.go)

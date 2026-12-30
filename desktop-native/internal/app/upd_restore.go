@@ -763,7 +763,7 @@ func (a *App) updRestoreAgents(snap *updRestoreSnapshot) {
 			}
 		} else if a.client == nil && (a.hds.reg == nil || !a.hds.reg.State().Ready) {
 			return
-		} else if snap.Side == "alma" && a.rc.sel != "" {
+		} else if snap.Side == "alma" && a.rc.sel != "" && a.rc.sel != rcAllHosts {
 			a.updRestoreWithApply(func() { a.rcSelect("") })
 		}
 		a.updRestoreWithApply(func() {
@@ -1027,7 +1027,7 @@ func (a *App) updRestoreAlma(snap *updRestoreSnapshot) {
 			a.updRestoreFinish("client-only-local-skip")
 			return
 		}
-		if a.rc.sel != "" {
+		if a.rc.sel != "" && a.rc.sel != rcAllHosts { // All computers stays (rc_all.go)
 			a.updRestoreWithApply(func() { a.rcSelect("") })
 		}
 	}
