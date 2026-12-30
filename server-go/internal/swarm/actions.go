@@ -137,6 +137,9 @@ func (s *Service) Add(b *jsonx.Object) (*AddResult, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.swarms[st.ID] != st {
+		return nil, fail(409, "swarm_reset", "the swarm was reset")
+	}
 	for i, job := range started {
 		m := job.m
 		if out[i].ok {
@@ -195,8 +198,11 @@ func (s *Service) addMembers(st *State, adder *Member, b *jsonx.Object, name, br
 			return nil, nil, fail(409, "name_taken", "there is already a @"+x)
 		}
 	}
-	if st.Members.Len()+len(names) > membersMax {
-		return nil, nil, fail(400, "too_many", fmt.Sprintf("a swarm has at most %d members", membersMax))
+	if contains(st.RetiredNames, name) {
+		return nil, nil, fail(409, "name_taken", `"`+name+`" was killed; names are not reused, pick another`)
+	}
+	if limit := st.memberLimit(); st.Members.liveCount()+len(names) > limit {
+		return nil, nil, fail(400, "too_many", fmt.Sprintf("a swarm has at most %d members", limit))
 	}
 	for _, x := range st.Members.Values() {
 		if x.Name == name || x.Group == name {
@@ -317,32 +323,23 @@ type startOutcome struct {
 
 func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome) {
 	m := j.m
-	intro := ""
-	failWith := func(err error) {
-		msg := err.Error()
-		s.mu.Lock()
-		// A chat that opened but stopped at its trust screen is still a
-		// member: its first message goes once the user answers the screen
-		// and the agent waits.
-		if x := paneInErr.FindStringSubmatch(msg); x != nil {
-			m.PaneID = x[1]
-			m.Intro = intro
-		} else {
-			m.Killed = true
-		}
-		s.mu.Unlock()
-		o.error = m.Name + ": " + msg
-	}
 	var workdir, branch string
 	if j.workspace != "inherit" {
 		var err error
 		workdir, branch, err = s.workingCopy(st.ID, m.Name, j.cwd, j.workspace)
 		if err != nil {
-			failWith(err)
+			s.mu.Lock()
+			m.Killed = true
+			s.mu.Unlock()
+			o.error = m.Name + ": " + err.Error()
 			return o
 		}
 	}
 	s.mu.Lock()
+	if !s.current(st, m) {
+		s.mu.Unlock()
+		return startOutcome{error: m.Name + ": no longer a member"}
+	}
 	where := ""
 	if workdir != "" {
 		m.Workdir = workdir
@@ -352,7 +349,7 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 		}
 		where = fmt.Sprintf("\n\nYou work in your own %s of the repository, %s (branch %s). Commit your change there; @%s lands it.", kind, workdir, branch, j.adder)
 	}
-	intro = WorkerPrompt(st, m, j.briefSeq, j.own+where, j.adder)
+	intro := WorkerPrompt(st, m, j.briefSeq, j.own+where, j.adder)
 	body := jsonx.NewObject()
 	body.Set("text", intro)
 	if st.WorkspaceID != "" {
@@ -370,11 +367,24 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 	}
 	s.mu.Unlock()
 	r, err := host.Start(body)
+	s.mu.Lock()
+	if !s.current(st, m) {
+		s.mu.Unlock()
+		s.closeLateStart(host, r, err)
+		return startOutcome{error: m.Name + ": no longer a member"}
+	}
+	defer s.mu.Unlock()
 	if err != nil {
-		failWith(err)
+		// A chat stopped at its trust screen is still a member. Its
+		// first message goes once the user answers the screen.
+		if x := paneInErr.FindStringSubmatch(err.Error()); x != nil {
+			m.PaneID, m.Intro = x[1], intro
+		} else {
+			m.Killed = true
+		}
+		o.error = m.Name + ": " + err.Error()
 		return o
 	}
-	s.mu.Lock()
 	m.PaneID = r.PaneID
 	if r.Agent != "" {
 		m.Agent = r.Agent
@@ -382,7 +392,6 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 	if st.WorkspaceID == "" {
 		st.WorkspaceID = r.WorkspaceID
 	}
-	s.mu.Unlock()
 	o.ok, o.pane = true, r.PaneID
 	return o
 }
@@ -449,7 +458,7 @@ func (s *Service) Wait(ctx context.Context, q *jsonx.Object) (*WaitResult, error
 			select {
 			case <-c:
 				s.mu.Lock()
-				ok := len(hit()) > 0
+				ok := !s.current(st, m) || len(hit()) > 0
 				s.mu.Unlock()
 				if ok {
 					break loop
@@ -467,6 +476,9 @@ func (s *Service) Wait(ctx context.Context, q *jsonx.Object) (*WaitResult, error
 		found = hit()
 	}
 	defer s.mu.Unlock()
+	if !s.current(st, m) {
+		return nil, fail(404, "not_in_swarm", "this chat is no longer in that swarm")
+	}
 	var last any = since
 	if math.IsNaN(since) {
 		last = nil
@@ -620,7 +632,8 @@ func (s *Service) Status(q *jsonx.Object) (*StatusOf, error) {
 	if st.Done != nil {
 		done = " — done"
 	}
-	lines := []string{fmt.Sprintf("Swarm \"%s\" (%s)%s", st.Title, st.ID, done)}
+	lines := []string{fmt.Sprintf("Swarm \"%s\" (%s)%s", st.Title, st.ID, done),
+		fmt.Sprintf("Members: %d/%d live", st.Members.liveCount(), st.memberLimit())}
 	for _, x := range st.Members.Values() {
 		n := 0
 		for _, p := range posts {
@@ -741,15 +754,13 @@ func (s *Service) Kill(b *jsonx.Object) (*Killed, error) {
 			close = append(close, t.PaneID)
 		}
 	}
+	s.append(st, by, "Killed "+strings.Join(names, ", ")+".", "", "system")
 	s.mu.Unlock()
 	if h := s.hostOrNil(); h != nil {
 		for _, p := range close {
 			s.closePane(h, p)
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.append(st, by, "Killed "+strings.Join(names, ", ")+".", "", "system")
 	return &Killed{names}, nil
 }
 
@@ -805,6 +816,9 @@ func (s *Service) Model(b *jsonx.Object) (*OK, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.current(st, t) {
+		return nil, fail(404, "no_member", "no live @"+name)
+	}
 	t.Model = model
 	s.save(st)
 	return &OK{true}, nil

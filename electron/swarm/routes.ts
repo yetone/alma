@@ -31,6 +31,9 @@ export function registerSwarmRoutes(app: Application, swarms: SwarmService): voi
     route('post', '/api/herdr/swarm/add', req => swarms.add(body(req)));
     route('post', '/api/herdr/swarm/post', req => swarms.post(body(req)));
     route('post', '/api/herdr/swarm/kill', req => swarms.kill(body(req)));
+    route('post', '/api/herdr/swarm/limit', req => swarms.limit(body(req)));
+    route('post', '/api/herdr/swarm/prune', req => swarms.prune(body(req)));
+    route('post', '/api/herdr/swarm/reset', req => swarms.reset(body(req)));
     route('post', '/api/herdr/swarm/model', req => swarms.model(body(req)));
     route('post', '/api/herdr/swarm/title', req => swarms.title(body(req)));
     route('post', '/api/herdr/swarm/plan', req => swarms.plan(body(req)));

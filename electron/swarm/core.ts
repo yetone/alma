@@ -86,6 +86,9 @@ export interface SwarmState {
     workspaceId: string;
     cwd?: string | null;
     members: Record<string, Member>;
+    maxMembers?: number;
+    /** After prune, board posts and working copies still belong to these names or groups. */
+    retiredNames?: string[];
     channels: Channel[];
     done?: { seq: number; at: string; summary: string };
     monitor: Monitor;
