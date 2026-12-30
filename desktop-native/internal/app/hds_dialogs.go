@@ -170,7 +170,9 @@ func (a *App) hdsRenameDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hd
 				g := herdr.ThreadGroup{ID: herdr.NewThreadGroupID(), Name: cleanName}
 				a.hdsSetTabGroup(hostID, pd.tab.ID, &g)
 			} else {
-				a.hdsRenameGroup(hostID, pd.group.ID, cleanName)
+				for _, on := range pd.groupOn {
+					a.hdsRenameGroup(on.host, pd.group.ID, cleanName)
+				}
 			}
 			s.pending = nil
 			return

@@ -29,6 +29,7 @@ type hdsPending struct {
 	pr       hdsPR // mergePR: the PR, and the pane whose folder is on it
 	pane     herdr.Pane
 	group    herdr.ThreadGroup
+	groupOn  []hdsGroupPart // renameGroup: the computers that have it
 	smartCat herdr.SmartCategory
 	host     string // the computer it is on; empty: the selected one
 }
@@ -39,7 +40,7 @@ type hdsCtxMenu struct {
 	ws        *herdr.Workspace
 	group     *herdr.ThreadGroup
 	smartCat  *herdr.SmartCategory
-	groupTabs []string
+	groupTabs []hdsGroupPart // the group's tabs, by computer
 	groupWS   *herdr.Workspace
 	host      string // the row's computer; empty: the selected one (All computers shows every one's rows)
 	x, y      float32

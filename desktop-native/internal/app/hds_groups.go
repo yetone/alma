@@ -562,39 +562,15 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 
 	gKey := keyPrefix + ":grp:" + g.ID
 	ui.Column(c.Key(gKey)).Shrink(0).Margin(0, 0, 2, 0).Transition(hdsItem()).Children(func() {
-		head := a.hdsGroupHeader(c, p, sel, gKey, g, blk.Units, singleWS, showProject && !multiWS, collapsed)
-		above := float32(0)
-		if head.Valid() {
-			if h := head.LayoutBounds().H; h > 0 {
-				above = max(0, h-20)
-			}
-		}
+		head := a.hdsGroupHeader(c, p, gKey, g, []hdsHostUnits{{sel: sel, units: blk.Units}}, singleWS, showProject && !multiWS, collapsed)
+		above := hdsGroupHeadReach(head)
 		renderMembers := func(list []hdsUnit) {
 			for i, u := range list {
-				u := u
-				id := u.Lead.RowID()
-				space := ""
-				if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-					space = w.Title()
-				}
 				topReach := float32(0)
 				if i == 0 {
 					topReach = above
 				}
-				last := i == len(list)-1
-				el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem())
-				if trackRowAt {
-					if r := el.LayoutBounds(); r.H > 0 {
-						s.rowAt[id] = r.Y
-					}
-				}
-				if a.hdsCullUnit(el, keyPrefix, sel, &u, activeTab) {
-					continue
-				}
-				el.Children(func() {
-					hdsKidLink(c, p, topReach, last)
-					hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, memberShowProject, activeTab, now, dim) })
-				})
+				a.hdsGroupMember(c, p, sel, keyPrefix, u, topReach, i == len(list)-1, memberShowProject, activeTab, now, dim, trackRowAt)
 			}
 		}
 		if collapsed {
@@ -611,11 +587,49 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 	})
 }
 
-func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key string, g herdr.ThreadGroup, units []hdsUnit, singleWS *herdr.Workspace, showSingleWS, collapsed bool) ui.Element {
+// hdsGroupHeadReach is how far up the first member's hairline goes to meet
+// the group's header.
+func hdsGroupHeadReach(head ui.Element) float32 {
+	if head.Valid() {
+		if h := head.LayoutBounds().H; h > 0 {
+			return max(0, h-20)
+		}
+	}
+	return 0
+}
+
+// hdsGroupMember is one unit under its group's header.
+func (a *App) hdsGroupMember(c *ui.Context, p *theme.Palette, sel hdsSel, keyPrefix string, u hdsUnit, topReach float32, last, showProject bool, activeTab string, now int64, dim, trackRowAt bool) {
+	id := u.Lead.RowID()
+	space := ""
+	if w := sel.State.Snapshot.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
+		space = w.Title()
+	}
+	el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem())
+	if trackRowAt {
+		if r := el.LayoutBounds(); r.H > 0 {
+			a.hds.rowAt[id] = r.Y
+		}
+	}
+	if a.hdsCullUnit(el, keyPrefix, sel, &u, activeTab) {
+		return
+	}
+	el.Children(func() {
+		hdsKidLink(c, p, topReach, last)
+		hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim) })
+	})
+}
+
+// hdsGroupHeader is a group's header; parts are its units, on one computer
+// or on several (hds_groups_hosts.go).
+func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, key string, g herdr.ThreadGroup, parts []hdsHostUnits, singleWS *herdr.Workspace, showSingleWS, collapsed bool) ui.Element {
 	s := &a.hds
-	hostID := ""
-	if sel.Host != nil {
-		hostID = sel.Host.ID
+	hostID, foldHost, count := parts[0].host(), parts[0].host(), 0
+	if len(parts) > 1 {
+		foldHost = hdsGroupsAnyHost
+	}
+	for _, part := range parts {
+		count += len(part.units)
 	}
 	menuOpen := s.ctxMenu != nil && s.ctxMenu.group != nil && s.ctxMenu.group.ID == g.ID
 
@@ -630,9 +644,13 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 
 	openMenu := func(mx, my float32) {
 		gCopy := g
-		tabs := make([]string, 0, len(units))
-		for _, u := range units {
-			tabs = append(tabs, u.Lead.Tab.ID)
+		on := make([]hdsGroupPart, 0, len(parts))
+		for _, part := range parts {
+			tabs := make([]string, 0, len(part.units))
+			for _, u := range part.units {
+				tabs = append(tabs, u.Lead.Tab.ID)
+			}
+			on = append(on, hdsGroupPart{host: part.host(), tabs: tabs})
 		}
 		var wsCopy *herdr.Workspace
 		if singleWS != nil {
@@ -642,7 +660,7 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 		a.hdsOpenCtx(&hdsCtxMenu{
 			host:      hostID,
 			group:     &gCopy,
-			groupTabs: tabs,
+			groupTabs: on,
 			groupWS:   wsCopy,
 			x:         mx,
 			y:         my,
@@ -666,7 +684,7 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 				Shrink(1).MaxLines(1).Ellipsis("…")
 		}
 		if collapsed {
-			switch st := hdsGroupStatusWithLeads(units, a.hdsActiveHerdrLeads(hostID)); st {
+			switch st := a.hdsPartsStatus(parts); st {
 			case herdr.StatusBlocked:
 				hdsStatusDot(c, p, herdr.StatusBlocked, key+"-st")
 			case herdr.StatusWorking:
@@ -690,12 +708,12 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 				openMenu(bb.X, bb.Y+bb.H+2)
 			}
 		} else {
-			ui.Text(c, strconv.Itoa(len(units))).FontSize(hdsSubFs()).LineHeight(1.5).
+			ui.Text(c, strconv.Itoa(count)).FontSize(hdsSubFs()).LineHeight(1.5).
 				FontFeatures("tnum").TextColor(mutedFg).Shrink(0)
 		}
 	})
 	if b.Clicked() && !moreClicked {
-		a.hdsToggleGroupCollapsed(hostID, g.ID)
+		a.hdsToggleGroupCollapsed(foldHost, g.ID)
 	}
 	if b.RightClicked() {
 		bb := b.Bounds()
@@ -712,7 +730,6 @@ func (a *App) hdsGroupCtxMenuItems(c *ui.Context, p *theme.Palette, sel hdsSel, 
 		return
 	}
 	g := *m.group
-	hostID := sel.Host.ID
 	if m.groupWS != nil && sel.Store != nil {
 		if sbMenuItem(c, p, "grp-new", luFolderPlus, p.Foreground, i18n.T("herdr.groups.newChat", "New chat in group"), p.Foreground, nil).Clicked() && open {
 			s.ctxMenu = nil
@@ -721,14 +738,13 @@ func (a *App) hdsGroupCtxMenuItems(c *ui.Context, p *theme.Palette, sel hdsSel, 
 	}
 	if sbMenuItem(c, p, "grp-rename", hdsIPencil, p.Foreground, i18n.T("herdr.groups.rename", "Rename group…"), p.Foreground, nil).Clicked() && open {
 		s.ctxMenu = nil
-		a.hdsAsk(&hdsPending{kind: "renameGroup", group: g})
+		a.hdsAsk(&hdsPending{kind: "renameGroup", group: g, groupOn: m.groupTabs})
 	}
 	if len(m.groupTabs) > 0 {
 		allPinned := true
-		for _, tid := range m.groupTabs {
-			if !a.hdsIsPinned(hostID, tid) {
-				allPinned = false
-				break
+		for _, on := range m.groupTabs {
+			for _, tid := range on.tabs {
+				allPinned = allPinned && a.hdsIsPinned(on.host, tid)
 			}
 		}
 		icon, iconFg, lbl := sbIPin, p.Foreground, i18n.T("herdr.groups.pinGroup", "Pin group")
@@ -737,15 +753,19 @@ func (a *App) hdsGroupCtxMenuItems(c *ui.Context, p *theme.Palette, sel hdsSel, 
 		}
 		if sbMenuItem(c, p, "grp-pin", icon, iconFg, lbl, p.Foreground, nil).Clicked() && open {
 			s.ctxMenu = nil
-			for _, tid := range m.groupTabs {
-				a.hdsSetPinned(hostID, tid, !allPinned)
+			for _, on := range m.groupTabs {
+				for _, tid := range on.tabs {
+					a.hdsSetPinned(on.host, tid, !allPinned)
+				}
 			}
 		}
 	}
 	menuSeparator(c, p)
 	if sbMenuItem(c, p, "grp-dissolve", luFolderMinus, p.Destructive, i18n.T("herdr.groups.ungroupAll", "Ungroup all"), p.Destructive, nil).Margin(0).Clicked() && open {
 		s.ctxMenu = nil
-		a.hdsDissolveGroup(hostID, g.ID)
+		for _, on := range m.groupTabs {
+			a.hdsDissolveGroup(on.host, g.ID)
+		}
 	}
 }
 
@@ -758,6 +778,7 @@ func (a *App) hdsGroupSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hds
 	hostID := sel.Host.ID
 	cur, hasCur := a.hdsGroupOf(hostID, m.tab.ID)
 	groups := a.hdsAllGroups(hostID)
+	elsewhere := a.hdsGroupsElsewhere(sel, hostID)
 
 	const sw = 196
 	sp := ctxMenuPanel(c, "hds-ctx-sub-group", p, sw).Absolute().Left(x).Top(y)
@@ -775,7 +796,16 @@ func (a *App) hdsGroupSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hds
 				a.hdsSetTabGroup(hostID, m.tab.ID, &gCopy)
 			}
 		}
-		if len(groups) > 0 {
+		for _, g := range elsewhere {
+			name := func() {
+				ui.Text(c, hdsHostName(g.host)).FontSize(hdsSubFs()).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").MaxWidth(64).Shrink(0)
+			}
+			if sbMenuItem(c, p, "g-"+g.ID, luLayers, p.MutedForeground, g.Name, p.Foreground, name).Clicked() && open {
+				s.ctxMenu, s.ctxSubOpen = nil, ""
+				a.hdsSetTabGroup(hostID, m.tab.ID, &g.ThreadGroup)
+			}
+		}
+		if len(groups)+len(elsewhere) > 0 {
 			menuSeparator(c, p)
 		}
 		if sbMenuItem(c, p, "g-new", luFolderPlus, p.Foreground, i18n.T("herdr.groups.newGroup", "New group…"), p.Foreground, nil).Clicked() && open {

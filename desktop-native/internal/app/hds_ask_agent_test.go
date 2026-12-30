@@ -78,7 +78,7 @@ func TestHdsAskEveryTimeAsksEverywhere(t *testing.T) {
 	inGroup := func() {
 		t.Helper()
 		ws := *a.hdsSelected().State.Snapshot.FindWorkspace("w2")
-		a.hdsOpenCtx(&hdsCtxMenu{group: &group, groupTabs: []string{"t2"}, groupWS: &ws, x: 60, y: 200})
+		a.hdsOpenCtx(&hdsCtxMenu{group: &group, groupTabs: []hdsGroupPart{{host: herdr.LocalHostID, tabs: []string{"t2"}}}, groupWS: &ws, x: 60, y: 200})
 		frames(40)
 		if err := tt.Click("New chat in group"); err != nil {
 			t.Fatalf("New chat in group: %v (texts=%v)", err, tt.Texts())
