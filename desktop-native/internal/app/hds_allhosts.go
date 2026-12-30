@@ -162,15 +162,25 @@ func (a *App) hdsAllPinned(c *ui.Context, p *theme.Palette, hss []hdsSel, rows [
 		a.hdsFoldSection(c, p, "pn", i18n.T("herdr.sidebar.pinned", "Pinned"), count, blocked, &s.pinnedFolded, "alma.herdr.pinnedFolded", func() {
 			s.accW = hdsAccWidth(c, all, now)
 			ui.Column(c.Key("pn-rows")).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
+				var parts []hdsHostUnits
 				for i, r := range rows {
-					if len(r.pinned) == 0 {
+					if len(r.pinned) > 0 {
+						parts = append(parts, hdsHostUnits{sel: hss[i], units: hdsUnits(r.pinned), activeTab: r.activeTab})
+					}
+				}
+				shared, rest := hdsSplitShared(parts, a.hdsTabGroups) // hds_groups_hosts.go
+				for _, sg := range shared {
+					a.hdsRenderSharedGroup(c, p, "pn", sg, now, false)
+				}
+				for _, part := range rest {
+					if len(part.units) == 0 {
 						continue
 					}
 					// Rows are keyed by tab id, which two computers can
 					// share: each computer's pins get their own column.
-					hs, r := hss[i], r
-					ui.Column(c.Key("pn:"+hs.Host.ID)).Shrink(0).FillWidth().Children(func() {
-						a.hdsRenderBlocks(c, p, hs, "pn:"+hs.Host.ID, hdsUnits(r.pinned), true, r.activeTab, now, false, false)
+					key := "pn:" + part.host()
+					ui.Column(c.Key(key)).Shrink(0).FillWidth().Children(func() {
+						a.hdsRenderBlocks(c, p, part.sel, key, part.units, true, part.activeTab, now, false, false)
 					})
 				}
 			})
