@@ -38,6 +38,7 @@ type msgUIState struct {
 
 	cullAtEnd bool // the chat list building this row was at its end (msg_toolcull.go)
 
+	processOpen   map[string]bool // completed reply, by send identity
 	foldSnap      []string  // turnfold.go: the collapse regions just folded or opened at once, by key prefix
 	foldSnapUntil time.Time // and until when they snap
 
@@ -65,6 +66,7 @@ func (a *App) msgState() *msgUIState {
 	if s.segs == nil {
 		s.segs = map[string]*msgSegState{}
 		s.rows = map[string]bool{}
+		s.processOpen = map[string]bool{}
 		s.compact = map[string]bool{}
 		s.collapse = map[string]*msgCollapseState{}
 		s.derived = map[string]*msgDerived{}
@@ -428,8 +430,17 @@ func (a *App) msgAssistant(c *ui.Context, p *theme.Palette, ts *threadState, m *
 			// Worked for closes the work: before the answer that ends the
 			// turn, or under the reply when it ends on a tool.
 			wfAt := msgWorkedAt(d, streaming, !streaming && d.workedFor != "" && a.mzBgAgentsCount(m) > 0)
+			start := 0
+			if f, answer := a.completedProcess(m, d, streaming); f.processKey != "" {
+				start = a.processStart(c, p, f, answer, d.workedFor)
+				wfAt = -1 // the process bar already shows the duration
+			}
 			for gi := range d.groups {
 				g := &d.groups[gi]
+				// Files are output, even when more work followed them.
+				if gi < start && g.kind != msgGroupFile {
+					continue
+				}
 				last := gi == len(d.groups)-1
 				if seam && g.start >= cut {
 					a.msgCompaction(c, p, cp)

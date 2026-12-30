@@ -1782,6 +1782,7 @@
       "companionEnabled": "Yardımcı persona",
       "sidebarAlmaCard": "Kenar çubuğunun üstündeki Alma kartı",
       "autoCollapseReasoning": "Akıl yürütme sürecini otomatik daralt",
+      "autoCollapseTurnProcess": "Yanıt tamamlandığında işlem adımlarını daralt",
       "autoSettle": {
         "title": "Etkin olmayan konuları Tamamlandı yap",
         "description": "Bir süredir etkinlik olmayan gelen kutusu konuları Tamamlandı'ya taşınır.",
