@@ -320,6 +320,7 @@ interface AppSettings {
     autoSaveHistory: boolean;
     historyRetentionDays: number;
     showTokenUsage: boolean;
+    autoCollapseTurnProcess: boolean;
     enableMarkdown: boolean;
     singleDollarTextMath: boolean;
     infographicEnabled: boolean;
