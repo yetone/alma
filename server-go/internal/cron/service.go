@@ -442,7 +442,7 @@ func (s *Service) start(dir, tz string) {
 			s.phases = make(chan *jsonx.Object, 1024)
 			go s.phaseWorker()
 		}
-		s.loadFromFile()
+		s.loadFromFile(t)
 		s.connectWS()
 		s.loadAndScheduleAll(t)
 		s.watchdog = s.setInterval(watchdogIntervalMS, func(t *task) { s.cleanupStuckGenerations(t, s.nowMS()) })
@@ -556,8 +556,12 @@ func (s *Service) Stop() {
 			return
 		}
 		s.stopped = true
-		for _, p := range s.pending {
-			s.recordRun(t, p.jobID, nil, "Service stopped before dispatch", "")
+		for k, p := range s.pending {
+			// A retry still has an active run. Close it only once below.
+			if gen := s.active[k]; gen != nil && gen.runID == p.runID {
+				continue
+			}
+			s.recordRun(t, p.jobID, nil, "Service stopped before dispatch", p.runID)
 		}
 		s.pending = map[string]*pendingDispatch{}
 		for id, j := range s.activeJobs {
@@ -569,10 +573,11 @@ func (s *Service) Stop() {
 			tm.clear()
 		}
 		s.retry = map[string]*jsTimer{}
-		for k := range s.active {
-			s.recordRun(t, s.active[k].jobID, nil, "Service stopped before completion was verified", "")
+		for _, gen := range s.active {
+			s.recordRun(t, gen.jobID, nil, "Service stopped before completion was verified", gen.runID)
 		}
 		s.active = map[string]*activeGen{}
+		s.consumed = map[string]bool{}
 		if s.ws != nil {
 			s.ws.close()
 			s.ws = nil
@@ -765,7 +770,7 @@ func (s *Service) stopOwnedGeneration(info *activeGen) {
 		set(exp, "cronAttemptId", optStr(info.attemptID))
 		d.Set("expectedCronGeneration", exp)
 	}
-	s.wsSend("stop_generation", d)
+	_ = s.wsSend("stop_generation", d, nil) // best effort
 }
 
 func optStr(v string) any {

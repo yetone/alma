@@ -92,7 +92,7 @@ func newHarnessDB(t *testing.T, dir string, db *sql.DB) *harness {
 		h.s.watchdog.clear() // the tests run the check with their own clock
 		h.s.ws.close()
 		ctx, cancel := context.WithCancel(context.Background())
-		h.ws = &wsClient{s: h.s, ctx: ctx, cancel: cancel, open: true, out: make(chan []byte, 256)}
+		h.ws = &wsClient{s: h.s, ctx: ctx, cancel: cancel, open: true, out: make(chan wsFrame, 256)}
 		h.s.ws = h.ws
 	})
 	t.Cleanup(func() {
@@ -171,7 +171,7 @@ func (h *harness) sent() []*jsonx.Object {
 	for {
 		select {
 		case b := <-h.ws.out:
-			v, _ := jsonx.Parse(b)
+			v, _ := jsonx.Parse(b.body)
 			o, _ := jsonx.AsObject(v)
 			h.sentMsgs = append(h.sentMsgs, o)
 			continue
@@ -766,6 +766,13 @@ func (h *harness) dispatched(db *sql.DB, job *jsonx.Object, generating int, meta
 	h.t.Helper()
 	h.eventually("the dispatch", func() bool { return h.active(job) != nil && len(h.runs(job)) == 1 && h.runs(job)[0]["threadId"] != nil })
 	info := h.active(job)
+	if len(h.ws.out) == 0 {
+		h.t.Fatal("missing queued dispatch")
+	}
+	frame := <-h.ws.out
+	if !h.ws.prepareWrite(&frame) {
+		h.t.Fatal("dispatch did not reach writer")
+	}
 	if db != nil {
 		if _, err := db.Exec(`INSERT INTO chat_threads VALUES (?, ?, ?)`, info.threadID, generating, meta); err != nil {
 			h.t.Fatal(err)
