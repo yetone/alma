@@ -42,7 +42,7 @@ final class HcNoteScreenTests: XCTestCase {
     }
 
     func testDialogUnderAnHcMessageIsRead() throws {
-        let file = URL(fileURLWithPath: #filePath)
+        let file = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("desktop-native/internal/herdr/testdata/ask-screens/cjk-56x47-core.ansi")
         let plain = ANSIText.strip(try String(contentsOf: file, encoding: .utf8))

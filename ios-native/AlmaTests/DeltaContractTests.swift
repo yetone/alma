@@ -43,7 +43,7 @@ final class DeltaContractTests: XCTestCase {
     }
 
     func testSharedDeltaContractCases() throws {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("shared/lib/__fixtures__/deltaAccumulator.cases.json")
         let root = try XCTUnwrap(JSONValue.parse(String(contentsOf: url, encoding: .utf8)))

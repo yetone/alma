@@ -9,6 +9,9 @@ options:
   xcodeVersion: "26.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
+# Debug builds share one compile cache across worktrees (README.md).
+configFiles:
+  Debug: Config/Debug.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -257,6 +260,7 @@ targets:
     platform: iOS
     sources:
       - path: AlmaUITests
+      - path: AlmaTests/SourcePath.swift
     dependencies:
       - target: Alma
     settings:
@@ -274,6 +278,9 @@ schemes:
       config: Debug
       targets:
         - AlmaUITests
+      environmentVariables:
+        ALMA_SOURCE_ROOT: $(SRCROOT)
+      customLLDBInit: $(SRCROOT)/scripts/lldbinit
   Alma:
     build:
       targets:
@@ -283,7 +290,12 @@ schemes:
       config: Debug
       targets:
         - AlmaTests
+      # For the tests that read sources through URL(sourcePath:).
+      environmentVariables:
+        ALMA_SOURCE_ROOT: $(SRCROOT)
+      customLLDBInit: $(SRCROOT)/scripts/lldbinit
     run:
       config: Debug
+      customLLDBInit: $(SRCROOT)/scripts/lldbinit
     archive:
       config: Release

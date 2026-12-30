@@ -33,7 +33,7 @@ final class BarButtonTitleTests: XCTestCase {
     }
 
     func testEveryTopBarButtonHasATitle() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        let sources = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Alma")
         var offenders: [String] = []

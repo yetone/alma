@@ -9,6 +9,7 @@ set -u
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 OUT=${OUT:-$PWD/.flight-film}
 NAME=send-flight
+DD=${DD:-$PWD/DerivedData${OPT:+/opt}}
 mkdir -p "$OUT"
 SIM=$(xcrun simctl list devices available | awk -v n="$NAME" '$0 ~ "    "n" \\(" {gsub(/[()]/,"",$2); print $2; exit}')
 if [ -z "$SIM" ]; then
@@ -17,8 +18,8 @@ if [ -z "$SIM" ]; then
 fi
 xcrun simctl boot "$SIM" 2>/dev/null; xcrun simctl bootstatus "$SIM" -b >/dev/null
 xcodegen generate >/dev/null || exit 1
-xcodebuild build-for-testing -project Alma.xcodeproj -scheme AlmaUITests -destination "id=$SIM" \
-  -derivedDataPath "$OUT/dd${OPT:+-opt}" -skipPackagePluginValidation -skipMacroValidation \
+"${0:a:h}/xcodebuild-debug.sh" build-for-testing -project Alma.xcodeproj -scheme AlmaUITests -destination "id=$SIM" \
+  -derivedDataPath "$DD" -skipPackagePluginValidation -skipMacroValidation \
   ${OPT:+SWIFT_OPTIMIZATION_LEVEL=-O} > "$OUT/build.log" 2>&1 || { echo BUILD_FAILED; grep -E "error:" "$OUT/build.log" | head -20; exit 1; }
 rm -f "$OUT/flight.mov"
 xcrun simctl io "$SIM" recordVideo --codec h264 --force "$OUT/flight.mov" > "$OUT/rec.log" 2>&1 &
@@ -33,8 +34,8 @@ if [ -n "${PROFILE:-}" ]; then
     xcrun xctrace record --template 'Time Profiler' --device "$SIM" --attach "$PID" --time-limit 25s --output "$OUT/p.trace" > "$OUT/prof.log" 2>&1 ) &
   PROF=$!
 fi
-xcodebuild test-without-building -project Alma.xcodeproj -scheme AlmaUITests -destination "id=$SIM" \
-  -derivedDataPath "$OUT/dd${OPT:+-opt}" ${(@)${=${TESTS:-SendFlightUITests${ONLY:+/$ONLY}}}/#/-only-testing:AlmaUITests/} > "$OUT/test.log" 2>&1
+"${0:a:h}/xcodebuild-debug.sh" test-without-building -project Alma.xcodeproj -scheme AlmaUITests -destination "id=$SIM" \
+  -derivedDataPath "$DD" ${(@)${=${TESTS:-SendFlightUITests${ONLY:+/$ONLY}}}/#/-only-testing:AlmaUITests/} > "$OUT/test.log" 2>&1
 TEST=$?
 [ -n "${PROF:-}" ] && wait $PROF
 kill -INT $REC; wait $REC 2>/dev/null

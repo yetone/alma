@@ -82,7 +82,7 @@ final class HerdrShotsUITests: XCTestCase {
     /// title off the top, then the whole panel; folded, then unfolded.
     func testPromptContextShots() throws {
         try XCTSkipIf(dir == nil, "no DESIGN_SHOTS_DIR")
-        let fixtures = URL(fileURLWithPath: #filePath)
+        let fixtures = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("desktop-native/internal/herdr/testdata/permission-screens")
         let style = ProcessInfo.processInfo.environment["DESIGN_SHOTS_STYLE"] ?? "light"

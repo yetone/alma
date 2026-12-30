@@ -72,7 +72,7 @@ if (!b || b.messageId !== "m-target" || !b.files || b.files[0].path !== "/tmp/br
 if (ids("attention") !== "approval:a1,r-fail" || ids("quiet") !== "r-hb") process.exit(3);
 console.log("API OK");'
 
-APP=~/runs/today-dd/Build/Products/Debug-iphonesimulator/Alma.app
+APP=${DD:-$PWD/ios-native/DerivedData}/Build/Products/Debug-iphonesimulator/Alma.app
 udid=$(xcrun simctl list devices available | grep 'today-17pm (' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 xcrun simctl boot $udid 2>/dev/null || true
 xcrun simctl bootstatus $udid -b >/dev/null

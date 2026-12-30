@@ -10,7 +10,7 @@ import XCTest
 /// `BreathingDot`) or a plain `repeatForever` instead.
 final class PhaseAnimatorTrapTests: XCTestCase {
     func testNoPhaseAnimators() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        let sources = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Alma")
         var offenders: [String] = []

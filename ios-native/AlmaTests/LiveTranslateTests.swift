@@ -7,7 +7,7 @@ import XCTest
 /// differently here would be paid for twice.
 final class LiveTranslateTests: XCTestCase {
     func testGoldenBlocks() throws {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("shared/lib/__fixtures__/live-translate-chunks.json")
         let cases = try XCTUnwrap(JSONValue.parse(String(contentsOf: url, encoding: .utf8))?.array)
@@ -31,7 +31,7 @@ final class LiveTranslateTests: XCTestCase {
         XCTAssertEqual(LiveChunks.paragraphs("One.\nStill one.\n\n\n Two.\n"), ["One.\nStill one.", " Two."])
         XCTAssertEqual(LiveChunks.paragraphs("Look:\n```swift\na()\n\nb()\n```\n\nDone."), ["Look:\n```swift\na()\n\nb()\n```", "Done."])
         XCTAssertEqual(LiveChunks.paragraphs("  \n\n"), [])
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("shared/lib/__fixtures__/live-translate-chunks.json")
         for c in try XCTUnwrap(JSONValue.parse(String(contentsOf: url, encoding: .utf8))?.array) {

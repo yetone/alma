@@ -5,7 +5,7 @@ import XCTest
 /// cases as shared/lib/noOutputReply.test.ts, desktop-native and Android.
 final class SilentReplyTests: XCTestCase {
     private func cases() throws -> JSONValue {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("shared/lib/noOutputReply.cases.json")
         return try XCTUnwrap(JSONValue.parse(String(contentsOf: url, encoding: .utf8)))

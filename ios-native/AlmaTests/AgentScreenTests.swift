@@ -611,7 +611,7 @@ final class PendingPromptTests: XCTestCase {
         XCTAssertTrue(try same(edit("new"), edit("new")))
         XCTAssertFalse(try same(edit("new"), edit("something else")))
 
-        let run = try String(contentsOf: URL(fileURLWithPath: #filePath)
+        let run = try String(contentsOf: URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("desktop-native/internal/herdr/testdata/codex-screens/approve-run.txt"), encoding: .utf8)
         XCTAssertTrue(try same(run, "• Ran ls\n\n" + run))
@@ -625,7 +625,7 @@ final class PendingPromptTests: XCTestCase {
             var name: String
             var out: Out?
         }
-        let text = try String(contentsOf: URL(fileURLWithPath: #filePath)
+        let text = try String(contentsOf: URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("server-go/internal/herdr/testdata/alert-golden.jsonl"), encoding: .utf8)
         var n = 0
@@ -1213,7 +1213,7 @@ final class ScreenFailureTests: XCTestCase {
 @MainActor
 final class PermissionScreenTests: XCTestCase {
     private func fixture(_ name: String) throws -> String {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("desktop-native/internal/herdr/testdata/permission-screens/\(name)")
         return try String(contentsOf: url, encoding: .utf8)
@@ -1364,7 +1364,7 @@ final class PermissionScreenTests: XCTestCase {
 /// its README), read as desktop reads them (prompt_agyscreens_test.go).
 final class AgyScreenTests: XCTestCase {
     private func fixture(_ name: String) throws -> String {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("desktop-native/internal/herdr/testdata/agy-screens/\(name)")
         return try String(contentsOf: url, encoding: .utf8)
@@ -1538,7 +1538,7 @@ final class AgyScreenTests: XCTestCase {
 /// desktop reads it (prompt_ompswitch_test.go) (X: @Orz_C).
 final class OmpSwitchScreenTests: XCTestCase {
     private func fixture(_ name: String) throws -> String {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("desktop-native/internal/herdr/testdata/omp-switch-screens/\(name)")
         return try String(contentsOf: url, encoding: .utf8)
@@ -1644,7 +1644,7 @@ final class GrokAndWorkspaceMachineTests: XCTestCase {
 
 final class OmpApprovalTests: XCTestCase {
     private func fixture(_ name: String) throws -> String {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("desktop-native/internal/herdr/testdata/omp-approval-screens/\(name)")
         return try String(contentsOf: url, encoding: .utf8)

@@ -7,9 +7,9 @@ set -euo pipefail
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 cd ${0:a:h}/..
 xcodegen -q >/dev/null
-DD=~/runs/wsstyle-dd
-xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Debug \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath $DD -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | grep -E "error" | head -40 || true
+DD=${DD:-$PWD/DerivedData}
+scripts/xcodebuild-debug.sh -project Alma.xcodeproj -scheme Alma -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath $DD -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | awk '/error/ && n++ < 40'
 APP=$(ls -d $DD/Build/Products/Debug-iphonesimulator/Alma.app)
 S=~/runs/wsstyle-shots; rm -rf $S; mkdir -p $S
 rt=$(xcrun simctl list runtimes available | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+$' | tail -1)

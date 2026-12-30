@@ -12,7 +12,7 @@ only=()
 for t in ${=TESTS:-ScreenTopBandUITests ScreenLandscapeKeyboardUITests ScreenCanvasFitUITests ScreenTurnButtonUITests ScreenControlFingerUITests ScreenFullStaysUITests ScreenZoomUITests ScreenPadCloseUITests ScreenGesturesHintUITests ScreenWidePageUITests ScreenFoldFitUITests ScreenPadSliverUITests ScreenTouchAlignUITests}; do
   only+=(-only-testing:AlmaUITests/$t)
 done
-xcodebuild test -project Alma.xcodeproj -scheme AlmaUITests -destination "id=$udid" \
-  -derivedDataPath ~/runs/screenfull-ui-dd -parallel-testing-enabled NO \
+scripts/xcodebuild-debug.sh test -project Alma.xcodeproj -scheme AlmaUITests -destination "id=$udid" \
+  -parallel-testing-enabled NO \
   -skipPackagePluginValidation -skipMacroValidation $only 2>&1 \
   | grep -E "Test Case .*(passed|failed)|error: .*XCT|: error:|\*\* TEST|Executed" | grep -v "failed with exit code 0"

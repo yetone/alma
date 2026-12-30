@@ -8,7 +8,7 @@ import XCTest
 /// pasted terminal colours crashed the app as it opened (X: @Alex540545947).
 final class RegexLiteralTests: XCTestCase {
     func testEveryLiteralPatternCompiles() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        let sources = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Alma")
         let literal = try NSRegularExpression(pattern: #"NSRegularExpression\(\s*pattern:\s*(#+)"(.*?)"\1"#)

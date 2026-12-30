@@ -25,7 +25,7 @@ final class ChatTailTests: XCTestCase {
     /// ChatView must stay backed by the flat UICollectionView list and never
     /// regress to SwiftUI's LazyVStack + eager-tail split.
     func testChatViewUsesFlatCollectionView() throws {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Alma/Chat/ChatView.swift")
         let src = try String(contentsOf: url, encoding: .utf8)

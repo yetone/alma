@@ -53,7 +53,7 @@ final class RowKeysTests: XCTestCase {
 
     /// The chat list never goes back to id-keyed rows.
     func testChatListRowsAreKeyedBySend() throws {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Alma/Chat/ChatView.swift")
         let src = try String(contentsOf: url, encoding: .utf8)

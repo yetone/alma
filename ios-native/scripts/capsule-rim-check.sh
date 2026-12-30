@@ -36,9 +36,9 @@ swiftc -O scripts/capsule-rim-video.swift -o "$OUT/judge" || exit 2
 [ -f Alma.xcodeproj/project.pbxproj ] || xcodegen generate >/dev/null || { echo "xcodegen generate failed"; exit 2; }
 
 dest="platform=iOS Simulator,id=$udid"
-common=(-project Alma.xcodeproj -scheme AlmaUITests -destination "$dest" -derivedDataPath "$OUT/dd" -skipPackagePluginValidation -skipMacroValidation)
+common=(-project Alma.xcodeproj -scheme AlmaUITests -destination "$dest" -skipPackagePluginValidation -skipMacroValidation)
 echo "building…"
-xcodebuild build-for-testing "${common[@]}" >"$OUT/build.log" 2>&1 \
+scripts/xcodebuild-debug.sh build-for-testing "${common[@]}" >"$OUT/build.log" 2>&1 \
   || { tail -40 "$OUT/build.log"; echo "build failed ($OUT/build.log)"; exit 2; }
 
 status=0
@@ -56,7 +56,7 @@ for t in testHerdrHeaderMenuKeepsRim testHerdrHeaderRailMenuKeepsRim; do
     sleep 0.1
   done
   [ -n "$start" ] || { cat "$d/record.log"; echo "$t: recording didn't start"; kill -INT $rec; exit 2; }
-  TEST_RUNNER_RIM_MARKS="$marks" xcodebuild test-without-building "${common[@]}" \
+  TEST_RUNNER_RIM_MARKS="$marks" scripts/xcodebuild-debug.sh test-without-building "${common[@]}" \
     -only-testing:"AlmaUITests/HeaderCapsuleShotsUITests/$t" >"$d/test.log" 2>&1
   xs=$?
   sleep 1

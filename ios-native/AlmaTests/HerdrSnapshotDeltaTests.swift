@@ -7,7 +7,7 @@ import XCTest
 final class HerdrSnapshotDeltaTests: XCTestCase {
     /// The chain the Mac's diff made (electron/herdr/snapshotDelta.test.ts writes it).
     func testFixtureChainEndsAtTheMacsSnapshot() throws {
-        let url = URL(fileURLWithPath: #filePath)
+        let url = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("desktop-native/internal/herdr/testdata/snapshot_deltas.json")
         let fixture = try XCTUnwrap(JSONValue.parse(String(contentsOf: url, encoding: .utf8)))

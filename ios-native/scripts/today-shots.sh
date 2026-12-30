@@ -5,9 +5,9 @@ set -euo pipefail
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 cd ${0:a:h}/..
 xcodegen -q >/dev/null
-DD=~/runs/today-dd
-xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Debug \
-  -destination 'id=7982C8ED-3916-48DC-91CF-72AED3BF03A9' -derivedDataPath $DD -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | grep -E "error|warning: .*TodayView" | head -40 || true
+DD=${DD:-$PWD/DerivedData}
+scripts/xcodebuild-debug.sh -project Alma.xcodeproj -scheme Alma -configuration Debug \
+  -destination 'id=7982C8ED-3916-48DC-91CF-72AED3BF03A9' -derivedDataPath $DD -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | awk '/error|warning: .*TodayView/ && n++ < 40'
 APP=$(ls -d $DD/Build/Products/Debug-iphonesimulator/Alma.app)
 S=~/runs/today-shots; mkdir -p $S
 for dev in ${=DEVICES:-today-17pm today-17e}; do

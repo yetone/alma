@@ -9,7 +9,7 @@ import XCTest
 /// object as optional, use `@AppEnvironment`, or hand it in.
 final class EnvironmentTrapTests: XCTestCase {
     func testNoForceUnwrappedEnvironmentObjects() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        let sources = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Alma")
         let pattern = try NSRegularExpression(pattern: #"@Environment\(\s*[A-Z][A-Za-z0-9_.]*\.self\s*\)\s*(?:private\s+|fileprivate\s+)?var\s+\w+\s*(?::\s*([^\n=]+))?"#)

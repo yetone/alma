@@ -9,9 +9,10 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 OUT=${OUT:-$PWD/.think-film}
 NAME=think-stream
 SECS=${SECS:-20}
+DD=${DD:-$PWD/DerivedData${OPT:+/opt}}
 mkdir -p "$OUT/tmp" "$OUT/sims"
-# Everything this writes stays under $OUT: the simulator in a device set
-# of its own, the compiler's scratch files in its own TMPDIR.
+# The simulator (in a device set of its own) and the compiler's scratch
+# files (its own TMPDIR) stay under $OUT; the build goes to $DD.
 export TMPDIR="$OUT/tmp"
 SET=(--set "$OUT/sims")
 SIM=$(xcrun simctl $SET list devices available | awk -v n="$NAME" '$0 ~ "    "n" \\(" {gsub(/[()]/,"",$2); print $2; exit}')
@@ -21,10 +22,10 @@ if [ -z "$SIM" ]; then
 fi
 xcrun simctl $SET boot "$SIM" 2>/dev/null; xcrun simctl $SET bootstatus "$SIM" -b >/dev/null
 xcodegen generate >/dev/null || exit 1
-xcodebuild build -project Alma.xcodeproj -scheme Alma -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$OUT/dd${OPT:+-opt}" -skipPackagePluginValidation -skipMacroValidation \
+"${0:a:h}/xcodebuild-debug.sh" build -project Alma.xcodeproj -scheme Alma -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$DD" -skipPackagePluginValidation -skipMacroValidation \
   ${OPT:+SWIFT_OPTIMIZATION_LEVEL=-O} > "$OUT/build.log" 2>&1 || { echo BUILD_FAILED; grep -E "error:" "$OUT/build.log" | head -20; exit 1; }
-APP=$(ls -d "$OUT"/dd${OPT:+-opt}/Build/Products/Debug-iphonesimulator/Alma.app | head -1)
+APP=$(ls -d "$DD"/Build/Products/Debug-iphonesimulator/Alma.app | head -1)
 BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
 xcrun simctl $SET terminate "$SIM" "$BID" 2>/dev/null
 xcrun simctl $SET install "$SIM" "$APP" || exit 1

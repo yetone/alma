@@ -9,7 +9,7 @@ import XCTest
 /// into a `let` in the body, or a capture list, instead.
 final class GeometryProxyInActionTests: XCTestCase {
     func testNoProxyReadsInActionClosures() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        let sources = URL(sourcePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Alma")
         var offenders: [String] = []

@@ -1,0 +1,3 @@
+# The schemes load this (project.yml). From a terminal:
+#   command source ios-native/scripts/lldbinit
+command script import -c lldb_source_map.py

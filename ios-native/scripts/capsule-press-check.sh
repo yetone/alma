@@ -8,7 +8,8 @@
 #   cd ios-native && scripts/capsule-press-check.sh
 #
 # DEVELOPER_DIR, SIM (a name or udid of an iOS 27.2 phone, where the judge's
-# numbers were measured; default "iPhone 17 Pro"), DD (a build to reuse), OUT (default
+# numbers were measured; default "iPhone 17 Pro"), DD (a build to reuse;
+# without it, builds into ./DerivedData), OUT (default
 # ./build/capsule-press) and SCREEN=chat (the chat's title, recorded and read
 # but not held to the herdr title's numbers) may be set. The recording, the
 # frames at rest, onset, peak and lift, and the judge's readings (judge.txt)
@@ -36,10 +37,10 @@ swiftc -O scripts/capsule-press-feel.swift -o "$OUT/judge" 2>"$OUT/swiftc.log" |
 [ -f Alma.xcodeproj/project.pbxproj ] || xcodegen generate >/dev/null || { echo "xcodegen generate failed"; exit 2; }
 
 dest="platform=iOS Simulator,id=$udid"
-common=(-project Alma.xcodeproj -scheme AlmaUITests -destination "$dest" -derivedDataPath "${DD:-$OUT/dd}" -skipPackagePluginValidation -skipMacroValidation)
+common=(-project Alma.xcodeproj -scheme AlmaUITests -destination "$dest" -skipPackagePluginValidation -skipMacroValidation)
 if [ -z "${DD:-}" ]; then
   echo "building…"
-  xcodebuild build-for-testing "${common[@]}" >"$OUT/build.log" 2>&1 \
+  scripts/xcodebuild-debug.sh build-for-testing "${common[@]}" >"$OUT/build.log" 2>&1 \
     || { tail -40 "$OUT/build.log"; echo "build failed ($OUT/build.log)"; exit 2; }
 fi
 
@@ -61,7 +62,7 @@ for look in dark light; do
   done
   [ -n "$start" ] || { cat "$d/record.log"; echo "$look: recording didn't start"; kill -INT $rec; exit 2; }
   TEST_RUNNER_RIM_MARKS="$marks" TEST_RUNNER_DESIGN_LOOK=$look TEST_RUNNER_FEEL_SCREEN=${SCREEN:-} \
-    xcodebuild test-without-building "${common[@]}" \
+    scripts/xcodebuild-debug.sh test-without-building "${common[@]}" \
     -only-testing:AlmaUITests/HeaderCapsuleShotsUITests/testTitleCapsulePressFeel >"$d/test.log" 2>&1
   xs=$?
   sleep 1

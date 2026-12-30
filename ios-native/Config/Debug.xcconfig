@@ -1,0 +1,34 @@
+// Local Debug builds: every worktree has its own DerivedData, and all of them
+// share one compile cache. See ../README.md, "Compile cache".
+//
+// A cache key holds the paths the compiler sees, so each tree's own paths are
+// mapped to fixed names ("/^dd", "/^wt", …). Xcode 26 keeps the plain build.
+ALMA_CACHE_2600 = NO
+ALMA_CACHE = $(ALMA_CACHE_$(XCODE_VERSION_MAJOR):default=YES)
+
+COMPILATION_CACHE_ENABLE_CACHING = $(ALMA_CACHE)
+COMPILATION_CACHE_CAS_PATH = $(HOME)/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+
+SWIFT_ENABLE_PREFIX_MAPPING = $(ALMA_CACHE)
+CLANG_ENABLE_PREFIX_MAPPING = $(ALMA_CACHE)
+// Off: Xcode's own names (/^src, /^derived, /^built) know one spelling of a path,
+// so a folder under /tmp got other keys. "/^dd" and "/^wt" below cover the same
+// folders in both spellings.
+SWIFT_ENABLE_PROJECT_PREFIX_MAPPING = NO
+CLANG_ENABLE_PROJECT_PREFIX_MAPPING = NO
+
+// DerivedData, whatever its name and place (DD=…, OPT=1): package checkouts and
+// generated sources are there. SwiftPM records checkouts by their real path, and
+// Xcode keeps the path as given (/tmp is a link to /private/tmp), so both are
+// mapped. scripts/xcodebuild-debug.sh passes the real one as ALMA_CACHE_DD.
+ALMA_DERIVED_ROOT = $(BUILD_ROOT:dir:standardizepath:dir:standardizepath)
+ALMA_DERIVED_REAL = $(ALMA_CACHE_DD:default=/private$(ALMA_DERIVED_ROOT))
+
+// The IDE takes the root from this project's folder. scripts/xcodebuild-debug.sh
+// passes ALMA_CACHE_ROOT, because a package's own folder is not the worktree. It needs
+// its own name: a setting in an -xcconfig file beats one on the command line.
+ALMA_WORKTREE_ROOT = $(ALMA_CACHE_ROOT:default=$(PROJECT_DIR:dir:standardizepath))
+
+// DerivedData first: by default it is inside the worktree.
+SWIFT_OTHER_PREFIX_MAPPINGS = $(inherited) "$(ALMA_DERIVED_ROOT)=/^dd" "$(ALMA_DERIVED_REAL)=/^dd" "$(ALMA_WORKTREE_ROOT)=/^wt"
+CLANG_OTHER_PREFIX_MAPPINGS = $(inherited) "$(ALMA_DERIVED_ROOT)=/^dd" "$(ALMA_DERIVED_REAL)=/^dd" "$(ALMA_WORKTREE_ROOT)=/^wt"
