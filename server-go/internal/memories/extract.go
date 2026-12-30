@@ -33,7 +33,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -395,6 +394,12 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	if ctx.Err() != nil {
 		return nil, nil, errNotExtracted // stopped, which says nothing of the model
 	}
+	// A malformed answer is not a transport failure. Do not send a
+	// second request or mark this turn as successfully extracted.
+	if err == errInvalidMemoryResponse {
+		s.extractFailed(chosenToolModel(db), model, "", err)
+		return nil, nil, errNotExtracted
+	}
 	// The tool model can't: the model the chat itself runs on, once.
 	chosen, failed := chosenToolModel(db), err
 	stoodIn := ""
@@ -438,7 +443,7 @@ func uiText(parts []any) (string, bool) {
 }
 
 // extract is summarizeAndStoreMemories from its first model request on. Its
-// error is that request's: nothing was read.
+// error indicates the request failed or its answer was unusable.
 func (r *memoryRun) extract(ctx context.Context, conversation, ownerHint string, recent []TurnMessage) error {
 	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, memorySummarizationPrompt+ownerHint, "Extract memories from this conversation:\n\n"+conversation, toolgen.Usage{})
 	if err == nil && !ok {
@@ -448,11 +453,10 @@ func (r *memoryRun) extract(ctx context.Context, conversation, ownerHint string,
 		log.Printf("[Memory] Error summarizing and storing memories: %v", err)
 		return err
 	}
-	response := jsonx.TrimJS(text)
-	log.Printf("[Memory] LLM response: %s", response)
-	ops := parseMemoryResponse(response)
-	if len(ops) == 0 && !strings.Contains(response, "NO_MEMORY") && !strings.Contains(response, "[") {
-		ops = []memoryOp{{content: response, durability: "permanent", operation: "add"}}
+	ops, valid := parseMemoryResponse(text)
+	if !valid {
+		log.Print("[Memory] Ignoring invalid memory operation array")
+		return errInvalidMemoryResponse
 	}
 	log.Printf("[Memory] Final memory operations: %d", len(ops))
 	for _, op := range ops {
@@ -483,43 +487,68 @@ func (r *memoryRun) extract(ctx context.Context, conversation, ownerHint string,
 	return nil
 }
 
-var arraySpan = lazyre.New(`\[[\s\S]*\]`)
+var memoryFence = lazyre.New("(?is)^```(?:json)?[ \\t]*\\r?\\n(.*)\\r?\\n```$")
+var memoryLabel = lazyre.New("(?s)^[^\\[\\]{}\"`\\r\\n]+:[ \\t]*(\\[.*\\])$")
+var errInvalidMemoryResponse = errors.New("invalid memory operation array")
 
-// parseMemoryResponse is summarizeAndStoreMemories' parseMemoryResponse.
-func parseMemoryResponse(text string) []memoryOp {
-	span := arraySpan.FindString(text)
-	if span == "" {
-		return nil
+// Keep this in sync with parseMemoryResponse in electron/memory-service.ts.
+// Validate the whole plan before applying a delete: an invalid add may have
+// been the other half of a correction. Only omitted enums get defaults.
+func parseMemoryResponse(text string) ([]memoryOp, bool) {
+	text = jsonx.TrimJS(text)
+	if text == "NO_MEMORY" {
+		return nil, true
 	}
-	v, ok := jsjson.BestEffortParse(span)
-	arr, isArr := v.([]any)
-	if !ok || !isArr {
-		return nil
+	// G5 also accepts a label before an explicit operation array.
+	// Do not infer adds from strings quoted in prose.
+	labeled := false
+	if match := memoryFence.FindStringSubmatch(text); match != nil {
+		text = match[1]
+	} else if match := memoryLabel.FindStringSubmatch(text); match != nil {
+		text, labeled = match[1], true
+	}
+	v, err := jsonx.ParseString(text)
+	arr, ok := v.([]any)
+	if err != nil || !ok {
+		return nil, false
 	}
 	var out []memoryOp
-	for _, m := range arr {
-		switch m := m.(type) {
+	for _, item := range arr {
+		op := memoryOp{operation: "add", durability: "permanent"}
+		explicit := false
+		switch m := item.(type) {
 		case string:
-			if m != "NO_MEMORY" {
-				out = append(out, memoryOp{content: m, durability: "permanent", operation: "add"})
+			op.content = m
+		case *jsonx.Object:
+			op.content, _ = m.Val("content").(string)
+			if v, present := m.Get("operation"); present {
+				explicit = true
+				op.operation, _ = v.(string)
+				if op.operation != "add" && op.operation != "delete" {
+					return nil, false
+				}
 			}
-		case *jsjson.Object:
-			c, _ := m.Get("content")
-			content, isStr := c.(string)
-			if !isStr || content == "NO_MEMORY" {
-				continue
+			if v, present := m.Get("durability"); present {
+				op.durability, _ = v.(string)
+				if op.durability != "permanent" && op.durability != "temporary" {
+					return nil, false
+				}
 			}
-			op := memoryOp{content: content, durability: "permanent", operation: "add"}
-			if v, _ := m.Get("operation"); v == "delete" {
-				op.operation = "delete"
-			}
-			if v, _ := m.Get("durability"); v == "temporary" {
-				op.durability = "temporary"
-			}
-			out = append(out, op)
+		default:
+			return nil, false
 		}
+		switch jsonx.TrimJS(op.content) {
+		case "":
+			return nil, false
+		case "NO_MEMORY":
+			continue
+		}
+		if labeled && !explicit {
+			return nil, false
+		}
+		out = append(out, op)
 	}
-	return out
+	return out, true
 }
 
 // embedVec is generateEmbedding(text, provider) as a query vector.

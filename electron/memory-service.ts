@@ -1430,6 +1430,39 @@ export interface ParsedMemory {
     operation: MemoryOperation;
 }
 
+// Validate the full plan before applying any delete. A malformed add might
+// have been the second half of a correction. null means the turn was unread.
+export function parseMemoryResponse(response: string): ParsedMemory[] | null {
+    const text = response.trim();
+    if (text === 'NO_MEMORY') return [];
+    const fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```$/i.exec(text);
+    // G5 accepts a label before explicit operations. Never infer
+    // legacy adds from strings quoted in prose.
+    const label = /^[^"`{}\[\]\r\n]+:[ \t]*(\[[\s\S]*\])$/.exec(text);
+    let items: unknown;
+    try {
+        items = JSON.parse(fence?.[1] ?? label?.[1] ?? text);
+    } catch {
+        return null;
+    }
+    if (!Array.isArray(items)) return null;
+
+    const operations: ParsedMemory[] = [];
+    for (const item of items) {
+        // Legacy responses used strings or omitted one or both enums.
+        const entry = typeof item === 'string' ? { content: item } : item;
+        if (!entry || typeof entry !== 'object' || typeof entry.content !== 'string') return null;
+        const { content, operation = 'add', durability = 'permanent' } = entry;
+        if (!content.trim()) return null;
+        if (operation !== 'add' && operation !== 'delete') return null;
+        if (durability !== 'permanent' && durability !== 'temporary') return null;
+        if (content.trim() === 'NO_MEMORY') continue;
+        if (label && entry.operation === undefined) return null;
+        operations.push({ content, operation, durability });
+    }
+    return operations;
+}
+
 /**
  * The language the user's own words are written in when it is one the
  * extraction model tends to answer in English for, else ''. The prompt's

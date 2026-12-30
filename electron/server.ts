@@ -234,11 +234,11 @@ import {
     memoryLanguageLine,
     memoriesLanguage,
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
-    type ParsedMemory,
+    parseMemoryResponse,
 } from './memory-service';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
-import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
+import type { MemoryMetadata, MCPServerConfigData } from './database-schema';
 import { isMCPStdioConfig, isMCPRemoteConfig, getEmbeddingSdkType, type MCPRemoteConfigData, type MCPStdioConfigData } from './database-schema';
 import { getShellInfo, configureWindowsShellPreference, configureTerminalShell, isPwsh, getInteractiveShell, getTerminalShell } from './shellDetector';
 import { terminalEnv } from './terminalEnv';
@@ -27418,7 +27418,9 @@ Do NOT include any explanation, just output the title directly.${
     private runTurnMemory(threadId: string, messageId: string, messages: UIMessage[], model: string, provider: Provider | null): void {
         this.summarizeAndStoreMemories(threadId, messages, model, provider, messageId)
             .then(result => {
-                // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
+                // An invalid response leaves the turn available for later extraction.
+                if (result === null) return;
+                // A valid empty plan still counts as processed.
                 // This prevents duplicate extraction attempts
                 const metadataUpdate: {
                     memoryExtracted: boolean;
@@ -27465,7 +27467,7 @@ Do NOT include any explanation, just output the title directly.${
         _model: string,
         _provider: Provider | null,
         assistantMessageId?: string
-    ): Promise<{ created: Array<{ id: string; content: string }>; deleted: Array<{ id: string; content: string }> }> {
+    ): Promise<{ created: Array<{ id: string; content: string }>; deleted: Array<{ id: string; content: string }> } | null> {
         const startTime = performance.now();
         const emptyResult = { created: [], deleted: [] };
 
@@ -27650,54 +27652,10 @@ Do NOT include any explanation, just output the title directly.${
             const extractionDuration = ((performance.now() - startTime) / 1000).toFixed(2);
             console.log(`[ToolModel] Memory extraction LLM call completed in ${extractionDuration}s`);
 
-            // Parse the response
-            const responseText = result.text.trim();
-            console.log(`[Memory] LLM response: ${responseText}`);
-            let memoryOperations: ParsedMemory[] = [];
-
-            // Best effort JSON array parsing - supports new format with operations
-            const parseMemoryResponse = (text: string): ParsedMemory[] => {
-                // Extract JSON array from text (handles markdown code blocks, surrounding text, etc.)
-                const arrayMatch = text.match(/\[[\s\S]*\]/);
-                if (!arrayMatch) return [];
-
-                try {
-                    const parsed = bestEffortJsonParse(arrayMatch[0]);
-                    if (Array.isArray(parsed)) {
-                        return parsed
-                            .filter(m => {
-                                // Filter out NO_MEMORY entries
-                                if (typeof m === 'string') return m !== 'NO_MEMORY';
-                                if (typeof m === 'object' && m !== null) return m.content !== 'NO_MEMORY';
-                                return false;
-                            })
-                            .map(m => {
-                                // Handle both new format (object with operation) and legacy format (string or object without operation)
-                                if (typeof m === 'string') {
-                                    return { content: m, durability: 'permanent' as const, operation: 'add' as const };
-                                }
-                                if (typeof m === 'object' && m !== null && typeof m.content === 'string') {
-                                    const operation = m.operation === 'delete' ? 'delete' : 'add';
-                                    const durability: MemoryDurability = m.durability === 'temporary' ? 'temporary' : 'permanent';
-                                    return { content: m.content, durability, operation } as ParsedMemory;
-                                }
-                                return null;
-                            })
-                            .filter((m): m is ParsedMemory => m !== null);
-                    }
-                } catch {
-                    // Not valid JSON
-                }
-                return [];
-            };
-
-            const parsed = parseMemoryResponse(responseText);
-            console.log(`[Memory] Parsed operations: ${parsed.length}, operations: ${JSON.stringify(parsed)}`);
-            if (parsed.length > 0) {
-                memoryOperations = parsed;
-            } else if (!responseText.includes('NO_MEMORY') && !responseText.includes('[')) {
-                // Fallback: use as single memory only if it doesn't look like a failed JSON array
-                memoryOperations = [{ content: responseText, durability: 'permanent', operation: 'add' }];
+            const memoryOperations = parseMemoryResponse(result.text);
+            if (memoryOperations === null) {
+                console.warn('[Memory] Ignoring invalid memory operation array');
+                return null;
             }
             console.log(`[Memory] Final memory operations: ${memoryOperations.length}`);
 

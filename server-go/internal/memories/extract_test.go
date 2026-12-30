@@ -9,25 +9,47 @@ import (
 )
 
 func TestParseMemoryResponse(t *testing.T) {
-	cases := []struct {
-		in   string
-		want []memoryOp
-	}{
-		{"nothing here", nil},
-		{`["NO_MEMORY"]`, nil},
-		{"```json\n[\"likes tea\", {\"content\": \"meeting at 3\", \"durability\": \"temporary\"}]\n```", []memoryOp{
-			{"likes tea", "permanent", "add"},
-			{"meeting at 3", "temporary", "add"},
-		}},
-		{`[{"content": "old job", "operation": "delete"}, {"content": "NO_MEMORY"}, {"content": 7}, null, 3, {"content": "x", "operation": "ADD", "durability": "TEMPORARY"}]`, []memoryOp{
-			{"old job", "permanent", "delete"},
-			{"x", "permanent", "add"},
-		}},
-		{`{"content": "not an array"}`, nil},
+	for _, text := range []string{"NO_MEMORY", `["NO_MEMORY"]`, "[]", `[{"content":"NO_MEMORY"}]`} {
+		if got, ok := parseMemoryResponse(text); !ok || len(got) != 0 {
+			t.Errorf("expected a valid empty result for %q", text)
+		}
 	}
-	for _, c := range cases {
-		if got := parseMemoryResponse(c.in); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("parseMemoryResponse(%q) = %#v, want %#v", c.in, got, c.want)
+
+	input := "```json\n" + `["tea",{"content":"coffee"},{"content":"train","operation":"add","durability":"temporary"},{"content":"old","operation":"delete"}]` + "\n```"
+	want := []memoryOp{
+		{"tea", "permanent", "add"},
+		{"coffee", "permanent", "add"},
+		{"train", "temporary", "add"},
+		{"old", "permanent", "delete"},
+	}
+	if got, ok := parseMemoryResponse(input); !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+
+	if got, ok := parseMemoryResponse(`Sure: [{"operation":"delete","content":"old"}]`); !ok || !reflect.DeepEqual(got, want[3:]) {
+		t.Errorf("labeled plan: %#v", got)
+	}
+
+	for _, text := range []string{
+		"I cannot determine any stable preference.",
+		`Example: ["tea"]`,
+		`{"examples":["tea"]}`,
+		`Example: [{"content":"tea"}]`,
+		`[{"operation":"delete","content":"tea"}] is an example`,
+		`{"content":"not an array"}`,
+		`["unfinished"`,
+		`[{"content":"tea"},]`,
+		`[{"content":"tea","operation":"skip"}]`,
+		`[{"content":"tea","durability":"unknown"}]`,
+		`[{"content":"tea","operation":null}]`,
+		`[{"content":"tea","durability":false}]`,
+		`[{"content":7}]`,
+		`[null]`,
+		`[" "]`,
+		`[{"content":"old","operation":"delete"},{"content":"new","operation":"skip"}]`,
+	} {
+		if got, ok := parseMemoryResponse(text); ok || len(got) != 0 {
+			t.Errorf("accepted invalid response %q: %#v", text, got)
 		}
 	}
 }

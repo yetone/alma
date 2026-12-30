@@ -111,6 +111,20 @@ CREATE TABLE channel_mappings (thread_id TEXT, platform TEXT, external_user_id T
 		t.Fatalf("stats say %s, told %d", jsonx.MarshalString(f), len(told))
 	}
 
+	// A malformed plan must not be saved as prose, retried on another
+	// model, or marked as read. The failure must not expose the response.
+	llm.Reset()
+	llm.On(tool, mockllm.Reply{Text: "I cannot determine any stable preference."})
+	if patch := turn(); patch != nil || len(llm.Requests()) != 1 {
+		t.Fatalf("unexpected mark or retry for an invalid response: %v", patch)
+	}
+	if f := shown(); f == nil || text(f, "error") != errInvalidMemoryResponse.Error() {
+		t.Fatalf("unexpected diagnostic: %v", f)
+	}
+	if n := count(t, db, "SELECT count(*) FROM memories"); n != 0 {
+		t.Fatalf("stored %d memories from an invalid response", n)
+	}
+
 	// It works again: nothing to show, and the clients hear so.
 	llm.Reset()
 	llm.On(tool, mockllm.Reply{Text: "NO_MEMORY"})
