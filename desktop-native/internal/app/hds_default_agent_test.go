@@ -152,6 +152,45 @@ func TestHdsDefaultAgentSettingsRowAndActions(t *testing.T) {
 		t.Fatalf("default claude: ⌘N creating = %#v, want agent claude", a.hds.creating)
 	}
 
+	// A rebound new-chat key inherits the group both through the picker
+	// and when the default agent starts directly from the first draft.
+	a.hds.creating = nil
+	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p1"))
+	a.hdsLocalGroups(herdr.LocalHostID)["t1"] = herdr.ThreadGroup{ID: "g", Name: "Quality"}
+	a.settingsTree = map[string]any{"keybindings": map[string]any{"newChatThread": "Cmd+T"}}
+	frames(4)
+	tt.Key(ui.Cmd, ui.KeyT)
+	frames(3)
+	nc := &a.hds.nc
+	if !nc.open || nc.group == nil || nc.group.ID != "g" || nc.groupFor(&herdr.Workspace{ID: "other"}) != nil {
+		t.Fatalf("new chat shortcut lost its group or followed another workspace: %+v", nc)
+	}
+	// A refresh can switch computers while the picker is open. Even a
+	// matching workspace ID must not allow a draft on that computer.
+	other := a.hdsSelected()
+	other.Host = &herdr.Host{ID: "remote"}
+	other.Store = herdr.NewStore(&herdr.Backend{HostID: "remote"})
+	a.hdncStart(other, "claude")
+	if nc.open || a.hds.creating != nil {
+		t.Fatal("picker started a chat on a different computer")
+	}
+	if !a.hdncNewChat() || !nc.open {
+		t.Fatal("could not reopen the picker")
+	}
+	a.hdncStart(a.hdsSelected(), "claude")
+	if cr := a.hds.creating; cr == nil || cr.group == nil || cr.group.ID != "g" || cr.ws.ID != "w1" {
+		t.Fatal("the picker did not hand its group to the new draft")
+	}
+	first := a.hds.creating
+	a.settingsTree = map[string]any{"general": map[string]any{"herdrDefaultAgent": "claude"}, "keybindings": map[string]any{"newChatThread": "Cmd+T"}}
+	frames(24)
+	tt.Key(ui.Cmd, ui.KeyT)
+	frames(4)
+	if cr := a.hds.creating; cr == nil || cr == first || cr.group == nil || cr.group.ID != "g" {
+		t.Fatal("the default agent did not inherit the draft's group")
+	}
+	delete(a.hdsLocalGroups(herdr.LocalHostID), "t1")
+
 	// Reset creating state; left-click New tab button directly starts Claude Code chat.
 	a.hds.creating = nil
 	a.navigate(herdr.PaneRoute(herdr.LocalHostID, "p1"))

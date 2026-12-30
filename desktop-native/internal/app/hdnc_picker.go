@@ -26,8 +26,11 @@ type hdncState struct {
 	// asked is the workspace whose agents were last asked for: one inside
 	// WSL lists the distro's (Discord: jym).
 	asked string
-	// group is the sidebar group the chat goes in (New chat in group).
-	group *herdr.ThreadGroup
+	// An inherited group only applies in its original workspace. A group
+	// chosen explicitly from the group menu follows the workspace picker.
+	group         *herdr.ThreadGroup
+	inheritedWS   string
+	inheritedHost string
 	// The pointer selects a row only once it moves: a still pointer under
 	// the panel as it opens is not a choice.
 	ptrX, ptrY float32
@@ -68,7 +71,12 @@ func (a *App) hdncNewChat() bool {
 		return true
 	}
 	s.newTabMenu, s.moreMenu, s.hostMenu = false, false, false
-	r.hdncNewChatIn(sel, r.hdncWorkspace(sel), nil)
+	ws, group := r.hdncTarget(sel)
+	r.hdncNewChatIn(sel, ws, group)
+	if s.nc.open && group != nil {
+		s.nc.inheritedWS = ws.ID
+		s.nc.inheritedHost = sel.Host.ID
+	}
 	return true
 }
 
@@ -94,22 +102,36 @@ func (a *App) hdncNewChatIn(sel hdsSel, ws herdr.Workspace, group *herdr.ThreadG
 	}
 }
 
-// hdncWorkspace is the workspace in view: the sidebar's project, else the
-// open pane's, else the first.
-func (a *App) hdncWorkspace(sel hdsSel) herdr.Workspace {
+// hdncTarget follows the displayed pane only within the selected computer
+// and workspace. A new chat may still be a draft without a Herdr tab.
+func (a *App) hdncTarget(sel hdsSel) (herdr.Workspace, *herdr.ThreadGroup) {
 	snap := sel.State.Snapshot
-	if w := a.hdsProjectOf(sel); w != nil {
-		return *w
-	}
-	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
-		if w := snap.FindWorkspace(pane.WorkspaceID); w != nil {
-			return *w
+	ws := a.hdsProjectOf(sel)
+	id := hdsActivePane(sel, a.cvRoute())
+	if id != "" {
+		if cr := a.hds.creating; cr != nil && cr.id == id && cr.host == sel.Host.ID && (ws == nil || ws.Has(cr.ws.ID)) {
+			if w := snap.FindWorkspace(cr.ws.ID); w != nil {
+				return *w, cr.group
+			}
+		}
+		if pane := snap.FindPane(id); pane != nil {
+			if ws == nil {
+				ws = snap.FindWorkspace(pane.WorkspaceID)
+			}
+			if ws != nil && ws.Has(pane.WorkspaceID) {
+				if g, ok := a.hdsGroupOf(sel.Host.ID, pane.TabID); ok {
+					return *ws, &g
+				}
+			}
 		}
 	}
-	if spaces := a.hdsSortedSpaces(sel); len(spaces) > 0 {
-		return spaces[0]
+	if ws != nil {
+		return *ws, nil
 	}
-	return herdr.Workspace{}
+	if spaces := a.hdsSortedSpaces(sel); len(spaces) > 0 {
+		return spaces[0], nil
+	}
+	return herdr.Workspace{}, nil
 }
 
 // hdncRows is the installed agents, then Terminal.
@@ -135,10 +157,25 @@ func (s *hdncState) step(wss []herdr.Workspace, dir int) {
 	s.ws = wss[((i+dir)%n+n)%n].ID
 }
 
+// A host disappearing can select another computer with the same workspace ID.
+func (s *hdncState) lostHost(sel hdsSel) bool {
+	return s.inheritedHost != "" && (sel.Host == nil || sel.Host.ID != s.inheritedHost)
+}
+
+func (s *hdncState) groupFor(ws *herdr.Workspace) *herdr.ThreadGroup {
+	if s.inheritedWS != "" && (ws == nil || !ws.Has(s.inheritedWS)) {
+		return nil
+	}
+	return s.group
+}
+
 // hdncStart starts kind in the picked workspace and closes the picker.
 func (a *App) hdncStart(sel hdsSel, kind herdr.AgentKind) {
 	s := &a.hds
 	s.nc.open = false
+	if s.nc.lostHost(sel) {
+		return
+	}
 	snap := sel.State.Snapshot
 	ws := snap.FindWorkspace(s.nc.ws)
 	if ws == nil {
@@ -152,7 +189,7 @@ func (a *App) hdncStart(sel hdsSel, kind herdr.AgentKind) {
 		name = hdncTerminal
 	}
 	artPrefSet(hdncPrefKind, name)
-	a.hdsNewTabWithGroup(sel, *ws, kind, s.nc.group)
+	a.hdsNewTabWithGroup(sel, *ws, kind, s.nc.groupFor(ws))
 }
 
 // hdncPicker draws the picker while it is open, and while it leaves.
@@ -163,7 +200,7 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 	s := &a.hds
 	open := s.nc.open
 	if open {
-		if sel := a.hdsSelected(); sel.Store == nil || !sel.State.HerdrOnline || !a.hdsOn() {
+		if sel := a.hdsSelected(); sel.Store == nil || s.nc.lostHost(sel) || !sel.State.HerdrOnline || !a.hdsOn() {
 			s.nc.open, open = false, false
 		}
 	}
@@ -313,7 +350,7 @@ func (a *App) hdncHeader(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.
 	s := &a.hds
 	ui.Row(c.Key("head")).Height(42).Padding(0, 8.125, 0, 13).Gap(6.5).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, i18n.T("herdr.newTab.title", "New chat")).Shrink(0).FontSize(textSm).FontWeight(600).LineHeight(lhSm).TextColor(p.Foreground).NoWrap()
-		if g := s.nc.group; g != nil {
+		if g := s.nc.groupFor(ws); g != nil {
 			ui.Text(c, g.Name).Shrink(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 		}
 		ui.Box(c).Grow(1)
