@@ -248,6 +248,9 @@ func (a *App) ux34Sender(key string, sock *api.Socket, typ string, payload map[s
 	}
 	ref := a.ux34RefOf(key)
 	if ref == nil {
+		if typ == "generate_response" && !webBuild && payload["ephemeralContext"] == nil && payload["fromQuickChat"] != true && ux34Of(key) == nil {
+			payload["ephemeralContext"] = openUIHint
+		}
 		return write
 	}
 	st := a.ux34S()

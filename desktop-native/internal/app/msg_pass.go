@@ -7,9 +7,10 @@ import "github.com/yetone/alma/desktop-native/internal/api"
 // hundred steps asked each of them in turn to read all the others, which
 // made a frame's work grow with the square of its length (postmortem 690).
 type msgPass struct {
-	m      *api.Message  // the reply being drawn; nil between replies
-	shells bool          // msgNoteShells has read it
-	art    [2]msgPassArt // x1ArtRead's answer, [1] for the part being written
+	m         *api.Message  // the reply being drawn; nil between replies
+	streaming bool          // an open fence may still receive its closing line
+	shells    bool          // msgNoteShells has read it
+	art       [2]msgPassArt // x1ArtRead's answer, [1] for the part being written
 }
 
 type msgPassArt struct {

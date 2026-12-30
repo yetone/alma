@@ -19,6 +19,14 @@ https://github.com/twitter/twemoji), Copyright (c) 2022–present Jason Sofonia
 mammoth.js (BSD-2-Clause, Michael Williamson) and Mermaid (MIT, Knut Sveidqvist
 and contributors), the same builds the Electron app ships.
 
+## OpenUI
+
+`internal/app/openui/` contains the JavaScript and CSS from
+[`@openuidev/browser-bundle` 0.2.4](https://github.com/thesysdev/openui),
+Copyright (c) 2011-2024 Thesys Inc., licensed under the MIT License
+(see `internal/app/openui/LICENSE`). The bundle retains the notices of its
+dependencies.
+
 ## Strudel
 
 `internal/app/gwlive_strudel/` bundles the browser build of Strudel

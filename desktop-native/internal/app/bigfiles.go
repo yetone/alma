@@ -23,6 +23,8 @@ var (
 	apAssets embed.FS
 	//go:embed gwlive_strudel
 	gwlFS embed.FS
+	//go:embed openui/*.gz openui/render.js
+	openUIAssets embed.FS
 )
 
 // polTwArchive is Twemoji's SVGs (pol_twemoji.go).

@@ -589,6 +589,8 @@ func botIMSeed(s botIMSender) string {
 // the card with its hairline for a bot and in Alma's chat's own user card
 // for the user.
 func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *botIMRow, avail float32) {
+	defer a.msgPassFor(r.msg)()
+	a.msgPass.streaming = r.live
 	bg, fg := p.Card, p.Foreground
 	if r.s.self {
 		// The user's turn as Alma's chat draws it (mz_user.go), not the
@@ -656,7 +658,12 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 				switch {
 				case txt == "":
 				case !r.s.self && botIMMarkdownRe.MatchString(txt):
-					a.botIMMarkdownText(c, p, txt)
+					if !webBuild && botIMOpenUIRe.MatchString(txt) {
+						// A WebView alone has no intrinsic width for a content-sized bubble.
+						bubble.Width(640)
+					}
+					key := "im-md-" + strconv.Itoa(partIdx) + "-" + strconv.Itoa(j)
+					a.botIMMarkdownText(c.Key(key), p, txt)
 				default:
 					a.botIMText(c, p, txt, fg, r.s.self)
 				}
@@ -727,6 +734,8 @@ func botIMMarkerComing(m *api.Message, pt *api.Part) bool {
 // drew it as typed (X: @MindfulReturn).
 var botIMMarkdownRe = lazyre.New(`(?m)^\s*\|.*\|\s*$|` + "`" + `|\]\(|\*\*|__|~~|</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>|^\s{0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>)`)
 
+var botIMOpenUIRe = lazyre.New("(?m)^[ \\t]*`{3,}[ \\t]*(?:openui|OpenUI)(?:[ \\t\\r]|$)")
+
 // botIMTableRe: a Markdown table's delimiter row, "|---|:--:|".
 var botIMTableRe = lazyre.New(`(?m)^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$`)
 
@@ -791,7 +800,7 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
 		th.Text = p.Foreground
 		m.o.Theme = &th
 	}
-	ui.Column(c.Key("im-md")).MinWidth(0).Shrink(1).Children(func() {
+	ui.Column(c).MinWidth(0).Shrink(1).Children(func() {
 		markdown.View(c, strings.TrimSpace(text), &m.o)
 	})
 }
