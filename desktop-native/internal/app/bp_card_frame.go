@@ -45,6 +45,7 @@ var (
 	bpgIcEye      = lucide(`<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle>`)
 	bpgIcLock     = lucide(`<rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>`)
 	bpgIcAlert    = lucide(`<circle cx="12" cy="12" r="10"></circle><line x1="12" x2="12" y1="8" y2="12"></line><line x1="12" x2="12.01" y1="16" y2="16"></line>`)
+	bpgIcX        = lucide(`<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>`)
 )
 
 // cardOpenExternal is hooked by unit tests to observe external URL launches.
@@ -894,14 +895,19 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 		title = T("cards.untitled", "Interactive Card")
 	}
 
+	closeBar := func() {
+		st.openKey = ""
+		st.clearErr(skey)
+	}
 	toggleBar := func() {
 		if expanded {
-			st.openKey = ""
+			closeBar()
 		} else {
 			st.openKey = skey
 			a.cardSharesRefreshMeta(meta)
 		}
 	}
+	shareHeld := false // the share button is being pressed (it owns the release)
 
 	ui.Column(c.Key("card-" + key)).FillWidth().Gap(chatBlock).Children(func() {
 		// ── Title, what it is, its buttons ──────────────────────────
@@ -1006,8 +1012,16 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 								ui.Icon(c, bpgIcShare).Size(14, 14).TextColor(sfg)
 							}
 						})
+						if shareBtn.Pressed() {
+							shareHeld = true
+						}
 						if shareBtn.Clicked() && !busy {
-							if share == nil {
+							if expanded {
+								// Pressing the share button again closes the bar,
+								// including an error left by a failed publish
+								// (GitHub: Sachie154, alma-releases#1149).
+								closeBar()
+							} else if share == nil {
 								a.cardPublishShare(key, in, meta, p.Dark, 0)
 							} else {
 								toggleBar()
@@ -1023,7 +1037,7 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 
 		// ── Inline Share Management Bar (under the title, above the page) ──
 		if expanded && (share != nil || errText != "") {
-			ui.Column(c.Key("share-bar")).FillWidth().Padding(10, 12).Gap(8).Radius(8).
+			bar := ui.Column(c.Key("share-bar")).FillWidth().Padding(10, 12).Gap(8).Radius(8).
 				Border(1, p.Border.Alpha(0.7)).Children(func() {
 				if errText != "" {
 					ui.Row(c.Key("sb-err")).Padding(8, 10).Gap(8).Radius(8).Wrap().
@@ -1041,6 +1055,18 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 							}
 							if bpCardMiniBtn(c.Key("offline-err"), p, bpgIcDownload, T("cards.saveHtml", "Save HTML"), false).Clicked() {
 								a.cardExportOffline(in, meta, p.Dark)
+							}
+							xb := ui.ButtonBase(c.Key("err-close")).Size(22, 22).Radius(6).
+								AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+								Label(T("common.close", "Close")).Tooltip(T("common.close", "Close"))
+							if xb.Hovered() {
+								xb.Background(p.Destructive.Alpha(0.14))
+							}
+							xb.Children(func() {
+								ui.Icon(c, bpgIcX).Size(12, 12).TextColor(p.MutedForeground)
+							})
+							if xb.Clicked() {
+								closeBar()
 							}
 						})
 					})
@@ -1178,6 +1204,11 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 					})
 				}
 			})
+			if bar.OverlayShortcut(0, ui.KeyEscape) {
+				closeBar()
+			} else if bar.PressedOutside() && !shareHeld {
+				closeBar()
+			}
 		}
 
 		// ── The page itself, in the reply's own lane ────────────────
