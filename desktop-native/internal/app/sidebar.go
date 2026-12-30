@@ -57,7 +57,8 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		ui.Box(c).Height(39).Shrink(0).DragWindow()
 		if !collapsed {
 			a.rcHostBar(c, p, 0) // whose chat: this computer or another (rc_host.go)
-			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
+			a.hdsToggle(c, p, 0) // Alma/Herdr/Team (hds_toggle.go)
+			a.sbQuickFilterBar(c, p)
 		}
 		a.threadListView(c, p, collapsed)
 		if !collapsed {
