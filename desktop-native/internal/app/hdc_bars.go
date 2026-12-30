@@ -141,7 +141,7 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 		ui.Column(c).FillWidth().Children(func() {
 			switch {
 			case shown == "restart" && restart != nil:
-				a.hdcRestartBar(c.Key("restart"), p, sel, restart, showScreen)
+				a.hdcRestartBar(c.Key("restart"), p, sel, restart, s.sending(ps.key), showScreen)
 			case shown == "disconnected":
 				a.hdcDisconnectedBar(c.Key("disconnected"), p, s, ps, showScreen)
 			case shown == "usage_limit":
@@ -324,7 +324,7 @@ func (a *App) hdcWorkingBar(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, acti
 }
 
 // hdcRestartBar is RestartBar: quitting, reopening, back; or what failed.
-func (a *App) hdcRestartBar(c *ui.Context, p *theme.Palette, sel *hdcSel, r *hdcRestart, showScreen func()) {
+func (a *App) hdcRestartBar(c *ui.Context, p *theme.Palette, sel *hdcSel, r *hdcRestart, sending bool, showScreen func()) {
 	if r.Phase == hdcRestartFailed {
 		ui.Column(c.Key("hdc-restart-failed")).FillWidth().Gap(8.125).Radius(16.25).Border(1, p.Destructive.Alpha(.3)).
 			Background(p.Background.Alpha(.95)).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, .1)).Padding(9.75).Children(func() {
@@ -337,7 +337,7 @@ func (a *App) hdcRestartBar(c *ui.Context, p *theme.Palette, sel *hdcSel, r *hdc
 				}
 			})
 			ui.Row(c.Key("btns")).Gap(6.5).Children(func() {
-				if hdcOutlineBtn(c.Key("retry"), p, hdciRotateCw, i18n.T("herdr.restart.retry", "Retry")).Clicked() {
+				if hdcOutlineBtn(c.Key("retry"), p, hdciRotateCw, i18n.T("herdr.restart.retry", "Retry")).Disabled(sending).Clicked() && !sending {
 					then := r.ThenPrompt
 					a.hdcDismissRestart(sel)
 					a.hdcRestartAgent(sel, then)

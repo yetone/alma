@@ -1,6 +1,8 @@
 package herdr
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -149,4 +151,47 @@ func TestParseScreenDisconnectedAgy(t *testing.T) {
 	if got := ParseScreenDisconnected("Resume with -c (or command below):\nagy --conversation=" + agyHeld); got != nil {
 		t.Fatalf("no shell under it: %+v", got)
 	}
+}
+
+func TestRestartDuringWakeAndPrompt(t *testing.T) {
+	f, seen, _ := agyHub("")
+	reg, s := hubReg(f)
+	rt := agyRuntime()
+	s.Runtime = rt
+	dir := t.TempDir()
+	file := filepath.Join(dir, "sleeping.json")
+	if err := os.WriteFile(file, []byte(`{"panes":[{"pane_id":"w1:p1","agent":"agy","agent_session":{"value":"`+agyHeld+`"},"asleep":true}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rt.Sleep = NewHerdrSleep(file, nil)
+	restart := func() *jsonx.Object {
+		return routetest.Obj(t, reg, "POST", "/api/herdr/restart-agent", `{"pane_id":"w1:p1"}`, 200)
+	}
+	var steps []string
+	ready := obj("workspaces", []any{}, "panes", []any{obj("pane_id", "w1:p1", "agent", "agy", "agent_status", "idle")})
+	router := NewCallRouter(dir, func(method string, params any, _ time.Duration) (any, error) {
+		switch method {
+		case "pane.get":
+			return obj("pane", obj("pane_id", "w1:p1", "agent", nil)), nil
+		case "agent.start", "agent.prompt":
+			// Try the HTTP route during wake, then again during delivery.
+			steps = append(steps, method)
+			got := restart()
+			if routeField(got, "error", "code") != "agent_busy" {
+				t.Fatalf("restart during %s: %s", method, js(got))
+			}
+			if method == "agent.start" && !rt.Sleep.Has("w1:p1") {
+				t.Fatal("rejected restart cleared sleep state")
+			}
+		}
+		return obj("ok", true), nil
+	}, nil, func() (bool, bool) { return true, false }, func() *jsonx.Object { return ready }, func() {})
+	rt.Calls = &SleepCalls{Router: router, Asleep: rt.Sleep, Sending: rt.gate.send, Pause: func(int) {}}
+	if _, err := rt.Calls.Call("agent.prompt", obj("target", "w1:p1", "text", "hello"), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(steps, []string{"agent.start", "agent.prompt"}) || len(*seen) != 0 {
+		t.Fatalf("delivery %v, restarts %v", steps, *seen)
+	}
+	wantJSON(t, restart(), `{"result":{"session_id":"`+agyHeld+`"}}`)
 }

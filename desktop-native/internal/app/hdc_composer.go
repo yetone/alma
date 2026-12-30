@@ -120,6 +120,13 @@ func (s *hdcState) draft(key string) *hdcDraft {
 	return d
 }
 
+// sending covers the whole client send, including gaps between agent.prompt
+// retries when the server may have no request in flight.
+func (s *hdcState) sending(key string) bool {
+	d := s.drafts[key]
+	return d != nil && d.sending
+}
+
 // hasDraft reports whether key ("hostID:paneID") currently holds an unsent
 // Herdr composer draft without hitting prefs on every sidebar frame.
 func (s *hdcState) hasDraft(key string) bool {

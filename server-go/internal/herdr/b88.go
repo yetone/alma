@@ -1102,6 +1102,17 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 	}
 	run := s.restarting[pane]
 	if run == nil {
+		// Claim the input before changing sleep state or quitting the agent.
+		// A prompt holds this gate across both wake and delivery.
+		var release func()
+		if s.Runtime != nil {
+			var ok bool
+			release, ok = s.Runtime.gate.take(pane)
+			if !ok {
+				s.restartMu.Unlock()
+				return hubFailed(w, r, rpcErr("agent_busy", "a message is still on its way to the agent"))
+			}
+		}
 		run = &restartRun{done: make(chan struct{})}
 		s.restarting[pane] = run
 		h := s.session(r)
@@ -1120,6 +1131,9 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 			run.session, run.err = h.restartAgentWithOptions(pane, then, fallbackAgent, fallbackSession, permMode)
 			if run.err == nil && permMode != "" && s.Runtime != nil {
 				s.Runtime.SetPanePermHint(pane, permMode)
+			}
+			if release != nil {
+				release()
 			}
 			s.restartMu.Lock()
 			delete(s.restarting, pane)
