@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
     WHISPER_MODULE_LOAD_FAILED,
@@ -9,6 +12,7 @@ import {
     initWhisperWithFallback,
     isEnglishOnlyModel,
     resolveWhisperLanguage,
+    resolveWhisperModelPath,
     type NativeWhisperBinding,
     type WhisperContext,
     type WhisperInitOptions,
@@ -387,5 +391,65 @@ describe('WhisperService worker recovery and option passing', () => {
         expect(text).toBe('ok:main-thread');
         expect((calls[0]?.opts as { language?: string })?.language).toBe('en');
         await svc.dispose();
+    });
+});
+
+// A model reached through a directory link (a junction on Windows), as the
+// whisper_models folder is when it is linked to an English path under a
+// Chinese user name (GitHub: 534376585-cong).
+function makeLinkedModel(): { dir: string; linkedModel: string; realModel: string } {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-whisper-link-'));
+    const target = path.join(dir, 'models');
+    fs.mkdirSync(target);
+    const realModel = path.join(target, 'ggml-small.bin');
+    fs.writeFileSync(realModel, '');
+    const link = path.join(dir, 'linked');
+    fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+    return { dir, linkedModel: path.join(link, 'ggml-small.bin'), realModel: fs.realpathSync.native(realModel) };
+}
+
+describe('resolveWhisperModelPath', () => {
+    it('returns a missing path as given', () => {
+        const missing = path.join(os.tmpdir(), 'alma-no-such-whisper-model', 'ggml-small.bin');
+        expect(resolveWhisperModelPath(missing)).toBe(missing);
+    });
+
+    it("expands a linked folder to the model file's real path", () => {
+        const { dir, linkedModel, realModel } = makeLinkedModel();
+        try {
+            expect(resolveWhisperModelPath(linkedModel)).toBe(realModel);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('initWhisperWithFallback model path', () => {
+    it('hands the Vulkan backend the real path of a linked model', async () => {
+        const { dir, linkedModel, realModel } = makeLinkedModel();
+        const initCalls: WhisperInitOptions[] = [];
+        try {
+            const result = await initWhisperWithFallback(
+                { filePath: linkedModel, useGpu: true },
+                {
+                    platform: 'win32',
+                    arch: 'x64',
+                    env: {},
+                    logger: { log: vi.fn(), warn: vi.fn() },
+                    loadPlatformBinding: () => ({
+                        WhisperContext: class {
+                            constructor(opts: WhisperInitOptions) {
+                                initCalls.push(opts);
+                                return makeContext('vulkan');
+                            }
+                        } as unknown as NativeWhisperBinding['WhisperContext'],
+                    }),
+                }
+            );
+            expect(result.variant).toBe('vulkan');
+            expect(initCalls).toEqual([{ filePath: realModel, useGpu: true }]);
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

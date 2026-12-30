@@ -75,7 +75,7 @@ func writeFakeWhisperPackages(t *testing.T, vkJS, cpuJS string) string {
 	root := t.TempDir()
 	nm := filepath.Join(root, "node_modules", "@fugood")
 	for pkg, body := range map[string]string{
-		"whisper.node":                `module.exports = { initWhisper: async () => { throw new Error('unexpected wrapper fallback'); } };`,
+		"whisper.node":                  `module.exports = { initWhisper: async () => { throw new Error('unexpected wrapper fallback'); } };`,
 		"node-whisper-win32-x64-vulkan": vkJS,
 		"node-whisper-win32-x64":        cpuJS,
 	} {
@@ -301,4 +301,95 @@ module.exports = { WhisperContext };
 			t.Fatalf("got %q", got)
 		}
 	})
+}
+
+// spTestLink makes link point at target as a directory link: a junction on
+// Windows, a symlink elsewhere. It skips the test when the link cannot be made.
+func spTestLink(t *testing.T, target, link string) {
+	t.Helper()
+	var err error
+	if runtime.GOOS == "windows" {
+		err = exec.Command("cmd", "/c", "mklink", "/J", link, target).Run()
+	} else {
+		err = os.Symlink(target, link)
+	}
+	if err != nil {
+		t.Skipf("cannot make a directory link: %v", err)
+	}
+}
+
+// A model reached through a linked folder is opened by its real path, so the
+// native backend never sees an unresolved junction or a non-ASCII path
+// (GitHub: 534376585-cong).
+func TestWhisperModelPathExpandsLinks(t *testing.T) {
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	if err := os.MkdirAll(models, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := filepath.Join(models, "ggml-small.bin")
+	if err := os.WriteFile(model, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "linked")
+	spTestLink(t, models, link)
+	real, err := filepath.EvalSymlinks(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := spRealModelPath(filepath.Join(link, "ggml-small.bin")); got != real {
+		t.Fatalf("spRealModelPath = %q, want %q", got, real)
+	}
+	if missing := filepath.Join(dir, "absent.bin"); spRealModelPath(missing) != missing {
+		t.Fatalf("spRealModelPath(%q) = %q, want it unchanged", missing, spRealModelPath(missing))
+	}
+}
+
+func TestWhisperHelperResolvesLinkedModelPath(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node")
+	}
+	dir := t.TempDir()
+	models := filepath.Join(dir, "models")
+	if err := os.MkdirAll(models, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	model := filepath.Join(models, "ggml-small.bin")
+	if err := os.WriteFile(model, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "linked")
+	spTestLink(t, models, link)
+	real, err := filepath.EvalSymlinks(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := `
+class WhisperContext {
+	constructor(opts) { this.opts = opts; }
+	transcribeData() { return { promise: Promise.resolve({ isAborted: false, result: this.opts.filePath }) }; }
+	async release() {}
+}
+module.exports = { WhisperContext };
+`
+	mod := writeFakeWhisperPackages(t, binding, binding)
+	t.Setenv("ALMA_WHISPER_NODE", node)
+	t.Setenv("ALMA_WHISPER_MODULE", mod)
+	t.Setenv("ALMA_WHISPER_PLATFORM", "win32")
+	t.Setenv("ALMA_WHISPER_ARCH", "x64")
+	t.Setenv("ALMA_WHISPER_CPU", "")
+
+	w := &spNodeWhisper{ctx: context.Background()}
+	defer w.Close()
+	if err := w.Init(filepath.Join(link, "ggml-small.bin")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := w.Transcribe(spWAV(make([]float32, spWhisperRate/10), spWhisperRate), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != real {
+		t.Fatalf("helper opened %q, want the real path %q", got, real)
+	}
 }

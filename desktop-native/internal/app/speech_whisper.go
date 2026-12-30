@@ -396,6 +396,11 @@ func (w *spNodeWhisper) call(req map[string]any, timeout time.Duration) (json.Ra
 }
 
 func (w *spNodeWhisper) Init(path string) error {
+	// whisper.cpp's Windows Vulkan backend opens the model by its ANSI path
+	// and fails on a non-ASCII one, such as a Chinese user name, or an
+	// unresolved junction to an English folder (GitHub: 534376585-cong).
+	// Resolve the real path first so the backend opens the file it names.
+	path = spRealModelPath(path)
 	w.mu.Lock()
 	w.lastModel = path
 	w.mu.Unlock()
