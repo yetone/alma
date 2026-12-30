@@ -1321,7 +1321,7 @@ func (a *Agent) HerdrStopped(ctx context.Context, brief string, w HerdrWatch, co
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	main := a.mainThreadIDLocked(ctx)
-	if main == "" || w.ThreadID != main {
+	if main == "" || (w.ThreadID != main && !a.isPastMainLocked(w.ThreadID)) {
 		return nil
 	}
 	lines := []string{brief}

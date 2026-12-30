@@ -709,6 +709,41 @@ func TestMainThreadTextCardsEveryHerdrChat(t *testing.T) {
 	}
 }
 
+func TestHerdrStoppedAfterMainSwitch(t *testing.T) {
+	a, h, _ := newTurnAgent(t, `{"settings":{"threadId":"main"}}`)
+	ctx := context.Background()
+	w := HerdrWatch{ThreadID: "main", PaneID: "p1", Workspace: "alma"}
+	if err := a.SetMainThread(ctx, "other"); err != nil {
+		t.Fatal(err)
+	}
+	first := a.HerdrStopped(ctx, "stop one", w, "")
+	if first == nil || len(h.created) != 1 || !strings.Contains(h.created[0], `"parentThreadId":"other"`) {
+		t.Fatalf("expected follow-up under other, created %v", h.created)
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 1 })
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(first, "threadId"), "source", "dispatch", "assistantMessageId", "a1"))
+	if len(h.notices) != 1 || !strings.HasPrefix(h.notices[0], "other|") {
+		t.Fatalf("expected report in other, got %v", h.notices)
+	}
+	h.threads["third"] = true
+	if err := a.SetMainThread(ctx, "third"); err != nil {
+		t.Fatal(err)
+	}
+	second := a.HerdrStopped(ctx, "stop two", w, "")
+	if second == nil || sv(second, "id") != sv(first, "id") {
+		t.Fatal("second stop did not reuse the follow-up run")
+	}
+	waitFor(t, h, func() bool { return len(h.turns) == 2 })
+	a.ThreadEvent(ctx, "generation_completed", obj("threadId", sv(second, "threadId"), "source", "dispatch", "assistantMessageId", "a2"))
+	if len(h.notices) != 2 || !strings.HasPrefix(h.notices[1], "third|") {
+		t.Fatalf("expected second report in third, got %v", h.notices)
+	}
+	w.ThreadID = "unrelated"
+	if a.HerdrStopped(ctx, "ignored", w, "") != nil {
+		t.Fatal("accepted an unrelated watch on the same pane")
+	}
+}
+
 // Every stop of one herdr follow is looked at in one thread, in the project the
 // follow named; another pane, or a later follow, gets its own (Discord: lioders).
 func TestHerdrStoppedKeepsOneThreadPerFollow(t *testing.T) {

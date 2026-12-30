@@ -58,11 +58,13 @@ describe('GoPersonalAgent', () => {
         expect(a.contextFor('other', undefined)).toBe(null);
         expect(go.ops.some(o => o.op === 'contextFor')).toBe(false);
         // An older snapshot arriving late is ignored.
-        a.setSnapshot({ ...SNAP, seq: 5, context: { main: 'new', mainNoHerdr: 'new', background: 'new' } });
+        a.setSnapshot({ ...SNAP, seq: 5, pastMainIds: ['old'], context: { main: 'new', mainNoHerdr: 'new', background: 'new' } });
         a.setSnapshot({ ...SNAP, seq: 4 });
         expect(a.contextFor('main', undefined)).toBe('new');
         expect(go.ops[0]).toEqual({ op: 'start', dir: '/state' });
         expect(a.mainThreadId()).toBe('main');
+        expect(a.isPastMain('old')).toBe(true);
+        expect(a.isPastMain('other')).toBe(false);
         expect(a.ownsNotification('bg')).toBe(true);
         expect(a.ownsNotification('main')).toBe(false);
         expect(a.isBackgroundTurn('bg', 'background-resume')).toBe(true);

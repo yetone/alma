@@ -31,6 +31,7 @@ export interface PersonalAgentApi {
     readonly gatesInGoTurns?: boolean;
     settings(): PersonalSettings;
     mainThreadId(): string | null;
+    isPastMain(threadId: string): boolean;
     isBackgroundTurn(threadId: string | undefined, source: string | undefined): boolean;
     ownsNotification(threadId: string): boolean;
     repeatOf(threadId: string, messageId: string): string | null;
@@ -61,6 +62,7 @@ export interface PersonalAgentApi {
 /** What Go pushes after every change (internal/personal Agent.snapshotLocked). */
 export interface PersonalSnapshot {
     settings: unknown;
+    pastMainIds?: string[];
     overBudget: boolean;
     budgetText: string;
     /** Go's contextFor texts, read synchronously at turn start. */
@@ -155,6 +157,7 @@ export class GoPersonalAgent implements PersonalAgentApi {
         const c = o.context;
         this.snap = {
             settings: o.settings,
+            pastMainIds: Array.isArray(o.pastMainIds) ? o.pastMainIds.filter(id => typeof id === 'string') : [],
             overBudget: !!o.overBudget,
             budgetText: typeof o.budgetText === 'string' ? o.budgetText : '',
             context:
@@ -175,6 +178,10 @@ export class GoPersonalAgent implements PersonalAgentApi {
     mainThreadId(): string | null {
         const id = this.settings().threadId;
         return id && this.host.threadExists(id) ? id : null;
+    }
+
+    isPastMain(threadId: string): boolean {
+        return this.snap.pastMainIds?.includes(threadId) ?? false;
     }
 
     private isBackgroundThread(threadId: string): boolean {

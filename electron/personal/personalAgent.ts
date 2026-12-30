@@ -498,6 +498,10 @@ export class PersonalAgent implements PersonalAgentApi {
         return id && this.host?.threadExists(id) ? id : null;
     }
 
+    isPastMain(threadId: string): boolean {
+        return this.state.pastMain?.some(p => p.threadId === threadId) ?? false;
+    }
+
     setMainThread(threadId: string): void {
         const host = this.need();
         if (!host.threadExists(threadId)) throw new PersonalError(404, 'Thread not found');
@@ -1023,7 +1027,7 @@ export class PersonalAgent implements PersonalAgentApi {
      */
     async herdrStopped(stop: HerdrTaskStop, contextFile?: string | null): Promise<BackgroundRun | null> {
         const main = this.mainThreadId();
-        if (!main || stop.watch.threadId !== main) return null;
+        if (!main || (stop.watch.threadId !== main && !this.isPastMain(stop.watch.threadId))) return null;
         // All of it is Alma's own brief: the thread shows it as a system note.
         const task = systemReminder(stopBrief(stop), ...(contextFile ? ['', conversationFileNote(contextFile, 'The main conversation so far')] : []));
         const herdr: HerdrChatRef = { paneId: stop.watch.paneId, ...(stop.watch.workspaceId ? { workspaceId: stop.watch.workspaceId } : {}) };

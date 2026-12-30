@@ -64,7 +64,7 @@ func (s *Server) herdrFollowerOf(thread string) (string, bool) {
 	if main == "" {
 		return "", false
 	}
-	if thread == main {
+	if thread == main || a.IsPastMain(thread) {
 		return main, true
 	}
 	if s.Personal.Node == nil {
@@ -78,7 +78,6 @@ func (s *Server) herdrFollowerOf(thread string) (string, bool) {
 	if !jsonx.Truthy(run) {
 		return "", false
 	}
-	// (run.parentThreadId ?? main) === main
 	var parent any
 	if ro, ok := jsonx.AsObject(run); ok {
 		parent = ro.Val("parentThreadId")
@@ -86,7 +85,7 @@ func (s *Server) herdrFollowerOf(thread string) (string, bool) {
 	if parent == nil {
 		return main, true
 	}
-	if p, ok := parent.(string); ok && p == main {
+	if p, ok := parent.(string); ok && (p == main || a.IsPastMain(p)) {
 		return main, true
 	}
 	return "", false
@@ -107,7 +106,11 @@ func (s *Server) herdrTaskStopped(stop herdr.TaskStop) {
 		return v
 	}
 	thread := str("threadId")
-	file := s.herdrContextFile(ctx, thread)
+	main := a.MainThreadID(ctx)
+	if main == "" || (thread != main && !a.IsPastMain(thread)) {
+		return
+	}
+	file := s.herdrContextFile(ctx, main)
 	started, _ := w.Val("startedAt").(float64)
 	a.HerdrStopped(ctx, herdr.StopBrief(stop), personal.HerdrWatch{
 		ThreadID: thread, PaneID: str("paneId"), WorkspaceID: str("workspaceId"), Workspace: str("workspace"), Task: str("task"),

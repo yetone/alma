@@ -201,6 +201,13 @@ func (a *Agent) snapshotLocked() *jsonx.Object {
 	s := a.settingsLocked()
 	o := jsonx.NewObject()
 	o.Set("settings", s.JS())
+	if len(a.st.pastMain) > 0 {
+		ids := make([]any, len(a.st.pastMain))
+		for i, p := range a.st.pastMain {
+			ids[i] = sv(p, "threadId")
+		}
+		o.Set("pastMainIds", ids)
+	}
 	o.Set("overBudget", OverBudget(a.spentTodayLocked(), s.DailyBudgetUsd))
 	o.Set("budgetText", budgetText(s.DailyBudgetUsd))
 	// The turn texts contextFor answers with: Node reads them synchronously
@@ -329,6 +336,22 @@ func (a *Agent) SetMainThread(ctx context.Context, threadID string) error {
 	a.settingsChanged()
 	a.changed()
 	return nil
+}
+
+// IsPastMain checks persisted ownership even if the old conversation was deleted.
+func (a *Agent) IsPastMain(threadID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.isPastMainLocked(threadID)
+}
+
+func (a *Agent) isPastMainLocked(threadID string) bool {
+	for _, p := range a.st.pastMain {
+		if sv(p, "threadId") == threadID {
+			return true
+		}
+	}
+	return false
 }
 
 // PastMainThreads is pastMainThreads(): the conversations that were the

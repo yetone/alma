@@ -9681,23 +9681,25 @@ export class APIServer {
             // The personal agent's coding tasks are followed until they are over: a chat that stops may be asking.
             // The main conversation follows its own herdr tasks and those of the work it dispatched.
             followerOf: threadId => {
-                const main = this.personalAgent?.mainThreadId();
+                const agent = this.personalAgent;
+                if (!agent) return null;
+                const main = agent.mainThreadId();
                 if (!main) return null;
-                if (threadId === main) return main;
+                if (threadId === main || agent.isPastMain(threadId)) return main;
                 const run = (databaseService.getThreadById(threadId)?.metadata as { personalRun?: { parentThreadId?: string | null } } | undefined)
                     ?.personalRun;
-                return run && (run.parentThreadId ?? main) === main ? main : null;
+                if (!run) return null;
+                const parent = run.parentThreadId ?? main;
+                return parent === main || agent.isPastMain(parent) ? main : null;
             },
             // A board set to `follow` hands its chats to the main conversation.
             mainThread: () => this.personalAgent?.mainThreadId() ?? null,
             onTaskStopped: stop => {
                 const agent = this.personalAgent;
                 if (!agent) return;
-                const contextFile = writeConversationFile(
-                    conversationSnapshotDir(),
-                    stop.watch.threadId,
-                    databaseService.getActivePathMessages(stop.watch.threadId)
-                );
+                const main = agent.mainThreadId();
+                if (!main || (stop.watch.threadId !== main && !agent.isPastMain(stop.watch.threadId))) return;
+                const contextFile = writeConversationFile(conversationSnapshotDir(), main, databaseService.getActivePathMessages(main));
                 void agent.herdrStopped(stop, contextFile);
             },
             // `alma herdr follow --project`: a project by id, else by name (case aside).

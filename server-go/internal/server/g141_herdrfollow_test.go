@@ -157,6 +157,28 @@ func TestG141HerdrFollow(t *testing.T) {
 	}
 }
 
+func TestG141HerdrFollowAfterMainSwitch(t *testing.T) {
+	g := newG141Rig(t, true)
+	crThread(t, g.s.DB(), "second", false, user("New conversation"))
+	if err := g.s.Personal.Agent.SetMainThread(context.Background(), "second"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"main", "run-own"} {
+		if got, ok := g.s.herdrFollowerOf(id); !ok || got != "second" {
+			t.Errorf("followerOf(%s) = %q, want second", id, got)
+		}
+	}
+	w, _ := jsonx.Parse([]byte(`{"paneId":"p1","threadId":"main","task":"fix it","workspace":"Alma"}`))
+	g.s.herdrTaskStopped(herdr.TaskStop{Watch: w.(*jsonx.Object), Status: "done"})
+	files, _ := filepath.Glob(filepath.Join(g.data, "conversation-snapshots", "*.md"))
+	if len(files) != 1 || !strings.HasPrefix(filepath.Base(files[0]), "second-") {
+		t.Fatalf("expected only the current main snapshot, got %v", files)
+	}
+	if turn := g.waitFor(t, `"op":"startTurn"`); !strings.Contains(turn, filepath.Base(files[0])) {
+		t.Fatal(turn)
+	}
+}
+
 // Before the agent is started nothing follows, and a stop is dropped.
 func TestG141HerdrFollowNoAgent(t *testing.T) {
 	g := newG141Rig(t, false)
@@ -194,8 +216,9 @@ func TestG141HerdrFollowNodeSource(t *testing.T) {
 		t.Skip(err)
 	}
 	for _, want := range []string{
-		"return run && (run.parentThreadId ?? main) === main ? main : null;",
-		"const contextFile = writeConversationFile(\n                    conversationSnapshotDir(),\n                    stop.watch.threadId,\n                    databaseService.getActivePathMessages(stop.watch.threadId)\n                );\n                void agent.herdrStopped(stop, contextFile);",
+		"return parent === main || agent.isPastMain(parent) ? main : null;",
+		"writeConversationFile(conversationSnapshotDir(), main, databaseService.getActivePathMessages(main))",
+		"void agent.herdrStopped(stop, contextFile);",
 		"onFollowedChange: () => this.personalAgent?.notifyChanged(),",
 	} {
 		if !strings.Contains(string(src), want) {

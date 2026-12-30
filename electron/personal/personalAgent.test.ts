@@ -519,6 +519,26 @@ describe('PersonalAgent', () => {
         expect(posted.at(-1)?.meta).not.toHaveProperty('herdrPaneId');
     });
 
+    it('reports stops from a previous main to the current main and reuses the follow-up', async () => {
+        const { agent, threads, posted } = setup();
+        const watch = { paneId: 'p1', threadId: 'main', task: 'Fix it', workspace: 'alma', agent: 'claude', stops: 1, startedAt: 0 };
+        const stop = { watch, status: 'done', lastReply: 'Done.', question: null, prompt: null };
+        threads.set('second', { title: 'Second' });
+        agent.setMainThread('second');
+        const first = await agent.herdrStopped(stop);
+        expect(first).not.toBeNull();
+        expect(threads.get(first!.threadId!)).toMatchObject({ personalRun: { parentThreadId: 'second' } });
+        agent.onThreadEvent('generation_completed', { threadId: first!.threadId!, source: 'dispatch', assistantMessageId: 'a1' });
+        expect(posted.at(-1)?.threadId).toBe('second');
+        threads.set('third', { title: 'Third' });
+        agent.setMainThread('third');
+        const next = await agent.herdrStopped({ ...stop, watch: { ...watch, stops: 2 } });
+        expect(next?.id).toBe(first!.id);
+        agent.onThreadEvent('generation_completed', { threadId: first!.threadId!, source: 'dispatch', assistantMessageId: 'a2' });
+        expect(posted.at(-1)?.threadId).toBe('third');
+        expect(await agent.herdrStopped({ ...stop, watch: { ...watch, threadId: 'unrelated' } })).toBeNull();
+    });
+
     it('looks at every stop of one follow in one thread, in the project the follow named (Discord: lioders)', async () => {
         const { agent, turns, threads } = setup({ messageText: () => '(no output)' });
         const watch = {
