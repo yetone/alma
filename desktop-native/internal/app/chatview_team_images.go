@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"image"
 	"image/jpeg"
-	"image/png"
 	"mime"
 	"net/http"
 	"os"
@@ -73,9 +72,8 @@ type cvTeamLightbox struct {
 	counter     string
 	scale, x, y float32
 	panning     bool
-	copied      bool
-	copyGen     int
-	mxEnter     bool // the open's fade/zoom starts this frame (mx_lightbox.go)
+	lightboxCopy
+	mxEnter bool // the open's fade/zoom starts this frame (mx_lightbox.go)
 }
 
 type cvTeamImgs struct {
@@ -516,6 +514,7 @@ func (a *App) cvTeamOpenLightbox(st *cvTeamState, m *api.CVTeamMessage, idx int)
 func (a *App) cvTeamLightboxGo(st *cvTeamState, idx int) {
 	lb := &st.img.lb
 	n := len(lb.imgs)
+	lb.resetCopy()
 	lb.idx = ((idx % n) + n) % n
 	lb.scale, lb.x, lb.y = 1, 0, 0
 	lb.counter = strconv.Itoa(lb.idx+1) + " / " + strconv.Itoa(n)
@@ -651,40 +650,15 @@ func cvTeamLbButton(c *ui.Context, label string, icon *ui.SVG, size, iconPx floa
 	return b.Clicked()
 }
 
-// cvTeamLightboxCopy is copyImageFromUrlToClipboard: the image as a PNG,
-// then a check for 1.5s.
 func (a *App) cvTeamLightboxCopy(st *cvTeamState, data []byte) {
 	lb := &st.img.lb
-	svc := st.img.svc
-	go func() {
-		b := data
-		if !bytes.HasPrefix(b, []byte("\x89PNG")) {
-			img, _, err := ui.DecodeUpright(data)
-			if err != nil {
-				a.update(func() { a.mxLbFailed(true) })
-				return
-			}
-			var out bytes.Buffer
-			if png.Encode(&out, img) != nil {
-				a.update(func() { a.mxLbFailed(true) })
-				return
-			}
-			b = out.Bytes()
+	a.copyLightboxImage(&lb.lightboxCopy, st.img.svc, data, func() {
+		if lb.open {
+			a.mxLbFailed(true)
+		} else {
+			a.showError(mxLbFailText(true)) // context menu, no viewer to draw a toast
 		}
-		a.update(func() {
-			svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, b))))
-			lb.copied = true
-			lb.copyGen++
-			gen := lb.copyGen
-			time.AfterFunc(1500*time.Millisecond, func() {
-				a.update(func() {
-					if lb.copyGen == gen {
-						lb.copied = false
-					}
-				})
-			})
-		})
-	}()
+	})
 }
 
 // cvTeamLightboxDownload saves the image under its name, or image-<ms>.<ext>.

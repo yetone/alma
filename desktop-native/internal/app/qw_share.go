@@ -521,20 +521,30 @@ func (a *App) qwShareCopy(s *qwShare) {
 	}
 	s.export = true
 	img, _ := a.qwShareRender(s, 2)
-	go func() {
+	encode := func() []byte {
 		var buf bytes.Buffer
-		err := png.Encode(&buf, img)
-		if err == nil {
-			err = mygo.Clipboard.WriteImage(buf.Bytes())
+		if png.Encode(&buf, img) != nil {
+			return nil
 		}
+		return buf.Bytes()
+	}
+	done := func(ok bool) {
 		a.qwShareUpdate(func() {
 			s.export = false
-			if err != nil {
-				s.notify(i18n.T("share.copyFailed", "Failed to copy image"), false)
-			} else {
+			if ok {
 				s.notify(i18n.T("share.copiedToClipboard", "Image copied to clipboard"), true)
+			} else {
+				s.notify(mxLbFailText(true), false)
 			}
 		})
+	}
+	if webBuild {
+		webWritePNG(encode, done)
+		return
+	}
+	go func() {
+		b := encode()
+		done(b != nil && mygo.Clipboard.WriteImage(b) == nil)
 	}()
 }
 

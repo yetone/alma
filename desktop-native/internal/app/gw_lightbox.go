@@ -1,8 +1,6 @@
 package app
 
 import (
-	"bytes"
-	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,7 +9,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -45,9 +42,8 @@ type gwLb struct {
 	panMoved   bool
 	imgW, imgH float32
 
-	copied  bool
-	copyGen int
-	svc     ui.Services
+	lightboxCopy
+	svc ui.Services
 
 	annotate bool
 	anno     *gwAnno
@@ -137,6 +133,7 @@ func (a *App) gwLbGo(i int) {
 		lb.annoDirect = false
 		lb.anno = nil
 	}
+	lb.resetCopy()
 	lb.idx = i
 	lb.scale, lb.x, lb.y = 1, 0, 0
 	// Keep the shown picture and its neighbours.
@@ -484,40 +481,9 @@ func gwLbTextButton(c *ui.Context, icon *ui.SVG, label, title string) bool {
 	return b.Clicked()
 }
 
-// gwLbCopy is copyImageFromUrlToClipboard: the image as a PNG, then a
-// check for 1.5s.
 func (a *App) gwLbCopy(data []byte) {
 	lb := &a.gw().lb
-	svc := lb.svc
-	go func() {
-		b := data
-		if !bytes.HasPrefix(b, []byte("\x89PNG")) {
-			img, _, err := ui.DecodeUpright(data)
-			if err != nil {
-				a.update(func() { a.mxGwLbFailed(true) })
-				return
-			}
-			var out bytes.Buffer
-			if png.Encode(&out, img) != nil {
-				a.update(func() { a.mxGwLbFailed(true) })
-				return
-			}
-			b = out.Bytes()
-		}
-		a.update(func() {
-			svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, b))))
-			lb.copied = true
-			lb.copyGen++
-			gen := lb.copyGen
-			time.AfterFunc(1500*time.Millisecond, func() {
-				a.update(func() {
-					if lb.copyGen == gen {
-						lb.copied = false
-					}
-				})
-			})
-		})
-	}()
+	a.copyLightboxImage(&lb.lightboxCopy, lb.svc, data, func() { a.mxGwLbFailed(true) })
 }
 
 // gwLbDownload is handleDownload: the filename, else image-<ms>.<ext>.
