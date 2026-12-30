@@ -51,7 +51,16 @@ func TestLeadRefs(t *testing.T) {
 		t.Fatal("open nothing")
 	}
 
-	for ref, want := range map[string]bool{"alma:t1": true, "herdr:w1:p3": true, "herdr:hc:7": true, "herdr:ab12/w1:p3": false, "herdr:": false, "": false} {
+	for ref, want := range map[string]bool{
+		"alma:t1":                            true,
+		"herdr:w1:p3":                        true,
+		"herdr:hc:7":                         true,
+		"herdr:hc:build/t4":                  true,
+		"herdr:ab12/w1:p3":                   false,
+		"herdr:0123456789abcdef/hc:build/t4": false,
+		"herdr:":                             false,
+		"":                                   false,
+	} {
 		if leadModeRef(ref) != want {
 			t.Errorf("leadModeRef(%q) = %v", ref, !want)
 		}
@@ -373,7 +382,6 @@ func TestLeadAllAgentsAndPerComputerChoices(t *testing.T) {
 	}
 }
 
-
 // TestLeadHandoffRemoteFolder: a folder handed to another computer is the
 // one that computer reads (~/… under home), and goes back as it was when
 // this computer is chosen again; one typed stays (Discord: jym).
@@ -485,6 +493,116 @@ func TestLeadHandoffSameComputerAndCwd(t *testing.T) {
 	h2.applyTargets(tgOld, "/Users/me/workspace/alma", "/Users/laptop")
 	if h2.computer != hq || h2.cwd != "/Users/me/workspace/alma" {
 		t.Fatalf("fallback cwd + ref computer: %+v", h2)
+	}
+}
+
+// TestLeadHandoffSSHPanes: SSH panes have ids of the form hc:<machine>/<terminal>,
+// whose slash separates machine from terminal rather than a paired computer id
+// from a pane id. Both local SSH panes (herdr:hc:build/t4) and paired-computer
+// SSH panes (herdr:<computerId>/hc:build/t4) must preserve computer identity,
+// pane id, and remote cwd across handoff, lead mode, active-lead tracking, and
+// Legion navigation.
+func TestLeadHandoffSSHPanes(t *testing.T) {
+	const hq = "0123456789abcdef"
+
+	for _, tc := range []struct {
+		ref      string
+		wantComp string
+		wantPane string
+		wantHost string
+	}{
+		{"herdr:hc:build/t4", "", "hc:build/t4", herdr.LocalHostID},
+		{"herdr:hc:org/build/t4", "", "hc:org/build/t4", herdr.LocalHostID},
+		{"herdr:" + hq + "/hc:build/t4", hq, "hc:build/t4", hq},
+		{"herdr:local/hc:build/t4", "", "hc:build/t4", herdr.LocalHostID},
+		{"herdr:" + hq + "/", "", "", ""},
+		{"herdr:/hc:build/t4", "", "", ""},
+	} {
+		if got := leadRefComputer(tc.ref); got != tc.wantComp {
+			t.Errorf("leadRefComputer(%q) = %q, want %q", tc.ref, got, tc.wantComp)
+		}
+		if got := leadRefPane(tc.ref); got != tc.wantPane {
+			t.Errorf("leadRefPane(%q) = %q, want %q", tc.ref, got, tc.wantPane)
+		}
+		gotHost, gotPane := hdsLeadPane(tc.ref)
+		if gotHost != tc.wantHost || gotPane != tc.wantPane {
+			t.Errorf("hdsLeadPane(%q) = (%q, %q), want (%q, %q)", tc.ref, gotHost, gotPane, tc.wantHost, tc.wantPane)
+		}
+	}
+
+	// Local SSH pane: stays on this computer and keeps its remote folder intact
+	// (must not treat "hc:build" as a paired computer or rewrite /home/ubuntu/repo to ~/repo).
+	sshDir := "/home/ubuntu/repo"
+	tgLocal := &api.LeadTargets{
+		Agents:       []api.LeadTargetAgent{{ID: "alma", Installed: true}, {ID: "claude", Installed: true}},
+		Computers:    []api.LeadTargetComputer{{ID: hq, Label: "hq"}},
+		Cwd:          &sshDir,
+		DefaultAgent: "claude",
+	}
+	h := &leadHandoff{from: "herdr:hc:build/t4"}
+	h.applyTargets(tgLocal, "", "/Users/laptop")
+	if h.fromComputer != "" || h.computer != "" || h.cwd != sshDir {
+		t.Fatalf("local SSH pane applyTargets: fromComputer=%q computer=%q cwd=%q, want \"\", \"\", %q", h.fromComputer, h.computer, h.cwd, sshDir)
+	}
+	// Switching to a paired computer and back keeps the source folder.
+	h.setComputerWithHome(hq, "/Users/laptop")
+	if h.computer != hq || h.cwd != sshDir {
+		t.Fatalf("local SSH pane switch to hq: computer=%q cwd=%q", h.computer, h.cwd)
+	}
+	h.setComputerWithHome("", "/Users/laptop")
+	if h.computer != "" || h.cwd != sshDir {
+		t.Fatalf("local SSH pane switch back: computer=%q cwd=%q", h.computer, h.cwd)
+	}
+
+	// Paired computer's SSH pane: selects that paired computer and preserves its folder.
+	hqCopy := hq
+	tgPaired := &api.LeadTargets{
+		Agents:       []api.LeadTargetAgent{{ID: "alma", Installed: true}, {ID: "claude", Installed: true}},
+		Computers:    []api.LeadTargetComputer{{ID: hq, Label: "hq"}},
+		Computer:     &hqCopy,
+		Cwd:          &sshDir,
+		DefaultAgent: "claude",
+	}
+	hPaired := &leadHandoff{from: "herdr:" + hq + "/hc:build/t4"}
+	hPaired.applyTargets(tgPaired, "", "/Users/laptop")
+	if hPaired.fromComputer != hq || hPaired.computer != hq || hPaired.cwd != sshDir {
+		t.Fatalf("paired SSH pane applyTargets: fromComputer=%q computer=%q cwd=%q, want %q, %q, %q", hPaired.fromComputer, hPaired.computer, hPaired.cwd, hq, hq, sshDir)
+	}
+	hPaired.setComputerWithHome("", "/Users/laptop")
+	if hPaired.computer != "" || hPaired.cwd != "~/repo" {
+		t.Fatalf("paired SSH pane switch to local: computer=%q cwd=%q", hPaired.computer, hPaired.cwd)
+	}
+	hPaired.setComputerWithHome(hq, "/Users/laptop")
+	if hPaired.computer != hq || hPaired.cwd != sshDir {
+		t.Fatalf("paired SSH pane switch back to hq: computer=%q cwd=%q", hPaired.computer, hPaired.cwd)
+	}
+
+	// Active Herdr leads recognize both local and paired SSH panes without leaking across hosts.
+	a, _ := liveApp()
+	hub := a.leadHub()
+	hub.all["herdr:hc:build/t4"] = api.LeadSummary{Ref: "herdr:hc:build/t4", Counts: api.LeadCounts{Working: 1}}
+	hub.all["herdr:"+hq+"/hc:gpu/t9"] = api.LeadSummary{Ref: "herdr:" + hq + "/hc:gpu/t9", Counts: api.LeadCounts{Working: 1}}
+	localActive := a.hdsActiveHerdrLeads(herdr.LocalHostID)
+	if !localActive["hc:build/t4"] || localActive["hc:gpu/t9"] {
+		t.Fatalf("local active leads = %v, want only hc:build/t4", localActive)
+	}
+	remoteActive := a.hdsActiveHerdrLeads(hq)
+	if !remoteActive["hc:gpu/t9"] || remoteActive["hc:build/t4"] {
+		t.Fatalf("remote active leads = %v, want only hc:gpu/t9", remoteActive)
+	}
+
+	// Legion navigation opens local, remote-scoped, and paired SSH panes on the right host.
+	a.lgOpenRefOn("", "herdr:hc:build/t4")
+	if got, want := a.cvRoute(), herdr.PaneRoute(herdr.LocalHostID, "hc:build/t4"); got != want {
+		t.Fatalf("lgOpenRefOn local SSH = %q, want %q", got, want)
+	}
+	a.lgOpenRefOn(hq, "herdr:hc:build/t4")
+	if got, want := a.cvRoute(), herdr.PaneRoute(hq, "hc:build/t4"); got != want {
+		t.Fatalf("lgOpenRefOn remote-scoped SSH = %q, want %q", got, want)
+	}
+	a.lgOpenRefOn("", "herdr:"+hq+"/hc:build/t4")
+	if got, want := a.cvRoute(), herdr.PaneRoute(hq, "hc:build/t4"); got != want {
+		t.Fatalf("lgOpenRefOn paired SSH = %q, want %q", got, want)
 	}
 }
 

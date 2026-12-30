@@ -336,18 +336,20 @@ func (a *App) lgOpenRefOn(on, ref string) {
 		r.rcPick(on, false) // leaves Herdr for Alma's side, showing that computer
 		k.navigate(route)
 	case strings.HasPrefix(ref, "herdr:"):
-		rest := strings.TrimPrefix(ref, "herdr:")
+		comp, pane := leadSplitHerdrRef(ref)
+		if pane == "" {
+			return
+		}
 		host := herdr.LocalHostID
-		if on != "" {
+		if comp != "" {
+			host = comp
+		} else if on != "" {
 			host = on
 		} else if a.rc.parent != nil && a.rc.host != "" {
 			host = a.rc.host
 		}
-		if i := strings.Index(rest, "/"); i > 0 {
-			host, rest = rest[:i], rest[i+1:]
-		}
 		a.hdsHoldCurrentSideForCrossOpen(true)
-		a.rcRoot().hdsOpenPane(host, rest)
+		a.rcRoot().hdsOpenPane(host, pane)
 	}
 }
 
