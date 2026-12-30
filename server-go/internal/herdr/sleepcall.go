@@ -22,6 +22,10 @@ import (
 type SleepCalls struct {
 	Router *CallRouter
 	Asleep *HerdrSleep
+	// Far is PaneExtras.Far; FarAccount whether a sleeping chat on another
+	// computer is on a further login there (nil: none is).
+	Far        func(paneID string) *HerdrSleep
+	FarAccount func(paneID string) bool
 	// Kick is hub.kick(); LastUsed is lastUsed.set; Now is Date.now (nil:
 	// the clock); RandHex is Math.random().toString(16).slice(2, 10) (nil:
 	// 8 random hex digits); Pause the waits (nil: Router.Sleep, else
@@ -133,14 +137,14 @@ func (c *SleepCalls) Call(method string, params any, timeout time.Duration) (any
 			c.Prompted(pane, text)
 		}
 	}
-	if target, ok := WakeTarget(method, params); ok && c.Asleep.Has(target) {
+	if target, ok := WakeTarget(method, params); ok && sleepIn(c.Asleep, c.Far, target).Has(target) {
 		if err := c.WakePane(target); err != nil {
 			return nil, err
 		}
 		return c.callAwake(method, params, timeout)
 	}
 	out, err := c.Router.CallDirect(method, params, timeout)
-	if method != "pane.get" || len(c.Asleep.List()) == 0 || err != nil {
+	if method != "pane.get" || err != nil {
 		return out, err
 	}
 	r := objOf(out)
@@ -152,7 +156,7 @@ func (c *SleepCalls) Call(method string, params any, timeout time.Duration) (any
 		return out, nil
 	}
 	id, _ := pane.Val("pane_id").(string)
-	ov, _ := c.Asleep.Overlay(id, pane)
+	ov, _ := sleepIn(c.Asleep, c.Far, id).Overlay(id, pane)
 	if ov == nil {
 		return out, nil
 	}
@@ -232,7 +236,8 @@ func (c *SleepCalls) wake(paneID string) error {
 	if op != nil {
 		<-op.done // its failure is the sleep's, not this wake's
 	}
-	e := c.Asleep.Get(paneID)
+	sleep := sleepIn(c.Asleep, c.Far, paneID)
+	e := sleep.Get(paneID)
 	if e == nil || !jsonx.Truthy(e.Val("asleep")) {
 		return nil
 	}
@@ -246,6 +251,10 @@ func (c *SleepCalls) wake(paneID string) error {
 	}
 	if now := objOf(routeField(got, "pane")); now == nil || !jsonx.Truthy(now.Val("agent")) {
 		agent := jsonx.ToString(e.Val("agent"))
+		if c.FarAccount != nil && c.FarAccount(paneID) {
+			// Started from here it would be on that computer's first login.
+			return rpcErr("invalid_state", "this chat runs on one of the other "+agent+" accounts of "+MachineOf(fromCoreID(paneID))+": open it in Alma there first")
+		}
 		c.logf("[herdr] waking %s: %s %s", paneID, agent, session)
 		cwd, _ := e.Val("cwd").(string)
 		pm, _ := e.Val("permission_mode").(string)
@@ -281,7 +290,7 @@ func (c *SleepCalls) wake(paneID string) error {
 			c.Woken(paneID, mode)
 		}
 	}
-	c.Asleep.Wake(paneID, -1)
+	sleep.Wake(paneID, -1)
 	if c.LastUsed != nil {
 		c.LastUsed(paneID, c.now())
 	}

@@ -32,6 +32,8 @@ type PaneSourcesOptions struct {
 	HasCore bool
 	CoreIds *HerdrCoreIds
 	Sleep   *HerdrSleep
+	// FarSleep is PaneExtras.Far.
+	FarSleep func(paneID string) *HerdrSleep
 	// Redecorate is hub.redecorate; Snapshot is hub.currentSnapshot;
 	// RawSnapshot is hub.rawSnapshot.
 	Redecorate  func()
@@ -167,6 +169,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 	s.Attach = &herdrtranscript.ClaudeAttached{Home: o.Home, EnvDir: o.Getenv("CLAUDE_CONFIG_DIR")}
 	s.extras = &PaneExtras{
 		Asleep:         o.Sleep,
+		Far:            o.FarSleep,
 		CoreIds:        o.CoreIds,
 		ClaudeAttached: s.Attach.Session,
 		HeldPi: func(id string) (string, bool) {

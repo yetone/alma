@@ -630,13 +630,23 @@ fun MascotBadge(
         },
     ) {
         Box(Modifier.matchParentSize().background(disc, CircleShape))
-        MascotView(
-            target, tick,
-            Modifier.align(Alignment.TopCenter).offset(y = top).size(fig),
-            // The disc, in the figure's coordinates: her shoulders end on its rim.
-            clip = Triple(size.value / 2, fig.value / 2, size.value / 2 - top.value),
-            still = me.yetone.alma.design.plainEffects,
-        )
+        val face: @Composable () -> Unit = {
+            MascotView(
+                target, tick,
+                Modifier.align(Alignment.TopCenter).offset(y = top).size(fig),
+                // The disc, in the figure's coordinates: her shoulders end on its rim.
+                clip = Triple(size.value / 2, fig.value / 2, size.value / 2 - top.value),
+                still = me.yetone.alma.design.plainEffects,
+            )
+        }
+        // A picture chosen for her stands in her place, as every other bot's
+        // does: a dot on its rim says she is at work (#387).
+        val picture = app?.bots?.defaultPicture
+        if (picture != null) {
+            BotPictureCircle(picture, size, if (model?.isGenerating == true) BotMood.THINKING else BotMood.IDLE, face = face)
+        } else {
+            face()
+        }
         Box(
             Modifier.matchParentSize()
                 // Taps go to whatever she stands in, not into the WebView:

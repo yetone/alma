@@ -102,13 +102,16 @@ struct AgentPaneView: View {
         var pane: HerdrPane
         var name: String
         var workspace: String?
+        /// The other computer the pane runs on (HerdrWorkspace.machine).
+        var machine: String?
     }
 
     private var paneHere: PaneHere? {
         let app = app, computer = computer, paneID = paneID
         return here("\(computer ?? "")|\(paneID)") {
             guard let s = app.agents(on: computer)?.snapshot, let pane = s.pane(paneID) else { return nil }
-            return PaneHere(pane: pane, name: s.name(of: pane), workspace: s.workspace(pane.workspaceID)?.title)
+            let ws = s.workspace(pane.workspaceID)
+            return PaneHere(pane: pane, name: s.name(of: pane), workspace: ws?.title, machine: ws?.machine)
         }
     }
 
@@ -123,6 +126,14 @@ struct AgentPaneView: View {
     private func workspaceTitle(of pane: HerdrPane) -> String? {
         if let h = paneHere, h.pane.id == pane.id { return h.workspace }
         if let h = lastHere, h.pane.id == pane.id { return h.workspace }
+        return nil
+    }
+
+    /// The other computer the pane runs on, where its files go and its
+    /// pictures are read (postmortem/798).
+    private func machine(of pane: HerdrPane) -> String? {
+        if let h = paneHere, h.pane.id == pane.id { return h.machine }
+        if let h = lastHere, h.pane.id == pane.id { return h.machine }
         return nil
     }
 
@@ -183,6 +194,7 @@ struct AgentPaneView: View {
                 case .screen: AgentScreenView(agents: agents, pane: pane, focusInput: mode == .screen, paneSize: $screenPaneSize, rail: rail, selectRequest: screenSelect).id(pane.id).transition(.opacity)
                 }
             }
+            .environment(\.herdrMachine, machine(of: pane))
             .background(Theme.Surface.background.ignoresSafeArea())
             .modifier(RailTitleStrip(on: rail))
             .background(RailProbe(rail: $rail))
@@ -1083,6 +1095,7 @@ private struct SessionMissText: View {
 private struct AgentChatView: View {
     @AppEnvironment private var app
     @Environment(\.herdrComputer) private var computer
+    @Environment(\.herdrMachine) private var machine
     @Environment(\.scenePhase) private var scenePhase
     @Environment(Lightbox.self) private var lightbox: Lightbox?
     @Environment(\.openURL) private var openURL
@@ -1525,6 +1538,13 @@ private struct AgentChatView: View {
             }
             .padding(.horizontal, Theme.Spacing.gutter)
             .transition(.floatUp)
+        }
+    }
+
+    /// The pictures the lightbox pages through, under the URLs the rows draw them from.
+    private func setGallery() {
+        lightbox?.gallery = { [model, machine] in
+            model.items.flatMap { $0.imageURLs(machine: machine) + $0.sentImageURLs(pane: model.paneID) }
         }
     }
 
@@ -1974,7 +1994,8 @@ private struct AgentChatView: View {
         }
         // The new process writes to the same session; read it promptly.
         .onChange(of: restart?.phase) { model.nudge() }
-        .onAppear { [model] in lightbox?.gallery = { model.items.flatMap { $0.imageURLs + $0.sentImageURLs(pane: model.paneID) } } }
+        .onAppear { setGallery() }
+        .onChange(of: machine) { setGallery() }
         #if DEBUG
         .task {
             guard ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_PICKER_TICK"] == "1" else { return }
@@ -2579,6 +2600,7 @@ private struct AgentChatView: View {
             arrivals: model.arrivals,
             paneID: model.paneID,
             computer: computer,
+            machine: machine,
             openURL: openURL,
             openOnComputer: openOnComputer,
             runs: derived.runs,
@@ -4624,6 +4646,8 @@ struct AgentComposer: View, Equatable {
     let pane: HerdrPane
     /// The paired computer the pane is on, for its kept draft.
     @Environment(\.herdrComputer) private var computer
+    /// The other computer it runs on, where what is attached goes.
+    @Environment(\.herdrMachine) private var machine
     private var mac: String? { computer ?? MacScope.current }
     /// Where a message shows the moment it's sent.
     var chat: AgentChatModel? = nil
@@ -5346,7 +5370,7 @@ struct AgentComposer: View, Equatable {
             attachments[i].thumbnail = video.thumbnail
             attachments[i].name = video.name
             attachment = attachments[i]
-            let path = try await agents.upload(file: video.url, mimeType: "video/mp4", name: video.name)
+            let path = try await agents.upload(file: video.url, mimeType: "video/mp4", name: video.name, machine: machine)
             uploaded(attachment.id, path)
         } catch {
             dropped(attachment.id)
@@ -5386,7 +5410,10 @@ struct AgentComposer: View, Equatable {
     /// Without the picture the tile has the file's name.
     private func fetchPicture(_ a: Attachment) async {
         guard let path = a.path else { return }
-        let picture = await ImageCache.shared.image(for: HerdrMedia.url(for: path), api: app?.api(on: computer))
+        var picture: UIImage?
+        for url in [HerdrMedia.url(for: path, machine: machine)] + HerdrMedia.fallback(for: path, machine: machine) where picture == nil {
+            picture = await ImageCache.shared.image(for: url, api: app?.api(on: computer))
+        }
         guard !Task.isCancelled else { return }
         func got(_ list: inout [Attachment]) {
             guard let i = list.firstIndex(where: { $0.id == a.id }) else { return }
@@ -5402,7 +5429,7 @@ struct AgentComposer: View, Equatable {
         attachments.append(attachment)
         Haptics.selection()
         do {
-            let path = try await agents.upload(body, mimeType: mime, name: name)
+            let path = try await agents.upload(body, mimeType: mime, name: name, machine: machine)
             uploaded(attachment.id, path)
         } catch {
             dropped(attachment.id)

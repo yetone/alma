@@ -28,7 +28,7 @@ const cmpGoalW = 340 // w-[340px] (px, not rem)
 
 // cmpGoalAction is the card, and its trigger once a goal is parked: the
 // Target with the pending text (max-w-[7rem] truncate) in text-primary.
-// Before that the action lives in the More menu (composer_more.go), and
+// Before that the action lives in the + menu (composer_more.go), and
 // the card hangs from its button.
 func (a *App) cmpGoalAction(c *ui.Context, p *theme.Palette, key, model string, disabled bool, more ui.Element) {
 	pend := a.cmp.goalPending

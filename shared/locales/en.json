@@ -365,7 +365,7 @@
         "askAnything": "Ask anything — @ for files, / for commands",
         "expandComposer": "Expand the message box",
         "collapseComposer": "Collapse the message box",
-        "moreOptions": "More options",
+        "addMenu": "Add files and more",
         "scheduledSend": {
             "menu": "Schedule a send…",
             "title": "Schedule a send",
@@ -1160,6 +1160,7 @@
         },
         "generalGroups": {
             "models": "Models",
+            "permissions": "Tool permissions",
             "behavior": "Behavior",
             "system": "System"
         },
@@ -4060,7 +4061,10 @@
         "quota": {
             "title": "Quota left",
             "pin": "Show in the sidebar",
-            "unpin": "Take out of the sidebar"
+            "unpin": "Take out of the sidebar",
+            "off": "Turn off",
+            "offDone": "Quota left is off",
+            "offHint": "Nothing is read any more. Turn it on again in Settings → General → Features to show."
         },
         "background": {
             "shelf": "Background",
@@ -7416,6 +7420,7 @@
         "parallelMore": "More",
         "follow": "Personal agent follows",
         "archiveDone": "Archive a card's chat once it's done",
+        "worktrees": "A Git worktree for each card",
         "storeInProject": "Store in project",
         "syncIssues": "Sync issues",
         "issueLabel": "Only with label",

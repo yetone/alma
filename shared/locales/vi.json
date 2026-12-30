@@ -363,7 +363,7 @@
         "askAnything": "Hỏi bất cứ điều gì — @ để chọn tệp, / để dùng lệnh",
         "expandComposer": "Mở rộng ô tin nhắn",
         "collapseComposer": "Thu gọn ô tin nhắn",
-        "moreOptions": "Tuỳ chọn khác",
+        "addMenu": "Thêm tệp và hơn nữa",
         "scheduledSend": {
             "menu": "Hẹn giờ gửi…",
             "title": "Hẹn giờ gửi",
@@ -1157,6 +1157,7 @@
         },
         "generalGroups": {
             "models": "Mô hình",
+            "permissions": "Quyền công cụ",
             "behavior": "Hành vi",
             "system": "Hệ thống"
         },
@@ -4054,7 +4055,10 @@
         "quota": {
             "title": "Hạn mức còn lại",
             "pin": "Hiện trong thanh bên",
-            "unpin": "Gỡ khỏi thanh bên"
+            "unpin": "Gỡ khỏi thanh bên",
+            "off": "Tắt",
+            "offDone": "Đã tắt hạn mức còn lại",
+            "offHint": "Alma không đọc nữa. Bật lại trong Cài đặt → Chung → Tính năng hiển thị."
         },
         "background": {
             "shelf": "Nền",
@@ -7366,6 +7370,7 @@
         "parallelMore": "Nhiều hơn",
         "follow": "Tác nhân cá nhân theo dõi",
         "archiveDone": "Lưu trữ trò chuyện của thẻ khi xong",
+        "worktrees": "Mỗi thẻ một Git worktree riêng",
         "storeInProject": "Lưu vào dự án",
         "syncIssues": "Đồng bộ vấn đề",
         "issueLabel": "Chỉ với nhãn",

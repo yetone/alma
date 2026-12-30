@@ -43,6 +43,7 @@ private class DevSettingsComputer(private val mode: String) : Backend {
     private val settings = mutableMapOf<String, Any?>(
         "favoriteModels" to listOf("magpie:deepseek/deepseek-v4-flash"),
         "liveTranslation" to mapOf("source" to "auto", "target" to "zh-Hans"),
+        "whisper" to mapOf("provider" to "mimo"),
     )
     override val displayName = "Mac mini"
     override val isEncrypted = true

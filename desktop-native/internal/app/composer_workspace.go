@@ -46,6 +46,7 @@ type cmpWsState struct {
 	p           cmpHover
 	in          bool
 	wasOpen     bool    // the card was open last frame
+	pinned      bool    // opened from the + menu, whose button it hangs from
 	focusReq    bool    // ⌘⇧X opened the card: its search takes the focus
 	homeSet     bool    // the home composer's choice replaces general.defaultWorkspaceId
 	homeID      *string // the home composer's project; nil is No project
@@ -317,8 +318,24 @@ func cmpWsChipShrink(b ui.Element) {
 	b.MinWidth(26).Shrink(8).Clip()
 }
 
-// cmpWorkspace is the trigger and its card.
-func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled bool) {
+// cmpWsMoreRow is the + menu's project row (composer_more.go): it opens the
+// card, which then hangs from the +.
+func (a *App) cmpWsMoreRow(c *ui.Context, p *theme.Palette, key string, disabled bool) {
+	w := a.cmpWs()
+	off := disabled || w.picking
+	if !cmpMoreItem(c, p, luFolder, i18n.T("workspace.selectWorkspace", "Select project"), "", false, off).Clicked() || off {
+		return
+	}
+	a.cmpMoreClose()
+	w.pinned, w.p.hover = true, false
+	w.p.open, w.p.want = true, false
+	w.p.gen++
+}
+
+// cmpWorkspace is the picked project's chip and the project card, which
+// hangs from the chip, or from the + (more) when its menu opened it. With
+// no project there is no chip: the + menu has the row.
+func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled bool, more ui.Element) {
 	w := a.cmpWs()
 	if w.at.IsZero() {
 		a.cmpWsLoad(false, nil)
@@ -344,7 +361,7 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 
 	if sel.locked && cur != nil {
 		// Once the thread has messages the project is settled: it is
-		// named in the More menu (cmpWsLockedRow), and the chip shows
+		// named in the + menu (cmpWsLockedRow), and the chip shows
 		// only to say its host is down, with Reconnect.
 		if hostDown {
 			a.cmpWsLocked(c, p, cur, sel, isDefault, icon, hostID, hostDown)
@@ -353,32 +370,27 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	}
 
 	hasWs := sel.id != "" && cur != nil
-	active := hasWs || sel.artifacts
-	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select project"), disabled || w.picking)
-	fg := p.MutedForeground
-	if active {
-		fg = p.Foreground.Alpha(0.85)
-	}
-	if b.Hovered() && !disabled {
-		fg = p.Foreground
-	}
-	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
-	name, chipIcon, maxW := "", icon, float32(78)
-	if hasWs {
-		name, chipIcon, maxW = cmpWsChip(cur, icon)
-	}
-	cmpWsChipShrink(b)
-	b.Children(func() {
-		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
-		if hasWs && !isDefault {
-			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
-		}
-		if hostDown {
-			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
-		}
-	})
-
 	h := &w.p
+	chip := hasWs && (!isDefault || hostDown)
+	built := h.open || h.pres.was || h.pres.leaving
+	switch {
+	case !built:
+		w.pinned = false
+		if !chip {
+			w.wasOpen = false
+			return
+		}
+	case h.open && !chip && !w.pinned: // ⌘⇧X, with no chip to hang from
+		w.pinned, h.hover = true, false
+	}
+	b := more
+	if chip {
+		t := a.cmpWsChipButton(c, p, cur, icon, isDefault, hostDown, disabled || w.picking)
+		if !w.pinned {
+			b = t
+		}
+	}
+	trigger := chip && !w.pinned
 	_, wh := c.Size()
 	ab := b.Bounds()
 	const wsMinComfortH float32 = 460
@@ -399,8 +411,10 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 		h.top, h.beside = false, true
 		maxH = max(wh-32, 160)
 	}
-	in := (b.Hovered() && !disabled) || (h.open && w.in)
-	h.track(a, c, b, in, b.Clicked() && !disabled)
+	if trigger {
+		in := (b.Hovered() && !disabled) || (h.open && w.in)
+		h.track(a, c, b, in, b.Clicked() && !disabled)
+	}
 	if disabled {
 		h.open = false
 	}
@@ -421,7 +435,28 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	w.in = panel.Hovered()
 }
 
-// cmpWsLockedRow is the More menu's first row once the thread has
+// cmpWsChipButton names the picked project in the toolbar.
+func (a *App) cmpWsChipButton(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace, icon *ui.SVG, isDefault, hostDown, disabled bool) ui.Element {
+	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select project"), disabled)
+	fg := p.Foreground.Alpha(0.85)
+	if b.Hovered() && !disabled {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
+	name, chipIcon, maxW := cmpWsChip(cur, icon)
+	cmpWsChipShrink(b)
+	return b.Children(func() {
+		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
+		if !isDefault {
+			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
+		}
+		if hostDown {
+			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
+		}
+	})
+}
+
+// cmpWsLockedRow is the + menu's project row once the thread has
 // messages (composer_more.go): the project it works in, muted, with the
 // locked chip's tooltip. It reports whether it drew.
 func (a *App) cmpWsLockedRow(c *ui.Context, p *theme.Palette, key string) bool {

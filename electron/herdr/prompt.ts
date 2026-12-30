@@ -247,13 +247,14 @@ export function alertAsk(screen: string): string | null {
  * you trust? ❯ 1. Yes, I trust this folder  2. No, exit"; Codex: "Do you
  * trust the contents of this directory? › 1. Yes, continue  2. No, quit";
  * Claude Code 2.1: "… one you trust? ❯ No, exit  Yes, I trust this folder",
- * with no numbers and No first).
+ * with no numbers and No first; CodeBuddy: "Do you trust the files in this
+ * folder? > 1. Trust folder only (blog) … 4. No, exit (escape)").
  * Until someone answers it the agent takes no task, and typing a task into
  * it (Esc, Enter) answers it: "No" exits the agent. Returns its question.
  */
 export function trustPrompt(screen: string): string | null {
     const rows = screen.split(/\r?\n/).map(l => inner(l.replace(/\s+$/, '')));
-    const numbered = rows.some(r => /^(?:[❯›>]\s*)?1\.\s+Yes\b/.test(r));
+    const numbered = rows.some(r => /^(?:[❯›>]\s*)?1\.\s+(?:Yes|Trust folder)\b/.test(r));
     // Unnumbered rows count only as a choice with a cursor on it: a reply's
     // "Yes, …" lines are not one.
     if (!numbered && !parsePrompt(screen)?.options.some(o => /^Yes\b/.test(o.label))) return null;

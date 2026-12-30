@@ -227,8 +227,8 @@ func (s *service) approval(w http.ResponseWriter, r *http.Request, raw []byte, o
 
 // grants lists the chats whose "Allow in This Chat" still stands, each
 // chat's permission mode where it has its own (toolapproval's mode.go), the
-// mode of all others, and whether the tools of ?threadId= (none: of a new
-// chat) ask at all.
+// mode of all others, whether the tools of ?threadId= (none: of a new chat)
+// ask at all, and whether "Auto-approve all tool requests" is why not.
 func (s *service) grants(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	ids := []any{}
 	for _, id := range s.approvals.GrantedThreads() {
@@ -244,6 +244,9 @@ func (s *service) grants(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	o.Set("modes", mo)
 	o.Set("defaultMode", s.approvals.DefaultMode())
 	o.Set("asks", s.approvals.Asks(r.URL.Query().Get("threadId")))
+	if s.approvals.AutoApprove() {
+		o.Set("autoApprove", true)
+	}
 	httpx.JSON(w, r, 200, o)
 	return nil
 }

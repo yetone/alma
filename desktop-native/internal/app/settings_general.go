@@ -120,16 +120,11 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			a.generalCodingAgent(c, p)
 		})
 
+		sGroup(c.Key("permissions"), p, T("settings.generalGroups.permissions", "Tool permissions"), func() {
+			a.permissionRows(c, p) // settings_general_permissions.go (X: @LockUrLep)
+		})
+
 		sGroup(c.Key("behavior"), p, T("settings.generalGroups.behavior", "Behavior"), func() {
-			s.toggleRow(c, p, "settings-general-permissions", "security.autoApproveToolRequests",
-				T("settings.general.permissionRequest.autoApprove", "Auto-approve all tool requests"),
-				T("settings.generalShort.autoApprove", "Tools run without asking"), false)
-			if !s.on("security.autoApproveToolRequests") {
-				a.cmpPermDefaultRow(c, p) // composer_perm.go: the mode of chats without one of their own
-				s.toggleRow(c, p, "settings-general-high-risk-only", "security.askOnlyForHighRiskCommands",
-					T("settings.general.permissionRequest.highRiskOnly", "Ask only for high-risk commands"),
-					T("settings.generalShort.highRiskOnly", "Commands the tool model rates low or medium risk run without asking"), false)
-			}
 			a.hdsModeRow(c, p)  // hds_off.go: Alma and Herdr, Alma only, Herdr only
 			a.featuresRow(c, p) // features_shown.go: which optional features show (X: @Ecc1esia_)
 			if s.on("general.herdrEnabled") {
@@ -137,12 +132,6 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				a.hdsAccountsSetting(c, p)  // hds_accounts.go: further logins of Claude Code and Codex (X: @denia37x)
 				a.hdsDefaultAgentRow(c, p)  // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)
 				a.hdsNewWorkspacesRow(c, p) // hds_new_ws_backend.go: new workspaces in Herdr Core or the herdr TUI (Discord: xy)
-				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
-					T("settings.general.herdrSkipPermissions", "Start coding agents without permission prompts"), "", false)
-				// hds_perm.go: show/hide inline permission shield buttons in Herdr sidebar & chat composer (Discord: Ian).
-				s.toggleRow(c, p, "settings-general-herdr-show-perm-button", "general.herdrShowPermissionButton",
-					T("settings.general.herdrShowPermissionButton", "Show Herdr permission mode button"),
-					T("settings.generalShort.herdrShowPermissionButton", "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)"), false)
 				// electron/herdr/recap.ts: the tool model's few lines when you come back to an idle agent chat (Discord: Ian).
 				s.toggleRow(c, p, "settings-general-herdr-recaps", "general.herdrRecaps",
 					T("settings.general.herdrRecaps", "Recap an agent chat when you come back to it"), "", false)

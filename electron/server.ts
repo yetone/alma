@@ -583,7 +583,7 @@ import { embedderOf, fetchMagpieEmbedders, storedEmbeds } from './magpie-embedde
 import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, gatewayModelName, isMagpieProvider, resolveCustomApiFormat } from './gateway-model-hints';
 import { modelDisplayName } from './model-display-name';
 import { imagePromptOf } from './image-prompt';
-import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
+import { magpieProviderChanged, startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
@@ -616,6 +616,7 @@ import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
+import { notModified, rangeStands, validatorHeaders } from './file-validators';
 import { folderAnswers, silentFolderText } from './folder-answers';
 import { goBridgeFetch, useGoCallFrame } from './go-call-frame';
 import { NotifyingMap, logPluginGate, pluginsInTurn } from './go-turn-entry';
@@ -1375,6 +1376,24 @@ function userIsAtDesk(): boolean {
     }
 }
 
+/**
+ * What a notification of this conversation is titled: whoever answers in the
+ * personal agent's main one (Alma, or the name she was given), the
+ * conversation's own title everywhere else (X: @T_t__biu). Go's
+ * notificationTitle.
+ */
+function notificationTitle(threadId: string): string {
+    if (getPersonalAgent()?.mainThreadId() !== threadId) {
+        return databaseService.getThreadById(threadId)?.title?.trim() || 'Alma';
+    }
+    try {
+        const row = databaseService.getSqlite()?.prepare('SELECT name FROM bots WHERE is_default = 1 LIMIT 1').get() as { name?: string } | undefined;
+        return row?.name?.trim() || 'Alma';
+    } catch {
+        return 'Alma';
+    }
+}
+
 function firePhoneReplyNotification(threadId: string, title: string, body: string): void {
     if (!mobilePush || !mobilePush.hasDevices) return;
     if (userIsAtDesk()) return;
@@ -1385,8 +1404,7 @@ function firePhoneReplyNotification(threadId: string, title: string, body: strin
 function firePhoneQuestionNotification(threadId: string, requestId: string, header: string, question: string): void {
     if (!mobilePush || !mobilePush.hasDevices) return;
     if (userIsAtDesk()) return;
-    const thread = databaseService.getThreadById(threadId);
-    const title = thread?.title?.trim() || 'Alma';
+    const title = notificationTitle(threadId);
     const body = [header.trim(), question.trim()].filter(Boolean).join(' — ') || 'Alma has a question for you';
     const frame = mobilePush.notify({ threadId, title, body, kind: 'question', data: { requestId } });
     if (frame) console.info('[QuestionNotification] phone push queued', { threadId, requestId });
@@ -1478,8 +1496,7 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         // Alma restating the reply she just sent (personal main chat): the
         // clients hide it, so nobody is buzzed for it either.
         if (getPersonalAgent()?.repeatOf(threadId, messageStorageId)) return;
-        const thread = databaseService.getThreadById(threadId);
-        const title = thread?.title?.trim() || 'Alma';
+        const title = notificationTitle(threadId);
 
         // The phone: a reply that finished while nobody was at this Mac. The
         // same text as the desktop toast, delivered through the relay + APNs.
@@ -11361,6 +11378,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             // Broadcast provider creation to all connected clients
             this.broadcastProviderSync('provider_created', newProvider);
+            magpieProviderChanged(newProvider);
 
             res.status(201).json(publicProvider(newProvider));
         } catch (error) {
@@ -11415,6 +11433,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             // Broadcast provider update to all connected clients
             this.broadcastProviderSync('provider_updated', updatedProvider);
+            magpieProviderChanged(updatedProvider);
 
             res.json(publicProvider(updatedProvider));
         } catch (error) {
@@ -12851,7 +12870,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                     .filter((item): item is { id: string } => typeof item?.id === 'string' && item.id.length > 0)
                                     .map(async item => {
                                         // A model the gateway passes Responses through for goes on Responses (resolveCustomApiFormat).
-                                        const apiFormat = provider.apiFormat === 'anthropic' ? undefined : gatewayModelApiFormat(item);
+                                        const apiFormat = provider.apiFormat === 'anthropic' ? undefined : gatewayModelApiFormat(item, { magpie: isMagpieProvider(provider) });
                                         return {
                                             id: item.id,
                                             name: gatewayModelName(item, item.id),
@@ -13761,6 +13780,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             // Broadcast provider update to all connected clients
             this.broadcastProviderSync('provider_updated', updatedProvider);
+            magpieProviderChanged(updatedProvider);
 
             res.json(publicProvider(updatedProvider));
         } catch (error) {
@@ -40231,7 +40251,8 @@ ${memoryList}`;
                     const tmpPath = path.join(os.tmpdir(), tmpName);
                     await fs.promises.writeFile(tmpPath, bytes);
                     res.on('finish', () => fs.promises.unlink(tmpPath).catch(() => {}));
-                    return this.serveFileBytes(req, res, tmpPath, filePath);
+                    // The copy here is a moment old: its time says nothing about the file.
+                    return this.serveFileBytes(req, res, tmpPath, filePath, false);
                 } catch (remoteError: any) {
                     if (remoteError?.code === 'ENOENT') return res.status(404).json({ error: 'File not found' });
                     if (remoteError?.code === 'EISDIR') return res.status(400).json({ error: 'Path is a directory' });
@@ -40368,7 +40389,7 @@ ${memoryList}`;
     }
 
     /** Stream a file's bytes with the right content-type and Range support (shared by workspace + absolute-path routes). */
-    private serveFileBytes(req: express.Request, res: express.Response, fullPath: string, namePath: string) {
+    private serveFileBytes(req: express.Request, res: express.Response, fullPath: string, namePath: string, dated = true) {
         const ext = path.extname(namePath).toLowerCase();
         const mimeTypes: Record<string, string> = {
             // Images
@@ -40411,11 +40432,19 @@ ${memoryList}`;
             return;
         }
         const fileSize = stat.size;
+        const facts = dated ? fs.statSync(fullPath, { bigint: true }) : undefined;
+        if (facts) {
+            for (const [name, value] of Object.entries(validatorHeaders(facts))) res.setHeader(name, value);
+            if (notModified(req.headers, facts)) {
+                res.status(304).end();
+                return;
+            }
+        }
 
         // Support Range requests for PDF.js and media streaming
         res.setHeader('Accept-Ranges', 'bytes');
 
-        const range = req.headers.range;
+        const range = !facts || rangeStands(req.headers, facts) ? req.headers.range : undefined;
         if (range) {
             const parts = range.replace(/bytes=/, '').split('-');
             const start = parseInt(parts[0], 10);

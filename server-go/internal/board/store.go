@@ -42,6 +42,9 @@ func (b *Board) json() *jsonx.Object {
 	if b.ArchiveDone != nil {
 		o.Set("archiveDone", *b.ArchiveDone)
 	}
+	if b.Worktrees != nil {
+		o.Set("worktrees", *b.Worktrees)
+	}
 	if b.Pause != "" {
 		o.Set("pause", b.Pause)
 	}
@@ -222,6 +225,9 @@ func (s *Service) load() {
 		}
 		if a, ok := o.Val("archiveDone").(bool); ok {
 			b.ArchiveDone = &a
+		}
+		if w, ok := o.Val("worktrees").(bool); ok {
+			b.Worktrees = &w
 		}
 		b.Issues = IssueSyncFrom(o.Val("issues"))
 		if b.Issues != nil {

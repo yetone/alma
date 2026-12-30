@@ -23,6 +23,8 @@ import org.junit.Test
 class ToolModesTest {
     private class Mac(var answer: String = """{"threadIds":[],"modes":{},"asks":true}""", var putStatus: Int = 200) : Backend {
         val calls = mutableListOf<String>()
+        /** What the last change of the settings said of "Auto-approve all". */
+        var approvesAll: Boolean? = null
         var getGate: CompletableDeferred<Unit>? = null
         var putGate: CompletableDeferred<Unit>? = null
         override val displayName = "fake"
@@ -30,6 +32,7 @@ class ToolModesTest {
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
             val json = body?.let { JsonValue.parse(it) }
             calls += if (method == "PUT") "PUT ${json?.get("security")?.get("defaultToolMode")?.string ?: "${json?.get("threadId")?.string} ${json?.get("mode")?.string}"}" else "$method $path"
+            if (path == "/api/settings") approvesAll = json?.get("security")?.get("autoApproveToolRequests")?.bool
             val now = answer
             (if (method == "PUT") putGate else getGate)?.await()
             if (method == "PUT" && putStatus != 200) return HttpResponse(putStatus, emptyMap(), """{"error":"no"}""".encodeToByteArray())
@@ -166,6 +169,33 @@ class ToolModesTest {
         } catch (_: ApiError) {}
         assertEquals(ToolMode.Bypass, modes.base)
         assertEquals(ToolMode.Bypass, modes.chats[ToolModes.NEW_CHAT]?.mode)
+    }
+
+    /** "Auto-approve all tool requests" is on over there: Settings shows it
+     *  as full access, and a mode picked there turns it off. */
+    @Test
+    fun everythingApproved() = runBlocking {
+        val mac = Mac("""{"threadIds":[],"modes":{},"defaultMode":"ask","asks":false,"autoApprove":true}""")
+        val api = AlmaApi(mac)
+        val modes = ToolModes()
+        modes.refresh(ToolModes.NEW_CHAT, api)
+        assertEquals(ToolMode.Bypass, modes.shownDefault)
+        mac.putStatus = 500
+        try {
+            modes.setDefault(ToolMode.Auto, api)
+            fail("a refused change throws")
+        } catch (_: ApiError) {}
+        assertEquals("put back", ToolMode.Bypass, modes.shownDefault)
+        mac.putStatus = 200
+        modes.setDefault(ToolMode.Auto, api)
+        assertEquals("stays while the computer is asked again", ToolMode.Auto, modes.shownDefault)
+        assertEquals(false, mac.approvesAll)
+        modes.setDefault(ToolMode.Ask, api)
+        assertNull("off already: not written again", mac.approvesAll)
+
+        mac.answer = """{"threadIds":[],"modes":{},"defaultMode":"ask","asks":false}"""
+        modes.refresh(ToolModes.NEW_CHAT, api)
+        assertNull("a server that decides by itself", modes.shownDefault)
     }
 
     @Test

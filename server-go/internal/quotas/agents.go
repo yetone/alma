@@ -107,7 +107,7 @@ func Codex(homes func() []string, live func(ctx context.Context, home string) (*
 			if !r.at.IsZero() && now.Sub(r.at) > codexFresh {
 				r.AsOf = r.at.UTC().Format(time.RFC3339)
 			}
-			r.place, r.dir = i, home
+			r.place, r.dir, r.login = i, home, codexLogin(home)
 			all = append(all, r)
 		}
 		// Two homes may hold one login: the newer numbers stand, in the first
@@ -356,7 +356,28 @@ func ClaudeAccounts(home func() string, extraDirs func() []string, signedIn func
 	// read once at a time, so they need no lock.
 	var kept *Account
 	var keptAt time.Time
+	// A vendor that gives no numbers (a login that no longer holds, too many
+	// asks) is asked less and less often, until it does or the person asks.
+	var refused int
+	var quiet time.Time
+	ask := live
+	if live != nil {
+		ask = func(ctx context.Context) *jsonx.Object {
+			q := live(ctx)
+			if q == nil || (obj(q.Val("fiveHour")) == nil && obj(q.Val("sevenDay")) == nil) {
+				refused = min(refused+1, 6)
+				quiet = time.Now().Add(claudeEvery << refused)
+			} else {
+				refused, quiet = 0, time.Time{}
+			}
+			return q
+		}
+	}
 	readDefault := func(ctx context.Context, refresh bool) (Account, bool, bool) {
+		live := ask
+		if !refresh && time.Now().Before(quiet) {
+			live = nil
+		}
 		// Only another account was used: its folder is no reason to ask the
 		// vendor about this one.
 		if !refresh && kept != nil && !modTime(path()).After(keptAt) && extraUsed(keptAt) {
@@ -558,18 +579,22 @@ func Agy(home func() string, usage func(ctx context.Context) ([]acproutes.Window
 			if err != nil || len(rows) == 0 {
 				return nil, false
 			}
-			a := Account{Provider: "agy", Name: "Antigravity", own: true}
-			for _, r := range rows {
-				name := r.Window
-				switch name {
-				case "fiveHour":
-					name = "5 hours"
-				case "weekly":
-					name = "Weekly"
-				}
-				a.Windows = append(a.Windows, Window{Name: name, Group: r.Group, Used: 100 - r.Remaining, ResetsAt: r.ResetsAt})
-			}
-			return []Account{a}, true
+			return []Account{agyAccount(rows)}, true
 		},
 	}
+}
+
+func agyAccount(rows []acproutes.Window) Account {
+	a := Account{Provider: "agy", Name: "Antigravity", own: true}
+	for _, r := range rows {
+		name := r.Window
+		switch name {
+		case "fiveHour":
+			name = "5 hours"
+		case "weekly":
+			name = "Weekly"
+		}
+		a.Windows = append(a.Windows, Window{Name: name, Group: r.Group, Used: 100 - r.Remaining, ResetsAt: r.ResetsAt})
+	}
+	return a
 }

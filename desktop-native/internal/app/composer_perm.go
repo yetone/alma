@@ -1,8 +1,6 @@
 package app
 
 import (
-	"slices"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -12,7 +10,7 @@ import (
 
 // A chat's permission mode (X: @LockUrLep, GitHub #438): whether Alma's own
 // tools ask in this chat, as a coding agent's chat has it (hds_perm.go). It
-// is a row of the More menu; while the mode is not "Ask", its shield stands
+// is a row of the + menu; while the mode is not "Ask", its shield stands
 // in the composer's row as well, so a chat that asks for nothing says so.
 
 const cmpPermW = 236
@@ -176,31 +174,3 @@ func cmpPermBody(c *ui.Context, p *theme.Palette, current string, onPick func(mo
 }
 
 const cmpPermDefaultPath = "security.defaultToolMode"
-
-// cmpPermDefaultRow is the mode of every chat nobody chose one for (X:
-// @LockUrLep: "must I choose in each chat?").
-func (a *App) cmpPermDefaultRow(c *ui.Context, p *theme.Palette) {
-	if a.sb.toolDefault == "" {
-		return // this server has no such setting
-	}
-	s := &a.sw
-	mode := s.str(cmpPermDefaultPath)
-	if !slices.Contains(cmpPermModes, mode) {
-		mode = herdr.PermissionModeAsk
-	}
-	desc := cmpPermDetail(mode)
-	if mode == herdr.PermissionModeBypass { // its words are of one chat
-		desc = i18n.T("settings.generalShort.autoApprove", "Tools run without asking")
-	}
-	var opts []selOpt
-	for _, m := range cmpPermModes {
-		opts = append(opts, selOpt{m, hdsPermShortLabel(m)})
-	}
-	a2Mark(c, p, "settings-general-default-permission-mode", sRowOf(c.Key("default-permission-mode"), p, sRowSpec{
-		title: i18n.T("settings.general.permissionRequest.defaultMode", "Default permission mode"), desc: desc, reset: s.resetFor(cmpPermDefaultPath),
-		control: func() {
-			if v, ok := s.rowSelect(c, p, "default-permission-mode", mode, opts); ok {
-				s.set(cmpPermDefaultPath, v)
-			}
-		}}))
-}

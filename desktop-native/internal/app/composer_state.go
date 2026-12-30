@@ -149,7 +149,7 @@ type cmpState struct {
 
 	// composer_perm.go: the permission mode's card, the mode picked for the
 	// next new chat, and which chats this server was asked about (true while
-	// their More menu is open)
+	// their + menu is open)
 	permP         cmpHover
 	permSkipClick bool
 	permPending   string
@@ -166,7 +166,7 @@ type cmpState struct {
 	capsRefresh bool
 	mcpTools    []api.CmpMCPTool
 
-	// composer_more.go: the toolbar's More menu, a trigger click to
+	// composer_more.go: the toolbar's + menu, a trigger click to
 	// swallow after an outside press closed it, and Tools & Skills opened
 	// from it (anchored to More, no hover trigger, until it closes)
 	moreP         cmpHover

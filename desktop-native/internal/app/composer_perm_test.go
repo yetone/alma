@@ -153,7 +153,7 @@ func TestComposerPermissionMode(t *testing.T) {
 	if permHas(tt, "Auto mode") {
 		t.Fatal("a chat that asks shows a mode")
 	}
-	permClick(t, tt, "More options")
+	permClick(t, tt, "Add files and more")
 	if !until(func() bool { return permHas(tt, "Permission mode") }) {
 		t.Fatalf("no row in More: %q", tt.Texts())
 	}
@@ -208,7 +208,7 @@ func TestComposerPermissionModeNotOffered(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, tt, until := permSeed(t, s)
-			permClick(t, tt, "More options")
+			permClick(t, tt, "Add files and more")
 			until(func() bool { return a.cmp.moreP.open && permHas(tt, "Incognito Mode") })
 			if permHas(tt, "Permission mode") || permHas(tt, "Full access (skip prompts) · Click to switch") {
 				t.Fatalf("offered: %q", tt.Texts())
@@ -219,7 +219,7 @@ func TestComposerPermissionModeNotOffered(t *testing.T) {
 		s := &permServer{asks: true, modes: map[string]string{"t1": "auto"}}
 		a, tt, until := permSeed(t, s)
 		a.settingsTree = map[string]any{"general": map[string]any{"hiddenFeatures": []any{featPermission}}}
-		permClick(t, tt, "More options")
+		permClick(t, tt, "Add files and more")
 		until(func() bool { return a.cmp.moreP.open && permHas(tt, "Incognito Mode") })
 		if permHas(tt, "Permission mode") {
 			t.Fatal("a hidden feature has its row")
@@ -238,7 +238,7 @@ func TestComposerPermissionModeNewChat(t *testing.T) {
 	a.draftModel = "c:m"
 	a.newChat()
 	until(func() bool { return a.current == "" })
-	permClick(t, tt, "More options")
+	permClick(t, tt, "Add files and more")
 	if !until(func() bool { return permHas(tt, "Permission mode") }) {
 		t.Fatalf("no row in a new chat: %q", tt.Texts())
 	}
@@ -340,9 +340,40 @@ func TestSettingsDefaultPermissionMode(t *testing.T) {
 		t.Fatalf("picked: %q", h.tt.Texts())
 	}
 	permShot(t, h.tt, "settings-default-permission-full")
-	h.a.sw.set("security.autoApproveToolRequests", true)
+	if permHas(h.tt, "Ask only for high-risk commands") {
+		t.Fatal("which commands ask, where none does")
+	}
+	// The old switch is on: the row says what it does, and a mode picked
+	// there takes it off.
+	h.a.sw.set(cmpPermDefaultPath, "ask")
+	h.a.sw.set(autoApprovePath, true)
 	h.tt.Frame()
-	if has() {
-		t.Fatal("a mode offered while everything is approved")
+	if !has() || !permHas(h.tt, "Full access") || permHas(h.tt, "Auto-approve all tool requests") {
+		t.Fatalf("everything approved: %q", h.tt.Texts())
+	}
+	h.a.setPermDefaultMode("auto")
+	h.tt.Frame()
+	if h.a.sw.on(autoApprovePath) || h.a.sw.str(cmpPermDefaultPath) != "auto" || !permHas(h.tt, "Ask only for high-risk commands") {
+		t.Fatalf("auto picked: %q", h.tt.Texts())
+	}
+}
+
+// What asks before it runs stands in one group: Alma's own chats, then the
+// coding agents (X: @LockUrLep).
+func TestSettingsToolPermissionsGroup(t *testing.T) {
+	h := newSettingsHarness(t, "general", 1400)
+	h.a.sb.toolDefault = "ask"
+	h.a.sw.set("general.herdrEnabled", true)
+	h.tt.Invalidate()
+	h.frames(20)
+	permShot(t, h.tt, "settings-tool-permissions")
+	last := float32(0)
+	for _, s := range []string{"Tool permissions", "Default permission mode", "Ask only for high-risk commands",
+		"Start coding agents without permission prompts", "Show Herdr permission mode button", "Behavior"} {
+		r, ok := h.tt.Find(s)
+		if !ok || r.Y <= last {
+			t.Fatalf("%q at %v (found %v), after %v: %q", s, r.Y, ok, last, h.tt.Texts())
+		}
+		last = r.Y
 	}
 }

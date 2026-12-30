@@ -432,7 +432,10 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	if r.o.TranscriptPath == nil {
 		r.o.TranscriptPath = r.transcriptPath
 	}
-	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now, WakeShell: r.wakeShell, Notice: r.sleepNotice, SessionOf: r.heldAgySession, MachinePs: r.machinePs, Woken: r.SetPanePermHint}
+	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Far: r.farSleep, FarAccount: r.farAccount, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now, WakeShell: r.wakeShell, Notice: r.sleepNotice, SessionOf: r.heldAgySession, MachinePs: r.machinePs, Woken: r.SetPanePermHint}
+	if r.CoreSource != nil {
+		r.CoreSource.Far.Changed = r.Hub.Redecorate
+	}
 	r.Calls.Sending = r.gate.send
 	r.PaneProcess = r.paneProcess
 	if r.CoreSource != nil {
@@ -508,6 +511,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		HasCore:           r.hasCore,
 		CoreIds:           r.CoreIds,
 		Sleep:             r.Sleep,
+		FarSleep:          r.farSleep,
 		Redecorate:        r.Hub.Redecorate,
 		Snapshot:          r.Hub.CurrentSnapshot,
 		RawSnapshot:       r.Hub.RawSnapshot,
@@ -1162,7 +1166,7 @@ func (r *Runtime) paneAccount(paneID string, p *jsonx.Object) (AgentAccount, boo
 
 func (r *Runtime) panePermissionMode(paneID string, p *jsonx.Object) string {
 	if r.Sleep != nil {
-		if m := r.Sleep.PermissionMode(paneID); m != "" {
+		if m := r.SleepOf(paneID).PermissionMode(paneID); m != "" {
 			return m
 		}
 	}

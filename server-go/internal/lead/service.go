@@ -75,15 +75,16 @@ type herdrEffortSpec struct {
 // herdrAgentEfforts mirrors herdr/agent_models.go agentLaunches so `alma lead spawn --agent <coding> --effort <e>`
 // forwards each agent's native effort flag instead of silently dropping it (Discord: youngw).
 var herdrAgentEfforts = map[string]herdrEffortSpec{
-	"claude": {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
-	"codex":  {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"-c", "model_reasoning_effort=" + e} }},
-	"pi":     {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
-	"omp":    {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
-	"agy":    {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
-	"grok":   {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"--reasoning-effort", e} }},
+	"claude":    {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
+	"codex":     {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"-c", "model_reasoning_effort=" + e} }},
+	"pi":        {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
+	"omp":       {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--thinking", e} }},
+	"agy":       {[]string{"low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
+	"grok":      {[]string{"low", "medium", "high", "xhigh"}, func(e string) []string { return []string{"--reasoning-effort", e} }},
+	"codebuddy": {[]string{"minimal", "low", "medium", "high", "xhigh", "max"}, func(e string) []string { return []string{"--effort", e} }},
 }
 
-const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok"
+const herdrEffortSupportedList = "alma, claude, codex, pi, omp, agy, grok, codebuddy"
 
 func resolveLeadEffort(agent, effort string) ([]string, error) {
 	if effort == "" {
@@ -1745,7 +1746,7 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	var agent string
 	if b.Has("agent") {
 		if !IsAgent(b.Val("agent")) {
-			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok")
+			return nil, errf(400, "agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
 		}
 		agent = b.Val("agent").(string)
 	} else if isolated && cwd == "" && workspace == "" && computer == nil {

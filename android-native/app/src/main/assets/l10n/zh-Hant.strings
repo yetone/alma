@@ -1997,3 +1997,15 @@
 "It isn't your network. Sign in again on the computer: Settings → Remote Access." = "不是你的網路問題。請在電腦上打開 設定 → 遠端存取，重新登入。";
 "It isn't your network. Check the relay's access key on the computer: Settings → Remote Access." = "不是你的網路問題。請在電腦上打開 設定 → 遠端存取，檢查中繼的存取金鑰。";
 "The computer's Remote Access sign-in has expired. It isn't your network: sign in again on the computer, in Settings → Remote Access." = "電腦的遠端中繼登入已過期，不是你的網路問題。請在電腦上打開 設定 → 遠端存取，重新登入。";
+"Your computer" = "你的電腦";
+"The speech service set in Alma on your computer. Words appear when you finish speaking." = "使用電腦版 Alma 裡選好的語音辨識服務。說完後出字。";
+"Speech service" = "辨識服務";
+"Not set up" = "未設定";
+"Choose a speech service in Alma on your computer: Settings → Voice → Speech input." = "請在電腦版 Alma 裡選一個語音辨識服務：設定 → 語音 → 語音輸入。";
+"Update Alma on your computer to use its speech service." = "更新電腦上的 Alma 後才能使用它的語音辨識服務。";
+"No words were heard. Try again." = "沒有聽到內容，請再試一次。";
+"The words took too long to come. Try again." = "等了太久還沒出字，請再試一次。";
+"Qwen (DashScope)" = "千問（百鍊）";
+"Doubao (Volcengine)" = "豆包（火山引擎）";
+"Xiaomi MiMo" = "小米 MiMo";
+"OpenAI compatible" = "OpenAI 相容";

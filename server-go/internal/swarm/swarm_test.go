@@ -307,6 +307,25 @@ func TestMemberArgs(t *testing.T) {
 	}
 }
 
+// CodeBuddy Code is a member like the others, and the helper it adds is one
+// too, on its model (X: @0xKafki).
+func TestAddCodeBuddyMember(t *testing.T) {
+	r := newRig(t)
+	r.add("pane", "w1:p1", "name", "seed", "brief", "b")
+	last := func(title string) {
+		t.Helper()
+		all := r.herdr.startsCopy()
+		s := all[len(all)-1]
+		if s.Val("agent") != "codebuddy" || s.Val("title") != title || !reflect.DeepEqual(s.Val("args"), []any{"--model", "tencent:hy-1"}) {
+			t.Fatal(jsonx.MarshalString(s))
+		}
+	}
+	res := r.add("pane", "w1:p1", "name", "scout", "brief", "Look around.", "agent", "codebuddy", "model", "tencent:hy-1")
+	last("scout")
+	r.add("pane", res.Added[0].Pane, "name", "helper", "brief", "Help scout.")
+	last("helper")
+}
+
 func TestAddCoordinatorAndBrief(t *testing.T) {
 	r := newRig(t)
 	res := r.add("pane", "w1:p1", "name", "parser", "brief", "You own src/parser.rs.", "title", "Parser rewrite")

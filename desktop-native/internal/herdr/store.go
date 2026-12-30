@@ -1466,7 +1466,7 @@ func StartArgs(kind AgentKind) []string {
 		return nil
 	}
 	switch kind {
-	case "claude":
+	case "claude", "codebuddy":
 		return []string{"--dangerously-skip-permissions"}
 	case "codex":
 		return []string{"--dangerously-bypass-approvals-and-sandbox"}
@@ -1536,14 +1536,14 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 	}
 	out := make([]string, 0, len(flags)+2)
 	switch agent {
-	case "claude":
+	case "claude", "codebuddy":
 		for i := 0; i < len(flags); i++ {
 			a := flags[i]
 			if a == "--" {
 				out = append(out, flags[i:]...)
 				break
 			}
-			if a == "--dangerously-skip-permissions" {
+			if a == "--dangerously-skip-permissions" || a == "-y" && agent == "codebuddy" {
 				continue
 			}
 			if a == "--permission-mode" && i+1 < len(flags) {

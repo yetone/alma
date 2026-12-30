@@ -37,11 +37,13 @@ const (
 	Codex  = "codex"
 	// Agy (parse_agy.go) is Antigravity's.
 
-	// OpenCode and Grok are the copies of an opencode or Grok Build session
-	// written as Claude Code's lines (opencodehistory.go, grok's), read as
-	// Claude Code's; only their settings take the branch from the folder.
-	OpenCode = "opencode"
-	Grok     = "grok"
+	// OpenCode, Grok and CodeBuddy are the copies of an opencode, Grok Build or
+	// CodeBuddy Code session written as Claude Code's lines (opencodehistory.go,
+	// grok's, codebuddyhistory.go), read as Claude Code's; only their settings
+	// take the branch from the folder.
+	OpenCode  = "opencode"
+	Grok      = "grok"
+	CodeBuddy = "codebuddy"
 )
 
 // Transcript is HerdrTranscript: one session file.
@@ -518,7 +520,7 @@ var settingsBufs = sync.Pool{New: func() any { return new(struct{ tail, head []b
 func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	defer guard(&err)
 	f := t.format()
-	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok && f != Agy {
+	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok && f != CodeBuddy && f != Agy {
 		return &Settings{}, nil
 	}
 	// Nothing in the settings points into what was read.
@@ -535,7 +537,7 @@ func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	if f == Agy {
 		return withAgyLive(readAgySettings(buf), AgyLiveSettings(t.Path)), nil
 	}
-	if f == OpenCode || f == Grok {
+	if f == OpenCode || f == Grok || f == CodeBuddy {
 		s = readAgentSettings(buf)
 	} else if head, err := t.head(&scratch.head); err != nil {
 		return nil, err

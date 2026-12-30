@@ -96,7 +96,8 @@ func (g *cmpCards) show(h *cmpHover) {
 // cmpHeld reports whether a click menu holds the composer: More, the model
 // picker, the goal card, or Tools & Skills opened from More.
 func (a *App) cmpHeld() bool {
-	return a.cmp.moreP.open || a.cmp.goalP.open || a.cmp.modelOpen || (a.cmp.capsP.open && a.cmp.capsPinned)
+	return a.cmp.moreP.open || a.cmp.goalP.open || a.cmp.modelOpen || (a.cmp.capsP.open && a.cmp.capsPinned) ||
+		(a.cmp.ws != nil && a.cmp.ws.p.open && a.cmp.ws.pinned)
 }
 
 // track runs a hover card for this frame: trig is its trigger, in whether

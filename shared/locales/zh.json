@@ -364,7 +364,7 @@
         "askAnything": "随便问 — @ 引用文件，/ 使用命令",
         "expandComposer": "展开输入框",
         "collapseComposer": "收起输入框",
-        "moreOptions": "更多选项",
+        "addMenu": "添加文件和更多",
         "scheduledSend": {
             "menu": "定时发送…",
             "title": "定时发送",
@@ -1158,6 +1158,7 @@
         },
         "generalGroups": {
             "models": "模型",
+            "permissions": "工具权限",
             "behavior": "行为",
             "system": "系统"
         },
@@ -4058,7 +4059,10 @@
         "quota": {
             "title": "剩余额度",
             "pin": "在侧边栏显示",
-            "unpin": "不在侧边栏显示"
+            "unpin": "不在侧边栏显示",
+            "off": "关闭",
+            "offDone": "剩余额度已关闭",
+            "offHint": "不再读取。可在「设置 → 通用 → 显示哪些功能」重新打开。"
         },
         "background": {
             "shelf": "后台任务",
@@ -7392,6 +7396,7 @@
         "parallelMore": "增加",
         "follow": "个人智能体跟进",
         "archiveDone": "验收后归档卡片的对话",
+        "worktrees": "每张卡片用独立的 Git 工作树",
         "storeInProject": "存到项目里",
         "syncIssues": "同步 Issue",
         "issueLabel": "只要带此标签的",

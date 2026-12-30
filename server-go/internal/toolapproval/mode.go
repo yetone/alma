@@ -69,6 +69,18 @@ func (d *Dispatcher) Asks(threadID string) bool {
 	return db == nil || !skipsGlobally(db) && (threadID == "" || !skipsThread(db, threadID))
 }
 
+// AutoApprove is whether "Auto-approve all tool requests" is what keeps the
+// tools from asking: the clients show the default mode as full access then,
+// and turn it off with the mode picked instead.
+func (d *Dispatcher) AutoApprove() bool {
+	db := d.database()
+	return headlessPolicy() == "ask" && db != nil && skipsGlobally(db)
+}
+
+// AutoApproveSet tells the clients that "Auto-approve all tool requests"
+// changed: whether a chat asks at all changed with it.
+func (d *Dispatcher) AutoApproveSet() { d.emitMode("", d.DefaultMode()) }
+
 // modeAllows is whether the chat's mode lets a request with these keys go.
 // A member of a bot room works in a hidden thread of its own: the room's
 // mode counts for it (what a chat was allowed for good is in keys itself).
@@ -138,14 +150,12 @@ func (d *Dispatcher) DefaultModeSet() {
 	var cards []card
 	d.mu.Lock()
 	for id, e := range d.pending {
-		if e.thread != "" {
-			cards = append(cards, card{id, e.thread, e.keys})
-		}
+		cards = append(cards, card{id, e.thread, e.keys})
 	}
 	d.mu.Unlock()
 	n := 0
 	for _, c := range cards {
-		if d.modeAllows(db, c.thread, c.keys) && d.finalize(c.id, Decision{Approved: true, Reason: "approved", Action: "allow_once"}) {
+		if (c.thread == "" && mode == ModeBypass || c.thread != "" && d.modeAllows(db, c.thread, c.keys)) && d.finalize(c.id, Decision{Approved: true, Reason: "approved", Action: "allow_once"}) {
 			n++
 		}
 	}

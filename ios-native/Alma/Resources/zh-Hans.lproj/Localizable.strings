@@ -2637,3 +2637,15 @@
 "It isn't your network. Sign in again on the computer: Settings → Remote Access." = "不是你的网络问题。请在电脑上打开 设置 → 远程访问，重新登录。";
 "It isn't your network. Check the relay's access key on the computer: Settings → Remote Access." = "不是你的网络问题。请在电脑上打开 设置 → 远程访问，检查中继的访问密钥。";
 "The computer's Remote Access sign-in has expired. It isn't your network: sign in again on the computer, in Settings → Remote Access." = "电脑的远程中继登录已过期，不是你的网络问题。请在电脑上打开 设置 → 远程访问，重新登录。";
+"Your computer" = "你的电脑";
+"The speech service set in Alma on your computer. Words appear when you finish speaking." = "用电脑版 Alma 里选好的语音识别服务。说完后出字。";
+"Speech service" = "识别服务";
+"Not set up" = "未设置";
+"Choose a speech service in Alma on your computer: Settings → Voice → Speech input." = "请在电脑版 Alma 里选一个语音识别服务：设置 → 语音 → 语音输入。";
+"Update Alma on your computer to use its speech service." = "更新电脑上的 Alma 后才能使用它的语音识别服务。";
+"No words were heard. Try again." = "没有听到内容，请再试一次。";
+"The words took too long to come. Try again." = "等了太久还没出字，请再试一次。";
+"Qwen (DashScope)" = "千问（百炼）";
+"Doubao (Volcengine)" = "豆包（火山引擎）";
+"Xiaomi MiMo" = "小米 MiMo";
+"OpenAI compatible" = "OpenAI 兼容";

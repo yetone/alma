@@ -102,6 +102,9 @@ extension EnvironmentValues {
     /// The paired computer an agent page belongs to; nil for the one on
     /// screen. Its ids are that computer's own.
     @Entry var herdrComputer: String?
+    /// The other computer an agent page's pane runs on, as the herdr-core of
+    /// `herdrComputer` names it; nil when it runs right there.
+    @Entry var herdrMachine: String?
 }
 
 /// Navigation bar title, back-button suppression, and top side-switch chrome
@@ -3359,8 +3362,8 @@ struct AgentsHomeView: View {
                 app.requestedThreadId = AgentRoute.pane(pane)
             },
             failedAway: failedAway,
-            uploadData: { data, mime, name in try await agents.upload(data, mimeType: mime, name: name, forWorkspace: ws.id) },
-            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, forWorkspace: ws.id) },
+            uploadData: { data, mime, name in try await agents.upload(data, mimeType: mime, name: name, for: ws) },
+            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, for: ws) },
             loadCommands: agent.map { kind in { await agents.commands(kind, forWorkspace: ws.id, cwd: cwd) } },
             loadMentions: agent.flatMap { kind in
                 AgentCommand.mentionSigil(kind.rawValue) != nil

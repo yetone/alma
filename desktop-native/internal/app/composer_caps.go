@@ -78,7 +78,7 @@ var cmpSkillGroups = []struct {
 }
 
 // cmpCaps is the trigger and its popover, a hover card of the composer's
-// bar (composer_cards.go); opened from the More menu it is a click
+// bar (composer_cards.go); opened from the + menu it is a click
 // popover instead, hung from More, until an outside press or Escape.
 func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool, more ui.Element) {
 	tools, skills := a.cmpTools(key), a.cmpSkills(key)
@@ -89,7 +89,7 @@ func (a *App) cmpCaps(c *ui.Context, p *theme.Palette, key string, disabled bool
 	}
 
 	// The trigger shows while a pick is made; with every tool on auto it
-	// lives in the More menu (composer_more.go), whose button the card
+	// lives in the + menu (composer_more.go), whose button the card
 	// then hangs from.
 	b := more
 	if total > 0 {

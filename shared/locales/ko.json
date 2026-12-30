@@ -365,7 +365,7 @@
         "askAnything": "무엇이든 물어보세요 — @로 파일, /로 명령",
         "expandComposer": "Composer 펼치기",
         "collapseComposer": "Composer 접기",
-        "moreOptions": "옵션 더 보기",
+        "addMenu": "파일 추가 및 기타",
         "scheduledSend": {
             "menu": "보내기 예약…",
             "title": "보내기 예약",
@@ -1160,6 +1160,7 @@
         },
         "generalGroups": {
             "models": "모델",
+            "permissions": "도구 권한",
             "behavior": "동작",
             "system": "시스템"
         },
@@ -4060,7 +4061,10 @@
         "quota": {
             "title": "남은 할당량",
             "pin": "사이드바에 표시",
-            "unpin": "사이드바에서 빼기"
+            "unpin": "사이드바에서 빼기",
+            "off": "끄기",
+            "offDone": "남은 할당량을 껐습니다",
+            "offHint": "더 이상 읽지 않습니다. 설정 → 일반 → 표시할 기능에서 다시 켤 수 있습니다."
         },
         "background": {
             "shelf": "백그라운드",
@@ -7416,6 +7420,7 @@
         "parallelMore": "늘리기",
         "follow": "개인 에이전트가 지켜보기",
         "archiveDone": "카드가 완료되면 채팅 아카이브",
+        "worktrees": "카드마다 별도 Git 워크트리 사용",
         "storeInProject": "프로젝트에 저장",
         "syncIssues": "이슈 동기화",
         "issueLabel": "이 라벨이 있는 이슈만",

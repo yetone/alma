@@ -301,7 +301,8 @@ func quotaRanked(rank map[string]int, v string) bool { _, ok := rank[v]; return 
 
 // quotaChosen are the accounts for the foot: the ones pinned, else each
 // vendor's: those with a window chosen, or the one with the most left, which
-// is the one to go on with.
+// is the one to go on with. This computer's logins stand before another's:
+// work here can't go on with those.
 func quotaChosen(list []*api.QuotaAccount, pins []string, wins map[string][]string) (out []*api.QuotaAccount) {
 	for _, q := range list {
 		if text, _ := quotaFigure(q); text != "" && slices.Contains(pins, q.ID) {
@@ -331,6 +332,10 @@ func quotaChosen(list []*api.QuotaAccount, pins []string, wins map[string][]stri
 		} else if !seen {
 			at[v] = len(out)
 			out = append(out, q)
+		} else if far := q.Machine != ""; far != (out[i].Machine != "") {
+			if !far {
+				out[i] = q
+			}
 		} else if most, _, _ := quotaLeft(out[i]); left > most {
 			out[i] = q
 		}
@@ -619,6 +624,20 @@ func (a *App) quotaPanel(c *ui.Context, p *theme.Palette, b ui.Element, f *quota
 				if rb.Clicked() {
 					a.quotaFetch(f, true)
 				}
+				// Off is here, where the figures are: in Settings alone nobody
+				// found it (X: @daijie).
+				off := i18n.T("sidebar.quota.off", "Turn off")
+				ob := ui.ButtonBase(c.Key("off")).Size(22.75, 22.75).Shrink(0).Radius(radiusSm).Justify(ui.Center).AlignItems(ui.Center).
+					Label(off).Tooltip(off)
+				if ob.Hovered() {
+					ob.Background(p.Muted)
+				}
+				ob.Children(func() {
+					ui.Icon(c, sbIEyeOff).Size(11.375, 11.375).TextColor(p.MutedForeground)
+				})
+				if ob.Clicked() {
+					a.quotaTurn(false)
+				}
 			})
 			ui.Scroll(c.Key("quota-list")).Grow(1).Shrink(1).Children(func() {
 				ui.Column(c).Children(func() {
@@ -635,6 +654,51 @@ func (a *App) quotaPanel(c *ui.Context, p *theme.Palette, b ui.Element, f *quota
 	if !keep {
 		g.open = false
 	}
+}
+
+// quotaTurn shows the figures, or takes them away: the same check as Settings
+// → General → Features to show. Hidden, no server asks a vendor for them.
+func (a *App) quotaTurn(on bool) {
+	r := a.rcRoot()
+	was, _ := r.localTree()["general"].(map[string]any)
+	next := maps.Clone(was)
+	if next == nil {
+		next = map[string]any{}
+	}
+	ids := []any{}
+	if l, ok := was["hiddenFeatures"].([]any); ok {
+		ids = slices.DeleteFunc(slices.Clone(l), func(v any) bool { return v == featQuota })
+	}
+	if !on {
+		ids = append(ids, featQuota)
+	}
+	next["hiddenFeatures"] = ids
+	write := r.settingsWrite(map[string]any{"general": next})
+	if write == nil {
+		return
+	}
+	a.sb.quota.open = false
+	r.localTreeSet("general", next)
+	if s := &r.sw; s.saved != nil { // an open settings window shows it, and does not write it back
+		if g, ok := s.saved["general"].(map[string]any); ok {
+			g["hiddenFeatures"] = slices.Clone(ids)
+		}
+		if s.local != nil {
+			s.set(hiddenFeaturesPath, slices.Clone(ids))
+		}
+	}
+	go func() {
+		if err := write(); err != nil {
+			a.update(func() { a.showError(err.Error()) })
+		}
+	}()
+	if on {
+		return
+	}
+	it := a.pushToast(toastPlain, i18n.T("sidebar.quota.offDone", "Quota left is off"),
+		i18n.T("sidebar.quota.offHint", "Nothing is read any more. Turn it on again in Settings → General → Features to show."))
+	it.action = i18n.T("common.undo", "Undo")
+	it.onAction = func() { a.quotaTurn(true) }
 }
 
 // quotaResetTime is short enough for its column: the hour within a day, the

@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -93,6 +94,15 @@ func TestQuotaChosen(t *testing.T) {
 	}
 	if got, want := ids(quotaChosen(list, []string{"gone"}, nil)), "cc cx2 agy kimi"; got != want {
 		t.Errorf("a signed-out account pinned: %s, want %s", got, want)
+	}
+	// Another computer's login stands behind this one's, even with more left.
+	far := quotaAcct("far", "claude", quotaWin("5 hours", 0))
+	far.Machine = "Ubuntu"
+	if got, want := ids(quotaChosen(quotaOrder([]api.QuotaAccount{far, quotaAcct("cc", "claude", quotaWin("5 hours", 60))}), nil, nil)), "cc"; got != want {
+		t.Errorf("here and on another computer: %s, want %s", got, want)
+	}
+	if got, want := ids(quotaChosen(quotaOrder([]api.QuotaAccount{far}), nil, nil)), "far"; got != want {
+		t.Errorf("on another computer alone: %s, want %s", got, want)
 	}
 	// A window chosen brings its account in place of the vendor's own pick.
 	if got, want := ids(quotaChosen(list, nil, map[string][]string{"cx1": {"|7 days"}})), "cc cx1 agy kimi"; got != want {
@@ -213,12 +223,20 @@ func TestQuotaGlance(t *testing.T) {
 	i18n.SetLanguage("en")
 	t.Cleanup(func() { i18n.SetLanguage(prev) })
 	var asked, refreshed atomic.Int32
+	var saved atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/quotas":
 			asked.Add(1)
 		case "/api/quotas/refresh":
 			refreshed.Add(1)
+		case "/api/settings":
+			if r.Method == http.MethodPut {
+				b, _ := io.ReadAll(r.Body)
+				saved.Store(string(b))
+			}
+			w.Write([]byte(`{}`))
+			return
 		default:
 			w.Write([]byte(`{}`))
 			return
@@ -414,6 +432,29 @@ func TestQuotaGlance(t *testing.T) {
 	shot("panel-zh-dark")
 	tt.Key(0, ui.KeyEscape)
 	frames(40)
+
+	// Off is in the panel; the toast takes it back.
+	i18n.SetLanguage("en")
+	a.settingsTree = map[string]any{"general": map[string]any{"theme": "x", "hiddenFeatures": []any{"trash"}}}
+	frames(3)
+	click("24%")
+	click("Turn off")
+	hidden := func() []any {
+		l, _ := a.settingsTree["general"].(map[string]any)["hiddenFeatures"].([]any)
+		return l
+	}
+	if got := hidden(); !slices.Equal(got, []any{"trash", featQuota}) || a.sb.quota.open || tt.HasText("24%") {
+		t.Errorf("turned off: hidden %v, open %v; texts: %q", got, a.sb.quota.open, tt.Texts())
+	}
+	shot("off")
+	waitFor("the setting saved", func() bool {
+		s, _ := saved.Load().(string)
+		return strings.Contains(s, `"hiddenFeatures":["trash","quota"]`) && strings.Contains(s, `"theme":"x"`)
+	})
+	click("Undo")
+	if got := hidden(); !slices.Equal(got, []any{"trash"}) || !tt.HasText("24%") {
+		t.Errorf("taken back: hidden %v; texts: %q", got, tt.Texts())
+	}
 
 	a.settingsTree = map[string]any{"general": map[string]any{"hiddenFeatures": []any{featQuota}}}
 	frames(3)

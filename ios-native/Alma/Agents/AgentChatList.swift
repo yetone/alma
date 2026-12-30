@@ -140,6 +140,7 @@ struct AgentRowEnvironment {
     var arrivals: HerdrArrivals
     var paneID: String
     var computer: String?
+    var machine: String?
     var openURL: OpenURLAction
     var openOnComputer: OpenOnComputer?
     var runs: CommandRuns
@@ -167,6 +168,7 @@ struct AgentRowEnvironment {
             || handover !== other.handover
             || arrivals !== other.arrivals
             || computer != other.computer
+            || machine != other.machine
             || openOnComputer != other.openOnComputer
             || runs != other.runs
             || cites != other.cites
@@ -260,6 +262,7 @@ private struct AgentRowEnvironmentReader: ViewModifier {
             .environment(\.herdrSendPrompt, env.sendPrompt)
             .environment(\.sideChatDoor, env.sideChatDoor)
             .environment(\.herdrComputer, env.computer)
+            .environment(\.herdrMachine, env.machine)
             .environment(\.openOnComputer, env.openOnComputer)
             .environment(\.openURL, env.openURL)
             .environment(env.flight)

@@ -280,11 +280,12 @@ func TestE2EComposer(t *testing.T) {
 		w.homeSet, w.homeID, w.homeTree, w.homeArtifs = false, nil, nil, false
 		wsOpen := func() bool {
 			r, ok := tt.Find("Select project")
-			if !ok {
+			if ok { // a picked project's chip
+				tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			} else if err := cmpMoreOpen(tt, "Select project"); err != nil {
 				t.Logf("no workspace action: %v", tt.Texts())
 				return false
 			}
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
 			p.until(t, "workspace card", 5*time.Second, tt, func() bool { return w.p.open && len(w.list) > 0 })
 			tt.Frame()
 			return true
@@ -490,9 +491,9 @@ func TestE2EComposer(t *testing.T) {
 	}
 }
 
-// cmpMoreOpen opens the composer's More menu and picks an item.
+// cmpMoreOpen opens the composer's + menu and picks an item.
 func cmpMoreOpen(tt *ui.Tester, item string) error {
-	if err := tt.Click("More options"); err != nil {
+	if err := tt.Click("Add files and more"); err != nil {
 		return err
 	}
 	tt.Advance(300 * time.Millisecond)

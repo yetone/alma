@@ -310,6 +310,7 @@ final class LeadTests: XCTestCase {
         XCTAssertEqual(Lead.agentTitle("hermes"), "Hermes")
         XCTAssertEqual(Lead.agentTitle("agy"), "Antigravity")
         XCTAssertEqual(Lead.agentTitle("grok"), "Grok Build")
+        XCTAssertEqual(Lead.agentTitle("codebuddy"), "CodeBuddy Code")
     }
 
     func testClientRequests() async throws {

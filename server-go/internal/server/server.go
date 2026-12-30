@@ -2045,6 +2045,8 @@ func New(cfg Config) *Server {
 			// its own (toolapproval's mode.go).
 			if s.Approvals != nil && toolapproval.DefaultModeOf(previous) != toolapproval.DefaultModeOf(current) {
 				s.Approvals.DefaultModeSet()
+			} else if s.Approvals != nil && toolapproval.AutoApproveOn(previous) != toolapproval.AutoApproveOn(current) {
+				s.Approvals.AutoApproveSet()
 			}
 		}
 	}

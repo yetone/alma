@@ -50,7 +50,7 @@ class ToolModes {
     data class Chat(val mode: ToolMode, val asks: Boolean)
 
     /** What the computer says about one chat, and its default for all. */
-    data class Answer(val chat: Chat, val base: ToolMode?)
+    data class Answer(val chat: Chat, val base: ToolMode?, val everything: Boolean = false)
 
     /** By chat, [NEW_CHAT] for one with no row yet. None: not asked about
      *  yet, or a server older than the modes. */
@@ -59,6 +59,13 @@ class ToolModes {
      *  picked a mode for follows. null: not asked yet, or a server without
      *  it. */
     var base by mutableStateOf<ToolMode?>(null); private set
+    /** "Auto-approve all tool requests" is on over there: no chat asks,
+     *  whatever its mode. */
+    var everything by mutableStateOf(false); private set
+
+    /** The default as Settings shows it; null where there is none to pick. */
+    val shownDefault: ToolMode?
+        get() = base?.let { if (everything) ToolMode.Bypass else it.takeIf { chats[NEW_CHAT]?.asks == true } }
     /** Goes up with each connection: what is on screen asks again. */
     var connects by mutableIntStateOf(0); private set
 
@@ -85,6 +92,7 @@ class ToolModes {
         chats = emptyMap()
         sending.clear()
         base = null
+        everything = false
         baseSending = 0
     }
 
@@ -125,6 +133,7 @@ class ToolModes {
             // Set or heard meanwhile: the answer may be from before it.
             if (changes[id] != seen || sending[id] != null || baseChanges != seenBase || baseSending > 0) return@repeat
             base = answer?.base
+            everything = answer?.everything == true
             return put(id, answer?.chat)
         }
     }
@@ -147,18 +156,29 @@ class ToolModes {
         }
     }
 
-    /** As [set], for every chat with no mode of its own. */
+    private fun approveAll(on: Boolean) {
+        everything = on
+        chats[NEW_CHAT]?.let { put(NEW_CHAT, it.copy(asks = !on)) }
+    }
+
+    /** As [set], for every chat with no mode of its own. "Auto-approve all"
+     *  goes off with it: left on, it would outrank the mode just picked. */
     suspend fun setDefault(mode: ToolMode, api: AlmaApi) {
         val before = base
+        val all = everything
         val at = epoch
         baseChanges += 1
         baseSending += 1
         val turn = baseChanges
         adoptBase(mode)
+        if (all) approveAll(false)
         try {
-            api.setDefaultToolMode(mode)
+            api.setDefaultToolMode(mode, approveAllOff = all)
         } catch (e: Throwable) {
-            if (at == epoch && baseChanges == turn && before != null) adoptBase(before)
+            if (at == epoch && baseChanges == turn && before != null) {
+                adoptBase(before)
+                if (all) approveAll(true)
+            }
             throw e
         } finally {
             if (at == epoch) {
@@ -208,12 +228,12 @@ class ToolModes {
 /** Settings: what a chat does until a mode is picked in it. Not there while
  *  nothing asks anyway, or on a computer without the setting. */
 internal fun defaultToolModeShown(app: AppModel): ToolMode? =
-    app.toolModes.base?.takeIf { app.api != null && app.toolModes.chats[ToolModes.NEW_CHAT]?.asks == true }
+    app.toolModes.shownDefault?.takeIf { app.api != null }
 
 internal fun pickDefaultToolMode(app: AppModel, mode: ToolMode) {
     Haptics.selection()
     val api = app.api
-    if (api == null || mode == app.toolModes.base) return
+    if (api == null || mode == app.toolModes.shownDefault) return
     app.scope.launch {
         runCatching { app.toolModes.setDefault(mode, api) }.onFailure { Log.app.error("default permission mode failed: ${it.message}") }
     }
@@ -258,11 +278,14 @@ suspend fun AlmaApi.toolMode(threadId: String): ToolModes.Answer? {
     val r = check(backend.get(if (threadId.isEmpty()) path else path + AlmaApi.query("threadId" to threadId)))
     val modes = r.json?.get("modes")?.obj ?: return null
     val base = ToolMode.of(r.json?.get("defaultMode")?.string)
-    return ToolModes.Answer(ToolModes.Chat(ToolMode.of(modes[threadId]?.string) ?: base ?: ToolMode.Ask, r.json?.get("asks")?.bool ?: false), base)
+    return ToolModes.Answer(ToolModes.Chat(ToolMode.of(modes[threadId]?.string) ?: base ?: ToolMode.Ask, r.json?.get("asks")?.bool ?: false), base,
+        r.json?.get("autoApprove")?.bool == true)
 }
 
-suspend fun AlmaApi.setDefaultToolMode(mode: ToolMode) {
-    check(backend.put("/api/settings", JsonValue.of("security" to JsonValue.of("defaultToolMode" to mode.id))))
+suspend fun AlmaApi.setDefaultToolMode(mode: ToolMode, approveAllOff: Boolean = false) {
+    val security = if (approveAllOff) JsonValue.of("defaultToolMode" to mode.id, "autoApproveToolRequests" to false)
+    else JsonValue.of("defaultToolMode" to mode.id)
+    check(backend.put("/api/settings", JsonValue.of("security" to security)))
 }
 
 suspend fun AlmaApi.setToolMode(threadId: String, mode: ToolMode) {

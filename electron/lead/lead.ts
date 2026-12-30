@@ -59,6 +59,7 @@ const HERDR_AGENT_EFFORTS: Readonly<Record<string, { efforts: readonly string[];
     omp: { efforts: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--thinking', e] },
     agy: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--effort', e] },
     grok: { efforts: ['low', 'medium', 'high', 'xhigh'], args: e => ['--reasoning-effort', e] },
+    codebuddy: { efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'], args: e => ['--effort', e] },
 };
 
 function resolveLeadEffort(agent: LeadAgent, effort: string | undefined): { effort?: string; herdrArgs: string[] } {
@@ -843,7 +844,7 @@ export class LeadService {
         const isolated = b.isolated === true;
         let agent: LeadAgent;
         if (b.agent !== undefined) {
-            if (!isAgent(b.agent)) throw new LeadError(400, 'agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok');
+            if (!isAgent(b.agent)) throw new LeadError(400, 'agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy');
             agent = b.agent;
         } else if (isolated && !cwd && !workspace && !computer) {
             agent = 'alma';
@@ -1666,7 +1667,7 @@ export class LeadService {
     async handoff(b: Record<string, unknown>): Promise<{ target: LinkRef; child: ChildView | null }> {
         const { ref: fromRef, p: fromP } = this.ref(b.from, 'from');
         const to = (b.to && typeof b.to === 'object' ? b.to : {}) as Record<string, unknown>;
-        if (!isAgent(to.agent)) throw new LeadError(400, 'to.agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok');
+        if (!isAgent(to.agent)) throw new LeadError(400, 'to.agent is alma, claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy');
         const agent = to.agent;
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const computer = await this.findComputer(to.computer);

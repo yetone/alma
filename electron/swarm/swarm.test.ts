@@ -183,6 +183,15 @@ describe('SwarmService', () => {
         expect((svc.snapshot({ pane: 'w1:p2' }) as { me: string }).me).toBe('parser');
     });
 
+    it('adds a CodeBuddy member; the helper it adds is one too, on its model', async () => {
+        await svc.add({ pane: 'w1:p1', name: 'seed', brief: 'b' });
+        const args = ['--model', 'tencent:hy-1'];
+        const r = await svc.add({ pane: 'w1:p1', name: 'scout', brief: 'Look around.', agent: 'codebuddy', model: 'tencent:hy-1' });
+        expect(herdr.starts.at(-1)).toMatchObject({ agent: 'codebuddy', title: 'scout', args });
+        await svc.add({ pane: r.added[0].pane, name: 'helper', brief: 'Help scout.' });
+        expect(herdr.starts.at(-1)).toMatchObject({ agent: 'codebuddy', title: 'helper', args });
+    });
+
     it('wakes a waiting member with posts that name it, once', async () => {
         await svc.add({ pane: 'w1:p1', name: 'parser', brief: 'b' });
         herdr.set('w1:p1', 'idle');

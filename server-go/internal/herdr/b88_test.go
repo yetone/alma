@@ -377,7 +377,7 @@ func TestB88Task(t *testing.T) {
 	var prompted string
 	f.calls["agent.prompt"] = func(p *jsonx.Object) (any, *jsonx.Object) { prompted = js(p); return map[string]any{}, nil }
 	reg, _ := hubReg(f)
-	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"agent":"gemini"}`, 400), `{"error":{"code":"bad_request","message":"agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok"}}`)
+	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"agent":"gemini"}`, 400), `{"error":{"code":"bad_request","message":"agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p2","text":"go"}`, 200), `{"error":{"code":"busy","message":"p2 is in the middle of a turn, so it can't take a task now. To only show the user where it is, run `+"`alma herdr card --pane p2`"+` (its card, nothing sent); to hand work over, wait until it is free, pick a free chat or open a new one"}}`)
 	wantJSON(t, routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"pane":"p1","text":"  "}`, 200), `{"error":{"code":"bad_request","message":"the task is empty"}}`)
 	f.attach = jsonx.NewObject()
@@ -585,6 +585,58 @@ func TestB88TaskDropsBlankTab(t *testing.T) {
 	routetest.Obj(t, reg, "POST", "/api/herdr/task", `{"workspace":"Alma","text":"go"}`, 200)
 	if a := f.argsOf("call tab.close"); a != nil {
 		t.Fatalf("closed a tab with another pane: %s", js(a))
+	}
+}
+
+// A task in a worktree of its own (a board's card) is a tab of the
+// repository's workspace; one opened for it loses its first, empty tab.
+func TestTaskInItsOwnWorktree(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	fresh := t.TempDir()
+	var tabs []string
+	f.calls["tab.create"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		tabs = append(tabs, js(p))
+		r := map[string]any{"tab": map[string]any{"tab_id": "t9"}, "root_pane": map[string]any{"pane_id": "p9"}}
+		if p.Has("worktree") {
+			r["worktree"] = map[string]any{"path": "/wt/red-fox", "branch": "red-fox"}
+		}
+		return r, nil
+	}
+	f.calls["workspace.create"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		if p.Has("worktree") {
+			t.Errorf("the workspace is in the worktree: %s", js(p))
+		}
+		v, _ := jsonx.Parse([]byte(strings.Replace(js(testSnap()), `"agent_status":"working","cwd":"/u/alma"}`,
+			`"agent_status":"working","cwd":"/u/alma"},{"pane_id":"p8","tab_id":"t8","workspace_id":"w8","cwd":`+js(fresh)+`}`, 1)))
+		f.snap = v
+		return map[string]any{"workspace": map[string]any{"workspace_id": "w8"}, "root_pane": map[string]any{"pane_id": "p8"}}, nil
+	}
+	f.calls["agent.prompt"] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"started": true}, nil }
+	for _, m := range []string{"agent.start", "tab.close", "tab.rename"} {
+		f.calls[m] = func(*jsonx.Object) (any, *jsonx.Object) { return map[string]any{"ok": true}, nil }
+	}
+	reg, _ := hubReg(f)
+	task := func(body string) *jsonx.Object {
+		r := routetest.Obj(t, reg, "POST", "/api/herdr/task", body, 200)
+		if r.Has("error") {
+			t.Fatalf("%s: %s", body, js(r))
+		}
+		return objOf(r.Val("result"))
+	}
+	got := task(`{"workspace":"Alma","text":"go","worktree":true}`)
+	if got.Val("branch") != "red-fox" || got.Val("cwd") != "/wt/red-fox" || len(tabs) != 1 || !strings.Contains(tabs[0], `"worktree":{"once":true}`) {
+		t.Fatalf("%s\n%v", js(got), tabs)
+	}
+	if a := f.argsOf("call tab.close"); a != nil {
+		t.Fatalf("closed %s", js(a))
+	}
+	got = task(`{"cwd":` + js(fresh) + `,"text":"go","new_workspace":true,"worktree":true}`)
+	if got.Val("pane_id") != "p9" || got.Val("workspace_id") != "w8" || got.Val("branch") != "red-fox" || len(tabs) != 2 || !strings.Contains(tabs[1], `"workspace_id":"w8"`) {
+		t.Fatalf("%s\n%v", js(got), tabs)
+	}
+	if a := f.argsOf("call tab.close"); a == nil || !strings.Contains(js(a), `"tab_id":"t8"`) {
+		t.Fatalf("the blank tab: %s", js(a))
 	}
 }
 

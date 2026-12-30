@@ -574,7 +574,7 @@ func followRefusal(thread, follower string) *jsonx.Object {
 // taskAgents are the kinds a herdr tab can start (electron/herdr/installed-agents.ts
 // HERDR_AGENT_KINDS), so `alma herdr new --agent omp` opens what the New Tab
 // menu does (Discord: morosoph).
-var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok"}
+var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy"}
 
 // task is POST /api/herdr/task: a task for a herdr chat.
 func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
@@ -584,7 +584,7 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 	}
 	agent := trimmedStr(b.Val("agent"))
 	if agent != "" && !slices.Contains(taskAgents, agent) {
-		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok")
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
 		return nil
 	}
 	h := s.session(r)
@@ -695,6 +695,7 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 		title:           trimmedStr(b.Val("title")),
 		args:            args,
 		newWorkspace:    newWorkspace,
+		worktree:        b.Val("worktree") == true,
 		callerWorkspace: callerWorkspace,
 		callerPane:      callerPane,
 		parentPane:      normalizePaneRef(trimmedStr(b.Val("parent_pane"))),
@@ -1106,7 +1107,7 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 					s.Runtime.Sources.Readers.ClearPaneHealth(pane)
 				}
 				if s.Runtime.Sleep != nil {
-					s.Runtime.Sleep.Wake(pane, -1)
+					s.Runtime.SleepOf(pane).Wake(pane, -1)
 				}
 			}
 			run.session, run.err = h.restartAgentWithOptions(pane, then, fallbackAgent, fallbackSession, permMode)
@@ -1161,7 +1162,7 @@ func (s *Service) permissionModeRoute(w http.ResponseWriter, r *http.Request, bo
 		return nil
 	}
 	if s.Runtime != nil && s.Runtime.Sleep != nil {
-		updated, err := s.Runtime.Sleep.SetPermissionMode(pane, mode)
+		updated, err := s.Runtime.SleepOf(pane).SetPermissionMode(pane, mode)
 		if err != nil {
 			return hubFailed(w, r, err)
 		}

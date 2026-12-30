@@ -50,6 +50,7 @@ type bdBoard struct {
 	Pause       string   `json:"pause"` // hours auto-run starts nothing, "14:00-18:00, 20:00-02:00"
 	Follow      bool     `json:"follow"`
 	ArchiveDone bool     `json:"archiveDone"`          // a card moved to Done has its chat archived
+	Worktrees   bool     `json:"worktrees"`            // each card starts in a git worktree of its own
 	ProjectDir  string   `json:"projectDir,omitempty"` // the project folder whose .alma/boards.json keeps it; "" = Alma's own file
 	Counts      bdCounts `json:"counts"`
 
@@ -112,6 +113,7 @@ type bdForm struct {
 	pause                    string // bdBoard.Pause
 	follow                   bool
 	archiveDone              bool   // bdBoard.ArchiveDone
+	worktrees                bool   // bdBoard.Worktrees
 	project                  bool   // kept in its project (bdBoard.ProjectDir != "")
 	issues                   bool   // syncs its repo's issues (bdBoard.Issues != nil)
 	issueLabel               string // only issues with this label

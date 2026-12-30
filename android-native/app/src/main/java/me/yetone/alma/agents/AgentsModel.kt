@@ -2324,9 +2324,12 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         rpc("workspace.move", mapOf("workspace_id" to workspace.id, "insert_index" to offset.toDouble()))
     }
 
-    /** Puts an image, or any file under `name`, on the Mac; returns its path there. */
-    suspend fun upload(data: ByteArray, mimeType: String, name: String? = null): String {
-        val path = "/api/herdr/upload" + (if (name != null) "?name=" + queryEncode(name) else "")
+    /** Puts an image, or any file under `name`, on the computer the chat runs
+     *  on; returns its path there. [machine] is the chat's workspace's: an
+     *  agent on another computer can't open a file on this one, so every
+     *  caller says which (postmortem/798). */
+    suspend fun upload(data: ByteArray, mimeType: String, name: String?, machine: String?): String {
+        val path = HerdrMedia.uploadPath(if (name != null) listOf("name" to name) else emptyList(), machine)
         val r = backend.request("POST", path, mapOf("content-type" to mimeType), data)
         val p = r.json?.get("path")?.string
         if (!r.isOK || p == null) {
@@ -2339,10 +2342,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     /** A file too big for one request through the relay (32 MiB a message)
      *  goes up in parts, appended in order on the computer. */
-    suspend fun upload(file: java.io.File, mimeType: String, name: String): String {
+    suspend fun upload(file: java.io.File, mimeType: String, name: String, machine: String?): String {
         val part = 8 * 1024 * 1024
         val size = file.length()
-        if (size <= part) return upload(withContext(Dispatchers.IO) { file.readBytes() }, mimeType, name)
+        if (size <= part) return upload(withContext(Dispatchers.IO) { file.readBytes() }, mimeType, name, machine)
         val id = java.util.UUID.randomUUID().toString().uppercase()
         var offset = 0L
         java.io.RandomAccessFile(file, "r").use { raf ->
@@ -2354,8 +2357,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                     raf.seek(offset)
                     raf.readFully(chunk)
                 }
-                var path = "/api/herdr/upload?name=" + queryEncode(name) + "&upload=" + id + "&offset=" + offset
-                if (done) path += "&done=1"
+                val part1 = listOf("name" to name, "upload" to id, "offset" to offset.toString())
+                val path = HerdrMedia.uploadPath(if (done) part1 + ("done" to "1") else part1, machine)
                 val r = backend.request("POST", path, mapOf("content-type" to mimeType), chunk)
                 if (!r.isOK) {
                     if (r.status == 415) throw AgentError("Update Alma on your computer to send files.")

@@ -37,6 +37,9 @@ final class ToolModesTests: XCTestCase {
             set { lock.withLock { stored = newValue } }
         }
         private var stored: [String] = []
+        /// What the last change of the settings said of "Auto-approve all".
+        var approvesAll: Bool? { lock.withLock { all } }
+        private var all: Bool?
 
         func request(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> HTTPResponse {
             if path.hasPrefix("/api/handoff/tool-approvals/grants") {
@@ -51,7 +54,9 @@ final class ToolModesTests: XCTestCase {
             }
             if method == "PUT", path == "/api/settings" {
                 let (gate, fail) = lock.withLock {
-                    stored.append(body.flatMap { JSONValue.parse($0) }?["security"]?["defaultToolMode"]?.string ?? "?")
+                    let security = body.flatMap { JSONValue.parse($0) }?["security"]
+                    stored.append(security?["defaultToolMode"]?.string ?? "?")
+                    all = security?["autoApproveToolRequests"]?.bool
                     return (putGate, fails)
                 }
                 if let gate { await gate.arrive() }
@@ -172,6 +177,27 @@ final class ToolModesTests: XCTestCase {
         XCTAssertEqual(made, "made")
         XCTAssertEqual(Array(backend.calls.dropFirst().prefix(2)), ["POST /api/threads", "PUT made bypass"])
         XCTAssertEqual(app.toolModes.chats["made"], .init(mode: .bypass, asks: true))
+    }
+
+    /// "Auto-approve all tool requests" is on over there: Settings shows it
+    /// as full access, and a mode picked there turns it off.
+    func testEverythingApproved() async throws {
+        let backend = FakeBackend()
+        backend.set(["threadIds": [String](), "modes": [String: String](), "defaultMode": "ask", "asks": false, "autoApprove": true])
+        let (app, api) = makeApp(backend)
+        await app.refreshToolMode(ToolModes.newChat)
+        XCTAssertEqual(app.toolModes.shownDefault, .bypass)
+        try await app.toolModes.setDefault(.auto, api: api)
+        XCTAssertEqual(app.toolModes.shownDefault, .auto, "stays while the computer is asked again")
+        XCTAssertFalse(app.toolModes.everything)
+        XCTAssertEqual(backend.settings, ["auto"])
+        XCTAssertEqual(backend.approvesAll, false)
+        try await app.toolModes.setDefault(.ask, api: api)
+        XCTAssertNil(backend.approvesAll, "off already: not written again")
+
+        backend.set(["threadIds": [String](), "modes": [String: String](), "defaultMode": "ask", "asks": false])
+        await app.refreshToolMode(ToolModes.newChat)
+        XCTAssertNil(app.toolModes.shownDefault, "a server that decides by itself")
     }
 
     /// "Default permission mode" on the computer: what a chat with none

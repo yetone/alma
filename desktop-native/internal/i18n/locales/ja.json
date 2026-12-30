@@ -364,7 +364,7 @@
         "askAnything": "何でも聞いてください — @ でファイル、/ でコマンド",
         "expandComposer": "入力欄を広げる",
         "collapseComposer": "入力欄を元に戻す",
-        "moreOptions": "その他のオプション",
+        "addMenu": "ファイルの追加など",
         "scheduledSend": {
             "menu": "予約送信…",
             "title": "予約送信",
@@ -1259,6 +1259,7 @@
         },
         "generalGroups": {
             "models": "モデル",
+            "permissions": "ツールの権限",
             "behavior": "動作",
             "system": "システム"
         },
@@ -4044,7 +4045,10 @@
         "quota": {
             "title": "利用枠の残り",
             "pin": "サイドバーに表示",
-            "unpin": "サイドバーに表示しない"
+            "unpin": "サイドバーに表示しない",
+            "off": "オフにする",
+            "offDone": "利用枠の残りをオフにしました",
+            "offHint": "今後は読み取りません。設定 → 一般 → 表示する機能 で戻せます。"
         },
         "background": {
             "shelf": "バックグラウンド",
@@ -7369,6 +7373,7 @@
         "parallelMore": "増やす",
         "follow": "パーソナルエージェントが追跡",
         "archiveDone": "完了したカードのチャットをアーカイブ",
+        "worktrees": "カードごとに Git ワークツリーを使う",
         "storeInProject": "プロジェクトに保存",
         "syncIssues": "Issue を同期",
         "issueLabel": "ラベルで絞り込む",

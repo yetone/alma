@@ -173,7 +173,11 @@ import java.util.UUID
 import kotlin.math.abs
 
 /** A pane's part of herdr's state that its page shows. */
-private data class PaneHere(val pane: HerdrPane, val name: String, val workspace: String?)
+private data class PaneHere(
+    val pane: HerdrPane, val name: String, val workspace: String?,
+    /** The other computer the pane runs on (HerdrWorkspace.machine): its files go there and its pictures are read there (postmortem/798). */
+    val machine: String?,
+)
 
 @Composable
 fun AgentPaneView(paneID: String) {
@@ -274,7 +278,7 @@ fun AgentPaneView(paneID: String) {
     // the page hears only of changes to its own part.
     val here by remember(agents, paneID) {
         derivedStateOf {
-            agents?.snapshot?.let { s -> s.pane(paneID)?.let { PaneHere(it, s.name(it), s.workspace(it.workspaceID)?.title) } }
+            agents?.snapshot?.let { s -> s.pane(paneID)?.let { s.workspace(it.workspaceID).let { ws -> PaneHere(it, s.name(it), ws?.title, ws?.machine) } } }
         }
     }
     val live = here?.pane
@@ -339,7 +343,7 @@ fun AgentPaneView(paneID: String) {
 
     Box(Modifier.fillMaxSize().background(ground)) {
         if (agents != null && pane != null) {
-            CompositionLocalProvider(LocalLightbox provides lightbox) {
+            CompositionLocalProvider(LocalLightbox provides lightbox, LocalHerdrMachine provides shown(pane)?.machine) {
                 // `.transition(.blurReplace)`
                 AnimatedContent(
                     current,
@@ -1278,8 +1282,9 @@ private fun AgentChatView(
     LaunchedEffect(restart?.started) {
         if (restart != null) agents.anchorRestart(pane.id, model.items.lastOrNull()?.id)
     }
-    DisposableEffect(model) {
-        lightbox.gallery = { model.items.flatMap { it.imageURLs } }
+    val machine = LocalHerdrMachine.current
+    DisposableEffect(model, machine) {
+        lightbox.gallery = { model.items.flatMap { it.imageURLs(machine) } }
         onDispose { }
     }
 
@@ -3596,6 +3601,8 @@ private fun AgentComposer(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    /** The other computer the pane runs on, where what is attached goes. */
+    val machine by rememberUpdatedState(LocalHerdrMachine.current)
     var text by remember { mutableStateOf("") }
     val attachments = remember { mutableStateListOf<ComposerAttachment>() }
     var sending by remember { mutableStateOf(false) }
@@ -3806,7 +3813,7 @@ private fun AgentComposer(
         attachments.add(attachment)
         Haptics.selection()
         try {
-            attachment.path = agents.upload(body, mime, name)
+            attachment.path = agents.upload(body, mime, name, machine)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -3829,7 +3836,7 @@ private fun AgentComposer(
             if (attachments.none { it.id == attachment.id }) return
             attachment.thumbnail = v.thumbnail?.let { thumbnail(it) }
             attachment.name = v.name
-            attachment.path = agents.upload(v.file, "video/mp4", v.name)
+            attachment.path = agents.upload(v.file, "video/mp4", v.name, machine)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -4766,9 +4773,11 @@ internal fun AttachmentPreview(a: ComposerAttachment) {
         val path = a.path
         if (a.fetches && path != null) {
             val api = LocalApp.current?.api(LocalHerdrComputer.current)
+            val machine = LocalHerdrMachine.current
             // Without the picture the tile has the file's name.
             LaunchedEffect(a, api) {
-                a.thumbnail = me.yetone.alma.support.ImageCache.image(HerdrMedia.url(path), api)?.asImageBitmap()
+                a.thumbnail = (listOf(HerdrMedia.url(path, machine)) + HerdrMedia.fallback(path, machine))
+                    .firstNotNullOfOrNull { me.yetone.alma.support.ImageCache.image(it, api) }?.asImageBitmap()
                 a.fetches = false
             }
         }
