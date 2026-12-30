@@ -976,3 +976,59 @@ func TestBotIMAttemptCompletion(t *testing.T) {
 		t.Errorf("silent sentinel leaked into Bot IM stream: %q", texts)
 	}
 }
+
+// TestBotDMMultiMarkdownPartsSelection: a bot bubble with multiple Markdown
+// text parts (e.g. progress updates between tool calls) must give each
+// markdown.View column a unique key so earlier parts do not collide on
+// "im-md", share state with the last part, or become unselectable.
+func TestBotDMMultiMarkdownPartsSelection(t *testing.T) {
+	dm := "th_bot_dm_multi_md_sel"
+	a := New()
+	a.botsEnsureMaps()
+	a.bots.bots = []api.BotProfile{{
+		ID: "pm", Slug: "product-manager", Name: "PM", Color: "#60a5fa",
+		DmThreadID: &dm, Enabled: true,
+	}}
+	t.Cleanup(a.Close)
+	base := time.Date(2026, 12, 28, 8, 40, 0, 0, time.UTC)
+	ts := a.state(dm)
+	ts.data = &api.ThreadWithMessages{Thread: api.Thread{ID: dm, Title: "PM"}}
+	ts.data.Messages = []api.Message{
+		botIMMsgAt(t, "u1", "user", base, map[string]any{"type": "text", "text": "check status"}),
+		botIMMsgAt(t, "b1", "assistant", base.Add(5*time.Second),
+			map[string]any{"type": "text", "text": "First plain progress update without markup."},
+			map[string]any{"type": "text", "text": "Second update pushed `74dff45` to `origin/main`."},
+			map[string]any{"type": "text", "text": "Third update verified `skillvet`.\n\n### Summary"},
+		),
+	}
+
+	tt := botIMTester(t, a, ts, true, false, 1100)
+	botIMPump(tt)
+
+	findContaining := func(sub string) ui.Rect {
+		t.Helper()
+		for _, txt := range tt.Texts() {
+			if strings.Contains(txt, sub) {
+				if r, ok := tt.Find(txt); ok {
+					return r
+				}
+			}
+		}
+		t.Fatalf("text containing %q not found in %q", sub, tt.Texts())
+		return ui.Rect{}
+	}
+
+	r1 := findContaining("Second update pushed")
+	tt.SetClipboard("")
+	tt.Press(r1.X+4, r1.Y+r1.H/2)
+	tt.Move(r1.X+r1.W-4, r1.Y+r1.H/2)
+	tt.Release(r1.X+r1.W-4, r1.Y+r1.H/2)
+	tt.Key(ui.Cmd, ui.KeyC)
+	got := tt.Clipboard()
+	if !strings.Contains(got, "Second update pushed") || !strings.Contains(got, "74dff45") {
+		t.Fatalf("dragging earlier markdown part copied %q, want second part text", got)
+	}
+	if strings.Contains(got, "skillvet") || strings.Contains(got, "\uFFFC") {
+		t.Fatalf("dragging earlier markdown part leaked later part or object rune: %q", got)
+	}
+}
