@@ -18,6 +18,19 @@ type CVIndTodo struct {
 	UpdatedAt  string `json:"updatedAt,omitempty"`
 }
 
+// CVIndTodos fetches the thread's saved todo list (GET /api/todos?threadId=).
+// The list outlives a restart in todos.json and is the only way back to it
+// after the realtime todo_update broadcasts were missed.
+func (c *Client) CVIndTodos(ctx context.Context, threadID string) ([]CVIndTodo, error) {
+	var out struct {
+		Todos []CVIndTodo `json:"todos"`
+	}
+	if err := c.do(ctx, "GET", "/api/todos?threadId="+url.QueryEscape(threadID), nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Todos, nil
+}
+
 // CVIndPlanBlock is planApiClient's PlanSnapshotBlock.
 type CVIndPlanBlock struct {
 	Ref             string `json:"ref"`
