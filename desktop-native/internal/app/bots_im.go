@@ -655,8 +655,10 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 				txt := strings.TrimSpace(piece)
 				switch {
 				case txt == "":
-				case !r.s.self && botIMMarkdownRe.MatchString(txt):
-					a.botIMMarkdownText(c, p, txt)
+				case !r.s.self && (botIMMarkdownRe.MatchString(txt) || a.ltEnabled()):
+					// Plain replies need the same block hook as Markdown. Hold
+					// the unfinished paragraph until the bot finishes writing.
+					a.ltHolding(r.live, func() { a.botIMMarkdownText(c, p, txt) })
 				default:
 					a.botIMText(c, p, txt, fg, r.s.self)
 				}
@@ -791,6 +793,8 @@ func (a *App) botIMMarkdownText(c *ui.Context, p *theme.Palette, text string) {
 		th.Text = p.Foreground
 		m.o.Theme = &th
 	}
+	// Settings can change while the bubble theme stays cached.
+	m.o.Around = a.ltAround(&m.o, p)
 	ui.Column(c.Key("im-md")).MinWidth(0).Shrink(1).Children(func() {
 		markdown.View(c, strings.TrimSpace(text), &m.o)
 	})

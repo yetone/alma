@@ -335,10 +335,14 @@ func (st *ltStore) abandoned(texts []string) bool {
 	return true
 }
 
+func (a *App) ltEnabled() bool {
+	return a.ltMode() != ltOriginal && a.client != nil && !a.lt().unsupported && !ltSame(a.ltLangs())
+}
+
 // ltAround is the hook views of agent replies take (Options.Around), or nil
 // with live translation off.
 func (a *App) ltAround(o *markdown.Options, p *theme.Palette) func(c *ui.Context, d *parser.Document, i int, build func()) {
-	if a.ltMode() == ltOriginal || a.client == nil || a.lt().unsupported || ltSame(a.ltLangs()) {
+	if !a.ltEnabled() {
 		return nil
 	}
 	return func(c *ui.Context, d *parser.Document, i int, build func()) {
