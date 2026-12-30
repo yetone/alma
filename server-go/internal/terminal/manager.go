@@ -33,6 +33,7 @@ type session struct {
 	cols, rows  float64 // pty.cols / pty.rows
 	proc        proc
 	shellName   string // the local shell file's basename, "" for a remote session
+	kittyFiles  *kittyFileRewriter
 	clients     map[*wsClient]bool
 	sizes       map[*wsClient]grid
 	sb          scrollback
@@ -103,6 +104,7 @@ func (m *Manager) createAt(spec Spec, workspaceID, threadID, name any, remote, b
 		rows:        g.rows,
 		proc:        p,
 		shellName:   shellNameOf(spec, remote),
+		kittyFiles:  newKittyFileRewriter(spec, remote),
 		clients:     map[*wsClient]bool{},
 		sizes:       map[*wsClient]grid{},
 		created:     make(chan struct{}),
@@ -262,6 +264,9 @@ wait:
 
 // output is ptyProcess.onData.
 func (m *Manager) output(s *session, data string) {
+	// File reads can take milliseconds; they must not hold every terminal's
+	// state behind the manager lock. Only one run goroutine writes a session.
+	data = s.kittyFiles.rewrite(data)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s.sb.append(data)
