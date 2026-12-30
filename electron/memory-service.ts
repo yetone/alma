@@ -1436,9 +1436,8 @@ export function parseMemoryResponse(response: string): ParsedMemory[] | null {
     const text = response.trim();
     if (text === 'NO_MEMORY') return [];
     const fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```$/i.exec(text);
-    // G5 accepts a label before explicit operations. Never infer
-    // legacy adds from strings quoted in prose.
-    const label = /^[^"`{}\[\]\r\n]+:[ \t]*(\[[\s\S]*\])$/.exec(text);
+    // G5 uses "Sure:" before explicit operations. Other labels may introduce examples.
+    const label = /^Sure:[ \t]*(\[[\s\S]*\])$/.exec(text);
     let items: unknown;
     try {
         items = JSON.parse(fence?.[1] ?? label?.[1] ?? text);

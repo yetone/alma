@@ -488,7 +488,7 @@ func (r *memoryRun) extract(ctx context.Context, conversation, ownerHint string,
 }
 
 var memoryFence = lazyre.New("(?is)^```(?:json)?[ \\t]*\\r?\\n(.*)\\r?\\n```$")
-var memoryLabel = lazyre.New("(?s)^[^\\[\\]{}\"`\\r\\n]+:[ \\t]*(\\[.*\\])$")
+var memoryLabel = lazyre.New("(?s)^Sure:[ \\t]*(\\[.*\\])$")
 var errInvalidMemoryResponse = errors.New("invalid memory operation array")
 
 // Keep this in sync with parseMemoryResponse in electron/memory-service.ts.
@@ -499,8 +499,7 @@ func parseMemoryResponse(text string) ([]memoryOp, bool) {
 	if text == "NO_MEMORY" {
 		return nil, true
 	}
-	// G5 also accepts a label before an explicit operation array.
-	// Do not infer adds from strings quoted in prose.
+	// G5 uses "Sure:" before explicit operations. Other labels may introduce examples.
 	labeled := false
 	if match := memoryFence.FindStringSubmatch(text); match != nil {
 		text = match[1]
