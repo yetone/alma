@@ -402,6 +402,8 @@ func (a *App) artRowMenu(c *ui.Context, m *ui.Menu, s *artState, n *api.ArtFileN
 	}
 	if webFileUI && !dir && m.Item(webDownloadLabel()).Chosen() {
 		a.webDownloadArtFile(s, n.Path)
+	} else if !dir && a.artCanRemoteDownload(s) && m.Item(webDownloadLabel()).Chosen() {
+		a.artDownloadFile(s, n.Path)
 	}
 	if a.artCanReveal(s) && m.Item(artRevealLabel()).Chosen() {
 		a.artRevealInFolder(s, n.Path)

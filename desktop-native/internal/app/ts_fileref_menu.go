@@ -53,12 +53,27 @@ func (a *App) tsFileRefMenu(url string) ([]ui.LinkMenuItem, bool) {
 			{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(a.tsFileRefAbs(raw)) }},
 		}, true
 	}
-	return []ui.LinkMenuItem{
+	items := []ui.LinkMenuItem{
 		{Label: i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"), Run: func() { a.update(func() { a.tsOpenFileRef(raw) }) }},
-		{Label: i18n.T("chat.endResource.openInApp", "Open in default app"), Run: func() { a.update(func() { a.tsOpenFileRefApp(raw) }) }},
-		{Label: fileRevealLabel(), Run: func() { a.update(func() { a.tsRevealFileRef(raw) }) }},
-		{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(a.tsFileRefAbs(raw)) }},
-	}, true
+	}
+	if !a.rcRemote() && a.artWorkspaceIsRemote(a.artS()) {
+		// SSH remote workspace mounted by this computer's backend: its paths
+		// are not on this disk, so the local Open in default app / Reveal
+		// would fail. Offer Download file instead.
+		if a.artCanRemoteDownload(a.artS()) {
+			items = append(items, ui.LinkMenuItem{Label: webDownloadLabel(), Run: func() { a.update(func() { a.artDownloadFile(a.artS(), a.tsFileRefAbs(raw)) }) }})
+		}
+	} else {
+		items = append(items,
+			ui.LinkMenuItem{Label: i18n.T("chat.endResource.openInApp", "Open in default app"), Run: func() { a.update(func() { a.tsOpenFileRefApp(raw) }) }},
+			ui.LinkMenuItem{Label: fileRevealLabel(), Run: func() { a.update(func() { a.tsRevealFileRef(raw) }) }},
+		)
+		if a.artCanRemoteDownload(a.artS()) {
+			items = append(items, ui.LinkMenuItem{Label: webDownloadLabel(), Run: func() { a.update(func() { a.artDownloadFile(a.artS(), a.tsFileRefAbs(raw)) }) }})
+		}
+	}
+	items = append(items, ui.LinkMenuItem{Label: i18n.T("chat.endResource.copyPath", "Copy path"), Run: func() { brLinkCopy(a.tsFileRefAbs(raw)) }})
+	return items, true
 }
 
 // tsFileRefAbs is the full path raw names: the workspace's file the tree

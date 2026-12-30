@@ -776,6 +776,9 @@ func (a *App) msgResourceCard(c *ui.Context, p *theme.Palette, r msgResource) {
 			if mn.Item(reveal).Chosen() && mygo.App.IsReady() {
 				a.rcReveal(r.path)
 			}
+			if a.rcCanDownload() && mn.Item(webDownloadLabel()).Chosen() {
+				a.sideDownloadPath(a.rcSide(), r.path)
+			}
 		}
 		mn.Separator()
 		if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {
