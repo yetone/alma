@@ -6,6 +6,28 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
+func TestHerdrReplySessionLinks(t *testing.T) {
+	prev := openCodeURL
+	var external []string
+	openCodeURL = func(u string) { external = append(external, u) }
+	t.Cleanup(func() { openCodeURL = prev })
+
+	a := New()
+	click := a.hdcMarkdown(paletteDark).reply.OnLinkClick
+	click("alma://thread/t1", 0)
+	if a.current != "t1" {
+		t.Errorf("thread link opened %q, want t1", a.current)
+	}
+	click("alma://thread/t2/message/s1", 0)
+	if j := a.srcS().jump; a.current != "t2" || j == nil || j.thread != "t2" || j.msg != "s1" {
+		t.Errorf("message link opened %q with jump %+v", a.current, j)
+	}
+	click("https://example.org", 0)
+	if len(external) != 1 || external[0] != "https://example.org" {
+		t.Errorf("external links = %v", external)
+	}
+}
+
 func TestSessionLinkParse(t *testing.T) {
 	cases := []struct {
 		in, id, slot string
