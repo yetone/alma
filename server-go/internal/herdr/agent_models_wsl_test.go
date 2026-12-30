@@ -68,6 +68,31 @@ func TestWslAgentModels(t *testing.T) {
 	}
 }
 
+// An absolute catalog path in a WSL config starts at the distro root, even
+// when the config came from the project's .codex directory (GitHub #1393).
+func TestWslCodexCatalogPaths(t *testing.T) {
+	for _, share := range []string{`\\wsl.localhost\Ubuntu`, `\\wsl$\Debian`} {
+		home := share + `\home\u`
+		codexHome := filepath.Join(home, ".codex")
+		project := share + `\work\app\.codex`
+		for _, c := range []struct{ raw, want string }{
+			{"/home/u/.codex/magpie-models.json", home + `\.codex\magpie-models.json`},
+			{"/opt/models.json", share + `\opt\models.json`},
+			{"models.json", filepath.Join(project, "models.json")},
+			{"//server/share/models.json", "//server/share/models.json"},
+		} {
+			merged := map[string]map[string]codexConfigEntry{
+				"": {"model_catalog_json": {value: c.raw, baseDir: project}},
+			}
+			got := codexCatalogCandidatesFromMerged(codexHome, home, merged)
+			want := []string{c.want, filepath.Join(codexHome, "models_cache.json")}
+			if !slices.Equal(got, want) {
+				t.Errorf("%s: %q gave %q, want %q", share, c.raw, got, want)
+			}
+		}
+	}
+}
+
 // An empty list says why, once per place; a good list later takes it back.
 func TestEmptyModelListSaysWhy(t *testing.T) {
 	s := &Service{DataDir: t.TempDir()}
