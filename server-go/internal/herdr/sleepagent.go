@@ -309,11 +309,14 @@ func (c *SleepCalls) sleepOp(d AgentDeps, paneID string, shown *jsonx.Object) er
 		}
 		d.Pause(250)
 	}
-	c.Asleep.MarkAsleep(paneID)
-	c.logf("[herdr] %s is asleep", paneID)
 	if c.Notice != nil {
 		c.Notice(paneID)
 	}
+	c.Asleep.MarkAsleep(paneID)
+	if c.Slept != nil {
+		c.Slept(paneID)
+	}
+	c.logf("[herdr] %s is asleep", paneID)
 	return nil
 }
 

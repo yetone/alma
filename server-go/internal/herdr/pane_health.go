@@ -808,39 +808,70 @@ func CodexScreenShowsNewSession(screen string) bool {
 	return false
 }
 
-// sleepNoticeMark and sleepNoticeEnd open and close sleepNoticeText.
+// sleepNoticeMark and sleepNoticeEndCompact open and close sleepNoticeBody
+// (with ASCII whitespace stripped for wrap-resilient end matching).
 const (
-	sleepNoticeMark = "[Alma] Asleep:"
-	sleepNoticeEnd  = "alma herdr sleep'"
+	sleepNoticeMark       = "[Alma] Asleep:"
+	sleepNoticeEndCompact = "almaherdrsleep"
 )
 
-// ScreenShowsAsleep is whether screen ends at Alma's sleep notice: the
-// notice (wrapped over any number of rows) and then only the shell's
-// prompt, at most two rows of it. Such a pane is a chat Alma put to sleep,
-// not an agent that crashed, even where the resume command its agent
-// printed on quitting sits above the notice (Discord: lzyleo.).
-func ScreenShowsAsleep(screen string) bool {
-	if screen == "" {
-		return false
+func stripASCIIWhite(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ' ', '\t', '\r':
+			continue
+		default:
+			b.WriteByte(s[i])
+		}
 	}
-	clean := stripHealthAnsi(screen)
+	return b.String()
+}
+
+// findSleepNoticeEnd locates the last sleep notice in clean (ANSI-stripped),
+// resilient to arbitrary terminal column wrapping (including wraps at word
+// spaces and POSIX's trailing closing quote wrapping onto its own row).
+func findSleepNoticeEnd(clean string) (rows []string, end int, compact string, ok bool) {
 	at := strings.LastIndex(clean, sleepNoticeMark)
-	if at < 0 || !looksLikeAnyShellPrompt(clean) {
-		return false
+	if at < 0 {
+		return nil, -1, "", false
 	}
-	// Rows wrap the notice anywhere, so its end is found in the rows
-	// joined; the rows after the one it ends on are the prompt.
-	rows := strings.Split(clean[at:], "\n")
-	joined := ""
-	end := -1
+	rows = strings.Split(clean[at:], "\n")
+	end = -1
 	for i, r := range rows {
-		joined += strings.TrimRight(r, " \t\r")
-		if strings.Contains(joined, sleepNoticeEnd) {
+		compact += stripASCIIWhite(r)
+		if strings.Contains(compact, sleepNoticeEndCompact) {
 			end = i
 			break
 		}
 	}
 	if end < 0 {
+		return nil, -1, "", false
+	}
+	if end+1 < len(rows) && strings.TrimSpace(rows[end+1]) == "'" {
+		end++
+		compact += "'"
+	}
+	return rows, end, compact, true
+}
+
+// ScreenShowsAsleep is whether screen ends at Alma's sleep notice: the
+// notice (wrapped over any number of rows, in POSIX `true '...'`, PowerShell
+// `# ...`, or cmd `rem ...` form) and then only the shell's prompt, at most
+// two rows of it. Such a pane is a chat Alma put to sleep, not an agent that
+// crashed, even where the resume command its agent printed on quitting sits
+// above the notice (Discord: lzyleo.; GitHub: #1397).
+func ScreenShowsAsleep(screen string) bool {
+	if screen == "" {
+		return false
+	}
+	clean := stripHealthAnsi(screen)
+	if !looksLikeAnyShellPrompt(clean) {
+		return false
+	}
+	rows, end, _, ok := findSleepNoticeEnd(clean)
+	if !ok {
 		return false
 	}
 	after := 0
@@ -850,6 +881,28 @@ func ScreenShowsAsleep(screen string) bool {
 		}
 	}
 	return after >= 1 && after <= 2
+}
+
+// screenShowsAsleepPending reports whether screen ends right at a sleep notice
+// that has just been typed into the shell before the shell prints its next
+// prompt (0 non-empty rows after the notice end).
+func screenShowsAsleepPending(screen string) bool {
+	if screen == "" {
+		return false
+	}
+	clean := stripHealthAnsi(screen)
+	rows, end, compact, ok := findSleepNoticeEnd(clean)
+	if !ok {
+		return false
+	}
+	for _, r := range rows[end+1:] {
+		if strings.TrimSpace(r) != "" {
+			return false
+		}
+	}
+	idx := strings.LastIndex(compact, sleepNoticeEndCompact)
+	rest := compact[idx+len(sleepNoticeEndCompact):]
+	return rest == "" || rest == "'"
 }
 
 // ParseScreenDisconnected detects when an agent has disconnected or exited to

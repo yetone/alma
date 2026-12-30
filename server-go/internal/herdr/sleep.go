@@ -122,6 +122,9 @@ type HerdrSleep struct {
 	woken     map[string]*sleepWoken
 	// wokeAt is when each chat last woke; Carry's woken may be gone sooner.
 	wokeAt map[string]float64
+	// markedAt is when MarkAsleep finished for a pane in this process
+	// (in-memory only), so pre-sleep cached screen reads cannot falsely wake it.
+	markedAt map[string]float64
 	// far: this is the list of other computers' sleeping chats (FarSleep).
 	// taken is each one's entry as that computer has it, chosen the
 	// permission mode picked here for one.
@@ -136,7 +139,7 @@ type HerdrSleep struct {
 // Alma server on this herdr: each reads it again when another changed it.
 // `legacy` files (one per data folder, before) are taken in once.
 func NewHerdrSleep(file string, legacy []string) *HerdrSleep {
-	s := &HerdrSleep{file: file, panes: newPaneMap(), woken: map[string]*sleepWoken{}, wokeAt: map[string]float64{}, Now: sleepNowMS}
+	s := &HerdrSleep{file: file, panes: newPaneMap(), woken: map[string]*sleepWoken{}, wokeAt: map[string]float64{}, markedAt: map[string]float64{}, Now: sleepNowMS}
 	s.reload()
 	took := false
 	for _, old := range legacy {
@@ -199,7 +202,19 @@ func (s *HerdrSleep) MarkAsleep(paneID string) {
 		return
 	}
 	p.Set("asleep", true)
+	if s.markedAt == nil {
+		s.markedAt = map[string]float64{}
+	}
+	s.markedAt[paneID] = s.Now()
 	s.save()
+}
+
+// MarkedAsleepAt returns the timestamp when MarkAsleep completed for paneID
+// in this process, or 0 if it was not marked asleep here.
+func (s *HerdrSleep) MarkedAsleepAt(paneID string) float64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.markedAt[paneID]
 }
 
 // PermissionMode returns the observed permission tier ("ask", "auto", or
@@ -273,6 +288,7 @@ func (s *HerdrSleep) Remove(paneID string) bool {
 
 func (s *HerdrSleep) remove(paneID string) bool {
 	s.refresh(true)
+	delete(s.markedAt, paneID)
 	if !s.panes.delete(paneID) {
 		return false
 	}
@@ -362,6 +378,7 @@ func (s *HerdrSleep) Prune(paneIDs map[string]bool) bool {
 	for _, id := range append([]string(nil), s.panes.order...) {
 		if !paneIDs[id] {
 			s.panes.delete(id)
+			delete(s.markedAt, id)
 			changed = true
 		}
 	}

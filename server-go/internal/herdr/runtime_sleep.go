@@ -11,6 +11,7 @@ import (
 	"math"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -294,24 +295,108 @@ func (r *Runtime) wakeShell(paneID string) error {
 	return err
 }
 
-// sleepNoticeText is the line a sleeping chat's shell shows: typed as a
-// command that does nothing (`true` with a quoted word, the same in sh,
-// bash, zsh and fish), led by a space so a shell that ignores such lines
-// keeps it out of its history.
-const sleepNoticeText = " true '[Alma] Asleep: this chat sat idle, so Alma quit its agent to free memory. The next message (alma herdr send, run or keys) starts it again in the same session. Settings: alma herdr sleep'"
+// sleepNoticeBody is the message left in a sleeping chat's shell so the
+// pane reads as sleep rather than a crash (Discord: ylorn, lzyleo.).
+// sleepNoticeText wraps it as a POSIX no-op (`true '...'`), led by a space
+// so shells that ignore space-prefixed commands keep it out of history.
+const (
+	sleepNoticeBody = "[Alma] Asleep: this chat sat idle, so Alma quit its agent to free memory. The next message (alma herdr send, run or keys) starts it again in the same session. Settings: alma herdr sleep"
+	sleepNoticeText = " true '" + sleepNoticeBody + "'"
+)
 
-// sleepNotice types sleepNoticeText into a chat whose agent was just put
-// to sleep: without it the pane fell back to a bare shell, and an agent
-// watching it took the sleep for a crash and resumed the session by hand
-// (Discord: ylorn). CallDirect: typing through Call would wake it again.
-// Not on Windows, whose shells have no `true` (a WSL distro's do).
+// sleepNoticeForShell returns a harmless no-op line carrying sleepNoticeBody
+// for shell (normalized by programName). On Windows native shells, PowerShell
+// and Nushell use `#` comments and cmd.exe uses `rem`, since they have no
+// POSIX `true` builtin.
+func sleepNoticeForShell(shell string, windowsLocal bool) string {
+	switch shell {
+	case "pwsh", "powershell", "nu":
+		return " # " + sleepNoticeBody
+	case "cmd":
+		return " rem " + sleepNoticeBody
+	case "zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh":
+		return sleepNoticeText
+	}
+	if windowsLocal {
+		return " # " + sleepNoticeBody
+	}
+	return sleepNoticeText
+}
+
+// paneShell returns the normalized shell name currently running in paneID
+// (e.g. "pwsh", "powershell", "cmd", "bash"), or "" when unknown.
+func (r *Runtime) paneShell(paneID string) string {
+	if isCoreID(paneID) && r.CoreSource != nil {
+		if t, err := r.CoreSource.terminal(fromCoreID(paneID)); err == nil && t != nil {
+			if sh := shellNameOf(t); shells[sh] {
+				return sh
+			}
+			if argv := strsOf(t.Val("argv")); len(argv) > 0 {
+				if sh := programName(argv[0]); shells[sh] {
+					return sh
+				}
+			}
+		}
+	}
+	if r.Router != nil {
+		if res, err := r.Router.CallDirect("pane.process_info", obj("pane_id", paneID), 3*time.Second); err == nil {
+			for _, v := range asAnyList(routeField(res, "process_info", "foreground_processes")) {
+				if argv := stringsIn(routeField(v, "argv")); len(argv) > 0 {
+					if sh := programName(argv[0]); shells[sh] {
+						return sh
+					}
+				}
+			}
+		}
+	}
+	if r.Sources != nil {
+		if p := r.PaneSession(paneID); p != nil {
+			for _, k := range []string{"terminal_title_stripped", "terminal_title"} {
+				title, _ := p.Val(k).(string)
+				title = strings.TrimSpace(title)
+				if title == "" {
+					continue
+				}
+				if sh := programName(title); shells[sh] {
+					return sh
+				}
+				switch strings.ToLower(title) {
+				case "command prompt":
+					return "cmd"
+				case "windows powershell":
+					return "powershell"
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// sleepNotice types a shell-appropriate sleep notice into a chat whose agent
+// was just put to sleep: without it the pane falls back to a bare shell, and
+// watchers or stale snapshots mistake sleep for a crash/disconnect (Discord:
+// ylorn, lzyleo.; GitHub: #1397). CallDirect: typing through Call would wake
+// it again.
 func (r *Runtime) sleepNotice(paneID string) {
-	if runtime.GOOS == "windows" && r.Router.remoteAddress(paneID) == "" {
+	r.sleepNoticeForOS(paneID, runtime.GOOS)
+}
+
+func (r *Runtime) sleepNoticeForOS(paneID, goos string) {
+	if r.Router == nil {
 		return
 	}
-	if _, err := r.Router.CallDirect("pane.send_text", obj("pane_id", paneID, "text", sleepNoticeText), 3*time.Second); err != nil {
+	windowsLocal := goos == "windows" && r.Router.remoteAddress(paneID) == ""
+	text := sleepNoticeText
+	if windowsLocal {
+		text = sleepNoticeForShell(r.paneShell(paneID), true)
+	}
+	if _, err := r.Router.CallDirect("pane.send_text", obj("pane_id", paneID, "text", text), 3*time.Second); err != nil {
 		return
 	}
-	time.Sleep(150 * time.Millisecond)
+	if r.Router.Sleep != nil {
+		r.Router.Sleep(150)
+	} else {
+		time.Sleep(150 * time.Millisecond)
+	}
 	_, _ = r.Router.CallDirect("pane.send_keys", obj("pane_id", paneID, "keys", []any{"enter"}), 3*time.Second)
 }
