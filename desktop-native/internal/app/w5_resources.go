@@ -333,6 +333,13 @@ func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 			if mn.Item(reveal).Chosen() && mygo.App.IsReady() {
 				a.rcReveal(path)
 			}
+			if !isDir && (a.rcCanDownload() || a.artCanRemoteDownload(s)) && mn.Item(webDownloadLabel()).Chosen() {
+				if a.rcCanDownload() {
+					a.sideDownloadPath(a.rcSide(), path)
+				} else {
+					a.artDownloadFile(s, path)
+				}
+			}
 		}
 		mn.Separator()
 		if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {

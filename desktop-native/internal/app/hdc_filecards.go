@@ -248,6 +248,11 @@ func (a *App) hdcFileCardFor(c *ui.Context, p *theme.Palette, sel *hdcSel, abs s
 				if mn.Item(revealLabel).Chosen() {
 					reveal()
 				}
+				if far || a.hdcSide().remote {
+					if mn.Item(webDownloadLabel()).Chosen() {
+						a.hdcDownloadSent(sel, abs)
+					}
+				}
 			}
 			mn.Separator()
 			if mn.Item(i18n.T("chat.endResource.copyPath", "Copy path")).Chosen() {

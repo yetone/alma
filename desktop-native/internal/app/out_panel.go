@@ -284,9 +284,10 @@ func (st *outPanelSt) threadCache(threadID string) *outCache {
 
 // outOps is what the panel can do with a file.
 type outOps struct {
-	attach   func(f outFile) // nil when there is no composer to attach to
-	reveal   func(f outFile) // nil when files are not on this computer
-	download func(f outFile) // browser download when webFileUI is active
+	attach         func(f outFile) // nil when there is no composer to attach to
+	reveal         func(f outFile) // nil when files are not on this computer
+	download       func(f outFile) // browser download when webFileUI is active; native Save As when remoteDownload
+	remoteDownload bool            // desktop-native download from another computer
 }
 
 // outPanel draws the panel's contents, filling the box it is given: one
@@ -570,7 +571,7 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			if ops.attach != nil && m.Item(i18n.T("outputs.attach", "Attach")).Chosen() {
 				ops.attach(f)
 			}
-			if webFileUI && ops.download != nil && f.abs != "" && m.Item(webDownloadLabel()).Chosen() {
+			if (webFileUI || ops.remoteDownload) && ops.download != nil && f.abs != "" && m.Item(webDownloadLabel()).Chosen() {
 				ops.download(f)
 			}
 			if !webFileUI && ops.reveal != nil && f.abs != "" && m.Item(artRevealLabel()).Chosen() {
@@ -611,8 +612,13 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			if ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
 				ops.download(f)
 			}
-		} else if !webFileUI && f.abs != "" && ghost.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
-			a.outEditor(f)
+		} else if !webFileUI && f.abs != "" {
+			if ops.remoteDownload && ops.download != nil && ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
+				ops.download(f)
+			}
+			if ghost.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
+				a.outEditor(f)
+			}
 		}
 	})
 	return move
@@ -1315,11 +1321,16 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		files, tasks = a.artOutputs(s, cur, a.states[cur].data.Messages)
 	}
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
+		ops := outOps{
 			attach:   func(f outFile) { a.artMentionPath(s, f.rel) },
 			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
 			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
-		})
+		}
+		if a.artCanRemoteDownload(s) {
+			ops.remoteDownload = true
+			ops.download = func(f outFile) { a.artDownloadFile(s, f.abs) }
+		}
+		a.outPanel(c, p, &s.outputs, files, tasks, ops)
 	})
 }
 
@@ -1370,7 +1381,7 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 		}
 	}
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
-		a.outPanel(c, p, &s.outputs, files, tasks, outOps{
+		ops := outOps{
 			attach: func(f outFile) {
 				if sel == nil || ps == nil {
 					a.showError(i18n.T("herdr.dock.chatGone", "That Herdr chat is no longer open, so nothing was added."))
@@ -1382,6 +1393,11 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 			},
 			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
 			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
-		})
+		}
+		if a.artCanRemoteDownload(s) {
+			ops.remoteDownload = true
+			ops.download = func(f outFile) { a.artDownloadFile(s, f.abs) }
+		}
+		a.outPanel(c, p, &s.outputs, files, tasks, ops)
 	})
 }
