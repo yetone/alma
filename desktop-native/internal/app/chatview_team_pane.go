@@ -52,7 +52,12 @@ type cvTeamPaneSaved struct {
 // cvTeamPaneLoad reads the persisted pane and members panel state, as the
 // page's initial useState values.
 func cvTeamPaneLoad(st *cvTeamState) {
-	membersOpen := cvLocalBool(cvTeamMembersKey, true)
+	// alma.team.membersOpen holds "1" (open) or "0" (hidden), as TeamPage's
+	// toggleMembers wrote it; no entry means open.
+	membersOpen := true
+	if v, ok := cvLocalGet(cvTeamMembersKey); ok {
+		membersOpen = v != "0"
+	}
 	if raw, ok := cvLocalGet(cvTeamPaneKey); ok {
 		var s cvTeamPaneSaved
 		if json.Unmarshal([]byte(raw), &s) == nil && s.ThreadID != "" {
