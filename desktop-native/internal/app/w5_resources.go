@@ -276,6 +276,10 @@ func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 	}
 	downloadFile := func() { a.webDownloadPath(a.rcSide(), path) }
 	canReview := !localDir && (ws != "" || (c1ArtIsAbs(path) && !hdcRunsWhenOpened(path)))
+	// sshRemote: an SSH remote workspace mounted by this computer's
+	// backend. Its paths are not on this disk, so local open and reveal
+	// would fail; the card offers Download file instead.
+	sshRemote := !webFileUI && !a.rcRemote() && a.artWorkspaceIsRemote(s)
 	openInSidebar := func() { a.w5ReviewInSidebar(path, rel, inWs, isDir) }
 	onOpen := openExternally
 	if webFileUI && !isDir {
@@ -310,6 +314,11 @@ func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 				onArrow = downloadFile
 				arrowLabel = webDownloadLabel()
 			}
+		} else if sshRemote {
+			if !isDir {
+				onArrow = func() { a.artDownloadFile(s, path) }
+				arrowLabel = webDownloadLabel()
+			}
 		} else {
 			onArrow = openExternally
 		}
@@ -321,6 +330,10 @@ func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 		if webFileUI {
 			if !isDir && mn.Item(webDownloadLabel()).Chosen() {
 				downloadFile()
+			}
+		} else if sshRemote {
+			if !isDir && mn.Item(webDownloadLabel()).Chosen() {
+				a.artDownloadFile(s, path)
 			}
 		} else {
 			if mn.Item(i18n.T("chat.endResource.openInApp", "Open in default app")).Chosen() {

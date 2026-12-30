@@ -565,7 +565,7 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 			if f.abs != "" && outViewKind(f.abs) != outViewNone && m.Item(i18n.T("artifactsUi.preview", "Preview")).Chosen() {
 				a.outViewOpen(st, f)
 			}
-			if !webFileUI && f.abs != "" && m.Item(i18n.T("herdr.chat.openInEditor", "Open in editor")).Chosen() {
+			if !webFileUI && !ops.remoteDownload && f.abs != "" && m.Item(i18n.T("herdr.chat.openInEditor", "Open in editor")).Chosen() {
 				a.outEditor(f)
 			}
 			if ops.attach != nil && m.Item(i18n.T("outputs.attach", "Attach")).Chosen() {
@@ -613,10 +613,11 @@ func (a *App) outFileRow(c *ui.Context, p *theme.Palette, st *outPanelSt, f outF
 				ops.download(f)
 			}
 		} else if !webFileUI && f.abs != "" {
-			if ops.remoteDownload && ops.download != nil && ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
-				ops.download(f)
-			}
-			if ghost.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
+			if ops.remoteDownload && ops.download != nil {
+				if ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
+					ops.download(f)
+				}
+			} else if ghost.build(c.Key("open"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
 				a.outEditor(f)
 			}
 		}
@@ -1323,8 +1324,10 @@ func (a *App) artOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 	ui.Column(c.Key("art-outputs")).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		ops := outOps{
 			attach:   func(f outFile) { a.artMentionPath(s, f.rel) },
-			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
 			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
+		}
+		if a.artCanReveal(s) {
+			ops.reveal = func(f outFile) { a.sideReveal(a.artSide(s), f.abs) }
 		}
 		if a.artCanRemoteDownload(s) {
 			ops.remoteDownload = true
@@ -1391,8 +1394,10 @@ func (a *App) artHdOutputsTab(c *ui.Context, p *theme.Palette, s *artState) {
 				d.text = outMention(d.text, f.rel)
 				d.caret, d.focus = len([]rune(d.text)), true
 			},
-			reveal:   func(f outFile) { a.sideReveal(a.artSide(s), f.abs) },
 			download: func(f outFile) { a.webDownloadArtFile(s, f.abs) },
+		}
+		if a.artCanReveal(s) {
+			ops.reveal = func(f outFile) { a.sideReveal(a.artSide(s), f.abs) }
 		}
 		if a.artCanRemoteDownload(s) {
 			ops.remoteDownload = true

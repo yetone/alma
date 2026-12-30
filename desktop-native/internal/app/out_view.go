@@ -181,8 +181,7 @@ func (a *App) outViewer(c *ui.Context, p *theme.Palette, st *outPanelSt, ops out
 					if ghost.build(c.Key("download"), p, apIDownload, webDownloadLabel()).Clicked() {
 						ops.download(outFile{abs: abs, path: abs})
 					}
-				}
-				if ghost.build(c.Key("editor"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
+				} else if ghost.build(c.Key("editor"), p, artFICode, i18n.T("herdr.chat.openInEditor", "Open in editor")).Clicked() {
 					edID, _ := a.edFavorite()
 					if err := edOpenAt(edID, abs, st.viewLine, 0); err != nil {
 						a.showError(err.Error())

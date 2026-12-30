@@ -212,6 +212,8 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 		"ws:ws-1:notes.md":        "remote notes bytes",
 		"ws:ws-1:README.md":       "# remote readme",
 		"ws:ws-1:out/report.md":   "# remote report",
+		"ws:ws-ssh:notes.md":      "ssh notes bytes",
+		"ws:ws-ssh:README.md":     "# remote readme",
 		"ws:ws-ssh:out/report.md": "# remote report",
 		"abs:/remote/loose.txt":   "loose remote bytes",
 	})
@@ -290,6 +292,9 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 	if refDl == nil {
 		t.Fatalf("tsFileRefMenu missing Download file: %+v", refItems)
 	}
+	if rcMenuItem(refItems, "Open in default app") == nil {
+		t.Fatalf("paired remote file ref menu must keep Open in default app: %+v", refItems)
+	}
 	dest2 := filepath.Join(t.TempDir(), "ref-notes.md")
 	saver.dest = dest2
 	refDl()
@@ -298,7 +303,8 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 		t.Errorf("file ref default save path = %q", def)
 	}
 
-	// 4. File preview header: Download file button next to Reveal.
+	// 4. Paired remote desktop preview header: Reveal is there and Download
+	// file is not stacked beside it as a duplicate icon.
 	s.files.view = artFileView{
 		path:    "README.md",
 		kind:    artKindText,
@@ -309,17 +315,12 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 		ui.Column(c).Fill().Children(func() { a.artPreviewHeader(c, p, s) })
 	}, 600, 60)
 	ptt.Frame()
-	if _, ok := ptt.Find("Download file"); !ok {
-		t.Fatalf("preview header missing Download file: %v", ptt.Texts())
+	if _, ok := ptt.Find(artRevealLabel()); !ok {
+		t.Fatalf("paired remote preview header missing %q: %v", artRevealLabel(), ptt.Texts())
 	}
-	dest3 := filepath.Join(t.TempDir(), "README.md")
-	saver.dest = dest3
-	ptt.Click("Download file")
-	ptt.Frame()
-	if def := rcAsked(t, saver); def != rcDefaultSavePath("README.md") {
-		t.Errorf("preview default save path = %q", def)
+	if _, ok := ptt.Find("Download file"); ok {
+		t.Fatalf("paired remote preview header must not duplicate Download file: %v", ptt.Texts())
 	}
-	rcPump(t, uiCh, func() bool { return rcFileIs(dest3, "# remote readme") })
 
 	// 5. Workspace Files tree row menu.
 	s.files.tree = []*api.ArtFileNode{{Name: "notes.md", Path: "notes.md", Type: "file"}}
@@ -371,6 +372,19 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 	}
 	rcPump(t, uiCh, func() bool { return rcFileIs(dest5, "# remote report") })
 	rcPump(t, uiCh, func() bool { return rcHasToast(a, "Downloaded", "report.md") })
+	if _, ok := ott.Find("Open in editor"); ok {
+		t.Fatalf("remote Outputs row must not offer local Open in editor: %v", ott.Texts())
+	}
+	if err := ott.RightClick("report.md"); err != nil {
+		t.Fatal(err)
+	}
+	ott.Frame()
+	if menu := ott.Menu(); !rcHasItem(menu, "Download file") || !rcHasItem(menu, artRevealLabel()) || rcHasItem(menu, "Open in editor") {
+		t.Fatalf("paired remote Outputs row menu = %v, want Download file and Reveal, no local Open in editor", menu)
+	}
+	if err := ott.ChooseMenuItem("Preview"); err != nil {
+		t.Fatal(err)
+	}
 
 	// 7. SSH remote workspace on a local chat: the workspace files-binary
 	// route downloads through the local server.
@@ -405,6 +419,105 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 		t.Errorf("SSH outputs default save path = %q", def)
 	}
 	rcPump(t, uiCh2, func() bool { return rcFileIs(dest6, "# remote report") })
+	if _, ok := sott.Find("Open in editor"); ok {
+		t.Fatalf("SSH workspace Outputs must not offer local Open in editor: %v", sott.Texts())
+	}
+	if _, ok := sott.Find(artRevealLabel()); ok {
+		t.Fatalf("SSH workspace Outputs must not offer local %q: %v", artRevealLabel(), sott.Texts())
+	}
+	if err := sott.RightClick("report.md"); err != nil {
+		t.Fatal(err)
+	}
+	sott.Frame()
+	if menu := sott.Menu(); !rcHasItem(menu, "Download file") || rcHasItem(menu, artRevealLabel()) || rcHasItem(menu, "Open in editor") {
+		t.Fatalf("SSH workspace Outputs row menu = %v, want Download file and no local Reveal/Open in editor", menu)
+	}
+	if err := sott.ChooseMenuItem("Preview"); err != nil {
+		t.Fatal(err)
+	}
+
+	// SSH workspace preview header: Download file fills the slot Reveal
+	// cannot use, and downloads the file.
+	ss.files.view = artFileView{
+		path:    "README.md",
+		kind:    artKindText,
+		content: &api.ArtFileContent{Content: "# remote readme", Language: "markdown", Path: "README.md"},
+	}
+	sptt := ui.NewTester(func(c *ui.Context) {
+		p := sa.palette(c)
+		ui.Column(c).Fill().Children(func() { sa.artPreviewHeader(c, p, ss) })
+	}, 600, 60)
+	sptt.Frame()
+	if _, ok := sptt.Find("Download file"); !ok {
+		t.Fatalf("SSH workspace preview header missing Download file: %v", sptt.Texts())
+	}
+	if _, ok := sptt.Find(artRevealLabel()); ok {
+		t.Fatalf("SSH workspace preview header must hide %q: %v", artRevealLabel(), sptt.Texts())
+	}
+	dest7 := filepath.Join(t.TempDir(), "ssh-README.md")
+	saver.dest = dest7
+	if err := sptt.Click("Download file"); err != nil {
+		t.Fatal(err)
+	}
+	sptt.Frame()
+	if def := rcAsked(t, saver); def != rcDefaultSavePath("README.md") {
+		t.Errorf("SSH preview default save path = %q", def)
+	}
+	rcPump(t, uiCh2, func() bool { return rcFileIs(dest7, "# remote readme") })
+
+	// SSH workspace file card: the quick arrow downloads; the menu drops the
+	// local Open in default app / Show in Finder that cannot reach the file.
+	sres := msgResource{typ: "file", path: rcJoin(wsDir, "notes.md"), title: "notes.md"}
+	stt := ui.NewTester(func(c *ui.Context) {
+		p := sa.palette(c)
+		ui.Column(c).Fill().Padding(8).Children(func() { sa.w5FileCard(c, p, sres, wsDir) })
+	}, 420, 120)
+	stt.Frame()
+	if _, ok := stt.Find("Download file"); !ok {
+		t.Fatalf("SSH file card missing Download file arrow: %v", stt.Texts())
+	}
+	stt.RightClick("Open notes.md")
+	stt.Frame()
+	smenu := stt.Menu()
+	if !rcHasItem(smenu, "Download file") || !rcHasItem(smenu, "Preview in sidebar") || !rcHasItem(smenu, "Copy path") {
+		t.Fatalf("SSH file card menu = %v, want Preview in sidebar, Download file, Copy path", smenu)
+	}
+	for _, bad := range []string{"Open in default app", "Show in Finder", "Show in File Explorer", artRevealLabel()} {
+		if rcHasItem(smenu, bad) {
+			t.Fatalf("SSH file card menu must not offer local %q: %v", bad, smenu)
+		}
+	}
+	dest8 := filepath.Join(t.TempDir(), "ssh-notes.md")
+	saver.dest = dest8
+	if err := stt.ChooseMenuItem("Download file"); err != nil {
+		t.Fatal(err)
+	}
+	if def := rcAsked(t, saver); def != rcDefaultSavePath("notes.md") {
+		t.Errorf("SSH card default save path = %q", def)
+	}
+	rcPump(t, uiCh2, func() bool { return rcFileIs(dest8, "ssh notes bytes") })
+
+	// SSH workspace inline file reference: no broken local open/reveal.
+	sref, ok := sa.tsFileRefMenu(tsFileRefScheme + "notes.md")
+	if !ok {
+		t.Fatal("SSH tsFileRefMenu: not a file reference")
+	}
+	srefDl := rcMenuItem(sref, "Download file")
+	if srefDl == nil {
+		t.Fatalf("SSH file ref menu missing Download file: %+v", sref)
+	}
+	for _, bad := range []string{"Open in default app", "Show in Finder", "Show in File Explorer", fileRevealLabel()} {
+		if rcMenuItem(sref, bad) != nil {
+			t.Fatalf("SSH file ref menu must not offer local %q: %+v", bad, sref)
+		}
+	}
+	dest9 := filepath.Join(t.TempDir(), "ssh-ref-notes.md")
+	saver.dest = dest9
+	srefDl()
+	rcPump(t, uiCh2, func() bool { return rcFileIs(dest9, "ssh notes bytes") })
+	if def := rcAsked(t, saver); def != rcDefaultSavePath("notes.md") {
+		t.Errorf("SSH file ref default save path = %q", def)
+	}
 
 	// 8. Local chat negative control: no remote download surfaces at all.
 	localDir := t.TempDir()
@@ -442,6 +555,9 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 	if rcMenuItem(lref, "Download file") != nil {
 		t.Fatalf("local file ref menu must not offer Download file: %+v", lref)
 	}
+	if rcMenuItem(lref, "Open in default app") == nil || rcMenuItem(lref, fileRevealLabel()) == nil {
+		t.Fatalf("local file ref menu must keep Open in default app and %q: %+v", fileRevealLabel(), lref)
+	}
 	ls.files.view = artFileView{
 		path:    "report.md",
 		kind:    artKindText,
@@ -455,6 +571,9 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 	if _, ok := lptt.Find("Download file"); ok {
 		t.Fatalf("local preview header must not offer Download file")
 	}
+	if _, ok := lptt.Find(artRevealLabel()); !ok {
+		t.Fatalf("local preview header must keep %q: %v", artRevealLabel(), lptt.Texts())
+	}
 	lott := ui.NewTester(func(c *ui.Context) {
 		p := la.palette(c)
 		ui.Column(c).Width(340).Height(480).Children(func() { la.artOutputsTab(c, p, ls) })
@@ -462,6 +581,9 @@ func TestRemoteDesktopDownloadAcrossCardsExplorerPreviewAndOutputs(t *testing.T)
 	lott.Frame()
 	if _, ok := lott.Find("Download file"); ok {
 		t.Fatalf("local Outputs panel must not offer Download file: %v", lott.Texts())
+	}
+	if _, ok := lott.Find("Open in editor"); !ok {
+		t.Fatalf("local Outputs panel must keep Open in editor: %v", lott.Texts())
 	}
 }
 

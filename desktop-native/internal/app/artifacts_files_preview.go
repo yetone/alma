@@ -148,7 +148,7 @@ func (a *App) artPreview(c *ui.Context, p *theme.Palette, s *artState) {
 					a.webDownloadArtFile(s, v.path)
 				}
 			} else {
-				if !webFileUI && a.artCanRemoteDownload(s) && !v.missing && v.path != "" {
+				if !webFileUI && a.artCanRemoteDownload(s) && !a.artCanReveal(s) && !v.missing && v.path != "" {
 					b := mgBtn(c.Key("pv-download-unsup"), p, btnOpt{V: btnOutline, Sm: true, Label: webDownloadLabel()}).
 						Margin(9.75, 0, 0, 0)
 					if b.Clicked() {
@@ -277,7 +277,7 @@ func (a *App) artPreviewHeader(c *ui.Context, p *theme.Palette, s *artState) {
 				a.webDownloadArtFile(s, v.path)
 			}
 		} else {
-			if !webFileUI && a.artCanRemoteDownload(s) && !st.editing && !v.missing && v.path != "" && v.kind != artKindDir {
+			if !webFileUI && a.artCanRemoteDownload(s) && !a.artCanReveal(s) && !st.editing && !v.missing && v.path != "" && v.kind != artKindDir {
 				if btn.build(c.Key("pv-download"), p, apIDownload, webDownloadLabel()).Clicked() {
 					a.artDownloadFile(s, v.path)
 				}
