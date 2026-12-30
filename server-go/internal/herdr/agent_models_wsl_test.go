@@ -177,3 +177,246 @@ func TestWslListScript(t *testing.T) {
 		t.Errorf("a Windows shim counts: %s", s)
 	}
 }
+
+func TestWslCodexCatalogPathResolution(t *testing.T) {
+	wslHome := `\\wsl.localhost\Ubuntu\home\user`
+	wslCodex := `\\wsl.localhost\Ubuntu\home\user\.codex`
+	wslFallback := `\\wsl.localhost\Ubuntu\home\user\.codex\models_cache.json`
+	legacyHome := `\\wsl$\Ubuntu\home\user`
+	legacyCodex := `\\wsl$\Ubuntu\home\user\.codex`
+	legacyFallback := `\\wsl$\Ubuntu\home\user\.codex\models_cache.json`
+	slashHome := "//wsl.localhost/Ubuntu/home/user"
+	slashCodex := "//wsl.localhost/Ubuntu/home/user/.codex"
+	slashFallback := "//wsl.localhost/Ubuntu/home/user/.codex/models_cache.json"
+
+	cases := []struct {
+		name      string
+		codexHome string
+		homeDir   string
+		baseDir   string
+		raw       string
+		profile   string
+		want      []string
+	}{
+		{
+			name:      "wsl.localhost posix absolute",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   wslCodex,
+			raw:       "/home/user/.codex/magpie-models.json",
+			want:      []string{`\\wsl.localhost\Ubuntu\home\user\.codex\magpie-models.json`, wslFallback},
+		},
+		{
+			name:      "wsl$ posix absolute",
+			codexHome: legacyCodex,
+			homeDir:   legacyHome,
+			baseDir:   legacyCodex,
+			raw:       "/home/user/.codex/magpie-models.json",
+			want:      []string{`\\wsl$\Ubuntu\home\user\.codex\magpie-models.json`, legacyFallback},
+		},
+		{
+			name:      "forward-slash wsl.localhost posix absolute",
+			codexHome: slashCodex,
+			homeDir:   slashHome,
+			baseDir:   slashCodex,
+			raw:       "/opt/magpie/models.json",
+			want:      []string{"//wsl.localhost/Ubuntu/opt/magpie/models.json", slashFallback},
+		},
+		{
+			name:      "wsl relative path",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   wslCodex,
+			raw:       "magpie-models.json",
+			want:      []string{`\\wsl.localhost\Ubuntu\home\user\.codex\magpie-models.json`, wslFallback},
+		},
+		{
+			name:      "wsl dot-relative and parent-relative",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   `\\wsl.localhost\Ubuntu\home\user\proj\.codex`,
+			raw:       "../magpie-models.json",
+			want:      []string{`\\wsl.localhost\Ubuntu\home\user\proj\magpie-models.json`, wslFallback},
+		},
+		{
+			name:      "wsl tilde path",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   wslCodex,
+			raw:       "~/.codex/magpie-models.json",
+			want:      []string{`\\wsl.localhost\Ubuntu\home\user\.codex\magpie-models.json`, wslFallback},
+		},
+		{
+			name:      "wsl already UNC path",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   wslCodex,
+			raw:       `\\wsl.localhost\Ubuntu\opt\magpie\models.json`,
+			want:      []string{`\\wsl.localhost\Ubuntu\opt\magpie\models.json`, wslFallback},
+		},
+		{
+			name:      "wsl already wsl$ UNC path",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   wslCodex,
+			raw:       `\\wsl$\Debian\opt\magpie\models.json`,
+			want:      []string{`\\wsl$\Debian\opt\magpie\models.json`, wslFallback},
+		},
+		{
+			name:      "wsl Windows drive path",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   wslCodex,
+			raw:       `C:\Users\me\magpie-models.json`,
+			want:      []string{`C:\Users\me\magpie-models.json`, wslFallback},
+		},
+		{
+			name:      "wsl posix absolute equal to fallback deduplicates",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   wslCodex,
+			raw:       "/home/user/.codex/models_cache.json",
+			want:      []string{wslFallback},
+		},
+		{
+			name:      "wsl profile override posix absolute",
+			codexHome: wslCodex,
+			homeDir:   wslHome,
+			baseDir:   wslCodex,
+			profile:   "magpie",
+			raw:       "/opt/magpie/profile-models.json",
+			want:      []string{`\\wsl.localhost\Ubuntu\opt\magpie\profile-models.json`, wslFallback},
+		},
+		{
+			name:      "wsl extended-length UNC posix absolute",
+			codexHome: `\\?\UNC\wsl.localhost\Ubuntu\home\user\.codex`,
+			homeDir:   `\\?\UNC\wsl.localhost\Ubuntu\home\user`,
+			baseDir:   `\\?\UNC\wsl.localhost\Ubuntu\home\user\.codex`,
+			raw:       "/home/user/.codex/magpie-models.json",
+			want:      []string{`\\wsl.localhost\Ubuntu\home\user\.codex\magpie-models.json`, wslFallback},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			merged := map[string]map[string]codexConfigEntry{"": {}}
+			if tc.profile != "" {
+				merged[""]["profile"] = codexConfigEntry{value: tc.profile, baseDir: tc.baseDir}
+				merged["profiles."+tc.profile] = map[string]codexConfigEntry{
+					"model_catalog_json": {value: tc.raw, baseDir: tc.baseDir},
+				}
+			} else {
+				merged[""]["model_catalog_json"] = codexConfigEntry{value: tc.raw, baseDir: tc.baseDir}
+			}
+			got := codexCatalogCandidatesFromMerged(tc.codexHome, tc.homeDir, merged)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	// Non-WSL local paths must continue to resolve normally.
+	localHome := t.TempDir()
+	localCodex := filepath.Join(localHome, ".codex")
+	localFallback := filepath.Join(localCodex, "models_cache.json")
+	localAbs := filepath.Join(localHome, "custom-models.json")
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want []string
+	}{
+		{"local abs", localAbs, []string{localAbs, localFallback}},
+		{"local rel", "rel-models.json", []string{filepath.Join(localCodex, "rel-models.json"), localFallback}},
+		{"local tilde", "~/tilde-models.json", []string{filepath.Join(localHome, "tilde-models.json"), localFallback}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			merged := map[string]map[string]codexConfigEntry{
+				"": {"model_catalog_json": {value: tc.raw, baseDir: localCodex}},
+			}
+			got := codexCatalogCandidatesFromMerged(localCodex, localHome, merged)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// End-to-end regression test for yetone/alma#1393: on Windows + WSL2, a Codex
+// config.toml inside \\wsl.localhost\Ubuntu (or \\wsl$\Ubuntu) pointing
+// model_catalog_json to a Linux absolute path like
+// "/home/user/.codex/magpie-models.json" with no models_cache.json fallback
+// must load the catalog models and current default via GET /api/herdr/models.
+func TestWslCodexModelsRouteLoadsPosixCatalog(t *testing.T) {
+	wslFS := t.TempDir()
+	codexDir := filepath.Join(wslFS, "home", "user", ".codex")
+	if err := os.MkdirAll(codexDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(codexDir, "config.toml"),
+		[]byte("model_provider = \"magpie\"\nmodel_catalog_json = \"/home/user/.codex/magpie-models.json\"\n"),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(codexDir, "magpie-models.json"),
+		[]byte(`{"models":[{"slug":"magpie/gpt-6.3","display_name":"GPT-6.3 via Magpie","visibility":"list","priority":1,"supported_reasoning_levels":[{"effort":"medium"},{"effort":"high"}]},{"slug":"magpie/gpt-6.2","visibility":"list","priority":2}]}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	oldRead := codexReadFile
+	t.Cleanup(func() { codexReadFile = oldRead })
+	codexReadFile = func(p string) ([]byte, error) {
+		distro, posix, ok := wslGuestFolder(stripWinLongUNC(p))
+		if !ok || distro != "Ubuntu" {
+			return nil, os.ErrNotExist
+		}
+		rel := strings.TrimPrefix(posix, "/")
+		return os.ReadFile(filepath.Join(wslFS, filepath.FromSlash(rel)))
+	}
+
+	s := &Service{DataDir: t.TempDir()}
+	s.models.cachePath = func() string { return "" }
+	s.models.wslFolder = func(p string) string { return `\\wsl.localhost\Ubuntu` + strings.ReplaceAll(p, "/", `\`) }
+
+	for _, cwd := range []string{
+		`\\wsl.localhost\Ubuntu\home\user`,
+		`\\wsl$\Ubuntu\home\user`,
+		`/home/user`,
+	} {
+		q := "?agent=codex&cwd=" + strings.NewReplacer(`\`, "%5C", "$", "%24").Replace(cwd)
+		got := modelsOf(t, s, q)
+		if !strings.Contains(got, `"id":"magpie/gpt-6.3"`) ||
+			!strings.Contains(got, `"id":"magpie/gpt-6.2"`) ||
+			!strings.Contains(got, `"current":{"model":"magpie/gpt-6.3"}`) {
+			t.Errorf("cwd=%q: unexpected response %s", cwd, got)
+		}
+	}
+
+	// Project .codex/config.toml inside WSL with a relative model_catalog_json overrides user config.
+	projCodexDir := filepath.Join(wslFS, "home", "user", "proj", ".codex")
+	if err := os.MkdirAll(projCodexDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(projCodexDir, "config.toml"),
+		[]byte("model = \"proj/custom\"\nmodel_catalog_json = \"proj-models.json\"\n"),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(projCodexDir, "proj-models.json"),
+		[]byte(`{"models":[{"slug":"proj/custom","visibility":"list","priority":0}]}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	projQ := "?agent=codex&cwd=" + strings.NewReplacer(`\`, "%5C").Replace(`\\wsl.localhost\Ubuntu\home\user\proj`)
+	if got := modelsOf(t, s, projQ); !strings.Contains(got, `"id":"proj/custom"`) || !strings.Contains(got, `"current":{"model":"proj/custom"}`) {
+		t.Errorf("project override: unexpected response %s", got)
+	}
+}

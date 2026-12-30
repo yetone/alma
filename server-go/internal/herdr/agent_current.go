@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -324,12 +325,72 @@ func GrokConfigModels(catalog []AgentModel, configText string) []AgentModel {
 	return out
 }
 
+// codexReadFile reads Codex config and catalog files (a variable for tests
+// that simulate WSL UNC paths on non-Windows hosts).
+var codexReadFile = os.ReadFile
+
+// stripWinLongUNC normalizes Windows extended-length UNC paths
+// (`\\?\UNC\host\share\...` -> `\\host\share\...`).
+func stripWinLongUNC(p string) string {
+	if len(p) >= 8 && strings.EqualFold(p[:8], `\\?\unc\`) {
+		return `\\` + p[8:]
+	}
+	return p
+}
+
+// wslSharePrefix returns the `\\wsl.localhost\<distro>` or `\\wsl$\<distro>`
+// (or forward-slash equivalent) prefix of p, or "" if p is not a WSL UNC path.
+func wslSharePrefix(p string) string {
+	return wslShareRe.FindString(stripWinLongUNC(p))
+}
+
+func wslJoinPosix(share, posix string) string {
+	clean := path.Clean(posix)
+	if !strings.HasPrefix(clean, "/") {
+		clean = "/" + clean
+	}
+	if strings.Contains(share, `\`) {
+		return share + strings.ReplaceAll(clean, "/", `\`)
+	}
+	return share + clean
+}
+
+func isWindowsOrUNCAbs(p string) bool {
+	if strings.HasPrefix(p, `\\`) || strings.HasPrefix(p, "//") || strings.HasPrefix(p, `/\`) || strings.HasPrefix(p, `\/`) {
+		return true
+	}
+	return len(p) >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
+}
+
+func joinConfigPath(base string, elems ...string) string {
+	if share := wslSharePrefix(base); share != "" {
+		if _, basePosix, ok := wslGuestFolder(stripWinLongUNC(base)); ok {
+			parts := make([]string, 0, 1+len(elems))
+			parts = append(parts, basePosix)
+			for _, e := range elems {
+				parts = append(parts, strings.ReplaceAll(e, `\`, "/"))
+			}
+			return wslJoinPosix(share, path.Join(parts...))
+		}
+	}
+	return filepath.Join(append([]string{base}, elems...)...)
+}
+
+func dirConfigPath(file string) string {
+	if share := wslSharePrefix(file); share != "" {
+		if _, posix, ok := wslGuestFolder(stripWinLongUNC(file)); ok {
+			return wslJoinPosix(share, path.Dir(posix))
+		}
+	}
+	return filepath.Dir(file)
+}
+
 func expandConfigHome(raw, home string) string {
 	if raw == "~" {
 		return home
 	}
 	if strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
-		return filepath.Join(home, raw[2:])
+		return joinConfigPath(home, raw[2:])
 	}
 	return raw
 }
@@ -430,7 +491,11 @@ func firstExistingFile(paths ...string) string {
 // first readable catalog file (lowest finite numeric priority, else first visible).
 func codexCatalogDefaultModel(paths []string) string {
 	for _, file := range paths {
-		obj := readJSONObject(file)
+		b, err := codexReadFile(file)
+		if err != nil {
+			continue
+		}
+		obj := parseJSONObjectBytes(b, false)
 		if obj == nil {
 			continue
 		}
@@ -477,22 +542,25 @@ func readCodexConfigLayers(r AgentConfigRoots) (codexHome string, merged map[str
 	home := jsonx.TrimJS(r.Env["CODEX_HOME"])
 	if home != "" {
 		home = expandConfigHome(home, homeDir)
+		if share := wslSharePrefix(homeDir); share != "" && linuxAbs(home) {
+			home = wslJoinPosix(share, home)
+		}
 	} else {
-		home = filepath.Join(homeDir, ".codex")
+		home = joinConfigPath(homeDir, ".codex")
 	}
-	files := []string{filepath.Join(home, "config.toml")}
+	files := []string{joinConfigPath(home, "config.toml")}
 	if r.Cwd != "" {
-		files = append(files, filepath.Join(r.Cwd, ".codex", "config.toml"))
+		files = append(files, joinConfigPath(r.Cwd, ".codex", "config.toml"))
 	}
 	// The files merge key by key, the folder's last; a profile is looked up
 	// once, in the merged tables.
 	merged = map[string]map[string]codexConfigEntry{}
 	for _, f := range files {
-		b, err := os.ReadFile(f)
+		b, err := codexReadFile(f)
 		if err != nil {
 			continue
 		}
-		baseDir := filepath.Dir(f)
+		baseDir := dirConfigPath(f)
 		for table, kv := range TomlStrings(string(b)) {
 			if merged[table] == nil {
 				merged[table] = map[string]codexConfigEntry{}
@@ -505,8 +573,48 @@ func readCodexConfigLayers(r AgentConfigRoots) (codexHome string, merged map[str
 	return home, merged
 }
 
+// resolveCodexCatalogPath resolves `model_catalog_json` from a Codex config.toml.
+// Inside a WSL UNC root (\\wsl.localhost\<distro>\... or \\wsl$\<distro>\...),
+// POSIX absolute paths such as `/home/user/.codex/magpie-models.json` are
+// anchored to the WSL share rather than treated as relative on Windows (where
+// filepath.IsAbs("/home/...") is false).
+func resolveCodexCatalogPath(raw, baseDir, codexHome, homeDir string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if isWindowsOrUNCAbs(raw) {
+		return raw
+	}
+	share := wslSharePrefix(baseDir)
+	if share == "" {
+		share = wslSharePrefix(codexHome)
+	}
+	if share == "" {
+		share = wslSharePrefix(homeDir)
+	}
+	if share != "" {
+		if linuxAbs(raw) {
+			return wslJoinPosix(share, raw)
+		}
+		if raw == "~" || strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
+			return expandConfigHome(raw, homeDir)
+		}
+		base := baseDir
+		if base == "" {
+			base = codexHome
+		}
+		return joinConfigPath(base, raw)
+	}
+	expanded := expandConfigHome(raw, homeDir)
+	if filepath.IsAbs(expanded) {
+		return expanded
+	}
+	return filepath.Join(baseDir, expanded)
+}
+
 func codexCatalogCandidatesFromMerged(codexHome, homeDir string, merged map[string]map[string]codexConfigEntry) []string {
-	fallback := filepath.Join(codexHome, "models_cache.json")
+	fallback := joinConfigPath(codexHome, "models_cache.json")
 	top := merged[""]
 	var prof map[string]codexConfigEntry
 	if p := strings.TrimSpace(top["profile"].value); p != "" {
@@ -517,12 +625,8 @@ func codexCatalogCandidatesFromMerged(codexHome, homeDir string, merged map[stri
 		entry = top["model_catalog_json"]
 	}
 	if raw := strings.TrimSpace(entry.value); raw != "" {
-		expanded := expandConfigHome(raw, homeDir)
-		custom := expanded
-		if !filepath.IsAbs(custom) {
-			custom = filepath.Join(entry.baseDir, custom)
-		}
-		if custom != fallback {
+		custom := resolveCodexCatalogPath(raw, entry.baseDir, codexHome, homeDir)
+		if custom != "" && custom != fallback {
 			return []string{custom, fallback}
 		}
 	}

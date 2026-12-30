@@ -1031,7 +1031,7 @@ func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) (
 			return CodexCatalogModels(b), false
 		}
 		for _, path := range CodexCatalogPaths(roots) {
-			if b, err := os.ReadFile(path); err == nil {
+			if b, err := codexReadFile(path); err == nil {
 				return CodexCatalogModels(b), false
 			}
 		}
@@ -1108,7 +1108,7 @@ func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentMode
 			return nil
 		}
 		for _, path := range CodexCatalogPaths(roots) {
-			if b, err := os.ReadFile(path); err == nil {
+			if b, err := codexReadFile(path); err == nil {
 				return CodexCatalogModels(b)
 			}
 		}
