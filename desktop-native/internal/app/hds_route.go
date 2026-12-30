@@ -32,6 +32,9 @@ var (
 	hdsCodexMaskPNG []byte
 	//go:embed hds_assets/agy.png
 	hdsAgyPNG []byte
+	//go:embed hds_assets/omp.svg
+	hdsOMPSource string
+	hdsOMPSVG    = svgLit(hdsOMPSource)
 )
 
 var (
@@ -209,7 +212,13 @@ func hdsAgentMarkSized(c *ui.Context, p *theme.Palette, agent string, box float3
 					ui.Image(c, hdsCodexBM).Size(box, box).Fit(ui.Contain)
 				}
 			}
-		case "pi", "omp":
+		case "omp":
+			if muted {
+				ui.Icon(c, hdsOMPSVG).Size(box, box).TextColor(grey)
+			} else {
+				ui.Image(c, hdsOMPSVG).Size(box, box).Fit(ui.Contain)
+			}
+		case "pi":
 			ic := hdsPiSVG
 			if muted {
 				ic = hdsPiMutedSVG
