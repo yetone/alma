@@ -19,7 +19,10 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-const sbCollapsedGroupsPref = "alma.sidebar.collapsedGroups"
+const (
+	sbCollapsedGroupsPref = "alma.sidebar.collapsedGroups"
+	sbPinnedGroupsPref    = "alma.sidebar.pinnedGroups"
+)
 
 // sbThreadGroup is stored in chat_threads.metadata.threadGroup.
 type sbThreadGroup struct {
@@ -105,36 +108,44 @@ func (a *App) sbAllThreadGroups() []sbThreadGroup {
 	return out
 }
 
-func (a *App) sbCollapsedGroupsMap() map[string]bool {
-	s := &a.sb
-	if s.collapsedGroups != nil {
-		return s.collapsedGroups
+func sbGroupIDs(pref string, cache *map[string]bool) map[string]bool {
+	if *cache != nil {
+		return *cache
 	}
 	m := map[string]bool{}
 	var ids []string
-	if artPrefGet(sbCollapsedGroupsPref, &ids) {
+	if artPrefGet(pref, &ids) {
 		for _, id := range ids {
 			if id != "" {
 				m[id] = true
 			}
 		}
 	}
-	s.collapsedGroups = m
+	*cache = m
 	return m
 }
 
 func (a *App) sbGroupCollapsed(id string) bool {
-	if id == "" {
-		return false
-	}
-	return a.sbCollapsedGroupsMap()[id]
+	return id != "" && sbGroupIDs(sbCollapsedGroupsPref, &a.sb.collapsedGroups)[id]
 }
 
 func (a *App) sbToggleGroupCollapsed(id string) {
+	a.sbToggleGroupID(sbCollapsedGroupsPref, &a.sb.collapsedGroups, id)
+}
+
+func (a *App) sbGroupPinned(id string) bool {
+	return id != "" && sbGroupIDs(sbPinnedGroupsPref, &a.sb.pinnedGroups)[id]
+}
+
+func (a *App) sbToggleGroupPinned(id string) {
+	a.sbToggleGroupID(sbPinnedGroupsPref, &a.sb.pinnedGroups, id)
+}
+
+func (a *App) sbToggleGroupID(pref string, cache *map[string]bool, id string) {
 	if id == "" {
 		return
 	}
-	m := a.sbCollapsedGroupsMap()
+	m := sbGroupIDs(pref, cache)
 	if m[id] {
 		delete(m, id)
 	} else {
@@ -145,7 +156,7 @@ func (a *App) sbToggleGroupCollapsed(id string) {
 		ids = append(ids, gid)
 	}
 	sort.Strings(ids)
-	artPrefSet(sbCollapsedGroupsPref, ids)
+	artPrefSet(pref, ids)
 	a.sb.proj.rev++
 }
 
@@ -192,6 +203,12 @@ func (a *App) sbDissolveThreadGroup(groupID string) {
 		if g := sbGroupOf(&a.threads[i]); g != nil && g.ID == groupID {
 			ids = append(ids, a.threads[i].ID)
 		}
+	}
+	if a.sbGroupPinned(groupID) {
+		a.sbToggleGroupPinned(groupID)
+	}
+	if a.sbGroupCollapsed(groupID) {
+		a.sbToggleGroupCollapsed(groupID)
 	}
 	a.sbSetThreadGroup(ids, nil)
 }
@@ -253,8 +270,36 @@ func (a *App) sbCommonWsID(rowIdxs []int) string {
 	return ws
 }
 
+type sbGroupBlock struct {
+	group   *sbThreadGroup
+	members []int
+	single  *lgFlatRow // Simple mode only
+}
+
+// sbPinnedGroupsFirst keeps the original order within both sets of blocks.
+func (a *App) sbPinnedGroupsFirst(blocks []sbGroupBlock) int {
+	ids := sbGroupIDs(sbPinnedGroupsPref, &a.sb.pinnedGroups)
+	if len(ids) == 0 {
+		return 0
+	}
+	var pinned []sbGroupBlock
+	rest := blocks[:0]
+	for _, b := range blocks {
+		if b.group != nil && ids[b.group.ID] {
+			pinned = append(pinned, b)
+		} else {
+			rest = append(rest, b)
+		}
+	}
+	if len(pinned) > 0 {
+		copy(blocks[len(pinned):], rest)
+		copy(blocks, pinned)
+	}
+	return len(pinned)
+}
+
 // sbBuildSimpleItems coalesces grouped rows in Simple mode under collapsible
-// group headers at each group's highest member position.
+// group headers, pinned first and otherwise at the highest member position.
 func (a *App) sbBuildSimpleItems(rows []int) []sbSimpleItem {
 	return a.sbBuildSimpleFlatItems(a.sbExpandTree(rows, true, true))
 }
@@ -297,25 +342,20 @@ func (a *App) sbBuildSimpleFlatItemsTo(dst []sbSimpleItem, flat []lgFlatRow) []s
 		return out
 	}
 
-	type blk struct {
-		group   *sbThreadGroup
-		members []int
-		single  *lgFlatRow
-	}
-	var blocks []blk
+	var blocks []sbGroupBlock
 	idx := map[string]int{}
 	for i := range flat {
 		fr := flat[i]
 		if fr.kind != lgFlatThread || fr.isLeaf {
 			frCopy := fr
-			blocks = append(blocks, blk{single: &frCopy})
+			blocks = append(blocks, sbGroupBlock{single: &frCopy})
 			continue
 		}
 		t := a.sbThread(fr.rowIdx)
 		g := sbGroupOf(t)
 		if g == nil {
 			frCopy := fr
-			blocks = append(blocks, blk{single: &frCopy})
+			blocks = append(blocks, sbGroupBlock{single: &frCopy})
 			continue
 		}
 		if pos, ok := idx[g.ID]; ok {
@@ -324,9 +364,10 @@ func (a *App) sbBuildSimpleFlatItemsTo(dst []sbSimpleItem, flat []lgFlatRow) []s
 		}
 		gCopy := *g
 		idx[g.ID] = len(blocks)
-		blocks = append(blocks, blk{group: &gCopy, members: []int{fr.rowIdx}})
+		blocks = append(blocks, sbGroupBlock{group: &gCopy, members: []int{fr.rowIdx}})
 	}
 
+	a.sbPinnedGroupsFirst(blocks)
 	out := sbItemsGrow(dst, len(flat)+len(idx))
 	for _, b := range blocks {
 		if b.group == nil {
@@ -410,16 +451,12 @@ func (a *App) sbProjEmitGrouped(items []sbProjItem, gi int, projID string, wsID 
 		return items
 	}
 
-	type blk struct {
-		group   *sbThreadGroup
-		members []int
-	}
-	var blocks []blk
+	var blocks []sbGroupBlock
 	idx := map[string]int{}
 	for _, ti := range list {
 		g := sbGroupOf(a.sbThread(ti))
 		if g == nil {
-			blocks = append(blocks, blk{members: []int{ti}})
+			blocks = append(blocks, sbGroupBlock{members: []int{ti}})
 			continue
 		}
 		if pos, ok := idx[g.ID]; ok {
@@ -428,10 +465,10 @@ func (a *App) sbProjEmitGrouped(items []sbProjItem, gi int, projID string, wsID 
 		}
 		gCopy := *g
 		idx[g.ID] = len(blocks)
-		blocks = append(blocks, blk{group: &gCopy, members: []int{ti}})
+		blocks = append(blocks, sbGroupBlock{group: &gCopy, members: []int{ti}})
 	}
 
-	emitBlock := func(b blk, k int) {
+	emitBlock := func(b sbGroupBlock, k int) {
 		if b.group == nil {
 			items = append(items, nrow(b.members[0], k))
 			return
@@ -468,6 +505,8 @@ func (a *App) sbProjEmitGrouped(items []sbProjItem, gi int, projID string, wsID 
 		}
 	}
 
+	// Pinned groups stay visible in addition to the recent blocks.
+	recentN += a.sbPinnedGroupsFirst(blocks)
 	folds := len(blocks) > recentN
 	if folds && !revealed {
 		curEmitted := false
@@ -580,6 +619,9 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 		ic := ui.Icon(c.Key("chev"), sbIChevronDown).Size(12, 12).Shrink(0).TextColor(mutedFg)
 		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
 			ic.Rotate(rot)
+		}
+		if a.sbGroupPinned(g.ID) {
+			ui.Icon(c.Key("pin"), sbIPinFill).Size(12, 12).Shrink(0).TextColor(p.Primary)
 		}
 		ui.Text(c, g.Name).FontSize(mgText).LineHeight(lhSm).FontWeight(500).TextColor(fg).
 			Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
@@ -697,6 +739,14 @@ func (a *App) sbGroupMenuView(c *ui.Context, p *theme.Palette) {
 			}
 			if sbMenuItem(c, p, "g-rename", luPencil, p.Foreground, i18n.T("sidebar.groups.rename", "Rename group…"), p.Foreground, nil).Clicked() && open {
 				a.sbOpenGroupDialog("rename", nil, m.group)
+				closeMenu()
+			}
+			icon, iconFg, lbl := sbIPin, p.Foreground, i18n.T("herdr.groups.pinGroup", "Pin group")
+			if a.sbGroupPinned(m.group.ID) {
+				icon, iconFg, lbl = sbIPinFill, p.Primary, i18n.T("herdr.groups.unpinGroup", "Unpin group")
+			}
+			if sbMenuItem(c, p, "g-pin", icon, iconFg, lbl, p.Foreground, nil).Clicked() && open {
+				a.sbToggleGroupPinned(m.group.ID)
 				closeMenu()
 			}
 			if len(m.members) > 0 {

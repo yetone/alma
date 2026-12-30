@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -102,6 +104,7 @@ func TestSbGroupRenameAndDissolve(t *testing.T) {
 }
 
 func TestSbGroupUIProjectAndSimple(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	s := func(v string) *string { return &v }
 	mu := &sbThreadGroup{ID: "grp_mu", Name: "Mu Docs"}
 	a, _ := liveApp()
@@ -114,8 +117,8 @@ func TestSbGroupUIProjectAndSimple(t *testing.T) {
 	t2 := makeGroupedThread("t_w1", "Worker Alpha", mu)
 	t2.WorkspaceID, t2.UpdatedAt = s("p1"), now
 	t3 := makeGroupedThread("t_solo", "Standalone", nil)
-	t3.WorkspaceID, t3.UpdatedAt = s("p1"), now
-	a.threads = []api.Thread{t1, t2, t3}
+	t3.WorkspaceID, t3.UpdatedAt = s("p1"), time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+	a.threads = []api.Thread{t3, t1, t2}
 	a.current = "t_solo"
 	a.sidebarShown = true
 	a.sb.collapsedGroups = map[string]bool{}
@@ -154,6 +157,22 @@ func TestSbGroupUIProjectAndSimple(t *testing.T) {
 	if !tt.HasText("Rename group…") || !tt.HasText("Ungroup all") {
 		t.Fatalf("expected group context menu items after right click")
 	}
+	// Pinning moves the collapsed group ahead of the newer chat immediately.
+	for _, action := range []string{"Pin group", "Unpin group"} {
+		if err := tt.Click(action); err != nil {
+			t.Fatal(err)
+		}
+		frames()
+		group, ok := tt.Find("Mu Docs")
+		solo, found := tt.Find("Standalone")
+		if !ok || !found || (group.Y < solo.Y) != (action == "Pin group") || tt.HasText("Commander") {
+			t.Fatalf("after %s: group %v, standalone %v, expected a collapsed group in the new position", action, group, solo)
+		}
+		if err := tt.RightClick("Mu Docs"); err != nil {
+			t.Fatal(err)
+		}
+		frames()
+	}
 	// Clicking "Ungroup all" dissolves the group.
 	if err := tt.Click("Ungroup all"); err != nil {
 		t.Fatal(err)
@@ -164,5 +183,56 @@ func TestSbGroupUIProjectAndSimple(t *testing.T) {
 	}
 	if !tt.HasText("Commander") || !tt.HasText("Worker Alpha") {
 		t.Fatalf("members should return as ungrouped rows after Ungroup all")
+	}
+}
+
+func TestSbPinnedGroups(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	first := &sbThreadGroup{ID: "grp_a", Name: "Docs"}
+	second := &sbThreadGroup{ID: "grp_b", Name: "Code"}
+	a := &App{threads: []api.Thread{
+		makeGroupedThread("solo", "Latest", nil),
+		makeGroupedThread("a1", "One", first),
+		makeGroupedThread("other", "Other", nil),
+		makeGroupedThread("b", "Two", second),
+		makeGroupedThread("a2", "Three", first),
+	}}
+	rows := []int{0, 1, 2, 3, 4}
+	check := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, item := range a.sbBuildSimpleItems(rows) {
+			got = append(got, item.key)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("simple sidebar = %v, want %v", got, want)
+		}
+	}
+	a.sbToggleGroupPinned(second.ID)
+	a.sbToggleGroupPinned(first.ID)
+	check("tg:grp_a", "a1", "a2", "tg:grp_b", "b", "solo", "other")
+
+	// Both groups stay visible even when the project shows just one recent item.
+	a.current = "a2"
+	a.sbToggleGroupCollapsed(first.ID)
+	items := a.sbProjEmitGrouped(nil, 0, "p", "p", rows, 1, false, func(ti, k int) sbProjItem {
+		return sbProjItem{kind: sbPKRow, ti: ti}
+	})
+	if len(items) != 6 || items[0].kind != sbPKThreadGroup || items[0].tg.ID != first.ID ||
+		!items[1].inTG || items[1].ti != 4 || items[2].kind != sbPKThreadGroup || items[2].tg.ID != second.ID ||
+		!items[3].inTG || items[3].ti != 3 || items[4].kind != sbPKRow || items[4].ti != 0 ||
+		items[5].kind != sbPKFold || items[5].hidden != 1 {
+		t.Fatalf("unexpected folded project rows: %+v", items)
+	}
+
+	a.sbToggleGroupPinned(first.ID)
+	check("tg:grp_b", "b", "solo", "tg:grp_a", "a2", "other")
+	a.sbRenameThreadGroup(second.ID, "Renamed")
+	if fresh := new(App); !fresh.sbGroupPinned(second.ID) || fresh.sbGroupPinned(first.ID) {
+		t.Fatal("group pins should survive a rename and reload, including unpinning")
+	}
+	a.sbDissolveThreadGroup(second.ID)
+	if new(App).sbGroupPinned(second.ID) {
+		t.Fatal("dissolved group is still pinned")
 	}
 }

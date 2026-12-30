@@ -131,9 +131,10 @@ type sbState struct {
 	wsMenuPres presence
 	wsMenuLast sbWsMenuState
 
-	// Thread groups (sb_groups.go): collapsed group IDs, Simple mode items,
+	// Thread groups (sb_groups.go): collapsed and pinned IDs, Simple mode items,
 	// group header context menu, and New/Rename group modal.
 	collapsedGroups map[string]bool
+	pinnedGroups    map[string]bool
 	simpleItems     []sbSimpleItem
 	simpleLead      int // leading scrollable top-section rows before simpleItems/rows
 	// The arrays threadListView builds its rows in, kept from frame to
