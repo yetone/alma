@@ -341,10 +341,15 @@ func TestPlpSVG(t *testing.T) {
 
 func TestPlpThemeCSS(t *testing.T) {
 	l, d := theme.Light(), theme.Dark()
-	if css := plpThemeCSS(l); !strings.Contains(css, "color-scheme: light;") || strings.Count(css, "--alma-") != 10 {
+	css := plpThemeCSS(l, false, 6)
+	if !strings.Contains(css, "color-scheme: light;") || strings.Count(css, "--alma-") != 12 {
 		t.Error(css)
 	}
-	if css := plpThemeCSS(d); !strings.Contains(css, "color-scheme: dark;") {
-		t.Error(css)
+	if !strings.Contains(css, "--alma-radius: 6px;") || !strings.Contains(css, "--alma-radius-full: 9999px;") {
+		t.Errorf("missing radius tokens: %s", css)
+	}
+	sq := plpThemeCSS(d, true, 6)
+	if !strings.Contains(sq, "color-scheme: dark;") || !strings.Contains(sq, "--alma-radius: 0px;") || !strings.Contains(sq, "--alma-radius-full: 9999px;") {
+		t.Errorf("square theme mismatch: %s", sq)
 	}
 }

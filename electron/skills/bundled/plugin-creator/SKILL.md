@@ -279,7 +279,7 @@ Rules for the page:
 - It asks the plugin for its state when it loads (`ready` above): it may load again, or be open in a second window.
 - It has no `localStorage`; the plugin keeps the state in `context.storage`.
 - Update it with `postMessage`. Setting `panel.html` loads the page again and loses what was typed. Keep the HTML small (Windows takes about 2 MB at most) and send large data as messages.
-- Use the theme's colours: `--alma-background`, `--alma-foreground`, `--alma-card`, `--alma-muted`, `--alma-muted-foreground`, `--alma-primary`, `--alma-primary-foreground`, `--alma-accent`, `--alma-border`, `--alma-destructive`.
+- Use the theme's colours and corner radii: `--alma-background`, `--alma-foreground`, `--alma-card`, `--alma-muted`, `--alma-muted-foreground`, `--alma-primary`, `--alma-primary-foreground`, `--alma-accent`, `--alma-border`, `--alma-destructive`, `--alma-radius` (`0px` for square-corner themes), and `--alma-radius-full` (`9999px` for circles/pills).
 - The button and the panel show in a conversation in Alma Desktop, not on the new-chat page or on phones.
 
 ### C. Lifecycle Hook Plugin
