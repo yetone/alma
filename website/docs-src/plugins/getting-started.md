@@ -127,6 +127,24 @@ my-plugin/
 └── README.md           # Plugin documentation
 ```
 
+### Reading your plugin's own files
+
+When Alma loads a `.ts` entry point it bundles it with `bun build` into a single file under `<userData>/plugin-cache/` and imports that bundle (re-imported with a `?t=<timestamp>` query on every hot reload). Inside the bundle, `import.meta.url` therefore points at `plugin-cache/<hash>.mjs`, not at your plugin directory, and it changes with each reload.
+
+Always locate files that ship with your plugin through `context.extensionPath`:
+
+```typescript
+import * as fs from 'fs';
+import * as path from 'path';
+
+export async function activate(context: PluginContext) {
+    const data = fs.readFileSync(path.join(context.extensionPath, 'data', 'defaults.json'), 'utf8');
+    // ...
+}
+```
+
+Do not use `import.meta.url`, `__dirname` or `__filename` to find plugin assets — all three resolve into `plugin-cache/`. See [Bundling](./api-reference.md#bundling-extensionpath) in the API reference.
+
 ## Manifest Reference
 
 The `manifest.json` file defines your plugin's metadata and capabilities:
