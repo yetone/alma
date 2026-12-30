@@ -1782,6 +1782,8 @@
       "companionEnabled": "Yardımcı persona",
       "sidebarAlmaCard": "Kenar çubuğunun üstündeki Alma kartı",
       "autoCollapseReasoning": "Akıl yürütme sürecini otomatik daralt",
+      "userMessagePreviewLines": "Mesajlarınız için önizleme satırı sayısı",
+      "userMessagePreviewHint": "Mesajların tamamını görmek için 0 girin.",
       "autoSettle": {
         "title": "Etkin olmayan konuları Tamamlandı yap",
         "description": "Bir süredir etkinlik olmayan gelen kutusu konuları Tamamlandı'ya taşınır.",
