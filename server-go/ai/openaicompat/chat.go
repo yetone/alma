@@ -264,13 +264,60 @@ type toolCallResp struct {
 	ExtraContent *providerutils.ToolCallExtraContent `json:"extra_content"`
 }
 
+// OpenAI-compatible gateways can send a string or ordered text and reasoning
+// blocks in both message.content and delta.content.
+type chatContent []provider.Content
+
+func (c *chatContent) UnmarshalJSON(data []byte) error {
+	*c = nil
+	if data[0] != '[' {
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+		if text != "" {
+			*c = append(*c, provider.Content{Type: provider.ContentText, Text: text})
+		}
+		return nil
+	}
+	parts, err := jsjson.Decode(data)
+	if err != nil {
+		return err
+	}
+	for _, part := range parts.([]any) {
+		kind, _ := providerutils.RawGet(part, "type").(string)
+		text, _ := providerutils.RawGet(part, "text").(string)
+		switch kind {
+		case provider.ContentText:
+		case provider.ContentReasoning:
+			if text == "" {
+				summary, _ := providerutils.RawGet(part, "summary").([]any)
+				var b strings.Builder
+				for _, item := range summary {
+					if providerutils.RawGet(item, "type") == "summary_text" {
+						t, _ := providerutils.RawGet(item, "text").(string)
+						b.WriteString(t)
+					}
+				}
+				text = b.String()
+			}
+		default:
+			continue
+		}
+		if text != "" {
+			*c = append(*c, provider.Content{Type: kind, Text: text})
+		}
+	}
+	return nil
+}
+
 type chatResponse struct {
 	ID      *string  `json:"id"`
 	Created *float64 `json:"created"`
 	Model   *string  `json:"model"`
 	Choices []struct {
 		Message struct {
-			Content          *string        `json:"content"`
+			Content          chatContent    `json:"content"`
 			ReasoningContent *string        `json:"reasoning_content"`
 			Reasoning        *string        `json:"reasoning"`
 			ToolCalls        []toolCallResp `json:"tool_calls"`
@@ -311,10 +358,7 @@ func (m *ChatModel) DoGenerate(ctx context.Context, opts provider.CallOptions) (
 		return nil, provider.NewError("AI_TypeValidationError", "Type validation failed: choices[0] is missing", nil)
 	}
 	choice := res.Choices[0]
-	content := []provider.Content{}
-	if t := choice.Message.Content; t != nil && *t != "" {
-		content = append(content, provider.Content{Type: provider.ContentText, Text: *t})
-	}
+	content := append([]provider.Content{}, choice.Message.Content...)
 	reasoning := choice.Message.ReasoningContent
 	if reasoning == nil {
 		reasoning = choice.Message.Reasoning
@@ -380,7 +424,7 @@ func deref(s *string) string {
 }
 
 type chunkDelta struct {
-	Content          *string                       `json:"content"`
+	Content          chatContent                   `json:"content"`
 	ReasoningContent *string                       `json:"reasoning_content"`
 	Reasoning        *string                       `json:"reasoning"`
 	ToolCalls        []providerutils.ToolCallDelta `json:"tool_calls"`
@@ -535,14 +579,21 @@ func (m *ChatModel) DoStream(ctx context.Context, opts provider.CallOptions) (*p
 					if rc == nil {
 						rc = d.Reasoning
 					}
-					if rc != nil && *rc != "" {
+					emitReasoning := func(text string) {
 						if !activeReasoning {
 							emit(provider.StreamPart{Type: provider.StreamReasoningStart, ID: "reasoning-0"})
 							activeReasoning = true
 						}
-						emit(provider.StreamPart{Type: provider.StreamReasoningDelta, ID: "reasoning-0", Delta: *rc})
+						emit(provider.StreamPart{Type: provider.StreamReasoningDelta, ID: "reasoning-0", Delta: text})
 					}
-					if d.Content != nil && *d.Content != "" {
+					if rc != nil && *rc != "" {
+						emitReasoning(*rc)
+					}
+					for _, part := range d.Content {
+						if part.Type == provider.ContentReasoning {
+							emitReasoning(part.Text)
+							continue
+						}
 						if activeReasoning {
 							emit(provider.StreamPart{Type: provider.StreamReasoningEnd, ID: "reasoning-0"})
 							activeReasoning = false
@@ -551,7 +602,7 @@ func (m *ChatModel) DoStream(ctx context.Context, opts provider.CallOptions) (*p
 							emit(provider.StreamPart{Type: provider.StreamTextStart, ID: "txt-0"})
 							activeText = true
 						}
-						emit(provider.StreamPart{Type: provider.StreamTextDelta, ID: "txt-0", Delta: *d.Content})
+						emit(provider.StreamPart{Type: provider.StreamTextDelta, ID: "txt-0", Delta: part.Text})
 					}
 					if d.ToolCalls != nil {
 						if activeReasoning {
