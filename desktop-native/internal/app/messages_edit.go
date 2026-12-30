@@ -83,13 +83,13 @@ func (a *App) msgUser(c *ui.Context, p *theme.Palette, ts *threadState, msgs []a
 				if btn.build(c, p, msgIcPencil, i18n.T("common.edit", "Edit")).Clicked() {
 					a.msgStartEdit(ts.id, m)
 				}
-				a.versionNav(c, p, ts, m)
 				more := btn.build(c, p, luEllipsis, i18n.T("chat.messageMenu.more", "More"))
 				if more.Clicked() {
 					a.msgMenu = m.ID
 				}
 				a.messageMenu(c, p, ts, m, more)
 			})
+			a.versionNav(c, p, ts, m) // outside the hover row, as under a reply (msgFooter)
 			a.n1SteerStatusBadge(c, p, n1SteerDeliveryState(msgs, i, a.generating[ts.id]))
 			a.turnFoldButton(c, p, ts, msgs, i, ghostIcon{w: iconBtn, radius: radiusXl, icon: 9.8, fg: p.MutedForeground, hoverBg: p.Muted.Alpha(.5)})
 		})

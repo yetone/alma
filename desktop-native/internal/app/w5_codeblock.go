@@ -144,7 +144,7 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 	label := i18n.T("codeBlock.copyCode", "Copy code")
 	icon := luCopy
 	if copied {
-		label, icon = i18n.T("codeBlock.copied", "Copied!"), luCheck
+		label, icon = i18n.T("codeBlock.copied", "Copied"), luCheck
 	}
 	lane := ui.Column(c.Key("w5copy")).Absolute().Top(0).Bottom(0).Right(0).PassThrough()
 	lane.Children(func() {
@@ -189,7 +189,7 @@ func (a *App) w5CodeCopy(c *ui.Context, p *theme.Palette, b *markdown.CodeBlockV
 		rest = wrap.AnimateWith("rest", rest, 150*time.Millisecond, ease)
 		wrap.Children(func() {
 			if showCopiedCaption {
-				caption := strings.TrimRight(i18n.T("codeBlock.copied", "Copied!"), "!！")
+				caption := strings.TrimRight(i18n.T("codeBlock.copied", "Copied"), "!！")
 				capFg := msgGreen(p)
 				capEl := ui.Text(c.Key("w5cap"), caption).FontSize(textXs).LineHeight(lhXs).
 					TextColor(fadeColor(wrap, "capfg", capFg, hoverDuration)).Unselectable().Opacity(rest)

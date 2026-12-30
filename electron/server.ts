@@ -388,6 +388,7 @@ import {
     type AcpLanguageModelLike,
     type AcpSessionResponseLike,
 } from './acp-session-model';
+import { codexEphemeral, isCronThread } from './codex-ephemeral';
 import { isCodexAcpCommand, readCodexCatalog, withCodexCatalog } from './codex-model-catalog';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
 import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
@@ -395,7 +396,7 @@ import { extractTrailingAcpNotices, setAcpPendingNotices } from './acp-system-pr
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
 import { handoffGoTurn } from './go-turn-handoff';
-import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexAcpAuthMethodId, isAgyCommand, acpAgentModelId, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
+import { resolveAcpLaunch, buildAcpEnv, getAcpInstallHint, acpInitTimeoutMs, purgeAcpNpxCache, codexKeyLaunch, isAgyCommand, acpAgentModelId, acpAgentKeyEnv, acpAuthMethodFor, withAcpUserEnv } from './acp-launch';
 import { AcpAgentSpawnError, acpErrorMessage, acpStartupFailureText, acpStreamError, watchAcpAgentExit } from './acp-startup-error';
 import { claudeCodeExecutableOverrides } from './acp-claude-executable';
 import { disposeAcpProvider } from './acp-dispose';
@@ -477,7 +478,7 @@ const openaiNetworkFetch = wrapFetchWithOpenAIStreamFix(networkFetch);
  */
 const isOpenAIImageModelId = (modelId: string): boolean => /^(?:chatgpt-image|gpt-image)/i.test(modelId.slice(modelId.lastIndexOf('/') + 1));
 import { parseStoredSettings } from './services/storedSettings';
-import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
+import { ThreadAutoArchiver, AUTO_ARCHIVE_CANDIDATES_SQL, autoArchiveDays, followUpPatch, revivePatch, type AutoArchiveCandidate } from './thread-auto-archive';
 import { withSessionHeaders } from './custom-session-headers';
 import { withCustomUserAgent } from './services/customUserAgent';
 import { applyLeadStatusCascade, leadArchivePatch, normalizedGtdStatus, wouldCreateLeadCycle, type LeadCascadeStore } from './lead-status-cascade';
@@ -582,7 +583,7 @@ import { embedderOf, fetchMagpieEmbedders, storedEmbeds } from './magpie-embedde
 import { applyGatewayModelHints, firstOfEachId, gatewayListHeaders, gatewayModelApiFormat, gatewayModelName, isMagpieProvider, resolveCustomApiFormat } from './gateway-model-hints';
 import { modelDisplayName } from './model-display-name';
 import { imagePromptOf } from './image-prompt';
-import { startGatewayLimitsRefresh } from './gateway-limits-refresh';
+import { magpieProviderChanged, startGatewayLimitsRefresh } from './gateway-limits-refresh';
 import { withInferredReasoningLevels } from './reasoning-levels';
 import { DEEPSEEK_REASONING_LEVELS, createDeepSeekLanguageModel } from './deepseek-language-model';
 import { withUniversalMultimodalInput } from './multimodal-input';
@@ -615,6 +616,7 @@ import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
 import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
+import { notModified, rangeStands, validatorHeaders } from './file-validators';
 import { folderAnswers, silentFolderText } from './folder-answers';
 import { goBridgeFetch, useGoCallFrame } from './go-call-frame';
 import { NotifyingMap, logPluginGate, pluginsInTurn } from './go-turn-entry';
@@ -1271,7 +1273,7 @@ const InlineVideoExtensions: Record<string, string> = {
 };
 
 // Stream resilience constants
-const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // 60 seconds with no LLM streaming data → abort (paused during tool execution)
+const STREAM_INACTIVITY_TIMEOUT_MS = 60_000; // the base of the stream's idle limits (stream-idle-timeout.ts)
 // Whole-turn backstop while a tool runs with no stream output. Kept ABOVE the
 // per-tool wall-clock timeout in tools/toolHooks.ts (default 5 min) so a hung
 // tool fails into a model-readable error result (turn continues) BEFORE this
@@ -1374,6 +1376,24 @@ function userIsAtDesk(): boolean {
     }
 }
 
+/**
+ * What a notification of this conversation is titled: whoever answers in the
+ * personal agent's main one (Alma, or the name she was given), the
+ * conversation's own title everywhere else (X: @T_t__biu). Go's
+ * notificationTitle.
+ */
+function notificationTitle(threadId: string): string {
+    if (getPersonalAgent()?.mainThreadId() !== threadId) {
+        return databaseService.getThreadById(threadId)?.title?.trim() || 'Alma';
+    }
+    try {
+        const row = databaseService.getSqlite()?.prepare('SELECT name FROM bots WHERE is_default = 1 LIMIT 1').get() as { name?: string } | undefined;
+        return row?.name?.trim() || 'Alma';
+    } catch {
+        return 'Alma';
+    }
+}
+
 function firePhoneReplyNotification(threadId: string, title: string, body: string): void {
     if (!mobilePush || !mobilePush.hasDevices) return;
     if (userIsAtDesk()) return;
@@ -1384,8 +1404,7 @@ function firePhoneReplyNotification(threadId: string, title: string, body: strin
 function firePhoneQuestionNotification(threadId: string, requestId: string, header: string, question: string): void {
     if (!mobilePush || !mobilePush.hasDevices) return;
     if (userIsAtDesk()) return;
-    const thread = databaseService.getThreadById(threadId);
-    const title = thread?.title?.trim() || 'Alma';
+    const title = notificationTitle(threadId);
     const body = [header.trim(), question.trim()].filter(Boolean).join(' — ') || 'Alma has a question for you';
     const frame = mobilePush.notify({ threadId, title, body, kind: 'question', data: { requestId } });
     if (frame) console.info('[QuestionNotification] phone push queued', { threadId, requestId });
@@ -1477,8 +1496,7 @@ function fireBackgroundReplyNotification(threadId: string, messageStorageId: str
         // Alma restating the reply she just sent (personal main chat): the
         // clients hide it, so nobody is buzzed for it either.
         if (getPersonalAgent()?.repeatOf(threadId, messageStorageId)) return;
-        const thread = databaseService.getThreadById(threadId);
-        const title = thread?.title?.trim() || 'Alma';
+        const title = notificationTitle(threadId);
 
         // The phone: a reply that finished while nobody was at this Mac. The
         // same text as the desktop toast, delivered through the relay + APNs.
@@ -3541,14 +3559,9 @@ class StreamingDeltaTracker {
 // Global delta tracker instance
 const streamingDeltaTracker = new StreamingDeltaTracker();
 
-/** Check if a thread is a cron job thread (by metadata flag or legacy title prefix) */
-function isCronThread(t: { title: string; metadata: any }): boolean {
-    return !!(t.metadata as any)?.isCron || t.title.startsWith('⏰ Cron:');
-}
-
-/** Kept out of the thread list: cron runs and herdr follow-ups. */
+/** Kept out of the thread list: cron runs the person never wrote in, and herdr follow-ups. */
 function isListHidden(t: { title: string; metadata: any }): boolean {
-    return isCronThread(t) || isHerdrFollowUpThread(t);
+    return (isCronThread(t) && !(t.metadata as any)?.cronFollowUp) || isHerdrFollowUpThread(t);
 }
 
 // Go server bridge (server-go/): read once, and kept out of every child
@@ -11365,6 +11378,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             // Broadcast provider creation to all connected clients
             this.broadcastProviderSync('provider_created', newProvider);
+            magpieProviderChanged(newProvider);
 
             res.status(201).json(publicProvider(newProvider));
         } catch (error) {
@@ -11419,6 +11433,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             // Broadcast provider update to all connected clients
             this.broadcastProviderSync('provider_updated', updatedProvider);
+            magpieProviderChanged(updatedProvider);
 
             res.json(publicProvider(updatedProvider));
         } catch (error) {
@@ -11508,38 +11523,24 @@ Write it in the same language as the user's message (or the agent's reply if the
                                     OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
                                 };
                             }
-                        } else {
-                            // No linked provider — try reading key from ~/.codex/auth.json
-                            try {
-                                const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
-                                if (fs.existsSync(codexAuthPath)) {
-                                    const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
-                                    const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
-                                    if (codexKey) {
-                                        (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
-                                            ? 'codex-api-key'
-                                            : 'openai-api-key';
-                                        (acpOptions as unknown as Record<string, unknown>).env = {
-                                            ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
-                                            ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
-                                        };
-                                    }
-                                }
-                            } catch {
-                                // Ignore - will fall through to timeout with helpful error
-                            }
                         }
+                        // Not linked: Codex runs on its own login. A key in ~/.codex/auth.json needs
+                        // no sign-in, and one would write over the ChatGPT login beside it.
                     } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId)) {
                         (acpOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
                     }
                     // Augment the env with PATH / isolated npm cache (for the npx fallback)
                     // on top of any auth env set above, so an un-installed agent still launches.
-                    (acpOptions as unknown as Record<string, unknown>).authMethodId = codexAcpAuthMethodId(
+                    const testKey = codexKeyLaunch(
+                        !!provider.acpApiProviderId,
                         (acpOptions as unknown as Record<string, unknown>).authMethodId as string | undefined,
                         resolvedSpawn.command,
-                        resolvedSpawn.args
+                        resolvedSpawn.args,
+                        withAcpUserEnv((acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv)
                     );
-                    const testApiEnv = withAcpUserEnv((acpOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
+                    (acpOptions as unknown as Record<string, unknown>).authMethodId = testKey.authMethodId;
+                    (acpOptions as unknown as Record<string, unknown>).args = testKey.args;
+                    const testApiEnv = testKey.env;
                     (acpOptions as unknown as Record<string, unknown>).env = {
                         ...buildAcpEnv(resolvedSpawn.command, testApiEnv, resolvedSpawn.args),
                         ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: testApiEnv })),
@@ -12043,6 +12044,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     authMethodId: shouldSkipAuth ? undefined : acpAuthMethodFor(acpCommand, provider.acpAuthMethodId),
                     // The turn's env, so this reuses the thread's agent instead of restarting it.
                     apiProviderEnv: withAcpUserEnv(acpAgentKeyEnv(acpCommand, provider.apiKey), provider.acpEnv),
+                    ephemeral: codexEphemeral(provider, threadId),
                 };
             };
 
@@ -12868,7 +12870,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                     .filter((item): item is { id: string } => typeof item?.id === 'string' && item.id.length > 0)
                                     .map(async item => {
                                         // A model the gateway passes Responses through for goes on Responses (resolveCustomApiFormat).
-                                        const apiFormat = provider.apiFormat === 'anthropic' ? undefined : gatewayModelApiFormat(item);
+                                        const apiFormat = provider.apiFormat === 'anthropic' ? undefined : gatewayModelApiFormat(item, { magpie: isMagpieProvider(provider) });
                                         return {
                                             id: item.id,
                                             name: gatewayModelName(item, item.id),
@@ -13252,10 +13254,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                                 }
                             }
                         } else if (provider.acpCommand === 'codex-acp') {
-                            // Codex ACP requires authentication via authMethodId + env vars.
-                            // Without auth, session/new hangs indefinitely causing timeout.
-                            // Interactive auth methods (e.g. "chatgpt" OAuth) cannot work headless,
-                            // so we always use "openai-api-key" with the key from linked provider or ~/.codex/auth.json.
+                            // A linked provider's key goes along with the launch (codexKeyLaunch).
                             if (provider.acpApiProviderId) {
                                 const linkedProv = databaseService.getProviderByIdFromDatabaseOnly(provider.acpApiProviderId);
                                 if (linkedProv?.apiKey) {
@@ -13265,28 +13264,9 @@ Write it in the same language as the user's message (or the agent's reply if the
                                         OPENAI_BASE_URL: linkedProv.baseURL || 'https://api.openai.com/v1',
                                     };
                                 }
-                            } else {
-                                // No linked provider — try reading key from ~/.codex/auth.json
-                                try {
-                                    const codexAuthPath = path.join(os.homedir(), '.codex', 'auth.json');
-                                    if (fs.existsSync(codexAuthPath)) {
-                                        const codexAuth = JSON.parse(fs.readFileSync(codexAuthPath, 'utf-8'));
-                                        const codexKey = codexAuth.OPENAI_API_KEY || codexAuth.CODEX_API_KEY;
-                                        if (codexKey) {
-                                            console.log('[ACP] Using API key from ~/.codex/auth.json for model discovery');
-                                            (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = codexAuth.CODEX_API_KEY
-                                                ? 'codex-api-key'
-                                                : 'openai-api-key';
-                                            (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
-                                                ...(codexAuth.OPENAI_API_KEY ? { OPENAI_API_KEY: codexAuth.OPENAI_API_KEY } : {}),
-                                                ...(codexAuth.CODEX_API_KEY ? { CODEX_API_KEY: codexAuth.CODEX_API_KEY } : {}),
-                                            };
-                                        }
-                                    }
-                                } catch {
-                                    console.log('[ACP] Could not read ~/.codex/auth.json, skipping');
-                                }
                             }
+                            // Not linked: Codex runs on its own login. A key in ~/.codex/auth.json needs
+                            // no sign-in, and one would write over the ChatGPT login beside it.
                         } else if (acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId)) {
                             // Other ACP agents: pass configured authMethodId
                             (acpDiscoverOptions as unknown as Record<string, unknown>).authMethodId = acpAuthMethodFor(provider.acpCommand, provider.acpAuthMethodId);
@@ -13296,16 +13276,19 @@ Write it in the same language as the user's message (or the agent's reply if the
                             const o = acpDiscoverOptions as unknown as Record<string, unknown>;
                             o.env = { ...((o.env as Record<string, string>) ?? {}), ...agentKeyEnv };
                         }
-                        // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
                         const discoverOpts = acpDiscoverOptions as unknown as Record<string, unknown>;
-                        discoverOpts.authMethodId = codexAcpAuthMethodId(
+                        const discoverKey = codexKeyLaunch(
+                            !!provider.acpApiProviderId,
                             discoverOpts.authMethodId as string | undefined,
                             resolvedSpawn.command,
-                            resolvedSpawn.args
+                            resolvedSpawn.args,
+                            withAcpUserEnv(discoverOpts.env as Record<string, string | undefined> | undefined, provider.acpEnv)
                         );
+                        discoverOpts.authMethodId = discoverKey.authMethodId;
+                        discoverOpts.args = discoverKey.args;
                         // Augment env with PATH / isolated npm cache (for the npx fallback)
                         // on top of any auth env set above.
-                        const discoverApiEnv = withAcpUserEnv((acpDiscoverOptions as unknown as Record<string, unknown>).env as Record<string, string | undefined> | undefined, provider.acpEnv);
+                        const discoverApiEnv = discoverKey.env;
                         (acpDiscoverOptions as unknown as Record<string, unknown>).env = {
                             ...buildAcpEnv(resolvedSpawn.command, discoverApiEnv, resolvedSpawn.args),
                             ...(await claudeCodeExecutableOverrides(resolvedSpawn.command, resolvedSpawn.args, { env: discoverApiEnv })),
@@ -13797,6 +13780,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
             // Broadcast provider update to all connected clients
             this.broadcastProviderSync('provider_updated', updatedProvider);
+            magpieProviderChanged(updatedProvider);
 
             res.json(publicProvider(updatedProvider));
         } catch (error) {
@@ -13941,7 +13925,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                     // Path-based routing: /proxy/{providerId}/v1/responses
                     // Use proxy base URL; the proxy will forward to the linked provider.
                     apiProviderEnv = {
-                        OPENAI_BASE_URL: `http://localhost:${this.port}/proxy/${linkedProvider.id}`,
+                        // An SSH project's Codex can't reach the proxy here.
+                        OPENAI_BASE_URL:
+                            workspacePath && remoteHostService.resolveHostIdForPath(workspacePath)
+                                ? baseURL
+                                : `http://localhost:${this.port}/proxy/${linkedProvider.id}`,
                         // Special-case Copilot: it needs a short-lived OAuth token, not the stored "apiKey" field.
                         OPENAI_API_KEY:
                             linkedProvider.type === 'copilot'
@@ -13966,7 +13954,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         if (apiProviderEnv) {
             // When using external API providers:
             // - Claude Code ACP: skip authMethodId (uses ANTHROPIC_AUTH_TOKEN directly via env)
-            // - Codex ACP: set authMethodId to "openai-api-key" to use OPENAI_API_KEY env var
+            // - Codex ACP: the key goes along with the launch, no sign-in (codexKeyLaunch below)
             authMethodId = provider.acpCommand === 'codex-acp' ? 'openai-api-key' : undefined;
         } else {
             // Use the configured auth method
@@ -13999,16 +13987,17 @@ Write it in the same language as the user's message (or the agent's reply if the
         }
 
         const resolvedSpawn = resolveAcpSpawn(provider.acpCommand, provider.acpArgs || []);
+        const keyed = codexKeyLaunch(!!codexLinkedProviderId, authMethodId, resolvedSpawn.command, resolvedSpawn.args, apiProviderEnv);
         return {
             command: resolvedSpawn.command,
-            args: resolvedSpawn.args,
+            args: keyed.args,
             cwd: workspacePath || process.cwd(),
             agent: { command: provider.acpCommand, args: provider.acpArgs || [] },
             additionalDirectories: workspacePath ? additionalPathsForWorkspacePath(workspacePath) : undefined,
+            ephemeral: codexEphemeral(provider, threadId),
             mcpServers,
-            // Zed's auth ids → the adapter's own (@agentclientprotocol/codex-acp).
-            authMethodId: codexAcpAuthMethodId(authMethodId, resolvedSpawn.command, resolvedSpawn.args),
-            apiProviderEnv,
+            authMethodId: keyed.authMethodId,
+            apiProviderEnv: keyed.env,
             // Store linked provider ID and target model for proxy
             linkedProviderId: codexLinkedProviderId,
             targetModelId: actualTargetModelId,
@@ -20397,12 +20386,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         const isImageGenModel = !!modelId && (modelId.includes('nano-banana') || IMAGEN_MODEL_NAME_RE.test(modelId));
         const thread = databaseService.getThreadById(turn.threadId);
         const isCronJob = thread ? isCronThread(thread) : false;
-        const autoStreamTimeout = autoStreamIdleTimeoutMs(STREAM_INACTIVITY_TIMEOUT_MS, {
-            cron: isCronJob,
-            imageGen: isImageGenModel,
-            reasoning: prepared.modelSupportsReasoning,
-            acp: prepared.provider?.type === 'acp',
-        });
+        const autoStreamTimeout = autoStreamIdleTimeoutMs(STREAM_INACTIVITY_TIMEOUT_MS, { cron: isCronJob });
         const userIdleTimeout = getNetworkSettings().streamIdleTimeout;
         const streamTimeoutMs =
             userIdleTimeout > 0 ? (isCronJob || isImageGenModel ? Math.max(userIdleTimeout, autoStreamTimeout) : userIdleTimeout) : autoStreamTimeout;
@@ -21606,6 +21590,32 @@ Write it in the same language as the user's message (or the agent's reply if the
                         databaseService.indexInsertedMessage(messageId);
                         this.broadcastToClients('message_added', saved);
                         return res.json({ ok: true });
+                    }
+                    // Go's send-widget snapshots the HTML + assets locally and
+                    // builds the tool-widgetRenderer part; when Node owns the
+                    // live turn (or bridged turn), splice the part into Node's
+                    // in-flight assistant message via pendingMessagePartInjections.
+                    case 'inject-part': {
+                        const part = b.part as UIPart | undefined;
+                        if (!part || typeof part !== 'object' || typeof (part as { type?: unknown }).type !== 'string') {
+                            return res.status(400).json({ error: 'part required' });
+                        }
+                        const requestedId = typeof b.messageId === 'string' ? b.messageId.trim() : '';
+                        const anchor = typeof b.toolCallId === 'string' && b.toolCallId.trim() ? b.toolCallId.trim() : null;
+                        const inflight = this.inflightAssistantMessages.get(threadId);
+                        if (!inflight || !this.genHas('widget attach', threadId)) {
+                            return res.json({ injected: false });
+                        }
+                        if (requestedId && inflight.messageStorageId !== requestedId) {
+                            return res.json({ injected: false, mismatch: true });
+                        }
+                        const messageStorageId = inflight.messageStorageId;
+                        const buf = this.pendingMessagePartInjections.get(messageStorageId) ?? [];
+                        buf.push({ afterToolCallId: anchor, part });
+                        this.pendingMessagePartInjections.set(messageStorageId, buf);
+                        // go-bridge(turn-touch): a bridged Go turn writing this row reads the parts on its next row.
+                        this.goTurnBridge?.injected(messageStorageId);
+                        return res.json({ injected: true, messageId: messageStorageId });
                     }
                     case 'batch-delete': {
                         const goBusy = new Set(Array.isArray(b.goBusy) ? b.goBusy.filter((x): x is string => typeof x === 'string') : []);
@@ -25366,6 +25376,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             { ...messageOriginMetadata(userMessageMetadata), steering: true, steeringState: 'queued' },
             (savedMessage, byGo) => {
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
+                this.listSteeredRun(threadId, userMessageMetadata);
                 const queued = this.pendingSteeringMessages.get(threadId) ?? [];
                 queued.push({ id: messageId, role: userMessage.role, parts: userMessage.parts });
                 this.pendingSteeringMessages.set(threadId, queued);
@@ -25417,6 +25428,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             metadata: { ...messageOriginMetadata(userMessageMetadata), steering: true, steeringState: 'queued' },
         });
         this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
+        this.listSteeredRun(threadId, userMessageMetadata);
 
         // Model copy keeps the original parts so attachments stay inline.
         const queued = this.pendingSteeringMessages.get(threadId) ?? [];
@@ -25424,6 +25436,15 @@ Write it in the same language as the user's message (or the agent's reply if the
         this.pendingSteeringMessages.set(threadId, queued);
         console.log(`[Steering] queued user message for in-flight generation on thread ${threadId} (${queued.length} pending)`);
         return true;
+    }
+
+    /** followUpPatch for a message that joins the turn at work: a routine's run the person steers is listed too. */
+    private listSteeredRun(threadId: string, userMessageMetadata?: Record<string, unknown>): void {
+        if (userMessageMetadata?.automated) return;
+        const patch = followUpPatch(databaseService.getThreadById(threadId)?.metadata, null);
+        if (!patch) return;
+        databaseService.updateThread(threadId, { metadata: patch }, { skipUpdatedAt: true });
+        this.broadcastThreadSync('thread_updated', databaseService.getThreadById(threadId));
     }
 
     /**
@@ -28430,8 +28451,12 @@ ${memoryList}`;
         const threadWithMessages = databaseService.getThreadWithMessages(threadId);
         if (savedUserMessageId && threadWithMessages) {
             // A message sent in an archived chat brings it back (by hand or
-            // auto-archived alike): metadata only, under the event below.
-            const revive = revivePatch(threadWithMessages.metadata);
+            // auto-archived alike), and one marked Done is open again:
+            // metadata only, under the event below.
+            const back = revivePatch(threadWithMessages.metadata);
+            // A send with a source is a routine's own prompt, a channel's or
+            // an automation's, not the person's in the app.
+            const revive = opts?.source ? back : followUpPatch(threadWithMessages.metadata, back);
             if (revive) databaseService.updateThread(threadId, { metadata: revive }, { skipUpdatedAt: true });
             // Small metadata event only: the sidebar otherwise kept the old
             // participation time until reload. Never send a message snapshot.
@@ -29798,12 +29823,15 @@ ${memoryList}`;
         const turnSkillsResult = await buildTurnSkills(turnSkillsRequest, goPrompt?.skills);
         effectiveSkillIds = turnSkillsResult.skillIds;
 
-        if (effectiveSkillIds.length > 0) {
-            systemPrompt += turnSkillsResult.prompt;
-            if (turnSkillsResult.picked) onceContext.push(turnSkillsResult.picked);
-        }
+        if (turnSkillsResult.prompt) systemPrompt += turnSkillsResult.prompt;
+        if (turnSkillsResult.picked) onceContext.push(turnSkillsResult.picked);
         const skillGate = { threadSkillIds, defaultSkillSelection, effectiveSkillIds };
-        const skillRequiredTools = opts?.noTools || forceNoTools ? [] : [...new Set([...(effectiveSkillIds.length > 0 ? turnSkillsResult.requiredTools : []), ...cronMcpTools])];
+        const skillRequiredTools = opts?.noTools || forceNoTools ? [] : [...new Set([...turnSkillsResult.requiredTools, ...cronMcpTools])];
+        const cronMcpSet = new Set(cronMcpTools);
+        const skillAutoTools =
+            opts?.noTools || forceNoTools ? [] : (turnSkillsResult.autoRequiredTools ?? []).filter(t => !cronMcpSet.has(t));
+        const skillPickedTools =
+            opts?.noTools || forceNoTools ? [] : (turnSkillsResult.pickedRequiredTools ?? []).filter(t => !cronMcpSet.has(t));
         // go-bridge(turntools) R7b2: the catalog and keys from Go in one frame;
         // the tool objects are still this process's, looked up by name.
         let goTools: GoTurnToolsAnswer | null = null;
@@ -29813,7 +29841,7 @@ ${memoryList}`;
             const pluginToolSet = getPluginToolsForAISDK();
             const dropSkill = !gateSkillTool({ Skill: true }, skillGate)?.Skill;
             const toolsSections: Record<string, unknown> = goTurnToolsFrame(
-                { ...toolKeysRequest, skillRequiredTools },
+                { ...toolKeysRequest, skillRequiredTools, skillAutoTools, skillPickedTools },
                 Object.keys(pluginToolSet),
                 mcpSeq,
                 dropSkill
@@ -29849,7 +29877,7 @@ ${memoryList}`;
             artifacts: !!threadForAnalysis?.enableArtifacts,
             acp: isAcpTurn,
             keys: catalog => {
-                const keysRequest = { ...toolKeysRequest, skillRequiredTools, catalog };
+                const keysRequest = { ...toolKeysRequest, skillRequiredTools, skillAutoTools, skillPickedTools, catalog };
                 return toolsInGoFrame ? turnToolKeysFromFrame(keysRequest, goTools?.keys, goToolNames) : buildTurnToolKeys(keysRequest);
             },
         });
@@ -31085,6 +31113,7 @@ ${memoryList}`;
                     command: launch.command,
                     args: launch.args,
                     spawnCwd: launch.spawnCwd,
+                    stdinFirst: launch.stdinFirst,
                     mcpServers: convertMcpServersToACPFormat(config.mcpServers, { local: !launch.remote }),
                 } as unknown as Record<string, unknown>,
                 acpCommand: provider.acpCommand ?? undefined,
@@ -32780,7 +32809,6 @@ ${memoryList}`;
             uiMessagesForCompaction,
             turnVisionInput,
             modelMessages,
-            modelSupportsReasoning,
             modelServiceTiers,
             providerOptions,
             usesNativeContextManagement,
@@ -33594,35 +33622,22 @@ ${memoryList}`;
             // channel; consumed by the deferred background notification.
             let almaNotificationOverview: string | undefined;
 
-            // Wrap message stream with inactivity timeout to detect hung streams
-            // Use longer timeout for image generation models (nano-banana etc.) since they have large gaps between chunks
+            // Wrap message stream with inactivity timeout to detect hung streams:
+            // 240s, 300s for a cron job (stream-idle-timeout.ts). Models think in
+            // SILENCE: providers that don't stream reasoning deltas (Grok 4.x via
+            // the OAuth plugin, some OpenAI-compat gateways) send NOTHING on the
+            // wire for minutes — no chunks, and on plugin transports not even
+            // keep-alive bytes for the SSE-activity feed. A 60s watchdog read that
+            // as a dead stream and killed legitimate turns.
             const isImageGenModel = !!modelId && (modelId.includes('nano-banana') || IMAGEN_MODEL_NAME_RE.test(modelId));
             const threadForTimeout = databaseService.getThreadById(threadId);
             const isCronJob = threadForTimeout ? isCronThread(threadForTimeout) : false;
-            // Cron jobs use tools heavily (web search, bash, etc.) — give 5 min timeout.
-            // Image gen models have large gaps between chunks — 3x timeout.
-            // Reasoning models think in SILENCE: providers that don't stream
-            // reasoning deltas (Grok 4.x via the OAuth plugin, some OpenAI-compat
-            // gateways) send NOTHING on the wire for minutes — no chunks, and on
-            // plugin transports not even keep-alive bytes for the SSE-activity
-            // feed. The 60s watchdog read that as a dead stream and killed
-            // legitimate turns ("inactivity_timeout, 0 steps/0 tokens at 60-150s",
-            // or an abort mid-turn after dozens of tool calls when one step's
-            // thinking ran long). 4x for them.
-            // 300s cron, 180s image gen, 240s reasoning or an ACP agent, 60s text
-            const autoStreamTimeout = autoStreamIdleTimeoutMs(STREAM_INACTIVITY_TIMEOUT_MS, {
-                cron: isCronJob,
-                imageGen: isImageGenModel,
-                reasoning: modelSupportsReasoning,
-                acp: provider?.type === 'acp',
-            });
-            // Settings → Network → "Stream idle timeout" overrides the
-            // tiers when set (0 = auto). The tiers guess from the model
-            // id; a user on a slow self-hosted or gateway'd model knows
-            // better, and before this knob existed their only way out
-            // of "Stream timed out" was to give up. A cron/image tier
-            // longer than the user's value still wins — they asked for
-            // patience, not for less of it.
+            const autoStreamTimeout = autoStreamIdleTimeoutMs(STREAM_INACTIVITY_TIMEOUT_MS, { cron: isCronJob });
+            // Settings → Network → "Stream idle timeout" overrides it when
+            // set (0 = auto): a user on a slow self-hosted or gateway'd
+            // model knows better. For a cron job or an image model the
+            // longer of the two holds — they asked for patience, not for
+            // less of it.
             const userIdleTimeout = getNetworkSettings().streamIdleTimeout;
             const streamTimeout =
                 userIdleTimeout > 0 ? (isCronJob || isImageGenModel ? Math.max(userIdleTimeout, autoStreamTimeout) : userIdleTimeout) : autoStreamTimeout;
@@ -40236,7 +40251,8 @@ ${memoryList}`;
                     const tmpPath = path.join(os.tmpdir(), tmpName);
                     await fs.promises.writeFile(tmpPath, bytes);
                     res.on('finish', () => fs.promises.unlink(tmpPath).catch(() => {}));
-                    return this.serveFileBytes(req, res, tmpPath, filePath);
+                    // The copy here is a moment old: its time says nothing about the file.
+                    return this.serveFileBytes(req, res, tmpPath, filePath, false);
                 } catch (remoteError: any) {
                     if (remoteError?.code === 'ENOENT') return res.status(404).json({ error: 'File not found' });
                     if (remoteError?.code === 'EISDIR') return res.status(400).json({ error: 'Path is a directory' });
@@ -40373,7 +40389,7 @@ ${memoryList}`;
     }
 
     /** Stream a file's bytes with the right content-type and Range support (shared by workspace + absolute-path routes). */
-    private serveFileBytes(req: express.Request, res: express.Response, fullPath: string, namePath: string) {
+    private serveFileBytes(req: express.Request, res: express.Response, fullPath: string, namePath: string, dated = true) {
         const ext = path.extname(namePath).toLowerCase();
         const mimeTypes: Record<string, string> = {
             // Images
@@ -40416,11 +40432,19 @@ ${memoryList}`;
             return;
         }
         const fileSize = stat.size;
+        const facts = dated ? fs.statSync(fullPath, { bigint: true }) : undefined;
+        if (facts) {
+            for (const [name, value] of Object.entries(validatorHeaders(facts))) res.setHeader(name, value);
+            if (notModified(req.headers, facts)) {
+                res.status(304).end();
+                return;
+            }
+        }
 
         // Support Range requests for PDF.js and media streaming
         res.setHeader('Accept-Ranges', 'bytes');
 
-        const range = req.headers.range;
+        const range = !facts || rangeStands(req.headers, facts) ? req.headers.range : undefined;
         if (range) {
             const parts = range.replace(/bytes=/, '').split('-');
             const start = parseInt(parts[0], 10);

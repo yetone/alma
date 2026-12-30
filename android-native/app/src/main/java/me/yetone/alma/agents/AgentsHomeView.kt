@@ -226,6 +226,12 @@ fun AgentsHomeView(
     var spaceSort by remember { mutableStateOf(AgentSort.of(Defaults.string("agents.sortSpaces"))) }
     /** Every tab under its workspace instead of Working and Settled. */
     var byWorkspace by remember { mutableStateOf(Defaults.bool("agents.groupByWorkspace")) }
+    /** Every tab under an AI-assigned Smart Category. */
+    var bySmart by remember { mutableStateOf(Defaults.bool("agents.groupBySmart")) }
+    var smartFolded by remember { mutableStateOf(Defaults.stringList("agents.smartFolded")?.toSet() ?: emptySet()) }
+    var renamingSmartCat by remember { mutableStateOf<me.yetone.alma.threads.SmartCategory?>(null) }
+    var smartCatName by remember { mutableStateOf("") }
+    var smartAutoTriggered by remember { mutableStateOf(false) }
     var workspaceStyle by remember { mutableStateOf(WorkspaceStyle.from(Defaults.string("agents.workspaceStyle"))) }
     // The Tree workspace style (Discord: 许浩然): the chats under the folders
     // they are in, folders and chats side by side; it has no filter bar.
@@ -270,9 +276,17 @@ fun AgentsHomeView(
      *  hits show Searching… instead of vacuously claiming "No matching chats". */
     var contentSearching by remember { mutableStateOf(false) }
     val folds = rememberSectionFolds()
-    fun groupByWorkspace(on: Boolean) {
-        byWorkspace = on
-        Defaults.set("agents.groupByWorkspace", on)
+    fun setGrouping(workspace: Boolean, smart: Boolean) {
+        byWorkspace = workspace
+        bySmart = smart
+        Defaults.set("agents.groupByWorkspace", workspace)
+        Defaults.set("agents.groupBySmart", smart)
+    }
+    fun groupByWorkspace(on: Boolean) = setGrouping(workspace = on, smart = false)
+    fun toggleSmartFold(id: String) {
+        val next = if (id in smartFolded) smartFolded - id else smartFolded + id
+        smartFolded = next
+        Defaults.setStringList("agents.smartFolded", next.sorted())
     }
     var creatingWorkspace by remember { mutableStateOf(false) }
     /** The workspace whose Folders sheet is open. */
@@ -436,6 +450,23 @@ fun AgentsHomeView(
     // whenever the computer's total changes.
     val archivedTotal = agents?.archivedCount ?: 0
     val spaceShown = if (treeOn) null else workspaceID ?: selected.ifEmpty { null }
+    LaunchedEffect(isActive, bySmart, agents?.connected, agents?.herdrOnline) {
+        if (!bySmart) {
+            smartAutoTriggered = false
+            return@LaunchedEffect
+        }
+        val fleet = agents ?: return@LaunchedEffect
+        if (!isActive || !fleet.connected || !fleet.herdrOnline) return@LaunchedEffect
+        fleet.loadSmartCategories()
+        val st = fleet.smartCategories
+        if (!smartAutoTriggered && !st.running && st.errorCode != "no_tool_model") {
+            val activeIds = fleet.snapshot.tabs.map { it.id }
+            if (st.hasUnassigned(activeIds)) {
+                smartAutoTriggered = true
+                fleet.classifySmartCategories("incremental")
+            }
+        }
+    }
     LaunchedEffect(isActive, spaceShown, archivedTotal) {
         if (!isActive) return@LaunchedEffect
         val ws = spaceShown?.let { snapshot.workspace(it) } ?: return@LaunchedEffect
@@ -780,8 +811,8 @@ fun AgentsHomeView(
                 agent = agent,
                 launch = launch,
                 onFollowUpDraft = { paneID, followUp, blank -> model.saveDraft(followUp, paneID, blank) },
-                uploadData = { data, mime, name -> model.upload(data, mime, name, ws.id) },
-                uploadFile = { file, mime, name -> model.upload(file, mime, name, ws.id) },
+                uploadData = { data, mime, name -> model.upload(data, mime, name, ws) },
+                uploadFile = { file, mime, name -> model.upload(file, mime, name, ws) },
                 loadCommands = agent?.let { kind -> { model.commands(ws, kind, cwd) } },
                 loadMentions = agent?.takeIf { AgentCommand.mentionSigil(it.raw) != null }?.let { kind -> { model.mentions(ws, kind, cwd) } },
                 loadPrompts = { model.prompts(ws) },
@@ -837,7 +868,7 @@ fun AgentsHomeView(
         // A chat that waits on you opens the pane that asked, wherever it is listed.
         val asked = needs.associate { (tab, pane) -> tab.id to AgentRoute.pane(pane.id) }
         needs.forEach { (tab, pane) -> out += tab to AgentRoute.pane(pane.id) }
-        if (byWorkspace || treeOn) {
+        if (byWorkspace || bySmart || treeOn) {
             for (ws in shown(snapshot)) snapshot.tabs(ws, chatSort).filter { it.id !in away }.forEach { out += it to route(it) }
         } else {
             val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + away, nest, activeLeadPanes)
@@ -917,7 +948,7 @@ fun AgentsHomeView(
     /** The scrubber's grid over the settled chats, when there are enough
      *  to need it and the computer says when they moved. */
     val scrubGrid: AgentScrubGrid? = run {
-        if (!snapshot.knowsTimes || searching || byWorkspace || treeOn || editing) return@run null
+        if (!snapshot.knowsTimes || searching || byWorkspace || bySmart || treeOn || editing) return@run null
         val (_, settledAll) = AgentAttention.split(snapshot, snapshot.workspaces, chatSort, urgent, pin, agents?.pinned.orEmpty().toSet() + away, nest, activeLeadPanes)
         // One space's page: its own chats, with no project columns.
         val tabs = if (workspaceID != null) settledAll.filter { it.workspaceID == (snapshot.workspace(workspaceID)?.id ?: workspaceID) } else settledAll
@@ -961,6 +992,12 @@ fun AgentsHomeView(
             return "tree-row-${tab.id}"
         }
         if (byWorkspace) return "ws-" + tab.workspaceID
+        if (bySmart && !treeOn) {
+            val cid = agents?.smartCategories?.assignments?.get(tab.id)?.categoryId
+            val fk = if (cid != null && agents.smartCategories.categories.any { it.id == cid }) "smart-$cid" else "smart-uncat"
+            if (fk in smartFolded) toggleSmartFold(fk)
+            return "smart-row-${tab.id}"
+        }
         if (AgentAttention.isWorking(tab, snapshot, nest, activeLeadPanes)) {
             if (workingFolded) { workingFolded = false; Defaults.set("agents.workingFolded", false) }
             return "working"
@@ -1074,7 +1111,7 @@ fun AgentsHomeView(
             desktop = ScreenLiveModel(app, agents?.primary?.scope)
         })
         if (app.settings.shows(Feature.Simulator)) add(MenuItem("Simulators", "iphone") { simulators.pickerShown = true })
-        if (app.settings.shows(Feature.Quota)) add(MenuItem("Quota Left", "gauge.with.dots.needle.33percent") { quotaShown = true })
+        if (app.settings.shows(Feature.Quota)) add(MenuItem("Quota left", "gauge.with.dots.needle.33percent") { quotaShown = true })
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
         add(
@@ -1086,12 +1123,37 @@ fun AgentsHomeView(
             ),
         )
         add(MenuItem.Divider)
-        if (!treeOn) add(
-            MenuItem(
-                if (byWorkspace) "Group by Status" else "Group by Workspace",
-                if (byWorkspace) "circle.dotted.circle" else "square.stack",
-            ) { groupByWorkspace(!byWorkspace) },
-        )
+        if (!treeOn) {
+            add(
+                MenuItem(
+                    "Grouping",
+                    if (bySmart) "sparkles" else if (byWorkspace) "square.stack" else "circle.dotted.circle",
+                    children = listOf(
+                        MenuItem("Group by Status", "circle.dotted.circle", checked = !byWorkspace && !bySmart) {
+                            setGrouping(workspace = false, smart = false)
+                        },
+                        MenuItem("Group by Workspace", "square.stack", checked = byWorkspace && !bySmart) {
+                            setGrouping(workspace = true, smart = false)
+                        },
+                        MenuItem("Smart Categories", "sparkles", checked = bySmart) {
+                            setGrouping(workspace = false, smart = true)
+                        },
+                    ),
+                ),
+            )
+            if (bySmart) {
+                val running = agents?.smartCategories?.running == true
+                add(
+                    MenuItem(
+                        "Reclassify", "arrow.clockwise",
+                        enabled = agents?.connected == true && agents.herdrOnline && !running,
+                    ) {
+                        Haptics.selection()
+                        scope.launch { agents?.classifySmartCategories("recluster") }
+                    },
+                )
+            }
+        }
         // How the workspaces above the list look: chips, a grid
         // of cards, or a deck showing one at a time.
         if (workspaceID == null) {
@@ -1359,7 +1421,7 @@ fun AgentsHomeView(
                 } else if (asSide) {
                     // The chats' foot (SidebarFootTools): Settings and More on
                     // the left, a new tab on the right.
-                    val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
+                    val updateDot = if (app.settingsNeedsAttention) Theme.accent else null
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1518,6 +1580,28 @@ fun AgentsHomeView(
                     permissionSubmenuItem(lead, agents?.isRestarting(lead.id) == true) { mode ->
                         Haptics.impact(Haptics.Impact.Light)
                         agents?.setPermissionMode(lead, mode)
+                    }
+                },
+                smartCategoryItem = agents?.let { fleet ->
+                    val cats = fleet.smartCategories(tab.id)
+                    if (cats.isEmpty()) null else {
+                        val assigned = fleet.smartCategoryId(tab.id)
+                        val onlineTab = !fleet.isOffline(tab.id)
+                        MenuItem(
+                            "Smart Category", "sparkles", enabled = onlineTab,
+                            children = cats.map { cat ->
+                                MenuItem(cat.name, cat.symbol, checked = assigned == cat.id, enabled = onlineTab) {
+                                    Haptics.selection()
+                                    scope.launch { fleet.assignSmartCategory(tab, cat.id) }
+                                }
+                            } + listOf(
+                                MenuItem.Divider,
+                                MenuItem("Move to Uncategorized", "tray", checked = assigned.isNullOrEmpty(), enabled = onlineTab) {
+                                    Haptics.selection()
+                                    scope.launch { fleet.assignSmartCategory(tab, "") }
+                                },
+                            ),
+                        )
                     }
                 },
                 // On a computer whose Alma archives, for an agent whose session opens again.
@@ -1891,6 +1975,97 @@ fun AgentsHomeView(
                     item("ws-${ws.id}-end") { Spacer(foldingSection().height(18.dp)) }
                 }
             }
+        } else if (bySmart && !editing && !treeOn) {
+            if (snoozedTabs.isNotEmpty()) {
+                item("snoozed") {
+                    Column(foldingSection()) {
+                        FoldHeader("Snoozed", snoozedTabs.size, snoozedFolded) {
+                            snoozedFolded = !snoozedFolded
+                            Defaults.set("agents.snoozedFolded", snoozedFolded)
+                        }
+                    }
+                }
+                if (!snoozedFolded) {
+                    snoozedTabs.forEachIndexed { i, tab ->
+                        item("snoozed-row-${tab.id}") {
+                            Box(foldingSection().graphicsLayer { alpha = 0.65f }) { tabRow(tab, separator = i < snoozedTabs.lastIndex) }
+                        }
+                    }
+                }
+                item("snoozed-end") { Spacer(foldingSection().height(18.dp)) }
+            }
+            val smartState = agents?.smartCategories ?: me.yetone.alma.threads.SmartCategoriesState.Empty
+            if (smartState.running || smartState.errorCode == "no_tool_model" || smartState.error.isNotEmpty()) {
+                item("smart-banner") {
+                    HerdrSmartBanner(
+                        state = smartState,
+                        openSettings = { app.settingsOpen = true },
+                        retry = { scope.launch { agents?.classifySmartCategories("incremental") } },
+                    )
+                }
+            }
+            val smartTabs = shown(snapshot).flatMap { ws ->
+                snapshot.tabs(ws, chatSort).filter { it.id !in pins && it.id !in away && it.id !in snoozedTabIDs && nest[it.id] == null }
+            }
+            val (buckets, uncat) = smartState.group(smartTabs) { it.id }
+            val canSmartAct = agents?.connected == true && agents.herdrOnline
+            for ((cat, tabs) in buckets) {
+                val fk = "smart-${cat.id}"
+                val isFolded = fk in smartFolded
+                val catMenu = buildList {
+                    if (canSmartAct) {
+                        add(MenuItem("Rename Category…", "pencil") {
+                            val raw = agents?.member(cat.id)?.model?.smartCategories?.categories
+                                ?.firstOrNull { it.id == HerdrScope.local(cat.id) }?.name ?: cat.name
+                            smartCatName = raw
+                            renamingSmartCat = cat
+                        })
+                        add(MenuItem("Reclassify", "arrow.clockwise", enabled = !smartState.running) {
+                            Haptics.selection()
+                            scope.launch { agents?.classifySmartCategories("recluster") }
+                        })
+                        add(MenuItem("Delete Category", "trash", destructive = true) {
+                            Haptics.impact(Haptics.Impact.Medium)
+                            scope.launch { agents?.removeSmartCategory(cat.id) }
+                        })
+                    }
+                }
+                item(fk) {
+                    Column(foldingSection()) {
+                        SmartFoldHeader(cat.name, cat.symbol, tabs.size, isFolded, catMenu) { toggleSmartFold(fk) }
+                    }
+                }
+                if (!isFolded) {
+                    ledItems(tabs, fk, "smart-", modifier = { foldingSection() }) { tab, separator ->
+                        unitRows(tab, separator, time = snapshot.knowsTimes)
+                    }
+                }
+                item("$fk-end") { Spacer(foldingSection().height(18.dp)) }
+            }
+            if (uncat.isNotEmpty()) {
+                val fk = "smart-uncat"
+                val isFolded = fk in smartFolded
+                val uncatMenu = if (!canSmartAct) emptyList() else listOf(
+                    MenuItem("Reclassify", "arrow.clockwise", enabled = !smartState.running) {
+                        Haptics.selection()
+                        scope.launch { agents?.classifySmartCategories("recluster") }
+                    },
+                )
+                item(fk) {
+                    Column(foldingSection()) {
+                        SmartFoldHeader("Uncategorized", "tray", uncat.size, isFolded, uncatMenu) { toggleSmartFold(fk) }
+                    }
+                }
+                if (!isFolded) {
+                    ledItems(uncat, fk, "smart-", modifier = { foldingSection() }) { tab, separator ->
+                        unitRows(tab, separator, time = snapshot.knowsTimes)
+                    }
+                }
+                item("$fk-end") { Spacer(foldingSection().height(18.dp)) }
+            }
+            if (starting != null) {
+                item("smart-starting") { StartingRow() }
+            }
         } else {
             // Working, dimmed: nothing to do there yet; then Snoozed; then Settled.
             val (working, settled) = AgentAttention.split(snapshot, shown(snapshot), chatSort, urgent, pin, pins.toSet() + away + snoozedTabIDs, nest, activeLeadPanes)
@@ -2052,6 +2227,16 @@ fun AgentsHomeView(
     }
     TabDialogs(agents, renaming, { renaming = it }, newLabel, { newLabel = it }, closing, { closing = it }, startError, { startError = it })
     SpaceDialogs(agents, renamingSpace, { renamingSpace = it }, newLabel, { newLabel = it }, closingSpace) { closingSpace = it }
+    renamingSmartCat?.let { cat ->
+        val rawCurrent = agents?.member(cat.id)?.model?.smartCategories?.categories
+            ?.firstOrNull { it.id == HerdrScope.local(cat.id) }?.name ?: cat.name
+        RenameTabSheet(
+            "Rename Category", rawCurrent, "Category name", emptyList(), smartCatName, { smartCatName = it },
+            onDismiss = { renamingSmartCat = null },
+        ) { name ->
+            scope.launch { runCatching { agents?.renameSmartCategory(cat.id, name) } }
+        }
+    }
     foldersOf?.let { ws ->
         me.yetone.alma.threads.MoreFoldersSheet(ws.title, ws.extraDirs, onDismiss = { foldersOf = null }) { dirs ->
             agents?.setWorkspaceDirs(ws, dirs) ?: throw AgentError("That computer isn't answering.")
@@ -2122,6 +2307,7 @@ internal fun TabListRow(
     pin: MenuItem?,
     laterItems: List<MenuItem> = emptyList(),
     permissionItem: MenuItem? = null,
+    smartCategoryItem: MenuItem? = null,
     /** Archives the chat; null where it can't be. */
     archive: (() -> Unit)? = null,
     /** Hands the chat off to another agent; null where it can't. */
@@ -2194,6 +2380,7 @@ internal fun TabListRow(
                 MenuItem("Rename", "pencil", action = rename),
                 mute,
                 permissionItem,
+                smartCategoryItem,
             ) + (if (prItems.isEmpty()) emptyList() else listOf(MenuItem.Divider) + prItems + MenuItem.Divider) +
                 listOfNotNull(
                     handOff?.let { MenuItem(me.yetone.alma.lead.LeadL.handOff, "arrow.uturn.forward", action = it) },
@@ -3760,6 +3947,114 @@ private fun RenameTabSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Status banner at the top of Herdr Smart Classification grouping. */
+@Composable
+private fun HerdrSmartBanner(
+    state: me.yetone.alma.threads.SmartCategoriesState,
+    openSettings: () -> Unit,
+    retry: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HomeMargin, vertical = 8.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Sys.fill)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when {
+            state.running -> {
+                Spinner(SpinnerSize.small, Theme.Text.secondary)
+                T("Classifying…", IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f), maxLines = 1)
+            }
+            state.errorCode == "no_tool_model" -> {
+                Sym("sparkles", 13.dp, Theme.Text.secondary)
+                T(
+                    "Configure a Tool Model in Settings to enable smart classification.",
+                    IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Theme.Surface.background)
+                        .pressable { Haptics.selection(); openSettings() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    T("Open Settings", IosFont.footnote.medium, Theme.accent, maxLines = 1)
+                }
+            }
+            else -> {
+                Sym("exclamationmark.triangle", 13.dp, Theme.Status.waiting)
+                T(
+                    state.error.ifBlank { "Smart classification failed." },
+                    IosFont.footnote, Theme.Text.secondary, Modifier.weight(1f), maxLines = 2,
+                )
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Theme.Surface.background)
+                        .pressable { Haptics.selection(); retry() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    T("Retry", IosFont.footnote.medium, Theme.accent, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** A smart-category section header that folds its rows away and supports long-press actions. */
+@Composable
+private fun SmartFoldHeader(
+    title: String,
+    symbol: String,
+    count: Int,
+    folded: Boolean,
+    menuItems: List<MenuItem> = emptyList(),
+    toggle: () -> Unit,
+) {
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (folded) -90f else 0f, Motion.snappy(), label = "smart-fold")
+    var menuShown by remember { mutableStateOf(false) }
+    val anchor = rememberContextMenuAnchor()
+    @Composable
+    fun row(m: Modifier) = Row(
+        m.fillMaxWidth().padding(start = HomeMargin, end = HomeMargin, top = 17.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Sym(symbol, 11.dp, Theme.Text.secondary)
+        T(title, IosFont.footnote.semibold, Theme.Text.secondary, Modifier.weight(1f, fill = false), maxLines = 1)
+        AnimatedVisibility(
+            folded,
+            enter = fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.8f),
+            exit = fadeOut(Motion.snappy()) + scaleOut(Motion.snappy(), targetScale = 0.8f),
+        ) {
+            T("$count", IosFont.footnote.copy(fontFeatureSettings = "tnum"), Theme.Text.secondary)
+        }
+        Spacer(Modifier.weight(1f))
+        Sym("chevron.down", IosFont.caption2.semibold, Theme.Text.secondary, Modifier.graphicsLayer { rotationZ = turn })
+    }
+    if (menuItems.isEmpty()) {
+        row(
+            Modifier.pressable(scale = 1f) { Haptics.selection(); toggle() }
+                .semantics { stateDescription = if (folded) "Collapsed" else "Expanded" },
+        )
+    } else {
+        Box(Modifier.contextMenuAnchor(anchor)) {
+            row(
+                Modifier.pressable(
+                    scale = 1f,
+                    onLongClick = { Haptics.impact(Haptics.Impact.Light); menuShown = true },
+                ) { Haptics.selection(); toggle() }
+                    .semantics { stateDescription = if (folded) "Collapsed" else "Expanded" },
+            )
+            IosContextMenu(menuShown, { menuShown = false }, menuItems, anchor) { row(Modifier) }
         }
     }
 }

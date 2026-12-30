@@ -103,10 +103,13 @@ async function fakeAlmaServer(onUpgrade: 'serve' | 'destroy'): Promise<string> {
 
 async function runCli(baseUrl: string, cli: string = packagedCliPath()) {
     try {
-        const { stdout, stderr } = await execFileAsync(process.execPath, [cli, 'run', '-m', 'test:model', 'hi'], {
+        const run = execFileAsync(process.execPath, [cli, 'run', '-m', 'test:model', 'hi'], {
             env: { ...process.env, ALMA_API_URL: baseUrl },
             timeout: 30_000,
         });
+        // `alma run` reads a piped stdin first, for up to 10 seconds.
+        run.child.stdin?.end();
+        const { stdout, stderr } = await run;
         return { code: 0, stdout, stderr };
     } catch (err) {
         const e = err as { code?: number; stderr?: string; stdout?: string };

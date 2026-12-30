@@ -146,8 +146,18 @@ type cmpState struct {
 	goalLoop      string
 	goalBusy      bool
 	goalPending   *cmpPendingGoal
-	capsTab       string
-	capsQ         string
+
+	// composer_perm.go: the permission mode's card, the mode picked for the
+	// next new chat, and which chats this server was asked about (true while
+	// their + menu is open)
+	permP         cmpHover
+	permSkipClick bool
+	permPending   string
+	permSeen      map[string]bool
+	permClient    *api.Client
+
+	capsTab string
+	capsQ   string
 
 	// the Tools & Skills popover: the MCP section, its measured height,
 	// and a refresh in flight
@@ -156,7 +166,7 @@ type cmpState struct {
 	capsRefresh bool
 	mcpTools    []api.CmpMCPTool
 
-	// composer_more.go: the toolbar's More menu, a trigger click to
+	// composer_more.go: the toolbar's + menu, a trigger click to
 	// swallow after an outside press closed it, and Tools & Skills opened
 	// from it (anchored to More, no hover trigger, until it closes)
 	moreP         cmpHover
@@ -1288,6 +1298,9 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 	// by it; a failure never blocks the send.
 	pg := a.cmp.goalPending
 	a.cmp.goalPending = nil
+	// So is a permission mode; a chat that did not get it asks as ever.
+	pm := a.cmp.permPending
+	a.cmp.permPending = ""
 	bg := a.cmp.bgOnce
 	from := a.current
 	go func() {
@@ -1307,6 +1320,9 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 				}
 				_ = cmpApplyGoal(a, c, t.ID, pg.kind, pg.text, gm)
 			}
+			if pm != "" && c.SetToolMode(ctx, t.ID, pm) != nil {
+				pm = ""
+			}
 		}
 		a.update(func() {
 			a.cmp.submitting = false
@@ -1314,7 +1330,11 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 				a.showError("Couldn't start the chat: " + err.Error()) // n1: cb04d19b
 				a.draft[""] = text
 				a.cmp.atts[""] = append(atts, a.cmp.atts[""]...)
+				a.cmp.permPending = pm
 				return
+			}
+			if pm != "" {
+				a.cgMode(t.ID, pm)
 			}
 			a.mergeThreadMeta(*t)
 			a.newChatReset() // the next new chat starts at the fixed defaults

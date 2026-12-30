@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -55,7 +54,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1321,36 +1319,12 @@ private fun AttachmentThumb(cardId: String, a: BoardAttachment, api: AlmaApi?, l
  *  it into the cache and hands it to the app that views it. */
 @Composable
 private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, separator: Boolean) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember(a.id) { mutableStateOf(false) }
-    var error by remember(a.id) { mutableStateOf<String?>(null) }
     val name = a.name.ifBlank { "file" }
+    val computer = LocalApp.current?.boards?.computer
+    val file = rememberSentFile(BoardAttachment.route(cardId, a.id), "boards/$cardId/${a.id}/$name", computer) { api?.backend }
     IosRow(
         Modifier.semantics { contentDescription = name },
-        onClick = if (busy) null else ({
-            val backend = api?.backend
-            if (backend == null) {
-                error = "Couldn't open"
-                Haptics.notify(Haptics.Notify.Error)
-            } else {
-                busy = true
-                error = null
-                scope.launch {
-                    try {
-                        val route = BoardAttachment.route(cardId, a.id)
-                        HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route, "boards/$cardId/${a.id}/$name"))
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
-                        Haptics.notify(Haptics.Notify.Error)
-                    } finally {
-                        busy = false
-                    }
-                }
-            }
-        }),
+        onClick = file.tap,
         separator = separator,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     ) {
@@ -1358,11 +1332,11 @@ private fun AttachmentRow(cardId: String, a: BoardAttachment, api: AlmaApi?, sep
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(name, color = Theme.Text.primary, style = IosFont.body, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            val e = error
-            if (e != null) T(e, IosFont.footnote, Sys.red, maxLines = 2)
-            else Text(a.size, color = Theme.Text.secondary, style = IosFont.footnote, maxLines = 1)
+            val note = file.note
+            if (note != null && file.failed) T(note, IosFont.footnote, Sys.red, maxLines = 2)
+            else Text(note ?: a.size, color = Theme.Text.secondary, style = IosFont.footnote, maxLines = 1)
         }
-        if (busy) {
+        if (file.busy) {
             Spacer(Modifier.width(8.dp))
             Spinner(16.dp)
         }
@@ -1794,11 +1768,11 @@ private fun CountStepper(value: Int, min: Int, max: Int, set: (Int) -> Unit) {
 
 /** A collapsed "Advanced" row that opens onto the rarely changed fields. */
 @Composable
-internal fun AdvancedSection(open: Boolean, toggle: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun AdvancedSection(open: Boolean, toggle: () -> Unit, title: String = "Advanced", content: @Composable ColumnScope.() -> Unit) {
     val turn by animateFloatAsState(if (open) 90f else 0f, tween(200, easing = Motion.move), label = "chevron")
     IosSection {
         IosRow(onClick = toggle, separator = open) {
-            T("Advanced", IosFont.body, Theme.Text.primary, Modifier.weight(1f))
+            T(title, IosFont.body, Theme.Text.primary, Modifier.weight(1f))
             Sym("chevron.right", IosFont.footnote.semibold, Sys.tertiaryLabel, Modifier.graphicsLayer { rotationZ = turn })
         }
         AnimatedVisibility(

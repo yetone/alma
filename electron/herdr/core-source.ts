@@ -2303,6 +2303,35 @@ export class HerdrCoreSource {
         return { space, tab: { id: want, name: null, root: { children: held.map(t => ({ content: { terminal: t.address } })) } } };
     }
 
+    /**
+     * Puts the tabs only `space`'s terminals name into the window's spaces, in
+     * the order the snapshot shows them, when `want` is one of them. Another
+     * computer's terminals are in no window, so the name or the place such a
+     * tab was given had nowhere to go: the call said ok and changed nothing
+     * (GitHub: #950).
+     */
+    private async listedTabs(space: Space, want: string): Promise<(spaces: Space[]) => void> {
+        const known = space.tabs ?? [];
+        if (!space.id || known.some(t => t.id === want)) return () => {};
+        const laidOut = new Set(known.flatMap(t => terminalsIn(t.root)));
+        const list = (await this.client.call('terminal.list', {}, 5_000)) as { terminals?: CoreTerminal[] };
+        const tabs = new Map<string, unknown[]>();
+        for (const t of list?.terminals ?? []) {
+            if (t.state !== undefined && t.state !== 'live') continue;
+            const id = t.labels?.[TAB_LABEL] || `new-${t.address}`;
+            if (t.labels?.[SPACE_LABEL] !== space.id || laidOut.has(t.address) || known.some(k => k.id === id)) continue;
+            tabs.set(id, [...(tabs.get(id) ?? []), { id: `p${hex()}`, type: 'block', content: { terminal: t.address } }]);
+        }
+        return spaces => {
+            let s = spaces.find(x => x.id === space.id);
+            // Herdr.app reads both as strings.
+            if (!s) spaces.push((s = { id: space.id, folder: space.folder ?? '', name: space.name ?? '' }));
+            const have = new Set((s.tabs ?? []).map(t => t.id));
+            const fresh = [...tabs].filter(([id]) => !have.has(id)).map(([id, children]) => ({ id, name: '', root: { id, type: 'row', children } }) as Tab);
+            s.tabs = [...(s.tabs ?? []), ...fresh];
+        };
+    }
+
     /** Whether Herdr.app is open: it then adds and removes tabs for the terminals itself. */
     private appRunning(): Promise<boolean> {
         return new Promise(resolve => {
@@ -2484,13 +2513,15 @@ export class HerdrCoreSource {
     /** Ends the terminals and, with Herdr.app closed, takes them out of the window too. */
     private async closeTerminals(addresses: string[], tidy: (spaces: Layout) => void): Promise<void> {
         // Removed too, as Herdr.app does: a closed tab leaves nothing behind.
+        // One on a computer that can't be reached runs on there and would be
+        // back with it: that is an error.
+        const gone = (err: unknown) => err instanceof HerdrRpcError && err.code === 'not_found';
         await Promise.all(
-            addresses.map(a =>
-                this.client
-                    .call('terminal.kill', { terminal: a }, 15_000)
-                    .catch(() => {})
-                    .then(() => this.client.call('terminal.rm', { terminal: a }, 5_000).catch(() => {}))
-            )
+            addresses.map(async a => {
+                const kill = await this.client.call('terminal.kill', { terminal: a }, 15_000).then(() => null, err => ({ err }));
+                const rm = await this.client.call('terminal.rm', { terminal: a }, 5_000).then(() => null, err => ({ err }));
+                if (machineOf(a) && kill && rm && !gone(kill.err) && !gone(rm.err)) throw kill.err;
+            })
         );
         if (!(await this.appRunning())) await this.editLayout(tidy);
     }
@@ -2827,12 +2858,15 @@ export class HerdrCoreSource {
                 return { workspace: { workspace_id: coreId(id) }, root_pane: { pane_id: coreId(address) } };
             }
 
-            case 'tab.rename':
-                await this.findTab(String(params.tab_id ?? ''));
+            case 'tab.rename': {
+                const { space } = await this.findTab(String(params.tab_id ?? ''));
+                const listed = await this.listedTabs(space, fromCoreId(String(params.tab_id)));
                 return this.editLayout(spaces => {
+                    listed(spaces);
                     for (const s of spaces) for (const t of s.tabs ?? []) if (t.id === fromCoreId(String(params.tab_id))) t.name = String(params.label ?? '');
                     return { ok: true };
                 });
+            }
 
             case 'workspace.rename': {
                 const space = await this.findSpace(String(params.workspace_id ?? ''));
@@ -2851,7 +2885,9 @@ export class HerdrCoreSource {
 
             case 'tab.move': {
                 const { space } = await this.findTab(String(params.tab_id ?? ''));
+                const listed = await this.listedTabs(space, fromCoreId(String(params.tab_id)));
                 return this.editLayout(spaces => {
+                    listed(spaces);
                     const s = spaces.find(x => x.id === space.id);
                     const from = s?.tabs?.findIndex(t => t.id === fromCoreId(String(params.tab_id))) ?? -1;
                     if (s?.tabs && from >= 0) s.tabs = moveTo(s.tabs, from, Number(params.insert_index) || 0);

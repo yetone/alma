@@ -395,6 +395,26 @@ func (s *CoreSource) paneRead(p *jsonx.Object, pane string, timeout time.Duratio
 }
 
 func (s *CoreSource) paneSendKeys(p *jsonx.Object, pane string, timeout time.Duration) (any, error) {
+	twice := s.stopsOnTwoEscs(pane, val(p, "keys"))
+	r, err := s.sendKeys(p, pane, timeout)
+	if err == nil && twice {
+		s.sleep(150)
+		return s.sendKeys(p, pane, timeout)
+	}
+	return r, err
+}
+
+// stopsOnTwoEscs is whether keys are the one Esc that stops an agent, sent to
+// a CodeBuddy at work: it stops only when Esc is pressed twice in a row.
+func (s *CoreSource) stopsOnTwoEscs(pane string, keys any) bool {
+	if raw, ok := RawKeys(keys, nil); !ok || raw != "\x1b" || MachineOf(pane) != "" {
+		return false
+	}
+	t, err := s.terminal(pane)
+	return err == nil && s.Claude.AgentOf(t) == "codebuddy" && s.Status.CodeBuddyWorks(t)
+}
+
+func (s *CoreSource) sendKeys(p *jsonx.Object, pane string, timeout time.Duration) (any, error) {
 	s.typing.mu.Lock()
 	recent := s.now()-s.typing.typedAt[pane] < typedRecentlyMS
 	s.typing.mu.Unlock()

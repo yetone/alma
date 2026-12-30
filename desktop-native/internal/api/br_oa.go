@@ -232,6 +232,8 @@ type QuotaAccount struct {
 	Icon     string `json:"icon,omitempty"`
 	// Label is what the person calls a further login of an agent.
 	Label string `json:"label,omitempty"`
+	// Machine is the other computer the login is on, "" for this one's.
+	Machine string `json:"machine,omitempty"`
 	GatewayQuotaCard
 }
 

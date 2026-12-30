@@ -143,7 +143,7 @@ func init() {
 	ux34DockNavHook = (*App).ux34DockNavigate
 	palHooks["action:side-chat"] = func(a *App) { a.ux34Open(a.ux34Parent(), "") }
 	paletteActions = append(paletteActions,
-		paletteActionItem{id: "action:side-chat", labelKey: "settings.keybindings.sideChat.label", label: "Side Chat",
+		paletteActionItem{id: "action:side-chat", labelKey: "settings.keybindings.sideChat.label", label: "Side chat",
 			keywords: []string{"side", "chat", "aside", "question", "branch", "fork", "btw"}, icon: piMessagesSquare, needsThread: true})
 }
 func ux34Load() map[string]*ux34Side {

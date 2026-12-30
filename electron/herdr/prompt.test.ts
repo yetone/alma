@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { waitsOnPerson } from './core-status';
 import { argConflict, commandNotFound, looksLikeShellPrompt, permissionPrompt, shellQuestion, trustPrompt } from './prompt';
 
 const screen = [
@@ -74,6 +75,25 @@ describe('trustPrompt', () => {
         expect(trustPrompt(claude)).toMatch(/^Quick safety check: Is this a project you created or one you trust\?/);
         const codex = ['> Do you trust the contents of this directory? Working with untrusted contents comes with higher risk.', '', '› 1. Yes, continue', '  2. No, quit'].join('\n');
         expect(trustPrompt(codex)).toMatch(/Do you trust the contents of this directory\?/);
+    });
+
+    it("finds CodeBuddy Code's, whose first choice has no Yes", () => {
+        const codebuddy = [
+            '╭────────────────────────────────────────────────────────────────────────╮',
+            '│ Do you trust the files in this folder?                                 │',
+            '│                                                                        │',
+            '│ /w/plain                                                               │',
+            '│                                                                        │',
+            '│   > 1. Trust folder only (plain)                                       │',
+            '│     2. Trust parent folder (w/**)                                      │',
+            '│     3. Trust folder and all subdirectories (plain/**)                  │',
+            '│     4. No, exit (escape)                                               │',
+            '│                                                                        │',
+            '│ Enter to confirm · Esc to exit                                         │',
+            '╰────────────────────────────────────────────────────────────────────────╯',
+        ].join('\n');
+        expect(trustPrompt(codebuddy)).toMatch(/^Do you trust the files in this folder\?/);
+        expect(waitsOnPerson(codebuddy)).toBe(true);
     });
 
     it('ignores other questions and a ready agent', () => {

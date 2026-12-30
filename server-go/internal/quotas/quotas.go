@@ -67,6 +67,8 @@ type Account struct {
 	Windows  []Window
 	own      bool   // read here, not told by a gateway
 	dir      string // the agent's folder it was read from
+	login    string // the account's id, where the agent keeps one
+	machine  string // the other computer it is signed in on
 }
 
 // tells reports a figure: rows of words alone are not worth a line.
@@ -104,6 +106,9 @@ type Service struct {
 	Now     func() time.Time // a test sets it
 	// Label names the login an agent keeps in dir, "" for the agent's own.
 	Label func(dir string) string
+	// Off says the person has the figures hidden: then nobody is asked, not
+	// even for a phone that shows them.
+	Off func() bool
 
 	mu   sync.Mutex
 	kept map[string]*kept
@@ -189,6 +194,9 @@ func (s *Service) start(src Source, refresh bool) chan struct{} {
 // Accounts are the accounts with something to tell, the agents' own logins
 // first; pending says a read is still under way.
 func (s *Service) Accounts(ctx context.Context, refresh bool) (out []Account, pending bool) {
+	if s.Off != nil && s.Off() {
+		return nil, false
+	}
 	wait := answerWait
 	if refresh {
 		wait = refreshWait
@@ -235,11 +243,11 @@ func (s *Service) Accounts(ctx context.Context, refresh bool) (out []Account, pe
 	}
 	s.mu.Unlock()
 	now := s.now()
-	for _, a := range all {
+	for _, a := range besides(all) {
 		if a.own && told(all, a) {
 			continue
 		}
-		if a.dir != "" && s.Label != nil {
+		if a.dir != "" && a.machine == "" && s.Label != nil {
 			a.Label = s.Label(a.dir)
 		}
 		a = a.at(now)
@@ -342,6 +350,7 @@ func (a Account) object() *jsonx.Object {
 	o.Set("name", a.Name)
 	set(o, "account", a.Account)
 	set(o, "label", a.Label)
+	set(o, "machine", a.machine)
 	set(o, "plan", a.Plan)
 	set(o, "balance", a.Balance)
 	set(o, "asOf", a.AsOf)

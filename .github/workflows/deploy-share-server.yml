@@ -1,0 +1,76 @@
+name: Deploy Share Server
+
+on:
+    push:
+        branches:
+            - main
+        paths:
+            - 'share-server/**'
+            - '.github/workflows/deploy-share-server.yml'
+    workflow_dispatch:
+
+concurrency:
+    group: deploy-share-server
+    cancel-in-progress: false
+
+jobs:
+    deploy:
+        name: Deploy share.alma.now
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: '22'
+
+            - name: Run share-server unit tests
+              working-directory: share-server
+              run: node --test test/worker.test.mjs
+
+            - name: Apply D1 migrations (when dedicated D1-scoped token is configured)
+              working-directory: share-server
+              env:
+                  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SHARE_API_TOKEN }}
+                  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+              run: |
+                  if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
+                    npx --yes wrangler@latest d1 migrations apply alma-shares-db --remote --force
+                  else
+                    echo "ℹ️ CLOUDFLARE_SHARE_API_TOKEN not set; skipping wrangler D1 CLI migrations (alma-share runs tracked idempotent D1 migrations via its native SHARES_DB binding)."
+                  fi
+
+            - name: Deploy alma-share to Cloudflare Workers
+              working-directory: share-server
+              env:
+                  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SHARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+                  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+              run: npx --yes wrangler@latest deploy
+
+            - name: Smoke test share.alma.now
+              run: |
+                  set -u
+                  deadline=$(( $(date +%s) + 120 ))
+                  while true; do
+                    body=$(curl -fsS "https://share.alma.now/health?cb=$RANDOM" || true)
+                    if echo "$body" | grep -q '"ok":true' \
+                      && echo "$body" | grep -q '"schemaVersion":2' \
+                      && echo "$body" | grep -q '"authRequired":true' \
+                      && echo "$body" | grep -q '"accountAuthConfigured":true'; then
+                      echo "✅ https://share.alma.now/health → $body"
+                      break
+                    fi
+                    if [ "$(date +%s)" -ge "$deadline" ]; then
+                      echo "❌ https://share.alma.now/health failed after 120s (last: $body)"
+                      exit 1
+                    fi
+                    echo "… waiting for share.alma.now/health, retrying in 5s (last: $body)"
+                    sleep 5
+                  done
+                  code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST "https://share.alma.now/api/v1/shares")
+                  if [ "$code" != "401" ]; then
+                    echo "❌ expected unauthenticated POST /api/v1/shares to return 401, got $code"
+                    exit 1
+                  fi
+                  echo "✅ unauthenticated POST /api/v1/shares → HTTP 401"

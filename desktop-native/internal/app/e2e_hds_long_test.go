@@ -315,8 +315,8 @@ func hdsLongE2E(t *testing.T, dark bool, scheme string) {
 	away()
 	// By name first; what was only said has the last group, its words shown.
 	rows := strings.Join(palE2ERows(a), "\n")
-	i, j, k := strings.Index(rows, "\nAgent Chats/Approve the schema migration"), strings.Index(rows, "In Agent Chats/Move prefs to SQLite"), strings.Index(rows, "In Agent Chats/First pass at the Go server")
-	if strings.HasPrefix(rows, "Agent Chats/Approve") {
+	i, j, k := strings.Index(rows, "\nAgent chats/Approve the schema migration"), strings.Index(rows, "In agent chats/Move prefs to SQLite"), strings.Index(rows, "In agent chats/First pass at the Go server")
+	if strings.HasPrefix(rows, "Agent chats/Approve") {
 		i = 0
 	}
 	if i < 0 || j < i || k < i {

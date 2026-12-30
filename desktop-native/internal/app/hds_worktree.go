@@ -287,7 +287,7 @@ func (a *App) hdsWorktreeDialog(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	}
 	msgDialog(c, p, "hds-worktree", &d.pres, d.open, cancel, 400, func() {
 		g4DlgHeader(c, p, d.ws.Title(), "")
-		ui.Column(c).Gap(11.375).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(11.375).Padding(sgStep6, sgStep16).Children(func() {
 			if len(d.list) > 0 {
 				a.hdsWorktreeList(c, p, sel)
 				ui.Box(c.Key("line")).FillWidth().Height(1).Shrink(0).Background(p.Border)
@@ -409,6 +409,7 @@ func (cr *hdsCreating) paneSt(a *App, sel hdsSel) *hdcPaneSt {
 		HostID:   cr.host,
 		HostName: hdsHostName(sel.Host),
 		Remote:   sel.Host != nil && sel.Host.Remote,
+		Machine:  cr.ws.Machine,
 		Backend:  a.hdg().chatOf(cr.store.Backend),
 		Pane: herdr.ChatPane{
 			ID:             cr.id,
@@ -776,6 +777,7 @@ func (a *App) hdsLazyHeader(c *ui.Context, p *theme.Palette, cr *hdsCreating, pa
 				ui.Text(c, pane.WorkspaceLabel).FontSize(13).LineHeight(16.25 / 13).TextColor(p.MutedForeground).Shrink(0).SingleLine()
 				ui.Text(c, "/").FontSize(12).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 			}
+			hdcHeaderAgentMark(c, p, pane)
 			ui.Text(c, pane.ConversationTitle()).FontSize(13).LineHeight(16.25 / 13).FontWeight(500).TextColor(p.Foreground).
 				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		})

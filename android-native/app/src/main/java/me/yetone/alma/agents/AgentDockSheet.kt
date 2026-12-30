@@ -6,7 +6,6 @@ package me.yetone.alma.agents
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -96,7 +94,6 @@ import me.yetone.alma.design.NavStack
 import me.yetone.alma.design.NavTextButton
 import me.yetone.alma.design.NavTitle
 import me.yetone.alma.design.PathLine
-import me.yetone.alma.design.ProminentButton
 import me.yetone.alma.design.SegmentedPicker
 import me.yetone.alma.design.Spinner
 import me.yetone.alma.design.SwipeAction
@@ -955,30 +952,8 @@ private fun OutputRow(model: AgentDockModel, f: HerdrOutputs.File, subagent: Str
  *  pane's computer and opens it. */
 @Composable
 private fun SentOutputRow(model: AgentDockModel, f: HerdrOutputs.File, folder: String) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember(f.path) { mutableStateOf(false) }
-    var error by remember(f.path) { mutableStateOf<String?>(null) }
-    DockFileRow(
-        f.name, error ?: folder,
-        onClick = {
-            if (busy) return@DockFileRow
-            busy = true
-            error = null
-            scope.launch {
-                try {
-                    val route = HerdrSent.url(model.paneID, f.path)
-                    HerdrSent.open(context, HerdrSent.downloadFrom(context, model.backend, route, f.path))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    error = if (e is AgentError) e.message else ErrorText.of(e, "Couldn't open")
-                    Haptics.notify(Haptics.Notify.Error)
-                }
-                busy = false
-            }
-        },
-    ) {
-        if (busy) Spinner(16.dp) else Sym("paperplane", IosFont.footnote, Sys.tertiaryLabel)
+    val file = rememberSentFile(HerdrSent.url(model.paneID, f.path), f.path, LocalHerdrComputer.current) { model.backend }
+    DockFileRow(f.name, file.note ?: folder, onClick = file.tap) {
+        if (file.busy) Spinner(16.dp) else Sym("paperplane", IosFont.footnote, Sys.tertiaryLabel)
     }
 }

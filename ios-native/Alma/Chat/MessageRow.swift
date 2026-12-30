@@ -1204,6 +1204,7 @@ private struct AssistantRow: View {
             }
             // Not the reply being written: Branch, whatever is running.
             if quotable { BranchMenuItem(thread: thread, message: message) }
+            if quotable, !workOnly { PostBackMenuItem(thread: thread, message: message) }
             if !workOnly { Divider() }
         }
         if !workOnly {
@@ -2209,6 +2210,16 @@ struct ToolRowLabel: Equatable {
 
     private static let toolNameSepRe = try! NSRegularExpression(pattern: "[_-]+")
 
+    /// mcp_list-files as words. A name that has spaces already is an ACP
+    /// agent's title for the call, often a command: it only goes on one line,
+    /// for split at its dashes `scp -o` read `scp  o`.
+    static func spoken(_ name: String) -> String {
+        if name.contains(where: \.isWhitespace) {
+            return name.prefix(160).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        return toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
+    }
+
     static func lines(_ s: String?) -> Int? {
         guard let s, !s.isEmpty else { return nil }
         var count = 1
@@ -2286,7 +2297,7 @@ struct ToolRowLabel: Equatable {
         default:
             // Unknown tools read as their name, plus the first short string
             // argument as the object — the desktop's generic fallback.
-            let verb = Self.toolNameSepRe.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: " ")
+            let verb = Self.spoken(name)
             var object = ""
             if let o = input.object {
                 for k in o.keys.sorted() {

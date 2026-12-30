@@ -1388,6 +1388,7 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
                     Haptics.selection()
                     thread.branch(message.id)
                 })
+                if (quotable && !workOnly) postBackMenuItem(thread, message, scope)?.let { add(it) }
                 if (!workOnly) add(MenuItem.Divider)
             }
             if (!workOnly) addAll(MessageMenu(if (personalMenu) words ?: message.plainText else message.plainText) { selecting = true })
@@ -2544,6 +2545,16 @@ data class ToolRowLabel(
 ) {
     companion object {
         private val toolNameSepRe = Regex("[_-]+")
+        private val spaces = Regex("\\s+")
+
+        /**
+         * mcp_list-files as words. A name that has spaces already is an ACP
+         * agent's title for the call, often a command: it only goes on one
+         * line, for split at its dashes `scp -o` read `scp  o`.
+         */
+        fun spoken(name: String): String =
+            if (name.any { it.isWhitespace() }) name.take(300).trim().replace(spaces, " ")
+            else name.replace(toolNameSepRe, " ")
 
         fun lines(s: String?): Int? {
             if (s.isNullOrEmpty()) return null
@@ -2604,7 +2615,7 @@ data class ToolRowLabel(
                 else -> {
                     // Unknown tools read as their name, plus the first short string
                     // argument as the object — the desktop's generic fallback.
-                    val verb = name.replace(toolNameSepRe, " ")
+                    val verb = spoken(name)
                     var obj = ""
                     input.obj?.let { o ->
                         for (k in o.keys.sorted()) {

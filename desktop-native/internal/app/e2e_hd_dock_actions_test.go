@@ -131,7 +131,7 @@ func TestE2EHdDockActions(t *testing.T) {
 		e.idle(100 * time.Millisecond)
 		// The explorer's row: an attachment chip in the composer, or a
 		// toast, can show the same name.
-		ex, ok := tt.Find("EXPLORER")
+		ex, ok := tt.Find("Explorer")
 		if !ok {
 			t.Fatalf("no explorer: %v", tt.Texts())
 		}

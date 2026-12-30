@@ -909,6 +909,10 @@ func (a *App) hdtScreenIn(c *ui.Context, p *theme.Palette, pane *hdtPane, inDock
 		if g.Shortcut(ui.Ctrl, ui.KeyL) && st.composing == "" {
 			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: ui.KeyL, Mods: ui.Ctrl, Time: c.Now()})
 		}
+		// F5 likewise, which runs a cut-off turn again (retry_key.go).
+		if k, ok := a.retryTurnFnKey(); ok && g.Shortcut(0, k) && st.composing == "" {
+			a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Key: k, Time: c.Now()})
+		}
 		st.appMouse, st.cellW, st.mouseCols, st.mouseRows = nil, shownSize*cell, columns, fs.Rows
 		if st.history == nil && !(s.mode == "reflow" && windowColumns < columns) {
 			st.appMouse = fs.Mouse

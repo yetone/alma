@@ -113,6 +113,9 @@ final class AgentsModel {
     /// User- or agent-defined tab groups kept by the host (/api/herdr/groups);
     /// nil when the host is an older Alma without groups.
     private(set) var groups: [String: ThreadGroup]?
+    /// AI-generated smart categories kept by the host (/api/herdr/smart-categories);
+    /// nil when the host is an older Alma without smart classification.
+    private(set) var smartCategories: SmartCategoriesState?
     /// Chats put off until later kept by the host (/api/herdr/later);
     /// nil when the host is an older Alma without synced Later.
     private(set) var later: [String: Date]?
@@ -459,6 +462,7 @@ final class AgentsModel {
         await loadMutes()
         await loadPins()
         await loadGroups()
+        await loadSmartCategories()
         await loadLater()
         await loadDone()
         await loadAgents()
@@ -571,6 +575,8 @@ final class AgentsModel {
             Task { await loadAgents() }
         case "groups":
             takeGroups(j)
+        case "smart_categories":
+            takeSmartCategories(j["state"])
         case "later":
             takeLater(j)
         case "done":
@@ -2138,6 +2144,43 @@ final class AgentsModel {
         }
     }
 
+    func loadSmartCategories() async {
+        guard let r = try? await backend.get("/api/herdr/smart-categories"), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
+    private func takeSmartCategories(_ json: JSONValue?) {
+        guard json?.object != nil else { return }
+        smartCategories = SmartCategoriesState(json)
+    }
+
+    func classifySmartCategories(mode: String = "recluster", language: String = "") async {
+        var obj: [String: JSONValue] = ["mode": .string(mode)]
+        if !language.isEmpty { obj["language"] = .string(language) }
+        guard let r = try? await backend.post("/api/herdr/smart-categories/classify", json: .object(obj)), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
+    func assignSmartCategory(tabID: String, categoryID: String) async {
+        let body: JSONValue = .object(["assign": .object(["id": .string(tabID), "categoryId": .string(categoryID)])])
+        guard let r = try? await backend.put("/api/herdr/smart-categories", json: body), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
+    func renameSmartCategory(id: String, name: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let body: JSONValue = .object(["rename": .object(["id": .string(id), "name": .string(trimmed)])])
+        guard let r = try? await backend.put("/api/herdr/smart-categories", json: body), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
+    func removeSmartCategory(id: String) async {
+        let body: JSONValue = .object(["remove": .object(["id": .string(id)])])
+        guard let r = try? await backend.put("/api/herdr/smart-categories", json: body), r.isOK else { return }
+        takeSmartCategories(r.json)
+    }
+
     private func loadLater() async {
         laterSeq += 1
         let seq = laterSeq
@@ -2446,14 +2489,15 @@ final class AgentsModel {
         return items.map { inGroup($0) ? next.next()! : $0 }
     }
 
-    /// Puts an image, or any file under `name`, on the Mac; returns its path there.
-    func upload(_ data: Data, mimeType: String, name: String? = nil) async throws -> String {
-        var c = URLComponents()
-        c.path = "/api/herdr/upload"
-        if let name { c.queryItems = [URLQueryItem(name: "name", value: name)] }
+    /// Puts an image, or any file under `name`, on the computer the chat runs
+    /// on; returns its path there. `machine` is the chat's workspace's: an
+    /// agent on another computer can't open a file on this one, so every
+    /// caller says which (postmortem/798).
+    func upload(_ data: Data, mimeType: String, name: String? = nil, machine: String?) async throws -> String {
+        let to = HerdrMedia.uploadPath(name.map { [("name", $0)] } ?? [], machine: machine)
         // A named file is bytes to the computer: sent as application/json, say,
         // the server's JSON parser would take it before the upload saw it.
-        let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": name == nil ? mimeType : "application/octet-stream"], body: data)
+        let r = try await backend.request("POST", to, headers: ["content-type": name == nil ? mimeType : "application/octet-stream"], body: data)
         guard r.isOK, let path = r.json?["path"]?.string else {
             // An older Alma on the Mac takes images only.
             if r.status == 415, name != nil { throw AgentError(message: String(localized: "Update Alma on your computer to send files.")) }
@@ -2464,22 +2508,17 @@ final class AgentsModel {
 
     /// A file too big for one request through the relay (32 MiB a message)
     /// goes up in parts, appended in order on the Mac.
-    func upload(file url: URL, mimeType: String, name: String) async throws -> String {
+    func upload(file url: URL, mimeType: String, name: String, machine: String?) async throws -> String {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         let part = 8 * 1024 * 1024
-        if data.count <= part { return try await upload(data, mimeType: mimeType, name: name) }
+        if data.count <= part { return try await upload(data, mimeType: mimeType, name: name, machine: machine) }
         let id = UUID().uuidString
         var offset = 0
         while offset < data.count {
             let end = min(offset + part, data.count)
             let done = end == data.count
-            var c = URLComponents()
-            c.path = "/api/herdr/upload"
-            c.queryItems = [
-                URLQueryItem(name: "name", value: name), URLQueryItem(name: "upload", value: id),
-                URLQueryItem(name: "offset", value: String(offset)),
-            ] + (done ? [URLQueryItem(name: "done", value: "1")] : [])
-            let r = try await backend.request("POST", c.string ?? c.path, headers: ["content-type": "application/octet-stream"], body: data.subdata(in: offset..<end))
+            let to = HerdrMedia.uploadPath([("name", name), ("upload", id), ("offset", String(offset))] + (done ? [("done", "1")] : []), machine: machine)
+            let r = try await backend.request("POST", to, headers: ["content-type": "application/octet-stream"], body: data.subdata(in: offset..<end))
             guard r.isOK else {
                 if r.status == 415 { throw AgentError(message: String(localized: "Update Alma on your computer to send files.")) }
                 throw AgentError(message: r.json?["error"]?.string ?? "Upload failed (HTTP \(r.status)).")
@@ -2605,6 +2644,8 @@ final class AgentChatModel {
     @ObservationIgnored private var letSeq = 0
     @ObservationIgnored private var settling: Task<Void, Never>?
     static let letHold: Duration = .milliseconds(600)
+    /// The agent is asked for its queue back (AgentQueueEdit.swift).
+    @ObservationIgnored private var takingBack = false
 
     /// By its words: agy counts its queue's ids from the front, so they are
     /// others once one has left.
@@ -3326,6 +3367,9 @@ final class AgentChatModel {
     /// anew with it, so it has what the queue let go of.
     private func setQueued(_ list: [HerdrQueuedMessage], fresh: Bool = false) {
         saidQueued = list
+        // The queue is empty a moment before its words are here: what waits
+        // stays until then, or they would be nowhere.
+        guard !takingBack || fresh else { return }
         let now = ContinuousClock.now
         let (told, taken) = Self.untaken(list, takenIn, now: now)
         takenIn = taken
@@ -3342,7 +3386,7 @@ final class AgentChatModel {
             guard until > now else { continue }
             var old = was[i]
             if letGo[old.id] == nil {
-                old = HerdrQueuedMessage(id: "left-\(letSeq)", text: old.text, sendKeys: old.sendKeys)
+                old = HerdrQueuedMessage(id: "left-\(letSeq)", text: old.text, sendKeys: old.sendKeys, editable: old.editable)
                 letSeq += 1
             }
             next.insert(old, at: min(i, next.count))
@@ -3438,14 +3482,41 @@ final class AgentChatModel {
         var names = sentAs.filter { !gone.contains($0.key) }
         names[item.id] = key
         sentAs = names
-        if letGo[q.id] == nil {
-            let had = saidQueued.count { Self.normalized($0.text) == words } - takenIn.count { $0.words == words && $0.until > .now }
-            takenIn.append(TakenIn(words: words, had: had, until: .now + Self.takenHold))
-        }
+        if letGo[q.id] == nil { isOut(words, for: Self.takenHold) }
         letGo = letGo.filter { !gone.contains($0.key) }
         settle()
         leftQueue(key, item)
         return true
+    }
+
+    /// One of these words is out of the queue, whatever the Mac still says of
+    /// it for a moment.
+    private func isOut(_ words: String, for hold: Duration) {
+        let had = saidQueued.count { Self.normalized($0.text) == words } - takenIn.count { $0.words == words && $0.until > .now }
+        // Said to be out already: the next with these words is a new one.
+        guard had > 0 else { return }
+        takenIn.append(TakenIn(words: words, had: had, until: .now + hold))
+    }
+
+    /// The agent is asked for its queue back: what waits stays on the page
+    /// until `tookBack`.
+    func takeBack() { takingBack = true }
+
+    /// It answered. `gave`: the words are about to be the field's, and what
+    /// waited goes there.
+    func tookBack(_ gave: Bool) {
+        takingBack = false
+        if gave {
+            let back = queued.filter { letGo[$0.id] == nil }
+            // Several come back as one: there is no one place each goes to.
+            if back.count == 1, let one = back.first {
+                handover.leave(.init(place: .queue, key: chipKey(one.id)), text: one.text, back: true, flight: flight)
+            }
+            for q in back { isOut(Self.normalized(q.text), for: .seconds(3)) }
+            let gone = Set(back.map(\.id))
+            queued.removeAll { gone.contains($0.id) }
+        }
+        setQueued(saidQueued)
     }
 
     private func leftQueue(_ key: String, _ item: HerdrChatItem) {

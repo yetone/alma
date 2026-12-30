@@ -103,6 +103,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** User- or agent-defined tab groups kept by the host (/api/herdr/groups);
      *  null when the host is an older Alma without groups. */
     var groups by mutableStateOf<Map<String, me.yetone.alma.chat.ThreadGroup>?>(null); private set
+    /** Smart Classification state kept by the host (/api/herdr/smart-categories). */
+    var smartCategories by mutableStateOf(me.yetone.alma.threads.SmartCategoriesState.Empty); private set
+    var smartCategoriesLoaded by mutableStateOf(false); private set
+    private var smartSeq = 0
     /** Chats put off until later kept by the host (/api/herdr/later);
      *  null when the host is an older Alma without synced Later. */
     var later by mutableStateOf<Map<String, java.time.Instant>?>(null); private set
@@ -621,6 +625,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         loadMutes()
         loadPins()
         loadGroups()
+        loadSmartCategories()
         loadLater()
         loadDone()
         scope.launch { loadAgents() }
@@ -730,6 +735,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
             "accounts" -> refreshAgents()
             // Another phone, computer or agent updated chat groups.
             "groups" -> j["groups"]?.obj?.let { takeGroups(it) }
+            // Smart Classification state updated on host.
+            "smart_categories" -> j["state"]?.let { takeSmartCategories(it) }
             // Another phone or computer updated Later tabs.
             "later" -> takeLater(j)
             "done" -> takeDone(j)
@@ -1956,6 +1963,85 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
     }
 
+    private fun takeSmartCategories(json: JsonValue?) {
+        if (json == null || json is JsonValue.Null) return
+        smartCategories = me.yetone.alma.threads.SmartCategoriesState.from(json)
+        smartCategoriesLoaded = true
+    }
+
+    suspend fun loadSmartCategories() {
+        val seq = ++smartSeq
+        val r = try { backend.get("/api/herdr/smart-categories") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (seq != smartSeq) return
+        r?.takeIf { it.isOK }?.json?.let { takeSmartCategories(it) }
+    }
+
+    suspend fun classifySmartCategories(
+        mode: String = "recluster",
+        language: String = me.yetone.alma.threads.smartClassifyLanguageTag(),
+    ) {
+        smartSeq += 1
+        smartCategories = smartCategories.copy(running = true, error = "", errorCode = "")
+        val fields = mutableListOf<Pair<String, Any?>>("mode" to mode)
+        if (language.isNotEmpty()) fields += "language" to language
+        try {
+            val r = backend.post("/api/herdr/smart-categories/classify", JsonValue.of(*fields.toTypedArray()))
+            if (r.isOK && r.json != null) {
+                takeSmartCategories(r.json)
+            } else {
+                val msg = r.json?.get("error")?.let { it.string ?: it["message"]?.string }
+                    ?: "The computer answered with HTTP ${r.status}."
+                smartCategories = smartCategories.copy(running = false, error = msg, errorCode = "failed")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            smartCategories = smartCategories.copy(
+                running = false,
+                error = me.yetone.alma.support.ErrorText.of(e, e.message ?: "Smart classification failed."),
+                errorCode = "failed",
+            )
+        }
+    }
+
+    suspend fun assignSmartCategory(tabId: String, categoryId: String) {
+        val seq = ++smartSeq
+        val r = try {
+            backend.put("/api/herdr/smart-categories", JsonValue.of("assign" to JsonValue.of("id" to tabId, "categoryId" to categoryId)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (seq == smartSeq && r?.isOK == true) r.json?.let { takeSmartCategories(it) }
+    }
+
+    suspend fun renameSmartCategory(id: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val seq = ++smartSeq
+        val r = try {
+            backend.put("/api/herdr/smart-categories", JsonValue.of("rename" to JsonValue.of("id" to id, "name" to trimmed)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (seq == smartSeq && r?.isOK == true) r.json?.let { takeSmartCategories(it) }
+    }
+
+    suspend fun removeSmartCategory(id: String) {
+        val seq = ++smartSeq
+        val r = try {
+            backend.put("/api/herdr/smart-categories", JsonValue.of("remove" to JsonValue.of("id" to id)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+        if (seq == smartSeq && r?.isOK == true) r.json?.let { takeSmartCategories(it) }
+    }
+
     private suspend fun loadLater() {
         val seq = ++laterSeq
         val r = try { backend.get("/api/herdr/later") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
@@ -2238,9 +2324,12 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         rpc("workspace.move", mapOf("workspace_id" to workspace.id, "insert_index" to offset.toDouble()))
     }
 
-    /** Puts an image, or any file under `name`, on the Mac; returns its path there. */
-    suspend fun upload(data: ByteArray, mimeType: String, name: String? = null): String {
-        val path = "/api/herdr/upload" + (if (name != null) "?name=" + queryEncode(name) else "")
+    /** Puts an image, or any file under `name`, on the computer the chat runs
+     *  on; returns its path there. [machine] is the chat's workspace's: an
+     *  agent on another computer can't open a file on this one, so every
+     *  caller says which (postmortem/798). */
+    suspend fun upload(data: ByteArray, mimeType: String, name: String?, machine: String?): String {
+        val path = HerdrMedia.uploadPath(if (name != null) listOf("name" to name) else emptyList(), machine)
         val r = backend.request("POST", path, mapOf("content-type" to mimeType), data)
         val p = r.json?.get("path")?.string
         if (!r.isOK || p == null) {
@@ -2253,10 +2342,10 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
 
     /** A file too big for one request through the relay (32 MiB a message)
      *  goes up in parts, appended in order on the computer. */
-    suspend fun upload(file: java.io.File, mimeType: String, name: String): String {
+    suspend fun upload(file: java.io.File, mimeType: String, name: String, machine: String?): String {
         val part = 8 * 1024 * 1024
         val size = file.length()
-        if (size <= part) return upload(withContext(Dispatchers.IO) { file.readBytes() }, mimeType, name)
+        if (size <= part) return upload(withContext(Dispatchers.IO) { file.readBytes() }, mimeType, name, machine)
         val id = java.util.UUID.randomUUID().toString().uppercase()
         var offset = 0L
         java.io.RandomAccessFile(file, "r").use { raf ->
@@ -2268,8 +2357,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
                     raf.seek(offset)
                     raf.readFully(chunk)
                 }
-                var path = "/api/herdr/upload?name=" + queryEncode(name) + "&upload=" + id + "&offset=" + offset
-                if (done) path += "&done=1"
+                val part1 = listOf("name" to name, "upload" to id, "offset" to offset.toString())
+                val path = HerdrMedia.uploadPath(if (done) part1 + ("done" to "1") else part1, machine)
                 val r = backend.request("POST", path, mapOf("content-type" to mimeType), chunk)
                 if (!r.isOK) {
                     if (r.status == 415) throw AgentError("Update Alma on your computer to send files.")
@@ -3120,6 +3209,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  read anew with it, so it has what the queue let go of. */
     internal fun applyQueued(list: List<HerdrQueuedMessage>, now: Long = nowMs(), fresh: Boolean = false) {
         saidQueued = list
+        // The queue is empty a moment before its words are here: what waits
+        // stays until then, or they would be nowhere.
+        if (takingBack && !fresh) return
         val (told, taken) = herdrUntaken(list, takenIn, now)
         takenIn = taken
         val was = queued
@@ -3190,15 +3282,40 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         val gone = if (exact) setOf(q.id) else setOf(q.id) + queued.filter { it.id in letGo && herdrSendKey(it.text) in words }.map { it.id }
         queued = queued.filter { it.id !in gone }
         sentAs = sentAs - gone + (item.id to key)
-        if (q.id !in letGo) {
-            val now = nowMs()
-            val had = saidQueued.count { herdrSendKey(it.text) == words } - takenIn.count { it.words == words && it.until > now }
-            takenIn = takenIn + HerdrTakenIn(words, had, now + HerdrTakenIn.HOLD_MS)
-        }
+        if (q.id !in letGo) isOut(words, HerdrTakenIn.HOLD_MS)
         letGo = letGo - gone
         settleAt()
         leftQueue(key, item)
         return true
+    }
+
+    /** One of these words is out of the queue, whatever the computer still
+     *  says of it for a moment. */
+    private fun isOut(words: String, hold: Long) {
+        val now = nowMs()
+        val had = saidQueued.count { herdrSendKey(it.text) == words } - takenIn.count { it.words == words && it.until > now }
+        // Said to be out already: the next with these words is a new one.
+        if (had > 0) takenIn = takenIn + HerdrTakenIn(words, had, now + hold)
+    }
+
+    /** The agent is asked for its queue back (AgentQueueEdit.kt). */
+    private var takingBack = false
+
+    /** What waits stays on the page until [tookBack]. */
+    fun takeBack() { takingBack = true }
+
+    /** The agent answered. [gave]: the words are about to be the field's, and
+     *  what waited goes there. */
+    fun tookBack(gave: Boolean) {
+        takingBack = false
+        if (gave) {
+            val back = queued.filter { it.id !in letGo }
+            // Several come back as one: there is no one place each goes to.
+            back.singleOrNull()?.let { handover.leave(BubbleHandover.Spot(BubbleHandover.Place.Queue, chipKey(it.id)), it.text, back = true, flight) }
+            for (q in back) isOut(herdrSendKey(q.text), 3_000)
+            queued = queued - back.toSet()
+        }
+        applyQueued(saidQueued)
     }
 
     private fun leftQueue(key: String, item: HerdrChatItem) {

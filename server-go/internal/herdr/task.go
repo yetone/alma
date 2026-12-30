@@ -762,6 +762,9 @@ type taskRequest struct {
 	// check and nothing remembered as opened (its deps have no isDir or
 	// opened).
 	asleep bool
+	// worktree opens the new chat in a git worktree and branch of its own,
+	// made from its folder (a board that gives each card one).
+	worktree bool
 }
 
 type taskResult struct {
@@ -772,6 +775,7 @@ type taskResult struct {
 	agent  string
 	reused bool
 	cwd    *string
+	branch string // the branch of the worktree made for it, "" for none
 }
 
 func (t *taskResult) json() *jsonx.Object {
@@ -790,6 +794,9 @@ func (t *taskResult) json() *jsonx.Object {
 		o.Set("cwd", *t.cwd)
 	} else {
 		o.Set("cwd", nil)
+	}
+	if t.branch != "" {
+		o.Set("branch", t.branch)
 	}
 	return o
 }
@@ -1020,7 +1027,7 @@ func (h *hubSession) prompt(target, pane, text string, waitReady bool) error {
 func withSkipPermissions(agent string, args []string) []string {
 	var flags []string
 	switch agent {
-	case "claude":
+	case "claude", "codebuddy":
 		flags = []string{"--dangerously-skip-permissions"}
 	case "codex":
 		flags = []string{"--dangerously-bypass-approvals-and-sandbox"}
@@ -1259,8 +1266,15 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		return nil, rpcErr("bad_request", "say where: --pane, --workspace or --cwd")
 	}
 
-	var pane, workspaceID, label string
+	var pane, workspaceID, label, branch string
 	var cwd *string
+	// inWorktree asks for the chat's own worktree, only for this chat: the
+	// workspace's choice for the chats made by hand stays as it is.
+	inWorktree := func(p *jsonx.Object) {
+		if req.worktree {
+			p.Set("worktree", obj("once", true))
+		}
+	}
 	if ws != nil {
 		workspaceID, label = ws.id, ws.label
 		if req.cwd != "" {
@@ -1279,11 +1293,13 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if isCoreID(ws.id) && isCoreID(req.parentPane) {
 			p.Set(CoreParentParam, req.parentPane)
 		}
+		inWorktree(p)
 		made, _, err := h.call("tab.create", p, 0)
 		if err != nil {
 			return nil, err
 		}
 		pane, _ = firstPaneID(made)
+		cwd, branch = madeWorktree(made, cwd)
 	} else {
 		c := trimSlash(req.cwd)
 		cwd = &c
@@ -1309,6 +1325,27 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if o, ok := jsonx.AsObject(made); ok {
 			if w, ok := jsonx.AsObject(o.Val("workspace")); ok {
 				workspaceID, _ = w.Val("workspace_id").(string)
+			}
+		}
+		// The workspace is the repository's own folder, so the next chat for
+		// it finds it, and the chat's worktree is a tab in it: a workspace
+		// made in the worktree would be one more for each chat.
+		if req.worktree && pane != "" && workspaceID != "" {
+			blank := pane
+			p := obj("workspace_id", workspaceID, "focus", false, "cwd", hereDir(c))
+			if isCoreID(workspaceID) && isCoreID(req.parentPane) {
+				p.Set(CoreParentParam, req.parentPane)
+			}
+			inWorktree(p)
+			made, _, err := h.call("tab.create", p, 0)
+			if err != nil {
+				h.dropBlank(blank, err)
+				return nil, err
+			}
+			pane, _ = firstPaneID(made)
+			cwd, branch = madeWorktree(made, cwd)
+			if pane != "" {
+				h.dropBlank(blank, nil)
 			}
 		}
 	}
@@ -1405,7 +1442,18 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 			}
 		}
 	}
-	return &taskResult{pane: pane, tabID: tabID, wsID: workspaceID, ws: label, agent: agent, cwd: cwd}, nil
+	return &taskResult{pane: pane, tabID: tabID, wsID: workspaceID, ws: label, agent: agent, cwd: cwd, branch: branch}, nil
+}
+
+// madeWorktree is the folder and branch of the worktree a new tab was opened
+// in, or cwd and "" when it has none.
+func madeWorktree(made any, cwd *string) (*string, string) {
+	path, _ := routeField(made, "worktree", "path").(string)
+	branch, _ := routeField(made, "worktree", "branch").(string)
+	if path == "" {
+		return cwd, ""
+	}
+	return &path, branch
 }
 
 // dropBlank closes the tab a new chat was opened in when its start failed

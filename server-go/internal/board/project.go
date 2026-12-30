@@ -437,6 +437,15 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		b.ArchiveDone = nil
 		changed = true
 	}
+	if w, isBool := e.Val("worktrees").(bool); isBool {
+		if b.Worktrees == nil || *b.Worktrees != w {
+			b.Worktrees = &w
+			changed = true
+		}
+	} else if b.Worktrees != nil {
+		b.Worktrees = nil
+		changed = true
+	}
 	if sync := IssueSyncFrom(e.Val("issues")); !sameSync(b.Issues, sync) {
 		b.Issues = sync
 		changed = true
@@ -574,6 +583,9 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 	}
 	if b.ArchiveDone != nil {
 		o.Set("archiveDone", *b.ArchiveDone)
+	}
+	if b.Worktrees != nil {
+		o.Set("worktrees", *b.Worktrees)
 	}
 	if b.Issues != nil {
 		o.Set("issues", b.Issues.json())

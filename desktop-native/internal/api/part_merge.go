@@ -168,7 +168,9 @@ func (p *Part) mergeMembers(updates map[string]json.RawMessage) (done bool, err 
 	}
 	// The fields may be ahead of Raw (a streamed input): they win, as in
 	// MarshalJSON; an empty one is what Raw says.
-	set("type", jsonString(p.Type, nil))
+	if i := at("type"); i < 0 || !cutFrom(p.Type, vals[i].v) {
+		set("type", jsonString(p.Type, nil))
+	}
 	for _, f := range [...]struct {
 		name string
 		v    *string
@@ -189,6 +191,9 @@ func (p *Part) mergeMembers(updates map[string]json.RawMessage) (done bool, err 
 			if i >= 0 {
 				old = vals[i].v
 			}
+			if cutFrom(*f.v, old) {
+				break // the whole name stays
+			}
 			set(f.name, jsonString(*f.v, old))
 		case i >= 0:
 			if json.Unmarshal(vals[i].v, f.v) != nil {
@@ -196,6 +201,7 @@ func (p *Part) mergeMembers(updates map[string]json.RawMessage) (done bool, err 
 			}
 		}
 	}
+	next.ToolName = cutToolName(next.ToolName)
 	if len(p.Input) > 0 {
 		set("input", p.Input)
 	}

@@ -382,8 +382,7 @@ func (a *App) c1ArtPptLayersButton(c *ui.Context, p *theme.Palette, st *c1ArtPpt
 		panel.Children(func() {
 			ui.Scroll(c.Key("c1-lay-sc")).FillWidth().MaxHeight(224).Children(func() {
 				ui.Column(c.Key("c1-lay")).FillWidth().Children(func() {
-					ui.Text(c, strings.ToUpper("Slide "+strconv.Itoa(cur+1)+" layers")).FontSize(10).FontWeight(600).
-						LineHeight(1.5).LetterSpacing(0.5).TextColor(p.MutedForeground).Padding(4.875, 6.5)
+					mgLabelText(c, p, "Slide "+strconv.Itoa(cur+1)+" layers").Padding(4.875, 6.5)
 					for _, el := range els {
 						a.c1ArtPptLayerRow(c, p, st, el, open)
 					}

@@ -62,6 +62,9 @@ class ThreadModel private constructor(
     /** A new lead (docs/lead.md): the row, once made, is put in lead mode
      *  before anything is sent, so the first message is the goal. */
     var startsLead = false; private set
+    /** The permission mode picked in the draft ([ToolModes]): its row takes
+     *  it before the first message goes, so the first turn has it. */
+    var startMode by mutableStateOf<ToolMode?>(null)
     /** In lead mode, as the chat's links last said (or a new lead): the
      *  composer asks for a goal. */
     var leading by mutableStateOf(false)
@@ -375,12 +378,22 @@ class ThreadModel private constructor(
         takeServerPath(t.activePath)
         workspace.rebind(t.id)
         app.adoptDraft(this, t.id)
+        app.toolModes.created(t.id)
         // A project picked while the row was being made.
         if (draftWorkspaceId != asked) {
             val ws = draftWorkspaceId
             app.scope.launch { app.setThreadProject(t.id, ws) }
         }
         if (startsLead) startLead(t.id)
+        val mode = startMode
+        // The computer's default needs no row of its own. Not fatal: the
+        // chat is as any new one.
+        if (mode != null && mode != (app.toolModes.chats[ToolModes.NEW_CHAT]?.mode ?: ToolMode.Ask)) liveApi?.let { api ->
+            runCatching { app.toolModes.set(t.id, mode, api) }.onFailure {
+                if (it is CancellationException) throw it
+                Log.app.error("permission mode failed ${t.id}: ${it.message}")
+            }
+        }
         lastError = null
         onCreated?.invoke(t)
         true
@@ -827,6 +840,38 @@ class ThreadModel private constructor(
             throw e
         } catch (e: Throwable) {
             updateDedupeNotice(DedupeNotice.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't remove duplicate replies")))
+        }
+    }
+
+    /** The conversation this one's replies can be sent to: the routine's,
+     *  when this is one of its runs (RoutinePostBack.kt). */
+    val postBackTarget: String? get() = thread?.cronFor
+    val postBackName: String? get() = postBackTarget?.let { app.postBackName(it) }
+    var postBackNotice by mutableStateOf<PostBackNotice?>(null); private set
+    private var postBackClear: Job? = null
+
+    suspend fun postBack(messageId: String) {
+        val api = liveApi ?: return
+        if (postBackNotice == PostBackNotice.Sending) return
+        Haptics.impact(Haptics.Impact.Light)
+        updatePostBackNotice(PostBackNotice.Sending)
+        try {
+            val to = api.postBack(messageId)
+            updatePostBackNotice(PostBackNotice.Sent(to, app.postBackName(to)))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            updatePostBackNotice(PostBackNotice.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't send the reply")))
+        }
+    }
+
+    private fun updatePostBackNotice(n: PostBackNotice) {
+        postBackNotice = n
+        postBackClear?.cancel()
+        if (n == PostBackNotice.Sending) return
+        postBackClear = app.scope.launch {
+            delay(5000)
+            postBackNotice = null
         }
     }
 

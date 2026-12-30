@@ -289,14 +289,23 @@ func hdcTlBuild(t *hdcTlSt, all []herdr.ChatItem, srv []herdr.ChatTurn, sending 
 	}
 }
 
-// hdcTlShown is Chat.tsx's rule: the rail past five messages.
+// hdcTlShown: whether the chat shows its rail (cvTlWanted).
 func hdcTlShown(all []herdr.ChatItem) bool {
-	n := 0
+	n, asked := 0, 0
 	for i := range all {
-		if k := all[i].Kind; (k == herdr.KindUser || k == herdr.KindAssistant) && !all[i].Queued {
-			if n++; n > cvTlMinMsgs {
-				return true
-			}
+		if all[i].Queued {
+			continue
+		}
+		switch all[i].Kind {
+		case herdr.KindUser:
+			n, asked = n+1, asked+1
+		case herdr.KindAssistant:
+			n++
+		default:
+			continue
+		}
+		if cvTlWanted(n, asked) {
+			return true
 		}
 	}
 	return false

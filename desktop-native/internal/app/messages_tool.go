@@ -227,14 +227,14 @@ func (a *App) msgDiffBare(c *ui.Context, p *theme.Palette, pt *api.Part, name st
 							}
 							ui.Row(c).Width(45.5).Shrink(0).Background(gutter).Justify(ui.End).PaddingEnd(6.5).Children(func() {
 								g := func(s string, ml float32) {
-									ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(fg).MarginStart(ml).Unselectable()
+									ui.Text(c, s).Font(theme.FontMono).FontSize(textXs).LineHeight(18.0 / textXs).TextColor(fg).MarginStart(ml).Unselectable()
 								}
 								g(fmt.Sprint(num), 0)
 								if mark != "" {
 									g(mark, 3.25)
 								}
 							})
-							ui.Text(c, l.text).Font(theme.FontMono).FontSize(textXs).LineHeight(18 / textXs).TextColor(p.Foreground).NoWrap().Selectable()
+							ui.Text(c, l.text).Font(theme.FontMono).FontSize(textXs).LineHeight(18.0 / textXs).TextColor(p.Foreground).NoWrap().Selectable()
 						})
 					}
 				})
@@ -273,8 +273,7 @@ func msgArgLanguage(key, hint string) string {
 }
 
 func (a *App) msgSectionTitle(c *ui.Context, p *theme.Palette, key, fb string) {
-	ui.Text(c, strings.ToUpper(i18n.T(key, fb))).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
-		LetterSpacing(textXs * .025).TextColor(p.MutedForeground).Unselectable()
+	mgLabelText(c, p, i18n.T(key, fb)).Unselectable()
 }
 
 // msgFence fences code for the Markdown renderer, longer than any run of

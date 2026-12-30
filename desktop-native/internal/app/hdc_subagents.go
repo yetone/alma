@@ -324,7 +324,7 @@ func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t 
 			ui.Text(c.Key("title"), title).FontSize(13.5).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).
 				SingleLine().Ellipsis("…").MinWidth(0).FillWidth().TextAlign(ui.Start)
 			ui.Row(c.Key("meta")).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("kind"), kind).FontSize(11.5).FontWeight(500).LineHeight(1.4).LetterSpacing(.15).
+				ui.Text(c.Key("kind"), kind).FontSize(11.5).FontWeight(500).LineHeight(1.4).
 					TextColor(p.MutedForeground).SingleLine().Shrink(0)
 				if act != "" {
 					ui.Box(c.Key("dot")).Size(2.5, 2.5).Radius(9999).Background(p.MutedForeground.Alpha(.45)).Shrink(0)

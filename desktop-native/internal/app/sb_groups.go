@@ -754,7 +754,7 @@ func (a *App) sbGroupDialog(c *ui.Context, p *theme.Palette) {
 	}
 	msgDialog(c, p, "sb-group-dlg", &s.groupDlgPres, open, cancel, 400, func() {
 		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(6.5).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(6.5).Padding(sgStep6, sgStep16).Children(func() {
 			in := g3Input(c.Key("sb-group-in"), p, &dlg.text, i18n.T("sidebar.groups.namePlaceholder", "Group name"))
 			if s.groupDlgPres.entering {
 				in.Focus()

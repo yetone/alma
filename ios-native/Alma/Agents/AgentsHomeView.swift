@@ -102,6 +102,9 @@ extension EnvironmentValues {
     /// The paired computer an agent page belongs to; nil for the one on
     /// screen. Its ids are that computer's own.
     @Entry var herdrComputer: String?
+    /// The other computer an agent page's pane runs on, as the herdr-core of
+    /// `herdrComputer` names it; nil when it runs right there.
+    @Entry var herdrMachine: String?
 }
 
 /// Navigation bar title, back-button suppression, and top side-switch chrome
@@ -458,6 +461,13 @@ struct AgentsHomeView: View {
     @AppStorage("agents.sortSpaces") private var spaceSort = AgentSort.herdr
     /// Every tab under its workspace instead of Working and Settled.
     @AppStorage("agents.groupByWorkspace") private var byWorkspace = false
+    /// Every tab grouped by AI-inferred semantic categories (/api/herdr/smart-categories).
+    @AppStorage("agents.groupBySmart") private var bySmart = false
+    /// Collapsed smart category ids, newline-joined.
+    @AppStorage(MacScope.active("agents.smartFolded")) private var smartFoldedRaw = ""
+    @State private var renamingSmartCat: SmartCategory?
+    @State private var smartCatName = ""
+    @State private var smartAutoAsked = false
     /// The Tree style's closed folders (FolderTree.key), newline-joined.
     @AppStorage(MacScope.active("agents.treeFolded")) private var treeFoldedRaw = ""
     @State private var treeMemo = FolderTreeMemo()
@@ -713,10 +723,10 @@ struct AgentsHomeView: View {
     /// list draws from goes here too.
     private var drawnFrom: [AnyHashable?] {
         let settings: [AnyHashable?] = [
-            selected, chatSort, spaceSort, byWorkspace, workspaceStyle, computerFilter, game,
+            selected, chatSort, spaceSort, byWorkspace, bySmart, workspaceStyle, computerFilter, game,
             needsYouFolded, workingFolded, settledFolded, yesterdayFolded, weekFolded, earlierFolded,
             pinnedFolded, laterFolded, doneFolded, snoozedFolded,
-            pinnedRaw, pinnedWorkspacesRaw, laterRaw, foldedParentsRaw, treeFoldedRaw, migrateClosed,
+            pinnedRaw, pinnedWorkspacesRaw, laterRaw, foldedParentsRaw, treeFoldedRaw, smartFoldedRaw, migrateClosed,
         ]
         let shown: [AnyHashable?] = [
             needsYouAll, searchFocus, contentHits, contentSearching, query, clock,
@@ -725,7 +735,7 @@ struct AgentsHomeView: View {
             headerWidth, listCellX, listContentX, legionSquads,
         ]
         let sheets: [AnyHashable?] = [
-            renaming?.id, closing?.id, renamingSpace?.id, closingSpace?.id, foldersOf?.id, worktreeOf?.id,
+            renaming?.id, closing?.id, renamingSpace?.id, closingSpace?.id, renamingSmartCat?.id, smartCatName, foldersOf?.id, worktreeOf?.id,
             merging?.id, movingAll?.id, snoozing?.id, handOff, handOffShown, creatingWorkspace, simulatorsShown, gamesShown, quotaShown,
             simulator, desktop.map(ObjectIdentifier.init),
         ]
@@ -778,6 +788,7 @@ struct AgentsHomeView: View {
         .animation(Motion.snappy, value: chatSort)
         .animation(Motion.snappy, value: spaceSort)
         .animation(Motion.snappy, value: byWorkspace)
+        .animation(Motion.snappy, value: bySmart)
         .onChange(of: sidebarSelection?.wrappedValue, initial: true) { before, route in
             // Only when it differs: a tuple set to what it was, nil on
             // every phone, still counts as a change and built the list twice.
@@ -1037,6 +1048,31 @@ struct AgentsHomeView: View {
         } message: {
             Text(archiveError ?? "")
         }
+        .alert(String(localized: "Rename Category"), isPresented: Binding(get: { renamingSmartCat != nil }, set: { if !$0 { renamingSmartCat = nil } })) {
+            TextField(String(localized: "Category name"), text: $smartCatName)
+            Button("Cancel", role: .cancel) { renamingSmartCat = nil }
+            Button("Rename") {
+                if let cat = renamingSmartCat {
+                    let trimmed = smartCatName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty {
+                        Task { await fleet?.renameSmartCategory(id: cat.id, name: trimmed) }
+                    }
+                }
+                renamingSmartCat = nil
+            }
+        }
+        .task(id: "\(bySmart)|\(app.connectionGeneration)|\(frozen.snapshot.tabs.count)") {
+            guard bySmart, !treeOn, let agents = fleet else { return }
+            if agents.smartCategories == nil {
+                await agents.loadSmartCategories()
+            }
+            guard !smartAutoAsked, let sc = agents.smartCategories, !sc.running, sc.errorCode != "no_tool_model" else { return }
+            let tabIDs = shown(agents.snapshot).flatMap { agents.snapshot.tabs(in: $0, sortedBy: chatSort) }.map(\.id)
+            guard sc.hasUnassigned(ids: tabIDs) else { return }
+            smartAutoAsked = true
+            let lang = Locale.preferredLanguages.first ?? ""
+            await agents.classifySmartCategories(mode: "incremental", language: lang)
+        }
         .confirmationDialog("Later", isPresented: Binding { snoozing != nil } set: { if !$0 { snoozing = nil } }, presenting: snoozing) { tab in
             ForEach(LaterChoice.all(from: .now), id: \.date) { choice in
                 Button(choice.title) { setLater(tab, choice.date) }
@@ -1181,6 +1217,9 @@ struct AgentsHomeView: View {
             if treeOn, !editMode.isEditing {
                 snoozedSection(snapshot)
                 treeSection(snapshot)
+            } else if bySmart, !treeOn, !editMode.isEditing {
+                snoozedSection(snapshot)
+                smartSections(snapshot)
             } else if byWorkspace || treeOn {
                 snoozedSection(snapshot)
                 workspaceSections(snapshot)
@@ -1216,7 +1255,7 @@ struct AgentsHomeView: View {
         var routes: [String: String] = [:]
         for row in needs { routes[row.tab.id] = AgentRoute.pane(row.pane.id) }
         var order = pinnedTabs(snapshot).filter { !away.contains($0.id) } + needs.map(\.tab)
-        if byWorkspace || treeOn {
+        if byWorkspace || bySmart || treeOn {
             order += spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }.filter { !away.contains($0.id) }
         } else {
             let split = AgentAttention.split(snapshot, workspaces: spaces, sort: chatSort, urgent: urgent, pin: pin, pinned: Set(pinnedIDs).union(away), under: swarmNest(snapshot), activeLeadPanes: app.workingHerdrLeadPaneIds)
@@ -1330,7 +1369,7 @@ struct AgentsHomeView: View {
             }
         }
         .overlay {
-            if hits == nil, !byWorkspace, !treeOn, !editMode.isEditing, let grid = scrubGrid(snapshot, urgent: urgent) {
+            if hits == nil, !byWorkspace, !bySmart, !treeOn, !editMode.isEditing, let grid = scrubGrid(snapshot, urgent: urgent) {
                 AgentScrubber(grid: grid) { tab, row, column in land(on: tab, row: row, column: column, snapshot: snapshot, by: proxy) }
                     .coordinateSpace(.named("agentScrub"))
             }
@@ -1948,6 +1987,205 @@ struct AgentsHomeView: View {
         return id.map { AgentAttention.home($0, swarmNest(snapshot)) }
     }
 
+    private func smartFoldedSet() -> Set<String> {
+        AgentAttention.decodeFoldedParents(smartFoldedRaw)
+    }
+
+    private func toggleSmartFolded(_ id: String) {
+        Haptics.selection()
+        var set = smartFoldedSet()
+        if set.remove(id) == nil { set.insert(id) }
+        withAnimation(reduceMotion ? nil : Motion.snappy) {
+            smartFoldedRaw = AgentAttention.encodeFoldedParents(set)
+        }
+    }
+
+    @ViewBuilder
+    private func smartSections(_ snapshot: HerdrSnapshot) -> some View {
+        let agents = fleet
+        let sc = agents?.smartCategories
+        let pins = Set(pinnedIDs).union(frozen.away)
+        let nest = swarmNest(snapshot)
+        let snz = snoozedPanes(in: snapshot)
+        let spaces = agents?.byComputer(shown(snapshot)) ?? shown(snapshot)
+        let allTabs = spaces.flatMap { snapshot.tabs(in: $0, sortedBy: chatSort) }
+            .filter { !pins.contains($0.id) && nest[$0.id] == nil && snz[$0.id] == nil }
+        let grouped = (sc ?? .empty).group(allTabs, id: \.id)
+        let foldedSet = smartFoldedSet()
+
+        Section {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.accent)
+                Text("Smart Categories")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Theme.Text.secondary)
+                Spacer(minLength: 0)
+                if sc?.running == true {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Classifying…")
+                            .font(.caption)
+                            .foregroundStyle(Theme.Text.tertiary)
+                    }
+                } else {
+                    Button {
+                        Haptics.selection()
+                        let lang = Locale.preferredLanguages.first ?? ""
+                        Task { await agents?.classifySmartCategories(mode: "recluster", language: lang) }
+                    } label: {
+                        Label("Reclassify", systemImage: "arrow.clockwise")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(.horizontal, rowInset)
+            .padding(.vertical, 4)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+
+            if sc?.errorCode == "no_tool_model" {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Configure a Tool Model in Settings to enable smart classification.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                    Button {
+                        app.settingsOpen = true
+                    } label: {
+                        Label("Open Settings", systemImage: "gearshape")
+                            .font(.footnote.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, rowInset)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            } else if let err = sc?.error, !err.isEmpty, sc?.running != true {
+                HStack(spacing: 10) {
+                    Text(err)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.Text.secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button("Retry") {
+                        let lang = Locale.preferredLanguages.first ?? ""
+                        Task { await agents?.classifySmartCategories(mode: "recluster", language: lang) }
+                    }
+                    .font(.footnote.weight(.medium))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(12)
+                .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, rowInset)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+        }
+        .listSectionSeparator(.hidden)
+
+        ForEach(grouped.buckets, id: \.category.id) { bucket in
+            let isFolded = foldedSet.contains(bucket.category.id)
+            Section {
+                if !isFolded {
+                    ForEach(lines(bucket.items, id: \.agentsRowID, snapshot: snapshot, nest: nest, led: "smart:" + bucket.category.id)) { line in
+                        lineRow(line, snapshot: snapshot)
+                    }
+                }
+            } header: {
+                Button { toggleSmartFolded(bucket.category.id) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: isFolded ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.Text.tertiary)
+                        Image(systemName: bucket.category.symbol)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.accent)
+                        Text(bucket.category.name)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.Text.secondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(bucket.items.count, format: .number)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Text.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button {
+                        smartCatName = bucket.category.name
+                        renamingSmartCat = bucket.category
+                    } label: {
+                        Label("Rename Category…", systemImage: "pencil")
+                    }
+                    Button {
+                        let lang = Locale.preferredLanguages.first ?? ""
+                        Task { await agents?.classifySmartCategories(mode: "recluster", language: lang) }
+                    } label: {
+                        Label("Reclassify", systemImage: "arrow.clockwise")
+                    }
+                    Divider()
+                    Button(role: .destructive) {
+                        Task { await agents?.removeSmartCategory(id: bucket.category.id) }
+                    } label: {
+                        Label("Delete Category", systemImage: "trash")
+                    }
+                }
+                .textCase(nil)
+            }
+            .listSectionSeparator(.hidden)
+        }
+
+        if !grouped.uncategorized.isEmpty {
+            let uncatKey = "__uncategorized__"
+            let isFolded = foldedSet.contains(uncatKey)
+            Section {
+                if !isFolded {
+                    ForEach(lines(grouped.uncategorized, id: \.agentsRowID, snapshot: snapshot, nest: nest, led: "smart:uncat")) { line in
+                        lineRow(line, snapshot: snapshot)
+                    }
+                }
+            } header: {
+                Button { toggleSmartFolded(uncatKey) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: isFolded ? "chevron.right" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.Text.tertiary)
+                        Image(systemName: "square.stack.3d.up")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.Text.tertiary)
+                        Text("Uncategorized")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.Text.secondary)
+                        Spacer(minLength: 6)
+                        Text(grouped.uncategorized.count, format: .number)
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.Text.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .textCase(nil)
+            }
+            .listSectionSeparator(.hidden)
+        }
+    }
+
     @ViewBuilder
     private func workspaceSections(_ snapshot: HerdrSnapshot) -> some View {
         let pins = editMode.isEditing ? [] : Set(pinnedIDs).union(frozen.away)
@@ -2126,7 +2364,7 @@ struct AgentsHomeView: View {
         openLead(over: tab.id)
         if treeOn {
             openTree(around: tab.id, snapshot)
-        } else if !byWorkspace {
+        } else if !byWorkspace && !bySmart {
             if AgentAttention.isWorking(tab, snapshot, under: nest, activeLeadPanes: app.workingHerdrLeadPaneIds) {
                 workingFolded = false
             } else if let section = timeSections([tab], snapshot: snapshot).keys.first {
@@ -2424,6 +2662,35 @@ struct AgentsHomeView: View {
                     Button("Later", systemImage: "clock") { snoozing = tab }
                 }
                 Button("Rename", systemImage: "pencil") { renaming = tab }
+                if let agents, bySmart || !(agents.smartCategories?.categories.isEmpty ?? true) {
+                    let cats = agents.smartCategories(for: tab.id)
+                    let curCat = agents.smartCategoryID(for: tab.id)
+                    if !cats.isEmpty {
+                        Menu("Smart Category", systemImage: "sparkles") {
+                            ForEach(cats) { cat in
+                                Button {
+                                    Haptics.selection()
+                                    Task { await agents.assignSmartCategory(tabID: tab.id, categoryID: cat.id) }
+                                } label: {
+                                    if curCat == cat.id {
+                                        Label(cat.name, systemImage: "checkmark")
+                                    } else {
+                                        Label(cat.name, systemImage: cat.symbol)
+                                    }
+                                }
+                            }
+                            if curCat != nil {
+                                Divider()
+                                Button {
+                                    Haptics.selection()
+                                    Task { await agents.assignSmartCategory(tabID: tab.id, categoryID: "") }
+                                } label: {
+                                    Label("Move to Uncategorized", systemImage: "square.stack.3d.up")
+                                }
+                            }
+                        }
+                    }
+                }
                 muteButton(tab)
                 if let lead = snapshot.leadPane(in: tab), lead.canSetPermission {
                     permissionMenu(for: lead)
@@ -2983,7 +3250,7 @@ struct AgentsHomeView: View {
         }
         // What the agents' logins have left (X: @Karmiator, #236).
         if app.settings.shows(.quota) {
-            rows.append(AttachMenuItem(title: String(localized: "Quota Left"), image: "gauge.with.dots.needle.33percent") { quotaShown = true })
+            rows.append(AttachMenuItem(title: String(localized: "Quota left"), image: "gauge.with.dots.needle.33percent") { quotaShown = true })
         }
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
@@ -2995,8 +3262,27 @@ struct AgentsHomeView: View {
         }))
         // The tree is a grouping of its own.
         if !treeOn {
-            rows.append(AttachMenuItem(title: byWorkspace ? String(localized: "Group by Status") : String(localized: "Group by Workspace"),
-                                       image: byWorkspace ? "circle.dotted" : "square.stack", startsGroup: true) { byWorkspace.toggle() })
+            rows.append(AttachMenuItem(title: String(localized: "Grouping"), image: bySmart ? "sparkles" : (byWorkspace ? "square.stack" : "circle.dotted"), startsGroup: true, children: [
+                AttachMenuItem(title: String(localized: "Group by Status"), image: "circle.dotted", checked: !byWorkspace && !bySmart) {
+                    byWorkspace = false
+                    bySmart = false
+                },
+                AttachMenuItem(title: String(localized: "Group by Workspace"), image: "square.stack", checked: byWorkspace && !bySmart) {
+                    byWorkspace = true
+                    bySmart = false
+                },
+                AttachMenuItem(title: String(localized: "Smart Categories"), image: "sparkles", checked: bySmart) {
+                    byWorkspace = false
+                    bySmart = true
+                    smartAutoAsked = false
+                },
+            ]))
+            if bySmart {
+                rows.append(AttachMenuItem(title: String(localized: "Reclassify"), image: "arrow.clockwise") {
+                    let lang = Locale.preferredLanguages.first ?? ""
+                    Task { await agents?.classifySmartCategories(mode: "recluster", language: lang) }
+                })
+            }
         }
         if workspaceID == nil, snapshot.workspaces.count > 1 || treeOn {
             rows.append(AttachMenuItem(title: String(localized: "Workspace Style"), image: workspaceStyle.icon, startsGroup: treeOn, children: WorkspaceStyle.allCases.map { style in
@@ -3008,6 +3294,7 @@ struct AgentsHomeView: View {
         // Chats move within their workspace.
         rows.append(AttachMenuItem(title: String(localized: "Reorder Chats"), image: "line.3.horizontal", disabled: snapshot.tabs.count < 2) {
             chatSort = .herdr
+            bySmart = false
             byWorkspace = true
             withAnimation(Motion.snappy) { editMode = .active }
         })
@@ -3075,8 +3362,8 @@ struct AgentsHomeView: View {
                 app.requestedThreadId = AgentRoute.pane(pane)
             },
             failedAway: failedAway,
-            uploadData: { data, mime, name in try await agents.upload(data, mimeType: mime, name: name, forWorkspace: ws.id) },
-            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, forWorkspace: ws.id) },
+            uploadData: { data, mime, name in try await agents.upload(data, mimeType: mime, name: name, for: ws) },
+            uploadFile: { url, mime, name in try await agents.upload(file: url, mimeType: mime, name: name, for: ws) },
             loadCommands: agent.map { kind in { await agents.commands(kind, forWorkspace: ws.id, cwd: cwd) } },
             loadMentions: agent.flatMap { kind in
                 AgentCommand.mentionSigil(kind.rawValue) != nil

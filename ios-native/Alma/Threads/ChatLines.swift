@@ -16,8 +16,9 @@ struct ChatLine: Equatable, Sendable {
     var tail: Tail = .none
     var unread = false
     var depth = 0
-    /// How many chats nest under it (a Lead).
+    /// How many chats nest under it (a Lead's, a conversation's routine runs).
     var kids = 0
+    var isLead = false
 }
 
 /// A project or a GTD section: a heading that folds.
@@ -26,6 +27,8 @@ struct GroupLine: Equatable, Sendable {
         case project(real: Bool, filter: ProjectChatFilter)
         /// With a label's own colour.
         case section(tint: String?)
+        /// AI-grouped smart category (categoryId == nil for Uncategorized).
+        case smart(categoryId: String?, symbol: String)
     }
 
     let key: String
@@ -56,6 +59,12 @@ enum ListLabel: Equatable, Sendable {
 }
 
 enum ListEmpty: Equatable, Sendable { case search, filter, none }
+
+enum SmartBannerKind: Equatable, Sendable {
+    case classifying
+    case noToolModel
+    case failed(String)
+}
 
 /// The rows at the foot of the list: what it leaves out, and a new project.
 enum ListFoot: Equatable, Sendable {
@@ -98,6 +107,7 @@ enum ThreadListLine: Equatable, Identifiable, Sendable {
     case foot(ListFoot, first: Bool)
     case skeleton(Int)
     case empty(ListEmpty)
+    case smartBanner(SmartBannerKind)
 
     var chat: ChatLine? {
         if case let .chat(c) = self { return c }
@@ -123,6 +133,7 @@ enum ThreadListLine: Equatable, Identifiable, Sendable {
         case let .foot(f, _): "#foot\(f.route ?? "new")"
         case let .skeleton(i): "#s\(i)"
         case .empty: "#empty"
+        case .smartBanner: "#smartBanner"
         }
     }
 }
@@ -236,6 +247,12 @@ struct ListLabelText: View {
             if case let .group(g) = label {
                 if case let .section(tint?) = g.kind, let color = ThreadsView.labelColor(tint) {
                     Circle().fill(color).frame(width: 6, height: 6).accessibilityHidden(true)
+                }
+                if case let .smart(_, symbol) = g.kind {
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.88, weight: .medium))
+                        .foregroundStyle(Theme.Text.secondary)
+                        .accessibilityHidden(true)
                 }
                 Text(g.title)
                 if case let .project(_, filter) = g.kind, !filter.isEmpty {

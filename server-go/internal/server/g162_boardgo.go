@@ -187,6 +187,7 @@ func (h boardHost) Start(body *jsonx.Object, followTask string) (board.Started, 
 		out.WorkspaceID, _ = v.Val("workspace_id").(string)
 		out.Workspace, _ = v.Val("workspace").(string)
 		out.Agent, _ = v.Val("agent").(string)
+		out.Branch, _ = v.Val("branch").(string)
 	}
 	return out, nil
 }

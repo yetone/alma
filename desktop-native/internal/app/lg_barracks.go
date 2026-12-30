@@ -680,7 +680,7 @@ func (a *App) lgUnitDialog(c *ui.Context, p *theme.Palette) {
 	bdDialog(c, p, "lg-unit-dlg", &x.unitPres, u != nil, close, 540, func() {
 		g4DlgHeader(c, p, title, desc)
 		ui.Scroll(c.Key("lg-unit-scroll")).MaxHeight(560).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Gap(16).Padding(6.5, 19.5, 4, 19.5).Children(func() {
+			ui.Column(c).FillWidth().Gap(16).Padding(sgStep6, sgStep16, 4, sgStep16).Children(func() {
 				if u == nil {
 					return
 				}
@@ -1078,7 +1078,7 @@ func (a *App) lgRecruitDialog(c *ui.Context, p *theme.Palette) {
 	close := func() { f.open = false }
 	bdDialog(c, p, "lg-recruit-dlg", &f.pres, f.open, close, 460, func() {
 		g4DlgHeader(c, p, i18n.T("legion.recruit", "Recruit"), "")
-		ui.Column(c).Gap(12).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(12).Padding(sgStep6, sgStep16).Children(func() {
 			if v, ok := sSegmented(c, p, "rc-role", f.role, []selOpt{{"eng", lgRole("eng")}, {"rev", lgRole("rev")}, {"sco", lgRole("sco")}, {"cmd", lgRole("cmd")}}); ok {
 				f.role = v
 			}

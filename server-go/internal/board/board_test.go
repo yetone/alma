@@ -829,6 +829,34 @@ func TestG162ArchiveDone(t *testing.T) {
 	eq(t, v.Val("archiveDone"), any(false))
 }
 
+// TestBoardWorktrees: a board can start each card in a git worktree of its
+// own (X: @ipsikent); a card given to an open chat stays in that chat.
+func TestBoardWorktrees(t *testing.T) {
+	r := newRig(t, Options{})
+	const line = "a git worktree and branch of its own"
+	b := r.board("worktrees", true)
+	r.add(b, "title", "T", "column", "doing")
+	s := r.herdr.starts()[0]
+	eq(t, s.Val("worktree"), any(true))
+	if !strings.Contains(str(s, "text"), line) {
+		t.Fatal(str(s, "text"))
+	}
+	plain := r.board("name", "Other")
+	r.add(plain, "title", "U", "column", "doing")
+	s = r.herdr.starts()[1]
+	if s.Has("worktree") || strings.Contains(str(s, "text"), line) {
+		t.Fatal(string(jsonx.Marshal(s)))
+	}
+	_, err := r.svc.UpdateBoard(b, in("worktrees", "yes"))
+	wantErr(t, err, "worktrees")
+	v, _ := r.svc.UpdateBoard(b, in("worktrees", false))
+	eq(t, v.Val("worktrees"), any(false))
+	r.add(b, "title", "V", "column", "doing")
+	if s = r.herdr.starts()[2]; s.Has("worktree") {
+		t.Fatal(string(jsonx.Marshal(s)))
+	}
+}
+
 func TestG162Follow(t *testing.T) {
 	r := newRig(t, Options{})
 	b := r.board("follow", true)

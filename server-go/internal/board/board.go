@@ -65,6 +65,8 @@ type Board struct {
 	Pause       string
 	Follow      bool
 	ArchiveDone *bool
+	// Worktrees: each card starts in a git worktree and branch of its own.
+	Worktrees *bool
 	// WorkspaceFolder is the folder Workspace had when it was picked: it
 	// tells which workspace is meant (place.go).
 	WorkspaceFolder string
@@ -454,6 +456,8 @@ func ColumnPlace(col string) string {
 // set field (even "") wins.
 type Run struct {
 	Workspace, Cwd, Agent, Model *string
+	// Worktree: it runs in a git worktree of its own (Board.Worktrees).
+	Worktree bool
 }
 
 func pick(run *string, vals ...string) string {
@@ -491,6 +495,9 @@ func CardPrompt(c *Card, b *Board, cards []*Card, column string, run Run) string
 	}
 	if len(where) > 0 {
 		lines = append(lines, "It runs in: "+strings.Join(where, ", ")+".")
+	}
+	if run.Worktree {
+		lines = append(lines, "This chat has a git worktree and branch of its own, made from that folder for this card: work and commit in the folder you are in, not in the one named above, and say in your last message which branch the change is on.")
 	}
 	var others []*Card
 	for _, o := range cards {

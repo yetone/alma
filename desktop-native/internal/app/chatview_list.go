@@ -28,7 +28,7 @@ const (
 	cvTlClose     = 140 * time.Millisecond // CLOSE_DELAY
 	cvTlCardW     = 260                    // w-80
 	cvTlPreview   = 400
-	cvTlMinMsgs   = 5 // Chat.tsx shows the rail past five messages
+	cvTlMinMsgs   = 5 // past this many messages the rail shows for one question too (cvTlWanted)
 	cvTlBarBottom = 256
 )
 
@@ -304,6 +304,11 @@ func cvBuildTurns(msgs []api.Message, srv []api.ThreadTurn, turns []cvTurn, ids 
 	return turns, ids, ofMsg
 }
 
+// cvTlWanted: whether a chat of n messages, asked of them questions, has
+// the rail. It takes a second question to have somewhere to jump to, which
+// is a chat's third message, as on the phones (X: @LockUrLep).
+func cvTlWanted(n, asked int) bool { return asked > 1 || n > cvTlMinMsgs }
+
 // cvTimeline is ConversationTimeline: one marker per turn on a rail at
 // the pane's right, the current turn darker, a preview card on hover,
 // click to scroll there.
@@ -312,17 +317,7 @@ func (a *App) cvTimelineView(c *ui.Context, p *theme.Palette, ts *threadState, p
 		return
 	}
 	a.ltTurnsFetch(ts) // lt_window.go: every prompt, while some are not held
-	msgs := ts.data.Messages
-	ua := 0
-	for i := range msgs {
-		if r := msgs[i].Role(); r == "user" || r == "assistant" {
-			ua++
-			if ua > cvTlMinMsgs {
-				break
-			}
-		}
-	}
-	if ua <= cvTlMinMsgs {
+	if !t2TimelineShown(ts) {
 		return
 	}
 	turns := a.cvTurns(ts)

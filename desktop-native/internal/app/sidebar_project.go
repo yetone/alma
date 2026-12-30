@@ -1181,11 +1181,9 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	})
 }
 
-// sbSectionTitle is Pinned / Projects: Magpie's .nav-gl, 11px at 500,
-// .04em, --muted, in the words' own case.
+// sbSectionTitle is Pinned / Projects: Magpie's .nav-gl (mgLabelText).
 func sbSectionTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
-	return ui.Text(c, s).FontSize(mgTextLabel).FontWeight(500).LetterSpacing(0.44).LineHeight(1.43).
-		TextColor(p.MutedForeground).NoWrap()
+	return mgLabelText(c, p, s).NoWrap()
 }
 
 func sbCountBadge(c *ui.Context, p *theme.Palette, s string, fg ui.Color) ui.Element {
@@ -1448,7 +1446,7 @@ func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
 				ui.Icon(c.Key("sbProjIcon"), luFolderKanban).Size(9.5, 9.5).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
 			})
 			sbSectionTitle(c, p, i18n.T("settings.appearance.sidebarProject", "Projects"))
-			label := i18n.T("workspace.selectDirectory", "Add Project")
+			label := i18n.T("workspace.selectDirectory", "Add project")
 			b := ui.ButtonBase(c.Key("sbAddProj")).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
 			if b.Hovered() {
 				b.Background(p.Foreground.Alpha(0.06))
@@ -1510,7 +1508,7 @@ func (a *App) sbProjHasTop() bool {
 
 func (a *App) sbProjAddView(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
-	label := i18n.T("workspace.addWorkspace", "Add Project")
+	label := i18n.T("workspace.addWorkspace", "Add project")
 	box := ui.Box(c.Key(sbProjItemKey{sbPKAdd, ""})).Padding(0, 0, 3.25, 0)
 	a.sbmoNoteRow("__add__", box)
 	box.Children(func() {
@@ -1809,7 +1807,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 		ho = fadeValue(h, sbHoverKey{}, ho, 200*time.Millisecond)
 		newClicked, cardClicked := false, false
 		drawUnreadDot := func() {
-			dot := sbSky.Alpha(0.7)
+			dot := sbNewsInk(p)
 			if failed {
 				dot = p.Destructive.Alpha(0.85)
 			}
@@ -2110,8 +2108,9 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				if renaming {
 					a.sbRenameInput(c, p, id, title, fg)
 				} else {
+					wt, fg := a.sbTitleFace(p, id, active || sideActive, a.threadUnread(id), fg)
 					tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
-						FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
+						FontWeight(wt).TextColor(fg)
 					lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
 					lit.lightAll(star)
 					a.gwcRedact(tt, fg, gwcBar)

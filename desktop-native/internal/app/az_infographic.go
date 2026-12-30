@@ -89,7 +89,7 @@ func (a *App) azIgHeaderBtns(c *ui.Context, p *theme.Palette, st *msgMdBlock, co
 	icon := msgIcCopy
 	label := i18n.T("infographic.copySourceCode", "Copy source code")
 	if mdCopied(c, st) {
-		icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied!")
+		icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied")
 	}
 	if mdHeaderBtn(c, p, icon, label, false) {
 		mdCopy(c, st, code)
@@ -100,7 +100,7 @@ func (a *App) azIgHeaderBtns(c *ui.Context, p *theme.Palette, st *msgMdBlock, co
 	}
 	icon, label = luImage, i18n.T("infographic.copyAsPng", "Copy as PNG")
 	if !g.pngAt.IsZero() && c.Now().Sub(g.pngAt) < 2*time.Second {
-		icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied!")
+		icon, label = msgIcCheck, i18n.T("codeBlock.copied", "Copied")
 	}
 	if mdHeaderBtn(c, p, icon, label, false) && ready {
 		if data := azIgRasterPNG(doc, dark, g.w, g.h); data != nil {
@@ -136,16 +136,9 @@ func azIgBody(c *ui.Context, p *theme.Palette, st *msgMdBlock, doc *igDoc, perr 
 		st.zoom = min(5, max(0.2, st.zoom*f))
 		return true
 	})
-	g.dragging = false
-	if dx, dy, ok := body.Dragged(); ok {
-		st.panX += dx
-		st.panY += dy
-		g.dragging = true
-	}
-	if g.dragging {
-		body.Cursor(ui.CursorGrabbing)
-	} else {
-		body.Cursor(ui.CursorGrab)
+	var full bool
+	if full, g.dragging = st.pointer(body); full && doc != nil && len(doc.items) > 0 {
+		azIgFS = &azIgFull{doc: doc, dark: p.Dark, zoom: 1}
 	}
 	// justify-center: the content column is at least the body's width (the
 	// last frame's), so the diagram centers and a wider one scrolls.

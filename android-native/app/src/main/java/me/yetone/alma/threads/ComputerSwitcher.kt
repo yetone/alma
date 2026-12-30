@@ -47,7 +47,7 @@ internal fun computerMenuItems(app: AppModel, agents: Boolean = false, add: () -
             if (app.agentComputers.size > 1 && app.agentComputers.any { it.first == p.id }) app.agentsComputer = p.id
             if (p.id != app.pairing?.id) app.switchTo(p.id)
         }
-    } + allComputersItem(app, listed && shown.isEmpty()) + MenuItem.Divider + MenuItem("Add a Device", "plus") { add() }
+    } + allComputersItem(app, listed && shown.isEmpty()) + MenuItem.Divider + MenuItem("Add a device", "plus") { add() }
 }
 
 /** Chats are each computer's own, but herdr lists every computer's agents

@@ -38,7 +38,7 @@ var (
 	reTeammate      = lazyre.New(`(?s)<teammate-message\b([^>]*)>(.*?)</teammate-message>`)
 	reAttr          = lazyre.New(`([a-zA-Z_][\w-]*)="([^"]*)"`)
 	reSetModel      = re("<local-command-stdout>(?:Set model to|Kept model as) (?:`([^`]+)`|([^\\s<]+))")
-	reSetEffort     = lazyre.New(`<local-command-stdout>Set effort level to ([A-Za-z]+)`)
+	reSetEffort     = lazyre.New("<local-command-stdout>(?:Set effort level to |Model reasoning effort set to `)([A-Za-z]+)")
 	reTaskID        = re(`<task-id>\s*([A-Za-z0-9_-]{1,64})\s*</task-id>`)
 	reOutputFile    = re(`<output-file>\s*([^<\n]+?)\s*</output-file>`)
 	reInlineResult  = lazyre.New(`(?s)<result>(.*?)</result>`)

@@ -134,7 +134,7 @@ export interface AppSettings {
         wordWrap: boolean;
         showMinimap: boolean;
         useSystemCaret: boolean; // Use system caret instead of custom animated caret in prompt input
-        sidebarMode: 'simple' | 'gtd' | 'project'; // Sidebar display mode: simple (default), GTD (advanced with status/labels), or project (grouped by workspace)
+        sidebarMode: 'simple' | 'gtd' | 'project' | 'smart'; // Sidebar display mode: simple (default), GTD (advanced with status/labels), project (grouped by workspace), or smart (AI semantic categories)
         // Include completed Lead child sessions in unread lists/badges (default false; approval & question alerts always show)
         showLeadChildrenInUnread?: boolean;
         // GTD sidebar section collapse states (persisted across restarts)
@@ -213,6 +213,8 @@ export interface AppSettings {
         enableLogging: boolean;
         logLevel: 'error' | 'warn' | 'info' | 'debug';
         autoApproveToolRequests: boolean; // Auto-approve all tool permission requests
+        /** The permission mode of chats without one of their own; absent: ask. */
+        defaultToolMode?: 'ask' | 'auto' | 'bypass';
         askOnlyForHighRiskCommands?: boolean; // Bash: only commands the tool model rates high risk ask
         // Sandbox settings for Bash tool
     };

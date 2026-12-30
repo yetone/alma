@@ -20,9 +20,9 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	if p == nil {
 		return nil, &RPCError{Code: "not_found", Message: "no herdr chat " + paneID}
 	}
-	if r.Router.elsewhere(paneID) != "" {
-		return nil, &RPCError{Code: "unsupported", Message: "chats on another computer are deleted there"}
-	}
+	// Its agent runs on another computer: it closes there, the folder kept
+	// open is that computer's, and its session's record isn't in this one's.
+	far := r.Router.elsewhere(paneID) != ""
 	// p.agent === 'omp' ? 'omp' : (p.agent_session?.agent ?? p.agent ?? null)
 	agent := p.Val("agent")
 	if agent != "omp" {
@@ -46,11 +46,10 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	err := func() error {
 		defer r.o.After(30_000, func() { r.Use.SetClosing(paneID, false) })
 		if others == 0 {
-			// Only deleting an agent chat (live or sleeping) opens a fresh
-			// terminal to keep its workspace; deleting a plain shell closes it
-			// for good (matching CloseTab's 6ea7cce2b / 537472992 behavior).
+			// A sleeping agent looks like a shell but still has a session.
+			// Replacing a plain shell would make it reappear on every delete.
 			if jsonx.Truthy(agent) || jsonx.Truthy(session) {
-				if err := r.keepWorkspace(jsonx.ToString(tabID)); err != nil {
+				if err := r.keepWorkspace(jsonx.ToString(tabID), far); err != nil {
 					return err
 				}
 			}
@@ -81,7 +80,7 @@ func (r *Runtime) DeletePane(ctx context.Context, paneID string, sessionRecord b
 	removed := []string{}
 	name, _ := agent.(string)
 	sess, _ := session.(string)
-	if sessionRecord && sess != "" && hasSessionRecord(name) {
+	if sessionRecord && !far && sess != "" && hasSessionRecord(name) {
 		// The agent writes its session as it quits: wait for it to be gone.
 		r.Calls.pause(1_500)
 		removed = DeleteSessionRecord(name, sess, SessionRecordPlaces{

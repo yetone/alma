@@ -99,7 +99,7 @@ func (a *App) bdOpenSettings() {
 	if bd == nil {
 		return
 	}
-	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.SpaceDir, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, project: bd.ProjectDir != ""}
+	st.form = bdForm{name: bd.Name, place: bdPlaceOf(bd.Workspace, bd.SpaceDir, bd.Cwd), agent: bd.Agent, model: bd.Model, parallel: bd.Parallel, pause: bd.Pause, follow: bd.Follow, archiveDone: bd.ArchiveDone, worktrees: bd.Worktrees, project: bd.ProjectDir != ""}
 	bdIssuesForm(&st.form, bd.Issues)
 	bdProjectForm(&st.form, bd.ProjectSync)
 	st.settings, st.newBoard = true, false
@@ -110,7 +110,7 @@ func (a *App) bdOpenSettings() {
 // existing one, and never as true without a place to find the project by.
 func bdBoardBody(f *bdForm, name string, creating, wasProject bool) map[string]any {
 	model := strings.TrimSpace(f.model)
-	body := map[string]any{"name": name, "workspace": "", "cwd": "", "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone}
+	body := map[string]any{"name": name, "workspace": "", "cwd": "", "agent": f.agent, "model": model, "parallel": f.parallel, "pause": strings.TrimSpace(f.pause), "follow": f.follow, "archiveDone": f.archiveDone, "worktrees": f.worktrees}
 	hasPlace := strings.TrimSpace(f.place) != ""
 	if creating {
 		delete(body, "workspace")
@@ -206,7 +206,7 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 	}
 	bdDialog(c, p, "bd-board-dlg", pres, open, close, 440, func() {
 		g4DlgHeader(c, p, title, "")
-		ui.Column(c).Gap(13).Padding(6.5, 19.5).Children(func() {
+		ui.Column(c).Gap(13).Padding(sgStep6, sgStep16).Children(func() {
 			ui.Column(c).Gap(4.875).Children(func() {
 				bdFieldLabel(c, p, i18n.T("board.name", "Name"))
 				in := g3Input(c.Key("bd-name"), p, &f.name, i18n.T("board.namePlaceholder", "Alma 0.5"))
@@ -241,6 +241,14 @@ func (a *App) bdBoardDialog(c *ui.Context, p *theme.Palette) {
 					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
 					if cmpSwitch(c, p, label, f.follow, false) {
 						f.follow = !f.follow
+					}
+				})
+				// Cards running side by side don't edit the same files (X: @ipsikent).
+				ui.Row(c.Key("bd-worktrees")).FillWidth().Gap(9.75).AlignItems(ui.Center).Children(func() {
+					label := i18n.T("board.worktrees", "A Git worktree for each card")
+					ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
+					if cmpSwitch(c, p, label, f.worktrees, false) {
+						f.worktrees = !f.worktrees
 					}
 				})
 				// Accepted cards' chats leave the sidebar for Past chats (Discord: edc).

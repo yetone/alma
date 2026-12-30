@@ -148,6 +148,16 @@ describe('alma-server launcher', () => {
         expect(ran(r.log)).toEqual(['0.4.1', '0.4.2']);
     }, 30_000);
 
+    it('goes on with a downloaded copy when its own was removed under it', async () => {
+        copy(pkg, '0.4.9', 'install');
+        copy(path.join(pending, '0.4.2'), '0.4.2', 'exit0');
+        const r = await launch(['serve', '--data-dir', data], {}, line => {
+            if (line.startsWith('0.4.9')) fs.rmSync(pkg, { recursive: true, force: true });
+        });
+        expect(r.code).toBe(0);
+        expect(ran(r.log)).toEqual(['0.4.9', '0.4.2']);
+    }, 30_000);
+
     it('marks a new version that fails before it was up bad, and runs the previous one', async () => {
         copy(pkg, '0.4.1', 'exit0');
         copy(path.join(versions, '0.4.2'), '0.4.2', 'exit1');

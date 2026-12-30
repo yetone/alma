@@ -45,11 +45,13 @@ data class ChatThread(
 
     /** No conversation of the person's, so in no list, search or count: the
      *  hidden thread a bot room's member thinks in (`metadata.botLane`,
-     *  "Room lane · …"), a team channel, or a side chat about an agent's
-     *  session (`metadata.sideChat`), which that session's page lists.
+     *  "Room lane · …"), a team channel, a side chat about an agent's
+     *  session (`metadata.sideChat`), which that session's page lists, or a
+     *  routine's run you never wrote in.
      *  `AppModel.threads` never holds one (postmortem/450). */
     val isHidden: Boolean = raw["metadata"]?.get("botLane")?.isNull == false || raw["metadata"]?.get("teamChannel")?.truthy == true ||
-        raw["metadata"]?.get("sideChat")?.obj != null
+        raw["metadata"]?.get("sideChat")?.obj != null ||
+        (raw["metadata"]?.get("isCron")?.truthy == true && raw["metadata"]?.get("cronFollowUp")?.truthy != true)
 
     /** The bot this is (or was) the 1:1 chat of (`metadata.botDm`). */
     val botDmId: String? = raw["metadata"]?.get("botDm")?.get("botId")?.string
@@ -78,6 +80,13 @@ data class ChatThread(
     /** Persisted parent Lead thread (`metadata.leadParentId`), used to nest
      *  Lead child threads under their main conversation and cascade done/archived. */
     val leadParentId: String? = raw["metadata"]?.get("leadParentId")?.string?.trim()?.takeIf { it.isNotEmpty() && it != id }
+
+    /** The conversation a routine's run belongs to (`metadata.cronFor`). */
+    val cronFor: String? = raw["metadata"]?.takeIf { it["isCron"]?.truthy == true }?.get("cronFor")?.string?.takeIf { it.isNotEmpty() && it != id }
+
+    /** The chat this one sits under in the list: its Lead, or the conversation
+     *  of a routine's run you wrote in (`metadata.cronFollowUp`, X: @bxgz233). */
+    val nestParentId: String? = leadParentId ?: cronFor?.takeIf { raw["metadata"]?.get("cronFollowUp")?.truthy == true }
 
     fun apply(json: JsonValue): ChatThread = from(json) ?: this
 
@@ -293,6 +302,19 @@ data class Part(
     fun withThread(id: String) = copy(threadIdHint = id)
 
     companion object {
+        /**
+         * An ACP agent's title for a shell call is the whole script, up to
+         * 100 KB of it, and a name is read at every step of a scroll (#814).
+         * One line is all that ever shows; `input` and `raw` keep the script.
+         */
+        const val NAME_MAX = 1000
+
+        fun cutName(s: String): String {
+            if (s.length <= NAME_MAX) return s
+            val n = if (s[NAME_MAX - 1].isHighSurrogate()) NAME_MAX - 1 else NAME_MAX
+            return s.substring(0, n) + "…"
+        }
+
         fun from(json: JsonValue, index: Int = 0): Part {
             val type = json["type"]?.string ?: ""
             var toolName: String? = null
@@ -301,8 +323,8 @@ data class Part(
                 type == "reasoning" -> PartKind.Reasoning
                 type == "file" -> PartKind.File
                 type == "step-start" -> PartKind.StepStart
-                type == "dynamic-tool" -> { toolName = json["toolName"]?.string ?: "tool"; PartKind.Tool }
-                type.startsWith("tool-") -> { toolName = type.removePrefix("tool-"); PartKind.Tool }
+                type == "dynamic-tool" -> { toolName = cutName(json["toolName"]?.string ?: "tool"); PartKind.Tool }
+                type.startsWith("tool-") -> { toolName = cutName(type.removePrefix("tool-")); PartKind.Tool }
                 else -> PartKind.Other(type)
             }
             val so = json["streamingOutput"]

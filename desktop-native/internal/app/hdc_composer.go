@@ -219,6 +219,7 @@ func (a *App) hdcUpload(ps *hdcPaneSt, d *hdcDraft, f hdcFile, name string, imag
 		d.atts = append(d.atts, att)
 	}
 	b := ps.sel.Backend
+	machine := ps.sel.Machine
 	go func() {
 		data := f.data
 		var err error
@@ -233,7 +234,7 @@ func (a *App) hdcUpload(ps *hdcPaneSt, d *hdcDraft, f hdcFile, name string, imag
 		path := ""
 		if err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			path, err = b.Upload(ctx, data, f.mime, name)
+			path, err = b.UploadTo(ctx, data, f.mime, name, machine)
 			cancel()
 		}
 		a.update(func() {
@@ -1067,7 +1068,7 @@ func (a *App) hdcAttTile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcD
 // hdcAnnotateAtt marks up an attached image in the lightbox; the result
 // takes the attachment's place.
 func (a *App) hdcAnnotateAtt(ps *hdcPaneSt, x *hdcAtt) {
-	u := hdcImageURL(ps.sel.Backend, x.path)
+	u := hdcImageURLFor(ps.sel, x.path)
 	if x.data != nil && x.thumb != nil {
 		// The bytes are here already: the lightbox needn't fetch them.
 		if s := a.gw(); s.full[u] == nil || s.full[u].failed {

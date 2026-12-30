@@ -168,6 +168,7 @@ func (a *App) ux15Shortcuts(c *ui.Context) {
 	if !a.pal.open && a.current != "" && a.palKey(c, "nextTurn") {
 		a.ux28StepTurn(1)
 	}
+	a.retryTurnShortcut(c) // retry_key.go: F5
 	if !a.pal.open && a.current != "" && a.palKey(c, "runAction") {
 		a.ux35RunLast() // ux35_actions.go
 	}

@@ -38,9 +38,9 @@ private struct ChatThreadFields: Sendable, Equatable {
     var isBackgroundRun: Bool
     /// No conversation of the person's, so in no list, search or count: the
     /// hidden thread a bot room's member thinks in (`metadata.botLane`,
-    /// "Room lane · …"), a team channel, or a side chat about a coding
-    /// agent's session (`metadata.sideChat`, SideChat.swift). `AppModel.threads`
-    /// never holds one (postmortem/450).
+    /// "Room lane · …"), a team channel, a side chat about a coding agent's
+    /// session (`metadata.sideChat`, SideChat.swift), or a routine's run you
+    /// never wrote in. `AppModel.threads` never holds one (postmortem/450).
     var isHidden: Bool
     /// The bot this is (or was) the 1:1 chat of (metadata.botDm).
     var botDmId: String?
@@ -62,6 +62,11 @@ private struct ChatThreadFields: Sendable, Equatable {
     /// Persisted parent Lead thread (`metadata.leadParentId`), used to nest
     /// Lead child threads under their main conversation and cascade done/archived.
     var leadParentId: String?
+    /// The conversation a routine's run belongs to (`metadata.cronFor`).
+    var cronFor: String?
+    /// The chat this one sits under in the list: its Lead, or the conversation
+    /// of a routine's run you wrote in (`metadata.cronFollowUp`, X: @bxgz233).
+    var nestParentId: String?
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.string else { return nil }
@@ -84,6 +89,7 @@ private struct ChatThreadFields: Sendable, Equatable {
         isBackgroundRun = !(json["metadata"]?["personalRun"]?.isNull ?? true)
         isHidden = !(json["metadata"]?["botLane"]?.isNull ?? true) || json["metadata"]?["teamChannel"]?.truthy == true
             || json["metadata"]?["sideChat"]?.object != nil
+            || (json["metadata"]?["isCron"]?.truthy == true && json["metadata"]?["cronFollowUp"]?.truthy != true)
         botDmId = json["metadata"]?["botDm"]?["botId"]?.string
         let status = json["metadata"]?["gtdStatus"]?.string ?? ""
         gtdStatus = status.isEmpty ? "inbox" : status
@@ -105,6 +111,12 @@ private struct ChatThreadFields: Sendable, Equatable {
         } else {
             leadParentId = nil
         }
+        if json["metadata"]?["isCron"]?.truthy == true, let to = json["metadata"]?["cronFor"]?.string, !to.isEmpty, to != id {
+            cronFor = to
+        } else {
+            cronFor = nil
+        }
+        nestParentId = leadParentId ?? (json["metadata"]?["cronFollowUp"]?.truthy == true ? cronFor : nil)
     }
 }
 
@@ -169,6 +181,8 @@ struct ChatThread: Identifiable, Sendable, Equatable {
     var readAt: Date? { _read { yield box.fields.readAt } }
     var threadGroup: ThreadGroup? { _read { yield box.fields.threadGroup } }
     var leadParentId: String? { _read { yield box.fields.leadParentId } }
+    var cronFor: String? { _read { yield box.fields.cronFor } }
+    var nestParentId: String? { _read { yield box.fields.nestParentId } }
     var title: String { _read { yield box.fields.title } _modify { yield &own.title } }
     var model: String? { _read { yield box.fields.model } _modify { yield &own.model } }
     var reasoningEffort: String? { _read { yield box.fields.reasoningEffort } _modify { yield &own.reasoningEffort } }
@@ -377,11 +391,11 @@ struct Part: Sendable, Equatable, Identifiable {
         case "step-start": kind = .stepStart
         case "dynamic-tool":
             kind = .tool
-            toolName = json["toolName"]?.string ?? "tool"
+            toolName = Self.cutName(json["toolName"]?.string ?? "tool")
         default:
             if type.hasPrefix("tool-") {
                 kind = .tool
-                toolName = String(type.dropFirst(5))
+                toolName = Self.cutName(type.dropFirst(5))
             } else {
                 kind = .other(type)
             }
@@ -400,6 +414,15 @@ struct Part: Sendable, Equatable, Identifiable {
         if let so = json["streamingOutput"] {
             streamingOutput = StreamingOutput(stdout: so["stdout"]?.string ?? "", stderr: so["stderr"]?.string ?? "")
         }
+    }
+
+    /// An ACP agent's title for a shell call is the whole script, up to
+    /// 100 KB of it, and a name is read at every step of a scroll (#814).
+    /// One line is all that ever shows; `input` and `raw` keep the script.
+    static let nameMax = 1000
+
+    static func cutName(_ s: some StringProtocol) -> String {
+        s.utf8.count <= nameMax ? String(s) : String(s.prefix(nameMax)) + "…"
     }
 
     /// Set by the row that renders the part; parts don't carry their thread.

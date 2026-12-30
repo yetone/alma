@@ -7,6 +7,7 @@ package app
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"time"
 
@@ -71,8 +72,11 @@ type artTermState struct {
 	copyReq    bool
 	copyClear  bool // let go of the selection once copied (artTermClipKey)
 	pasteReq   bool
-	metrics    artTermMetrics
-	close      artTermCloseAsk // ux60_term_close.go
+	// gridFocused: a session's screen has the keyboard, as of the last
+	// frame that built the tab (artTermCloseFocused).
+	gridFocused bool
+	metrics     artTermMetrics
+	close       artTermCloseAsk // ux60_term_close.go
 	// agentWant asks for the herdr agent's own terminal (hd_term.go) once
 	// the sessions are loaded: a load starts by clearing active.
 	agentWant bool
@@ -612,6 +616,7 @@ const artTermTextNudge = 0.5
 // artTermToolbar is the session strip: tabs, +, status and Restart.
 func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, active *artTermSession, agent *hdtPane, agentName string) {
 	st := &s.term
+	st.gridFocused = false // the grid, built after this, says so again
 	// h-9 is 29.25; Chromium snaps its bottom edge down to the device pixel
 	// and the native layout rounds it up, so 29 lands the border where it does.
 	ui.Row(c.Key("art-term-bar")).FillWidth().Height(29).Shrink(0).Padding(0, 3.25).AlignItems(ui.Center).
@@ -633,7 +638,7 @@ func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, activ
 				a.artTermAskClose(s, kill) // ux60_term_close.go
 			}
 			label := i18n.T("artifactsUi.newTerminal", "New Terminal")
-			if artTermGhostBtn(c.Key("tt-plus"), p, artTIPlus, label) {
+			if artTermGhostBtn(c.Key("tt-plus"), p, artTIPlus, label, kbLabel(artTermNewKey())) {
 				a.artTermCreate(s)
 			}
 		})
@@ -646,7 +651,7 @@ func (a *App) artTermToolbar(c *ui.Context, p *theme.Palette, s *artState, activ
 			case artTermConnected:
 				dot, label = ui.RGB(0x22, 0xc5, 0x5e), i18n.T("artifactsUi.connected", "Connected")
 			case artTermConnecting:
-				label = i18n.T("artifactsUi.connecting", "Connecting...")
+				label = i18n.T("artifactsUi.connecting", "Connecting…")
 				dot = ui.RGB(0xea, 0xb3, 0x08) // yellow-500
 			}
 			ui.Box(c).Size(4.875, 4.875).Radius(4.875).Background(dot).Shrink(0)
@@ -706,9 +711,10 @@ func (a *App) artTermTabButton(c *ui.Context, p *theme.Palette, ss *artTermSessi
 }
 
 // artTermGhostBtn is a size="icon" h-7 w-7 ghost button with a 9.75 icon.
-func artTermGhostBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string) bool {
+// keys, its shortcut, follow the label in the tooltip.
+func artTermGhostBtn(c *ui.Context, p *theme.Palette, icon *ui.SVG, label string, keys ...string) bool {
 	b := ui.ButtonBase(c).Size(22.75, 22.75).Shrink(0).Radius(radiusXl).Justify(ui.Center).AlignItems(ui.Center).
-		Label(label).Tooltip(label)
+		Label(label).Tooltip(strings.Join(append([]string{label}, keys...), "  "))
 	if b.Hovered() {
 		b.Background(hoverFill(p))
 	}

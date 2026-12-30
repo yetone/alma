@@ -171,6 +171,10 @@ struct DevThreadsSurface: View {
                     ]]]
                 if env["ALMA_DEV_THREADS_SUBAGENT"] == "1", let task = ChatMessage(task) { rows.append(task) }
                 app.threadModel(for: id).devSeed(thread: thread, messages: rows, generating: false)
+                // ALMA_DEV_TOOL_MODE=ask|auto|bypass: that chat's permission mode.
+                if let mode = env["ALMA_DEV_TOOL_MODE"].flatMap(ToolMode.init(rawValue:)) {
+                    app.toolModes.devSeed(id, .init(mode: mode, asks: true))
+                }
                 // ALMA_DEV_THREADS_RETITLE=a|b|…: the open chat takes these
                 // titles one by one, 1.5s apart, round and round (a title
                 // the Mac names while the chat is open; empty: untitled).

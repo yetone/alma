@@ -188,8 +188,7 @@ func (a *App) w6SkillResult(c *ui.Context, p *theme.Palette, md string) {
 	}
 	_, wh := c.Size()
 	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
-		ui.Text(c, strings.ToUpper(i18n.T("toolBlock.result", "Result"))).FontSize(textXs).LineHeight(lhXs).FontWeight(500).
-			LetterSpacing(textXs * .025).TextColor(p.MutedForeground).Unselectable()
+		mgLabelText(c, p, i18n.T("toolBlock.result", "Result")).Unselectable()
 		ui.Scroll(c.Key("w6-skill")).MaxHeight(wh * .6).Children(func() {
 			markdown.View(c, md, &w6Skill.opts)
 		})

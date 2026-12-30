@@ -120,6 +120,7 @@ func (a *App) kbKeycap(c *ui.Context, p *theme.Palette, id string) {
 // palKeyOf is the binding a palette item runs, "" for none.
 var palKeyOf = map[string]string{
 	"action:new-chat":       "newChatThread",
+	"action:retry-turn":     "retryTurn",
 	"action:quick-chat":     "quickChat",
 	"action:find-file":      "filePicker",
 	"action:project-search": "projectSearch",

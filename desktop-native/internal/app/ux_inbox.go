@@ -54,32 +54,34 @@ type inboxState struct {
 var inbox inboxState
 
 // inboxFolds reports whether thread id folds into Working now.
-func (a *App) inboxFolds(id string, now time.Time) bool {
-	if id == a.current {
-		return false
-	}
-	return a.inboxWorking(id, now)
+func (a *App) inboxFolds(id string, now time.Time, busy bool) bool {
+	return id != a.current && a.inboxBusy(id, now, busy)
 }
 
 // inboxWorking reports whether thread id belongs in Working, the open
 // thread included.
 func (a *App) inboxWorking(id string, now time.Time) bool {
+	return a.inboxBusy(id, now, a.sbThreadWorking(id))
+}
+
+// inboxBusy is inboxWorking for a caller that already knows whether the
+// chat's agent or a subagent of it runs: a pass over the whole list works
+// that out once (sbSubagentChats).
+func (a *App) inboxBusy(id string, now time.Time, busy bool) bool {
 	if id == "" {
 		return false
+	}
+	if !busy {
+		if until, ok := inbox.held[id]; !ok || !now.Before(until) {
+			return false // most chats: nothing more to look up
+		}
 	}
 	if sbWaitingCounts != nil {
 		if ap, q := sbWaitingCounts(a, id); ap > 0 || q > 0 {
 			return false // it needs the user
 		}
 	}
-	if a.ux26Failed(id) {
-		return false
-	}
-	if a.sbThreadWorking(id) {
-		return true
-	}
-	until, ok := inbox.held[id]
-	return ok && now.Before(until)
+	return !a.ux26Failed(id)
 }
 
 // inboxSplit parts the rows into the Working group and the rest, keeping
@@ -100,6 +102,8 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 	work, rest = st.work[:0], st.rest[:0]
 	st.extra = 0
 	next := map[string]bool{}
+	sub := a.sbSubagentChats()
+	busy := func(id string) bool { return a.generating[id] || sub[id] }
 
 	parent := a.sbNestParents()
 	var lgGroup map[string]string
@@ -115,18 +119,19 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 				continue
 			}
 			id := a.threads[ri].ID
-			if st.folded[id] && !a.sbThreadWorking(id) {
+			on := busy(id)
+			if on {
+				delete(st.held, id)
+			} else if st.folded[id] {
 				if _, ok := st.held[id]; !ok {
 					st.held[id] = now.Add(inboxHold)
 					a.inboxWake()
 				}
-			} else if a.sbThreadWorking(id) {
-				delete(st.held, id)
 			}
-			if a.inboxFolds(id, now) {
+			if a.inboxFolds(id, now, on) {
 				work = append(work, ri)
 				next[id] = true
-			} else if id == a.current && a.inboxWorking(id, now) {
+			} else if id == a.current && a.inboxBusy(id, now, on) {
 				if st.open || st.shut == id {
 					work = append(work, ri) // expanded: it stays where it was opened
 				} else {
@@ -143,13 +148,13 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 			if ri >= 0 && ri < len(a.threads) {
 				id := a.threads[ri].ID
 				inRows[id] = true
-				if st.folded[id] && !a.sbThreadWorking(id) {
+				if busy(id) {
+					delete(st.held, id)
+				} else if st.folded[id] {
 					if _, ok := st.held[id]; !ok {
 						st.held[id] = now.Add(inboxHold)
 						a.inboxWake()
 					}
-				} else if a.sbThreadWorking(id) {
-					delete(st.held, id)
 				}
 			}
 		}
@@ -183,7 +188,7 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 			if a.ux26Failed(id) {
 				g.anyNeed = true
 			}
-			if a.inboxWorking(id, now) {
+			if a.inboxBusy(id, now, busy(id)) {
 				g.anyWork = true
 			}
 		}
@@ -210,7 +215,7 @@ func (a *App) inboxSplit(rows []int) (work, rest []int) {
 			id := a.threads[ri].ID
 			if foldTree[rootOf[id]] {
 				work = append(work, ri)
-				if a.inboxWorking(id, now) {
+				if a.inboxBusy(id, now, busy(id)) {
 					next[id] = true
 				}
 			} else {

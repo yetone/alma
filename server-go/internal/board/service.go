@@ -36,6 +36,7 @@ type HubEvent struct {
 // Started is what herdr's start answers.
 type Started struct {
 	PaneID, WorkspaceID, Workspace, Agent string
+	Branch                                string // of the worktree made for it, "" for none
 }
 
 // Host is BoardHerdrHost: the part of herdr a board uses.
@@ -718,6 +719,13 @@ func (s *Service) applyBoard(b *Board, in *jsonx.Object) error {
 		}
 		b.ArchiveDone = &f
 	}
+	if in.Has("worktrees") {
+		w, ok := in.Val("worktrees").(bool)
+		if !ok {
+			return bad("worktrees is true or false")
+		}
+		b.Worktrees = &w
+	}
 	if v := in.Val("pause"); v != nil {
 		p, ok := v.(string)
 		if !ok {
@@ -1254,8 +1262,9 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 		effort = c.ReasoningEffort
 	}
 	prompt := task
+	worktree := pane == "" && b != nil && b.Worktrees != nil && *b.Worktrees
 	if b != nil {
-		run := Run{Workspace: &to.name, Cwd: &to.cwd, Agent: &agent, Model: &model}
+		run := Run{Workspace: &to.name, Cwd: &to.cwd, Agent: &agent, Model: &model, Worktree: worktree}
 		if pane != "" {
 			empty := ""
 			run = Run{Model: &empty}
@@ -1274,6 +1283,9 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 			body.Set("cwd", to.cwd)
 		}
 		body.Set("new_workspace", true)
+		if worktree {
+			body.Set("worktree", true)
+		}
 	}
 	if agent != "" {
 		body.Set("agent", agent)
@@ -1303,7 +1315,11 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	if c.Column != "doing" {
 		s.place(c, "doing", -1)
 	}
-	s.log(c, Event{Event: "started", PaneID: res.PaneID, Note: res.Agent + " in " + res.Workspace})
+	note := res.Agent + " in " + res.Workspace
+	if res.Branch != "" {
+		note += " (" + res.Branch + ")"
+	}
+	s.log(c, Event{Event: "started", PaneID: res.PaneID, Note: note})
 	c.Error = nil
 	c.LastReply = nil
 	c.FinishedAt = ""

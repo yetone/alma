@@ -53,6 +53,9 @@ type streamTool struct {
 	parentToolCallID     string
 	asyncAgentLaunched   bool
 	minSideSeq           uint64
+	// The cut name partName found for args, once it has read them.
+	nameCut  string
+	nameRead bool
 }
 
 // slot is a finished part, or the tool whose state renders there.
@@ -253,12 +256,13 @@ func (s *acpStream) adoptSideChannel(t *streamTool) {
 }
 
 func (s *acpStream) toolPart(t *streamTool) ai.UIMessagePart {
-	p := ai.UIMessagePart{Type: "tool-" + t.toolName, ToolCallID: t.toolCallID, State: t.state, Input: t.args,
+	name := t.partName()
+	p := ai.UIMessagePart{Type: "tool-" + name, ToolCallID: t.toolCallID, State: t.state, Input: t.args,
 		Output: t.output, ErrorText: t.errText, ProviderExecuted: t.providerExecuted}
 	if p.Input == nil {
 		p.Input = jsjson.NewObject()
 	}
-	extra := jsjson.Obj("toolName", t.toolName)
+	extra := jsjson.Obj("toolName", name)
 	if t.parentToolCallID != "" {
 		extra.Set("parentToolCallId", t.parentToolCallID)
 	}
@@ -458,7 +462,7 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 			if part.Delta != "" {
 				t.argsText += part.Delta
 				if v, ok := jsjson.BestEffortParse(t.argsText); ok && jsjson.IsObjectLike(v) {
-					t.args = unwrapArgs(v)
+					t.setArgs(v)
 				}
 			}
 			emit()
@@ -476,7 +480,7 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 			if in == nil || jsjson.IsUndefined(in) {
 				in = jsjson.NewObject()
 			}
-			t.args = unwrapArgs(in)
+			t.setArgs(in)
 			t.state = "input-available"
 			emit()
 		}
