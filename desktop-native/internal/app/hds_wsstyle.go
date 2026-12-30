@@ -21,7 +21,7 @@ import (
 // into a searchable overflow picker once many workspaces are open), a
 // two-column grid of cards, a deck showing one card at a time, or a
 // compact single-row searchable dropdown. All four are quiet: flat fills
-// from the palette, no gradients; colour only in the waiting dot.
+// from the palette, no gradients; colour only in the status dot.
 const (
 	hdsWsChips    = "chips"
 	hdsWsCards    = "cards"
@@ -52,55 +52,69 @@ func hdsWsStyleOK(s string) bool {
 	return s == hdsWsChips || s == hdsWsCards || s == hdsWsDeck || s == hdsWsDropdown || s == hdsWsTree
 }
 
-// hdsWsStat is what a card says of its space.
+// hdsWsStat is what the filter shows for a workspace.
 type hdsWsStat struct {
 	tabs, working int
-	waiting       bool
+	dot           herdr.AgentStatus // blocked takes precedence over unread done
 }
 
-// hdsWsStats counts each space's tabs and working agents and finds the
-// ones waiting on you; "" is every space together.
-func hdsWsStats(snap herdr.Snapshot) map[string]hdsWsStat {
-	return hdsWsStatsAt(snap, 0)
-}
-
-// hdsWsStatsAt is hdsWsStats with snoozed panes excluded from waiting when
-// nowMs > 0.
-func hdsWsStatsAt(snap herdr.Snapshot, nowMs int64) map[string]hdsWsStat {
-	out := map[string]hdsWsStat{}
-	all := hdsWsStat{}
+// Read all panes, even when the list is filtered to another workspace.
+// Folded workspace IDs share one entry so each tab and pane is counted once.
+func (a *App) hdsWsStats(sel hdsSel, nowMs int64) map[string]*hdsWsStat {
+	snap := sel.State.Snapshot
+	var act herdr.ActivityState
+	if sel.Activity != nil {
+		act = sel.Activity.State()
+	}
+	later := sel.State.Later
+	if later == nil && sel.Host != nil {
+		later = a.hdsLaterTabs(sel.Host.ID)
+	}
+	out := make(map[string]*hdsWsStat, len(snap.Workspaces)+1)
 	for _, ws := range snap.Workspaces {
-		st := out[ws.ID]
-		st.tabs = len(snap.SpaceTabs(ws))
-		all.tabs += st.tabs
+		st := &hdsWsStat{}
 		out[ws.ID] = st
+		for _, id := range ws.Also {
+			out[id] = st
+		}
 	}
-	for _, pn := range snap.Panes {
-		if pn.Agent == "" {
+	all := &hdsWsStat{}
+	for i := range snap.Tabs {
+		if st := out[snap.Tabs[i].WorkspaceID]; st != nil {
+			st.tabs++
+			all.tabs++
+		}
+	}
+	for i := range snap.Panes {
+		pn := &snap.Panes[i]
+		st := out[pn.WorkspaceID]
+		if st == nil || pn.Agent == "" || pn.IsSnoozed(nowMs) {
 			continue
 		}
-		w := snap.SpaceOf(pn.WorkspaceID)
-		if w == nil {
+		switch {
+		case pn.AgentStatus == herdr.StatusWorking:
+			st.working++
+			all.working++
+		case later[pn.TabID] > nowMs:
 			continue
+		case pn.AgentStatus == herdr.StatusBlocked:
+			st.dot = herdr.StatusBlocked
+		case st.dot == "" && sel.State.DoneTabs[pn.TabID] == 0 && herdr.IsUnread(&act, *pn):
+			st.dot = herdr.StatusDone
 		}
-		st := out[w.ID]
-		switch pn.AgentStatus {
-		case herdr.StatusWorking:
-			if nowMs == 0 || !pn.IsSnoozed(nowMs) {
-				st.working++
-				all.working++
-			}
-		case herdr.StatusBlocked:
-			if nowMs == 0 || !pn.IsSnoozed(nowMs) {
-				st.waiting = true
-				all.waiting = true
-			}
-		}
-		out[w.ID] = st
 	}
-	all.waiting = false // All is never the one asking
-	out[""] = all
+	out[""] = all // All shows counts, never a dot.
 	return out
+}
+
+func hdsWsHiddenDot(hidden []*herdr.Workspace, stats map[string]*hdsWsStat) herdr.AgentStatus {
+	var dot herdr.AgentStatus
+	for _, ws := range hidden {
+		if st := stats[hdsWsID(ws)].dot; herdr.CompareStatus(st, dot) < 0 {
+			dot = st
+		}
+	}
+	return dot
 }
 
 func hdsWsTabs(n int) string {
@@ -436,8 +450,22 @@ func hdsWsSpin(c *ui.Context, p *theme.Palette, size float32) {
 	hdsWorking(c, p.Foreground.Alpha(0.45), size) // hds_working.go: the rows' working matrix
 }
 
-func hdsWsWaitDot(c *ui.Context) ui.Element {
-	return ui.Box(c).Size(5, 5).Shrink(0).Radius(2.5).Background(hdsOrange500)
+func hdsWsDotLabel(status herdr.AgentStatus) string {
+	switch status {
+	case herdr.StatusBlocked:
+		return i18n.T("herdr.sidebar.needsYou", "Needs you")
+	case herdr.StatusDone:
+		return i18n.T("herdr.sidebar.unread", "Unread")
+	}
+	return ""
+}
+
+func hdsWsDot(c *ui.Context, status herdr.AgentStatus) ui.Element {
+	col := hdsOrange500
+	if status == herdr.StatusDone {
+		col = hdsEmerald500
+	}
+	return ui.Box(c).Size(5, 5).Shrink(0).Radius(2.5).Background(col)
 }
 
 func hdsWsBell(c *ui.Context, p *theme.Palette) {
@@ -588,18 +616,15 @@ func hdsWsSteps(p *theme.Palette) (base, mid, top ui.Color) {
 func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	stats := hdsWsStats(snap)
+	stats := a.hdsWsStats(sel, c.Now().UnixMilli())
 	var pinnedWs []string
 	if sel.Host != nil {
 		pinnedWs = a.hdsPinnedWorkspaces(sel.Host.ID)
 	}
 	spaces := hdsWsSpaces(snap, s.spaceSort, pinnedWs...)
-	shown := spaces
-	more := 0
+	shown, hidden := spaces, []*herdr.Workspace(nil)
 	if !s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
-		var hidden []*herdr.Workspace
 		shown, hidden = hdsFoldedSpaces(spaces, selected, hdsWsCardsFolded)
-		more = len(hidden)
 	}
 	canMove := hdsWsCanMove(sel, s.spaceSort, pinnedWs)
 	if !canMove {
@@ -624,18 +649,22 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 				a.hdsWsCard(c, p, sel, w, selected, stats, canMove && w != nil, g, i, ids)
 			}
 		})
-		if more > 0 || s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
+		if len(spaces) > hdsWsCardsFolded {
 			label := i18n.T("herdr.sidebar.wsLess", "Show less")
 			if !s.wsCardsOpen {
-				label = i18n.T("herdr.sidebar.wsMore", "{{count}} more", "count", strconv.Itoa(more))
+				label = i18n.T("herdr.sidebar.wsMore", "{{count}} more", "count", strconv.Itoa(len(hidden)))
 			}
-			b := ui.ButtonBase(c.Key("wsmore")).AlignSelf(ui.Center).Height(22).Padding(0, 8).Radius(radiusSm).Label(label)
+			b := ui.ButtonBase(c.Key("wsmore")).AlignSelf(ui.Center).Height(22).Padding(0, 8).Gap(4).AlignItems(ui.Center).Radius(radiusSm).Label(label)
 			fg := p.Foreground.Alpha(0.42)
 			if b.Hovered() {
 				fg = p.Foreground.Alpha(0.75)
 			}
 			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 			b.Children(func() {
+				if dot := hdsWsHiddenDot(hidden, stats); dot != "" {
+					b.Description(hdsWsDotLabel(dot))
+					hdsWsDot(c, dot)
+				}
 				ui.Text(c, label).FontSize(11.5).LineHeight(1.4).TextColor(fg).NoWrap()
 			})
 			if b.Clicked() {
@@ -647,7 +676,7 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 
 // hdsWsCard is one card, the i-th of the grid at g (last frame's), whose
 // cards are ids.
-func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, selected string, stats map[string]hdsWsStat, canMove bool, g ui.Rect, i int, ids []string) {
+func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, selected string, stats map[string]*hdsWsStat, canMove bool, g ui.Rect, i int, ids []string) {
 	s := &a.hds
 	id, label, title := hdsWsID(ws), i18n.T("herdr.sidebar.all", "All"), i18n.T("herdr.sidebar.all", "All")
 	machine := ""
@@ -676,7 +705,7 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 	// chosen, then the open page's look (--card and its hairline ring). The
 	// letter's tile swaps the other way: --card on the pill, --pill on the card.
 	b := ui.ButtonBase(c.Key("wscard:"+id)).MinWidth(0).Height(hdsWsCardH).Radius(10).
-		Padding(0, 10, 0, 9).Gap(9).AlignItems(ui.Center).Label(title)
+		Padding(0, 10, 0, 9).Gap(9).AlignItems(ui.Center).Label(title).Description(hdsWsDotLabel(st.dot))
 	// Dark raises by lightening, so there the steps run --card, --pill,
 	// --pill-hover: the chosen card is still the one lifted off the rest.
 	hov := b.Hovered() && !lifted
@@ -769,8 +798,8 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 				}
 			})
 		})
-		if st.waiting {
-			hdsWsWaitDot(c).Absolute().Top(8).Right(8).PassThrough()
+		if st.dot != "" {
+			hdsWsDot(c, st.dot).Absolute().Top(8).Right(8).PassThrough()
 		}
 	})
 	if canMove {
@@ -840,7 +869,7 @@ func (a *App) hdsWsDrop(sel hdsSel, ws herdr.Workspace) {
 func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	stats := hdsWsStats(snap)
+	stats := a.hdsWsStats(sel, c.Now().UnixMilli())
 	spaces := a.hdsWsSpacesOf(sel)
 	at := 0
 	for i, w := range spaces {
@@ -883,7 +912,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 				ui.Box(c).Absolute().Left(8).Right(8).Top(5).Height(cardH).Radius(10).Background(mid).PassThrough()
 			}
 			b := ui.ButtonBase(c.Key("deckcard")).Absolute().Left(0).Right(0).Top(0).Height(cardH).Radius(10).Label(title).
-				Padding(12, 14, 11, 14).Justify(ui.SpaceBetween)
+				Padding(12, 14, 11, 14).Justify(ui.SpaceBetween).Description(hdsWsDotLabel(st.dot))
 			sbOnLook(b, p)
 			b.Background(lifted)
 			hdsWsPress(b)
@@ -916,10 +945,10 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 										FontSize(11).LineHeight(1.3).TextColor(meta).MaxLines(1).Ellipsis("…")
 								})
 							}
-							if st.waiting {
+							if st.dot != "" {
 								ui.Row(c).Shrink(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-									hdsWsWaitDot(c)
-									ui.Text(c, i18n.T("herdr.sidebar.needsYou", "Needs you")).Shrink(1).MinWidth(0).
+									hdsWsDot(c, st.dot)
+									ui.Text(c, hdsWsDotLabel(st.dot)).Shrink(1).MinWidth(0).
 										FontSize(11).LineHeight(1.3).TextColor(meta).MaxLines(1).Ellipsis("…")
 								})
 							}
@@ -952,20 +981,23 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 			}
 			a.hdsWsMenu(sel, b, ws)
 		})
-		// The pips: one per space, the open one long, the waiting ones warm.
+		// The open pip is long. The others carry their workspace's dot colour.
 		pipStart, pipEnd := hdsDeckPipRange(len(spaces), at, hdsWsDeckMaxPips)
 		ui.Row(c.Key("pips")).AlignSelf(ui.Center).Gap(2).AlignItems(ui.Center).Children(func() {
 			for i := pipStart; i < pipEnd; i++ {
 				w := spaces[i]
 				wid := hdsWsID(w)
-				pb := ui.ButtonBase(c.Key("pip:"+wid)).Size(10, 12).Justify(ui.Center).AlignItems(ui.Center).Label(hdsWsPipLabel(snap, sel.Host, w))
+				pb := ui.ButtonBase(c.Key("pip:"+wid)).Size(10, 12).Justify(ui.Center).AlignItems(ui.Center).
+					Label(hdsWsPipLabel(snap, sel.Host, w)).Description(hdsWsDotLabel(stats[wid].dot))
 				col := p.Foreground.Alpha(0.16)
 				wdt := float32(4)
 				switch {
 				case i == at:
 					col, wdt = p.Foreground.Alpha(0.6), 12
-				case stats[wid].waiting:
+				case stats[wid].dot == herdr.StatusBlocked:
 					col = hdsOrange500
+				case stats[wid].dot == herdr.StatusDone:
+					col = hdsEmerald500
 				case pb.Hovered():
 					col = p.Foreground.Alpha(0.35)
 				}
@@ -993,8 +1025,7 @@ func (a *App) hdsWsDeck(c *ui.Context, p *theme.Palette, sel hdsSel, selected st
 func (a *App) hdsWsDropdownView(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	nowMs := c.Now().UnixMilli()
-	stats := hdsWsStatsAt(snap, nowMs)
+	stats := a.hdsWsStats(sel, c.Now().UnixMilli())
 	var cur *herdr.Workspace
 	if selected != "" {
 		cur = snap.FindWorkspace(selected)
@@ -1016,7 +1047,7 @@ func (a *App) hdsWsDropdownView(c *ui.Context, p *theme.Palette, sel hdsSel, sel
 	a.hdsWsRecordBottom(col)
 	col.Children(func() {
 		b := ui.ButtonBase(c.Key("hds-ws-dropdown")).FillWidth().Height(30).MinWidth(0).
-			Radius(w3Num(mgRowRadius, 8)).Padding(0, 8, 0, 9).Gap(6).AlignItems(ui.Center).Label(title)
+			Radius(w3Num(mgRowRadius, 8)).Padding(0, 8, 0, 9).Gap(6).AlignItems(ui.Center).Label(title).Description(hdsWsDotLabel(st.dot))
 		hov := b.Hovered() || s.wsDropMenu
 		if retro {
 			if hov {
@@ -1043,8 +1074,8 @@ func (a *App) hdsWsDropdownView(c *ui.Context, p *theme.Palette, sel hdsSel, sel
 			switch {
 			case cur == nil:
 				ui.Icon(c, hdsILayers).Size(12.5, 12.5).Shrink(0).TextColor(p.MutedForeground)
-			case st.waiting:
-				hdsWsWaitDot(c)
+			case st.dot != "":
+				hdsWsDot(c, st.dot)
 			case st.working > 0:
 				hdsWsSpin(c, p, 11)
 			case pinned:
@@ -1103,8 +1134,7 @@ func (a *App) hdsWsDropdownView(c *ui.Context, p *theme.Palette, sel hdsSel, sel
 func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid, keyPrefix string, open *bool, q *string, hi *int, focus *bool, offerDropdown bool) {
 	s := &a.hds
 	snap := sel.State.Snapshot
-	nowMs := c.Now().UnixMilli()
-	stats := hdsWsStatsAt(snap, nowMs)
+	stats := a.hdsWsStats(sel, c.Now().UnixMilli())
 	all := i18n.T("herdr.sidebar.all", "All")
 	spaces := a.hdsWsSpacesOf(sel) // All first, then pinned + sorted workspaces
 	showSearch := len(snap.Workspaces) >= hdsWsFilterMin
@@ -1232,7 +1262,7 @@ func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid,
 				on := id == pid
 				st := stats[id]
 				it := ui.ButtonBase(c.Key("space-"+id)).FillWidth().Height(26).Radius(radiusSm).Padding(0, 6.5).Gap(6.5).
-					AlignItems(ui.Center).Label(title).Role(ui.RoleMenuItemRadio).Checked(on)
+					AlignItems(ui.Center).Label(title).Description(hdsWsDotLabel(st.dot)).Role(ui.RoleMenuItemRadio).Checked(on)
 				hov := it.Hovered()
 				if hov && showSearch && *hi != idx {
 					*hi = idx
@@ -1254,8 +1284,8 @@ func (a *App) hdsSpaceMenuBody(c *ui.Context, p *theme.Palette, sel hdsSel, pid,
 						if sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, *ws) {
 							ui.Icon(c, sbIPinFill).Size(10.5, 10.5).Shrink(0).TextColor(p.Foreground.Alpha(0.45))
 						}
-						if st.waiting {
-							hdsStatusDot(c, p, herdr.StatusBlocked, keyPrefix+"-dot-"+ws.ID)
+						if st.dot != "" {
+							hdsStatusDot(c, p, st.dot, keyPrefix+"-dot-"+ws.ID)
 						} else if st.working > 0 {
 							hdsWsSpin(c, p, 10)
 						}

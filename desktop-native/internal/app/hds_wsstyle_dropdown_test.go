@@ -4,7 +4,9 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 func TestHdsWsStyleOK(t *testing.T) {
@@ -120,6 +122,86 @@ func TestHdsDeckPipRange(t *testing.T) {
 	}
 }
 
+func TestHdsWorkspaceUnread(t *testing.T) {
+	a := &App{}
+	store := herdr.NewStore(&herdr.Backend{HostID: herdr.LocalHostID})
+	sel := hdsSel{Store: store, Activity: herdr.NewActivity(store, nil)}
+	snap := &sel.State.Snapshot
+	snap.Workspaces = []herdr.Workspace{
+		{ID: "main", Label: "main"},
+		{ID: "dev", Label: "dev", Also: []string{"old-dev"}},
+	}
+	snap.Tabs = []herdr.Tab{{ID: "t1", WorkspaceID: "old-dev"}, {ID: "t2", WorkspaceID: "dev"}}
+	snap.Panes = []herdr.Pane{
+		{ID: "p1", TabID: "t1", WorkspaceID: "old-dev", Agent: "codex", AgentStatus: herdr.StatusDone},
+		{ID: "p2", TabID: "t2", WorkspaceID: "dev", Agent: "claude", AgentStatus: herdr.StatusWorking},
+	}
+	p := theme.Light()
+	selected := "main"
+	tt := ui.NewTester(func(c *ui.Context) {
+		a.hdsWorkspaces(c, p, sel, selected)
+	}, 280, 150)
+	check := func(green, orange bool) {
+		t.Helper()
+		tt.Frame()
+		img := tt.Image()
+		g, o := findMarkPixels(img, hdsEmerald500), findMarkPixels(img, hdsOrange500)
+		if (g > 0) != green || (o > 0) != orange {
+			t.Fatalf("workspace dots: want green=%v orange=%v, got %d green and %d orange pixels", green, orange, g, o)
+		}
+	}
+	sel.Activity.MarkUnread("p1")
+	check(true, false)
+	artThumbShot(t, tt, "hds-workspace-unread")
+	snap.Panes[1].AgentStatus = herdr.StatusBlocked
+	check(false, true)
+	snap.Panes[1].AgentStatus = herdr.StatusDone
+	sel.Activity.MarkUnread("p2")
+	sel.Activity.MarkSeen("p1")
+	check(true, false)
+	sel.Activity.MarkSeen("p2")
+	check(false, false)
+
+	sel.Activity.MarkUnread("p1")
+	for _, style := range []string{hdsWsCards, hdsWsDeck, hdsWsDropdown} {
+		a.hds.wsStyle = style
+		if style == hdsWsDropdown {
+			selected = "dev"
+		}
+		check(true, false)
+		artThumbShot(t, tt, "hds-workspace-unread-"+style)
+	}
+}
+
+func TestHdsWorkspaceHiddenDot(t *testing.T) {
+	const now = 1_700_000_000_000
+	a := &App{}
+	sel := hdsSel{Activity: herdr.NewActivity(herdr.NewStore(&herdr.Backend{}), nil)}
+	snap := &sel.State.Snapshot
+	snap.Workspaces = []herdr.Workspace{{ID: "dev"}, {ID: "fix"}}
+	snap.Panes = []herdr.Pane{
+		{ID: "p1", TabID: "t1", WorkspaceID: "dev", Agent: "codex", AgentStatus: herdr.StatusDone},
+		{ID: "p2", TabID: "t2", WorkspaceID: "fix", Agent: "claude", AgentStatus: herdr.StatusBlocked},
+	}
+	sel.Activity.MarkUnread("p1")
+	hidden := []*herdr.Workspace{&snap.Workspaces[0], &snap.Workspaces[1]}
+	check := func(want herdr.AgentStatus) {
+		t.Helper()
+		stats := a.hdsWsStats(sel, now)
+		if got := hdsWsHiddenDot(hidden, stats); got != want || stats[""].dot != "" {
+			t.Fatalf("overflow dot = %q, want %q, All dot = %q", got, want, stats[""].dot)
+		}
+	}
+	check(herdr.StatusBlocked)
+	sel.State.Later = map[string]int64{"t2": now + 1}
+	check(herdr.StatusDone)
+	sel.State.DoneTabs = map[string]int64{"t1": now}
+	check("")
+	sel.State.DoneTabs = nil
+	snap.Panes[0].ScheduledResume = &herdr.PaneScheduledResume{SendAt: now + 1}
+	check("")
+}
+
 func TestHdsWsStatsAtSnoozed(t *testing.T) {
 	const now int64 = 1_700_000_000_000
 	snap := herdr.Snapshot{
@@ -133,11 +215,12 @@ func TestHdsWsStatsAtSnoozed(t *testing.T) {
 			{ID: "p2", WorkspaceID: "w2", TabID: "t2", Agent: "claude", AgentStatus: herdr.StatusBlocked},
 		},
 	}
-	st := hdsWsStatsAt(snap, now)
-	if st["w1"].waiting {
+	a := &App{}
+	st := a.hdsWsStats(hdsSel{State: herdr.State{Snapshot: snap}}, now)
+	if st["w1"].dot != "" {
 		t.Fatal("snoozed blocked pane should not mark workspace as waiting")
 	}
-	if !st["w2"].waiting {
+	if st["w2"].dot != herdr.StatusBlocked {
 		t.Fatal("active blocked pane should mark workspace as waiting")
 	}
 	if st[""].tabs != 2 {

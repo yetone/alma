@@ -1455,31 +1455,11 @@ func hdsWorkspaceBarHead(c *ui.Context, p *theme.Palette) {
 // overflow chip that opens the searchable workspace dropdown (Discord: arche).
 func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selected string) {
 	s := &a.hds
-	snap := sel.State.Snapshot
-	nowMs := c.Now().UnixMilli()
-	var laterMap map[string]int64
-	if sel.Host != nil {
-		laterMap = a.hdsLaterTabs(sel.Host.ID)
-	}
-	waiting := map[string]bool{}
-	for _, pn := range snap.Panes {
-		if pn.Agent != "" && pn.AgentStatus == herdr.StatusBlocked && !pn.IsSnoozed(nowMs) && laterMap[pn.TabID] <= nowMs {
-			if w := snap.SpaceOf(pn.WorkspaceID); w != nil {
-				waiting[w.ID] = true
-			}
-		}
-	}
+	stats := a.hdsWsStats(sel, c.Now().UnixMilli())
 	spaces := a.hdsWsSpacesOf(sel)
 	shown, hidden := spaces, []*herdr.Workspace(nil)
 	if len(spaces) > hdsWsChipsFolded+1 {
 		shown, hidden = hdsFoldedSpaces(spaces, selected, hdsWsChipsFolded)
-	}
-	hiddenWaiting := false
-	for _, ws := range hidden {
-		if ws != nil && waiting[ws.ID] {
-			hiddenWaiting = true
-			break
-		}
 	}
 	bar := ui.Row(c.Key("hds-chips")).Shrink(0).Wrap().Gap(w3Num(2, 6)).Padding(2, 0)
 	if r := bar.LayoutBounds(); r.H > 0 { // last frame's; laid out once, it is where the header looks
@@ -1488,12 +1468,12 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 	bar.Children(func() {
 		for _, ws := range shown {
 			if ws == nil {
-				a.hdsChip(c, p, sel, nil, selected == "", false, false, false)
+				a.hdsChip(c, p, sel, nil, selected == "", "", false, false)
 				continue
 			}
 			ws := *ws
 			pinned := sel.Host != nil && a.hdsIsWorkspacePinned(sel.Host.ID, ws)
-			a.hdsChip(c, p, sel, &ws, selected == ws.ID, waiting[ws.ID], sel.State.Muted != nil && sel.State.Muted[ws.ID], pinned)
+			a.hdsChip(c, p, sel, &ws, selected == ws.ID, stats[ws.ID].dot, sel.State.Muted != nil && sel.State.Muted[ws.ID], pinned)
 		}
 		if len(hidden) > 0 {
 			retro := w3On()
@@ -1520,8 +1500,9 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 			b.Transition(colorFade(150 * time.Millisecond))
 			fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 			b.Children(func() {
-				if hiddenWaiting {
-					hdsWsWaitDot(c)
+				if dot := hdsWsHiddenDot(hidden, stats); dot != "" {
+					b.Description(hdsWsDotLabel(dot))
+					hdsWsDot(c, dot)
 				}
 				ui.Text(c, "+"+strconv.Itoa(len(hidden))).FontSize(12).FontWeight(500).LineHeight(1.4).
 					FontFeatures("tnum").TextColor(fg).NoWrap()
@@ -1544,7 +1525,7 @@ func (a *App) hdsWorkspaceBar(c *ui.Context, p *theme.Palette, sel hdsSel, selec
 	})
 }
 
-func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, on, waiting, muted, pinned bool) {
+func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Workspace, on bool, dot herdr.AgentStatus, muted, pinned bool) {
 	id, label, title, machine := "", i18n.T("herdr.sidebar.all", "All"), i18n.T("herdr.sidebar.all", "All"), ""
 	if ws != nil {
 		id, label = ws.ID, ws.Label
@@ -1555,7 +1536,7 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 	// Magpie: words in --ctl-fg on nothing, --fg on --pill hovered; the
 	// chosen one is the open page's card. Retro keeps the filled pills.
 	radius := w3Num(mgRowRadius, 999)
-	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(radius).Label(title)
+	b := ui.ButtonBase(c.Key("chip:" + id)).Height(26).MinWidth(0).Shrink(1).Radius(radius).Label(title).Description(hdsWsDotLabel(dot))
 	hov := b.Hovered()
 	fg := p.Foreground.Alpha(0.75)
 	switch {
@@ -1584,8 +1565,8 @@ func (a *App) hdsChip(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.Wor
 		b.TransformOrigin(.5, .5).Scale(sc, sc)
 	}
 	content := func() {
-		if waiting {
-			hdsStatusDot(c, p, herdr.StatusBlocked, "chip:"+id)
+		if dot != "" {
+			hdsStatusDot(c, p, dot, "chip:"+id)
 		}
 		if pinned {
 			pc := p.Foreground.Alpha(0.45)
