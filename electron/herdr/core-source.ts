@@ -237,6 +237,17 @@ const programName = (p: string) =>
         .replace(/\.exe$/i, '')
         .toLowerCase();
 
+// Only the OpenCode launched here should skip updates, not the next command.
+function openCodeLaunch(shell: string, line: string): string {
+    if (['sh', 'bash', 'dash', 'ksh', 'zsh'].includes(shell)) return 'OPENCODE_DISABLE_AUTOUPDATE=1 ' + line;
+    if (shell === 'pwsh' || shell === 'powershell') {
+        // PowerShell doubles a literal quote. Restoring $null removes an absent variable.
+        line = line.replaceAll("'\\''", "''");
+        return `& { $almaWas=$env:OPENCODE_DISABLE_AUTOUPDATE; try { $env:OPENCODE_DISABLE_AUTOUPDATE='1'; ${line} } finally { $env:OPENCODE_DISABLE_AUTOUPDATE=$almaWas } }`;
+    }
+    return line;
+}
+
 export function isShell(t: CoreTerminal | undefined): boolean {
     const argv = t?.foreground?.argv ?? [];
     return SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
@@ -2992,7 +3003,9 @@ export class HerdrCoreSource {
         const missingBefore = commandNotFound(before, kind).length;
         const conflictsBefore = argConflict(before).length;
         const goalAsk = kind === 'codex' ? this.goalAskFor(pane, args) : 0;
-        await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+        let line = [kind, ...args].map(shellQuote).join(' ');
+        if (kind === 'opencode') line = openCodeLaunch(programName(t.foreground?.name || t.foreground?.argv?.[0] || ''), line);
+        await this.client.type(pane, line + '\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });
         if (supportsPermissionMode(kind)) {
             let startedMode: HerdrObservedPermissionMode | undefined =
                 reqPerm ?? (kind !== 'pi' || hasExplicitPermissionFlag(kind, args) ? permissionModeFromArgs(kind, args) : undefined);

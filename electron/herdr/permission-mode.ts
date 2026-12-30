@@ -112,7 +112,7 @@ function isCodexPermissionConfigKey(key: string): boolean {
     return key === 'approval_policy' || key === 'sandbox_mode' || key === 'features.guardian_approval';
 }
 
-function codexConfigOverride(args: readonly string[], i: number): { key: string; val: string; consume: number } | undefined {
+export function codexConfigOverride(args: readonly string[], i: number): { key: string; val: string; consume: number } | undefined {
     const a = args[i];
     if ((a === '-c' || a === '--config') && i + 1 < args.length) {
         const parsed = parseCodexConfigOverride(args[i + 1]);

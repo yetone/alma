@@ -165,6 +165,21 @@ async function runCase(raw: Json, dir: string): Promise<{ out: unknown; names: s
     }
 }
 
+it('skips the Codex update menu on start without overriding explicit settings or prompt text', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-start-'));
+    const off = ['-c', 'check_for_update_on_startup=false'];
+    const effort = ['-c', 'model_reasoning_effort=high', 'resume', 's1'];
+    const explicit = ['--config=check_for_update_on_startup=true'];
+    const prompt = ['--', ...explicit];
+    const steps = [[], effort, off, explicit, prompt].map(args => ({ call: ['agent.start', { pane_id: 'hc:t1', kind: 'codex', args }] }));
+    try {
+        const { out } = await runCase({ core: {}, steps }, dir);
+        expect((out as Json).steps.map((step: Json) => step.calls[0][2].args)).toEqual([off, [...off, ...effort], off, explicit, [...off, ...prompt]]);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 describe.skipIf(process.platform === 'win32')('HerdrService call routing golden', () => {
     const cases = (JSON.parse(fs.readFileSync(path.join(TESTDATA, 'callroute-cases.json'), 'utf8')) as { cases: Json[] }).cases;
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'callroute-golden-')));

@@ -808,8 +808,9 @@ func TestTaskWslCodexNoDaemonAndCoreStartError(t *testing.T) {
 func TestCodexOpensItsSessionOnce(t *testing.T) {
 	argv := []string{"codex", "--no-daemon"}
 	for round := range 3 {
-		argv = append([]string{"codex"}, resumeArgs("codex", keptFlags("codex", argv), "s1")...)
-		if got := strings.Join(argv, " "); got != "codex --no-daemon resume s1" {
+		args := resumeArgs("codex", keptFlags("codex", argv), "s1")
+		argv = append([]string{"codex"}, codexStartupArgs(args)...)
+		if got := strings.Join(argv, " "); got != "codex -c check_for_update_on_startup=false --no-daemon resume s1" {
 			t.Fatalf("start %d: %s", round+2, got)
 		}
 	}

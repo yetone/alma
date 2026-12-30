@@ -80,6 +80,7 @@ import {
 import { isResumable, launchOf, resumeArgs, restartAgent, sleepAgent, startSession, type RestartDeps, type RestartResult, type ResumableAgent } from './restart';
 import {
     claudePermissionModeFromRaw,
+    codexConfigOverride,
     defaultPermissionModeForAgent,
     parsePermissionMode,
     readPiPermissionMode,
@@ -184,6 +185,18 @@ const ALLOWED_METHODS = new Set([
     'workspace.move',
     'workspace.rename',
 ]);
+
+// Codex's update menu takes the Enter meant for the first message. Keep an
+// explicit override, including the one keptFlags brings back on every wake.
+function codexStartupArgs(args: string[]): string[] {
+    for (let i = 0; i < args.length && args[i] !== '--'; i++) {
+        const cfg = codexConfigOverride(args, i);
+        if (!cfg) continue;
+        if (cfg.key === 'check_for_update_on_startup') return args;
+        i += cfg.consume - 1;
+    }
+    return ['-c', 'check_for_update_on_startup=false', ...args];
+}
 
 /** The id of the workspace workspace.create made, as Herdr Core and the old herdr answer it. */
 export function workspaceIdOf(result: unknown): string | null {
@@ -1710,6 +1723,9 @@ export class HerdrService {
 
     private toBackend(method: string, params: unknown, timeoutMs = 10_000): Promise<unknown> {
         const { backend, ...p } = (params ?? {}) as Record<string, unknown>;
+        if (method === 'agent.start' && p.kind === 'codex') {
+            p.args = codexStartupArgs(Array.isArray(p.args) ? p.args.map(String) : []);
+        }
         if (this.core) {
             const on = this.hub.backends();
             const toCore =

@@ -328,6 +328,34 @@ func TestIsCoreCall(t *testing.T) {
 	}
 }
 
+func TestOpenCodeLaunch(t *testing.T) {
+	const plain = `opencode -m 'it'\''s a model'`
+	const posix = "OPENCODE_DISABLE_AUTOUPDATE=1 " + plain
+	const ps = `& { $almaWas=$env:OPENCODE_DISABLE_AUTOUPDATE; try { $env:OPENCODE_DISABLE_AUTOUPDATE='1'; opencode -m 'it''s a model' } finally { $env:OPENCODE_DISABLE_AUTOUPDATE=$almaWas } }`
+	for shell, want := range map[string]string{
+		"/bin/bash": posix, "-zsh": posix, "sh": posix, "dash": posix, "ksh": posix,
+		`C:\bin\PowerShell.EXE`: ps, "pwsh": ps, "cmd": plain, "fish": plain, "nu": plain,
+	} {
+		fg := obj("argv", []any{shell}, "pid", 100)
+		c := obj("terminals", []any{obj("address", "t1", "foreground", fg, "pid", 100)},
+			"screens", obj("t1", []any{"user@host:~$ "}),
+			"steps", []any{obj("call", []any{"agent.start", obj("pane_id", "hc:t1", "kind", "opencode", "args", []any{"-m", "it's a model"}, "timeout_ms", 1.0)})})
+		step := asList(ccall2Run(t.TempDir(), c))[0]
+		var typed []string
+		for _, call := range asList(ccGet(step, "calls")) {
+			if a := asList(call); a[0] == "type" {
+				typed = append(typed, ccStr(a[2]))
+			}
+		}
+		if len(typed) != 1 || typed[0] != want+"\r" {
+			t.Errorf("%s typed %q, want %q", shell, typed, want+"\r")
+		}
+	}
+	if openCodeLaunch("unknown", plain) != plain {
+		t.Error("changed command for unknown shell")
+	}
+}
+
 // TestCoreCall2MirrorsNode: the parts of core-source.ts this port follows.
 func TestCoreCall2MirrorsNode(t *testing.T) {
 	src := readNodeSource(t, "core-source.ts")
@@ -362,7 +390,12 @@ func TestCoreCall2MirrorsNode(t *testing.T) {
 		"this.piLaunched.set(pane, { id: session, at: Date.now(), shell: t.foreground?.pid ?? t.pid ?? null, pid: null, held: false });",
 		"const missingBefore = commandNotFound(before, kind).length;",
 		"const conflictsBefore = argConflict(before).length;",
-		"await this.client.type(pane, [kind, ...args].map(shellQuote).join(' ') + '\\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });",
+		"let line = [kind, ...args].map(shellQuote).join(' ');",
+		"if (kind === 'opencode') line = openCodeLaunch(programName(t.foreground?.name || t.foreground?.argv?.[0] || ''), line);",
+		"if (['sh', 'bash', 'dash', 'ksh', 'zsh'].includes(shell)) return 'OPENCODE_DISABLE_AUTOUPDATE=1 ' + line;",
+		"if (shell === 'pwsh' || shell === 'powershell') {",
+		openCodeLaunch("pwsh", "${line}"),
+		"await this.client.type(pane, line + '\\r', { cols: t.cols ?? 80, rows: t.rows ?? 24 });",
 		"const deadline = Date.now() + (Number(params.timeout_ms) || 30_000);",
 		"if (missing.length > missingBefore) throw new HerdrRpcError('agent_not_found', `${kind} isn't installed there: ${missing[missing.length - 1]}`);",
 		"if (conflicts.length > conflictsBefore) throw new HerdrRpcError('invalid_args', `${kind} rejected launch arguments (check your shell alias or wrapper): ${conflicts[conflicts.length - 1]}`);",

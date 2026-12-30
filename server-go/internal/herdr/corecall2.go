@@ -833,6 +833,19 @@ func withStarted(sent any) *jsonx.Object {
 
 var agentKind = lazyre.New(`^[\w-]+$`)
 
+// Only the OpenCode launched here should skip updates, not the next command.
+func openCodeLaunch(shell, line string) string {
+	switch shell {
+	case "sh", "bash", "dash", "ksh", "zsh":
+		return "OPENCODE_DISABLE_AUTOUPDATE=1 " + line
+	case "pwsh", "powershell":
+		// PowerShell doubles a literal quote. Restoring $null removes an absent variable.
+		line = strings.ReplaceAll(line, `'\''`, `''`)
+		return "& { $almaWas=$env:OPENCODE_DISABLE_AUTOUPDATE; try { $env:OPENCODE_DISABLE_AUTOUPDATE='1'; " + line + " } finally { $env:OPENCODE_DISABLE_AUTOUPDATE=$almaWas } }"
+	}
+	return line
+}
+
 // startAgent is startAgent: types the agent's command at the pane's shell
 // and waits until the agent is up, as herdr's agent.start does. The name it
 // is given answers agent.prompt afterwards.
@@ -925,6 +938,9 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		goalAsk = s.goalAskFor(pane, args)
 	}
 	line := strings.Join(words, " ")
+	if kind == "opencode" {
+		line = openCodeLaunch(shellNameOf(t), line)
+	}
 	if onOne {
 		line = onAccount(shellNameOf(t), line, account)
 	}

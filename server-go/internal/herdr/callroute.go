@@ -268,6 +268,20 @@ func (r *CallRouter) createOnMachine(p *jsonx.Object, timeout time.Duration) (an
 	return r.Core.Call("workspace.create", rest, timeout)
 }
 
+// Codex's update menu takes the Enter meant for the first message. Keep an
+// explicit override, including the one keptFlags brings back on every wake.
+func codexStartupArgs(args []string) []string {
+	for i := 0; i < len(args) && args[i] != "--"; i++ {
+		if key, _, n, ok := codexConfigOverride(args, i); ok {
+			if key == "check_for_update_on_startup" {
+				return args
+			}
+			i += n - 1
+		}
+	}
+	return append([]string{"-c", "check_for_update_on_startup=false"}, args...)
+}
+
 // toBackend is toBackend: Herdr Core for its own panes, tabs and
 // workspaces, for its agents, and for a new workspace whenever it runs (the
 // old herdr only when asked for, when Herdr Core is down, or when the
@@ -275,6 +289,9 @@ func (r *CallRouter) createOnMachine(p *jsonx.Object, timeout time.Duration) (an
 // for the rest.
 func (r *CallRouter) toBackend(method string, params any, timeout time.Duration) (any, error) {
 	p, backend, _ := splitBackend(params)
+	if method == "agent.start" && paramStr(p, "kind") == "codex" {
+		p.Set("args", strs(codexStartupArgs(stringList(p.Val("args")))))
+	}
 	if r.Core != nil {
 		var onHerdr, onCore bool
 		if r.Backends != nil {
