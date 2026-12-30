@@ -1981,6 +1981,338 @@
      "  ╭──────────────────────────╮\n  │ ❯                        │\n  ╰─────── Grok 4.7 (max) ─╯\n  Enter:send  │  Opt+Enter:newline"
     ]
    }
+  },
+  {
+   "name": "agent.start enters the folder again of a shell whose disk was mounted again",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "state": "live",
+     "argv": [
+      "zsh"
+     ],
+     "cwd": "/w",
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "screens": {
+    "t1": [
+     "me@host ~ % "
+    ]
+   },
+   "ttyForeground": {
+    "100": {
+     "program": "zsh",
+     "shell": true,
+     "known": true
+    }
+   },
+   "folders": [
+    "/w"
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude",
+       "name": "c1"
+      }
+     ],
+     "onType": {
+      "t1": {
+       "set": {
+        "foreground": {
+         "name": "zsh",
+         "pid": 100,
+         "argv": [
+          "zsh"
+         ],
+         "cwd": "/w"
+        }
+       }
+      }
+     },
+     "after": {
+      "t1": {
+       "gets": 3,
+       "set": {
+        "foreground": {
+         "name": "claude",
+         "pid": 200,
+         "argv": [
+          "claude"
+         ]
+        },
+        "status": {
+         "state": "idle"
+        }
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "agent.start refuses without typing when another program owns the TTY of an unread foreground",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "state": "live",
+     "argv": [
+      "zsh"
+     ],
+     "cwd": "/w",
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "screens": {
+    "t1": [
+     "❯ "
+    ]
+   },
+   "ttyForeground": {
+    "100": {
+     "program": "codex",
+     "shell": false,
+     "known": true
+    }
+   },
+   "folders": [
+    "/w"
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent.start refuses without typing when the saved folder is not mounted",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "state": "live",
+     "argv": [
+      "zsh"
+     ],
+     "cwd": "/w",
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "screens": {
+    "t1": [
+     "me@host ~ % "
+    ]
+   },
+   "ttyForeground": {
+    "100": {
+     "program": "zsh",
+     "shell": true,
+     "known": true
+    }
+   },
+   "folders": [],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent.start names the folder when cd does not bring the shell foreground back",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "state": "live",
+     "argv": [
+      "zsh"
+     ],
+     "cwd": "/w",
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "screens": {
+    "t1": [
+     "me@host ~ % "
+    ]
+   },
+   "ttyForeground": {
+    "100": {
+     "program": "zsh",
+     "shell": true,
+     "known": true
+    }
+   },
+   "folders": [
+    "/w"
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent.start types nothing when foreground is unread and screen is not an idle prompt",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "state": "live",
+     "argv": [
+      "zsh"
+     ],
+     "cwd": "/w",
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "ttyForeground": {
+    "100": {
+     "program": "zsh",
+     "shell": true,
+     "known": true
+    }
+   },
+   "folders": [
+    "/w"
+   ],
+   "steps": [
+    {
+     "screens": {
+      "t1": [
+       "Loading nvm"
+      ]
+     },
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ]
+    },
+    {
+     "screens": {
+      "t1": [
+       "❯ rm -rf /tmp/x"
+      ]
+     },
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent.start types nothing when OS cannot confirm the TTY foreground",
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "state": "live",
+     "argv": [
+      "zsh"
+     ],
+     "cwd": "/w",
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "screens": {
+    "t1": [
+     "me@host ~ % "
+    ]
+   },
+   "folders": [
+    "/w"
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "agent.start does not type POSIX cd on Windows when foreground is unread",
+   "windows": true,
+   "terminals": [
+    {
+     "address": "t1",
+     "pid": 100,
+     "state": "live",
+     "argv": [
+      "pwsh.exe"
+     ],
+     "cwd": "C:\\w",
+     "cols": 100,
+     "rows": 30
+    }
+   ],
+   "screens": {
+    "t1": [
+     "PS C:\\w> "
+    ]
+   },
+   "ttyForeground": {
+    "100": {
+     "program": "zsh",
+     "shell": true,
+     "known": true
+    }
+   },
+   "folders": [
+    "C:\\w"
+   ],
+   "steps": [
+    {
+     "call": [
+      "agent.start",
+      {
+       "pane_id": "hc:t1",
+       "kind": "claude"
+      }
+     ]
+    }
+   ]
   }
  ]
 }

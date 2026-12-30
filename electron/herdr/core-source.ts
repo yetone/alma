@@ -111,6 +111,8 @@ const FOUND_BY = 'codex-3';
 /** The foreground process a Claude session label was found under: the label holds only while that process runs. */
 const CLAUDE_FG_LABEL = 'alma.session.fg';
 const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd']);
+/** Shells that understand POSIX `cd -- <single-quoted-path>` (excludes cmd, PowerShell, and nushell). */
+const POSIX_SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'csh']);
 
 type Layout = Required<HerdrAppLayout>['spaces'];
 type Space = Layout[number];
@@ -248,6 +250,109 @@ export function runningWhy(t: CoreTerminal | undefined, agent: string | null | u
     return name ? `: ${name} is running` : '';
 }
 
+/** A live terminal hc reports no foreground for at all: a disk unmounted and mounted again leaves the old shell's folder gone, and hc reads a foreground through its cwd (GitHub: #943). A terminal hc names a foreground for (or a different foreground pid) is never this. */
+export function unreadForeground(t: CoreTerminal | undefined): boolean {
+    if (!t || (t.state !== 'live' && t.state !== undefined)) return false;
+    const fg = t.foreground;
+    if (!fg) return true;
+    if (fg.name || fg.argv?.length) return false;
+    return !fg.pid || fg.pid === t.pid;
+}
+
+/** What a refusal says of a pane whose shell hc reads no foreground for, and whose folder it kept (GitHub: #943); '' for a pane that isn't that. */
+export function lostFolderWhy(t: CoreTerminal | undefined): string {
+    if (!unreadForeground(t)) return '';
+    const folder = t?.cwd ?? '';
+    return folder ? `: its folder ${folder} can't be read (a disk mounted again?)` : ": its foreground can't be read";
+}
+
+const CONTINUATION_PROMPT = /\[nyae\]\??$|^[a-z ]*>$/;
+const SHELL_PROMPT_END = /[%$#>❯➜λ»→✗)\]]$/u;
+const BARE_ARROW_PROMPT = /^➜\s+\S+$/u;
+
+/**
+ * Whether `screen` sits at an idle shell prompt with no yes/no question,
+ * continuation prompt (`dquote>`, `>`), or half-typed command after a leading
+ * arrow (`❯ rm -rf`, `➜ app rm -rf`).
+ */
+export function idleShellPrompt(screen: string): boolean {
+    if (shellQuestion(screen)) return false;
+    const lines = screen.split(/\r?\n/).map(l => l.trimEnd());
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    const line = (lines[lines.length - 1] ?? '').trim();
+    if (!line || CONTINUATION_PROMPT.test(line)) return false;
+    return SHELL_PROMPT_END.test(line) || BARE_ARROW_PROMPT.test(line);
+}
+
+export interface TTYForeground {
+    /** Foreground process name (via programName), '' when unknown. */
+    program: string;
+    /** True when pid itself owns the TTY foreground (pgid === tpgid) and runs a POSIX shell. */
+    shell: boolean;
+    /** True when the OS reported pid's controlling TTY foreground state. */
+    known: boolean;
+}
+
+/** Parse `ps -o pgid=,tpgid=,comm= -p <pid>` output. */
+export function parseTTYForeground(out: string): { pgid: number; tpgid: number; program: string } | null {
+    for (const line of out.split(/\r?\n/)) {
+        const m = /^\s*(\d+)\s+(-?\d+)\s+(.+)$/.exec(line);
+        if (!m) continue;
+        const pgid = Number(m[1]);
+        const tpgid = Number(m[2]);
+        if (pgid <= 0 || tpgid <= 0) return null;
+        return { pgid, tpgid, program: programName(m[3].trim()) };
+    }
+    return null;
+}
+
+/** Parse `ps -A -o pgid=,comm=` for the first program in process group `pgid`. */
+export function parsePsGroupComm(out: string, pgid: number): string {
+    for (const line of out.split(/\r?\n/)) {
+        const m = /^\s*(\d+)\s+(.+)$/.exec(line);
+        if (m && Number(m[1]) === pgid) {
+            const name = programName(m[2].trim());
+            if (name) return name;
+        }
+    }
+    return '';
+}
+
+function execPs(args: string[]): Promise<string> {
+    return new Promise(resolve => execFile('ps', args, { timeout: 2_000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => resolve(err && !out ? '' : String(out))));
+}
+
+/**
+ * OS-level foreground check for a local POSIX shell pid, independent of cwd
+ * (GitHub: #943): reads `pgid`, `tpgid`, and `comm` from `ps` so a stale
+ * volume cwd does not blind foreground detection and background helpers (like
+ * Powerlevel10k's gitstatusd) do not look like foreground programs.
+ */
+async function readTTYForeground(pid: number): Promise<TTYForeground> {
+    if (!pid || pid <= 0 || process.platform === 'win32') return { program: '', shell: false, known: false };
+    const parsed = parseTTYForeground(await execPs(['-o', 'pgid=,tpgid=,comm=', '-p', String(pid)]));
+    if (!parsed) return { program: '', shell: false, known: false };
+    if (parsed.pgid === parsed.tpgid) {
+        return { program: parsed.program, shell: POSIX_SHELLS.has(parsed.program), known: true };
+    }
+    const leader =
+        (await execPs(['-o', 'comm=', '-p', String(parsed.tpgid)]))
+            .split(/\r?\n/)
+            .find(l => l.trim())
+            ?.trim() ?? '';
+    let prog = programName(leader);
+    if (!prog) prog = parsePsGroupComm(await execPs(['-A', '-o', 'pgid=,comm=']), parsed.tpgid);
+    return { program: prog, shell: false, known: true };
+}
+
+function defaultFolderExists(folder: string): boolean {
+    try {
+        return fs.statSync(folder).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
 /** `ps -o etime=`'s `[[dd-]hh:]mm:ss`, in ms; null when it isn't that. */
 export function parseEtime(raw: string): number | null {
     const m = raw.trim().match(/^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/);
@@ -312,6 +417,10 @@ export interface CoreSourceOptions {
     machineExec?: MachineExec;
     /** Runs before openShell spawns a new local terminal (macOS GUI session check). */
     beforeLocalShell?: () => Promise<void>;
+    /** OS-level TTY foreground check for a local POSIX shell pid; tests give their own. */
+    ttyForeground?: (pid: number) => Promise<TTYForeground> | TTYForeground;
+    /** Whether a local folder is an accessible directory; tests give their own. */
+    folderExists?: (folder: string) => boolean;
 }
 
 export interface ProcessInfo {
@@ -2950,6 +3059,50 @@ export class HerdrCoreSource {
     }
 
     /**
+     * Recovers a local POSIX shell whose folder a disk mounted again took from
+     * it (so hc omits `foreground`), or diagnoses why the pane can't be used
+     * (GitHub: #943). Verifies via the OS TTY foreground process group that the
+     * shell itself is idle in the foreground, checks that the saved folder is
+     * accessible on disk, and checks that the screen sits at an idle prompt
+     * before typing `cd -- <folder>`. Never types into an unknown or busy
+     * foreground program, an unmounted folder, or a pending command.
+     */
+    private async recoverUnreadShell(pane: string, t: CoreTerminal): Promise<{ terminal: CoreTerminal | null; why: string }> {
+        const pid = typeof t.pid === 'number' && t.pid > 0 ? t.pid : 0;
+        const fg = pid ? await (this.options.ttyForeground ?? readTTYForeground)(pid) : { program: '', shell: false, known: false };
+        if (fg.known && !fg.shell) {
+            return { terminal: null, why: fg.program ? `: ${fg.program} is running` : ': another program is running' };
+        }
+        if (!fg.known) return { terminal: null, why: '' };
+        const folder = t.cwd ?? '';
+        if (!folder || /[\r\n\0]/.test(folder)) return { terminal: null, why: '' };
+        const argv = t.argv ?? [];
+        if (argv.length && !POSIX_SHELLS.has(programName(argv[0]))) return { terminal: null, why: '' };
+        const exists = this.options.folderExists ?? defaultFolderExists;
+        if (!exists(folder)) {
+            return { terminal: null, why: `: its folder ${folder} isn't available (is the disk mounted?)` };
+        }
+        const screen = await this.screenText(pane);
+        if (screen === null || !idleShellPrompt(screen)) return { terminal: null, why: '' };
+        try {
+            await this.client.type(pane, `cd -- ${shellQuote(folder)}\r`, { cols: t.cols ?? 80, rows: t.rows ?? 24 });
+        } catch {
+            return { terminal: null, why: '' };
+        }
+        // hc reads a foreground again once the shell is in a folder that is
+        // there: a moment's wait for it to.
+        const want = samePath(folder);
+        for (let waited = 0; waited < 1_000; waited += 250) {
+            await sleep(250);
+            const now = await this.terminal(pane).catch(() => null);
+            if (now && isShell(now) && !this.agentOf(now) && samePath(now.foreground?.cwd || now.cwd || '') === want) {
+                return { terminal: now, why: '' };
+            }
+        }
+        return { terminal: null, why: '' };
+    }
+
+    /**
      * Types the agent's command at the pane's shell and waits until the
      * agent is up, as herdr's `agent.start` does. The name it is given
      * answers `agent.prompt` afterwards.
@@ -2960,8 +3113,22 @@ export class HerdrCoreSource {
         let t = await this.terminal(pane);
         const localMac = (this.options.platform ?? process.platform) === 'darwin' && !machineOf(pane) && t.keep;
         if (localMac) await this.options.beforeLocalShell?.();
+        // hc reads a terminal's foreground through its shell's folder: a disk
+        // mounted again takes the folder, and the foreground with it, though
+        // the shell is still at its prompt (GitHub: #943). Confirm the shell
+        // owns the TTY foreground and the folder is back before re-entering it.
+        let fgWhy = '';
+        if (!this.agentOf(t) && !isShell(t) && unreadForeground(t) && !machineOf(pane) && !this.shellHidesChildren) {
+            const recovered = await this.recoverUnreadShell(pane, t);
+            if (recovered.terminal) t = recovered.terminal;
+            else fgWhy = recovered.why;
+        }
         // The words herdr uses, which the phone and the restart wait out.
-        if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell${runningWhy(t, this.agentOf(t))}`);
+        if (!isShell(t) || this.agentOf(t))
+            throw new HerdrRpcError(
+                'invalid_state',
+                `pane ${coreId(pane)} is not an available shell${runningWhy(t, this.agentOf(t)) || fgWhy || lostFolderWhy(t)}`
+            );
         const args = Array.isArray(params.args) ? params.args.map(String) : [];
         await this.waitForShellPrompt(pane);
         if (localMac) {

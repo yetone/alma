@@ -5,8 +5,12 @@ package herdr
 // (startAgent, waitForShellPrompt) and agent.prompt, and isCoreCall.
 
 import (
+	"context"
 	"math"
+	"os"
+	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -858,9 +862,28 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 			return nil, err
 		}
 	}
+	// hc reads a terminal's foreground through its shell's folder: a disk
+	// mounted again takes the folder, and the foreground with it, though the
+	// shell is still at its prompt (GitHub: #943). Confirm the shell owns the
+	// TTY foreground and the folder is back before re-entering it.
+	fgWhy := ""
+	if agent := s.Claude.AgentOf(t); agent == "" && !IsShellTerminal(t) && unreadForeground(t) && MachineOf(pane) == "" && !s.opts.Windows {
+		if again, why := s.recoverUnreadShell(pane, t); again != nil {
+			t = again
+		} else {
+			fgWhy = why
+		}
+	}
 	// The words herdr uses, which the phone and the restart wait out.
 	if agent := s.Claude.AgentOf(t); !IsShellTerminal(t) || agent != "" {
-		return nil, &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell" + runningWhy(t, agent)}
+		why := runningWhy(t, agent)
+		if why == "" {
+			why = fgWhy
+		}
+		if why == "" {
+			why = lostFolderWhy(t)
+		}
+		return nil, &RPCError{Code: "invalid_state", Message: "pane " + coreID(pane) + " is not an available shell" + why}
 	}
 	args := []string{}
 	if list, ok := val(p, "args").([]any); ok {
@@ -1039,6 +1062,219 @@ func runningWhy(t *jsonx.Object, agent string) string {
 		return ""
 	}
 	return ": " + name + " is running"
+}
+
+// TTYForeground is the OS-reported foreground state of a local POSIX
+// terminal's shell process, read independently of cwd (GitHub: #943).
+type TTYForeground struct {
+	// Program is the foreground process's name (programName), "" when unknown.
+	Program string
+	// Shell is true when pid itself owns the TTY foreground (pgid == tpgid)
+	// and runs a POSIX shell.
+	Shell bool
+	// Known is true when the OS reported pid's controlling TTY foreground state.
+	Known bool
+}
+
+var (
+	ttyForegroundRe = lazyre.New(`^\s*(\d+)\s+(-?\d+)\s+(.+)$`)
+	psGroupCommRe   = lazyre.New(`^\s*(\d+)\s+(.+)$`)
+	bareArrowPrompt = lazyre.New(`^➜` + jsS + `+[^` + jsSpace + `]+$`)
+)
+
+// parseTTYForeground parses `ps -o pgid=,tpgid=,comm= -p <pid>` output.
+func parseTTYForeground(out string) (pgid, tpgid int, program string, ok bool) {
+	for _, line := range lineBreak.Split(out, -1) {
+		m := ttyForegroundRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		pg, err1 := strconv.Atoi(m[1])
+		tpg, err2 := strconv.Atoi(m[2])
+		if err1 != nil || err2 != nil || pg <= 0 || tpg <= 0 {
+			return 0, 0, "", false
+		}
+		return pg, tpg, programName(strings.TrimSpace(m[3])), true
+	}
+	return 0, 0, "", false
+}
+
+// parsePsGroupComm parses `ps -A -o pgid=,comm=` for the first program in
+// process group pgid.
+func parsePsGroupComm(out string, pgid int) string {
+	for _, line := range lineBreak.Split(out, -1) {
+		m := psGroupCommRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		n, err := strconv.Atoi(m[1])
+		if err != nil || n != pgid {
+			continue
+		}
+		if name := programName(strings.TrimSpace(m[2])); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
+func runPs(args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "ps", args...)
+	procAttr(cmd, false)
+	out, err := cmd.Output()
+	if err != nil && len(out) == 0 {
+		return ""
+	}
+	return string(out)
+}
+
+// readTTYForeground checks a local POSIX shell pid's controlling TTY
+// foreground process group through `ps`, independent of cwd (GitHub: #943).
+func readTTYForeground(pid int) TTYForeground {
+	if pid <= 0 || runtime.GOOS == "windows" {
+		return TTYForeground{}
+	}
+	pgid, tpgid, prog, ok := parseTTYForeground(runPs("-o", "pgid=,tpgid=,comm=", "-p", strconv.Itoa(pid)))
+	if !ok {
+		return TTYForeground{}
+	}
+	if pgid == tpgid {
+		return TTYForeground{Program: prog, Shell: posixShells[prog], Known: true}
+	}
+	leader := ""
+	for _, line := range lineBreak.Split(runPs("-o", "comm=", "-p", strconv.Itoa(tpgid)), -1) {
+		if s := strings.TrimSpace(line); s != "" {
+			leader = s
+			break
+		}
+	}
+	fg := programName(leader)
+	if fg == "" {
+		fg = parsePsGroupComm(runPs("-A", "-o", "pgid=,comm="), tpgid)
+	}
+	return TTYForeground{Program: fg, Shell: false, Known: true}
+}
+
+func defaultFolderExists(folder string) bool {
+	fi, err := os.Stat(folder)
+	return err == nil && fi.IsDir()
+}
+
+// IdleShellPrompt reports whether screen sits at an idle shell prompt with
+// no yes/no question, continuation prompt (`dquote>`, `>`), or half-typed
+// command after a leading arrow (`❯ rm -rf`, `➜ app rm -rf`).
+func IdleShellPrompt(screen string) bool {
+	if ShellQuestion(screen) != "" {
+		return false
+	}
+	line := jsTrim(lastLine(screen))
+	if line == "" || restAsks.MatchString(line) {
+		return false
+	}
+	return shellPromptEnd.MatchString(line) || bareArrowPrompt.MatchString(line)
+}
+
+// unreadForeground is whether hc couldn't say what runs in a live terminal:
+// not a program of another name, but none at all. On macOS a disk unmounted
+// and mounted again leaves the old shell's folder gone, and hc, which reads a
+// foreground through its cwd, leaves it out (GitHub: #943). A terminal hc
+// names a foreground for (or a different foreground pid) is never this.
+func unreadForeground(t *jsonx.Object) bool {
+	if t == nil || !isLiveTerminal(t) {
+		return false
+	}
+	fg := objOf(t.Val("foreground"))
+	if fg == nil {
+		return true
+	}
+	name, _ := strAt(fg, "name")
+	if name != "" || len(strsOf(val(fg, "argv"))) > 0 {
+		return false
+	}
+	fgp := fgPid(t)
+	if fgp == 0 {
+		return true
+	}
+	pid, _ := numAt(t, "pid")
+	return fgp == int(pid)
+}
+
+// lostFolderWhy is lostFolderWhy: what a refusal says of a pane whose shell
+// hc reads no foreground for, and whose folder it kept, so a refusal
+// doesn't send someone looking for a program that isn't there (GitHub:
+// #943); "" for a pane that isn't that.
+func lostFolderWhy(t *jsonx.Object) string {
+	if !unreadForeground(t) {
+		return ""
+	}
+	folder, _ := strAt(t, "cwd")
+	if folder == "" {
+		return ": its foreground can't be read"
+	}
+	return ": its folder " + folder + " can't be read (a disk mounted again?)"
+}
+
+// recoverUnreadShell recovers a local POSIX shell whose folder a disk mounted
+// again took from it (hc names no foreground for it), or diagnoses why the
+// pane can't be used (GitHub: #943). It confirms via the OS TTY foreground
+// process group that the shell itself is idle in the foreground, checks that
+// the saved folder is accessible on disk, and checks that the screen sits at
+// an idle prompt before typing `cd -- <folder>`.
+func (s *CoreSource) recoverUnreadShell(pane string, t *jsonx.Object) (*jsonx.Object, string) {
+	pidF, _ := numAt(t, "pid")
+	pid := int(pidF)
+	var fg TTYForeground
+	if pid > 0 {
+		if s.opts.TTYForeground != nil {
+			fg = s.opts.TTYForeground(pid)
+		} else {
+			fg = readTTYForeground(pid)
+		}
+	}
+	if fg.Known && !fg.Shell {
+		if fg.Program != "" {
+			return nil, ": " + fg.Program + " is running"
+		}
+		return nil, ": another program is running"
+	}
+	if !fg.Known {
+		return nil, ""
+	}
+	folder, _ := strAt(t, "cwd")
+	if folder == "" || strings.ContainsAny(folder, "\r\n\x00") {
+		return nil, ""
+	}
+	argv := strsOf(val(t, "argv"))
+	if len(argv) > 0 && !posixShells[programName(argv[0])] {
+		return nil, ""
+	}
+	exists := s.opts.FolderExists
+	if exists == nil {
+		exists = defaultFolderExists
+	}
+	if !exists(folder) {
+		return nil, ": its folder " + folder + " isn't available (is the disk mounted?)"
+	}
+	screen, ok := s.screenText(pane)
+	if !ok || !IdleShellPrompt(screen) {
+		return nil, ""
+	}
+	if err := s.typeInto(pane, "cd -- "+shellQuote(folder)+"\r", t); err != nil {
+		return nil, ""
+	}
+	// hc reads a foreground again once the shell is in a folder that is
+	// there: a moment's wait for it to.
+	want := herdrtranscript.SamePath(folder)
+	for waited := 0; waited < 1_000; waited += pollMS {
+		s.sleep(pollMS)
+		now, err := s.shellNow(pane, true)
+		if err == nil && IsShellTerminal(now) && s.Claude.AgentOf(now) == "" && herdrtranscript.SamePath(cwdOf(now)) == want {
+			return now, ""
+		}
+	}
+	return nil, ""
 }
 
 // waitForShellPrompt is waitForShellPrompt: waits, up to a moment, for a

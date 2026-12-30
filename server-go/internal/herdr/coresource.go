@@ -76,6 +76,12 @@ type CoreSourceOptions struct {
 	// (macOS: waits for an in-flight core repair or moves a non-GUI core
 	// into Aqua so new terminals inherit Keychain access).
 	BeforeLocalShell func()
+	// TTYForeground reads the OS-level TTY foreground state of a local
+	// POSIX shell pid, independent of cwd; nil uses `ps`.
+	TTYForeground func(pid int) TTYForeground
+	// FolderExists reports whether a local folder is an accessible
+	// directory; nil uses os.Stat.
+	FolderExists func(folder string) bool
 }
 
 // CoreSource is HerdrCoreSource.

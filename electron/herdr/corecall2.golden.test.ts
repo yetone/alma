@@ -45,6 +45,8 @@ interface Case {
     terminals: Json[];
     screens?: Record<string, string[]>;
     processes?: [number, number, number, string, string[]?][];
+    ttyForeground?: Record<string, { program?: string; shell?: boolean; known?: boolean }>;
+    folders?: string[];
     steps: Step[];
 }
 
@@ -130,6 +132,8 @@ async function run(c: Case, home: string): Promise<unknown> {
     const procs = new Map(
         (c.processes ?? []).map(([pid, ppid, start, command, argv]) => [pid, { ppid, start, command, ...(argv ? { argv } : {}) }] as const)
     );
+    const folders = new Set(c.folders ?? []);
+    const ttyFg = c.ttyForeground ?? {};
     const src = new HerdrCoreSource(client as never, {
         home,
         appSocket: path.join(home, 'app', 'herdr-app.sock'),
@@ -139,6 +143,11 @@ async function run(c: Case, home: string): Promise<unknown> {
         codex: { find: () => [] } as never,
         machineExec: async () => ({ code: 1, stdout: Buffer.from('') }),
         mirrorDir: path.join(home, 'mirror'),
+        ttyForeground: pid => {
+            const hit = ttyFg[String(pid)];
+            return hit ? { program: hit.program ?? '', shell: !!hit.shell, known: !!hit.known } : { program: '', shell: false, known: false };
+        },
+        folderExists: folder => folders.has(folder),
     });
     (src as any).appRunning = async () => false;
     const out: unknown[] = [];

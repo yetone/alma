@@ -328,6 +328,9 @@ func ClaudeArg(command, flag string) string {
 
 var shells = map[string]bool{"zsh": true, "bash": true, "fish": true, "sh": true, "dash": true, "ksh": true, "tcsh": true, "csh": true, "nu": true, "pwsh": true, "powershell": true, "cmd": true}
 
+// posixShells are shells that understand POSIX `cd -- <single-quoted-path>`.
+var posixShells = map[string]bool{"zsh": true, "bash": true, "fish": true, "sh": true, "dash": true, "ksh": true, "tcsh": true, "csh": true}
+
 // programName is core-source.ts programName: no folder, login dash or
 // Windows `.exe`.
 func programName(p string) string {

@@ -206,6 +206,11 @@ func ccall2Run(home string, c any) any {
 	var qmu sync.Mutex
 	var cmu sync.Mutex
 	clock := 1_000_000_000_000.0
+	folders := map[string]bool{}
+	for _, f := range asList(ccGet(c, "folders")) {
+		folders[ccStr(f)] = true
+	}
+	ttyFg := objOf(ccGet(c, "ttyForeground"))
 	src := NewCoreSource(h, CoreSourceOptions{
 		Home:             home,
 		AppSocket:        filepath.Join(home, "app", "herdr-app.sock"),
@@ -216,6 +221,15 @@ func ccall2Run(home string, c any) any {
 		MachineExec:      func(string, string, int) (MachineResult, error) { return MachineResult{Code: 1}, nil },
 		MirrorDir:        filepath.Join(home, "mirror"),
 		AskStart:         func(bool, float64) (string, bool) { return "", true },
+		TTYForeground: func(pid int) TTYForeground {
+			hit := objOf(val(ttyFg, strconv.Itoa(pid)))
+			if hit == nil {
+				return TTYForeground{}
+			}
+			prog, _ := strAt(hit, "program")
+			return TTYForeground{Program: prog, Shell: hit.Val("shell") == true, Known: hit.Val("known") == true}
+		},
+		FolderExists: func(folder string) bool { return folders[folder] },
 		Go: func(f func()) {
 			qmu.Lock()
 			queue = append(queue, f)
@@ -356,7 +370,8 @@ func TestCoreCall2MirrorsNode(t *testing.T) {
 		"sent?.started === false ? 0 : SUBMIT_SETTLE_MS",
 		"if (pressed) return { ...sent, started: true };",
 		"if (!/^[\\w-]+$/.test(kind)) throw new HerdrRpcError('invalid_params', 'kind is required');",
-		"if (!isShell(t) || this.agentOf(t)) throw new HerdrRpcError('invalid_state', `pane ${coreId(pane)} is not an available shell${runningWhy(t, this.agentOf(t))}`);",
+		"if (!this.agentOf(t) && !isShell(t) && unreadForeground(t) && !machineOf(pane) && !this.shellHidesChildren) {",
+		"`pane ${coreId(pane)} is not an available shell${runningWhy(t, this.agentOf(t)) || fgWhy || lostFolderWhy(t)}`",
 		"const name = agent || programName(t?.foreground?.name || t?.foreground?.argv?.[0] || '');",
 		"const why = question ? `: the shell asks \"${question.slice(0, 120)}\"` : !text.trim() ? ': its screen is still blank' : \": its screen hasn't settled at a prompt\";",
 		"this.piLaunched.set(pane, { id: session, at: Date.now(), shell: t.foreground?.pid ?? t.pid ?? null, pid: null, held: false });",
@@ -526,5 +541,135 @@ func TestCoreCall2DraftClearAndCodexNewSession(t *testing.T) {
 	}
 	if len(hcCodex.labels) == 0 || !strings.Contains(hcCodex.labels[0], `"alma.session":""`) {
 		t.Fatalf("expected terminal.label to clear alma.session, got %v", hcCodex.labels)
+	}
+}
+
+func TestUnreadForegroundHelpers(t *testing.T) {
+	pg, tpg, prog, ok := parseTTYForeground("  84553 84553 /bin/zsh\n")
+	if !ok || pg != 84553 || tpg != 84553 || prog != "zsh" {
+		t.Fatalf("parseTTYForeground idle macOS zsh = (%d,%d,%q,%v)", pg, tpg, prog, ok)
+	}
+	pg, tpg, prog, ok = parseTTYForeground("  84553 84559 -zsh\n")
+	if !ok || pg != 84553 || tpg != 84559 || prog != "zsh" {
+		t.Fatalf("parseTTYForeground busy login zsh = (%d,%d,%q,%v)", pg, tpg, prog, ok)
+	}
+	if _, _, _, ok := parseTTYForeground("  84553    0 /bin/zsh\n"); ok {
+		t.Fatalf("tpgid=0 must report not ok")
+	}
+	if _, _, _, ok := parseTTYForeground("  84553   -1 /bin/zsh\n"); ok {
+		t.Fatalf("tpgid=-1 must report not ok")
+	}
+	if got := parsePsGroupComm("  100 /bin/zsh\n  200 /usr/local/bin/codex\n", 200); got != "codex" {
+		t.Fatalf("parsePsGroupComm = %q, want codex", got)
+	}
+	if got := parsePsGroupComm("  100 /bin/zsh\n", 200); got != "" {
+		t.Fatalf("parsePsGroupComm missing = %q, want empty", got)
+	}
+
+	for _, s := range []string{"me@mac app % ", "user@box:~/app$ ", "❯ ", "➜  app ", "➜  app git:(main) ", "➜  app git:(main) ✗ "} {
+		if !IdleShellPrompt("Last login\n" + s) {
+			t.Errorf("IdleShellPrompt(%q) = false, want true", s)
+		}
+	}
+	for _, s := range []string{
+		"",
+		"Loading nvm",
+		"me@mac app % rm -rf /tmp/x",
+		"❯ rm -rf /tmp/x",
+		"➜  app rm -rf /tmp/x",
+		"dquote> ",
+		"> ",
+		"zsh: correct 'gti' to 'git' [nyae]? ",
+		"[oh-my-zsh] Would you like to update? [Y/n] ",
+	} {
+		if IdleShellPrompt(s) {
+			t.Errorf("IdleShellPrompt(%q) = true, want false", s)
+		}
+	}
+
+	if !unreadForeground(obj("state", "live", "pid", 100.0)) {
+		t.Fatalf("missing foreground should be unread")
+	}
+	if unreadForeground(obj("state", "live", "pid", 100.0, "foreground", obj("pid", 200.0))) {
+		t.Fatalf("different foreground pid must not be treated as unread")
+	}
+	if unreadForeground(obj("state", "exited", "pid", 100.0)) {
+		t.Fatalf("exited terminal must not be treated as unread")
+	}
+	if got := readTTYForeground(0); got.Known {
+		t.Fatalf("pid 0 must not be known: %+v", got)
+	}
+}
+
+func TestRecoverUnreadShellSymlinkCwdAndGuards(t *testing.T) {
+	base := t.TempDir()
+	realDir := filepath.Join(base, "real-proj")
+	if err := os.Mkdir(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	realCanon, err := filepath.EvalSymlinks(realDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkDir := filepath.Join(base, "link-proj")
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+
+	// Symlink cwd recovers when hc reports the canonical realpath after cd --.
+	hc := &ccall2HC{
+		terminals: []any{obj("address", "t1", "pid", 100.0, "state", "live", "argv", []any{"zsh"}, "cwd", linkDir, "cols", 100.0, "rows", 30.0)},
+		screens:   obj("t1", []any{"me@mac app % "}),
+		gets:      map[string]int{},
+		step: obj(
+			"onType", obj("t1", obj("set", obj("foreground", obj("name", "zsh", "pid", 100.0, "argv", []any{"-zsh"}, "cwd", realCanon)))),
+			"after", obj("t1", obj("gets", 3.0, "set", obj("foreground", obj("name", "claude", "pid", 200.0, "argv", []any{"claude"}), "status", obj("state", "idle")))),
+		),
+	}
+	var clock float64 = 1_000_000
+	src := NewCoreSource(hc, CoreSourceOptions{
+		Home:          t.TempDir(),
+		Now:           func() float64 { return clock },
+		Sleep:         func(ms int) { clock += float64(ms) },
+		TTYForeground: func(int) TTYForeground { return TTYForeground{Program: "zsh", Shell: true, Known: true} },
+	})
+	if _, err := src.Call("agent.start", obj("pane_id", "hc:t1", "kind", "claude", "name", "c1"), 5*time.Second); err != nil {
+		t.Fatalf("symlink cwd recovery failed: %v", err)
+	}
+	var typed []string
+	for _, c := range hc.calls {
+		if arr, ok := c.([]any); ok && len(arr) >= 3 && arr[0] == "type" {
+			typed = append(typed, arr[2].(string))
+		}
+	}
+	if len(typed) != 2 || typed[0] != "cd -- "+shellQuote(linkDir)+"\r" || typed[1] != "claude\r" {
+		t.Fatalf("unexpected typed commands: %q", typed)
+	}
+
+	// Control characters in cwd or non-POSIX shell argv are never typed.
+	for _, bad := range []*jsonx.Object{
+		obj("address", "t2", "pid", 100.0, "state", "live", "argv", []any{"zsh"}, "cwd", "/tmp/bad\nrm -rf /", "cols", 100.0, "rows", 30.0),
+		obj("address", "t3", "pid", 100.0, "state", "live", "argv", []any{"nu"}, "cwd", realDir, "cols", 100.0, "rows", 30.0),
+	} {
+		addr, _ := strAt(bad, "address")
+		hc2 := &ccall2HC{
+			terminals: []any{bad},
+			screens:   obj(addr, []any{"me@mac app % "}),
+			gets:      map[string]int{},
+		}
+		src2 := NewCoreSource(hc2, CoreSourceOptions{
+			Home:          t.TempDir(),
+			Sleep:         func(int) {},
+			TTYForeground: func(int) TTYForeground { return TTYForeground{Program: "zsh", Shell: true, Known: true} },
+			FolderExists:  func(string) bool { return true },
+		})
+		if _, err := src2.Call("agent.start", obj("pane_id", "hc:"+addr, "kind", "claude"), 5*time.Second); err == nil {
+			t.Fatalf("expected refusal for %s", addr)
+		}
+		for _, c := range hc2.calls {
+			if arr, ok := c.([]any); ok && len(arr) >= 1 && arr[0] == "type" {
+				t.Fatalf("must not type for %s, got %v", addr, hc2.calls)
+			}
+		}
 	}
 }

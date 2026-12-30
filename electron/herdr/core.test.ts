@@ -11,14 +11,19 @@ import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type Herd
 import {
     HerdrCoreSource,
     claudeArg,
+    idleShellPrompt,
     isClaudeCommand,
     isCoreCall,
+    lostFolderWhy,
     parseEtime,
     parsePs,
+    parsePsGroupComm,
+    parseTTYForeground,
     parseWindowsProcesses,
     rawKeys,
     appCursorKeys,
     seenTerminals,
+    unreadForeground,
     windowsArgv,
     type ProcessInfo,
 } from './core-source';
@@ -2668,6 +2673,113 @@ describe('HerdrCoreSource', () => {
         core.readText = 'Last login: Mon Nov  9 10:38:01\nme@mac app % ';
         await expect(source.call('agent.start', { kind: 'claude', pane_id: 'hc:t1', timeout_ms: 300 }, 5_000)).rejects.toThrow(/didn't start/);
         expect(core.typed).toEqual(['claude\r']);
+    });
+
+    it('enters the folder again of a shell a disk mounted again took it from (GitHub: #943)', async () => {
+        const realDir = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'proj-')));
+        const linkDir = path.join(dir, 'proj-link');
+        fs.symlinkSync(realDir, linkDir);
+        const recoveredSource = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [],
+            platform: 'darwin',
+            ttyForeground: () => ({ program: 'zsh', shell: true, known: true }),
+        });
+        const t = term('t1', { pid: 100, argv: ['zsh'], cwd: linkDir, foreground: undefined });
+        core.terminals.set('t1', t);
+        core.readText = 'me@mac app % ';
+        core.onTyped = data => {
+            if (data === `cd -- ${linkDir}\r`) t.foreground = { pid: 100, name: 'zsh', argv: ['-zsh'], cwd: realDir };
+        };
+        await expect(recoveredSource.call('agent.start', { kind: 'claude', pane_id: 'hc:t1', timeout_ms: 300 }, 5_000)).rejects.toThrow(/didn't start/);
+        expect(core.typed).toEqual([`cd -- ${linkDir}\r`, 'claude\r']);
+        core.onTyped = null;
+    });
+
+    it('refuses without typing when another program owns the TTY of an unread foreground', async () => {
+        const busySource = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [],
+            platform: 'darwin',
+            ttyForeground: () => ({ program: 'codex', shell: false, known: true }),
+            folderExists: () => true,
+        });
+        core.terminals.set('t1', term('t1', { pid: 100, argv: ['zsh'], foreground: undefined }));
+        core.readText = '❯ ';
+        await expect(busySource.call('agent.start', { kind: 'claude', pane_id: 'hc:t1' }, 5_000)).rejects.toThrow(/not an available shell: codex is running/);
+        expect(core.typed).toEqual([]);
+    });
+
+    it('refuses without typing when the saved folder is not mounted', async () => {
+        const unmountedSource = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [],
+            platform: 'darwin',
+            ttyForeground: () => ({ program: 'zsh', shell: true, known: true }),
+            folderExists: () => false,
+        });
+        core.terminals.set('t1', term('t1', { pid: 100, argv: ['zsh'], foreground: undefined }));
+        core.readText = 'me@mac app % ';
+        await expect(unmountedSource.call('agent.start', { kind: 'claude', pane_id: 'hc:t1' }, 5_000)).rejects.toThrow(
+            /not an available shell: its folder \/work\/app isn't available \(is the disk mounted\?\)/
+        );
+        expect(core.typed).toEqual([]);
+    });
+
+    it('says the folder could not be read when the shell does not come back', async () => {
+        const retrySource = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [],
+            platform: 'darwin',
+            ttyForeground: () => ({ program: 'zsh', shell: true, known: true }),
+            folderExists: () => true,
+        });
+        core.terminals.set('t1', term('t1', { pid: 100, argv: ['zsh'], foreground: undefined }));
+        core.readText = 'me@mac app % ';
+        await expect(retrySource.call('agent.start', { kind: 'claude', pane_id: 'hc:t1' }, 5_000)).rejects.toThrow(
+            /not an available shell: its folder \/work\/app can't be read \(a disk mounted again\?\)/
+        );
+        expect(core.typed).toEqual(['cd -- /work/app\r']);
+    });
+
+    it('types nothing when foreground is unread and screen has pending input or is not an idle prompt', async () => {
+        const idleSource = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
+            home: dir,
+            appSocket: path.join(dir, 'app.sock'),
+            claudeConfigDirs: () => [],
+            platform: 'darwin',
+            ttyForeground: () => ({ program: 'zsh', shell: true, known: true }),
+            folderExists: () => true,
+        });
+        core.terminals.set('t1', term('t1', { pid: 100, argv: ['zsh'], foreground: undefined }));
+        for (const screen of ['Loading nvm', '❯ rm -rf /tmp/x', '➜  app rm -rf /tmp/x', 'dquote> ']) {
+            core.readText = screen;
+            await expect(idleSource.call('agent.start', { kind: 'claude', pane_id: 'hc:t1' }, 5_000)).rejects.toThrow(/its folder \/work\/app can't be read/);
+        }
+        expect(core.typed).toEqual([]);
+    });
+
+    it('parses TTY foreground state and guards idle shell prompt detection', () => {
+        expect(parseTTYForeground('  84553 84553 /bin/zsh\n')).toEqual({ pgid: 84553, tpgid: 84553, program: 'zsh' });
+        expect(parseTTYForeground('  84553 84559 -zsh\n')).toEqual({ pgid: 84553, tpgid: 84559, program: 'zsh' });
+        expect(parseTTYForeground('  84553 0 /bin/zsh\n')).toBeNull();
+        expect(parseTTYForeground('  84553 -1 /bin/zsh\n')).toBeNull();
+        expect(parsePsGroupComm('  100 /bin/zsh\n  200 /usr/local/bin/codex\n', 200)).toBe('codex');
+        expect(parsePsGroupComm('  100 /bin/zsh\n', 200)).toBe('');
+        expect(idleShellPrompt('me@mac app % ')).toBe(true);
+        expect(idleShellPrompt('➜  app ')).toBe(true);
+        expect(idleShellPrompt('➜  app git:(main) ✗ ')).toBe(true);
+        expect(idleShellPrompt('❯ rm -rf /tmp/x')).toBe(false);
+        expect(idleShellPrompt('➜  app rm -rf /tmp/x')).toBe(false);
+        expect(idleShellPrompt('dquote> ')).toBe(false);
+        expect(idleShellPrompt('[oh-my-zsh] Would you like to update? [Y/n] ')).toBe(false);
+        expect(unreadForeground(term('t1', { pid: 100, foreground: undefined }))).toBe(true);
+        expect(unreadForeground(term('t1', { pid: 100, foreground: { pid: 200 } }))).toBe(false);
+        expect(lostFolderWhy(term('t1', { pid: 100, cwd: undefined, foreground: undefined }))).toBe(": its foreground can't be read");
     });
 
     it("shows a new agent's trust question as waiting on the person, and keeps a message from answering it", async () => {
