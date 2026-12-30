@@ -545,6 +545,7 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 		hostID = sel.Host.ID
 	}
 	g := *blk.Group
+	a.hdsOrderMembers(hostID, g.ID, blk.Units)
 	collapsed := a.hdsGroupCollapsed(hostID, g.ID)
 	singleWS, multiWS := hdsGroupWorkspaceSummary(snap, blk.Units)
 	memberShowProject := showProject && multiWS
@@ -565,6 +566,9 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 		head := a.hdsGroupHeader(c, p, sel, gKey, g, blk.Units, singleWS, showProject && !multiWS, collapsed)
 		above := float32(0)
 		if head.Valid() {
+			if a.hdsGroupTarget(c, head, sel, blk, "") != nil {
+				head.Background(p.Primary.Alpha(0.19))
+			}
 			if h := head.LayoutBounds().H; h > 0 {
 				above = max(0, h-20)
 			}
@@ -593,6 +597,14 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 				}
 				el.Children(func() {
 					hdsKidLink(c, p, topReach, last)
+					if drop := a.hdsGroupTarget(c, el, sel, blk, u.Lead.Tab.ID); drop != nil {
+						mark := ui.Box(c.Key("insert")).Absolute().PassThrough().Left(hdsKidIndent).Right(0).Height(2).Radius(1).Background(p.Primary)
+						if drop.after {
+							mark.Bottom(0)
+						} else {
+							mark.Top(0)
+						}
+					}
 					hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, memberShowProject, activeTab, now, dim) })
 				})
 			}

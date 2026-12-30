@@ -23,7 +23,6 @@ type hdsTreeRig struct {
 
 func newHdsTreeRig(t *testing.T, dark bool) *hdsTreeRig {
 	t.Helper()
-	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	home := "/Users/me/code/"
 	snap := herdr.Snapshot{Workspaces: []herdr.Workspace{
 		{ID: "w1", Label: "alma", Folder: home + "alma"},
@@ -46,6 +45,12 @@ func newHdsTreeRig(t *testing.T, dark bool) *hdsTreeRig {
 		snap.Tabs = append(snap.Tabs, tab)
 		snap.Panes = append(snap.Panes, herdr.Pane{ID: "hc:" + x.id, TabID: x.id, WorkspaceID: x.ws, Cwd: dir, Agent: "codex", AgentStatus: x.st, Title: x.title})
 	}
+	return newHdsTreeWithSnapshot(t, snap, dark, 280)
+}
+
+func newHdsTreeWithSnapshot(t *testing.T, snap herdr.Snapshot, dark bool, width int) *hdsTreeRig {
+	t.Helper()
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
 	store := herdr.NewStore(&herdr.Backend{HostID: herdr.LocalHostID})
 	r := &hdsTreeRig{}
 	r.a, _ = tlApp(4, 0)
@@ -59,7 +64,8 @@ func newHdsTreeRig(t *testing.T, dark bool) *hdsTreeRig {
 	r.tt = ui.NewTester(func(c *ui.Context) {
 		r.a.ux3Begin()
 		ui.Column(c).Size(280, 700).Background(p.Sidebar).Children(func() { r.a.hdsNav(c, p, r.sel) })
-	}, 280, 700)
+		r.a.hdsSplitGhost(c)
+	}, width, 700)
 	r.tt.SetScale(2)
 	r.tt.SetDark(dark)
 	r.settle()

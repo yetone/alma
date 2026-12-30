@@ -21,6 +21,8 @@ import (
 // hdsSplitDrag is a sidebar row pressed, and where its drag would open it.
 type hdsSplitDrag struct {
 	id           string // hdcSplitID of the row's pane
+	tab          string
+	groupDrop    hdsGroupDrop
 	title, agent string
 	dx, dy       float32 // how far the pointer moved since the press
 	moved        bool    // past the few DIPs that start a drag
@@ -55,15 +57,17 @@ func (a *App) hdsSplitDragRow(c *ui.Context, b ui.Element, p *theme.Palette, hos
 	d := s.split
 	dx, dy, pressed := b.Dragged()
 	if !pressed {
-		// Another row of the same chat, or this one built elsewhere, while
-		// the button is down: hdsSplitGhost ends the drag.
-		if d != nil && d.id == id && !c.PointerHeld() {
-			a.hdsSplitEnd()
-		}
+		// Finish in hdsSplitGhost after both earlier and later targets
+		// have seen the release position in this frame.
 		return
 	}
 	if d == nil || d.id != id {
 		d = &hdsSplitDrag{id: id, title: cv.Title, agent: agent}
+		// Workers and sub-panes can still split, but their position in
+		// the list belongs to their lead.
+		if hdsIsLead(cv) && cv.Under == "" && cv.Pane.Parent == "" {
+			d.tab = cv.Tab.ID
+		}
 		s.split = d
 	}
 	d.pal, d.lift, d.frame = p, s.liftRows, c.Frame()
@@ -76,16 +80,18 @@ func (a *App) hdsSplitDragRow(c *ui.Context, b ui.Element, p *theme.Palette, hos
 	d.out = d.moved && (x < -8 || x > b.Bounds().W+8)
 }
 
-// hdsSplitEnd ends the drag as the button is let go: over a chat's lit side,
-// it opens there.
-func (a *App) hdsSplitEnd() {
+// A sidebar target is only valid in the release frame. Leaving a group
+// and releasing over a chat should still open a split.
+func (a *App) hdsSplitEnd(frame uint64) {
 	s := &a.hds
 	d := s.split
 	s.split = nil
 	if d.moved {
 		s.dragged = time.Now()
 	}
-	if d.free() && d.leaf != "" && d.zone != "" {
+	if d.free() && d.groupDrop.frame == frame && d.groupDrop.group.ID != "" {
+		a.hdsDropInGroup(d)
+	} else if d.free() && d.leaf != "" && d.zone != "" {
 		a.hdcSplitDrop(d.leaf, d.id, d.zone)
 	}
 	if a.win != nil {
@@ -163,11 +169,11 @@ func (a *App) hdsSplitGhost(c *ui.Context) {
 		s.drag = nil // a row that moved among its neighbours, gone too
 	}
 	d := s.split
+	if d != nil && !c.PointerHeld() {
+		a.hdsSplitEnd(c.Frame())
+		return
+	}
 	if d != nil && d.frame != c.Frame() {
-		if !c.PointerHeld() {
-			a.hdsSplitEnd()
-			return
-		}
 		d.lift = false // no row left to move in the list
 	}
 	if !d.free() || d.pal == nil {

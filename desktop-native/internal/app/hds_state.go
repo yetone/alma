@@ -230,6 +230,7 @@ type hdsState struct {
 	// collapsed group IDs per host.
 	groups          map[string]map[string]herdr.ThreadGroup
 	collapsedGroups map[string]map[string]bool
+	groupOrder      map[string]map[string][]string // host → group → tab IDs
 	// foldedParents: per host, parent RowIDs manually collapsed in hds_nest.go.
 	foldedParents map[string]map[string]bool
 
