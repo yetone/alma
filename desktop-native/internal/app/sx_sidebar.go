@@ -198,6 +198,16 @@ func (a *App) sbFootBegin(c *ui.Context, row ui.Element, k sbFootKey) *sbFootFit
 	return f
 }
 
+// sbFootFixed counts a fixed-width non-pill item in the footer being built.
+func (a *App) sbFootFixed(w float32) {
+	f := a.sb.footIn
+	if f == nil {
+		return
+	}
+	f.need += w
+	f.icons += w
+}
+
 // sbFootPill counts a pill of label in the footer being built, and
 // reports whether it shows its icon alone.
 func (a *App) sbFootPill(c *ui.Context, label string) bool {
