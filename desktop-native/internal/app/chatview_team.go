@@ -928,6 +928,9 @@ func (st *cvTeamState) channelLabel() string {
 func (a *App) cvTeamSyncChannel(st *cvTeamState) {
 	if id := st.channelID(); id != st.shown {
 		st.shown = id
+		// A reply target from the channel just left would be a dangling
+		// replyToSlotId in the new one.
+		st.replyTo, st.replyQuote, st.replyAsk = nil, nil, nil
 		st.msgs = st.msgs[:0]
 		st.rowsDirty = true
 		st.pinned = true
