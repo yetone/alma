@@ -36,7 +36,7 @@ const (
 	botIMImgMaxW   = 300 // an image's widest, before the bubble's 72%
 	botIMImgMaxH   = 280
 	botIMImgR      = 12
-	botIMHerdrMinW = 280 // a herdr card's narrowest under a short bubble
+	botIMCardMinW  = 280 // a card's narrowest under a short bubble
 )
 
 // botIMMaxPct is a bubble's widest share of the list.
@@ -201,7 +201,25 @@ func botIMVisible(m *api.Message) bool {
 		m.Role() == "user" && msgMetaBool(m, "personalNudge") || recoveryInjected(m) || n4IsSilentReply(m, false) || y1IsHiddenDuplicateReply(m) {
 		return false
 	}
-	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0 || len(botIMWidgets(m)) > 0
+	return botIMHasBubble(m) || len(botIMHerdrChats(m)) > 0 || len(botIMWidgets(m)) > 0 || len(botIMResources(m)) > 0
+}
+
+// A standalone `alma send file` delivery can have no message parts.
+func botIMResources(m *api.Message) []msgResource {
+	if m.Role() != "assistant" {
+		return nil
+	}
+	if _, ok := msgMetaRaw(m, "endResources"); !ok {
+		return nil
+	}
+	rs := msgExplicitResources(m, map[string]bool{})
+	cards := rs[:0]
+	for _, r := range rs {
+		if r.path != "" || r.typ == "website" && r.target != "" {
+			cards = append(cards, r)
+		}
+	}
+	return cards
 }
 
 // botIMWidgets returns the finished generative-UI widget parts carried by a
@@ -232,13 +250,13 @@ func botIMHerdrChats(m *api.Message) []n3aHerdrChat {
 	return n3aMessageChats(m, n3aChatsOf(m))
 }
 
-// botIMHerdrW is the herdr cards' narrowest: a card's own width under a
+// botIMCardW is the cards' narrowest: a card's own width under a
 // bubble as short as "ok", inside the body's share of the stream.
-func botIMHerdrW(r *botIMRow, avail float32) float32 {
+func botIMCardW(r *botIMRow, avail float32) float32 {
 	if avail <= 0 {
-		return botIMHerdrMinW
+		return botIMCardMinW
 	}
-	return min(botIMHerdrMinW, avail*botIMBodyPct(r)/100)
+	return min(botIMCardMinW, avail*botIMBodyPct(r)/100)
 }
 
 // botIMCompletionText returns the user-facing result of an AttemptCompletion
@@ -515,12 +533,13 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 			}
 			col := ui.Column(c.Key("im-body")).Shrink(1).MinWidth(0).MaxWidthPercent(botIMBodyPct(r))
 			herdrChats := !r.s.self && len(botIMHerdrChats(r.msg)) > 0
+			resources := botIMResources(r.msg)
 			widgets := []*api.Part(nil)
 			if !r.s.self {
 				widgets = botIMWidgets(r.msg)
 			}
 			named := r.head && !r.s.self && !r.dm && r.s.name != ""
-			if herdrChats || len(widgets) > 0 || named && r.s.ran != "" {
+			if herdrChats || len(resources) > 0 || len(widgets) > 0 || named && r.s.ran != "" {
 				col.AlignItems(ui.Start) // the cards' or the name's width doesn't stretch a short bubble
 			}
 			col.Children(func() {
@@ -536,6 +555,15 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				}
 				if botIMHasBubble(r.msg) {
 					a.botIMBubble(c, p, ts, r, avail)
+				}
+				if len(resources) > 0 {
+					ws := ""
+					if w := a.cvThreadWorkspace(); w != nil {
+						ws = w.Path
+					}
+					ui.Column(c.Key("im-resources")).MinWidth(botIMCardW(r, avail)).Children(func() {
+						a.w5ResCards(c, p, w5ResList(resources, ws), ws)
+					})
 				}
 				if len(widgets) > 0 {
 					cardW := float32(600)
@@ -560,7 +588,7 @@ func (a *App) botIMRowView(c *ui.Context, p *theme.Palette, ts *threadState, r *
 				// print them, so without this the main conversation (Alma's DM)
 				// named a chat no one could open (yetone, 12-22: hc:t1fx).
 				if herdrChats {
-					ui.Column(c.Key("im-herdr")).MinWidth(botIMHerdrW(r, avail)).
+					ui.Column(c.Key("im-herdr")).MinWidth(botIMCardW(r, avail)).
 						Children(func() { a.n3aHerdrCards(c, p, r.msg) })
 				}
 				if !r.s.self {

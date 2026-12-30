@@ -174,6 +174,28 @@ func msgSignature(b []byte, m *api.Message, streaming bool) []byte {
 	return b
 }
 
+// msgExplicitResources contains only what the reply delivered. The IM
+// stream shows these cards without exposing files from hidden tool calls.
+func msgExplicitResources(m *api.Message, seen map[string]bool) []msgResource {
+	var resources []msgResource
+	var explicit []struct {
+		Type, Path, Target, Title, Description string
+	}
+	msgMeta(m, "endResources", &explicit)
+	for _, r := range explicit {
+		key := r.Path
+		if key == "" {
+			key = r.Target
+		}
+		if key != "" && seen[key] { // w5: keyless and website resources stay (mergeEndResources)
+			continue
+		}
+		seen[key] = true
+		resources = append(resources, msgResource{path: r.Path, title: r.Title, desc: r.Description, typ: r.Type, target: r.Target})
+	}
+	return resources
+}
+
 // msgDerive groups the parts as groupPartsForRendering does, and works out
 // the end resources and the Worked for label, cached while the parts' kinds
 // and states hold.
@@ -281,21 +303,7 @@ func (a *App) msgDerive(m *api.Message, streaming bool) *msgDerived {
 	}
 	// End resources: the explicit ones, then the files written or edited.
 	seen := map[string]bool{}
-	var explicit []struct {
-		Type, Path, Target, Title, Description string
-	}
-	msgMeta(m, "endResources", &explicit)
-	for _, r := range explicit {
-		key := r.Path
-		if key == "" {
-			key = r.Target
-		}
-		if key != "" && seen[key] { // w5: keyless and website resources stay (mergeEndResources)
-			continue
-		}
-		seen[key] = true
-		d.resources = append(d.resources, msgResource{path: r.Path, title: r.Title, desc: r.Description, typ: r.Type, target: r.Target})
-	}
+	d.resources = msgExplicitResources(m, seen)
 	for i := range parts {
 		pt := &parts[i]
 		if (pt.Type != "tool-Write" && pt.Type != "tool-Edit") || (pt.State != "output-available" && pt.State != "done") {
