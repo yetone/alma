@@ -75,33 +75,37 @@ func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
 // sbFooterPad is the footer with its mode's padding and top border (a
 // zero color draws none).
 func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
-	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
-	if border != (ui.Color{}) {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(border)
-	}
-	f := a.sbFootBegin(c, row, sbFootKey{pad[0], pad[1]})
-	row.Children(func() {
-		more := a.palMoreButton(c, p) // menus_more.go
-		a.palMoreMenu(c, p, more)
-		a.sxSettingsChip(c, p) // SettingsWindowChip ml-1 (sx_sidebar.go)
-		a.ux28Pill(c, p)       // ux28_snooze.go: Snoozed N
-		a.bgRunPill(c, p)      // ux_bg_runs.go: Background N
-		a.ux38Pill(c, p)       // ux38_archive.go: Archived N
-		a.ux49Dialog(c, p)     // ux49_custom_snooze.go: Snooze until
-		a.ux54Dialog(c, p)     // ux54_pr_checkout.go: Check out pull request
-		a.ux42Filter(c, p)     // ux42_scope_picker.go: filter by project
-		if a.sidebarMode == "project" {
-			a.sbmoProjUpdateBadge(c, p) // ProjectSidebar's rounded-full Update Badge
-		} else if sbUpdateBadgeButton != nil {
-			sbUpdateBadgeButton(a, c, p) // the Update Badge, right after More
+	k := sbFootKey{pad[0], pad[1]}
+	padRight, padLeft := pad[1], pad[3]
+	ui.Column(c.Key(k)).Shrink(0).Children(func() {
+		a.ux38Pill(c, p, border != (ui.Color{}), padRight, padLeft) // ux38_archive.go: Archived N above footer
+		row := ui.Row(c.Key("row")).Shrink(0).Padding(pad...).AlignItems(ui.Center)
+		if border != (ui.Color{}) {
+			row.BorderWidth(1, 0, 0, 0).BorderColor(border)
 		}
-		ui.Spacer(c)
-		a.quotaMarks(c, p, a.quotaHere(), row.LayoutBounds().W, f.taken()) // quota_glance.go
-		a.pjCrystalDock(c, p)                                              // CrystalDock ml-auto mr-1, then PluginUpdatesBadge
-		ui.Box(c).Width(3.25).Shrink(0)
-		a.sbmoPluginBadge(c, p)
+		f := a.sbFootBegin(c, row, k)
+		row.Children(func() {
+			more := a.palMoreButton(c, p) // menus_more.go
+			a.palMoreMenu(c, p, more)
+			a.sxSettingsChip(c, p) // SettingsWindowChip ml-1 (sx_sidebar.go)
+			a.ux28Pill(c, p)       // ux28_snooze.go: Snoozed N
+			a.bgRunPill(c, p)      // ux_bg_runs.go: Background N
+			a.ux49Dialog(c, p)     // ux49_custom_snooze.go: Snooze until
+			a.ux54Dialog(c, p)     // ux54_pr_checkout.go: Check out pull request
+			a.ux42Filter(c, p)     // ux42_scope_picker.go: filter by project
+			if a.sidebarMode == "project" {
+				a.sbmoProjUpdateBadge(c, p) // ProjectSidebar's rounded-full Update Badge
+			} else if sbUpdateBadgeButton != nil {
+				sbUpdateBadgeButton(a, c, p) // the Update Badge, right after More
+			}
+			ui.Spacer(c)
+			a.quotaMarks(c, p, a.quotaHere(), row.LayoutBounds().W, f.taken()) // quota_glance.go
+			a.pjCrystalDock(c, p)                                              // CrystalDock ml-auto mr-1, then PluginUpdatesBadge
+			ui.Box(c).Width(3.25).Shrink(0)
+			a.sbmoPluginBadge(c, p)
+		})
+		f.end(a, c)
 	})
-	f.end(a, c)
 }
 
 func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {

@@ -326,8 +326,9 @@ func (a *App) ux38Banner(c *ui.Context, p *theme.Palette, id string) {
 	})
 }
 
-// ux38Pill is the footer's Archived N, in Chats and Projects.
-func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
+// ux38Pill is the Archived N pill, on its own left-aligned row above the
+// footer in Chats, Smart and Projects.
+func (a *App) ux38Pill(c *ui.Context, p *theme.Palette, aboveBorder bool, padRight, padLeft float32) {
 	sh := &ux38Shelf
 	var list []*api.Thread
 	if a.ux38Hides() {
@@ -338,79 +339,84 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	label := i18n.T("sidebar.archive.shelf", "Archived") + " " + itoa(len(list))
-	ui.Box(c).Width(4.875).Shrink(0)
-	b := ui.ButtonBase(c.Key("ux38-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
-	if a.sbmoPillLook(c, p, b, sbIArchive, label) {
-		b.Tooltip(label)
+	padBot := float32(0)
+	if aboveBorder {
+		padBot = 4.875
 	}
-	if b.Clicked() {
-		sh.open = !sh.open
-		sh.focusQ = sh.open
-	}
-	if !sh.pres.shown(sh.open) {
-		return
-	}
-	keep := true
-	ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
-		// Wider and taller than a menu: it holds every archived thread,
-		// and they only pile up (Discord: WuSix).
-		menuPanel(panel, p, 300).MaxHeight(480)
-		panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
-		v := sh.pres.progress(panel, sh.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
-		sc := .95 + .05*v
-		panel.TransformOrigin(0, 1).Opacity(v).Scale(sc, sc)
-		if !sh.open {
-			panel.IgnoreInput(true)
+	ui.Row(c.Key("ux38-row")).Shrink(0).Padding(3.25, padRight, padBot, padLeft).AlignItems(ui.Center).Children(func() {
+		b := ui.ButtonBase(c.Key("ux38-pill")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(label)
+		if a.sbmoPillLook(c, p, b, sbIArchive, label) {
+			b.Tooltip(label)
 		}
-		panel.Children(func() {
-			if len(list) > ux38FilterFrom {
-				ui.Box(c.Key("ux38-q")).Shrink(0).Padding(1.625, 1.625, 4.875, 1.625).Children(func() {
-					in := ui.TextInputBase(c.Key("in"), &sh.q).FillWidth().Height(26).Radius(radiusSm).
-						Background(p.Muted.Alpha(0.6)).Padding(0, 8.125).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-						Placeholder(i18n.T("common.searchThreads", "Search threads")).PlaceholderColor(p.MutedForeground).
-						Label(i18n.T("common.searchThreads", "Search threads"))
-					if sh.focusQ {
-						sh.focusQ = false
-						in.Focus()
-					}
-					in.OnTextKey(func(k ui.TextKey) bool {
-						if k.Key == ui.KeyEscape && sh.q != "" {
-							sh.q = ""
-							return true
-						}
-						return false
-					})
-				})
-			} else {
-				sh.q = ""
+		if b.Clicked() {
+			sh.open = !sh.open
+			sh.focusQ = sh.open
+		}
+		if !sh.pres.shown(sh.open) {
+			return
+		}
+		keep := true
+		ui.PopoverBase(c, b, &keep, func(panel ui.Element) {
+			// Wider and taller than a menu: it holds every archived thread,
+			// and they only pile up (Discord: WuSix).
+			menuPanel(panel, p, 300).MaxHeight(480)
+			panel.AttachTo(b, ui.AnchorTopLeft, ui.AnchorBottomLeft).Margin(0, 0, 6.5, 0)
+			v := sh.pres.progress(panel, sh.open, radixDuration, ui.CubicBezier(.23, 1, .32, 1))
+			sc := .95 + .05*v
+			panel.TransformOrigin(0, 1).Opacity(v).Scale(sc, sc)
+			if !sh.open {
+				panel.IgnoreInput(true)
 			}
-			list := a.ux38Filter(list, sh.q)
-			ui.Scroll(c.Key("ux38-list")).Grow(1).Shrink(1).Children(func() {
-				if len(list) == 0 {
-					ui.Text(c, i18n.T("commandPalette.noResults", "No results found.")).Padding(6.5).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-					return
+			panel.Children(func() {
+				if len(list) > ux38FilterFrom {
+					ui.Box(c.Key("ux38-q")).Shrink(0).Padding(1.625, 1.625, 4.875, 1.625).Children(func() {
+						in := ui.TextInputBase(c.Key("in"), &sh.q).FillWidth().Height(26).Radius(radiusSm).
+							Background(p.Muted.Alpha(0.6)).Padding(0, 8.125).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+							Placeholder(i18n.T("common.searchThreads", "Search threads")).PlaceholderColor(p.MutedForeground).
+							Label(i18n.T("common.searchThreads", "Search threads"))
+						if sh.focusQ {
+							sh.focusQ = false
+							in.Focus()
+						}
+						in.OnTextKey(func(k ui.TextKey) bool {
+							if k.Key == ui.KeyEscape && sh.q != "" {
+								sh.q = ""
+								return true
+							}
+							return false
+						})
+					})
+				} else {
+					sh.q = ""
 				}
-				if a.sidebarMode != "project" {
-					for _, t := range list {
-						a.ux38Row(c, p, t, false)
+				list := a.ux38Filter(list, sh.q)
+				ui.Scroll(c.Key("ux38-list")).Grow(1).Shrink(1).Children(func() {
+					if len(list) == 0 {
+						ui.Text(c, i18n.T("commandPalette.noResults", "No results found.")).Padding(6.5).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+						return
 					}
-					return
-				}
-				for _, g := range a.ux38Groups(list) {
-					a.ux38GroupHeader(c, p, &g)
-					if ux38Shelf.closed[g.id] {
-						continue
+					if a.sidebarMode != "project" {
+						for _, t := range list {
+							a.ux38Row(c, p, t, false)
+						}
+						return
 					}
-					for _, t := range g.threads {
-						a.ux38Row(c, p, t, true)
+					for _, g := range a.ux38Groups(list) {
+						a.ux38GroupHeader(c, p, &g)
+						if ux38Shelf.closed[g.id] {
+							continue
+						}
+						for _, t := range g.threads {
+							a.ux38Row(c, p, t, true)
+						}
 					}
-				}
+				})
 			})
 		})
+		if !keep {
+			sh.open = false
+		}
 	})
-	if !keep {
-		sh.open = false
-	}
 }
 
 // ux38Row is one archived thread in the pill's list: a click opens it;

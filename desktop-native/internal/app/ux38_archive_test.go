@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 func TestUx38ArchiveHides(t *testing.T) {
@@ -417,4 +419,128 @@ func TestUx38BatchSelectTopRowsUnreadAndLeadTree(t *testing.T) {
 	ok(a.ux38ArchiveMany([]string{"g", "l", "c"}) == 2 && !ux38Archived(a.threadByID("c")) && a.toasts[0].title == "Archived 2 conversations", "lead tree + cron")
 	a.ux38Unarchive("l")
 	ok(sbThreadMeta(a.threadByID("l")).GtdStatus == "inbox" && sbThreadMeta(a.threadByID("k")).GtdStatus == "inbox" && sbThreadMeta(a.threadByID("g")).GtdStatus == "todo", "lead undo")
+}
+
+// Archived N sits on its own left-aligned row above the footer in non-GTD
+// modes (leaving the footer free so quota figures fit even at the narrowest
+// 200px sidebar width), stays hidden in GTD, and still opens its popover.
+func TestUx38ArchiveRowAndNarrowQuotaFit(t *testing.T) {
+	prevLang := i18n.Language()
+	i18n.SetLanguage("en")
+	store, path := filepath.Join(t.TempDir(), "local.json"), cvLocalPath
+	cvLocalPath = func() string { return store }
+	ux38Shelf.open = false
+	ux38Shelf.q = ""
+	t.Cleanup(func() {
+		ux38Shelf.open = false
+		ux38Shelf.q = ""
+		localFiles.flush()
+		cvLocalPath = path
+		i18n.SetLanguage(prevLang)
+	})
+
+	a, _ := liveApp()
+	if a.client == nil {
+		a.client = api.NewClient("http://127.0.0.1:1")
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	ws1, ws2 := "p1", "p2"
+	a.sb.workspaces = []api.Workspace{{ID: ws1, Name: "Alpha"}, {ID: ws2, Name: "Beta"}}
+	a.threads = []api.Thread{
+		{ID: "t1", Title: "Active chat", WorkspaceID: &ws1, UpdatedAt: now},
+		{ID: "a1", Title: "Archived chat 1", WorkspaceID: &ws1, Metadata: json.RawMessage(`{"gtdStatus":"archived"}`), UpdatedAt: now},
+		{ID: "a2", Title: "Archived chat 2", WorkspaceID: &ws2, Metadata: json.RawMessage(`{"gtdStatus":"archived"}`), UpdatedAt: now},
+	}
+	a.threadsReady = true
+	a.goneThreads = map[string]bool{}
+	a.sb.quota.from = map[string]*quotaFrom{
+		"": {
+			at: time.Now(),
+			accounts: []api.QuotaAccount{
+				quotaAcct("cc", "claude", quotaWin("5 hours", 94)),
+				quotaAcct("cx", "codex", quotaWin("7 days", 7)),
+			},
+		},
+	}
+	const narrowW float32 = 200
+	a.sidebarWidth = narrowW
+	a.sb.width = narrowW
+
+	tt := ui.NewTester(a.View, 1100, 760)
+	frames := func(n int) {
+		for range n {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+
+	for _, mode := range []string{"chrono", "project", "smart"} {
+		a.sidebarMode = mode
+		a.sb.width = narrowW
+		a.sidebarWidth = narrowW
+		a.sbTouch()
+		frames(30)
+
+		pill, ok := tt.Find("Archived 2")
+		if !ok {
+			t.Fatalf("%s: Archived 2 pill not shown; texts %q", mode, tt.Texts())
+		}
+		more, ok := tt.Find("More")
+		if !ok {
+			t.Fatalf("%s: More button not found; texts %q", mode, tt.Texts())
+		}
+		if pill.Y+pill.H > more.Y {
+			t.Errorf("%s: Archived pill (%+v) is not above footer More (%+v)", mode, pill, more)
+		}
+		if abs32f(pill.X-more.X) > 2 {
+			t.Errorf("%s: Archived pill X=%.1f not left-aligned with More X=%.1f", mode, pill.X, more.X)
+		}
+		for _, fig := range []string{"6%", "93%"} {
+			r, ok := tt.Find(fig)
+			if !ok {
+				t.Errorf("%s: narrow sidebar (%.0f) missing quota figure %s; texts %q", mode, narrowW, fig, tt.Texts())
+				continue
+			}
+			if r.X+r.W > narrowW {
+				t.Errorf("%s: quota figure %s extends past sidebar right edge %.0f: %+v", mode, fig, narrowW, r)
+			}
+			if abs32f((r.Y+r.H/2)-(more.Y+more.H/2)) > 8 {
+				t.Errorf("%s: quota figure %s (%+v) is not on footer row with More (%+v)", mode, fig, r, more)
+			}
+		}
+
+		// Clicking the pill opens the archived threads popover.
+		if mode == "chrono" {
+			tt.ClickAt(pill.X+pill.W/2, pill.Y+pill.H/2)
+			frames(20)
+			if !ux38Shelf.open || !tt.HasText("Archived chat 1") {
+				t.Errorf("%s: clicking Archived pill did not open list (open=%v); texts %q", mode, ux38Shelf.open, tt.Texts())
+			}
+			tt.Key(0, ui.KeyEscape)
+			frames(20)
+			if ux38Shelf.open {
+				t.Errorf("%s: Escape did not close Archived popover", mode)
+			}
+		}
+	}
+
+	// GTD keeps archived threads in the list and does not show the Archived pill.
+	a.sidebarMode = "gtd"
+	a.sb.width = narrowW
+	a.sidebarWidth = narrowW
+	a.sbTouch()
+	frames(30)
+	if tt.HasText("Archived 2") || len(tt.FindAll("Archived 2")) > 0 {
+		t.Errorf("gtd: should not show Archived pill; texts %q", tt.Texts())
+	}
+	for _, fig := range []string{"6%", "93%"} {
+		r, ok := tt.Find(fig)
+		if !ok {
+			t.Errorf("gtd: narrow sidebar (%.0f) missing quota figure %s; texts %q", narrowW, fig, tt.Texts())
+			continue
+		}
+		if r.X+r.W > narrowW {
+			t.Errorf("gtd: quota figure %s extends past sidebar right edge %.0f: %+v", fig, narrowW, r)
+		}
+	}
 }

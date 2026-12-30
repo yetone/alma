@@ -148,6 +148,8 @@ func (a *App) ux42Filter(c *ui.Context, p *theme.Palette) {
 		}
 		a.sbmoPillLook(c, p, b, icon, label)
 	} else {
+		// Count the 22.75px icon button (the 4.875px gap fits inside sbFootBegin's 6.5px reserve).
+		a.sbFootFixed(22.75)
 		fg := p.MutedForeground.Alpha(0.8)
 		if b.Hovered() || ux42.open {
 			fg = p.Foreground
