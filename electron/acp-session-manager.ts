@@ -108,6 +108,16 @@ interface ACPSessionUpdateNotification {
  */
 /** The adapters' "allow always" answers that end with the agent's session (codex-acp). */
 const SESSION_ALLOW_OPTIONS = new Set(['allow_for_session', 'allow_session', 'allow_permissions_session']);
+/** Session updates representing real agent activity that refresh the idle clock. */
+const ACTIVITY_SESSION_UPDATES = new Set([
+    'agent_message_chunk',
+    'agent_thought_chunk',
+    'user_message_chunk',
+    'tool_call',
+    'tool_call_update',
+    'plan',
+    'usage_update',
+]);
 type ACPPermissionOptionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
 
 /**
@@ -242,8 +252,12 @@ interface ACPSession {
     currentModelId?: string;
     /** Prompt turns the agent has not ended yet (acp-turn-guard). An agent with one is never reaped. */
     activePrompts: number;
-    /** Last time a prompt started or ended (or the session was created) — the idle clock. */
+    /** Monotonic prompt turn counter incremented on prompt start to guard async reaper transitions. */
+    promptGen?: number;
+    /** Last time a prompt started or ended (or the session was created), or active session traffic arrived — the idle clock. */
     lastActiveAt: number;
+    /** Whether the reaper last observed surviving turn-spawned background processes for this idle session. */
+    bgRunning?: boolean;
     /** The conversation the agent's commands belong to (ALMA_THREAD_ID; acp-thread-env.ts). */
     almaThreadId: string;
     /** Where the in-flight turn's message id is kept for the agent's commands (ALMA_TURN_FILE). */
@@ -496,6 +510,8 @@ class ACPSessionManager {
     onContextUsage?: (threadId: string, totalTokens: number, contextWindow: number) => void;
     private compactionStatusCallback: ACPCompactionStatusCallback | null = null;
     private reapTimer: ReturnType<typeof setInterval> | null = null;
+    private reapInFlight: Promise<void> | null = null;
+    private reapPending = false;
     private settingsSource: (() => unknown) | null = null;
     private secretsSource: AcpSecretsSource | null = null;
 
@@ -601,6 +617,10 @@ class ACPSessionManager {
                 const agyFolder = isAgyCommand(session.config.agent?.command ?? session.config.command) ? new AgySubagentFolder() : null;
                 session.agyFolder = agyFolder ?? undefined;
                 client.sessionUpdate = (params: ACPSessionUpdateNotification) => {
+                    const updateKind = params?.update?.sessionUpdate;
+                    if (typeof updateKind === 'string' && ACTIVITY_SESSION_UPDATES.has(updateKind)) {
+                        this.touchSession(session);
+                    }
                     // The agent's own compaction arrives as assistant text ("Compacting...",
                     // "Compacting completed."). Show it with Alma's compacting indicator and
                     // keep it out of the reply, which already sits under a compaction card;
@@ -719,7 +739,7 @@ class ACPSessionManager {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
                 client.extMethod = async (method: string, params: any) => {
                     if (method === 'elicitation/create') {
-                        return this.handleElicitationCreate(params, requestThreadIdForElicit(), providerId);
+                        return this.handleElicitationCreate(session, params, requestThreadIdForElicit(), providerId);
                     }
                     if (previousExtMethod) {
                         return previousExtMethod(method, params);
@@ -888,97 +908,127 @@ class ACPSessionManager {
                 // Set up permission request handler for ACP tool calls
                 if (typeof client.setPermissionRequestHandler === 'function') {
                     client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
-                        const toolName = acpPermissionToolName(params.toolCall);
-                        const rawInputText = formatRawInputForDisplay(params.toolCall.rawInput);
-                        const hooksContext = toolHooksContext.getContext();
-                        const isSubagentExecution = hooksContext?.sessionId?.startsWith('subagent:') === true;
-                        const requestThreadId = session.config.requestThreadId || session.threadId;
+                        this.touchSession(session);
+                        try {
+                            const toolName = acpPermissionToolName(params.toolCall);
+                            const rawInputText = formatRawInputForDisplay(params.toolCall.rawInput);
+                            const hooksContext = toolHooksContext.getContext();
+                            const isSubagentExecution = hooksContext?.sessionId?.startsWith('subagent:') === true;
+                            const requestThreadId = session.config.requestThreadId || session.threadId;
 
-                        // AskUserQuestion surfaced as a permission request (older Claude, or
-                        // Codex's requestUserInput): render the interactive question card
-                        // instead of the binary allow/deny dialog and select the answer option.
-                        const parsedQuestion = parseAskUserQuestionPermissionMeta((params as { _meta?: unknown })._meta);
-                        if (parsedQuestion) {
-                            return this.handlePermissionAskUserQuestion(parsedQuestion, params, requestThreadId, providerId, isSubagentExecution);
-                        }
+                            // AskUserQuestion surfaced as a permission request (older Claude, or
+                            // Codex's requestUserInput): render the interactive question card
+                            // instead of the binary allow/deny dialog and select the answer option.
+                            const parsedQuestion = parseAskUserQuestionPermissionMeta((params as { _meta?: unknown })._meta);
+                            if (parsedQuestion) {
+                                return await this.handlePermissionAskUserQuestion(parsedQuestion, params, requestThreadId, providerId, isSubagentExecution);
+                            }
 
-                        if (this.toolExecutionResultCallback) {
-                            this.toolExecutionResultCallback({
-                                toolCallId: params.toolCall.toolCallId,
-                                toolName,
-                                output: null,
-                                isError: false,
-                                status: 'permission-requested',
-                                threadId: requestThreadId,
-                                providerId,
-                            });
-                        }
-
-                        const approvalMessage = [
-                            `ACP requested permission for tool: ${toolName}`,
-                            params.toolCall.kind ? `Kind: ${params.toolCall.kind}` : null,
-                            rawInputText ? '' : null,
-                            rawInputText ? 'Input:' : null,
-                            rawInputText,
-                        ]
-                            .filter(Boolean)
-                            .join('\n');
-
-                        const approval = await requestToolApproval({
-                            source: 'acp',
-                            title: 'Allow ACP Tool Permission?',
-                            message: approvalMessage,
-                            confirmLabel: 'Allow',
-                            cancelLabel: 'Deny',
-                            type: 'warning',
-                            threadId: requestThreadId,
-                            metadata: {
-                                providerId,
-                                toolCallId: params.toolCall.toolCallId,
-                                toolName,
-                                kind: params.toolCall.kind,
-                                isSubagent: isSubagentExecution,
-                                source: hooksContext?.source,
-                            },
-                        });
-
-                        // "Allow in This Chat" is Alma's own grant, kept by thread: the agent's
-                        // allow_always is saved in its config for every chat (allowOption in
-                        // server-go/internal/acpsession/updates.go; Discord: humorce).
-                        const allowOption = params.options.find(o => o.kind === 'allow_once')
-                            ?? params.options.find(o => o.kind === 'allow_always' && SESSION_ALLOW_OPTIONS.has(o.optionId))
-                            ?? params.options.find(o => o.kind === 'allow_always');
-                        const rejectOption = params.options.find(o => o.kind === 'reject_once') ?? params.options.find(o => o.kind === 'reject_always');
-                        const approvalDecision = toPersistedApprovalDecision(approval);
-
-                        if (approval.approved && allowOption) {
                             if (this.toolExecutionResultCallback) {
                                 this.toolExecutionResultCallback({
                                     toolCallId: params.toolCall.toolCallId,
                                     toolName,
                                     output: null,
                                     isError: false,
-                                    status: 'approval-responded',
+                                    status: 'permission-requested',
                                     threadId: requestThreadId,
                                     providerId,
-                                    approvalDecision,
                                 });
                             }
-                            console.log(`[ACP] Permission approved for ${sessionKey}:`, toolName, allowOption.kind);
-                            return {
-                                outcome: {
-                                    outcome: 'selected',
-                                    optionId: allowOption.optionId,
-                                },
-                            };
-                        }
 
-                        if (!approval.approved && rejectOption) {
+                            const approvalMessage = [
+                                `ACP requested permission for tool: ${toolName}`,
+                                params.toolCall.kind ? `Kind: ${params.toolCall.kind}` : null,
+                                rawInputText ? '' : null,
+                                rawInputText ? 'Input:' : null,
+                                rawInputText,
+                            ]
+                                .filter(Boolean)
+                                .join('\n');
+
+                            const approval = await requestToolApproval({
+                                source: 'acp',
+                                title: 'Allow ACP Tool Permission?',
+                                message: approvalMessage,
+                                confirmLabel: 'Allow',
+                                cancelLabel: 'Deny',
+                                type: 'warning',
+                                threadId: requestThreadId,
+                                metadata: {
+                                    providerId,
+                                    toolCallId: params.toolCall.toolCallId,
+                                    toolName,
+                                    kind: params.toolCall.kind,
+                                    isSubagent: isSubagentExecution,
+                                    source: hooksContext?.source,
+                                },
+                            });
+
+                            // "Allow in This Chat" is Alma's own grant, kept by thread: the agent's
+                            // allow_always is saved in its config for every chat (allowOption in
+                            // server-go/internal/acpsession/updates.go; Discord: humorce).
+                            const allowOption =
+                                params.options.find(o => o.kind === 'allow_once') ??
+                                params.options.find(o => o.kind === 'allow_always' && SESSION_ALLOW_OPTIONS.has(o.optionId)) ??
+                                params.options.find(o => o.kind === 'allow_always');
+                            const rejectOption = params.options.find(o => o.kind === 'reject_once') ?? params.options.find(o => o.kind === 'reject_always');
+                            const approvalDecision = toPersistedApprovalDecision(approval);
+
+                            if (approval.approved && allowOption) {
+                                if (this.toolExecutionResultCallback) {
+                                    this.toolExecutionResultCallback({
+                                        toolCallId: params.toolCall.toolCallId,
+                                        toolName,
+                                        output: null,
+                                        isError: false,
+                                        status: 'approval-responded',
+                                        threadId: requestThreadId,
+                                        providerId,
+                                        approvalDecision,
+                                    });
+                                }
+                                console.log(`[ACP] Permission approved for ${sessionKey}:`, toolName, allowOption.kind);
+                                return {
+                                    outcome: {
+                                        outcome: 'selected',
+                                        optionId: allowOption.optionId,
+                                    },
+                                };
+                            }
+
+                            if (!approval.approved && rejectOption) {
+                                if (this.toolExecutionResultCallback) {
+                                    this.toolExecutionResultCallback({
+                                        toolCallId: params.toolCall.toolCallId,
+                                        toolName,
+                                        output: approval.denyReason || approval.reason,
+                                        isError: true,
+                                        status: 'permission-denied',
+                                        threadId: requestThreadId,
+                                        providerId,
+                                        approvalDecision,
+                                    });
+                                }
+                                console.log(`[ACP] Permission denied for ${sessionKey}:`, toolName, approval.reason);
+                                return {
+                                    outcome: {
+                                        outcome: 'selected',
+                                        optionId: rejectOption.optionId,
+                                    },
+                                };
+                            }
+
+                            // Fallback when provider does not expose matching allow/reject options.
+                            // Prefer a safe cancelled outcome over selecting an unintended option.
+                            console.warn(`[ACP] No matching permission option found for ${sessionKey}:`, toolName, {
+                                approved: approval.approved,
+                                options: params.options.map(o => o.kind),
+                            });
                             if (this.toolExecutionResultCallback) {
                                 this.toolExecutionResultCallback({
                                     toolCallId: params.toolCall.toolCallId,
                                     toolName,
-                                    output: approval.denyReason || approval.reason,
+                                    output: approval.approved ? 'missing-allow-option' : approval.reason,
                                     isError: true,
                                     status: 'permission-denied',
                                     threadId: requestThreadId,
@@ -986,38 +1036,14 @@ class ACPSessionManager {
                                     approvalDecision,
                                 });
                             }
-                            console.log(`[ACP] Permission denied for ${sessionKey}:`, toolName, approval.reason);
                             return {
                                 outcome: {
-                                    outcome: 'selected',
-                                    optionId: rejectOption.optionId,
+                                    outcome: 'cancelled',
                                 },
                             };
+                        } finally {
+                            this.touchSession(session);
                         }
-
-                        // Fallback when provider does not expose matching allow/reject options.
-                        // Prefer a safe cancelled outcome over selecting an unintended option.
-                        console.warn(`[ACP] No matching permission option found for ${sessionKey}:`, toolName, {
-                            approved: approval.approved,
-                            options: params.options.map(o => o.kind),
-                        });
-                        if (this.toolExecutionResultCallback) {
-                            this.toolExecutionResultCallback({
-                                toolCallId: params.toolCall.toolCallId,
-                                toolName,
-                                output: approval.approved ? 'missing-allow-option' : approval.reason,
-                                isError: true,
-                                status: 'permission-denied',
-                                threadId: requestThreadId,
-                                providerId,
-                                approvalDecision,
-                            });
-                        }
-                        return {
-                            outcome: {
-                                outcome: 'cancelled',
-                            },
-                        };
                     });
                     console.log(`[ACP] Set up permission request handler for ${sessionKey}`);
                 }
@@ -1038,30 +1064,35 @@ class ACPSessionManager {
      * Renders the interactive question card and returns a `CreateElicitationResponse`
      * (`accept` with folded answers, or `decline`/`cancel`).
      */
-    private async handleElicitationCreate(params: unknown, threadId: string, providerId: string): Promise<Record<string, unknown>> {
-        const parsed = parseAskUserQuestionElicitation(params);
-        if (!parsed) {
-            // Not an AskUserQuestion-shaped form (url mode, or a generic MCP form we
-            // can't render) — decline so the agent treats it as skipped, not aborted.
-            return { action: 'decline' };
+    private async handleElicitationCreate(session: ACPSession, params: unknown, threadId: string, providerId: string): Promise<Record<string, unknown>> {
+        this.touchSession(session);
+        try {
+            const parsed = parseAskUserQuestionElicitation(params);
+            if (!parsed) {
+                // Not an AskUserQuestion-shaped form (url mode, or a generic MCP form we
+                // can't render) — decline so the agent treats it as skipped, not aborted.
+                return { action: 'decline' };
+            }
+
+            const toolCallId = this.extractToolCallId(params);
+            const result = await requestUserQuestion({
+                source: parsed.source,
+                questions: parsed.questions,
+                threadId,
+                metadata: {
+                    providerId,
+                    ...(toolCallId ? { toolCallId } : {}),
+                    source: toolHooksContext.getContext()?.source,
+                    isSubagent: this.isSubagentContext(),
+                },
+            });
+
+            if (result.action === 'cancel') return { action: 'cancel' };
+            if (result.action === 'decline') return { action: 'decline' };
+            return { action: 'accept', content: buildElicitationResponseContent(parsed, result.answers) };
+        } finally {
+            this.touchSession(session);
         }
-
-        const toolCallId = this.extractToolCallId(params);
-        const result = await requestUserQuestion({
-            source: parsed.source,
-            questions: parsed.questions,
-            threadId,
-            metadata: {
-                providerId,
-                ...(toolCallId ? { toolCallId } : {}),
-                source: toolHooksContext.getContext()?.source,
-                isSubagent: this.isSubagentContext(),
-            },
-        });
-
-        if (result.action === 'cancel') return { action: 'cancel' };
-        if (result.action === 'decline') return { action: 'decline' };
-        return { action: 'accept', content: buildElicitationResponseContent(parsed, result.answers) };
     }
 
     /**
@@ -1357,8 +1388,10 @@ class ACPSessionManager {
         guardAcpModel(model, {
             onPromptStart: () => {
                 session.activePrompts++;
+                session.promptGen = (session.promptGen ?? 0) + 1;
                 session.agyFolder?.newTurn();
                 session.lastActiveAt = Date.now();
+                session.bgRunning = false;
                 // The turn's message id, for `alma` commands the agent runs (ALMA_MESSAGE_ID).
                 writeAcpTurnState(session.turnFile, turnStateFor(session.almaThreadId, toolHooksContext.getContext()));
                 const treeRead = this.readAgentTree(session);
@@ -1444,9 +1477,21 @@ class ACPSessionManager {
     private ensureReaper(): void {
         if (this.reapTimer) return;
         this.reapTimer = setInterval(() => {
+            if (this.reapInFlight) {
+                this.reapPending = true;
+                return;
+            }
             void this.reapIdleSessions();
         }, ACP_REAP_INTERVAL_MS);
         this.reapTimer.unref?.();
+    }
+
+    /** Refresh lastActiveAt on active agent traffic without clearing bgRunning. */
+    private touchSession(session: ACPSession): void {
+        const now = Date.now();
+        if (now > session.lastActiveAt) {
+            session.lastActiveAt = now;
+        }
     }
 
     /**
@@ -1455,40 +1500,104 @@ class ACPSessionManager {
      * or with active turn-spawned background processes still alive under its tree.
      * Returns the keys it reaped.
      */
-    async reapIdleSessions(now: number = Date.now()): Promise<string[]> {
+    async reapIdleSessions(now?: number): Promise<string[]> {
+        while (this.reapInFlight) {
+            await this.reapInFlight;
+        }
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => {
+            release = resolve;
+        });
+        this.reapInFlight = gate;
+        if (now === undefined) {
+            this.reapPending = false;
+        }
+        try {
+            return await this.reapIdleSessionsLocked(now ?? Date.now());
+        } finally {
+            if (this.reapInFlight === gate) {
+                this.reapInFlight = null;
+            }
+            release();
+            if (this.reapPending && !this.reapInFlight) {
+                this.reapPending = false;
+                void this.reapIdleSessions();
+            }
+        }
+    }
+
+    private async reapIdleSessionsLocked(now: number): Promise<string[]> {
         const { ttlMs, maxIdle } = this.idleLimits();
+        const preTTL = Math.max(ttlMs - 2 * ACP_REAP_INTERVAL_MS, 1000);
+        const preCapMin = Math.max(ACP_MIN_IDLE_FOR_CAP_MS - 2 * ACP_REAP_INTERVAL_MS, 1000);
         const idle = [...this.sessions.entries()]
             .filter(([, s]) => s.activePrompts === 0)
-            .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt }))
+            .map(([key, session]) => ({
+                key,
+                session,
+                lastActiveAt: session.lastActiveAt,
+                bgRunning: !!session.bgRunning,
+                promptGen: session.promptGen ?? 0,
+            }))
             .sort((a, b) => a.lastActiveAt - b.lastActiveAt || a.session.createdAt.getTime() - b.session.createdAt.getTime() || a.key.localeCompare(b.key));
         if (idle.length === 0) return [];
 
-        const anyEligible = idle.some((e, index) => {
+        let anyEligible = false;
+        let needProcs = false;
+        for (let index = 0; index < idle.length; index++) {
+            const e = idle[index];
             const idleFor = now - e.lastActiveAt;
-            const overCap = idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
-            return overCap || idleFor >= ttlMs;
-        });
-        if (!anyEligible) return [];
+            const eligible = idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS);
+            const approaching = idleFor >= preTTL || (idle.length - index > maxIdle && idleFor >= preCapMin);
+            if (eligible) anyEligible = true;
+            if ((eligible || approaching || e.bgRunning) && e.session.sessionBaseline !== undefined && (acpAgentPid(e.session.provider) ?? 0) > 0) {
+                needProcs = true;
+            }
+        }
+        if (!anyEligible && !needProcs) return [];
 
-        const needsTable = idle.some(e => e.session.sessionBaseline !== undefined && acpAgentPid(e.session.provider) !== undefined);
         let trulyIdle = idle;
-        if (needsTable) {
+        if (needProcs) {
             const table = await listProcessesDetailed();
-            if (table.length > 0) {
+            if (table.length === 0) {
+                trulyIdle = idle.filter(e => !e.bgRunning);
+            } else {
                 trulyIdle = [];
                 for (let index = 0; index < idle.length; index++) {
                     const entry = idle[index];
                     const pid = acpAgentPid(entry.session.provider);
-                    if (pid && entry.session.sessionBaseline) {
+                    if (pid && pid > 0 && entry.session.sessionBaseline) {
                         const baseline = await entry.session.sessionBaseline;
                         if (baseline) {
                             const bg = backgroundProcesses(pid, baseline, table);
                             if (bg.length > 0) {
-                                const idleFor = now - entry.lastActiveAt;
-                                if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
-                                    console.log(
-                                        `[ACP] Deferring idle reap of ${entry.key} (idle ${Math.round(idleFor / 1000)}s): ${bg.length} background process(es) still running (${formatBackgroundProcesses(bg)})`
-                                    );
+                                const stillIdle =
+                                    this.sessions.get(entry.key) === entry.session &&
+                                    entry.session.activePrompts === 0 &&
+                                    (entry.session.promptGen ?? 0) === entry.promptGen;
+                                if (stillIdle) {
+                                    entry.session.bgRunning = true;
+                                    const idleFor = now - entry.lastActiveAt;
+                                    if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
+                                        console.log(
+                                            `[ACP] Deferring idle reap of ${entry.key} (idle ${Math.round(idleFor / 1000)}s): ${bg.length} background process(es) still running (${formatBackgroundProcesses(bg)})`
+                                        );
+                                    }
+                                }
+                                continue;
+                            }
+                            if (entry.bgRunning) {
+                                if (
+                                    this.sessions.get(entry.key) === entry.session &&
+                                    entry.session.activePrompts === 0 &&
+                                    entry.session.bgRunning &&
+                                    (entry.session.promptGen ?? 0) === entry.promptGen
+                                ) {
+                                    entry.session.bgRunning = false;
+                                    if (now > entry.session.lastActiveAt) {
+                                        entry.session.lastActiveAt = now;
+                                    }
+                                    console.log(`[ACP] Background process(es) exited for ${entry.key}; resetting idle timer`);
                                 }
                                 continue;
                             }
@@ -1500,13 +1609,22 @@ class ACPSessionManager {
         }
 
         const reaped: string[] = [];
-        trulyIdle.forEach(({ key, session, lastActiveAt }, index) => {
+        trulyIdle.forEach(({ key, session, lastActiveAt, bgRunning, promptGen }, index) => {
             const idleFor = now - lastActiveAt;
             const overCap = trulyIdle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
             if (!overCap && idleFor < ttlMs) return;
-            // Re-verify after any async process-table read: a prompt may have started
-            // or another cleanup may have already disposed this session.
-            if (this.sessions.get(key) !== session || session.activePrompts > 0 || session.lastActiveAt !== lastActiveAt) return;
+            // Re-verify after any async process-table read: a prompt may have started,
+            // activity may have arrived, bgRunning may have changed, or another cleanup
+            // may have already disposed this session.
+            if (
+                this.sessions.get(key) !== session ||
+                session.activePrompts > 0 ||
+                session.lastActiveAt !== lastActiveAt ||
+                !!session.bgRunning !== bgRunning ||
+                (session.promptGen ?? 0) !== promptGen
+            ) {
+                return;
+            }
             console.log(`[ACP] Reaping idle agent ${key} (idle ${Math.round(idleFor / 1000)}s${overCap ? ', over idle cap' : ''})`);
             this.disposeSession(key, session);
             reaped.push(key);
@@ -1651,6 +1769,7 @@ class ACPSessionManager {
         }
 
         this.sessions.clear();
+        this.reapPending = false;
         if (this.reapTimer) {
             clearInterval(this.reapTimer);
             this.reapTimer = null;

@@ -404,12 +404,25 @@ func TestManagerReapDefersWhileBackgroundProcessesAlive(t *testing.T) {
 		t.Fatalf("reaped session across turns while turn-1 bg job still alive: %v", got)
 	}
 
-	// Once the background job exits, the next reap reclaims the idle agent.
+	// Once the background job exits, the exit sweep resets the idle timer so
+	// the agent gets a fresh TTL to report back (#1586), then reaps at +TTL.
 	r.mu.Lock()
 	r.table = before
 	r.mu.Unlock()
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped immediately on bg exit instead of resetting idle timer: %v", got)
+	}
+	r.advance(5 * time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped 5s after bg exit: %v", got)
+	}
+	r.advance(AcpIdleTTL - 6*time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped 1s before post-exit TTL: %v", got)
+	}
+	r.advance(time.Second)
 	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) || r.m.Has("t1", "p") {
-		t.Fatalf("did not reap after bg job exited: %v", got)
+		t.Fatalf("did not reap after post-exit TTL elapsed: %v", got)
 	}
 }
 
@@ -519,12 +532,607 @@ func TestManagerReapWindowsDefersAndFormatsLogs(t *testing.T) {
 	if killed := r.m.killTurnCommands(s); killed != 0 {
 		t.Fatalf("windows killTurnCommands expected 0, got %d", killed)
 	}
-	// Once only conhost.exe remains, session is reaped.
+	// Once only conhost.exe remains, the exit sweep resets the idle timer and
+	// logs the exit; the session is reaped once the fresh TTL elapses.
 	r.mu.Lock()
+	logs = nil
 	r.table = append(slices.Clone(winBase), ProcessInfo{Pid: 210, Ppid: 201, Comm: "conhost.exe"})
 	r.mu.Unlock()
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("win-bg", "p") {
+		t.Fatalf("reaped immediately once only conhost remained: %v", got)
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], "Background process(es) exited for win-bg:p; resetting idle timer") {
+		t.Fatalf("expected bg-exit log, got: %v", logs)
+	}
+	r.advance(AcpIdleTTL - time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("win-bg", "p") {
+		t.Fatalf("reaped before post-exit TTL: %v", got)
+	}
+	r.advance(time.Second)
 	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"win-bg:p"}) || r.m.Has("win-bg", "p") {
-		t.Fatalf("did not reap once only conhost remained: %v", got)
+		t.Fatalf("did not reap after post-exit TTL once only conhost remained: %v", got)
 	}
 }
 
+func TestManagerReapBgExitPreExpiryProbe(t *testing.T) {
+	r := newRig(t)
+	var logs []string
+	r.m.d.Log = func(format string, a ...any) {
+		r.mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, a...))
+		r.mu.Unlock()
+	}
+	r.table = before
+	s := r.session("pre-expiry")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = during
+		r.mu.Unlock()
+		return nil, nil
+	})
+
+	// Pre-expiry probe at TTL - 1m observes the background job without logging a defer.
+	r.mu.Lock()
+	logs = nil
+	r.mu.Unlock()
+	r.advance(AcpIdleTTL - acpReapInterval)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("pre-expiry", "p") {
+		t.Fatalf("reaped at pre-expiry probe: %v", got)
+	}
+	if len(logs) != 0 {
+		t.Fatalf("unexpected log at pre-expiry probe: %v", logs)
+	}
+
+	// Background job exits at TTL - 5s, right before the TTL tick.
+	r.advance(acpReapInterval - 5*time.Second)
+	r.mu.Lock()
+	r.table = before
+	r.mu.Unlock()
+
+	// At TTL, the reaper detects the exit and resets the idle timer instead of reaping.
+	r.advance(5 * time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("pre-expiry", "p") {
+		t.Fatalf("reaped at TTL despite bg exiting 5s earlier: %v", got)
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], "Background process(es) exited for pre-expiry:p; resetting idle timer") {
+		t.Fatalf("expected bg-exit log, got: %v", logs)
+	}
+
+	// Spared until a full fresh TTL elapses after exit detection.
+	r.advance(AcpIdleTTL - time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("pre-expiry", "p") {
+		t.Fatalf("reaped early after pre-expiry exit: %v", got)
+	}
+	r.advance(time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"pre-expiry:p"}) || r.m.Has("pre-expiry", "p") {
+		t.Fatalf("did not reap at fresh TTL after pre-expiry exit: %v", got)
+	}
+}
+
+func TestManagerReapBgExitIdleCapMovesToNewest(t *testing.T) {
+	r := newRig(t)
+	nextPid := 200
+	r.m.d.Spawn = func(req SpawnRequest) (Agent, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.spawns = append(r.spawns, req)
+		a := &mgrAgent{pid: nextPid}
+		nextPid += 100
+		r.agents = append(r.agents, a)
+		return a, nil
+	}
+	baseTable := []ProcessInfo{
+		pi(alma, 1, "Alma"),
+		pi(200, alma, "codex-acp"),
+		pi(201, 200, "codex", 201),
+		pi(300, alma, "codex-acp"),
+		pi(400, alma, "codex-acp"),
+		pi(500, alma, "codex-acp"),
+		pi(600, alma, "codex-acp"),
+		pi(700, alma, "codex-acp"),
+		pi(800, alma, "codex-acp"),
+	}
+	r.table = baseTable
+
+	sA := r.session("a")
+	r.m.Prompt(context.Background(), sA, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = append(slices.Clone(baseTable), pi(250, 201, "/bin/zsh", 250), pi(251, 250, "python3", 250))
+		r.mu.Unlock()
+		return nil, nil
+	})
+	r.advance(time.Minute)
+	for _, id := range []string{"b", "c", "d", "e", "f"} {
+		r.session(id)
+		r.advance(time.Minute)
+	}
+	r.advance(AcpMinIdleForCap)
+
+	// Sweep 1: a has bg running (records bgRunning=true), b is evicted over cap.
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"b:p"}) {
+		t.Fatalf("sweep 1: expected [b:p], got %v", got)
+	}
+	// Add g so 6 sessions exist (a, c, d, e, f, g); advance so c..g are all >= AcpMinIdleForCap.
+	r.session("g")
+	r.advance(AcpMinIdleForCap)
+
+	// Background job in a exits.
+	r.mu.Lock()
+	r.table = baseTable
+	r.mu.Unlock()
+
+	// Sweep 2 (exit sweep): a is spared and its idle timer resets to now; c is evicted over cap.
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"c:p"}) {
+		t.Fatalf("sweep 2: expected [c:p] reaped and a spared, got %v", got)
+	}
+	if !r.m.Has("a", "p") {
+		t.Fatal("a was evicted on its bg-exit sweep")
+	}
+
+	// Sweep 3 (1m later): 5 sessions remain (d, e, f, g, a) with a now newest; d is evicted over cap.
+	r.advance(time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"d:p"}) {
+		t.Fatalf("sweep 3: expected [d:p] reaped with a at newest end, got %v", got)
+	}
+	if !r.m.Has("a", "p") {
+		t.Fatal("a was evicted even after moving to newest end of idle list")
+	}
+}
+
+func TestManagerReapTransientEmptyProcessTableSparesBgRunning(t *testing.T) {
+	r := newRig(t)
+	r.table = before
+	s := r.session("t1")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = during
+		r.mu.Unlock()
+		return nil, nil
+	})
+
+	// Observe bg process -> sets bgRunning = true.
+	r.advance(AcpIdleTTL + time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped while bg alive: %v", got)
+	}
+
+	// Transient ListProcesses() failure returns empty slice: must NOT reap.
+	r.mu.Lock()
+	r.table = nil
+	r.mu.Unlock()
+	r.advance(time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped during transient empty process table: %v", got)
+	}
+
+	// Process table recovers with bg exited -> detects exit & resets idle timer.
+	r.mu.Lock()
+	r.table = before
+	r.mu.Unlock()
+	r.advance(time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped immediately on recovery after bg exit: %v", got)
+	}
+
+	// After a full fresh TTL, reaped normally.
+	r.advance(AcpIdleTTL)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) || r.m.Has("t1", "p") {
+		t.Fatalf("did not reap after fresh TTL: %v", got)
+	}
+}
+
+func TestManagerOnPromptStartClearsBgRunning(t *testing.T) {
+	r := newRig(t)
+	r.table = before
+	s := r.session("t1")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = during
+		r.mu.Unlock()
+		return nil, nil
+	})
+
+	// Probe sees bg -> bgRunning = true.
+	r.advance(AcpIdleTTL)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+		t.Fatalf("reaped while bg alive: %v", got)
+	}
+
+	// Bg exits and a new prompt starts and finishes cleanly.
+	r.mu.Lock()
+	r.table = before
+	r.mu.Unlock()
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) { return nil, nil })
+
+	// Because OnPromptStart cleared bgRunning, the session reaps right at +TTL
+	// instead of falsely detecting a stale bg exit and granting a second TTL.
+	r.advance(AcpIdleTTL)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) || r.m.Has("t1", "p") {
+		t.Fatalf("stale bgRunning prevented reap at +TTL after new prompt: %v", got)
+	}
+}
+
+func TestManagerReapBgExitPreCapProbe(t *testing.T) {
+	r := newRig(t)
+	nextPid := 200
+	r.m.d.Spawn = func(req SpawnRequest) (Agent, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.spawns = append(r.spawns, req)
+		a := &mgrAgent{pid: nextPid}
+		nextPid += 100
+		r.agents = append(r.agents, a)
+		return a, nil
+	}
+	baseTable := []ProcessInfo{
+		pi(alma, 1, "Alma"),
+		pi(200, alma, "codex-acp"),
+		pi(201, 200, "codex", 201),
+		pi(300, alma, "codex-acp"),
+		pi(400, alma, "codex-acp"),
+		pi(500, alma, "codex-acp"),
+		pi(600, alma, "codex-acp"),
+		pi(700, alma, "codex-acp"),
+	}
+	r.table = baseTable
+
+	sA := r.session("a")
+	r.m.Prompt(context.Background(), sA, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = append(slices.Clone(baseTable), pi(250, 201, "/bin/zsh", 250))
+		r.mu.Unlock()
+		return nil, nil
+	})
+	for _, id := range []string{"b", "c", "d", "e"} {
+		r.session(id)
+	}
+
+	// Pre-cap probe at preCapMin (1m) sees bg on a -> sets bgRunning = true.
+	r.advance(AcpMinIdleForCap - acpReapInterval)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("a", "p") {
+		t.Fatalf("unexpected reap at pre-cap probe: %v", got)
+	}
+
+	// Bg exits 5s before AcpMinIdleForCap (2m).
+	r.advance(acpReapInterval - 5*time.Second)
+	r.mu.Lock()
+	r.table = baseTable
+	r.mu.Unlock()
+
+	// At AcpMinIdleForCap (2m), exit is detected -> a is spared and timer reset.
+	r.advance(5 * time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("a", "p") {
+		t.Fatalf("reaped a at AcpMinIdleForCap despite pre-cap bg exit: %v", got)
+	}
+}
+
+func TestManagerReapPreExpiryProbePhaseOffset(t *testing.T) {
+	r := newRig(t)
+	var logs []string
+	r.m.d.Log = func(format string, a ...any) {
+		r.mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, a...))
+		r.mu.Unlock()
+	}
+	r.table = before
+	s := r.session("phase-56")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = during
+		r.mu.Unlock()
+		return nil, nil
+	})
+
+	// Periodic ticks land at :56 relative to prompt settle (8m56s, 9m56s, 10m56s).
+	// With preTTL = ttl - 2*acpReapInterval (8m), 8m56s arms bgRunning without logging a defer.
+	r.mu.Lock()
+	logs = nil
+	r.mu.Unlock()
+	r.advance(8*time.Minute + 56*time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("phase-56", "p") {
+		t.Fatalf("reaped at 8m56s pre-expiry probe: %v", got)
+	}
+	if len(logs) != 0 {
+		t.Fatalf("unexpected log at 8m56s probe: %v", logs)
+	}
+
+	// Background job exits at 9m55s (1s before the 9m56s tick).
+	r.advance(59 * time.Second)
+	r.mu.Lock()
+	r.table = before
+	r.mu.Unlock()
+
+	// At 9m56s, reaper detects exit and resets idle timer to 9m56s.
+	r.advance(time.Second)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("phase-56", "p") {
+		t.Fatalf("reaped at 9m56s after bg exited at 9m55s: %v", got)
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], "Background process(es) exited for phase-56:p; resetting idle timer") {
+		t.Fatalf("expected bg-exit log at 9m56s, got: %v", logs)
+	}
+
+	// At 10m56s (past original TTL), session is still alive with its fresh TTL.
+	r.advance(time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("phase-56", "p") {
+		t.Fatalf("reaped at 10m56s despite fresh TTL from 9m56s: %v", got)
+	}
+
+	// At 19m56s (9m56s + AcpIdleTTL), session is reaped.
+	r.advance(AcpIdleTTL - time.Minute)
+	if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"phase-56:p"}) || r.m.Has("phase-56", "p") {
+		t.Fatalf("did not reap at 19m56s: %v", got)
+	}
+}
+
+func TestManagerReapIdleSerializesConcurrentSweeps(t *testing.T) {
+	r := newRig(t)
+	var logs []string
+	r.m.d.Log = func(format string, a ...any) {
+		r.mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, a...))
+		r.mu.Unlock()
+	}
+	r.table = before
+	s := r.session("serial")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = during
+		r.mu.Unlock()
+		return nil, nil
+	})
+
+	// Arm bgRunning at preTTL.
+	r.advance(AcpIdleTTL - 2*acpReapInterval)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+		t.Fatalf("unexpected reap: %v", got)
+	}
+
+	// Bg exits past TTL; pause the first ListProcesses call while a second ReapIdle arrives.
+	r.advance(2*acpReapInterval + time.Second)
+	r.mu.Lock()
+	r.table = before
+	logs = nil
+	r.mu.Unlock()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var callMu sync.Mutex
+	inFlight, maxInFlight, calls := 0, 0, 0
+	r.m.d.ListProcesses = func() []ProcessInfo {
+		callMu.Lock()
+		calls++
+		inFlight++
+		if inFlight > maxInFlight {
+			maxInFlight = inFlight
+		}
+		first := calls == 1
+		callMu.Unlock()
+		if first {
+			close(entered)
+			<-release
+		}
+		callMu.Lock()
+		inFlight--
+		callMu.Unlock()
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.table
+	}
+
+	now := r.m.d.Now()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	var got1, got2 []string
+	go func() {
+		defer wg.Done()
+		got1 = r.m.ReapIdle(now)
+	}()
+	<-entered
+	go func() {
+		defer wg.Done()
+		got2 = r.m.ReapIdle(now)
+	}()
+	// Give the second goroutine a moment to hit reapMu before releasing the first sweep.
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	if len(got1) != 0 || len(got2) != 0 || !r.m.Has("serial", "p") {
+		t.Fatalf("unexpected reap during serialized sweeps: %v %v", got1, got2)
+	}
+	callMu.Lock()
+	gotCalls, gotMax := calls, maxInFlight
+	callMu.Unlock()
+	if gotMax != 1 || gotCalls != 1 {
+		t.Fatalf("expected serialized single process-table scan (calls=1, maxInFlight=1), got calls=%d maxInFlight=%d", gotCalls, gotMax)
+	}
+	r.mu.Lock()
+	exitLogs := 0
+	for _, line := range logs {
+		if strings.Contains(line, "Background process(es) exited for serial:p") {
+			exitLogs++
+		}
+	}
+	r.mu.Unlock()
+	if exitLogs != 1 {
+		t.Fatalf("expected exactly 1 bg-exit log, got %d (%v)", exitLogs, logs)
+	}
+}
+
+func TestManagerReapIdlePromptGenGuardsConcurrentPrompt(t *testing.T) {
+	t.Run("phase3_does_not_mark_new_prompt_child_as_bgRunning", func(t *testing.T) {
+		r := newRig(t)
+		r.table = before
+		s := r.session("pgen-p3")
+		r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+			time.Sleep(15 * time.Millisecond)
+			return nil, nil
+		})
+
+		// Advance to preTTL so ReapIdle inspects ListProcesses.
+		r.advance(AcpIdleTTL - 2*acpReapInterval)
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var once sync.Once
+		r.m.d.ListProcesses = func() []ProcessInfo {
+			blocked := false
+			once.Do(func() {
+				blocked = true
+				close(entered)
+				<-release
+			})
+			if blocked {
+				// Return a table showing Turn 2's foreground child process.
+				return during
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.table
+		}
+
+		reapDone := make(chan []string, 1)
+		go func() {
+			reapDone <- r.m.ReapIdle(r.m.d.Now())
+		}()
+		<-entered
+
+		// Turn 2 starts (promptGen++) and settles back to activePrompts == 0 while ReapIdle #1
+		// is still paused in ListProcesses (OnPromptSettled blocks on reapMu).
+		promptDone := make(chan struct{})
+		go func() {
+			r.m.Prompt(context.Background(), s, "sid", func() (any, error) { return nil, nil })
+			close(promptDone)
+		}()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			s.mu.Lock()
+			settled := s.promptGen >= 2 && s.activePrompts == 0
+			s.mu.Unlock()
+			if settled || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+
+		close(release)
+		if got := <-reapDone; len(got) != 0 {
+			t.Fatalf("unexpected reap: %v", got)
+		}
+		<-promptDone
+
+		// Because promptGen guarded Phase 3, bgRunning must NOT have been set from Turn 2's
+		// foreground child, so advancing one full TTL reaps cleanly immediately.
+		r.advance(AcpIdleTTL)
+		if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"pgen-p3:p"}) || r.m.Has("pgen-p3", "p") {
+			t.Fatalf("stale Phase 3 probe set bgRunning across promptGen: got %v", got)
+		}
+	})
+
+	t.Run("phase4_does_not_reap_after_same_timestamp_prompt", func(t *testing.T) {
+		r := newRig(t)
+		r.table = before
+		s := r.session("pgen-p4")
+		r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+			time.Sleep(15 * time.Millisecond)
+			return nil, nil
+		})
+
+		// Pass future expiry timestamp while r.now stays frozen so Turn 2 settles with
+		// the exact same lastActiveAt timestamp as the Phase 1 snapshot — only promptGen differs.
+		futureNow := r.m.d.Now().Add(AcpIdleTTL)
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var once sync.Once
+		r.m.d.ListProcesses = func() []ProcessInfo {
+			once.Do(func() {
+				close(entered)
+				<-release
+			})
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return r.table
+		}
+
+		reapDone := make(chan []string, 1)
+		go func() {
+			reapDone <- r.m.ReapIdle(futureNow)
+		}()
+		<-entered
+
+		promptDone := make(chan struct{})
+		go func() {
+			r.m.Prompt(context.Background(), s, "sid", func() (any, error) { return nil, nil })
+			close(promptDone)
+		}()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			s.mu.Lock()
+			settled := s.promptGen >= 2 && s.activePrompts == 0
+			s.mu.Unlock()
+			if settled || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+
+		close(release)
+		if got := <-reapDone; len(got) != 0 || !r.m.Has("pgen-p4", "p") {
+			t.Fatalf("Phase 4 reaped session despite newer promptGen: got %v", got)
+		}
+		<-promptDone
+	})
+}
+
+func TestManagerReapIdleDisposedDuringListProcessesSkipsBgExitLog(t *testing.T) {
+	r := newRig(t)
+	var logs []string
+	r.m.d.Log = func(format string, a ...any) {
+		r.mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, a...))
+		r.mu.Unlock()
+	}
+	r.table = before
+	s := r.session("disposed-mid-probe")
+	r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+		time.Sleep(15 * time.Millisecond)
+		r.mu.Lock()
+		r.table = during
+		r.mu.Unlock()
+		return nil, nil
+	})
+
+	// Arm bgRunning at preTTL.
+	r.advance(AcpIdleTTL - 2*acpReapInterval)
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+		t.Fatalf("unexpected reap: %v", got)
+	}
+
+	// Dispose the session while ListProcesses() is executing and returning the exited table.
+	r.advance(2 * acpReapInterval)
+	r.mu.Lock()
+	logs = nil
+	r.mu.Unlock()
+	r.m.d.ListProcesses = func() []ProcessInfo {
+		r.m.CleanupThread("disposed-mid-probe")
+		return before
+	}
+
+	if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+		t.Fatalf("unexpected reap for already-disposed session: %v", got)
+	}
+	r.mu.Lock()
+	gotLogs := append([]string{}, logs...)
+	r.mu.Unlock()
+	for _, line := range gotLogs {
+		if strings.Contains(line, "Background process(es) exited") || strings.Contains(line, "Deferring idle reap") {
+			t.Fatalf("disposed session emitted spurious Phase 3 log: %v", gotLogs)
+		}
+	}
+}

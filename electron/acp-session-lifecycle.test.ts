@@ -92,6 +92,8 @@ function fakeProvider() {
 vi.mock('@mcpc-tech/acp-ai-provider', () => ({ createACPProvider: vi.fn(() => fakeProvider()) }));
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
+import { requestToolApproval } from './tool-approval';
+import { requestUserQuestion } from './user-question';
 import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpIdleLimitsFromSettings, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
 
 // A project folder must be here: a missing one is an error, not a spawn that fails.
@@ -331,13 +333,577 @@ describe('idle reaping', () => {
             expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
             expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
 
-            // Once the background job exits, the next reap reclaims the idle agent.
+            // Once the background job exits, the exit sweep resets the idle timer so
+            // the agent gets a fresh TTL to report back (#1586), then reaps at +TTL.
+            // Step 2s off the 60s periodic reaper boundary so the explicit reapIdleSessions()
+            // below observes the final TTL expiry rather than the interval timer beating it.
+            logSpy.mockClear();
+            vi.advanceTimersByTime(2_000);
             currentTable = baseTable;
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
+            expect(logSpy.mock.calls.some(args => String(args[0]).includes('Background process(es) exited for bg-job:codex; resetting idle timer'))).toBe(true);
+
+            vi.advanceTimersByTime(5_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
+
+            await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS - 6_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
+
+            vi.advanceTimersByTime(1_000);
             expect(await acpSessionManager.reapIdleSessions()).toEqual(['bg-job:codex']);
             expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(false);
         } finally {
             logSpy.mockRestore();
         }
+    });
+
+    it('pre-expiry probe detects background exit right before TTL instead of reaping immediately (#1586)', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const baseTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        const withBgTable = [...baseTable, row(300, 201, '/bin/zsh', 300), row(301, 300, 'sleep', 300)];
+        let currentTable = baseTable;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            const provider = await acpSessionManager.getOrCreateSession('pre-expiry', 'codex', config());
+            await (provider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = withBgTable;
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Pre-expiry probe at TTL - 1m observes bg without logging a defer.
+            logSpy.mockClear();
+            await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS - 60_000);
+            await flush();
+            expect(acpSessionManager.hasSession('pre-expiry', 'codex')).toBe(true);
+            expect(logSpy.mock.calls.some(args => String(args[0]).includes('Deferring idle reap'))).toBe(false);
+
+            // Background job exits 5s before TTL.
+            await vi.advanceTimersByTimeAsync(55_000);
+            currentTable = baseTable;
+
+            // At TTL, reaper detects exit and resets idle timer instead of reaping.
+            await vi.advanceTimersByTimeAsync(5_000);
+            await flush();
+            expect(acpSessionManager.hasSession('pre-expiry', 'codex')).toBe(true);
+            expect(logSpy.mock.calls.some(args => String(args[0]).includes('Background process(es) exited for pre-expiry:codex; resetting idle timer'))).toBe(
+                true
+            );
+
+            // Spared until full fresh TTL elapses after exit detection, then reaped.
+            await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS - 1_000);
+            await flush();
+            expect(acpSessionManager.hasSession('pre-expiry', 'codex')).toBe(true);
+
+            await vi.advanceTimersByTimeAsync(1_000);
+            await flush();
+            expect(acpSessionManager.hasSession('pre-expiry', 'codex')).toBe(false);
+        } finally {
+            logSpy.mockRestore();
+        }
+    });
+
+    it('idle cap moves recently-exited background session to the newest end instead of evicting it', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        let nextPid = 200;
+        vi.mocked(createACPProvider).mockImplementation(() => {
+            const fp = Object.assign(fakeProvider(), { pid: nextPid });
+            nextPid += 100;
+            return fp as never;
+        });
+        try {
+            const baseTable = [
+                row(ALMA, 1, 'Alma'),
+                row(200, ALMA, 'codex-acp'),
+                row(201, 200, 'codex', 201),
+                row(300, ALMA, 'codex-acp'),
+                row(400, ALMA, 'codex-acp'),
+                row(500, ALMA, 'codex-acp'),
+                row(600, ALMA, 'codex-acp'),
+                row(700, ALMA, 'codex-acp'),
+                row(800, ALMA, 'codex-acp'),
+            ];
+            let currentTable = baseTable;
+            procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+            const providerA = await acpSessionManager.getOrCreateSession('a', 'codex', config());
+            await (providerA.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = [...baseTable, row(250, 201, '/bin/zsh', 250), row(251, 250, 'python3', 250)];
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            await flush();
+            await vi.advanceTimersByTimeAsync(60_000);
+
+            for (const id of ['b', 'c', 'd', 'e', 'f']) {
+                await acpSessionManager.getOrCreateSession(id, 'codex', config());
+                await vi.advanceTimersByTimeAsync(60_000);
+            }
+            await vi.advanceTimersByTimeAsync(ACP_MIN_IDLE_FOR_CAP_MS);
+            await flush();
+            expect(acpSessionManager.hasSession('a', 'codex')).toBe(true);
+            expect(acpSessionManager.hasSession('b', 'codex')).toBe(false);
+
+            // Add g (now 6 sessions: a, c, d, e, f, g) and let c..g age past cap minimum.
+            await acpSessionManager.getOrCreateSession('g', 'codex', config());
+            await vi.advanceTimersByTimeAsync(ACP_MIN_IDLE_FOR_CAP_MS - 1_000);
+            // Background job exits just before next sweep.
+            currentTable = baseTable;
+            await vi.advanceTimersByTimeAsync(1_000);
+            await acpSessionManager.reapIdleSessions();
+            await flush();
+            expect(acpSessionManager.hasSession('a', 'codex')).toBe(true);
+            expect(acpSessionManager.hasSession('c', 'codex')).toBe(false);
+
+            // Next sweep 1m later: 5 sessions remain (d, e, f, g, a) with a newest -> d evicted, a spared.
+            await vi.advanceTimersByTimeAsync(60_000);
+            await acpSessionManager.reapIdleSessions();
+            await flush();
+            expect(acpSessionManager.hasSession('a', 'codex')).toBe(true);
+            expect(acpSessionManager.hasSession('d', 'codex')).toBe(false);
+        } finally {
+            vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
+        }
+    });
+
+    it('transient empty process table while bgRunning is true does not reap', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const baseTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        const withBgTable = [...baseTable, row(300, 201, '/bin/zsh', 300), row(301, 300, 'sleep', 300)];
+        let currentTable = baseTable;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+        const provider = await acpSessionManager.getOrCreateSession('ps-blip', 'codex', config());
+        await (provider.languageModel() as unknown as Streamable).doStream({});
+        await flush();
+        currentTable = withBgTable;
+        prompts[0].resolve({ stopReason: 'end_turn' });
+        await flush();
+
+        // Past TTL with bg running -> sets bgRunning = true and defers.
+        await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS + 60_000);
+        await flush();
+        expect(acpSessionManager.hasSession('ps-blip', 'codex')).toBe(true);
+
+        // Transient ps failure returns empty table -> must NOT reap while bgRunning is true.
+        currentTable = [];
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+        expect(acpSessionManager.hasSession('ps-blip', 'codex')).toBe(true);
+
+        // Recovery with bg exited -> detects exit, resets idle timer, then reaps at fresh TTL.
+        currentTable = baseTable;
+        expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+        expect(acpSessionManager.hasSession('ps-blip', 'codex')).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS);
+        await flush();
+        expect(acpSessionManager.hasSession('ps-blip', 'codex')).toBe(false);
+    });
+
+    it('new prompt clears bgRunning so a clean turn reaps right at TTL', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const baseTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        const withBgTable = [...baseTable, row(300, 201, '/bin/zsh', 300), row(301, 300, 'sleep', 300)];
+        let currentTable = baseTable;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+        const provider = await acpSessionManager.getOrCreateSession('clear-bg', 'codex', config());
+        await (provider.languageModel() as unknown as Streamable).doStream({});
+        await flush();
+        currentTable = withBgTable;
+        prompts[0].resolve({ stopReason: 'end_turn' });
+        await flush();
+
+        // Past TTL -> bgRunning = true.
+        await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS);
+        await flush();
+        expect(acpSessionManager.hasSession('clear-bg', 'codex')).toBe(true);
+
+        // Bg exits and a new prompt runs and settles cleanly.
+        currentTable = baseTable;
+        await (provider.languageModel() as unknown as Streamable).doStream({});
+        await flush();
+        prompts[1].resolve({ stopReason: 'end_turn' });
+        await flush();
+
+        // Reaps right at +TTL (not delayed by a stale bgRunning exit reset).
+        await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS);
+        await flush();
+        expect(acpSessionManager.hasSession('clear-bg', 'codex')).toBe(false);
+    });
+
+    it('refreshes idle clock on unsolicited activity updates, permissions, and elicitations, but not metadata updates', async () => {
+        const activityUpdates = [
+            { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } },
+            { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Compacting...' } },
+            { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } },
+            { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'echo' } },
+            { sessionUpdate: 'tool_call', toolCallId: 'tc-1', title: 'Bash', status: 'in_progress' },
+            { sessionUpdate: 'tool_call_update', toolCallId: 'tc-1', status: 'completed', rawOutput: 'ok' },
+            { sessionUpdate: 'tool_call_update', toolCallId: 'tc-prog', status: 'in_progress' },
+            { sessionUpdate: 'plan', entries: [] },
+            { sessionUpdate: 'usage_update', used: 1000, size: 200_000 },
+        ];
+        for (let i = 0; i < activityUpdates.length; i++) {
+            const tid = `act-${i}`;
+            const provider = await acpSessionManager.getOrCreateSession(tid, 'codex', config());
+            const client = { sessionUpdate: vi.fn(), setSessionUpdateHandler: vi.fn() };
+            Object.assign(provider.languageModel(), { client });
+            expect(acpSessionManager.setupSessionUpdateHandler(tid, 'codex')).toBe(true);
+
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 10_000);
+            await client.sessionUpdate({ sessionId: 'sess-1', update: activityUpdates[i] });
+            vi.advanceTimersByTime(20_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession(tid, 'codex')).toBe(true);
+            await acpSessionManager.cleanupSession(tid);
+        }
+
+        const metadataUpdates = [
+            { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact', description: 'Compact' }] },
+            { sessionUpdate: 'current_mode_update', currentModeId: 'code' },
+            { sessionUpdate: 'config_option_update', configOptions: [] },
+            { sessionUpdate: 'session_info_update', title: 'chat' },
+        ];
+        for (let i = 0; i < metadataUpdates.length; i++) {
+            const tid = `meta-${i}`;
+            const provider = await acpSessionManager.getOrCreateSession(tid, 'codex', config());
+            const client = { sessionUpdate: vi.fn(), setSessionUpdateHandler: vi.fn() };
+            Object.assign(provider.languageModel(), { client });
+            expect(acpSessionManager.setupSessionUpdateHandler(tid, 'codex')).toBe(true);
+
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 10_000);
+            await client.sessionUpdate({ sessionId: 'sess-1', update: metadataUpdates[i] });
+            vi.advanceTimersByTime(10_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([`${tid}:codex`]);
+            expect(acpSessionManager.hasSession(tid, 'codex')).toBe(false);
+        }
+
+        // Permission request touches on entry and on completion (finally).
+        {
+            let permHandler: ((params: unknown) => Promise<unknown>) | undefined;
+            const provider = await acpSessionManager.getOrCreateSession('perm-touch', 'codex', config());
+            const client = {
+                sessionUpdate: vi.fn(),
+                setSessionUpdateHandler: vi.fn(),
+                setPermissionRequestHandler: vi.fn((h: (params: unknown) => Promise<unknown>) => {
+                    permHandler = h;
+                }),
+            };
+            Object.assign(provider.languageModel(), { client });
+            expect(acpSessionManager.setupSessionUpdateHandler('perm-touch', 'codex')).toBe(true);
+
+            let resolveApproval!: (v: unknown) => void;
+            vi.mocked(requestToolApproval).mockImplementationOnce(() => new Promise(r => (resolveApproval = r)) as never);
+
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 10_000);
+            const pending = permHandler!({
+                sessionId: 'sess-1',
+                toolCall: { toolCallId: 'tc-1', title: 'Bash', kind: 'execute' },
+                options: [{ optionId: 'o1', name: 'Allow', kind: 'allow_once' }],
+            });
+            // Still alive past original TTL while waiting on user.
+            vi.advanceTimersByTime(30_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('perm-touch', 'codex')).toBe(true);
+
+            // User responds half a TTL later; finally touch restarts the idle clock.
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS / 2);
+            resolveApproval({ approved: true, action: 'allow_once' });
+            await pending;
+
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 1_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('perm-touch', 'codex')).toBe(true);
+
+            vi.advanceTimersByTime(1_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual(['perm-touch:codex']);
+            expect(acpSessionManager.hasSession('perm-touch', 'codex')).toBe(false);
+        }
+
+        // Elicitation request touches on entry and on completion (finally).
+        {
+            const provider = await acpSessionManager.getOrCreateSession('elicit-touch', 'codex', config());
+            const client: {
+                sessionUpdate: ReturnType<typeof vi.fn>;
+                setSessionUpdateHandler: ReturnType<typeof vi.fn>;
+                extMethod?: (method: string, params: unknown) => Promise<unknown>;
+            } = {
+                sessionUpdate: vi.fn(),
+                setSessionUpdateHandler: vi.fn(),
+            };
+            Object.assign(provider.languageModel(), { client });
+            expect(acpSessionManager.setupSessionUpdateHandler('elicit-touch', 'codex')).toBe(true);
+
+            let resolveQuestion!: (v: unknown) => void;
+            vi.mocked(requestUserQuestion).mockImplementationOnce(() => new Promise(r => (resolveQuestion = r)) as never);
+
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 10_000);
+            const pending = client.extMethod!('elicitation/create', {
+                mode: 'form',
+                message: 'Pick one',
+                toolCallId: 'tc-9',
+                requestedSchema: { properties: { q: { title: 'H', description: 'D', enum: ['a', 'b'] } } },
+            });
+            vi.advanceTimersByTime(30_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('elicit-touch', 'codex')).toBe(true);
+
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS / 2);
+            resolveQuestion({ action: 'accept', answers: [{ selected: ['b'] }] });
+            await pending;
+
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS - 1_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('elicit-touch', 'codex')).toBe(true);
+
+            vi.advanceTimersByTime(1_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual(['elicit-touch:codex']);
+            expect(acpSessionManager.hasSession('elicit-touch', 'codex')).toBe(false);
+        }
+    });
+
+    it('touchSession preserves bgRunning when unsolicited activity arrives before bg exit (#1586)', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const baseTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        const withBgTable = [...baseTable, row(300, 201, '/bin/zsh', 300), row(301, 300, 'sleep', 300)];
+        let currentTable = baseTable;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            const provider = await acpSessionManager.getOrCreateSession('touch-bg', 'codex', config());
+            const client = { sessionUpdate: vi.fn(), setSessionUpdateHandler: vi.fn() };
+            Object.assign(provider.languageModel(), { client });
+            expect(acpSessionManager.setupSessionUpdateHandler('touch-bg', 'codex')).toBe(true);
+
+            await (provider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = withBgTable;
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Advance to preTTL (TTL - 2m) and explicitly arm bgRunning while withBgTable is active.
+            await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS - 2 * 60_000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+
+            // Step 5s past the 60s tick, deliver unsolicited activity (touchSession), then
+            // immediately exit the bg job before any post-touch probe can re-arm bgRunning.
+            await vi.advanceTimersByTimeAsync(5_000);
+            logSpy.mockClear();
+            await client.sessionUpdate({ sessionId: 'sess-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ping' } } });
+            currentTable = baseTable;
+
+            // Advance full TTL from the touch: because touchSession did NOT clear bgRunning,
+            // the next periodic sweep (55s after touch) detected the bg exit and reset the idle
+            // timer, so the session must STILL be alive at touch + TTL.
+            await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS);
+            await flush();
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('touch-bg', 'codex')).toBe(true);
+            expect(logSpy.mock.calls.some(args => String(args[0]).includes('Background process(es) exited for touch-bg:codex; resetting idle timer'))).toBe(
+                true
+            );
+
+            // Advancing one more TTL reaps the session cleanly.
+            await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS);
+            await flush();
+            expect(acpSessionManager.hasSession('touch-bg', 'codex')).toBe(false);
+        } finally {
+            logSpy.mockRestore();
+        }
+    });
+
+    it('pre-expiry probe headroom catches background job exiting at 9m55s under :56 timer phase (#1586)', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const baseTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        const withBgTable = [...baseTable, row(300, 201, '/bin/zsh', 300), row(301, 300, 'sleep', 300)];
+        let currentTable = baseTable;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            // Start the periodic 60s reaper at T=0 via a helper session, then remove it so
+            // periodic ticks fire at :00 while our target session settles at :04 (a :56 phase offset).
+            await acpSessionManager.getOrCreateSession('timer-seed', 'codex', config());
+            await acpSessionManager.cleanupSession('timer-seed');
+
+            await vi.advanceTimersByTimeAsync(4_000);
+            const provider = await acpSessionManager.getOrCreateSession('phase-56', 'codex', config());
+            await (provider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = withBgTable;
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // At T=9m00s (8m56s idle): preTTL (8m) arms bgRunning without logging a defer.
+            logSpy.mockClear();
+            await vi.advanceTimersByTimeAsync(8 * 60_000 + 56_000);
+            await flush();
+            expect(acpSessionManager.hasSession('phase-56', 'codex')).toBe(true);
+            expect(logSpy.mock.calls.some(args => String(args[0]).includes('Deferring idle reap'))).toBe(false);
+
+            // Background job exits at 9m55s idle (T=9m59s), 1s before the 9m56s tick.
+            await vi.advanceTimersByTimeAsync(59_000);
+            currentTable = baseTable;
+
+            // At T=10m00s (9m56s idle): reaper detects bg exit and resets idle timer.
+            await vi.advanceTimersByTimeAsync(1_000);
+            await flush();
+            expect(acpSessionManager.hasSession('phase-56', 'codex')).toBe(true);
+            expect(logSpy.mock.calls.some(args => String(args[0]).includes('Background process(es) exited for phase-56:codex; resetting idle timer'))).toBe(
+                true
+            );
+
+            // At T=11m00s (10m56s since original settle): still alive with fresh TTL from 9m56s.
+            await vi.advanceTimersByTimeAsync(60_000);
+            await flush();
+            expect(acpSessionManager.hasSession('phase-56', 'codex')).toBe(true);
+
+            // Reaped once the fresh TTL from T=10m00s elapses (at T=20m00s).
+            await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS - 60_000);
+            await flush();
+            expect(acpSessionManager.hasSession('phase-56', 'codex')).toBe(false);
+        } finally {
+            logSpy.mockRestore();
+        }
+    });
+
+    it('serializes concurrent reapIdleSessions calls so process-table sweeps never overlap (#1586)', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const baseTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        const withBgTable = [...baseTable, row(300, 201, '/bin/zsh', 300), row(301, 300, 'sleep', 300)];
+        let currentTable = baseTable;
+        procs.listProcessesDetailed.mockImplementation(async () => currentTable);
+
+        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        try {
+            const provider = await acpSessionManager.getOrCreateSession('serial-reap', 'codex', config());
+            await (provider.languageModel() as unknown as Streamable).doStream({});
+            await flush();
+            currentTable = withBgTable;
+            prompts[0].resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Arm bgRunning at preTTL, then advance past TTL + 2s off the 60s tick boundary.
+            await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS - 2 * 60_000);
+            await flush();
+            await vi.advanceTimersByTimeAsync(2 * 60_000 + 2_000);
+            currentTable = baseTable;
+            logSpy.mockClear();
+
+            let inFlight = 0;
+            let maxInFlight = 0;
+            let callCount = 0;
+            let releaseFirst!: () => void;
+            procs.listProcessesDetailed.mockImplementation(async () => {
+                callCount++;
+                inFlight++;
+                maxInFlight = Math.max(maxInFlight, inFlight);
+                if (callCount === 1) {
+                    await new Promise<void>(resolve => (releaseFirst = resolve));
+                }
+                inFlight--;
+                return currentTable;
+            });
+
+            const p1 = acpSessionManager.reapIdleSessions();
+            const p2 = acpSessionManager.reapIdleSessions();
+            await flush();
+            expect(callCount).toBe(1);
+            expect(maxInFlight).toBe(1);
+
+            releaseFirst();
+            const [r1, r2] = await Promise.all([p1, p2]);
+            expect(r1).toEqual([]);
+            expect(r2).toEqual([]);
+            expect(maxInFlight).toBe(1);
+            expect(callCount).toBe(1);
+            expect(acpSessionManager.hasSession('serial-reap', 'codex')).toBe(true);
+            const exitLogs = logSpy.mock.calls.filter(args => String(args[0]).includes('Background process(es) exited for serial-reap:codex'));
+            expect(exitLogs).toHaveLength(1);
+        } finally {
+            logSpy.mockRestore();
+        }
+    });
+
+    it('promptGen prevents stale process-table reads from setting bgRunning or reaping a newer turn (#1586)', async () => {
+        const ALMA = process.pid;
+        const row = (pid: number, ppid: number, comm: string, pgid = ALMA) => ({ pid, ppid, pgid, comm });
+        const baseTable = [row(ALMA, 1, 'Alma'), row(200, ALMA, 'codex-acp'), row(201, 200, 'codex', 201)];
+        const withFgChild = [...baseTable, row(300, 201, '/bin/zsh', 300), row(301, 300, 'sleep', 300)];
+        procs.listProcessesDetailed.mockImplementation(async () => baseTable);
+
+        const provider = await acpSessionManager.getOrCreateSession('prompt-gen', 'codex', config());
+        await (provider.languageModel() as unknown as Streamable).doStream({});
+        await flush();
+        prompts[0].resolve({ stopReason: 'end_turn' });
+        await flush();
+
+        // Advance to preTTL + 2s (off the 60s tick boundary).
+        await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS - 2 * 60_000 + 2_000);
+        await flush();
+
+        // Start a sweep whose listProcessesDetailed blocks while Turn 2 runs a foreground child and settles.
+        let releaseRead!: () => void;
+        procs.listProcessesDetailed.mockImplementationOnce(async () => {
+            await new Promise<void>(resolve => (releaseRead = resolve));
+            return withFgChild;
+        });
+        const sweepPromise = acpSessionManager.reapIdleSessions();
+        await flush();
+
+        // Turn 2 starts (promptGen++) and settles cleanly before the stale sweep finishes.
+        await (provider.languageModel() as unknown as Streamable).doStream({});
+        await flush();
+        prompts[1].resolve({ stopReason: 'end_turn' });
+        await flush();
+
+        releaseRead();
+        expect(await sweepPromise).toEqual([]);
+
+        // Because promptGen guarded Phase 3, bgRunning was NOT falsely set from Turn 2's foreground child,
+        // so advancing one full TTL reaps cleanly on the very first TTL expiry.
+        await vi.advanceTimersByTimeAsync(ACP_IDLE_TTL_MS);
+        expect(await acpSessionManager.reapIdleSessions()).toEqual(['prompt-gen:codex']);
+        expect(acpSessionManager.hasSession('prompt-gen', 'codex')).toBe(false);
+
+        // Phase 4: a quick prompt starting and settling with the exact same fake clock timestamp
+        // during an in-flight process-table read must not be reaped because promptGen changed.
+        const providerP4 = await acpSessionManager.getOrCreateSession('prompt-gen-p4', 'codex', config());
+        await (providerP4.languageModel() as unknown as Streamable).doStream({});
+        await flush();
+        prompts[prompts.length - 1].resolve({ stopReason: 'end_turn' });
+        await flush();
+
+        let releaseP4!: () => void;
+        procs.listProcessesDetailed.mockImplementationOnce(async () => {
+            await new Promise<void>(resolve => (releaseP4 = resolve));
+            return baseTable;
+        });
+        const p4Sweep = acpSessionManager.reapIdleSessions(Date.now() + ACP_IDLE_TTL_MS);
+        await flush();
+
+        await (providerP4.languageModel() as unknown as Streamable).doStream({});
+        await flush();
+        prompts[prompts.length - 1].resolve({ stopReason: 'end_turn' });
+        await flush();
+
+        releaseP4();
+        expect(await p4Sweep).toEqual([]);
+        expect(acpSessionManager.hasSession('prompt-gen-p4', 'codex')).toBe(true);
     });
 
     it('idle cap spares a session with active background jobs while explicit cleanup still disposes immediately', async () => {

@@ -198,9 +198,27 @@ func (m *Manager) isCurrentSession(s *Session) bool {
 	return m.sessions[s.Key] == s
 }
 
+func isActivitySessionUpdate(update map[string]any) bool {
+	switch str(update["sessionUpdate"]) {
+	case "agent_message_chunk",
+		"agent_thought_chunk",
+		"user_message_chunk",
+		"tool_call",
+		"tool_call_update",
+		"plan",
+		"usage_update":
+		return true
+	default:
+		return false
+	}
+}
+
 func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *jsjson.Object {
 	plain := toPlain(n)
 	update, _ := plain["update"].(map[string]any)
+	if isActivitySessionUpdate(update) {
+		m.touchSession(s)
+	}
 	if s.agy != nil && s.agy.fold(plain) {
 		return nil
 	}
@@ -429,6 +447,8 @@ func PermissionToolName(toolCall map[string]any) string {
 }
 
 func (m *Manager) permission(ctx context.Context, s *Session, h UpdateHooks, params map[string]any) (any, error) {
+	m.touchSession(s)
+	defer m.touchSession(s)
 	tc, _ := params["toolCall"].(map[string]any)
 	toolCallID := str(tc["toolCallId"])
 	toolName := PermissionToolName(tc)
@@ -525,6 +545,8 @@ func nilIfEmpty(s string) any {
 }
 
 func (m *Manager) elicitation(ctx context.Context, s *Session, h UpdateHooks, params any) (any, error) {
+	m.touchSession(s)
+	defer m.touchSession(s)
 	q := ParseElicitation(params)
 	if q == nil || h.RequestUserQuestion == nil {
 		return jsjson.Obj("action", "decline"), nil
