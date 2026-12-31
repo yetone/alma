@@ -92,16 +92,35 @@ export function clipOutputForModel(text: string, budget: number = MODEL_OUTPUT_B
     return { text: `${head}${marker}${tail}`, elided, spill };
 }
 
+const RUN_SCRIPT_HARD_CAP_CHARS = 256_000;
+
+function hardCapRunScriptStream(value: string, fieldKey: 'stdout' | 'stderr'): string {
+    if (value.length <= RUN_SCRIPT_HARD_CAP_CHARS) return value;
+    const spill = spillOverflow({ toolName: 'run_script', fieldKey, content: value });
+    const pointer = spill ? `; full output saved to ${spill.path} — read it with Read offset/limit or grep` : '';
+    return `${value.slice(0, RUN_SCRIPT_HARD_CAP_CHARS)}\n...[run_script ${fieldKey} hard-capped: ${value.length} chars${pointer}]`;
+}
+
 /**
- * Prepare a Bash/BashOutput result forwarded across the Go→Node tool-result
- * bridge: restores trusted out-of-band upstream spill provenance and runs
- * Node pre-clip spilling for any stream whose Go redaction fell back to Node.
+ * Prepare a Bash/BashOutput/run_script result forwarded across the Go→Node
+ * tool-result bridge: restores trusted out-of-band upstream spill provenance
+ * and runs Node pre-clip or hard-cap spilling for any stream whose Go
+ * redaction fell back to Node.
  */
 export function prepareBridgeBashResult(toolName: string, result: unknown, upstreamSpills?: unknown, clipStreams?: unknown): unknown {
-    if ((toolName !== 'Bash' && toolName !== 'BashOutput') || !result || typeof result !== 'object' || Array.isArray(result)) {
+    if ((toolName !== 'Bash' && toolName !== 'BashOutput' && toolName !== 'run_script') || !result || typeof result !== 'object' || Array.isArray(result)) {
         return result;
     }
     const obj = result as Record<string, unknown>;
+    if (toolName === 'run_script') {
+        if (Array.isArray(clipStreams)) {
+            for (const stream of ['stdout', 'stderr'] as const) {
+                if (!clipStreams.includes(stream) || typeof obj[stream] !== 'string') continue;
+                obj[stream] = hardCapRunScriptStream(obj[stream] as string, stream);
+            }
+        }
+        return obj;
+    }
     const spills: UpstreamSpillMap = {};
 
     if (upstreamSpills && typeof upstreamSpills === 'object' && !Array.isArray(upstreamSpills)) {

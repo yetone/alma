@@ -114,6 +114,14 @@ describe('clipOutputForModel', () => {
             const cleaned3 = cleanToolResult('Bash', obj3) as { stdout: string };
             expect(spillSpy).toHaveBeenCalledTimes(1); // reused by cleanToolResult, not spilled twice
             expect(cleaned3.stdout).toContain('Bash-stdout-fallback9999.log');
+
+            // 4. run_script fallback stream >256K spills full text and hard-caps in Node.
+            spillSpy.mockClear();
+            const hugeScript = 'a'.repeat(260_000);
+            const obj4 = { success: true, stdout: hugeScript, exitCode: 0 };
+            prepareBridgeBashResult('run_script', obj4, undefined, ['stdout']);
+            expect(spillSpy).toHaveBeenCalledWith({ toolName: 'run_script', fieldKey: 'stdout', content: hugeScript });
+            expect(obj4.stdout).toContain('[run_script stdout hard-capped: 260000 chars; full output saved to ');
         } finally {
             spillSpy.mockRestore();
         }

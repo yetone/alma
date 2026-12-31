@@ -1048,9 +1048,16 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 		return nil
 	}
 	// Redact secrets before hashing or persisting to disk so credentials never
-	// land on disk unredacted. If Go cannot safely redact, fall back to Node.
+	// land on disk unredacted. Check astralSecretRisk before containsSecret
+	// (matching secretredact.go:180 and g260_redacttext.go:11) because Go rune
+	// counts can fall below JS UTF-16 length thresholds for astral characters.
+	if astralSecretRisk(content) {
+		c.fallback = true
+		c.spillRedactFallback = true
+		return nil
+	}
 	if containsSecret(content) {
-		if !secretRedactInGo() || astralSecretRisk(content) {
+		if !secretRedactInGo() {
 			c.fallback = true
 			c.spillRedactFallback = true
 			return nil

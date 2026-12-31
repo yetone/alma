@@ -497,6 +497,30 @@ type bashSpilledResult struct {
 	clipStreams []string
 }
 
+func wrapBashSpilledResult(o *jsjson.Object, outSpill, errSpill *spillResult, outFb, errFb bool) any {
+	if outSpill == nil && errSpill == nil && !outFb && !errFb {
+		return o
+	}
+	var spills map[string]*spillResult
+	if outSpill != nil || errSpill != nil {
+		spills = map[string]*spillResult{}
+		if outSpill != nil {
+			spills["stdout"] = outSpill
+		}
+		if errSpill != nil {
+			spills["stderr"] = errSpill
+		}
+	}
+	var clipStreams []string
+	if outFb {
+		clipStreams = append(clipStreams, "stdout")
+	}
+	if errFb {
+		clipStreams = append(clipStreams, "stderr")
+	}
+	return bashSpilledResult{obj: o, spills: spills, clipStreams: clipStreams}
+}
+
 // clipOutputForModel keeps the first 30% and the last 70% of the budget.
 func clipOutputForModel(text string) (string, int) {
 	out, elided, _, _ := clipOutputForModelWithSpill(text, "", "", "", false)
@@ -1637,27 +1661,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	o.Set("timedOut", res.timedOut)
 	o.Set("cwd", root)
 	o.Set("background", false)
-	if outSpill != nil || errSpill != nil || outFallback || errFallback {
-		var spills map[string]*spillResult
-		if outSpill != nil || errSpill != nil {
-			spills = map[string]*spillResult{}
-			if outSpill != nil {
-				spills["stdout"] = outSpill
-			}
-			if errSpill != nil {
-				spills["stderr"] = errSpill
-			}
-		}
-		var clipStreams []string
-		if outFallback {
-			clipStreams = append(clipStreams, "stdout")
-		}
-		if errFallback {
-			clipStreams = append(clipStreams, "stderr")
-		}
-		return bashSpilledResult{obj: o, spills: spills, clipStreams: clipStreams}, nil
-	}
-	return o, nil
+	return wrapBashSpilledResult(o, outSpill, errSpill, outFallback, errFallback), nil
 }
 
 // nativeBashOutput is bashOutput.ts execute; errNativeFallback for a shell
@@ -1784,27 +1788,7 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 		o.Set("steered", true)
 		o.Set("notice", bashOutputSteered)
 	}
-	if outSpill != nil || errSpill != nil || outFallback || errFallback {
-		var spills map[string]*spillResult
-		if outSpill != nil || errSpill != nil {
-			spills = map[string]*spillResult{}
-			if outSpill != nil {
-				spills["stdout"] = outSpill
-			}
-			if errSpill != nil {
-				spills["stderr"] = errSpill
-			}
-		}
-		var clipStreams []string
-		if outFallback {
-			clipStreams = append(clipStreams, "stdout")
-		}
-		if errFallback {
-			clipStreams = append(clipStreams, "stderr")
-		}
-		return bashSpilledResult{obj: o, spills: spills, clipStreams: clipStreams}, nil
-	}
-	return o, nil
+	return wrapBashSpilledResult(o, outSpill, errSpill, outFallback, errFallback), nil
 }
 
 // nativeKillShell is killShell.ts execute (shellManager.ts killShell).

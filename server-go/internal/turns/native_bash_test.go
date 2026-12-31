@@ -399,11 +399,22 @@ func TestClipOutputForModel(t *testing.T) {
 	if noDirSpill != nil || noDirFb || noDirElided <= 0 || strings.Contains(noDirOut, "Full output (") {
 		t.Fatalf("empty overflowDir unexpectedly spilled: spill=%+v fb=%v", noDirSpill, noDirFb)
 	}
-	// Go redaction fallback (e.g. Kelvin sign U+212A triggering asciiFold) keeps stream unclipped and signals spillFb=true.
+	// Go redaction fallback (e.g. Kelvin sign U+212A triggering asciiFold, or astral Bearer
+	// token whose Go rune count < 8 while JS UTF-16 length >= 8) keeps stream unclipped and
+	// writes nothing unredacted to disk.
 	foldRaw := "HEAD_FOLD\n\u212a\n" + strings.Repeat("mid line\n", 4000) + "TAIL_FOLD"
 	foldOut, foldElided, foldSpill, foldFb := clipOutputForModelWithSpill(foldRaw, "Bash", "stdout", dir, true)
 	if !foldFb || foldSpill != nil || foldElided != 0 || foldOut != foldRaw {
 		t.Fatalf("expected spillFallback with unclipped stream: fb=%v spill=%+v elided=%d len=%d", foldFb, foldSpill, foldElided, len(foldOut))
+	}
+	astralDir := t.TempDir()
+	astralRaw := "Authorization: Bearer 😀😀😀😀\n" + strings.Repeat("mid line\n", 4000) + "TAIL_ASTRAL"
+	astralOut, astralElided, astralSpill, astralFb := clipOutputForModelWithSpill(astralRaw, "Bash", "stdout", astralDir, true)
+	if !astralFb || astralSpill != nil || astralElided != 0 || astralOut != astralRaw {
+		t.Fatalf("expected astralSecretRisk spillFallback: fb=%v spill=%+v elided=%d", astralFb, astralSpill, astralElided)
+	}
+	if entries, _ := os.ReadDir(astralDir); len(entries) != 0 {
+		t.Fatalf("astral secret wrote unredacted file to disk: %v", entries)
 	}
 	// run_script redaction fallback sets spillRedactFallback so nativeRunScript does not misreport overflow unavailable.
 	rc := &resultCleaner{tool: "run_script", dir: dir, spill: true}

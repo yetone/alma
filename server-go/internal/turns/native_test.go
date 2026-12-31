@@ -58,7 +58,7 @@ func TestStrReplace(t *testing.T) {
 		{name: "crlf new string", orig: "x\r\ny", old: "y", new: "1\n2", updated: "x\r\n1\r\n2", preview: "x\r\n1\r\n2", repl: 1, start: 2, write: true},
 		{name: "fuzzy trailing space", orig: "a  \nb\nc", old: "a\nb", new: "A  \nB", updated: "A\nB\nc", preview: "A\nB\nc", repl: 1, start: 1, write: true},
 		{name: "fuzzy escapes", orig: "say \"hi\"\nend", old: `say \"hi\"`, new: "x", updated: "x\nend", preview: "x\nend", repl: 1, start: 1, write: true},
-		{name: "no match", orig: "abc", old: "zzz", new: "y", preview: "abc"},
+		{name: "no match", orig: "abc", old: "zzz", new: "y"},
 		{name: "delete", orig: "keep\ndrop\n", old: "drop\n", new: "", updated: "keep\n", preview: "keep\n", repl: 1, start: 2, write: true},
 	}
 	for _, tc := range cases {

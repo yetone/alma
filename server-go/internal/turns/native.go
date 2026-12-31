@@ -444,6 +444,9 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	if raw, ok := o.v.(runScriptRaw); ok {
 		return t.cleanJSONInNode(ctx, name, input, json.RawMessage(raw), opts.ToolCallID)
 	}
+	if rr, ok := o.v.(runScriptBridgeResult); ok {
+		return t.cleanJSONInNodeWithSpills(ctx, name, input, rr.raw, opts.ToolCallID, nil, rr.clipStreams)
+	}
 	var upstreamSpills map[string]*spillResult
 	var clipStreams []string
 	if br, ok := o.v.(bashSpilledResult); ok {
@@ -1117,7 +1120,7 @@ func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceRes
 		targetLines := strings.Split(normalizeLineEndings(oldStr), "\n")
 		startLine, endLine, ok := fuzzyMatch(originalLines, targetLines)
 		if !ok {
-			return strReplaceResult{preview: u16Slice(utf16.Encode([]rune(original)), 0, 400)}, nil
+			return strReplaceResult{}, nil
 		}
 		newLines := strings.Split(normalizeLineEndings(newStr), "\n")
 		for i, l := range newLines {

@@ -250,9 +250,18 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 	}
 	success, _ := res.Val("success").(bool)
 	field("success", jsjson.MustMarshal(success))
-	field("stdout", runScriptHardCap(c, stdout, "stdout"))
+	var clipStreams []string
+	stdoutJSON, stdoutFb := runScriptHardCap(c, stdout, "stdout")
+	if stdoutFb {
+		clipStreams = append(clipStreams, "stdout")
+	}
+	field("stdout", stdoutJSON)
 	if stderr != "" { // result.stderr || undefined
-		field("stderr", runScriptHardCap(c, stderr, "stderr"))
+		stderrJSON, stderrFb := runScriptHardCap(c, stderr, "stderr")
+		if stderrFb {
+			clipStreams = append(clipStreams, "stderr")
+		}
+		field("stderr", stderrJSON)
 	}
 	field("exitCode", jsjson.MustMarshal(res.Val("exitCode")))
 	if e, ok := res.Get("error"); ok {
@@ -264,8 +273,11 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 	field("savedTokens", jsjson.MustMarshal(closed.SavedTokens))
 	field("note", jsjson.MustMarshal(closed.Note))
 	buf.WriteByte('}')
-	if c.fallback && !c.spillRedactFallback {
+	if c.fallback && len(clipStreams) == 0 {
 		return nil, &nativeToolError{Msg: "run_script: the overflow store is not available"}
+	}
+	if len(clipStreams) > 0 {
+		return runScriptBridgeResult{raw: append([]byte(nil), buf.Bytes()...), clipStreams: clipStreams}, nil
 	}
 	if hasSurrogateEscape(buf.Bytes()) {
 		return runScriptRaw(append([]byte(nil), buf.Bytes()...)), nil
@@ -330,6 +342,14 @@ func (t *turn) runScriptOpen(ctx context.Context, b PTCBridge, toolCallID string
 // runScriptRaw is a result Go cannot hold as a value: Node cleans it.
 type runScriptRaw json.RawMessage
 
+// runScriptBridgeResult carries an un-capped run_script JSON payload whose
+// >256K stream(s) hit Go's redaction fallback so Node can redact, spill, and
+// hard-cap them intact via /turn/tool-result without re-running the sandbox.
+type runScriptBridgeResult struct {
+	raw         json.RawMessage
+	clipStreams []string
+}
+
 // hasSurrogateEscape: JSON.stringify escapes only lone surrogates, so a
 // \uD800–\uDFFF escape in Node's JSON is one (a literal "\\ud8" in the text
 // may match too; Node then cleans a result Go could have, which is the same).
@@ -346,20 +366,25 @@ func hasSurrogateEscape(b []byte) bool {
 }
 
 // runScriptHardCap is hardCap, as JSON: a cut inside a surrogate pair keeps
-// the lone high half, as JS's slice does.
-func runScriptHardCap(c *resultCleaner, value, fieldKey string) []byte {
+// the lone high half, as JS's slice does. Returns spillFallback=true with the
+// full un-capped JSON string when Go's redaction fallback prevents writing to
+// the overflow store safely.
+func runScriptHardCap(c *resultCleaner, value, fieldKey string) ([]byte, bool) {
 	n := utf16Len(value)
 	if n <= runScriptHardCapMax {
-		return jsjson.MustMarshal(value)
+		return jsjson.MustMarshal(value), false
 	}
+	c.spillRedactFallback = false
 	pointer := ""
 	if spill := c.spillOverflow(fieldKey, value, n); spill != nil {
 		pointer = "; full output saved to " + spill.path + " — read it with Read offset/limit or grep"
+	} else if c.spillRedactFallback {
+		return jsjson.MustMarshal(value), true
 	}
 	tail := fmt.Sprintf("\n...[run_script %s hard-capped: %d chars%s]", fieldKey, n, pointer)
 	head, ok := htmlmd.UTF16Prefix(value, runScriptHardCapMax)
 	if ok {
-		return jsjson.MustMarshal(head + tail)
+		return jsjson.MustMarshal(head + tail), false
 	}
 	// The rune after head is split: JS keeps its high surrogate.
 	r, _ := utf8.DecodeRuneInString(value[len(head):])
@@ -368,5 +393,5 @@ func runScriptHardCap(c *resultCleaner, value, fieldKey string) []byte {
 	t := jsjson.MustMarshal(tail)
 	out := append([]byte(nil), h[:len(h)-1]...)
 	out = append(out, fmt.Sprintf(`\u%04x`, hi)...)
-	return append(out, t[1:]...)
+	return append(out, t[1:]...), false
 }
