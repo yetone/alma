@@ -59,10 +59,7 @@ func chromeRelayRun(ctx context.Context, h ChromeRelayHost, kind string, in *jsj
 	return jsjson.Decode(out)
 }
 
-// chromeRelayScreenshotModelOutput is ChromeRelayScreenshot's toModelOutput:
-// the preview as a JPEG with its caption for vision-capable models, else the
-// caption and imageNotLoadedNotice. A string (the vision gate's reason) is
-// returned as text.
+// chromeRelayScreenshotModelOutput is ChromeRelayScreenshot's toModelOutput.
 func chromeRelayScreenshotModelOutput(out any, visionInput *bool) provider.ToolResultOutput {
 	o, ok := out.(*jsjson.Object)
 	if !ok || o == nil {
@@ -72,24 +69,18 @@ func chromeRelayScreenshotModelOutput(out any, visionInput *bool) provider.ToolR
 	get := func(k string) any { v, _ := o.Get(k); return v }
 	image, _ := get("image_base64").(string)
 	if jsTruthy(get("success")) && image != "" {
+		suffix := ") - " + jsTemplateField(o, "title") + " (" + jsTemplateField(o, "url") + "). Full resolution saved at: " + jsTemplateField(o, "full_image_path")
+		prefix := "Chrome tab screenshot (" + jsTemplateField(o, "width") + "x" + jsTemplateField(o, "height")
 		if visionInput == nil || !*visionInput {
 			notice := toolImageNoticeUnconfirmed
 			if visionInput != nil {
 				notice = toolImageNoticeUnsupported
 			}
-			return provider.ToolResultOutput{
-				Type: "text",
-				Value: "Chrome tab screenshot (" + jsTemplateField(o, "width") + "x" + jsTemplateField(o, "height") +
-					") - " + jsTemplateField(o, "title") + " (" + jsTemplateField(o, "url") +
-					"). Full resolution saved at: " + jsTemplateField(o, "full_image_path") + "\n" + notice,
-			}
+			return provider.ToolResultOutput{Type: "text", Value: prefix + suffix + "\n" + notice}
 		}
-		caption := "Chrome tab screenshot (" + jsTemplateField(o, "width") + "x" + jsTemplateField(o, "height") +
-			", resized to 1024px wide for context) - " + jsTemplateField(o, "title") + " (" + jsTemplateField(o, "url") +
-			"). Full resolution saved at: " + jsTemplateField(o, "full_image_path")
 		fn, _ := get("full_image_path").(string)
 		return provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
-			{Type: "text", Text: caption},
+			{Type: "text", Text: prefix + ", resized to 1024px wide for context" + suffix},
 			{Type: "file", Data: provider.DataFromBase64(image), MediaType: "image/jpeg", Filename: fn},
 		}}
 	}

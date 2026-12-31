@@ -22,63 +22,40 @@ function isV4ImageFile(value: unknown): value is LanguageModelV4FilePart {
     return part.type === 'file' && typeof part.mediaType === 'string' && (part.mediaType === 'image' || part.mediaType.startsWith('image/'));
 }
 
-type PromotedImage<T> = {
-    part: T;
-    filename?: string;
-    fallbackLabel?: string;
-    sourceId: number;
-};
+type ImageBatch<T> = { images: T[]; fallback?: string };
 
-function firstNonEmptyTextLine(items: ReadonlyArray<{ type?: unknown; text?: unknown }>): string | undefined {
-    for (const item of items) {
+function firstTextLine(output: { type: string; value?: unknown }): string | undefined {
+    if (output.type !== 'content' || !Array.isArray(output.value)) return undefined;
+    for (const item of output.value as Array<{ type?: unknown; text?: unknown }>) {
         if (item.type !== 'text' || typeof item.text !== 'string') continue;
-        const firstLine = item.text
-            .split(/\r?\n/)
-            .map(l => l.trim())
-            .find(Boolean);
-        if (firstLine) {
-            if (firstLine.length <= 200) return firstLine;
-            let cut = 197;
-            const code = firstLine.charCodeAt(cut - 1);
-            if (code >= 0xd800 && code <= 0xdbff) cut--;
-            return `${firstLine.slice(0, cut)}...`;
-        }
+        const raw = item.text.split(/\r?\n/).find(l => l.trim());
+        const line = raw?.trim();
+        if (!line) continue;
+        return line.length <= 200 ? line : `${line.slice(0, line.charCodeAt(196) >= 0xd800 && line.charCodeAt(196) <= 0xdbff ? 196 : 197)}...`;
     }
     return undefined;
 }
 
-function buildPromotedImageContent<T extends { filename?: string }>(items: PromotedImage<T>[]): Array<{ type: 'text'; text: string } | T> {
-    const sources = new Set(items.map(i => i.sourceId));
-    const multiSource = sources.size > 1;
-    const content: Array<{ type: 'text'; text: string } | T> = [{ type: 'text', text: 'Images returned by the preceding tool call:' }];
-    for (const item of items) {
-        const label = item.filename?.trim() || (multiSource ? item.fallbackLabel?.trim() : undefined);
-        if (label) {
-            content.push({ type: 'text', text: `Image: ${label}` });
-        }
-        content.push(item.part);
-    }
-    return content;
+function promotedImageContent<T extends { filename?: string }>(batches: ImageBatch<T>[]): Array<{ type: 'text'; text: string } | T> {
+    return [
+        { type: 'text', text: 'Images returned by the preceding tool call:' },
+        ...batches.flatMap(b =>
+            b.images.flatMap(part => {
+                const label = part.filename?.trim() || (batches.length > 1 ? b.fallback : undefined);
+                return label ? [{ type: 'text' as const, text: `Image: ${label}` }, part] : [part];
+            })
+        ),
+    ];
 }
 
-function splitV4ToolResultImages(
-    output: LanguageModelV4ToolResultOutput,
-    sourceId: number
-): {
+function splitV4ToolResultImages(output: LanguageModelV4ToolResultOutput): {
     output: LanguageModelV4ToolResultOutput;
-    images: PromotedImage<LanguageModelV4FilePart>[];
+    images: LanguageModelV4FilePart[];
 } {
     if (output.type !== 'content') return { output, images: [] };
-    const rawImages = output.value.filter(isV4ImageFile);
-    if (rawImages.length === 0) return { output, images: [] };
+    const images = output.value.filter(isV4ImageFile);
+    if (images.length === 0) return { output, images };
     const remaining = output.value.filter(item => !isV4ImageFile(item));
-    const fallbackLabel = firstNonEmptyTextLine(remaining);
-    const images: PromotedImage<LanguageModelV4FilePart>[] = rawImages.map(part => ({
-        part,
-        filename: typeof part.filename === 'string' && part.filename.trim() ? part.filename.trim() : undefined,
-        fallbackLabel,
-        sourceId,
-    }));
     return {
         output: {
             ...output,
@@ -92,16 +69,14 @@ function splitV4ToolResultImages(
  * Tool outputs have no portable multimodal representation: OpenAI-compatible
  * chat APIs stringify them, while Anthropic and Google use different native
  * schemas. Move images to an adjacent user message, the one representation all
- * vision-capable provider adapters support, while preserving textual output
- * and labeling each image with its filename/source so parallel calls stay unambiguous.
+ * vision-capable provider adapters support, while preserving textual output.
  */
 export function promoteToolResultImagesV4(prompt: LanguageModelV4Prompt): LanguageModelV4Prompt {
     const promoted: LanguageModelV4Prompt = [];
-    let pending: PromotedImage<LanguageModelV4FilePart>[] = [];
-    let nextSourceId = 0;
+    let pending: ImageBatch<LanguageModelV4FilePart>[] = [];
     const flush = () => {
         if (pending.length === 0) return;
-        promoted.push({ role: 'user', content: buildPromotedImageContent(pending) });
+        promoted.push({ role: 'user', content: promotedImageContent(pending) });
         pending = [];
     };
 
@@ -111,17 +86,18 @@ export function promoteToolResultImagesV4(prompt: LanguageModelV4Prompt): Langua
             promoted.push(message);
             continue;
         }
-        const images: PromotedImage<LanguageModelV4FilePart>[] = [];
+        const images: ImageBatch<LanguageModelV4FilePart>[] = [];
         const content = message.content.map(part => {
             if (part.type !== 'tool-result') return part;
-            const split = splitV4ToolResultImages(part.output, ++nextSourceId);
-            images.push(...split.images);
-            return split.images.length > 0 ? { ...part, output: split.output } : part;
+            const split = splitV4ToolResultImages(part.output);
+            if (split.images.length === 0) return part;
+            images.push({ images: split.images, fallback: firstTextLine(part.output) });
+            return { ...part, output: split.output };
         });
         promoted.push({ ...message, content } as typeof message);
         if (images.length > 0) {
             if (message.role === 'tool') pending.push(...images);
-            else promoted.push({ role: 'user', content: buildPromotedImageContent(images) });
+            else promoted.push({ role: 'user', content: promotedImageContent(images) });
         }
     }
     flush();
@@ -155,24 +131,14 @@ function v3OutputImageToInputFile(value: V3OutputFile): LanguageModelV3FilePart 
     }
 }
 
-function splitV3ToolResultImages(
-    output: LanguageModelV3ToolResultOutput,
-    sourceId: number
-): {
+function splitV3ToolResultImages(output: LanguageModelV3ToolResultOutput): {
     output: LanguageModelV3ToolResultOutput;
-    images: PromotedImage<LanguageModelV3FilePart>[];
+    images: LanguageModelV3FilePart[];
 } {
     if (output.type !== 'content') return { output, images: [] };
-    const rawImages = output.value.map(v3OutputImageToInputFile).filter((part): part is LanguageModelV3FilePart => !!part);
-    if (rawImages.length === 0) return { output, images: [] };
+    const images = output.value.map(v3OutputImageToInputFile).filter((part): part is LanguageModelV3FilePart => !!part);
+    if (images.length === 0) return { output, images };
     const remaining = output.value.filter(item => !v3OutputImageToInputFile(item));
-    const fallbackLabel = firstNonEmptyTextLine(remaining);
-    const images: PromotedImage<LanguageModelV3FilePart>[] = rawImages.map(part => ({
-        part,
-        filename: typeof part.filename === 'string' && part.filename.trim() ? part.filename.trim() : undefined,
-        fallbackLabel,
-        sourceId,
-    }));
     return {
         output: {
             ...output,
@@ -184,11 +150,10 @@ function splitV3ToolResultImages(
 
 export function promoteToolResultImagesV3(prompt: LanguageModelV3Prompt): LanguageModelV3Prompt {
     const promoted: LanguageModelV3Prompt = [];
-    let pending: PromotedImage<LanguageModelV3FilePart>[] = [];
-    let nextSourceId = 0;
+    let pending: ImageBatch<LanguageModelV3FilePart>[] = [];
     const flush = () => {
         if (pending.length === 0) return;
-        promoted.push({ role: 'user', content: buildPromotedImageContent(pending) });
+        promoted.push({ role: 'user', content: promotedImageContent(pending) });
         pending = [];
     };
 
@@ -198,17 +163,18 @@ export function promoteToolResultImagesV3(prompt: LanguageModelV3Prompt): Langua
             promoted.push(message);
             continue;
         }
-        const images: PromotedImage<LanguageModelV3FilePart>[] = [];
+        const images: ImageBatch<LanguageModelV3FilePart>[] = [];
         const content = message.content.map(part => {
             if (part.type !== 'tool-result') return part;
-            const split = splitV3ToolResultImages(part.output, ++nextSourceId);
-            images.push(...split.images);
-            return split.images.length > 0 ? { ...part, output: split.output } : part;
+            const split = splitV3ToolResultImages(part.output);
+            if (split.images.length === 0) return part;
+            images.push({ images: split.images, fallback: firstTextLine(part.output) });
+            return { ...part, output: split.output };
         });
         promoted.push({ ...message, content } as typeof message);
         if (images.length > 0) {
             if (message.role === 'tool') pending.push(...images);
-            else promoted.push({ role: 'user', content: buildPromotedImageContent(images) });
+            else promoted.push({ role: 'user', content: promotedImageContent(images) });
         }
     }
     flush();

@@ -66,15 +66,11 @@ func TestRunScriptReadInput(t *testing.T) {
 func TestRunScriptHardCap(t *testing.T) {
 	dir := t.TempDir()
 	c := &resultCleaner{tool: "run_script", dir: dir, spill: true}
-	if raw, fb := runScriptHardCap(c, "ok", "stdout"); fb || string(raw) != `"ok"` {
-		t.Fatalf("short: %s fb=%v", raw, fb)
+	if got := string(runScriptHardCap(c, "ok", "stdout")); got != `"ok"` {
+		t.Fatalf("short: %s", got)
 	}
 	big := strings.Repeat("a", runScriptHardCapMax) + "tail"
-	bigRaw, fb := runScriptHardCap(c, big, "stdout")
-	if fb {
-		t.Fatal("unexpected spill fallback")
-	}
-	v, err := jsjson.Decode(bigRaw)
+	v, err := jsjson.Decode(runScriptHardCap(c, big, "stdout"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,31 +87,24 @@ func TestRunScriptHardCap(t *testing.T) {
 		t.Fatalf("spilled content: %v", err)
 	}
 
-	// Redaction fallback during spill preserves the full un-capped stream and
-	// signals fb=true so Node can redact, spill, and hard-cap it intact.
 	foldBig := "\u212a" + strings.Repeat("a", runScriptHardCapMax) + "tail"
-	foldRaw, foldFb := runScriptHardCap(c, foldBig, "stdout")
-	if !foldFb || string(foldRaw) != string(jsjson.MustMarshal(foldBig)) {
-		t.Fatalf("expected un-capped fallback JSON on asciiFold: fb=%v len=%d", foldFb, len(foldRaw))
+	if foldRaw := runScriptHardCap(c, foldBig, "stdout"); !c.spillRedactFallback || string(foldRaw) != string(jsjson.MustMarshal(foldBig)) {
+		t.Fatalf("expected un-capped fallback JSON on asciiFold: fb=%v", c.spillRedactFallback)
 	}
 
 	// No overflow store: no pointer.
 	off := &resultCleaner{tool: "run_script"}
-	offRaw, offFb := runScriptHardCap(off, big, "stderr")
-	if offFb {
-		t.Fatal("unexpected fallback with spill off")
-	}
-	v, _ = jsjson.Decode(offRaw)
+	v, _ = jsjson.Decode(runScriptHardCap(off, big, "stderr"))
 	if !strings.HasSuffix(v.(string), "\n...[run_script stderr hard-capped: 256004 chars]") {
 		t.Fatal("no pointer expected")
 	}
 
 	// The cut splits 😀: JS keeps its high surrogate, which only JSON can carry.
 	split := strings.Repeat("a", runScriptHardCapMax-1) + "😀b"
-	raw, splitFb := runScriptHardCap(off, split, "stdout")
+	raw := runScriptHardCap(off, split, "stdout")
 	want := `\ud83d` + "\\n...[run_script stdout hard-capped: 256002 chars]\""
-	if splitFb || !strings.HasSuffix(string(raw), want) || !hasSurrogateEscape(raw) {
-		t.Fatalf("split: fb=%v …%s", splitFb, raw[len(raw)-80:])
+	if !strings.HasSuffix(string(raw), want) || !hasSurrogateEscape(raw) {
+		t.Fatalf("split: …%s", raw[len(raw)-80:])
 	}
 }
 

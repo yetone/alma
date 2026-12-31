@@ -1,6 +1,6 @@
 import { maybeApplyRtk } from './rtkBridge';
 import { redactSecrets, containsSecret } from './secretRedaction';
-import { getUpstreamSpills, OVERFLOW_ENABLED, spillOverflow, stripAnsi, type SpillResult, type UpstreamSpillMap } from './overflowStore';
+import { getUpstreamSpills, OVERFLOW_ENABLED, spillOverflow, stripAnsi, type SpillResult } from './overflowStore';
 import { collapseCarriageReturns } from './outputBudget';
 
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
@@ -285,10 +285,7 @@ function scaleLimit(limit: number, scale: number, minLimit: number): number {
 
 function normalizeText(value: string, toolName: string): string {
     const stripped = stripAnsi(value);
-    if (toolName === 'Bash' || toolName === 'BashOutput') {
-        return collapseCarriageReturns(stripped);
-    }
-    return stripped.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    return toolName === 'Bash' || toolName === 'BashOutput' ? collapseCarriageReturns(stripped) : stripped.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
 function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number, spill?: SpillResult | null): string {
@@ -325,7 +322,6 @@ function compactByLines(value: string, maxLines: number, strategy: TruncationStr
         return [...lines.slice(0, maxLines), marker.trim()].join('\n');
     }
 
-    // 1/3 head + 2/3 tail: keeps command echo / first error at top and final verdict at bottom.
     const headCount = Math.max(1, Math.floor(maxLines / 3));
     const tailCount = Math.max(1, maxLines - headCount);
     return [...lines.slice(0, headCount), marker.trim(), ...lines.slice(-tailCount)].join('\n');
@@ -353,24 +349,16 @@ function compactByChars(value: string, maxChars: number, strategy: TruncationStr
         return `${value.slice(0, headChars)}${marker}`;
     }
 
-    // 1/3 head + 2/3 tail: keeps both the first error and the larger trailing verdict.
     const availableChars = maxChars - markerLength;
     const headChars = Math.max(1, Math.floor(availableChars / 3));
     const tailChars = Math.max(1, availableChars - headChars);
     return `${value.slice(0, headChars)}${marker}${value.slice(-tailChars)}`;
 }
 
-function compactString(
-    toolName: string,
-    leafKey: string | undefined,
-    value: string,
-    profile: ToolResultCleaningProfile,
-    scale: number,
-    upstreamSpill?: SpillResult
-): string {
+function compactString(tool: string, leafKey: string | undefined, value: string, profile: ToolResultCleaningProfile, scale: number, up?: SpillResult): string {
     if (value.length === 0) return value;
 
-    const normalized = normalizeText(value, toolName);
+    const normalized = normalizeText(value, tool);
     const leafLimit = profile.stringLimits?.[leafKey || ''] ?? profile.defaultStringChars;
     const maxChars = scaleLimit(leafLimit, scale, profile.minStringChars);
     const maxLines = profile.lineLimits?.[leafKey || ''];
@@ -381,11 +369,8 @@ function compactString(
     }
 
     const removedChars = Math.max(0, normalized.length - maxChars);
-    // Reuse out-of-band upstream spill provenance when clipOutputForModel
-    // already spilled the full unclipped Bash/BashOutput stream; otherwise
-    // spill the full pre-compaction field now.
-    const spill = OVERFLOW_ENABLED && upstreamSpill ? upstreamSpill : spillOverflow({ toolName, fieldKey: leafKey, content: normalized });
-    const marker = buildCompactionMarker(toolName, leafKey, removedChars, spill);
+    const spill = OVERFLOW_ENABLED && up ? up : spillOverflow({ toolName: tool, fieldKey: leafKey, content: normalized });
+    const marker = buildCompactionMarker(tool, leafKey, removedChars, spill);
 
     let compacted = normalized;
     if (typeof maxLines === 'number' && maxLines > 0) {
@@ -404,23 +389,18 @@ function cleanValue(
     profile: ToolResultCleaningProfile,
     scale: number,
     path: string[] = [],
-    seen: WeakSet<object> = new WeakSet(),
-    upstreamSpills?: UpstreamSpillMap
+    seen: WeakSet<object> = new WeakSet()
 ): unknown {
     if (typeof value === 'string') {
         const leafKey = path[path.length - 1];
         if (leafKey && BINARY_STRING_KEYS.has(leafKey)) {
             return value;
         }
-        const upstreamSpill =
-            upstreamSpills && path.length === 1 && (toolName === 'Bash' || toolName === 'BashOutput') && (leafKey === 'stdout' || leafKey === 'stderr')
-                ? upstreamSpills[leafKey]
-                : undefined;
-        return compactString(toolName, leafKey, value, profile, scale, upstreamSpill);
+        return compactString(toolName, leafKey, value, profile, scale);
     }
 
     if (Array.isArray(value)) {
-        return value.map((item, index) => cleanValue(toolName, item, profile, scale, [...path, String(index)], seen, upstreamSpills));
+        return value.map((item, index) => cleanValue(toolName, item, profile, scale, [...path, String(index)], seen));
     }
 
     if (!value || typeof value !== 'object') {
@@ -448,15 +428,18 @@ function cleanValue(
             if (key === 'data' || key === 'blob') {
                 copy[key] = nested;
             } else {
-                copy[key] = cleanValue(toolName, nested, profile, scale, [...path, key], seen, upstreamSpills);
+                copy[key] = cleanValue(toolName, nested, profile, scale, [...path, key], seen);
             }
         }
         return copy;
     }
 
+    const up = path.length === 0 && (toolName === 'Bash' || toolName === 'BashOutput') ? getUpstreamSpills(obj) : undefined;
     const entries = Object.entries(obj).map(([key, nestedValue]) => [
         key,
-        cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen, upstreamSpills),
+        up && (key === 'stdout' || key === 'stderr') && typeof nestedValue === 'string'
+            ? compactString(toolName, key, nestedValue, profile, scale, up[key] ?? undefined)
+            : cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen),
     ]);
 
     const cleaned: Record<string, unknown> = Object.fromEntries(entries);
@@ -602,13 +585,12 @@ export function cleanToolResult(toolName: string, result: unknown, toolInput?: R
     // size the budget below measures and folded the text early.
     if (profile === mcpProfile) result = dropEchoedStructuredContent(result);
 
-    const upstreamSpills = getUpstreamSpills(result);
     let scale = 1;
-    let cleaned = cleanValue(toolName, result, profile, scale, [], new WeakSet(), upstreamSpills);
+    let cleaned = cleanValue(toolName, result, profile, scale);
 
     while (serialize(cleaned).length > profile.maxSerializedChars && scale > 0.35) {
         scale = Number((scale * 0.8).toFixed(2));
-        cleaned = cleanValue(toolName, result, profile, scale, [], new WeakSet(), upstreamSpills);
+        cleaned = cleanValue(toolName, result, profile, scale);
     }
 
     return redactInPlace(cleaned);

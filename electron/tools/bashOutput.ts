@@ -5,7 +5,7 @@ import { waitForShellSnapshot, listBackgroundShells, markShellOutputRead, readGo
 import { notifyBackgroundTaskConsumed } from '../services/backgroundTaskResume';
 import { OUTPUT_LIMIT } from './shellManager';
 import { bufferOverflowNotice, clipOutputForModel } from './outputBudget';
-import { recordUpstreamSpills, type SpillResult } from './overflowStore';
+import { recordUpstreamSpills } from './overflowStore';
 import { runPromotable } from './foregroundTaskPromotion';
 import { toolHooksContext } from './toolHooks';
 
@@ -63,12 +63,7 @@ const applyFilter = (text: string, filter?: string): string => {
  * already have dropped the head, the filter narrows it, and what survives still
  * has to fit one tool result's budget. Each loss is reported where it happened.
  */
-const prepareStream = (
-    raw: string,
-    overflowed: boolean,
-    stream: 'stdout' | 'stderr',
-    filter?: string
-): { text: string; complete: boolean; spill?: SpillResult | null } => {
+const prepareStream = (raw: string, overflowed: boolean, stream: 'stdout' | 'stderr', filter?: string) => {
     const filtered = applyFilter(raw, filter);
     const clipped = clipOutputForModel(filtered, undefined, overflowed ? undefined : { toolName: 'BashOutput', fieldKey: stream });
     const prefix = overflowed ? bufferOverflowNotice(stream, OUTPUT_LIMIT) : '';
@@ -145,10 +140,7 @@ export const bashOutputTool = tagNativeTool(
                 timedOut: snapshot.timedOut,
                 ...(steered && snapshot.running ? { steered: true, notice: BASH_OUTPUT_STEERED_MESSAGE } : {}),
             };
-            recordUpstreamSpills(out, {
-                ...(stdout.spill ? { stdout: stdout.spill } : {}),
-                ...(stderr.spill ? { stderr: stderr.spill } : {}),
-            });
+            recordUpstreamSpills(out, { stdout: stdout.spill, stderr: stderr.spill });
             return out;
         },
     }),

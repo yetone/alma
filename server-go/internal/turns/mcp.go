@@ -141,42 +141,32 @@ func (t *turn) setModelOutput(id string, mo provider.ToolResultOutput) {
 // cleanToolResult and toModelOutput in the turn's context: the result may hold
 // a secret (the masks are Node's process-local references) or a cut that
 // would split a surrogate pair.
-func (t *turn) cleanInNode(ctx context.Context, name string, input, raw any, toolCallID string) (any, bool, error) {
-	return t.cleanInNodeWithSpills(ctx, name, input, raw, toolCallID, nil, nil)
-}
-
-func (t *turn) cleanInNodeWithSpills(ctx context.Context, name string, input, raw any, toolCallID string, upstreamSpills map[string]*spillResult, clipStreams []string) (any, bool, error) {
+func (t *turn) cleanInNode(ctx context.Context, name string, input, raw any, toolCallID string, extra ...bashSpilledResult) (any, bool, error) {
 	res, err := jsjson.Marshal(raw)
 	if err != nil {
 		return nil, true, err
 	}
-	return t.cleanJSONInNodeWithSpills(ctx, name, input, res, toolCallID, upstreamSpills, clipStreams)
+	return t.cleanJSONInNode(ctx, name, input, res, toolCallID, extra...)
 }
 
 // cleanJSONInNode is cleanInNode for a result already in JSON (one that
 // holds what a Go string cannot, a lone surrogate's escape).
-func (t *turn) cleanJSONInNode(ctx context.Context, name string, input any, res json.RawMessage, toolCallID string) (any, bool, error) {
-	return t.cleanJSONInNodeWithSpills(ctx, name, input, res, toolCallID, nil, nil)
-}
-
-func (t *turn) cleanJSONInNodeWithSpills(ctx context.Context, name string, input any, res json.RawMessage, toolCallID string, upstreamSpills map[string]*spillResult, clipStreams []string) (any, bool, error) {
+func (t *turn) cleanJSONInNode(ctx context.Context, name string, input any, res json.RawMessage, toolCallID string, extra ...bashSpilledResult) (any, bool, error) {
 	in, err := jsjson.Marshal(input)
 	if err != nil || input == nil || jsjson.IsUndefined(input) {
 		in = json.RawMessage("{}")
 	}
-	var wireSpills map[string]nodebridge.TurnUpstreamSpill
-	if len(upstreamSpills) > 0 {
-		wireSpills = make(map[string]nodebridge.TurnUpstreamSpill, len(upstreamSpills))
-		for k, s := range upstreamSpills {
-			if s != nil {
-				wireSpills[k] = nodebridge.TurnUpstreamSpill{Path: s.path, Bytes: s.bytes, Lines: s.lines}
+	req := nodebridge.TurnToolResultRequest{TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res, Rearview: t.takeRearview()}
+	if len(extra) > 0 {
+		req.ClipStreams = extra[0].clipStreams
+		if len(extra[0].spills) > 0 {
+			req.UpstreamSpills = make(map[string]nodebridge.TurnUpstreamSpill, len(extra[0].spills))
+			for k, s := range extra[0].spills {
+				req.UpstreamSpills[k] = nodebridge.TurnUpstreamSpill{Path: s.path, Bytes: s.bytes, Lines: s.lines}
 			}
 		}
 	}
-	resp, err := t.bridge().TurnToolResult(ctx, nodebridge.TurnToolResultRequest{
-		TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res,
-		Rearview: t.takeRearview(), UpstreamSpills: wireSpills, ClipStreams: clipStreams,
-	})
+	resp, err := t.bridge().TurnToolResult(ctx, req)
 	if err != nil {
 		return nil, true, err
 	}
@@ -719,16 +709,10 @@ type resultCleaner struct {
 	tool  string
 	dir   string // OVERFLOW_DIR
 	spill bool
-	// upstreamSpills carries out-of-band spill provenance from pre-clipped
-	// Bash/BashOutput streams (keyed by "stdout"/"stderr"), never parsed from
-	// untrusted output text.
-	upstreamSpills map[string]*spillResult
 	// fallback: Go cannot reproduce Node's result (a possible secret, a split
 	// surrogate pair, no overflow dir); Node cleans it.
-	fallback bool
-	// spillRedactFallback distinguishes redaction fallback during spillOverflow
-	// from a missing overflow directory so callers like run_script do not
-	// misreport a redaction fallback as an unavailable overflow store.
+	fallback            bool
+	upstreamSpills      map[string]*spillResult
 	spillRedactFallback bool
 }
 
@@ -765,10 +749,10 @@ func (c *resultCleaner) clean(result any, mode string) any {
 	}
 	// G254: any other compact tool gets getProfileForTool's defaultProfile.
 	scale := 1.0
-	cleaned := c.cleanValue(result, &profile, scale, "", 0)
+	cleaned := c.cleanValue(result, &profile, scale, "")
 	for serializedLen(cleaned) > profile.maxSerialized && scale > 0.35 {
 		scale, _ = strconv.ParseFloat(strconv.FormatFloat(scale*0.8, 'f', 2, 64), 64)
-		cleaned = c.cleanValue(result, &profile, scale, "", 0)
+		cleaned = c.cleanValue(result, &profile, scale, "")
 	}
 	return c.redactSecrets(cleaned) // G256
 }
@@ -827,21 +811,17 @@ func serializedLen(v any) int {
 	return utf16Len(jsjson.MarshalString(v))
 }
 
-func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf string, depth int) any {
+func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf string) any {
 	switch x := v.(type) {
 	case string:
 		if leaf != "" && binaryStringKeys[leaf] {
 			return x
 		}
-		var upstream *spillResult
-		if depth == 1 && (c.tool == "Bash" || c.tool == "BashOutput") && (leaf == "stdout" || leaf == "stderr") && c.upstreamSpills != nil {
-			upstream = c.upstreamSpills[leaf]
-		}
-		return c.compactString(leaf, x, p, scale, upstream)
+		return c.compactString(leaf, x, p, scale, nil)
 	case []any:
 		out := make([]any, len(x))
 		for i, e := range x {
-			out[i] = c.cleanValue(e, p, scale, strconv.Itoa(i), depth+1)
+			out[i] = c.cleanValue(e, p, scale, strconv.Itoa(i))
 		}
 		return out
 	case *jsjson.Object:
@@ -855,15 +835,21 @@ func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf s
 				if k == "data" || k == "blob" {
 					cp.Set(k, get(k))
 				} else {
-					cp.Set(k, c.cleanValue(get(k), p, scale, k, depth+1))
+					cp.Set(k, c.cleanValue(get(k), p, scale, k))
 				}
 			}
 			return cp
 		}
-		out := jsjson.NewObject()
+		out, up := jsjson.NewObject(), c.upstreamSpills
+		c.upstreamSpills = nil
 		for _, k := range x.Keys() {
-			out.Set(k, c.cleanValue(get(k), p, scale, k, depth+1))
+			if s, ok := get(k).(string); ok && up[k] != nil && (c.tool == "Bash" || c.tool == "BashOutput") && (k == "stdout" || k == "stderr") {
+				out.Set(k, c.compactString(k, s, p, scale, up[k]))
+				continue
+			}
+			out.Set(k, c.cleanValue(get(k), p, scale, k))
 		}
+		c.upstreamSpills = up
 		for _, stream := range []string{"stdout", "stderr"} {
 			src, ok := get(stream).(string)
 			if !ok {
@@ -918,13 +904,10 @@ func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale
 		return normalized
 	}
 	removed := max(0, n-maxChars)
-	var spill *spillResult
-	if c.spill && upstreamSpill != nil {
-		spill = upstreamSpill
-	} else {
-		spill = c.spillOverflow(leaf, normalized, n)
+	if !c.spill || upstreamSpill == nil {
+		upstreamSpill = c.spillOverflow(leaf, normalized, n)
 	}
-	marker := c.compactionMarker(leaf, removed, spill)
+	marker := c.compactionMarker(leaf, removed, upstreamSpill)
 	compacted := normalized
 	if maxLines > 0 {
 		compacted = compactByLines(compacted, scaleLimit(maxLines, scale, min(12, maxLines)), strategy, marker)
@@ -1047,12 +1030,8 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 	if !c.spill || content == "" { // no size floor (overflowStore.ts)
 		return nil
 	}
-	// Strip ANSI escapes before secret detection, redaction, and hashing so
-	// colorized credentials (e.g. jq -C / httpie logs) cannot bypass
-	// keyed/bearer redaction onto disk or back into model context via Read.
 	if strings.Contains(content, "\x1b") {
-		content = ansiRe.ReplaceAllString(content, "")
-		if content == "" {
+		if content = ansiRe.ReplaceAllString(content, ""); content == "" {
 			return nil
 		}
 	}
@@ -1060,33 +1039,20 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 		c.fallback = true
 		return nil
 	}
-	// Redact secrets before hashing or persisting to disk so credentials never
-	// land on disk unredacted. Check astralSecretRisk before containsSecret
-	// (matching secretredact.go:180 and g260_redacttext.go:11) because Go rune
-	// counts can fall below JS UTF-16 length thresholds for astral characters.
-	if astralSecretRisk(content) {
-		c.fallback = true
-		c.spillRedactFallback = true
-		return nil
-	}
-	if containsSecret(content) {
-		if !secretRedactInGo() {
-			c.fallback = true
-			c.spillRedactFallback = true
-			return nil
-		}
-		redacted, ok := redactSecretText(content)
-		if !ok {
-			c.fallback = true
-			c.spillRedactFallback = true
-			return nil
-		}
+	if redacted, ok := RedactSecretText(content); ok {
 		content = redacted
+	} else {
+		c.fallback, c.spillRedactFallback = true, true
+		return nil
 	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return nil
 	}
-	tightenOverflowDirModeOnce(c.dir)
+	if runtime.GOOS != "windows" {
+		if _, loaded := dirModeDone.LoadOrStore(c.dir, true); !loaded {
+			_ = os.Chmod(c.dir, 0o700)
+		}
+	}
 	sum := sha1.Sum([]byte(content))
 	f := field
 	if f == "" {
@@ -1110,25 +1076,8 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 var (
 	pruneMu      sync.Mutex
 	prunePending = map[string]bool{}
-	dirModeMu    sync.Mutex
-	dirModeDone  = map[string]bool{}
+	dirModeDone  sync.Map
 )
-
-// tightenOverflowDirModeOnce best-effort tightens a pre-existing 0o755 overflow
-// directory to 0o700 on POSIX without failing on restricted mounts.
-func tightenOverflowDirModeOnce(dir string) {
-	if runtime.GOOS == "windows" || dir == "" {
-		return
-	}
-	dirModeMu.Lock()
-	if dirModeDone[dir] {
-		dirModeMu.Unlock()
-		return
-	}
-	dirModeDone[dir] = true
-	dirModeMu.Unlock()
-	_ = os.Chmod(dir, 0o700)
-}
 
 func scheduleOverflowPrune(dir string) {
 	pruneMu.Lock()

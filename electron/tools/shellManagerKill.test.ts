@@ -93,11 +93,6 @@ describe('background shell timeout & kill semantics', () => {
 
     it('foreground timeout appends an explicit timeout notice to stderr', async () => {
         const res = await runForegroundCommand('sleep 5', 300, undefined, { disableStallGuard: true });
-        expect('promoted' in res).toBe(false);
-        if (!('promoted' in res)) {
-            expect(res.timedOut).toBe(true);
-            expect(res.exitCode).toBe(124);
-            expect(res.stderr).toContain('[alma] Command timed out after 300ms (timeout_ms=300)');
-        }
+        expect(res).toMatchObject({ timedOut: true, exitCode: 124, stderr: expect.stringContaining('[alma] Command timed out after 300ms (timeout_ms=300)') });
     });
 });

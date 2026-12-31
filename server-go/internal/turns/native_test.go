@@ -133,27 +133,13 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 	if _, err := w.edit(jsjson.Obj("file_path", "sub/f.txt", "old_string", "absent", "new_string", "x", "replace_all", false), p); err == nil || !strings.Contains(err.Error(), "old_string not found") {
 		t.Errorf("missing old_string should fail loudly: %v", err)
 	}
-	// Multi-hunk diff keeps distant edits as separate hunks without marking unchanged middle lines.
-	var multi []string
-	for i := 0; i < 20; i++ {
-		if i == 1 || i == 18 {
-			multi = append(multi, "TARGET")
-		} else {
-			multi = append(multi, "line "+string(rune('a'+i)))
-		}
+	before := "a\nTARGET\n" + strings.Repeat("mid\n", 16) + "TARGET\nz\n"
+	if d := buildEditDiff(before, strings.ReplaceAll(before, "TARGET", "UPDATED")); strings.Count(d, "@@ ") != 2 || !strings.Contains(d, "-TARGET\n+UPDATED") || strings.Contains(d, "-mid") {
+		t.Errorf("multi-hunk diff: %q", d)
 	}
-	before := strings.Join(multi, "\n") + "\n"
-	after := strings.ReplaceAll(before, "TARGET", "UPDATED")
-	diff := buildEditDiff(before, after)
-	if strings.Count(diff, "@@ ") != 2 || !strings.Contains(diff, "-TARGET\n+UPDATED") || strings.Contains(diff, "-line k") {
-		t.Errorf("multi-hunk diff: %q", diff)
-	}
-	// Minified huge lines are bounded by editDiffMaxLineChars and editDiffMaxTotalChars.
-	hugeBefore := strings.Repeat("a", 50000) + "NEEDLE" + strings.Repeat("b", 50000) + "\n"
-	hugeAfter := strings.Replace(hugeBefore, "NEEDLE", "REPLACED", 1)
-	hugeDiff := buildEditDiff(hugeBefore, hugeAfter)
-	if len(hugeDiff) >= 2000 || !strings.Contains(hugeDiff, "... (+") {
-		t.Errorf("huge diff not capped: len=%d", len(hugeDiff))
+	huge := strings.Repeat("a", 50000) + "NEEDLE" + strings.Repeat("b", 50000) + "\n"
+	if d := buildEditDiff(huge, strings.Replace(huge, "NEEDLE", "REPLACED", 1)); len(d) >= 2000 || !strings.Contains(d, "... (+") {
+		t.Errorf("huge diff not capped: len=%d", len(d))
 	}
 	if _, err := w.read(jsjson.Obj("file_path", "missing.txt"), nil); err == nil || err.Error() != "File does not exist." {
 		t.Errorf("missing file: %v", err)

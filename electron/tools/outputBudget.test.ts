@@ -1,6 +1,8 @@
+import * as fs from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { MODEL_OUTPUT_BUDGET, bufferOverflowNotice, clipOutputForModel, collapseCarriageReturns, prepareBridgeBashResult } from './outputBudget';
 import * as overflowStore from './overflowStore';
+import { restoreSecretRefs } from './secretRedaction';
 import { cleanToolResult } from './toolResultCleaner';
 
 describe('clipOutputForModel', () => {
@@ -50,137 +52,53 @@ describe('clipOutputForModel', () => {
         expect(result.text).toContain('q'.repeat(300));
     });
 
-    it('collapses carriage-return progress bars while preserving CRLF newlines and trailing ANSI control frames', () => {
+    it('collapses CR progress bars, spills redacted ANSI-stripped archives, and handles bridge provenance/fallbacks', () => {
         expect(collapseCarriageReturns('dl 10%\rdl 50%\rdl 100%\r\nNext line\r')).toBe('dl 100%\nNext line');
         expect(collapseCarriageReturns('Build succeeded\r\x1b[0m\n100% done\r\x1b[?25h\n')).toBe('Build succeeded\n100% done\n');
-        const progress = Array.from({ length: 1_000 }, (_, i) => `Installing ${i}/1000`).join('\r') + '\nDone.';
-        const result = clipOutputForModel(progress, 200);
-        expect(result.elided).toBe(0);
-        expect(result.text).toBe('Installing 999/1000\nDone.');
-    });
-
-    it('redacts secrets (including opaque Authorization Bearer tokens) before persisting overflow archives to disk', async () => {
-        const fs = await import('node:fs');
-        const secret = 'ghp_1234567890abcdef1234567890abcdef1234';
-        const opaqueBearer = 'opaque-session-token-987654321';
-        const spilled = overflowStore.spillOverflow({
-            toolName: 'Bash',
-            fieldKey: 'stdout',
-            content: `TOKEN=${secret}\nAuthorization: Bearer ${opaqueBearer}\n` + 'x'.repeat(200),
-        });
-        expect(spilled).not.toBeNull();
-        try {
-            const onDisk = fs.readFileSync(spilled!.path, 'utf8');
-            expect(onDisk).not.toContain(secret);
-            expect(onDisk).not.toContain(opaqueBearer);
-            expect(onDisk).toContain('[redacted');
-        } finally {
-            if (spilled?.path) fs.rmSync(spilled.path, { force: true });
-        }
-    });
-
-    it('prepareBridgeBashResult restores valid upstreamSpills, rejects out-of-dir paths, and clips fallback streams', () => {
-        const validPath = `${overflowStore.OVERFLOW_DIR}/Bash-stdout-112233445566.log`;
-        const spillSpy = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue({
-            path: `${overflowStore.OVERFLOW_DIR}/Bash-stdout-fallback9999.log`,
-            lines: 500,
-            bytes: 35_000,
-        });
-        try {
-            // 1. Valid upstream spill from Go is reused without re-spilling.
-            const obj1 = { stdout: 'x'.repeat(16_000), stderr: '', exitCode: 0 };
-            prepareBridgeBashResult('Bash', obj1, {
-                stdout: { path: validPath, lines: 1200, bytes: 45_000 },
-                stderr: { path: '/etc/passwd', lines: 10, bytes: 200 },
-            });
-            const cleaned1 = cleanToolResult('Bash', obj1) as { stdout: string };
-            expect(spillSpy).not.toHaveBeenCalled();
-            expect(cleaned1.stdout).toContain(`Full output (1200 lines, 45000 bytes) saved to ${validPath}`);
-
-            // 2. Out-of-dir path is ignored so it cannot spoof spill provenance.
-            const obj2 = { stdout: '', stderr: 'e'.repeat(10_000), exitCode: 1 };
-            prepareBridgeBashResult('Bash', obj2, { stderr: { path: '/etc/passwd', lines: 10, bytes: 200 } });
-            const cleaned2 = cleanToolResult('Bash', obj2) as { stderr: string };
-            expect(cleaned2.stderr).not.toContain('/etc/passwd');
-            expect(spillSpy).toHaveBeenCalledTimes(1);
-
-            // 3. clipStreams runs Node pre-clip + spill on unclipped Go fallback streams.
-            spillSpy.mockClear();
-            const unclipped = 'HEAD_FB\n' + 'mid\n'.repeat(10_000) + 'TAIL_FB';
-            const obj3 = { stdout: unclipped, stderr: '', stdoutComplete: true, stderrComplete: true, exitCode: 0 };
-            prepareBridgeBashResult('Bash', obj3, undefined, ['stdout']);
-            expect(spillSpy).toHaveBeenCalledTimes(1);
-            expect(obj3.stdoutComplete).toBe(false);
-            const cleaned3 = cleanToolResult('Bash', obj3) as { stdout: string };
-            expect(spillSpy).toHaveBeenCalledTimes(1); // reused by cleanToolResult, not spilled twice
-            expect(cleaned3.stdout).toContain('Bash-stdout-fallback9999.log');
-
-            // 4. run_script fallback stream >256K spills full text and hard-caps in Node.
-            spillSpy.mockClear();
-            const hugeScript = 'a'.repeat(260_000);
-            const obj4 = { success: true, stdout: hugeScript, exitCode: 0 };
-            prepareBridgeBashResult('run_script', obj4, undefined, ['stdout']);
-            expect(spillSpy).toHaveBeenCalledWith({ toolName: 'run_script', fieldKey: 'stdout', content: hugeScript });
-            expect(obj4.stdout).toContain('[run_script stdout hard-capped: 260000 chars; full output saved to ');
-        } finally {
-            spillSpy.mockRestore();
-        }
-    });
-
-    it('spills the full unclipped output before truncating when spillOpts is provided', () => {
-        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue({
-            path: '/tmp/overflow/Bash-stdout-1234567890ab.log',
-            lines: 500,
-            bytes: 40_000,
-        });
-        try {
-            const raw = 'HEAD_MARKER\n' + 'middle line\n'.repeat(3_500) + 'TAIL_MARKER';
-            const result = clipOutputForModel(raw, 1_000, { toolName: 'Bash', fieldKey: 'stdout' });
-            expect(spill).toHaveBeenCalledWith({ toolName: 'Bash', fieldKey: 'stdout', content: raw });
-            expect(result.text).toContain('Full output (500 lines, 40000 bytes) saved to /tmp/overflow/Bash-stdout-1234567890ab.log');
-            expect(result.text).toContain('HEAD_MARKER');
-            expect(result.text).toContain('TAIL_MARKER');
-        } finally {
-            spill.mockRestore();
-        }
-    });
-
-    it('strips ANSI escapes before redacting and spilling colorized jq/httpie secrets', async () => {
-        const fs = await import('node:fs');
-        const { restoreSecretRefs } = await import('./secretRedaction');
-        const jqVal = ['jq', 'color', 'val', '6452097518'].join('-');
-        const httpieVal = ['httpie', 'opaque', 'val', '402490'].join('-');
-        const bearerVal = ['bearer', 'ansi', 'val', '5006514'].join('-');
+        const bar = Array.from({ length: 1_000 }, (_, i) => `Installing ${i}/1000`).join('\r') + '\nDone.';
+        expect(clipOutputForModel(bar, 200)).toMatchObject({ elided: 0, text: 'Installing 999/1000\nDone.' });
+        const [pat, j] = ['ghp_' + 'a'.repeat(36), (...p: string[]) => p.join('-')];
+        const [jq, httpie, bearer] = [j('jq', 'color', 'val', '6452097518'), j('httpie', 'opaque', 'val', '402490'), j('bearer', 'ansi', 'val', '5006514')];
         const colored =
-            'HEAD\n' +
-            `\x1b[1;34m"api_key"\x1b[0m: \x1b[0;32m"${jqVal}"\x1b[0m\n` +
-            `\x1b[36mAuthorization\x1b[0m: \x1b[32mBearer ${httpieVal}\x1b[0m\n` +
-            `Authorization: Bearer \x1b[32m${bearerVal}\x1b[0m\n` +
-            'pad\n'.repeat(1_000) +
-            'TAIL';
+            `HEAD\nTOKEN=${pat}\n\x1b[1;34m"api_key"\x1b[0m: \x1b[0;32m"${jq}"\x1b[0m\n` +
+            `\x1b[36mAuthorization\x1b[0m: \x1b[32mBearer ${httpie}\x1b[0m\nAuthorization: Bearer \x1b[32m${bearer}\x1b[0m\n${'pad\n'.repeat(1_000)}TAIL`;
         const res = clipOutputForModel(colored, 1_000, { toolName: 'Bash', fieldKey: 'stdout' });
-        expect(res.spill).not.toBeNull();
+        expect(res.text).toContain(`saved to ${res.spill!.path}`);
         const disk = fs.readFileSync(res.spill!.path, 'utf8');
-        try {
-            expect(disk).not.toContain('\x1b');
-            expect(disk).not.toContain(jqVal);
-            expect(disk).not.toContain(httpieVal);
-            expect(disk).not.toContain(bearerVal);
-            expect(disk).toContain(`${jqVal.slice(0, 3)}…[redacted`);
-            expect(disk).toContain(`${httpieVal.slice(0, 4)}…[redacted`);
-            expect(disk).toContain(`${bearerVal.slice(0, 4)}…[redacted`);
-            const restored = restoreSecretRefs(disk);
-            expect(restored).toContain(`"api_key": "${jqVal}"`);
-            expect(restored).toContain(`Authorization: Bearer ${httpieVal}`);
-            expect(restored).toContain(`Authorization: Bearer ${bearerVal}`);
-        } finally {
-            try {
-                fs.unlinkSync(res.spill!.path);
-            } catch {
-                /* ignore cleanup error */
-            }
-        }
+        fs.rmSync(res.spill!.path, { force: true });
+        expect(disk).not.toContain('\x1b');
+        for (const s of [pat, jq, httpie, bearer]) expect(disk).not.toContain(s);
+        for (const p of [jq.slice(0, 3), httpie.slice(0, 4), bearer.slice(0, 4)]) expect(disk).toContain(`${p}…[redacted`);
+        const restored = restoreSecretRefs(disk);
+        for (const s of [`"api_key": "${jq}"`, `Authorization: Bearer ${httpie}`, `Authorization: Bearer ${bearer}`]) expect(restored).toContain(s);
         expect(overflowStore.spillOverflow({ toolName: 'Bash', fieldKey: 'stdout', content: '\x1b[32m\x1b[0m' })).toBeNull();
+        const [validPath, bad] = [`${overflowStore.OVERFLOW_DIR}/Bash-stdout-112233445566.log`, { path: '/etc/passwd', lines: 10, bytes: 200 }];
+        const fbSpill = { path: `${overflowStore.OVERFLOW_DIR}/Bash-stdout-fallback9999.log`, lines: 500, bytes: 35_000 };
+        const spy = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue(fbSpill);
+        const clean = (t: string, o: Record<string, unknown>) => cleanToolResult(t, o) as Record<string, string>;
+        try {
+            const o1 = { stdout: 'x'.repeat(16_000), stderr: '', exitCode: 0 };
+            prepareBridgeBashResult('Bash', o1, { stdout: { path: validPath, lines: 1200, bytes: 45_000 }, stderr: bad });
+            expect(clean('Bash', o1).stdout).toContain(`Full output (1200 lines, 45000 bytes) saved to ${validPath}`);
+            expect(spy).not.toHaveBeenCalled();
+            const o2 = { stdout: '', stderr: 'e'.repeat(10_000), exitCode: 1 };
+            prepareBridgeBashResult('Bash', o2, { stderr: bad });
+            expect(clean('Bash', o2).stderr).not.toContain('/etc/passwd');
+            expect(spy).toHaveBeenCalledTimes(1);
+            spy.mockClear();
+            const o3 = { stdout: 'HEAD_FB\n' + 'mid\n'.repeat(10_000) + 'TAIL_FB', stderr: '', stdoutComplete: true, stderrComplete: true, exitCode: 0 };
+            prepareBridgeBashResult('Bash', o3, undefined, ['stdout']);
+            expect(o3.stdoutComplete).toBe(false);
+            expect(clean('Bash', o3).stdout).toContain('Bash-stdout-fallback9999.log');
+            expect(spy).toHaveBeenCalledTimes(1);
+            spy.mockClear();
+            const o4 = { success: true, stdout: 'a'.repeat(260_000), exitCode: 0 };
+            prepareBridgeBashResult('run_script', o4, undefined, ['stdout']);
+            expect(spy).toHaveBeenCalledWith({ toolName: 'run_script', fieldKey: 'stdout', content: 'a'.repeat(260_000) });
+            expect(o4.stdout).toContain('[run_script stdout hard-capped: 260000 chars; full output saved to ');
+        } finally {
+            spy.mockRestore();
+        }
     });
 });
 

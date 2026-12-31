@@ -635,21 +635,17 @@ func healToolInput(schema any, rawInput string, toolName string) (*jsjson.Object
 	healed := jsjson.NewObject()
 	changed := reparsed
 
-	// Bash's limit under its old name, seconds and all.
-	if toolName == "Bash" && (parsed.Has("timeout") || parsed.Has("timeoutSeconds") || parsed.Has("timeout_seconds")) && properties.Has("timeout_ms") {
-		hadTimeoutMs := parsed.Has("timeout_ms")
-		alias := "timeout"
-		if parsed.Has("timeoutSeconds") {
-			alias = "timeoutSeconds"
-		} else if parsed.Has("timeout_seconds") {
-			alias = "timeout_seconds"
-		}
-		parsed = bashInput(parsed).(*jsjson.Object)
-		changed = true
-		if hadTimeoutMs {
-			notes = append(notes, "dropped redundant '"+alias+"' (kept 'timeout_ms')")
-		} else {
-			notes = append(notes, "read '"+alias+"' as 'timeout_ms'")
+	if toolName == "Bash" && properties.Has("timeout_ms") {
+		for _, alias := range []string{"timeoutSeconds", "timeout_seconds", "timeout"} {
+			if !parsed.Has(alias) {
+				continue
+			}
+			note := "read '" + alias + "' as 'timeout_ms'"
+			if parsed.Has("timeout_ms") {
+				note = "dropped redundant '" + alias + "' (kept 'timeout_ms')"
+			}
+			parsed, changed, notes = bashInput(parsed).(*jsjson.Object), true, append(notes, note)
+			break
 		}
 	}
 

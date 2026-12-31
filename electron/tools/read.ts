@@ -141,21 +141,14 @@ export const readTool = tool({
                     value: `${output.content ?? ''}\n${imageNotLoadedNotice()}`.trim(),
                 };
             }
-            const inputPath =
-                input && typeof input === 'object' && typeof (input as { file_path?: unknown }).file_path === 'string'
-                    ? (input as { file_path: string }).file_path.trim()
-                    : '';
+            const inputPath = typeof (input as { file_path?: unknown } | null)?.file_path === 'string' ? (input as { file_path: string }).file_path.trim() : '';
             const filename = inputPath || extractImageFilename(output.content);
+            const data = { type: 'data' as const, data: output.image_base64 };
             return {
                 type: 'content' as const,
                 value: [
                     { type: 'text' as const, text: output.content ?? '' },
-                    {
-                        type: 'file' as const,
-                        data: { type: 'data' as const, data: output.image_base64 },
-                        mediaType: output.mime_type,
-                        ...(filename ? { filename } : {}),
-                    },
+                    { type: 'file' as const, data, mediaType: output.mime_type, ...(filename ? { filename } : {}) },
                 ],
             };
         }
@@ -164,12 +157,8 @@ export const readTool = tool({
 });
 tagNativeTool(readTool, 'Read'); // go-bridge(turns): native.go
 
-/** Extract the file path from Read's "Image <path>: <W>×<H>, ..." descriptor so promoted images stay labeled. */
 export function extractImageFilename(content: string | undefined): string | undefined {
-    if (!content) return undefined;
-    const match = /^Image (.+?): \d+[×x]\d+, /.exec(content);
-    const candidate = match?.[1]?.trim();
-    return candidate || undefined;
+    return /^Image (.+?): \d+[×x]\d+, /.exec(content ?? '')?.[1]?.trim() || undefined;
 }
 
 /**

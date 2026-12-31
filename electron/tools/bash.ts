@@ -478,10 +478,7 @@ export const bashTool = tagNativeTool(
                     cwd,
                     background: false as const,
                 };
-                recordUpstreamSpills(out, {
-                    ...(stdout.spill ? { stdout: stdout.spill } : {}),
-                    ...(stderr.spill ? { stderr: stderr.spill } : {}),
-                });
+                recordUpstreamSpills(out, { stdout: stdout.spill, stderr: stderr.spill });
                 return out;
             } finally {
                 // Ensure timeout is cleared on any exit path

@@ -92,35 +92,33 @@ func TestChromeRelayScreenshotModelOutput(t *testing.T) {
 		}
 		var parts []string
 		for _, c := range mo.Content {
-			fn := ""
-			if c.Filename != "" {
-				fn = "#" + c.Filename
-			}
-			parts = append(parts, c.Type+":"+c.Text+c.Data.Data+"|"+c.MediaType+fn)
+			parts = append(parts, c.Type+":"+c.Text+c.Data.Data+"|"+c.MediaType+strings.TrimSuffix("#"+c.Filename, "#"))
 		}
 		return "content:" + strings.Join(parts, ",")
 	}
 	yes, no := true, false
 	for _, c := range []struct {
-		name   string
-		out    any
-		vision *bool
-		want   string
+		name string
+		out  any
+		want string
 	}{
-		{"the image", obj(`{"success":true,"image_base64":"/9j/4A","full_image_path":"/tmp/f.jpg","width":2048,"height":1000.5,"url":"u","title":"T"}`), &yes,
+		{"the image", obj(`{"success":true,"image_base64":"/9j/4A","full_image_path":"/tmp/f.jpg","width":2048,"height":1000.5,"url":"u","title":"T"}`),
 			"content:text:Chrome tab screenshot (2048x1000.5, resized to 1024px wide for context) - T (u). Full resolution saved at: /tmp/f.jpg|,file:/9j/4A|image/jpeg#/tmp/f.jpg"},
-		{"withheld when vision false", obj(`{"success":true,"image_base64":"/9j/4A","full_image_path":"/tmp/f.jpg","width":2048,"height":1000.5,"url":"u","title":"T"}`), &no,
-			"text:Chrome tab screenshot (2048x1000.5) - T (u). Full resolution saved at: /tmp/f.jpg\n" + toolImageNoticeUnsupported},
-		{"withheld when vision unknown", obj(`{"success":true,"image_base64":"/9j/4A","full_image_path":"/tmp/f.jpg","width":2048,"height":1000.5,"url":"u","title":"T"}`), nil,
-			"text:Chrome tab screenshot (2048x1000.5) - T (u). Full resolution saved at: /tmp/f.jpg\n" + toolImageNoticeUnconfirmed},
-		{"missing fields", obj(`{"success":1,"image_base64":"x","title":null}`), &yes,
+		{"missing fields", obj(`{"success":1,"image_base64":"x","title":null}`),
 			"content:text:Chrome tab screenshot (undefinedxundefined, resized to 1024px wide for context) - null (undefined). Full resolution saved at: undefined|,file:x|image/jpeg"},
-		{"failure", obj(`{"success":false,"error":"Tab gone"}`), &yes, "text:Tab gone"},
-		{"no image", obj(`{"success":true,"image_base64":""}`), &yes, "text:Screenshot failed"},
-		{"the vision gate's reason", "Image inspection is unavailable", &no, "text:Image inspection is unavailable"},
+		{"failure", obj(`{"success":false,"error":"Tab gone"}`), "text:Tab gone"},
+		{"no image", obj(`{"success":true,"image_base64":""}`), "text:Screenshot failed"},
+		{"the vision gate's reason", "Image inspection is unavailable", "text:Image inspection is unavailable"},
 	} {
-		if got := wire(chromeRelayScreenshotModelOutput(c.out, c.vision)); got != c.want {
+		if got := wire(chromeRelayScreenshotModelOutput(c.out, &yes)); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
+	}
+	img := obj(`{"success":true,"image_base64":"/9j/4A","full_image_path":"/tmp/f.jpg","width":2048,"height":1000.5,"url":"u","title":"T"}`)
+	if got := wire(chromeRelayScreenshotModelOutput(img, &no)); got != "text:Chrome tab screenshot (2048x1000.5) - T (u). Full resolution saved at: /tmp/f.jpg\n"+toolImageNoticeUnsupported {
+		t.Errorf("vision false: %q", got)
+	}
+	if got := wire(chromeRelayScreenshotModelOutput(img, nil)); got != "text:Chrome tab screenshot (2048x1000.5) - T (u). Full resolution saved at: /tmp/f.jpg\n"+toolImageNoticeUnconfirmed {
+		t.Errorf("vision nil: %q", got)
 	}
 }

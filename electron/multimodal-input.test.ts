@@ -354,94 +354,33 @@ describe('universal multimodal input normalization', () => {
         expect(withUniversalMultimodalInput(null)).toBeNull();
     });
 
-    it('labels each promoted image with its filename on parallel Read calls', () => {
-        const prompt: LanguageModelV4Prompt = [
-            {
-                role: 'assistant',
-                content: [
-                    { type: 'tool-call', toolCallId: 'c1', toolName: 'Read', input: { file_path: 'a.png' } },
-                    { type: 'tool-call', toolCallId: 'c2', toolName: 'Read', input: { file_path: 'b.png' } },
+    it('labels promoted images with filename or fallback text on parallel tool calls', () => {
+        const mk = (toolCallId: string, toolName: string, text: string, data: string, filename?: string) => ({
+            type: 'tool-result' as const,
+            toolCallId,
+            toolName,
+            output: {
+                type: 'content' as const,
+                value: [
+                    { type: 'text' as const, text },
+                    { type: 'file' as const, data: { type: 'data' as const, data }, mediaType: 'image/png', ...(filename ? { filename } : {}) },
                 ],
             },
-            {
-                role: 'tool',
-                content: [
-                    {
-                        type: 'tool-result',
-                        toolCallId: 'c1',
-                        toolName: 'Read',
-                        output: {
-                            type: 'content',
-                            value: [
-                                { type: 'text', text: 'Image /work/a.png: 100x100, image/png, 1.0KB.' },
-                                { type: 'file', data: { type: 'data', data: 'QUFB' }, mediaType: 'image/png', filename: '/work/a.png' },
-                            ],
-                        },
-                    },
-                    {
-                        type: 'tool-result',
-                        toolCallId: 'c2',
-                        toolName: 'Read',
-                        output: {
-                            type: 'content',
-                            value: [
-                                { type: 'text', text: 'Image /work/b.png: 100x100, image/png, 1.0KB.' },
-                                { type: 'file', data: { type: 'data', data: 'QkJC' }, mediaType: 'image/png', filename: '/work/b.png' },
-                            ],
-                        },
-                    },
-                ],
-            },
-        ];
-
-        const result = promoteToolResultImagesV4(prompt);
-        const userMsg = result[result.length - 1] as Extract<(typeof result)[number], { role: 'user' }>;
-        expect(userMsg.role).toBe('user');
-        expect(userMsg.content).toEqual([
+        });
+        const r1 = mk('c1', 'Read', 'Image /work/a.png: 100x100, image/png, 1.0KB.', 'QUFB', '/work/a.png');
+        const r2 = mk('c2', 'Read', 'Image /work/b.png: 100x100, image/png, 1.0KB.', 'QkJC', '/work/b.png');
+        expect(promoteToolResultImagesV4([{ role: 'tool', content: [r1, r2] }])[1].content).toEqual([
             { type: 'text', text: 'Images returned by the preceding tool call:' },
             { type: 'text', text: 'Image: /work/a.png' },
             { type: 'file', data: { type: 'data', data: 'QUFB' }, mediaType: 'image/png', filename: '/work/a.png' },
             { type: 'text', text: 'Image: /work/b.png' },
             { type: 'file', data: { type: 'data', data: 'QkJC' }, mediaType: 'image/png', filename: '/work/b.png' },
         ]);
-    });
-
-    it('falls back to tool text/name labels when parallel tool results omit image filename', () => {
-        const prompt: LanguageModelV4Prompt = [
-            {
-                role: 'tool',
-                content: [
-                    {
-                        type: 'tool-result',
-                        toolCallId: 'c1',
-                        toolName: 'mcp__chart',
-                        output: {
-                            type: 'content',
-                            value: [
-                                { type: 'text', text: 'Revenue Q1\nmore details' },
-                                { type: 'file', data: { type: 'data', data: 'QUFB' }, mediaType: 'image/png' },
-                            ],
-                        },
-                    },
-                    {
-                        type: 'tool-result',
-                        toolCallId: 'c2',
-                        toolName: 'mcp__chart',
-                        output: {
-                            type: 'content',
-                            value: [
-                                { type: 'text', text: 'Revenue Q2' },
-                                { type: 'file', data: { type: 'data', data: 'QkJC' }, mediaType: 'image/png' },
-                            ],
-                        },
-                    },
-                ],
-            },
-        ];
-
-        const result = promoteToolResultImagesV4(prompt);
-        const userMsg = result[1] as Extract<(typeof result)[number], { role: 'user' }>;
-        expect(userMsg.content[1]).toEqual({ type: 'text', text: 'Image: Revenue Q1' });
-        expect(userMsg.content[3]).toEqual({ type: 'text', text: 'Image: Revenue Q2' });
+        const c = [mk('c1', 'mcp__chart', 'Revenue Q1\nmore', 'QUFB'), mk('c2', 'mcp__chart', 'Revenue Q2', 'QkJC')];
+        const fb = promoteToolResultImagesV4([{ role: 'tool', content: c }])[1].content;
+        expect([fb[1], fb[3]]).toEqual([
+            { type: 'text', text: 'Image: Revenue Q1' },
+            { type: 'text', text: 'Image: Revenue Q2' },
+        ]);
     });
 });

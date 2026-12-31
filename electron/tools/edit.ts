@@ -1,4 +1,5 @@
 import { tool, zodSchema } from 'ai';
+import { diffArrays } from 'diff';
 import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace, isHashlineEnabled } from './utils';
 import { wfsReadTextFile, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
@@ -80,196 +81,53 @@ const coercedBoolean = () =>
         return val;
     }, z.boolean());
 
-const EDIT_DIFF_CONTEXT_LINES = 2;
-const EDIT_DIFF_MAX_LINES = 40;
-const EDIT_DIFF_MAX_LINE_CHARS = 500;
-const EDIT_DIFF_MAX_TOTAL_CHARS = 4_000;
-const EDIT_DIFF_MAX_MYERS_D = 256;
-
-type DiffOp = { kind: ' ' | '-' | '+'; line: string };
-
-function clipDiffLine(line: string): string {
-    if (line.length <= EDIT_DIFF_MAX_LINE_CHARS) return line;
-    let cut = EDIT_DIFF_MAX_LINE_CHARS;
-    const code = line.charCodeAt(cut - 1);
-    if (code >= 0xd800 && code <= 0xdbff) cut--;
-    return `${line.slice(0, cut)}... (+${line.length - cut} chars)`;
-}
-
-function diffCoreOps(a: string[], b: string[]): DiffOp[] {
-    const n = a.length;
-    const m = b.length;
-    if (n === 0 && m === 0) return [];
-    if (n === 0) return b.map(line => ({ kind: '+', line }));
-    if (m === 0) return a.map(line => ({ kind: '-', line }));
-
-    const maxD = Math.min(n + m, EDIT_DIFF_MAX_MYERS_D);
-    const offset = maxD;
-    const v = new Int32Array(2 * maxD + 1);
-    const trace: Int32Array[] = [];
-
-    let foundD = -1;
-    for (let d = 0; d <= maxD; d++) {
-        trace.push(v.slice());
-        for (let k = -d; k <= d; k += 2) {
-            let x: number;
-            if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) {
-                x = v[offset + k + 1];
-            } else {
-                x = v[offset + k - 1] + 1;
-            }
-            let y = x - k;
-            while (x < n && y < m && a[x] === b[y]) {
-                x++;
-                y++;
-            }
-            v[offset + k] = x;
-            if (x >= n && y >= m) {
-                foundD = d;
-                break;
-            }
-        }
-        if (foundD >= 0) break;
-    }
-
-    if (foundD < 0) {
-        return [...a.map((line): DiffOp => ({ kind: '-', line })), ...b.map((line): DiffOp => ({ kind: '+', line }))];
-    }
-
-    const rev: DiffOp[] = [];
-    let x = n;
-    let y = m;
-    for (let d = foundD; d > 0; d--) {
-        const prevV = trace[d];
-        const k = x - y;
-        const prevK = k === -d || (k !== d && prevV[offset + k - 1] < prevV[offset + k + 1]) ? k + 1 : k - 1;
-        const prevX = prevV[offset + prevK];
-        const prevY = prevX - prevK;
-        while (x > prevX && y > prevY) {
-            rev.push({ kind: ' ', line: a[x - 1] });
-            x--;
-            y--;
-        }
-        if (x === prevX) {
-            rev.push({ kind: '+', line: b[y - 1] });
-            y--;
-        } else {
-            rev.push({ kind: '-', line: a[x - 1] });
-            x--;
-        }
-    }
-    while (x > 0 && y > 0) {
-        rev.push({ kind: ' ', line: a[x - 1] });
-        x--;
-        y--;
-    }
-    rev.reverse();
-
-    // Normalize each contiguous change run so deletions precede insertions.
-    const ops: DiffOp[] = [];
-    let i = 0;
-    while (i < rev.length) {
-        if (rev[i].kind === ' ') {
-            ops.push(rev[i++]);
-            continue;
-        }
-        const dels: DiffOp[] = [];
-        const ins: DiffOp[] = [];
-        while (i < rev.length && rev[i].kind !== ' ') {
-            if (rev[i].kind === '-') dels.push(rev[i]);
-            else ins.push(rev[i]);
-            i++;
-        }
-        ops.push(...dels, ...ins);
-    }
-    return ops;
-}
-
-/** Build a compact unified diff between `before` and `after` (mirrors Go's buildEditDiff). */
 export function buildEditDiff(before: string, after: string): string {
-    const oldLines = normalizeLineEndings(before).split('\n');
-    const newLines = normalizeLineEndings(after).split('\n');
-
-    let prefix = 0;
-    const minLen = Math.min(oldLines.length, newLines.length);
-    while (prefix < minLen && oldLines[prefix] === newLines[prefix]) {
-        prefix++;
-    }
-
-    let suffix = 0;
-    while (
-        suffix < oldLines.length - prefix &&
-        suffix < newLines.length - prefix &&
-        oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
-    ) {
-        suffix++;
-    }
-
-    const oldEnd = oldLines.length - suffix;
-    const newEnd = newLines.length - suffix;
-    if (prefix === oldEnd && prefix === newEnd) {
-        return '';
-    }
-
-    const prefixCtxStart = Math.max(0, prefix - EDIT_DIFF_CONTEXT_LINES);
-    const suffixCtxEnd = Math.min(oldLines.length, oldEnd + EDIT_DIFF_CONTEXT_LINES);
-
-    const ops: DiffOp[] = [];
-    for (let i = prefixCtxStart; i < prefix; i++) ops.push({ kind: ' ', line: oldLines[i] });
-    ops.push(...diffCoreOps(oldLines.slice(prefix, oldEnd), newLines.slice(prefix, newEnd)));
-    for (let i = oldEnd; i < suffixCtxEnd; i++) ops.push({ kind: ' ', line: oldLines[i] });
-
-    const oldLineAt: number[] = [];
-    const newLineAt: number[] = [];
-    let ol = prefixCtxStart + 1;
-    let nl = prefixCtxStart + 1;
-    for (const op of ops) {
-        oldLineAt.push(ol);
-        newLineAt.push(nl);
-        if (op.kind !== '+') ol++;
-        if (op.kind !== '-') nl++;
-    }
-
-    const hunks: Array<{ start: number; end: number }> = [];
+    const [oldL, newL] = [before, after].map(x => normalizeLineEndings(x).split('\n'));
+    let [p, s] = [0, 0];
+    while (p < oldL.length && p < newL.length && oldL[p] === newL[p]) p++;
+    const rem = Math.min(oldL.length, newL.length) - p;
+    while (s < rem && oldL[oldL.length - 1 - s] === newL[newL.length - 1 - s]) s++;
+    const [oEnd, nEnd] = [oldL.length - s, newL.length - s];
+    if (p === oEnd && p === nEnd) return '';
+    const [cs, a, b] = [Math.max(0, p - 2), oldL.slice(p, oEnd), newL.slice(p, nEnd)];
+    const core =
+        !a.length || !b.length || a.length * b.length > 262_144
+            ? [...a.map(l => `-${l}`), ...b.map(l => `+${l}`)]
+            : diffArrays(a, b).flatMap(c => c.value.map(l => `${c.added ? '+' : c.removed ? '-' : ' '}${l}`));
+    const ops = [...oldL.slice(cs, p).map(l => ` ${l}`), ...core, ...oldL.slice(oEnd, oEnd + 2).map(l => ` ${l}`)];
+    const hunks: Array<[number, number]> = [];
     for (let i = 0; i < ops.length; i++) {
-        if (ops[i].kind === ' ') continue;
-        const start = Math.max(0, i - EDIT_DIFF_CONTEXT_LINES);
-        const end = Math.min(ops.length, i + EDIT_DIFF_CONTEXT_LINES + 1);
-        if (hunks.length > 0 && start <= hunks[hunks.length - 1].end) {
-            hunks[hunks.length - 1].end = Math.max(hunks[hunks.length - 1].end, end);
-        } else {
-            hunks.push({ start, end });
-        }
+        if (ops[i][0] === ' ') continue;
+        const [st, en, last] = [Math.max(0, i - 2), Math.min(ops.length, i + 3), hunks.at(-1)];
+        if (last && st <= last[1]) last[1] = Math.max(last[1], en);
+        else hunks.push([st, en]);
     }
-
     const out: string[] = [];
-    for (const hunk of hunks) {
-        let oldCount = 0;
-        let newCount = 0;
-        for (let i = hunk.start; i < hunk.end; i++) {
-            if (ops[i].kind !== '+') oldCount++;
-            if (ops[i].kind !== '-') newCount++;
+    let [ol, nl, pos] = [cs + 1, cs + 1, 0];
+    const step = (to: number) => {
+        const prev = [ol, nl] as const;
+        for (; pos < to; pos++) {
+            if (ops[pos][0] !== '+') ol++;
+            if (ops[pos][0] !== '-') nl++;
         }
-        out.push(`@@ -${oldLineAt[hunk.start]},${oldCount} +${newLineAt[hunk.start]},${newCount} @@`);
-        for (let i = hunk.start; i < hunk.end; i++) {
-            out.push(`${ops[i].kind}${clipDiffLine(ops[i].line)}`);
-        }
+        return prev;
+    };
+    const clip = (l: string) => {
+        if (l.length <= 500) return l;
+        const cut = l.charCodeAt(499) >= 0xd800 && l.charCodeAt(499) <= 0xdbff ? 499 : 500;
+        return `${l.slice(0, cut)}... (+${l.length - cut} chars)`;
+    };
+    for (const [st, en] of hunks) {
+        step(st);
+        const [os, ns] = step(en);
+        out.push(`@@ -${os},${ol - os} +${ns},${nl - ns} @@`, ...ops.slice(st, en).map(op => op[0] + clip(op.slice(1))));
     }
-
-    const bounded: string[] = [];
-    let totalChars = 0;
-    const maxLines = EDIT_DIFF_MAX_LINES + 1;
-    for (let i = 0; i < out.length; i++) {
-        const line = out[i];
-        const nextTotal = totalChars + (bounded.length > 0 ? 1 : 0) + line.length;
-        if (bounded.length >= maxLines || (bounded.length > 0 && nextTotal > EDIT_DIFF_MAX_TOTAL_CHARS)) {
-            bounded.push(`... (${out.length - i} more diff lines omitted)`);
-            break;
-        }
-        bounded.push(line);
-        totalChars = nextTotal;
+    for (let i = 0, total = 0; i < out.length; i++) {
+        const next = total + (i > 0 ? 1 : 0) + out[i].length;
+        if (i >= 41 || (i > 0 && next > 4_000)) return [...out.slice(0, i), `... (${out.length - i} more diff lines omitted)`].join('\n');
+        total = next;
     }
-    return bounded.join('\n');
+    return out.join('\n');
 }
 
 // ============================================================================
@@ -318,10 +176,9 @@ const strReplaceTool = tool({
                 const originalLines = normalizedOriginal.split('\n');
                 const targetLines = normalizeLineEndings(old_string).split('\n');
                 const matchResult = fuzzyMatch(originalLines, targetLines);
+                const rel = relativeToWorkspace(resolved);
                 if (!matchResult) {
-                    throw new Error(
-                        `old_string not found in ${relativeToWorkspace(resolved)}. Read the file to verify exact content and whitespace before retrying.`
-                    );
+                    throw new Error(`old_string not found in ${rel}. Read the file to verify exact content and whitespace before retrying.`);
                 }
                 const { startLine, endLine } = matchResult;
                 const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';

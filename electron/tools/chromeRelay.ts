@@ -236,10 +236,8 @@ export const chromeRelayScreenshotTool = tool({
         }
         if (result.success && result.image_base64) {
             if (!modelCanSeeImages()) {
-                return {
-                    type: 'text' as const,
-                    value: `Chrome tab screenshot (${result.width}x${result.height}) - ${result.title} (${result.url}). Full resolution saved at: ${result.full_image_path}\n${imageNotLoadedNotice()}`,
-                };
+                const cap = `Chrome tab screenshot (${result.width}x${result.height}) - ${result.title} (${result.url}).`;
+                return { type: 'text' as const, value: `${cap} Full resolution saved at: ${result.full_image_path}\n${imageNotLoadedNotice()}` };
             }
             return {
                 type: 'content' as const,

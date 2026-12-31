@@ -52,22 +52,12 @@ export interface SpillResult {
     lines: number;
 }
 
-export type UpstreamSpillMap = Partial<Record<'stdout' | 'stderr', SpillResult>>;
-
-// Out-of-band provenance for pre-clipped Bash/BashOutput streams so
-// toolResultCleaner reuses the real unclipped archive without ever parsing
-// untrusted tool output text via regex.
+export type UpstreamSpillMap = Partial<Record<'stdout' | 'stderr', SpillResult | null>>;
 const upstreamSpills = new WeakMap<object, UpstreamSpillMap>();
-
-export function recordUpstreamSpills(resultObj: object, spills: UpstreamSpillMap): void {
-    if (!spills.stdout && !spills.stderr) return;
-    upstreamSpills.set(resultObj, spills);
+export function recordUpstreamSpills(obj: object, { stdout, stderr }: UpstreamSpillMap): void {
+    if (stdout || stderr) upstreamSpills.set(obj, { ...(stdout ? { stdout } : {}), ...(stderr ? { stderr } : {}) });
 }
-
-export function getUpstreamSpills(resultObj: unknown): UpstreamSpillMap | undefined {
-    if (!resultObj || typeof resultObj !== 'object') return undefined;
-    return upstreamSpills.get(resultObj);
-}
+export const getUpstreamSpills = (obj: unknown) => (obj && typeof obj === 'object' ? upstreamSpills.get(obj) : undefined);
 
 function extForField(fieldKey?: string): string {
     switch (fieldKey) {
@@ -95,14 +85,10 @@ function countLines(content: string): number {
     return lines;
 }
 
-const ANSI_ESCAPE_RE =
-    // eslint-disable-next-line no-control-regex
-    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
-
-/** Strip ANSI CSI/escape sequences; fast-paths when no ESC byte is present. */
-export function stripAnsi(value: string): string {
-    return value.includes('\x1b') ? value.replace(ANSI_ESCAPE_RE, '') : value;
-}
+// eslint-disable-next-line no-control-regex
+const ANSI_ESCAPE_RE = /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+let dirModeTightened = false;
+export const stripAnsi = (v: string) => (v.includes('\x1b') ? v.replace(ANSI_ESCAPE_RE, '') : v);
 
 /**
  * Spill `content` to a file and return a pointer, or `null` if it's empty,
@@ -116,18 +102,18 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
     }
 
     try {
-        // Strip ANSI escapes before secret detection, redaction, and hashing so
-        // colorized credentials (e.g. jq -C / httpie logs) cannot bypass
-        // keyed/bearer redaction onto disk or back into model context via Read.
         const plain = stripAnsi(content);
-        if (!plain) {
-            return null;
-        }
-        // Redact secrets before hashing or persisting to disk so credentials
-        // never land on disk unredacted (including RTK and run_script paths).
+        if (!plain) return null;
         const safeContent = containsSecret(plain) ? redactSecrets(plain) : plain;
         fs.mkdirSync(OVERFLOW_DIR, { recursive: true, mode: 0o700 });
-        tightenOverflowDirModeOnce();
+        if (!dirModeTightened && process.platform !== 'win32') {
+            dirModeTightened = true;
+            try {
+                fs.chmodSync(OVERFLOW_DIR, 0o700);
+            } catch {
+                /* ignore */
+            }
+        }
 
         const hash = createHash('sha1').update(safeContent).digest('hex').slice(0, 12);
         const name = `${sanitize(toolName)}-${sanitize(fieldKey ?? 'field')}-${hash}.${extForField(fieldKey)}`;
@@ -148,19 +134,6 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
         return { path: filePath, bytes, lines: countLines(safeContent) };
     } catch {
         return null;
-    }
-}
-
-let dirModeTightened = false;
-
-/** Best-effort tighten a pre-existing 0o755 overflow directory to 0o700 on POSIX. */
-function tightenOverflowDirModeOnce(): void {
-    if (dirModeTightened || process.platform === 'win32') return;
-    dirModeTightened = true;
-    try {
-        fs.chmodSync(OVERFLOW_DIR, 0o700);
-    } catch {
-        /* ignore EPERM/ENOENT on read-only or restricted mounts */
     }
 }
 

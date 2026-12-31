@@ -456,7 +456,9 @@ func readToolModelOutput(vision *bool) func(ai.ToModelOutputOptions) (provider.T
 						fn = strings.TrimSpace(inObj.GetString("file_path"))
 					}
 					if fn == "" {
-						fn = extractImageFilename(content)
+						if m := readImageDescriptorRe.FindStringSubmatch(content); len(m) >= 2 {
+							fn = strings.TrimSpace(m[1])
+						}
 					}
 					return provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
 						{Type: "text", Text: content},
@@ -471,15 +473,6 @@ func readToolModelOutput(vision *bool) func(ai.ToModelOutputOptions) (provider.T
 }
 
 var readImageDescriptorRe = lazyre.New(`^Image (.+?): \d+[×x]\d+, `)
-
-// extractImageFilename extracts the path from Read's "Image <path>: <W>×<H>, ..." descriptor.
-func extractImageFilename(content string) string {
-	m := readImageDescriptorRe.FindStringSubmatch(content)
-	if len(m) < 2 {
-		return ""
-	}
-	return strings.TrimSpace(m[1])
-}
 
 func isNullishJS(v any) bool { return v == nil || jsjson.IsUndefined(v) }
 

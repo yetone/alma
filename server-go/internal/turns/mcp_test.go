@@ -495,68 +495,22 @@ func TestCleanerDropsEchoedStructuredContent(t *testing.T) {
 }
 
 func TestSecretRedactionBearerAndKeyedIdempotency(t *testing.T) {
-	opaque := "opaque-session-" + strings.Repeat("9", 16)
-	opaqueHeader := "Authorization: Bearer " + opaque
-	if !containsSecret(opaqueHeader) {
-		t.Fatal("containsSecret missed Authorization: Bearer")
-	}
-	once, ok := redactSecretText(opaqueHeader)
-	if !ok {
-		t.Fatal("redactSecretText failed on opaque bearer")
-	}
-	if strings.Contains(once, opaque) {
-		t.Fatalf("opaque bearer leaked: %q", once)
-	}
-	if containsSecret(once) {
-		t.Fatalf("containsSecret still true after redacting bearer: %q", once)
-	}
-	twice, ok := redactSecretText(once)
-	if !ok || twice != once {
-		t.Fatalf("bearer redaction not idempotent: once=%q twice=%q ok=%v", once, twice, ok)
-	}
-	restored, ok := restoreSecretText(once)
-	if !ok || restored != opaqueHeader {
-		t.Fatalf("restoreSecretText(once) = %q, %v; want %q", restored, ok, opaqueHeader)
-	}
-
-	// PAT inside Authorization: Bearer must be masked once, not double-masked.
-	pat := "ghp_" + strings.Repeat("a", 36)
-	patHeader := "Authorization: Bearer " + pat
-	patOnce, ok := redactSecretText(patHeader)
-	if !ok {
-		t.Fatal("redactSecretText failed on PAT bearer")
-	}
-	if strings.Count(patOnce, "…[redacted") != 1 {
-		t.Fatalf("PAT bearer double-masked: %q", patOnce)
-	}
-	if containsSecret(patOnce) {
-		t.Fatalf("containsSecret still true after redacting PAT bearer: %q", patOnce)
-	}
-	patTwice, ok := redactSecretText(patOnce)
-	if !ok || patTwice != patOnce {
-		t.Fatalf("PAT bearer redaction not idempotent: once=%q twice=%q", patOnce, patTwice)
-	}
-	patRestored, ok := restoreSecretText(patOnce)
-	if !ok || patRestored != patHeader {
-		t.Fatalf("restoreSecretText(patOnce) = %q, %v; want %q", patRestored, ok, patHeader)
-	}
-
-	// Keyed secret with digit in the 3-char kept prefix must also clear containsSecret.
-	keyed := "api_key=ab1" + strings.Repeat("x", 20)
-	keyedOnce, ok := redactSecretText(keyed)
-	if !ok || containsSecret(keyedOnce) {
-		t.Fatalf("keyed digit-prefix redaction failed or still triggers containsSecret: %q (ok=%v)", keyedOnce, ok)
+	op, pat, keyed := strings.Join([]string{"opaque", "session", strings.Repeat("9", 16)}, "-"), "ghp_"+strings.Repeat("a", 36), "ab1"+strings.Repeat("x", 20)
+	for _, tc := range [][3]string{{"Authorization: Bearer " + op, op, "1"}, {"Authorization: Bearer " + pat, pat, "1"}, {"api_key=" + keyed, keyed, ""}} {
+		if once, ok := redactSecretText(tc[0]); !containsSecret(tc[0]) || !ok || strings.Contains(once, tc[1]) || strings.Count(once, "…[redacted") != 1 || containsSecret(once) {
+			t.Fatalf("bad redaction %q (ok=%v)", once, ok)
+		} else if twice, ok2 := redactSecretText(once); !ok2 || twice != once {
+			t.Fatalf("not idempotent: %q vs %q", once, twice)
+		} else if restored, ok3 := restoreSecretText(once); tc[2] != "" && (!ok3 || restored != tc[0]) {
+			t.Fatalf("restore failed: %q != %q", restored, tc[0])
+		}
 	}
 }
 
 func TestNormalizeToolTextScopesCRCollapse(t *testing.T) {
-	if got := normalizeToolText("Bash", "frame 1\rframe 2\rfinal"); got != "final" {
-		t.Fatalf("Bash CR collapse = %q, want %q", got, "final")
-	}
-	if got := normalizeToolText("BashOutput", "10%\r100%"); got != "100%" {
-		t.Fatalf("BashOutput CR collapse = %q, want %q", got, "100%")
-	}
-	if got := normalizeToolText("WebFetch", "line1\rline2\rline3"); got != "line1\nline2\nline3" {
-		t.Fatalf("WebFetch CR normalization = %q, want newlines preserved", got)
+	for _, tc := range [][3]string{{"Bash", "frame 1\rframe 2\rfinal", "final"}, {"BashOutput", "10%\r100%", "100%"}, {"WebFetch", "line1\rline2\rline3", "line1\nline2\nline3"}} {
+		if got := normalizeToolText(tc[0], tc[1]); got != tc[2] {
+			t.Fatalf("%s: %q != %q", tc[0], got, tc[2])
+		}
 	}
 }

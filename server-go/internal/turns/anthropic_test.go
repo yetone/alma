@@ -209,19 +209,13 @@ func TestPromoteToolResultImages(t *testing.T) {
 		t.Fatal("input mutated")
 	}
 
-	// Parallel Read calls with filenames: each promoted image is preceded by its path label.
-	imgA := provider.ToolResultContent{Type: "file", MediaType: "image/png", Filename: "/work/a.png", Data: provider.DataFromBase64("QUFB")}
-	imgB := provider.ToolResultContent{Type: "file", MediaType: "image/png", Filename: "/work/b.png", Data: provider.DataFromBase64("QkJC")}
-	parallel := provider.Prompt{
-		{Role: "tool", Content: []provider.Part{
-			{Type: "tool-result", ToolCallID: "c1", ToolName: "Read", Output: &provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{{Type: "text", Text: "Image /work/a.png: 1x1"}, imgA}}},
-			{Type: "tool-result", ToolCallID: "c2", ToolName: "Read", Output: &provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{{Type: "text", Text: "Image /work/b.png: 1x1"}, imgB}}},
-		}},
+	mkRead := func(id, fn, b64 string) provider.Part {
+		return provider.Part{Type: "tool-result", ToolCallID: id, ToolName: "Read", Output: &provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
+			{Type: "text", Text: "Image " + fn + ": 1x1"}, {Type: "file", MediaType: "image/png", Filename: fn, Data: provider.DataFromBase64(b64)},
+		}}}
 	}
-	pout := promoteToolResultImages(parallel)
-	if len(pout) != 2 || len(pout[1].Content) != 5 ||
-		pout[1].Content[1].Text != "Image: /work/a.png" || pout[1].Content[2].Filename != "/work/a.png" ||
-		pout[1].Content[3].Text != "Image: /work/b.png" || pout[1].Content[4].Filename != "/work/b.png" {
+	pout := promoteToolResultImages(provider.Prompt{{Role: "tool", Content: []provider.Part{mkRead("c1", "/work/a.png", "QUFB"), mkRead("c2", "/work/b.png", "QkJC")}}})
+	if len(pout) != 2 || len(pout[1].Content) != 5 || pout[1].Content[1].Text != "Image: /work/a.png" || pout[1].Content[2].Filename != "/work/a.png" || pout[1].Content[3].Text != "Image: /work/b.png" || pout[1].Content[4].Filename != "/work/b.png" {
 		t.Fatalf("parallel promoted images = %+v", pout)
 	}
 }

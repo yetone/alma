@@ -458,67 +458,51 @@ func utf16Prefix(s string, n int) string {
 	return s
 }
 
-// collapseCarriageReturns mirrors outputBudget.ts collapseCarriageReturns:
-// standalone `\r` frames collapse per line while skipping ANSI-only trailing
-// control segments (e.g. `\r\x1b[0m`) so visible text is never erased.
 func collapseCarriageReturns(s string) string {
-	if !strings.ContainsRune(s, '\r') {
+	if s = strings.ReplaceAll(s, "\r\n", "\n"); !strings.ContainsRune(s, '\r') {
 		return s
 	}
-	lf := strings.ReplaceAll(s, "\r\n", "\n")
-	if !strings.ContainsRune(lf, '\r') {
-		return lf
-	}
-	lines := strings.Split(lf, "\n")
+	lines := strings.Split(s, "\n")
 	for i, line := range lines {
-		if !strings.ContainsRune(line, '\r') {
-			continue
-		}
-		segs := strings.Split(line, "\r")
-		kept := ""
-		for j := len(segs) - 1; j >= 0; j-- {
-			if len(ansiRe.ReplaceAllString(segs[j], "")) > 0 {
-				kept = segs[j]
-				break
+		if segs := strings.Split(line, "\r"); len(segs) > 1 {
+			lines[i] = ""
+			for j := len(segs) - 1; j >= 0 && lines[i] == ""; j-- {
+				if ansiRe.ReplaceAllString(segs[j], "") != "" {
+					lines[i] = segs[j]
+				}
 			}
 		}
-		lines[i] = kept
 	}
 	return strings.Join(lines, "\n")
 }
 
-// bashSpilledResult carries out-of-band upstream spill provenance (and any
-// unclipped streams whose pre-clip redaction fell back to Node) from
-// nativeBash / nativeBashOutput into native.go's cleaner without adding wire
-// fields to the tool JSON.
 type bashSpilledResult struct {
 	obj         *jsjson.Object
+	raw         []byte
 	spills      map[string]*spillResult
 	clipStreams []string
 }
 
-func wrapBashSpilledResult(o *jsjson.Object, outSpill, errSpill *spillResult, outFb, errFb bool) any {
-	if outSpill == nil && errSpill == nil && !outFb && !errFb {
+func (t *turn) clipBashStream(text, tool, field string, overflowed bool, br *bashSpilledResult) (string, int) {
+	out, elided, spill, fb := clipOutputForModelWithSpill(text, tool, field, t.p.OverflowDir, !overflowed && t.p.NativeTools != nil && t.p.NativeTools.TurnMCPDirect.Overflow)
+	if spill != nil {
+		br.spills[field] = spill
+	}
+	if fb {
+		br.clipStreams = append(br.clipStreams, field)
+	}
+	if overflowed {
+		return bufferOverflowNotice(field) + out, 1
+	}
+	return out, elided
+}
+
+func (br bashSpilledResult) wrap(o *jsjson.Object) any {
+	if len(br.spills) == 0 && len(br.clipStreams) == 0 {
 		return o
 	}
-	var spills map[string]*spillResult
-	if outSpill != nil || errSpill != nil {
-		spills = map[string]*spillResult{}
-		if outSpill != nil {
-			spills["stdout"] = outSpill
-		}
-		if errSpill != nil {
-			spills["stderr"] = errSpill
-		}
-	}
-	var clipStreams []string
-	if outFb {
-		clipStreams = append(clipStreams, "stdout")
-	}
-	if errFb {
-		clipStreams = append(clipStreams, "stderr")
-	}
-	return bashSpilledResult{obj: o, spills: spills, clipStreams: clipStreams}
+	br.obj = o
+	return br
 }
 
 // clipOutputForModel keeps the first 30% and the last 70% of the budget.
@@ -528,33 +512,29 @@ func clipOutputForModel(text string) (string, int) {
 }
 
 func clipOutputForModelWithSpill(text, tool, field, overflowDir string, spillEnabled bool) (string, int, *spillResult, bool) {
-	normalized := collapseCarriageReturns(text)
-	n := utf16Len(normalized)
+	text = collapseCarriageReturns(text)
+	n := utf16Len(text)
 	if n <= modelOutputBudget {
-		return normalized, 0, nil, false
+		return text, 0, nil, false
 	}
 	headBudget := modelOutputBudget * 3 / 10
 	tailBudget := modelOutputBudget - headBudget
-	u := utf16.Encode([]rune(normalized))
+	u := utf16.Encode([]rune(text))
 	head := utf16Slice(u[:headBudget])
 	middle := utf16Slice(u[headBudget : n-tailBudget])
 	tail := utf16Slice(u[n-tailBudget:])
 	elided := n - headBudget - tailBudget
 	lines := strings.Count(middle, "\n")
+	recovery := "Re-run with grep/head/tail/sed, or redirect to a file and Read the part you need, if the middle matters."
 	var spill *spillResult
 	if tool != "" && field != "" && spillEnabled && overflowDir != "" {
 		c := &resultCleaner{tool: tool, dir: overflowDir, spill: true}
-		spill = c.spillOverflow(field, normalized, n)
-		if c.spillRedactFallback {
-			// Go cannot safely redact before writing to disk; keep the full
-			// normalized stream so Node can redact, spill, and clip it intact.
-			return normalized, 0, nil, true
+		if spill = c.spillOverflow(field, text, n); c.spillRedactFallback {
+			return text, 0, nil, true
 		}
-	}
-	recovery := "Re-run with grep/head/tail/sed, or redirect to a file and Read the part you need, if the middle matters."
-	if spill != nil {
-		recovery = "Full output (" + strconv.FormatInt(spill.lines, 10) + " lines, " + strconv.FormatInt(spill.bytes, 10) +
-			" bytes) saved to " + spill.path + ". Read that archive with offset/limit or grep/head/tail/sed if the middle matters."
+		if spill != nil {
+			recovery = fmt.Sprintf("Full output (%d lines, %d bytes) saved to %s. Read that archive with offset/limit or grep/head/tail/sed if the middle matters.", spill.lines, spill.bytes, spill.path)
+		}
 	}
 	marker := "\n\n... [" + strconv.Itoa(elided) + " characters (" + strconv.Itoa(lines) + " lines) elided from the middle of this output — " +
 		"only the first " + strconv.Itoa(headBudget) + " and last " + strconv.Itoa(tailBudget) + " characters are shown. " +
@@ -1329,11 +1309,11 @@ loop:
 	p.mu.Unlock()
 	if timedOut && !stalled && !aborted {
 		ms := int64(o.timeout / time.Millisecond)
-		label := strconv.FormatInt(ms, 10) + "ms"
+		label := fmt.Sprintf("%dms", ms)
 		if ms >= 1000 && ms%1000 == 0 {
-			label = strconv.FormatInt(ms/1000, 10) + "s"
+			label = fmt.Sprintf("%ds", ms/1000)
 		}
-		stderr += "\n[alma] Command timed out after " + label + " (timeout_ms=" + strconv.FormatInt(ms, 10) + "). Increase timeout_ms (up to 600000) or set run_in_background: true for longer commands."
+		stderr += fmt.Sprintf("\n[alma] Command timed out after %s (timeout_ms=%d). Increase timeout_ms (up to 600000) or set run_in_background: true for longer commands.", label, ms)
 	}
 	if stalled {
 		stderr += "\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)"
@@ -1648,9 +1628,9 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 			bashNotify(b, req)
 		}
 	}
-	spillOn := t.p.NativeTools != nil && t.p.NativeTools.TurnMCPDirect.Overflow
-	stdout, outElided, outSpill, outFallback := clipOutputForModelWithSpill(res.stdout, "Bash", "stdout", t.p.OverflowDir, spillOn)
-	stderr, errElided, errSpill, errFallback := clipOutputForModelWithSpill(res.stderr, "Bash", "stderr", t.p.OverflowDir, spillOn)
+	br := bashSpilledResult{spills: map[string]*spillResult{}}
+	stdout, outElided := t.clipBashStream(res.stdout, "Bash", "stdout", false, &br)
+	stderr, errElided := t.clipBashStream(res.stderr, "Bash", "stderr", false, &br)
 	o := jsjson.NewObject()
 	o.Set("stdout", stdout)
 	o.Set("stderr", stderr)
@@ -1661,7 +1641,7 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	o.Set("timedOut", res.timedOut)
 	o.Set("cwd", root)
 	o.Set("background", false)
-	return wrapBashSpilledResult(o, outSpill, errSpill, outFallback, errFallback), nil
+	return br.wrap(o), nil
 }
 
 // nativeBashOutput is bashOutput.ts execute; errNativeFallback for a shell
@@ -1735,25 +1715,10 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 			outText, errText = resp.Texts[0], resp.Texts[1]
 		}
 	}
-	spillOn := t.p.NativeTools != nil && t.p.NativeTools.TurnMCPDirect.Overflow
-	prepare := func(raw string, overflowed bool, stream string) (string, bool, *spillResult, bool) {
-		var clipped string
-		var elided int
-		var spill *spillResult
-		var spillFb bool
-		if overflowed {
-			clipped, elided = clipOutputForModel(raw)
-		} else {
-			clipped, elided, spill, spillFb = clipOutputForModelWithSpill(raw, "BashOutput", stream, t.p.OverflowDir, spillOn)
-		}
-		prefix := ""
-		if overflowed {
-			prefix = bufferOverflowNotice(stream)
-		}
-		return prefix + clipped, !overflowed && elided == 0, spill, spillFb
-	}
-	stdout, outComplete, outSpill, outFallback := prepare(outText, snap.outTrunc, "stdout")
-	stderr, errComplete, errSpill, errFallback := prepare(errText, snap.errTrunc, "stderr")
+	br := bashSpilledResult{spills: map[string]*spillResult{}}
+	stdout, outElided := t.clipBashStream(outText, "BashOutput", "stdout", snap.outTrunc, &br)
+	stderr, errElided := t.clipBashStream(errText, "BashOutput", "stderr", snap.errTrunc, &br)
+	outComplete, errComplete := outElided == 0, errElided == 0
 	s.mu.Lock()
 	s.readOut, s.readErr = s.outLen, s.errLen
 	s.mu.Unlock()
@@ -1788,7 +1753,7 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 		o.Set("steered", true)
 		o.Set("notice", bashOutputSteered)
 	}
-	return wrapBashSpilledResult(o, outSpill, errSpill, outFallback, errFallback), nil
+	return br.wrap(o), nil
 }
 
 // nativeKillShell is killShell.ts execute (shellManager.ts killShell).
