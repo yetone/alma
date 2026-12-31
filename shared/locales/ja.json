@@ -2702,6 +2702,7 @@
         "cron": {
             "runAs": "実行者",
             "nextAt": "次回の実行 {{time}}",
+            "destinationBusy": "今回の実行が終わってから、Bot または送信先を変更してください。",
             "title": "スケジュールタスク",
             "every": "{{interval}} ごと",
             "at": "{{time}} に 1 回",

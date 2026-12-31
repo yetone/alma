@@ -120,8 +120,8 @@ type RoutineBot struct {
 // routineBot is the bot a job's payload.botId names; ok false when it
 // names none (the default Alma agent's job).
 func (s *Service) routineBot(payload any) (RoutineBot, bool, error) {
-	id := strings.TrimSpace(toStr(get(payload, "botId")))
-	if id == "" || id == "alma" || id == "undefined" || id == "null" || s.Bot == nil {
+	id := routineBotID(payload)
+	if id == "" || s.Bot == nil {
 		return RoutineBot{}, false, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

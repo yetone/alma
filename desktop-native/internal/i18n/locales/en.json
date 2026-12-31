@@ -2724,6 +2724,7 @@
         "cron": {
             "runAs": "Run as",
             "nextAt": "Next run {{time}}",
+            "destinationBusy": "Wait for this run to finish before changing the bot or destination.",
             "title": "Scheduled tasks",
             "every": "Every {{interval}}",
             "at": "Once at {{time}}",

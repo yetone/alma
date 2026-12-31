@@ -220,6 +220,8 @@ func (s *Service) routeUpdate(w http.ResponseWriter, r *http.Request, body []byt
 	switch {
 	case !started:
 		notStarted(w, r)
+	case errors.Is(err, errRunDestination):
+		httpx.Error(w, r, http.StatusConflict, err.Error())
 	case err != nil:
 		httpx.Error(w, r, http.StatusBadRequest, err.Error())
 	case job == nil:

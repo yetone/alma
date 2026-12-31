@@ -218,3 +218,96 @@ func TestCronOpenBotChat(t *testing.T) {
 		t.Fatalf("a missing bot opened %q", got)
 	}
 }
+
+// Moving an externally delivered bot routine to its DM switches off the
+// channel even when the job already reads the DM for its context.
+func TestCronMoveBotBackToDM(t *testing.T) {
+	for _, mode := range []string{"isolated", "main"} {
+		t.Run(mode, func(t *testing.T) {
+			put := make(chan map[string]any, 2)
+			sh := newSettingsHarnessWith(t, "cron", 800, func(w http.ResponseWriter, r *http.Request) bool {
+				switch r.URL.Path {
+				case "/api/bots":
+					w.Write([]byte(`{"bots":[{"id":"b","name":"Mira","enabled":true,"dmThreadId":"dm"}]}`))
+				case "/api/cron/jobs":
+					w.Write([]byte(`[{"id":"j","name":"News","enabled":true,"scheduleType":"every","schedule":"1h","executionMode":"` + mode + `","payload":{"botId":"b","agentTurn":"Digest","deliverTo":"channel","deliveryPlatform":"discord"}}]`))
+				case "/api/cron/jobs/j/runs":
+					w.Write([]byte("[]"))
+				case "/api/cron/jobs/j":
+					var body map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
+					put <- body
+					w.WriteHeader(http.StatusConflict)
+					w.Write([]byte(`{"error":"busy"}`))
+				default:
+					return false
+				}
+				return true
+			})
+			sh.tt.SetRendering(false)
+			sh.frames(30)
+			for _, label := range []string{"Recent runs", "Move to another chat", "1:1 DM with Mira"} {
+				sh.click(t, label)
+				sh.frames(30)
+			}
+			select {
+			case body := <-put:
+				p, _ := body["payload"].(map[string]any)
+				if id, sent := p["threadId"]; !sent || id != nil || p["deliverTo"] != "" || body["executionMode"] != "main" {
+					t.Fatalf("the old channel would receive the DM: %v", body)
+				}
+			default:
+				t.Fatal("did not request the move")
+			}
+			if !sh.tt.HasText("Wait for this run to finish before changing the bot or destination.") {
+				t.Fatalf("no explanation for the refused move: %q", sh.tt.Texts())
+			}
+			st := pageState[cronState](&sh.a.sw, "cron")
+			if st.jobs[0].Payload.DeliverTo != "channel" || st.jobs[0].ExecutionMode != mode {
+				t.Fatal("rejected destination shown as saved")
+			}
+		})
+	}
+}
+
+func TestCronBusyEditKeepsDraft(t *testing.T) {
+	sh := newSettingsHarnessWith(t, "cron", 720, func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/api/bots":
+			w.Write([]byte(`{"bots":[{"id":"b","name":"Mira","enabled":true}]}`))
+		case "/api/cron/jobs":
+			w.Write([]byte(`[{"id":"j","name":"Digest","enabled":true,"scheduleType":"every","schedule":"1h","executionMode":"main","payload":{"threadId":"private","agentTurn":"Original"}}]`))
+		case "/api/cron/jobs/j":
+			w.WriteHeader(http.StatusConflict)
+			w.Write([]byte(`{"error":"busy"}`))
+		default:
+			return false
+		}
+		return true
+	})
+	sh.tt.SetRendering(false)
+	sh.frames(30)
+	sh.click(t, "Edit")
+	sh.frames(30)
+	st := pageState[cronState](&sh.a.sw, "cron")
+	st.form.prompt = "Updated question"
+	for _, label := range []string{"Alma", "Mira", "Save"} {
+		sh.click(t, label)
+		sh.frames(30)
+	}
+	if !st.edit.open || st.saving || st.form.prompt != "Updated question" || st.form.botID != "b" || !sh.tt.HasText("Wait for this run to finish before changing the bot or destination.") {
+		t.Fatalf("no draft or inline error: %q", sh.tt.Texts())
+	}
+	sh.click(t, "Cancel")
+	sh.frames(60) // let the modal's exit animation finish
+	if st.edit.open || sh.tt.HasText("Edit scheduled task") {
+		t.Fatalf("edit dialog did not close: %q", sh.tt.Texts())
+	}
+	sh.click(t, "Edit")
+	sh.frames(30)
+	if !st.edit.open || st.saveErr != "" || st.form.prompt != "Original" || st.form.botID != "" {
+		t.Fatalf("draft leaked into a new edit: %+v", st.form)
+	}
+}

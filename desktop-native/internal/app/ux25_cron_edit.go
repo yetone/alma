@@ -576,7 +576,7 @@ func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
 	} else if !a.bots.loaded || a.bots.failure != "" {
 		a.botsRefresh()
 	}
-	st.saving = false
+	st.saving, st.saveErr = false, ""
 	st.edit.open = true
 }
 
@@ -591,7 +591,7 @@ func (a *App) cronEditSave(st *cronState) {
 	if !ok || f.picking || st.saving || a.client == nil || !a.cronOwnerAvailable(&f) {
 		return
 	}
-	st.saving = true
+	st.saving, st.saveErr = true, ""
 	client, ctx := a.client, a.ctx
 	go func() {
 		var err error
@@ -621,7 +621,11 @@ func (a *App) cronEditSave(st *cronState) {
 		a.update(func() {
 			st.saving = false
 			if err != nil {
-				a.showToast(err.Error())
+				if st.edit.open && st.editID == id {
+					st.saveErr = cronChangeError(err)
+				} else {
+					a.dataSToast(toastError, cronChangeError(err))
+				}
 				return
 			}
 			st.edit.open = false
@@ -776,6 +780,9 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 				})
 			})
 		})
+		if st.saveErr != "" {
+			g4Sm(c, st.saveErr, p.Destructive).FillWidth().Selectable()
+		}
 		g4AlertFooter(c, func() {
 			if g4Btn(c.Key("cron-ed-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel")}).Clicked() {
 				st.edit.open = false

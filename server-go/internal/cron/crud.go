@@ -141,6 +141,30 @@ func (s *Service) removeJob(t *task, id any) (bool, error) {
 	return true, nil
 }
 
+var errRunDestination = errors.New("Wait for the current run to finish before changing the bot or where results go.")
+
+// A run (including retries and recovery) reads its job again at delivery.
+// Keep the owner and destination stable until then. Other edits and a save
+// that repeats the same destination are safe.
+func changesRunDestination(job *jsonx.Object, patch any, merged *jsonx.Object) bool {
+	if mode := get(patch, "executionMode"); !isUndef(mode) && !strictEq(mode, job.Val("executionMode")) {
+		return true
+	}
+	before := job.Val("payload")
+	if routineBotID(before) != routineBotID(merged) {
+		return true
+	}
+	for _, key := range []string{"threadId", "deliverTo", "viaAgent", "botCheckIn", "personalCheckIn"} {
+		old, next := get(before, key), get(merged, key)
+		if (truthy(old) || truthy(next)) && !strictEq(old, next) {
+			return true
+		}
+	}
+	oldPlatform, _ := getDeliveryPlatform(before)
+	nextPlatform, _ := getDeliveryPlatform(merged)
+	return truthy(get(merged, "deliverTo")) && oldPlatform != nextPlatform
+}
+
 // updateJob is CronService.updateJob; nil job when there is none with id.
 func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 	s.reloadJobs()
@@ -155,6 +179,9 @@ func (s *Service) updateJob(t *task, id any, patch any) (*jsonx.Object, error) {
 	assign(merged, get(patch, "payload"))
 	if _, err := getDeliveryPlatform(merged); err != nil {
 		return nil, err
+	}
+	if k := mapKey(id); (s.active[k] != nil || s.pending[k] != nil) && changesRunDestination(job, patch, merged) {
+		return nil, errRunDestination
 	}
 	if pp := get(patch, "payload"); truthy(pp) {
 		switch pp.(type) {

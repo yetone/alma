@@ -69,6 +69,9 @@ func (s *Service) executeJobErr(t *task, job any) error {
 	id := get(job, "id")
 	k := mapKey(id)
 	name := toStr(get(job, "name"))
+	if s.pending[k] != nil {
+		return nil // a dispatch already owns this job while the socket connects
+	}
 	if gen := s.active[k]; gen != nil {
 		now := s.nowMS()
 		v := s.evaluateRun(gen, now)
@@ -170,11 +173,29 @@ func (s *Service) pickModel() any {
 }
 
 func (s *Service) executeIsolated(t *task, job any, retryCount int) error {
-	if !s.wsConnect(t) {
-		return fmt.Errorf("WebSocket not connected")
-	}
 	id := get(job, "id")
 	k := mapKey(id)
+	// wsConnect can yield before a run has an active generation. Reserve
+	// the job like waitForMainDispatch so a simultaneous PUT can't reroute
+	// this turn. A retry already owns the active generation.
+	var pending *pendingDispatch
+	previous := s.active[k]
+	if previous == nil {
+		pending = &pendingDispatch{jobID: id}
+		s.pending[k] = pending
+	}
+	connected := s.wsConnect(t)
+	if pending != nil {
+		if s.pending[k] != pending {
+			return nil // deleted or stopped while waiting
+		}
+		delete(s.pending, k)
+	} else if s.active[k] != previous {
+		return nil // the retry lost its owner while waiting
+	}
+	if !connected {
+		return fmt.Errorf("WebSocket not connected")
+	}
 	payload := get(job, "payload")
 	bot, isBot, err := s.routineBot(payload)
 	if err != nil {
@@ -337,6 +358,7 @@ func (s *Service) executeMainSession(t *task, job any, retryCount int) error {
 	}
 	side, err := s.createThread("⏰ Cron: "+toStr(get(job, "name")), model, nullIfFalsy(workspaceID), meta, effort)
 	if err != nil {
+		delete(s.pending, k)
 		return err
 	}
 	limitRetries := 0

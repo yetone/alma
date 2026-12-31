@@ -2722,6 +2722,7 @@
         "cron": {
             "runAs": "실행 주체",
             "nextAt": "다음 실행 {{time}}",
+            "destinationBusy": "이번 실행이 끝난 뒤에 봇이나 전송 대상을 변경해 주세요.",
             "title": "예약 작업",
             "every": "{{interval}}마다",
             "at": "{{time}}에 한 번",

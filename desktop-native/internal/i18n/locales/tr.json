@@ -2710,6 +2710,7 @@
     "cron": {
       "runAs": "Çalıştıran",
       "nextAt": "Sonraki çalıştırma {{time}}",
+      "destinationBusy": "Botu veya hedefi değiştirmek için bu çalıştırmanın bitmesini bekleyin.",
       "title": "Zamanlanmış görevler",
       "every": "Her {{interval}}'de",
       "at": "{{time}}'de bir kez",

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +47,7 @@ type cronState struct {
 	editID         string                          // "" = a new task
 	form           cronForm
 	saving         bool
+	saveErr        string
 	// bot is a bot's own routines (Settings → Bots → Routines,
 	// bots_routines.go): the list, the editor and the delete alert are
 	// this page's, over GET /api/bots/:id/routines. nil is every job.
@@ -281,6 +284,17 @@ func (a *App) settingsCron(c *ui.Context, p *theme.Palette) {
 	a.cronDeliverDialog(c, p, st)
 	a.cronEditDialog(c, p, st)
 	a.cronDeleteDialog(c, p, st)
+	a.dataSToaster(c, p)
+}
+
+// A move, an external delivery choice and a change of bot all use the
+// same update endpoint. A running job keeps its original destination.
+func cronChangeError(err error) string {
+	var e *api.Error
+	if errors.As(err, &e) && e.Status == http.StatusConflict {
+		return g4T("settings.cron.destinationBusy", "Wait for this run to finish before changing the bot or destination.")
+	}
+	return d6ErrText(err)
 }
 
 // cronDeleteDialog asks before a job goes: a scheduled task here, a
@@ -573,22 +587,24 @@ func (a *App) cronMoveTargets(cur, q string) []*api.Thread {
 // whichever chat is main when it runs.
 func (a *App) cronMove(st *cronState, id, tid string) {
 	st.move.open = false
-	for i := range st.jobs {
-		if st.jobs[i].ID == id {
-			st.jobs[i].Payload.ThreadID = tid // at once; the reload settles it
-			st.jobs[i].ExecutionMode = "main"
-		}
-	}
-	var to any = tid
+	payload := map[string]any{"threadId": tid}
 	if tid == "" {
-		to = nil
+		payload["threadId"] = nil
+	}
+	for _, j := range st.jobs {
+		if j.ID == id && cronBotID(j) != "" {
+			// The bot's destination is a chat or a channel. A channel
+			// would otherwise take precedence over the chat just picked.
+			payload["deliverTo"] = ""
+			break
+		}
 	}
 	client, ctx := a.client, a.ctx
 	go func() {
-		err := client.CronUpdate(ctx, id, map[string]any{"executionMode": "main", "payload": map[string]any{"threadId": to}})
+		err := client.CronUpdate(ctx, id, map[string]any{"executionMode": "main", "payload": payload})
 		a.update(func() {
 			if err != nil {
-				a.showToast(err.Error())
+				a.dataSToast(toastError, cronChangeError(err))
 			} else {
 				a.showToast(g4T("settings.cron.moved", "Moved"))
 			}
@@ -604,7 +620,7 @@ func (a *App) cronMoveDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 	for _, j := range st.jobs {
 		if j.ID == st.moveID {
 			cur = cronThread(j)
-			if j.ExecutionMode != "main" || j.Payload.ThreadID != "" {
+			if j.ExecutionMode != "main" || j.Payload.ThreadID != "" || cronBotID(j) != "" && j.Payload.DeliverTo != "" {
 				// No threadId follows the owner's main chat, which is
 				// the DM for a bot's routine.
 				if id := cronBotID(j); id != "" {
@@ -823,21 +839,12 @@ func cronDeliverPatch(plat, to string) map[string]any {
 func (a *App) cronDeliverSave(st *cronState) {
 	st.deliver.open = false
 	id, patch := st.deliverID, cronDeliverPatch(st.dPlat, st.dTo)
-	pl := patch["payload"].(map[string]any)
-	for i := range st.jobs {
-		if st.jobs[i].ID == id { // at once; the reload settles it
-			st.jobs[i].Payload.DeliverTo = pl["deliverTo"].(string)
-			if v, ok := pl["deliveryPlatform"].(string); ok {
-				st.jobs[i].Payload.DeliveryPlatform = v
-			}
-		}
-	}
 	client, ctx := a.client, a.ctx
 	go func() {
 		err := client.CronUpdate(ctx, id, patch)
 		a.update(func() {
 			if err != nil {
-				a.showToast(err.Error())
+				a.dataSToast(toastError, cronChangeError(err))
 			} else {
 				a.showToast(g4T("settings.cron.saved", "Saved"))
 			}

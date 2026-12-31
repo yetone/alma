@@ -2722,6 +2722,7 @@
         "cron": {
             "runAs": "执行者",
             "nextAt": "下次执行时间 {{time}}",
+            "destinationBusy": "请等本次执行结束后再更改执行者或投递位置。",
             "title": "定时任务",
             "every": "每 {{interval}}",
             "at": "于 {{time}} 执行一次",
