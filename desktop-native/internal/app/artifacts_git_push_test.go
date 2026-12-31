@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -137,6 +138,12 @@ func TestGitPanelRetrySurvivesFailedStatus(t *testing.T) {
 	poll(other)
 	poll(pruned)
 	want("back from another branch", false)
+
+	s.gitp.unpushed = &artGUnpushed{branch: "topic", remote: "fork"}
+	for _, tc := range []struct{ remote, branch string }{{"origin", "topic"}, {"", "topic"}, {"fork", "main"}, {"fork", "topic"}} {
+		poll(fmt.Sprintf(`{"isGitRepo":true,"branch":"topic","upstream":"origin/main","pushRemote":%q,"pushBranch":%q}`, tc.remote, tc.branch))
+		want(tc.remote+"/"+tc.branch, tc.remote != "fork" || tc.branch != "topic")
+	}
 }
 
 func TestGitPanelCommit(t *testing.T) {
@@ -152,12 +159,15 @@ func TestGitPanelCommit(t *testing.T) {
 		{"old server or disabled", `{"hash":"123"}`, "", false},
 		{"already pushed", `{"pushed":true}`, "", false},
 		{"no remote", `{"pushed":false}`, "Committed locally. Add a Git remote before pushing.", true},
-		{"rejected", `{"pushed":false,"pushError":"The commit was saved locally. Push failed."}`, failed, true},
+		{"rejected", `{"pushed":false,"pushRemote":"fork","pushSetUpstream":true,"pushError":"The commit was saved locally. Push failed."}`, failed, true},
+		{"configured URL", `{"pushed":false,"pushTargetId":"selected","pushError":"rejected"}`, failed, true},
 		{"changed before retry", `{"pushError":"non-fast-forward"}`, failed, true},
 		{"post-commit checkout", `{"pushed":false,"pushError":"No branch is checked out or the branch changed during the commit."}`, check, false},
 		{"read failed", `{"error":"The commit was saved locally, but Git could not read it back."}`, "Committed locally. Check Git history before pushing.", false},
 		{"commit failed", `{"error":"index locked"}`, "index locked", false},
 		{"workspace changed", `{"pushed":false}`, "", false},
+		{"back after failure", `{"pushed":false,"pushRemote":"fork","pushError":"rejected"}`, failed, true},
+		{"back before status", `{"pushed":false}`, "Committed locally. Add a Git remote before pushing.", true},
 		{"branch changed", `{"pushed":false}`, check, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,12 +192,21 @@ func TestGitPanelCommit(t *testing.T) {
 				case "GET /api/workspaces/w/git/status":
 					if tc.name == "changed before retry" {
 						io.WriteString(w, `{"isGitRepo":true,"branch":"other"}`)
+					} else if tc.name == "rejected" {
+						io.WriteString(w, `{"isGitRepo":true,"branch":"topic","upstream":"origin/main"}`)
 					} else {
 						io.WriteString(w, `{"isGitRepo":true,"branch":"topic"}`)
 					}
 				case "POST /api/workspaces/w/git/push":
-					if len(body) != 1 || body["setUpstream"] != true {
-						t.Errorf("push must use server defaults without force: %v", body)
+					want := map[string]any{"setUpstream": true}
+					if tc.retry {
+						want["retry"], want["branch"], want["remote"] = true, "refs/heads/topic", map[string]string{"rejected": "fork", "back after failure": "fork"}[tc.name]
+						if tc.name == "configured URL" {
+							want["pushTargetId"], want["setUpstream"] = "selected", false
+						}
+					}
+					if !maps.Equal(body, want) {
+						t.Errorf("push body = %v, want %v", body, want)
 					}
 					if pushes.Add(1) == 1 && tc.name == "rejected" {
 						http.Error(w, "still rejected", http.StatusConflict)
@@ -204,6 +223,7 @@ func TestGitPanelCommit(t *testing.T) {
 			s := a.artS()
 			s.wsID, s.gitp.ws = "w", "w"
 			s.gitp.status = &api.ArtGitStatus{IsGitRepo: true, Branch: new("topic"), Staged: []api.ArtGitChange{{Path: "file", Status: "M"}}}
+			s.gitp.repo = "first"
 			s.gitp.msg = "changes"
 			tt := ui.NewTester(func(c *ui.Context) {
 				ui.Column(c).FillWidth().FillHeight().Children(func() { a.artGMain(c, theme.Light(), s) })
@@ -230,6 +250,30 @@ func TestGitPanelCommit(t *testing.T) {
 			click("Committing...")
 			click("Push and set upstream")
 			switch tc.name {
+			case "back after failure", "back before status":
+				if tc.name == "back after failure" {
+					finish()
+				}
+				for _, other := range [][2]string{{"w", "second"}, {"next", "first"}} {
+					gen := s.gitGen
+					s.wsID = other[0]
+					a.artGShowRepo(s, other[1])
+					s.gitp.status = &api.ArtGitStatus{Branch: new("topic")}
+					s.restoreGitPush(a)
+					if s.gitp.unpushed != nil || s.gitGen == gen || s.gitp.branchBusy() {
+						t.Fatalf("%v inherited a retry, busy state or callback", other)
+					}
+				}
+				s.wsID = "w"
+				a.artGShowRepo(s, "first")
+				if tc.name == "back before status" {
+					s.gitp.msg = "new draft"
+					answered(t, posted, "commit finished", func() bool { return !s.gitp.committing })
+					if s.gitp.msg != "new draft" || s.gitp.status != nil || s.gitp.unpushed != nil {
+						t.Fatal("old commit wrote to the new binding before status arrived")
+					}
+				}
+				a.artGRefresh(s, false)
 			case "workspace changed":
 				s.gitp.leave(a, s)
 				s.wsID, s.gitp.ws = "next", "next"
@@ -255,7 +299,7 @@ func TestGitPanelCommit(t *testing.T) {
 				}
 				return
 			}
-			if s.gitp.msg != "" {
+			if tc.name != "back before status" && s.gitp.msg != "" {
 				t.Fatal("successful commit left the message ready to resubmit")
 			}
 			if !tc.retry {

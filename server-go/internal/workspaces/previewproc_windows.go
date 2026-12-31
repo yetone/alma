@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strconv"
 	"syscall"
+	"time"
 )
 
 // shellCommand is spawn(line, {shell: true}) on Windows:
@@ -27,3 +28,5 @@ func setProcessGroup(cmd *exec.Cmd) {}
 func killGroup(pid int) {
 	_ = exec.Command("taskkill", "/pid", strconv.Itoa(pid), "/f", "/t").Run()
 }
+
+func stopGroup(pid int, _ time.Duration) { killGroup(pid) }

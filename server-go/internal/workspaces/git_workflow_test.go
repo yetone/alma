@@ -221,6 +221,11 @@ func TestGitWorkflowCommitNeedsOptIn(t *testing.T) {
 		if result.Has("pushed") || result.Has("pushError") || gitAt(t, bare, "rev-parse", "main") != before {
 			t.Errorf("unexpected push for %s", body)
 		}
+		gitAt(t, repo, "config", "remote.origin.push", "refs/heads/main:refs/heads/manual")
+		routetest.Want(t, r, "POST", workflowGit+"push", `{"setUpstream":false}`, 200)
+		if gitAt(t, bare, "rev-parse", "main") != before || gitAt(t, bare, "rev-parse", "manual") != result.Val("hash") {
+			t.Fatal("the desktop auto-push setting changed the phone's manual push")
+		}
 	}
 }
 
@@ -254,14 +259,44 @@ func TestGitWorkflowCommitDefaultOff(t *testing.T) {
 	if result.Has("pushed") || result.Has("pushError") || gitAt(t, bare, "rev-parse", "main") != before {
 		t.Fatal("pushed without opt-in")
 	}
+	gitAt(t, repo, "branch", "origin/main", "HEAD")
+	checkPushStatus(t, r, nil, "origin", "main", "1")
+	gitAt(t, repo, "update-ref", "-d", "refs/remotes/origin/main")
+	checkPushStatus(t, r, nil, "", "", "0")
+	gitAt(t, repo, "update-ref", "refs/remotes/gone/main", "HEAD")
+	gitAt(t, repo, "config", "branch.main.pushRemote", "gone")
+	checkPushStatus(t, r, nil, "", "", "0")
+	gitAt(t, repo, "update-ref", "refs/remotes/origin/new", "HEAD")
+	gitAt(t, repo, "symbolic-ref", "HEAD", "refs/heads/new")
+	checkPushStatus(t, r, nil, "", "", "0")
 }
 
 func TestGitWorkflowCommitNoRemote(t *testing.T) {
 	repo, _, r := workflowRepo(t)
 	routetest.Want(t, r, "PUT", "/api/settings", `{"git":{"pushAfterCommit":true}}`, 200)
 	result := workflowCommit(t, repo, r)
-	if result.Val("pushed") != false || result.Has("pushError") {
+	if result.Val("pushed") != false || result.Has("pushRemote") || result.Has("pushError") {
 		t.Fatalf("expected a skipped push: %s", jsonx.MarshalString(result))
+	}
+	routetest.Want(t, r, "PUT", "/api/settings", `{"git":{"pushAfterCommit":false}}`, 200)
+	const retry = `{"retry":true,"branch":"refs/heads/main","setUpstream":true}`
+	if msg := routetest.Obj(t, r, "POST", workflowGit+"push", retry, 500); !strings.Contains(msg.String(), "no remote") {
+		t.Fatal(msg)
+	}
+	bare := filepath.Join(t.TempDir(), "bare repo.git")
+	gitAt(t, repo, "init", "--bare", "-b", "main", bare)
+	gitAt(t, repo, "remote", "add", "fork", bare)
+	for _, field := range []string{"remote", "branch", "pushTargetId"} {
+		for _, value := range []any{false, 0, nil, true, 1, []any{}, obj("name", "private"), bare, "file://" + bare, "https://example.invalid/?token=private"} {
+			body := obj("retry", true, "branch", "refs/heads/main", field, value)
+			if out := routetest.Obj(t, r, "POST", workflowGit+"push", body.String(), 500); strings.Contains(out.String(), "private") || gitAt(t, bare, "branch", "--list") != "" {
+				t.Fatal(body, out)
+			}
+		}
+	}
+	routetest.Want(t, r, "POST", workflowGit+"push", retry, 200)
+	if gitAt(t, bare, "rev-parse", "main") != result.Val("hash") || gitAt(t, repo, "rev-parse", "--abbrev-ref", "@{u}") != "fork/main" {
+		t.Fatal("retry did not use the new remote")
 	}
 }
 
@@ -320,6 +355,9 @@ func TestGitWorkflowSetUpstream(t *testing.T) {
 			if got := upstream(); got != "fork/main" || gitAt(t, fork, "rev-parse", "main") != result.Val("hash") {
 				t.Errorf("upstream %q, want fork/main", got)
 			}
+			gitAt(t, repo, "branch", "--set-upstream-to=origin/main", "main")
+			routetest.Want(t, r, "PUT", "/api/settings", `{"git":{"defaultRemote":""}}`, 200)
+			checkPushStatus(t, r, "origin/main", "fork", "main", "0")
 		})
 	}
 }
@@ -365,9 +403,16 @@ func TestGitWorkflowStatusRemote(t *testing.T) {
 	if result := workflowCommit(t, repo, r); result.Val("pushed") != true {
 		t.Fatalf("push: %s", jsonx.MarshalString(result))
 	}
+	checkPushStatus(t, r, "origin/main", "origin", "main", "0")
+}
+
+func checkPushStatus(t *testing.T, r *router.Registry, upstream any, remote, branch, ahead string) {
+	t.Helper()
 	st := routetest.Obj(t, r, "GET", workflowGit+"status", "", 200)
-	if got := jsonx.MarshalString(obj("upstream", st.Val("upstream"), "ahead", st.Val("ahead"))); got != `{"upstream":"origin/main","ahead":0}` {
-		t.Errorf("status after the push: %s", got)
+	if st.Val("upstream") != upstream || jsonx.MarshalString(st.Val("ahead")) != ahead ||
+		st.Has("pushRemote") != (remote != "") || st.Has("pushBranch") != (branch != "") ||
+		remote != "" && (st.Val("pushRemote") != remote || st.Val("pushBranch") != branch || st.Val("branch") != branch) {
+		t.Fatal(jsonx.MarshalString(st))
 	}
 }
 
@@ -402,6 +447,13 @@ func TestGitWorkflowBranchRemoteOrder(t *testing.T) {
 		}
 		if got, err := prRemote(t.Context(), db, repo, name); err != nil || got != step.want {
 			t.Errorf("after %q: %q %v, want %q", step.config, got, err, step.want)
+		}
+	}
+	for _, target := range []string{"--mirror", ".", repo, "file://" + repo,
+		"https://secret@example.invalid/a", "https://example.invalid/a?secret"} {
+		gitAt(t, repo, "config", "--replace-all", key+".pushRemote", target)
+		if _, err := prRemote(t.Context(), db, repo, name); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Fatal(target, err)
 		}
 	}
 	// A setting that could not be read must not send the branch elsewhere.
@@ -498,7 +550,8 @@ func TestGitWorkflowPullRequest(t *testing.T) {
 }
 
 func TestGitWorkflowRetry(t *testing.T) {
-	for _, branch := range []string{"main", "topic"} {
+	const address, id = "https://example.invalid/fork/app.git", "18b11ff579515c224844882363212dc26b3f4d0ac91a69ec810b5820645b9a10"
+	for _, branch := range []string{"main", "topic", "url"} {
 		t.Run(branch, func(t *testing.T) {
 			repo, _, r := workflowRepo(t)
 			origin := workflowRemote(t, repo, "origin")
@@ -507,9 +560,14 @@ func TestGitWorkflowRetry(t *testing.T) {
 			dest := origin
 			gitAt(t, repo, "branch", "--set-upstream-to=origin/main", "main")
 			gitAt(t, repo, "config", "push.default", "upstream")
-			if branch == "topic" {
+			if branch != "main" {
 				gitAt(t, repo, "checkout", "-b", branch, "--track", "origin/main")
 				dest = fork
+			}
+			key := "branch." + branch + ".pushRemote"
+			if branch == "url" {
+				gitAt(t, repo, "config", "url."+fork+".insteadOf", address)
+				gitAt(t, repo, "config", key, address)
 			}
 			gitAt(t, dest, "config", "receive.hideRefs", "refs/heads/"+branch)
 			if err := os.WriteFile(filepath.Join(dest, "hooks", "pre-receive"), []byte("#!/bin/sh\necho https://user:secret@example.invalid >&2\n"), 0o755); err != nil {
@@ -521,16 +579,54 @@ func TestGitWorkflowRetry(t *testing.T) {
 			if result.Val("pushed") != false || msg == "" || strings.Contains(msg, "example.invalid") || gitAt(t, dest, "rev-parse", "main") != before {
 				t.Fatalf("rejection: %s", jsonx.MarshalString(result))
 			}
+			body := obj("retry", true, "branch", "refs/heads/"+branch)
+			push := func(code int) *jsonx.Object {
+				return routetest.Obj(t, r, "POST", workflowGit+"push", body.String(), code)
+			}
+			if branch == "url" {
+				body.Set("pushTargetId", id)
+				st := routetest.Obj(t, r, "GET", workflowGit+"status", "", 200)
+				if result.Val("pushTargetId") != id || result.Has("pushRemote") || result.Has("pushSetUpstream") || st.Has("pushRemote") ||
+					strings.Contains(st.String()+result.String(), "fork/app") || push(500).Val("error") != "Push failed. Check the remote and try again." {
+					t.Fatal(result, st)
+				}
+			} else {
+				destName := map[string]string{"main": "origin", "topic": "fork"}[branch]
+				if result.Val("pushRemote") != destName || result.Val("pushSetUpstream") != (branch == "topic") || result.Has("pushTargetId") {
+					t.Fatal(result)
+				}
+				body.Set("remote", destName)
+				body.Set("setUpstream", branch == "topic")
+			}
 			retry := routetest.Obj(t, r, "POST", workflowGit+"push", `{}`, 500)
 			if msg, _ := retry.Val("error").(string); !strings.Contains(msg, "https://example.invalid") || strings.Contains(msg, "user:") {
 				t.Fatal("retry did not strip URL credentials")
 			}
 			gitAt(t, dest, "config", "--unset", "receive.hideRefs")
-			routetest.Want(t, r, "POST", workflowGit+"push", `{}`, 200)
+			gitAt(t, repo, "checkout", "-qb", "other")
+			push(500)
+			gitAt(t, repo, "checkout", "-q", branch)
+			gitAt(t, repo, "config", key, "origin")
+			if branch == "url" {
+				if msg := push(500); !strings.Contains(msg.String(), "Git config changed") {
+					t.Fatal(msg)
+				}
+				gitAt(t, repo, "config", key, address)
+			} else if branch == "topic" {
+				gitAt(t, repo, "remote", "remove", "fork")
+				push(500)
+				gitAt(t, repo, "remote", "add", "fork", fork)
+				gitAt(t, repo, "config", "remote.fork.push", "refs/heads/topic:refs/heads/wrong")
+			}
+			want := before + " refs/heads/main"
+			if gitAt(t, fork, "show-ref", "--heads") != want || gitAt(t, origin, "show-ref", "--heads") != want {
+				t.Fatal("refused push changed the remote")
+			}
+			push(200)
 			if gitAt(t, dest, "rev-parse", branch) != result.Val("hash") || gitAt(t, repo, "rev-list", "--count", "HEAD") != "2" {
 				t.Fatal("retry must publish the existing commit")
 			}
-			if gitAt(t, fork, "rev-parse", "main") != before || (branch == "topic" && gitAt(t, origin, "rev-parse", "main") != before) {
+			if gitAt(t, fork, "rev-parse", "main") != before || (branch != "main" && gitAt(t, origin, "rev-parse", "main") != before) {
 				t.Fatal("push updated the wrong main")
 			}
 		})

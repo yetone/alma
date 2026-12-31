@@ -161,7 +161,9 @@ type artGitState struct {
 }
 
 func (st *artGitState) bind(a *App, s *artState) {
+	s.gitGen++
 	*st = artGitState{ws: s.wsID, repo: s.gitRepo(s.wsID), status: s.git, histLimit: 10}
+	s.restoreGitPush(a)
 	if s.git != nil {
 		st.lastBranch = artGStr(s.git.Branch)
 	}
@@ -170,6 +172,7 @@ func (st *artGitState) bind(a *App, s *artState) {
 }
 
 func (st *artGitState) leave(a *App, s *artState) {
+	s.gitGen++
 	*st = artGitState{}
 }
 
@@ -194,7 +197,7 @@ func artGStr(p *string) string {
 // the repository chosen in it, and applies what it returns there, unless the
 // dock left that one.
 func (a *App) artGGo(s *artState, work func(c *api.Client, ws string) func()) {
-	c := s.cl(a)
+	c, gen := s.cl(a), s.gitGen
 	ws, repo := s.wsID, s.gitp.repo
 	if c == nil || ws == "" {
 		return
@@ -202,7 +205,7 @@ func (a *App) artGGo(s *artState, work func(c *api.Client, ws string) func()) {
 	go func() {
 		apply := artGWork(work, c.InRepo(repo), ws)
 		a.update(func() {
-			if s.wsID != ws || s.gitp.ws != ws || s.gitp.repo != repo || apply == nil {
+			if s.gitGen != gen || s.wsID != ws || s.gitp.ws != ws || s.gitp.repo != repo || s.cl(a) != c || apply == nil {
 				return
 			}
 			apply()
@@ -276,14 +279,18 @@ func (a *App) artGRefresh(s *artState, fetch bool) {
 			if b := artGStr(g.Branch); b != "" && b != st.lastBranch {
 				if st.lastBranch != "" {
 					st.histAt = time.Time{}
+					s.clearGitPush(a)
 				}
-				st.unpushed = nil
 				st.lastBranch = b
+			}
+			if g.Branch != nil && st.unpushed == nil {
+				s.restoreGitPush(a)
 			}
 			// Pushed from somewhere else. A status asked for before the
 			// commit doesn't know of it yet.
-			if st.unpushed == unpushed && artGStr(g.Upstream) != "" && g.Ahead == 0 {
-				st.unpushed = nil
+			if u := unpushed; u != nil && st.unpushed == u && u.targetID == "" && artGStr(g.Branch) == u.branch && g.Ahead == 0 &&
+				(g.PushRemote != "" && g.PushBranch == u.branch && (u.remote == "" || g.PushRemote == u.remote) || g.PushRemote == "" && u.remote == "" && artGStr(g.Upstream) != "") {
+				s.clearGitPush(a)
 			}
 		}
 	})

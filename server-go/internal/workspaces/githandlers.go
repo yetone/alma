@@ -545,12 +545,16 @@ func (s *Service) remoteOp(w http.ResponseWriter, r *http.Request, raw []byte, o
 	if !ok {
 		return errDefer
 	}
+	retry := strings.HasSuffix(r.URL.Path, "/push") && flag(b, "retry", false)
 	remote, ok1 := optStr(b, "remote")
 	branch, ok2 := "", true
 	if withBranch {
 		branch, ok2 = optStr(b, "branch")
 	}
-	if !ok1 || !ok2 {
+	if retry && b.Has("remote") && b.Val("remote") != remote {
+		return fail(w, r, "", errUnknownRemote)
+	}
+	if !retry && (!ok1 || !ok2) {
 		return errDefer
 	}
 	_, g, err := s.gitReadWorkspace(w, r, db)
@@ -565,7 +569,9 @@ func (s *Service) remoteOp(w http.ResponseWriter, r *http.Request, raw []byte, o
 		return fail(w, r, "", err)
 	}
 	if _, err := g.run(args...); err != nil {
-		if args[0] == "push" && strings.Contains(err.Error(), "://") {
+		if retry && b.Has("pushTargetId") && !errors.Is(err, errSpawn) {
+			err = &gitError{"Push failed. Check the remote and try again."}
+		} else if args[0] == "push" && strings.Contains(err.Error(), "://") {
 			err = &gitError{withoutCredentials(err.Error())}
 		}
 		return fail(w, r, "", err)
@@ -589,12 +595,28 @@ func (s *Service) gitPush(w http.ResponseWriter, r *http.Request, raw []byte, ov
 			return nil, &gitError{"Force push is not supported."}
 		}
 		setUpstream := flag(b, "setUpstream", false)
-		if remote == "" && branch == "" && (g.settings().PushAfterCommit || g.remoteOr("") != "") {
+		retry := flag(b, "retry", false)
+		if retry {
+			g.deadline = time.Now().Add(commitPushTimeout)
+		}
+		if retry || (remote == "" && branch == "" && g.remoteOr("") != "") {
 			ref, err := g.currentBranchRef()
 			if err != nil {
 				return nil, err
 			}
-			args, err := g.pushArgs(ref, setUpstream)
+			if retry && (branch == "" || branch != ref) {
+				return nil, &gitError{"The branch changed. Check out the branch with your commit, then push it."}
+			}
+			target := pushTarget{remote: remote, retry: retry}
+			args, err := g.pushArgs(ref, setUpstream, &target)
+			if retry && err == nil {
+				if id, _ := b.Val("pushTargetId").(string); id != target.id || (b.Has("pushTargetId") && id == "") {
+					return nil, errTargetChanged
+				}
+				if args == nil {
+					return nil, &gitError{"This repository has no remote. Add one, then push again."}
+				}
+			}
 			if err != nil || args != nil {
 				return args, err
 			}

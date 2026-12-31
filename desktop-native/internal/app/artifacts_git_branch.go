@@ -116,6 +116,9 @@ const (
 type artGUnpushed struct {
 	branch string
 	reason string // empty when there's no remote
+
+	remote, targetID string
+	setUpstream      *bool
 }
 
 func (st *artGitState) pushBranchChanged() {
@@ -140,13 +143,13 @@ func (st *artGitState) branchBusy() bool {
 // the last status poll stale, so check the branch again before retrying.
 func (a *App) artGPush(s *artState) {
 	st := &s.gitp
-	if st.branchBusy() || st.ws != s.wsID {
+	if st.status == nil || st.branchBusy() || st.ws != s.wsID {
 		return
 	}
 	st.pushBusy = true
 	pending := st.unpushed
 	status := st.status
-	a.artGGo(s, func(cl *api.Client, ws string) func() {
+	a.artGPublish(s, func(cl *api.Client, ws string) func(*artGitState) {
 		var err error
 		if pending != nil {
 			status, err = cl.ArtGitStatus(a.ctx, ws, false)
@@ -155,11 +158,16 @@ func (a *App) artGPush(s *artState) {
 			}
 		}
 		changed := err == nil && pending != nil && artGStr(status.Branch) != pending.branch
-		if err == nil && !changed {
+		if pending == nil {
 			err = cl.ArtGitPush(a.ctx, ws, "", "", artGStr(status.Upstream) == "")
+		} else if err == nil && !changed {
+			setUpstream := pending.targetID == "" && artGStr(status.Upstream) == ""
+			if pending.setUpstream != nil {
+				setUpstream = *pending.setUpstream
+			}
+			err = cl.ArtGitRetryPush(a.ctx, ws, pending.remote, pending.branch, pending.targetID, setUpstream)
 		}
-		return func() {
-			st.pushBusy = false
+		return func(st *artGitState) {
 			switch {
 			case changed:
 				st.pushBranchChanged()
@@ -170,10 +178,9 @@ func (a *App) artGPush(s *artState) {
 				}
 			case st.unpushed != nil:
 				st.unpushed.reason = err.Error()
-			default:
+			case st == &s.gitp:
 				a.showError(err.Error())
 			}
-			a.artGChanged(s)
 		}
 	})
 }
@@ -284,7 +291,7 @@ func (a *App) artGBranchPicker(c *ui.Context, p *theme.Palette, s *artState, bra
 								a.showError(err.Error())
 								return
 							}
-							st.unpushed = nil
+							s.clearGitPush(a)
 							st.newBranch = ""
 							st.branchOpen = false
 							a.artGChanged(s)
@@ -405,10 +412,80 @@ func (a *App) artGCheckout(s *artState, name string) {
 				a.showError(err.Error())
 				return
 			}
-			st.unpushed = nil
+			s.clearGitPush(a)
 			st.branchOpen = false
 			st.newBranch = ""
 			a.artGChanged(s)
 		}
 	})
+}
+
+type artGPushKey struct {
+	client   *api.Client
+	ws, repo string
+}
+
+type artGPushState struct {
+	pending             *artGUnpushed
+	committing, pushing bool
+}
+
+func (s *artState) restoreGitPush(a *App) {
+	st := &s.gitp
+	if job := s.gitPushes[artGPushKey{s.cl(a), s.wsID, st.repo}]; job != nil {
+		st.committing, st.pushBusy, st.unpushed = job.committing, job.pushing, nil
+		if job.pending != nil && st.status != nil && artGStr(st.status.Branch) == job.pending.branch {
+			st.unpushed = job.pending
+		}
+	}
+}
+
+func (s *artState) clearGitPush(a *App) {
+	s.gitp.unpushed = nil
+	key := artGPushKey{s.cl(a), s.wsID, s.gitp.repo}
+	if job := s.gitPushes[key]; job != nil && (job.committing || job.pushing) {
+		job.pending = nil
+	} else {
+		delete(s.gitPushes, key)
+	}
+}
+
+// Only the retry survives a rebind, never the old draft or its errors.
+func (a *App) artGPublish(s *artState, work func(*api.Client, string) func(*artGitState)) {
+	key, gen, st := artGPushKey{s.cl(a), s.wsID, s.gitp.repo}, s.gitGen, &s.gitp
+	if key.client == nil || key.ws == "" {
+		st.committing, st.pushBusy = false, false
+		return
+	}
+	if s.gitPushes == nil {
+		s.gitPushes = map[artGPushKey]*artGPushState{}
+	}
+	job := &artGPushState{st.unpushed, st.committing, st.pushBusy}
+	s.gitPushes[key] = job
+	go func() {
+		apply := artGWork(work, key.client.InRepo(key.repo), key.ws)
+		a.update(func() {
+			if s.gitPushes[key] != job {
+				return
+			}
+			job.committing, job.pushing = false, false
+			same := key == (artGPushKey{s.cl(a), s.wsID, s.gitp.repo}) && s.gitp.ws == key.ws
+			target := st
+			if !same || s.gitGen != gen {
+				target = &artGitState{}
+			}
+			if apply != nil {
+				target.unpushed = job.pending
+				apply(target)
+				job.pending = target.unpushed
+			}
+			if same {
+				s.restoreGitPush(a)
+				a.artGChanged(s)
+			}
+			if job.pending == nil {
+				delete(s.gitPushes, key)
+			}
+		})
+	}()
 }

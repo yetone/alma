@@ -70,6 +70,8 @@ type ArtGitStatus struct {
 	IsGitRepo  bool           `json:"isGitRepo"`
 	Branch     *string        `json:"branch"`
 	Upstream   *string        `json:"upstream"`
+	PushRemote string         `json:"pushRemote,omitempty"`
+	PushBranch string         `json:"pushBranch,omitempty"`
 	Ahead      int            `json:"ahead"`
 	Behind     int            `json:"behind"`
 	Staged     []ArtGitChange `json:"staged"`
@@ -88,6 +90,10 @@ type ArtGitCommit struct {
 	ParentHashes []string `json:"parentHashes"`
 	Pushed       *bool    `json:"pushed,omitempty"` // absent when auto-push is off or unsupported
 	PushError    string   `json:"pushError,omitempty"`
+
+	PushRemote      string `json:"pushRemote,omitempty"`
+	PushSetUpstream *bool  `json:"pushSetUpstream,omitempty"`
+	PushTargetID    string `json:"pushTargetId,omitempty"`
 }
 
 // ArtGitCommitDetail is GitCommitDetail.
@@ -683,6 +689,14 @@ func (c *Client) ArtGitPush(ctx context.Context, id, remote, branch string, setU
 	}
 	if branch != "" {
 		body["branch"] = branch
+	}
+	return c.do(ctx, http.MethodPost, artWS(id)+"/git/push", body, nil)
+}
+
+func (c *Client) ArtGitRetryPush(ctx context.Context, id, remote, branch, targetID string, setUpstream bool) error {
+	body := map[string]any{"retry": true, "remote": remote, "branch": "refs/heads/" + branch, "setUpstream": setUpstream}
+	if targetID != "" {
+		body["pushTargetId"] = targetID
 	}
 	return c.do(ctx, http.MethodPost, artWS(id)+"/git/push", body, nil)
 }
