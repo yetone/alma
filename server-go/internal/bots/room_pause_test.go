@@ -41,6 +41,32 @@ func roomRouteCaller(t *testing.T, orch *Orchestrator) func(method, path string,
 	}
 }
 
+// The bot that asked to pause can still be writing its last reply. A
+// stop for somebody else leaves it alone. A stop for it ends the turn.
+func TestRoomPausedStopRespectsMentions(t *testing.T) {
+	g := newGroupFixture(t)
+	s := g.slow("draft")
+	g.owner(t, "@designer draft")
+	g.waitTurns(t, 1)
+	if _, err := g.orch.pauseRoom(g.ctx, g.room.ThreadID, "hold", g.des.ID); err != nil {
+		t.Fatal(err)
+	}
+	g.owner(t, "@developer stop")
+	g.orch.mu.Lock()
+	r := g.orch.rooms[g.room.ThreadID].runners[g.des.ID]
+	kept := r.pausedRoom && r.cancel != nil
+	g.orch.mu.Unlock()
+	if !kept {
+		t.Fatal("stop for Developer interrupted Designer's closing reply")
+	}
+	g.owner(t, "@designer stop")
+	waitForCondition(t, 2*time.Second, func() bool { return s.stopped.Load() == 1 })
+	g.settle(t)
+	if got := g.started(); len(got) != 1 {
+		t.Fatalf("stop woke more members: %v", got)
+	}
+}
+
 // A bot calling POST /api/rooms/:id/pause with its turn token pauses the room
 // and stops every other thinking member, while keeping its own current turn
 // alive so its question or final proposal reaches the room (GitHub: #310).

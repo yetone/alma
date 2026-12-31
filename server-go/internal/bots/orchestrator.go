@@ -952,7 +952,10 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, messageID, t
 	if len(members) == 0 {
 		return nil
 	}
-	if room.Paused {
+	// Unpausing immediately dispatches ready goal tasks. A request to
+	// stop must reach its addressee without starting any work.
+	stop := roomStopRE.MatchString(roomNoMentions(text, members))
+	if room.Paused && !stop {
 		p := false
 		room, _ = o.UpdateRoom(ctx, threadID, UpdateRoomInput{Paused: &p, ClearPauseReason: true})
 		if room == nil {
@@ -968,9 +971,20 @@ func (o *Orchestrator) OnUserMessage(ctx context.Context, threadID, messageID, t
 	defer cancel()
 	msg := roomHumanLine(host.RoomLog(rctx, threadID, 8), messageID, text)
 	only := o.routeRoomMessage(rctx, host, room, members, text, msg)
-	stop := roomStopRE.MatchString(roomNoMentions(text, members))
 	o.mu.Lock()
 	st := o.roomStateLocked(threadID)
+	if room.Paused {
+		// Only the member that paused the room may still be speaking.
+		// Cancel its closing reply only if the stop was meant for it.
+		for id, r := range st.runners {
+			if r.pausedRoom && r.cancel != nil && (only == nil || slices.Contains(only, id)) {
+				r.pausedRoom = false
+				r.cancel()
+			}
+		}
+		o.mu.Unlock()
+		return nil
+	}
 	st.botTurns = 0
 	st.spoke = nil
 	st.humanAt = time.Now()

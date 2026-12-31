@@ -272,6 +272,48 @@ func TestBoardGoalHTTPTaskCascadeWhilePaused(t *testing.T) {
 	}
 }
 
+func TestBoardGoalStopDoesNotResume(t *testing.T) {
+	g := newGroupFixture(t)
+	o, ctx, id := g.orch, g.ctx, g.room.ThreadID
+	if _, err := o.StartBoardGoal(ctx, g.room, BoardGoal{Title: "Draft"}); err != nil || len(g.host.dispatched) != 1 {
+		t.Fatalf("start: %v, %d dispatches", err, len(g.host.dispatched))
+	}
+	first := g.host.dispatched[0].GoalTaskID
+	next, err := o.Goals.AddTask(ctx, id, AddGoalTaskInput{Title: "Publish", DependsOn: []string{first}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.PauseRoom(ctx, id, "hold"); err != nil {
+		t.Fatal(err)
+	}
+	o.OnBackgroundRunFinished(ctx, id, first, "run_"+first, "th_"+first, "done", "Ready", "")
+	for _, text := range []string{"等一下", "@developer 先停一下", "@all Please stop."} {
+		g.owner(t, text)
+		task, err := o.Goals.GetTaskByID(ctx, next.ID)
+		if err != nil || task == nil || task.Status != "todo" || task.RunID != nil || len(g.host.dispatched) != 1 {
+			t.Fatalf("%q dispatched the pending task: %+v, %v", text, task, err)
+		}
+		room, err := o.GetRoom(ctx, id)
+		if err != nil || room == nil || !room.Paused || room.PauseReason == nil || *room.PauseReason != "hold" {
+			t.Fatalf("%q lifted the pause: %v", text, err)
+		}
+		if len(o.GeneratingRooms()) != 0 || len(g.started()) != 0 {
+			t.Fatalf("%q woke a paused room", text)
+		}
+	}
+	// An ordinary message resumes the goal once. Only the addressed
+	// member should wake to answer it in the room.
+	g.owner(t, "@developer 继续")
+	if got := g.waitTurns(t, 1); len(got) != 1 || got[0] != g.dev.ID {
+		t.Fatalf("wrong members woke: %v", got)
+	}
+	g.host.mu.Lock()
+	defer g.host.mu.Unlock()
+	if runs := g.host.dispatched; len(runs) != 2 || runs[1].GoalTaskID != next.ID {
+		t.Fatalf("expected one continuation: %+v", runs)
+	}
+}
+
 func TestBoardGoalAutomaticDispatchChecksMemberBudget(t *testing.T) {
 	for _, trigger := range []string{"add task", "complete task", "goal status", "room reply"} {
 		t.Run(trigger, func(t *testing.T) {
