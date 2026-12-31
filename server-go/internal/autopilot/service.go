@@ -361,15 +361,17 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 	}
 	m.runs[in.CardID] = run
 	m.saveRunLocked(run)
+	// Capture the response before provisioning can change track state.
+	initial := cloneRun(run)
 	m.mu.Unlock()
 
-	m.emitChanged(run.BoardID, run.CardID, "track", run.ETag)
+	m.emitChanged(initial.BoardID, initial.CardID, "track", initial.ETag)
 
 	// Provision baseline + tracks asynchronously so HTTP responds promptly.
 	m.goAsync(func() {
-		m.provisionRun(context.WithoutCancel(ctx), run.CardID, in, wtCfg)
+		m.provisionRun(context.WithoutCancel(ctx), in.CardID, in, wtCfg)
 	})
-	return cloneRun(run), nil
+	return initial, nil
 }
 
 func defaultTrackLabel(agent, model string, n int) string {
@@ -1660,7 +1662,9 @@ func (m *Manager) loadAll() {
 				continue
 			}
 			m.runs[r.CardID] = &r
-			if r.Status == "running" {
+			// A pause or a user prompt keeps all track panes reserved.
+			// ResumeRun reuses them, just as it does without a restart.
+			if r.Status == "running" || r.Status == "paused" || r.Status == "needs_you" {
 				for _, tr := range r.Tracks {
 					if tr.PaneID != "" {
 						m.byPane[tr.PaneID] = paneRef{cardID: r.CardID, trackID: tr.ID}

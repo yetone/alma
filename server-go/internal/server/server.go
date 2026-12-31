@@ -698,6 +698,9 @@ func New(cfg Config) *Server {
 		if s.Bots != nil {
 			s.Bots.ObserveThreadEvent(frame)
 		}
+		if boardExecutionEvent(frame) {
+			s.boardExecutionsChanged()
+		}
 		s.personalLocalEvent(frame)   // G38a
 		s.limitResume.observe(frame)  // limitresume.go
 		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
@@ -719,6 +722,7 @@ func New(cfg Config) *Server {
 		// The phone push for a card (firePhoneQuestionNotification); like
 		// Node's, this subscriber is always there.
 		q.Subscribe(func(ev []byte) {
+			s.boardExecutionsChanged()
 			go s.pushQuestion(ev)
 		})
 		s.Questions = q
@@ -728,7 +732,13 @@ func New(cfg Config) *Server {
 	// handoff routes and their WebSocket. ALMA_NODE_TOOL_APPROVAL=1 leaves
 	// them to Node.
 	if toolapproval.Enabled(r.Enabled(toolapproval.Group)) {
-		s.Approvals = &toolapproval.Dispatcher{DB: s.DB, Phones: s.phonesPaired, Notify: s.pushApproval, ShownThread: s.shownThread}
+		// Observing an approval must not count as a window that can answer
+		// it. Use the notification hook instead of subscribing a client.
+		notify := func(req *jsonx.Object) {
+			s.boardExecutionsChanged()
+			s.pushApproval(req)
+		}
+		s.Approvals = &toolapproval.Dispatcher{DB: s.DB, Phones: s.phonesPaired, Notify: notify, ShownThread: s.shownThread}
 		if q := s.Questions; q != nil {
 			s.Approvals.OtherWaits = func(threadID string) bool {
 				waiting, _ := q.WaitState(threadID)

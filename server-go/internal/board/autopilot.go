@@ -103,13 +103,14 @@ func (r *boardAutopilotRunner) StartTrack(ctx context.Context, req autopilot.Sta
 	}
 	body.Set("title", clip(req.Title, 60))
 
-	st, err := h.Start(body, "")
+	r.s.lock()
+	defer r.s.unlock()
+	st, err := r.s.launchPane(h, body, "", "", false)
 	if err != nil {
 		return autopilot.StartTrackRes{}, err
 	}
 
 	// Bind the primary chat on the card if it does not have one yet.
-	r.s.lock()
 	if c, cerr := r.s.findCard(req.CardID); cerr == nil {
 		if c.Chat == nil {
 			c.Chat = &Chat{
@@ -122,8 +123,6 @@ func (r *boardAutopilotRunner) StartTrack(ctx context.Context, req autopilot.Sta
 			r.s.changed(c.BoardID)
 		}
 	}
-	r.s.unlock()
-
 	if branch == "" {
 		branch = st.Branch
 	}
@@ -355,16 +354,22 @@ func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyO
 		Policy:       effPol,
 	}
 
+	// Let the first new track claim the card, even on a restart after
+	// stopping a previous run or completing a coding chat.
+	previous := c.Chat
+	c.Chat = nil
 	s.unlock()
 	run, err := s.ap.StartRun(context.Background(), in)
 	s.lock()
 	if err != nil {
+		c.Chat = previous
 		return nil, err
 	}
 
 	if c.Column != "doing" {
 		s.place(c, "doing", -1)
 	}
+	c.Hold = false
 	c.Error = nil
 	c.LastReply = nil
 	c.FinishedAt = ""
@@ -601,6 +606,9 @@ func (s *Service) CardRun(cardID, etag string, limit int) (*jsonx.Object, error)
 
 // StartCardRun starts or restarts an Autopilot run on cardID.
 func (s *Service) StartCardRun(cardID string, in *jsonx.Object) (*jsonx.Object, error) {
+	if err := checkAction(in); err != nil {
+		return nil, err
+	}
 	s.lock()
 	defer s.unlock()
 	s.syncProjects()
@@ -608,6 +616,14 @@ func (s *Service) StartCardRun(cardID string, in *jsonx.Object) (*jsonx.Object, 
 	if err != nil {
 		return nil, err
 	}
+	if c.Executor != nil {
+		return nil, bad("Autopilot is only available on coding agent cards")
+	}
+	if s.starting[c.ID] || s.agentBusy(c) {
+		return nil, conflict("this card already has an active execution")
+	}
+	s.starting[c.ID] = true
+	defer delete(s.starting, c.ID)
 	b := s.boardOf(c)
 
 	var vSpec *autopilot.VerifySpec

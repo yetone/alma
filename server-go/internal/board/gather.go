@@ -61,6 +61,9 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 	if !h.Online() {
 		return nil, &Error{502, "herdr_unavailable", "herdr is not running"}
 	}
+	if s.allocatingPanes != 0 {
+		return nil, paneStarting()
+	}
 	all := h.Panes()
 	var panes []*Pane
 	for _, p := range all {
@@ -71,8 +74,8 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 	sort.Slice(panes, func(i, j int) bool { return lessJS(panes[i].PaneID, panes[j].PaneID) })
 	held := map[string]bool{}
 	for _, c := range s.cards {
-		if c.Chat != nil {
-			held[c.Chat.PaneID] = true
+		if pane := c.paneID(); pane != "" {
+			held[pane] = true
 		}
 	}
 	for _, x := range s.boards {
@@ -83,7 +86,7 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 	added := 0
 	here, wrong := boardPlace(b).spaces(s.workspaces())
 	for _, p := range panes {
-		if held[p.PaneID] || wrong != nil || here != nil && !here[p.WorkspaceID] {
+		if held[p.PaneID] || wrong != nil || here != nil && !here[p.WorkspaceID] || s.ap != nil && s.ap.HasPane(p.PaneID) {
 			continue
 		}
 		status := p.AgentStatus
@@ -131,6 +134,9 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 	for _, c := range s.cardsOf(b.ID, "") {
 		if !c.Tracked || c.Chat == nil || all[c.Chat.PaneID] == nil || all[c.Chat.PaneID].Agent == "" {
 			continue
+		}
+		if c.Column == "done" && s.checkPaneOwner(c.Chat.PaneID, c) != nil {
+			continue // the chat is working for a new card
 		}
 		st := all[c.Chat.PaneID].AgentStatus
 		if st == "" {
@@ -201,12 +207,7 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 			body.Set("args", []any{"--model", b.Model})
 		}
 	}
-	if from.ThreadID != "" {
-		body.Set("thread_id", from.ThreadID)
-	}
-	s.unlock()
-	res, err := h.Start(body, "")
-	s.lock()
+	res, err := s.launchPane(h, body, "", from.ThreadID, false)
 	if err != nil {
 		return done("", err.Error()), nil
 	}

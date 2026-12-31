@@ -511,7 +511,20 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		put(&c.Title, title)
 		body, _ := ce.Val("body").(string)
 		put(&c.Body, body)
-		if col, _ := ce.Val("column").(string); colIndex(col) >= 0 {
+		// The project shares the kind only. A teammate's local ids do
+		// not select a Bot, Room or squad on this computer, nor may an
+		// unbound card silently run here as a coding agent.
+		if ce.Has("executor") && c.Executor == nil && !s.starting[c.ID] && !s.bound(c) {
+			ex, _ := jsonx.AsObject(ce.Val("executor"))
+			kind := ""
+			if ex != nil {
+				kind = str(ex, "kind")
+			}
+			c.Executor, c.Hold = &Executor{Kind: kind}, true
+			c.clearAgent()
+			changed = true
+		}
+		if col, _ := ce.Val("column").(string); colIndex(col) >= 0 && c.Execution == nil && !s.starting[c.ID] {
 			put(&c.Column, col)
 		}
 		if n, isNum := ce.Val("order").(float64); isNum && n >= 0 && n == float64(int(n)) {
@@ -520,18 +533,20 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 				changed = true
 			}
 		}
-		put(&c.Agent, sharedAgent(ce))
-		put(&c.Model, sharedStr(ce, "model"))
-		put(&c.ReasoningEffort, strings.ToLower(trim(sharedStr(ce, "reasoningEffort"))))
-		put(&c.WorktreeMode, strings.ToLower(trim(sharedStr(ce, "worktreeMode"))))
-		put(&c.WorktreeBase, sharedStr(ce, "worktreeBase"))
-		if v := verifyFromAny(ce.Val("verify")); !sameJSON(c.Verify, v) {
-			c.Verify = v
-			changed = true
-		}
-		if p := autopilotFromAny(ce.Val("autopilot")); !sameJSON(c.Autopilot, p) {
-			c.Autopilot = p
-			changed = true
+		if c.Executor == nil {
+			put(&c.Agent, sharedAgent(ce))
+			put(&c.Model, sharedStr(ce, "model"))
+			put(&c.ReasoningEffort, strings.ToLower(trim(sharedStr(ce, "reasoningEffort"))))
+			put(&c.WorktreeMode, strings.ToLower(trim(sharedStr(ce, "worktreeMode"))))
+			put(&c.WorktreeBase, sharedStr(ce, "worktreeBase"))
+			if v := verifyFromAny(ce.Val("verify")); !sameJSON(c.Verify, v) {
+				c.Verify = v
+				changed = true
+			}
+			if p := autopilotFromAny(ce.Val("autopilot")); !sameJSON(c.Autopilot, p) {
+				c.Autopilot = p
+				changed = true
+			}
 		}
 		if ref := IssueRefFrom(ce.Val("issue")); !sameRef(c.Issue, ref) {
 			c.Issue = ref
@@ -543,8 +558,10 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		}
 		keep(&c.CreatedAt, ce, "createdAt")
 		keep(&c.UpdatedAt, ce, "updatedAt")
-		put(&c.StartedAt, sharedStr(ce, "startedAt"))
-		put(&c.FinishedAt, sharedStr(ce, "finishedAt"))
+		if c.Execution == nil && !s.starting[c.ID] {
+			put(&c.StartedAt, sharedStr(ce, "startedAt"))
+			put(&c.FinishedAt, sharedStr(ce, "finishedAt"))
+		}
 	}
 	for _, c := range s.cards {
 		if c.BoardID != b.ID || seen[c.ID] || s.absent[c.ID] {
@@ -573,6 +590,11 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 		o.Set("body", c.Body)
 		o.Set("column", c.Column)
 		o.Set("order", float64(c.Order))
+		if c.Executor != nil {
+			ex := jsonx.NewRecord(1)
+			ex.Set("kind", c.Executor.Kind)
+			o.Set("executor", ex)
+		}
 		for _, f := range [][2]string{
 			{"agent", c.Agent}, {"model", c.Model}, {"reasoningEffort", c.ReasoningEffort},
 			{"worktreeMode", c.WorktreeMode}, {"worktreeBase", c.WorktreeBase},

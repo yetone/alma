@@ -4,7 +4,7 @@ import path from 'path';
 import { createRequire } from 'module';
 import express, { type Application, type Request, type Response } from 'express';
 import { HerdrRpcError } from '../herdr/client';
-import { ATTACH_MAX_BYTES, BoardError, type BoardService } from './board';
+import { ATTACH_MAX_BYTES, BoardError, requireGoBoards, type BoardService } from './board';
 
 /** The upload route reads its own raw bytes: server.ts keeps express.json off this path. */
 export const BOARD_UPLOAD_PATH = '/api/boards/attachments';
@@ -105,6 +105,9 @@ export function registerBoardRoutes(app: Application, boards: BoardService): voi
         }
     });
     // Card routes first: `/api/boards/cards/…` is not a board called "cards".
+    route('post', '/api/boards/:boardId/cards/dispatch', requireGoBoards);
+    route('patch', '/api/boards/cards/:cardId/dispatch', requireGoBoards);
+    route('post', '/api/boards/cards/:cardId/link', requireGoBoards);
     route('patch', '/api/boards/cards/:cardId', req => boards.updateCard(req.params.cardId, body(req), from(req)));
     route('delete', '/api/boards/cards/:cardId', req => {
         boards.deleteCard(req.params.cardId);

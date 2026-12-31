@@ -88,6 +88,23 @@ describe('alma board gather', () => {
     }
     const cards = async () => (await (await fetch(`${url}/api/boards/Agents`)).json()).cards as any[];
 
+    it('rejects native dispatch on Node while the CLI can still edit an agent card', async () => {
+        const board = svc.createBoard({ name: 'Agents', workspace: 'alma', parallel: 0 });
+        for (const selector of ['--bot', '--room', '--squad']) {
+            const add = await alma('board', 'add', 'Agents', 'Task', selector, 'target');
+            expect(add.code).toBe(1);
+            expect(add.stderr).toContain('Go board service');
+        }
+        expect(await cards()).toHaveLength(0);
+        const { card } = await svc.addCard(board.id, { title: 'Task' });
+        const link = await alma('board', 'link', card.id, '--operation', 'op');
+        expect(link.stderr).toContain('Go board service');
+        const edit = await alma('board', 'edit', card.id, '--agent', 'pi');
+        expect(edit.code, edit.stderr).toBe(0);
+        expect(svc.card(card.id)).toMatchObject({ agent: 'pi', column: 'todo' });
+        expect(started).toHaveLength(0);
+    });
+
     it('puts each agent chat on the board once, in the column of its state', async () => {
         svc.createBoard({ name: 'Agents', workspace: 'alma' });
         const first = await alma('board', 'gather', 'Agents');

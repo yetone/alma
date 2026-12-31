@@ -78,6 +78,7 @@ func TestG151BoardsIdleList(t *testing.T) {
 	// its issues or a project.
 	for name, c := range map[string]string{
 		"doing":        strings.Replace(boards, "%s", `,{"id":"c7","boardId":"b2","column":"doing"}`, 1),
+		"bot waiting":  strings.Replace(boards, "%s", `,{"id":"c9","boardId":"b2","column":"doing","execution":{"kind":"bot","status":"waiting"}}`, 1),
 		"auto-run":     strings.Replace(strings.Replace(boards, "%s", "", 1), `"parallel":0`, `"parallel":2`, 1),
 		"undefined":    strings.Replace(strings.Replace(boards, "%s", "", 1), `"parallel":0,`, ``, 1),
 		"numbered id":  strings.Replace(strings.Replace(boards, "%s", "", 1), `{"id":"","name":"no id"}`, `{"id":7,"name":"seven"}`, 1),
@@ -198,7 +199,9 @@ func TestG151BoardsIdleNodeSource(t *testing.T) {
 			"const remote = b.issues ? { provider: b.issues.provider, host: b.issues.host, repo: b.issues.repo } : this.remoteOf(b);",
 			"if (remote) return { ...b, counts, issueRemote: remote };",
 			"if (!board || board.parallel <= 0 || this.absent.has(boardId) || this.autoRunning.has(boardId)) return;",
-			"const next = this.cardsOf(boardId, 'todo').find(c => !c.error && !this.starting.has(c.id));",
+			"return 'executor' in card || 'execution' in card || 'link' in card || !!card.hold",
+			"const next = this.cardsOf(boardId, 'todo').find(c => !c.error && !goCard(c) && !this.starting.has(c.id));",
+			"if (goCard(card)) requireGoBoards();",
 			"if (c.column !== 'doing' || !c.chat || this.starting.has(c.id)) continue;",
 		},
 		"board/routes.ts": {"route('get', '/api/boards', () => ({ boards: boards.list() }));"},

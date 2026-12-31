@@ -145,6 +145,15 @@ func (c *Card) fields(view bool) *jsonx.Object {
 			o.Set(f[0], f[1])
 		}
 	}
+	if c.Executor != nil {
+		o.Set("executor", toJSONValue(c.Executor))
+	}
+	if c.Execution != nil {
+		o.Set("execution", toJSONValue(c.Execution))
+	}
+	if c.Hold {
+		o.Set("hold", true)
+	}
 	if c.Verify != nil {
 		o.Set("verify", toJSONValue(c.Verify))
 	}
@@ -296,6 +305,7 @@ func (s *Service) load() {
 		if ch, ok := jsonx.AsObject(o.Val("chat")); ok {
 			c.Chat = &Chat{PaneID: str(ch, "paneId"), WorkspaceID: str(ch, "workspaceId"), Workspace: str(ch, "workspace"), Agent: str(ch, "agent")}
 		}
+		c.loadExecution(o)
 		hs, _ := o.Val("history").([]any)
 		for _, h := range hs {
 			if e, ok := jsonx.AsObject(h); ok {
@@ -316,9 +326,16 @@ func (s *Service) load() {
 // computer knows) and the project files; the project folders it could not
 // write, with why.
 func (s *Service) save() map[string]string {
+	if err := s.saveLocal(); err != nil {
+		log.Printf("[board] saving boards failed: %v", err)
+	}
+	return s.saveProjects()
+}
+
+func (s *Service) saveLocal() error {
 	file := s.o.File
 	if file == "" {
-		return s.saveProjects()
+		return nil
 	}
 	boards := make([]any, len(s.boards))
 	for i, b := range s.boards {
@@ -338,8 +355,5 @@ func (s *Service) save() map[string]string {
 			err = os.Rename(tmp, file)
 		}
 	}
-	if err != nil {
-		log.Printf("[board] saving boards failed: %v", err)
-	}
-	return s.saveProjects()
+	return err
 }

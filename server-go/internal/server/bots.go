@@ -199,42 +199,20 @@ func (s *Server) mainThreadForBots(ctx context.Context) string {
 	return s.Personal.MainThreadID(ctx)
 }
 
-// attachPersonalBotsHook wires personal.Agent.OnRunFinished to cascade Bot Room
-// Goal Blackboard task DAGs whenever a dispatched goal task finishes.
-func (s *Server) attachPersonalBotsHook(a *personal.Agent) {
-	if a == nil || s.Bots == nil {
-		return
-	}
-	a.OnRunFinished = func(ctx context.Context, run *jsonx.Object) {
-		if run == nil || s.Bots == nil {
-			return
-		}
-		roomThreadID, _ := run.Val("roomThreadId").(string)
-		goalTaskID, _ := run.Val("goalTaskId").(string)
-		if roomThreadID == "" || goalTaskID == "" {
-			return
-		}
-		runID, _ := run.Val("id").(string)
-		runThreadID, _ := run.Val("threadId").(string)
-		status, _ := run.Val("status").(string)
-		summary, _ := run.Val("summary").(string)
-		errText, _ := run.Val("error").(string)
-		s.Bots.OnBackgroundRunFinished(ctx, roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText)
-	}
-}
-
+// initBots installs the goal callback once. Both startup paths copy it
+// before publishing an agent. Reinstalling it on every dispatch races the
+// completion of another card or a task in the same room.
 func (s *Server) ensurePersonalAgentForBots() *personal.Agent {
 	if s.Personal == nil {
 		return nil
 	}
 	if a := s.Personal.Current(); a != nil {
-		s.attachPersonalBotsHook(a)
 		return a
 	}
 	if s.Personal.Node != nil {
-		a := s.Personal.AttachIdle(context.Background(), userConfigDir("personal"))
-		s.attachPersonalBotsHook(a)
-		return a
+		// Another dispatch may already have attached it in the meantime.
+		s.Personal.AttachIdle(context.Background(), userConfigDir("personal"))
+		return s.Personal.Current()
 	}
 	return nil
 }

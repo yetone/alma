@@ -379,7 +379,7 @@ func (s *Service) dedupeIssueCards(b *Board) bool {
 		})
 		for _, c := range list[1:] {
 			changed = true
-			if c.Chat != nil || len(c.Attachments) > 0 {
+			if c.Chat != nil || c.Executor != nil || s.starting[c.ID] || len(c.Attachments) > 0 {
 				c.Issue = nil
 				c.UpdatedAt = s.nowIso()
 				continue
@@ -419,7 +419,8 @@ func (s *Service) takeIssue(b *Board, i RemoteIssue) bool {
 			ref.Closed = true
 			c.Issue = &ref
 			s.log(c, Event{Event: "issue", Note: "#" + strconv.Itoa(i.Number) + " was closed"})
-			if c.Column != "done" {
+			// A closed issue does not approve an unfinished native execution.
+			if c.Column != "done" && c.Execution == nil && !s.starting[c.ID] {
 				s.place(c, "done", -1)
 				c.FinishedAt = s.nowIso()
 				c.UpdatedAt = c.FinishedAt
@@ -432,7 +433,7 @@ func (s *Service) takeIssue(b *Board, i RemoteIssue) bool {
 			ref.Closed = false
 			c.Issue = &ref
 			s.log(c, Event{Event: "issue", Note: "#" + strconv.Itoa(i.Number) + " was reopened"})
-			if c.Column == "done" {
+			if c.Column == "done" && c.Execution == nil && !s.starting[c.ID] {
 				s.place(c, "todo", -1)
 				c.UpdatedAt = s.nowIso()
 			}

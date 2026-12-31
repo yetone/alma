@@ -429,6 +429,11 @@ func (s *Service) runProjectSync(boardID string) {
 			case "hold":
 				continue
 			case "move":
+				// Native progress and the user's acceptance own this column.
+				// Keep syncing the item and pushing local advances as usual.
+				if c.Execution != nil || s.starting[c.ID] {
+					continue
+				}
 				was := c.Column
 				s.place(c, r.Column, -1)
 				c.UpdatedAt = s.nowIso()
