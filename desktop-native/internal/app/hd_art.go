@@ -281,6 +281,7 @@ func (a *App) artHdBind(owner string) {
 					// on this computer can preview in the Files tab (artifacts_dock.go).
 					a.artWorkspaceLeft()
 					s.threadID, s.client = owner, cl
+					s.hdCwd = cwd
 					s.wsID, s.wsPath, s.wsRemoteHostID = "", "", ""
 					s.hdErr = i18n.T("artifactsUi.hdUnavailable", "This chat's folder can't be opened from here.")
 					return

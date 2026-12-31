@@ -256,6 +256,9 @@ func TestRemoteHerdrOpenFileLinkPreviewsInSidebar(t *testing.T) {
 	if localFileHits.Load() != 0 {
 		t.Fatalf("local server hit %d times for remote file without workspace", localFileHits.Load())
 	}
+	if s.hdCwd != sel2.Pane.Cwd {
+		t.Fatalf("hdCwd after 404 fallback = %q, want %q", s.hdCwd, sel2.Pane.Cwd)
+	}
 }
 
 func TestRemoteHerdrMachinePaneOpenFileLink(t *testing.T) {
