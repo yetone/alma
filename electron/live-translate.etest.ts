@@ -63,9 +63,17 @@ describe('live translation', () => {
         let fail = true;
         const r = rig(blocks => (fail ? 'throw' : blocks.map(b => `ok ${b}`)));
         expect((await r.t.translate(['Some prose.'])).translations).toEqual([null]);
+        expect(r.lines.at(-1)).toContain('0 translated, 0 shared, 1 failed');
         fail = false;
         expect((await r.t.translate(['Some prose.'])).translations).toEqual(['ok Some prose.']);
         expect(r.calls).toHaveLength(2);
+    });
+
+    it('counts successful blocks even when the model sees each distinct text only once', async () => {
+        const r = rig(() => ['First translated.', '', '']);
+        await r.t.translate(['First.', 'Second.', 'Third.', 'First.']);
+        expect(r.calls).toEqual([['First.', 'Second.', 'Third.']]);
+        expect(r.lines.at(-1)).toContain('2 translated by p:cheap, 0 shared, 2 failed');
     });
 
     it('drops an answer whose length does not match', async () => {
@@ -73,6 +81,14 @@ describe('live translation', () => {
         expect((await r.t.translate(['First.', 'Second.'])).translations).toEqual([null, null]);
         const n = r.sqlite.prepare('SELECT COUNT(*) AS n FROM live_translations').get() as { n: number };
         expect(n.n).toBe(0);
+    });
+
+    it('counts only successful results from a shared call as shared', async () => {
+        const r = rig(() => ['First translated.', '']);
+        const blocks = ['First.', 'Second.'];
+        await Promise.all([r.t.translate(blocks), r.t.translate(blocks)]);
+        expect(r.calls).toHaveLength(1);
+        expect(r.lines).toContainEqual(expect.stringContaining('0 translated, 1 shared, 1 failed'));
     });
 
     it('keys the cache by target and trimmed text', () => {

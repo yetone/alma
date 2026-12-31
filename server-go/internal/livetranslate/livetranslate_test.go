@@ -192,6 +192,9 @@ func TestG192FailureAndLength(t *testing.T) {
 	ctx := context.Background()
 	got, _ := r.tr.Translate(ctx, []string{"Some prose."}, "", "")
 	eq(t, "fail", strs(got.Translations), []any{nil})
+	if !strings.Contains(r.last(), "0 translated, 0 shared, 1 failed") {
+		t.Fatalf("log: %s", r.last())
+	}
 	fail = false
 	got, _ = r.tr.Translate(ctx, []string{"Some prose."}, "", "")
 	eq(t, "ok", strs(got.Translations), []any{"ok Some prose."})
@@ -205,6 +208,35 @@ func TestG192FailureAndLength(t *testing.T) {
 	var n int
 	if err := short.db.QueryRow(`SELECT COUNT(*) FROM live_translations`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("rows %d %v", n, err)
+	}
+}
+
+func TestTranslateCountsSuccessfulBlocks(t *testing.T) {
+	r := rig(t, func([]string) []any { return []any{"First translated.", "", ""} })
+	_, err := r.tr.Translate(context.Background(), []string{"First.", "Second.", "Third.", "First."}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, "calls", r.calls, [][]string{{"First.", "Second.", "Third."}})
+	if !strings.Contains(r.last(), "2 translated by p:cheap, 0 shared, 2 failed") {
+		t.Fatalf("log: %s", r.last())
+	}
+}
+
+func TestTranslateCountsOnlySuccessfulSharedBlocks(t *testing.T) {
+	r := rig(t, prefixed("unexpected "))
+	done := make(chan struct{})
+	close(done)
+	r.tr.inflight = map[string]*flight{
+		CacheKey("zh-Hans", "First."):  {done: done, val: str("First translated.")},
+		CacheKey("zh-Hans", "Second."): {done: done},
+	}
+	_, err := r.tr.Translate(context.Background(), []string{"First.", "Second."}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.last(), "0 translated, 1 shared, 1 failed") {
+		t.Fatalf("log: %s", r.last())
 	}
 }
 
