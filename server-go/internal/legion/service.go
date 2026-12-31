@@ -178,6 +178,9 @@ type Service struct {
 	// saw, and whose objectives are running.
 	watched    map[string]*watching
 	debriefing map[string]bool
+	// Deploy releases mu for the project scan and opening a commander.
+	// Reserve the squad until an operation is visible or the launch fails.
+	deploying map[string]bool
 
 	stopAgain time.Duration // stop.go; a test makes it short
 }
@@ -196,7 +199,7 @@ func New(o Options) *Service {
 	if o.Git == nil {
 		o.Git = runGit
 	}
-	s := &Service{opts: o, host: o.Host, watched: map[string]*watching{}, debriefing: map[string]bool{}, stopAgain: stopAgain}
+	s := &Service{opts: o, host: o.Host, watched: map[string]*watching{}, debriefing: map[string]bool{}, deploying: map[string]bool{}, stopAgain: stopAgain}
 	s.st = store{Version: 1, Units: []*Unit{}, Squads: []*Squad{}, Ops: []*Op{}}
 	s.load()
 	return s

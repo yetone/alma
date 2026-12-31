@@ -70,6 +70,11 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 	if running := s.activeOp(x.ID); running != nil {
 		return nil, lerr(409, x.Name+" is already in operation "+running.ID+"; debrief or end it first")
 	}
+	if s.deploying[x.ID] {
+		return nil, lerr(409, x.Name+" is already deploying")
+	}
+	s.deploying[x.ID] = true
+	defer delete(s.deploying, x.ID)
 	members := s.members(x)
 	var cmd *Unit
 	hasScout := false
@@ -266,7 +271,9 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 			if o, ok := jsonx.AsObject(body); ok && o.Val("error") != nil {
 				msg = jsonx.ToString(o.Val("error"))
 			}
-			return nil, lerr(status, "the commander's chat was made ("+lead+") but did not start: "+msg)
+			// The operation is already on disk. An in-process caller can
+			// still track this commander if the first turn failed.
+			return op, lerr(status, "the commander's chat was made ("+lead+") but did not start: "+msg)
 		}
 	} else if lead != "" && b.Val("sendBrief") == true && s.host.Tell != nil {
 		// From a chat's /legion: the brief goes into that chat.
