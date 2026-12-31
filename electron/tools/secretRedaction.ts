@@ -185,11 +185,14 @@ export function containsSecret(text: string): boolean {
     let found = false;
     outsideBase64Blobs(text, segment => {
         if (!found && segment) {
+            BEARER_RE.lastIndex = 0;
             found =
                 CREDENTIAL_PATTERNS.some(p => {
                     p.re.lastIndex = 0;
                     return p.re.test(segment);
-                }) || hasKeyedSecret(segment);
+                }) ||
+                BEARER_RE.test(segment) ||
+                hasKeyedSecret(segment);
         }
         return segment;
     });
