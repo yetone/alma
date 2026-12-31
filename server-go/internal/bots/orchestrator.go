@@ -198,6 +198,7 @@ type Orchestrator struct {
 	host       RoomHost
 	floors     map[string]*floorState       // Team channels
 	goalStarts map[string]map[string]func() // task id → run id → completion during dispatch
+	directRuns map[string]string            // task id → run id dispatched by the native Room path
 
 	// Concurrent rooms (room_lanes.go).
 	rooms      map[string]*roomLaneState
@@ -218,6 +219,7 @@ func NewOrchestrator(reg *Registry) *Orchestrator {
 		Tokens:     NewTurnTokenStore(),
 		floors:     make(map[string]*floorState),
 		goalStarts: make(map[string]map[string]func()),
+		directRuns: make(map[string]string),
 	}
 	o.laneInitLocked()
 	o.Goals.SetOnChange(func(roomThreadID string) {
@@ -1459,7 +1461,7 @@ func (o *Orchestrator) dispatchReadyGoalTasks(ctx context.Context, roomThreadID,
 		if owner.Model != nil {
 			model = *owner.Model
 		}
-		info, err := o.dispatchGoalTask(ctx, host, task, DispatchGoalTaskInput{
+		info, err := o.dispatchGoalTask(ctx, host, task, respectLimits, DispatchGoalTaskInput{
 			Title:          title,
 			Task:           prompt,
 			BotID:          owner.ID,
@@ -1484,7 +1486,7 @@ func (o *Orchestrator) dispatchReadyGoalTasks(ctx context.Context, roomThreadID,
 // The host can finish a run before it returns its id. Hold those callbacks
 // until the id is durable, then deliver only the one for this attempt. A
 // previous worker may finish in the same interval during a retry.
-func (o *Orchestrator) dispatchGoalTask(ctx context.Context, host RoomHost, task BotGoalTask, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+func (o *Orchestrator) dispatchGoalTask(ctx context.Context, host RoomHost, task BotGoalTask, respectLimits bool, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
 	o.mu.Lock()
 	if _, started := o.goalStarts[task.ID]; started {
 		o.mu.Unlock()
@@ -1498,6 +1500,13 @@ func (o *Orchestrator) dispatchGoalTask(ctx context.Context, host RoomHost, task
 		o.Goals.recordTaskRun(context.WithoutCancel(ctx), task, info)
 	}
 	o.mu.Lock()
+	// Native Room Start can explicitly run a goal even while paused.
+	// Carry that choice only along the runs it actually launched. Board
+	// retries and unknown runs after a restart must check limits again.
+	delete(o.directRuns, task.ID)
+	if !respectLimits && err == nil && info != nil {
+		o.directRuns[task.ID] = info.ID
+	}
 	delete(o.goalStarts, task.ID)
 	o.mu.Unlock()
 	if err == nil && info != nil {
@@ -1543,6 +1552,14 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	if !o.Goals.finishTaskRun(ctx, task, runID, runThreadID, st, personal.Clip(sum, 2000)) {
 		return
 	}
+	// Only the completion that matched both the room and the persisted
+	// worker may consume a direct start. A retry may already own this task.
+	o.mu.Lock()
+	direct := o.directRuns[goalTaskID] == runID
+	if direct {
+		delete(o.directRuns, goalTaskID)
+	}
+	o.mu.Unlock()
 
 	owner, _ := o.Registry.GetBot(ctx, task.OwnerBotID)
 	prefix := fmt.Sprintf(`Finished "%s":`, task.Title)
@@ -1566,7 +1583,7 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	}
 
 	// Cascade newly unblocked tasks.
-	dispatched := o.dispatchReadyGoalTasks(ctx, roomThreadID, task.GoalID, false)
+	dispatched := o.dispatchReadyGoalTasks(ctx, roomThreadID, task.GoalID, !direct)
 
 	// Check if all tasks finished → move goal to review & wake lead/reviewer,
 	// or wake room bots when remaining todo tasks are blocked on a failed dependency.
@@ -1587,7 +1604,7 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 				o.Goals.reviewIfComplete(ctx, roomThreadID, task.GoalID)
 			}
 			room, _ := o.GetRoom(ctx, roomThreadID)
-			if room != nil && !room.Paused {
+			if room != nil && !room.Paused && (direct || room.BudgetUsd == nil || room.SpentUsd < *room.BudgetUsd) {
 				o.wakeRoomBots(ctx, room, "", nil)
 			}
 		}

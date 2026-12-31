@@ -133,6 +133,119 @@ func TestBoardGoalTaskApproval(t *testing.T) {
 	}
 }
 
+func TestBoardGoalCascadeRespectsLimits(t *testing.T) {
+	for _, limit := range []string{"paused", "room budget", "bot budget"} {
+		t.Run(limit, func(t *testing.T) {
+			ctx := t.Context()
+			o, h, room := boardRoomStore(t)
+			id := room.ThreadID
+			defer o.StopRoom(id)
+			goalID, err := o.StartBoardGoal(ctx, room, BoardGoal{Title: "Draft", Objective: "Write a release note"})
+			if err != nil || len(h.dispatched) != 1 {
+				t.Fatalf("start: %v, %d dispatches", err, len(h.dispatched))
+			}
+			first := h.dispatched[0].GoalTaskID
+			next, err := o.Goals.AddTask(ctx, id, AddGoalTaskInput{
+				Title: "Publish", OwnerBotID: DefaultBotID, DependsOn: []string{first},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			zero := 0.0
+			switch limit {
+			case "paused":
+				_, err = o.PauseRoom(ctx, id, "hold")
+			case "room budget":
+				_, err = o.UpdateRoom(ctx, id, UpdateRoomInput{BudgetUsd: &zero})
+			case "bot budget":
+				_, err = o.Registry.UpdateBot(ctx, next.OwnerBotID, UpdateBotInput{DailyBudgetUsd: &zero})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			o.OnBackgroundRunFinished(ctx, id, first, "run_"+first, "th_"+first, "done", "Draft ready", "")
+			blocked, err := o.Goals.GetTaskByID(ctx, next.ID)
+			if err != nil || blocked == nil || blocked.RunID != nil || len(h.dispatched) != 1 {
+				t.Fatalf("dispatched despite %s: %+v, %v", limit, blocked, err)
+			}
+			if limit == "bot budget" {
+				if blocked.Status != "failed" || blocked.ResultSummary == nil || !strings.Contains(*blocked.ResultSummary, "daily budget") {
+					t.Fatalf("missing retry reason: %+v", blocked)
+				}
+				if _, err := o.Registry.UpdateBot(ctx, next.OwnerBotID, UpdateBotInput{ClearDailyBudget: true}); err != nil {
+					t.Fatal(err)
+				}
+				room, err := o.GetRoom(ctx, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := o.StartBoardGoal(ctx, room, BoardGoal{GoalID: goalID}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if blocked.Status != "todo" {
+					t.Fatalf("lost pending task: %+v", blocked)
+				}
+				o.mu.Lock()
+				state := o.rooms[id]
+				woke := state != nil && state.activeLocked()
+				o.mu.Unlock()
+				if woke {
+					t.Fatal("woke room members while the room was paused or out of budget")
+				}
+				resume := false
+				var wg sync.WaitGroup
+				for range 2 {
+					wg.Go(func() {
+						if _, err := o.UpdateRoom(ctx, id, UpdateRoomInput{Paused: &resume, ClearBudget: true}); err != nil {
+							t.Error(err)
+						}
+					})
+				}
+				wg.Wait()
+			}
+			if len(h.dispatched) != 2 || h.dispatched[1].GoalTaskID != next.ID {
+				t.Fatalf("expected one continuation: %+v", h.dispatched)
+			}
+		})
+	}
+}
+
+func TestBoardGoalDirectCompletionChecksOwner(t *testing.T) {
+	ctx := t.Context()
+	o, h, room := boardRoomStore(t)
+	id := room.ThreadID
+	defer o.StopRoom(id)
+	if _, err := o.PauseRoom(ctx, id, "quiet"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.Goals.UpsertGoal(ctx, id, UpsertGoalInput{Title: "Direct start"}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := o.Goals.AddTask(ctx, id, AddGoalTaskInput{Title: "Draft"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := o.Goals.AddTask(ctx, id, AddGoalTaskInput{Title: "Publish", DependsOn: []string{first.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, runs, err := o.ApproveAndStartGoal(ctx, id)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("native start: %+v %v", runs, err)
+	}
+	run := runs[0]
+	o.OnBackgroundRunFinished(ctx, "wrong-room", first.ID, run.ID, run.ThreadID, "done", "stale", "")
+	o.OnBackgroundRunFinished(ctx, id, first.ID, run.ID, "wrong-thread", "done", "stale", "")
+	if len(h.dispatched) != 1 {
+		t.Fatal("invalid completion advanced the goal")
+	}
+	o.OnBackgroundRunFinished(ctx, id, first.ID, run.ID, run.ThreadID, "done", "ready", "")
+	if len(h.dispatched) != 2 || h.dispatched[1].GoalTaskID != next.ID {
+		t.Fatalf("lost the explicit native start: %+v", h.dispatched)
+	}
+}
+
 type boardImmediateHost struct {
 	*fakeHost
 	orch *Orchestrator
