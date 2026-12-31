@@ -115,7 +115,9 @@ type Session struct {
 	availableCommands []AvailableCommand
 	currentModelID    string
 	activePrompts     int
+	promptGen         uint64
 	lastActiveAt      time.Time
+	bgRunning         bool
 	baseline          *baselineRead // per-turn baseline for Stop
 	sessionBaseline   *baselineRead // initial session baseline preserved across turns for idle-reap bg check
 	turnThread        string        // the in-flight Alma turn's thread and message
@@ -231,6 +233,7 @@ type ephemeralAgent interface{ SessionEphemeral() bool }
 type Manager struct {
 	d ManagerDeps
 
+	reapMu      sync.Mutex // serializes ReapIdle; lock order: reapMu -> mu -> s.mu
 	mu          sync.Mutex
 	sessions    map[string]*Session
 	listeners   map[string]map[int]func([]AvailableCommand)
@@ -473,7 +476,9 @@ func (m *Manager) hooks(s *Session) TurnHooks {
 			}
 			s.mu.Lock()
 			s.activePrompts++
+			s.promptGen++
 			s.lastActiveAt = m.d.Now()
+			s.bgRunning = false
 			tid, mid := s.turnThread, s.turnMessage
 			r := &baselineRead{done: make(chan struct{})}
 			s.baseline = r
@@ -763,21 +768,40 @@ func formatBackgroundProcesses(procs []ProcessInfo) string {
 	return strings.Join(parts, ", ")
 }
 
+// touchSession advances s.lastActiveAt to now without clearing bgRunning or
+// acquiring m.mu, preserving the m.mu -> s.mu lock order.
+func (m *Manager) touchSession(s *Session) {
+	if s == nil {
+		return
+	}
+	now := m.d.Now()
+	s.mu.Lock()
+	if now.After(s.lastActiveAt) {
+		s.lastActiveAt = now
+	}
+	s.mu.Unlock()
+}
+
 // ReapIdle is reapIdleSessions: kills agents idle past AcpIdleTTL and the
 // oldest idle ones beyond AcpMaxIdleSessions, never one with a prompt in
 // flight or active turn-spawned background worker processes still alive under
 // its process tree. Returns the keys reaped.
 func (m *Manager) ReapIdle(now time.Time) []string {
+	m.reapMu.Lock()
+	defer m.reapMu.Unlock()
+
 	type entry struct {
-		s    *Session
-		last time.Time
+		s         *Session
+		last      time.Time
+		bgRunning bool
+		promptGen uint64
 	}
 	m.mu.Lock()
 	var idle []entry
 	for _, s := range m.sessions {
 		s.mu.Lock()
 		if s.activePrompts == 0 {
-			idle = append(idle, entry{s, s.lastActiveAt})
+			idle = append(idle, entry{s: s, last: s.lastActiveAt, bgRunning: s.bgRunning, promptGen: s.promptGen})
 		}
 		s.mu.Unlock()
 	}
@@ -790,19 +814,23 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 	})
 	reaped := []string{}
 	ttl, maxIdle := m.idleLimits()
+	preTTL := max(ttl-2*acpReapInterval, time.Second)
+	preCapMin := max(AcpMinIdleForCap-2*acpReapInterval, time.Second)
 
 	anyEligible := false
 	needProcs := false
 	for i, e := range idle {
 		idleFor := now.Sub(e.last)
-		if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
+		eligible := idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap)
+		approaching := idleFor >= preTTL || (len(idle)-i > maxIdle && idleFor >= preCapMin)
+		if eligible {
 			anyEligible = true
 		}
-		if e.s.hasSessionBaseline() && e.s.Agent.Pid() > 0 {
+		if (eligible || approaching || e.bgRunning) && e.s.hasSessionBaseline() && e.s.Agent.Pid() > 0 {
 			needProcs = true
 		}
 	}
-	if !anyEligible {
+	if !anyEligible && !needProcs {
 		return reaped
 	}
 
@@ -812,23 +840,65 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 	}
 
 	trulyIdle := idle
-	if len(table) > 0 {
+	if needProcs {
 		trulyIdle = make([]entry, 0, len(idle))
-		for i, e := range idle {
-			pid := e.s.Agent.Pid()
-			if pid > 0 {
-				if base := e.s.sessionBaselineOf(); base != nil {
-					if bg := BackgroundProcesses(m.d.Host.GOOS, pid, base, table); len(bg) > 0 {
-						idleFor := now.Sub(e.last)
-						if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
-							m.d.Log("[ACP] Deferring idle reap of %s (idle %ds): %d background process(es) still running (%s)",
-								e.s.Key, int(idleFor.Round(time.Second)/time.Second), len(bg), formatBackgroundProcesses(bg))
+		if len(table) == 0 {
+			for _, e := range idle {
+				if e.bgRunning {
+					continue
+				}
+				trulyIdle = append(trulyIdle, e)
+			}
+		} else {
+			for i, e := range idle {
+				pid := e.s.Agent.Pid()
+				if pid > 0 {
+					if base := e.s.sessionBaselineOf(); base != nil {
+						if bg := BackgroundProcesses(m.d.Host.GOOS, pid, base, table); len(bg) > 0 {
+							stillIdle := false
+							m.mu.Lock()
+							if m.sessions[e.s.Key] == e.s {
+								e.s.mu.Lock()
+								if e.s.activePrompts == 0 && e.s.promptGen == e.promptGen {
+									e.s.bgRunning = true
+									stillIdle = true
+								}
+								e.s.mu.Unlock()
+							}
+							m.mu.Unlock()
+							if stillIdle {
+								idleFor := now.Sub(e.last)
+								if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
+									m.d.Log("[ACP] Deferring idle reap of %s (idle %ds): %d background process(es) still running (%s)",
+										e.s.Key, int(idleFor.Round(time.Second)/time.Second), len(bg), formatBackgroundProcesses(bg))
+								}
+							}
+							continue
 						}
-						continue
+						if e.bgRunning {
+							reset := false
+							m.mu.Lock()
+							if m.sessions[e.s.Key] == e.s {
+								e.s.mu.Lock()
+								if e.s.activePrompts == 0 && e.s.bgRunning && e.s.promptGen == e.promptGen {
+									e.s.bgRunning = false
+									if now.After(e.s.lastActiveAt) {
+										e.s.lastActiveAt = now
+									}
+									reset = true
+								}
+								e.s.mu.Unlock()
+							}
+							m.mu.Unlock()
+							if reset {
+								m.d.Log("[ACP] Background process(es) exited for %s; resetting idle timer", e.s.Key)
+							}
+							continue
+						}
 					}
 				}
+				trulyIdle = append(trulyIdle, e)
 			}
-			trulyIdle = append(trulyIdle, e)
 		}
 	}
 
@@ -844,7 +914,7 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 			continue
 		}
 		e.s.mu.Lock()
-		stillIdle := e.s.activePrompts == 0 && e.s.lastActiveAt.Equal(e.last)
+		stillIdle := e.s.activePrompts == 0 && e.s.lastActiveAt.Equal(e.last) && e.s.bgRunning == e.bgRunning && e.s.promptGen == e.promptGen
 		e.s.mu.Unlock()
 		if !stillIdle {
 			m.mu.Unlock()

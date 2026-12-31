@@ -3,8 +3,10 @@ package acpsession
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yetone/alma/server-go/ai/jsjson"
 )
@@ -281,4 +283,158 @@ func TestElicitationBridge(t *testing.T) {
 	if got := outcome(t, out); !strings.HasPrefix(got, `{"action":"accept","content":{`) || !strings.Contains(got, `"b"`) {
 		t.Fatalf("accept: %s", got)
 	}
+}
+
+func TestObserveActivityUpdatesRefreshIdleClock(t *testing.T) {
+	activityCases := []struct {
+		name    string
+		payload string
+	}{
+		{"agent_message_chunk", `{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"report"}}}`},
+		{"compaction_status_only", `{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Compacting..."}}}`},
+		{"agent_thought_chunk", `{"sessionId":"s1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"thinking"}}}`},
+		{"user_message_chunk", `{"sessionId":"s1","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"echo"}}}`},
+		{"tool_call", `{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1","title":"Bash","status":"in_progress"}}`},
+		{"tool_call_update", `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-1","status":"completed","rawOutput":"ok"}}`},
+		{"progress_tick", `{"sessionId":"s1","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-prog","status":"in_progress"}}`},
+		{"plan", `{"sessionId":"s1","update":{"sessionUpdate":"plan","entries":[]}}`},
+		{"usage_update", `{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":1200,"size":200000}}`},
+	}
+	for _, tc := range activityCases {
+		t.Run("activity/"+tc.name, func(t *testing.T) {
+			r := newRig(t)
+			s := r.session("t1")
+			h := UpdateHooks{HookContext: func() (string, bool) { return "", false }}
+			r.advance(AcpIdleTTL - 10*time.Second)
+			r.m.observeUpdate(s, h, jobj(t, tc.payload))
+			// Past the original TTL, still alive because the update touched lastActiveAt.
+			r.advance(20 * time.Second)
+			if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+				t.Fatalf("%s did not refresh idle clock: reaped %v", tc.name, got)
+			}
+			// Reaped once a full TTL elapses after the update.
+			r.advance(AcpIdleTTL - 20*time.Second)
+			if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) {
+				t.Fatalf("%s did not reap at new TTL: %v", tc.name, got)
+			}
+		})
+	}
+
+	metadataCases := []struct {
+		name    string
+		payload string
+	}{
+		{"available_commands_update", `{"sessionId":"s1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact"}]}}`},
+		{"current_mode_update", `{"sessionId":"s1","update":{"sessionUpdate":"current_mode_update","currentModeId":"code"}}`},
+		{"config_option_update", `{"sessionId":"s1","update":{"sessionUpdate":"config_option_update","configOptions":[]}}`},
+		{"session_info_update", `{"sessionId":"s1","update":{"sessionUpdate":"session_info_update","title":"chat"}}`},
+	}
+	for _, tc := range metadataCases {
+		t.Run("metadata/"+tc.name, func(t *testing.T) {
+			r := newRig(t)
+			s := r.session("t1")
+			h := UpdateHooks{HookContext: func() (string, bool) { return "", false }}
+			r.advance(AcpIdleTTL - 10*time.Second)
+			r.m.observeUpdate(s, h, jobj(t, tc.payload))
+			r.advance(10 * time.Second)
+			if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) {
+				t.Fatalf("metadata update %s unexpectedly refreshed idle clock: %v", tc.name, got)
+			}
+		})
+	}
+
+	t.Run("touch_preserves_bgRunning", func(t *testing.T) {
+		r := newRig(t)
+		r.table = before
+		s := r.session("t1")
+		h := UpdateHooks{HookContext: func() (string, bool) { return "", false }}
+		r.m.Prompt(context.Background(), s, "sid", func() (any, error) {
+			time.Sleep(15 * time.Millisecond)
+			r.mu.Lock()
+			r.table = during
+			r.mu.Unlock()
+			return nil, nil
+		})
+		// Probe sets bgRunning = true.
+		r.advance(AcpIdleTTL - 2*acpReapInterval)
+		if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+			t.Fatalf("unexpected reap: %v", got)
+		}
+		// Unsolicited activity update touches lastActiveAt but must NOT clear bgRunning.
+		r.advance(30 * time.Second)
+		r.m.observeUpdate(s, h, jobj(t, `{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"still working"}}}`))
+		// Bg exits; next sweep still detects exit and resets idle timer to now.
+		r.advance(AcpIdleTTL - 5*time.Second)
+		r.mu.Lock()
+		r.table = before
+		r.mu.Unlock()
+		r.advance(5 * time.Second)
+		if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+			t.Fatalf("touchSession cleared bgRunning: reaped %v", got)
+		}
+		// Reaps once the post-exit TTL elapses.
+		r.advance(AcpIdleTTL)
+		if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) || r.m.Has("t1", "p") {
+			t.Fatalf("expected reap after post-exit TTL: %v", got)
+		}
+	})
+
+	t.Run("permission_touches_entry_and_exit", func(t *testing.T) {
+		r := newRig(t)
+		s := r.session("t1")
+		h := UpdateHooks{
+			HookContext: func() (string, bool) { return "chat", false },
+			RequestApproval: func(context.Context, ApprovalRequest) (Approval, error) {
+				// Entry touch keeps the session alive while waiting for approval.
+				r.advance(30 * time.Second)
+				if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+					t.Errorf("reaped while waiting on permission: %v", got)
+				}
+				// User takes half a TTL to approve; defer touch resets clock on return.
+				r.advance(AcpIdleTTL / 2)
+				return Approval{Approved: true, Action: "allow_once"}, nil
+			},
+		}
+		r.advance(AcpIdleTTL - 10*time.Second)
+		if _, err := r.m.permission(context.Background(), s, h, toPlain(jobj(t, permParams))); err != nil {
+			t.Fatal(err)
+		}
+		r.advance(AcpIdleTTL - time.Second)
+		if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+			t.Fatalf("permission defer did not refresh idle clock: %v", got)
+		}
+		r.advance(time.Second)
+		if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) {
+			t.Fatalf("expected reap at TTL after permission: %v", got)
+		}
+	})
+
+	t.Run("elicitation_touches_entry_and_exit", func(t *testing.T) {
+		r := newRig(t)
+		s := r.session("t1")
+		h := UpdateHooks{
+			HookContext: func() (string, bool) { return "chat", false },
+			RequestUserQuestion: func(context.Context, QuestionRequest) (QuestionResult, error) {
+				r.advance(30 * time.Second)
+				if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 {
+					t.Errorf("reaped while waiting on elicitation: %v", got)
+				}
+				r.advance(AcpIdleTTL / 2)
+				return QuestionResult{Action: "accept", Answers: []QuestionAnswer{{Selected: []string{"b"}}}}, nil
+			},
+		}
+		r.advance(AcpIdleTTL - 10*time.Second)
+		req := jobj(t, `{"mode":"form","message":"Pick one","toolCallId":"tc-9","requestedSchema":{"properties":{"q":{"title":"H","description":"D","enum":["a","b"]}}}}`)
+		if _, err := r.m.elicitation(context.Background(), s, h, req); err != nil {
+			t.Fatal(err)
+		}
+		r.advance(AcpIdleTTL - time.Second)
+		if got := r.m.ReapIdle(r.m.d.Now()); len(got) != 0 || !r.m.Has("t1", "p") {
+			t.Fatalf("elicitation defer did not refresh idle clock: %v", got)
+		}
+		r.advance(time.Second)
+		if got := r.m.ReapIdle(r.m.d.Now()); !reflect.DeepEqual(got, []string{"t1:p"}) {
+			t.Fatalf("expected reap at TTL after elicitation: %v", got)
+		}
+	})
 }
