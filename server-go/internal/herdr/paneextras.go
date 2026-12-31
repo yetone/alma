@@ -72,6 +72,9 @@ type PaneExtras struct {
 	// AsleepScreen is PaneReaders.AsleepScreen: whether the pane's screen
 	// ends at Alma's sleep notice.
 	AsleepScreen func(paneID string) (info *DisconnectedInfo, asleep, known bool)
+	// StaleWakeScreen is PaneReaders.StaleWakeScreen: whether a sleeping pane's
+	// screen (read at or after since) still shows no live agent running.
+	StaleWakeScreen func(paneID string, since float64) (stillAsleep, known bool)
 	// StaleBlocked reports when a "blocked" pane's screen is a bare shell prompt.
 	StaleBlocked func(paneID string, p *jsonx.Object) bool
 	// ObserveUsageLimit auto-arms a scheduled resume when a pane hits a usage limit.
@@ -111,16 +114,25 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	sleep := sleepIn(x.Asleep, x.Far, id)
 	// A sleeping chat shows its agent and session as they were.
 	overlay, woke := sleep.Overlay(id, raw)
-	if woke && x.AsleepScreen != nil && raw.Val("agent_status") != "working" {
-		// herdr names an agent again, but a screen that still ends at the
-		// sleep notice says it is a stale report, not a wake; until the
-		// screen is read the chat stays asleep (Discord: lzyleo.).
-		_, asleep, known := x.AsleepScreen(id)
+	if woke && (x.StaleWakeScreen != nil || x.AsleepScreen != nil) && raw.Val("agent_status") != "working" {
+		// herdr names an agent again, but a screen that still shows the
+		// sleep notice or an idle shell prompt says it is a stale report,
+		// not a wake; until a post-sleep screen read finishes the chat stays
+		// asleep (Discord: lzyleo.; GitHub: #1397).
+		since := sleep.MarkedAsleepAt(id)
+		check := func() (stillAsleep, known bool) {
+			if x.StaleWakeScreen != nil {
+				return x.StaleWakeScreen(id, since)
+			}
+			_, asleep, known := x.AsleepScreen(id)
+			return asleep, known
+		}
+		stillAsleep, known := check()
 		if !known && x.PaneHealth != nil {
 			x.PaneHealth(id, raw) // reads the screen
-			_, asleep, known = x.AsleepScreen(id)
+			stillAsleep, known = check()
 		}
-		if asleep || !known {
+		if stillAsleep || !known {
 			if ov := sleep.AsleepOverlay(id); ov != nil {
 				overlay, woke = ov, false
 			}

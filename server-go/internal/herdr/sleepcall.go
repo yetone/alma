@@ -70,6 +70,9 @@ type SleepCalls struct {
 	// so the shell it is left with reads as sleep, not a crash (Discord:
 	// ylorn); nil: none.
 	Notice func(paneID string)
+	// Slept runs right after MarkAsleep (e.g. to drop cached pre-sleep health
+	// screen reads for the pane); nil: none.
+	Slept func(paneID string)
 	// Forgotten hears each chat PruneSleep took off the list; nil: nobody.
 	Forgotten func(entry *jsonx.Object)
 
