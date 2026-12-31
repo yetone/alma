@@ -45,6 +45,7 @@ func (a *App) ux47Restore(id, text string) {
 	if strings.TrimSpace(a.ux47Text(id)) != "" {
 		return
 	}
+	a.poCancel("chat:"+id, true)
 	d := a.uxDrafts()
 	d.seen[id] = true
 	a.draft[id] = text

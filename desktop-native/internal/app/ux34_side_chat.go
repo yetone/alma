@@ -604,6 +604,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 	if s.side.citeExpanded != nil {
 		delete(s.side.citeExpanded, draftKey)
 	}
+	a.poCancel("chat:"+draftKey, true)
 	a.draft[draftKey] = ""
 
 	// Inherit effort/fast/tools/skills/mcp chosen on the draft key or from

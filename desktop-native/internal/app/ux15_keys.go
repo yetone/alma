@@ -212,6 +212,7 @@ func (a *App) ux15QueueKey(key string, k ui.TextKey) bool {
 		if st, en := k.Selection(); st != 0 || en != 0 {
 			return false
 		}
+		a.poCancel("chat:"+key, true)
 		m := q[len(q)-1]
 		a.cmp.editID, a.cmp.editText = m.id, m.content
 	case k.Key == ui.KeyEnter && k.Mods == ui.Cmd|ui.Shift:

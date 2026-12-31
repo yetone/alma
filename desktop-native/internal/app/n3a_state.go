@@ -93,6 +93,7 @@ func (a *App) n3aAddCite(threadID string, rt *n3aReplyTo) {
 		// each passage a box of its own, so that reply moves into the
 		// first one's rather than staying behind as if it were for both
 		// (Discord: 一个喷嚏是思念).
+		a.poCancel("chat:"+threadID, true)
 		cur.cites[0].Note = strings.TrimSpace(a.draft[threadID])
 		a.draft[threadID] = ""
 	}

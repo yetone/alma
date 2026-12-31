@@ -24,6 +24,7 @@ func (a *App) e1PptSubmit(st *c1ArtPptState, content, note string) {
 		return
 	}
 	if a.pickModel() == "" {
+		a.poCancel("chat:"+key, true)
 		a.draft[key] = note
 		k := key
 		a.cmp.caret, a.cmp.caretKey, a.cmp.refFocus = len([]rune(note)), key, &k
@@ -31,6 +32,7 @@ func (a *App) e1PptSubmit(st *c1ArtPptState, content, note string) {
 		return
 	}
 	if a.cmpSubmit(key, content) {
+		a.poCancel("chat:"+key, true)
 		a.draft[key] = ""
 	}
 }

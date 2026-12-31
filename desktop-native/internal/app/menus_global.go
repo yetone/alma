@@ -183,6 +183,7 @@ func (a *App) menusNewChatLink(prompt string) {
 		return
 	}
 	k := ""
+	a.poCancel("chat:"+k, true)
 	a.draft[k] = prompt
 	a.cmp.caret, a.cmp.caretKey, a.cmp.refFocus = len([]rune(prompt)), k, &k
 }

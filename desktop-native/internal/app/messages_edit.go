@@ -180,6 +180,7 @@ func (a *App) msgRegenerateEnd(threadID string) {
 // msgStartEdit moves a user message's text into the composer and marks it
 // as the one the next send replaces.
 func (a *App) msgStartEdit(threadID string, m *api.Message) {
+	a.poCancel("chat:"+threadID, true)
 	s := a.msgState()
 	s.editThread, s.editID = threadID, m.ID
 	a.draft[threadID] = messageText(m)
@@ -191,6 +192,7 @@ func (a *App) msgStartEdit(threadID string, m *api.Message) {
 func (a *App) msgCancelEdit() {
 	s := a.msgState()
 	if s.editThread != "" {
+		a.poCancel("chat:"+s.editThread, true)
 		a.draft[s.editThread] = ""
 		a.w4EditCancel(s.editThread) // w4_edit.go: setAttachedFiles([])
 		a.sxEditEnd(s.editThread)    // resetHeight (sx_composer.go)

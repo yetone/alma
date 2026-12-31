@@ -64,6 +64,7 @@ func (a *App) ux24Restore(key, text string) {
 	if text == "" {
 		return
 	}
+	a.poCancel("chat:"+key, true)
 	if cur := a.draft[key]; cur != "" {
 		text += "\n" + cur
 	}

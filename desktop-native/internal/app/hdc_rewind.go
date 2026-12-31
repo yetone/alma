@@ -190,6 +190,7 @@ func (a *App) hdcRewindRun(s *hdcState) {
 			rw.open = false
 			if mode != herdr.RewindCode {
 				// Claude Code's way: the message is back, to send again or change.
+				a.poCancel("herdr:"+key, true)
 				d := s.draft(key)
 				d.text = res.Text
 				d.caret, d.focus = utf8.RuneCountInString(res.Text), true

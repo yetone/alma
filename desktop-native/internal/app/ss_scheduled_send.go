@@ -157,6 +157,9 @@ func (a *App) ssSchedule(id, text string, at time.Time, fromDraft bool) {
 	if c == nil {
 		return
 	}
+	if fromDraft && strings.TrimSpace(a.draft[id]) == text {
+		a.poCancel("chat:"+id, true)
+	}
 	ssDlg.busy = true
 	go func() {
 		s, err := c.SetScheduledSend(a.ctx, id, text, at, "")
@@ -168,6 +171,7 @@ func (a *App) ssSchedule(id, text string, at time.Time, fromDraft bool) {
 			}
 			ssDlg.open = false
 			if fromDraft && strings.TrimSpace(a.draft[id]) == text {
+				a.poCancel("chat:"+id, true)
 				a.draft[id] = ""
 			}
 			a.ssPatchLocal(id, s)

@@ -428,6 +428,7 @@ func (a *App) ux34AgentTurn(ps *hdcPaneSt, d *hdcDraft) bool {
 		return false
 	}
 	hdcHistory.Add(ps.key, d.text)
+	a.poCancel("herdr:"+ps.key, true)
 	cites := d.cites
 	d.text, d.cites, d.caret, d.interrupt = "", nil, 0, false
 	artPrefDel(hdcDraftKey(ps.key))

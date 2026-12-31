@@ -143,6 +143,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			return false
 		}
 		if key != "" && key == a.current && a.msgResendEdit(s) { // messages_edit.go
+			a.poCancel("chat:"+key, true)
 			a.cmpSetExpanded(key, false)
 			return true
 		}
@@ -221,6 +222,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				}
 				st, en := k.Selection()
 				if s, ok := cmpHistory.Step(key, k.Key, k.Mods, k.Text(), st, en); ok { // composer_history.go
+					if s != k.Text() {
+						a.poCancel("chat:"+key, true)
+					}
 					k.SetText(s)
 					a.draft[key] = s
 					a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(s), key
@@ -431,8 +435,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.cmpIncognitoAction(c, p, key, busy) // on: the eye-off says so, and turns it off
 				}
 			}
-			a.poAction(c, p, key, cur, &text, busy) // PromptOptimizeAction (prompt_optimize.go)
-			a.spAction(c, p, key, busy)             // SpeechInputAction (speech.go)
+			a.poAction(c, p, key, cur, &text, submitting) // PromptOptimizeAction (prompt_optimize.go)
+			a.spAction(c, p, key, busy)                   // SpeechInputAction (speech.go)
 			// QuickChat stops like the main window (its one steer-only button
 			// drew the stop square but was dead with an empty composer —
 			// Discord: foam); typed text still steers (cmpFollowUpSteers).

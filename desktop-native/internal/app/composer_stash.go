@@ -140,6 +140,7 @@ func (a *App) stashShortcut(c *ui.Context, key string, text *string) {
 	}
 	a.stash.keyedAt = c.Now()
 	if a.stashKey(text, c.Now()) {
+		a.poCancel("chat:"+key, true)
 		a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(*text), key
 	}
 }
@@ -161,7 +162,10 @@ func (a *App) stashListKey(k ui.TextKey, key string) bool {
 		if k.Mods != 0 || a.stash.hi >= n {
 			return false
 		}
-		s, _ := a.stashTake(a.stash.entries[a.stash.hi].ID, k.Text())
+		s, ok := a.stashTake(a.stash.entries[a.stash.hi].ID, k.Text())
+		if ok {
+			a.poCancel("chat:"+key, true)
+		}
 		k.SetText(s)
 		a.draft[key] = s
 		a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(s), key
@@ -247,6 +251,7 @@ func (a *App) stashRow(c *ui.Context, p *theme.Palette, key string, text *string
 		})
 		if b.Clicked() {
 			if s, ok := a.stashTake(e.ID, *text); ok {
+				a.poCancel("chat:"+key, true)
 				*text = s
 				a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(s), key
 			}

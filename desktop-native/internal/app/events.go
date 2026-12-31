@@ -762,6 +762,7 @@ func (a *App) sendTo(threadID, text string) {
 				}
 				// Graceful degradation: never drop the user's words on a blip.
 				if threadID != "" && strings.TrimSpace(a.draft[threadID]) == "" {
+					a.poCancel("chat:"+threadID, true)
 					if a.draft == nil {
 						a.draft = map[string]string{}
 					}
@@ -774,6 +775,7 @@ func (a *App) sendTo(threadID, text string) {
 				it.action = i18n.T("chat.loadRetry", "Retry")
 				it.onAction = func() {
 					if a.draft[threadID] == text {
+						a.poCancel("chat:"+threadID, true)
 						delete(a.draft, threadID)
 					}
 					a.sendTo(threadID, text)

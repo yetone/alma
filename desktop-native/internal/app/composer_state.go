@@ -37,7 +37,8 @@ type cmpState struct {
 	expand cmpExpandState // the opened composers (composer_expand.go)
 	// hdcEdit is the herdr composer editing a sent message that had the
 	// keyboard last frame, for the window's Esc (hdc_resend.go).
-	hdcEdit *hdcDraft
+	hdcEdit    *hdcDraft
+	hdcEditKey string
 
 	marks cmpMarks // the draft's links (cmp_marks.go)
 
@@ -1243,6 +1244,7 @@ func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func(error)) 
 				// is being written there (T3Code #35102): a failed send
 				// never loses what was typed.
 				if key != "" && strings.TrimSpace(a.draft[key]) == "" && len(a.cmp.atts[key]) == 0 {
+					a.poCancel("chat:"+key, true)
 					if a.draft == nil {
 						a.draft = map[string]string{}
 					}
@@ -1327,6 +1329,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 			a.cmp.submitting = false
 			if err != nil {
 				a.showError("Couldn't start the chat: " + err.Error()) // n1: cb04d19b
+				a.poCancel("chat:", true)
 				a.draft[""] = text
 				a.cmp.atts[""] = append(atts, a.cmp.atts[""]...)
 				a.cmp.permPending = pm

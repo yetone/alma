@@ -110,6 +110,9 @@ func (a *App) hdcSsSchedule(ps *hdcPaneSt, text string, at time.Time, fromDraft 
 		return
 	}
 	b, paneID, key := ps.sel.Backend, ps.sel.Pane.ID, ps.key
+	if d := a.hdcSt().draft(key); fromDraft && d.text == draft && !d.sending && d.edit == "" {
+		a.poCancel("herdr:"+key, true)
+	}
 	ssDlg.busy = true
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 15*time.Second)
@@ -127,6 +130,7 @@ func (a *App) hdcSsSchedule(ps *hdcPaneSt, text string, at time.Time, fromDraft 
 			}
 			ps.ssLocal(s)
 			if d := a.hdcSt().draft(key); fromDraft && d.text == draft && !d.sending && d.edit == "" {
+				a.poCancel("herdr:"+key, true)
 				d.text, d.atts, d.cites, d.quote, d.caret = "", nil, nil, nil, 0
 				artPrefDel(hdcDraftKey(key))
 			}

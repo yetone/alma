@@ -38,6 +38,7 @@ func (a *App) hdcRetry(ps *hdcPaneSt, it *herdr.ChatItem) {
 		if rewound && d.text == "" && len(d.atts) == 0 && d.edit == "" {
 			// The conversation went back but the message didn't go: it
 			// waits in the box, as a rewind leaves it.
+			a.poCancel("herdr:"+ps.key, true)
 			d.text, d.caret, d.focus = sent, utf8.RuneCountInString(sent), true
 		}
 		a.showToast(err.Error())
@@ -51,6 +52,7 @@ func (a *App) hdcStartEdit(ps *hdcPaneSt, it *herdr.ChatItem) {
 	if d.sending {
 		return
 	}
+	a.poCancel("herdr:"+ps.key, true)
 	if d.edit == "" {
 		d.editSaved, d.editAtts = d.text, d.atts
 		d.editCites, d.editQuote = d.cites, d.quote
@@ -77,6 +79,9 @@ func (a *App) hdcEditEscape() bool {
 	if d == nil || d.edit == "" || d.sending {
 		return false
 	}
+	if a.cmp.hdcEditKey != "" {
+		a.poCancel("herdr:"+a.cmp.hdcEditKey, true)
+	}
 	hdcCancelEdit(d)
 	return true
 }
@@ -100,6 +105,7 @@ func (a *App) hdcSendEdit(ps *hdcPaneSt, d *hdcDraft, msg string, onSent func(st
 		a.showToast(i18n.T("herdr.dock.stillSending", "The last message is still being sent. Send this one when it's through."))
 		return
 	}
+	a.poCancel("herdr:"+ps.key, true)
 	d.interrupt = false
 	text, atts := d.text, d.atts
 	d.text, d.atts, d.caret = "", nil, 0
@@ -199,7 +205,7 @@ func (a *App) hdcResend(ps *hdcPaneSt, d *hdcDraft, msgID, text, fallback string
 
 // hdcEditBanner is Alma's Edit strip over the box while a sent message is
 // being changed: × (or Esc) leaves it.
-func (a *App) hdcEditBanner(c *ui.Context, p *theme.Palette, d *hdcDraft) {
+func (a *App) hdcEditBanner(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *hdcDraft) {
 	if d.edit == "" {
 		return
 	}
@@ -211,6 +217,7 @@ func (a *App) hdcEditBanner(c *ui.Context, p *theme.Palette, d *hdcDraft) {
 		})
 		x := ghostIcon{w: 19.5, radius: 9.75, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, hoverBg: p.Muted, disabled: d.sending}
 		if x.build(c.Key("hdc-edit-x"), p, luX, i18n.T("common.cancel", "Cancel")).Clicked() && !d.sending {
+			a.poCancel("herdr:"+ps.key, true)
 			hdcCancelEdit(d)
 		}
 	})

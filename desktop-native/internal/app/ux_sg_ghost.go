@@ -59,6 +59,7 @@ func (a *App) sgTabKey(key string, k ui.TextKey) bool {
 	if g == "" {
 		return false
 	}
+	a.poCancel("chat:"+key, true)
 	k.SetText(g)
 	a.draft[key] = g
 	a.cmp.caret, a.cmp.caretKey = utf8.RuneCountInString(g), key

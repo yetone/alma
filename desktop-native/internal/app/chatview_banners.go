@@ -165,6 +165,7 @@ func (a *App) cvRecipeBanner(c *ui.Context, p *theme.Palette, id string, t *cvIn
 		})
 		if cvBannerAction(c, p, "cvb-recipe-extract", i18n.T("references.recipes.extract", "Extract")) {
 			rid, prompt := r.ID, r.ExtractPrompt
+			a.poCancel("chat:"+id, true)
 			a.draft[id] = prompt
 			a.cvRecipeDrop(id, rid, "extracted")
 			a.showToast(i18n.T("references.recipes.prefilled", "Extraction prompt prefilled — review and send"))

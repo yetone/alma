@@ -467,6 +467,7 @@ func hdcJoinMessage(atts []*hdcAtt, text string) string {
 func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	if herdr.IsRewindCommand(d.text) && len(d.atts) == 0 && hdcRewindable(ps.sel) {
 		// Alma's own /rewind (hdc_rewind.go), not the agent's terminal one.
+		a.poCancel("herdr:"+ps.key, true)
 		d.text, d.caret, d.interrupt = "", 0, false
 		a.hdcOpenRewind(a.hdcSt(), ps, "")
 		return
@@ -514,6 +515,7 @@ func (a *App) hdcSubmit(ps *hdcPaneSt, d *hdcDraft, onSent func(string)) {
 	// Sending a message to a disconnected agent automatically resumes the
 	// session and delivers the message once ready (Discord: Taichi94).
 	if ps.sel != nil && ps.sel.Pane.Disconnected != nil && ps.sel.Pane.CanRestart() {
+		a.poCancel("herdr:"+ps.key, true)
 		d.text, d.atts, d.cites, d.quote, d.caret, d.interrupt = "", nil, nil, nil, 0, false
 		artPrefDel(hdcDraftKey(ps.key))
 		a.hdcRestartAgent(ps.sel, msg)
@@ -668,8 +670,8 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		if q := d.quote; q != nil { // hd_quote.go: the preview's quote, as Alma's composer shows it
 			a.tkQuoteCardOf(c, p, q, 0, func() { d.quote, d.focus = nil, true })
 		}
-		a.hdcSsBanner(c, p, ps, d) // hdc_sched_send.go: Sends “继续” at 15:00 · Send now
-		a.hdcEditBanner(c, p, d)   // hdc_resend.go
+		a.hdcSsBanner(c, p, ps, d)   // hdc_sched_send.go: Sends “继续” at 15:00 · Send now
+		a.hdcEditBanner(c, p, ps, d) // hdc_resend.go
 		card := ui.Column(c.Key("card")).FillWidth()
 		cardR := n1ConcentricRadius(c, card.Bounds(), 14) // concentric with the window's corner
 		card.Radius(cardR)
@@ -771,6 +773,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						return true
 					}
 					if s, ok := hdcHistory.Step(ps.key, k.Key, k.Mods, k.Text(), st, en); ok { // composer_history.go
+						if s != k.Text() {
+							a.poCancel("herdr:"+ps.key, true)
+						}
 						k.SetText(s)
 						d.text, d.caret = s, utf8.RuneCountInString(s)
 						return true
@@ -796,11 +801,13 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 						}
 					}
 					if ghost != "" && k.Key == ui.KeyTab && k.Mods == 0 && k.Text() == "" {
+						a.poCancel("herdr:"+ps.key, true)
 						k.SetText(ghost)
 						d.text, d.caret = ghost, utf8.RuneCountInString(ghost)
 						return true
 					}
 					if k.Key == ui.KeyEscape && k.Mods == 0 && d.edit != "" && !d.sending { // hdc_resend.go: Esc leaves the edit
+						a.poCancel("herdr:"+ps.key, true)
 						hdcCancelEdit(d)
 						k.SetText(d.text)
 						return true
@@ -832,7 +839,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			}
 			d.hdcMarks(c, ta, p, builtins, mSigil) // cmp_marks.go
 			if ta.Focused() && d.edit != "" {
-				a.cmp.hdcEdit = d // Esc leaves the edit (hdcEditEscape)
+				a.cmp.hdcEdit, a.cmp.hdcEditKey = d, ps.key // Esc leaves the edit (hdcEditEscape)
 			}
 			a.cmpExpandHeight(c, ta, exp, 44, false)
 			hdcSentShrink(taBox, ta, d, 44)
@@ -997,6 +1004,7 @@ func (a *App) hdcSuggestion(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, d *h
 			a.hdcSend(ps, d, suggestion, onSent)
 		}
 		if m.Item(i18n.T("herdr.composer.edit", "Edit")).Chosen() {
+			a.poCancel("herdr:"+ps.key, true)
 			d.text = suggestion
 			d.caret, d.focus = utf8.RuneCountInString(suggestion), true
 		}

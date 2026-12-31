@@ -36,6 +36,7 @@ func (a *App) msgQReturnDrafts(s *msgPendState) {
 		if cur != "" {
 			text = cur + "\n\n" + text
 		}
+		a.poCancel("chat:"+d.thread, true)
 		a.draft[d.thread] = text
 		returned = true
 	}

@@ -112,6 +112,7 @@ func (a *App) uxDraftSave(key, text string) {
 // uxDraftForget drops a deleted thread's unsent text, kept and saved
 // alike (T3Code #29564): it has no composer to come back to.
 func (a *App) uxDraftForget(key string) {
+	a.poCancel("chat:"+key, true)
 	delete(a.draft, key)
 	d := a.uxDrafts()
 	if _, ok := d.all[key]; !ok {
@@ -126,6 +127,7 @@ func (a *App) uxDraftForget(key string) {
 
 // uxDraftTake puts text in key's composer, as if it had been typed there.
 func (a *App) uxDraftTake(key, text string) {
+	a.poCancel("chat:"+key, true)
 	d := a.uxDrafts()
 	a.draft[key], d.seen[key] = text, true
 	sub, edit := a.cmp.submitting, a.cmp.editID

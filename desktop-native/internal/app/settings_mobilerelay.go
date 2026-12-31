@@ -85,6 +85,7 @@ func (a *App) mobileRelaySetupWithAlma() {
 		return
 	}
 	k := ""
+	root.poCancel("chat:"+k, true)
 	root.draft[k] = prompt
 	root.cmp.caret, root.cmp.caretKey, root.cmp.refFocus = len([]rune(prompt)), k, &k
 }

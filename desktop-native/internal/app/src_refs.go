@@ -186,6 +186,7 @@ func (a *App) srcAlmaCard(href, child string) *srcCard {
 				target = thread
 			}
 			if hasText && text != "" && a.draft != nil {
+				a.poCancel("chat:"+target, true)
 				a.draft[target] = text
 			}
 			if thread != "" {

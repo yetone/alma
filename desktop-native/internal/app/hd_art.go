@@ -490,6 +490,7 @@ func (a *App) artHdSendThen(owner, text string, failed func()) bool {
 		}
 		a.showError(i18n.T("herdr.dock.sendFailed", "Couldn't send it to the agent: {{error}}", "error", err.Error()))
 		if d := hs.draft(key); strings.TrimSpace(d.text) == "" && len(d.atts) == 0 && d.quote == nil {
+			a.poCancel("herdr:"+key, true)
 			d.text, d.caret = text, utf8.RuneCountInString(text)
 		}
 		if failed != nil {

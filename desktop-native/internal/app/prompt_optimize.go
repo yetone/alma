@@ -97,6 +97,10 @@ func poErrorText(err error) string {
 	return base
 }
 
+func poDraftChangedText() string {
+	return i18n.T("chat.optimizePromptDiscarded", "Draft changed — optimization discarded")
+}
+
 // cmpRefUnmaterializeForDraft turns inline @[label](alma://...) references in an
 // optimized prompt back into clean @label composer chips while preserving token
 // metadata from the pre-optimization draft.
@@ -169,7 +173,10 @@ func cmpRefUnmaterializeForDraft(text string, orig []cmpRefToken) (string, []cmp
 
 // poAction renders the Alma Chat prompt-optimize button (and 1-click Undo button
 // right after an optimization) immediately to the left of the voice/mic button.
-func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text *string, busy bool) {
+// Streaming a reply does not disable optimization: users can optimize a steer or
+// queued follow-up draft while a turn runs; only submitting (creating a new
+// thread or side chat) disables it.
+func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text *string, submitting bool) {
 	slot := "chat:" + key
 	e := a.poEntry(slot)
 	// Clear undo state once the user manually edits or clears the optimized draft.
@@ -181,9 +188,9 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	if !loading && e.undo == nil && !a.featOn(featOptimize) { // features_shown.go
 		return
 	}
-	canUndo := !loading && e.undo != nil && !busy
+	canUndo := !loading && e.undo != nil && !submitting
 	hasDraft := strings.TrimSpace(*text) != ""
-	disabled := !loading && (busy || !hasDraft || a.client == nil)
+	disabled := !loading && (submitting || !hasDraft || a.client == nil)
 
 	if canUndo {
 		undoLabel := i18n.T("chat.undoOptimizePrompt", "Undo optimization")
@@ -307,12 +314,16 @@ func (a *App) poStartChat(key, model, raw string) {
 				a.showError(poErrorText(err))
 				return
 			}
-			// Do not clobber text the user manually edited or submitted mid-flight.
-			if a.draft[key] != raw {
+			if (key == "" && a.cmp.submitting) || (ux34IsDraftKey(key) && ux34Busy[key]) {
 				return
 			}
 			plain, nextTokens := cmpRefUnmaterializeForDraft(res.Prompt, origTokens)
 			if strings.TrimSpace(plain) == "" {
+				return
+			}
+			// Do not clobber text the user manually edited mid-flight.
+			if a.draft[key] != raw {
+				a.showToast(poDraftChangedText())
 				return
 			}
 			cur.undo = &promptOptUndo{
@@ -441,10 +452,15 @@ func (a *App) poStartHerdr(paneKey string, d *hdcDraft) {
 				a.showError(poErrorText(err))
 				return
 			}
-			if d.sending || d.text != raw {
+			if d.sending {
 				return
 			}
 			if strings.TrimSpace(res.Prompt) == "" {
+				return
+			}
+			// Do not clobber text the user manually edited mid-flight.
+			if d.text != raw {
+				a.showToast(poDraftChangedText())
 				return
 			}
 			cur.undo = &promptOptUndo{

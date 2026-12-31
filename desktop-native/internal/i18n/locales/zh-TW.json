@@ -968,6 +968,7 @@
         "optimizePromptCancel": "正在優化提示詞… 點選取消",
         "undoOptimizePrompt": "撤銷優化",
         "optimizePromptFailed": "優化提示詞失敗",
+        "optimizePromptDiscarded": "草稿已修改，已放棄本次優化",
         "noModelFound": "未找到模型。",
         "noModelsFound": "未找到模型",
         "pluginCommand": "外掛指令",

@@ -329,7 +329,7 @@ func (a *App) ux34DockEscape() bool {
 // built next to say again.
 func (a *App) ux34DocksComposer() {
 	for _, d := range a.rc.docks {
-		d.cmp.expand.focus, d.cmp.hdcEdit = "", nil
+		d.cmp.expand.focus, d.cmp.hdcEdit, d.cmp.hdcEditKey = "", nil, ""
 	}
 }
 

@@ -252,7 +252,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		case a.ux1EscStop(): // last: Esc stops the open thread's turn (ux1_stop.go)
 		}
 	}
-	a.cmp.expand.focus, a.cmp.hdcEdit = "", nil // the composer built next says so again
+	a.cmp.expand.focus, a.cmp.hdcEdit, a.cmp.hdcEditKey = "", nil, "" // the composer built next says so again
 	a.ux34DocksComposer()
 }
 

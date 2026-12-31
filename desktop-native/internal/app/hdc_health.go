@@ -350,6 +350,7 @@ func (a *App) hdcDisconnectedBar(c *ui.Context, p *theme.Palette, s *hdcState, p
 						if d.quote != nil {
 							thenPrompt = hdQuoteSend(d.quote, thenPrompt)
 						}
+						a.poCancel("herdr:"+ps.key, true)
 						d.text, d.atts, d.cites, d.quote, d.caret = "", nil, nil, nil, 0
 						artPrefDel(hdcDraftKey(ps.key))
 					}

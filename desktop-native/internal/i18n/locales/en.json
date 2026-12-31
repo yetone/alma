@@ -972,6 +972,7 @@
         "optimizePromptCancel": "Optimizing prompt… Click to cancel",
         "undoOptimizePrompt": "Undo optimization",
         "optimizePromptFailed": "Failed to optimize prompt",
+        "optimizePromptDiscarded": "Draft changed — optimization discarded",
         "noModelFound": "No model found.",
         "noModelsFound": "No models found",
         "pluginCommand": "Plugin command",

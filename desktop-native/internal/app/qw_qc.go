@@ -266,6 +266,7 @@ func (a *App) qwQcExpand() {
 // qwQcNewChat clears the thread and the draft; the thread is created on
 // the first send.
 func (a *App) qwQcNewChat() {
+	a.poCancel("chat:", true)
 	a.current = ""
 	a.draft[""] = ""
 	a.cmpInit()
