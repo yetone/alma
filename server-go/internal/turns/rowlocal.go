@@ -145,21 +145,29 @@ func (t *turn) firstRowGo(body []byte, ended bool) (resp *nodebridge.TurnRowResp
 		}
 	}
 	if row == nil {
-		if written {
-			if t.nodeLess() {
-				return &nodebridge.TurnRowResponse{Parts: storedMessageParts(stored)}, true
-			}
-			log.Printf("[turn-row] turn %s: row %s inserted in Go; Node's op finishes it", t.p.TurnID, t.storageID)
+		if !written {
+			return nil, false
 		}
-		return nil, false
+		if t.nodeLess() {
+			return &nodebridge.TurnRowResponse{Parts: storedMessageParts(stored)}, true
+		}
+		log.Printf("[turn-row] turn %s: row %s inserted in Go; Node's op finishes it", t.p.TurnID, t.storageID)
+		return t.finishCommittedFirstRow(body, stored, ended, "row_read")
 	}
-	if err := t.r.Threads.Broadcast(ctx, "message_added", row, nil); err != nil {
+	bctx, bcancel := context.WithTimeout(context.Background(), broadcastTimeout)
+	err = t.r.Threads.Broadcast(bctx, "message_added", row, nil)
+	bcancel()
+	if err != nil {
+		if !written {
+			log.Printf("[turn-row] turn %s: message_added of %s: %v — Node's op sends it", t.p.TurnID, t.storageID, err)
+			return nil, false
+		}
 		if t.nodeLess() {
 			log.Printf("[turn-row] turn %s: message_added of %s: %v", t.p.TurnID, t.storageID, err)
 			return &nodebridge.TurnRowResponse{Parts: storedMessageParts(stored)}, true
 		}
 		log.Printf("[turn-row] turn %s: message_added of %s: %v — Node's op sends it", t.p.TurnID, t.storageID, err)
-		return nil, false
+		return t.finishCommittedFirstRow(body, stored, ended, "message_added")
 	}
 	var parts any = []any{}
 	if m, ok := jsonx.AsObject(row.Val("message")); ok {
@@ -172,6 +180,27 @@ func (t *turn) firstRowGo(body []byte, ended bool) (resp *nodebridge.TurnRowResp
 		log.Printf("[turn-row] thread %s: assistant row %s written in Go", t.p.ThreadID, t.storageID)
 	}
 	return &nodebridge.TurnRowResponse{Parts: jsonx.Marshal(parts)}, true
+}
+
+// finishCommittedFirstRow asks Node's `first` op (with a fresh bridgeCallTimeout
+// context) to sync/broadcast a row that Go already committed in SQLite. If Node
+// cannot be reached, the live turn survives with the committed parts instead of
+// aborting after a successful write.
+func (t *turn) finishCommittedFirstRow(body, stored []byte, ended bool, why string) (*nodebridge.TurnRowResponse, bool) {
+	fctx, fcancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer fcancel()
+	resp, ferr := t.turnRow(fctx, nodebridge.TurnRowRequest{
+		TurnID:         t.p.TurnID,
+		Op:             nodebridge.RowFirst,
+		Message:        body,
+		ReasoningEnded: ended,
+	})
+	if ferr == nil && resp != nil {
+		t.setInjected(resp.InjectedParts)
+		return resp, true
+	}
+	log.Printf("[turn-row] turn %s: %s fallback for committed row %s failed: %v — continuing with committed row", t.p.TurnID, why, t.storageID, ferr)
+	return &nodebridge.TurnRowResponse{Parts: storedMessageParts(stored)}, true
 }
 
 // storedMessageParts returns the JSON-encoded parts array of a stored message
@@ -219,7 +248,14 @@ func (t *turn) stoppedRowGo(body []byte) bool {
 	if row == nil {
 		return false
 	}
-	if err := t.r.Threads.Broadcast(ctx, "message_updated", row, nil); err != nil {
+	bctx, bcancel := context.WithTimeout(context.Background(), broadcastTimeout)
+	err := t.r.Threads.Broadcast(bctx, "message_updated", row, nil)
+	bcancel()
+	if err != nil {
+		if t.nodeLess() {
+			log.Printf("[turn-row] turn %s: message_updated of %s: %v", t.p.TurnID, rowID, err)
+			return true
+		}
 		log.Printf("[turn-row] turn %s: message_updated of %s: %v — Node's op sends it", t.p.TurnID, rowID, err)
 		return false
 	}
@@ -282,7 +318,10 @@ func (t *turn) stoppedImageRowGo(ctx context.Context, rowID string, stored []byt
 	}
 	if t.r.BroadcastRow != nil && t.r.Threads != nil {
 		if row := t.r.BroadcastRow(ctx, rowID); row != nil {
-			if err := t.r.Threads.Broadcast(ctx, "message_updated", row, nil); err != nil {
+			bctx, bcancel := context.WithTimeout(context.Background(), broadcastTimeout)
+			err := t.r.Threads.Broadcast(bctx, "message_updated", row, nil)
+			bcancel()
+			if err != nil {
 				log.Printf("[turn-row] turn %s: stopped image message_updated of %s: %v", t.p.TurnID, rowID, err)
 			}
 		}

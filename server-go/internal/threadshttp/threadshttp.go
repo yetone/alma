@@ -393,21 +393,25 @@ type dbtx interface {
 // database/sql gives every Tx, and every Rows inside one, a goroutine
 // that waits on the transaction's context and is woken by a channel close
 // when it ends. On a list or a thread read those wakeups (an idle thread
-// signalled each time) were a quarter of the request's CPU. Queries here
-// run under a context that is never cancelled, so no Rows starts one; a
-// read is a few milliseconds and finishes even when the client leaves.
-func readTx(_ context.Context, db *sql.DB, fn func(tx dbtx) error) error {
-	ctx := context.Background()
+// signalled each time) were a quarter of the request's CPU. Pool checkout
+// respects ctx so cancelled callers stop queuing on a busy pool; once a
+// connection is acquired, BEGIN, fn, and ROLLBACK run under Background so
+// no Rows starts a watcher goroutine.
+func readTx(ctx context.Context, db *sql.DB, fn func(tx dbtx) error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return errDefer
 	}
 	defer conn.Close() //nolint:errcheck
-	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
+	bg := context.Background()
+	if _, err := conn.ExecContext(bg, "BEGIN"); err != nil {
 		return errDefer
 	}
 	ferr := fn(connTx{conn})
-	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+	if _, err := conn.ExecContext(bg, "ROLLBACK"); err != nil {
 		// Never hand a connection still inside a transaction back to the pool.
 		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		return errDefer

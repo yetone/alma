@@ -57,7 +57,10 @@ func (t *turn) overheadRememberer() func(ctx context.Context, tokens float64) bo
 		env.Set("threadId", threadID)
 		env.Set("tokens", tokens)
 		if pusher != nil {
-			if err := pusher.PushFrame(context.WithoutCancel(ctx), jsonx.Marshal(env)); err != nil {
+			pctx, pcancel := context.WithTimeout(context.WithoutCancel(ctx), bridgeCallTimeout)
+			err := pusher.PushFrame(pctx, jsonx.Marshal(env))
+			pcancel()
+			if err != nil {
 				if !nodeLess {
 					log.Printf("[AutoCompact:prepareStep] go turn %s: overhead_remembered: %v — Node remembers it", t.p.TurnID, err)
 					return false

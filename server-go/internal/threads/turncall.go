@@ -17,10 +17,24 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/wshub"
 )
+
+// turnCallSendTimeout bounds how long PushTurnCall waits to acquire the
+// upstream websocket write lock and send the request frame; waiting for
+// Node's turn_reply still uses the caller's full ctx. Var so tests can
+// shorten it deterministically.
+var turnCallSendTimeout = 10 * time.Second
+
+// turnCallSend writes a turn_call frame to the upstream channel; swapped in
+// tests to simulate a stalled SendUpstream write deterministically.
+var turnCallSend = func(ch *wshub.Channel, ctx context.Context, frame []byte) error {
+	return ch.SendUpstream(ctx, frame)
+}
 
 type turnCallFrame struct {
 	Type  string `json:"type"`
@@ -53,8 +67,12 @@ func (s *Service) PushTurnCall(ctx context.Context, call string, body, out any) 
 		delete(s.calls, id)
 		s.abortMu.Unlock()
 	}()
-	if err := s.Channel.SendUpstream(ctx, jsonx.Marshal(turnCallFrame{Type: "__alma_go", Op: "turn_call", ReqID: id, Call: call, Body: pushBody(body)})); err != nil {
-		// Not sent: the caller may take HTTP instead (PushThreadsRT).
+	frame := jsonx.Marshal(turnCallFrame{Type: "__alma_go", Op: "turn_call", ReqID: id, Call: call, Body: pushBody(body)})
+	sendCtx, sendCancel := context.WithTimeout(ctx, turnCallSendTimeout)
+	err := turnCallSend(s.Channel, sendCtx, frame)
+	sendCancel()
+	if err != nil {
+		// Not sent: the caller may take HTTP instead (PushThreadsRT, turnRow).
 		return fmt.Errorf("%w: %w", nodebridge.ErrNotPushed, err)
 	}
 	select {

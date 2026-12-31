@@ -384,9 +384,13 @@ const (
 	stepsTimeout        = 5 * time.Second
 	fenceTimeout        = 5 * time.Second
 	traceTimeout        = 5 * time.Second
-	broadcastTimeout    = 10 * time.Second
-	bridgeCallTimeout   = 30 * time.Second
 	defaultAutoContinue = 10
+)
+
+// broadcastTimeout and bridgeCallTimeout are vars so tests can shorten them.
+var (
+	broadcastTimeout  = 10 * time.Second
+	bridgeCallTimeout = 30 * time.Second
 )
 
 func maxAutoContinue() int {
@@ -1909,9 +1913,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 						cu, ok = stepContextUsage(p.ThreadID, s.Usage, p.ContextWindow)
 					}
 					if ok {
-						if err := t.r.Threads.Broadcast(t.ctx, "context_usage_update", cu, nil); err != nil {
+						bctx, bcancel := context.WithTimeout(t.ctx, broadcastTimeout)
+						if err := t.r.Threads.Broadcast(bctx, "context_usage_update", cu, nil); err != nil {
 							log.Printf("[turns] go turn %s: step context_usage_update: %v", p.TurnID, err)
 						}
+						bcancel()
 					}
 				}
 				if p.IsGeminiTextModel && slices.ContainsFunc(s.ToolCalls(), func(tc ai.StreamPart) bool { return tc.ToolName == attemptCompletionTool }) {
@@ -2857,8 +2863,6 @@ func (t *turn) steeringPending() bool {
 
 // row runs one /turn/row op and applies its injected parts / abort flag.
 func (t *turn) row(op string, body json.RawMessage, reasoningEnded bool) (*nodebridge.TurnRowResponse, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
-	defer cancel()
 	switch op {
 	case nodebridge.RowFirst:
 		if resp, ok := t.firstRowGo(body, reasoningEnded); ok {
@@ -2869,6 +2873,8 @@ func (t *turn) row(op string, body json.RawMessage, reasoningEnded bool) (*nodeb
 			return &nodebridge.TurnRowResponse{}, nil
 		}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeCallTimeout)
+	defer cancel()
 	resp, err := t.turnRow(ctx, nodebridge.TurnRowRequest{TurnID: t.p.TurnID, Op: op, Message: body, ReasoningEnded: reasoningEnded})
 	if err != nil {
 		return nil, err
