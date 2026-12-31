@@ -628,6 +628,8 @@ func lgFormation(f string) string {
 		return i18n.T("legion.formation.race", "Race")
 	case "cover":
 		return i18n.T("legion.formation.cover", "Cover")
+	case "graph":
+		return i18n.T("legion.formation.graph", "Graph")
 	}
 	return f
 }
@@ -643,6 +645,8 @@ func lgFormationTip(f string) string {
 		return i18n.T("legion.formationTip.race", "Every engineer takes the same task at once, each in its own worktree; the reviewer compares them and the best one is kept.")
 	case "cover":
 		return i18n.T("legion.formationTip.cover", "The engineer does one step, the reviewer checks it, then the next. Never two steps unchecked.")
+	case "graph":
+		return i18n.T("legion.formationTip.graph", "Assign members to nodes. Each one starts when all its inputs have been approved.")
 	}
 	return ""
 }
@@ -748,6 +752,7 @@ func (a *App) lgPage(c *ui.Context, p *theme.Palette) {
 	a.lgPickDialog(c, p)
 	a.lgDeployDialog(c, p)
 	a.lgDeleteDialog(c, p)
+	a.lgGraphDialog(c, p)
 	// The window overlays draw the front App's folder browser and the remote
 	// sidebar's. Legion draws it for a remote App shown in neither place.
 	if target := a.lgApp(); target != nil && target.rcRemote() && target != a && target != a.rcSideKid() {
@@ -911,13 +916,19 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 			tip := ""
 			if len(s.Slots) == 0 {
 				tip = i18n.T("legion.deployNeedsMembers", "Add someone to the squad first")
+			} else if s.Formation == "graph" {
+				if s.Graph == nil {
+					tip = i18n.T("legion.graph.needsSave", "Save the graph before deploying.")
+				} else {
+					tip = a.lgx().graphOverview(s).problem
+				}
 			}
 			depLabel := i18n.T("legion.deploy", "Deploy")
 			if lgPlainTerms() {
 				depLabel = i18n.T("legion.plain.deploy", "Start run")
 			}
 			ui.Box(c.Key("lg-deploy-tip")).Shrink(0).Tooltip(tip).Children(func() {
-				if g4Btn(c.Key("lg-deploy"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: depLabel, disabled: len(s.Slots) == 0}).Clicked() {
+				if g4Btn(c.Key("lg-deploy"), p, g4B{v: g4Primary, sm: true, icon: lgIPlay, iconSize: 10, label: depLabel, disabled: tip != "" || st.busy != ""}).Clicked() {
 					st.lgOpenDeploy(s.ID)
 				}
 			})
@@ -972,7 +983,7 @@ func (a *App) lgBody(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// lgPageW is the squad page's column: wide enough for four formation
+// lgPageW is the squad page's column: wide enough for five formation
 // cards in a row, narrow enough that a row's title and switch stay close.
 const lgPageW = 760
 
@@ -1125,6 +1136,9 @@ func (a *App) lgOpBanner(c *ui.Context, p *theme.Palette, s *api.LegionSquad, op
 			ui.Spacer(c).Grow(1)
 			if g4Btn(c.Key("lg-op-end"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("legion.op.end", "End"), spin: st.busy == "end", disabled: st.busy != ""}).Clicked() {
 				a.lgRunDebrief(op.ID, false, true)
+			}
+			if !lgGraphCanDebrief(op) {
+				return
 			}
 			signoff := len(s.Objectives) == 0
 			label := i18n.T("legion.op.debrief", "Debrief")
@@ -1338,6 +1352,9 @@ func (a *App) lgDeleteDialog(c *ui.Context, p *theme.Palette) {
 
 // lgHasScout is whether the squad has a scout to send ahead alone.
 func lgHasScout(s *api.LegionSquad) bool {
+	if s.Formation == "graph" {
+		return false // the graph controls which members start
+	}
 	for _, sl := range s.Slots {
 		if sl.Unit != nil && sl.Unit.Role == "sco" {
 			return true

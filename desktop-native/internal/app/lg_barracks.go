@@ -50,6 +50,8 @@ type lgxState struct {
 	recruit     lgRecruitForm
 	slotsW      float32 // the slot grid's width, last frame
 	formW       float32 // the formation cards' grid's width, last frame
+	graph       *lgGraphEditor
+	preview     lgGraphOverview
 
 	// the squad's From barracks dialog
 	pickOpen bool
@@ -121,7 +123,7 @@ func (a *App) lgViewSwitch(c *ui.Context, p *theme.Palette) {
 
 // ---- 03 the squad editor ----
 
-// lgFormationRow picks the formation, how the commander fights: four
+// lgFormationRow picks the formation, how the commander fights: five
 // cards, each drawn as its play and said in a line, the whole play on
 // hover. A segmented control of four bare names said nothing about them
 // (Discord: Freedom). Under way, the formation is fixed: the others dim.
@@ -130,10 +132,7 @@ func (a *App) lgFormationRow(c *ui.Context, p *theme.Palette, s *api.LegionSquad
 	x := a.lgx()
 	locked := s.ActiveOp != nil
 	lgSection(c, p, "lg-sec-form", i18n.T("legion.formationLabel", "Formation"), func() {
-		cols := 4
-		if x.formW > 0 && x.formW < 4*lgFormMinW+3*lgSlotGap {
-			cols = 2
-		}
+		cols := lgFormCols(x.formW)
 		grid := ui.Grid(c.Key("lg-forms")).Columns(cols).Gap(lgSlotGap).FillWidth()
 		if r := grid.Bounds(); r.W > 0 && r.W != x.formW {
 			x.formW = r.W
@@ -146,20 +145,36 @@ func (a *App) lgFormationRow(c *ui.Context, p *theme.Palette, s *api.LegionSquad
 				}
 			}
 		})
+		if s.Formation == "graph" {
+			a.lgGraphPreview(c, p, s)
+		}
 	})
 }
 
-var lgFormations = []string{"relay", "pincer", "race", "cover"}
+var lgFormations = []string{"relay", "pincer", "race", "cover", "graph"}
 
-const lgFormMinW = 150 // a formation card's least width, four to a row
+// All five on the squad page. At smaller widths prefer 3 + 2 over 4 + 1.
+func lgFormCols(w float32) int {
+	const minW = 126
+	switch {
+	case w <= 0 || w >= 5*minW+4*lgSlotGap:
+		return 5
+	case w >= 3*minW+2*lgSlotGap:
+		return 3
+	case w >= 2*minW+lgSlotGap:
+		return 2
+	}
+	return 1
+}
 
 // The formations' plays, drawn small: one after another; split and
-// joined; side by side to one line; a step, a check, a step.
+// joined; side by side to one line; a step, a check, a step; custom dependencies.
 var lgFormIcons = map[string]*ui.SVG{
 	"relay":  lucide(`<circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/><path d="M6 12h4"/><path d="M14 12h4"/>`),
 	"pincer": lucide(`<circle cx="3.5" cy="12" r="1.5"/><circle cx="20.5" cy="12" r="1.5"/><path d="M5 11 9 6h6l4 5"/><path d="M5 13l4 5h6l4-5"/>`),
 	"race":   lucide(`<path d="M3 6h13"/><path d="M3 12h13"/><path d="M3 18h13"/><path d="M20 3v18"/>`),
 	"cover":  lucide(`<path d="M2 12h5"/><path d="m9 12 2.5 2.5L16 10"/><path d="M18 12h4"/>`),
+	"graph":  lucide(`<circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M5 17v-3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/>`),
 }
 
 // lgFormationShort is a formation's play in a few words, under its name.
@@ -173,6 +188,8 @@ func lgFormationShort(f string) string {
 		return i18n.T("legion.formationShort.race", "Same task, the best one kept")
 	case "cover":
 		return i18n.T("legion.formationShort.cover", "Every step checked")
+	case "graph":
+		return i18n.T("legion.formationShort.graph", "Custom dependencies")
 	}
 	return ""
 }
