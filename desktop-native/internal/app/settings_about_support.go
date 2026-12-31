@@ -96,7 +96,7 @@ func (a *App) supportDialog(c *ui.Context, p *theme.Palette, open *bool, st *sup
 				target = 1
 			}
 			bv := back.AnimateWith(supBackKey{}, target, dialogDuration, cssEaseOut)
-			dnFrostFade(back, bv, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
+			dnFrostFade(back, p, bv, 3, ui.RGBA(0, 0, 0, 0.3)) // dn_modal.go
 			if back.Clicked() && isOpen {
 				*open = false
 			}

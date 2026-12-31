@@ -280,12 +280,12 @@ func (a *App) hbModal(c *ui.Context, p *theme.Palette) {
 	ww, _ := c.Size()
 	root := ui.Box(c.Key("hb-modal")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal().
 		AlignItems(ui.Center).Justify(ui.Center)
-	frost(root, true, 8, hbModalDim)
+	frost(root, p, true, 8, hbModalDim)
 	root.Children(func() {
 		w := min(440, ww-26)
 		card := ui.Column(c.Key("hb-card")).Width(w).AlignItems(ui.Center).Gap(13).Radius(13).Border(1, hbWhite10).
 			Padding(19.5, 19.5, 19.5, 19.5).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
-		frost(card, true, 28, hbModalBg)
+		frost(card, p, true, 28, hbModalBg)
 		card.Children(func() {
 			ui.Image(c, theme.AlmaIcon()).Size(52, 52).Shrink(0)
 			ui.Column(c).Gap(4.875).AlignItems(ui.Center).FillWidth().Children(func() {

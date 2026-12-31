@@ -1986,7 +1986,17 @@
             "deleteLabelTitle": "Удалить метку",
             "deleteLabelDesc": "Точно удалить эту метку? Беседы с этой меткой больше не будут её иметь.",
             "sidebarSmart": "Умные",
-            "sidebarSmartDesc": "Автогруппировка по темам с ИИ"
+            "sidebarSmartDesc": "Автогруппировка по темам с ИИ",
+            "windowMaterial": "Материал окна",
+            "windowMaterialDesc": "Как окно показывает рабочий стол за ним",
+            "windowMaterialSolid": "Сплошной",
+            "windowMaterialClear": "Прозрачный",
+            "windowMaterialGlass": "Жидкое стекло",
+            "windowOpacity": "Непрозрачность окна",
+            "paneOpacity": "Непрозрачность панелей",
+            "windowBlur": "Размытие фона",
+            "windowBlurFixed": "В Windows фиксировано",
+            "glassFrost": "Мутность стекла"
         },
         "network": {
             "title": "Сеть",

@@ -209,7 +209,7 @@ type settingsHit struct {
 // command palette's deep links (paletteDeep) do not name.
 var settingsExtra = []struct {
 	tab, anchor, key, fallback, keywords string
-	goos                                 string // only on this OS, when set
+	goos                                 string // only on this OS, or on glass-capable platforms for window-material controls
 }{
 	{"general", "settings-general-vision-model", "settings.visionModel.title", "Vision model", "image vision model", ""},
 	{"general", "settings-general-translate-to", "settings.translateTo.title", "Translate into", "translate translation", ""},
@@ -274,13 +274,17 @@ var settingsExtra = []struct {
 	{"ui", "settings-ui-font-size", "settings.ui.fontSize", "Font size", "font size text", ""},
 	{"ui", "settings-ui-chat-width", "settings.ui.chatWidth", "Chat width", "chat width column max narrow wide centre center layout 聊天宽度 居中 收窄 布局", ""},
 	{"ui", "settings-ui-reply-style", "settings.ui.replyStyle", "Reply style", "reply style classic reading typography font size line height compact 回复排版 经典 阅读 字号 行距 紧凑", ""},
+	{"ui", "settings-ui-window-material", "settings.ui.windowMaterial", "Window material", "window material solid clear liquid glass translucent transparency frosted vibrancy 窗口 材质 毛玻璃 透明 液态玻璃 透明度 窗口材质", "window-material"},
+	{"ui", "settings-ui-window-opacity", "settings.ui.windowOpacity", "Window opacity", "window opacity transparency glass 窗口 透明度 不透明度 透明", "window-material"},
+	{"ui", "settings-ui-pane-opacity", "settings.ui.paneOpacity", "Pane opacity", "pane opacity transparency glass sidebar panel 面板 透明度 不透明度 透明", "window-material"},
+	{"ui", "settings-ui-window-blur", "settings.ui.windowBlur", "Backdrop blur", "window backdrop blur glass blur radius 背景 模糊 毛玻璃 虚化", "window-material"},
+	{"ui", "settings-ui-glass-frost", "settings.ui.glassFrost", "Glass frost", "glass frost blur frosted window material 毛玻璃 霜化 磨砂 模糊 玻璃", "window-material"},
 	{"ui", "settings-ui-strong-color", "settings.ui.strongColor", "Bold text color", "bold strong text color colour highlight emphasis 加粗 粗体 文字 颜色 强调", ""},
 	{"ui", "settings-ui-diff-preview", "settings.ui.showEditDiffPreview", "Show edit diff preview", "diff edit preview", ""},
 	{"ui", "settings-ui-confirm-close", "settings.ui.terminalConfirmClose", "Ask before closing a running terminal", "terminal close confirm kill running process", ""},
 	{"ui", "settings-ui-terminal-font-size", "settings.ui.terminalFontSize", "Font size", "terminal font size", ""},
 	{"ui", "settings-ui-terminal-shell", "settings.ui.terminalShell", "Shell", "terminal shell zsh bash fish powershell pwsh cmd git bash program", ""},
 	{"ui", "settings-ui-large-corners", "settings.ui.largeWindowCorners", "Large window corners (26px)", "window corners radius rounded large 26 窗口 圆角 大圆角", "darwin"},
-	{"ui", "settings-ui-translucent-glass", "settings.ui.translucentGlass", "Translucent glass", "glass vibrancy frosted translucent blur macos 玻璃 毛玻璃 透明 磨砂 半透明", "darwin"},
 	{"ui", "settings-ui-project-recent", "settings.ui.projectRecentLimit", "Recent chats per project", "recent chats per project sidebar limit count 最近 对话 项目 数量", ""},
 	{"ui", "settings-ui-project-thread-sort", "settings.ui.projectThreadSort", "Project chat order", "project chat order sort recent activity manual drag top sidebar 项目 聊天 排序 最近 活动 手动 拖动 置顶 並び替え", ""},
 	{"ui", "settings-ui-show-lead-unread", "settings.ui.showLeadChildrenInUnread", "Show lead child chats in Unread", "lead child sub chats sessions unread list badge notification 子会话 未读 清单 提醒 リード 子セッション 未読", ""},
@@ -379,7 +383,7 @@ func (a *App) settingsIndex() []settingsHit {
 		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: deepAnchor(it)}, it.keywords...)
 	}
 	for _, it := range settingsExtra {
-		if it.goos != "" && it.goos != runtime.GOOS ||
+		if it.goos != "" && it.goos != runtime.GOOS && !(it.goos == "window-material" && glassControlsAvailable()) ||
 			it.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() ||
 			it.anchor == "settings-general-daemon" && !a.daemonRowShown() {
 			continue

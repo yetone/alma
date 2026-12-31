@@ -254,7 +254,7 @@ func (s *surface) viaComposition() bool { return s.w.noRedirect || s.layer != ni
 // materials. A flyout has no redirection bitmap before Windows 11 22H2 as
 // well, to show what is behind it, but no material there.
 func (s *surface) ShowsMaterial() bool {
-	return s.w.noRedirect && s.w.vibrancy != "" && systemBackdrops()
+	return s.w.noRedirect && s.w.materialOn() && systemBackdrops()
 }
 
 func (s *surface) freeComp() {

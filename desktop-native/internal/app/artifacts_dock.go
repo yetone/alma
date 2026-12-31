@@ -299,7 +299,7 @@ func (a *App) artDock(c *ui.Context, p *theme.Palette) {
 	if qq2006On() {
 		box.Width(w).FillHeight().Shrink(0).Clip().Background(ui.Transparent).BorderWidth(0)
 	} else {
-		box.Width(w).FillHeight().Shrink(0).Clip().Background(vbDockFill(p)).
+		box.Width(w).FillHeight().Shrink(0).Clip().Background(vbDockFill(c, p)).
 			BorderWidth(0, 0, 0, 1).BorderColor(p.Border)
 	}
 	if op < 1 {

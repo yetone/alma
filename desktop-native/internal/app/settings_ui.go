@@ -40,6 +40,11 @@ func init() {
 		leadUnreadPath:              false,
 		"ui.projectRecentLimit":     float64(sbRecentLimit),
 		"ui.toolCardDefaultExpand":  "auto",
+		glassKeyMaterial:            string(glassDefaults.Material),
+		glassKeyOpacity:             float64(glassDefaultOpacity),
+		glassKeyPaneOpacity:         float64(glassDefaultPaneOpacity),
+		glassKeyBlur:                float64(glassDefaultBlur),
+		glassKeyFrost:               float64(glassDefaultFrost),
 		"ui.haptics.enabled":        true,
 		"ui.haptics.style":          "edc",
 		"ui.haptics.strength":       "strong",
@@ -230,17 +235,59 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set("ui.replyStyle", v)
 					}
 				}}))
-			if vbMac {
-				glassOn := s.get(vbGlassPath) == true
-				a2Mark(c, p, "settings-ui-translucent-glass", sRowOf(c.Key(vbGlassPath), p, sRowSpec{
-					title: T("settings.ui.translucentGlass", "Translucent glass"),
-					desc:  T("settings.ui.translucentGlassDesc", "Softly frost the sidebar behind the window while keeping the chat canvas solid"),
-					reset: s.resetFor(vbGlassPath),
+			if glassControlsAvailable() {
+				mat := parseWindowAppearance(s.local).Material
+				desc := T("settings.ui.windowMaterialDesc", "How the window shows the desktop behind it")
+				if vbMac && mat == windowMaterialNative {
+					desc = T("settings.ui.translucentGlassDesc", "Softly frost the sidebar behind the window while keeping the chat canvas solid")
+				}
+				a2Mark(c, p, "settings-ui-window-material", sRowOf(c.Key("window-material"), p, sRowSpec{
+					title: T("settings.ui.windowMaterial", "Window material"), desc: desc, reset: a.resetFor(glassKeyMaterial),
 					control: func() {
-						if sSwitch(c, p, T("settings.ui.translucentGlass", "Translucent glass"), glassOn) {
-							s.set(vbGlassPath, !glassOn)
+						native := T("settings.appearance.system", "System")
+						if vbMac {
+							native = T("settings.ui.translucentGlass", "Translucent glass")
+						}
+						opts := []selOpt{
+							{string(windowMaterialNative), native},
+							{string(WindowMaterialSolid), T("settings.ui.windowMaterialSolid", "Solid")},
+							{string(WindowMaterialClear), T("settings.ui.windowMaterialClear", "Clear")},
+							{string(WindowMaterialGlass), T("settings.ui.windowMaterialGlass", "Liquid glass")},
+						}
+						if v, ok := s.rowSelect(c, p, glassKeyMaterial, string(mat), opts); ok {
+							s.set(glassKeyMaterial, v)
+							a.syncWindowAppearance()
 						}
 					}}))
+				if mat == WindowMaterialClear || mat == WindowMaterialGlass {
+					// liveSlider is a 0..100 slider that applies while dragged;
+					// unit is "%" or "pt".
+					liveSlider := func(anchor, key, path, title, desc, unit string) {
+						a2Mark(c, p, anchor, sRowOf(c.Key(key), p, sRowSpec{
+							title: title, desc: desc, reset: a.resetFor(path),
+							control: func() {
+								v := s.num(path)
+								ui.Row(c).Gap(sgStep8).AlignItems(ui.Center).Children(func() {
+									ui.Column(c).Width(140).Children(func() {
+										if netSSlider(c, p, key, title, &v, 0, 100, 1) {
+											s.set(path, v)
+											a.syncWindowAppearance()
+										}
+									})
+									ui.Text(c, strconv.FormatFloat(v, 'f', -1, 64)+unit).FontSize(textSm).LineHeight(lhSm).
+										TextColor(p.MutedForeground).Width(42).TextAlign(ui.End)
+								})
+							}}))
+					}
+					liveSlider("settings-ui-window-opacity", "window-opacity", glassKeyOpacity, T("settings.ui.windowOpacity", "Window opacity"), "", "%")
+					liveSlider("settings-ui-pane-opacity", "pane-opacity", glassKeyPaneOpacity, T("settings.ui.paneOpacity", "Pane opacity"), "", "%")
+					blurTitle, blurDesc := T("settings.ui.windowBlur", "Backdrop blur"), ""
+					if runtime.GOOS == "windows" {
+						blurDesc = T("settings.ui.windowBlurFixed", "Fixed on Windows")
+					}
+					liveSlider("settings-ui-window-blur", "window-blur", glassKeyBlur, blurTitle, blurDesc, "pt")
+					liveSlider("settings-ui-glass-frost", "glass-frost", glassKeyFrost, T("settings.ui.glassFrost", "Glass frost"), "", "%")
+				}
 			}
 		})
 

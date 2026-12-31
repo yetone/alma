@@ -82,7 +82,7 @@ func (a *App) gwcOverlay(c *ui.Context, p *theme.Palette) {
 		a.gwcKeys(root, st)
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-			frost(back, true, 3, ui.RGBA(0, 0, 0, 0.3))
+			frost(back, p, true, 3, ui.RGBA(0, 0, 0, 0.3))
 			if back.Clicked() {
 				a.gwcClose()
 			}

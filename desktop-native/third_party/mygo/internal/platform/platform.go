@@ -375,6 +375,17 @@ type WindowOptions struct {
 	HideWindowButtons    bool
 	TrafficLightPosition *Point
 	Vibrancy             string
+	// BackgroundBlur blurs what is behind the window by radius DIPs
+	// (0..100; 0 is none). macOS calls CGSSetWindowBackgroundBlurRadius,
+	// which shapes the blur to the window's rounded corners; Windows 11
+	// enables DWM's acrylic backdrop, whose radius the system fixes.
+	BackgroundBlur int
+	// BackdropReady tells Windows the window may switch to a material or
+	// background blur after creation (the Settings window does when the
+	// user picks one): it is created without a redirection bitmap when
+	// system backdrops and DirectComposition are available, so the switch
+	// works without reopening. Other platforms ignore it.
+	BackdropReady bool
 	// CornerRadius rounds a frameless window's corners, in DIPs: its
 	// content and material are cut to them (macOS), or the system rounds
 	// it with its own corners (Windows 11).
@@ -443,6 +454,32 @@ type WindowOptions struct {
 	// itself fills, instead of a webview: Window.Surface returns it, the
 	// webview methods do nothing and the webview options are ignored.
 	Surface bool
+}
+
+// BackgroundBlurrer is implemented by backends whose window can blur what
+// is behind it (BackgroundBlur, Window.SetBackgroundBlur). The radius is in
+// DIPs, clamped to 0..100; 0 turns the blur off.
+type BackgroundBlurrer interface {
+	SetBackgroundBlur(radius int)
+}
+
+// NeedsNoRedirect reports whether a new window must be created without
+// Windows' redirection bitmap (WS_EX_NOREDIRECTIONBITMAP) to show what is
+// behind it: a window created with a material or background blur, a
+// flyout, or a transparent surface; and native UI (Surface) that asks to
+// be ready for a material (BackdropReady) on a system with system
+// backdrops and DirectComposition, since the style cannot be added later.
+// hiddenTitleBar is the window's hidden-title-bar state, backdrops whether
+// DWM system backdrops are available (Windows 11 22H2+) and composition
+// whether DirectComposition is.
+func NeedsNoRedirect(o *WindowOptions, hiddenTitleBar, backdrops, composition bool) bool {
+	if o.Flyout != nil || o.Transparent && o.Surface {
+		return composition
+	}
+	if o.Vibrancy != "" || o.BackgroundBlur > 0 {
+		return backdrops && (!hiddenTitleBar && !o.Surface || composition)
+	}
+	return o.BackdropReady && o.Surface && backdrops && composition
 }
 
 // DataStoreOptions describe a website data store (AppController.NewDataStore).

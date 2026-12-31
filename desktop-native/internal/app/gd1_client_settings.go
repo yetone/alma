@@ -182,6 +182,7 @@ func (a *App) gd1Reload() {
 		a.update(func() {
 			a.settingsLoading = false
 			a.Gd1LaunchTheme(js)
+			a.syncWindowAppearance()
 			a.invalidateAll()
 		})
 	}()

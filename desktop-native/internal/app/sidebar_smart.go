@@ -480,7 +480,7 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 		Clip()
 	sbCardShadow(card, p)
 	w3Card(card)
-	sbFlat(card, p, s.width)
+	sbFlat(c, card, p, s.width)
 	if op < 1 {
 		card.Opacity(op)
 	}

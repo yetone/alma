@@ -68,7 +68,6 @@ func main() {
 	mygo.App.WhenReady(func() {
 		app.N1ProbeWindowRadius()             // n1_wincorners.go: the system's corners on macOS 26+
 		app.N1LaunchCorners(launchSettings()) // n1_wincorners.go: or the large ones the user keeps
-		app.VbLaunchGlass(launchSettings())   // vb_window.go: macOS translucent glass preference
 		opts := mygo.WindowOptions{
 			Title:                "Alma",
 			Width:                1200,
@@ -81,7 +80,7 @@ func main() {
 			HideWindowButtons:    runtime.GOOS != "darwin", // frame:false: the view draws the controls (gwmine_controls.go)
 			BackgroundColor:      "light-dark(#ffffff, #282c34)",
 			CornerRadius:         app.VbWindowCornerRadius(), // Layout.tsx rounded-[26px] on macOS
-			Vibrancy:             app.VbMainVibrancy(),       // Mica on Windows 11 (vb_window.go)
+			BackdropReady:        true,                       // Windows: may switch to a window material live (glass.go)
 			Content:              ui.View(a.View),
 		}
 		if !a.Gd1ClientOnly(launchSettings()) { // gd1_launch.go: no backend, no ports, no local database writes
@@ -89,6 +88,8 @@ func main() {
 		}
 		a.Gd1LaunchTheme(launchSettings()) // gd1_launch_theme.go: open in Alma's theme, not the system's
 		opts.BackgroundColor = a.WindowBackground()
+		opts.Vibrancy = a.MainWindowVibrancy() // glass.go: the user's window material
+		opts.BackgroundBlur = a.MainWindowBlur()
 		opensLocal := a.Gd1OpensLocal()
 		if opensLocal && a.StartMinimized(launchSettings()) { // menus_a3.go: Start minimized
 			opensLocal = false // shown (or minimized) by the launch, not at once
@@ -102,6 +103,8 @@ func main() {
 			o := opts
 			o.Content = ui.View(a.View)
 			o.BackgroundColor = a.WindowBackground()
+			o.Vibrancy = a.MainWindowVibrancy()
+			o.BackgroundBlur = a.MainWindowBlur()
 			return mygo.NewWindow(o)
 		})
 		a.Attach(win)

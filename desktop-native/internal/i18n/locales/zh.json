@@ -1988,7 +1988,17 @@
             "sidebarSmart": "智能分类",
             "sidebarSmartDesc": "使用工具模型按任务主题智能分组",
             "translucentGlass": "毛玻璃质感",
-            "translucentGlassDesc": "仅让侧边栏轻微透出桌面毛玻璃质感，聊天画布保持纯色"
+            "translucentGlassDesc": "仅让侧边栏轻微透出桌面毛玻璃质感，聊天画布保持纯色",
+            "windowMaterial": "窗口材质",
+            "windowMaterialDesc": "窗口如何透出背后的桌面",
+            "windowMaterialSolid": "纯色",
+            "windowMaterialClear": "透明",
+            "windowMaterialGlass": "液态玻璃",
+            "windowOpacity": "窗口不透明度",
+            "paneOpacity": "面板不透明度",
+            "windowBlur": "背景模糊",
+            "windowBlurFixed": "Windows 上为固定值",
+            "glassFrost": "玻璃雾度"
         },
         "network": {
             "title": "网络",

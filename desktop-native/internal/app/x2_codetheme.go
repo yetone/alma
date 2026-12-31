@@ -48,6 +48,9 @@ func (a *App) x2ThemeSync(p *theme.Palette) {
 		}
 	}
 	if p != nil {
+		if p.GlassBase != nil {
+			p = p.GlassBase
+		}
 		// paletteLightCanvas is view.go's white surface variant of paletteLight
 		// for the conversation pane; both belong to the same light theme, so
 		// swapping between View (paletteLight) and main (paletteLightCanvas)

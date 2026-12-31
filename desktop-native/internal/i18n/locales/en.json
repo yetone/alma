@@ -1990,7 +1990,17 @@
             "sidebarSmart": "Smart",
             "sidebarSmartDesc": "AI-grouped by topic",
             "translucentGlass": "Translucent glass",
-            "translucentGlassDesc": "Softly frost the sidebar behind the window while keeping the chat canvas solid"
+            "translucentGlassDesc": "Softly frost the sidebar behind the window while keeping the chat canvas solid",
+            "windowMaterial": "Window material",
+            "windowMaterialDesc": "How the window shows the desktop behind it",
+            "windowMaterialSolid": "Solid",
+            "windowMaterialClear": "Clear",
+            "windowMaterialGlass": "Liquid glass",
+            "windowOpacity": "Window opacity",
+            "paneOpacity": "Pane opacity",
+            "windowBlur": "Backdrop blur",
+            "windowBlurFixed": "Fixed on Windows",
+            "glassFrost": "Glass frost"
         },
         "network": {
             "title": "Network",

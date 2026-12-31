@@ -44,7 +44,6 @@ func init() {
 		"chat.autoCompact.summaryModel":        "",
 		"ui.chatWidth":                         ccwDefault,           // ccw_chatwidth.go: a reading column
 		"ui.replyStyle":                        msgReplyStyleDefault, // msg_classic_prose.go
-		vbGlassPath:                            false,                // vb_window.go: macOS translucent sidebar (opt-in)
 		msgStrongPath:                          "",                   // msg_strong_color.go: the theme's ink
 	} {
 		if _, ok := settingsDefaults[k]; !ok {
@@ -68,7 +67,8 @@ var settingsResetPaths = map[string][]string{
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.codeFontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode", "ui.projectThreadSort", leadUnreadPath,
 		"ui.showLineNumbers", "ui.wordWrap", "ui.showEditDiffPreview",
-		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", hdsMergePath, leadFoldPath, botDMChatViewPath, "ui.largeWindowCorners", vbGlassPath, "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle", msgStrongPath,
+		"ui.showMinimap", "ui.useSystemCaret", "ui.sidebarSwitcherTrack", hdsMergePath, leadFoldPath, botDMChatViewPath, "ui.largeWindowCorners", "ui.sidebarWidth", "ui.artifactPanelWidth", "ui.chatWidth", "ui.replyStyle", msgStrongPath,
+		glassKeyMaterial, glassKeyOpacity, glassKeyPaneOpacity, glassKeyBlur, glassKeyFrost,
 		"ui.haptics.enabled", "ui.haptics.style", "ui.haptics.strength",
 		"terminal.fontFamily", "terminal.fontSize", "terminal.persistTerminals", "terminal.cursorBlink",
 		"terminal.confirmClose",
@@ -140,6 +140,9 @@ func (a *App) isDefault(path string) bool {
 
 // atDefault is isDefault on the window's copy alone.
 func (s *settingsWindow) atDefault(path string) bool {
+	if path == glassKeyMaterial {
+		return parseWindowAppearance(s.local).Material == glassDefaults.Material
+	}
 	d, ok := settingDefault(path)
 	return !ok || settingsSame(s.get(path), d)
 }
@@ -209,6 +212,10 @@ func (a *App) resetPath(path string) {
 		a.a2PutTheme(v) // a2_settings.go: setTheme saves at once
 	} else {
 		a.sw.resetPath(path)
+		switch path {
+		case glassKeyMaterial, glassKeyOpacity, glassKeyPaneOpacity, glassKeyBlur, glassKeyFrost:
+			a.syncWindowAppearance()
+		}
 	}
 	if a.win != nil {
 		a.win.Invalidate()

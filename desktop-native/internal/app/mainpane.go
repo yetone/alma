@@ -30,8 +30,8 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 	pane := ui.Column(c).Grow(1).MinWidth(0).Clip().FillHeight()
 	if qq2006On() {
 		pane.Background(ui.Transparent) // show w3Root's classic QQ metallic desktop mat behind independent chat windows
-	} else if p == paletteLightCanvas || vbMica {
-		pane.Background(vbMainFill(p)) // light paper canvas, opaque over Mica, or smoked glass on macOS Dark
+	} else if p == paletteLightCanvas || vbMica(c) {
+		pane.Background(vbMainFill(c, p))
 	}
 	a.tcBgPaint(pane, p)                                    // tc_bg.go: the theme's background image
 	a.cgRevealFade(c, pane, cgRevContent).Children(func() { // cg_reveal.go

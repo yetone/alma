@@ -1968,7 +1968,17 @@
             "sidebarSmart": "スマート",
             "sidebarSmartDesc": "ツールモデルでトピック別に自動分類",
             "translucentGlass": "半透明ガラス",
-            "translucentGlassDesc": "サイドバーのみ背後にデスクトップを柔らかく透かし、チャット画面は単色を維持します"
+            "translucentGlassDesc": "サイドバーのみ背後にデスクトップを柔らかく透かし、チャット画面は単色を維持します",
+            "windowMaterial": "ウィンドウ素材",
+            "windowMaterialDesc": "ウィンドウが背後のデスクトップをどう透かすか",
+            "windowMaterialSolid": "ソリッド",
+            "windowMaterialClear": "クリア",
+            "windowMaterialGlass": "リキッドグラス",
+            "windowOpacity": "ウィンドウの不透明度",
+            "paneOpacity": "ペインの不透明度",
+            "windowBlur": "背景ブラー",
+            "windowBlurFixed": "Windows では固定",
+            "glassFrost": "ガラスの曇り"
         },
         "network": {
             "title": "ネットワーク",

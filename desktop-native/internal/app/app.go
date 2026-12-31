@@ -258,17 +258,26 @@ type App struct {
 	// sb is the sidebar's own state (sidebar_state.go).
 	sb sbState
 
-	pal            paletteState
-	ps             psState        // project search, ux18_search.go
-	th             thState        // theme picker, ux19_theme.go
-	f6             f6State        // F6 between the window's parts, ux19_focus.go
-	menus          menusState     // menus_more.go, menus_sys.go
-	settingsTree   map[string]any // the decoded settings, for the palette's toggles
-	launchTree     map[string]any // the settings row read before the backend answered; all there is client-only (gd1_client_settings.go)
-	launchTC       map[string]any // themeConfig read before the backend answered (gd1_launch_theme.go)
-	launchUI       map[string]any // ui, likewise (uiLocal)
-	settingsTab    string
-	settingsAnchor string
+	pal          paletteState
+	ps           psState        // project search, ux18_search.go
+	th           thState        // theme picker, ux19_theme.go
+	f6           f6State        // F6 between the window's parts, ux19_focus.go
+	menus        menusState     // menus_more.go, menus_sys.go
+	settingsTree map[string]any // the decoded settings, for the palette's toggles
+	launchTree   map[string]any // the settings row read before the backend answered; all there is client-only (gd1_client_settings.go)
+	launchTC     map[string]any // themeConfig read before the backend answered (gd1_launch_theme.go)
+	launchUI     map[string]any // ui, likewise (uiLocal)
+	// Shared live Settings choice and its effective native appearance. A
+	// change in Reduce Transparency must not replace the saved choice.
+	glassRequested   WindowAppearance
+	glassApplied     WindowAppearance
+	glassSyncInit    bool
+	glassSystemRT    bool
+	glassSystemKnown bool
+	glassFrameRetro  bool
+	glassFrameKnown  bool
+	settingsTab      string
+	settingsAnchor   string
 
 	as *asService // Appshots (as_service.go)
 
@@ -694,6 +703,9 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		a.collapsedProv = folded
 		if general.Theme != "" {
 			a.themeSetting = general.Theme
+		}
+		if a.rc.parent == nil && !a.nwExtra() {
+			a.syncWindowAppearance()
 		}
 		fxApplyLanguage(s["general"]) // fx_locale.go: "" keeps the detected language
 		// The tray, now: a window that starts minimized to it draws no

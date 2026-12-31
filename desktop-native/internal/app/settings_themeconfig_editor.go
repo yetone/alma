@@ -164,7 +164,7 @@ func (a *App) tcEditorDialog(c *ui.Context, p *theme.Palette, st *tcPageState) {
 	closeIt := func() { st.edOpen = false }
 	escape := !e.innerOpen()
 	tcModal(c, "tc-editor", &st.edPres, st.edOpen, escape, closeIt, func(b ui.Element) {
-		frost(b, st.edPres.was && !st.edPres.leaving && !st.edPres.entering, 3, ui.RGBA(0, 0, 0, 0.3))
+		frost(b, p, st.edPres.was && !st.edPres.leaving && !st.edPres.entering, 3, ui.RGBA(0, 0, 0, 0.3))
 	}, func(v float32) {
 		w, h := min(tcEditorW, ww-2*sgCardPadX), min(tcEditorH, wh*0.9)
 		bg, edge := ui.Hex("#ffffff"), ui.RGBA(229, 231, 235, 0.6) // g4Modal's

@@ -338,22 +338,8 @@ func (a *App) openSettingsWindow() {
 		if a.rcRemote() {
 			title += " — " + a.rcHostName()
 		}
-		opts := mygo.WindowOptions{
-			Title: title, Width: 980, Height: 740, MinWidth: 600, MinHeight: 640,
-			TitleBarStyle:   mygo.TitleBarHidden,
-			BackgroundColor: "light-dark(#ffffff, #282c34)",
-			CornerRadius:    VbWindowCornerRadius(), // SettingsWindow.tsx rounded-[26px] on macOS
-			Content:         ui.View(a.SettingsView),
-			// Its size and place are kept, as the main window's are; and off
-			// macOS it draws the main window's controls, in the theme's
-			// colors, not the system's black or white ones (Discord: Xylo).
-			StateKey:          "settings",
-			HideWindowButtons: !mac,
-		}
+		opts := a.settingsWindowOptions(title, mac)
 		a.gb1Pageview("/settings") // gb1_analytics.go
-		if mac {
-			opts.TrafficLightPosition = &mygo.Point{X: 20, Y: 20}
-		}
 		w := mygo.NewWindow(opts)
 		a.sw.win = w
 		if prev := a.sw.replaces; prev != nil { // a computer switched (rc_settings_pick.go)
@@ -365,6 +351,33 @@ func (a *App) openSettingsWindow() {
 		w.OnClose(func(*mygo.CloseEvent) { a.saveSettings() })
 		w.OnClosed(func() { a.update(a.swClosed) })
 	})
+}
+
+// settingsWindowOptions are the Settings window's creation options: the
+// user's window material (glass.go), and on Windows BackdropReady so
+// picking Clear or Liquid Glass while Settings is open takes effect in this
+// window without reopening it (the redirection-bitmap style is fixed at
+// creation). Kept separate so tests can check them.
+func (a *App) settingsWindowOptions(title string, mac bool) mygo.WindowOptions {
+	opts := mygo.WindowOptions{
+		Title: title, Width: 980, Height: 740, MinWidth: 600, MinHeight: 640,
+		TitleBarStyle:   mygo.TitleBarHidden,
+		BackgroundColor: a.settingsWindowBackground(),
+		Vibrancy:        a.SettingsWindowVibrancy(),
+		BackgroundBlur:  a.MainWindowBlur(),
+		BackdropReady:   true,
+		CornerRadius:    VbWindowCornerRadius(), // SettingsWindow.tsx rounded-[26px] on macOS
+		Content:         ui.View(a.SettingsView),
+		// Its size and place are kept, as the main window's are; and off
+		// macOS it draws the main window's controls, in the theme's
+		// colors, not the system's black or white ones (Discord: Xylo).
+		StateKey:          "settings",
+		HideWindowButtons: !mac,
+	}
+	if mac {
+		opts.TrafficLightPosition = &mygo.Point{X: 20, Y: 20}
+	}
+	return opts
 }
 
 // closeSettings is handleCloseWindow; an edit not written yet is written
@@ -636,6 +649,7 @@ func (a *App) applySettings(tree map[string]any) {
 	if a.win != nil {
 		a.win.Invalidate()
 	}
+	a.syncWindowAppearance() // glass.go: apply a changed window material
 }
 
 // ---- view ----
@@ -669,6 +683,15 @@ func (a *App) SettingsView(c *ui.Context) {
 	s := &a.sw
 	a.w3Begin(p, s.win) // w3_retro.go
 	s.begin(a.swTree())
+	a.glassFrame(c)
+	rootFill := p.Background
+	if vbMica(c) {
+		p = a.glassPalette(p)
+		if p.Glass {
+			rootFill = ui.Transparent
+			c.Root().Background(rootFill)
+		}
+	}
 	if s.tab == "" {
 		s.tab = a.settingsTab
 		if s.tab == "" {
@@ -691,12 +714,12 @@ func (a *App) SettingsView(c *ui.Context) {
 	a.settingsSearchKeys(c) // settings_search.go: / and ⌘F
 
 	mac := runtime.GOOS == "darwin"
-	cgKoreanRoot(ui.Box(c).Fill().Background(p.Background)).Children(func() {
+	cgKoreanRoot(ui.Box(c).Fill().Background(rootFill)).Children(func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.settingsSidebar(c, p, mac)
 			a.settingsMain(c, p)
 		})
-		a.w3SettingsChrome(c) // w3_settings.go: title band, controls, frame
+		a.w3SettingsChrome(c, p) // w3_settings.go: title band, controls, frame
 		if webBuild {
 			// A browser stacks windows in its tab, with no frame to close
 			// this one by: Esc or this button goes back to the chat.
@@ -853,7 +876,7 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 			cur = t
 		}
 	}
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Background(p.Background).Children(func() {
 		// Header: the section's icon and name. The window's buttons
 		// sit over its right end on Windows and Linux, so it keeps
 		// clear of them and holds nothing there: Restore defaults is the

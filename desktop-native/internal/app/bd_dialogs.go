@@ -56,7 +56,7 @@ func bdDialog(c *ui.Context, p *theme.Palette, key string, pres *presence, open 
 		}
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-			dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3))
+			dnFrostFade(back, p, v, 3, ui.RGBA(0, 0, 0, 0.3))
 			if open && back.Clicked() {
 				onClose()
 			}
@@ -110,11 +110,15 @@ func bdDialogSheet(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 		}
 		root.Children(func() {
 			back := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-			dnFrostFade(back, v, 3, ui.RGBA(0, 0, 0, 0.3))
+			dnFrostFade(back, p, v, 3, ui.RGBA(0, 0, 0, 0.3))
 			if open && back.Clicked() {
 				onClose()
 			}
 			pw := min(w, ww-26)
+			bg := p.Background
+			if p.GlassBase != nil {
+				bg = p.GlassBase.Background // the sheet is above the frosted scrim, not a window pane
+			}
 			shadow := ui.RGBA(0, 0, 0, 0.22)
 			if p.Dark {
 				shadow = ui.RGBA(0, 0, 0, 0.42)
@@ -122,7 +126,7 @@ func bdDialogSheet(c *ui.Context, p *theme.Palette, key string, pres *presence, 
 			panel := ui.Column(c.Key("panel"))
 			h := panel.LayoutBounds().H
 			panel.Absolute().Left((ww-pw)/2).Top((wh-h)/2).Width(pw).MaxHeight(wh*0.86).Radius(radiusXl).
-				Border(1, p.Border).Background(p.Background).TextColor(p.Foreground).
+				Border(1, p.Border).Background(bg).TextColor(p.Foreground).
 				Shadow(n1DlgShadow(p.Dark, shadow)).TransformOrigin(0.5, 0.5).Clip()
 			if h == 0 {
 				c.After(time.Millisecond)

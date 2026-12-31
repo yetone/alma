@@ -130,9 +130,23 @@ func (a *App) View(c *ui.Context) {
 	n4Ctx.main = true
 	defer func() { n4Ctx.main = false }()
 	p := a.palette(c)
-	a.w8Tick(c, p)                   // w8_shell.go
-	a.w3Begin(p, a.win)              // w3_retro.go
-	vbMica = c.Vibrancy() && !w3On() // vb_window.go: Mica behind the sidebar on Windows 11
+	a.w8Tick(c, p)      // w8_shell.go
+	a.w3Begin(p, a.win) // w3_retro.go
+	a.glassFrame(c)
+	canvas := canvasPalette(p) // choose the white paper palette before glass copies the theme
+	rootFill := p.Background
+	if vbMica(c) {
+		p = a.glassPalette(p)
+		if p.Glass {
+			if canvas == paletteLightCanvas {
+				canvas = a.glassPalette(canvas)
+			} else {
+				canvas = p
+			}
+		}
+		rootFill = ui.Transparent
+		c.Root().Background(rootFill)
+	}
 	// x2_codetheme.go: base46 code colours
 	a.x2ThemeSync(p)
 	a.uiSApply(c)
@@ -156,14 +170,14 @@ func (a *App) View(c *ui.Context) {
 	a.bpS().shown = false // bp_view.go sets it while the browser shows
 
 	uiFont, _ := a.uiSSetting("fontFamily").(string)
-	cgDocRootFont(ui.Box(c).Fill().Background(vbMicaFill(p.Background, 0)), uiSFontName(uiFont)).Children(func() { // cg_align.go
+	cgDocRootFont(ui.Box(c).Fill().Background(rootFill), uiSFontName(uiFont)).Children(func() { // cg_align.go
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			a.sbLayer(c, p)
 			a.paneChromeBegin(c)
-			a.main(c, canvasPalette(p))
+			a.main(c, canvas)
 			// lead_ui.go: the Lead panel
-			a.leadPanel(c, canvasPalette(p))
+			a.leadPanel(c, canvas)
 			a.apPanel(c, p) // ap_panel.go
 			a.artDock(c, p)
 		})

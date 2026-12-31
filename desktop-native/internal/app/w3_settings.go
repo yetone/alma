@@ -66,11 +66,10 @@ func (a *App) w3SettingsStrip(c *ui.Context, p *theme.Palette) {
 
 // w3SettingsChrome is the Settings window's band, titled "Settings", with
 // the retro window controls, and the frame over it all.
-func (a *App) w3SettingsChrome(c *ui.Context) {
+func (a *App) w3SettingsChrome(c *ui.Context, p *theme.Palette) {
 	gwmSyncTrafficLights(a.sw.win, w3On(), gwmGOOS == "darwin") // the traffic lights; elsewhere its own, below
 	a.n1SyncCorners()                                           // n1_wincorners.go: a change shows at once
 	if !w3On() {
-		p := a.palette(c)
 		gwmWindowEdge(c, p, a.sw.win)
 		if a.swControlsRoom() > 0 {
 			ui.Row(c.Key("sw-ctl")).Absolute().Top(4.875 + (26-gwmCtlSize)/2).Right(6.5).AlignItems(ui.Center).Children(func() {

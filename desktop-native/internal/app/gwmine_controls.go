@@ -292,7 +292,6 @@ func (a *App) gwmChrome(c *ui.Context, p *theme.Palette) {
 	gwmApp = a
 	gwmDark = p.Dark
 	a.n1SyncCorners() // n1_wincorners.go: ui.largeWindowCorners
-	a.vbSyncGlass()   // vb_window.go: ui.translucentGlass
 	a.gwmTrailAttach()
 	name := a.gwmRetroName(p.Dark)
 	gwmSyncTrafficLights(a.win, name != "", gwmGOOS == "darwin")
