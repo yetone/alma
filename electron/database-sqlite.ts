@@ -11222,6 +11222,57 @@ export class DatabaseService {
 
         return result?.count ?? 0;
     }
+
+    /**
+     * Count non-recovery user messages in a thread without loading or parsing
+     * full assistant/tool-output message rows.
+     */
+    countUserTurnsByThreadId(threadId: string): number {
+        if (!this.sqlite) return 0;
+        const row = this.sqlite
+            .prepare(
+                `SELECT
+                    COUNT(CASE
+                        WHEN json_valid(message)
+                            AND json_extract(message, '$.role') = 'user'
+                            AND COALESCE(CASE WHEN metadata IS NOT NULL AND json_valid(metadata) THEN json_extract(metadata, '$.isRecoveryInjected') END, 0) != 1
+                            AND COALESCE(CASE WHEN metadata IS NOT NULL AND json_valid(metadata) THEN json_extract(metadata, '$.source') END, '') != 'recovery'
+                            AND instr(message, '[System: The app was restarted') = 0
+                        THEN 1 END) AS cleanCount,
+                    COUNT(CASE
+                        WHEN json_valid(message)
+                            AND json_extract(message, '$.role') = 'user'
+                            AND COALESCE(CASE WHEN metadata IS NOT NULL AND json_valid(metadata) THEN json_extract(metadata, '$.isRecoveryInjected') END, 0) != 1
+                            AND COALESCE(CASE WHEN metadata IS NOT NULL AND json_valid(metadata) THEN json_extract(metadata, '$.source') END, '') != 'recovery'
+                            AND instr(message, '[System: The app was restarted') > 0
+                        THEN 1 END) AS suspectCount
+                FROM chat_messages
+                WHERE thread_id = ?`
+            )
+            .get(threadId) as { cleanCount?: number; suspectCount?: number } | undefined;
+        let count = row?.cleanCount ?? 0;
+        if ((row?.suspectCount ?? 0) > 0) {
+            const suspects = this.sqlite
+                .prepare(
+                    `SELECT message, metadata FROM chat_messages
+                     WHERE thread_id = ?
+                       AND json_valid(message)
+                       AND json_extract(message, '$.role') = 'user'
+                       AND COALESCE(CASE WHEN metadata IS NOT NULL AND json_valid(metadata) THEN json_extract(metadata, '$.isRecoveryInjected') END, 0) != 1
+                       AND COALESCE(CASE WHEN metadata IS NOT NULL AND json_valid(metadata) THEN json_extract(metadata, '$.source') END, '') != 'recovery'
+                       AND instr(message, '[System: The app was restarted') > 0`
+                )
+                .all(threadId) as Array<{ message: string; metadata: string | null }>;
+            for (const s of suspects) {
+                try {
+                    if (!isRecoveryInjected(JSON.parse(s.message), s.metadata ? JSON.parse(s.metadata) : null)) {
+                        count++;
+                    }
+                } catch {}
+            }
+        }
+        return count;
+    }
 }
 
 export const databaseService = new DatabaseService();

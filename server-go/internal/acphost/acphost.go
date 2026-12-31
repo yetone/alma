@@ -69,6 +69,13 @@ type Deps struct {
 	// LiveTurn: a turn of this server is streaming the thread's reply, and
 	// saves that reply itself. nil: none ever is.
 	LiveTurn func(threadID string) bool
+	// OnSessionTitle consumes ACP session_info_update titles for primary
+	// threads off the agent's JSON-RPC reader goroutine.
+	OnSessionTitle func(ctx context.Context, threadID, title string)
+}
+
+type sessionTitleQueue struct {
+	pending []string
 }
 
 // Host is the server's ACP host; one per server.
@@ -95,6 +102,11 @@ type Host struct {
 	targets map[*acp.Model]acpsession.ModelTarget
 	// effortLevels is what was last reported to Node per provider/model.
 	effortLevels map[string]string
+	titleCtx     context.Context
+	titleCancel  context.CancelFunc
+	titleWG      sync.WaitGroup
+	titleQueues  map[string]*sessionTitleQueue
+	titlesStop   bool
 
 	limitsMu  sync.Mutex
 	limitsAt  time.Time
@@ -132,10 +144,12 @@ func New(d Deps) *Host {
 	if d.Log == nil {
 		d.Log = log.Printf
 	}
+	titleCtx, titleCancel := context.WithCancel(context.Background())
 	h := &Host{d: d, side: acpsession.NewSideChannel(),
 		deniedThreads: map[string]bool{}, deniedIDs: map[string]map[string]bool{},
 		resets: map[string]func(){}, sources: map[string]string{}, pins: map[*acp.Model]*acpsession.ModelPin{},
-		targets: map[*acp.Model]acpsession.ModelTarget{}, effortLevels: map[string]string{}}
+		targets: map[*acp.Model]acpsession.ModelTarget{}, effortLevels: map[string]string{},
+		titleCtx: titleCtx, titleCancel: titleCancel, titleQueues: map[string]*sessionTitleQueue{}}
 	md := d.Manager
 	md.Spawn = acpsession.ModelSpawn(acpsession.ModelSpawnOptions{Stderr: d.Stderr, Spawn: d.Spawn, ToolProxyServer: acp.NodeToolProxyServer})
 	md.TurnContext = acpsession.TurnFromContext
@@ -235,6 +249,9 @@ func (h *Host) forgetThread(threadID string) {
 	delete(h.resets, threadID)
 	delete(h.deniedThreads, threadID)
 	delete(h.deniedIDs, threadID)
+	if q := h.titleQueues[threadID]; q != nil {
+		q.pending = nil
+	}
 	h.mu.Unlock()
 }
 
@@ -380,6 +397,7 @@ func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, 
 	m := h.mgr.Wire(s, acpsession.UpdateHooks{
 		OnCompaction:         h.onCompaction,
 		OnContextUsage:       h.onContextUsage,
+		OnSessionTitle:       h.onSessionTitle,
 		OnToolResult:         h.onToolResult,
 		RequestApproval:      h.requestApproval,
 		RequestUserQuestion:  h.requestQuestion,
@@ -528,6 +546,71 @@ func (h *Host) onContextUsage(threadID string, totalTokens, contextWindow int) {
 		"contextWindow", contextWindow,
 		"usagePercent", usagePercent,
 	))
+}
+
+const maxPendingSessionTitles = 32
+
+// onSessionTitle dispatches an ACP session_info_update title asynchronously off
+// the agent's JSON-RPC reader goroutine through a per-thread FIFO queue.
+func (h *Host) onSessionTitle(threadID, title string) {
+	if threadID == "" || title == "" || h.d.OnSessionTitle == nil {
+		return
+	}
+	h.mu.Lock()
+	if h.titlesStop {
+		h.mu.Unlock()
+		return
+	}
+	if h.titleQueues == nil {
+		h.titleQueues = map[string]*sessionTitleQueue{}
+	}
+	if q := h.titleQueues[threadID]; q != nil {
+		if len(q.pending) >= maxPendingSessionTitles {
+			q.pending[len(q.pending)-1] = title
+		} else {
+			q.pending = append(q.pending, title)
+		}
+		h.mu.Unlock()
+		return
+	}
+	q := &sessionTitleQueue{pending: []string{title}}
+	h.titleQueues[threadID] = q
+	ctx := h.titleCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	h.titleWG.Add(1)
+	h.mu.Unlock()
+
+	go h.drainSessionTitles(ctx, threadID, q)
+}
+
+func (h *Host) drainSessionTitles(ctx context.Context, threadID string, q *sessionTitleQueue) {
+	defer h.titleWG.Done()
+	for {
+		h.mu.Lock()
+		if h.titlesStop || len(q.pending) == 0 {
+			if h.titleQueues[threadID] == q {
+				delete(h.titleQueues, threadID)
+			}
+			h.mu.Unlock()
+			return
+		}
+		next := q.pending[0]
+		q.pending[0] = ""
+		q.pending = q.pending[1:]
+		h.mu.Unlock()
+
+		if ctx.Err() != nil {
+			h.mu.Lock()
+			if h.titleQueues[threadID] == q {
+				delete(h.titleQueues, threadID)
+			}
+			h.mu.Unlock()
+			return
+		}
+		h.d.OnSessionTitle(ctx, threadID, next)
+	}
 }
 
 // onCompaction is the agent's own context compaction, shown as Alma's.

@@ -3,6 +3,7 @@ package acpsession
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -280,5 +281,79 @@ func TestElicitationBridge(t *testing.T) {
 	out, _ = r.m.elicitation(context.Background(), r.s, r.h, req)
 	if got := outcome(t, out); !strings.HasPrefix(got, `{"action":"accept","content":{`) || !strings.Contains(got, `"b"`) {
 		t.Fatalf("accept: %s", got)
+	}
+}
+
+func TestObserveSessionInfoTitleUpdate(t *testing.T) {
+	r := newUpdRig(t)
+	r.s.ThreadID = "th-main"
+	r.s.AlmaThreadID = "th-main"
+	r.s.Key = "th-main:agy"
+	r.s.Config = SessionConfig{Command: "agy-acp"}
+	r.s.Guard = NewTurnGuard(TurnHooks{}, -1)
+	r.m.mu.Lock()
+	r.m.sessions[r.s.Key] = r.s
+	r.m.mu.Unlock()
+
+	var titles [][2]string
+	r.h.OnSessionTitle = func(threadID, title string) {
+		titles = append(titles, [2]string{threadID, title})
+	}
+
+	done := make(chan struct{})
+	release := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = r.s.Guard.Prompt(context.Background(), "sess-main", nil, func() (any, error) {
+			<-release
+			return nil, nil
+		})
+	}()
+	for !r.s.Guard.HasInflight() {
+		runtime.Gosched()
+	}
+
+	// Mid-turn quoted and padded title is cleaned and delivered.
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update","title":"  \"ACP 会话自动命名\"  "}}`))
+	// Inner quotes are preserved, newlines collapsed.
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update","title":"Fix \"auth\"\nredirect"}}`))
+	// Empty, whitespace, null, missing, and >100 UTF-16 unit titles are ignored.
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update","title":"   \n\t  "}}`))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update","title":null}}`))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update"}}`))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update","title":"`+strings.Repeat("a", 101)+`"}}`))
+	// Multiplexed child sessionId is ignored.
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-child","update":{"sessionUpdate":"session_info_update","title":"Subagent task"}}`))
+
+	// Settle prompt: a late background session_info_update after a fast reply still lands,
+	// while a child sessionId is still rejected via lastSessionID.
+	close(release)
+	<-done
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-child","update":{"sessionUpdate":"session_info_update","title":"Late subagent"}}`))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update","title":"「Post-turn ACP Title」"}}`))
+
+	// Subagent session (AlmaThreadID != ThreadID) is ignored.
+	r.s.AlmaThreadID = "parent-thread"
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update","title":"From subagent session"}}`))
+	r.s.AlmaThreadID = "th-main"
+
+	// Retired / replaced session is ignored.
+	r.m.mu.Lock()
+	r.m.sessions[r.s.Key] = &Session{Key: r.s.Key}
+	r.m.mu.Unlock()
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"sess-main","update":{"sessionUpdate":"session_info_update","title":"From retired session"}}`))
+
+	want := [][2]string{
+		{"th-main", "ACP 会话自动命名"},
+		{"th-main", `Fix "auth" redirect`},
+		{"th-main", "Post-turn ACP Title"},
+	}
+	if len(titles) != len(want) {
+		t.Fatalf("got %v, want %v", titles, want)
+	}
+	for i := range want {
+		if titles[i] != want[i] {
+			t.Fatalf("titles[%d] = %v, want %v", i, titles[i], want[i])
+		}
 	}
 }

@@ -615,7 +615,8 @@ import { picksNewAutoSelection } from './autoSelectionOrder';
 import { ANALYSIS_HEAD_START_MS, analysisWaitMs, capAnalysis, headStartMs, MEMORY_REWRITE_BUDGET_MS } from './pre-turn-analysis';
 import { autoSelectionTimer, skillPickFailed } from './auto-selection-stats';
 import { goToolAnalysisOn, useGoToolAnalysis } from './go-tool-analysis';
-import { goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
+import { applyAcpTitleInGo, goTitleOn, scheduleTitleInGo, useGoTitle } from './go-title';
+import { cleanAcpSessionTitle, decideAcpSessionTitleUpdate, precheckAcpSessionTitleUpdate } from './acp-session-title';
 import { generateSlugInGo, useGoSlug } from './go-slug';
 import { createSnapshotInGo, useGoSnapshot } from './go-snapshot';
 import { notModified, rangeStands, validatorHeaders } from './file-validators';
@@ -4521,6 +4522,7 @@ export class APIServer {
     // running: that pass must apply the fallback itself if it comes back empty.
     private threadTitleFallbackRequested = new Set<string>();
     private threadTitleGenerationAttempts = new Map<string, number>();
+    private pendingAcpSessionTitles = new Map<string, string>();
     /**
      * When this process first noticed each controller, so a generation that is
      * merely starting up is not mistaken for a dead one. Weak, because it must
@@ -5299,6 +5301,9 @@ export class APIServer {
                     byAgent: true,
                 });
             }
+        });
+        acpSessionManager.setSessionTitleCallback((threadId, title) => {
+            this.handleACPSessionTitleUpdate(threadId, title);
         });
     }
 
@@ -19736,6 +19741,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                     );
                 }
                 return true;
+            case 'session-title':
+                if (typeof b.threadId === 'string' && typeof b.title === 'string') {
+                    this.handleACPSessionTitleUpdate(b.threadId, b.title);
+                }
+                return true;
             default:
                 throw new Error(`unknown ACP hook ${op}`);
         }
@@ -26969,10 +26979,15 @@ Do NOT use quotes around the title. Do NOT include any explanation, just output 
         // The title the generator wrote, and how many user turns it had
         // seen: a title still equal to autoTitle is the model's, not one a
         // person chose, so following the conversation may rename it.
-        const autoMeta = (title: string) => ({
-            autoTitle: title,
-            autoTitleTurns: messages.filter(m => m.role === 'user' && !isRecoveryInjected(m)).length,
-        });
+        const autoMeta = (title: string, existingMeta?: Record<string, unknown> | null) => {
+            const next: Record<string, unknown> = {
+                autoTitle: title,
+                autoTitleTurns: messages.filter(m => m.role === 'user' && !isRecoveryInjected(m)).length,
+            };
+            if (existingMeta && 'autoTitleFallback' in existingMeta) next.autoTitleFallback = false;
+            if (existingMeta && 'autoTitleByACP' in existingMeta) next.autoTitleByACP = false;
+            return next;
+        };
         const startTime = performance.now();
         console.log(`[TitleGen] Starting title generation for thread ${threadId}`);
         try {
@@ -27081,7 +27096,8 @@ Do NOT include any explanation, just output the title directly.${
                     databaseService.updateThread(threadId, { metadata: autoMeta(expected) }, { skipUpdatedAt: true });
                     return null;
                 }
-                databaseService.updateThread(threadId, { title, metadata: autoMeta(title) }, follow ? { skipUpdatedAt: true } : undefined);
+                const curMeta = (current?.metadata ?? null) as Record<string, unknown> | null;
+                databaseService.updateThread(threadId, { title, metadata: autoMeta(title, curMeta) }, follow ? { skipUpdatedAt: true } : undefined);
 
                 // Broadcast title generation complete with the new title
                 this.broadcastThreadSync('title_generated', { id: threadId, title, isGeneratingTitle: false });
@@ -27124,7 +27140,10 @@ Do NOT include any explanation, just output the title directly.${
         this.threadTitleGenerationInFlight.add(threadId);
         void this.generateThreadTitle(threadId, messages, { from: thread.title, follow: true })
             .catch(error => console.error('[TitleGen] Following the conversation failed:', error))
-            .finally(() => this.threadTitleGenerationInFlight.delete(threadId));
+            .finally(() => {
+                this.threadTitleGenerationInFlight.delete(threadId);
+                this.pendingAcpSessionTitles.delete(threadId);
+            });
     }
 
     /** POST /api/threads/:id/regenerate-title: a fresh name from the conversation as it stands. */
@@ -27142,6 +27161,7 @@ Do NOT include any explanation, just output the title directly.${
             res.json({ title });
         } finally {
             this.threadTitleGenerationInFlight.delete(threadId);
+            this.pendingAcpSessionTitles.delete(threadId);
         }
     }
 
@@ -27191,7 +27211,10 @@ Do NOT include any explanation, just output the title directly.${
             if (options?.applyFallback === false) return;
             const fallback = deriveThreadTitleFallback(messages);
             if (fallback) {
-                databaseService.updateThread(threadId, { title: fallback, metadata: { autoTitle: fallback, autoTitleTurns: 1 } });
+                databaseService.updateThread(threadId, {
+                    title: fallback,
+                    metadata: { autoTitle: fallback, autoTitleTurns: 1, autoTitleFallback: true },
+                });
                 this.broadcastThreadSync('title_generated', { id: threadId, title: fallback, isGeneratingTitle: false });
                 this.threadTitleGenerationAttempts.delete(threadId);
             }
@@ -27202,9 +27225,15 @@ Do NOT include any explanation, just output the title directly.${
 
         void this.generateThreadTitle(threadId, messages)
             .then(title => {
+                this.threadTitleGenerationInFlight.delete(threadId);
                 const fallbackRequested = this.threadTitleFallbackRequested.delete(threadId);
+                const pendingAcp = this.pendingAcpSessionTitles.get(threadId);
+                this.pendingAcpSessionTitles.delete(threadId);
                 if (title) {
                     this.threadTitleGenerationAttempts.delete(threadId);
+                    return;
+                }
+                if (pendingAcp && this.applyACPSessionTitleInNode(threadId, pendingAcp)) {
                     return;
                 }
                 // The early (user-message-only) pass leaves the name to the
@@ -27218,7 +27247,10 @@ Do NOT include any explanation, just output the title directly.${
                 const fallback = deriveThreadTitleFallback(messages);
                 const current = databaseService.getThreadById(threadId);
                 if (fallback && current?.title === 'New Chat') {
-                    databaseService.updateThread(threadId, { title: fallback, metadata: { autoTitle: fallback, autoTitleTurns: 1 } });
+                    databaseService.updateThread(threadId, {
+                        title: fallback,
+                        metadata: { autoTitle: fallback, autoTitleTurns: 1, autoTitleFallback: true },
+                    });
                     this.broadcastThreadSync('title_generated', { id: threadId, title: fallback, isGeneratingTitle: false });
                     this.threadTitleGenerationAttempts.delete(threadId);
                 }
@@ -27228,7 +27260,86 @@ Do NOT include any explanation, just output the title directly.${
             })
             .finally(() => {
                 this.threadTitleGenerationInFlight.delete(threadId);
+                this.pendingAcpSessionTitles.delete(threadId);
             });
+    }
+
+    private handleACPSessionTitleUpdate(threadId: string, rawTitle: string): void {
+        if (!threadId || !rawTitle) return;
+        if (!goTitleOn() || this.threadTitleGenerationInFlight.has(threadId)) {
+            this.applyACPSessionTitleInNode(threadId, rawTitle);
+            return;
+        }
+        const next = (this.threadTitleGoChain.get(threadId) ?? Promise.resolve())
+            .then(async () => {
+                if (this.threadTitleGenerationInFlight.has(threadId) || !(await applyAcpTitleInGo(threadId, rawTitle))) {
+                    this.applyACPSessionTitleInNode(threadId, rawTitle);
+                }
+            })
+            .catch(error => console.error('[TitleGen] ACP session title sync failed:', error));
+        this.threadTitleGoChain.set(threadId, next);
+        void next.finally(() => {
+            if (this.threadTitleGoChain.get(threadId) === next) this.threadTitleGoChain.delete(threadId);
+        });
+    }
+
+    private applyACPSessionTitleInNode(threadId: string, rawTitle: string): boolean {
+        if (!threadId) return false;
+        const cleaned = cleanAcpSessionTitle(rawTitle);
+        if (!cleaned) return false;
+        if (this.threadTitleGenerationInFlight.has(threadId)) {
+            this.pendingAcpSessionTitles.set(threadId, cleaned);
+            return false;
+        }
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread) return false;
+        const meta = (thread.metadata ?? null) as Record<string, unknown> | null;
+
+        let followOn = false;
+        try {
+            followOn = parseStoredSettings(databaseService.getSettings())?.chat?.titleFollowsConversation === true;
+        } catch {
+            followOn = false;
+        }
+
+        if (
+            !precheckAcpSessionTitleUpdate({
+                currentTitle: thread.title,
+                metadata: meta,
+                incomingTitle: cleaned,
+                titleFollowsConversation: followOn,
+                isGenericTitle: isGenericTurnTitle,
+            })
+        ) {
+            return false;
+        }
+
+        let userTurns = 1;
+        try {
+            const count = databaseService.countUserTurnsByThreadId(threadId);
+            if (count > 0) userTurns = count;
+        } catch {
+            userTurns = 1;
+        }
+
+        const decision = decideAcpSessionTitleUpdate({
+            currentTitle: thread.title,
+            metadata: meta,
+            incomingTitle: cleaned,
+            titleFollowsConversation: followOn,
+            userTurns,
+            isGenericTitle: isGenericTurnTitle,
+        });
+        if (!decision.apply) return false;
+
+        databaseService.updateThread(
+            threadId,
+            { title: decision.title, metadata: decision.metadata },
+            decision.skipUpdatedAt ? { skipUpdatedAt: true } : undefined
+        );
+        this.threadTitleGenerationAttempts.delete(threadId);
+        this.broadcastThreadSync('title_generated', { id: threadId, title: decision.title, isGeneratingTitle: false });
+        return true;
     }
 
     // ─── Auto Skill Extraction ─────────────────────────────────────────────

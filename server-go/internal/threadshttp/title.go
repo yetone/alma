@@ -34,11 +34,13 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/titlequotes"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -47,6 +49,8 @@ import (
 const (
 	// TitleSchedulePath is where Node hands a scheduled title over.
 	TitleSchedulePath = "/__alma_go/title/schedule"
+	// TitleACPPath is where Node hands an ACP session_info_update title over.
+	TitleACPPath = "/__alma_go/title/acp"
 	// TitleEnv tells the Node child Go runs titles.
 	TitleEnv = "ALMA_GO_TITLE_URL"
 	// GroupTitle is the regenerate-title route's kill-switch name.
@@ -68,6 +72,7 @@ type Titles struct {
 	inFlight          map[string]bool
 	fallbackRequested map[string]bool
 	attempts          map[string]int
+	pendingACP        map[string]string
 }
 
 func (t *Titles) init() {
@@ -75,6 +80,7 @@ func (t *Titles) init() {
 		t.inFlight = map[string]bool{}
 		t.fallbackRequested = map[string]bool{}
 		t.attempts = map[string]int{}
+		t.pendingACP = map[string]string{}
 	}
 }
 
@@ -106,14 +112,43 @@ func titleUpdate(title string, turns int) *jsonx.Object {
 	return u
 }
 
+func titleUpdateWithClear(title string, turns int, existing *jsonx.Object) *jsonx.Object {
+	u := titleUpdate(title, turns)
+	if existing != nil {
+		if meta, _ := jsonx.AsObject(existing.Val("metadata")); meta != nil {
+			m, _ := jsonx.AsObject(u.Val("metadata"))
+			if meta.Has("autoTitleFallback") {
+				m.Set("autoTitleFallback", false)
+			}
+			if meta.Has("autoTitleByACP") {
+				m.Set("autoTitleByACP", false)
+			}
+		}
+	}
+	return u
+}
+
+func fallbackTitleUpdate(title string, turns int) *jsonx.Object {
+	u := titleUpdate(title, turns)
+	if m, _ := jsonx.AsObject(u.Val("metadata")); m != nil {
+		m.Set("autoTitleFallback", true)
+	}
+	return u
+}
+
 // writeTitle names the thread id; a metadata column updateRow will not
 // merge into still gets the title.
 func writeTitle(tx dbtx, id, title string, turns int) error {
-	_, err := updateRow(tx, id, titleUpdate(title, turns), false)
+	return writeTitleObject(tx, id, titleUpdate(title, turns), false)
+}
+
+func writeTitleObject(tx dbtx, id string, upd *jsonx.Object, skipUpdatedAt bool) error {
+	_, err := updateRow(tx, id, upd, skipUpdatedAt)
 	if errors.Is(err, errDefer) {
+		title, _ := upd.Val("title").(string)
 		u := jsonx.NewObject()
 		u.Set("title", title)
-		_, err = updateRow(tx, id, u, false)
+		_, err = updateRow(tx, id, u, skipUpdatedAt)
 	}
 	return err
 }
@@ -464,10 +499,10 @@ func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, 
 			return err
 		}
 		if follow {
-			_, err := updateRow(tx, id, titleUpdate(title, job.userTurns), true)
+			_, err := updateRow(tx, id, titleUpdateWithClear(title, job.userTurns, cur), true)
 			return err
 		}
-		return writeTitle(tx, id, title, job.userTurns)
+		return writeTitleObject(tx, id, titleUpdateWithClear(title, job.userTurns, cur), false)
 	})
 	if err != nil {
 		log.Printf("[TitleGen] Title update failed for %s", id)
@@ -562,6 +597,7 @@ func (s *Service) FollowTitle(ctx context.Context, threadID string) {
 		defer func() {
 			t.mu.Lock()
 			delete(t.inFlight, threadID)
+			delete(t.pendingACP, threadID)
 			t.mu.Unlock()
 		}()
 		s.generateTitle(context.Background(), db, job, title, true)
@@ -597,6 +633,260 @@ func (s *Service) ServeTitleSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer("done", true)
+}
+
+// ServeTitleACP answers Node's applyAcpTitleInGo when an ACP session running
+// in Node reports session_info_update while Go owns title scheduling.
+func (s *Service) ServeTitleACP(w http.ResponseWriter, r *http.Request) {
+	answer := func(done bool) {
+		o := jsonx.NewObject()
+		o.Set("done", done)
+		httpx.JSON(w, r, 200, o)
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		answer(false)
+		return
+	}
+	v, err := jsonx.Parse(raw)
+	in, ok := jsonx.AsObject(v)
+	if err != nil || !ok {
+		answer(false)
+		return
+	}
+	threadID, _ := in.Val("threadId").(string)
+	title, _ := in.Val("title").(string)
+	if threadID == "" || s.Titles == nil || s.ThreadSync == nil {
+		answer(false)
+		return
+	}
+	_ = s.ApplyACPSessionTitle(context.WithoutCancel(r.Context()), threadID, title)
+	answer(true)
+}
+
+func (t *Titles) acpTitleEligible(cur *jsonx.Object, title string, followOn bool) (meta *jsonx.Object, isInitial, needTurnGuard, ok bool) {
+	if cur == nil {
+		return nil, false, false, false
+	}
+	curTitle, _ := cur.Val("title").(string)
+	meta, _ = jsonx.AsObject(cur.Val("metadata"))
+	if meta != nil && meta.Val("titleByUser") == true {
+		return nil, false, false, false
+	}
+	isDefault := strings.TrimSpace(curTitle) == "" || curTitle == "New Chat"
+	isAuto := meta != nil && meta.Val("autoTitle") == curTitle
+	isFallback := isAuto && meta.Val("autoTitleFallback") == true
+	if !isDefault && !isAuto {
+		return nil, false, false, false
+	}
+	isInitial = isDefault || isFallback
+	if !isInitial {
+		if !followOn {
+			return nil, false, false, false
+		}
+		if strings.TrimSpace(title) == strings.TrimSpace(curTitle) {
+			return nil, false, false, false
+		}
+		if t.Generic != nil && t.Generic(title) {
+			return nil, false, false, false
+		}
+		needTurnGuard = meta == nil || meta.Val("autoTitleByACP") != true
+	} else if !isFallback && strings.TrimSpace(title) == strings.TrimSpace(curTitle) {
+		return nil, false, false, false
+	}
+	return meta, isInitial, needTurnGuard, true
+}
+
+// countThreadUserTurns counts non-recovery user messages in threadID without
+// loading or JSON-parsing multi-MB assistant / tool-output message payloads.
+func countThreadUserTurns(ctx context.Context, db *sql.DB, threadID string) int {
+	var cleanCount, suspectCount int
+	err := db.QueryRowContext(ctx, `SELECT
+		COUNT(CASE
+			WHEN octet_length("message") <= ?
+				AND json_valid("message")
+				AND json_extract("message", '$.role') = 'user'
+				AND COALESCE(CASE WHEN "metadata" IS NOT NULL AND json_valid("metadata") THEN json_extract("metadata", '$.isRecoveryInjected') END, 0) != 1
+				AND COALESCE(CASE WHEN "metadata" IS NOT NULL AND json_valid("metadata") THEN json_extract("metadata", '$.source') END, '') != 'recovery'
+				AND instr("message", '[System: The app was restarted') = 0
+			THEN 1 END),
+		COUNT(CASE
+			WHEN octet_length("message") > ?
+				OR (octet_length("message") <= ?
+					AND json_valid("message")
+					AND json_extract("message", '$.role') = 'user'
+					AND COALESCE(CASE WHEN "metadata" IS NOT NULL AND json_valid("metadata") THEN json_extract("metadata", '$.isRecoveryInjected') END, 0) != 1
+					AND COALESCE(CASE WHEN "metadata" IS NOT NULL AND json_valid("metadata") THEN json_extract("metadata", '$.source') END, '') != 'recovery'
+					AND instr("message", '[System: The app was restarted') > 0)
+			THEN 1 END)
+		FROM "chat_messages" WHERE "thread_id" = ?`, store.BigMessage, store.BigMessage, store.BigMessage, threadID).Scan(&cleanCount, &suspectCount)
+	if err != nil {
+		return 1
+	}
+	count := cleanCount
+	if suspectCount > 0 {
+		rows, err := db.QueryContext(ctx, `SELECT "message", "metadata" FROM "chat_messages"
+			WHERE "thread_id" = ?
+			  AND (octet_length("message") > ?
+				OR (octet_length("message") <= ?
+					AND json_valid("message")
+					AND json_extract("message", '$.role') = 'user'
+					AND COALESCE(CASE WHEN "metadata" IS NOT NULL AND json_valid("metadata") THEN json_extract("metadata", '$.isRecoveryInjected') END, 0) != 1
+					AND COALESCE(CASE WHEN "metadata" IS NOT NULL AND json_valid("metadata") THEN json_extract("metadata", '$.source') END, '') != 'recovery'
+					AND instr("message", '[System: The app was restarted') > 0))`, threadID, store.BigMessage, store.BigMessage)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var rawMsg, rawMeta sql.NullString
+				if rows.Scan(&rawMsg, &rawMeta) != nil {
+					continue
+				}
+				msg, perr := jsonx.Parse([]byte(rawMsg.String))
+				if perr != nil {
+					continue
+				}
+				mo, ok := jsonx.AsObject(msg)
+				if !ok || mo.Val("role") != "user" {
+					continue
+				}
+				var meta any
+				if rawMeta.Valid && rawMeta.String != "" {
+					meta, _ = jsonx.Parse([]byte(rawMeta.String))
+				}
+				if !recovery.Injected(mo, meta) {
+					count++
+				}
+			}
+		}
+	}
+	if count > 0 {
+		return count
+	}
+	return 1
+}
+
+// ApplyACPSessionTitle consumes an ACP session_info_update title notification
+// for threadID:
+//   - never overwrites user-renamed titles (metadata.titleByUser == true) or
+//     explicit non-default titles that do not match metadata.autoTitle;
+//   - applies once when the thread still has its default ("New Chat" / empty)
+//     or deterministic fallback title (metadata.autoTitleFallback == true);
+//   - updates subsequent auto-titles only when chat.titleFollowsConversation
+//     is enabled, the title changed, and it is not a generic filler;
+//   - stashes the update when a direct tool-model generation is in flight so
+//     the two never race, rescuing the thread if the tool model fails.
+func (s *Service) ApplyACPSessionTitle(ctx context.Context, threadID, rawTitle string) bool {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return false
+	}
+	title, ok := acpsession.CleanSessionTitle(rawTitle)
+	if !ok || threadID == "" || s == nil || s.Titles == nil || s.ThreadSync == nil {
+		return false
+	}
+	db, err := s.db()
+	if err != nil || db == nil {
+		return false
+	}
+	t := s.Titles
+	t.mu.Lock()
+	t.init()
+	if t.inFlight[threadID] {
+		t.pendingACP[threadID] = title
+		t.mu.Unlock()
+		return false
+	}
+	t.mu.Unlock()
+
+	followOn := false
+	if v, err := toolmodel.Setting(db, "chat", "titleFollowsConversation"); err == nil && v == true {
+		followOn = true
+	}
+	var preCur *jsonx.Object
+	if err := readTx(ctx, db, func(tx dbtx) error {
+		var err error
+		preCur, err = threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		return err
+	}); err != nil || preCur == nil {
+		return false
+	}
+	preMeta, _, preNeedTurnGuard, ok := t.acpTitleEligible(preCur, title, followOn)
+	if !ok {
+		return false
+	}
+
+	userTurns := countThreadUserTurns(ctx, db, threadID)
+	if preNeedTurnGuard {
+		seen := 1.0
+		if preMeta != nil {
+			if n, ok := preMeta.Val("autoTitleTurns").(float64); ok {
+				seen = n
+			}
+		}
+		if float64(userTurns) <= seen {
+			return false
+		}
+	}
+
+	t.mu.Lock()
+	if t.inFlight[threadID] {
+		t.pendingACP[threadID] = title
+		t.mu.Unlock()
+		return false
+	}
+	t.mu.Unlock()
+
+	wrote := false
+	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
+		cur, err := threadsTable.One(tx, `WHERE "id" = ?`, threadID)
+		if err != nil || cur == nil {
+			return err
+		}
+		meta, isInitial, needTurnGuard, eligible := t.acpTitleEligible(cur, title, followOn)
+		if !eligible {
+			return nil
+		}
+		if needTurnGuard {
+			seen := 1.0
+			if meta != nil {
+				if n, ok := meta.Val("autoTitleTurns").(float64); ok {
+					seen = n
+				}
+			}
+			if float64(userTurns) <= seen {
+				return nil
+			}
+		}
+
+		upd := jsonx.NewObject()
+		upd.Set("title", title)
+		m := jsonx.NewObject()
+		m.Set("autoTitle", title)
+		m.Set("autoTitleTurns", userTurns)
+		m.Set("autoTitleByACP", true)
+		if meta != nil && meta.Has("autoTitleFallback") {
+			m.Set("autoTitleFallback", false)
+		}
+		upd.Set("metadata", m)
+		if err := writeTitleObject(tx, threadID, upd, !isInitial); err != nil {
+			return err
+		}
+		wrote = true
+		return nil
+	}); err != nil {
+		log.Printf("[TitleGen] ACP session title update failed for %s: %v", threadID, err)
+		return false
+	}
+	if !wrote {
+		return false
+	}
+	t.mu.Lock()
+	delete(t.attempts, threadID)
+	t.mu.Unlock()
+	s.broadcast(ctx, "title_generated", titleEvent(threadID, &title, false))
+	return true
 }
 
 // ScheduleCompletionTitle (G5a) is finalizeTurn's completion-pass
@@ -707,12 +997,18 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 		ctx := context.Background()
 		title := s.generateTitle(ctx, db, job, "New Chat", false)
 		t.mu.Lock()
-		defer t.mu.Unlock()
-		defer delete(t.inFlight, threadID)
+		delete(t.inFlight, threadID)
 		requested := t.fallbackRequested[threadID]
 		delete(t.fallbackRequested, threadID)
+		pendingACP := t.pendingACP[threadID]
+		delete(t.pendingACP, threadID)
 		if title != nil {
 			delete(t.attempts, threadID)
+			t.mu.Unlock()
+			return
+		}
+		t.mu.Unlock()
+		if pendingACP != "" && s.ApplyACPSessionTitle(ctx, threadID, pendingACP) {
 			return
 		}
 		if noFallback && !requested {
@@ -722,7 +1018,9 @@ func (s *Service) scheduleTitle(ctx context.Context, threadID string, msgs []any
 			return
 		}
 		if s.writeFallbackTitle(ctx, db, threadID, *job.fallback) {
+			t.mu.Lock()
 			delete(t.attempts, threadID)
+			t.mu.Unlock()
 		}
 	}()
 	return ""
@@ -737,7 +1035,7 @@ func (s *Service) writeFallbackTitle(ctx context.Context, db *sql.DB, threadID, 
 		if err != nil || cur == nil || cur.Val("title") != "New Chat" {
 			return err
 		}
-		if err := writeTitle(tx, threadID, fb, 1); err != nil {
+		if err := writeTitleObject(tx, threadID, fallbackTitleUpdate(fb, 1), false); err != nil {
 			return err
 		}
 		wrote = true
@@ -840,6 +1138,7 @@ func (s *Service) regenerateTitle(w http.ResponseWriter, r *http.Request, body [
 	defer func() {
 		t.mu.Lock()
 		delete(t.inFlight, id)
+		delete(t.pendingACP, id)
 		t.mu.Unlock()
 	}()
 	title := s.generateTitle(context.WithoutCancel(r.Context()), db, job, from, false)
