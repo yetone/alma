@@ -7,8 +7,8 @@
 // notification as an FCM data message (AlmaMessagingService → postRemote).
 // Independently of push, this file also raises the same notifications
 // locally from the live thread and question sockets while the process
-// lives; both paths share one collapse key, so whichever lands second
-// replaces the first silently instead of buzzing twice. It owns the three things iOS asks of the
+// lives. Both paths share the stored reply id to avoid buzzing twice
+// without replacing another reply. It owns the three things iOS asks of the
 // AppDelegate/PushCenter pair — permission, posting, and what to do when a
 // notification is tapped — with the same payload (`alma` → threadId, kind,
 // mac) carried in the tap intent.
@@ -126,6 +126,7 @@ object PushCenter {
     private var pending: CompletableDeferred<Boolean>? = null
 
     private val context: Context get() = Platform.context
+    private val replies = ReplyAlerts()
 
     /** `application(_:didFinishLaunchingWithOptions:)`: the channel exists before anything posts. */
     fun setup(c: Context) {
@@ -209,8 +210,10 @@ object PushCenter {
         val model = app.openThreadModel(threadId) ?: return
         val thread = app.threads.firstOrNull { it.id == threadId }
         val title = thread?.displayTitle ?: model.title.takeIf { it.isNotBlank() }?.let { ChatThread.displayTitle(it) } ?: "Alma"
-        val reply = model.messages.lastOrNull { it.role == MessageRole.Assistant }?.plainText?.trim().orEmpty()
-        post(app, PushInfo(threadId, "reply", app.pairing?.pushKey), title, reply.ifEmpty { "Reply finished" }, urgent = false)
+        val message = model.messages.lastOrNull { it.role == MessageRole.Assistant }
+        val reply = message?.plainText?.trim().orEmpty()
+        post(app, PushInfo(threadId, "reply", app.pairing?.pushKey), title, reply.ifEmpty { "Reply finished" },
+            urgent = false, messageId = message?.id)
     }
 
     /** A new handoff question: the agent waits until someone answers. */
@@ -295,9 +298,17 @@ object PushCenter {
             // would have noted the turn's end wasn't there to hear it.
             val mac = data["mac"]?.takeIf { it.isNotEmpty() }
             val pairing = if (mac == null) app.pairing?.id else app.pairings.firstOrNull { it.pushKey == mac }?.id
+            val sender = mac ?: app.pairing?.pushKey
+            val messageId = data["messageId"]
+            if (!replies.first(ReplyChat(sender, threadId), messageId)) return
+            val visibleHere = visible.takeIf { app.visibleThread?.pairingId == pairing }
             val suppressed = (pairing == null || pairing == app.pairing?.id) && app.shouldSuppressLeadChildUnread(threadId)
-            if (!suppressed && (mac == null || pairing != null)) app.newReplies.noteRemote(threadId, pairing, visible)
+            if (!suppressed && (mac == null || pairing != null)) app.newReplies.noteRemote(threadId, pairing, visibleHere)
             if (pairing != null && pairing == app.pairing?.id) app.noteReplyFinishedRemotely(threadId)
+            if (ring != Ring.None && visibleHere != threadId) {
+                show(PushInfo(threadId, kind, sender), title, body.ifEmpty { "Reply finished" }, ring, messageId = messageId)
+            }
+            return
         }
         if (ring == Ring.None) return
         if (kind == "legion") {
@@ -313,28 +324,36 @@ object PushCenter {
     }
 
     /** A chat read: its reply notification comes off the phone, as on iOS. */
-    fun removeReply(threadId: String) {
-        val tag = "reply:$threadId"
-        runCatching { NotificationManagerCompat.from(context).cancel(tag, tag.hashCode()) }
+    fun removeReply(threadId: String, mac: String?) {
+        val chat = ReplyChat(mac, threadId)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        runCatching {
+            manager.cancel(chat.legacy, chat.legacy.hashCode())
+            for (note in manager.activeNotifications) {
+                if (chat.owns(note.tag)) manager.cancel(note.tag, note.id)
+            }
+        }.onFailure { Log.app.error("could not clear replies: ${it.message}") }
     }
 
     /**
      * `willPresent`: the reader looking at that very conversation already
      * has the reply on screen, a banner over it would be noise.
      */
-    private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean, approval: PendingApproval? = null) {
+    private fun post(app: AppModel, info: PushInfo, title: String, body: String, urgent: Boolean, approval: PendingApproval? = null, messageId: String? = null) {
         val foreground = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-        if (foreground && (app.root ?: app).visibleThread?.threadId == info.threadId) return
+        val visible = (app.root ?: app).visibleThread
+        if (foreground && visible?.threadId == info.threadId && (info.kind != "reply" || visible.pairingId == app.pairing?.id)) return
         val ring = NotifyGate.shared.local(NotifySettings.prefs, urgent)
         if (ring == Ring.None) return
-        show(info, title, body, ring, approval = approval)
+        if (info.kind == "reply" && !replies.first(ReplyChat(info.mac, info.threadId), messageId)) return
+        show(info, title, body, ring, approval = approval, messageId = messageId)
     }
 
-    private fun show(info: PushInfo, title: String, body: String, ring: Ring, tag: String? = null, approval: PendingApproval? = null) {
+    private fun show(info: PushInfo, title: String, body: String, ring: Ring, tag: String? = null, approval: PendingApproval? = null, messageId: String? = null) {
         refresh()
         if (!status.isOn) return
-        // Each Legion question stands on its own; the rest replace their chat's last.
-        val collapse = tag ?: ("${info.kind}:${info.threadId}" + (info.legionAsk?.let { ":$it" } ?: ""))
+        val reply = if (info.kind == "reply" && tag == null) ReplyChat(info.mac, info.threadId) else null
+        val collapse = tag ?: reply?.tag(messageId) ?: ("${info.kind}:${info.threadId}" + (info.legionAsk?.let { ":$it" } ?: ""))
         val id = collapse.hashCode()
         val tap = info.into(
             Intent(context, AlmaActivity::class.java)
@@ -351,7 +370,7 @@ object PushCenter {
             .setCategory(if (info.kind == "question" || info.legionAsk != null) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_STATUS)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setSilent(quiet)
-            .setGroup(if (tag != null) tag else info.threadId)
+            .setGroup(tag ?: reply?.group ?: info.threadId)
             .setAutoCancel(true)
             // A summary is news of its own each time, even over the last one.
             .setOnlyAlertOnce(tag == null)

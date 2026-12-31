@@ -164,6 +164,19 @@ func MeshCollapseID(key string) string {
 	return "agent:m:" + hex.EncodeToString(sum[:])[:16]
 }
 
+// ReplyCollapseID is replyCollapseId: scoped to the message so distinct replies
+// in one thread (e.g. concurrent main-thread reminders) do not overwrite each
+// other in APNs/FCM, while retries of the same message still coalesce. Stays
+// within APNs's 64-byte limit.
+func ReplyCollapseID(threadID, messageID string) string {
+	raw := "reply:" + threadID + ":" + messageID
+	if len(raw) <= 64 {
+		return raw
+	}
+	sum := sha256.Sum256([]byte(threadID + "\x00" + messageID))
+	return "reply:h:" + hex.EncodeToString(sum[:])[:16]
+}
+
 // digestContent is digestContent: the summary of what a window held,
 // newest last.
 func digestContent(held []Content, lang string) Content {

@@ -595,7 +595,7 @@ func (a *Agent) flushLocked(ctx context.Context) {
 		}
 		hidden := strings.HasPrefix(on, "run:") && a.hideReportIfRepeatLocked(ctx, to, id, meta)
 		if p, ok := jsonx.AsObject(n.Val("push")); ok && !hidden {
-			a.host.PushPhone(ctx, to, sv(p, "title"), sv(p, "body"))
+			a.host.PushPhone(ctx, to, sv(p, "title"), sv(p, "body"), id)
 		}
 	}
 	a.save()

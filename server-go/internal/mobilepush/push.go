@@ -292,6 +292,10 @@ func (s *Sender) build(d device, c Content, quiet, digest bool) *jsonx.Object {
 		collapseID = "digest"
 	} else if c.Mesh != nil {
 		collapseID = MeshCollapseID(c.Mesh.Key)
+	} else if c.Kind == "reply" {
+		if msgID := strings.TrimSpace(c.data("messageId")); msgID != "" {
+			collapseID = ReplyCollapseID(c.ThreadID, msgID)
+		}
 	}
 	category := c.Category
 	if digest {
@@ -365,7 +369,11 @@ func (s *Sender) build(d device, c Content, quiet, digest bool) *jsonx.Object {
 	android := jsonx.NewRecord(1)
 	android.Set("data", data)
 	n.Set("platform", "android")
-	n.Set("collapseId", collapseID)
+	// FCM stores only four distinct collapse keys per token. Let the
+	// phone coalesce retries of an individual data message by messageId.
+	if digest || c.Mesh != nil || c.Kind != "reply" || strings.TrimSpace(c.data("messageId")) == "" {
+		n.Set("collapseId", collapseID)
+	}
 	n.Set("payload", android)
 	return n
 }

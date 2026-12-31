@@ -2386,7 +2386,7 @@ final class AppModel {
         if let at = unseenReplies[t.id], let read = t.readAt, read >= at {
             unseenReplies[t.id] = nil
             UserDefaults.standard.set(ThreadLater.encode(unseenReplies), forKey: unseenKey)
-            PushCenter.removeReplyNotifications(threadId: t.id)
+            PushCenter.removeReplyNotifications(threadId: t.id, mac: pairing?.pushKey, through: read)
         }
     }
 
@@ -3247,7 +3247,7 @@ extension AppModel {
         for t in threads {
             if let at = unseenReplies[t.id], let read = t.readAt, read >= at {
                 unseenReplies[t.id] = nil
-                PushCenter.removeReplyNotifications(threadId: t.id)
+                PushCenter.removeReplyNotifications(threadId: t.id, mac: pairing?.pushKey, through: read)
                 var local = readDates ?? ThreadLater.decode(UserDefaults.standard.string(forKey: readKey) ?? "")
                 let ceiled = Self.ceilToSecond(read)
                 if ceiled > (local[t.id] ?? .distantPast) {
@@ -3318,7 +3318,7 @@ extension AppModel {
         let known = Set(threads.map(\.id))
         if !known.isEmpty { read = read.filter { known.contains($0.key) } }
         UserDefaults.standard.set(ThreadLater.encode(read), forKey: readKey)
-        PushCenter.removeReplyNotifications(threadId: id)
+        PushCenter.removeReplyNotifications(threadId: id, mac: pairing?.pushKey)
         // Read here, read on the computer and the other phones too
         // (Discord: Been, "已读的 Replies 电脑和移动端没有同步"): whenever
         // the chat changed since it was last read anywhere.
@@ -3342,7 +3342,7 @@ extension AppModel {
         var read = ThreadLater.decode(UserDefaults.standard.string(forKey: readKey) ?? "")
         read[id] = Self.ceilToSecond(.now)
         UserDefaults.standard.set(ThreadLater.encode(read), forKey: readKey)
-        PushCenter.removeReplyNotifications(threadId: id)
+        PushCenter.removeReplyNotifications(threadId: id, mac: pairing?.pushKey)
         if unseenReplies.isEmpty { loadUnseenReplies() }
         guard unseenReplies[id] != nil else { return }
         unseenReplies[id] = nil
@@ -3382,13 +3382,13 @@ extension AppModel {
         for r in found where r.at > since {
             let thread = byId[r.threadId]
             if threadsLoaded && thread == nil {
-                PushCenter.removeReplyNotifications(threadId: r.threadId)
+                PushCenter.removeReplyNotifications(threadId: r.threadId, mac: pairing?.pushKey)
                 continue
             }
             let localRead = read[r.threadId] ?? .distantPast
             let serverRead = thread?.readAt ?? .distantPast
             if r.at <= max(localRead, serverRead) {
-                PushCenter.removeReplyNotifications(threadId: r.threadId)
+                PushCenter.removeReplyNotifications(threadId: r.threadId, mac: pairing?.pushKey, through: max(localRead, serverRead))
                 let ceiled = Self.ceilToSecond(serverRead)
                 if serverRead > localRead && ceiled > localRead {
                     read[r.threadId] = ceiled

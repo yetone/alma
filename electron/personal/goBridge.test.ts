@@ -102,8 +102,9 @@ describe('GoPersonalAgent', () => {
 describe('personalHostOp', () => {
     it('maps each op to the host lambda', async () => {
         const broadcast = vi.fn();
+        const pushPhone = vi.fn();
         const go = fakeGo();
-        const a = new GoPersonalAgent(go.post, host({ broadcast }), '/s');
+        const a = new GoPersonalAgent(go.post, host({ broadcast, pushPhone }), '/s');
         await a.idle();
         expect(await personalHostOp(a, {}, { op: 'threadExists', threadId: 'main' })).toBe(true);
         expect(await personalHostOp(a, {}, { op: 'costOf', model: 'p:m', usage: { inputTokens: 500 } })).toBe(0.5);
@@ -112,6 +113,8 @@ describe('personalHostOp', () => {
         expect(await personalHostOp(a, { herdrChats: () => [{ paneId: 'p', status: 'working' }] }, { op: 'herdrChats' })).toEqual([
             { paneId: 'p', status: 'working' },
         ]);
+        await personalHostOp(a, {}, { op: 'pushPhone', threadId: 'main', title: 'Alma', body: 'Reminder', messageId: 'm1' });
+        expect(pushPhone).toHaveBeenCalledWith('main', 'Alma', 'Reminder', 'm1');
         await personalHostOp(a, {}, { op: 'stateChanged', snapshot: { settings: { threadId: 'other' }, overBudget: true, budgetText: 'b' } });
         expect(a.settings().threadId).toBe('other');
         expect(broadcast).toHaveBeenCalledWith('personal_state_changed', {});

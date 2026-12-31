@@ -4,6 +4,7 @@ import {
     MobilePushService,
     findDuplicateDevices,
     isValidDeviceToken,
+    replyCollapseId,
     type MobilePushDevice,
     type MobilePushFrame,
 } from './mobile-push';
@@ -129,6 +130,57 @@ describe('MobilePushService.notify', () => {
         expect(alert.body.length).toBeLessThanOrEqual(180);
         expect(alert.body).not.toMatch(/\n/);
         expect(frame!.notifications[0].payload.alma).toEqual({ kind: 'question', threadId: 't', requestId: 'q1' });
+    });
+
+    it('keeps five offline Android replies independent while preserving the legacy key', () => {
+        const { service } = harness();
+        service.registerDevice({ token: FCM_TOKEN, platform: 'android' });
+        const reply = { kind: 'reply' as const, threadId: 'chat', title: 'Alma', body: 'News' };
+        for (const messageId of ['1', '2', '3', '4', '5']) {
+            const n = service.notify({ ...reply, data: { messageId } })!.notifications[0];
+            expect(n).not.toHaveProperty('collapseId');
+            expect(n.payload).toMatchObject({ data: { messageId } });
+        }
+        expect(service.notify(reply)!.notifications[0].collapseId).toBe('reply:chat');
+    });
+
+    it('gives distinct reply messages in the same thread distinct collapseIds while coalescing retries', () => {
+        const { service } = harness();
+        service.registerDevice({ token: TOKEN_A, platform: 'ios' });
+        service.registerDevice({ token: FCM_TOKEN, platform: 'android' });
+
+        const f1 = service.notify({ threadId: 'my3426odzatux3u9hgx', title: 'Alma', body: 'Reminder 1', kind: 'reply', data: { messageId: 'efbcced7' } });
+        const f2 = service.notify({ threadId: 'my3426odzatux3u9hgx', title: 'Alma', body: 'Reminder 2', kind: 'reply', data: { messageId: '11d22bd5' } });
+        const retry1 = service.notify({ threadId: 'my3426odzatux3u9hgx', title: 'Alma', body: 'Reminder 1', kind: 'reply', data: { messageId: 'efbcced7' } });
+
+        expect(f1!.notifications[0].collapseId).toBe('reply:my3426odzatux3u9hgx:efbcced7');
+        expect(f2!.notifications[0].collapseId).toBe('reply:my3426odzatux3u9hgx:11d22bd5');
+        expect(f1!.notifications[0].collapseId).not.toBe(f2!.notifications[0].collapseId);
+        // FCM only queues four different collapse keys. The phone groups
+        // independent data messages and coalesces retries by messageId.
+        for (const [frame, id] of [
+            [f1, 'efbcced7'],
+            [f2, '11d22bd5'],
+            [retry1, 'efbcced7'],
+        ] as const) {
+            const android = frame!.notifications[1];
+            expect(android).not.toHaveProperty('collapseId');
+            expect(android.payload).toMatchObject({ data: { messageId: id } });
+        }
+        // Retrying the same message still coalesces under the same collapseId.
+        expect(retry1!.notifications[0].collapseId).toBe(f1!.notifications[0].collapseId);
+
+        // Long threadId + messageId (> 64 UTF-8 bytes) stays within APNs's 64-byte limit without losing uniqueness.
+        const longThread = '550e8400-e29b-41d4-a716-446655440000';
+        const longA = replyCollapseId(longThread, '6ba7b810-9dad-11d1-80b4-00c04fd430c8');
+        const longB = replyCollapseId(longThread, '6ba7b810-9dad-11d1-80b4-00c04fd430c9');
+        expect(longA).toBe('reply:h:a57d27f0aae4d977');
+        expect(Buffer.byteLength(longA, 'utf8')).toBeLessThanOrEqual(64);
+        expect(longA).not.toBe(longB);
+        // Non-ASCII UTF-8 bytes are also bounded to 64 bytes.
+        const cjk = replyCollapseId('线程'.repeat(10), '消息'.repeat(5));
+        expect(Buffer.byteLength(cjk, 'utf8')).toBeLessThanOrEqual(64);
+        expect(cjk).toMatch(/^reply:h:[0-9a-f]{16}$/);
     });
 });
 

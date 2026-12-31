@@ -35,7 +35,7 @@ type Host interface {
 	UpdateNoticeMeta(ctx context.Context, messageID string, meta *jsonx.Object)
 	CreateThread(ctx context.Context, title, model string, meta *jsonx.Object) (string, error)
 	MessageText(ctx context.Context, messageID string) string
-	PushPhone(ctx context.Context, threadID, title, body string)
+	PushPhone(ctx context.Context, threadID, title, body, messageID string)
 	CostOf(ctx context.Context, model string, usage any) float64
 	// SmallText is a quick completion from the tool model, or from model
 	// when given; "" for none.
@@ -87,7 +87,7 @@ func (nopHost) ThreadModel(context.Context, string) string               { retur
 func (nopHost) DefaultModel(context.Context) string                      { return "" }
 func (nopHost) UpdateNoticeMeta(context.Context, string, *jsonx.Object)  {}
 func (nopHost) MessageText(context.Context, string) string               { return "" }
-func (nopHost) PushPhone(context.Context, string, string, string)        {}
+func (nopHost) PushPhone(context.Context, string, string, string, string) {}
 func (nopHost) CostOf(context.Context, string, any) float64              { return 0 }
 func (nopHost) SmallText(context.Context, string, string, string) string { return "" }
 func (nopHost) RecentThreads(context.Context) []TriageCandidate          { return nil }

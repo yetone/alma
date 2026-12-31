@@ -44,7 +44,7 @@ func TestReplyNotifySkipsNoOutput(t *testing.T) {
 		}
 	}
 	for _, body := range []string{"（无输出）", "**no output**", "Done: tests pass"} {
-		s.pushPhoneGo(ctx, "t1", "Alma", body)
+		s.pushPhoneGo(ctx, "t1", "Alma", body, "m1")
 	}
 	want := []string{
 		"reply|herdr · alma|Deployed.",

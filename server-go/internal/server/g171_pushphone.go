@@ -9,6 +9,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"strings"
 
 	"github.com/yetone/alma/server-go/internal/mobilepush"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -22,7 +23,7 @@ func (s *Server) personalPushPhoneGo(h *personal.NodeHost) {
 }
 
 // pushPhoneGo is firePhoneReplyNotification; false leaves it to Node.
-func (s *Server) pushPhoneGo(ctx context.Context, threadID, title, body string) bool {
+func (s *Server) pushPhoneGo(ctx context.Context, threadID, title, body, messageID string) bool {
 	if s.Push == nil {
 		return false
 	}
@@ -37,7 +38,11 @@ func (s *Server) pushPhoneGo(ctx context.Context, threadID, title, body string) 
 	if !has || s.atDesk() {
 		return true
 	}
-	frame, err := s.Push.Notify(ctx, mobilepush.Content{ThreadID: threadID, Title: title, Body: body, Kind: "reply"})
+	c := mobilepush.Content{ThreadID: threadID, Title: title, Body: body, Kind: "reply"}
+	if msgID := strings.TrimSpace(messageID); msgID != "" {
+		c.Data = [][2]string{{"messageId", msgID}}
+	}
+	frame, err := s.Push.Notify(ctx, c)
 	if err != nil {
 		log.Printf("[ReplyNotification] thread %s: %v", threadID, err)
 		return true // sent or not, never twice
