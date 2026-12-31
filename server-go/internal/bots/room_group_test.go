@@ -1351,3 +1351,84 @@ func TestRoomRoundRunsOnOneConnection(t *testing.T) {
 		t.Fatal("the round never finished on one connection")
 	}
 }
+
+func TestRoomClaimedAndReviewTriageGate(t *testing.T) {
+	g := newGroupFixture(t)
+	alma, _ := g.orch.Registry.GetBot(g.ctx, DefaultBotID)
+
+	// No active goal -> unclaimed.
+	if g.orch.roomClaimed(g.ctx, g.room.ThreadID) {
+		t.Fatal("roomClaimed = true with no goal, want false")
+	}
+
+	if _, err := g.orch.Goals.UpsertGoal(g.ctx, g.room.ThreadID, UpsertGoalInput{Title: "Ship Feature"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		status string
+		want   bool
+	}{
+		{"planning", true},
+		{"awaiting_plan_ok", true},
+		{"executing", true},
+		{"review", true},
+		{"done", false},
+		{"cancelled", false},
+	} {
+		if _, err := g.orch.Goals.SetGoalStatus(g.ctx, g.room.ThreadID, tc.status); err != nil {
+			t.Fatalf("SetGoalStatus(%s): %v", tc.status, err)
+		}
+		if got := g.orch.roomClaimed(g.ctx, g.room.ThreadID); got != tc.want {
+			t.Errorf("roomClaimed(status=%q) = %v, want %v", tc.status, got, tc.want)
+		}
+	}
+
+	// After >10m without human message (humanAt=zero, oldHuman > 10m ago), a lapped
+	// bot conversation (sinceHuman=3 > distinct=2) must reach triage LLM in review,
+	// while still enforcing roomHardLoopCap and capping done/cancelled as lapped.
+	now := time.Now()
+	oldHuman := RoomLine{ID: "h", Kind: "human", Text: "Build this end-to-end", Seq: 1, At: now.Add(-15 * time.Minute)}
+	botLine := func(seq int64, id string) RoomLine {
+		return RoomLine{ID: fmt.Sprintf("b%d", seq), Kind: "bot", BotID: id, Slug: id, Name: id, Text: fmt.Sprintf("update %d", seq), Seq: seq, At: now}
+	}
+	lap := []RoomLine{oldHuman, botLine(2, g.des.ID), botLine(3, g.dev.ID), botLine(4, g.des.ID)}
+
+	g.host.mu.Lock()
+	g.host.smallFn = nil
+	g.host.smallReply = `{"actionable": true, "reason": "review check needed"}`
+	g.host.smallCalls = 0
+	g.host.mu.Unlock()
+
+	if _, err := g.orch.Goals.SetGoalStatus(g.ctx, g.room.ThreadID, "review"); err != nil {
+		t.Fatal(err)
+	}
+	ok, _, why := g.orch.roomTriageGate(g.ctx, g.host, g.room, alma, lap, lap[3:], nil, time.Time{}, "")
+	if !ok || !strings.HasPrefix(why, "triage: ") {
+		t.Fatalf("review goal after >10m lapped: ok=%v why=%q, want triage wake", ok, why)
+	}
+	g.host.mu.Lock()
+	callsAfterReview := g.host.smallCalls
+	g.host.mu.Unlock()
+	if callsAfterReview != 1 {
+		t.Fatalf("expected 1 triage LLM call in review, got %d", callsAfterReview)
+	}
+
+	// Hard loop cap still applies in review.
+	long := []RoomLine{oldHuman}
+	for i := range roomHardLoopCap {
+		long = append(long, botLine(int64(i+2), []string{g.des.ID, g.dev.ID}[i%2]))
+	}
+	if ok, _, why := g.orch.roomTriageGate(g.ctx, g.host, g.room, alma, long, long[len(long)-1:], nil, time.Time{}, ""); ok || why != "loop-cap" {
+		t.Fatalf("review goal at hard loop cap: ok=%v why=%q, want loop-cap", ok, why)
+	}
+
+	// Terminal statuses done/cancelled still hit loop-cap (lapped) after >10m.
+	for _, terminal := range []string{"done", "cancelled"} {
+		if _, err := g.orch.Goals.SetGoalStatus(g.ctx, g.room.ThreadID, terminal); err != nil {
+			t.Fatal(err)
+		}
+		if ok, _, why := g.orch.roomTriageGate(g.ctx, g.host, g.room, alma, lap, lap[3:], nil, time.Time{}, ""); ok || why != "loop-cap (lapped)" {
+			t.Fatalf("%s goal after >10m lapped: ok=%v why=%q, want loop-cap (lapped)", terminal, ok, why)
+		}
+	}
+}

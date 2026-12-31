@@ -144,15 +144,16 @@ func roomLineLabel(l RoomLine) string {
 	return "Bot"
 }
 
-// roomClaimed reports whether the room has goal work in flight, which lets
-// bots keep talking past one lap (up to roomHardLoopCap).
+// roomClaimed reports whether the room has goal work in flight (including
+// post-execution review), which lets bots keep talking past one lap (up to
+// roomHardLoopCap).
 func (o *Orchestrator) roomClaimed(ctx context.Context, threadID string) bool {
 	g, _ := o.Goals.GetActiveGoal(ctx, threadID)
 	if g == nil {
 		return false
 	}
 	switch g.Status {
-	case "planning", "awaiting_plan_ok", "executing":
+	case "planning", "awaiting_plan_ok", "executing", "review":
 		return true
 	}
 	return false

@@ -1400,15 +1400,20 @@ func (o *Orchestrator) DispatchReadyGoalTasks(ctx context.Context, roomThreadID 
 
 	var started []DispatchedRunInfo
 	for _, task := range ready {
-		owner, _ := o.Registry.GetBot(ctx, task.OwnerBotID)
+		owner, err := o.Registry.GetBot(ctx, task.OwnerBotID)
+		if err != nil {
+			continue
+		}
 		if owner == nil || !owner.Enabled {
 			st := "failed"
 			msg := fmt.Sprintf("Owner bot %q is unavailable", task.OwnerBotID)
 			_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{Status: &st, ResultSummary: &msg})
 			continue
 		}
-		running := "running"
-		_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{Status: &running})
+		claimed, err := o.Goals.ClaimTaskForDispatch(ctx, roomThreadID, goal.ID, task.ID)
+		if err != nil || !claimed {
+			continue
+		}
 		roomTitle := roomThreadID
 		if room != nil {
 			roomTitle = room.Title
@@ -1439,25 +1444,19 @@ func (o *Orchestrator) DispatchReadyGoalTasks(ctx context.Context, roomThreadID 
 			SourceThreadID: roomThreadID,
 			Model:          model,
 		})
-		if err != nil {
-			st := "failed"
-			msg := err.Error()
-			_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{Status: &st, ResultSummary: &msg})
+		if err != nil || info == nil {
+			msg := "Task dispatch returned no run info"
+			if err != nil {
+				msg = err.Error()
+				if msg == "" {
+					msg = "Task dispatch failed"
+				}
+			}
+			_, _, _ = o.Goals.CompleteTaskRun(context.WithoutCancel(ctx), roomThreadID, task.ID, "", "", "failed", msg)
 			continue
 		}
-		if info != nil {
-			var rid, rtid *string
-			if info.ID != "" {
-				v := info.ID
-				rid = &v
-			}
-			if info.ThreadID != "" {
-				v := info.ThreadID
-				rtid = &v
-			}
-			_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{RunID: rid, RunThreadID: rtid})
-			started = append(started, *info)
-		}
+		_, _ = o.Goals.SetTaskRunInfo(context.WithoutCancel(ctx), roomThreadID, task.ID, info.ID, info.ThreadID)
+		started = append(started, *info)
 	}
 	return started
 }
@@ -1465,10 +1464,6 @@ func (o *Orchestrator) DispatchReadyGoalTasks(ctx context.Context, roomThreadID 
 // OnBackgroundRunFinished handles completion of a goal task's background run.
 func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID, goalTaskID, runID, runThreadID, status, summary, errText string) {
 	if roomThreadID == "" || goalTaskID == "" {
-		return
-	}
-	task, err := o.Goals.GetTaskByID(ctx, goalTaskID)
-	if err != nil || task == nil {
 		return
 	}
 	failed := status == "failed" || status == "skipped"
@@ -1485,16 +1480,10 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	} else if sum == "" {
 		sum = "Completed"
 	}
-	var ridPtr, rthPtr *string
-	if runID != "" {
-		ridPtr = &runID
+	task, updated, err := o.Goals.CompleteTaskRun(ctx, roomThreadID, goalTaskID, runID, runThreadID, st, sum)
+	if err != nil || !updated || task == nil {
+		return
 	}
-	if runThreadID != "" {
-		rthPtr = &runThreadID
-	}
-	_, _ = o.Goals.UpdateTask(ctx, task.ID, UpdateGoalTaskInput{
-		Status: &st, ResultSummary: &sum, RunID: ridPtr, RunThreadID: rthPtr,
-	})
 
 	owner, _ := o.Registry.GetBot(ctx, task.OwnerBotID)
 	prefix := fmt.Sprintf(`Finished "%s":`, task.Title)
@@ -1521,22 +1510,22 @@ func (o *Orchestrator) OnBackgroundRunFinished(ctx context.Context, roomThreadID
 	dispatched := o.DispatchReadyGoalTasks(ctx, roomThreadID)
 
 	// Check if all tasks finished → move goal to review & wake lead/reviewer,
-	// or wake room bots when remaining todo tasks are blocked on a failed dependency.
+	// or wake room bots when remaining todo/blocked tasks cannot auto-dispatch.
 	goal, _ := o.Goals.GetActiveGoal(ctx, roomThreadID)
-	if goal != nil && goal.Status == "executing" && len(goal.Tasks) > 0 {
+	if goal != nil && goal.ID == task.GoalID && goal.Status == "executing" && len(goal.Tasks) > 0 {
 		hasActive := false
-		hasTodo := false
+		hasPending := false
 		for _, t := range goal.Tasks {
 			switch t.Status {
 			case "running", "waiting_approval":
 				hasActive = true
-			case "todo":
-				hasTodo = true
+			case "todo", "blocked":
+				hasPending = true
 			}
 		}
 		if !hasActive && len(dispatched) == 0 {
-			if !hasTodo {
-				_, _ = o.Goals.SetGoalStatus(ctx, roomThreadID, "review")
+			if !hasPending {
+				_, _ = o.Goals.TryMarkGoalReview(ctx, roomThreadID, goal.ID)
 			}
 			room, _ := o.GetRoom(ctx, roomThreadID)
 			if room != nil && !room.Paused {

@@ -301,6 +301,7 @@ type fakeHost struct {
 	startedTurns []StartBotTurnOpts
 	posted       []postedMsg
 	dispatched   []DispatchGoalTaskInput
+	dispatchFn   func(ctx context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error)
 	msgTexts     map[string]string
 	msgSeq       int
 	nextCost     float64
@@ -665,10 +666,14 @@ func (f *fakeHost) Broadcast(_ context.Context, typ string, data any) {
 	f.events = append(f.events, fakeEvent{typ, data})
 	f.evMu.Unlock()
 }
-func (f *fakeHost) DispatchTask(_ context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+func (f *fakeHost) DispatchTask(ctx context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
 	f.mu.Lock()
 	f.dispatched = append(f.dispatched, in)
+	fn := f.dispatchFn
 	f.mu.Unlock()
+	if fn != nil {
+		return fn(ctx, in)
+	}
 	return &DispatchedRunInfo{ID: "run_" + in.GoalTaskID, ThreadID: "th_" + in.GoalTaskID, Status: "running"}, nil
 }
 
@@ -1123,4 +1128,1434 @@ func TestPlainChatToolCallSpeaksAsAlma(t *testing.T) {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}
+}
+
+func TestGoalReviewTransitionOnAddAndUpdateTask(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+	des, err := reg.CreateBot(ctx, CreateBotInput{Name: "Des", Slug: "des"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orch := NewOrchestrator(reg)
+	fastRoomTiming(t, orch)
+	host := &fakeHost{db: db, msgTexts: map[string]string{}}
+	orch.Attach(host)
+
+	r := router.New("")
+	Register(r, RoutesDeps{Orchestrator: orch})
+	doReq := func(method, path string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		var raw []byte
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+			raw = buf.Bytes()
+		}
+		req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		rt := r.Lookup(req)
+		if rt == nil {
+			t.Fatalf("route not found: %s %s", method, path)
+		}
+		if err := rt.Handler(rec, req, raw, false); err != nil {
+			t.Fatalf("handler error on %s %s: %v", method, path, err)
+		}
+		return rec
+	}
+
+	room, err := orch.CreateRoom(ctx, CreateRoomInput{
+		Title:        "Review Transition Room",
+		MemberBotIDs: []string{des.ID, dev.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Ship v2"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// AddTask boundary preservation: planning, awaiting_plan_ok, done, cancelled stay unchanged;
+	// review flips to executing.
+	for _, tc := range []struct {
+		startStatus string
+		wantStatus  string
+	}{
+		{"planning", "planning"},
+		{"awaiting_plan_ok", "awaiting_plan_ok"},
+		{"review", "executing"},
+		{"done", "done"},
+		{"cancelled", "cancelled"},
+	} {
+		if _, err := orch.Goals.SetGoalStatus(ctx, room.ThreadID, tc.startStatus); err != nil {
+			t.Fatalf("SetGoalStatus(%s): %v", tc.startStatus, err)
+		}
+		if _, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{
+			Title:      "Task from " + tc.startStatus,
+			OwnerBotID: dev.ID,
+		}); err != nil {
+			t.Fatalf("AddTask from %s: %v", tc.startStatus, err)
+		}
+		g, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.Status != tc.wantStatus {
+			t.Errorf("AddTask when goal=%s: got goal status %q, want %q", tc.startStatus, g.Status, tc.wantStatus)
+		}
+	}
+
+	// POST /api/rooms/:threadId/goal/tasks on review flips to executing and dispatches immediately.
+	room2, err := orch.CreateRoom(ctx, CreateRoomInput{
+		Title:        "POST Dispatch Room",
+		MemberBotIDs: []string{des.ID, dev.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orch.Goals.UpsertGoal(ctx, room2.ThreadID, UpsertGoalInput{Title: "Post Test", Status: "review"}); err != nil {
+		t.Fatal(err)
+	}
+	host.mu.Lock()
+	host.dispatched = nil
+	host.mu.Unlock()
+	rec := doReq("POST", "/api/rooms/"+room2.ThreadID+"/goal/tasks", map[string]any{
+		"title":      "Follow-up Fix",
+		"ownerBotId": dev.ID,
+	})
+	if rec.Code != 200 {
+		t.Fatalf("POST /goal/tasks: %d %s", rec.Code, rec.Body.String())
+	}
+	var postTask BotGoalTask
+	if err := json.Unmarshal(rec.Body.Bytes(), &postTask); err != nil {
+		t.Fatalf("unmarshal POST task: %v", err)
+	}
+	if postTask.Status != "running" || postTask.RunID == nil || *postTask.RunID == "" {
+		t.Errorf("POST /goal/tasks on review goal: got status=%q runId=%v, want running with runId", postTask.Status, postTask.RunID)
+	}
+	g2, _ := orch.Goals.GetActiveGoal(ctx, room2.ThreadID)
+	if g2 == nil || g2.Status != "executing" {
+		t.Errorf("POST /goal/tasks on review goal: got goal status=%v, want executing", g2)
+	}
+	host.mu.Lock()
+	if len(host.dispatched) != 1 || host.dispatched[0].GoalTaskID != postTask.ID {
+		t.Errorf("POST /goal/tasks on review goal: dispatched=%+v, want 1 dispatch for %s", host.dispatched, postTask.ID)
+	}
+	host.mu.Unlock()
+
+	// UpdateTask on review goal: metadata-only, finished statuses, or invalid status keep review;
+	// unfinished statuses flip review -> executing.
+	doneSt := "done"
+	if _, err := orch.Goals.UpdateTask(ctx, postTask.ID, UpdateGoalTaskInput{Status: &doneSt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orch.Goals.SetGoalStatus(ctx, room2.ThreadID, "review"); err != nil {
+		t.Fatal(err)
+	}
+
+	newTitle := "Renamed Follow-up"
+	if _, err := orch.Goals.UpdateTask(ctx, postTask.ID, UpdateGoalTaskInput{
+		Title:       &newTitle,
+		AddArtifact: &BotGoalArtifact{Label: "Doc", URI: "https://example.com/doc"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := orch.Goals.GetActiveGoal(ctx, room2.ThreadID); g.Status != "review" {
+		t.Errorf("metadata-only UpdateTask flipped review goal to %q", g.Status)
+	}
+
+	for _, keepSt := range []string{"done", "failed", "review", "invalid_status"} {
+		st := keepSt
+		if _, err := orch.Goals.UpdateTask(ctx, postTask.ID, UpdateGoalTaskInput{Status: &st}); err != nil {
+			t.Fatal(err)
+		}
+		if g, _ := orch.Goals.GetActiveGoal(ctx, room2.ThreadID); g.Status != "review" {
+			t.Errorf("UpdateTask(status=%q) flipped review goal to %q", keepSt, g.Status)
+		}
+	}
+
+	for _, flipSt := range []string{"todo", "running", "waiting_approval", "blocked"} {
+		if _, err := orch.Goals.SetGoalStatus(ctx, room2.ThreadID, "review"); err != nil {
+			t.Fatal(err)
+		}
+		st := flipSt
+		if _, err := orch.Goals.UpdateTask(ctx, postTask.ID, UpdateGoalTaskInput{Status: &st}); err != nil {
+			t.Fatal(err)
+		}
+		if g, _ := orch.Goals.GetActiveGoal(ctx, room2.ThreadID); g.Status != "executing" {
+			t.Errorf("UpdateTask(status=%q) on review goal: got goal status=%q, want executing", flipSt, g.Status)
+		}
+	}
+
+	// UpdateTask with unfinished status must NOT flip planning/awaiting_plan_ok/done/cancelled.
+	for _, boundary := range []string{"planning", "awaiting_plan_ok", "done", "cancelled"} {
+		if _, err := orch.Goals.SetGoalStatus(ctx, room2.ThreadID, boundary); err != nil {
+			t.Fatal(err)
+		}
+		st := "todo"
+		if _, err := orch.Goals.UpdateTask(ctx, postTask.ID, UpdateGoalTaskInput{Status: &st}); err != nil {
+			t.Fatal(err)
+		}
+		if g, _ := orch.Goals.GetActiveGoal(ctx, room2.ThreadID); g.Status != boundary {
+			t.Errorf("UpdateTask(status=todo) when goal=%q: got %q, want unchanged", boundary, g.Status)
+		}
+	}
+
+	// PUT /api/rooms/:threadId/goal/tasks/:taskId with status="todo" flips review -> executing,
+	// dispatches immediately, and returns re-read running task.
+	if _, err := orch.Goals.UpdateTask(ctx, postTask.ID, UpdateGoalTaskInput{Status: &doneSt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := orch.Goals.SetGoalStatus(ctx, room2.ThreadID, "review"); err != nil {
+		t.Fatal(err)
+	}
+	host.mu.Lock()
+	host.dispatched = nil
+	host.mu.Unlock()
+
+	rec = doReq("PUT", "/api/rooms/"+room2.ThreadID+"/goal/tasks/"+postTask.ID, map[string]any{
+		"status": "todo",
+	})
+	if rec.Code != 200 {
+		t.Fatalf("PUT /goal/tasks/:id status=todo: %d %s", rec.Code, rec.Body.String())
+	}
+	var putTask BotGoalTask
+	if err := json.Unmarshal(rec.Body.Bytes(), &putTask); err != nil {
+		t.Fatalf("unmarshal PUT task: %v", err)
+	}
+	if putTask.Status != "running" || putTask.RunID == nil || *putTask.RunID == "" {
+		t.Errorf("PUT /goal/tasks/:id status=todo on review goal: got status=%q runId=%v, want running with runId", putTask.Status, putTask.RunID)
+	}
+	if g, _ := orch.Goals.GetActiveGoal(ctx, room2.ThreadID); g.Status != "executing" {
+		t.Errorf("PUT /goal/tasks/:id status=todo: got goal status=%q, want executing", g.Status)
+	}
+	host.mu.Lock()
+	if len(host.dispatched) != 1 || host.dispatched[0].GoalTaskID != postTask.ID {
+		t.Errorf("PUT /goal/tasks/:id status=todo: dispatched=%+v, want 1 dispatch for %s", host.dispatched, postTask.ID)
+	}
+	host.mu.Unlock()
+
+	// PUT /goal/tasks/:id updating dependsOn=[] unblocks a waiting todo task and dispatches it.
+	depTask, err := orch.Goals.AddTask(ctx, room2.ThreadID, AddGoalTaskInput{
+		Title:      "Blocked By PostTask",
+		OwnerBotID: des.ID,
+		DependsOn:  []string{postTask.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.mu.Lock()
+	host.dispatched = nil
+	host.mu.Unlock()
+	rec = doReq("PUT", "/api/rooms/"+room2.ThreadID+"/goal/tasks/"+depTask.ID, map[string]any{
+		"dependsOn": []string{},
+	})
+	if rec.Code != 200 {
+		t.Fatalf("PUT /goal/tasks/:id dependsOn=[]: %d %s", rec.Code, rec.Body.String())
+	}
+	var unblocked BotGoalTask
+	if err := json.Unmarshal(rec.Body.Bytes(), &unblocked); err != nil {
+		t.Fatal(err)
+	}
+	if unblocked.Status != "running" || unblocked.RunID == nil || *unblocked.RunID == "" {
+		t.Errorf("PUT /goal/tasks/:id dependsOn=[]: got status=%q runId=%v, want running with runId", unblocked.Status, unblocked.RunID)
+	}
+	host.mu.Lock()
+	if len(host.dispatched) != 1 || host.dispatched[0].GoalTaskID != depTask.ID {
+		t.Errorf("PUT /goal/tasks/:id dependsOn=[]: dispatched=%+v, want 1 dispatch for %s", host.dispatched, depTask.ID)
+	}
+	host.mu.Unlock()
+}
+
+func TestOnBackgroundRunFinishedGuardsAndBlockedTask(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("ignores_stale_runID", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Stale Run Room", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Goal", Status: "executing"}); err != nil {
+			t.Fatal(err)
+		}
+		t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Build", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		running := "running"
+		curRun := "run_current"
+		if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &running, RunID: &curRun}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Stale run completion must be completely ignored.
+		orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_stale", "th_stale", "done", "stale result", "")
+
+		gotTask, err := orch.Goals.GetTaskByID(ctx, t1.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotTask.Status != "running" || gotTask.RunID == nil || *gotTask.RunID != "run_current" {
+			t.Errorf("stale run mutated task: status=%q runID=%v, want running/run_current", gotTask.Status, gotTask.RunID)
+		}
+		g, _ := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+		if g.Status != "executing" {
+			t.Errorf("stale run flipped goal to %q, want executing", g.Status)
+		}
+		host.mu.Lock()
+		postedCount := len(host.posted)
+		host.mu.Unlock()
+		if postedCount != 0 {
+			t.Errorf("stale run posted %d message(s), want 0", postedCount)
+		}
+
+		// Matching runID completes normally and moves goal to review.
+		orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "run_current", "th_current", "done", "real result", "")
+		gotTask, _ = orch.Goals.GetTaskByID(ctx, t1.ID)
+		if gotTask.Status != "done" {
+			t.Errorf("matching run did not complete task: got %q", gotTask.Status)
+		}
+		g, _ = orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+		if g.Status != "review" {
+			t.Errorf("matching run did not flip goal to review: got %q", g.Status)
+		}
+	})
+
+	t.Run("ignores_non_matching_task_goalID", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Goal Match Room", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g1, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Old Goal", Status: "executing"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldTask, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Old Task", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		running := "running"
+		oldRun := "run_old_goal"
+		if _, err := orch.Goals.UpdateTask(ctx, oldTask.ID, UpdateGoalTaskInput{Status: &running, RunID: &oldRun}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.SetGoalStatus(ctx, room.ThreadID, "done"); err != nil {
+			t.Fatal(err)
+		}
+
+		// Create a new active goal in the same room with a finished task, currently still executing.
+		g2, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "New Goal", Status: "executing"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g2.ID == g1.ID {
+			t.Fatal("expected distinct new goal ID")
+		}
+		newTask, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "New Task", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := "done"
+		if _, err := orch.Goals.UpdateTask(ctx, newTask.ID, UpdateGoalTaskInput{Status: &done}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Finishing oldTask (from g1) must NOT flip active goal g2 to review.
+		orch.OnBackgroundRunFinished(ctx, room.ThreadID, oldTask.ID, oldRun, "th_old", "done", "late old goal finish", "")
+
+		gActive, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gActive.ID != g2.ID || gActive.Status != "executing" {
+			t.Errorf("non-matching task goalID flipped active goal: id=%s status=%q, want id=%s status=executing", gActive.ID, gActive.Status, g2.ID)
+		}
+	})
+
+	t.Run("keeps_executing_and_wakes_room_on_blocked_task", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		des, err := reg.CreateBot(ctx, CreateBotInput{Name: "Des", Slug: "des"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Blocked Task Room", MemberBotIDs: []string{des.ID, dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Blocked Goal", Status: "executing"}); err != nil {
+			t.Fatal(err)
+		}
+		t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Step 1", OwnerBotID: des.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t2, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Step 2", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		running, blocked := "running", "blocked"
+		run1 := "run_step1"
+		if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &running, RunID: &run1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.UpdateTask(ctx, t2.ID, UpdateGoalTaskInput{Status: &blocked}); err != nil {
+			t.Fatal(err)
+		}
+
+		orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, run1, "th_1", "done", "Step 1 complete", "")
+
+		g, err := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g.Status != "executing" {
+			t.Errorf("blocked task present: got goal status=%q, want executing", g.Status)
+		}
+		orch.mu.Lock()
+		st := orch.rooms[room.ThreadID]
+		woke := st != nil && st.activeLocked()
+		orch.mu.Unlock()
+		if !woke {
+			t.Error("expected room bots to wake when remaining task is blocked and no active tasks remain")
+		}
+	})
+}
+
+func TestGoalConcurrencyNoTornReviewAndNoDoubleDispatch(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("race_finish_with_add_task", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Race AddTask", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.PauseRoom(ctx, room.ThreadID, "db race only"); err != nil {
+			t.Fatal(err)
+		}
+
+		for i := range 25 {
+			if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: fmt.Sprintf("Iter %d", i), Status: "done"}); err != nil {
+				t.Fatal(err)
+			}
+			goal, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: fmt.Sprintf("Goal %d", i), Status: "executing"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "T1", OwnerBotID: dev.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			running := "running"
+			rid := fmt.Sprintf("run_%d", i)
+			if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &running, RunID: &rid}); err != nil {
+				t.Fatal(err)
+			}
+
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			wg.Add(2)
+			var addErr error
+			go func() {
+				defer wg.Done()
+				<-start
+				orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, rid, "th_1", "done", "done", "")
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				if d := time.Duration(i%6) * time.Millisecond; d > 0 {
+					time.Sleep(d)
+				}
+				_, addErr = orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "T2", OwnerBotID: dev.ID})
+			}()
+			close(start)
+			wg.Wait()
+			if addErr != nil {
+				t.Fatalf("iter %d AddTask: %v", i, addErr)
+			}
+
+			g, err := orch.Goals.GetGoalByID(ctx, goal.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasUnfinished := false
+			for _, task := range g.Tasks {
+				switch task.Status {
+				case "todo", "running", "waiting_approval", "blocked":
+					hasUnfinished = true
+				}
+			}
+			if !hasUnfinished {
+				t.Fatalf("iter %d: expected newly added task to remain unfinished, tasks=%+v", i, g.Tasks)
+			}
+			if g.Status == "review" {
+				t.Fatalf("iter %d: torn state! unfinished task exists while goal status=review (tasks=%+v)", i, g.Tasks)
+			}
+		}
+	})
+
+	t.Run("race_finish_with_update_task_running", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Race UpdateTask", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.PauseRoom(ctx, room.ThreadID, "db race only"); err != nil {
+			t.Fatal(err)
+		}
+
+		for i := range 25 {
+			if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: fmt.Sprintf("Done %d", i), Status: "done"}); err != nil {
+				t.Fatal(err)
+			}
+			goal, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: fmt.Sprintf("Goal %d", i), Status: "executing"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "T1", OwnerBotID: dev.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t2, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "T2", OwnerBotID: dev.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			running, done := "running", "done"
+			rid := fmt.Sprintf("run_u_%d", i)
+			if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &running, RunID: &rid}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := orch.Goals.UpdateTask(ctx, t2.ID, UpdateGoalTaskInput{Status: &done}); err != nil {
+				t.Fatal(err)
+			}
+
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			wg.Add(2)
+			var updErr error
+			go func() {
+				defer wg.Done()
+				<-start
+				orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, rid, "th_1", "done", "done", "")
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				st := "running"
+				_, updErr = orch.Goals.UpdateTask(ctx, t2.ID, UpdateGoalTaskInput{Status: &st})
+			}()
+			close(start)
+			wg.Wait()
+			if updErr != nil {
+				t.Fatalf("iter %d UpdateTask: %v", i, updErr)
+			}
+
+			g, err := orch.Goals.GetGoalByID(ctx, goal.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if g.Status == "review" {
+				t.Fatalf("iter %d: torn state! task t2 is running while goal status=review (tasks=%+v)", i, g.Tasks)
+			}
+		}
+	})
+
+	t.Run("race_dispatch_ready_no_double_dispatch", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Race Dispatch", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Parallel Ready", Status: "executing"}); err != nil {
+			t.Fatal(err)
+		}
+		var taskIDs []string
+		for i := range 4 {
+			tk, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: fmt.Sprintf("Ready %d", i), OwnerBotID: dev.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			taskIDs = append(taskIDs, tk.ID)
+		}
+
+		const workers = 8
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				<-start
+				orch.DispatchReadyGoalTasks(ctx, room.ThreadID)
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		host.mu.Lock()
+		dispatched := append([]DispatchGoalTaskInput(nil), host.dispatched...)
+		host.mu.Unlock()
+
+		counts := map[string]int{}
+		for _, d := range dispatched {
+			counts[d.GoalTaskID]++
+		}
+		if len(dispatched) != len(taskIDs) {
+			t.Fatalf("expected exactly %d total dispatches, got %d (counts=%v)", len(taskIDs), len(dispatched), counts)
+		}
+		for _, id := range taskIDs {
+			if counts[id] != 1 {
+				t.Errorf("task %s dispatched %d times, want 1", id, counts[id])
+			}
+		}
+	})
+}
+
+func TestTryMarkGoalReviewAndClaimTaskForDispatch(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+	dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gb := NewGoalBoard(reg)
+	var emits []string
+	gb.SetOnChange(func(roomThreadID string) {
+		emits = append(emits, roomThreadID)
+	})
+	roomID := "room_atomic_goal"
+	_, _ = db.Exec(`INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?, 'Atomic Room', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, roomID)
+	_, _ = db.Exec(`INSERT INTO bot_rooms (thread_id, title, mode, created_at, updated_at) VALUES (?, 'Atomic Room', 'group', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, roomID)
+
+	// Canonical unfinished status predicate.
+	for _, st := range []string{"todo", "running", "waiting_approval", "blocked"} {
+		if !isUnfinishedGoalTaskStatus(st) {
+			t.Errorf("isUnfinishedGoalTaskStatus(%q) = false, want true", st)
+		}
+	}
+	for _, st := range []string{"done", "review", "failed", ""} {
+		if isUnfinishedGoalTaskStatus(st) {
+			t.Errorf("isUnfinishedGoalTaskStatus(%q) = true, want false", st)
+		}
+	}
+
+	goal, err := gb.UpsertGoal(ctx, roomID, UpsertGoalInput{Title: "Atomic Goal", Status: "executing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Empty goalID or goal with 0 tasks refuses to flip and does not emit.
+	emits = nil
+	if flipped, err := gb.TryMarkGoalReview(ctx, roomID, ""); err != nil || flipped {
+		t.Fatalf("TryMarkGoalReview(empty) = %v, %v", flipped, err)
+	}
+	if flipped, err := gb.TryMarkGoalReview(ctx, roomID, goal.ID); err != nil || flipped {
+		t.Fatalf("TryMarkGoalReview(0 tasks) = %v, %v", flipped, err)
+	}
+	if len(emits) != 0 {
+		t.Fatalf("expected 0 emits on no-op TryMarkGoalReview, got %d", len(emits))
+	}
+
+	t1, err := gb.AddTask(ctx, roomID, AddGoalTaskInput{Title: "T1", OwnerBotID: dev.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t2, err := gb.AddTask(ctx, roomID, AddGoalTaskInput{Title: "T2", OwnerBotID: dev.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t3, err := gb.AddTask(ctx, roomID, AddGoalTaskInput{Title: "T3", OwnerBotID: dev.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, rev, fail := "done", "review", "failed"
+	if _, err := gb.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &done}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gb.UpdateTask(ctx, t2.ID, UpdateGoalTaskInput{Status: &rev}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Any unfinished task status blocks TryMarkGoalReview without emitting.
+	for _, unfinished := range []string{"todo", "running", "waiting_approval", "blocked"} {
+		st := unfinished
+		if _, err := gb.UpdateTask(ctx, t3.ID, UpdateGoalTaskInput{Status: &st}); err != nil {
+			t.Fatal(err)
+		}
+		emits = nil
+		flipped, err := gb.TryMarkGoalReview(ctx, roomID, goal.ID)
+		if err != nil {
+			t.Fatalf("TryMarkGoalReview(%s): %v", unfinished, err)
+		}
+		if flipped {
+			t.Errorf("TryMarkGoalReview flipped while t3=%q", unfinished)
+		}
+		if len(emits) != 0 {
+			t.Errorf("TryMarkGoalReview emitted on refused flip (t3=%q)", unfinished)
+		}
+		g, _ := gb.GetGoalByID(ctx, goal.ID)
+		if g.Status != "executing" {
+			t.Errorf("goal status=%q while t3=%q, want executing", g.Status, unfinished)
+		}
+	}
+
+	// Once all tasks are in {done, review, failed}, TryMarkGoalReview flips and emits once.
+	if _, err := gb.UpdateTask(ctx, t3.ID, UpdateGoalTaskInput{Status: &fail}); err != nil {
+		t.Fatal(err)
+	}
+	emits = nil
+	flipped, err := gb.TryMarkGoalReview(ctx, roomID, goal.ID)
+	if err != nil || !flipped {
+		t.Fatalf("TryMarkGoalReview(all finished) = %v, %v, want true, nil", flipped, err)
+	}
+	if len(emits) != 1 || emits[0] != roomID {
+		t.Errorf("expected 1 emit for %s, got %v", roomID, emits)
+	}
+	if g, _ := gb.GetGoalByID(ctx, goal.ID); g.Status != "review" {
+		t.Errorf("goal status=%q, want review", g.Status)
+	}
+
+	// Repeating TryMarkGoalReview when already in review (or non-executing) is a no-op with no emit.
+	emits = nil
+	if flipped, err := gb.TryMarkGoalReview(ctx, roomID, goal.ID); err != nil || flipped {
+		t.Fatalf("second TryMarkGoalReview = %v, %v, want false, nil", flipped, err)
+	}
+	if len(emits) != 0 {
+		t.Errorf("expected 0 emits on second TryMarkGoalReview, got %d", len(emits))
+	}
+
+	// ClaimTaskForDispatch atomically claims todo -> running once, clears stale run refs, and emits iff claimed.
+	todo := "todo"
+	oldRun, oldTh := "run_prev", "th_prev"
+	if _, err := gb.UpdateTask(ctx, t3.ID, UpdateGoalTaskInput{Status: &todo, RunID: &oldRun, RunThreadID: &oldTh}); err != nil {
+		t.Fatal(err)
+	}
+	emits = nil
+	if ok, err := gb.ClaimTaskForDispatch(ctx, roomID, "wrong_goal", t3.ID); err != nil || ok {
+		t.Fatalf("ClaimTaskForDispatch(wrong goal) = %v, %v", ok, err)
+	}
+	if len(emits) != 0 {
+		t.Fatalf("expected 0 emits on wrong goal claim, got %d", len(emits))
+	}
+	if ok, err := gb.ClaimTaskForDispatch(ctx, roomID, goal.ID, t3.ID); err != nil || !ok {
+		t.Fatalf("ClaimTaskForDispatch(first) = %v, %v, want true, nil", ok, err)
+	}
+	if len(emits) != 1 {
+		t.Errorf("expected 1 emit on successful claim, got %d", len(emits))
+	}
+	claimedTask, _ := gb.GetTaskByID(ctx, t3.ID)
+	if claimedTask.Status != "running" || claimedTask.RunID != nil || claimedTask.RunThreadID != nil {
+		t.Errorf("claimed task = %+v, want status=running and cleared run refs", claimedTask)
+	}
+	emits = nil
+	if ok, err := gb.ClaimTaskForDispatch(ctx, roomID, goal.ID, t3.ID); err != nil || ok {
+		t.Fatalf("ClaimTaskForDispatch(second) = %v, %v, want false, nil", ok, err)
+	}
+	if len(emits) != 0 {
+		t.Errorf("expected 0 emits on duplicate claim, got %d", len(emits))
+	}
+
+	// ClaimTaskForDispatch refuses to claim a todo task unless parent goal is executing.
+	if _, err := gb.UpdateTask(ctx, t3.ID, UpdateGoalTaskInput{Status: &todo}); err != nil {
+		t.Fatal(err)
+	}
+	for _, nonExec := range []string{"cancelled", "done", "planning", "awaiting_plan_ok", "review"} {
+		if _, err := gb.SetGoalStatus(ctx, roomID, nonExec); err != nil {
+			t.Fatalf("SetGoalStatus(%s): %v", nonExec, err)
+		}
+		emits = nil
+		ok, err := gb.ClaimTaskForDispatch(ctx, roomID, goal.ID, t3.ID)
+		if err != nil {
+			t.Fatalf("ClaimTaskForDispatch(%s): %v", nonExec, err)
+		}
+		if ok {
+			t.Errorf("ClaimTaskForDispatch claimed task while goal status=%q, want false", nonExec)
+		}
+		if len(emits) != 0 {
+			t.Errorf("expected 0 emits when goal status=%q, got %d", nonExec, len(emits))
+		}
+		tk, _ := gb.GetTaskByID(ctx, t3.ID)
+		if tk == nil || tk.Status != "todo" {
+			t.Errorf("task status mutated when goal=%q: got %+v, want todo", nonExec, tk)
+		}
+	}
+	if _, err := gb.SetGoalStatus(ctx, roomID, "executing"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := gb.ClaimTaskForDispatch(ctx, roomID, goal.ID, t3.ID); err != nil || !ok {
+		t.Fatalf("ClaimTaskForDispatch(back to executing) = %v, %v, want true, nil", ok, err)
+	}
+}
+
+func TestGoalTaskAtomicRunLifecycleAndOverrides(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("fast_failing_run_set_task_run_info_no_torn_review", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Fast Fail Room", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.PauseRoom(ctx, room.ThreadID, "db state check"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Fast Fail Goal"}); err != nil {
+			t.Fatal(err)
+		}
+		task, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Flaky Task", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Simulate a background run failing and reporting completion BEFORE DispatchTask returns.
+		host.dispatchFn = func(dctx context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+			orch.OnBackgroundRunFinished(context.WithoutCancel(dctx), room.ThreadID, in.GoalTaskID, "run_fast", "th_fast", "failed", "", "fast fail boom")
+			return &DispatchedRunInfo{ID: "run_fast", ThreadID: "th_fast", Status: "running"}, nil
+		}
+
+		goal, dispatched, err := orch.ApproveAndStartGoal(ctx, room.ThreadID)
+		if err != nil {
+			t.Fatalf("ApproveAndStartGoal: %v", err)
+		}
+		if len(dispatched) != 1 {
+			t.Fatalf("expected 1 dispatched run, got %d", len(dispatched))
+		}
+		if goal == nil || goal.Status != "review" {
+			t.Fatalf("expected goal status=review, got %+v", goal)
+		}
+		gotTask, err := orch.Goals.GetTaskByID(ctx, task.ID)
+		if err != nil || gotTask == nil {
+			t.Fatalf("GetTaskByID: %v", err)
+		}
+		if gotTask.Status != "failed" {
+			t.Fatalf("SetTaskRunInfo overwrote failed task status to %q (torn review state)", gotTask.Status)
+		}
+		if gotTask.ResultSummary == nil || *gotTask.ResultSummary != "fast fail boom" {
+			t.Errorf("resultSummary = %v, want fast fail boom", gotTask.ResultSummary)
+		}
+		if gotTask.RunID == nil || *gotTask.RunID != "run_fast" {
+			t.Errorf("runID = %v, want run_fast", gotTask.RunID)
+		}
+
+		// Direct SetTaskRunInfo guard checks: succeeds once on running+empty run_id,
+		// no-op on already-attached run_id or finished status.
+		var emits int
+		orch.Goals.SetOnChange(func(string) { emits++ })
+		t2, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Direct RunInfo", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := orch.Goals.ClaimTaskForDispatch(ctx, room.ThreadID, goal.ID, t2.ID); err != nil || !ok {
+			t.Fatalf("ClaimTaskForDispatch: %v, %v", ok, err)
+		}
+		emits = 0
+		if ok, err := orch.Goals.SetTaskRunInfo(ctx, room.ThreadID, t2.ID, "run_1", "th_1"); err != nil || !ok {
+			t.Fatalf("SetTaskRunInfo(first) = %v, %v, want true, nil", ok, err)
+		}
+		if emits != 1 {
+			t.Errorf("expected 1 emit on first SetTaskRunInfo, got %d", emits)
+		}
+		emits = 0
+		if ok, err := orch.Goals.SetTaskRunInfo(ctx, room.ThreadID, t2.ID, "run_2", "th_2"); err != nil || ok {
+			t.Fatalf("SetTaskRunInfo(second) = %v, %v, want false, nil", ok, err)
+		}
+		if emits != 0 {
+			t.Errorf("expected 0 emits on duplicate SetTaskRunInfo, got %d", emits)
+		}
+		gotT2, _ := orch.Goals.GetTaskByID(ctx, t2.ID)
+		if gotT2.RunID == nil || *gotT2.RunID != "run_1" {
+			t.Errorf("second SetTaskRunInfo mutated runID to %v, want run_1", gotT2.RunID)
+		}
+		emits = 0
+		if ok, err := orch.Goals.SetTaskRunInfo(ctx, room.ThreadID, task.ID, "run_late", "th_late"); err != nil || ok {
+			t.Fatalf("SetTaskRunInfo(failed task) = %v, %v, want false, nil", ok, err)
+		}
+		if emits != 0 {
+			t.Errorf("expected 0 emits on SetTaskRunInfo for failed task, got %d", emits)
+		}
+	})
+
+	t.Run("concurrent_metadata_update_vs_claim_and_complete", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Metadata Race Room", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.PauseRoom(ctx, room.ThreadID, "db race only"); err != nil {
+			t.Fatal(err)
+		}
+
+		// Race UpdateTask(AddArtifact) against DispatchReadyGoalTasks/ClaimTaskForDispatch:
+		// status must never revert to todo and task must never double-dispatch.
+		for i := range 25 {
+			if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: fmt.Sprintf("DoneC %d", i), Status: "done"}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: fmt.Sprintf("ClaimRace %d", i), Status: "executing"}); err != nil {
+				t.Fatal(err)
+			}
+			tk, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "ClaimTask", OwnerBotID: dev.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			host.mu.Lock()
+			host.dispatched = nil
+			host.mu.Unlock()
+
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			wg.Add(2)
+			var updErr error
+			go func() {
+				defer wg.Done()
+				<-start
+				_, updErr = orch.Goals.UpdateTask(ctx, tk.ID, UpdateGoalTaskInput{
+					AddArtifact: &BotGoalArtifact{Label: "Spec", URI: fmt.Sprintf("https://example.com/spec-%d", i)},
+				})
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				orch.DispatchReadyGoalTasks(ctx, room.ThreadID)
+			}()
+			close(start)
+			wg.Wait()
+			if updErr != nil {
+				t.Fatalf("iter %d UpdateTask: %v", i, updErr)
+			}
+
+			// A second dispatch pass must NOT re-dispatch the task.
+			orch.DispatchReadyGoalTasks(ctx, room.ThreadID)
+
+			host.mu.Lock()
+			dispatchCount := len(host.dispatched)
+			host.mu.Unlock()
+			if dispatchCount != 1 {
+				t.Fatalf("iter %d: task dispatched %d times, want 1", i, dispatchCount)
+			}
+			got, err := orch.Goals.GetTaskByID(ctx, tk.ID)
+			if err != nil || got == nil {
+				t.Fatalf("iter %d GetTaskByID: %v", i, err)
+			}
+			if got.Status != "running" {
+				t.Fatalf("iter %d: status=%q after metadata race with claim, want running", i, got.Status)
+			}
+			if len(got.Artifacts) != 1 {
+				t.Fatalf("iter %d: artifacts=%+v, want 1 preserved artifact", i, got.Artifacts)
+			}
+		}
+
+		// Race UpdateTask(AddArtifact) against OnBackgroundRunFinished/CompleteTaskRun:
+		// status must never revert to running and goal must reach review cleanly.
+		for i := range 25 {
+			if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: fmt.Sprintf("DoneF %d", i), Status: "done"}); err != nil {
+				t.Fatal(err)
+			}
+			goal, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: fmt.Sprintf("CompleteRace %d", i), Status: "executing"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tk, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "FinishTask", OwnerBotID: dev.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rid := fmt.Sprintf("run_meta_%d", i)
+			running := "running"
+			if _, err := orch.Goals.UpdateTask(ctx, tk.ID, UpdateGoalTaskInput{Status: &running, RunID: &rid}); err != nil {
+				t.Fatal(err)
+			}
+
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			wg.Add(2)
+			var updErr error
+			go func() {
+				defer wg.Done()
+				<-start
+				_, updErr = orch.Goals.UpdateTask(ctx, tk.ID, UpdateGoalTaskInput{
+					AddArtifact: &BotGoalArtifact{Label: "Log", URI: fmt.Sprintf("https://example.com/log-%d", i)},
+				})
+			}()
+			go func() {
+				defer wg.Done()
+				<-start
+				orch.OnBackgroundRunFinished(ctx, room.ThreadID, tk.ID, rid, "th_1", "done", "all good", "")
+			}()
+			close(start)
+			wg.Wait()
+			if updErr != nil {
+				t.Fatalf("iter %d UpdateTask: %v", i, updErr)
+			}
+
+			got, err := orch.Goals.GetTaskByID(ctx, tk.ID)
+			if err != nil || got == nil {
+				t.Fatalf("iter %d GetTaskByID: %v", i, err)
+			}
+			if got.Status != "done" {
+				t.Fatalf("iter %d: status=%q after metadata race with CompleteTaskRun, want done", i, got.Status)
+			}
+			if len(got.Artifacts) != 1 {
+				t.Fatalf("iter %d: artifacts=%+v, want 1 preserved artifact", i, got.Artifacts)
+			}
+			g, err := orch.Goals.GetGoalByID(ctx, goal.ID)
+			if err != nil || g == nil {
+				t.Fatalf("iter %d GetGoalByID: %v", i, err)
+			}
+			if g.Status != "review" {
+				t.Fatalf("iter %d: goal status=%q, want review", i, g.Status)
+			}
+		}
+
+		// Verify single-connection SQLite pool (SetMaxOpenConns(1)) never deadlocks.
+		db1, dir1 := openTestDB(t)
+		db1.SetMaxOpenConns(1)
+		reg1 := NewRegistry(func() *sql.DB { return db1 }, dir1)
+		_, _ = reg1.EnsureDefaultBot(ctx, "th_main")
+		botA, err := reg1.CreateBot(ctx, CreateBotInput{Name: "BotA", Slug: "bota"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		botB, err := reg1.CreateBot(ctx, CreateBotInput{Name: "BotB", Slug: "botb"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		gb1 := NewGoalBoard(reg1)
+		room1 := "room_single_conn"
+		_, _ = db1.Exec(`INSERT INTO chat_threads (id, title, created_at, updated_at) VALUES (?, 'SingleConn', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, room1)
+		_, _ = db1.Exec(`INSERT INTO bot_rooms (thread_id, title, mode, created_at, updated_at) VALUES (?, 'SingleConn', 'group', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, room1)
+		g1, err := gb1.UpsertGoal(ctx, room1, UpsertGoalInput{Title: "SingleConn Goal", Status: "executing"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tA, err := gb1.AddTask(ctx, room1, AddGoalTaskInput{Title: "Task A", OwnerBotID: botA.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tB, err := gb1.AddTask(ctx, room1, AddGoalTaskInput{Title: "Task B", OwnerBotID: botA.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		newOwner := botB.ID
+		updatedB, err := gb1.UpdateTask(tctx, tB.ID, UpdateGoalTaskInput{
+			OwnerBotID:   &newOwner,
+			HasDependsOn: true,
+			DependsOn:    []string{tA.ID},
+			AddArtifact:  &BotGoalArtifact{Label: "A", URI: "https://example.com/a"},
+		})
+		if err != nil {
+			t.Fatalf("UpdateTask under SetMaxOpenConns(1): %v", err)
+		}
+		if updatedB.OwnerBotID != botB.ID || len(updatedB.DependsOn) != 1 || updatedB.DependsOn[0] != tA.ID {
+			t.Fatalf("unexpected UpdateTask result under SetMaxOpenConns(1): %+v", updatedB)
+		}
+		if ok, err := gb1.ClaimTaskForDispatch(tctx, room1, g1.ID, tA.ID); err != nil || !ok {
+			t.Fatalf("ClaimTaskForDispatch under SetMaxOpenConns(1): %v, %v", ok, err)
+		}
+		if ok, err := gb1.SetTaskRunInfo(tctx, room1, tA.ID, "run_sc", "th_sc"); err != nil || !ok {
+			t.Fatalf("SetTaskRunInfo under SetMaxOpenConns(1): %v, %v", ok, err)
+		}
+		if doneA, ok, err := gb1.CompleteTaskRun(tctx, room1, tA.ID, "run_sc", "th_sc", "done", "ok"); err != nil || !ok || doneA == nil || doneA.Status != "done" {
+			t.Fatalf("CompleteTaskRun under SetMaxOpenConns(1): %+v, %v, %v", doneA, ok, err)
+		}
+	})
+
+	t.Run("manual_status_override_and_empty_run_id_not_clobbered", func(t *testing.T) {
+		for _, override := range []string{"done", "blocked", "todo"} {
+			t.Run("override_"+override, func(t *testing.T) {
+				db, dir := openTestDB(t)
+				reg := NewRegistry(func() *sql.DB { return db }, dir)
+				_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+				dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				orch := NewOrchestrator(reg)
+				fastRoomTiming(t, orch)
+				host := &fakeHost{db: db, msgTexts: map[string]string{}}
+				orch.Attach(host)
+
+				room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Override " + override, MemberBotIDs: []string{dev.ID}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Override Goal", Status: "executing"}); err != nil {
+					t.Fatal(err)
+				}
+				t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Parent", OwnerBotID: dev.ID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Child", OwnerBotID: dev.ID, DependsOn: []string{t1.ID}}); err != nil {
+					t.Fatal(err)
+				}
+				running := "running"
+				origRun := "run_orig"
+				if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &running, RunID: &origRun}); err != nil {
+					t.Fatal(err)
+				}
+
+				st := override
+				manualSum := "manual override " + override
+				if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &st, ResultSummary: &manualSum}); err != nil {
+					t.Fatal(err)
+				}
+				host.mu.Lock()
+				host.posted = nil
+				host.dispatched = nil
+				host.mu.Unlock()
+
+				orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, origRun, "th_orig", "failed", "", "late old run error")
+
+				got, err := orch.Goals.GetTaskByID(ctx, t1.ID)
+				if err != nil || got == nil {
+					t.Fatal(err)
+				}
+				if got.Status != override {
+					t.Errorf("manual override %q clobbered to %q", override, got.Status)
+				}
+				if got.ResultSummary == nil || *got.ResultSummary != manualSum {
+					t.Errorf("manual resultSummary clobbered to %v, want %q", got.ResultSummary, manualSum)
+				}
+				host.mu.Lock()
+				postedN := len(host.posted)
+				dispN := len(host.dispatched)
+				host.mu.Unlock()
+				if postedN != 0 {
+					t.Errorf("expected 0 posted reports on overridden task, got %d", postedN)
+				}
+				if dispN != 0 {
+					t.Errorf("expected 0 downstream dispatches on overridden task, got %d", dispN)
+				}
+				g, _ := orch.Goals.GetActiveGoal(ctx, room.ThreadID)
+				if g == nil || g.Status != "executing" {
+					t.Errorf("goal status=%+v, want executing", g)
+				}
+			})
+		}
+
+		// Empty runID must NOT bypass run_id guard when task already has a run_id attached,
+		// and duplicate completion of the matching runID must be ignored.
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Empty RunID Guard", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Guard Goal", Status: "executing"}); err != nil {
+			t.Fatal(err)
+		}
+		t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Work", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		running := "running"
+		activeRun := "run_active"
+		if _, err := orch.Goals.UpdateTask(ctx, t1.ID, UpdateGoalTaskInput{Status: &running, RunID: &activeRun}); err != nil {
+			t.Fatal(err)
+		}
+
+		orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, "", "th_empty", "done", "empty runID spoof", "")
+
+		got, _ := orch.Goals.GetTaskByID(ctx, t1.ID)
+		if got.Status != "running" || got.RunID == nil || *got.RunID != activeRun {
+			t.Fatalf("empty runID bypassed guard: status=%q runID=%v, want running/%s", got.Status, got.RunID, activeRun)
+		}
+		host.mu.Lock()
+		if len(host.posted) != 0 {
+			t.Fatalf("empty runID posted %d report(s), want 0", len(host.posted))
+		}
+		host.mu.Unlock()
+		if g, _ := orch.Goals.GetActiveGoal(ctx, room.ThreadID); g.Status != "executing" {
+			t.Fatalf("empty runID flipped goal to %q, want executing", g.Status)
+		}
+
+		// Matching runID succeeds once; duplicate completion is ignored.
+		orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, activeRun, "th_active", "done", "first result", "")
+		orch.OnBackgroundRunFinished(ctx, room.ThreadID, t1.ID, activeRun, "th_active", "failed", "", "duplicate late error")
+		got, _ = orch.Goals.GetTaskByID(ctx, t1.ID)
+		if got.Status != "done" || got.ResultSummary == nil || *got.ResultSummary != "first result" {
+			t.Fatalf("duplicate completion clobbered task: status=%q summary=%v", got.Status, got.ResultSummary)
+		}
+		host.mu.Lock()
+		if len(host.posted) != 1 {
+			t.Errorf("expected exactly 1 posted report across duplicate completion, got %d", len(host.posted))
+		}
+		host.mu.Unlock()
+	})
+
+	t.Run("dispatch_canceled_ctx_and_nil_info_rollback", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Dispatch Rollback Room", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Rollback Goal", Status: "executing"}); err != nil {
+			t.Fatal(err)
+		}
+
+		// 1. Caller ctx cancels during DispatchTask failure -> task cleanly rolls back to failed.
+		tCancelErr, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Cancel Fail", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqCtx1, cancel1 := context.WithCancel(ctx)
+		host.dispatchFn = func(_ context.Context, _ DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+			cancel1()
+			return nil, reqCtx1.Err()
+		}
+		started := orch.DispatchReadyGoalTasks(reqCtx1, room.ThreadID)
+		if len(started) != 0 {
+			t.Fatalf("expected 0 started runs on canceled error, got %d", len(started))
+		}
+		got1, err := orch.Goals.GetTaskByID(ctx, tCancelErr.ID)
+		if err != nil || got1 == nil {
+			t.Fatal(err)
+		}
+		if got1.Status != "failed" {
+			t.Fatalf("canceled dispatch left task in status=%q, want failed", got1.Status)
+		}
+		if got1.ResultSummary == nil || !strings.Contains(*got1.ResultSummary, "context canceled") {
+			t.Errorf("canceled dispatch summary=%v, want context canceled", got1.ResultSummary)
+		}
+
+		// 2. Caller ctx cancels after DispatchTask succeeds -> SetTaskRunInfo still persists run IDs.
+		tCancelOK, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Cancel After Start", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reqCtx2, cancel2 := context.WithCancel(ctx)
+		host.dispatchFn = func(_ context.Context, _ DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+			cancel2()
+			return &DispatchedRunInfo{ID: "run_after_cancel", ThreadID: "th_after_cancel", Status: "running"}, nil
+		}
+		started = orch.DispatchReadyGoalTasks(reqCtx2, room.ThreadID)
+		if len(started) != 1 {
+			t.Fatalf("expected 1 started run on cancel-after-start, got %d", len(started))
+		}
+		got2, err := orch.Goals.GetTaskByID(ctx, tCancelOK.ID)
+		if err != nil || got2 == nil {
+			t.Fatal(err)
+		}
+		if got2.Status != "running" || got2.RunID == nil || *got2.RunID != "run_after_cancel" || got2.RunThreadID == nil || *got2.RunThreadID != "th_after_cancel" {
+			t.Fatalf("cancel-after-start failed to persist run info: %+v", got2)
+		}
+
+		// 3. DispatchTask returns (nil, nil) -> task cleanly rolls back to failed instead of wedging in running.
+		tNilInfo, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "Nil Info", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		host.dispatchFn = func(_ context.Context, _ DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+			return nil, nil
+		}
+		started = orch.DispatchReadyGoalTasks(ctx, room.ThreadID)
+		if len(started) != 0 {
+			t.Fatalf("expected 0 started runs on (nil, nil), got %d", len(started))
+		}
+		got3, err := orch.Goals.GetTaskByID(ctx, tNilInfo.ID)
+		if err != nil || got3 == nil {
+			t.Fatal(err)
+		}
+		if got3.Status != "failed" || got3.ResultSummary == nil || *got3.ResultSummary == "" {
+			t.Fatalf("(nil, nil) dispatch left task wedged: %+v", got3)
+		}
+	})
+
+	t.Run("put_task_route_safe_when_task_deleted_mid_dispatch", func(t *testing.T) {
+		db, dir := openTestDB(t)
+		reg := NewRegistry(func() *sql.DB { return db }, dir)
+		_, _ = reg.EnsureDefaultBot(ctx, "th_main")
+		dev, err := reg.CreateBot(ctx, CreateBotInput{Name: "Dev", Slug: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch := NewOrchestrator(reg)
+		fastRoomTiming(t, orch)
+		host := &fakeHost{db: db, msgTexts: map[string]string{}}
+		orch.Attach(host)
+
+		r := router.New("")
+		Register(r, RoutesDeps{Orchestrator: orch})
+		doReq := func(method, path string, body any) *httptest.ResponseRecorder {
+			var buf bytes.Buffer
+			var raw []byte
+			if body != nil {
+				_ = json.NewEncoder(&buf).Encode(body)
+				raw = buf.Bytes()
+			}
+			req := httptest.NewRequest(method, path, bytes.NewReader(raw))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			rt := r.Lookup(req)
+			if rt == nil {
+				t.Fatalf("route not found: %s %s", method, path)
+			}
+			if err := rt.Handler(rec, req, raw, false); err != nil {
+				t.Fatalf("handler error on %s %s: %v", method, path, err)
+			}
+			return rec
+		}
+
+		room, err := orch.CreateRoom(ctx, CreateRoomInput{Title: "Route Nil Guard", MemberBotIDs: []string{dev.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.UpsertGoal(ctx, room.ThreadID, UpsertGoalInput{Title: "Route Goal", Status: "executing"}); err != nil {
+			t.Fatal(err)
+		}
+		t1, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "T1", OwnerBotID: dev.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := orch.Goals.AddTask(ctx, room.ThreadID, AddGoalTaskInput{Title: "T2", OwnerBotID: dev.ID, DependsOn: []string{t1.ID}}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Delete t1 while downstream t2 is dispatched so GetTaskByID(taskID) returns nil on re-read.
+		host.dispatchFn = func(dctx context.Context, in DispatchGoalTaskInput) (*DispatchedRunInfo, error) {
+			_, _ = orch.Goals.DeleteTask(context.WithoutCancel(dctx), t1.ID)
+			return &DispatchedRunInfo{ID: "run_" + in.GoalTaskID, ThreadID: "th_" + in.GoalTaskID, Status: "running"}, nil
+		}
+
+		rec := doReq("PUT", "/api/rooms/"+room.ThreadID+"/goal/tasks/"+t1.ID, map[string]any{"status": "done"})
+		if rec.Code != 200 {
+			t.Fatalf("PUT /goal/tasks/:id status=done: %d %s", rec.Code, rec.Body.String())
+		}
+		var out BotGoalTask
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal PUT response: %v", err)
+		}
+		if out.ID != t1.ID || out.Status != "done" {
+			t.Errorf("unexpected PUT response: %+v", out)
+		}
+
+		// Nonexistent task returns 404 cleanly without panic.
+		rec404 := doReq("PUT", "/api/rooms/"+room.ThreadID+"/goal/tasks/gtask_missing", map[string]any{"status": "done"})
+		if rec404.Code != 404 {
+			t.Errorf("PUT nonexistent task: got %d, want 404", rec404.Code)
+		}
+	})
 }
