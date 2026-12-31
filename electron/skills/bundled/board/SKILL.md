@@ -29,6 +29,8 @@ alma board overview --json                   # active work across boards
 
 Look up the user's existing choices before dispatching. Match the project's folder, especially when two squads have the same name. Use the returned ids when names are ambiguous.
 
+Before using an executor or link option, check that `alma board add --help` lists it. An older CLI may include unknown options in the title and auto-start a coding agent. If the option is missing, stop and report the version mismatch.
+
 ```bash
 alma bot list --json                         # enabled bots and their slugs
 alma room list --json                        # room thread ids, members and active goals

@@ -464,6 +464,11 @@ Phones already talk to one computer at a time: they show that computer's.
 
 ## CLI (`alma board`)
 
+Use the CLI and skills shipped with the updated server. Check
+`alma board add --help` for the executor and link options before using them.
+An older CLI can treat an unknown option as part of the title and start
+the default coding agent on an auto-run board.
+
 ```
 alma board                                   boards, with counts
 alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--squad ID] [--parallel N (default 5)] [--follow] [--project] [--issues] [--issue-label L]
@@ -495,3 +500,6 @@ with a nonzero exit code. Inspect the saved card before retrying.
 Scheduled work uses the same jobs as `alma cron`. Open Scheduled tasks
 from the board header to manage jobs. `alma cron list --json` includes
 `nextRunAt` and `alma cron history JOB_ID --json` returns run receipts.
+Bot routines require the Go scheduler. While a run is active or connecting,
+wait for it to finish before changing its bot, execution mode or delivery
+destination. The server returns HTTP 409 for a conflicting update.
