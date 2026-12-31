@@ -197,6 +197,119 @@ func TestLegionGraphFrame(t *testing.T) {
 	}
 }
 
+// Compact horizontal columns still need a bypass for a dependency that
+// skips the middle card. A mixed or vertical layout keeps vertical ports.
+func TestLegionGraphHorizontalRouting(t *testing.T) {
+	const step = lgGraphW + lgGraphGapX
+	graph := api.LegionGraph{
+		Nodes: []api.LegionGraphNode{{ID: "a"}, {ID: "b", X: step}, {ID: "c", X: 2 * step}},
+		Edges: []api.LegionGraphEdge{{From: "a", To: "b"}, {From: "b", To: "c"}, {From: "a", To: "c"}},
+	}
+	v := lgGraphCanvas{zoom: .85, ox: 20, oy: 70}
+	pos := v.arrowRects(graph)
+	lane, bypass := lgGraphLane(pos["a"], pos["c"], pos)
+	middle := v.rect(graph.Nodes[1])
+	if !v.horizontal || !bypass || lane >= middle.Y && lane <= middle.Y+middle.H {
+		t.Fatalf("horizontal skip hidden behind %v at %v", middle, lane)
+	}
+	v.drag = &lgGraphDrag{id: "c"}
+	graph.Nodes[2].X, graph.Nodes[2].Y = step, 120
+	v.arrowRects(graph)
+	if !v.horizontal {
+		t.Fatal("ports moved during a drag")
+	}
+	v.drag = nil
+	v.arrowRects(graph)
+	if v.horizontal {
+		t.Fatal("mixed dependencies should keep vertical ports")
+	}
+	graph.Edges = graph.Edges[2:] // a wide, downward diagonal
+	v.arrowRects(graph)
+	if v.horizontal {
+		t.Fatal("a wide vertical layout switched to side ports")
+	}
+}
+
+// A saved left-to-right join at 85% zoom. Drive the actual canvas
+// and dependency checkboxes, with a nonzero origin for the arrow transform.
+func TestLegionGraphSidePorts(t *testing.T) {
+	fxWithLang(t, "en")
+	s := lgGraphFixture(t)
+	s.Graph = &api.LegionGraph{
+		Nodes: []api.LegionGraphNode{
+			{ID: "a", UnitID: "u1", Title: "Client"},
+			{ID: "b", UnitID: "u2", Title: "Service", Y: 220},
+			{ID: "c", UnitID: "u3", Title: "Tester", X: 360, Y: 110},
+			{ID: "d", UnitID: "u4", Title: "Auditor", X: 720, Y: 110},
+		},
+		Edges: []api.LegionGraphEdge{{From: "a", To: "c"}, {From: "b", To: "c"}, {From: "c", To: "d"}},
+	}
+	g := newLGGraphEditor(&s)
+	g.selected = "c"
+	opts := []selOpt{{"a", "1. Client"}, {"b", "2. Service"}, {"c", "3. Tester"}, {"d", "4. Auditor"}}
+	p := theme.Light()
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Width(1120).Height(698).Padding(18, 22).Background(p.Background).Children(func() {
+			ui.Column(c).Width(816).Height(662).Children(func() { g.canvasView(c, p, nil) })
+			ui.Column(c).Width(260).Children(func() {
+				lgGraphDependencies(c, p, g, *g.node(g.selected), opts, false)
+			})
+		})
+	}, 1120, 698)
+	tt.Frame() // measure the viewport
+	tt.Frame()
+	box, ok := tt.Find(lgFormation("graph"))
+	if !ok || !g.canvas.horizontal || abs32f(g.canvas.zoom-.85) > .01 || g.dirty() {
+		t.Fatalf("saved layout: canvas=%+v, box=%v, dirty=%v", g.canvas, box, g.dirty())
+	}
+	problemShot(tt, "lg-graph-side-ports.png")
+	a, c := g.canvas.rect(*g.node("a")), g.canvas.rect(*g.node("c"))
+	if id, port := g.hit(a.X+a.W/2, a.Y+a.H); id != "a" || port != 0 {
+		t.Fatal("the old bottom port still starts a dependency")
+	}
+	x0, y0 := box.X+a.X+a.W, box.Y+a.Y+a.H/2
+	x1, y1 := box.X+c.X, box.Y+c.Y+c.H/2
+	for _, reverse := range []bool{false, true} {
+		if err := tt.Click("1. Client"); err != nil {
+			t.Fatal(err)
+		}
+		if g.linked("a", "c") || !g.linked("b", "c") || !g.canvas.horizontal {
+			t.Fatalf("removing one prerequisite disturbed the others: %v", g.graph.Edges)
+		}
+		if reverse {
+			x0, y0, x1, y1 = x1, y1, x0, y0
+		}
+		tt.Press(x0, y0)
+		tt.Move((x0+x1)/2, (y0+y1)/2)
+		if d := g.canvas.drag; d == nil || d.port == 0 || (d.port < 0) != reverse || !g.canvas.horizontal {
+			t.Fatalf("reverse=%v, drag=%+v", reverse, d)
+		}
+		tt.Move(x1, y1)
+		problemShot(tt, "lg-graph-side-drag.png")
+		tt.Release(x1, y1)
+		if !g.linked("a", "c") || g.selected != "c" || g.err != "" || !slices.Equal(g.graph.Nodes, s.Graph.Nodes) {
+			t.Fatalf("reverse=%v, graph=%v, error=%q", reverse, g.graph, g.err)
+		}
+		g.undo()
+		g.undo()
+		tt.Frame()
+		if g.dirty() {
+			t.Fatal("undo did not restore the saved graph")
+		}
+	}
+	g.arrange()
+	tt.Frame()
+	c = g.canvas.rect(*g.node("c"))
+	if id, port := g.hit(c.X+c.W/2, c.Y); g.canvas.horizontal || id != "c" || port != -1 {
+		t.Fatal("auto layout did not restore top inputs")
+	}
+	g.undo()
+	tt.Frame()
+	if !g.canvas.horizontal || !reflect.DeepEqual(g.graph, *s.Graph) {
+		t.Fatal("undo did not restore the original positions and side ports")
+	}
+}
+
 // Drive the same controls and routes as desktop and Web. A rejected save
 // must leave the draft editable; a reload can be undone before saving again.
 func TestLegionGraphEditorJourney(t *testing.T) {

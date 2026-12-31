@@ -17,6 +17,7 @@ import (
 type lgGraphCanvas struct {
 	w, h, zoom, ox, oy float32
 	drag               *lgGraphDrag
+	horizontal         bool
 }
 
 type lgGraphDrag struct {
@@ -69,6 +70,59 @@ func (v *lgGraphCanvas) rect(n api.LegionGraphNode) ui.Rect {
 	return ui.Rect{X: n.X*v.zoom + v.ox, Y: n.Y*v.zoom + v.oy, W: lgGraphW * v.zoom, H: lgGraphH * v.zoom}
 }
 
+// Keep top and bottom ports for ordinary layouts, including wide vertical
+// trees. Switch only if every dependency has space to go right and at least
+// one joins overlapping rows or comes from below.
+func lgGraphSidePorts(edges []api.LegionGraphEdge, pos map[string]ui.Rect) bool {
+	sideways := false
+	for _, e := range edges {
+		from, hasFrom := pos[e.From]
+		to, hasTo := pos[e.To]
+		dx, dy := to.X-from.X, to.Y-from.Y
+		if !hasFrom || !hasTo || dx < lgGraphW+20 {
+			return false
+		}
+		if dy < lgGraphH && abs32f(dy) < dx {
+			sideways = true
+		}
+	}
+	return sideways
+}
+
+func (v *lgGraphCanvas) arrowRects(graph api.LegionGraph) map[string]ui.Rect {
+	pos := make(map[string]ui.Rect, len(graph.Nodes))
+	// Choose ports in saved coordinates, independent of zoom and pan. Keep
+	// them in place until the pointer is released.
+	if v.drag == nil {
+		for _, n := range graph.Nodes {
+			pos[n.ID] = ui.Rect{X: n.X, Y: n.Y}
+		}
+		v.horizontal = lgGraphSidePorts(graph.Edges, pos)
+	}
+	// The router works top to bottom. Swap only its axes for side ports.
+	for _, n := range graph.Nodes {
+		r := v.rect(n)
+		if v.horizontal {
+			r = ui.Rect{X: r.Y, Y: r.X, W: r.H, H: r.W}
+		}
+		pos[n.ID] = r
+	}
+	return pos
+}
+
+func (v *lgGraphCanvas) port(r ui.Rect, out bool) (float32, float32) {
+	if v.horizontal {
+		if out {
+			r.X += r.W
+		}
+		return r.X, r.Y + r.H/2
+	}
+	if out {
+		r.Y += r.H
+	}
+	return r.X + r.W/2, r.Y
+}
+
 // Selecting in the inspector brings a distant node back into view. Keep
 // the rest of the layout still for nodes already visible in the viewport.
 func (v *lgGraphCanvas) reveal(n api.LegionGraphNode) {
@@ -101,12 +155,10 @@ func (g *lgGraphEditor) hit(x, y float32) (string, int) {
 				continue
 			}
 			r := v.rect(n)
-			if abs32f(x-r.X-r.W/2) <= radius {
-				if abs32f(y-r.Y) <= radius {
-					return n.ID, -1
-				}
-				if abs32f(y-r.Y-r.H) <= radius {
-					return n.ID, 1
+			for _, port := range []int{-1, 1} {
+				px, py := v.port(r, port > 0)
+				if abs32f(x-px) <= radius && abs32f(y-py) <= radius {
+					return n.ID, port
 				}
 			}
 			if x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H {
@@ -215,7 +267,9 @@ func (g *lgGraphEditor) canvasInput(ev ui.InputEvent) bool {
 // Use the central gap if clear, otherwise pass on the nearer outside edge.
 func lgGraphLane(from, to ui.Rect, positions map[string]ui.Rect) (float32, bool) {
 	start, end := from.Y+from.H, to.Y
-	if end-start < from.H*1.5 {
+	// Allow room for one intervening card and a gap on either side.
+	// With swapped axes the card is tall and the gaps are still small.
+	if end-start < from.H+min(from.W, from.H)/2 {
 		return 0, false
 	}
 	x0, x1 := from.X+from.W/2, to.X+to.W/2
@@ -249,8 +303,7 @@ func lgGraphLane(from, to ui.Rect, positions map[string]ui.Rect) (float32, bool)
 
 // lgGraphArrow leaves the output pointing down and enters the input from
 // above, even for an edge routed beside two nodes in the same row.
-func lgGraphArrow(pt *ui.Painter, bounds, from, to ui.Rect, zoom float32, ink ui.Color, positions map[string]ui.Rect) {
-	pending := positions == nil
+func lgGraphArrow(pt *ui.Painter, bounds, from, to ui.Rect, zoom float32, ink ui.Color, positions map[string]ui.Rect, pending bool) {
 	x0, y0 := bounds.X+from.X+from.W/2, bounds.Y+from.Y+from.H
 	x1, y1 := bounds.X+to.X+to.W/2, bounds.Y+to.Y
 	k := min(1.5, zoom)
@@ -298,6 +351,7 @@ func (g *lgGraphEditor) canvasView(c *ui.Context, p *theme.Palette, states map[s
 		v.w, v.h = r.W, r.H
 		v.fit(g.graph)
 	}
+	pos := v.arrowRects(g.graph)
 	box.HandleInput(g.canvasInput)
 	x, y, over := box.PointerPosition()
 	hover, port := "", 0
@@ -313,9 +367,9 @@ func (g *lgGraphEditor) canvasView(c *ui.Context, p *theme.Palette, states map[s
 	default:
 		box.Cursor(ui.CursorGrab)
 	}
-	pos := make(map[string]ui.Rect, len(g.graph.Nodes))
-	for _, n := range g.graph.Nodes {
-		pos[n.ID] = v.rect(n)
+	// The free end of a drag uses the same axes as the cards in arrowRects.
+	if v.horizontal {
+		x, y = y, x
 	}
 	box.Draw(func(pt *ui.Painter, bounds ui.Rect) {
 		pt.Clip(bounds, 0, func() {
@@ -327,27 +381,38 @@ func (g *lgGraphEditor) canvasView(c *ui.Context, p *theme.Palette, states map[s
 					pt.FillCircle(bounds.X+xx, bounds.Y+yy, .82, p.Foreground.Alpha(.13))
 				}
 			}
-			for _, e := range g.graph.Edges {
-				from, hasFrom := pos[e.From]
-				to, hasTo := pos[e.To]
-				if !hasFrom || !hasTo {
-					continue
+			drawEdges := func() {
+				for _, e := range g.graph.Edges {
+					from, hasFrom := pos[e.From]
+					to, hasTo := pos[e.To]
+					if !hasFrom || !hasTo {
+						continue
+					}
+					ink := p.Foreground.Alpha(.32)
+					if states[e.From] == "approved" || (states == nil && (e.From == g.selected || e.To == g.selected)) {
+						ink = p.Foreground.Alpha(.72)
+					}
+					lgGraphArrow(pt, bounds, from, to, v.zoom, ink, pos, false)
 				}
-				ink := p.Foreground.Alpha(.32)
-				if states[e.From] == "approved" || (states == nil && (e.From == g.selected || e.To == g.selected)) {
-					ink = p.Foreground.Alpha(.72)
+				if drag != nil && drag.port != 0 {
+					from, to := pos[drag.id], ui.Rect{X: x, Y: y}
+					var obstacles map[string]ui.Rect
+					if hover != "" && hover != drag.id {
+						to = pos[hover]
+						if v.horizontal {
+							obstacles = pos
+						}
+					}
+					if drag.port < 0 {
+						from, to = to, from
+					}
+					lgGraphArrow(pt, bounds, from, to, v.zoom, p.Primary, obstacles, true)
 				}
-				lgGraphArrow(pt, bounds, from, to, v.zoom, ink, pos)
 			}
-			if drag != nil && drag.port != 0 {
-				from, to := pos[drag.id], ui.Rect{X: x, Y: y}
-				if hover != "" && hover != drag.id {
-					to = pos[hover]
-				}
-				if drag.port < 0 {
-					from, to = to, from
-				}
-				lgGraphArrow(pt, bounds, from, to, v.zoom, p.Primary, nil)
+			if v.horizontal {
+				pt.Transform(ui.Scaling(1, -1).Then(ui.Rotation(90)), bounds.X, bounds.Y, drawEdges)
+			} else {
+				drawEdges()
 			}
 		})
 	})
@@ -358,7 +423,7 @@ func (g *lgGraphEditor) canvasView(c *ui.Context, p *theme.Palette, states map[s
 				if (n.ID == g.selected) != (pass == 1) {
 					continue
 				}
-				node := pos[n.ID]
+				node := v.rect(n)
 				if node.X+node.W < -10 || node.Y+node.H < -10 || node.X > v.w+10 || node.Y > v.h+10 {
 					continue
 				}
@@ -434,12 +499,12 @@ func (g *lgGraphEditor) canvasNode(c *ui.Context, p *theme.Palette, i int, n api
 			if hover {
 				radius = 6 * a
 			}
-			top := float32(-1)
+			left, top := g.canvas.port(ui.Rect{W: rect.W, H: rect.H}, out)
 			fg := p.Card
 			if out {
-				top, fg = rect.H-1, p.Primary
+				fg = p.Primary
 			}
-			ui.Box(c.Key(out)).Absolute().Left(rect.W/2-radius-1).Top(top-radius).Size(2*radius, 2*radius).
+			ui.Box(c.Key(out)).Absolute().Left(left-radius-1).Top(top-radius-1).Size(2*radius, 2*radius).
 				Radius(radius).Background(fg).Border(max(1, 1.4*a), p.Primary)
 		}
 	})
