@@ -541,11 +541,13 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 			local = kind
 			changed = true
 		}
-		// A pull can park a queued card, never release a local hold or
-		// put an existing chat or Autopilot run back into the queue.
+		// A pull can park a queued card but cannot requeue a local chat
+		// or Autopilot run, even when the old To do entry has no hold.
 		held := ce.Val("hold") == true
-		takeProgress := local == kind && c.Execution == nil && !s.starting[c.ID] && (!held || !s.bound(c))
-		if col, _ := ce.Val("column").(string); colIndex(col) >= 0 && takeProgress {
+		col, _ := ce.Val("column").(string)
+		keepLocal := (held || col == "todo") && s.bound(c)
+		takeProgress := local == kind && c.Execution == nil && !s.starting[c.ID] && !keepLocal
+		if colIndex(col) >= 0 && takeProgress {
 			put(&c.Column, col)
 		}
 		if held && takeProgress && c.Column == "todo" && !c.Hold {

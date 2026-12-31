@@ -920,14 +920,21 @@ describe('boards kept in their project', () => {
         expect(herdr.started).toHaveLength(0);
     });
 
-    it('a shared hold cannot return a running chat to the queue', async () => {
+    it.each([undefined, false, true])('a shared To do card with hold=%s cannot requeue a local chat', async hold => {
         const svc = service();
         const b = svc.createBoard({ name: 'Shared', cwd: proj, project: true });
         const { card } = await svc.addCard(b.id, { title: 'In progress', column: 'doing' });
-        edit(raw => Object.assign(raw.boards[0].cards[0], { column: 'todo', hold: true }));
-        svc.sweep();
-        expect(svc.card(card.id)).toMatchObject({ column: 'doing', chat: { paneId: card.chat!.paneId } });
+        edit(raw => Object.assign(raw.boards[0].cards[0], { column: 'todo', hold, startedAt: undefined }));
+        svc.get(b.id);
+        await svc.autoRun(b.id);
+        expect(herdr.started).toHaveLength(1);
+        expect(svc.card(card.id)).toMatchObject({ column: 'doing', startedAt: card.startedAt, chat: { paneId: card.chat!.paneId } });
         expect(svc.card(card.id).hold).toBeUndefined();
+        herdr.status(card.chat!.paneId, 'done');
+        await svc.chatStopped(card.chat!.paneId, 'done');
+        expect(svc.card(card.id).column).toBe('review');
+        edit(raw => (raw.boards[0].cards[0].column = 'done'));
+        expect(svc.get(b.id).cards[0].column).toBe('done');
         expect(herdr.started).toHaveLength(1);
     });
 

@@ -2406,7 +2406,7 @@ export class BoardService {
             }
             // A pull can park a queued task. It cannot release a local hold or requeue a live chat.
             const held = ce.hold === true;
-            const takeProgress = !busy && !(card.chat && (kind !== local || held));
+            const takeProgress = !busy && !(card.chat && (kind !== local || held || ce.column === 'todo'));
             if (takeProgress && (COLUMNS as readonly unknown[]).includes(ce.column)) put(card, 'column', ce.column);
             if (takeProgress && held && card.column === 'todo') put(card, 'hold', true);
             if (card.hold && !held) this.localHolds.add(card);

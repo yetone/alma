@@ -544,21 +544,72 @@ func TestProjectHoldNeedsLocalRelease(t *testing.T) {
 	c := other.card(id)
 	eq(t, str(c, "column"), "doing")
 	eq(t, len(other.herdr.starts()), 1)
+}
 
-	// A stale project update cannot requeue the chat once it has started.
+func TestProjectPullCannotRequeueChat(t *testing.T) {
+	for _, hold := range []string{"absent", "false", "true"} {
+		t.Run(hold, func(t *testing.T) {
+			p := newProjRig(t)
+			b := p.board("cwd", p.proj, "project", true)
+			other := p.autoRunner(b)
+			task, _ := p.add(b, "title", "Later", "agent", "pi")
+			id := str(task, "id")
+			other.svc.Sweep()
+			c := other.card(id)
+			eq(t, str(c, "column"), "doing")
+
+			// A branch switch can bring back a task as it was before the launch.
+			p.edit(func(root *jsonx.Object) {
+				entry := entryCards(entries(root)[0])[0]
+				entry.Set("column", "todo")
+				if hold != "absent" {
+					entry.Set("hold", hold == "true")
+				}
+				entry.Delete("startedAt")
+			})
+			other.svc.Sweep()
+			after := other.card(id)
+			other.status(paneOf(c), "done")
+			other.clock.advance(other.svc, SettleTime)
+			other.svc.Sweep()
+			review := other.card(id)
+			eq(t, len(other.herdr.starts()), 1)
+			eq(t, str(after, "column"), "doing")
+			eq(t, after.Has("hold"), false)
+			eq(t, str(after, "startedAt"), str(c, "startedAt"))
+			eq(t, str(review, "column"), "review")
+			eq(t, paneOf(review), paneOf(c))
+
+			// Accepting the result on another computer still works.
+			p.update(id, "column", "done")
+			other.svc.Sweep()
+			eq(t, str(other.card(id), "column"), "done")
+		})
+	}
+}
+
+func TestProjectPullCannotRequeueAutopilot(t *testing.T) {
+	p := newProjRig(t)
+	p.proj = initTestGitRepo(t)
+	b := p.board("cwd", p.proj, "project", true, "parallel", 1)
+	p.herdr.fail = "track unavailable"
+	task, _ := p.add(b, "title", "Score", "verify", in("command", "cat score.txt"), "autopilot", in("enabled", true))
+	id := str(task, "id")
+	c := p.card(id)
+	eq(t, paneOf(c), "")
+	eq(t, str(objField(t, c, "runSummary"), "status"), "needs_you")
+
+	// The run owns the card even when no track could open a pane.
 	p.edit(func(root *jsonx.Object) {
 		entry := entryCards(entries(root)[0])[0]
 		entry.Set("column", "todo")
-		entry.Set("hold", true)
 		entry.Delete("startedAt")
 	})
-	other.svc.Sweep()
-	after := other.card(id)
+	p.svc.Sweep()
+	after := p.card(id)
 	eq(t, str(after, "column"), "doing")
-	eq(t, after.Has("hold"), false)
-	eq(t, paneOf(after), paneOf(c))
 	eq(t, str(after, "startedAt"), str(c, "startedAt"))
-	eq(t, len(other.herdr.starts()), 1)
+	eq(t, len(p.herdr.starts()), 1)
 }
 
 func TestProjectHoldForLocalTargetStaysPrivate(t *testing.T) {
