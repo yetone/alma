@@ -199,14 +199,15 @@ type Orchestrator struct {
 	floors map[string]*floorState // Team channels
 
 	// Concurrent rooms (room_lanes.go).
-	rooms      map[string]*roomLaneState
-	laneOwners map[string]*roomRunner   // lane thread → its runner
-	laneWaits  map[string]chan laneDone // lane thread → the run waiting for its turn to end
-	laneLeft   map[string]bool          // lanes a stopped turn had not left in time
-	laneSeen   map[string]time.Time     // lane thread → its turn's newest sign of life
-	bigSem     roomSem
-	triageSem  roomSem
-	pacer      *adaptivePacer
+	rooms         map[string]*roomLaneState
+	laneOwners    map[string]*roomRunner   // lane thread → its runner
+	laneWaits     map[string]chan laneDone // lane thread → the run waiting for its turn to end
+	laneLeft      map[string]bool          // lanes a stopped turn had not left in time
+	laneSeen      map[string]time.Time     // lane thread → its turn's newest sign of life
+	onLaneRotated func(ctx context.Context, oldThreadID, newThreadID string)
+	bigSem        roomSem
+	triageSem     roomSem
+	pacer         *adaptivePacer
 }
 
 // NewOrchestrator constructs an Orchestrator with its own GoalBoard and TurnTokenStore.
@@ -233,6 +234,14 @@ func NewOrchestrator(reg *Registry) *Orchestrator {
 func (o *Orchestrator) Attach(host RoomHost) {
 	o.mu.Lock()
 	o.host = host
+	o.mu.Unlock()
+}
+
+// SetOnLaneRotated registers a callback invoked after a room lane thread is
+// rotated to a new thread and before the old lane thread is deleted.
+func (o *Orchestrator) SetOnLaneRotated(fn func(ctx context.Context, oldThreadID, newThreadID string)) {
+	o.mu.Lock()
+	o.onLaneRotated = fn
 	o.mu.Unlock()
 }
 

@@ -777,14 +777,16 @@ func (s *Service) fixPulls(ctx context.Context) {
 			s.mu.Unlock()
 		}
 		s.lock()
-		tell := j.r.GaveUp && !j.r.Told
+		tell := j.r.GaveUp && !j.r.Told && s.leads[j.l.Ref] == j.l
 		title := s.followTitle(ctx, j.c.Ref, j.c.Title)
 		leadRef, n, tries := j.l.Ref, j.c.N, j.r.Tries
 		s.mu.Unlock()
-		if tell && s.tellLead(ctx, leadRef, gaveUpText(n, title, tries, j.p, j.gone)) {
+		if tell && s.tellTrackedLead(ctx, j.l, leadRef, gaveUpText(n, title, tries, j.p, j.gone)) {
 			s.lock()
-			j.r.Told = true
-			s.save()
+			if s.leads[leadRef] == j.l {
+				j.r.Told = true
+				s.save()
+			}
 			s.mu.Unlock()
 		}
 	}

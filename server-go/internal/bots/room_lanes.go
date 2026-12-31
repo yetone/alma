@@ -988,9 +988,14 @@ func (o *Orchestrator) dropRoomLanes(ctx context.Context, roomID, botID string) 
 	}
 }
 
-// dropLane deletes a lane's thread. A lane left behind only wastes room
-// (it stays hidden, and a new one is made), so a failure is logged.
+// dropLane stops any in-flight generation and deletes a lane's thread. A lane
+// left behind only wastes room (it stays hidden, and a new one is made), so a
+// failure is logged.
 func (o *Orchestrator) dropLane(ctx context.Context, host RoomHost, lane string) {
+	if lane == "" {
+		return
+	}
+	host.StopGeneration(lane)
 	if err := host.DeleteThread(ctx, lane); err != nil {
 		stdlog.Printf("[Room] lane %s not deleted: %v", lane, err)
 	}
@@ -1413,26 +1418,62 @@ func (o *Orchestrator) ensureLane(ctx context.Context, host RoomHost, r *roomRun
 	if lane == "" {
 		lane = host.RoomLanes(ctx, room.ThreadID)[bot.ID]
 	}
+	var rotatedFrom string
 	if lane != "" && host.ThreadMessageCount(ctx, lane) > roomLaneRotateAt {
 		stdlog.Printf("[Room] %s in %s: lane %s is long, starting a new one", bot.Slug, room.ThreadID, lane)
-		o.mu.Lock()
-		delete(o.laneOwners, lane)
-		o.mu.Unlock()
-		o.dropLane(ctx, host, lane)
+		rotatedFrom = lane
 		lane = ""
 	}
+	created := false
 	if lane == "" {
 		id, err := host.CreateRoomLane(ctx, room.ThreadID, bot.ID, fmt.Sprintf("Room lane · %s · %s", bot.Name, room.Title), model)
 		if err != nil {
 			return "", false, err
 		}
-		lane, fresh = id, true
+		lane, fresh, created = id, true, true
 	}
+	var fn func(context.Context, string, string)
+	dropOld := false
 	o.mu.Lock()
-	r.lane = lane
-	r.fresh = fresh
-	o.laneOwners[lane] = r
+	st := o.rooms[room.ThreadID]
+	alive := st != nil && st.runners[bot.ID] == r
+	if alive {
+		if rotatedFrom != "" && rotatedFrom != lane {
+			delete(o.laneOwners, rotatedFrom)
+			delete(o.laneLeft, rotatedFrom)
+			delete(o.laneSeen, rotatedFrom)
+			dropOld = true
+		}
+		r.lane = lane
+		r.fresh = fresh
+		o.laneOwners[lane] = r
+		fn = o.onLaneRotated
+	} else if rotatedFrom != "" && rotatedFrom != lane {
+		if owner := o.laneOwners[rotatedFrom]; owner == nil || owner == r {
+			delete(o.laneOwners, rotatedFrom)
+			delete(o.laneLeft, rotatedFrom)
+			delete(o.laneSeen, rotatedFrom)
+			dropOld = true
+		}
+	}
 	o.mu.Unlock()
+	if !alive {
+		bg := context.WithoutCancel(ctx)
+		if created {
+			o.dropLane(bg, host, lane)
+		}
+		if dropOld {
+			o.dropLane(bg, host, rotatedFrom)
+		}
+		return "", false, errors.New("room member removed")
+	}
+	if dropOld {
+		bg := context.WithoutCancel(ctx)
+		if fn != nil {
+			fn(bg, rotatedFrom, lane)
+		}
+		o.dropLane(bg, host, rotatedFrom)
+	}
 	return lane, fresh, nil
 }
 
@@ -1741,9 +1782,7 @@ func (o *Orchestrator) laneFailed(ctx context.Context, host RoomHost, r *roomRun
 		r.unsent++
 		tries = r.unsent
 		if out.busy && tries >= roomLaneReplaceAt {
-			stuck, r.lane, r.fresh = r.lane, "", true
-			delete(o.laneOwners, stuck)
-			delete(o.laneLeft, stuck)
+			stuck = r.lane
 		}
 	case "rate":
 		r.cooldown = time.Now().Add(roomRateLimitBackoff)
@@ -1769,7 +1808,64 @@ func (o *Orchestrator) laneFailed(ctx context.Context, host RoomHost, r *roomRun
 	case "unsent":
 		if stuck != "" {
 			stdlog.Printf("[Room] %s in %s: lane %s stays busy, starting a new one", bot.Slug, room.ThreadID, stuck)
-			o.dropLane(context.WithoutCancel(ctx), host, stuck)
+			bg := context.WithoutCancel(ctx)
+			newLane, err := host.CreateRoomLane(bg, room.ThreadID, bot.ID, fmt.Sprintf("Room lane · %s · %s", bot.Name, room.Title), o.botTurnModel(bg, host, bot, room.ThreadID))
+			if err != nil {
+				stdlog.Printf("[Room] %s in %s: replacement lane not created: %v", bot.Slug, room.ThreadID, err)
+				o.mu.Lock()
+				st := o.rooms[room.ThreadID]
+				alive := st != nil && st.runners[bot.ID] == r
+				if !alive {
+					if owner := o.laneOwners[stuck]; owner == nil || owner == r {
+						delete(o.laneOwners, stuck)
+						delete(o.laneLeft, stuck)
+						delete(o.laneSeen, stuck)
+					}
+				}
+				o.mu.Unlock()
+				if !alive {
+					return
+				}
+			} else {
+				var fn func(context.Context, string, string)
+				dropOld := false
+				o.mu.Lock()
+				st := o.rooms[room.ThreadID]
+				alive := st != nil && st.runners[bot.ID] == r && r.lane == stuck
+				if alive {
+					if stuck != newLane {
+						delete(o.laneOwners, stuck)
+						delete(o.laneLeft, stuck)
+						delete(o.laneSeen, stuck)
+						dropOld = true
+					}
+					r.lane = newLane
+					r.fresh = true
+					o.laneOwners[newLane] = r
+					fn = o.onLaneRotated
+				} else if stuck != newLane {
+					if owner := o.laneOwners[stuck]; owner == nil || owner == r {
+						delete(o.laneOwners, stuck)
+						delete(o.laneLeft, stuck)
+						delete(o.laneSeen, stuck)
+						dropOld = true
+					}
+				}
+				o.mu.Unlock()
+				if !alive {
+					o.dropLane(bg, host, newLane)
+					if dropOld {
+						o.dropLane(bg, host, stuck)
+					}
+					return
+				}
+				if dropOld {
+					if fn != nil {
+						fn(bg, stuck, newLane)
+					}
+					o.dropLane(bg, host, stuck)
+				}
+			}
 		}
 		if tries > roomLaneRetryMax {
 			stdlog.Printf("[Room] %s in %s: turn not started, waiting for the next message: %s", bot.Slug, room.ThreadID, firstLine(msg))

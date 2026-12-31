@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -444,6 +445,10 @@ func (s *Service) Sweep(ctx context.Context) {
 			}
 			state := herdrState(hp, true, false)
 			s.lock()
+			if s.leads[it.l.Ref] != it.l || !slices.Contains(it.l.Children, it.c) {
+				s.mu.Unlock()
+				continue
+			}
 			before := s.live[it.c.Ref]
 			prevState := s.knownState(it.c)
 			if before == nil && state == prevState && (title == "" || title == it.c.Title || it.c.Origin == "spawn") {
@@ -507,6 +512,10 @@ func (s *Service) Sweep(ctx context.Context) {
 			refreshed[it.c.Ref] = rs
 		}
 		s.lock()
+		if s.leads[it.l.Ref] != it.l || !slices.Contains(it.l.Children, it.c) {
+			s.mu.Unlock()
+			continue
+		}
 		now := s.live[it.c.Ref]
 		if now != nil {
 			if now.Title != "" && now.Title != it.c.Title && it.c.Origin != "spawn" {
@@ -674,13 +683,13 @@ func (s *Service) deliverReports(ctx context.Context) {
 				text = strings.TrimSuffix(text, "</lead-report>") + o + "\n</lead-report>"
 			}
 		}
-		if s.tellLead(ctx, leadRef, text) {
+		if s.tellTrackedLead(ctx, l, leadRef, text) {
 			s.lock()
-			if l := s.leads[leadRef]; l != nil {
+			if s.leads[leadRef] == l {
 				l.Updated = s.now()
+				s.dropPending(leadRef)
+				dirty = true
 			}
-			s.dropPending(leadRef)
-			dirty = true
 			s.mu.Unlock()
 		}
 	}
@@ -774,16 +783,51 @@ func (s *Service) TellRef(ctx context.Context, ref, text string) bool {
 }
 
 func (s *Service) tellLead(ctx context.Context, ref, text string) bool {
+	return s.tellLeadChecked(ctx, nil, ref, text)
+}
+
+// tellTrackedLead delivers text to ref only while expected still owns ref in
+// s.leads, preventing ghost turns or false thread-gone drops if a concurrent
+// RebindLead moves the lead onto a replacement thread.
+func (s *Service) tellTrackedLead(ctx context.Context, expected *leadRec, ref, text string) bool {
+	return s.tellLeadChecked(ctx, expected, ref, text)
+}
+
+func (s *Service) tellLeadChecked(ctx context.Context, expected *leadRec, ref, text string) bool {
 	p := ParseRef(ref)
 	if p == nil {
 		return true
 	}
+	stillTracked := func() bool {
+		if expected == nil {
+			return true
+		}
+		s.lock()
+		ok := s.leads[ref] == expected
+		s.mu.Unlock()
+		return ok
+	}
+	if !stillTracked() {
+		return false
+	}
 	h := s.host()
 	if p.Kind == "alma" {
 		if h.Thread(ctx, p.ThreadID) == nil {
+			if !stillTracked() {
+				return false
+			}
+			log.Printf("[lead] tell %s: thread gone, message dropped", ref)
 			return true
 		}
-		if s.heldBack(ref) {
+		s.lock()
+		if expected != nil && s.leads[ref] != expected {
+			s.mu.Unlock()
+			return false
+		}
+		f := s.failed[ref]
+		held := f != nil && s.now()-f.last < failRetryMs
+		s.mu.Unlock()
+		if held {
 			return false
 		}
 		r, err := h.LeadTurn(ctx, p.ThreadID, text)
@@ -792,18 +836,25 @@ func (s *Service) tellLead(ctx context.Context, ref, text string) bool {
 			r = "failed"
 		}
 		if r == "failed" {
+			if !stillTracked() {
+				return false
+			}
 			return s.gaveUp(ref)
 		}
 		s.lock()
 		delete(s.failed, ref)
+		ok := expected == nil || s.leads[ref] == expected
 		s.mu.Unlock()
-		return r != "busy"
+		return ok && r != "busy"
 	}
 	if p.ComputerID != "" {
 		return true
 	}
 	hd := h.Herdr()
 	panes := s.snapPanes()
+	if !stillTracked() {
+		return false
+	}
 	pane := panes[p.Pane]
 	if hd == nil || pane == nil {
 		return pane == nil && panes != nil
@@ -818,7 +869,7 @@ func (s *Service) tellLead(ctx context.Context, ref, text string) bool {
 		log.Printf("[lead] tell %s: %v", ref, err)
 		return false
 	}
-	return true
+	return stillTracked()
 }
 
 func (s *Service) sleep(ctx context.Context, d time.Duration) error {
