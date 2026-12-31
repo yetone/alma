@@ -380,7 +380,7 @@ func (a *App) cronBotOpts(cur string) []selOpt {
 }
 
 // A roster refresh can remove a newly chosen owner while the form is
-// open. The update endpoint merges the ID without checking it.
+// open. Keep Save disabled until the user can choose an available bot.
 func (a *App) cronOwnerAvailable(f *cronForm) bool {
 	if f.botID == "" || f.botID == f.botWas {
 		return true

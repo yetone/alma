@@ -134,13 +134,14 @@ func TestPostBack(t *testing.T) {
 func TestPostBackNamesTheRun(t *testing.T) {
 	db := postBackDB(t)
 	h := postBackHarness(t, db, map[string]*jsonx.Object{"more": postBackReply("run", "assistant", "More.")})
-	job := h.mustAdd(`{"name":"News, renamed","scheduleType":"every","schedule":"1h","executionMode":"main","payload":{"threadId":"home","botId":"bot-7"}}`)
+	withBots(h)
+	job := h.mustAdd(`{"name":"News, renamed","scheduleType":"every","schedule":"1h","executionMode":"main","payload":{"threadId":"home","botId":"bot_d"}}`)
 	h.do(func(*task) { h.s.runs = append(h.s.runs, mkObj("id", "r9", "jobId", job.Val("id"), "threadId", "run")) })
 	if code, o := h.postBack("more"); code != 200 {
 		t.Fatalf("%d %s", code, jsonx.MarshalString(o))
 	}
 	m := h.opsOf("post")[0].Val("meta")
-	if get(m, "jobId") != job.Val("id") || get(m, "runId") != "r9" || get(m, "title") != "News, renamed" || get(m, "botId") != "bot-7" {
+	if get(m, "jobId") != job.Val("id") || get(m, "runId") != "r9" || get(m, "title") != "News, renamed" || get(m, "botId") != "bot_d" {
 		t.Errorf("meta = %s", jsonx.MarshalString(m))
 	}
 }

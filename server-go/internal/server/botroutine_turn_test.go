@@ -71,6 +71,13 @@ func TestBotRoutineThreadSpeaksAsBot(t *testing.T) {
 	if _, ok := s.routineBot(ctx, "nobody"); ok {
 		t.Fatal("unknown bot resolved")
 	}
+	enabled := false
+	if _, err := reg.UpdateBot(ctx, des.ID, bots.UpdateBotInput{Enabled: &enabled}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.routineBot(ctx, des.ID); ok {
+		t.Fatal("a bot disabled since the routine was saved must not receive a turn")
+	}
 }
 
 // A bot's DM whose prompt Node builds (a plugin with hooks kept the send in

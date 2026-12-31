@@ -23,6 +23,55 @@ func withBots(h *harness) {
 	}
 }
 
+func TestRoutineOwnerEdit(t *testing.T) {
+	h := newHarness(t)
+	withBots(h)
+	j := h.mustAdd(`{"name":"digest","scheduleType":"every","schedule":"1h","payload":{"botId":"designer","agentTurn":"review","threadId":"private","deliverTo":"old","deliveryPlatform":"discord","sourceThreadId":"dm-designer"}}`)
+	id := j.Val("id")
+	if _, err := h.update(id, `{"name":"invalid","payload":{"botId":"missing"}}`); err == nil || h.job(j).Val("name") != "digest" {
+		t.Fatal("unknown owner changed the job")
+	}
+	// An explicit return to Alma must not infer the bot from sourceThreadId.
+	next, err := h.update(id, `{"payload":{"botId":"alma"}}`)
+	if err != nil || jobBotID(next) != "" || truthy(get(next.Val("payload"), "threadId")) || truthy(get(next.Val("payload"), "deliverTo")) {
+		t.Fatal("the old destination survived reassignment", err, jsonx.MarshalString(next))
+	}
+	next, err = h.update(id, `{"payload":{"botId":"designer","deliverTo":"new","deliveryPlatform":"discord"}}`)
+	if err != nil || jobBotID(next) != "bot_d" || get(next.Val("payload"), "deliverTo") != "new" || len(h.s.BotRoutines("bot_d")) != 1 {
+		t.Fatal("a new assignment must retain its explicit destination and stable bot ID", err)
+	}
+	next, err = h.update(id, `{"payload":{"botId":"designer","agentTurn":"updated"}}`)
+	if err != nil || get(next.Val("payload"), "deliverTo") != "new" {
+		t.Fatal("saving the same owner lost its destination", err)
+	}
+	for _, flag := range []string{"viaAgent", "personalCheckIn", "botCheckIn"} {
+		payload := `{"` + flag + `":true}`
+		owner := "designer"
+		if flag == "botCheckIn" {
+			payload = `{"botId":"designer","botCheckIn":true}`
+			owner = "alma"
+		}
+		job := h.mustAdd(`{"name":"managed","scheduleType":"every","schedule":"1h","payload":` + payload + `}`)
+		if _, err := h.update(job.Val("id"), `{"payload":{"botId":"`+owner+`"}}`); err == nil {
+			t.Fatalf("reassigned a managed %s job", flag)
+		}
+	}
+}
+
+func TestBotRoutineWithoutRegistry(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.add(`{"name":"digest","scheduleType":"every","schedule":"1h","payload":{"botId":"bot_d"}}`); err == nil {
+		t.Fatal("created a bot job without the bot service")
+	}
+	// Jobs written before the registry was disabled can still be on disk.
+	if _, _, err := h.s.routineBot(mkObj("botId", "bot_d")); err == nil {
+		t.Fatal("a saved bot routine would run as the personal agent")
+	}
+	if _, owned, err := h.s.routineBot(mkObj("botId", "alma")); err != nil || owned {
+		t.Fatal("a normal job should still work", err)
+	}
+}
+
 // A bot's routine is a cron job with payload.botId: a slug is stored as
 // the bot's id, a job asked for in the bot's DM is the bot's, an unknown
 // bot is refused, and the default agent's jobs carry none.

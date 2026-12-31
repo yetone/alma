@@ -160,7 +160,7 @@ func (s *Server) routineBot(ctx context.Context, idOrSlug string) (cron.RoutineB
 		return cron.RoutineBot{}, false
 	}
 	b, _ := s.Bots.Registry.GetBot(ctx, idOrSlug)
-	if b == nil {
+	if b == nil || !b.Enabled {
 		return cron.RoutineBot{}, false
 	}
 	out := cron.RoutineBot{ID: b.ID}

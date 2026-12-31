@@ -121,8 +121,11 @@ type RoutineBot struct {
 // names none (the default Alma agent's job).
 func (s *Service) routineBot(payload any) (RoutineBot, bool, error) {
 	id := routineBotID(payload)
-	if id == "" || s.Bot == nil {
+	if id == "" {
 		return RoutineBot{}, false, nil
+	}
+	if s.Bot == nil {
+		return RoutineBot{}, false, errors.New("bot routines require the bot service")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
