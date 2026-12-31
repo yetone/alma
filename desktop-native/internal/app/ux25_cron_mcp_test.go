@@ -22,6 +22,9 @@ func TestCronEditMCPServers(t *testing.T) {
 	var mu sync.Mutex
 	var put map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cronEmptyRoster(w, r) {
+			return
+		}
 		b, _ := io.ReadAll(r.Body)
 		mu.Lock()
 		defer mu.Unlock()

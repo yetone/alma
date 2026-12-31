@@ -1,7 +1,7 @@
 package app
 
-// Boards (docs/board.md): a kanban of coding tasks whose cards run in herdr
-// chats. The server applies every rule (starting a card moved to In
+// Boards (docs/board.md): a kanban of tasks for coding agents, bots, rooms
+// and squads. The server applies every rule (starting a card moved to In
 // progress, the moves its chat makes, auto-run); this side shows the board,
 // edits it, and refetches on /ws/threads' board_changed. A board lives on
 // the computer whose herdr runs its chats: this computer's server, or a
@@ -39,18 +39,18 @@ type bdCounts struct {
 }
 
 type bdBoard struct {
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Workspace   string   `json:"workspace"`
-	SpaceDir    string   `json:"workspaceFolder,omitempty"` // the folder that workspace had when it was picked, which tells it from others of its name
-	Cwd         string   `json:"cwd"`
-	Agent       string   `json:"agent"`
-	Model       string   `json:"model"`
-	Parallel    int      `json:"parallel"`
-	Pause       string   `json:"pause"` // hours auto-run starts nothing, "14:00-18:00, 20:00-02:00"
-	Follow      bool     `json:"follow"`
-	ArchiveDone  bool               `json:"archiveDone"`          // a card moved to Done has its chat archived
-	Worktrees    bool               `json:"worktrees"`            // each card starts in a git worktree of its own
+	ID           string             `json:"id"`
+	Name         string             `json:"name"`
+	Workspace    string             `json:"workspace"`
+	SpaceDir     string             `json:"workspaceFolder,omitempty"` // the folder that workspace had when it was picked, which tells it from others of its name
+	Cwd          string             `json:"cwd"`
+	Agent        string             `json:"agent"`
+	Model        string             `json:"model"`
+	Parallel     int                `json:"parallel"`
+	Pause        string             `json:"pause"` // hours auto-run starts nothing, "14:00-18:00, 20:00-02:00"
+	Follow       bool               `json:"follow"`
+	ArchiveDone  bool               `json:"archiveDone"` // a card moved to Done has its chat archived
+	Worktrees    bool               `json:"worktrees"`   // each card starts in a git worktree of its own
 	WorktreeBase string             `json:"worktreeBase,omitempty"`
 	FollowTarget string             `json:"followTarget,omitempty"`
 	SquadID      string             `json:"squadId,omitempty"`
@@ -314,6 +314,9 @@ type bdChat struct {
 }
 
 type bdCard struct {
+	Executor        *bdExecutor        `json:"executor,omitempty"`  // absent on coding-agent cards
+	Execution       *bdExecution       `json:"execution,omitempty"` // native ids of the current attempt
+	Hold            bool               `json:"hold,omitempty"`
 	ID              string             `json:"id"`
 	BoardID         string             `json:"boardId"`
 	Title           string             `json:"title"`
@@ -352,6 +355,12 @@ type bdCard struct {
 // (a new card, the card's details): place is a herdr workspace or a
 // folder, as one field.
 type bdForm struct {
+	executor                 bdExecutor
+	kindSel                  selectState
+	targetSel                pjPicker
+	targets                  *bdTargetList // only the selected kind, on this board's host
+	hold                     bool
+	initialPolicy            *bdAutopilotPolicy // the card's, or the board's if inherited
 	name, body, place, agent string
 	model                    string // the agent's --model; "" = its own default
 	effort                   string // optional reasoning effort; "" = agent/model default
@@ -383,7 +392,7 @@ type bdForm struct {
 	reviewGate               bool
 	autopilotOn              bool
 	keepOrRevert             bool
-	tracksCount              int // 1..8
+	tracksCount              int    // 1..8
 	syncMode                 string // "independent" | "evolve"
 	maxAttempts              string
 	maxWallMin               string
@@ -429,9 +438,8 @@ type bdState struct {
 	modelPick map[string]*chModelPick
 	loading   bool
 
-	seq, mutSeq int // fetch/mutation order: a fetch older than a move is dropped
-	inflight    int // mutations on their way
-	stale       bool
+	seq, appliedSeq int // reject snapshots older than a move or a later successful refresh
+	inflight        int // mutations on their way
 
 	// drag: where a dragged card would land
 	overCol string
@@ -460,6 +468,8 @@ type bdState struct {
 
 	adding  bool // To do's add-card composer
 	addForm bdForm
+	addSeq  int         // a late response cannot clear a new draft
+	link    bdLinkState // adopt a native execution without launching a new one
 
 	dockAdd     string // the dock's add-card field (bd_dock.go)
 	dockAddBusy bool
@@ -617,14 +627,15 @@ func bdErr(r herdr.Response, err error) error {
 	if err != nil {
 		return err
 	}
-	if m, ok := r.JSON.(map[string]any); ok && !r.OK {
+	if m, ok := r.JSON.(map[string]any); ok {
 		switch e := m["error"].(type) {
 		case map[string]any:
 			if s, _ := e["message"].(string); s != "" {
 				return errors.New(s)
 			}
 		case string:
-			if e != "" {
+			// A card and a start error together mean the card was saved.
+			if e != "" && (!r.OK || m["card"] == nil) {
 				return errors.New(e)
 			}
 		}
@@ -732,7 +743,7 @@ func (a *App) bdSelectOf(st *bdState, id string) {
 	}
 	st.boardID = id
 	st.detail = ""
-	st.adding = false
+	st.adding, st.link.open = false, false
 	if id != "" {
 		artPrefSet(st.lastKey(), id)
 	}
@@ -790,12 +801,10 @@ func (a *App) bdFetchBoardOf(st *bdState) {
 		}
 		err := a.bdCall(st, http.MethodGet, bdPath(id), nil, &out)
 		a.update(func() {
-			if st.boardID != id {
-				return
-			}
-			if seq < st.mutSeq || st.inflight > 0 {
-				st.stale = true // a move went out after it was asked: ask again once it lands
-				return
+			// Native executions can advance while an earlier refresh is
+			// still in flight. Never replace a newer result with it.
+			if st.boardID != id || seq < st.appliedSeq || st.inflight > 0 {
+				return // the last mutation always schedules another refresh
 			}
 			st.loading = false
 			if err != nil {
@@ -804,11 +813,18 @@ func (a *App) bdFetchBoardOf(st *bdState) {
 				}
 				return
 			}
-			st.cards, st.cardsFor = out.Cards, id
+			var previous *bdCard
+			if st.detail != "" {
+				previous = st.card(st.detail)
+			}
+			st.cards, st.cardsFor, st.appliedSeq = out.Cards, id, seq
 			for i := range st.boards {
 				if st.boards[i].ID == id {
 					st.boards[i] = out.Board
 				}
+			}
+			if previous != nil {
+				st.refreshCardForm(previous, st.card(st.detail))
 			}
 		})
 	}()
@@ -905,7 +921,7 @@ func (a *App) bdMutate(method, path string, body any, done func(cd *bdCard, star
 // computer's, whichever the board page shows).
 func (a *App) bdMutateOf(st *bdState, method, path string, body any, done func(cd *bdCard, startErr string, err error)) {
 	st.seq++
-	st.mutSeq = st.seq
+	st.appliedSeq = st.seq
 	st.inflight++
 	go func() {
 		var out struct {
@@ -933,7 +949,6 @@ func (a *App) bdMutateOf(st *bdState, method, path string, body any, done func(c
 				a.pushToast(toastError, i18n.T("board.toast.startFailed", "Couldn't start the card: {{error}}", "error", startErr), "")
 			}
 			if st.inflight == 0 {
-				st.stale = false
 				a.bdFetchBoardOf(st)
 				a.bdRefreshListOf(st)
 			}

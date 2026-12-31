@@ -552,10 +552,46 @@ func (a *App) bdOpenCard(id string) {
 		return
 	}
 	st.detail, st.detFor = id, id
-	st.detForm = bdForm{name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.SpaceDir, cd.Cwd), agent: cd.Agent, model: cd.Model, effort: cd.ReasoningEffort}
-	bdFillVerifyForm(&st.detForm, cd.Verify, cd.Autopilot, cd.WorktreeBase, cd.WorktreeMode)
+	st.detForm = st.cardForm(cd)
 	st.note, st.noteOn = "", false
 	st.detEdit, st.detFocus, st.detFocused = false, false, false // bd_text.go: it opens rendered
+}
+
+func (st *bdState) cardForm(cd *bdCard) bdForm {
+	f := bdForm{
+		name: cd.Title, body: cd.Body, place: bdPlaceOf(cd.Workspace, cd.SpaceDir, cd.Cwd),
+		agent: cd.Agent, model: cd.Model, effort: cd.ReasoningEffort,
+		executor: cd.executor(), hold: cd.Hold, initialPolicy: st.cardPolicy(cd),
+	}
+	bdFillVerifyForm(&f, cd.Verify, f.initialPolicy, cd.WorktreeBase, cd.WorktreeMode)
+	return f
+}
+
+// A board_changed can come from the CLI or another window. Follow the
+// assignment on the server unless the person is editing it here, and
+// always follow a launch. Closing the dialog must not restore a stale
+// target, release a remotely held card, or lose a locally typed note.
+func (st *bdState) refreshCardForm(before, cd *bdCard) {
+	if cd == nil {
+		return
+	}
+	f := &st.detForm
+	if f.name == before.Title {
+		f.name = cd.Title
+	}
+	if f.body == before.Body {
+		f.body = cd.Body
+	}
+	if f.hold == before.Hold {
+		f.hold = cd.Hold
+	}
+	if f.executor.same(cd.executor()) || cd.canLink() && !f.executor.same(before.executor()) {
+		return
+	}
+	next := st.cardForm(cd)
+	next.name, next.body, next.hold = f.name, f.body, f.hold
+	next.ups, next.err = f.ups, f.err
+	*f = next
 }
 
 // bdCardEdits is what the details changed, as PATCH fields.
@@ -567,6 +603,21 @@ func (st *bdState) cardEdits(cd *bdCard) map[string]any {
 	}
 	if f.body != cd.Body {
 		m["body"] = f.body
+	}
+	current := cd.executor()
+	if cd.canLink() && f.executor.ready() {
+		if !current.same(f.executor) {
+			m["executor"] = bdExecutor{Kind: f.executor.kind(), ID: f.executor.ID}
+		}
+		hold := f.hold || f.blocked() && len(m) > 0
+		if hold != cd.Hold {
+			m["hold"] = hold
+		}
+	}
+	// A card can start on another client while this dialog is open.
+	// Its live path takes precedence over a stale edit form.
+	if f.executor.kind() != "agent" || current.kind() != "agent" && !cd.canLink() {
+		return m
 	}
 	if f.place != bdPlaceOf(cd.Workspace, cd.SpaceDir, cd.Cwd) {
 		m["workspace"], m["cwd"] = "", ""
@@ -587,14 +638,7 @@ func (st *bdState) cardEdits(cd *bdCard) map[string]any {
 	if f.worktreeMode != cd.WorktreeMode {
 		m["worktreeMode"] = f.worktreeMode
 	}
-	if v := bdFormVerifySpec(f); v != nil {
-		m["verify"] = v
-	} else if cd.Verify != nil && strings.TrimSpace(f.verifyCmd) == "" {
-		m["verify"] = nil
-	}
-	if pol := bdFormAutopilotPolicy(f); pol != nil {
-		m["autopilot"] = pol
-	}
+	f.policyEdits(cd, m)
 	return m
 }
 
@@ -615,33 +659,41 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 		cd = &bdCard{}
 	}
 	f := &st.detForm
-	edits := func() map[string]any {
-		if cd.ID == "" {
-			return nil
-		}
-		return st.cardEdits(cd)
+	id := cd.ID
+	canAssign := cd.canLink()
+	agent := cd.executor().kind() == "agent"
+	if canAssign {
+		agent = f.executor.kind() == "agent"
 	}
-	close := func() {
-		if m := edits(); len(m) > 0 {
-			a.bdMutate(http.MethodPatch, bdPath("cards", cd.ID), m, nil)
+	busy := st.acting != "" || st.runActing != "" || st.link.open
+	ready := !busy && !f.uploading() && (!canAssign || f.executor.ready())
+	cannotStart := canAssign && (f.blocked() || f.targetUnavailable())
+	retry := cd.canRetry()
+	feedback := cd.Column == "review" || retry && !canAssign && cd.Execution != nil
+	// A column change and any edits are a single transaction. A failed
+	// launch remains open with the saved card and its failure reason.
+	act := func(kind, column string) {
+		if !ready || id == "" || st.detail != id || column == "doing" && cannotStart {
+			return
 		}
-		st.detail = ""
-	}
-	// act sends the edits with a column change (Start, Accept) and closes.
-	act := func(kind string, extra map[string]any) {
-		m := edits()
-		if m == nil {
-			m = map[string]any{}
+		m := st.cardEdits(cd)
+		if column != "" {
+			delete(m, "hold")
+			m["column"] = column
 		}
-		for k, v := range extra {
-			m[k] = v
+		if len(m) == 0 {
+			st.detail = ""
+			return
 		}
 		st.acting = kind
-		id := cd.ID
-		a.bdMutate(http.MethodPatch, bdPath("cards", id), m, func(_ *bdCard, startErr string, err error) {
+		a.bdMutateOf(st, http.MethodPatch, bdCardPath(bdPath("cards", id), m), m, func(_ *bdCard, startErr string, err error) {
 			st.acting = ""
 			if err != nil {
-				a.pushToast(toastError, i18n.T("board.toast.moveFailed", "Couldn't move the card: {{error}}", "error", err.Error()), "")
+				msg := err.Error()
+				if column != "" {
+					msg = i18n.T("board.toast.moveFailed", "Couldn't move the card: {{error}}", "error", msg)
+				}
+				a.pushToast(toastError, msg, "")
 				return
 			}
 			if st.detail == id && startErr == "" {
@@ -649,41 +701,49 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			}
 		})
 	}
-	sendBack := func() {
-		note := strings.TrimSpace(st.note)
-		if note == "" || st.acting != "" {
+	close := func() {
+		if busy || st.delCard || f.kindSel.open || f.targetSel.open {
 			return
 		}
-		id := cd.ID
-		if m := edits(); len(m) > 0 {
-			a.bdMutate(http.MethodPatch, bdPath("cards", id), m, nil)
+		if canAssign && !f.executor.ready() {
+			// Never send a half-selected target or run the old one.
+			st.detail = ""
+			return
 		}
-		st.acting = "send"
-		a.bdMutate(http.MethodPost, bdPath("cards", id, "send"), map[string]any{"text": note}, func(_ *bdCard, _ string, err error) {
+		act("save", "")
+	}
+	post := func(action string, body map[string]any) {
+		if !ready || st.acting != "" || st.detail != id {
+			return
+		}
+		st.acting = action
+		a.bdPostAfterEdits(st, id, action, body, func(_ *bdCard, startErr string, err error) {
 			st.acting = ""
 			if err != nil {
-				a.pushToast(toastError, i18n.T("board.toast.sendFailed", "Couldn't send: {{error}}", "error", err.Error()), "")
+				msg := i18n.T("board.toast.sendFailed", "Couldn't send: {{error}}", "error", err.Error())
+				if action == "run" {
+					msg = i18n.T("board.toast.startFailed", "Couldn't start the card: {{error}}", "error", err.Error())
+				}
+				a.pushToast(toastError, msg, "")
 				return
 			}
-			st.note, st.noteOn = "", false
-			if st.detail == id {
-				st.detail = ""
+			if startErr == "" && st.detail == id {
+				st.note, st.noteOn, st.detail = "", false, ""
 			}
 		})
 	}
 	// Files: dropped anywhere on the details, pasted into its text, or
 	// picked; each is the card's once it has arrived.
-	cardID := cd.ID
-	up := func(u *bdUp) { a.bdAttachUp(st, cardID, u) }
-	paste := func(string) bool { return cardID != "" && a.bdPaste(st, f, len(cd.Attachments), up) }
+	up := func(u *bdUp) { a.bdAttachUp(st, id, u) }
+	paste := func(string) bool { return id != "" && a.bdPaste(st, f, len(cd.Attachments), up) }
 	bdDialog(c, p, "bd-card-dlg", &st.detailPres, open, close, 520, func() {
-		body := ui.Column(c.Key("bd-det-body-col")).Gap(11.375).Padding(16.25, 19.5, 6.5, 19.5).Radius(radiusXl)
+		body := ui.Column(c.Key("bd-det-body-col")).Disabled(busy).Gap(11.375).Padding(16.25, 19.5, 6.5, 19.5).Radius(radiusXl)
 		bdDropRing(body, p, body.FileDragOver())
-		if paths := body.DroppedFiles(); len(paths) > 0 && cardID != "" {
+		if paths := body.DroppedFiles(); len(paths) > 0 && id != "" {
 			a.bdAddFiles(st, f, bdPathFiles(paths), len(cd.Attachments), up)
 		}
 		body.Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Height(20).Padding(0, 7).Radius(10).Background(p.Foreground.Alpha(.06)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Text(c, bdColumnTitle(cd.Column)).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground.Alpha(.8)).NoWrap()
 				})
@@ -694,21 +754,14 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 					})
 				}
 				if cd.RunSummary != nil {
-					if g4Btn(c.Key("bd-det-view-run"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.viewRun", "View Run")}).Clicked() {
-						st.detail = ""
-						a.bdOpenCardRuns(st, cd.ID)
+					if g4Btn(c.Key("bd-det-view-run"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.viewRun", "View Run"), disabled: busy}).Clicked() {
+						close()
+						a.bdOpenCardRuns(st, id)
 					}
-				} else if cd.ID != "" {
-					if g4Btn(c.Key("bd-det-start-ap"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.startAutopilot", "Autopilot"), spin: st.runActing == "start"}).Clicked() {
-						if m := edits(); len(m) > 0 {
-							a.bdMutate(http.MethodPatch, bdPath("cards", cd.ID), m, func(_ *bdCard, _ string, err error) {
-								if err == nil {
-									a.bdStartCardRun(st, cd.ID)
-								}
-							})
-						} else {
-							a.bdStartCardRun(st, cd.ID)
-						}
+				} else if agent && id != "" && (cd.Chat == nil || cd.Chat.Status != "working" && cd.Chat.Status != "blocked") {
+					if g4Btn(c.Key("bd-det-start-ap"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12,
+						label: i18n.T("board.runs.startAutopilot", "Autopilot"), spin: st.runActing == "start" || st.acting == "autopilot", disabled: !ready}).Clicked() {
+						a.bdStartEditedRun(st, cd)
 					}
 				}
 				ui.Box(c).Grow(1)
@@ -717,34 +770,45 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			title := g3Input(c.Key("bd-det-title"), p, &f.name, i18n.T("board.cardTitle", "Title"))
 			title.FontSize(13).FontWeight(500).OnPaste(paste)
 			a.bdCardBody(c, p, st, f, paste) // bd_text.go: Markdown, its source behind a pencil
-			if cardID != "" {
+			if id != "" {
 				a.bdCardFiles(c, p, cd, up) // bd_files.go
 				if f.err != "" {
 					g4Xs(c, f.err, p.Destructive)
 				}
 			}
-			if cd.Error != "" {
+			if msg := cd.failure(); msg != "" {
 				ui.Row(c).Gap(6.5).AlignItems(ui.Start).Padding(8, 9.75).Radius(8).Background(p.Destructive.Alpha(.08)).Children(func() {
 					ui.Icon(c, bdIAlert).Size(13, 13).Margin(1.5, 0, 0, 0).Shrink(0).TextColor(p.Destructive)
-					ui.Text(c, cd.Error).Grow(1).MinWidth(0).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).TextAlign(ui.Start)
+					ui.Text(c, msg).Grow(1).MinWidth(0).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).TextAlign(ui.Start)
 				})
 			}
-			if cd.Chat != nil {
-				a.bdChatRow(c, p, cd)
+			if canAssign {
+				a.bdExecutorField(c, p, st, f, id)
+			} else if cd.Chat != nil {
+				a.bdChatRow(c, p, cd, close)
+			} else if !agent {
+				a.bdExecutorRow(c, p, st, cd, close)
 			}
-			if cd.LastReply != "" {
+			if result := cd.result(); result != "" {
 				ui.Column(c.Key("bd-reply")).Gap(4.875).Children(func() {
-					bdFieldLabel(c, p, i18n.T("board.lastReply", "Last reply"))
+					label := i18n.T("board.lastReply", "Last reply")
+					if !agent {
+						label = i18n.T("board.executor.result", "Result")
+					}
+					bdFieldLabel(c, p, label)
 					ui.Scroll(c.Key("bd-reply-scroll")).MaxHeight(180).Radius(8).Background(p.Foreground.Alpha(.04)).Children(func() {
-						a.bdReplyBody(c, p, cd.LastReply) // bd_text.go
+						a.bdReplyBody(c, p, result) // bd_text.go
 					})
 				})
 			}
-			if cd.Column == "review" && st.noteOn {
+			if feedback && st.noteOn {
 				in := g3Textarea(c.Key("bd-note"), p, &st.note, i18n.T("board.notePlaceholder", "What's still missing?"), 6)
 				if g3Mounted(in) {
 					in.Focus()
 				}
+			}
+			if !agent {
+				return
 			}
 			a.bdAdvanced(c, p, "bd-det-adv", &f.adv, func() {
 				sGroup(c, p, "", func() {
@@ -767,76 +831,78 @@ func (a *App) bdCardDialog(c *ui.Context, p *theme.Palette) {
 			})
 		})
 		g4DlgFooter(c, func() {
-			if g4Btn(c.Key("bd-det-del"), p, g4B{v: g4Ghost, icon: bdITrash, iconSize: 13, fg: p.Destructive, iconOnly: true,
+			if g4Btn(c.Key("bd-det-del"), p, g4B{v: g4Ghost, icon: bdITrash, iconSize: 13, fg: p.Destructive, iconOnly: true, disabled: busy,
 				tip: i18n.T("board.deleteCard", "Delete card")}).Clicked() {
 				st.delCard = true
 			}
 			if a.bdCanCreateIssue(st, cd) {
 				if g4Btn(c.Key("bd-det-issue-new"), p, g4B{v: g4Ghost, label: i18n.T("board.createIssue", "Create issue"),
-					spin: st.acting == "issue", disabled: st.acting != ""}).Clicked() {
+					spin: st.acting == "issue", disabled: !ready}).Clicked() {
 					a.bdCreateIssue(st, cd.ID)
 				}
 			}
 			if a.bdCanAddItem(st, cd) {
 				if g4Btn(c.Key("bd-det-item-new"), p, g4B{v: g4Ghost, label: i18n.T("board.addToProject", "Add to Project"),
-					spin: st.acting == "item", disabled: st.acting != ""}).Clicked() {
+					spin: st.acting == "item", disabled: !ready}).Clicked() {
 					a.bdAddItem(st, cd.ID)
 				}
 			}
-			if cd.RunSummary != nil {
-				if g4Btn(c.Key("bd-det-view-run-ft"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.viewRun", "View Run")}).Clicked() {
-					st.detail = ""
-					a.bdOpenCardRuns(st, cd.ID)
-				}
-			} else if cd.ID != "" {
-				if g4Btn(c.Key("bd-det-start-ap-ft"), p, g4B{v: g4Outline, sm: true, icon: bdIRuns, iconSize: 12, label: i18n.T("board.runs.startAutopilot", "Autopilot"), spin: st.runActing == "start"}).Clicked() {
-					if m := edits(); len(m) > 0 {
-						a.bdMutate(http.MethodPatch, bdPath("cards", cd.ID), m, func(_ *bdCard, _ string, err error) {
-							if err == nil {
-								a.bdStartCardRun(st, cd.ID)
-							}
-						})
-					} else {
-						a.bdStartCardRun(st, cd.ID)
-					}
-				}
-			}
 			ui.Box(c).Grow(1)
-			switch cd.Column {
-			case "todo":
-				if g4Btn(c.Key("bd-start"), p, g4B{v: g4Primary, icon: bdIPlay, iconSize: 10, label: i18n.T("board.start", "Start"),
-					spin: st.acting == "start", disabled: st.acting != ""}).Clicked() {
-					act("start", map[string]any{"column": "doing"})
-				}
-			case "review":
+			if feedback {
 				if st.noteOn {
-					if g4Btn(c.Key("bd-note-cancel"), p, g4B{v: g4Ghost, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
+					if g4Btn(c.Key("bd-note-cancel"), p, g4B{v: g4Ghost, label: i18n.T("common.cancel", "Cancel"), disabled: busy}).Clicked() {
 						st.noteOn = false
 					}
+					note := strings.TrimSpace(st.note)
 					if g4Btn(c.Key("bd-send"), p, g4B{v: g4Primary, icon: bdISendBack, iconSize: 13, label: i18n.T("board.sendBack", "Send back"),
-						spin: st.acting == "send", disabled: strings.TrimSpace(st.note) == "" || st.acting != ""}).Clicked() {
-						sendBack()
+						spin: st.acting == "send", disabled: note == "" || !ready}).Clicked() {
+						post("send", map[string]any{"text": note})
 					}
 					return
 				}
-				if g4Btn(c.Key("bd-sendback"), p, g4B{v: g4Outline, icon: bdISendBack, iconSize: 13, label: i18n.T("board.sendBackNote", "Send back with a note")}).Clicked() {
+				if g4Btn(c.Key("bd-sendback"), p, g4B{v: g4Outline, icon: bdISendBack, iconSize: 13, label: i18n.T("board.sendBackNote", "Send back with a note"), disabled: busy}).Clicked() {
 					st.noteOn = true
 				}
+			}
+			switch {
+			case cd.Column == "review":
 				if g4Btn(c.Key("bd-accept"), p, g4B{v: g4Primary, icon: bdICheck, iconSize: 13, label: i18n.T("board.accept", "Accept"),
-					spin: st.acting == "accept", disabled: st.acting != ""}).Clicked() {
-					act("accept", map[string]any{"column": "done"})
+					spin: st.acting == "accept", disabled: !ready}).Clicked() {
+					act("accept", "done")
+				}
+			case retry || cd.Column == "todo" && (canAssign || agent && cd.RunSummary == nil):
+				if canAssign && !f.executor.ready() {
+					if g4Btn(c.Key("bd-det-cancel"), p, g4B{v: g4Ghost, label: i18n.T("common.cancel", "Cancel"), disabled: busy}).Clicked() {
+						st.detail = ""
+					}
+				} else if len(st.cardEdits(cd)) > 0 {
+					if g4Btn(c.Key("bd-det-save"), p, g4B{v: g4Outline, label: i18n.T("common.save", "Save"), spin: st.acting == "save", disabled: !ready}).Clicked() {
+						act("save", "")
+					}
+				}
+				label := i18n.T("board.start", "Start")
+				if retry {
+					label = i18n.T("common.retry", "Retry")
+				}
+				if g4Btn(c.Key("bd-start"), p, g4B{v: g4Primary, icon: bdIPlay, iconSize: 10, label: label,
+					spin: st.acting == "start" || st.acting == "run", disabled: !ready || cannotStart}).Clicked() {
+					if retry && len(st.cardEdits(cd)) == 0 {
+						post("run", map[string]any{})
+					} else {
+						act("start", "doing")
+					}
 				}
 			default:
-				if g4Btn(c.Key("bd-done"), p, g4B{v: g4Outline, label: i18n.T("common.close", "Close")}).Clicked() {
+				if g4Btn(c.Key("bd-done"), p, g4B{v: g4Outline, label: i18n.T("common.close", "Close"), disabled: busy}).Clicked() {
 					close()
 				}
 			}
-		})
+		}).Wrap()
 	})
 }
 
 // bdChatRow is the card's chat: its status and turn, and Open chat.
-func (a *App) bdChatRow(c *ui.Context, p *theme.Palette, cd *bdCard) {
+func (a *App) bdChatRow(c *ui.Context, p *theme.Palette, cd *bdCard, close func()) {
 	ch := cd.Chat
 	ui.Row(c.Key("bd-chat")).FillWidth().Gap(9.75).AlignItems(ui.Center).Padding(8, 9.75).Radius(8).Border(1, p.Border).Children(func() {
 		hdsAgentMark(c, p, ch.Agent, true, false)
@@ -858,7 +924,7 @@ func (a *App) bdChatRow(c *ui.Context, p *theme.Palette, cd *bdCard) {
 		if ch.Status != "gone" && ch.PaneID != "" {
 			if g4Btn(c.Key("bd-open-chat"), p, g4B{v: g4Outline, sm: true, icon: bdIChat, iconSize: 12, label: i18n.T("board.openChat", "Open chat")}).Clicked() {
 				st := a.bdSt()
-				st.detail = ""
+				close()
 				a.hdsOpenPane(st.host, ch.PaneID) // on the computer the board lives on
 			}
 		}

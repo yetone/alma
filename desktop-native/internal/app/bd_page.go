@@ -68,6 +68,28 @@ func bdColumnTitle(col string) string {
 
 // bdStatus is how a card's chat is doing, in words and as herdr's dot.
 func bdStatus(cd *bdCard) (string, herdr.AgentStatus, bool) {
+	if cd.Hold && cd.Column == "todo" {
+		return i18n.T("board.executor.held", "On hold"), herdr.StatusUnknown, true
+	}
+	if ex := cd.Execution; ex != nil {
+		if cd.Column == "done" {
+			return bdColumnTitle("done"), herdr.StatusDone, true
+		}
+		switch ex.Status {
+		case "starting":
+			return i18n.T("board.executor.starting", "Starting…"), herdr.StatusWorking, true
+		case "todo":
+			return i18n.T("board.executor.pending", "Pending"), herdr.StatusUnknown, true
+		case "running":
+			return i18n.T("board.status.working", "Working"), herdr.StatusWorking, true
+		case "waiting":
+			return i18n.T("board.status.blocked", "Waits on you"), herdr.StatusBlocked, true
+		case "review":
+			return bdColumnTitle("review"), herdr.StatusDone, true
+		case "failed":
+			return i18n.T("board.executor.failed", "Failed"), herdr.StatusUnknown, true
+		}
+	}
 	if cd.Chat == nil {
 		return "", "", false
 	}
@@ -183,6 +205,7 @@ func (a *App) bdPage(c *ui.Context, p *theme.Palette) {
 	a.bdBoardDialog(c, p)
 	a.bdDeleteBoardDialog(c, p)
 	a.bdCardDialog(c, p)
+	a.bdLinkDialog(c, p, st)
 	a.bdDeleteCardDialog(c, p)
 	a.bdRunDiffDialog(c, p)
 	a.bdLightbox(c, p) // bd_files.go: a card's image, over all of it
@@ -195,7 +218,16 @@ func (a *App) bdNoBoards(c *ui.Context, p *theme.Palette) {
 		if g4Btn(c.Key("bd-new-first"), p, g4B{v: g4Primary, icon: bdIPlus, label: i18n.T("board.new", "New board")}).Clicked() {
 			a.bdOpenNewBoard()
 		}
+		if g4Btn(c.Key("bd-cron-first"), p, g4B{v: g4Ghost, icon: snClock, label: i18n.T("settings.cron.title", "Scheduled tasks")}).Clicked() {
+			a.bdOpenCron(a.bdSt())
+		}
 	})
+}
+
+func (a *App) bdOpenCron(st *bdState) {
+	if target := a.bdHostApp(st); target != nil {
+		target.showSettings("cron", "")
+	}
 }
 
 // bdHeader is the board's strip: the switcher with its name, and its
@@ -203,7 +235,10 @@ func (a *App) bdNoBoards(c *ui.Context, p *theme.Palette) {
 func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 	st := a.bdSt()
 	bd := st.board()
-	ui.Row(c.Key("bd-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).PaddingStart(16).PaddingEnd(18).Children(func() {
+	head := ui.Row(c.Key("bd-head")).Height(39).Shrink(0).AlignItems(ui.Center).Gap(6.5).PaddingStart(16).PaddingEnd(18)
+	width := head.LayoutBounds().W
+	compact := width > 0 && width < 540
+	head.Children(func() {
 		name := ""
 		if bd != nil {
 			name = bd.Name
@@ -231,60 +266,13 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 			z6Title(c, p, ui.Row(c.Key("bd-auto")).Shrink(0).Gap(4).AlignItems(ui.Center).Padding(0, 6.5).Height(20).Radius(10).
 				Background(p.Foreground.Alpha(.05)), i18n.T("board.autoRunTip", "Starts the cards in To do by itself")).Children(func() {
 				ui.Icon(c, bdIPlay).Size(8, 8).TextColor(p.MutedForeground)
-				ui.Text(c, i18n.T("board.autoRunOn", "Auto-run")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+				if width >= 416 {
+					ui.Text(c, i18n.T("board.autoRunOn", "Auto-run")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
+				}
 			})
 		}
-		// Board | Runs segmented switch (zero new sidebar top-level items).
-		ui.Row(c.Key("bd-view-seg")).Shrink(0).Height(24).Padding(2).Radius(7).Background(p.Foreground.Alpha(.05)).Gap(2).AlignItems(ui.Center).Children(func() {
-			seg := func(id, label string, activeDot bool) {
-				on := (id == "board" && (st.view == "" || st.view == "board")) || st.view == id
-				sb := ui.ButtonBase(c.Key("bd-seg:"+id)).Height(20).Padding(0, 8).Radius(5).Gap(4).AlignItems(ui.Center).Label(label)
-				fg := p.MutedForeground
-				if on {
-					sb.Background(p.Card).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .06))
-					fg = p.Foreground
-				} else if sb.Hovered() {
-					fg = p.Foreground
-				}
-				sb.Children(func() {
-					if activeDot {
-						ui.Box(c).Size(5.5, 5.5).Radius(2.75).Background(bdKeptColor(p)).Shrink(0)
-					}
-					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
-				})
-				if sb.Clicked() {
-					st.view = id
-					if id == "runs" {
-						a.bdFetchBoardRunsOf(st)
-					}
-				}
-			}
-			seg("board", i18n.T("board.view.board", "Board"), false)
-			seg("runs", i18n.T("board.view.runs", "Runs"), st.runsOv != nil && st.runsOv.ActiveRuns > 0)
-		})
-		if len(st.boards) > 1 {
-			onOv := st.view == "overview"
-			ovb := ui.ButtonBase(c.Key("bd-ov-btn")).Height(24).Padding(0, 8).Radius(7).Gap(4).AlignItems(ui.Center).Label(i18n.T("board.overview.short", "All"))
-			fg := p.MutedForeground
-			if onOv {
-				ovb.Background(p.Foreground.Alpha(.08))
-				fg = p.Foreground
-			} else if ovb.Hovered() {
-				ovb.Background(p.Foreground.Alpha(.05))
-				fg = p.Foreground
-			}
-			ovb.Children(func() {
-				ui.Icon(c, bdILayers).Size(11, 11).TextColor(fg)
-				ui.Text(c, i18n.T("board.overview.short", "All")).FontSize(textXs).TextColor(fg).NoWrap()
-			})
-			if ovb.Clicked() {
-				if onOv {
-					st.view = "board"
-				} else {
-					st.view = "overview"
-					a.bdFetchOverviewOf(st)
-				}
-			}
+		if !compact {
+			a.bdViewSwitcher(c, p, st)
 		}
 		ui.Spacer(c).Grow(1)
 		g := ghostIcon{w: 26, radius: radiusMd, icon: 14, fg: p.MutedForeground, hoverFg: p.Foreground}
@@ -310,10 +298,80 @@ func (a *App) bdHeader(c *ui.Context, p *theme.Palette) {
 				a.bdGather(st)
 			}
 		}
+		schedule := i18n.T("settings.cron.title", "Scheduled tasks")
+		if width >= 760 {
+			if g4Btn(c.Key("bd-cron-full"), p, g4B{v: g4Ghost, sm: true, icon: snClock, label: schedule}).Clicked() {
+				a.bdOpenCron(st)
+			}
+		} else if g.build(c.Key("bd-cron"), p, snClock, schedule).Clicked() {
+			a.bdOpenCron(st)
+		}
 		if g.build(c.Key("bd-settings"), p, bdISettings, i18n.T("board.settings", "Board settings")).Clicked() && bd != nil {
 			a.bdOpenSettings()
 		}
 	})
+	// Leave the board switcher and all actions reachable on a narrow
+	// page, even with a long board name or GitHub sync enabled.
+	if compact {
+		ui.Row(c.Key("bd-views")).FillWidth().Shrink(0).AlignItems(ui.Center).Gap(6.5).Padding(0, 16, 7, 16).Children(func() {
+			a.bdViewSwitcher(c, p, st)
+		})
+	}
+}
+
+func (a *App) bdViewSwitcher(c *ui.Context, p *theme.Palette, st *bdState) {
+	// Board | Runs segmented switch (zero new sidebar top-level items).
+	ui.Row(c.Key("bd-view-seg")).Shrink(0).Height(24).Padding(2).Radius(7).Background(p.Foreground.Alpha(.05)).Gap(2).AlignItems(ui.Center).Children(func() {
+		seg := func(id, label string, activeDot bool) {
+			on := (id == "board" && (st.view == "" || st.view == "board")) || st.view == id
+			sb := ui.ButtonBase(c.Key("bd-seg:"+id)).Height(20).Padding(0, 8).Radius(5).Gap(4).AlignItems(ui.Center).Label(label)
+			fg := p.MutedForeground
+			if on {
+				sb.Background(p.Card).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .06))
+				fg = p.Foreground
+			} else if sb.Hovered() {
+				fg = p.Foreground
+			}
+			sb.Children(func() {
+				if activeDot {
+					ui.Box(c).Size(5.5, 5.5).Radius(2.75).Background(bdKeptColor(p)).Shrink(0)
+				}
+				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
+			})
+			if sb.Clicked() {
+				st.view = id
+				if id == "runs" {
+					a.bdFetchBoardRunsOf(st)
+				}
+			}
+		}
+		seg("board", i18n.T("board.view.board", "Board"), false)
+		seg("runs", i18n.T("board.view.runs", "Runs"), st.runsOv != nil && st.runsOv.ActiveRuns > 0)
+	})
+	if len(st.boards) > 1 {
+		onOv := st.view == "overview"
+		ovb := ui.ButtonBase(c.Key("bd-ov-btn")).Height(24).Padding(0, 8).Radius(7).Gap(4).AlignItems(ui.Center).Label(i18n.T("board.overview.short", "All"))
+		fg := p.MutedForeground
+		if onOv {
+			ovb.Background(p.Foreground.Alpha(.08))
+			fg = p.Foreground
+		} else if ovb.Hovered() {
+			ovb.Background(p.Foreground.Alpha(.05))
+			fg = p.Foreground
+		}
+		ovb.Children(func() {
+			ui.Icon(c, bdILayers).Size(11, 11).TextColor(fg)
+			ui.Text(c, i18n.T("board.overview.short", "All")).FontSize(textXs).TextColor(fg).NoWrap()
+		})
+		if ovb.Clicked() {
+			if onOv {
+				st.view = "board"
+			} else {
+				st.view = "overview"
+				a.bdFetchOverviewOf(st)
+			}
+		}
+	}
 }
 
 // bdSwitcher is the switcher's popover: every board, then New board.
@@ -503,6 +561,7 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 	}
 	lb := b.LayoutBounds()
 	st.rects[cd.ID] = bdRect{lb.Y, lb.H}
+	opened := false
 	b.Children(func() {
 		if cd.NeedsYou {
 			ui.Row(c).Gap(4.875).AlignItems(ui.Center).Shrink(0).Padding(0, 6.5).Height(18).Radius(9).Background(hdsOrange500.Alpha(.14)).
@@ -519,6 +578,7 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 				ob := g.build(c.Key("bd-card-chat"), p, bdIChat, i18n.T("board.openChat", "Open chat"))
 				ob.Margin(-2.5, -5, -2.5, 0)
 				if ob.Clicked() {
+					opened = true
 					st.detail = ""
 					a.hdsOpenPane(st.host, ch.PaneID) // on the computer the board lives on
 				}
@@ -526,10 +586,10 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 		} else {
 			ui.Text(c, cd.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).TextAlign(ui.Start).MaxLines(3).Ellipsis("…")
 		}
-		if cd.Error != "" {
+		if msg := cd.failure(); msg != "" {
 			ui.Row(c).Gap(4.875).AlignItems(ui.Start).Children(func() {
 				ui.Icon(c, bdIAlert).Size(11, 11).Margin(1.5, 0, 0, 0).Shrink(0).TextColor(p.Destructive)
-				ui.Text(c, cd.Error).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+				ui.Text(c, msg).Grow(1).MinWidth(0).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 			})
 		}
 		a.bdTileFiles(c, p, cd) // bd_files.go
@@ -560,26 +620,23 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 				ui.Text(c, txt).FontSize(10.5).LineHeight(1).TextColor(p.SecondaryFg).FontFeatures("tnum").NoWrap()
 			})
 			if rb.Clicked() {
+				opened = true
 				a.bdOpenCardRuns(st, cd.ID)
 			}
 		}
-		if cd.Column == "review" && cd.LastReply != "" {
-			ui.Text(c, bdPlain(cd.LastReply)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
+		if reply := cd.result(); reply != "" && (cd.Column == "review" || cd.Column == "done" || cd.Execution != nil) {
+			ui.Text(c, bdPlain(reply)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(2).Ellipsis("…")
 		}
-		label, status, ok := bdStatus(cd)
-		ok = ok && !cd.NeedsYou
-		if ok || cd.Issue != nil {
-			ui.Row(c).Gap(5.5).AlignItems(ui.Center).Children(func() {
-				if ok {
-					bdStatusMark(c, p, status, cd.ID)
-					ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap()
-				}
-				ui.Box(c).Grow(1)
+		if a.bdTileMeta(c, p, st, cd, "board:") {
+			opened = true
+		}
+		if cd.Issue != nil {
+			ui.Row(c).Justify(ui.End).Children(func() {
 				bdIssueLink(c, p, "bd-card-issue", cd.Issue, textXs)
 			})
 		}
 	})
-	if b.Clicked() {
+	if b.Clicked() && !opened {
 		a.bdOpenCard(cd.ID)
 	}
 }
@@ -588,80 +645,89 @@ func bdOneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // ---- adding a card ----
 
+func (st *bdState) beginDraft(title string) {
+	st.adding = true
+	st.addSeq++
+	policy := st.cardPolicy(nil)
+	st.addForm = bdForm{name: title, initialPolicy: policy, autopilotOn: policy != nil && policy.Enabled}
+}
+
 // bdAddCard is To do's foot: "Add card", which opens a composer in place.
 func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 	st := a.bdSt()
 	f := &st.addForm
 	if !st.adding {
-		label := i18n.T("board.addCard", "Add card")
-		b := ui.ButtonBase(c.Key("bd-add")).FillWidth().Height(30).Gap(6).Padding(0, 6).Radius(7).AlignItems(ui.Center).Label(label)
-		fg := p.MutedForeground
-		if b.Hovered() {
-			b.Background(p.Foreground.Alpha(.05))
-			fg = p.Foreground
-		}
-		b.Transition(colorFade(hoverDuration))
-		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-		b.Children(func() {
-			ui.Icon(c, bdIPlus).Size(13, 13).TextColor(fg)
-			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
+		ui.Row(c.Key("bd-new-row")).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+			label := i18n.T("board.addCard", "Add card")
+			b := ui.ButtonBase(c.Key("bd-add")).Grow(1).MinWidth(0).Height(30).Gap(6).Padding(0, 6).Radius(7).AlignItems(ui.Center).Label(label)
+			fg := p.MutedForeground
+			if b.Hovered() {
+				b.Background(p.Foreground.Alpha(.05))
+				fg = p.Foreground
+			}
+			b.Transition(colorFade(hoverDuration))
+			fg = fadeColor(b, fgKey{}, fg, hoverDuration)
+			b.Children(func() {
+				ui.Icon(c, bdIPlus).Size(13, 13).TextColor(fg)
+				ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(fg).NoWrap()
+			})
+			// N opens it from anywhere on the board when no dialog is up.
+			if b.Clicked() || (!c.TextFocused() && !a.pal.open && !st.newBoard && !st.settings && !st.switcher && !st.link.open && st.detail == "" && c.Shortcut(0, ui.KeyN)) {
+				st.beginDraft("")
+			}
+			g := ghostIcon{w: 26, radius: radiusMd, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground}
+			if g.build(c.Key("bd-add-link"), p, artFILink, i18n.T("board.link.title", "Link existing work")).Clicked() {
+				a.bdOpenLink(st, "agent", "", false)
+			}
 		})
-		// N opens it from anywhere on the board (as Trello), when nothing
-		// is being typed into and no dialog is up (Discord: edc).
-		if b.Clicked() || (!c.TextFocused() && !a.pal.open && !st.newBoard && !st.settings && !st.switcher && st.detail == "" && c.Shortcut(0, ui.KeyN)) {
-			st.adding = true
-			*f = bdForm{}
-		}
 		return
 	}
-	box := ui.Column(c.Key("bd-compose")).FillWidth().Gap(6.5).Padding(8).Radius(9).Background(p.Background).Border(1, p.Border).
+	box := ui.Column(c.Key("bd-compose")).Disabled(f.busy || st.link.open).FillWidth().Gap(6.5).Padding(8).Radius(9).Background(p.Background).Border(1, p.Border).
 		Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: bdEaseOut, Enter: &ui.Motion{Opacity: 0, Y: -4}})
 	if p.Dark {
 		box.Background(p.Foreground.Alpha(.06)).Border(1, p.Foreground.Alpha(.1))
 	}
-	submit := func() {
-		title := strings.TrimSpace(f.name)
-		if !bdCanAdd(f) {
+	submit := func(start bool) {
+		if !bdCanAdd(f) || start && f.blocked() || st.link.open {
 			return
 		}
-		// No title, only details: the server names the card from them
-		// (its tool model, else their first line).
-		body := map[string]any{}
-		if title != "" {
-			body["title"] = title
-		}
-		if ids := f.staged(); len(ids) > 0 {
-			body["attach"] = ids
-		}
-		if s := strings.TrimSpace(f.body); s != "" {
-			body["body"] = s
-		}
-		bdPutPlace(body, f.place)
-		if f.agent != "" {
-			body["agent"] = f.agent
-		}
-		if model := strings.TrimSpace(f.model); model != "" {
-			body["model"] = model
-		}
-		if effort := strings.TrimSpace(f.effort); effort != "" {
-			body["reasoningEffort"] = effort
-		}
-		f.busy = true
-		a.bdMutate(http.MethodPost, bdPath(st.boardID, "cards"), body, func(_ *bdCard, _ string, err error) {
+		id := st.boardID
+		st.addSeq++
+		seq := st.addSeq
+		body := f.cardBody(start)
+		f.busy, f.err = true, ""
+		a.bdMutateOf(st, http.MethodPost, bdCardPath(bdPath(id, "cards"), body), body, func(saved *bdCard, startErr string, err error) {
+			if st.boardID != id || st.addSeq != seq || !st.adding {
+				return
+			}
 			f.busy = false
 			if err != nil {
 				f.err = err.Error()
 				return
 			}
-			adv, place, agent, model, effort := f.adv, f.place, f.agent, f.model, f.effort
-			*f = bdForm{adv: adv, place: place, agent: agent, model: model, effort: effort} // the next card goes to the same place
-			a.bdClampEffort(st, f, true)
-			f.err = ""
-			st.adding = true
+			if start {
+				// Keep the new execution visible instead of bringing up a
+				// second draft for the same newly busy room or squad.
+				st.adding, *f = false, bdForm{}
+				if startErr != "" && saved != nil && st.detail == "" && a.bdSt() == st {
+					a.bdOpenCard(saved.ID)
+				}
+				return
+			}
+			// Consecutive cards keep the same explicit target, never a link.
+			*f = bdForm{executor: f.executor, hold: f.hold, adv: f.adv, place: f.place, agent: f.agent, model: f.model, effort: f.effort,
+				initialPolicy: st.cardPolicy(nil), autopilotOn: f.autopilotOn}
+			if f.executor.kind() == "agent" {
+				a.bdClampEffort(st, f, true)
+			}
 		})
 	}
-	cancel := func() { st.adding = false }
-	if box.Shortcut(0, ui.KeyEscape) { // anywhere in the composer
+	cancel := func() {
+		if !f.busy {
+			st.adding = false
+		}
+	}
+	if !st.link.open && !f.targetSel.open && !f.kindSel.open && box.Shortcut(0, ui.KeyEscape) { // anywhere in the composer
 		cancel()
 	}
 	// Files: dropped on the composer, pasted into it, or picked.
@@ -677,45 +743,61 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 			in.Focus()
 		}
 		if in.Submitted() {
-			submit()
+			submit(false)
 		}
-		ta := g3Textarea(c.Key("bd-add-body"), p, &f.body, i18n.T("board.cardBody", "Details"), 6)
+		ta := g3Textarea(c.Key("bd-add-body"), p, &f.body, bdTaskPlaceholder(f.executor.kind()), 6)
 		ta.OnPaste(paste)
 		ta.OnTextKey(func(k ui.TextKey) bool { // Cmd/Ctrl+Enter adds it
 			if k.Key == ui.KeyEnter && (k.Mods&ui.Cmd != 0 || k.Mods&ui.Ctrl != 0) {
 				f.body = k.Text()
-				submit()
+				submit(false)
 				return true
 			}
 			return false
 		})
 		a.bdComposerFiles(c, p, f)
-		a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
-			a.bdPlaceField(c, p, "bd-add-place", f, true)
-			prevAgent := f.agent
-			bdAgentChips(c, p, "bd-add-agent", &f.agent, a.bdInstalled(f, true))
-			if f.agent != prevAgent {
-				a.bdClampEffort(st, f, true)
-			}
-			a.bdModelField(c, p, "bd-add-model", f, true)
-			a.bdEffortField(c, p, "bd-add-effort", f, true)
-		})
+		a.bdExecutorField(c, p, st, f, "")
+		if f.executor.kind() == "agent" {
+			a.bdAdvanced(c, p, "bd-add-adv", &f.adv, func() {
+				a.bdPlaceField(c, p, "bd-add-place", f, true)
+				prevAgent := f.agent
+				bdAgentChips(c, p, "bd-add-agent", &f.agent, a.bdInstalled(f, true))
+				if f.agent != prevAgent {
+					a.bdClampEffort(st, f, true)
+				}
+				a.bdModelField(c, p, "bd-add-model", f, true)
+				a.bdEffortField(c, p, "bd-add-effort", f, true)
+				if bdFormSwitch(c, p, "bd-add-ap", i18n.T("board.autopilot.enableShort", "Autopilot"), f.autopilotOn) {
+					f.autopilotOn = !f.autopilotOn
+				}
+			})
+		}
 		if f.err != "" {
 			g4Xs(c, f.err, p.Destructive)
 		}
-		ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
-			if g4Btn(c.Key("bd-add-ok"), p, g4B{v: g4Primary, sm: true, label: i18n.T("board.addCard", "Add card"), spin: f.busy,
-				disabled: !bdCanAdd(f)}).Clicked() {
-				submit()
+		ui.Row(c).Gap(3).Wrap().AlignItems(ui.Center).Children(func() {
+			label := i18n.T("board.addCard", "Add card")
+			if f.hold || f.blocked() {
+				label = i18n.T("common.save", "Save")
 			}
-			if g4Btn(c.Key("bd-add-cancel"), p, g4B{v: g4Ghost, sm: true, label: i18n.T("common.cancel", "Cancel")}).Clicked() {
-				cancel()
+			if g4Btn(c.Key("bd-add-ok"), p, g4B{v: g4Primary, sm: true, label: label, spin: f.busy,
+				disabled: !bdCanAdd(f)}).Clicked() {
+				submit(false)
+			}
+			if g4Btn(c.Key("bd-add-start"), p, g4B{v: g4Outline, sm: true, icon: bdIPlay, label: i18n.T("board.start", "Start"),
+				disabled: !bdCanAdd(f) || f.blocked()}).Clicked() {
+				submit(true)
 			}
 			ui.Box(c).Grow(1)
-			if g4Btn(c.Key("bd-add-file"), p, g4B{v: g4Ghost, sm: true, icon: bdIClip, iconSize: 13, iconOnly: true, fg: p.MutedForeground,
-				tip: i18n.T("board.files.add", "Add files")}).Clicked() {
-				a.bdPickFiles(func(paths []string) { a.bdAddFiles(st, f, bdPathFiles(paths), 0, nil) })
-			}
+			ui.Row(c.Key("bd-add-tools")).AlignItems(ui.Center).Children(func() {
+				g := ghostIcon{w: 22, radius: radiusSm, icon: 13, fg: p.MutedForeground, hoverFg: p.Foreground, disabled: f.busy}
+				if g.build(c.Key("bd-add-file"), p, bdIClip, i18n.T("board.files.add", "Add files")).Clicked() {
+					a.bdPickFiles(func(paths []string) { a.bdAddFiles(st, f, bdPathFiles(paths), 0, nil) })
+				}
+				if g.build(c.Key("bd-add-cancel"), p, bdIXClose, i18n.T("common.cancel", "Cancel")).Clicked() {
+					cancel()
+				}
+			})
 		})
 	})
 }
@@ -723,7 +805,7 @@ func (a *App) bdAddCard(c *ui.Context, p *theme.Palette) {
 // bdCanAdd is whether the composer can add its card: a title, or details
 // for the server to name it from, and no file still going up.
 func bdCanAdd(f *bdForm) bool {
-	return (strings.TrimSpace(f.name) != "" || strings.TrimSpace(f.body) != "") && !f.busy && !f.uploading()
+	return f.executor.ready() && !f.targetUnavailable() && (strings.TrimSpace(f.name) != "" || strings.TrimSpace(f.body) != "") && !f.busy && !f.uploading()
 }
 
 // ---- form pieces ----

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -51,8 +52,9 @@ type cronForm struct {
 	// ("" for the default agent), and deliver says where its result goes
 	// in place of chat: "" the bot's DM, else a bound channel
 	// as cronDeliverKey(platform, chatId). delivered is the saved one.
-	bot                bool
-	botID              string
+	bot, botFixed      bool // check-ins and jobs via the personal agent keep their owner
+	botID, botWas      string
+	timezone           string
 	deliver, delivered string
 }
 
@@ -61,7 +63,7 @@ func cronDeliverKey(platform, chatID string) string {
 	if chatID == "" {
 		return ""
 	}
-	return platform + "\x1f" + chatID
+	return cmp.Or(platform, "telegram") + "\x1f" + chatID
 }
 
 // cronDeliverSplit reads a Deliver to choice back.
@@ -100,6 +102,10 @@ func cronNewForm(now time.Time) cronForm {
 func cronFormFor(j api.CronJob, now time.Time) cronForm {
 	f := cronNewForm(now)
 	f.name, f.prompt = j.Name, j.Payload.AgentTurn
+	f.botID = cronBotID(j)
+	f.bot, f.botWas = f.botID != "", f.botID
+	f.botFixed = j.Payload.BotCheckIn || j.Payload.PersonalCheckIn || j.Payload.ViaAgent
+	f.timezone = j.Payload.Timezone
 	f.model = j.Payload.Model
 	f.effort = j.Payload.ReasoningEffort
 	f.mcp = append([]string(nil), j.Payload.MCPServerIDs...)
@@ -218,12 +224,19 @@ func cronAutoName(prompt string) string {
 	return s
 }
 
+// fields also validates Save while drawing. Resolve a timezone and build
+// a request only when saving, never on each frame.
+func (f cronForm) fields(now time.Time) (typ, sched, prompt string, ok bool) {
+	typ, sched, bad := f.schedule(now)
+	prompt = strings.TrimSpace(f.prompt)
+	return typ, sched, prompt, typ != "" && bad == "" && prompt != ""
+}
+
 // body is the POST /api/cron/jobs body for a new task: isolated, so each
 // run writes a conversation of its own, as `alma cron add` does.
 func (f cronForm) body(now time.Time) (map[string]any, bool) {
-	typ, sched, bad := f.schedule(now)
-	prompt := strings.TrimSpace(f.prompt)
-	if typ == "" || bad != "" || prompt == "" {
+	typ, sched, prompt, ok := f.fields(now)
+	if !ok {
 		return nil, false
 	}
 	name := strings.TrimSpace(f.name)
@@ -231,6 +244,11 @@ func (f cronForm) body(now time.Time) (map[string]any, bool) {
 		name = cronAutoName(prompt)
 	}
 	payload := map[string]any{"agentTurn": prompt}
+	if typ == "cron" && f.timezone == "" {
+		if zone := cronFormZone(f.bot); zone != "" {
+			payload["timezone"] = zone
+		}
+	}
 	if f.model != "" {
 		payload["model"] = f.model
 	}
@@ -259,9 +277,6 @@ func (f cronForm) body(now time.Time) (map[string]any, bool) {
 		if f.botID != "" {
 			payload["botId"] = f.botID
 		}
-		if typ == "cron" {
-			payload["timezone"] = ianaZone()
-		}
 		b["executionMode"] = "main"
 		if plat, to := cronDeliverSplit(f.deliver); to != "" {
 			b["executionMode"] = "isolated"
@@ -285,8 +300,17 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 	delete(b, "executionMode")
 	// The server merges the payload, so Automatic sends "" to clear model / effort.
 	pl := map[string]any{key: strings.TrimSpace(f.prompt), "model": f.model, "reasoningEffort": f.effort, "mcpServerIds": append([]string{}, f.mcp...)}
+	if zone, ok := b["payload"].(map[string]any)["timezone"]; ok {
+		pl["timezone"] = zone
+	}
 	b["payload"] = pl
-	if !f.bot && f.chat != f.chatWas {
+	// The server merges payload fields. Reassigning a task must not give
+	// another bot the previous chat or send its work to the old channel.
+	changed := f.botID != f.botWas
+	if changed {
+		pl["botId"], pl["threadId"], pl["deliverTo"] = f.botID, nil, ""
+	}
+	if !f.bot && (f.chat != f.chatWas || changed) {
 		b["executionMode"] = mode
 		switch f.chat {
 		case cronChatNew: // keeps the conversation it had, to go back to
@@ -296,22 +320,80 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 			pl["threadId"] = f.chat
 		}
 	}
-	if f.bot {
-		if b["scheduleType"] == "cron" {
-			pl["timezone"] = ianaZone()
+	// Only a new destination changes how it runs: an older job keeps
+	// its mode while the rest of it is edited.
+	if f.bot && (f.deliver != f.delivered || changed) {
+		plat, to := cronDeliverSplit(f.deliver)
+		b["executionMode"] = mode
+		if to != "" {
+			pl["deliveryPlatform"] = plat
 		}
-		// Only a new destination changes how it runs: an older job keeps
-		// its mode while the rest of it is edited.
-		if f.deliver != f.delivered {
-			plat, to := cronDeliverSplit(f.deliver)
-			b["executionMode"] = "main"
-			if to != "" {
-				b["executionMode"] = "isolated"
-			}
-			pl["deliverTo"], pl["deliveryPlatform"] = to, plat
-		}
+		pl["deliverTo"] = to
 	}
 	return b, true
+}
+
+// pickBot starts the new owner in its own DM, or a fresh chat per run
+// for Alma. Picking the original owner again restores its saved choices.
+func (f *cronForm) pickBot(id string) {
+	if f.botFixed || id == f.botID {
+		return
+	}
+	f.bot, f.botID, f.picking = id != "", id, false
+	f.chat, f.deliver = cronChatNew, ""
+	if id == f.botWas {
+		f.chat, f.deliver = f.chatWas, f.delivered
+	}
+}
+
+// cronBotOpts uses the same roster as Bots & rooms. Keep a task's owner
+// visible while loading, even if that bot has since been turned off.
+func (a *App) cronBotOpts(cur string) []selOpt {
+	opts := []selOpt{{"", "Alma"}}
+	seen := cur == ""
+	for _, b := range a.bots.bots {
+		if b.IsDefault || b.ID == "alma" {
+			opts[0].label = cmp.Or(b.Name, "Alma")
+			continue
+		}
+		if !b.Enabled && b.ID != cur {
+			continue
+		}
+		label := cmp.Or(b.Name, b.Slug, b.ID)
+		if b.Slug != "" && b.Slug != label {
+			label += "  @" + b.Slug
+		}
+		if !b.Enabled {
+			label += " · " + g4T("settings.bots.badgeDisabled", "Off")
+		}
+		opts = append(opts, selOpt{b.ID, label})
+		seen = seen || b.ID == cur
+	}
+	if !seen {
+		label := cur
+		if a.bots.loaded && a.bots.failure == "" {
+			label = g4T("settings.channels.plugin.noBot", "This bot was deleted. Pick another")
+		}
+		opts = append(opts, selOpt{cur, label})
+	}
+	return opts
+}
+
+// A roster refresh can remove a newly chosen owner while the form is
+// open. The update endpoint merges the ID without checking it.
+func (a *App) cronOwnerAvailable(f *cronForm) bool {
+	if f.botID == "" || f.botID == f.botWas {
+		return true
+	}
+	b := a.botByID(f.botID)
+	return b != nil && b.Enabled
+}
+
+func (a *App) cronBotScope(id string) *cronBotScope {
+	if b := a.botByID(id); b != nil {
+		return &cronBotScope{id: id, name: cmp.Or(b.Name, b.Slug, id), channels: b.Channels}
+	}
+	return &cronBotScope{id: id, name: id}
 }
 
 // cronBotDeliverOpts are a routine's Deliver to choices: the bot's DM
@@ -357,7 +439,7 @@ func cronEffortOpts(cur string) []selOpt {
 func (a *App) cronChatOpts(f *cronForm) []selOpt {
 	opts := []selOpt{{cronChatNew, g4T("settings.cron.chatNew", "New chat for each run")}}
 	// One made for it is a choice while the task has no conversation.
-	if f.had == "" {
+	if f.had == "" || f.botID != f.botWas {
 		opts = append(opts, selOpt{cronChatOwn, g4T("settings.cron.chatOwn", "One chat for all runs")})
 	}
 	hb, _ := a.settingsTree["heartbeat"].(map[string]any)
@@ -380,7 +462,9 @@ func (a *App) cronChatOpts(f *cronForm) []selOpt {
 		}
 		opts = append(opts, selOpt{id, title})
 	}
-	named(f.had)
+	if f.botID == f.botWas {
+		named(f.had)
+	}
 	named(f.chat)
 	return append(opts, selOpt{cronChatPick, g4T("settings.cron.chatPick", "Choose a chat…")})
 }
@@ -404,7 +488,7 @@ func (a *App) cronChatField(c *ui.Context, p *theme.Palette, f *cronForm, open b
 	}
 	ui.Column(c).Gap(sgStep6).Margin(sgStep6, 0, 0, 0).Children(func() {
 		in := g4Input(c.Key("cron-ed-chat-q"), p, &f.chatQ, g4T("settings.cron.moveSearch", "Search chats"))
-		if id, ok := a.cronChatList(c, p, "cron-ed-chat", f.chat, f.chatQ, false, open && in.Submitted()); ok && open {
+		if id, ok := a.cronChatList(c, p, "cron-ed-chat", f.chat, f.chatQ, "", open && in.Submitted()); ok && open {
 			f.chat, f.picking = id, false
 		}
 	})
@@ -488,6 +572,9 @@ func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
 		if !sc.isDefault {
 			st.form.botID = sc.id
 		}
+		st.form.botWas = st.form.botID
+	} else if !a.bots.loaded || a.bots.failure != "" {
+		a.botsRefresh()
 	}
 	st.saving = false
 	st.edit.open = true
@@ -501,7 +588,7 @@ func (a *App) cronEditSave(st *cronState) {
 		request = f.patch
 	}
 	req, ok := request(now)
-	if !ok || f.picking || st.saving || a.client == nil {
+	if !ok || f.picking || st.saving || a.client == nil || !a.cronOwnerAvailable(&f) {
 		return
 	}
 	st.saving = true
@@ -626,14 +713,35 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 						g4Xs(c, T("settings.cron.exprHint", "minute hour day month weekday"), p.MutedForeground).Margin(sgStep4, 0, 0, 0)
 					}
 				})
-				if f.bot && st.bot != nil {
+				sc := st.bot
+				if sc == nil && !f.botFixed {
+					if opts := a.cronBotOpts(f.botID); len(opts) > 1 {
+						mcField(c, p, T("settings.cron.runAs", "Run as"), "", func() {
+							if v, ok := a.sw.sSelect(c, p, "cron-ed-bot", f.botID, opts); ok && open {
+								f.pickBot(v)
+							}
+						})
+					}
+				}
+				if f.bot {
+					if sc == nil {
+						sc = a.cronBotScope(f.botID)
+					}
 					mcField(c, p, T("settings.bots.routines.deliverTo", "Deliver to"), "", func() {
-						if v, ok := a.sw.sSelect(c, p, "cron-ed-deliver", f.deliver, cronBotDeliverOpts(st.bot, f.deliver)); ok && open {
+						opts := cronBotDeliverOpts(sc, f.deliver)
+						// A routine made in (or moved into) a specific chat
+						// uses that chat in place of its bot's DM.
+						if f.had != "" && f.botID == f.botWas && (f.chatWas == f.had || f.delivered != "") {
+							opts[0].label = T("settings.cron.chatCurrent", "Current chat")
+							if t := a.threadByID(f.had); t != nil {
+								opts[0].label = sbTitle(t)
+							}
+						}
+						if v, ok := a.sw.sSelect(c, p, "cron-ed-deliver", f.deliver, opts); ok && open {
 							f.deliver = v
 						}
 					})
-				}
-				if !f.bot {
+				} else {
 					mcField(c, p, T("settings.cron.chat", "Chat"), "", func() { a.cronChatField(c, p, f, open) })
 				}
 				mcField(c, p, T("settings.cron.name", "Name"), "", func() {
@@ -672,8 +780,8 @@ func (a *App) cronEditDialog(c *ui.Context, p *theme.Palette, st *cronState) {
 			if g4Btn(c.Key("cron-ed-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel")}).Clicked() {
 				st.edit.open = false
 			}
-			_, ok := f.body(time.Now())
-			o := g4B{v: g4Primary, px: 13, label: T("common.save", "Save"), disabled: !ok || f.picking || st.saving}
+			_, _, _, ok := f.fields(time.Now())
+			o := g4B{v: g4Primary, px: 13, label: T("common.save", "Save"), disabled: !ok || f.picking || st.saving || !a.cronOwnerAvailable(f)}
 			if st.saving {
 				o.icon, o.spin = siLoaderCircle, true
 			}
