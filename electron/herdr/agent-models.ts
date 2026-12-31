@@ -33,6 +33,7 @@ export interface AgentModel {
     efforts?: string[];
     /** The level it starts on when none is asked for. */
     defaultEffort?: string;
+    fastMode?: boolean;
 }
 
 /**
@@ -53,6 +54,7 @@ export interface AgentLaunch {
 
 /** A model and a thinking level an agent's config starts it on; either may be unknown. */
 export interface AgentCurrent {
+    serviceTier?: string;
     model?: string;
     effort?: string;
 }
@@ -184,6 +186,8 @@ export function codexCatalogModels(text: string): AgentModel[] {
             display_name?: unknown;
             visibility?: unknown;
             description?: unknown;
+            additional_speed_tiers?: unknown;
+            service_tiers?: unknown;
             supported_reasoning_levels?: unknown;
             default_reasoning_level?: unknown;
         };
@@ -191,8 +195,11 @@ export function codexCatalogModels(text: string): AgentModel[] {
         const levels = Array.isArray(o.supported_reasoning_levels)
             ? strings(o.supported_reasoning_levels.map(l => (l as { effort?: unknown } | null)?.effort))
             : undefined;
+        const fast = (Array.isArray(o.additional_speed_tiers) && o.additional_speed_tiers.includes('fast')) ||
+            (Array.isArray(o.service_tiers) && o.service_tiers.some(t => t?.id === 'priority'));
         out.push({
             id: o.slug,
+            ...(fast ? { fastMode: true } : {}),
             ...(typeof o.display_name === 'string' && o.display_name !== o.slug ? { label: o.display_name } : {}),
             ...(typeof o.description === 'string' && o.description ? { description: o.description } : {}),
             ...(levels ? { efforts: levels } : {}),
@@ -909,7 +916,8 @@ export function codexCurrent(roots: AgentConfigRoots = {}): AgentCurrent {
         codexCatalogDefaultModel(codexCatalogCandidates(env, homeDir, roots.cwd)) ||
         undefined;
     const effort = (prof?.get('model_reasoning_effort') ?? top.get('model_reasoning_effort'))?.trim().toLowerCase() || undefined;
-    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+    const serviceTier = (prof?.get('service_tier') ?? top.get('service_tier'))?.trim().toLowerCase();
+    return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}) };
 }
 
 /**
@@ -1544,7 +1552,7 @@ export async function agentLaunch(agent: string, roots: AgentConfigRoots = {}): 
         models,
         efforts: l.efforts,
         launch: { ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}) },
-        ...(current.model || current.effort ? { current } : {}),
+        ...(current.model || current.effort || current.serviceTier ? { current } : {}),
         ...(loading ? { loading: true } : {}),
     };
 }

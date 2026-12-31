@@ -14,6 +14,13 @@ import (
 	"time"
 )
 
+func TestCodexFastCatalog(t *testing.T) {
+	list := CodexCatalogModels([]byte(`{"models":[{"slug":"a","service_tiers":[{"id":"priority"}]},{"slug":"b","additional_speed_tiers":["fast"]},{"slug":"c","service_tiers":[{"id":"other"}]}]}`))
+	if len(list) != 3 || list[0].JS().Val("fastMode") != true || list[1].JS().Val("fastMode") != true || list[2].JS().Has("fastMode") {
+		t.Fatalf("Fast eligibility: %+v", list)
+	}
+}
+
 func TestAgentModels(t *testing.T) {
 	// Codex's catalog: the listed models, not the hidden ones.
 	text := `{"models":[{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","description":"Fast.","default_reasoning_level":"low","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},null]},{"slug":"gpt-reserve","display_name":"GPT-Reserve","visibility":"hide"},{"slug":"gpt-6-luna","display_name":"gpt-6-luna","visibility":"list"},{"slug":"gpt-old"},7,null]}`

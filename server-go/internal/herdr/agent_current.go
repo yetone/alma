@@ -23,11 +23,12 @@ import (
 // on; "" when unknown.
 type AgentCurrent struct {
 	Model, Effort string
+	ServiceTier   string
 }
 
 // JS is the answer's `current`, nil when nothing is known.
 func (c AgentCurrent) JS() *jsonx.Object {
-	if c.Model == "" && c.Effort == "" {
+	if c.Model == "" && c.Effort == "" && c.ServiceTier == "" {
 		return nil
 	}
 	o := jsonx.NewObject()
@@ -36,6 +37,9 @@ func (c AgentCurrent) JS() *jsonx.Object {
 	}
 	if c.Effort != "" {
 		o.Set("effort", c.Effort)
+	}
+	if c.ServiceTier != "" {
+		o.Set("serviceTier", c.ServiceTier)
 	}
 	return o
 }
@@ -559,7 +563,7 @@ func CodexCurrent(r AgentConfigRoots) AgentCurrent {
 	if model == "" {
 		model = codexCatalogDefaultModel(codexCatalogCandidatesFromMerged(home, rootsHome(r), merged))
 	}
-	return AgentCurrent{Model: model, Effort: strings.ToLower(pick("model_reasoning_effort"))}
+	return AgentCurrent{Model: model, Effort: strings.ToLower(pick("model_reasoning_effort")), ServiceTier: strings.ToLower(pick("service_tier"))}
 }
 
 var reClaudeOpusTier = lazyre.New(`max|team|enterprise|pro`)

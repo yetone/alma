@@ -128,6 +128,7 @@ type AgentSettings struct {
 	// apart from the name (OpenCode).
 	ModelProvider  string
 	Effort         string
+	ServiceTier    string
 	Cwd            string
 	GitBranch      string
 	PermissionMode string
@@ -381,7 +382,7 @@ func ParseAgentSettings(v any) *AgentSettings {
 		return nil
 	}
 	s := func(k string) string { x, _ := chatJstr(j[k]); return strings.TrimSpace(x) }
-	out := &AgentSettings{Model: s("model"), Effort: s("effort"), Cwd: s("cwd"), GitBranch: s("gitBranch"), PermissionMode: s("permissionMode"), ModelProvider: s("modelProvider")}
+	out := &AgentSettings{Model: s("model"), Effort: s("effort"), ServiceTier: s("serviceTier"), Cwd: s("cwd"), GitBranch: s("gitBranch"), PermissionMode: s("permissionMode"), ModelProvider: s("modelProvider")}
 	if n, ok := chatJnum(j["contextTokens"]); ok && n > 0 {
 		out.ContextTokens = int(n)
 	}

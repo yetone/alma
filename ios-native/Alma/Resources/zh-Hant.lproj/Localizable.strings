@@ -2489,6 +2489,7 @@
 "Your answer" = "等你回答";
 "Draft" = "草稿";
 "New Bot or Room" = "新增機器人或房間";
+"Uses more quota. In a running chat, Codex saves this choice." = "會消耗更多額度。在現有對話中切換時，Codex 會記住這個選擇。";
 
 /* Side chats: a quick question beside a chat or a coding agent's session. */
 "Side Chat" = "旁聊";

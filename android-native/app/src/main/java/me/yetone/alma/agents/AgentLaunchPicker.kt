@@ -24,13 +24,17 @@ import androidx.compose.ui.unit.dp
 import me.yetone.alma.chat.ComposerContextRing
 import me.yetone.alma.chat.ComposerEffortButton
 import me.yetone.alma.chat.ComposerModelButton
+import me.yetone.alma.chat.ComposerSpeed
 import me.yetone.alma.chat.ContextUsage
+import me.yetone.alma.chat.SpeedRow
 import me.yetone.alma.chat.ToolFace
 import me.yetone.alma.chat.aboveTools
 import me.yetone.alma.chat.effortLabel
 import me.yetone.alma.design.*
 import me.yetone.alma.support.Haptics
 import me.yetone.alma.support.L10n
+
+private const val fastNote = "Uses more quota. In a running chat, Codex saves this choice."
 
 /** A thinking level's name (including agent levels like "ultra" and "persistent"). */
 internal fun launchEffortLabel(level: String): String = effortLabel(level)
@@ -84,6 +88,13 @@ fun AgentModelButton(launch: AgentModelPicking, modifier: Modifier = Modifier, r
                     typed = ""
                     typing = true
                 })
+                if (launch.supportsFast) {
+                    val on = launch.fast
+                    add(MenuItem.Divider)
+                    add(MenuItem(if (on == null) "Fast · /fast" else "Fast", "bolt", subtitle = L10n.tr(fastNote), checked = on == true) {
+                        launch.chooseFast(on != true)
+                    })
+                }
                 if (launch.outdated) {
                     add(MenuItem.Divider)
                     add(MenuItem("Update Alma on the computer to see which is in use", enabled = false))
@@ -93,7 +104,7 @@ fun AgentModelButton(launch: AgentModelPicking, modifier: Modifier = Modifier, r
         )
         BackHandler(enabled = menu.open) { menu.dismiss() }
     }
-    if (showSheet) AgentModelSheet(launch, onDismiss = { showSheet = false })
+    if (showSheet) AgentModelSheet(launch, onDismiss = { showSheet = false }, showFast = true)
     if (typing) {
         val id = HerdrAgentSettings.customModel(typed)?.takeIf { AgentLaunchCatalog.validModelId(it) }
         IosAlert(
@@ -172,7 +183,7 @@ fun AgentContextButton(chat: AgentChatModel, onCompact: (() -> Unit)?, modifier:
 /** The models to pick from: Default (on an old computer only), then each
  *  provider's; a typed id the list doesn't have is offered as is. */
 @Composable
-fun AgentModelSheet(launch: AgentModelPicking, onDismiss: () -> Unit, initialQuery: String = "") {
+fun AgentModelSheet(launch: AgentModelPicking, onDismiss: () -> Unit, initialQuery: String = "", showFast: Boolean = false) {
     val catalog = launch.catalog ?: return
     var query by remember { mutableStateOf(initialQuery) }
     var typing by remember { mutableStateOf(false) }
@@ -198,6 +209,22 @@ fun AgentModelSheet(launch: AgentModelPicking, onDismiss: () -> Unit, initialQue
         }
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 16.dp)) {
+            if (q.isEmpty() && showFast && launch.supportsFast) {
+                item("codexFast") {
+                    val on = launch.fast
+                    if (on == null) {
+                        LaunchModelRow("Fast · /fast", null, L10n.tr(fastNote), false) { launch.chooseFast(true); onDismiss() }
+                    } else {
+                        Column(Modifier.padding(horizontal = 22.dp, vertical = 4.dp)) {
+                            SpeedRow(if (on) ComposerSpeed.Fast else ComposerSpeed.Standard, false, {
+                                launch.chooseFast(it.isFast)
+                                if (launch is AgentSessionPick) onDismiss()
+                            }, Modifier.testTag("agentModelFast"))
+                            T(L10n.tr(fastNote), IosFont.footnote, Theme.Text.secondary)
+                        }
+                    }
+                }
+            }
             if (q.isEmpty()) {
                 // Only a computer too old to name its default keeps the row.
                 if (launch.offersDefault) {

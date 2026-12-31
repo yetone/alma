@@ -13,6 +13,7 @@ struct AgentLaunchModel: Identifiable, Hashable, Sendable {
     /// nil: the agent's levels; empty: a model that doesn't think.
     var efforts: [String]?
     var defaultEffort: String?
+    var fastMode = false
 
     init(id: String, label: String? = nil, group: String? = nil, description: String? = nil, efforts: [String]? = nil, defaultEffort: String? = nil) {
         self.id = id
@@ -31,6 +32,7 @@ struct AgentLaunchModel: Identifiable, Hashable, Sendable {
         description = Self.text(j["description"])
         efforts = j["efforts"]?.array.map { $0.compactMap(\.string).filter { !$0.isEmpty } }
         defaultEffort = Self.text(j["defaultEffort"])
+        fastMode = j["fastMode"]?.bool == true
     }
 
     /// The label, else the id.
@@ -104,6 +106,7 @@ struct AgentLaunch: Equatable, Sendable {
     struct Current: Equatable, Sendable {
         var model: String?
         var effort: String?
+        var serviceTier: String?
 
         init(model: String? = nil, effort: String? = nil) {
             self.model = model
@@ -118,6 +121,7 @@ struct AgentLaunch: Equatable, Sendable {
             }
             model = text(j["model"])
             effort = text(j["effort"])?.lowercased()
+            serviceTier = text(j["serviceTier"])
         }
     }
 
@@ -496,6 +500,7 @@ final class AgentLaunchPicker {
     let agent: AgentKind
     private(set) var launch: AgentLaunch?
     private(set) var pick = AgentLaunchPick()
+    private var fastPick: Bool?
     /// Explicit per-chat permission override ("ask" or "bypass"); nil defers to the host default.
     private(set) var permissionMode: String?
     @ObservationIgnored private let defaults: UserDefaults
@@ -601,7 +606,8 @@ final class AgentLaunchPicker {
             defaultEffort: defaultEffort(for: pick.model).map(AgentLaunch.effortName),
             showsModel: showsModel,
             offersDefault: current == nil,
-            offersDefaultEffort: agent == .opencode && defaultEffort(for: pick.model) == nil)
+            offersDefaultEffort: agent == .opencode && defaultEffort(for: pick.model) == nil,
+            fast: fastPick ?? (l.current?.serviceTier == "priority" || l.current?.serviceTier == "fast"))
     }
 
     /// The level a chat on `model` (nil: the agent's default) starts on
@@ -619,7 +625,17 @@ final class AgentLaunchPicker {
     var effortName: String { state.effortName }
 
     /// The arguments the picks add to `agent.start`.
-    var args: [String] { launch?.args(model: pick.model, effort: pick.effort) ?? [] }
+    var args: [String] {
+        var args = launch?.args(model: pick.model, effort: pick.effort) ?? []
+        if let fastPick, state.supportsFast {
+            args += ["-c", fastPick ? "service_tier=fast" : "service_tier=default"]
+        }
+        return args
+    }
+
+    func choose(fast on: Bool) {
+        if agent == .codex, state.supportsFast { fastPick = on }
+    }
 
     func choose(model: String?, custom: Bool = false) {
         guard let launch else { return }
@@ -633,6 +649,7 @@ final class AgentLaunchPicker {
         // A level the new model doesn't take goes back to its default.
         if let e = next.effort, !launch.efforts(for: next.model).contains(e) { next.effort = nil }
         set(next)
+        if !state.supportsFast { fastPick = nil }
     }
 
     func choose(effort: String?) {
@@ -651,6 +668,7 @@ final class AgentLaunchPicker {
     }
 
     func choose(account: HerdrAccount?) {
+        fastPick = nil
         pickedAccount = account?.id
         defaults.set(account?.id, forKey: Self.accountKey(agent.rawValue))
     }
@@ -699,6 +717,8 @@ struct AgentPickerState: Equatable {
     var stale = false
     /// Said under the custom model's field.
     var customNote: String?
+    var fast: Bool? = nil
+    var supportsFast: Bool { launch.model(model)?.fastMode == true }
 
     var defaultModelRow: String { Self.defaultName(defaultModel) }
     var defaultEffortRow: String { Self.defaultName(defaultEffort) }
@@ -935,7 +955,8 @@ struct AgentPickerState: Equatable {
             defaultEffort: nil,
             offersDefault: false,
             stale: !s.known,
-            customNote: nil)
+            customNote: nil,
+            fast: s.serviceTier.map { $0 == "priority" || $0 == "fast" })
     }
 
     /// A running OpenCode chat: the computer reads what the session is on,

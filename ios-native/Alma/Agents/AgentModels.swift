@@ -436,7 +436,7 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         if agent == "opencode", hostSwitches, m.firstMatch(of: /^\/(?:model|effort)\s+\S+\s*$/) != nil { return false }
         // Codex switches at once with the model named, as Alma's own picker
         // names it: the chat flipped to the terminal (X: @Tomyu_2034).
-        if agent == "codex", CodexModelSwitch.isSwitch(message) { return false }
+        if agent == "codex", m.trimmingCharacters(in: .whitespacesAndNewlines) == "/fast" || CodexModelSwitch.isSwitch(message) { return false }
         return true
     }
 
@@ -1223,6 +1223,7 @@ struct HerdrAgentSettings: Equatable, Sendable {
     /// The provider `model` is of, where the session says it apart (OpenCode).
     var modelProvider: String?
     var effort: String?
+    var serviceTier: String?
     /// Whether the Mac reads them at all: one older than 0.4.383 doesn't.
     var known = false
     /// What each alias runs where the user pointed it elsewhere (Claude Code
@@ -1264,6 +1265,7 @@ struct HerdrAgentSettings: Equatable, Sendable {
         model = text(j?["model"])
         modelProvider = text(j?["modelProvider"])
         effort = text(j?["effort"])
+        serviceTier = text(j?["serviceTier"])
         known = j != nil
         let models = j?["models"]
         for (alias, target) in models?["aliases"]?.object ?? [:] {

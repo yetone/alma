@@ -76,7 +76,7 @@ fun HerdrPane.commandOpensScreen(message: String, switchesModel: Boolean = false
     if (agent == "opencode" && switchesModel && OPENCODE_INCHAT_CMD_RE.containsMatchIn(m)) return false
     // Codex switches at once with the model named, as Alma's own picker
     // names it: the chat flipped to the terminal (X: @Tomyu_2034).
-    if (agent == "codex" && CodexModelSwitch.isSwitch(message)) return false
+    if (agent == "codex" && (m.trimEnd() == "/fast" || CodexModelSwitch.isSwitch(message))) return false
     return true
 }
 

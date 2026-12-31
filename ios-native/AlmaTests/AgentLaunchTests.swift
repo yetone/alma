@@ -11,6 +11,27 @@ final class AgentLaunchTests: XCTestCase {
 
     private func json(_ s: String) -> JSONValue { JSONValue.parse(Data(s.utf8))! }
 
+    func testCodexFastUsesTheActiveSessionAndOnlyOverridesAnExplicitPick() {
+        let l = AgentLaunch(json(#"{"models":[{"id":"b","fastMode":true},{"id":"a"}],"launch":{"model":["-m","{model}"]},"current":{"model":"b","serviceTier":"fast"}}"#))
+        let p = AgentLaunchPicker(agent: .codex, defaults: defaults(), launch: l)
+        XCTAssertTrue(p.state.supportsFast)
+        XCTAssertEqual(p.state.fast, true)
+        XCTAssertEqual(p.args, [])
+        p.choose(fast: false)
+        XCTAssertEqual(p.args, ["-c", "service_tier=default"])
+        p.choose(fast: true)
+        XCTAssertEqual(p.args, ["-c", "service_tier=fast"])
+        p.choose(model: "a")
+        XCTAssertFalse(p.state.supportsFast)
+        XCTAssertEqual(p.args, ["-m", "a"])
+
+        let s = HerdrAgentSettings(json(#"{"model":"b","effort":"high","serviceTier":"default"}"#))
+        let live = AgentPickerState.unifiedRunning(s, agent: "codex", launch: l)
+        XCTAssertEqual(live.fast, false)
+        XCTAssertEqual(live.effort, "high")
+        XCTAssertNil(AgentPickerState.unifiedRunning(.init(model: "b"), agent: "codex", launch: l).fast)
+    }
+
     private var claude: JSONValue {
         json("""
         {"models":[{"id":"opus","label":"Opus"},{"id":"opusplan","label":"Opus Plan Mode"},{"id":"opus[1m]","label":"Opus (1M context)"},

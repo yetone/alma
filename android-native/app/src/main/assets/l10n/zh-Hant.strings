@@ -1903,6 +1903,7 @@
 "This conversation is open in another app, such as ChatGPT on that computer, so Codex can't write to it here. Close it there, then send again." = "這個對話正在另一個應用程式裡開著（例如那台電腦上的 ChatGPT），Codex 在這裡寫不進去。先在那邊關掉它，再傳送。";
 "This computer isn't supported yet" = "暫不支援這台電腦";
 "Something the installer needs is missing" = "缺少安裝所需的元件";
+"Uses more quota. In a running chat, Codex saves this choice." = "會消耗更多額度。在現有對話中切換時，Codex 會記住這個選擇。";
 
 /* Side chats: a quick question beside a chat or a coding agent's session. */
 "Side Chat" = "旁聊";

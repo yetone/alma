@@ -47,6 +47,7 @@ type AgentModel struct {
 	Efforts                       []string
 	HasEfforts                    bool
 	DefaultEffort                 string
+	FastMode                      bool
 }
 
 // JS is the model as the route answers it.
@@ -66,6 +67,9 @@ func (m AgentModel) JS() *jsonx.Object {
 	}
 	if m.DefaultEffort != "" {
 		o.Set("defaultEffort", m.DefaultEffort)
+	}
+	if m.FastMode {
+		o.Set("fastMode", true)
 	}
 	return o
 }
@@ -163,6 +167,8 @@ func CodexCatalogModels(text []byte) []AgentModel {
 				}
 			}
 		}
+		m.FastMode = slices.Contains(asAnyList(o.Val("additional_speed_tiers")), "fast") ||
+			slices.ContainsFunc(asAnyList(o.Val("service_tiers")), func(t any) bool { return ccGet(t, "id") == "priority" })
 		m.DefaultEffort, _ = o.Val("default_reasoning_level").(string)
 		out = append(out, m)
 	}
