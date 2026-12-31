@@ -31,7 +31,7 @@ import {
     type AskUserQuestionParsed,
 } from './acp-ask-user-question';
 import { AgySubagentFolder } from './acp-agy-subagents';
-import { buildAcpEnv, codexKeyLaunch, isAgyCommand } from './acp-launch';
+import { buildAcpEnv, codexKeyLaunch, isAgyCommand, prependAcpPathDir } from './acp-launch';
 import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpEnvLine, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
 import { AcpAgentExitedError, AcpAgentSpawnError, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { buildSshArgs, getRemoteHost, resolveHostIdForPath, sshBin } from './remote/remoteHostService';
@@ -40,6 +40,7 @@ import type { MCPServer } from './database-schema';
 import { isMCPStdioConfig } from './database-schema';
 import { requestToolApproval } from './tool-approval';
 import { toolHooksContext } from './tools/toolHooks';
+import { getRunningCliDirectory } from './tools/shellManager';
 import { getPersonalAgent } from './personal/personalAgent';
 import { cancelPendingQuestionsForThread, requestUserQuestion } from './user-question';
 
@@ -500,6 +501,7 @@ class ACPSessionManager {
     private reapTimer: ReturnType<typeof setInterval> | null = null;
     private settingsSource: (() => unknown) | null = null;
     private secretsSource: AcpSecretsSource | null = null;
+    private runningCliDirSource: () => string | null = getRunningCliDirectory;
 
     /** Where the idle limits' settings come from (the app settings row). */
     useSettings(read: () => unknown): void {
@@ -509,6 +511,19 @@ class ACPSessionManager {
     /** Where the injected secrets come from (secretsService). */
     useSecrets(source: AcpSecretsSource): void {
         this.secretsSource = source;
+    }
+
+    /** Where the running instance's CLI wrapper directory comes from (test seam). */
+    useRunningCliDir(read: (() => string | null) | null): void {
+        this.runningCliDirSource = read ?? getRunningCliDirectory;
+    }
+
+    private runningCliDir(): string | null {
+        try {
+            return this.runningCliDirSource();
+        } catch {
+            return null;
+        }
     }
 
     private secretEnv(): Record<string, string> {
@@ -1292,9 +1307,21 @@ class ACPSessionManager {
         // Applies to EVERY session (not just ones with a linked API provider),
         // which is what makes an un-installed agent (npx fallback) actually launch.
         // The user's injected secrets first, so Alma's own launch vars win over a same-named one.
-        const env = { ...secretEnv, ...buildAcpEnv(config.command, config.apiProviderEnv, config.args) };
+        const launchEnv = buildAcpEnv(config.command, config.apiProviderEnv, config.args);
+        const env: Record<string, string> = { ...secretEnv };
+        if (process.platform === 'win32') {
+            for (const k of Object.keys(launchEnv)) {
+                if (k.toLowerCase() === 'path') {
+                    for (const ek of Object.keys(env)) {
+                        if (ek.toLowerCase() === 'path' && ek !== k) delete env[ek];
+                    }
+                }
+            }
+        }
         // Claude adapter: run the user's installed Claude Code when it's newer than the bundled one.
-        Object.assign(env, claudeExecutableEnv);
+        Object.assign(env, launchEnv, claudeExecutableEnv);
+        // Bind ACP agents' own shells to this running Alma instance's CLI wrapper (alma / alma.cmd).
+        prependAcpPathDir(env, this.runningCliDir());
         // Which conversation the agent's commands belong to: they inherit this env
         // (codex-acp → codex app-server → zsh -lc …), so `alma herdr new/follow`
         // run by the agent know their thread. The per-turn message id is in the

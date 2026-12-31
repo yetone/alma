@@ -66,6 +66,9 @@ type Deps struct {
 	// env ones go into each agent's launch env and every value is masked
 	// in its tool output. nil: none.
 	Secrets func() []secrets.Value
+	// RunningCliDir returns this Alma instance's CLI wrapper directory
+	// (alma / alma.cmd) to prepend to ACP agent launch PATH.
+	RunningCliDir func() string
 	// LiveTurn: a turn of this server is streaming the thread's reply, and
 	// saves that reply itself. nil: none ever is.
 	LiveTurn func(threadID string) bool
@@ -177,6 +180,9 @@ func New(d Deps) *Host {
 	}
 	if md.CompactionMark == nil && d.DB != nil {
 		md.CompactionMark = h.compactionMark
+	}
+	if d.RunningCliDir != nil && md.RunningCliDir == nil {
+		md.RunningCliDir = d.RunningCliDir
 	}
 	prevOnDispose := md.OnDispose
 	md.OnDispose = func(s *acpsession.Session) {

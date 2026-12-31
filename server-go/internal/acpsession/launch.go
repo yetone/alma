@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 
@@ -661,6 +662,83 @@ func (h Host) AugmentedAcpPath() (key, value string) {
 	return key, strings.Join(add, h.delim()) + h.delim() + cur
 }
 
+func dirExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}
+
+func normalizePathEntry(entry string, win bool) string {
+	if !win {
+		if len(entry) > 1 {
+			return strings.TrimRight(entry, "/")
+		}
+		return entry
+	}
+	if len(entry) >= 2 && entry[1] == ':' && strings.TrimRight(entry[2:], `\/`) == "" {
+		return strings.ToLower(entry[:2]) + `\`
+	}
+	return strings.ToLower(strings.TrimRight(entry, `\/`))
+}
+
+func (h Host) envPathValue(key string) string {
+	if v := h.getenv(key); v != "" {
+		return v
+	}
+	if h.win() && h.Environ != nil {
+		for _, kv := range h.Environ() {
+			if k, v, ok := strings.Cut(kv, "="); ok && strings.EqualFold(k, "path") {
+				return v
+			}
+		}
+	}
+	return ""
+}
+
+// PrependPathDir prepends dir to the single canonical PATH key in env.
+// On Windows, case-variants (Path, PATH, ...) are collapsed into one key
+// matching the host environment so child processes never inherit duplicate
+// keys. It is a no-op when dir is empty or does not exist as a directory.
+func (h Host) PrependPathDir(env map[string]string, dir string) {
+	if env == nil || dir == "" || !dirExists(dir) {
+		return
+	}
+	win := h.win()
+	delim := h.delim()
+	key := h.pathEnvKey()
+	var current string
+	if v, ok := env[key]; ok {
+		current = v
+	} else if win {
+		var matched []string
+		for k := range env {
+			if strings.EqualFold(k, "path") {
+				matched = append(matched, k)
+			}
+		}
+		if len(matched) > 0 {
+			sort.Strings(matched)
+			current = env[matched[len(matched)-1]]
+		} else {
+			current = h.envPathValue(key)
+		}
+	} else {
+		current = h.getenv("PATH")
+	}
+	for k := range env {
+		if (win && strings.EqualFold(k, "path")) || (!win && k == "PATH") {
+			delete(env, k)
+		}
+	}
+	normDir := normalizePathEntry(dir, win)
+	out := []string{dir}
+	for _, seg := range strings.Split(current, delim) {
+		if seg != "" && normalizePathEntry(seg, win) != normDir {
+			out = append(out, seg)
+		}
+	}
+	env[key] = strings.Join(out, delim)
+}
+
 // BuildAcpEnv is buildAcpEnv: overrides merged over the process env for an
 // agent spawn. apiEnv's nil values are skipped (TS undefined).
 func (h Host) BuildAcpEnv(resolvedCommand string, apiEnv map[string]*string, resolvedArgs []string) map[string]string {
@@ -691,9 +769,18 @@ func (h Host) BuildAcpEnv(resolvedCommand string, apiEnv map[string]*string, res
 	if str("ANTHROPIC_AUTH_TOKEN") != "" && str("ANTHROPIC_API_KEY") == "" && h.getenv("ANTHROPIC_API_KEY") != "" {
 		out["ANTHROPIC_API_KEY"] = ""
 	}
-	for k, v := range apiEnv {
-		if v != nil {
-			out[k] = *v
+	apiKeys := make([]string, 0, len(apiEnv))
+	for k := range apiEnv {
+		apiKeys = append(apiKeys, k)
+	}
+	sort.Strings(apiKeys)
+	for _, k := range apiKeys {
+		if v := apiEnv[k]; v != nil {
+			if h.win() && strings.EqualFold(k, "path") {
+				out[key] = *v
+			} else {
+				out[k] = *v
+			}
 		}
 	}
 	return out

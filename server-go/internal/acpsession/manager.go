@@ -200,6 +200,9 @@ type ManagerDeps struct {
 	// tool output (redactSecretValues). nil: none.
 	SecretEnv func() map[string]string
 	Redact    func(text string) string
+	// RunningCliDir returns this Alma instance's CLI wrapper directory
+	// (alma / alma.cmd) to prepend to ACP agent launch PATH.
+	RunningCliDir func() string
 	// CompactionMark is the thread's latest compaction indicator id ("" none),
 	// read when a turn takes the thread's agent; ok false (a failed read)
 	// keeps the agent. nil: never compacted.
@@ -387,10 +390,20 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 		env[k] = v
 	}
 	for k, v := range m.d.Host.BuildAcpEnv(cfg.Command, cfg.APIProviderEnv, cfg.Args) {
+		if m.d.Host.win() && strings.EqualFold(k, "path") {
+			for ek := range env {
+				if strings.EqualFold(ek, "path") {
+					delete(env, ek)
+				}
+			}
+		}
 		env[k] = v
 	}
 	for k, v := range m.d.ClaudeExecutableEnv(cfg.Command, cfg.Args, cfg.APIProviderEnv) {
 		env[k] = v
+	}
+	if m.d.RunningCliDir != nil {
+		m.d.Host.PrependPathDir(env, m.d.RunningCliDir())
 	}
 	alma := cfg.RequestThreadID
 	if alma == "" {

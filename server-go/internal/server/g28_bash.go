@@ -149,8 +149,74 @@ var (
 // bashCliDir is getRunningCliDirectory(): a wrapper for the running app's
 // `alma` CLI in <scratch>/cli-<pid> (Go's pid: the wrapper is this
 // process's). "" when the CLI's source is missing or the write fails.
+// runningCliDir returns the running instance's CLI wrapper directory
+// (<scratch>/cli-<pid>) for ACP agent launches, independent of the Bash
+// tool's platform kill switches.
+func (s *Server) runningCliDir() string {
+	if runtime.GOOS == "windows" {
+		e := &orderedEnv{m: map[string]string{}}
+		for _, kv := range s.nodeEnv {
+			if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+				setFold(e, k, v)
+			}
+		}
+		dirname, resources, _ := s.nodeScriptDirsWin(e)
+		if resources == "" {
+			resources = getFold(e, "ALMA_RESOURCES_PATH")
+		}
+		if resources == "" {
+			resources = os.Getenv("ALMA_RESOURCES_PATH")
+		}
+		if getFold(e, "ALMA_USER_DATA_DIR") == "" {
+			if u := os.Getenv("ALMA_USER_DATA_DIR"); u != "" {
+				setFold(e, "ALMA_USER_DATA_DIR", u)
+			}
+		}
+		home := getFold(e, "USERPROFILE")
+		if home == "" {
+			home, _ = os.UserHomeDir()
+		}
+		if resources == "" && dirname == "" {
+			return ""
+		}
+		return s.bashCliDir(resources, dirname, bashScratchDirWin(e, home))
+	}
+	var resources, dirname string
+	if paths, ok := s.nodePaths(); ok {
+		resources, dirname = paths.ResourcesPath, paths.Dirname
+	}
+	e := &orderedEnv{m: map[string]string{}}
+	for _, kv := range s.nodeEnv {
+		if k, v, ok := strings.Cut(kv, "="); ok && k != "" {
+			e.set(k, v)
+		}
+	}
+	if resources == "" {
+		resources = e.get("ALMA_RESOURCES_PATH")
+	}
+	if resources == "" {
+		resources = os.Getenv("ALMA_RESOURCES_PATH")
+	}
+	if e.get("ALMA_USER_DATA_DIR") == "" {
+		if u := os.Getenv("ALMA_USER_DATA_DIR"); u != "" {
+			e.set("ALMA_USER_DATA_DIR", u)
+		}
+	}
+	home := e.get("HOME")
+	if home == "" {
+		home, _ = os.UserHomeDir()
+	}
+	if resources == "" && dirname == "" {
+		return ""
+	}
+	return s.bashCliDir(resources, dirname, bashScratchDir(e, home))
+}
+
 func (s *Server) bashCliDir(resources, dirname, scratch string) string {
-	devSource := filepath.Join(dirname, "..", "..", "bin", "alma")
+	devSource := ""
+	if dirname != "" {
+		devSource = filepath.Join(dirname, "..", "..", "bin", "alma")
+	}
 	var bundledSource, bundledRuntime string
 	if resources != "" {
 		bundledSource = filepath.Join(resources, "cli", "alma")

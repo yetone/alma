@@ -23,7 +23,7 @@
  *     corrupt user npm cache can't wedge ACP, and can be purged and retried.
  */
 
-import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveSpawnableCommand, type SpawnableCommand } from './windows-spawn-utils';
@@ -595,6 +595,57 @@ export function augmentedAcpPath(): { key: string; value: string } {
     return { key, value: toAdd.length > 0 ? `${toAdd.join(path.delimiter)}${path.delimiter}${currentPath}` : currentPath };
 }
 
+export interface PrependAcpPathOptions {
+    platform?: NodeJS.Platform;
+    baseEnv?: Record<string, string | undefined>;
+    dirExists?: (dir: string) => boolean;
+}
+
+function isExistingDir(dir: string): boolean {
+    try {
+        return statSync(dir).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+function normalizePathEntry(entry: string, isWin: boolean): string {
+    if (!isWin) {
+        return entry.length > 1 ? entry.replace(/\/+$/, '') : entry;
+    }
+    if (/^[A-Za-z]:[\\/]+$/.test(entry)) {
+        return `${entry.slice(0, 2).toLowerCase()}\\`;
+    }
+    return entry.replace(/[\\/]+$/, '').toLowerCase();
+}
+
+/**
+ * Prepend `dir` to the single canonical PATH key in `env` (mutating in place).
+ * On Windows, collapses any case-variants (`Path`, `PATH`, etc.) into one key
+ * matching `baseEnv` (defaulting to `Path`) so child processes never inherit
+ * duplicate keys that shadow each other. No-op if `dir` is missing or not a directory.
+ */
+export function prependAcpPathDir(env: Record<string, string>, dir: string | null | undefined, opts: PrependAcpPathOptions = {}): Record<string, string> {
+    if (!dir || !(opts.dirExists ?? isExistingDir)(dir)) {
+        return env;
+    }
+    const platform = opts.platform ?? process.platform;
+    const isWin = platform === 'win32';
+    const sep = isWin ? ';' : ':';
+    const baseEnv = opts.baseEnv ?? process.env;
+    const matchingEnvKeys = Object.keys(env).filter(k => (isWin ? k.toLowerCase() === 'path' : k === 'PATH'));
+    const baseKey = isWin ? Object.keys(baseEnv).find(k => k.toLowerCase() === 'path') : 'PATH';
+    const canonicalKey = isWin ? (baseKey ?? matchingEnvKeys.at(-1) ?? 'Path') : 'PATH';
+    const current = matchingEnvKeys.length > 0 ? (env[matchingEnvKeys.at(-1)!] ?? '') : baseKey && typeof baseEnv[baseKey] === 'string' ? baseEnv[baseKey]! : '';
+    for (const k of matchingEnvKeys) {
+        delete env[k];
+    }
+    const normDir = normalizePathEntry(dir, isWin);
+    const rest = current.split(sep).filter(entry => entry.length > 0 && normalizePathEntry(entry, isWin) !== normDir);
+    env[canonicalKey] = [dir, ...rest].join(sep);
+    return env;
+}
+
 /**
  * Build the environment override object handed to the ACP provider for a spawn.
  *
@@ -671,7 +722,7 @@ export function buildAcpEnv(resolvedCommand: string, apiProviderEnv?: Record<str
 
     for (const [k, v] of Object.entries(api)) {
         if (typeof v === 'string') {
-            overrides[k] = v;
+            overrides[process.platform === 'win32' && k.toLowerCase() === 'path' ? key : k] = v;
         }
     }
 
