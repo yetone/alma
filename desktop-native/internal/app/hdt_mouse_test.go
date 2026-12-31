@@ -35,6 +35,35 @@ func TestHdtMouseTakes(t *testing.T) {
 	}
 }
 
+func TestHdtMouseHoverAfterSelection(t *testing.T) {
+	old := hdtCtrlCopies
+	t.Cleanup(func() { hdtCtrlCopies = old })
+	hdtCtrlCopies = true
+	a, pane := &App{}, &hdtPane{}
+	st := &hdtScreenState{
+		appMouse: &herdr.TerminalMouse{Tracking: "any", SGR: true},
+		cellW:    8,
+		metrics:  hdtMetrics{lh: 16},
+		viewW:    320,
+		rows:     []*hdtRow{{text: []rune("abc"), xs: []float32{0, 8, 16, 24}}},
+		sending:  true, // keep the pane's input in the queue
+	}
+	pointer := func(kind ui.InputKind, button int, mods ui.Modifiers, x float32) {
+		a.hdtScreenInput(st, pane, ui.InputEvent{Kind: kind, Button: button, Mods: mods, X: hdtPadX + x, Y: 8})
+	}
+	pointer(ui.InputPointerDown, 0, ui.Shift, 0)
+	pointer(ui.InputPointerMove, 0, ui.Shift, 16)
+	pointer(ui.InputPointerUp, 0, ui.Shift, 16)
+	if got := st.selText(); got != "ab" || len(st.queue) != 0 {
+		t.Fatalf("Shift-drag selected %q, sent %v", got, st.queue)
+	}
+	pointer(ui.InputPointerMove, -1, 0, 8)
+	a.hdtScreenInput(st, pane, ui.InputEvent{Kind: ui.InputKeyDown, Mods: ui.Ctrl, Key: ui.KeyC})
+	if !st.copyReq || st.selText() != "ab" || len(st.queue) != 1 || st.queue[0].Text != "\x1b[<35;2;1M" {
+		t.Fatalf("copy=%v selection=%q pane input=%+v", st.copyReq, st.selText(), st.queue)
+	}
+}
+
 func TestHdtWheelToTrackingProgram(t *testing.T) {
 	zero, some := 0, 120
 	st := &hdtScreenState{}

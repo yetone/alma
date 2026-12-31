@@ -625,10 +625,14 @@ func (a *App) hdtScreenFor(pane *hdtPane) *hdtScreenState {
 // hdtSend queues input for the pane: like goes with like, one call after
 // another in the order pressed.
 func (a *App) hdtSend(st *hdtScreenState, next herdr.TerminalInput) {
+	st.sel = hdtSel{}
+	a.hdtSendKeepingSelection(st, next)
+}
+
+func (a *App) hdtSendKeepingSelection(st *hdtScreenState, next herdr.TerminalInput) {
 	st.history = nil
 	st.pinned = true
 	st.ga1Input() // ga1
-	st.sel = hdtSel{}
 	st.qmu.Lock()
 	if n := len(st.queue); n > 0 {
 		last := &st.queue[n-1]
@@ -1339,6 +1343,12 @@ func (a *App) hdtMouseReport(st *hdtScreenState, kind herdr.MouseEvent, button i
 	st.mouseAt = at
 	mods := herdr.MouseMods{Shift: ev.Mods&ui.Shift != 0, Alt: ev.Mods&ui.Alt != 0, Ctrl: ev.Mods&ui.Ctrl != 0}
 	if b := herdr.MouseInput(*st.appMouse, kind, button, col, row, mods); b != "" {
+		// A program tracking all motion still gets the hover after a
+		// Shift-drag. Clearing the selection here sends Ctrl+C to the pane.
+		if kind == herdr.MouseMove && button < 0 {
+			a.hdtSendKeepingSelection(st, herdr.TerminalInput{Text: b})
+			return
+		}
 		a.hdtSend(st, herdr.TerminalInput{Text: b})
 	}
 }
