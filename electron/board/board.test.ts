@@ -862,6 +862,75 @@ describe('boards kept in their project', () => {
         expect(JSON.parse(fs.readFileSync(file, 'utf8')).cards.slice(0, -1)).toMatchObject(special);
     });
 
+    it.each([undefined, false])('keeps a shared agent parked locally after a pull with hold=%s', async hold => {
+        const author = service();
+        const b = author.createBoard({ name: 'Shared', cwd: proj, parallel: 0 });
+        const { card } = await author.addCard(b.id, { title: 'Later', agent: 'pi', cwd: '/private/here' });
+        const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+        saved.cards[0].hold = true; // Set by the Go service.
+        fs.writeFileSync(file, JSON.stringify(saved));
+        service().updateBoard(b.id, { project: true });
+        expect(read().boards[0].cards[0]).toMatchObject({ agent: 'pi', hold: true });
+
+        herdr.host.snapshot = () => ({ panes: herdr.panes, workspaces: [{ workspace_id: 'w7', label: 'app', folder: proj }] });
+        const other = path.join(root, 'other', 'boards.json');
+        const peer = service(other);
+        peer.updateBoard(b.id, { name: 'Renamed', parallel: 1 });
+        await expect(peer.updateCard(card.id, { column: 'doing' })).rejects.toMatchObject({ status: 503 });
+        expect(read().boards[0].cards[0].hold).toBe(true);
+        expect(peer.card(card.id).cwd).toBeUndefined();
+        const reloaded = service(other);
+        await reloaded.autoRun(b.id);
+        expect(herdr.started).toHaveLength(0);
+
+        // A later pull cannot release the local card. An unrelated save must leave the shared hold off.
+        edit(raw => (raw.boards[0].cards[0].hold = hold));
+        reloaded.updateBoard(b.id, { name: 'Pulled' });
+        expect(reloaded.card(card.id).hold).toBe(true);
+        expect(read().boards[0].cards[0].hold).toBeUndefined();
+        const again = service(other);
+        again.updateBoard(b.id, { name: 'Reopened' });
+        expect(again.card(card.id).hold).toBe(true);
+        expect(read().boards[0].cards[0].hold).toBeUndefined();
+        await again.autoRun(b.id);
+        expect(herdr.started).toHaveLength(0);
+    });
+
+    it('parks changes of executor kind without reusing a local id or sharing the protective hold', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Shared', cwd: proj, project: true });
+        edit(raw => raw.boards[0].cards.push({ id: 'c', title: 'Shared', column: 'todo', executor: { kind: 'bot' } }));
+        svc.sweep();
+        const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+        Object.assign(saved.cards[0], { executor: { kind: 'bot', id: 'local' }, hold: false });
+        fs.writeFileSync(file, JSON.stringify(saved));
+        edit(raw => (raw.boards[0].cards[0].executor = { kind: 'room', id: 'remote' }));
+        const peer = service();
+        expect(peer.card('c').executor).toEqual({ kind: 'room' });
+        expect(peer.card('c').hold).toBe(true);
+        peer.updateBoard(b.id, { name: 'Renamed' });
+        expect(read().boards[0].cards[0].executor).toEqual({ kind: 'room' });
+        expect(read().boards[0].cards[0].hold).toBeUndefined();
+
+        edit(raw => delete raw.boards[0].cards[0].executor);
+        peer.sweep();
+        expect(peer.card('c').executor).toBeUndefined();
+        expect(peer.card('c').hold).toBe(true);
+        await service().autoRun(b.id);
+        expect(herdr.started).toHaveLength(0);
+    });
+
+    it('a shared hold cannot return a running chat to the queue', async () => {
+        const svc = service();
+        const b = svc.createBoard({ name: 'Shared', cwd: proj, project: true });
+        const { card } = await svc.addCard(b.id, { title: 'In progress', column: 'doing' });
+        edit(raw => Object.assign(raw.boards[0].cards[0], { column: 'todo', hold: true }));
+        svc.sweep();
+        expect(svc.card(card.id)).toMatchObject({ column: 'doing', chat: { paneId: card.chat!.paneId } });
+        expect(svc.card(card.id).hold).toBeUndefined();
+        expect(herdr.started).toHaveLength(1);
+    });
+
     it('parks a shared executor and keeps only the kind in the project file', async () => {
         const svc = service();
         const b = svc.createBoard({ name: 'Shared', cwd: proj, project: true });
@@ -880,6 +949,7 @@ describe('boards kept in their project', () => {
         const local = { executor: { kind: 'bot', id: 'mine' }, execution: { status: 'running', runId: 'run' }, column: 'doing', startedAt: 'local' };
         Object.assign(saved.cards[0], local, { hold: false });
         fs.writeFileSync(file, JSON.stringify(saved));
+        edit(raw => Object.assign(raw.boards[0].cards[0], { executor: { kind: 'room' }, hold: true }));
         const again = service();
         expect(again.card('c')).toMatchObject(local);
         again.updateBoard(b.id, { name: 'Still shared' });

@@ -541,10 +541,18 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 			local = kind
 			changed = true
 		}
-		takeProgress := local == kind && c.Execution == nil && !s.starting[c.ID]
+		// A pull can park a queued card, never release a local hold or
+		// put an existing chat or Autopilot run back into the queue.
+		held := ce.Val("hold") == true
+		takeProgress := local == kind && c.Execution == nil && !s.starting[c.ID] && (!held || !s.bound(c))
 		if col, _ := ce.Val("column").(string); colIndex(col) >= 0 && takeProgress {
 			put(&c.Column, col)
 		}
+		if held && takeProgress && c.Column == "todo" && !c.Hold {
+			c.Hold = true
+			changed = true
+		}
+		c.localHold = c.Hold && !held
 		if n, isNum := ce.Val("order").(float64); isNum && n >= 0 && n == float64(int(n)) {
 			if c.Order != int(n) {
 				c.Order = int(n)
@@ -608,6 +616,9 @@ func (s *Service) projectEntry(b *Board) *jsonx.Object {
 		o.Set("body", c.Body)
 		o.Set("column", c.Column)
 		o.Set("order", float64(c.Order))
+		if c.Column == "todo" && c.Hold && !c.localHold {
+			o.Set("hold", true)
+		}
 		if c.Executor != nil {
 			ex := jsonx.NewRecord(1)
 			ex.Set("kind", c.Executor.Kind)

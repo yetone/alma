@@ -233,7 +233,7 @@ func (s *Service) configure(c *Card, in *jsonx.Object, target *Executor, column 
 		if *hold && (column != "" && column != "todo" || column == "" && c.Column != "todo") {
 			return bad("only a To do card can be held")
 		}
-		c.Hold = *hold
+		c.Hold, c.localHold = *hold, false
 	}
 	if column != "" && column != "todo" {
 		c.Hold = false
@@ -288,6 +288,7 @@ func (c *Card) loadExecution(o *jsonx.Object) {
 		msg := "Choose an executor on this computer or link an existing execution."
 		c.Executor = &Executor{Kind: t.Kind}
 		c.Execution, c.Error, c.Hold = nil, &msg, true
+		c.localHold = true
 	}
 }
 

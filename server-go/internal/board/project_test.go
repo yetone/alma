@@ -460,3 +460,122 @@ const projectGolden = `{
   "version": 1
 }
 `
+
+// This computer already follows the project, with its own auto-run setting.
+func (p *projRig) autoRunner(bid string) *rig {
+	p.t.Helper()
+	other := newRig(p.t, Options{File: filepath.Join(p.root, "other", "boards.json")})
+	other.herdr.spaces = []Workspace{{ID: "w7", Folder: p.proj}}
+	if _, err := other.svc.UpdateBoard(bid, in("parallel", 1)); err != nil {
+		p.t.Fatal(err)
+	}
+	return other
+}
+
+func TestProjectHoldOnPull(t *testing.T) {
+	p := newProjRig(t)
+	b := p.board("cwd", p.proj, "project", true)
+	other := p.autoRunner(b)
+	held, _ := p.add(b, "title", "Later", "agent", "pi", "hold", true)
+	id := str(held, "id")
+	other.svc.Sweep()
+	c := other.card(id)
+	if got := len(other.herdr.starts()); got != 0 {
+		t.Fatalf("pull started %d chats for an explicitly held task: %s", got, jsonx.Marshal(c))
+	}
+	eq(t, c.Val("hold"), any(true))
+	eq(t, str(c, "column"), "todo")
+	eq(t, entryCards(entries(p.read())[0])[0].Val("hold"), any(true))
+
+	// Ordinary coding cards still run on a computer that opted in.
+	plain, _ := p.add(b, "title", "Ready", "agent", "codex")
+	other.svc.Sweep()
+	working := other.card(str(plain, "id"))
+	eq(t, str(working, "column"), "doing")
+	eq(t, len(other.herdr.starts()), 1)
+	eq(t, str(other.herdr.last(), "agent"), "codex")
+	eq(t, other.card(id).Val("hold"), any(true))
+
+	// Releasing this computer's copy returns it to the queue.
+	other.update(id, "hold", false)
+	other.status(paneOf(working), "done")
+	other.clock.advance(other.svc, SettleTime)
+	eq(t, str(other.card(id), "column"), "doing")
+	eq(t, len(other.herdr.starts()), 2)
+	eq(t, str(other.herdr.last(), "agent"), "pi")
+	for _, card := range entryCards(entries(p.read())[0]) {
+		eq(t, card.Has("hold"), false)
+	}
+}
+
+func TestProjectHoldNeedsLocalRelease(t *testing.T) {
+	p := newProjRig(t)
+	b := p.board("cwd", p.proj, "project", true)
+	other := p.autoRunner(b)
+	task, _ := p.add(b, "title", "Later", "agent", "pi")
+	id := str(task, "id")
+	// The task was already visible when the hold arrived.
+	if _, err := other.svc.Get(b); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, other.card(id).Has("hold"), false)
+	p.update(id, "hold", true)
+	other.svc.Sweep()
+	eq(t, other.card(id).Val("hold"), any(true))
+
+	// Another computer releasing the task cannot launch it on this one.
+	p.update(id, "hold", false)
+	other.svc.Sweep()
+	eq(t, other.card(id).Val("hold"), any(true))
+	// On restart the project file tells Alma which holds are local.
+	// A board rename must not restore a flag removed by a teammate.
+	other.svc.Stop()
+	other = newRig(t, Options{File: other.svc.o.File})
+	if _, err := other.svc.UpdateBoard(b, in("name", "Renamed")); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, other.card(id).Val("hold"), any(true))
+	eq(t, entryCards(entries(p.read())[0])[0].Has("hold"), false)
+	eq(t, len(other.herdr.starts()), 0)
+	// Only an explicit edit on this computer republishes that hold.
+	other.update(id, "hold", true)
+	eq(t, entryCards(entries(p.read())[0])[0].Val("hold"), any(true))
+	other.update(id, "hold", false)
+	c := other.card(id)
+	eq(t, str(c, "column"), "doing")
+	eq(t, len(other.herdr.starts()), 1)
+
+	// A stale project update cannot requeue the chat once it has started.
+	p.edit(func(root *jsonx.Object) {
+		entry := entryCards(entries(root)[0])[0]
+		entry.Set("column", "todo")
+		entry.Set("hold", true)
+		entry.Delete("startedAt")
+	})
+	other.svc.Sweep()
+	after := other.card(id)
+	eq(t, str(after, "column"), "doing")
+	eq(t, after.Has("hold"), false)
+	eq(t, paneOf(after), paneOf(c))
+	eq(t, str(after, "startedAt"), str(c, "startedAt"))
+	eq(t, len(other.herdr.starts()), 1)
+}
+
+func TestProjectHoldForLocalTargetStaysPrivate(t *testing.T) {
+	p := newProjRig(t)
+	p.svc.o.Executors = newNativeRig()
+	b := p.board("cwd", p.proj, "project", true)
+	other := p.autoRunner(b)
+	task, _ := p.add(b, "title", "Research", "executor", targetInput("bot"))
+	id := str(task, "id")
+	for _, kind := range []string{"bot", "agent"} {
+		if kind == "agent" {
+			p.update(id, "executor", in("kind", "agent"), "agent", "pi")
+		}
+		other.svc.Sweep()
+		eq(t, other.card(id).Val("hold"), any(true))
+		other.update(id, "body", "Notes for "+kind)
+		eq(t, entryCards(entries(p.read())[0])[0].Has("hold"), false)
+		eq(t, len(other.herdr.starts()), 0)
+	}
+}

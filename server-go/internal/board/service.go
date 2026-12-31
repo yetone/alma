@@ -1220,7 +1220,8 @@ func (s *Service) UpdateCard(id string, in *jsonx.Object, from From) (*jsonx.Obj
 	// Apply just the edited fields; event and project state may have
 	// advanced while the native service accepted the result.
 	c.Title, c.Body = draft.Title, draft.Body
-	c.Executor, c.Execution, c.Hold = draft.Executor, draft.Execution, draft.Hold
+	c.Executor, c.Execution = draft.Executor, draft.Execution
+	c.Hold, c.localHold = draft.Hold, draft.localHold
 	c.Agent, c.Model, c.ReasoningEffort = draft.Agent, draft.Model, draft.ReasoningEffort
 	c.Workspace, c.WorkspaceFolder, c.Cwd = draft.Workspace, draft.WorkspaceFolder, draft.Cwd
 	c.WorktreeMode, c.WorktreePath, c.WorktreeBase = draft.WorktreeMode, draft.WorktreePath, draft.WorktreeBase

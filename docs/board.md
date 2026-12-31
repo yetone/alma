@@ -42,6 +42,10 @@ on `board_changed`.
   returns it to its executor for changes.
 - `hold: true` keeps one card in To do even with auto-run on. Starting it
   manually clears the hold. Set `hold: false` to return it to the queue.
+- For work dispatched by the board, a Room also checks its pause and
+  budget before starting newly unblocked tasks. Resume the room or raise
+  its budget to let those tasks proceed. If a member has used its daily
+  budget, retry the failed task once the member can run again.
 - **Auto-run**: a board with `parallel` > 0 keeps that many cards in `doing`:
   whenever fewer are there, the top eligible `todo` card is started. A new board has
   `parallel` 5 (auto-run on); 0 means cards start only when moved (or run) by
@@ -265,7 +269,7 @@ A board can be kept in its project, to share it through git: `project: true`
   the request is a 400. A board with neither has no switch.
 - **The file holds what a team shares**: per board `id`, `name`, `agent`,
   `model`, `pause`, `archiveDone`, `createdAt`, `updatedAt` and `cards`; per
-  card `id`, `title`, `body`, `column`, `order`, `agent`, `model`,
+  card `id`, `title`, `body`, `column`, `order`, optional `hold`, `agent`, `model`,
   `createdAt`, `updatedAt`, `startedAt`, `finishedAt`. Keys are sorted,
   boards and cards are sorted by id (byte order), indents are two spaces and
   it ends in a newline, so the same board is the same bytes on every computer
@@ -289,13 +293,25 @@ A board can be kept in its project, to share it through git: `project: true`
   ```
 
   (cards are written one key per line; shortened here.)
-- A bot, room or squad card shares only `executor.kind`. Local target ids,
-  names, execution details and results stay in Alma's own file. On another
-  computer the card is held until someone chooses a local executor or
-  links existing work. An imported card never falls back to a coding agent.
+- **Hold a task for later** with `alma board add <board> "Task" --agent pi --hold`
+  or `alma board edit <card> --hold on`. The project records `"hold": true`
+  on that To do card. Pulling it keeps the task out of auto-run, even on
+  a computer that already runs other cards automatically. A hold leaves
+  work already in progress alone.
+- **Release it on the computer that should run it.** Use
+  `alma board edit <card> --hold off` to queue it or `alma board run <card>`
+  to start now. Both remove the shared flag. A computer that already
+  holds its own copy keeps it on hold until released there. New cards
+  without the flag follow that computer's usual auto-run setting.
+- For a bot, room or squad, the project records the executor's kind in
+  `executor.kind`. Local target ids, names, execution details and results
+  stay in Alma's own file. When the local target is missing or the shared
+  kind changes, Alma holds the unstarted task on this computer. This
+  safeguard stays local. Choose a local executor before releasing the
+  card or link existing work.
 - **What only this computer knows stays in Alma's own file**, keyed by the same
   ids, and never goes in the project: the board's `workspace`,
-  `workspaceFolder`, `cwd`, `parallel` (auto-run: a pull never starts chats on a teammate's computer),
+  `workspaceFolder`, `cwd`, `parallel` (the local auto-run limit),
   `follow` and `projectDir`; a card's chat, `lastReply`, `error`, `history`,
   attachments (paths on this disk), `workspace`, `workspaceFolder` and `cwd`.
   Alma's own file

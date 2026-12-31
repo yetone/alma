@@ -146,8 +146,10 @@ type Card struct {
 	// Executor is nil for the original coding-agent path, including old cards.
 	Executor  *Executor
 	Execution *Execution
-	// Hold keeps an explicitly parked To do card out of auto-run.
+	// Hold keeps a To do card out of auto-run. A local safeguard must
+	// not add a hold to the project when saving an unrelated edit.
 	Hold            bool
+	localHold       bool
 	ID              string
 	BoardID         string
 	Title           string
