@@ -199,6 +199,7 @@ func TestBoardGoalLateCompletionDuringRetry(t *testing.T) {
 			o, h, room := boardRoomStore(t)
 			o.Attach(boardRetryHost{h, o, tc.quick})
 			id := room.ThreadID
+			defer o.StopRoom(id)
 			g, err := o.Goals.UpsertGoal(ctx, id, UpsertGoalInput{Title: "Manual", Status: "executing"})
 			if err != nil {
 				t.Fatal(err)

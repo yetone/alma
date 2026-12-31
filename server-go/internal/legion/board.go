@@ -108,6 +108,19 @@ func (s *Service) BoardOperation(id string) (BoardOp, error) {
 		v.Waiting, v.Result = true, a.Text
 		return v, nil
 	}
+	if op.Paused && op.PausedWhy == "halt" {
+		// Member launch failures can precede the pause and a commander's
+		// first-turn error can follow it. Ignore faults from before a resume.
+		for _, item := range slices.Backward(op.Feed) {
+			if item.Kind == "pause" && item.Data.has("paused") && item.Data.num("paused") == 0 {
+				break
+			}
+			if item.Kind == "state" && item.Data.has("state") && item.Data.Val("state") == "error" && strings.TrimSpace(item.Text) != "" {
+				v.Waiting, v.Result = true, item.Text
+				return v, nil
+			}
+		}
+	}
 	v.Waiting = op.Paused || briefingWaits(op) ||
 		slices.ContainsFunc(op.Members, func(m *Member) bool { return m.State == "needs_you" }) ||
 		slices.ContainsFunc(op.Conflicts, func(c *Conflict) bool { return c.Choice == "" })

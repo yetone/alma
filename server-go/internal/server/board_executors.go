@@ -291,6 +291,12 @@ func (e boardExecutors) operation(ctx context.Context, ref board.Execution) (boa
 		v.Status = "running"
 		if op.Waiting || e.waiting(ctx, v.ThreadID) {
 			v.Status = "waiting"
+		} else if v.PaneID != "" && e.s.leads != nil {
+			// A Herdr commander has no chat thread. Read its approval
+			// state through Lead after releasing the operation lock.
+			if state, ok := e.s.leads.StateOf(ctx, op.Lead); ok && state == "needs_you" {
+				v.Status = "waiting"
+			}
 		}
 	default:
 		return board.Execution{}, errors.New("unknown Legion operation state")

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/board"
+	"github.com/yetone/alma/server-go/internal/lead"
 	"github.com/yetone/alma/server-go/internal/legion"
 )
 
@@ -145,6 +146,52 @@ func TestBoardSquadCommanderPane(t *testing.T) {
 	run, err := e.Start(t.Context(), req)
 	if err != nil || run.PaneID != "home/w1:p9" || run.ThreadID != "" || run.OperationID == "" {
 		t.Fatalf("commander pane %+v %v", run, err)
+	}
+}
+
+type boardCommanderHost struct {
+	lead.Host
+	view *boardCommanderView
+}
+
+type boardCommanderView struct {
+	lead.Herdr
+	pane lead.Pane
+}
+
+func (h *boardCommanderHost) Herdr() lead.Herdr  { return h.view }
+func (*boardCommanderView) Online() bool         { return true }
+func (h *boardCommanderView) Panes() []lead.Pane { return []lead.Pane{h.pane} }
+
+func TestBoardSquadCommanderApproval(t *testing.T) {
+	ctx := t.Context()
+	view := &boardCommanderView{pane: lead.Pane{ID: "w1:p9", Agent: "codex", AgentStatus: "working"}}
+	leads := lead.New(lead.Options{Host: &boardCommanderHost{view: view}, NoHooks: true, File: filepath.Join(t.TempDir(), "leads.json")})
+	t.Cleanup(leads.Stop)
+	e, req := boardSquad(t, legion.Host{
+		StartHerdr: func(context.Context, legion.HerdrStart) (string, error) { return view.pane.ID, nil },
+		LeadState:  leads.StateOf,
+	})
+	e.s.leads = leads
+	in := leadAskObj(t, `{"agent":"codex","callsign":"chief","role":"cmd"}`)
+	in.Set("squad", req.Target.ID)
+	if _, err := e.s.legion.Recruit(in); err != nil {
+		t.Fatal(err)
+	}
+	run, err := e.Start(ctx, req)
+	if err != nil || run.Status != "running" || run.PaneID != view.pane.ID {
+		t.Fatalf("deploy %+v %v", run, err)
+	}
+	for _, step := range []struct{ state, kind, want string }{
+		{"blocked", "permission", "waiting"},
+		{"working", "", "running"},
+		{"blocked", "disconnected", "running"},
+	} {
+		view.pane.AgentStatus, view.pane.BlockedKind = step.state, step.kind
+		got, err := e.Inspect(ctx, run)
+		if err != nil || got.Status != step.want || got.PaneID != run.PaneID {
+			t.Fatalf("%+v: %+v %v", step, got, err)
+		}
 	}
 }
 
