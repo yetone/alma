@@ -138,6 +138,7 @@ func TestHealToolInputDeepSeekQwenCases(t *testing.T) {
 		{"edit relaxed+aliases", editSchema, "Edit", "{path: '/tmp/a.ts', old_str: 'foo', new_str: 'bar', all: 'true',}", `{"file_path":"/tmp/a.ts","old_string":"foo","new_string":"bar","replace_all":true}`, true},
 		{"bash extra brace+desc fallback", bashSchema, "Bash", `{"cmd":"git status"}}`, `{"command":"git status","description":"git status"}`, true},
 		{"bash old timeout", bashSchema, "Bash", `{"command":"npm test","description":"d","timeout":"60"}`, `{"command":"npm test","description":"d","timeout_ms":60000}`, true},
+		{"bash timeoutSeconds", bashSchema, "Bash", `{"command":"npm test","description":"d","timeoutSeconds":90}`, `{"command":"npm test","description":"d","timeout_ms":90000}`, true},
 		{"bash blank desc+null timeout", bashSchema, "Bash", `{"command":"npm test","description":"  ","timeout":null}`, `{"command":"npm test","description":"npm test"}`, true},
 		{"bash empty no fake desc", bashSchema, "Bash", `{}`, `{}`, false},
 		{"missing closing brace", readSchema, "Read", `{"file_path":"/tmp/a.ts","offset":2`, `{"file_path":"/tmp/a.ts","offset":2}`, true},

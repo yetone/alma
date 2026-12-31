@@ -3,20 +3,22 @@ package app
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 func c3OnbSetup(t *testing.T, onboarding map[string]any) *App {
-	oldPath, oldAuto, oldPerm, oldGOOS := cvLocalPath, cvOnboardingAuto, pjPermAuto, pjPermGOOS
+	oldPath, oldAuto := cvLocalPath, cvOnboardingAuto
 	local := filepath.Join(t.TempDir(), "local.json")
 	cvLocalPath = func() string { return local }
 	cvOnboardingAuto = func() bool { return true }
-	pjPermAuto = func() bool { return true }
-	pjPermGOOS = "darwin"
 	cvLocal.mu.Lock()
 	cvLocal.loaded, cvLocal.m = false, nil
 	cvLocal.mu.Unlock()
 	t.Cleanup(func() {
-		cvLocalPath, cvOnboardingAuto, pjPermAuto, pjPermGOOS = oldPath, oldAuto, oldPerm, oldGOOS
+		cvLocalPath, cvOnboardingAuto = oldPath, oldAuto
 		cvLocal.mu.Lock()
 		cvLocal.loaded, cvLocal.m = false, nil
 		cvLocal.mu.Unlock()
@@ -29,51 +31,43 @@ func c3Launched() bool {
 	return v == "true"
 }
 
-// After the cinematic, the Permissions step comes up with no reveal in
-// between, and only its Continue marks the launch.
-func TestC3OnboardingThenPermissions(t *testing.T) {
+// noPermRequest fails the test on a request for a macOS permission.
+func noPermRequest(t *testing.T) {
+	t.Helper()
+	old := permRequest
+	permRequest = func(key string) { t.Errorf("asked for %s", key) }
+	t.Cleanup(func() { permRequest = old })
+}
+
+// Start Now leads straight to the home: launched, revealed, and no page
+// over it asking for Accessibility and Screen Recording before anything
+// was done with them (postmortem 817).
+func TestC3OnboardingEndsAtTheHome(t *testing.T) {
+	noPermRequest(t)
 	a := c3OnbSetup(t, map[string]any{})
 	a.cvShowOnboarding()
 	a.cvOnbComplete()
-	if !a.pj().perm.shown {
-		t.Fatal("permissions step not shown after the cinematic")
+	if !c3Launched() || !a.cgReveal().pending || a.cvApp().onb.visible {
+		t.Fatalf("launched %v, reveal %v, intro up %v", c3Launched(), a.cgReveal().pending, a.cvApp().onb.visible)
 	}
-	if r := a.cgReveal(); r.pending || !r.start.IsZero() {
-		t.Fatal("main window reveal started under the permissions step")
-	}
-	if c3Launched() {
-		t.Fatal("marked launched before permissions were done")
-	}
-	a.pjPermissionsDone()
-	if !c3Launched() || !a.cgReveal().pending {
-		t.Fatal("permissions done: not launched / no reveal")
+	p := theme.Light()
+	tt := ui.NewTester(func(c *ui.Context) { a.pjOverlays(c, p) }, 1280, 820)
+	tt.Frame()
+	if texts := tt.Texts(); len(texts) != 0 {
+		t.Fatalf("something covers the home: %q", texts)
 	}
 }
 
-// A returning user who hasn't seen Permissions gets the step alone and is
-// not marked launched yet.
+// A returning user who never saw the old permissions page does not get
+// one now either: straight to the fast reveal.
 func TestC3OnboardingReturningUser(t *testing.T) {
+	noPermRequest(t)
 	a := c3OnbSetup(t, map[string]any{"dismissed": true})
 	a.cvOnboardingGate()
 	if a.cvApp().onb.visible {
 		t.Fatal("cinematic replayed for a returning user")
 	}
-	if !a.pj().perm.shown || c3Launched() || a.cgReveal().pending {
-		t.Fatalf("shown %v launched %v pending %v", a.pj().perm.shown, c3Launched(), a.cgReveal().pending)
-	}
-}
-
-// Permissions already dismissed: straight to the reveal, launched.
-func TestC3OnboardingNoPermissionsStep(t *testing.T) {
-	a := c3OnbSetup(t, map[string]any{"permissionsDismissed": true})
-	a.cvShowOnboarding()
-	a.cvOnbComplete()
-	if a.pj().perm.shown || !c3Launched() || !a.cgReveal().pending {
-		t.Fatal("no permissions step: expected launched and a reveal")
-	}
-	b := c3OnbSetup(t, map[string]any{"dismissed": true, "permissionsDismissed": true})
-	b.cvOnboardingGate()
-	if b.pj().perm.shown || !c3Launched() || !b.cgReveal().pending {
-		t.Fatal("returning user: expected launched and a fast reveal")
+	if r := a.cgReveal(); !c3Launched() || !r.pending || !r.fast {
+		t.Fatalf("launched %v, reveal %+v", c3Launched(), *r)
 	}
 }

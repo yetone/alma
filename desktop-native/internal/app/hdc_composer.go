@@ -861,6 +861,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				}
 				a.hdcOngoingButton(c, p, ps.sel, ps) // hd_ongoing.go: set a goal or a loop
 				a.hdcSsButton(c, p, ps, d)           // hdc_sched_send.go: schedule a send
+				// The order of Alma's own composer (composer.go): the shield,
+				// the model and its thinking, then how full the context is.
+				suppressAuto := a.hdcPermChip(c, p, ps, a.hdcRestartOf(sel), st.Settings)
 				onModel, onCompact := a.hdcQuickCommands(ps, pane, builtins, onSent)
 				// hdc_picker.go: the same model and thinking pickers as a new
 				// chat's; hdc_sessioninfo.go: model · effort for an agent that
@@ -868,11 +871,10 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				if !a.hdcModelPickers(c, p, ps, d, pane, st.Settings, onModel, onCompact, onSent) {
 					hdcComposerInfo(c, p, st.Settings, onModel)
 				}
-				suppressAuto := a.hdcPermChip(c, p, ps, a.hdcRestartOf(sel), st.Settings)
-				hdcModeChip(c, p, st.Settings, suppressAuto) // other Claude sub-modes (plan, acceptEdits)
-				hdcAccountName(c, p, pane.Account)           // hds_accounts.go
-				ui.Box(c.Key("spacer")).Grow(1)
+				hdcModeChip(c, p, st.Settings, suppressAuto) // the session's own modes (plan, accept edits)
 				hdcContextMeter(c, p, st.Settings, onCompact)
+				hdcAccountName(c, p, pane.Account) // hds_accounts.go
+				ui.Box(c.Key("spacer")).Grow(1)
 				a.hdcPromptOptAction(c, p, ps.key, d)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", expanded, func() {
 					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")

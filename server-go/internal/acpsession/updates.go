@@ -198,6 +198,16 @@ func (m *Manager) isCurrentSession(s *Session) bool {
 	return m.sessions[s.Key] == s
 }
 
+// speaks reports an update in which the agent itself says or does something,
+// not one about its settings, commands or usage.
+func speaks(update map[string]any) bool {
+	switch str(update["sessionUpdate"]) {
+	case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update":
+		return true
+	}
+	return false
+}
+
 func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *jsjson.Object {
 	plain := toPlain(n)
 	update, _ := plain["update"].(map[string]any)
@@ -205,6 +215,9 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 		return nil
 	}
 	changed := false
+	if speaks(update) {
+		s.worked(m.d.Now())
+	}
 	s.noteContextUsed(update) // for compacting at the set window (g_compactguard.go)
 	// The patched client.sessionUpdate: compaction status, then parentage.
 	if c := CompactionStatusOf(update); c != nil {

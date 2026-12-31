@@ -70,12 +70,16 @@ type Roots struct {
 }
 
 const (
-	maxEntries = 400
-	maxHead    = 8 * 1024
+	maxEntries   = 400
+	maxNameRunes = 80
+	maxHead      = 8 * 1024
 )
 
 var (
-	agentNameRe  = lazyre.New(`^[A-Za-z0-9_:.@-]+$`)
+	// A role's name as people write it: "Frontend Developer", "LSP/Index
+	// Engineer", "小红书运营". One space between words, nothing that would
+	// break the line, the quotes or the link the name is put in.
+	agentNameRe  = lazyre.New(`^[\p{L}\p{M}\p{N}_:.@-](?: ?[\p{L}\p{M}\p{N}_:.@&+/'’(),（）、，·-])*$`)
 	fieldKeyRe   = lazyre.New(`^[A-Za-z][A-Za-z0-9_-]*:`)
 	pluginNameRe = lazyre.New(`^[A-Za-z0-9_.-]+$`)
 )
@@ -480,7 +484,7 @@ func Discover(roots Roots) []Def {
 				continue
 			}
 			name, desc := describe(text)
-			if name == "" || !agentNameRe.MatchString(name) {
+			if name == "" || utf8.RuneCountInString(name) > maxNameRunes || !agentNameRe.MatchString(name) {
 				continue
 			}
 			if under != nil {

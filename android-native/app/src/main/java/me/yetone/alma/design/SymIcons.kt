@@ -100,6 +100,8 @@ internal object SymIcons {
     val HandPointUp: ImageVector by lazy { icon("hand.point.up.left") { s("M22 14A8 8 0 0 1 14 22M18 11L18 10A2 2 0 0 0 14 10M14 10L14 9A2 2 0 0 0 10 9L10 10M10 9.5L10 4A2 2 0 0 0 6 4L6 14M18 11A2 2 0 1 1 22 11L22 14A8 8 0 0 1 14 22L12 22C9.2 22 7.5 21.14 6.01 19.66L2.41 16.06A2 2 0 0 1 5.24 13.24L7 15") } }
     /** SF `timer`: a dial with its crown and one hand. */
     val Timer: ImageVector by lazy { icon("timer") { s("M10 2L14 2M12 14L15 11M4 14A8 8 0 1 0 20 14A8 8 0 1 0 4 14Z") } }
+    /** SF `alarm`: a clock with its two bells and feet. */
+    val AlarmClock: ImageVector by lazy { icon("alarm") { s("M4 13A8 8 0 1 0 20 13A8 8 0 1 0 4 13ZM12 9L12 13L14 15M5 3L2 6M22 6L19 3M6.38 18.7L4 21M17.64 18.67L20 21") } }
     /** SF `waveform.path.ecg`: a heartbeat trace. */
     val Ecg: ImageVector by lazy { icon("waveform.path.ecg") { s("M2 12L6 12L9 4L15 20L18 12L22 12") } }
     /** SF `point.3.connected.trianglepath.dotted`: three nodes joined in a triangle. */
@@ -161,6 +163,8 @@ internal object SymIcons {
         f("M9.8 11.75A1.9 1.9 0 1 0 13.6 11.75A1.9 1.9 0 1 0 9.8 11.75Z")
     } }
     val Image: ImageVector by lazy { icon("image") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM7 9A2 2 0 1 0 11 9A2 2 0 1 0 7 9ZM21 15L17.914 11.914A2 2 0 0 0 15.086 11.914L6 21") } }
+    val Film: ImageVector by lazy { icon("film") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM7 3L7 21M3 7.5L7 7.5M3 12L21 12M3 16.5L7 16.5M17 3L17 21M17 7.5L21 7.5M17 16.5L21 16.5") } }
+    val CircleArrowDown: ImageVector by lazy { icon("circle-arrow-down") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM12 8L12 16M8 12L12 16L16 12") } }
     val Users: ImageVector by lazy { icon("users") { s("M16 21L16 19A4 4 0 0 0 12 15L6 15A4 4 0 0 0 2 19L2 21M16 3.128A4 4 0 0 1 16 10.872M22 21L22 19A4 4 0 0 0 19 15.13M5 7A4 4 0 1 0 13 7A4 4 0 1 0 5 7Z") } }
     val CircleUserRound: ImageVector by lazy { icon("circle-user-round") { s("M17.925 20.056A6 6 0 0 0 6.074 20.057M8 11A4 4 0 1 0 16 11A4 4 0 1 0 8 11ZM2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z") } }
     val Menu: ImageVector by lazy { icon("menu") { s("M4 5L20 5M4 12L20 12M4 19L20 19") } }

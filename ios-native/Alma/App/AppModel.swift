@@ -42,6 +42,8 @@ final class AppModel {
     /// one on screen: the agents page lists them all together, and each
     /// one's actions go to its own computer (X: @Orz_C).
     private(set) var peerAgents: [String: AgentsModel] = [:]
+    /// What waits for the user on every paired computer (docs/inbox.md).
+    let inbox = InboxModel()
     /// Stand-in computers beside the one on screen (ALMA_DEV_HERDR_PEERS).
     @ObservationIgnored var devPeers: [Pairing] = []
     @ObservationIgnored private var peerBackends: [String: any Backend] = [:]
@@ -96,6 +98,7 @@ final class AppModel {
             lastRoute = route
             for fn in redialers.values { fn() }
             agents?.redialNow()
+            if let id = pairing?.id { inbox.feeds[id]?.redialNow() }
             if let s = socket { Task { await s.redialNow() } }
             if let q = questionSocket { Task { await q.redialNow() } }
             if let ap = approvalSocket { Task { await ap.redialNow() } }
@@ -242,6 +245,10 @@ final class AppModel {
         #endif
         return ThreadCache(pairing: pairing?.id)
     }
+    /// The chat asked for (`requestedThreadId`) opens over the inbox.
+    @ObservationIgnored var requestedOverInbox = false
+    /// The inbox's card is asked for: a tapped notification's.
+    var requestedInbox = false
     #if DEBUG
     @ObservationIgnored var threadCacheForTesting: ThreadCache?
     /// Tests: a tap on the side switch over the chat list (pickSide).
@@ -359,7 +366,7 @@ final class AppModel {
     /// to the settings or to the paired cores registers again.
     @ObservationIgnored private var toldNotify: JSONValue?
     @ObservationIgnored private var notifyResend: Task<Void, Never>?
-    @ObservationIgnored private var mirrorsWatch: Task<Void, Never>?
+    @ObservationIgnored private var notifyWatch: Task<Void, Never>?
 
     /// Model the composer uses for new threads, kept per paired computer:
     /// each has its own providers, and one computer's pick was reset
@@ -474,9 +481,10 @@ final class AppModel {
             }
         }
         #endif
+        wireInbox()
         loadMacPrefs()
         if pairing != nil { connect() }
-        watchPushMirrors()
+        watchPushNotify()
     }
 
     /// `aside(on:)`'s: nothing of this launch is its to take.
@@ -527,7 +535,9 @@ final class AppModel {
         PairingStore.remove(id)
         MacScope.forget(id)
         CardShareStore.shared.clear(computer: id)
+        InboxCounts.set(nil, for: id)
         pairings = PairingStore.loadAll()
+        showBadge()
         guard isActive else { syncPeerAgents(); return }
         if let next = pairings.first {
             switchTo(next.id, force: true)
@@ -537,6 +547,7 @@ final class AppModel {
             pairing = nil
             settingsOpen = false
             loadMacPrefs()
+            syncInbox()
         }
     }
 
@@ -808,6 +819,7 @@ final class AppModel {
     /// one, stopped for one forgotten or now on screen (it has the main
     /// link then).
     func syncPeerAgents() {
+        defer { syncInbox() }
         #if DEBUG
         if !devPeers.isEmpty { return }
         #endif
@@ -830,7 +842,10 @@ final class AppModel {
                 // Back, or moved between the relay and the LAN: dial now.
                 let onRoute: @Sendable (TunnelRoute?, DirectRoad?) -> Void = { [weak model] r, _ in
                     guard r != nil else { return }
-                    Task { @MainActor in model?.redialNow() }
+                    Task { @MainActor [weak self] in
+                        model?.redialNow()
+                        self?.inbox.feeds[p.id]?.redialNow()
+                    }
                 }
                 Task { _ = await relay.tunnel.observeRoute(onRoute) }
             }
@@ -839,6 +854,94 @@ final class AppModel {
                 let body = Self.pushDeviceBody(token: token, link: p.link, notify: notifyBody)
                 Task { _ = try? await b.post("/api/mobile/push-devices", json: body) }
             }
+        }
+    }
+
+    /// The inbox follows the computers there are links to.
+    private func syncInbox() {
+        guard !isAside else { return }
+        var links: [(id: String, backend: any Backend)] = []
+        if let id = pairing?.id, let backend { links.append((id, backend)) }
+        for p in peerPairings { if let b = peerBackends[p.id] { links.append((p.id, b)) } }
+        inbox.use(links.map { l in
+            let had = inbox.feeds[l.id]
+            if let had, had.backend === l.backend { return had }
+            // The same computer over another link: on screen now, or no longer.
+            return InboxFeed(computer: l.id, backend: l.backend, store: AgentCache(pairing: l.id), list: had?.list)
+        })
+    }
+
+    /// What the inbox tells the rest of the app.
+    private func wireInbox() {
+        inbox.paneRead = { [weak self] computer, pane in self?.agentsModel(on: computer)?.markRead(pane) }
+        inbox.counted = { [weak self] computer, n in
+            InboxCounts.set(n, for: computer)
+            self?.showBadge()
+        }
+        inbox.left = { [weak self] rows in
+            for (computer, rows) in Dictionary(grouping: rows, by: \.computer) {
+                PushCenter.removeNotifications(
+                    of: rows.map { $0.item.open.pane.isEmpty ? .thread($0.item.open.threadId) : .pane($0.item.open.pane) },
+                    mac: self?.pairings.first { $0.id == computer }?.pushKey)
+            }
+        }
+    }
+
+    /// The number on the app's icon: the chats that wait for a decision, on
+    /// every computer.
+    private func showBadge() {
+        let shown = settings.shows(.inbox)
+        PushCenter.setBadge(shown ? InboxCounts.badge(of: pairings.map(\.id), level: NotifyPrefs.current().level) : 0)
+    }
+
+    /// A computer's inbox changed, by its push.
+    func inboxChanged(_ push: InboxPush) {
+        // One forgotten here, which doesn't know it yet, counts for nothing.
+        guard let id = push.mac.map({ m in pairings.first { $0.pushKey == m }?.id }) ?? pairing?.id else { return showBadge() }
+        // With the app open its list is newer than a push on its way.
+        if UIApplication.shared.applicationState != .active || inbox.feeds[id].map({ !$0.said || $0.offline }) ?? true {
+            InboxCounts.set(push.count, for: id)
+        }
+        showBadge()
+    }
+
+    private func agentsModel(on computer: String) -> AgentsModel? {
+        computer == pairing?.id ? agents : peerAgents[computer]
+    }
+
+    /// The name of the computer a row of the inbox is on.
+    func inboxComputer(_ id: String) -> String { pairings.first { $0.id == id }?.title ?? "" }
+
+    /// The bot whose chat a row is, on the computer whose bots are here.
+    func inboxBot(_ row: InboxRow) -> BotProfile? {
+        guard row.item.source == .bot, row.computer == pairing?.id else { return nil }
+        return bots.dmBot(for: row.item.open.threadId)
+    }
+
+    /// A row's own chat, over the inbox: Back returns to it. `ask` is the one
+    /// on its card, which may be of a thread the chat leads.
+    func openInboxChat(_ row: InboxRow, ask: InboxAsk? = nil) {
+        let ref = ask?.ref ?? row.item.key
+        let pane = ref.hasPrefix("herdr:") ? String(ref.dropFirst(6)) : ref == row.item.key ? row.item.open.pane : ""
+        let id = !pane.isEmpty ? AgentRoute.pane(pane) : ref.hasPrefix("alma:") ? String(ref.dropFirst(5)) : row.item.open.threadId
+        guard !id.isEmpty else { return }
+        requestedOverInbox = true
+        open(threadId: id, mac: pairings.first { $0.id == row.computer }?.pushKey)
+    }
+
+    /// A notification tapped where unread messages open in the inbox: its
+    /// card comes up instead of its chat, once the list has it. A cold launch
+    /// has only the list of last time, so it is waited for, not for long: one
+    /// that was read meanwhile opens its chat.
+    func openInInbox(ref: String, mac: String?, orElse: @escaping @MainActor () -> Void) {
+        guard unreadOpensInbox, settings.shows(.inbox), inbox.available, !isAside,
+              let computer = mac.map({ m in pairings.first { $0.pushKey == m }?.id }) ?? pairing?.id
+        else { return orElse() }
+        if inbox.open(computer: computer, ref: ref) { requestedInbox = true; return }
+        Task { [weak self] in
+            await self?.inbox.feeds[computer]?.refreshed()
+            guard let self else { return }
+            if self.inbox.open(computer: computer, ref: ref) { self.requestedInbox = true } else { orElse() }
         }
     }
 
@@ -859,6 +962,10 @@ final class AppModel {
             }
         }
         for a in asides.values where a.socket != nil { a.resume() }
+        // A tunnel is proved alive or torn down, which ends its sockets.
+        inbox.resume { [pairing, backend, peerBackends] id in
+            (id == pairing?.id ? backend : peerBackends[id]) is RelayBackend
+        }
     }
 
     /// Hangs up what `listen` opened.
@@ -1598,6 +1705,7 @@ final class AppModel {
         shown.folding = foldingShown
         settings = shown
         settingsFresh = true
+        UserDefaults.standard.set(s.unreadOpensInbox && s.shows(.inbox), forKey: Self.unreadOpensKey)
         if let key = macProjectOrderKey { UserDefaults.standard.set(s.projectOrder, forKey: key) }
         if let key = macProjectThreadSortKey { UserDefaults.standard.set(s.projectThreadSort.rawValue, forKey: key) }
         if let key = macShowLeadChildrenInUnreadKey { UserDefaults.standard.set(s.showLeadChildrenInUnread, forKey: key) }
@@ -1715,6 +1823,32 @@ final class AppModel {
             if let updated { adoptSettings(updated) } else { await refreshSettings() }
         }
     }
+    /// An unread message opens in the inbox. A notification that launches the
+    /// app is there before the settings are: the last known answer then.
+    var unreadOpensInbox: Bool {
+        settingsFresh ? settings.unreadOpensInbox : UserDefaults.standard.bool(forKey: Self.unreadOpensKey)
+    }
+    private static let unreadOpensKey = "inbox.unreadOpens"
+
+    /// Where an unread message opens (Settings → Opening): sent as the
+    /// features are.
+    func setUnreadOpens(inbox: Bool) {
+        settings.unreadOpensInbox = inbox
+        settingsFresh = true
+        UserDefaults.standard.set(inbox, forKey: Self.unreadOpensKey)
+        unreadOpensEdits += 1
+        guard let api else { return }
+        let edit = unreadOpensEdits, before = unreadOpensSave
+        unreadOpensSave = Task {
+            await before?.value
+            guard edit == unreadOpensEdits, self.api === api else { return }
+            let updated = try? await api.setUnreadOpens(inbox: inbox)
+            guard edit == unreadOpensEdits, self.api === api else { return }
+            if let updated { adoptSettings(updated) } else { await refreshSettings() }
+        }
+    }
+    @ObservationIgnored private var unreadOpensEdits = 0
+    @ObservationIgnored private var unreadOpensSave: Task<Void, Never>?
     @ObservationIgnored private var featureEdits = 0
     @ObservationIgnored private var featureSave: Task<Void, Never>?
 
@@ -2494,12 +2628,14 @@ final class AppModel {
     /// What the computers hear about how this phone wants notifications.
     var notifyBody: JSONValue {
         NotifyPrefs.body(NotifyPrefs.current(), mirrors: pushMirrors,
-                         lang: NotifyPrefs.lang(Bundle.main.preferredLocalizations.first))
+                         lang: NotifyPrefs.lang(Bundle.main.preferredLocalizations.first),
+                         inbox: .of(computers: pairings.count, shown: settings.shows(.inbox)))
     }
 
     /// Settings changed how this phone is notified: every computer hears,
     /// once the picking has settled.
     func notifyPrefsChanged() {
+        showBadge()
         notifyResend?.cancel()
         notifyResend = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
@@ -2510,26 +2646,28 @@ final class AppModel {
 
     private func registerPushIfNotifyChanged() {
         guard pushToken != nil, notifyBody != toldNotify else { return }
+        showBadge() // the inbox hidden or shown, or a computer gone
         registerPushDevice()
     }
 
-    /// A computer's core first named (or gone): the others are told, at
-    /// most every few seconds while snapshots stream in.
-    private func watchPushMirrors() {
-        guard mirrorsWatch == nil else { return }
-        mirrorsWatch = Task { [weak self] in
+    /// A computer's core first named (or gone), a computer paired or
+    /// forgotten, the inbox hidden: the computers are told, at most every few
+    /// seconds while snapshots stream in.
+    private func watchPushNotify() {
+        guard notifyWatch == nil else { return }
+        notifyWatch = Task { [weak self] in
             while !Task.isCancelled {
-                guard await self?.pushMirrorsChange() != nil else { return }
+                guard await self?.pushNotifyChange() != nil else { return }
                 self?.registerPushIfNotifyChanged()
                 try? await Task.sleep(for: .seconds(3))
             }
         }
     }
 
-    /// Returns once something the mirrors are read from has changed.
-    private func pushMirrorsChange() async {
+    /// Returns once something `notifyBody` is read from has changed.
+    private func pushNotifyChange() async {
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
-            withObservationTracking { _ = pushMirrors } onChange: { c.resume() }
+            withObservationTracking { _ = notifyBody } onChange: { c.resume() }
         }
     }
 

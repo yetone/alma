@@ -77,7 +77,7 @@ class HerdrCardShownShotTest {
         assertEquals(AgentRoute.pane("w2:p7J"), app.requestedThreadId)
     }
 
-    /** One line, whatever the names: a tile each for the workspace and the
+    /** A name and how it stands, whatever the names: a tile each for the workspace and the
      *  status took half a screen (Discord: ɴᴇᴋᴏ). */
     @Test fun cardsStayCompact() {
         val app = AppModel()
@@ -113,6 +113,6 @@ class HerdrCardShownShotTest {
         }
         val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         val dp = heights.map { it / density }
-        assertTrue("heights $dp", dp.all { it in 43.4f..44.6f })
+        assertTrue("heights $dp", dp.all { it in 51f..57f })
     }
 }

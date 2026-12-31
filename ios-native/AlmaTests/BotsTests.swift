@@ -384,4 +384,20 @@ final class BotsTests: XCTestCase {
         await page.delete(seeded, api: nil)
         XCTAssertEqual(page.proactive, false)
     }
+
+    /// The computer's role files a new bot can start from: a plugin's name
+    /// without the plugin, and a search that looks at names first.
+    func testRoleFilesAreReadAndSearched() {
+        let roles = [
+            #"{"name":"Backend Architect","description":"Designs APIs","source":"user"}"#,
+            #"{"name":"studio:Reality Checker","description":"Asks for proof","source":"plugin"}"#,
+            #"{"name":"小红书运营","description":"选题 for a backend team"}"#,
+            #"{"description":"no name"}"#,
+        ].compactMap { BotRole(json($0)) }
+        XCTAssertEqual(roles.map(\.name), ["Backend Architect", "Reality Checker", "小红书运营"])
+        XCTAssertEqual(roles[1].file, "studio:Reality Checker")
+        XCTAssertEqual(BotRole.matching(" backend ", in: roles), [roles[0], roles[2]])
+        XCTAssertEqual(BotRole.matching("选题", in: roles), [roles[2]])
+        XCTAssertEqual(BotRole.matching("", in: roles), roles)
+    }
 }

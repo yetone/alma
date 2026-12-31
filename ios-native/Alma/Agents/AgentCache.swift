@@ -102,7 +102,7 @@ struct AgentCache: Sendable {
 
     private static let io = DispatchQueue(label: "me.yetone.alma.agent-cache", qos: .utility)
 
-    private func read(_ name: String) -> JSONValue? {
+    func read(_ name: String) -> JSONValue? {
         guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { return nil }
         return JSONValue.parse(data)
     }
@@ -110,7 +110,7 @@ struct AgentCache: Sendable {
     /// Encoded on the queue, not the caller's thread: every herdr snapshot
     /// and delta lands here from the main actor, and a Mac with a hundred
     /// panes made each one a main-thread encode of the whole snapshot.
-    private func write(_ value: JSONValue, _ name: String) {
+    func write(_ value: JSONValue, _ name: String) {
         let dir = dir
         Self.io.async {
             let data = value.encoded()

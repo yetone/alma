@@ -330,3 +330,25 @@ func lineBreaks(seg *segmenter.Segmenter, breaks []bool, text []rune, lang strin
 	}
 	return breaks
 }
+
+// breakText is the text of spans to find line breaks in: the objects that
+// ObjectKeep keeps with what follows them stand in it as an opening wide
+// bracket, which a line may break before and never after. It is text
+// itself, unchanged, when there are none; the runes are as long in UTF-8.
+func breakText(text []rune, spans []Span) []rune {
+	out := text
+	from := 0
+	for _, sp := range spans {
+		to := max(from, min(sp.End, len(text)))
+		if sp.ObjectKeep && sp.ObjectWidth > 0 && to > from {
+			if &out[0] == &text[0] {
+				out = slices.Clone(text)
+			}
+			for i := from; i < to; i++ {
+				out[i] = '\u300A'
+			}
+		}
+		from = to
+	}
+	return out
+}

@@ -112,6 +112,7 @@ final class PlainProse {
     /// from code, known by their words.
     static func hasMarkInLink(_ markdown: String) -> Bool {
         let s = Array(markdown.utf8), tick = UInt8(ascii: "`"), open = UInt8(ascii: "["), close = UInt8(ascii: "]")
+        let joiner = Array(String(WebLinks.joiner).utf8)
         func isEscaped(_ i: Int) -> Bool {
             var n = 0
             while i - n - 1 >= 0, s[i - n - 1] == UInt8(ascii: "\\") { n += 1 }
@@ -128,7 +129,7 @@ final class PlainProse {
             }
             guard marked else { continue }
             // With an icon before it, it is a link the writer made.
-            guard j == 0 || j > 0 && s[j - 1] != UInt8(ascii: ")"), i - j > 3, s[j + 1] == tick, s[i - 1] == tick else { return true }
+            guard j == 0 || j > 0 && s[j - 1] != UInt8(ascii: ")") && !s[..<j].suffix(joiner.count).elementsEqual(joiner), i - j > 3, s[j + 1] == tick, s[i - 1] == tick else { return true }
             let words = String(decoding: s[(j + 2)..<(i - 1)], as: UTF8.self)
             let address = String(decoding: s[(i + 2)...].prefix { $0 != UInt8(ascii: ")") }, as: UTF8.self)
             guard words == address || "http://" + words == address, let url = URL(string: address), CodeURL.isMade(url) else { return true }
@@ -440,7 +441,9 @@ struct PlainLook {
                 isAfterIcon = true
                 continue
             }
-            defer { isAfterIcon = false }
+            // What holds the icon to its link is not the link yet.
+            let isHeld = isAfterIcon && run.link == nil && text[run.range].characters.elementsEqual([WebLinks.joiner])
+            defer { isAfterIcon = isHeld }
             var intent = run.inlinePresentationIntent ?? []
             guard intent.isDisjoint(with: [.inlineHTML, .blockHTML]),
                   breaks || intent.isDisjoint(with: [.lineBreak, .softBreak]) else { return false }

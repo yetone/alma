@@ -586,7 +586,8 @@ func (a *App) ibxRead(items []api.InboxItem, undo bool) {
 	if !undo {
 		return
 	}
-	label := i18n.T("inbox.undo.read", "“{{title}}” read", "title", ibxShort(items[0].Title))
+	title, _ := ibxTitle(&items[0])
+	label := i18n.T("inbox.undo.read", "“{{title}}” read", "title", ibxShort(title))
 	if len(items) > 1 {
 		label = i18n.T("inbox.undo.readCount", "{{count}} read", "count", strconv.Itoa(len(items)))
 	}

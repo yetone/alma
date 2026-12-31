@@ -57,7 +57,7 @@ data class ChatThread(
     val botDmId: String? = raw["metadata"]?.get("botDm")?.get("botId")?.string
 
     /** The desktop GTD sidebar's status (`metadata.gtdStatus`): inbox, todo,
-     *  in_progress, done or archived. Inbox when unset. */
+     *  in_progress, done or archived. Unsorted when unset. */
     val gtdStatus: String = raw["metadata"]?.get("gtdStatus")?.string?.ifEmpty { null } ?: "inbox"
     /** Archived on the computer: off Chats and Projects, under Archived. */
     val isArchived: Boolean get() = gtdStatus == "archived"
@@ -366,7 +366,7 @@ data class MessageMetadata(val raw: JsonValue = JsonValue.Obj(emptyMap())) {
     val compactedTokens: Int? get() = raw["compactedTokens"]?.int
     val compactionSummary: String? get() = raw["compactionSummary"]?.string
     val replyTo: ReplyTo? get() = ReplyTo.from(raw["replyTo"])
-    /** The skills picked with `/` in the desktop composer
+    /** The skills picked with `/` in the composer
      *  (`metadata.slashSelectedSkills`): their `<name>` tokens in the text
      *  show as skill chips, as desktop's segmentUserText does. */
     val slashSelectedSkills: Set<String>
@@ -600,7 +600,7 @@ data class ChatMessage(
             )
         }
 
-        fun optimistic(optimisticId: String, threadId: String, text: String, files: List<FileAttachment>, replyTo: ReplyTo? = null, voice: VoiceNote? = null): ChatMessage {
+        fun optimistic(optimisticId: String, threadId: String, text: String, files: List<FileAttachment>, replyTo: ReplyTo? = null, voice: VoiceNote? = null, skills: List<NamedSkill> = emptyList()): ChatMessage {
             val ps = mutableListOf<Part>()
             for (f in files) {
                 ps.add(Part.from(JsonValue.of("type" to "file", "mediaType" to f.mediaType, "url" to f.dataURL, "filename" to f.filename), ps.size))
@@ -609,6 +609,7 @@ data class ChatMessage(
             val fields = linkedMapOf<String, JsonValue>()
             replyTo?.let { fields["replyTo"] = it.json }
             voice?.let { fields["voice"] = it.json }
+            if (skills.isNotEmpty()) fields["slashSelectedSkills"] = JsonValue.Arr(skills.map { it.json })
             val meta = MessageMetadata(JsonValue.Obj(fields))
             return ChatMessage(optimisticId, threadId, MessageRole.User, ps, meta, Instant.now())
         }

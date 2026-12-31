@@ -297,3 +297,94 @@ func TestFootShots(t *testing.T) {
 		}
 	}
 }
+
+// Snoozed, Archived, the gem and the open Settings window are the icons
+// Background is, one size on one line, evenly apart (X: @LockUrLep: the
+// foot's buttons were of every size).
+func TestFootButtonsAreOneSize(t *testing.T) {
+	for _, mode := range []string{"chrono", "project", "smart"} {
+		for _, w := range []float32{256, 300, 360} {
+			t.Run(fmt.Sprintf("%s-%v", mode, w), func(t *testing.T) {
+				a, tt, frames := newFootCase(t, footCase{mode: mode, width: w, runs: 3})
+				footShelves(a)
+				a.settingsOpen = true
+				frames(30)
+				var last ui.Rect
+				for i, l := range []string{"More", "Settings", "Snoozed 1", "Background 3", "Archived 1", "Workspaces and projects"} {
+					all := tt.FindAll(l)
+					if len(all) != 1 {
+						t.Fatalf("%s is there %d times, want its icon's label alone: %q", l, len(all), tt.Texts())
+					}
+					r := all[0]
+					if r.W != iconBtn || r.H != iconBtn {
+						t.Errorf("%s is %v×%v, want %v×%v", l, r.W, r.H, iconBtn, iconBtn)
+					}
+					if i > 0 && (r.Y != last.Y || r.X-last.X-last.W != footGap) {
+						t.Errorf("%s is at %+v after %+v, want one line and %v apart", l, r, last, footGap)
+					}
+					last = r
+				}
+				gem := tt.FindAll("Crystallization")
+				if len(gem) != 1 || gem[0].W != iconBtn || gem[0].H != iconBtn || gem[0].Y != last.Y {
+					t.Errorf("the gem is %+v, its neighbour %+v", gem, last)
+				}
+				host, ok := tt.Find("hq")
+				if !ok || host.X+host.W > w || host.X < gem[0].X+gem[0].W {
+					t.Errorf("the computer is at %+v in a sidebar %v wide, the gem at %+v", host, w, gem[0])
+				}
+				// Its whole name, or its icon and chevron, both whole: with
+				// every button there, the narrowest sidebar takes some air.
+				if mark := float32(2*footBarePad + 14 + 3 + 11); host.W < 55 && (host.W > mark || host.W < 14+3+11+4) {
+					t.Errorf("the computer's button is squeezed to %v, want its name or its icon alone (%v)", host.W, mark)
+				}
+			})
+		}
+	}
+}
+
+// footShelves puts one chat to sleep and one in the archive.
+func footShelves(a *App) {
+	until := time.Now().Add(3 * time.Hour).UTC().Format(time.RFC3339)
+	a.threads[2].Metadata = json.RawMessage(`{"snoozedUntil":"` + until + `"}`)
+	a.threads[3].Metadata = json.RawMessage(`{"gtdStatus":"archived"}`)
+	a.sbTouch()
+}
+
+// The computer's button can be one of the features not to show. On another
+// computer it stays: it is the way back.
+func TestFootComputerHidden(t *testing.T) {
+	a, tt, frames := newFootCase(t, footCase{mode: "smart", width: 300})
+	r := a.rcRoot()
+	r.settingsTree = map[string]any{"general": map[string]any{"hiddenFeatures": []any{featComputers}}}
+	frames(10)
+	if _, ok := tt.Find("hq"); !ok {
+		t.Fatal("on another computer its button went, and with it the way back")
+	}
+	if !r.footHostOff(nil) {
+		t.Error("on this computer the button still shows")
+	}
+	f, known := r.rcFootHost()
+	if !known {
+		t.Fatal("no computers known")
+	}
+	f.cur, f.off = nil, true
+	if got := f.width(nil); got != 0 {
+		t.Errorf("hidden, it takes %v of the foot", got)
+	}
+}
+
+// TestFootButtonShots draws the foot with everything in it (ALMA_SHOTS).
+func TestFootButtonShots(t *testing.T) {
+	if os.Getenv("ALMA_SHOTS") == "" {
+		t.Skip("ALMA_SHOTS not set")
+	}
+	for _, dark := range []bool{false, true} {
+		for _, w := range []float32{256, 320} {
+			a, tt, frames := newFootCase(t, footCase{mode: "smart", width: w, dark: dark, runs: 3, running: 1, lang: "zh"})
+			footShelves(a)
+			a.settingsOpen = true
+			frames(30)
+			footShot(t, tt, fmt.Sprintf("full-%v-%v", map[bool]string{false: "light", true: "dark"}[dark], w))
+		}
+	}
+}

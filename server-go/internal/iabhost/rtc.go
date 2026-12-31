@@ -77,6 +77,9 @@ type RTCOptions struct {
 	NoCursor bool
 	// Hevc444: H.265 from 4:4:4 pictures, for a viewer that asked.
 	Hevc444 bool
+	// AskScreen: the Mac's screen was wanted and Alma may not record it
+	// yet; the app asks the user for it (the video is the canvas's).
+	AskScreen bool
 }
 
 // RTCSession is one session on the native app's bridge.
@@ -351,6 +354,9 @@ func (h *Hub) CreateRTC(opts RTCOptions, handlers RTCHandlers) (*RTCSession, err
 	}
 	if opts.Hevc444 {
 		m.Set("hevc444", true)
+	}
+	if opts.AskScreen {
+		m.Set("askScreen", true)
 	}
 	postBridge(host, m)
 	return s, nil

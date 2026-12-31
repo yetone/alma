@@ -842,6 +842,7 @@
       "title": "Yetenekler",
       "auto": "Oto",
       "autoDesc": "Mesajınıza göre en ilgili yetenekleri Alma'nın otomatik seçmesine izin verin.",
+      "pickedDesc": "Bu sohbet yalnızca işaretlediğiniz yetenekleri kullanır. Birini tek seferlik kullanmak için mesajınıza / yazın.",
       "selectAll": "Tümünü seç",
       "clearAll": "Tümünü temizle",
       "bundled": "Yerleşik yetenekler",
@@ -1466,6 +1467,7 @@
       "chat": "Sohbet",
       "panel": "Yan Kenar Çubuğu",
       "bots": "Botlar ve Odalar",
+      "computers": "Bilgisayarlar",
       "goals": "Hedefler ve Döngüler",
       "openInEditor": "Editörde aç",
       "simulator": "Simülatör",
@@ -1919,7 +1921,7 @@
       "useSystemCaretDesc": "Giriş alanında özel animasyonlu imleç yerine yerel sistem imlecini kullan",
       "sidebarSwitcherTrack": "Kenar Çubuğu Değiştirici Arka Planı",
       "sidebarMergeAgents": "Alma'nın Kenar Çubuğunda Herdr Ajanları",
-      "foldLeadThreads": "Yönetici Sohbetlerini Kendi Altında Topla",
+      "foldLeadThreads": "Alt sohbetleri ana sohbetin altında topla",
       "botDMChatView": "Bot DM'lerini Sohbet Görünümünde Göster",
       "projectRecentLimit": "Proje Başına Son Sohbetler",
       "largeWindowCorners": "Büyük Pencere Köşeleri (26px)",
@@ -2139,6 +2141,7 @@
       "appQrAndroid": "Android için Alma'yı indirmek üzere tarayın",
       "showPairingCode": "Eşleştirme kodunu göster",
       "pairingLink": "Eşleştirme bağlantısı",
+      "pairingLinkOff": "Başka bir bilgisayarı buna bağlayan bağlantıyı almak için “Alma'yı telefonunuzdan kullanın” seçeneğini açın.",
       "probe": {
         "check": "Bağlantıyı denetle",
         "checking": "Denetleniyor…",
@@ -2177,17 +2180,12 @@
     },
     "permissions": {
       "title": "İzinler",
-      "heading": "Sistem izinleri",
       "intro": "Alma'nın bu Mac'te neleri görebileceği. Her biri Sistem Ayarları'ndan istediğiniz zaman değiştirilebilir.",
-      "onboardingIntro": "Alma'nın en iyi şekilde çalışması için birkaç sistem iznine ihtiyacı var. Şimdi ya da daha sonra Ayarlar'dan verebilirsiniz.",
-      "local": "Her şey kendi makinenizde kalır. Alma yalnızca mevcut sorunuzu yanıtlamak için gerekeni okur.",
-      "activityRecorderHint": "Ekranınızı kaydeder ve arka planda sohbet modelinizle analiz eder. Buradan veya sonra Ayarlar'dan açana kadar kapalıdır.",
       "checking": "İzinler denetleniyor…",
       "unknown": "İzin durumu belirlenemedi.",
       "noneRequired": "{{platform}} üzerinde izin gerekmez.",
       "grant": "İzin ver",
       "pending": "Bekliyor",
-      "continue": "Devam",
       "back": "Geri",
       "toastTitle": "İzinler verildi",
       "toastDesc": "Alma artık etkin pencerenizi okuyabilir ve ekran bağlamını yakalayabilir.",
@@ -2198,7 +2196,7 @@
         },
         "screen_recording": {
           "label": "Ekran kaydı",
-          "description": "Sayfayı veya uygulamayı görmesi gereken araçlar için Alma ekranı yakalar"
+          "description": "Telefondaki Uzak Ekran, Etkinlik Kaydedici ve uygulamayı görmesi gereken araçlar için Alma ekranı yakalar"
         }
       }
     },
@@ -3836,6 +3834,7 @@
       "unanswered": "Alma’nın sunucusu şu anda botlar ve odalar için yanıt vermiyor. Alma’yı yeniden başlatın; işe yaramazsa en yeni sürümü yeniden kurun.",
       "newBot": "Yeni bot",
       "fromTemplate": "Şablondan",
+      "roleFile": "Rol dosyası",
       "change": "Değiştir",
       "personality": "Kişilik",
       "chooseAnother": "Başka seç…",
@@ -4276,6 +4275,8 @@
       "renameCategoryTitle": "Kategoriyi yeniden adlandır",
       "namePlaceholder": "Kategori adı",
       "emptyName": "Bir kategori adı girin",
+      "newChat": "Kategoriye yeni sohbet",
+      "archiveChats": "Sohbetlerini arşivle",
       "deleteCategory": "Kategoriyi sil",
       "moveToCategory": "Akıllı kategori",
       "moveToUncategorized": "Kategorisiz bölümüne taşı"
@@ -7591,7 +7592,12 @@
       "enableDesc": "Doğrulama geçene kadar otonom yinele",
       "keepOrRevertShort": "İyileştirmeyi tut",
       "reviewGateDesc": "Bağımsız inceleyici her diffi denetler",
-      "tracksDesc": "Ayrı worktreelerde paralel fikir dene"
+      "tracksDesc": "Ayrı worktreelerde paralel fikir dene",
+      "limits": "Sınırlar",
+      "limitAttempts": "Deneme sayısı",
+      "limitMinutes": "Süre (dakika)",
+      "limitCost": "Maliyet (USD)",
+      "limitCostDesc": "API fiyatlarıyla tahmin edilir. Sınırsız için 0"
     },
     "runs": {
       "emptyTitle": "Henüz otopilot çalıştırması yok",
@@ -8280,11 +8286,11 @@
     "later": "Sonra",
     "allRead": "Tümünü okundu yap",
     "empty": "Seni bekleyen bir şey yok",
+    "none": "Gelen kutusu boş",
     "about": {
       "approval": "İzin istiyor",
       "question": "Sana bir şey soruyor",
-      "failed": "Hata vererek durdu",
-      "reply": "Yanıtladı"
+      "failed": "Hata vererek durdu"
     },
     "openChat": "Sohbeti aç",
     "done": "Bitti",
@@ -8294,6 +8300,7 @@
       "readCount_one": "{{count}} okundu",
       "readCount_other": "{{count}} okundu"
     },
+    "silent": "Hiçbir şey yazmadan bitirdi.",
     "elsewhere": "Artık gelen kutusunda değil",
     "blind": "Bu yalnızca kendi sohbetinde yanıtlanabilir.",
     "tooLate": "O tur bitti, artık yanıtlanamaz.",

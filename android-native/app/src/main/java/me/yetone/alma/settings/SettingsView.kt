@@ -49,6 +49,7 @@ import me.yetone.alma.app.PushCenter
 import me.yetone.alma.artifacts.TerminalFont
 import me.yetone.alma.artifacts.TerminalScheme
 import me.yetone.alma.design.*
+import me.yetone.alma.inbox.InboxL
 import me.yetone.alma.design.rememberSheetState
 import me.yetone.alma.pairing.Pairing
 import androidx.compose.runtime.LaunchedEffect
@@ -379,6 +380,13 @@ private fun SettingsRoot(
             }
 
             IosSection {
+                if (app.inboxShown) {
+                    val inInbox = app.settings.unreadOpensInbox
+                    MenuRow(InboxL.unreadOpens, if (inInbox) InboxL.opensInbox else InboxL.opensChat, listOf(
+                        MenuItem(InboxL.opensChat, checked = !inInbox) { app.setUnreadOpens(inbox = false) },
+                        MenuItem(InboxL.opensInbox, checked = inInbox) { app.setUnreadOpens(inbox = true) },
+                    ))
+                }
                 if (app.api != null) Labeled("Features to show", Feature.summary(app.settings.hiddenFeatures), disclosure = true) { push(SettingsPage.FEATURES) }
                 Labeled("Providers", "${app.models.size} models", separator = app.api != null || app.bots.supported, disclosure = true) { push(ProvidersStore.PAGE) }
                 if (app.api != null) Labeled("Coding agents", "", disclosure = true) { push(SettingsPage.AGENTS) }
@@ -771,7 +779,7 @@ private fun AdvancedRows(app: AppModel, paired: Boolean, push: (String) -> Unit)
 @Composable
 private fun LeadRows(app: AppModel) {
     IosRow(contentPadding = SettingsGrid.controlRowPadding) {
-        T("Fold a Lead's chats under it", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
+        T("Fold child chats under their main chat", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 2)
         IosToggle(app.foldLeadThreads, { Haptics.selection(); app.setFoldLeadThreads(it) })
     }
     IosRow(contentPadding = SettingsGrid.controlRowPadding) {

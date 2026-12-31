@@ -414,4 +414,20 @@ class BotsApiTest {
         assertTrue(BotProfile.from(json("""{"id": "writer", "name": "Writer", "proactive": true}"""))!!.proactive)
         assertFalse(BotProfile.from(json("""{"id": "writer", "name": "Writer"}"""))!!.proactive)
     }
+
+    @Test
+    fun roleFilesAreReadAndSearched() {
+        val roles = listOf(
+            """{"name":"Backend Architect","description":"Designs APIs","source":"user"}""",
+            """{"name":"studio:Reality Checker","description":"Asks for proof","source":"plugin"}""",
+            """{"name":"小红书运营","description":"选题 for a backend team"}""",
+            """{"description":"no name"}""",
+        ).mapNotNull { BotRole.from(JsonValue.parse(it)!!) }
+        assertEquals(listOf("Backend Architect", "Reality Checker", "小红书运营"), roles.map { it.name })
+        assertEquals("studio:Reality Checker", roles[1].file)
+        // Names first, then what the files say.
+        assertEquals(listOf(roles[0], roles[2]), BotRole.matching(" backend ", roles))
+        assertEquals(listOf(roles[2]), BotRole.matching("选题", roles))
+        assertEquals(roles, BotRole.matching("", roles))
+    }
 }

@@ -981,7 +981,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
 				arrow = func() {
 					var over bool
-					fold, over = a.sbNestFold(c, id, tfg)
+					fold, over = a.sbNestFold(c, id, it.nest.kids, tfg)
 					canArchive = a.sbFoldStill(it.key, over, canArchive)
 				}
 			}

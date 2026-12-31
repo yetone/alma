@@ -50,7 +50,11 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the first instance takes our arguments (OnSecondInstance)
 	}
-	app.Fa6Logs()            // fa6_logs.go: userData/logs/native.log, main-crash.log
+	app.Fa6Logs() // fa6_logs.go: userData/logs/native.log, main-crash.log
+	if app.JoinInstall() {
+		log.Print("updater: an update is being installed; Alma opens again when it is done")
+		return // in1_update_installing.go
+	}
 	app.LcInstall()          // lc_lifecycle.go: userData/lifecycle.log
 	app.Z1MigrateElectron()  // z1_electron_migrate.go
 	app.Fa6WindowsIdentity() // fa6_aumid_windows.go: com.yetone.alma, before any window

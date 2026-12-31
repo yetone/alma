@@ -16,6 +16,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { createHash } from 'node:crypto';
+import { redactForArchive } from './secretRedaction';
 
 export const OVERFLOW_DIR = path.join(os.homedir(), '.config', 'alma', 'tool-overflow');
 
@@ -69,6 +70,14 @@ function sanitize(part: string): string {
     return part.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'field';
 }
 
+const ANSI_REGEX =
+    // eslint-disable-next-line no-control-regex
+    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+
+export function stripAnsi(value: string): string {
+    return value.includes('\x1b') ? value.replace(ANSI_REGEX, '') : value;
+}
+
 function countLines(content: string): number {
     let lines = 1;
     for (let i = 0; i < content.length; i++) {
@@ -81,6 +90,10 @@ function countLines(content: string): number {
  * Spill `content` to a file and return a pointer, or `null` if it's empty,
  * disabled, or the write failed. Never throws — a spill failure must not break
  * the tool result it's annotating.
+ *
+ * The file is this user's alone and its credentials are masked: the result it
+ * belongs to is redacted before anything keeps it. Colours go first: between a
+ * key and its value (`jq -C`) they hide the pair from the patterns.
  */
 export function spillOverflow(opts: { toolName: string; fieldKey?: string; content: string }): SpillResult | null {
     const { toolName, fieldKey, content } = opts;
@@ -89,7 +102,7 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
     }
 
     try {
-        fs.mkdirSync(OVERFLOW_DIR, { recursive: true });
+        fs.mkdirSync(OVERFLOW_DIR, { recursive: true, mode: 0o700 });
 
         const hash = createHash('sha1').update(content).digest('hex').slice(0, 12);
         const name = `${sanitize(toolName)}-${sanitize(fieldKey ?? 'field')}-${hash}.${extForField(fieldKey)}`;
@@ -97,19 +110,31 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
 
         // Content-addressed: if a file with this content already exists, reuse it.
         // This makes the call idempotent across the cleaner's scale-down loop, which
-        // re-runs compaction on the same source value multiple times.
+        // re-runs compaction on the same source value multiple times. The name is
+        // the hash of the text as it came, so only a new file is redacted.
         let bytes: number;
         try {
             bytes = fs.statSync(filePath).size;
         } catch {
-            fs.writeFileSync(filePath, content, 'utf8');
-            bytes = Buffer.byteLength(content, 'utf8');
+            const kept = redactForArchive(stripAnsi(content));
+            closeToOthers();
+            fs.writeFileSync(filePath, kept, { encoding: 'utf8', mode: 0o600 });
+            bytes = Buffer.byteLength(kept, 'utf8');
         }
 
         schedulePrune();
         return { path: filePath, bytes, lines: countLines(content) };
     } catch {
         return null;
+    }
+}
+
+/** An older version made the directory readable by every account. */
+function closeToOthers(): void {
+    try {
+        fs.chmodSync(OVERFLOW_DIR, 0o700);
+    } catch {
+        /* best-effort: the file itself is closed */
     }
 }
 

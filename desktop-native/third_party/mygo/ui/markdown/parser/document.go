@@ -49,6 +49,13 @@ const (
 	// ~~this~~: a single tilde stays a tilde, so "as ~/a, then (~/b)"
 	// reads as typed. It needs ExtStrikethrough.
 	ExtDoubleTildeStrike
+	// ExtDollarTeX is TeX between single dollar signs only where what is
+	// between them can be nothing else: on one line, with a command, as
+	// $\pi/2$, or a superscript or subscript, as $x^2$ and $a_n$. Money,
+	// $HOME/$PATH and Windows paths stay text, and so does $x$, which
+	// ExtDollarMath reads. It needs ExtMath, and says nothing where
+	// ExtDollarMath is on.
+	ExtDollarTeX
 
 	// GFM is GitHub Flavored Markdown.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks

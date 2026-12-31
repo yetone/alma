@@ -141,11 +141,17 @@ export const readTool = tool({
                     value: `${output.content ?? ''}\n${imageNotLoadedNotice()}`.trim(),
                 };
             }
+            const path = readImagePath(output.content);
             return {
                 type: 'content' as const,
                 value: [
                     { type: 'text' as const, text: output.content ?? '' },
-                    { type: 'file' as const, data: { type: 'data' as const, data: output.image_base64 }, mediaType: output.mime_type },
+                    {
+                        type: 'file' as const,
+                        data: { type: 'data' as const, data: output.image_base64 },
+                        mediaType: output.mime_type,
+                        ...(path ? { filename: path } : {}),
+                    },
                 ],
             };
         }
@@ -153,6 +159,14 @@ export const readTool = tool({
     },
 });
 tagNativeTool(readTool, 'Read'); // go-bridge(turns): native.go
+
+/**
+ * The path a Read image came from, out of the line readImageForModel wrote
+ * about it: rows stored before the image had a file name have it there too.
+ */
+function readImagePath(content: string | undefined): string | undefined {
+    return /^Image ([^\n]+): \d+×\d+, image\//.exec(content ?? '')?.[1];
+}
 
 /**
  * Read + downsample an image for model consumption.

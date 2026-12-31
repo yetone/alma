@@ -17,7 +17,7 @@ describe('universal multimodal input normalization', () => {
 
         const result = promoteToolResultImagesV4(prompt);
         expect(result.map(message => message.role)).toEqual(['assistant', 'tool', 'tool', 'user']);
-        expect(result[3]).toMatchObject({ role: 'user', content: [{ type: 'text' }, { type: 'file', mediaType: 'image/png' }] });
+        expect(result[3]).toMatchObject({ role: 'user', content: [{ type: 'text' }, { type: 'text' }, { type: 'file', mediaType: 'image/png' }] });
         expect(JSON.stringify(result[1])).not.toContain('aGVsbG8=');
     });
 
@@ -39,7 +39,10 @@ describe('universal multimodal input normalization', () => {
 
         const result = promoteToolResultImagesV3(prompt);
         expect(result.map(message => message.role)).toEqual(['assistant', 'tool', 'user']);
-        expect(result[2]).toMatchObject({ role: 'user', content: [{ type: 'text' }, { type: 'file', mediaType: 'image/png', data: 'aGVsbG8=' }] });
+        expect(result[2]).toMatchObject({
+            role: 'user',
+            content: [{ type: 'text' }, { type: 'text' }, { type: 'file', mediaType: 'image/png', data: 'aGVsbG8=' }],
+        });
         expect(JSON.stringify(result[1])).not.toContain('aGVsbG8=');
     });
 
@@ -112,12 +115,51 @@ describe('universal multimodal input normalization', () => {
 
         const result = promoteToolResultImagesV4(prompt);
         expect(result.map(message => message.role)).toEqual(['tool', 'user']);
-        expect((result[1] as Extract<(typeof result)[number], { role: 'user' }>).content).toHaveLength(5);
+        expect((result[1] as Extract<(typeof result)[number], { role: 'user' }>).content).toHaveLength(9);
         const serialized = JSON.stringify(result);
         expect(serialized.match(/REFUQQ==/g)).toHaveLength(1);
         expect(serialized.match(/V0lMRA==/g)).toHaveLength(1);
         expect(serialized.match(/remote\.jpg/g)).toHaveLength(1);
         expect(serialized.match(/file-123/g)).toHaveLength(1);
+    });
+
+    // Out of its tool result an image says nothing of where it came from: a model
+    // that read three pictures at once mixed them up (#1629). Go's
+    // TestPromoteToolResultImages has the same.
+    it('names the call and the file each image came from, in order', () => {
+        const image = (data: string, filename?: string) => ({
+            type: 'file' as const,
+            data: { type: 'data' as const, data },
+            mediaType: 'image/png',
+            ...(filename ? { filename } : {}),
+        });
+        const result = (toolCallId: string, toolName: string, ...value: ReturnType<typeof image>[]) => ({
+            type: 'tool-result' as const,
+            toolCallId,
+            toolName,
+            output: { type: 'content' as const, value },
+        });
+        const prompt: LanguageModelV4Prompt = [
+            { role: 'tool', content: [result('a', 'Read', image('QQ==', 'shots/before.png')), result('b', 'Read', image('Qg==', 'shots/after.png'))] },
+            {
+                role: 'tool',
+                content: [result('c', 'srv__plot', image('Qw=='), image('RA==', 'two\nlines.png'), image('RQ==', 'data:image/png;base64,' + 'A'.repeat(600)))],
+            },
+        ];
+        const content = promoteToolResultImagesV4(prompt)[2].content as { type: string; text?: string; data?: { data: string } }[];
+        expect(content.map(part => part.text ?? part.data?.data)).toEqual([
+            'Images returned by the preceding tool call:',
+            'Image 1 of 5, from Read (shots/before.png):',
+            'QQ==',
+            'Image 2 of 5, from Read (shots/after.png):',
+            'Qg==',
+            'Image 3 of 5, from srv__plot:',
+            'Qw==',
+            'Image 4 of 5, from srv__plot (two lines.png):',
+            'RA==',
+            'Image 5 of 5, from srv__plot:',
+            'RQ==',
+        ]);
     });
 
     it('preserves every parallel result and flushes promoted images before the next assistant turn', () => {

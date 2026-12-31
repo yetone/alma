@@ -27,7 +27,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -327,7 +326,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		if kind == "ChromeRelayScreenshot" {
 			if reason := visionBlockReason(name, t.p.TurnVisionInput); reason != "" {
 				t.visit(name, rearviewFail)
-				t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(reason))
+				t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(reason, t.p.TurnVisionInput))
 				return reason, true, nil
 			}
 		}
@@ -369,12 +368,13 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		release func() // set with errNativeFallback: the path lock, held until Node is done
 	}
 	done := make(chan outcome, 1)
+	full := fullOutputs{}
 	go func() {
 		var unlock func()
 		if lockPath != "" {
 			unlock = nativeFileLocks.lock(lockPath)
 		}
-		v, err := run(callCtx)
+		v, err := run(withFullOutputs(callCtx, full))
 		if errors.Is(err, errNativeFallback) && unlock != nil {
 			// Node's run of this call must not interleave with a later Go
 			// edit of the same file: keep the lock until it is done.
@@ -442,18 +442,18 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		}
 	}
 	if raw, ok := o.v.(runScriptRaw); ok {
-		return t.cleanJSONInNode(ctx, name, input, json.RawMessage(raw), opts.ToolCallID)
+		return t.cleanJSONInNode(ctx, name, input, json.RawMessage(raw), opts.ToolCallID, nil)
 	}
-	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow}
+	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow, full: full}
 	cleaned := c.clean(o.v, mode)
 	if c.fallback {
-		return t.cleanInNode(ctx, name, input, o.v, opts.ToolCallID)
+		return t.cleanInNode(ctx, name, input, o.v, opts.ToolCallID, full)
 	}
 	if kind == "BrowserScreenshot" {
 		t.setModelOutput(opts.ToolCallID, browserScreenshotModelOutput(cleaned, t.p.TurnVisionInput))
 	}
 	if kind == "ChromeRelayScreenshot" {
-		t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(cleaned))
+		t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(cleaned, t.p.TurnVisionInput))
 	}
 	if kind == "Read" {
 		// read.ts toModelOutput: text, or an image's text and file parts.
@@ -797,28 +797,36 @@ func (w *nativeWorkspace) edit(in *jsjson.Object, resolved string) (any, error) 
 	if err != nil || !utf8.Valid(data) {
 		return nil, errNativeFallback
 	}
-	r, err := strReplace(string(data), oldStr, newStr, replaceAll)
-	if err != nil {
-		return nil, err
-	}
-	if r.write {
-		if err := w.writeAll(resolved, []byte(r.updated), false); err != nil {
+	original := string(data)
+	r, matched := strReplace(original, oldStr, newStr, replaceAll)
+	if !matched {
+		// An error, not a result: a "success" with 0 replacements is read as
+		// an edit that was made (#1629).
+		msg, ok := editNoMatchMessage(w.rel(resolved), normalizeLineEndings(original), normalizeLineEndings(oldStr))
+		if !ok {
 			return nil, errNativeFallback
 		}
+		return nil, &nativeToolError{Msg: msg}
 	}
-	out := jsjson.Obj("file_path", w.rel(resolved), "replacements", float64(r.replacements), "changed", r.write, "preview", r.preview)
-	if r.startLine > 0 {
-		out.Set("start_line", float64(r.startLine))
+	if r.updated == original {
+		return nil, &nativeToolError{Msg: "The edit leaves " + w.rel(resolved) + " exactly as it was, so nothing was changed: new_string gives the text that is already there."}
 	}
+	diff, _ := editDiff(normalizeLineEndings(original), normalizeLineEndings(r.updated), nil)
+	if err := w.writeAll(resolved, []byte(r.updated), false); err != nil {
+		return nil, errNativeFallback
+	}
+	out := jsjson.Obj("file_path", w.rel(resolved), "replacements", float64(r.replacements), "changed", true)
+	if diff != "" {
+		out.Set("diff", diff)
+	}
+	out.Set("start_line", float64(r.startLine))
 	return out, nil
 }
 
 type strReplaceResult struct {
 	updated      string
-	write        bool
 	replacements int
-	preview      string
-	startLine    int // 0: none
+	startLine    int
 }
 
 func normalizeLineEndings(s string) string {
@@ -833,9 +841,9 @@ func convertLineEndings(s, le string) string {
 	return n
 }
 
-// strReplace is strReplaceTool's execute after the file is read; offsets
-// are UTF-16, as in JS.
-func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceResult, error) {
+// strReplace is strReplaceTool's execute after the file is read; false:
+// oldStr is not in it.
+func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceResult, bool) {
 	occurrences := strings.Count(original, oldStr)
 	normalizedOld := oldStr
 	useNormalized := false
@@ -854,7 +862,7 @@ func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceRes
 		targetLines := strings.Split(normalizeLineEndings(oldStr), "\n")
 		startLine, endLine, ok := fuzzyMatch(originalLines, targetLines)
 		if !ok {
-			return strReplaceResult{preview: u16Slice(utf16.Encode([]rune(original)), 0, 400)}, nil
+			return strReplaceResult{}, false
 		}
 		newLines := strings.Split(normalizeLineEndings(newStr), "\n")
 		for i, l := range newLines {
@@ -868,17 +876,7 @@ func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceRes
 		if le == "\r\n" {
 			updated = strings.ReplaceAll(updated, "\n", "\r\n")
 		}
-		changeIndex := utf16Len(strings.Join(before, "\n"))
-		if len(before) > 0 {
-			changeIndex++
-		}
-		anchor := changeIndex
-		if newStr != "" {
-			if i := strings.Index(updated, newLines[0]); i >= 0 {
-				anchor = utf16Len(updated[:i])
-			}
-		}
-		return strReplaceResult{updated: updated, write: true, replacements: 1, preview: previewAround(updated, anchor), startLine: startLine + 1}, nil
+		return strReplaceResult{updated: updated, replacements: 1, startLine: startLine + 1}, true
 	}
 
 	search := oldStr
@@ -890,43 +888,19 @@ func strReplace(original, oldStr, newStr string, replaceAll bool) (strReplaceRes
 		repl = normalizeLineEndings(newStr)
 	}
 	ci := strings.Index(working, search)
-	changeIndex := utf16Len(working[:ci])
 	startLine := strings.Count(working[:ci], "\n") + 1
 	var updated string
 	replacements := 1
 	if replaceAll {
 		updated = strings.ReplaceAll(working, search, repl)
 		replacements = occurrences
-		if repl != "" {
-			changeIndex = utf16Len(updated[:strings.Index(updated, repl)])
-		}
 	} else {
 		updated = working[:ci] + repl + working[ci+len(search):]
 	}
 	if useNormalized && le == "\r\n" {
 		updated = strings.ReplaceAll(updated, "\n", "\r\n")
 	}
-	anchor := changeIndex
-	if final := convertLineEndings(newStr, le); final != "" {
-		if i := strings.Index(updated, final); i >= 0 {
-			anchor = utf16Len(updated[:i])
-		}
-	}
-	return strReplaceResult{updated: updated, write: true, replacements: replacements, preview: previewAround(updated, anchor), startLine: startLine}, nil
-}
-
-// previewAround is updated.slice(max(0, anchor-200), +400).
-func previewAround(s string, anchor int) string {
-	start := max(0, anchor-200)
-	return u16Slice(utf16.Encode([]rune(s)), start, start+400)
-}
-
-// u16Slice is String.prototype.slice in UTF-16 units; a cut surrogate pair
-// half becomes U+FFFD (JS would keep the lone surrogate).
-func u16Slice(u []uint16, a, b int) string {
-	a = min(max(a, 0), len(u))
-	b = min(max(b, a), len(u))
-	return string(utf16.Decode(u[a:b]))
+	return strReplaceResult{updated: updated, replacements: replacements, startLine: startLine}, true
 }
 
 func fuzzyMatch(orig, target []string) (int, int, bool) {

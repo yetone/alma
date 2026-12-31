@@ -54,7 +54,7 @@ func brLinkMenu() {
 		cp := ui.LinkMenuItem{Label: i18n.T("chat.linkMenu.copy", "Copy Link"), Run: func() { brLinkCopy(url) }}
 		if a != nil && a.win != nil && brWebLink(url) {
 			items := []ui.LinkMenuItem{
-				{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { brLinkOpen(url) }},
+				{Label: i18n.T("chat.linkMenu.openExternal", "Open in System Browser"), Run: func() { brLinkOpen(linkFrom(a.shownLinkHost(), url)) }},
 				{Label: i18n.T("chat.linkMenu.openInApp", "Open in Built-in Browser"), Run: func() {
 					a.update(func() { a.brOpenInDock(url) })
 				}},

@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.yetone.alma.chat.ReplyPaths
 import me.yetone.alma.design.Hairline
 import me.yetone.alma.design.hairlineWidth
 import me.yetone.alma.design.IosFont
@@ -1107,15 +1108,16 @@ internal fun inlineWords(node: Node, accent: Color, code: Color): InlineWords? {
     return InlineWords(said.untrackedCjk(), needs.waits)
 }
 
-/** A link's site, for its favicon: web links only, and not one wrapped
- *  round an image (a badge), which shows its own picture. */
+/** A link's site, for its favicon, or the kind of the file it names; not
+ *  for one wrapped round an image (a badge), which shows its own picture. */
 private fun Link.faviconHost(): String? {
     var c = firstChild
     while (c != null) {
         if (c is Image) return null
         c = c.next
     }
-    return WebLinks.host(destination ?: return null)
+    val to = destination ?: return null
+    return WebLinks.host(to) ?: ReplyPaths.host(to)
 }
 
 private fun Node.insideLink(): Boolean {

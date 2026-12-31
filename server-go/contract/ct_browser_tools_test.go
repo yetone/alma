@@ -339,7 +339,7 @@ func TestCtBrowserScreenshotNative(t *testing.T) {
 	const reason = "Image inspection is unavailable because the active model does not support image input. Use DOM/text reading tools instead and tell the user that visual verification was not performed. Do not retry screenshots."
 	for id, w := range map[string]string{
 		"call_ct-shot-vision": `[{"cache_control":{"type":"ephemeral"},"content":"[{\"type\":\"text\",\"text\":\"Browser screenshot (1280x720) - Shot (https://ct.example/shot)\"}]","role":"tool","tool_call_id":"call_ct-shot-vision"},` +
-			`{"content":[{"text":"Images returned by the preceding tool call:","type":"text"},{"image_url":{"url":"data:image/png;base64,` + png + `"},"type":"image_url"}],"role":"user"}]`,
+			`{"content":[{"text":"Images returned by the preceding tool call:","type":"text"},{"text":"Image 1 of 1, from BrowserScreenshot:","type":"text"},{"image_url":{"url":"data:image/png;base64,` + png + `"},"type":"image_url"}],"role":"user"}]`,
 		"call_ct-shot-plain": `[{"cache_control":{"type":"ephemeral"},"content":"` + reason + `","role":"tool","tool_call_id":"call_ct-shot-plain"}]`,
 	} {
 		t.Logf("%s => %s", id, results[id])

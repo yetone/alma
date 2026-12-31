@@ -841,6 +841,7 @@
             "title": "Kỹ năng",
             "auto": "Tự động",
             "autoDesc": "Để Alma tự chọn những kỹ năng phù hợp nhất theo tin nhắn của bạn.",
+            "pickedDesc": "Cuộc trò chuyện này chỉ dùng các kỹ năng bạn chọn. Để dùng một kỹ năng một lần, hãy gõ / trong tin nhắn.",
             "selectAll": "Chọn tất cả",
             "clearAll": "Bỏ chọn tất cả",
             "bundled": "Kỹ năng tích hợp",
@@ -1465,6 +1466,7 @@
             "chat": "Trò chuyện",
             "panel": "Bảng bên",
             "bots": "Bot & phòng",
+            "computers": "Máy tính",
             "goals": "Mục tiêu & vòng lặp",
             "openInEditor": "Mở trong trình soạn thảo",
             "simulator": "Trình mô phỏng",
@@ -1918,7 +1920,7 @@
             "useSystemCaretDesc": "Dùng con trỏ gốc của hệ thống thay vì con trỏ động tuỳ chỉnh trong vùng nhập",
             "sidebarSwitcherTrack": "Nền công tắc thanh bên",
             "sidebarMergeAgents": "Tác nhân Herdr trong thanh bên của Alma",
-            "foldLeadThreads": "Gộp cuộc trò chuyện của Lead dưới Lead",
+            "foldLeadThreads": "Gộp cuộc trò chuyện con dưới cuộc trò chuyện chính",
             "botDMChatView": "Tin nhắn riêng của bot trong màn hình trò chuyện",
             "projectRecentLimit": "Số cuộc trò chuyện gần đây mỗi dự án",
             "largeWindowCorners": "Góc cửa sổ bo lớn (26px)",
@@ -2138,6 +2140,7 @@
             "appQrAndroid": "Quét để tải Alma cho Android",
             "showPairingCode": "Hiện mã ghép đôi",
             "pairingLink": "Liên kết ghép đôi",
+            "pairingLinkOff": "Bật “Dùng Alma từ điện thoại” để lấy liên kết kết nối máy khác với máy này.",
             "probe": {
                 "check": "Kiểm tra kết nối",
                 "checking": "Đang kiểm tra…",
@@ -2176,17 +2179,12 @@
         },
         "permissions": {
             "title": "Quyền",
-            "heading": "Quyền hệ thống",
             "intro": "Những gì Alma được phép xem trên máy Mac này. Mỗi quyền có thể thay đổi bất cứ lúc nào trong Cài đặt hệ thống.",
-            "onboardingIntro": "Alma cần một vài quyền hệ thống để hoạt động tốt nhất. Cấp ngay bây giờ, hoặc sau này trong Cài đặt.",
-            "local": "Mọi thứ đều ở lại trên máy của bạn. Alma chỉ đọc những gì cần để trả lời câu hỏi hiện tại của bạn.",
-            "activityRecorderHint": "Ghi lại màn hình và phân tích với mô hình trò chuyện của bạn ở chế độ nền. Mặc định tắt cho đến khi bạn bật, tại đây hoặc sau này trong Cài đặt.",
             "checking": "Đang kiểm tra quyền…",
             "unknown": "Không thể xác định trạng thái quyền.",
             "noneRequired": "Không cần quyền nào trên {{platform}}.",
             "grant": "Cấp quyền",
             "pending": "Đang chờ",
-            "continue": "Tiếp tục",
             "back": "Quay lại",
             "toastTitle": "Đã cấp quyền",
             "toastDesc": "Alma giờ có thể đọc cửa sổ đang hoạt động và chụp ngữ cảnh màn hình.",
@@ -2197,7 +2195,7 @@
                 },
                 "screen_recording": {
                     "label": "Ghi màn hình",
-                    "description": "Alma chụp màn hình cho các công cụ cần nhìn trang hoặc ứng dụng"
+                    "description": "Alma chụp màn hình cho Màn hình từ xa trên điện thoại, Ghi hoạt động và các công cụ cần nhìn ứng dụng"
                 }
             }
         },
@@ -3835,6 +3833,7 @@
             },
             "newBot": "Bot mới",
             "fromTemplate": "Từ mẫu",
+            "roleFile": "Tệp vai trò",
             "change": "Đổi",
             "personality": "Tính cách",
             "chooseAnother": "Chọn ảnh khác…",
@@ -4275,6 +4274,8 @@
             "renameCategoryTitle": "Đổi tên danh mục",
             "namePlaceholder": "Tên danh mục",
             "emptyName": "Nhập tên danh mục",
+            "newChat": "Trò chuyện mới trong danh mục",
+            "archiveChats": "Lưu trữ các cuộc trò chuyện",
             "deleteCategory": "Xóa danh mục",
             "moveToCategory": "Danh mục thông minh",
             "moveToUncategorized": "Chuyển sang Chưa phân loại"
@@ -7559,7 +7560,12 @@
             "enableDesc": "Lặp tự động cho đến khi vượt qua xác minh",
             "keepOrRevertShort": "Giữ tốt, hoàn tác xấu",
             "reviewGateDesc": "Trình duyệt độc lập kiểm tra từng diff",
-            "tracksDesc": "Thử nghiệm song song trên các worktree riêng"
+            "tracksDesc": "Thử nghiệm song song trên các worktree riêng",
+            "limits": "Giới hạn",
+            "limitAttempts": "Số lần thử",
+            "limitMinutes": "Thời gian (phút)",
+            "limitCost": "Chi phí (USD)",
+            "limitCostDesc": "Ước tính theo giá API. 0 là không giới hạn"
         },
         "runs": {
             "emptyTitle": "Chưa có lượt chạy tự lái nào",
@@ -8227,11 +8233,11 @@
         "later": "Để sau",
         "allRead": "Đánh dấu đã đọc hết",
         "empty": "Không có gì đang chờ bạn",
+        "none": "Hộp thư đến trống",
         "about": {
             "approval": "Xin cấp quyền",
             "question": "Hỏi bạn",
-            "failed": "Đã dừng vì lỗi",
-            "reply": "Đã trả lời"
+            "failed": "Đã dừng vì lỗi"
         },
         "openChat": "Mở cuộc trò chuyện",
         "done": "Xong",
@@ -8241,6 +8247,7 @@
             "readCount_one": "Đã đọc {{count}}",
             "readCount_other": "Đã đọc {{count}}"
         },
+        "silent": "Đã xong mà không viết gì.",
         "elsewhere": "Không còn trong hộp thư đến",
         "blind": "Mục này chỉ trả lời được trong cuộc trò chuyện của nó.",
         "tooLate": "Lượt đó đã kết thúc nên không thể trả lời nữa.",

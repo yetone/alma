@@ -33,6 +33,12 @@ func (s *Server) finishFacts(ctx context.Context, p *nodebridge.TurnPrepareRespo
 	default:
 		f.ChannelWhy = "channel mappings: " + err.Error()
 	}
+	// The phone's push leaves such a reply to the main conversation's report
+	// (replyNotifyGo); the desktop raises its own from this event.
+	if skip, _, err := s.personalReplyNotify(ctx, p.ThreadID); err == nil && skip && p.GoEntered != nil {
+		src, _ := p.GoEntered.Source.(string)
+		f.ReportedInMain = s.Personal.Current().ReportsTurn(ctx, p.ThreadID, src)
+	}
 	var meta sql.NullString
 	switch err := db.QueryRowContext(ctx, `SELECT metadata FROM chat_threads WHERE id = ?`, p.ThreadID).Scan(&meta); {
 	case errors.Is(err, sql.ErrNoRows):

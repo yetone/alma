@@ -234,6 +234,9 @@ func (a *App) menusToggleRecording() {
 	if cl == nil {
 		return
 	}
+	if !on {
+		a.activityAskScreen()
+	}
 	go func() {
 		var err error
 		if on {

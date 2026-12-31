@@ -193,6 +193,7 @@ private struct SheetAsk: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.herdrComputer) private var computer
     @Environment(\.herdrMachine) private var machine
+    @Environment(\.herdrFolder) private var folder
     @Environment(\.openOnComputer) private var openOnComputer
     @Environment(\.personalChat) private var personalChat
     @Environment(\.pageInk) private var ink
@@ -200,11 +201,12 @@ private struct SheetAsk: View {
     var body: some View {
         // The stage keeps these: naming `self` or the stage in them would
         // keep both, and the chat they come from, for good.
-        SheetAnchor(stage: stage, size: size, fill: fill, page: page, room: { [app, computer, machine, openOnComputer, personalChat, ink, size, weak stage] in
+        SheetAnchor(stage: stage, size: size, fill: fill, page: page, room: { [app, computer, machine, folder, openOnComputer, personalChat, ink, size, weak stage] in
             AnyView(stage.map {
                 ApartPage(stage: $0)
                     .environment(\.herdrComputer, computer)
                     .environment(\.herdrMachine, machine)
+                    .environment(\.herdrFolder, folder)
                     .environment(\.openOnComputer, openOnComputer)
                     .environment(\.personalChat, personalChat)
                     .environment(\.ownGlass, size.onGlass)

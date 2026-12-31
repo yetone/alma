@@ -1,10 +1,10 @@
-// What a chat shows between its words has one look, a row: one line, on a
-// surface of its own or together with the others of its kind. The herdr
-// chats a reply handed work to (PersonalHerdrCard.kt), the files it sent and
-// the pages it names (EndResourceCards.kt, AgentSentFiles.kt), an agent's
-// background jobs, its commands and its teammates' messages
-// (AgentChatItems.kt). A row says what the thing is on the left and how it
-// stands on the right. Port of Chat/ReplyRows.swift.
+// What a chat shows between its words has one look, a line in the text's own
+// column: a mark, what it is, and how it stands, with nothing behind it. The
+// herdr chats a reply handed work to (PersonalHerdrCard.kt), the files it
+// sent that have no face (ReplySheets.kt) and the pages it names
+// (EndResourceCards.kt, AgentSentFiles.kt), an agent's background jobs, its
+// commands and its teammates' messages (AgentChatItems.kt). Port of
+// Chat/ReplyRows.swift.
 
 package me.yetone.alma.chat
 
@@ -12,8 +12,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -40,18 +38,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.yetone.alma.design.IosFont
@@ -60,31 +64,29 @@ import me.yetone.alma.design.Motion
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
-import me.yetone.alma.design.dyn
 import me.yetone.alma.design.medium
 import me.yetone.alma.design.monospaced
 import me.yetone.alma.design.semibold
 import me.yetone.alma.design.tabular
 
 internal object ReplyRow {
-    val pad = 14.dp
-    val gap = 12.dp
-    val height = 44.dp
-    val shape = RoundedCornerShape(16.dp)
+    val gap = 10.dp
+    /** Over and under a line's words. */
+    val air = 10.dp
+    /** How far a line's answer to a finger reaches past the text's edges. */
+    val out = 10.dp
+    val shape = RoundedCornerShape(11.dp)
+    /** What only happened is no louder than the steps' words. */
+    const val QUIET = 0.72f
     private const val LINE = 20
 
-    /** A line of a row, and its mark, as large as the reader's text. */
+    /** A line's height, and its mark, as large as the reader's text. */
     val line: Dp @Composable @ReadOnlyComposable get() = with(LocalDensity.current) { LINE.sp.toDp() }
     val mark: Dp @Composable @ReadOnlyComposable get() = with(LocalDensity.current) { 16.sp.toDp() }
 
-    private val ruleP = dyn(0xdcdce2, 0x3a3a41)
-    /** Between a row's names and the one under it, and over what a row
-     *  opened to. */
-    val rule: Color @Composable @ReadOnlyComposable get() = ruleP.value
-
     class Run<T>(val items: List<T>, val rows: Boolean)
 
-    /** Cuts a list into runs: neighbours that are rows share a surface,
+    /** Cuts a list into runs: neighbours that are lines stand together,
      *  anything else (a picture, a widget) stands alone. */
     fun <T> runs(items: List<T>, isRow: (T) -> Boolean): List<Run<T>> {
         val out = mutableListOf<Run<T>>()
@@ -98,7 +100,7 @@ internal object ReplyRow {
     }
 }
 
-/** What a row does when tapped, said by the glyph at its end. */
+/** What a line does when tapped, said by the glyph after its words. */
 internal sealed interface ReplyEnd {
     data object None : ReplyEnd
     /** It opens a page of the app. */
@@ -109,51 +111,63 @@ internal sealed interface ReplyEnd {
     data class Fold(val open: Boolean) : ReplyEnd
 }
 
-/** What rows sit on, also a longer text of the same family (a recap). */
-@Composable
-internal fun Modifier.replySurface(): Modifier {
-    val m = fillMaxWidth().clip(ReplyRow.shape).background(Theme.Surface.card)
-    // Light only: on the dark page the card's own colour is enough.
-    return if (LocalDark.current) m else m.border(1.dp, Color.Black.copy(alpha = 0.05f), ReplyRow.shape)
-}
-
-/** Rows of one kind on one surface, a hairline from the names on between two. */
+/** Lines of one kind, one under the other. */
 @Composable
 internal fun <T> ReplyRows(items: List<T>, id: (T) -> Any, modifier: Modifier = Modifier, row: @Composable (T) -> Unit) {
     if (items.isEmpty()) return
-    val inset = ReplyRow.pad + ReplyRow.mark + ReplyRow.gap
-    Column(modifier.replySurface()) {
-        items.forEachIndexed { i, item ->
-            key(id(item)) {
-                if (i == 0) row(item)
-                else Box {
-                    row(item)
-                    ReplyRule(inset)
-                }
-            }
-        }
+    Column(modifier.fillMaxWidth()) {
+        for (item in items) key(id(item)) { row(item) }
     }
 }
 
-@Composable
-private fun ReplyRule(inset: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.padding(start = inset).fillMaxWidth().height(0.5.dp).background(ReplyRow.rule))
-}
-
-/** A row that opens in place, on its own surface: [label] is the row,
- *  [detail] what is under it. [toggle] null: there is nothing to open. */
+/** A line that opens in place: [label] is the line, [detail] what is under
+ *  it, from the title's edge on, along a hairline that comes down from its
+ *  mark. [toggle] null: there is nothing to open. */
 @Composable
 internal fun ReplyFold(open: Boolean, toggle: (() -> Unit)?, modifier: Modifier = Modifier, label: @Composable () -> Unit, detail: @Composable () -> Unit) {
-    Column(modifier.replySurface().animateContentSize(Motion.settleSize)) {
+    // Its changing height cuts what is past its edges: they are as far out
+    // as a pressed line reaches.
+    Column(modifier.fillMaxWidth().reach(ReplyRow.out).animateContentSize(Motion.settleSize).padding(horizontal = ReplyRow.out)) {
         Box(Modifier.rowPress(toggle != null) { toggle?.invoke() }) { label() }
-        if (open) {
-            ReplyRule(ReplyRow.pad)
-            Box(Modifier.fillMaxWidth().padding(ReplyRow.pad)) { detail() }
-        }
+        if (open) ReplyUnder { detail() }
     }
 }
 
-/** The row's answer to a finger: a quiet fill, at once, and no motion. */
+/** [by] wider than its place, on both sides. */
+private fun Modifier.reach(by: Dp): Modifier = layout { m, c ->
+    val px = by.roundToPx()
+    val p = m.measure(if (c.hasBoundedWidth) c.copy(minWidth = c.minWidth + px * 2, maxWidth = c.maxWidth + px * 2) else c)
+    layout(p.width - px * 2, p.height) { p.place(-px, 0) }
+}
+
+/** What hangs under a line: from the title's edge on, along the hairline. */
+@Composable
+internal fun ReplyUnder(content: @Composable () -> Unit) {
+    // At the largest text sizes the marks are wide, and the words need the
+    // room more.
+    val tall = tallType
+    val mark = ReplyRow.mark
+    val hair = if (LocalDark.current) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.12f)
+    Box(
+        Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)
+            .drawBehind { drawRect(hair, Offset(if (tall) 0f else (mark / 2 - 0.5.dp).toPx(), 0f), Size(1.dp.toPx(), size.height)) }
+            .padding(start = if (tall) 14.dp else mark + ReplyRow.gap),
+    ) { content() }
+}
+
+/** Prose that is not the conversation's own words (a recap, a long notice):
+ *  a quiet line that names it, when it has a name, and the words along the
+ *  hairline a fold has. */
+@Composable
+internal fun ReplyAside(title: String = "", symbol: String = "", modifier: Modifier = Modifier, words: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth()) {
+        if (title.isNotEmpty()) ReplyRowLabel(title, quiet = true) { ReplySymbol(symbol) }
+        ReplyUnder { words() }
+    }
+}
+
+/** The line's answer to a finger: a quiet fill, at once, that reaches a
+ *  little past the text's edges, and no motion. */
 internal fun Modifier.rowPress(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val source = remember { MutableInteractionSource() }
     val fill = remember { Animatable(0f) }
@@ -161,24 +175,32 @@ internal fun Modifier.rowPress(enabled: Boolean = true, onClick: () -> Unit): Mo
     LaunchedEffect(source) {
         source.interactions.collect { i ->
             when (i) {
-                is PressInteraction.Press -> launch { fill.snapTo(0.06f) }
+                is PressInteraction.Press -> launch { fill.snapTo(0.07f) }
                 // A quick tap tells its press and its release together: the
                 // fill still shows, going.
                 is PressInteraction.Release, is PressInteraction.Cancel -> launch { fill.animateTo(0f, tween(200, easing = Motion.enter)) }
             }
         }
     }
-    drawBehind { if (fill.value > 0f) drawRect(ink, alpha = fill.value) }.clickable(source, null, enabled, onClick = onClick)
+    drawBehind {
+        if (fill.value > 0f) {
+            val out = ReplyRow.out.toPx()
+            drawRoundRect(ink, Offset(-out, 0f), Size(size.width + out * 2, size.height), CornerRadius(11.dp.toPx()), alpha = fill.value)
+        }
+    }.clickable(source, null, enabled, onClick = onClick)
 }
 
 /**
- * One row's look.
+ * One line's look. It is as wide as what it says.
  *
  * [place]: where the thing is or what kind, after the title; it gives way
  * first. [fault]: what went wrong, before that, in red. [caption]: what was
- * said it is, in full under the title. [code]: a command's name, in the code
- * face. [isFile]: a name that keeps its end when it is cut. [closed]: gone,
- * nothing to open. [standing]: how it stands, on the right.
+ * said it is, in full under the title. [voice]: an agent, whose standing and
+ * place are a line of their own under the title, so that several can be
+ * compared down one edge. [quiet]: it only happened, and its title is no
+ * louder than the steps'. [code]: a command's name, in the code face.
+ * [isFile]: a name that keeps its end when it is cut. [closed]: gone,
+ * nothing to open. [standing]: how it stands.
  */
 @Composable
 internal fun ReplyRowLabel(
@@ -188,6 +210,8 @@ internal fun ReplyRowLabel(
     fault: String = "",
     caption: String = "",
     end: ReplyEnd = ReplyEnd.None,
+    voice: Boolean = false,
+    quiet: Boolean = false,
     code: Boolean = false,
     isFile: Boolean = false,
     closed: Boolean = false,
@@ -197,49 +221,66 @@ internal fun ReplyRowLabel(
     val line = ReplyRow.line
     val open = end == ReplyEnd.Fold(true)
     // At the largest text sizes a line holds a few words: the title takes
-    // two, and what the row says beside it goes under it.
-    val tall = LocalDensity.current.fontScale > 1.5f
+    // two, and what the line says beside it goes under it.
+    val tall = tallType
+    // What failed is not quiet.
+    val calm = fault.isEmpty()
+    val cut = if (isFile) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis
+    val words = @Composable { title: String, place: String, fault: String -> words(title, place, fault, code, quiet && calm, open) }
     Row(
-        modifier.fillMaxWidth().alpha(if (closed) 0.5f else 1f).heightIn(min = ReplyRow.height)
-            .padding(horizontal = ReplyRow.pad, vertical = (ReplyRow.height - 20.dp) / 2),
+        modifier.alpha(if (closed) 0.5f else 1f).padding(vertical = if (voice) ReplyRow.air - 2.dp else ReplyRow.air),
         horizontalArrangement = Arrangement.spacedBy(ReplyRow.gap),
         verticalAlignment = Alignment.Top,
     ) {
         Box(Modifier.height(line), contentAlignment = Alignment.Center) {
             Box(Modifier.size(ReplyRow.mark), contentAlignment = Alignment.Center) { mark() }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            when {
-                tall -> {
-                    RowWords(words(title, "", "", code, open), if (open) Int.MAX_VALUE else 2)
-                    val more = place.isNotEmpty() || fault.isNotEmpty()
-                    if (standing != null || more) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        standing?.invoke(this)
-                        if (more) RowWords(words("", place, fault, code, open), 1, Modifier.weight(1f, fill = false))
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(if (voice) 1.dp else 2.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                val m = Modifier.weight(1f, fill = false)
+                when {
+                    tall || voice -> Box(m.heightIn(min = line), contentAlignment = Alignment.CenterStart) {
+                        RowWords(words(title, "", ""), if (open) Int.MAX_VALUE else if (tall) 2 else 1, overflow = cut)
                     }
+                    open -> Box(m.heightIn(min = line), contentAlignment = Alignment.CenterStart) { RowWords(words(title, place, fault), Int.MAX_VALUE) }
+                    // The place whole or not at all, and only then a shorter name.
+                    isFile && place.isNotEmpty() -> FirstThatFits(m.height(line)) {
+                        RowWords(words(title, place, fault), 1)
+                        RowWords(words(title, "", fault), 1, overflow = cut)
+                    }
+                    // What went wrong whole or not at all: the mark says that it did.
+                    fault.isNotEmpty() -> FirstThatFits(m.height(line)) {
+                        if (place.isNotEmpty()) RowWords(words(title, place, fault), 1)
+                        RowWords(words(title, "", fault), 1)
+                        RowWords(words(title, "", ""), 1, overflow = cut)
+                    }
+                    // One text, so all of the place goes before the title loses a letter.
+                    else -> Box(m.height(line), contentAlignment = Alignment.CenterStart) { RowWords(words(title, place, ""), 1, overflow = cut) }
                 }
-                open -> Box(Modifier.heightIn(min = line), contentAlignment = Alignment.CenterStart) {
-                    RowWords(words(title, place, fault, code, true), Int.MAX_VALUE)
+                if (standing != null && !tall && !voice) {
+                    Row(Modifier.height(line).led(8.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) { standing() }
                 }
-                // The name gives way in its middle, what follows it whole.
-                isFile -> Row(Modifier.height(line), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                    RowWords(words(title, "", "", code, false), 1, Modifier.weight(1f, fill = false), TextOverflow.MiddleEllipsis)
-                    if (place.isNotEmpty() || fault.isNotEmpty()) RowWords(words("", place, fault, code, false), 1)
-                }
-                // One text, so all of the place goes before the title loses a letter.
-                else -> Box(Modifier.height(line), contentAlignment = Alignment.CenterStart) { RowWords(words(title, place, fault, code, false), 1) }
+                if (end != ReplyEnd.None) Box(Modifier.height(line).padding(start = 8.dp), contentAlignment = Alignment.Center) { RowEnd(end) }
             }
-            if (caption.isNotEmpty()) T(caption, IosFont.footnote, Theme.Text.secondary, Modifier.fillMaxWidth())
-        }
-        if (end != ReplyEnd.None || (standing != null && !tall)) {
-            Row(Modifier.height(line), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                if (standing != null && !tall) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { standing() }
-                RowEnd(end)
+            // Under the title: how it stands, then where it is.
+            val more = place.isNotEmpty() || fault.isNotEmpty()
+            if ((tall || voice) && (standing != null || more)) {
+                // As high whatever it says, so the line stays put when an agent stops.
+                val under = with(LocalDensity.current) { IosFont.footnote.lineHeight.toDp() }
+                Row(Modifier.heightIn(min = under), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    standing?.invoke(this)
+                    if (more) RowWords(
+                        words("", place, fault), 1,
+                        Modifier.weight(1f, fill = false).padding(start = if (voice && standing != null) 2.dp else 0.dp),
+                    )
+                }
             }
+            if (caption.isNotEmpty()) T(caption, IosFont.footnote, Theme.Text.secondary)
         }
     }
 }
 
+/** What a tap does, right after the words. */
 @Composable
 private fun RowEnd(end: ReplyEnd) {
     val font = IosFont.caption2.semibold
@@ -250,19 +291,38 @@ private fun RowEnd(end: ReplyEnd) {
         is ReplyEnd.Fold -> {
             val angle by animateFloatAsState(if (end.open) 180f else 0f, Motion.snappy(), label = "row-chevron")
             // Its canvas is the wider one of a menu's chevron: this size draws it
-            // as large as the one of a row that opens a page.
+            // as large as the one of a line that opens a page.
             Sym("chevron.down", with(LocalDensity.current) { (font.fontSize * 0.76f).toDp() }, Theme.Text.tertiary, Modifier.rotate(angle))
         }
     }
 }
 
+/** The first of its children that fits in one line, else the last, cut. */
+@Composable
+private fun FirstThatFits(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { all, limits ->
+        val pick = all.firstOrNull { it.maxIntrinsicWidth(Constraints.Infinity) <= limits.maxWidth } ?: all.last()
+        val p = pick.measure(limits.copy(minWidth = 0, minHeight = 0))
+        val high = p.height.coerceIn(limits.minHeight, limits.maxHeight)
+        layout(p.width.coerceAtLeast(limits.minWidth), high) { p.place(0, (high - p.height) / 2) }
+    }
+}
+
+/** [by] before what is there; nothing before nothing. */
+private fun Modifier.led(by: Dp): Modifier = layout { m, c ->
+    val p = m.measure(c.offset(horizontal = -by.roundToPx()))
+    val lead = if (p.width == 0) 0 else by.roundToPx()
+    layout(p.width + lead, p.height) { p.place(lead, 0) }
+}
+
 private val lineBreaks = Regex("""\s*\n\s*""")
 
 @Composable
-private fun words(title: String, place: String, fault: String, code: Boolean, open: Boolean): AnnotatedString {
-    val name: TextStyle = if (code) IosFont.subheadline.monospaced.medium else IosFont.subheadline.medium
+private fun words(title: String, place: String, fault: String, code: Boolean, quiet: Boolean, open: Boolean): AnnotatedString {
+    val face: TextStyle = if (code) IosFont.subheadline.monospaced else IosFont.subheadline
+    val name = if (quiet) face else face.medium
     val rest = IosFont.footnote
-    val ink = Theme.Text.primary
+    val ink = Theme.Text.primary.let { if (quiet) it.copy(alpha = it.alpha * ReplyRow.QUIET) else it }
     val muted = Theme.Text.secondary
     val red = Theme.Status.failed
     return remember(title, place, fault, name, open, ink, muted, red) {
@@ -278,7 +338,7 @@ private fun words(title: String, place: String, fault: String, code: Boolean, op
     }
 }
 
-/** One line keeps the row's height whatever its script: Chinese type stands
+/** One line keeps the line's height whatever its script: Chinese type stands
  *  taller than its line (as `T` does it). */
 @Composable
 private fun RowWords(text: AnnotatedString, maxLines: Int, modifier: Modifier = Modifier, overflow: TextOverflow = TextOverflow.Ellipsis) {
@@ -286,13 +346,13 @@ private fun RowWords(text: AnnotatedString, maxLines: Int, modifier: Modifier = 
     Text(text, m, style = IosFont.subheadline, maxLines = maxLines, overflow = overflow)
 }
 
-/** A row's mark drawn from a symbol. */
+/** A line's mark drawn from a symbol. */
 @Composable
 internal fun ReplySymbol(name: String, tint: Color = Theme.Text.secondary) {
     Sym(name, with(LocalDensity.current) { 14.sp.toDp() }, tint)
 }
 
-/** A word on the row's right side. */
+/** A word on how it stands. */
 @Composable
 internal fun ReplyWord(text: String) {
     T(text, IosFont.footnote.tabular, Theme.Text.secondary, maxLines = 1)

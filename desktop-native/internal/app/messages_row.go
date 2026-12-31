@@ -122,6 +122,10 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	proseExt := parser.Default | parser.ExtDashRules | parser.ExtDoubleTildeStrike
 	if dollar {
 		proseExt |= parser.ExtDollarMath
+	} else {
+		// Models write $\pi/2$ whatever the setting says; what can only be
+		// a formula shows as one, and money stays text (postmortem 826).
+		proseExt |= parser.ExtDollarTeX
 	}
 	s.prose.Extensions = proseExt
 	s.think.Extensions = proseExt

@@ -982,6 +982,8 @@
 "Mon" = "周一";
 "Monthly on the %@" = "每月 %@";
 "New chat" = "新对话";
+"Use all skills again" = "重新使用全部技能";
+"This chat uses only %@" = "这个对话只使用 %@";
 "No matches for /%@" = "没有匹配 /%@ 的命令";
 "No voice from the Mac (HTTP %lld)" = "Mac 未返回语音（HTTP %lld）";
 "Nothing matches “%@”" = "没有匹配“%@”的内容";
@@ -2254,6 +2256,7 @@
 "Color (#hex)" = "颜色（#hex）";
 "Accent color (#hex)" = "主题色（#hex）";
 "Role / description" = "角色 / 描述";
+"Role file" = "角色文件";
 "Model override (optional)" = "指定模型（可选）";
 "Daily budget USD (empty = inherit)" = "每日预算（美元，留空继承默认）";
 "Group Chat Memberships" = "群聊成员关系";
@@ -2425,7 +2428,7 @@
 "Daily Notes" = "每日笔记";
 "A few times a day %@ looks around and texts you when something is worth saying." = "%@ 每天会看几次，有值得说的事就给你发消息。";
 "Plays the video" = "播放视频";
-"Fold a Lead's chats under it" = "子会话默认收在主会话下";
+"Fold child chats under their main chat" = "子会话默认收在主会话下";
 "Show its threads" = "展开子会话";
 "Hide its threads" = "收起子会话";
 
@@ -2658,3 +2661,30 @@
 "All caught up" = "都看完了";
 "Show All" = "显示全部";
 "Another workspace needs you" = "其他工作区在等你";
+"inbox.decide" = "等你决定";
+"inbox.review" = "等你看";
+"inbox.previous" = "上一条";
+"inbox.next" = "下一条";
+"Nothing waits for you" = "没有等你处理的事";
+"Mark All Read" = "全部已读";
+"Asks for permission" = "请求你的许可";
+"Asks you something" = "有问题要问你";
+"Stopped with an error" = "出错停下了";
+"It finished without saying anything." = "这一轮没有留下文字。";
+"“%@” read" = "「%@」已读";
+"%lld read" = "%lld 条已读";
+"Keep Unread" = "留作未读";
+"Don't Answer" = "不回答";
+"Send, Then the Next" = "发出，看下一条";
+"Done, Then the Next" = "看完了，下一条";
+"No longer in the inbox" = "已经不在收件箱里了";
+"%@ can't be reached. This is as it was last seen." = "连不上%@，这是上次看到的样子。";
+"Personal bot" = "个人机器人";
+"That turn is over. Your answer goes out as a new message." = "那一轮已经结束，你的回答会作为新消息发过去。";
+"That turn is over, so this can no longer be answered." = "那一轮已经结束，不能再回答了。";
+"This one can only be answered in its chat." = "这一条只能到原对话里回答。";
+"Unsorted" = "未整理";
+"Nothing open" = "没有打开的内容";
+"Tapping an Unread Message" = "点未读消息时";
+"Opens the Chat" = "打开对话";
+"Shows It in the Inbox" = "在收件箱里看";

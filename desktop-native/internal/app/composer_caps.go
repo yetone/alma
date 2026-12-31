@@ -828,10 +828,13 @@ func (a *App) cmpSkillsPanel(c *ui.Context, p *theme.Palette, key string, sel cm
 				a.cmpSetSkills(key, cmpSel{ids: []string{}})
 			}
 		})
+		// What a check means: it reads as "use this one now", and it is the
+		// whole chat's (X: @zyh6036).
+		desc := i18n.T("chat.skills.pickedDesc", "This chat uses only the skills you check. To use one just once, type / in your message.")
 		if sel.auto {
-			ui.Text(c, i18n.T("chat.skills.autoDesc", "Let Alma automatically select the most relevant skills based on your message.")).
-				FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground).Margin(6.5, 0, 0, 0)
+			desc = i18n.T("chat.skills.autoDesc", "Let Alma automatically select the most relevant skills based on your message.")
 		}
+		ui.Text(c, desc).FontSize(textXs).LineHeight(1.375).TextColor(p.MutedForeground).Margin(6.5, 0, 0, 0)
 	})
 	ui.Scroll(c).Grow(1).Shrink(1).MinHeight(0).Padding(6.5, 6.5, 6.5, 0).Children(func() {
 		for _, g := range cmpSkillGroups {

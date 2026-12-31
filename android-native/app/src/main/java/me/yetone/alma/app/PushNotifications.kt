@@ -37,6 +37,8 @@ import kotlinx.coroutines.CompletableDeferred
 import me.yetone.alma.R
 import me.yetone.alma.chat.ChatThread
 import me.yetone.alma.chat.MessageRole
+import me.yetone.alma.inbox.InboxGone
+import me.yetone.alma.inbox.NoteOf
 import me.yetone.alma.networking.PendingApproval
 import me.yetone.alma.networking.PendingQuestion
 import me.yetone.alma.support.Defaults
@@ -263,6 +265,10 @@ object PushCenter {
      * for a computer from before they existed.
      */
     fun postRemote(data: Map<String, String>) {
+        if (data["kind"] == "inbox") {
+            removeGone(InboxGone.parse(data["gone"]), data["mac"])
+            return
+        }
         val threadId = data["threadId"]?.takeIf { it.isNotEmpty() } ?: return
         val kind = data["kind"] ?: "reply"
         val title = data["title"].orEmpty()
@@ -318,6 +324,20 @@ object PushCenter {
         runCatching { NotificationManagerCompat.from(context).cancel(tag, tag.hashCode()) }
     }
 
+    /** What was put up of chats that left the inbox, answered or read here or
+     *  on the computer [mac]. The system's own list: these may be older than
+     *  this process. */
+    fun removeGone(gone: List<InboxGone>, mac: String?) {
+        if (gone.isEmpty()) return
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        for (n in runCatching { nm.activeNotifications }.getOrNull().orEmpty()) {
+            val of = NoteOf.from(n.notification.extras) ?: continue
+            if (gone.none { it.settles(of, n.postTime, mac) }) continue
+            nm.cancel(n.tag, n.id)
+            me.yetone.alma.agents.AgentNotifications.forget(n.tag)
+        }
+    }
+
     /**
      * `willPresent`: the reader looking at that very conversation already
      * has the reply on screen, a banner over it would be noise.
@@ -356,6 +376,7 @@ object PushCenter {
             // A summary is news of its own each time, even over the last one.
             .setOnlyAlertOnce(tag == null)
             .setContentIntent(pi)
+            .apply { if (tag == null && info.kind != "legion") addExtras(NoteOf(NoteOf.ref(info.threadId, null), info.mac).bundle()) }
             .apply { if (approval != null) ApprovalActions.add(this, context, approval, info.mac) }
             .build()
         // One a chat: a later question in it takes the buttons' place.
@@ -372,9 +393,14 @@ object PushCenter {
     fun handleTap(app: AppModel, intent: Intent?): Boolean {
         val info = PushInfo.from(intent) ?: return false
         Log.app.info("notification tapped → thread ${info.threadId}")
-        val pane = info.threadId.removePrefix(me.yetone.alma.agents.AgentRoute.PANE_PREFIX)
-        if (info.kind == "agent" && pane != info.threadId) app.openAgentAlert(pane, info.threadId, info.mac, info.at, info.mesh)
-        else app.open(info.threadId, info.mac, write = info.write)
+        val pane = info.threadId.removePrefix(me.yetone.alma.agents.AgentRoute.PANE_PREFIX).takeIf { info.kind == "agent" && it != info.threadId }
+        val itsChat = {
+            if (pane != null) app.openAgentAlert(pane, info.threadId, info.mac, info.at, info.mesh)
+            else app.open(info.threadId, info.mac, write = info.write)
+        }
+        // Its "Reply" button wants the chat's composer; a squad has its sheet.
+        if (info.write || info.kind == "legion") itsChat()
+        else app.openInInbox(NoteOf.ref(info.threadId, pane), info.mac, itsChat)
         // A squad's question: its battle sheet opens over the commander's chat.
         if (info.kind == "legion" && info.legionOp != null && info.legionAsk != null) {
             app.legionOpen = me.yetone.alma.legion.LegionOpenRequest(info.legionOp, info.legionAsk)

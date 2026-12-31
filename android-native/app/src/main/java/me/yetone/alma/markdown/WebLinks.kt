@@ -49,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
+import me.yetone.alma.chat.ReplyPaths
 import me.yetone.alma.design.Sym
 import me.yetone.alma.design.Sys
 import me.yetone.alma.design.untrackedCjk
@@ -166,6 +167,9 @@ object WebLinks {
     fun AnnotatedString.Builder.appendFavicon(host: String): Boolean {
         if (Favicons.cached(host) == null) return false
         appendInlineContent(inlineID(host), "⁠")
+        // A line may break after an inline content whatever stands for it: the
+        // joiner keeps the icon on the line of the words it belongs to.
+        append("\u2060")
         return true
     }
 }
@@ -189,7 +193,13 @@ object Favicons {
     /** Bumped as each glyph arrives, so text that left one out rebuilds. */
     val version = sharedIntStateOf(0)
 
-    fun cached(host: String): Glyph? = done[host]
+    /** A file's mark is drawn here, never asked of the web. */
+    fun cached(host: String): Glyph? = done[host] ?: if (ReplyPaths.symbol(host) != null) Ours else null
+
+    private val Ours = Glyph(null)
+
+    /** What stands for [host] where there is no icon: a file's kind, or a globe. */
+    fun symbol(host: String): String = ReplyPaths.symbol(host) ?: "globe"
 
     /** For tests: [host]'s icon without the network; null for a site that has none. */
     internal fun put(host: String, image: ImageBitmap?) {
@@ -198,7 +208,7 @@ object Favicons {
 
     @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     suspend fun glyph(host: String): Glyph {
-        done[host]?.let { return it }
+        cached(host)?.let { return it }
         val task = inflight.getOrPut(host) { GlobalScope.async(Dispatchers.IO) { fetch(host) } }
         val g = task.await()
         if (done.put(host, g) == null) withContext(Dispatchers.Main) { version.intValue += 1 }
@@ -270,7 +280,7 @@ fun FaviconGlyph(host: String) {
         if (image != null) {
             Image(image, null, Modifier.size(Favicons.side.dp).clip(RoundedCornerShape(3.dp)), contentScale = ContentScale.Fit)
         } else if (glyph != null) {
-            Sym("globe", TextStyle(fontSize = with(LocalDensity.current) { Favicons.side.dp.toSp() }), Sys.secondaryLabel)
+            Sym(Favicons.symbol(host), TextStyle(fontSize = with(LocalDensity.current) { Favicons.side.dp.toSp() }), Sys.secondaryLabel)
         }
     }
 }

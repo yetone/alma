@@ -17,12 +17,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/jsjson"
@@ -125,7 +127,7 @@ func (t *turn) execMCP(def nodebridge.TurnTool, input any, opts ai.ToolExecution
 	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow}
 	cleaned := c.clean(raw, mode)
 	if c.fallback {
-		return t.cleanInNode(ctx, name, input, raw, opts.ToolCallID)
+		return t.cleanInNode(ctx, name, input, raw, opts.ToolCallID, nil)
 	}
 	return finish(cleaned)
 }
@@ -139,23 +141,23 @@ func (t *turn) setModelOutput(id string, mo provider.ToolResultOutput) {
 // cleanInNode hands the raw result to Node (/turn/tool-result), which runs
 // cleanToolResult and toModelOutput in the turn's context: the result may hold
 // a secret (the masks are Node's process-local references) or a cut that
-// would split a surrogate pair.
-func (t *turn) cleanInNode(ctx context.Context, name string, input, raw any, toolCallID string) (any, bool, error) {
+// would split a surrogate pair. full is what raw's streams were clipped from.
+func (t *turn) cleanInNode(ctx context.Context, name string, input, raw any, toolCallID string, full fullOutputs) (any, bool, error) {
 	res, err := jsjson.Marshal(raw)
 	if err != nil {
 		return nil, true, err
 	}
-	return t.cleanJSONInNode(ctx, name, input, res, toolCallID)
+	return t.cleanJSONInNode(ctx, name, input, res, toolCallID, full)
 }
 
 // cleanJSONInNode is cleanInNode for a result already in JSON (one that
 // holds what a Go string cannot, a lone surrogate's escape).
-func (t *turn) cleanJSONInNode(ctx context.Context, name string, input any, res json.RawMessage, toolCallID string) (any, bool, error) {
+func (t *turn) cleanJSONInNode(ctx context.Context, name string, input any, res json.RawMessage, toolCallID string, full fullOutputs) (any, bool, error) {
 	in, err := jsjson.Marshal(input)
 	if err != nil || input == nil || jsjson.IsUndefined(input) {
 		in = json.RawMessage("{}")
 	}
-	resp, err := t.bridge().TurnToolResult(ctx, nodebridge.TurnToolResultRequest{TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res, Rearview: t.takeRearview()})
+	resp, err := t.bridge().TurnToolResult(ctx, nodebridge.TurnToolResultRequest{TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res, Rearview: t.takeRearview(), Full: full.wire()})
 	if err != nil {
 		return nil, true, err
 	}
@@ -609,7 +611,7 @@ var defaultCleanProfile = cleanProfile{
 	maxSerialized: 6000, defaultString: 900, minString: 220,
 	stringLimits: map[string]int{"stdout": 1500, "stderr": 1500, "content": 1800, "markdown": 1500, "elements": 1600, "preview": 500, "summary": 280, "snippet": 280, "result": 1000, "output": 1200, "error": 700, "rawOutput": 1200, "text": 600, "formattedContext": 1000},
 	lineLimits:   map[string]int{"stdout": 100, "stderr": 100, "content": 140, "markdown": 120, "elements": 120, "preview": 60, "result": 80, "output": 80, "rawOutput": 80, "formattedContext": 80},
-	strategies:   map[string]string{"stdout": "tail", "stderr": "tail", "content": "head-tail", "markdown": "head", "elements": "head", "preview": "head-tail", "result": "head-tail", "output": "head-tail", "rawOutput": "tail", "formattedContext": "head"},
+	strategies:   map[string]string{"stdout": "log", "stderr": "log", "content": "head-tail", "markdown": "head", "elements": "head", "preview": "head-tail", "result": "head-tail", "output": "log", "rawOutput": "log", "formattedContext": "head"},
 }
 
 var mcpCleanProfile = func() cleanProfile {
@@ -701,6 +703,7 @@ type resultCleaner struct {
 	// fallback: Go cannot reproduce Node's result (a possible secret, a split
 	// surrogate pair, no overflow dir); Node cleans it.
 	fallback bool
+	full     fullOutputs // what the call's streams were clipped from
 }
 
 var binaryStringKeys = map[string]bool{"image_base64": true, "audio_base64": true, "file_base64": true, "blob": true, "binary": true}
@@ -804,7 +807,7 @@ func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf s
 		if leaf != "" && binaryStringKeys[leaf] {
 			return x
 		}
-		return c.compactString(leaf, x, p, scale)
+		return c.compactString(leaf, x, p, scale, 0)
 	case []any:
 		out := make([]any, len(x))
 		for i, e := range x {
@@ -829,7 +832,12 @@ func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf s
 		}
 		out := jsjson.NewObject()
 		for _, k := range x.Keys() {
-			out.Set(k, c.cleanValue(get(k), p, scale, k))
+			v := get(k)
+			if f, ok := c.full[k]; ok && v == any(f.shown) {
+				out.Set(k, c.compactString(k, f.text, p, scale, f.elided))
+				continue
+			}
+			out.Set(k, c.cleanValue(v, p, scale, k))
 		}
 		for _, stream := range []string{"stdout", "stderr"} {
 			src, ok := get(stream).(string)
@@ -863,7 +871,101 @@ func scaleLimit(limit int, scale float64, min int) int {
 	return max(min, int(math.Floor(float64(limit)*scale)))
 }
 
-func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale float64) string {
+// maxRedraws is how many redraws of one line are left as they are; past it only
+// the last one is shown.
+const maxRedraws = 3
+
+var (
+	redrawNumber = lazyre.New(`[0-9][0-9.,:]*[A-Za-z/%]*`)
+	redrawUnit   = lazyre.New(`[kKMGT]i?B`)
+	redrawNoise  = lazyre.New(`[^A-Za-z\x{80}-\x{1fff}\x{2c00}-\x{10ffff}]`)
+)
+
+// redrawKey is what stays the same from one redraw of a progress line to the
+// next.
+func redrawKey(frame string) string {
+	return redrawNoise.ReplaceAllString(redrawUnit.ReplaceAllString(redrawNumber.ReplaceAllString(frame, ""), ""), "")
+}
+
+// foldRedraws is toolResultCleaner.ts foldRedraws: the redraws of a progress
+// line as a terminal leaves them, the last one with a note of how many went
+// before (#1629).
+func foldRedraws(value string) string {
+	lines := strings.Split(strings.ReplaceAll(ansiRe.ReplaceAllString(value, ""), "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		if !strings.Contains(line, "\r") {
+			continue
+		}
+		var shown, run []string
+		runKey := ""
+		flush := func() {
+			if len(run) > maxRedraws {
+				shown = append(shown, "...[alma compacted "+strconv.Itoa(len(run)-1)+" earlier redraws of this line]...", run[len(run)-1])
+			} else {
+				shown = append(shown, run...)
+			}
+			run = run[:0]
+		}
+		for _, frame := range strings.Split(line, "\r") {
+			if jsonx.TrimJS(frame) == "" { // the line wiped before its next redraw
+				continue
+			}
+			key := redrawKey(frame)
+			if key != runKey {
+				flush()
+			}
+			runKey = key
+			run = append(run, frame)
+		}
+		flush()
+		lines[i] = strings.Join(shown, "\n")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// utf16Suffix is s.slice(-n), one unit less where that would split a pair.
+func utf16Suffix(s string, n int) string {
+	i := len(s)
+	for i > 0 {
+		r, size := utf8.DecodeLastRuneInString(s[:i])
+		w := 1
+		if r >= 0x10000 {
+			w = 2
+		}
+		if n -= w; n < 0 {
+			break
+		}
+		i -= size
+	}
+	return s[i:]
+}
+
+// compactLog is toolResultCleaner.ts compactLog: a command's output cut in its
+// middle, the first third of the room and the last two thirds, around exactly
+// one whole marker. total is its length before redraws were folded.
+func compactLog(value string, total, maxLines, maxChars int, marker func(removed int) string) string {
+	room := max(0, maxChars-utf16Len(marker(total)))
+	n := utf16Len(value)
+	lines := strings.Count(value, "\n") + 1
+	over := maxLines > 0 && lines > maxLines
+	head, tail := value, ""
+	if over || n > room {
+		tail = value
+		if over {
+			all := strings.Split(value, "\n")
+			headLines := max(1, maxLines/3)
+			head = strings.Join(all[:headLines], "\n")
+			tail = strings.Join(all[max(0, len(all)-max(1, maxLines-headLines)):], "\n")
+		}
+		hn := utf16Len(head)
+		headChars := min(hn, max(room/3, room-utf16Len(tail)))
+		head = utf16Prefix(head, headChars)
+		tail = utf16Suffix(tail, room-headChars)
+	}
+	return head + marker(total-utf16Len(head)-utf16Len(tail)) + tail
+}
+
+func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale float64, elided int) string {
 	if value == "" {
 		return value
 	}
@@ -882,11 +984,22 @@ func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale
 	if (maxLines == 0 || strings.Count(normalized, "\n")+1 <= maxLines) && n <= maxChars {
 		return normalized
 	}
-	removed := max(0, n-maxChars)
-	marker := c.compactionMarker(leaf, removed, c.spillOverflow(leaf, normalized, n))
+	spill := c.spillOverflow(leaf, normalized, n)
+	if maxLines > 0 {
+		maxLines = scaleLimit(maxLines, scale, min(12, maxLines))
+	}
+	if strategy == "log" {
+		// The file keeps every redraw; only what the model reads is folded.
+		folded := normalized
+		if strings.Contains(value, "\r") {
+			folded = foldRedraws(value)
+		}
+		return compactLog(folded, n, maxLines, maxChars, func(removed int) string { return c.compactionMarker(leaf, removed, spill, elided) })
+	}
+	marker := c.compactionMarker(leaf, max(0, n-maxChars), spill, 0)
 	compacted := normalized
 	if maxLines > 0 {
-		compacted = compactByLines(compacted, scaleLimit(maxLines, scale, min(12, maxLines)), strategy, marker)
+		compacted = compactByLines(compacted, maxLines, strategy, marker)
 	}
 	if utf16Len(compacted) > maxChars {
 		compacted = c.compactByChars(compacted, maxChars, strategy, marker)
@@ -899,9 +1012,13 @@ type spillResult struct {
 	bytes, lines int64
 }
 
-func (c *resultCleaner) compactionMarker(leaf string, removed int, spill *spillResult) string {
+func (c *resultCleaner) compactionMarker(leaf string, removed int, spill *spillResult, elided int) string {
 	if spill != nil {
-		return "\n...[alma compacted " + strconv.Itoa(removed) + " chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. Full output (" + strconv.FormatInt(spill.lines, 10) + " lines, " + strconv.FormatInt(spill.bytes, 10) + " bytes) saved to " + spill.path + ". For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n"
+		what := "Full output"
+		if elided > 0 {
+			what = "Output without " + strconv.Itoa(elided) + " characters of its middle"
+		}
+		return "\n...[alma compacted " + strconv.Itoa(removed) + " chars — INCOMPLETE MODEL-VISIBLE OUTPUT; source EOF/page counts are NOT read coverage. " + what + " (" + strconv.FormatInt(spill.lines, 10) + " lines, " + strconv.FormatInt(spill.bytes, 10) + " bytes) saved to " + spill.path + ". For full coverage, Read this existing archive with offset/limit through every page; grep/sed only establishes excerpt coverage. Do not re-fetch]...\n"
 	}
 	hint := ""
 	if c.tool == "Read" && leaf == "content" { // G254: Read made compact by an override
@@ -920,17 +1037,14 @@ func compactByLines(value string, maxLines int, strategy, marker string) string 
 		return value
 	}
 	m := jsonx.TrimJS(marker)
-	tail := func(n int) []string { return lines[max(0, len(lines)-n):] }
 	var out []string
 	switch strategy {
-	case "tail":
-		out = append([]string{m}, tail(max(1, maxLines-1))...)
 	case "head":
 		out = append(append([]string{}, lines[:min(maxLines, len(lines))]...), m)
 	default:
 		head := max(1, int(math.Ceil(float64(maxLines)*0.65)))
 		tc := max(1, maxLines-head)
-		out = append(append(append([]string{}, lines[:min(head, len(lines))]...), m), tail(tc)...)
+		out = append(append(append([]string{}, lines[:min(head, len(lines))]...), m), lines[max(0, len(lines)-tc):]...)
 	}
 	return strings.Join(out, "\n")
 }
@@ -947,9 +1061,6 @@ func (c *resultCleaner) compactByChars(value string, maxChars int, strategy, mar
 		return c.u16slice(u, 0, max(0, maxChars-ml)) + marker
 	}
 	switch strategy {
-	case "tail":
-		tc := max(1, maxChars-ml)
-		return marker + c.u16slice(u, len(u)-tc, len(u))
 	case "head":
 		return c.u16slice(u, 0, max(1, maxChars-ml)) + marker
 	}
@@ -1002,6 +1113,9 @@ func overflowExt(field string) string {
 	return "txt"
 }
 
+// spillOverflow's file is this user's alone, its credentials masked: the
+// result it belongs to is redacted before anything keeps it. Colours go first:
+// between a key and its value (`jq -C`) they hide the pair from the patterns.
 func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult {
 	if !c.spill || content == "" { // no size floor (overflowStore.ts)
 		return nil
@@ -1010,7 +1124,7 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 		c.fallback = true
 		return nil
 	}
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return nil
 	}
 	sum := sha1.Sum([]byte(content))
@@ -1024,10 +1138,14 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 	if st, err := os.Stat(p); err == nil {
 		size = st.Size()
 	} else {
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		// The name is the hash of the text as it came, so only a new file is
+		// redacted.
+		kept := redactForArchive(ansiRe.ReplaceAllString(content, ""))
+		_ = os.Chmod(c.dir, 0o700) // an older version made it readable by every account
+		if err := os.WriteFile(p, []byte(kept), 0o600); err != nil {
 			return nil
 		}
-		size = int64(len(content))
+		size = int64(len(kept))
 	}
 	scheduleOverflowPrune(c.dir)
 	return &spillResult{path: p, bytes: size, lines: int64(strings.Count(content, "\n") + 1)}
@@ -1111,6 +1229,13 @@ var (
 		lazyre.New(`\bAKIA[0-9A-Z]{16}\b`),
 		lazyre.New(`\bey[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`),
 	}
+	// credentialLiterals: text without any of a pattern's literals can't match
+	// it. Go's regexp has no fast path behind a \b, and a build log is looked
+	// at 14 times over.
+	credentialLiterals = [][]string{
+		{"github_pat_"}, {"ghp_", "gho_", "ghu_", "ghs_", "ghr_"}, {"sk-ant-"}, {"sk-proj-"}, {"sk-"}, {"xox"},
+		{"AIza"}, {"BSA"}, {"glpat-"}, {"npm_"}, {"AKIA"}, {"ey"},
+	}
 	keyedSecretRe = lazyre.New(`(?i)(["']?(?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|token|secret|password|passwd|client[_-]?secret)["']?[` + jsSpace + `]*[:=][` + jsSpace + `]*["']?)([^` + jsSpace + `"',;}]{16,})`)
 	base64BlobRe  = lazyre.New(`[A-Za-z0-9+/]{200,}={0,2}`)
 
@@ -1125,6 +1250,11 @@ func looksLikeCredentialValue(v string) bool {
 	return digitRe.MatchString(v) && !dottedIdentRe.MatchString(v) && !envNameRe.MatchString(v) && !literalRe.MatchString(v) && !placeholderRe.MatchString(v)
 }
 
+// mayHoldCredential: whether credentialPatterns[i] is worth running on s.
+func mayHoldCredential(s string, i int) bool {
+	return slices.ContainsFunc(credentialLiterals[i], func(lit string) bool { return strings.Contains(s, lit) })
+}
+
 // containsSecret is secretRedaction.ts containsSecret. A string with a
 // character Go's (?i) folds differently from JS counts as one (Node decides).
 func containsSecret(text string) bool {
@@ -1135,13 +1265,19 @@ func containsSecret(text string) bool {
 		if s == "" {
 			return false
 		}
-		for _, re := range credentialPatterns {
-			if re.MatchString(s) {
+		for i, re := range credentialPatterns {
+			if mayHoldCredential(s, i) && re.MatchString(s) {
+				return true
+			}
+		}
+		// hasBearerSecret: docs write `Authorization: Bearer $API_KEY`.
+		for _, m := range bearerSecretRe.FindAllStringSubmatch(s, -1) {
+			if !isMasked(m[2]) && !strings.HasPrefix(m[2], "$") && looksLikeCredentialValue(m[2]) {
 				return true
 			}
 		}
 		for _, m := range keyedSecretRe.FindAllStringSubmatch(s, -1) {
-			if looksLikeCredentialValue(m[2]) {
+			if !isMasked(m[2]) && looksLikeCredentialValue(m[2]) {
 				return true
 			}
 		}

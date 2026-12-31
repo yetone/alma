@@ -118,7 +118,7 @@ func TestCtNativeTools(t *testing.T) {
 	want := map[string]string{
 		"call_nt_read":         "second line\nthird",
 		"call_nt_write":        `{"file_path":"out/new.txt","bytes_written":12,"updatedAt":"*"}`,
-		"call_nt_edit":         `{"file_path":"edit.txt","replacements":1,"changed":true,"preview":"keep\nvalue = 2\nend\n","start_line":2}`,
+		"call_nt_edit":         `{"file_path":"edit.txt","replacements":1,"changed":true,"diff":" 1:keep\n-2:  value = 1  \n+2:value = 2\n 3:end","start_line":2}`,
 		"call_nt_grep":         ctRgWant(`{"cwd":"src","pattern":"alpha","mode":"content","matches":[{"file":"src/alpha.txt","line":1,"preview":"alpha one"},{"file":"src/alpha.txt","line":3,"preview":"alpha two"}],"rawOutput":"./alpha.txt:1:alpha one\n./alpha.txt:3:alpha two\n","engine":"ripgrep"}`),
 		"call_nt_grep_files":   ctRgWant(`{"cwd":".","pattern":"a","mode":"files_with_matches","files":["*"],"engine":"ripgrep"}`),
 		"call_nt_glob":         `{"cwd":".","pattern":"src/**","matches":[{"path":"src/alpha.txt","type":"file"},{"path":"src/deep","type":"directory"},{"path":"src/deep/b.go","type":"file"}]}`,

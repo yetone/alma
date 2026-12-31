@@ -1174,8 +1174,8 @@ func composeHistory(q *Request, c *Composed) {
 	}
 	// R4b: images replayed for a model that sees them go with the old-image
 	// offload's inputs (turnHistoryForGo); Go's runner offloads.
-	// G269: a replayed ChromeRelay screenshot is an image for any model
-	// (Node's offload, then its strip), so its history always has them;
+	// G269: a replayed screenshot may be one, whichever tool took it; for a
+	// model that sees none its converter leaves the image out;
 	// G270: so is an MCP result's image (getMCPToolSet's toModelOutput does
 	// not ask what the model sees).
 	images := vision && (len(readTools) > 0 || files) || len(mcpTools) > 0 || len(shotTools) > 0

@@ -30,9 +30,47 @@ var (
 	// or between words opens the picker too (Discord: sukkk); a CJK
 	// full-width space counts as the space before it.
 	cmpSlashTrigger = lazyre.New(`(?:^|[\s\p{Z}])/(\S*)$`)
-	cmpSlashSpaces  = lazyre.New(`\s{2,}`)
-	cmpGray500      = ui.Hex("#6a7282")
+	// cmpSlashGlued is a "/" right after a CJK character or full-width
+	// punctuation: those languages put no space between words, so one typed
+	// in the middle of a sentence has none before it (X: @zyh6036). What
+	// follows is a name's start, so "和/或" and a path are not one.
+	cmpSlashGlued  = lazyre.New(`[` + cmpCJK + `]/([^\s/` + cmpCJK + `]*)$`)
+	cmpSlashSpaces = lazyre.New(`\s{2,}`)
+	cmpGray500     = ui.Hex("#6a7282")
 )
+
+// cmpCJK are the characters words are written in without spaces, and their
+// punctuation, for a regexp class.
+const cmpCJK = `\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー\x{3001}-\x{303F}\x{FF01}-\x{FF0F}\x{FF1A}-\x{FF20}\x{FF3B}-\x{FF40}\x{FF5B}-\x{FF65}“”‘’…—`
+
+// cmpSlashFind finds the "/" the picker opens for in the text before the
+// caret: its place and what is typed after it. glued: a cmpSlashGlued one.
+func cmpSlashFind(text string) (at int, query string, glued, ok bool) {
+	tail := cmpSlashTail(text)
+	m := cmpSlashTrigger.FindStringSubmatchIndex(tail)
+	if m == nil {
+		m, glued = cmpSlashGlued.FindStringSubmatchIndex(tail), true
+	}
+	if m == nil {
+		return 0, "", false, false
+	}
+	return len(text) - len(tail) + m[2] - 1, tail[m[2]:m[3]], glued, true
+}
+
+// cmpSlashNamed keeps the items with a word of their name starting with q
+// (lowercase). A "/" between two CJK words can be an "or": what follows then
+// opens the picker only as a name, not as a word some description has.
+func cmpSlashNamed(items []cmpSlashItem, q string) []cmpSlashItem {
+	out := items[:0:0]
+	for _, it := range items {
+		n := strings.ToLower(it.name)
+		if strings.HasPrefix(strings.ToLower(it.label), "/"+q) || strings.HasPrefix(n, q) ||
+			strings.Contains(n, "-"+q) || strings.Contains(n, " "+q) || strings.Contains(n, "_"+q) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
 
 // cmpSlashTail is the end of text cmpSlashTrigger can match in: from the
 // last \s before it, or all of it. The "/" it looks for is followed by no
@@ -128,12 +166,8 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	if s.items == nil {
 		s.items = make([]cmpSlashItem, 0, 16)
 	}
-	m := cmpSlashTrigger.FindStringSubmatch(cmpSlashTail(text))
-	s.match = m != nil
-	search := ""
-	if m != nil {
-		search = m[1]
-	}
+	_, search, glued, ok := cmpSlashFind(text)
+	s.match = ok
 	lower := strings.ToLower(search)
 	builtIn := key != "" // Chat.tsx passes /compact; Main.tsx has no built-ins
 	var skills int
@@ -289,6 +323,14 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	}
 
 	if search != "" {
+		if glued {
+			skillItems, cmdItems, promptItems = cmpSlashNamed(skillItems, lower), cmpSlashNamed(cmdItems, lower), cmpSlashNamed(promptItems, lower)
+			// "和/or": a word that names nothing is not a command.
+			if len(skillItems)+len(cmdItems)+len(promptItems) == 0 {
+				s.match, s.sel = false, 0
+				return s
+			}
+		}
 		isExact := func(it cmpSlashItem) bool {
 			return it.kind != cmpSlashPlugin && strings.EqualFold(it.name, search) || strings.EqualFold(it.label, "/"+search)
 		}
@@ -502,7 +544,11 @@ func cmpSlashJoinTail(head, tail string) string {
 func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit func(string) bool) string {
 	s := a.cmpSlashS()
 	s.dismissed = true
-	base := strings.TrimSpace(cmpSlashTrigger.ReplaceAllString(input, ""))
+	base := input
+	if at, _, _, ok := cmpSlashFind(input); ok {
+		base = input[:at]
+	}
+	base = strings.TrimSpace(base)
 	join := func(x string) string {
 		if base == "" {
 			return x
@@ -531,31 +577,10 @@ func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit
 		return t
 	}
 	tok := "<" + it.name + ">"
-	on := !cmpHasToken(base, tok)
-	sel := a.cmpSkills(key)
-	var ids []string
-	if sel.auto {
-		if on {
-			ids = []string{it.id}
-		}
-	} else {
-		for _, id := range sel.ids {
-			if id != it.id {
-				ids = append(ids, id)
-			}
-		}
-		if on {
-			ids = append(ids, it.id)
-			if cmpHasID(sel.ids, it.id) {
-				ids = sel.ids
-			}
-		}
-	}
-	if ids == nil {
-		ids = []string{}
-	}
-	a.cmpSetSkills(key, cmpSel{ids: ids})
-	if on {
+	// The <name> goes with this message only (slashSelectedSkills). It used to
+	// change the chat's selection too: naming a skill once left the chat with
+	// that one alone from then on (X: @zyh6036).
+	if !cmpHasToken(base, tok) {
 		return join(tok) + " "
 	}
 	return strings.TrimSpace(cmpSlashSpaces.ReplaceAllString(cmpDropToken(base, tok), " "))

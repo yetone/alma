@@ -23,6 +23,8 @@ export interface MobilePushPrefs {
     mirrors: string[];
     /** The phone's language, for the summary's title. */
     lang: MobilePushLang;
+    /** How the phone follows the inbox; the Go server sends that push, Node only keeps the word. */
+    inbox?: 'count' | 'wake';
 }
 
 export const DEFAULT_PUSH_PREFS: MobilePushPrefs = { level: 'all', sound: true, batch: 0, mirrors: [], lang: 'en' };
@@ -41,7 +43,9 @@ export function parsePushPrefs(raw: unknown): MobilePushPrefs | null {
         ? [...new Set(r.mirrors.filter((m): m is string => typeof m === 'string' && m.length > 0 && m.length <= 128))].slice(0, MIRRORS_MAX)
         : [];
     const lang: MobilePushLang = r.lang === 'zh' || r.lang === 'ja' || r.lang === 'ko' ? r.lang : 'en';
-    return { level, sound, batch, mirrors, lang };
+    const prefs: MobilePushPrefs = { level, sound, batch, mirrors, lang };
+    if (r.inbox === 'count' || r.inbox === 'wake') prefs.inbox = r.inbox;
+    return prefs;
 }
 
 /** The stored column (JSON text, null on rows from before it). */
@@ -57,7 +61,7 @@ export function readPushPrefs(stored: string | null | undefined): MobilePushPref
 /** The column's text: the same key order the Go server writes. */
 export function writePushPrefs(prefs: MobilePushPrefs | null | undefined): string | null {
     if (!prefs) return null;
-    return JSON.stringify({ level: prefs.level, sound: prefs.sound, batch: prefs.batch, mirrors: prefs.mirrors, lang: prefs.lang });
+    return JSON.stringify({ level: prefs.level, sound: prefs.sound, batch: prefs.batch, mirrors: prefs.mirrors, lang: prefs.lang, inbox: prefs.inbox });
 }
 
 /** A summary's title: how many things it stands for. */

@@ -58,4 +58,35 @@ final class ComposerSlashDismissTests: XCTestCase {
         XCTAssertNil(AgentCommand.slashQuery(""))
         XCTAssertNil(AgentCommand.slashQuery("/compact now"))
     }
+
+    /// Chinese, Japanese and Korean put no space before a "/" typed in the
+    /// middle of a sentence (X: @zyh6036).
+    func testASlashRightAfterACJKWordOpens() {
+        XCTAssertEqual(ComposerTrigger.detect(in: "帮我把这个/"), .slash(query: "", start: 5))
+        XCTAssertEqual(ComposerTrigger.detect(in: "整理一下，/pdf"), .slash(query: "pdf", start: 5))
+        XCTAssertEqual(ComposerTrigger.detect(in: "テスト/"), .slash(query: "", start: 3))
+        for t in ["和/或", "打开/Users/me", "src/", "https://a.b/c", "https://例え.jp/a"] { XCTAssertNil(ComposerTrigger.detect(in: t), t) }
+        XCTAssertEqual(ComposerTrigger.detect(in: "@项目/re"), .at(query: "项目/re", start: 0))
+    }
+
+    /// Its list matches names: "前端/end" is no skill "about the end".
+    func testAGluedSlashMatchesNamesOnly() {
+        XCTAssertTrue(ComposerTrigger.glued("个/", start: 1))
+        XCTAssertFalse(ComposerTrigger.glued("个 /", start: 2))
+        XCTAssertFalse(ComposerTrigger.glued("/", start: 0))
+        XCTAssertTrue(SlashMenu.names("to", "pdf-tools"))
+        XCTAssertFalse(SlashMenu.names("ools", "pdf-tools"))
+    }
+
+    /// A skill named with "/" is the message's: it goes out with it.
+    @MainActor func testANamedSkillGoesWithTheMessage() throws {
+        let pdf = try XCTUnwrap(SkillInfo(["id": "s1", "name": "pdf"])), docx = try XCTUnwrap(SkillInfo(["id": "s2", "name": "docx"]))
+        ComposerSkills.learn([pdf, docx])
+        let picked = ComposerSkills.toggle(pdf, head: "帮我把这个", tail: "合并")
+        XCTAssertEqual(picked.head, "帮我把这个 <pdf> ")
+        XCTAssertEqual(ComposerSkills.named(in: ComposerTrigger.join(picked.head, picked.tail)), [NamedSkill(id: "s1", name: "pdf")])
+        XCTAssertEqual(ComposerSkills.named(in: "a<pdf>b <none> 1 < 2"), [])
+        let m = ChatMessage(optimisticId: "o", threadId: "t", text: "<pdf> x", files: [], skills: ComposerSkills.named(in: "<pdf> x"))
+        XCTAssertEqual(m.metadata.slashSelectedSkills, ["pdf"])
+    }
 }

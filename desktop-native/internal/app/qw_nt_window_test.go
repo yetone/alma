@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -166,5 +167,81 @@ func TestQwNtWindowReuse(t *testing.T) {
 	a.qwNtNotify(qwNtNotification{Title: "Fifth", Message: "five"})
 	if made != 2 {
 		t.Fatalf("cards after a pause made %d windows, want 2 reused", made)
+	}
+}
+
+// With the system's animations off no spring draws a card's second frame,
+// and Bounds is only known from that one on: a card that stays until it is
+// answered was never measured, its window kept letting clicks through, and
+// Allow and Deny could not be pressed (postmortem 825). The box has to be
+// where the card is now, on the bottom edge (Windows) as at the top, for a
+// new window and for one used again.
+func TestQwNtButtonsAnswerWithoutMotion(t *testing.T) {
+	for _, bottom := range []bool{false, true} {
+		t.Run(map[bool]string{false: "top", true: "bottom"}[bottom], func(t *testing.T) {
+			chime, speak, use, atBottom, maxV := qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom, qwNtMaxVisible
+			newWin, wins, onMain, area := qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea
+			qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
+			hdnUseSystem = func() bool { return false }
+			qwNtAtBottom, qwNtMaxVisible = bottom, 1
+			qwNtNewWindow = func(mygo.WindowOptions) *mygo.Window { return nil }
+			qwNtWindows = func(*App) bool { return true }
+			qwNtOnMain = func(_ *App, fn func()) { fn() }
+			qwNtWorkArea = func() mygo.Rectangle { return mygo.Rectangle{Width: 1920, Height: 1040} }
+			qwNt = qwNtManager{}
+			t.Cleanup(func() {
+				qwNtChime, qwNtSpeak, hdnUseSystem, qwNtAtBottom, qwNtMaxVisible = chime, speak, use, atBottom, maxV
+				qwNtNewWindow, qwNtWindows, qwNtOnMain, qwNtWorkArea = newWin, wins, onMain, area
+				qwNt = qwNtManager{}
+			})
+			a := New()
+			var got []string
+			ask := func(title, message string) {
+				a.qwNtNotify(qwNtNotification{Title: title, Message: message, Sticky: true,
+					Actions:  []qwNtAction{{ID: "allow", Label: "Allow"}, {ID: "deny", Label: "Deny"}},
+					OnAction: func(id string) { got = append(got, title+" "+id) }})
+			}
+			var cw *qwNtCard
+			pw, ph := qwNtWindowSize(qwNtWorkArea())
+			tt := ui.NewTester(func(c *ui.Context) {
+				if cw != nil {
+					a.qwNtCardView(c, cw)
+				}
+			}, pw, ph)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			ask("One", "Run a command")
+			ask("Two", "Run a longer command, long enough that the message takes a second line in the card")
+			for i, label := range []string{"Allow", "Deny"} {
+				it := qwNtTop()
+				if it == nil || it.card == nil {
+					t.Fatalf("no card %d", i+1)
+				}
+				cw = it.card
+				it.hitMu.Lock()
+				it.through = true // as qwNtEnsureWindow opens it
+				it.hitMu.Unlock()
+				tt.Frame()
+				if tt.FramePending() {
+					t.Fatalf("%s: a card at rest keeps drawing", it.n.Title)
+				}
+				b, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("%s: no %s: %v", it.n.Title, label, tt.Texts())
+				}
+				x, y := b.X+b.W/2, b.Y+b.H/2
+				if in, change := it.pollAt(x, y); !in || !change {
+					t.Fatalf("%s: the pointer on %s at %v,%v is not on the card %+v", it.n.Title, label, x, y, it.hit)
+				}
+				// Next to the card the window is clear: clicks go to what is below.
+				if in, _ := it.pollAt(2, y); in {
+					t.Fatalf("%s: the clear part of the window takes clicks, card %+v", it.n.Title, it.hit)
+				}
+				tt.ClickAt(x, y)
+				tt.Advance(time.Second)
+			}
+			if strings.Join(got, ", ") != "One allow, Two deny" {
+				t.Fatalf("answers = %v", got)
+			}
+		})
 	}
 }

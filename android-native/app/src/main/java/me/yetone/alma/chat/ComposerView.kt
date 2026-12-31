@@ -1160,7 +1160,7 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             val s = async { runCatching { api.skills(path) }.getOrNull() }
             val p = async { runCatching { api.prompts() }.getOrNull() }
             val c = async { runCatching { api.pluginCommands() }.getOrNull() }
-            skills = s.await()?.filter { it.enabled } ?: emptyList()
+            skills = (s.await()?.filter { it.enabled } ?: emptyList()).also(ComposerSkills::learn)
             prompts = p.await() ?: emptyList()
             plugins = c.await() ?: emptyList()
             catalogTask = null
@@ -1206,6 +1206,8 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             return
         }
         tokens = ComposerReferences.prune(tokens, new)
+        // A restored draft can name a skill (`<name>`): the list says which.
+        if (skills == null && '<' in new) loadCatalog()
         // Only what is before the caret: a blank being filled in has the rest
         // of its prompt after it. A selected blank is no place to look, and
         // text the field doesn't hold yet ends with the caret.
@@ -1275,7 +1277,6 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
         val (base, tail) = trigger?.around(text) ?: (text to "")
         val (head, rest) = ComposerSkills.toggle(skill, base, tail)
         putBefore(rest, head)
-        app.scope.launch { model.toggleSkill(skill.id) }
     }
 
     // A saved prompt is sent as the message. One with a {{blank}} stays in
@@ -1582,7 +1583,12 @@ fun ComposerView(model: ThreadModel, placeholder: String? = null, more: () -> Li
             val q = (tr as? ComposerTrigger.Slash)?.query ?: ""
             Box(Modifier.padding(top = 6.dp)) {
                 SlashMenu(
-                    q, skills, prompts, plugins, model.skillIds.toSet(), model.messages.size > 1,
+                    q, skills, prompts, plugins,
+                    (skills ?: emptyList()).filter { ComposerSkills.contains(text, it) }.map { it.id }.toSet(),
+                    model.messages.size > 1,
+                    onlySkills = onlySkills(skills, model.onlySkillIds),
+                    namesOnly = tr is ComposerTrigger.Slash && ComposerTrigger.glued(text, tr.start),
+                    onAllSkills = { Haptics.selection(); app.scope.launch { model.useAllSkills() } },
                     canNew = app.bots.dmBot(model.threadId) != null,
                     onSkill = ::pickSkill, onPrompt = ::pickPrompt, onPlugin = ::pickPlugin, onCompact = ::runCompact,
                     onNew = ::runNew,

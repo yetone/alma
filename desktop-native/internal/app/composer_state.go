@@ -1004,15 +1004,8 @@ func (a *App) cmpSubmit(key, text string) bool {
 		a.cmpFork(key) // composer_fork_cmd.go
 		return true
 	}
-	if t, sel, changed, ok := a.cmpSkillCommand(key, text); ok {
+	if t, ok := a.cmpSkillCommand(key, text); ok { // composer_fork_cmd.go
 		text = t
-		if changed && key != "" {
-			a.cmpSkillCommandSend(key, text, sel) // composer_fork_cmd.go
-			return true
-		}
-		if changed {
-			a.cmp.skills[key] = &sel // the new thread is made with it
-		}
 	}
 	atts := a.cmpTakeReadyAtts(key, false)
 	if strings.TrimSpace(strings.ToLower(text)) == "/compact" {
@@ -1054,7 +1047,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 	}
 	// c2: QuickChat steers the running turn; elsewhere the follow-up
 	// setting picks, and ⌘↩ does the other
-	if key != "" && a.generating[key] && a.cmpFollowUpSteers() {
+	if key != "" && a.generating[key] && a.cmpFollowUpSteers(key) {
 		a.cmpSend(key, "steer_generation", text, atts, nil)
 		return true
 	}
@@ -1073,15 +1066,21 @@ func (a *App) cmpSubmit(key, text string) bool {
 // cmpFollowUpSteers reports whether a submit while a reply runs steers
 // it rather than queueing: chat.followUpBehavior ("queue" by default) for
 // the send key, its opposite for ⌘↩, always steer in QuickChat.
-func (a *App) cmpFollowUpSteers() bool {
+func (a *App) cmpFollowUpSteers(key string) bool {
 	if a.qwQuickChat() {
 		return true
 	}
-	return a.followUpSteerDefault() != a.cmp.steerOnce
+	return a.followUpSteerDefault(key) != a.cmp.steerOnce
 }
 
-// followUpSteerDefault is whether the send key steers a running reply.
-func (a *App) followUpSteerDefault() bool {
+// followUpSteerDefault is whether the send key steers key's running reply.
+// The personal agent's main conversation coordinates work that goes on for
+// long, so it hears what is said to it at once, whatever the setting says
+// for other chats (yetone/alma#1440), except while it compacts.
+func (a *App) followUpSteerDefault(key string) bool {
+	if a.persThread(key) {
+		return !a.cmpCompacting(key)
+	}
 	v, _ := a.settingAt("chat.followUpBehavior").(string)
 	return v == "steer"
 }

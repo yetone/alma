@@ -501,10 +501,13 @@ struct ComposerView: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
         switch trigger {
-        case .slash(let query, _):
-            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, selectedSkillIds: Set(model.skillIds), canCompact: model.tail.count > 1, canNew: dmBot != nil,
+        case .slash(let query, let start):
+            SlashMenu(query: query, skills: skills, prompts: prompts, plugins: plugins, 
+                      selectedSkillIds: Set((skills ?? []).filter { ComposerSkills.contains(text, skill: $0) }.map(\.id)),
+                      onlySkills: onlySkills, namesOnly: ComposerTrigger.glued(text, start: start), canCompact: model.tail.count > 1, canNew: dmBot != nil,
                       canSide: sideChatDoor != nil && model.thread != nil && model.tail.count > 0,
-                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact, onNew: runNew, onSide: runSide)
+                      onSkill: pickSkill, onPrompt: pickPrompt, onPlugin: pickPlugin, onCompact: runCompact, onNew: runNew, onSide: runSide,
+                      onAllSkills: { Haptics.selection(); Task { await model.useAllSkills() } })
                 .padding(.top, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         case .at(let query, _):
@@ -1778,6 +1781,8 @@ struct ComposerView: View {
             return
         }
         tokens = ComposerReferences.prune(tokens, in: new)
+        // A restored draft can name a skill (`<name>`): the list says which.
+        if skills == nil, new.contains("<") { loadCatalog() }
         let head = restoredAfterEdit == new ? nil : fieldCaret.head(of: new, pending: pickSelection)
         restoredAfterEdit = nil
         if let s = pickSelection, s.text != new { pickSelection = nil }
@@ -1832,7 +1837,9 @@ struct ComposerView: View {
             async let s = api.skills(workspacePath: path)
             async let p = api.prompts()
             async let c = api.pluginCommands()
-            skills = (try? await s)?.filter(\.enabled) ?? []
+            let enabled = (try? await s)?.filter(\.enabled) ?? []
+            ComposerSkills.learn(enabled)
+            skills = enabled
             prompts = (try? await p) ?? []
             plugins = (try? await c) ?? []
             catalogTask = nil
@@ -1868,7 +1875,14 @@ struct ComposerView: View {
         let (base, tail) = trigger?.around(text) ?? (text, "")
         let picked = ComposerSkills.toggle(skill, head: base, tail: tail)
         setText(picked.head, before: picked.tail)
-        Task { await model.toggleSkill(skill.id) }
+    }
+
+    /// The names of the skills the chat is limited to, when it is: naming one
+    /// with `/` used to do that, and nothing else on the phone undoes it.
+    private var onlySkills: [String] {
+        guard let skills, !model.onlySkillIds.isEmpty else { return [] }
+        let only = skills.filter { model.onlySkillIds.contains($0.id) }
+        return only.count < skills.count ? only.map(\.name) : []
     }
 
     /// A saved prompt is sent as the message. One with a {{blank}} stays in

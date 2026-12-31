@@ -119,6 +119,35 @@ struct BotTemplate: Identifiable, Equatable, Sendable {
     }
 }
 
+/// A role file on the computer (a markdown agent, ~/.claude/agents and the
+/// like) that a new bot can start from: `createBot`'s "role" names it.
+struct BotRole: Identifiable, Equatable, Sendable {
+    var id: String { file }
+    /// The file's own name, a plugin's as "plugin:name".
+    let file: String
+    /// The name a bot takes from it.
+    let name: String
+    let summary: String
+
+    init?(_ j: JSONValue) {
+        guard let file = j["name"]?.string, !file.isEmpty else { return nil }
+        self.file = file
+        let own = j["source"]?.string == "plugin" ? file.split(separator: ":", maxSplits: 1).last.map(String.init) : nil
+        name = own ?? file
+        summary = j["description"]?.string ?? ""
+    }
+
+    /// The ones that match a search: names first.
+    static func matching(_ search: String, in roles: [BotRole]) -> [BotRole] {
+        let q = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return roles }
+        let named = roles.filter { $0.file.localizedCaseInsensitiveContains(q) }
+        return named + roles.filter {
+            !$0.file.localizedCaseInsensitiveContains(q) && $0.summary.localizedCaseInsensitiveContains(q)
+        }
+    }
+}
+
 struct BotProposal: Identifiable, Equatable, Sendable {
     let id: String
     var name: String
@@ -404,6 +433,12 @@ extension AlmaAPI {
         let soul = j?["soul"]?.string ?? ""
         let groups = (j?["groups"]?.array ?? []).compactMap(BotGroupMembership.init)
         return (bot, soul, j?["user"]?.string, groups)
+    }
+
+    /// The role files a new bot can start from; none from an older server.
+    func botRoles() async throws -> [BotRole] {
+        let j = try check(await backend.get("/api/bots/templates")).json
+        return (j?["roles"]?.array ?? []).compactMap(BotRole.init)
     }
 
     @discardableResult

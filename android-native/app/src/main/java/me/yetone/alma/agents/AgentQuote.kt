@@ -469,6 +469,12 @@ class CiteJumper(val isListed: (String) -> Boolean, val jump: (Cite) -> Unit)
 val LocalHerdrQuote = compositionLocalOf<((AgentQuote) -> Unit)?> { null }
 /** The cites of each message in the chat that quotes, by its id. */
 val LocalHerdrCites = compositionLocalOf<Map<String, List<Cite>>> { emptyMap() }
+/** The folder the chat's agent works in: a document in it is one it works
+ *  on, one outside it was made for the person (ReplyPaths.kt). */
+val LocalHerdrFolder = compositionLocalOf<String?> { null }
+/** Every file the chat's `alma send` calls gave: a reply that names one
+ *  doesn't show it again. */
+val LocalHerdrSentPaths = compositionLocalOf<Set<String>> { emptySet() }
 /** Where a cite card in an agent's chat jumps. */
 val LocalCiteJumper = compositionLocalOf<CiteJumper?> { null }
 

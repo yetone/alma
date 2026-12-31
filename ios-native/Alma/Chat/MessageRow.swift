@@ -966,8 +966,8 @@ private struct QuoteCard: View {
 }
 
 /// A document the user sent along, on their side of the chat: icon and
-/// name, as wide as they are, in the look of a reply's rows (ReplyRows.swift).
-/// The icon is a spinner while the file comes over.
+/// name, as wide as they are, on a surface as their words are. The icon is
+/// a spinner while the file comes over.
 struct FileChip: View {
     let name: String
     let mediaType: String
@@ -977,9 +977,9 @@ struct FileChip: View {
 
     var body: some View {
         FileWords(name: name, mediaType: mediaType, loading: loading, note: note)
-            .padding(.horizontal, ReplyRow.pad)
+            .padding(.horizontal, 14)
             .frame(minHeight: 44)
-            .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: ReplyRow.radius, style: .continuous))
+            .background(Theme.Surface.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .frame(maxWidth: 300, alignment: .trailing)
     }
 }

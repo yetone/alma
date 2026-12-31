@@ -49,6 +49,7 @@ import me.yetone.alma.app.NotifySettings
 import me.yetone.alma.app.PushCenter
 import me.yetone.alma.app.PushInfo
 import me.yetone.alma.app.Ring
+import me.yetone.alma.inbox.NoteOf
 import me.yetone.alma.support.Log
 import me.yetone.alma.support.Platform
 
@@ -115,6 +116,9 @@ object AgentNotifications {
         val nm = runCatching { NotificationManagerCompat.from(context) }.getOrNull() ?: return
         for (t in tags) if (posted.remove(t) != null) nm.cancel(t, id(t))
     }
+
+    /** Taken off the shade without this list. */
+    fun forget(tag: String?) { posted.remove(tag) }
 
     /** The panes of [model] another listed computer serves as its own. */
     private fun mirroredOf(model: AgentsModel): Set<String> {
@@ -233,6 +237,7 @@ object AgentNotifications {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .addExtras(NoteOf(NoteOf.ref("", paneId), mac).bundle())
             .setContentIntent(PendingIntent.getActivity(context, nid, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
         fun action(name: String, n: Int): Intent =
             Intent(context, AgentNotificationReceiver::class.java).setAction(name)

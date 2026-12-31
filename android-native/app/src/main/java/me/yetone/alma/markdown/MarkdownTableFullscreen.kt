@@ -437,7 +437,7 @@ internal fun MarkdownTableCard(table: TableBlock) {
         val rowEdges = remember(rows.size) { IntArray(rows.size) }
         val table = tableWords(table, rows, cols)
         val words = table?.rows
-        val globe = globe(table?.needGlobe == true)
+        val marks = marks(table?.symbols.orEmpty())
         val moved = remember { mutableIntStateOf(0) }
         val color = LocalContentColor.current
         val padX = with(LocalDensity.current) { PAD_X.roundToPx() }
@@ -448,7 +448,7 @@ internal fun MarkdownTableCard(table: TableBlock) {
         }
         Layout(
             content = {
-                words?.forEach { RowWordsView(it, color, globe, padY, moved) }
+                words?.forEach { RowWordsView(it, color, marks, padY, moved) }
                 for (i in own) {
                     val cell = rows[i / cols][i % cols]
                     Box(Modifier.padding(horizontal = PAD_X, vertical = PAD_Y)) {

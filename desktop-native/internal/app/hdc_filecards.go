@@ -141,23 +141,70 @@ func hdcReplyFiles(text, cwd, home string) []string {
 	return files
 }
 
-// hdcFileCards puts the cards of the files a reply hands over under it.
-func (a *App) hdcFileCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, text string) {
-	if ps.sel == nil || ps.sel.Remote {
-		return
+// hdcFarLinkRe is where a link goes: hdcRemoteReplyLinked's own, or one the
+// agent wrote.
+var hdcFarLinkRe = lazyre.New(`\]\((?:<([^>
+]+)>|([^)\s]+))\)`)
+
+// hdcReplyFilesFar is hdcReplyFiles for a pane on another computer: the
+// paths its text links, once that computer says they are there.
+func (a *App) hdcReplyFilesFar(ps *hdcPaneSt, text string) []string {
+	if ps.sel.Backend == nil || !strings.ContainsAny(text, `/\`) {
+		return nil
+	}
+	cwd := a.hdcRemoteCwd(ps.sel)
+	key := hdcReplyFilesKey{cwd: "\x00far" + cwd, text: text}
+	hdcCardsMu.Lock()
+	e, ok := hdcCardsM[key]
+	hdcCardsMu.Unlock()
+	if !ok {
+		linked := hdcRemoteReplyLinked(text)
+		for _, m := range hdcFarLinkRe.FindAllStringSubmatch(linked, -1) {
+			abs, _, _, ok := a.hdcRemoteFilePath(m[1]+m[2], ps.sel)
+			if ok && hdcDeliverable(abs, cwd) && !slices.Contains(e.files, abs) {
+				e.files = append(e.files, abs)
+			}
+		}
+		hdcCardsMu.Lock()
+		if len(hdcCardsM) >= 512 {
+			hdcCardsPrev, hdcCardsM = hdcCardsM, make(map[hdcReplyFilesKey]hdcCardsE, 64)
+		}
+		hdcCardsM[key] = e
+		hdcCardsMu.Unlock()
 	}
 	var files []string
-	for _, abs := range hdcReplyFiles(text, ps.sel.Pane.Cwd, hdcHome()) {
-		if !ps.sentFiles[abs] { // else its card is with the call that sent it
+	for _, abs := range e.files {
+		u := ps.sel.Backend.URL("/api/files-abs?maxBytes=4096&path=" + herdr.EncodeURIComponent(abs))
+		hdcLbChats[u] = ps.key
+		if a.sheetPeek(u, abs).there {
 			files = append(files, abs)
+		}
+	}
+	return files
+}
+
+// hdcFileCards puts the files a reply hands over under it.
+func (a *App) hdcFileCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, text string) {
+	defer func() { a.sheets().over = "" }() // the next reply's names are its own
+	if ps.sel == nil || ps.sel.Machine != "" {
+		return // an hc machine is only asked for a file when it is opened
+	}
+	names, sel := []string(nil), (*hdcSel)(nil)
+	if ps.sel.Remote {
+		names, sel = a.hdcReplyFilesFar(ps, text), ps.sel
+	} else {
+		names = hdcReplyFiles(text, ps.sel.Pane.Cwd, hdcHome())
+	}
+	var files []replyFile
+	for _, abs := range names {
+		if !ps.sentFiles[abs] { // else it is with the call that sent it
+			files = append(files, a.hdcReplyFile(c, p, ps, sel, abs, ""))
 		}
 	}
 	if len(files) == 0 {
 		return // an empty column would still take a gap
 	}
-	replyRows(c.Key("hdc-files"), p, len(files), func(i int) {
-		a.hdcFileCardFor(c.Key(files[i]), p, nil, files[i], "")
-	})
+	a.replyFiles(c.Key("hdc-files"), p, files)
 }
 
 // hdcDirName is the parent directory of a POSIX or Windows path.
@@ -176,11 +223,11 @@ func hdcDirName(p string) string {
 	return t[:i]
 }
 
-// hdcFileCardFor is one file's row (reply_rows.go), on sel's computer (nil:
-// this one), with what the agent said the file is under its name: a click
-// opens it in its app. On a remote pane or hc machine, opening or revealing
-// downloads the file via the pane's sent-file route first.
-func (a *App) hdcFileCardFor(c *ui.Context, p *theme.Palette, sel *hdcSel, abs, caption string) {
+// hdcReplyFile is one file of ps's chat (reply_sheets.go), on sel's computer
+// (nil: this one), with what the agent said the file is: a click opens it in
+// its app. On a remote pane or hc machine, opening or revealing downloads the
+// file via the pane's sent-file route first.
+func (a *App) hdcReplyFile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, sel *hdcSel, abs, caption string) replyFile {
 	far := sel != nil && (sel.Remote || sel.Machine != "")
 	title := rcBase(abs)
 	home := ""
@@ -216,7 +263,7 @@ func (a *App) hdcFileCardFor(c *ui.Context, p *theme.Palette, sel *hdcSel, abs, 
 		act = nil // a click on the row downloads it
 	}
 	it := replyItem{
-		mark:    func() { ui.Image(c, msgFileIcon(msgFileKind(abs))).Size(replyMark, replyMark) },
+		mark:    replyFileMark(c, p, abs, false),
 		title:   title,
 		tip:     func(t ui.Element) { t.Tooltip(abs) },
 		place:   place,
@@ -243,11 +290,26 @@ func (a *App) hdcFileCardFor(c *ui.Context, p *theme.Palette, sel *hdcSel, abs, 
 			}
 		},
 	}
-	if !far && !webFileUI {
-		it.state = replyFileSize(c, p, abs)
+	f := replyFile{item: it, run: open, path: abs, local: !far && !webFileUI}
+	if f.local {
+		f.item.place = replyFileSized(place, abs)
 	}
-	if replyRowView(c, p, it) {
-		open()
+	switch {
+	case !far:
+		f.faceOf(func(u string) string { return u })
+	case sel.Remote && sel.Machine == "" && sel.Backend != nil:
+		f.chat = ps.key
+		f.faceOf(sel.Backend.URL)
+	}
+	return f
+}
+
+// hdcFileLine is a file told in a line: one that should have been seen, and
+// is gone.
+func (a *App) hdcFileLine(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, abs, caption string) {
+	f := a.hdcReplyFile(c, p, ps, ps.sel, abs, caption)
+	if replyRowView(c, p, f.item) {
+		f.run()
 	}
 }
 
@@ -627,7 +689,7 @@ func (a *App) hdcSentVideo(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s hdc
 		u = abs
 	}
 	if u == "" {
-		replyRows(c, p, 1, func(int) { a.hdcFileCardFor(c, p, ps.sel, abs, s.caption) })
+		replyRows(c, p, 1, func(int) { a.hdcFileLine(c, p, ps, abs, s.caption) })
 		return
 	}
 	maxH := ps.chatH * .6
@@ -691,7 +753,7 @@ func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []h
 					}
 					// Deleted since, or not readable: its card says so much,
 					// where nothing left a blank as tall as the gaps around it.
-					replyRows(c.Key("card"), p, 1, func(int) { a.hdcFileCardFor(c, p, ps.sel, abs, s.caption) })
+					replyRows(c.Key("card"), p, 1, func(int) { a.hdcFileLine(c, p, ps, abs, s.caption) })
 				})
 			case cvIsVideo("", abs):
 				cell.Children(func() { a.hdcSentVideo(c, p, ps, s, i) })
@@ -701,10 +763,13 @@ func (a *App) hdcSentCards(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, g []h
 					n++
 				}
 				cell.Children(func() {
-					replyRows(c, p, n, func(k int) {
-						f := files[i+k]
-						a.hdcFileCardFor(c.Key(fmt.Sprintf("%d:%s", k, f.path)), p, ps.sel, f.path, f.caption)
-					})
+					var given []replyFile
+					for _, f := range files[i : i+n] {
+						if !slices.ContainsFunc(given, func(g replyFile) bool { return g.path == f.path }) { // sent again: it is one file
+							given = append(given, a.hdcReplyFile(c, p, ps, ps.sel, f.path, f.caption))
+						}
+					}
+					a.replyFiles(c, p, given)
 				})
 				continue
 			}

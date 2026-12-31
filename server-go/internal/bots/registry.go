@@ -124,13 +124,15 @@ type BotTemplate struct {
 
 // CreateBotInput creates a persistent bot.
 type CreateBotInput struct {
-	ID              string            `json:"id,omitempty"`
-	Slug            string            `json:"slug,omitempty"`
-	Name            string            `json:"name"`
-	Avatar          *string           `json:"avatar,omitempty"`
-	Color           string            `json:"color,omitempty"`
-	Description     string            `json:"description,omitempty"`
-	Soul            string            `json:"soul,omitempty"`
+	ID          string  `json:"id,omitempty"`
+	Slug        string  `json:"slug,omitempty"`
+	Name        string  `json:"name"`
+	Avatar      *string `json:"avatar,omitempty"`
+	Color       string  `json:"color,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Soul        string  `json:"soul,omitempty"`
+	// Role is the name of a role file the bot starts from (roles.go).
+	Role            string            `json:"role,omitempty"`
 	Model           *string           `json:"model,omitempty"`
 	ReasoningEffort *string           `json:"reasoningEffort,omitempty"`
 	WorkspaceID     *string           `json:"workspaceId,omitempty"`
@@ -145,27 +147,27 @@ type CreateBotInput struct {
 
 // UpdateBotInput patches a bot profile (non-nil fields applied).
 type UpdateBotInput struct {
-	Slug               *string
-	Name               *string
-	Avatar             *string
-	ClearAvatar        bool
-	Color              *string
-	Description        *string
-	Soul               *string
-	DmThreadID         *string
-	ClearDmThreadID    bool
-	Model              *string
-	ClearModel         bool
-	ReasoningEffort    *string
-	ClearEffort        bool
-	WorkspaceID        *string
-	ClearWorkspaceID   bool
-	Permissions        map[string]string
-	ClearPermissions   bool
-	DailyBudgetUsd     *float64
-	ClearDailyBudget   bool
-	Proactive          *bool
-	Enabled            *bool
+	Slug             *string
+	Name             *string
+	Avatar           *string
+	ClearAvatar      bool
+	Color            *string
+	Description      *string
+	Soul             *string
+	DmThreadID       *string
+	ClearDmThreadID  bool
+	Model            *string
+	ClearModel       bool
+	ReasoningEffort  *string
+	ClearEffort      bool
+	WorkspaceID      *string
+	ClearWorkspaceID bool
+	Permissions      map[string]string
+	ClearPermissions bool
+	DailyBudgetUsd   *float64
+	ClearDailyBudget bool
+	Proactive        *bool
+	Enabled          *bool
 }
 
 // JoinGroupInput adds/updates a bot's membership in a Team channel or external group.
@@ -203,8 +205,8 @@ var (
 	validPlatforms   = map[string]bool{"team": true, "telegram": true, "discord": true, "feishu": true, "lark": true, "weixin": true}
 	slugNonAlnumRE   = lazyre.New(`[^a-z0-9_-]+`)
 	slugCollapseRE   = lazyre.New(`[-_]{2,}`)
-	hexColorRE      = lazyre.New(`^#[0-9a-fA-F]{3,8}$`)
-	botColorPalette = []string{
+	hexColorRE       = lazyre.New(`^#[0-9a-fA-F]{3,8}$`)
+	botColorPalette  = []string{
 		"#1f1f23", "#52647a", "#527966", "#9a6374", "#a8844c", "#565e8a",
 		"#447478", "#735f84", "#a86452", "#7c6352", "#6b6b70", "#eceae4",
 	}
@@ -321,6 +323,9 @@ func NormalizeBotSlug(raw string) string {
 	return s
 }
 
+// soulGroupChat is how a bot behaves among other bots.
+const soulGroupChat = `- When working in a group chat or room with other bots, stay in your lane, challenge weak assumptions constructively, and say "(no output)" if you have nothing new to add.`
+
 func starterSoul(name, description string) string {
 	desc := strings.TrimSpace(description)
 	if desc == "" {
@@ -335,7 +340,7 @@ func starterSoul(name, description string) string {
 		"## Working Style",
 		"- Be direct, grounded, and collaborative.",
 		"- Match the user's language.",
-		`- When working in a group chat or room with other bots, stay in your lane, challenge weak assumptions constructively, and say "(no output)" if you have nothing new to add.`,
+		soulGroupChat,
 		"",
 		"## Evolved Traits",
 		"",
@@ -386,7 +391,7 @@ type Registry struct {
 	configDir string
 	// Trash moves a deleted bot's folder to the user's trash; nil, or an
 	// error from it (Windows has none), keeps it in bots/.deleted.
-	Trash func(path string) error
+	Trash     func(path string) error
 	stateFile string
 	// uiLang reports Settings → General → Language ("" when unread or "auto"):
 	// templates are instantiated in it so a bot created from a template is not
@@ -838,10 +843,10 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	if _, err := r.EnsureDefaultBot(ctx, ""); err != nil {
 		return nil, err
 	}
-	name := strings.TrimSpace(in.Name)
-	if len(name) > 64 {
-		name = name[:64]
+	if err := in.fromRole(); err != nil {
+		return nil, err
 	}
+	name := clipBytes(strings.TrimSpace(in.Name), 64)
 	if name == "" {
 		return nil, berr(400, "Bot name is required")
 	}
@@ -880,10 +885,7 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	if in.Avatar != nil && strings.TrimSpace(*in.Avatar) != "" {
 		avatar = avatarToken(*in.Avatar)
 	}
-	desc := strings.TrimSpace(in.Description)
-	if len(desc) > 500 {
-		desc = desc[:500]
-	}
+	desc := clipBytes(strings.TrimSpace(in.Description), 500)
 
 	soulPath := filepath.Join(r.configDir, "bots", id, "SOUL.md")
 	soulContent := in.Soul
@@ -986,9 +988,7 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 	name := existing.Name
 	if in.Name != nil {
 		n := strings.TrimSpace(*in.Name)
-		if len(n) > 64 {
-			n = n[:64]
-		}
+		n = clipBytes(n, 64)
 		if n == "" {
 			return nil, berr(400, "Bot name cannot be empty")
 		}
@@ -1013,9 +1013,7 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 	desc := existing.Description
 	if in.Description != nil {
 		d := strings.TrimSpace(*in.Description)
-		if len(d) > 500 {
-			d = d[:500]
-		}
+		d = clipBytes(d, 500)
 		desc = d
 	}
 	dm := existing.DmThreadID

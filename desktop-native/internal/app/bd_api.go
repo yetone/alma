@@ -142,6 +142,7 @@ type bdRunSummary struct {
 	CardTitle      string   `json:"cardTitle"`
 	Status         string   `json:"status"`
 	StatusReason   string   `json:"statusReason,omitempty"`
+	LandedCheck    string   `json:"landedCheck,omitempty"`
 	MetricName     string   `json:"metricName,omitempty"`
 	MetricUnit     string   `json:"metricUnit,omitempty"`
 	Direction      string   `json:"direction,omitempty"`
@@ -260,6 +261,7 @@ type bdRunState struct {
 	NextQueue      []bdNextIdea      `json:"nextQueue"`
 	LandedCommit   string            `json:"landedCommit,omitempty"`
 	LandedPR       string            `json:"landedPr,omitempty"`
+	LandedCheck    string            `json:"landedCheck,omitempty"`
 	StartedAt      string            `json:"startedAt"`
 	UpdatedAt      string            `json:"updatedAt"`
 	FinishedAt     string            `json:"finishedAt,omitempty"`

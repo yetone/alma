@@ -164,7 +164,7 @@ class ReplyRowsShotTest {
                 @Composable fun measured(name: String, view: @Composable () -> Unit) = Box(Modifier.onSizeChanged { heights[name] = it.height }) { view() }
                 measured("herdr") { Herdr(Face("claude", long, AgentStatus.Working)) }
                 measured("two herdr") { Herdr(Face("claude", long, AgentStatus.Working), Face("claude", "修复登录", AgentStatus.Idle)) }
-                measured("file") { EndResourceCards(listOf(resource("""{"type":"file","path":"/Users/me/$long.pdf"}"""))) }
+                measured("file") { EndResourceCards(listOf(resource("""{"type":"file","path":"/Users/me/$long.zip"}"""))) }
                 measured("job") { BackgroundEventCard(event("Background command \"$long\" failed (exit code 1)"), ended, null) }
                 measured("command") { CommandCard(SlashCommand.parse("/loop 5m $long")!!, ended) }
                 measured("chip") { FileChip("$long.pdf", "") }
@@ -173,8 +173,12 @@ class ReplyRowsShotTest {
         rule.mainClock.advanceTimeBy(500)
         val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         // Padding and line round up to whole pixels, each on its own.
-        for (name in listOf("herdr", "file", "job", "command", "chip")) assertEquals(name, 44f, heights.getValue(name) / density, 0.6f)
-        assertEquals("two herdr", 88f, heights.getValue("two herdr") / density, 1.2f)
+        for (name in listOf("file", "job", "command")) assertEquals(name, 40f, heights.getValue(name) / density, 0.6f)
+        assertEquals("chip", 44f, heights.getValue("chip") / density, 0.6f)
+        // An agent says how it stands under its name.
+        val herdr = heights.getValue("herdr") / density
+        assertEquals("herdr", 54f, herdr, 3f)
+        assertEquals("two herdr", herdr * 2, heights.getValue("two herdr") / density, 1.2f)
     }
 
     /** A job's row opens to its command and its output, and closes again. */

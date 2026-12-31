@@ -110,13 +110,15 @@ func TestCtHashlineTools(t *testing.T) {
 	want := map[string]string{
 		"call_hl_read":      "1#YB:export function sum(a, b) {\n2#ZR:    return a + b;\n3#XN:}\n4#SW:\n5#PT:export const x = 1;\n6#NR:",
 		"call_hl_read_page": "2#ZR:    return a + b;\n3#XN:}\n\n[Showing lines 2-3 of 6. Use offset=4 to continue.]",
-		"call_hl_replace":   "{\"result\":\"Applied 3 edit(s) to a.ts (net -1 lines)\",\"changed\":true,\"firstChangedLine\":1}",
+		"call_hl_replace": "{\"result\":\"Applied 3 edit(s) to a.ts (net -1 lines)\\nThe change, with the file's current LINE#ID tags:\\n" +
+			"+1#VV:// head\\n 2#YB:export function sum(a, b) {\\n-2:    return a + b;\\n+3#HY:    return a - b;\\n 4#WH:}\\n-4:\\n-5:export const x = 1;\",\"changed\":true,\"firstChangedLine\":1}",
 		"call_hl_stale": "{\"result\":\"1 line has changed since last read. Use the updated LINE#ID references shown below (>>> marks changed lines).\\n\\n" +
 			"    1#YB:export function sum(a, b) {\\n>>> 2#ZR:    return a + b;\\n    3#XN:}\\n    4#SW:\",\"changed\":false}",
 		"call_hl_noop":   "{\"result\":\"No changes made to c.ts.\\nEdit 0: identical content at 1#YB\\nRe-read the file to see current state.\",\"changed\":false}",
 		"call_hl_badtag": "Error: Invalid line reference \"line 2\". Expected format \"LINE#ID\" (e.g. \"5#ZP\").",
 		"call_hl_crlf": "{\"result\":\"Applied 2 edit(s) to w.txt (net +1 lines)\\nWarnings: Auto-corrected escaped tab indentation: " +
-			"converted leading \\\\t to real tab characters\",\"changed\":true,\"firstChangedLine\":2}",
+			"converted leading \\\\t to real tab characters\\nThe change, with the file's current LINE#ID tags:\\n" +
+			" 1#HN:one\\n-2:two\\n+2#BK:TWO\\n 3#MV:three\\n+4#SW:\\n+5#QS:\\tfour\\n[The file no longer ends in a newline.]\",\"changed\":true,\"firstChangedLine\":2}",
 	}
 	for _, call := range calls {
 		got, ok := results[call.ID]

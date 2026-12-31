@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,13 +82,17 @@ fun TitleCapsule(
                 Modifier.titleMarquee(title)
             } else Modifier
             T(title, IosFont.subheadline.semibold, Theme.Text.primary, Modifier.weight(1f, fill = false).then(run), maxLines = 1)
-            if (chevron) Sym("chevron.down", 8.dp, Theme.Text.tertiary)
+            if (chevron) Sym("chevron.down", 8.dp, Theme.Text.secondary)
         }
-        if (!marquee) CompositionLocalProvider(LocalContentColor provides Theme.Text.secondary, LocalTextStyle provides IosFont.caption2.medium) {
+        if (!marquee) CompositionLocalProvider(LocalContentColor provides metaInk, LocalTextStyle provides IosFont.caption2.medium) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = meta)
         }
     }
 }
+
+/** The marks under the title: a step stronger than secondary text on a page,
+ *  as small type on glass over whatever is under it (a white picture in dark). */
+private val metaInk: Color @Composable @ReadOnlyComposable get() = Theme.P.ctlFg.value
 
 /** A bot's face in the capsule. */
 internal val TITLE_FACE = 26.dp
@@ -170,7 +175,7 @@ fun RowScope.TitleToken(text: String?, modifier: Modifier = Modifier, firm: Bool
     androidx.compose.ui.layout.Layout(
         content = {
             icon()
-            if (!text.isNullOrEmpty()) T(text, IosFont.caption2.medium, Theme.Text.secondary, maxLines = 1)
+            if (!text.isNullOrEmpty()) T(text, IosFont.caption2.medium, metaInk, maxLines = 1)
         },
         modifier = if (firm) modifier else modifier.weight(1f, fill = false),
     ) { measurables, c ->
@@ -196,7 +201,7 @@ fun RowScope.TitleToken(text: String?, modifier: Modifier = Modifier, firm: Bool
 
 @Composable
 fun RowScope.TitleToken(text: String?, symbol: String, modifier: Modifier = Modifier) =
-    TitleToken(text, modifier) { Sym(symbol, 9.dp, Theme.Text.secondary) }
+    TitleToken(text, modifier) { Sym(symbol, 9.dp, metaInk) }
 
 /** A model's mark for a title token: Claude's for Claude models, a plain
  *  sparkle for the rest. */
@@ -207,9 +212,9 @@ fun ModelMark(modelId: String?) {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(me.yetone.alma.R.drawable.agent_claude), null,
             Modifier.size(10.dp),
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Theme.Text.secondary),
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(metaInk),
         )
     } else {
-        Sym("sparkle", 9.dp, Theme.Text.secondary)
+        Sym("sparkle", 9.dp, metaInk)
     }
 }

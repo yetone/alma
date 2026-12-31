@@ -150,6 +150,16 @@ func TestSbFoldAfterTitle(t *testing.T) {
 			if _, ok := sfaOn(tt, show, sfaTitle(t, a, tt, sfaLong)); !ok {
 				t.Error("the folded chat has no arrow to open it")
 			}
+			row, kids := sfaTitle(t, a, tt, sfaLong), 0
+			for _, n := range tt.FindAll("1") { // other rows and headers count too
+				if mid := n.Y + n.H/2; mid > row.Y && mid < row.Y+row.H && n.X > row.X {
+					kids++
+				}
+			}
+			if kids != 1 {
+				t.Errorf("the folded chat says how many are under it %d times, want once: %v", kids, tt.FindAll("1"))
+			}
+			shgShot(t, tt.Image(), "fold-"+mode+"-folded")
 		})
 	}
 }

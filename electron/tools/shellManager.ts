@@ -837,6 +837,11 @@ export async function runForegroundCommand(
 
             let stderr = stderrChunks.join('');
             const silentKill = (stalled || timedOut) && stdoutChunks.length === 0 && stderrChunks.length === 0;
+            // Which limit ran out: without the number the model runs it again with
+            // the same one (#1629). The same line as Go's (native_bash.go).
+            if (timedOut) {
+                stderr += `\n[alma] Process killed: it ran past its limit of ${timeoutMs}ms (timeout_ms, at most 600000); work that needs longer than that belongs in run_in_background`;
+            }
             if (stalled) {
                 stderr += '\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)';
             }

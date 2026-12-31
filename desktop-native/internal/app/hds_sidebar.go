@@ -210,7 +210,9 @@ func (a *App) hdsSettingsFooter(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 		host := a.hdsFootHost(sel)
 		taken += footGap
-		a.footHostYield(c, &host, q, w-taken)
+		if !host.off {
+			a.footHostYield(c, &host, q, w-taken)
+		}
 		a.quotaMarks(c, p, q, w, taken+host.width(c))
 		a.footComputer(c, p, host)
 	})

@@ -136,6 +136,9 @@ struct DevThreadsSurface: View {
             }
             // ALMA_DEV_THREADS_FILES=1: a stand-in Mac serving the files a reply sent.
             if DevChatFilesFixture.enabled {
+                // A copy an earlier run left would open at once, with nothing
+                // on its way to look at.
+                try? FileManager.default.removeItem(at: SentStore.shared.root)
                 app.useBackendForTesting(FakeChatFilesBackend())
             }
             // ALMA_DEV_THREADS_BROWSER_GUIDE: the last turn needed the browser.

@@ -162,7 +162,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 		ps.anchor, ps.oldHold, ps.oldHoldFrame, ps.oldHoldPrev, ps.oldStandH = nil, 0, 0, "", 0
 		ps.winFirst, ps.winTop, ps.winLast = "", false, ""
 		ps.olderKeep, ps.olderKeepID, ps.olderShiftFrame = false, "", 0
-		ps.olderRetryAt = time.Time{}
+		ps.olderRetryAt, ps.olderFails = time.Time{}, 0
 	}
 	// Only the end of a long session is built (hdc_window.go); all is
 	// everything loaded, for find, cites and the turns' ends.
@@ -305,10 +305,11 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			// retries work, and back off auto-load to avoid a tight retry loop.
 			ps.anchor = nil
 			if hasOlder {
-				ps.olderRetryAt = time.Now().Add(3 * time.Second)
+				ps.hdcOlderFailed()
 			}
 		}
 	}
+	olderNear := hdcOlderNear(c, ps, first, hasOlder)
 	ps.firstID = first
 	sig := m2HdcSigOf(items) // m2: pin in the frame the content grows (m2_hdc_pin.go)
 	sig.sending = len(st.Sending)
@@ -351,7 +352,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			return
 		}
 		if manual {
-			ps.olderRetryAt = time.Time{}
+			ps.olderRetryAt, ps.olderFails = time.Time{}, 0
 		}
 		ps.anchor = &[2]float32{sc.MaxY, sc.Y}
 		ps.olderKeep = true
@@ -364,7 +365,7 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 			s.store.LoadOlder()
 		}
 	}
-	if !ps.following && sc.Y < 200 && sc.MaxY > 0 && hasOlder && !st.LoadingOlder && ps.anchor == nil {
+	if olderNear && !st.LoadingOlder && ps.anchor == nil && ps.oldHold == 0 {
 		if wait := time.Until(ps.olderRetryAt); wait < 0 {
 			startOlder(false)
 		} else {
@@ -576,23 +577,9 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				rows.Children(func() {
 					ps.olderShown = hasOlder || hold > 0 || cut > 0
 					if ps.olderShown {
-						b := ui.ButtonBase(c.Key("hdc-older")).Height(22.75).AlignSelf(ui.Center).AlignItems(ui.Center).
-							Label(i18n.T("herdr.chat.loadEarlier", "Load earlier messages"))
-						b.Children(func() {
-							if st.LoadingOlder || hold > 0 || cut > 0 {
-								hdcSpin(c, 11.375, p.MutedForeground)
-							} else {
-								fg := p.MutedForeground
-								if b.Hovered() {
-									fg = p.Foreground
-								}
-								ui.Text(c, i18n.T("herdr.chat.loadEarlier", "Load earlier messages")).FontSize(12).TextColor(fg)
-							}
-						})
-						if b.Clicked() && ps.anchor == nil && !st.LoadingOlder {
+						if hdcOlderRow(c, p, "hdc-older", ps, st.LoadingOlder || hold > 0 || cut > 0) {
 							startOlder(true)
 						}
-
 					}
 					if phase.Kind == "loading" && len(items) == 0 && len(st.Sending) == 0 {
 						ui.Row(c.Key("hdc-loading")).Justify(ui.Center).Padding(52, 0, 0, 0).Children(func() {

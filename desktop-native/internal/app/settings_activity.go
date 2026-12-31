@@ -282,10 +282,14 @@ func activityErrText(err error) string {
 	return err.Error()
 }
 
-// activityToggle is handleToggle.
+// activityToggle is handleToggle. Turning the recorder on is when its
+// permission is asked for: without Screen Recording it records nothing.
 func (a *App) activityToggle(st *activityState, next bool) {
 	st.toggling = true
 	st.toggleErr = ""
+	if next {
+		a.activityAskScreen()
+	}
 	a.activityUpdate(map[string]any{"enabled": next})
 	client := a.client
 	if client == nil {
@@ -488,13 +492,49 @@ func (a *App) settingsActivity(c *ui.Context, p *theme.Palette) {
 		})
 }
 
-func (a *App) activityOpenPerm(st *activityState, which string) {
+// activityAsksOS: this is the Mac's app, which can ask macOS itself; the
+// browser's page can only have the server open System Settings.
+var activityAsksOS = runtime.GOOS == "darwin"
+
+// activityAsksHere: the recorder shown is this Mac's own. Another
+// computer's Settings open here too, and its permissions are asked for
+// over there, by its server.
+func (a *App) activityAsksHere() bool { return activityAsksOS && !a.rcRemote() }
+
+// activityAskScreen asks for Screen Recording when recording is turned on
+// (here or in the menu bar) and it is missing.
+func (a *App) activityAskScreen() {
 	client := a.client
+	if client == nil || !a.activityAsksHere() {
+		return
+	}
+	go func() {
+		pm, err := client.ActivityRecorderPermissions(a.ctx)
+		if err == nil && pm != nil && pm.Platform == "darwin" && pm.ScreenRecording != "granted" {
+			permRequest("screen_recording")
+		}
+	}()
+}
+
+// activityOpenPerm asks macOS for which ("screen" or "accessibility") and
+// opens its page in System Settings. The app has to ask, not only open the
+// page: macOS lists an app there once it has asked, so a Mac where nothing
+// had yet showed a list without Alma.
+func (a *App) activityOpenPerm(st *activityState, which string) {
+	client, here := a.client, a.activityAsksHere()
 	if client == nil {
 		return
 	}
 	go func() {
-		_ = client.ActivityRecorderOpenPermission(a.ctx, which)
+		if here {
+			key := "screen_recording"
+			if which == "accessibility" {
+				key = "accessibility"
+			}
+			permRequest(key)
+		} else {
+			_ = client.ActivityRecorderOpenPermission(a.ctx, which)
+		}
 		a.update(func() { a.activityFetchPerms(st) })
 	}()
 }

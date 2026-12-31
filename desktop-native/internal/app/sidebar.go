@@ -113,10 +113,11 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 		a.ux54Dialog(c, p)               // ux54_pr_checkout.go: Check out pull request
 		a.ux42Filter(c, p)               // ux42_scope_picker.go: filter by project
 		if a.cvUpdateBadgeButton(c, p) { // the update, an icon after More
-			f.need += 4.875 + iconBtn
-			f.icons += 4.875 + iconBtn
+			f.need += footGap + iconBtn
+			f.icons += footGap + iconBtn
 		}
-		host, hosts := a.rcFootHost() // sb_foot_computer.go
+		host, known := a.rcFootHost() // sb_foot_computer.go
+		hosts := known && !host.off
 		q, w := a.quotaHere(), row.LayoutBounds().W
 		taken := f.taken() - 6.5 // the figures bring their own air (quotaMarkPad)
 		if hosts {
@@ -126,6 +127,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 			f.icons += host.width(c)
 			taken += host.width(c)
 		}
+		f.need += a.quotaLeast(c, q) // one figure comes before the labels
 		ui.Spacer(c)
 		if a.sbFooterUndoCue(c, p, false) {
 			return
@@ -136,7 +138,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 			ui.Box(c).Width(3.25).Shrink(0)
 		}
 		a.sbmoPluginBadge(c, p)
-		if hosts {
+		if known {
 			a.rcFootComputer(c, p, host) // whose chat: this computer or another
 		}
 	})
@@ -535,10 +537,11 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
 		titleLine := func() {
 			var arrow func()
-			if a.leadHub().nest.kids[id] > 0 { // lead_nest.go: a lead folds its threads
+			kids := a.leadHub().nest.kids[id]
+			if kids > 0 { // lead_nest.go: a lead folds its threads
 				arrow = func() {
 					var over bool
-					foldClicked, over = a.sbNestFold(c, id, fg)
+					foldClicked, over = a.sbNestFold(c, id, kids, fg)
 					show = a.sbFoldStill(id, over, show)
 				}
 			}
@@ -579,7 +582,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				}, arrow)
 				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: wt}); w > 0 {
 					if arrow != nil {
-						w += sbFoldGap + sbFoldW
+						w += sbFoldGap + sbNestW(c, !a.leadFolded(id), kids)
 					}
 					box.Basis(w)
 				}

@@ -42,6 +42,7 @@ struct EndResource: Identifiable, Equatable, Sendable {
     var name: String { title ?? (kind == .file ? HerdrSent.name(target) : target) }
 
     var isImage: Bool { kind == .file && FileKind.isImage(HerdrSent.name(target)) }
+    var isVideo: Bool { kind == .file && ChatFilePart.isVideoName(HerdrSent.name(target)) }
 
     /// The Mac route that serves the file (`/api/files-abs-binary`, as the
     /// desktop's own previews read files on disk).
@@ -56,9 +57,9 @@ struct EndResource: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Under a reply, what it hands over: pictures as pictures, other files and
-/// pages as rows that open them, neighbours on one surface, each with what
-/// it was said to be.
+/// Under a reply, what it hands over, each as what it is: pictures and
+/// videos, other files as their own first page (ReplySheets.swift), and
+/// pages of the web as lines under their site's icon.
 struct EndResourceCards: View {
     let resources: [EndResource]
 
@@ -67,12 +68,18 @@ struct EndResourceCards: View {
         let shown = resources.filter { $0.route != nil || $0.webURL != nil }
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(ReplyRow.runs(shown) { !$0.isImage }) { run in
+                ForEach(ReplyRow.runs(shown) { !$0.isImage && !$0.isVideo }) { run in
                     if run.rows {
-                        ReplyRows(run.items) { row($0) }
+                        let files = run.items.compactMap(Self.file), pages = run.items.filter { $0.webURL != nil }
+                        if !files.isEmpty { ReplyFiles(files: files) }
+                        if !pages.isEmpty { ReplyRows(pages) { page($0) } }
                     } else if let r = run.items.first {
                         VStack(alignment: .leading, spacing: 5) {
-                            RemoteImage(url: r.target)
+                            if r.isVideo {
+                                ChatVideoCard(url: r.target, name: HerdrSent.name(r.target), place: r.target)
+                            } else {
+                                RemoteImage(url: r.target)
+                            }
                             SentCaption(r.detail)
                         }
                     }
@@ -82,16 +89,19 @@ struct EndResourceCards: View {
         }
     }
 
+    static func file(_ r: EndResource) -> ReplyFile? {
+        guard r.kind == .file, let route = r.route else { return nil }
+        return ReplyFile(name: HerdrSent.name(r.target), route: route, path: r.target, title: r.title, caption: r.detail ?? "")
+    }
+
     @ViewBuilder
-    private func row(_ r: EndResource) -> some View {
-        if let route = r.route {
-            SentFileCard(name: r.name, route: route, caption: r.detail)
-        } else if let url = r.webURL {
+    private func page(_ r: EndResource) -> some View {
+        if let url = r.webURL {
             Link(destination: url) {
                 // Its address only when it has a name of its own.
                 ReplyRowLabel(title: r.title ?? Self.address(url), place: r.title == nil ? "" : url.host() ?? "",
                               caption: r.detail ?? "", end: .out) {
-                    ReplySymbol("globe")
+                    SiteMark(host: WebLinks.host(of: url) ?? "")
                 }
             }
             .buttonStyle(ReplyRowStyle())
@@ -102,5 +112,30 @@ struct EndResourceCards: View {
     static func address(_ url: URL) -> String {
         let s = url.absoluteString.replacing(/^https?:\/\//.ignoresCase(), with: "")
         return s.hasSuffix("/") ? String(s.dropLast()) : s
+    }
+}
+
+/// The site's own icon, a globe until it is here or when it has none.
+struct SiteMark: View {
+    let host: String
+    @State private var icon: UIImage?
+    @ScaledMetric(relativeTo: .subheadline) private var side = 14.0
+
+    var body: some View {
+        let icon = icon ?? Favicons.shared.mark(for: host)
+        ZStack {
+            if let icon {
+                Image(uiImage: icon).resizable().scaledToFit().frame(width: side, height: side)
+                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+            } else {
+                ReplySymbol("globe")
+            }
+        }
+        .task(id: host) {
+            guard icon == nil, !host.isEmpty else { return }
+            _ = await Favicons.shared.glyph(for: host)
+            self.icon = Favicons.shared.mark(for: host)
+        }
+        .accessibilityHidden(true)
     }
 }

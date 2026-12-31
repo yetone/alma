@@ -48,7 +48,7 @@ final class ProseUIView: UIView {
         (marks + bars).forEach { $0?.removeFromSuperlayer() }
         marks = Array(repeating: nil, count: new.marks.count)
         bars = Array(repeating: nil, count: new.bars.count)
-        accessibilityLabel = new.doc.sites.isEmpty ? new.doc.string : new.doc.string.replacingOccurrences(of: "\u{FFFC}", with: "")
+        accessibilityLabel = new.doc.sites.isEmpty ? new.doc.string : new.doc.string.filter { $0 != "\u{FFFC}" && $0 != WebLinks.joiner }
         apply(ink)
         CATransaction.commit()
     }

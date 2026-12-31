@@ -321,11 +321,6 @@ export interface AppSettings {
     // Onboarding state
     onboarding?: {
         dismissed: boolean;
-        // Set once the user has acknowledged the Permissions step (either by
-        // clicking Continue or having every required perm already granted).
-        // We keep it separate from `dismissed` so we can ship the Permissions
-        // step to existing users without rerunning the cinematic intro.
-        permissionsDismissed?: boolean;
     };
 
     // Whisper settings (for speech-to-text)

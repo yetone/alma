@@ -336,7 +336,7 @@ func (t *turn) localTaskSetupWhy(ctx context.Context, rec *jsjson.Object, taskID
 	messageID := fmt.Sprintf("subagent-%s-%d", taskID, time.Now().UnixMilli())
 	req := base.Clone()
 	req.Set("runId", taskID)
-	req.Set("headers", subagentSessionHeaders(obj(req, "headers"), subagentSessionID(threadID, taskID)))
+	req.Set("headers", subagentSessionHeaders(t.subagentFastHeaders(ctx, req, rec), subagentSessionID(threadID, taskID)))
 	req.Set("systemPrompt", systemPrompt)
 	if p, has := recDefined(rec, "prompt"); has {
 		req.Set("prompt", p)
@@ -414,6 +414,35 @@ func taskSetupFields(fields []nodebridge.TurnTaskField) []any {
 		out = append(out, o)
 	}
 	return out
+}
+
+// subagentFastHeaders is req's headers with this run's own Fast: the template
+// is the turn's, made before the run's agent profile (and its pin) was known
+// and before a Fast switch during the turn. A run on another model than the
+// turn's keeps the template's.
+func (t *turn) subagentFastHeaders(ctx context.Context, req, rec *jsjson.Object) *jsjson.Object {
+	v, _ := req.Get("headers")
+	h, _ := v.(*jsjson.Object)
+	if t.r.TaskTemplateEnv == nil || req.GetString("providerId") != t.p.ProviderID || req.GetString("modelId") != t.p.ModelID {
+		return h
+	}
+	env, err := t.r.TaskTemplateEnv(ctx)
+	if err != nil || env == nil {
+		return h
+	}
+	profile, _ := recDefined(rec, "agentProfileId")
+	id, _ := profile.(string)
+	if h == nil {
+		h = jsjson.NewObject()
+	} else {
+		h = h.Clone()
+	}
+	if tier := t.subagentTier(env, id); tier != "" {
+		h.Set(serviceTierHeaderKey, tier)
+	} else {
+		h.Delete(serviceTierHeaderKey)
+	}
+	return h
 }
 
 // taskSetupTemplate is run-setup's per-turn half: Node's (checked against

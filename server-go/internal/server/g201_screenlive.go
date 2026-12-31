@@ -95,6 +95,7 @@ func (s *Server) screenLiveDeps(iab *iabhost.Hub) screenlive.Deps {
 			}
 			return windowSourceIn(s.captureSources(ctx, "window"), id)
 		},
+		ScreenDenied: func() bool { return runtime.GOOS == "darwin" && !s.screenGranted() },
 		PhoneDisplays: screenlive.NewPhoneDisplays(screenlive.PhoneDisplayBridge{
 			Available: iab.VirtualDisplays,
 			Make: func(ctx context.Context, key string, w, h float64) (*screenlive.VirtualDisplayInfo, error) {

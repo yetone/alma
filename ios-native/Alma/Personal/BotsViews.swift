@@ -1763,6 +1763,46 @@ private struct JoinGroupSheet: View {
 
 // MARK: - Create Bot & Create Room Sheets
 
+/// The computer's role files, to search and take one for a new bot.
+struct BotRolePicker: View {
+    let roles: [BotRole]
+    let picked: BotRole?
+    var onPick: (BotRole) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    var body: some View {
+        let rows = BotRole.matching(search, in: roles)
+        List(rows) { r in
+            Button {
+                onPick(r)
+                dismiss()
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(r.file).foregroundStyle(Theme.Text.primary)
+                        if !r.summary.isEmpty {
+                            Text(r.summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if r == picked {
+                        Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                    }
+                }
+            }
+            .accessibilityAddTraits(r == picked ? .isSelected : [])
+        }
+        .overlay {
+            if rows.isEmpty { ContentUnavailableView.search(text: search) }
+        }
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
+        .autocorrectionDisabled()
+        .navigationTitle("Role file")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
 struct CreateBotSheet: View {
     @AppEnvironment private var app
     @Environment(\.dismiss) private var dismiss
@@ -1774,6 +1814,8 @@ struct CreateBotSheet: View {
     @State private var avatar = "f:orb:calm"
     @State private var color = BotAvatarColor.defaultHex
     @State private var description = ""
+    @State private var roles: [BotRole] = []
+    @State private var role: BotRole?
     @State private var busy = false
     @State private var error: String?
 
@@ -1787,6 +1829,13 @@ struct CreateBotSheet: View {
                     BotAvatarPickerView(avatar: $avatar, color: $color, seed: "new")
                 }
                 Section("Custom Bot") {
+                    if !roles.isEmpty {
+                        NavigationLink {
+                            BotRolePicker(roles: roles, picked: role) { pick($0) }
+                        } label: {
+                            LabeledContent("Role file", value: role?.name ?? "")
+                        }
+                    }
                     TextField("Name (e.g. Research Bot)", text: $name)
                     TextField("Handle / slug (optional)", text: $slug)
                         .textInputAutocapitalization(.never)
@@ -1822,6 +1871,24 @@ struct CreateBotSheet: View {
             }
         }
         .presentationDetents([.large])
+        .task {
+            guard let api = app.api, let found = try? await api.botRoles() else { return }
+            roles = found
+        }
+    }
+
+    /// A role file gives the form its name and role; its text becomes the
+    /// bot's personality on the computer. Picked again, it is let go.
+    private func pick(_ r: BotRole) {
+        if role == r {
+            role = nil
+            if name == r.name { name = "" }
+            if description == r.summary { description = "" }
+        } else {
+            role = r
+            name = r.name
+            description = r.summary
+        }
     }
 
     private func createCustom() {
@@ -1832,6 +1899,7 @@ struct CreateBotSheet: View {
             "name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)),
             "description": .string(description.trimmingCharacters(in: .whitespacesAndNewlines)),
         ]
+        if let role { body["role"] = .string(role.file) }
         let s = slug.trimmingCharacters(in: .whitespacesAndNewlines)
         if !s.isEmpty { body["slug"] = .string(s) }
         let a = avatar.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -2156,7 +2156,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
 					arrow = func() {
 						var on bool
-						foldClicked, on = a.sbNestFold(c, id, fg)
+						foldClicked, on = a.sbNestFold(c, id, it.nest.kids, fg)
 						show = a.sbFoldStill(it.key, on, show)
 					}
 				}

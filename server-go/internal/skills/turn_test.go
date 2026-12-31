@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -400,5 +401,62 @@ func TestBriefDescription(t *testing.T) {
 	}
 	if briefDescription(nil) != "" {
 		t.Error("nil")
+	}
+}
+
+// A skill the message names with "/" is the turn's whatever the chat's
+// selection is, and the system prompt stays as it was without it
+// (X: @zyh6036).
+func TestTurnSkillsNamed(t *testing.T) {
+	const how = " Load each with the Skill tool before anything else and follow it."
+	e, ids := turnSetup(t)
+	run := func(name string, change func(*TurnRequest)) (plain, named TurnResult) {
+		t.Helper()
+		req := e.turnReq(ids)
+		change(&req)
+		plain, err := runTurn(t, e, req)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		req.NamedSkillIDs = []string{ids["beta"], ids["herdr"], "gone", ids["beta"]}
+		if named, err = runTurn(t, e, req); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if named.Prompt != plain.Prompt {
+			t.Errorf("%s: naming changed the system prompt\n%q\n%q", name, plain.Prompt, named.Prompt)
+		}
+		return plain, named
+	}
+	const line = `- "beta": Does beta`
+	const text = "<available_skills>\n" + line + "\n</available_skills>\n\nThe user named with / in this message: \"beta\"." + how
+
+	_, r := run("auto", func(q *TurnRequest) { q.Auto = true })
+	if r.Picked != text || !slices.Contains(r.SkillIDs, ids["beta"]) || !slices.Contains(r.RequiredTools, "WebFetch") || len(r.AutoRequiredTools) != 0 {
+		t.Errorf("auto: %+v", r)
+	}
+	_, r = run("another skill checked", func(q *TurnRequest) { q.ThreadSkillIDs = []any{ids["alpha"]} })
+	if r.Picked != text || strings.Join(r.SkillIDs, ",") != ids["alpha"]+","+ids["always"]+","+ids["beta"] ||
+		!slices.Contains(r.RequiredTools, "WebFetch") || !slices.Contains(r.Names, "beta") {
+		t.Errorf("another checked: %+v", r)
+	}
+	plain, r := run("the same skill checked", func(q *TurnRequest) { q.ThreadSkillIDs = []any{ids["beta"]} })
+	if r.Picked != "The user named with / in this message: \"beta\"."+how || strings.Join(r.SkillIDs, ",") != strings.Join(plain.SkillIDs, ",") {
+		t.Errorf("same checked: %+v", r)
+	}
+	plain, r = run("skills off", func(q *TurnRequest) { q.ThreadSkillIDs = []any{}; q.DefaultSkillSelection = "none" })
+	if len(plain.SkillIDs) != 0 || r.Prompt != "" || r.Picked != text || strings.Join(r.SkillIDs, ",") != ids["beta"] {
+		t.Errorf("off: %+v (without: %+v)", r, plain)
+	}
+	_, r = run("ACP", func(q *TurnRequest) { q.ACP = true; q.ThreadSkillIDs = []any{ids["alpha"]} })
+	if !strings.Contains(r.Picked, line+" (read: ") || !strings.HasSuffix(r.Picked, "Read each one's SKILL.md at the path listed for it before anything else and follow it.") {
+		t.Errorf("ACP: %q", r.Picked)
+	}
+	_, r = run("outside the project's list", func(q *TurnRequest) { q.Auto = true; q.Allow = []string{"alpha"} })
+	if r.Picked != "" || slices.Contains(r.SkillIDs, ids["beta"]) {
+		t.Errorf("allow: %+v", r)
+	}
+	_, r = run("no tools", func(q *TurnRequest) { q.Auto = true; q.ForceNoTools = true })
+	if len(r.SkillIDs) != 0 || r.Picked != "" {
+		t.Errorf("no tools: %+v", r)
 	}
 }

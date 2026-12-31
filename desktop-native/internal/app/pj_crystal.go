@@ -89,10 +89,9 @@ func (a *App) pjCrystalDock(c *ui.Context, p *theme.Palette) {
 	}
 	st := &a.pj().dock
 	T := i18n.T
-	b := ghostIcon{w: 19.5, radius: radiusMd, icon: 13, fg: p.MutedForeground}.build(c, p, pjiGem, T("crystal.dockTitle", "Crystallization"))
-	b.Children(func() {
+	b := footIcon(c, p, "crystal-dock", pjiGem, T("crystal.dockTitle", "Crystallization"), st.open, func() {
 		if st.hasNews {
-			ui.Box(c).Absolute().Right(1.625).Top(1.625).Size(4.875, 4.875).Radius(2.4375).Background(p.Primary)
+			ui.Box(c).Absolute().Right(3.25).Top(3.25).Size(4.875, 4.875).Radius(2.4375).Background(p.Primary)
 		}
 	})
 	if b.Clicked() {

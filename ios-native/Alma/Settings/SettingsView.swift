@@ -95,7 +95,7 @@ struct SettingsView: View {
 
     /// How a Lead's child chats show in the list, and whether they notify.
     @ViewBuilder private var leadRows: some View {
-        Toggle("Fold a Lead's chats under it", isOn: Binding(
+        Toggle("Fold child chats under their main chat", isOn: Binding(
             get: { app.foldLeadThreads },
             set: { Haptics.selection(); app.setFoldLeadThreads($0) }
         ))
@@ -280,6 +280,16 @@ struct SettingsView: View {
                             Text("Chats").tag(LaunchPage.chats)
                             if shownNow == .both { Text("herdr").tag(LaunchPage.herdr) }
                         }
+                    }
+                    if app.inbox.available, app.settings.shows(.inbox) {
+                        Picker("Tapping an Unread Message", selection: Binding(
+                            get: { app.unreadOpensInbox },
+                            set: { app.setUnreadOpens(inbox: $0) }
+                        )) {
+                            Text("Opens the Chat").tag(false)
+                            Text("Shows It in the Inbox").tag(true)
+                        }
+                        .accessibilityIdentifier("settings.unreadOpens")
                     }
                 } footer: {
                     if shownNow == .both { Text("herdr opens on the agent you had open last.") }

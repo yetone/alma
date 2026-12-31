@@ -1519,7 +1519,7 @@ fun AgentsHomeView(
         // as over the chat list (Discord: Alex). First and at the chats' 16,
         // so it stays put flipping between the two.
         if (!embeddedInPhoneHost && sidePick != null && workspaceID == null) item("side") {
-            me.yetone.alma.threads.SideSwitch(me.yetone.alma.threads.SidebarSide.Herdr, Modifier.padding(horizontal = 16.dp).padding(top = 2.dp, bottom = 4.dp), desktop = app.hasScreen(agents?.primary?.scope)) { side ->
+            me.yetone.alma.threads.SideSwitch(me.yetone.alma.threads.SidebarSide.Herdr, Modifier.padding(horizontal = 16.dp).padding(top = 2.dp, bottom = 4.dp), desktop = app.hasScreen(agents?.primary?.scope), inbox = app.inboxShown, inboxMark = { me.yetone.alma.inbox.InboxTabMark(app) }) { side ->
                 if (side == me.yetone.alma.threads.SidebarSide.Screen) {
                     if (app.status.isOnline) desktop = ScreenLiveModel(app, agents?.primary?.scope)
                 } else sidePick(side)

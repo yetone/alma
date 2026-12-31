@@ -86,13 +86,14 @@ func TestChromeRelayScreenshotModelOutput(t *testing.T) {
 		}
 		return v
 	}
+	yes := true
 	wire := func(mo provider.ToolResultOutput) string {
 		if mo.Type != "content" {
 			return mo.Type + ":" + mo.Value.(string)
 		}
 		var parts []string
 		for _, c := range mo.Content {
-			parts = append(parts, c.Type+":"+c.Text+c.Data.Data+"|"+c.MediaType)
+			parts = append(parts, c.Type+":"+c.Text+c.Data.Data+"|"+c.MediaType+"|"+c.Filename)
 		}
 		return "content:" + strings.Join(parts, ",")
 	}
@@ -102,15 +103,22 @@ func TestChromeRelayScreenshotModelOutput(t *testing.T) {
 		want string
 	}{
 		{"the image", obj(`{"success":true,"image_base64":"/9j/4A","full_image_path":"/tmp/f.jpg","width":2048,"height":1000.5,"url":"u","title":"T"}`),
-			"content:text:Chrome tab screenshot (2048x1000.5, resized to 1024px wide for context) - T (u). Full resolution saved at: /tmp/f.jpg|,file:/9j/4A|image/jpeg"},
+			"content:text:Chrome tab screenshot (2048x1000.5, resized to 1024px wide for context) - T (u). Full resolution saved at: /tmp/f.jpg||,file:/9j/4A|image/jpeg|/tmp/f.jpg"},
 		{"missing fields", obj(`{"success":1,"image_base64":"x","title":null}`),
-			"content:text:Chrome tab screenshot (undefinedxundefined, resized to 1024px wide for context) - null (undefined). Full resolution saved at: undefined|,file:x|image/jpeg"},
+			"content:text:Chrome tab screenshot (undefinedxundefined, resized to 1024px wide for context) - null (undefined). Full resolution saved at: undefined||,file:x|image/jpeg|"},
 		{"failure", obj(`{"success":false,"error":"Tab gone"}`), "text:Tab gone"},
 		{"no image", obj(`{"success":true,"image_base64":""}`), "text:Screenshot failed"},
 		{"the vision gate's reason", "Image inspection is unavailable", "text:Image inspection is unavailable"},
 	} {
-		if got := wire(chromeRelayScreenshotModelOutput(c.out)); got != c.want {
+		if got := wire(chromeRelayScreenshotModelOutput(c.out, &yes)); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
+	}
+	// A model that takes no images: what the picture is, and that it was left
+	// out, as for the browser's own screenshot.
+	no := false
+	want := "text:Chrome tab screenshot (8x9) - T (u). Full resolution saved at: /tmp/f.jpg\n" + toolImageNoticeUnsupported
+	if got := wire(chromeRelayScreenshotModelOutput(obj(`{"success":true,"image_base64":"x","full_image_path":"/tmp/f.jpg","width":8,"height":9,"url":"u","title":"T"}`), &no)); got != want {
+		t.Errorf("no vision:\n got %q\nwant %q", got, want)
 	}
 }

@@ -19,6 +19,8 @@ type PlainChatInputs struct {
 	// Artifacts: the thread's Artifacts are on. ThreadSkillIDs: its skills.
 	Artifacts      bool
 	ThreadSkillIDs any
+	// NamedSkillIDs are the skills the user's message names with "/".
+	NamedSkillIDs []string
 	// Messages is the history the model gets. Claude: ClaudeModel.
 	Messages []*jsonx.Object
 	Claude   bool
@@ -35,6 +37,8 @@ type PlainChatInputs struct {
 func PlainChat(in PlainChatInputs) bool {
 	switch {
 	case !emptyList(in.ToolKeys) || !emptyList(in.EnabledMCP):
+		return false
+	case len(in.NamedSkillIDs) > 0:
 		return false
 	case in.HasSource || in.ACP || in.Headless || in.Isolated || in.Cron || in.Lead || in.Artifacts:
 		return false

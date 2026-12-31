@@ -313,6 +313,7 @@ func (a *App) hdcSubagentCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, t 
 		title: title,
 		tip:   func(e ui.Element) { szTitleTip(c, p, e, i18n.T("herdr.subagent.openLog", "Open the subagent's log")) },
 		place: place,
+		voice: true,
 		label: title,
 		about: place,
 	}

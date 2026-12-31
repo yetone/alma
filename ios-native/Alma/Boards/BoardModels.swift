@@ -458,7 +458,7 @@ struct BoardAutopilotPolicy: Hashable, Sendable {
         if !syncMode.isEmpty { o["syncMode"] = .string(syncMode) }
         if maxAttempts > 0 { o["maxAttempts"] = .number(Double(maxAttempts)) }
         if maxWallMinutes > 0 { o["maxWallMinutes"] = .number(Double(maxWallMinutes)) }
-        if maxCostUsd > 0 { o["maxCostUsd"] = .number(maxCostUsd) }
+        if maxCostUsd != 0 { o["maxCostUsd"] = .number(maxCostUsd) }
         return .object(o)
     }
 }

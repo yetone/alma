@@ -183,16 +183,23 @@ struct SelectableUnlessLinked: ViewModifier {
 }
 
 /// A link to the computer's own loopback (localhost:3000) means nothing on
-/// the phone: where an agent's computer can open it, it opens there.
+/// the phone: where an agent's computer can open it, it opens there. A file
+/// an agent names is had from the computer the agent is on.
 struct LoopbackOpensOnComputer: ViewModifier {
     @Environment(\.openOnComputer) private var openOnComputer
+    @Environment(\.herdrComputer) private var computer
+    @Environment(\.herdrMachine) private var machine
     @Environment(AppModel.self) private var app: AppModel?
 
     func body(content: Content) -> some View {
-        if let openOnComputer {
+        if openOnComputer != nil || computer != nil || machine != nil {
             content.environment(\.openURL, OpenURLAction { [weak app] url in
                 if ThreadLink.id(url) != nil || ComposeLink.parse(url) != nil { return ThreadLink.open(url, in: app) } // the root's action, which this one hides
-                guard CodeURL.loopback(url) else { return ThreadLink.web(url, in: app) }
+                if let path = FileLink.path(url) {
+                    MainActor.assumeIsolated { FileLink.open(path, in: app, on: computer, machine: machine) }
+                    return .handled
+                }
+                guard let openOnComputer, CodeURL.loopback(url) else { return ThreadLink.web(url, in: app) }
                 openOnComputer(url)
                 return .handled
             })

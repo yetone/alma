@@ -69,11 +69,13 @@ type inboxScreen struct {
 }
 
 type inboxHub struct {
-	s     *Server
-	h     *leadHost
-	store *inbox.Store
-	poke  func()
-	ws    *wshub.Channel // /ws/inbox
+	s      *Server
+	h      *leadHost
+	store  *inbox.Store
+	poke   func()
+	ws     *wshub.Channel // /ws/inbox
+	phones *inboxPhones
+	blind  bool // under looking: the terminals could not be seen
 	// panesSeen is the hub's word that something about the terminals changed;
 	// most of it (output, titles that spin) is nothing to the inbox.
 	panesSeen func()
@@ -91,8 +93,10 @@ type inboxHub struct {
 	rev     int64
 	screens map[string]*inboxScreen
 	ended   map[string]int64 // thread -> when its turn was told to the clients
-	wake    *time.Timer
-	wakeAt  int64
+	// wordless is the rounds looked at again for their words (wordsWanted).
+	wordless map[string]int64
+	wake     *time.Timer
+	wakeAt   int64
 
 	closing atomic.Bool
 }
@@ -104,6 +108,7 @@ func (s *Server) newInbox() *inboxHub {
 		defer cancel()
 		b.look(ctx)
 	})
+	b.phones = newInboxPhones(s)
 	b.ws = &wshub.Channel{Name: "inbox", Admit: s.admitWS, OnClientOpen: b.greet}
 	var mark string
 	b.panesSeen = later(inboxLookWait, func() {
@@ -592,7 +597,7 @@ func (b *inboxHub) look(ctx context.Context) {
 	now := jsonx.MarshalString(list)
 	b.mu.Lock()
 	changed := !b.looked || now != b.last
-	first := !b.looked
+	first, before := !b.looked, b.items
 	b.items, b.last, b.looked = items, now, true
 	if changed {
 		b.rev++
@@ -603,6 +608,7 @@ func (b *inboxHub) look(ctx context.Context) {
 	if !changed {
 		return
 	}
+	b.phones.changed(before, items, b.blind)
 	b.ws.Broadcast(smallws.Frame(inboxChanged, data, time.Now()), nil)
 	if !(first && len(items) == 0) && b.s.Threads != nil {
 		_ = b.s.Threads.Broadcast(ctx, inboxChanged, json.RawMessage(jsonx.Marshal(data)), nil)
@@ -672,7 +678,9 @@ func (b *inboxHub) collect(ctx context.Context) (items []inbox.Item, wake int64,
 
 	panes := map[string]*herdr.InboxPane{}
 	if b.s.herdrSvc != nil {
-		if list, ok := b.s.herdrSvc.InboxPanes(); ok {
+		list, ok := b.s.herdrSvc.InboxPanes()
+		b.blind = !ok
+		if ok {
 			for i := range list {
 				panes[list[i].ID] = &list[i]
 			}
@@ -952,7 +960,14 @@ func (b *inboxHub) rounds(ctx context.Context, panes map[string]*herdr.InboxPane
 				set = append(set, inbox.Event{Key: key, State: x.Status, At: now})
 			}
 		case "done":
-			if e.State == "finished" || e.State == "old" {
+			if e.State == "old" {
+				continue
+			}
+			if e.State == "finished" {
+				// Its words weren't found when it ended: once more.
+				if e.Preview == "" && x.Up == "" && b.wordsWanted(key, e.At) {
+					set = append(set, e)
+				}
 				continue
 			}
 			n := inbox.Event{Key: key, State: "finished", At: now}
@@ -1012,17 +1027,25 @@ func (b *inboxHub) rounds(ctx context.Context, panes map[string]*herdr.InboxPane
 	return nil
 }
 
+// wordsWanted is whether nothing looked for the words of the round key ended at
+// yet, since Alma started.
+func (b *inboxHub) wordsWanted(key string, at int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.wordless[key] == at {
+		return false
+	}
+	if b.wordless == nil {
+		b.wordless = map[string]int64{}
+	}
+	b.wordless[key] = at
+	return true
+}
+
+// lastSaid is an agent's last words in its latest round, "" for none.
 func (b *inboxHub) lastSaid(ctx context.Context, pane string) string {
-	msgs, err := b.h.HerdrMessages(ctx, pane, 6)
-	if err != nil {
-		return ""
-	}
-	for i := len(msgs) - 1; i >= 0; i-- {
-		if msgs[i].Role == "assistant" && strings.TrimSpace(msgs[i].Text) != "" {
-			return msgs[i].Text
-		}
-	}
-	return ""
+	_, says, _ := b.h.herdrExchange(ctx, pane)
+	return says
 }
 
 func (b *inboxHub) screenOf(pane string) *inboxScreen {
@@ -1126,6 +1149,7 @@ func (b *inboxHub) start(ctx context.Context) {
 
 func (b *inboxHub) stop() {
 	b.closing.Store(true)
+	b.phones.stop()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.wake != nil {

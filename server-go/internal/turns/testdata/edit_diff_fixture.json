@@ -1,0 +1,914 @@
+{
+ "diffs": [
+  {
+   "name": "same",
+   "before": "a\nb\n",
+   "after": "a\nb\n",
+   "diff": "",
+   "tagged": ""
+  },
+  {
+   "name": "one line",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "after": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nten\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "diff": " 7:line 7\n 8:line 8\n 9:line 9\n-10:line 10\n+10:ten\n 11:line 11\n 12:line 12\n 13:line 13",
+   "tagged": " 7#KB:line 7\n 8#VQ:line 8\n 9#XX:line 9\n-10:line 10\n+10#MX:ten\n 11#MV:line 11\n 12#WW:line 12\n 13#JJ:line 13"
+  },
+  {
+   "name": "first line",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "after": "one\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "diff": "-1:line 1\n+1:one\n 2:line 2\n 3:line 3\n 4:line 4",
+   "tagged": "-1:line 1\n+1#HN:one\n 2#YZ:line 2\n 3#ZW:line 3\n 4#NM:line 4"
+  },
+  {
+   "name": "last line",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "after": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\ntwenty\n",
+   "diff": " 17:line 17\n 18:line 18\n 19:line 19\n-20:line 20\n+20:twenty",
+   "tagged": " 17#VZ:line 17\n 18#MW:line 18\n 19#VX:line 19\n-20:line 20\n+20#WB:twenty"
+  },
+  {
+   "name": "two hunks",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "after": "line 1\nline 2\nthree\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nfifteen\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "diff": " 1:line 1\n 2:line 2\n-3:line 3\n+3:three\n 4:line 4\n 5:line 5\n 6:line 6\n...\n 12:line 12\n 13:line 13\n 14:line 14\n-15:line 15\n+15:fifteen\n 16:line 16\n 17:line 17\n 18:line 18",
+   "tagged": " 1#VW:line 1\n 2#YZ:line 2\n-3:line 3\n+3#MV:three\n 4#NM:line 4\n 5#JW:line 5\n 6#PQ:line 6\n...\n 12#WW:line 12\n 13#JJ:line 13\n 14#WN:line 14\n-15:line 15\n+15#KV:fifteen\n 16#ZM:line 16\n 17#VZ:line 17\n 18#MW:line 18"
+  },
+  {
+   "name": "hunks that touch",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "after": "line 1\nline 2\nline 3\nline 4\nfive\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\ntwelve\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "diff": " 2:line 2\n 3:line 3\n 4:line 4\n-5:line 5\n+5:five\n 6:line 6\n 7:line 7\n 8:line 8\n 9:line 9\n 10:line 10\n 11:line 11\n-12:line 12\n+12:twelve\n 13:line 13\n 14:line 14\n 15:line 15",
+   "tagged": " 2#YZ:line 2\n 3#ZW:line 3\n 4#NM:line 4\n-5:line 5\n+5#MS:five\n 6#PQ:line 6\n 7#KB:line 7\n 8#VQ:line 8\n 9#XX:line 9\n 10#KQ:line 10\n 11#MV:line 11\n-12:line 12\n+12#QB:twelve\n 13#JJ:line 13\n 14#WN:line 14\n 15#HR:line 15"
+  },
+  {
+   "name": "one line hidden",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "after": "line 1\nline 2\nline 3\nline 4\nfive\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nthirteen\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "diff": " 2:line 2\n 3:line 3\n 4:line 4\n-5:line 5\n+5:five\n 6:line 6\n 7:line 7\n 8:line 8\n...\n 10:line 10\n 11:line 11\n 12:line 12\n-13:line 13\n+13:thirteen\n 14:line 14\n 15:line 15\n 16:line 16",
+   "tagged": " 2#YZ:line 2\n 3#ZW:line 3\n 4#NM:line 4\n-5:line 5\n+5#MS:five\n 6#PQ:line 6\n 7#KB:line 7\n 8#VQ:line 8\n...\n 10#KQ:line 10\n 11#MV:line 11\n 12#WW:line 12\n-13:line 13\n+13#QX:thirteen\n 14#WN:line 14\n 15#HR:line 15\n 16#ZM:line 16"
+  },
+  {
+   "name": "a line removed",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "after": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "diff": " 4:line 4\n 5:line 5\n 6:line 6\n-7:line 7\n 7:line 8\n 8:line 9\n 9:line 10",
+   "tagged": " 4#NM:line 4\n 5#JW:line 5\n 6#PQ:line 6\n-7:line 7\n 7#VQ:line 8\n 8#XX:line 9\n 9#KQ:line 10"
+  },
+  {
+   "name": "a line in two",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "after": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nx\ny\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n",
+   "diff": " 4:line 4\n 5:line 5\n 6:line 6\n-7:line 7\n+7:x\n+8:y\n 9:line 8\n 10:line 9\n 11:line 10",
+   "tagged": " 4#NM:line 4\n 5#JW:line 5\n 6#PQ:line 6\n-7:line 7\n+7#RT:x\n+8#WY:y\n 9#VQ:line 8\n 10#XX:line 9\n 11#KQ:line 10"
+  },
+  {
+   "name": "all removed",
+   "before": "a\nb\n",
+   "after": "",
+   "diff": "-1:a\n-2:b",
+   "tagged": "-1:a\n-2:b"
+  },
+  {
+   "name": "from nothing",
+   "before": "",
+   "after": "a\nb\n",
+   "diff": "+1:a\n+2:b",
+   "tagged": "+1#ZM:a\n+2#SY:b"
+  },
+  {
+   "name": "newline added",
+   "before": "a\nb",
+   "after": "a\nb\n",
+   "diff": "[The file now ends in a newline.]",
+   "tagged": "[The file now ends in a newline.]"
+  },
+  {
+   "name": "newline removed",
+   "before": "a\nb\n",
+   "after": "a\nb",
+   "diff": "[The file no longer ends in a newline.]",
+   "tagged": "[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "newline and text",
+   "before": "a\nb",
+   "after": "a\nc\n",
+   "diff": " 1:a\n-2:b\n+2:c\n[The file now ends in a newline.]",
+   "tagged": " 1#ZM:a\n-2:b\n+2#NT:c\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "only a newline",
+   "before": "",
+   "after": "\n",
+   "diff": "+1:",
+   "tagged": "+1#QT:"
+  },
+  {
+   "name": "blank lines",
+   "before": "a\n\n\nb\n",
+   "after": "a\n\nb\n",
+   "diff": " 1:a\n 2:\n-3:\n 3:b",
+   "tagged": " 1#ZM:a\n 2#MV:\n-3:\n 3#SY:b"
+  },
+  {
+   "name": "a moved block",
+   "before": "a\nb\nc\nd\ne\nf\n",
+   "after": "d\ne\nf\na\nb\nc\n",
+   "diff": "-1:a\n-2:b\n-3:c\n 1:d\n 2:e\n 3:f\n+4:a\n+5:b\n+6:c",
+   "tagged": "-1:a\n-2:b\n-3:c\n 1#TK:d\n 2#RB:e\n 3#RW:f\n+4#ZM:a\n+5#SY:b\n+6#NT:c"
+  },
+  {
+   "name": "long lines",
+   "before": "x\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOLDbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\ny\n",
+   "after": "x\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaNEWbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\ny\n",
+   "diff": " 1:x\n-2:[400 characters]…aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOLDbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…[303 more characters]\n+2:[400 characters]…aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaNEWbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…[303 more characters]\n 3:y",
+   "tagged": " 1#RT:x\n-2:[400 characters]…aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOLDbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…[303 more characters]\n+2#PH:[400 characters]…aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaNEWbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…[303 more characters]\n 3#WY:y"
+  },
+  {
+   "name": "a cut in an emoji",
+   "before": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀x\n",
+   "after": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀y\n",
+   "diff": "-1:[700 characters]…😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀x\n+1:[700 characters]…😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀y",
+   "tagged": "-1:[700 characters]…😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀x\n+1#NN:[700 characters]…😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀y"
+  },
+  {
+   "name": "an emoji at the clip",
+   "before": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀b\n",
+   "after": "caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀b\n",
+   "diff": "-1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…[3 more characters]\n+1:caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…[3 more characters]",
+   "tagged": "-1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…[3 more characters]\n+1#YB:caaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…[3 more characters]"
+  },
+  {
+   "name": "a long line removed",
+   "before": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOLDbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nx\n",
+   "after": "x\n",
+   "diff": "-1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…[703 more characters]\n 1:x",
+   "tagged": "-1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…[703 more characters]\n 1#RT:x"
+  },
+  {
+   "name": "too many rows",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60\nline 61\nline 62\nline 63\nline 64\nline 65\nline 66\nline 67\nline 68\nline 69\nline 70\nline 71\nline 72\nline 73\nline 74\nline 75\nline 76\nline 77\nline 78\nline 79\nline 80\nline 81\nline 82\nline 83\nline 84\nline 85\nline 86\nline 87\nline 88\nline 89\nline 90\nline 91\nline 92\nline 93\nline 94\nline 95\nline 96\nline 97\nline 98\nline 99\nline 100\nline 101\nline 102\nline 103\nline 104\nline 105\nline 106\nline 107\nline 108\nline 109\nline 110\nline 111\nline 112\nline 113\nline 114\nline 115\nline 116\nline 117\nline 118\nline 119\nline 120\nline 121\nline 122\nline 123\nline 124\nline 125\nline 126\nline 127\nline 128\nline 129\nline 130\nline 131\nline 132\nline 133\nline 134\nline 135\nline 136\nline 137\nline 138\nline 139\nline 140\nline 141\nline 142\nline 143\nline 144\nline 145\nline 146\nline 147\nline 148\nline 149\nline 150\nline 151\nline 152\nline 153\nline 154\nline 155\nline 156\nline 157\nline 158\nline 159\nline 160\nline 161\nline 162\nline 163\nline 164\nline 165\nline 166\nline 167\nline 168\nline 169\nline 170\nline 171\nline 172\nline 173\nline 174\nline 175\nline 176\nline 177\nline 178\nline 179\nline 180\nline 181\nline 182\nline 183\nline 184\nline 185\nline 186\nline 187\nline 188\nline 189\nline 190\nline 191\nline 192\nline 193\nline 194\nline 195\nline 196\nline 197\nline 198\nline 199\nline 200\n",
+   "after": "row 1\nrow 2\nrow 3\nrow 4\nrow 5\nrow 6\nrow 7\nrow 8\nrow 9\nrow 10\nrow 11\nrow 12\nrow 13\nrow 14\nrow 15\nrow 16\nrow 17\nrow 18\nrow 19\nrow 20\nrow 21\nrow 22\nrow 23\nrow 24\nrow 25\nrow 26\nrow 27\nrow 28\nrow 29\nrow 30\nrow 31\nrow 32\nrow 33\nrow 34\nrow 35\nrow 36\nrow 37\nrow 38\nrow 39\nrow 40\nrow 41\nrow 42\nrow 43\nrow 44\nrow 45\nrow 46\nrow 47\nrow 48\nrow 49\nrow 50\nrow 51\nrow 52\nrow 53\nrow 54\nrow 55\nrow 56\nrow 57\nrow 58\nrow 59\nrow 60\nrow 61\nrow 62\nrow 63\nrow 64\nrow 65\nrow 66\nrow 67\nrow 68\nrow 69\nrow 70\nrow 71\nrow 72\nrow 73\nrow 74\nrow 75\nrow 76\nrow 77\nrow 78\nrow 79\nrow 80\nrow 81\nrow 82\nrow 83\nrow 84\nrow 85\nrow 86\nrow 87\nrow 88\nrow 89\nrow 90\nrow 91\nrow 92\nrow 93\nrow 94\nrow 95\nrow 96\nrow 97\nrow 98\nrow 99\nrow 100\nrow 101\nrow 102\nrow 103\nrow 104\nrow 105\nrow 106\nrow 107\nrow 108\nrow 109\nrow 110\nrow 111\nrow 112\nrow 113\nrow 114\nrow 115\nrow 116\nrow 117\nrow 118\nrow 119\nrow 120\nrow 121\nrow 122\nrow 123\nrow 124\nrow 125\nrow 126\nrow 127\nrow 128\nrow 129\nrow 130\nrow 131\nrow 132\nrow 133\nrow 134\nrow 135\nrow 136\nrow 137\nrow 138\nrow 139\nrow 140\nrow 141\nrow 142\nrow 143\nrow 144\nrow 145\nrow 146\nrow 147\nrow 148\nrow 149\nrow 150\nrow 151\nrow 152\nrow 153\nrow 154\nrow 155\nrow 156\nrow 157\nrow 158\nrow 159\nrow 160\nrow 161\nrow 162\nrow 163\nrow 164\nrow 165\nrow 166\nrow 167\nrow 168\nrow 169\nrow 170\nrow 171\nrow 172\nrow 173\nrow 174\nrow 175\nrow 176\nrow 177\nrow 178\nrow 179\nrow 180\nrow 181\nrow 182\nrow 183\nrow 184\nrow 185\nrow 186\nrow 187\nrow 188\nrow 189\nrow 190\nrow 191\nrow 192\nrow 193\nrow 194\nrow 195\nrow 196\nrow 197\nrow 198\nrow 199\nrow 200\n",
+   "diff": "-1:line 1\n-2:line 2\n-3:line 3\n-4:line 4\n-5:line 5\n-6:line 6\n-7:line 7\n-8:line 8\n-9:line 9\n-10:line 10\n-11:line 11\n-12:line 12\n-13:line 13\n-14:line 14\n-15:line 15\n-16:line 16\n-17:line 17\n-18:line 18\n-19:line 19\n-20:line 20\n-21:line 21\n-22:line 22\n-23:line 23\n-24:line 24\n-25:line 25\n-26:line 26\n-27:line 27\n-28:line 28\n-29:line 29\n-30:line 30\n-31:line 31\n-32:line 32\n-33:line 33\n-34:line 34\n-35:line 35\n-36:line 36\n-37:line 37\n-38:line 38\n-39:line 39\n-40:line 40\n-41:line 41\n-42:line 42\n-43:line 43\n-44:line 44\n-45:line 45\n-46:line 46\n-47:line 47\n-48:line 48\n-49:line 49\n-50:line 50\n-51:line 51\n-52:line 52\n-53:line 53\n-54:line 54\n-55:line 55\n-56:line 56\n-57:line 57\n-58:line 58\n-59:line 59\n-60:line 60\n-61:line 61\n-62:line 62\n-63:line 63\n-64:line 64\n-65:line 65\n-66:line 66\n-67:line 67\n-68:line 68\n-69:line 69\n-70:line 70\n-71:line 71\n-72:line 72\n-73:line 73\n-74:line 74\n-75:line 75\n-76:line 76\n-77:line 77\n-78:line 78\n-79:line 79\n-80:line 80\n[320 more changed lines not shown: Read the file from line 1 if you need to see the rest.]",
+   "tagged": "-1:line 1\n-2:line 2\n-3:line 3\n-4:line 4\n-5:line 5\n-6:line 6\n-7:line 7\n-8:line 8\n-9:line 9\n-10:line 10\n-11:line 11\n-12:line 12\n-13:line 13\n-14:line 14\n-15:line 15\n-16:line 16\n-17:line 17\n-18:line 18\n-19:line 19\n-20:line 20\n-21:line 21\n-22:line 22\n-23:line 23\n-24:line 24\n-25:line 25\n-26:line 26\n-27:line 27\n-28:line 28\n-29:line 29\n-30:line 30\n-31:line 31\n-32:line 32\n-33:line 33\n-34:line 34\n-35:line 35\n-36:line 36\n-37:line 37\n-38:line 38\n-39:line 39\n-40:line 40\n-41:line 41\n-42:line 42\n-43:line 43\n-44:line 44\n-45:line 45\n-46:line 46\n-47:line 47\n-48:line 48\n-49:line 49\n-50:line 50\n-51:line 51\n-52:line 52\n-53:line 53\n-54:line 54\n-55:line 55\n-56:line 56\n-57:line 57\n-58:line 58\n-59:line 59\n-60:line 60\n-61:line 61\n-62:line 62\n-63:line 63\n-64:line 64\n-65:line 65\n-66:line 66\n-67:line 67\n-68:line 68\n-69:line 69\n-70:line 70\n-71:line 71\n-72:line 72\n-73:line 73\n-74:line 74\n-75:line 75\n-76:line 76\n-77:line 77\n-78:line 78\n-79:line 79\n-80:line 80\n[320 more changed lines not shown: Read the file from line 1 if you need to see the rest.]"
+  },
+  {
+   "name": "too many characters",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60\n",
+   "after": "1 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n2 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n3 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n4 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n5 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n6 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n7 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n8 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n9 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n10 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n11 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n12 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n13 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n14 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n15 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n16 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n17 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n18 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n19 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n20 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n21 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n22 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n23 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n24 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n25 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n26 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n27 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n28 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n29 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n30 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n31 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n32 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n33 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n34 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n35 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n36 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n37 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n38 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n39 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n40 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n41 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n42 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n43 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n44 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n45 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n46 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n47 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n48 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n49 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n50 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n51 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n52 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n53 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n54 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n55 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n56 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n57 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n58 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n59 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n60 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n",
+   "diff": "-1:line 1\n-2:line 2\n-3:line 3\n-4:line 4\n-5:line 5\n-6:line 6\n-7:line 7\n-8:line 8\n-9:line 9\n-10:line 10\n-11:line 11\n-12:line 12\n-13:line 13\n-14:line 14\n-15:line 15\n-16:line 16\n-17:line 17\n-18:line 18\n-19:line 19\n-20:line 20\n-21:line 21\n-22:line 22\n-23:line 23\n-24:line 24\n-25:line 25\n-26:line 26\n-27:line 27\n-28:line 28\n-29:line 29\n-30:line 30\n-31:line 31\n-32:line 32\n-33:line 33\n-34:line 34\n-35:line 35\n-36:line 36\n-37:line 37\n-38:line 38\n-39:line 39\n-40:line 40\n-41:line 41\n-42:line 42\n-43:line 43\n-44:line 44\n-45:line 45\n-46:line 46\n-47:line 47\n-48:line 48\n-49:line 49\n-50:line 50\n-51:line 51\n-52:line 52\n-53:line 53\n-54:line 54\n-55:line 55\n-56:line 56\n-57:line 57\n-58:line 58\n-59:line 59\n-60:line 60\n+1:1 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+2:2 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+3:3 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+4:4 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+5:5 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+6:6 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+7:7 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+8:8 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+9:9 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+10:10 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+11:11 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+12:12 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+13:13 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+14:14 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+15:15 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+16:16 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n[44 more changed lines not shown: Read the file from line 17 if you need to see the rest.]",
+   "tagged": "-1:line 1\n-2:line 2\n-3:line 3\n-4:line 4\n-5:line 5\n-6:line 6\n-7:line 7\n-8:line 8\n-9:line 9\n-10:line 10\n-11:line 11\n-12:line 12\n-13:line 13\n-14:line 14\n-15:line 15\n-16:line 16\n-17:line 17\n-18:line 18\n-19:line 19\n-20:line 20\n-21:line 21\n-22:line 22\n-23:line 23\n-24:line 24\n-25:line 25\n-26:line 26\n-27:line 27\n-28:line 28\n-29:line 29\n-30:line 30\n-31:line 31\n-32:line 32\n-33:line 33\n-34:line 34\n-35:line 35\n-36:line 36\n-37:line 37\n-38:line 38\n-39:line 39\n-40:line 40\n-41:line 41\n-42:line 42\n-43:line 43\n-44:line 44\n-45:line 45\n-46:line 46\n-47:line 47\n-48:line 48\n-49:line 49\n-50:line 50\n-51:line 51\n-52:line 52\n-53:line 53\n-54:line 54\n-55:line 55\n-56:line 56\n-57:line 57\n-58:line 58\n-59:line 59\n-60:line 60\n+1#VY:1 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+2#QK:2 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+3#MH:3 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+4#KW:4 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+5#BR:5 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+6#SS:6 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+7#KJ:7 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+8#VB:8 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+9#QV:9 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+10#JH:10 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+11#XX:11 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+12#MY:12 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+13#ZH:13 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+14#TB:14 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+15#XH:15 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n+16#TX:16 zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz\n[44 more changed lines not shown: Read the file from line 17 if you need to see the rest.]"
+  },
+  {
+   "name": "too many changes",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60\nline 61\nline 62\nline 63\nline 64\nline 65\nline 66\nline 67\nline 68\nline 69\nline 70\nline 71\nline 72\nline 73\nline 74\nline 75\nline 76\nline 77\nline 78\nline 79\nline 80\nline 81\nline 82\nline 83\nline 84\nline 85\nline 86\nline 87\nline 88\nline 89\nline 90\nline 91\nline 92\nline 93\nline 94\nline 95\nline 96\nline 97\nline 98\nline 99\nline 100\nline 101\nline 102\nline 103\nline 104\nline 105\nline 106\nline 107\nline 108\nline 109\nline 110\nline 111\nline 112\nline 113\nline 114\nline 115\nline 116\nline 117\nline 118\nline 119\nline 120\nline 121\nline 122\nline 123\nline 124\nline 125\nline 126\nline 127\nline 128\nline 129\nline 130\nline 131\nline 132\nline 133\nline 134\nline 135\nline 136\nline 137\nline 138\nline 139\nline 140\nline 141\nline 142\nline 143\nline 144\nline 145\nline 146\nline 147\nline 148\nline 149\nline 150\nline 151\nline 152\nline 153\nline 154\nline 155\nline 156\nline 157\nline 158\nline 159\nline 160\nline 161\nline 162\nline 163\nline 164\nline 165\nline 166\nline 167\nline 168\nline 169\nline 170\nline 171\nline 172\nline 173\nline 174\nline 175\nline 176\nline 177\nline 178\nline 179\nline 180\nline 181\nline 182\nline 183\nline 184\nline 185\nline 186\nline 187\nline 188\nline 189\nline 190\nline 191\nline 192\nline 193\nline 194\nline 195\nline 196\nline 197\nline 198\nline 199\nline 200\nline 201\nline 202\nline 203\nline 204\nline 205\nline 206\nline 207\nline 208\nline 209\nline 210\nline 211\nline 212\nline 213\nline 214\nline 215\nline 216\nline 217\nline 218\nline 219\nline 220\nline 221\nline 222\nline 223\nline 224\nline 225\nline 226\nline 227\nline 228\nline 229\nline 230\nline 231\nline 232\nline 233\nline 234\nline 235\nline 236\nline 237\nline 238\nline 239\nline 240\nline 241\nline 242\nline 243\nline 244\nline 245\nline 246\nline 247\nline 248\nline 249\nline 250\nline 251\nline 252\nline 253\nline 254\nline 255\nline 256\nline 257\nline 258\nline 259\nline 260\nline 261\nline 262\nline 263\nline 264\nline 265\nline 266\nline 267\nline 268\nline 269\nline 270\nline 271\nline 272\nline 273\nline 274\nline 275\nline 276\nline 277\nline 278\nline 279\nline 280\nline 281\nline 282\nline 283\nline 284\nline 285\nline 286\nline 287\nline 288\nline 289\nline 290\nline 291\nline 292\nline 293\nline 294\nline 295\nline 296\nline 297\nline 298\nline 299\nline 300\nline 301\nline 302\nline 303\nline 304\nline 305\nline 306\nline 307\nline 308\nline 309\nline 310\nline 311\nline 312\nline 313\nline 314\nline 315\nline 316\nline 317\nline 318\nline 319\nline 320\nline 321\nline 322\nline 323\nline 324\nline 325\nline 326\nline 327\nline 328\nline 329\nline 330\nline 331\nline 332\nline 333\nline 334\nline 335\nline 336\nline 337\nline 338\nline 339\nline 340\nline 341\nline 342\nline 343\nline 344\nline 345\nline 346\nline 347\nline 348\nline 349\nline 350\nline 351\nline 352\nline 353\nline 354\nline 355\nline 356\nline 357\nline 358\nline 359\nline 360\nline 361\nline 362\nline 363\nline 364\nline 365\nline 366\nline 367\nline 368\nline 369\nline 370\nline 371\nline 372\nline 373\nline 374\nline 375\nline 376\nline 377\nline 378\nline 379\nline 380\nline 381\nline 382\nline 383\nline 384\nline 385\nline 386\nline 387\nline 388\nline 389\nline 390\nline 391\nline 392\nline 393\nline 394\nline 395\nline 396\nline 397\nline 398\nline 399\nline 400\nline 401\nline 402\nline 403\nline 404\nline 405\nline 406\nline 407\nline 408\nline 409\nline 410\nline 411\nline 412\nline 413\nline 414\nline 415\nline 416\nline 417\nline 418\nline 419\nline 420\nline 421\nline 422\nline 423\nline 424\nline 425\nline 426\nline 427\nline 428\nline 429\nline 430\nline 431\nline 432\nline 433\nline 434\nline 435\nline 436\nline 437\nline 438\nline 439\nline 440\nline 441\nline 442\nline 443\nline 444\nline 445\nline 446\nline 447\nline 448\nline 449\nline 450\nline 451\nline 452\nline 453\nline 454\nline 455\nline 456\nline 457\nline 458\nline 459\nline 460\nline 461\nline 462\nline 463\nline 464\nline 465\nline 466\nline 467\nline 468\nline 469\nline 470\nline 471\nline 472\nline 473\nline 474\nline 475\nline 476\nline 477\nline 478\nline 479\nline 480\nline 481\nline 482\nline 483\nline 484\nline 485\nline 486\nline 487\nline 488\nline 489\nline 490\nline 491\nline 492\nline 493\nline 494\nline 495\nline 496\nline 497\nline 498\nline 499\nline 500\nline 501\nline 502\nline 503\nline 504\nline 505\nline 506\nline 507\nline 508\nline 509\nline 510\nline 511\nline 512\nline 513\nline 514\nline 515\nline 516\nline 517\nline 518\nline 519\nline 520\nline 521\nline 522\nline 523\nline 524\nline 525\nline 526\nline 527\nline 528\nline 529\nline 530\nline 531\nline 532\nline 533\nline 534\nline 535\nline 536\nline 537\nline 538\nline 539\nline 540\nline 541\nline 542\nline 543\nline 544\nline 545\nline 546\nline 547\nline 548\nline 549\nline 550\nline 551\nline 552\nline 553\nline 554\nline 555\nline 556\nline 557\nline 558\nline 559\nline 560\nline 561\nline 562\nline 563\nline 564\nline 565\nline 566\nline 567\nline 568\nline 569\nline 570\nline 571\nline 572\nline 573\nline 574\nline 575\nline 576\nline 577\nline 578\nline 579\nline 580\nline 581\nline 582\nline 583\nline 584\nline 585\nline 586\nline 587\nline 588\nline 589\nline 590\nline 591\nline 592\nline 593\nline 594\nline 595\nline 596\nline 597\nline 598\nline 599\nline 600\nline 601\nline 602\nline 603\nline 604\nline 605\nline 606\nline 607\nline 608\nline 609\nline 610\nline 611\nline 612\nline 613\nline 614\nline 615\nline 616\nline 617\nline 618\nline 619\nline 620\nline 621\nline 622\nline 623\nline 624\nline 625\nline 626\nline 627\nline 628\nline 629\nline 630\nline 631\nline 632\nline 633\nline 634\nline 635\nline 636\nline 637\nline 638\nline 639\nline 640\nline 641\nline 642\nline 643\nline 644\nline 645\nline 646\nline 647\nline 648\nline 649\nline 650\nline 651\nline 652\nline 653\nline 654\nline 655\nline 656\nline 657\nline 658\nline 659\nline 660\nline 661\nline 662\nline 663\nline 664\nline 665\nline 666\nline 667\nline 668\nline 669\nline 670\nline 671\nline 672\nline 673\nline 674\nline 675\nline 676\nline 677\nline 678\nline 679\nline 680\nline 681\nline 682\nline 683\nline 684\nline 685\nline 686\nline 687\nline 688\nline 689\nline 690\nline 691\nline 692\nline 693\nline 694\nline 695\nline 696\nline 697\nline 698\nline 699\nline 700\n",
+   "after": "row 1\nrow 2\nrow 3\nrow 4\nrow 5\nrow 6\nrow 7\nrow 8\nrow 9\nrow 10\nrow 11\nrow 12\nrow 13\nrow 14\nrow 15\nrow 16\nrow 17\nrow 18\nrow 19\nrow 20\nrow 21\nrow 22\nrow 23\nrow 24\nrow 25\nrow 26\nrow 27\nrow 28\nrow 29\nrow 30\nrow 31\nrow 32\nrow 33\nrow 34\nrow 35\nrow 36\nrow 37\nrow 38\nrow 39\nrow 40\nrow 41\nrow 42\nrow 43\nrow 44\nrow 45\nrow 46\nrow 47\nrow 48\nrow 49\nrow 50\nrow 51\nrow 52\nrow 53\nrow 54\nrow 55\nrow 56\nrow 57\nrow 58\nrow 59\nrow 60\nrow 61\nrow 62\nrow 63\nrow 64\nrow 65\nrow 66\nrow 67\nrow 68\nrow 69\nrow 70\nrow 71\nrow 72\nrow 73\nrow 74\nrow 75\nrow 76\nrow 77\nrow 78\nrow 79\nrow 80\nrow 81\nrow 82\nrow 83\nrow 84\nrow 85\nrow 86\nrow 87\nrow 88\nrow 89\nrow 90\nrow 91\nrow 92\nrow 93\nrow 94\nrow 95\nrow 96\nrow 97\nrow 98\nrow 99\nrow 100\nrow 101\nrow 102\nrow 103\nrow 104\nrow 105\nrow 106\nrow 107\nrow 108\nrow 109\nrow 110\nrow 111\nrow 112\nrow 113\nrow 114\nrow 115\nrow 116\nrow 117\nrow 118\nrow 119\nrow 120\nrow 121\nrow 122\nrow 123\nrow 124\nrow 125\nrow 126\nrow 127\nrow 128\nrow 129\nrow 130\nrow 131\nrow 132\nrow 133\nrow 134\nrow 135\nrow 136\nrow 137\nrow 138\nrow 139\nrow 140\nrow 141\nrow 142\nrow 143\nrow 144\nrow 145\nrow 146\nrow 147\nrow 148\nrow 149\nrow 150\nrow 151\nrow 152\nrow 153\nrow 154\nrow 155\nrow 156\nrow 157\nrow 158\nrow 159\nrow 160\nrow 161\nrow 162\nrow 163\nrow 164\nrow 165\nrow 166\nrow 167\nrow 168\nrow 169\nrow 170\nrow 171\nrow 172\nrow 173\nrow 174\nrow 175\nrow 176\nrow 177\nrow 178\nrow 179\nrow 180\nrow 181\nrow 182\nrow 183\nrow 184\nrow 185\nrow 186\nrow 187\nrow 188\nrow 189\nrow 190\nrow 191\nrow 192\nrow 193\nrow 194\nrow 195\nrow 196\nrow 197\nrow 198\nrow 199\nrow 200\nrow 201\nrow 202\nrow 203\nrow 204\nrow 205\nrow 206\nrow 207\nrow 208\nrow 209\nrow 210\nrow 211\nrow 212\nrow 213\nrow 214\nrow 215\nrow 216\nrow 217\nrow 218\nrow 219\nrow 220\nrow 221\nrow 222\nrow 223\nrow 224\nrow 225\nrow 226\nrow 227\nrow 228\nrow 229\nrow 230\nrow 231\nrow 232\nrow 233\nrow 234\nrow 235\nrow 236\nrow 237\nrow 238\nrow 239\nrow 240\nrow 241\nrow 242\nrow 243\nrow 244\nrow 245\nrow 246\nrow 247\nrow 248\nrow 249\nrow 250\nrow 251\nrow 252\nrow 253\nrow 254\nrow 255\nrow 256\nrow 257\nrow 258\nrow 259\nrow 260\nrow 261\nrow 262\nrow 263\nrow 264\nrow 265\nrow 266\nrow 267\nrow 268\nrow 269\nrow 270\nrow 271\nrow 272\nrow 273\nrow 274\nrow 275\nrow 276\nrow 277\nrow 278\nrow 279\nrow 280\nrow 281\nrow 282\nrow 283\nrow 284\nrow 285\nrow 286\nrow 287\nrow 288\nrow 289\nrow 290\nrow 291\nrow 292\nrow 293\nrow 294\nrow 295\nrow 296\nrow 297\nrow 298\nrow 299\nrow 300\nrow 301\nrow 302\nrow 303\nrow 304\nrow 305\nrow 306\nrow 307\nrow 308\nrow 309\nrow 310\nrow 311\nrow 312\nrow 313\nrow 314\nrow 315\nrow 316\nrow 317\nrow 318\nrow 319\nrow 320\nrow 321\nrow 322\nrow 323\nrow 324\nrow 325\nrow 326\nrow 327\nrow 328\nrow 329\nrow 330\nrow 331\nrow 332\nrow 333\nrow 334\nrow 335\nrow 336\nrow 337\nrow 338\nrow 339\nrow 340\nrow 341\nrow 342\nrow 343\nrow 344\nrow 345\nrow 346\nrow 347\nrow 348\nrow 349\nrow 350\nrow 351\nrow 352\nrow 353\nrow 354\nrow 355\nrow 356\nrow 357\nrow 358\nrow 359\nrow 360\nrow 361\nrow 362\nrow 363\nrow 364\nrow 365\nrow 366\nrow 367\nrow 368\nrow 369\nrow 370\nrow 371\nrow 372\nrow 373\nrow 374\nrow 375\nrow 376\nrow 377\nrow 378\nrow 379\nrow 380\nrow 381\nrow 382\nrow 383\nrow 384\nrow 385\nrow 386\nrow 387\nrow 388\nrow 389\nrow 390\nrow 391\nrow 392\nrow 393\nrow 394\nrow 395\nrow 396\nrow 397\nrow 398\nrow 399\nrow 400\nrow 401\nrow 402\nrow 403\nrow 404\nrow 405\nrow 406\nrow 407\nrow 408\nrow 409\nrow 410\nrow 411\nrow 412\nrow 413\nrow 414\nrow 415\nrow 416\nrow 417\nrow 418\nrow 419\nrow 420\nrow 421\nrow 422\nrow 423\nrow 424\nrow 425\nrow 426\nrow 427\nrow 428\nrow 429\nrow 430\nrow 431\nrow 432\nrow 433\nrow 434\nrow 435\nrow 436\nrow 437\nrow 438\nrow 439\nrow 440\nrow 441\nrow 442\nrow 443\nrow 444\nrow 445\nrow 446\nrow 447\nrow 448\nrow 449\nrow 450\nrow 451\nrow 452\nrow 453\nrow 454\nrow 455\nrow 456\nrow 457\nrow 458\nrow 459\nrow 460\nrow 461\nrow 462\nrow 463\nrow 464\nrow 465\nrow 466\nrow 467\nrow 468\nrow 469\nrow 470\nrow 471\nrow 472\nrow 473\nrow 474\nrow 475\nrow 476\nrow 477\nrow 478\nrow 479\nrow 480\nrow 481\nrow 482\nrow 483\nrow 484\nrow 485\nrow 486\nrow 487\nrow 488\nrow 489\nrow 490\nrow 491\nrow 492\nrow 493\nrow 494\nrow 495\nrow 496\nrow 497\nrow 498\nrow 499\nrow 500\nrow 501\nrow 502\nrow 503\nrow 504\nrow 505\nrow 506\nrow 507\nrow 508\nrow 509\nrow 510\nrow 511\nrow 512\nrow 513\nrow 514\nrow 515\nrow 516\nrow 517\nrow 518\nrow 519\nrow 520\nrow 521\nrow 522\nrow 523\nrow 524\nrow 525\nrow 526\nrow 527\nrow 528\nrow 529\nrow 530\nrow 531\nrow 532\nrow 533\nrow 534\nrow 535\nrow 536\nrow 537\nrow 538\nrow 539\nrow 540\nrow 541\nrow 542\nrow 543\nrow 544\nrow 545\nrow 546\nrow 547\nrow 548\nrow 549\nrow 550\nrow 551\nrow 552\nrow 553\nrow 554\nrow 555\nrow 556\nrow 557\nrow 558\nrow 559\nrow 560\nrow 561\nrow 562\nrow 563\nrow 564\nrow 565\nrow 566\nrow 567\nrow 568\nrow 569\nrow 570\nrow 571\nrow 572\nrow 573\nrow 574\nrow 575\nrow 576\nrow 577\nrow 578\nrow 579\nrow 580\nrow 581\nrow 582\nrow 583\nrow 584\nrow 585\nrow 586\nrow 587\nrow 588\nrow 589\nrow 590\nrow 591\nrow 592\nrow 593\nrow 594\nrow 595\nrow 596\nrow 597\nrow 598\nrow 599\nrow 600\nrow 601\nrow 602\nrow 603\nrow 604\nrow 605\nrow 606\nrow 607\nrow 608\nrow 609\nrow 610\nrow 611\nrow 612\nrow 613\nrow 614\nrow 615\nrow 616\nrow 617\nrow 618\nrow 619\nrow 620\nrow 621\nrow 622\nrow 623\nrow 624\nrow 625\nrow 626\nrow 627\nrow 628\nrow 629\nrow 630\nrow 631\nrow 632\nrow 633\nrow 634\nrow 635\nrow 636\nrow 637\nrow 638\nrow 639\nrow 640\nrow 641\nrow 642\nrow 643\nrow 644\nrow 645\nrow 646\nrow 647\nrow 648\nrow 649\nrow 650\nrow 651\nrow 652\nrow 653\nrow 654\nrow 655\nrow 656\nrow 657\nrow 658\nrow 659\nrow 660\nrow 661\nrow 662\nrow 663\nrow 664\nrow 665\nrow 666\nrow 667\nrow 668\nrow 669\nrow 670\nrow 671\nrow 672\nrow 673\nrow 674\nrow 675\nrow 676\nrow 677\nrow 678\nrow 679\nrow 680\nrow 681\nrow 682\nrow 683\nrow 684\nrow 685\nrow 686\nrow 687\nrow 688\nrow 689\nrow 690\nrow 691\nrow 692\nrow 693\nrow 694\nrow 695\nrow 696\nrow 697\nrow 698\nrow 699\nrow 700\n",
+   "diff": "[Too many changed lines to show. The change is in lines 1-700 of the file: Read them if you need to see it.]",
+   "tagged": "[Too many changed lines to show. The change is in lines 1-700 of the file: Read them if you need to see it.]"
+  },
+  {
+   "name": "just under too many",
+   "before": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60\nline 61\nline 62\nline 63\nline 64\nline 65\nline 66\nline 67\nline 68\nline 69\nline 70\nline 71\nline 72\nline 73\nline 74\nline 75\nline 76\nline 77\nline 78\nline 79\nline 80\nline 81\nline 82\nline 83\nline 84\nline 85\nline 86\nline 87\nline 88\nline 89\nline 90\nline 91\nline 92\nline 93\nline 94\nline 95\nline 96\nline 97\nline 98\nline 99\nline 100\nline 101\nline 102\nline 103\nline 104\nline 105\nline 106\nline 107\nline 108\nline 109\nline 110\nline 111\nline 112\nline 113\nline 114\nline 115\nline 116\nline 117\nline 118\nline 119\nline 120\nline 121\nline 122\nline 123\nline 124\nline 125\nline 126\nline 127\nline 128\nline 129\nline 130\nline 131\nline 132\nline 133\nline 134\nline 135\nline 136\nline 137\nline 138\nline 139\nline 140\nline 141\nline 142\nline 143\nline 144\nline 145\nline 146\nline 147\nline 148\nline 149\nline 150\nline 151\nline 152\nline 153\nline 154\nline 155\nline 156\nline 157\nline 158\nline 159\nline 160\nline 161\nline 162\nline 163\nline 164\nline 165\nline 166\nline 167\nline 168\nline 169\nline 170\nline 171\nline 172\nline 173\nline 174\nline 175\nline 176\nline 177\nline 178\nline 179\nline 180\nline 181\nline 182\nline 183\nline 184\nline 185\nline 186\nline 187\nline 188\nline 189\nline 190\nline 191\nline 192\nline 193\nline 194\nline 195\nline 196\nline 197\nline 198\nline 199\nline 200\nline 201\nline 202\nline 203\nline 204\nline 205\nline 206\nline 207\nline 208\nline 209\nline 210\nline 211\nline 212\nline 213\nline 214\nline 215\nline 216\nline 217\nline 218\nline 219\nline 220\nline 221\nline 222\nline 223\nline 224\nline 225\nline 226\nline 227\nline 228\nline 229\nline 230\nline 231\nline 232\nline 233\nline 234\nline 235\nline 236\nline 237\nline 238\nline 239\nline 240\nline 241\nline 242\nline 243\nline 244\nline 245\nline 246\nline 247\nline 248\nline 249\nline 250\nline 251\nline 252\nline 253\nline 254\nline 255\nline 256\nline 257\nline 258\nline 259\nline 260\nline 261\nline 262\nline 263\nline 264\nline 265\nline 266\nline 267\nline 268\nline 269\nline 270\nline 271\nline 272\nline 273\nline 274\nline 275\nline 276\nline 277\nline 278\nline 279\nline 280\nline 281\nline 282\nline 283\nline 284\nline 285\nline 286\nline 287\nline 288\nline 289\nline 290\nline 291\nline 292\nline 293\nline 294\nline 295\nline 296\nline 297\nline 298\nline 299\nline 300\nline 301\nline 302\nline 303\nline 304\nline 305\nline 306\nline 307\nline 308\nline 309\nline 310\nline 311\nline 312\nline 313\nline 314\nline 315\nline 316\nline 317\nline 318\nline 319\nline 320\nline 321\nline 322\nline 323\nline 324\nline 325\nline 326\nline 327\nline 328\nline 329\nline 330\nline 331\nline 332\nline 333\nline 334\nline 335\nline 336\nline 337\nline 338\nline 339\nline 340\nline 341\nline 342\nline 343\nline 344\nline 345\nline 346\nline 347\nline 348\nline 349\nline 350\nline 351\nline 352\nline 353\nline 354\nline 355\nline 356\nline 357\nline 358\nline 359\nline 360\nline 361\nline 362\nline 363\nline 364\nline 365\nline 366\nline 367\nline 368\nline 369\nline 370\nline 371\nline 372\nline 373\nline 374\nline 375\nline 376\nline 377\nline 378\nline 379\nline 380\nline 381\nline 382\nline 383\nline 384\nline 385\nline 386\nline 387\nline 388\nline 389\nline 390\nline 391\nline 392\nline 393\nline 394\nline 395\nline 396\nline 397\nline 398\nline 399\nline 400\nline 401\nline 402\nline 403\nline 404\nline 405\nline 406\nline 407\nline 408\nline 409\nline 410\nline 411\nline 412\nline 413\nline 414\nline 415\nline 416\nline 417\nline 418\nline 419\nline 420\nline 421\nline 422\nline 423\nline 424\nline 425\nline 426\nline 427\nline 428\nline 429\nline 430\nline 431\nline 432\nline 433\nline 434\nline 435\nline 436\nline 437\nline 438\nline 439\nline 440\nline 441\nline 442\nline 443\nline 444\nline 445\nline 446\nline 447\nline 448\nline 449\nline 450\nline 451\nline 452\nline 453\nline 454\nline 455\nline 456\nline 457\nline 458\nline 459\nline 460\nline 461\nline 462\nline 463\nline 464\nline 465\nline 466\nline 467\nline 468\nline 469\nline 470\nline 471\nline 472\nline 473\nline 474\nline 475\nline 476\nline 477\nline 478\nline 479\nline 480\nline 481\nline 482\nline 483\nline 484\nline 485\nline 486\nline 487\nline 488\nline 489\nline 490\nline 491\nline 492\nline 493\nline 494\nline 495\nline 496\nline 497\nline 498\nline 499\nline 500\n",
+   "after": "row 1\nrow 2\nrow 3\nrow 4\nrow 5\nrow 6\nrow 7\nrow 8\nrow 9\nrow 10\nrow 11\nrow 12\nrow 13\nrow 14\nrow 15\nrow 16\nrow 17\nrow 18\nrow 19\nrow 20\nrow 21\nrow 22\nrow 23\nrow 24\nrow 25\nrow 26\nrow 27\nrow 28\nrow 29\nrow 30\nrow 31\nrow 32\nrow 33\nrow 34\nrow 35\nrow 36\nrow 37\nrow 38\nrow 39\nrow 40\nrow 41\nrow 42\nrow 43\nrow 44\nrow 45\nrow 46\nrow 47\nrow 48\nrow 49\nrow 50\nrow 51\nrow 52\nrow 53\nrow 54\nrow 55\nrow 56\nrow 57\nrow 58\nrow 59\nrow 60\nrow 61\nrow 62\nrow 63\nrow 64\nrow 65\nrow 66\nrow 67\nrow 68\nrow 69\nrow 70\nrow 71\nrow 72\nrow 73\nrow 74\nrow 75\nrow 76\nrow 77\nrow 78\nrow 79\nrow 80\nrow 81\nrow 82\nrow 83\nrow 84\nrow 85\nrow 86\nrow 87\nrow 88\nrow 89\nrow 90\nrow 91\nrow 92\nrow 93\nrow 94\nrow 95\nrow 96\nrow 97\nrow 98\nrow 99\nrow 100\nrow 101\nrow 102\nrow 103\nrow 104\nrow 105\nrow 106\nrow 107\nrow 108\nrow 109\nrow 110\nrow 111\nrow 112\nrow 113\nrow 114\nrow 115\nrow 116\nrow 117\nrow 118\nrow 119\nrow 120\nrow 121\nrow 122\nrow 123\nrow 124\nrow 125\nrow 126\nrow 127\nrow 128\nrow 129\nrow 130\nrow 131\nrow 132\nrow 133\nrow 134\nrow 135\nrow 136\nrow 137\nrow 138\nrow 139\nrow 140\nrow 141\nrow 142\nrow 143\nrow 144\nrow 145\nrow 146\nrow 147\nrow 148\nrow 149\nrow 150\nrow 151\nrow 152\nrow 153\nrow 154\nrow 155\nrow 156\nrow 157\nrow 158\nrow 159\nrow 160\nrow 161\nrow 162\nrow 163\nrow 164\nrow 165\nrow 166\nrow 167\nrow 168\nrow 169\nrow 170\nrow 171\nrow 172\nrow 173\nrow 174\nrow 175\nrow 176\nrow 177\nrow 178\nrow 179\nrow 180\nrow 181\nrow 182\nrow 183\nrow 184\nrow 185\nrow 186\nrow 187\nrow 188\nrow 189\nrow 190\nrow 191\nrow 192\nrow 193\nrow 194\nrow 195\nrow 196\nrow 197\nrow 198\nrow 199\nrow 200\nrow 201\nrow 202\nrow 203\nrow 204\nrow 205\nrow 206\nrow 207\nrow 208\nrow 209\nrow 210\nrow 211\nrow 212\nrow 213\nrow 214\nrow 215\nrow 216\nrow 217\nrow 218\nrow 219\nrow 220\nrow 221\nrow 222\nrow 223\nrow 224\nrow 225\nrow 226\nrow 227\nrow 228\nrow 229\nrow 230\nrow 231\nrow 232\nrow 233\nrow 234\nrow 235\nrow 236\nrow 237\nrow 238\nrow 239\nrow 240\nrow 241\nrow 242\nrow 243\nrow 244\nrow 245\nrow 246\nrow 247\nrow 248\nrow 249\nrow 250\nrow 251\nrow 252\nrow 253\nrow 254\nrow 255\nrow 256\nrow 257\nrow 258\nrow 259\nrow 260\nrow 261\nrow 262\nrow 263\nrow 264\nrow 265\nrow 266\nrow 267\nrow 268\nrow 269\nrow 270\nrow 271\nrow 272\nrow 273\nrow 274\nrow 275\nrow 276\nrow 277\nrow 278\nrow 279\nrow 280\nrow 281\nrow 282\nrow 283\nrow 284\nrow 285\nrow 286\nrow 287\nrow 288\nrow 289\nrow 290\nrow 291\nrow 292\nrow 293\nrow 294\nrow 295\nrow 296\nrow 297\nrow 298\nrow 299\nrow 300\nrow 301\nrow 302\nrow 303\nrow 304\nrow 305\nrow 306\nrow 307\nrow 308\nrow 309\nrow 310\nrow 311\nrow 312\nrow 313\nrow 314\nrow 315\nrow 316\nrow 317\nrow 318\nrow 319\nrow 320\nrow 321\nrow 322\nrow 323\nrow 324\nrow 325\nrow 326\nrow 327\nrow 328\nrow 329\nrow 330\nrow 331\nrow 332\nrow 333\nrow 334\nrow 335\nrow 336\nrow 337\nrow 338\nrow 339\nrow 340\nrow 341\nrow 342\nrow 343\nrow 344\nrow 345\nrow 346\nrow 347\nrow 348\nrow 349\nrow 350\nrow 351\nrow 352\nrow 353\nrow 354\nrow 355\nrow 356\nrow 357\nrow 358\nrow 359\nrow 360\nrow 361\nrow 362\nrow 363\nrow 364\nrow 365\nrow 366\nrow 367\nrow 368\nrow 369\nrow 370\nrow 371\nrow 372\nrow 373\nrow 374\nrow 375\nrow 376\nrow 377\nrow 378\nrow 379\nrow 380\nrow 381\nrow 382\nrow 383\nrow 384\nrow 385\nrow 386\nrow 387\nrow 388\nrow 389\nrow 390\nrow 391\nrow 392\nrow 393\nrow 394\nrow 395\nrow 396\nrow 397\nrow 398\nrow 399\nrow 400\nrow 401\nrow 402\nrow 403\nrow 404\nrow 405\nrow 406\nrow 407\nrow 408\nrow 409\nrow 410\nrow 411\nrow 412\nrow 413\nrow 414\nrow 415\nrow 416\nrow 417\nrow 418\nrow 419\nrow 420\nrow 421\nrow 422\nrow 423\nrow 424\nrow 425\nrow 426\nrow 427\nrow 428\nrow 429\nrow 430\nrow 431\nrow 432\nrow 433\nrow 434\nrow 435\nrow 436\nrow 437\nrow 438\nrow 439\nrow 440\nrow 441\nrow 442\nrow 443\nrow 444\nrow 445\nrow 446\nrow 447\nrow 448\nrow 449\nrow 450\nrow 451\nrow 452\nrow 453\nrow 454\nrow 455\nrow 456\nrow 457\nrow 458\nrow 459\nrow 460\nrow 461\nrow 462\nrow 463\nrow 464\nrow 465\nrow 466\nrow 467\nrow 468\nrow 469\nrow 470\nrow 471\nrow 472\nrow 473\nrow 474\nrow 475\nrow 476\nrow 477\nrow 478\nrow 479\nrow 480\nrow 481\nrow 482\nrow 483\nrow 484\nrow 485\nrow 486\nrow 487\nrow 488\nrow 489\nrow 490\nrow 491\nrow 492\nrow 493\nrow 494\nrow 495\nrow 496\nrow 497\nrow 498\nrow 499\nrow 500\n",
+   "diff": "-1:line 1\n-2:line 2\n-3:line 3\n-4:line 4\n-5:line 5\n-6:line 6\n-7:line 7\n-8:line 8\n-9:line 9\n-10:line 10\n-11:line 11\n-12:line 12\n-13:line 13\n-14:line 14\n-15:line 15\n-16:line 16\n-17:line 17\n-18:line 18\n-19:line 19\n-20:line 20\n-21:line 21\n-22:line 22\n-23:line 23\n-24:line 24\n-25:line 25\n-26:line 26\n-27:line 27\n-28:line 28\n-29:line 29\n-30:line 30\n-31:line 31\n-32:line 32\n-33:line 33\n-34:line 34\n-35:line 35\n-36:line 36\n-37:line 37\n-38:line 38\n-39:line 39\n-40:line 40\n-41:line 41\n-42:line 42\n-43:line 43\n-44:line 44\n-45:line 45\n-46:line 46\n-47:line 47\n-48:line 48\n-49:line 49\n-50:line 50\n-51:line 51\n-52:line 52\n-53:line 53\n-54:line 54\n-55:line 55\n-56:line 56\n-57:line 57\n-58:line 58\n-59:line 59\n-60:line 60\n-61:line 61\n-62:line 62\n-63:line 63\n-64:line 64\n-65:line 65\n-66:line 66\n-67:line 67\n-68:line 68\n-69:line 69\n-70:line 70\n-71:line 71\n-72:line 72\n-73:line 73\n-74:line 74\n-75:line 75\n-76:line 76\n-77:line 77\n-78:line 78\n-79:line 79\n-80:line 80\n[920 more changed lines not shown: Read the file from line 1 if you need to see the rest.]",
+   "tagged": "-1:line 1\n-2:line 2\n-3:line 3\n-4:line 4\n-5:line 5\n-6:line 6\n-7:line 7\n-8:line 8\n-9:line 9\n-10:line 10\n-11:line 11\n-12:line 12\n-13:line 13\n-14:line 14\n-15:line 15\n-16:line 16\n-17:line 17\n-18:line 18\n-19:line 19\n-20:line 20\n-21:line 21\n-22:line 22\n-23:line 23\n-24:line 24\n-25:line 25\n-26:line 26\n-27:line 27\n-28:line 28\n-29:line 29\n-30:line 30\n-31:line 31\n-32:line 32\n-33:line 33\n-34:line 34\n-35:line 35\n-36:line 36\n-37:line 37\n-38:line 38\n-39:line 39\n-40:line 40\n-41:line 41\n-42:line 42\n-43:line 43\n-44:line 44\n-45:line 45\n-46:line 46\n-47:line 47\n-48:line 48\n-49:line 49\n-50:line 50\n-51:line 51\n-52:line 52\n-53:line 53\n-54:line 54\n-55:line 55\n-56:line 56\n-57:line 57\n-58:line 58\n-59:line 59\n-60:line 60\n-61:line 61\n-62:line 62\n-63:line 63\n-64:line 64\n-65:line 65\n-66:line 66\n-67:line 67\n-68:line 68\n-69:line 69\n-70:line 70\n-71:line 71\n-72:line 72\n-73:line 73\n-74:line 74\n-75:line 75\n-76:line 76\n-77:line 77\n-78:line 78\n-79:line 79\n-80:line 80\n[920 more changed lines not shown: Read the file from line 1 if you need to see the rest.]"
+  },
+  {
+   "name": "wide characters",
+   "before": "日本\n語\n",
+   "after": "日本\n語!\n",
+   "diff": " 1:日本\n-2:語\n+2:語!",
+   "tagged": " 1#VH:日本\n-2:語\n+2#KV:語!"
+  },
+  {
+   "name": "random 0",
+   "before": "é\nif (x) {\n\treturn y;",
+   "after": "é\nif (x) {\n",
+   "diff": " 1:é\n 2:if (x) {\n-3:\treturn y;\n[The file now ends in a newline.]",
+   "tagged": " 1#TB:é\n 2#PK:if (x) {\n-3:\treturn y;\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 1",
+   "before": "// note\né\n    y += 1;\n😀 done\n    y += 1;\n😀 done\n}\n}\n😀 done\n\treturn y;\n// note\nreturn x;\n    y += 1;\n}\n    y += 1;\n\n}\n😀 done\né\n    y += 1;\n\treturn y;\n\treturn y;\nif (x) {\n\treturn y;\n    y += 1;\n\treturn y;\nif (x) {\nreturn x;\nreturn x;\n    y += 1;\nreturn x;\nif (x) {\n",
+   "after": "// note\né\n    y += 1;\n😀 done\n    y += 1;\n😀 done\n    y += 1;\n😀 done\n\treturn y;\nif (x) {\né\n}\n    y += 1;\n\n}\n😀 done\né\n    y += 1;\n\treturn y;\n\treturn y;\nif (x) {\n\treturn y;\n    y += 1;\n\treturn y;\nif (x) {\nreturn x;\nreturn x;\n    y += 1;\nreturn x;\nif (x) {\n",
+   "diff": " 4:😀 done\n 5:    y += 1;\n 6:😀 done\n-7:}\n-8:}\n+7:    y += 1;\n 8:😀 done\n 9:\treturn y;\n-11:// note\n-12:return x;\n-13:    y += 1;\n+10:if (x) {\n+11:é\n 12:}\n 13:    y += 1;\n 14:",
+   "tagged": " 4#VJ:😀 done\n 5#HR:    y += 1;\n 6#VJ:😀 done\n-7:}\n-8:}\n+7#HR:    y += 1;\n 8#VJ:😀 done\n 9#HX:\treturn y;\n-11:// note\n-12:return x;\n-13:    y += 1;\n+10#PK:if (x) {\n+11#TB:é\n 12#YJ:}\n 13#HR:    y += 1;\n 14#YJ:"
+  },
+  {
+   "name": "random 2",
+   "before": "    y += 1;\n\nreturn x;\n😀 done\n\n\treturn y;\n\nif (x) {\nif (x) {\n\treturn y;\n// note\n😀 done\n    y += 1;\n\n",
+   "after": "    y += 1;\n\nreturn x;\n😀 done\n\nreturn x;\n\treturn y;\n\nif (x) {\nif (x) {\n\treturn y;\n",
+   "diff": " 3:return x;\n 4:😀 done\n 5:\n+6:return x;\n 7:\treturn y;\n 8:\n 9:if (x) {\n 10:if (x) {\n 11:\treturn y;\n-11:// note\n-12:😀 done\n-13:    y += 1;\n-14:",
+   "tagged": " 3#VH:return x;\n 4#VJ:😀 done\n 5#ZP:\n+6#VH:return x;\n 7#HX:\treturn y;\n 8#ZX:\n 9#PK:if (x) {\n 10#PK:if (x) {\n 11#HX:\treturn y;\n-11:// note\n-12:😀 done\n-13:    y += 1;\n-14:"
+  },
+  {
+   "name": "random 3",
+   "before": "if (x) {\nif (x) {\nreturn x;",
+   "after": "if (x) {\n\treturn y;\n}\nif (x) {\nreturn x;\n// note\n😀 done\n😀 done\n",
+   "diff": " 1:if (x) {\n+2:\treturn y;\n+3:}\n 4:if (x) {\n 5:return x;\n+6:// note\n+7:😀 done\n+8:😀 done\n[The file now ends in a newline.]",
+   "tagged": " 1#PK:if (x) {\n+2#HX:\treturn y;\n+3#XN:}\n 4#PK:if (x) {\n 5#VH:return x;\n+6#KP:// note\n+7#VJ:😀 done\n+8#VJ:😀 done\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 4",
+   "before": "}\né\n😀 done\né\n\treturn y;\n// note\nreturn x;\nreturn x;\n    y += 1;\n",
+   "after": "}\né\n😀 done\né\n\treturn y;\n// note\n\n😀 done\nif (x) {\nreturn x;\nreturn x;\n    y += 1;\n",
+   "diff": " 4:é\n 5:\treturn y;\n 6:// note\n+7:\n+8:😀 done\n+9:if (x) {\n 10:return x;\n 11:return x;\n 12:    y += 1;",
+   "tagged": " 4#TB:é\n 5#HX:\treturn y;\n 6#KP:// note\n+7#ZQ:\n+8#VJ:😀 done\n+9#PK:if (x) {\n 10#VH:return x;\n 11#VH:return x;\n 12#HR:    y += 1;"
+  },
+  {
+   "name": "random 5",
+   "before": "😀 done\n😀 done\nreturn x;\n\n    y += 1;\nreturn x;\n\nreturn x;\n// note\n\treturn y;\n\treturn y;\né\n    y += 1;\n// note\n}\nif (x) {\nif (x) {\n\treturn y;\nif (x) {\n// note\né\n\nreturn x;\nreturn x;\n    y += 1;\n\treturn y;\n\treturn y;\nreturn x;\n// note\n}\n}\n    y += 1;\né\nreturn x;\nreturn x;\n😀 done\n",
+   "after": "😀 done\n😀 done\nreturn x;\n\n    y += 1;\nreturn x;\n\nreturn x;\n// note\n\treturn y;\n\treturn y;\né\n    y += 1;\n// note\n}\nif (x) {\n😀 done\nreturn x;\nif (x) {\n\treturn y;\nif (x) {\n// note\né\n\n    y += 1;\n    y += 1;\nreturn x;\n    y += 1;\n\treturn y;\n\treturn y;\nreturn x;\n// note\n}\n}\n    y += 1;\né\nreturn x;\nreturn x;\n😀 done\n",
+   "diff": " 14:// note\n 15:}\n 16:if (x) {\n+17:😀 done\n+18:return x;\n 19:if (x) {\n 20:\treturn y;\n 21:if (x) {\n 22:// note\n 23:é\n 24:\n-23:return x;\n+25:    y += 1;\n+26:    y += 1;\n 27:return x;\n 28:    y += 1;\n 29:\treturn y;",
+   "tagged": " 14#KP:// note\n 15#KQ:}\n 16#PK:if (x) {\n+17#VJ:😀 done\n+18#VH:return x;\n 19#PK:if (x) {\n 20#HX:\treturn y;\n 21#PK:if (x) {\n 22#KP:// note\n 23#TB:é\n 24#ZW:\n-23:return x;\n+25#HR:    y += 1;\n+26#HR:    y += 1;\n 27#VH:return x;\n 28#HR:    y += 1;\n 29#HX:\treturn y;"
+  },
+  {
+   "name": "random 6",
+   "before": "return x;\n    y += 1;\n}\n",
+   "after": "}\né\nreturn x;\n// note\n",
+   "diff": "-1:return x;\n-2:    y += 1;\n 1:}\n+2:é\n+3:return x;\n+4:// note",
+   "tagged": "-1:return x;\n-2:    y += 1;\n 1#WW:}\n+2#TB:é\n+3#VH:return x;\n+4#KP:// note"
+  },
+  {
+   "name": "random 7",
+   "before": "😀 done\n😀 done\nreturn x;\n\treturn y;\n\né\n    y += 1;\n\n}\n// note\n\treturn y;\né\nreturn x;\n\n\treturn y;\n}\n\n😀 done\n\n😀 done\n😀 done\n// note\nreturn x;\n\treturn y;\n😀 done\né\n    y += 1;\n    y += 1;\né\n😀 done\n// note\nif (x) {\nreturn x;\n    y += 1;\n\n    y += 1;\n",
+   "after": "😀 done\n\treturn y;\n    y += 1;\né\n\treturn y;\n\né\n    y += 1;\n\n}\n// note\n\treturn y;\né\nreturn x;\n\n\treturn y;\n}\n\treturn y;\n😀 done\n\n😀 done\nreturn x;\n😀 done\n// note\n\treturn y;\né\n    y += 1;\n    y += 1;\né\n😀 done\n// note\nif (x) {\n    y += 1;\n\n    y += 1;",
+   "diff": " 1:😀 done\n-2:😀 done\n-3:return x;\n 2:\treturn y;\n+3:    y += 1;\n+4:é\n+5:\treturn y;\n 6:\n 7:é\n 8:    y += 1;\n...\n 15:\n 16:\treturn y;\n 17:}\n-17:\n+18:\treturn y;\n 19:😀 done\n 20:\n 21:😀 done\n+22:return x;\n 23:😀 done\n 24:// note\n-23:return x;\n 25:\treturn y;\n-25:😀 done\n 26:é\n 27:    y += 1;\n 28:    y += 1;\n...\n 30:😀 done\n 31:// note\n 32:if (x) {\n-33:return x;\n 33:    y += 1;\n 34:\n 35:    y += 1;\n[The file no longer ends in a newline.]",
+   "tagged": " 1#VJ:😀 done\n-2:😀 done\n-3:return x;\n 2#HX:\treturn y;\n+3#HR:    y += 1;\n+4#TB:é\n+5#HX:\treturn y;\n 6#NR:\n 7#TB:é\n 8#HR:    y += 1;\n...\n 15#MW:\n 16#HX:\treturn y;\n 17#BQ:}\n-17:\n+18#HX:\treturn y;\n 19#VJ:😀 done\n 20#WK:\n 21#VJ:😀 done\n+22#VH:return x;\n 23#VJ:😀 done\n 24#KP:// note\n-23:return x;\n 25#HX:\treturn y;\n-25:😀 done\n 26#TB:é\n 27#HR:    y += 1;\n 28#HR:    y += 1;\n...\n 30#VJ:😀 done\n 31#KP:// note\n 32#PK:if (x) {\n-33:return x;\n 33#HR:    y += 1;\n 34#WR:\n 35#HR:    y += 1;\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 8",
+   "before": "// note\né\nif (x) {\n\treturn y;\nif (x) {\né\n😀 done\nreturn x;\nreturn x;\nif (x) {\nif (x) {\n\treturn y;\n😀 done\n// note\n// note\n😀 done\n\treturn y;\n}\n}",
+   "after": "// note\né\nif (x) {\n\treturn y;\nif (x) {\né\n    y += 1;\né\n    y += 1;\né\n😀 done\n\n😀 done\n// note\n// note\n😀 done\n\treturn y;\n}\n}\n",
+   "diff": " 4:\treturn y;\n 5:if (x) {\n 6:é\n+7:    y += 1;\n+8:é\n+9:    y += 1;\n+10:é\n 11:😀 done\n-8:return x;\n-9:return x;\n-10:if (x) {\n-11:if (x) {\n-12:\treturn y;\n+12:\n 13:😀 done\n 14:// note\n 15:// note\n[The file now ends in a newline.]",
+   "tagged": " 4#HX:\treturn y;\n 5#PK:if (x) {\n 6#TB:é\n+7#HR:    y += 1;\n+8#TB:é\n+9#HR:    y += 1;\n+10#TB:é\n 11#VJ:😀 done\n-8:return x;\n-9:return x;\n-10:if (x) {\n-11:if (x) {\n-12:\treturn y;\n+12#MH:\n 13#VJ:😀 done\n 14#KP:// note\n 15#KP:// note\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 9",
+   "before": "return x;\nif (x) {\n// note\n// note\nreturn x;\n}\n}\nif (x) {\n😀 done\n    y += 1;\nif (x) {\nif (x) {\n// note\n\n// note\nreturn x;\n// note\n\treturn y;\n\n    y += 1;\n\treturn y;\n",
+   "after": "return x;\nif (x) {\n// note\n// note\nreturn x;\n    y += 1;\n}\n😀 done\n    y += 1;\nif (x) {\nif (x) {\n// note\n\nreturn x;\n    y += 1;\nreturn x;\nif (x) {\n\treturn y;\n\n    y += 1;\n\treturn y;",
+   "diff": " 3:// note\n 4:// note\n 5:return x;\n+6:    y += 1;\n 7:}\n-7:}\n-8:if (x) {\n 8:😀 done\n 9:    y += 1;\n 10:if (x) {\n 11:if (x) {\n 12:// note\n 13:\n-15:// note\n 14:return x;\n-17:// note\n+15:    y += 1;\n+16:return x;\n+17:if (x) {\n 18:\treturn y;\n 19:\n 20:    y += 1;\n[The file no longer ends in a newline.]",
+   "tagged": " 3#KP:// note\n 4#KP:// note\n 5#VH:return x;\n+6#HR:    y += 1;\n 7#XP:}\n-7:}\n-8:if (x) {\n 8#VJ:😀 done\n 9#HR:    y += 1;\n 10#PK:if (x) {\n 11#PK:if (x) {\n 12#KP:// note\n 13#NM:\n-15:// note\n 14#VH:return x;\n-17:// note\n+15#HR:    y += 1;\n+16#VH:return x;\n+17#PK:if (x) {\n 18#HX:\treturn y;\n 19#MZ:\n 20#HR:    y += 1;\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 10",
+   "before": "// note\n}\nreturn x;\nif (x) {\n\treturn y;\nreturn x;\n\treturn y;\n// note\né\n}\n// note\n\nif (x) {\né\n    y += 1;\n    y += 1;\n// note\nreturn x;\n// note\n\treturn y;\n😀 done\né\n// note\né\n}\né\n\né\n// note\n😀 done\nreturn x;\né\n}\n\treturn y;\n\n",
+   "after": "// note\n}\nreturn x;\n}\n\treturn y;\n// note\né\n}\n// note\n😀 done\n}\nreturn x;\n\nif (x) {\né\n\n// note\n    y += 1;\n    y += 1;\n// note\nreturn x;\n// note\n    y += 1;\n😀 done\né\n// note\né\n\n// note\n😀 done\nreturn x;\né\n}\n\treturn y;\n\n",
+   "diff": " 1:// note\n 2:}\n 3:return x;\n-4:if (x) {\n+4:}\n 5:\treturn y;\n-6:return x;\n-7:\treturn y;\n 6:// note\n 7:é\n 8:}\n 9:// note\n+10:😀 done\n+11:}\n+12:return x;\n 13:\n 14:if (x) {\n 15:é\n+16:\n+17:// note\n 18:    y += 1;\n 19:    y += 1;\n 20:// note\n 21:return x;\n 22:// note\n-20:\treturn y;\n+23:    y += 1;\n 24:😀 done\n 25:é\n 26:// note\n 27:é\n-25:}\n-26:é\n 28:\n-28:é\n 29:// note\n 30:😀 done\n 31:return x;",
+   "tagged": " 1#KP:// note\n 2#RN:}\n 3#VH:return x;\n-4:if (x) {\n+4#WH:}\n 5#HX:\treturn y;\n-6:return x;\n-7:\treturn y;\n 6#KP:// note\n 7#TB:é\n 8#JV:}\n 9#KP:// note\n+10#VJ:😀 done\n+11#SS:}\n+12#VH:return x;\n 13#NM:\n 14#PK:if (x) {\n 15#TB:é\n+16#TJ:\n+17#KP:// note\n 18#HR:    y += 1;\n 19#HR:    y += 1;\n 20#KP:// note\n 21#VH:return x;\n 22#KP:// note\n-20:\treturn y;\n+23#HR:    y += 1;\n 24#VJ:😀 done\n 25#TB:é\n 26#KP:// note\n 27#TB:é\n-25:}\n-26:é\n 28#KK:\n-28:é\n 29#KP:// note\n 30#VJ:😀 done\n 31#VH:return x;"
+  },
+  {
+   "name": "random 11",
+   "before": "\treturn y;\n// note\né\n\n}\n\n// note\nreturn x;\n\treturn y;\n\n😀 done\nif (x) {\n// note\n\treturn y;\nreturn x;\nreturn x;\n// note\nif (x) {\n// note\n}\nif (x) {\n    y += 1;\n😀 done\nreturn x;\n    y += 1;\n\n\n    y += 1;\nif (x) {\n    y += 1;\n\treturn y;\n\treturn y;\n}\n}\n    y += 1;\n😀 done\n}\n// note\n    y += 1;\n",
+   "after": "\treturn y;\n// note\né\n\n}\n\treturn y;\nreturn x;\n\treturn y;\n\n😀 done\nif (x) {\n// note\n\treturn y;\nreturn x;\nreturn x;\n// note\nif (x) {\n    y += 1;\n😀 done\nreturn x;\n    y += 1;\n\n\n    y += 1;\n😀 done\né\n\treturn y;\n}\n}\n    y += 1;\n😀 done\n    y += 1;\n",
+   "diff": " 3:é\n 4:\n 5:}\n-6:\n-7:// note\n+6:\treturn y;\n 7:return x;\n 8:\treturn y;\n 9:\n...\n 15:return x;\n 16:// note\n 17:if (x) {\n-19:// note\n-20:}\n-21:if (x) {\n 18:    y += 1;\n 19:😀 done\n 20:return x;\n...\n 22:\n 23:\n 24:    y += 1;\n-29:if (x) {\n-30:    y += 1;\n+25:😀 done\n+26:é\n 27:\treturn y;\n-32:\treturn y;\n 28:}\n 29:}\n 30:    y += 1;\n 31:😀 done\n-37:}\n-38:// note\n 32:    y += 1;",
+   "tagged": " 3#TB:é\n 4#SW:\n 5#VR:}\n-6:\n-7:// note\n+6#HX:\treturn y;\n 7#VH:return x;\n 8#HX:\treturn y;\n 9#RN:\n...\n 15#VH:return x;\n 16#KP:// note\n 17#PK:if (x) {\n-19:// note\n-20:}\n-21:if (x) {\n 18#HR:    y += 1;\n 19#VJ:😀 done\n 20#VH:return x;\n...\n 22#TW:\n 23#WK:\n 24#HR:    y += 1;\n-29:if (x) {\n-30:    y += 1;\n+25#VJ:😀 done\n+26#TB:é\n 27#HX:\treturn y;\n-32:\treturn y;\n 28#PJ:}\n 29#XP:}\n 30#HR:    y += 1;\n 31#VJ:😀 done\n-37:}\n-38:// note\n 32#HR:    y += 1;"
+  },
+  {
+   "name": "random 12",
+   "before": "\treturn y;\n\n\né\n// note\n\treturn y;\nreturn x;\nreturn x;\nif (x) {\n\né\n",
+   "after": "\treturn y;\n\n\né\n// note\n\treturn y;\nreturn x;\nreturn x;\nif (x) {\n\né",
+   "diff": "[The file no longer ends in a newline.]",
+   "tagged": "[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 13",
+   "before": "    y += 1;\né\n\n// note\né\n    y += 1;\né\n    y += 1;\né\nreturn x;\nif (x) {\n\treturn y;\n\treturn y;\n\treturn y;\n\n😀 done\n😀 done\né\n\treturn y;\nif (x) {\n\treturn y;\né\nif (x) {\n}\nif (x) {\n    y += 1;\n}\nreturn x;\n}\né\n",
+   "after": "    y += 1;\né\n}\n    y += 1;\n// note\né\n    y += 1;\né\n    y += 1;\né\nreturn x;\n}\n}\n\treturn y;\n\n😀 done\n😀 done\né\n\treturn y;\nif (x) {\n\treturn y;\nif (x) {\n}\nif (x) {\n    y += 1;\n// note\n}\né\n😀 done\n\n    y += 1;",
+   "diff": " 1:    y += 1;\n 2:é\n-3:\n+3:}\n+4:    y += 1;\n 5:// note\n 6:é\n 7:    y += 1;\n...\n 9:    y += 1;\n 10:é\n 11:return x;\n-11:if (x) {\n+12:}\n+13:}\n 14:\treturn y;\n-13:\treturn y;\n-14:\treturn y;\n 15:\n 16:😀 done\n 17:😀 done\n...\n 19:\treturn y;\n 20:if (x) {\n 21:\treturn y;\n-22:é\n 22:if (x) {\n 23:}\n 24:if (x) {\n 25:    y += 1;\n+26:// note\n 27:}\n-28:return x;\n-29:}\n 28:é\n+29:😀 done\n+30:\n+31:    y += 1;\n[The file no longer ends in a newline.]",
+   "tagged": " 1#HR:    y += 1;\n 2#TB:é\n-3:\n+3#XN:}\n+4#HR:    y += 1;\n 5#KP:// note\n 6#TB:é\n 7#HR:    y += 1;\n...\n 9#HR:    y += 1;\n 10#TB:é\n 11#VH:return x;\n-11:if (x) {\n+12#YJ:}\n+13#ZP:}\n 14#HX:\treturn y;\n-13:\treturn y;\n-14:\treturn y;\n 15#MW:\n 16#VJ:😀 done\n 17#VJ:😀 done\n...\n 19#HX:\treturn y;\n 20#PK:if (x) {\n 21#HX:\treturn y;\n-22:é\n 22#PK:if (x) {\n 23#VN:}\n 24#PK:if (x) {\n 25#HR:    y += 1;\n+26#KP:// note\n 27#YJ:}\n-28:return x;\n-29:}\n 28#TB:é\n+29#VJ:😀 done\n+30#HP:\n+31#HR:    y += 1;\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 14",
+   "before": "\nif (x) {\n}\n\n}\n// note\n// note\n    y += 1;\n    y += 1;\n\n\n    y += 1;\n😀 done\né\n}\n\treturn y;\n    y += 1;\n😀 done\n\nif (x) {\nreturn x;\n}\nif (x) {\n// note\né\n}\n",
+   "after": "\n}\n\treturn y;\né\nif (x) {\n}\n\n}\n\n}\n😀 done\n    y += 1;\n\n\n\n\n😀 done\né\n}\n\treturn y;\n    y += 1;\n😀 done\n\nif (x) {\nreturn x;\n}\nif (x) {\n// note\né\n}\n",
+   "diff": " 1:\n+2:}\n+3:\treturn y;\n+4:é\n 5:if (x) {\n 6:}\n 7:\n 8:}\n-6:// note\n-7:// note\n+9:\n+10:}\n+11:😀 done\n 12:    y += 1;\n-9:    y += 1;\n 13:\n 14:\n-12:    y += 1;\n+15:\n+16:\n 17:😀 done\n 18:é\n 19:}",
+   "tagged": " 1#QT:\n+2#RN:}\n+3#HX:\treturn y;\n+4#TB:é\n 5#PK:if (x) {\n 6#JH:}\n 7#ZQ:\n 8#JV:}\n-6:// note\n-7:// note\n+9#RN:\n+10#NT:}\n+11#VJ:😀 done\n 12#HR:    y += 1;\n-9:    y += 1;\n 13#NM:\n 14#YJ:\n-12:    y += 1;\n+15#MW:\n+16#TJ:\n 17#VJ:😀 done\n 18#TB:é\n 19#BB:}"
+  },
+  {
+   "name": "random 15",
+   "before": "if (x) {\n    y += 1;\nif (x) {\né\nreturn x;\n😀 done\n// note\n😀 done\né\nif (x) {\nif (x) {\n}\n\n\né\nreturn x;\n😀 done\n// note\n\treturn y;\n\treturn y;\n    y += 1;\nif (x) {\n😀 done\n😀 done",
+   "after": "if (x) {\n    y += 1;\nreturn x;\n😀 done\n// note\nif (x) {\n}\n}\n// note\n}\n// note\n\treturn y;\n\treturn y;\n    y += 1;\nif (x) {\n😀 done\n😀 done\nif (x) {\nreturn x;\n    y += 1;",
+   "diff": " 1:if (x) {\n 2:    y += 1;\n-3:if (x) {\n-4:é\n 3:return x;\n 4:😀 done\n 5:// note\n-8:😀 done\n-9:é\n 6:if (x) {\n-11:if (x) {\n 7:}\n-13:\n-14:\n-15:é\n-16:return x;\n-17:😀 done\n+8:}\n 9:// note\n+10:}\n+11:// note\n 12:\treturn y;\n 13:\treturn y;\n 14:    y += 1;\n 15:if (x) {\n 16:😀 done\n 17:😀 done\n+18:if (x) {\n+19:return x;\n+20:    y += 1;",
+   "tagged": " 1#PK:if (x) {\n 2#HR:    y += 1;\n-3:if (x) {\n-4:é\n 3#VH:return x;\n 4#VJ:😀 done\n 5#KP:// note\n-8:😀 done\n-9:é\n 6#PK:if (x) {\n-11:if (x) {\n 7#XP:}\n-13:\n-14:\n-15:é\n-16:return x;\n-17:😀 done\n+8#JV:}\n 9#KP:// note\n+10#NT:}\n+11#KP:// note\n 12#HX:\treturn y;\n 13#HX:\treturn y;\n 14#HR:    y += 1;\n 15#PK:if (x) {\n 16#VJ:😀 done\n 17#VJ:😀 done\n+18#PK:if (x) {\n+19#VH:return x;\n+20#HR:    y += 1;"
+  },
+  {
+   "name": "random 16",
+   "before": "return x;\nreturn x;\n    y += 1;\n    y += 1;\né\nreturn x;\n}\n}\n\n}\n\n",
+   "after": "return x;\nreturn x;\n    y += 1;\n    y += 1;\né\nreturn x;\n}\n}\nif (x) {\nif (x) {\n",
+   "diff": " 6:return x;\n 7:}\n 8:}\n-9:\n-10:}\n-11:\n+9:if (x) {\n+10:if (x) {",
+   "tagged": " 6#VH:return x;\n 7#XP:}\n 8#JV:}\n-9:\n-10:}\n-11:\n+9#PK:if (x) {\n+10#PK:if (x) {"
+  },
+  {
+   "name": "random 17",
+   "before": "if (x) {\n// note\n    y += 1;\n    y += 1;\n}\nif (x) {\n}\n\treturn y;\n😀 done\n😀 done\nreturn x;\né\nreturn x;\n// note\n\treturn y;\nif (x) {\n\treturn y;\n\treturn y;\nif (x) {\n\treturn y;\n\n\nreturn x;\n\treturn y;\nreturn x;\n}\n}\n}\n\n\n}\n😀 done\nif (x) {\nreturn x;\nreturn x;\n// note\n    y += 1;\n// note\n\n",
+   "after": "if (x) {\n// note\n    y += 1;\n}\nif (x) {\n}\n\treturn y;\n😀 done\n    y += 1;\nreturn x;\né\nreturn x;\n// note\n\treturn y;\nif (x) {\n\treturn y;\n\treturn y;\nif (x) {\n\n\nif (x) {\n\treturn y;\n\né\n😀 done\n\nreturn x;\n\treturn y;\nreturn x;\n}\n}\n}\n\n\n}\n😀 done\nif (x) {\nreturn x;\nreturn x;\nif (x) {\n// note\n    y += 1;\n// note\n",
+   "diff": " 1:if (x) {\n 2:// note\n 3:    y += 1;\n-4:    y += 1;\n 4:}\n 5:if (x) {\n 6:}\n 7:\treturn y;\n 8:😀 done\n-10:😀 done\n+9:    y += 1;\n 10:return x;\n 11:é\n 12:return x;\n...\n 16:\treturn y;\n 17:\treturn y;\n 18:if (x) {\n+19:\n+20:\n+21:if (x) {\n 22:\treturn y;\n 23:\n+24:é\n+25:😀 done\n 26:\n 27:return x;\n 28:\treturn y;\n...\n 37:if (x) {\n 38:return x;\n 39:return x;\n+40:if (x) {\n 41:// note\n 42:    y += 1;\n 43:// note\n-39:",
+   "tagged": " 1#PK:if (x) {\n 2#KP:// note\n 3#HR:    y += 1;\n-4:    y += 1;\n 4#WH:}\n 5#PK:if (x) {\n 6#JH:}\n 7#HX:\treturn y;\n 8#VJ:😀 done\n-10:😀 done\n+9#HR:    y += 1;\n 10#VH:return x;\n 11#TB:é\n 12#VH:return x;\n...\n 16#HX:\treturn y;\n 17#HX:\treturn y;\n 18#PK:if (x) {\n+19#MZ:\n+20#WK:\n+21#PK:if (x) {\n 22#HX:\treturn y;\n 23#WK:\n+24#TB:é\n+25#VJ:😀 done\n 26#KV:\n 27#VH:return x;\n 28#HX:\treturn y;\n...\n 37#PK:if (x) {\n 38#VH:return x;\n 39#VH:return x;\n+40#PK:if (x) {\n 41#KP:// note\n 42#HR:    y += 1;\n 43#KP:// note\n-39:"
+  },
+  {
+   "name": "random 18",
+   "before": "// note\nif (x) {\nif (x) {\n\n}\né\nif (x) {\n// note\nif (x) {\nif (x) {\n    y += 1;\n// note\n    y += 1;\n// note\n    y += 1;\n}\n}\nreturn x;\nreturn x;\n😀 done\né\nif (x) {\n\n\né\né\n}\n    y += 1;\n",
+   "after": "// note\n    y += 1;\n}\n\n}\né\nif (x) {\né\n\treturn y;\nif (x) {\nif (x) {\nif (x) {\n    y += 1;\n// note\n    y += 1;\n// note\n\n}\nreturn x;\nreturn x;\n😀 done\né\nif (x) {\n\n\n}\n    y += 1;\n",
+   "diff": " 1:// note\n-2:if (x) {\n-3:if (x) {\n+2:    y += 1;\n+3:}\n 4:\n 5:}\n 6:é\n 7:if (x) {\n-8:// note\n+8:é\n+9:\treturn y;\n 10:if (x) {\n 11:if (x) {\n+12:if (x) {\n 13:    y += 1;\n 14:// note\n 15:    y += 1;\n 16:// note\n-15:    y += 1;\n+17:\n 18:}\n-17:}\n 19:return x;\n 20:return x;\n 21:😀 done\n...\n 23:if (x) {\n 24:\n 25:\n-25:é\n-26:é\n 26:}\n 27:    y += 1;",
+   "tagged": " 1#KP:// note\n-2:if (x) {\n-3:if (x) {\n+2#HR:    y += 1;\n+3#XN:}\n 4#SW:\n 5#VR:}\n 6#TB:é\n 7#PK:if (x) {\n-8:// note\n+8#TB:é\n+9#HX:\treturn y;\n 10#PK:if (x) {\n 11#PK:if (x) {\n+12#PK:if (x) {\n 13#HR:    y += 1;\n 14#KP:// note\n 15#HR:    y += 1;\n 16#KP:// note\n-15:    y += 1;\n+17#QP:\n 18#KS:}\n-17:}\n 19#VH:return x;\n 20#VH:return x;\n 21#VJ:😀 done\n...\n 23#PK:if (x) {\n 24#ZW:\n 25#YT:\n-25:é\n-26:é\n 26#HQ:}\n 27#HR:    y += 1;"
+  },
+  {
+   "name": "random 19",
+   "before": "}\n// note\n    y += 1;\n    y += 1;\n// note\n}\n\treturn y;\n// note\n\n😀 done\n}\nif (x) {\n}\n// note\n}\n    y += 1;\n// note\né\nreturn x;\n// note\n\nreturn x;\n😀 done\n    y += 1;\n\treturn y;\n😀 done\n\treturn y;\n😀 done\n    y += 1;\n// note\nreturn x;\n\treturn y;\nif (x) {\nif (x) {\nreturn x;\n\n",
+   "after": "}\n// note\n    y += 1;\né\n😀 done\n\treturn y;\n// note\nif (x) {\n\n😀 done\n}\nif (x) {\n}\n\treturn y;\n// note\n    y += 1;\n// note\né\nreturn x;\n// note\n\nreturn x;\n😀 done\n    y += 1;\n\treturn y;\n😀 done\n\treturn y;\n😀 done\n    y += 1;\n// note\nreturn x;\n\treturn y;\n}\nif (x) {\nif (x) {\nreturn x;\n\n",
+   "diff": " 1:}\n 2:// note\n 3:    y += 1;\n-4:    y += 1;\n-5:// note\n-6:}\n+4:é\n+5:😀 done\n 6:\treturn y;\n 7:// note\n+8:if (x) {\n 9:\n 10:😀 done\n 11:}\n 12:if (x) {\n 13:}\n+14:\treturn y;\n 15:// note\n-15:}\n 16:    y += 1;\n 17:// note\n 18:é\n...\n 30:// note\n 31:return x;\n 32:\treturn y;\n+33:}\n 34:if (x) {\n 35:if (x) {\n 36:return x;",
+   "tagged": " 1#WW:}\n 2#KP:// note\n 3#HR:    y += 1;\n-4:    y += 1;\n-5:// note\n-6:}\n+4#TB:é\n+5#VJ:😀 done\n 6#HX:\treturn y;\n 7#KP:// note\n+8#PK:if (x) {\n 9#RN:\n 10#VJ:😀 done\n 11#SS:}\n 12#PK:if (x) {\n 13#ZP:}\n+14#HX:\treturn y;\n 15#KP:// note\n-15:}\n 16#HR:    y += 1;\n 17#KP:// note\n 18#TB:é\n...\n 30#KP:// note\n 31#VH:return x;\n 32#HX:\treturn y;\n+33#WW:}\n 34#PK:if (x) {\n 35#PK:if (x) {\n 36#VH:return x;"
+  },
+  {
+   "name": "random 20",
+   "before": "\nreturn x;\n}\nif (x) {\n}\n\né\n// note\nreturn x;\n\treturn y;\n    y += 1;\nif (x) {\n    y += 1;\n// note\nif (x) {\n}\n😀 done\nreturn x;\n😀 done\nif (x) {\n    y += 1;\n    y += 1;\nreturn x;\n}",
+   "after": "😀 done\nreturn x;\nreturn x;\n}\nif (x) {\n}\n\né\n// note\nreturn x;\n\treturn y;\n    y += 1;\nif (x) {\n    y += 1;\nif (x) {\n\treturn y;\n😀 done\n😀 done\nreturn x;\n😀 done\nif (x) {\n    y += 1;\n    y += 1;\n}\nreturn x;\nif (x) {\n",
+   "diff": "-1:\n+1:😀 done\n 2:return x;\n+3:return x;\n 4:}\n 5:if (x) {\n 6:}\n...\n 12:    y += 1;\n 13:if (x) {\n 14:    y += 1;\n-14:// note\n 15:if (x) {\n-16:}\n+16:\treturn y;\n 17:😀 done\n+18:😀 done\n 19:return x;\n 20:😀 done\n 21:if (x) {\n 22:    y += 1;\n 23:    y += 1;\n-23:return x;\n 24:}\n+25:return x;\n+26:if (x) {\n[The file now ends in a newline.]",
+   "tagged": "-1:\n+1#VJ:😀 done\n 2#VH:return x;\n+3#VH:return x;\n 4#WH:}\n 5#PK:if (x) {\n 6#JH:}\n...\n 12#HR:    y += 1;\n 13#PK:if (x) {\n 14#HR:    y += 1;\n-14:// note\n 15#PK:if (x) {\n-16:}\n+16#HX:\treturn y;\n 17#VJ:😀 done\n+18#VJ:😀 done\n 19#VH:return x;\n 20#VJ:😀 done\n 21#PK:if (x) {\n 22#HR:    y += 1;\n 23#HR:    y += 1;\n-23:return x;\n 24#QV:}\n+25#VH:return x;\n+26#PK:if (x) {\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 21",
+   "before": "if (x) {\n\n😀 done\né\nif (x) {\n\nif (x) {\n// note\n    y += 1;\n    y += 1;\n😀 done\n}\n    y += 1;\n\treturn y;\nreturn x;\n\nreturn x;\n// note",
+   "after": "if (x) {\né\né\n    y += 1;\n}\n// note\nif (x) {\n\nif (x) {\n\nif (x) {\n// note\n    y += 1;\n// note\n    y += 1;\n    y += 1;\n// note\n    y += 1;\nif (x) {\nif (x) {\n\treturn y;\nreturn x;\n\nreturn x;\n// note\n",
+   "diff": " 1:if (x) {\n-2:\n-3:😀 done\n 2:é\n+3:é\n+4:    y += 1;\n+5:}\n+6:// note\n 7:if (x) {\n 8:\n 9:if (x) {\n+10:\n+11:if (x) {\n 12:// note\n 13:    y += 1;\n+14:// note\n 15:    y += 1;\n-11:😀 done\n-12:}\n 16:    y += 1;\n+17:// note\n+18:    y += 1;\n+19:if (x) {\n+20:if (x) {\n 21:\treturn y;\n 22:return x;\n 23:\n[The file now ends in a newline.]",
+   "tagged": " 1#PK:if (x) {\n-2:\n-3:😀 done\n 2#TB:é\n+3#TB:é\n+4#HR:    y += 1;\n+5#VR:}\n+6#KP:// note\n 7#PK:if (x) {\n 8#ZX:\n 9#PK:if (x) {\n+10#TS:\n+11#PK:if (x) {\n 12#KP:// note\n 13#HR:    y += 1;\n+14#KP:// note\n 15#HR:    y += 1;\n-11:😀 done\n-12:}\n 16#HR:    y += 1;\n+17#KP:// note\n+18#HR:    y += 1;\n+19#PK:if (x) {\n+20#PK:if (x) {\n 21#HX:\treturn y;\n 22#VH:return x;\n 23#WK:\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 22",
+   "before": "    y += 1;\né\nreturn x;\n    y += 1;\n\treturn y;\nif (x) {\n}\né\n\n// note\n}\nreturn x;\n    y += 1;\né\n}\n    y += 1;\n// note\nif (x) {\nif (x) {\n\treturn y;\né\né\né\né\nif (x) {\nif (x) {\n// note\n}\nreturn x;\nreturn x;\n",
+   "after": "    y += 1;\né\nreturn x;\n    y += 1;\n\treturn y;\n\nreturn x;\n\n// note\n}\nreturn x;\n    y += 1;\né\nreturn x;\n😀 done\n    y += 1;\n    y += 1;\n// note\nif (x) {\nif (x) {\n\treturn y;\né\né\n    y += 1;\nif (x) {\nif (x) {\n// note\n}\nreturn x;\nreturn x;\n",
+   "diff": " 3:return x;\n 4:    y += 1;\n 5:\treturn y;\n-6:if (x) {\n-7:}\n-8:é\n 6:\n+7:return x;\n+8:\n 9:// note\n 10:}\n 11:return x;\n 12:    y += 1;\n 13:é\n-15:}\n+14:return x;\n+15:😀 done\n 16:    y += 1;\n+17:    y += 1;\n 18:// note\n 19:if (x) {\n 20:if (x) {\n 21:\treturn y;\n 22:é\n 23:é\n-23:é\n-24:é\n+24:    y += 1;\n 25:if (x) {\n 26:if (x) {\n 27:// note",
+   "tagged": " 3#VH:return x;\n 4#HR:    y += 1;\n 5#HX:\treturn y;\n-6:if (x) {\n-7:}\n-8:é\n 6#NR:\n+7#VH:return x;\n+8#ZX:\n 9#KP:// note\n 10#NT:}\n 11#VH:return x;\n 12#HR:    y += 1;\n 13#TB:é\n-15:}\n+14#VH:return x;\n+15#VJ:😀 done\n 16#HR:    y += 1;\n+17#HR:    y += 1;\n 18#KP:// note\n 19#PK:if (x) {\n 20#PK:if (x) {\n 21#HX:\treturn y;\n 22#TB:é\n 23#TB:é\n-23:é\n-24:é\n+24#HR:    y += 1;\n 25#PK:if (x) {\n 26#PK:if (x) {\n 27#KP:// note"
+  },
+  {
+   "name": "random 23",
+   "before": "}\né\né\n😀 done\n\treturn y;\n\n\nif (x) {\n}\nreturn x;\n// note\nif (x) {\n\n\n\treturn y;\n// note",
+   "after": "}\né\né\n😀 done\n\nif (x) {\n}\nreturn x;\n// note\nif (x) {\n}\n    y += 1;\né\n// note\n",
+   "diff": " 2:é\n 3:é\n 4:😀 done\n-5:\treturn y;\n 5:\n-7:\n 6:if (x) {\n 7:}\n 8:return x;\n 9:// note\n 10:if (x) {\n-13:\n-14:\n-15:\treturn y;\n+11:}\n+12:    y += 1;\n+13:é\n 14:// note\n[The file now ends in a newline.]",
+   "tagged": " 2#TB:é\n 3#TB:é\n 4#VJ:😀 done\n-5:\treturn y;\n 5#ZP:\n-7:\n 6#PK:if (x) {\n 7#XP:}\n 8#VH:return x;\n 9#KP:// note\n 10#PK:if (x) {\n-13:\n-14:\n-15:\treturn y;\n+11#SS:}\n+12#HR:    y += 1;\n+13#TB:é\n 14#KP:// note\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 24",
+   "before": "\treturn y;\n\n\treturn y;\n",
+   "after": "\nif (x) {\nif (x) {\n",
+   "diff": "-1:\treturn y;\n 1:\n-3:\treturn y;\n+2:if (x) {\n+3:if (x) {",
+   "tagged": "-1:\treturn y;\n 1#QT:\n-3:\treturn y;\n+2#PK:if (x) {\n+3#PK:if (x) {"
+  },
+  {
+   "name": "random 25",
+   "before": "é\n// note\n    y += 1;\n\treturn y;\n\n\n\n// note\n    y += 1;\nreturn x;\n\n😀 done\n\né\n// note\n// note\n// note\n}\n    y += 1;\nreturn x;\n// note\nreturn x;\n😀 done\n😀 done\nif (x) {\n}\n// note\n\treturn y;\n😀 done\n}\n    y += 1;\nreturn x;\nreturn x;\n// note\nreturn x;\n",
+   "after": "é\n// note\n    y += 1;\n\treturn y;\n\n\n\n}\n\treturn y;\n\n😀 done\n\né\n// note\n// note\n// note\n}\n// note\nreturn x;\n😀 done\n}\n😀 done\nif (x) {\n}\n// note\n\treturn y;\n😀 done\n}\n    y += 1;\nreturn x;\nreturn x;\n\nif (x) {\nreturn x;\n",
+   "diff": " 5:\n 6:\n 7:\n-8:// note\n-9:    y += 1;\n-10:return x;\n+8:}\n+9:\treturn y;\n 10:\n 11:😀 done\n 12:\n...\n 15:// note\n 16:// note\n 17:}\n-19:    y += 1;\n-20:return x;\n 18:// note\n 19:return x;\n 20:😀 done\n+21:}\n 22:😀 done\n 23:if (x) {\n 24:}\n...\n 29:    y += 1;\n 30:return x;\n 31:return x;\n-34:// note\n+32:\n+33:if (x) {\n 34:return x;",
+   "tagged": " 5#ZP:\n 6#NR:\n 7#ZQ:\n-8:// note\n-9:    y += 1;\n-10:return x;\n+8#JV:}\n+9#HX:\treturn y;\n 10#TS:\n 11#VJ:😀 done\n 12#MH:\n...\n 15#KP:// note\n 16#KP:// note\n 17#BQ:}\n-19:    y += 1;\n-20:return x;\n 18#KP:// note\n 19#VH:return x;\n 20#VJ:😀 done\n+21#YY:}\n 22#VJ:😀 done\n 23#PK:if (x) {\n 24#QV:}\n...\n 29#HR:    y += 1;\n 30#VH:return x;\n 31#VH:return x;\n-34:// note\n+32#XJ:\n+33#PK:if (x) {\n 34#VH:return x;"
+  },
+  {
+   "name": "random 26",
+   "before": "return x;\n😀 done\n    y += 1;\nif (x) {\né\n\treturn y;\n// note\n\n\n😀 done\n// note\n\n}\né\n😀 done\n// note\nif (x) {\nreturn x;\n\treturn y;\n}\nif (x) {",
+   "after": "return x;\n    y += 1;\nif (x) {\né\n\treturn y;\n// note\n\n\n😀 done\n// note\n\n}\n\treturn y;\n    y += 1;\n",
+   "diff": " 1:return x;\n-2:😀 done\n 2:    y += 1;\n 3:if (x) {\n 4:é\n...\n 10:// note\n 11:\n 12:}\n-14:é\n-15:😀 done\n-16:// note\n-17:if (x) {\n-18:return x;\n 13:\treturn y;\n-20:}\n-21:if (x) {\n+14:    y += 1;\n[The file now ends in a newline.]",
+   "tagged": " 1#VH:return x;\n-2:😀 done\n 2#HR:    y += 1;\n 3#PK:if (x) {\n 4#TB:é\n...\n 10#KP:// note\n 11#QP:\n 12#YJ:}\n-14:é\n-15:😀 done\n-16:// note\n-17:if (x) {\n-18:return x;\n 13#HX:\treturn y;\n-20:}\n-21:if (x) {\n+14#HR:    y += 1;\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 27",
+   "before": "return x;\n\n}\nreturn x;\n\né\n// note\n    y += 1;\n    y += 1;\n}\né\n// note\né\né\n\treturn y;\nreturn x;\n\né\n\n\n}\n    y += 1;\nif (x) {\n",
+   "after": "return x;\n\n}\nreturn x;\n\né\n// note\n    y += 1;\n    y += 1;\n}\né\n😀 done\né\n\treturn y;\nreturn x;\n\né\n\n\n}\n    y += 1;\nif (x) {\n",
+   "diff": " 9:    y += 1;\n 10:}\n 11:é\n-12:// note\n-13:é\n+12:😀 done\n 13:é\n 14:\treturn y;\n 15:return x;",
+   "tagged": " 9#HR:    y += 1;\n 10#NT:}\n 11#TB:é\n-12:// note\n-13:é\n+12#VJ:😀 done\n 13#TB:é\n 14#HX:\treturn y;\n 15#VH:return x;"
+  },
+  {
+   "name": "random 28",
+   "before": "if (x) {\n😀 done\n\treturn y;\n    y += 1;\n}\n}\nif (x) {\né\nreturn x;\n\n    y += 1;\nif (x) {\n\n😀 done\nreturn x;\nreturn x;\n}\nif (x) {\n😀 done\n// note\nif (x) {\n// note\n    y += 1;\n    y += 1;\n\treturn y;\n",
+   "after": "if (x) {\n😀 done\n\treturn y;\n😀 done\n    y += 1;\n// note\n\n}\n}\nif (x) {\n\n    y += 1;\nif (x) {\n\n😀 done\nreturn x;\nreturn x;\n}\nif (x) {\n😀 done\n// note\nif (x) {\n// note\n    y += 1;\n    y += 1;\n\treturn y;",
+   "diff": " 1:if (x) {\n 2:😀 done\n 3:\treturn y;\n+4:😀 done\n 5:    y += 1;\n+6:// note\n+7:\n 8:}\n 9:}\n 10:if (x) {\n-8:é\n-9:return x;\n 11:\n 12:    y += 1;\n 13:if (x) {\n[The file no longer ends in a newline.]",
+   "tagged": " 1#PK:if (x) {\n 2#VJ:😀 done\n 3#HX:\treturn y;\n+4#VJ:😀 done\n 5#HR:    y += 1;\n+6#KP:// note\n+7#ZQ:\n 8#JV:}\n 9#VN:}\n 10#PK:if (x) {\n-8:é\n-9:return x;\n 11#QP:\n 12#HR:    y += 1;\n 13#PK:if (x) {\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 29",
+   "before": "// note\n😀 done\né\nreturn x;\n😀 done\n",
+   "after": "    y += 1;\n// note\n    y += 1;\né\nreturn x;\n😀 done\n",
+   "diff": "+1:    y += 1;\n 2:// note\n-2:😀 done\n+3:    y += 1;\n 4:é\n 5:return x;\n 6:😀 done",
+   "tagged": "+1#HR:    y += 1;\n 2#KP:// note\n-2:😀 done\n+3#HR:    y += 1;\n 4#TB:é\n 5#VH:return x;\n 6#VJ:😀 done"
+  },
+  {
+   "name": "random 30",
+   "before": "    y += 1;\n}\nif (x) {\n// note\nif (x) {\n😀 done\n\n\treturn y;\nif (x) {\n\treturn y;\n}\n}\n\n}\nif (x) {\nif (x) {\n// note\n// note\nreturn x;\nif (x) {\n// note\n    y += 1;\n😀 done\nreturn x;\n    y += 1;\nif (x) {\n",
+   "after": "    y += 1;\n}\nif (x) {\n// note\nif (x) {\n😀 done\n\n    y += 1;\nif (x) {\n\treturn y;\n}\n\n}\nif (x) {\nif (x) {\n// note\n// note\nreturn x;\nif (x) {\n// note\n    y += 1;\n😀 done\nreturn x;\n    y += 1;\nif (x) {",
+   "diff": " 5:if (x) {\n 6:😀 done\n 7:\n-8:\treturn y;\n+8:    y += 1;\n 9:if (x) {\n 10:\treturn y;\n-11:}\n 11:}\n 12:\n 13:}\n[The file no longer ends in a newline.]",
+   "tagged": " 5#PK:if (x) {\n 6#VJ:😀 done\n 7#ZQ:\n-8:\treturn y;\n+8#HR:    y += 1;\n 9#PK:if (x) {\n 10#HX:\treturn y;\n-11:}\n 11#SS:}\n 12#MH:\n 13#ZP:}\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 31",
+   "before": "é\n// note\nreturn x;\nreturn x;\n}\n    y += 1;\n    y += 1;\nif (x) {\n\n    y += 1;\né\n",
+   "after": "é\n// note\nreturn x;\nreturn x;\n}\n    y += 1;\n    y += 1;\nif (x) {\n\n    y += 1;\né\n// note\nif (x) {",
+   "diff": " 9:\n 10:    y += 1;\n 11:é\n+12:// note\n+13:if (x) {\n[The file no longer ends in a newline.]",
+   "tagged": " 9#RN:\n 10#HR:    y += 1;\n 11#TB:é\n+12#KP:// note\n+13#PK:if (x) {\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 32",
+   "before": "    y += 1;\n",
+   "after": "return x;\n",
+   "diff": "-1:    y += 1;\n+1:return x;",
+   "tagged": "-1:    y += 1;\n+1#VH:return x;"
+  },
+  {
+   "name": "random 33",
+   "before": "if (x) {\n\n// note\nreturn x;",
+   "after": "if (x) {\n\n// note\n}\n// note\n// note\nreturn x;\nreturn x;\nif (x) {\n",
+   "diff": " 1:if (x) {\n 2:\n 3:// note\n+4:}\n+5:// note\n+6:// note\n 7:return x;\n+8:return x;\n+9:if (x) {\n[The file now ends in a newline.]",
+   "tagged": " 1#PK:if (x) {\n 2#MV:\n 3#KP:// note\n+4#WH:}\n+5#KP:// note\n+6#KP:// note\n 7#VH:return x;\n+8#VH:return x;\n+9#PK:if (x) {\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 34",
+   "before": "return x;\n\treturn y;\nif (x) {\n\n// note\n😀 done\n😀 done\n\treturn y;\n}\né\n}\n// note\n😀 done\n// note\n    y += 1;\né\n",
+   "after": "return x;\n\n\treturn y;\nif (x) {\n😀 done\n    y += 1;\n\treturn y;\n}\né\n}\n// note\n😀 done\n// note\n    y += 1;\n\treturn y;\n// note\n\treturn y;\né\n",
+   "diff": " 1:return x;\n+2:\n 3:\treturn y;\n 4:if (x) {\n-4:\n-5:// note\n 5:😀 done\n-7:😀 done\n+6:    y += 1;\n 7:\treturn y;\n 8:}\n 9:é\n...\n 12:😀 done\n 13:// note\n 14:    y += 1;\n+15:\treturn y;\n+16:// note\n+17:\treturn y;\n 18:é",
+   "tagged": " 1#VH:return x;\n+2#MV:\n 3#HX:\treturn y;\n 4#PK:if (x) {\n-4:\n-5:// note\n 5#VJ:😀 done\n-7:😀 done\n+6#HR:    y += 1;\n 7#HX:\treturn y;\n 8#JV:}\n 9#TB:é\n...\n 12#VJ:😀 done\n 13#KP:// note\n 14#HR:    y += 1;\n+15#HX:\treturn y;\n+16#KP:// note\n+17#HX:\treturn y;\n 18#TB:é"
+  },
+  {
+   "name": "random 35",
+   "before": "\treturn y;\nreturn x;\n😀 done\n\treturn y;\n😀 done\n}\n😀 done\nreturn x;\nif (x) {\n\n\nreturn x;\n😀 done\n    y += 1;\n\n\n// note\n    y += 1;\n    y += 1;\n😀 done\nif (x) {\nreturn x;\n    y += 1;\n\treturn y;\nreturn x;\né\n    y += 1;\n}\né\n}\né\nreturn x;\n",
+   "after": "😀 done\n\treturn y;\n😀 done\n}\n😀 done\nreturn x;\nif (x) {\n\n\nreturn x;\n😀 done\n    y += 1;\n\n\n// note\n    y += 1;\n    y += 1;\n😀 done\nif (x) {\nreturn x;\n\n    y += 1;\n\treturn y;\nreturn x;\né\n    y += 1;\n}\né\n😀 done\n\treturn y;\n😀 done\n}\né\nreturn x;\n",
+   "diff": "-1:\treturn y;\n-2:return x;\n 1:😀 done\n 2:\treturn y;\n 3:😀 done\n...\n 18:😀 done\n 19:if (x) {\n 20:return x;\n+21:\n 22:    y += 1;\n 23:\treturn y;\n 24:return x;\n...\n 26:    y += 1;\n 27:}\n 28:é\n+29:😀 done\n+30:\treturn y;\n+31:😀 done\n 32:}\n 33:é\n 34:return x;",
+   "tagged": "-1:\treturn y;\n-2:return x;\n 1#VJ:😀 done\n 2#HX:\treturn y;\n 3#VJ:😀 done\n...\n 18#VJ:😀 done\n 19#PK:if (x) {\n 20#VH:return x;\n+21#NW:\n 22#HR:    y += 1;\n 23#HX:\treturn y;\n 24#VH:return x;\n...\n 26#HR:    y += 1;\n 27#YJ:}\n 28#TB:é\n+29#VJ:😀 done\n+30#HX:\treturn y;\n+31#VJ:😀 done\n 32#JY:}\n 33#TB:é\n 34#VH:return x;"
+  },
+  {
+   "name": "random 36",
+   "before": "é\n    y += 1;\né\nreturn x;\n}\n\treturn y;\nif (x) {\nreturn x;\n\treturn y;\nif (x) {\nif (x) {\nif (x) {",
+   "after": "}\nif (x) {\n}\n\treturn y;\nif (x) {\nreturn x;\n\treturn y;\n    y += 1;\n",
+   "diff": "-1:é\n-2:    y += 1;\n-3:é\n-4:return x;\n 1:}\n+2:if (x) {\n+3:}\n 4:\treturn y;\n 5:if (x) {\n 6:return x;\n 7:\treturn y;\n-10:if (x) {\n-11:if (x) {\n-12:if (x) {\n+8:    y += 1;\n[The file now ends in a newline.]",
+   "tagged": "-1:é\n-2:    y += 1;\n-3:é\n-4:return x;\n 1#WW:}\n+2#PK:if (x) {\n+3#XN:}\n 4#HX:\treturn y;\n 5#PK:if (x) {\n 6#VH:return x;\n 7#HX:\treturn y;\n-10:if (x) {\n-11:if (x) {\n-12:if (x) {\n+8#HR:    y += 1;\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 37",
+   "before": "\n😀 done\n// note\n    y += 1;\n\treturn y;\n\n\treturn y;\n    y += 1;\né\n// note\n    y += 1;\n\né\n\né\n\nif (x) {\n    y += 1;\n// note\n    y += 1;\n}\né\n    y += 1;\nif (x) {\nif (x) {\n\treturn y;\n    y += 1;\n\n😀 done\nreturn x;\nreturn x;\n    y += 1;\n\treturn y;",
+   "after": "    y += 1;\n\treturn y;\nif (x) {\n\n😀 done\n// note\n😀 done\n😀 done\n\n\treturn y;\n    y += 1;\né\n// note\n    y += 1;\n\né\n\né\n\nif (x) {\n    y += 1;\n// note\n    y += 1;\n}\né\n    y += 1;\nif (x) {\nif (x) {\n\treturn y;\n\nreturn x;\nreturn x;\n    y += 1;\n\treturn y;",
+   "diff": "+1:    y += 1;\n+2:\treturn y;\n+3:if (x) {\n 4:\n 5:😀 done\n 6:// note\n-4:    y += 1;\n-5:\treturn y;\n+7:😀 done\n+8:😀 done\n 9:\n 10:\treturn y;\n 11:    y += 1;\n...\n 27:if (x) {\n 28:if (x) {\n 29:\treturn y;\n-27:    y += 1;\n 30:\n-29:😀 done\n 31:return x;\n 32:return x;\n 33:    y += 1;",
+   "tagged": "+1#HR:    y += 1;\n+2#HX:\treturn y;\n+3#PK:if (x) {\n 4#SW:\n 5#VJ:😀 done\n 6#KP:// note\n-4:    y += 1;\n-5:\treturn y;\n+7#VJ:😀 done\n+8#VJ:😀 done\n 9#RN:\n 10#HX:\treturn y;\n 11#HR:    y += 1;\n...\n 27#PK:if (x) {\n 28#PK:if (x) {\n 29#HX:\treturn y;\n-27:    y += 1;\n 30#HP:\n-29:😀 done\n 31#VH:return x;\n 32#VH:return x;\n 33#HR:    y += 1;"
+  },
+  {
+   "name": "random 38",
+   "before": "😀 done\n// note\n\treturn y;\n😀 done\nreturn x;\n}\nreturn x;\n😀 done\n    y += 1;\n// note\nreturn x;\n// note\nif (x) {\n// note\n😀 done\n😀 done\nif (x) {\né\né\n    y += 1;\n",
+   "after": "😀 done\n// note\n\treturn y;\n😀 done\nreturn x;\n}\nreturn x;\n😀 done\n    y += 1;\n// note\nreturn x;\n// note\nif (x) {\n// note\n\n😀 done\n😀 done\nif (x) {\né\né\n    y += 1;\n",
+   "diff": " 12:// note\n 13:if (x) {\n 14:// note\n+15:\n 16:😀 done\n 17:😀 done\n 18:if (x) {",
+   "tagged": " 12#KP:// note\n 13#PK:if (x) {\n 14#KP:// note\n+15#MW:\n 16#VJ:😀 done\n 17#VJ:😀 done\n 18#PK:if (x) {"
+  },
+  {
+   "name": "random 39",
+   "before": "}\n    y += 1;\n    y += 1;\n// note\n😀 done\n// note\nif (x) {\n😀 done\n// note\nreturn x;\nif (x) {\n    y += 1;\n😀 done\né\n}\n\n",
+   "after": "😀 done\nif (x) {\n}\n    y += 1;\n    y += 1;\n// note\n😀 done\n// note\nif (x) {\n😀 done\n// note\nreturn x;\nif (x) {\n    y += 1;\n😀 done\né\n}\n",
+   "diff": "+1:😀 done\n+2:if (x) {\n 3:}\n 4:    y += 1;\n 5:    y += 1;\n...\n 15:😀 done\n 16:é\n 17:}\n-16:",
+   "tagged": "+1#VJ:😀 done\n+2#PK:if (x) {\n 3#XN:}\n 4#HR:    y += 1;\n 5#HR:    y += 1;\n...\n 15#VJ:😀 done\n 16#TB:é\n 17#BQ:}\n-16:"
+  },
+  {
+   "name": "random 40",
+   "before": "}\n\treturn y;\n\treturn y;\nreturn x;\n😀 done\nreturn x;\n😀 done\n\n\n    y += 1;\n\treturn y;\n    y += 1;\n}\n\treturn y;\n\nreturn x;\n\treturn y;\nif (x) {\nreturn x;\n    y += 1;\n    y += 1;\n    y += 1;\n\treturn y;\nreturn x;\n    y += 1;\n😀 done\n    y += 1;\n\treturn y;\nreturn x;\n",
+   "after": "}\n\treturn y;\n\treturn y;\nreturn x;\n😀 done\nreturn x;\n😀 done\n    y += 1;\n\treturn y;\n    y += 1;\n}\n\treturn y;\n\nreturn x;\n\treturn y;\nif (x) {\nreturn x;\n    y += 1;\n    y += 1;\n    y += 1;\n\treturn y;\nreturn x;\n    y += 1;\n😀 done\n    y += 1;\n\treturn y;\nreturn x;\n",
+   "diff": " 5:😀 done\n 6:return x;\n 7:😀 done\n-8:\n-9:\n 8:    y += 1;\n 9:\treturn y;\n 10:    y += 1;",
+   "tagged": " 5#VJ:😀 done\n 6#VH:return x;\n 7#VJ:😀 done\n-8:\n-9:\n 8#HR:    y += 1;\n 9#HX:\treturn y;\n 10#HR:    y += 1;"
+  },
+  {
+   "name": "random 41",
+   "before": "\n\n😀 done\nif (x) {\n\treturn y;\n    y += 1;\nif (x) {\n😀 done\n\treturn y;\n\n    y += 1;\n// note\n// note\né\n// note\né\n",
+   "after": "if (x) {\n    y += 1;\nif (x) {\n😀 done\n\treturn y;\né\n😀 done\n// note\n// note\né\n    y += 1;\n}\n}\nif (x) {\n",
+   "diff": "-1:\n-2:\n-3:😀 done\n 1:if (x) {\n-5:\treturn y;\n 2:    y += 1;\n 3:if (x) {\n 4:😀 done\n 5:\treturn y;\n-10:\n-11:    y += 1;\n+6:é\n+7:😀 done\n 8:// note\n 9:// note\n 10:é\n-15:// note\n-16:é\n+11:    y += 1;\n+12:}\n+13:}\n+14:if (x) {",
+   "tagged": "-1:\n-2:\n-3:😀 done\n 1#PK:if (x) {\n-5:\treturn y;\n 2#HR:    y += 1;\n 3#PK:if (x) {\n 4#VJ:😀 done\n 5#HX:\treturn y;\n-10:\n-11:    y += 1;\n+6#TB:é\n+7#VJ:😀 done\n 8#KP:// note\n 9#KP:// note\n 10#TB:é\n-15:// note\n-16:é\n+11#HR:    y += 1;\n+12#YJ:}\n+13#ZP:}\n+14#PK:if (x) {"
+  },
+  {
+   "name": "random 42",
+   "before": "    y += 1;\né\n😀 done\nif (x) {\nif (x) {\n// note\nreturn x;\né\n// note\nreturn x;\n",
+   "after": "    y += 1;\n}\n😀 done\nif (x) {\nif (x) {\nreturn x;\n// note\nreturn x;\n\treturn y;\n// note\nreturn x;\n",
+   "diff": " 1:    y += 1;\n-2:é\n+2:}\n 3:😀 done\n 4:if (x) {\n 5:if (x) {\n+6:return x;\n 7:// note\n 8:return x;\n-8:é\n+9:\treturn y;\n 10:// note\n 11:return x;",
+   "tagged": " 1#HR:    y += 1;\n-2:é\n+2#RN:}\n 3#VJ:😀 done\n 4#PK:if (x) {\n 5#PK:if (x) {\n+6#VH:return x;\n 7#KP:// note\n 8#VH:return x;\n-8:é\n+9#HX:\treturn y;\n 10#KP:// note\n 11#VH:return x;"
+  },
+  {
+   "name": "random 43",
+   "before": "\treturn y;",
+   "after": "😀 done\nreturn x;\né\nreturn x;\n\treturn y;\n",
+   "diff": "+1:😀 done\n+2:return x;\n+3:é\n+4:return x;\n 5:\treturn y;\n[The file now ends in a newline.]",
+   "tagged": "+1#VJ:😀 done\n+2#VH:return x;\n+3#TB:é\n+4#VH:return x;\n 5#HX:\treturn y;\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 44",
+   "before": "return x;\n😀 done\nreturn x;\n}\n\n\treturn y;\n    y += 1;\n\n\treturn y;\né\nreturn x;\n\n😀 done\nif (x) {\n\treturn y;\n    y += 1;\n    y += 1;\n\nif (x) {\nif (x) {\n    y += 1;\nif (x) {\n    y += 1;\n\treturn y;\nif (x) {\n😀 done\n    y += 1;\né\n// note\n    y += 1;\n",
+   "after": "return x;\nif (x) {\né\n\n\treturn y;\né\nreturn x;\n\n😀 done\nif (x) {\n\treturn y;\n    y += 1;\n    y += 1;\n\nif (x) {\nif (x) {\n    y += 1;\nif (x) {\n    y += 1;\n\treturn y;\n}\né\n}\n\treturn y;\n// note\n// note\n😀 done\n    y += 1;\né\n// note\n    y += 1;\n",
+   "diff": " 1:return x;\n-2:😀 done\n-3:return x;\n-4:}\n+2:if (x) {\n+3:é\n 4:\n 5:\treturn y;\n-7:    y += 1;\n-8:\n-9:\treturn y;\n 6:é\n 7:return x;\n 8:\n...\n 18:if (x) {\n 19:    y += 1;\n 20:\treturn y;\n-25:if (x) {\n+21:}\n+22:é\n+23:}\n+24:\treturn y;\n+25:// note\n+26:// note\n 27:😀 done\n 28:    y += 1;\n 29:é",
+   "tagged": " 1#VH:return x;\n-2:😀 done\n-3:return x;\n-4:}\n+2#PK:if (x) {\n+3#TB:é\n 4#SW:\n 5#HX:\treturn y;\n-7:    y += 1;\n-8:\n-9:\treturn y;\n 6#TB:é\n 7#VH:return x;\n 8#ZX:\n...\n 18#PK:if (x) {\n 19#HR:    y += 1;\n 20#HX:\treturn y;\n-25:if (x) {\n+21#YY:}\n+22#TB:é\n+23#VN:}\n+24#HX:\treturn y;\n+25#KP:// note\n+26#KP:// note\n 27#VJ:😀 done\n 28#HR:    y += 1;\n 29#TB:é"
+  },
+  {
+   "name": "random 45",
+   "before": "\treturn y;\n\né\n\treturn y;\n    y += 1;\n}\n\nreturn x;\né\n\nreturn x;\né\n// note\né\nif (x) {\nreturn x;",
+   "after": "return x;\nif (x) {\n}\n😀 done\n}\n\treturn y;\n    y += 1;\n}\n}\nif (x) {\né\n\nreturn x;\né\né\né\n// note\né\nif (x) {\nreturn x;\n",
+   "diff": "+1:return x;\n+2:if (x) {\n+3:}\n+4:😀 done\n+5:}\n 6:\treturn y;\n-2:\n-3:é\n-4:\treturn y;\n 7:    y += 1;\n 8:}\n-7:\n-8:return x;\n+9:}\n+10:if (x) {\n 11:é\n 12:\n 13:return x;\n+14:é\n+15:é\n 16:é\n 17:// note\n 18:é\n[The file now ends in a newline.]",
+   "tagged": "+1#VH:return x;\n+2#PK:if (x) {\n+3#XN:}\n+4#VJ:😀 done\n+5#VR:}\n 6#HX:\treturn y;\n-2:\n-3:é\n-4:\treturn y;\n 7#HR:    y += 1;\n 8#JV:}\n-7:\n-8:return x;\n+9#VN:}\n+10#PK:if (x) {\n 11#TB:é\n 12#MH:\n 13#VH:return x;\n+14#TB:é\n+15#TB:é\n 16#TB:é\n 17#KP:// note\n 18#TB:é\n[The file now ends in a newline.]"
+  },
+  {
+   "name": "random 46",
+   "before": "// note\n",
+   "after": "😀 done\n\treturn y;\n\n}",
+   "diff": "-1:// note\n+1:😀 done\n+2:\treturn y;\n+3:\n+4:}\n[The file no longer ends in a newline.]",
+   "tagged": "-1:// note\n+1#VJ:😀 done\n+2#HX:\treturn y;\n+3#JB:\n+4#WH:}\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 47",
+   "before": "😀 done\n\treturn y;\n// note\né\nif (x) {\n😀 done\n😀 done\n😀 done\n\n    y += 1;\nif (x) {\n😀 done\n    y += 1;\n\nif (x) {\nreturn x;\n    y += 1;\n}\nif (x) {\né\n// note\nreturn x;\n😀 done\n}\né\né\n😀 done\n😀 done\n    y += 1;\n// note\nif (x) {\nreturn x;\n",
+   "after": "😀 done\n\treturn y;\n// note\né\nif (x) {\n😀 done\n😀 done\n😀 done\n\n    y += 1;\nif (x) {\n😀 done\n    y += 1;\n\nif (x) {\nreturn x;\n    y += 1;\n}\nif (x) {\né\n// note\nreturn x;\né\n// note\né\n😀 done\n😀 done\n    y += 1;\n// note\nif (x) {\nreturn x;\n",
+   "diff": " 20:é\n 21:// note\n 22:return x;\n-23:😀 done\n-24:}\n 23:é\n+24:// note\n 25:é\n 26:😀 done\n 27:😀 done",
+   "tagged": " 20#TB:é\n 21#KP:// note\n 22#VH:return x;\n-23:😀 done\n-24:}\n 23#TB:é\n+24#KP:// note\n 25#TB:é\n 26#VJ:😀 done\n 27#VJ:😀 done"
+  },
+  {
+   "name": "random 48",
+   "before": "é\n\né\n// note\n}\nreturn x;\n    y += 1;\n// note\nif (x) {\n}\n\treturn y;\n\treturn y;\n// note\nif (x) {\n}\n😀 done\n\treturn y;\n}\né\n\treturn y;\nif (x) {\né\né\n    y += 1;\nif (x) {\n// note\n\treturn y;\nif (x) {\n\né\n    y += 1;\n}\nreturn x;\nif (x) {\n    y += 1;\n😀 done\nreturn x;\n// note\né\n",
+   "after": "é\n\né\n// note\n\treturn y;\n// note\nreturn x;\n}\nreturn x;\n    y += 1;\n// note\nif (x) {\n}\n\treturn y;\n\treturn y;\n// note\nif (x) {\n}\n😀 done\n\treturn y;\n\treturn y;\nif (x) {\né\né\n    y += 1;\nif (x) {\n// note\n\treturn y;\nif (x) {\n\né\n    y += 1;\n    y += 1;\nif (x) {\n}\n    y += 1;\n😀 done\nreturn x;\n// note\né\n",
+   "diff": " 2:\n 3:é\n 4:// note\n+5:\treturn y;\n+6:// note\n+7:return x;\n 8:}\n 9:return x;\n 10:    y += 1;\n...\n 18:}\n 19:😀 done\n 20:\treturn y;\n-18:}\n-19:é\n 21:\treturn y;\n 22:if (x) {\n 23:é\n...\n 30:\n 31:é\n 32:    y += 1;\n-32:}\n-33:return x;\n+33:    y += 1;\n 34:if (x) {\n+35:}\n 36:    y += 1;\n 37:😀 done\n 38:return x;",
+   "tagged": " 2#MV:\n 3#TB:é\n 4#KP:// note\n+5#HX:\treturn y;\n+6#KP:// note\n+7#VH:return x;\n 8#JV:}\n 9#VH:return x;\n 10#HR:    y += 1;\n...\n 18#KS:}\n 19#VJ:😀 done\n 20#HX:\treturn y;\n-18:}\n-19:é\n 21#HX:\treturn y;\n 22#PK:if (x) {\n 23#TB:é\n...\n 30#HP:\n 31#TB:é\n 32#HR:    y += 1;\n-32:}\n-33:return x;\n+33#HR:    y += 1;\n 34#PK:if (x) {\n+35#ZR:}\n 36#HR:    y += 1;\n 37#VJ:😀 done\n 38#VH:return x;"
+  },
+  {
+   "name": "random 49",
+   "before": "é\n",
+   "after": "é\nreturn x;\n",
+   "diff": " 1:é\n+2:return x;",
+   "tagged": " 1#TB:é\n+2#VH:return x;"
+  },
+  {
+   "name": "random 50",
+   "before": "}\n\treturn y;\né\n\treturn y;\né\nif (x) {\n\treturn y;\né\n",
+   "after": "return x;\nif (x) {\n}\n\treturn y;\n\n",
+   "diff": "+1:return x;\n+2:if (x) {\n 3:}\n 4:\treturn y;\n-3:é\n-4:\treturn y;\n-5:é\n-6:if (x) {\n-7:\treturn y;\n-8:é\n+5:",
+   "tagged": "+1#VH:return x;\n+2#PK:if (x) {\n 3#XN:}\n 4#HX:\treturn y;\n-3:é\n-4:\treturn y;\n-5:é\n-6:if (x) {\n-7:\treturn y;\n-8:é\n+5#ZP:"
+  },
+  {
+   "name": "random 51",
+   "before": "if (x) {\n}\n😀 done\n}\né\n    y += 1;\n\treturn y;\nif (x) {\nif (x) {\n\nreturn x;\n}\né\n}\né\n😀 done\né\n\treturn y;\n\treturn y;\nreturn x;\n    y += 1;\n// note\n\né\né\nif (x) {\nreturn x;\n\treturn y;\n\n    y += 1;\n😀 done\n}\n\treturn y;\n    y += 1;\n😀 done\n}\nif (x) {\n",
+   "after": "if (x) {\n}\n😀 done\n}\né\n    y += 1;\n\treturn y;\nif (x) {\nif (x) {\n\nreturn x;\n    y += 1;\n😀 done\né\n}\né\n😀 done\né\n\treturn y;\n\treturn y;\nreturn x;\n    y += 1;\n// note\n\né\né\nif (x) {\nreturn x;\n\treturn y;\n\n    y += 1;\n😀 done\n}\n\treturn y;\n    y += 1;\n😀 done\n}\nif (x) {\n",
+   "diff": " 9:if (x) {\n 10:\n 11:return x;\n-12:}\n+12:    y += 1;\n+13:😀 done\n 14:é\n 15:}\n 16:é",
+   "tagged": " 9#PK:if (x) {\n 10#TS:\n 11#VH:return x;\n-12:}\n+12#HR:    y += 1;\n+13#VJ:😀 done\n 14#TB:é\n 15#KQ:}\n 16#TB:é"
+  },
+  {
+   "name": "random 52",
+   "before": "\treturn y;\n}\né\n😀 done\n    y += 1;\n}\n\n    y += 1;\n\n// note\nreturn x;\nreturn x;\n😀 done\n// note\n    y += 1;\n// note\n// note\n😀 done\né\n😀 done\n\n\nreturn x;\n😀 done\n}\n\treturn y;\n    y += 1;\nreturn x;\n}\n\treturn y;\n",
+   "after": "\treturn y;\n}\né\n😀 done\n    y += 1;\n}\n    y += 1;\n\n// note\nreturn x;\nreturn x;\n😀 done\n// note\n    y += 1;\né\n😀 done\n\n\nreturn x;\n// note\n// note\n😀 done\n}\n\treturn y;\n    y += 1;\nreturn x;\n}\n\treturn y;\n",
+   "diff": " 4:😀 done\n 5:    y += 1;\n 6:}\n-7:\n 7:    y += 1;\n 8:\n 9:// note\n...\n 12:😀 done\n 13:// note\n 14:    y += 1;\n-16:// note\n-17:// note\n-18:😀 done\n 15:é\n 16:😀 done\n 17:\n 18:\n 19:return x;\n+20:// note\n+21:// note\n 22:😀 done\n 23:}\n 24:\treturn y;",
+   "tagged": " 4#VJ:😀 done\n 5#HR:    y += 1;\n 6#JH:}\n-7:\n 7#HR:    y += 1;\n 8#ZX:\n 9#KP:// note\n...\n 12#VJ:😀 done\n 13#KP:// note\n 14#HR:    y += 1;\n-16:// note\n-17:// note\n-18:😀 done\n 15#TB:é\n 16#VJ:😀 done\n 17#QP:\n 18#TQ:\n 19#VH:return x;\n+20#KP:// note\n+21#KP:// note\n 22#VJ:😀 done\n 23#VN:}\n 24#HX:\treturn y;"
+  },
+  {
+   "name": "random 53",
+   "before": "\n// note\n    y += 1;\n}\n}\né\né\nreturn x;\n    y += 1;\n\n    y += 1;\n\treturn y;\n}\n\treturn y;\nreturn x;\n    y += 1;\n// note\n// note\nreturn x;\n// note\n// note\nreturn x;\n\né\n    y += 1;\né\n    y += 1;\né\n// note\n😀 done\n\n\nreturn x;\n\nreturn x;\n\treturn y;\n// note\n    y += 1;\n// note\n",
+   "after": "\n// note\n    y += 1;\n}\n}\né\né\nreturn x;\n    y += 1;\n\n    y += 1;\n\treturn y;\n}\n\treturn y;\nreturn x;\n    y += 1;\n// note\n// note\nreturn x;\n// note\n\treturn y;\n😀 done\nreturn x;\n\né\n    y += 1;\né\n    y += 1;\né\n// note\n😀 done\n\n\nreturn x;\n\né\n\n\treturn y;\n    y += 1;\n// note",
+   "diff": " 18:// note\n 19:return x;\n 20:// note\n-21:// note\n+21:\treturn y;\n+22:😀 done\n 23:return x;\n 24:\n 25:é\n...\n 33:\n 34:return x;\n 35:\n-35:return x;\n+36:é\n+37:\n 38:\treturn y;\n-37:// note\n 39:    y += 1;\n 40:// note\n[The file no longer ends in a newline.]",
+   "tagged": " 18#KP:// note\n 19#VH:return x;\n 20#KP:// note\n-21:// note\n+21#HX:\treturn y;\n+22#VJ:😀 done\n 23#VH:return x;\n 24#ZW:\n 25#TB:é\n...\n 33#MN:\n 34#VH:return x;\n 35#YX:\n-35:return x;\n+36#TB:é\n+37#RK:\n 38#HX:\treturn y;\n-37:// note\n 39#HR:    y += 1;\n 40#KP:// note\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 54",
+   "before": "if (x) {\n    y += 1;\n}\n\treturn y;\n😀 done\n\n    y += 1;\nreturn x;\n}\n}\n    y += 1;\né\n\n\nif (x) {\n    y += 1;\nreturn x;\nif (x) {\n// note\nreturn x;\n}\n😀 done\n    y += 1;\n    y += 1;\n// note\n    y += 1;\n\n}\n😀 done\n\nif (x) {\n\treturn y;\n\n\treturn y;\n\n",
+   "after": "if (x) {\n    y += 1;\n}\n\treturn y;\n😀 done\n\n    y += 1;\nreturn x;\né\n\n\nif (x) {\n    y += 1;\nreturn x;\nif (x) {\n// note\nreturn x;\n}\n😀 done\n    y += 1;\n    y += 1;\n// note\n    y += 1;\n\n}\n😀 done\n\nif (x) {\n\treturn y;\n\n\treturn y;\n",
+   "diff": " 6:\n 7:    y += 1;\n 8:return x;\n-9:}\n-10:}\n-11:    y += 1;\n 9:é\n 10:\n 11:\n...\n 29:\treturn y;\n 30:\n 31:\treturn y;\n-35:",
+   "tagged": " 6#NR:\n 7#HR:    y += 1;\n 8#VH:return x;\n-9:}\n-10:}\n-11:    y += 1;\n 9#TB:é\n 10#TS:\n 11#QP:\n...\n 29#HX:\treturn y;\n 30#HP:\n 31#HX:\treturn y;\n-35:"
+  },
+  {
+   "name": "random 55",
+   "before": "",
+   "after": "// note\nif (x) {\né\né\n    y += 1;",
+   "diff": "+1:// note\n+2:if (x) {\n+3:é\n+4:é\n+5:    y += 1;\n[The file no longer ends in a newline.]",
+   "tagged": "+1#KP:// note\n+2#PK:if (x) {\n+3#TB:é\n+4#TB:é\n+5#HR:    y += 1;\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 56",
+   "before": "\treturn y;\n😀 done\n}\nreturn x;\né\n\treturn y;\n😀 done\n}\n\treturn y;\n\n\treturn y;\né\nreturn x;\n\treturn y;\nif (x) {\nreturn x;\nreturn x;\n😀 done\nreturn x;\né\n",
+   "after": "return x;\né\n\treturn y;\n😀 done\n}\n\treturn y;\n\n}\nreturn x;\nif (x) {\nif (x) {\nif (x) {\nreturn x;\nreturn x;\n// note\nif (x) {\né",
+   "diff": "-1:\treturn y;\n-2:😀 done\n-3:}\n 1:return x;\n 2:é\n 3:\treturn y;\n...\n 5:}\n 6:\treturn y;\n 7:\n-11:\treturn y;\n-12:é\n+8:}\n 9:return x;\n-14:\treturn y;\n 10:if (x) {\n+11:if (x) {\n+12:if (x) {\n 13:return x;\n 14:return x;\n-18:😀 done\n-19:return x;\n+15:// note\n+16:if (x) {\n 17:é\n[The file no longer ends in a newline.]",
+   "tagged": "-1:\treturn y;\n-2:😀 done\n-3:}\n 1#VH:return x;\n 2#TB:é\n 3#HX:\treturn y;\n...\n 5#VR:}\n 6#HX:\treturn y;\n 7#ZQ:\n-11:\treturn y;\n-12:é\n+8#JV:}\n 9#VH:return x;\n-14:\treturn y;\n 10#PK:if (x) {\n+11#PK:if (x) {\n+12#PK:if (x) {\n 13#VH:return x;\n 14#VH:return x;\n-18:😀 done\n-19:return x;\n+15#KP:// note\n+16#PK:if (x) {\n 17#TB:é\n[The file no longer ends in a newline.]"
+  },
+  {
+   "name": "random 57",
+   "before": "\n// note\nreturn x;\n}\nreturn x;\n\treturn y;\n// note\nif (x) {\n\treturn y;\n😀 done\né\n\treturn y;\n\n// note\n\treturn y;\né\n}\n\n\nreturn x;\né\n}\n😀 done\nreturn x;\n\n// note\n    y += 1;\n    y += 1;\n\treturn y;\n\né\n    y += 1;\n",
+   "after": "\n// note\nreturn x;\n}\nreturn x;\n\treturn y;\n// note\nif (x) {\n\treturn y;\n\n\né\n\n// note\n\treturn y;\né\n}\n\n\n\n    y += 1;\nreturn x;\né\n}\n😀 done\nreturn x;\n\n// note\n    y += 1;\n    y += 1;\n    y += 1;\nreturn x;\n",
+   "diff": " 7:// note\n 8:if (x) {\n 9:\treturn y;\n-10:😀 done\n+10:\n+11:\n 12:é\n-12:\treturn y;\n 13:\n 14:// note\n 15:\treturn y;\n...\n 17:}\n 18:\n 19:\n+20:\n+21:    y += 1;\n 22:return x;\n 23:é\n 24:}\n...\n 28:// note\n 29:    y += 1;\n 30:    y += 1;\n-29:\treturn y;\n-30:\n-31:é\n 31:    y += 1;\n+32:return x;",
+   "tagged": " 7#KP:// note\n 8#PK:if (x) {\n 9#HX:\treturn y;\n-10:😀 done\n+10#TS:\n+11#QP:\n 12#TB:é\n-12:\treturn y;\n 13#NM:\n 14#KP:// note\n 15#HX:\treturn y;\n...\n 17#BQ:}\n 18#TQ:\n 19#MZ:\n+20#WK:\n+21#HR:    y += 1;\n 22#VH:return x;\n 23#TB:é\n 24#QV:}\n...\n 28#KP:// note\n 29#HR:    y += 1;\n 30#HR:    y += 1;\n-29:\treturn y;\n-30:\n-31:é\n 31#HR:    y += 1;\n+32#VH:return x;"
+  },
+  {
+   "name": "random 58",
+   "before": "return x;\n    y += 1;\nreturn x;\n\treturn y;\n    y += 1;\n    y += 1;\n// note\nif (x) {\n}\né\nreturn x;\n    y += 1;\n\n😀 done\n}\n\treturn y;\né\né\n// note\nif (x) {\n\treturn y;\n}\n\treturn y;\n",
+   "after": "return x;\n    y += 1;\nreturn x;\n\treturn y;\n    y += 1;\n    y += 1;\n// note\nif (x) {\n}\né\nreturn x;\n// note\nreturn x;\n\treturn y;\n😀 done\n}\n\treturn y;\né\n\treturn y;\n}\n\treturn y;\n",
+   "diff": " 9:}\n 10:é\n 11:return x;\n-12:    y += 1;\n-13:\n+12:// note\n+13:return x;\n+14:\treturn y;\n 15:😀 done\n 16:}\n 17:\treturn y;\n 18:é\n-18:é\n-19:// note\n-20:if (x) {\n 19:\treturn y;\n 20:}\n 21:\treturn y;",
+   "tagged": " 9#VN:}\n 10#TB:é\n 11#VH:return x;\n-12:    y += 1;\n-13:\n+12#KP:// note\n+13#VH:return x;\n+14#HX:\treturn y;\n 15#VJ:😀 done\n 16#PT:}\n 17#HX:\treturn y;\n 18#TB:é\n-18:é\n-19:// note\n-20:if (x) {\n 19#HX:\treturn y;\n 20#MH:}\n 21#HX:\treturn y;"
+  },
+  {
+   "name": "random 59",
+   "before": "}\n    y += 1;\n}\n\treturn y;\n}\n\treturn y;\n    y += 1;\n😀 done\n// note\n}\n\n😀 done\n}\n😀 done\n\n    y += 1;\nif (x) {\n}\n\treturn y;\n// note\nif (x) {\n    y += 1;\n\nif (x) {\n\treturn y;\nif (x) {\n// note\n😀 done\n// note\n",
+   "after": "}\nreturn x;\n}\n    y += 1;\n}\n\treturn y;\n}\n\treturn y;\n    y += 1;\n😀 done\n// note\n}\n\n😀 done\n}\n😀 done\n\n    y += 1;\nif (x) {\n}\n\treturn y;\n// note\nif (x) {\n    y += 1;\n\nif (x) {\n\treturn y;\nif (x) {\n// note\n😀 done\n// note",
+   "diff": " 1:}\n+2:return x;\n+3:}\n 4:    y += 1;\n 5:}\n 6:\treturn y;\n[The file no longer ends in a newline.]",
+   "tagged": " 1#WW:}\n+2#VH:return x;\n+3#XN:}\n 4#HR:    y += 1;\n 5#VR:}\n 6#HX:\treturn y;\n[The file no longer ends in a newline.]"
+  }
+ ],
+ "noMatch": [
+  {
+   "name": "nothing close",
+   "file": "package x\n\nfunc a() int {\n\tn := 1\n\treturn n\n}\n\nfunc b() int {\n\tn := 2\n\treturn n\n}\n",
+   "old": "class Missing {",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "an empty file",
+   "file": "",
+   "old": "anything",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "one line differs",
+   "file": "package x\n\nfunc a() int {\n\tn := 1\n\treturn n\n}\n\nfunc b() int {\n\tn := 2\n\treturn n\n}\n",
+   "old": "func b() int {\n\tn := 3\n\treturn n\n}",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 8-11, and line 9 is the first that differs:\n8:func b() int {\n9:\tn := 2\n10:\treturn n\n11:}\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "only the indent of a short line",
+   "file": "package x\n\nfunc a() int {\n\tn := 1\n\treturn n\n}\n\nfunc b() int {\n\tn := 2\n\treturn n\n}\n",
+   "old": "func a() int {\n  n := 1\n  return m\n}",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 3-6, and line 5 is the first that differs:\n3:func a() int {\n4:\tn := 1\n5:\treturn n\n6:}\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "runs past the end",
+   "file": "package x\n\nfunc a() int {\n\tn := 1\n\treturn n\n}\n\nfunc b() int {\n\tn := 2\n\treturn n\n}\n",
+   "old": "\treturn n\n}\n\nfunc c() int {\n\treturn 1\n}",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 5-10, and line 8 is the first that differs:\n5:\treturn n\n6:}\n7:\n8:func b() int {\n9:\tn := 2\n10:\treturn n\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "starts before the file",
+   "file": "second line\nthird line\n",
+   "old": "first line\nsecond line\nthird line",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 1-2:\n1:second line\n2:third line\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "more lines than are shown",
+   "file": "statement number 1;\nstatement number 2;\nstatement number 3;\nstatement number 4;\nstatement number 5;\nstatement number 6;\nstatement number 7;\nstatement number 8;\nstatement number 9;\nstatement number 10;\nstatement number 11;\nstatement number 12;\nstatement number 13;\nstatement number 14;\nstatement number 15;\nstatement number 16;\nstatement number 17;\nstatement number 18;\nstatement number 19;\nstatement number 20;\nstatement number 21;\nstatement number 22;\nstatement number 23;\nstatement number 24;\nstatement number 25;\nstatement number 26;\nstatement number 27;\nstatement number 28;\nstatement number 29;\nstatement number 30;\nstatement number 31;\nstatement number 32;\nstatement number 33;\nstatement number 34;\nstatement number 35;\nstatement number 36;\nstatement number 37;\nstatement number 38;\nstatement number 39;\nstatement number 40;\nstatement number 41;\nstatement number 42;\nstatement number 43;\nstatement number 44;\nstatement number 45;\nstatement number 46;\nstatement number 47;\nstatement number 48;\nstatement number 49;\nstatement number 50;\nstatement number 51;\nstatement number 52;\nstatement number 53;\nstatement number 54;\nstatement number 55;\nstatement number 56;\nstatement number 57;\nstatement number 58;\nstatement number 59;\nstatement number 60;\nstatement number 61;\nstatement number 62;\nstatement number 63;\nstatement number 64;\nstatement number 65;\nstatement number 66;\nstatement number 67;\nstatement number 68;\nstatement number 69;\nstatement number 70;\nstatement number 71;\nstatement number 72;\nstatement number 73;\nstatement number 74;\nstatement number 75;\nstatement number 76;\nstatement number 77;\nstatement number 78;\nstatement number 79;\nstatement number 80;\nstatement number 81;\nstatement number 82;\nstatement number 83;\nstatement number 84;\nstatement number 85;\nstatement number 86;\nstatement number 87;\nstatement number 88;\nstatement number 89;\nstatement number 90;\nstatement number 91;\nstatement number 92;\nstatement number 93;\nstatement number 94;\nstatement number 95;\nstatement number 96;\nstatement number 97;\nstatement number 98;\nstatement number 99;\nstatement number 100;\nstatement number 101;\nstatement number 102;\nstatement number 103;\nstatement number 104;\nstatement number 105;\nstatement number 106;\nstatement number 107;\nstatement number 108;\nstatement number 109;\nstatement number 110;\nstatement number 111;\nstatement number 112;\nstatement number 113;\nstatement number 114;\nstatement number 115;\nstatement number 116;\nstatement number 117;\nstatement number 118;\nstatement number 119;\nstatement number 120;\n",
+   "old": "statement number 21;\nstatement number 22;\nstatement number 23;\nstatement number 24;\nstatement number 25;\nstatement number 26;\nstatement number 27;\nstatement number 28;\nstatement number 29;\nstatement number 30;\nstatement number 31;\nstatement number 32;\nstatement number 33;\nstatement number 34;\nstatement number 35;\nstatement number 36;\nstatement number 37;\nstatement number 38;\nstatement number 39;\nstatement number 40;\nstatement number 41;\nstatement number 42;\nstatement number 43;\nstatement number 44;\nstatement number 45;\nstatement number 46;\nstatement number 47;\nstatement number 48;\nstatement number 49;\nstatement number 50;\nstatement number 51;\nstatement number 52;\nstatement number 53;\nstatement number 54;\nstatement number 55;\nstatement number 56;\nstatement number 57;\nstatement number 58;\nstatement number 59;\nstatement number 60;\nanother statement;\nstatement number 62;\nstatement number 63;\nstatement number 64;\nstatement number 65;\nstatement number 66;\nstatement number 67;\nstatement number 68;\nstatement number 69;\nstatement number 70;\nstatement number 71;\nstatement number 72;\nstatement number 73;\nstatement number 74;\nstatement number 75;\nstatement number 76;\nstatement number 77;\nstatement number 78;\nstatement number 79;\nstatement number 80;",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 21-80, and line 61 is the first that differs:\n58:statement number 58;\n59:statement number 59;\n60:statement number 60;\n61:statement number 61;\n62:statement number 62;\n63:statement number 63;\n64:statement number 64;\n65:statement number 65;\n66:statement number 66;\n67:statement number 67;\n68:statement number 68;\n69:statement number 69;\n70:statement number 70;\n71:statement number 71;\n72:statement number 72;\n73:statement number 73;\n74:statement number 74;\n75:statement number 75;\n76:statement number 76;\n77:statement number 77;\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "a near miss late in a long one",
+   "file": "statement number 1;\nstatement number 2;\nstatement number 3;\nstatement number 4;\nstatement number 5;\nstatement number 6;\nstatement number 7;\nstatement number 8;\nstatement number 9;\nstatement number 10;\nstatement number 11;\nstatement number 12;\nstatement number 13;\nstatement number 14;\nstatement number 15;\nstatement number 16;\nstatement number 17;\nstatement number 18;\nstatement number 19;\nstatement number 20;\nstatement number 21;\nstatement number 22;\nstatement number 23;\nstatement number 24;\nstatement number 25;\nstatement number 26;\nstatement number 27;\nstatement number 28;\nstatement number 29;\nstatement number 30;\nstatement number 31;\nstatement number 32;\nstatement number 33;\nstatement number 34;\nstatement number 35;\nstatement number 36;\nstatement number 37;\nstatement number 38;\nstatement number 39;\nstatement number 40;\nstatement number 41;\nstatement number 42;\nstatement number 43;\nstatement number 44;\nstatement number 45;\nstatement number 46;\nstatement number 47;\nstatement number 48;\nstatement number 49;\nstatement number 50;\nstatement number 51;\nstatement number 52;\nstatement number 53;\nstatement number 54;\nstatement number 55;\nstatement number 56;\nstatement number 57;\nstatement number 58;\nstatement number 59;\nstatement number 60;\nstatement number 61;\nstatement number 62;\nstatement number 63;\nstatement number 64;\nstatement number 65;\nstatement number 66;\nstatement number 67;\nstatement number 68;\nstatement number 69;\nstatement number 70;\nstatement number 71;\nstatement number 72;\nstatement number 73;\nstatement number 74;\nstatement number 75;\nstatement number 76;\nstatement number 77;\nstatement number 78;\nstatement number 79;\nstatement number 80;\nstatement number 81;\nstatement number 82;\nstatement number 83;\nstatement number 84;\nstatement number 85;\nstatement number 86;\nstatement number 87;\nstatement number 88;\nstatement number 89;\nstatement number 90;\nstatement number 91;\nstatement number 92;\nstatement number 93;\nstatement number 94;\nstatement number 95;\nstatement number 96;\nstatement number 97;\nstatement number 98;\nstatement number 99;\nstatement number 100;\nstatement number 101;\nstatement number 102;\nstatement number 103;\nstatement number 104;\nstatement number 105;\nstatement number 106;\nstatement number 107;\nstatement number 108;\nstatement number 109;\nstatement number 110;\nstatement number 111;\nstatement number 112;\nstatement number 113;\nstatement number 114;\nstatement number 115;\nstatement number 116;\nstatement number 117;\nstatement number 118;\nstatement number 119;\nstatement number 120;\n",
+   "old": "statement number 21;\nstatement number 22;\nstatement number 23;\nstatement number 24;\nstatement number 25;\nstatement number 26;\nstatement number 27;\nstatement number 28;\nstatement number 29;\nstatement number 30;\nstatement number 31;\nstatement number 32;\nstatement number 33;\nstatement number 34;\nstatement number 35;\nstatement number 36;\nstatement number 37;\nstatement number 38;\nstatement number 39;\nstatement number 40;\nstatement number 41;\nstatement number 42;\nstatement number 43;\nstatement number 44;\nstatement number 45;\nstatement number 46;\nstatement number 47;\nstatement number 48;\nstatement number 49;\nstatement number 50;\nstatement number 51;\nstatement number 52;\nstatement number 53;\nstatement number 54;\nstatement number 55;\nstatement number 56;\nstatement number 57;\nstatement number 58;\nstatement number 59;\nstatement number 60;\nstatement number 61;\nstatement number 62;\nstatement number 63;\nstatement number 64;\nstatement number 65;\nstatement number 66;\nstatement number 67;\nstatement number 68;\nstatement number 69;\nstatement number 70;\nstatement number 71;\nstatement number 72;\nstatement number 73;\nstatement number 74;\nstatement number 75;\nstatement number 76;\nstatement number 77;\nstatement number 78;\nanother statement;\nstatement number 80;",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 21-80, and line 79 is the first that differs:\n61:statement number 61;\n62:statement number 62;\n63:statement number 63;\n64:statement number 64;\n65:statement number 65;\n66:statement number 66;\n67:statement number 67;\n68:statement number 68;\n69:statement number 69;\n70:statement number 70;\n71:statement number 71;\n72:statement number 72;\n73:statement number 73;\n74:statement number 74;\n75:statement number 75;\n76:statement number 76;\n77:statement number 77;\n78:statement number 78;\n79:statement number 79;\n80:statement number 80;\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "a single line",
+   "file": "package x\n\nfunc a() int {\n\tn := 1\n\treturn n\n}\n\nfunc b() int {\n\tn := 2\n\treturn n\n}\n",
+   "old": "\treturn n\n\treturn n + 1",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 5-6, and line 6 is the first that differs:\n5:\treturn n\n6:}\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "a secret nearby",
+   "file": "name = \"x\"\npassword = \"hunter2hunter2\"\nAPI_KEY=FAKE_KEY\nlast = 1\n",
+   "old": "name = \"x\"\npassword = \"other\"\nlast = 1",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 1-3, and line 2 is the first that differs:\n1:name = \"x\"\n2:password = \"hunter2hunter2\"\n3:API_KEY=sk-ant-…[redacted 103 chars; write {{alma-secret:29b1aced9b}} in a tool argument to use the real value]\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "a wide line",
+   "file": "const start = 1;\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaOLDbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+   "old": "const start = 1;\nconst end = 2;",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 1-2, and line 2 is the first that differs:\n1:const start = 1;\n2:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…[703 more characters]\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 0",
+   "file": "é\nif (x) {\n// note\n}\n\treturn y;\n}\nreturn x;\né\nif (x) {\nreturn x;\n😀 done\n😀 done\n😀 done\n    y += 1;\nif (x) {\nif (x) {\n",
+   "old": "if (x) {\na line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 2-3, and line 3 is the first that differs:\n2:if (x) {\n3:// note\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 1",
+   "file": "// note\n😀 done\n    y += 1;\nif (x) {\nif (x) {\nreturn x;\n\nreturn x;\nif (x) {\n// note\n}\n}\n\n    y += 1;\n    y += 1;\n}\nif (x) {\n\treturn y;\n\treturn y;\n",
+   "old": "}\na line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 2",
+   "file": "é\n}\n// note\n// note\n    y += 1;\nif (x) {\n    y += 1;\n// note\né\né\n// note\nif (x) {\nif (x) {\nif (x) {\né\n\treturn y;\nif (x) {\nif (x) {\n",
+   "old": "if (x) {\na line that is new\né\n\treturn y;\nif (x) {\nif (x) {",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 13-18, and line 14 is the first that differs:\n13:if (x) {\n14:if (x) {\n15:é\n16:\treturn y;\n17:if (x) {\n18:if (x) {\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 3",
+   "file": "\n",
+   "old": "a line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 4",
+   "file": "// note\n😀 done\n\n// note\n😀 done\nreturn x;\n    y += 1;\nreturn x;\n\treturn y;\nreturn x;\n    y += 1;\n\n    y += 1;\nif (x) {\n    y += 1;\nif (x) {\n// note\n}\n    y += 1;\n}\n😀 done\n}\n// note\nreturn x;\n// note\n\nif (x) {\né\n// note\nif (x) {\n}\nreturn x;\n\treturn y;\nreturn x;\n",
+   "old": "a line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 5",
+   "file": "    y += 1;\n\treturn y;\n    y += 1;\n\treturn y;\n\né\n// note\n😀 done\n😀 done\n😀 done\n😀 done\n\treturn y;\n// note\n\n}\n",
+   "old": "a line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 6",
+   "file": "// note\nreturn x;\n}\nif (x) {\n    y += 1;\n\treturn y;\n// note\nreturn x;\n\treturn y;\n\nreturn x;\n\treturn y;\n😀 done\n\treturn y;\n// note\n// note\nif (x) {\nif (x) {\nif (x) {\nif (x) {\nreturn x;\n// note\n😀 done\né\n\n\treturn y;\nif (x) {\nreturn x;\n\n\nif (x) {\né\nreturn x;\né\nif (x) {\n",
+   "old": "// note\n// note\nif (x) {\na line that is new\nif (x) {",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 15-19, and line 18 is the first that differs:\n15:// note\n16:// note\n17:if (x) {\n18:if (x) {\n19:if (x) {\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 7",
+   "file": "é\n    y += 1;\n\treturn y;\nif (x) {\n\n    y += 1;\n    y += 1;\n\treturn y;\né\n\n😀 done\n\treturn y;\n    y += 1;\n}\nif (x) {\n}\n}\n}\n\n// note\nif (x) {\n    y += 1;\n// note\n\treturn y;\n// note\nreturn x;\nreturn x;\n// note\n// note\n// note\né\n\n}\n    y += 1;\n// note\n\nif (x) {\n\n",
+   "old": "a line that is new\n",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 8",
+   "file": "if (x) {\n\n// note\n    y += 1;\n",
+   "old": "    y += 1;\na line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at line 4:\n4:    y += 1;\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 9",
+   "file": "\treturn y;\n\treturn y;\n😀 done\n\treturn y;\n}\né\n\treturn y;\n\n}\n// note\né\nreturn x;\n// note\n    y += 1;\n    y += 1;\nif (x) {\né\n\n",
+   "old": "\treturn y;\n😀 done\n\treturn y;\n}\na line that is new\n\treturn y;\n\n}",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 2-9, and line 6 is the first that differs:\n2:\treturn y;\n3:😀 done\n4:\treturn y;\n5:}\n6:é\n7:\treturn y;\n8:\n9:}\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 10",
+   "file": "return x;\n😀 done\nif (x) {\né\n😀 done\nreturn x;\n    y += 1;\n\treturn y;\nif (x) {\nif (x) {\n😀 done\né\nreturn x;\n// note\n}\n    y += 1;\n\treturn y;\nreturn x;\n\n😀 done\né\n    y += 1;\né\nreturn x;\n\nreturn x;\n}\n😀 done\n\treturn y;\n    y += 1;\n\treturn y;\né\n😀 done\né\nreturn x;\nif (x) {\n\nif (x) {\n",
+   "old": "😀 done\na line that is new\né",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 2-4, and line 3 is the first that differs:\n2:😀 done\n3:if (x) {\n4:é\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 11",
+   "file": "return x;\né\nif (x) {\nif (x) {\né\n\treturn y;\n😀 done\n\né\n// note\nif (x) {\n}\n\n\n// note\n\nreturn x;\n\n// note\nif (x) {\n\treturn y;\né\nreturn x;\nif (x) {\n// note\n😀 done\n",
+   "old": "// note\nif (x) {\n\treturn y;\né\nreturn x;\nif (x) {\na line that is new\n😀 done",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 19-26, and line 25 is the first that differs:\n19:// note\n20:if (x) {\n21:\treturn y;\n22:é\n23:return x;\n24:if (x) {\n25:// note\n26:😀 done\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 12",
+   "file": "😀 done\n    y += 1;\nreturn x;\n\n    y += 1;\n}\n// note\n}\n    y += 1;\n\n\treturn y;\n    y += 1;\n}\n    y += 1;\n// note\n\n    y += 1;\n\n\treturn y;\nreturn x;\n😀 done\n\nif (x) {\n\n}\n    y += 1;\n}\n}\né\nreturn x;\n// note\né\n",
+   "old": "\treturn y;\na line that is new\nreturn x;\n😀 done\n",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 18-21, and line 18 is the first that differs:\n18:\n19:\treturn y;\n20:return x;\n21:😀 done\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 13",
+   "file": "é\n\n}\n\n}\n😀 done\né\nif (x) {\nreturn x;\n    y += 1;\nreturn x;\n😀 done\n",
+   "old": "a line that is new\n😀 done",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 5-6, and line 5 is the first that differs:\n5:}\n6:😀 done\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 14",
+   "file": "    y += 1;\n}\n\n\n\n\n\treturn y;\n}\n\né\n😀 done\n}\nreturn x;\n// note\n    y += 1;\n// note\n// note\né\n}\n\n😀 done\nif (x) {\n// note\n",
+   "old": "\né\n😀 done\na line that is new\nreturn x;\n// note\n    y += 1;\n// note",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 9-16, and line 12 is the first that differs:\n9:\n10:é\n11:😀 done\n12:}\n13:return x;\n14:// note\n15:    y += 1;\n16:// note\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 15",
+   "file": "if (x) {\n// note\n😀 done\n\treturn y;\n😀 done\n",
+   "old": "a line that is new\n😀 done",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 2-3, and line 2 is the first that differs:\n2:// note\n3:😀 done\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 16",
+   "file": "}\né\n}\n}\né\n",
+   "old": "}\na line that is new\né",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 17",
+   "file": "return x;\nreturn x;\nreturn x;\n😀 done\n}\nreturn x;\n    y += 1;\n// note\n",
+   "old": "// note\na line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at line 8:\n8:// note\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 18",
+   "file": "if (x) {\nreturn x;\né\n// note\n    y += 1;\nif (x) {\n// note\nif (x) {\né\n\n// note\né\né\nreturn x;\nif (x) {\n😀 done\n\treturn y;\n",
+   "old": "\treturn y;\na line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at line 17:\n17:\treturn y;\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 19",
+   "file": "if (x) {\n    y += 1;\n}\né\né\n    y += 1;\né\nif (x) {\n// note\n}\n    y += 1;\n}\n\n}\n😀 done\n// note\n// note\n😀 done\n// note\nreturn x;\n😀 done\n    y += 1;\nreturn x;\n😀 done\n// note\n\treturn y;\nreturn x;\n}\nif (x) {\n    y += 1;\n😀 done\n}\né\n",
+   "old": "a line that is new\nreturn x;\n😀 done\n// note\n\treturn y;\nreturn x;\n}",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 22-28, and line 22 is the first that differs:\n22:    y += 1;\n23:return x;\n24:😀 done\n25:// note\n26:\treturn y;\n27:return x;\n28:}\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 20",
+   "file": "if (x) {\nreturn x;\nif (x) {\nreturn x;\n\treturn y;\né\n\treturn y;\n}\n// note\n    y += 1;\n\n\n",
+   "old": "\na line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 21",
+   "file": "// note\n    y += 1;\nreturn x;\nreturn x;\né\nif (x) {\n😀 done\n😀 done\nreturn x;\n😀 done\n    y += 1;\n// note\nif (x) {\n😀 done\n😀 done\né\n\n    y += 1;\n\treturn y;\né\nif (x) {\nif (x) {\nif (x) {\n\treturn y;\nif (x) {\n😀 done\n    y += 1;\né\nreturn x;\n\nif (x) {\nif (x) {\n",
+   "old": "\nif (x) {\na line that is new\nif (x) {",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 20-23, and line 20 is the first that differs:\n20:é\n21:if (x) {\n22:if (x) {\n23:if (x) {\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 22",
+   "file": "\n",
+   "old": "a line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 23",
+   "file": "😀 done\n",
+   "old": "😀 done\na line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at line 1:\n1:😀 done\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 24",
+   "file": "\n😀 done\n    y += 1;\n\treturn y;\n\treturn y;\né\né\n}\n😀 done\né\né\nreturn x;\n\n    y += 1;\né\n😀 done\n\n\nreturn x;\n    y += 1;\n\treturn y;\n",
+   "old": "a line that is new\né\n}\n😀 done\né",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 1-3:\n1:\n2:😀 done\n3:    y += 1;\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 25",
+   "file": "if (x) {\n// note\n😀 done\n\treturn y;\n😀 done\n\n\n}\n😀 done\n\n😀 done\n\n}\n\treturn y;\nif (x) {\n\treturn y;\n\n// note\n    y += 1;\nif (x) {\n    y += 1;\n😀 done\n😀 done\n\treturn y;\n    y += 1;\n// note\n// note\n\treturn y;\né\n\treturn y;\nreturn x;\n",
+   "old": "    y += 1;\nif (x) {\n    y += 1;\n😀 done\na line that is new\n😀 done\n\treturn y;",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 19-25, and line 23 is the first that differs:\n19:    y += 1;\n20:if (x) {\n21:    y += 1;\n22:😀 done\n23:😀 done\n24:\treturn y;\n25:    y += 1;\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 26",
+   "file": "// note\n}\n}\n    y += 1;\nreturn x;\nreturn x;\n\nreturn x;\n// note\n😀 done\n    y += 1;\n}\n😀 done\n\treturn y;\nreturn x;\nreturn x;\n}\n😀 done\né\n\n\n    y += 1;\n\treturn y;\nreturn x;\n😀 done\né\n// note\nreturn x;\n",
+   "old": "a line that is new\nreturn x;",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 4-5, and line 4 is the first that differs:\n4:    y += 1;\n5:return x;\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 27",
+   "file": "\n",
+   "old": "a line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 28",
+   "file": "\treturn y;\né\n😀 done\n    y += 1;\nreturn x;\n    y += 1;\né\n// note\n    y += 1;\né\n\treturn y;\n\treturn y;\n    y += 1;\n",
+   "old": "    y += 1;\nreturn x;\na line that is new\n    y += 1;",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 4-7, and line 6 is the first that differs:\n4:    y += 1;\n5:return x;\n6:    y += 1;\n7:é\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 29",
+   "file": "return x;\n}\n// note\nif (x) {\n}\n\treturn y;\n    y += 1;\n    y += 1;\n\treturn y;\n\treturn y;\n\treturn y;\n// note\n😀 done\né\nif (x) {\n    y += 1;\nif (x) {\n// note\n😀 done\n    y += 1;\nreturn x;\n\nif (x) {\n    y += 1;\n\treturn y;\n😀 done\n😀 done\né\n\nif (x) {\n\treturn y;\né\nif (x) {\n}\n",
+   "old": "a line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 30",
+   "file": "    y += 1;\n\treturn y;\n\treturn y;\nif (x) {\nif (x) {\n😀 done\n\n😀 done\né\n    y += 1;\n\n\nif (x) {\n}\n    y += 1;\n\nif (x) {\n😀 done\nif (x) {\n}\n}\né\né\n\treturn y;\n😀 done\n\treturn y;\n😀 done\nreturn x;\nreturn x;\né\n😀 done\n}\né\né\n    y += 1;\n",
+   "old": "\n\nif (x) {\n}\n    y += 1;\n\nif (x) {\na line that is new\n😀 done",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 11-19, and line 18 is the first that differs:\n11:\n12:\n13:if (x) {\n14:}\n15:    y += 1;\n16:\n17:if (x) {\n18:😀 done\n19:if (x) {\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 31",
+   "file": "é\n",
+   "old": "é\na line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 32",
+   "file": "return x;\nif (x) {\n    y += 1;\n// note\n\n    y += 1;\n\treturn y;\n}\n😀 done\n}\n// note\nif (x) {\n😀 done\nreturn x;\n\n// note\n\nreturn x;\né\n😀 done\nif (x) {\n// note\né\n}\n// note\n\nreturn x;\n\treturn y;\nif (x) {\n😀 done\né\n// note\n",
+   "old": "if (x) {\n// note\né\na line that is new\n// note",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 21-25, and line 24 is the first that differs:\n21:if (x) {\n22:// note\n23:é\n24:}\n25:// note\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 33",
+   "file": "\n",
+   "old": "a line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 34",
+   "file": "😀 done\n\n😀 done\n}\né\n\n\treturn y;\n}\nreturn x;\n\treturn y;\n😀 done\nreturn x;\n\n    y += 1;\né\né\n    y += 1;\né\n",
+   "old": "\n    y += 1;\na line that is new\né\n    y += 1;\né",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 13-18, and line 15 is the first that differs:\n13:\n14:    y += 1;\n15:é\n16:é\n17:    y += 1;\n18:é\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 35",
+   "file": "return x;\n\n// note\n// note\nif (x) {\n\treturn y;\nif (x) {\nif (x) {\n😀 done\né\nif (x) {\nif (x) {\n\n    y += 1;\n\n😀 done\nreturn x;\n\né\n// note\n",
+   "old": "if (x) {\n\treturn y;\nif (x) {\na line that is new\n😀 done\né",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 5-10, and line 8 is the first that differs:\n5:if (x) {\n6:\treturn y;\n7:if (x) {\n8:if (x) {\n9:😀 done\n10:é\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 36",
+   "file": "}\n\treturn y;\nif (x) {\n😀 done\n\treturn y;\n\nif (x) {\nif (x) {\nif (x) {\n\treturn y;\n}\n😀 done\n😀 done\n😀 done\n😀 done\n",
+   "old": "a line that is new\n😀 done",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 3-4, and line 3 is the first that differs:\n3:if (x) {\n4:😀 done\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 37",
+   "file": "}\n\treturn y;\nreturn x;\n\n// note\n}\n}\nreturn x;\n// note\nif (x) {\n😀 done\n    y += 1;\n😀 done\n😀 done\n// note\n// note\n😀 done\n😀 done\n// note\nif (x) {\nreturn x;\n// note\n\n",
+   "old": "a line that is new",
+   "message": "old_string was not found in src/x.go, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
+  },
+  {
+   "name": "random 38",
+   "file": "\treturn y;\n// note\n    y += 1;\n// note\né\n    y += 1;\n// note\n    y += 1;\n    y += 1;\nif (x) {\nreturn x;\n// note\n\n}\n\n",
+   "old": "// note\né\n    y += 1;\n// note\na line that is new\n    y += 1;\n    y += 1;\nif (x) {\nreturn x;",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at lines 3-11, and line 3 is the first that differs:\n3:    y += 1;\n4:// note\n5:é\n6:    y += 1;\n7:// note\n8:    y += 1;\n9:    y += 1;\n10:if (x) {\n11:return x;\nWrite old_string as the file has it, without these line numbers."
+  },
+  {
+   "name": "random 39",
+   "file": "// note\n\n}\n}\né\n}\n😀 done\n    y += 1;\n\n    y += 1;\n}\nreturn x;\nreturn x;\nif (x) {\n\treturn y;\nif (x) {\nif (x) {\nif (x) {\n// note\nif (x) {\n    y += 1;\n}\n// note\n\treturn y;\n// note\n",
+   "old": "a line that is new\n// note",
+   "message": "old_string was not found in src/x.go, so nothing was changed. The closest text there is at line 1:\n1:// note\nWrite old_string as the file has it, without these line numbers."
+  }
+ ]
+}

@@ -258,6 +258,7 @@ func (a *App) hdsArchivePreviewOlder(st *herdr.Store) {
 			if res.Phase != "ready" || res.Page == nil {
 				if p.ps != nil {
 					p.ps.anchor = nil
+					p.ps.hdcOlderFailed()
 				}
 				return
 			}
@@ -430,10 +431,11 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 		case !pv.loadingOlder:
 			ps.anchor = nil
 			if pv.hasOlder {
-				ps.olderRetryAt = time.Now().Add(3 * time.Second)
+				ps.hdcOlderFailed()
 			}
 		}
 	}
+	olderNear := hdcOlderNear(c, ps, first, pv.hasOlder)
 	ps.firstID = first
 
 	// Scroll to the end once when the latest page finishes laying out, so
@@ -448,7 +450,8 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 		}
 		pv.initFrames++
 	}
-	if pv.scrolledInit && !ps.atBottom && sc.Y < 200 && sc.MaxY > 0 && pv.hasOlder && !pv.loadingOlder && ps.anchor == nil {
+	// hdsArchiveSeek asks for its own pages.
+	if olderNear && pv.scrolledInit && pv.seek == 0 && !pv.loadingOlder && ps.anchor == nil {
 		if wait := time.Until(ps.olderRetryAt); wait < 0 {
 			ps.anchor = &[2]float32{sc.MaxY, sc.Y}
 			a.hdsArchivePreviewOlder(sel.Store)
@@ -476,21 +479,8 @@ func (a *App) hdsArchivePreviewBody(c *ui.Context, p *theme.Palette, sel hdsSel,
 				}
 				rows.Children(func() {
 					if pv.hasOlder {
-						b := ui.ButtonBase(c.Key("hdc-arch-older")).Height(22.75).AlignSelf(ui.Center).AlignItems(ui.Center).
-							Label(i18n.T("herdr.chat.loadEarlier", "Load earlier messages"))
-						b.Children(func() {
-							if pv.loadingOlder {
-								hdcSpin(c, 11.375, p.MutedForeground)
-							} else {
-								fg := p.MutedForeground
-								if b.Hovered() {
-									fg = p.Foreground
-								}
-								ui.Text(c, i18n.T("herdr.chat.loadEarlier", "Load earlier messages")).FontSize(12).TextColor(fg)
-							}
-						})
-						if b.Clicked() && ps.anchor == nil && !pv.loadingOlder {
-							ps.olderRetryAt = time.Time{}
+						if hdcOlderRow(c, p, "hdc-arch-older", ps, pv.loadingOlder) {
+							ps.olderRetryAt, ps.olderFails = time.Time{}, 0
 							ps.anchor = &[2]float32{sc.MaxY, sc.Y}
 							a.hdsArchivePreviewOlder(sel.Store)
 						}

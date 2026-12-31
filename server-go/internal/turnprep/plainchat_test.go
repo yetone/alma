@@ -28,6 +28,10 @@ func TestPlainChat(t *testing.T) {
 		in := PlainChatInputs{ToolKeys: req.Val("toolKeys"), EnabledMCP: req.Val("enabledMCPServerIds"), HasSource: req.Has("source"),
 			ACP: on("acp"), Headless: on("headless"), Isolated: on("isolated"), Cron: on("cron"), Lead: on("lead"),
 			Artifacts: on("artifacts"), ThreadSkillIDs: req.Val("threadSkillIds"), Claude: on("claude")}
+		named, _ := req.Val("namedSkillIds").([]any)
+		for _, id := range named {
+			in.NamedSkillIDs = append(in.NamedSkillIDs, id.(string))
+		}
 		list, _ := req.Val("messages").([]any)
 		for _, m := range list {
 			mo, _ := jsonx.AsObject(m)

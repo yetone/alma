@@ -1,15 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// Alma | herdr | Remote Desktop as the system's own tab bar: a phone's
+/// Inbox | Alma | herdr | Remote Desktop as the system's own tab bar: a phone's
 /// floating glass bar at the foot, a Duo's glass rail down the right edge
 /// (as X has it, its buttons above the tabs). The press's liquid lens, the
 /// tint following the finger and the labels a Duo's rail shows while held
 /// are the system tab bar's; a drawn switch never had them.
 /// Remote Desktop is an action, not a page: picking it opens the computer
 /// and the tab picked before stays picked.
-struct SideTabs<Alma: View, Herdr: View>: View {
+struct SideTabs<Inbox: View, Alma: View, Herdr: View>: View {
+    @AppEnvironment private var app
     @Binding var side: SidebarSide
+    var inbox = false
     var alma = true
     var herdr = true
     /// The computer has a screen to show (AppModel.hasScreen).
@@ -18,6 +20,7 @@ struct SideTabs<Alma: View, Herdr: View>: View {
     /// The pages as built by the caller, kept as values: the bar's pick
     /// changing runs this body only, not the caller's (Alma's whole chat
     /// list) nor the pages again (PM-393).
+    let inboxPage: Inbox
     let almaPage: Alma
     let herdrPage: Herdr
     /// The tab bar's own pick. Remote Desktop taken here and handed back
@@ -25,15 +28,18 @@ struct SideTabs<Alma: View, Herdr: View>: View {
     /// over an empty page.
     @State private var shown: SidebarSide?
 
-    init(side: Binding<SidebarSide>, alma: Bool = true, herdr: Bool = true, desktop: Bool = true, screen: @escaping () -> Void,
-         @ViewBuilder almaPage: () -> Alma, @ViewBuilder herdrPage: () -> Herdr) {
+    init(side: Binding<SidebarSide>, inbox: Bool = false, alma: Bool = true, herdr: Bool = true, desktop: Bool = true, screen: @escaping () -> Void,
+         @ViewBuilder inboxPage: () -> Inbox, @ViewBuilder almaPage: () -> Alma, @ViewBuilder herdrPage: () -> Herdr) {
         _side = side
+        self.inbox = inbox
         self.alma = alma
         self.herdr = herdr
         self.desktop = desktop
         self.screen = screen
+        self.inboxPage = inboxPage()
         self.almaPage = almaPage()
         self.herdrPage = herdrPage()
+        InboxTabBadge.coloured
     }
 
     var body: some View {
@@ -50,6 +56,18 @@ struct SideTabs<Alma: View, Herdr: View>: View {
                 side = pick
             }
         })) {
+            if inbox {
+                inboxPage
+                    .tabItem {
+                        Label { Text("Inbox") } icon: {
+                            if app.inbox.badge == .dot { Image(uiImage: InboxTabBadge.dotted) } else { Image(systemName: "tray") }
+                        }
+                    }
+                    // Read in this body only: the pages are values, and a
+                    // new number builds none of them.
+                    .badge(app.inbox.badge.tab)
+                    .tag(SidebarSide.inbox)
+            }
             if alma {
                 almaPage
                     .tabItem { Label { Text(verbatim: "Alma") } icon: { Image(systemName: "bubble.left.and.bubble.right") } }
@@ -69,13 +87,49 @@ struct SideTabs<Alma: View, Herdr: View>: View {
     }
 }
 
+/// The number on the inbox's tab is the waiting colour, not the system's red:
+/// nothing has gone wrong. Every tab bar's, since no other tab has one. Before
+/// the first bar is made, which keeps what it is made with; an item's own
+/// `badgeColor` does nothing to a TabView's.
+@MainActor
+enum InboxTabBadge {
+    static let coloured: Void = {
+        let look = UITabBarAppearance()
+        look.configureWithDefaultBackground()
+        for item in [look.stackedLayoutAppearance, look.inlineLayoutAppearance, look.compactInlineLayoutAppearance] {
+            for state in [item.normal, item.selected] {
+                state.badgeBackgroundColor = UIColor(Theme.Status.waiting)
+                state.badgeTextAttributes = [.foregroundColor: UIColor(Theme.Surface.background)]
+            }
+        }
+        UITabBar.appearance().standardAppearance = look
+    }()
+
+    /// The tab's icon with a small dot: something to read, nothing to answer.
+    /// The system's badge without a number is a disc as big as the number's.
+    /// The tray as the bar draws its symbols, in the middle, so that it stands
+    /// where it did.
+    static let dotted: UIImage = {
+        let tray = UIImage(systemName: "tray.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium, scale: .large)) ?? UIImage()
+        let room: CGFloat = 4
+        let size = CGSize(width: tray.size.width + room * 2, height: tray.size.height + room * 2)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            tray.draw(at: CGPoint(x: room, y: room))
+            let dot = CGRect(x: size.width - 9, y: 1, width: 8, height: 8)
+            UIBezierPath(ovalIn: dot.insetBy(dx: -2, dy: -2)).fill(with: .clear, alpha: 1)
+            UIBezierPath(ovalIn: dot).fill()
+        }.withRenderingMode(.alwaysTemplate)
+    }()
+}
+
 /// A phone's tabs. Takes the object, not a binding to its side: making a
 /// binding (`$tabs.side`, `Binding(get:set:)`) reads the value there and
 /// then, so one made in ThreadsView's body ran that body, and with it every
 /// chat row, on each switch (PM-394).
-struct PhoneSideTabs<Alma: View, Herdr: View>: View {
+struct PhoneSideTabs<Inbox: View, Alma: View, Herdr: View>: View {
     @AppEnvironment private var app
     @Bindable var nav: PhoneTabsNav
+    let inbox: Bool
     let alma: Bool
     let herdr: Bool
     /// The computer has yet to say whether it has herdr. A page asked for
@@ -84,26 +138,31 @@ struct PhoneSideTabs<Alma: View, Herdr: View>: View {
     let herdrUnknown: Bool
     let desktop: Bool
     let screen: () -> Void
+    let inboxPage: Inbox
     let almaPage: Alma
     let herdrPage: Herdr
 
-    init(nav: PhoneTabsNav, alma: Bool, herdr: Bool, herdrUnknown: Bool, desktop: Bool, screen: @escaping () -> Void,
-         @ViewBuilder almaPage: () -> Alma, @ViewBuilder herdrPage: () -> Herdr) {
+    init(nav: PhoneTabsNav, inbox: Bool, alma: Bool, herdr: Bool, herdrUnknown: Bool, desktop: Bool, screen: @escaping () -> Void,
+         @ViewBuilder inboxPage: () -> Inbox, @ViewBuilder almaPage: () -> Alma, @ViewBuilder herdrPage: () -> Herdr) {
         self.nav = nav
+        self.inbox = inbox
         self.alma = alma
         self.herdr = herdr
         self.herdrUnknown = herdrUnknown
         self.desktop = desktop
         self.screen = screen
+        self.inboxPage = inboxPage()
         self.almaPage = almaPage()
         self.herdrPage = herdrPage()
     }
 
     var body: some View {
-        SideTabs(side: $nav.side, alma: alma, herdr: herdr || herdrUnknown && nav.side == .herdr, desktop: desktop, screen: screen) { almaPage } herdrPage: { herdrPage }
-            .task(id: herdr) {
+        // The tab goes with the last inbox, not from under its reader.
+        SideTabs(side: $nav.side, inbox: inbox || nav.side == .inbox, alma: alma,
+                 herdr: herdr || herdrUnknown && nav.side == .herdr, desktop: desktop, screen: screen) { inboxPage } almaPage: { almaPage } herdrPage: { herdrPage }
+            .task(id: [herdr, inbox]) {
                 guard alma, herdr else { return }
-                await HerdrAhead.ready { [app, nav] in
+                await HerdrAhead.ready(after: inbox) { [app, nav] in
                     nav.side == .alma && nav.herdrPath.isEmpty && app.agentFleet()?.snapshot.tabs.isEmpty == false
                 }
             }
@@ -118,7 +177,8 @@ struct PhoneSideTabs<Alma: View, Herdr: View>: View {
 enum HerdrAhead {
     /// Waits for herdr's chats, and for a moment nothing on screen moves.
     /// `wanted` says no for good once the page has been opened by hand.
-    static func ready(_ wanted: @escaping @MainActor () -> Bool) async {
+    /// `after`: the inbox's tab comes before Alma's.
+    static func ready(after inbox: Bool = false, _ wanted: @escaping @MainActor () -> Bool) async {
         // The launch's own work, and what FirstUse makes, come first.
         for _ in 0..<30 {
             guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
@@ -126,21 +186,22 @@ enum HerdrAhead {
             var settled = false
             let ran = await FirstUse.atRest(window) {
                 guard wanted(), let tabs = tabBar(under: window.rootViewController), !moving(tabs) else { return }
-                make(in: tabs)
+                make(in: tabs, after: inbox)
                 settled = true
             }
             if ran, settled { return }
         }
     }
 
-    /// The page the second tab will show, put under the tab bar's view out of
+    /// The page herdr's tab, next to Alma's, will show, put under the tab bar's view out of
     /// sight for as long as it takes to lay out (SwiftUI draws nothing
     /// outside a window), then taken out for the tab bar to put in place.
     /// Already made: nothing to do.
     @discardableResult
-    static func make(in tabs: UITabBarController) -> Bool {
-        guard #available(iOS 18.0, *), tabs.selectedIndex == 0, tabs.tabs.count > 1,
-              let page = tabs.tabs[1].viewController, page.parent === tabs, !page.isViewLoaded else { return false }
+    static func make(in tabs: UITabBarController, after inbox: Bool = false) -> Bool {
+        let alma = inbox ? 1 : 0
+        guard #available(iOS 18.0, *), tabs.selectedIndex == alma, tabs.tabs.count > alma + 1,
+              let page = tabs.tabs[alma + 1].viewController, page.parent === tabs, !page.isViewLoaded else { return false }
         let box = UIView(frame: tabs.view.bounds)
         box.isHidden = true
         tabs.view.insertSubview(box, at: 0)
@@ -173,22 +234,46 @@ enum HerdrAhead {
 final class PhoneTabsNav {
     var side: SidebarSide
     var herdrPath: [String] = []
+    /// The card being dealt with, and the chats opened from it.
+    var inboxPath: [String] = []
     /// Alma's page on show has the tabs at its foot: its list, not her home
     /// or a chat. ThreadsView writes it, HerdrFoot reads it.
     var almaFoot = true
     init(side: SidebarSide) { self.side = side }
+
+    /// The page on show has the tabs at its foot.
+    var foot: Bool {
+        switch side {
+        case .inbox: inboxPath.isEmpty
+        case .alma, .screen: almaFoot
+        case .herdr: herdrPath.isEmpty
+        }
+    }
 }
 
-/// Whether herdr's stack asks for the tab bar. What a tab's page asks for
-/// reaches the bar with another tab on show too, so off screen it asks for
-/// what Alma's page has: made ahead, it brought the tabs up over her home
-/// (postmortem/473). A modifier, so that only this follows `almaFoot`.
-private struct HerdrFoot: ViewModifier {
+/// Whether a stack that isn't Alma's asks for the tab bar. What a tab's page
+/// asks for reaches the bar with another tab on show too, so off screen it
+/// asks for what the page on show has: made ahead, herdr's brought the tabs
+/// up over Alma's home (postmortem/473). A modifier, so that only this
+/// follows the other stacks.
+private struct SideFoot: ViewModifier {
     let nav: PhoneTabsNav
-    let covered: Bool
 
     func body(content: Content) -> some View {
-        content.toolbar(!covered && (nav.side != .alma || nav.almaFoot) ? .visible : .hidden, for: .tabBar)
+        content.toolbar(nav.foot ? .visible : .hidden, for: .tabBar)
+    }
+}
+
+/// The same for Alma's stack, whose own `foot` is known before the nav has
+/// it: with another tab on show, a chat left open here took the tabs from
+/// the inbox's list.
+struct AlmaFoot: ViewModifier {
+    let nav: PhoneTabsNav
+    let foot: Bool
+
+    func body(content: Content) -> some View {
+        let shown = nav.side == .alma || nav.side == .screen ? foot : nav.foot
+        content.toolbar(shown ? .visible : .hidden, for: .tabBar)
     }
 }
 
@@ -226,7 +311,7 @@ struct PhoneHerdrStack<Other: View>: View {
                 .environment(\.agentsListCovered, covered)
                 .navigationDestination(for: String.self) { id in page(id) }
         }
-        .modifier(HerdrFoot(nav: nav, covered: covered))
+        .modifier(SideFoot(nav: nav))
         .onChange(of: nav.herdrPath) { _, now in
             let page = now.last { $0.hasPrefix(AgentRoute.panePrefix) || $0.hasPrefix(AgentRoute.tabPrefix) } ?? ""
             LastAgentPage.note(page, key: lastPageKey)
@@ -238,6 +323,56 @@ struct PhoneHerdrStack<Other: View>: View {
         if AgentRoute.isAgentPage(id) {
             AgentRoute.page(for: id)
                 .environment(\.agentsListCovered, nav.herdrPath.last != id)
+                .environment(\.chatHeaderInPage, headerInPage)
+        } else {
+            other(id)
+        }
+    }
+}
+
+/// A phone's inbox tab: the list, the card over it, and the chats opened
+/// from a card.
+struct PhoneInboxStack<Other: View>: View {
+    @AppEnvironment private var app
+    let nav: PhoneTabsNav
+    let headerInPage: Bool
+    /// Back to the personal bot's home, where that is the app's first page.
+    let onBack: (() -> Void)?
+    let settings: SidebarAction
+    let addMac: SidebarAction
+    /// A chat's page, as Alma's stack builds it.
+    let other: (String) -> Other
+
+    init(nav: PhoneTabsNav, headerInPage: Bool, onBack: (() -> Void)?, settings: @escaping () -> Void,
+         addMac: @escaping () -> Void, @ViewBuilder other: @escaping (String) -> Other) {
+        self.nav = nav
+        self.headerInPage = headerInPage
+        self.onBack = onBack
+        self.settings = SidebarAction(settings)
+        self.addMac = SidebarAction(addMac)
+        self.other = other
+    }
+
+    var body: some View {
+        @Bindable var nav = nav
+        NavigationStack(path: $nav.inboxPath) {
+            InboxListPage(headerInPage: headerInPage, onBack: onBack) { nav.inboxPath = [InboxRoute.card] }
+                .environment(\.sidebarSettings, settings)
+                .environment(\.sidebarAddMac, addMac)
+                .navigationDestination(for: String.self) { id in page(id) }
+        }
+        .modifier(SideFoot(nav: nav))
+        .modifier(InboxCardFollows(path: $nav.inboxPath, root: []))
+    }
+
+    @ViewBuilder
+    private func page(_ id: String) -> some View {
+        if id == InboxRoute.card {
+            InboxCardPage()
+                .environment(\.chatHeaderInPage, headerInPage)
+        } else if AgentRoute.isAgentPage(id) {
+            AgentRoute.page(for: id)
+                .environment(\.agentsListCovered, nav.inboxPath.last != id)
                 .environment(\.chatHeaderInPage, headerInPage)
         } else {
             other(id)

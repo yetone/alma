@@ -89,6 +89,14 @@ type BotTemplate struct {
 	Model       string `json:"model,omitempty"`
 }
 
+// BotRole is a role file on the computer (a markdown agent) that a new bot
+// can start from: CreateBot's "role" names it.
+type BotRole struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Source      string `json:"source"` // "user" | "plugin"
+}
+
 // BotProposal is a bot-initiated suggestion to create a new persistent bot.
 type BotProposal struct {
 	ID              string `json:"id"`
@@ -210,14 +218,17 @@ func (c *Client) ListBots(ctx context.Context, includeDisabled bool) (*BotsListR
 	return &out, nil
 }
 
-func (c *Client) ListBotTemplates(ctx context.Context) ([]BotTemplate, error) {
+// ListBotTemplates is what a new bot can start from: the templates, and the
+// role files the computer has (none from an older server).
+func (c *Client) ListBotTemplates(ctx context.Context) ([]BotTemplate, []BotRole, error) {
 	var out struct {
 		Templates []BotTemplate `json:"templates"`
+		Roles     []BotRole     `json:"roles"`
 	}
 	if err := c.do(ctx, "GET", "/api/bots/templates", nil, &out); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return out.Templates, nil
+	return out.Templates, out.Roles, nil
 }
 
 func (c *Client) CreateBot(ctx context.Context, body map[string]any) (*BotProfile, error) {

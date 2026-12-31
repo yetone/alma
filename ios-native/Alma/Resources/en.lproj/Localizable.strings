@@ -153,3 +153,7 @@
 "Nothing asks in this chat" = "Nothing asks in this chat";
 "Keys and Trackpad" = "Keys and Trackpad";
 "Hide Keys and Trackpad" = "Hide Keys and Trackpad";
+"inbox.decide" = "Needs you";
+"inbox.review" = "To read";
+"inbox.previous" = "Previous";
+"inbox.next" = "Next";

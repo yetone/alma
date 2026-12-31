@@ -8,6 +8,7 @@
 
 import Foundation
 import Observation
+import UIKit
 
 @MainActor
 @Observable
@@ -30,6 +31,8 @@ final class LaunchGuard {
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var settled = false
+    /// This launch is among the unfinished ones.
+    @ObservationIgnored private var counted = true
     @ObservationIgnored private var settleTask: Task<Void, Never>?
 
     init(defaults d: UserDefaults = .standard,
@@ -50,9 +53,9 @@ final class LaunchGuard {
             d.set(build, forKey: Self.safeBuildKey)
             d.set(0, forKey: Self.unfinishedKey)
         }
-        // This launch is unfinished until it settles. Every launch counts:
-        // the app has no background launch modes, and prewarming stops
-        // before `main`, so an init here is the reader opening the app.
+        // This launch is unfinished until it settles. Prewarming stops
+        // before `main`; a launch for a push or a notification's button is
+        // taken back once it has got that far (`ranInBackground`).
         d.set((entering ? 0 : unfinished) + 1, forKey: Self.unfinishedKey)
         #if DEBUG
         // Screenshot runs relaunch the app every few seconds, which reads
@@ -67,10 +70,30 @@ final class LaunchGuard {
         Log.app.info("launch guard: \(unfinished) unsettled before, safe mode \(safe ?(entering ? "entered" : "kept") : "off")")
     }
 
+    /// The system started the app for a push or a notification's button:
+    /// it has done its work with nothing on screen, and iOS ending it later
+    /// is no hang. It counts from when a screen comes up.
+    func ranInBackground(center: NotificationCenter = .default) {
+        guard counted, !settled, settleTask == nil else { return }
+        counted = false
+        defaults.set(max(0, defaults.integer(forKey: Self.unfinishedKey) - 1), forKey: Self.unfinishedKey)
+        // Before the first frame, which is what hangs.
+        _ = center.addObserver(forName: UIScene.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.countAgain() }
+        }
+    }
+
+    private func countAgain() {
+        guard !counted else { return }
+        counted = true
+        defaults.set(defaults.integer(forKey: Self.unfinishedKey) + 1, forKey: Self.unfinishedKey)
+    }
+
     /// The scene is active: settled once it has stayed so for a while.
     /// A hung main thread never gets here, nor does a crash in the first
     /// seconds (such as a restored page that crashes as it draws).
     func sceneActive() {
+        countAgain()
         guard !settled, settleTask == nil else { return }
         settleTask = Task { [weak self] in
             try? await Task.sleep(for: Self.settleDelay)

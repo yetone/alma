@@ -37,6 +37,8 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import me.yetone.alma.inbox.InboxDot
+import me.yetone.alma.inbox.InboxL
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.app.topChromeHeader
@@ -153,6 +155,8 @@ fun PersonalHomeView(
     /** Beside a page, the way back to a list the reader put away (it has no
      *  navigation bar of its own: the header carries it). */
     columnButton: Boolean = false,
+    /** The inbox, where the list with its tab isn't on show. */
+    onInbox: (() -> Unit)? = null,
 ) {
     var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(PersonalTab.Chat) }
     val setTab: (PersonalTab) -> Unit = { t -> tab = t }
@@ -376,7 +380,7 @@ fun PersonalHomeView(
             val nav = LocalNav.current
             val onTop = nav == null || nav.ids.isEmpty() || nav.ids.lastOrNull() == PersonalRoute.HOME
             Box(Modifier.fillMaxWidth().statusBarsPadding().topChromeHeader(onTop)) {
-                PersonalHeader(app, tab, threadId, onSearch, onMemory, runs = runs, onRuns = { showRuns = true }, onBots = { showBots = true }, setTab = setTab, columnButton = columnButton)
+                PersonalHeader(app, tab, threadId, onSearch, onMemory, runs = runs, onRuns = { showRuns = true }, onBots = { showBots = true }, setTab = setTab, columnButton = columnButton, onInbox = onInbox)
             }
             if (showRuns) PersonalRunsSheet(app, runs) { showRuns = false }
             if (showBots) BotsDirectorySheet(app) { showBots = false }
@@ -442,6 +446,7 @@ internal fun PersonalHeader(
     onBots: () -> Unit = {},
     setTab: (PersonalTab) -> Unit,
     columnButton: Boolean,
+    onInbox: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val companion = app.settings.companion
@@ -490,6 +495,7 @@ internal fun PersonalHeader(
                 }
             }
             if (onSearch != null) SearchButton(app, onSearch)
+            if (onInbox != null) InboxButton(app, onInbox)
             Spacer(Modifier.weight(1f))
             if (companion) PersonalRunsButton(app, runs, onRuns)
             PersonalMoreButton(
@@ -548,6 +554,16 @@ internal fun PersonalHeader(
 private fun SearchButton(app: AppModel, onSearch: () -> Unit) {
     // Every conversation, as on iOS — not just a search box.
     GlassCircleButton("bubble.left.and.bubble.right", "Chats and search", badge = app.anyAgentBlocked, action = onSearch)
+}
+
+/** What waits for the user, everywhere. Its mark is read here for the same
+ *  reason as the one above. */
+@Composable
+private fun InboxButton(app: AppModel, onInbox: () -> Unit) {
+    Box {
+        GlassCircleButton("tray", InboxL.title, action = onInbox)
+        InboxDot(app, Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 6.dp))
+    }
 }
 
 /**

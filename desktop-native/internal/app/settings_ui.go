@@ -364,7 +364,7 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			if a.hdsHerdrOn() && a.hdsAlmaOn() { // both sides in use (hds_merge.go)
 				switchRow("settings-ui-merge-agents", hdsMergePath, T("settings.ui.sidebarMergeAgents", "Herdr agents in Alma's sidebar"), "")
 			}
-			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold a lead's chats under it"), "")
+			switchRow("settings-ui-fold-lead", leadFoldPath, T("settings.ui.foldLeadThreads", "Fold child chats under their main chat"), "")
 			switchRow("settings-ui-bot-dm-view", botDMChatViewPath, T("settings.ui.botDMChatView", "Bot DMs in the chat view"), "")
 			if n1LargeCornersOffered() { // n1_wincorners.go
 				switchRow("settings-ui-large-corners", "ui.largeWindowCorners", T("settings.ui.largeWindowCorners", "Large window corners (26px)"), "")

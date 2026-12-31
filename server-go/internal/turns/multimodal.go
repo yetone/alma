@@ -10,6 +10,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 )
 
 // withUniversalMultimodalInput is multimodal-input.ts's (v4 branch): every
@@ -73,8 +74,32 @@ func splitToolResultImages(o *provider.ToolResultOutput) (*provider.ToolResultOu
 	return &next, images
 }
 
-func imagesUserMessage(images []provider.Part) provider.Message {
-	content := append([]provider.Part{{Type: provider.PartText, Text: "Images returned by the preceding tool call:"}}, images...)
+// toolImage is an image taken out of a tool's result, and the tool it came
+// from.
+type toolImage struct {
+	tool  string
+	image provider.Part
+}
+
+// maxImageSource is the longest file name an image's label gives, in UTF-16
+// units; an MCP resource's can be a whole data: URI.
+const maxImageSource = 512
+
+var imageSourceControls = lazyre.New(`[\x00-\x1f\x7f]+`)
+
+// imagesUserMessage is multimodal-input.ts's toolImagesMessage: each image is
+// named, as nothing else here says which call it came from (#1629).
+func imagesUserMessage(images []toolImage) provider.Message {
+	content := []provider.Part{{Type: provider.PartText, Text: "Images returned by the preceding tool call:"}}
+	for i, img := range images {
+		named := ""
+		if src := imageSourceControls.ReplaceAllString(img.image.Filename, " "); src != "" && utf16Len(src) <= maxImageSource {
+			named = " (" + src + ")"
+		}
+		content = append(content,
+			provider.Part{Type: provider.PartText, Text: fmt.Sprintf("Image %d of %d, from %s%s:", i+1, len(images), img.tool, named)},
+			img.image)
+	}
 	return provider.Message{Role: provider.RoleUser, Content: content}
 }
 
@@ -82,7 +107,7 @@ func imagesUserMessage(images []provider.Part) provider.Message {
 // outputs move to an adjacent user message.
 func promoteToolResultImages(prompt provider.Prompt) provider.Prompt {
 	promoted := make(provider.Prompt, 0, len(prompt))
-	var pending []provider.Part
+	var pending []toolImage
 	flush := func() {
 		if len(pending) == 0 {
 			return
@@ -98,7 +123,7 @@ func promoteToolResultImages(prompt provider.Prompt) provider.Prompt {
 			promoted = append(promoted, m)
 			continue
 		}
-		var images []provider.Part
+		var images []toolImage
 		content := make([]provider.Part, len(m.Content))
 		for i, p := range m.Content {
 			content[i] = p
@@ -107,7 +132,9 @@ func promoteToolResultImages(prompt provider.Prompt) provider.Prompt {
 			}
 			out, imgs := splitToolResultImages(p.Output)
 			if len(imgs) > 0 {
-				images = append(images, imgs...)
+				for _, img := range imgs {
+					images = append(images, toolImage{tool: p.ToolName, image: img})
+				}
 				content[i].Output = out
 			}
 		}

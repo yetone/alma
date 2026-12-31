@@ -639,24 +639,18 @@ final class ThreadModel {
 
     // MARK: Skills
 
-    /// The explicit skill selection; empty lets the Mac pick per message.
-    /// Until the phone touches it, this mirrors what the Mac stored on the
-    /// thread; after that it is the phone's own list, so a draft can select
-    /// skills before its row exists.
-    var skillIds: [String] { skillIdsSeeded ? localSkillIds : (thread?.skillIds ?? []) }
-    private var localSkillIds: [String] = []
-    private var skillIdsSeeded = false
+    /// The skills the chat is limited to, as chosen on the computer; empty
+    /// when it may use any. A skill named with `/` is the message's alone
+    /// (ComposerSkills.named).
+    var onlySkillIds: [String] { (thread?.skillIds ?? []).filter { $0 != Self.autoSkills } }
+    private static let autoSkills = "__auto_skill__"
 
-    /// `/skill` in the composer toggles a skill; the Mac stores the set on
-    /// the thread, like the desktop composer's skill picker does.
-    func toggleSkill(_ id: String) async {
-        if !skillIdsSeeded { skillIdsSeeded = true; localSkillIds = thread?.skillIds ?? [] }
-        if let i = localSkillIds.firstIndex(of: id) { localSkillIds.remove(at: i) } else { localSkillIds.append(id) }
-        let ids = localSkillIds
-        guard await ensureCreated(), let api = self.api else { return }
+    /// Lifts that limit.
+    func useAllSkills() async {
+        guard let api, thread != nil else { return }
         do {
-            try await api.updateThread(threadId, fields: ["skillIds": .array(ids.map { .string($0) })])
-            thread?.skillIds = ids
+            try await api.updateThread(threadId, fields: ["skillIds": .string(Self.autoSkills)])
+            thread?.skillIds = []
         } catch {
             Log.chat.error("skills: update failed: \(error.localizedDescription)")
         }
@@ -1258,7 +1252,7 @@ final class ThreadModel {
         // A new turn: whatever held the queue was about the one before.
         if !steer { holdQueue = false }
         if let optimisticId {
-            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, voice: voice), into: &messages)
+            ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, voice: voice, skills: ComposerSkills.named(in: text)), into: &messages)
             // The composer's words fly into this bubble (SendFlight); it is
             // hidden from the frame it is added in until they land.
             flight.claim(optimisticId, text: text)
@@ -1323,7 +1317,7 @@ final class ThreadModel {
                 Log.chat.error("send: Mac has no voice-note endpoint; sending the transcript only")
                 voice = nil
                 if let optimisticId, messages.contains(where: { $0.id == optimisticId }) {
-                    ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo), into: &messages)
+                    ledger.merge(ChatMessage(optimisticId: optimisticId, threadId: threadId, text: text, files: files, replyTo: replyTo, skills: ComposerSkills.named(in: text)), into: &messages)
                 }
             } catch {
                 Log.chat.error("send: voice upload failed after \(Date().timeIntervalSince(t0).secs): \(error.localizedDescription)")
@@ -1344,7 +1338,7 @@ final class ThreadModel {
         let effort = info?.reasoning == true ? (ownEffort ?? app.reasoningEffort) : nil
         let fast = info?.fast == true ? (ownSpeed?.isFast ?? app.fastMode) : nil
         do {
-            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, fastMode: fast, steer: steer, replyTo: replyTo, voice: voice, side: limits))
+            let session = try await socket.generate(.init(threadId: threadId, model: model, text: text, files: sent, optimisticId: optimisticId, replaceMessageId: replacing, reasoningEffort: effort, fastMode: fast, steer: steer, replyTo: replyTo, voice: voice, skills: ComposerSkills.named(in: text), side: limits))
             Log.chat.info("send: \(steer ? "steer_generation" : "generate_response") sent after \(Date().timeIntervalSince(t0).secs)")
             // Written is not delivered: a frame put on a tunnel that dies
             // a moment later reaches nobody. The send stays pending until

@@ -35,6 +35,8 @@ export interface TurnSkillsRequest {
     acp: boolean;
     /** The auto-selection candidates: enabled, offered, inside the allow list. */
     enabledSkills: Skill[];
+    /** The skills the user's message names with "/": this turn has them whatever the chat's selection is (X: @zyh6036). */
+    namedSkillIds?: readonly string[];
 }
 
 export interface TurnSkills {
@@ -83,6 +85,7 @@ export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown
         acp: req.acp,
         enabledIds: split.enabled,
         unofferedIds: split.unoffered,
+        ...(req.namedSkillIds?.length ? { namedSkillIds: [...req.namedSkillIds] } : {}),
     };
 }
 
@@ -160,6 +163,19 @@ function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string
     return text ? `\n\n<other_skills>\n${req.acp ? OTHER_SKILLS_INTRO_ACP : OTHER_SKILLS_INTRO}\n${text}\n</other_skills>` : '';
 }
 
+/**
+ * Tells the model which skills the user's message names with "/", so that it
+ * loads them instead of weighing whether they fit. Go's twin:
+ * skills/turn.go namedSkillsText.
+ */
+function namedSkillsText(ids: readonly string[], acp?: boolean): string {
+    const names = ids.map(id => `"${skillsManager.getSkillById(id)?.name ?? ''}"`).join(', ');
+    const how = acp
+        ? "Read each one's SKILL.md at the path listed for it before anything else and follow it."
+        : 'Load each with the Skill tool before anything else and follow it.';
+    return `The user named with / in this message: ${names}. ${how}`;
+}
+
 /** This process's own reading (the fallback). */
 export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const { enabledSkills } = req;
@@ -226,7 +242,23 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         eagerIds.add(skill.id);
         if (!ids.includes(skill.id)) ids.push(skill.id);
     }
-    if (req.forceNoTools) ids = [];
+    // The ones the message names come last, for this turn only. own is what
+    // the chat has without them: the system prompt lists no more than that, so
+    // naming a skill does not have the history billed again.
+    let own = [...ids];
+    let named: string[] = [];
+    for (const id of new Set(req.namedSkillIds ?? [])) {
+        const skill = enabledSkills.find(s => s.id === id);
+        if (!skill || (allow && !allow.has(skill.name.toLowerCase()))) continue;
+        eagerIds.add(id);
+        named.push(id);
+        if (!ids.includes(id)) ids.push(id);
+    }
+    if (req.forceNoTools) {
+        ids = [];
+        own = [];
+        named = [];
+    }
 
     const out: TurnSkills = { skillIds: ids, prompt: '', picked: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
     if (ids.length === 0) {
@@ -247,16 +279,17 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         return text ? `<available_skills>\n${text}\n</available_skills>` : '';
     };
     const always = new Set(alwaysInjectSkills.map(s => s.id));
-    const inPrompt = req.auto ? [...always] : ids;
-    if (inPrompt !== ids) out.picked = listed(ids.filter(id => !always.has(id)));
+    const inPrompt = req.auto ? [...always] : own;
+    out.picked = listed(ids.filter(id => !inPrompt.includes(id)));
+    if (named.length > 0) out.picked += `${out.picked && '\n\n'}${namedSkillsText(named, req.acp)}`;
     const head = listed(inPrompt);
     const other = otherSkillsText(req, inPrompt);
-    if (head || out.picked || other) {
+    if (head || other || (req.auto && out.picked)) {
         out.prompt = `${head && `\n\n${head}`}${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
-        if (head || out.picked) out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
     } else if (req.auto && !req.forceNoTools && req.acp && enabledSkills.length > 0) {
         out.prompt = ACP_SKILLS_TEXT;
     }
+    if (head || out.picked) out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
     const required = new Set(['Bash', 'Skill']);
     const eagerTools = new Set(['Bash', 'Skill']);
     const currentAllowed = new Set<string>();

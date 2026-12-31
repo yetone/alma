@@ -141,6 +141,10 @@ type Span struct {
 	// rich text's line (Glyph.Object). ObjectDescent extends the box that
 	// far below the baseline, as math's subscripts and fractions go.
 	ObjectWidth, ObjectHeight, ObjectDescent float32
+	// ObjectKeep keeps the span's objects on the line of the rune after
+	// them, as an icon stays with the name it stands before: no line
+	// breaks between the two where the rest of the word fits one.
+	ObjectKeep bool
 	// BaselineShift raises the span's glyphs and objects that many DIPs
 	// above the baseline, or lowers them when negative, as superscripts
 	// and subscripts are; the line makes room for them.
@@ -187,14 +191,17 @@ func EncodeSpans(spans []Span) string {
 		str(sp.Family)
 		b = binary.LittleEndian.AppendUint32(b, math.Float32bits(sp.Size))
 		b = binary.AppendUvarint(b, uint64(max(sp.Weight, 0)))
-		// Italics, and whether a baseline shift follows: other spans'
-		// keys stay short.
+		// Italics, whether a baseline shift follows, and objects that
+		// stay with what follows them: other spans' keys stay short.
 		var flags byte
 		if sp.Italic {
 			flags |= 1
 		}
 		if sp.BaselineShift != 0 {
 			flags |= 2
+		}
+		if sp.ObjectKeep {
+			flags |= 4
 		}
 		b = append(b, flags)
 		if sp.BaselineShift != 0 {
@@ -257,6 +264,7 @@ func DecodeSpans(s string) []Span {
 			b = b[1:]
 		}
 		sp.Italic = flags&1 != 0
+		sp.ObjectKeep = flags&4 != 0
 		if flags&2 != 0 {
 			sp.BaselineShift = f32()
 		}

@@ -59,7 +59,13 @@ export interface FileSubagentRoots {
 
 const MAX_ENTRIES = 400;
 const MAX_HEAD = 8 * 1024;
-const AGENT_NAME = /^[\w:.@-]+$/;
+/**
+ * A role's name as people write it: "Frontend Developer", "LSP/Index
+ * Engineer", "小红书运营". One space between words, nothing that would break
+ * the line, the quotes or the link the name is put in.
+ */
+const AGENT_NAME = /^[\p{L}\p{M}\p{N}_:.@-](?: ?[\p{L}\p{M}\p{N}_:.@&+/'’(),（）、，·-])*$/u;
+const MAX_NAME_CHARS = 80;
 
 function readHead(file: string): string {
     let fd: number | null = null;
@@ -155,7 +161,7 @@ export function discoverFileSubagents(roots: FileSubagentRoots = {}): FileSubage
             const text = readHead(file);
             if (!frontmatterHas(text, 'description')) continue;
             const d = describeCommand(text);
-            if (!d.name || !AGENT_NAME.test(d.name)) continue;
+            if (!d.name || [...d.name].length > MAX_NAME_CHARS || !AGENT_NAME.test(d.name)) continue;
             const name = under(d.name);
             const key = name.toLowerCase();
             if (seen.has(key)) continue;

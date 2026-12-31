@@ -21,6 +21,10 @@ type Prefs struct {
 	Batch   int // minutes: 0, 5, 15, 60
 	Mirrors []string
 	Lang    string // en | zh | ja
+	// Inbox is how the phone follows the inbox (Sender.Inbox): "count", the
+	// number on its icon is this computer's alone; "wake", it adds up several
+	// computers'; "" is a build that knows nothing of it.
+	Inbox string
 }
 
 // DefaultPrefs is DEFAULT_PUSH_PREFS: everything, at once, with sound.
@@ -62,6 +66,9 @@ func ParsePrefs(raw any) *Prefs {
 	if l, _ := r.Val("lang").(string); l == "zh" || l == "ja" || l == "ko" {
 		p.Lang = l
 	}
+	if i, _ := r.Val("inbox").(string); i == "count" || i == "wake" {
+		p.Inbox = i
+	}
 	return &p
 }
 
@@ -89,12 +96,15 @@ func writePrefs(p *Prefs) any {
 	for i, m := range p.Mirrors {
 		mirrors[i] = m
 	}
-	o := jsonx.NewRecord(5)
+	o := jsonx.NewRecord(6)
 	o.Set("level", p.Level)
 	o.Set("sound", p.Sound)
 	o.Set("batch", float64(p.Batch))
 	o.Set("mirrors", mirrors)
 	o.Set("lang", p.Lang)
+	if p.Inbox != "" {
+		o.Set("inbox", p.Inbox)
+	}
 	return string(jsonx.Marshal(o))
 }
 

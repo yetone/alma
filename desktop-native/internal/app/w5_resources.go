@@ -13,6 +13,7 @@ package app
 //   - workspace-relative tool paths join the workspace (toAbsolutePath).
 
 import (
+	"net"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -141,11 +142,21 @@ func (a *App) w5Resources(c *ui.Context, p *theme.Palette, id string, d *msgDeri
 
 // w5ResCards is the reply's files and pages, a row each (reply_rows.go).
 func (a *App) w5ResCards(c *ui.Context, p *theme.Palette, list []msgResource, ws string) {
-	replyRows(c.Key("w5res"), p, len(list), func(i int) {
-		if r := list[i]; r.typ == "website" {
-			a.w5WebsiteCard(c.Key(i), p, r)
+	var files []replyFile
+	var pages []msgResource
+	for _, r := range list {
+		if r.typ == "website" {
+			pages = append(pages, r)
 		} else {
-			a.w5FileCard(c.Key(i), p, r, ws)
+			files = append(files, a.w5ReplyFile(c, p, r, ws))
+		}
+	}
+	ui.Column(c.Key("w5res")).FillWidth().MinWidth(0).Gap(chatBlock).Children(func() {
+		if len(files) > 0 {
+			a.replyFiles(c.Key("files"), p, files)
+		}
+		if len(pages) > 0 {
+			replyRows(c.Key("pages"), p, len(pages), func(i int) { a.w5WebsiteCard(c.Key(i), p, pages[i]) })
 		}
 	})
 }
@@ -251,25 +262,21 @@ func (a *App) w5FileActsOf(c *ui.Context, path, ws string) w5FileActs {
 	}}
 }
 
-// w5FileCard is a file's row.
-func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws string) {
+// w5ReplyFile is a file of the reply's list (reply_sheets.go).
+func (a *App) w5ReplyFile(c *ui.Context, p *theme.Palette, r msgResource, ws string) replyFile {
 	path := r.path
 	title := r.title
 	if title == "" {
 		title = msgBasename(path)
 	}
-	kind := msgFileKind(path)
 	act := a.w5FileActsOf(c, path, ws)
-	if act.isDir && !artIsBundleExt(path) {
-		kind = "folder"
-	}
 	tip := path
 	if tip == "" {
 		tip = title
 	}
 	place := replyFileLoc(path, title, hdcHome())
 	it := replyItem{
-		mark:    func() { ui.Image(c, msgFileIcon(kind)).Size(replyMark, replyMark) },
+		mark:    replyFileMark(c, p, path, act.isDir && !artIsBundleExt(path)),
 		title:   title,
 		tip:     func(t ui.Element) { t.Tooltip(tip) },
 		place:   place,
@@ -281,12 +288,15 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 	if act.arrow != nil {
 		it.act = &replyAction{icon: act.arrowIcon, label: act.arrowLabel, run: act.arrow}
 	}
-	if !webFileUI && !act.isDir && !a.rcRemote() && !a.artWorkspaceIsRemote(a.artS()) {
-		it.state = replyFileSize(c, p, path)
+	far := a.artWorkspaceIsRemote(a.artS())
+	f := replyFile{item: it, run: act.open, path: path, local: !webFileUI && !far && !a.rcRemote()}
+	if f.local && !act.isDir {
+		f.item.place = replyFileSized(place, path)
 	}
-	if replyRowView(c, p, it) {
-		act.open()
+	if !act.isDir && !far && (filepath.IsAbs(path) || !f.local && rcIsAbs(path)) {
+		f.faceOf(func(u string) string { return u })
 	}
+	return f
 }
 
 // w5InOutputs is the Outputs tab's name for the file at abs, "" when the
@@ -360,6 +370,24 @@ func (a *App) w5ArtAfterReveal(s *artState, path string) {
 	a.artSetExplorerCollapsed(s, true)
 }
 
+// replySiteMark is the site's own mark, a globe while it is not known, when
+// it has none, and for a page of this computer or its network, which nobody
+// outside is asked about.
+func (a *App) replySiteMark(c *ui.Context, p *theme.Palette, host string) {
+	var src ui.ImageSource
+	if strings.Contains(host, ".") && !strings.HasSuffix(host, ".local") && net.ParseIP(host) == nil {
+		f := a.favicon(host)
+		msgFaviconsMu.Lock()
+		src = f.src
+		msgFaviconsMu.Unlock()
+	}
+	if src == nil {
+		ui.Icon(c, srcIcGlobe).Size(replyMark-1, replyMark-1).TextColor(p.MutedForeground)
+		return
+	}
+	ui.Box(c).Size(replyMark, replyMark).Draw(func(pt *ui.Painter, r ui.Rect) { n1FaviconDraw(pt, r, src, p.Dark) })
+}
+
 // w5WebsiteCard is a page's row.
 func (a *App) w5WebsiteCard(c *ui.Context, p *theme.Palette, r msgResource) {
 	u := r.target
@@ -377,9 +405,17 @@ func (a *App) w5WebsiteCard(c *ui.Context, p *theme.Palette, r msgResource) {
 		}
 		_ = a.rcOpenPath(u) // rc_files.go
 	}
-	place := i18n.T("chat.endResource.websiteSubtitle", "Website")
+	// A page's face is its site's own mark, and where it is its address.
+	host := msgLinkHost(u)
+	place := host
+	if place == "" {
+		place = i18n.T("chat.endResource.websiteSubtitle", "Website")
+	}
+	if title == u && host != "" {
+		title, place = strings.TrimSuffix(linkScheme.ReplaceAllString(linkDecode(u), ""), "/"), ""
+	}
 	if replyRowView(c, p, replyItem{
-		mark:    func() { ui.Icon(c, srcIcGlobe).Size(replyMark, replyMark).TextColor(p.MutedForeground) },
+		mark:    func() { a.replySiteMark(c, p, host) },
 		title:   title,
 		tip:     func(t ui.Element) { t.Tooltip(u) },
 		place:   place,

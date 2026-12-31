@@ -202,40 +202,54 @@ type TrackState struct {
 	TurnStartedAt    string            `json:"turnStartedAt,omitempty"`
 	LastActivityAt   string            `json:"lastActivityAt,omitempty"`
 	Error            string            `json:"error,omitempty"`
+	// CostUSD is what the track's agent has spent since the run began: the
+	// sum of Spend, which has one amount per session the agent has had.
+	// CostCounted is the part already given to finished attempts.
+	CostUSD     float64            `json:"costUsd,omitempty"`
+	Spend       map[string]float64 `json:"spend,omitempty"`
+	CostCounted float64            `json:"costCounted,omitempty"`
 }
 
 // RunState is persisted to <filesDir>/<boardId>/runs/<cardId>/run.json.
 type RunState struct {
-	ID               string        `json:"id"`
-	BoardID          string        `json:"boardId"`
-	CardID           string        `json:"cardId"`
-	CardTitle        string        `json:"cardTitle"`
-	RepoRoot         string        `json:"repoRoot,omitempty"`
-	Status           string        `json:"status"` // "running"|"paused"|"needs_you"|"completed"|"stopped"
-	StatusReason     string        `json:"statusReason,omitempty"`
-	Verify           VerifySpec    `json:"verify"`
-	Policy           Policy        `json:"policy"`
-	BaselineCommit   string        `json:"baselineCommit,omitempty"`
-	BaselineMetric   *float64      `json:"baselineMetric,omitempty"`
-	BestMetric       *float64      `json:"bestMetric,omitempty"`
-	BestAttemptID    string        `json:"bestAttemptId,omitempty"`
-	BestTrackID      string        `json:"bestTrackId,omitempty"`
-	BestCommit       string        `json:"bestCommit,omitempty"`
-	TotalAttempts    int           `json:"totalAttempts"`
-	KeptCount        int           `json:"keptCount"`
-	UndoneCount      int           `json:"undoneCount"`
-	CrashCount       int           `json:"crashCount"`
-	CostUSD          float64       `json:"costUsd"`
-	Tracks           []*TrackState `json:"tracks"`
-	NextQueue        []NextIdea    `json:"nextQueue"`
-	LandedCommit     string        `json:"landedCommit,omitempty"`
-	LandedPR         string        `json:"landedPr,omitempty"`
-	StartedAt        string        `json:"startedAt"`
-	UpdatedAt        string        `json:"updatedAt"`
-	FinishedAt       string        `json:"finishedAt,omitempty"`
-	LastDigestPushAt string        `json:"lastDigestPushAt,omitempty"`
-	Seq              int           `json:"seq"`
-	ETag             string        `json:"etag"`
+	ID             string     `json:"id"`
+	BoardID        string     `json:"boardId"`
+	CardID         string     `json:"cardId"`
+	CardTitle      string     `json:"cardTitle"`
+	RepoRoot       string     `json:"repoRoot,omitempty"`
+	Status         string     `json:"status"` // "running"|"paused"|"needs_you"|"completed"|"stopped"
+	StatusReason   string     `json:"statusReason,omitempty"`
+	Verify         VerifySpec `json:"verify"`
+	Policy         Policy     `json:"policy"`
+	BaselineCommit string     `json:"baselineCommit,omitempty"`
+	BaselineMetric *float64   `json:"baselineMetric,omitempty"`
+	BestMetric     *float64   `json:"bestMetric,omitempty"`
+	BestAttemptID  string     `json:"bestAttemptId,omitempty"`
+	BestTrackID    string     `json:"bestTrackId,omitempty"`
+	BestCommit     string     `json:"bestCommit,omitempty"`
+	TotalAttempts  int        `json:"totalAttempts"`
+	KeptCount      int        `json:"keptCount"`
+	UndoneCount    int        `json:"undoneCount"`
+	CrashCount     int        `json:"crashCount"`
+	CostUSD        float64    `json:"costUsd"`
+	// CostBase is what had been spent when the user let the run go on after
+	// it reached its cost limit: the limit counts from there again.
+	CostBase float64 `json:"costBase,omitempty"`
+	// CostTracked is false for a run begun before spending was measured.
+	CostTracked  bool          `json:"costTracked,omitempty"`
+	Tracks       []*TrackState `json:"tracks"`
+	NextQueue    []NextIdea    `json:"nextQueue"`
+	LandedCommit string        `json:"landedCommit,omitempty"`
+	LandedPR     string        `json:"landedPr,omitempty"`
+	// LandedCheck is how the repository verifies after the landing: running,
+	// passed or failed; "" when there was nothing new to verify.
+	LandedCheck      string `json:"landedCheck,omitempty"`
+	StartedAt        string `json:"startedAt"`
+	UpdatedAt        string `json:"updatedAt"`
+	FinishedAt       string `json:"finishedAt,omitempty"`
+	LastDigestPushAt string `json:"lastDigestPushAt,omitempty"`
+	Seq              int    `json:"seq"`
+	ETag             string `json:"etag"`
 }
 
 // RunSummary is the compact card-level summary attached to CardView & BoardRunsOverview.
@@ -246,6 +260,7 @@ type RunSummary struct {
 	CardTitle      string        `json:"cardTitle"`
 	Status         string        `json:"status"`
 	StatusReason   string        `json:"statusReason,omitempty"`
+	LandedCheck    string        `json:"landedCheck,omitempty"`
 	MetricName     string        `json:"metricName,omitempty"`
 	MetricUnit     string        `json:"metricUnit,omitempty"`
 	Direction      string        `json:"direction,omitempty"`
@@ -325,9 +340,13 @@ func (p Policy) EffectiveMaxConsecutiveFails() int {
 	return p.MaxConsecutiveFails
 }
 
-// EffectiveMaxCost returns the cost ceiling in USD.
+// EffectiveMaxCost returns the cost ceiling in USD: the usual one when none
+// was set, 0 (no ceiling) when it was set below zero.
 func (p Policy) EffectiveMaxCost() float64 {
-	if p.MaxCostUSD <= 0 {
+	if p.MaxCostUSD < 0 {
+		return 0
+	}
+	if p.MaxCostUSD == 0 {
 		return DefaultMaxCostUSD
 	}
 	return p.MaxCostUSD
@@ -383,6 +402,7 @@ func (r *RunState) Summary() RunSummary {
 		CardTitle:      r.CardTitle,
 		Status:         r.Status,
 		StatusReason:   r.StatusReason,
+		LandedCheck:    r.LandedCheck,
 		BaselineMetric: r.BaselineMetric,
 		BestMetric:     r.BestMetric,
 		BestTrackID:    r.BestTrackID,
@@ -640,6 +660,12 @@ func EvaluateAttempt(
 		ms.Name, FormatMetric(val, ms.Unit), FormatMetric(*best, ms.Unit))
 }
 
+// CostLimitReached says whether the agents have spent what the run may cost.
+func (r *RunState) CostLimitReached() bool {
+	maxCost := r.Policy.EffectiveMaxCost()
+	return maxCost > 0 && r.CostUSD-r.CostBase >= maxCost
+}
+
 // CheckStopReason evaluates run-level stopping & circuit-breaker rules.
 func CheckStopReason(run *RunState, now time.Time) (stop bool, escalate bool, reason string) {
 	if run == nil {
@@ -658,8 +684,8 @@ func CheckStopReason(run *RunState, now time.Time) (stop bool, escalate bool, re
 			}
 		}
 	}
-	if maxCost := run.Policy.EffectiveMaxCost(); maxCost > 0 && run.CostUSD >= maxCost {
-		return true, true, fmt.Sprintf("Cost limit reached ($%.2f / $%.2f)", run.CostUSD, maxCost)
+	if run.CostLimitReached() {
+		return true, true, fmt.Sprintf("Cost limit reached ($%.2f / $%.2f)", run.CostUSD, run.CostBase+run.Policy.EffectiveMaxCost())
 	}
 	// If every track hit consecutive failures, trip the circuit breaker.
 	if len(run.Tracks) > 0 {
@@ -849,8 +875,12 @@ func RenderSharedLedger(run *RunState, attempts []AttemptRecord, trackID string,
 	if run.Policy.MaxWallMinutes > 0 {
 		budgetTime = fmt.Sprintf("%dm", run.Policy.MaxWallMinutes)
 	}
-	fmt.Fprintf(&b, "<autopilot-status>\nRun: %s (%s) | Elapsed: %s / %s | Attempts: %d/%d | Cost: $%.2f/$%.2f\n",
-		run.CardTitle, run.CardID, elapsed, budgetTime, run.TotalAttempts, run.Policy.EffectiveMaxAttempts(), run.CostUSD, run.Policy.EffectiveMaxCost())
+	budgetCost := "∞"
+	if maxCost := run.Policy.EffectiveMaxCost(); maxCost > 0 {
+		budgetCost = fmt.Sprintf("$%.2f", run.CostBase+maxCost)
+	}
+	fmt.Fprintf(&b, "<autopilot-status>\nRun: %s (%s) | Elapsed: %s / %s | Attempts: %d/%d | Cost: $%.2f/%s\n",
+		run.CardTitle, run.CardID, elapsed, budgetTime, run.TotalAttempts, run.Policy.EffectiveMaxAttempts(), run.CostUSD, budgetCost)
 
 	if run.Verify.Metric != nil {
 		ms := run.Verify.Metric

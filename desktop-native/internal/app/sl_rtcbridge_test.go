@@ -311,6 +311,40 @@ func TestSlBridgeCaptureRefused(t *testing.T) {
 	}
 }
 
+// A phone that opens this Mac's screen without Screen Recording has macOS
+// ask for it, once a run however often the phone reconnects; a canvas
+// session of something else (the in-app browser, a simulator) never does.
+func TestSlBridgeAsksForTheScreenOnce(t *testing.T) {
+	old := slAskScreen
+	asked := make(chan struct{}, 8)
+	slAskScreen = func() { asked <- struct{}{} }
+	slAskedScreen.Store(false)
+	t.Cleanup(func() { slAskScreen = old; slAskedScreen.Store(false) })
+	h := newSlHarness()
+	h.in(slCreateMsg("browser", nil, false))
+	if slAskedScreen.Load() {
+		t.Fatal("asked for a session that needs no screen")
+	}
+	for _, id := range []string{"s1", "s2"} {
+		m := slCreateMsg(id, nil, false)
+		m["askScreen"] = true
+		h.in(m)
+	}
+	select {
+	case <-asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("never asked")
+	}
+	select {
+	case <-asked:
+		t.Fatal("asked again at a reconnect")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if len(h.rtcs) != 3 {
+		t.Fatalf("%d sessions: the phone's pictures must go on meanwhile", len(h.rtcs))
+	}
+}
+
 // TestSlBridgeCanvasFrames: the iab-live / fallback canvas session paints
 // the server's JPEG frames.
 func TestSlBridgeCanvasFrames(t *testing.T) {

@@ -2674,10 +2674,11 @@ export async function executeAgentInBackgroundWithCurrentModel(task: TaskRecord,
 }
 
 /**
- * Fast as a header for a plugin model that offers the priority tier: the
- * agent profile's own pin, then the Settings → Agents pin, otherwise the
- * parent chat's choice. Read at run time so a resumed task follows the
- * current setting.
+ * Fast as a header for a model that offers the priority tier: the agent
+ * profile's own pin, then the Settings → Agents pin, otherwise the parent
+ * chat's choice. Read at run time so a resumed task follows the current
+ * setting. The tiers come from where the main chat reads them: a plugin's
+ * model list, or the provider's own model row (a gateway, a custom provider).
  */
 export async function resolveSubagentServiceTierHeader(
     modelString: string | null,
@@ -2685,12 +2686,17 @@ export async function resolveSubagentServiceTierHeader(
     agentProfileId: string | undefined
 ): Promise<Record<string, string>> {
     const parsed = modelString ? parseModelString(modelString) : null;
-    if (!parsed || !providerRegistry.isPluginProvider(parsed.providerId)) return {};
+    if (!parsed) return {};
     const settings = getManagedAgentsSettings();
     const profilePin = agentProfileId ? settings.profiles.find(profile => profile.id === agentProfileId)?.fastMode : undefined;
     const pinned = profilePin ?? settings.subagentFastMode;
     const fastMode = pinned === 'on' ? true : pinned === 'off' ? false : parentThreadId ? databaseService.getThreadById(parentThreadId)?.fastMode : null;
+    if (typeof fastMode !== 'boolean') return {};
     try {
+        if (!providerRegistry.isPluginProvider(parsed.providerId)) {
+            const stored = databaseService.getProviderByIdFromDatabaseOnly(parsed.providerId)?.availableModels?.find(m => m.id === parsed.modelId);
+            return serviceTierHeader(stored?.capabilityOverrides?.serviceTiers ?? stored?.capabilities?.serviceTiers, fastMode);
+        }
         const models = await providerRegistry.getModels(parsed.providerId);
         const tiers = models.find(m => m.id === parsed.modelId)?.capabilities?.serviceTiers;
         return serviceTierHeader(tiers, fastMode);

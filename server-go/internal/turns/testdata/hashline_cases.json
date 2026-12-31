@@ -167,7 +167,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +0 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +0 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n-2:    return 1;\n+2#RM:    return 42;\n 3#XN:}\n 4#SW:\n 5#XN:function g() {",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -191,7 +191,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net -2 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net -2 lines)\nThe change, with the file's current LINE#ID tags:\n 2#RW:    return 1;\n 3#XN:}\n 4#SW:\n-5:function g() {\n-6:    return 2;\n-7:}\n+5#SZ:const g = () => 2;",
     "changed": true,
     "firstChangedLine": 5
    },
@@ -212,7 +212,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net -1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net -1 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n 2#RW:    return 1;\n 3#XN:}\n-4:\n 4#XN:function g() {\n 5#WV:    return 2;\n 6#JH:}",
     "changed": true,
     "firstChangedLine": 4
    },
@@ -233,7 +233,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net -4 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net -4 lines)\nThe change, with the file's current LINE#ID tags:\n-1:function f() {\n-2:    return 1;\n-3:}\n-4:\n 1#XN:function g() {\n 2#WV:    return 2;\n 3#XN:}",
     "changed": true,
     "firstChangedLine": 1
    },
@@ -256,7 +256,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n 2#RW:    return 1;\n+3#NQ:    // after\n 4#WH:}\n 5#ZP:\n 6#XN:function g() {",
     "changed": true,
     "firstChangedLine": 3
    },
@@ -278,7 +278,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 5#XN:function g() {\n 6#WV:    return 2;\n 7#XP:}\n+8#ZX:\n+9#BZ:// eof\n[The file no longer ends in a newline.]",
     "changed": true,
     "firstChangedLine": 9
    },
@@ -301,7 +301,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 5#XN:function g() {\n 6#WV:    return 2;\n 7#XP:}\n+8#ZX:\n+9#HR:// eof2\n[The file no longer ends in a newline.]",
     "changed": true,
     "firstChangedLine": 9
    },
@@ -324,7 +324,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n+1#BV:first\n+2#VV:second\n[The file no longer ends in a newline.]",
     "changed": true,
     "firstChangedLine": 1
    },
@@ -345,7 +345,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n+2#MV:\n 3#RW:    return 1;\n 4#WH:}\n 5#ZP:",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -368,7 +368,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 2#RW:    return 1;\n 3#XN:}\n 4#SW:\n+5#MX:// g\n 6#XN:function g() {\n 7#WV:    return 2;\n 8#JV:}",
     "changed": true,
     "firstChangedLine": 5
    },
@@ -390,7 +390,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n+1#TP:// header\n 2#YH:function f() {\n 3#RW:    return 1;\n 4#WH:}",
     "changed": true,
     "firstChangedLine": 1
    },
@@ -412,7 +412,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +0 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +0 lines)\nThe change, with the file's current LINE#ID tags:\n+1#RT:x\n[The file no longer ends in a newline.]",
     "changed": true,
     "firstChangedLine": 1
    },
@@ -432,7 +432,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n+1#QT:\n 2#YH:function f() {\n 3#RW:    return 1;\n 4#WH:}",
     "changed": true,
     "firstChangedLine": 1
    },
@@ -481,7 +481,7 @@
     ]
    },
    "output": {
-    "result": "Applied 5 edit(s) to f.txt (net +4 lines)",
+    "result": "Applied 5 edit(s) to f.txt (net +4 lines)\nThe change, with the file's current LINE#ID tags:\n+1#VV:// head\n 2#YH:function f() {\n-2:    return 1;\n+3#BH:    // before\n+4#VP:    return 7;\n+5#NQ:    // after\n 6#JH:}\n 7#ZQ:\n 8#XN:function g() {\n 9#WV:    return 2;\n 10#NT:}\n+11#QP:\n+12#KY:// tail\n[The file no longer ends in a newline.]",
     "changed": true,
     "firstChangedLine": 1
    },
@@ -592,7 +592,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n 2#RW:    return 1;\n+3#YS:    // dup\n 4#WH:}\n 5#ZP:\n 6#XN:function g() {",
     "changed": true,
     "firstChangedLine": 3
    },
@@ -616,7 +616,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nWarnings: Auto-corrected escaped tab indentation: converted leading \\t to real tab characters",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nWarnings: Auto-corrected escaped tab indentation: converted leading \\t to real tab characters\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n-2:    return 1;\n+2#TB:\t\treturn 3;\n+3#SV:\tx\\t\n 4#WH:}\n 5#ZP:\n 6#XN:function g() {",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -639,7 +639,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +0 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +0 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n-2:    return 1;\n+2#KX:a\\tb\n 3#XN:}\n 4#SW:\n 5#XN:function g() {",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -663,7 +663,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n-2:    return 1;\n+2#YX:\\tx\n+3#WY:\ty\n 4#WH:}\n 5#ZP:\n 6#XN:function g() {",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -689,7 +689,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +0 lines)\nWarnings: Auto-corrected range replace: removed trailing line \"}\" that duplicated next surviving line",
+    "result": "Applied 1 edit(s) to f.txt (net +0 lines)\nWarnings: Auto-corrected range replace: removed trailing line \"}\" that duplicated next surviving line\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n-2:    return 1;\n+2#HV:    return 5;\n 3#XN:}\n 4#SW:\n 5#XN:function g() {",
     "changed": true,
     "firstChangedLine": 1
    },
@@ -714,7 +714,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net -1 lines)\nWarnings: Auto-corrected range replace: removed leading line \"start();\" that duplicated preceding surviving line",
+    "result": "Applied 1 edit(s) to f.txt (net -1 lines)\nWarnings: Auto-corrected range replace: removed leading line \"start();\" that duplicated preceding surviving line\nThe change, with the file's current LINE#ID tags:\n 1#MM:start();\n-2:alpha();\n-3:beta();\n+2#VZ:gamma();\n 3#MB:end();",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -739,7 +739,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +0 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +0 lines)\nThe change, with the file's current LINE#ID tags:\n 1#RT:x\n-2:a\n-3:b\n+2#NT:c\n+3#RT:x\n 4#RT:x",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -763,7 +763,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 1#HN:one\n-2:two\n+2#BK:TWO\n+3#ZP:two-b\n 4#MV:three",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -786,7 +786,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 1#HN:one\n 2#BT:two\n 3#MV:three\n+4#QS:four",
     "changed": true,
     "firstChangedLine": 4
    },
@@ -811,7 +811,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net -2 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net -2 lines)\nThe change, with the file's current LINE#ID tags:\n-1:你好\n-2:héllo\n-3:😀\n+1#QR:世界\n 2#MV:   ",
     "changed": true,
     "firstChangedLine": 1
    },
@@ -834,7 +834,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +0 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +0 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n-2:    return 1;\n+2#RH:    return 8;\n 3#XN:}\n 4#SW:\n 5#XN:function g() {",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -857,7 +857,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +1 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +1 lines)\nThe change, with the file's current LINE#ID tags:\n 5#XN:function g() {\n 6#WV:    return 2;\n 7#XP:}\n+8#QN:// +",
     "changed": true,
     "firstChangedLine": 8
    },
@@ -880,7 +880,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to f.txt (net +0 lines)",
+    "result": "Applied 1 edit(s) to f.txt (net +0 lines)\nThe change, with the file's current LINE#ID tags:\n 1#YH:function f() {\n-2:    return 1;\n+2#HR:    return 9;\n 3#XN:}\n 4#SW:\n 5#XN:function g() {",
     "changed": true,
     "firstChangedLine": 2
    },
@@ -903,7 +903,7 @@
     ]
    },
    "output": {
-    "result": "Applied 1 edit(s) to sub/dir/f.txt (net +0 lines)",
+    "result": "Applied 1 edit(s) to sub/dir/f.txt (net +0 lines)\nThe change, with the file's current LINE#ID tags:\n-1:x\n+1#WY:y",
     "changed": true,
     "firstChangedLine": 1
    },

@@ -19,6 +19,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.yetone.alma.app.AlmaActivity
+import me.yetone.alma.chat.ReplyFile
+import me.yetone.alma.chat.ReplyFiles
 import me.yetone.alma.design.Theme
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
@@ -91,8 +93,7 @@ class SentDownloadPhoneTest {
                 a.setContent {
                     CompositionLocalProvider(LocalHerdrPaneID provides "p1") {
                         Column(Modifier.fillMaxSize().background(Theme.Surface.background).padding(16.dp, 72.dp), Arrangement.spacedBy(14.dp)) {
-                            SentFileCard(route, "/Users/me/app/app-release.apk")
-                            SentFileCard(HerdrSent.url("p1", "/Users/me/app/notes.pdf"), "/Users/me/app/notes.pdf")
+                            ReplyFiles(listOf(ReplyFile("app-release.apk", route), ReplyFile("notes.pdf", HerdrSent.url("p1", "/Users/me/app/notes.pdf"))))
                         }
                     }
                 }

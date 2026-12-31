@@ -254,7 +254,11 @@ func (a *App) gwThumbLoad(u string, maxW, maxH int, lazy bool) *gwPic {
 		pic.want.Store(now)
 		return pic
 	}
-	if a.client == nil { // m2: not connected yet: loading, asked again once connected (no cached failure)
+	client := a.client
+	if hdcLbChats[u] != "" {
+		client = a.gwImageClient(u) // a page of a file on a herdr chat's own computer (reply_sheets.go)
+	}
+	if client == nil { // m2: not connected yet: loading, asked again once connected (no cached failure)
 		return &gwPic{}
 	}
 	pic := &gwPic{}
@@ -265,11 +269,6 @@ func (a *App) gwThumbLoad(u string, maxW, maxH int, lazy bool) *gwPic {
 		drop := s.thumbLRU[0]
 		s.thumbLRU = s.thumbLRU[1:]
 		delete(s.thumbs, drop)
-	}
-	client := a.client
-	if client == nil {
-		pic.failed = true
-		return pic
 	}
 	sem := s.thumbSem
 	go func() {

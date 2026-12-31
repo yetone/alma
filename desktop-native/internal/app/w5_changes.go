@@ -117,9 +117,9 @@ func (a *App) w5ChangedList(c *ui.Context, p *theme.Palette, id string, files []
 	if !a.hdcChangedAll[key] && len(files) > hdcChangedFold+1 {
 		shown = files[:hdcChangedFold]
 	}
-	replySurface(c.Key("w5changed"), p).Children(func() {
+	replyList(c.Key("w5changed")).Children(func() {
 		label := msgPlural("chat.endResource.filesChanged", "{{count}} file changed", "{{count}} files changed", len(files))
-		h := ui.ButtonBase(c.Key("head")).FillWidth().Height(32).Padding(0, 11.375, 0, 9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).
+		h := ui.ButtonBase(c.Key("head")).AlignSelf(ui.Start).MaxWidthPercent(100).MinWidth(0).Height(replyRowH).Padding(0, replyRowOut).Gap(6.5).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Start).
 			Label(label).Expanded(!folded)
 		if h.Hovered() {
 			h.Background(rowHover(p))
@@ -129,14 +129,12 @@ func (a *App) w5ChangedList(c *ui.Context, p *theme.Palette, id string, files []
 		}
 		h.Children(func() {
 			w5ChangedChevron(c, p, !folded)
-			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(p.Foreground).SingleLine().Shrink(1).MinWidth(0)
-			ui.Spacer(c)
+			ui.Text(c, label).FontSize(13.5).LineHeight(replyLineH / 13.5).FontWeight(500).TextColor(p.Foreground).SingleLine().Shrink(1).MinWidth(0)
 			add, del := hdcChangedTotals(files)
 			ui.Row(c).Gap(4.875).Shrink(0).Children(func() { hdcDiffStat(c, p, add, del) })
 		})
 		foldBody(c, "files", !folded, foldOpts{}, func(in ui.Element, _ bool) {
 			in.Children(func() {
-				ui.Box(c).FillWidth().Height(1).Background(p.Border.Alpha(.75))
 				foldPart(c, "rows", len(shown) == len(files), 0, func(whole, _ bool) {
 					rows := shown
 					if whole {
@@ -148,7 +146,7 @@ func (a *App) w5ChangedList(c *ui.Context, p *theme.Palette, id string, files []
 					if whole {
 						return
 					}
-					more := ui.ButtonBase(c.Key("more")).FillWidth().Height(28).Padding(0, 9.75).AlignItems(ui.Center).Justify(ui.Start)
+					more := ui.ButtonBase(c.Key("more")).AlignSelf(ui.Start).Height(28).Padding(0, replyRowOut).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Start)
 					if more.Hovered() {
 						more.Background(rowHover(p))
 					}
@@ -186,13 +184,13 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 	diffs := len(f.changes) > 0
 	open := diffs && a.hdcChangedFlip[fkey]
 	ui.Column(c.Key(fkey)).FillWidth().Children(func() {
-		row := ui.Row(c.Key("row")).FillWidth().Height(30).Padding(0, 6.5, 0, 0).AlignItems(ui.Center)
+		row := ui.Row(c.Key("row")).AlignSelf(ui.Start).MaxWidthPercent(100).MinWidth(0).Height(28).Padding(0, 6.5, 0, 0).Radius(radiusMd).AlignItems(ui.Center)
 		if row.Hovered() {
 			row.Background(rowHover(p))
 		}
 		row.ContextMenu(act.menu)
 		row.Children(func() {
-			t := ui.ButtonBase(c.Key("toggle")).Grow(1).MinWidth(0).FillHeight().Padding(0, 0, 0, 9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).
+			t := ui.ButtonBase(c.Key("toggle")).Shrink(1).MinWidth(0).FillHeight().Padding(0, 0, 0, replyRowOut).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).
 				Label(name).Description(dir).Tooltip(f.path)
 			if t.Clicked() {
 				if diffs {
@@ -211,7 +209,7 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 					ui.Box(c).Size(11.375, 11.375).Shrink(0)
 				}
 				ui.Image(c, msgFileIcon(msgFileKind(f.path))).Size(14, 14).Shrink(0)
-				ui.Row(c).Grow(1).MinWidth(0).Gap(6.5).AlignItems(ui.Baseline).Children(func() {
+				ui.Row(c).Shrink(1).MinWidth(0).Gap(6.5).AlignItems(ui.Baseline).Children(func() {
 					// The folder gives way first; the name only past that.
 					ui.Text(c, name).FontSize(12.5).LineHeight(lhXs).TextColor(p.Foreground).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).TextAlign(ui.Start)
 					if dir != "" {
@@ -232,7 +230,7 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 			}
 		})
 		foldBody(c, "diffs", open, foldOpts{}, func(in ui.Element, _ bool) {
-			in.Gap(6.5).Padding(1.625, 9.75, 6.5, 9.75).Children(func() {
+			in.Gap(6.5).Padding(1.625, replyRowOut, 6.5, replyRowOut).Children(func() {
 				for j, ch := range f.changes {
 					a.w6DiffView(c, p, fkey+"#"+strconv.Itoa(j), ch.old, ch.new, f.path, 1, true)
 				}

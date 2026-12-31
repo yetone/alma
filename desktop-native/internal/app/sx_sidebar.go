@@ -8,17 +8,15 @@ import (
 )
 
 // sxSettingsChip is SettingsWindowChip: while the Settings window is open,
-// both sidebar footers show a rounded-full "Settings" pill (ml-1, the
-// project footer's pill look) that brings the window back to the front.
+// the foot has its icon, lit, which brings the window back to the front.
 func (a *App) sxSettingsChip(c *ui.Context, p *theme.Palette) {
 	if !a.settingsOpen {
 		return
 	}
 	label := i18n.T("settings.title", "Settings")
-	ui.Box(c).Width(3.25).Shrink(0) // ml-1
-	b := ui.ButtonBase(c.Key("sxSettingsChip")).Shrink(0).Gap(4.875).AlignItems(ui.Center).
-		Label(label).Tooltip(i18n.T("sidebar.settingsWindowOpen", "Settings is open — bring it to the front"))
-	a.sbmoPillLook(c, p, b, siSettings, label)
+	a.sbFootGap(c)
+	b := footIcon(c, p, "sxSettingsChip", siSettings, label, true, nil)
+	b.Tooltip(i18n.T("sidebar.settingsWindowOpen", "Settings is open — bring it to the front"))
 	if b.Clicked() {
 		a.showSettings("", a.settingsAnchor)
 	}
@@ -175,9 +173,9 @@ type sbFootFit struct {
 	compact bool
 }
 
-// sbFootPad is what a footer has besides its pills: More, the Crystal
-// dock and the room around them.
-const sbFootPad = iconBtn + 19.5 + 3.25 + 6.5
+// sbFootPad is what a footer has besides its icons and pills: More and the
+// room around them.
+const sbFootPad = iconBtn + 3.25 + 6.5
 
 // sbFootBegin decides the footer's look by last frame's need and width.
 func (a *App) sbFootBegin(c *ui.Context, row ui.Element, k sbFootKey) *sbFootFit {
@@ -193,6 +191,9 @@ func (a *App) sbFootBegin(c *ui.Context, row ui.Element, k sbFootKey) *sbFootFit
 		f.compact = f.last > w
 	}
 	f.need = sbFootPad + k.right + 6.5
+	if a.featOn(featCrystal) {
+		f.need += iconBtn
+	}
 	f.icons = f.need
 	a.sb.footIn = f
 	return f

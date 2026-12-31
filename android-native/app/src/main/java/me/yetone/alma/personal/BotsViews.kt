@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1969,6 +1970,58 @@ internal fun bindableChats(targets: List<GroupTarget>, bound: Set<String>): List
 
 // MARK: - Create Bot & Create Room Pages
 
+/** The computer's role files, to search and take one for a new bot. */
+@Composable
+private fun BotRoleSheet(roles: List<BotRole>, picked: BotRole?, onDismiss: () -> Unit, onPick: (BotRole) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val sheet = rememberSheetState()
+    var search by remember { mutableStateOf("") }
+    val rows = remember(roles, search) { BotRole.matching(search, roles) }
+    fun close() {
+        scope.launch { sheet.hide() }.invokeOnCompletion { onDismiss() }
+    }
+    IosSheet(onDismiss = onDismiss, state = sheet, background = Theme.Surface.grouped, grabber = false) {
+        Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
+            LazyColumn(
+                Modifier.fillMaxSize().glassSource(),
+                contentPadding = PaddingValues(top = 122.dp, bottom = 24.dp),
+            ) {
+                items(rows, key = { it.file }) { r ->
+                    IosRow(
+                        onClick = {
+                            onPick(r)
+                            close()
+                        },
+                        separator = r != rows.last(),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            T(r.file, IosFont.body, Theme.Text.primary, maxLines = 1)
+                            if (r.summary.isNotEmpty()) T(r.summary, IosFont.caption, Sys.secondaryLabel, maxLines = 2)
+                        }
+                        if (r == picked) {
+                            Spacer(Modifier.width(10.dp))
+                            Sym("checkmark", 15.dp, Theme.accent)
+                        }
+                    }
+                }
+                if (rows.isEmpty()) {
+                    item(key = "none") {
+                        T("No results", IosFont.subheadline, Theme.Text.secondary, Modifier.fillMaxWidth().padding(24.dp), align = TextAlign.Center)
+                    }
+                }
+            }
+            NavBar(
+                title = { NavTitle("Role file") },
+                modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars),
+                scrollEdge = Theme.Surface.grouped,
+                inSheet = true,
+                leading = { NavCircleButton("xmark", "Close") { close() } },
+            )
+            SearchField(search, { search = it }, modifier = Modifier.padding(top = 62.dp, start = 16.dp, end = 16.dp))
+        }
+    }
+}
+
 @Composable
 private fun CreateBotPage(
     app: AppModel,
@@ -1984,8 +2037,29 @@ private fun CreateBotPage(
     var avatar by remember { mutableStateOf("f:orb:calm") }
     var color by remember { mutableStateOf(BOT_AVATAR_DEFAULT_HEX) }
     var description by remember { mutableStateOf("") }
+    var roles by remember { mutableStateOf<List<BotRole>>(emptyList()) }
+    var role by remember { mutableStateOf<BotRole?>(null) }
+    var pickingRole by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(app.api) {
+        app.api?.let { api -> runCatching { api.botRoles() }.getOrNull()?.let { roles = it } }
+    }
+    if (pickingRole) {
+        BotRoleSheet(roles, role, onDismiss = { pickingRole = false }) { r ->
+            // Its text becomes the bot's personality on the computer. Picked
+            // again, it is let go.
+            if (role == r) {
+                role = null
+                if (name == r.name) name = ""
+                if (description == r.summary) description = ""
+            } else {
+                role = r
+                name = r.name
+                description = r.summary
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         Column(
@@ -1999,6 +2073,15 @@ private fun CreateBotPage(
                 BotAvatarPicker(avatar, { avatar = it }, color, { color = it }, "new")
             }
             IosSection(header = "Custom Bot") {
+                if (roles.isNotEmpty()) {
+                    IosRow(onClick = { pickingRole = true }) {
+                        T("Role file", IosFont.body, Theme.Text.primary)
+                        Spacer(Modifier.width(12.dp))
+                        T(role?.name.orEmpty(), IosFont.body, Sys.secondaryLabel, Modifier.weight(1f), align = TextAlign.End, maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Sym("chevron.right", 13.dp, Sys.tertiaryLabel)
+                    }
+                }
                 FormInputField("Name", name, { name = it }, placeholder = "e.g. Research Bot")
                 FormInputField("Handle / slug (optional)", slug, { slug = it }, placeholder = "research")
                 FormInputField("Role / description", description, { description = it }, placeholder = "What this bot specializes in", singleLine = false, minHeight = 60.dp)
@@ -2012,6 +2095,7 @@ private fun CreateBotPage(
                             "name" to JsonValue.Str(name.trim()),
                             "description" to JsonValue.Str(description.trim()),
                         )
+                        role?.let { body["role"] = JsonValue.Str(it.file) }
                         slug.trim().takeIf { it.isNotEmpty() }?.let { body["slug"] = JsonValue.Str(it) }
                         avatar.trim().takeIf { it.isNotEmpty() }?.let { body["avatar"] = JsonValue.Str(it) }
                         color.trim().takeIf { it.isNotEmpty() }?.let { body["color"] = JsonValue.Str(it) }

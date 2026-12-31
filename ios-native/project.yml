@@ -141,6 +141,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # herdr's agents on the lock screen and in the Dynamic Island (AlmaWidgets).
         NSSupportsLiveActivities: true
+        # A computer's silent push: the number on the icon and the
+        # notifications already answered follow its inbox (InboxPush).
+        UIBackgroundModes: [remote-notification]
         NSCameraUsageDescription: Alma uses the camera to scan the pairing QR code shown on your Mac.
         NSPhotoLibraryUsageDescription: Alma attaches images from your photo library to chat messages.
         NSPhotoLibraryAddUsageDescription: Alma saves images from chats to your photo library when you ask it to.

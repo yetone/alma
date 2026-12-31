@@ -714,19 +714,18 @@ class ThreadModel private constructor(
 
     // Skills
 
-    private var localSkillIds by mutableStateOf<List<String>>(emptyList())
-    private var skillIdsSeeded by mutableStateOf(false)
-    val skillIds: List<String> get() = if (skillIdsSeeded) localSkillIds else thread?.skillIds ?: emptyList()
+    /** The skills the chat is limited to, as chosen on the computer; empty
+     *  when it may use any. A skill named with `/` is the message's alone
+     *  (ComposerSkills.named). */
+    val onlySkillIds: List<String> get() = thread?.skillIds?.filter { it != "__auto_skill__" } ?: emptyList()
 
-    suspend fun toggleSkill(id: String) {
-        if (!skillIdsSeeded) { skillIdsSeeded = true; localSkillIds = thread?.skillIds ?: emptyList() }
-        localSkillIds = if (id in localSkillIds) localSkillIds - id else localSkillIds + id
-        val ids = localSkillIds
-        if (!ensureCreated()) return
+    /** Lifts that limit. */
+    suspend fun useAllSkills() {
         val api = liveApi ?: return
+        if (thread == null) return
         try {
-            api.updateThread(threadId, JsonValue.of("skillIds" to ids))
-            thread = thread?.copy(skillIds = ids)
+            api.updateThread(threadId, JsonValue.of("skillIds" to "__auto_skill__"))
+            thread = thread?.copy(skillIds = emptyList())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -1305,7 +1304,7 @@ class ThreadModel private constructor(
         // A new turn: whatever held the queue was about the one before.
         if (!steer) holdQueue = false
         if (optimisticId != null) {
-            mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo, voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }))
+            mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo, voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }, skills = ComposerSkills.named(text)))
             // In the same turn the row goes in, so it is never drawn before
             // the flying words hide it. Keyed by the send key it keeps when
             // the server's copy replaces it (postmortem/364).
@@ -1363,7 +1362,7 @@ class ThreadModel private constructor(
             }
             // Going as words alone: the bubble must not show audio the computer won't have.
             if (voice == null && optimisticId != null && messages.any { it.id == optimisticId && it.isOptimistic }) {
-                mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo))
+                mergeLive(ChatMessage.optimistic(optimisticId, threadId, text, files, replyTo, skills = ComposerSkills.named(text)))
             }
         }
         if (optimisticId != null) SendOutbox.put(pairingId, threadId, optimisticId, text, voice = voice)
@@ -1379,7 +1378,7 @@ class ThreadModel private constructor(
         val effort = if (info?.reasoning == true) ownEffort ?: app.reasoningEffort else null
         val fast = if (info?.fast == true) ownSpeed?.isFast ?: app.fastMode else null
         try {
-            val session = socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server, fastMode = fast, side = limits))
+            val session = socket.generate(ThreadSocket.GenerateRequest(threadId, model, text, sent, optimisticId, null, replacing, effort, steer, replyTo, voice?.server, fastMode = fast, side = limits, skills = ComposerSkills.named(text)))
             Log.chat.info("send: ${if (steer) "steer_generation" else "generate_response"} sent after ${secs(t0)}${if (voice?.server != null) " with voice" else ""}")
             if (optimisticId != null) {
                 unacked[optimisticId] = PendingSend(optimisticId, text, sent, attempt, replyTo, voice, SentOn(socket, session, System.currentTimeMillis()))
@@ -1497,7 +1496,7 @@ class ThreadModel private constructor(
                 continue
             }
             Log.chat.error("send ${e.id} restored from the outbox: never reached the Mac")
-            mergeLive(ChatMessage.optimistic(e.id, threadId, e.text, emptyList(), voice = e.voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }))
+            mergeLive(ChatMessage.optimistic(e.id, threadId, e.text, emptyList(), voice = e.voice?.let { if (java.io.File(it.localPath).exists()) it.local else it.server }, skills = ComposerSkills.named(e.text)))
             pendingSend = PendingSend(e.id, e.text, emptyList(), MAX_AUTO_RESENDS, voice = e.voice)
             lastError = "Your message didn't reach your computer."
         }

@@ -48,6 +48,8 @@ type RuntimeConfig struct {
 	// Pushed takes the relay's answers to push frames (G37b: Go's
 	// mobilepush.Sender); nil hands them to Node's mobilePush.
 	Pushed func(frame *jsonx.Object)
+	// Sent hears every push frame that went out, Go's and Node's.
+	Sent   func(frame *jsonx.Object)
 	timing *timing
 }
 
@@ -220,7 +222,13 @@ func (rt *Runtime) Push(frame *jsonx.Object) bool {
 	rt.mu.Lock()
 	c := rt.main
 	rt.mu.Unlock()
-	return c != nil && c.Push(frame)
+	if c == nil || !c.Push(frame) {
+		return false
+	}
+	if rt.cfg.Sent != nil {
+		rt.cfg.Sent(frame)
+	}
+	return true
 }
 
 // Close stops every client for good.
