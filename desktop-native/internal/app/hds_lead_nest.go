@@ -119,20 +119,16 @@ func (a *App) hdsRenderAlmaLeadBlock(c *ui.Context, p *theme.Palette, sel hdsSel
 		hostID = sel.Host.ID
 	}
 	folded := a.hdsAlmaLeadFolded(ld.id)
-	visible := units
-	if folded {
-		visible = nil
-		for _, u := range units {
-			for _, cv := range u.rows() {
-				if hdsKidPinnedWhenParentFolded(cv, activeTab) {
-					visible = append(visible, u)
-					break
-				}
+	stays := func(i int) bool {
+		for _, cv := range units[i].rows() {
+			if hdsKidPinnedWhenParentFolded(cv, activeTab) {
+				return true
 			}
 		}
+		return false
 	}
 	key := keyPrefix + ":lead:" + ld.id
-	ui.Column(c.Key(key)).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
+	ui.Column(c.Key(key)).Shrink(0).Radius(7).Transition(a.hdsGroupMotion()).Children(func() {
 		head, toggled := a.hdsLegionAlmaCmdHeader(c, p, ld.tree, !folded, hdsGroupStatusWithLeads(all, a.hdsActiveHerdrLeads(hostID)), len(all))
 		if toggled {
 			n := &a.leadHub().nest
@@ -143,37 +139,31 @@ func (a *App) hdsRenderAlmaLeadBlock(c *ui.Context, p *theme.Palette, sel hdsSel
 			a.sbTouch() // Alma's sidebar folds with it
 		}
 		above := hdsLinkAbove(head)
-		rows := func() {
-			for i, u := range visible {
-				id := u.Lead.RowID()
-				space := ""
-				if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-					space = w.Title()
-				}
-				el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem())
-				if trackRowAt {
-					if r := el.LayoutBounds(); r.H > 0 {
-						s.rowAt[id] = r.Y
-					}
-				}
-				reach := float32(0)
-				if i == 0 {
-					reach = above
-				}
-				if a.hdsCullUnit(el, key, sel, &u, activeTab) {
-					continue
-				}
-				el.Children(func() {
-					hdsKidLink(c, p, reach, i == len(visible)-1)
-					hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim) })
-				})
+		if sbFoldKept(c, key+"-body", !folded, above, a.hdsGroupMotion, len(units), func(i int) string { return units[i].Lead.RowID() }, stays, func(i int, first, last bool) {
+			u := units[i]
+			id := u.Lead.RowID()
+			space := ""
+			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
+				space = w.Title()
 			}
-		}
-		if folded {
-			rows()
-			return
-		}
-		if hdsReveal(c, key+"-body", true, func(body ui.Element) { body.Children(rows) }) {
+			el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, hdsKidIndent)
+			if trackRowAt {
+				if r := el.LayoutBounds(); r.H > 0 {
+					s.rowAt[id] = r.Y
+				}
+			}
+			reach := float32(0)
+			if first {
+				reach = above
+			}
+			if a.hdsCullUnit(el, key, sel, &u, activeTab) {
+				return
+			}
+			el.Children(func() {
+				hdsKidLink(c, p, reach, last)
+				hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, showProject, activeTab, now, dim) })
+			})
+		}) {
 			s.folding = true
 		}
 	})

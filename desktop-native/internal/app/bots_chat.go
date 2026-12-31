@@ -285,54 +285,51 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 			title = T("bots.sidebar.botsWithNew", "Bots ({{count}} new)", "count", n)
 		}
 		bots := a.sbBotsListed()
-		if a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0) {
-			sbBotsRows(c, "bots", func() {
-				for _, bot := range bots {
-					active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
-					row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
-					a.sbBotRowDrag(row, &bot, bots)
-					if row.Clicked() {
+		open := a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0)
+		a.sbBotsRows(c, "bots", open, func() {
+			for _, bot := range bots {
+				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
+				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
+				a.sbBotRowDrag(row, &bot, bots)
+				if row.Clicked() {
+					a.openBotDM(bot.ID)
+				}
+				row.ContextMenu(func(m *ui.Menu) {
+					if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
 						a.openBotDM(bot.ID)
 					}
-					row.ContextMenu(func(m *ui.Menu) {
-						if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
-							a.openBotDM(bot.ID)
+					a.botChatsMenu(m, &bot) // bots_new_chat.go
+					if m.Item(T("settings.bots.editBotMenu", "Edit bot…")).Chosen() {
+						a.botsOpenEditor(bot.ID)
+					}
+					if m.Item(T("bots.sidebar.newRoomWith", "New room with @{{slug}}", "slug", bot.Slug)).Chosen() {
+						a.botsNewRoomOpen("bots", bot.ID)
+					}
+					if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() { // bots_dm_view.go
+						a.botDMSetChatView(!a.botDMChatView())
+					}
+					a.botsOrderMenu(m)
+					if !bot.IsDefault {
+						m.Separator()
+						if m.Item(T("settings.bots.deleteBotMenu", "Delete bot…")).Chosen() {
+							a.bots.del.ask(bot)
 						}
-						a.botChatsMenu(m, &bot) // bots_new_chat.go
-						if m.Item(T("settings.bots.editBotMenu", "Edit bot…")).Chosen() {
-							a.botsOpenEditor(bot.ID)
-						}
-						if m.Item(T("bots.sidebar.newRoomWith", "New room with @{{slug}}", "slug", bot.Slug)).Chosen() {
-							a.botsNewRoomOpen("bots", bot.ID)
-						}
-						if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() { // bots_dm_view.go
-							a.botDMSetChatView(!a.botDMChatView())
-						}
-						a.botsOrderMenu(m)
-						if !bot.IsDefault {
-							m.Separator()
-							if m.Item(T("settings.bots.deleteBotMenu", "Delete bot…")).Chosen() {
-								a.bots.del.ask(bot)
-							}
-						}
-					})
-					row.Children(func() {
-						botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 16, a.botMoodOf(&bot), "sb", true)
-						sbBotsRowText(c, p, bot.Name, active)
-						if bot.IsDefault {
-							ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
-						}
-					})
-				}
-			})
-		}
+					}
+				})
+				row.Children(func() {
+					botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 16, a.botMoodOf(&bot), "sb", true)
+					sbBotsRowText(c, p, bot.Name, active)
+					if bot.IsDefault {
+						ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+					}
+				})
+			}
+		})
 		if len(a.bots.rooms) == 0 {
 			return
 		}
-		if !a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false) {
-			return
-		}
-		sbBotsRows(c, "rooms", func() {
+		open = a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false)
+		a.sbBotsRows(c, "rooms", open, func() {
 			for _, r := range a.bots.rooms {
 				room := r
 				active := a.current == room.ThreadID
@@ -356,8 +353,10 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 
 // sbBotsRows holds a group's rows in one column: the rule down them is one
 // line, and the air under the last is a project's.
-func sbBotsRows(c *ui.Context, key string, rows func()) {
-	ui.Column(c.Key("sb-bots-rows-"+key)).Shrink(0).Padding(0, 0, sbNavSubGap, 0).Children(rows)
+func (a *App) sbBotsRows(c *ui.Context, key string, open bool, rows func()) {
+	a.sbFoldRows(c, "sb-bots-rows-"+key, open, func(body ui.Element) {
+		body.Padding(0, 0, sbNavSubGap, 0).Children(rows)
+	})
 }
 
 // sbBotsHeader draws a group's header, Manage after Bots', and reports

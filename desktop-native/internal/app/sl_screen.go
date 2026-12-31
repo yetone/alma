@@ -8,8 +8,10 @@ package app
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 
@@ -92,4 +94,22 @@ var slSources = slSourcesHandler(slScreenGranted, herdr.SlListSources)
 func slScreenGranted() bool {
 	g, known := slScreenAccess()
 	return !known || g
+}
+
+// slAskScreen brings up the system's own request for Screen Recording
+// (macOS; nil elsewhere, where there is none).
+var slAskScreen func()
+
+var slAskedScreen atomic.Bool
+
+// slAskScreenOnce asks when a phone opens this Mac's screen without it:
+// the phone then gets slow pictures in place of video, and nothing on
+// either side said why. Once a run: macOS shows it the first time only,
+// and a phone tries again at every reconnect.
+func slAskScreenOnce() {
+	if slAskScreen == nil || slAskedScreen.Swap(true) {
+		return
+	}
+	log.Printf("[screen-live] a phone opened this Mac's screen without Screen Recording: asking for it")
+	go slAskScreen()
 }

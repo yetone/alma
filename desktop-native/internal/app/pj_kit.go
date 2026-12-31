@@ -25,7 +25,6 @@ type pjState struct {
 	link    pjLinkState
 	dock    pjDockState
 	crystal pjCrystalDlgState
-	perm    pjPermScreen
 }
 
 var (

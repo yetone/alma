@@ -1391,7 +1391,7 @@ struct AgentsHomeView: View {
         }
         .overlay {
             if hits == nil, !byWorkspace, !bySmart, !treeOn, !editMode.isEditing, let grid = scrubGrid(snapshot, urgent: urgent) {
-                AgentScrubber(grid: grid) { tab, row, column in land(on: tab, row: row, column: column, snapshot: snapshot, by: proxy) }
+                AgentScrubber(grid: grid, logo: { id in snapshot.workspace(id).flatMap { fleet?.workspaceIcon(of: $0) } }) { tab, row, column in land(on: tab, row: row, column: column, snapshot: snapshot, by: proxy) }
                     .coordinateSpace(.named("agentScrub"))
             }
         }

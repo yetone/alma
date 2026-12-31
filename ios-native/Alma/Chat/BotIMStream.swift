@@ -432,11 +432,10 @@ struct BotIMRow: View {
                     .contentShape(.contextMenuPreview, shape)
                     .contextMenu { menu }
             }
-            // The herdr chats the reply handed work to, at the bubble's
-            // width (the card keeps 40pt clear at its trailing edge).
-            ForEach(message.imHerdrChats) { chat in
-                PersonalHerdrCard(made: chat)
-                    .frame(width: maxBubble.map { $0 + 40 })
+            // The herdr chats the reply handed work to, at the bubble's width.
+            if !message.imHerdrChats.isEmpty {
+                HerdrChatRows(chats: message.imHerdrChats)
+                    .frame(width: maxBubble)
                     .padding(.top, 3)
             }
             // Interactive artifact cards (widgetRenderer / `alma send widget`).
@@ -472,7 +471,7 @@ struct BotIMRow: View {
                     .frame(maxWidth: maxContent, alignment: info.side == .mine ? .trailing : .leading)
             }
             ForEach(files) { part in
-                ChatFilePart(part: part)
+                ChatFilePart(part: part, look: .bubble(ink))
                     .frame(maxWidth: maxContent, alignment: info.side == .mine ? .trailing : .leading)
             }
             // A greeting at Christmas hangs a stocking (Christmas.swift).

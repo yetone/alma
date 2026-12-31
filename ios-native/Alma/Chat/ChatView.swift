@@ -743,7 +743,7 @@ struct ChatView: View {
                 touchRipples: touchRipples,
                 stillWater: stillWater,
                 onLoadEarlier: {
-                    Task { _ = await model.loadEarlier() }
+                    await model.loadEarlier() > 0
                 },
                 onFollowChanged: { now in
                     if follow != now { withAnimation(Motion.snappy) { follow = now } }

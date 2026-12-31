@@ -53,6 +53,8 @@ func TestSidebarWorkingFold(t *testing.T) {
 		t.Fatal("opening Working doesn't show its thread")
 	}
 	inbox.open = false
+	tt.Frame()
+	tt.Advance(time.Second)    // the fold is over
 	delete(a.generating, "bg") // its run ended
 	tt.Frame()
 	if tt.HasText("Background refactor") {
@@ -173,6 +175,7 @@ func TestSidebarOpenRunningRowKeepsSpinner(t *testing.T) {
 		t.Fatal(err)
 	}
 	frames()
+	tt.Advance(time.Second) // the fold is over
 	if spin, _ := rowState("Hello"); !spin {
 		t.Fatal("the running row shows no spinner in the Working group")
 	}
@@ -255,6 +258,7 @@ func TestSidebarWorkingCloseFoldsOpenThread(t *testing.T) {
 		}
 		tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
 		frames()
+		tt.Advance(time.Second) // the fold is over
 	}
 	click() // open
 	if !inbox.open || !inSidebar() {
@@ -316,6 +320,7 @@ func TestSidebarWorkingOpenByDefault(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		tt.Frame()
 	}
+	tt.Advance(time.Second) // the fold is over
 	if inbox.open || tt.HasText("Background refactor") {
 		t.Fatal("Working reopened after being closed by hand")
 	}

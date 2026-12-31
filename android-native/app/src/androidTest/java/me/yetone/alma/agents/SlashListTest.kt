@@ -59,12 +59,12 @@ class SlashListTest {
         val prompts = mutableStateOf(emptyList<PromptInfo>())
         var picked = ""
         rule.setContent { Box(Modifier.fillMaxSize()) { SlashCommandList(all, prompts = prompts.value, pickPrompt = { picked = it.name }) {} } }
-        rule.onNodeWithText("COMMANDS", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("Commands", useUnmergedTree = true).assertDoesNotExist()
         prompts.value = listOf(PromptInfo("p1", "Clean branch", "Clean {{branch}}"))
         rule.waitForIdle()
         fun top(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        assertTrue(top("Clean branch") < top("COMMANDS"))
-        assertTrue(top("COMMANDS") < top("/commit-0"))
+        assertTrue(top("Clean branch") < top("Commands"))
+        assertTrue(top("Commands") < top("/commit-0"))
         rule.onNodeWithText("Clean branch", useUnmergedTree = true).performClick()
         assertEquals("Clean branch", picked)
     }

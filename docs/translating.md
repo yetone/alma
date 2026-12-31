@@ -265,6 +265,7 @@ The first table is magpie's. The second is Alma's own.
 | | specialist | 전문 에이전트 | | 전문가 |
 | Work a chat gave to an agent | dispatched, delegated | 위임한 작업 | | 맡긴 작업 |
 | Where chats and mail wait | Inbox | Inbox | The user's own mail inbox: 받은 편지함 | |
+| Chats given no status yet, in the list grouped by status | Unsorted | 미분류 | Was called Inbox too | |
 | | picture-in-picture | PIP | | 화면 속 화면 |
 | | incognito | 시크릿 모드 | | |
 | | time clue | 시간 단서 | | |

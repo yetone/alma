@@ -478,9 +478,8 @@ func (a *App) skRow(c *ui.Context, p *theme.Palette, st *skState, sk api.SKSkill
 			a.skToggle(st, sk.ID, !sk.Enabled)
 		}
 	}
-	if open {
-		it.below = func() { a.skOpen(c, p, st, sk) }
-	}
+	it.folds, it.open = true, open
+	it.below = func() { a.skOpen(c, p, st, sk) }
 	sItemRow(c, p, "", it)
 }
 

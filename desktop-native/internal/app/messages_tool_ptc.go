@@ -160,37 +160,35 @@ func (a *App) msgPtcRow(c *ui.Context, p *theme.Palette, key string, k *msgPtcCa
 			ui.Box(c).Grow(1)
 		}
 		if has {
-			ic := ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(p.MutedForeground.Alpha(.6))
-			ic.Rotate(-90 * (1 - ic.AnimateWith("rot", boolf(open), hoverDuration, twDefault)))
+			foldTurn(c, ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(p.MutedForeground.Alpha(.6)), open, -90, 0)
 		}
 	})
-	if !open || !has {
-		return
-	}
 	md := a.msgMarkdown(p)
-	ui.Column(c).Padding(0, chatBoxX, chatBoxY, chatBoxX).Gap(chatStep).Children(func() {
-		sec := func(label, code string) {
-			lang := "plaintext"
-			if json.Valid([]byte(strings.TrimSpace(code))) {
-				lang = "json"
-			}
-			ui.Column(c.Key(label)).Gap(1.625).Children(func() {
-				mgLabelText(c, p, label).Unselectable()
-				ui.Column(c).Radius(radiusXs).Border(1, p.Muted).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
-					ui.Scroll(c).MaxHeight(156).Children(func() { markdown.View(c, msgFence(code, lang), &md.code) })
+	foldBody(c, "body", open && has, foldOpts{}, func(in ui.Element, _ bool) {
+		in.Padding(0, chatBoxX, chatBoxY, chatBoxX).Gap(chatStep).Children(func() {
+			sec := func(label, code string) {
+				lang := "plaintext"
+				if json.Valid([]byte(strings.TrimSpace(code))) {
+					lang = "json"
+				}
+				ui.Column(c.Key(label)).Gap(1.625).Children(func() {
+					mgLabelText(c, p, label).Unselectable()
+					ui.Column(c).Radius(radiusXs).Border(1, p.Muted).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
+						ui.Scroll(c).MaxHeight(156).Children(func() { markdown.View(c, msgFence(code, lang), &md.code) })
+					})
 				})
-			})
-		}
-		if k.Args != "" {
-			sec("args", k.Args)
-		}
-		if k.ResultPreview != "" {
-			sec("result", k.ResultPreview)
-		}
-		if k.Error != "" {
-			ui.Text(c, k.Error).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.Destructive).
-				Padding(4.875, 6.5).Radius(radiusXs).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Selectable()
-		}
+			}
+			if k.Args != "" {
+				sec("args", k.Args)
+			}
+			if k.ResultPreview != "" {
+				sec("result", k.ResultPreview)
+			}
+			if k.Error != "" {
+				ui.Text(c, k.Error).Font(theme.FontMono).FontSize(11).LineHeight(1.4).TextColor(p.Destructive).
+					Padding(4.875, 6.5).Radius(radiusXs).Border(1, p.Destructive.Alpha(.4)).Background(p.Destructive.Alpha(.1)).Selectable()
+			}
+		})
 	})
 }
 
@@ -263,8 +261,7 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 					s.open[key] = !show
 				}
 				b.Children(func() {
-					ic := ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(fgc)
-					ic.Rotate(-90 * (1 - ic.AnimateWith("rot", boolf(show), hoverDuration, twDefault)))
+					foldTurn(c, ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(fgc), show, -90, 0)
 					ui.Text(c, msgCallsLabel(n)).FontSize(11).LineHeight(1.4).TextColor(fgc).Unselectable()
 				})
 			}
@@ -272,8 +269,10 @@ func (a *App) msgScriptResult(c *ui.Context, p *theme.Palette, pt *api.Part, r *
 				ui.Text(c, "~"+msgThousands(r.SavedTokens)+" tokens saved").FontSize(11).LineHeight(1.4).TextColor(p.MutedForeground.Alpha(.7))
 			}
 		})
-		if show && len(r.ToolCalls) > 0 {
-			a.msgPtcList(c, p, key, r.ToolCalls)
+		if len(r.ToolCalls) > 0 {
+			foldBody(c, "calls", show, foldOpts{over: chatTight}, func(in ui.Element, _ bool) {
+				in.Children(func() { a.msgPtcList(c, p, key, r.ToolCalls) })
+			})
 		}
 		switch {
 		case stdout != "":

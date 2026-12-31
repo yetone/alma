@@ -15,8 +15,10 @@ import (
 )
 
 // An agy chat's composer names its model, level and mode as a Claude
-// Code chat's does: "Gemini 4 Neon · High" on the pickers and the mode
-// chip after them, where it showed only the paperclip (X: @liukaybee).
+// Code chat's does: "Gemini 4 Neon · High" on the pickers, where it showed
+// only the paperclip (X: @liukaybee). The row reads as Alma's own: the
+// permission shield, one of it and no words, stands before the model and how
+// full the context is after it (X: @LockUrLep).
 // ALMA_SHOTS=<dir> saves the composer, light and dark.
 func TestHdcAgyComposerRow(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
@@ -32,7 +34,7 @@ func TestHdcAgyComposerRow(t *testing.T) {
 		if dark {
 			p = theme.Dark()
 		}
-		pane := herdr.ChatPane{ID: "p1", Agent: "agy", Cwd: "/w", AgentStatus: "idle"}
+		pane := herdr.ChatPane{ID: "p1", Agent: "agy", Cwd: "/w", AgentStatus: "idle", PermissionMode: herdr.PermissionModeBypass}
 		s := &hdcState{panes: map[string]*hdcPaneSt{}, drafts: map[string]*hdcDraft{}}
 		ps := &hdcPaneSt{key: "local:p1", sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", "http://127.0.0.1:1"), Pane: pane}}
 		d := s.draft(ps.key)
@@ -45,10 +47,23 @@ func TestHdcAgyComposerRow(t *testing.T) {
 		tt.SetScale(2)
 		tt.Frame()
 		tt.Frame()
-		for _, want := range []string{"Gemini 4 Neon", "High", "auto mode"} {
-			if !tt.HasText(want) {
+		left := float32(-1)
+		for _, want := range []string{"Full access", "Gemini 4 Neon", "High", "48k"} {
+			r, ok := tt.Find(want)
+			if !ok {
 				t.Errorf("dark=%v: no %q in %q", dark, want, tt.Texts())
+				continue
 			}
+			if r.X <= left {
+				t.Errorf("dark=%v: %q stands at %.1f, before the one it follows (%.1f)", dark, want, r.X, left)
+			}
+			left = r.X
+			if want == "Full access" && r.W > 24 {
+				t.Errorf("dark=%v: the shield is %.1f wide: it carries words", dark, r.W)
+			}
+		}
+		if tt.HasText("auto mode") || tt.HasText("Auto mode") {
+			t.Errorf("dark=%v: a second permission mark: %q", dark, tt.Texts())
 		}
 		if tt.HasText("Gemini 4 Neon (High)") {
 			t.Errorf("dark=%v: the level twice: %q", dark, tt.Texts())

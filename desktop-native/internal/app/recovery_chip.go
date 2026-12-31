@@ -81,7 +81,7 @@ func (a *App) msgRecovery(c *ui.Context, p *theme.Palette, m *api.Message) {
 				ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Unselectable()
 			})
 			ic := ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(p.MutedForeground)
-			ic.Rotate(180 * ic.AnimateWith("rot", boolf(open), hoverDuration, twDefault))
+			mcChevron(c, ic, open)
 		})
 		ui.Column(c).AlignSelf(ui.Stretch).Children(func() {
 			a.msgCollapse(c, key, open, func() {

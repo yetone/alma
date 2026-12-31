@@ -500,8 +500,8 @@ func shgRowText(t *testing.T, tt *ui.Tester, head, title string, want float32) {
 
 var shgModes = map[string][]shgWant{
 	"smart":   {{name: "Bots", end: "Manage"}, {name: "Rooms"}, {name: "Pinned"}, {name: "Web work", end: "2"}, {name: "Misc tasks", end: "1"}, {name: "Uncategorized", end: "2"}},
-	"project": {{name: "Bots", end: "Manage"}, {name: "Rooms"}, {name: "Pinned"}, {name: "Harbor"}, {name: "Lantern"}, {name: "Uncategorized"}},
-	"gtd":     {{name: "Bots", end: "Manage"}, {name: "Rooms"}, {name: "Favorites", end: "1"}, {name: "Inbox", end: "4"}, {name: "In Progress", end: "1"}, {name: "Weekend", end: "1"}},
+	"project": {{name: "Bots", end: "Manage"}, {name: "Rooms"}, {name: "Pinned"}, {name: "Harbor"}, {name: "Lantern"}, {name: "Chats"}},
+	"gtd":     {{name: "Bots", end: "Manage"}, {name: "Rooms"}, {name: "Favorites", end: "1"}, {name: "Unsorted", end: "4"}, {name: "In Progress", end: "1"}, {name: "Weekend", end: "1"}},
 	"simple":  {{name: "Bots", end: "Manage"}, {name: "Rooms"}, {name: "Working", end: "1"}, {name: "Web shop", end: "2", bare: true}},
 }
 
@@ -523,8 +523,8 @@ func TestSbHeadsShareOneGrid(t *testing.T) {
 					shgRowText(t, tt, "Lantern", "Fix the hero animation", 47)
 					shgRowText(t, tt, "Lantern", "Ship the pricing page", 24)
 				case "gtd":
-					shgRowText(t, tt, "Inbox", "Fix the hero animation", 47)
-					shgRowText(t, tt, "Inbox", "Ship the pricing page", 24)
+					shgRowText(t, tt, "Unsorted", "Fix the hero animation", 47)
+					shgRowText(t, tt, "Unsorted", "Ship the pricing page", 24)
 				case "simple":
 					shgRowText(t, tt, "Working", "Ship the pricing page", 24)
 					shgRowText(t, tt, "Web shop", "Backup cron", 24)

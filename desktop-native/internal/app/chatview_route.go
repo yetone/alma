@@ -79,6 +79,13 @@ func (a *App) cvRoute() string {
 
 // cvEnter shows a route without recording history.
 func (a *App) cvEnter(route string) {
+	if was := a.cvRoute() == ibxRoute; was != (route == ibxRoute) {
+		if was {
+			a.ibxLeft(false)
+		} else {
+			defer a.ibxEnter()
+		}
+	}
 	a.cvTeamRoute(route) // chatview_team.go: open/close the /ws/team socket
 	if strings.HasPrefix(route, "/") {
 		a.openThread("")

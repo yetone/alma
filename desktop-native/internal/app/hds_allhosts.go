@@ -262,7 +262,7 @@ func (a *App) hdsAllCollectRows(hss []hdsSel, now int64) []hdsAllRows {
 	owners := hdsAllMeshOwners(hss)
 	rows := make([]hdsAllRows, len(hss))
 	for i := range hss {
-		rows[i] = a.hdsAllRowsOf(hss[i], hss, owners, now)
+		rows[i] = a.hdsAllRowsOfIn(hss[i], hss, owners, now)
 	}
 	return rows
 }
@@ -328,7 +328,11 @@ func (a *App) hdsAllList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 }
 
 // hdsAllRowsOf is hs's chats, pinned ones apart (hds_pinned.go).
-func (a *App) hdsAllRowsOf(hs hdsSel, hss []hdsSel, owners map[string]hdsAllMeshOwner, now int64) hdsAllRows {
+func (a *App) hdsAllRowsOf(hs hdsSel, now int64) hdsAllRows {
+	return a.hdsAllRowsOfIn(hs, nil, nil, now)
+}
+
+func (a *App) hdsAllRowsOfIn(hs hdsSel, hss []hdsSel, owners map[string]hdsAllMeshOwner, now int64) hdsAllRows {
 	if !hdsAllHostReady(hs) {
 		return hdsAllRows{}
 	}
@@ -482,7 +486,7 @@ func (a *App) hdsAllHost(c *ui.Context, p *theme.Palette, hs hdsSel, rows hdsAll
 		if s.unreadOnly {
 			note(i18n.T("herdr.sidebar.allRead", "All caught up"))
 		} else {
-			note(i18n.T("herdr.empty.noAgents", "No agents yet"))
+			note(i18n.T("herdr.page.noAgents", "No agents yet"))
 		}
 		return
 	}

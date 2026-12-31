@@ -112,6 +112,8 @@ type slCreate struct {
 	Cursor *bool `json:"cursor"`
 	// HEVC444: the viewer (a Mac) decodes H.265 4:4:4 and asked for it.
 	HEVC444 bool `json:"hevc444"`
+	// AskScreen: it wanted this Mac's screen, which Alma may not record yet.
+	AskScreen bool `json:"askScreen"`
 }
 
 // slUpdate is an update message (RtcSession.update): a viewer's new
@@ -593,6 +595,9 @@ func (b *slBridge) log(id, msg string) {
 
 // create is the page's create(m).
 func (b *slBridge) create(c slCreate) {
+	if c.AskScreen {
+		slAskScreenOnce()
+	}
 	s := &slBridgeSess{id: c.ID, clock: b.clock}
 	b.mu.Lock()
 	old := b.sess[c.ID]

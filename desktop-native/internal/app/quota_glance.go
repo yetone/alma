@@ -493,28 +493,57 @@ func quotaFit(marks []quotaShown, room float32, wide func(text string) float32) 
 		marks = marks[:quotaMarkMax]
 	}
 	marks = slices.Clone(marks) // what is left out here is asked for again
-	for len(marks) > 0 {
-		need := float32(len(marks)-1) * quotaMarkSep
-		last := len(marks) - 1
-		for i, m := range marks {
-			need += quotaMarkBox + quotaMarkGap + float32(len(m.figs)-1)*quotaMarkFig
-			for _, f := range m.figs {
-				need += wide(f.text)
-			}
-			if !m.chosen {
-				last = i
-			}
-		}
-		if need <= room {
-			break
-		}
-		if m := &marks[last]; m.chosen && len(m.figs) > 1 {
-			m.figs = m.figs[:len(m.figs)-1]
-		} else {
-			marks = slices.Delete(marks, last, last+1)
-		}
+	for len(marks) > 0 && quotaNeed(marks, wide) > room {
+		marks = quotaDrop(marks)
 	}
 	return marks
+}
+
+// quotaNeed is the width the figures take, without the button's air.
+func quotaNeed(marks []quotaShown, wide func(text string) float32) float32 {
+	need := float32(len(marks)-1) * quotaMarkSep
+	for _, m := range marks {
+		need += quotaMarkBox + quotaMarkGap + float32(len(m.figs)-1)*quotaMarkFig
+		for _, f := range m.figs {
+			need += wide(f.text)
+		}
+	}
+	return need
+}
+
+// quotaDrop leaves out the next thing a short foot goes without: the last
+// account nobody chose figures for, else the last figure.
+func quotaDrop(marks []quotaShown) []quotaShown {
+	last := len(marks) - 1
+	for i, m := range marks {
+		if !m.chosen {
+			last = i
+		}
+	}
+	if m := &marks[last]; m.chosen && len(m.figs) > 1 {
+		m.figs = m.figs[:len(m.figs)-1]
+		return marks
+	}
+	return slices.Delete(marks, last, last+1)
+}
+
+// quotaLeast is the room the one figure that goes last takes in the foot, 0
+// with none to show: the pills' labels make way for it (sbFootFit). A chat
+// archived put "Archived 1" in the foot, and the figures were gone
+// (X: @Coffee12s, #1473).
+func (a *App) quotaLeast(c *ui.Context, f *quotaFrom) float32 {
+	if f == nil || len(f.accounts) == 0 {
+		return 0
+	}
+	marks := a.sb.quota.listed(quotaOrder(f.accounts))
+	if len(marks) == 0 {
+		return 0
+	}
+	marks = slices.Clone(marks)
+	for len(marks) > 1 || len(marks[0].figs) > 1 && marks[0].chosen {
+		marks = quotaDrop(marks)
+	}
+	return quotaNeed(marks, quotaWide(c)) + 2*quotaMarkPad
 }
 
 // listed is the chosen accounts with their figures.
@@ -557,16 +586,24 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 		return
 	}
 	list := quotaOrder(f.accounts)
-	marks := quotaFit(g.listed(list), w-taken-2*quotaMarkPad, quotaWide(c))
+	all := g.listed(list)
+	marks := quotaFit(all, w-taken-2*quotaMarkPad, quotaWide(c))
+	told := marks
+	// No room for one figure: the first account's icon still opens the panel,
+	// and its tooltip has the figures.
+	bare := len(marks) == 0 && len(all) > 0 && w-taken >= quotaMarkBox+2*quotaMarkPad
+	if bare {
+		told = all[:min(len(all), quotaMarkMax)]
+	}
 	var tips []string
 	now := time.Now()
-	for _, m := range marks {
+	for _, m := range told {
 		for _, f := range m.figs {
 			tips = append(tips, quotaTip(m.q, f, now))
 		}
 	}
 	title := i18n.T("sidebar.quota.title", "Quota left")
-	if len(marks) == 0 {
+	if len(marks) == 0 && !bare {
 		if w == 0 {
 			c.AnimationFrame() // the row's first layout: no width to go by yet
 		}
@@ -584,6 +621,9 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {
+		if bare {
+			quotaIcon(c, p, all[0].q, quotaMarkBox)
+		}
 		for _, m := range marks {
 			ui.Row(c.Key(m.q.ID)).Gap(quotaMarkGap).AlignItems(ui.Center).Shrink(0).Children(func() {
 				quotaIcon(c, p, m.q, quotaMarkBox)
@@ -981,22 +1021,21 @@ func (a *App) quotaMachineSection(c *ui.Context, p *theme.Palette, g *quotaGlanc
 			if !g.machOpen {
 				small(brOaPct(math.Round(st.CPUPct)), p.Foreground).FontWeight(500).FontFeatures("tnum").Shrink(0)
 			}
-			ch := ui.Icon(c, luChevronRight).Size(11, 11).TextColor(p.MutedForeground).Shrink(0)
-			if g.machOpen {
-				ch.Rotate(90)
-			}
+			foldTurn(c, ui.Icon(c, luChevronRight).Size(11, 11).TextColor(p.MutedForeground).Shrink(0), g.machOpen, 0, 90)
 		})
 		if hdr.Clicked() {
 			g.machOpen = !g.machOpen
 		}
-		if g.machOpen {
-			barRow("m-cpu", i18n.T("sidebar.quota.cpu", "CPU"), brOaPct(math.Round(st.CPUPct)), st.CPUPct/100)
-			if st.MemTotalGB > 0 {
-				barRow("m-mem", i18n.T("sidebar.quota.memory", "Memory"), fmtGB(st.MemUsedGB)+" / "+fmtGB(st.MemTotalGB), st.MemUsedGB/st.MemTotalGB)
-			}
-			if st.DiskTotalGB > 0 {
-				barRow("m-disk", i18n.T("sidebar.quota.disk", "Disk"), fmtGB(st.DiskUsedGB)+" / "+fmtGB(st.DiskTotalGB), st.DiskUsedGB/st.DiskTotalGB)
-			}
-		}
+		foldBody(c, "mach", g.machOpen, foldOpts{over: 4.5}, func(in ui.Element, _ bool) {
+			in.Gap(4.5).Children(func() {
+				barRow("m-cpu", i18n.T("sidebar.quota.cpu", "CPU"), brOaPct(math.Round(st.CPUPct)), st.CPUPct/100)
+				if st.MemTotalGB > 0 {
+					barRow("m-mem", i18n.T("sidebar.quota.memory", "Memory"), fmtGB(st.MemUsedGB)+" / "+fmtGB(st.MemTotalGB), st.MemUsedGB/st.MemTotalGB)
+				}
+				if st.DiskTotalGB > 0 {
+					barRow("m-disk", i18n.T("sidebar.quota.disk", "Disk"), fmtGB(st.DiskUsedGB)+" / "+fmtGB(st.DiskTotalGB), st.DiskUsedGB/st.DiskTotalGB)
+				}
+			})
+		})
 	})
 }

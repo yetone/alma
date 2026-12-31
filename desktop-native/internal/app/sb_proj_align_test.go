@@ -35,8 +35,8 @@ func sbInkLeft(img image.Image, r ui.Rect, sc float32) float32 {
 }
 
 // Discord (WuSix): the project list sat a few points to the right of the
-// Alma/Herdr toggle. Its arrows, and GTD's, stand at the toggle's edge, their
-// folders and Add Project's in one column after them.
+// Alma/Herdr toggle. Its arrows, and GTD's, stand where the toggle's first word
+// starts, their folders and Add Project's in one column after them.
 func TestSbProjectListAligned(t *testing.T) {
 	for _, mode := range []string{"project", "gtd"} {
 		a, _ := liveApp()
@@ -70,19 +70,19 @@ func TestSbProjectListAligned(t *testing.T) {
 			}
 			return best
 		}
-		seg := row("Alma")
-		rows := []string{"Inbox"}
+		line := row("Inbox").X + hdsSegPad // the first tab's word
+		rows := []string{"Unsorted"}
 		if mode == "project" {
 			rows = []string{"Website", "Backend"}
 		}
 		icon := float32(-1)
 		for _, l := range rows {
 			r := row(l)
-			lo, hi, ok := shgInk(img, r, seg.X, seg.X+15)
-			if mid := (lo + hi) / 2; !ok || mid < seg.X+6 || mid > seg.X+7.5 { // a 12px arrow from the edge
-				t.Errorf("%s: %q's arrow is at %v..%v, the toggle starts at %v", mode, l, lo, hi, seg.X)
+			lo, hi, ok := shgInk(img, r, line-hdsSegPad, line+9)
+			if mid := (lo + hi) / 2; !ok || mid < line || mid > line+1.5 {
+				t.Errorf("%s: %q's arrow is at %v..%v, the toggle's first word at %v", mode, l, lo, hi, line)
 			}
-			lo, _, _ = shgInk(img, r, seg.X+16, seg.X+40)
+			lo, _, _ = shgInk(img, r, line+10, line+34)
 			if icon < 0 {
 				icon = lo
 			}

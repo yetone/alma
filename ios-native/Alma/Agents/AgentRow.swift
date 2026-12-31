@@ -107,12 +107,7 @@ struct WorkspaceTile: View {
     @ViewBuilder
     private var picture: some View {
         if let icon {
-            Image(uiImage: icon)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: size / 4, style: .continuous))
+            LogoPicture(icon: icon, size: size, radius: size / 4)
         } else {
             RoundedRectangle(cornerRadius: size / 4, style: .continuous)
                 .fill(Theme.Surface.composer)
@@ -133,13 +128,35 @@ struct WorkspaceTile: View {
         let letter = WorkspaceFace.letter(name)
         let key: AnyObject = icon ?? ("\(letter)·\(size)" as NSString)
         if let done = drawn.object(forKey: key) { return done }
+        let image: UIImage
+        if let icon, icon.logoTone != .plain {
+            // One for each look: the menu takes the one it opens in.
+            let both = UIImageAsset()
+            for dark in [false, true] {
+                both.register(drawMenuImage(icon: icon, letter: letter, size: size, plate: icon.logoTone.plate(dark: dark)),
+                              with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
+            }
+            image = both.image(with: .current)
+        } else {
+            image = drawMenuImage(icon: icon, letter: letter, size: size, plate: nil)
+        }
+        drawn.setObject(image, forKey: key)
+        return image
+    }
+
+    @MainActor private static func drawMenuImage(icon: UIImage?, letter: String, size: CGFloat, plate: UIColor?) -> UIImage {
         let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        let image = UIGraphicsImageRenderer(size: rect.size).image { ctx in
+        return UIGraphicsImageRenderer(size: rect.size).image { ctx in
             let shape = UIBezierPath(roundedRect: rect, cornerRadius: size / 4)
             if let icon {
                 shape.addClip()
+                if let plate {
+                    plate.setFill()
+                    shape.fill()
+                }
                 ctx.cgContext.interpolationQuality = .high
-                let k = min(size / max(icon.size.width, 1), size / max(icon.size.height, 1))
+                let side = plate == nil ? size : size * LogoTone.inset
+                let k = min(side / max(icon.size.width, 1), side / max(icon.size.height, 1))
                 let w = icon.size.width * k, h = icon.size.height * k
                 icon.draw(in: CGRect(x: (size - w) / 2, y: (size - h) / 2, width: w, height: h))
             } else {
@@ -150,8 +167,6 @@ struct WorkspaceTile: View {
                 text.draw(at: CGPoint(x: (size - s.width) / 2, y: (size - s.height) / 2))
             }
         }.withRenderingMode(icon == nil ? .alwaysTemplate : .alwaysOriginal)
-        drawn.setObject(image, forKey: key)
-        return image
     }
 }
 

@@ -44,7 +44,7 @@ final class PersonalCardHeightTests: XCTestCase {
     }
 
     func testHerdrCardKeepsItsHeightUnderTheHold() throws {
-        let card = PersonalHerdrCard(made: HerdrChatMade(paneID: "w1:p1", agent: "codex", workspace: "alma", reused: false))
+        let card = HerdrChatRows(chats: [HerdrChatMade(paneID: "w1:p1", agent: "codex", workspace: "alma", reused: false)])
         let natural = try height(of: card, offered: 0)
         let held = try height(of: card, offered: 1600)
         print("CARDH herdr natural=\(natural) held=\(held)")

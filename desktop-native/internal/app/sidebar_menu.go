@@ -576,6 +576,9 @@ func (a *App) sbSubMenu(c *ui.Context, p *theme.Palette, t *api.Thread, x, y flo
 
 // sbEnterSelect starts Select Mode with id picked, anchored at key.
 func (a *App) sbEnterSelect(id string, key any) {
+	if a.rcAllShown() { // one computer's chats are picked at a time
+		a.rcShowHost(a.rcHostID())
+	}
 	a.ux21OwnMove()
 	a.selectMode, a.selected = true, map[string]bool{id: true}
 	a.sb.selAnchor, a.sb.selFromAt = key, time.Time{}
@@ -790,7 +793,7 @@ func (a *App) sbDeleteWorkspace(id string) {
 }
 
 // sbWsMenu is a project header's context menu (w-48): open the folder,
-// filter its chats, delete the project.
+// change its icon, filter its chats, delete the project.
 func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
 	open := s.wsMenu != nil
@@ -821,6 +824,15 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 	w := float32(156)
 	if openLabel != "" {
 		w = ux40MenuWidth(c, w, openLabel)
+	}
+	changeIcon, resetIcon := "", ""
+	if ws.ID != sbUncat { // pj_sideicon.go
+		changeIcon = i18n.T("herdr.menu.changeIcon", "Change icon…")
+		w = ux40MenuWidth(c, w, changeIcon)
+		if ws.Icon != nil && *ws.Icon != "" {
+			resetIcon = i18n.T("herdr.menu.resetIcon", "Reset icon")
+			w = ux40MenuWidth(c, w, resetIcon)
+		}
 	}
 	if a.sidebarMode == "project" {
 		trW := float32(13 + sbMenuItemGap)
@@ -864,6 +876,17 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 					openExternal("file://" + ws.Path)
 					s.wsMenu = nil
 				}
+			}
+			if changeIcon != "" {
+				if sbMenuItem(c, p, "icon", luImage, p.Foreground, changeIcon, p.Foreground, nil).Clicked() && open {
+					a.pjSideIconOpen(ws.ID)
+					s.wsMenu = nil
+				}
+				if resetIcon != "" && sbMenuItem(c, p, "icon-reset", luRotateCcw, p.Foreground, resetIcon, p.Foreground, nil).Clicked() && open {
+					a.pjSetIcon(ws, "")
+					s.wsMenu = nil
+				}
+				canOpen = true
 			}
 			if a.sidebarMode == "project" { // sb_filter.go + z9_threadorder.go
 				if canOpen {

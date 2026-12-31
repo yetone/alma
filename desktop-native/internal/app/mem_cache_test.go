@@ -293,12 +293,11 @@ func TestPruneThreadCachesAndIdleSubRuns(t *testing.T) {
 	a := &App{
 		current: "t-active",
 		msgUI: msgUIState{
-			derived:  map[string]*msgDerived{"m1": {}, "m2": {}},
-			failed:   map[string]string{"m1": "err", "m2": "err"},
-			compact:  map[string]bool{"m1": true, "m2": true},
-			segs:     map[string]*msgSegState{"m1-activity-0": {}, "m2-activity-0": {}},
-			collapse: map[string]*msgCollapseState{"m1/think": {}, "tc1/detail": {}, "m2/think": {}},
-			rows:     map[string]bool{"tc1": true, "tc2": true},
+			derived: map[string]*msgDerived{"m1": {}, "m2": {}},
+			failed:  map[string]string{"m1": "err", "m2": "err"},
+			compact: map[string]bool{"m1": true, "m2": true},
+			segs:    map[string]*msgSegState{"m1-activity-0": {}, "m2-activity-0": {}},
+			rows:    map[string]bool{"tc1": true, "tc2": true},
 		},
 		tk: tkState{
 			acp: map[string]*tkACPList{"t-evict\x00p1": {}, "t-active\x00p1": {}},
@@ -354,12 +353,6 @@ func TestPruneThreadCachesAndIdleSubRuns(t *testing.T) {
 	}
 	if _, ok := a.msgUI.segs["m1-activity-0"]; ok {
 		t.Fatal("m1 segs not pruned")
-	}
-	if _, ok := a.msgUI.collapse["m1/think"]; ok {
-		t.Fatal("m1 collapse not pruned")
-	}
-	if _, ok := a.msgUI.collapse["tc1/detail"]; ok {
-		t.Fatal("tc1 detail collapse not pruned")
 	}
 	if _, ok := a.msgUI.rows["tc1"]; ok {
 		t.Fatal("tc1 row not pruned")

@@ -152,7 +152,7 @@ func TestToolModelListFoldsProviders(t *testing.T) {
 	}
 	sh.click(t, "OpenAI")
 	sh.waitPut(t, 1)
-	sh.frames(20)
+	sh.frames(80)
 	sh.mu.Lock()
 	saved := fmt.Sprint(sh.puts[len(sh.puts)-1]["collapsedModelProviders"])
 	sh.mu.Unlock()
@@ -175,7 +175,7 @@ func TestToolModelListFoldsProviders(t *testing.T) {
 	}
 	sh.click(t, "OpenAI")
 	sh.waitPut(t, 2)
-	sh.frames(20)
+	sh.frames(80)
 	if !sh.tt.HasText("gpt-5-nano") {
 		t.Fatalf("a second click does not bring the models back: %q", sh.tt.Texts())
 	}

@@ -69,23 +69,13 @@ struct AgentDockSheet: View {
                 case .outputs: AgentDockOutputs(model: model)
                 }
             }
-            .sectionBar($tab, tabs: tabs, label: \.label)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        if tab == .files {
-                            Toggle("Show Hidden Files", isOn: Bindable(model.files).showHidden)
-                        }
-                        Button {
-                            Task { await refresh() }
-                        } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    } label: { Label("Options", systemImage: "ellipsis.circle") }
+            .sectionBar($tab, tabs: tabs, label: \.label, title: title, done: { dismiss() }) {
+                if tab == .files {
+                    Toggle("Show Hidden Files", isOn: Bindable(model.files).showHidden)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
-                }
+                Button {
+                    Task { await refresh() }
+                } label: { Label("Refresh", systemImage: "arrow.clockwise") }
             }
             .navigationDestination(for: AgentDockPath.self) { dest in
                 switch dest {
@@ -839,7 +829,7 @@ private struct AgentDockOutputs: View {
                     AgentDockFileRow(name: f.name, folder: folder) { trailing(f) }
                 }
             } else if f.sent {
-                SentFileCard(name: f.name, route: HerdrSent.url(pane: model.paneID, path: f.path), detail: folder.isEmpty ? nil : folder, row: true)
+                SentFileCard(name: f.name, route: HerdrSent.url(pane: model.paneID, path: f.path), detail: folder.isEmpty ? nil : folder, look: .list)
                     .padding(.vertical, 6)
             } else if f.changed {
                 NavigationLink(value: AgentDockPath.dock(.changes(path: f.path, subagent: subagent))) {

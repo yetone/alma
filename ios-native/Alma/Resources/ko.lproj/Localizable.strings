@@ -733,7 +733,6 @@
 "ran %lld subagents" = "subagent %lld개 실행";
 "1 other step" = "기타 단계 1개";
 "%lld other steps" = "기타 단계 %lld개";
-"Recurring" = "반복";
 "Message from @%@" = "@%@의 메시지";
 "Update Alma on your computer to browse an agent's files." = "에이전트의 파일을 찾아보려면 컴퓨터의 Alma를 업데이트하세요.";
 "1 tab" = "탭 1개";

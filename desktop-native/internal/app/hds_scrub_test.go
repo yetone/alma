@@ -1,6 +1,13 @@
 package app
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"slices"
 	"testing"
 	"time"
 
@@ -210,5 +217,47 @@ func TestScrubPressAndDrag(t *testing.T) {
 	r.wantOpen("after a drag", false)
 	if got := r.a.hdsProject(herdr.LocalHostID); got != space {
 		t.Fatalf("dragged to project %q, want %q", got, space)
+	}
+}
+
+// TestScrubLogos: over its column a project wears its logo; one without
+// keeps a short name, not a letter's tile.
+func TestScrubLogos(t *testing.T) {
+	r := newScrubRig(t)
+	sc := &r.a.hds.scrub
+	r.clickHandle()
+	top := func(col int) (has bool) {
+		f := sc.frame
+		x := f.X + hdsScrubColX(col)
+		img := r.tt.Image()
+		k := float32(img.Bounds().Dx()) / 820
+		for y := f.Y + hdsScrubPad; y < f.Y+hdsScrubPad+hdsScrubHead(sc.grid); y++ {
+			for dx := range hdsScrubColW {
+				if c, _, b, _ := img.At(int((x+float32(dx))*k), int(y*k)).RGBA(); c > 0xc000 && b < 0x4000 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	name := func(col int) bool { return slices.Contains(r.tt.Texts(), hdsShortName(sc.grid.Cols[col].Title)) }
+	for col := 1; col < len(sc.grid.Cols); col++ {
+		if !name(col) || top(col) {
+			t.Fatalf("column %d before any logo: named %v, logo %v", col, name(col), top(col))
+		}
+	}
+
+	red := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(red, red.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, red); err != nil {
+		t.Fatal(err)
+	}
+	h := r.a.hdsIconHostOf(herdr.LocalHostID)
+	h.byWs, h.looks = map[string]string{sc.grid.Cols[1].Space: "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())}, nil
+	r.tt.Invalidate()
+	r.settle()
+	if !top(1) || top(2) || !name(2) {
+		t.Fatalf("one logo known: over its column %v, over the next %v, the next named %v", top(1), top(2), name(2))
 	}
 }

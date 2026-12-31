@@ -259,6 +259,7 @@ func (s *Session) startRtc(gen int, relayOnly, audio, hevc444 bool) {
 		MaxWidth: edge, MaxHeight: edge, Source: source, Audio: audio,
 		MaxBitrate: int(jsRound(limits.MaxBitrate)), StartBitrate: int(jsRound(limits.StartBitrate)), MinBitrate: int(jsRound(limits.MinBitrate)),
 		Fps: int(jsRound(limits.FPS)), NoCursor: !createCursor,
+		AskScreen: !locked && source == nil && s.d.ScreenDenied != nil && s.d.ScreenDenied(),
 	}
 	if f := s.latestFrame; f != nil {
 		opts.Width, opts.Height = int(f.Width), int(f.Height)

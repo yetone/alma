@@ -352,6 +352,19 @@ func (_handle *Context) Instant() bool {
 	return _ctx.Instant()
 }
 
+// KeyHeld reports whether the last key that came for Shortcut was one held
+// down, coming again by itself: a key that acts on the next item in turn,
+// as one that files a message away, leaves those out.
+//
+// alma patch.
+func (_handle *Context) KeyHeld() bool {
+	_ctx := _handle.build()
+	if _ctx == nil {
+		return false
+	}
+	return _ctx.KeyHeld()
+}
+
 // Locale returns the language the app shows (mygo.App.Locale), a BCP 47
 // tag such as "en" or "zh-Hans", for what the view says in it. Text is in
 // it unless an element says otherwise (Element.Lang). A frame follows its

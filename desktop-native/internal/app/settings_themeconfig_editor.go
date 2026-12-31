@@ -258,38 +258,37 @@ func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
 		if sFoldLabel(c.Key("toggle"), p, T("settings.themeEditor.style", "Style"), e.styleOpen, sgRule+sgCardPadX) {
 			e.styleOpen = !e.styleOpen
 		}
-		if !e.styleOpen {
-			return
-		}
-		sGroup(c, p, "", func() {
-			sRow(c, p, T("settings.themeEditor.windowStyle", "Window"), "", func() {
-				if v, ok := tcSelect(c.Key("tc-chrome"), p, &e.chromeSel, e.style.chrome+"·", "", tcFieldW, []tcSelItem{
-					{value: "·", label: T("settings.themeEditor.windowModern", "Modern")},
-					{value: "win98·", label: "Windows 98"},
-					{value: "winxp·", label: "Windows XP"},
-					{value: "longhorn·", label: "Longhorn"},
-					{value: "longhorn-dark·", label: "Longhorn Dark"},
-					{value: "qq2006·", label: "QQ 2006"},
-				}); ok {
-					e.style.chrome = strings.TrimSuffix(v, "·")
-				}
+		sFoldBody(c, "body", e.styleOpen, foldOpts{over: sgTitleGap}, func() {
+			sGroup(c, p, "", func() {
+				sRow(c, p, T("settings.themeEditor.windowStyle", "Window"), "", func() {
+					if v, ok := tcSelect(c.Key("tc-chrome"), p, &e.chromeSel, e.style.chrome+"·", "", tcFieldW, []tcSelItem{
+						{value: "·", label: T("settings.themeEditor.windowModern", "Modern")},
+						{value: "win98·", label: "Windows 98"},
+						{value: "winxp·", label: "Windows XP"},
+						{value: "longhorn·", label: "Longhorn"},
+						{value: "longhorn-dark·", label: "Longhorn Dark"},
+						{value: "qq2006·", label: "QQ 2006"},
+					}); ok {
+						e.style.chrome = strings.TrimSuffix(v, "·")
+					}
+				})
+				sRow(c, p, T("settings.themeEditor.corners", "Corners"), "", func() {
+					cur := "rounded"
+					if e.style.square || e.style.chrome != "" {
+						cur = "square"
+					}
+					if v, ok := tcSelect(c.Key("tc-corners"), p, &e.cornerSel, cur, "", tcFieldW, []tcSelItem{
+						{value: "rounded", label: T("settings.themeEditor.cornersRounded", "Rounded")},
+						{value: "square", label: T("settings.themeEditor.cornersSquare", "Square")},
+					}); ok {
+						e.style.square = v == "square"
+					}
+				})
+				sRow(c, p, T("settings.themeEditor.font", "Font"), "", func() {
+					g3Input(c.Key("tc-font"), p, &e.style.font, T("settings.themeEditor.fontSystem", "System")).Width(tcFieldW)
+				})
+				a.tcBgRow(c, p, e) // tc_bg.go
 			})
-			sRow(c, p, T("settings.themeEditor.corners", "Corners"), "", func() {
-				cur := "rounded"
-				if e.style.square || e.style.chrome != "" {
-					cur = "square"
-				}
-				if v, ok := tcSelect(c.Key("tc-corners"), p, &e.cornerSel, cur, "", tcFieldW, []tcSelItem{
-					{value: "rounded", label: T("settings.themeEditor.cornersRounded", "Rounded")},
-					{value: "square", label: T("settings.themeEditor.cornersSquare", "Square")},
-				}); ok {
-					e.style.square = v == "square"
-				}
-			})
-			sRow(c, p, T("settings.themeEditor.font", "Font"), "", func() {
-				g3Input(c.Key("tc-font"), p, &e.style.font, T("settings.themeEditor.fontSystem", "System")).Width(tcFieldW)
-			})
-			a.tcBgRow(c, p, e) // tc_bg.go
 		})
 	})
 }
@@ -412,18 +411,14 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 	ui.Column(c.Key("group-" + g.id)).Children(func() {
 		h := ui.ButtonBase(c.Key("head")).MinHeight(sgRowH).Padding(sgRowPadY, sgCardPadX).Gap(sgInlineX).
 			AlignItems(ui.Center).Radius(sgRadius).Label(title)
-		fg, deg := p.MutedForeground, float32(-90)
+		fg := p.MutedForeground
 		if h.Hovered() || open {
 			fg = p.Foreground
 		}
-		if open {
-			deg = 0
-		}
-		deg = h.AnimateWith(tcGroupChevKey{}, deg, hoverDuration, a2PulseEase)
 		fg = fadeColor(h, fgKey{}, fg, hoverDuration)
 		h.Children(func() {
 			sLabel(c, p, title)
-			ui.Icon(c, siChevronDown).Size(12, 12).Shrink(0).TextColor(fg).Opacity(0.7).Rotate(deg)
+			foldTurn(c, ui.Icon(c, siChevronDown).Size(12, 12).Shrink(0).TextColor(fg).Opacity(0.7), open, -90, 0)
 			ui.Box(c).Grow(1)
 			ui.Row(c).Gap(sgStep4).AlignItems(ui.Center).Shrink(0).Children(func() {
 				for _, k := range g.keys[:min(6, len(g.keys))] {
@@ -434,22 +429,21 @@ func (a *App) tcColorGroup(c *ui.Context, p *theme.Palette, e *tcEditor, g tcCol
 		if h.Clicked() {
 			e.opened[g.id] = !open
 		}
-		if !open {
-			return
-		}
-		ui.Column(c).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Gap(sgStep4).Children(func() {
-			for _, k := range g.keys {
-				ui.Row(c.Key(k)).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, k).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Grow(1)
-					// A set optional color can go back to following the theme.
-					if g.optional && vals[k] != "" && sResetButton(c.Key("clear"), p).Clicked() {
-						delete(vals, k)
-					}
-					if v, ok := e.colorPicker(c, p, e.tab+"-"+k, val(k), tcColorW); ok {
-						vals[k] = v
-					}
-				})
-			}
+		sFoldBody(c, "colors", open, foldOpts{}, func() {
+			ui.Column(c).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Gap(sgStep4).Children(func() {
+				for _, k := range g.keys {
+					ui.Row(c.Key(k)).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, k).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Grow(1)
+						// A set optional color can go back to following the theme.
+						if g.optional && vals[k] != "" && sResetButton(c.Key("clear"), p).Clicked() {
+							delete(vals, k)
+						}
+						if v, ok := e.colorPicker(c, p, e.tab+"-"+k, val(k), tcColorW); ok {
+							vals[k] = v
+						}
+					})
+				}
+			})
 		})
 	})
 }
@@ -591,8 +585,6 @@ func tcThemePreview(c *ui.Context, name, typ string, b30, b16 map[string]string)
 }
 
 // ---- select ----
-
-type tcGroupChevKey struct{}
 
 type tcSelItem struct {
 	value, label string

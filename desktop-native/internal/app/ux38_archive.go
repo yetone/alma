@@ -73,7 +73,7 @@ func (a *App) ux38Groups(list []*api.Thread) []ux38Group {
 	var uncat []*api.Thread
 	for _, t := range list {
 		ws := a.threadProjectWS(t.ID)
-		if ws == nil {
+		if ws == nil || sbProjChats(ws) { // the plain chats, under one heading as in the sidebar
 			uncat = append(uncat, t)
 			continue
 		}
@@ -86,7 +86,7 @@ func (a *App) ux38Groups(list []*api.Thread) []ux38Group {
 		out[i].threads = append(out[i].threads, t)
 	}
 	if len(uncat) > 0 {
-		out = append(out, ux38Group{id: sbUncat, name: i18n.T("sidebar.project.uncategorized", "Uncategorized"), threads: uncat})
+		out = append(out, ux38Group{id: sbUncat, name: mvUncatLabel(), threads: uncat})
 	}
 	return out
 }
@@ -101,10 +101,7 @@ func (a *App) ux38GroupHeader(c *ui.Context, p *theme.Palette, g *ux38Group) {
 		h.Background(p.Muted)
 	}
 	h.Children(func() {
-		ch := ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground)
-		if !closed {
-			ch.Rotate(90)
-		}
+		foldTurn(c, ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground), !closed, 0, 90)
 		ui.Text(c, g.name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").TextAlign(ui.Start).Grow(1).MinWidth(0)
 		ui.Text(c, itoa(len(g.threads))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Shrink(0)
 	})
@@ -257,9 +254,14 @@ func (a *App) ux38ArchiveSelected(ids []string) {
 func (a *App) ux38ProjectThreads(wsID string) []string {
 	var out []string
 	held := a.ux38Held()
+	// The built-in Default project's heading, Chats, holds the chats of no
+	// project too.
+	loose, scope := sbProjChats(a.sbWorkspace(wsID)), a.ux39ScopeKey()
 	for i := range a.threads {
 		t := &a.threads[i]
-		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
+		in := t.WorkspaceID != nil && *t.WorkspaceID == wsID ||
+			loose && a.threadProjectWS(t.ID) == nil && !a.ux39Out(t, scope)
+		if !in || hiddenFromThreadList(*t) ||
 			bgRunTucked(t) || !a.ux38CanArchiveBut(t, held) {
 			continue
 		}
@@ -402,12 +404,13 @@ func (a *App) ux38Pill(c *ui.Context, p *theme.Palette) {
 				}
 				for _, g := range a.ux38Groups(list) {
 					a.ux38GroupHeader(c, p, &g)
-					if ux38Shelf.closed[g.id] {
-						continue
-					}
-					for _, t := range g.threads {
-						a.ux38Row(c, p, t, true)
-					}
+					foldBody(c, "arb-"+g.id, !ux38Shelf.closed[g.id], foldOpts{}, func(in ui.Element, _ bool) {
+						in.Children(func() {
+							for _, t := range g.threads {
+								a.ux38Row(c, p, t, true)
+							}
+						})
+					})
 				}
 			})
 		})

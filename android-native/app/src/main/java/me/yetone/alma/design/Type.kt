@@ -164,6 +164,8 @@ val TextStyle.medium get() = weight(FontWeight.Medium)
 val TextStyle.bold get() = weight(FontWeight.Bold)
 val TextStyle.monospaced get() = copy(fontFamily = Mono, letterSpacing = MonoTracking)
 val TextStyle.italic get() = copy(fontStyle = FontStyle.Italic)
+/** Digits of one width, for a number that changes in place. */
+val TextStyle.tabular get() = copy(fontFeatureSettings = "tnum")
 
 /** Lines [lh] apart, each line box whole (no trim) — the hand-measured pitches. */
 fun TextStyle.pitch(lh: TextUnit) = copy(lineHeight = lh, lineHeightStyle = tight)

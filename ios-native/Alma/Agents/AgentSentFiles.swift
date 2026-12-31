@@ -339,45 +339,59 @@ struct SentCaption: View {
 }
 
 /// Under a group of steps, the files its calls sent: pictures as
-/// pictures, videos as video cards, widgets drawn, other files as cards,
-/// each with what the agent said it is.
+/// pictures, videos as video cards, widgets drawn, other files as rows,
+/// neighbours on one surface, each with what the agent said it is.
 struct AgentSentFiles: View {
     let tools: [HerdrToolCall]
     @Environment(\.herdrPaneID) private var paneID
 
+    private struct Item: Identifiable {
+        let sent: HerdrSent.Sent
+        var id: String { sent.path }
+        var name: String { HerdrSent.name(sent.path) }
+        /// Shown as what it is, not as a row.
+        var drawn: Bool { sent.widget || FileKind.isImage(name) || ChatFilePart.isVideoName(name) }
+    }
+
     var body: some View {
-        let files = HerdrSent.once(tools.flatMap(\.sent))
+        let files = HerdrSent.once(tools.flatMap(\.sent)).map(Item.init)
         if let paneID, !files.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(files, id: \.path) { sent in
-                    let path = sent.path
-                    let name = HerdrSent.name(path)
-                    let route = HerdrSent.url(pane: paneID, path: path)
-                    if sent.widget {
-                        AgentSentWidget(paneID: paneID, path: path, title: sent.caption)
-                    } else if FileKind.isImage(name) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            RemoteImage(url: route)
-                            SentCaption(sent.caption)
+                ForEach(ReplyRow.runs(files) { !$0.drawn }) { run in
+                    if run.rows {
+                        ReplyRows(run.items) { f in
+                            SentFileCard(name: f.name, route: HerdrSent.url(pane: paneID, path: f.sent.path), caption: f.sent.caption)
                         }
-                    } else if ChatFilePart.isVideoName(name) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            ChatVideoCard(url: route, name: name)
-                            SentCaption(sent.caption)
-                        }
-                    } else {
-                        SentFileCard(name: name, route: route, caption: sent.caption)
+                    } else if let f = run.items.first {
+                        drawn(f, pane: paneID)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+    @ViewBuilder
+    private func drawn(_ f: Item, pane: String) -> some View {
+        let route = HerdrSent.url(pane: pane, path: f.sent.path)
+        if f.sent.widget {
+            AgentSentWidget(paneID: pane, path: f.sent.path, title: f.sent.caption)
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                if FileKind.isImage(f.name) {
+                    RemoteImage(url: route)
+                } else {
+                    ChatVideoCard(url: route, name: f.name)
+                }
+                SentCaption(f.sent.caption)
+            }
+        }
+    }
 }
 
 /// A page the agent sent with `alma send widget`, brought over from the Mac
 /// and drawn as Alma's chat draws a widgetRenderer call. Its sendPrompt goes
-/// to the pane's agent. A page that can't be had or drawn stays a file card.
+/// to the pane's agent. A page that can't be had or drawn stays a file's row.
 struct AgentSentWidget: View {
     let paneID: String
     let path: String
@@ -397,7 +411,7 @@ struct AgentSentWidget: View {
     var body: some View {
         Group {
             if asFile {
-                SentFileCard(name: HerdrSent.name(path), route: route, caption: title)
+                SentFileCard(name: HerdrSent.name(path), route: route, caption: title).replySurface()
             } else if let html {
                 WidgetView(
                     html: html,
@@ -437,7 +451,18 @@ struct AgentSentWidget: View {
     }
 }
 
-/// A sent file's card: a tap brings it over from `route` (a backend path, or
+/// A row of a reply fills under the finger; what stands by itself shrinks.
+private struct SentFilePress: ViewModifier {
+    let row: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if row { content.buttonStyle(ReplyRowStyle()) } else { content.buttonStyle(.pressable) }
+    }
+}
+
+/// A sent file's row (its surface is the caller's: ReplyRows, or
+/// `.replySurface()` for one alone): a tap brings it over from `route` (a backend path, or
 /// a chat file part's url) and opens it in the file preview, or the share
 /// sheet for what the phone can't show itself. A tap meanwhile holds it, and
 /// the next goes on from there; the file comes whether or not the card is
@@ -446,12 +471,26 @@ struct SentFileCard: View {
     let name: String
     let route: String
     var detail: String? = nil
-    /// What the sender said the file is, in full on the card.
+    /// What the sender said the file is, in full under its name.
     var caption: String? = nil
-    /// A one-line capsule (the Today page's rows) instead of the card.
-    var compact = false
-    /// A list row (a form's section) instead of the card: no surface of its own.
-    var row = false
+    var look = Look.reply
+
+    enum Look {
+        /// A row in a reply.
+        case reply
+        /// On the user's side of the chat, as wide as its name.
+        case chip
+        /// In a bot chat's bubble, which is its surface, in the colour of
+        /// the bubble's words.
+        case bubble(Color)
+        /// A one-line capsule (the Today page's rows).
+        case compact
+        /// A list row (a form's section).
+        case list
+
+        var isRow: Bool { if case .reply = self { true } else { false } }
+    }
+
     @Environment(AppModel.self) private var app: AppModel?
     /// The pane's computer: a second paired one serves its own files.
     @Environment(\.herdrComputer) private var computer
@@ -471,7 +510,8 @@ struct SentFileCard: View {
         let loading = reading || item?.phase == .running
         let detail = item?.note ?? detail
         Button(action: open) {
-            if compact {
+            switch look {
+            case .compact:
                 HStack(spacing: 5) {
                     Image(systemName: FileKind.of(name: name, isDirectory: false).symbol)
                         .font(.system(size: 12, weight: .medium))
@@ -487,7 +527,7 @@ struct SentFileCard: View {
                 .frame(maxWidth: 150)
                 .frame(height: 28)
                 .background(Theme.Personal.well, in: Capsule())
-            } else if row {
+            case .list:
                 HStack(spacing: 12) {
                     Image(systemName: FileKind.of(name: name, isDirectory: false).symbol)
                         .font(.title3)
@@ -507,11 +547,21 @@ struct SentFileCard: View {
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
-            } else {
-                FileChip(name: name, mediaType: "", loading: loading, detail: detail, caption: caption, note: item?.note)
+            case .chip:
+                FileChip(name: name, mediaType: "", loading: loading, note: item?.note)
+            case .bubble(let ink):
+                FileWords(name: name, mediaType: "", loading: loading, note: item?.note, ink: ink, muted: ink.opacity(0.6))
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+            case .reply:
+                ReplyRowLabel(title: name, caption: caption ?? "", end: .go, isFile: true) {
+                    SentFileMark(name: name, loading: loading)
+                } standing: {
+                    if let note = item?.note { ReplyWord(note) }
+                }
             }
         }
-        .buttonStyle(.pressable)
+        .modifier(SentFilePress(row: look.isRow))
         .disabled(reading)
         .accessibilityLabel(Text(name))
         .accessibilityValue(Text(item?.note ?? caption ?? ""))

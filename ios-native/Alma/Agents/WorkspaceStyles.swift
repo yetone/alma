@@ -103,12 +103,7 @@ struct WorkspaceMark: View {
     var body: some View {
         Group {
             if let icon {
-                Image(uiImage: icon)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: size, height: size)
-                    .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
+                LogoPicture(icon: icon, size: size, radius: size * 0.23)
             } else if !letter.isEmpty {
                 RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
                     .fill(Theme.Text.primary.opacity(0.1))
@@ -337,12 +332,7 @@ struct WorkspaceCards<Menu: View>: View {
             // pill, --pill on the chosen card.
             if let icon = f.icon {
                 // The project's own logo goes without the tile.
-                Image(uiImage: icon)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFit()
-                    .frame(width: 24, height: 24)
-                    .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                LogoPicture(icon: icon, size: 24, radius: 5.5)
             } else {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(on ? Ink.rest : Ink.lifted)

@@ -28,8 +28,6 @@ import (
 
 const (
 	sbSmokeDur      = 750 * time.Millisecond // MESSAGE_SMOKE_DURATION_MS
-	sbCollapseExit  = 260 * time.Millisecond // PROJECT_COLLAPSE_EXIT_MS
-	sbEnterWindow   = 450 * time.Millisecond // isEntering's Date.now() - at < 450
 	sbEnterDur      = 220 * time.Millisecond
 	sbExitDur       = 160 * time.Millisecond
 	sbHighlightDur  = time.Second
@@ -82,10 +80,10 @@ type sbMotion struct {
 	hlProj   string
 	hlProjAt time.Time
 
-	openID  string // the project just expanded
-	openAt  time.Time
-	closeID string // the project collapsing
-	closeAt time.Time
+	// folds are the groups opening and shutting, by list; foldIn is the one
+	// whose items are being built (sidebar_fold.go).
+	folds  sbFolds
+	foldIn *sbFoldSet
 
 	x sbmoState // sidebar_sbmo.go: folds, the batch stagger, the pinned header
 }
@@ -100,6 +98,7 @@ func (a *App) sbMotionTick(c *ui.Context) {
 		// Each mode is its own component in the renderer: switching
 		// mounts the new list at its top.
 		mo.mode = a.sidebarMode
+		mo.folds.stop()
 		mo.simpleScroll.Y, mo.projScroll.Y, mo.gtdScroll.Y, mo.smartScroll.Y = 0, 0, 0, 0
 		a.threadList.ScrollTo(0, ui.Start)
 		a.sb.projList.ScrollTo(0, ui.Start)
@@ -165,26 +164,7 @@ func (a *App) sbMotionTick(c *ui.Context) {
 			mo.hlProj = ""
 		}
 	}
-	if mo.openID != "" {
-		if mo.openAt.IsZero() {
-			mo.openAt = now
-		}
-		if left := sbEnterWindow - now.Sub(mo.openAt); left > 0 {
-			soon(left)
-		} else {
-			mo.openID = ""
-		}
-	}
-	if mo.closeID != "" {
-		if mo.closeAt.IsZero() {
-			mo.closeAt = now
-		}
-		if left := sbCollapseExit - now.Sub(mo.closeAt); left > 0 {
-			soon(left)
-		} else {
-			a.sbCommitCollapse()
-		}
-	}
+	a.sbFoldTick(c)
 	a.sbmoTick(c, now)
 	if wake > 0 {
 		c.After(wake)
@@ -419,44 +399,40 @@ func (a *App) sbGhostRow(c *ui.Context, g *sbGhost, row func()) {
 type sbGhostKey struct{ id string }
 
 // sbProjToggle collapses or expands a group, saved in
-// ui.projectSidebarSections ({id: true} = collapsed). Expanding is at
-// once, its rows entering staggered; collapsing plays the rows' exit
-// first and takes them out after it. Clicking the collapsing group again
-// cancels the collapse; another group's click finishes it at once.
+// ui.projectSidebarSections ({id: true} = collapsed). The list opens or
+// shuts it from where it is (sidebar_fold.go).
 func (a *App) sbProjToggle(id string) {
 	s := &a.sb
-	mo := &s.mo
-	if mo.closeID == id {
-		mo.closeID = ""
-		s.proj.rev++
-		return
+	open := s.projCollapsed[id]
+	pinned := float32(0)
+	if s.mo.x.sticky == id && id != "" {
+		pinned = a.sbmoStickyHeadH()
 	}
-	if mo.closeID != "" {
-		a.sbCommitCollapse()
-	}
-	if s.projCollapsed[id] {
+	a.sbFoldAsk("p:"+id, open, pinned)
+	if open {
 		delete(s.projCollapsed, id)
-		mo.openID, mo.openAt = id, mo.now
-		a.sbSaveCollapsed()
-		return
+	} else {
+		if s.projCollapsed == nil {
+			s.projCollapsed = map[string]bool{}
+		}
+		s.projCollapsed[id] = true
 	}
-	if mo.openID == id {
-		mo.openID = ""
-	}
-	mo.closeID, mo.closeAt = id, mo.now
-	s.proj.rev++
+	a.sbSaveCollapsed()
 }
 
-// sbCommitCollapse takes the collapsing group's rows out.
-func (a *App) sbCommitCollapse() {
-	mo := &a.sb.mo
-	id := mo.closeID
-	if id == "" {
-		return
+// sbProjToggleAll shows a project's chats past its recent ones, or hides
+// them; pinned is the pinned header's height when its copy was clicked.
+func (a *App) sbProjToggleAll(id string, pinned float32) {
+	s := &a.sb
+	if s.projRevealed == nil {
+		s.projRevealed = map[string]bool{}
 	}
-	mo.closeID = ""
-	a.sb.projCollapsed[id] = true
-	a.sbSaveCollapsed()
+	if s.mo.x.sticky == id && id != "" {
+		pinned = a.sbmoStickyHeadH() // the button at the end, its header above the list
+	}
+	a.sbFoldAsk("all:"+id, !s.projRevealed[id], pinned)
+	s.projRevealed[id] = !s.projRevealed[id]
+	s.proj.rev++
 }
 
 func (a *App) sbSaveCollapsed() {
@@ -468,43 +444,6 @@ func (a *App) sbSaveCollapsed() {
 		m[k] = true
 	}
 	a.sbSaveUI(map[string]any{"projectSidebarSections": m})
-}
-
-// sbProjMotion plays a project item's entrance or exit on its box:
-// project-row-enter (rows only, 18ms apart up to 12) and project-row-exit
-// (rows 12ms apart up to 8; the fold and the empty line at once).
-func (a *App) sbProjMotion(c *ui.Context, e ui.Element, it *sbProjItem, gid string) {
-	mo := &a.sb.mo
-	now := c.Now()
-	if t := a.sbThread(it.ti); it.kind == sbPKRow && t != nil && a.current != "" && t.ID == a.current {
-		return // the open chat stays under its shut project (sbProjBuild)
-	}
-	switch {
-	case mo.closeID != "" && mo.closeID == gid:
-		var d time.Duration
-		if it.kind == sbPKRow {
-			d = time.Duration(min(it.idx, 8)) * 12 * time.Millisecond
-		}
-		k := float32(0)
-		if !mo.closeAt.IsZero() {
-			k = sbEaseExit(min(max(float32(now.Sub(mo.closeAt)-d)/float32(sbExitDur), 0), 1))
-		}
-		e.Opacity(1-k).Translate(0, -5*k)
-		c.AnimationFrame()
-	case mo.openID != "" && mo.openID == gid && it.kind == sbPKRow:
-		if mo.openAt.IsZero() {
-			e.Opacity(0)
-			c.AnimationFrame()
-			return
-		}
-		el := now.Sub(mo.openAt) - time.Duration(min(it.idx, 12))*18*time.Millisecond
-		if el >= sbEnterDur {
-			return
-		}
-		k := sbEaseEnter(min(max(float32(el)/float32(sbEnterDur), 0), 1))
-		e.Opacity(k).Translate(0, -5*(1-k))
-		c.AnimationFrame()
-	}
 }
 
 // sbScrollFades are the gradient indicators over a list's edges: from
@@ -540,6 +479,7 @@ func (a *App) sbFocusThread(id string) {
 	if t := a.threadByID(id); t != nil && a.sidebarMode == "gtd" {
 		sec := "status-" + sbThreadMeta(t).GtdStatus
 		if !a.sbGtdOpen(sec) {
+			a.sb.mo.folds.gtd.stop()
 			a.sbGtdToggle(sec)
 		}
 	}
@@ -615,6 +555,7 @@ func (a *App) sbGtdStickyState() (idx int, push float32) {
 		if it.kind == sbGKRow && it.ti < len(a.threads) && a.sbExtraOf(a.threads[it.ti].ID).partner != "" {
 			h += 15
 		}
+		h = it.fold.shown(h)
 		if it.kind == sbGKSection || it.kind == sbGKHeader {
 			if cum < y {
 				last = i

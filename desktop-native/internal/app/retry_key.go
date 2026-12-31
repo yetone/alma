@@ -13,7 +13,6 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
-	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 type retryTurnKind int
@@ -126,13 +125,11 @@ func (a *App) retryTurnFnKey() (ui.Key, bool) {
 // isFnKey reports a key that types nothing, F1 to F12.
 func isFnKey(k ui.Key) bool { return k >= ui.KeyF1 && k <= ui.KeyF12 }
 
-// retryTurnKeycap is the key beside the button it stands for, close to its
-// label and as tall, so a row that starts at the top keeps them level.
-func (a *App) retryTurnKeycap(c *ui.Context, p *theme.Palette) {
-	if _, ok := a.palBinding("retryTurn"); !ok {
-		return
+// retryTurnKeys is the key a button that does k names inside itself, ""
+// when the key does something else there.
+func (a *App) retryTurnKeys(threadID string, k retryTurnKind) string {
+	if k == retryTurnNone || threadID != a.current || a.retryTurnKind(threadID) != k {
+		return ""
 	}
-	ui.Row(c.Key("retry-key")).Height(26).Margin(0, 4, 0, -9).AlignItems(ui.Center).Shrink(0).Children(func() {
-		a.kbKeycap(c, p, "retryTurn")
-	})
+	return a.kbTipKeys("retryTurn")
 }

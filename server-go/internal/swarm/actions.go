@@ -307,6 +307,17 @@ func openChannel(st *State, name string) bool {
 	return false
 }
 
+// underCoordinator has a worker's new chat listed under its coordinator's
+// from the start, on a computer that views this one through hc too. Herdr
+// Core isn't told of a parent: beside a live child in its own folder, an
+// agent's new conversation (after a /clear, a /new) isn't followed, and
+// workers share their coordinator's folder. Called with the lock held.
+func underCoordinator(st *State, m *Member, body *jsonx.Object) {
+	if c := st.Members.Get(Coordinator); c != nil && c != m && c.PaneID != "" {
+		body.Set("lead_pane", c.PaneID)
+	}
+}
+
 // startMember makes a member's working copy and opens its chat; called
 // without the lock.
 type startOutcome struct {
@@ -365,6 +376,7 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 		body.Set("agent", j.agent)
 	}
 	body.Set("title", m.Name)
+	underCoordinator(st, m, body)
 	if args := MemberArgs(j.agent, j.model, false); len(args) > 0 {
 		body.Set("args", stringsAny(args))
 	}

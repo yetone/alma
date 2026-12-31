@@ -440,6 +440,7 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 	r.Calls = &SleepCalls{Router: r.Router, Asleep: r.Sleep, Far: r.farSleep, FarAccount: r.farAccount, Kick: r.Hub.Kick, LastUsed: r.Use.SetLastUsed, Now: r.o.Now, WakeShell: r.wakeShell, Notice: r.sleepNotice, SessionOf: r.heldAgySession, MachinePs: r.machinePs, Woken: r.SetPanePermHint}
 	if r.CoreSource != nil {
 		r.CoreSource.Far.Changed = r.Hub.Redecorate
+		r.CoreSource.FarTitles.Changed = r.Hub.Redecorate
 	}
 	r.Calls.Sending = r.gate.send
 	r.PaneProcess = r.paneProcess
@@ -550,6 +551,12 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 				return ""
 			}
 			return r.CoreSource.RemoteGrokSession(addr, cwd, since)
+		},
+		RemoteTitle: func(paneID, agent, session string) string {
+			if r.CoreSource == nil {
+				return ""
+			}
+			return r.CoreSource.RemoteTitle(CoreRemoteAddress(r.hasCore, paneID), agent, session)
 		},
 	})
 	r.Resume.ClearHealth = r.Sources.Readers.ClearHealth

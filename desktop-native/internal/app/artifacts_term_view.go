@@ -858,6 +858,7 @@ func (a *App) artTermPointer(st *artTermState, ss *artTermSession, m *artTermMet
 		switch {
 		case ev.Clicks >= 3:
 			ss.sel = artTermSel{on: true, a: [2]int{ln, 0}, b: [2]int{ln, vt.cols}}
+			st.copyReq = a.copiesOnSelect()
 		case ev.Clicks == 2:
 			l := vt.AbsLine(ln)
 			if l == nil {
@@ -865,6 +866,7 @@ func (a *App) artTermPointer(st *artTermState, ss *artTermSession, m *artTermMet
 			}
 			c0, c1 := artTermWord(l, cellX)
 			ss.sel = artTermSel{on: true, a: [2]int{ln, c0}, b: [2]int{ln, c1}}
+			st.copyReq = a.copiesOnSelect()
 		default:
 			ss.sel = artTermSel{on: true, dragging: true, a: [2]int{ln, col}, b: [2]int{ln, col}}
 		}
@@ -886,6 +888,8 @@ func (a *App) artTermPointer(st *artTermState, ss *artTermSession, m *artTermMet
 			if ss.sel.a == ss.sel.b {
 				ss.sel = artTermSel{}
 				a.artA3TermLinkClick(vt, vt.ViewTop()+cellY, cellX) // artifacts_a3.go: WebLinksAddon
+			} else if a.copiesOnSelect() {
+				st.copyReq = true
 			}
 			return true
 		}

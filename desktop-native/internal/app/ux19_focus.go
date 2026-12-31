@@ -28,7 +28,7 @@ const (
 // ux19Regions are the parts F6 steps through, in the window's order.
 func (a *App) ux19Regions() []string {
 	var r []string
-	if a.sidebarShown && a.sidebarMode != "project" && a.sidebarMode != "gtd" && !a.hdsSidebarOn() && len(a.sbRows()) > 0 {
+	if a.sidebarShown && !a.ibxShown() && a.sidebarMode != "project" && a.sidebarMode != "gtd" && !a.hdsSidebarOn() && len(a.sbRows()) > 0 {
 		r = append(r, f6Sidebar)
 	}
 	r = append(r, f6Content)

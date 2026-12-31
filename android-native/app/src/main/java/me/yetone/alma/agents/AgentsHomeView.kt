@@ -1421,7 +1421,7 @@ fun AgentsHomeView(
                 }
             }
             scrubGrid?.let { grid ->
-                AgentScrubber(grid) { tab, _, column -> land(tab, column) }
+                AgentScrubber(grid, logo = { id -> snapshot.workspace(id)?.ids?.firstNotNullOfOrNull { agents?.workspaceIcons?.get(it) } }) { tab, _, column -> land(tab, column) }
             }
             // Stands in at the top for Needs You once it scrolled away.
             var lastPill by remember { mutableStateOf(0 to 0) }
@@ -2828,12 +2828,7 @@ internal fun WorkspaceMark(icon: androidx.compose.ui.graphics.ImageBitmap?, lett
     // Grows with the type beside it.
     val size = with(androidx.compose.ui.platform.LocalDensity.current) { 12.sp.toDp() }
     when {
-        icon != null -> androidx.compose.foundation.Image(
-            icon, contentDescription = null,
-            modifier = Modifier.size(size).clip(RoundedCornerShape(size * .23f)),
-            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
-        )
+        icon != null -> LogoPicture(icon, null, size, size * .23f)
         letter.isNotEmpty() -> Box(
             Modifier.size(size).clip(RoundedCornerShape(size * .25f)).background(Theme.Text.primary.copy(alpha = .1f)),
             contentAlignment = Alignment.Center,
@@ -2852,12 +2847,7 @@ internal fun WorkspaceMark(icon: androidx.compose.ui.graphics.ImageBitmap?, lett
 private fun SpaceMonogram(face: SpaceFace, on: Boolean) {
     // The project's own logo goes without the tile.
     face.icon?.let { icon ->
-        androidx.compose.foundation.Image(
-            icon, contentDescription = null,
-            modifier = Modifier.size(24.dp).clip(RoundedCornerShape(5.5.dp)),
-            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
-        )
+        LogoPicture(icon, null, 24.dp, 5.5.dp)
         return
     }
     // The letter's tile swaps with the card: --card on the pill, --pill on

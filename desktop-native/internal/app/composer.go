@@ -53,8 +53,15 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	if !a.qwQuickChat() {
 		a.cmpStashBar(c, p, key, &text) // composer_stash.go: Cmd+S puts a message aside
 	}
+	// Home without a model still takes words, which wait in the draft: a
+	// field that ignored typing, with no word why, read as a dead app. Send
+	// then points at the setup card under it. The others say it above.
+	locked := noModel && (!home || a.routed != "" || a.qwQuickChat())
+	wantsModel := func(s string) bool {
+		return !locked && a.cvNoModel() && a.cv.provKnown && strings.TrimSpace(s) != ""
+	}
 	if !sideDock {
-		a.ux13Redirect(c, key, &text, noModel) // ux13_typefocus.go: typing in the messages goes here
+		a.ux13Redirect(c, key, &text, locked) // ux13_typefocus.go: typing in the messages goes here
 	}
 	// F6 (ux19_focus.go)
 	if a.f6.cmpReq {
@@ -139,6 +146,10 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		if a.ux64EnterContinue(key, s) {
 			return true
 		}
+		if wantsModel(s) {
+			a.cv.qs.focus = true // fr_quicksetup.go: the card's field takes the caret
+			return false
+		}
 		if !a.cmpCanSubmit(key, s) {
 			return false
 		}
@@ -194,7 +205,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		taBox.Children(func() { ta = ui.TextAreaBase(c, &text) })
 		ta.Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
 			Margin(4.875, 0, 0, 0).Padding(9.75, taPadR, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm). // textarea top = form top + 5.875 with the 1px border (h-1.5 grip); p1: py 9.75 (was 4.9 / 9.7)
-			Background(ui.Transparent).BorderWidth(0).Disabled(noModel).
+			Background(ui.Transparent).BorderWidth(0).Disabled(locked).
 			OnPaste(func(s string) bool { return a.cmpPaste(cmpSvc, key, s) }).
 			OnTextKey(func(k ui.TextKey) bool {
 				if k.Composing() {
@@ -381,10 +392,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				attDisabled := noModel || busy
 				tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
 				// The row reads left to right: + with all that can be added
-				// or set (composer_more.go: files, the project, goal, Tools &
-				// Skills, …), what is picked or on, then the model, how hard
+				// or set (composer_more.go: files, goal, Tools & Skills, …),
+				// the project and whether tools ask, then the model, how hard
 				// it thinks and how full the context is. (X: @LockUrLep: the
-				// paperclip, the project's folder and … were three buttons.)
+				// paperclip and … were two buttons, and the project and the
+				// permission mode were rows of the menu.)
 				var more ui.Element
 				if qc {
 					clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
@@ -392,13 +404,13 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 						a.cmpPickFiles(key)
 					}
 				} else {
-					more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, project: tools && !sideDock, noFiles: attDisabled, disabled: busy})
+					more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, noFiles: attDisabled, disabled: busy})
 					if tools && !sideDock {
-						a.cmpWorkspace(c, p, key, busy, more)
+						a.cmpWorkspace(c, p, key, busy)
 					}
 					a.cmpGoalAction(c, p, key, cur, false, more) // held by the server until the turn ends
 					if tools {
-						a.cmpPermAction(c, p, key, showLabel, more) // composer_perm.go
+						a.cmpPermAction(c, p, key) // composer_perm.go
 					}
 				}
 				if tools && qc {
@@ -448,7 +460,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				}
 				if a.cmpCanSubmit(key, text) {
 					label, tip := i18n.T("chat.queueMessage", "Queue message"), i18n.T("chat.queueMessageHint", "Queue message")
-					if qc || a.followUpSteerDefault() { // chat.followUpBehavior (composer_state.go); QuickChat always steers
+					if qc || a.followUpSteerDefault(key) { // chat.followUpBehavior (composer_state.go); QuickChat always steers
 						label, tip = i18n.T("chat.steer", "Steer"), i18n.T("chat.steerGeneration", "Send now — steers the current response")
 					}
 					a.cmpSubmitButton(c, p, "ready", false, label, func() {
@@ -473,7 +485,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				} else if expanded {
 					tip = []string{keyTip(label)}
 				}
-				a.cmpSubmitButton(c, p, status, !a.cmpCanSubmit(key, text) || a.ux1Guard(key) || a.ux1PointerGuard(key), label, func() {
+				a.cmpSubmitButton(c, p, status, !a.cmpCanSubmit(key, text) && !wantsModel(text) || a.ux1Guard(key) || a.ux1PointerGuard(key), label, func() {
 					if submit(text) {
 						text = ""
 					}
@@ -670,6 +682,7 @@ func (a *App) cmpNoModelHint(c *ui.Context, p *theme.Palette) {
 			}
 		})
 		if b.Clicked() {
+			a.cmp.modelOpen = false // said in the picker too (composer_model.go)
 			a.showSettings("providers", "")
 		}
 	})

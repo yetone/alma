@@ -400,71 +400,68 @@ func (a *App) lgOrdersEdit(c *ui.Context, p *theme.Palette, s *api.LegionSquad) 
 			sw(i18n.T("legion.order.worktrees", "A worktree each"), o.Worktrees, "worktrees")
 			sw(i18n.T("legion.order.noPushMain", "Never pushes main"), o.NoPushMain, "noPushMain")
 			lgAdvancedRow(c, p, &x.advanced)
-			if !x.advanced {
-				return
-			}
-			sRow(c, p, i18n.T("legion.order.base", "Base"), "", func() {
-				opts := []selOpt{{"auto", i18n.T("legion.order.baseAuto", "By load, automatically")}}
-				if b := a.lgBasesWant(); b != nil {
-					for _, x := range b.Bases {
-						id := x.ID
-						if x.Local || id == "" {
-							// This computer: its own value, apart from auto (yetone/alma-releases#951).
-							id = "here"
+			sFoldBody(c, "lg-adv-body", x.advanced, foldOpts{}, func() {
+				sRow(c, p, i18n.T("legion.order.base", "Base"), "", func() {
+					opts := []selOpt{{"auto", i18n.T("legion.order.baseAuto", "By load, automatically")}}
+					if b := a.lgBasesWant(); b != nil {
+						for _, x := range b.Bases {
+							id := x.ID
+							if x.Local || id == "" {
+								// This computer: its own value, apart from auto (yetone/alma-releases#951).
+								id = "here"
+							}
+							opts = append(opts, selOpt{id, x.Label})
 						}
-						opts = append(opts, selOpt{id, x.Label})
 					}
-				}
-				cur := o.Base
-				if cur == "" {
-					cur = "auto"
-				}
-				if v, ok := netSNativeSelect(c, p, "a-base-sel", cur, opts); ok && !locked {
-					set("base", v)
-				}
+					cur := o.Base
+					if cur == "" {
+						cur = "auto"
+					}
+					if v, ok := netSNativeSelect(c, p, "a-base-sel", cur, opts); ok && !locked {
+						set("base", v)
+					}
+				})
+				sRow(c, p, i18n.T("legion.order.maxRework", "Reviewer sends back at most"), "", func() {
+					opts := []selOpt{}
+					for _, n := range []int{0, 1, 2, 3, 5, 9} {
+						opts = append(opts, selOpt{strconv.Itoa(n), i18n.T("legion.order.times", "{{n}}×", "n", strconv.Itoa(n))})
+					}
+					if v, ok := netSNativeSelect(c, p, "a-rework-sel", strconv.Itoa(o.MaxRework), opts); ok && !locked {
+						n, _ := strconv.Atoi(v)
+						set("maxRework", n)
+					}
+				})
+				sRow(c, p, i18n.T("legion.order.overBudget", "Over budget"), "", func() {
+					if v, ok := netSNativeSelect(c, p, "a-over-sel", lgOr(o.OverBudget, "pause"), []selOpt{
+						{"pause", i18n.T("legion.order.over.pause", "Pause the squad and ask")},
+						{"ask", i18n.T("legion.order.over.ask", "Ask, keep going")},
+						{"continue", i18n.T("legion.order.over.continue", "Keep going")},
+					}); ok && !locked {
+						set("overBudget", v)
+					}
+				})
+				sRow(c, p, i18n.T("legion.order.reportsLabel", "Reports"), "", func() {
+					if v, ok := netSNativeSelect(c, p, "a-rep-sel", lgOr(o.Reports, "rounds"), []selOpt{
+						{"rounds", i18n.T("legion.order.reports.rounds", "Rounds and questions only")},
+						{"all", i18n.T("legion.order.reports.all", "Everything")},
+					}); ok && !locked {
+						set("reports", v)
+					}
+				})
+				sRow(c, p, i18n.T("legion.order.onFailLabel", "When one line fails"), "", func() {
+					if v, ok := netSNativeSelect(c, p, "a-fail-sel", lgOr(o.OnFail, "continue"), []selOpt{
+						{"continue", i18n.T("legion.order.onFail.continue", "The rest go on; decide at debrief")},
+						{"halt", i18n.T("legion.order.onFail.halt", "Halt the squad")},
+					}); ok && !locked {
+						set("onFail", v)
+					}
+				})
+				brief := o.ConfirmBrief == nil || *o.ConfirmBrief
+				sw(i18n.T("legion.order.confirmBrief", "Confirm the briefing first"), brief, "confirmBrief")
 			})
-			sRow(c, p, i18n.T("legion.order.maxRework", "Reviewer sends back at most"), "", func() {
-				opts := []selOpt{}
-				for _, n := range []int{0, 1, 2, 3, 5, 9} {
-					opts = append(opts, selOpt{strconv.Itoa(n), i18n.T("legion.order.times", "{{n}}×", "n", strconv.Itoa(n))})
-				}
-				if v, ok := netSNativeSelect(c, p, "a-rework-sel", strconv.Itoa(o.MaxRework), opts); ok && !locked {
-					n, _ := strconv.Atoi(v)
-					set("maxRework", n)
-				}
-			})
-			sRow(c, p, i18n.T("legion.order.overBudget", "Over budget"), "", func() {
-				if v, ok := netSNativeSelect(c, p, "a-over-sel", lgOr(o.OverBudget, "pause"), []selOpt{
-					{"pause", i18n.T("legion.order.over.pause", "Pause the squad and ask")},
-					{"ask", i18n.T("legion.order.over.ask", "Ask, keep going")},
-					{"continue", i18n.T("legion.order.over.continue", "Keep going")},
-				}); ok && !locked {
-					set("overBudget", v)
-				}
-			})
-			sRow(c, p, i18n.T("legion.order.reportsLabel", "Reports"), "", func() {
-				if v, ok := netSNativeSelect(c, p, "a-rep-sel", lgOr(o.Reports, "rounds"), []selOpt{
-					{"rounds", i18n.T("legion.order.reports.rounds", "Rounds and questions only")},
-					{"all", i18n.T("legion.order.reports.all", "Everything")},
-				}); ok && !locked {
-					set("reports", v)
-				}
-			})
-			sRow(c, p, i18n.T("legion.order.onFailLabel", "When one line fails"), "", func() {
-				if v, ok := netSNativeSelect(c, p, "a-fail-sel", lgOr(o.OnFail, "continue"), []selOpt{
-					{"continue", i18n.T("legion.order.onFail.continue", "The rest go on; decide at debrief")},
-					{"halt", i18n.T("legion.order.onFail.halt", "Halt the squad")},
-				}); ok && !locked {
-					set("onFail", v)
-				}
-			})
-			brief := o.ConfirmBrief == nil || *o.ConfirmBrief
-			sw(i18n.T("legion.order.confirmBrief", "Confirm the briefing first"), brief, "confirmBrief")
 		})
 	})
 }
-
-type lgAdvChevKey struct{}
 
 // lgAdvancedRow is Advanced as a row of the card being drawn: muted, its
 // chevron turning down as it opens; the rows after it show once open.
@@ -477,14 +474,9 @@ func lgAdvancedRow(c *ui.Context, p *theme.Palette, open *bool) {
 		fg = p.Foreground
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	rot := float32(-90)
-	if *open {
-		rot = 0
-	}
 	b.Children(func() {
 		ui.Text(c, label).Grow(1).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
-		ic := ui.Icon(c, bdIChevron).Size(12, 12).Shrink(0).TextColor(fg)
-		ic.Rotate(ic.AnimateWith(lgAdvChevKey{}, rot, 150*time.Millisecond, bdEaseOut))
+		foldTurn(c, ui.Icon(c, bdIChevron).Size(12, 12).Shrink(0).TextColor(fg), *open, -90, 0)
 	})
 	if b.Clicked() {
 		*open = !*open

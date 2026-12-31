@@ -758,6 +758,17 @@ func (h *leadHost) HerdrMessages(ctx context.Context, pane string, limit int) ([
 	return out, nil
 }
 
+// herdrExchange is the last thing the user said in a herdr chat and the last
+// said after it.
+func (h *leadHost) herdrExchange(ctx context.Context, pane string) (you, says string, err error) {
+	v, err := h.boardOp(ctx, "op", "exchange", "pane", pane)
+	if o, ok := jsonx.AsObject(v); ok {
+		you, _ = o.Val("you").(string)
+		says, _ = o.Val("says").(string)
+	}
+	return you, says, err
+}
+
 func (h *leadHost) HerdrSessionFile(ctx context.Context, pane string) (string, error) {
 	v, err := h.boardOp(ctx, "op", "sessionFile", "pane", pane)
 	if err != nil {

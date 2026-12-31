@@ -11,13 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import me.yetone.alma.agents.HerdrSent
 import me.yetone.alma.agents.SentCaption
 import me.yetone.alma.agents.SentFileCard
-import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.AlmaApi
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.RemoteImage
@@ -45,6 +45,11 @@ data class EndResource(val isFile: Boolean, val target: String, val title: Strin
         }
 
     companion object {
+        private val SCHEME = Regex("^https?://", RegexOption.IGNORE_CASE)
+
+        /** "alma.now/docs": a page's address without the scheme. */
+        fun address(url: String): String = url.replaceFirst(SCHEME, "").removeSuffix("/")
+
         private val DRIVE = Regex("^[A-Za-z]:[\\\\/]")
 
         fun from(j: JsonValue): EndResource? {
@@ -62,29 +67,42 @@ data class EndResource(val isFile: Boolean, val target: String, val title: Strin
     }
 }
 
-/** Under a reply, what it hands over: pictures as pictures, other files as
- *  cards that open them, pages as links, each with what it was said to be. */
+/** Under a reply, what it hands over: pictures as pictures, other files and
+ *  pages as rows that open them, neighbours on one surface, each with what
+ *  it was said to be. */
 @Composable
 fun EndResourceCards(resources: List<EndResource>, modifier: Modifier = Modifier) {
-    if (resources.isEmpty()) return
-    val uri = LocalUriHandler.current
+    // A dev server's page is the computer's own: nothing the phone can open.
+    val runs = remember(resources) { ReplyRow.runs(resources.filter { it.route != null || it.webUrl != null }) { !it.isImage } }
+    if (runs.isEmpty()) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        resources.forEach { r ->
-            key(r.target) {
-                val route = r.route
-                val web = r.webUrl
-                when {
-                    r.isImage && route != null -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        runs.forEach { run ->
+            val first = run.items.first()
+            key(first.target) {
+                if (run.rows) ReplyRows(run.items, { it.target }) { EndResourceRow(it) }
+                else first.route?.let { route ->
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         RemoteImage(route)
-                        SentCaption(r.about)
+                        SentCaption(first.about)
                     }
-                    route != null -> SentFileCard(route, r.target, r.name, r.about)
-                    web != null -> FileChip(
-                        r.name, "", Modifier.pressable { runCatching { uri.openUri(web) } },
-                        detail = if (r.about == null) runCatching { java.net.URI(web).host }.getOrNull() else null, caption = r.about,
-                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun EndResourceRow(r: EndResource) {
+    val uri = LocalUriHandler.current
+    val route = r.route
+    val web = r.webUrl
+    if (route != null) SentFileCard(route, r.target, r.name, r.about)
+    else if (web != null) ReplyRowLabel(
+        // Its address only when it has a name of its own.
+        r.title ?: EndResource.address(web),
+        Modifier.rowPress { runCatching { uri.openUri(web) } },
+        place = if (r.title == null) "" else runCatching { java.net.URI(web).host }.getOrNull().orEmpty(),
+        caption = r.about.orEmpty(),
+        end = ReplyEnd.Out,
+    ) { ReplySymbol("globe") }
 }

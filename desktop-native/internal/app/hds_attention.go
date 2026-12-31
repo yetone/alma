@@ -356,15 +356,9 @@ func (a *App) hdsFoldHeadWithAction(c *ui.Context, p *theme.Palette, key, label 
 		if action != nil && action(hov) {
 			actClicked = true
 		}
-		rot := float32(0)
-		if folded {
-			rot = -90
-		}
 		sz := w3Num(11, 12)
 		ic := ui.Icon(c.Key(key+"-chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg)
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
+		foldTurn(c, ic, !folded, -90, 0)
 		if !retro { // an action shows on hover only; folded, it says so
 			o := float32(0)
 			if hov || folded {

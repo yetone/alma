@@ -172,6 +172,8 @@ type hdcPaneSt struct {
 	olderKeepID     string    // last item id when olderKeep was set
 	olderShiftFrame uint64    // frame on which an older page shifted scroll.Y into flow
 	olderRetryAt    time.Time // backoff for auto-load after a failed/empty LoadOlder fetch
+	olderFails      int       // pages in a row that didn't come (hdcOlderFailed)
+	topFrame        uint64    // last frame that built another top than the one before it (hdcOlderNear)
 
 
 	// builtFrame is the last frame that built this chat; warm, how many

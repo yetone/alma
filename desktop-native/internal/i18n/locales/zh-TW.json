@@ -1,5 +1,7 @@
 {
     "tray": {
+        "digestTitle": "活動摘要",
+        "digestMessage": "最近活動",
         "showApp": "顯示 Alma",
         "quickChat": "快速對話",
         "activityRecorder": "活動記錄器",
@@ -200,6 +202,10 @@
         "noModelsEnabled": "請先啟用至少一個模型再測試連線"
     },
     "chat": {
+        "outputLarge": "⚠ 輸出較大：{{size}}",
+        "outputShowAll": "顯示完整輸出（可能較慢）",
+        "diffPreviewOff": "行，已在設定中關閉差異預覽",
+        "quickEmpty": "開始對話…",
         "goalStrip": {
             "goalActive": "進行中的目標",
             "goalPaused": "已暫停的目標",
@@ -888,9 +894,6 @@
             "setToolModel": "設定工具模型"
         },
         "herdrChat": {
-            "started": "新的 herdr 對話",
-            "continued": "接著原來的 herdr 對話",
-            "shown": "herdr 對話",
             "closed": "herdr 對話已關閉",
             "onIt": "{{agent}} 正在處理",
             "open": "在 herdr 中開啟 {{title}}",
@@ -898,7 +901,8 @@
                 "working": "進行中",
                 "blocked": "等你回覆",
                 "done": "已完成",
-                "idle": "空閒"
+                "idle": "空閒",
+                "closed": "已關閉"
             }
         },
         "endResource": {
@@ -1534,7 +1538,10 @@
             "analytics": {
                 "enable": "啟用匿名分析"
             },
-            "autoResumeUsageLimit": "觸發限流後自動延後並恢復"
+            "autoResumeUsageLimit": "觸發限流後自動延後並恢復",
+            "unreadOpens": "點選未讀訊息時",
+            "unreadOpensChat": "開啟對話",
+            "unreadOpensInbox": "在收件匣裡看"
         },
         "toolModel": {
             "title": "工具模型",
@@ -1845,6 +1852,8 @@
             },
             "incognitoByDefault": "新對話預設無痕",
             "openLinksInApp": "在內建瀏覽器開啟連結",
+            "copyOnSelect": "選取即複製",
+            "clickCodeToCopy": "按一下行內程式碼即複製",
             "browserAutoPip": "AI 操作瀏覽器時彈出懸浮小窗",
             "browserAutoPipDesc": "僅在瀏覽器面板不在眼前時",
             "browserPipAboveApps": "畫中畫浮在其他應用程式之上",
@@ -1974,7 +1983,7 @@
             "sidebarSmart": "智慧分類",
             "sidebarSmartDesc": "使用工具模型依任務主題智慧分組",
             "translucentGlass": "毛玻璃質感",
-            "translucentGlassDesc": "讓桌面背景柔和地透出側邊欄與深色面板"
+            "translucentGlassDesc": "僅讓側邊欄輕微透出桌面毛玻璃質感，聊天畫布保持純色"
         },
         "network": {
             "title": "網路",
@@ -2134,6 +2143,7 @@
             "appQrAndroid": "掃描 QR Code 下載 Android 版 Alma",
             "showPairingCode": "顯示配對 QR Code",
             "pairingLink": "配對連結",
+            "pairingLinkOff": "打開「在手機上使用 Alma」後，這裡會給出連結，另一台電腦用它連線這台電腦。",
             "probe": {
                 "check": "檢查連線",
                 "checking": "檢查中…",
@@ -2172,17 +2182,12 @@
         },
         "permissions": {
             "title": "權限",
-            "heading": "系統權限",
             "intro": "Alma 在這台 Mac 上可以看到什麼。每一項都可以隨時在系統設定裡更改。",
-            "onboardingIntro": "Alma 需要幾項系統權限才能發揮全部能力。現在授予，或稍後在設定裡授予都可以。",
-            "local": "一切都留在你的電腦上。Alma 只讀取回答目前問題所需的內容。",
-            "activityRecorderHint": "記錄螢幕，並在背景用對話模型分析。預設關閉，可在這裡或稍後在設定裡開啟。",
             "checking": "正在檢查權限…",
             "unknown": "無法取得權限狀態。",
             "noneRequired": "{{platform}} 上不需要任何權限。",
             "grant": "授權",
             "pending": "待授權",
-            "continue": "繼續",
             "back": "返回",
             "toastTitle": "權限已授予",
             "toastDesc": "Alma 現在可以讀取目前視窗並取得螢幕上下文。",
@@ -2193,7 +2198,7 @@
                 },
                 "screen_recording": {
                     "label": "螢幕錄製",
-                    "description": "讓 Alma 擷取螢幕，供需要檢視頁面或應用程式畫面的工具使用"
+                    "description": "讓 Alma 擷取螢幕，用於手機上的遠端螢幕、活動記錄器，以及需要檢視應用程式畫面的工具"
                 }
             }
         },
@@ -3440,6 +3445,7 @@
             "runCommandCodeLoginHint": "填 Command Code 的 API Key；或留空，在終端執行一次 `cmd login` 登入（npm install -g command-code）。Alma 啟動 `commandcode acp` 時會把 Key 作為 COMMAND_CODE_API_KEY 傳入，沒填就複用該登入。",
             "runDshLoginHint": "填 DeepSeek 的 API Key；或留空，用 `dsh web` 開啟它的 設定 → Models 登入一次（npm install -g @deepseek-ai/dsh，需要 Node 24.9+）。Alma 啟動 `dsh --profile acp` 時會把 Key 作為 DEEPSEEK_API_KEY 傳入，沒填就複用該登入。DeepSeek Harness 目前是開發者預覽版。",
             "runCursorLoginHint": "在上面填 Cursor API Key；或者安裝 Cursor CLI（curl https://cursor.com/install -fsS | bash），在終端執行一次 `cursor-agent login`。Alma 啟動的 `cursor-agent acp` 會用這個 Key 或登入，以及你的 Cursor 方案。",
+            "runCodeBuddyLoginHint": "在上面填 CodeBuddy API Key；或者安裝 CodeBuddy（npm install -g @tencent-ai/codebuddy-code），在終端執行一次 `codebuddy` 並登入。Alma 啟動的 `codebuddy --acp` 會用這個 Key 或登入。中國版的 Key 還要在環境變數裡加上 CODEBUDDY_INTERNET_ENVIRONMENT=internal。",
             "agyTermsCaveat": "Google FAQ 宣告透過第三方工具使用 Antigravity 可能違反其服務條款，請自行承擔風險。",
             "noCompatibleProvidersAnthropic": "未設定相容的供應商。請先新增任一供應商（Anthropic、OpenAI、DeepSeek、OpenRouter 等）。",
             "modelMapping": "模型對應",
@@ -3590,6 +3596,7 @@
                 "commandCodeAcp": "在這台電腦上執行 Command Code",
                 "deepseekHarnessAcp": "在這台電腦上執行 DeepSeek Harness",
                 "cursorAcp": "在這台電腦上執行 Cursor CLI",
+                "codebuddyAcp": "在這台電腦上執行 CodeBuddy",
                 "codexAcp": "在這台電腦上執行 Codex CLI",
                 "piAcp": "透過 pi-acp 在這台電腦上執行 pi（`npm i -g pi-acp`）",
                 "ollama": "在這台電腦上執行開源模型",
@@ -3658,6 +3665,8 @@
         },
         "chatShort": {
             "openLinks": "Cmd/Ctrl+點選仍用系統瀏覽器開啟",
+            "copyOnSelect": "在對話與終端機中選取文字，放開滑鼠就會複製",
+            "clickCodeToCopy": "Cmd/Ctrl+點選則開啟對應的檔案或連結",
             "singleDollar": "像 $x = y$ 這樣的行內公式",
             "infographic": "鼓勵 AI 生成視覺化圖表",
             "companion": "對話裡的情緒、疲勞、自拍和性格成長",
@@ -3843,6 +3852,7 @@
             "connect": "連線",
             "moreProviders": "更多供應商",
             "failed": "連線失敗：{{error}}",
+            "keyRefused": "{{provider}} 沒有接受這個 API Key。請檢查是否複製完整、是否仍然有效。",
             "noModels": "這個供應商沒有可用的模型。"
         },
         "heroTitle": "今天聊點什麼？",
@@ -3908,6 +3918,7 @@
         }
     },
     "common": {
+        "open": "開啟",
         "showSecret": "顯示",
         "hideSecret": "隱藏",
         "ok": "確定",
@@ -4184,7 +4195,7 @@
             "favorites": "收藏",
             "status": "狀態",
             "labels": "標籤",
-            "inbox": "收件匣",
+            "inbox": "未整理",
             "todo": "待辦",
             "inProgress": "進行中",
             "done": "已完成",
@@ -4292,6 +4303,11 @@
         "exitFullscreen": "退出全螢幕"
     },
     "errors": {
+        "loadChats": "無法載入對話：{{error}}",
+        "createChat": "無法建立對話：{{error}}",
+        "startChat": "無法開始對話：{{error}}",
+        "imageFailed": "圖片載入失敗",
+        "mediaFailed": "載入失敗：{{url}}",
         "failedToCreateThread": "建立對話失敗",
         "failedToLoadModels": "載入模型失敗",
         "failedToOpenSettings": "開啟設定失敗",
@@ -4570,6 +4586,7 @@
         }
     },
     "fileExplorer": {
+        "loadFailed": "無法載入專案檔案。",
         "dropTooMany": "一次上傳的檔案太多（最多 {{count}} 個）",
         "dropTooBig": "{{name}} 超過 100 MB",
         "contextMenu": {
@@ -4652,7 +4669,7 @@
         "draftOpenConsult": "在諮詢裡讓 Alma 起草",
         "changeIcon": "更換圖示",
         "searchEmoji": "搜尋 emoji",
-        "useLetterIcon": "改回首字母",
+        "fromPicture": "選擇圖片",
         "fromApp": "從本機應用程式選擇",
         "fromWebsite": "使用網站圖示",
         "siteUrlPlaceholder": "網址，例如 github.com",
@@ -5255,6 +5272,7 @@
         "followingThread": "正在跟隨對話"
     },
     "infographic": {
+        "hint": "捲動縮放 • 拖曳平移 • 按 Esc 關閉",
         "zoomIn": "放大",
         "zoomOut": "縮小",
         "resetZoom": "重設縮放",
@@ -5299,6 +5317,11 @@
         "title": "工具執行"
     },
     "goalLoop": {
+        "conditionPlaceholder": "npm test 全部通過，且 lint 沒有錯誤",
+        "conditionHint": "每輪結束後由另一個模型檢查。請寫明在對話中能看到的依據。",
+        "schedulePlaceholder": "5m 檢查部署是否完成",
+        "scheduleHint": "開頭寫間隔：5m、2h、1d（分鐘、小時、天）。7 天後自動停止。",
+        "start": "開始",
         "repeatSchedule": "按計畫重複",
         "untilCondition": "持續工作直到滿足條件",
         "keepWorking": "讓此工作階段持續工作",
@@ -5338,6 +5361,13 @@
         "noProject": "請先開啟一個專案裡的對話"
     },
     "artifactsUi": {
+        "slides": "投影片",
+        "failedLoadPresentation": "無法載入簡報：{{error}}",
+        "preparingPresentation": "正在準備簡報…",
+        "pageOf": "第 {{page}} / {{total}} 頁",
+        "freeformSelect": "自由框選",
+        "slideEditHint": "點選畫布選取元素，或拖選任意區域，讓 Alma 精確修改。",
+        "rebuildView": "重建瀏覽器檢視",
         "outline": "目錄",
         "dockFill": "鋪滿視窗",
         "dockRestore": "還原",
@@ -6046,6 +6076,8 @@
         "failed": "{{label}}語音下載失敗"
     },
     "team": {
+        "channelArchivedNote": "這個頻道已封存，無法再傳送訊息。",
+        "channelReopen": "重新開啟",
         "common": {
             "join": "加入",
             "startHosting": "開始託管",
@@ -7259,6 +7291,7 @@
         "noWorkspace": "這個對話沒有可搜尋的工作區"
     },
     "browser": {
+        "forgetPage": "從歷史記錄中移除",
         "inspect": "檢查",
         "loadFailed": "無法開啟此頁面",
         "loadFailedUnknown": "頁面沒有載入出來。",
@@ -8179,5 +8212,34 @@
     "lightbox": {
         "hintSingle": "滾輪縮放 · Esc 關閉",
         "hintMulti": "← → 切換 · 滾輪縮放 · Esc 關閉"
+    },
+    "inbox": {
+        "title": "收件匣",
+        "decide": "等你決定",
+        "review": "等你看",
+        "older": "更早",
+        "later": "稍後",
+        "allRead": "全部已讀",
+        "empty": "沒有等你處理的事",
+        "about": {
+            "approval": "請求你的許可",
+            "question": "有問題要問你",
+            "failed": "出錯停下了"
+        },
+        "openChat": "開啟對話",
+        "done": "完成",
+        "keepUnread": "留作未讀",
+        "undo": {
+            "read": "「{{title}}」已讀",
+            "readCount_one": "{{count}} 則已讀",
+            "readCount_other": "{{count}} 則已讀"
+        },
+        "silent": "這一輪沒有留下文字。",
+        "elsewhere": "已經不在收件匣裡了",
+        "blind": "這一則只能到原對話裡回答。",
+        "tooLate": "那一輪已經結束，不能再回答了。",
+        "expired": "那一輪已經結束，你的回答會作為新訊息送出。",
+        "noAnswer": "不回答",
+        "send": "傳送"
     }
 }

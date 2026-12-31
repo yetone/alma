@@ -1132,8 +1132,8 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 				}
 				if cr.pending == "" {
 					l := a.hdsLaunchOf(cr, ps.sel.Backend)
+					a.hdsLazyPermChip(c, p, cr, l) // the shield first, as in a running chat's row
 					a.hdsLaunchPickers(c, p, l, cr.busy)
-					a.hdsLazyPermChip(c, p, cr, l)
 					a.hdsAccountChip(c, p, cr)
 				}
 				ui.Box(c.Key("spacer")).Grow(1)

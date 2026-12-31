@@ -173,9 +173,9 @@ func (a *App) mcDialogs(c *ui.Context, p *theme.Palette, st *mcState) {
 				if sFoldLabel(c.Key("mc-inst-more"), p, T("settings.advanced.title", "Advanced"), st.instMore, 0) {
 					st.instMore = !st.instMore
 				}
-				if st.instMore {
-					params(opt)
-				}
+				foldBody(c, "more-body", st.instMore, foldOpts{over: sgStackY}, func(in ui.Element, _ bool) {
+					in.Gap(sgStackY).Children(func() { params(opt) })
+				})
 			}
 			if st.instErr != "" {
 				mcErrRow(c.Key("err"), p, st.instErr)
@@ -443,24 +443,26 @@ func (a *App) mcFormFields(c *ui.Context, p *theme.Palette, f *mcForm, edit bool
 	if sFoldLabel(c.Key("mc-f-more"), p, T("settings.advanced.title", "Advanced"), f.more, 0) {
 		f.more = !f.more
 	}
-	if f.more {
-		field("desc", T("settings.mcp.serverDescription", "Description"), "", func() {
-			plDlgInput(c.Key("mc-f-desc"), p, &f.desc, T("common.optional", "optional"), swControlH)
-		})
-		if f.remote {
-			field("transport", T("settings.mcp.remoteTransportType", "Transport"), T("settings.mcp.remoteTransportHint", "SSE is for servers without Streamable HTTP"), func() {
-				kind := "streamable-http"
-				if f.transport == "sse" {
-					kind = "sse"
-				}
-				ui.Row(c).Children(func() {
-					if v, ok := sSegmented(c, p, "mc-f-transport", kind, []selOpt{{"streamable-http", "Streamable HTTP"}, {"sse", "SSE"}}); ok {
-						f.transport = v
-					}
-				})
+	foldBody(c, "more-body", f.more, foldOpts{over: sgStackY}, func(in ui.Element, _ bool) {
+		in.Gap(sgStackY).Children(func() {
+			field("desc", T("settings.mcp.serverDescription", "Description"), "", func() {
+				plDlgInput(c.Key("mc-f-desc"), p, &f.desc, T("common.optional", "optional"), swControlH)
 			})
-		}
-	}
+			if f.remote {
+				field("transport", T("settings.mcp.remoteTransportType", "Transport"), T("settings.mcp.remoteTransportHint", "SSE is for servers without Streamable HTTP"), func() {
+					kind := "streamable-http"
+					if f.transport == "sse" {
+						kind = "sse"
+					}
+					ui.Row(c).Children(func() {
+						if v, ok := sSegmented(c, p, "mc-f-transport", kind, []selOpt{{"streamable-http", "Streamable HTTP"}, {"sse", "SSE"}}); ok {
+							f.transport = v
+						}
+					})
+				})
+			}
+		})
+	})
 	if f.err != "" {
 		mcErrRow(c.Key("err"), p, f.err)
 	}

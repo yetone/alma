@@ -1031,9 +1031,8 @@ func (a *App) botsAvatarRow(c *ui.Context, p *theme.Palette, key string, open *b
 			*open = !*open
 		}
 	}}
-	if *open {
-		spec.below = func() { botAvatarPicker(c, p, key, a.botPicPick, ps, avatar, color, seed) }
-	}
+	spec.folds, spec.open = true, *open
+	spec.below = func() { botAvatarPicker(c, p, key, a.botPicPick, ps, avatar, color, seed) }
 	sRowOf(c.Key("avatar"), p, spec)
 }
 

@@ -2652,7 +2652,7 @@ private struct AgentChatView: View {
                 railGrip: railGrip,
                 railHeld: railHeld,
                 showsIndicator: marks.count <= 1 || finding,
-                onLoadEarlier: { loadOlder() },
+                onLoadEarlier: { await loadOlder() },
                 onFollowChanged: { if following != $0 { following = $0 } },
                 onAtBottomChanged: { if atBottom != $0 { atBottom = $0 } },
                 onDragBegan: {
@@ -2710,7 +2710,7 @@ private struct AgentChatView: View {
             if let first = model.items.first?.id { list.scroll(to: first, fraction: 0, animated: false) }
             for _ in 0..<n {
                 try? await Task.sleep(for: .seconds(3))
-                loadOlder()
+                _ = await loadOlder()
             }
         }
         #endif
@@ -3057,7 +3057,12 @@ private struct AgentChatView: View {
         Task { @MainActor in
             for _ in 0..<20 {
                 let before = model.olderCount
-                await model.loadOlder(backend)
+                if model.loadingOlder {
+                    // One on its way already, asked for by the list.
+                    while model.loadingOlder { try? await Task.sleep(for: .milliseconds(50)) }
+                } else {
+                    await model.loadOlder(backend)
+                }
                 // Gone from the page, or the page didn't come.
                 guard finding, model.olderCount != before else { break }
                 refind(queryChanged: false)
@@ -3092,11 +3097,11 @@ private struct AgentChatView: View {
     }
 
     /// Loads the page before the first row. The list keeps the rows on
-    /// screen where they are as it lands above them.
-    private func loadOlder() {
-        let backend = agents.backend
-        guard model.hasOlder, !model.loadingOlder else { return }
-        Task { await model.loadOlder(backend) }
+    /// screen where they are as it lands above them. False: it didn't come,
+    /// or the find bar is going through the earlier ones itself.
+    private func loadOlder() async -> Bool {
+        guard !findLoading else { return false }
+        return await model.loadOlder(agents.backend)
     }
 }
 

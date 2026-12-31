@@ -121,7 +121,8 @@ func adaptiveTabCap(stripW float32, count int, minW, maxW, gap float32, boosted 
 		return maxW, false
 	}
 	n := float32(count)
-	avail := (stripW - gap*max(0, n-1)) / n
+	gaps := gap * max(0, n-1)
+	avail := (stripW - gaps) / n
 	if avail >= maxW {
 		return maxW, false
 	}
@@ -131,12 +132,16 @@ func adaptiveTabCap(stripW float32, count int, minW, maxW, gap float32, boosted 
 		}
 		return minW, true
 	}
-	if boosted && count > 1 {
-		boost := min(float32(28), maxW-avail)
-		// Only give the boost if inactive tabs still stay above minW.
-		rem := (stripW - gap*(n-1) - (avail + boost)) / (n - 1)
-		if rem >= minW {
-			return avail + boost, false
+	if count > 1 {
+		// Reserve one boosted (active) tab's extra room from the remaining
+		// tabs' budget so all n tabs still fit inside stripW without clipping.
+		maxBoost := stripW - gaps - avail - (n-1)*minW
+		boost := min(min(float32(28), maxW-avail), maxBoost)
+		if boost > 0 {
+			if boosted {
+				return avail + boost, false
+			}
+			return (stripW - gaps - (avail + boost)) / (n - 1), false
 		}
 	}
 	return avail, false

@@ -73,6 +73,8 @@ type PaneSourcesOptions struct {
 	Account func(paneID string, p *jsonx.Object) (AgentAccount, bool)
 	// RemoteGrokSession finds a remote Grok Build pane's session (nil for none).
 	RemoteGrokSession func(paneID, cwd string, since float64) string
+	// RemoteTitle is the title a session has on another computer.
+	RemoteTitle func(paneID, agent, session string) string
 }
 
 // PaneSources is HerdrService's pane readers: Extras is the function the
@@ -128,6 +130,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		Call:           o.Call,
 		Redecorate:     redecorate,
 		RemoteAddress:  s.RemoteAddress,
+		RemoteTitle:    o.RemoteTitle,
 		ClaudeDirs:     o.ClaudeDirs,
 		Home:           o.Home,
 		Getenv:         o.Getenv,

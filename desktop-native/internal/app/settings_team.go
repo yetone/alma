@@ -1035,33 +1035,30 @@ func (a *App) teamInviteMade(c *ui.Context, p *theme.Palette, st *teamState, inv
 			}
 			b.Children(func() {
 				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Transition(colorFade(hoverDuration))
-				chev := siTeamChevronRight
-				if st.details {
-					chev = siTeamChevronDown
-				}
-				ui.Icon(c, chev).Size(12, 12).TextColor(fg).Shrink(0)
+				foldTurn(c, ui.Icon(c, siTeamChevronRight).Size(12, 12).TextColor(fg).Shrink(0), st.details, 0, 90)
 			})
 		})
-		if !st.details {
-			return
-		}
 		row := func(key, label string, fn func()) {
 			ui.Row(c.Key(key)).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 				xs(label).Width(52).Shrink(0)
 				ui.Row(c).Grow(1).MinWidth(0).Children(fn)
 			})
 		}
-		row("code", T("team.settings.code", ""), func() {
-			a.teamCopyLine(c.Key("inv-code"), p, st, inv.Code, T("team.settings.copyCode", ""))
-		})
-		for i, u := range inv.HostURLs {
-			label := ""
-			if i == 0 {
-				label = T("team.settings.address", "")
-			}
-			row("u"+strconv.Itoa(i), label, func() {
-				a.teamCopyLine(c.Key("inv-u"), p, st, u, T("team.settings.copyHostAddress", ""))
+		sFoldBody(c, "inv-more", st.details, foldOpts{over: sgFieldY}, func() {
+			sStack(c, sgFieldY, func() {
+				row("code", T("team.settings.code", ""), func() {
+					a.teamCopyLine(c.Key("inv-code"), p, st, inv.Code, T("team.settings.copyCode", ""))
+				})
+				for i, u := range inv.HostURLs {
+					label := ""
+					if i == 0 {
+						label = T("team.settings.address", "")
+					}
+					row("u"+strconv.Itoa(i), label, func() {
+						a.teamCopyLine(c.Key("inv-u"), p, st, u, T("team.settings.copyHostAddress", ""))
+					})
+				}
 			})
-		}
+		})
 	})
 }

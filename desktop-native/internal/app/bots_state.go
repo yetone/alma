@@ -298,6 +298,7 @@ func (a *App) openBotDM(botID string) {
 	if client == nil || botID == "" {
 		return
 	}
+	a.rcAllTouch() // rc_allhosts.go: the chat opens once the server has it
 	go func() {
 		tid, err := client.OpenBotDM(a.ctx, botID)
 		a.update(func() {

@@ -271,10 +271,27 @@ func TestHdsClaudeAutoModeAndDeduplication(t *testing.T) {
 		t.Fatalf("sidebar auto submenu missing rows: %v", ttSide.Texts())
 	}
 
-	// 4. Non-Claude (agy) with transcript PermissionMode="auto": keeps "Ask" chip and "auto mode" status.
+	// 4. Any other agent whose own session says "auto" (Antigravity) shows one
+	//    mark too, not "Ask" beside "auto mode" (X: @LockUrLep).
 	tt4 := renderComposer("agy", herdr.PermissionModeAsk, "auto")
-	if !tt4.HasText("Ask") || !tt4.HasText("auto mode") || tt4.HasText("Auto mode") {
-		t.Fatalf("agy should not be treated as claude auto: got %v", tt4.Texts())
+	if !tt4.HasText("Auto mode") || tt4.HasText("Ask") || tt4.HasText("auto mode") {
+		t.Fatalf("agy on auto: want one Auto mode mark, got %v", tt4.Texts())
+	}
+
+	// 4b. Started with full access and on its own auto mode now: the shield
+	//     says full access, with no second chip beside it, for every agent.
+	for _, agent := range []string{"agy", "claude", "codex"} {
+		tt := renderComposer(agent, herdr.PermissionModeBypass, "auto")
+		if !tt.HasText("Full access") || tt.HasText("auto mode") || tt.HasText("Auto mode") {
+			t.Fatalf("%s, full access + auto: want one mark, got %v", agent, tt.Texts())
+		}
+	}
+
+	// 4c. A mode that isn't a permission tier (plan, accept edits) still
+	//     stands after the shield.
+	tt4c := renderComposer("agy", herdr.PermissionModeAsk, "plan")
+	if !tt4c.HasText("Ask") || !tt4c.HasText("plan mode") {
+		t.Fatalf("plan mode lost its chip: %v", tt4c.Texts())
 	}
 
 	// 5. Popover in Auto mode shows Auto mode as current, and clicking "Ask every time" invokes onPick("ask").

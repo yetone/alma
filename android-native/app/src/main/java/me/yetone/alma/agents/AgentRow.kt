@@ -3,7 +3,6 @@
 
 package me.yetone.alma.agents
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,9 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,11 +82,7 @@ fun AgentRowMark(agent: String?) {
 fun WorkspaceTile(icon: ImageBitmap?, name: String, modifier: Modifier = Modifier, size: Dp = AgentRowMetrics.mark) {
     val shape = RoundedCornerShape(size / 4)
     if (icon != null) {
-        Image(
-            icon, contentDescription = name,
-            modifier = modifier.size(size).clip(shape),
-            contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
-        )
+        LogoPicture(icon, name, size, size / 4, modifier)
         return
     }
     // As large as the tile, whatever the phone's text size.

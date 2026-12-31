@@ -198,6 +198,16 @@ func (m *Manager) isCurrentSession(s *Session) bool {
 	return m.sessions[s.Key] == s
 }
 
+// speaks reports an update in which the agent itself says or does something,
+// not one about its settings, commands or usage.
+func speaks(update map[string]any) bool {
+	switch str(update["sessionUpdate"]) {
+	case "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update":
+		return true
+	}
+	return false
+}
+
 func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *jsjson.Object {
 	plain := toPlain(n)
 	update, _ := plain["update"].(map[string]any)
@@ -205,6 +215,9 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 		return nil
 	}
 	changed := false
+	if speaks(update) {
+		s.worked(m.d.Now())
+	}
 	s.noteContextUsed(update) // for compacting at the set window (g_compactguard.go)
 	// The patched client.sessionUpdate: compaction status, then parentage.
 	if c := CompactionStatusOf(update); c != nil {
@@ -416,16 +429,22 @@ func metadata(kv ...any) *jsjson.Object {
 	return o
 }
 
+// PermissionToolName is acpPermissionToolName: what the card calls the tool.
+// CodeBuddy sends neither a title nor a kind, only its own name for the tool;
+// its cards said "Unknown Tool".
+func PermissionToolName(toolCall map[string]any) string {
+	for _, v := range []any{toolCall["title"], dig(toolCall, "_meta", "codebuddy.ai/toolName"), toolCall["kind"]} {
+		if n := str(v); n != "" {
+			return n
+		}
+	}
+	return "Unknown Tool"
+}
+
 func (m *Manager) permission(ctx context.Context, s *Session, h UpdateHooks, params map[string]any) (any, error) {
 	tc, _ := params["toolCall"].(map[string]any)
 	toolCallID := str(tc["toolCallId"])
-	toolName := str(tc["title"])
-	if toolName == "" {
-		toolName = str(tc["kind"])
-	}
-	if toolName == "" {
-		toolName = "Unknown Tool"
-	}
+	toolName := PermissionToolName(tc)
 	source, subagent := h.HookContext()
 	thread := s.requestThread()
 	options, _ := params["options"].([]any)

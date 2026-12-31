@@ -15,8 +15,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-type hdcTodoChevKey struct{}
-
 // hdcTodoStats summarizes a todo list for the collapsed header bar.
 type hdcTodoStats struct {
 	done    int
@@ -169,7 +167,7 @@ func (a *App) hdcTodoCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, todos 
 				})
 
 				chev := ui.Icon(c.Key("chev"), hdciChevronDown).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
-				chev.Rotate(chev.Spring(hdcTodoChevKey{}, 180*boolf(open), hdcSpring))
+				mcChevron(c, chev, open)
 			})
 			if b.Clicked() {
 				ps.todoOpen = !ps.todoOpen

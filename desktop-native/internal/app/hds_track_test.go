@@ -6,11 +6,13 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
@@ -69,51 +71,60 @@ func TestHdsSwitcherTrack(t *testing.T) {
 }
 
 // Without the capsule the tabs hug their words from the left, so the first
-// tab's box starts 16pt in — on the line the computer's name, Boards and
-// the group labels start on (8 + the header button's 8) — and the thumb
-// covers the tab shown, not a third of the width. With the capsule they
-// keep sharing the width in thirds.
+// tab's word starts 16pt in — on the line the computer's name, Boards and
+// the group labels start on — its fill on the rows' own edge, and the thumb
+// covers the tab shown, not an even part of the width. With the capsule they
+// keep sharing the width evenly.
 func TestHdsSwitcherHugsLeft(t *testing.T) {
-	for _, on := range []bool{false, true} {
-		t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
-		hdsNoOtherComputer(t)
-		a := New()
-		a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
-		a.settingsTree = map[string]any{"ui": map[string]any{"sidebarSwitcherTrack": on}}
-		a.navigate(a.hdsScreenPath()) // shown, its tab stays without a second computer
-		tt := ui.NewTester(func(c *ui.Context) {
-			pl := a.palette(c)
-			ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
-		}, 280, 60)
-		for range 4 {
-			tt.Frame()
-		}
-		alma, ok1 := tt.Find("Alma")
-		herd, ok2 := tt.Find("Herdr")
-		desk, ok3 := tt.Find("Desktop")
-		if !ok1 || !ok2 || !ok3 {
-			t.Fatalf("track %v: missing tabs; texts %v", on, tt.Texts())
-		}
-		if on {
-			if d := herd.W - alma.W; d > 1 || d < -1 {
-				t.Errorf("track on: tabs not even thirds: Alma %v, Herdr %v", alma, herd)
+	for _, inbox := range []bool{false, true} {
+		for _, on := range []bool{false, true} {
+			t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
+			hdsNoOtherComputer(t)
+			a := New()
+			a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+			a.settingsTree = map[string]any{"ui": map[string]any{"sidebarSwitcherTrack": on}}
+			names, w := []string{"Inbox", "Alma", "Herdr", "Desktop"}, 360
+			if !inbox {
+				a.settingsTree["general"] = map[string]any{"hiddenFeatures": []any{featInbox}}
+				names, w = names[1:], 280
+			}
+			a.navigate(a.hdsScreenPath()) // shown, its tab stays without a second computer
+			tt := ui.NewTester(func(c *ui.Context) {
+				pl := a.palette(c)
+				ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
+			}, w, 60)
+			for range 4 {
+				tt.Frame()
+			}
+			tabs := make([]ui.Rect, len(names))
+			for i, n := range names {
+				var ok bool
+				if tabs[i], ok = tt.Find(n); !ok {
+					t.Fatalf("inbox %v track %v: no %s tab; texts %v", inbox, on, n, tt.Texts())
+				}
+			}
+			first, last := tabs[0], tabs[len(tabs)-1]
+			for i, r := range tabs[1:] {
+				if d := r.W - first.W; on && (d > 1 || d < -1) {
+					t.Errorf("inbox %v track on: tabs not even: %v", inbox, tabs)
+				}
+				if got := r.X - (tabs[i].X + tabs[i].W); !on && got != hdsSegGap {
+					t.Errorf("inbox %v track off: gap %s→%s = %v, want %v", inbox, names[i], names[i+1], got, hdsSegGap)
+				}
+			}
+			if !on {
+				if first.X != 6.5 || first.X+hdsSegPad != 16 {
+					t.Errorf("inbox %v track off: the first tab is at %v, want its fill at 6.5 and its word at 16", inbox, first)
+				}
+				if last.X+last.W > float32(w)-10+0.5 {
+					t.Errorf("inbox %v track off: %s overflows: %v", inbox, names[len(names)-1], last)
+				}
+				if first.W >= float32(w-20)/float32(len(tabs)) {
+					t.Errorf("inbox %v track off: %v is still an even part of the width", inbox, first)
+				}
 			}
 			a.Close()
-			continue
 		}
-		if alma.X+6 != 16 {
-			t.Errorf("track off: Alma's content starts at %v, want 16 (tab %v)", alma.X+6, alma)
-		}
-		if got := herd.X - (alma.X + alma.W); got != hdsSegGap {
-			t.Errorf("track off: gap Alma→Herdr = %v, want %v", got, hdsSegGap)
-		}
-		if desk.X+desk.W > 280-10+0.5 {
-			t.Errorf("track off: Desktop overflows: %v", desk)
-		}
-		if alma.W >= (280-20)/3 {
-			t.Errorf("track off: Alma tab %v still a third of the width", alma)
-		}
-		a.Close()
 	}
 }
 
@@ -147,7 +158,7 @@ func TestHdsDesktopTabNeedsAnotherComputer(t *testing.T) {
 	if _, ok := tt.Find("Desktop"); ok {
 		t.Fatal("a Desktop tab with only this computer")
 	}
-	a.settingsTree = map[string]any{"general": map[string]any{"herdrEnabled": false}}
+	a.settingsTree = map[string]any{"general": map[string]any{"herdrEnabled": false, "hiddenFeatures": []any{featInbox}}}
 	for range 4 {
 		tt.Frame()
 	}
@@ -156,7 +167,7 @@ func TestHdsDesktopTabNeedsAnotherComputer(t *testing.T) {
 	}
 }
 
-// Alex: with no Desktop tab, Alma and Herdr hugging their words left the
+// Alex: with no Desktop tab (nor the inbox's), Alma and Herdr hugging their words left the
 // room the third tab had standing empty. Two tabs share the row in halves,
 // each from its left edge, and the thumb covers the half shown.
 func TestHdsTwoTabsShareTheRow(t *testing.T) {
@@ -165,6 +176,7 @@ func TestHdsTwoTabsShareTheRow(t *testing.T) {
 	a := New()
 	defer a.Close()
 	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
+	a.settingsTree = map[string]any{"general": map[string]any{"hiddenFeatures": []any{featInbox}}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		pl := a.palette(c)
 		ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
@@ -177,8 +189,8 @@ func TestHdsTwoTabsShareTheRow(t *testing.T) {
 	if !ok1 || !ok2 {
 		t.Fatalf("missing tabs; texts %v", tt.Texts())
 	}
-	if alma.X+6 != 16 {
-		t.Errorf("Alma's content starts at %v, want 16 (tab %v)", alma.X+6, alma)
+	if alma.X+hdsSegPad != 16 {
+		t.Errorf("Alma's word starts at %v, want 16 (tab %v)", alma.X+hdsSegPad, alma)
 	}
 	if d := herd.W - alma.W; d > 1 || d < -1 {
 		t.Errorf("tabs not even halves: Alma %v, Herdr %v", alma, herd)
@@ -193,38 +205,125 @@ func TestHdsTwoTabsShareTheRow(t *testing.T) {
 	}
 }
 
-// Sharing out a default sidebar's row, a tab's picture and word sit in its
-// middle: the room of a count that is not there pushed them left, and
-// Desktop's monitor touched the fill of the tab beside it.
-func TestHdsTabsAreCentred(t *testing.T) {
+// hdsTestToggle draws the toggle alone in a sidebar w wide.
+func hdsTestToggle(t *testing.T, w int, prep func(*App)) (*App, *ui.Tester) {
+	t.Helper()
 	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
 	a := New()
-	defer a.Close()
+	t.Cleanup(a.Close)
 	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
-	a.navigate(a.hdsScreenPath())
+	a.settingsTree = map[string]any{}
+	prep(a)
 	tt := ui.NewTester(func(c *ui.Context) {
 		pl := a.palette(c)
 		ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
-	}, 254, 60)
+	}, w, 60)
 	for range 4 {
 		tt.Frame()
 	}
-	for _, d := range []struct {
-		label string
-		icon  float32
-	}{{"Alma", 18}, {"Herdr", 18}, {"Desktop", 14}} {
-		at := tt.FindAll(d.label)
-		if len(at) != 2 { // the tab, its word
-			t.Fatalf("%s is there %d times; texts %q", d.label, len(at), tt.Texts())
+	return a, tt
+}
+
+// hdsTestTab is label's tab and the word drawn in it, with no word when the
+// tab stands by its glyph alone.
+func hdsTestTab(tt *ui.Tester, label string) (tab, word ui.Rect) {
+	for _, r := range tt.FindAll(label) {
+		switch {
+		case tab.W == 0:
+			tab = r
+		case r.W > tab.W:
+			tab, word = r, tab
+		default:
+			word = r
 		}
-		tab, word := at[0], at[1]
-		if tab.W < word.W {
-			tab, word = word, tab
+	}
+	return tab, word
+}
+
+// A tab is a word, with as much room before it as after; short of room for
+// all four, Desktop stands by its monitor alone, then the inbox by its tray,
+// and the first tab still starts on the rows' line. A count never moves a
+// word, nor touches the next one, and the side shown has none.
+func TestHdsTabsAreWords(t *testing.T) {
+	for _, v := range []struct {
+		w    int
+		bare []string // these have no word
+	}{
+		{320, nil},
+		{254, nil},
+		{240, []string{"Desktop"}},
+		{208, []string{"Desktop", "Inbox"}},
+	} {
+		at := map[string]float32{}
+		for _, n := range []int{0, 3, 120} {
+			_, tt := hdsTestToggle(t, v.w, func(a *App) {
+				a.navigate(a.hdsScreenPath())
+				if n > 0 {
+					a.ibx.data = &api.Inbox{}
+					for i := range n {
+						a.ibx.data.Items = append(a.ibx.data.Items, api.InboxItem{Key: "alma:" + itoa(i), Group: "decide", At: 1})
+					}
+				}
+			})
+			for range 20 {
+				tt.Advance(16e6)
+				tt.Frame()
+			}
+			clear := float32(4)
+			if n > 99 {
+				clear = 1.5 // three signs take nearly all there is
+			}
+			end := float32(0)
+			for i, label := range []string{"Inbox", "Alma", "Herdr", "Desktop"} {
+				tab, word := hdsTestTab(tt, label)
+				if bare := word.W == 0; bare != slices.Contains(v.bare, label) && n < 100 {
+					t.Errorf("%dpt, %d waiting: %s bare %v; texts %q", v.w, n, label, bare, tt.Texts())
+				} else if !bare {
+					left, right := word.X-tab.X, tab.X+tab.W-word.X-word.W
+					if left < 5 || absf(left-right) > 1 && !(i == 0 && n > 99) {
+						t.Errorf("%dpt, %d waiting: %s has %.1f before it and %.1f after", v.w, n, label, left, right)
+					}
+					if i == 0 && absf(word.X-16) > .5 {
+						t.Errorf("%dpt, %d waiting: the first word starts at %.1f, want 16", v.w, n, word.X)
+					}
+					if i > 0 && word.X-end < clear {
+						t.Errorf("%dpt, %d waiting: %s starts %.1f after what is before it", v.w, n, label, word.X-end)
+					}
+				}
+				if n == 0 {
+					at[label] = tab.X
+				} else if n == 3 && tab.X != at[label] {
+					t.Errorf("%dpt: %s moved from %.1f to %.1f for the inbox's 3", v.w, label, at[label], tab.X)
+				}
+				end = max(word.X+word.W, tab.X+min(tab.W, hdsSegGlyph))
+				if i == 0 && n > 0 {
+					num, ok := tt.Find(hdsBadgeText(n))
+					if !ok && n > 99 && v.w < 240 { // its dot stands there instead
+						end += hdsBadgeIn + hdsDotW
+						continue
+					}
+					if !ok {
+						t.Fatalf("%dpt: no %d on the inbox's tab; texts %q", v.w, n, tt.Texts())
+					}
+					end = num.X + num.W
+				}
+			}
+			if tab, _ := hdsTestTab(tt, "Desktop"); tab.X+tab.W > float32(v.w)-10+0.5 {
+				t.Errorf("%dpt, %d waiting: Desktop's tab ends at %.1f", v.w, n, tab.X+tab.W)
+			}
+			if dir := os.Getenv("ALMA_E2E_SHOTS"); dir != "" {
+				tt.SetScale(3)
+				tt.Frame()
+				botIMShot(t, tt, fmt.Sprintf("tabs-%d-%d.png", v.w, n))
+			}
 		}
-		left, right := word.X-6-d.icon-tab.X, tab.X+tab.W-word.X-word.W
-		if left < 2 || absf(left-right) > 1 {
-			t.Errorf("%s has %.1f before it and %.1f after", d.label, left, right)
-		}
+	}
+	_, tt := hdsTestToggle(t, 320, func(a *App) {
+		a.ibx.data = &api.Inbox{Items: []api.InboxItem{{Key: "alma:1", Group: "decide", At: 1}}}
+		a.navigate(ibxRoute)
+	})
+	if tt.HasText("1") {
+		t.Errorf("a count on the inbox while it is shown; texts %q", tt.Texts())
 	}
 }
 
@@ -233,64 +332,52 @@ func TestHdsTabsAreCentred(t *testing.T) {
 // tab's words: the tabs then take the room each needs, and keep thirds
 // only while every label fits its third (Discord: Alex).
 func TestHdsSwitcherTrackKeepsWords(t *testing.T) {
-	segs := []hdsSegDef{
-		{hdsSideAlma, "Alma", "Alma", nil, nil, 2},
-		{hdsSideHerdr, "Herdr", "Herdr", nil, nil, 0},
-		{hdsSideScreen, "Desktop", "远程桌面", nil, hdsIMonitor, 0},
+	three := []hdsSegDef{
+		{hdsSideAlma, "Alma", "Alma", nil, 2},
+		{hdsSideHerdr, "Herdr", "Herdr", nil, 0},
+		{hdsSideScreen, "Desktop", "远程桌面", hdsIMonitor, 0},
 	}
-	words := func(avail float32) (n int) {
-		bases, tight, ok := hdsSegFit(segs, avail)
-		if !ok {
-			t.Fatalf("%v wide: not shared out by need", avail)
-		}
-		sum := float32(0)
-		for i, d := range segs {
-			sum += bases[i]
-			need := hdsSegNeed(d.label, d.iconW(), d.badge)
-			if tight {
-				need -= hdsSegTight
-			}
-			if bases[i] >= need-0.01 {
+	four := append([]hdsSegDef{{hdsSideInbox, "收件箱", "收件箱", sbIInbox, 3}}, three...)
+	for _, v := range []struct {
+		segs  []hdsSegDef
+		w     float32
+		words int
+	}{
+		{three, 260, 3},
+		{three, 232, 3}, // Alex's
+		{four, 260, 4},
+		{four, 232, 3}, // all but Desktop's
+		{four, 190, 2}, // Alma and Herdr
+	} {
+		avail := v.w - 16 - 30 - 4 // less the edges, the filter icon and the group's
+		f := hdsTabsFit(v.segs, avail, true)
+		sum, n := float32(0), 0
+		for i, d := range v.segs {
+			w := float32(hdsSegGlyph)
+			if !f.bare[i] {
+				w = d.wordW()
 				n++
 			}
+			sum += w + 2*f.pad
 		}
-		if absf(sum-avail) > 0.1 {
-			t.Fatalf("%v wide: the tabs take %v", avail, sum)
+		if n != v.words || sum > avail+.1 {
+			t.Errorf("a %vpt sidebar shows %d words of %d in %v of %v, want %d", v.w, n, len(v.segs), sum, avail, v.words)
 		}
-		return n
-	}
-	// The row less the filter icon's 28 and the group's 4.
-	if n := words(260 - 16 - 28 - 4); n != 3 {
-		t.Errorf("the default sidebar shows %d words of 3", n)
-	}
-	if n := words(232 - 16 - 28 - 4); n != 2 { // Alex's: Desktop keeps its monitor
-		t.Errorf("a 232pt sidebar shows %d words, want Alma and Herdr", n)
 	}
 	for _, w := range []int{240, 300} {
-		t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
-		a := New()
-		a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
-		a.settingsTree = map[string]any{"ui": map[string]any{"sidebarSwitcherTrack": true}}
-		a.navigate(a.hdsScreenPath())
-		tt := ui.NewTester(func(c *ui.Context) {
-			pl := a.palette(c)
-			ui.Column(c).Fill().Background(pl.Background).Children(func() { a.hdsToggle(c, pl, 8) })
-		}, w, 60)
-		for range 4 {
-			tt.Frame()
-		}
+		_, tt := hdsTestToggle(t, w, func(a *App) {
+			a.settingsTree = map[string]any{"ui": map[string]any{"sidebarSwitcherTrack": true},
+				"general": map[string]any{"hiddenFeatures": []any{featInbox}}}
+			a.navigate(a.hdsScreenPath())
+		})
 		for _, s := range []string{"Alma", "Herdr", "Desktop"} {
-			// The tab's accessible name and its drawn label: a bare tab
-			// has the name only.
-			if got := len(tt.FindAll(s)); got < 2 {
+			if _, word := hdsTestTab(tt, s); word.W == 0 {
 				t.Errorf("width %d: %s lost its label; texts %q", w, s, tt.Texts())
 			}
 		}
-		if dir := os.Getenv("ALMA_E2E_SHOTS"); dir != "" {
-			var buf bytes.Buffer
-			_ = png.Encode(&buf, tt.Image())
-			_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("switcher-track-words-%d.png", w)), buf.Bytes(), 0o644)
+		if os.Getenv("ALMA_E2E_SHOTS") != "" {
+			tt.SetScale(3)
+			botIMShot(t, tt, fmt.Sprintf("switcher-track-words-%d.png", w))
 		}
-		a.Close()
 	}
 }

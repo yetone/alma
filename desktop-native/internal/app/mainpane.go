@@ -475,17 +475,15 @@ func (a *App) reasoning(c *ui.Context, p *theme.Palette, msgID string, idx int, 
 		}
 		h.Children(func() {
 			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			ic := luChevronRight
-			if open {
-				ic = luChevronDown
-			}
-			ui.Icon(c, ic).Size(11.4, 11.4).TextColor(p.MutedForeground)
+			foldTurn(c, ui.Icon(c, luChevronRight).Size(11.4, 11.4).TextColor(p.MutedForeground), open, 0, 90)
 		})
-		if open && strings.TrimSpace(pt.Text) != "" {
-			ui.Column(c).PaddingStart(9.75).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Children(func() {
-				ui.Text(c, pt.Text).Selectable().FontSize(textSm).LineHeight(1.6).TextColor(p.MutedForeground)
+		foldBody(c, "thought", open && strings.TrimSpace(pt.Text) != "", foldOpts{over: 4}, func(in ui.Element, _ bool) {
+			in.Children(func() {
+				ui.Column(c).PaddingStart(9.75).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Children(func() {
+					ui.Text(c, pt.Text).Selectable().FontSize(textSm).LineHeight(1.6).TextColor(p.MutedForeground)
+				})
 			})
-		}
+		})
 	})
 }
 
@@ -518,17 +516,13 @@ func (a *App) toolBlock(c *ui.Context, p *theme.Palette, pt *api.Part) {
 				col = p.Destructive
 			}
 			ui.Text(c, status).FontSize(textXs).LineHeight(lhXs).TextColor(col)
-			ic := luChevronRight
-			if open {
-				ic = luChevronDown
-			}
-			ui.Icon(c, ic).Size(11.4, 11.4).TextColor(p.MutedForeground)
+			foldTurn(c, ui.Icon(c, luChevronRight).Size(11.4, 11.4).TextColor(p.MutedForeground), open, 0, 90)
 		})
-		if open {
-			ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.CodeBlockEdge).Padding(chatBlock).Gap(chatStep).Children(func() {
+		foldBody(c, "body", open, foldOpts{}, func(in ui.Element, _ bool) {
+			in.BorderWidth(1, 0, 0, 0).BorderColor(p.CodeBlockEdge).Padding(chatBlock).Gap(chatStep).Children(func() {
 				a.toolBlockBody(c, p, pt)
 			})
-		}
+		})
 	})
 }
 
@@ -710,6 +704,7 @@ func (a *App) applyMarkdownTheme(p *theme.Palette) {
 		return
 	}
 	a.mdDark = p.Dark
+	a.md.CodeClick = a.codeClicks // copy_on_select.go
 	th := p.UI()
 	ct := editor.DefaultTheme(th)
 	tok := func(k editor.TokenKind, hex string, italic bool) {

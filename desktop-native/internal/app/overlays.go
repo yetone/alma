@@ -18,7 +18,7 @@ import (
 // navigate enters id ("" = new chat), recording where we came from.
 func (a *App) navigate(id string) {
 	a.rcRoot().updRestoreUserNav()
-	if a.rc.parent != nil && herdr.IsAgentsPath(id) { // herdr is this computer's side (rc_host.go)
+	if a.rc.parent != nil && (herdr.IsAgentsPath(id) || id == ibxRoute) { // herdr and the inbox are this computer's side (rc_host.go)
 		a.rc.parent.navigate(id)
 		return
 	}
@@ -26,7 +26,8 @@ func (a *App) navigate(id string) {
 		ux34DockNavHook(a, id) // ux34_side_home.go
 		return
 	}
-	a.rcSideLeave() // rc_side.go
+	a.rcSideLeave()  // rc_side.go
+	a.rcAllLeave(id) // rc_allhosts.go
 	if ux34NavHook != nil && ux34NavHook(a, id) {
 		return
 	}
@@ -39,7 +40,8 @@ func (a *App) navigate(id string) {
 
 // pushNav records the current route before leaving it for id.
 func (a *App) pushNav(id string) {
-	a.rcSideLeave() // rc_side.go
+	a.rcSideLeave()  // rc_side.go
+	a.rcAllLeave(id) // rc_allhosts.go
 	if id == a.cvRoute() {
 		return
 	}
@@ -367,7 +369,7 @@ func (a *App) toastReminderCards(c *ui.Context, p *theme.Palette) {
 	// Only the chat on screen's: with another computer's chat shown, this
 	// computer's toasts are drawn over it too, and its card would sit on
 	// top of the other one under the same key.
-	if a.rcFront() == a && a.cvRoute() == "" && !a.cv.provNone && a.toolModelKnown && a.toolModel == "" && !a.toolModelDismissed && a.backendErr == "" {
+	if a.rcFront() == a && a.cvRoute() == "" && !a.cv.provNone && !a.cvNoModel() && a.toolModelKnown && a.toolModel == "" && !a.toolModelDismissed && a.backendErr == "" {
 		a.toolModelReminder(c, p)
 	} else {
 		a.reminderIn = false

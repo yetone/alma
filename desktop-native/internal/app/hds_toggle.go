@@ -21,21 +21,28 @@ var hdsThumbEase = ui.CubicBezier(.32, .72, 0, 1)
 
 type (
 	hdsSegScaleKey struct{}
-	hdsSegIconKey  struct{}
 	hdsBadgeKey    struct{}
 )
 
 // Sides of the toggle: Alma's chats, Herdr's agents, and Remote Desktop,
-// a side of its own rather than a page inside Herdr's (Discord: Alex).
+// a side of its own rather than a page inside Herdr's (Discord: Alex), and
+// the inbox, what waits for the user in all of them (ibx_list.go).
 const (
 	hdsSideAlma = iota
 	hdsSideHerdr
 	hdsSideScreen
+	hdsSideInbox
 	hdsSides
 )
 
+// hdsBadgeDot is a tab with something new but nothing to count.
+const hdsBadgeDot = -1
+
 // hdsSideOf is the side a route shows.
 func hdsSideOf(route string) int {
+	if route == ibxRoute {
+		return hdsSideInbox
+	}
 	if !herdr.IsAgentsPath(route) {
 		return hdsSideAlma
 	}
@@ -135,9 +142,14 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		ui.Box(c.Key("hds-toggle")).Shrink(0).Height(top + 4.875)
 		return
 	}
-	// 8 + the group's 2 + a tab's 6 puts the first picture on the 16pt
-	// line the rows' marks and the group labels start on.
-	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8, 4.875, 8).Children(func() {
+	// 4.5 + the group's 2 + a tab's 9.5 puts the first word on the 16pt line
+	// the rows and the group labels start on, and the fill behind the tab
+	// shown on the rows' own left edge.
+	start := float32(8)
+	if tabs && !a.hdsTrackOn() {
+		start = 16 - 2 - hdsSegPad
+	}
+	ui.Column(c.Key("hds-toggle")).Shrink(0).Padding(top, 8, 4.875, 8).PaddingStart(start).Children(func() {
 		ui.Row(c.Key("hds-tabs")).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
 			var sel hdsSel
 			if side == hdsSideHerdr {
@@ -170,7 +182,7 @@ func (a *App) hdsTabsOn() bool {
 	}
 	almaOn, herdrOn := a.hdsShownUse()
 	n := 0
-	for _, on := range []bool{almaOn, herdrOn, r.hdsShownSide() == hdsSideScreen || r.hdsHasOtherComputer()} {
+	for _, on := range []bool{r.ibxOn(), almaOn, herdrOn, r.hdsShownSide() == hdsSideScreen || r.hdsHasOtherComputer()} {
 		if on {
 			n++
 		}
@@ -188,25 +200,28 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 	} else if a.hds.togW > 0 { // mounted this frame: as the last toggle was
 		gw = a.hds.togW
 	}
+	inbox := 0
+	if side != hdsSideInbox { // on show, its own list says what is in it
+		inbox = r.ibxBadge()
+	}
 	segs := []hdsSegDef{ // hdsTabsOn counts them too
-		{hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, almaUnread},
-		{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
-		{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
+		{hdsSideInbox, "Inbox", i18n.T("inbox.title", "Inbox"), sbIInbox, inbox},
+		{hdsSideAlma, "Alma", "Alma", nil, almaUnread},
+		{hdsSideHerdr, "Herdr", "Herdr", nil, waiting},
+		{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), hdsIMonitor, 0},
 	}
-	if side != hdsSideScreen && !r.hdsHasOtherComputer() {
-		// Only this computer: Remote Desktop would show the screen in
-		// front of you, so its tab waits for a second computer
-		// (Discord: Kayphoon). Kept while it is the side shown.
-		segs = segs[:2]
-	}
+	// Only this computer: Remote Desktop would show the screen in front of
+	// you, so its tab waits for a second computer (Discord: Kayphoon). Kept
+	// while it is the side shown.
+	screenOn := side == hdsSideScreen || r.hdsHasOtherComputer()
 	// hds_off.go: Use Alma only drops Herdr's tab, Herdr only Alma's.
 	almaOn, herdrOn := a.hdsShownUse()
+	shows := [hdsSides]bool{hdsSideInbox: r.ibxOn(), hdsSideAlma: almaOn, hdsSideHerdr: herdrOn, hdsSideScreen: screenOn}
 	kept := segs[:0]
 	for _, d := range segs {
-		if (d.side == hdsSideAlma && !almaOn) || (d.side == hdsSideHerdr && !herdrOn) {
-			continue
+		if shows[d.side] {
+			kept = append(kept, d)
 		}
-		kept = append(kept, d)
 	}
 	segs = kept
 	if track {
@@ -221,44 +236,24 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 		}
 	}
 	thumbAt := r.hdsThumbAt(c, pos)
-	// Without the capsule, the tabs hug their words from the left
-	// edge, as the rows under them; the capsule (or a sidebar too
-	// narrow for every word) shares the width out in thirds.
-	hug := !track && gw > 0
-	if hug {
-		need := float32(hdsSegGap * (n - 1))
-		for _, d := range segs {
-			need += hdsSegNeed(d.label, d.iconW(), d.badge) + 4 // 6 a side, not hdsSegRoom's 8 in all
-		}
-		hug = need <= gw-4
+	// The tabs hug their words from the left edge, as the rows under them;
+	// the capsule shares its width out among them.
+	avail := gw - 4
+	if gw <= 0 { // nothing measured yet
+		avail = 1e4
 	}
-	// Shared out, the tabs are even thirds while every label fits its
-	// third. When one does not, each tab takes the room its picture, label
-	// and count need and the rest goes evenly (hdsSegFit).
-	var bases [hdsSides]float32
-	fit, tight := false, false
-	if !hug && gw > 0 {
-		bases, tight, fit = hdsSegFit(segs, gw-4)
-	}
+	fit := hdsTabsFit(segs, avail, track)
 	rects := &a.hds.togRects
 	group.Children(func() {
 		// The segments sit over the thumb: absolute children paint
 		// above the ones in flow, so they are a layer of their own
 		// over a spacer that gives the group its height.
 		ui.Box(c.Key("room")).FillWidth().Height(22.75)
-		tw := max((gw-4)/float32(n), 0)
-		tx, tW := thumbAt*tw, tw
-		if hug || fit {
-			tx, tW = hdsThumbSpan(rects, n, thumbAt)
-		}
+		tx, tW := hdsThumbSpan(rects, n, thumbAt)
 		thumb := ui.Box(c.Key("thumb")).Absolute().Left(2).Top(2).Bottom(2).Width(tW).Radius(8)
 		switch {
 		case !track: // a soft fill, flat
-			if p.Dark {
-				thumb.Background(ui.RGBA(255, 255, 255, 0.075))
-			} else {
-				thumb.Background(ui.RGBA(0, 0, 0, 0.055))
-			}
+			thumb.Background(hdsThumbFill(p))
 		case p.Dark:
 			thumb.Background(ui.RGBA(255, 255, 255, 0.09)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.3)).
 				InsetShadow(0, 0.5, 0, 0, ui.RGBA(255, 255, 255, 0.06))
@@ -266,28 +261,28 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 			thumb.Background(p.Background).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08)).
 				Shadow(0, 0, 0, 0.5, ui.RGBA(0, 0, 0, 0.06))
 		}
-		if (hug || fit) && tW <= 0 { // the first frame, before the tabs are measured
+		if tW <= 0 { // the first frame, before the tabs are measured
 			thumb.Opacity(0)
 		}
 		thumb.Translate(tx, 0)
 		row := ui.Row(c.Key("segs")).Absolute().Left(2).Top(2).Right(2).Bottom(2)
-		if hug {
-			row.Gap(hdsSegGap)
+		if !track {
+			// Closer together, the words still start on the rows' line.
+			row.Gap(hdsSegGap).PaddingStart(hdsSegPad - fit.pad)
 		}
 		ox := row.LayoutBounds().X
 		row.Children(func() {
 			for i, d := range segs {
-				w := tw
-				if hug {
-					w = 0
-				} else if fit {
-					w = bases[i]
+				if !track && hdsBadgeRoom(d.badge)+2 > 2*fit.pad+hdsSegGap+hdsBadgeOver(d.badge) {
+					d.badge = hdsBadgeDot // no room to count this far
 				}
-				b := a.hdsSegment(c, p, side, d.side, d.key, d.label, d.icon, d.glyph, d.badge, w, hug, tight)
-				if fit {
-					b.Grow(0).Shrink(0).Basis(w)
-				}
-				if hug && n == 2 {
+				b := a.hdsSegment(c, p, side, d, fit.pad, fit.bare[i])
+				switch {
+				case track && fit.even:
+					b.Grow(1).Basis(0)
+				case track:
+					b.Grow(1)
+				case n == 2:
 					// Two tabs (no Desktop tab yet, or Herdr off) share the
 					// row in halves, each from its left edge: hugging, they
 					// left the room Desktop's tab had standing empty
@@ -305,67 +300,93 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 	})
 }
 
-// hdsSegGap is the room between hugging tabs.
-const hdsSegGap = 2
+// hdsThumbFill is behind the tab shown, and the inbox's open row under it.
+func hdsThumbFill(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.RGBA(255, 255, 255, 0.075)
+	}
+	return ui.RGBA(0, 0, 0, 0.055)
+}
 
-// hdsSegDef is one tab of the toggle.
+const (
+	// hdsSegGap is the room between tabs that hug their words.
+	hdsSegGap = 4
+	// hdsSegPad is a tab's room either side of its word, hdsSegPadMin the
+	// least of it before a word goes.
+	hdsSegPad    = 9.5
+	hdsSegPadMin = 6
+)
+
+// hdsSegDef is one tab of the toggle: a word, with nothing before it. Four
+// pictures of four kinds stood there (an outline, two portraits, a monitor)
+// and pushed the words together (the user: 「这一坨巨丑」). glyph stands in for
+// the word where there is no room for it.
 type hdsSegDef struct {
 	side       int
 	key, label string
-	icon       ui.ImageSource
 	glyph      *ui.SVG
 	badge      int
 }
 
-func (d hdsSegDef) iconW() float32 {
-	if d.glyph != nil {
-		return 14
-	}
-	return 18
-}
-
-// hdsSegFit shares avail out among the tabs by what each needs, when even
-// parts would cost one its words: in thirds, a counted Alma and 远程桌面
-// lost theirs in a sidebar with room for all three (Discord: Alex). Short
-// of room beside the filter icon the tabs first sit closer (tight), then
-// Desktop alone keeps just its monitor. Not ok: even parts, each tab with
-// its words if they fit.
-func hdsSegFit(segs []hdsSegDef, avail float32) (bases [hdsSides]float32, tight, ok bool) {
-	part, short := avail/float32(len(segs)), false
-	for _, d := range segs {
-		short = short || hdsSegNeed(d.label, d.iconW(), d.badge) > part
-	}
-	if !short {
-		return bases, false, false
-	}
-	for _, wordless := range []bool{false, true} {
-		for _, tight := range []bool{false, true} {
-			sum := float32(0)
-			for i, d := range segs {
-				bases[i] = hdsSegNeed(d.label, d.iconW(), d.badge)
-				if tight {
-					bases[i] -= hdsSegTight
-				}
-				if wordless && d.glyph != nil {
-					bases[i] = d.iconW() + 12
-				}
-				sum += bases[i]
-			}
-			if sum > avail {
-				continue
-			}
-			for i := range segs {
-				bases[i] += (avail - sum) / float32(len(segs))
-			}
-			return bases, tight, true
+// wordW is about how wide the tab's word is: wide characters (CJK) count
+// double.
+func (d hdsSegDef) wordW() float32 {
+	n := float32(0)
+	for _, r := range d.label {
+		if r > 0x2e80 {
+			n += 12.5
+		} else {
+			n += 6.75
 		}
 	}
-	return bases, false, false
+	return n
 }
 
-// hdsSegTight is what a tab gives up when they sit closer: 2 between its
-// picture and its word, 1 either side.
-const hdsSegTight = 4
+// hdsSegFit is how the tabs share the row.
+type hdsSegFit struct {
+	pad  float32        // either side of a word
+	bare [hdsSides]bool // the tab's glyph in place of its word
+	even bool           // every word fits an even part
+}
+
+// hdsTabsFit gives every tab its word while they can stand apart; short of
+// that Desktop keeps just its monitor, then the inbox just its tray. In the
+// capsule the parts are even while every word fits one.
+func hdsTabsFit(segs []hdsSegDef, avail float32, track bool) (f hdsSegFit) {
+	n := float32(len(segs))
+	if !track {
+		avail -= hdsSegGap * (n - 1)
+	}
+	for wordless := range 3 {
+		sum, least := float32(0), float32(hdsSegPadMin)
+		f.even = true
+		for i, d := range segs {
+			f.bare[i] = d.side == hdsSideScreen && wordless > 0 || d.side == hdsSideInbox && wordless > 1
+			w := d.wordW()
+			if f.bare[i] {
+				w = hdsSegGlyph
+			}
+			if !track {
+				w += hdsBadgeOver(d.badge)
+			}
+			sum += w
+			f.even = f.even && w+2*hdsSegPadMin <= avail/n
+			// A count to 99 stands in the room between two words: it never
+			// moves them, and never touches the next one.
+			least = min(max(least, (hdsBadgeRoom(d.badge)+4-hdsSegGap)/2), hdsSegPad)
+		}
+		if f.pad = (avail - sum) / (2 * n); !track {
+			// The first word stays on its line (hdsTabs): what its padding
+			// gives up stands before the tab.
+			f.pad = (avail - sum - hdsSegPad) / (2*n - 1)
+		}
+		if f.pad >= least {
+			break
+		}
+	}
+	f.pad = min(max(f.pad, 3), hdsSegPad)
+	return f
+}
 
 // hdsThumbSpan is the thumb's x and width at at (0 on the first of the n
 // tabs to n-1 on the last), between the measured tabs on either side.
@@ -386,35 +407,19 @@ func hdsThumbSpan(rects *[hdsSides]ui.Rect, n int, at float32) (x, w float32) {
 	return a.X + (b.X-a.X)*t, a.W + (b.W-a.W)*t
 }
 
-// hdsSegment is one side's tab; glyph is an icon drawn in the text color
-// (Remote Desktop's monitor) where a side has no picture of its own. A
-// segment too narrow for its label keeps the picture and any count, the
-// label as its tooltip.
-func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, label string, icon ui.ImageSource, glyph *ui.SVG, badge int, w float32, hug, tight bool) ui.Element {
+// hdsSegment is one side's tab: its word, or where that has no room (bare)
+// its glyph, with the word as the tooltip.
+func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur int, d hdsSegDef, pad float32, bare bool) ui.Element {
+	side, badge := d.side, d.badge
 	on := cur == side
-	gap := float32(6)
-	if tight {
-		gap = 4
+	over := hdsBadgeOver(badge)
+	if a.hdsTrackOn() {
+		over = 0
 	}
-	b := ui.ButtonBase(c.Key(key)).Height(22.75).MinWidth(0).Justify(ui.Center).AlignItems(ui.Center).Gap(gap).
-		Radius(8).Label(label)
-	if hug {
-		b.Shrink(0).Padding(0, 6)
-	} else {
-		b.Grow(1).Basis(0)
-	}
-	iw := float32(18)
-	if glyph != nil {
-		iw = 14
-	}
-	room := hdsSegNeed(label, iw, badge)
-	if tight {
-		room -= hdsSegTight
-	}
-	// Too narrow, the label goes (a count stays beside the picture).
-	bare := w > 0 && w < room-0.01
+	b := ui.ButtonBase(c.Key(d.key)).Height(22.75).MinWidth(0).Shrink(0).Padding(0, pad+over, 0, pad).Justify(ui.Center).AlignItems(ui.Center).
+		Radius(8).Label(d.label)
 	if bare {
-		szTitleTip(c, p, b, label) // z6: title=, the system tooltip
+		szTitleTip(c, p, b, d.label) // z6: title=, the system tooltip
 	}
 	hovered := b.Hovered()
 	if b.Clicked() && !on {
@@ -429,6 +434,9 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		case side == hdsSideScreen:
 			r.hds.sideHold = hdsHoldNone
 			r.navigate(r.hdsScreenPath())
+		case side == hdsSideInbox:
+			r.hds.sideHold = hdsHoldNone
+			r.navigate(ibxRoute)
 		default:
 			r.hds.sideHold = hdsHoldNone
 			r.navigate(r.hdsSidePath(side == hdsSideHerdr))
@@ -446,101 +454,77 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		fg = p.Foreground
 	}
 	fg = b.AnimateColor(fgKey{}, fg, ui.Animation{Duration: 200 * time.Millisecond, Ease: twDefault})
-	io := float32(1)
-	if !on {
-		io = .6
-		if hovered {
-			io = .9
-		}
-	}
-	io = b.AnimateWith(hdsSegIconKey{}, io, 200*time.Millisecond, twDefault)
 	b.Children(func() {
-		if icon != nil {
-			// An app icon's art stops ~1.75pt inside its box: hugging, the
-			// box steps back by that much so the art is on the 16pt line
-			// and the pill's room either side looks even.
-			ml := float32(0)
-			if hug {
-				ml = -1.5
-			}
-			img := ui.Image(c, icon).Size(18, 18).Fit(ui.Contain).Shrink(0).Margin(-3.25, 0, -3.25, ml)
-			if io < 1 {
-				img.Opacity(io)
-			}
-			if !on {
-				img.Grayscale()
-			}
+		if bare {
+			ui.Icon(c, d.glyph).Size(hdsSegGlyph, hdsSegGlyph).Shrink(0).TextColor(fg)
+		} else {
+			ui.Text(c, d.label).FontSize(12.5).FontWeight(500).LetterSpacing(-0.0625).LineHeight(1.4).TextColor(fg).NoWrap()
 		}
-		if glyph != nil {
-			ic := ui.Icon(c, glyph).Size(14, 14).Shrink(0).TextColor(fg)
-			if io < 1 {
-				ic.Opacity(io)
-			}
-		}
-		if !bare {
-			ui.Text(c, label).FontSize(12.5).FontWeight(500).LetterSpacing(-0.0625).LineHeight(1.4).TextColor(fg).NoWrap().
-				MaxLines(1).Ellipsis("…").MinWidth(0).Shrink(1)
-		}
-		// The count follows the label in the row, so the tab centres (or
-		// hugs) the two together and the count stays inside its own tab,
-		// not on the next one's picture.
+		// The count stands off the word's end in the tab's own padding and
+		// takes no room: the tabs stay where they are when one comes or
+		// goes, as on every switch (the side shown has none).
 		bd := ui.Row(c.Key("badge"))
 		shown := ui.Local(bd, hdsBadgeKey{}, func() int { return 0 })
-		if badge > 0 {
+		if badge != 0 {
 			*shown = badge
 		}
 		v := float32(0)
-		if badge > 0 {
+		if badge != 0 {
 			v = 1
 		}
 		v = bd.AnimateWith(hdsBadgeKey{}, v, 200*time.Millisecond, twDefault)
 		if v <= 0 || *shown == 0 {
-			// No count takes no gap either: the picture and the word stood
-			// off the tab's middle by half of one, and Desktop's monitor
-			// touched the tab beside it.
-			bd.Margin(0, 0, 0, -gap)
 			return
 		}
-		bd.Shrink(0).Height(13).Justify(ui.Center).AlignItems(ui.Center).
-			TransformOrigin(.5, .5).Scale(.75+.25*v, .75+.25*v).Opacity(v)
+		bd.Width(0).Shrink(0).Height(13).AlignItems(ui.Center).Opacity(v)
+		if *shown < 0 {
+			// Up by the word's top: on its middle the dot read as one
+			// between two words.
+			bd.Children(func() {
+				ui.Box(c).Size(hdsDotW, hdsDotW).Shrink(0).Margin(-9, 0, 0, 0).MarginStart(hdsBadgeIn).Radius(hdsDotW / 2).Background(p.MutedForeground)
+			})
+			return
+		}
 		nc := p.MutedForeground // a count is bare --muted figures (Magpie has no count chips)
 		if w3On() {
-			bd.Margin(0, 0, 0, -1.125).MinWidth(13).Padding(0, 3.25).Radius(6.5).Background(p.Foreground.Alpha(0.08))
 			nc = p.Foreground.Alpha(0.8)
 		}
 		bd.Children(func() {
-			ui.Text(c, strconv.Itoa(*shown)).FontSize(10).FontWeight(600).LineHeight(1.3).
-				TextColor(nc).FontFeatures("tnum").NoWrap()
+			ui.Text(c, hdsBadgeText(*shown)).FontSize(10).FontWeight(600).LineHeight(1.3).
+				TextColor(nc).FontFeatures("tnum").NoWrap().Shrink(0).MarginStart(hdsBadgeIn)
 		})
 	})
 	return b
 }
 
-// hdsSegNeed is hdsSegRoom with a count's room: a gap and its figures, on
-// a chip in the retro themes.
-func hdsSegNeed(label string, iconW float32, badge int) float32 {
-	room := hdsSegRoom(label, iconW)
-	if badge > 0 {
-		room += 6 + 6.5*float32(len(strconv.Itoa(badge)))
-		if w3On() {
-			room += 5.375
-		}
+const (
+	hdsSegGlyph = 14
+	hdsDotW     = 4.5
+	hdsBadgeIn  = 3 // from the word to its count
+)
+
+func hdsBadgeText(n int) string {
+	if n > 99 {
+		return "99+"
 	}
-	return room
+	return strconv.Itoa(n)
 }
 
-// hdsSegRoom is about the width a segment needs for its picture and label:
-// wide characters (CJK) count double.
-func hdsSegRoom(label string, iconW float32) float32 {
-	n := float32(0)
-	for _, r := range label {
-		if r > 0x2e80 {
-			n += 12.5
-		} else {
-			n += 7
-		}
+// hdsBadgeRoom is how far a count, or its dot, reaches past the word.
+func hdsBadgeRoom(badge int) float32 {
+	switch {
+	case badge < 0:
+		return hdsBadgeIn + hdsDotW
+	case badge == 0:
+		return 0
 	}
-	return iconW + 6 + n + 8
+	return hdsBadgeIn + 6.5*float32(len(hdsBadgeText(badge)))
+}
+
+// hdsBadgeOver is what a count needs past the most room there is between two
+// words: three signs, no less.
+func hdsBadgeOver(badge int) float32 {
+	return max(0, hdsBadgeRoom(badge)+4-hdsSegGap-2*hdsSegPad)
 }
 
 // hdsToggleTip is the toggle's tooltip, with the keys Switch Sidebar is

@@ -216,6 +216,7 @@ func RankIconPaths(files []string, project string, keep int) []Candidate {
 			ranked = append(ranked, Candidate{rel, score})
 		}
 	}
+	ranked = withoutParts(ranked, project)
 	slices.SortStableFunc(ranked, func(a, b Candidate) int {
 		if a.Score != b.Score {
 			return b.Score - a.Score
@@ -228,7 +229,49 @@ func RankIconPaths(files []string, project string, keep int) []Candidate {
 	return ranked
 }
 
-// tooWide is a root that is no project: home, /, or a folder home is in.
+// partsDir is PARTS_DIR: folders whose subfolders are each a thing of its own.
+var partsDir = lazyre.New(`^(packages|plugins|extensions|addons|modules|skills|themes|templates|integrations|connectors|providers)$`)
+
+// maxParts is MAX_PARTS.
+const maxParts = 6
+
+// partOf is partOf: the folder of parts a path is in and which part, "" for
+// neither.
+func partOf(rel string) (parent, part string) {
+	parts := strings.Split(rel, "/")
+	for i := 0; i+2 < len(parts); i++ {
+		if partsDir.MatchString(strings.ToLower(parts[i])) {
+			return strings.Join(parts[:i+1], "/"), strings.ToLower(parts[i+1])
+		}
+	}
+	return "", ""
+}
+
+// withoutParts is withoutParts: many packages with a logo each are pictures
+// of the parts, none of them the whole's (a repository of plugins); one named
+// for the project still is.
+func withoutParts(ranked []Candidate, project string) []Candidate {
+	seen := map[string]map[string]bool{}
+	for _, c := range ranked {
+		if parent, part := partOf(c.Rel); parent != "" {
+			if seen[parent] == nil {
+				seen[parent] = map[string]bool{}
+			}
+			seen[parent][part] = true
+		}
+	}
+	names := nameForms(project)
+	return slices.DeleteFunc(ranked, func(c Candidate) bool {
+		parent, part := partOf(c.Rel)
+		return parent != "" && len(seen[parent]) >= maxParts && !slices.Contains(names, part)
+	})
+}
+
+// homeDir is HOME_DIR: home's own folders, which hold everyone's files.
+var homeDir = lazyre.New(`^(desktop|documents|downloads|library|movies|music|pictures|public|videos)$`)
+
+// tooWide is a root that is no project: home, /, a folder home is in, or
+// one of home's own (Documents, Pictures…).
 func tooWide(root, home string) bool {
 	norm := func(p string) string {
 		p = path.Clean(strings.ReplaceAll(p, `\`, "/"))
@@ -246,5 +289,8 @@ func tooWide(root, home string) bool {
 		return false
 	}
 	h := norm(home)
+	if in, ok := strings.CutPrefix(r, h+"/"); ok && homeDir.MatchString(strings.ToLower(in)) {
+		return true
+	}
 	return r == h || strings.HasPrefix(h, r+"/")
 }

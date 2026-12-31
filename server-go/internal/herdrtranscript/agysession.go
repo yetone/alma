@@ -1471,15 +1471,21 @@ func agyMetaEntry(root, conversation string) *AgyIndex {
 }
 
 func agyMetaRead(file string) (map[string]AgyIndex, map[string]agyTitleEntry) {
-	byID := map[string]AgyIndex{}
-	titles := map[string]agyTitleEntry{}
 	b, err := os.ReadFile(file)
 	if err != nil {
-		return byID, titles
+		return map[string]AgyIndex{}, map[string]agyTitleEntry{}
 	}
+	byID, titles, _ := agyMetaParse(b)
+	return byID, titles
+}
+
+// agyMetaParse reads conversation_metadata.json's text; ok is whether it was
+// whole.
+func agyMetaParse(b []byte) (byID map[string]AgyIndex, titles map[string]agyTitleEntry, ok bool) {
+	byID, titles = map[string]AgyIndex{}, map[string]agyTitleEntry{}
 	doc, err := jsonx.Parse([]byte(decode(b)))
 	if err != nil || doc == nil {
-		return byID, titles
+		return byID, titles, false
 	}
 	all := get(doc, "conversations")
 	each := func(id string, c any) {
@@ -1521,7 +1527,19 @@ func agyMetaRead(file string) (map[string]AgyIndex, map[string]agyTitleEntry) {
 			each(strconv.Itoa(i), c)
 		}
 	}
-	return byID, titles
+	return byID, titles, true
+}
+
+// AgyMetaTitles is the titles in the text of another computer's
+// cache/conversation_metadata.json, by conversation id in lower case; ok is
+// whether the text was whole.
+func AgyMetaTitles(b []byte) (titles map[string]string, ok bool) {
+	_, all, ok := agyMetaParse(b)
+	titles = make(map[string]string, len(all))
+	for id, e := range all {
+		titles[id] = e.title
+	}
+	return titles, ok
 }
 
 type agyDBTitlesCached struct {
