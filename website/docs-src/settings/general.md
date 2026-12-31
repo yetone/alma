@@ -54,6 +54,18 @@ Click **Test Model** to run a real tool pick. Alma shows the picked tools, the t
 | **Model Too Slow** | Over 2.5 seconds |
 | **Test Passed** | Otherwise |
 
+## Analytics and background requests
+
+To stop sharing anonymous usage statistics, open **Settings → General → System** and turn off **Enable anonymous analytics**. You can still send messages to your chosen chat model.
+
+A cloud tool model can receive separate requests for tasks such as chat titles and suggestions. Resetting **Tool model** to **Pick automatically** lets Alma choose from enabled providers again.
+
+To reduce background requests, review these settings.
+
+- Under **Chat → Responses**, turn off **Enable quick reply suggestions**.
+- In [Memory settings](/settings/memory), review query rewriting and automatic summarization.
+- If you use Herdr, turn off **Recap an agent chat when you come back to it** under **General → Behavior**.
+
 ## Language
 
 Choose the interface language:
