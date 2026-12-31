@@ -38,6 +38,9 @@ alma thread group dissolve <group-id>
 # Move a thread into a project
 alma project assign <thread-id> <project-id>
 
+# Rename a project (keeps its path and threads)
+alma project rename <project-id|current> <new-name>
+
 # Rename a thread (defaults to the current one, $ALMA_THREAD_ID)
 alma thread rename <new title>
 alma thread rename --thread <thread-id> <new title>

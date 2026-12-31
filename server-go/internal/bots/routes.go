@@ -1025,8 +1025,13 @@ func botDetailPayload(reg *Registry, ctx context.Context, bot *BotProfile) map[s
 
 func parseUpdateBot(m map[string]any) UpdateBotInput {
 	var in UpdateBotInput
-	if v, ok := m["slug"].(string); ok {
-		in.Slug = &v
+	if raw, exists := m["slug"]; exists {
+		if v, ok := raw.(string); ok {
+			in.Slug = &v
+		} else {
+			empty := ""
+			in.Slug = &empty
+		}
 	}
 	if v, ok := m["name"].(string); ok {
 		in.Name = &v
@@ -1093,6 +1098,9 @@ func parseUpdateBot(m map[string]any) UpdateBotInput {
 			in.ClearDailyBudget = true
 		} else if f, ok := raw.(float64); ok {
 			in.DailyBudgetUsd = &f
+		} else {
+			bad := -1.0
+			in.DailyBudgetUsd = &bad
 		}
 	}
 	if v, ok := m["proactive"].(bool); ok {
