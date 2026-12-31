@@ -66,6 +66,7 @@ squads with the same name, use the squad ID with `--squad`. Use member IDs
 or callsigns from the selected squad. Here Luna and Orion work on the web
 and API changes independently. Sierra tests the pair and Echo reviews
 the test evidence. Save this as `login.json` after adjusting the assignments.
+The shell examples use a squad named `web` and `jq` to read the operation ID.
 
 ```json
 {
@@ -87,7 +88,8 @@ the test evidence. Save this as `login.json` after adjusting the assignments.
 alma legion graph validate --squad web --file login.json
 alma legion graph set --squad web --file login.json
 alma legion graph show --squad web --json > saved.json
-alma legion deploy --squad web --new "Rework the login flow"
+op=$(alma legion deploy --squad web --new "Rework the login flow" --json | jq -er '.op.id')
+printf '%s\n' "$op"
 ```
 
 - A graph has 1–64 nodes. Each needs a unique `id`, a `unitId` and a
@@ -116,18 +118,33 @@ can advance while work elsewhere is waiting for review.
 ```sh
 alma legion graph status --op "$op" --json
 alma legion graph ready --op "$op"
-printf '%s\n' '{"diff":"web.patch","tests":"passed"}' | alma legion graph submit web --op "$op" --attempt 1 --file -
-alma legion graph approve web --op "$op" --attempt 1
-alma legion graph rework web --op "$op" --why "Handle an expired token"
 ```
 
-Members submit their own work. The commander or user reviews it. A
-submitted node stays in `review` until explicitly approved. Include the
-attempt number from `status` when acting on a snapshot. Results are JSON
-strings, objects or arrays up to 32 KiB. Provide summaries and artifact
-paths for large deliverables. The CLI can infer the operation from its
-conversation. From another terminal, supply `--op`. Naming an operation
-does not give a member permission to approve work or command a squad.
+Members submit their own work. The following examples assume that `web`
+is on attempt 1. Use the attempt from `status` each time. The CLI can
+infer the operation in its conversation. In another terminal, pass `--op`.
+
+While the node is running, put the result in `web-result.json`. It can be
+a JSON string, object or array up to 32 KiB. Summarize large deliverables
+and include their paths. Submit once the work is ready for review.
+
+```sh
+alma legion graph submit web --op "$op" --attempt 1 --file web-result.json
+```
+
+The node stays in `review` until the commander or user checks the result.
+If it meets the requirements, approve it.
+
+```sh
+alma legion graph approve web --op "$op" --attempt 1
+```
+
+If the review or a later test finds a defect, request changes while the
+operation is active. Members cannot approve or return work even with `--op`.
+
+```sh
+alma legion graph rework web --op "$op" --attempt 1 --why "Handle an expired token"
+```
 
 In the operation panel, select a node in the diagram or the list to see
 its instructions, deliverable and attempt. Open the member's chat, copy
@@ -188,13 +205,15 @@ scaffold call answers 409.
   so a second deploy answers 409.
 - `POST /api/legion/debrief {op, signoff?, end?, lost?}` runs the objectives in
   their directories.
-  - If all pass, or a squad with no objectives is signed off, the operation
-    is **won**. Every member's record is updated and an MVP is named.
-    Promotions are reported.
+  - To win, all objectives must pass. A squad with no objectives or with
+    `signoff` enabled also requires the reviewer's approval. Once given,
+    include `--signoff` in the debrief. A win updates each member's record,
+    names an MVP and reports promotions.
   - If any fail, the operation stays active and the failures are reported.
   - `end` closes it as **ended**: stopped by hand, neither won nor lost, so
     it leaves the win rate alone. `end` with `lost: true` closes it as **lost**.
-  - Reworks (`--rework CALLSIGN`) count against that unit's record.
+  - The four original formations record rework with `--rework CALLSIGN`
+    or `alma legion lesson`. For an active graph use `alma legion graph rework`.
 - Every change broadcasts `legion_changed` on `/ws/threads`, and clients
   refetch.
 

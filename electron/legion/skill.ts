@@ -44,10 +44,10 @@ is not found).
 | \`alma legion report <callsign> "<line>" [--dir DIR --progress 0.5]\` | Progress worth telling. |
 | \`alma legion ask <callsign\\|me> "<question>" --option "<a>" …\` | A question only the user can answer; the answer comes back as a message. |
 | \`alma legion answered <id> "<their answer>"\` | The user answered that question in the conversation: close it, or it goes on asking them. |
-| \`alma legion lesson <callsign> "<text>"\` | A rework, and what the unit should do differently from now on. |
+| \`alma legion lesson <callsign> "<text>"\` | Record a rework in the four original formations. For a finished graph, add \`--op OP\` to record a lesson. |
 | \`alma legion watch\` | The operation as it stands. |
 | \`alma legion stop\` / \`alma legion resume\` | Stop everybody, yourself too, when the user wants the operation stopped: nobody works, also after a restart, until \`resume\`. |
-| \`alma legion debrief [--rework CALLSIGN --why "<lesson>"] [--signoff] [--end "<why>" [--lost]]\` | Run the objectives. All green ends it as won and updates ranks. \`--end\` stops it by hand (neither won nor lost); \`--end … --lost\` records a defeat. |
+| \`alma legion debrief [--rework CALLSIGN --why "<lesson>"] [--signoff] [--end "<why>" [--lost]]\` | Check objectives and sign-off. Only the four original formations accept \`--rework\`. \`--end\` stops it by hand. Add \`--lost\` to record a defeat. |
 
 ## Choose the squad and formation
 
@@ -100,8 +100,9 @@ graph. It also accepts \`pincer\`, \`race\`, \`cover\` and \`graph\`.
    for future deployments. Both commands accept \`--file -\` for JSON on stdin.
 5. Start once. Use \`alma legion deploy --squad S --new "Refactor login" --json\`
    for a separate commander and keep \`op.id\`. Omit \`--new\` to command here.
-   For a board task, check \`alma board add --help\` supports \`--squad\` and
-   \`--operation\` before using them. Start through the board alone with
+   For a board task, check \`alma board add --help\` for \`--squad\` and
+   \`--operation\`. If missing, report the version mismatch and stop. An
+   older CLI can start a coding agent. Start through the board alone with
    \`alma board add B "Refactor login" --squad S --run\`. For work already
    running use \`alma board add B "Refactor login" --operation OP\` or
    \`alma board link CARD --operation OP\` on an unstarted card. Leave final
@@ -141,8 +142,9 @@ each action. If it changed, reload and inspect the new work first.
   The commander can submit a verified
   result on behalf of a member whose node is still running.
 - **Finish.** Once all nodes are approved, \`alma legion debrief --op OP\`
-  checks objectives. Rework the responsible node if any fail. Add \`--signoff\`
-  only after the required review. Tell the user the outcome and evidence.
+  checks objectives. If any fail, use \`graph rework\` on the responsible
+  node. If the squad has no objectives or requires sign-off, include
+  \`--signoff\` once the reviewer approves. Tell the user the outcome and evidence.
   For a requested retrospective after the operation ends, record lessons
   for deployed units with \`alma legion lesson CALLSIGN "…" --op OP\`.
 
