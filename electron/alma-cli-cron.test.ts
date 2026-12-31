@@ -37,6 +37,7 @@ async function mockCronServer(initialJobs: Array<Record<string, unknown>> = [], 
             }
             if (req.method === 'POST' && req.url === '/api/cron/jobs') {
                 const created = { id: 'job-12345678', ...body, enabled: true, runCount: 0, lastRunAt: null };
+                if (body.payload?.botId === 'designer') created.payload = { ...body.payload, botId: 'bot_d' };
                 jobs.push(created);
                 return json(200, created);
             }
@@ -154,6 +155,60 @@ describe('alma cron --bot', () => {
         }
     });
 
+    it('returns the full saved job with --json on add, edit, update and an unchanged owner', async () => {
+        const srv = await mockCronServer();
+        try {
+            const created = JSON.parse((await run(srv.url, 'add', 'Check', 'every', '1h', '--bot', 'designer', '--json')).stdout);
+            expect(created).toMatchObject({ id: job.id, runCount: 0, enabled: true, lastRunAt: null, payload: { botId: 'bot_d' } });
+            const moved = JSON.parse((await run(srv.url, 'edit', job.id, '--bot', 'researcher', '--json')).stdout);
+            expect(moved).toMatchObject({ name: 'Check', id: job.id, executionMode: 'main', payload: { botId: 'bot_r' } });
+            const same = await run(srv.url, 'update', 'job-1234', '--json', '--bot=researcher');
+            expect(JSON.parse(same.stdout)).toEqual(moved);
+            expect(srv.calls.filter(c => c.method === 'PUT')).toHaveLength(1);
+            const personal = await run(srv.url, 'update', job.id, '--bot', 'alma', '--json', '--schedule', '2h');
+            const [saved] = JSON.parse((await run(srv.url, 'list', '--json')).stdout);
+            expect(saved).toMatchObject({ executionMode: 'isolated', schedule: '2h' });
+            expect(JSON.parse(personal.stdout)).toEqual(saved);
+        } finally {
+            await srv.close();
+        }
+    });
+
+    it('keeps --json separate from prompt text and works without a bot selector', async () => {
+        const srv = await mockCronServer();
+        try {
+            const created = await run(srv.url, 'add', 'Check', 'every', '1h', '--json', '--prompt', 'Read --json output');
+            expect(JSON.parse(created.stdout).payload).toMatchObject({ agentTurn: 'Read --json output', botId: 'caller' });
+            const edit = await run(srv.url, 'edit', job.id, '--prompt', 'Explain --json');
+            expect(edit.stdout).toContain('Job updated');
+            const current = await run(srv.url, 'update', job.id, '--json');
+            expect(JSON.parse(current.stdout).payload.agentTurn).toBe('Explain --json');
+            expect(srv.calls.filter(c => c.method === 'PUT')).toHaveLength(1);
+        } finally {
+            await srv.close();
+        }
+    });
+
+    it('rejects missing values next to --json before sending any request', async () => {
+        const srv = await mockCronServer([job]);
+        try {
+            for (const args of [
+                ['add', 'Check', 'every', '1h', '--bot', '--json'],
+                ['add', 'Check', 'every', '1h', '--json', '--bot'],
+                ['add', 'Check', 'every', '1h', '--prompt', '--json'],
+                ['add', 'Check', 'every', '1h', '--json', 'false'],
+                ['edit', job.id, '--prompt', 'New', '--bot', '--json'],
+                ['update', job.id, '--bot', 'designer', '--name', '--json'],
+                ['update', job.id, '--schedule', '--json'],
+            ]) {
+                await expect(run(srv.url, ...args)).rejects.toMatchObject({ code: 1, stdout: '' });
+            }
+            expect(srv.calls).toHaveLength(0);
+        } finally {
+            await srv.close();
+        }
+    });
+
     it('rejects incomplete, duplicate and conflicting bot options without writing the new prompt', async () => {
         const srv = await mockCronServer([job]);
         try {
@@ -195,8 +250,9 @@ describe('alma cron --bot', () => {
     it.each([409, 503])('surfaces HTTP %i without retrying or dropping the owner', async status => {
         const srv = await mockCronServer([job], { status, error: status === 409 ? 'Wait for this run' : 'Bot routines require the Go scheduler' });
         try {
-            await expect(run(srv.url, 'edit', job.id, '--bot', 'designer', '--prompt', 'New')).rejects.toMatchObject({
+            await expect(run(srv.url, 'edit', job.id, '--bot', 'designer', '--prompt', 'New', '--json')).rejects.toMatchObject({
                 code: 1,
+                stdout: '',
                 stderr: expect.stringContaining(`HTTP ${status}`),
             });
             expect(srv.calls.filter(c => c.method === 'PUT')).toHaveLength(1);
@@ -206,11 +262,14 @@ describe('alma cron --bot', () => {
         }
     });
 
-    it('documents --bot for both update and edit before talking to a server', async () => {
+    it('documents --bot and --json on add, update and edit before talking to a server', async () => {
         const srv = await mockCronServer();
         try {
-            expect((await run(srv.url, 'update', '--help')).stdout).toContain('--bot SLUG|alma');
-            expect((await run(srv.url, 'edit', '--help')).stdout).toContain('--bot SLUG|alma');
+            for (const command of ['add', 'update', 'edit']) {
+                const help = (await run(srv.url, command, '--help')).stdout;
+                expect(help).toContain('--bot SLUG|alma');
+                expect(help).toContain('[--json]');
+            }
             expect(srv.calls).toHaveLength(0);
         } finally {
             await srv.close();

@@ -1842,10 +1842,10 @@ Usage:
   alma webhook listen <host:port>|off   Open the webhook listener (only POST /hooks/<name> is served there)
   alma webhook remove <name>            Remove a webhook
   alma cron list [--json]               List cron jobs (--json: every job whole, full ids)
-  alma cron add <name> <type> <sched> [--bot SLUG|alma]   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --mcp, --timeout)
-  alma cron update <id> [--bot SLUG|alma] [options]   Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --mcp a,b|none, --timeout 30m|0|default)
+  alma cron add <name> <type> <sched> [--bot SLUG|alma] [--json]   Add a cron job (type: at|every|cron; --model, --reasoning-effort/--effort, --mcp, --timeout; --json: full saved job)
+  alma cron update <id> [--bot SLUG|alma] [options] [--json]   Edit a cron job (--model, --reasoning-effort/--effort <lvl|auto>, --mcp a,b|none, --timeout 30m|0|default; --json: full saved job)
   alma cron update <id> --bot SLUG|alma   Changing owner clears the previous chat and delivery. A bot uses its DM, Alma a fresh chat per run. Use --deliver-to for a new channel
-  alma cron edit <id> [--bot SLUG|alma] [options]   Same as alma cron update
+  alma cron edit <id> [--bot SLUG|alma] [options] [--json]   Same as alma cron update
   alma cron remove <id>                 Remove a cron job (its run history is kept)
   alma cron run <id>                    Run a cron job now
   alma cron enable <id>                 Enable a cron job
@@ -11583,22 +11583,24 @@ Without --squad: the squad of the project this folder is in.`;
             console.error(`❌ ${message}`);
             process.exit(1);
         };
-        // Read the owner before other options can swallow a missing value.
+        // Check for missing values before another option swallows --bot or --json.
         // Only add may default to the bot asking for the routine.
-        const takeBot = start => {
+        const cronFlags = start => {
+            const asJson = args.includes('--json', start);
             const flags = args.slice(start).filter(a => /^--bot(?:=|$)/.test(a));
-            if (!flags.length) return undefined;
+            if (!flags.length && !asJson) return {};
             if (flags.length > 1) invalid('Choose just one --bot.');
             for (let i = start; i < args.length; i++) {
-                if (args[i] === '--via-agent' || !/^--[\w-]+$/.test(args[i])) continue;
+                if (args[i] === '--json' || args[i] === '--via-agent' || !/^--[\w-]+$/.test(args[i])) continue;
                 if (args[i + 1] === undefined || /^--[\w-]+(?:=|$)/.test(args[i + 1])) invalid(`${args[i]} requires a value`);
             }
+            if (!flags.length) return { asJson };
             const i = args.indexOf(flags[0], start);
             const separate = args[i] === '--bot';
             const bot = (separate ? args[i + 1] || '' : args[i].slice(6)).trim().replace(/^@/, '');
             if (!/^\w[\w-]*$/.test(bot) || /^(null|undefined)$/i.test(bot)) invalid('--bot requires a bot slug or alma');
             args.splice(i, separate ? 2 : 1);
-            return bot.toLowerCase() === 'alma' ? 'alma' : bot;
+            return { asJson, explicitBot: bot.toLowerCase() === 'alma' ? 'alma' : bot };
         };
         const owner = job => {
             const id = String(job.payload?.botId ?? '').trim();
@@ -11652,13 +11654,14 @@ Without --squad: the squad of the project this folder is in.`;
             const schedule = args[4];
             if (!name || !scheduleType || !schedule || schedule.startsWith('--')) {
                 console.error(
-                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG|alma] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--mcp SERVERS] [--timezone IANA_TZ] [--timeout 30m]'
+                    'Usage: alma cron add <name> <at|every|cron> <schedule> [--mode main|isolated] [--prompt "..."] [--thread-id ID] [--bot SLUG|alma] [--deliver-to CHAT_ID] [--model MODEL] [--reasoning-effort LEVEL] [--mcp SERVERS] [--timezone IANA_TZ] [--timeout 30m] [--json]'
                 );
                 console.error('Options:');
                 console.error('  --mode main|isolated   main = run inside an existing Alma thread; isolated = fresh hidden thread per run (default)');
                 console.error('  --thread-id ID         (main mode) the Alma thread to run in — ALMA_THREAD_ID of the current conversation');
                 console.error('  --bot SLUG|alma        wake a bot (its soul, memory, model) or choose alma for a personal job. A bot posts in');
                 console.error('                         the bot\'s DM, or --deliver-to one of its channels. A bot\'s own turn defaults to itself.');
+                console.error('  --json                 print the full saved job, including its id and payload');
                 console.error('  --delivery-platform telegram|discord|weixin|feishu|lark|dingtalk   external delivery channel (default: telegram)');
                 console.error('  --deliver-to CHAT_ID   send to an explicitly authorized external target; Telegram chat/group id or Discord channel id,');
                 console.error('                         WeChat user id, i.e. ALMA_CHAT_ID when a channel message triggered this turn. NOT an Alma thread id.');
@@ -11686,9 +11689,10 @@ Without --squad: the squad of the project this folder is in.`;
                 executionMode: 'isolated',
                 payload: {},
             };
-            const explicitBot = takeBot(5);
+            const { asJson, explicitBot } = cronFlags(5);
             if (explicitBot) body.payload.botId = explicitBot;
             for (let i = 5; i < args.length; i++) {
+                if (args[i] === '--json') continue;
                 if (args[i] === '--mode' && args[i + 1]) body.executionMode = args[++i];
                 else if (args[i] === '--prompt' && args[i + 1]) body.payload.agentTurn = args[++i];
                 else if (args[i] === '--event' && args[i + 1]) body.payload.systemEvent = args[++i];
@@ -11721,7 +11725,7 @@ Without --squad: the squad of the project this folder is in.`;
                 } else if (args[i] === '--timeout' && args[i + 1] !== undefined) {
                     const seconds = parseCronTimeout(args[++i]);
                     if (seconds !== null) body.payload.timeoutSeconds = seconds;
-                }
+                } else if (asJson || args[i].startsWith('--json=')) invalid(`Unknown option or missing value: ${args[i]}`);
             }
             splitPluginTarget(body.payload);
             if (body.payload.viaAgent && body.payload.deliverTo) {
@@ -11749,6 +11753,7 @@ Without --squad: the squad of the project this folder is in.`;
             // The turn that asked, so a routine's results can quote the user's request.
             if (process.env.ALMA_THREAD_ID && process.env.ALMA_MESSAGE_ID) body.payload.sourceMessageId = process.env.ALMA_MESSAGE_ID;
             const job = await api('POST', '/api/cron/jobs', body);
+            if (asJson) return console.log(JSON.stringify(job, null, 2));
             const timezoneSuffix = job.scheduleType === 'cron' && job.payload?.timezone ? ` tz:${job.payload.timezone}` : '';
             const effortSuffix = job.payload?.reasoningEffort ? ` effort:${job.payload.reasoningEffort}` : '';
             console.log(`✅ Job created: ${job.id} "${job.name}" [${job.scheduleType}:${job.schedule}]${timezoneSuffix}${effortSuffix}`);
@@ -11759,13 +11764,14 @@ Without --squad: the squad of the project this folder is in.`;
             const id = args[2];
             if (!id || id.startsWith('--')) {
                 console.error(
-                    'Usage: alma cron update <id> [--bot SLUG|alma] [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--mcp SERVERS|none] [--timezone IANA_TZ] [--timeout 30m|0|default]'
+                    'Usage: alma cron update <id> [--bot SLUG|alma] [--name "..."] [--prompt "..."] [--schedule "..."] [--deliver-to CHAT_ID] [--via-agent on|off] [--mode main|isolated] [--model MODEL] [--reasoning-effort LEVEL|auto] [--mcp SERVERS|none] [--timezone IANA_TZ] [--timeout 30m|0|default] [--json]'
                 );
                 process.exit(1);
             }
-            const explicitBot = takeBot(3);
+            const { asJson, explicitBot } = cronFlags(3);
             const patch = { payload: {} };
             for (let i = 3; i < args.length; i++) {
+                if (args[i] === '--json') continue;
                 if (args[i] === '--name' && args[i + 1]) patch.name = args[++i];
                 else if (args[i] === '--prompt' && args[i + 1]) patch.payload.agentTurn = args[++i];
                 else if (args[i] === '--event' && args[i + 1]) patch.payload.systemEvent = args[++i];
@@ -11823,11 +11829,13 @@ Without --squad: the squad of the project this folder is in.`;
             if (deliveryTarget && (patch.payload.deliverTo !== undefined || patch.payload.deliveryPlatform !== undefined))
                 await validateDeliverTo(deliveryTarget, deliveryPlatform);
             if (Object.keys(patch.payload).length === 0) delete patch.payload;
-            if (explicitBot && !Object.keys(patch).length) {
+            if ((explicitBot || asJson) && !Object.keys(patch).length) {
+                if (asJson) return console.log(JSON.stringify(match, null, 2));
                 console.log(`✅ Job ${match.id.slice(0, 8)} already belongs to ${next || 'Alma'}.`);
                 return;
             }
             const updated = await api('PUT', `/api/cron/jobs/${match.id}`, patch);
+            if (asJson) return console.log(JSON.stringify(updated, null, 2));
             const timezoneSuffix = updated.scheduleType === 'cron' && updated.payload?.timezone ? ` tz:${updated.payload.timezone}` : '';
             const effortSuffix =
                 patch.payload && 'reasoningEffort' in patch.payload

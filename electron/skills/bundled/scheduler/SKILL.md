@@ -78,12 +78,12 @@ Use `alma bot list --json` to find an enabled bot. Check `alma cron list --json`
 
 ```bash
 alma cron add "Morning review" cron "0 9 * * 1-5" --bot researcher --mode main --prompt "Summarize open research questions."
-alma cron update JOB_ID --bot researcher        # move to this bot's DM
-alma cron edit JOB_ID --bot alma                # move back to Alma in a fresh chat per run
+alma cron update JOB_ID --bot researcher --json  # move to this bot's DM
+alma cron edit JOB_ID --bot alma --json          # move back to Alma in a fresh chat per run
 ```
 
 - A bot creating a job defaults to itself. An edit keeps the current owner unless the user asks to change it. Repeating the same owner preserves the job's chat and delivery.
-- Switching owners clears the previous chat and external delivery. Only set a new `--deliver-to` and platform when the user requested that destination. Verify the saved job with `alma cron list --json`.
+- Switching owners clears the previous chat and external delivery. Only set a new `--deliver-to` and platform when the user requested that destination. Use `--json` on `add`, `update` or `edit` to check the saved job, including its full ID and destination.
 - Check-ins and jobs routed through the personal agent have a fixed owner. A running job can reject a change with HTTP 409. Check its history and wait for completion before trying again.
 - Bot routines require the Go scheduler. If it is unavailable, report the error and leave the task with its current owner.
 
