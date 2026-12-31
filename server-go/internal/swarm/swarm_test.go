@@ -326,6 +326,64 @@ func TestAddCodeBuddyMember(t *testing.T) {
 	last("helper")
 }
 
+// A missing agent on the launch request would select the user's default
+// coding agent instead of the agy coordinator's agent.
+func TestAgyCoordinatorInheritsWithoutAgentFlag(t *testing.T) {
+	r := newRig(t)
+	r.herdr.panes[0].agent = "agy"
+	r.add("pane", "w1:p1", "name", "worker", "brief", "Do it.")
+	if s := r.herdr.startsCopy()[0]; s.Val("agent") != "agy" || s.Has("args") {
+		t.Fatal(jsonx.MarshalString(s))
+	}
+}
+
+func TestAddAgyMember(t *testing.T) {
+	r := newRig(t)
+	const model = "gemini-4-neon-high"
+	res := r.add("pane", "w1:p1", "name", "scout", "brief", "Look around.", "agent", "agy", "model", model)
+	r.add("pane", res.Added[0].Pane, "name", "helper", "brief", "Help scout.")
+	starts := r.herdr.startsCopy()
+	if len(starts) != 2 {
+		t.Fatal(len(starts))
+	}
+	for _, s := range starts {
+		if s.Val("agent") != "agy" || s.Val("lead_pane") != "w1:p1" || !reflect.DeepEqual(s.Val("args"), []any{"--model", model}) {
+			t.Fatal(jsonx.MarshalString(s))
+		}
+	}
+}
+
+func TestAgyBoardAndRevival(t *testing.T) {
+	r := newRig(t)
+	const model = "gemini-helium-medium"
+	r.add("pane", "w1:p1", "name", "scout", "agent", "agy", "model", model, "brief", "Read only.")
+	r.svc.Stop()
+	r.svc = r.make()
+	m := member(r.snap("pane", "w1:p1"), "scout")
+	if m["agent"] != "agy" || m["model"] != model || m["parent"] != Coordinator || m["pane"] != "w1:p2" {
+		t.Fatal(m)
+	}
+	r.herdr.mu.Lock()
+	r.herdr.panes = r.herdr.panes[:1]
+	r.herdr.mu.Unlock()
+	r.advance(120_000)
+	r.post("pane", "w1:p1", "text", "@scout check again")
+	r.svc.Sweep()
+	flush()
+	starts := r.herdr.startsCopy()
+	if len(starts) != 2 {
+		t.Fatal(len(starts))
+	}
+	for _, s := range starts {
+		if s.Val("agent") != "agy" || s.Val("lead_pane") != "w1:p1" || !reflect.DeepEqual(s.Val("args"), []any{"--model", model}) || !strings.Contains(str(s.Val("text")), "alma swarm help") {
+			t.Fatal(jsonx.MarshalString(s))
+		}
+	}
+	if r.snap("pane", "w1:p3")["me"] != "scout" {
+		t.Fatal("revived pane did not rejoin the board")
+	}
+}
+
 func TestAddCoordinatorAndBrief(t *testing.T) {
 	r := newRig(t)
 	res := r.add("pane", "w1:p1", "name", "parser", "brief", "You own src/parser.rs.", "title", "Parser rewrite")

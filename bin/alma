@@ -8677,7 +8677,7 @@ Without --squad: the squad of the project this folder is in.`;
         };
         const pane = herdrChatPane();
         const usage = `Usage: alma swarm <command> (run inside a herdr chat)
-  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi|codebuddy] [--model M]
+  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi|codebuddy|agy] [--model M]
              [--workspace inherit|share|branch] [--channel C …] [--cwd DIR] [--title "…"]
   post "<text with @name>" [--channel C]
   read [--since N] [--mentions]

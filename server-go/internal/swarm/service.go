@@ -86,7 +86,7 @@ type Options struct {
 	Git func(dir string, args ...string) (string, error)
 }
 
-var agents = []string{"claude", "codex", "pi", "codebuddy"}
+var agents = []string{"claude", "codex", "pi", "codebuddy", "agy"}
 
 const (
 	tickMS = 5_000
