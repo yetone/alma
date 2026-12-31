@@ -953,6 +953,16 @@ func (a *App) bdMutateOf(st *bdState, method, path string, body any, done func(c
 			}
 			if err == nil && out.Card != nil {
 				if cd := st.card(out.Card.ID); cd != nil {
+					if st.detail == cd.ID {
+						// The refresh below will see the returned card as its
+						// baseline. Reconcile the open form before replacing it.
+						st.refreshCardForm(cd, out.Card)
+						if fields, ok := body.(map[string]any); ok && (fields["column"] != nil || fields["hold"] != nil) {
+							// Starting a card releases it. Preparing Autopilot
+							// parks it. Both supersede the draft's hold switch.
+							st.detForm.hold = out.Card.Hold
+						}
+					}
 					*cd = *out.Card
 				} else if out.Card.BoardID == st.boardID {
 					st.cards = append(st.cards, *out.Card)

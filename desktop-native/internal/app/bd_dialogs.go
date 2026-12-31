@@ -567,6 +567,13 @@ func (st *bdState) cardForm(cd *bdCard) bdForm {
 	return f
 }
 
+// A field that still shows the previous value has no local edit to keep.
+func bdFollowField[T comparable](field *T, before, next T) {
+	if *field == before {
+		*field = next
+	}
+}
+
 // A board_changed can come from the CLI or another window. Follow the
 // assignment on the server unless the person is editing it here, and
 // always follow a launch. Closing the dialog must not restore a stale
@@ -576,22 +583,55 @@ func (st *bdState) refreshCardForm(before, cd *bdCard) {
 		return
 	}
 	f := &st.detForm
-	if f.name == before.Title {
-		f.name = cd.Title
-	}
-	if f.body == before.Body {
-		f.body = cd.Body
-	}
-	if f.hold == before.Hold {
-		f.hold = cd.Hold
-	}
-	if f.executor.same(cd.executor()) || cd.canLink() && !f.executor.same(before.executor()) {
+	bdFollowField(&f.name, before.Title, cd.Title)
+	bdFollowField(&f.body, before.Body, cd.Body)
+	bdFollowField(&f.hold, before.Hold, cd.Hold)
+	if !f.executor.same(cd.executor()) {
+		if cd.canLink() && !f.executor.same(before.executor()) {
+			return // the local assignment is still being picked
+		}
+		next := st.cardForm(cd)
+		next.name, next.body, next.hold = f.name, f.body, f.hold
+		next.ups, next.err = f.ups, f.err
+		*f = next
 		return
 	}
+	f.executor = cd.executor() // the same target may have a new name
+	if f.executor.kind() != "agent" {
+		return
+	}
+	// All coding agents share the same executor identity. Compare each
+	// setting with the last snapshot, including inherited Autopilot values
+	// from before the board refresh, so closing never reverts another edit.
+	var prev bdForm
+	bdFillVerifyForm(&prev, before.Verify, f.initialPolicy, before.WorktreeBase, before.WorktreeMode)
 	next := st.cardForm(cd)
-	next.name, next.body, next.hold = f.name, f.body, f.hold
-	next.ups, next.err = f.ups, f.err
-	*f = next
+	bdFollowField(&f.place, bdPlaceOf(before.Workspace, before.SpaceDir, before.Cwd), next.place)
+	bdFollowField(&f.agent, before.Agent, next.agent)
+	bdFollowField(&f.model, before.Model, next.model)
+	bdFollowField(&f.effort, before.ReasoningEffort, next.effort)
+	bdFollowField(&f.worktreeBase, prev.worktreeBase, next.worktreeBase)
+	bdFollowField(&f.worktreeMode, prev.worktreeMode, next.worktreeMode)
+	bdFollowField(&f.verifyMode, prev.verifyMode, next.verifyMode)
+	bdFollowField(&f.verifyCmd, prev.verifyCmd, next.verifyCmd)
+	bdFollowField(&f.verifyGoal, prev.verifyGoal, next.verifyGoal)
+	bdFollowField(&f.frozenPaths, prev.frozenPaths, next.frozenPaths)
+	bdFollowField(&f.simplicityBias, prev.simplicityBias, next.simplicityBias)
+	bdFollowField(&f.reviewGate, prev.reviewGate, next.reviewGate)
+	bdFollowField(&f.metricName, prev.metricName, next.metricName)
+	bdFollowField(&f.metricUnit, prev.metricUnit, next.metricUnit)
+	bdFollowField(&f.metricParser, prev.metricParser, next.metricParser)
+	bdFollowField(&f.metricPattern, prev.metricPattern, next.metricPattern)
+	bdFollowField(&f.metricDir, prev.metricDir, next.metricDir)
+	bdFollowField(&f.metricTarget, prev.metricTarget, next.metricTarget)
+	bdFollowField(&f.autopilotOn, prev.autopilotOn, next.autopilotOn)
+	bdFollowField(&f.keepOrRevert, prev.keepOrRevert, next.keepOrRevert)
+	bdFollowField(&f.tracksCount, prev.tracksCount, next.tracksCount)
+	bdFollowField(&f.syncMode, prev.syncMode, next.syncMode)
+	bdFollowField(&f.maxAttempts, prev.maxAttempts, next.maxAttempts)
+	bdFollowField(&f.maxWallMin, prev.maxWallMin, next.maxWallMin)
+	bdFollowField(&f.maxCostUSD, prev.maxCostUSD, next.maxCostUSD)
+	f.initialPolicy = next.initialPolicy
 }
 
 // bdCardEdits is what the details changed, as PATCH fields.
