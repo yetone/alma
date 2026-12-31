@@ -27,6 +27,9 @@ func accountJSON(x AgentAccount) *jsonx.Object {
 	if email != "" {
 		o.Set("email", email)
 	}
+	if x.Command != "" {
+		o.Set("command", x.Command)
+	}
 	return o
 }
 
@@ -51,25 +54,60 @@ func (s *Service) accountsList(w http.ResponseWriter, r *http.Request, _ []byte,
 	return nil
 }
 
-// accountAdd is POST /api/herdr/accounts {agent, name, dir?}.
+// accountAdd is POST /api/herdr/accounts {agent, name, dir?, command?}.
 func (s *Service) accountAdd(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
 		rpcError(w, r, 400, "bad_request", "expected a JSON object")
 		return nil
 	}
-	x, err := s.Runtime.Accounts.Add(trimmedStr(b.Val("agent")), trimmedStr(b.Val("name")), trimmedStr(b.Val("dir")))
+	cmd := ""
+	if b.Has("command") && b.Val("command") != nil {
+		raw, ok := b.Val("command").(string)
+		if !ok {
+			rpcError(w, r, 400, "account_command", "command must be a string")
+			return nil
+		}
+		cmd = raw
+	}
+	x, err := s.Runtime.Accounts.AddWithCommand(trimmedStr(b.Val("agent")), trimmedStr(b.Val("name")), trimmedStr(b.Val("dir")), cmd)
 	return s.accountAnswer(w, r, x, err)
 }
 
-// accountRename is PUT /api/herdr/accounts/:id {name}.
+// accountRename is PUT /api/herdr/accounts/:id {name?, command?}.
 func (s *Service) accountRename(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	b, ok := b88Body(r, body, over)
 	if !ok {
 		rpcError(w, r, 400, "bad_request", "expected a JSON object")
 		return nil
 	}
-	x, err := s.Runtime.Accounts.Rename(router.Param(r, "id"), trimmedStr(b.Val("name")))
+	id := router.Param(r, "id")
+	hasName, hasCmd := b.Has("name"), b.Has("command")
+	if !hasName && !hasCmd {
+		rpcError(w, r, 400, "bad_request", "name or command is required")
+		return nil
+	}
+	var (
+		x   AgentAccount
+		err error
+	)
+	if hasCmd {
+		cmd := ""
+		if b.Val("command") != nil {
+			raw, ok := b.Val("command").(string)
+			if !ok {
+				rpcError(w, r, 400, "account_command", "command must be a string")
+				return nil
+			}
+			cmd = raw
+		}
+		if x, err = s.Runtime.Accounts.SetCommand(id, cmd); err != nil {
+			return s.accountAnswer(w, r, x, err)
+		}
+	}
+	if hasName {
+		x, err = s.Runtime.Accounts.Rename(id, trimmedStr(b.Val("name")))
+	}
 	return s.accountAnswer(w, r, x, err)
 }
 

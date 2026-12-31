@@ -20,6 +20,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,11 @@ type AgentAccount struct {
 	// Dir is the agent's folder, exactly as it is given to the agent:
 	// Claude Code names its keychain entry after this very text.
 	Dir string
+	// Command is an optional absolute executable path (such as a route-guard
+	// wrapper) run instead of the bare agent name for this account. When set,
+	// agent.start checks that the path is present and executable before typing
+	// into the shell, refusing to fall back to the bare binary.
+	Command string
 }
 
 // accountVar is the variable that gives agent another folder, "" for an
@@ -156,6 +162,14 @@ func readAccounts(file string) []AgentAccount {
 			continue
 		}
 		c := AgentAccount{ID: jsStr(x.Val("id")), Name: jsStr(x.Val("name")), Agent: jsStr(x.Val("agent")), Dir: jsStr(x.Val("dir"))}
+		if rawCmd := x.Val("command"); rawCmd != nil {
+			s, ok := rawCmd.(string)
+			if !ok {
+				// Fail closed: do not drop a malformed command and run the bare binary.
+				continue
+			}
+			c.Command = strings.TrimSpace(s)
+		}
 		if c.ID == "" || c.Name == "" || accountVar(c.Agent) == "" || accountDirWhy(c.Dir) != "" {
 			continue
 		}
@@ -168,7 +182,11 @@ func (a *AgentAccounts) save(list []AgentAccount) error {
 	if a.file != "" {
 		items := make([]any, 0, len(list))
 		for _, x := range list {
-			items = append(items, obj("id", x.ID, "name", x.Name, "agent", x.Agent, "dir", x.Dir))
+			item := obj("id", x.ID, "name", x.Name, "agent", x.Agent, "dir", x.Dir)
+			if x.Command != "" {
+				item.Set("command", x.Command)
+			}
+			items = append(items, item)
 		}
 		if err := writeWhole(a.file, strconv.Itoa(os.Getpid()), jsonx.Marshal(obj("accounts", items))); err != nil {
 			return err
@@ -186,7 +204,66 @@ type badAccount struct{ Code, Msg string }
 
 func (e badAccount) Error() string { return e.Msg }
 
-func badFolder(msg string) error { return badAccount{"account_folder", msg} }
+func badFolder(msg string) error  { return badAccount{"account_folder", msg} }
+func badCommand(msg string) error { return badAccount{"account_command", msg} }
+
+// accountCommandWhy is why cmd can't be an explicit launcher path, "" when it can.
+func accountCommandWhy(cmd string) string {
+	if !filepath.IsAbs(cmd) {
+		return "the command must be a full path"
+	}
+	if strings.IndexFunc(cmd, unicode.IsControl) >= 0 || strings.Contains(cmd, `"`) || !utf8.ValidString(cmd) {
+		return "the command path can't be used"
+	}
+	return ""
+}
+
+// checkAccountCommand verifies an explicit launcher path exists and is executable.
+func checkAccountCommand(cmd string) error {
+	if why := accountCommandWhy(cmd); why != "" {
+		return badCommand(why)
+	}
+	st, err := os.Stat(cmd)
+	if err != nil {
+		return badCommand("the command can't be reached: " + err.Error())
+	}
+	if st.IsDir() {
+		return badCommand("the command is a folder, not an executable")
+	}
+	if runtime.GOOS != "windows" && st.Mode()&0o111 == 0 {
+		return badCommand("the command is not executable")
+	}
+	return nil
+}
+
+func resolveAccountCommand(home, cmd string) (string, error) {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return "", nil
+	}
+	if cmd == "~" || strings.HasPrefix(cmd, "~/") || strings.HasPrefix(cmd, `~\`) {
+		cmd = filepath.Join(home, cmd[1:])
+	}
+	if why := accountCommandWhy(cmd); why != "" {
+		return "", badCommand(why)
+	}
+	cmd = filepath.Clean(cmd)
+	if err := checkAccountCommand(cmd); err != nil {
+		return "", err
+	}
+	return cmd, nil
+}
+
+// accountCommandWord formats an explicit launcher path for shell.
+func accountCommandWord(shell, cmd string) string {
+	switch shell {
+	case "pwsh", "powershell":
+		return "& '" + strings.ReplaceAll(cmd, "'", "''") + "'"
+	case "cmd":
+		return `"` + cmd + `"`
+	}
+	return shellQuote(cmd)
+}
 
 // accountDirWhy is why dir can't be an agent's folder, "" when it can: it is
 // typed at a shell, which a line break would end early.
@@ -216,10 +293,19 @@ var notSlug = lazyre.New(`[^a-z0-9]+`)
 // Add makes an account. dir "" is a new folder beside the default one,
 // named after the account.
 func (a *AgentAccounts) Add(agent, name, dir string) (AgentAccount, error) {
+	return a.AddWithCommand(agent, name, dir, "")
+}
+
+// AddWithCommand makes an account with an optional explicit launcher path.
+func (a *AgentAccounts) AddWithCommand(agent, name, dir, command string) (AgentAccount, error) {
 	if accountVar(agent) == "" {
 		return AgentAccount{}, badAccount{"bad_request", "accounts are for claude and codex"}
 	}
 	name, err := accountName(name)
+	if err != nil {
+		return AgentAccount{}, err
+	}
+	command, err = resolveAccountCommand(a.home, command)
 	if err != nil {
 		return AgentAccount{}, err
 	}
@@ -267,7 +353,7 @@ func (a *AgentAccounts) Add(agent, name, dir string) (AgentAccount, error) {
 		}
 		shareAccountFiles(agent, base, dir)
 	}
-	x := AgentAccount{ID: a.freeID(), Name: name, Agent: agent, Dir: dir}
+	x := AgentAccount{ID: a.freeID(), Name: name, Agent: agent, Dir: dir, Command: command}
 	return x, a.save(append(slices.Clone(a.list), x))
 }
 
@@ -314,6 +400,25 @@ func (a *AgentAccounts) Rename(id, name string) (AgentAccount, error) {
 	}
 	list := slices.Clone(a.list)
 	list[i].Name = name
+	return list[i], a.save(list)
+}
+
+// SetCommand updates or clears (when command is "") the account's explicit
+// launcher path.
+func (a *AgentAccounts) SetCommand(id, command string) (AgentAccount, error) {
+	command, err := resolveAccountCommand(a.home, command)
+	if err != nil {
+		return AgentAccount{}, err
+	}
+	a.List()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	i := slices.IndexFunc(a.list, func(x AgentAccount) bool { return x.ID == id })
+	if i < 0 {
+		return AgentAccount{}, errNoAccount
+	}
+	list := slices.Clone(a.list)
+	list[i].Command = command
 	return list[i], a.save(list)
 }
 

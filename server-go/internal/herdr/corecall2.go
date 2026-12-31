@@ -886,6 +886,13 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	} else if asked != "" {
 		return nil, &RPCError{Code: "invalid_params", Message: "accounts are kept on each computer: this one's can't be used on another"}
 	}
+	cmd := kind
+	if onOne && account.Command != "" {
+		if err := checkAccountCommand(account.Command); err != nil {
+			return nil, &RPCError{Code: "account_command", Message: "account " + account.Name + " command unavailable: " + err.Error()}
+		}
+		cmd = account.Command
+	}
 	if err := s.waitForShellPrompt(pane); err != nil {
 		return nil, err
 	}
@@ -924,10 +931,16 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 	}
 	// What the screen said before: a "command not found" already there is an older one.
 	before, _ := s.screenText(pane)
-	missingBefore := len(CommandNotFound(before, kind))
+	missingBefore := len(CommandNotFound(before, cmd))
 	conflictsBefore := len(ArgConflict(before))
+	shell := shellNameOf(t)
 	words := make([]string, 0, len(args)+1)
-	for _, w := range append([]string{kind}, args...) {
+	if onOne && account.Command != "" {
+		words = append(words, accountCommandWord(shell, cmd))
+	} else {
+		words = append(words, shellQuote(kind))
+	}
+	for _, w := range args {
 		words = append(words, shellQuote(w))
 	}
 	goalAsk := 0.0
@@ -939,7 +952,7 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 		line = withEnvVars(shellNameOf(t), line, env)
 	}
 	if onOne {
-		line = onAccount(shellNameOf(t), line, account)
+		line = onAccount(shell, line, account)
 	}
 	if err := s.typeInto(pane, line+"\r", t); err != nil {
 		return nil, err
@@ -997,8 +1010,8 @@ func (s *CoreSource) startAgent(pane string, p *jsonx.Object) (any, error) {
 			// in 30 s.
 			if round%4 == 0 {
 				screen, _ := s.screenText(pane)
-				if missing := CommandNotFound(screen, kind); len(missing) > missingBefore {
-					return nil, &RPCError{Code: "agent_not_found", Message: kind + " isn't installed there: " + missing[len(missing)-1]}
+				if missing := CommandNotFound(screen, cmd); len(missing) > missingBefore {
+					return nil, &RPCError{Code: "agent_not_found", Message: cmd + " isn't installed there: " + missing[len(missing)-1]}
 				}
 				if conflicts := ArgConflict(screen); len(conflicts) > conflictsBefore {
 					return nil, &RPCError{Code: "invalid_args", Message: kind + " rejected launch arguments (check your shell alias or wrapper): " + conflicts[len(conflicts)-1]}

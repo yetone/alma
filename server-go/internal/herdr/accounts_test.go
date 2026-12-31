@@ -427,3 +427,124 @@ func TestSignInScreensWaitOnThePerson(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountCommandRoundTripAndFailClosed(t *testing.T) {
+	home := t.TempDir()
+	a := accountsIn(t, home)
+
+	wrapper := filepath.Join(home, "bin with space", "claude-guard")
+	writeAt(t, "#!/bin/sh\nexit 0\n", home, "bin with space", "claude-guard")
+	if err := os.Chmod(wrapper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nonExec := filepath.Join(home, "not-exec")
+	writeAt(t, "#!/bin/sh\n", home, "not-exec")
+	if err := os.Chmod(nonExec, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reject relative, missing, directory, and (on Unix) non-executable paths.
+	badPaths := []string{"claude", "./claude", filepath.Join(home, "missing"), home}
+	if runtime.GOOS != "windows" {
+		badPaths = append(badPaths, nonExec)
+	}
+	for _, bad := range badPaths {
+		if _, err := a.AddWithCommand("claude", "Bad", "", bad); err == nil {
+			t.Errorf("AddWithCommand(%q) unexpectedly succeeded", bad)
+		}
+	}
+
+	acct, err := a.AddWithCommand("claude", "Work", "", wrapper)
+	if err != nil {
+		t.Fatalf("AddWithCommand: %v", err)
+	}
+	if acct.Command != wrapper {
+		t.Fatalf("Command = %q, want %q", acct.Command, wrapper)
+	}
+
+	// Rename preserves Command and persists across reload.
+	renamed, err := a.Rename(acct.ID, "Work-JP")
+	if err != nil || renamed.Command != wrapper {
+		t.Fatalf("Rename: %+v %v", renamed, err)
+	}
+	reloaded := NewAgentAccounts(a.file, home, nil)
+	got, ok := reloaded.Get(acct.ID)
+	if !ok || got.Command != wrapper {
+		t.Fatalf("reloaded account = %+v %v, want Command=%q", got, ok, wrapper)
+	}
+
+	// agent.start invokes the explicit wrapper path on zsh and /bin/sh alike.
+	for _, shell := range []string{"zsh", "sh"} {
+		t.Run("shell="+shell, func(t *testing.T) {
+			hc := &ccall2HC{terminals: []any{leftTerm(t, "", shell)}, screens: obj("t1", []any{"$ "}), gets: map[string]int{}}
+			src := leftSource(t, hc, false, "")
+			src.accounts = reloaded
+			_, _ = src.Call("agent.start", obj("pane_id", "hc:t1", "kind", "claude", "account", acct.ID, "args", []any{"--model", "opus"}, "timeout_ms", 1000.0), time.Second)
+			want := "CLAUDE_CONFIG_DIR=" + shellQuote(acct.Dir) + " " + shellQuote(wrapper) + " --model opus\r"
+			var typed []string
+			for _, call := range hc.calls {
+				if l := asList(call); len(l) > 2 && l[0] == "type" {
+					typed = append(typed, ccStr(l[2]))
+				}
+			}
+			if !slices.Contains(typed, want) {
+				t.Errorf("typed %q, want %q", typed, want)
+			}
+		})
+	}
+
+	// Fail closed: if wrapper disappears after registration, agent.start refuses
+	// before typing anything into the terminal (never falls back to bare claude).
+	if err := os.Remove(wrapper); err != nil {
+		t.Fatal(err)
+	}
+	hc := &ccall2HC{terminals: []any{leftTerm(t, "", "sh")}, screens: obj("t1", []any{"$ "}), gets: map[string]int{}}
+	src := leftSource(t, hc, false, "")
+	src.accounts = reloaded
+	_, err = src.Call("agent.start", obj("pane_id", "hc:t1", "kind", "claude", "account", acct.ID, "timeout_ms", 1000.0), time.Second)
+	if err == nil || !strings.Contains(err.Error(), "command unavailable") {
+		t.Fatalf("expected fail-closed error when wrapper missing, got %v", err)
+	}
+	for _, call := range hc.calls {
+		if l := asList(call); len(l) > 0 && l[0] == "type" {
+			t.Errorf("typed %v even though wrapper was missing", l)
+		}
+	}
+
+	// Shell formatting helpers across shells.
+	if got := accountCommandWord("pwsh", `C:\a b\guard.exe`); got != `& 'C:\a b\guard.exe'` {
+		t.Errorf("pwsh command word = %q", got)
+	}
+	if got := accountCommandWord("cmd", `C:\a b\guard.exe`); got != `"C:\a b\guard.exe"` {
+		t.Errorf("cmd command word = %q", got)
+	}
+}
+
+func TestAccountCommandRoutes(t *testing.T) {
+	t.Cleanup(func() { herdrtranscript.SetAccountDirs(nil, nil); herdrtranscript.SetAccountNames(nil) })
+	dir, home := t.TempDir(), t.TempDir()
+	wrapper := filepath.Join(home, "guard")
+	writeAt(t, "#!/bin/sh\nexit 0\n", home, "guard")
+	if err := os.Chmod(wrapper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	snap := jobj(t, `{"workspaces":[],"tabs":[],"panes":[]}`)
+	r, _ := routeRuntime(t, dir, home, snap, func(int) {})
+	reg := router.New("")
+	s := &Service{DataDir: dir, Hub: newHub().hub, Runtime: r}
+	s.Register(reg)
+
+	made := objOf(routetest.Obj(t, reg, "POST", "/api/herdr/accounts", `{"agent":"claude","name":"JP","command":`+js(wrapper)+`}`, 200).Val("account"))
+	id, _ := strAt(made, "id")
+	if got, _ := strAt(made, "command"); got != wrapper {
+		t.Fatalf("POST command = %q, want %q", got, wrapper)
+	}
+	// Reject non-string or relative command.
+	routetest.Obj(t, reg, "POST", "/api/herdr/accounts", `{"agent":"claude","name":"Bad","command":"claude"}`, 400)
+	routetest.Obj(t, reg, "PUT", "/api/herdr/accounts/"+id, `{"command":123}`, 400)
+	// Clear command via PUT.
+	cleared := objOf(routetest.Obj(t, reg, "PUT", "/api/herdr/accounts/"+id, `{"command":""}`, 200).Val("account"))
+	if cleared.Has("command") {
+		t.Fatalf("expected command cleared, got %v", cleared)
+	}
+}
