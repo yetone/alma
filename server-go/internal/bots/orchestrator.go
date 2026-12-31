@@ -1389,11 +1389,18 @@ func (o *Orchestrator) roomError(ctx context.Context, host RoomHost, threadID, e
 
 // ApproveAndStartGoal moves the active goal to executing and dispatches ready tasks.
 func (o *Orchestrator) ApproveAndStartGoal(ctx context.Context, roomThreadID string) (*BotGoal, []DispatchedRunInfo, error) {
+	return o.startGoal(ctx, roomThreadID, false)
+}
+
+func (o *Orchestrator) startGoal(ctx context.Context, roomThreadID string, respectLimits bool) (*BotGoal, []DispatchedRunInfo, error) {
 	goal, err := o.Goals.SetGoalStatus(ctx, roomThreadID, "executing")
 	if err != nil {
 		return nil, nil, err
 	}
-	dispatched := o.DispatchReadyGoalTasks(ctx, roomThreadID)
+	if goal == nil {
+		return nil, nil, berr(404, "No active goal in this room")
+	}
+	dispatched := o.dispatchReadyGoalTasks(ctx, roomThreadID, goal.ID, respectLimits)
 	fresh, _ := o.Goals.GetGoalByID(ctx, goal.ID)
 	if fresh != nil {
 		goal = fresh
@@ -1401,7 +1408,8 @@ func (o *Orchestrator) ApproveAndStartGoal(ctx context.Context, roomThreadID str
 	return goal, dispatched, nil
 }
 
-// DispatchReadyGoalTasks launches background runs for all todo tasks whose deps are done.
+// DispatchReadyGoalTasks explicitly runs ready tasks even in a paused room.
+// Automatic dispatch must pass the triggering goal ID and respect limits.
 func (o *Orchestrator) DispatchReadyGoalTasks(ctx context.Context, roomThreadID string) []DispatchedRunInfo {
 	return o.dispatchReadyGoalTasks(ctx, roomThreadID, "", false)
 }

@@ -3,6 +3,7 @@ package bots
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -211,6 +212,122 @@ func TestBoardGoalCascadeRespectsLimits(t *testing.T) {
 	}
 }
 
+func TestBoardGoalHTTPTaskCascadeWhilePaused(t *testing.T) {
+	ctx := t.Context()
+	o, h, room := boardRoomStore(t)
+	id := room.ThreadID
+	defer o.StopRoom(id)
+	if _, err := o.StartBoardGoal(ctx, room, BoardGoal{Title: "Draft"}); err != nil {
+		t.Fatal(err)
+	}
+	call := roomRouteCaller(t, o)
+	path := "/api/rooms/" + id
+	add := func(title string, deps ...string) BotGoalTask {
+		t.Helper()
+		rec := call("POST", path+"/goal/tasks", map[string]any{"title": title, "dependsOn": deps}, nil)
+		var task BotGoalTask
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &task) != nil || task.ID == "" {
+			t.Fatalf("add %s: %d %s", title, rec.Code, rec.Body.String())
+		}
+		return task
+	}
+	// A coordinator adds a parallel task via alma room task add. Its
+	// completion must not count as an explicit Room Start.
+	parallel := add("Review")
+	next := add("Publish", parallel.ID)
+	if parallel.Status != "running" || next.Status != "todo" || len(h.dispatched) != 2 {
+		t.Fatalf("unexpected initial tasks: %+v %+v", parallel, next)
+	}
+	if _, err := o.PauseRoom(ctx, id, "hold"); err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range []string{h.dispatched[0].GoalTaskID, parallel.ID} {
+		o.OnBackgroundRunFinished(ctx, id, task, "run_"+task, "th_"+task, "done", "Ready", "")
+	}
+	blocked, err := o.Goals.GetTaskByID(ctx, next.ID)
+	if err != nil || blocked == nil || blocked.Status != "todo" || blocked.RunID != nil || len(h.dispatched) != 2 {
+		t.Fatalf("cascade during pause: %+v %v", blocked, err)
+	}
+	// The room stays paused across a restart, even when another ready
+	// task arrives before its coordinator resumes it.
+	o = NewOrchestrator(o.Registry)
+	o.Attach(h)
+	defer o.StopRoom(id)
+	call = roomRouteCaller(t, o)
+	extra := add("Proofread")
+	if extra.Status != "todo" || extra.RunID != nil || len(h.dispatched) != 2 {
+		t.Fatalf("task started during pause: %+v", extra)
+	}
+	for range 2 {
+		if rec := call("POST", path+"/resume", nil, nil); rec.Code != 200 {
+			t.Fatalf("resume: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	count := map[string]int{}
+	for _, run := range h.dispatched {
+		count[run.GoalTaskID]++
+	}
+	if len(h.dispatched) != 4 || count[next.ID] != 1 || count[extra.ID] != 1 {
+		t.Fatalf("expected each pending task once: %v", count)
+	}
+}
+
+func TestBoardGoalAutomaticDispatchChecksMemberBudget(t *testing.T) {
+	for _, trigger := range []string{"add task", "complete task", "goal status", "room reply"} {
+		t.Run(trigger, func(t *testing.T) {
+			ctx := t.Context()
+			o, h, room := boardRoomStore(t)
+			id := room.ThreadID
+			defer o.StopRoom(id)
+			goalID, err := o.StartBoardGoal(ctx, room, BoardGoal{Title: "Draft"})
+			if err != nil || len(h.dispatched) != 1 {
+				t.Fatalf("start: %v, %d dispatches", err, len(h.dispatched))
+			}
+			zero := 0.0
+			if _, err := o.Registry.UpdateBot(ctx, DefaultBotID, UpdateBotInput{DailyBudgetUsd: &zero}); err != nil {
+				t.Fatal(err)
+			}
+			call := roomRouteCaller(t, o)
+			request := func(method, path string, body any) {
+				t.Helper()
+				rec := call(method, "/api/rooms/"+id+"/goal/"+path, body, nil)
+				if rec.Code != 200 {
+					t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body.String())
+				}
+			}
+			first := h.dispatched[0].GoalTaskID
+			if trigger == "room reply" || trigger == "goal status" {
+				if _, err := o.Goals.AddTask(ctx, id, AddGoalTaskInput{Title: "Review"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch trigger {
+			case "add task":
+				request("POST", "tasks", map[string]string{"title": "Review"})
+			case "complete task":
+				request("POST", "tasks", map[string]any{"title": "Review", "dependsOn": []string{first}})
+				request("PUT", "tasks/"+first, map[string]string{"status": "done"})
+			case "goal status":
+				request("POST", "status", map[string]string{"status": "executing"})
+			case "room reply":
+				o.afterRoomPost(ctx, h, id, room.Members[0].BotID)
+			}
+			goal, err := o.Goals.GetGoalByID(ctx, goalID)
+			if err != nil || goal == nil || len(goal.Tasks) != 2 || len(h.dispatched) != 1 {
+				t.Fatalf("expected only the original run: %d dispatches, %v", len(h.dispatched), err)
+			}
+			for _, task := range goal.Tasks {
+				if task.ID == first {
+					continue
+				}
+				if task.Status != "failed" || task.RunID != nil || task.ResultSummary == nil || !strings.Contains(*task.ResultSummary, "daily budget") {
+					t.Fatalf("missing budget failure: %+v", task)
+				}
+			}
+		})
+	}
+}
+
 func TestBoardGoalDirectCompletionChecksOwner(t *testing.T) {
 	ctx := t.Context()
 	o, h, room := boardRoomStore(t)
@@ -230,9 +347,25 @@ func TestBoardGoalDirectCompletionChecksOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, runs, err := o.ApproveAndStartGoal(ctx, id)
-	if err != nil || len(runs) != 1 {
-		t.Fatalf("native start: %+v %v", runs, err)
+	call := roomRouteCaller(t, o)
+	start := func(headers map[string]string) []DispatchedRunInfo {
+		t.Helper()
+		rec := call("POST", "/api/rooms/"+id+"/goal/start", nil, headers)
+		var result struct{ Dispatched []DispatchedRunInfo }
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil {
+			t.Fatalf("start: %d %s", rec.Code, rec.Body.String())
+		}
+		return result.Dispatched
+	}
+	token := o.Tokens.Issue(TurnTokenIdentity{BotID: DefaultBotID, RoomThreadID: id})
+	for _, headers := range []map[string]string{{"X-Alma-Turn-Token": token}, {"X-Alma-Tool-Call-Id": "tool"}} {
+		if runs := start(headers); len(runs) != 0 || len(h.dispatched) != 0 {
+			t.Fatalf("tool overrode pause: %+v", runs)
+		}
+	}
+	runs := start(nil)
+	if len(runs) != 1 {
+		t.Fatalf("native start: %+v", runs)
 	}
 	run := runs[0]
 	o.OnBackgroundRunFinished(ctx, "wrong-room", first.ID, run.ID, run.ThreadID, "done", "stale", "")
