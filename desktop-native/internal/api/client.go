@@ -33,25 +33,35 @@ type Client struct {
 
 	reval *revalidateCache // shared by copies of the Client (y1.go)
 
-	sessionMu    sync.RWMutex
-	sessionToken string
+	session *sessionTokenBox // shared by copies of the Client (y1.go)
+}
+
+type sessionTokenBox struct {
+	mu    sync.RWMutex
+	token string
 }
 
 func (c *Client) SetSessionToken(tok string) {
-	c.sessionMu.Lock()
-	c.sessionToken = strings.TrimSpace(tok)
-	c.sessionMu.Unlock()
+	if c == nil || c.session == nil {
+		return
+	}
+	c.session.mu.Lock()
+	c.session.token = strings.TrimSpace(tok)
+	c.session.mu.Unlock()
 }
 
 func (c *Client) SessionToken() string {
-	c.sessionMu.RLock()
-	defer c.sessionMu.RUnlock()
-	return c.sessionToken
+	if c == nil || c.session == nil {
+		return ""
+	}
+	c.session.mu.RLock()
+	defer c.session.mu.RUnlock()
+	return c.session.token
 }
 
 // NewClient returns a client for base, e.g. http://127.0.0.1:23001.
 func NewClient(base string) *Client {
-	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}, reval: &revalidateCache{}}
+	return &Client{Base: strings.TrimRight(base, "/"), HTTP: &http.Client{Timeout: 60 * time.Second}, reval: &revalidateCache{}, session: &sessionTokenBox{}}
 }
 
 // Error is a non-2xx response ({"error": "..."}). Code is the reason's name

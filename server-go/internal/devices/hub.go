@@ -15,7 +15,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -1291,10 +1290,9 @@ func (h *Hub) ComputerStatusForAccount(accountID string) ComputerStatus {
 		ServerVersion: h.cfg.ServerVersion,
 		BwrapEnabled:  h.cfg.BwrapEnabled,
 	}
-	var fs syscall.Statfs_t
-	if err := syscall.Statfs(h.cfg.DiskPath, &fs); err == nil {
-		st.DiskFreeBytes = fs.Bavail * uint64(fs.Bsize)
-		st.DiskTotalBytes = fs.Blocks * uint64(fs.Bsize)
+	if free, total, ok := diskUsage(h.cfg.DiskPath); ok {
+		st.DiskFreeBytes = free
+		st.DiskTotalBytes = total
 	}
 	if accountID != "" && h.cfg.VNCStatusForAccount != nil {
 		st.VNCRunning, st.VNCTakeover, st.VNCAvailable = h.cfg.VNCStatusForAccount(accountID)

@@ -24,7 +24,7 @@ import (
 
 func setupTenantTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "tenant.db"))
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "tenant.db")+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func setupTenantTestDB(t *testing.T) *sql.DB {
 			title TEXT NOT NULL,
 			description TEXT NOT NULL DEFAULT '',
 			mode TEXT NOT NULL DEFAULT 'group',
-			lead_bot_id TEXT,
+			lead_bot_id TEXT REFERENCES bots(id) ON DELETE SET NULL,
 			max_consecutive_turns INTEGER NOT NULL DEFAULT 8,
 			budget_usd REAL,
 			spent_usd REAL NOT NULL DEFAULT 0,
@@ -123,10 +123,23 @@ func setupTenantTestDB(t *testing.T) *sql.DB {
 		)`,
 		`CREATE TABLE bot_room_members (
 			room_thread_id TEXT NOT NULL,
-			bot_id TEXT NOT NULL,
+			bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
 			role TEXT NOT NULL DEFAULT 'member',
 			joined_at TEXT NOT NULL,
 			PRIMARY KEY (room_thread_id, bot_id)
+		)`,
+		`CREATE TABLE bot_group_memberships (
+			id TEXT PRIMARY KEY,
+			bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+			target_kind TEXT NOT NULL,
+			platform TEXT NOT NULL,
+			target_id TEXT NOT NULL,
+			target_name TEXT,
+			mode TEXT NOT NULL DEFAULT 'on_mention',
+			enabled INTEGER NOT NULL DEFAULT 1,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			UNIQUE (bot_id, target_kind, platform, target_id)
 		)`,
 		`CREATE TABLE secrets (
 			name TEXT PRIMARY KEY,
@@ -204,6 +217,10 @@ func TestTenantMigrationBackfillAndIsolation(t *testing.T) {
 		{`INSERT INTO chat_messages (id, thread_id, message, timestamp) VALUES ('msg_legacy', 'th_legacy', '{}', '2026-01-01')`, nil},
 		{`INSERT INTO bots (id, slug, name, is_default, soul_path, dm_thread_id, created_at, updated_at) VALUES ('alma', 'alma', 'Pix', 1, '/tmp/soul.md', 'th_legacy', '2026-01-01', '2026-01-01')`, nil},
 		{`INSERT INTO bots (id, slug, name, is_default, soul_path, created_at, updated_at) VALUES ('bot_legacy_sub', 'helper', 'Helper', 0, '/tmp/h.md', '2026-01-01', '2026-01-01')`, nil},
+		{`INSERT INTO chat_threads (id, title, workspace_id, created_at, updated_at) VALUES ('th_legacy_room', 'Legacy Room', 'ws_legacy', '2026-01-01', '2026-01-01')`, nil},
+		{`INSERT INTO bot_rooms (thread_id, title, lead_bot_id, created_at, updated_at) VALUES ('th_legacy_room', 'Legacy Room', 'bot_legacy_sub', '2026-01-01', '2026-01-01')`, nil},
+		{`INSERT INTO bot_room_members (room_thread_id, bot_id, role, joined_at) VALUES ('th_legacy_room', 'bot_legacy_sub', 'member', '2026-01-01')`, nil},
+		{`INSERT INTO bot_group_memberships (id, bot_id, target_kind, platform, target_id, created_at, updated_at) VALUES ('gm_legacy', 'bot_legacy_sub', 'group', 'feishu', 'grp_1', '2026-01-01', '2026-01-01')`, nil},
 		{`INSERT INTO secrets (name, encrypted_value, env, created_at, updated_at) VALUES ('ADMIN_KEY', 'plain:c2VjcmV0', 1, '2026-01-01', '2026-01-01')`, nil},
 		{`INSERT INTO memories (id, content, metadata, created_at, updated_at) VALUES ('mem_legacy', 'Admin secret note', '{}', '2026-01-01', '2026-01-01')`, nil},
 	} {
@@ -245,6 +262,20 @@ func TestTenantMigrationBackfillAndIsolation(t *testing.T) {
 	// Ensure EnsureTenantSchema + BackfillLegacyTenantData run cleanly and idempotently.
 	if err := EnsureTenantSchema(ctx, db); err != nil {
 		t.Fatal(err)
+	}
+	var fkOn int
+	if err := db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fkOn); err != nil || fkOn != 1 {
+		t.Fatalf("expected foreign_keys=1 after migration, got %d err=%v", fkOn, err)
+	}
+	var roomLead, memberBot, groupBot string
+	if err := db.QueryRowContext(ctx, `SELECT lead_bot_id FROM bot_rooms WHERE thread_id = 'th_legacy_room'`).Scan(&roomLead); err != nil || roomLead != "bot_legacy_sub" {
+		t.Fatalf("expected room lead_bot_id preserved, got %q err=%v", roomLead, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT bot_id FROM bot_room_members WHERE room_thread_id = 'th_legacy_room'`).Scan(&memberBot); err != nil || memberBot != "bot_legacy_sub" {
+		t.Fatalf("expected bot_room_members preserved, got %q err=%v", memberBot, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT bot_id FROM bot_group_memberships WHERE id = 'gm_legacy'`).Scan(&groupBot); err != nil || groupBot != "bot_legacy_sub" {
+		t.Fatalf("expected bot_group_memberships preserved, got %q err=%v", groupBot, err)
 	}
 	adminAcc, err := authSvc.EnsureAccountByEmail("admin@example.com")
 	if err != nil || !adminAcc.IsAdmin() {

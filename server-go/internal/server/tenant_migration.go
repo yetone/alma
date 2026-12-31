@@ -116,23 +116,53 @@ func migrateBotsTableForMultiTenancy(ctx context.Context, db *sql.DB) error {
 		categoryExpr = "COALESCE(category, '')"
 	}
 
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
-		return err
-	}
-	defer func() {
-		_, _ = conn.ExecContext(context.Background(), `PRAGMA foreign_keys = ON`)
-	}()
-
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+
+	// Keep child rows referencing bots(id) in temp tables so the rebuild runs
+	// atomically with foreign key enforcement active.
+	hasRooms, err := sqliteTableExists(ctx, tx, "bot_rooms")
+	if err != nil {
+		return err
+	}
+	hasRoomMembers, err := sqliteTableExists(ctx, tx, "bot_room_members")
+	if err != nil {
+		return err
+	}
+	hasGroupMembers, err := sqliteTableExists(ctx, tx, "bot_group_memberships")
+	if err != nil {
+		return err
+	}
+	var prep []string
+	if hasRooms {
+		prep = append(prep,
+			`DROP TABLE IF EXISTS temp._mt_bot_room_leads`,
+			`CREATE TEMP TABLE _mt_bot_room_leads AS SELECT thread_id, lead_bot_id FROM bot_rooms WHERE lead_bot_id IS NOT NULL`,
+			`UPDATE bot_rooms SET lead_bot_id = NULL WHERE lead_bot_id IS NOT NULL`,
+		)
+	}
+	if hasRoomMembers {
+		prep = append(prep,
+			`DROP TABLE IF EXISTS temp._mt_bot_room_members`,
+			`CREATE TEMP TABLE _mt_bot_room_members AS SELECT * FROM bot_room_members`,
+			`DELETE FROM bot_room_members`,
+		)
+	}
+	if hasGroupMembers {
+		prep = append(prep,
+			`DROP TABLE IF EXISTS temp._mt_bot_group_memberships`,
+			`CREATE TEMP TABLE _mt_bot_group_memberships AS SELECT * FROM bot_group_memberships`,
+			`DELETE FROM bot_group_memberships`,
+		)
+	}
+	for _, stmt := range prep {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("prepare bots migration: %w", err)
+		}
+	}
 
 	stmts := []string{
 		`DROP TABLE IF EXISTS bots_mt_new`,
@@ -182,6 +212,31 @@ func migrateBotsTableForMultiTenancy(ctx context.Context, db *sql.DB) error {
 	for _, stmt := range stmts {
 		if _, err := tx.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("migrate bots table: %w", err)
+		}
+	}
+
+	var restore []string
+	if hasRooms {
+		restore = append(restore,
+			`UPDATE bot_rooms SET lead_bot_id = (SELECT lead_bot_id FROM temp._mt_bot_room_leads WHERE temp._mt_bot_room_leads.thread_id = bot_rooms.thread_id) WHERE thread_id IN (SELECT thread_id FROM temp._mt_bot_room_leads)`,
+			`DROP TABLE IF EXISTS temp._mt_bot_room_leads`,
+		)
+	}
+	if hasRoomMembers {
+		restore = append(restore,
+			`INSERT INTO bot_room_members SELECT * FROM temp._mt_bot_room_members`,
+			`DROP TABLE IF EXISTS temp._mt_bot_room_members`,
+		)
+	}
+	if hasGroupMembers {
+		restore = append(restore,
+			`INSERT INTO bot_group_memberships SELECT * FROM temp._mt_bot_group_memberships`,
+			`DROP TABLE IF EXISTS temp._mt_bot_group_memberships`,
+		)
+	}
+	for _, stmt := range restore {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("restore bots references: %w", err)
 		}
 	}
 	return tx.Commit()
