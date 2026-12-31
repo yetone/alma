@@ -7897,7 +7897,7 @@
         },
         "graphLive": {
             "progress": "已通过 {{done}}/{{total}}",
-            "attention": "{{n}} 项待处理",
+            "attention": "待处理 · {{n}}",
             "blocked": "等待上游",
             "ready": "可启动",
             "running": "执行中",

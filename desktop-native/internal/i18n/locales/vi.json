@@ -7831,7 +7831,7 @@
         },
         "graphLive": {
             "progress": "Đã duyệt {{done}}/{{total}}",
-            "attention": "{{n}} mục cần xử lý",
+            "attention": "Cần xử lý · {{n}}",
             "blocked": "Chờ đầu vào",
             "ready": "Sẵn sàng",
             "running": "Đang chạy",

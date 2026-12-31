@@ -7869,7 +7869,7 @@
     },
     "graphLive": {
       "progress": "{{done}}/{{total}} onaylandı",
-      "attention": "İlgilenilecek {{n}} iş",
+      "attention": "İlgilenilecek işler · {{n}}",
       "blocked": "Girdiler bekleniyor",
       "ready": "Hazır",
       "running": "Çalışıyor",

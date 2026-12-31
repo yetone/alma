@@ -7825,7 +7825,7 @@
         },
         "graphLive": {
             "progress": "已通過 {{done}}/{{total}}",
-            "attention": "{{n}} 項待處理",
+            "attention": "待處理 · {{n}}",
             "blocked": "等待上游",
             "ready": "可啟動",
             "running": "執行中",
