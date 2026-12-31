@@ -39,10 +39,11 @@ const (
 )
 
 type quotaGlance struct {
-	from map[string]*quotaFrom // by computer; "" is this one
-	open bool
-	pres presence
-	pins []string // the accounts chosen for the foot, by id; nil until read
+	from     map[string]*quotaFrom // by computer; "" is this one
+	open     bool
+	machOpen bool // collapsible Machine (CPU / Memory / Disk) section inside quotaPanel
+	pres     presence
+	pins     []string // the accounts chosen for the foot, by id; nil until read
 	// wins are the windows chosen as an account's figures, by its id
 	// (quotaWinID); an account without any shows its tightest.
 	wins map[string][]string
@@ -491,6 +492,7 @@ func quotaFit(marks []quotaShown, room float32, wide func(text string) float32) 
 	if len(marks) > quotaMarkMax {
 		marks = marks[:quotaMarkMax]
 	}
+	marks = slices.Clone(marks) // what is left out here is asked for again
 	for len(marks) > 0 {
 		need := float32(len(marks)-1) * quotaMarkSep
 		last := len(marks) - 1
@@ -515,6 +517,37 @@ func quotaFit(marks []quotaShown, room float32, wide func(text string) float32) 
 	return marks
 }
 
+// listed is the chosen accounts with their figures.
+func (g *quotaGlance) listed(list []*api.QuotaAccount) []quotaShown {
+	var marks []quotaShown
+	for _, q := range quotaChosen(list, g.pinned(), g.windows()) {
+		wins := g.windows()[q.ID]
+		if figs := quotaFigures(q, wins); len(figs) > 0 {
+			marks = append(marks, quotaShown{q, figs, len(wins) > 0})
+		}
+	}
+	return marks
+}
+
+func quotaWide(c *ui.Context) func(text string) float32 {
+	return func(text string) float32 {
+		tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11, Weight: 500})
+		return tw + 1
+	}
+}
+
+// quotaRoomFor is how many figures a foot with room for that much shows.
+func (a *App) quotaRoomFor(c *ui.Context, f *quotaFrom, room float32) int {
+	if f == nil || len(f.accounts) == 0 {
+		return 0
+	}
+	n := 0
+	for _, m := range quotaFit(a.sb.quota.listed(quotaOrder(f.accounts)), room-2*quotaMarkPad, quotaWide(c)) {
+		n += len(m.figs)
+	}
+	return n
+}
+
 // quotaMarks draws as many of the chosen accounts as fit in a foot w wide
 // with taken of it in use.
 func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken float32) {
@@ -524,17 +557,7 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 		return
 	}
 	list := quotaOrder(f.accounts)
-	var marks []quotaShown
-	for _, q := range quotaChosen(list, g.pinned(), g.windows()) {
-		wins := g.windows()[q.ID]
-		if figs := quotaFigures(q, wins); len(figs) > 0 {
-			marks = append(marks, quotaShown{q, figs, len(wins) > 0})
-		}
-	}
-	marks = quotaFit(marks, w-taken-2*quotaMarkPad, func(text string) float32 {
-		tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11, Weight: 500})
-		return tw + 1
-	})
+	marks := quotaFit(g.listed(list), w-taken-2*quotaMarkPad, quotaWide(c))
 	var tips []string
 	now := time.Now()
 	for _, m := range marks {
@@ -646,6 +669,9 @@ func (a *App) quotaPanel(c *ui.Context, p *theme.Palette, b ui.Element, f *quota
 							ui.Box(c.Key("line-"+q.ID)).Height(1).Shrink(0).Margin(0, 6.5).Background(p.Border.Alpha(0.6))
 						}
 						a.quotaRow(c, p, q)
+					}
+					if f == g.from[""] {
+						a.quotaMachineSection(c, p, g, len(list) > 0)
 					}
 				})
 			})
@@ -821,16 +847,26 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 					ink = brOaYellow
 				}
 				small(gwQuotaWindowName(w), name).Width(quotaNameW).Shrink(0)
-				ui.Row(c).Height(3).Grow(1).MinWidth(0).Radius(999).Background(p.Foreground.Alpha(0.08)).Clip().Children(func() {
-					ui.Box(c).Height(3).Grow(float32(left / 100)).Background(ink)
-					ui.Box(c).Height(3).Grow(float32(1 - left/100))
+				now := time.Now()
+				remFrac, hasPace := quotaPacingRemFrac(w, now)
+				ui.Box(c).Height(7).Grow(1).MinWidth(0).Justify(ui.Center).Children(func() {
+					ui.Row(c).Height(3).FillWidth().Radius(999).Background(p.Foreground.Alpha(0.08)).Clip().Children(func() {
+						ui.Box(c).Height(3).Grow(float32(left / 100)).Background(ink)
+						ui.Box(c).Height(3).Grow(float32(1 - left/100))
+					})
+					if hasPace {
+						ui.Box(c).Absolute().LeftPercent(float32(remFrac * 100)).Top(0).Bottom(0).
+							Width(1.25).Radius(1).Background(p.Foreground.Alpha(0.55)).PassThrough()
+					}
 				})
 				small(brOaPct(math.Round(left)), p.Foreground).FontWeight(500).Width(quotaLeftW).Shrink(0).TextAlign(ui.End)
 				reset, full := "", ""
 				if w.ResetsAt != "" {
-					now := time.Now()
 					reset = brOaClT("resetsAt", "resets {{time}}", "time", quotaResetTime(w.ResetsAt, now))
 					full = brOaClT("resetsAt", "resets {{time}}", "time", brOaResetTime(w.ResetsAt, now))
+					if hasPace {
+						full += " · " + i18n.T("sidebar.quota.windowLeft", "{{pct}} of window left", "pct", brOaPct(math.Round(remFrac*100)))
+					}
 				}
 				at := small(reset, p.MutedForeground).Width(quotaResetW).Shrink(0).TextAlign(ui.End)
 				if full != reset {
@@ -840,6 +876,127 @@ func (a *App) quotaRow(c *ui.Context, p *theme.Palette, q *api.QuotaAccount) {
 		}
 		if q.AsOf != "" {
 			small(gwQuotaT("asOf", "as of {{time}}", "time", brOaResetTime(q.AsOf, time.Now())), p.MutedForeground).PaddingStart(20.5)
+		}
+	})
+}
+
+var quotaICpu = lucide(`<rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/>`)
+
+// quotaWindowDuration resolves a quota window's total duration from its
+// explicit WindowSeconds or well-known window name.
+func quotaWindowDuration(name string, windowSecs int) time.Duration {
+	if windowSecs > 0 {
+		return time.Duration(windowSecs) * time.Second
+	}
+	low := strings.ToLower(strings.TrimSpace(name))
+	if _, after, ok := strings.Cut(low, " · "); ok {
+		low = strings.TrimSpace(after)
+	}
+	switch {
+	case strings.Contains(low, "5 hour") || strings.Contains(low, "5h") || low == "session":
+		return 5 * time.Hour
+	case strings.Contains(low, "24 hour") || strings.Contains(low, "1 day") || strings.Contains(low, "daily"):
+		return 24 * time.Hour
+	case strings.Contains(low, "7 day") || strings.Contains(low, "7d") || strings.Contains(low, "weekly"):
+		return 7 * 24 * time.Hour
+	case strings.Contains(low, "30 day") || strings.Contains(low, "monthly"):
+		return 30 * 24 * time.Hour
+	}
+	return 0
+}
+
+// quotaPacingRemFrac returns the fraction of the reset window remaining
+// (strictly in (0, 1)) so a hairline pacing tick can mark elapsed time
+// against remaining quota on the bar.
+func quotaPacingRemFrac(w api.GatewayQuotaWindow, now time.Time) (float64, bool) {
+	if w.ResetsAt == "" {
+		return 0, false
+	}
+	dur := quotaWindowDuration(w.Name, w.WindowSeconds)
+	if dur <= 0 {
+		return 0, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, w.ResetsAt)
+	if err != nil {
+		return 0, false
+	}
+	rem := t.Sub(now)
+	if rem <= 0 || rem >= dur {
+		return 0, false
+	}
+	return float64(rem) / float64(dur), true
+}
+
+// quotaMachineSection renders real local CPU / Memory / Disk telemetry at the
+// bottom of the Quota popover (sampled lazily only while the popover is open).
+func (a *App) quotaMachineSection(c *ui.Context, p *theme.Palette, g *quotaGlance, divider bool) {
+	if !sysStatsSupported() {
+		return
+	}
+	st := a.sysStatsRead()
+	if g.open {
+		c.After(sysStatsInterval)
+	}
+	if !st.OK {
+		return
+	}
+	if divider {
+		ui.Box(c.Key("line-machine")).Height(1).Shrink(0).Margin(0, 6.5).Background(p.Border.Alpha(0.6))
+	}
+	small := func(text string, fg ui.Color) ui.Element {
+		return ui.Text(c, text).FontSize(11).LineHeight(lhXs).TextColor(fg).MaxLines(1).Ellipsis("…")
+	}
+	barRow := func(key, label, value string, frac float64) {
+		frac = max(0, min(1, frac))
+		ink := p.Foreground.Alpha(0.55)
+		if frac >= 0.90 {
+			ink = brOaRed500
+		} else if frac >= 0.75 {
+			ink = brOaYellow
+		}
+		ui.Column(c.Key(key)).Gap(3).PaddingStart(20.5).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Children(func() {
+				small(label, p.MutedForeground).Grow(1).MinWidth(0)
+				small(value, p.Foreground).FontWeight(500).FontFeatures("tnum").Shrink(0)
+			})
+			ui.Row(c).Height(3).FillWidth().Radius(999).Background(p.Foreground.Alpha(0.08)).Clip().Children(func() {
+				ui.Box(c).Height(3).Grow(float32(frac)).Background(ink)
+				ui.Box(c).Height(3).Grow(float32(1 - frac))
+			})
+		})
+	}
+	ui.Column(c.Key("quota-machine")).Padding(6.5).Gap(4.5).Children(func() {
+		hdr := ui.ButtonBase(c.Key("mach-toggle")).Height(19.5).Gap(6.5).Radius(radiusSm).AlignItems(ui.Center).FillWidth().
+			Label(i18n.T("sidebar.quota.machine", "Machine"))
+		if hdr.Hovered() {
+			hdr.Background(p.Muted.Alpha(0.45))
+		}
+		hdr.Children(func() {
+			ui.Icon(c, quotaICpu).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+			ui.Text(c, i18n.T("sidebar.quota.machine", "Machine")).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Foreground).NoWrap().Shrink(0)
+			if !g.machOpen {
+				small(i18n.T("sidebar.quota.cpu", "CPU"), p.MutedForeground).Shrink(0)
+			}
+			ui.Spacer(c)
+			if !g.machOpen {
+				small(brOaPct(math.Round(st.CPUPct)), p.Foreground).FontWeight(500).FontFeatures("tnum").Shrink(0)
+			}
+			ch := ui.Icon(c, luChevronRight).Size(11, 11).TextColor(p.MutedForeground).Shrink(0)
+			if g.machOpen {
+				ch.Rotate(90)
+			}
+		})
+		if hdr.Clicked() {
+			g.machOpen = !g.machOpen
+		}
+		if g.machOpen {
+			barRow("m-cpu", i18n.T("sidebar.quota.cpu", "CPU"), brOaPct(math.Round(st.CPUPct)), st.CPUPct/100)
+			if st.MemTotalGB > 0 {
+				barRow("m-mem", i18n.T("sidebar.quota.memory", "Memory"), fmtGB(st.MemUsedGB)+" / "+fmtGB(st.MemTotalGB), st.MemUsedGB/st.MemTotalGB)
+			}
+			if st.DiskTotalGB > 0 {
+				barRow("m-disk", i18n.T("sidebar.quota.disk", "Disk"), fmtGB(st.DiskUsedGB)+" / "+fmtGB(st.DiskTotalGB), st.DiskUsedGB/st.DiskTotalGB)
+			}
 		}
 	})
 }

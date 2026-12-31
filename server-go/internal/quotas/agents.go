@@ -285,7 +285,15 @@ func codexWindows(l *jsonx.Object, plan, used, minutes, resets string) (Account,
 			continue
 		}
 		mins, _ := num(w, minutes)
-		win := Window{Name: windowName(mins, slot), Used: spent}
+		winSecs := int(mins * 60)
+		if winSecs <= 0 {
+			if slot == "primary" {
+				winSecs = 5 * 3600
+			} else {
+				winSecs = 7 * 24 * 3600
+			}
+		}
+		win := Window{Name: windowName(mins, slot), Used: spent, WindowSeconds: winSecs}
 		if at, ok := num(w, resets); ok && at > 0 {
 			win.ResetsAt = time.Unix(int64(at), 0).UTC().Format(time.RFC3339)
 		}

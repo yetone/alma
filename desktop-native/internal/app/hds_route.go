@@ -395,8 +395,8 @@ func hdsStatusDot(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id 
 }
 
 // hdsHeadRouteIcon is the route icon before the computer's name in the
-// sidebar head, drawn the same on the Alma side (rcHostBar) and the Herdr
-// side (hdsHeader), so switching sides doesn't shift the name.
+// sidebar foot (sb_foot_computer.go), drawn the same on every side, so
+// switching sides doesn't shift the name.
 func hdsHeadRouteIcon(c *ui.Context, p *theme.Palette, h *herdr.Host) {
 	look := hdsLookOf(h)
 	if look == nil || look.icon == nil {

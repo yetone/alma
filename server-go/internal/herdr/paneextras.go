@@ -67,6 +67,8 @@ type PaneExtras struct {
 	RemoteAddress func(paneID string) string
 	// PaneHealth reports abnormal states (usage limit, disconnected agent).
 	PaneHealth func(paneID string, p *jsonx.Object) (*UsageLimitInfo, *DisconnectedInfo)
+	// PaneAccountError reports non-transient account/auth errors (logged out, banned, billing).
+	PaneAccountError func(paneID string, p *jsonx.Object) *AccountErrorInfo
 	// AsleepScreen is PaneReaders.AsleepScreen: whether the pane's screen
 	// ends at Alma's sleep notice.
 	AsleepScreen func(paneID string) (info *DisconnectedInfo, asleep, known bool)
@@ -282,18 +284,22 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	}
 	var usageLimit *UsageLimitInfo
 	var disconnected *DisconnectedInfo
+	var accountError *AccountErrorInfo
 	if x.PaneHealth != nil {
 		usageLimit, disconnected = x.PaneHealth(id, p)
 	}
+	if disconnected == nil && usageLimit == nil && x.PaneAccountError != nil {
+		accountError = x.PaneAccountError(id, p)
+	}
 	sleeping := jsonx.Truthy(pane.Val("sleeping"))
-	staleBlocked := disconnected == nil && usageLimit == nil && !sleeping && status == "blocked" && call1(x.StaleBlocked, id, p)
+	staleBlocked := disconnected == nil && usageLimit == nil && accountError == nil && !sleeping && status == "blocked" && call1(x.StaleBlocked, id, p)
 	if staleBlocked {
 		asks = false
 		kind = ""
 	}
 	subRuns := false
 	if x.SubagentsRunning != nil && !asks && !mainRuns && !sleeping && !staleBlocked && agentStr != "" &&
-		disconnected == nil && usageLimit == nil &&
+		disconnected == nil && usageLimit == nil && accountError == nil &&
 		status != "working" && (status != "blocked" || agyIdle) {
 		subRuns = x.SubagentsRunning(id, p, session)
 	}
@@ -318,7 +324,7 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 	if x.Account != nil {
 		account, onAccount = x.Account(id, p)
 	}
-	if !onAccount && title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && schedResume == nil && schedSend == nil && permMode == "" {
+	if !onAccount && title == "" && !asks && !runs && !agyIdle && !staleBlocked && heldSession == nil && kind == "" && agy == "" && omp == nil && oc == "" && grok == "" && !hasTitleOverride && overlay == nil && !hasActive && machineID == "" && usageLimit == nil && disconnected == nil && accountError == nil && schedResume == nil && schedSend == nil && permMode == "" {
 		return nil
 	}
 	// The overlay is this call's own: pane was merged from a copy of it.
@@ -384,6 +390,10 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		out.Set("agent_status", "blocked")
 		out.Set("blocked_kind", "usage_limit")
 		out.Set("usage_limit", usageLimit.JSON())
+	} else if accountError != nil && status != "working" && !runs && !asks {
+		out.Set("agent_status", "blocked")
+		out.Set("blocked_kind", "account_error")
+		out.Set("account_error", accountError.JSON())
 	}
 	if schedResume != nil {
 		out.Set("scheduled_resume", schedResume.JSON())

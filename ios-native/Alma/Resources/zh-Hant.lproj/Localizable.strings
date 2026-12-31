@@ -54,7 +54,6 @@
 "All %@" = "全部 %@";
 "All Agents · %lld" = "全部 Agent · %lld";
 "All Computers" = "全部電腦";
-"All Spaces · %lld" = "全部空間 · %lld";
 "Archived · %lld" = "已封存 · %lld";
 "All kinds" = "全部類型";
 "Allow" = "允許";
@@ -2643,3 +2642,14 @@
 "Doubao (Volcengine)" = "豆包（火山引擎）";
 "Xiaomi MiMo" = "小米 MiMo";
 "OpenAI compatible" = "OpenAI 相容";
+"Keys and Trackpad" = "鍵盤和觸控板";
+"Hide Keys and Trackpad" = "隱藏鍵盤和觸控板";
+"Title Menu" = "標題選單";
+"Unread Only" = "僅未讀";
+"Group and Sort" = "分組和排序";
+"This Computer" = "這台電腦";
+"New Workspace…" = "新增工作區…";
+"Manage Workspaces…" = "管理工作區…";
+"All caught up" = "都看完了";
+"Show All" = "顯示全部";
+"Another workspace needs you" = "其他工作區在等你";

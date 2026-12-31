@@ -576,3 +576,14 @@
 "Passcode" = "存取密碼";
 "Share an interactive card from a chat to publish it as a web link." = "在對話中分享互動卡片，即可將其發佈為網頁連結。";
 "Anyone with the link will no longer be able to view this page." = "擁有連結的人將無法再檢視此頁面。";
+
+/* The agents list: the title picks the workspace */
+"Title Menu" = "標題選單";
+"Unread Only" = "僅未讀";
+"Group and Sort" = "分組和排序";
+"This Computer" = "這台電腦";
+"New Workspace…" = "新增工作區…";
+"Manage Workspaces…" = "管理工作區…";
+"All caught up" = "都看完了";
+"Show All" = "顯示全部";
+"Another workspace needs you" = "其他工作區在等你";

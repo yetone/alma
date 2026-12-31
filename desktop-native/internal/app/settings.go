@@ -800,8 +800,13 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	fg, ic := p.SidebarForeground, p.MutedForeground
 	switch {
 	case w3On() && active: // the retro looks keep their own selected row
-		sbOnLook(b, p)
-		fg, ic = p.Foreground, p.Foreground
+		if qq2006On() {
+			fg = w3SideRow(c, b, true, p.Foreground)
+			ic = fg
+		} else {
+			sbOnLook(b, p)
+			fg, ic = p.Foreground, p.Foreground
+		}
 	case s.glide.row(b, active) || active: // the sliding selection is under it (mg_glide.go)
 		fg, ic = p.Foreground, p.Foreground
 	case b.Hovered():

@@ -1280,7 +1280,10 @@
             "joinDiscord": "Войти в Discord",
             "help": "Помощь",
             "checkNow": "Проверить",
-            "feedbackTitle": "Отзывы"
+            "feedbackTitle": "Отзывы",
+            "mobileApp": "Мобильное приложение",
+            "openTestFlight": "Открыть TestFlight",
+            "downloadAPK": "Скачать APK"
         },
         "memory": {
             "title": "Память",
@@ -4087,6 +4090,7 @@
         },
         "background": {
             "shelf": "Фоновые",
+            "running": "выполняется: {{count}}",
             "title": "Фоновые сессии",
             "hint": "Добавьте в избранное, чтобы оставить в основном списке",
             "banner": "Фоновая сессия",
@@ -6580,6 +6584,11 @@
             "groupByWorkspace": "Группировать по воркспейсу",
             "groupByStatus": "Группировать по статусу",
             "wsStyle": "Вид воркспейсов",
+            "filter": "Фильтр",
+            "unreadOnly": "Только непрочитанные",
+            "groupAndSort": "Группировка и сортировка",
+            "manageWorkspace": "Управление: {{name}}",
+            "wsStyleFilter": "Значок фильтра",
             "wsStyleChips": "Плашки",
             "wsStyleCards": "Карточки",
             "wsStyleDeck": "Колода",
@@ -6626,6 +6635,8 @@
             "hintWorkspace": "воркспейс",
             "moreAgents": "Установить другие агенты…",
             "defaultTip": "Новый чат {{agent}} (правый клик — меню)",
+            "defaultTipIn": "Новый чат {{agent}} в {{name}} (правый клик — меню)",
+            "in": "Новое в {{name}}",
             "defaultBadge": "По умолч."
         },
         "sort": {
@@ -7446,7 +7457,10 @@
         "paneLeft": "Слева",
         "paneRight": "Справа",
         "paneTop": "Сверху",
-        "paneBottom": "Снизу"
+        "paneBottom": "Снизу",
+        "goneNote": "Этого файла больше нет. Ниже — то, что было записано в этом чате.",
+        "unreachNote": "Сейчас этот файл не прочитать. Ниже — то, что было записано в этом чате.",
+        "allChanges": "Показать все изменения ({{count}})"
     },
     "board": {
         "title": "Доски",
@@ -7550,6 +7564,122 @@
             "openFailed": "Не удалось открыть «{{name}}»",
             "prev": "Предыдущий",
             "next": "Следующий"
+        },
+        "worktreeBase": "Базовая ветка worktree (необязательно)",
+        "view": {
+            "board": "Доска",
+            "runs": "Запуски"
+        },
+        "overview": {
+            "short": "Все",
+            "title": "Обзор всех досок",
+            "empty": "Нет карточек в работе."
+        },
+        "verify": {
+            "command": "Команда проверки",
+            "commandPh": "например, go test ./... или pnpm test",
+            "metric": "Целевая метрика (необязательно)",
+            "targetVal": "Цель",
+            "frozen": "Замороженные пути",
+            "sectionTitle": "Проверка и автопилот",
+            "groupTitle": "Детерминированная проверка",
+            "commandDesc": "Выполняется хостом напрямую для оценки каждой попытки",
+            "metricShort": "Целевая метрика",
+            "metricDesc": "Необязательная метрика и целевое значение",
+            "frozenShort": "Замороженные пути",
+            "frozenDesc": "Файлы, защищённые от правок агента",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
+        },
+        "autopilot": {
+            "enable": "Автопилот (итерации до прохождения проверки)",
+            "keepOrRevert": "Сохранять улучшения, откатывать ухудшения",
+            "reviewGate": "Независимое ревью без контекста",
+            "tracks": "Параллельные треки",
+            "groupTitle": "Политика автопилота",
+            "enableShort": "Автопилот",
+            "enableDesc": "Автономные итерации до прохождения проверки",
+            "keepOrRevertShort": "Сохранять лучшее",
+            "reviewGateDesc": "Независимое ревью каждого diff",
+            "tracksDesc": "Параллельный поиск решений в отдельных worktree"
+        },
+        "runs": {
+            "emptyTitle": "Запусков автопилота пока нет",
+            "emptyDesc": "Добавьте команду проверки к доске или карточке, чтобы запускать автономные итерации.",
+            "configure": "Настроить проверку",
+            "attempts": "попыток",
+            "kept": "сохранено",
+            "undone": "отменено",
+            "replay": "Повтор",
+            "stopReplay": "Остановить повтор",
+            "pause": "Пауза",
+            "resume": "Продолжить",
+            "stop": "Стоп",
+            "attemptStrip": "Лента попыток",
+            "waitingFirst": "Ожидание первой проверки…",
+            "target": "Цель {{v}}",
+            "noMetricYet": "Ожидание базового замера…",
+            "diff": "Diff",
+            "diffTitle": "Изменения попытки",
+            "gitDiff": "Git Diff",
+            "verifyLog": "Вывод проверки",
+            "reviewGate": "Ревью-гейт",
+            "colNext": "Далее",
+            "colTrying": "В работе",
+            "colKept": "Сохранено",
+            "addIdeaPh": "Добавить идею в очередь…",
+            "addIdea": "В очередь",
+            "checkNow": "Проверить сейчас",
+            "undoneCount": "{{n}} отменено",
+            "merge": "Слить",
+            "openPr": "Открыть PR",
+            "noKeptYet": "Улучшений пока нет.",
+            "viewRun": "Открыть запуск",
+            "startAutopilot": "Автопилот",
+            "startFailed": "Не удалось запустить автопилот: {{error}}",
+            "landed": "Применено {{branch}} ({{result}})",
+            "status": {
+                "running": "Выполняется",
+                "paused": "Пауза",
+                "completed": "Завершено",
+                "stopped": "Остановлено",
+                "needs_you": "Нужен ответ"
+            },
+            "baseline": "Базовый",
+            "crash": "Ошибка",
+            "rejected": "Отклонено",
+            "rework": "Доработка",
+            "cost": "Затраты",
+            "reviewPass": "Принято",
+            "reviewFail": "Доработать",
+            "noUndoneYet": "Нет отменённых попыток.",
+            "track": {
+                "editing": "Правка",
+                "verifying": "Проверка",
+                "reviewing": "Ревью",
+                "provisioning": "Подготовка",
+                "idle": "Ожидание"
+            },
+            "keptOfTotal": "Принято / Всего"
+        },
+        "dlg": {
+            "tabGeneral": "Общие",
+            "basics": "Основное",
+            "defaults": "По умолчанию",
+            "storage": "Хранение",
+            "scheduling": "Планирование",
+            "autoRunDesc": "Автоматически запускать карточки из «К выполнению»",
+            "pauseDesc": "Пропускать автозапуск в часы пик",
+            "followDesc": "Отслеживать прогресс и сообщать об итогах",
+            "worktreesDesc": "Изолировать параллельные правки в отдельных ветках",
+            "worktreeBase": "Базовая ветка",
+            "worktreeBaseDesc": "Исходная ссылка для новых worktree",
+            "sync": "Синхронизация"
         }
     },
     "liveTranslate": {
@@ -7833,7 +7963,7 @@
         },
         "obj": {
             "remove": "Убрать",
-            "add": "Добавьте команду, напр. go test ./..."
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "Ревьюер подписывает",
         "filter": {
@@ -8037,6 +8167,15 @@
             "pincer": "По областям, все сразу",
             "race": "Одна задача, лучшее остаётся",
             "cover": "Каждый шаг проверен"
+        },
+        "plainTerms": "Обычные инженерные термины",
+        "plain": {
+            "cmd": "Лид",
+            "eng": "Разработчик",
+            "rev": "Ревьюер",
+            "sco": "Исследователь",
+            "deploy": "Запустить",
+            "deleteTeam": "Удалить команду"
         }
     },
     "serverProblem": {

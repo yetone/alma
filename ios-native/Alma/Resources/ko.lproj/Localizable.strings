@@ -54,7 +54,6 @@
 "All %@" = "전체 %@";
 "All Agents · %lld" = "모든 에이전트 · %lld";
 "All Computers" = "모든 컴퓨터";
-"All Spaces · %lld" = "모든 스페이스 · %lld";
 "Archived · %lld" = "아카이브됨 · %lld";
 "All kinds" = "모든 종류";
 "Allow" = "허용";
@@ -2649,3 +2648,14 @@
 "Doubao (Volcengine)" = "Doubao (Volcengine)";
 "Xiaomi MiMo" = "Xiaomi MiMo";
 "OpenAI compatible" = "OpenAI 호환";
+"Keys and Trackpad" = "키와 트랙패드";
+"Hide Keys and Trackpad" = "키와 트랙패드 숨기기";
+"Title Menu" = "제목 메뉴";
+"Unread Only" = "읽지 않은 항목만";
+"Group and Sort" = "그룹 및 정렬";
+"This Computer" = "이 컴퓨터";
+"New Workspace…" = "새 워크스페이스…";
+"Manage Workspaces…" = "워크스페이스 관리…";
+"All caught up" = "모두 확인했습니다";
+"Show All" = "모두 보기";
+"Another workspace needs you" = "다른 워크스페이스에서 확인이 필요합니다";

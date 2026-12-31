@@ -43,6 +43,9 @@ func n1NtIcon(c *ui.Context) {
 // n1NtCard is NotificationCard (replaces qwNtCard).
 func (a *App) n1NtCard(c *ui.Context, p *theme.Palette, it *qwNtItem, m *qwNtManager) {
 	_ = m
+	if a.qq2006NotificationCard(c, p, it) {
+		return
+	}
 	card := ui.Column(c.Key("card")).Width(qwNtCardW).Radius(qwNtCardRadius).Background(p.Card.Alpha(0.96))
 	qwNtShadows(card, p.Dark)
 	hasActions := len(it.n.Actions) > 0

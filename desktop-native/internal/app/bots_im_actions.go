@@ -167,6 +167,8 @@ func (a *App) botIMQuote(c *ui.Context, p *theme.Palette, ts *threadState, r *bo
 	} else {
 		frame = ui.Row(c.Key("im-quote")).Opacity(.8).Tooltip(i18n.T("chat.reply.unavailable", "Original message is no longer in this chat"))
 	}
+	// Part of the text it answers: closer to it than two blocks are.
+	frame.Margin(0, 0, chatStep-chatBlock, 0)
 	frame.Row().AlignItems(ui.Stretch).Justify(ui.Start).Gap(6.5).MinWidth(0).Radius(radiusMd).Padding(4, 9.75, 4, 4)
 	if listed && frame.Hovered() {
 		bg = hov

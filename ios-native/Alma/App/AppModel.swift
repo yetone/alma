@@ -3143,6 +3143,8 @@ final class AppModel {
         case "board_changed":
             // The payload names the board (none: the list); what's shown is refetched.
             boards.changed(boardId: e.data["boardId"]?.string, api: api)
+        case "board_run_changed":
+            boards.runChanged(boardId: e.data["boardId"]?.string, cardId: e.data["cardId"]?.string, api: api)
         case "card_share_updated":
             CardShareStore.shared.applyEvent(e.data, computer: pairing?.id)
         case "workspace_created", "workspace_updated", "workspace_deleted":
@@ -3511,7 +3513,7 @@ extension AppModel {
     /// What that computer says about chats an aside does not show.
     nonisolated static let asideSkips: Set<String> = [
         "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
-        "legion_changed", "board_changed", "workspace_created", "workspace_updated", "workspace_deleted", "relay_sign_in",
+        "legion_changed", "board_changed", "board_run_changed", "workspace_created", "workspace_updated", "workspace_deleted", "relay_sign_in",
     ]
     /// An Alma without side chats is asked again after this: it updates.
     nonisolated static let sideAnswerStays: TimeInterval = 300

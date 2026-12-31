@@ -214,6 +214,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		LastActive:      s.Active.Minute,
 		RemoteAddress:   s.RemoteAddress,
 		PaneHealth:        s.Readers.PaneHealth,
+		PaneAccountError:  s.Readers.PaneAccountError,
 		StaleBlocked:      s.Readers.StaleBlocked,
 		AsleepScreen:      s.Readers.AsleepScreen,
 		ObserveUsageLimit: o.ObserveUsageLimit,

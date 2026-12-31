@@ -45,13 +45,14 @@ const (
 
 // Window is one allowance: Used percent of it is spent.
 type Window struct {
-	Name      string
-	Group     string
-	Used      float64
-	Display   string
-	Text      string
-	Unlimited bool
-	ResetsAt  string
+	Name          string
+	Group         string
+	Used          float64
+	Display       string
+	Text          string
+	Unlimited     bool
+	ResetsAt      string
+	WindowSeconds int
 }
 
 // Account is one login's or key's allowance.
@@ -70,6 +71,9 @@ type Account struct {
 	login    string // the account's id, where the agent keeps one
 	machine  string // the other computer it is signed in on
 }
+
+// Machine returns the remote machine name this account belongs to, or "" for local.
+func (a Account) Machine() string { return a.machine }
 
 // tells reports a figure: rows of words alone are not worth a line.
 func (a Account) tells() bool {
@@ -258,6 +262,77 @@ func (s *Service) Accounts(ctx context.Context, refresh bool) (out []Account, pe
 	return out, pending
 }
 
+// LocalAgentAccounts returns local coding-agent quota accounts (claude, codex,
+// agy) without querying remote machines or honoring the sidebar visibility toggle.
+// Used by automatic Herdr failover candidate selection.
+func (s *Service) LocalAgentAccounts(ctx context.Context) []Account {
+	if s == nil {
+		return nil
+	}
+	var reads []chan struct{}
+	for _, src := range s.Sources {
+		if src.Name != "claude" && src.Name != "codex" && src.Name != "agy" {
+			continue
+		}
+		if ch := s.start(src, false); ch != nil {
+			reads = append(reads, ch)
+		}
+	}
+	timer := time.NewTimer(answerWait)
+	defer timer.Stop()
+	timedOut := false
+	for _, ch := range reads {
+		select {
+		case <-ch:
+			continue
+		default:
+		}
+		if timedOut {
+			continue
+		}
+		select {
+		case <-ch:
+		case <-timer.C:
+			timedOut = true
+		case <-ctx.Done():
+			timedOut = true
+		}
+	}
+	s.mu.Lock()
+	var all []Account
+	for _, src := range s.Sources {
+		if src.Name != "claude" && src.Name != "codex" && src.Name != "agy" {
+			continue
+		}
+		k := s.kept[src.Name]
+		if k == nil {
+			continue
+		}
+		for _, a := range k.accounts {
+			if a.machine != "" {
+				continue
+			}
+			if a.AsOf == "" && k.at.Sub(k.told) > staleAfter {
+				a.AsOf = k.told.UTC().Format(time.RFC3339)
+			}
+			all = append(all, a)
+		}
+	}
+	s.mu.Unlock()
+	now := s.now()
+	var out []Account
+	for _, a := range besides(all) {
+		if a.dir != "" && a.machine == "" && s.Label != nil {
+			a.Label = s.Label(a.dir)
+		}
+		a = a.at(now)
+		if a.tells() {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // at is the account at now: a window whose reset has passed since the read
 // is whole again. In numbers older than forgetAfter it is left out: the plan
 // may have ended since, and it'd show as all there for good (Discord: never).
@@ -369,6 +444,9 @@ func (a Account) object() *jsonx.Object {
 			e.Set("unlimited", true)
 		}
 		set(e, "resetsAt", w.ResetsAt)
+		if w.WindowSeconds > 0 {
+			e.Set("windowSeconds", w.WindowSeconds)
+		}
 		ws = append(ws, e)
 	}
 	o.Set("windows", ws)

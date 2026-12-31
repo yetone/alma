@@ -494,6 +494,8 @@ fun NavBar(
     /** In a sheet, whose page starts below the status bar and has consumed
      *  its inset: the scroll edge is only as tall as the bar. */
     inSheet: Boolean = false,
+    /** Whether the bar had room for the title: a narrow one leaves it out. */
+    onTitleShown: ((Boolean) -> Unit)? = null,
 ) {
     val bar = @Composable { m: Modifier ->
         Box(
@@ -510,6 +512,7 @@ fun NavBar(
                 trailing = { CompositionLocalProvider(LocalToolbarGlass provides true) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = trailing) } },
                 principal = principal,
                 leads = titleLeads,
+                onTitleShown = onTitleShown,
             )
         }
     }
@@ -588,7 +591,7 @@ private fun Modifier.navEdgeBlur(solidUntil: Float, height: Float, base: Color):
  * ellipsis before the trailing group).
  */
 @Composable
-private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean, leads: Boolean) {
+private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () -> Unit, trailing: @Composable () -> Unit, principal: Boolean, leads: Boolean, onTitleShown: ((Boolean) -> Unit)? = null) {
     androidx.compose.ui.layout.Layout(
         contents = listOf(leading, title, trailing),
         modifier = Modifier.fillMaxSize(),
@@ -615,6 +618,7 @@ private fun NavBarLayout(leading: @Composable () -> Unit, title: @Composable () 
         // trailing glyphs into the gap between the groups (OnePlus 13T).
         val t = if (room < minOf(natural, 44.dp.roundToPx())) null else t0.measure(loose.copy(maxWidth = room))
         layout(w, h) {
+            onTitleShown?.invoke(t != null)
             l.place(0, (h - l.height) / 2)
             r.place(w - r.width, (h - r.height) / 2)
             // Off-centre (no room for it in the middle) a principal item

@@ -80,7 +80,7 @@ func (a *App) retryTurnKind(threadID string) retryTurnKind {
 	}
 	ts := a.states[threadID]
 	k := retryTurnOf(ts, a.generating[threadID])
-	if k == retryTurnNone || a.cmp.submitting || a.y2.thread == threadID && a.y2.retrying != "" || a.pickModelFor(threadID) == "" {
+	if k == retryTurnNone || a.cmp.submitting || a.redoOf(ts) != nil || a.pickModelFor(threadID) == "" {
 		return retryTurnNone
 	}
 	return k

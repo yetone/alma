@@ -25,7 +25,7 @@ import {
     type HerdrAppLayout,
 } from './core-snapshot';
 import { renderRepaintScreen } from './core-screen';
-import { argConflict, commandNotFound, looksLikeShellPrompt, shellQuestion } from './prompt';
+import { argConflict, commandNotFound, looksLikeShellPrompt, shellQuestion, startFailureDetail, startReturnedToShell } from './prompt';
 import {
     isPiAgent,
     ompActivatedIn,
@@ -111,6 +111,7 @@ const FOUND_BY = 'codex-3';
 /** The foreground process a Claude session label was found under: the label holds only while that process runs. */
 const CLAUDE_FG_LABEL = 'alma.session.fg';
 const SHELLS = new Set(['zsh', 'bash', 'fish', 'sh', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd']);
+const WIN_SHELLS = new Set(['pwsh', 'powershell', 'cmd']);
 
 type Layout = Required<HerdrAppLayout>['spaces'];
 type Space = Layout[number];
@@ -240,6 +241,11 @@ const programName = (p: string) =>
 export function isShell(t: CoreTerminal | undefined): boolean {
     const argv = t?.foreground?.argv ?? [];
     return SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
+}
+
+function isWindowsShell(t: CoreTerminal | undefined): boolean {
+    const argv = t?.foreground?.argv ?? [];
+    return WIN_SHELLS.has(programName(t?.foreground?.name || argv[0] || ''));
 }
 
 /** What a refused pane is running, so the refusal says why (Discord: tangcuyu); '' when the core reports nothing. */
@@ -3004,6 +3010,9 @@ export class HerdrCoreSource {
         }
         if (typeof params.name === 'string' && params.name) this.started.set(params.name, pane);
         const deadline = Date.now() + (Number(params.timeout_ms) || 30_000);
+        const shellPid = t.foreground?.pid ?? t.pid ?? 0;
+        const canFastFail = !this.shellHidesChildren && !isWindowsShell(t);
+        let exitedScreen: string | null = null;
         let seenAt = 0;
         for (let round = 1; Date.now() < deadline; round++) {
             await sleep(250);
@@ -3018,6 +3027,22 @@ export class HerdrCoreSource {
                     if (missing.length > missingBefore) throw new HerdrRpcError('agent_not_found', `${kind} isn't installed there: ${missing[missing.length - 1]}`);
                     const conflicts = argConflict(screen);
                     if (conflicts.length > conflictsBefore) throw new HerdrRpcError('invalid_args', `${kind} rejected launch arguments (check your shell alias or wrapper): ${conflicts[conflicts.length - 1]}`);
+                    if (
+                        canFastFail &&
+                        now &&
+                        isShell(now) &&
+                        (shellPid === 0 || (now.foreground?.pid ?? now.pid ?? 0) === shellPid) &&
+                        startReturnedToShell(before, screen, kind)
+                    ) {
+                        if (exitedScreen === screen) {
+                            const detailScreen = (await this.screenText(pane, 80)) ?? screen;
+                            const detail = startFailureDetail(before, detailScreen, kind);
+                            throw new HerdrRpcError('timeout', `${kind} didn't start` + (detail ? `: ${detail.slice(0, 200)}` : ''));
+                        }
+                        exitedScreen = screen;
+                    } else {
+                        exitedScreen = null;
+                    }
                 }
                 continue;
             }
@@ -3029,13 +3054,14 @@ export class HerdrCoreSource {
                 return { agent: { name: params.name ?? null, pane_id: coreId(pane) } };
             }
         }
-        const last = ((await this.screenText(pane)) ?? '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).pop();
-        throw new HerdrRpcError('timeout', `${kind} didn't start` + (last ? `: ${last.slice(0, 200)}` : ''));
+        const detailScreen = (await this.screenText(pane, 80)) ?? '';
+        const detail = startFailureDetail(before, detailScreen, kind);
+        throw new HerdrRpcError('timeout', `${kind} didn't start` + (detail ? `: ${detail.slice(0, 200)}` : ''));
     }
 
     /** The pane's screen as text; null when it can't be read. */
-    private async screenText(pane: string): Promise<string | null> {
-        const r = (await this.client.call('terminal.read', { terminal: pane, lines: 0 }, 3_000).catch(() => null)) as { text?: string } | null;
+    private async screenText(pane: string, lines = 0): Promise<string | null> {
+        const r = (await this.client.call('terminal.read', { terminal: pane, lines }, 3_000).catch(() => null)) as { text?: string } | null;
         return r ? (r.text ?? '') : null;
     }
 

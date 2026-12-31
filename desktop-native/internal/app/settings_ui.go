@@ -230,6 +230,18 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set("ui.replyStyle", v)
 					}
 				}}))
+			if vbMac {
+				glassOn := s.get(vbGlassPath) != false
+				a2Mark(c, p, "settings-ui-translucent-glass", sRowOf(c.Key(vbGlassPath), p, sRowSpec{
+					title: T("settings.ui.translucentGlass", "Translucent glass"),
+					desc:  T("settings.ui.translucentGlassDesc", "Let the desktop show softly behind the sidebar and dark panels"),
+					reset: s.resetFor(vbGlassPath),
+					control: func() {
+						if sSwitch(c, p, T("settings.ui.translucentGlass", "Translucent glass"), glassOn) {
+							s.set(vbGlassPath, !glassOn)
+						}
+					}}))
+			}
 		})
 
 		sGroup(c.Key("sidebar"), p, T("settings.groups.sidebar", "Sidebar"), func() {

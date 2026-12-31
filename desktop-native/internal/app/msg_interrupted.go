@@ -34,7 +34,7 @@ func (a *App) msgInterrupted(c *ui.Context, p *theme.Palette, ts *threadState, m
 	if text == "" {
 		return
 	}
-	ui.Row(c.Key("msg-interrupted")).Margin(8, 0).Padding(8, 10).Gap(6).Radius(radiusMd).Role(ui.RoleStatus).
+	ui.Row(c.Key("msg-interrupted")).Margin(chatBlock, 0, 0, chatInset).Padding(8, 10).Gap(6).Radius(radiusMd).Role(ui.RoleStatus).
 		Background(p.Destructive.Alpha(.06)).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, luCircleAlert).Size(13, 13).TextColor(p.Destructive).Shrink(0)
 		ui.Text(c, text).FontSize(textSm).LineHeight(1.5).TextColor(p.Destructive).Grow(1).Shrink(1)

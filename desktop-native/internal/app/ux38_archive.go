@@ -180,9 +180,11 @@ func (a *App) ux38Archive(id string) {
 	}
 	prev := sbThreadMeta(t).GtdStatus
 	a.sbPatchMeta(id, map[string]any{"gtdStatus": "archived", "archivedFrom": prev})
+	undoFn := func() { a.ux38Unarchive(id) }
+	a.sbPushUndo(false, i18n.T("sidebar.undo.archived", "Archived"), undoFn)
 	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.done", "Archived"), "")
 	it.action = i18n.T("common.undo", "Undo")
-	it.onAction = func() { a.ux38Unarchive(id) }
+	it.onAction = undoFn
 }
 
 // ux38ArchiveMany archives several threads at once (Select Mode's Archive
@@ -215,13 +217,15 @@ func (a *App) ux38ArchiveMany(ids []string) int {
 			n++
 		}
 	}
-	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.doneCount", "Archived {{count}} conversations", "count", n), "")
-	it.action = i18n.T("common.undo", "Undo")
-	it.onAction = func() {
+	undoFn := func() {
 		for _, id := range done {
 			a.ux38Unarchive(id)
 		}
 	}
+	a.sbPushUndo(false, i18n.T("sidebar.undo.archivedCount", "Archived {{count}}", "count", n), undoFn)
+	it := a.pushToast(toastSuccess, i18n.T("sidebar.archive.doneCount", "Archived {{count}} conversations", "count", n), "")
+	it.action = i18n.T("common.undo", "Undo")
+	it.onAction = undoFn
 	return n
 }
 

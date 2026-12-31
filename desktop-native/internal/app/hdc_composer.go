@@ -344,15 +344,29 @@ func (a *App) hdcPrompt(ps *hdcPaneSt, message string, interrupt bool, done func
 // hdcPromptBy is hdcPrompt with the send itself given: PromptWhenReady
 // for an agent just reopened (hdc_resend.go).
 func (a *App) hdcPromptBy(ps *hdcPaneSt, message string, interrupt bool, prompt func(*herdr.ChatBackend, context.Context, string, string) error, done func(error)) {
-	b, pane := ps.sel.Backend, ps.sel.Pane.ID
 	// Shown the moment it's sent (chat_sending.go), even in a new chat
 	// whose agent has written no transcript yet. A slash command isn't:
 	// it shows as its echo or on the terminal.
-	store, pending := a.hdcSt().store, ""
-	if store != nil && store.Backend == b && store.PaneID == pane && !strings.HasPrefix(strings.TrimSpace(message), "/") {
+	store, pending := a.hdcStoreOf(ps), ""
+	if store != nil && !strings.HasPrefix(strings.TrimSpace(message), "/") {
 		pending = store.Send(message)
 		ps.following, ps.wheelLeft = true, false
 	}
+	a.hdcPromptShown(ps, store, pending, message, interrupt, prompt, done)
+}
+
+// hdcStoreOf is the chat on screen when it is the pane's, else nil.
+func (a *App) hdcStoreOf(ps *hdcPaneSt) *herdr.ChatStore {
+	if st := a.hdcSt().store; st != nil && st.Backend == ps.sel.Backend && st.PaneID == ps.sel.Pane.ID {
+		return st
+	}
+	return nil
+}
+
+// hdcPromptShown is hdcPromptBy for a message store shows as pending already
+// ("" for none).
+func (a *App) hdcPromptShown(ps *hdcPaneSt, store *herdr.ChatStore, pending, message string, interrupt bool, prompt func(*herdr.ChatBackend, context.Context, string, string) error, done func(error)) {
+	b, pane := ps.sel.Backend, ps.sel.Pane.ID
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		if interrupt {

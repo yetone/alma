@@ -1283,7 +1283,11 @@ func lgRuns(c *ui.Context, p *theme.Palette, runs []api.LegionRun) {
 				cmd += "  " + r.Dir + "/"
 			}
 			ui.Row(c.Key("run-" + strconv.Itoa(i))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, mark+" "+cmd).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
+				if r.Goal != "" {
+					ui.Text(c, mark+" "+r.Goal).FontSize(12).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
+				} else {
+					ui.Text(c, mark+" "+cmd).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(fg).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
+				}
 				if r.Ms > 0 {
 					ui.Text(c, lgMins(float64(r.Ms)/60000)).FontSize(11).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
 				}

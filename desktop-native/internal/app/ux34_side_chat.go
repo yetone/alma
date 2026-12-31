@@ -830,11 +830,12 @@ func (a *App) ux34Added(sideID string) []api.Message {
 	if ux34Of(sideID) == nil || ts == nil || ts.data == nil {
 		return nil
 	}
-	skip := ux34SkipCount(ts, len(ts.data.Messages))
-	if skip >= len(ts.data.Messages) {
+	msgs := a.shownMsgs(ts)
+	skip := ux34SkipCount(ts, len(msgs))
+	if skip >= len(msgs) {
 		return nil
 	}
-	return ts.data.Messages[skip:]
+	return msgs[skip:]
 }
 
 // ux34BringBack puts the side chat into its main thread's composer as a

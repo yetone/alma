@@ -458,23 +458,6 @@ func (a *App) sbmoPluginBadge(c *ui.Context, p *theme.Palette) {
 	}
 }
 
-// sbmoProjUpdateBadge is ProjectSidebar's Update Badge: inline-flex gap-1.5
-// px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[0.01em]
-// bg-foreground/5 (8 on hover), muted/80 text turning foreground,
-// transition-all 200ms, an ArrowUpCircle 12 before the label.
-func (a *App) sbmoProjUpdateBadge(c *ui.Context, p *theme.Palette) {
-	show, label := a.cvUpdateBadge()
-	if !show {
-		return
-	}
-	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Gap(4.875).AlignItems(ui.Center).
-		Label(label).Tooltip(i18n.T("updater.updateAvailable", "Update available"))
-	a.sbmoPillLook(c, p, b, cvaiCircleArrowUp, label)
-	if b.Clicked() {
-		a.cvBadgeClicked()
-	}
-}
-
 // sbmoPillLook is the Project footer's pill: rounded-full px-2.5 py-1,
 // 11px medium at 0.01em, foreground/5 → /8, muted/80 → foreground.
 //

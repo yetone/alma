@@ -292,12 +292,12 @@ internal fun permissionSectionItems(pane: HerdrPane, busy: Boolean, onSelect: (S
 
 /** `StatusAccessory(...).id(status).transition(.blurReplace)`. */
 @Composable
-internal fun StatusTransition(status: AgentStatus?, note: RowNote? = null) {
+internal fun StatusTransition(status: AgentStatus?, note: RowNote? = null, inRow: Boolean = false) {
     AnimatedContent(
         status to note,
         transitionSpec = { (fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.9f)) togetherWith fadeOut(Motion.snappy()) },
         label = "status",
-    ) { (s, n) -> if (s != null) StatusAccessory(s, n) }
+    ) { (s, n) -> if (s != null) StatusAccessory(s, n, inRow) }
 }
 
 /** A small monochrome mark for the agent in a pane, set before a row's
@@ -357,6 +357,8 @@ internal fun AgentListPage(
     embedded: Boolean = false,
     /** For a list whose rows change places by themselves. */
     hand: ListHand? = null,
+    /** Told whether the bar had room for the title. */
+    onTitleShown: ((Boolean) -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -408,6 +410,7 @@ internal fun AgentListPage(
                 // iOS 26's soft scroll edge: rows washing out and blurring under
                 // the bar, not running into its title and buttons.
                 scrollEdge = Theme.Surface.background,
+                onTitleShown = onTitleShown,
             )
         }
     }

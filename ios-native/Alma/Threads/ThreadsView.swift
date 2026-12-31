@@ -2553,10 +2553,9 @@ struct ThreadsView: View {
     private func chatRow(_ c: ChatLine, _ look: LineLook, _ page: Kept<ThreadsView>) -> some View {
         let t = c.thread
         return pickOrLink(t.id, look.picking, page) {
-            HStack(spacing: 8) {
-                ChatLineRow(thread: t, tail: c.tail, project: c.tail == .project ? app.workspace(for: t)?.displayName : nil,
-                            favorite: app.isFavorited(t), favoritePending: app.pendingFavorites[t.id] != nil,
-                            unread: c.unread, working: app.isThreadWorking(t), waiting: app.waitingKind(for: t.id))
+            ChatLineRow(thread: t, tail: c.tail, project: c.tail == .project ? app.workspace(for: t)?.displayName : nil,
+                        favorite: app.isFavorited(t), favoritePending: app.pendingFavorites[t.id] != nil,
+                        unread: c.unread, working: app.isThreadWorking(t), waiting: app.waitingKind(for: t.id)) {
                 if c.kids > 0 && look.picking == nil {
                     LeadFoldToggle(kids: c.kids, folded: look.kidsFolded) {
                         withAnimation(Motion.snappy) { page.it.leadFlips[t.id] = !page.it.leadFolded(t.id, isLead: c.isLead) }

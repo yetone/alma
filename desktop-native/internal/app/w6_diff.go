@@ -172,7 +172,7 @@ func w6EditStrings(pt *api.Part, name string) (path, old, new string, start int,
 }
 
 // w6DiffBare is msgDiffBare's view (the rail's bareDiff): the summary
-// when the preview is off, else the diff without a path bar in py-1.
+// when the preview is off, else the diff without a path bar.
 func (a *App) w6DiffBare(c *ui.Context, p *theme.Palette, pt *api.Part, name string) bool {
 	path, old, nw, start, ok := w6EditStrings(pt, name)
 	if !ok {
@@ -185,8 +185,8 @@ func (a *App) w6DiffBare(c *ui.Context, p *theme.Palette, pt *api.Part, name str
 		w6DiffSummary(c, p, name, path, old, nw)
 		return true
 	}
-	ui.Column(c).Padding(3.25, 0).Children(func() {
-		a.w6Diff(c, p, pt.ToolCallID+"|bare", old, nw, "", start)
+	ui.Column(c).Children(func() {
+		a.w6Diff(c, p, pt.ToolCallID+"|bare", old, nw, path, start)
 	})
 	return true
 }
@@ -206,7 +206,7 @@ func (a *App) w6EditBlock(c *ui.Context, p *theme.Palette, pt *api.Part, name st
 	if name == "Write" {
 		key, fb = "toolBlock.content", "Content"
 	}
-	ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+	msgToolSection(c).Children(func() {
 		a.msgSectionTitle(c, p, key, fb)
 		a.w6Diff(c, p, pt.ToolCallID+"|block", old, nw, path, start)
 	})
@@ -232,9 +232,9 @@ func w6DiffSummary(c *ui.Context, p *theme.Palette, name, path, old, nw string) 
 	if name == "Write" {
 		head = "Content"
 	}
-	ui.Column(c).Padding(13).Gap(6.5).Clip().Children(func() {
+	msgToolSection(c).Clip().Children(func() {
 		mgLabelText(c, p, head).Unselectable()
-		ui.Column(c).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Padding(9.75).Children(func() {
+		msgToolBox(c, p).Padding(chatBoxY, chatBoxX).Children(func() {
 			ui.Text(c, path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
 				TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Selectable()
 			spans := []ui.Span{{Text: "+" + strconv.Itoa(added), Color: msgEmerald(p)}}

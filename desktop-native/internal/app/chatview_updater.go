@@ -188,36 +188,29 @@ func (a *App) cvUpdateBadge() (show bool, label string) {
 
 type cvBadgeKey struct{}
 
-// cvUpdateBadgeButton is the sidebar's Update Badge: flex shrink-0 gap-1.5
-// whitespace-nowrap px-2 py-1 rounded-md text-xs bg-primary/15
-// hover:bg-primary/25 text-primary (transition-colors 150ms), an
-// ArrowUpCircle 12 before the label, titled updater.updateAvailable. It
-// opens the dialog, and draws nothing while there is no update.
-func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) {
+// cvUpdateBadgeButton is the sidebar foot's update: one icon on a soft
+// ground, its words in the tooltip. It opens the dialog, and draws nothing
+// (and says so) while there is no update.
+func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) bool {
 	show, label := a.cvUpdateBadge()
 	if !show {
-		return
+		return false
 	}
-	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Padding(3.25, 6.5).Radius(radiusMd).Gap(4.875).AlignItems(ui.Center).
-		Label(label).Tooltip(i18n.T("updater.updateAvailable", "Update available"))
-	bg := p.Primary.Alpha(0.15)
+	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Size(iconBtn, iconBtn).Radius(8.125).Justify(ui.Center).AlignItems(ui.Center).
+		Label(label).Tooltip(label)
+	if a.sb.footIn != nil {
+		b.Margin(0, 0, 0, 4.875) // Alma's foot has no gap of its own
+	}
+	bg := p.Foreground.Alpha(0.065)
 	if b.Hovered() {
-		bg = p.Primary.Alpha(0.25)
+		bg = p.Foreground.Alpha(0.11)
 	}
 	b.Background(bg).Transition(colorFade(hoverDuration))
+	b.Children(func() { ui.Icon(c, cvaiCircleArrowUp).Size(iconSize, iconSize).TextColor(p.Foreground) })
 	if b.Clicked() {
 		a.cvBadgeClicked()
 	}
-	compact := a.sbFootPill(c, label) // a footer too narrow: the icon alone (sx_sidebar.go)
-	if compact {
-		b.Padding(3.25, 5.6875).Tooltip(label)
-	}
-	b.Children(func() {
-		ui.Icon(c, cvaiCircleArrowUp).Size(12, 12).TextColor(p.Primary) // ArrowUpCircle size={12}
-		if !compact {
-			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).MaxLines(1)
-		}
-	})
+	return true
 }
 
 // ---- checks ----

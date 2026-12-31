@@ -636,6 +636,7 @@ func (rt *engine) runFrame() {
 	rt.repeatBarHold(now)  // alma patch
 	rt.stepAutoscroll(now) // alma patch
 	rt.scrollTextSelection()
+	rt.scrollEditorDrag(now) // alma patch
 	if rt.listDrag != nil {
 		rt.listDrag(rt)
 	}

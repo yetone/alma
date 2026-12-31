@@ -53,7 +53,6 @@
 "All %@" = "全部 %@";
 "All Agents · %lld" = "全部 Agent · %lld";
 "All Computers" = "全部電腦";
-"All Spaces · %lld" = "全部空間 · %lld";
 "Archived · %lld" = "已封存 · %lld";
 "All kinds" = "全部類型";
 "Allow" = "允許";
@@ -2009,3 +2008,5 @@
 "Doubao (Volcengine)" = "豆包（火山引擎）";
 "Xiaomi MiMo" = "小米 MiMo";
 "OpenAI compatible" = "OpenAI 相容";
+"Keys and Trackpad" = "鍵盤和觸控板";
+"Hide Keys and Trackpad" = "隱藏鍵盤和觸控板";

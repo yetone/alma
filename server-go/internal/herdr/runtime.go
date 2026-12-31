@@ -61,6 +61,11 @@ type RuntimeOptions struct {
 	OnTaskStopped func(TaskStop)
 	// OnFollowedChange is options.onFollowedChange.
 	OnFollowedChange func()
+	// AutoFailover hands a blocked watched pane off to an available alternate
+	// account/agent and transfers its watch.
+	AutoFailover func(watch *jsonx.Object, sig *FailoverSignal) (newPane string, err error)
+	// ListFailoverCandidates lists viable and skipped failover candidates for a pane.
+	ListFailoverCandidates func(paneID string) (viable, skipped []FailoverCandidate)
 	// OnAgentNeedsYou is options.onAgentNeedsYou (nil: no pushes).
 	OnAgentNeedsYou func(AgentAlert)
 	// OnLiveActivity is options.onLiveActivity.
@@ -585,18 +590,22 @@ func NewRuntime(o RuntimeOptions) *Runtime {
 		}
 	})
 	r.Follow = NewTaskFollow(TaskFollowOptions{
-		Watches:     r.Watches,
-		Retries:     r.Retries,
-		OnStop:      o.OnTaskStopped,
-		Snapshot:    r.snapshot,
-		Online:      r.Hub.Online,
-		PaneSession: r.PaneSession,
-		Items:       o.Items,
-		ReadScreen:  o.ReadScreen,
-		SendRetry:   o.SendRetry,
-		DataDir:     o.DataDir,
-		Now:         r.o.Now,
-		After:       r.o.After,
+		Watches:         r.Watches,
+		Retries:         r.Retries,
+		OnStop:          o.OnTaskStopped,
+		Snapshot:        r.snapshot,
+		Online:          r.Hub.Online,
+		PaneSession:     r.PaneSession,
+		Items:           o.Items,
+		ReadScreen:      o.ReadScreen,
+		SendRetry:       o.SendRetry,
+		AutoResumeOn:    o.AutoResumeOn,
+		ScheduledResume: r.Resume.Get,
+		AutoFailover:    o.AutoFailover,
+		ListCandidates:  o.ListFailoverCandidates,
+		DataDir:         o.DataDir,
+		Now:             r.o.Now,
+		After:           r.o.After,
 	})
 	r.Sweeper = r.newSleepSweep()
 	// What each snapshot forgets (NoteUse): sleeping chats whose tab is

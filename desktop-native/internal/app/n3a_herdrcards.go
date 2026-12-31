@@ -172,7 +172,7 @@ func (a *App) n3aHerdrCards(c *ui.Context, p *theme.Palette, m *api.Message) {
 		cols = max(1, int((w+gap)/(track+gap)))
 	}
 	cols = min(cols, len(chats))
-	grid := ui.Grid(c.Key("n3a-herdr-cards")).Columns(cols).Gap(gap).Margin(6.5, 0, 0, 0).FillWidth()
+	grid := ui.Grid(c.Key("n3a-herdr-cards")).Columns(cols).Gap(gap).FillWidth()
 	if b := grid.Bounds(); b.W > 0 && b.W != s.herdrW[m.ID] {
 		s.herdrW[m.ID] = b.W
 		c.AnimationFrame()

@@ -509,7 +509,11 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     // without recreating UIHostingConfiguration on every delta.
     let cellBoxes = NSMapTable<UICollectionViewCell, CellPayloadBox>.weakToStrongObjects()
     private let sendRippleBox = SendRippleBox()
-    private var cellFooterPayloads: [ObjectIdentifier: ChatFooterPayload] = [:]
+    private struct ChromeCacheKey: Equatable {
+        let item: ChatListItem
+        let footer: ChatFooterPayload
+    }
+    private var cellFooterPayloads: [ObjectIdentifier: ChromeCacheKey] = [:]
     private var lastNonStreamingMutationTick: Int = -1
 
     /// The next screen's rows, built while the page is still.
@@ -1314,8 +1318,9 @@ final class ChatCollectionViewController: UIViewController, UICollectionViewDele
     private func configureChromeCell(_ cell: UICollectionViewCell, item: ChatListItem) {
         guard let env else { return }
         let key = ObjectIdentifier(cell)
-        if cellFooterPayloads[key] == footer, cell.contentConfiguration != nil { return }
-        cellFooterPayloads[key] = footer
+        let cacheVal = ChromeCacheKey(item: item, footer: footer)
+        if cellFooterPayloads[key] == cacheVal, cell.contentConfiguration != nil { return }
+        cellFooterPayloads[key] = cacheVal
         cell.backgroundConfiguration = .clear()
 
         let onLoadEarlier = self.onLoadEarlier

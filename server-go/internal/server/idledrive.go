@@ -332,7 +332,7 @@ func (s *Server) idleBuild(ctx context.Context, in threads.IdleSend) (turnID str
 	// to startup's reset, as a Node that dies in prepare does.
 	// A stop that came first (threads/idleprep.go) skips it: the build
 	// ends here and the driver starts nothing.
-	mark := func() { s.idleGenerating(ctx, db, in.ThreadID, e.Model, e.Facts.StandIn) }
+	mark := func() { s.idleGenerating(ctx, db, in.ThreadID, e.Model, e.RetryOf, e.Facts.StandIn) }
 	if in.Guard == nil {
 		mark()
 	} else if !in.Guard(mark) {

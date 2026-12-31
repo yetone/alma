@@ -107,6 +107,9 @@ func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if pd != nil && strings.HasPrefix(pd.kind, "moveAll") {
 		a.hdsMoveAllDialog(c, p, sel, *pd, s.pending != nil && strings.HasPrefix(s.pending.kind, "moveAll"))
 	}
+	if pd != nil && pd.kind == "archiveAllDone" {
+		a.hdsArchiveAllDoneDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "archiveAllDone")
+	}
 	a.hdsNewWorkspaceDialog(c, p, sel)
 	a.hdsFoldersDialog(c, p, sel)
 	a.hdsWorktreeDialog(c, p, sel)
@@ -278,6 +281,27 @@ func (a *App) hdsCloseDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hds
 				hdsCloseConfirmSet(false)
 			}
 			a.hdsClose(sel, pd)
+		}
+	})
+}
+
+func (a *App) hdsArchiveAllDoneDialog(c *ui.Context, p *theme.Palette, sel hdsSel, pd hdsPending, open bool) {
+	s := &a.hds
+	n := len(pd.archivePanes)
+	title := i18n.T("sidebar.done.archiveAllTitle", "Archive the {{count}} done chats?", "count", n)
+	if n == 1 {
+		title = i18n.T("sidebar.done.archiveAllTitleOne", "Archive the done chat?")
+	}
+	desc := i18n.T("herdr.done.archiveAllDesc", "They stay available in Past chats.")
+	cancel := func() { s.pending = nil }
+	g3AlertDialog(c, p, "hds-archive-all-done", &s.archiveAllPres, open, cancel, title, desc, func() {
+		if g3AlertButton(c.Key("cancel"), p, false, i18n.T("common.cancel", "Cancel")).Clicked() && open {
+			cancel()
+		}
+		if g3AlertButton(c.Key("confirm"), p, false, i18n.T("common.confirm", "Confirm")).Clicked() && open {
+			panes := append([]string(nil), pd.archivePanes...)
+			s.pending = nil
+			a.hdsArchiveAllDone(sel, panes)
 		}
 	})
 }

@@ -620,7 +620,7 @@ func (a *App) sbGtdStickyState() (idx int, push float32) {
 				last = i
 				lastH = h
 				if it.kind == sbGKHeader && it.gap {
-					lastH -= sbGtdGroupGap
+					lastH -= sbNavSubGap
 				}
 			} else if last >= 0 {
 				if dist := cum - y; dist < lastH {

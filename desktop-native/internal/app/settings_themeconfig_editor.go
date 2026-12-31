@@ -269,6 +269,7 @@ func (a *App) tcStyleSection(c *ui.Context, p *theme.Palette, e *tcEditor) {
 					{value: "winxp·", label: "Windows XP"},
 					{value: "longhorn·", label: "Longhorn"},
 					{value: "longhorn-dark·", label: "Longhorn Dark"},
+					{value: "qq2006·", label: "QQ 2006"},
 				}); ok {
 					e.style.chrome = strings.TrimSuffix(v, "·")
 				}

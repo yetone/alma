@@ -946,6 +946,7 @@ func TestHdsAllHostsDedupUx3StepFromSuppressedMirror(t *testing.T) {
 		a.ux3Begin()
 		sel := a.hdsSelected()
 		ui.Column(c).Width(280).Height(600).Children(func() {
+			a.hdsFilterButton(c, pal, sel)
 			a.hdsHeader(c, pal, sel)
 			a.hdsAllList(c, pal, sel)
 		})
