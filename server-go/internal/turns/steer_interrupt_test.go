@@ -154,7 +154,7 @@ func (m cancellableACPModel) DoStream(_ context.Context, o provider.CallOptions)
 func (h *cancellableACP) Model(context.Context, *nodebridge.TurnPrepareResponse, *ai.ToolSet) (provider.LanguageModel, error) {
 	return cancellableACPModel{h}, nil
 }
-func (h *cancellableACP) StreamDeps(onError func(error)) acpsession.StreamDeps {
+func (h *cancellableACP) StreamDeps(_ string, onError func(error)) acpsession.StreamDeps {
 	return acpsession.StreamDeps{OnError: onError, Log: func(string, ...any) {}}
 }
 func (h *cancellableACP) Denied(string, string) bool    { return false }

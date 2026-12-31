@@ -397,12 +397,12 @@ func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, 
 }
 
 // StreamDeps are processACPFullStream's lookups for a turn.
-func (h *Host) StreamDeps(onError func(error)) acpsession.StreamDeps {
+func (h *Host) StreamDeps(threadID string, onError func(error)) acpsession.StreamDeps {
 	return acpsession.StreamDeps{
 		ToolParent:    h.mgr.ToolParent,
 		IsAsyncLaunch: h.mgr.IsAsyncLaunch,
 		TaskSession:   h.mgr.TaskSession,
-		SideChannel:   h.side,
+		SideChannel:   h.side.ForThread(threadID),
 		OnError:       onError,
 		Log:           h.d.Log,
 		Redact:        h.redact,
@@ -611,9 +611,9 @@ func (h *Host) recordWindow(key string, window int) {
 	}
 }
 
-// SideChannelResult is getSideChannelToolResult(id) from the host's store.
-func (h *Host) SideChannelResult(toolCallID string) (output any, isError, ok bool) {
-	r, ok := h.side.Get(toolCallID)
+// SideChannelResult looks up an unfinished call for this thread's finalizer.
+func (h *Host) SideChannelResult(threadID, toolCallID string) (output any, isError, ok bool) {
+	r, ok := h.side.ForThread(threadID).Get(toolCallID)
 	return r.Output, r.IsError, ok
 }
 
@@ -632,7 +632,11 @@ func (h *Host) onToolResult(r acpsession.ToolExecutionResult) {
 		h.side.Record(r.ToolCallID, acpsession.SideChannelResult{Output: deniedText(r.Output), IsError: true})
 	}
 	if r.Status == "completed" || r.Status == "failed" {
-		h.side.Record(r.ToolCallID, acpsession.SideChannelResult{Output: r.Output, IsError: r.IsError})
+		// Keep diagnostics on the owning stream or its late row update.
+		// A success may also settle an unfinished tool in the same thread.
+		if r.ThreadID != "" && r.Status == "completed" && !r.IsError {
+			h.side.ForThread(r.ThreadID).Record(r.ToolCallID, acpsession.SideChannelResult{Output: r.Output})
+		}
 		// The result is on its way into the running turn too, which streams
 		// it to the clients and saves the reply (about once a second and at
 		// the end). Setting it in the stored row here as well read, rewrote
@@ -766,8 +770,9 @@ func applyToolResult(raw string, r acpsession.ToolExecutionResult) (updated *jsj
 	}
 	switch r.Status {
 	case "completed", "failed":
-		part.Set("output", plainToJS(r.Output))
 		if r.IsError {
+			// MyGo draws both fields. Match the live stream's single error.
+			part.Delete("output")
 			part.Set("state", "output-error")
 			// A result after the turn settled the part as "no result recorded"
 			// replaces that error, which every client draws (Discord: spaghetti311).
@@ -779,6 +784,7 @@ func applyToolResult(raw string, r acpsession.ToolExecutionResult) (updated *jsj
 				part.Set("errorText", text)
 			}
 		} else {
+			part.Set("output", plainToJS(r.Output))
 			part.Set("state", "output-available")
 			part.Delete("errorText")
 		}

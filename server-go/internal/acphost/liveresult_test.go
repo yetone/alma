@@ -39,7 +39,7 @@ func TestLiveResultIsLeftToTheTurn(t *testing.T) {
 	if n := len(hooks.ops()); n != 0 {
 		t.Fatalf("a live turn's result went to the stored row: %+v", hooks.ops())
 	}
-	if r, ok := h.side.Get("c1"); !ok || r.Output != "out" {
+	if r, ok := h.side.ForThread("th").Get("c1"); !ok || r.Output != "out" {
 		t.Fatalf("the turn can't look the result up: %+v %v", r, ok)
 	}
 

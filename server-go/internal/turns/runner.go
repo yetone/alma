@@ -333,7 +333,7 @@ type Runner struct {
 	// SideChannel is getSideChannelToolResult for a Node-less turn's
 	// finalize: the result an ACP agent reported only through
 	// tool_call_update (acphost's store); nil: Node holds them.
-	SideChannel     func(toolCallID string) (output any, isError, ok bool)
+	SideChannel     func(threadID, toolCallID string) (output any, isError, ok bool)
 	EstimateContext func(ctx context.Context, threadID, systemPrompt string) (float64, error)
 	// HostZone is Intl's resolvedOptions().timeZone as Node reads it
 	// (threadshttp.HostZone), for the memory step's hostZone.
@@ -1705,7 +1705,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		var onChunk func(ai.StreamPart)
 		var turnMinSideSeq uint64
 		if acpHost != nil {
-			sd := acpHost.StreamDeps(nil)
+			sd := acpHost.StreamDeps(p.ThreadID, nil)
 			if sd.SideChannel != nil {
 				turnMinSideSeq = sd.SideChannel.Seq()
 			}
@@ -1970,7 +1970,7 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		var snapshots iter.Seq2[ai.UIMessage, error]
 		if acpHost != nil {
 			// processACPFullStream: text and tool parts in the agent's order.
-			deps := acpHost.StreamDeps(func(err error) {
+			deps := acpHost.StreamDeps(p.ThreadID, func(err error) {
 				log.Printf("ACP stream error: %v", err)
 				t.setCaptured(acpsession.WithAgyAcpHint(err, p.ACP.AcpCommand), true)
 			})

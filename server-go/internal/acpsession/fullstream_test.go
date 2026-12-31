@@ -198,6 +198,35 @@ func TestSideChannelAndSettle(t *testing.T) {
 	}
 }
 
+func TestSideChannelThreadIsolation(t *testing.T) {
+	store := NewSideChannel()
+	a, b := store.ForThread("A"), store.ForThread("B")
+	a.Record("id", SideChannelResult{Output: "A"})
+	b.Record("id", SideChannelResult{Output: "B"})
+	if got, ok := a.Get("id_dup_1"); !ok || got.Output != "A" {
+		t.Fatalf("same ID collision: %+v", got)
+	}
+	a.Delete("id_dup_1")
+	if _, ok := a.Get("id"); ok {
+		t.Fatal("duplicate deletion left its base")
+	}
+	a.Record("id", SideChannelResult{Output: "new A"})
+	a.Clear()
+	if _, ok := a.Get("id"); ok {
+		t.Fatal("clear left a result")
+	}
+	for i := range maxSideChannelResults - 1 {
+		a.Record(jsjson.FormatNumber(float64(i)), SideChannelResult{})
+	}
+	if got, ok := b.Get("id_dup_1"); !ok || got.Output != "B" {
+		t.Fatalf("B lost its result before the global limit: %+v", got)
+	}
+	a.Record("extra", SideChannelResult{})
+	if _, ok := b.Get("id"); ok {
+		t.Fatal("thread views lost the global bound")
+	}
+}
+
 func TestSideChannelSequenceAndDelete(t *testing.T) {
 	c := NewSideChannel()
 	if c.Seq() != 0 {

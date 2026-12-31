@@ -2,10 +2,12 @@ package acpsession
 
 import (
 	"context"
-	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 )
 
@@ -89,8 +91,8 @@ func TestObserveParentageAndResults(t *testing.T) {
 	if x.ToolName != "Read" || !x.IsError || x.ParentToolCallID != "task-1" || x.ThreadID != "req-th" || x.ProviderID != "prov" || x.AsyncAgentLaunched {
 		t.Fatalf("result %+v", x)
 	}
-	if b, _ := json.Marshal(x.Output); string(b) != `{"error":"nope"}` {
-		t.Fatalf("output %s", b)
+	if x.Output != "nope" {
+		t.Fatalf("failed tool output %#v", x.Output)
 	}
 
 	// toolResponse.status == "async_launched" also marks async launch.
@@ -100,6 +102,148 @@ func TestObserveParentageAndResults(t *testing.T) {
 	}
 	if got := r.results[1]; got.Status != "completed" || !got.AsyncAgentLaunched {
 		t.Fatalf("async_launched result %+v", got)
+	}
+}
+
+// The provider consumes a text block, while late results and stuck cards
+// consume the callback's string. Check the two real readers, not just JSON.
+func (r *updRig) checkFailure(t *testing.T, packet *jsjson.Object, want string) {
+	t.Helper()
+	before, n := jsjson.MarshalString(packet), len(r.results)
+	out := r.m.observeUpdate(r.s, r.h, packet)
+	if out == nil || out == packet || jsjson.MarshalString(packet) != before {
+		t.Fatal("failure dropped or original packet modified")
+	}
+	update, _ := out.Get("update")
+	raw, _ := update.(*jsjson.Object).Get("rawOutput")
+	if got, err := acp.FormatToolError(raw); err != nil || got != want {
+		t.Fatalf("stream error = %q, %v, want %q", got, err, want)
+	}
+	if len(r.results) != n+1 {
+		t.Fatalf("got %d new results", len(r.results)-n)
+	}
+	x := r.results[n]
+	side := SideChannelResult{Output: x.Output, IsError: x.IsError}
+	if got := SettleUnfinishedToolPart("input-available", nil, &side); got.State != "output-error" || got.ErrorText != want {
+		t.Fatalf("side channel = %+v, want %q", got, want)
+	}
+}
+
+func TestObserveMCPFailure(t *testing.T) {
+	r := newUpdRig(t)
+	r.m.d.Redact = func(s string) string { return strings.ReplaceAll(s, "local-value", "[masked]") }
+	r.checkFailure(t, jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"a","status":"failed",
+		"rawInput":{"secret":"hidden"},"rawOutput":{"error":null,"result":{"_meta":{"x":"hidden"},
+		"content":[{"type":"text","text":"duplicate"}],"structuredContent":{"error_code":"INVALID_ARGUMENT",
+		"error":"repo_full_name [required]: Missing required property","error_data":{"private":"hidden"}}}}}}`),
+		"INVALID_ARGUMENT: repo_full_name [required]: Missing required property")
+	r.checkFailure(t, jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"b","status":"failed",
+		"rawOutput":{"result":{"content":[{"type":"diff","path":"hidden"},{"type":"text","text":"denied local-value\nAuthorization: Bearer short\npassword=\"two words\""}]}}}}`),
+		"denied [masked]\n[REDACTED]\n[REDACTED]")
+}
+
+func terminalPacket(sid, id, status, data string) *jsjson.Object {
+	meta := jsjson.NewObject()
+	if data != "" {
+		meta.Set("terminal_output_delta", jsjson.Obj("terminal_id", id, "data", data))
+	}
+	u := jsjson.Obj("sessionUpdate", "tool_call_update", "toolCallId", id, "_meta", meta)
+	if status != "" {
+		u.Set("status", status)
+	}
+	if status == "failed" {
+		meta.Set("terminal_exit", jsjson.Obj("terminal_id", id, "exit_code", 1))
+	}
+	return jsjson.Obj("sessionId", sid, "update", u)
+}
+
+func TestObserveTerminalFailure(t *testing.T) {
+	r := newUpdRig(t)
+	tick := terminalPacket("s", "a", "", "private stdout\n$ echo Error: hidden\n\x1b[31mError: E")
+	if r.m.observeUpdate(r.s, r.h, tick) != nil || len(r.results) != 0 {
+		t.Fatal("metadata-only tick opened a tool row")
+	}
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"a",
+		"status":"in_progress","rawInput":{"stdin":"Error: hidden"},"_meta":{"terminal_input":{"data":"Error: hidden"},
+		"terminal_output_delta":{"data":"PERM\u001b[0m\nordinary stdout"}}}}`))
+	r.checkFailure(t, jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"a",
+		"status":"failed","rawOutput":{"stdout":"hidden","output":"hidden"},"_meta":{"terminal_exit":{"exit_code":1}}}}`),
+		"Error: EPERM\n(exit code 1)")
+	r.checkFailure(t, terminalPacket("s", "a", "failed", ""), "Command failed (exit code 1) with no output")
+	r.checkFailure(t, terminalPacket("s", "a", "failed", "some stdout"), "Command failed (exit code 1). Terminal output omitted.")
+	r.checkFailure(t, terminalPacket("s", "a", "failed", "Error: denied"), "Error: denied\n(exit code 1)")
+	r.checkFailure(t, jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"a","status":"failed",
+		"_meta":{"terminal_output":{"data":"private\nzsh: command not found: almaa\n"},"terminal_exit":{"exit_code":127}}}}`),
+		"zsh: command not found: almaa\n(exit code 127)")
+}
+
+func TestObserveTerminalIsolation(t *testing.T) {
+	r := newUpdRig(t)
+	const empty = "Command failed (exit code 1) with no output"
+	r.m.observeUpdate(r.s, r.h, terminalPacket("s", "a", "", "Error: E"))
+	r.m.observeUpdate(r.s, r.h, terminalPacket("t", "a", "in_progress", "Error: other"))
+	r.m.observeUpdate(r.s, r.h, terminalPacket("s", "b", "pending", "Error: unrelated"))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"a",
+		"_meta":{"terminal_output_delta":{"terminal_id":"b","data":"wrong terminal"}}}}`))
+	r.checkFailure(t, terminalPacket("s", "a", "failed", "PERM"), "Error: EPERM\n(exit code 1)")
+	r.checkFailure(t, terminalPacket("t", "a", "failed", ""), "Error: other\n(exit code 1)")
+	success := jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"b","status":"completed","rawOutput":{"stdout":"ok"}}}`)
+	if r.m.observeUpdate(r.s, r.h, success) != success || len(r.results) != 3 || r.results[2].IsError || dig(r.results[2].Output, "stdout") != "ok" {
+		t.Fatalf("completed result changed: %+v", r.results)
+	}
+	r.checkFailure(t, terminalPacket("s", "b", "failed", ""), empty)
+	r.m.observeUpdate(r.s, r.h, terminalPacket("s", "a", "", "Error: stale"))
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"a"}}`))
+	r.checkFailure(t, terminalPacket("s", "a", "failed", ""), empty)
+}
+
+func TestObserveTerminalBounds(t *testing.T) {
+	r := newUpdRig(t)
+	for i := 0; i <= maxTerminalCalls; i++ {
+		r.m.observeUpdate(r.s, r.h, terminalPacket("s", strconv.Itoa(i), "", "Error: retained"))
+	}
+	r.checkFailure(t, terminalPacket("s", "0", "failed", ""), "Command failed (exit code 1) with no output")
+	r.checkFailure(t, terminalPacket("s", "1", "failed", ""), "Error: retained\n(exit code 1)")
+	r.m.observeUpdate(r.s, r.h, terminalPacket("s", "x", "", "Error: stale\n"+strings.Repeat("界", maxTerminalBytes)+"\nError: latest"))
+	r.checkFailure(t, terminalPacket("s", "x", "failed", ""), "Error: latest\n(exit code 1)")
+	r.m.observeUpdate(r.s, r.h, terminalPacket("s", "x", "", strings.Repeat("x", maxTerminalBytes+1)))
+	r.checkFailure(t, terminalPacket("s", "x", "failed", "Error: still stdout"), "Command failed (exit code 1). Terminal output omitted.")
+	// A cut immediately AFTER a newline preserves the whole diagnostic.
+	line := "Error: " + strings.Repeat("z", maxTerminalBytes-len("Error: "))
+	if got := boundedTail("stdout\n" + line); got != line {
+		t.Fatalf("complete line clipped to %d bytes", len(got))
+	}
+	if got := boundedTail("stdout " + line); diagnostics(got) != "" {
+		t.Fatal("a partial stdout line became a diagnostic")
+	}
+	r.m.disposeSession(r.s, false)
+	r.checkFailure(t, terminalPacket("s", strconv.Itoa(maxTerminalCalls), "failed", ""), "Command failed (exit code 1) with no output")
+}
+
+func TestObserveFailureWithoutCallback(t *testing.T) {
+	r := newUpdRig(t)
+	r.h.OnToolResult = nil
+	r.m.observeUpdate(r.s, r.h, jobj(t, `{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"a",
+		"_meta":{"terminal_output":{"data":"Error: split "}}}}`))
+	out := r.m.observeUpdate(r.s, r.h, terminalPacket("s", "a", "failed", "diagnostic"))
+	if got := blocksText(dig(toPlain(out), "update", "rawOutput")); got != "Error: split diagnostic\n(exit code 1)" {
+		t.Fatalf("stream error = %q", got)
+	}
+}
+
+func TestObserveFailureRedaction(t *testing.T) {
+	r := newUpdRig(t)
+	r.m.d.Redact = func(s string) string { return strings.ReplaceAll(s, "private-value", "[masked]") }
+	r.m.observeUpdate(r.s, r.h, terminalPacket("s", "a", "", "Error: private-"))
+	r.m.observeUpdate(r.s, r.h, terminalPacket("s", "a", "", "value\r\nError: to"))
+	r.checkFailure(t, terminalPacket("s", "a", "failed", "k\x00en=private\nError: ghp_"+strings.Repeat("a", 32)),
+		"Error: [masked]\n[REDACTED]\n[REDACTED]\n(exit code 1)")
+	r.m.d.Redact = func(string) string { panic("unavailable") }
+	r.checkFailure(t, jobj(t, `{"update":{"sessionUpdate":"tool_call_update","toolCallId":"a","status":"failed",
+		"rawOutput":{"result":{"structuredContent":{"error":"private-value"}}}}}`), "[REDACTED]")
+	got, ok := ToolErrorText(failed(t, `{"rawOutput":{"result":{"structuredContent":{"error":"`+strings.Repeat("界", 5000)+`"}}}}`))
+	if !ok || len(got) > 4096 || len(got) < 4090 || !utf8.ValidString(got) {
+		t.Fatalf("invalid length or UTF-8: %d bytes", len(got))
 	}
 }
 

@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
@@ -448,8 +450,80 @@ func TestLateToolResultReplacesNoResultError(t *testing.T) {
 		t.Fatalf("stale errorText kept: %s", jsjson.MarshalString(m))
 	}
 	m, st, _ = applyToolResult(stale("c2_dup_1"), acpsession.ToolExecutionResult{ToolCallID: "c2", Status: "failed", IsError: true, Output: "exit 1"})
-	if got := jsjson.MarshalString(m); st != "output-error" || !strings.Contains(got, `"errorText":"exit 1"`) {
+	if got := jsjson.MarshalString(m); st != "output-error" || !strings.Contains(got, `"errorText":"exit 1"`) || strings.Contains(got, `"output":`) {
 		t.Fatalf("failed result: %s", got)
+	}
+}
+
+func TestFailureStaysInItsOwnThread(t *testing.T) {
+	h, _ := newHost(t, &fakeAgent{}, nil)
+	h.d.LiveTurn = func(string) bool { return true }
+	deps := h.StreamDeps("B", nil)
+	deps.MinSideSeq = deps.SideChannel.Seq()
+	// B opens the same ID before A fails, so a sequence fence alone cannot
+	// protect B's intermediate frames or its final settlement.
+	streamB := func(yield func(ai.StreamPart) bool) {
+		if !yield(ai.StreamPart{Type: "tool-input-start", ID: "call_1", ToolName: "Bash"}) {
+			return
+		}
+		h.onToolResult(acpsession.ToolExecutionResult{ThreadID: "A", ToolCallID: "call_1", Status: "failed",
+			IsError: true, InStream: true, Output: "Error: private to A"})
+		yield(ai.StreamPart{Type: "finish"})
+	}
+	if err := acpsession.ProcessFullStream(streamB, deps, func(m ai.UIMessage) bool {
+		if strings.Contains(jsjson.MarshalString(m), "private to A") {
+			t.Fatal("A's failure reached B")
+		}
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := h.SideChannelResult("B", "call_1_dup_1"); ok {
+		t.Fatal("A's failure was visible to B's finalizer")
+	}
+	h.onToolResult(acpsession.ToolExecutionResult{ThreadID: "B", ToolCallID: "call_1", Status: "completed", InStream: true, Output: "B done"})
+	h.onToolResult(acpsession.ToolExecutionResult{ThreadID: "A", ToolCallID: "call_1", Status: "failed", IsError: true, InStream: true, Output: "Error: A"})
+	if result, failed, ok := h.SideChannelResult("B", "call_1"); !ok || failed || result != "B done" {
+		t.Fatalf("A's failure displaced B's success: %#v", result)
+	}
+}
+
+// A starts streaming before B finishes. A's first, already-failed tool_call
+// emits input frames before the error. None may briefly show B's success.
+func TestConcurrentSuccessNeverAppearsInAnotherThreadsFrames(t *testing.T) {
+	h, _ := newHost(t, &fakeAgent{}, nil)
+	h.d.LiveTurn = func(string) bool { return true }
+	a, b := h.StreamDeps("A", nil), h.StreamDeps("B", nil)
+	a.MinSideSeq, b.MinSideSeq = a.SideChannel.Seq(), b.SideChannel.Seq()
+	h.onToolResult(acpsession.ToolExecutionResult{ThreadID: "B", ToolCallID: "same", Status: "completed", InStream: true, Output: "SUCCESS_B"})
+	h.onToolResult(acpsession.ToolExecutionResult{ThreadID: "A", ToolCallID: "same", Status: "failed", IsError: true, InStream: true, Output: "Error: A"})
+	start := ai.StreamPart{Type: "tool-input-start", ID: "same", ToolName: "Bash"}
+	parts := []ai.StreamPart{start, {Type: "tool-call", ToolCallID: "same"}, {Type: "tool-error", ToolCallID: "same", Error: "Error: A"}}
+	var last ai.UIMessage
+	if err := acpsession.ProcessFullStream(slices.Values(parts), a, func(m ai.UIMessage) bool {
+		if strings.Contains(jsjson.MarshalString(m), "SUCCESS_B") {
+			t.Fatal("B's success leaked into A's stream")
+		}
+		last = m
+		return true
+	}); err != nil || !strings.Contains(jsjson.MarshalString(last), "Error: A") {
+		t.Fatalf("A lost its diagnostic: %v %+v", err, last)
+	}
+	if err := acpsession.ProcessFullStream(slices.Values([]ai.StreamPart{start}), b, func(m ai.UIMessage) bool {
+		last = m
+		return true
+	}); err != nil || len(last.Parts) != 1 || last.Parts[0].Output != "SUCCESS_B" || last.Parts[0].State != "output-available" {
+		t.Fatalf("B lost its success: %v %+v", err, last)
+	}
+	for _, id := range []string{"same", "same_dup_2"} {
+		for _, thread := range []string{"A", ""} {
+			if _, _, ok := h.SideChannelResult(thread, id); ok {
+				t.Fatalf("finalizer for %q could read B's %s", thread, id)
+			}
+		}
+		if got, failed, ok := h.SideChannelResult("B", id); !ok || failed || got != "SUCCESS_B" {
+			t.Fatalf("B could not settle %s: %#v", id, got)
+		}
 	}
 }
 
@@ -471,8 +545,8 @@ func TestApplyToolResultPropagatesAsyncAndIgnoresInProgress(t *testing.T) {
 	}
 	// onToolResult must not poison SideChannel on in_progress updates.
 	h, _ := newHost(t, &fakeAgent{}, nil)
-	h.onToolResult(acpsession.ToolExecutionResult{ToolCallID: "task-ip", Status: "in_progress", Output: nil})
-	if _, _, ok := h.SideChannelResult("task-ip"); ok {
+	h.onToolResult(acpsession.ToolExecutionResult{ThreadID: "th", ToolCallID: "task-ip", Status: "in_progress", Output: nil})
+	if _, _, ok := h.SideChannelResult("th", "task-ip"); ok {
 		t.Fatal("in_progress update poisoned SideChannel")
 	}
 }

@@ -1207,11 +1207,11 @@ func New(cfg Config) *Server {
 			tr.MarkSteeringState = markSteer
 			// G7 (d) step 4 part 2: a Node-less turn's side-channel tool
 			// results (Go's ACP host; Node's when Node owns the agents).
-			tr.SideChannel = func(id string) (any, bool, bool) {
+			tr.SideChannel = func(threadID, id string) (any, bool, bool) {
 				if s.ACP == nil {
 					return nil, false, false
 				}
-				return s.ACP.SideChannelResult(id)
+				return s.ACP.SideChannelResult(threadID, id)
 			}
 			// G7 (d) step 4 part 2: an automated Node-less turn's failure notice.
 			tr.FailureNotice = func(ctx context.Context, threadID, uiID string, text any) bool {

@@ -112,6 +112,8 @@ type Session struct {
 	agy                       *agySubagents // agy's own, set by Observe
 
 	mu                sync.Mutex
+	terminalTails     []terminalTail // oldest first, including child session IDs
+	disposed          bool
 	availableCommands []AvailableCommand
 	currentModelID    string
 	activePrompts     int
@@ -705,6 +707,10 @@ func (m *Manager) idleLimits() (time.Duration, int) {
 }
 
 func (m *Manager) disposeSession(s *Session, immediate bool) {
+	s.mu.Lock()
+	s.disposed = true
+	s.terminalTails = nil
+	s.mu.Unlock()
 	m.d.Dispose(s, immediate)
 	if m.d.OnDispose != nil {
 		m.d.OnDispose(s)

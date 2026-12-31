@@ -499,10 +499,8 @@ func (s *acpStream) handle(part ai.StreamPart, emit func()) {
 	case "tool-error":
 		if t := s.findOpen(part.ToolCallID); t != nil {
 			s.applyParent(t)
-			e := errorText(part.Error)
-			if s.d.Redact != nil {
-				e = s.d.Redact(e)
-			}
+			e := redactFailure(errorText(part.Error), s.d.Redact)
+			t.output = nil // the stream supersedes any earlier side-channel output
 			t.errText = &e
 			t.state = "output-error"
 			emit()

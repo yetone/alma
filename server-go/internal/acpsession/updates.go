@@ -299,8 +299,9 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 	if s.Guard != nil && IsReplyUsageUpdate(update) {
 		s.Guard.NoteReply(str(plain["sessionId"]))
 	}
-	// A bare elapsed-time tick would open a nameless tool row
-	// (progresstick.go); what it said about parentage is kept above.
+	// A terminal delta can look just like an elapsed-time tick. Keep the
+	// bytes for a possible failure without opening a nameless tool row.
+	terminal := s.terminalText(str(plain["sessionId"]), update)
 	if IsProgressTick(update) {
 		return nil
 	}
@@ -325,31 +326,40 @@ func (m *Manager) observeUpdate(s *Session, h UpdateHooks, n *jsjson.Object) *js
 		if status == "" {
 			status = "in_progress"
 		}
-		if status != "completed" && status != "failed" || h.OnToolResult == nil {
+		if status != "completed" && status != "failed" {
 			break // nothing to record yet: the stream shows a running call
+		}
+		var output any
+		if status == "failed" {
+			// The provider reads a content block. Late callbacks and side
+			// channel settlement require its text as a string.
+			text := failureText(update, terminal, m.d.Redact)
+			plain = withErrorBlock(plain, text)
+			changed = true
+			output = text
+		}
+		if h.OnToolResult == nil {
+			break
+		}
+		if status == "completed" {
+			output = update["rawOutput"]
+			if output == nil {
+				output = update["content"]
+			}
+			output = m.redactOutput(output) // G340
 		}
 		name := str(update["title"])
 		if name == "" {
 			name = toolCallID
 		}
-		output := update["rawOutput"]
-		if output == nil {
-			output = update["content"]
-		}
-		output = m.redactOutput(output) // G340
 		h.OnToolResult(ToolExecutionResult{ToolCallID: toolCallID, ToolName: name, Output: output, IsError: status == "failed",
 			Status: status, ThreadID: s.requestThread(), ProviderID: s.ProviderID, ParentToolCallID: parentOf, AsyncAgentLaunched: asyncOf,
 			InStream: h.streamsTool != nil && h.streamsTool(toolCallID)})
 	}
-	if out := WithReadableToolError(plain); changed || !sameMap(out, plain) {
-		return fromPlain(out)
+	if changed {
+		return fromPlain(plain)
 	}
 	return n
-}
-
-func sameMap(a, b map[string]any) bool {
-	return len(a) == len(b) && a["update"] != nil && b["update"] != nil &&
-		jsjson.MarshalString(a["update"]) == jsjson.MarshalString(b["update"])
 }
 
 // formatRawInput is formatRawInputForDisplay.

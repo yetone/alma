@@ -30,7 +30,7 @@ type ACPHost interface {
 	// model pushed; ctx carries the turn (acpsession.WithTurn).
 	Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, tools *ai.ToolSet) (provider.LanguageModel, error)
 	// StreamDeps are processACPFullStream's lookups.
-	StreamDeps(onError func(error)) acpsession.StreamDeps
+	StreamDeps(threadID string, onError func(error)) acpsession.StreamDeps
 	// Denied: the tool call was denied in the thread.
 	Denied(threadID, toolCallID string) bool
 	// TakeDenial reports and clears the thread's permission denial.

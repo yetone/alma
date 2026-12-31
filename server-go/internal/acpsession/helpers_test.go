@@ -62,14 +62,32 @@ func TestToolErrorText(t *testing.T) {
 	cases := []struct{ extra, want string }{
 		{`{"rawOutput":{"formatted_output":"Error: only the personal agent's conversations follow herdr chats (not_followed)\n","exit_code":1},"_meta":{"terminal_exit":{"exit_code":1}}}`,
 			"Error: only the personal agent's conversations follow herdr chats (not_followed)\n(exit code 1)"},
-		{`{"rawOutput":{"stderr":"boom","stdout":"partial","exit_code":2}}`, "boom\npartial\n(exit code 2)"},
+		{`{"rawOutput":{"stderr":"boom","stdout":"partial","exit_code":2}}`, "boom\n(exit code 2)"},
+		{`{"rawOutput":{"stdout":"private","exit_code":2}}`, "Command failed (exit code 2). Terminal output omitted."},
+		{`{"rawOutput":{"output":"private"}}`, "Command failed. Terminal output omitted."},
+		{`{"rawOutput":{"formatted_output":"private","exit_code":1}}`, "Command failed (exit code 1). Terminal output omitted."},
+		{`{"rawOutput":{"aggregated_output":"private\nFatal: denied"}}`, "Fatal: denied"},
 		{`{"rawOutput":null,"_meta":{"terminal_output":{"data":"zsh: command not found: almaa\n"},"terminal_exit":{"exit_code":127}}}`, "zsh: command not found: almaa\n(exit code 127)"},
 		{`{"content":[{"type":"content","content":{"type":"text","text":"Permission denied"}}]}`, "Permission denied"},
 		{`{"rawOutput":{"error":{"message":"MCP server gone"}}}`, "MCP server gone"},
+		{`{"rawOutput":{"error":{"message":"transport failed"},"result":{"structuredContent":{"error":"hidden"}}}}`, "transport failed"},
+		{`{"rawOutput":{"result":{"structuredContent":{"error_code":"INVALID_ARGUMENT","error":{"message":"INVALID_ARGUMENT: missing"}}}}}`, "INVALID_ARGUMENT: missing"},
+		{`{"rawOutput":{"result":{"structuredContent":{"error_code":"DENIED"},"content":[{"type":"text","text":"not allowed"}]}}}`, "DENIED: not allowed"},
+		{`{"rawOutput":{"result":{"structuredContent":{"error_code":"DENIED","error_data":{"text":"hidden"}}}}}`, "DENIED"},
+		{`{"rawInput":{"message":"hidden"},"rawOutput":{"result":{"structuredContent":{"data":"hidden"},"_meta":{"error":"hidden"}}}}`, "Tool failed with no output"},
+		{`{"_meta":{"terminal_output_delta":{"data":" \n"},"terminal_exit":{"exit_code":1}}}`, "Command failed (exit code 1) with no output"},
+		{`{"_meta":{"terminal_output_delta":{"terminal_id":"other","data":"Error: hidden"},"terminal_exit":{"terminal_id":"other","exit_code":1}}}`, "Tool failed with no output"},
+		{`{"_meta":{"terminal_output_delta":{"data":"$ echo hi\nTypeError: fail\nprivate\nfatal: stopped"},"terminal_exit":{"exit_code":1}}}`, "TypeError: fail\nfatal: stopped\n(exit code 1)"},
 		{`{"rawOutput":"plain failure"}`, "plain failure"},
 		{`{"rawOutput":{"exit_code":3}}`, "Command failed (exit code 3) with no output"},
 		{`{}`, "Tool failed with no output"},
-		{`{"rawOutput":{"formatted_output":"Exit code: 1\nWall time: 0.1s\nOutput:\nnope","exit_code":1}}`, "Exit code: 1\nWall time: 0.1s\nOutput:\nnope"},
+		{`{"rawOutput":{"formatted_output":"Exit code: 1\nWall time: 0.1s\nOutput:\nnope","exit_code":1}}`, "Command failed (exit code 1). Terminal output omitted."},
+		{`{"rawOutput":{"formatted_output":"Error: Exit code: 1\nOutput:\nprivate","exit_code":1}}`, "Error: Exit code: 1"},
+		{`{"rawOutput":{"error":"-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----"}}`, "[REDACTED]"},
+		{`{"rawOutput":{"error":"Error: https://name:password@example.invalid"}}`, "[REDACTED]"},
+		{`{"rawOutput":{"result":{"structuredContent":{"error":"Error: password=\"alpha\nprivate\""}}}}`, "[REDACTED]"},
+		{`{"rawOutput":{"result":{"structuredContent":{"error":"Error: Authorization:\n  Basic private"}}}}`, "[REDACTED]"},
+		{`{"rawOutput":{"result":{"structuredContent":{"error":"Error: --token private"}}}}`, "[REDACTED]"},
 	}
 	for _, c := range cases {
 		if got, ok := ToolErrorText(failed(t, c.extra)); !ok || got != c.want {
@@ -84,15 +102,15 @@ func TestToolErrorText(t *testing.T) {
 }
 
 func TestWithReadableToolError(t *testing.T) {
-	u := failed(t, `{"rawOutput":{"formatted_output":"bad","exit_code":1},"title":"alma herdr follow"}`)
+	u := failed(t, `{"rawOutput":{"formatted_output":"Error: bad","exit_code":1},"title":"alma herdr follow"}`)
 	n := map[string]any{"sessionId": "s", "update": u}
 	out := WithReadableToolError(n)
 	ou := out["update"].(map[string]any)
-	want := []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "bad\n(exit code 1)"}}}
+	want := []any{map[string]any{"type": "content", "content": map[string]any{"type": "text", "text": "Error: bad\n(exit code 1)"}}}
 	if !reflect.DeepEqual(ou["rawOutput"], want) || ou["title"] != "alma herdr follow" || ou["toolCallId"] != "call_1" || out["sessionId"] != "s" {
 		t.Fatalf("%v", out)
 	}
-	if !reflect.DeepEqual(u["rawOutput"], map[string]any{"formatted_output": "bad", "exit_code": 1.0}) {
+	if !reflect.DeepEqual(u["rawOutput"], map[string]any{"formatted_output": "Error: bad", "exit_code": 1.0}) {
 		t.Fatalf("original changed: %v", u)
 	}
 	ok := map[string]any{"sessionId": "s", "update": jsonMap(t, `{"sessionUpdate":"tool_call_update","status":"completed","rawOutput":{"formatted_output":"ok"}}`)}

@@ -1,6 +1,7 @@
 package acpsession
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -27,16 +28,33 @@ type sideEntry struct {
 	seq uint64
 }
 
-// SideChannel is the bounded store of those results (LRU by insertion).
-type SideChannel struct {
+type sideKey struct {
+	threadID, toolCallID string
+}
+
+// All threads share one bound and sequence, but never a lookup key.
+type sideStore struct {
 	mu    sync.Mutex
 	seq   uint64
-	order []string
-	m     map[string]sideEntry
+	order []sideKey
+	m     map[sideKey]sideEntry
+}
+
+// SideChannel is one thread's view of the bounded result store.
+type SideChannel struct {
+	*sideStore
+	threadID string
 }
 
 // NewSideChannel returns an empty store.
-func NewSideChannel() *SideChannel { return &SideChannel{m: map[string]sideEntry{}} }
+func NewSideChannel() *SideChannel {
+	return &SideChannel{sideStore: &sideStore{m: map[sideKey]sideEntry{}}}
+}
+
+// ForThread binds both reads and writes, including duplicate-ID fallback.
+func (c *SideChannel) ForThread(threadID string) *SideChannel {
+	return &SideChannel{sideStore: c.sideStore, threadID: threadID}
+}
 
 var dupSuffixRE = lazyre.New(`_dup_\d+$`)
 
@@ -55,19 +73,21 @@ func (c *SideChannel) Record(toolCallID string, r SideChannelResult) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.seq++
-	if _, ok := c.m[toolCallID]; ok {
-		for i, k := range c.order {
-			if k == toolCallID {
-				c.order = append(c.order[:i], c.order[i+1:]...)
-				break
-			}
-		}
-	}
-	c.m[toolCallID] = sideEntry{res: r, seq: c.seq}
-	c.order = append(c.order, toolCallID)
+	key := sideKey{c.threadID, toolCallID}
+	c.removeLocked(key)
+	c.m[key] = sideEntry{res: r, seq: c.seq}
+	c.order = append(c.order, key)
 	for len(c.order) > maxSideChannelResults {
 		delete(c.m, c.order[0])
 		c.order = c.order[1:]
+	}
+}
+
+func (c *SideChannel) removeLocked(key sideKey) {
+	if _, ok := c.m[key]; ok {
+		delete(c.m, key)
+		i := slices.Index(c.order, key)
+		c.order = slices.Delete(c.order, i, i+1)
 	}
 }
 
@@ -80,21 +100,9 @@ func (c *SideChannel) Delete(toolCallID string) {
 	base := dupSuffixRE.ReplaceAllString(toolCallID, "")
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	remove := func(id string) {
-		if _, ok := c.m[id]; !ok {
-			return
-		}
-		delete(c.m, id)
-		for i, k := range c.order {
-			if k == id {
-				c.order = append(c.order[:i], c.order[i+1:]...)
-				break
-			}
-		}
-	}
-	remove(toolCallID)
+	c.removeLocked(sideKey{c.threadID, toolCallID})
 	if base != toolCallID {
-		remove(base)
+		c.removeLocked(sideKey{c.threadID, base})
 	}
 }
 
@@ -107,23 +115,29 @@ func (c *SideChannel) Get(toolCallID string) (SideChannelResult, bool) {
 func (c *SideChannel) GetSince(toolCallID string, minSeq uint64) (SideChannelResult, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if e, ok := c.m[toolCallID]; ok && e.seq > minSeq {
+	if e, ok := c.m[sideKey{c.threadID, toolCallID}]; ok && e.seq > minSeq {
 		return e.res, true
 	}
 	base := dupSuffixRE.ReplaceAllString(toolCallID, "")
 	if base != toolCallID {
-		if e, ok := c.m[base]; ok && e.seq > minSeq {
+		if e, ok := c.m[sideKey{c.threadID, base}]; ok && e.seq > minSeq {
 			return e.res, true
 		}
 	}
 	return SideChannelResult{}, false
 }
 
-// Clear is clearSideChannelToolResults.
+// Clear drops this thread's results without resetting the sequence.
 func (c *SideChannel) Clear() {
 	c.mu.Lock()
-	c.order, c.m = nil, map[string]sideEntry{}
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	c.order = slices.DeleteFunc(c.order, func(key sideKey) bool {
+		if key.threadID != c.threadID {
+			return false
+		}
+		delete(c.m, key)
+		return true
+	})
 }
 
 // IsUnfinishedToolState: input-streaming or input-available.

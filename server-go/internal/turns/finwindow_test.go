@@ -177,11 +177,15 @@ func TestFinalizeIngredients(t *testing.T) {
 func TestFinalizeIngredientsLocal(t *testing.T) {
 	r := &Runner{}
 	tt := gateTurn(r, "l", true)
+	tt.p.ThreadID = "owner"
 	row := &finalizeRow{toolCallIDs: []string{"c1", "c2", "c3"}}
 	if got, err := tt.finalizeIngredients(context.Background(), nil, row); got != nil || err != errFinalizeDecline {
 		t.Fatalf("no store: %+v %v", got, err)
 	}
-	r.SideChannel = func(id string) (any, bool, bool) {
+	r.SideChannel = func(threadID, id string) (any, bool, bool) {
+		if threadID != "owner" {
+			t.Fatalf("finalizer looked up %s in %q", id, threadID)
+		}
 		switch id {
 		case "c1":
 			return map[string]any{"stdout": "ok"}, false, true
@@ -204,11 +208,11 @@ func TestFinalizeIngredientsLocal(t *testing.T) {
 	if got, _ := tt.finalizeIngredients(context.Background(), nil, &finalizeRow{}); got == nil || got.SideChannel != nil {
 		t.Fatalf("no tool parts: %+v", got)
 	}
-	r.SideChannel = func(string) (any, bool, bool) { return map[string]any{"a": 1, "b": 2}, false, true }
+	r.SideChannel = func(string, string) (any, bool, bool) { return map[string]any{"a": 1, "b": 2}, false, true }
 	if got, _ := tt.finalizeIngredients(context.Background(), nil, row); got != nil {
 		t.Fatalf("key order lost: %+v", got)
 	}
-	r.SideChannel = func(string) (any, bool, bool) { return nil, false, false }
+	r.SideChannel = func(string, string) (any, bool, bool) { return nil, false, false }
 	tt.selectionsChanged = true
 	if got, _ := tt.finalizeIngredients(context.Background(), nil, &finalizeRow{}); got != nil {
 		t.Fatalf("stale selections: %+v", got)

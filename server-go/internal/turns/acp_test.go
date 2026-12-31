@@ -95,7 +95,7 @@ func (h *fakeACP) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, 
 	}
 	return acpModel{h}, nil
 }
-func (h *fakeACP) StreamDeps(onError func(error)) acpsession.StreamDeps {
+func (h *fakeACP) StreamDeps(_ string, onError func(error)) acpsession.StreamDeps {
 	return acpsession.StreamDeps{OnError: onError, Log: func(string, ...any) {}}
 }
 func (h *fakeACP) Denied(string, string) bool { return false }

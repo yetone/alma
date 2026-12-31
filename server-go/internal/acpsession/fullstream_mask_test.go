@@ -42,3 +42,21 @@ func TestStreamMasksToolResults(t *testing.T) {
 		t.Fatalf("masking changed more than the secret:\n%s\n%s", plain, got)
 	}
 }
+
+func TestStreamFailureRedactorUnavailable(t *testing.T) {
+	parts := []ai.StreamPart{
+		{Type: "tool-input-start", ID: "c1", ToolName: "Bash"},
+		{Type: "tool-error", ToolCallID: "c1", Error: "Error: private"},
+	}
+	var last ai.UIMessage
+	d := StreamDeps{Redact: func(string) string { panic("unavailable") }}
+	if err := ProcessFullStream(slices.Values(parts), d, func(m ai.UIMessage) bool {
+		last = m
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(last.Parts) != 1 || last.Parts[0].ErrorText == nil || *last.Parts[0].ErrorText != "[REDACTED]" {
+		t.Fatalf("failed card: %+v", last.Parts)
+	}
+}

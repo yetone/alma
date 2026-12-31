@@ -196,7 +196,7 @@ func (t *turn) localIngredients(row *finalizeRow, stale bool) (*nodebridge.TurnF
 	}
 	side := jsonx.NewObject()
 	for _, id := range row.toolCallIDs {
-		out, isErr, ok := t.r.SideChannel(id)
+		out, isErr, ok := t.r.SideChannel(t.p.ThreadID, id)
 		if !ok {
 			continue
 		}
