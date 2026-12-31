@@ -853,9 +853,20 @@ func TestCutOffRunIsClosedWhenNotResumedOrGone(t *testing.T) {
 	if h2.active(kept) == nil {
 		t.Fatalf("released inside the idle grace")
 	}
+	if _, err := h2.update(kept.Val("id"), `{"payload":{"deliverTo":"elsewhere"}}`); !errors.Is(err, errRunDestination) {
+		t.Fatalf("changed the destination during recovery: %v", err)
+	}
 	h2.at(orphanedRunIdleMS)
-	if r := h2.runs(kept)[0]; r["error"] != restartedRunError || r["completedAt"] == nil {
+	// The failure notice annotates the receipt asynchronously. Check its
+	// final text and destination after the post to the original thread.
+	h2.eventually("the recovery failure notice", func() bool {
+		return strings.HasSuffix(toStr(h2.runError(kept)), "[Failure Notice Sent]")
+	})
+	if r := h2.runs(kept)[0]; r["error"] != restartedRunError+" [Failure Notice Sent]" || r["completedAt"] == nil {
 		t.Fatalf("unresumed run: %v", r)
+	}
+	if posts := h2.opsOf("post"); len(posts) != 1 || posts[0].Val("threadId") != "current-thread" || len(h2.opsOf("deliver")) != 0 {
+		t.Fatal("the failure notice did not go to the original thread")
 	}
 	// The recovery turn carries no cron ids: the stop names only the run's own thread.
 	sent := h2.sent()
