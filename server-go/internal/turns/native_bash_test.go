@@ -378,16 +378,37 @@ func TestClipOutputForModel(t *testing.T) {
 	if got := collapseCarriageReturns("Build succeeded\r\x1b[0m\n100% done\r\x1b[?25h\n"); got != "Build succeeded\n100% done\n" {
 		t.Fatalf("collapseCarriageReturns ANSI = %q", got)
 	}
-	// Pre-clip spill writes redacted full output to overflowDir and returns out-of-band spill provenance.
+	// Pre-clip spill writes redacted full output (including opaque Authorization Bearer tokens)
+	// to overflowDir and returns out-of-band spill provenance.
 	dir := t.TempDir()
 	secret := "ghp_1234567890abcdef1234567890abcdef1234"
-	raw := "HEAD_LINE\nTOKEN=" + secret + "\n" + strings.Repeat("mid line\n", 4000) + "TAIL_LINE"
-	clipped, elided2, upSpill := clipOutputForModelWithSpill(raw, "Bash", "stdout", dir, true)
-	if elided2 <= 0 || upSpill == nil || !strings.Contains(clipped, "Full output (4003 lines,") || !strings.Contains(clipped, dir) {
-		t.Fatalf("spill clip = %d spill=%+v %.300s", elided2, upSpill, clipped)
+	opaqueBearer := "opaque-session-token-987654321"
+	if !containsSecret("Authorization: Bearer " + opaqueBearer) {
+		t.Fatal("containsSecret missed opaque Authorization Bearer token")
 	}
-	if b, err := os.ReadFile(upSpill.path); err != nil || strings.Contains(string(b), secret) || !strings.Contains(string(b), "[redacted") {
-		t.Fatalf("spilled archive must redact secrets: err=%v containsSecret=%v", err, strings.Contains(string(b), secret))
+	raw := "HEAD_LINE\nTOKEN=" + secret + "\nAuthorization: Bearer " + opaqueBearer + "\n" + strings.Repeat("mid line\n", 4000) + "TAIL_LINE"
+	clipped, elided2, upSpill, spillFb := clipOutputForModelWithSpill(raw, "Bash", "stdout", dir, true)
+	if spillFb || elided2 <= 0 || upSpill == nil || !strings.Contains(clipped, "Full output (4004 lines,") || !strings.Contains(clipped, dir) {
+		t.Fatalf("spill clip = %d fb=%v spill=%+v %.300s", elided2, spillFb, upSpill, clipped)
+	}
+	if b, err := os.ReadFile(upSpill.path); err != nil || strings.Contains(string(b), secret) || strings.Contains(string(b), opaqueBearer) || !strings.Contains(string(b), "[redacted") {
+		t.Fatalf("spilled archive must redact secrets and opaque bearer tokens: err=%v", err)
+	}
+	// Empty overflowDir must never invent a host path or spill to $HOME.
+	noDirOut, noDirElided, noDirSpill, noDirFb := clipOutputForModelWithSpill(raw, "Bash", "stdout", "", true)
+	if noDirSpill != nil || noDirFb || noDirElided <= 0 || strings.Contains(noDirOut, "Full output (") {
+		t.Fatalf("empty overflowDir unexpectedly spilled: spill=%+v fb=%v", noDirSpill, noDirFb)
+	}
+	// Go redaction fallback (e.g. Kelvin sign U+212A triggering asciiFold) keeps stream unclipped and signals spillFb=true.
+	foldRaw := "HEAD_FOLD\n\u212a\n" + strings.Repeat("mid line\n", 4000) + "TAIL_FOLD"
+	foldOut, foldElided, foldSpill, foldFb := clipOutputForModelWithSpill(foldRaw, "Bash", "stdout", dir, true)
+	if !foldFb || foldSpill != nil || foldElided != 0 || foldOut != foldRaw {
+		t.Fatalf("expected spillFallback with unclipped stream: fb=%v spill=%+v elided=%d len=%d", foldFb, foldSpill, foldElided, len(foldOut))
+	}
+	// run_script redaction fallback sets spillRedactFallback so nativeRunScript does not misreport overflow unavailable.
+	rc := &resultCleaner{tool: "run_script", dir: dir, spill: true}
+	if sp := rc.spillOverflow("stdout", foldRaw, utf16Len(foldRaw)); sp != nil || !rc.fallback || !rc.spillRedactFallback {
+		t.Fatalf("expected spillRedactFallback on asciiFold: sp=%+v fb=%v redactFb=%v", sp, rc.fallback, rc.spillRedactFallback)
 	}
 	// Downstream cleaner reuses out-of-band upstreamSpills for Bash stdout...
 	c := &resultCleaner{tool: "Bash", dir: dir, spill: true, upstreamSpills: map[string]*spillResult{"stdout": upSpill}}

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -141,21 +142,41 @@ func (t *turn) setModelOutput(id string, mo provider.ToolResultOutput) {
 // a secret (the masks are Node's process-local references) or a cut that
 // would split a surrogate pair.
 func (t *turn) cleanInNode(ctx context.Context, name string, input, raw any, toolCallID string) (any, bool, error) {
+	return t.cleanInNodeWithSpills(ctx, name, input, raw, toolCallID, nil, nil)
+}
+
+func (t *turn) cleanInNodeWithSpills(ctx context.Context, name string, input, raw any, toolCallID string, upstreamSpills map[string]*spillResult, clipStreams []string) (any, bool, error) {
 	res, err := jsjson.Marshal(raw)
 	if err != nil {
 		return nil, true, err
 	}
-	return t.cleanJSONInNode(ctx, name, input, res, toolCallID)
+	return t.cleanJSONInNodeWithSpills(ctx, name, input, res, toolCallID, upstreamSpills, clipStreams)
 }
 
 // cleanJSONInNode is cleanInNode for a result already in JSON (one that
 // holds what a Go string cannot, a lone surrogate's escape).
 func (t *turn) cleanJSONInNode(ctx context.Context, name string, input any, res json.RawMessage, toolCallID string) (any, bool, error) {
+	return t.cleanJSONInNodeWithSpills(ctx, name, input, res, toolCallID, nil, nil)
+}
+
+func (t *turn) cleanJSONInNodeWithSpills(ctx context.Context, name string, input any, res json.RawMessage, toolCallID string, upstreamSpills map[string]*spillResult, clipStreams []string) (any, bool, error) {
 	in, err := jsjson.Marshal(input)
 	if err != nil || input == nil || jsjson.IsUndefined(input) {
 		in = json.RawMessage("{}")
 	}
-	resp, err := t.bridge().TurnToolResult(ctx, nodebridge.TurnToolResultRequest{TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res, Rearview: t.takeRearview()})
+	var wireSpills map[string]nodebridge.TurnUpstreamSpill
+	if len(upstreamSpills) > 0 {
+		wireSpills = make(map[string]nodebridge.TurnUpstreamSpill, len(upstreamSpills))
+		for k, s := range upstreamSpills {
+			if s != nil {
+				wireSpills[k] = nodebridge.TurnUpstreamSpill{Path: s.path, Bytes: s.bytes, Lines: s.lines}
+			}
+		}
+	}
+	resp, err := t.bridge().TurnToolResult(ctx, nodebridge.TurnToolResultRequest{
+		TurnID: t.p.TurnID, ToolCallID: toolCallID, ToolName: name, Input: in, Result: res,
+		Rearview: t.takeRearview(), UpstreamSpills: wireSpills, ClipStreams: clipStreams,
+	})
 	if err != nil {
 		return nil, true, err
 	}
@@ -705,6 +726,10 @@ type resultCleaner struct {
 	// fallback: Go cannot reproduce Node's result (a possible secret, a split
 	// surrogate pair, no overflow dir); Node cleans it.
 	fallback bool
+	// spillRedactFallback distinguishes redaction fallback during spillOverflow
+	// from a missing overflow directory so callers like run_script do not
+	// misreport a redaction fallback as an unavailable overflow store.
+	spillRedactFallback bool
 }
 
 var binaryStringKeys = map[string]bool{"image_base64": true, "audio_base64": true, "file_base64": true, "blob": true, "binary": true}
@@ -1027,11 +1052,13 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 	if containsSecret(content) {
 		if !secretRedactInGo() || astralSecretRisk(content) {
 			c.fallback = true
+			c.spillRedactFallback = true
 			return nil
 		}
 		redacted, ok := redactSecretText(content)
 		if !ok {
 			c.fallback = true
+			c.spillRedactFallback = true
 			return nil
 		}
 		content = redacted
@@ -1039,6 +1066,7 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return nil
 	}
+	tightenOverflowDirModeOnce(c.dir)
 	sum := sha1.Sum([]byte(content))
 	f := field
 	if f == "" {
@@ -1062,7 +1090,25 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 var (
 	pruneMu      sync.Mutex
 	prunePending = map[string]bool{}
+	dirModeMu    sync.Mutex
+	dirModeDone  = map[string]bool{}
 )
+
+// tightenOverflowDirModeOnce best-effort tightens a pre-existing 0o755 overflow
+// directory to 0o700 on POSIX without failing on restricted mounts.
+func tightenOverflowDirModeOnce(dir string) {
+	if runtime.GOOS == "windows" || dir == "" {
+		return
+	}
+	dirModeMu.Lock()
+	if dirModeDone[dir] {
+		dirModeMu.Unlock()
+		return
+	}
+	dirModeDone[dir] = true
+	dirModeMu.Unlock()
+	_ = os.Chmod(dir, 0o700)
+}
 
 func scheduleOverflowPrune(dir string) {
 	pruneMu.Lock()
@@ -1165,6 +1211,9 @@ func containsSecret(text string) bool {
 			if re.MatchString(s) {
 				return true
 			}
+		}
+		if bearerSecretRe.MatchString(s) {
+			return true
 		}
 		for _, m := range keyedSecretRe.FindAllStringSubmatch(s, -1) {
 			if looksLikeCredentialValue(m[2]) {

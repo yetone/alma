@@ -111,6 +111,7 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
         // never land on disk unredacted (including RTK and run_script paths).
         const safeContent = containsSecret(content) ? redactSecrets(content) : content;
         fs.mkdirSync(OVERFLOW_DIR, { recursive: true, mode: 0o700 });
+        tightenOverflowDirModeOnce();
 
         const hash = createHash('sha1').update(safeContent).digest('hex').slice(0, 12);
         const name = `${sanitize(toolName)}-${sanitize(fieldKey ?? 'field')}-${hash}.${extForField(fieldKey)}`;
@@ -131,6 +132,19 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
         return { path: filePath, bytes, lines: countLines(safeContent) };
     } catch {
         return null;
+    }
+}
+
+let dirModeTightened = false;
+
+/** Best-effort tighten a pre-existing 0o755 overflow directory to 0o700 on POSIX. */
+function tightenOverflowDirModeOnce(): void {
+    if (dirModeTightened || process.platform === 'win32') return;
+    dirModeTightened = true;
+    try {
+        fs.chmodSync(OVERFLOW_DIR, 0o700);
+    } catch {
+        /* ignore EPERM/ENOENT on read-only or restricted mounts */
     }
 }
 

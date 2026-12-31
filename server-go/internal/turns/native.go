@@ -445,14 +445,19 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		return t.cleanJSONInNode(ctx, name, input, json.RawMessage(raw), opts.ToolCallID)
 	}
 	var upstreamSpills map[string]*spillResult
+	var clipStreams []string
 	if br, ok := o.v.(bashSpilledResult); ok {
 		o.v = br.obj
 		upstreamSpills = br.spills
+		clipStreams = br.clipStreams
+	}
+	if len(clipStreams) > 0 {
+		return t.cleanInNodeWithSpills(ctx, name, input, o.v, opts.ToolCallID, upstreamSpills, clipStreams)
 	}
 	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow, upstreamSpills: upstreamSpills}
 	cleaned := c.clean(o.v, mode)
 	if c.fallback {
-		return t.cleanInNode(ctx, name, input, o.v, opts.ToolCallID)
+		return t.cleanInNodeWithSpills(ctx, name, input, o.v, opts.ToolCallID, upstreamSpills, nil)
 	}
 	if kind == "BrowserScreenshot" {
 		t.setModelOutput(opts.ToolCallID, browserScreenshotModelOutput(cleaned, t.p.TurnVisionInput))

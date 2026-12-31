@@ -12,6 +12,7 @@ import { getErrorMessage } from '@ai-sdk/provider';
 import { safeValidateTypes } from '@ai-sdk/provider-utils';
 import type { ModelMessage, ToolSet } from 'ai';
 import { toWire } from './go-turn-bridge';
+import { prepareBridgeBashResult } from './tools/outputBudget';
 import { getAihubmixModelMetadata, type AihubmixModelMetadata } from './aihubmix-model-catalog';
 
 /**
@@ -340,7 +341,8 @@ export async function answerGoSubagentCall(op: string, req: any, handlers: GoSub
             return { error: `Tool ${toolName} is not available in this turn`, errorKind: 'no-such-tool' };
         }
         const input = req?.input;
-        const output = handlers.cleanToolResult(toolName, req?.result, input);
+        const preparedResult = prepareBridgeBashResult(toolName, req?.result, req?.upstreamSpills, req?.clipStreams);
+        const output = handlers.cleanToolResult(toolName, preparedResult, input);
         const answer: Record<string, unknown> = { output: toWire(output) ?? null };
         if (typeof tool.toModelOutput === 'function') {
             try {

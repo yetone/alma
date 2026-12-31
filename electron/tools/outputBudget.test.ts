@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MODEL_OUTPUT_BUDGET, bufferOverflowNotice, clipOutputForModel, collapseCarriageReturns } from './outputBudget';
+import { MODEL_OUTPUT_BUDGET, bufferOverflowNotice, clipOutputForModel, collapseCarriageReturns, prepareBridgeBashResult } from './outputBudget';
 import * as overflowStore from './overflowStore';
+import { cleanToolResult } from './toolResultCleaner';
 
 describe('clipOutputForModel', () => {
     it('hands output that fits through untouched and calls it complete', () => {
@@ -58,21 +59,63 @@ describe('clipOutputForModel', () => {
         expect(result.text).toBe('Installing 999/1000\nDone.');
     });
 
-    it('redacts secrets before persisting overflow archives to disk', async () => {
+    it('redacts secrets (including opaque Authorization Bearer tokens) before persisting overflow archives to disk', async () => {
         const fs = await import('node:fs');
         const secret = 'ghp_1234567890abcdef1234567890abcdef1234';
+        const opaqueBearer = 'opaque-session-token-987654321';
         const spilled = overflowStore.spillOverflow({
             toolName: 'Bash',
             fieldKey: 'stdout',
-            content: `TOKEN=${secret}\n` + 'x'.repeat(200),
+            content: `TOKEN=${secret}\nAuthorization: Bearer ${opaqueBearer}\n` + 'x'.repeat(200),
         });
         expect(spilled).not.toBeNull();
         try {
             const onDisk = fs.readFileSync(spilled!.path, 'utf8');
             expect(onDisk).not.toContain(secret);
+            expect(onDisk).not.toContain(opaqueBearer);
             expect(onDisk).toContain('[redacted');
         } finally {
             if (spilled?.path) fs.rmSync(spilled.path, { force: true });
+        }
+    });
+
+    it('prepareBridgeBashResult restores valid upstreamSpills, rejects out-of-dir paths, and clips fallback streams', () => {
+        const validPath = `${overflowStore.OVERFLOW_DIR}/Bash-stdout-112233445566.log`;
+        const spillSpy = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue({
+            path: `${overflowStore.OVERFLOW_DIR}/Bash-stdout-fallback9999.log`,
+            lines: 500,
+            bytes: 35_000,
+        });
+        try {
+            // 1. Valid upstream spill from Go is reused without re-spilling.
+            const obj1 = { stdout: 'x'.repeat(16_000), stderr: '', exitCode: 0 };
+            prepareBridgeBashResult('Bash', obj1, {
+                stdout: { path: validPath, lines: 1200, bytes: 45_000 },
+                stderr: { path: '/etc/passwd', lines: 10, bytes: 200 },
+            });
+            const cleaned1 = cleanToolResult('Bash', obj1) as { stdout: string };
+            expect(spillSpy).not.toHaveBeenCalled();
+            expect(cleaned1.stdout).toContain(`Full output (1200 lines, 45000 bytes) saved to ${validPath}`);
+
+            // 2. Out-of-dir path is ignored so it cannot spoof spill provenance.
+            const obj2 = { stdout: '', stderr: 'e'.repeat(10_000), exitCode: 1 };
+            prepareBridgeBashResult('Bash', obj2, { stderr: { path: '/etc/passwd', lines: 10, bytes: 200 } });
+            const cleaned2 = cleanToolResult('Bash', obj2) as { stderr: string };
+            expect(cleaned2.stderr).not.toContain('/etc/passwd');
+            expect(spillSpy).toHaveBeenCalledTimes(1);
+
+            // 3. clipStreams runs Node pre-clip + spill on unclipped Go fallback streams.
+            spillSpy.mockClear();
+            const unclipped = 'HEAD_FB\n' + 'mid\n'.repeat(10_000) + 'TAIL_FB';
+            const obj3 = { stdout: unclipped, stderr: '', stdoutComplete: true, stderrComplete: true, exitCode: 0 };
+            prepareBridgeBashResult('Bash', obj3, undefined, ['stdout']);
+            expect(spillSpy).toHaveBeenCalledTimes(1);
+            expect(obj3.stdoutComplete).toBe(false);
+            const cleaned3 = cleanToolResult('Bash', obj3) as { stdout: string };
+            expect(spillSpy).toHaveBeenCalledTimes(1); // reused by cleanToolResult, not spilled twice
+            expect(cleaned3.stdout).toContain('Bash-stdout-fallback9999.log');
+        } finally {
+            spillSpy.mockRestore();
         }
     });
 

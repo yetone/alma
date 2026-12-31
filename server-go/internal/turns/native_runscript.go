@@ -264,7 +264,7 @@ func (t *turn) nativeRunScript(ctx context.Context, b PTCBridge, in *jsjson.Obje
 	field("savedTokens", jsjson.MustMarshal(closed.SavedTokens))
 	field("note", jsjson.MustMarshal(closed.Note))
 	buf.WriteByte('}')
-	if c.fallback {
+	if c.fallback && !c.spillRedactFallback {
 		return nil, &nativeToolError{Msg: "run_script: the overflow store is not available"}
 	}
 	if hasSurrogateEscape(buf.Bytes()) {

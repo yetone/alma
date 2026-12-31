@@ -83,6 +83,7 @@ import { sendsNativeToolResultImages } from './context-compactor';
 import { generationId, isGoGid } from './generation-registry';
 import { runInLlmSession } from './llm-session';
 import { withBashCallEnv } from './tools/bashCallEnv';
+import { prepareBridgeBashResult } from './tools/outputBudget';
 import { promoteForegroundTasks } from './tools/foregroundTaskPromotion';
 import { getTask } from './tools/taskManager';
 
@@ -2148,7 +2149,8 @@ export class GoTurnBridge {
         }
         const input = body.input;
         return this.host.runInTurnContext(bt.turn, bt.attempt, bt.prepared, async () => {
-            const output = this.host.cleanToolResult!(toolName, body.result, input);
+            const preparedResult = prepareBridgeBashResult(toolName, body.result, body.upstreamSpills, body.clipStreams);
+            const output = this.host.cleanToolResult!(toolName, preparedResult, input);
             const answer: Record<string, unknown> = { output: toWire(output, undefined, true) ?? null };
             if (typeof tool.toModelOutput === 'function') {
                 try {

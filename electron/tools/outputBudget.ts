@@ -19,7 +19,7 @@
  * output that has been clipped but reports itself complete is a false receipt,
  * and a model that cannot tell reads a truncated log as the whole story.
  */
-import { spillOverflow, type SpillResult } from './overflowStore';
+import { localOverflowArchivePath, recordUpstreamSpills, spillOverflow, type SpillResult, type UpstreamSpillMap } from './overflowStore';
 
 export const MODEL_OUTPUT_BUDGET = 30_000;
 
@@ -90,6 +90,61 @@ export function clipOutputForModel(text: string, budget: number = MODEL_OUTPUT_B
         `${recovery}] ...\n\n`;
 
     return { text: `${head}${marker}${tail}`, elided, spill };
+}
+
+/**
+ * Prepare a Bash/BashOutput result forwarded across the Go→Node tool-result
+ * bridge: restores trusted out-of-band upstream spill provenance and runs
+ * Node pre-clip spilling for any stream whose Go redaction fell back to Node.
+ */
+export function prepareBridgeBashResult(toolName: string, result: unknown, upstreamSpills?: unknown, clipStreams?: unknown): unknown {
+    if ((toolName !== 'Bash' && toolName !== 'BashOutput') || !result || typeof result !== 'object' || Array.isArray(result)) {
+        return result;
+    }
+    const obj = result as Record<string, unknown>;
+    const spills: UpstreamSpillMap = {};
+
+    if (upstreamSpills && typeof upstreamSpills === 'object' && !Array.isArray(upstreamSpills)) {
+        const rec = upstreamSpills as Record<string, unknown>;
+        for (const stream of ['stdout', 'stderr'] as const) {
+            const raw = rec[stream];
+            if (!raw || typeof raw !== 'object') continue;
+            const entry = raw as { path?: unknown; bytes?: unknown; lines?: unknown };
+            if (
+                typeof entry.path !== 'string' ||
+                typeof entry.bytes !== 'number' ||
+                typeof entry.lines !== 'number' ||
+                !Number.isSafeInteger(entry.bytes) ||
+                !Number.isSafeInteger(entry.lines) ||
+                entry.bytes <= 0 ||
+                entry.lines <= 0
+            ) {
+                continue;
+            }
+            const archive = localOverflowArchivePath(entry.path);
+            if (archive) {
+                spills[stream] = { path: archive, bytes: entry.bytes, lines: entry.lines };
+            }
+        }
+    }
+
+    if (Array.isArray(clipStreams)) {
+        for (const stream of ['stdout', 'stderr'] as const) {
+            if (!clipStreams.includes(stream) || typeof obj[stream] !== 'string') continue;
+            const clipped = clipOutputForModel(obj[stream] as string, undefined, { toolName, fieldKey: stream });
+            obj[stream] = clipped.text;
+            if (clipped.elided > 0) {
+                if (typeof obj[`${stream}Complete`] === 'boolean') obj[`${stream}Complete`] = false;
+                if (typeof obj[`${stream}Truncated`] === 'boolean') obj[`${stream}Truncated`] = true;
+            }
+            if (clipped.spill) {
+                spills[stream] = clipped.spill;
+            }
+        }
+    }
+
+    recordUpstreamSpills(obj, spills);
+    return obj;
 }
 
 /**

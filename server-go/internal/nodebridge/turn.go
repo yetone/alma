@@ -662,16 +662,26 @@ type TurnToolShell struct {
 	Tools []string `json:"tools,omitempty"`
 }
 
+// TurnUpstreamSpill carries out-of-band overflow archive provenance from
+// pre-clipped Bash/BashOutput streams across the Go→Node tool-result bridge.
+type TurnUpstreamSpill struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+	Lines int64  `json:"lines"`
+}
+
 // TurnToolResultRequest (B7) hands Node a direct MCP call's raw result to
 // clean (cleanToolResult) and convert (toModelOutput) in the turn's context.
 // The answer is a TurnToolResponse.
 type TurnToolResultRequest struct {
-	TurnID     string          `json:"turnId"`
-	ToolCallID string          `json:"toolCallId"`
-	ToolName   string          `json:"toolName"`
-	Input      json.RawMessage `json:"input"`
-	Result     json.RawMessage `json:"result"`
-	Rearview   []RearviewVisit `json:"rearview,omitempty"`
+	TurnID         string                       `json:"turnId"`
+	ToolCallID     string                       `json:"toolCallId"`
+	ToolName       string                       `json:"toolName"`
+	Input          json.RawMessage              `json:"input"`
+	Result         json.RawMessage              `json:"result"`
+	Rearview       []RearviewVisit              `json:"rearview,omitempty"`
+	UpstreamSpills map[string]TurnUpstreamSpill `json:"upstreamSpills,omitempty"`
+	ClipStreams    []string                     `json:"clipStreams,omitempty"`
 	// Shell (G7 (d) step 5): a turn Go entered, as on TurnToolRequest.
 	Shell *TurnToolShell `json:"shell,omitempty"`
 }

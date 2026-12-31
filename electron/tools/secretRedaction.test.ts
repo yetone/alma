@@ -80,6 +80,8 @@ describe('redactSecrets', () => {
     it('containsSecret gates the expensive pass', () => {
         expect(containsSecret('nothing to see here')).toBe(false);
         expect(containsSecret(`key: ${PAT}`)).toBe(true);
+        expect(containsSecret('Authorization: Bearer opaque-nonpattern-token-9988')).toBe(true);
+        expect(containsSecret('Authorization: token opaque-nonpattern-token-9988')).toBe(true);
     });
 });
 
