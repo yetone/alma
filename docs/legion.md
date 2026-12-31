@@ -141,8 +141,8 @@ example reworking Web keeps the API approval, while Integration and Review
 must use fresh inputs. A paused operation starts no new work. After the
 last approval, use the usual debrief and objective checks. An incomplete
 graph cannot win, but can still be explicitly ended. Once the operation has
-ended, `alma legion lesson web "Check expiry" --op "$op"` records a lesson
-for the deployed unit with callsign `web` without reopening its work.
+ended, `alma legion lesson luna "Check expiry" --op "$op"` records a lesson
+for the deployed unit with callsign `luna` without reopening its work.
 
 The routes under `/api/legion/graph` use the usual Legion error shape.
 
