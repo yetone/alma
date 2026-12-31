@@ -156,6 +156,13 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(term('t1'))).toBeNull();
     });
 
+    it('recognizes Dim from Herdr status and its npm launchers', () => {
+        expect(coreAgentOf(term('t1', { status: { app: 'dim' } }))).toBe('dim');
+        for (const argv of [['dima'], ['dimcode'], ['npx', 'dimcode-alpha@latest']]) {
+            expect(coreAgentOf(term('t1', { foreground: { argv } }))).toBe('dim');
+        }
+    });
+
     it('knows an agent a package runner or a native install started', () => {
         const fg = (argv: string[]) => term('t1', { foreground: { pid: 1, name: path.basename(argv[0]), argv } });
         expect(coreAgentOf(fg(['npx', '-y', '@anthropic-ai/claude-code@latest']))).toBe('claude');

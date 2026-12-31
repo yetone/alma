@@ -31,7 +31,7 @@ const (
 var coreAgents = map[string]bool{}
 
 func init() {
-	for _, a := range []string{"claude", "codex", "pi", "opencode", "gemini", "amp", "droid", "cursor", "copilot", "kiro", "agy", "qodercli", "qwen", "kimi", "grok", "hermes", "mastracode", "devin", "cline", "kilo", "omp", "letta", "goose", "crush", "codebuddy"} {
+	for _, a := range []string{"claude", "codex", "pi", "opencode", "gemini", "amp", "droid", "cursor", "copilot", "kiro", "agy", "qodercli", "dim", "qwen", "kimi", "grok", "hermes", "mastracode", "devin", "cline", "kilo", "omp", "letta", "goose", "crush", "codebuddy"} {
 		coreAgents[a] = true
 	}
 }
@@ -45,6 +45,8 @@ var coreAliases = map[string]string{
 	"antigravity-cli": "agy",
 	"qoder":           "qodercli",
 	"qoderclicn":      "qodercli",
+	"dima":            "dim",
+	"dimcode":         "dim",
 	"kilo-code":       "kilo",
 	"kilocode":        "kilo",
 	"open-code":       "opencode",
@@ -81,6 +83,7 @@ var (
 		"@oh-my-pi/pi-coding-agent":       "omp",
 		"@google/gemini-cli":              "gemini",
 		"opencode-ai":                     "opencode",
+		"dimcode-alpha":                   "dim",
 		"@sourcegraph/amp":                "amp",
 		"happy-coder":                     "happy",
 		"@musistudio/claude-code-router":  "ccr",
@@ -403,11 +406,11 @@ func terminalsIn(node any, out []string) []string {
 }
 
 var (
-	wslUncPrefixRe  = lazyre.New(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)([\\/].*)?$`)
-	winDriveRootRe  = lazyre.New(`^[A-Za-z]:/?$`)
-	winDrivePathRe  = lazyre.New(`^[A-Za-z]:/`)
-	unixHomeDirRe   = lazyre.New(`^/(?:Users|home)/[^/]+$`)
-	winHomeDirRe    = lazyre.New(`(?i)^[a-z]:/users/[^/]+$`)
+	wslUncPrefixRe = lazyre.New(`(?i)^([\\/]{2}(?:wsl\.localhost|wsl\$)[\\/][^\\/]+)([\\/].*)?$`)
+	winDriveRootRe = lazyre.New(`^[A-Za-z]:/?$`)
+	winDrivePathRe = lazyre.New(`^[A-Za-z]:/`)
+	unixHomeDirRe  = lazyre.New(`^/(?:Users|home)/[^/]+$`)
+	winHomeDirRe   = lazyre.New(`(?i)^[a-z]:/users/[^/]+$`)
 )
 
 func splitWslUnc(dir string) (prefix, posix string, ok bool) {
