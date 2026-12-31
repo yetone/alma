@@ -48,7 +48,7 @@ alma legion status --squad <squad-id> --json
 
 Coding cards use Herdr. Omit `--agent` and `--model` to inherit the user's defaults. Only coding cards take coding settings, verification and Autopilot. Bot cards use Bot Ask, rooms use their own goals, and Legion starts a separate commander with that squad's formation. `board new` and `board set` keep their board-level `--squad` setting. To assign work to a squad, pass `--squad` on **add** or **edit**.
 
-For “front end and back end in parallel, then tests, then independent review”, inspect the squad's formation first. When the installed Legion skill supports graphs, use it to set and validate those dependencies as requested. Then start **one** squad card. Leave routine coordination and targeted rework to its commander. Track its `execution.operationId` with `alma legion watch --op OP`. Never follow a board dispatch with a second `legion deploy`, `bot ask`, `room goal start` or `herdr new` for the same task.
+For “front end and back end in parallel, then tests, then independent review”, inspect the squad's formation first. Use the Legion skill to validate and select a graph with those dependencies. If the requested order requires a graph and this installation lacks it, explain the limitation and keep the card on hold. Once the formation is ready, start **one** squad card. Track its `execution.operationId` with `alma legion watch --op OP`. Never follow a board dispatch with a second `legion deploy`, `bot ask`, `room goal start` or `herdr new` for the same task.
 
 ## Track work already under way
 
@@ -98,6 +98,8 @@ alma board set "<board>" --parallel 3 --follow on
 ```
 
 Read `card.execution.status`, `result` and `error` for bot, room and squad progress, or `card.chat`, `runSummary` and `lastReply` for a coding card. When `needsYou` is true, inspect the linked conversation, goal or operation to identify the decision. Respect a user's stop or pause. On failure, fix the cause and retry the same card only after checking that no live work remains. After Review, `alma board move CARD done` records acceptance. Keep anything requiring the user's sign-off in Review.
+
+While a squad is working, leave coordination and targeted rework to its commander. In a graph the commander can return one node and keep independent approvals. A squad card in Review has already won. Sending it back with `board send`, or retrying a failed operation with `board run`, starts a new operation on the same card. Read `card.execution.operationId` again.
 
 `--project` (on `board new`, or `board set … --project on|off`) shares the board through the project's `.alma/boards.json`. Enable it only when the user asks. If a shared card has an executor kind but no local id, choose the local target with `board edit` or link its existing execution before starting it.
 

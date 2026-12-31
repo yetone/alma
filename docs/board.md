@@ -115,6 +115,13 @@ uses its own configuration. A Legion card deploys the squad's selected
 formation with a separate commander. The board-level `squadId` setting
 is independent of the card's executor.
 
+A squad card reaches Review when the operation is won. During an active
+operation, ask its commander for corrections. In a graph, the commander
+can send just the affected node back. Returning a Review card with
+`alma board send` or retrying a failed operation with `alma board run`
+starts a new operation on the same card. Read `card.execution.operationId`
+again to follow it.
+
 To start an operation now, send this body to
 `POST /api/boards/:boardId/cards/dispatch`.
 
