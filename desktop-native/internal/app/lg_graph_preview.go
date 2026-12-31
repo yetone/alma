@@ -11,9 +11,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-func lgGraphSummary(graph api.LegionGraph) string {
+func lgGraphSummary(nodes, edges int) string {
 	return i18n.T("legion.graph.summary", "{{nodes}} nodes · {{edges}} dependencies",
-		"nodes", strconv.Itoa(len(graph.Nodes)), "edges", strconv.Itoa(len(graph.Edges)))
+		"nodes", strconv.Itoa(nodes), "edges", strconv.Itoa(edges))
 }
 
 // The header and preview share a single check of each server snapshot.
@@ -51,7 +51,7 @@ func (a *App) lgGraphPreview(c *ui.Context, p *theme.Palette, s *api.LegionSquad
 	graph := view.plan
 	ui.Column(c.Key("lg-graph-preview")).FillWidth().Gap(6).Padding(10, 12).Radius(lgCardR).Background(p.Card).Border(1, p.Border).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-			summary := lgGraphSummary(graph)
+			summary := lgGraphSummary(len(graph.Nodes), len(graph.Edges))
 			if len(s.Slots) == 0 {
 				summary = i18n.T("legion.deployNeedsMembers", "Add someone to the squad first")
 			} else if s.Graph == nil {

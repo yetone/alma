@@ -7830,6 +7830,7 @@
             "ready": "可啟動",
             "running": "執行中",
             "review": "待驗收",
+            "submitted": "已提交",
             "approved": "已通過",
             "approve": "驗收通過",
             "attempt": "第 {{n}} 次執行",

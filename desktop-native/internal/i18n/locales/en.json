@@ -7926,6 +7926,7 @@
             "ready": "Ready",
             "running": "Running",
             "review": "Needs review",
+            "submitted": "Submitted",
             "approved": "Approved",
             "approve": "Approve",
             "attempt": "Attempt {{n}}",

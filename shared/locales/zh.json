@@ -7902,6 +7902,7 @@
             "ready": "可启动",
             "running": "执行中",
             "review": "待验收",
+            "submitted": "已提交",
             "approved": "已通过",
             "approve": "验收通过",
             "attempt": "第 {{n}} 次执行",

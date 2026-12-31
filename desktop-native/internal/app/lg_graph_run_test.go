@@ -37,6 +37,38 @@ func lgGraphOpFixture(t *testing.T) api.LegionOpView {
 	return v
 }
 
+// The service emits the same report title twice. The first entry records
+// the submission attempt, the second its approval. Neither changes on rework.
+func TestLegionGraphFeed(t *testing.T) {
+	v := lgGraphOpFixture(t)
+	v.Op.Graph.Nodes[0].Attempt = 2
+	if err := json.Unmarshal([]byte(`[
+		{"kind":"plan","data":{"rounds":2,"conflicts":0}},
+		{"kind":"report","text":"Login form","data":{"node":"ui","attempt":1}},
+		{"kind":"report","text":"Login form","data":{"node":"ui","approved":true}},
+		{"kind":"report","text":"Tests passed"}
+	]`), &v.Op.Feed); err != nil {
+		t.Fatal(err)
+	}
+	legacy := lgOpFixture(time.Now())
+	for _, tc := range []struct{ lang, plan, submitted, approved, rounds string }{
+		{"en", "Graph · 3 nodes · 2 dependencies", "Submitted · Login form · Attempt 1", "Approved · Login form", "drew up 2 rounds"},
+		{"zh", "有向图 · 3 个节点 · 2 条依赖", "已提交 · Login form · 第 1 次执行", "已通过 · Login form", "拟定了 2 个回合"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			fxWithLang(t, tc.lang)
+			for i, want := range []string{tc.plan, tc.submitted, tc.approved, "Tests passed"} {
+				if got := lgFeedText(&v, v.Op.Feed[i]); got != want {
+					t.Errorf("event %d: got %q, want %q", i, got, want)
+				}
+			}
+			if lgFeedText(&legacy, v.Op.Feed[0]) != tc.rounds || lgFeedText(&legacy, v.Op.Feed[1]) != "Login form" {
+				t.Error("a built-in formation used graph labels")
+			}
+		})
+	}
+}
+
 // Exercise the same view cache for a member's chat and for the Legion page.
 // A successful action must repaint both without waiting for a socket event.
 func TestLegionGraphRunActions(t *testing.T) {

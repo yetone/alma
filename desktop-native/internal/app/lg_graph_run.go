@@ -22,6 +22,7 @@ type lgGraphRunUI struct {
 	open       string
 	refreshing bool
 	drafts     map[string]*lgGraphRunDraft
+	changed    uint64
 }
 
 // A draft belongs to a single attempt, even when another client sends the
@@ -33,15 +34,14 @@ type lgGraphRunDraft struct {
 }
 
 func (st *lgBattleState) lgRefreshGraph(id string, reload bool) {
+	st.graphVersion++
+	st.opUI(id).graph.changed = st.graphVersion
 	for key, e := range st.ops {
 		if key != "op:"+id && (e.view == nil || e.view.Op.ID != id) {
 			continue
 		}
-		if e.fetching {
-			e.seq++
-		}
 		if e.fetching || reload {
-			e.stale = true
+			e.invalidate()
 		}
 	}
 }

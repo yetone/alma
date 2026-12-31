@@ -7879,6 +7879,7 @@
             "ready": "開始可能",
             "running": "実行中",
             "review": "確認待ち",
+            "submitted": "提出済み",
             "approved": "承認済み",
             "approve": "承認",
             "attempt": "{{n}} 回目",

@@ -7924,6 +7924,7 @@
             "ready": "준비됨",
             "running": "실행 중",
             "review": "검토 대기 중",
+            "submitted": "제출됨",
             "approved": "승인됨",
             "approve": "승인",
             "attempt": "{{n}}차 시도",

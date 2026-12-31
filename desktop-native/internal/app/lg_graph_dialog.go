@@ -164,7 +164,7 @@ func (a *App) lgGraphDialog(c *ui.Context, p *theme.Palette) {
 		})
 	}
 	footer := func() {
-		text, fg := lgGraphSummary(g.graph), p.MutedForeground
+		text, fg := lgGraphSummary(len(g.graph.Nodes), len(g.graph.Edges)), p.MutedForeground
 		switch {
 		case g.confirm:
 			text, fg = i18n.T("legion.graph.discard", "Discard changes?"), p.Foreground

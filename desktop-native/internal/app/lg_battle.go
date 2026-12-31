@@ -43,6 +43,15 @@ type lgOpEntry struct {
 	seq      int
 }
 
+// A response started before a change must not replace a newer view under
+// another key. lgOpWant retries only when this entry is actually shown.
+func (e *lgOpEntry) invalidate() {
+	if e.fetching {
+		e.seq++
+	}
+	e.stale = true
+}
+
 // lgOpUI is the controls' state for one operation.
 type lgOpUI struct {
 	order    string
@@ -69,8 +78,9 @@ type lgBattleState struct {
 	ui   map[string]*lgOpUI
 	busy string
 
-	perk     string // the unit whose perk choice is open
-	perkPres presence
+	graphVersion uint64 // orders graph actions across operation and chat keys
+	perk         string // the unit whose perk choice is open
+	perkPres     presence
 }
 
 var (
@@ -132,7 +142,7 @@ func (a *App) lgOpFetch(key string, e *lgOpEntry) {
 	cl := a.lgClient()
 	e.fetching, e.stale = true, false
 	e.seq++
-	seq := e.seq
+	seq, graphVersion := e.seq, st.graphVersion
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
@@ -147,6 +157,14 @@ func (a *App) lgOpFetch(key string, e *lgOpEntry) {
 			e.fetching = false
 			if seq != e.seq {
 				return
+			}
+			// A chat's first lookup only reveals the operation ID now.
+			// A graph action may already have changed it on the squad page.
+			if v != nil && v.Op.Graph != nil {
+				if u := st.ui[v.Op.ID]; u != nil && u.graph.changed > graphVersion {
+					e.stale = true
+					return
+				}
 			}
 			if e.view != nil && e.view.Op.Graph != nil {
 				if u := st.ui[e.view.Op.ID]; u != nil && u.graph.refreshing {
@@ -208,7 +226,7 @@ func (a *App) lgOpStaleHost(host string) {
 		return
 	}
 	for _, e := range st.ops {
-		e.stale = true
+		e.invalidate()
 	}
 }
 
@@ -273,17 +291,20 @@ func (a *App) lgStopWithLead(sel *hdcSel) func(leadStopped bool) {
 	if ref == "" || cl == nil || v == nil || v.Op.State != "active" || v.Op.Lead != ref {
 		return func(bool) {}
 	}
-	id := v.Op.ID
+	id, st := v.Op.ID, a.lgb()
 	return func(leadStopped bool) {
 		ctx, cancel := context.WithTimeout(a.ctxOrBg(), time.Minute)
 		defer cancel()
 		out, err := cl.LegionOpAction(ctx, "stop", id, map[string]any{"leadStopped": leadStopped})
 		a.update(func() {
+			if v.Op.Graph != nil {
+				st.lgRefreshGraph(id, err != nil)
+			}
 			if err != nil {
 				a.showError(lgErrText(err))
 				return
 			}
-			lgOpShareOf(a.lgb(), out)
+			lgOpShareOf(st, out)
 		})
 	}
 }
@@ -1157,6 +1178,9 @@ func lgFeedText(v *api.LegionOpView, it api.LegionFeedItem) string {
 	case "scout":
 		return i18n.T("legion.feed.scout", "scouted {{n}} files", "n", d("files"))
 	case "plan":
+		if g := v.Op.Graph; g != nil {
+			return lgFormation("graph") + " · " + lgGraphSummary(len(g.Nodes), len(g.Edges))
+		}
 		return i18n.T("legion.feed.plan", "drew up {{n}} rounds", "n", d("rounds"))
 	case "go":
 		return i18n.T("legion.feed.go", "Go: the squad sets out")
@@ -1168,7 +1192,20 @@ func lgFeedText(v *api.LegionOpView, it api.LegionFeedItem) string {
 			s += " · " + t
 		}
 		return s
-	case "report", "order":
+	case "report":
+		// Submission and approval carry the same title. The event records
+		// what happened then, even if the node has since been sent back.
+		if v.Op.Graph != nil && d("node") != "" {
+			if it.Data["approved"] == true {
+				return i18n.T("legion.graphLive.approved", "Approved") + " · " + it.Text
+			}
+			if attempt := d("attempt"); attempt != "" {
+				return i18n.T("legion.graphLive.submitted", "Submitted") + " · " + it.Text + " · " +
+					i18n.T("legion.graphLive.attempt", "Attempt {{n}}", "n", attempt)
+			}
+		}
+		return it.Text
+	case "order":
 		return it.Text
 	case "rework":
 		return i18n.T("legion.feed.rework", "sent back: {{why}}", "why", it.Text)
@@ -1663,7 +1700,7 @@ func (a *App) lgPerkDialog(c *ui.Context, p *theme.Palette) {
 					return
 				}
 				close()
-				a.lgFetchOf(lst)
+				a.lgRefreshOf(lst)
 			})
 		}()
 	}

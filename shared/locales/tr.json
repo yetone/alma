@@ -7874,6 +7874,7 @@
       "ready": "Hazır",
       "running": "Çalışıyor",
       "review": "İnceleme bekliyor",
+      "submitted": "Gönderildi",
       "approved": "Onaylandı",
       "approve": "Onayla",
       "attempt": "{{n}}. deneme",

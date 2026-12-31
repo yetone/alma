@@ -234,6 +234,17 @@ func (a *App) lgFetch() {
 	a.lgFetchOf(a.lg())
 }
 
+// A change can arrive after the squads were read, while the roster or
+// projects are still loading. Discard that snapshot and fetch once more
+// when it finishes. Ordinary frame requests just share the pending fetch.
+func (a *App) lgRefreshOf(st *lgState) {
+	if st.fetching {
+		st.seq++
+		return
+	}
+	a.lgFetchOf(st)
+}
+
 func (a *App) lgFetchOf(st *lgState) {
 	if st == nil || st.fetching {
 		return
@@ -269,6 +280,7 @@ func (a *App) lgFetchOf(st *lgState) {
 		a.update(func() {
 			st.fetching = false
 			if seq != st.seq {
+				a.lgFetchOf(st)
 				return
 			}
 			st.fetched = true
@@ -379,7 +391,7 @@ func (a *App) lgDo(name string, run func(ctx context.Context, cl *api.Client) er
 			if done != nil {
 				done(err)
 			}
-			a.lgFetchOf(st)
+			a.lgRefreshOf(st)
 		})
 	}()
 }
@@ -403,14 +415,14 @@ func (a *App) lgOnEvent(ev api.Event) {
 		return
 	}
 	a.lgOpStaleHost("") // lg_battle.go
-	if st := a.lgStateExisting(""); st != nil && st.fetched {
-		a.lgFetchOf(st)
+	if st := a.lgStateExisting(""); st != nil && (st.fetched || st.fetching) {
+		a.lgRefreshOf(st)
 	}
 	if a.rc.parent != nil && a.rc.host != "" {
 		r := a.rc.parent
 		r.lgOpStaleHost(a.rc.host)
-		if st := r.lgStateExisting(a.rc.host); st != nil && st.fetched {
-			r.lgFetchOf(st)
+		if st := r.lgStateExisting(a.rc.host); st != nil && (st.fetched || st.fetching) {
+			r.lgRefreshOf(st)
 		}
 	}
 }
@@ -888,7 +900,7 @@ func (a *App) lgHeader(c *ui.Context, p *theme.Palette) {
 		hdsPopover(c, p, more, &st.moreOpen, &st.morePres, 220, true, func() {
 			if hdsPopItem(c, p, "lg-refresh", lgIRefresh, i18n.T("legion.refresh", "Refresh"), p.Foreground, false).Clicked() {
 				st.moreOpen = false
-				a.lgFetch()
+				a.lgRefreshOf(st)
 			}
 			ptLabel := i18n.T("legion.plainTerms", "Plain engineering terms")
 			ptItem := hdsPopItem(c, p, "lg-plain-terms", nil, ptLabel, p.Foreground, false)
@@ -1153,7 +1165,7 @@ func (a *App) lgOpBanner(c *ui.Context, p *theme.Palette, s *api.LegionSquad, op
 }
 
 func (a *App) lgRunDebrief(opID string, signoff, end bool) {
-	st := a.lg()
+	st, battle := a.lg(), a.lgb()
 	name := "debrief"
 	if end {
 		name = "end"
@@ -1167,6 +1179,9 @@ func (a *App) lgRunDebrief(opID string, signoff, end bool) {
 			return
 		}
 		st.debrief = out
+		if out.Op.Graph != nil {
+			battle.lgRefreshGraph(opID, true)
+		}
 		switch out.Op.State {
 		case "won":
 			a.showToast(i18n.T("legion.op.won", "Operation won"))
@@ -1258,7 +1273,7 @@ func (a *App) lgDeployDialog(c *ui.Context, p *theme.Palette) {
 				close()
 				lgKeepDraft(host, id, "")
 				f.task, f.kept = "", ""
-				a.lgFetchOf(st)
+				a.lgRefreshOf(st)
 				ref := out.Lead
 				if out.ThreadID != "" {
 					ref = leadAlmaRef(out.ThreadID)

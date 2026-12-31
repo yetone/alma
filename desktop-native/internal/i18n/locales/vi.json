@@ -7836,6 +7836,7 @@
             "ready": "Sẵn sàng",
             "running": "Đang chạy",
             "review": "Chờ duyệt",
+            "submitted": "Đã nộp",
             "approved": "Đã duyệt",
             "approve": "Duyệt",
             "attempt": "Lần chạy {{n}}",
