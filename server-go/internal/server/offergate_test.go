@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/board"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/routetest"
 )
@@ -60,8 +61,27 @@ func lower(s string) string {
 	return string(b)
 }
 
-// be1ff6b0b: Use Herdr off takes both gated skills off; Coding Agent set
-// to Built-in takes the herdr skill off (board stays with herdrAvailable).
+func TestBoardSkillWithoutHerdr(t *testing.T) {
+	db := routetest.DB(t, `CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);`)
+	if _, err := db.Exec(`INSERT INTO app_settings VALUES ('default', '{"general":{"herdrEnabled":false}}')`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{}
+	ctx := context.Background()
+	if ok, why := s.skillOfferGate(ctx, db, "board")(); ok {
+		t.Fatalf("legacy boards without Herdr offered: %s", why)
+	}
+	s.boards = &board.Service{}
+	if ok, why := s.skillOfferGate(ctx, db, "Board")(); !ok {
+		t.Fatalf("Go boards hidden without Herdr: %s", why)
+	}
+	if ok, why := s.skillOfferGate(ctx, db, "herdr")(); ok {
+		t.Fatalf("boards re-enabled Herdr: %s", why)
+	}
+}
+
+// be1ff6b0b: Use Herdr off hides herdr and legacy boards. Coding Agent
+// set to Built-in hides just herdr.
 func TestHerdrOfferGateSettings(t *testing.T) {
 	old := herdrGate
 	t.Cleanup(func() { herdrGate = old })

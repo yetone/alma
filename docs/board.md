@@ -1,26 +1,26 @@
-# Boards — herdr chats scheduled from a kanban board
+# Boards
 
-A board is a list of coding tasks (cards) in four fixed columns. Each card
-that is started runs in its own herdr chat (`alma herdr new`), and the board
-follows that chat: the card moves by itself as the chat works and stops. The
-person writes cards, drags them, reviews and accepts; Alma opens the chats
-and keeps the board current. The personal agent drives the same boards
-through `alma board` (skill `board`).
+A board holds tasks in four fixed columns. Each card follows one coding
+agent, bot, room or Legion squad. The user can add a task, start it now,
+save it for later or track work that has already started. The apps and
+the personal agent use the same boards through the Go server and
+`alma board` (skill `board`).
 
 ## Columns
 
 | id | en | zh | means |
 | --- | --- | --- | --- |
-| `todo` | To do | 待办 | not started |
-| `doing` | In progress | 进行中 | its herdr chat is working, or waits on the user (`needsYou`) |
-| `review` | Review | 待验收 | its chat stopped: the person checks the result |
+| `todo` | To do | 待办 | queued, held or failed with a reason |
+| `doing` | In progress | 进行中 | working or waiting on the user (`needsYou`) |
+| `review` | Review | 待验收 | the result is ready to check |
 | `done` | Done | 完成 | accepted |
 
-Rules the server applies (clients never do these themselves):
+The server moves cards as their work progresses. Clients refetch the board
+on `board_changed`.
 
-- A card moved into `doing` that has no live chat is **started**: a new herdr
-  chat is opened in the card's (else the board's) workspace/folder with the
-  card's title and body as the task. If that fails the card goes back to
+- Moving a coding card without a live chat into `doing` opens a Herdr chat
+  in the card's workspace or folder, falling back to the board's location.
+  The chat gets the card's title and body. If the start fails the card goes back to
   `todo` with `error` set.
 - **The chat knows its board.** Under the task, after
   `\n\n---\n[Board context]` (`BOARD_CONTEXT_MARKER`), the first message
@@ -35,9 +35,15 @@ Rules the server applies (clients never do these themselves):
   with `lastReply` (the chat's final words, clipped).
 - The chat waits on a prompt (`blocked`) → stays in `doing`, `needsYou: true`.
 - The chat is closed → `chat.status` is `gone`; the card stays where it is.
-- `done` and `todo` are only ever set by a person (or the personal agent).
+- A bot, room or squad card follows the specific execution recorded on it.
+  A wait keeps the card in `doing` with `needsYou`. A failure returns it to
+  `todo` with an error and requires an explicit retry. A finished result
+  goes to `review`. Accepting it moves the card to `done`. Sending feedback
+  returns it to its executor for changes.
+- `hold: true` keeps one card in To do even with auto-run on. Starting it
+  manually clears the hold. Set `hold: false` to return it to the queue.
 - **Auto-run**: a board with `parallel` > 0 keeps that many cards in `doing`:
-  whenever fewer are there, the top `todo` card is started. A new board has
+  whenever fewer are there, the top eligible `todo` card is started. A new board has
   `parallel` 5 (auto-run on); 0 means cards start only when moved (or run) by
   hand. Clients show auto-run as a switch and, while it is on, a stepper for
   how many run at once (1–20): off sends `parallel: 0`, on sends the count
@@ -45,23 +51,28 @@ Rules the server applies (clients never do these themselves):
 
 ## REST (server on :23001, also through the relay)
 
-All bodies are JSON. Errors: `{ "error": { "code", "message" } }` (HTTP 400/404,
-502 when herdr is down).
+All bodies are JSON. Errors have the shape `{ "error": { "code", "message" } }`.
+HTTP 400 indicates invalid input, 404 a missing record, 409 a conflicting
+execution, 502 an unavailable Herdr and 503 unavailable board executors.
 
 ```
 GET    /api/boards                      → { boards: Board[] }          (each with counts)
-POST   /api/boards                      { name, workspace?, workspaceFolder?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
+POST   /api/boards                      { name, workspace?, workspaceFolder?, cwd?, agent?, squadId?, parallel?, follow?, project?, issues?, projectSync? } → { board }
 GET    /api/boards/:boardId             → { board: Board, cards: Card[] }   (cards in column, then order; :boardId = id or name)
 GET    /api/boards/cards/:cardId        → { card, board }               (card with its history)
 GET    /api/boards/by-pane/:paneId      → { card, board }               (the card herdr pane :paneId works on; both null when none)
-PATCH  /api/boards/:boardId             { name?, workspace?, workspaceFolder?, cwd?, agent?, parallel?, follow?, project?, issues?, projectSync? } → { board }
+GET    /api/boards/by-thread/:threadId  → { card, board }               (most recently started card for this thread, both null when none)
+PATCH  /api/boards/:boardId             { name?, workspace?, workspaceFolder?, cwd?, agent?, squadId?, parallel?, follow?, project?, issues?, projectSync? } → { board }
 DELETE /api/boards/:boardId             → { ok: true }                 (its cards too; chats are left alone)
 
 POST   /api/boards/:boardId/cards       { title, body?, column?, workspace?, workspaceFolder?, cwd?, agent?, attach?: [id] } → { card, error? }
 PATCH  /api/boards/cards/:cardId        { title?, body?, column?, index?, workspace?, workspaceFolder?, cwd?, agent?, attach?: [id], detach?: [id] } → { card, error? }
+POST   /api/boards/:boardId/cards/dispatch  { title?, body?, column?, executor?, link?, hold?, attach?: [id] } → { card, error? }
+PATCH  /api/boards/cards/:cardId/dispatch  { title?, body?, executor?, hold?, ... } → { card, error? }
+POST   /api/boards/cards/:cardId/link   { title?, body?, operationId | runId | threadId | roomId | goalId | taskId | paneId } → { card }
 DELETE /api/boards/cards/:cardId        → { ok: true }
-POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start now (a new chat, or continue free chat `pane`)
-POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send its chat a follow-up ("not yet: …"); card → doing
+POST   /api/boards/cards/:cardId/run    { pane? } → { card, error? }   start now, or retry a failed card (`pane` for coding agents only)
+POST   /api/boards/cards/:cardId/send   { text } → { card, error? }    send a follow-up or request changes
 POST   /api/boards/cards/:cardId/issue  → { card }                     open an issue from the card and link them (see Issues)
 POST   /api/boards/:boardId/gather    → { board, added, cards: [id], paneId?, error? }   its project's agent chats on the board, filled in by a chat (see From the agents)
 POST   /api/boards/:boardId/issues/sync → { board }                    sync the board's issues now
@@ -81,6 +92,56 @@ the card could not be started and is back in `todo`.
 the column changes, unchanged otherwise. A PATCH that moves a card into
 `doing` may come back with `error` (it could not be started) and the card in
 `todo`.
+
+### Executors and existing work
+
+Use the `/dispatch` forms for bot, room or squad executors, `link` or
+`hold`. Both forms share the ordinary add/edit handlers on a supporting
+server. An older server could silently ignore these fields and start an
+agent on the ordinary route. Never retry a rejected dispatch on that route.
+Choosing a coding agent with `board edit --agent` alone still uses the
+ordinary card PATCH to support existing agent cards on older servers.
+
+| Executor | Card input | Execution reference |
+| --- | --- | --- |
+| Coding agent | Omit `executor` on create, or set `{"kind":"agent"}` to switch back. Use `agent`, `model`, workspace, verification or Autopilot settings. | `chat.paneId` or the card's Autopilot run |
+| Bot Ask | `{"kind":"bot","id":"researcher"}` | `runId`, `threadId` |
+| Room goal | `{"kind":"room","id":"<room thread id>"}` | `threadId`, `goalId` or `taskId`. A single task can also include `runId` and its worker's `runThreadId`. |
+| Legion | `{"kind":"squad","id":"<squad id>"}` | `operationId`, commander's `threadId` or `paneId` |
+
+The server resolves the executor to its native id and display name.
+For bot, room and squad cards, omit coding settings. The chosen service
+uses its own configuration. A Legion card deploys the squad's selected
+formation with a separate commander. The board-level `squadId` setting
+is independent of the card's executor.
+
+To start an operation now, send this body to
+`POST /api/boards/:boardId/cards/dispatch`.
+
+```json
+{
+  "title": "Refactor login",
+  "body": "Cover timeout and retry cases. Include the test results.",
+  "executor": { "kind": "squad", "id": "sq_web" },
+  "column": "doing"
+}
+```
+
+To track an operation already running, send
+`{"title":"Refactor login","link":{"operationId":"op_1"}}` to the same
+route. Or send `{"operationId":"op_1"}` to
+`POST /api/boards/cards/:cardId/link` for an unstarted To do card.
+Provide one id. A `threadId` identifies a bot run and a `roomId` identifies
+a room thread. The server reads the owner, status and result from the
+native service in the same action. Auto-run skips linked work. The server rejects
+an existing owner or an incompatible execution with HTTP 409.
+
+For a bot, room or squad card, `card.execution` records the native
+reference, `status` (`starting`, `todo`, `running`, `waiting`, `review`
+or `failed`), and `result` or `error` when available. After a restart Alma
+follows the saved reference. If it stopped mid-launch before recording
+the id, check the native service for an existing run and link it before
+considering a retry.
 
 ### Board
 
@@ -142,9 +203,9 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 - Opening the card's chat = opening herdr pane `chat.paneId` the way the app
   already opens a herdr chat. From a herdr chat back to its card's board:
   `GET /api/boards/by-pane/:paneId`.
-- `history` (only from `GET /api/boards/cards/:cardId` and `by-pane`, never in
+- `history` (only from `GET /api/boards/cards/:cardId`, `by-pane` and `by-thread`, never in
   a board's card list): up to 40 events, oldest first,
-  `{ at, event: created|moved|started|sent|attached|detached|error, from?, to?, paneId?, note? }`.
+  `{ at, event: created|moved|started|sent|attached|detached|linked|error, from?, to?, paneId?, note? }`.
 - `attachments`: always a list (empty for a card without files), oldest first,
   `{ id: "a_…", name, path, kind: "image"|"file", bytes, mime?, addedAt }`.
 - `issue`: the GitHub or Gitea issue the card stands for,
@@ -152,8 +213,8 @@ the column changes, unchanged otherwise. A PATCH that moves a card into
 - `item`: the card's item in the board's project,
   `{ id, status?, movedAt?, sig? }`: `status` is the option both sides last
   agreed on, `movedAt` when the card last moved here.
-- `tracked: true`: the card came from an agent chat that was already running
-  (From the agents); its chat is never archived by `archiveDone`.
+- `tracked: true` marks work that was linked or gathered. The board leaves
+  a linked chat open when accepting the card with `archiveDone`.
 
 ### Attachments
 
@@ -220,6 +281,10 @@ A board can be kept in its project, to share it through git: `project: true`
   ```
 
   (cards are written one key per line; shortened here.)
+- A bot, room or squad card shares only `executor.kind`. Local target ids,
+  names, execution details and results stay in Alma's own file. On another
+  computer the card is held until someone chooses a local executor or
+  links existing work. An imported card never falls back to a coding agent.
 - **What only this computer knows stays in Alma's own file**, keyed by the same
   ids, and never goes in the project: the board's `workspace`,
   `workspaceFolder`, `cwd`, `parallel` (auto-run: a pull never starts chats on a teammate's computer),
@@ -400,18 +465,19 @@ Phones already talk to one computer at a time: they show that computer's.
 
 ```
 alma board                                   boards, with counts
-alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--parallel N (default 5)] [--follow] [--project] [--issues] [--issue-label L]
+alma board new "<name>" [--workspace W | --cwd DIR] [--agent A] [--squad ID] [--parallel N (default 5)] [--follow] [--project] [--issues] [--issue-label L]
 alma board show <board>                      its cards by column (board = id or name)
-alma board card [<card>]                     one card in full: board, column, chat, history, other open cards
-                                             (no id, inside a herdr chat: the card that chat works on)
-alma board add <board> "<title>" [--body "…"] [--attach FILE]… [--run]   (--attach uploads the file to the card)
+alma board card [<card>] [--json]            card, board, execution, result and history (no id uses this pane or thread)
+alma board add <board> "<title>" [--body "…"] [--agent A | --bot SLUG | --room ID | --squad ID] [--attach FILE]… [--run | --hold]
+alma board add <board> [<title>] (--operation ID | --bot-run ID | --thread ID | --room-thread ID | --goal ID | --task ID | --pane P)
+alma board link <card> (--operation ID | --bot-run ID | --thread ID | --room ID | --goal ID | --task ID | --pane P) [--title T] [--body B]
 alma board move <card> <todo|doing|review|done> [--index N]
-alma board run <card> [--pane P]             start it now
-alma board send <card> "<follow-up>"         send its chat more work; back to doing
-alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A] [--attach FILE]… [--detach ID]…
+alma board run <card> [--pane P]             start now or retry a failure
+alma board send <card> "<follow-up>"         send feedback and request changes
+alma board edit <card> [--title T] [--body B] [--workspace W] [--cwd DIR] [--agent A | --bot SLUG | --room ID | --squad ID] [--hold on|off] [--attach FILE]… [--detach ID]…
 alma board rm <card>
 alma board delete <board>
-alma board set <board> [--parallel N] [--follow on|off] [--project on|off] [--workspace W] [--cwd DIR] [--agent A] [--name N]
+alma board set <board> [--parallel N] [--follow on|off] [--project on|off] [--workspace W] [--cwd DIR] [--agent A] [--squad ID] [--name N]
                          [--issues on|off] [--issue-label L|off] [--close-issues on|off]
                          [--sync-project <ref>|off] [--project-field F|off] [--project-map todo=X,…|off]
 alma board sync <board>                      sync its issues and project now
@@ -420,3 +486,11 @@ alma board issue <card>                      open an issue from a card and link 
 alma board projects <board> [--owner O]      the GitHub / Gitea projects it can sync with
 alma board item <card>                       add a card to the board's project
 ```
+
+`new`, `set`, `add`, `link`, `edit`, `move`, `run` and `send` also accept `--json`. A
+start that failed after saving the card returns the card and its error
+with a nonzero exit code. Inspect the saved card before retrying.
+
+Scheduled work uses the same jobs as `alma cron`. Open Scheduled tasks
+from the board header to manage jobs. `alma cron list --json` includes
+`nextRunAt` and `alma cron history JOB_ID --json` returns run receipts.

@@ -10082,8 +10082,9 @@ Write it in the same language as the user's message (or the agent's reply if the
         // The herdr skill hands coding work to herdr: offered only while herdr answers here
         // and the user hasn't picked the built-in coding agent (Discord: humorce).
         skillsManager.setOfferGate('herdr', () => herdrAvailable() && !builtinCoderChosen(this.coderAgentSelection()));
-        // Boards run their cards in herdr chats: offered with it.
-        skillsManager.setOfferGate('board', herdrAvailable);
+        // Only the legacy Node boards need Herdr for every card. Go boards
+        // also dispatch bots, room goals and squads (offergate.go).
+        skillsManager.setOfferGate('board', () => process.env.ALMA_GO_BOARDS === '1' || herdrAvailable());
         // Skills that run only on a Mac (screencapture, the computer-use helper,
         // Qwen3-TTS on Apple silicon) are not offered on Windows or Linux (Discord: Aice).
         for (const [name, offered] of Object.entries(platformSkillOffered(process.platform, process.arch))) {

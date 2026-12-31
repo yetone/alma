@@ -123,7 +123,8 @@ one-shot in-thread subagents via `Task`):
   channels, `@name` wake-ups, dynamic `add` / `kill` / `model` switching, and
   stall monitoring, watched live in Alma's Swarm panel.
 - **Boards** (`alma board`, bundled `board` skill) — a kanban board (`To do`,
-  `In progress`, `Review`, `Done`) where each card runs in its own Herdr chat.
+  `In progress`, `Review`, `Done`) where each card tracks a coding agent,
+  bot, room or Legion squad. Link existing work with `alma board link`.
 
 ### Settings (Cmd/Ctrl+,)
 

@@ -14,9 +14,7 @@ import (
 )
 
 // offerGated are the skills server.ts gives an offer gate
-// (skillsManager.setOfferGate): herdr, and board, whose cards run in herdr
-// chats, which read herdrAvailable; and the skills that need a Mac
-// (platformSkillOffered).
+// (skillsManager.setOfferGate): herdr, board and the skills that need a Mac.
 var offerGated = map[string]bool{"herdr": true, "board": true, "screenshot": true, "computer-use": true, "voice": true}
 
 // platformSkillOffered is electron/skills/skillsManager.ts's: screenshot and
@@ -27,7 +25,12 @@ func platformSkillOffered(goos, goarch string) map[string]bool {
 }
 
 // skillOfferGate is the gate server.ts sets for the gated skill name.
-func skillOfferGate(ctx context.Context, db *sql.DB, name string) func() (bool, string) {
+func (s *Server) skillOfferGate(ctx context.Context, db *sql.DB, name string) func() (bool, string) {
+	// On Go a board can dispatch a bot, room or squad without a running
+	// Herdr. The legacy Node service still needs Herdr for every card.
+	if s.boards != nil && strings.EqualFold(name, "board") {
+		return func() (bool, string) { return true, "Go boards" }
+	}
 	if offered, ok := platformSkillOffered(runtime.GOOS, runtime.GOARCH)[strings.ToLower(name)]; ok {
 		return func() (bool, string) { return offered, runtime.GOOS + "/" + runtime.GOARCH }
 	}
