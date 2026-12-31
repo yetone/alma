@@ -12,16 +12,27 @@ import SwiftUI
 
 struct ChatFilePart: View {
     let part: Part
+    var look = SentFileCard.Look.reply
 
     var body: some View {
         let name = Self.name(part)
         if (part.url ?? "").isEmpty {
-            FileChip(name: name, mediaType: part.mediaType ?? "")
+            if case .bubble(let ink) = look {
+                FileWords(name: name, mediaType: part.mediaType ?? "", ink: ink, muted: ink.opacity(0.6)).frame(minHeight: 28)
+            } else {
+                FileChip(name: name, mediaType: part.mediaType ?? "")
+            }
         } else if Self.isVideo(part) {
             ChatVideoCard(url: part.url ?? "", name: name)
         } else {
-            SentFileCard(name: name, route: part.url ?? "")
-                .accessibilityIdentifier("chat.file")
+            Group {
+                if look.isRow {
+                    SentFileCard(name: name, route: part.url ?? "").replySurface()
+                } else {
+                    SentFileCard(name: name, route: part.url ?? "", look: look)
+                }
+            }
+            .accessibilityIdentifier("chat.file")
         }
     }
 

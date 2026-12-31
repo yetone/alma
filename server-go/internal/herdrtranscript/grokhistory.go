@@ -224,11 +224,23 @@ func grokSummaryOf(dir string) *jsonx.Object {
 	if err != nil {
 		return jsonx.NewObject()
 	}
+	o, _ := grokSummaryParse(b)
+	return o
+}
+
+func grokSummaryParse(b []byte) (o *jsonx.Object, ok bool) {
 	v, err := jsonx.Parse([]byte(decode(b)))
 	if err != nil {
-		return jsonx.NewObject()
+		return jsonx.NewObject(), false
 	}
-	return grokObj(v)
+	return grokObj(v), true
+}
+
+// GrokSummaryTitle is the title in the text of a Grok Build session's
+// summary.json; ok is whether the text was whole.
+func GrokSummaryTitle(b []byte) (title string, ok bool) {
+	o, ok := grokSummaryParse(b)
+	return jsonx.TrimJS(grokStr(o.Val("session_summary"))), ok
 }
 
 // GrokLines is grokLines: a session folder's chat as transcript lines,

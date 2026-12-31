@@ -123,8 +123,8 @@ func TestSbGroupUIProjectAndSimple(t *testing.T) {
 
 	tt := ui.NewTester(a.View, 1100, 760)
 	tt.SetScale(2)
-	frames := func() {
-		for i := 0; i < 12; i++ {
+	frames := func() { // longer than a fold takes
+		for i := 0; i < 45; i++ {
 			tt.Advance(16 * time.Millisecond)
 			tt.Frame()
 		}

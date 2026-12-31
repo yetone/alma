@@ -160,7 +160,7 @@ struct ThreadPickMenu: Equatable, Sendable { let allFavorited, canArchive: Bool 
 
 /// A chat's row: its title, and at the end what it wants from you. A chat
 /// with nothing to say shows only its title (and its time in a group).
-struct ChatLineRow: View {
+struct ChatLineRow<Fold: View>: View {
     let thread: ChatThread
     var tail: ChatLine.Tail = .none
     var project: String?
@@ -170,6 +170,9 @@ struct ChatLineRow: View {
     var unread = false
     var working = false
     var waiting: ThreadWaitingKind?
+    /// A Lead's fold, before what the row says at its end: that stands on
+    /// one line down the list.
+    @ViewBuilder let fold: () -> Fold
     @ScaledMetric(relativeTo: .callout) private var titleSize: CGFloat = 16.5
     @ScaledMetric(relativeTo: .footnote) private var stateSize: CGFloat = 12.5
 
@@ -197,6 +200,7 @@ struct ChatLineRow: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            fold()
             end
                 .font(.system(size: stateSize))
                 .foregroundStyle(Theme.Text.tertiary)

@@ -276,9 +276,8 @@ func (a *App) plRow(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlugi
 			}
 		})
 	}
-	if open {
-		it.below = func() { a.plOpen(c, p, st, pl) }
-	}
+	it.folds, it.open = true, open
+	it.below = func() { a.plOpen(c, p, st, pl) }
 	sItemRow(c, p, "", it)
 }
 

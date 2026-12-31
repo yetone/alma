@@ -190,7 +190,7 @@ func (a *App) apExpandMermaid(code string) {
 	if s.byID[id] == nil {
 		back.added = id
 	}
-	a.apOpenArtifact(apArtifact{id: id, typ: "mermaid", title: "Mermaid Diagram", lang: "mermaid", content: code})
+	a.apOpenArtifact(apArtifact{id: id, typ: "mermaid", title: i18n.T("artifact.types.mermaid", "Mermaid Diagram"), lang: "mermaid", content: code})
 	*s.view(id) = apViewState{zoom: 1, svgZoom: 1}
 	s.mode, s.full, s.back = "preview", true, back
 }

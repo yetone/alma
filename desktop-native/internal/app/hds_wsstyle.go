@@ -599,37 +599,42 @@ func (a *App) hdsWsCards(c *ui.Context, p *theme.Palette, sel hdsSel, selected s
 		pinnedWs = a.hdsPinnedWorkspaces(sel.Host.ID)
 	}
 	spaces := hdsWsSpaces(snap, s.spaceSort, pinnedWs...)
-	shown := spaces
-	more := 0
-	if !s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
+	some, more := spaces, 0
+	if len(spaces) > hdsWsCardsFolded {
 		var hidden []*herdr.Workspace
-		shown, hidden = hdsFoldedSpaces(spaces, selected, hdsWsCardsFolded)
+		some, hidden = hdsFoldedSpaces(spaces, selected, hdsWsCardsFolded)
 		more = len(hidden)
 	}
 	canMove := hdsWsCanMove(sel, s.spaceSort, pinnedWs)
 	if !canMove {
 		s.wsDrag = nil
 	}
-	if d := s.wsDrag; d != nil {
-		shown = hdsWsInOrder(shown, d.order)
-	}
 	col := ui.Column(c.Key("hds-chips")).Shrink(0).Gap(6).Padding(2, 0)
 	a.hdsWsRecordBottom(col)
 	col.Children(func() {
-		// One grid holds every card, so one dragged to another row is
-		// still the same card under the pointer.
-		grid := ui.Grid(c.Key("wsgrid")).Columns(2).Gap(hdsWsGap)
-		g := grid.LayoutBounds()
-		ids := make([]string, len(shown))
-		for i, w := range shown {
-			ids[i] = hdsWsID(w)
-		}
-		grid.Children(func() {
-			for i, w := range shown {
-				a.hdsWsCard(c, p, sel, w, selected, stats, canMove && w != nil, g, i, ids)
+		s.folding = foldPart(c, "wscards", s.wsCardsOpen || more == 0, 0, func(whole, _ bool) {
+			shown := some
+			if whole {
+				shown = spaces
 			}
-		})
-		if more > 0 || s.wsCardsOpen && len(spaces) > hdsWsCardsFolded {
+			if d := s.wsDrag; d != nil {
+				shown = hdsWsInOrder(shown, d.order)
+			}
+			// One grid holds every card, so one dragged to another row is
+			// still the same card under the pointer.
+			grid := ui.Grid(c.Key("wsgrid")).Columns(2).Gap(hdsWsGap)
+			g := grid.LayoutBounds()
+			ids := make([]string, len(shown))
+			for i, w := range shown {
+				ids[i] = hdsWsID(w)
+			}
+			grid.Children(func() {
+				for i, w := range shown {
+					a.hdsWsCard(c, p, sel, w, selected, stats, canMove && w != nil, g, i, ids)
+				}
+			})
+		}) || s.folding
+		if more > 0 {
 			label := i18n.T("herdr.sidebar.wsLess", "Show less")
 			if !s.wsCardsOpen {
 				label = i18n.T("herdr.sidebar.wsMore", "{{count}} more", "count", strconv.Itoa(more))
@@ -731,15 +736,18 @@ func (a *App) hdsWsCard(c *ui.Context, p *theme.Palette, sel hdsSel, ws *herdr.W
 		tile = base
 	}
 	name = fadeColor(b, fgKey{}, name, 200*time.Millisecond)
-	logo := a.hdsWsIcon(sel, id) // hds_wsicons.go: the project's own logo
+	look := a.hdsWsLookOf(sel, id) // hds_wsicons.go: the project's own logo
+	plate, plated := look.tone.plate(p.Dark)
 	b.Children(func() {
 		mk := ui.Box(c.Key("wsmark:"+id)).Size(22, 22).Shrink(0).Radius(6).Justify(ui.Center).AlignItems(ui.Center)
-		if logo == nil { // a logo goes without the tile, as a project's in the sidebar
+		if look.img == nil { // a logo goes without the tile, as a project's in the sidebar
 			mk.Background(tile).Transition(colorFade(200 * time.Millisecond))
+		} else if plated {
+			mk.Background(plate)
 		}
 		mk.Children(func() {
-			if logo != nil {
-				ui.Image(c, logo).Size(22, 22).Fit(ui.Contain).Radius(5)
+			if look.img != nil {
+				hdsLogoImage(c, look, 22, 5, plated)
 				return
 			}
 			if ws == nil {

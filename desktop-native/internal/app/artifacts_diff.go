@@ -405,11 +405,7 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 		b.Transition(colorFade(hoverDuration))
 		b.ContextMenu(func(m *ui.Menu) { artPathMenu(c, m, s, f.path) })
 		b.Children(func() {
-			chev := artGIChevronRight
-			if open {
-				chev = artGIChevronDown
-			}
-			ui.Icon(c, chev).Size(13, 13).TextColor(muted70).Shrink(0)
+			foldTurn(c, ui.Icon(c, artGIChevronRight).Size(13, 13).TextColor(muted70).Shrink(0), open, 0, 90)
 			if allEdits {
 				ui.Icon(c, artGIFilePen).Size(13, 13).TextColor(tone2(p, artGSky600, artGSky400).Alpha(0.7)).Shrink(0)
 			} else {
@@ -453,32 +449,33 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 				st.expanded[k] = true
 			}
 		}
-		if !open {
-			return
-		}
-		ui.Text(c, f.path).FontSize(textXs).LineHeight(lhXs).TextColor(muted70).MaxLines(1).FillWidth().
-			Padding(0, 9.75, 3.25, 9.75)
-		for i, ch := range f.changes {
-			cc := c.Key("ch-" + itoa(i))
-			ui.Column(cc).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Background(p.Background).MinWidth(0).Children(func() {
-				if only == nil {
-					// Which change this is, oldest first.
-					ui.Row(cc).FillWidth().Padding(3.25, 9.75).Gap(6.5).AlignItems(ui.Center).Background(p.Muted.Alpha(0.3)).Children(func() {
-						ui.Text(cc, itoa(i+1)+".").FontSize(textXs).LineHeight(lhXs).TextColor(muted70).Shrink(0)
-						artDiffTag(cc, p, artDiffKind(ch), p.MutedForeground, 30.875)
-						if ch.Type == "edit" && ch.ReplaceAll {
-							artDiffTag(cc, p, "all", muted70, 0)
+		foldBody(c, "changes", open, foldOpts{}, func(in ui.Element, _ bool) {
+			in.Children(func() {
+				ui.Text(c, f.path).FontSize(textXs).LineHeight(lhXs).TextColor(muted70).MaxLines(1).FillWidth().
+					Padding(0, 9.75, 3.25, 9.75)
+				for i, ch := range f.changes {
+					cc := c.Key("ch-" + itoa(i))
+					ui.Column(cc).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Background(p.Background).MinWidth(0).Children(func() {
+						if only == nil {
+							// Which change this is, oldest first.
+							ui.Row(cc).FillWidth().Padding(3.25, 9.75).Gap(6.5).AlignItems(ui.Center).Background(p.Muted.Alpha(0.3)).Children(func() {
+								ui.Text(cc, itoa(i+1)+".").FontSize(textXs).LineHeight(lhXs).TextColor(muted70).Shrink(0)
+								artDiffTag(cc, p, artDiffKind(ch), p.MutedForeground, 30.875)
+								if ch.Type == "edit" && ch.ReplaceAll {
+									artDiffTag(cc, p, "all", muted70, 0)
+								}
+								if d := st.changeDiff(ch); d != nil {
+									ui.Text(cc, "-"+itoa(d.removed)+" / +"+itoa(d.added)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70)
+								} else {
+									ui.Text(cc, artGFormatBytes(ch.BytesWritten)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70)
+								}
+							})
 						}
-						if d := st.changeDiff(ch); d != nil {
-							ui.Text(cc, "-"+itoa(d.removed)+" / +"+itoa(d.added)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70)
-						} else {
-							ui.Text(cc, artGFormatBytes(ch.BytesWritten)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70)
-						}
+						a.artDiffBody(cc, p, st, ch)
 					})
 				}
-				a.artDiffBody(cc, p, st, ch)
 			})
-		}
+		})
 	})
 }
 

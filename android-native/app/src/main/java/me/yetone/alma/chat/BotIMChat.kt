@@ -65,7 +65,7 @@ import me.yetone.alma.design.Theme
 import me.yetone.alma.personal.BotAuthorMeta
 import me.yetone.alma.personal.BotAvatarCircle
 import me.yetone.alma.personal.HerdrChatMade
-import me.yetone.alma.personal.PersonalHerdrCard
+import me.yetone.alma.personal.HerdrChatRows
 import me.yetone.alma.support.RemoteImage
 
 /** One message of the messenger stream. */
@@ -303,9 +303,9 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
                     Spacer(Modifier.width(BotIMChat.FACE_GAP.dp))
                 }
                 Column(
-                    // A herdr or widget card keeps 40dp clear at its end; the room lets
-                    // it show wider than a short bubble.
-                    Modifier.widthIn(max = if (row.chats.isEmpty() && row.widgets.isEmpty()) bubbleMax else bubbleMax + 40.dp),
+                    // A widget keeps 40dp clear at its end; the room lets it
+                    // show wider than a short bubble.
+                    Modifier.widthIn(max = if (row.widgets.isEmpty()) bubbleMax else bubbleMax + 40.dp),
                     horizontalAlignment = if (row.self) Alignment.End else Alignment.Start,
                 ) {
                     val author = row.author
@@ -325,7 +325,7 @@ fun BotIMRowView(row: BotIMRow, group: Boolean, live: Boolean = false) {
                     if (row.text.isNotEmpty() || row.stocking || row.files.isNotEmpty() || message.metadata.voice != null) {
                         IMBubble(row, group, live, Modifier.widthIn(max = bubbleMax).contextMenuAnchor(anchor).longPressMenu { menu = true })
                     }
-                    row.chats.forEach { Box(Modifier.padding(top = 6.dp)) { PersonalHerdrCard(it) } }
+                    if (row.chats.isNotEmpty()) HerdrChatRows(row.chats, Modifier.padding(top = 6.dp).widthIn(max = bubbleMax))
                     row.widgets.forEach { part ->
                         part.widgetHTML?.let { html ->
                             Box(Modifier.fillMaxWidth().padding(top = 6.dp)) { WidgetView(part, html) }
@@ -468,7 +468,8 @@ private fun IMBubble(row: BotIMRow, group: Boolean, live: Boolean, modifier: Mod
                         Box(Modifier.clip(RoundedCornerShape(12.dp))) { RemoteImage(it.url, parts = it.parts) }
                     }
                 } else {
-                    ChatFilePart(p)
+                    // The bubble is its surface.
+                    ChatFilePart(p, FileLook.InBubble, ink)
                 }
             }
         }

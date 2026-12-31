@@ -627,7 +627,7 @@ func (a *App) cvTeamLightbox(c *ui.Context, p *theme.Palette, st *cvTeamState) {
 			area.Children(func() {
 				switch {
 				case pic.failed:
-					ui.Text(c, "Failed to load image").FontSize(textSm).LineHeight(lhSm).TextColor(white.Alpha(0.6))
+					ui.Text(c, i18n.T("errors.imageFailed", "Failed to load image")).FontSize(textSm).LineHeight(lhSm).TextColor(white.Alpha(0.6))
 				case pic.src == nil:
 					g5Spinner(c, 26, white)
 				default:

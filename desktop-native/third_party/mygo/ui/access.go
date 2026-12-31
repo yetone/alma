@@ -594,6 +594,7 @@ func (rt *engine) accessAction(ev platform.SurfaceEvent) {
 			k = down
 		}
 		rt.keys = append(rt.keys, keyEvent{0, k})
+		rt.keyHeld = false
 	case platform.AccessExpand, platform.AccessCollapse:
 		// The tree opens or closes the item as it builds it.
 		s.expand = 1

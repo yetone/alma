@@ -58,9 +58,10 @@ struct BoardsView: View {
                     Haptics.selection()
                     showRuns.toggle()
                 } label: {
-                    Image(systemName: showRuns ? "rectangle.split.3x1" : "waveform.path.ecg")
+                    // A Label: a bar short of room folds this into its "…",
+                    // which leaves out a bare picture (postmortem/643).
+                    Label(showRuns ? "Board" : "Runs", systemImage: showRuns ? "rectangle.split.3x1" : "waveform.path.ecg")
                 }
-                .accessibilityLabel(showRuns ? "Board" : "Runs")
                 .disabled(board == nil)
             }
             ToolbarItem(placement: .topBarTrailing) {

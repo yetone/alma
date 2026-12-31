@@ -2,6 +2,7 @@ package app
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,12 +19,20 @@ import (
 func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
 	a.f6.inSide = false
-	a.ux3Begin()          // ⌘1–9 (ux3_jump.go)
+	a.ux3Begin() // ⌘1–9 (ux3_jump.go)
+	if r := a.rcRoot(); r.cvRoute() == ibxRoute {
+		r.ibxCard(c, p, op) // ibx_list.go
+		return
+	}
 	if a.hdsSidebarOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.rcRoot().hdsSidebar(c, p, op)
 		return
 	}
-	switch a.sidebarMode {
+	mode := a.sidebarMode
+	if a.rcAllOn() {
+		mode = "" // every computer's chats have one layout (rc_allhosts.go)
+	}
+	switch mode {
 	case "project":
 		a.sbProjectCard(c, p, op)
 	case "gtd":
@@ -62,7 +71,11 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 		}
-		a.threadListView(c, p, collapsed)
+		if a.rcAllOn() {
+			a.rcAllList(c, p) // rc_allhosts.go
+		} else {
+			a.threadListView(c, p, collapsed)
+		}
 		if !collapsed {
 			a.sbFooter(c, p)
 		}
@@ -169,15 +182,31 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 	if !a.selectMode || collapsed {
 		rows = a.sbRows()
 	}
-	var work []int
+	var work, all []int
 	var workFlat, mainFlat []lgFlatRow
+	expand := func(rows []int) {
+		a.sb.mo.foldIn = &a.sb.mo.folds.simple // sidebar_fold.go
+		mainFlat = a.sbExpandTreeTo(a.sb.flatBuf, rows, true, true)
+		a.sb.mo.foldIn = nil
+		a.sb.flatBuf = mainFlat
+		clear(mainFlat[len(mainFlat):cap(mainFlat)])
+	}
+	shown := func() {
+		rows = rows[:0]
+		for _, fr := range mainFlat {
+			if fr.kind == lgFlatThread {
+				rows = append(rows, fr.rowIdx)
+			}
+		}
+	}
 	if !a.selectMode && !collapsed {
 		work, rows = a.inboxSplit(rows) // ux_inbox.go: background work folds into Working
 		// Into last frame's arrays: built every frame, 3,000 chats made
 		// 0.8 MB of garbage a frame (a.sb.flatBuf, a.sb.itemsBuf).
-		mainFlat = a.sbExpandTreeTo(a.sb.flatBuf, rows, true, true)
-		a.sb.flatBuf = mainFlat
-		clear(mainFlat[len(mainFlat):cap(mainFlat)])
+		if a.sb.mo.folds.simple.moving() {
+			all = slices.Clone(rows) // rows is written over below
+		}
+		expand(rows)
 		if len(work) > 0 {
 			workFlat = a.sbExpandTree(work, true, false)
 			// Record depth, kids & Legion leaf placement for rows inside Working without wiping mainFlat's marks.
@@ -201,12 +230,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 				}
 			}
 		}
-		rows = rows[:0]
-		for _, fr := range mainFlat {
-			if fr.kind == lgFlatThread {
-				rows = append(rows, fr.rowIdx)
-			}
-		}
+		shown()
 	}
 	mo := &a.sb.mo
 	mo.shown = rows
@@ -231,9 +255,24 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		}
 		var items []sbSimpleItem
 		if !a.selectMode && !collapsed {
-			items = a.sbBuildSimpleFlatItemsTo(a.sb.itemsBuf, mainFlat)
-			a.sb.itemsBuf = items
-			clear(items[len(items):cap(items)])
+			flatten := func() []sbSimpleItem {
+				mo.foldIn = &mo.folds.simple
+				items = a.sbBuildSimpleFlatItemsTo(a.sb.itemsBuf, mainFlat)
+				mo.foldIn = nil
+				a.sb.itemsBuf = items
+				clear(items[len(items):cap(items)])
+				return items
+			}
+			flatten()
+			if mo.folds.simple.moving() {
+				a.sb.simpleItems = items
+				items = a.sbSimpleFolds().built(func() []sbSimpleItem {
+					expand(all)
+					shown()
+					mo.shown = rows
+					return flatten()
+				})
+			}
 		}
 		a.sb.simpleItems = items
 		a.ux20RevealCurrent()
@@ -241,7 +280,12 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 		if len(items) > 0 {
 			count = len(items)
 		}
-		list := ui.List(c, &a.threadList, lead+count, func(i int) {
+		more := a.sbSimpleFolds().slide()
+		list := ui.List(c, &a.threadList, lead+count+more, func(i int) {
+			if i == lead+count {
+				mo.folds.simple.end(c)
+				return
+			}
 			if i < lead {
 				ui.Column(c.Key("sb-simple-top")).Shrink(0).Children(func() {
 					if pers {
@@ -255,7 +299,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 					}
 					if len(work)+inbox.extra > 0 {
 						a.inboxHeader(c, p, len(work)+inbox.extra)
-						if inbox.open {
+						a.sbFoldRows(c, "inbox-fold", inbox.open, func(ui.Element) {
 							_, _, _, denGap := p1DenRow()
 							ui.Column(c.Key("inbox-rows")).Shrink(0).Padding(0, 0, sbNavSubGap, sbHeadInset()).Children(func() {
 								sbHeadRule(c, p, sbNavSubGap)
@@ -285,7 +329,7 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 									}
 								}
 							})
-						}
+						})
 					}
 				})
 				return
@@ -296,62 +340,64 @@ func (a *App) threadListView(c *ui.Context, p *theme.Palette, collapsed bool) {
 					return
 				}
 				it := items[i]
-				if it.isGroup {
-					a.sbThreadGroupHeader(c, p, it.key, it.group, it.members, it.wsID)
-					return
-				}
-				if it.lgKind != lgFlatThread {
-					_, _, _, denGap := p1DenRow()
-					ind := leadNestIndent(it.lgDepth, denGap)
-					switch it.lgKind {
-					case lgFlatCmd:
-						a.lgCmdRow(c, p, it.lgTree, ind)
-					case lgFlatAgent:
-						a.lgAgentRow(c, p, it.lgAgent, ind)
-					case lgFlatHerdr:
-						ind = lgLeafIndent(it.lgLeafInfo.baseDepth, it.lgLeafInfo.sessDepth, denGap)
-						guideX := lgLeafGuideX(it.lgLeafInfo.baseDepth, denGap)
-						a.lgHerdrSessionRow(c, p, it.lgSess, ind, guideX, it.lgLeafInfo.last)
+				it.fold.row(a, c, it.key, func() {
+					if it.isGroup {
+						a.sbThreadGroupHeader(c, p, it.key, it.group, it.members, it.wsID)
+						return
 					}
-					return
-				}
-				t := a.sbThread(it.rowIdx)
-				if t == nil {
-					return
-				}
-				renderRow := func() {
-					a.sbmoSimpleRow(c, t.ID, a.sbGhostAt(it.rowIdx), collapsed, func() {
-						if !it.inGroup && !collapsed {
-							if leaf, ok := a.lgLeafOf(t.ID); ok {
-								_, _, _, denGap := p1DenRow()
-								lgLeafGuide(c, p, lgLeafGuideX(leaf.baseDepth, denGap), leaf.last)
+					if it.lgKind != lgFlatThread {
+						_, _, _, denGap := p1DenRow()
+						ind := leadNestIndent(it.lgDepth, denGap)
+						switch it.lgKind {
+						case lgFlatCmd:
+							a.lgCmdRow(c, p, it.lgTree, ind)
+						case lgFlatAgent:
+							a.lgAgentRow(c, p, it.lgAgent, ind)
+						case lgFlatHerdr:
+							ind = lgLeafIndent(it.lgLeafInfo.baseDepth, it.lgLeafInfo.sessDepth, denGap)
+							guideX := lgLeafGuideX(it.lgLeafInfo.baseDepth, denGap)
+							a.lgHerdrSessionRow(c, p, it.lgSess, ind, guideX, it.lgLeafInfo.last)
+						}
+						return
+					}
+					t := a.sbThread(it.rowIdx)
+					if t == nil {
+						return
+					}
+					renderRow := func() {
+						a.sbmoSimpleRow(c, t.ID, a.sbGhostAt(it.rowIdx), collapsed, func() {
+							if !it.inGroup && !collapsed {
+								if leaf, ok := a.lgLeafOf(t.ID); ok {
+									_, _, _, denGap := p1DenRow()
+									lgLeafGuide(c, p, lgLeafGuideX(leaf.baseDepth, denGap), leaf.last)
+								}
 							}
-						}
-						if g := a.sbGhostAt(it.rowIdx); g != nil {
-							a.sbGhostRow(c, g, func() { a.threadRow(c, p, t, collapsed) })
-							return
-						}
-						a.threadRow(c, p, t, collapsed)
-					})
-				}
-				if it.inGroup {
-					wrap := ui.Column(c.Key("tg-row:"+t.ID)).Shrink(0).Padding(0, 0, 0, sbHeadKidIn())
-					if grp := sbGroupOf(t); grp != nil {
-						a.sbGroupDropTarget(p, wrap, *grp)
+							if g := a.sbGhostAt(it.rowIdx); g != nil {
+								a.sbGhostRow(c, g, func() { a.threadRow(c, p, t, collapsed) })
+								return
+							}
+							a.threadRow(c, p, t, collapsed)
+						})
 					}
-					wrap.Children(func() {
-						above := float32(0)
-						if it.tgFirst {
-							above = 8
+					if it.inGroup {
+						wrap := ui.Column(c.Key("tg-row:"+t.ID)).Shrink(0).Padding(0, 0, 0, sbHeadKidIn())
+						if grp := sbGroupOf(t); grp != nil {
+							a.sbGroupDropTarget(p, wrap, *grp)
 						}
-						sbHeadKidLine(c, p, above, it.tgLast)
-						a.sb.rowUnder = !w3On()
-						renderRow()
-						a.sb.rowUnder = false
-					})
-					return
-				}
-				renderRow()
+						wrap.Children(func() {
+							above := float32(0)
+							if it.tgFirst {
+								above = 8
+							}
+							sbHeadKidLine(c, p, above, it.tgLast)
+							a.sb.rowUnder = !w3On()
+							renderRow()
+							a.sb.rowUnder = false
+						})
+						return
+					}
+					renderRow()
+				})
 				return
 			}
 			if i >= len(rows) {
@@ -467,6 +513,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	case menuOpen || hovered:
 		row.Background(sbHoverFill(p))
 	}
+	if !renaming && !collapsed {
+		a.sbPairDropTarget(p, row, t) // sb_groups.go
+	}
 	fg := p.SidebarForeground
 	if active || sideActive {
 		fg = p.SidebarAccFg
@@ -483,9 +532,16 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		if nestedChild {
 			leadNestConnector(c, p, denH)
 		}
+		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
 		titleLine := func() {
-			// lead_nest.go: a lead folds its threads
-			foldClicked = a.leadNestChevron(c, p, id, fg)
+			var arrow func()
+			if a.leadHub().nest.kids[id] > 0 { // lead_nest.go: a lead folds its threads
+				arrow = func() {
+					var over bool
+					foldClicked, over = a.sbNestFold(c, id, fg)
+					show = a.sbFoldStill(id, over, show)
+				}
+			}
 
 			var marks []sbInk // the torch lights the row's icons with its title
 			var lit *sbLit
@@ -504,6 +560,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			}
 			if renaming {
 				a.sbRenameInput(c, p, id, title, fg)
+				if arrow != nil {
+					arrow()
+				}
 			} else {
 				// MinWidth(0): the title gives way to the row's end. At its
 				// min-content width (its longest word) a narrow sidebar pushed
@@ -512,10 +571,17 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				// Grow's 0, so a narrow row shortens the project tag before
 				// the title.
 				wt, fg := a.sbTitleFace(p, id, active || sideActive, a.threadUnread(id), fg)
-				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(wt).TextColor(fg)
+				var tt ui.Element
+				box := sbFoldAfter(c, func() ui.Element {
+					tt = ui.Text(c, m1TitleText(c, id, title)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+						FontSize(mgText).LineHeight(lhSm).FontWeight(wt).TextColor(fg)
+					return tt
+				}, arrow)
 				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: wt}); w > 0 {
-					tt.Basis(w)
+					if arrow != nil {
+						w += sbFoldGap + sbFoldW
+					}
+					box.Basis(w)
 				}
 				m1TitleDecorate(c, p, tt, id, title, false, false)                      // m1_title.go: thinking shimmer, typewriter caret
 				lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
@@ -534,17 +600,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			}
 			lit.lightAll(a.sbDraftPen(c, p, id, 12))
 		}
-		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
-		split := !a.sbBusy(id) && a.sbInSplit(id)
-		end := jump > 0 || show && !split || a.sbBusy(id) || a.threadUnread(id) && !(split && hovered)
-		if !end && !x.any() {
-			row.PaddingEnd(sbHeadEnd)
-		}
+		var col ui.Element
 		if x.any() {
-			col := ui.Column(c).Grow(1).MinWidth(0)
-			if !end {
-				col.PaddingEnd(sbHeadEnd - sbRowBtnEnd)
-			}
+			col = ui.Column(c).Grow(1).MinWidth(0)
 			col.Children(func() {
 				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(titleLine)
 				a.sbPartnerLine(c, p, id, x, 13)
@@ -552,6 +610,15 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			})
 		} else {
 			titleLine()
+		}
+		split := !a.sbBusy(id) && a.sbInSplit(id)
+		end := jump > 0 || show && !split || a.sbBusy(id) || a.threadUnread(id) && !(split && hovered)
+		switch {
+		case end:
+		case x.any():
+			col.PaddingEnd(sbHeadEnd - sbRowBtnEnd)
+		default:
+			row.PaddingEnd(sbHeadEnd)
 		}
 		switch {
 		case jump > 0:

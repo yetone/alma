@@ -78,6 +78,30 @@ func TestCoreShellUnderParentPane(t *testing.T) {
 	}
 }
 
+// A swarm's worker gets the label its row is listed by, and no parent. A
+// coordinator on another computer can't be named by a label here.
+func TestCoreShellUnderLeadPane(t *testing.T) {
+	h, src := newParentSource(t)
+	dir := t.TempDir()
+	label := func(k string) any { return objOf(h.runs[len(h.runs)-1]["labels"]).Val(k) }
+	ws, err := src.Call("workspace.create", obj("label", "proj", "cwd", dir, CoreLeadParam, "hc:t7"), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run := h.runs[len(h.runs)-1]; label(LeadLabel) != "t7" || run["parent"] != nil {
+		t.Fatalf("workspace.create's terminal.run = %v, want the label, no parent", run)
+	}
+	wsID := ccStr(ccGet(ccGet(ws, "workspace"), "workspace_id"))
+	for lead, want := range map[string]any{"hc:t7": "t7", "hc:box/t7": nil} {
+		if _, err := src.Call("tab.create", obj("workspace_id", wsID, "cwd", dir, CoreLeadParam, lead), 5*time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if run := h.runs[len(h.runs)-1]; label(LeadLabel) != want || label(SpaceLabel) == nil || run["parent"] != nil {
+			t.Fatalf("tab.create under %s: terminal.run = %v", lead, run)
+		}
+	}
+}
+
 // An hc that refuses the parent (it has no such pane) still opens the
 // thread, without one.
 func TestCoreShellParentRefusedFallsBack(t *testing.T) {
@@ -99,10 +123,10 @@ func TestRouterStripsParentPaneForOldHerdr(t *testing.T) {
 		got = objOf(p)
 		return obj(), nil
 	}}
-	if _, err := r.CallDirect("tab.create", obj("workspace_id", "w1", CoreParentParam, "hc:t7"), time.Second); err != nil {
+	if _, err := r.CallDirect("tab.create", obj("workspace_id", "w1", CoreParentParam, "hc:t7", CoreLeadParam, "hc:t7"), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if got == nil || got.Has(CoreParentParam) {
+	if got == nil || got.Has(CoreParentParam) || got.Has(CoreLeadParam) {
 		t.Fatalf("the old herdr got %v", got)
 	}
 }

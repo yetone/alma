@@ -379,7 +379,7 @@ struct WidthCap: Layout {
 /// The width between a navigation bar's leading and trailing buttons. The
 /// bar centres a title that fits and slides one that doesn't into the gap,
 /// so the whole gap is the title's.
-private struct TitleRoom: UIViewRepresentable {
+struct TitleRoom: UIViewRepresentable {
     /// The title is itself a leading item: its room runs from its own
     /// leading edge to the trailing buttons.
     var fromOwnEdge = false

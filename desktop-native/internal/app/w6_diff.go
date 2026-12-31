@@ -23,6 +23,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -241,7 +242,7 @@ func w6DiffSummary(c *ui.Context, p *theme.Palette, name, path, old, nw string) 
 			if removed > 0 {
 				spans = append(spans, ui.Span{Text: " "}, ui.Span{Text: "−" + strconv.Itoa(removed), Color: msgRed(p)})
 			}
-			spans = append(spans, ui.Span{Text: " lines — diff preview disabled in Settings", Color: p.MutedForeground})
+			spans = append(spans, ui.Span{Text: " " + i18n.T("chat.diffPreviewOff", "lines — diff preview disabled in Settings"), Color: p.MutedForeground})
 			ui.RichText(c, spans...).FontSize(textXs).LineHeight(lhXs).Margin(3.25, 0, 0, 0)
 		})
 	})

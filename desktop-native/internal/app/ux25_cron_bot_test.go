@@ -100,12 +100,23 @@ func TestCronPickBot(t *testing.T) {
 		t.Fatal("no POST")
 	}
 	sh.frames(35) // the saved dialog finishes closing
-	click("Recent runs")
+	toggleRuns := func() {
+		t.Helper()
+		click("Recent runs")
+		sh.tt.Advance(foldWatch)
+		sh.tt.Frame()
+	}
+	toggleRuns()
+	when := "Next run " + next.Local().Format("2006-01-02 15:04:05 MST")
 	all := strings.Join(sh.tt.Texts(), "|")
-	if !strings.Contains(all, "Mira · Every 4 hours") || !strings.Contains(all, "Next run "+next.Local().Format("2006-01-02 15:04:05 MST")) {
-		t.Fatalf("missing owner or next run: %q", all)
+	if !strings.Contains(all, "Mira · Every 4 hours") || !strings.Contains(all, when) || !sh.tt.HasText("Open 1:1 DM") {
+		t.Fatalf("missing owner, next run or bot chat: %q", all)
 	}
 	artThumbShot(t, sh.tt, "cron-bot-runs")
+	toggleRuns()
+	if sh.tt.HasText(when) || sh.tt.HasText("Open 1:1 DM") {
+		t.Fatal("collapsed task still shows its next run or bot chat", sh.tt.Texts())
+	}
 }
 
 // PUT merges the payload. A new owner cannot retain the previous owner's

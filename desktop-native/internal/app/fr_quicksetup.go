@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -45,15 +47,32 @@ type frQsState struct {
 
 	busy string // the provider id being connected
 	err  string
+
+	focus bool // Send was pressed with no model: the key field takes the caret
+
+	// The window's focus as of the last frame, to look again when the user
+	// comes back from starting Ollama or installing Claude Code.
+	drawn, focused bool
+	lookedAt       time.Time
 }
+
+// frQsLookAgain is the least time between two looks.
+const frQsLookAgain = 3 * time.Second
 
 // frQuickSetup is the card, in place of Main.tsx's hasNoProviders hint.
 func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 	st := &a.cv.qs
 	if !st.probed && a.client != nil {
 		st.probed = true
+		st.lookedAt = c.Now()
 		a.frQsLook()
 	}
+	focused := c.WindowFocused()
+	if st.drawn && focused && !st.focused && c.Now().Sub(st.lookedAt) >= frQsLookAgain {
+		st.lookedAt = c.Now()
+		a.frQsLook()
+	}
+	st.drawn, st.focused = true, focused
 	ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0).Gap(9.75).Children(func() {
 		ui.Text(c, i18n.T("main.quickSetup.title", "Connect a model to start chatting")).
 			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).AlignSelf(ui.Center)
@@ -64,18 +83,43 @@ func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 		if st.err != "" {
 			ui.Text(c, st.err).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 		}
-		more := ui.ButtonBase(c.Key("qs-more")).AlignSelf(ui.Center).Padding(3.25, 6.5).Radius(6).Label(i18n.T("main.quickSetup.moreProviders", "More providers"))
-		fg := p.MutedForeground
-		if more.Hovered() {
-			fg = p.Foreground
-		}
-		if more.Clicked() {
-			a.showSettings("providers", "")
-		}
-		more.Children(func() {
-			ui.Text(c, i18n.T("main.quickSetup.moreProviders", "More providers")).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+		ui.Row(c).AlignSelf(ui.Center).Gap(6.5).AlignItems(ui.Center).Children(func() {
+			// Where the chosen provider's keys are made, as in Settings.
+			if link, ok := provAPIKeyLinks[st.target()]; ok {
+				if frQsFootLink(c.Key("qs-get-key"), p, provT("settings.providersUi.getKey"), siExternalLink) {
+					c.OpenURL(link[0])
+				}
+			}
+			if frQsFootLink(c.Key("qs-more"), p, i18n.T("main.quickSetup.moreProviders", "More providers"), nil) {
+				st.err = ""
+				a.showSettings("providers", "")
+			}
 		})
 	})
+}
+
+// frQsFootLink is one of the quiet links under the card.
+func frQsFootLink(c *ui.Context, p *theme.Palette, label string, icon *ui.SVG) bool {
+	b := ui.ButtonBase(c).Padding(3.25, 6.5).Gap(sgStep4).Radius(6).AlignItems(ui.Center).Label(label)
+	fg := p.MutedForeground
+	if b.Hovered() {
+		fg = p.Foreground
+	}
+	b.Children(func() {
+		ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
+		if icon != nil {
+			ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg)
+		}
+	})
+	return b.Clicked()
+}
+
+// target is the provider the key is for: the chip picked, else the guess.
+func (st *frQsState) target() string {
+	if st.pick != "" {
+		return st.pick
+	}
+	return frQsGuess(st.key)
 }
 
 // frQuickSetupEnable is the card when providers exist but no model is
@@ -86,7 +130,12 @@ func (a *App) frQuickSetupEnable(c *ui.Context, p *theme.Palette) {
 			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).AlignSelf(ui.Center)
 		ui.Text(c, i18n.T("main.quickSetup.noEnabledBody", "Enable at least one model in Settings to start chatting.")).
 			FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).AlignSelf(ui.Center).TextAlign(ui.Center)
-		if sButton(c.Key("qs-enable"), p, btnPrimary, i18n.T("main.quickSetup.enableModels", "Enable models in Settings"), false).AlignSelf(ui.Center).Clicked() {
+		enable := sButton(c.Key("qs-enable"), p, btnPrimary, i18n.T("main.quickSetup.enableModels", "Enable models in Settings"), false).AlignSelf(ui.Center)
+		if st := &a.cv.qs; st.focus {
+			st.focus = false
+			enable.Focus()
+		}
+		if enable.Clicked() {
 			a.showSettings("providers", "")
 		}
 	})
@@ -115,10 +164,7 @@ func (a *App) frQsFoundRow(c *ui.Context, p *theme.Palette, st *frQsState, id st
 // frQsKeyRow is the API key field, Connect, and the provider chips under
 // it (the guessed one selected).
 func (a *App) frQsKeyRow(c *ui.Context, p *theme.Palette, st *frQsState) {
-	target := st.pick
-	if target == "" {
-		target = frQsGuess(st.key)
-	}
+	target := st.target()
 	key := strings.TrimSpace(st.key)
 	ready := key != "" && target != "" && st.busy == ""
 	connect := func() {
@@ -128,6 +174,10 @@ func (a *App) frQsKeyRow(c *ui.Context, p *theme.Palette, st *frQsState) {
 	}
 	ui.Row(c).Gap(6.5).AlignItems(ui.Center).Children(func() {
 		in := ux23Mask(provInput(c.Key("qs-key"), p, &st.key, i18n.T("main.quickSetup.keyPlaceholder", "Paste an API key")), st.show).Grow(1).MinWidth(0)
+		if st.focus {
+			st.focus = false
+			in.Focus()
+		}
 		if in.Changed() {
 			st.err = ""
 		}
@@ -217,10 +267,15 @@ func (a *App) frQsConnectThen(d *provDef, apiKey string, done func(failed string
 	st.busy, st.err = d.id, ""
 	body := provPredefBody(d, apiKey)
 	go func() {
+		refused := false
 		fail := func(msg string) {
 			a.update(func() {
 				st.busy = ""
+				a.cv.provDirty = true
 				why := i18n.T("main.quickSetup.failed", "Couldn't connect: {{error}}", "error", msg)
+				if refused {
+					why = i18n.T("main.quickSetup.keyRefused", "{{provider}} didn't accept this key. Check that it's complete and still active.", "provider", d.name)
+				}
 				if done != nil {
 					done(why)
 					return
@@ -228,7 +283,18 @@ func (a *App) frQsConnectThen(d *provDef, apiKey string, done func(failed string
 				st.err = why
 			})
 		}
-		pr, err := cl.ProvCreate(a.ctx, body)
+		var pr *api.ProvConfig
+		var err error
+		undo := func(ctx context.Context) { _ = cl.ProvDelete(ctx, pr.ID) }
+		if old := frQsKeyless(a.ctx, cl, d.id); old != nil && apiKey != "" {
+			// Switched on in Settings, its key never pasted: the key goes
+			// into that one, and a failed try takes the key back out.
+			was := map[string]any{"apiKey": "", "enabled": old.Enabled}
+			pr, err = cl.ProvUpdate(a.ctx, old.ID, map[string]any{"apiKey": apiKey, "enabled": true})
+			undo = func(ctx context.Context) { _, _ = cl.ProvUpdate(ctx, old.ID, was) }
+		} else {
+			pr, err = cl.ProvCreate(a.ctx, body)
+		}
 		if err != nil {
 			fail(err.Error())
 			return
@@ -273,8 +339,9 @@ func (a *App) frQsConnectThen(d *provDef, apiKey string, done func(failed string
 			_, err = cl.ProvUpdateModels(a.ctx, pr.ID, chosen, avail)
 		}
 		if err != nil {
-			_ = cl.ProvDelete(context.WithoutCancel(a.ctx), pr.ID)
+			undo(context.WithoutCancel(a.ctx))
 			msg := err.Error()
+			refused = apiKey != "" && frQsKeyRefused(err)
 			if err == errNoModels {
 				msg = i18n.T("main.quickSetup.noModels", "No models were found for this provider.")
 			}
@@ -311,6 +378,54 @@ type frQsErr string
 func (e frQsErr) Error() string { return string(e) }
 
 const errNoModels = frQsErr("no models")
+
+// frQsUsable is whether a provider can be asked for models: any but one of
+// the card's own (frQsKeyProviders), switched on in Settings and left
+// without its key. Counted as set up, it put "No models are enabled" in
+// the place of the card that asks for the key.
+func frQsUsable(p api.Provider) bool {
+	if p.APIKey != "" || !slices.Contains(frQsKeyProviders, p.ID) {
+		return true
+	}
+	d := provPredefByID(p.ID)
+	return d == nil || (p.BaseURL != "" && p.BaseURL != d.baseURL) // a gateway of the user's own may need none
+}
+
+// frQsKeyless is the provider id as it stands without a key, or nil.
+func frQsKeyless(ctx context.Context, cl *api.Client, id string) *api.Provider {
+	ps, err := cl.Providers(ctx)
+	if err != nil {
+		return nil
+	}
+	for i := range ps {
+		if ps[i].ID == id && !frQsUsable(ps[i]) {
+			return &ps[i]
+		}
+	}
+	return nil
+}
+
+// frQsRefusals are the words of the providers' own "wrong key" answers.
+var frQsRefusals = []string{
+	"unauthorized", "invalid api key", "invalid_api_key", "incorrect api key", "api key not valid", "api_key_invalid",
+	"invalid x-api-key", "authentication_error", "authentication fails", "no auth credentials", "user not found",
+}
+
+// frQsKeyRefused is whether a failed try means the provider turned the key
+// down, rather than a network that is down or a region it does not serve
+// (a 403), whose own words say more.
+func frQsKeyRefused(err error) bool {
+	s := err.Error()
+	var pe *api.ProvError
+	if errors.As(err, &pe) {
+		if pe.Status == http.StatusUnauthorized {
+			return true
+		}
+		s += " " + pe.Details
+	}
+	s = strings.ToLower(s)
+	return slices.ContainsFunc(frQsRefusals, func(w string) bool { return strings.Contains(s, w) })
+}
 
 // frQsGuess is the provider an API key looks like it is for, or "".
 func frQsGuess(key string) string {
@@ -420,7 +535,14 @@ func (a *App) frQsLook() {
 	probe := frQsProbe
 	go func() {
 		found := probe()
-		a.update(func() { a.cv.qs.found = found })
+		a.update(func() {
+			// Not the row being connected from under its spinner.
+			st := &a.cv.qs
+			if slices.Contains(st.found, st.busy) && !slices.Contains(found, st.busy) {
+				return
+			}
+			st.found = found
+		})
 	}()
 }
 

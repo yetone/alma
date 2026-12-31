@@ -2,7 +2,6 @@ package app
 
 import (
 	"strconv"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -31,7 +30,6 @@ const (
 	sbHeadEnd    = 8  // from the right edge to what ends a header or a row
 	sbHeadBtn    = 20 // a button that shows on hover; its 12px icon ends on the same line
 	sbHeadBtnOut = 4  // how far that button's box reaches past the line
-	sbHeadFold   = 200 * time.Millisecond
 
 	// A chat's × has 3.25 of box around its icon: this far from the row's
 	// end, the icon ends on the headers' line.
@@ -59,8 +57,6 @@ func sbHeadRow(row ui.Element) ui.Element {
 	return row.Height(sbHeadH()).Radius(mgRowRadius).PaddingStart(sbHeadPad()).PaddingEnd(sbHeadEnd).AlignItems(ui.Center)
 }
 
-type sbHeadChevKey struct{}
-
 // sbHeadChev is the arrow of a group that folds: right when shut, down when
 // open. Retro themes draw Explorer's [+] box in its place.
 func sbHeadChev(c *ui.Context, p *theme.Palette, open bool) ui.Element {
@@ -70,17 +66,9 @@ func sbHeadChev(c *ui.Context, p *theme.Palette, open bool) ui.Element {
 			return
 		}
 		ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(sbHeadChevW, sbHeadChevW).TextColor(p.MutedForeground.Alpha(0.7))
-		rot := float32(0)
-		if open {
-			rot = 90
-		}
-		if rot = ch.AnimateWith(sbHeadChevKey{}, rot, sbHeadFold, sbHeadEase); rot != 0 {
-			ch.Rotate(rot)
-		}
+		foldTurn(c, ch, open, 0, 90)
 	})
 }
-
-var sbHeadEase = ui.CubicBezier(.23, 1, .32, 1)
 
 // sbHeadLead draws a header's two left columns: the arrow, then icon in its
 // slot.

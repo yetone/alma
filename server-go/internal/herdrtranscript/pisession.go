@@ -910,6 +910,12 @@ func readPiSessionTitle(file string, size int64) string {
 			}
 		}
 	}
+	return PiTitleOf(chunks...)
+}
+
+// PiTitleOf is the title in pieces of a pi or omp session's transcript, the
+// first one first; "" when they name none.
+func PiTitleOf(chunks ...string) string {
 	var headerTitle, latestChange string
 	for _, chunk := range chunks {
 		for _, line := range strings.Split(chunk, "\n") {

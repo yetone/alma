@@ -73,6 +73,8 @@ type rcState struct {
 	// aligned: the two remembered picks (this one and Herdr's, kept apart
 	// before one computer served both sides) were made one, once.
 	aligned bool
+	// all is the list of every computer's chats (rc_allhosts.go).
+	all rcAllState
 
 	// On a remote chat: the host's own sidebar settings (rcHostUIKeys of
 	// its settings.ui), read when its chat connects. Its sidebar reads
@@ -136,7 +138,7 @@ func (a *App) rcRoot() *App {
 // chat on the Alma side, else a.
 func (a *App) rcFront() *App {
 	r := a.rcRoot()
-	if r.rc.sel == "" || r.hdsOn() {
+	if r.rc.sel == "" || r.hdsOn() || r.cvRoute() == ibxRoute {
 		return r
 	}
 	if k := r.rcKid(r.rc.sel); k != nil {
@@ -283,7 +285,7 @@ func (a *App) rcCommit(id string) {
 			reg.Select(hid)
 		}
 	}
-	if r.hdsOn() && !r.rc.stay {
+	if (r.hdsOn() || r.cvRoute() == ibxRoute) && !r.rc.stay {
 		r.navigate(r.hdsSidePath(false))
 	}
 	r.rc.stay = false

@@ -555,10 +555,12 @@ func (a *App) hdcOngoingCard(c *ui.Context, p *theme.Palette, anchor ui.Element,
 								ui.Icon(c, icon).Size(11, 11).TextColor(p.MutedForeground).Shrink(0)
 								meta(i18n.T("herdr.ongoing.lastCheck", "Last check") + " · " + hdOgClock(l.At, now))
 							})
-							t := ui.Text(c, l.Reason).FontSize(12).LineHeight(1.45).TextColor(p.Foreground.Alpha(.85)).TextAlign(ui.Start)
-							if !st.more {
-								t.MaxLines(3).Ellipsis("…")
-							}
+							foldPart(c, "why", st.more, 3*12*1.45, func(whole, _ bool) {
+								t := ui.Text(c, l.Reason).FontSize(12).LineHeight(1.45).TextColor(p.Foreground.Alpha(.85)).TextAlign(ui.Start)
+								if !whole {
+									t.MaxLines(3).Ellipsis("…")
+								}
+							})
 						})
 						if box.Clicked() {
 							st.more = !st.more
@@ -571,30 +573,29 @@ func (a *App) hdcOngoingCard(c *ui.Context, p *theme.Palette, anchor ui.Element,
 							fg = p.Foreground
 						}
 						t.Children(func() {
-							ch := ui.Icon(c, cviiChevronDown).Size(11, 11).TextColor(fg).Shrink(0)
-							if st.earlier {
-								ch.Rotate(180)
-							}
+							foldTurn(c, ui.Icon(c, cviiChevronDown).Size(11, 11).TextColor(fg).Shrink(0), st.earlier, 0, 180)
 							ui.Text(c, i18n.T("herdr.ongoing.earlier", "{{count}} earlier checks", "count", strconv.Itoa(n))).
 								FontSize(textXs).LineHeight(lhXs).TextColor(fg).NoWrap()
 						})
 						if t.Clicked() {
 							st.earlier = !st.earlier
 						}
-						if st.earlier {
-							for i, e := range g.Earlier {
-								ui.Row(c.Key("e" + strconv.Itoa(i))).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
-									icon := luX
-									if e.Met {
-										icon = cviiCheck
-									}
-									ui.Icon(c, icon).Size(10, 10).TextColor(p.MutedForeground).Shrink(0)
-									ui.Text(c, hdOgClock(e.At, now)).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
-									ui.Text(c, hdOgOneLine(e.Reason)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground.Alpha(.7)).
-										MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
-								})
-							}
-						}
+						foldBody(c, "earlier-rows", st.earlier, foldOpts{over: 8.125}, func(in ui.Element, _ bool) {
+							in.Gap(8.125).Children(func() {
+								for i, e := range g.Earlier {
+									ui.Row(c.Key("e" + strconv.Itoa(i))).FillWidth().AlignItems(ui.Center).Gap(6.5).Children(func() {
+										icon := luX
+										if e.Met {
+											icon = cviiCheck
+										}
+										ui.Icon(c, icon).Size(10, 10).TextColor(p.MutedForeground).Shrink(0)
+										ui.Text(c, hdOgClock(e.At, now)).FontSize(textXs).LineHeight(lhXs).FontFeatures("tnum").TextColor(p.MutedForeground).Shrink(0)
+										ui.Text(c, hdOgOneLine(e.Reason)).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground.Alpha(.7)).
+											MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start)
+									})
+								}
+							})
+						})
 					}
 					if agent != "" {
 						actions(func() {

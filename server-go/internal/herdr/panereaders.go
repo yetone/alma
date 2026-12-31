@@ -27,6 +27,9 @@ type PaneReaders struct {
 	Redecorate func()
 	// RemoteAddress is remoteAddress ("" for this computer's).
 	RemoteAddress func(paneID string) string
+	// RemoteTitle is the title a session has on another computer, "" while
+	// it is unknown (nil: always).
+	RemoteTitle func(paneID, agent, session string) string
 	// ClaudeDirs is claudeConfigDirsNow: the config folders running Claude
 	// Codes use.
 	ClaudeDirs func() []string
@@ -835,14 +838,20 @@ func spreadOf(id string, within uint32) float64 {
 
 // SessionTitle is sessionTitle: the session's own title from its agent's
 // metadata on disk — agy's conversation_summaries.db / metadata cache, or
-// pi/omp's .jsonl session title — "" when unknown or remote (X: @Orz_C).
+// pi/omp's .jsonl session title — "" when unknown (X: @Orz_C). A session on
+// another computer has its title there (RemoteTitle).
 func (r *PaneReaders) SessionTitle(id string, p *jsonx.Object, session any) string {
 	agent := agentOf(p)
 	if agent != "agy" && agent != "grok" && !herdrtranscript.IsPiAgent(agent) {
 		return ""
 	}
 	if r.remote(id) {
-		return ""
+		// A sleeping one's title came with that computer's list (FarSleep).
+		sess, _ := session.(string)
+		if sess == "" || r.RemoteTitle == nil || p.Val("sleeping") == true {
+			return ""
+		}
+		return r.RemoteTitle(id, agent, sess)
 	}
 	if agent == "agy" {
 		sess, _ := session.(string)

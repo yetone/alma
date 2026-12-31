@@ -95,7 +95,11 @@ var qwNtSettleGrace = 5 * time.Second
 var qwNtHeld = map[string]*time.Timer{}
 
 // qwNtFireReply raises a held reply's notification (a test replaces it).
-var qwNtFireReply = (*App).qwNtReplyNotification
+// Set in init: opening a thread can pick a computer, which connects to it,
+// which reads this (an initialization cycle otherwise).
+var qwNtFireReply func(a *App, threadID, messageID, overview string)
+
+func init() { qwNtFireReply = (*App).qwNtReplyNotification }
 
 func (a *App) qwNtHoldReply(threadID, messageID, overview string) {
 	qwNtDropHeld(threadID)

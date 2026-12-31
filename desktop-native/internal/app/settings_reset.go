@@ -35,6 +35,8 @@ func init() {
 		"tts.autoReadReplies":                  false,
 		"tts.readNotifications":                false,
 		"chat.openLinksInApp":                  false, // off unless true: a click opens the system browser
+		"chat.copyOnSelect":                    false, // copy_on_select.go
+		"chat.clickCodeToCopy":                 false,
 		"chat.browserAutoPip":                  true,  // on unless false
 		"chat.browserPipAboveApps":             false, // bp_pip_level.go: off unless true
 		"chat.autoSettleDays":                  0.0,
@@ -42,7 +44,7 @@ func init() {
 		"chat.autoCompact.summaryModel":        "",
 		"ui.chatWidth":                         ccwDefault,           // ccw_chatwidth.go: a reading column
 		"ui.replyStyle":                        msgReplyStyleDefault, // msg_classic_prose.go
-		vbGlassPath:                            true,                 // vb_window.go: macOS translucent glass
+		vbGlassPath:                            false,                // vb_window.go: macOS translucent sidebar (opt-in)
 		msgStrongPath:                          "",                   // msg_strong_color.go: the theme's ink
 	} {
 		if _, ok := settingsDefaults[k]; !ok {
@@ -61,7 +63,7 @@ var settingsResetPaths = map[string][]string{
 		"general.hideDockIcon", "general.dockIconWithWindows", "general.hideTrayIcon", "general.trayIconStyle", "general.quickChatInjectScreenContext",
 		"general.quickChatClickThroughDefault", "general.chatNotifications", "general.herdrNotifications", "general.notificationSound", "general.notificationsStay", "general.systemNotifications", leadMutePath, leadNeedsYouPath,
 		"general.translateTo", "general.keepAwakeWhileAgentsWork", "general.herdrSkipPermissions", "general.herdrShowPermissionButton", "general.herdrDefaultAgent",
-		"general.installAgentSkills", "general.herdrEnabled", "general.almaEnabled", "general.herdrRecaps", "general.herdrNewWorkspacesOnTui", "general.autoResumeUsageLimit", hiddenFeaturesPath,
+		"general.installAgentSkills", "general.herdrEnabled", "general.almaEnabled", "general.herdrRecaps", "general.herdrNewWorkspacesOnTui", "general.autoResumeUsageLimit", hiddenFeaturesPath, ibxUnreadPath,
 	},
 	"ui": {
 		"general.theme", "ui.fontFamily", "ui.codeFontFamily", "ui.fontSize", "ui.density", "ui.sidebarMode", "ui.projectThreadSort", leadUnreadPath,
@@ -73,7 +75,7 @@ var settingsResetPaths = map[string][]string{
 	},
 	"chat": {
 		"chat.streamResponse", "chat.enableMarkdown", "chat.showTokenUsage", "ui.toolCardDefaultExpand", "chat.autoCollapseReasoning",
-		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.incognitoByDefault", "chat.openLinksInApp", "chat.defaultToolSelection", "chat.defaultSkillSelection",
+		"chat.autoSuggestions.enabled", "chat.showNewChatSuggestions", "chat.incognitoByDefault", "chat.openLinksInApp", "chat.copyOnSelect", "chat.clickCodeToCopy", "chat.defaultToolSelection", "chat.defaultSkillSelection",
 		"chat.soundEffects.enabled", "chat.soundEffects.synthPreset", "chat.soundEffects.volume",
 		"chat.autoCompact.enabled", "chat.autoCompact.threshold", "chat.autoCompact.keepRecentMessages",
 		"chat.autoCompact.summaryModel", "chat.autoSettleDays", "chat.autoArchiveInactiveDays",

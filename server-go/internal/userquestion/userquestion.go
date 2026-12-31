@@ -28,9 +28,11 @@ import (
 // Group is the router group that hands the dispatcher to Go.
 const Group = "user-questions"
 
+// A question waits as long as an approval does: the user finds it in the inbox
+// when they next look.
 const (
-	defaultTimeout = 10 * time.Minute
-	maxTimeout     = 30 * time.Minute
+	defaultTimeout = 24 * time.Hour
+	maxTimeout     = 24 * time.Hour
 )
 
 // Input is UserQuestionRequestInput. ThreadID and Metadata are nil when

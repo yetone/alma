@@ -117,12 +117,16 @@ export function rankIconPath(rel: string, project: string): number | null {
     return score;
 }
 
-/** A root that is no project: home, /, or a folder home is in. */
+/** Home's own folders, which hold everyone's files. */
+const HOME_DIR = /^(desktop|documents|downloads|library|movies|music|pictures|public|videos)$/;
+
+/** A root that is no project: home, /, a folder home is in, or one of home's own (Documents, Pictures…). */
 function tooWide(root: string, home: string | null): boolean {
     const r = path.posix.normalize(root.replace(/\\/g, '/')).replace(/\/+$/, '') || '/';
     if (r === '/' || /^[a-z]:$/i.test(r)) return true;
     if (!home) return false;
     const h = path.posix.normalize(home.replace(/\\/g, '/')).replace(/\/+$/, '');
+    if (r.startsWith(h + '/') && HOME_DIR.test(r.slice(h.length + 1).toLowerCase())) return true;
     return r === h || h.startsWith(r + '/');
 }
 
@@ -137,7 +141,25 @@ export interface ProjectFiles {
 }
 
 const MAX_BYTES = 8 * 1024 * 1024;
+/** How many folders the walk without git looks into. */
+const MAX_DIRS = 3000;
 const IMAGE_GLOBS = ['*.png', '*.svg', '*.ico', '*.jpg', '*.jpeg', '*.webp', '*.PNG', '*.SVG'];
+
+/** Whether a folder is a checkout: a .git folder, or a worktree's .git file. */
+function holdsGit(dir: string): boolean {
+    try {
+        fs.lstatSync(path.join(dir, '.git'));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** A listing without the checkouts inside the folder, each marked by its .git. */
+function ownFiles(files: string[]): string[] {
+    const nested = files.filter(f => f.endsWith('/.git')).map(f => f.slice(0, -'.git'.length));
+    return files.filter(f => f !== '.git' && !nested.some(n => f.startsWith(n)));
+}
 
 /** This machine's folders. */
 export const localFiles: ProjectFiles = {
@@ -148,10 +170,14 @@ export const localFiles: ProjectFiles = {
     },
     async images(root) {
         const listed = await git(['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...IMAGE_GLOBS], root);
-        if (listed != null) return listed.split('\0').filter(Boolean);
+        // Nothing listed in a folder that is no checkout itself: the one
+        // around it (someone's dotfiles in home) may ignore it whole.
+        if (listed != null && (listed || holdsGit(root))) return listed.split('\0').filter(Boolean);
         const out: string[] = [];
+        let dirs = 0;
         const walk = (dir: string, rel: string, depth: number) => {
             if (out.length > 4000 || depth > 4) return;
+            if (++dirs > MAX_DIRS) return;
             let entries: fs.Dirent[];
             try {
                 entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -161,7 +187,9 @@ export const localFiles: ProjectFiles = {
             for (const e of entries) {
                 const r = rel ? `${rel}/${e.name}` : e.name;
                 if (e.isDirectory()) {
-                    if (!SKIP_DIR.test(e.name.toLowerCase()) && !e.name.startsWith('.')) walk(path.join(dir, e.name), r, depth + 1);
+                    // A checkout inside a folder of them is a project of its own.
+                    if (!SKIP_DIR.test(e.name.toLowerCase()) && !e.name.startsWith('.') && !holdsGit(path.join(dir, e.name)))
+                        walk(path.join(dir, e.name), r, depth + 1);
                 } else if (e.isFile() && IMAGE.test(e.name)) out.push(r);
             }
         };
@@ -200,18 +228,21 @@ export function machineFiles(exec: MachineExec, machine: string): ProjectFiles {
         async images(root) {
             const globs = IMAGE_GLOBS.map(shq).join(' ');
             const names = IMAGE_GLOBS.map(g => `-name ${shq(g)}`).join(' -o ');
-            // git's list, else a shallow find that leaves out hidden folders and dependencies.
+            // git's list, else a shallow find that leaves out hidden folders and
+            // dependencies; it names the .git folders it passes, for ownFiles.
             const line =
                 `cd ${shq(root)} 2>/dev/null || exit 3; ` +
                 `git ls-files -z --cached --others --exclude-standard -- ${globs} 2>/dev/null || ` +
-                `find . -maxdepth 5 \\( -name node_modules -o -name '.*' ! -name . \\) -prune -o -type f \\( ${names} \\) -print0 2>/dev/null | head -c 1048576`;
+                `find . -maxdepth 5 -name .git -prune -print0 -o \\( -name node_modules -o -name '.*' ! -name . \\) -prune -o -type f \\( ${names} \\) -print0 2>/dev/null | head -c 1048576`;
             const r = await exec(machine, line, 20);
             if (r.code !== 0 && !r.stdout.length) return [];
-            return r.stdout
-                .toString('utf8')
-                .split('\0')
-                .map(f => f.replace(/^\.\//, ''))
-                .filter(Boolean);
+            return ownFiles(
+                r.stdout
+                    .toString('utf8')
+                    .split('\0')
+                    .map(f => f.replace(/^\.\//, ''))
+                    .filter(Boolean)
+            );
         },
         async read(root, rel) {
             const f = shq(`${root.replace(/\/+$/, '')}/${rel}`);
@@ -235,13 +266,44 @@ export function projectRoot(cwd: string): Promise<string | null> {
     return localFiles.root(cwd);
 }
 
+/** Folders whose subfolders are each a thing of its own. */
+const PARTS_DIR = /^(packages|plugins|extensions|addons|modules|skills|themes|templates|integrations|connectors|providers)$/;
+const MAX_PARTS = 6;
+
+/** The folder of parts a path is in and which part; null for neither. */
+function partOf(rel: string): { parent: string; part: string } | null {
+    const parts = rel.split('/');
+    for (let i = 0; i + 2 < parts.length; i++) {
+        if (PARTS_DIR.test(parts[i].toLowerCase())) return { parent: parts.slice(0, i + 1).join('/'), part: parts[i + 1].toLowerCase() };
+    }
+    return null;
+}
+
+/**
+ * Many packages with a logo each are pictures of the parts, none of them the
+ * whole's (a repository of plugins); one named for the project still is.
+ */
+function withoutParts(ranked: IconCandidate[], project: string): IconCandidate[] {
+    const seen = new Map<string, Set<string>>();
+    for (const c of ranked) {
+        const p = partOf(c.rel);
+        if (p) seen.set(p.parent, (seen.get(p.parent) ?? new Set()).add(p.part));
+    }
+    const names = nameForms(project);
+    return ranked.filter(c => {
+        const p = partOf(c.rel);
+        return !p || seen.get(p.parent)!.size < MAX_PARTS || names.includes(p.part);
+    });
+}
+
 /** The paths most likely the logo, best first. */
 export function rankIconPaths(files: string[], project: string, keep = 8): IconCandidate[] {
-    const ranked: IconCandidate[] = [];
+    let ranked: IconCandidate[] = [];
     for (const rel of files) {
         const score = rankIconPath(rel, project);
         if (score != null) ranked.push({ rel, score });
     }
+    ranked = withoutParts(ranked, project);
     ranked.sort((a, b) => b.score - a.score || a.rel.length - b.rel.length);
     return ranked.slice(0, keep);
 }
@@ -345,7 +407,7 @@ async function decodeImage(lib: CanvasLib, bytes: Buffer): Promise<Awaited<Retur
 }
 
 /** A candidate decoded and drawn into a square; its score moved by what it looks like. */
-async function draw(files: ProjectFiles, root: string, c: IconCandidate): Promise<Drawn | null> {
+async function draw(files: ProjectFiles, root: string, project: string, c: IconCandidate): Promise<Drawn | null> {
     const lib = await canvas();
     if (!lib) return null;
     let bytes = await files.read(root, c.rel).catch(() => null);
@@ -381,6 +443,9 @@ async function draw(files: ProjectFiles, root: string, c: IconCandidate): Promis
     let opaque = 0;
     for (let i = 3; i < px.length; i += 4) if (px[i] > 24) opaque++;
     if (opaque < (ICON_PX * ICON_PX) / 50) return null;
+    // A photo that happens to be called what the folder is: longer one way,
+    // and nothing of its frame left clear.
+    if (!isSvg && aspect > 1.2 && opaque > dw * dh * 0.97 && nameForms(project).includes(stem(path.posix.basename(c.rel)))) return null;
     // A black (or white) mark on nothing disappears on a card of the same
     // shade in one of the themes; a full app icon reads on both.
     const coverage = opaque / (ICON_PX * ICON_PX);
@@ -426,12 +491,13 @@ export async function squareIcon(bytes: Buffer): Promise<Buffer | null> {
 
 /** A folder's logo as a small PNG, and the file it came from; null for none. */
 export async function findProjectIcon(root: string, files: ProjectFiles = localFiles): Promise<{ png: Buffer; file: string } | null> {
-    const ranked = rankIconPaths(await files.images(root), path.posix.basename(root.replace(/\\/g, '/').replace(/\/+$/, '')));
+    const project = path.posix.basename(root.replace(/\\/g, '/').replace(/\/+$/, ''));
+    const ranked = rankIconPaths(await files.images(root), project);
     let best: (Drawn & { rel: string }) | null = null;
     for (const c of ranked) {
         // The rest can't beat the best even with every bonus.
         if (best && c.score + 2 < best.score) break;
-        const d = await draw(files, root, c);
+        const d = await draw(files, root, project, c);
         if (d && (!best || d.score > best.score)) best = { ...d, rel: c.rel };
     }
     return best ? { png: best.png, file: best.rel } : null;
@@ -481,6 +547,22 @@ export class HerdrProjectIcons {
         const icon = this.find(root, files).catch(() => null);
         this.byRoot.set(key, { at: Date.now(), icon });
         return icon;
+    }
+
+    /**
+     * The logo of the project in a folder on this machine as a data: URL;
+     * null for none. A project may be a part of a bigger checkout (apps/web):
+     * its own logo first, then the checkout's.
+     */
+    async forFolder(folder: string): Promise<string | null> {
+        const dir = path.resolve(folder);
+        let icon = tooWide(dir, path.resolve(os.homedir())) ? null : await this.icon(localFiles, '', dir);
+        if (!icon) {
+            const root = await this.root(localFiles, '', dir);
+            if (!root || root === dir || root === (await fs.promises.realpath(dir).catch(() => dir))) return null;
+            icon = await this.icon(localFiles, '', root);
+        }
+        return icon && `data:image/png;base64,${icon.png.toString('base64')}`;
     }
 
     /**

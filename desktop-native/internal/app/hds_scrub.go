@@ -24,10 +24,12 @@ import (
 )
 
 const (
-	hdsScrubAllW  = 128
-	hdsScrubColW  = 28
-	hdsScrubGap   = 4
-	hdsScrubHeadH = 22
+	hdsScrubAllW = 128
+	hdsScrubColW = 28
+	hdsScrubGap  = 4
+	// hdsScrubHeadH is as tall as a row, so the logos keep the squares' step.
+	hdsScrubHeadH = 28
+	hdsScrubLogo  = 18
 	hdsScrubPad   = 6
 	// hdsScrubMin is how many settled chats make the list long enough to
 	// need the scrubber.
@@ -305,8 +307,8 @@ func (a *App) hdsScrubFrame(c *ui.Context, hb ui.Rect) ui.Rect {
 	return ui.Rect{X: hb.X + hb.W + 10, Y: y, W: w, H: min(ht, winH-16)}
 }
 
-// hdsScrubHead is the header's height: project names over their columns,
-// none when the times are the only column.
+// hdsScrubHead is the header's height: the projects' logos over their
+// columns, none when the times are the only column.
 func hdsScrubHead(g hdsScrubGrid) float32 {
 	if len(g.Cols) > 1 {
 		return hdsScrubHeadH
@@ -341,7 +343,10 @@ func hdsScrubColX(c int) float32 {
 
 // hdsScrubPanel reads like a menu: a row per stretch of time with its
 // count, the row under the pointer lit across the panel, and a small heat
-// square per project where that project had chats.
+// square per project where that project had chats. Over its column a project
+// wears its logo, as its rows in the list do; one without keeps a short name:
+// a letter's tile would read as one more square of the grid, and two projects
+// may share a letter.
 func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, sel hdsSel, own bool) {
 	sc := &a.hds.scrub
 	g, f, open := sc.drawn, sc.frame, sc.open
@@ -392,6 +397,15 @@ func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, sel hdsSel, own boo
 				if ci == 0 {
 					ui.Text(c.Key("h0"), cl.Title).FontSize(10.5).TextColor(hfg).MaxLines(1).
 						Absolute().Left(x0 + 8).Top(hdsScrubPad).Width(hdsScrubAllW - 16).Height(head).LineHeight(head / 10.5)
+				} else if look := a.hdsWsLookOf(sel, cl.Space); look.img != nil {
+					op := float32(1)
+					if col > 0 && !on {
+						op = .4
+					}
+					ui.Box(c.Key("i"+strconv.Itoa(ci))).Absolute().Left(x0).Top(hdsScrubPad).Size(hdsScrubColW, head).
+						Justify(ui.Center).AlignItems(ui.Center).Role(ui.RoleImage).Label(cl.Title).Children(func() {
+						hdsWsMark(c, p, look, hdsScrubLogo, op)
+					})
 				} else {
 					ui.Text(c.Key("h"+strconv.Itoa(ci)), hdsShortName(cl.Title)).FontSize(10.5).TextColor(hfg).MaxLines(1).TextAlign(ui.Center).
 						Absolute().Left(x0).Top(hdsScrubPad).Width(hdsScrubColW).Height(head).LineHeight(head / 10.5)
@@ -436,7 +450,7 @@ func (a *App) hdsScrubPanel(c *ui.Context, p *theme.Palette, sel hdsSel, own boo
 		return
 	}
 	// On a project, the bubble beyond the panel's far side names it in
-	// full (its header holds a short name), level with the row.
+	// full (its header holds only a logo), level with the row.
 	n := g.Counts[row][col]
 	text := g.Cols[col].Title + " · " + i18n.T("herdr.scrub.chats", "{{count}} chats", "count", strconv.Itoa(n))
 	y := f.Y + rowY(row) + sc.rowH/2 - 14

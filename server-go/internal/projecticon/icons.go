@@ -2,6 +2,7 @@ package projecticon
 
 import (
 	"encoding/base64"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -117,6 +118,34 @@ func (c *Icons) icon(files Files, machine, root string) *Icon {
 	return e.icon
 }
 
+// ForFolder is forFolder: the logo of the project in dir as a data: URL, ""
+// for none. A project may be a part of a bigger checkout (apps/web): its own
+// logo first, then the checkout's.
+func (c *Icons) ForFolder(files Local, dir string) string {
+	dir = filepath.Clean(dir)
+	var icon *Icon
+	if !tooWide(dir, files.home()) {
+		icon = c.icon(files, "", dir)
+	}
+	if icon == nil {
+		root, ok := c.root(files, "", dir)
+		if !ok || root == dir {
+			return ""
+		}
+		if real, err := filepath.EvalSymlinks(dir); err == nil && real == root {
+			return ""
+		}
+		if icon = c.icon(files, "", root); icon == nil {
+			return ""
+		}
+	}
+	return icon.url()
+}
+
+func (i *Icon) url() string {
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(i.PNG)
+}
+
 // safeRoot and safeFind are the .catch(() => null)s.
 func safeRoot(files Files, cwd string) (root string, ok bool) {
 	defer func() {
@@ -223,7 +252,7 @@ func (c *Icons) ForPanes(panes []PaneSpace) []Entry {
 		go func() {
 			defer wg.Done()
 			if icon := c.icon(top.files, top.machine, top.root); icon != nil {
-				urls[i] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(icon.PNG)
+				urls[i] = icon.url()
 			}
 		}()
 	}

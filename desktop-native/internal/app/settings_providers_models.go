@@ -1118,29 +1118,30 @@ func (a *App) provOptionsDialog(c *ui.Context, p *theme.Palette, st *provState) 
 			if sFoldLabel(c.Key("more"), p, provT("settings.advanced.title"), d.more, 0) {
 				d.more = !d.more
 			}
-			if !d.more {
-				return
-			}
-			area := func(key, label, hint string, v *string, ph string, h float32) {
-				ui.Column(c.Key(key + "-field")).Gap(sgIconX).Children(func() {
-					sLabel(c, p, label)
-					if provOptsArea(c.Key(key), p, v, ph, h).Changed() {
-						d.err = ""
+			foldBody(c, "more-body", d.more, foldOpts{over: sgCardGap}, func(in ui.Element, _ bool) {
+				in.Gap(sgCardGap).Children(func() {
+					area := func(key, label, hint string, v *string, ph string, h float32) {
+						ui.Column(c.Key(key + "-field")).Gap(sgIconX).Children(func() {
+							sLabel(c, p, label)
+							if provOptsArea(c.Key(key), p, v, ph, h).Changed() {
+								d.err = ""
+							}
+							if hint != "" {
+								sHint(c, p, hint, 0)
+							}
+						})
 					}
-					if hint != "" {
-						sHint(c, p, hint, 0)
+					area("json", provT("settings.providersUi.providerOptionsJson"), "", &d.json, "{\n  \"thinking\": { \"type\": \"disabled\" }\n}", 104)
+					if ptype == "custom" {
+						area("headers", provT("settings.providersUi.customHeadersJson"), provT("settings.providersUi.perModelHeadersHint"),
+							&d.headers, "{\n  \"X-Custom-Header\": \"value\"\n}", 78)
+						area("extra", provT("settings.providersUi.extraBodyJson"), "", &d.extraBody, "{\n  \"chat_template_kwargs\": { \"enable_thinking\": false }\n}", 78)
+					}
+					if d.err != "" {
+						ui.Text(c.Key("err"), d.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap()
 					}
 				})
-			}
-			area("json", provT("settings.providersUi.providerOptionsJson"), "", &d.json, "{\n  \"thinking\": { \"type\": \"disabled\" }\n}", 104)
-			if ptype == "custom" {
-				area("headers", provT("settings.providersUi.customHeadersJson"), provT("settings.providersUi.perModelHeadersHint"),
-					&d.headers, "{\n  \"X-Custom-Header\": \"value\"\n}", 78)
-				area("extra", provT("settings.providersUi.extraBodyJson"), "", &d.extraBody, "{\n  \"chat_template_kwargs\": { \"enable_thinking\": false }\n}", 78)
-			}
-			if d.err != "" {
-				ui.Text(c.Key("err"), d.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).Wrap()
-			}
+			})
 		})
 	}, func() {
 		if sButton(c.Key("cancel"), p, btnOutline, provT("settings.providersUi.cancel"), false).Clicked() {

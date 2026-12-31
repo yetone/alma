@@ -3,7 +3,10 @@
 package contract
 
 import (
+	"bytes"
 	"encoding/base64"
+	"image"
+	pngpkg "image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,6 +117,72 @@ func TestCtWorkspaceFavicon(t *testing.T) {
 			}
 		})
 	}
+
+	// A picture that can be drawn answers as a small square PNG, wherever
+	// it is; the .idea folder's icon is the one someone chose.
+	solid := func(w, h int) string {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for i := range img.Pix {
+			img.Pix[i] = 0xff
+			if i%4 == 1 {
+				img.Pix[i] = 0x40
+			}
+		}
+		var b bytes.Buffer
+		if err := pngpkg.Encode(&b, img); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	drawn := func(t *testing.T, url any) {
+		t.Helper()
+		b64, ok := strings.CutPrefix(str(url), "data:image/png;base64,")
+		b, err := base64.StdEncoding.DecodeString(b64)
+		if !ok || err != nil {
+			t.Fatalf("no PNG: %.80s", str(url))
+		}
+		cfg, err := pngpkg.DecodeConfig(bytes.NewReader(b))
+		if err != nil || cfg.Width != 96 || cfg.Height != 96 {
+			t.Fatalf("%v %dx%d, want 96x96", err, cfg.Width, cfg.Height)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  any // nil: drawn
+	}{
+		{"app icon in a subfolder", map[string]string{"ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png": solid(512, 512), "favicon.png": png}, nil},
+		{"build icon", map[string]string{"build/icon.png": solid(256, 256), "README.md": "x"}, nil},
+		{"idea icon first", map[string]string{"build/icon.png": solid(256, 256), ".idea/icon.svg": svg}, data("image/svg+xml", svg)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for rel, body := range tc.files {
+				p := filepath.Join(dir, filepath.FromSlash(rel))
+				os.MkdirAll(filepath.Dir(p), 0o755)
+				if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ws := ctWorkspace(t, c, dir)
+			got := c.get("/api/workspaces/" + esc(str(ws["id"])) + "/favicon").Want(200).Obj()
+			if tc.want == nil {
+				drawn(t, got["dataUrl"])
+			} else if got["dataUrl"] != tc.want {
+				t.Fatalf("favicon %v\nwant %v", got, tc.want)
+			}
+		})
+	}
+
+	// A picture chosen by hand is kept as one too.
+	t.Run("chosen picture", func(t *testing.T) {
+		ws := ctWorkspace(t, c, t.TempDir())
+		path := "/api/workspaces/" + esc(str(ws["id"]))
+		big := `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#c33"/></svg>`
+		got := c.put(path, map[string]any{"icon": data("image/svg+xml", big)}).Want(200).Obj()
+		drawn(t, got["icon"])
+		c.put(path, map[string]any{"icon": data("image/svg+xml", "<svg")}).Want(400)
+	})
 
 	t.Run("missing workspace", func(t *testing.T) {
 		got := c.get("/api/workspaces/ct-no-such-workspace/favicon").Want(200)

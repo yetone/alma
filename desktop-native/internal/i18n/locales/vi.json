@@ -1,5 +1,7 @@
 {
     "tray": {
+        "digestTitle": "Tóm tắt hoạt động",
+        "digestMessage": "Hoạt động gần đây",
         "showApp": "Hiện Alma",
         "quickChat": "Trò chuyện nhanh",
         "activityRecorder": "Ghi hoạt động",
@@ -200,6 +202,10 @@
         "noModelsEnabled": "Vui lòng bật ít nhất một mô hình trước khi kiểm tra kết nối"
     },
     "chat": {
+        "outputLarge": "⚠ Đầu ra lớn: {{size}}",
+        "outputShowAll": "Hiện toàn bộ đầu ra (có thể chậm)",
+        "diffPreviewOff": "dòng — đã tắt xem trước thay đổi trong Cài đặt",
+        "quickEmpty": "Bắt đầu trò chuyện…",
         "goalStrip": {
             "goalActive": "Mục tiêu đang thực hiện",
             "goalPaused": "Mục tiêu đã tạm dừng",
@@ -889,9 +895,6 @@
             "setToolModel": "Đặt mô hình công cụ"
         },
         "herdrChat": {
-            "started": "Cuộc trò chuyện herdr mới",
-            "continued": "cuộc trò chuyện herdr, tiếp tục",
-            "shown": "cuộc trò chuyện herdr",
             "closed": "cuộc trò chuyện herdr, đã đóng",
             "onIt": "{{agent}} đang xử lý",
             "open": "Mở {{title}} trong herdr",
@@ -899,7 +902,8 @@
                 "working": "Đang làm việc",
                 "blocked": "Cần đầu vào",
                 "done": "Xong",
-                "idle": "Rảnh"
+                "idle": "Rảnh",
+                "closed": "Đã đóng"
             }
         },
         "endResource": {
@@ -1531,7 +1535,10 @@
             "analytics": {
                 "enable": "Bật phân tích ẩn danh"
             },
-            "autoResumeUsageLimit": "Tự động tiếp tục sau khi hết giới hạn sử dụng"
+            "autoResumeUsageLimit": "Tự động tiếp tục sau khi hết giới hạn sử dụng",
+            "unreadOpens": "Khi bấm vào tin nhắn chưa đọc",
+            "unreadOpensChat": "Mở cuộc trò chuyện",
+            "unreadOpensInbox": "Hiện trong hộp thư đến"
         },
         "toolModel": {
             "title": "Mô hình công cụ",
@@ -1842,6 +1849,8 @@
             },
             "incognitoByDefault": "Bắt đầu cuộc trò chuyện mới ở chế độ ẩn danh",
             "openLinksInApp": "Mở liên kết trong trình duyệt tích hợp",
+            "copyOnSelect": "Sao chép văn bản khi chọn",
+            "clickCodeToCopy": "Nhấp vào mã trong dòng để sao chép",
             "browserAutoPip": "Hiện trình duyệt nổi khi AI đang dùng",
             "browserAutoPipDesc": "Chỉ khi bảng trình duyệt khuất tầm nhìn",
             "browserPipAboveApps": "Giữ cửa sổ nổi trên các ứng dụng khác",
@@ -3436,6 +3445,7 @@
             "runCommandCodeLoginHint": "Dán khoá API Command Code, hoặc để trống và chạy `cmd login` một lần trong terminal (npm install -g command-code). Alma chạy `commandcode acp` với khoá là COMMAND_CODE_API_KEY, nếu không thì dùng lần đăng nhập đó.",
             "runDshLoginHint": "Dán khoá API DeepSeek, hoặc để trống và đăng nhập một lần bằng `dsh web` → Cài đặt → Mô hình (npm install -g @deepseek-ai/dsh; Node 24.9+). Alma chạy `dsh --profile acp` với khoá là DEEPSEEK_API_KEY, nếu không thì dùng lần đăng nhập đó. DeepSeek Harness là bản xem trước dành cho nhà phát triển.",
             "runCursorLoginHint": "Dán khoá API Cursor ở trên, hoặc cài Cursor CLI (curl https://cursor.com/install -fsS | bash) và chạy `cursor-agent login` một lần trong terminal. Alma chạy `cursor-agent acp` với khoá hoặc lần đăng nhập đó và gói Cursor của bạn.",
+            "runCodeBuddyLoginHint": "Dán khoá API CodeBuddy ở trên, hoặc cài CodeBuddy (npm install -g @tencent-ai/codebuddy-code), chạy `codebuddy` một lần trong terminal và đăng nhập. Alma chạy `codebuddy --acp` với khoá hoặc lần đăng nhập đó. Khoá của bản Trung Quốc còn cần thêm CODEBUDDY_INTERNET_ENVIRONMENT=internal vào biến môi trường.",
             "agyTermsCaveat": "FAQ của Google nêu rằng việc điều khiển Antigravity qua các công cụ bên thứ ba có thể vi phạm Điều khoản dịch vụ của họ. Bạn tự chịu rủi ro khi sử dụng.",
             "noCompatibleProvidersAnthropic": "Chưa cấu hình nhà cung cấp tương thích nào. Hãy thêm trước một nhà cung cấp bất kỳ (Anthropic, OpenAI, DeepSeek, OpenRouter, v.v.).",
             "modelMapping": "Ánh xạ mô hình",
@@ -3586,6 +3596,7 @@
                 "commandCodeAcp": "Chạy Command Code trên máy tính này",
                 "deepseekHarnessAcp": "Chạy DeepSeek Harness trên máy tính này",
                 "cursorAcp": "Chạy Cursor CLI trên máy tính này",
+                "codebuddyAcp": "Chạy CodeBuddy trên máy tính này",
                 "codexAcp": "Chạy Codex CLI trên máy tính này",
                 "piAcp": "Chạy pi trên máy tính này qua pi-acp (`npm i -g pi-acp`)",
                 "ollama": "Các mô hình mở chạy trên máy tính này",
@@ -3654,6 +3665,8 @@
         },
         "chatShort": {
             "openLinks": "Cmd/Ctrl+click vẫn mở trình duyệt hệ thống",
+            "copyOnSelect": "Trong trò chuyện và terminal, thả chuột là sao chép phần đã chọn",
+            "clickCodeToCopy": "Cmd/Ctrl+click sẽ mở tệp hoặc liên kết",
             "singleDollar": "Toán nội dòng như $x = y$",
             "infographic": "Khuyến khích AI vẽ trực quan",
             "companion": "Cảm xúc, mệt mỏi, ảnh selfie và phát triển tính cách trong trò chuyện",
@@ -3839,6 +3852,7 @@
             "connect": "Kết nối",
             "moreProviders": "Thêm nhà cung cấp",
             "failed": "Không thể kết nối: {{error}}",
+            "keyRefused": "{{provider}} không chấp nhận khóa này. Hãy kiểm tra xem khóa đã được sao chép đầy đủ và còn hiệu lực không.",
             "noModels": "Không tìm thấy mô hình nào cho nhà cung cấp này."
         },
         "heroTitle": "Bắt đầu từ đâu nhỉ?",
@@ -3904,6 +3918,7 @@
         }
     },
     "common": {
+        "open": "Mở",
         "showSecret": "Hiện",
         "hideSecret": "Ẩn",
         "ok": "OK",
@@ -4178,7 +4193,7 @@
             "favorites": "Yêu thích",
             "status": "Trạng thái",
             "labels": "Nhãn",
-            "inbox": "Hộp thư",
+            "inbox": "Chưa sắp xếp",
             "todo": "Cần làm",
             "inProgress": "Đang làm",
             "done": "Xong",
@@ -4274,6 +4289,11 @@
         "exitFullscreen": "Thoát toàn màn hình"
     },
     "errors": {
+        "loadChats": "Không tải được các cuộc trò chuyện: {{error}}",
+        "createChat": "Không tạo được cuộc trò chuyện: {{error}}",
+        "startChat": "Không bắt đầu được cuộc trò chuyện: {{error}}",
+        "imageFailed": "Không tải được hình ảnh",
+        "mediaFailed": "Không tải được: {{url}}",
         "failedToCreateThread": "Không thể tạo cuộc trò chuyện",
         "failedToLoadModels": "Không thể tải mô hình",
         "failedToOpenSettings": "Không thể mở cài đặt",
@@ -4552,6 +4572,7 @@
         }
     },
     "fileExplorer": {
+        "loadFailed": "Không tải được các tệp của dự án.",
         "dropTooMany": "Quá nhiều tệp để tải lên cùng lúc (tối đa {{count}})",
         "dropTooBig": "{{name}} vượt quá 100 MB",
         "contextMenu": {
@@ -4634,7 +4655,7 @@
         "draftOpenConsult": "Để Alma soạn nháp trong Tư vấn",
         "changeIcon": "Đổi biểu tượng",
         "searchEmoji": "Tìm emoji",
-        "useLetterIcon": "Dùng chữ cái thay thế",
+        "fromPicture": "Chọn ảnh",
         "fromApp": "Chọn từ ứng dụng đã cài",
         "fromWebsite": "Dùng biểu tượng của trang web",
         "siteUrlPlaceholder": "Địa chỉ trang web, ví dụ github.com",
@@ -5237,6 +5258,7 @@
         "followingThread": "Đang theo dõi cuộc trò chuyện"
     },
     "infographic": {
+        "hint": "Cuộn để thu phóng • Kéo để di chuyển • Nhấn Esc để đóng",
         "zoomIn": "Phóng to",
         "zoomOut": "Thu nhỏ",
         "resetZoom": "Đặt lại thu phóng",
@@ -5281,6 +5303,11 @@
         "title": "Lượt chạy công cụ"
     },
     "goalLoop": {
+        "conditionPlaceholder": "npm test chạy đạt và lint không báo lỗi",
+        "conditionHint": "Một mô hình riêng kiểm tra sau mỗi lượt. Hãy nêu bằng chứng thấy được trong cuộc trò chuyện.",
+        "schedulePlaceholder": "5m kiểm tra xem đã triển khai xong chưa",
+        "scheduleHint": "Bắt đầu bằng khoảng thời gian: 5m, 2h, 1d (phút, giờ, ngày). Dừng sau 7 ngày.",
+        "start": "Bắt đầu",
         "repeatSchedule": "Lặp theo lịch",
         "untilCondition": "Làm đến khi thoả điều kiện",
         "keepWorking": "Giữ luồng này làm việc",
@@ -5320,6 +5347,13 @@
         "noProject": "Hãy mở một cuộc trò chuyện trong dự án trước"
     },
     "artifactsUi": {
+        "slides": "Trang chiếu",
+        "failedLoadPresentation": "Không tải được bản trình chiếu: {{error}}",
+        "preparingPresentation": "Đang chuẩn bị bản trình chiếu…",
+        "pageOf": "Trang {{page}} / {{total}}",
+        "freeformSelect": "Chọn tự do",
+        "slideEditHint": "Bấm vào khung vẽ để chọn phần tử, hoặc kéo một vùng để nhờ Alma sửa chính xác.",
+        "rebuildView": "Dựng lại khung trình duyệt",
         "outline": "Dàn ý",
         "dockFill": "Phủ kín cửa sổ",
         "dockRestore": "Khôi phục",
@@ -6028,6 +6062,8 @@
         "failed": "Tải xuống giọng {{label}} thất bại"
     },
     "team": {
+        "channelArchivedNote": "Kênh này đã được lưu trữ, không ai có thể đăng bài.",
+        "channelReopen": "Mở lại",
         "common": {
             "join": "Tham gia",
             "startHosting": "Bắt đầu làm máy chủ",
@@ -7016,12 +7052,12 @@
                 "agent": "Tác nhân",
                 "monitor": "Trình theo dõi",
                 "task": "Tác vụ",
-                "completed": "đã hoàn tất",
-                "finished": "đã kết thúc",
-                "exit": "thoát với mã {{code}}",
-                "failed": "thất bại",
-                "waiting": "đang chờ công việc chạy nền",
-                "stopped": "đã dừng"
+                "completed": "Đã hoàn tất",
+                "finished": "Đã kết thúc",
+                "exit": "Thoát với mã {{code}}",
+                "failed": "Thất bại",
+                "waiting": "Đang chờ công việc chạy nền",
+                "stopped": "Đã dừng"
             },
             "fileGone": "Tệp đó không còn ở đó nữa",
             "changedFiles": "Tệp đã thay đổi",
@@ -7268,6 +7304,7 @@
         "noWorkspace": "Cuộc trò chuyện này không có không gian làm việc để tìm"
     },
     "browser": {
+        "forgetPage": "Xoá khỏi lịch sử",
         "inspect": "Kiểm tra",
         "loadFailed": "Không thể mở trang này",
         "loadFailedUnknown": "Trang không tải được.",
@@ -8181,5 +8218,34 @@
         "errorAuth": "Hãy đăng nhập hoặc cấu hình mã thông báo máy chủ chia sẻ trong Cài đặt → Dữ liệu để xuất bản trang web.",
         "errorUnreachable": "Không thể kết nối tới máy chủ chia sẻ. Kiểm tra mạng hoặc URL máy chủ chia sẻ trong Cài đặt → Dữ liệu.",
         "openShareSettings": "Cài đặt chia sẻ"
+    },
+    "inbox": {
+        "title": "Hộp thư đến",
+        "decide": "Cần bạn quyết định",
+        "review": "Cần đọc",
+        "older": "Trước đó",
+        "later": "Để sau",
+        "allRead": "Đánh dấu đã đọc hết",
+        "empty": "Không có gì đang chờ bạn",
+        "about": {
+            "approval": "Xin cấp quyền",
+            "question": "Hỏi bạn",
+            "failed": "Đã dừng vì lỗi",
+            "reply": "Đã trả lời"
+        },
+        "openChat": "Mở cuộc trò chuyện",
+        "done": "Xong",
+        "keepUnread": "Giữ là chưa đọc",
+        "undo": {
+            "read": "Đã đọc “{{title}}”",
+            "readCount_one": "Đã đọc {{count}}",
+            "readCount_other": "Đã đọc {{count}}"
+        },
+        "elsewhere": "Không còn trong hộp thư đến",
+        "blind": "Mục này chỉ trả lời được trong cuộc trò chuyện của nó.",
+        "tooLate": "Lượt đó đã kết thúc nên không thể trả lời nữa.",
+        "expired": "Lượt đó đã kết thúc. Câu trả lời của bạn sẽ được gửi thành tin nhắn mới.",
+        "noAnswer": "Không trả lời",
+        "send": "Gửi"
     }
 }

@@ -26,7 +26,7 @@ struct BoardAttachmentsSection: View {
                     .padding(.vertical, 6)
                 }
                 ForEach(files) { a in
-                    SentFileCard(name: a.name, route: BoardAPI.attachmentPath(card: card.id, a.id), detail: a.size, row: true)
+                    SentFileCard(name: a.name, route: BoardAPI.attachmentPath(card: card.id, a.id), detail: a.size, look: .list)
                 }
             }
         }

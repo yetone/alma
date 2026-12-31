@@ -1,5 +1,7 @@
 {
     "tray": {
+        "digestTitle": "アクティビティの要約",
+        "digestMessage": "最近のアクティビティ",
         "showApp": "Alma を表示",
         "quickChat": "クイックチャット",
         "activityRecorder": "アクティビティレコーダー",
@@ -200,6 +202,10 @@
         "noModelsEnabled": "接続テストを行う前に、少なくとも1つのモデルを有効にしてください"
     },
     "chat": {
+        "outputLarge": "⚠ 出力が大きめです：{{size}}",
+        "outputShowAll": "すべての出力を表示（遅くなることがあります）",
+        "diffPreviewOff": "行（差分プレビューは設定でオフ）",
+        "quickEmpty": "会話を始めましょう…",
         "noModel": "利用できるモデルがありません",
         "openSettings": "設定を開く",
         "goalStrip": {
@@ -847,9 +853,6 @@
             "setToolModel": "ツールモデルを設定"
         },
         "herdrChat": {
-            "started": "新しい herdr チャット",
-            "continued": "herdr チャットの続き",
-            "shown": "herdr チャット",
             "closed": "herdr チャットは閉じられました",
             "onIt": "{{agent}} が作業中",
             "open": "herdr で {{title}} を開く",
@@ -857,7 +860,8 @@
                 "working": "作業中",
                 "blocked": "入力待ち",
                 "done": "完了",
-                "idle": "待機中"
+                "idle": "待機中",
+                "closed": "終了"
             }
         },
         "endResource": {
@@ -1637,7 +1641,10 @@
             "analytics": {
                 "enable": "匿名分析を有効にする"
             },
-            "autoResumeUsageLimit": "利用上限後に自動再開"
+            "autoResumeUsageLimit": "利用上限後に自動再開",
+            "unreadOpens": "未読メッセージをクリックしたとき",
+            "unreadOpensChat": "チャットを開く",
+            "unreadOpensInbox": "受信箱で表示する"
         },
         "toolModel": {
             "title": "ツールモデル",
@@ -1830,6 +1837,8 @@
             },
             "incognitoByDefault": "新しいチャットをシークレットで始める",
             "openLinksInApp": "内蔵ブラウザでリンクを開く",
+            "copyOnSelect": "選択したテキストを自動でコピー",
+            "clickCodeToCopy": "インラインコードをクリックでコピー",
             "browserAutoPip": "AI の操作中にブラウザを小窓で表示",
             "browserAutoPipDesc": "ブラウザパネルが見えていないときだけ",
             "browserPipAboveApps": "ピクチャーインピクチャーを他のアプリより前面に表示",
@@ -1960,7 +1969,7 @@
             "sidebarSmart": "スマート",
             "sidebarSmartDesc": "ツールモデルでトピック別に自動分類",
             "translucentGlass": "半透明ガラス",
-            "translucentGlassDesc": "サイドバーやダークパネルの背後にデスクトップを柔らかく透かします"
+            "translucentGlassDesc": "サイドバーのみ背後にデスクトップを柔らかく透かし、チャット画面は単色を維持します"
         },
         "network": {
             "title": "ネットワーク",
@@ -3429,6 +3438,7 @@
             "runCommandCodeLoginHint": "Command Code の API キーを入力するか、空のままターミナルで一度 `cmd login` を実行してください（npm install -g command-code）。Alma は `commandcode acp` をキーがあれば COMMAND_CODE_API_KEY 付きで、なければそのログインで起動します。",
             "runDshLoginHint": "DeepSeek の API キーを入力するか、空のまま `dsh web` の 設定 → Models で一度サインインしてください（npm install -g @deepseek-ai/dsh、Node 24.9 以上）。Alma は `dsh --profile acp` をキーがあれば DEEPSEEK_API_KEY 付きで、なければそのサインインで起動します。DeepSeek Harness は開発者プレビューです。",
             "runCursorLoginHint": "上に Cursor API キーを貼るか、Cursor CLI をインストールして（curl https://cursor.com/install -fsS | bash）ターミナルで一度 `cursor-agent login` を実行してください。Alma が起動する `cursor-agent acp` はそのキーかログインと Cursor のプランを使います。",
+            "runCodeBuddyLoginHint": "上に CodeBuddy の API キーを貼るか、CodeBuddy をインストールして（npm install -g @tencent-ai/codebuddy-code）ターミナルで一度 `codebuddy` を起動し、サインインしてください。Alma が起動する `codebuddy --acp` はそのキーかログインを使います。中国版のキーでは、環境変数に CODEBUDDY_INTERNET_ENVIRONMENT=internal も追加してください。",
             "agyTermsCaveat": "Google の FAQ では、サードパーティツール経由で Antigravity を利用すると利用規約に違反する可能性があるとされています。自己責任でご利用ください。",
             "noCompatibleProvidersAnthropic": "互換プロバイダーが未設定です。先にプロバイダー（Anthropic、OpenAI、DeepSeek、OpenRouter など）を追加してください。",
             "modelMapping": "モデルマッピング",
@@ -3579,6 +3589,7 @@
                 "commandCodeAcp": "このコンピューターで Command Code を実行",
                 "deepseekHarnessAcp": "このコンピューターで DeepSeek Harness を実行",
                 "cursorAcp": "このコンピューターで Cursor CLI を実行",
+                "codebuddyAcp": "このコンピューターで CodeBuddy を実行",
                 "codexAcp": "このコンピューターで Codex CLI を実行",
                 "piAcp": "pi-acp 経由でこのコンピューターの pi を実行（`npm i -g pi-acp`）",
                 "ollama": "このコンピューターで動くオープンモデル",
@@ -3647,6 +3658,8 @@
         },
         "chatShort": {
             "openLinks": "Cmd/Ctrl+クリックはシステムのブラウザで開きます",
+            "copyOnSelect": "チャットとターミナルで、マウスを離すと選択範囲をコピーします",
+            "clickCodeToCopy": "Cmd/Ctrl+クリックでファイルやリンクを開きます",
             "singleDollar": "$x = y$ のようなインライン数式",
             "infographic": "AI に図解の作成を促します",
             "companion": "会話での感情・疲労・自撮り・性格の成長",
@@ -3836,6 +3849,7 @@
             "connect": "接続",
             "moreProviders": "その他のプロバイダー",
             "failed": "接続できませんでした: {{error}}",
+            "keyRefused": "{{provider}} がこのキーを受け付けませんでした。すべてコピーされているか、まだ有効かを確認してください。",
             "noModels": "このプロバイダーで利用できるモデルが見つかりませんでした。",
             "noEnabledTitle": "有効なモデルがありません",
             "noEnabledBody": "チャットを始めるには、設定で少なくとも 1 つのモデルを有効にしてください。",
@@ -3904,6 +3918,7 @@
         }
     },
     "common": {
+        "open": "開く",
         "showSecret": "表示",
         "hideSecret": "隠す",
         "ok": "OK",
@@ -4185,7 +4200,7 @@
             "favorites": "お気に入り",
             "status": "ステータス",
             "labels": "ラベル",
-            "inbox": "受信トレイ",
+            "inbox": "未整理",
             "todo": "やること",
             "inProgress": "進行中",
             "done": "完了",
@@ -4291,6 +4306,11 @@
         "exitFullscreen": "フルスクリーンを解除"
     },
     "errors": {
+        "loadChats": "チャットを読み込めませんでした：{{error}}",
+        "createChat": "チャットを作成できませんでした：{{error}}",
+        "startChat": "チャットを開始できませんでした：{{error}}",
+        "imageFailed": "画像を読み込めませんでした",
+        "mediaFailed": "読み込めませんでした：{{url}}",
         "failedToCreateThread": "会話の作成に失敗しました",
         "failedToLoadModels": "モデルの読み込みに失敗しました",
         "failedToOpenSettings": "設定を開くのに失敗しました",
@@ -4569,6 +4589,7 @@
         }
     },
     "fileExplorer": {
+        "loadFailed": "プロジェクトのファイルを読み込めませんでした。",
         "dropTooMany": "一度にアップロードできるファイルが多すぎます（最大 {{count}} 個）",
         "dropTooBig": "{{name}} は 100 MB を超えています",
         "contextMenu": {
@@ -4651,7 +4672,7 @@
         "draftOpenConsult": "相談で Alma に起草させる",
         "changeIcon": "アイコンを変更",
         "searchEmoji": "絵文字を検索",
-        "useLetterIcon": "頭文字に戻す",
+        "fromPicture": "画像を選ぶ",
         "fromApp": "インストール済みアプリから選ぶ",
         "fromWebsite": "ウェブサイトのアイコンを使う",
         "siteUrlPlaceholder": "ウェブサイトのアドレス（例: github.com）",
@@ -5213,6 +5234,7 @@
         "followingThread": "スレッドを追跡中"
     },
     "infographic": {
+        "hint": "スクロールで拡大縮小 • ドラッグで移動 • Esc で閉じる",
         "zoomIn": "拡大",
         "zoomOut": "縮小",
         "resetZoom": "ズームをリセット",
@@ -5257,6 +5279,11 @@
         "title": "ツール実行"
     },
     "goalLoop": {
+        "conditionPlaceholder": "npm test が成功し、lint エラーがない",
+        "conditionHint": "ターンが終わるたびに別のモデルが確認します。会話の中で確認できる根拠を書いてください。",
+        "schedulePlaceholder": "5m デプロイが終わったか確認する",
+        "scheduleHint": "先頭に間隔を書きます：5m、2h、1d（分・時間・日）。7 日後に止まります。",
+        "start": "開始",
         "repeatSchedule": "スケジュールで繰り返す",
         "untilCondition": "条件を満たすまで実行",
         "keepWorking": "このスレッドを動かし続ける",
@@ -5296,6 +5323,13 @@
         "noProject": "先にプロジェクト内のチャットを開いてください"
     },
     "artifactsUi": {
+        "slides": "スライド",
+        "failedLoadPresentation": "プレゼンテーションを読み込めませんでした：{{error}}",
+        "preparingPresentation": "プレゼンテーションを準備中…",
+        "pageOf": "{{page}} / {{total}} ページ",
+        "freeformSelect": "自由選択",
+        "slideEditHint": "キャンバスをクリックして要素を選ぶか、範囲をドラッグして Alma に細かい変更を頼めます。",
+        "rebuildView": "ブラウザ表示を作り直す",
         "outline": "目次",
         "dockFill": "ウィンドウいっぱいに表示",
         "dockRestore": "元に戻す",
@@ -6040,6 +6074,8 @@
         "inactive": "非アクティブ"
     },
     "team": {
+        "channelArchivedNote": "このチャンネルはアーカイブ済みのため、投稿できません。",
+        "channelReopen": "再開する",
         "common": {
             "join": "参加",
             "startHosting": "ホストを開始",
@@ -7301,6 +7337,7 @@
         "noWorkspace": "このチャットには検索できるワークスペースがありません"
     },
     "browser": {
+        "forgetPage": "履歴から削除",
         "inspect": "検証",
         "loadFailed": "このページを開けません",
         "loadFailedUnknown": "ページを読み込めませんでした。",
@@ -8283,5 +8320,34 @@
     "lightbox": {
         "hintSingle": "スクロールで拡大縮小 · Esc で閉じる",
         "hintMulti": "← → で切替 · スクロールで拡大縮小 · Esc で閉じる"
+    },
+    "inbox": {
+        "title": "受信箱",
+        "decide": "あなたの判断待ち",
+        "review": "未読",
+        "older": "以前",
+        "later": "後で",
+        "allRead": "すべて既読にする",
+        "empty": "対応待ちのものはありません",
+        "about": {
+            "approval": "許可を求めています",
+            "question": "質問があります",
+            "failed": "エラーで停止しました",
+            "reply": "返信しました"
+        },
+        "openChat": "チャットを開く",
+        "done": "完了",
+        "keepUnread": "未読のままにする",
+        "undo": {
+            "read": "「{{title}}」を既読にしました",
+            "readCount_one": "{{count}} 件を既読にしました",
+            "readCount_other": "{{count}} 件を既読にしました"
+        },
+        "elsewhere": "もう受信箱にありません",
+        "blind": "これは元のチャットでのみ回答できます。",
+        "tooLate": "そのターンは終了したため、回答できません。",
+        "expired": "そのターンは終了しました。回答は新しいメッセージとして送信されます。",
+        "noAnswer": "回答しない",
+        "send": "送信"
     }
 }

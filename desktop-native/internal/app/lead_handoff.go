@@ -747,8 +747,7 @@ func (a *App) leadHandoffDialog(c *ui.Context, p *theme.Palette) {
 					fg = p.Foreground
 				}
 				b.Children(func() {
-					ic := ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(fg).Shrink(0)
-					ic.Rotate(ic.AnimateWith(leadChevKey{}, 90*boolf(h.advanced), 180*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1)))
+					foldTurn(c, ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(fg).Shrink(0), h.advanced, 0, 90)
 					ui.Text(c, i18n.T("lead.handoff.advanced", "Advanced")).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
 				})
 				if b.Clicked() {

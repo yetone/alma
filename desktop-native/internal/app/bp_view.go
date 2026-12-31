@@ -162,7 +162,7 @@ func (a *App) bpTabStrip(c *ui.Context, p *theme.Palette, s *artState, w *bpWs) 
 	b := a.bpS()
 	strip := ui.Row(c.Key("bp-strip")).FillWidth().Height(28).Shrink(0).Padding(0, 5).Gap(2).AlignItems(ui.Center).
 		Background(p.Muted.Alpha(0.2)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
-	stripW := max(0, strip.LayoutBounds().W-10-22) // minus horizontal padding and + button
+	stripW := max(0, strip.LayoutBounds().W-10-26) // minus horizontal padding, gaps, and + button
 	strip.Children(func() {
 		ui.ScrollHorizontal(c.Key("bp-strip-scroll")).Scrollbars(false).Shrink(1).MinWidth(0).Height(28).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Gap(2).AlignItems(ui.Center).Children(func() {

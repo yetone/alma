@@ -64,6 +64,7 @@ type settingsWindow struct {
 	foldOpen, foldInit bool
 	foldTab            string
 	navReveal          bool
+	navFolding         bool // that fold is on its way: no row in it slides
 
 	toolPick, visionPick modelPick
 	skillPick            modelPick // Chat → Tools: chat.skillModel
@@ -799,7 +800,7 @@ func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 		Gap(mgNavGap).AlignItems(ui.Center).Label(name)
 	fg, ic := p.SidebarForeground, p.MutedForeground
 	switch {
-	case w3On() && active: // the retro looks keep their own selected row
+	case (w3On() || s.navFolding) && active: // the retro looks keep their own selected row, and one that folds has its ground on it
 		if qq2006On() {
 			fg = w3SideRow(c, b, true, p.Foreground)
 			ic = fg

@@ -3324,26 +3324,30 @@ final class AgentChatModel {
         )
     }
 
-    func loadOlder(_ backend: any Backend, limit: Int = 60) async {
-        guard hasOlder, !loadingOlder else { return }
+    /// The page before the first item, put above it. False: it didn't come.
+    @discardableResult
+    func loadOlder(_ backend: any Backend, limit: Int = 60) async -> Bool {
+        guard hasOlder, !loadingOlder else { return false }
         loadingOlder = true
         defer { loadingOlder = false }
         let asked = generation
-        guard let r = try? await backend.get(chatPath(before: start, limit: limit)), let page = await Self.decodePage(r.body) else { return }
+        guard let r = try? await backend.get(chatPath(before: start, limit: limit)), let page = await Self.decodePage(r.body) else { return false }
         // The pane moved to another session meanwhile: this page is the old one's.
-        guard asked == generation else { return }
+        guard asked == generation else { return false }
         // Each id once: a row twice in a ForEach is undefined, and a page
         // can overlap what is already here.
         var seen = Set(index.keys)
         let fresh = page.items.filter { seen.insert($0.id).inserted }
+        let further = page.start < start
         start = page.start
-        guard !fresh.isEmpty else { return }
+        guard !fresh.isEmpty else { return further }
         replace(with: fresh + all)
         olderCount += fresh.count
         if !hasServerTodos && todos.isEmpty {
             let extracted = AgentPlan.extract(in: fresh)
             if extracted.found { todos = extracted.steps }
         }
+        return true
     }
 
     /// Loads earlier pages (at `seekPageLimit` items per request) until `id`

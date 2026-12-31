@@ -27,6 +27,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -48,6 +49,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/projecticon"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -89,6 +91,9 @@ type Service struct {
 	RemoteCall func(ctx context.Context, hostID, method string, params map[string]any, timeout time.Duration) (json.RawMessage, error)
 	// SessionRoot resolves general.sessionWorkspaceRoot (default ~/Documents/Alma).
 	SessionRoot func(ctx context.Context, db *sql.DB) (string, error)
+
+	// icons are the logos found in the projects' folders (favicon.go).
+	icons projecticon.Icons
 }
 
 var errDefer = httpx.ErrDefer
@@ -797,6 +802,27 @@ func updateRow(ctx context.Context, db *sql.DB, id string, cols []string, vals [
 
 var pngDataURL = lazyre.New(`^data:image/png;base64,[A-Za-z0-9+/]+=*$`)
 
+// pictureDataURL is a picture someone chose as a project's icon.
+var pictureDataURL = lazyre.New(`^data:image/(?:png|jpe?g|webp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,([A-Za-z0-9+/]+)=*$`)
+
+// squareDataURL draws a picture into the small square PNG an icon is kept
+// as; false for one that can't be read.
+func squareDataURL(url string) (string, bool) {
+	m := pictureDataURL.FindStringSubmatch(url)
+	if m == nil {
+		return "", false
+	}
+	b, err := base64.RawStdEncoding.DecodeString(m[1])
+	if err != nil {
+		return "", false
+	}
+	png, ok := projecticon.Square(b)
+	if !ok {
+		return "", false
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(png), true
+}
+
 func (s *Service) update(w http.ResponseWriter, r *http.Request, raw []byte, over bool) error {
 	db := s.db()
 	if db == nil {
@@ -827,8 +853,12 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		icon = jsonx.TrimJS(icon)
 		if strings.HasPrefix(icon, "data:") {
 			if !pngDataURL.MatchString(icon) || utf16Len(icon) > 200_000 {
-				httpx.Error(w, r, 400, "Project icon must be an emoji or a small PNG")
-				return nil
+				// A picture someone chose: kept as a small PNG.
+				var ok bool
+				if icon, ok = squareDataURL(icon); !ok {
+					httpx.Error(w, r, 400, "Project icon must be an emoji or a small PNG")
+					return nil
+				}
 			}
 			cols, vals = append(cols, "icon"), append(vals, icon)
 		} else if icon == "" {

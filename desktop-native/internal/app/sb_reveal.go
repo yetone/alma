@@ -41,6 +41,8 @@ func (a *App) sbReveal(id string, toProjects bool) {
 			return
 		}
 		a.setSidebarMode("project")
+	} else if a.rcAllShown() && toProjects {
+		a.rcShowHost(a.rcHostID()) // rc_allhosts.go: its projects are in its own list
 	}
 	a.sidebarShown = true
 	if a.current != id {
@@ -65,9 +67,6 @@ func (a *App) sbRevealPrep(groups []sbProjGroup, idleFrom int) bool {
 			if s.projCollapsed[g.id] {
 				delete(s.projCollapsed, g.id)
 				a.sbSaveCollapsed()
-			}
-			if s.mo.closeID == g.id {
-				s.mo.closeID = ""
 			}
 			nested := id != a.current && a.sbRevealUnfold(g, a.sbThread(ti)) // the open chat is never folded away
 			if n := a.sbRecentN(); k >= n || nested && len(g.threads) > n {

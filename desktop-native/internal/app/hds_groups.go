@@ -474,7 +474,7 @@ func (a *App) hdsRenderBlocks(c *ui.Context, p *theme.Palette, sel hdsSel, keyPr
 			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 				space = w.Title()
 			}
-			el := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem())
+			el := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(a.hdsGroupMotion())
 			if trackRowAt {
 				if r := el.LayoutBounds(); r.H > 0 {
 					s.rowAt[id] = r.Y
@@ -521,7 +521,7 @@ func (a *App) hdsRenderAlmaLegionBlock(c *ui.Context, p *theme.Palette, sel hdsS
 		active := cv.RowID() == activeTab
 		return a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, &hdsRowFold{hideMark: true}, dim)
 	}
-	el := ui.Column(c.Key(keyPrefix + ":lgalma:" + tree.LeadRef)).Shrink(0).Radius(7).Transition(hdsItem())
+	el := ui.Column(c.Key(keyPrefix + ":lgalma:" + tree.LeadRef)).Shrink(0).Radius(7).Transition(a.hdsGroupMotion())
 	if trackRowAt && len(units) > 0 {
 		if r := el.LayoutBounds(); r.H > 0 {
 			s.rowAt[units[0].Lead.RowID()] = r.Y
@@ -548,19 +548,8 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 	singleWS, multiWS := hdsGroupWorkspaceSummary(snap, blk.Units)
 	memberShowProject := showProject && multiWS
 
-	// Build visible members: all when expanded, or only the active chat when collapsed.
-	visible := blk.Units
-	if collapsed {
-		visible = nil
-		for _, u := range blk.Units {
-			if hdsUnitHasActive(u, activeTab) {
-				visible = append(visible, u)
-			}
-		}
-	}
-
 	gKey := keyPrefix + ":grp:" + g.ID
-	ui.Column(c.Key(gKey)).Shrink(0).Margin(0, 0, 2, 0).Transition(hdsItem()).Children(func() {
+	ui.Column(c.Key(gKey)).Shrink(0).Margin(0, 0, 2, 0).Transition(a.hdsGroupMotion()).Children(func() {
 		head := a.hdsGroupHeader(c, p, sel, gKey, g, blk.Units, singleWS, showProject && !multiWS, collapsed)
 		above := float32(0)
 		if head.Valid() {
@@ -568,44 +557,35 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 				above = max(0, h-20)
 			}
 		}
-		renderMembers := func(list []hdsUnit) {
-			for i, u := range list {
-				u := u
-				id := u.Lead.RowID()
-				space := ""
-				if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-					space = w.Title()
-				}
-				topReach := float32(0)
-				if i == 0 {
-					topReach = above
-				}
-				last := i == len(list)-1
-				el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, sbHeadKidIn()).Transition(hdsItem())
-				if trackRowAt {
-					if r := el.LayoutBounds(); r.H > 0 {
-						s.rowAt[id] = r.Y
-					}
-				}
-				if a.hdsCullUnit(el, keyPrefix, sel, &u, activeTab) {
-					continue
-				}
-				el.Children(func() {
-					sbHeadKidLine(c, p, topReach, last)
-					hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, memberShowProject, activeTab, now, dim) })
-				})
+		// Shut, the open chat stays in sight under the group.
+		units := blk.Units
+		stays := func(i int) bool { return hdsUnitHasActive(units[i], activeTab) }
+		if sbFoldKept(c, gKey+"-body", !collapsed, above, a.hdsGroupMotion, len(units), func(i int) string { return units[i].Lead.RowID() }, stays, func(i int, first, last bool) {
+			u := units[i]
+			id := u.Lead.RowID()
+			space := ""
+			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
+				space = w.Title()
 			}
-		}
-		if collapsed {
-			if len(visible) > 0 {
-				renderMembers(visible)
+			topReach := float32(0)
+			if first {
+				topReach = above
 			}
-		} else {
-			if hdsReveal(c, gKey+"-body", true, func(body ui.Element) {
-				body.Children(func() { renderMembers(visible) })
-			}) {
-				s.folding = true
+			el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, sbHeadKidIn())
+			if trackRowAt {
+				if r := el.LayoutBounds(); r.H > 0 {
+					s.rowAt[id] = r.Y
+				}
 			}
+			if a.hdsCullUnit(el, keyPrefix, sel, &u, activeTab) {
+				return
+			}
+			el.Children(func() {
+				sbHeadKidLine(c, p, topReach, last)
+				hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, memberShowProject, activeTab, now, dim) })
+			})
+		}) {
+			s.folding = true
 		}
 	})
 }

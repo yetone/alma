@@ -555,7 +555,7 @@ func hdcImageVersioned(url, src, home string) string {
 	if strings.HasPrefix(p, "~/") && home != "" {
 		p = home + p[1:]
 	}
-	if !filepath.IsAbs(p) || strings.Contains(url, "://") && !strings.Contains(url, "/api/herdr/file?") {
+	if !filepath.IsAbs(p) || strings.Contains(url, "://") && !strings.Contains(url, "/api/herdr/file?") && !strings.Contains(url, "/api/herdr/sent?") {
 		return url
 	}
 	if v := hdcFileVer(p); v != 0 {
@@ -566,6 +566,7 @@ func hdcImageVersioned(url, src, home string) string {
 
 type hdcVerE struct {
 	v      int64
+	size   int64 // -1: a folder
 	at     time.Time
 	asking bool
 }
@@ -595,20 +596,36 @@ var hdcFileVer = func(p string) int64 {
 	hdcVerM[p] = e
 	hdcVerMu.Unlock()
 	pathAsk(p, func() {
-		var v int64
+		var v, size int64
 		if st, err := os.Stat(p); err == nil {
-			v = st.ModTime().UnixNano()/1e6 ^ st.Size()<<40
+			v, size = st.ModTime().UnixNano()/1e6^st.Size()<<40, st.Size()
 			if v < 0 {
 				v = -v
 			}
+			if st.IsDir() {
+				size = -1
+			}
 		}
 		hdcVerMu.Lock()
-		hdcVerM[p] = hdcVerE{v: v, at: time.Now()}
+		hdcVerM[p] = hdcVerE{v: v, size: size, at: time.Now()}
 		hdcVerMu.Unlock()
 	})
 	hdcVerMu.Lock()
 	defer hdcVerMu.Unlock()
 	return hdcVerM[p].v
+}
+
+// hdcFileSize is the size of a file on this computer, asked with its
+// version; false for a folder, and while the file isn't there or its disk
+// has not answered.
+func hdcFileSize(p string) (int64, bool) {
+	if hdcFileVer(p) == 0 {
+		return 0, false
+	}
+	hdcVerMu.Lock()
+	defer hdcVerMu.Unlock()
+	e, ok := hdcVerM[p]
+	return e.size, ok && e.v != 0 && e.size >= 0
 }
 
 // hdcImgMaxPx bounds a chat picture's width in pixels (a wide chat column
@@ -631,16 +648,38 @@ func (a *App) hdcImageCol(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src st
 	return a.hdcImageIn(c, p, ps, src, maxH, ui.Rect{}, true)
 }
 
-// hdcImageIn reports whether there is a picture: one that couldn't be read
-// draws nothing.
-func (a *App) hdcImageIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32, vp ui.Rect, fit bool) bool {
-	url := hdcImageURLFor(ps.sel, src)
-	if !ps.sel.Remote && ps.sel.Machine == "" {
-		url = hdcImageVersioned(url, src, hdcHome())
+// hdcSentImage is hdcImageCol for a picture the agent sent. The pictures'
+// route serves only what is under the home folder or a temporary one, links
+// followed, so one on an external drive was refused; the sent files' route
+// serves whatever the pane's transcript says was sent.
+func (a *App) hdcSentImage(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, abs string, maxH float32) bool {
+	return a.hdcImageIn(c, p, ps, abs, maxH, ui.Rect{}, true, hdcSentURL(ps.sel, abs))
+}
+
+// hdcImageIn reports whether there is a picture: one that couldn't be read,
+// at its own address or at any of others, draws nothing.
+func (a *App) hdcImageIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, src string, maxH float32, vp ui.Rect, fit bool, others ...string) bool {
+	versioned := func(url string) string {
+		if ps.sel.Remote || ps.sel.Machine != "" {
+			return url
+		}
+		return hdcImageVersioned(url, src, hdcHome())
 	}
+	url := versioned(hdcImageURLFor(ps.sel, src))
 	// Sized for where it's drawn, at 2x: up to maxH DIPs tall and as wide as
 	// a chat column gets. The gallery's 480 px tile came out blurred here.
 	pic := a.gwThumbFit(url, hdcImgMaxPx, int(maxH*2))
+	for _, o := range others {
+		if !pic.failed {
+			break
+		}
+		if o == "" {
+			continue // a pane this chat no longer has
+		}
+		if o = versioned(o); o != url {
+			url, pic = o, a.gwThumbFit(o, hdcImgMaxPx, int(maxH*2))
+		}
+	}
 	if pic.failed {
 		return false
 	}
@@ -942,10 +981,10 @@ func hdcReplyMD(c *ui.Context, src string, o *markdown.Options, live bool) {
 	markdown.View(c, src, o)
 }
 
-// hdcChevron is ChevronRight turning 90° when open, over 200ms ease-out.
+// hdcChevron is ChevronRight turning 90° when open (fold.go).
 func hdcChevron(c *ui.Context, key string, open bool, size float32, col ui.Color) {
 	ic := ui.Icon(c.Key(key), hdcs2ChevronRight).Size(size, size).TextColor(col).Shrink(0)
-	ic.Rotate(ic.AnimateWith(hdcRevealKey{}, 90*boolf(open), 200*time.Millisecond, twEaseOut))
+	foldTurn(c, ic, open, 0, 90)
 }
 
 // hdcToggle flips ps.open[id].
@@ -1119,10 +1158,10 @@ func (a *App) hdcNotice(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herd
 	id := "notice:" + it.ID
 	open := ps.open[id]
 	long := strings.Count(body, "\n") >= 4 || len([]rune(body)) > 240
-	ui.Column(c.Key("long")).FillWidth().Radius(10).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.3)).Clip().Children(func() {
-		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Justify(ui.Start).AlignItems(ui.Start).Gap(8).Padding(8, 11).Transition(colorFade(hoverDuration))
+	replySurface(c.Key("long"), p).Children(func() {
+		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Justify(ui.Start).AlignItems(ui.Start).Gap(replyRowGap).Padding(12, replyRowPad).Transition(colorFade(hoverDuration))
 		if long && b.Hovered() {
-			b.Background(rowHover(p))
+			b.Background(p.Foreground.Alpha(.035))
 		}
 		if !long {
 			b.Cursor(ui.CursorDefault)
@@ -1134,7 +1173,7 @@ func (a *App) hdcNotice(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herd
 			}
 			if long {
 				ui.Box(c).Margin(4, 0, 0, 0).Shrink(0).Children(func() {
-					hdcChevron(c, "chev", open, 9.75, p.MutedForeground.Alpha(.6))
+					hdcChevron(c, "chev", open, 12, p.Foreground.Alpha(.4))
 				})
 			}
 		})
@@ -1169,8 +1208,11 @@ func (a *App) hdcCompacted(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, itemI
 		}
 		hdcReveal(c, "reveal", open, func() {
 			md := a.hdcMarkdown(p)
-			ui.Column(c).FillWidth().Margin(6.5, 0, 0, 0).Radius(10).Border(1, p.Border.Alpha(.6)).Padding(8.125, 11).Selectable().Children(func() {
-				markdown.View(c, summary, &md.note)
+			// Room for the surface's hairline, which the fold would cut off.
+			ui.Column(c).FillWidth().Padding(8, 1, 1, 1).Children(func() {
+				replySurface(c, p).Padding(12, replyRowPad).Selectable().Children(func() {
+					markdown.View(c, summary, &md.note)
+				})
 			})
 		})
 	})
@@ -1218,142 +1260,81 @@ func (a *App) hdcNoticeEvent(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it 
 	id := "event:" + it.ID
 	open := ps.open[id]
 
-	badgeIcon, badgeColor := hdciCircleDot, p.MutedForeground
+	icon, tint := hdciCircleDot, p.MutedForeground
+	var said, fault, note string // how it ended; what of that the row writes out
 	switch ev.State {
 	case "done":
-		badgeIcon, badgeColor = hdciCircleCheck, msgGreen(p)
+		icon, tint = luCheck, hdsEmerald500
+		said = i18n.T("herdr.chat.event.finished", "Finished")
+		if ev.Subject == "command" {
+			said = i18n.T("herdr.chat.event.completed", "Completed")
+		}
 	case "failed":
-		badgeIcon, badgeColor = hdciCircleX, msgRed(p)
+		icon, tint = hdciCircleX, msgRed(p)
+		said = i18n.T("herdr.chat.event.failed", "Failed")
+		if ev.ExitCode != nil {
+			said = i18n.T("herdr.chat.event.exit", "Exited with code {{code}}", "code", strconv.Itoa(*ev.ExitCode))
+		}
+		fault = said
 	case "waiting":
-		badgeIcon, badgeColor = hdciHourglass, p.MutedForeground
+		icon = hdciHourglass
+		said = i18n.T("herdr.chat.event.waiting", "Waiting on its background work")
+		note = said
 	case "stopped":
-		badgeIcon, badgeColor = hdciCircleStop, p.MutedForeground
-	}
-
-	var state string
-	switch {
-	case ev.State == "failed" && ev.ExitCode != nil:
-		state = i18n.T("herdr.chat.event.exit", "exited with code {{code}}", "code", strconv.Itoa(*ev.ExitCode))
-	case ev.State == "done" && ev.Subject == "command":
-		state = i18n.T("herdr.chat.event.completed", "completed")
-	case ev.State == "done":
-		state = i18n.T("herdr.chat.event.finished", "finished")
-	case ev.State == "other":
-		state = ev.Rest
-	case ev.State == "failed":
-		state = i18n.T("herdr.chat.event.failed", "failed")
-	case ev.State == "waiting":
-		state = i18n.T("herdr.chat.event.waiting", "waiting on its background work")
-	case ev.State == "stopped":
-		state = i18n.T("herdr.chat.event.stopped", "stopped")
+		icon = hdciCircleStop
+		said = i18n.T("herdr.chat.event.stopped", "Stopped")
+		note = said
+	case "other":
+		said = ev.Rest
+		note = said
 	}
 	subjects := map[string]string{"command": "Background command", "agent": "Agent", "monitor": "Monitor", "task": "Task"}
-	subjectLabel := i18n.T("herdr.chat.event."+ev.Subject, subjects[ev.Subject])
+	subject := i18n.T("herdr.chat.event."+ev.Subject, subjects[ev.Subject])
 
-	var agentKind, modelLabel string
+	var who []string // which agent, on what model
 	if tool != nil && ev.Subject == "agent" {
 		if k, ok := hdcStr(tool.Input["agent"]); ok {
-			k = strings.TrimSpace(k)
-			if k != "" && !strings.EqualFold(k, subjectLabel) {
-				agentKind = k
+			if k = strings.TrimSpace(k); k != "" && !strings.EqualFold(k, subject) {
+				who = append(who, k)
 			}
 		}
 		if m, ok := hdcStr(tool.Input["model"]); ok && strings.TrimSpace(m) != "" {
-			modelLabel = hdcShortModel(m)
+			who = append(who, hdcShortModel(m))
 		}
 	}
-	var durationStr, endTimeStr string
-	if tool != nil && !tool.StartedAt.IsZero() && !it.Time.IsZero() && it.Time.After(tool.StartedAt) {
-		secs := int64(it.Time.Sub(tool.StartedAt).Round(time.Second) / time.Second)
-		durationStr = fmtElapsed(secs)
+	// How long it took, else when it ended.
+	var when string
+	if tool != nil && !tool.StartedAt.IsZero() && it.Time.After(tool.StartedAt) {
+		when = fmtElapsed(int64(it.Time.Sub(tool.StartedAt).Round(time.Second) / time.Second))
 	} else if !it.Time.IsZero() {
-		endTimeStr = it.Time.Local().Format("15:04")
+		when = hdsClock(it.Time.Local())
 	}
+	filled := func(ss ...string) []string { return slices.DeleteFunc(ss, func(s string) bool { return s == "" }) }
 
-	stateColor := p.MutedForeground
-	if ev.State == "failed" {
-		stateColor = msgRed(p)
-	}
-
-	card := ui.Column(c.Key("event")).FillWidth().MinWidth(0).Radius(12).Background(p.Card).Clip()
-	edge := p.Border.Alpha(.6)
-	if ev.State == "failed" {
-		edge = p.Destructive.Alpha(.35)
-	} else if card.Hovered() && opens {
-		edge = p.Border
-	}
-	card.Border(1, edge).Transition(colorFade(hoverDuration))
-	if !p.Dark {
-		card.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .03))
-	}
-	card.Children(func() {
-		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(10).AlignItems(ui.Center).Padding(8.5, 12, 8.5, 10).Transition(colorFade(hoverDuration))
-		if !opens {
-			b.Cursor(ui.CursorDefault)
-		} else if b.Hovered() {
-			b.Background(rowHover(p))
-		}
-		hov := b.Hovered()
-		b.Children(func() {
-			// Quiet subject tile with a corner status badge, echoing iOS/Android
-			// BackgroundEventCard and hdcSubagentCardFace.
-			ui.Box(c.Key("tile")).Size(28, 28).Shrink(0).Children(func() {
-				ui.Box(c.Key("bg")).Absolute().Left(0).Top(0).Size(28, 28).Radius(8).Background(p.Muted.Alpha(.7)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, hdcNoticeSubjectIcon(ev.Subject)).Size(13, 13).TextColor(p.MutedForeground)
-				})
-				ui.Box(c.Key("badge")).Absolute().Right(-3).Bottom(-3).Size(14, 14).Radius(9999).Background(p.Card).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, badgeIcon).Size(12, 12).TextColor(badgeColor)
-				})
-			})
-			ui.Column(c.Key("txt")).Grow(1).Shrink(1).MinWidth(0).Gap(2).Children(func() {
-				title := ui.Text(c.Key("name"), ev.Name).FontSize(13).FontWeight(500).LineHeight(1.35).TextColor(p.Foreground).MinWidth(0).FillWidth().TextAlign(ui.Start)
-				if !open {
-					title.SingleLine().Ellipsis("…")
+	replySurface(c.Key("event"), p).Children(func() {
+		if replyRowView(c.Key("btn"), p, replyItem{
+			mark: func() {
+				ui.Icon(c, hdcNoticeSubjectIcon(ev.Subject)).Size(replyMark, replyMark).TextColor(p.MutedForeground)
+			},
+			title: ev.Name,
+			fault: fault,
+			place: strings.Join(filled(append([]string{note}, who...)...), " · "),
+			label: ev.Name,
+			about: strings.Join(filled(append([]string{said, subject, when}, who...)...), ", "),
+			state: func() {
+				ui.Icon(c, icon).Size(12, 12).Shrink(0).TextColor(tint)
+				if when != "" {
+					replyWord(c, when, p.MutedForeground)
 				}
-				sep := func(k string) {
-					ui.Text(c.Key(k), "·").FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
-				}
-				ui.Row(c.Key("meta")).FillWidth().MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-					ui.Text(c.Key("state"), state).FontSize(11.5).LineHeight(1.35).TextColor(stateColor).SingleLine().Shrink(0)
-					sep("s1")
-					ui.Text(c.Key("subj"), subjectLabel).FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground).SingleLine().Shrink(0)
-					if agentKind != "" {
-						sep("s2")
-						ui.Text(c.Key("ak"), agentKind).FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground).SingleLine().Shrink(0)
-					}
-					if modelLabel != "" {
-						sep("s3")
-						ui.Text(c.Key("mod"), modelLabel).FontSize(11.5).LineHeight(1.35).TextColor(p.MutedForeground.Alpha(.85)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-					}
-					if durationStr != "" {
-						sep("s4")
-						ui.Row(c.Key("dur")).Gap(3).AlignItems(ui.Center).Shrink(0).Children(func() {
-							ui.Icon(c, hdciClock).Size(10, 10).TextColor(p.MutedForeground.Alpha(.7)).Shrink(0)
-							ui.Text(c, durationStr).FontSize(11.5).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.85)).SingleLine().Shrink(0)
-						})
-					} else if endTimeStr != "" {
-						sep("s4")
-						ui.Text(c.Key("tm"), endTimeStr).FontSize(11.5).LineHeight(1.35).FontFeatures("tnum").TextColor(p.MutedForeground.Alpha(.7)).SingleLine().Shrink(0)
-					}
-				})
-			})
-			if opens {
-				cc := p.MutedForeground.Alpha(.55)
-				if hov {
-					cc = p.Foreground.Alpha(.85)
-				}
-				hdcChevron(c, "chev", open, 10, cc)
-			}
-		})
-		if b.Clicked() && opens {
+			},
+			folds: opens,
+			still: !opens,
+			open:  open,
+		}) {
 			hdcToggle(ps, id)
 		}
 		if hasDetail {
-			hdcReveal(c, "reveal", open, func() {
-				ui.Column(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.55)).Background(p.Muted.Alpha(.22)).Padding(10, 12).Children(func() {
-					a.hdcNoticeEventDetail(c, p, ps, isAgentDetail, tool)
-				})
-			})
+			replyFold(c, p, open, func() { a.hdcNoticeEventDetail(c, p, ps, isAgentDetail, tool) })
 		}
 	})
 }
@@ -1439,8 +1420,13 @@ func hdcCommandOutput(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.
 	open := ps.open[id]
 	ui.Column(c.Key("output")).MinWidth(0).AlignItems(ui.Start).Gap(3.25).Children(func() {
 		pre := ui.ScrollHorizontal(c.Key("pre")).MaxWidthPercent(100).Radius(radiusMd+2).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Padding(6.5, 9.75)
-		if long && !open {
-			pre.MaxHeight(220).Clip()
+		if long {
+			// Its own height moves, not a cut over it: the frame is whole all the way.
+			if k, moving := foldMove(c, pre, open, false); !open || moving {
+				_, wh := c.Size()
+				tall := min(float32(strings.Count(text, "\n")+1)*11.5*1.5+2*6.5+2, max(wh, 220))
+				pre.MaxHeight(220 + max(0, tall-220)*k).Clip()
+			}
 		}
 		pre.Children(func() {
 			ui.Text(c, text).Font(theme.FontMono).FontSize(11.5).LineHeight(1.5).TextColor(p.MutedForeground).NoWrap().Selectable()
@@ -1465,7 +1451,7 @@ func hdcCommandOutput(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *herdr.
 
 func (a *App) hdcRecap(c *ui.Context, p *theme.Palette, text, ask string) {
 	md := a.hdcMarkdown(p)
-	ui.Column(c.Key("recap")).FillWidth().Radius(radiusXl).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Padding(8.125, 11.375).Children(func() {
+	replySurface(c.Key("recap"), p).Padding(12, replyRowPad).Children(func() {
 		ui.Row(c).Gap(4.875).AlignItems(ui.Center).Margin(0, 0, 3.25, 0).Children(func() {
 			ui.Icon(c, hdciHistory).Size(11.375, 11.375).TextColor(p.MutedForeground)
 			ui.Text(c, i18n.T("herdr.chat.recap", "Recap")).FontSize(11).FontWeight(500).TextColor(p.MutedForeground)
@@ -1492,26 +1478,24 @@ func (a *App) hdcTeammate(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, it *he
 	id := "mate:" + it.ID
 	open := ps.open[id]
 	md := a.hdcMarkdown(p)
-	ui.Column(c.Key("mate")).FillWidth().Radius(10).Border(1, p.Border.Alpha(.7)).Background(p.Muted.Alpha(.35)).Clip().Children(func() {
-		b := ui.ButtonBase(c.Key("btn")).FillWidth().MinWidth(0).Gap(6.5).AlignItems(ui.Center).Padding(6.5, 9.75).Transition(colorFade(hoverDuration))
-		if b.Hovered() {
-			b.Background(rowHover(p))
-		}
-		b.Children(func() {
-			ui.Icon(c, hdciMessageSquare).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
-			ui.Text(c, i18n.T("herdr.chat.teammateMessage", "Message from @{{name}}", "name", from)).FontSize(12.5).FontWeight(600).TextColor(p.Foreground).Shrink(0)
-			pv := preview
-			if open {
-				pv = ""
-			}
-			ui.Text(c, pv).FontSize(12.5).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Grow(1).Shrink(1).TextAlign(ui.Start)
-			hdcChevron(c, "chev", open, 9.75, p.MutedForeground)
-		})
-		if b.Clicked() {
+	if open {
+		preview = ""
+	}
+	name := i18n.T("herdr.chat.teammateMessage", "Message from @{{name}}", "name", from)
+	replySurface(c.Key("mate"), p).Children(func() {
+		if replyRowView(c.Key("btn"), p, replyItem{
+			mark:  func() { ui.Icon(c, hdciMessageSquare).Size(replyMark, replyMark).TextColor(p.MutedForeground) },
+			title: name,
+			place: preview,
+			label: name,
+			about: preview,
+			folds: true,
+			open:  open,
+		}) {
 			hdcToggle(ps, id)
 		}
-		hdcReveal(c, "reveal", open, func() {
-			ui.Column(c).FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.7)).Padding(8.125, 9.75).Selectable().Children(func() {
+		replyFold(c, p, open, func() {
+			ui.Column(c).FillWidth().Selectable().Children(func() {
 				markdown.View(c, text, &md.note)
 			})
 		})

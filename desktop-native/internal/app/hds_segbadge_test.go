@@ -29,7 +29,7 @@ func TestHdsSegmentBadgeStaysInItsTab(t *testing.T) {
 				hdsBitmaps()
 				ui.Column(c).Fill().Background(pl.Background).Padding(8, 8.125).Children(func() {
 					row := ui.Row(c).FillWidth().Height(22.75)
-					tw := (sw - 16.25 - 4) / hdsSides
+					tw := (sw - 16.25 - 4) / 3
 					if hug {
 						row.Gap(hdsSegGap)
 						tw = 0

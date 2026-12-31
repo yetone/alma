@@ -46,7 +46,7 @@ func TestE2EHdcFileCards(t *testing.T) {
 	e.cur = "p2"
 	tt.Frame()
 	e.until(t, "the reply", func() bool { return tt.HasText("以后发给赞助方就用这一份。") })
-	e.until(t, "the file card", func() bool { return tt.HasText("Document · PDF") })
+	e.until(t, "the file card", func() bool { return tt.HasText("Document") })
 	shot(t, tt, "hdc-filecard")
 }
 
@@ -76,9 +76,9 @@ func TestE2EHdcSentFile(t *testing.T) {
 	e.cur = "p2"
 	tt.Frame()
 	e.until(t, "the reply", func() bool { return tt.HasText("发过去了：") })
-	// What the agent said the file is, in place of its kind.
+	// What the agent said the file is, under its name.
 	e.until(t, "the file card", func() bool { return tt.HasText("更新后的版本") })
-	if n := len(tt.FindAll("更新后的版本")); n != 1 || tt.HasText("Document · PDF") {
+	if n := len(tt.FindAll("更新后的版本")); n != 1 || !tt.HasText("Document") {
 		t.Fatalf("%d cards, want 1: %q", n, tt.Texts())
 	}
 	shot(t, tt, "hdc-sentfile")
@@ -172,7 +172,7 @@ func TestE2EHdcSentCaptions(t *testing.T) {
 				e.until(t, s.caption, func() bool { return tt.HasText(s.caption) })
 			}
 		}
-		e.until(t, "the uncaptioned file's kind", func() bool { return tt.HasText("Document · PDF") })
+		e.until(t, "the uncaptioned file's kind", func() bool { return tt.HasText("Document") })
 		e.until(t, "both pictures", func() bool {
 			n := 0
 			for _, th := range e.a.gw().thumbs {
@@ -200,6 +200,93 @@ func TestE2EHdcSentCaptions(t *testing.T) {
 		e.idle(400 * time.Millisecond)
 		shot(t, tt, "hdc-sentcaptions-"+map[bool]string{true: "dark", false: "light"}[dark])
 	}
+}
+
+// TestE2EHdcSentPicturesOnADrive: pictures sent from an external drive show,
+// though the pictures' route refuses what is outside the home folder, and
+// one deleted since is a card. All six of a chat's were blank rows: a gap
+// five times the usual between the steps and the reply (PM-812).
+func TestE2EHdcSentPicturesOnADrive(t *testing.T) {
+	dir := t.TempDir()
+	var sent []string
+	for i, name := range []string{"overview.png", "win-a.png", "gone.png"} {
+		path := filepath.Join(dir, name)
+		sent = append(sent, path)
+		if name == "gone.png" {
+			continue
+		}
+		m := image.NewRGBA(image.Rect(0, 0, 640, 400))
+		draw.Draw(m, m.Bounds(), image.NewUniform(color.RGBA{uint8(60 + 90*i), 110, 150, 255}), image.Point{}, draw.Src)
+		var b bytes.Buffer
+		png.Encode(&b, m)
+		os.WriteFile(path, b.Bytes(), 0o644)
+	}
+	captions := []string{"总览：四种卡片放在一起", "A 一行（推荐）", "已经删掉的那张"}
+	hdcE2EFixture = func(fx *hdcFixture) {
+		ts := time.Now().UTC().Format(time.RFC3339)
+		out := "true\n"
+		for i, path := range sent {
+			out += "✅ Sent " + path + " to the user: it shows in their Alma chat as a file they can open.\nCaption: " + captions[i] + "\n"
+		}
+		items := []any{
+			map[string]any{"id": "u1", "kind": "user", "text": "图呢？", "time": ts},
+			map[string]any{"id": "t1", "kind": "tool", "time": ts, "tool": map[string]any{
+				"id": "t1", "name": "Bash", "summary": "sh send.sh", "done": true, "result": out, "input": map[string]any{"command": "sh send.sh"}}},
+			map[string]any{"id": "a1", "kind": "assistant", "time": ts, "text": "现在都发到这个聊天里了。"},
+		}
+		var chat map[string]any
+		json.Unmarshal(fx.Chats["p2"], &chat)
+		chat["page"] = map[string]any{"start": 0, "end": len(items), "items": items}
+		fx.Chats["p2"], _ = json.Marshal(chat)
+	}
+	hdcE2EMux = func(m *http.ServeMux) {
+		m.HandleFunc("/api/herdr/file", func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "not a place agents keep images", http.StatusForbidden)
+		})
+		m.HandleFunc("/api/herdr/sent", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("pane") == "" {
+				t.Errorf("asked without its pane: %s", r.URL)
+			}
+			http.ServeFile(w, r, r.URL.Query().Get("path"))
+		})
+	}
+	t.Cleanup(func() { hdcE2EFixture, hdcE2EMux = nil, nil })
+	e := hdcE2ESetup(t, true)
+	e.a.client = api.NewClient(e.url)
+	tt := e.tt
+	tt.SetSize(1280, 1100)
+	e.cur = "p2"
+	tt.Frame()
+	e.until(t, "the reply", func() bool { return tt.HasText("现在都发到这个聊天里了。") })
+	e.until(t, "both pictures", func() bool {
+		n := 0
+		for k, th := range e.a.gw().thumbs {
+			if th.src != nil && strings.Contains(k, "/api/herdr/sent?") {
+				n++
+			}
+		}
+		return n == 2
+	})
+	for _, s := range captions {
+		e.until(t, s, func() bool { return tt.HasText(s) })
+	}
+	e.until(t, "the deleted one's card", func() bool { return tt.HasText("gone.png") })
+	if tt.HasText("overview.png") {
+		t.Error("a picture that shows has a card too")
+	}
+	e.idle(400 * time.Millisecond)
+	// Whole pictures over their captions, and no blank after the last one.
+	first, _ := tt.Find(captions[0])
+	second, _ := tt.Find(captions[1])
+	if d := second.Y - (first.Y + first.H); d < 200 {
+		t.Errorf("no room for the second picture: its caption is %.0f under the first's", d)
+	}
+	card, _ := tt.Find(captions[2])
+	reply, _ := tt.Find("现在都发到这个聊天里了。")
+	if d := reply.Y - (card.Y + card.H); d < 0 || d > 40 {
+		t.Errorf("%.0f between the last file and the reply", d)
+	}
+	shot(t, tt, "hdc-sentdrive")
 }
 
 // TestE2EHdcSentWidget: a page the agent sent with `alma send widget` is
@@ -415,7 +502,7 @@ func TestE2EHdcSentVideoAndFileRemote(t *testing.T) {
 	e.cur = "p2"
 	tt.Frame()
 	e.until(t, "the reply", func() bool { return tt.HasText("已发送两个宣传片视频和文档。") })
-	e.until(t, "the remote pdf card", func() bool { return tt.HasText("brief.pdf") && tt.HasText("Document · PDF") })
+	e.until(t, "the remote pdf card", func() bool { return tt.HasText("brief.pdf") && tt.HasText("Document") })
 	e.until(t, "both remote inline videos", func() bool {
 		var sawA, sawB bool
 		for k, v := range e.a.apS().vids {

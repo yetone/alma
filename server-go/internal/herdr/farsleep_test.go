@@ -113,6 +113,10 @@ type farRig struct {
 	at    float64
 	execs int
 	down  bool
+	// look is what a look at box says ("" for what its sh does).
+	look string
+	// titled is the reads of files with titles, by what each brought back.
+	titled []int
 }
 
 func (g *farRig) now() float64 {
@@ -185,7 +189,12 @@ func (g *farRig) pane(id string) *jsonx.Object {
 // newFarRig is an Alma here, joined to box, whose home is home.
 func newFarRig(t *testing.T, home string, terminals ...any) *farRig {
 	t.Helper()
-	g := &farRig{t: t, at: 1_800_000_000_000}
+	return newFarRigLook(t, home, "", terminals...)
+}
+
+func newFarRigLook(t *testing.T, home, look string, terminals ...any) *farRig {
+	t.Helper()
+	g := &farRig{t: t, at: 1_800_000_000_000, look: look}
 	mh, _ := newMachinesSource(t, home)
 	g.hc = &farChatsHC{machinesHC: mh}
 	g.hc.setTerminals(terminals...)
@@ -211,6 +220,25 @@ func newFarRig(t *testing.T, home string, terminals ...any) *farRig {
 				if down {
 					return MachineResult{}, errors.New("box is away")
 				}
+			}
+			g.mu.Lock()
+			look, down := g.look, g.down
+			g.mu.Unlock()
+			if look != "" && strings.HasPrefix(line, "export LC_ALL=C\necho \"now") {
+				if down {
+					return MachineResult{}, errors.New("box is away")
+				}
+				return MachineResult{Stdout: []byte(look)}, nil
+			}
+			if strings.Contains(line, "echo T; fi") {
+				if down {
+					return MachineResult{}, errors.New("box is away")
+				}
+				res, err := box(machine, line, timeoutS)
+				g.mu.Lock()
+				g.titled = append(g.titled, len(res.Stdout))
+				g.mu.Unlock()
+				return res, err
 			}
 			return box(machine, line, timeoutS)
 		},

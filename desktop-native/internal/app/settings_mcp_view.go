@@ -173,17 +173,16 @@ func (a *App) mcServerRow(c *ui.Context, p *theme.Palette, st *mcState, s api.MC
 			}
 		}
 	}
-	if open || s.LastError != "" {
-		it.below = func() {
-			ui.Column(c).Padding(0, 0, 0, sgStep16+sgListItemPad).Gap(sgFieldY).Children(func() {
-				if s.LastError != "" {
-					ui.Text(c, s.LastError).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
-				}
-				if open {
-					mcToolList(c, p, tools)
-				}
-			})
-		}
+	it.folds, it.open = true, open || s.LastError != ""
+	it.below = func() {
+		ui.Column(c).Padding(0, 0, 0, sgStep16+sgListItemPad).Gap(sgFieldY).Children(func() {
+			if s.LastError == "" {
+				mcToolList(c, p, tools)
+				return
+			}
+			ui.Text(c, s.LastError).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
+			sFoldBody(c, "tools", open, foldOpts{over: sgFieldY}, func() { mcToolList(c, p, tools) })
+		})
 	}
 	sItemRow(c, p, "sv-"+s.ID, it)
 }

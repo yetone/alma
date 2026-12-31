@@ -542,7 +542,7 @@ func TestLegionLeafIndentAcrossDensitiesAndModes(t *testing.T) {
 		_, denPS, _, denGap := p1DenRow()
 		for _, rowGap := range []float32{denGap, 6} {
 			l1Margin := leadNestIndent(1, rowGap)
-			l1IconLeft := l1Margin + denPS + lgAgentChevW + denGap
+			l1IconLeft := l1Margin + denPS
 			l1IconRight := l1IconLeft + lgAgentMarkW
 			l1IconCenter := l1IconLeft + lgAgentMarkW/2.0
 			l1LabelX := l1IconRight + denGap

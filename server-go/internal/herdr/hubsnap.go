@@ -594,7 +594,8 @@ type termMap struct {
 func (m *termMap) has(a string) bool { _, ok := m.by[a]; return ok }
 
 // parentIn is core-snapshot.ts parentIn: walks up finished intermediate
-// parents in all to find the nearest live ancestor (X: @Orz_C).
+// parents in all to find the nearest live ancestor (X: @Orz_C). The chat a
+// terminal is listed under (noteMainChats) goes before hc's parent.
 func parentIn(t *jsonx.Object, live, all *termMap) string {
 	if all == nil {
 		all = live
@@ -604,12 +605,16 @@ func parentIn(t *jsonx.Object, live, all *termMap) string {
 	cur := t
 	for hops := 0; hops < 16 && cur != nil; hops++ {
 		p, _ := cur.Val("parent").(string)
+		main, _ := cur.Val(mainChatKey).(string)
+		if main != "" {
+			p = main
+		}
 		caddr, _ := cur.Val("address").(string)
 		if p == "" || p == caddr {
 			return ""
 		}
 		resolved := p
-		if slash := strings.LastIndexByte(caddr, '/'); slash > 0 && !strings.Contains(p, "/") {
+		if slash := strings.LastIndexByte(caddr, '/'); main == "" && slash > 0 && !strings.Contains(p, "/") {
 			cand := caddr[:slash+1] + p
 			if live.has(cand) || all.has(cand) {
 				resolved = cand

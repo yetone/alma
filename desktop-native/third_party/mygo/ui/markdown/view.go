@@ -37,6 +37,16 @@ type Options struct {
 	// leaves goes to OnLink, or, without it, scrolls to the heading of a
 	// #a-heading link and does nothing for others.
 	OnLinkClick func(url string, mods ui.Modifiers) bool
+	// CodeClick, when set, is asked at every build for what takes the
+	// clicks of inline code, nil for nothing (alma patch), so that a
+	// setting can turn it on and off under options kept over builds. It is
+	// given the code, the destination of the link the code is (its
+	// CodeLink, or a link around it alone; "" for plain code) and the
+	// modifiers held, before the link has the click, and reports whether it
+	// took it; a click it leaves goes on to the link, with the modifiers it
+	// returns. The code looks as it does without it, and a selection still
+	// starts on it (ui.Element.SelectThrough).
+	CodeClick func() func(c *ui.Context, code, dest string, mods ui.Modifiers) (ui.Modifiers, bool)
 	// Anchor scrolls to the heading of this slug, with or without its "#",
 	// when the document first shows, when another document replaces it,
 	// and when Anchor changes: a docs reader opens guide.md#install at
@@ -269,6 +279,10 @@ type viewState struct {
 	// linkCode tells the link being built is code (Options.CodeLink)
 	// other than its own address.
 	linkCode bool
+	// codeClick is what Options.CodeClick gave this build; tapCode is the
+	// code the link being built is, for it.
+	codeClick func(c *ui.Context, code, dest string, mods ui.Modifiers) (ui.Modifiers, bool)
+	tapCode   string
 	// nest is set on a view inside an HTML block's (htmlblock.go).
 	nest *nestInfo
 	// align is how the blocks being built align, inside an HTML
@@ -358,6 +372,10 @@ func buildIn(c *ui.Context, src string, o *Options, streaming bool, nest *nestIn
 	root := ui.Column(c)
 	st := *ui.Local(root, stateKey{}, newState)
 	st.o = o
+	st.codeClick = nil
+	if o.CodeClick != nil {
+		st.codeClick = o.CodeClick()
+	}
 	st.nest, st.align = nest, ui.Start
 	if nest != nil {
 		st.align = nest.align
@@ -766,6 +784,9 @@ func (st *viewState) para(i int, base spanStyle) *para {
 	if st.o.CodeLinkRev != nil {
 		linkRev += st.o.CodeLinkRev()
 	}
+	if st.codeClick != nil {
+		linkRev ^= 1 << 63 // code is a piece of its own
+	}
 	if pc.ok && pc.linkRev == linkRev && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && !pc.p.fading && !fading && !b.Healed() {
 		return &pc.p
 	}
@@ -780,6 +801,7 @@ func (st *viewState) para(i int, base spanStyle) *para {
 	sb.icon, sb.label = st.o.LinkIcon, st.o.LinkLabel
 	sb.object = st.o.LinkObject
 	sb.codeLink = st.o.CodeLink
+	sb.codeTap = st.codeClick != nil
 	sb.image = st.o.InlineImage
 	sb.emoji = st.o.InlineEmoji
 	sb.build(&pc.p, base)
@@ -916,6 +938,10 @@ func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
 		}
 		code := in.Kind == parser.Code
 		name := ""
+		st.tapCode = ""
+		if st.codeClick != nil {
+			st.tapCode = codeOf(st.doc.Inlines(block), pc.link)
+		}
 		if code {
 			// Code that Options.CodeLink made a link: no address to copy
 			// (ui.LinkMenu) unless the code is its address, its title its
@@ -923,6 +949,14 @@ func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
 			text := in.Text
 			in = codeLinkInline(st.o.CodeLink, &in)
 			code = in.Dest != strings.TrimSpace(text)
+			if in.Dest == "" {
+				// Plain code, which CodeClick takes the clicks of.
+				el := ui.RichText(c, pc.spans...).Cursor(ui.CursorPointer).SelectThrough()
+				if el.Clicked() {
+					st.codeClick(c, text, "", el.ClickModifiers())
+				}
+				return
+			}
 			name = text
 		}
 		st.linkObj, st.linkCode = pc.obj, code
@@ -932,6 +966,19 @@ func (st *viewState) piece(c *ui.Context, block int, pc *piece) {
 		}
 		st.linkObj, st.linkCode = false, false
 	}
+}
+
+// codeOf is the code inline k is: its text, or that of the code alone in
+// the link k; "" for others.
+func codeOf(ins []parser.Inline, k int) string {
+	n := &ins[k]
+	if n.Kind == parser.Link && k+1 < len(ins) && ins[k+1].Kind == parser.Code && ins[k+1].Next == n.Next {
+		n = &ins[k+1]
+	}
+	if n.Kind != parser.Code {
+		return ""
+	}
+	return n.Text
 }
 
 // codeLinkInline is code n as the link Options.CodeLink makes it.
@@ -952,9 +999,17 @@ func (st *viewState) link(c *ui.Context, in *parser.Inline, children func()) ui.
 		l = ui.Link(c, "", "")
 	case st.o.OnLink != nil || st.o.OnLinkClick != nil:
 		l = ui.Link(c, "", "")
+		mods, taken := l.ClickModifiers(), false
+		if st.tapCode != "" {
+			if l.SelectThrough(); l.Clicked() {
+				if mods, taken = st.codeClick(c, st.tapCode, dest, mods); taken {
+					l.DropClick() // LinkElement's too
+				}
+			}
+		}
 		if l.Clicked() {
 			switch {
-			case st.o.OnLinkClick != nil && st.o.OnLinkClick(dest, l.ClickModifiers()):
+			case st.o.OnLinkClick != nil && st.o.OnLinkClick(dest, mods):
 			case st.o.OnLink != nil:
 				st.o.OnLink(dest)
 			case strings.HasPrefix(dest, "#"):

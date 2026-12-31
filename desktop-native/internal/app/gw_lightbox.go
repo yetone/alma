@@ -107,8 +107,7 @@ func (a *App) gwOpenLightboxFull(images []api.GwImage, index, total int, hasMore
 	lb.opening = true
 	go a.win.Update(func() {
 		lb.opening = false
-		opts := wxRoundedGw(gwWindowOpts("Image Viewer", 1000, 700, 600, 400, "#0c0d11", a.gwLightboxView))
-		opts.Vibrancy = vbPipVibrancy()
+		opts := wxRoundedGw(gwWindowOpts("Image Viewer", 1000, 700, 600, 400, "#0a0a0c", a.gwLightboxView))
 		w := mygo.NewWindow(opts)
 		lb.win = w
 		w.OnClosed(func() {
@@ -248,10 +247,7 @@ func (a *App) gwLightboxView(c *ui.Context) {
 	p := a.palette(c)
 	mac := gwMac()
 	white := ui.RGB(255, 255, 255)
-	backdrop := ui.RGBA(12, 13, 17, 0.93)
-	if c.Vibrancy() {
-		backdrop = ui.RGBA(12, 13, 17, 0.72)
-	}
+	backdrop := ui.RGB(10, 10, 12)
 	root := ui.Column(c.Key("gw-lb")).Fill().Background(backdrop)
 	if len(lb.images) == 0 {
 		gwLbEmpty(c, root) // gw_a3.go: "-" and a spinner, as LightboxWindow

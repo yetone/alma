@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
+import { acpPermissionToolName } from './acp-permission-tool-name';
 import { isAcpProgressTick } from './acp-progress-tick';
 import { acpContextWindowKey, claudeCodeSessionMeta, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
@@ -887,7 +888,7 @@ class ACPSessionManager {
                 // Set up permission request handler for ACP tool calls
                 if (typeof client.setPermissionRequestHandler === 'function') {
                     client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
-                        const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
+                        const toolName = acpPermissionToolName(params.toolCall);
                         const rawInputText = formatRawInputForDisplay(params.toolCall.rawInput);
                         const hooksContext = toolHooksContext.getContext();
                         const isSubagentExecution = hooksContext?.sessionId?.startsWith('subagent:') === true;

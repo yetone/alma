@@ -120,9 +120,23 @@ func lgIndexOpsByLead(ops []api.LegionOp) map[string]api.LegionOp {
 	return out
 }
 
+// lgFlatFold is the fold a Legion row opens and shuts (sidebar_fold.go).
+func lgFlatFold(r *lgFlatRow) string {
+	switch {
+	case r.kind == lgFlatCmd && r.tree != nil:
+		return "kids:" + r.tree.FoldKey
+	case r.kind == lgFlatAgent && r.agent != nil:
+		return "kids:" + r.agent.Key
+	}
+	return ""
+}
+
 func (a *App) lgFolded(key string, defaultFolded bool) bool {
 	if key == "" {
 		return defaultFolded
+	}
+	if a.sbFoldHeld("kids:", key) {
+		return false // its rows are still on their way out
 	}
 	if f, ok := a.leadHub().nest.folded[key]; ok {
 		return f
@@ -963,22 +977,16 @@ func (a *App) lgCmdRow(c *ui.Context, p *theme.Palette, tree *lgNestTree, indent
 
 	foldClicked := false
 	row.Children(func() {
-		cb := ui.ButtonBase(c.Key("chev-btn")).Size(12, 16).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
-		col := fg.Alpha(.55)
-		if cb.Hovered() {
-			col = fg
-		}
-		cb.Children(func() {
-			ic := ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(col)
-			ic.Rotate(ic.AnimateWith(leadChevKey{}, 90*boolf(open), 180*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1)))
+		leadAgentMark(c, p, tree.Agent, lgAgentMarkW)
+		sbFoldAfter(c, func() ui.Element {
+			return ui.Text(c, tree.Title).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+				FontSize(mgText).LineHeight(lhSm).TextColor(fg)
+		}, func() {
+			if foldClicked, _ = sbFoldArrow(c, "chev-btn", tip, open, fg); foldClicked {
+				a.sbFoldAsk("kids:"+tree.FoldKey, !open, 0)
+				a.lgToggleFold(tree.FoldKey, true)
+			}
 		})
-		if cb.Clicked() {
-			foldClicked = true
-			a.lgToggleFold(tree.FoldKey, true)
-		}
-		leadAgentMark(c, p, tree.Agent, 13)
-		ui.Text(c, tree.Title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-			FontSize(mgText).LineHeight(lhSm).TextColor(fg)
 		ui.Icon(c.Key("flag"), lgIFlag).Size(11, 11).TextColor(p.MutedForeground.Alpha(.65)).Shrink(0)
 		ui.Text(c, strconv.Itoa(len(tree.Agents))).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").
 			TextColor(p.MutedForeground.Alpha(.75)).NoWrap().Shrink(0)
@@ -1021,15 +1029,14 @@ func (a *App) lgAgentRow(c *ui.Context, p *theme.Palette, ag *lgNestAgent, inden
 	fg = fadeColor(row, fgKey{}, fg, rowDuration)
 
 	row.Children(func() {
-		ic := ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(fg.Alpha(.6)).Shrink(0)
-		ic.Rotate(ic.AnimateWith(leadChevKey{}, 90*boolf(open), 180*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1)))
-		leadAgentMark(c, p, ag.Agent, 13)
+		leadAgentMark(c, p, ag.Agent, lgAgentMarkW)
 		ui.Row(c).Grow(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, ag.Label).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
 				FontSize(mgText).LineHeight(lhSm).TextColor(fg)
 			if role := lgRoleShort(ag.Role); role != "" {
 				ui.Text(c, "· "+role).Shrink(0).NoWrap().FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground.Alpha(.75))
 			}
+			sbFoldGlyph(c, open, fg.Alpha(.55)) // the whole row folds
 		})
 		switch ag.State {
 		case "working", "starting":
@@ -1044,14 +1051,12 @@ func (a *App) lgAgentRow(c *ui.Context, p *theme.Palette, ag *lgNestAgent, inden
 		}
 	})
 	if row.Clicked() {
+		a.sbFoldAsk("kids:"+ag.Key, !open, 0)
 		a.lgToggleFold(ag.Key, true)
 	}
 }
 
-const (
-	lgAgentChevW = 12 // chevron width in lgAgentRow
-	lgAgentMarkW = 13 // leadAgentMark box width in lgAgentRow
-)
+const lgAgentMarkW = 13 // leadAgentMark box width in lgAgentRow
 
 // lgLeafOf returns the Legion Level-2+ leaf placement metadata for Alma thread
 // id in the currently expanded sidebar tree.
@@ -1079,9 +1084,9 @@ func (a *App) lgIsLeafThread(id string) bool {
 // clear level further right (Discord: 毛丁).
 func lgLeafIndent(baseDepth, sessDepth int, rowGap float32) float32 {
 	_, _, _, denGap := p1DenRow()
-	ind := leadNestIndent(baseDepth+1, rowGap) + lgAgentChevW + denGap + lgAgentMarkW + denGap
+	ind := leadNestIndent(baseDepth+1, rowGap) + lgAgentMarkW + denGap
 	if extra := sessDepth - 2; extra > 0 {
-		ind += float32(extra) * (lgAgentChevW + rowGap)
+		ind += leadNestIndent(extra, rowGap)
 	}
 	return ind
 }
@@ -1090,8 +1095,8 @@ func lgLeafIndent(baseDepth, sessDepth int, rowGap float32) float32 {
 // lgLeafIndent) directly beneath the center of Level-1's agent icon, where the
 // subtle vertical nesting hairline runs beside Level-2+ leaves.
 func lgLeafGuideX(baseDepth int, rowGap float32) float32 {
-	_, denPS, _, denGap := p1DenRow()
-	return leadNestIndent(baseDepth+1, rowGap) + denPS + lgAgentChevW + denGap + lgAgentMarkW/2.0
+	_, denPS, _, _ := p1DenRow()
+	return leadNestIndent(baseDepth+1, rowGap) + denPS + lgAgentMarkW/2.0
 }
 
 // lgLeafGuide draws the subtle 1px vertical nesting hairline beneath Level-1's
@@ -1251,15 +1256,9 @@ func (a *App) hdsLegionAgentRow(c *ui.Context, p *theme.Palette, ag lgNestAgent,
 	b.Transition(colorFade(150 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 	b.Children(func() {
-		rot := float32(-90)
-		if open {
-			rot = 0
-		}
 		sz := w3Num(11, 12)
 		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg.Alpha(.65))
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
+		foldTurn(c, ic, open, -90, 0)
 		leadAgentMark(c, p, ag.Agent, 13)
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, ag.Label).FontSize(textSm).LineHeight(lhSm).TextColor(fg).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
@@ -1355,15 +1354,9 @@ func (a *App) hdsLegionAlmaCmdHeader(c *ui.Context, p *theme.Palette, tree *lgNe
 	b.Children(func() {
 		cb := ui.ButtonBase(c.Key("chev-btn")).Size(14, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
 		cb.Children(func() {
-			rot := float32(-90)
-			if open {
-				rot = 0
-			}
 			sz := w3Num(11, 12)
 			ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg.Alpha(.65))
-			if rot = ic.AnimateWith(hdsChevronKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
-				ic.Rotate(rot)
-			}
+			foldTurn(c, ic, open, -90, 0)
 		})
 		if cb.Clicked() {
 			toggled = true

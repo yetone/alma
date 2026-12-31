@@ -268,6 +268,13 @@ func (x *PaneExtras) Extras(id string, raw *jsonx.Object) *jsonx.Object {
 		}
 		titleOverride, hasTitleOverride = herdrtranscript.OmpTitle(title, cwd)
 	}
+	// An agent that names its terminal nothing leaves the shell's prompt up:
+	// that is no title of the chat.
+	if !hasTitleOverride && agentStr != "" {
+		if up, _ := pane.Val("terminal_title_stripped").(string); shellPromptTitle.MatchString(up) {
+			hasTitleOverride = true
+		}
+	}
 	title := ""
 	if x.TurnTitle != nil {
 		title = x.TurnTitle(id, session)

@@ -248,7 +248,7 @@ func (a *App) msgImageFit(c *ui.Context, p *theme.Palette, ts *threadState, u, f
 	switch {
 	case pic.failed:
 		ui.Row(c).Padding(3.25, 6.5).Radius(radiusMd).Background(p.Destructive.Alpha(.1)).Children(func() {
-			ui.Text(c, "Failed to load: "+u).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).MaxLines(1)
+			ui.Text(c, i18n.T("errors.mediaFailed", "Failed to load: {{url}}", "url", u)).FontSize(textSm).LineHeight(lhSm).TextColor(p.Destructive).MaxLines(1)
 		})
 		return pic
 	case pic.src == nil:

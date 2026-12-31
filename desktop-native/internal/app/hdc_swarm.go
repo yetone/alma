@@ -1349,16 +1349,21 @@ func (a *App) hdcSwarmPostRow(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s 
 					}
 				})
 			}
-			t := ui.RichText(c.Key("txt"), hdcSwarmSpans(p, strings.TrimSpace(pp.Text), s.Me)...).FontSize(13).LineHeight(1.6).
-				TextColor(p.Foreground.Alpha(.88)).FillWidth().TextAlign(ui.Start).Selectable()
-			if pp.Kind == "stall" || pp.Kind == "nudge" {
-				t.TextColor(p.MutedForeground)
-			}
-			if hdcSwarmLong(pp.Text, st.postW-120) {
-				open := st.expanded[pp.Seq]
+			long := hdcSwarmLong(pp.Text, st.postW-120)
+			open := !long || st.expanded[pp.Seq]
+			foldPart(c, "txt", open, hdcSwarmClamp*13*1.6, func(whole, _ bool) {
+				t := ui.RichText(c.Key("txt"), hdcSwarmSpans(p, strings.TrimSpace(pp.Text), s.Me)...).FontSize(13).LineHeight(1.6).
+					TextColor(p.Foreground.Alpha(.88)).FillWidth().TextAlign(ui.Start).Selectable()
+				if pp.Kind == "stall" || pp.Kind == "nudge" {
+					t.TextColor(p.MutedForeground)
+				}
+				if !whole {
+					t.MaxLines(hdcSwarmClamp).Ellipsis("…")
+				}
+			})
+			if long {
 				label := i18n.T("herdr.prompt.showLess", "Show less")
 				if !open {
-					t.MaxLines(hdcSwarmClamp).Ellipsis("…")
 					label = i18n.T("herdr.swarm.more", "More")
 				}
 				more := ui.ButtonBase(c.Key("more")).AlignSelf(ui.Start).Shrink(0).Padding(1.625, 0, 3.25, 0).Label(label)

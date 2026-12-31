@@ -119,6 +119,7 @@ type cmpState struct {
 	modelKbd  bool           // the highlight moved by key: scroll it into view
 	modelList ui.ListState   // the picker's rows: only those in view are built
 	modelRows []cmpModelItem // what modelList shows, for its Key
+	folds     foldRows       // the providers opening and shutting, here and in settings' picker
 	effortP   cmpHover
 	effortIn  bool
 	capsIn    bool
@@ -161,7 +162,6 @@ type cmpState struct {
 	// the Tools & Skills popover: the MCP section, its measured height,
 	// and a refresh in flight
 	capsMCPOpen bool
-	capsMCPH    float32
 	capsRefresh bool
 	mcpTools    []api.CmpMCPTool
 
@@ -1326,7 +1326,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 		a.update(func() {
 			a.cmp.submitting = false
 			if err != nil {
-				a.showError("Couldn't start the chat: " + err.Error()) // n1: cb04d19b
+				a.showError(i18n.T("errors.startChat", "Couldn't start the chat: {{error}}", "error", err.Error())) // n1: cb04d19b
 				a.draft[""] = text
 				a.cmp.atts[""] = append(atts, a.cmp.atts[""]...)
 				a.cmp.permPending = pm

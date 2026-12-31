@@ -72,12 +72,12 @@ func TestLeadNestSidebar(t *testing.T) {
 	}
 	lx, ox := rs["The lead"].X, rs["Other chat"].X
 	for _, k := range []string{"Kid two", "Kid one"} {
-		if d := rs[k].X - lx; d < -1 || d > 1 {
-			t.Errorf("%s's title at x %.1f, the lead's at %.1f: not lined up", k, rs[k].X, lx)
+		if d := rs[k].X - lx; d < 12 || d > 20 {
+			t.Errorf("%s's title at x %.1f, the lead's at %.1f: want one step in", k, rs[k].X, lx)
 		}
 	}
-	if lx-ox < 10 {
-		t.Errorf("the lead's title (x %.1f) not past its chevron (others at %.1f)", lx, ox)
+	if d := lx - ox; d < -1 || d > 1 {
+		t.Errorf("the lead's title starts at x %.1f, other chats' at %.1f", lx, ox)
 	}
 	if d := rs["Last chat"].X - ox; d < -1 || d > 1 {
 		t.Errorf("a chat outside the lead moved: x %.1f vs %.1f", rs["Last chat"].X, ox)
@@ -92,7 +92,7 @@ func TestLeadNestSidebar(t *testing.T) {
 	}
 	tt.ClickAt(fold.X+fold.W/2, fold.Y+fold.H/2)
 	tt.Move(600, 600)
-	frames(16)
+	frames(45) // the fold is over
 	if a.current != "" {
 		t.Fatalf("the fold opened %q", a.current)
 	}
@@ -110,7 +110,7 @@ func TestLeadNestSidebar(t *testing.T) {
 
 	// The open thread stays under its folded lead.
 	a.current = "k1"
-	frames(3)
+	frames(45)
 	if _, ok := side("Kid one"); !ok {
 		t.Error("the open thread vanished under its folded lead")
 	}
@@ -123,7 +123,7 @@ func TestLeadNestSidebar(t *testing.T) {
 	h.nest.folded = nil
 	a.threads = append(a.threads[:2], a.threads[3:]...) // no l1
 	a.sbTouch()
-	frames(3)
+	frames(45)
 	k2, _ := side("Kid two")
 	o1, _ := side("Other chat")
 	if k2.Y >= o1.Y || k2.X-o1.X > 1 || o1.X-k2.X > 1 {

@@ -1,5 +1,7 @@
 {
   "tray": {
+    "digestTitle": "Etkinlik özeti",
+    "digestMessage": "Son etkinlik",
     "showApp": "Alma'ı göster",
     "quickChat": "Hızlı sohbet",
     "activityRecorder": "Etkinlik Kaydedici",
@@ -200,6 +202,10 @@
     "noModelsEnabled": "Bağlantı testi öncesinde en az bir modeli etkinleştirin"
   },
   "chat": {
+    "outputLarge": "⚠ Büyük çıktı: {{size}}",
+    "outputShowAll": "Tüm çıktıyı göster (yavaş olabilir)",
+    "diffPreviewOff": "satır — fark önizlemesi Ayarlar’da kapalı",
+    "quickEmpty": "Bir konuşma başlatın…",
     "goalStrip": {
       "goalActive": "Hedef devam ediyor",
       "goalPaused": "Hedef durduruldu",
@@ -890,9 +896,6 @@
       "setToolModel": "Araç modeli ayarla"
     },
     "herdrChat": {
-      "started": "Yeni herdr sohbeti",
-      "continued": "herdr sohbeti, devam ediyor",
-      "shown": "herdr sohbeti",
       "closed": "herdr sohbeti, kapandı",
       "onIt": "{{agent}} çalışıyor",
       "open": "{{title}} dosyasını herdr'te aç",
@@ -900,7 +903,8 @@
         "working": "Çalışıyor",
         "blocked": "Girdi bekleniyor",
         "done": "Tamamlandı",
-        "idle": "Boşta"
+        "idle": "Boşta",
+        "closed": "Kapandı"
       }
     },
     "endResource": {
@@ -1532,7 +1536,10 @@
       "removeAccount": "Hesabı kaldır",
       "removeAccountDescription": "Klasörü, oturumu ve sohbetleriyle birlikte bilgisayarda kalır.",
       "removeAccountTitle": "{{name}} kaldırılsın mı?",
-      "renameAccount": "Hesabı yeniden adlandır"
+      "renameAccount": "Hesabı yeniden adlandır",
+      "unreadOpens": "Okunmamış bir mesaja tıklayınca",
+      "unreadOpensChat": "Sohbeti açar",
+      "unreadOpensInbox": "Gelen kutusunda gösterir"
     },
     "toolModel": {
       "title": "Araç Modeli",
@@ -1843,6 +1850,8 @@
       },
       "incognitoByDefault": "Yeni sohbetleri gizli modda başlat",
       "openLinksInApp": "Bağlantıları yerleşik tarayıcıda aç",
+      "copyOnSelect": "Metni seçince kopyala",
+      "clickCodeToCopy": "Satır içi kodu tıklayınca kopyala",
       "browserAutoPip": "Yapay zekâ kullanırken yüzen tarayıcı göster",
       "browserAutoPipDesc": "Yalnızca tarayıcı paneli görünmüyorken",
       "browserPipAboveApps": "Resim içinde resmi diğer uygulamaların üstünde tut",
@@ -3437,6 +3446,7 @@
       "runCommandCodeLoginHint": "Bir Command Code API anahtarı yapıştırın, veya boş bırakın ve bir terminalde `cmd login` çalıştırın (npm install -g command-code). Alma `commandcode acp` komutunu anahtar olarak COMMAND_CODE_API_KEY ile veya bu oturumla çalıştırır.",
       "runDshLoginHint": "Bir DeepSeek API anahtarı yapıştırın, veya `dsh web` → Ayarlar → Modeller ile bir kez oturum açın (npm install -g @deepseek-ai/dsh; Node 24.9+). Alma `dsh --profile acp` komutunu anahtar olarak DEEPSEEK_API_KEY ile veya bu oturumla çalıştırır. DeepSeek Harness bir geliştirici ön izlemesidir.",
       "runCursorLoginHint": "Yukarıya bir Cursor API anahtarı yapıştırın, veya Cursor CLI'yi kurun (curl https://cursor.com/install -fsS | bash) ve bir terminalde `cursor-agent login` çalıştırın. Alma bu anahtar veya oturumla `cursor-agent acp` komutunu ve Cursor aboneliğinizle çalıştırır.",
+      "runCodeBuddyLoginHint": "Yukarıya bir CodeBuddy API anahtarı yapıştırın, veya CodeBuddy'yi kurun (npm install -g @tencent-ai/codebuddy-code), bir terminalde bir kez `codebuddy` çalıştırıp oturum açın. Alma bu anahtar veya oturumla `codebuddy --acp` komutunu çalıştırır. Çin sürümünün anahtarı için ortam değişkenlerine CODEBUDDY_INTERNET_ENVIRONMENT=internal da ekleyin.",
       "agyTermsCaveat": "Google'nun SSS belgesine göre, Antigravity'e üçüncü taraf araçlarıyla sürülmesi Hizmet Şartlarına aykırı olabilir. Kendi riskinizle kullanın.",
       "noCompatibleProvidersAnthropic": "Uyumlu sağlayıcı yapılandırılmadı. Önce herhangi bir sağlayıcı (Anthropic, OpenAI, DeepSeek, OpenRouter vb.) ekleyin.",
       "modelMapping": "Model Eşleme",
@@ -3587,6 +3597,7 @@
         "commandCodeAcp": "Command Code bu bilgisayarda çalışır",
         "deepseekHarnessAcp": "DeepSeek Harness bu bilgisayarda çalışır",
         "cursorAcp": "Cursor CLI bu bilgisayarda çalışır",
+        "codebuddyAcp": "CodeBuddy bu bilgisayarda çalışır",
         "codexAcp": "Codex CLI’yi bu bilgisayarda çalıştırır",
         "piAcp": "pi’yi pi-acp üzerinden bu bilgisayarda çalıştırır (`npm i -g pi-acp`)",
         "ollama": "Bu bilgisayarda çalışan açık modeller",
@@ -3655,6 +3666,8 @@
     },
     "chatShort": {
       "openLinks": "Cmd/Ctrl+tık hala sistem tarayıcısını açar",
+      "copyOnSelect": "Sohbetlerde ve terminallerde fareyi bırakınca seçim kopyalanır",
+      "clickCodeToCopy": "Cmd/Ctrl+tık ise dosyayı veya bağlantıyı açar",
       "singleDollar": "Satır içi matematik gibi $x = y$",
       "infographic": "AI'nın görselleştirmeler çizmesini teşvik edin",
       "companion": "Sohbetlerde duygular, yorgunluk, selfi ve kişilik gelişimi",
@@ -3840,6 +3853,7 @@
       "connect": "Bağlan",
       "moreProviders": "Daha fazla sağlayıcı",
       "failed": "Bağlanılamadı: {{error}}",
+      "keyRefused": "{{provider}} bu anahtarı kabul etmedi. Eksiksiz kopyalandığını ve hâlâ etkin olduğunu kontrol edin.",
       "noModels": "Bu sağlayıcı için hiçbir model bulunamadı."
     },
     "heroTitle": "Nereden başlayalım?",
@@ -3905,6 +3919,7 @@
     }
   },
   "common": {
+    "open": "Aç",
     "showSecret": "Göster",
     "hideSecret": "Gizle",
     "ok": "Tamam",
@@ -4171,7 +4186,7 @@
       "favorites": "Favoriler",
       "status": "Durum",
       "labels": "Etiketler",
-      "inbox": "Gelen Kutusu",
+      "inbox": "Düzenlenmemiş",
       "todo": "Yapılacaklar",
       "inProgress": "Devam Ediyor",
       "done": "Tamamlandı",
@@ -4275,6 +4290,11 @@
     "exitFullscreen": "Tam Ekrandan Çık"
   },
   "errors": {
+    "loadChats": "Sohbetler yüklenemedi: {{error}}",
+    "createChat": "Sohbet oluşturulamadı: {{error}}",
+    "startChat": "Sohbet başlatılamadı: {{error}}",
+    "imageFailed": "Görsel yüklenemedi",
+    "mediaFailed": "Yüklenemedi: {{url}}",
     "failedToCreateThread": "Konu oluşturulamadı",
     "failedToLoadModels": "Modeller yüklenemedi",
     "failedToOpenSettings": "Ayarlar açılamadı",
@@ -4553,6 +4573,7 @@
     }
   },
   "fileExplorer": {
+    "loadFailed": "Proje dosyaları yüklenemedi.",
     "dropTooMany": "Bir seferde çok fazla dosya yükleniyor (en fazla {{count}} dosya)",
     "dropTooBig": "{{name}} 100 MB'ın üstünde",
     "contextMenu": {
@@ -4635,7 +4656,7 @@
     "draftOpenConsult": "Alma'nın Consult bölümünde hazırlasın",
     "changeIcon": "Simgeyi değiştir",
     "searchEmoji": "Emoji ara",
-    "useLetterIcon": "Harfi kullan",
+    "fromPicture": "Bir resim seçin",
     "fromApp": "Yüklü uygulamalardan seçin",
     "fromWebsite": "Bir web sitesinin simgesini kullan",
     "siteUrlPlaceholder": "Web sitesi adresi, örn. github.com",
@@ -5238,6 +5259,7 @@
     "followingThread": "Konu takip ediliyor"
   },
   "infographic": {
+    "hint": "Yakınlaştırmak için kaydırın • Taşımak için sürükleyin • Kapatmak için Esc",
     "zoomIn": "Yakınlaştır",
     "zoomOut": "Uzaklaştır",
     "resetZoom": "Zoom'u sıfırla",
@@ -5282,6 +5304,11 @@
     "title": "Araç Çalıştırmaları"
   },
   "goalLoop": {
+    "conditionPlaceholder": "npm test başarılı ve lint temiz",
+    "conditionHint": "Her turdan sonra ayrı bir model denetler. Konuşmada görebileceği bir kanıt yazın.",
+    "schedulePlaceholder": "5m dağıtımın bitip bitmediğini denetle",
+    "scheduleHint": "Bir aralıkla başlayın: 5m, 2h, 1d (dakika, saat, gün). 7 gün sonra durur.",
+    "start": "Başlat",
     "repeatSchedule": "Zamanlanmış tekrarlama",
     "untilCondition": "Bir koşul sağlandığı sürece çalış",
     "keepWorking": "Bu konuyu çalışmaya devam ettir",
@@ -5321,6 +5348,13 @@
     "noProject": "Önce bir proje içinde sohbet açın"
   },
   "artifactsUi": {
+    "slides": "Slaytlar",
+    "failedLoadPresentation": "Sunu yüklenemedi: {{error}}",
+    "preparingPresentation": "Sunu hazırlanıyor…",
+    "pageOf": "Sayfa {{page}} / {{total}}",
+    "freeformSelect": "Serbest seçim",
+    "slideEditHint": "Bir öğe seçmek için tuvale tıklayın ya da Alma’dan kesin bir değişiklik istemek için bir alan sürükleyin.",
+    "rebuildView": "Tarayıcı görünümünü yeniden oluştur",
     "outline": "Özet",
     "dockFill": "Pencereyi doldur",
     "dockRestore": "Geri yükle",
@@ -6029,6 +6063,8 @@
     "failed": "{{label}} sesi indirilemedi"
   },
   "team": {
+    "channelArchivedNote": "Bu kanal arşivlendi; buraya kimse yazamaz.",
+    "channelReopen": "Yeniden aç",
     "common": {
       "join": "Katıl",
       "startHosting": "Barındırmaya başla",
@@ -7047,12 +7083,12 @@
         "agent": "Ajan",
         "monitor": "Monitör",
         "task": "Görev",
-        "completed": "tamamlandı",
-        "finished": "bitti",
+        "completed": "Tamamlandı",
+        "finished": "Bitti",
         "exit": "{{code}} koduyla çıkıldı",
-        "failed": "başarısız",
-        "waiting": "arka plan işlemi bekleniyor",
-        "stopped": "durduruldu"
+        "failed": "Başarısız",
+        "waiting": "Arka plan işlemi bekleniyor",
+        "stopped": "Durduruldu"
       },
       "fileGone": "Bu dosya artık yok",
       "changedFiles": "Değişen dosyalar",
@@ -7300,6 +7336,7 @@
     "noWorkspace": "Bu sohbet aranacak bir çalışma alanına sahip değil."
   },
   "browser": {
+    "forgetPage": "Geçmişten kaldır",
     "inspect": "İncele",
     "loadFailed": "Bu sayfa açılamıyor",
     "loadFailedUnknown": "Sayfa yüklenemedi.",
@@ -8234,5 +8271,34 @@
     "errorAuth": "Web sayfaları yayımlamak için oturum açın veya Ayarlar → Veri bölümünde paylaşım sunucusu belirteci yapılandırın.",
     "errorUnreachable": "Paylaşım sunucusuna ulaşılamadı. Ağınızı veya Ayarlar → Veri içindeki Paylaşım Sunucusu URL'sini kontrol edin.",
     "openShareSettings": "Paylaşım ayarları"
+  },
+  "inbox": {
+    "title": "Gelen kutusu",
+    "decide": "Kararını bekliyor",
+    "review": "Okunacaklar",
+    "older": "Daha eski",
+    "later": "Sonra",
+    "allRead": "Tümünü okundu yap",
+    "empty": "Seni bekleyen bir şey yok",
+    "about": {
+      "approval": "İzin istiyor",
+      "question": "Sana bir şey soruyor",
+      "failed": "Hata vererek durdu",
+      "reply": "Yanıtladı"
+    },
+    "openChat": "Sohbeti aç",
+    "done": "Bitti",
+    "keepUnread": "Okunmamış bırak",
+    "undo": {
+      "read": "“{{title}}” okundu",
+      "readCount_one": "{{count}} okundu",
+      "readCount_other": "{{count}} okundu"
+    },
+    "elsewhere": "Artık gelen kutusunda değil",
+    "blind": "Bu yalnızca kendi sohbetinde yanıtlanabilir.",
+    "tooLate": "O tur bitti, artık yanıtlanamaz.",
+    "expired": "O tur bitti. Yanıtın yeni bir mesaj olarak gider.",
+    "noAnswer": "Yanıtlama",
+    "send": "Gönder"
   }
 }

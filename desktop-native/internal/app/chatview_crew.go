@@ -63,8 +63,6 @@ var cvCrewSpinStill bool
 type (
 	cvCrewSpinKey   struct{}
 	cvCrewBarKey    struct{}
-	cvCrewOpenKey   struct{}
-	cvCrewRotKey    struct{}
 	cvCrewFadeKey   struct{}
 	cvCrewHandleKey struct{}
 )
@@ -181,7 +179,6 @@ type cvCrewState struct {
 	nodeOpen    map[string]bool
 	sprintOpen  map[string]bool
 	attemptOpen map[string]int
-	expandH     map[string]float32
 
 	pillW float32
 	jump  *cvCrewJumpReq
@@ -1291,7 +1288,7 @@ func (a *App) cvCrewMission(c *ui.Context, p *theme.Palette, mv *cvCrewMV) {
 	var jump ui.Element
 	hb.Children(func() {
 		ch := ui.Icon(c, cvciChevronDown).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
-		ch.Rotate(ch.AnimateWith(cvCrewRotKey{}, -90*(1-boolf(expanded)), cvHarnessRotate, twDefault))
+		foldTurn(c, ch, expanded, -90, 0)
 		ui.Text(c, m.Title).FontSize(textSm).LineHeight(lhSm).FontWeight(600).TextColor(p.Foreground).
 			Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
@@ -1311,7 +1308,7 @@ func (a *App) cvCrewMission(c *ui.Context, p *theme.Palette, mv *cvCrewMV) {
 		cvCrewFlowStrip(c, p, mv)
 	}
 
-	a.cvHarnessCollapse(c, "m:"+m.ID, expanded, func() {
+	cvHarnessCollapse(c, "m:"+m.ID, expanded, func() {
 		ui.Column(c).Padding(4, 0, 0, 0).Children(func() {
 			if mv.objective != "" {
 				ui.Text(c, mv.objective).FontSize(textXs).LineHeight(cvCrewLh5/textXs).TextColor(p.MutedForeground).
@@ -1497,7 +1494,7 @@ func (a *App) cvCrewNodeCard(c *ui.Context, p *theme.Palette, mv *cvCrewMV, row 
 						tb.Transition(colorFade(hoverDuration))
 						tb.Children(func() {
 							ch := ui.Icon(c, cvciChevronRight).Size(10.5, 10.5).TextColor(fg)
-							ch.Rotate(ch.AnimateWith(cvCrewRotKey{}, 90*boolf(expanded), cvHarnessRotate, twDefault))
+							foldTurn(c, ch, expanded, 0, 90)
 						})
 						toggleBtn = tb
 					}
@@ -1558,7 +1555,7 @@ func (a *App) cvCrewNodeCard(c *ui.Context, p *theme.Palette, mv *cvCrewMV, row 
 		// Expanded details drawer: extra fields only (deliverable, distinct input, model, artifacts).
 		hasDrawer := row.deliverable != "" || row.inputDetail != "" || row.model != "" || row.artifacts != ""
 		if hasDrawer {
-			a.cvHarnessCollapse(c, "nd:"+row.key, expanded, func() {
+			cvHarnessCollapse(c, "nd:"+row.key, expanded, func() {
 				ui.Column(c).Padding(6, 8, 7, 8).Gap(5).
 					BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.4)).Children(func() {
 					if row.deliverable != "" {

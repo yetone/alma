@@ -15,6 +15,40 @@ enum AgentRowMetrics {
     static let height: CGFloat = 44
 }
 
+/// Where a row keeps room for its fold button: before what the row says at
+/// its end, so that the galaxies, dots and times of every row stand on one
+/// line down the list. The button can't stand in the row itself, which is one
+/// button: the row lays out a seat (`foldSeat`), and the button lies over it
+/// (`foldButton`).
+extension HorizontalAlignment {
+    private enum FoldSeat: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[HorizontalAlignment.center] }
+    }
+    static let foldSeat = HorizontalAlignment(FoldSeat.self)
+}
+
+extension VerticalAlignment {
+    private enum FoldSeat: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
+    }
+    static let foldSeat = VerticalAlignment(FoldSeat.self)
+}
+
+extension View {
+    /// The room a fold button takes in its row, given what the button draws.
+    func foldSeat() -> some View {
+        hidden()
+            .accessibilityHidden(true)
+            .alignmentGuide(HorizontalAlignment.foldSeat) { $0[HorizontalAlignment.center] }
+            .alignmentGuide(VerticalAlignment.foldSeat) { $0[VerticalAlignment.center] }
+    }
+
+    /// Lays the row's fold button over its seat.
+    func foldButton(@ViewBuilder _ button: () -> some View) -> some View {
+        overlay(alignment: Alignment(horizontal: .foldSeat, vertical: .foldSeat), content: button)
+    }
+}
+
 /// What stands at the left of a chat's row: in a list of every workspace's
 /// chats, whose it is; within one, what runs it.
 enum RowMark {
@@ -73,12 +107,7 @@ struct WorkspaceTile: View {
     @ViewBuilder
     private var picture: some View {
         if let icon {
-            Image(uiImage: icon)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .clipShape(RoundedRectangle(cornerRadius: size / 4, style: .continuous))
+            LogoPicture(icon: icon, size: size, radius: size / 4)
         } else {
             RoundedRectangle(cornerRadius: size / 4, style: .continuous)
                 .fill(Theme.Surface.composer)
@@ -99,13 +128,35 @@ struct WorkspaceTile: View {
         let letter = WorkspaceFace.letter(name)
         let key: AnyObject = icon ?? ("\(letter)·\(size)" as NSString)
         if let done = drawn.object(forKey: key) { return done }
+        let image: UIImage
+        if let icon, icon.logoTone != .plain {
+            // One for each look: the menu takes the one it opens in.
+            let both = UIImageAsset()
+            for dark in [false, true] {
+                both.register(drawMenuImage(icon: icon, letter: letter, size: size, plate: icon.logoTone.plate(dark: dark)),
+                              with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
+            }
+            image = both.image(with: .current)
+        } else {
+            image = drawMenuImage(icon: icon, letter: letter, size: size, plate: nil)
+        }
+        drawn.setObject(image, forKey: key)
+        return image
+    }
+
+    @MainActor private static func drawMenuImage(icon: UIImage?, letter: String, size: CGFloat, plate: UIColor?) -> UIImage {
         let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        let image = UIGraphicsImageRenderer(size: rect.size).image { ctx in
+        return UIGraphicsImageRenderer(size: rect.size).image { ctx in
             let shape = UIBezierPath(roundedRect: rect, cornerRadius: size / 4)
             if let icon {
                 shape.addClip()
+                if let plate {
+                    plate.setFill()
+                    shape.fill()
+                }
                 ctx.cgContext.interpolationQuality = .high
-                let k = min(size / max(icon.size.width, 1), size / max(icon.size.height, 1))
+                let side = plate == nil ? size : size * LogoTone.inset
+                let k = min(side / max(icon.size.width, 1), side / max(icon.size.height, 1))
                 let w = icon.size.width * k, h = icon.size.height * k
                 icon.draw(in: CGRect(x: (size - w) / 2, y: (size - h) / 2, width: w, height: h))
             } else {
@@ -116,8 +167,6 @@ struct WorkspaceTile: View {
                 text.draw(at: CGPoint(x: (size - s.width) / 2, y: (size - s.height) / 2))
             }
         }.withRenderingMode(icon == nil ? .alwaysTemplate : .alwaysOriginal)
-        drawn.setObject(image, forKey: key)
-        return image
     }
 }
 

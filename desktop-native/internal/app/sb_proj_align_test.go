@@ -70,8 +70,8 @@ func TestSbProjectListAligned(t *testing.T) {
 			}
 			return best
 		}
-		seg := row("Alma")
-		rows := []string{"Inbox"}
+		seg := row("Inbox") // the first tab
+		rows := []string{"Unsorted"}
 		if mode == "project" {
 			rows = []string{"Website", "Backend"}
 		}

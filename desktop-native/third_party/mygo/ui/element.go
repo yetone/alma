@@ -385,7 +385,9 @@ type node struct {
 	takesText  bool
 	noIME      bool // InputMethod(false)
 	copyData   func(parts []SelectedText) transfer.Data
-	linkURL    string // a Link's destination (LinkTarget), for LinkMenu
+	// selectThrough: Element.SelectThrough (alma patch).
+	selectThrough bool
+	linkURL       string // a Link's destination (LinkTarget), for LinkMenu
 
 	// Content.
 	spans    []Span // of a RichText

@@ -666,11 +666,7 @@ func (a *App) qwPaPlaceholderEditor(c *ui.Context, p *theme.Palette, ed *qwPaEdi
 			if qwPaGhost(c.Key("rm"), p, qwPaTrash2, 14, 22.75, T("common.delete", "Delete"), p.Destructive, false).Height(26).Clicked() {
 				removed = true
 			}
-			chev := qwPaChevronDown
-			if expanded {
-				chev = qwPaChevronUp
-			}
-			ui.Icon(c, chev).Size(16, 16).TextColor(p.Foreground).Shrink(0)
+			foldTurn(c, ui.Icon(c, qwPaChevronDown).Size(16, 16).TextColor(p.Foreground).Shrink(0), expanded, 0, 180)
 		})
 		if head.Clicked() && !removed {
 			if expanded {
@@ -679,137 +675,136 @@ func (a *App) qwPaPlaceholderEditor(c *ui.Context, p *theme.Palette, ed *qwPaEdi
 				ed.expanded = ph.ID
 			}
 		}
-		if !expanded || removed {
-			return
-		}
-		ui.Column(c.Key("body")).Padding(9.75).Gap(9.75).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-			grid := func(l, r func()) {
-				ui.Row(c).Gap(9.75).AlignItems(ui.Start).Children(func() {
-					ui.Column(c.Key("l")).Grow(1).Basis(0).MinWidth(0).Children(l)
-					ui.Column(c.Key("r")).Grow(1).Basis(0).MinWidth(0).Children(r)
-				})
-			}
-			// m2: h-8 under the density CSS is 29.25 tall, rounded-md.
-			small := func(e ui.Element) ui.Element { return e.Height(swControlH).Radius(radiusMd).FillWidth() }
-			grid(func() {
-				qwPaField(c, p, T("promptApps.placeholder.name", "Variable Name"), true, func() {
-					in := small(g5Input(c.Key("name"), p, &ph.Name, "variable_name")).Font(theme.FontMono)
-					_ = in
-					ph.Name = strings.Map(func(r rune) rune {
-						if unicode.IsSpace(r) {
-							return '_'
-						}
-						return r
-					}, ph.Name)
-				})
-			}, func() {
-				qwPaField(c, p, T("promptApps.placeholder.type", "Type"), true, func() {
-					opts := make([]selOpt, len(qwPaTypes))
-					for j, t := range qwPaTypes {
-						opts[j] = selOpt{t, qwPaTypeLabel(t)}
-					}
-					// SelectTrigger is w-fit: a row keeps it its own width.
-					ui.Row(c).Children(func() {
-						if v, ok := ed.sw.sSelect(c, p, "type-"+ph.ID, ph.Type, opts); ok {
-							ph.Type = v
-						}
+		foldBody(c, "body", expanded && !removed, foldOpts{}, func(in ui.Element, _ bool) {
+			in.Padding(9.75).Gap(9.75).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+				grid := func(l, r func()) {
+					ui.Row(c).Gap(9.75).AlignItems(ui.Start).Children(func() {
+						ui.Column(c.Key("l")).Grow(1).Basis(0).MinWidth(0).Children(l)
+						ui.Column(c.Key("r")).Grow(1).Basis(0).MinWidth(0).Children(r)
 					})
-				})
-			})
-			grid(func() {
-				qwPaField(c, p, T("promptApps.placeholder.label", "Display Label"), true, func() {
-					small(g5Input(c.Key("label"), p, &ph.Label, T("promptApps.enterTopic", "Enter topic...")))
-				})
-			}, func() {
-				qwPaField(c, p, T("promptApps.placeholder.placeholderText", "Placeholder Text"), true, func() {
-					small(g5Input(c.Key("ph"), p, &ph.Placeholder, T("promptApps.typeHere", "Type here...")))
-				})
-			})
-			if qwPaSwitchRowXs(c.Key("req"), p, ph.Required, T("promptApps.placeholder.required", "Required")) {
-				ph.Required = !ph.Required
-			}
-			switch ph.Type {
-			case "select":
-				d := ed.draft(ph.ID, "options", strings.Join(ph.Options, "\n"))
-				qwPaField(c.Key("opts"), p, T("promptApps.placeholder.options", "Options (one per line)"), true, func() {
-					ta := g5Textarea(c, p, d, "Option 1\nOption 2\nOption 3", 80).Lines(1, 1000).Radius(radiusMd) // m2: min-h-[80px], field-sizing-content
-					lines := strings.Split(strings.ReplaceAll(*d, "\r\n", "\n"), "\n")
-					if ta.Focused() {
-						ph.Options = lines
-					} else {
-						// onBlur: trimmed, empty lines dropped.
-						var clean []string
-						for _, l := range lines {
-							if l = strings.TrimSpace(l); l != "" {
-								clean = append(clean, l)
+				}
+				// m2: h-8 under the density CSS is 29.25 tall, rounded-md.
+				small := func(e ui.Element) ui.Element { return e.Height(swControlH).Radius(radiusMd).FillWidth() }
+				grid(func() {
+					qwPaField(c, p, T("promptApps.placeholder.name", "Variable Name"), true, func() {
+						in := small(g5Input(c.Key("name"), p, &ph.Name, "variable_name")).Font(theme.FontMono)
+						_ = in
+						ph.Name = strings.Map(func(r rune) rune {
+							if unicode.IsSpace(r) {
+								return '_'
 							}
-						}
-						ph.Options = clean
-						if j := strings.Join(clean, "\n"); j != *d {
-							*d = j
-						}
-					}
-				})
-			case "number":
-				grid(func() {
-					d := ed.draft(ph.ID, "min", qwPaNumStr(ph.Min))
-					qwPaField(c, p, T("promptApps.placeholder.min", "Min"), true, func() {
-						small(g5Input(c.Key("min"), p, d, ""))
-					})
-					ph.Min = qwPaParseNum(*d)
-				}, func() {
-					d := ed.draft(ph.ID, "max", qwPaNumStr(ph.Max))
-					qwPaField(c, p, T("promptApps.placeholder.max", "Max"), true, func() {
-						small(g5Input(c.Key("max"), p, d, ""))
-					})
-					ph.Max = qwPaParseNum(*d)
-				})
-			case "file", "image":
-				grid(func() {
-					ex := "*/*"
-					if ph.Type == "image" {
-						ex = "image/*"
-					}
-					qwPaField(c, p, T("promptApps.placeholder.accept", "Accept (MIME types)"), true, func() {
-						small(g5Input(c.Key("accept"), p, &ph.Accept, ex))
+							return r
+						}, ph.Name)
 					})
 				}, func() {
-					if ph.Type == "file" {
-						ui.Box(c).Padding(16.25, 0, 0, 0).Children(func() {
-							if qwPaSwitchRowXs(c.Key("multi"), p, ph.Multiple, T("promptApps.placeholder.multiple", "Allow Multiple")) {
-								ph.Multiple = !ph.Multiple
+					qwPaField(c, p, T("promptApps.placeholder.type", "Type"), true, func() {
+						opts := make([]selOpt, len(qwPaTypes))
+						for j, t := range qwPaTypes {
+							opts[j] = selOpt{t, qwPaTypeLabel(t)}
+						}
+						// SelectTrigger is w-fit: a row keeps it its own width.
+						ui.Row(c).Children(func() {
+							if v, ok := ed.sw.sSelect(c, p, "type-"+ph.ID, ph.Type, opts); ok {
+								ph.Type = v
 							}
 						})
-					}
+					})
 				})
-			}
-			switch ph.Type {
-			case "text", "textarea", "number":
-				d := ed.draft(ph.ID, "default", qwPaAnyStr(ph.DefaultValue))
-				qwPaField(c.Key("def"), p, T("promptApps.placeholder.defaultValue", "Default Value"), true, func() {
-					if ph.Type == "textarea" {
-						g5Textarea(c, p, d, "", 60).Lines(1, 1000).Radius(radiusMd) // m2: min-h-[60px], field-sizing-content
-					} else {
-						small(g5Input(c, p, d, ""))
-					}
+				grid(func() {
+					qwPaField(c, p, T("promptApps.placeholder.label", "Display Label"), true, func() {
+						small(g5Input(c.Key("label"), p, &ph.Label, T("promptApps.enterTopic", "Enter topic...")))
+					})
+				}, func() {
+					qwPaField(c, p, T("promptApps.placeholder.placeholderText", "Placeholder Text"), true, func() {
+						small(g5Input(c.Key("ph"), p, &ph.Placeholder, T("promptApps.typeHere", "Type here...")))
+					})
 				})
-				if ph.Type == "number" {
-					if f, err := strconv.ParseFloat(strings.TrimSpace(*d), 64); err == nil {
-						ph.DefaultValue = f
-					} else if *d == "" {
-						if ph.DefaultValue != nil {
-							ph.DefaultValue = float64(0) // Number('')
+				if qwPaSwitchRowXs(c.Key("req"), p, ph.Required, T("promptApps.placeholder.required", "Required")) {
+					ph.Required = !ph.Required
+				}
+				switch ph.Type {
+				case "select":
+					d := ed.draft(ph.ID, "options", strings.Join(ph.Options, "\n"))
+					qwPaField(c.Key("opts"), p, T("promptApps.placeholder.options", "Options (one per line)"), true, func() {
+						ta := g5Textarea(c, p, d, "Option 1\nOption 2\nOption 3", 80).Lines(1, 1000).Radius(radiusMd) // m2: min-h-[80px], field-sizing-content
+						lines := strings.Split(strings.ReplaceAll(*d, "\r\n", "\n"), "\n")
+						if ta.Focused() {
+							ph.Options = lines
+						} else {
+							// onBlur: trimmed, empty lines dropped.
+							var clean []string
+							for _, l := range lines {
+								if l = strings.TrimSpace(l); l != "" {
+									clean = append(clean, l)
+								}
+							}
+							ph.Options = clean
+							if j := strings.Join(clean, "\n"); j != *d {
+								*d = j
+							}
 						}
+					})
+				case "number":
+					grid(func() {
+						d := ed.draft(ph.ID, "min", qwPaNumStr(ph.Min))
+						qwPaField(c, p, T("promptApps.placeholder.min", "Min"), true, func() {
+							small(g5Input(c.Key("min"), p, d, ""))
+						})
+						ph.Min = qwPaParseNum(*d)
+					}, func() {
+						d := ed.draft(ph.ID, "max", qwPaNumStr(ph.Max))
+						qwPaField(c, p, T("promptApps.placeholder.max", "Max"), true, func() {
+							small(g5Input(c.Key("max"), p, d, ""))
+						})
+						ph.Max = qwPaParseNum(*d)
+					})
+				case "file", "image":
+					grid(func() {
+						ex := "*/*"
+						if ph.Type == "image" {
+							ex = "image/*"
+						}
+						qwPaField(c, p, T("promptApps.placeholder.accept", "Accept (MIME types)"), true, func() {
+							small(g5Input(c.Key("accept"), p, &ph.Accept, ex))
+						})
+					}, func() {
+						if ph.Type == "file" {
+							ui.Box(c).Padding(16.25, 0, 0, 0).Children(func() {
+								if qwPaSwitchRowXs(c.Key("multi"), p, ph.Multiple, T("promptApps.placeholder.multiple", "Allow Multiple")) {
+									ph.Multiple = !ph.Multiple
+								}
+							})
+						}
+					})
+				}
+				switch ph.Type {
+				case "text", "textarea", "number":
+					d := ed.draft(ph.ID, "default", qwPaAnyStr(ph.DefaultValue))
+					qwPaField(c.Key("def"), p, T("promptApps.placeholder.defaultValue", "Default Value"), true, func() {
+						if ph.Type == "textarea" {
+							g5Textarea(c, p, d, "", 60).Lines(1, 1000).Radius(radiusMd) // m2: min-h-[60px], field-sizing-content
+						} else {
+							small(g5Input(c, p, d, ""))
+						}
+					})
+					if ph.Type == "number" {
+						if f, err := strconv.ParseFloat(strings.TrimSpace(*d), 64); err == nil {
+							ph.DefaultValue = f
+						} else if *d == "" {
+							if ph.DefaultValue != nil {
+								ph.DefaultValue = float64(0) // Number('')
+							}
+						}
+					} else if *d != "" || ph.DefaultValue != nil {
+						ph.DefaultValue = *d
 					}
-				} else if *d != "" || ph.DefaultValue != nil {
-					ph.DefaultValue = *d
+				case "checkbox":
+					on := ph.DefaultValue == true
+					if qwPaSwitchRowXs(c.Key("defc"), p, on, T("promptApps.placeholder.defaultChecked", "Default Checked")) {
+						ph.DefaultValue = !on
+					}
 				}
-			case "checkbox":
-				on := ph.DefaultValue == true
-				if qwPaSwitchRowXs(c.Key("defc"), p, on, T("promptApps.placeholder.defaultChecked", "Default Checked")) {
-					ph.DefaultValue = !on
-				}
-			}
+			})
 		})
 	})
 	return removed

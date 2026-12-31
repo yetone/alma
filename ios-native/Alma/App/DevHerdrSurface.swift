@@ -24,7 +24,8 @@ import SwiftUI
 /// its first turn, and asking for one makes another after its last reply,
 /// 2s on (as Claude Code's away summary); =none: the Mac is too old (404).
 /// ALMA_DEV_HERDR_ICONS=1: the Mac found a logo in alma's folder (w1); the
-/// other workspaces wear their letter.
+/// other workspaces wear their letter. =mark: and in w2's a black mark with
+/// nothing behind it, which stands on a plate in dark.
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived;
 /// =many: it opens with enough chats for its search field.
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
@@ -480,6 +481,18 @@ enum DevHerdrFixture {
             c.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
             UIColor.white.setFill()
             c.cgContext.fillEllipse(in: CGRect(x: 16, y: 16, width: 32, height: 32))
+        }
+        return "data:image/png;base64," + png.base64EncodedString()
+    }
+
+    /// A black ring with nothing behind it.
+    @MainActor static func blackMark() -> String {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 96, height: 96), format: format).pngData { c in
+            UIColor(red: 0.12, green: 0.11, blue: 0.10, alpha: 1).setStroke()
+            c.cgContext.setLineWidth(14)
+            c.cgContext.strokeEllipse(in: CGRect(x: 12, y: 12, width: 72, height: 72))
         }
         return "data:image/png;base64," + png.base64EncodedString()
     }
@@ -1753,8 +1766,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             var recaps = DevHerdrFixture.recaps
             if method != "POST" { recaps.removeLast() }
             json = ["session_id": .string("s-" + pane), "recaps": .array(recaps), "made": .bool(method == "POST")]
-        } else if path.hasPrefix("/api/herdr/workspace-icons"), ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ICONS"] == "1" {
-            json = ["icons": ["w1": .string(await DevHerdrFixture.logo())]]
+        } else if path.hasPrefix("/api/herdr/workspace-icons"), let icons = ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ICONS"] {
+            var found: [String: JSONValue] = ["w1": .string(await DevHerdrFixture.logo())]
+            if icons == "mark" { found["w2"] = .string(await DevHerdrFixture.blackMark()) }
+            json = ["icons": .object(found)]
         } else if path.hasPrefix("/api/herdr/landed") {
             if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LANDED"] == "none" { return HTTPResponse(status: 404, headers: [:], body: Data()) }
             json = ["landed": DevHerdrFixture.landed]
@@ -1790,6 +1805,10 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             if q.contains(where: { $0.name == "since" }) {
                 json = ["page": ["start": .number(Double(n)), "end": 1_000_000, "items": []], "session_id": "s-p4"]
             } else {
+                // ALMA_DEV_HERDR_OLDER_MS: how long an earlier page takes.
+                if q.contains(where: { $0.name == "before" }), let ms = Int(ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_OLDER_MS"] ?? "") {
+                    try await Task.sleep(for: .milliseconds(ms))
+                }
                 json = ["page": DevHerdrFixture.richPage(
                     n,
                     before: q.first { $0.name == "before" }?.value.flatMap(Int.init),

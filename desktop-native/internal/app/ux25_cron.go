@@ -383,17 +383,16 @@ func (a *App) cronTaskRow(c *ui.Context, p *theme.Palette, st *cronState, i int,
 			a.cronToggle(st, i)
 		}
 	}
-	if open {
-		it.below = func() {
-			if j.Enabled && j.NextRunAt != nil {
-				if t := sbParseTime(*j.NextRunAt).Local(); t.After(now) {
-					g4Xs(c, T("settings.cron.nextAt", "Next run {{time}}", "time", t.Format("2006-01-02 15:04:05 MST")), p.MutedForeground)
-				}
+	it.folds, it.open = true, open
+	it.below = func() {
+		if j.Enabled && j.NextRunAt != nil {
+			if t := sbParseTime(*j.NextRunAt).Local(); t.After(now) {
+				g4Xs(c, T("settings.cron.nextAt", "Next run {{time}}", "time", t.Format("2006-01-02 15:04:05 MST")), p.MutedForeground)
 			}
-			a.cronRunsView(c, p, st.runs[j.ID], now)
-			if st.bot == nil {
-				a.cronTaskMore(c, p, st, j)
-			}
+		}
+		a.cronRunsView(c, p, st.runs[j.ID], now)
+		if st.bot == nil {
+			a.cronTaskMore(c, p, st, j)
 		}
 	}
 	a2Mark(c, p, "settings-cron-"+j.ID, sItemRow(c, p, "", it)) // a Settings search hit names the job (settings_search.go)

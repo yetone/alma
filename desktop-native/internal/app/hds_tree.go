@@ -172,7 +172,7 @@ func (v *hdsTreeView) inside(f *herdr.TreeFolder) {
 	}
 	for _, id := range f.Rows {
 		u := v.units[id]
-		w := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem())
+		w := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(v.a.hdsGroupMotion())
 		if a.hdsCullUnit(w, "tr", v.sel, u, v.active) { // hds_cull.go: out of sight
 			continue
 		}

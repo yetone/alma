@@ -108,7 +108,7 @@ func TestSbProjectHeaderWorkingAlignment(t *testing.T) {
 		t.Fatalf("collapsed chats should be hidden; texts: %q", tt.Texts())
 	}
 	rowRect := widest(tt, "思考过程不折叠讨论")
-	hdrRect := widest(tt, "Uncategorized")
+	hdrRect := widest(tt, "Chats")
 	if rowRect.W == 0 || hdrRect.W == 0 {
 		t.Fatalf("missing open row %+v or header %+v", rowRect, hdrRect)
 	}
@@ -168,7 +168,7 @@ func TestSbProjectHeaderWorkingAlignment(t *testing.T) {
 		return false
 	}
 	diagHdr := widest(tt, "diag-test")
-	uncatHdr := widest(tt, "Uncategorized")
+	uncatHdr := widest(tt, "Chats")
 	openRow := widest(tt, "思考过程不折叠讨论")
 	if !hasOnRow(diagHdr) || !hasOnRow(uncatHdr) || !hasOnRow(openRow) {
 		t.Fatalf("missing spinner on diagHdr=%+v uncatHdr=%+v openRow=%+v; rightEdge=%+v", diagHdr, uncatHdr, openRow, rightEdge)

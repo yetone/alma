@@ -359,11 +359,10 @@ func (a *App) rcFootHost() (footHost, bool) {
 			r.rcPreload()
 			r.hdsLoadMachines(r.hdsLocal())
 		},
-		count: r.rcUnread,
-		pick: func(id string) {
-			r.updRestoreUserNav()
-			r.rcSelect(id)
-		},
+		count:  r.rcUnread,
+		all:    r.rcAllOn(),
+		setAll: func() { r.rcSetAll(true) }, // rc_allhosts.go
+		pick:   r.rcShowHost,
 		add: func() {
 			r.rc.forChat = true
 			r.hdmOpenAdd()
@@ -379,7 +378,7 @@ func (a *App) rcFootHost() (footHost, bool) {
 func (a *App) rcFootComputer(c *ui.Context, p *theme.Palette, f footHost) {
 	r := a.rcRoot()
 	a.footComputer(c, p, f)
-	r.hdmManage(c, p, "rc", f.hosts, r.rcSelect)
+	r.hdmManage(c, p, "rc", f.hosts, r.rcShowHost)
 	var store *herdr.Store
 	if f.cur != nil {
 		store, _ = r.hdsWatch(f.cur.ID)

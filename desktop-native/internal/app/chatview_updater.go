@@ -53,6 +53,7 @@ type cvAppState struct {
 	space     cvSpaceCount
 	started   bool
 	mainShown bool
+	coverAt   time.Time // the first launch's cover went up (cvOnbCover)
 }
 
 var (
@@ -65,7 +66,7 @@ func (a *App) cvApp() *cvAppState {
 	defer cvAppStatesMu.Unlock()
 	st := cvAppStates[a]
 	if st == nil {
-		st = &cvAppState{mainShown: true}
+		st = &cvAppState{mainShown: a.rc.parent != nil || !cvOnbFirstLaunch()}
 		cvAppStates[a] = st
 	}
 	return st
