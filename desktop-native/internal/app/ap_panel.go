@@ -190,7 +190,7 @@ func (a *App) apExpandMermaid(code string) {
 	if s.byID[id] == nil {
 		back.added = id
 	}
-	a.apOpenArtifact(apArtifact{id: id, typ: "mermaid", title: "Mermaid Diagram", lang: "mermaid", content: code})
+	a.apOpenArtifact(apArtifact{id: id, typ: "mermaid", title: i18n.T("artifact.types.mermaid", "Mermaid Diagram"), lang: "mermaid", content: code})
 	*s.view(id) = apViewState{zoom: 1, svgZoom: 1}
 	s.mode, s.full, s.back = "preview", true, back
 }
@@ -391,9 +391,25 @@ func (a *App) apPanel(c *ui.Context, p *theme.Palette) {
 	if wasAnimating && !s.animating {
 		c.Invalidate()
 	}
-	box.Width(w).FillHeight().Shrink(0).Clip().Background(p.Background).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.5))
+	if qq2006On() {
+		box.Width(w).FillHeight().Shrink(0).Clip().Background(ui.Transparent).BorderWidth(0)
+	} else {
+		box.Width(w).FillHeight().Shrink(0).Clip().Background(p.Background).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(0.5))
+	}
 	box.Children(func() {
-		a.apBody(c, p, s, false)
+		if qq2006On() {
+			title := i18n.T("artifactsUi.title", "Artifact")
+			if art := s.activeArt(); art != nil && art.title != "" {
+				title = art.title
+			}
+			a.qq2006SideWindow(c, p, "qq-ap", title, false, nil, func() { s.open = false }, func() {
+				qq2006BevelWell(ui.Column(c.Key("qq-ap-well")).Grow(1).FillWidth().MinHeight(0).Margin(4).Clip(), qqC.white).Children(func() {
+					a.apBody(c, p, s, false)
+				})
+			})
+		} else {
+			a.apBody(c, p, s, false)
+		}
 		a.apResize(c, p, s, maxW)
 	})
 }

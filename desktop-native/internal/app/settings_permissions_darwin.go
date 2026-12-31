@@ -17,6 +17,14 @@ func init() {
 		permLoad()
 		permAXPrompt()
 	}
+	// The request alone, no System Settings over the Mac's screen: whoever
+	// asked is at the phone.
+	slAskScreen = func() {
+		permLoad()
+		if permCGRequest != nil && !permScreenGranted() {
+			permCGRequest()
+		}
+	}
 }
 
 // The macOS TCC calls platformPermissions.ts makes through Electron:

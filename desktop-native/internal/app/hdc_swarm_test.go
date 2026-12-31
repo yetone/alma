@@ -228,6 +228,7 @@ func TestHdcSwarmPostAvatarAtTheTop(t *testing.T) {
 	if err := tt.Click("More"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
 	after, _ := tt.Find("tester")
 	if after.Y <= before.Y+20 {
 		t.Errorf("More moved the next post from %.1f to %.1f, want it well down", before.Y, after.Y)
@@ -236,6 +237,7 @@ func TestHdcSwarmPostAvatarAtTheTop(t *testing.T) {
 	if err := tt.Click("Show less"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
 	if back, _ := tt.Find("tester"); back.Y != before.Y {
 		t.Errorf("Show less left the next post at %.1f, want %.1f", back.Y, before.Y)
 	}

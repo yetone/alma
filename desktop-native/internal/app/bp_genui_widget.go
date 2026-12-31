@@ -112,8 +112,8 @@ func (a *App) bpWidgetFor(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 	})
 }
 
-// bpWidgetWithMeta renders a sandboxed widget wrapped in the Artifact Card
-// Frame (title bar, Open in Browser, one-click Share).
+// bpWidgetWithMeta renders a sandboxed widget under its title, with Open in
+// Browser and one-click Share (bpCardFrame).
 func (a *App) bpWidgetWithMeta(c *ui.Context, p *theme.Palette, key string, in *bpgInput, streaming bool, owner string, prompt func(string), meta bpgCardMeta) {
 	st := a.bpg()
 	w := st.widgets[key]
@@ -177,23 +177,18 @@ func bpgOpacity(ready bool) float32 {
 	return 0
 }
 
-// bpgLoadingBox is the "Sketching pixels..." box: a pulsing primary bar
-// over the spinning loader and the phrase, which turns every 1.8s.
+// bpgLoadingBox is the "Sketching pixels..." line while a page loads, as
+// tall and as quiet as a run of steps' line.
 func bpgLoadingBox(c *ui.Context, p *theme.Palette, since time.Time) {
-	ui.Column(c.Key("bpg-loading")).Radius(12.125).Border(1, p.Border.Alpha(0.6)).Background(p.Muted.Alpha(0.3)).Clip().Children(func() {
-		bar := ui.Box(c).Height(1.625).LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-			{Color: p.Primary.Alpha(0.4), At: 0}, {Color: p.Primary, At: 0.5}, {Color: p.Primary.Alpha(0.4), At: 1}}})
-		cosPaintPulse(bar)
-		ui.Row(c).Padding(9.75, 13).Gap(9.75).AlignItems(ui.Center).Children(func() {
-			ic := ui.Icon(c, bpgLoader2).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-			ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
-			el := time.Since(since)
-			i := int(el/bpgPhraseDur) % len(bpgPhrases)
-			// The next phrase: the spinner and the bar no longer build the
-			// view on every frame, so ask for the build it shows in.
-			c.After(bpgPhraseDur - el%bpgPhraseDur + 5*time.Millisecond)
-			ui.Text(c, bpgPhrases[i]).FontSize(13).LineHeight(1.4).FontWeight(500).TextColor(p.MutedForeground)
-		})
+	ui.Row(c.Key("bpg-loading")).Height(chatLine).Gap(chatStep).AlignItems(ui.Center).Children(func() {
+		ic := ui.Icon(c, bpgLoader2).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
+		ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
+		el := time.Since(since)
+		i := int(el/bpgPhraseDur) % len(bpgPhrases)
+		// The next phrase: the spinner no longer builds the view on every
+		// frame, so ask for the build it shows in.
+		c.After(bpgPhraseDur - el%bpgPhraseDur + 5*time.Millisecond)
+		ui.Text(c, bpgPhrases[i]).FontSize(msgProseCodeSize).LineHeight(msgProseCodeLine).TextColor(p.MutedForeground)
 	})
 }
 
@@ -644,7 +639,7 @@ func bpgHead(t bpgThemeSnap) string {
 	}
 	return "<!DOCTYPE html>\n<html" + attr + ">\n<head>\n<meta charset=\"utf-8\">\n" +
 		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<style>" +
-		bpgThemeCSS + bpgFormCSSHead + bpgSVGCSS + bpgFormCSSTail + "</style>\n<style id=\"alma-theme\">" + bpgThemeRules(t) + "</style>\n</head>\n"
+		bpgThemeCSS + bpgFormCSSHead + bpgSVGCSS + bpgFormCSSTail + bpgProseCSS + "</style>\n<style id=\"alma-theme\">" + bpgThemeRules(t) + "</style>\n</head>\n"
 }
 
 // bpgThemeRules is the part of the head that follows the host theme: the
@@ -660,6 +655,8 @@ func bpgThemeRules(t bpgThemeSnap) string {
 		css += bpgLonghornCSS
 	case "longhorn-dark":
 		css += bpgLonghornDarkCSS
+	case "qq2006":
+		css += bpgQQ2006CSS
 	}
 	return css
 }

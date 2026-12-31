@@ -93,7 +93,7 @@ func TestChangedFilesList(t *testing.T) {
 			if err := tt.Click(head); err != nil {
 				t.Fatal(err)
 			}
-			rfFrames(tt, 5)
+			rfFrames(tt, 60)
 			if tt.HasText("README.md") {
 				t.Errorf("%s: the header did not fold the list", scheme)
 			}

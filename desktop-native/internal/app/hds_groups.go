@@ -9,7 +9,6 @@ package app
 import (
 	"context"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -475,7 +474,7 @@ func (a *App) hdsRenderBlocks(c *ui.Context, p *theme.Palette, sel hdsSel, keyPr
 			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 				space = w.Title()
 			}
-			el := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(hdsItem())
+			el := ui.Column(c.Key("row:" + id)).Shrink(0).Radius(7).Transition(a.hdsGroupMotion())
 			if trackRowAt {
 				if r := el.LayoutBounds(); r.H > 0 {
 					s.rowAt[id] = r.Y
@@ -522,7 +521,7 @@ func (a *App) hdsRenderAlmaLegionBlock(c *ui.Context, p *theme.Palette, sel hdsS
 		active := cv.RowID() == activeTab
 		return a.hdsRowFoldable(c, p, sel, cv, space, showProject, active, muted, now, &hdsRowFold{hideMark: true}, dim)
 	}
-	el := ui.Column(c.Key(keyPrefix + ":lgalma:" + tree.LeadRef)).Shrink(0).Radius(7).Transition(hdsItem())
+	el := ui.Column(c.Key(keyPrefix + ":lgalma:" + tree.LeadRef)).Shrink(0).Radius(7).Transition(a.hdsGroupMotion())
 	if trackRowAt && len(units) > 0 {
 		if r := el.LayoutBounds(); r.H > 0 {
 			s.rowAt[units[0].Lead.RowID()] = r.Y
@@ -549,19 +548,8 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 	singleWS, multiWS := hdsGroupWorkspaceSummary(snap, blk.Units)
 	memberShowProject := showProject && multiWS
 
-	// Build visible members: all when expanded, or only the active chat when collapsed.
-	visible := blk.Units
-	if collapsed {
-		visible = nil
-		for _, u := range blk.Units {
-			if hdsUnitHasActive(u, activeTab) {
-				visible = append(visible, u)
-			}
-		}
-	}
-
 	gKey := keyPrefix + ":grp:" + g.ID
-	ui.Column(c.Key(gKey)).Shrink(0).Margin(0, 0, 2, 0).Transition(hdsItem()).Children(func() {
+	ui.Column(c.Key(gKey)).Shrink(0).Margin(0, 0, 2, 0).Transition(a.hdsGroupMotion()).Children(func() {
 		head := a.hdsGroupHeader(c, p, sel, gKey, g, blk.Units, singleWS, showProject && !multiWS, collapsed)
 		above := float32(0)
 		if head.Valid() {
@@ -569,44 +557,35 @@ func (a *App) hdsRenderGroupBlock(c *ui.Context, p *theme.Palette, sel hdsSel, k
 				above = max(0, h-20)
 			}
 		}
-		renderMembers := func(list []hdsUnit) {
-			for i, u := range list {
-				u := u
-				id := u.Lead.RowID()
-				space := ""
-				if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
-					space = w.Title()
-				}
-				topReach := float32(0)
-				if i == 0 {
-					topReach = above
-				}
-				last := i == len(list)-1
-				el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, hdsKidIndent).Transition(hdsItem())
-				if trackRowAt {
-					if r := el.LayoutBounds(); r.H > 0 {
-						s.rowAt[id] = r.Y
-					}
-				}
-				if a.hdsCullUnit(el, keyPrefix, sel, &u, activeTab) {
-					continue
-				}
-				el.Children(func() {
-					hdsKidLink(c, p, topReach, last)
-					hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, memberShowProject, activeTab, now, dim) })
-				})
+		// Shut, the open chat stays in sight under the group.
+		units := blk.Units
+		stays := func(i int) bool { return hdsUnitHasActive(units[i], activeTab) }
+		if sbFoldKept(c, gKey+"-body", !collapsed, above, a.hdsGroupMotion, len(units), func(i int) string { return units[i].Lead.RowID() }, stays, func(i int, first, last bool) {
+			u := units[i]
+			id := u.Lead.RowID()
+			space := ""
+			if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
+				space = w.Title()
 			}
-		}
-		if collapsed {
-			if len(visible) > 0 {
-				renderMembers(visible)
+			topReach := float32(0)
+			if first {
+				topReach = above
 			}
-		} else {
-			if hdsReveal(c, gKey+"-body", true, func(body ui.Element) {
-				body.Children(func() { renderMembers(visible) })
-			}) {
-				s.folding = true
+			el := ui.Column(c.Key("row:"+id)).Shrink(0).Padding(0, 0, 0, sbHeadKidIn())
+			if trackRowAt {
+				if r := el.LayoutBounds(); r.H > 0 {
+					s.rowAt[id] = r.Y
+				}
 			}
+			if a.hdsCullUnit(el, keyPrefix, sel, &u, activeTab) {
+				return
+			}
+			el.Children(func() {
+				sbHeadKidLine(c, p, topReach, last)
+				hdsUnitIn(c).Children(func() { a.hdsUnitRows(c, p, sel, u, space, memberShowProject, activeTab, now, dim) })
+			})
+		}) {
+			s.folding = true
 		}
 	})
 }
@@ -619,13 +598,11 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 	}
 	menuOpen := s.ctxMenu != nil && s.ctxMenu.group != nil && s.ctxMenu.group.ID == g.ID
 
-	b := ui.ButtonBase(c.Key(key+"-head")).FillWidth().Shrink(0).Height(w3Num(mgRowH, 30)).
-		Radius(mgRowRadius).Padding(0, 8).Gap(6).AlignItems(ui.Center).Label(g.Name)
+	b := sbHeadRow(ui.ButtonBase(c.Key(key + "-head"))).FillWidth().Shrink(0).Label(g.Name) // sidebar_head.go
 	hov := (b.Hovered() && s.ctxMenu == nil) || menuOpen
 	if hov {
-		b.Background(hdsPick(p.Muted.Alpha(0.65), p.Foreground.Alpha(0.05)))
+		b.Background(sbHoverFill(p))
 	}
-	fg := hdsPick(p.Foreground.Alpha(0.9), p.Foreground.Alpha(0.88))
 	mutedFg := hdsPick(p.MutedForeground, p.Foreground.Alpha(0.45))
 
 	openMenu := func(mx, my float32) {
@@ -651,16 +628,8 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 
 	moreClicked := false
 	b.Children(func() {
-		rot := float32(0)
-		if collapsed {
-			rot = -90
-		}
-		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(12, 12).Shrink(0).TextColor(mutedFg)
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
-		ui.Text(c, g.Name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(fg).
-			Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		sbHeadLeadBare(c, p, !collapsed)
+		sbHeadName(c, p, g.Name).Grow(1)
 		if showSingleWS && singleWS != nil && singleWS.Title() != "" {
 			ui.Text(c, singleWS.Title()).FontSize(hdsSubFs()).LineHeight(1.4).TextColor(mutedFg.Alpha(0.75)).
 				Shrink(1).MaxLines(1).Ellipsis("…")
@@ -675,23 +644,15 @@ func (a *App) hdsGroupHeader(c *ui.Context, p *theme.Palette, sel hdsSel, key st
 				hdsStatusDot(c, p, herdr.StatusDone)
 			}
 		}
-		if hov {
-			mb := ui.ButtonBase(c.Key("more")).Size(20, 20).Radius(4).Shrink(0).
-				AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("herdr.groups.menu", "Group options"))
-			if mb.Hovered() {
-				mb.Background(p.Foreground.Alpha(0.08))
-			}
-			mb.Children(func() {
-				ui.Icon(c, hdsIMoreHorizontal).Size(13, 13).TextColor(mutedFg)
-			})
-			if mb.Clicked() {
-				moreClicked = true
-				bb := mb.Bounds()
-				openMenu(bb.X, bb.Y+bb.H+2)
-			}
-		} else {
-			ui.Text(c, strconv.Itoa(len(units))).FontSize(hdsSubFs()).LineHeight(1.5).
-				FontFeatures("tnum").TextColor(mutedFg).Shrink(0)
+		if !hov {
+			sbHeadCount(c, p, len(units)).MarginStart(6)
+			return
+		}
+		mb := sbHeadButton(c, p, "more", hdsIMoreHorizontal, i18n.T("herdr.groups.menu", "Group options")).MarginStart(6)
+		if mb.Clicked() {
+			moreClicked = true
+			bb := mb.Bounds()
+			openMenu(bb.X, bb.Y+bb.H+2)
 		}
 	})
 	if b.Clicked() && !moreClicked {

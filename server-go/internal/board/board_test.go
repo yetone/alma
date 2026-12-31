@@ -399,7 +399,7 @@ func TestG162Boards(t *testing.T) {
 	_, err = r.svc.UpdateBoard(id, in("parallel", -1))
 	wantErr(t, err, "parallel")
 	_, err = r.svc.UpdateBoard(id, in("agent", "gemini"))
-	wantErr(t, err, "claude, codex, pi or agy")
+	wantErr(t, err, "claude, codex, pi")
 
 	// A card id given as a board points at the card command (Discord: pseudoyu).
 	c, _ := r.add(id, "title", "A")

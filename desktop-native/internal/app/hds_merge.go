@@ -79,7 +79,7 @@ func (a *App) hdsSideHold() int {
 		return hdsHoldNone
 	}
 	route := r.cvRoute()
-	if hdsOnScreen(route) {
+	if hdsOnScreen(route) || route == ibxRoute {
 		return hdsHoldNone
 	}
 	switch r.hds.sideHold {
@@ -299,12 +299,13 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 		}
 		return nil
 	}
-	shown, more := hdsMergeShownBy(units, m.all, activeTab, func(u hdsUnit) string {
+	foldedLead := func(u hdsUnit) string {
 		if ld := leadOf(u); ld != nil && a.hdsAlmaLeadFolded(ld.id) {
 			return ld.id
 		}
 		return ""
-	})
+	}
+	shown, more := hdsMergeShownBy(units, m.all, activeTab, foldedLead)
 	var rows []herdr.Conversation
 	for _, u := range shown {
 		rows = append(rows, u.rows()...)
@@ -321,15 +322,31 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 	s.accW = hdsAccWidthGroups(c, now.UnixMilli(), rows)
 	s.inMerge, s.mergeFor = true, side
 	defer func() { s.inMerge, s.mergeFor = false, nil }()
+	s.folding = false
 	c.After(time.Minute - time.Duration(now.UnixNano())%time.Minute) // the times move on
-	ui.Column(c.Key("mg-herdr")).Shrink(0).Margin(0, 0, 6.5, 0).Children(func() {
-		if a.hdsFoldHead(c, p, "mg-herdr", "Herdr", len(units), blocked, m.folded) {
+	ui.Column(c.Key("mg-herdr")).Shrink(0).Children(func() {
+		h := sbHeadRow(ui.ButtonBase(c.Key("mg-herdr-head"))).FillWidth().Margin(0, 0, sbHeadUnder(), 0).Label("Herdr") // sidebar_head.go
+		if h.Hovered() {
+			h.Background(sbHoverFill(p))
+		}
+		h.Transition(colorFade(200 * time.Millisecond))
+		h.Children(func() {
+			sbHeadLead(c, p, !m.folded, func() { sbHeadIcon(c, p, luTerminal) })
+			sbHeadName(c, p, "Herdr").Grow(1)
+			if m.folded {
+				if blocked {
+					hdsStatusDot(c, p, herdr.StatusBlocked, "mg-herdr-count")
+				}
+				sbHeadCount(c, p, len(units)).MarginStart(6)
+			}
+		})
+		if h.Clicked() {
 			m.folded = !m.folded
 			hdsPrefFlag(hdsMergeFoldPref, m.folded)
 		}
 		hdsReveal(c, "mg-herdr-reveal", !m.folded, func(body ui.Element) {
 			body.Children(func() {
-				list := func() {
+				list := func(shown []hdsUnit, moving bool) {
 					var almaUnits map[string][]hdsUnit
 					if len(almaOwners) > 0 {
 						for _, u := range shown {
@@ -370,20 +387,28 @@ func (a *App) hdsMergeSection(c *ui.Context, p *theme.Palette) {
 						if w := snap.FindWorkspace(u.Lead.Tab.WorkspaceID); w != nil {
 							space = w.Title()
 						}
-						ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(hdsItem()).Children(func() {
+						motion := foldRide
+						if !moving {
+							motion = a.hdsGroupMotion()
+						}
+						ui.Column(c.Key("row:" + u.Lead.RowID())).Shrink(0).Radius(7).Transition(motion).Children(func() {
 							a.hdsUnitRows(c, p, sel, u, space, true, activeTab, now.UnixMilli(), false)
 						})
 					}
 				}
-				col := ui.Column(c.Key("mg-herdr-rows")).Shrink(0).Padding(2, 0, 0, 0)
+				col := ui.Column(c.Key("mg-herdr-rows")).Shrink(0).Padding(0, 0, sbNavSubGap, sbHeadInset())
 				col.Children(func() {
-					if m.all && more > 0 {
-						ui.Scroll(c.Key("mg-herdr-scroll")).FillWidth().MaxHeight(hdsMergeMaxH).Children(func() {
-							ui.Column(c.Key("mg-herdr-in")).FillWidth().Children(list)
-						})
-					} else {
-						list()
-					}
+					sbHeadRule(c, p, sbNavSubGap)
+					s.folding = foldPart(c, "mg-herdr-some", m.all || more == 0, 0, func(whole, moving bool) {
+						if whole && more > 0 {
+							every, _ := hdsMergeShownBy(units, true, activeTab, foldedLead)
+							ui.Scroll(c.Key("mg-herdr-scroll")).FillWidth().MaxHeight(hdsMergeMaxH).Children(func() {
+								ui.Column(c.Key("mg-herdr-in")).FillWidth().Children(func() { list(every, moving) })
+							})
+							return
+						}
+						list(shown, moving)
+					}) || s.folding
 					if more > 0 {
 						label := i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(more))
 						if m.all {

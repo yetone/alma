@@ -70,8 +70,8 @@ func TestSbGroupHeaderFreshThreadSwitchNoPanic(t *testing.T) {
 			tt.Advance(16 * time.Millisecond)
 			tt.Frame()
 
-			if tc.collapsing && a.sb.mo.closeID != "p2" {
-				t.Fatalf("expected p2 to be collapsing, closeID=%q", a.sb.mo.closeID)
+			if tc.collapsing && a.sb.mo.folds.proj.run("p:p2") == nil {
+				t.Fatal("expected p2 to be shutting")
 			}
 			if err := tt.Click("Existing chat"); err != nil {
 				t.Fatalf("click existing chat: %v", err)

@@ -32,6 +32,29 @@ Right-click a thread for options:
 - **Delete**: Remove permanently
 - **Pin**: Keep at top of list
 
+## Inbox
+
+With several chats and agents at work, the first tab of the sidebar, **Inbox**, gathers what waits for you. It covers your Alma chats, your bots and your [herdr agents](/features/herdr), with one row for each conversation:
+
+- **Needs you**: questions, tools that ask for permission, and agents stopped at a choice. A row leaves once you answer, or choose **Don't answer**. The number on the tab counts these.
+- **To read**: replies that finished while you were elsewhere. A row leaves once you have read it.
+
+The conversation opens on the right, where you can read and answer it without leaving the inbox. **Open chat** takes you to it.
+
+| Key | Action |
+|-----|--------|
+| `↑` / `↓` | Previous / next |
+| `1`–`9` | Pick an answer |
+| `Enter` | Send it, and go to the next |
+| `E` | Done |
+| `H` | Later |
+| `U` | Keep unread |
+| `Cmd/Ctrl + Z` | Undo |
+
+A question waits for a day. After that its turn is over, and your answer goes to the chat as a new message.
+
+To read unread messages in the inbox from the rest of Alma too, set **Settings → General → Clicking an unread message** to **Shows it in the inbox**.
+
 ## Thread Settings
 
 Each thread has its own settings:

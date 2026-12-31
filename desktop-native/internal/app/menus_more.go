@@ -67,19 +67,20 @@ type menusState struct {
 var pmArrow = svgLit(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="8" viewBox="0 0 16 8"><path d="M0 0 L8 8 L16 0 Z" fill="currentColor"/></svg>`)
 
 // palMoreButton is Sidebar's ··· trigger: Button variant="ghost"
-// size="icon" rounded-lg, bg-primary/15 (dark: /25) while the menu is
-// open. Hovering it opens the menu; leaving it schedules the close.
+// size="icon" rounded-lg, on the ground of the foot's other icons (footIcon)
+// while the menu is open. Hovering it opens the menu; leaving it schedules the close.
 func (a *App) palMoreButton(c *ui.Context, p *theme.Palette) ui.Element {
+	if b, ok := a.qq2006MoreButton(c, p); ok {
+		return b
+	}
 	m := &a.menus
 	label := "More"
 	b := ui.ButtonBase(c).Size(iconBtn, iconBtn).Radius(8.125).Label(label).Justify(ui.Center).AlignItems(ui.Center)
 	hovered := b.Hovered()
 	var bg ui.Color
 	switch {
-	case m.open && p.Dark:
-		bg = p.Primary.Alpha(0.25)
 	case m.open:
-		bg = p.Primary.Alpha(0.15)
+		bg = p.Foreground.Alpha(0.065)
 	case hovered:
 		bg = p.Muted.Alpha(0.5)
 	}
@@ -187,8 +188,13 @@ func (a *App) palMoreMenu(c *ui.Context, p *theme.Palette, anchor ui.Element) {
 		// 可以去掉吗？").
 		panel.Width(w).Padding(pmPad, pmPad, 6.5, pmPad).Gap(pmPad).Radius(mgPopRadius).
 			Background(p.Popover.Alpha(popAlpha(p))).BackdropBlur(24).Border(1, p.Border)
+		if qq2006On() {
+			panel.Width(w + 22).Padding(0).Gap(0).Background(w3Re(ui.Hex("#f2f8ff"))).Border(1, w3Re(qqC.frameOuter))
+		}
 		panel.Children(func() {
-			a.pmContent(c, p, open, retro)
+			qq2006MoreMenuWrap(c, func() {
+				a.pmContent(c, p, open, retro)
+			})
 			// The arrow: left clamped EDGE_PAD inside the bubble, bottom
 			// -(ARROW_HEIGHT-1), drop-shadow(0 1px 0 var(--border)).
 			al := max(pmEdge, min(ab.X+ab.W/2-left-pmArrowW/2, w-pmArrowW-pmEdge))

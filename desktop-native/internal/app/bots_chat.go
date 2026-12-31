@@ -279,13 +279,14 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	T := i18n.T
-	ui.Column(c.Key("sb-bots")).Shrink(0).Padding(0, 0, 4, 0).Gap(2).Children(func() {
+	ui.Column(c.Key("sb-bots")).Shrink(0).Children(func() {
 		title := T("bots.sidebar.bots", "Bots")
 		if n := len(a.bots.proposals); n > 0 {
 			title = T("bots.sidebar.botsWithNew", "Bots ({{count}} new)", "count", n)
 		}
 		bots := a.sbBotsListed()
-		if a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0) {
+		open := a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0)
+		a.sbBotsRows(c, "bots", open, func() {
 			for _, bot := range bots {
 				active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
 				row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
@@ -323,30 +324,38 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 					}
 				})
 			}
-		}
+		})
 		if len(a.bots.rooms) == 0 {
 			return
 		}
-		if !a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false) {
-			return
-		}
-		for _, r := range a.bots.rooms {
-			room := r
-			active := a.current == room.ThreadID
-			row := a.sbBotsRow(c, p, "sb-room-"+room.ThreadID, room.Title, active)
-			if row.Clicked() {
-				a.navigate(room.ThreadID)
-			}
-			row.Children(func() {
-				ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, luHash).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.75))
-				})
-				sbBotsRowText(c, p, room.Title, active)
-				if n := len(room.Members); n > 0 {
-					ui.Text(c, strconv.Itoa(n)).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+		open = a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false)
+		a.sbBotsRows(c, "rooms", open, func() {
+			for _, r := range a.bots.rooms {
+				room := r
+				active := a.current == room.ThreadID
+				row := a.sbBotsRow(c, p, "sb-room-"+room.ThreadID, room.Title, active)
+				if row.Clicked() {
+					a.navigate(room.ThreadID)
 				}
-			})
-		}
+				row.Children(func() {
+					ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, luHash).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.75))
+					})
+					sbBotsRowText(c, p, room.Title, active)
+					if n := len(room.Members); n > 0 {
+						ui.Text(c, strconv.Itoa(n)).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+					}
+				})
+			}
+		})
+	})
+}
+
+// sbBotsRows holds a group's rows in one column: the rule down them is one
+// line, and the air under the last is a project's.
+func (a *App) sbBotsRows(c *ui.Context, key string, open bool, rows func()) {
+	a.sbFoldRows(c, "sb-bots-rows-"+key, open, func(body ui.Element) {
+		body.Padding(0, 0, sbNavSubGap, 0).Children(rows)
 	})
 }
 
@@ -357,18 +366,17 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 // (empty) stays folded, and a click opens its settings.
 func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, manage, empty bool) bool {
 	open := !empty && a.sbBotsOpen(key)
-	// Laid out as a project's header (sbGroupHeader): a 30 row from the
-	// list's edge, the fold chevron where a project's folder is and the
-	// title at a project's name size, so Bots reads as one more group of
-	// the list, not a smaller label over it (Discord: WuSix).
-	row := ui.Row(c.Key("sb-bots-h-" + key)).Height(mgRowH).Radius(mgRowRadius).PaddingStart(7.5).PaddingEnd(8).AlignItems(ui.Center).Gap(2)
+	// Laid out as every group's header (sidebar_head.go), so Bots reads as
+	// one more group of the list, not a smaller label over it (Discord:
+	// WuSix).
+	row := sbHeadRow(ui.Row(c.Key("sb-bots-h-"+key))).PaddingStart(0).Gap(2).Margin(0, 0, sbHeadUnder(), 0)
 	hov := row.Hovered()
 	if hov {
 		row.Background(sbHoverFill(p))
 	}
 	row.Transition(colorFade(200 * time.Millisecond))
 	row.Children(func() {
-		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).Height(mgRowH).AlignItems(ui.Center).Justify(ui.Start).Gap(7).Grow(1).MinWidth(0).Label(title)
+		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).Height(sbHeadH()).Radius(mgRowRadius).PaddingStart(sbHeadPad()).AlignItems(ui.Center).Justify(ui.Start).Grow(1).MinWidth(0).Label(title)
 		if hdr.Clicked() {
 			if empty {
 				a.showSettings("bots", "")
@@ -378,33 +386,21 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 			}
 		}
 		hdr.Children(func() {
-			ui.Box(c).Size(18, 18).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(11, 11).TextColor(p.MutedForeground.Alpha(0.7))
-				rot := float32(0)
-				if open {
-					rot = 90
-				}
-				ch.Rotate(ch.AnimateWith(sbChevKey{}, rot, sbProjChevDur, twEaseOut))
-			})
-			ui.Text(c, title).FontSize(sbProjHeaderFs).LineHeight(1.4).FontWeight(sbProjHeaderWeight()).TextColor(sbProjHeaderFg(p)).MaxLines(1).Ellipsis("…").Unselectable()
+			icon := bpIBot
+			if key == "rooms" {
+				icon = luUsers
+			}
+			sbHeadLead(c, p, open, func() { sbHeadIcon(c, p, icon) })
+			sbHeadName(c, p, title).Unselectable()
 		})
 		a.sbBotsAddButton(c, p, key, hov)
 		if !manage {
 			return
 		}
 		manageLabel := i18n.T("bots.sidebar.manage", "Manage")
-		m := ui.ButtonBase(c.Key("sb-bots-manage")).Height(22).PaddingX(6).Radius(radiusMd).Shrink(0).AlignItems(ui.Center).Label(manageLabel)
-		fg := p.MutedForeground
-		if m.Hovered() {
-			m.Background(p.Foreground.Alpha(0.06))
-			fg = p.Foreground
-		}
-		if m.Clicked() {
+		if sbHeadAction(c, p, "sb-bots-manage", manageLabel, nil).Clicked() {
 			a.showSettings("bots", "")
 		}
-		m.Children(func() {
-			ui.Text(c, manageLabel).FontSize(mgTextMenu).LineHeight(1.4).TextColor(fg).Unselectable()
-		})
 	})
 	a.botsNewRoomPopover(c, p, row, key)
 	return open
@@ -416,9 +412,9 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 // and size (Discord: WuSix).
 func (a *App) sbBotsRow(c *ui.Context, p *theme.Palette, key, label string, active bool) ui.Element {
 	var row ui.Element
-	ui.Box(c.Key(key+"-box")).Padding(0, 0, 1, sbNavSubInset).Children(func() {
-		ui.Box(c.Key("navsub")).Absolute().Left(sbNavSubRuleX).Top(0).Bottom(0).Width(1).Background(lineSoft(p)).PassThrough()
-		row = ui.ButtonBase(c.Key(key)).FillWidth().Height(28).PaddingStart(8).PaddingEnd(8).Gap(7).AlignItems(ui.Center).Radius(mgNavSubRadius).Label(label)
+	ui.Box(c.Key(key+"-box")).Padding(0, 0, 1, sbHeadInset()).Children(func() {
+		sbHeadRule(c, p, 0)
+		row = ui.ButtonBase(c.Key(key)).FillWidth().Height(28).PaddingStart(sbNavSubPad).PaddingEnd(sbHeadEnd).Gap(7).AlignItems(ui.Center).Radius(mgNavSubRadius).Label(label)
 		// The list's sliding pill lives in the projects' track, which
 		// this row is outside of: the open one is filled as the pill
 		// fills a chat under its project (projGlide's wash).

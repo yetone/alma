@@ -17,13 +17,10 @@ import (
 // the shared search box and the bottom tab strip.
 
 type (
-	cmpCapsFgKey  struct{}
-	cmpCapsGrad   struct{}
-	cmpMCPHKey    struct{}
-	cmpMCPOKey    struct{}
-	cmpMCPChevKey struct{}
-	cmpSpinKey    struct{}
-	cmpTabFgKey   struct{}
+	cmpCapsFgKey struct{}
+	cmpCapsGrad  struct{}
+	cmpSpinKey   struct{}
+	cmpTabFgKey  struct{}
 )
 
 // The popover's fixed geometry: h-[min(560px, available)] w-80,
@@ -36,7 +33,6 @@ const (
 )
 
 var (
-	cmpMCPEase    = ui.CubicBezier(.33, 1, .68, 1) // the MCP section's height/opacity
 	cmpFramerEase = ui.CubicBezier(.25, .1, .35, 1)
 	// cmpGradEase is the list fade's framer tween, 200ms after a 100ms
 	// delay, as one 300ms curve.
@@ -611,11 +607,7 @@ func (a *App) cmpCapsMCP(c *ui.Context, p *theme.Palette, key string, disabled b
 			tg := ui.ButtonBase(c).Grow(1).Padding(8.125, 0, 8.125, 13).Gap(4.875).Justify(ui.Start).AlignItems(ui.Center).
 				Label(i18n.T("chat.mcp.title", "MCP servers")).Children(func() {
 				ch := ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground)
-				rot := float32(0)
-				if open {
-					rot = 90
-				}
-				ch.Rotate(ch.AnimateWith(cmpMCPChevKey{}, rot, rowDuration, twDefault))
+				foldTurn(c, ch, open, 0, 90)
 				ui.Icon(c, cmpPlug).Size(11.375, 11.375).TextColor(p.MutedForeground)
 				ui.Text(c, i18n.T("chat.mcp.title", "MCP servers")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
 				if n := len(selected); n > 0 {
@@ -651,27 +643,9 @@ func (a *App) cmpCapsMCP(c *ui.Context, p *theme.Palette, key string, disabled b
 			})
 		})
 
-		body := ui.Column(c).Clip()
-		natural := a.cmp.capsMCPH
-		if natural == 0 {
-			natural = 150
-		}
-		target, op := float32(0), float32(0)
-		if open {
-			target, op = natural, 1
-		}
-		hv := body.AnimateWith(cmpMCPHKey{}, target, 250*time.Millisecond, cmpMCPEase)
-		ov := body.AnimateWith(cmpMCPOKey{}, op, 250*time.Millisecond, cmpMCPEase)
-		body.Height(hv).Opacity(ov)
-		if open || hv > 0.01 {
-			body.Children(func() {
-				inner := ui.Column(c).Shrink(0).Padding(9.75, 13)
-				inner.Children(func() { a.cmpCapsMCPBody(c, p, key, disabled, q) })
-				if bh := inner.Bounds().H; bh > 0 {
-					a.cmp.capsMCPH = bh
-				}
-			})
-		}
+		foldBody(c, "mcp-body", open, foldOpts{}, func(inner ui.Element, _ bool) {
+			inner.Padding(9.75, 13).Children(func() { a.cmpCapsMCPBody(c, p, key, disabled, q) })
+		})
 	})
 }
 

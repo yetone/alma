@@ -562,28 +562,18 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 		// A turn that failed partway (a timeout, a dropped stream) leaves its
 		// work in place; Continue picks it up without typing "continue".
 		// The one F5 does shows the key (retry_key.go).
-		key := retryTurnNone
-		if ts.id == a.current {
-			key = a.retryTurnKind(ts.id)
-		}
 		if a1CanContinue(ts, a.generating[ts.id]) {
-			if a.a1ErrAction(c, p, "continue", i18n.T("chat.continueTurn", "Continue")) {
+			if a.a1ErrKeyed(c, p, "continue", i18n.T("chat.continueTurn", "Continue"), a.retryTurnKeys(ts.id, retryTurnContinue)) {
 				a.sendTo(ts.id, i18n.T("chat.continueTurnMessage", "Continue"))
-			}
-			if key == retryTurnContinue {
-				a.retryTurnKeycap(c, p)
 			}
 		}
 		a.ux33Resume(c, p, ts) // ux33_usage_limit.go: resume when the limit lifts
 		// Retry runs the failed turn again; a refused key also offers the
 		// provider's settings, where the key is fixed.
 		if !a.generating[ts.id] && ts.data != nil && len(ts.data.Messages) > 0 {
-			if a.a1ErrAction(c, p, "retry", i18n.T("chat.retryTurn", "Retry")) {
+			if a.a1ErrKeyed(c, p, "retry", i18n.T("chat.retryTurn", "Retry"), a.retryTurnKeys(ts.id, retryTurnAgain)) {
 				ts.lastError, ts.lastErrKey = "", ""
 				a.retryFailedTurn(ts)
-			}
-			if key == retryTurnAgain {
-				a.retryTurnKeycap(c, p)
 			}
 		}
 		if prov := ts.lastErrKey; prov != "" {
@@ -607,7 +597,13 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 
 // a1ErrAction is one of the error card's buttons: mgBtn's danger text.
 func (a *App) a1ErrAction(c *ui.Context, p *theme.Palette, key, label string) bool {
-	return mgBtn(c.Key(key), p, btnOpt{V: btnDanger, Sm: true, Label: label}).Shrink(0).Clicked()
+	return a.a1ErrKeyed(c, p, key, label, "")
+}
+
+// a1ErrKeyed is a1ErrAction with its shortcut inside the button: beside it,
+// the key ran into the ground the button gets under the pointer.
+func (a *App) a1ErrKeyed(c *ui.Context, p *theme.Palette, key, label, keys string) bool {
+	return mgBtn(c.Key(key), p, btnOpt{V: btnDanger, Sm: true, Label: label, Keys: keys}).Shrink(0).Clicked()
 }
 
 // a1AuthErrorProvider is the provider a generation_error says refused its

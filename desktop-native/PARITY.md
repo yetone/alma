@@ -153,7 +153,7 @@ Legend: `[x]` done and verified on mac1 · `[~]` partial · `[ ]` not started.
 - [x] App menu (matches electron/main.ts), text context menu with Open/Copy Link (mygo LinkMenu), tray menu, more menu, alma:// deep links
 
 ## 13. Onboarding, i18n, misc
-- [x] Cinematic onboarding, permissions screen (darwin) — eye-checked
+- [x] Cinematic onboarding — eye-checked; no permissions screen after it: each feature asks when it is used (postmortem 817)
 - [x] References dialogs, scratch, time clues, snippets/bundles, project card + consult — eye-checked; reference open scrolls to the message (pjOpenReference → srcJumpTo) and opens files in the dock (srcOpenFile)
 - [x] Team page (0.35–1.54%); Crystal dock/dialog, Prompt Apps, remote handoff (handoff_*.go)
 - [x] Support dialog (in Settings → About)

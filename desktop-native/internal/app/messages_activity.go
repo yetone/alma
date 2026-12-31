@@ -924,7 +924,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 	a.w5ActRoot(c, key, ui.Column(c.Key(key)).MinWidth(243.75)).Children(func() { // w5_activity.go: scroll anchor
 		// Header: one muted icon + one line (+ the disclosure mark in
 		// history). The phases themselves are in the rail it opens.
-		hdr := ui.Row(c).Height(26).Gap(6.5).AlignItems(ui.Center)
+		hdr := ui.Row(c).Height(chatLine).Gap(6.5).AlignItems(ui.Center)
 		hdrHover := false
 		if !live {
 			hdr.Margin(0, -6.5).Padding(0, 6.5).Radius(radiusMd)
@@ -1055,19 +1055,24 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 			if f := ui.ButtonBase(c).Grow(1).Shrink(1).MinWidth(0).FillHeight().Unselectable(); f.Clicked() {
 				toggleRail()
 			}
+			if !railOpen {
+				if imgs := a.mzSegImgList(m, g); len(imgs) > 0 {
+					a.mzMiniImageStrip(c, p, a.state(m.ThreadID), imgs)
+				}
+			}
 		})
 
 		// The rail.
 		a.msgCollapse(c, key+"/rail", railOpen, func() {
 			rail := ui.Column(c).Margin(0, 0, 0, 9.75).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(.7)).PaddingStart(13)
 			if timelineOpen {
-				rail.Padding(6.5, 0, 3.25, 13).Gap(6.5).Children(func() {
+				rail.Padding(chatStep, 0, chatStepEnd, 13).Gap(chatStep).Children(func() {
 					for i := range phases {
 						ph := &phases[i]
 						if ph.kind == "thinking" && !allThinking && !(live && i == last) {
 							// With its label, or a long run words and shapes one
 							// for every thought it ever had on every frame.
-							w := ui.Column(c.Key(i)).Gap(3.25)
+							w := ui.Column(c.Key(i)).Gap(chatTight)
 							if a.msgRowCulled(c, w, ph.keysFor(key, i).cull+"/said", msgPhaseDone(m, ph)) {
 								continue
 							}
@@ -1087,7 +1092,7 @@ func (a *App) msgActivity(c *ui.Context, p *theme.Palette, m *api.Message, g *ms
 				return
 			}
 			ph := &phases[openIdx]
-			rail.Padding(4.875, 0, 3.25, 13).Gap(4.875).Children(func() {
+			rail.Padding(chatStep, 0, chatStepEnd, 13).Gap(chatStep).Children(func() {
 				if !live && !allThinking && ph.kind == "thinking" {
 					verb, rest := msgPhaseLabelHeld(m, ph, false, secsFor(ph), a.msgHeld)
 					a.msgLabel(c, p, verb, rest, p.Foreground.Alpha(.85), false)
@@ -1134,7 +1139,7 @@ func (a *App) msgPhaseTimeline(c *ui.Context, p *theme.Palette, m *api.Message, 
 		return
 	}
 	k := ph.keysFor(segKey, phaseIdx)
-	w := ui.Column(c.Key(k.wrap)).Gap(6.5)
+	w := ui.Column(c.Key(k.wrap)).Gap(chatStep)
 	if a.msgRowCulled(c, w, k.cull, settled) {
 		return
 	}
@@ -1212,7 +1217,7 @@ func (a *App) msgPhaseBody(c *ui.Context, p *theme.Palette, m *api.Message, segK
 				s.rows[rowKey] = !open
 			}
 			a.msgCollapse(c, rowKey+"/detail", open, func() {
-				ui.Column(c).Padding(3.25, 0, 0, 0).Children(func() { a.msgToolDetail(c, p, pt) })
+				ui.Column(c).Padding(chatTight, 0, 0, 0).Gap(chatStep).Children(func() { a.msgToolDetail(c, p, pt) })
 			})
 		})
 	}
@@ -1308,70 +1313,10 @@ func msgGreen(p *theme.Palette) ui.Color {
 	return ui.Hex("#62846d")
 }
 
-// ---- CollapseRegion ----
-
-type msgCollapseState struct {
-	mounted bool
-	h       float32
-}
-
-type msgCollapseKey struct{}
-type msgCollapseFade struct{}
-
-var msgCollapseEase = ui.CubicBezier(.22, 1, .36, 1)
-
-// msgCollapse is CollapseRegion: the height eases between 0 and the
-// content's over 240ms, the content fading over 180ms and nudged 2px; the
-// first render takes the end state, and the content stays built through
-// the close.
+// msgCollapse is a part of a reply that opens and shuts (fold.go). A turn
+// folded or opened whole takes its end at once.
 func (a *App) msgCollapse(c *ui.Context, key string, open bool, body func()) {
-	s := a.msgState()
-	st := s.collapse[key]
-	if st == nil {
-		st = &msgCollapseState{mounted: open}
-		s.collapse[key] = st
-	}
-	if open {
-		st.mounted = true
-	}
-	w := ui.Column(c.Key(key)).ClipY()
-	target := boolf(open)
-	snap := a.turnFoldSnaps(c, key) || c.Preferences().ReduceMotion || w3On()
-	var v, o float32
-	if snap {
-		v = w.Jump(msgCollapseKey{}, target)
-		o = w.Jump(msgCollapseFade{}, target)
-	} else {
-		od := 130 * time.Millisecond
-		if open {
-			od = 200 * time.Millisecond
-		}
-		v = w.Spring(msgCollapseKey{}, target, mcSpringSoft)
-		o = w.AnimateWith(msgCollapseFade{}, target, od, hdcEaseOut)
-	}
-	if !open && (v <= 0.002 || w.Settled(msgCollapseKey{})) {
-		st.mounted = false
-	}
-	if !st.mounted {
-		w.Height(0)
-		return
-	}
-	if v < 0.999 {
-		w.Height(max(0, st.h*v))
-	}
-	if o < 0.999 {
-		w.Opacity(min(max(o, 0), 1))
-	}
-	w.Children(func() {
-		in := ui.Column(c.Key("in")).Shrink(0)
-		if h := in.LayoutBounds().H; h > 0 {
-			st.h = h
-		}
-		if v < 0.999 && !snap {
-			in.Translate(0, -3*(1-v))
-		}
-		in.Children(body)
-	})
+	foldBody(c, key, open, foldOpts{still: a.turnFoldSnaps(c, key)}, func(in ui.Element, _ bool) { in.Children(body) })
 }
 
 // msgHeld reports whether a pending approval waits on the call.

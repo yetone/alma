@@ -55,12 +55,12 @@ Start the model's thinking folded.
 On iPhone and Android both are in the app's **Settings**.
 
 ### Single Dollar LaTeX
-When markdown is enabled, you can also enable single dollar sign LaTeX rendering:
-- `$x = y$` renders as inline math
-- `$$equation$$` renders as block math
+Formulas between two dollar signs, `$$equation$$`, always render. Between single ones, the desktop app renders what can only be a formula, with a command, a superscript or a subscript, such as `$\pi/2$` or `$x^2$`, and leaves prices and shell variables as text.
+
+Turn on **Render single dollar sign math** to read everything between single dollar signs as a formula, such as `$x = y$`.
 
 ::: tip
-Only enable this if you frequently work with mathematical content. It may interfere with regular text containing dollar signs.
+Only turn this on if you often work with mathematical content. It may take regular text containing dollar signs for a formula.
 :::
 
 ## Default Tool Selection

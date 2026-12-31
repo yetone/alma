@@ -183,8 +183,8 @@ func TestForkNestGtdAndProjects(t *testing.T) {
 	}
 }
 
-// In GTD, the layout the request came from: a fork's title lines up with
-// its source's past the chevron, the chevron folds it, and the menu's
+// In GTD, the layout the request came from: a fork stands one step in under
+// its source, the arrow after the source's title folds it, and the menu's
 // Copy Link beside "Have Alma read this conversation" copies the link.
 func TestForkNestGtdSidebar(t *testing.T) {
 	i18n.SetLanguage("en")
@@ -221,11 +221,11 @@ func TestForkNestGtdSidebar(t *testing.T) {
 	if fork.Y <= src.Y {
 		t.Errorf("the fork (y %.1f) is not under its source (y %.1f)", fork.Y, src.Y)
 	}
-	if d := fork.X - src.X; d < -1 || d > 1 {
-		t.Errorf("the fork's title at x %.1f, its source's at %.1f: not lined up", fork.X, src.X)
+	if d := fork.X - src.X; d < 12 || d > 20 {
+		t.Errorf("the fork's title at x %.1f, its source's at %.1f: want one step in", fork.X, src.X)
 	}
-	if src.X-other.X < 10 {
-		t.Errorf("the source's title (x %.1f) not past its chevron (others at %.1f)", src.X, other.X)
+	if d := src.X - other.X; d < -1 || d > 1 {
+		t.Errorf("the source's title starts at x %.1f, other chats' at %.1f", src.X, other.X)
 	}
 	dir := os.Getenv("ALMA_E2E_SHOTS")
 	if dir != "" {
@@ -237,7 +237,7 @@ func TestForkNestGtdSidebar(t *testing.T) {
 	}
 	tt.ClickAt(fold.X+fold.W/2, fold.Y+fold.H/2)
 	tt.Move(600, 600)
-	frames(16)
+	frames(45) // the fold is over
 	if a.current != "" {
 		t.Fatalf("the fold opened %q", a.current)
 	}

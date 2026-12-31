@@ -902,16 +902,42 @@ private struct NoticeView: View {
         } else if let event = BackgroundEvent(text) {
             BackgroundEventCard(event: event, time: item.time, job: item.tool)
         } else {
-            // A capsule only suits one line: a wrapped notice in one
-            // turns into a lozenge with a huge radius.
+            NoticeText(text: text)
+        }
+    }
+}
+
+/// A notice in its own words: a line in the middle of the chat, or, when it
+/// is longer, a text on a reply's surface.
+private struct NoticeText: View {
+    let text: String
+    @KeptFold("notice") private var open = false
+
+    var body: some View {
+        if text.count <= 60, !text.contains("\n") {
             Text(text)
                 .font(.caption)
                 .foregroundStyle(Theme.Text.secondary)
-                .lineLimit(4)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
+        } else {
+            let long = text.count > 240 || text.split(separator: "\n", omittingEmptySubsequences: false).count > 4
+            Button {
+                withAnimation(Motion.snappy) { open.toggle() }
+            } label: {
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .lineLimit(open ? nil : 4)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, ReplyRow.pad)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(ReplyRowStyle(still: !long))
+            .allowsHitTesting(long)
+            .replySurface()
         }
     }
 }
@@ -1012,9 +1038,9 @@ struct BackgroundEvent: Equatable {
     }
 }
 
-/// A background job's end, as a card of its own: what it was, and how it
-/// went in a word and a colour, rather than the harness's sentence.
-private struct BackgroundEventCard: View {
+/// A background job's end, as a row of its own: what it was, whether it went
+/// well and how long it took, rather than the harness's sentence.
+struct BackgroundEventCard: View {
     let event: BackgroundEvent
     let time: Date?
     /// What the job ran and printed, from desktops that send it.
@@ -1037,71 +1063,45 @@ private struct BackgroundEventCard: View {
             || !(job.result ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !job.resultImages.isEmpty
     }
-    /// Something to open to: the job's command and output, or a name two
-    /// lines may cut short.
-    private var long: Bool { hasDetail || event.title.count > 70 || event.title.contains("\n") }
+    /// Something to open to: the job's command and output, or a name one
+    /// line may cut short (a Chinese character is two letters wide).
+    private var long: Bool {
+        hasDetail || event.title.contains("\n") || event.title.unicodeScalars.reduce(0) { $0 + ($1.value > 0x2E7F ? 2 : 1) } > 24
+    }
 
-    private var status: (label: String, symbol: String, tint: Color) {
+    /// How it went, in words: read out, and written where the icon alone
+    /// doesn't say it.
+    private var said: String {
         switch event.outcome {
-        case .done: (String(localized: "Completed"), "checkmark.circle.fill", Theme.Status.done)
-        case .failed:
-            if let code = event.exitCode { (String(localized: "Failed · exit \(code)"), "xmark.circle.fill", Theme.Text.destructive) }
-            else { (String(localized: "Failed"), "xmark.circle.fill", Theme.Text.destructive) }
-        case .stopped: (String(localized: "Stopped"), "stop.circle.fill", Theme.Text.secondary)
-        case .ended: (event.detail ?? String(localized: "Ended"), "checkmark.circle", Theme.Text.secondary)
+        case .done: String(localized: "Completed")
+        case .failed: event.exitCode.map { String(localized: "Failed · exit \($0)") } ?? String(localized: "Failed")
+        case .stopped: String(localized: "Stopped")
+        case .ended: event.detail ?? String(localized: "Ended")
         }
     }
 
-    private func header(_ status: (label: String, symbol: String, tint: Color)) -> some View {
-        HStack(alignment: open ? .top : .center, spacing: 12) {
-            // The job's kind in a quiet tile; how it went rides on its
-            // corner, as a badge does on an app icon.
-            Image(systemName: event.symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Theme.Text.secondary)
-                .frame(width: 34, height: 34)
-                .background(Theme.Palette.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: status.symbol)
-                        .font(.system(size: 13, weight: .semibold))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, status.tint)
-                        .background(Circle().fill(Theme.Surface.card).padding(-2))
-                        .offset(x: 4, y: 4)
-                }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(event.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Theme.Text.primary)
-                    .lineLimit(open ? nil : 2)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 5) {
-                    Text(verbatim: status.label).foregroundStyle(event.outcome == .failed ? status.tint : Theme.Text.secondary)
-                    Text("·")
-                    Text(event.sourceName)
-                    // An icon says which a bare "4:32" is: how long the job
-                    // ran (timer) or when it ended (clock).
-                    if let ran {
-                        Text("·")
-                        Label(ran, systemImage: "timer").labelStyle(.metaIcon)
-                    } else if let time {
-                        Text("·")
-                        Label(time.formatted(date: .omitted, time: .shortened), systemImage: "clock").labelStyle(.metaIcon)
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(Theme.Text.secondary)
-                .lineLimit(1)
-            }
-            if long {
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.Text.secondary)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-                    .padding(.top, open ? 4 : 0)
+    private var sign: (symbol: String, tint: Color) {
+        switch event.outcome {
+        case .done: ("checkmark", Theme.Status.done)
+        case .failed: ("xmark", Theme.Status.failed)
+        case .stopped: ("stop.circle", Theme.Text.secondary)
+        case .ended: (event.waiting ? "hourglass" : "circle.dotted", Theme.Text.secondary)
+        }
+    }
+
+    /// The word the icon can't say, and which agent it was on which model.
+    private var place: String {
+        var parts: [String] = []
+        switch event.outcome {
+        case .stopped, .ended: parts.append(said)
+        case .done, .failed: break
+        }
+        if isAgentDetail {
+            for value in [job?.string("agent"), job?.string("model")?.split(separator: "/").last.map(String.init)] {
+                if let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty { parts.append(value) }
             }
         }
+        return parts.joined(separator: " · ")
     }
 
     /// "4m 32s": from the call that started the job to its notice.
@@ -1112,17 +1112,21 @@ private struct BackgroundEventCard: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                guard long else { return }
-                withAnimation(Motion.snappy) { open.toggle() }
-            } label: {
-                header(status)
-                    .contentShape(Rectangle())
+        // How long it took, else when it ended.
+        let when = ran ?? time?.formatted(date: .omitted, time: .shortened)
+        ReplyFold(open: open && hasDetail, toggle: long ? { withAnimation(Motion.snappy) { open.toggle() } } : nil) {
+            ReplyRowLabel(title: event.title, place: place, fault: event.outcome == .failed ? said : "", end: long ? .fold(open) : .none) {
+                ReplySymbol(event.symbol)
+            } standing: {
+                Image(systemName: sign.symbol).font(.caption2.weight(.bold)).foregroundStyle(sign.tint)
+                if let when { ReplyWord(when) }
             }
-            .buttonStyle(.plain)
-            if open, let job, hasDetail {
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: event.title))
+            .accessibilityValue(Text(verbatim: said) + Text(verbatim: ", ") + Text(event.sourceName) + Text(verbatim: when.map { ", \($0)" } ?? ""))
+            .accessibilityHint(long ? (open ? "Shows less" : "Shows it all") : "")
+        } detail: {
+            if let job {
                 VStack(alignment: .leading, spacing: 10) {
                     if isAgentDetail {
                         AgentJobDetail(job: job)
@@ -1133,18 +1137,8 @@ private struct BackgroundEventCard: View {
                         ToolResultImages(refs: job.resultImages.map(\.url))
                     }
                 }
-                .transition(.opacity)
             }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 14)
-        .padding(.vertical, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Surface.card, in: shape)
-        .overlay(shape.strokeBorder(Theme.Palette.line2, lineWidth: 0.5))
-        .shadow(color: Theme.shade(0.14), radius: 6, y: 3)
-        // The button is never disabled when there is nothing to open: that
-        // would grey the card out.
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = event.title }
             if let command = job?.string("command") {
@@ -1155,7 +1149,6 @@ private struct BackgroundEventCard: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityHint(long ? (open ? "Shows less" : "Shows it all") : "")
     }
 }
 
@@ -1175,7 +1168,6 @@ struct SlashCommand: Equatable {
     }
 
     var symbol: String { name == "/loop" ? "infinity" : "command" }
-    var kind: String? { name == "/loop" ? String(localized: "Recurring") : nil }
 
     /// What a loop does each time, to run once now: its prompt without the
     /// interval (`/loop 5m /babysit` → `/babysit`). Never `/loop …` again,
@@ -1217,12 +1209,12 @@ extension EnvironmentValues {
     }
 }
 
-/// The first run of a command: its name and time over the first two lines
-/// of what it asked; tap for the rest.
-private struct CommandCard: View {
+/// The first run of a command: its name, what it asked and when; tap for
+/// all of it.
+struct CommandCard: View {
     let command: SlashCommand
     let time: Date?
-    @KeptFold private var open: Bool
+    @KeptFold("command") private var open = false
 
     init(command: SlashCommand, time: Date?, open: Bool = false) {
         self.command = command
@@ -1233,87 +1225,42 @@ private struct CommandCard: View {
     @Environment(\.herdrSendPrompt) private var sendPrompt
     @State private var sent = false
 
-    /// The loop's task, when this card can run it now: an open /loop card in a pane's chat.
-    private var runNow: String? { open && sendPrompt != nil ? command.runNow : nil }
-
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            if let task = runNow, let sendPrompt {
-                Button {
-                    sendPrompt(task)
-                    sent = true
-                } label: {
-                    Label(sent ? "Sent" : "Run now", systemImage: sent ? "checkmark" : "play.fill")
-                        .font(.footnote.weight(.semibold))
+        let folds = !command.args.isEmpty
+        ReplyFold(open: open && folds, toggle: folds ? { withAnimation(Motion.snappy) { open.toggle() } } : nil) {
+            ReplyRowLabel(title: command.name, place: open ? "" : command.args, end: folds ? .fold(open) : .none, code: true) {
+                ReplySymbol(command.symbol)
+            } standing: {
+                if let time { ReplyWord(time.formatted(date: .omitted, time: .shortened)) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(!folds ? "" : open ? "Hides the command" : "Shows the command")
+        } detail: {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(command.args)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Text.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // The loop's task, to run once now.
+                if let task = command.runNow, let sendPrompt {
+                    Button {
+                        sendPrompt(task)
+                        sent = true
+                    } label: {
+                        Label(sent ? "Sent" : "Run now", systemImage: sent ? "checkmark" : "play.fill")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .tint(Theme.Text.primary)
+                    .disabled(sent)
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-                .tint(Theme.Text.primary)
-                .disabled(sent)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 12)
-                .transition(.opacity)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Surface.card, in: shape)
-        .overlay(shape.strokeBorder(Theme.Palette.line2, lineWidth: 0.5))
-        .shadow(color: Theme.shade(0.18), radius: 8, y: 4)
         .contextMenu {
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = command.text }
         }
-    }
-
-    private var header: some View {
-        Button {
-            withAnimation(Motion.snappy) { open.toggle() }
-        } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    // A bare glyph in the card's own grey: a coloured tile
-                    // here read as a badge that belonged to something else.
-                    Image(systemName: command.symbol)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.Text.secondary)
-                    Text(command.name)
-                        .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                        .foregroundStyle(Theme.Text.primary)
-                    if let kind = command.kind {
-                        Text(kind).font(.caption).foregroundStyle(Theme.Text.secondary)
-                    }
-                    Spacer(minLength: 4)
-                    if let time {
-                        Text(time.formatted(date: .omitted, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(Theme.Text.secondary)
-                    }
-                    if !command.args.isEmpty {
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Theme.Text.secondary)
-                            .rotationEffect(.degrees(open ? 180 : 0))
-                    }
-                }
-                if !command.args.isEmpty {
-                    Text(command.args)
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(open ? nil : 2)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, runNow == nil ? 13 : 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(command.args.isEmpty)
     }
 }
 
@@ -1379,9 +1326,9 @@ private struct RecapView: View {
             MarkdownText(text: text.trimmingCharacters(in: .whitespacesAndNewlines))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, ReplyRow.pad)
+        .padding(.vertical, 12)
+        .replySurface()
     }
 }
 
@@ -1398,41 +1345,14 @@ private struct TeammateView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(Motion.snappy) { open.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "bubble.left")
-                        .font(.caption)
-                        .foregroundStyle(Theme.Text.secondary)
-                    Text(String(localized: "Message from @\(item.from ?? "?")"))
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Text(open ? "" : preview)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.Text.secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Theme.Text.secondary)
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .contentShape(Rectangle())
+        ReplyFold(open: open, toggle: { withAnimation(Motion.snappy) { open.toggle() } }) {
+            ReplyRowLabel(title: String(localized: "Message from @\(item.from ?? "?")"), place: open ? "" : preview, end: .fold(open)) {
+                ReplySymbol("bubble.left")
             }
-            .buttonStyle(.plain)
-            if open {
-                MarkdownText(text: text)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
-            }
+            .accessibilityElement(children: .combine)
+        } detail: {
+            MarkdownText(text: text)
         }
-        .background(Theme.Surface.code, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -1602,45 +1522,13 @@ private struct TodoList: View {
     }
 }
 
-/// A small leading icon on a caption line, tight to its text.
-private struct MetaIconLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) {
-            configuration.icon.imageScale(.small)
-            configuration.title
-        }
-    }
-}
-
-private extension LabelStyle where Self == MetaIconLabelStyle {
-    static var metaIcon: MetaIconLabelStyle { MetaIconLabelStyle() }
-}
-
-/// A subagent's card, opened: what it was asked, then its report as the
+/// A subagent's row, opened: what it was asked, then its report as the
 /// message it is — rendered Markdown, not JSON and a monospaced dump.
 private struct AgentJobDetail: View {
     let job: HerdrToolCall
 
-    private var metaLine: String? {
-        var parts: [String] = []
-        if let agent = job.string("agent")?.trimmingCharacters(in: .whitespacesAndNewlines), !agent.isEmpty {
-            parts.append(agent)
-        }
-        if let rawModel = job.string("model")?.trimmingCharacters(in: .whitespacesAndNewlines), !rawModel.isEmpty {
-            let short = rawModel.split(separator: "/").last.map(String.init) ?? rawModel
-            parts.append(short)
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let metaLine {
-                Text(metaLine)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(Theme.Text.secondary)
-                    .lineLimit(1)
-            }
             if let prompt = job.string("prompt"), !prompt.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Task").font(.caption.weight(.semibold)).foregroundStyle(Theme.Text.secondary)

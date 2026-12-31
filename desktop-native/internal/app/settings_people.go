@@ -158,12 +158,11 @@ func (a *App) peopleRow(c *ui.Context, p *theme.Palette, st *peopleState, pp api
 			}
 		},
 	}
-	if open {
-		it.below = func() {
-			// The click that closes the row has taken the form away by now.
-			if st.editing != nil {
-				a.peopleForm(c, p, st, &pp)
-			}
+	it.folds, it.open = true, open
+	it.below = func() {
+		// The click that closes the row has taken the form away by now.
+		if open && st.editing != nil {
+			a.peopleForm(c, p, st, &pp)
 		}
 	}
 	sItemRow(c, p, "", it)

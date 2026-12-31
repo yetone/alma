@@ -109,7 +109,7 @@ func TestTermShellRow(t *testing.T) {
 	if err := sh.tt.Click("Advanced"); err != nil {
 		t.Fatalf("no Advanced fold: %v (%q)", err, sh.tt.Texts())
 	}
-	sh.frames(10)
+	sh.frames(80) // the fold is over
 	if _, shown := sh.tt.Find("Shell"); !shown {
 		t.Fatalf("no Shell row in Advanced: %q", sh.tt.Texts())
 	}

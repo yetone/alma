@@ -150,6 +150,9 @@ type Deps struct {
 	// capture id for a display or a window ("": none, or no permission).
 	DisplaySource func(ctx context.Context, displayID int64) string
 	WindowSource  func(ctx context.Context, windowID int64) string
+	// ScreenDenied: this Mac has not let Alma record its screen (nil: no
+	// such permission here).
+	ScreenDenied func() bool
 	// PhoneDisplays is the display at the phone's shape (nil: none).
 	PhoneDisplays *PhoneDisplays
 	// WindowFits: windows shown alone at the phone's shape (nil: none).

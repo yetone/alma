@@ -436,6 +436,12 @@ struct AgentFleet {
         return out
     }
 
+    /// One space's logo, from any of the workspaces it stands for.
+    func workspaceIcon(of ws: HerdrWorkspace) -> UIImage? {
+        guard let icons = member(for: ws.id)?.model.workspaceIcons, !icons.isEmpty else { return nil }
+        return ws.local.ids.lazy.compactMap { icons[$0] }.first
+    }
+
     /// Every muted space, as the list knows them.
     var muted: Set<String> {
         Set(members.flatMap { m in (m.model.muted ?? []).map { HerdrScope.scoped($0, m.scope) } })

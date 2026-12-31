@@ -48,7 +48,7 @@ final class FakeChatFilesBackend: Backend, @unchecked Sendable {
     }
 
     /// Two seconds of a 9:16 clip whose colour shifts frame by frame.
-    private static func clip() async throws -> Data {
+    static func clip() async throws -> Data {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("dev-clip-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
         let (w, h, frames) = (180, 320, 30)

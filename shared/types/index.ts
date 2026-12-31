@@ -104,6 +104,12 @@ export interface AppSettings {
         };
         // Open http(s) links from chat in the built-in dock browser (default true).
         openLinksInApp?: boolean;
+        // Desktop: copy what the pointer selects, in chats and terminals, as the
+        // button is let go (default false).
+        copyOnSelect?: boolean;
+        // Desktop: a click on inline code copies it, and Cmd/Ctrl-click opens the
+        // file or link it names (default false).
+        clickCodeToCopy?: boolean;
         // Pop up the floating picture-in-picture mirror when the agent drives the
         // built-in browser while its panel is out of view (default true).
         browserAutoPip?: boolean;
@@ -315,11 +321,6 @@ export interface AppSettings {
     // Onboarding state
     onboarding?: {
         dismissed: boolean;
-        // Set once the user has acknowledged the Permissions step (either by
-        // clicking Continue or having every required perm already granted).
-        // We keep it separate from `dismissed` so we can ship the Permissions
-        // step to existing users without rerunning the cinematic intro.
-        permissionsDismissed?: boolean;
     };
 
     // Whisper settings (for speech-to-text)

@@ -46,7 +46,6 @@ type cmpWsState struct {
 	p           cmpHover
 	in          bool
 	wasOpen     bool    // the card was open last frame
-	pinned      bool    // opened from the + menu, whose button it hangs from
 	focusReq    bool    // ⌘⇧X opened the card: its search takes the focus
 	homeSet     bool    // the home composer's choice replaces general.defaultWorkspaceId
 	homeID      *string // the home composer's project; nil is No project
@@ -318,24 +317,9 @@ func cmpWsChipShrink(b ui.Element) {
 	b.MinWidth(26).Shrink(8).Clip()
 }
 
-// cmpWsMoreRow is the + menu's project row (composer_more.go): it opens the
-// card, which then hangs from the +.
-func (a *App) cmpWsMoreRow(c *ui.Context, p *theme.Palette, key string, disabled bool) {
-	w := a.cmpWs()
-	off := disabled || w.picking
-	if !cmpMoreItem(c, p, luFolder, i18n.T("workspace.selectWorkspace", "Select project"), "", false, off).Clicked() || off {
-		return
-	}
-	a.cmpMoreClose()
-	w.pinned, w.p.hover = true, false
-	w.p.open, w.p.want = true, false
-	w.p.gen++
-}
-
-// cmpWorkspace is the picked project's chip and the project card, which
-// hangs from the chip, or from the + (more) when its menu opened it. With
-// no project there is no chip: the + menu has the row.
-func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled bool, more ui.Element) {
+// cmpWorkspace is the project's button, a folder until one is picked and
+// then its chip, and the project card that hangs from it.
+func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled bool) {
 	w := a.cmpWs()
 	if w.at.IsZero() {
 		a.cmpWsLoad(false, nil)
@@ -361,7 +345,7 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 
 	if sel.locked && cur != nil {
 		// Once the thread has messages the project is settled: it is
-		// named in the + menu (cmpWsLockedRow), and the chip shows
+		// named in the + menu (cmpWsLockedRow), and the button shows
 		// only to say its host is down, with Reconnect.
 		if hostDown {
 			a.cmpWsLocked(c, p, cur, sel, isDefault, icon, hostID, hostDown)
@@ -371,26 +355,7 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 
 	hasWs := sel.id != "" && cur != nil
 	h := &w.p
-	chip := hasWs && (!isDefault || hostDown)
-	built := h.open || h.pres.was || h.pres.leaving
-	switch {
-	case !built:
-		w.pinned = false
-		if !chip {
-			w.wasOpen = false
-			return
-		}
-	case h.open && !chip && !w.pinned: // ⌘⇧X, with no chip to hang from
-		w.pinned, h.hover = true, false
-	}
-	b := more
-	if chip {
-		t := a.cmpWsChipButton(c, p, cur, icon, isDefault, hostDown, disabled || w.picking)
-		if !w.pinned {
-			b = t
-		}
-	}
-	trigger := chip && !w.pinned
+	b := a.cmpWsButton(c, p, cur, icon, isDefault, hostDown, disabled || w.picking)
 	_, wh := c.Size()
 	ab := b.Bounds()
 	const wsMinComfortH float32 = 460
@@ -411,10 +376,8 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 		h.top, h.beside = false, true
 		maxH = max(wh-32, 160)
 	}
-	if trigger {
-		in := (b.Hovered() && !disabled) || (h.open && w.in)
-		h.track(a, c, b, in, b.Clicked() && !disabled)
-	}
+	in := (b.Hovered() && !disabled) || (h.open && w.in)
+	h.track(a, c, b, in, b.Clicked() && !disabled)
 	if disabled {
 		h.open = false
 	}
@@ -435,14 +398,22 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	w.in = panel.Hovered()
 }
 
-// cmpWsChipButton names the picked project in the toolbar.
-func (a *App) cmpWsChipButton(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace, icon *ui.SVG, isDefault, hostDown, disabled bool) ui.Element {
+// cmpWsButton is the project in the toolbar: a folder, and beside it the name
+// of a picked one (cur; nil with none).
+func (a *App) cmpWsButton(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace, icon *ui.SVG, isDefault, hostDown, disabled bool) ui.Element {
 	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select project"), disabled)
-	fg := p.Foreground.Alpha(0.85)
+	bare := cur == nil || isDefault && !hostDown
+	fg := p.MutedForeground
+	if !bare {
+		fg = p.Foreground.Alpha(0.85)
+	}
 	if b.Hovered() && !disabled {
 		fg = p.Foreground
 	}
 	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
+	if bare {
+		return b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).Shrink(0).TextColor(fg) })
+	}
 	name, chipIcon, maxW := cmpWsChip(cur, icon)
 	cmpWsChipShrink(b)
 	return b.Children(func() {

@@ -372,21 +372,20 @@ func (a *App) hdsOnboardRowView(c *ui.Context, p *theme.Palette, sel hdsSel, r h
 				open = !open
 			}
 			more.Children(func() {
-				chev := ui.Icon(c, hdsIChevronDown).Size(11, 11).TextColor(p.MutedForeground)
-				if !open {
-					chev.Rotate(-90)
-				}
+				foldTurn(c, ui.Icon(c, hdsIChevronDown).Size(11, 11).TextColor(p.MutedForeground), open, -90, 0)
 				ui.Text(c, i18n.T("herdr.onboard.details", "Details")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			})
-			if open {
-				lines := strings.Split(body, "\n")
-				if len(lines) > 40 {
-					lines = lines[len(lines)-40:]
-				}
-				ui.Scroll(c.Key("hds-ob-log-"+r.key)).Margin(6.5, 0, 0, 0).Padding(6.5, 8.125).Radius(6.5).Background(p.Muted).MaxHeight(180).Children(func() {
-					ui.Text(c, strings.Join(lines, "\n")).Font(theme.FontMono).FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground).Selectable()
+			foldBody(c, "hds-ob-body-"+r.key, open, foldOpts{}, func(in ui.Element, _ bool) {
+				in.Children(func() {
+					lines := strings.Split(body, "\n")
+					if len(lines) > 40 {
+						lines = lines[len(lines)-40:]
+					}
+					ui.Scroll(c.Key("hds-ob-log-"+r.key)).Margin(6.5, 0, 0, 0).Padding(6.5, 8.125).Radius(6.5).Background(p.Muted).MaxHeight(180).Children(func() {
+						ui.Text(c, strings.Join(lines, "\n")).Font(theme.FontMono).FontSize(10).LineHeight(1.5).TextColor(p.MutedForeground).Selectable()
+					})
 				})
-			}
+			})
 		})
 	})
 }

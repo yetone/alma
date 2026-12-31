@@ -34,6 +34,7 @@ var provACPInstall = map[string]string{
 	"codex-acp":       "npm i -g @agentclientprotocol/codex-acp",
 	"gemini":          "npm i -g @google/gemini-cli",
 	"agy":             "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+	"codebuddy":       "npm i -g @tencent-ai/codebuddy-code",
 }
 
 // provHeading is the top of a provider's page.
@@ -142,7 +143,8 @@ func provQuotaGroup(c *ui.Context, p *theme.Palette, loading bool, refresh, rows
 // and what is left of it at the end.
 func provQuotaRow(c *ui.Context, p *theme.Palette, key, name, resetsAt string, used float64) {
 	spec := sRowSpec{title: name, control: func() {
-		provQuotaBar(c, p, used).Width(provQuotaBarW)
+		remFrac, hasPace := quotaPacingRemFrac(api.GatewayQuotaWindow{Name: name, ResetsAt: resetsAt}, time.Now())
+		provQuotaBarPaced(c, p, used, remFrac, hasPace).Width(provQuotaBarW)
 		ui.Text(c, brOaClT("left", "{{pct}} left", "pct", brOaPct(100-used))).MinWidth(provQuotaLeftW).TextAlign(ui.End).
 			FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1)
 	}}
@@ -155,13 +157,23 @@ func provQuotaRow(c *ui.Context, p *theme.Palette, key, name, resetsAt string, u
 // provQuotaBar is filled to what is left, as the words beside it say. It has
 // a colour only once little is left.
 func provQuotaBar(c *ui.Context, p *theme.Palette, used float64) ui.Element {
+	return provQuotaBarPaced(c, p, used, 0, false)
+}
+
+func provQuotaBarPaced(c *ui.Context, p *theme.Palette, used, remFrac float64, hasPace bool) ui.Element {
 	col := p.Foreground.Alpha(0.55)
 	if used >= 70 {
 		col = brOaQuotaColor(used)
 	}
 	left := float32(1 - max(0, min(100, used))/100)
-	return ui.Row(c).Height(provQuotaBarH).Radius(provQuotaBarH / 2).Background(p.Muted).Clip().Children(func() {
-		ui.Box(c).Height(provQuotaBarH).Grow(left).Background(col)
-		ui.Box(c).Height(provQuotaBarH).Grow(1 - left)
+	return ui.Box(c).Height(provQuotaBarH + 4).Justify(ui.Center).Children(func() {
+		ui.Row(c).Height(provQuotaBarH).FillWidth().Radius(provQuotaBarH / 2).Background(p.Muted).Clip().Children(func() {
+			ui.Box(c).Height(provQuotaBarH).Grow(left).Background(col)
+			ui.Box(c).Height(provQuotaBarH).Grow(1 - left)
+		})
+		if hasPace {
+			ui.Box(c).Absolute().LeftPercent(float32(remFrac * 100)).Top(0).Bottom(0).
+				Width(1.25).Radius(1).Background(p.Foreground.Alpha(0.55)).PassThrough()
+		}
 	})
 }

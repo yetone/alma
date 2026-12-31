@@ -10,7 +10,7 @@ When one agent isn't enough, Alma has two ways to use several:
 - **Boards**: you have a list of separate tasks. Each card is done by one agent and then waits for your review.
 - **Legion**: you have one big task. A squad splits it up: one member plans, some write code, one reviews.
 
-Both are at the top of the agents sidebar (⌘⇧A on a Mac switches to it).
+Both are icons at the bottom of the agents sidebar, beside Settings (⌘⇧A on a Mac switches to it).
 
 ## Boards
 

@@ -843,23 +843,35 @@ func cardAmberColors(p *theme.Palette) (dot, fg, bg ui.Color) {
 	return dot, ui.Hex("#b45309"), dot.Alpha(0.14)
 }
 
-// bpCardFrame draws the rounded Artifact Card shell around a widget WebView:
-// compact header bar (title, version/shared/outdated badges, ↗ Open in browser,
-// Share), optional inline Share Management Bar (never occluded by native
-// WebView), and the widget body.
+// bpgTitle and bpgDesc are what stands over an embedded page or a chart, in
+// the reply's own type: they line up with its text.
+func bpgTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
+	return ui.Text(c, s).FontSize(msgProseSize).LineHeight(chatLine / float32(msgProseSize)).FontWeight(600).TextColor(p.Foreground)
+}
+
+func bpgDesc(c *ui.Context, p *theme.Palette, s string) ui.Element {
+	return ui.Text(c, s).FontSize(msgProseCodeSize).LineHeight(msgProseCodeLine).TextColor(p.MutedForeground)
+}
+
+// bpCardFrame puts a widget's page in the reply: its title with the
+// version/shared/outdated badges, ↗ Open in browser and Share, what it is,
+// the Share Management Bar when asked for (never occluded by the native
+// WebView), and the page, as wide as the text around it. There is no frame:
+// most pages draw cards of their own, and a box around those boxes set the
+// page 11px off the text it belongs to.
 func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgInput, meta bpgCardMeta, streaming bool, body func()) {
 	a.cardSharesEnsureLoaded()
 	a.cardFlushClipboard(c)
 
 	if meta.seamless {
-		ui.Column(c).Margin(9.75, 0).Children(func() {
+		ui.Column(c).FillWidth().Gap(chatBlock).Children(func() {
 			if in.title != "" || in.desc != "" {
-				ui.Column(c).Margin(0, 0, 12, 0).Padding(0, 3.25).Children(func() {
+				ui.Column(c).FillWidth().Gap(chatTight).Children(func() {
 					if in.title != "" {
-						ui.Text(c, in.title).FontSize(13).LineHeight(19.5 / 13).FontWeight(600).TextColor(p.Foreground)
+						bpgTitle(c, p, in.title)
 					}
 					if in.desc != "" {
-						ui.Text(c, in.desc).Margin(4, 0, 0, 0).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+						bpgDesc(c, p, in.desc)
 					}
 				})
 			}
@@ -891,126 +903,128 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 		}
 	}
 
-	ui.Column(c.Key("card-"+key)).Margin(9.75, 0).Radius(12).
-		Border(1, p.Border.Alpha(0.75)).Background(p.Card).Clip().Children(func() {
-		// ── Header Bar ──────────────────────────────────────────────
-		ui.Row(c.Key("hdr")).Height(38).Padding(0, 10, 0, 14).Gap(8).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).
-			Background(p.Muted.Alpha(0.32)).Children(func() {
-			// Left: Title + optional version / shared / update-available pills
-			ui.Row(c.Key("hdr-l")).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, title).FontSize(13).LineHeight(1.35).FontWeight(500).
-					TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
-				if meta.version > 1 {
-					ui.Row(c).Padding(1.5, 6).Radius(999).Background(p.Secondary.Alpha(0.8)).Shrink(0).Children(func() {
-						ui.Text(c, "v"+strconv.Itoa(meta.version)).FontSize(11).FontWeight(500).TextColor(p.MutedForeground).NoWrap()
-					})
-				}
-				if share != nil {
-					pill := ui.ButtonBase(c.Key("shared-pill")).Padding(2, 7).Radius(999).Gap(4).
-						AlignItems(ui.Center).Shrink(0).Background(ui.Hex("#10b981").Alpha(0.14)).Cursor(ui.CursorPointer)
-					if pill.Hovered() {
-						pill.Background(ui.Hex("#10b981").Alpha(0.22))
+	ui.Column(c.Key("card-" + key)).FillWidth().Gap(chatBlock).Children(func() {
+		// ── Title, what it is, its buttons ──────────────────────────
+		ui.Column(c.Key("hdr")).FillWidth().Gap(chatTight).Children(func() {
+			ui.Row(c.Key("hdr-row")).FillWidth().Height(chatLine).Gap(8).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				// Left: Title + optional version / shared / update-available pills
+				ui.Row(c.Key("hdr-l")).Grow(1).Shrink(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+					bpgTitle(c, p, title).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+					if meta.version > 1 {
+						ui.Row(c).Padding(1.5, 6).Radius(999).Background(p.Secondary.Alpha(0.8)).Shrink(0).Children(func() {
+							ui.Text(c, "v"+strconv.Itoa(meta.version)).FontSize(11).FontWeight(500).TextColor(p.MutedForeground).NoWrap()
+						})
 					}
-					pill.Children(func() {
-						ui.Box(c).Size(6, 6).Radius(3).Background(ui.Hex("#10b981")).Shrink(0)
-						if locked {
-							ui.Icon(c, bpgIcLock).Size(10.5, 10.5).TextColor(ui.Hex("#10b981")).Shrink(0)
-						}
-						ui.Text(c, T("cards.shared", "Shared")).FontSize(11).FontWeight(500).TextColor(ui.Hex("#10b981")).NoWrap()
-					})
-					if pill.Clicked() {
-						toggleBar()
-					}
-				}
-				if outdated {
-					amberDot, amberFg, amberBg := cardAmberColors(p)
-					updPill := ui.ButtonBase(c.Key("outdated-pill")).Padding(2, 7).Radius(999).Gap(4).
-						AlignItems(ui.Center).Shrink(0).Background(amberBg).Cursor(ui.CursorPointer)
-					if updPill.Hovered() {
-						updPill.Background(amberDot.Alpha(0.24))
-					}
-					updPill.Children(func() {
-						ui.Box(c).Size(6, 6).Radius(3).Background(amberDot).Shrink(0)
-						ui.Text(c, T("cards.updateAvailable", "Update available")).FontSize(11).FontWeight(500).TextColor(amberFg).NoWrap()
-					})
-					if updPill.Clicked() {
-						if !expanded {
-							st.openKey = skey
-							a.cardSharesRefreshMeta(meta)
-						} else if !busy {
-							a.cardPublishShare(key, in, meta, p.Dark, 0)
-						}
-					}
-				}
-			})
-
-			// Right: Open in Browser (↗) + Share button
-			if !streaming && in.html != "" {
-				ui.Row(c.Key("hdr-r")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
-					// Open in browser button (honors chat.openLinksInApp; Alt opens external / shared URL directly)
-					openBtn := ui.ButtonBase(c.Key("open-btn")).Size(28, 28).Radius(6).
-						AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-						Label(T("cards.openInBrowser", "Open in browser"))
-					fg := p.MutedForeground
-					if openBtn.Hovered() {
-						openBtn.Background(p.Accent.Alpha(0.8))
-						fg = p.Foreground
-					}
-					openBtn.Children(func() {
-						ui.Icon(c, bpgIcExternal).Size(14, 14).TextColor(fg)
-					})
-					if openBtn.Clicked() {
-						mods := openBtn.ClickModifiers()
-						if mods == 0 {
-							mods = c.Modifiers()
-						}
-						a.cardOpenButtonAction(key, in, meta, p.Dark, share, mods)
-					}
-
-					// Share button
-					shareTip := T("cards.shareWebPage", "Share as web page")
 					if share != nil {
-						shareTip = T("cards.manageShare", "Manage shared link")
-					}
-					shareBtn := ui.ButtonBase(c.Key("share-btn")).Size(28, 28).Radius(6).
-						AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
-						Label(shareTip)
-					sfg := p.MutedForeground
-					if share != nil {
-						sfg = p.Primary
-					}
-					if expanded {
-						shareBtn.Background(p.Accent.Alpha(0.9))
-						sfg = p.Foreground
-					} else if shareBtn.Hovered() {
-						shareBtn.Background(p.Accent.Alpha(0.8))
-						sfg = p.Foreground
-					}
-					shareBtn.Children(func() {
-						if busy {
-							ic := ui.Icon(c, bpgLoader2).Size(14, 14).TextColor(p.Primary)
-							ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
-						} else {
-							ui.Icon(c, bpgIcShare).Size(14, 14).TextColor(sfg)
+						pill := ui.ButtonBase(c.Key("shared-pill")).Padding(2, 7).Radius(999).Gap(4).
+							AlignItems(ui.Center).Shrink(0).Background(ui.Hex("#10b981").Alpha(0.14)).Cursor(ui.CursorPointer)
+						if pill.Hovered() {
+							pill.Background(ui.Hex("#10b981").Alpha(0.22))
 						}
-					})
-					if shareBtn.Clicked() && !busy {
-						if share == nil {
-							a.cardPublishShare(key, in, meta, p.Dark, 0)
-						} else {
+						pill.Children(func() {
+							ui.Box(c).Size(6, 6).Radius(3).Background(ui.Hex("#10b981")).Shrink(0)
+							if locked {
+								ui.Icon(c, bpgIcLock).Size(10.5, 10.5).TextColor(ui.Hex("#10b981")).Shrink(0)
+							}
+							ui.Text(c, T("cards.shared", "Shared")).FontSize(11).FontWeight(500).TextColor(ui.Hex("#10b981")).NoWrap()
+						})
+						if pill.Clicked() {
 							toggleBar()
 						}
 					}
+					if outdated {
+						amberDot, amberFg, amberBg := cardAmberColors(p)
+						updPill := ui.ButtonBase(c.Key("outdated-pill")).Padding(2, 7).Radius(999).Gap(4).
+							AlignItems(ui.Center).Shrink(0).Background(amberBg).Cursor(ui.CursorPointer)
+						if updPill.Hovered() {
+							updPill.Background(amberDot.Alpha(0.24))
+						}
+						updPill.Children(func() {
+							ui.Box(c).Size(6, 6).Radius(3).Background(amberDot).Shrink(0)
+							ui.Text(c, T("cards.updateAvailable", "Update available")).FontSize(11).FontWeight(500).TextColor(amberFg).NoWrap()
+						})
+						if updPill.Clicked() {
+							if !expanded {
+								st.openKey = skey
+								a.cardSharesRefreshMeta(meta)
+							} else if !busy {
+								a.cardPublishShare(key, in, meta, p.Dark, 0)
+							}
+						}
+					}
 				})
+
+				// Right: Open in Browser (↗) + Share button
+				if !streaming && in.html != "" {
+					// The last icon, not its button, ends where the text does.
+					ui.Row(c.Key("hdr-r")).Gap(4).AlignItems(ui.Center).Shrink(0).Margin(0, -6, 0, 0).Children(func() {
+						// Open in browser button (honors chat.openLinksInApp; Alt opens external / shared URL directly)
+						openBtn := ui.ButtonBase(c.Key("open-btn")).Size(chatToolbar, chatToolbar).Radius(6).
+							AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+							Label(T("cards.openInBrowser", "Open in browser"))
+						fg := p.MutedForeground
+						if openBtn.Hovered() {
+							openBtn.Background(p.Accent.Alpha(0.8))
+							fg = p.Foreground
+						}
+						openBtn.Children(func() {
+							ui.Icon(c, bpgIcExternal).Size(14, 14).TextColor(fg)
+						})
+						if openBtn.Clicked() {
+							mods := openBtn.ClickModifiers()
+							if mods == 0 {
+								mods = c.Modifiers()
+							}
+							a.cardOpenButtonAction(key, in, meta, p.Dark, share, mods)
+						}
+
+						// Share button
+						shareTip := T("cards.shareWebPage", "Share as web page")
+						if share != nil {
+							shareTip = T("cards.manageShare", "Manage shared link")
+						}
+						shareBtn := ui.ButtonBase(c.Key("share-btn")).Size(chatToolbar, chatToolbar).Radius(6).
+							AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+							Label(shareTip)
+						sfg := p.MutedForeground
+						if share != nil {
+							sfg = p.Primary
+						}
+						if expanded {
+							shareBtn.Background(p.Accent.Alpha(0.9))
+							sfg = p.Foreground
+						} else if shareBtn.Hovered() {
+							shareBtn.Background(p.Accent.Alpha(0.8))
+							sfg = p.Foreground
+						}
+						shareBtn.Children(func() {
+							if busy {
+								ic := ui.Icon(c, bpgLoader2).Size(14, 14).TextColor(p.Primary)
+								ic.TransformOrigin(0.5, 0.5).Spinning("spin", time.Second)
+							} else {
+								ui.Icon(c, bpgIcShare).Size(14, 14).TextColor(sfg)
+							}
+						})
+						if shareBtn.Clicked() && !busy {
+							if share == nil {
+								a.cardPublishShare(key, in, meta, p.Dark, 0)
+							} else {
+								toggleBar()
+							}
+						}
+					})
+				}
+			})
+			if strings.TrimSpace(in.desc) != "" {
+				bpgDesc(c, p, in.desc)
 			}
 		})
-		ui.Box(c.Key("hdr-sep")).Height(1).FillWidth().Background(p.Border.Alpha(0.55))
 
-		// ── Inline Share Management Bar (below header, above WebView) ──
+		// ── Inline Share Management Bar (under the title, above the page) ──
 		if expanded && (share != nil || errText != "") {
-			ui.Column(c.Key("share-bar")).Padding(10, 14).Gap(8).
-				Background(p.Muted.Alpha(0.2)).Children(func() {
+			ui.Column(c.Key("share-bar")).FillWidth().Padding(10, 12).Gap(8).Radius(8).
+				Border(1, p.Border.Alpha(0.7)).Children(func() {
 				if errText != "" {
 					ui.Row(c.Key("sb-err")).Padding(8, 10).Gap(8).Radius(8).Wrap().
 						Border(1, p.Destructive.Alpha(0.28)).Background(p.Destructive.Alpha(0.08)).
@@ -1164,18 +1178,10 @@ func (a *App) bpCardFrame(c *ui.Context, p *theme.Palette, key string, in *bpgIn
 					})
 				}
 			})
-			ui.Box(c.Key("sb-sep")).Height(1).FillWidth().Background(p.Border.Alpha(0.5))
 		}
 
-		// ── Optional Subtitle / Description ─────────────────────────
-		if strings.TrimSpace(in.desc) != "" {
-			ui.Column(c.Key("card-desc")).Padding(8, 14, 2, 14).Children(func() {
-				ui.Text(c, in.desc).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			})
-		}
-
-		// ── Widget Body ─────────────────────────────────────────────
-		ui.Column(c.Key("card-body")).Padding(8, 10, 10, 10).Children(body)
+		// ── The page itself, in the reply's own lane ────────────────
+		ui.Column(c.Key("card-body")).FillWidth().Children(body)
 	})
 }
 

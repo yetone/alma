@@ -98,18 +98,22 @@ private fun ChatLineRow(line: ChatLine.Chat, clock: ListClock, a: RowActions) {
                 Sym(if (picked) "checkmark.circle.fill" else "circle", IosFont.title3, if (picked) Theme.accent else Theme.Text.tertiary)
                 Spacer(Modifier.width(12.dp))
             }
-            Box(Modifier.weight(1f)) { ChatLineText(line, waiting, clock, a) }
-            val fold = a.leadFold
-            if (line.kids > 0 && fold != null && picked == null) {
-                Spacer(Modifier.width(8.dp))
-                LeadFoldToggle(line.kids, fold.folded(t.id, line.isLead)) { fold.flip(t.id, line.isLead) }
+            Box(Modifier.weight(1f)) {
+                ChatLineText(line, waiting, clock, a) {
+                    val fold = a.leadFold
+                    if (line.kids > 0 && fold != null && picked == null) {
+                        LeadFoldToggle(line.kids, fold.folded(t.id, line.isLead)) { fold.flip(t.id, line.isLead) }
+                    }
+                }
             }
         }
     }
 }
 
+/** [fold]: a Lead's, before what the row says at its end, which stands on
+ *  one line down the list. */
 @Composable
-private fun ChatLineText(line: ChatLine.Chat, waiting: ThreadWaitingKind?, clock: ListClock, a: RowActions) {
+private fun ChatLineText(line: ChatLine.Chat, waiting: ThreadWaitingKind?, clock: ListClock, a: RowActions, fold: @Composable () -> Unit = {}) {
     val t = line.thread
     val app = a.app
     Row(
@@ -124,6 +128,7 @@ private fun ChatLineText(line: ChatLine.Chat, waiting: ThreadWaitingKind?, clock
             }
             T(t.displayTitle, if (waiting != null || line.unread) rowTitle.semibold else rowTitle, Theme.Text.primary, maxLines = 1)
         }
+        fold()
         when {
             waiting != null -> T(if (waiting == ThreadWaitingKind.Approval) "Your approval" else "Your answer", rowEnd.medium, Theme.Status.waiting, maxLines = 1)
             app.isThreadWorking(t) -> {

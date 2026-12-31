@@ -202,8 +202,10 @@ type sItem struct {
 	// always with keep. op is how much of them shows, 0 to 1.
 	acts func(op float32)
 	keep bool
-	// below hangs under the row, inside its rules.
-	below func()
+	// below hangs under the row, inside its rules; with folds it opens and
+	// shuts there, with open.
+	below       func()
+	folds, open bool
 }
 
 type sItemActKey struct{}
@@ -223,9 +225,7 @@ func sItemRow(c *ui.Context, p *theme.Palette, key string, it sItem) ui.Element 
 	op := fadeValue(el, sItemActKey{}, shown, hoverDuration)
 	return el.Children(func() {
 		sItemLine(c, p, it, op)
-		if it.below != nil {
-			it.below()
-		}
+		sBelow(c, it.below, it.folds, it.open, foldOpts{over: sgRowPadY})
 	})
 }
 
@@ -303,39 +303,35 @@ func sItemSub(c *ui.Context, p *theme.Palette, it sItem) ui.Element {
 	return t
 }
 
-type (
-	sOpenFgKey  struct{}
-	sOpenRotKey struct{}
-)
+type sOpenFgKey struct{}
 
 // sItemOpener is the words of an item that opens on a click (its sItem's
 // body): the name with a small chevron after it, then the line under it,
 // which shows whole while it is open. label says what opening it shows.
 func sItemOpener(c *ui.Context, p *theme.Palette, label string, open bool, it sItem) (clicked bool) {
 	b := ui.ButtonBase(c).FillWidth().Label(label)
-	fg, rot := p.MutedForeground.Alpha(0.6), float32(0)
+	fg := p.MutedForeground.Alpha(0.6)
 	if b.Hovered() || open {
 		fg = p.Foreground
 	}
-	if open {
-		rot = 180
-	}
 	fg = fadeColor(b, sOpenFgKey{}, fg, hoverDuration)
-	rot = fadeValue(b, sOpenRotKey{}, rot, hoverDuration)
 	b.Children(func() {
 		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
 			ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Children(func() {
 				sItemName(c, p, it)
-				ui.Icon(c, siSKChevronDown).Size(12, 12).TextColor(fg).Rotate(rot).Shrink(0)
+				foldTurn(c, ui.Icon(c, siSKChevronDown).Size(12, 12).TextColor(fg).Shrink(0), open, 0, 180)
 				if it.badges != nil {
 					it.badges()
 				}
 			})
 			if it.sub != "" {
-				t := sItemSub(c, p, it)
-				if !open {
-					t.MaxLines(max(1, it.subLines)).Ellipsis("…")
-				}
+				n := max(1, it.subLines)
+				foldPart(c, "sub", open, float32(n)*textXs*lhXs, func(whole, _ bool) {
+					t := sItemSub(c, p, it)
+					if !whole {
+						t.MaxLines(n).Ellipsis("…")
+					}
+				})
 			}
 		})
 	})

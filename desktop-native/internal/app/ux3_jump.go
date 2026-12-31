@@ -21,6 +21,8 @@ import (
 type ux3Target struct {
 	Thread     string
 	Host, Pane string
+	// Chat is the thread's computer in All computers (rc_allhosts.go).
+	Chat string
 	// Merged: the agent's row is in Alma's sidebar, which stays when it
 	// opens (hds_merge.go).
 	Merged bool
@@ -88,10 +90,18 @@ func (a *App) ux3Step(dir int) bool {
 		}
 	}
 	herdrSide := a.hdsSidebarOn()
+	all := a.rcAllShown()
+	if all { // every computer's chats, as the list has them (rc_allhosts.go)
+		for _, t := range r.rc.all.order {
+			if t.Chat != "" {
+				rows = append(rows, t)
+			}
+		}
+	}
 	if len(rows) == 0 {
 		return herdrSide
 	}
-	if !herdrSide { // the agents stand over Alma's threads (hds_merge.go)
+	if !herdrSide && !all { // the agents stand over Alma's threads (hds_merge.go)
 		for _, i := range a.sbVisible() {
 			rows = append(rows, ux3Target{Thread: a.threads[i].ID})
 		}
@@ -101,12 +111,15 @@ func (a *App) ux3Step(dir int) bool {
 		if pane != "" {
 			return t.Pane == pane && t.Host == host
 		}
+		if all {
+			return a.rcAllIs(t)
+		}
 		return t.Thread != "" && t.Thread == a.current
 	})
 	switch n := len(rows); {
 	case i >= 0:
 		i = (i + dir + n) % n
-	case pane == "" && a.current != "":
+	case pane == "" && a.current != "" && !all:
 		return false // a thread the sidebar doesn't list
 	case dir < 0:
 		i = n - 1
@@ -138,6 +151,9 @@ func (a *App) ux3Side() *App {
 // ux3Row records a drawn thread row; it returns the row's number (1–9),
 // or 0.
 func (a *App) ux3Row(id string) int {
+	if s := a.rcRoot().rc.all.side; s != nil { // one list of every computer's
+		return s.ux3Add(ux3Target{Thread: id, Chat: a.rcHostID()})
+	}
 	return a.ux3Add(ux3Target{Thread: id})
 }
 
@@ -188,7 +204,11 @@ func (a *App) ux3Shortcuts(c *ui.Context) {
 		if !c.Shortcut(ui.Cmd, ui.Key1+ui.Key(i)) {
 			continue
 		}
-		if t, ok := ux3Pick(a.ux3.order, i+1); ok {
+		order := a.ux3.order
+		if a.rcAllShown() {
+			order = a.rcRoot().rc.all.order
+		}
+		if t, ok := ux3Pick(order, i+1); ok {
 			a.ux3Open(t)
 		}
 	}
@@ -196,6 +216,10 @@ func (a *App) ux3Shortcuts(c *ui.Context) {
 
 // ux3Open opens a row's conversation, unless it is the one shown.
 func (a *App) ux3Open(t ux3Target) {
+	if t.Chat != "" {
+		a.rcAllOpen(t) // rc_allhosts.go
+		return
+	}
 	if t.Thread != "" {
 		if t.Thread != a.current || a.rcSideKid() == a {
 			a.navigate(t.Thread)

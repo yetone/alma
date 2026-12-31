@@ -16,7 +16,7 @@ import (
 )
 
 // The app icon picked in Settings → General → App Icon is the portrait
-// the Alma/Herdr switch and a new chat's hero draw, as Electron's
+// an Alma chat's row and a new chat's hero draw, as Electron's
 // useAppIconSrc did. Before, both kept the default (Discord: Alex).
 func TestE2EAppIconFollowsSetting(t *testing.T) {
 	base := os.Getenv("ALMA_E2E_URL")
@@ -57,7 +57,7 @@ func TestE2EAppIconFollowsSetting(t *testing.T) {
 		t.Fatal("no alt1 icon")
 	}
 	if hdsAlmaIcon() != alt {
-		t.Error("the Alma/Herdr switch's Alma segment does not draw the picked icon")
+		t.Error("an Alma chat's row does not draw the picked icon")
 	}
 	if theme.AlmaIcon() != alt {
 		t.Error("the new chat's hero does not draw the picked icon")

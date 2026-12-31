@@ -28,8 +28,10 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 	// wide image), so in a narrow window it pushed the dock past the
 	// window's right edge instead of giving up room to it.
 	pane := ui.Column(c).Grow(1).MinWidth(0).Clip().FillHeight()
-	if p == paletteLightCanvas || vbMica {
-		pane.Background(p.Background) // the light look's white canvas (view.go); opaque over Mica
+	if qq2006On() {
+		pane.Background(ui.Transparent) // show w3Root's classic QQ metallic desktop mat behind independent chat windows
+	} else if p == paletteLightCanvas || vbMica {
+		pane.Background(vbMainFill(p)) // light paper canvas, opaque over Mica, or smoked glass on macOS Dark
 	}
 	a.tcBgPaint(pane, p)                                    // tc_bg.go: the theme's background image
 	a.cgRevealFade(c, pane, cgRevContent).Children(func() { // cg_reveal.go
@@ -41,6 +43,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 		// tangcuyu, over the relay).
 		defer a.ux4ConnBanner(c, p)
 		defer a.relaySignInBanner(c, p) // relay_signin.go: over the pane too, for the same reason
+		defer a.qq2006StatusBar(c, p)   // qq2006_chrome.go: classic bottom status bar
 		a.topBar(c, p)
 		if a.backendErr != "" || a.bkStuck() {
 			a.bkPanel(c, p) // bk_wait.go: Retry, Open Log Folder
@@ -48,6 +51,22 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 		}
 		if a.current == "" {
 			if a.cvPage(c, p) {
+				return
+			}
+			if qq2006On() {
+				a.qq2006ChatWindow(c, p, qq2006WinOpts{
+					key:     "home",
+					seed:    "home",
+					title:   "Alma",
+					badge:   a.qq2006ActiveWorkspaceName(),
+					focused: true,
+					onMin:   func() { a.sidebarShown = !a.sidebarShown },
+					onMax:   func() { a.sidebarShown = !a.sidebarShown },
+					onClose: func() { a.sidebarShown = true },
+				}, func() {
+					a.qq2006ChatBanner(c, p, "home", i18n.T("qq2006.chattingWith", "Chatting with Alma"), "", false)
+					a.home(c, p)
+				})
 				return
 			}
 			a.home(c, p)
@@ -72,27 +91,33 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 				a.tdPage(c, p)
 				return
 			}
-			a.botRoomBanner(c, p, ts)                                 // bots_chat.go: multi-bot room header & Goal Board
-			a.chatOrBotIM(c, p, ts)                                   // bots_im.go: a bot room's or a bot DM's bubble stream
-			col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
-			if !a.qwQuickChat() {
-				split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
-				w := a.paneComposerW(col, split)
-				if ts != nil && a.botIMThread(ts.id) {
-					cmpInBotIMColumnW(col, a.ccwMaxW(), w)
-				} else {
-					cmpInColumnW(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW(), w)
+			split := cvSplitTreeOf(a.cvs.trees, a.current) != nil
+			a.qq2006ChatWindow(c, p, a.qq2006ThreadWinOpts(ts, split), func() {
+				if qq2006On() {
+					lead, detail, waiting := a.qq2006ThreadBannerLead(ts)
+					a.qq2006ChatBanner(c, p, ts.id, lead, detail, waiting)
 				}
-			}
-			a.cgRevealFade(c, col, cgRevInput).Children(func() { // cg_reveal.go
-				a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
-				a.botTypingBanner(c, p, ts)  // bots_chat.go: speaking bot indicator
-				a.cvIndAbove(c, p, ts)       // chatview_indicators.go
-				a.msgAboveComposer(c, p, ts)
-				if !a.lgSquadBar(c, p, leadAlmaRef(ts.id), 0) { // lg_battle.go
-					a.leadStrip(c, p, leadAlmaRef(ts.id), 0) // lead_ui.go
+				a.botRoomBanner(c, p, ts)                                 // bots_chat.go: multi-bot room header & Goal Board
+				a.chatOrBotIM(c, p, ts)                                   // bots_im.go: a bot room's or a bot DM's bubble stream
+				col := ui.Column(c).Shrink(0).Padding(0, 9.1, 9.75, 9.75) // p1: pb-3 is 9.75 (was 9.8)
+				if !a.qwQuickChat() {
+					w := a.paneComposerW(col, split)
+					if ts != nil && a.botIMThread(ts.id) {
+						cmpInBotIMColumnW(col, a.ccwMaxW(), w)
+					} else {
+						cmpInColumnW(col, a.t2ListPadR(col, ts, cgListPadR), a.ccwMaxW(), w)
+					}
 				}
-				a.composer(c, p, false)
+				a.cgRevealFade(c, col, cgRevInput).Children(func() { // cg_reveal.go
+					a.a1GenErrorBanner(c, p, ts) // a1_main.go: first in the composer column, as in Chat.tsx
+					a.botTypingBanner(c, p, ts)  // bots_chat.go: speaking bot indicator
+					a.cvIndAbove(c, p, ts)       // chatview_indicators.go
+					a.msgAboveComposer(c, p, ts)
+					if !a.lgSquadBar(c, p, leadAlmaRef(ts.id), 0) { // lg_battle.go
+						a.leadStrip(c, p, leadAlmaRef(ts.id), 0) // lead_ui.go
+					}
+					a.composer(c, p, false)
+				})
 			})
 		})
 	})
@@ -104,6 +129,30 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 func (a *App) topBar(c *ui.Context, p *theme.Palette) {
 	start := a.sbTopBarStart()
 	a.cv.barStart = start
+	if qq2006On() {
+		p = qq2006LightBarP(p)
+		row := ui.Row(c).Height(30).Shrink(0).Padding(0, 0, 0, max(start, 6)).AlignItems(ui.End).DragWindow()
+		qq2006TopStripStyle(row)
+		row.Children(func() {
+			nav := !sbNavInCluster()
+			if nav {
+				ui.Row(c).Shrink(0).Padding(0, 0, 2, 0).AlignItems(ui.Center).Children(func() {
+					if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
+						a.goBack()
+					}
+					if a.cvNavButton(c, p, luChevronRight, false).Clicked() {
+						a.goForward()
+					}
+				})
+			}
+			a.tbStrip(c, p, nav)
+			a.qq2006TopHomeBar(c, p)
+			a.cvTitleCenter(c, p)
+			a.cvCrewPill(c, p)
+			a.srcResourcesButton(c, p)
+		})
+		return
+	}
 	p = w3BandP(p) // w3_retro.go: on the title band
 	ui.Row(c).Height(w3Num(topBarH, 31)).Shrink(0).Padding(w3Num(chromeTop, 3.625), 0, 0, start).AlignItems(ui.Start).DragWindow().Children(func() {
 		a.cvTitleShadow(c, p)
@@ -279,9 +328,9 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 		last := i <= tail && tail <= end
 		var row ui.Element
 		if dockChat {
-			row = ui.Column(c).Padding(0, 10, 6.5, 10)
+			row = ui.Column(c).Padding(0, 10, chatBlock, 10)
 		} else {
-			row = ui.Column(c).Padding(a.qwQcRowPad(0, 39, 6.5, 19.5)) // qw_qc_compact.go
+			row = ui.Column(c).Padding(a.qwQcRowPad(0, 39, chatBlock, 19.5)) // qw_qc_compact.go
 		}
 		// pane_chrome.go: hold row width while any horizontal sidebar/panel moves.
 		if holdRowW > 0 {
@@ -329,6 +378,7 @@ func (a *App) chatList(c *ui.Context, p *theme.Palette, ts *threadState, msgs []
 		a.paneNoteRestGutter(pane, list.Bounds().W, ll, lr, el, er)
 	}
 	list.Padding(lt, lr+er, lb, ll+el).Justify(ui.Start)
+	list.FontSmoothing(false) // messages_markdown.go: thin glyphs, as a browser's antialiased text
 }
 
 func (a *App) message(c *ui.Context, p *theme.Palette, ts *threadState, m *api.Message, streaming, hovered bool) {
@@ -425,17 +475,15 @@ func (a *App) reasoning(c *ui.Context, p *theme.Palette, msgID string, idx int, 
 		}
 		h.Children(func() {
 			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-			ic := luChevronRight
-			if open {
-				ic = luChevronDown
-			}
-			ui.Icon(c, ic).Size(11.4, 11.4).TextColor(p.MutedForeground)
+			foldTurn(c, ui.Icon(c, luChevronRight).Size(11.4, 11.4).TextColor(p.MutedForeground), open, 0, 90)
 		})
-		if open && strings.TrimSpace(pt.Text) != "" {
-			ui.Column(c).PaddingStart(9.75).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Children(func() {
-				ui.Text(c, pt.Text).Selectable().FontSize(textSm).LineHeight(1.6).TextColor(p.MutedForeground)
+		foldBody(c, "thought", open && strings.TrimSpace(pt.Text) != "", foldOpts{over: 4}, func(in ui.Element, _ bool) {
+			in.Children(func() {
+				ui.Column(c).PaddingStart(9.75).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Children(func() {
+					ui.Text(c, pt.Text).Selectable().FontSize(textSm).LineHeight(1.6).TextColor(p.MutedForeground)
+				})
 			})
-		}
+		})
 	})
 }
 
@@ -449,7 +497,7 @@ func (a *App) toolBlock(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		"output-error":     "Error",
 		"output-denied":    "Denied",
 	}[pt.State]
-	ui.Column(c).Margin(0, 0, 9.75, 0).Radius(radiusXl).Border(1, p.CodeBlockEdge).Background(p.Card).Clip().Children(func() {
+	ui.Column(c).Radius(radiusXl).Border(1, p.CodeBlockEdge).Background(p.Card).Clip().Children(func() {
 		h := ui.ButtonBase(c).Height(29.3).PaddingX(9.75).Gap(6.5).AlignItems(ui.Center).Label(pt.Tool())
 		if h.Hovered() {
 			h.Background(rowHover(p))
@@ -468,17 +516,13 @@ func (a *App) toolBlock(c *ui.Context, p *theme.Palette, pt *api.Part) {
 				col = p.Destructive
 			}
 			ui.Text(c, status).FontSize(textXs).LineHeight(lhXs).TextColor(col)
-			ic := luChevronRight
-			if open {
-				ic = luChevronDown
-			}
-			ui.Icon(c, ic).Size(11.4, 11.4).TextColor(p.MutedForeground)
+			foldTurn(c, ui.Icon(c, luChevronRight).Size(11.4, 11.4).TextColor(p.MutedForeground), open, 0, 90)
 		})
-		if open {
-			ui.Column(c).BorderWidth(1, 0, 0, 0).BorderColor(p.CodeBlockEdge).Children(func() {
+		foldBody(c, "body", open, foldOpts{}, func(in ui.Element, _ bool) {
+			in.BorderWidth(1, 0, 0, 0).BorderColor(p.CodeBlockEdge).Padding(chatBlock).Gap(chatStep).Children(func() {
 				a.toolBlockBody(c, p, pt)
 			})
-		}
+		})
 	})
 }
 
@@ -493,12 +537,12 @@ func (a *App) toolBlockBody(c *ui.Context, p *theme.Palette, pt *api.Part) {
 	case name == "Bash":
 		in := msgInput(pt)
 		if cmd := msgStr(in["command"]); cmd != "" {
-			ui.Column(c).Padding(13, 13, 6.5, 13).Gap(6.5).Children(func() {
+			msgToolSection(c).Children(func() {
 				a.msgSectionTitle(c, p, "toolBlock.command", "Command")
 				a.msgCodeBox(c, p, "cmd:"+pt.ToolCallID, cmd, "bash")
 			})
 		}
-		ui.Column(c).Padding(0, 13, 13, 13).Children(func() { a.msgBashBare(c, p, pt) })
+		a.msgBashBare(c, p, pt)
 	case name == "Edit" || name == "Write":
 		if a.w6EditBlock(c, p, pt, name) { // w6_diff.go
 			a.msgResult(c, p, pt)
@@ -508,7 +552,7 @@ func (a *App) toolBlockBody(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		if name == "Write" {
 			key, fb = "toolBlock.content", "Content"
 		}
-		ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+		msgToolSection(c).Children(func() {
 			a.msgSectionTitle(c, p, key, fb)
 			if fp := msgStr(msgInput(pt)["file_path"]); fp != "" {
 				ui.Text(c, fp).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
@@ -518,7 +562,7 @@ func (a *App) toolBlockBody(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		a.msgResult(c, p, pt)
 	default:
 		if diffs := toolACPDiffs(pt.Output); len(diffs) > 0 {
-			ui.Column(c).Padding(13).Gap(6.5).Children(func() {
+			msgToolSection(c).Children(func() {
 				a.msgSectionTitle(c, p, "toolBlock.fileChanges", "File Changes")
 				for i, d := range diffs {
 					ui.Column(c.Key(fmt.Sprint("acpdiff", i))).Gap(3.25).Children(func() {
@@ -660,6 +704,7 @@ func (a *App) applyMarkdownTheme(p *theme.Palette) {
 		return
 	}
 	a.mdDark = p.Dark
+	a.md.CodeClick = a.codeClicks // copy_on_select.go
 	th := p.UI()
 	ct := editor.DefaultTheme(th)
 	tok := func(k editor.TokenKind, hex string, italic bool) {

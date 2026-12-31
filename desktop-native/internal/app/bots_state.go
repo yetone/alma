@@ -192,12 +192,13 @@ func (a *App) botsOnEvent(ev api.Event) {
 		var d struct {
 			ID           string             `json:"id"`
 			IsGenerating bool               `json:"isGenerating"`
+			Reason       string             `json:"reason"`
 			BotAuthor    *api.BotAuthorMeta `json:"botAuthor"`
 		}
 		if json.Unmarshal(ev.Data, &d) == nil && d.ID != "" {
 			if d.IsGenerating && d.BotAuthor != nil && d.BotAuthor.Name != "" {
 				a.bots.speaking[d.ID] = d.BotAuthor
-			} else if !d.IsGenerating {
+			} else if !d.IsGenerating && d.Reason != "reset" {
 				delete(a.bots.speaking, d.ID)
 				// A room stops generating when no member thinks any more.
 				if a.botRoomFor(d.ID) != nil {
@@ -297,6 +298,7 @@ func (a *App) openBotDM(botID string) {
 	if client == nil || botID == "" {
 		return
 	}
+	a.rcAllTouch() // rc_allhosts.go: the chat opens once the server has it
 	go func() {
 		tid, err := client.OpenBotDM(a.ctx, botID)
 		a.update(func() {

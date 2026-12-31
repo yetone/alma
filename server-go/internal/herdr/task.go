@@ -42,6 +42,7 @@ type snapPane struct {
 	cwd, agent, status, termTitle, turnTitle string
 	sleeping                                 bool
 	usageLimit                               *jsonx.Object
+	accountError                             *jsonx.Object
 	disconnected                             *jsonx.Object
 }
 
@@ -167,6 +168,7 @@ func parseSnap(v any) (*herdrSnap, bool) {
 		}
 		x.sleeping = p.Val("sleeping") == true
 		x.usageLimit = objOf(p.Val("usage_limit"))
+		x.accountError = objOf(p.Val("account_error"))
 		x.disconnected = objOf(p.Val("disconnected"))
 		if slashesOnly(x.cwd) {
 			return nil, false
@@ -192,6 +194,7 @@ type chatSummary struct {
 	cwd              string // "" is null
 	sleeping         bool
 	usageLimit       *jsonx.Object
+	accountError     *jsonx.Object
 	disconnected     *jsonx.Object
 }
 
@@ -224,6 +227,9 @@ func (c chatSummary) json(followed bool) *jsonx.Object {
 	}
 	if c.usageLimit != nil {
 		o.Set("usage_limit", c.usageLimit)
+	}
+	if c.accountError != nil {
+		o.Set("account_error", c.accountError)
 	}
 	if c.disconnected != nil {
 		o.Set("disconnected", c.disconnected)
@@ -291,7 +297,7 @@ func listWorkspaces(s *herdrSnap) []workspaceSummary {
 			if p.workspace != ws.id {
 				continue
 			}
-			c := chatSummary{pane: p.id, tabID: p.tab, agent: p.agent, status: p.status, title: p.turnTitle, sleeping: p.sleeping, usageLimit: p.usageLimit, disconnected: p.disconnected}
+			c := chatSummary{pane: p.id, tabID: p.tab, agent: p.agent, status: p.status, title: p.turnTitle, sleeping: p.sleeping, usageLimit: p.usageLimit, accountError: p.accountError, disconnected: p.disconnected}
 			t, ok := tabs[p.tab]
 			switch {
 			case ok && t.label != "":
@@ -308,6 +314,8 @@ func listWorkspaces(s *herdrSnap) []workspaceSummary {
 				c.status = "disconnected"
 			} else if p.usageLimit != nil && c.status != "working" {
 				c.status = "usage_limited"
+			} else if p.accountError != nil && c.status != "working" {
+				c.status = "account_error"
 			}
 			if c.title == "" {
 				c.title = p.termTitle
@@ -758,6 +766,9 @@ type taskRequest struct {
 	// under it from the snapshot's parent_pane_id alone, a remote one
 	// included (bot@telestargate). "" or a pane outside Herdr Core: none.
 	parentPane string
+	// leadPane is parentPane for a chat Herdr Core is to keep no parent of,
+	// only the label its row is listed by (LeadLabel): a swarm's worker.
+	leadPane string
 	// asleep is openAsleep's noAgent: a tab with only a shell, no folder
 	// check and nothing remembered as opened (its deps have no isDir or
 	// opened).
@@ -765,6 +776,23 @@ type taskRequest struct {
 	// worktree opens the new chat in a git worktree and branch of its own,
 	// made from its folder (a board that gives each card one).
 	worktree bool
+	// worktreeBase overrides the branch/ref the new worktree starts from.
+	worktreeBase string
+	// account selects a configured Claude Code or Codex login id.
+	account string
+	// env injects sanitized custom env vars (e.g. PORT, CUDA_VISIBLE_DEVICES).
+	env map[string]string
+}
+
+// under says on a tab.create or workspace.create which chat the new one is
+// started for.
+func (req *taskRequest) under(p *jsonx.Object) {
+	if isCoreID(req.parentPane) {
+		p.Set(CoreParentParam, req.parentPane)
+	}
+	if isCoreID(req.leadPane) {
+		p.Set(CoreLeadParam, req.leadPane)
+	}
 }
 
 type taskResult struct {
@@ -1056,9 +1084,10 @@ func withSkipPermissions(agent string, args []string) []string {
 	return append(flags, args...)
 }
 
-// startAgent opens an agent in a fresh pane with args; the name herdr knows
-// it by, "" when it typed the command instead.
-func (h *hubSession) startAgent(pane, agent string, args []string) (string, error) {
+// startAgent opens an agent in a fresh pane with args, optional account id and
+// sanitized env vars; returns the name herdr knows it by, "" when it typed the
+// command instead.
+func (h *hubSession) startAgent(pane, agent string, args []string, account string, env map[string]string) (string, error) {
 	name := agent + "-" + h.s.randHex()
 	if h.s.skipPermissions(h.ctx) {
 		args = withSkipPermissions(agent, args)
@@ -1078,6 +1107,12 @@ func (h *hubSession) startAgent(pane, agent string, args []string) (string, erro
 		p.Set("pane_id", pane)
 		if len(args) > 0 {
 			p.Set("args", strs(args))
+		}
+		if account != "" {
+			p.Set("account", account)
+		}
+		if eo := envObj(env); eo != nil {
+			p.Set("env", eo)
 		}
 		_, _, err := h.call("agent.start", p, 40_000)
 		if err == nil {
@@ -1272,7 +1307,11 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	// workspace's choice for the chats made by hand stays as it is.
 	inWorktree := func(p *jsonx.Object) {
 		if req.worktree {
-			p.Set("worktree", obj("once", true))
+			wt := obj("once", true)
+			if req.worktreeBase != "" {
+				wt.Set("base", req.worktreeBase)
+			}
+			p.Set("worktree", wt)
 		}
 	}
 	if ws != nil {
@@ -1290,8 +1329,8 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if cwd != nil && *cwd != "" {
 			p.Set("cwd", hereDir(*cwd))
 		}
-		if isCoreID(ws.id) && isCoreID(req.parentPane) {
-			p.Set(CoreParentParam, req.parentPane)
+		if isCoreID(ws.id) {
+			req.under(p)
 		}
 		inWorktree(p)
 		made, _, err := h.call("tab.create", p, 0)
@@ -1314,9 +1353,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		p.Set("label", label)
 		p.Set("cwd", hereDir(c))
 		p.Set("focus", false)
-		if isCoreID(req.parentPane) {
-			p.Set(CoreParentParam, req.parentPane) // the old herdr never sees it (toBackend)
-		}
+		req.under(p) // the old herdr never sees it (toBackend)
 		made, _, err := h.call("workspace.create", p, 0)
 		if err != nil {
 			return nil, err
@@ -1333,8 +1370,8 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if req.worktree && pane != "" && workspaceID != "" {
 			blank := pane
 			p := obj("workspace_id", workspaceID, "focus", false, "cwd", hereDir(c))
-			if isCoreID(workspaceID) && isCoreID(req.parentPane) {
-				p.Set(CoreParentParam, req.parentPane)
+			if isCoreID(workspaceID) {
+				req.under(p)
 			}
 			inWorktree(p)
 			made, _, err := h.call("tab.create", p, 0)
@@ -1382,7 +1419,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 	name := ""
 	if !req.asleep {
 		var err error
-		if name, err = h.startAgent(pane, agent, req.args); err != nil {
+		if name, err = h.startAgent(pane, agent, req.args, req.account, req.env); err != nil {
 			h.dropBlank(pane, err)
 			return nil, err
 		}

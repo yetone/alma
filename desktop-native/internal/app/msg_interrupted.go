@@ -34,24 +34,19 @@ func (a *App) msgInterrupted(c *ui.Context, p *theme.Palette, ts *threadState, m
 	if text == "" {
 		return
 	}
-	ui.Row(c.Key("msg-interrupted")).Margin(8, 0).Padding(8, 10).Gap(6).Radius(radiusMd).Role(ui.RoleStatus).
+	ui.Row(c.Key("msg-interrupted")).Margin(chatBlock, 0, 0, chatInset).Padding(8, 10).Gap(6).Radius(radiusMd).Role(ui.RoleStatus).
 		Background(p.Destructive.Alpha(.06)).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, luCircleAlert).Size(13, 13).TextColor(p.Destructive).Shrink(0)
 		ui.Text(c, text).FontSize(textSm).LineHeight(1.5).TextColor(p.Destructive).Grow(1).Shrink(1)
 		switch a.retryTurnKind(ts.id) { // retry_key.go
 		case retryTurnAgain:
-			if a.a1ErrAction(c, p, "retry", i18n.T("chat.retryTurn", "Retry")) {
+			if a.a1ErrKeyed(c, p, "retry", i18n.T("chat.retryTurn", "Retry"), a.retryTurnKeys(ts.id, retryTurnAgain)) {
 				a.retryTurn(ts.id, c.Now())
 			}
 		case retryTurnContinue:
-			if a.a1ErrAction(c, p, "continue", i18n.T("chat.continueTurn", "Continue")) {
+			if a.a1ErrKeyed(c, p, "continue", i18n.T("chat.continueTurn", "Continue"), a.retryTurnKeys(ts.id, retryTurnContinue)) {
 				a.retryTurn(ts.id, c.Now())
 			}
-		default:
-			return
-		}
-		if ts.id == a.current {
-			a.retryTurnKeycap(c, p)
 		}
 	})
 }

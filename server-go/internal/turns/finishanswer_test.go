@@ -41,6 +41,11 @@ func TestFinishAnswerCompleted(t *testing.T) {
 	if len(a.afterTurnSteps) != 3 || a.afterTurnSteps[0] != "didReceive" || a.afterTurnSteps[1] != "memory" || a.afterTurnSteps[2] != "skill" {
 		t.Fatalf("steps %v", a.afterTurnSteps)
 	}
+	// A background run the main conversation reports.
+	b := tr.buildFinishAnswer(o, false, &FinishFacts{ReportedInMain: true, Window: 128000})
+	if b.completed == nil || b.completed.Val("reportedInMain") != true || a.completed.Val("reportedInMain") != nil {
+		t.Fatalf("reportedInMain: %s", jsonx.Marshal(b.completed))
+	}
 	// A captured stream error: no completion; no usage: no didReceive.
 	o.TotalUsage = nil
 	a = tr.buildFinishAnswer(o, true, &FinishFacts{Window: 128000})

@@ -333,14 +333,10 @@ func (a *App) n2AppRow(c *ui.Context, p *theme.Palette, st *d6State, r api.D6Rou
 	}
 	open := len(chats) > 0 && st.openChats[x.BundleID]
 	toggled := false
-	it := sItem{body: func() {
+	it := sItem{folds: true, open: open, body: func() {
 		n2NameLine(c, p, x.App, x.Count, func() {
 			if len(chats) > 0 {
-				icon := apIChevronRight
-				if open {
-					icon = apIChevronDown
-				}
-				ui.Icon(c, icon).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+				foldTurn(c, ui.Icon(c, apIChevronRight).Size(12, 12).Shrink(0).TextColor(p.MutedForeground), open, 0, 90)
 			}
 		}, func() {
 			if len(chats) == 0 {

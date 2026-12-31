@@ -525,7 +525,7 @@ struct ChatView: View {
 
     /// The list's row key of message `id`: what a scroll to it targets
     /// (rows are keyed by send, RowKeys).
-    private func rowKey(_ id: String) -> String { RowKeys.key(of: id, in: model.messages) }
+    private func rowKey(_ id: String) -> String { RowKeys.key(of: id, in: model.shown) }
 
     /// The marker `AssistantRow` puts where a reply's answer begins (the
     /// first text after its last thinking or tool row).
@@ -692,7 +692,7 @@ struct ChatView: View {
             messageCount: model.tail.count,
             earlierCount: model.earlierCount,
             allTurns: model.earlierCount > 0 ? model.allTurns : nil,
-            messages: { [model] in model.messages }
+            messages: { [model] in model.shown }
         )
         let firstLoadedUserId = railData.firstLoadedUserId
         let marks = railData.marks
@@ -743,7 +743,7 @@ struct ChatView: View {
                 touchRipples: touchRipples,
                 stillWater: stillWater,
                 onLoadEarlier: {
-                    Task { _ = await model.loadEarlier() }
+                    await model.loadEarlier() > 0
                 },
                 onFollowChanged: { now in
                     if follow != now { withAnimation(Motion.snappy) { follow = now } }
@@ -835,7 +835,7 @@ struct ChatView: View {
         }
         .modifier(ToolModeRefresh(id: model.isSideDraft ? nil : toolModeKey))
         .task(id: landingKey) {
-            guard model.loaded, !model.messages.isEmpty else { return }
+            guard model.loaded, !model.shown.isEmpty else { return }
             let fromNotification = app.landOnAnswerThreadId == model.threadId
             if fromNotification, !model.isFresh(since: app.landOnAnswerAskedAt) { return }
             guard fromNotification || !landingChecked else { return }
@@ -845,12 +845,12 @@ struct ChatView: View {
             guard !Task.isCancelled else { return }
             if app.landOnAnswerThreadId == model.threadId { app.landOnAnswerThreadId = nil }
             if !fromNotification, (listController.userInteracted || dragging || !follow) { return }
-            if !model.isGenerating, let last = model.messages.last, last.role == .assistant {
+            if !model.isGenerating, let last = model.shown.last, last.role == .assistant {
                 listController.landOnAnswer(messageId: last.id, sendKey: rowKey(last.id))
             }
         }
         .onChange(of: model.jumpRequest) { _, request in
-            guard let request, model.messages.contains(where: { $0.id == request.messageId }) else { return }
+            guard let request, model.shown.contains(where: { $0.id == request.messageId }) else { return }
             markedRow = nil
             citeMark = nil
             listController.jump(
@@ -974,7 +974,7 @@ struct ChatView: View {
                 if model.isGenerating, !botSpeakers.isEmpty {
                     BotSpeakingCapsule(
                         speakers: botSpeakers,
-                        startedAt: TurnStatusCapsules.turnStart(model.messages)
+                        startedAt: TurnStatusCapsules.turnStart(model.shown)
                     )
                     .transition(.opacity)
                 }
@@ -1051,7 +1051,7 @@ struct ChatView: View {
         .environment(lightbox)
         .onAppear { [model] in
             lightbox.gallery = {
-                model.messages
+                model.shown
                     .flatMap { MessagePicture.all(of: $0.parts.filter { $0.kind == .file }) }
                     .flatMap { ImageCache.shared.isMissing($0.url, scope: app.api?.scope) ? $0.parts : [$0.url] }
                     .filter { !$0.isEmpty }
@@ -1964,6 +1964,6 @@ struct ChatListFeed<List: View>: View {
     @ViewBuilder let list: (_ messages: [ChatMessage], _ streamTick: Int) -> List
 
     var body: some View {
-        list(model.messages, model.streamTick)
+        list(model.shown, model.streamTick)
     }
 }

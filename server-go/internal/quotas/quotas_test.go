@@ -190,7 +190,7 @@ func TestCodexIsAskedWhenItsRecordsAreOld(t *testing.T) {
 		return got[0]
 	}
 	a := read(false)
-	if asked != 1 || a.AsOf != "" || a.Plan != "pro" || len(a.Windows) != 1 || a.Windows[0] != (Window{Name: "7 days", Used: 1, ResetsAt: reset.UTC().Format(time.RFC3339)}) {
+	if asked != 1 || a.AsOf != "" || a.Plan != "pro" || len(a.Windows) != 1 || a.Windows[0] != (Window{Name: "7 days", Used: 1, ResetsAt: reset.UTC().Format(time.RFC3339), WindowSeconds: 7 * 24 * 3600}) {
 		t.Fatalf("asked %d, %+v", asked, a)
 	}
 	// The answer stands for a while, unless the person wants new numbers.

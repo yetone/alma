@@ -67,6 +67,9 @@ func (st *pjCardState) picker(k string) *pjPicker {
 // pjOpenProjectCard opens the card for a workspace (sidebar IdCard).
 func (a *App) pjOpenProjectCard(ws string) {
 	st := &a.pj().card
+	if st.ident.side != "" { // the sidebar's popover isn't the card's
+		st.ident.pres = presence{}
+	}
 	*st = pjCardState{open: true, pres: st.pres, ws: ws, consult: pjConsultState{pres: st.consult.pres}, ident: pjIdentState{pres: st.ident.pres}}
 	a.pjCardLoad(true)
 }

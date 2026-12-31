@@ -318,33 +318,36 @@ func (a *App) botsMemoryNotes(c *ui.Context, p *theme.Palette, m *botMemState) {
 		return
 	}
 	sAreaRow(c.Key("notes"), p, T("settings.bots.memory.notes", "Daily notes"), "", func() {
-		shown := notes
-		if !m.allNotes && len(shown) > botMemNotesShown {
-			shown = shown[:botMemNotesShown]
-		}
-		ui.Column(c).Margin(0, -sgStep8).Children(func() {
-			for _, n := range shown {
-				it := ui.ButtonBase(c.Key("mem-note-"+n.Date)).FillWidth().Padding(sgStep4, sgStep8).Radius(radiusMd).AlignItems(ui.Center).
-					Justify(ui.SpaceBetween).Gap(sgInlineX).Label(n.Date)
-				if it.Hovered() {
-					it.Background(rowHover(p))
-				}
-				it.Transition(colorFade(hoverDuration))
-				it.Children(func() {
-					ui.Text(c, n.Date).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
-					ui.Text(c, botMemSize(n.Size)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-				})
-				if it.Clicked() {
-					a.botMemOpenNote(m, n.Date)
-				}
+		foldPart(c, "all", m.allNotes || len(notes) <= botMemNotesShown, 0, func(whole, _ bool) {
+			shown := notes
+			if !whole {
+				shown = shown[:min(botMemNotesShown, len(shown))]
 			}
-		})
-		if len(shown) < len(notes) {
-			ui.Row(c).Children(func() {
+			ui.Column(c).Margin(0, -sgStep8).Children(func() {
+				for _, n := range shown {
+					it := ui.ButtonBase(c.Key("mem-note-"+n.Date)).FillWidth().Padding(sgStep4, sgStep8).Radius(radiusMd).AlignItems(ui.Center).
+						Justify(ui.SpaceBetween).Gap(sgInlineX).Label(n.Date)
+					if it.Hovered() {
+						it.Background(rowHover(p))
+					}
+					it.Transition(colorFade(hoverDuration))
+					it.Children(func() {
+						ui.Text(c, n.Date).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground)
+						ui.Text(c, botMemSize(n.Size)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+					})
+					if it.Clicked() {
+						a.botMemOpenNote(m, n.Date)
+					}
+				}
+			})
+			if whole {
+				return
+			}
+			ui.Row(c).Margin(sgStackY, 0, 0, 0).Children(func() {
 				if sButton(c.Key("mem-notes-all"), p, btnGhost, T("settings.bots.memory.showAll", "Show all ({{count}})", "count", len(notes)), false).Clicked() {
 					m.allNotes = true
 				}
 			})
-		}
+		})
 	})
 }

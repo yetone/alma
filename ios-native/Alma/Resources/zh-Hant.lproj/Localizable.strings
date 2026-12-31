@@ -54,7 +54,6 @@
 "All %@" = "全部 %@";
 "All Agents · %lld" = "全部 Agent · %lld";
 "All Computers" = "全部電腦";
-"All Spaces · %lld" = "全部空間 · %lld";
 "Archived · %lld" = "已封存 · %lld";
 "All kinds" = "全部類型";
 "Allow" = "允許";
@@ -734,7 +733,6 @@
 "ran %lld subagents" = "執行了 %lld 個子 Agent";
 "1 other step" = "其他 1 步";
 "%lld other steps" = "其他 %lld 步";
-"Recurring" = "迴圈";
 "Message from @%@" = "來自 @%@ 的訊息";
 "Update Alma on your computer to browse an agent's files." = "更新電腦上的 Alma 後才能瀏覽 Agent 的檔案。";
 "1 tab" = "1 個分頁";
@@ -2643,3 +2641,14 @@
 "Doubao (Volcengine)" = "豆包（火山引擎）";
 "Xiaomi MiMo" = "小米 MiMo";
 "OpenAI compatible" = "OpenAI 相容";
+"Keys and Trackpad" = "鍵盤和觸控板";
+"Hide Keys and Trackpad" = "隱藏鍵盤和觸控板";
+"Title Menu" = "標題選單";
+"Unread Only" = "僅未讀";
+"Group and Sort" = "分組和排序";
+"This Computer" = "這台電腦";
+"New Workspace…" = "新增工作區…";
+"Manage Workspaces…" = "管理工作區…";
+"All caught up" = "都看完了";
+"Show All" = "顯示全部";
+"Another workspace needs you" = "其他工作區在等你";

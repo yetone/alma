@@ -1,5 +1,7 @@
 {
     "tray": {
+        "digestTitle": "활동 요약",
+        "digestMessage": "최근 활동",
         "showApp": "Alma 표시",
         "quickChat": "퀵챗",
         "activityRecorder": "Activity Recorder",
@@ -200,6 +202,10 @@
         "noModelsEnabled": "연결을 테스트하기 전에 모델을 하나 이상 활성화하세요"
     },
     "chat": {
+        "outputLarge": "⚠ 출력이 큽니다: {{size}}",
+        "outputShowAll": "전체 출력 보기(느릴 수 있음)",
+        "diffPreviewOff": "줄 — 설정에서 diff 미리보기 꺼짐",
+        "quickEmpty": "대화를 시작하세요…",
         "noModel": "사용할 수 있는 모델이 없어요",
         "openSettings": "설정 열기",
         "goalStrip": {
@@ -892,9 +898,6 @@
             "setToolModel": "툴 모델 설정"
         },
         "herdrChat": {
-            "started": "새 herdr 채팅",
-            "continued": "herdr 채팅, 이어서 진행",
-            "shown": "herdr 채팅",
             "closed": "herdr 채팅, 닫힘",
             "onIt": "{{agent}}에서 처리 중",
             "open": "herdr에서 {{title}} 열기",
@@ -902,7 +905,8 @@
                 "working": "작업 중",
                 "blocked": "입력 필요",
                 "done": "완료",
-                "idle": "유휴"
+                "idle": "유휴",
+                "closed": "닫힘"
             }
         },
         "endResource": {
@@ -980,6 +984,14 @@
         "voice": {
             "pause": "일시 중지",
             "play": "재생"
+        },
+        "skillsCommandsAndPrompts": "Skill, 명령 및 프롬프트",
+        "skillsAndCommands": "Skill 및 명령",
+        "skillsAndPrompts": "Skill 및 프롬프트",
+        "slash": {
+            "allSkills": "모든 Skill",
+            "allCommands": "모든 명령",
+            "allPrompts": "모든 프롬프트"
         }
     },
     "reasoning": {
@@ -1274,7 +1286,10 @@
             "joinDiscord": "Discord 참여",
             "help": "도움말",
             "checkNow": "지금 확인",
-            "feedbackTitle": "피드백"
+            "feedbackTitle": "피드백",
+            "mobileApp": "모바일 앱",
+            "openTestFlight": "TestFlight 열기",
+            "downloadAPK": "APK 다운로드"
         },
         "memory": {
             "title": "메모리",
@@ -1531,7 +1546,10 @@
             "analytics": {
                 "enable": "익명 분석 활성화"
             },
-            "autoResumeUsageLimit": "사용량 제한이 풀리면 재개"
+            "autoResumeUsageLimit": "사용량 제한이 풀리면 재개",
+            "unreadOpens": "읽지 않은 메시지를 클릭할 때",
+            "unreadOpensChat": "채팅 열기",
+            "unreadOpensInbox": "Inbox에서 보기"
         },
         "toolModel": {
             "title": "툴 모델",
@@ -1842,6 +1860,8 @@
             },
             "incognitoByDefault": "새 채팅을 시크릿 모드로 시작",
             "openLinksInApp": "내장 브라우저에서 링크 열기",
+            "copyOnSelect": "텍스트를 선택하면 바로 복사",
+            "clickCodeToCopy": "인라인 코드를 클릭해 복사",
             "browserAutoPip": "AI가 브라우저를 쓸 때 플로팅 창 표시",
             "browserAutoPipDesc": "브라우저 패널이 보이지 않을 때만",
             "browserPipAboveApps": "PIP를 다른 앱 위에 유지",
@@ -1969,7 +1989,9 @@
             "deleteLabelTitle": "라벨 삭제",
             "deleteLabelDesc": "이 라벨을 삭제할까요? 이 라벨을 쓰는 채팅에서 라벨이 사라져요.",
             "sidebarSmart": "스마트",
-            "sidebarSmartDesc": "툴 모델로 작업 주제별 자동 분류"
+            "sidebarSmartDesc": "툴 모델로 작업 주제별 자동 분류",
+            "translucentGlass": "반투명 유리",
+            "translucentGlassDesc": "사이드바 뒤로만 데스크톱이 은은하게 비치고, 채팅 영역은 단색을 유지해요"
         },
         "network": {
             "title": "네트워크",
@@ -2129,6 +2151,7 @@
             "appQrAndroid": "스캔해서 Android용 Alma 다운로드",
             "showPairingCode": "페어링 코드 표시",
             "pairingLink": "페어링 링크",
+            "pairingLinkOff": "‘휴대폰에서 Alma 사용’을 켜면 다른 컴퓨터를 이 컴퓨터에 연결하는 링크를 받을 수 있어요.",
             "probe": {
                 "check": "연결 확인",
                 "checking": "확인하는 중…",
@@ -2167,17 +2190,12 @@
         },
         "permissions": {
             "title": "권한",
-            "heading": "시스템 권한",
             "intro": "이 Mac에서 Alma가 볼 수 있는 항목이에요. 언제든지 시스템 설정에서 하나씩 바꿀 수 있어요.",
-            "onboardingIntro": "Alma가 제대로 작동하려면 시스템 권한이 몇 가지 필요해요. 지금 허용해도 되고, 나중에 설정에서 허용해도 돼요.",
-            "local": "모든 데이터는 이 컴퓨터에만 남아요. Alma는 지금 받은 질문에 답하는 데 필요한 것만 읽어요.",
-            "activityRecorderHint": "백그라운드에서 화면을 기록하고 채팅 모델로 분석해요. 여기서나 나중에 설정에서 켜기 전까지는 꺼져 있어요.",
             "checking": "권한을 확인하는 중…",
             "unknown": "권한 상태를 확인할 수 없어요.",
             "noneRequired": "{{platform}}에서는 권한이 필요하지 않아요.",
             "grant": "허용",
             "pending": "대기 중",
-            "continue": "계속",
             "back": "뒤로",
             "toastTitle": "권한을 허용했어요",
             "toastDesc": "이제 Alma가 포커스된 창을 읽고 화면 내용을 캡처할 수 있어요.",
@@ -2188,7 +2206,7 @@
                 },
                 "screen_recording": {
                     "label": "화면 기록",
-                    "description": "페이지나 앱 화면을 보는 도구를 위해 Alma가 화면을 캡처해요"
+                    "description": "휴대폰의 원격 화면, Activity Recorder, 앱 화면을 보는 도구를 위해 Alma가 화면을 캡처해요"
                 }
             }
         },
@@ -3433,6 +3451,7 @@
             "runCommandCodeLoginHint": "Command Code API 키를 붙여넣거나, 비워 두고 터미널에서 `cmd login`을 한 번 실행하세요 (npm install -g command-code). Alma는 `commandcode acp`를 실행할 때 키가 있으면 COMMAND_CODE_API_KEY로 전달하고, 없으면 그 로그인을 써요.",
             "runDshLoginHint": "DeepSeek API 키를 붙여넣거나, 비워 두고 `dsh web` → Settings → Models에서 한 번 로그인하세요 (npm install -g @deepseek-ai/dsh; Node 24.9+). Alma는 `dsh --profile acp`를 실행할 때 키가 있으면 DEEPSEEK_API_KEY로 전달하고, 없으면 그 로그인을 써요. DeepSeek Harness는 개발자 프리뷰예요.",
             "runCursorLoginHint": "위에 Cursor API 키를 붙여넣거나, Cursor CLI를 설치하고(curl https://cursor.com/install -fsS | bash) 터미널에서 `cursor-agent login`을 한 번 실행하세요. Alma는 그 키나 로그인과 Cursor 플랜으로 `cursor-agent acp`를 실행해요.",
+            "runCodeBuddyLoginHint": "위에 CodeBuddy API 키를 붙여넣거나, CodeBuddy를 설치하고(npm install -g @tencent-ai/codebuddy-code) 터미널에서 `codebuddy`를 한 번 실행해 로그인하세요. Alma는 그 키나 로그인으로 `codebuddy --acp`를 실행해요. 중국판 키는 환경 변수에 CODEBUDDY_INTERNET_ENVIRONMENT=internal도 추가해야 해요.",
             "agyTermsCaveat": "Google FAQ에 따르면 서드파티 툴로 Antigravity를 구동하는 것은 서비스 약관 위반일 수 있어요. 사용에 따른 책임은 사용자에게 있어요.",
             "noCompatibleProvidersAnthropic": "설정된 호환 provider가 없어요. 먼저 아무 provider(Anthropic, OpenAI, DeepSeek, OpenRouter 등)나 추가하세요.",
             "modelMapping": "모델 매핑",
@@ -3583,6 +3602,7 @@
                 "commandCodeAcp": "이 컴퓨터에서 Command Code 실행",
                 "deepseekHarnessAcp": "이 컴퓨터에서 DeepSeek Harness 실행",
                 "cursorAcp": "이 컴퓨터에서 Cursor CLI 실행",
+                "codebuddyAcp": "이 컴퓨터에서 CodeBuddy 실행",
                 "codexAcp": "이 컴퓨터에서 Codex CLI를 실행합니다",
                 "piAcp": "pi-acp를 통해 이 컴퓨터에서 pi를 실행합니다(`npm i -g pi-acp`)",
                 "ollama": "이 컴퓨터에서 실행되는 오픈 모델",
@@ -3651,6 +3671,8 @@
         },
         "chatShort": {
             "openLinks": "Cmd/Ctrl+클릭하면 그대로 시스템 브라우저에서 열려요",
+            "copyOnSelect": "채팅과 터미널에서 마우스를 놓으면 선택한 내용이 복사돼요",
+            "clickCodeToCopy": "Cmd/Ctrl+클릭하면 파일이나 링크를 열어요",
             "singleDollar": "$x = y$ 같은 인라인 수식",
             "infographic": "AI가 시각 자료를 그리도록 유도해요",
             "companion": "채팅에 나타나는 감정, 피로, 셀카, 성격의 성장",
@@ -3836,6 +3858,7 @@
             "connect": "연결",
             "moreProviders": "Provider 더 보기",
             "failed": "연결하지 못했어요: {{error}}",
+            "keyRefused": "{{provider}}에서 이 키를 받아들이지 않았어요. 끝까지 복사했는지, 아직 유효한지 확인해 주세요.",
             "noModels": "이 provider에서 모델을 찾지 못했어요.",
             "noEnabledTitle": "활성화된 모델이 없어요",
             "noEnabledBody": "채팅을 시작하려면 설정에서 모델을 하나 이상 활성화하세요.",
@@ -3904,6 +3927,7 @@
         }
     },
     "common": {
+        "open": "열기",
         "showSecret": "표시",
         "hideSecret": "숨기기",
         "ok": "확인",
@@ -4064,10 +4088,16 @@
             "unpin": "사이드바에서 빼기",
             "off": "끄기",
             "offDone": "남은 할당량을 껐습니다",
-            "offHint": "더 이상 읽지 않습니다. 설정 → 일반 → 표시할 기능에서 다시 켤 수 있습니다."
+            "offHint": "더 이상 읽지 않습니다. 설정 → 일반 → 표시할 기능에서 다시 켤 수 있습니다.",
+            "windowLeft": "사용량 기간 {{pct}} 남음",
+            "machine": "컴퓨터",
+            "cpu": "CPU",
+            "memory": "메모리",
+            "disk": "디스크"
         },
         "background": {
             "shelf": "백그라운드",
+            "running": "{{count}}개 실행 중",
             "title": "백그라운드 세션",
             "hint": "즐겨찾기에 추가하면 기본 목록에 남아요",
             "banner": "백그라운드 세션",
@@ -4177,7 +4207,7 @@
             "favorites": "즐겨찾기",
             "status": "상태",
             "labels": "라벨",
-            "inbox": "Inbox",
+            "inbox": "미분류",
             "todo": "할 일",
             "inProgress": "진행 중",
             "done": "완료",
@@ -4262,6 +4292,18 @@
             "deleteCategory": "카테고리 삭제",
             "moveToCategory": "스마트 분류",
             "moveToUncategorized": "미분류로 이동"
+        },
+        "undo": {
+            "inline": "{{label}}, {{key}}로 되돌리기",
+            "done": "완료",
+            "archived": "아카이브됨",
+            "archivedCount": "{{count}}개 아카이브됨"
+        },
+        "done": {
+            "archiveAll": "모두 아카이브",
+            "archiveAllTitle": "완료된 채팅 {{count}}개를 아카이브할까요?",
+            "archiveAllTitleOne": "완료된 채팅을 아카이브할까요?",
+            "archiveAllDesc": "아카이브에서 언제든 다시 볼 수 있어요."
         }
     },
     "windowControls": {
@@ -4273,6 +4315,11 @@
         "exitFullscreen": "전체 화면 종료"
     },
     "errors": {
+        "loadChats": "채팅을 불러오지 못했습니다: {{error}}",
+        "createChat": "채팅을 만들지 못했습니다: {{error}}",
+        "startChat": "채팅을 시작하지 못했습니다: {{error}}",
+        "imageFailed": "이미지를 불러오지 못했습니다",
+        "mediaFailed": "불러오지 못했습니다: {{url}}",
         "failedToCreateThread": "채팅을 만들지 못했어요",
         "failedToLoadModels": "모델을 불러오지 못했어요",
         "failedToOpenSettings": "설정을 열지 못했어요",
@@ -4551,6 +4598,7 @@
         }
     },
     "fileExplorer": {
+        "loadFailed": "프로젝트 파일을 불러오지 못했습니다.",
         "dropTooMany": "한 번에 업로드하기에는 파일이 너무 많아요 (최대 {{count}}개)",
         "dropTooBig": "100MB가 넘는 파일이에요: {{name}}",
         "contextMenu": {
@@ -4633,7 +4681,7 @@
         "draftOpenConsult": "상담에서 Alma에게 초안 맡기기",
         "changeIcon": "아이콘 변경",
         "searchEmoji": "이모지 검색",
-        "useLetterIcon": "대신 글자 사용",
+        "fromPicture": "이미지 선택",
         "fromApp": "설치된 앱에서 선택",
         "fromWebsite": "웹사이트 아이콘 사용",
         "siteUrlPlaceholder": "웹사이트 주소, 예: github.com",
@@ -5237,6 +5285,7 @@
         "followingThread": "채팅을 따라가는 중"
     },
     "infographic": {
+        "hint": "스크롤하여 확대/축소 • 끌어서 이동 • Esc로 닫기",
         "zoomIn": "확대",
         "zoomOut": "축소",
         "resetZoom": "확대/축소 초기화",
@@ -5281,6 +5330,11 @@
         "title": "툴 실행"
     },
     "goalLoop": {
+        "conditionPlaceholder": "npm test가 통과하고 lint 오류가 없음",
+        "conditionHint": "턴이 끝날 때마다 별도의 모델이 확인합니다. 대화에서 볼 수 있는 근거를 적어 주세요.",
+        "schedulePlaceholder": "5m 배포가 끝났는지 확인",
+        "scheduleHint": "간격을 먼저 쓰세요: 5m, 2h, 1d(분, 시간, 일). 7일 뒤에 멈춥니다.",
+        "start": "시작",
         "repeatSchedule": "일정에 따라 반복",
         "untilCondition": "조건을 만족할 때까지 작업",
         "keepWorking": "이 채팅에서 계속 작업",
@@ -5320,6 +5374,13 @@
         "noProject": "먼저 프로젝트에서 채팅을 여세요"
     },
     "artifactsUi": {
+        "slides": "슬라이드",
+        "failedLoadPresentation": "프레젠테이션을 불러오지 못했습니다: {{error}}",
+        "preparingPresentation": "프레젠테이션 준비 중…",
+        "pageOf": "{{page}} / {{total}} 페이지",
+        "freeformSelect": "자유 선택",
+        "slideEditHint": "캔버스를 클릭해 요소를 선택하거나 영역을 끌어 Alma에게 정확한 수정을 요청하세요.",
+        "rebuildView": "브라우저 보기 다시 만들기",
         "outline": "개요",
         "dockFill": "창에 꽉 채우기",
         "dockRestore": "복원",
@@ -6036,6 +6097,8 @@
         "failed": "{{label}} 음성을 다운로드하지 못했어요"
     },
     "team": {
+        "channelArchivedNote": "보관된 채널이라 메시지를 보낼 수 없습니다.",
+        "channelReopen": "다시 열기",
         "common": {
             "join": "참여",
             "startHosting": "호스팅 시작",
@@ -6529,6 +6592,11 @@
             "groupByWorkspace": "워크스페이스별로 묶기",
             "groupByStatus": "상태별로 묶기",
             "wsStyle": "워크스페이스 스타일",
+            "filter": "필터",
+            "unreadOnly": "읽지 않은 항목만",
+            "groupAndSort": "그룹 및 정렬",
+            "manageWorkspace": "{{name}} 관리",
+            "wsStyleFilter": "필터 아이콘",
             "wsStyleChips": "칩",
             "wsStyleCards": "카드",
             "wsStyleDeck": "덱",
@@ -6571,6 +6639,8 @@
             "hintWorkspace": "워크스페이스",
             "moreAgents": "에이전트 더 설치…",
             "defaultTip": "새 {{agent}} 채팅 (오른쪽 클릭하면 메뉴 열기)",
+            "defaultTipIn": "{{name}}에 새 {{agent}} 채팅 (오른쪽 클릭하면 메뉴 열기)",
+            "in": "{{name}}에 새로 만들기",
             "defaultBadge": "기본값"
         },
         "sort": {
@@ -7269,7 +7339,8 @@
             "section": "완료",
             "back": "목록으로 되돌렸어요",
             "busy": "이 채팅은 아직 끝나지 않았어요",
-            "changeFailed": "'완료' 목록을 업데이트하지 못했어요: {{error}}"
+            "changeFailed": "'완료' 목록을 업데이트하지 못했어요: {{error}}",
+            "archiveAllDesc": "이전 채팅에서 언제든 다시 볼 수 있어요."
         },
         "widget": {
             "thisComputer": "이 컴퓨터",
@@ -7304,6 +7375,7 @@
         "noWorkspace": "이 채팅에는 검색할 워크스페이스가 없어요"
     },
     "browser": {
+        "forgetPage": "기록에서 삭제",
         "inspect": "검사",
         "loadFailed": "이 페이지를 열 수 없어요",
         "loadFailedUnknown": "페이지를 불러오지 못했어요.",
@@ -7364,7 +7436,10 @@
         "paneLeft": "왼쪽",
         "paneRight": "오른쪽",
         "paneTop": "위쪽",
-        "paneBottom": "아래쪽"
+        "paneBottom": "아래쪽",
+        "goneNote": "이 파일은 이제 없어요. 아래는 이 채팅에서 작성한 내용이에요.",
+        "unreachNote": "지금은 이 파일을 읽을 수 없어요. 아래는 이 채팅에서 작성한 내용이에요.",
+        "allChanges": "변경 {{count}}개 모두 보기"
     },
     "board": {
         "title": "보드",
@@ -7470,6 +7545,122 @@
             "openFailed": "{{name}} 파일을 열지 못했어요",
             "prev": "이전",
             "next": "다음"
+        },
+        "worktreeBase": "워크트리 기준 브랜치 (선택)",
+        "view": {
+            "board": "보드",
+            "runs": "실행"
+        },
+        "overview": {
+            "short": "전체",
+            "title": "전체 보드 개요",
+            "empty": "진행 중인 카드가 없습니다."
+        },
+        "verify": {
+            "command": "검증 명령어",
+            "commandPh": "예: go test ./... 또는 pnpm test",
+            "metric": "목표 지표 (선택)",
+            "targetVal": "목표",
+            "frozen": "수정 금지 경로",
+            "sectionTitle": "검증 및 오토파일럿",
+            "groupTitle": "결정적 검증",
+            "commandDesc": "호스트가 직접 실행해 각 시도를 판정",
+            "metricShort": "목표 지표",
+            "metricDesc": "선택적 벤치마크 지표와 목표값",
+            "frozenShort": "동결 경로",
+            "frozenDesc": "에이전트가 수정할 수 없는 파일",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
+        },
+        "autopilot": {
+            "enable": "오토파일럿 (검증 통과까지 반복)",
+            "keepOrRevert": "개선 유지, 회귀 자동 복원",
+            "reviewGate": "제로 컨텍스트 리뷰 게이트",
+            "tracks": "병렬 트랙",
+            "groupTitle": "오토파일럿 정책",
+            "enableShort": "오토파일럿",
+            "enableDesc": "검증 통과까지 무인 반복",
+            "keepOrRevertShort": "개선 유지 · 악화 복원",
+            "reviewGateDesc": "독립 리뷰어가 변경 품질 검토",
+            "tracksDesc": "별도 worktree에서 아이디어 병렬 탐색"
+        },
+        "runs": {
+            "emptyTitle": "아직 오토파일럿 실행이 없습니다",
+            "emptyDesc": "보드나 카드에 검증 명령어를 연결하면 자동으로 반복 개선 및 복원을 실행합니다.",
+            "configure": "검증 설정",
+            "attempts": "회 시도",
+            "kept": "유지",
+            "undone": "취소됨",
+            "replay": "리플레이",
+            "stopReplay": "리플레이 중지",
+            "pause": "일시정지",
+            "resume": "재개",
+            "stop": "중지",
+            "attemptStrip": "시도 타임라인",
+            "waitingFirst": "첫 체크포인트 대기 중…",
+            "target": "목표 {{v}}",
+            "noMetricYet": "기준선 측정 중…",
+            "diff": "Diff",
+            "diffTitle": "시도 변경사항",
+            "gitDiff": "Git Diff",
+            "verifyLog": "검증 출력",
+            "reviewGate": "리뷰 게이트",
+            "colNext": "다음",
+            "colTrying": "시도 중",
+            "colKept": "유지됨",
+            "addIdeaPh": "다음 아이디어 추가…",
+            "addIdea": "대기열에 추가",
+            "checkNow": "지금 검증",
+            "undoneCount": "{{n}}회 취소됨",
+            "merge": "병합",
+            "openPr": "PR 열기",
+            "noKeptYet": "아직 유지된 개선 사항이 없습니다.",
+            "viewRun": "실행 보기",
+            "startAutopilot": "오토파일럿",
+            "startFailed": "오토파일럿 시작 실패: {{error}}",
+            "landed": "{{branch}} 반영 완료 ({{result}})",
+            "status": {
+                "running": "실행 중",
+                "paused": "일시정지",
+                "completed": "완료",
+                "stopped": "중지됨",
+                "needs_you": "확인 필요"
+            },
+            "baseline": "기준선",
+            "crash": "실패",
+            "rejected": "거부됨",
+            "rework": "재작업",
+            "cost": "비용",
+            "reviewPass": "통과",
+            "reviewFail": "수정 필요",
+            "noUndoneYet": "되돌린 시도가 없습니다.",
+            "track": {
+                "editing": "편집 중",
+                "verifying": "검증 중",
+                "reviewing": "검토 중",
+                "provisioning": "준비 중",
+                "idle": "유휴"
+            },
+            "keptOfTotal": "유지 / 전체"
+        },
+        "dlg": {
+            "tabGeneral": "일반",
+            "basics": "기본",
+            "defaults": "기본값",
+            "storage": "저장 및 보관",
+            "scheduling": "자동 실행",
+            "autoRunDesc": "할 일 카드를 자동으로 시작",
+            "pauseDesc": "피크 시간대 자동 시작 일시 중지",
+            "followDesc": "진행 상황을 추적하고 보고",
+            "worktreesDesc": "병렬 편집을 별도 브랜치로 격리",
+            "worktreeBase": "기준 참조",
+            "worktreeBaseDesc": "새 worktree의 시작 참조",
+            "sync": "동기화"
         }
     },
     "liveTranslate": {
@@ -7749,7 +7940,7 @@
         },
         "obj": {
             "remove": "제거",
-            "add": "명령 추가, 예: go test ./..."
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "리뷰어가 승인",
         "filter": {
@@ -7953,6 +8144,15 @@
             "pincer": "구역별로 나눠 동시에",
             "race": "같은 작업, 가장 좋은 결과 채택",
             "cover": "모든 단계 검토"
+        },
+        "plainTerms": "일반 엔지니어링 용어 사용",
+        "plain": {
+            "cmd": "리드",
+            "eng": "빌더",
+            "rev": "리뷰어",
+            "sco": "탐색",
+            "deploy": "실행 시작",
+            "deleteTeam": "팀 삭제"
         }
     },
     "serverProblem": {
@@ -8068,5 +8268,38 @@
         "errorAuth": "웹 페이지를 게시하려면 로그인하거나 설정 → 데이터에서 공유 서버 토큰을 설정하세요.",
         "errorUnreachable": "공유 서버에 연결할 수 없습니다. 네트워크 또는 설정 → 데이터의 공유 서버 URL을 확인하세요.",
         "openShareSettings": "공유 설정"
+    },
+    "lightbox": {
+        "hintSingle": "스크롤로 확대/축소 · Esc로 닫기",
+        "hintMulti": "← →로 탐색 · 스크롤로 확대/축소 · Esc로 닫기"
+    },
+    "inbox": {
+        "title": "Inbox",
+        "decide": "결정 필요",
+        "review": "읽을 항목",
+        "older": "이전",
+        "later": "나중에",
+        "allRead": "모두 읽음으로 표시",
+        "empty": "기다리는 항목이 없어요",
+        "about": {
+            "approval": "권한을 요청했어요",
+            "question": "질문이 있어요",
+            "failed": "오류로 멈췄어요"
+        },
+        "openChat": "채팅 열기",
+        "done": "완료",
+        "keepUnread": "읽지 않음으로 유지",
+        "undo": {
+            "read": "“{{title}}” 읽음",
+            "readCount_one": "{{count}}개 읽음",
+            "readCount_other": "{{count}}개 읽음"
+        },
+        "silent": "아무 말 없이 끝났어요.",
+        "elsewhere": "더 이상 Inbox에 없어요",
+        "blind": "이 항목은 원래 채팅에서만 답할 수 있어요.",
+        "tooLate": "해당 턴이 끝나서 더 이상 답할 수 없어요.",
+        "expired": "해당 턴이 끝났어요. 답변은 새 메시지로 전송돼요.",
+        "noAnswer": "답하지 않기",
+        "send": "보내기"
     }
 }

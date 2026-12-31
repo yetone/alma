@@ -115,8 +115,9 @@ type qwNtItem struct {
 	opening  bool
 	pollStop chan struct{}
 	hitMu    sync.Mutex
-	hit      ui.Rect // the card's box in window DIPs, for the poll
-	through  bool    // the window lets clicks through (under hitMu)
+	hit      ui.Rect    // the card's box in window DIPs, for the poll
+	through  bool       // the window lets clicks through (under hitMu)
+	placed   [4]float32 // x, y, scale and height as last drawn (qwNtFrame)
 	vbLast   mygo.VibrancyRegion
 }
 
@@ -488,20 +489,33 @@ func qwNtPollPointer(it *qwNtItem, w *mygo.Window, stop chan struct{}) {
 		}
 		p := mygo.Screen.CursorScreenPoint()
 		wx, wy := w.Position()
-		x, y := float32(p.X-wx), float32(p.Y-wy)
-		it.hitMu.Lock()
-		r := it.hit
-		in := r.W > 0 && x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
-		change := in == it.through
+		in, change := it.pollAt(float32(p.X-wx), float32(p.Y-wy))
 		if change {
-			it.through = !in
-		}
-		it.hitMu.Unlock()
-		if change {
-			w.SetIgnoreMouseEvents(!in)
-			w.Invalidate()
+			// On the main thread, and only while the window is still this
+			// card's: a late tick must not set the next card's window.
+			w.Post(func() {
+				if it.win != w || it.exiting || w.IsDestroyed() {
+					return
+				}
+				w.SetIgnoreMouseEvents(!in)
+				w.Invalidate()
+			})
 		}
 	}
+}
+
+// pollAt is one tick of the poll with the pointer at x, y in the window:
+// whether it is on the card, and whether the window has to change for it.
+func (it *qwNtItem) pollAt(x, y float32) (in, change bool) {
+	it.hitMu.Lock()
+	defer it.hitMu.Unlock()
+	r := it.hit
+	in = r.W > 0 && x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H
+	change = in == it.through
+	if change {
+		it.through = !in
+	}
+	return in, change
 }
 
 // qwNtSetClickThrough: a card that is leaving lets clicks through, and
@@ -661,6 +675,15 @@ func (a *App) qwNtFrame(c *ui.Context, p *theme.Palette, it *qwNtItem, ww float3
 			it.cardH = h
 			m.invalidate()
 		}
+	}
+	// Bounds is where the frame before this one drew the card, so a frame
+	// that puts it anywhere else asks for one more to measure it there. A
+	// running spring did that by itself; with the system's animations off
+	// nothing did, a card that stays until it is answered drew no second
+	// frame, and its Allow and Deny let every click through (postmortem 825).
+	if at := [4]float32{x, y, scale, it.cardH}; at != it.placed {
+		it.placed = at
+		c.AnimationFrame()
 	}
 
 	// The auto-dismiss timer, paused while hovered.

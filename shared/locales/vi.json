@@ -1,5 +1,7 @@
 {
     "tray": {
+        "digestTitle": "Tóm tắt hoạt động",
+        "digestMessage": "Hoạt động gần đây",
         "showApp": "Hiện Alma",
         "quickChat": "Trò chuyện nhanh",
         "activityRecorder": "Ghi hoạt động",
@@ -200,6 +202,10 @@
         "noModelsEnabled": "Vui lòng bật ít nhất một mô hình trước khi kiểm tra kết nối"
     },
     "chat": {
+        "outputLarge": "⚠ Đầu ra lớn: {{size}}",
+        "outputShowAll": "Hiện toàn bộ đầu ra (có thể chậm)",
+        "diffPreviewOff": "dòng — đã tắt xem trước thay đổi trong Cài đặt",
+        "quickEmpty": "Bắt đầu trò chuyện…",
         "goalStrip": {
             "goalActive": "Mục tiêu đang thực hiện",
             "goalPaused": "Mục tiêu đã tạm dừng",
@@ -889,9 +895,6 @@
             "setToolModel": "Đặt mô hình công cụ"
         },
         "herdrChat": {
-            "started": "Cuộc trò chuyện herdr mới",
-            "continued": "cuộc trò chuyện herdr, tiếp tục",
-            "shown": "cuộc trò chuyện herdr",
             "closed": "cuộc trò chuyện herdr, đã đóng",
             "onIt": "{{agent}} đang xử lý",
             "open": "Mở {{title}} trong herdr",
@@ -899,7 +902,8 @@
                 "working": "Đang làm việc",
                 "blocked": "Cần đầu vào",
                 "done": "Xong",
-                "idle": "Rảnh"
+                "idle": "Rảnh",
+                "closed": "Đã đóng"
             }
         },
         "endResource": {
@@ -1271,7 +1275,10 @@
             "joinDiscord": "Tham gia Discord",
             "help": "Trợ giúp",
             "checkNow": "Kiểm tra ngay",
-            "feedbackTitle": "Phản hồi"
+            "feedbackTitle": "Phản hồi",
+            "mobileApp": "Ứng dụng di động",
+            "openTestFlight": "Mở TestFlight",
+            "downloadAPK": "Tải APK"
         },
         "memory": {
             "title": "Bộ nhớ",
@@ -1528,7 +1535,10 @@
             "analytics": {
                 "enable": "Bật phân tích ẩn danh"
             },
-            "autoResumeUsageLimit": "Tự động tiếp tục sau khi hết giới hạn sử dụng"
+            "autoResumeUsageLimit": "Tự động tiếp tục sau khi hết giới hạn sử dụng",
+            "unreadOpens": "Khi bấm vào tin nhắn chưa đọc",
+            "unreadOpensChat": "Mở cuộc trò chuyện",
+            "unreadOpensInbox": "Hiện trong hộp thư đến"
         },
         "toolModel": {
             "title": "Mô hình công cụ",
@@ -1839,6 +1849,8 @@
             },
             "incognitoByDefault": "Bắt đầu cuộc trò chuyện mới ở chế độ ẩn danh",
             "openLinksInApp": "Mở liên kết trong trình duyệt tích hợp",
+            "copyOnSelect": "Sao chép văn bản khi chọn",
+            "clickCodeToCopy": "Nhấp vào mã trong dòng để sao chép",
             "browserAutoPip": "Hiện trình duyệt nổi khi AI đang dùng",
             "browserAutoPipDesc": "Chỉ khi bảng trình duyệt khuất tầm nhìn",
             "browserPipAboveApps": "Giữ cửa sổ nổi trên các ứng dụng khác",
@@ -2126,6 +2138,7 @@
             "appQrAndroid": "Quét để tải Alma cho Android",
             "showPairingCode": "Hiện mã ghép đôi",
             "pairingLink": "Liên kết ghép đôi",
+            "pairingLinkOff": "Bật “Dùng Alma từ điện thoại” để lấy liên kết kết nối máy khác với máy này.",
             "probe": {
                 "check": "Kiểm tra kết nối",
                 "checking": "Đang kiểm tra…",
@@ -2164,17 +2177,12 @@
         },
         "permissions": {
             "title": "Quyền",
-            "heading": "Quyền hệ thống",
             "intro": "Những gì Alma được phép xem trên máy Mac này. Mỗi quyền có thể thay đổi bất cứ lúc nào trong Cài đặt hệ thống.",
-            "onboardingIntro": "Alma cần một vài quyền hệ thống để hoạt động tốt nhất. Cấp ngay bây giờ, hoặc sau này trong Cài đặt.",
-            "local": "Mọi thứ đều ở lại trên máy của bạn. Alma chỉ đọc những gì cần để trả lời câu hỏi hiện tại của bạn.",
-            "activityRecorderHint": "Ghi lại màn hình và phân tích với mô hình trò chuyện của bạn ở chế độ nền. Mặc định tắt cho đến khi bạn bật, tại đây hoặc sau này trong Cài đặt.",
             "checking": "Đang kiểm tra quyền…",
             "unknown": "Không thể xác định trạng thái quyền.",
             "noneRequired": "Không cần quyền nào trên {{platform}}.",
             "grant": "Cấp quyền",
             "pending": "Đang chờ",
-            "continue": "Tiếp tục",
             "back": "Quay lại",
             "toastTitle": "Đã cấp quyền",
             "toastDesc": "Alma giờ có thể đọc cửa sổ đang hoạt động và chụp ngữ cảnh màn hình.",
@@ -2185,7 +2193,7 @@
                 },
                 "screen_recording": {
                     "label": "Ghi màn hình",
-                    "description": "Alma chụp màn hình cho các công cụ cần nhìn trang hoặc ứng dụng"
+                    "description": "Alma chụp màn hình cho Màn hình từ xa trên điện thoại, Ghi hoạt động và các công cụ cần nhìn ứng dụng"
                 }
             }
         },
@@ -3430,6 +3438,7 @@
             "runCommandCodeLoginHint": "Dán khoá API Command Code, hoặc để trống và chạy `cmd login` một lần trong terminal (npm install -g command-code). Alma chạy `commandcode acp` với khoá là COMMAND_CODE_API_KEY, nếu không thì dùng lần đăng nhập đó.",
             "runDshLoginHint": "Dán khoá API DeepSeek, hoặc để trống và đăng nhập một lần bằng `dsh web` → Cài đặt → Mô hình (npm install -g @deepseek-ai/dsh; Node 24.9+). Alma chạy `dsh --profile acp` với khoá là DEEPSEEK_API_KEY, nếu không thì dùng lần đăng nhập đó. DeepSeek Harness là bản xem trước dành cho nhà phát triển.",
             "runCursorLoginHint": "Dán khoá API Cursor ở trên, hoặc cài Cursor CLI (curl https://cursor.com/install -fsS | bash) và chạy `cursor-agent login` một lần trong terminal. Alma chạy `cursor-agent acp` với khoá hoặc lần đăng nhập đó và gói Cursor của bạn.",
+            "runCodeBuddyLoginHint": "Dán khoá API CodeBuddy ở trên, hoặc cài CodeBuddy (npm install -g @tencent-ai/codebuddy-code), chạy `codebuddy` một lần trong terminal và đăng nhập. Alma chạy `codebuddy --acp` với khoá hoặc lần đăng nhập đó. Khoá của bản Trung Quốc còn cần thêm CODEBUDDY_INTERNET_ENVIRONMENT=internal vào biến môi trường.",
             "agyTermsCaveat": "FAQ của Google nêu rằng việc điều khiển Antigravity qua các công cụ bên thứ ba có thể vi phạm Điều khoản dịch vụ của họ. Bạn tự chịu rủi ro khi sử dụng.",
             "noCompatibleProvidersAnthropic": "Chưa cấu hình nhà cung cấp tương thích nào. Hãy thêm trước một nhà cung cấp bất kỳ (Anthropic, OpenAI, DeepSeek, OpenRouter, v.v.).",
             "modelMapping": "Ánh xạ mô hình",
@@ -3580,6 +3589,7 @@
                 "commandCodeAcp": "Chạy Command Code trên máy tính này",
                 "deepseekHarnessAcp": "Chạy DeepSeek Harness trên máy tính này",
                 "cursorAcp": "Chạy Cursor CLI trên máy tính này",
+                "codebuddyAcp": "Chạy CodeBuddy trên máy tính này",
                 "codexAcp": "Chạy Codex CLI trên máy tính này",
                 "piAcp": "Chạy pi trên máy tính này qua pi-acp (`npm i -g pi-acp`)",
                 "ollama": "Các mô hình mở chạy trên máy tính này",
@@ -3648,6 +3658,8 @@
         },
         "chatShort": {
             "openLinks": "Cmd/Ctrl+click vẫn mở trình duyệt hệ thống",
+            "copyOnSelect": "Trong trò chuyện và terminal, thả chuột là sao chép phần đã chọn",
+            "clickCodeToCopy": "Cmd/Ctrl+click sẽ mở tệp hoặc liên kết",
             "singleDollar": "Toán nội dòng như $x = y$",
             "infographic": "Khuyến khích AI vẽ trực quan",
             "companion": "Cảm xúc, mệt mỏi, ảnh selfie và phát triển tính cách trong trò chuyện",
@@ -3833,6 +3845,7 @@
             "connect": "Kết nối",
             "moreProviders": "Thêm nhà cung cấp",
             "failed": "Không thể kết nối: {{error}}",
+            "keyRefused": "{{provider}} không chấp nhận khóa này. Hãy kiểm tra xem khóa đã được sao chép đầy đủ và còn hiệu lực không.",
             "noModels": "Không tìm thấy mô hình nào cho nhà cung cấp này."
         },
         "heroTitle": "Bắt đầu từ đâu nhỉ?",
@@ -3898,6 +3911,7 @@
         }
     },
     "common": {
+        "open": "Mở",
         "showSecret": "Hiện",
         "hideSecret": "Ẩn",
         "ok": "OK",
@@ -4062,6 +4076,7 @@
         },
         "background": {
             "shelf": "Nền",
+            "running": "{{count}} đang chạy",
             "title": "Phiên chạy nền",
             "hint": "Đánh dấu yêu thích để giữ trên danh sách chính",
             "banner": "Phiên chạy nền",
@@ -4171,7 +4186,7 @@
             "favorites": "Yêu thích",
             "status": "Trạng thái",
             "labels": "Nhãn",
-            "inbox": "Hộp thư",
+            "inbox": "Chưa sắp xếp",
             "todo": "Cần làm",
             "inProgress": "Đang làm",
             "done": "Xong",
@@ -4267,6 +4282,11 @@
         "exitFullscreen": "Thoát toàn màn hình"
     },
     "errors": {
+        "loadChats": "Không tải được các cuộc trò chuyện: {{error}}",
+        "createChat": "Không tạo được cuộc trò chuyện: {{error}}",
+        "startChat": "Không bắt đầu được cuộc trò chuyện: {{error}}",
+        "imageFailed": "Không tải được hình ảnh",
+        "mediaFailed": "Không tải được: {{url}}",
         "failedToCreateThread": "Không thể tạo cuộc trò chuyện",
         "failedToLoadModels": "Không thể tải mô hình",
         "failedToOpenSettings": "Không thể mở cài đặt",
@@ -4545,6 +4565,7 @@
         }
     },
     "fileExplorer": {
+        "loadFailed": "Không tải được các tệp của dự án.",
         "dropTooMany": "Quá nhiều tệp để tải lên cùng lúc (tối đa {{count}})",
         "dropTooBig": "{{name}} vượt quá 100 MB",
         "contextMenu": {
@@ -4627,7 +4648,7 @@
         "draftOpenConsult": "Để Alma soạn nháp trong Tư vấn",
         "changeIcon": "Đổi biểu tượng",
         "searchEmoji": "Tìm emoji",
-        "useLetterIcon": "Dùng chữ cái thay thế",
+        "fromPicture": "Chọn ảnh",
         "fromApp": "Chọn từ ứng dụng đã cài",
         "fromWebsite": "Dùng biểu tượng của trang web",
         "siteUrlPlaceholder": "Địa chỉ trang web, ví dụ github.com",
@@ -5230,6 +5251,7 @@
         "followingThread": "Đang theo dõi cuộc trò chuyện"
     },
     "infographic": {
+        "hint": "Cuộn để thu phóng • Kéo để di chuyển • Nhấn Esc để đóng",
         "zoomIn": "Phóng to",
         "zoomOut": "Thu nhỏ",
         "resetZoom": "Đặt lại thu phóng",
@@ -5274,6 +5296,11 @@
         "title": "Lượt chạy công cụ"
     },
     "goalLoop": {
+        "conditionPlaceholder": "npm test chạy đạt và lint không báo lỗi",
+        "conditionHint": "Một mô hình riêng kiểm tra sau mỗi lượt. Hãy nêu bằng chứng thấy được trong cuộc trò chuyện.",
+        "schedulePlaceholder": "5m kiểm tra xem đã triển khai xong chưa",
+        "scheduleHint": "Bắt đầu bằng khoảng thời gian: 5m, 2h, 1d (phút, giờ, ngày). Dừng sau 7 ngày.",
+        "start": "Bắt đầu",
         "repeatSchedule": "Lặp theo lịch",
         "untilCondition": "Làm đến khi thoả điều kiện",
         "keepWorking": "Giữ luồng này làm việc",
@@ -5313,6 +5340,13 @@
         "noProject": "Hãy mở một cuộc trò chuyện trong dự án trước"
     },
     "artifactsUi": {
+        "slides": "Trang chiếu",
+        "failedLoadPresentation": "Không tải được bản trình chiếu: {{error}}",
+        "preparingPresentation": "Đang chuẩn bị bản trình chiếu…",
+        "pageOf": "Trang {{page}} / {{total}}",
+        "freeformSelect": "Chọn tự do",
+        "slideEditHint": "Bấm vào khung vẽ để chọn phần tử, hoặc kéo một vùng để nhờ Alma sửa chính xác.",
+        "rebuildView": "Dựng lại khung trình duyệt",
         "outline": "Dàn ý",
         "dockFill": "Phủ kín cửa sổ",
         "dockRestore": "Khôi phục",
@@ -6021,6 +6055,8 @@
         "failed": "Tải xuống giọng {{label}} thất bại"
     },
     "team": {
+        "channelArchivedNote": "Kênh này đã được lưu trữ, không ai có thể đăng bài.",
+        "channelReopen": "Mở lại",
         "common": {
             "join": "Tham gia",
             "startHosting": "Bắt đầu làm máy chủ",
@@ -6513,6 +6549,11 @@
             "groupByWorkspace": "Nhóm theo không gian làm việc",
             "groupByStatus": "Nhóm theo trạng thái",
             "wsStyle": "Kiểu không gian làm việc",
+            "filter": "Lọc",
+            "unreadOnly": "Chỉ chưa đọc",
+            "groupAndSort": "Nhóm và sắp xếp",
+            "manageWorkspace": "Quản lý {{name}}",
+            "wsStyleFilter": "Biểu tượng lọc",
             "wsStyleChips": "Chip",
             "wsStyleCards": "Thẻ",
             "wsStyleDeck": "Bộ bài",
@@ -6554,6 +6595,8 @@
             "hintWorkspace": "không gian làm việc",
             "moreAgents": "Cài thêm tác nhân…",
             "defaultTip": "Cuộc trò chuyện {{agent}} mới (bấm chuột phải để mở menu)",
+            "defaultTipIn": "Cuộc trò chuyện {{agent}} mới trong {{name}} (bấm chuột phải để mở menu)",
+            "in": "Tạo mới trong {{name}}",
             "defaultBadge": "Mặc định"
         },
         "sort": {
@@ -7002,12 +7045,12 @@
                 "agent": "Tác nhân",
                 "monitor": "Trình theo dõi",
                 "task": "Tác vụ",
-                "completed": "đã hoàn tất",
-                "finished": "đã kết thúc",
-                "exit": "thoát với mã {{code}}",
-                "failed": "thất bại",
-                "waiting": "đang chờ công việc chạy nền",
-                "stopped": "đã dừng"
+                "completed": "Đã hoàn tất",
+                "finished": "Đã kết thúc",
+                "exit": "Thoát với mã {{code}}",
+                "failed": "Thất bại",
+                "waiting": "Đang chờ công việc chạy nền",
+                "stopped": "Đã dừng"
             },
             "fileGone": "Tệp đó không còn ở đó nữa",
             "changedFiles": "Tệp đã thay đổi",
@@ -7254,6 +7297,7 @@
         "noWorkspace": "Cuộc trò chuyện này không có không gian làm việc để tìm"
     },
     "browser": {
+        "forgetPage": "Xoá khỏi lịch sử",
         "inspect": "Kiểm tra",
         "loadFailed": "Không thể mở trang này",
         "loadFailedUnknown": "Trang không tải được.",
@@ -7314,7 +7358,10 @@
         "paneLeft": "Trái",
         "paneRight": "Phải",
         "paneTop": "Trên",
-        "paneBottom": "Dưới"
+        "paneBottom": "Dưới",
+        "goneNote": "Tệp này không còn nữa. Dưới đây là nội dung cuộc trò chuyện này đã viết.",
+        "unreachNote": "Hiện không đọc được tệp này. Dưới đây là nội dung cuộc trò chuyện này đã viết.",
+        "allChanges": "Hiện tất cả {{count}} thay đổi"
     },
     "board": {
         "title": "Bảng",
@@ -7420,6 +7467,122 @@
             "openFailed": "Không thể mở {{name}}",
             "prev": "Trước",
             "next": "Tiếp"
+        },
+        "worktreeBase": "Nhánh gốc worktree (tuỳ chọn)",
+        "view": {
+            "board": "Bảng",
+            "runs": "Lượt chạy"
+        },
+        "overview": {
+            "short": "Tất cả",
+            "title": "Tổng quan mọi bảng",
+            "empty": "Không có thẻ nào đang chạy."
+        },
+        "verify": {
+            "command": "Lệnh kiểm chứng",
+            "commandPh": "vd: go test ./... hoặc pnpm test",
+            "metric": "Chỉ số mục tiêu (tuỳ chọn)",
+            "targetVal": "Mục tiêu",
+            "frozen": "Đường dẫn cố định",
+            "sectionTitle": "Xác minh & Tự lái",
+            "groupTitle": "Xác minh xác định",
+            "commandDesc": "Chạy trực tiếp trên máy chủ để chấm từng lần thử",
+            "metricShort": "Chỉ số mục tiêu",
+            "metricDesc": "Chỉ số đo lường và đích tùy chọn",
+            "frozenShort": "Đường dẫn cố định",
+            "frozenDesc": "Tệp tác nhân không được sửa",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
+        },
+        "autopilot": {
+            "enable": "Tự lái (lặp tới khi đạt kiểm chứng)",
+            "keepOrRevert": "Giữ cải thiện, hoàn tác khi tụt",
+            "reviewGate": "Cổng duyệt độc lập không ngữ cảnh",
+            "tracks": "Luồng song song",
+            "groupTitle": "Chính sách tự lái",
+            "enableShort": "Tự lái",
+            "enableDesc": "Lặp tự động cho đến khi vượt qua xác minh",
+            "keepOrRevertShort": "Giữ tốt, hoàn tác xấu",
+            "reviewGateDesc": "Trình duyệt độc lập kiểm tra từng diff",
+            "tracksDesc": "Thử nghiệm song song trên các worktree riêng"
+        },
+        "runs": {
+            "emptyTitle": "Chưa có lượt chạy tự lái nào",
+            "emptyDesc": "Gắn lệnh kiểm chứng cho bảng hoặc thẻ để chạy lặp tự động.",
+            "configure": "Cấu hình kiểm chứng",
+            "attempts": "lần thử",
+            "kept": "đã giữ",
+            "undone": "đã hoàn tác",
+            "replay": "Phát lại",
+            "stopReplay": "Dừng phát",
+            "pause": "Tạm dừng",
+            "resume": "Tiếp tục",
+            "stop": "Dừng",
+            "attemptStrip": "Dòng thời gian thử nghiệm",
+            "waitingFirst": "Đang chờ điểm kiểm chứng đầu tiên…",
+            "target": "Mục tiêu {{v}}",
+            "noMetricYet": "Đang đo mức cơ sở…",
+            "diff": "Diff",
+            "diffTitle": "Khác biệt lần thử",
+            "gitDiff": "Git Diff",
+            "verifyLog": "Nhật ký kiểm chứng",
+            "reviewGate": "Cổng duyệt",
+            "colNext": "Tiếp theo",
+            "colTrying": "Đang thử",
+            "colKept": "Đã giữ",
+            "addIdeaPh": "Thêm ý tưởng tiếp theo…",
+            "addIdea": "Thêm vào hàng đợi",
+            "checkNow": "Kiểm chứng ngay",
+            "undoneCount": "{{n}} đã hoàn tác",
+            "merge": "Hợp nhất",
+            "openPr": "Tạo PR",
+            "noKeptYet": "Chưa có cải thiện nào được giữ.",
+            "viewRun": "Xem lượt chạy",
+            "startAutopilot": "Tự lái",
+            "startFailed": "Không thể khởi chạy tự lái: {{error}}",
+            "landed": "Đã hợp nhất {{branch}} ({{result}})",
+            "status": {
+                "running": "Đang chạy",
+                "paused": "Tạm dừng",
+                "completed": "Hoàn tất",
+                "stopped": "Đã dừng",
+                "needs_you": "Cần bạn"
+            },
+            "baseline": "Cơ sở",
+            "crash": "Lỗi",
+            "rejected": "Từ chối",
+            "rework": "Làm lại",
+            "cost": "Chi phí",
+            "reviewPass": "Đạt",
+            "reviewFail": "Cần sửa",
+            "noUndoneYet": "Chưa có lần thử bị hoàn tác.",
+            "track": {
+                "editing": "Đang sửa",
+                "verifying": "Đang kiểm tra",
+                "reviewing": "Đang duyệt",
+                "provisioning": "Chuẩn bị",
+                "idle": "Rảnh"
+            },
+            "keptOfTotal": "Đã giữ / Tổng"
+        },
+        "dlg": {
+            "tabGeneral": "Chung",
+            "basics": "Cơ bản",
+            "defaults": "Mặc định",
+            "storage": "Lưu trữ",
+            "scheduling": "Lập lịch",
+            "autoRunDesc": "Tự động nhận thẻ Cần làm",
+            "pauseDesc": "Tạm dừng tự chạy vào giờ cao điểm",
+            "followDesc": "Theo dõi tiến độ và báo cáo",
+            "worktreesDesc": "Tách các chỉnh sửa song song sang nhánh riêng",
+            "worktreeBase": "Nhánh gốc",
+            "worktreeBaseDesc": "Tham chiếu gốc cho worktree mới",
+            "sync": "Đồng bộ"
         }
     },
     "liveTranslate": {
@@ -7689,7 +7852,7 @@
         },
         "obj": {
             "remove": "Xoá",
-            "add": "Thêm lệnh, ví dụ: go test ./..."
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "Người đánh giá ký duyệt",
         "filter": {
@@ -7889,6 +8052,15 @@
             "pincer": "Chia theo khu vực, làm song song",
             "race": "Cùng một việc, giữ kết quả tốt nhất",
             "cover": "Mọi bước đều được kiểm tra"
+        },
+        "plainTerms": "Dùng thuật ngữ kỹ thuật thông thường",
+        "plain": {
+            "cmd": "Trưởng nhóm",
+            "eng": "Kỹ sư",
+            "rev": "Duyệt mã",
+            "sco": "Khám phá",
+            "deploy": "Bắt đầu chạy",
+            "deleteTeam": "Xoá nhóm"
         }
     },
     "bots": {
@@ -7996,5 +8168,34 @@
         "errorAuth": "Hãy đăng nhập hoặc cấu hình mã thông báo máy chủ chia sẻ trong Cài đặt → Dữ liệu để xuất bản trang web.",
         "errorUnreachable": "Không thể kết nối tới máy chủ chia sẻ. Kiểm tra mạng hoặc URL máy chủ chia sẻ trong Cài đặt → Dữ liệu.",
         "openShareSettings": "Cài đặt chia sẻ"
+    },
+    "inbox": {
+        "title": "Hộp thư đến",
+        "decide": "Cần bạn quyết định",
+        "review": "Cần đọc",
+        "older": "Trước đó",
+        "later": "Để sau",
+        "allRead": "Đánh dấu đã đọc hết",
+        "empty": "Không có gì đang chờ bạn",
+        "about": {
+            "approval": "Xin cấp quyền",
+            "question": "Hỏi bạn",
+            "failed": "Đã dừng vì lỗi"
+        },
+        "openChat": "Mở cuộc trò chuyện",
+        "done": "Xong",
+        "keepUnread": "Giữ là chưa đọc",
+        "undo": {
+            "read": "Đã đọc “{{title}}”",
+            "readCount_one": "Đã đọc {{count}}",
+            "readCount_other": "Đã đọc {{count}}"
+        },
+        "silent": "Đã xong mà không viết gì.",
+        "elsewhere": "Không còn trong hộp thư đến",
+        "blind": "Mục này chỉ trả lời được trong cuộc trò chuyện của nó.",
+        "tooLate": "Lượt đó đã kết thúc nên không thể trả lời nữa.",
+        "expired": "Lượt đó đã kết thúc. Câu trả lời của bạn sẽ được gửi thành tin nhắn mới.",
+        "noAnswer": "Không trả lời",
+        "send": "Gửi"
     }
 }

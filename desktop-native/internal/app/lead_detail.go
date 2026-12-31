@@ -517,6 +517,10 @@ func (a *App) leadApprovalButtons(c *ui.Context, p *theme.Palette, r *leadRef, k
 // leadAskOption is one option: its number (a check once ticked), the label,
 // what it does under it.
 func (a *App) leadAskOption(c *ui.Context, p *theme.Palette, o api.LeadAskOption, n int, multi, checked, disabled, spin bool) bool {
+	return leadOptionRow(c, p, o, n, multi, checked, disabled, spin).Clicked() && !disabled
+}
+
+func leadOptionRow(c *ui.Context, p *theme.Palette, o api.LeadAskOption, n int, multi, checked, disabled, spin bool) ui.Element {
 	label, rec := msgQRecommended(o.Label)
 	b := ui.ButtonBase(c).FillWidth().Padding(7, 9).Radius(8).Gap(8).AlignItems(ui.Start).Label(label)
 	bd := p.Border
@@ -552,24 +556,30 @@ func (a *App) leadAskOption(c *ui.Context, p *theme.Palette, o api.LeadAskOption
 			}
 		})
 	})
-	return b.Clicked() && !disabled
+	return b
 }
 
 // leadAskOwn is the answer in the person's own words, numbered after the
 // options: Enter sends it when it is the whole answer.
 func (a *App) leadAskOwn(c *ui.Context, p *theme.Palette, r *leadRef, k *api.LeadAsk, i, n int) {
-	st := &r.det
+	leadOwnBox(c, p, &r.det, k, i, n, func() {
+		if an, ok := r.det.answers(k); ok {
+			a.leadAnswer(r, k, an, -1)
+		}
+	})
+}
+
+// leadOwnBox is leadAskOwn's box over a draft; send is Enter with something
+// written. It returns the field.
+func leadOwnBox(c *ui.Context, p *theme.Palette, st *leadDetailSt, k *api.LeadAsk, i, n int, send func()) ui.Element {
 	q := k.Questions[i]
 	busy := st.busy != 0
 	before := st.texts[i]
 	written := strings.TrimSpace(before) != ""
-	send := func() bool {
-		an, ok := st.answers(k)
-		if !ok || busy || strings.TrimSpace(st.texts[i]) == "" {
-			return false
+	enter := func() {
+		if !busy && strings.TrimSpace(st.texts[i]) != "" {
+			send()
 		}
-		a.leadAnswer(r, k, an, -1)
-		return true
 	}
 	var in ui.Element
 	box := ui.Row(c).FillWidth().Gap(8).Padding(0, 9).Radius(8).AlignItems(ui.Start)
@@ -587,7 +597,7 @@ func (a *App) leadAskOwn(c *ui.Context, p *theme.Palette, r *leadRef, k *api.Lea
 					if !q.Multi && st.picks[i] != nil {
 						st.picks[i] = map[int]bool{}
 					}
-					send()
+					enter()
 					return true
 				})
 		}
@@ -612,6 +622,7 @@ func (a *App) leadAskOwn(c *ui.Context, p *theme.Palette, r *leadRef, k *api.Lea
 		st.picks[i] = map[int]bool{} // one answer: the words
 	}
 	if q.Secret && in.Submitted() {
-		send()
+		enter()
 	}
+	return in
 }

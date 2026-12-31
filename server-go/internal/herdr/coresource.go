@@ -90,6 +90,12 @@ type CoreSource struct {
 	Status   *CoreStatus
 	// Far is the sleeping chats of the other computers hc is connected to.
 	Far *FarSleep
+	// FarTitles is the titles of their chats.
+	FarTitles *FarTitles
+	// MainChats is Service.MainChats, set before the first Snapshot (nil:
+	// none).
+	MainChats func() map[string]string
+	mains     mainChats
 
 	mu sync.Mutex
 	// machines: the other machines hc is connected to, in the order first seen.
@@ -177,6 +183,7 @@ func NewCoreSource(client CoreCaller, opts CoreSourceOptions) *CoreSource {
 		s.exec = s.hcExec
 	}
 	s.Far = newFarSleep(s.exec, s.now, s.async)
+	s.FarTitles = newFarTitles(s.now, s.async)
 	label := func(address string, labels *jsonx.Object) {
 		s.async(func() {
 			_, _ = s.client.Call("terminal.label", obj("terminal", address, "labels", labels), 3*time.Second)
@@ -656,6 +663,7 @@ func (s *CoreSource) Snapshot() (*jsonx.Object, error) {
 	if doc != nil {
 		layout = doc.Val("value")
 	}
+	s.noteMainChats(terminals)
 	all := make([]any, len(terminals))
 	for i, t := range terminals {
 		all[i] = t

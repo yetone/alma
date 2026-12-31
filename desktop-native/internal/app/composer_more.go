@@ -22,7 +22,6 @@ const cmpMoreW = 240
 type cmpMoreFor struct {
 	home     bool // a new chat's composer
 	tools    bool // the model can use tools
-	project  bool // the chat works in a project
 	noFiles  bool // nothing to attach to: no model, or a send under way
 	disabled bool
 }
@@ -78,23 +77,28 @@ func (a *App) cmpMoreClose() {
 	a.cmp.moreP.gen++
 }
 
+// cmpMoreTo opens the card h in the menu's place: the menu goes and the card
+// stands there at once. Faded through each other, two menus on one spot read
+// as a flash (X: @LockUrLep).
+func (a *App) cmpMoreTo(h *cmpHover, key string) {
+	cmpCardCut(&a.cmp.moreP)
+	h.open, h.want, h.owner = true, false, key
+	h.pres = presence{inPlace: true}
+	h.gen++
+}
+
 func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, f cmpMoreFor) {
 	home, tools, disabled := f.home, f.tools, f.disabled
 	if cmpMoreItem(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"), "", false, f.noFiles).Clicked() && !f.noFiles {
 		a.cmpMoreClose()
 		a.cmpPickFiles(key)
 	}
-	if !a.cmpWsLockedRow(c, p, key) && f.project { // composer_workspace.go
-		a.cmpWsMoreRow(c, p, key, disabled)
-	}
-	menuSeparator(c, p)
+	a.cmpWsLockedRow(c, p, key) // composer_workspace.go; one still to pick has its button in the row
 	// A goal and a scheduled send stay open while a reply streams: the
 	// server holds both until the turn ends (goal.ts startGoalTurn,
 	// scheduledSend.ts), which is when they are wanted (Discord: xiaoyumuxi).
 	if a.featOn(featGoals) && cmpMoreItem(c, p, luTarget, i18n.T("goalLoop.keepWorking", "Keep this thread working"), "", false, false).Clicked() {
-		a.cmpMoreClose()
-		a.cmp.goalP.open, a.cmp.goalP.owner = true, key
-		a.cmp.goalP.gen++
+		a.cmpMoreTo(&a.cmp.goalP, key)
 	}
 	if !home && key != "" {
 		// ss_scheduled_send.go: "继续" at 15:00, when a usage limit resets
@@ -114,14 +118,9 @@ func (a *App) cmpMoreBody(c *ui.Context, p *theme.Palette, key string, f cmpMore
 			n = itoa(total)
 		}
 		if cmpMoreItem(c, p, luSlidersHorizontal, i18n.T("chat.capabilities.button", "Tools & Skills"), n, false, disabled).Clicked() && !disabled {
-			a.cmpMoreClose()
-			a.cmp.capsP.open, a.cmp.capsP.want, a.cmp.capsP.owner = true, false, key
-			a.cmp.capsP.gen++
+			a.cmpMoreTo(&a.cmp.capsP, key)
 			a.cmp.capsPinned = true
 		}
-	}
-	if tools {
-		a.cmpPermRow(c, p, key) // composer_perm.go
 	}
 	on := a.cmpIncognito(key)
 	icon := luEye

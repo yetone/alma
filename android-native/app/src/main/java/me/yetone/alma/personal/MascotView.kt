@@ -491,7 +491,7 @@ fun MascotBadge(
         flash = null
     }
 
-    val lastReply = model?.messages?.lastOrNull()?.takeIf { it.role == MessageRole.Assistant }
+    val lastReply = model?.shown?.lastOrNull()?.takeIf { it.role == MessageRole.Assistant }
     fun replyText(): String = lastReply?.parts?.filter { it.kind == PartKind.Text }?.joinToString("\n") { it.text } ?: ""
     val awaitingApproval = model?.isGenerating == true &&
         (lastReply?.parts?.any { it.kind == PartKind.Tool && it.state == "approval-requested" } ?: false)
@@ -532,7 +532,7 @@ fun MascotBadge(
         longRun = false
         if (!generating) return@LaunchedEffect
         delay(8000)
-        if (model?.messages?.lastOrNull()?.takeIf { it.role == MessageRole.Assistant }?.parts?.any { it.kind == PartKind.Tool } == true) longRun = true
+        if (model?.shown?.lastOrNull()?.takeIf { it.role == MessageRole.Assistant }?.parts?.any { it.kind == PartKind.Tool } == true) longRun = true
     }
     val focused = model?.composerFocused == true
     LaunchedEffect(focused) { if (focused) linger = null }

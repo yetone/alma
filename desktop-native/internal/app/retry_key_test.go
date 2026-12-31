@@ -140,7 +140,7 @@ func TestF5RetriesInterruptedTurn(t *testing.T) {
 		t.Errorf("the draft was touched: %q, %q", d, got)
 	}
 	// A held key repeats before the server says the chat is answering.
-	r.a.y2.retrying = ""
+	r.a.states[r.id].redo = nil
 	if got = r.press(ui.KeyF5, 0); len(got) != 1 {
 		t.Errorf("a held key sent %q", got)
 	}
@@ -248,6 +248,63 @@ func TestF5StaysInFocusedTerminal(t *testing.T) {
 	}
 }
 
+// retryButton is the box of the button labeled label, and of its label.
+func (r *retryRig) retryButton(t *testing.T, label string) (btn, text ui.Rect) {
+	t.Helper()
+	all := r.tt.FindAll(label)
+	if len(all) == 0 {
+		t.Fatalf("no %q button in %q", label, r.tt.Texts())
+	}
+	btn, text = all[0], all[0]
+	for _, b := range all {
+		if b.W > btn.W {
+			btn = b
+		}
+		if b.W < text.W {
+			text = b
+		}
+	}
+	return btn, text
+}
+
+// The key is inside its button, clear of the label and of the edges: beside
+// it, the ground the button gets under the pointer ran into the key.
+func TestRetryKeyInsideItsButton(t *testing.T) {
+	for _, c := range []struct {
+		name, state, lastError, label string
+	}{
+		{"notice, again", "", "", "Retry"},
+		{"notice, continue", "output-available", "", "Continue"},
+		{"card, again", "", "stream dropped", "Retry"},
+		{"card, continue", "output-available", "stream dropped", "Continue"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRetryRig(t, retryReply(t, "error", c.state))
+			r.a.state(r.id).lastError = c.lastError
+			for i := 0; i < 5; i++ {
+				r.tt.Advance(100 * time.Millisecond)
+				r.tt.Frame()
+			}
+			keys := r.tt.FindAll("F5")
+			if len(keys) != 1 {
+				t.Fatalf("%d keys shown, want 1", len(keys))
+			}
+			key := keys[0]
+			btn, text := r.retryButton(t, c.label)
+			if key.X < btn.X || key.X+key.W > btn.X+btn.W-3 || key.Y < btn.Y+2 || key.Y+key.H > btn.Y+btn.H-2 {
+				t.Errorf("key %+v is not inside the button %+v", key, btn)
+			}
+			if key.X < text.X+text.W+3 {
+				t.Errorf("key %+v touches the label %+v", key, text)
+			}
+			r.tt.ClickAt(key.X+key.W/2, key.Y+key.H/2)
+			if got := r.press(ui.KeyF12, 1); len(got) != 1 {
+				t.Errorf("a click on the key sent %q", got)
+			}
+		})
+	}
+}
+
 // The search panel lists it only while there is something to retry, with
 // its key.
 func TestPaletteRetryTurn(t *testing.T) {
@@ -290,6 +347,13 @@ func TestRetryTurnShots(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	hover := func(r *retryRig, s string) {
+		b, ok := r.tt.Find(s)
+		if !ok {
+			t.Fatalf("no %q to point at", s)
+		}
+		r.tt.Move(b.X+b.W/2, b.Y+b.H/2)
+	}
 	for _, lang := range []string{"en", "zh"} {
 		fxWithLang(t, lang)
 		for _, dark := range []bool{false, true} {
@@ -300,11 +364,15 @@ func TestRetryTurnShots(t *testing.T) {
 			r := newRetryRig(t, retryReply(t, "error", ""))
 			r.tt.SetDark(dark)
 			save(r.tt, "notice-again"+sfx)
+			hover(r, "F5")
+			save(r.tt, "notice-again-hover"+sfx)
 			r = newRetryRig(t, retryReply(t, "error", "output-available"))
 			r.tt.SetDark(dark)
 			save(r.tt, "notice-continue"+sfx)
 			r.a.state(r.id).lastError = "stream error: connection reset by peer"
 			save(r.tt, "card"+sfx)
+			hover(r, "F5")
+			save(r.tt, "card-hover"+sfx)
 		}
 		h := newSettingsHarness(t, "keybindings", 1600)
 		h.frames(20)

@@ -53,7 +53,6 @@
 "All %@" = "全部 %@";
 "All Agents · %lld" = "全部 Agent · %lld";
 "All Computers" = "全部电脑";
-"All Spaces · %lld" = "全部空间 · %lld";
 "Archived · %lld" = "已归档 · %lld";
 "All kinds" = "全部类型";
 "Allow" = "允许";
@@ -728,7 +727,6 @@
 "ran %lld subagents" = "运行了 %lld 个子 Agent";
 "1 other step" = "其他 1 步";
 "%lld other steps" = "其他 %lld 步";
-"Recurring" = "循环";
 "Message from @%@" = "来自 @%@ 的消息";
 "Update Alma on your computer to browse an agent's files." = "更新电脑上的 Alma 后才能浏览 Agent 的文件。";
 "1 tab" = "1 个标签页";
@@ -2009,3 +2007,5 @@
 "Doubao (Volcengine)" = "豆包（火山引擎）";
 "Xiaomi MiMo" = "小米 MiMo";
 "OpenAI compatible" = "OpenAI 兼容";
+"Keys and Trackpad" = "键盘和触控板";
+"Hide Keys and Trackpad" = "隐藏键盘和触控板";

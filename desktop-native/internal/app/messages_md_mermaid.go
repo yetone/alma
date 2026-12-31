@@ -1106,12 +1106,10 @@ func (a *App) msgMermaidBlock(dark bool) func(c *ui.Context, b *markdown.CodeBlo
 			p = paletteDark
 		}
 		code := b.Code()
-		// One state per block: its code grows while it streams.
-		key := "mermaid-open"
-		if !b.Open {
-			key = code
-		}
-		st := mdBlockState("mermaid:"+map[bool]string{true: "d", false: "l"}[dark]+":"+strconv.Itoa(b.Index), key)
+		// Keep one stable state key across the open -> closed transition so
+		// st.mer survives fence close and w5MerMorph smoothly morphs instead of
+		// dropping the diagram back to raw code.
+		st := mdBlockState("mermaid:"+map[bool]string{true: "d", false: "l"}[dark]+":"+strconv.Itoa(b.Index), "mermaid")
 		// Lay out again when the code changed: at most every 260ms while
 		// streaming, as the renderer's throttle.
 		if (st.merCode != code || m2BmStale(st.mer, code, b.Open)) && (!b.Open || st.mer == nil || c.Now().Sub(st.merAt) >= 260*time.Millisecond) {

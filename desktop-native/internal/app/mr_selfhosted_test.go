@@ -121,3 +121,30 @@ func TestSelfHostedRelayTurnsOnWithoutKey(t *testing.T) {
 		t.Fatal("the switch posted nothing")
 	}
 }
+
+// Another computer's page sends its reader to this one's pairing link. With
+// remote access off there is none yet, and the page says how to get it
+// (X: @hydracide).
+func TestPairingLinkRowSaysHowToGetIt(t *testing.T) {
+	status := map[string]any{"enabled": false, "serverUrl": "https://relay.example.com", "hasToken": false, "state": "disabled", "e2eEncryption": true}
+	var mu sync.Mutex
+	sh := newSettingsHarnessWith(t, "mobileRelay", 1200, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api/mobile-relay/status" {
+			return false
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(status)
+		return true
+	})
+	was := sAdvOpen["mobileRelay"]
+	sAdvOpen["mobileRelay"] = true
+	t.Cleanup(func() { sAdvOpen["mobileRelay"] = was })
+	sh.until(t, "the row", func() bool { return sh.tt.HasText("Pairing link") })
+	sh.frames(60)
+	speechShot(sh, "pairing-link-off")
+	if !sh.tt.HasText("Turn on Use Alma from your phone to get the link that connects another computer to this one.") {
+		t.Errorf("the row doesn't say how to get the link: %q", sh.tt.Texts())
+	}
+}

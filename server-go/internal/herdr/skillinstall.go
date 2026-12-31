@@ -458,31 +458,37 @@ const SendSkill = "---\n" +
 	"chat, on this computer or on their phone. To hand them a file, run:\n" +
 	"\n" +
 	"```bash\n" +
-	"alma send file \"/absolute/path/to/report.pdf\" \"optional caption\"\n" +
+	"alma send file \"/absolute/path/to/report.pdf\" \"Q3 sales by region, with the two outliers explained\"\n" +
 	"```\n" +
 	"\n" +
 	"- Use the file's absolute path, quoted. Any file type works; pictures can\n" +
 	"  go with `alma send photo`, which shows the picture itself.\n" +
+	"- Say what the file is in the caption: one short sentence in the user's\n" +
+	"  language, such as what is in it or what changed since the last one. It\n" +
+	"  shows with the file in the chat, so don't write only the file's name.\n" +
 	"- Send each file with its own command. Afterwards, tell the user in a line\n" +
 	"  what you sent; there is no need to repeat the path.\n" +
 	"- If `alma` is not found, run `~/.local/bin/alma` instead.\n" +
 	"- Do not mail the file, upload it to a file host, or open it in Finder to\n" +
 	"  deliver it: `alma send file` is how the user receives files here.\n" +
 	"\n" +
-	"## Show a live widget\n" +
+	"## Show a live shareable card (widget)\n" +
 	"\n" +
-	"When a picture explains it better than words (a chart, a diagram, a small\n" +
-	"calculator or simulation), write it as one HTML file and run:\n" +
+	"When a visual, report, mockup, or screenshot showcase explains it better than\n" +
+	"words (a chart, a diagram, a screenshot with annotations, a small interactive\n" +
+	"tool), write it as an HTML file and run:\n" +
 	"\n" +
 	"```bash\n" +
 	"alma send widget \"/absolute/path/to/widget.html\" \"Title\"\n" +
 	"```\n" +
 	"\n" +
-	"- The chat draws the page inline, sized to its content and in the app's\n" +
-	"  theme, on the computer and on the phone.\n" +
+	"- The chat draws the page inline inside a shareable card frame (with header,\n" +
+	"  open-in-browser, and one-click web share buttons), on desktop and mobile.\n" +
+	"- You can reference local images/media next to the HTML file (e.g.\n" +
+	"  `<img src=\"./screenshot.png\">`) instead of base64-inlining them; Alma\n" +
+	"  serves and bundles companion assets safely when displaying or sharing.\n" +
 	"- Write a fragment: no `<!DOCTYPE>`, `<html>`, `<head>` or `<body>`.\n" +
-	"  Put styles in a `<style>` and code in a `<script>`. Leave the outer\n" +
-	"  background transparent.\n" +
+	"  Put styles in a `<style>` and code in a `<script>`.\n" +
 	"- Let the content set the height, or give it in pixels. Never use `vh` or\n" +
 	"  `dvh` (`height: 100vh`): inline, the page is as tall as what it holds.\n" +
 	"- Take colours from the app so it fits light and dark: `var(--foreground)`,\n" +

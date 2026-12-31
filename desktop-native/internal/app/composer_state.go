@@ -17,7 +17,6 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
-	"github.com/yetone/alma/desktop-native/internal/ledger"
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 )
 
@@ -120,6 +119,7 @@ type cmpState struct {
 	modelKbd  bool           // the highlight moved by key: scroll it into view
 	modelList ui.ListState   // the picker's rows: only those in view are built
 	modelRows []cmpModelItem // what modelList shows, for its Key
+	folds     foldRows       // the providers opening and shutting, here and in settings' picker
 	effortP   cmpHover
 	effortIn  bool
 	capsIn    bool
@@ -162,7 +162,6 @@ type cmpState struct {
 	// the Tools & Skills popover: the MCP section, its measured height,
 	// and a refresh in flight
 	capsMCPOpen bool
-	capsMCPH    float32
 	capsRefresh bool
 	mcpTools    []api.CmpMCPTool
 
@@ -1055,7 +1054,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 	}
 	// c2: QuickChat steers the running turn; elsewhere the follow-up
 	// setting picks, and ⌘↩ does the other
-	if key != "" && a.generating[key] && a.cmpFollowUpSteers() {
+	if key != "" && a.generating[key] && a.cmpFollowUpSteers(key) {
 		a.cmpSend(key, "steer_generation", text, atts, nil)
 		return true
 	}
@@ -1074,15 +1073,21 @@ func (a *App) cmpSubmit(key, text string) bool {
 // cmpFollowUpSteers reports whether a submit while a reply runs steers
 // it rather than queueing: chat.followUpBehavior ("queue" by default) for
 // the send key, its opposite for ⌘↩, always steer in QuickChat.
-func (a *App) cmpFollowUpSteers() bool {
+func (a *App) cmpFollowUpSteers(key string) bool {
 	if a.qwQuickChat() {
 		return true
 	}
-	return a.followUpSteerDefault() != a.cmp.steerOnce
+	return a.followUpSteerDefault(key) != a.cmp.steerOnce
 }
 
-// followUpSteerDefault is whether the send key steers a running reply.
-func (a *App) followUpSteerDefault() bool {
+// followUpSteerDefault is whether the send key steers key's running reply.
+// The personal agent's main conversation coordinates work that goes on for
+// long, so it hears what is said to it at once, whatever the setting says
+// for other chats (yetone/alma#1440), except while it compacts.
+func (a *App) followUpSteerDefault(key string) bool {
+	if a.persThread(key) {
+		return !a.cmpCompacting(key)
+	}
 	v, _ := a.settingAt("chat.followUpBehavior").(string)
 	return v == "steer"
 }
@@ -1186,7 +1191,7 @@ func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func(error)) 
 		return
 	}
 	ts := a.state(key)
-	oid := ledger.OptimisticID(strconv.FormatInt(nowMs(), 10))
+	oid := nextOptimisticID()
 	depth := 0
 	if ts.data != nil {
 		depth = len(ts.data.Messages)
@@ -1327,7 +1332,7 @@ func (a *App) cmpCreateAndSend(text string, atts []*cmpAtt) {
 		a.update(func() {
 			a.cmp.submitting = false
 			if err != nil {
-				a.showError("Couldn't start the chat: " + err.Error()) // n1: cb04d19b
+				a.showError(i18n.T("errors.startChat", "Couldn't start the chat: {{error}}", "error", err.Error())) // n1: cb04d19b
 				a.draft[""] = text
 				a.cmp.atts[""] = append(atts, a.cmp.atts[""]...)
 				a.cmp.permPending = pm

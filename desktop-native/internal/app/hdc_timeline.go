@@ -133,6 +133,12 @@ func hdcTlTurns(ps *hdcPaneSt, all []herdr.ChatItem, st *herdr.ChatState) []cvTu
 	var srv []herdr.ChatTurn
 	if st.HasOlder && t.srvGen == st.Generation {
 		srv = t.srv
+		if st.Redo != "" {
+			// The list still has the turns a retry took away.
+			for len(srv) > 0 && hdcItemIndex(all, srv[len(srv)-1].ID) < 0 {
+				srv = srv[:len(srv)-1]
+			}
+		}
 	}
 	sendID := ""
 	if n := len(st.Sending); n > 0 {

@@ -70,7 +70,9 @@ describe('questions retain one host-owned state through handoff', () => {
         expect(await ask(controller.signal)).toMatchObject({ reason: 'cancelled' });
         expect(listener).not.toHaveBeenCalled();
         const result = ask();
-        await vi.advanceTimersByTimeAsync(600_000);
+        await vi.advanceTimersByTimeAsync(23 * 60 * 60_000);
+        expect(getPendingUserQuestions()).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(60 * 60_000);
         expect(await result).toMatchObject({ action: 'decline', reason: 'timeout' });
     });
     it('pulls defensive snapshots for new/reloaded windows', async () => {

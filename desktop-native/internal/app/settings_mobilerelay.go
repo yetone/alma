@@ -308,6 +308,12 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 					code = link
 				}
 				a.mobileRelayLinkRow(c, p, st, code)
+			} else if !status.Enabled {
+				// Another computer's page sends its reader here for the link.
+				sRowOf(c.Key("mr-link-off"), p, sRowSpec{
+					title: T("settings.mobileRelay.pairingLink", "Pairing link"),
+					desc:  T("settings.mobileRelay.pairingLinkOff", "Turn on Use Alma from your phone to get the link that connects another computer to this one."),
+				})
 			}
 		})
 	})
@@ -326,23 +332,6 @@ func mobileRelayQRImage(link string) ui.ImageSource {
 	return img
 }
 
-// Where the phone app comes from: TestFlight for iPhone, the website's
-// mobile section (the APK's URL moves with each version) for Android.
-const (
-	mobileRelayIOSURL     = "https://testflight.apple.com/join/rSzrhtBH"
-	mobileRelayAndroidURL = "https://alma.now/#mobile"
-)
-
-func mobileRelayAppURL(platform string) string {
-	if platform == "ios" {
-		return mobileRelayIOSURL
-	}
-	if strings.HasPrefix(i18n.Language(), "zh") {
-		return "https://alma.now/zh/#mobile"
-	}
-	return mobileRelayAndroidURL
-}
-
 // mobileRelayPairPanel is the QR beside the two steps: install the app,
 // then scan. Picking iPhone or Android turns the QR into that app's
 // download link until the pick is cleared.
@@ -350,7 +339,7 @@ func (a *App) mobileRelayPairPanel(c *ui.Context, p *theme.Palette, st *mobileRe
 	T := i18n.T
 	img := st.qrImg
 	if st.appQR != "" {
-		u := mobileRelayAppURL(st.appQR)
+		u := mobileAppURL(st.appQR) // mobile_app.go
 		if st.appQRLink != u {
 			st.appQRLink, st.appQRImg = u, mobileRelayQRImage(u)
 		}
@@ -370,7 +359,7 @@ func (a *App) mobileRelayPairPanel(c *ui.Context, p *theme.Palette, st *mobileRe
 		})
 	}
 	ui.Row(c).Gap(sgStep24).AlignItems(ui.Center).Padding(sgStep2, 0).Children(func() {
-		ui.Box(c.Key("mr-qr")).Padding(sgFieldY).Radius(swCardRadius).Background(ui.Hex("#ffffff")).Border(1, p.Border).Shrink(0).Children(func() {
+		mobileQRBox(ui.Box(c.Key("mr-qr")), p).Padding(sgFieldY).Shrink(0).Children(func() {
 			ui.Image(c, img).Size(169, 169).Fit(ui.Contain)
 		})
 		ui.Column(c).Gap(sgCardGap).Grow(1).Shrink(1).MinWidth(0).Children(func() {
@@ -550,7 +539,8 @@ func (a *App) mobileRelayAccountRow(c *ui.Context, p *theme.Palette, st *mobileR
 			a.mobileRelaySignIn(st)
 		}
 	}
-	if st.showManualToken && !in {
+	if !in {
+		spec.folds, spec.open = true, st.showManualToken
 		spec.below = func() {
 			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 				ph := T("settings.mobileRelay.tokenPlaceholder", "Relay token")

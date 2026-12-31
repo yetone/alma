@@ -399,6 +399,8 @@ func (a *App) tcPalette(dark bool) (*theme.Palette, *ui.Theme) {
 			pal = tcPaletteFrom(dark, tcMap(b.Type, b.Base30))
 			if c := poiColors[name]; c != nil {
 				tcLayColors(pal, c) // poi_theme.go: the scheme's own table
+			} else if name == "qq2006" {
+				tcLayColors(pal, qq2006Colors) // qq2006_skin.go
 			}
 		}
 	}
@@ -477,11 +479,14 @@ func (a *App) settingsThemeConfig(c *ui.Context, p *theme.Palette) {
 			}
 		})
 
-		// Win98 easter egg
+		// Win98 / QQ 2006 options
 		if _, dark := a.tcModeTheme(cfg, true); dark == "win98" {
 			a.tcWin98Row(c.Key("tc-win98"), p)
 		} else if _, light := a.tcModeTheme(cfg, false); light == "win98" {
 			a.tcWin98Row(c.Key("tc-win98"), p)
+		}
+		if _, light := a.tcModeTheme(cfg, false); light == "qq2006" {
+			a.tcQQ2006Row(c.Key("tc-qq2006"), p)
 		}
 
 		dark := mode == "dark"

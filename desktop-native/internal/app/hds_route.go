@@ -55,7 +55,7 @@ func hdsBitmaps() {
 	})
 }
 
-// hdsAlmaIcon is the Alma segment's and an Alma chat row's portrait: the
+// hdsAlmaIcon is an Alma chat row's portrait: the
 // app icon Settings → General → App Icon picked (theme.AlmaIcon), else
 // alma-icon.png. Before, both kept the default after a pick (Discord: Alex).
 func hdsAlmaIcon() ui.ImageSource {
@@ -395,8 +395,8 @@ func hdsStatusDot(c *ui.Context, p *theme.Palette, status herdr.AgentStatus, id 
 }
 
 // hdsHeadRouteIcon is the route icon before the computer's name in the
-// sidebar head, drawn the same on the Alma side (rcHostBar) and the Herdr
-// side (hdsHeader), so switching sides doesn't shift the name.
+// sidebar foot (sb_foot_computer.go), drawn the same on every side, so
+// switching sides doesn't shift the name.
 func hdsHeadRouteIcon(c *ui.Context, p *theme.Palette, h *herdr.Host) {
 	look := hdsLookOf(h)
 	if look == nil || look.icon == nil {

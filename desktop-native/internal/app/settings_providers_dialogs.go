@@ -175,25 +175,26 @@ func (a *App) provCustomDialog(c *ui.Context, p *theme.Palette, st *provState) {
 			if sFoldLabel(c.Key("cd-more"), p, i18n.T("settings.advanced.title", "Advanced"), d.more, 0) {
 				d.more = !d.more
 			}
-			if !d.more {
-				return
-			}
-			ui.Row(c.Key("icon")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
-				ui.Text(c, provT("settings.providersUi.icon")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
-				if v, ok := a.provIconPicker(c, p, st, "custom-dialog", d.icon, false); ok {
-					d.icon = v
-				}
-			})
-			if d.apiFormat == "openai-chat" {
-				if provSwitchRow(c.Key("maxtok"), p, provT("settings.providersUi.useMaxCompletionTokens"), provT("settings.providersUi.maxCompletionTokensHint"), d.maxTokens, false) {
-					d.maxTokens = !d.maxTokens
-				}
-			}
-			if provSwitchRow(c.Key("async"), p, provT("settings.providersUi.asyncImageGeneration"), provT("settings.providersUi.asyncImageGenerationHint"), d.async, false) {
-				d.async = !d.async
-			}
-			field("headers", provT("settings.providersUi.customHeadersJson"), func() {
-				provTextarea(c.Key("cd-headers"), p, &d.headers, "{\n  \"User-Agent\": \"claude-code/0.1.0\"\n}", 5, 12, true)
+			foldBody(c, "more-body", d.more, foldOpts{over: sgStackY}, func(in ui.Element, _ bool) {
+				in.Gap(sgStackY).Children(func() {
+					ui.Row(c.Key("icon")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(sgStackY).Children(func() {
+						ui.Text(c, provT("settings.providersUi.icon")).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground)
+						if v, ok := a.provIconPicker(c, p, st, "custom-dialog", d.icon, false); ok {
+							d.icon = v
+						}
+					})
+					if d.apiFormat == "openai-chat" {
+						if provSwitchRow(c.Key("maxtok"), p, provT("settings.providersUi.useMaxCompletionTokens"), provT("settings.providersUi.maxCompletionTokensHint"), d.maxTokens, false) {
+							d.maxTokens = !d.maxTokens
+						}
+					}
+					if provSwitchRow(c.Key("async"), p, provT("settings.providersUi.asyncImageGeneration"), provT("settings.providersUi.asyncImageGenerationHint"), d.async, false) {
+						d.async = !d.async
+					}
+					field("headers", provT("settings.providersUi.customHeadersJson"), func() {
+						provTextarea(c.Key("cd-headers"), p, &d.headers, "{\n  \"User-Agent\": \"claude-code/0.1.0\"\n}", 5, 12, true)
+					})
+				})
 			})
 		})
 	}, func() {

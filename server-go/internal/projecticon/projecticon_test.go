@@ -70,8 +70,33 @@ func TestRankIconPath(t *testing.T) {
 	if stem("icon-256@2x.png") != "icon" || stem("Logo_Dark.SVG") != "logo" {
 		t.Fatal(stem("icon-256@2x.png"), stem("Logo_Dark.SVG"))
 	}
+	// Home's own folders hold everyone's files; one in them is a project.
+	if !tooWide("/Users/me/Documents", "/Users/me") || !tooWide("/Users/me/downloads/", "/Users/me") || tooWide("/Users/me/Documents/site", "/Users/me") || tooWide("/srv/documents", "/Users/me") {
+		t.Fatal("tooWide: home's folders")
+	}
 	if !tooWide("/", "") || !tooWide(`C:\`, "") || !tooWide("/Users/me", "/Users/me/") || !tooWide("/Users", "/Users/me") || tooWide("/Users/me/code", "/Users/me") {
 		t.Fatal("tooWide")
+	}
+}
+
+// A repository of many plugins has a logo each and none of its own.
+func TestRankIconParts(t *testing.T) {
+	var files []string
+	for _, n := range []string{"alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"} {
+		files = append(files, "packages/"+n+"/assets/icon.svg")
+	}
+	if got := best(files, "plugins-repo"); got != "" {
+		t.Fatal("a part's logo:", got)
+	}
+	if got := best(append(files[:7:7], "docs/logo.png"), "plugins-repo"); got != "docs/logo.png" {
+		t.Fatal("the whole's logo:", got)
+	}
+	if got := best(files, "gamma"); got != "packages/gamma/assets/icon.svg" {
+		t.Fatal("the part named for the project:", got)
+	}
+	// A few packages are parts of one product.
+	if got := best(files[:3], "plugins-repo"); got == "" {
+		t.Fatal("three packages")
 	}
 }
 
@@ -362,6 +387,14 @@ func TestMachineFiles(t *testing.T) {
 		t.Fatal(icon)
 	}
 
+	// A checkout inside a folder of them is a project of its own.
+	root = project(t, env, map[string][]byte{"one/.git/HEAD": {}, "one/logo.png": solid(128, 128, orange), "two/.git": []byte("gitdir: x"), "two/a/icon.png": solid(128, 128, orange), "art/logo.png": solid(128, 128, orange)}, false)
+	for _, f := range []Files{files, Local{Env: env}} {
+		if imgs, _ := f.Images(root); !slices.Equal(imgs, []string{"art/logo.png"}) {
+			t.Fatalf("%T: %v", f, imgs)
+		}
+	}
+
 	// Nothing for a folder that is gone, home, or a file not there.
 	if _, ok := files.Root("/nonexistent/folder"); ok {
 		t.Fatal("gone")
@@ -416,7 +449,15 @@ func TestMirrorsNode(t *testing.T) {
 		"const MAX_BYTES = 8 * 1024 * 1024;",
 		"const IMAGE_GLOBS = ['*.png', '*.svg', '*.ico', '*.jpg', '*.jpeg', '*.webp', '*.PNG', '*.SVG'];",
 		"if (out.length > 4000 || depth > 4) return;",
-		"`find . -maxdepth 5 \\\\( -name node_modules -o -name '.*' ! -name . \\\\) -prune -o -type f \\\\( ${names} \\\\) -print0 2>/dev/null | head -c 1048576`;",
+		"if (++dirs > MAX_DIRS) return;",
+		"const MAX_DIRS = 3000;",
+		"if (listed != null && (listed || holdsGit(root))) return listed.split('\\0').filter(Boolean);",
+		"const HOME_DIR = /^(desktop|documents|downloads|library|movies|music|pictures|public|videos)$/;",
+		"const PARTS_DIR = /^(packages|plugins|extensions|addons|modules|skills|themes|templates|integrations|connectors|providers)$/;",
+		"const MAX_PARTS = 6;",
+		"return !p || seen.get(p.parent)!.size < MAX_PARTS || names.includes(p.part);",
+		"if (!isSvg && aspect > 1.2 && opaque > dw * dh * 0.97 && nameForms(project).includes(stem(path.posix.basename(c.rel)))) return null;",
+		"`find . -maxdepth 5 -name .git -prune -print0 -o \\\\( -name node_modules -o -name '.*' ! -name . \\\\) -prune -o -type f \\\\( ${names} \\\\) -print0 2>/dev/null | head -c 1048576`;",
 		"const r = await exec(machine, `[ -f ${f} ] && [ $(wc -c < ${f}) -le ${MAX_BYTES} ] || exit 3; cat ${f}`, 20);",
 		"if (aspect > 1.6) score -= 40;\n    else if (aspect > 1.2) score -= 12;",
 		"if (edge < 32) score -= 14;\n        else if (edge < 64) score -= 6;\n        else if (edge >= 256) score += 2;",
@@ -429,5 +470,100 @@ func TestMirrorsNode(t *testing.T) {
 		if !strings.Contains(src, line) {
 			t.Errorf("project-icon.ts no longer has %q", line)
 		}
+	}
+}
+
+// A photo called what its folder is isn't the folder's logo; a mark longer
+// one way with nothing behind it is, and so is a square picture.
+func TestFindNamedPhoto(t *testing.T) {
+	env := gitEnv(t)
+	files := Local{Env: env}
+	mark := image.NewNRGBA(image.Rect(0, 0, 300, 400))
+	for y := 0; y < 400; y++ {
+		for x := y * 3 / 8; x < 300-y*3/8; x++ {
+			mark.SetNRGBA(x, y, green)
+		}
+	}
+	var clear bytes.Buffer
+	png.Encode(&clear, mark)
+	for _, c := range []struct {
+		name string
+		pic  []byte
+		want bool
+	}{{"photo", solid(692, 917, green), false}, {"mark", clear.Bytes(), true}, {"square", solid(300, 300, green), true}} {
+		root := project(t, env, map[string][]byte{"x": {}}, false)
+		name := filepath.Base(root)
+		if len(name) < 2 { // t.TempDir ends in a number: "001"
+			t.Fatal(name)
+		}
+		root = filepath.Join(root, "shop")
+		os.Mkdir(root, 0o755)
+		os.WriteFile(filepath.Join(root, "shop.png"), c.pic, 0o644)
+		if icon := Find(root, files); (icon != nil) != c.want {
+			t.Errorf("%s: %v", c.name, icon != nil)
+		}
+	}
+}
+
+func TestIconsForFolder(t *testing.T) {
+	env := gitEnv(t)
+	home := strings.TrimPrefix(env[1], "HOME=")
+	files := Local{Env: env, Home: func() string { return home }}
+	root := project(t, env, map[string][]byte{"logo.png": solid(128, 128, green), "apps/web/public/favicon.png": solid(64, 64, color.NRGBA{200, 40, 40, 255}), "apps/api/main.go": {}}, true)
+	pixel := func(url string) color.NRGBA {
+		t.Helper()
+		b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(url, "data:image/png;base64,"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		img, err := png.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(url, err)
+		}
+		return color.NRGBAModel.Convert(img.At(IconPx/2, IconPx/2)).(color.NRGBA)
+	}
+	looks := 0
+	icons := Icons{Find: func(root string, files Files) *Icon { looks++; return Find(root, files) }}
+	if c := pixel(icons.ForFolder(files, root)); c != green {
+		t.Fatal("the checkout's:", c)
+	}
+	if c := pixel(icons.ForFolder(files, filepath.Join(root, "apps/web"))); c.R != 200 {
+		t.Fatal("a part's own:", c)
+	}
+	if c := pixel(icons.ForFolder(files, filepath.Join(root, "apps/api"))); c != green {
+		t.Fatal("a part without one takes the checkout's:", c)
+	}
+	was := looks
+	icons.ForFolder(files, root)
+	icons.ForFolder(files, filepath.Join(root, "apps/api"))
+	if looks != was {
+		t.Fatal("looked again:", looks-was)
+	}
+
+	// Home and its own folders are no project, a folder in them is, even when
+	// home itself is a checkout that ignores everything.
+	os.WriteFile(filepath.Join(home, "logo.png"), solid(64, 64, green), 0o644)
+	os.WriteFile(filepath.Join(home, ".gitignore"), []byte("*\n"), 0o644)
+	os.MkdirAll(filepath.Join(home, "Documents/shop"), 0o755)
+	os.WriteFile(filepath.Join(home, "Documents/logo.png"), solid(64, 64, green), 0o644)
+	os.WriteFile(filepath.Join(home, "Documents/shop/logo.png"), solid(64, 64, green), 0o644)
+	for _, gitInit := range []bool{false, true} {
+		if gitInit {
+			cmd := exec.Command("git", "init", "-q")
+			cmd.Dir, cmd.Env = home, env
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatal(err, string(out))
+			}
+		}
+		icons := Icons{}
+		if icons.ForFolder(files, home) != "" || icons.ForFolder(files, filepath.Join(home, "Documents")) != "" {
+			t.Fatal("home's logo, git", gitInit)
+		}
+		if icons.ForFolder(files, filepath.Join(home, "Documents/shop")) == "" {
+			t.Fatal("a project in Documents, git", gitInit)
+		}
+	}
+	if icons.ForFolder(files, filepath.Join(root, "gone")) != "" {
+		t.Fatal("gone")
 	}
 }

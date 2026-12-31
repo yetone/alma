@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -101,6 +102,26 @@ class AgentsTimelineShotTest {
         ),
     )
 
+    /** A colour logo for alma, a black mark with nothing behind it for herdr
+     *  (on a plate in dark), none for website, which keeps its short name. */
+    private val logos = mapOf(
+        "w1" to logo { c, p ->
+            p.color = 0xFF2973DB.toInt()
+            c.drawRoundRect(0f, 0f, 96f, 96f, 22f, 22f, p)
+            p.color = -1
+            c.drawCircle(48f, 48f, 24f, p)
+        },
+        "w2" to logo { c, p ->
+            p.color = 0xFF1E1C1A.toInt()
+            p.style = android.graphics.Paint.Style.STROKE
+            p.strokeWidth = 14f
+            c.drawCircle(48f, 48f, 36f, p)
+        },
+    )
+
+    private fun logo(draw: (android.graphics.Canvas, android.graphics.Paint) -> Unit) =
+        Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also { draw(android.graphics.Canvas(it), android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)) }.asImageBitmap()
+
     private val dir: File
         get() = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir("timeline-shots")!!
 
@@ -144,7 +165,7 @@ class AgentsTimelineShotTest {
                                     Column(Modifier.foldingRows(folds, "needs-you").animateContentSize(tween(250, easing = Motion.enter))) {
                                         needs.take(3).forEach { tab ->
                                             TabListRow(
-                                                tab, snapshot, separator = true, muted = false, read = false, note = RowNote.Approval, pr = null,
+                                                tab, snapshot, muted = false, read = false, note = RowNote.Approval, pr = null,
                                                 open = {}, rename = {}, close = {}, mute = null, pin = null, leading = emptyList(), prItems = emptyList(),
                                             )
                                         }
@@ -161,7 +182,7 @@ class AgentsTimelineShotTest {
                                 tabs.forEachIndexed { i, tab ->
                                     item("row-${tab.id}") {
                                         TabListRow(
-                                            tab, snapshot, separator = i < tabs.lastIndex, muted = false, read = false, note = null, pr = null,
+                                            tab, snapshot, muted = false, read = false, note = null, pr = null,
                                             open = {}, rename = {}, close = {}, mute = null, pin = null, leading = emptyList(), prItems = emptyList(),
                                             time = AgentTimeSection.rowTime(snapshot.lastActive(tab)!!, now),
                                         )
@@ -173,7 +194,7 @@ class AgentsTimelineShotTest {
                         if (pill) {
                             Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp)) { QueuePill(needs.size, 2) {} }
                         }
-                        if (scrub) AgentScrubber(grid, Modifier.statusBarsPadding().navigationBarsPadding()) { _, _, _ -> }
+                        if (scrub) AgentScrubber(grid, Modifier.statusBarsPadding().navigationBarsPadding(), logo = { logos[it] }) { _, _, _ -> }
                     }
                 }
             }

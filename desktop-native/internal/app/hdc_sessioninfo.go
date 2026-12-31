@@ -43,8 +43,8 @@ func hdcThousands(n int) string {
 
 // What Claude Code shows under its prompt box no longer sits in a band of
 // its own under the composer: the model and the permission mode ride in
-// the composer's tool row (hdcComposerInfo), how full the context is by
-// the send button (hdcContextMeter), and the branch and folder go up to
+// the composer's tool row (hdcPermChip, hdcComposerInfo), how full the
+// context is after them (hdcContextMeter), and the branch and folder go up to
 // the title (hdcBranch), so the composer reads as one quiet box.
 
 // hdcComposerInfo is the model · effort after the attach button, for an
@@ -112,9 +112,21 @@ func hdcComposerInfo(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, o
 	}
 }
 
-// hdcModeChip is the permission mode, when it isn't the default, after the
-// model. When suppressAuto is true, "auto" is skipped because hdcPermChip is
-// already showing Auto mode (or fencing a recent switch away from auto).
+// hdcModeTitle says the mode the agent's own session is on.
+func hdcModeTitle(mode string) string {
+	return i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", hdcModeName(mode))
+}
+
+func hdcModeName(mode string) string {
+	if en, ok := hdcModes[mode]; ok {
+		return i18n.T("herdr.info.mode."+mode, en)
+	}
+	return mode
+}
+
+// hdcModeChip is the mode the agent's own session is on (plan, accept edits),
+// when it isn't the default, after the model. When suppressAuto is true,
+// "auto" is skipped: the shield before the model tells it (hdcPermChip).
 func hdcModeChip(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, suppressAuto ...bool) {
 	if st == nil {
 		return
@@ -123,12 +135,9 @@ func hdcModeChip(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, suppr
 		return
 	}
 	if st.PermissionMode != "" && st.PermissionMode != "default" && st.PermissionMode != "bypassPermissions" && st.PermissionMode != "dontAsk" && st.PermissionMode != "yolo" && st.PermissionMode != "dangerous" {
-		label := st.PermissionMode
-		if en, ok := hdcModes[label]; ok {
-			label = i18n.T("herdr.info.mode."+label, en)
-		}
+		label := hdcModeName(st.PermissionMode)
 		item := z6Title(c, p, ui.Row(c.Key("hdc-info-mode")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 4.875).MinWidth(39).Shrink(1),
-			i18n.T("herdr.info.modeTitle", "Permission mode: {{mode}}", "mode", label))
+			hdcModeTitle(st.PermissionMode))
 		item.Children(func() {
 			ui.Icon(c, hdciShieldAlert).Size(9.75, 9.75).TextColor(p.MutedForeground).Shrink(0)
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
@@ -136,7 +145,7 @@ func hdcModeChip(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings, suppr
 	}
 }
 
-// hdcContextMeter is how full the context is, "48k", by the send button;
+// hdcContextMeter is how full the context is, "48k", after the model;
 // the exact count is its tooltip. With onCompact it is a button that sends
 // the agent's own /compact, shown as just the icon before a count is known
 // (Discord: -。-).

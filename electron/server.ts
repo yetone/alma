@@ -39,6 +39,7 @@ import { isStreamTerminationError } from './stream-termination';
 import { ANNOUNCED_NUDGE, announcedNextStep, MAX_ANNOUNCED_CONTINUES } from './announced-next-step';
 import { CompletionRecovery } from './completionRecovery';
 import {
+    deliverEndResource,
     mergeEndResources,
     parseThreadFileDelivery,
     prepareThreadFileResource,
@@ -209,6 +210,7 @@ import { CODING_AGENTS as LEAD_CODING_AGENTS, HANDOFF_SUMMARY_SYSTEM, parseRef a
 import { sessionCost } from './legion/cost';
 import { sysInfo } from './legion/sysinfo';
 import { registerHerdrComputerRoutes } from './herdr/computers';
+import { HerdrProjectIcons, squareIcon } from './herdr/project-icon';
 import { HERDR_REMOTE_PREFIX, handleHerdrRemoteSocket, registerHerdrRemoteRoutes } from './herdr-remote';
 import { agentInstalled, defaultHerdrAgent } from './herdr/default-agent';
 import { installedAgentKinds } from './herdr/installed-agents';
@@ -827,6 +829,7 @@ import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, type PersonalHost } from './personal/personalAgent';
 import { GoPersonalAgent, personalHostOp, type PersonalAgentApi } from './personal/goBridge';
 import { postPersonalNotice } from './personal/notice';
+import { isBackgroundSource } from './personal/policy';
 import {
     parseNewChatReasoningEffort,
     resolveNewThreadReasoningEffort,
@@ -3278,7 +3281,7 @@ class StreamingDeltaTracker {
             }
 
             // Tool parts: compare input strings by length, state by identity
-            if (c.type?.startsWith?.('tool-') && p.type === c.type) {
+            if ((c.type?.startsWith?.('tool-') || c.type === 'dynamic-tool') && p.type === c.type) {
                 const prevInputLens = p.inputLens;
                 const currInput = c.input || {};
 
@@ -4926,6 +4929,8 @@ export class APIServer {
     private leadTurnForGo: ((threadId: string, text: string) => Promise<'started' | 'busy' | 'failed'>) | null = null;
     private notificationWatcher: MacNotificationWatcher | null = null;
     private threadArchiver: ThreadArchiver | null = null;
+    /** Chats deleted before the archiver was up. */
+    private archivesToForget: string[] = [];
     private activityRecorderService: ActivityRecorderService | null = null;
     private activityStore: ActivityStore | null = null;
     private activityAnalyzer: ActivityAnalyzer | null = null;
@@ -5312,6 +5317,12 @@ export class APIServer {
                     this.deniedAcpToolCallIds.set(threadId, new Set());
                 }
                 this.deniedAcpToolCallIds.get(threadId)!.add(toolCallId);
+                // The running stream saves its own copy of the step, which would end as
+                // "no result was recorded" when the agent says nothing more of it.
+                recordSideChannelToolResult(toolCallId, {
+                    output: `Permission denied (${typeof output === 'string' ? output : 'Permission denied'})`,
+                    isError: true,
+                });
             }
 
             // The running stream rewrites the stored row from its own copy of the
@@ -8279,7 +8290,7 @@ export class APIServer {
                         throw new ThreadFileDeliveryError(409, 'File delivery message is unavailable');
                     }
                     const updated = databaseService.updateMessageMetadata(messageId, {
-                        endResources: mergeEndResources(current.metadata?.endResources, [resource]),
+                        endResources: deliverEndResource(current.metadata?.endResources, resource),
                     });
                     if (!updated) throw new ThreadFileDeliveryError(409, 'File delivery message is unavailable');
                     this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
@@ -13532,7 +13543,12 @@ Write it in the same language as the user's message (or the agent's reply if the
                                   ? `Command "${provider.acpCommand}" not found. Please install it first.`
                                   : `Failed to discover ACP models: ${errorMessage}`,
                             details:
-                                isCommandNotFound || isTimeout ? `Run: ${installCmd}` : 'Make sure the ACP command is installed and accessible in your PATH',
+                                isCommandNotFound || isTimeout
+                                    ? `Run: ${installCmd}`
+                                    : // The agent started and said so: it is installed, only not signed in.
+                                      errorMessage.includes('Authentication required')
+                                      ? `Sign in to "${command}" in a terminal, or enter its API key here`
+                                      : 'Make sure the ACP command is installed and accessible in your PATH',
                         });
                     }
                     break;
@@ -17014,6 +17030,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         try {
             const purged = databaseService.purgeExpiredTrashedThreads();
             for (const entry of purged) for (const ws of entry.workspaceIds) void this.trashOrphanedChatWorkspace(ws);
+            this.forgetThreadArchives(purged.map(entry => entry.threadId));
             if (purged.length > 0) console.log(`[ThreadTrash] purged ${purged.length} chat(s) deleted over 30 days ago`);
         } catch (error) {
             console.error('[ThreadTrash] purge failed:', error);
@@ -17038,6 +17055,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (result.status === 'exists') return res.status(409).json({ error: 'A thread with this id already exists' });
             console.log(`[ThreadTrash] restored ${req.params.id}`);
             this.broadcastThreadSync('thread_created', result.thread);
+            this.archiveThreadSoon(req.params.id); // its updated_at is older than the archiver's last pass
             res.json({ thread: result.thread });
         } catch (error) {
             console.error('Error restoring thread:', error);
@@ -17051,6 +17069,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             const purged = databaseService.purgeTrashedThread(req.params.id);
             if (!purged) return res.status(404).json({ error: 'Deleted thread not found' });
             for (const ws of purged.workspaceIds) void this.trashOrphanedChatWorkspace(ws);
+            this.forgetThreadArchives([req.params.id]);
             res.status(204).send();
         } catch (error) {
             console.error('Error purging deleted thread:', error);
@@ -17700,9 +17719,16 @@ Write it in the same language as the user's message (or the agent's reply if the
         // synchronous — finalizeTurn broadcasts generation_completed right
         // after, and the next send must find the indicator — so it is not
         // Go's (server-go/PLAN.md, compaction).
-        databaseService.writeTransaction(() =>
+        const persisted = databaseService.writeTransaction(() =>
             this.persistLiveCompactionRows(threadId, bubbleDbId, earlierBubbleIds, live, historyUiIds, turnStartedAtMs)
         );
+        if (persisted) {
+            for (const dbId of persisted.compactedDbIds) {
+                const updated = databaseService.getMessageById(dbId);
+                if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
+            }
+            this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(persisted.indicatorDbMsg));
+        }
     }
 
     private persistLiveCompactionRows(
@@ -17712,11 +17738,11 @@ Write it in the same language as the user's message (or the agent's reply if the
         live: LiveTurnCompaction,
         historyUiIds: string[],
         turnStartedAtMs: number
-    ): void {
+    ): { compactedDbIds: string[]; indicatorDbMsg: ChatMessage } | null {
         const bubble = databaseService.getMessageById(bubbleDbId);
         if (!bubble) {
             console.warn(`[AutoCompact] Live compaction not persisted: bubble ${bubbleDbId} not found`);
-            return;
+            return null;
         }
         // A bubble steered away from before it had anything to keep has no row.
         const turnBubbles = [...earlierBubbleIds.filter(id => id !== bubbleDbId), bubbleDbId].flatMap(id => {
@@ -17729,7 +17755,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             console.warn(
                 `[AutoCompact] Live compaction not persisted: kept-tail anchor ${live.anchorToolCallId ?? '(none)'} is not in bubble ${bubbleDbId} and step ${live.keepFromStep} is past its ${steps} steps`
             );
-            return;
+            return null;
         }
         const { id: keptDbId, parts } = turnBubbles[tail.bubble];
         const keepFromPart = tail.part;
@@ -17758,10 +17784,6 @@ Write it in the same language as the user's message (or the agent's reply if the
         if (keepFromPart > 0) {
             databaseService.updateMessageMetadata(keptDbId, { compactedPartsBefore: keepFromPart });
             compactedDbIds.push(keptDbId);
-        }
-        for (const dbId of compactedDbIds) {
-            const updated = databaseService.getMessageById(dbId);
-            if (updated) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
         }
 
         const compactedMessageCount = compactedDbIds.length;
@@ -17793,11 +17815,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                 },
             }
         );
-        this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(indicatorDbMsg));
         console.log(
             `[AutoCompact] Persisted live compaction at turn end: ${compactedDbIds.length - (keepFromPart > 0 ? 1 : 0)} rows marked, bubble ${keptDbId} keeps parts from ${keepFromPart}/${parts.length}. ` +
                 `Tokens: ${live.originalTokens} -> ${live.compactedTokens}`
         );
+        return { compactedDbIds, indicatorDbMsg };
     }
 
     /**
@@ -22359,6 +22381,8 @@ Write it in the same language as the user's message (or the agent's reply if the
     private applyThreadSyncSideEffects(type: string, data: any): boolean {
         // go-bridge(b79): a list the Go server stored reaches Node's mirror here.
         if (type === 'todo_update') mirrorTodoUpdate(data);
+        // A deleted or incognito chat keeps no Markdown archive.
+        if (data?.id && (type === 'thread_deleted' || (type === 'thread_updated' && data.isIncognito === true))) this.forgetThreadArchives([data.id]);
         if (type === 'context_compaction_started' && data?.threadId) {
             this.compactingThreads.set(data.threadId, Date.now());
         } else if (type === 'context_compacted' && data?.threadId) {
@@ -22966,7 +22990,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             reply(
                 JSON.stringify({
                     type: 'error',
-                    data: { error: error instanceof Error ? error.message : String(error) },
+                    data: {
+                        ...(claimThreadId ? { threadId: claimThreadId } : {}),
+                        error: error instanceof Error ? error.message : String(error),
+                    },
                     timestamp: new Date().toISOString(),
                 })
             );
@@ -28737,7 +28764,10 @@ ${memoryList}`;
         // (the next send would then silently use it). Ephemeral switches (image gen) excepted.
         const once = opts?.ephemeralModel || opts?.standInModel;
         databaseService.updateThread(threadId, { isGenerating: true, ...(once ? {} : { model }) });
-        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(once ? { ephemeralModel: true } : {}) });
+        // A retry names the reply it replaces: the row stays in the thread until the
+        // new one is written, and every client takes it off the screen from here on.
+        const replaces = opts?.retryOfMessageId ? { replacesMessageId: opts.retryOfMessageId } : {};
+        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(once ? { ephemeralModel: true } : {}), ...replaces });
 
         // Get the thread's workspace for tool execution context
         const thread = databaseService.getThreadById(threadId);
@@ -30617,6 +30647,7 @@ ${memoryList}`;
                 isGenerating: true,
                 model,
                 ...(once ? { ephemeralModel: true } : {}),
+                ...(opts?.retryOfMessageId ? { replacesMessageId: opts.retryOfMessageId } : {}),
             });
         };
         if (!presendInGo) markGenerating();
@@ -31759,6 +31790,7 @@ ${memoryList}`;
                       // so it needs the hidden overview and the channel-thread skip.
                       notificationOverview: almaNotificationOverview || undefined,
                       channelMapped: isChannelSource(opts?.source) || channelMappingService.getAnyMappingByThreadId(threadId) ? true : undefined,
+                      reportedInMain: ((isBackgroundSource(opts?.source) || opts?.source === 'background-resume') && getPersonalAgent()?.ownsNotification(threadId)) || undefined,
                       quiet: quietCompletion || undefined,
                       cronRunId: opts?.userMessageMetadata?.cronRunId,
                       cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,
@@ -31805,16 +31837,8 @@ ${memoryList}`;
             // go-bridge(turn-finish): a Go turn reports to the Go archiver itself.
             if (archiveByGo) {
                 // nothing: Go's ArchiveThread runs once /turn/finish answers
-            } else if (GO_ARCHIVE_URL) {
-                goBridgePost(GO_ARCHIVE_URL, '/__alma_go/archive-node', { op: 'thread', threadId }).catch(err => {
-                    console.error(`[ThreadArchiver] Failed to archive thread ${threadId}:`, err);
-                });
-            } else if (this.threadArchiver) {
-                try {
-                    this.threadArchiver.archiveThread(threadId);
-                } catch {
-                    // ignore archive errors
-                }
+            } else {
+                this.archiveThreadSoon(threadId);
             }
         });
 
@@ -40022,9 +40046,14 @@ ${memoryList}`;
                 const icon = typeof updates.icon === 'string' ? updates.icon.trim() : '';
                 if (icon.startsWith('data:')) {
                     if (!/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(icon) || icon.length > 200_000) {
-                        return res.status(400).json({ error: 'Project icon must be an emoji or a small PNG' });
+                        // A picture someone chose: kept as a small PNG.
+                        const pic = /^data:image\/(?:png|jpe?g|webp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,([A-Za-z0-9+/]+=*)$/.exec(icon);
+                        const png = pic && (await squareIcon(Buffer.from(pic[1], 'base64')));
+                        if (!png) return res.status(400).json({ error: 'Project icon must be an emoji or a small PNG' });
+                        updates.icon = `data:image/png;base64,${png.toString('base64')}`;
+                    } else {
+                        updates.icon = icon;
                     }
-                    updates.icon = icon;
                 } else {
                     updates.icon = icon ? icon.slice(0, 32) : null;
                 }
@@ -41799,9 +41828,15 @@ ${memoryList}`;
         }
     }
 
-    // The project's own icon, found as T3Code finds it: a favicon or app
-    // icon at a usual place, else the one index.html (or a root route)
-    // links. Answers { dataUrl } — null when there is none.
+    private projectIcons = new HerdrProjectIcons();
+    /** One project looked through at a time: a sidebar asks for all of its projects' icons together. */
+    private projectIconLook: Promise<unknown> = Promise.resolve();
+
+    // The project's own icon. The one its .idea folder names, else the logo
+    // found the way the Agents screen finds a workspace's (herdr/project-icon.ts:
+    // app icons, logos and favicons wherever they are, as a small PNG), else a
+    // file at a usual place that couldn't be drawn, else the one index.html (or
+    // a root route) links. Answers { dataUrl } — null when there is none.
     private async getWorkspaceFavicon(req: express.Request, res: express.Response) {
         try {
             const workspace = databaseService.getWorkspaceById(req.params.id);
@@ -41837,8 +41872,13 @@ ${memoryList}`;
                 'src/favicon.ico', 'src/favicon.svg',
                 'src/app/favicon.ico', 'src/app/icon.svg', 'src/app/icon.png',
                 'assets/icon.svg', 'assets/icon.png', 'assets/logo.svg', 'assets/logo.png',
-                '.idea/icon.svg',
             ];
+            const named = read('.idea/icon.svg');
+            if (named) return res.json({ dataUrl: named });
+            const look = this.projectIconLook.then(() => this.projectIcons.forFolder(root)).catch(() => null);
+            this.projectIconLook = look;
+            const found = await look;
+            if (found) return res.json({ dataUrl: found });
             for (const rel of CANDIDATES) {
                 const url = read(rel);
                 if (url) return res.json({ dataUrl: url });
@@ -45441,6 +45481,31 @@ ${result.logs}
         }
     }
 
+    /** Writes a chat's archive once its turns settle (the Go server's archiver, else this process's). */
+    private archiveThreadSoon(threadId: string): void {
+        if (GO_ARCHIVE_URL) {
+            goBridgePost(GO_ARCHIVE_URL, '/__alma_go/archive-node', { op: 'thread', threadId }).catch(err => {
+                console.error(`[ThreadArchiver] Failed to archive thread ${threadId}:`, err);
+            });
+            return;
+        }
+        this.threadArchiver?.archiveThread(threadId);
+    }
+
+    /** Removes the archives of chats that were deleted, purged or made incognito. */
+    private forgetThreadArchives(threadIds: string[]): void {
+        if (threadIds.length === 0) return;
+        if (GO_ARCHIVE_URL) {
+            goBridgePost(GO_ARCHIVE_URL, '/__alma_go/archive-node', { op: 'forget', threadIds }).catch(err => {
+                console.error('[ThreadArchiver] Failed to remove archives:', err);
+            });
+        } else if (this.threadArchiver) {
+            void this.threadArchiver.forget(threadIds);
+        } else {
+            this.archivesToForget.push(...threadIds);
+        }
+    }
+
     private initializeThreadArchiver(): void {
         // The Go server runs it (GO_ARCHIVE_URL).
         if (GO_ARCHIVE_URL) return;
@@ -45454,8 +45519,9 @@ ${result.logs}
             // start() schedules its first pass a couple of minutes out, off the
             // startup path. With no archive state yet that pass covers every
             // thread, so there is no separate synchronous first-run archive.
-            this.threadArchiver = new ThreadArchiver(workspacePath);
+            this.threadArchiver = new ThreadArchiver(workspacePath, databaseService.getOrCreateDefaultWorkspace().path);
             this.threadArchiver.start();
+            this.forgetThreadArchives(this.archivesToForget.splice(0));
         } catch (err) {
             console.error('[ThreadArchiver] Init error:', err);
         }

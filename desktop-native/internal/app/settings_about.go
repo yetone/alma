@@ -16,8 +16,8 @@ import (
 )
 
 // Settings → About: the version and its update, when updates come
-// (upd_schedule_ui.go), and where to get help. The restart dialog an
-// update ends with is here too.
+// (upd_schedule_ui.go), Alma for the phone (mobile_app.go), and where to
+// get help. The restart dialog an update ends with is here too.
 
 func init() { settingsPages["about"] = (*App).settingsAbout }
 
@@ -80,6 +80,8 @@ type aboutPage struct {
 	supportOpen bool
 	sup         supState
 	verCopied   int // ux24_version.go
+	// ios and android are the Mobile app row's popovers (mobile_app.go).
+	ios, android mobileAppPop
 }
 
 func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
@@ -110,6 +112,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		if supported {
 			a.aboutAdvanced(c, p)
 		}
+		sGroup(c.Key("phone"), p, "", func() { mobileAppRow(c, p, &st.ios, &st.android) })
 		sGroup(c.Key("help"), p, T("settings.about.help", "Help"), func() {
 			open := func(key, title, desc, button string) bool {
 				clicked := false

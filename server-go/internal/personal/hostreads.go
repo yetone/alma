@@ -191,6 +191,15 @@ func FinalReplyText(parts []any) string {
 	return completion
 }
 
+// CompletionResult is what a tool-AttemptCompletion part says ("" for any
+// other part): a Gemini-type model writes its answer there, not in a text part.
+func CompletionResult(p *jsonx.Object) string {
+	if p == nil || p.Val("type") != "tool-AttemptCompletion" {
+		return ""
+	}
+	return attemptCompletionResult(p)
+}
+
 // attemptCompletionResult is an AttemptCompletion part's result (output,
 // else input), trimmed; "" when neither is a non-empty string.
 func attemptCompletionResult(p *jsonx.Object) string {

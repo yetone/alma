@@ -599,6 +599,13 @@ func (c *context) Shortcut(mods Modifiers, key Key) bool {
 	return c.rt.shortcut(0, mods, key)
 }
 
+// KeyHeld reports whether the last key that came for Shortcut was one held
+// down, coming again by itself: a key that acts on the next item in turn,
+// as one that files a message away, leaves those out.
+//
+// alma patch.
+func (c *context) KeyHeld() bool { return c.rt.keyHeld }
+
 // Local returns state of type T that element e keeps from frame to frame,
 // keyed by key among its states; init creates it the first time. Custom
 // widgets keep what they need with it, on the element they create.
@@ -777,6 +784,9 @@ type state struct {
 	editor       *editor
 	// textScope is the Selectable container this paragraph belongs to.
 	textScope uint64
+	// selectThrough lets a selection start on this element of a paragraph
+	// (Element.SelectThrough, alma patch).
+	selectThrough bool
 	// spans keeps what a text made of its spans in the last frame.
 	spans        *spanCache
 	valueBinding any

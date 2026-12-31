@@ -22,7 +22,7 @@ func TestMCPServerCardTools(t *testing.T) {
 	a.sw.tab, a.settingsTab = "mcp", "mcp"
 	tt := ui.NewTester(a.SettingsView, 980, 740)
 	frames := func() {
-		for i := 0; i < 40; i++ {
+		for i := 0; i < 80; i++ {
 			tt.Advance(8 * time.Millisecond)
 			tt.Frame()
 		}
