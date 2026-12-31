@@ -115,6 +115,10 @@ dispatch waits for Go. The scheduler checks each node's own inputs and
 reserves its attempt before opening a Lead child. An independent branch
 can advance while work elsewhere is waiting for review.
 
+Each brief includes approved inputs from the node's direct predecessors.
+Long inputs are excerpted. Read the full results with
+`alma legion graph status --op "$op" --json`.
+
 A member can submit a result while its conversation is still active.
 If that member has several assignments, `finishing: true` on an approved
 node means Legion is waiting for the current turn to end. Other members
@@ -204,11 +208,12 @@ scaffold call answers 409.
 
 ## Operations
 
-- `POST /api/legion/deploy {squad, task}` starts an operation. It opens a new
-  Alma commander chat whose first message is the brief: the members and how to
-  start each one, the formation's play, the orders and the objectives. It
-  answers `{op, lead, threadId}`. Only one operation per squad can be active,
-  so a second deploy answers 409.
+- `POST /api/legion/deploy {squad, task}` starts an operation. The commander's
+  agent determines whether the brief goes to a new Alma chat or a Herdr pane.
+  The response includes `{op, lead, brief}` and a `threadId` for a new Alma
+  chat. The CLI uses the current conversation as commander unless you pass
+  `--new`. Only one operation per squad can be active, so a second deploy
+  answers 409.
 - `POST /api/legion/debrief {op, signoff?, end?, lost?}` runs the objectives in
   their directories.
   - To win, all objectives must pass. A squad with no objectives or with

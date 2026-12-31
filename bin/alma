@@ -7781,7 +7781,7 @@ Environment:
   formation <relay|pincer|race|cover|graph> [--squad S] [--json]   switch formations, keeping the saved graph
 ${graphUsage}
   deploy [--squad S] "<task>" [--json]   this conversation commands the squad on the task (prints the orders)
-         [--new]                     or: a new Alma chat in the project commands it
+         [--new]                     start a separate commander in an Alma chat or Herdr pane
   debrief [--op ID] [--rework CALLSIGN]… [--why "<lesson>"] [--signoff] [--end "<why>" [--lost]]
                                      run the objectives; all green: won, ranks updated
                                      --end: stopped by hand (neither won nor lost); add --lost to record a defeat
