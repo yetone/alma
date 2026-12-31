@@ -526,7 +526,7 @@ import {
     PROMPT_OPTIMIZE_TIMEOUT_MESSAGE,
     PROMPT_OPTIMIZE_TIMEOUT_MS,
     promptOptimizeInput,
-    promptOptimizeInstructions,
+    promptOptimizeRequest,
     promptOptimizeOutput,
     resolvePromptOptimizeModel,
 } from './prompt-optimize';
@@ -41556,8 +41556,7 @@ ${memoryList}`;
             }
             const result = await generateText({
                 model: resolved.model,
-                instructions: promptOptimizeInstructions(input.mode),
-                messages: [{ role: 'user', content: input.prompt }],
+                ...promptOptimizeRequest(input),
                 abortSignal: controller.signal,
             });
             if (res.writableEnded || clientClosed) return;

@@ -9,6 +9,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -253,14 +254,21 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 		if loading {
 			a.poCancel(slot, false)
 		} else {
-			a.poStartChat(key, model, *text)
+			a.poStartChat(key, model, *text, false)
 		}
 	}
 }
 
-func (a *App) poStartChat(key, model, raw string) {
+func (a *App) poStartChat(key, model, raw string, withRecent bool) {
 	if a.client == nil || strings.TrimSpace(raw) == "" {
 		return
+	}
+	var recent []api.PromptExcerpt
+	if withRecent {
+		if key != a.current || a.poThread(key) == nil {
+			return
+		}
+		recent = a.poRecent(key)
 	}
 	slot := "chat:" + key
 	e := a.poEntry(slot)
@@ -287,6 +295,7 @@ func (a *App) poStartChat(key, model, raw string) {
 		Model:    model,
 		ThreadID: key,
 		Mode:     "chat",
+		Recent:   recent,
 	}
 
 	go func() {
@@ -308,7 +317,8 @@ func (a *App) poStartChat(key, model, raw string) {
 				return
 			}
 			// Do not clobber text the user manually edited or submitted mid-flight.
-			if a.draft[key] != raw {
+			// 优化期间切换了分支时，旧对话的改写不能覆盖新分支草稿。
+			if a.draft[key] != raw || len(recent) > 0 && !slices.Equal(recent, a.poRecent(key)) {
 				return
 			}
 			plain, nextTokens := cmpRefUnmaterializeForDraft(res.Prompt, origTokens)

@@ -404,7 +404,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 						a.cmpPickFiles(key)
 					}
 				} else {
-					more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, noFiles: attDisabled, disabled: busy})
+					more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, noFiles: attDisabled, disabled: busy, draft: text})
 					if tools && !sideDock {
 						a.cmpWorkspace(c, p, key, busy)
 					}

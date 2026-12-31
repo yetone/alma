@@ -969,6 +969,7 @@
         "downloadFile": "下載檔案",
         "attachFiles": "新增檔案",
         "optimizePrompt": "優化提示詞",
+        "optimizePromptRecent": "結合近期對話優化提示詞",
         "optimizePromptCancel": "正在優化提示詞… 點選取消",
         "undoOptimizePrompt": "撤銷優化",
         "optimizePromptFailed": "優化提示詞失敗",

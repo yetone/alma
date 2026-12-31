@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -102,6 +103,128 @@ func TestPromptOptimizeChatFlowAndUndo(t *testing.T) {
 	}
 	if a.poEntry("chat:th-1").undo != nil {
 		t.Fatal("undo state should clear after revert")
+	}
+}
+
+func TestPromptOptimizeRecentOptIn(t *testing.T) {
+	a, ts, tt, run := addMenuSeed(t, 1024, 720)
+	const draft = "Compare the second one."
+	a.draft[ts.id] = draft
+	ts.data.Messages = []api.Message{mustMsg("u", "user", "Give me two choices.", 0), mustMsg("a", "assistant", "A or B", 1)}
+	requests := make(chan []byte, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/prompt/optimize" || r.Method != "POST" {
+			http.NotFound(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		requests <- body
+		_ = json.NewEncoder(w).Encode(api.PromptOptimizeResponse{Prompt: "Compare option B."})
+	}))
+	defer srv.Close()
+	a.client = api.NewClient(srv.URL)
+	posts := make(chan func(), 128)
+	a.post = func(fn func()) { posts <- fn }
+	run(100 * time.Millisecond)
+	optimize := func(contextual, switchBranch bool) {
+		t.Helper()
+		if contextual {
+			permClick(t, tt, "Add files and more")
+			run(300 * time.Millisecond)
+			if !switchBranch {
+				permShot(t, tt, "optimize-recent")
+			}
+			permClick(t, tt, "Optimize with recent chat")
+		} else {
+			permClick(t, tt, "Optimize prompt")
+		}
+		if switchBranch {
+			ts.data.Messages[1] = mustMsg("b", "assistant", "C or D", 1)
+		}
+		deadline := time.After(3 * time.Second)
+		for a.poEntry("chat:t1").loading {
+			select {
+			case fn := <-posts:
+				fn()
+			case <-deadline:
+				t.Fatal("no optimization callback")
+			}
+		}
+		select {
+		case body := <-requests:
+			var req api.PromptOptimizeRequest
+			if json.Unmarshal(body, &req) != nil || req.Prompt != draft || req.ThreadID != ts.id || req.Mode != "chat" || req.Model != "c:m" {
+				t.Fatalf("unexpected request: %s", body)
+			}
+			want := []api.PromptExcerpt{{Role: "user", Text: "Give me two choices."}, {Role: "assistant", Text: "A or B"}}
+			if contextual && !slices.Equal(req.Recent, want) || !contextual && strings.Contains(string(body), "recent") {
+				t.Fatalf("opt-in %v: %s", contextual, body)
+			}
+		case <-deadline:
+			t.Fatal("no optimization request")
+		}
+		run(300 * time.Millisecond)
+		if !switchBranch {
+			if a.draft[ts.id] != "Compare option B." {
+				t.Fatal("rewrite did not return to the composer")
+			}
+			permClick(t, tt, "Undo optimization")
+		}
+		if a.draft[ts.id] != draft || len(ts.data.Messages) != 2 {
+			t.Fatal("draft or thread changed")
+		}
+	}
+	optimize(true, false)
+	optimize(false, false)
+	optimize(true, true)
+}
+
+func TestPromptOptimizeRecentBoundaries(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	a, ts := liveApp()
+	other := mustMsg("foreign", "user", "other thread", 0)
+	other.ThreadID = "t2"
+	child := mustMsg("child", "assistant", "subagent", 1)
+	child.ParentToolCallID = new("call")
+	hidden := mustMsg("hidden", "user", "summary", 2)
+	hidden.Message.Metadata = json.RawMessage(`{"isCompactionSummary":true}`)
+	u := mustMsg("u", "user", "<quote>file</quote>Check @[Plan](alma://thread/t9)<appshot>secret</appshot><picked-element>element</picked-element>", 3)
+	m := mustMsg("a", "assistant", "<think>private</think>B<system-reminder>system</system-reminder>", 4)
+	m.Message.Parts = append(m.Message.Parts, api.Part{Type: "tool-Bash", Text: "tool"}, api.Part{Type: "reasoning", Text: "thinking"},
+		api.Part{Type: "file", Text: "file"}, api.Part{Type: "text", Text: "private", Raw: json.RawMessage(`{"hidden":true}`)})
+	ts.data.Messages = []api.Message{other, child, hidden, u, mustMsg("old", "assistant", "wrong branch", 4), m,
+		mustMsg("s", "system", "system", 5), mustMsg("t", "tool", "output", 6), mustMsg("x", "user", "<appshot>unfinished", 7)}
+	ts.data.Metadata = json.RawMessage(`{"activePath":["foreign","child","hidden","u","a","s","t","x"]}`)
+	want := []api.PromptExcerpt{{Role: "user", Text: "Check @Plan"}, {Role: "assistant", Text: "B"}}
+	if got := a.poRecent("t1"); !slices.Equal(got, want) {
+		t.Fatalf("unexpected context: %+v", got)
+	}
+	ts.lastApplied = new(int64(1))
+	ts.data.Messages = append(ts.data.Messages, mustMsg("live", "user", "Only offline", 8))
+	ts.ledger.MarkLiveWrite("live")
+	ts.ledger.AddTombstone("a")
+	want[1] = api.PromptExcerpt{Role: "user", Text: "Only offline"}
+	if got := a.poRecent("t1"); !slices.Equal(got, want) {
+		t.Fatalf("lost a live correction or revived a deleted message: %+v", got)
+	}
+	ts.data.Metadata = nil
+	ts.data.Messages = nil
+	for i := range 8 {
+		ts.data.Messages = append(ts.data.Messages, mustMsg(itoa(i), "user", strings.Repeat("😀", 600)+itoa(i), i))
+	}
+	got := a.poRecent("t1")
+	if len(got) != 6 || got[0].Text != "…"+strings.Repeat("😀", 598)+"2" || !strings.HasSuffix(got[5].Text, "7") {
+		t.Fatalf("incorrect window: %+v", got)
+	}
+	prev := ux34Sides
+	defer func() { ux34Sides = prev }()
+	ux34Sides = map[string]*ux34Side{"t1": {Parent: "main", Base: 7}}
+	if got := a.poRecent("t1"); len(got) != 1 || !strings.HasSuffix(got[0].Text, "7") {
+		t.Fatal("side chat included the parent's copied messages")
+	}
+	ts.raiseEntryFence()
+	if len(a.poRecent("t1")) != 0 || len(a.poRecent("t2")) != 0 {
+		t.Fatal("used stale or foreign history")
 	}
 }
 
