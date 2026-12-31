@@ -6265,10 +6265,16 @@ Environment:
 
         const show = g => {
             if (!g) return console.log('No goal set');
-            const mins = Math.round((Date.now() - g.setAt) / 60000);
-            const state = g.achievedAt ? 'finished' : 'active';
+            const mins = (from, to) => Math.round((to - from) / 60000);
+            // isGoalRunning's order (electron/goal.ts): a paused goal takes no
+            // more turns, so it must not read as active.
+            const [state, time] = g.achievedAt
+                ? ['finished', `ran ${mins(g.setAt, g.achievedAt)}m`]
+                : g.pausedAt
+                  ? ['paused', `paused ${mins(g.pausedAt, Date.now())}m ago`]
+                  : ['active', `running ${mins(g.setAt, Date.now())}m`];
             console.log(`${state}: ${g.condition}`);
-            console.log(`  ${g.turnsEvaluated} turn(s) evaluated, running ${mins}m`);
+            console.log(`  ${g.turnsEvaluated} turn(s) evaluated, ${time}`);
             if (g.lastReason) console.log(`  last check: ${g.lastReason}`);
         };
 
