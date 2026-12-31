@@ -263,7 +263,23 @@ func TestLegionGraphSidePorts(t *testing.T) {
 		t.Fatalf("saved layout: canvas=%+v, box=%v, dirty=%v", g.canvas, box, g.dirty())
 	}
 	problemShot(tt, "lg-graph-side-ports.png")
+	// Check the painted lines too. A misaligned painter transform can leave
+	// the hit targets correct while drawing the arrows outside the canvas.
+	checkStroke := func(x, y float32) {
+		t.Helper()
+		img := tt.Image()
+		for i := int(x) - 5; i <= int(x)+5; i++ {
+			for j := int(y) - 2; j <= int(y)+2; j++ {
+				if img.RGBAAt(i, j).R < 190 { // darker than the faint grid
+					return
+				}
+			}
+		}
+		t.Fatalf("missing stroke near (%g, %g)", x, y)
+	}
 	a, c := g.canvas.rect(*g.node("a")), g.canvas.rect(*g.node("c"))
+	d := g.canvas.rect(*g.node("d"))
+	checkStroke(box.X+(c.X+c.W+d.X)/2, box.Y+c.Y+c.H/2)
 	if id, port := g.hit(a.X+a.W/2, a.Y+a.H); id != "a" || port != 0 {
 		t.Fatal("the old bottom port still starts a dependency")
 	}
@@ -280,10 +296,11 @@ func TestLegionGraphSidePorts(t *testing.T) {
 			x0, y0, x1, y1 = x1, y1, x0, y0
 		}
 		tt.Press(x0, y0)
-		tt.Move((x0+x1)/2, (y0+y1)/2)
+		tt.Move((x0+x1)/2, y0)
 		if d := g.canvas.drag; d == nil || d.port == 0 || (d.port < 0) != reverse || !g.canvas.horizontal {
 			t.Fatalf("reverse=%v, drag=%+v", reverse, d)
 		}
+		checkStroke(x0+(x1-x0)/4, y0)
 		tt.Move(x1, y1)
 		problemShot(tt, "lg-graph-side-drag.png")
 		tt.Release(x1, y1)
