@@ -1574,6 +1574,12 @@
       "thinkingModel": "Model varsayılanı",
       "automatic": "Otomatik seç"
     },
+    "quickReplyModel": {
+      "title": "Hızlı yanıt modeli",
+      "desc": "Ana sohbet meşgulken yanıt verir. Varsayılan olarak araç modelini ve düşünme düzeyini kullanır.",
+      "inherit": "Araç modelini kullan",
+      "thinking": "Hızlı yanıt düşünme düzeyi"
+    },
     "visionModel": {
       "title": "Görsel Modeli",
       "selectModel": "Bir görsel modeli seç",

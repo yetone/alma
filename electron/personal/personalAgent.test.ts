@@ -863,17 +863,20 @@ describe('PersonalAgent', () => {
         expect(sameAsked.system).toMatch(/CHAT, WORK or SAME/);
         expect(await setup().agent.sideReply('x', '')).toBeNull();
         expect(await setup({ smallText: async () => 'Sure! Here is a plan' }).agent.sideReply('x', '')).toBeNull();
-        // The tool model failing, the main conversation's model answers.
-        const models: (string | undefined)[] = [];
+        // The main model retry must bypass the quick reply choice.
+        const models: [string | undefined, boolean | undefined][] = [];
         const backup = setup({
             threadModel: () => 'main:model',
-            smallText: async (_s: string, _p: string, model?: string) => {
-                models.push(model);
+            smallText: async (_s: string, _p: string, model?: string, quickReply?: boolean) => {
+                models.push([model, quickReply]);
                 return model ? 'WORK\n有可能，我看下 TestFlight 那边' : null;
             },
         });
         expect(await backup.agent.sideReply('是不是没上传啊？', '')).toEqual({ reply: '有可能，我看下 TestFlight 那边', work: true });
-        expect(models).toEqual([undefined, 'main:model']);
+        expect(models).toEqual([
+            [undefined, true],
+            ['main:model', false],
+        ]);
     });
 
     it('keeps its word: a reply that promises work gets a follow-up turn', async () => {

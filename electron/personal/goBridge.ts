@@ -403,7 +403,7 @@ export async function personalHostOp(agent: GoPersonalAgent, extras: PersonalHos
             return h.costOf(str(b.model), usage);
         }
         case 'smallText':
-            return h.smallText(str(b.system), str(b.prompt), str(b.model) || undefined);
+            return h.smallText(str(b.system), str(b.prompt), str(b.model) || undefined, b.quickReply === true);
         case 'recentThreads':
             return h.recentThreads();
         case 'relatedMemories':

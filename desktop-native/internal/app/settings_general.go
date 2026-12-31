@@ -100,7 +100,21 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				reset: a.modelReset(toolModelPath),
 				below: func() {
 					a.modelSelector(c, p, &s.toolPick, false)
-					s.toolThinkingRow(c, p)
+					s.modelThinkingRow(c, p, "toolModel.thinking", "settings-general-tool-thinking", T("settings.toolModel.thinking", "Tool model thinking"))
+				},
+			}))
+			quick := &s.quickReplyPick
+			quick.path = "quickReplyModel.model"
+			quick.placeholder = T("settings.quickReplyModel.inherit", "Use tool model")
+			a2Mark(c, p, "settings-general-quick-reply-model", sRowOf(c.Key("quick-reply-model"), p, sRowSpec{
+				title: T("settings.quickReplyModel.title", "Quick reply model"),
+				desc:  T("settings.quickReplyModel.desc", "Replies while the main chat is busy. Uses the tool model and its thinking by default."),
+				reset: a.modelReset(quick.path),
+				below: func() {
+					a.modelSelector(c, p, quick, false)
+					if s.str(quick.path) != "" {
+						s.modelThinkingRow(c, p, "quickReplyModel.thinking", "settings-general-quick-reply-thinking", T("settings.quickReplyModel.thinking", "Quick reply thinking"))
+					}
 				},
 			}))
 			vision := s.on("visionModel.enabled")
@@ -536,16 +550,20 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 	if st.path != "" {
 		path = st.path
 	}
-	if a.a2PickGate(c, p, vision, st.path == "") { // a2_modelpick.go: loading / no providers
+	quickReply := st == &s.quickReplyPick
+	testable := !vision && !quickReply
+	if a.a2PickGate(c, p, testable, st.path == "") { // a2_modelpick.go: loading / no providers
 		return
 	}
 	value := s.str(path)
 	eff := value
-	if eff == "" && !vision { // a2: value || autoDetectedModel in every ToolModelSelector
+	// A quick reply inherits the tool model as a pair. Show the fallback
+	// explicitly and skip the tool-selection benchmark for this text-only call.
+	if eff == "" && testable {
 		eff = a.toolModel
 	}
 	// A new effective model is tested right away (not on first mount).
-	if !vision {
+	if testable {
 		if !st.seenEff {
 			st.seenEff, st.lastEff = true, eff
 		} else if st.lastEff != eff {
@@ -602,7 +620,7 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 			}
 			a.modelPopover(c, p, st, trig, models, value, eff, vision)
 
-			if !vision {
+			if testable {
 				test := mgBtn(c.Key("pick-test"), p, btnOpt{V: btnOutline, Icon: siFlaskConical, Spin: st.testing, IconOnly: true,
 					Label: T("settings.toolModel.test", "Test model"), Disabled: st.testing || eff == ""}).Shrink(0)
 				if test.Clicked() && !st.testing && eff != "" {
@@ -610,7 +628,7 @@ func (a *App) modelSelector(c *ui.Context, p *theme.Palette, st *modelPick, visi
 				}
 			}
 		})
-		if !vision {
+		if testable {
 			if st.result != nil || st.testErr != "" {
 				toolTestCard(c, p, st)
 			}
@@ -665,7 +683,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 	if value != "" && q == "" {
 		rows = append(rows, pickRow{useNone: true})
 	}
-	isAuto := func(m api.Model) bool { return !vision && value == "" && a.toolModel == m.Key() }
+	isAuto := func(m api.Model) bool { return !vision && value == "" && eff == m.Key() }
 	var favs []pickRow
 	for _, f := range a.favoriteModel {
 		for i := range filtered {
@@ -1007,13 +1025,9 @@ func toolTestCard(c *ui.Context, p *theme.Palette, st *modelPick) {
 	})
 }
 
-// toolThinkingRow is settings.toolModel.thinking: how much the tool model's
-// calls (titles, tool picks, memory) may think. Least, the default, keeps
-// them fast. Drawn right under the Tool Model picker inside the Tool Model
-// row so it can be set alongside the model (Discord: tangcuyu).
-func (s *settingsWindow) toolThinkingRow(c *ui.Context, p *theme.Palette) {
+// Keep each model's thinking choice next to its picker.
+func (s *settingsWindow) modelThinkingRow(c *ui.Context, p *theme.Palette, path, anchor, title string) {
 	T := i18n.T
-	const path = "toolModel.thinking"
 	cur := s.str(path)
 	if cur != "medium" && cur != "high" && cur != "model" {
 		cur = "least"
@@ -1024,16 +1038,16 @@ func (s *settingsWindow) toolThinkingRow(c *ui.Context, p *theme.Palette) {
 		{"high", T("settings.toolModel.thinkingHigh", "High")},
 		{"model", T("settings.toolModel.thinkingModel", "Model default")},
 	}
-	row := ui.Row(c.Key("tool-thinking")).
+	row := ui.Row(c.Key(anchor)).
 		Gap(sgRowGapX).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinHeight(swControlH).
 		Padding(sgStep4, sgCardPadX).Margin(-sgStep4, -sgCardPadX).Radius(sgRadius)
-	a2Mark(c, p, "settings-general-tool-thinking", row.Children(func() {
+	a2Mark(c, p, anchor, row.Children(func() {
 		sgMark(sgProbeRowText, ui.Column(c).Grow(1).Shrink(1).MinWidth(0)).Children(func() {
-			ui.Text(c, T("settings.toolModel.thinking", "Tool model thinking")).
+			ui.Text(c, title).
 				FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
 		})
 		sgMark(sgProbeRowCtl, ui.Row(c).Shrink(0).AlignItems(ui.Center).Justify(ui.End)).Children(func() {
-			if v, ok := sSegmented(c, p, "settings-general-tool-thinking", cur, opts); ok && v != cur {
+			if v, ok := sSegmented(c, p, anchor, cur, opts); ok && v != cur {
 				s.set(path, v)
 			}
 		})

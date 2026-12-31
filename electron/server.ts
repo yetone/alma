@@ -826,6 +826,7 @@ import {
 import { forgetIntervalPhase, observeIntervalPhase, setIntervalPhaseSource } from './services/liveIntervalPhases';
 import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, type PersonalHost } from './personal/personalAgent';
+import { personalSmallText } from './personal/smallText';
 import { GoPersonalAgent, personalHostOp, type PersonalAgentApi } from './personal/goBridge';
 import { postPersonalNotice } from './personal/notice';
 import {
@@ -45050,21 +45051,7 @@ ${result.logs}
                     pricing
                 ).totalCost;
             },
-            smallText: async (system, prompt, model) => {
-                try {
-                    const chosen = model || (await getEffectiveToolModel()).model;
-                    if (!chosen) return null;
-                    const parsed = parseModelString(chosen);
-                    if (!parsed) return null;
-                    const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
-                    if (!aiModel) return null;
-                    const result = await generateText({ model: aiModel, system, prompt, abortSignal: AbortSignal.timeout(toolModelTimeoutMs(30000)) });
-                    return result.text?.trim() || null;
-                } catch (err) {
-                    console.warn('[Personal] triage model failed:', err instanceof Error ? err.message : err);
-                    return null;
-                }
-            },
+            smallText: personalSmallText,
             // Triage asks memory about each message as a turn would, with
             // the same settings; a slow or failed search leaves it out.
             relatedMemories: async query => {

@@ -122,6 +122,26 @@ func resolve(db *sql.DB, memory bool) (*jsonx.Object, error) {
 	return result(model, true), nil
 }
 
+// QuickReplyChoice reads the override as a pair. An empty model means the
+// normal tool model resolver (including automatic selection) still decides.
+// Keep the old provider behavior when neither setting specified thinking.
+func QuickReplyChoice(db *sql.DB) (model, thinking string, err error) {
+	settings, err := readSettings(db)
+	if err != nil {
+		return "", "", err
+	}
+	model, _ = dig(settings, "quickReplyModel", "model").(string)
+	if model = strings.TrimSpace(model); model == "" {
+		thinking, _ = dig(settings, "toolModel", "thinking").(string)
+		return "", thinking, nil
+	}
+	thinking, _ = dig(settings, "quickReplyModel", "thinking").(string)
+	if thinking == "" {
+		thinking = "least"
+	}
+	return model, thinking, nil
+}
+
 // dig is parsed.a?.b, with parse errors and a TypeError on a null parsed
 // value both ignored by Node's try/catch.
 func dig(v any, a, b string) any {

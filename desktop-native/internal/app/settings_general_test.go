@@ -17,6 +17,7 @@ import (
 // the row carries; goos limits a case to the OS that shows the row.
 var generalSearchCases = []struct{ query, anchor, goos string }{
 	{"tool model", "settings-general-tool-model", ""},
+	{"quick reply model", "settings-general-quick-reply-model", ""},
 	{"vision", "settings-general-vision-model", ""},
 	{"coding agent", "settings-general-coding-agent", ""},
 	{"open workspaces", "settings-general-editor", ""},
@@ -297,5 +298,34 @@ func TestSettingsGeneralAutoApproveNeverSet(t *testing.T) {
 	}
 	if sh.putCount() == 0 {
 		t.Fatal("turning it on was not saved")
+	}
+}
+
+func TestQuickReplyModelThinking(t *testing.T) {
+	sh := modelResetHarness(t, "general", nil)
+	if sh.tt.HasText("Quick reply thinking") {
+		t.Fatal("inherited model should inherit thinking")
+	}
+	sh.click(t, "Use tool model")
+	sh.frames(20)
+	sh.click(t, "gpt-5-nano")
+	sh.waitPut(t, 1)
+	sh.frames(40) // let the picker finish closing before clicking underneath
+	if got := lastPut(sh, "quickReplyModel")["model"]; got != "p1:gpt-5-nano" {
+		t.Fatalf("quick reply model = %v", got)
+	}
+	// Saving can restore the system language. The second High option belongs
+	// to Quick reply, below the tool model's.
+	rows := sh.tt.FindAll(i18n.T("settings.toolModel.thinkingHigh", "High"))
+	if !sh.tt.HasText(i18n.T("settings.quickReplyModel.thinking", "Quick reply thinking")) || len(rows) < 2 {
+		t.Fatalf("missing quick reply thinking controls: %v", rows)
+	}
+	clickRect(sh, rows[len(rows)-1])
+	sh.waitPut(t, 2)
+	if got := lastPut(sh, "quickReplyModel")["thinking"]; got != "high" {
+		t.Fatalf("quick reply thinking = %v", got)
+	}
+	if sh.a.sw.str("toolModel.thinking") != "" || sh.a.sw.str(toolModelPath) != "p1:gpt-5-mini" {
+		t.Fatal("tool settings changed")
 	}
 }

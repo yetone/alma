@@ -1478,7 +1478,7 @@ func (a *Agent) followUpAgainLocked(ctx context.Context, r *jsonx.Object, task s
 
 // ── side replies and the "on it" ack ───────────────────────────────────
 
-// SideReplyTo is sideReply(): the tool model, then the main model.
+// SideReplyTo is sideReply(): the quick reply model, then the main model.
 func (a *Agent) SideReplyTo(ctx context.Context, text, context_ string) (SideReply, bool) {
 	if a.host == nil {
 		return SideReply{}, false
@@ -1496,12 +1496,12 @@ func (a *Agent) SideReplyTo(ctx context.Context, text, context_ string) (SideRep
 	ask := func(model string, d time.Duration) (SideReply, bool) {
 		c, cancel := context.WithTimeout(ctx, d)
 		defer cancel()
-		return ParseSideReply(a.host.SmallText(c, system, prompt, model))
+		return ParseSideReply(a.host.SmallText(c, system, prompt, SmallTextOptions{Model: model, QuickReply: model == ""}))
 	}
 	if r, ok := ask("", sideReplyTimeout/2); ok {
 		return r, true
 	}
-	log.Printf("[Personal] side reply: the tool model gave nothing usable; asking the main model")
+	log.Printf("[Personal] side reply: the quick reply model gave nothing usable; asking the main model")
 	if mainModel == "" {
 		return SideReply{}, false
 	}
@@ -1677,7 +1677,7 @@ func (a *Agent) Inbound(ctx context.Context, m InboundMessage) (*jsonx.Object, *
 		a.mu.Unlock()
 		mems := host.RelatedMemories(ctx, TriageMemoryQuery(msg))
 		system, prompt := BuildTriagePrompt(msg, cands, s.Routing.AutoHandle, UserProfile(), mems)
-		out := host.SmallText(ctx, system, prompt, "")
+		out := host.SmallText(ctx, system, prompt, SmallTextOptions{})
 		a.mu.Lock()
 		if known == "" { // one that came in meanwhile may have opened it
 			known = a.routedToLocked(ctx, msg, key)
@@ -2089,7 +2089,7 @@ func (a *Agent) maybeFollowUp(ctx context.Context, data *jsonx.Object) (bool, er
 	if text == "" {
 		return false, nil
 	}
-	if !IsCommitment(a.host.SmallText(ctx, "Reply with only YES or NO.", CommitmentPrompt(text), "")) {
+	if !IsCommitment(a.host.SmallText(ctx, "Reply with only YES or NO.", CommitmentPrompt(text), SmallTextOptions{})) {
 		return false, nil
 	}
 	a.mu.Lock()
@@ -2313,7 +2313,7 @@ func (a *Agent) digestRoutineLocked(ctx context.Context, run, payload *jsonx.Obj
 	a.mu.Unlock()
 	mems := host.RelatedMemories(ctx, RoutineDigestMemoryQuery(name, res))
 	system, prompt := BuildRoutineDigestPrompt(name, sv(payload, "agentTurn"), res, UserProfile(), mems)
-	out := strings.TrimSpace(host.SmallText(ctx, system, prompt, ""))
+	out := strings.TrimSpace(host.SmallText(ctx, system, prompt, SmallTextOptions{}))
 	a.mu.Lock()
 	if jsonx.Truthy(run.Val("stopped")) || run.Val("completedAt") != ended {
 		return // stopped or closed while the agent read it

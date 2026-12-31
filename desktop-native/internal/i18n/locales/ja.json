@@ -1679,6 +1679,12 @@
             "thinkingHigh": "高",
             "thinkingModel": "モデルの既定"
         },
+        "quickReplyModel": {
+            "title": "クイック返信モデル",
+            "desc": "メインのチャットが処理中のときに返信します。既定ではツールモデルとその思考レベルを使います。",
+            "inherit": "ツールモデルを使う",
+            "thinking": "クイック返信の思考レベル"
+        },
         "visionModel": {
             "title": "ビジョンモデル",
             "selectModel": "ビジョンモデルを選択",

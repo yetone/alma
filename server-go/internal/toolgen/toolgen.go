@@ -60,6 +60,8 @@ type Usage struct {
 	// MinReasoning is getAIModelByProviderId's `minimalReasoning`: a short
 	// call the reply or the sidebar waits on asks for the least reasoning.
 	MinReasoning bool
+	// AuxThinking overrides the tool model's thinking for this call only.
+	AuxThinking string
 }
 
 // Service builds tool models.
@@ -129,12 +131,15 @@ func (s *Service) Model(ctx context.Context, providerID, modelID string, u Usage
 	}
 	// A tool-model call to DeepSeek on OpenCode Go runs without thinking
 	// (Discord: Bmj0yp), unless settings.toolModel.thinking lets it think.
-	thinking := toolModelThinking(ctx, db)
+	thinking := normalizeAuxThinking(u.AuxThinking)
+	if u.AuxThinking == "" {
+		thinking = toolModelThinking(ctx, db)
+	}
 	if !u.Off && (u.Purpose == "" || u.Purpose == "tool") && r.typ == "opencode-go" && turns.IsOpenCodeGoDeepSeek(modelID) &&
 		turns.OpenCodeGoFormat(modelID, r.availableModels.String) == "openai-chat" && thinking == thinkLeast {
 		m = withThinkingDisabled(m, "opencode-go")
 	}
-	if u.MinReasoning {
+	if u.MinReasoning || u.AuxThinking != "" {
 		var entry *modelEntry
 		for i := range models {
 			if models[i].isID && models[i].id == modelID {

@@ -1538,6 +1538,11 @@
 "Auto-detect" = "自动检测";
 "Source and target are the same language, so nothing is translated" = "源语言和目标语言相同，不会翻译";
 "Tool model" = "工具模型";
+"Quick reply model" = "快速回复模型";
+"Replies while the main chat is busy. Uses the tool model and its thinking by default." = "主对话忙碌时用于即时回复。默认沿用工具模型和它的思考强度。";
+"Quick reply thinking" = "快速回复思考强度";
+"Least" = "最低";
+"Model default" = "模型默认值";
 "ACP agents can't run background tasks. Add an API provider to pick a tool model." = "ACP 智能体不能执行后台任务，请添加一个 API 提供商来选择工具模型。";
 "No model to translate with: set a tool model" = "没有可用的翻译模型：请先设置工具模型";
 "Picked up where it left off" = "已从上次中断处继续";

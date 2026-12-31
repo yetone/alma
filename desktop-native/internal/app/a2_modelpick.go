@@ -159,14 +159,14 @@ func (a *App) a2PickModels(vision bool) []api.Model {
 
 // a2PickGate draws the picker's loading trigger, or the General page's
 // no-providers guide, in the selector's place; true when it did.
-func (a *App) a2PickGate(c *ui.Context, p *theme.Palette, vision, guide bool) bool {
+func (a *App) a2PickGate(c *ui.Context, p *theme.Palette, testable, guide bool) bool {
 	st := a.a2PickSt()
 	a.a2PickLoad()
 	T := i18n.T
 	if !st.loaded {
 		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Stretch).Children(func() {
 			mgPick(c, p, "pick-loading", pickOpt{label: T("common.loading", "Loading…"), empty: true, spin: true, disabled: true}).Grow(1)
-			if !vision {
+			if testable {
 				mgBtn(c.Key("pick-test-loading"), p, btnOpt{V: btnOutline, Icon: siFlaskConical, IconOnly: true,
 					Label: T("settings.toolModel.test", "Test model"), Disabled: true}).Shrink(0)
 			}

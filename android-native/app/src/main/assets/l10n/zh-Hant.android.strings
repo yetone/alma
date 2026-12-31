@@ -205,6 +205,11 @@
 "Auto-detect" = "自動偵測";
 "Source and target are the same language, so nothing is translated" = "來源語言和目標語言相同，不會翻譯";
 "Tool model" = "工具模型";
+"Quick reply model" = "快速回覆模型";
+"Replies while the main chat is busy. Uses the tool model and its thinking by default." = "主對話忙碌時用於即時回覆。預設沿用工具模型及其思考強度。";
+"Quick reply thinking" = "快速回覆思考強度";
+"Least" = "最低";
+"Model default" = "模型預設值";
 "ACP agents can't run background tasks. Add an API provider to pick a tool model." = "ACP 代理程式不能執行背景任務，請新增一個 API 供應商來選擇工具模型。";
 "No model to translate with: set a tool model" = "沒有可用的翻譯模型：請先設定工具模型";
 "Quote" = "引用";

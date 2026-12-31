@@ -163,12 +163,12 @@ export async function toolModelThinking(): Promise<AuxThinking> {
 }
 
 /** Resolves the provider and wraps `model`; any failure leaves the model as it was. */
-export async function applyAuxReasoning<T>(model: T, providerId: string, modelId: string): Promise<T> {
+export async function applyAuxReasoning<T>(model: T, providerId: string, modelId: string, thinking?: AuxThinking): Promise<T> {
     try {
         const { resolveReasoningProviderContext } = await import('./reasoning-provider-options');
         const ctx = await resolveReasoningProviderContext(`${providerId}:${modelId}`);
         if (!ctx) return model;
-        return withAuxReasoning(model, buildAuxReasoningProviderOptions(ctx, await toolModelThinking()));
+        return withAuxReasoning(model, buildAuxReasoningProviderOptions(ctx, thinking ?? (await toolModelThinking())));
     } catch (error) {
         console.warn('[AuxReasoning] Could not resolve the tool model, leaving its reasoning as is:', error);
         return model;

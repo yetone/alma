@@ -39,6 +39,7 @@ import me.yetone.alma.networking.ProjectThreadSort
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.DesktopUpdate
 import me.yetone.alma.settings.DesktopRestart
+import me.yetone.alma.settings.QuickReplyThinking
 import me.yetone.alma.settings.RelaySignIn
 import me.yetone.alma.networking.DirectBackend
 import me.yetone.alma.networking.PendingQuestion
@@ -2074,12 +2075,21 @@ class AppModel private constructor(
     private var featureEdits = 0
     private var featureSave: kotlinx.coroutines.Job? = null
 
-    /** Settings → Tool Model or Live translation → Model
+    /** The computer’s background models
      *  (settings/BackgroundModel.kt); null: none set. Two picked in a row are
      *  saved in that order, and only the last answer is read, or the first
      *  would show the second's old model again. */
     fun setBackgroundModel(kind: me.yetone.alma.settings.BackgroundModel, id: String?) {
         settings = kind.put(settings, id)
+        saveBackgroundModel(kind.body(id))
+    }
+
+    fun setQuickReplyThinking(value: QuickReplyThinking) {
+        settings = settings.copy(quickReplyThinking = value)
+        saveBackgroundModel(value.body())
+    }
+
+    private fun saveBackgroundModel(patch: JsonValue) {
         settingsFresh = true
         val edit = ++backgroundModelEdits
         val api = api ?: return
@@ -2087,7 +2097,7 @@ class AppModel private constructor(
         backgroundModelSave = scope.launch {
             before?.join()
             if (this@AppModel.api !== api) return@launch
-            val updated = runCatching { api.setBackgroundModel(kind, id) }.getOrNull()
+            val updated = runCatching { api.setBackgroundModel(patch) }.getOrNull()
             if (edit != backgroundModelEdits || this@AppModel.api !== api) return@launch
             if (updated != null) adoptSettings(updated) else refreshSettings()
             me.yetone.alma.chat.LiveTranslator.refreshModel()

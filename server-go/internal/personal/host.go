@@ -6,6 +6,12 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
+// SmallTextOptions selects a model for one call. The zero value uses the tool model.
+type SmallTextOptions struct {
+	Model      string
+	QuickReply bool
+}
+
 // Host is PersonalHost: what the agent needs of the rest of the server —
 // the chat database, turns, the phone, the models and the cron service.
 // Every call is one narrow op (node.go: the Node process answers them);
@@ -37,9 +43,8 @@ type Host interface {
 	MessageText(ctx context.Context, messageID string) string
 	PushPhone(ctx context.Context, threadID, title, body string)
 	CostOf(ctx context.Context, model string, usage any) float64
-	// SmallText is a quick completion from the tool model, or from model
-	// when given; "" for none.
-	SmallText(ctx context.Context, system, prompt, model string) string
+	// SmallText returns a short completion, or "" for none.
+	SmallText(ctx context.Context, system, prompt string, opts SmallTextOptions) string
 	RecentThreads(ctx context.Context) []TriageCandidate
 	// RelatedMemories is what memory holds about query (Settings → Memory);
 	// nil when memory is off or finds nothing.
@@ -80,35 +85,35 @@ type Host interface {
 // nopHost answers every op as an empty server would; tests embed it.
 type nopHost struct{}
 
-func (nopHost) ThreadExists(context.Context, string) bool                { return false }
-func (nopHost) ThreadMetadata(context.Context, string) *jsonx.Object     { return nil }
-func (nopHost) IsGenerating(context.Context, string) bool                { return false }
-func (nopHost) ThreadModel(context.Context, string) string               { return "" }
-func (nopHost) DefaultModel(context.Context) string                      { return "" }
-func (nopHost) UpdateNoticeMeta(context.Context, string, *jsonx.Object)  {}
-func (nopHost) MessageText(context.Context, string) string               { return "" }
-func (nopHost) PushPhone(context.Context, string, string, string)        {}
-func (nopHost) CostOf(context.Context, string, any) float64              { return 0 }
-func (nopHost) SmallText(context.Context, string, string, string) string { return "" }
-func (nopHost) RecentThreads(context.Context) []TriageCandidate          { return nil }
-func (nopHost) RelatedMemories(context.Context, string) []string         { return nil }
-func (nopHost) Broadcast(string, any)                                    {}
-func (nopHost) StateChanged(*jsonx.Object)                               {}
-func (nopHost) RecentUserText(context.Context, string) string            { return "" }
-func (nopHost) ReplyTarget(context.Context, string, *jsonx.Object) any   { return nil }
-func (nopHost) SetReplyTo(context.Context, string, any)                  {}
-func (nopHost) VoiceReply(context.Context, string, string)               {}
-func (nopHost) RepeatOf(context.Context, string, string) string          { return "" }
-func (nopHost) HideRepeat(context.Context, string, string)               {}
-func (nopHost) ConversationFile(context.Context, string, string) string  { return "" }
-func (nopHost) HerdrAvailable(context.Context) bool                      { return true }
-func (nopHost) AckMessage(context.Context, string, string) bool          { return false }
-func (nopHost) HerdrChats(context.Context) ([]any, error)                { return nil, nil }
-func (nopHost) Cron(context.Context, *jsonx.Object) (any, error)         { return []any{}, nil }
-func (nopHost) AttachTask(_ context.Context, task, _, _ string) string   { return task }
-func (nopHost) PollNotifications(context.Context) *jsonx.Object          { return nil }
-func (nopHost) OpenAccess(context.Context) error                         { return nil }
-func (nopHost) StopGeneration(context.Context, string)                   {}
+func (nopHost) ThreadExists(context.Context, string) bool                          { return false }
+func (nopHost) ThreadMetadata(context.Context, string) *jsonx.Object               { return nil }
+func (nopHost) IsGenerating(context.Context, string) bool                          { return false }
+func (nopHost) ThreadModel(context.Context, string) string                         { return "" }
+func (nopHost) DefaultModel(context.Context) string                                { return "" }
+func (nopHost) UpdateNoticeMeta(context.Context, string, *jsonx.Object)            {}
+func (nopHost) MessageText(context.Context, string) string                         { return "" }
+func (nopHost) PushPhone(context.Context, string, string, string)                  {}
+func (nopHost) CostOf(context.Context, string, any) float64                        { return 0 }
+func (nopHost) SmallText(context.Context, string, string, SmallTextOptions) string { return "" }
+func (nopHost) RecentThreads(context.Context) []TriageCandidate                    { return nil }
+func (nopHost) RelatedMemories(context.Context, string) []string                   { return nil }
+func (nopHost) Broadcast(string, any)                                              {}
+func (nopHost) StateChanged(*jsonx.Object)                                         {}
+func (nopHost) RecentUserText(context.Context, string) string                      { return "" }
+func (nopHost) ReplyTarget(context.Context, string, *jsonx.Object) any             { return nil }
+func (nopHost) SetReplyTo(context.Context, string, any)                            {}
+func (nopHost) VoiceReply(context.Context, string, string)                         {}
+func (nopHost) RepeatOf(context.Context, string, string) string                    { return "" }
+func (nopHost) HideRepeat(context.Context, string, string)                         {}
+func (nopHost) ConversationFile(context.Context, string, string) string            { return "" }
+func (nopHost) HerdrAvailable(context.Context) bool                                { return true }
+func (nopHost) AckMessage(context.Context, string, string) bool                    { return false }
+func (nopHost) HerdrChats(context.Context) ([]any, error)                          { return nil, nil }
+func (nopHost) Cron(context.Context, *jsonx.Object) (any, error)                   { return []any{}, nil }
+func (nopHost) AttachTask(_ context.Context, task, _, _ string) string             { return task }
+func (nopHost) PollNotifications(context.Context) *jsonx.Object                    { return nil }
+func (nopHost) OpenAccess(context.Context) error                                   { return nil }
+func (nopHost) StopGeneration(context.Context, string)                             {}
 func (nopHost) PostNotice(context.Context, string, string, string, *jsonx.Object, any) (string, error) {
 	return "", nil
 }

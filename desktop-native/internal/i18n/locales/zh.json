@@ -1582,6 +1582,12 @@
             "thinkingHigh": "高",
             "thinkingModel": "模型默认"
         },
+        "quickReplyModel": {
+            "title": "快速回复模型",
+            "desc": "主对话忙碌时用于即时回复。默认沿用工具模型和它的思考强度。",
+            "inherit": "沿用工具模型",
+            "thinking": "快速回复思考强度"
+        },
         "visionModel": {
             "title": "视觉模型",
             "selectModel": "选择视觉模型",

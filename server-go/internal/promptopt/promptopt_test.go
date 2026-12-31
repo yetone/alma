@@ -79,6 +79,9 @@ const routePath = "/api/prompt/optimize"
 
 func TestPromptOptimizeHappyPath(t *testing.T) {
 	f := setup(t, "p1:fast-tool", nil)
+	if _, err := f.db.Exec(`UPDATE app_settings SET settings_data = json_set(settings_data, '$.quickReplyModel.model', 'p2:busy')`); err != nil {
+		t.Fatal(err)
+	}
 	f.llm.SetDefault(mockllm.Reply{Text: "```markdown\n请检查 @[composer.go](alma://file/composer.go) 中语音按钮的布局。\n```"})
 
 	got := routetest.Obj(t, f.reg, "POST", routePath, `{"prompt":"  检查一下 @[composer.go](alma://file/composer.go) 语音按钮布局  ","mode":"chat"}`, http.StatusOK)

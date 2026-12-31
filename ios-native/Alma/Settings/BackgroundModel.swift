@@ -1,28 +1,57 @@
-// Settings → Tool Model, and Live translation → Model: the computer's two
+// Tool model, quick reply model and live translation: the computer's
 // models that work behind the chats. They could only be set on the computer,
 // so with the phone alone a slow or unpaid tool model stayed as it was
 // (Discord: ajian).
 
 import SwiftUI
 
+enum QuickReplyThinking: String, CaseIterable, Sendable {
+    case least, medium, high, model
+
+    var title: String {
+        switch self {
+        case .least: String(localized: "Least")
+        case .medium: String(localized: "Medium")
+        case .high: String(localized: "High")
+        case .model: String(localized: "Model default")
+        }
+    }
+
+    var body: JSONValue {
+        .object([BackgroundModel.quickReply.group: .object(["thinking": .string(rawValue)])])
+    }
+}
+
 enum BackgroundModel: String, Sendable {
     /// Titles, memory and the other background tasks (desktop Settings →
     /// General → Models → Tool Model). None set: the computer picks one.
     case tool
+    /// Replies while the main chat is busy. None set: the tool model and its thinking.
+    case quickReply
     /// Agents' replies in the reader's language. None set: the tool model.
     case translation
 
     /// The settings group that holds it, as "model".
-    var group: String { self == .tool ? "toolModel" : "liveTranslation" }
+    var group: String {
+        switch self {
+        case .tool: "toolModel"
+        case .quickReply: "quickReplyModel"
+        case .translation: "liveTranslation"
+        }
+    }
 
     var title: String {
-        self == .tool ? String(localized: "Tool model") : String(localized: "Model")
+        switch self {
+        case .tool: String(localized: "Tool model")
+        case .quickReply: String(localized: "Quick reply model")
+        case .translation: String(localized: "Model")
+        }
     }
 
     /// The page's own title, away from the section that gives "Model" its
     /// meaning.
     var pageTitle: String {
-        self == .tool ? title : String(localized: "Live translation")
+        self == .translation ? String(localized: "Live translation") : title
     }
 
     /// The page's first row and the setting's value when none is set.
@@ -73,6 +102,9 @@ struct BackgroundModelPicker: View {
                         row(BackgroundModel.name(current, in: app.models), detail: nil, chosen: true) { dismiss() }
                     }
                 } footer: {
+                    if kind == .quickReply {
+                        Text("Replies while the main chat is busy. Uses the tool model and its thinking by default.")
+                    }
                     if offered.isEmpty, !app.models.isEmpty {
                         Text("ACP agents can't run background tasks. Add an API provider to pick a tool model.")
                     }
@@ -106,8 +138,11 @@ struct BackgroundModelPicker: View {
     /// The model that works while none is set here, where the computer says
     /// (GET /api/translate/live/model follows the same order).
     private var standIn: String? {
+        if kind == .quickReply, let tool = app.settings.toolModel {
+            return BackgroundModel.name(tool, in: app.models)
+        }
         guard let live = LiveTranslator.shared.model, let id = live.model, !id.isEmpty else { return nil }
-        guard live.from == "toolModelAuto" || (kind == .translation && live.from == "toolModel") else { return nil }
+        guard live.from == "toolModelAuto" || (kind != .tool && live.from == "toolModel") else { return nil }
         return BackgroundModel.name(id, in: app.models)
     }
 

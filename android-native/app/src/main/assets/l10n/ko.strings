@@ -1538,6 +1538,11 @@
 "Auto-detect" = "자동 감지";
 "Source and target are the same language, so nothing is translated" = "원본 언어와 번역할 언어가 같아서 번역하지 않아요";
 "Tool model" = "툴 모델";
+"Quick reply model" = "빠른 답변 모델";
+"Replies while the main chat is busy. Uses the tool model and its thinking by default." = "메인 채팅에서 작업 중일 때 답해요. 기본적으로 툴 모델과 해당 모델의 thinking 설정을 사용해요.";
+"Quick reply thinking" = "빠른 답변 Thinking";
+"Least" = "최소";
+"Model default" = "모델 기본값";
 "ACP agents can't run background tasks. Add an API provider to pick a tool model." = "ACP 에이전트는 백그라운드 작업을 실행할 수 없어요. 툴 모델을 선택하려면 API provider를 추가하세요.";
 "No model to translate with: set a tool model" = "번역에 쓸 모델이 없어요. 툴 모델을 설정하세요";
 "Picked up where it left off" = "멈춘 곳부터 이어서 진행함";

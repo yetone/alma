@@ -28,7 +28,7 @@ import { wrapFetchWithStreamUsageFallback } from './streamUsageOption';
 import { wrapFetchWithCacheControlFallback } from './cacheControlFallback';
 import { wrapFetchWithRefusedParams } from './refusedParamsFallback';
 import { wrapFetchWithGoogleThinkingLevelFallback } from './reasoning-provider-options';
-import { applyAuxReasoning, toolModelThinking } from './aux-reasoning';
+import { applyAuxReasoning, toolModelThinking, type AuxThinking } from './aux-reasoning';
 import { withThinkingDisabled } from './aux-thinking-off';
 import { providerForModel } from './provider-key-routes';
 import { withResponsesMessageType } from './responses-message-type';
@@ -473,14 +473,20 @@ export async function getAIModelByProviderId(
         usage?: ModelUsageOption;
         /** A short tool-model call (picks, rewrite, title): ask for the least reasoning the provider allows (X: @Xezn_w). */
         minimalReasoning?: boolean;
+        /** A per-call thinking choice, independent of the tool model. */
+        auxThinking?: AuxThinking;
     }
 ) {
     const model = await getAIModelByProviderIdRaw(providerId, modelId, options);
-    if (!model || !options?.minimalReasoning) return model;
-    return applyAuxReasoning(model, providerId, modelId);
+    if (!model || (!options?.minimalReasoning && !options?.auxThinking)) return model;
+    return applyAuxReasoning(model, providerId, modelId, options.auxThinking);
 }
 
-async function getAIModelByProviderIdRaw(providerId: string, modelId: string, options?: { sessionId?: string; usage?: ModelUsageOption }) {
+async function getAIModelByProviderIdRaw(
+    providerId: string,
+    modelId: string,
+    options?: { sessionId?: string; usage?: ModelUsageOption; auxThinking?: AuxThinking }
+) {
     console.log(`[AIModel] getAIModelByProviderId called: providerId=${providerId}, modelId=${modelId}, isPlugin=${isPluginProvider(providerId)}`);
     if (isPluginProvider(providerId)) {
         // Plugin provider - check authentication first
@@ -508,7 +514,7 @@ async function getAIModelByProviderIdRaw(providerId: string, modelId: string, op
             provider.type === 'opencode-go' &&
             isOpenCodeGoDeepSeek(modelId) &&
             getOpenCodeGoModelApiFormat(modelId, provider.availableModels as any) === 'openai-chat' &&
-            (await toolModelThinking()) === 'least'
+            (options?.auxThinking ?? (await toolModelThinking())) === 'least'
         ) {
             model = withThinkingDisabled(model, 'opencode-go');
         }

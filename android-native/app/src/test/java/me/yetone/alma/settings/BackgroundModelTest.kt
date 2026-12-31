@@ -34,6 +34,19 @@ class BackgroundModelTest {
     }
 
     @Test
+    fun quickReplyChoice() {
+        val s = settings("""{"toolModel":{"model":"p:tool"},"quickReplyModel":{"model":"p:fast","thinking":"high"}}""")
+        assertEquals("p:fast", BackgroundModel.QuickReply.of(s))
+        assertEquals(QuickReplyThinking.High, s.quickReplyThinking)
+        assertEquals(JsonValue.parse("""{"quickReplyModel":{"thinking":"medium"}}"""), QuickReplyThinking.Medium.body())
+        assertEquals(JsonValue.parse("""{"quickReplyModel":{"model":""}}"""), BackgroundModel.QuickReply.body(null))
+        val cleared = BackgroundModel.QuickReply.put(s, null)
+        assertEquals("Tool model", BackgroundModel.QuickReply.value(cleared, list))
+        assertEquals("p:tool", cleared.toolModel)
+        assertEquals(QuickReplyThinking.Least, settings("{}").quickReplyThinking)
+    }
+
+    @Test
     fun anAgentIsNotOffered() {
         assertEquals(listOf("openai:gpt-5.5-mini", "m:deepseek/v4-flash"), BackgroundModel.offered(list).map { it.id })
     }

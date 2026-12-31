@@ -1,5 +1,5 @@
-// Settings → Tool Model, and Live translation → Model (iOS
-// Settings/BackgroundModel.swift): the computer's two models that work
+// Tool model, quick reply model and live translation (iOS
+// Settings/BackgroundModel.swift): the computer's models that work
 // behind the chats. They could only be set on the computer, so with the
 // phone alone a slow or unpaid tool model stayed as it was (Discord: ajian).
 package me.yetone.alma.settings
@@ -29,6 +29,15 @@ import me.yetone.alma.networking.AppSettings
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.Haptics
 
+enum class QuickReplyThinking(val key: String, val title: String) {
+    Least("least", "Least"),
+    Medium("medium", "Medium"),
+    High("high", "High"),
+    Model("model", "Model default");
+
+    fun body(): JsonValue = JsonValue.of(BackgroundModel.QuickReply.group to JsonValue.of("thinking" to key))
+}
+
 enum class BackgroundModel(
     /** The settings group that holds it, as "model". */
     val group: String,
@@ -40,21 +49,31 @@ enum class BackgroundModel(
      *  General → Models → Tool Model). None set: the computer picks one. */
     Tool("toolModel", "Tool model", "Automatic"),
 
+    /** Replies while the main chat is busy. None set: the tool model and its thinking. */
+    QuickReply("quickReplyModel", "Quick reply model", "Tool model"),
+
     /** Agents' replies in the reader's language. None set: the tool model. */
     Translation("liveTranslation", "Model", "Tool model");
 
     /** The page's own title, away from the section that gives "Model" its
      *  meaning. */
-    val pageTitle: String get() = if (this == Tool) title else "Live translation"
+    val pageTitle: String get() = if (this == Translation) "Live translation" else title
 
     /** What PUT /api/settings sends: that one key, so the group's others
      *  (the translation's languages) stay. "" is none, as on the desktop. */
     fun body(id: String?): JsonValue = JsonValue.of(group to JsonValue.of("model" to (id ?: "")))
 
-    fun of(s: AppSettings): String? = if (this == Tool) s.toolModel else s.translationModel
+    fun of(s: AppSettings): String? = when (this) {
+        Tool -> s.toolModel
+        QuickReply -> s.quickReplyModel
+        Translation -> s.translationModel
+    }
 
-    fun put(s: AppSettings, id: String?): AppSettings =
-        if (this == Tool) s.copy(toolModel = id) else s.copy(translationModel = id)
+    fun put(s: AppSettings, id: String?): AppSettings = when (this) {
+        Tool -> s.copy(toolModel = id)
+        QuickReply -> s.copy(quickReplyModel = id)
+        Translation -> s.copy(translationModel = id)
+    }
 
     /** The setting's value in the settings list. */
     fun value(s: AppSettings, models: List<ModelInfo>): String = of(s)?.let { name(it, models) } ?: none
@@ -103,8 +122,9 @@ internal fun BackgroundModelPicker(app: AppModel, kind: BackgroundModel) {
 
     // The model that works while none is set here, where the computer says
     // (GET /api/translate/live/model follows the same order).
-    val standIn = LiveTranslator.model?.let { live ->
-        live.model?.takeIf { live.from == "toolModelAuto" || (kind == BackgroundModel.Translation && live.from == "toolModel") }
+    val tool = app.settings.toolModel.takeIf { kind == BackgroundModel.QuickReply }
+    val standIn = tool?.let { BackgroundModel.name(it, app.models) } ?: LiveTranslator.model?.let { live ->
+        live.model?.takeIf { live.from == "toolModelAuto" || (kind != BackgroundModel.Tool && live.from == "toolModel") }
             ?.ifEmpty { null }?.let { BackgroundModel.name(it, app.models) }
     }
     fun pick(id: String?) {
@@ -130,7 +150,11 @@ internal fun BackgroundModelPicker(app: AppModel, kind: BackgroundModel) {
                 item("none") {
                     val unlisted = current?.takeIf { id -> offered.none { it.id == id } }
                     IosSection(
-                        footer = if (offered.isEmpty() && app.models.isNotEmpty()) "ACP agents can't run background tasks. Add an API provider to pick a tool model." else null,
+                        footer = when {
+                            offered.isEmpty() && app.models.isNotEmpty() -> "ACP agents can't run background tasks. Add an API provider to pick a tool model."
+                            kind == BackgroundModel.QuickReply -> "Replies while the main chat is busy. Uses the tool model and its thinking by default."
+                            else -> null
+                        },
                     ) {
                         ChoiceRow(kind.none, standIn, current == null, separator = unlisted != null) { pick(null) }
                         if (unlisted != null) ChoiceRow(BackgroundModel.name(unlisted, app.models), null, true, separator = false) { nav?.pop() }
