@@ -95,7 +95,14 @@ var qwNtSettleGrace = 5 * time.Second
 var qwNtHeld = map[string]*time.Timer{}
 
 // qwNtFireReply raises a held reply's notification (a test replaces it).
-var qwNtFireReply = (*App).qwNtReplyNotification
+// Assigned in init: its method reaches rcSelect, which reaches qwNtHoldReply
+// through the socket callbacks, and a package-level initializer would be an
+// initialization cycle.
+var qwNtFireReply func(a *App, threadID, messageID, overview string)
+
+func init() {
+	qwNtFireReply = (*App).qwNtReplyNotification
+}
 
 func (a *App) qwNtHoldReply(threadID, messageID, overview string) {
 	qwNtDropHeld(threadID)
@@ -414,7 +421,7 @@ func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
 				Title:   title,
 				Message: preview,
 				CTA:     "Open conversation",
-				Route:   threadID,
+				Route:   a.qwNtRoute(threadID),
 				OnClick: func() {
 					a.nwOpenThread(threadID) // nw_window.go: the window on its project
 				},

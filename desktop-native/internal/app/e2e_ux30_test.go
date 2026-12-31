@@ -53,10 +53,10 @@ func TestE2EUx31ApprovalNotify(t *testing.T) {
 	chime, speak, use := qwNtChime, qwNtSpeak, hdnUseSystem
 	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
 	hdnUseSystem = func() bool { return false }
-	qwNt, ux31Cards = qwNtManager{}, map[string]string{}
+	qwNt, ux31Cards = qwNtManager{}, map[ux31CardKey]string{}
 	t.Cleanup(func() {
 		qwNtChime, qwNtSpeak, hdnUseSystem = chime, speak, use
-		qwNt, ux31Cards = qwNtManager{}, map[string]string{}
+		qwNt, ux31Cards = qwNtManager{}, map[ux31CardKey]string{}
 	})
 	a, p, tt, _ := msgE2EStart(t, msgGapSeed)
 	defer a.Close()
@@ -91,10 +91,10 @@ func TestE2EUx31QuestionNotify(t *testing.T) {
 	chime, speak, use := qwNtChime, qwNtSpeak, hdnUseSystem
 	qwNtChime, qwNtSpeak = func() {}, func(*App, string) {}
 	hdnUseSystem = func() bool { return false }
-	qwNt, ux31Cards = qwNtManager{}, map[string]string{}
+	qwNt, ux31Cards = qwNtManager{}, map[ux31CardKey]string{}
 	t.Cleanup(func() {
 		qwNtChime, qwNtSpeak, hdnUseSystem = chime, speak, use
-		qwNt, ux31Cards = qwNtManager{}, map[string]string{}
+		qwNt, ux31Cards = qwNtManager{}, map[ux31CardKey]string{}
 	})
 	a, p, tt, _ := msgE2EStart(t, msgGapSeed)
 	defer a.Close()

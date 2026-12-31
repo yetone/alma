@@ -43,7 +43,7 @@ func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 // on: desktop notifications when a regular Alma chat reply finishes in the
 // background (Discord: watsonldac).
 func (a *App) d1ChatNotificationsEnabled() bool {
-	g, _ := a.settingsTree["general"].(map[string]any)
+	g, _ := a.rcRoot().settingsTree["general"].(map[string]any)
 	if g == nil {
 		return true
 	}

@@ -40,7 +40,7 @@ func leadChildNotifyMuted(mute, keepNeedsYou, child, needsYou bool) bool {
 
 // leadSettingOn reads a boolean setting that is on unless set false.
 func (a *App) leadSettingOn(path string) bool {
-	v, ok := a.settingAt(path).(bool)
+	v, ok := a.rcRoot().settingAt(path).(bool)
 	return !ok || v
 }
 

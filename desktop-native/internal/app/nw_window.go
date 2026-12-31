@@ -223,6 +223,18 @@ func (a *App) nwWindowFor(id string) *App {
 // nwOpenThread brings the window for thread id (nwWindowFor) forward on
 // it, for a notification's click.
 func (a *App) nwOpenThread(id string) {
+	if a.rc.parent != nil {
+		// Another computer's chat: show that computer's Alma side and its
+		// thread in this window, then bring the window forward.
+		r := a.rcRoot()
+		if r.rcHost(a.rc.host) != nil {
+			r.rcSelect(a.rc.host)
+		}
+		a.menusShowWindow()
+		a.navigate(id)
+		a.ntFollowThread(id) // nt_follow.go
+		return
+	}
 	w := a.nwWindowFor(id)
 	open := func() {
 		w.menusShowWindow()

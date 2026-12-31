@@ -180,16 +180,40 @@ var (
 
 // qwNtClaim makes a the panel's owner: the first App to raise a
 // notification. Others (a Quick Chat window's App) leave it alone, so a
-// notification is never shown twice.
+// notification is never shown twice. Another computer's chat is a
+// different server, not a second view of this one: it uses this
+// computer's main App to claim and show its cards.
 func (a *App) qwNtClaim() bool {
+	a = a.rcRoot()
 	if qwNt.owner == nil {
 		qwNt.owner = a
 	}
 	return qwNt.owner == a
 }
 
+// qwNtJoinSubtitle joins the parts of a notification's subtitle as
+// herdr's alerts do ("Tab 3 · lolr-orion · 2.100").
+func qwNtJoinSubtitle(parts ...string) string {
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, " · ")
+}
+
 // qwNtNotify is NotificationsManager.notify. Runs on the UI thread.
 func (a *App) qwNtNotify(n qwNtNotification) string {
+	if a.rc.parent != nil {
+		// Another computer's chat raises its card on this computer's main
+		// App: one panel, this computer's settings and window, and the
+		// computer's name on the card, as herdr's alerts do (#1097).
+		if host := a.rcHostName(); host != "" {
+			n.Subtitle = qwNtJoinSubtitle(n.Subtitle, host)
+		}
+		return a.rcRoot().qwNtNotify(n)
+	}
 	if !a.qwNtClaim() || ntSaysNothing(n) {
 		return ""
 	}
@@ -232,7 +256,7 @@ func (a *App) qwNtNotify(n qwNtNotification) string {
 // qwNtClearAll drops every visible card and the queue, calling each
 // onDismiss once; the visible cards still swipe out.
 func (a *App) qwNtClearAll() {
-	if qwNt.owner != a {
+	if qwNt.owner != a.rcRoot() {
 		return
 	}
 	m := &qwNt

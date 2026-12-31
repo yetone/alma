@@ -125,5 +125,22 @@ func c2FocusedShowsThread(a *App, threadID string) bool {
 	for root.qw.parent != nil {
 		root = root.qw.parent
 	}
+	// The window shows the front App's chat: another computer's chat on
+	// screen does not make this computer's (or another computer's) thread
+	// on screen. Read the already-made remote chat: checking focus must
+	// not create or connect one.
+	front := root.rcRoot()
+	if sel := front.rc.sel; sel != "" && !front.hdsOn() {
+		if k := front.rc.kids[sel]; k != nil {
+			front = k
+		}
+	}
+	if a.rc.parent != nil {
+		if front != a {
+			return false
+		}
+	} else if front != root {
+		return false
+	}
 	return root.win != nil && root.win.IsFocused() && root.current == threadID && root.cv.page == ""
 }

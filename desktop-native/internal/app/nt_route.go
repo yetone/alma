@@ -20,15 +20,25 @@ var hdnRouted = map[string]string{}
 // hdnClose removes a system notification by its ID; a test replaces it.
 var hdnClose = func(id string) { mygo.NewNotification(mygo.NotificationOptions{ID: id}).Close() }
 
-// qwNtRouteSync runs each frame of the main window.
+// qwNtRoute is the Route a notification from a carries: the thread id on
+// this computer, scoped to its computer for another computer's chat so
+// the same id on two computers cannot put away each other's card.
+func (a *App) qwNtRoute(route string) string {
+	if route == "" || a.rc.parent == nil {
+		return route
+	}
+	return "rc:" + a.rc.host + ":" + route
+}
+
+// qwNtRouteSync runs each frame of the window's front App.
 func (a *App) qwNtRouteSync() {
 	if len(qwNt.visible) == 0 && len(qwNt.queue) == 0 && len(hdnRouted) == 0 {
 		return
 	}
-	if a.win == nil || !a.win.IsFocused() || a.rc.parent != nil {
+	if a.win == nil || !a.win.IsFocused() || a.rcRoot().rcFront() != a {
 		return
 	}
-	if route := a.cvRoute(); route != "" {
+	if route := a.qwNtRoute(a.cvRoute()); route != "" {
 		a.qwNtDismissRoute(route)
 	}
 }
@@ -47,7 +57,7 @@ func (a *App) qwNtDismissRoute(route string) {
 	// away: one opened with New Window left them up (Discord: jym). The
 	// owner swipes them out, on its own panel.
 	o := qwNt.owner
-	if o == nil || (o != a && o.nwRoot() != a.nwRoot()) {
+	if o == nil || (o != a && o != a.rcRoot() && o.nwRoot() != a.rcRoot().nwRoot()) {
 		return
 	}
 	m := &qwNt

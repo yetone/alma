@@ -20,12 +20,21 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
-// ux31Cards maps a request id to the notification raised for it.
-var ux31Cards = map[string]string{}
+// ux31CardKey is one App's approval or question request: request ids are
+// only unique on the server that issued them, so two computers' pending
+// states must not settle each other's cards.
+type ux31CardKey struct {
+	app *App
+	id  string
+}
+
+// ux31Cards maps an App's request id to the notification raised for it.
+var ux31Cards = map[ux31CardKey]string{}
 
 // ux31ApprovalShown sees a "show" frame before msgHandoffApply adds it.
 func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
-	if r.RequestID == "" || r.ThreadID == "" || ux31Cards[r.RequestID] != "" {
+	key := ux31CardKey{a, r.RequestID}
+	if r.RequestID == "" || r.ThreadID == "" || ux31Cards[key] != "" {
 		return
 	}
 	for _, have := range s.approvals {
@@ -43,7 +52,7 @@ func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
 		Subtitle: i18n.T("activity.needsApproval", "Needs your OK"),
 		Message:  a.ux31What(r),
 		Sticky:   true,
-		Route:    threadID,
+		Route:    a.qwNtRoute(threadID),
 		Actions: []qwNtAction{
 			{ID: "allow", Label: i18n.T("chat.toolPermission.allow", "Allow")},
 			{ID: "deny", Label: i18n.T("chat.toolPermission.deny", "Deny"), Destructive: true},
@@ -58,17 +67,18 @@ func (a *App) ux31ApprovalShown(s *msgPendState, r api.ApprovalRequest) {
 			}
 			a.msgRespondApproval(&req, resp)
 		},
-		OnDismiss: func() { delete(ux31Cards, req.RequestID) },
+		OnDismiss: func() { delete(ux31Cards, key) },
 	})
 	if id != "" {
-		ux31Cards[r.RequestID] = id
+		ux31Cards[key] = id
 	}
 }
 
 // ux31QuestionShown is ux31ApprovalShown for a question the agent asks:
 // the card says what it asks and opens the thread to answer.
 func (a *App) ux31QuestionShown(s *msgPendState, q api.QuestionRequest) {
-	if q.RequestID == "" || q.ThreadID == "" || ux31Cards[q.RequestID] != "" || len(q.Questions) == 0 {
+	key := ux31CardKey{a, q.RequestID}
+	if q.RequestID == "" || q.ThreadID == "" || ux31Cards[key] != "" || len(q.Questions) == 0 {
 		return
 	}
 	for _, have := range s.questions {
@@ -79,21 +89,21 @@ func (a *App) ux31QuestionShown(s *msgPendState, q api.QuestionRequest) {
 	if !a.qwNtClaim() || c2FocusedShowsThread(a, q.ThreadID) || a.leadMutesThread(q.ThreadID, true) {
 		return
 	}
-	threadID, rid := q.ThreadID, q.RequestID
+	threadID := q.ThreadID
 	id := a.qwNtNotify(qwNtNotification{
 		Title:    a.ux31ThreadTitle(threadID),
 		Subtitle: i18n.T("sidebar.card.question", "Waiting for your answer"),
 		Message:  qwNtClamp(strings.TrimSpace(qwNtSpaces.ReplaceAllString(q.Questions[0].Question, " "))),
 		CTA:      i18n.T("notifications.openConversation", "Open conversation"),
 		Sticky:   true,
-		Route:    threadID,
+		Route:    a.qwNtRoute(threadID),
 		OnClick: func() {
 			a.nwOpenThread(threadID) // nw_window.go: the window on its project
 		},
-		OnDismiss: func() { delete(ux31Cards, rid) },
+		OnDismiss: func() { delete(ux31Cards, key) },
 	})
 	if id != "" {
-		ux31Cards[rid] = id
+		ux31Cards[key] = id
 	}
 }
 
@@ -110,9 +120,12 @@ func (a *App) ux31Settle(s *msgPendState) {
 	for _, q := range s.questions {
 		live[q.RequestID] = true
 	}
-	for rid, id := range ux31Cards {
-		if !live[rid] {
-			delete(ux31Cards, rid)
+	for key, id := range ux31Cards {
+		if key.app != a {
+			continue
+		}
+		if !live[key.id] {
+			delete(ux31Cards, key)
 			a.qwNtDismissID(id)
 		}
 	}
