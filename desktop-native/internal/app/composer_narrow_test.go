@@ -6,9 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The new-chat composer narrows with the window, as on Electron (Main.tsx:
-// w-full max-w-2xl): its send button stays inside the window however
-// narrow it gets, and at full size it keeps its 494pt width.
 func TestComposerNarrowsWithWindow(t *testing.T) {
 	a := New()
 	a.threadsReady = true
@@ -25,7 +22,7 @@ func TestComposerNarrowsWithWindow(t *testing.T) {
 		}
 		if w == 1200 {
 			if span := send.X + send.W - attach.X; span < 440 {
-				t.Errorf("full width: composer toolbar spans %.0f, want ~460", span)
+				t.Errorf("full width: composer toolbar spans %.0f, want at least 440", span)
 			}
 		}
 	}

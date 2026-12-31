@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,43 @@ func cmpCardsBuilt(a *App) []string {
 }
 
 func cmpCardsCenter(r ui.Rect) (float32, float32) { return r.X + r.W/2, r.Y + r.H/2 }
+
+func TestNewChatSharesLongLabels(t *testing.T) {
+	fa6ZoomReset()
+	t.Cleanup(fa6ZoomReset)
+	a, tt, _, _ := cmpCardsSeed(t)
+	project, model := strings.Repeat("Project", 60), strings.Repeat("Model", 80)
+	ws := a.cmpWs()
+	a.cmp.models[0].Name, ws.list[0].Name = model, project
+	narrowSettle(tt)
+	if p, m := narrowFind(t, tt, project), narrowFind(t, tt, model); p.W < 77.5 || p.W > 78.5 || m.W < 199.5 || m.W > 200.5 {
+		t.Errorf("thread label widths %.1f and %.1f, want 78 and 200", p.W, m.W)
+	}
+
+	a.newChat()
+	expandThemes(a, "win98")
+	a.sidebarShown, a.draftModel = false, "c:m"
+	ws.homeSet, ws.homeID = true, new("p1")
+	a.cmp.tools[""] = a.cmp.tools["t1"]
+	a.settingsTree["whisper"] = map[string]any{"enabled": true}
+	a.settingsTree["chat"] = map[string]any{"incognitoByDefault": true}
+	var btn ui.Rect
+	for _, w := range []int{1200, 519, 520} {
+		tt.SetSize(w, 650)
+		narrowSettle(tt)
+		field, p, incognito := narrowFind(t, tt, cmpFieldName(true)), narrowFind(t, tt, project), narrowFind(t, tt, "Incognito Mode")
+		btn = narrowFind(t, tt, "Model: "+model)
+		m, visible := tt.Find(model)
+		if field.W != float32(min(820, w-52)) || (w == 1200 && (p.W <= 78 || m.W <= 200)) ||
+			p.W < 24 || p.X+p.W > btn.X || btn.W < 29 || btn.X+btn.W > incognito.X ||
+			visible != (w >= 520) || (visible && (m.W < 24 || m.X+m.W+iconSize > btn.X+btn.W)) {
+			t.Errorf("w=%d: field %v, project %v, model %v in %v, incognito %v", w, field, p, m, btn, incognito)
+		}
+	}
+	tt.ClickAt(cmpCardsCenter(btn))
+	narrowSettle(tt)
+	narrowFind(t, tt, "m")
+}
 
 // A pointer run across the composer's toolbar never stacks its cards
 // (X: @Xezn_w): one is up at a time, at every frame, and the one a

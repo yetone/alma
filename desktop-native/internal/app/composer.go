@@ -21,7 +21,7 @@ type (
 
 // composer is ChatComposer: the queued messages over PromptInput, a
 // rounded form (a file drop target) with the attachments, the textarea
-// and the toolbar. home is the hero's narrow muted variant.
+// and the toolbar. home is the hero's muted variant.
 func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	if a.backendErr != "" {
 		return
@@ -377,7 +377,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			qc := a.qwQuickChat() // QuickChat's toolbar: attach, tools, model
 			// PromptInputTools: min-w-0 overflow-hidden, so a narrow composer
 			// gives up the tools' room and keeps the buttons on the right.
-			ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Padding(cmpRingRoom).Margin(-cmpRingRoom).Gap(3.2).AlignItems(ui.Center).Children(func() {
+			row := ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Padding(cmpRingRoom).Margin(-cmpRingRoom).Gap(3.2).AlignItems(ui.Center)
+			row.Children(func() {
 				attDisabled := noModel || busy
 				tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
 				// The row reads left to right: + with all that can be added
@@ -386,6 +387,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				// it thinks and how full the context is. (X: @LockUrLep: the
 				// paperclip, the project's folder and … were three buttons.)
 				var more ui.Element
+				var project ui.Element
 				if qc {
 					clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
 					if clip.Clicked() && !attDisabled {
@@ -394,7 +396,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				} else {
 					more = a.cmpMore(c, p, key, cmpMoreFor{home: home, tools: tools, project: tools && !sideDock, noFiles: attDisabled, disabled: busy})
 					if tools && !sideDock {
-						a.cmpWorkspace(c, p, key, busy, more)
+						project = a.cmpWorkspace(c, p, key, busy, more, home)
 					}
 					a.cmpGoalAction(c, p, key, cur, false, more) // held by the server until the turn ends
 					if tools {
@@ -406,14 +408,18 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				} else if tools {
 					a.cmpCaps(c, p, key, busy, more)
 				}
-				a.cmpModelChip(c, p, key, cur, showLabel)
+				model := a.cmpModelChip(c, p, key, cur, showLabel, home)
+				tail := model
 				// Like the model chip, it stays open while a reply streams:
 				// a level picked then is the next turn's (Discord: jym).
 				if m != nil && a.cmpSupportsReasoning(m) && !qc {
-					a.cmpReasoning(c, p, key, m, false)
+					tail = a.cmpReasoning(c, p, key, m, false)
 				}
 				if m != nil && m.Capabilities.ImageOutput && !qc {
-					a.cmpImageAspect(c, p, key, m, busy)
+					tail = a.cmpImageAspect(c, p, key, m, busy)
+				}
+				if home && project.Valid() && model.Valid() {
+					cmpShareLabels(row, project, model, tail, showLabel)
 				}
 				if !home && !qc {
 					a.contextGauge(c, p) // a side chat has it too (Discord: Kayphoon)
@@ -689,9 +695,20 @@ func cmpChipLogoColor(p *theme.Palette, ptype, picon string) ui.Color {
 	return p.Foreground
 }
 
+// Reserve equal prefixes after chip chrome so flex shares the rest cleanly.
+func cmpShareLabels(row, project, model, tail ui.Element, showLabel bool) {
+	r, t := row.LayoutBounds(), tail.LayoutBounds()
+	room := project.LayoutBounds().W + model.LayoutBounds().W + r.X + r.W - cmpRingRoom - t.X - t.W
+	modelChrome := m2If(showLabel, float32(60), 20)
+	if prefix := min(40, (room-28-modelChrome)/2); prefix > 0 {
+		project.MinWidth(28 + prefix).Shrink(1)
+		model.MinWidth(modelChrome + prefix)
+	}
+}
+
 // cmpModelChip is PromptInputModelCombobox's trigger: the provider logo,
 // the model's label and a chevron.
-func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, showLabel bool) {
+func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, showLabel, home bool) (named ui.Element) {
 	label := ""
 	ptype, picon := "", ""
 	for i := range a.cmp.models {
@@ -737,7 +754,11 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		// what gives up room in a narrow toolbar (truncate): it ends in an
 		// ellipsis instead of being cut off at the toolbar's edge.
 		if showLabel || ptype == "" {
-			lbl := ui.Text(c.Key("lbl"), label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MaxWidth(200).MinWidth(0)
+			lbl := ui.Text(c.Key("lbl"), label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).MarginStart(m2If(ptype != "", float32(5), 0)).MaxLines(1).Ellipsis("…").MinWidth(0)
+			if !home {
+				lbl.MaxWidth(200)
+			}
+			named = b
 			mcBlurSettle(c, lbl, label, false)
 		}
 		if showLabel {
@@ -753,6 +774,7 @@ func (a *App) cmpModelChip(c *ui.Context, p *theme.Palette, key, cur string, sho
 		}
 	}
 	a.cmpModelMenu(c, p, b, key, cur)
+	return named
 }
 
 // contextGauge is ContextGauge: a 14px ring and the used percentage.
