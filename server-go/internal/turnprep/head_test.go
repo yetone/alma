@@ -24,6 +24,8 @@ func TestComposeHead(t *testing.T) {
 	for _, tc := range []struct {
 		name, prompt, sys, dyn, once, why string
 	}{
+		{"chip body without automatic picks", `{` + base + `,"skills":{"result":{"skillIds":[],"prompt":"","instructions":["BODY"]}},"project":{"result":""},"refs":{"result":""}}`,
+			"BASE+GUIDE", "DYN", "BODY|<time_clues>\nCLUES\n</time_clues>", ""},
 		{"all", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK"}},"channel":{"result":{"system":"+CH","dynamic":"+CD"}},"project":{"result":"PROJ"},"refs":{"result":"REFS"}}`,
 			"BASE+GUIDE+SK+CH\n\nPROJ", "DYN+CD", "<time_clues>\nCLUES\n</time_clues>|REFS", ""},
 		{"picks, time clues and references are once blocks", `{` + base + `,"skills":{"result":{"skillIds":["a"],"prompt":"+SK","picked":"<available_skills>\nA\n</available_skills>"}},"project":{"result":""},"refs":{"result":"<referenced_objects>\nRULES\n\nCARDS\n\nMORE\n</referenced_objects>"}}`,

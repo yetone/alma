@@ -152,6 +152,13 @@ func ComposeHead(prompt, guide *jsonx.Object) (*Head, string) {
 	if picked, _ := sko.Val("picked").(string); picked != "" {
 		once = append(once, picked)
 	}
+	if blocks, ok := sko.Val("instructions").([]any); ok {
+		for _, block := range blocks {
+			if s, ok := block.(string); ok && s != "" {
+				once = append(once, s)
+			}
+		}
+	}
 	// channel: asked only for a channel source; absent means no channel text.
 	if prompt.Has("channel") {
 		ch, ok := sectionResult(prompt, "channel")

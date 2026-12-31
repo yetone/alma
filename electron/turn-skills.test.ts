@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createOpenAI } from '@ai-sdk/openai';
+import { generateText, type ModelMessage } from 'ai';
+import { placeTurnContexts } from './turnContext';
 import type { Skill } from './skills/skillsManager';
 
 let mockSkills: Skill[] = [];
@@ -35,7 +38,7 @@ vi.mock('./skills/skillsManager', () => ({
     },
 }));
 
-import { OTHER_SKILLS_INTRO, turnSkills, type TurnSkillsRequest } from './turn-skills';
+import { buildTurnSkills, manualSkillIds, OTHER_SKILLS_INTRO, turnSkills, type TurnSkillsRequest } from './turn-skills';
 
 function makeSkill(over: Partial<Skill> & { id: string; name: string }): Skill {
     return {
@@ -64,6 +67,49 @@ function baseReq(over: Partial<TurnSkillsRequest> = {}): TurnSkillsRequest {
         ...over,
     };
 }
+
+describe('composer skill chips', () => {
+    const pdf = makeSkill({ id: 's1', name: 'pdf', content: 'SYNTHETIC-PDF-BODY' });
+    const off = makeSkill({ id: 's2', name: 'off', enabled: false, content: 'DISABLED-BODY' });
+    beforeEach(() => {
+        mockSkills = [pdf, off];
+        mockMessages = [];
+    });
+
+    it('delivers the body once in a model request even with zero automatic picks', async () => {
+        const text = '请用 <pdf> 检查 <pdf>，费用 $19.99，变量 $HOME';
+        const chip = { id: 's1', name: 'pdf' };
+        const ids = manualSkillIds(text, [chip, chip, off, null, { id: 'unknown', name: 'pdf' }]);
+        const skills = await buildTurnSkills(baseReq({ manualSkillIds: ids }));
+        const messages: ModelMessage[] = [{ role: 'user', content: text }];
+        placeTurnContexts(messages, ['u1'], new Map(), { memory: '', dynamic: '', fileMemory: '', once: skills.instructions ?? [] });
+        // 在 SDK 序列化后截获请求，不打开网络连接。
+        let request = '';
+        const provider = createOpenAI({
+            apiKey: 'synthetic',
+            baseURL: 'https://synthetic.invalid/v1',
+            fetch: async (_url, init) => {
+                request = String(init?.body);
+                return Response.json({ choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] });
+            },
+        });
+        await generateText({ model: provider.chat('synthetic'), system: skills.prompt, messages, maxRetries: 0 });
+        const sent = JSON.parse(request).messages.find((m: ModelMessage) => m.role === 'user').content;
+        expect(sent).toContain(text);
+        expect(sent.match(/SYNTHETIC-PDF-BODY/g)).toHaveLength(1);
+        expect(request).not.toContain('DISABLED-BODY');
+        expect(skills.prompt).not.toContain(pdf.content);
+        expect(skills.skillIds).toEqual([]);
+    });
+
+    it('requires a matching chip and respects the skill, project and chat gates', () => {
+        expect(manualSkillIds('$pdf $HOME $45', [pdf])).toEqual([]);
+        expect(manualSkillIds('<pdf> <off>', [off, { id: 's1', name: 'off' }, null])).toEqual([]);
+        for (const gate of [{ allow: new Set(['other']) }, { forceNoTools: true }, { auto: false, threadSkillIds: [] }, { auto: false, threadSkillIds: ['other'] }]) {
+            expect(turnSkills(baseReq({ ...gate, manualSkillIds: ['s1', 's2', 'missing'] })).instructions).toBeUndefined();
+        }
+    });
+});
 
 describe('turnSkills: prompt cache stability', () => {
     beforeEach(() => {

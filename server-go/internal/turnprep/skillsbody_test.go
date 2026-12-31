@@ -7,6 +7,18 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
+func TestSkillsBodyChips(t *testing.T) {
+	in := SkillsBodyInputs{RawUserText: "请用 <pdf> <pdf> <off> $HOME $19.99", NoToolModel: true,
+		Enabled: []OfferedSkill{{ID: "s1", Name: "pdf", Offered: true}, {ID: "s2", Name: "other", Offered: true}},
+		SlashSelectedSkills: []any{nil, parse(t, `{"id":"s1","name":"pdf"}`), parse(t, `{"id":"s2","name":"other"}`),
+			parse(t, `{"id":"s1","name":"off"}`), parse(t, `{"id":"old","name":"pdf"}`)},
+	}
+	b := SkillsBody(in)
+	if b.Why != "" || string(jsonx.Marshal(obj(b.Value).Val("manualSkillIds"))) != `["s1"]` {
+		t.Fatalf("body %s: %s", jsonx.Marshal(b.Value), b.Why)
+	}
+}
+
 func TestSkillsBody(t *testing.T) {
 	base := func() SkillsBodyInputs {
 		return SkillsBodyInputs{ThreadID: "t1", WorkspacePath: "/w", HasThread: true, RawUserText: "make slides",

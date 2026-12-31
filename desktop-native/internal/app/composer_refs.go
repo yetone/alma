@@ -377,7 +377,10 @@ func (a *App) cmpRefWatch(key, text string, ta ui.Element) *cmpRefState {
 	}
 	s.text = text
 	run, q, ok := 0, "", false
-	if b := cmpRuneByte(text, st); b <= len(text) {
+	// @ 的宽松查询允许空格，不能把随后打开的技能菜单盖住。
+	menu := a.cmp.slash
+	inline := menu != nil && menu.key == key && menu.p.open && len(menu.items) > 0 && menu.items[0].inline
+	if b := cmpRuneByte(text, st); !inline && b <= len(text) {
 		run, q, ok = cmpRefRun(text[:b], s.want)
 	}
 	_ = run

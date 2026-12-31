@@ -113,7 +113,9 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 		facts.Source, facts.HasSource = raw(f.Data.Source), true
 	}
 	var zone any
+	var picked []any
 	if md, ok := jsonx.AsObject(raw(f.Data.UserMeta)); ok && md != nil {
+		picked, _ = md.Val("slashSelectedSkills").([]any)
 		facts.CronRunID, facts.HasCronRunID = md.Get("cronRunId")
 		facts.CronAttemptID, facts.HasCronAttemptID = md.Get("cronAttemptId")
 		zone = md.Val("sentAtTimeZone") // the guide's sourceZone (group 4)
@@ -128,7 +130,8 @@ func (e *enteredSends) note(threadID string, frame []byte, entered bool) {
 	botID, _ := raw(f.Data.BotID).(string)
 	roomThreadID, _ := raw(f.Data.RoomThreadID).(string)
 	e.m[threadID] = enteredSend{send: turnprep.EnteredSend{Model: f.Data.Model, Effort: raw(f.Data.Effort), ToolKeys: raw(f.Data.Tools),
-		EnabledMCP: raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
+		SlashSelectedSkills: picked,
+		EnabledMCP:          raw(f.Data.EnabledMCP), HasText: hasText, AtMs: now.UnixMilli(), Facts: facts, SentAtZone: zone,
 		RetryOf: retryOf, Replace: replace, Regenerate: raw(f.Data.Regenerate) == true, NoUser: !jsonx.Truthy(raw(f.Data.User)),
 		Ephemeral: eph, FastMode: raw(f.Data.FastMode), BotID: botID, RoomThreadID: roomThreadID}, at: now}
 }
@@ -500,7 +503,8 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		return turnprep.Body{Why: "not a database provider's model"}
 	}
 	in := turnprep.SkillsBodyInputs{ThreadID: threadID, HasThread: res.Thread != nil, ForceNoTools: settings.IsImageOnlyModelName(modelID) || bi.PlainChat,
-		ACP: turnModelIsACP(ctx, db, e.Model)} // G279c
+		SlashSelectedSkills: e.SlashSelectedSkills,
+		ACP:                 turnModelIsACP(ctx, db, e.Model)} // G279c
 	if bi.Workspace.Path != nil {
 		in.WorkspacePath = *bi.Workspace.Path
 	}
