@@ -185,10 +185,10 @@ func escapeQuotes(s string) string {
 // groupVoiceText is updateGroupVoiceTranscription: the sender's last audio
 // line in the history becomes the transcription, and the chat log gets it.
 func (b *Bot) groupVoiceText(chatID int64, senderName, text string, messageID int64) {
-	if l := b.s.ledger(); l != nil {
+	if l := b.ledger(); l != nil {
 		l.op(obj("call", "voice", "chatId", float64(chatID), "from", senderName, "text", text))
 	}
-	b.s.chatLog(obj("chatId", float64(chatID), "from", senderName, "text", "🎤 \""+text+"\"", "isBot", false,
+	b.chatLog(obj("chatId", float64(chatID), "from", senderName, "text", "🎤 \""+text+"\"", "isBot", false,
 		"timestamp", float64(nowMS()), "messageId", optF(messageID)))
 	b.logf("Group voice transcribed: %s: \"%s\"", senderName, u16cut(text, 50))
 }

@@ -1687,12 +1687,13 @@ func New(cfg Config) *Server {
 				return err
 			},
 			// G39: the whole bot (settings, poll, intake) runs here.
-			BotInGo:  telegramBotInGo(r),
-			Poll:     func(token string) error { return s.Telegram.StartOwned(telegrambridge.OwnedID, token) },
-			StopPoll: func() { s.Telegram.Stop(telegrambridge.OwnedID) },
-			Polling:  func() bool { return s.Telegram.Polling(telegrambridge.OwnedID) },
-			API:      s.Telegram.Call,
-			External: s.routeTelegramToPersonal,
+			BotInGo:    telegramBotInGo(r),
+			Poll:       s.Telegram.StartOwned,
+			StopPoll:   s.Telegram.Stop,
+			Polling:    s.Telegram.Polling,
+			AccountBot: s.telegramAccountBot,
+			API:        s.Telegram.Call,
+			External:   s.routeTelegramToPersonal,
 			// G42: the time clues of a user message the brain adds itself.
 			TimeClues: func(ctx context.Context, id string) error {
 				db := s.DB()
@@ -1956,7 +1957,11 @@ func New(cfg Config) *Server {
 	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord, Telegram: s.chatSendTelegram, Dingtalk: s.Dingtalk.ChatSend, Plugin: s.pluginChatPush}).Register(r) // B93
 	// G23: an idle lazy Node holds no send_voice callback (it runs no turn), so
 	// its op would answer {}; kill switch ALMA_NODE_GEN_LAZY_VOICESEND=1.
-	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" || s.idleFor("VOICESEND") }}).Register(r) // B97
+	voiceSend := &voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" || s.idleFor("VOICESEND") }}
+	if s.TelegramBrain != nil {
+		voiceSend.ThreadVoice = s.TelegramBrain.ThreadVoice
+	}
+	voiceSend.Register(r) // B97
 	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
 	nodeUp := func() bool { return s.Child.Addr() != "" }

@@ -253,6 +253,7 @@
         "windowTitleNeedsInput": "等待你回复",
         "settled": "已标记为完成",
         "unsettled": "已移回{{status}}",
+        "localKeychainRequired": "请允许 Alma 访问登录钥匙串，然后重试。",
         "serverDidNotStart": "Alma 服务没能启动",
         "serverStarting": "正在启动 Alma 服务…",
         "serverNotAnswering": "Alma 服务没有响应",
@@ -3339,6 +3340,13 @@
             "bindingChannelPlaceholder": "例如 987654321"
         },
         "telegram": {
+            "accounts": "机器人账号",
+            "addAccount": "添加账号",
+            "accountHint": "在 Telegram 里继续和机器人的私聊",
+            "accountSetup": "在「机器人与房间」中创建机器人，再到这里添加它专用的 BotFather 令牌。",
+            "accountUnavailable": "机器人已停用或不存在",
+            "removeAccount": "移除 {{name}} 的 Telegram 账号？",
+            "accountAccess": "名单中的用户共享这个机器人的私聊和记忆。留空则任何人都可以访问。",
             "noInactiveSessions": "没有闲置会话",
             "deletedInactiveSessions": "已删除 {{num}} 个闲置会话",
             "deleteByPatternConfirm": "删除标题包含“{{pattern}}”的所有对话？此操作无法撤销",

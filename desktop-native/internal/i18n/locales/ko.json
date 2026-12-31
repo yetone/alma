@@ -253,6 +253,7 @@
         "windowTitleNeedsInput": "입력 필요",
         "settled": "완료로 표시했어요",
         "unsettled": "{{status}} 상태로 되돌렸어요",
+        "localKeychainRequired": "Alma가 로그인 키체인에 접근할 수 있도록 허용한 다음 다시 시도해 주세요.",
         "serverDidNotStart": "Alma 서버가 시작되지 않았어요",
         "serverStarting": "Alma 서버를 시작하는 중…",
         "serverNotAnswering": "Alma 서버가 응답하지 않아요",
@@ -3339,6 +3340,13 @@
             "bindingChannelPlaceholder": "예: 987654321"
         },
         "telegram": {
+            "accounts": "봇 계정",
+            "addAccount": "계정 추가",
+            "accountHint": "Telegram에서 봇과 DM 이어가기",
+            "accountSetup": "봇과 룸에서 봇을 만들고 전용 BotFather 토큰을 여기에 추가하세요.",
+            "accountUnavailable": "봇이 비활성화되었거나 없어요",
+            "removeAccount": "{{name}}의 Telegram 계정을 제거할까요?",
+            "accountAccess": "목록에 있는 모든 사용자가 이 봇의 DM과 메모리를 공유해요. 비워 두면 누구나 접근할 수 있어요.",
             "noInactiveSessions": "비활성 대화가 없습니다",
             "deletedInactiveSessions": "비활성 대화 {{num}}개를 삭제했습니다",
             "deleteByPatternConfirm": "제목에 “{{pattern}}”이(가) 들어간 대화를 모두 삭제할까요? 되돌릴 수 없습니다",

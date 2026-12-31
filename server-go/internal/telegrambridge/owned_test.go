@@ -35,20 +35,20 @@ func (r *ownedRig) cfg(t *testing.T, rt *rtLog, send *sendRec) Config {
 			return o, nil
 		},
 		BotInGo: true,
-		Poll: func(token string) error {
+		Poll: func(_ string, token string) error {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.polls = append(r.polls, token)
 			r.polling = true
 			return nil
 		},
-		StopPoll: func() {
+		StopPoll: func(string) {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.stops++
 			r.polling = false
 		},
-		Polling: func() bool {
+		Polling: func(string) bool {
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			return r.polling

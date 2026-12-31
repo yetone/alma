@@ -49,9 +49,12 @@ type FetchFunc func(ctx context.Context, mode, method, url string, headers []pro
 
 // Service serves the route.
 type Service struct {
-	DB      func() *sql.DB
-	Pending Pending     // nil: the route is Node's
-	NodeUp  func() bool // nil: assumed up
+	// ThreadVoice sends through a dedicated bot account when the originating
+	// thread has one. A failed attempt must not retry with the primary token.
+	ThreadVoice func(threadID, text string) (success, handled bool)
+	DB          func() *sql.DB
+	Pending     Pending     // nil: the route is Node's
+	NodeUp      func() bool // nil: assumed up
 	// Fetch, FFmpeg and the bases are the outside world; tests replace
 	// them (nil / "": the real ones).
 	Fetch          FetchFunc
@@ -131,6 +134,16 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, raw []byte, over 
 	if !isStr || text == "" {
 		answer(w, r, http.StatusBadRequest, false, `Missing "text" field`)
 		return nil
+	}
+	if thread := r.Header.Get("X-Alma-Thread-Id"); thread != "" && s.ThreadVoice != nil {
+		if success, handled := s.ThreadVoice(thread, text); handled {
+			if success {
+				answer(w, r, http.StatusOK, true, "")
+			} else {
+				answer(w, r, http.StatusOK, false, "Telegram voice delivery failed")
+			}
+			return nil
+		}
 	}
 	ctx := r.Context()
 	db := s.DB()

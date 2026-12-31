@@ -159,7 +159,7 @@ func (b *Bot) sendGroupFile(chat float64, kind, path string, data []byte, captio
 	}
 	b.addHistory(int64(chat), "Alma", tag+" "+text, true, nil, nil, nil, nil)
 	if jsTruthy(mid) {
-		b.s.chatLog(obj("chatId", chat, "from", "Alma", "text", "[sent "+kind+"]", "isBot", true, "timestamp", float64(nowMS()), "messageId", mid))
+		b.chatLog(obj("chatId", chat, "from", "Alma", "text", "[sent "+kind+"]", "isBot", true, "timestamp", float64(nowMS()), "messageId", mid))
 	}
 	return mid, nil
 }
@@ -271,11 +271,17 @@ func (s *Service) GroupRoute(ctx context.Context, route string, chat float64, bo
 // ChatSend is go-chat-send-bridge's Telegram branch with the bot here
 // (chatsend.Service.Telegram): ok=false leaves the send to Node.
 func (s *Service) ChatSend(ctx context.Context, req *jsonx.Object) (*jsonx.Object, bool) {
-	b, inactive, ok := s.ownedSender(ctx)
-	if !ok {
-		return nil, false
-	}
-	if inactive {
+	b, _ := s.accountTurn(str(req.Val("threadId")))
+	if b == nil {
+		var inactive, ok bool
+		b, inactive, ok = s.ownedSender(ctx)
+		if !ok {
+			return nil, false
+		}
+		if inactive {
+			return obj("inactive", true), true
+		}
+	} else if s.cfg.Send == nil || s.cfg.SendForm == nil {
 		return obj("inactive", true), true
 	}
 	chat, isNum := req.Val("chatId").(float64)
@@ -320,6 +326,9 @@ func (s *Service) ChatSend(ctx context.Context, req *jsonx.Object) (*jsonx.Objec
 		return nil, false
 	}
 	if errors.Is(err, errDeferred) {
+		if b.accountID() != "" {
+			return obj("failed", true, "message", "Telegram account unavailable"), true
+		}
 		return nil, false
 	}
 	if err != nil {

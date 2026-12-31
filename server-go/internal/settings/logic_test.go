@@ -173,3 +173,21 @@ func TestNormalizeSubagentMaxSteps(t *testing.T) {
 		}
 	}
 }
+
+func TestTelegramAccountList(t *testing.T) {
+	legacy := obj(t, `{"telegram":{"enabled":true,"botToken":"existing","allowedUserIds":["1"]}}`)
+	merged := mergeForUpdate(legacy, obj(t, `{"telegram":{"accounts":[{"botId":"trader","enabled":true,"botToken":"other","allowedUserIds":["2"],"reasoningEffort":"medium"}]}}`))
+	if msg := telegramAccountViolation(merged.Val("telegram")); msg != "" {
+		t.Fatal(msg)
+	}
+	removed := mergeForUpdate(merged, obj(t, `{"telegram":{"accounts":[]}}`))
+	want := `{"enabled":true,"botToken":"existing","allowedUserIds":["1"],"accounts":[]}`
+	if js(removed.Val("telegram")) != want {
+		t.Fatal("legacy settings changed")
+	}
+	for _, raw := range []string{`{"botToken":"shared","accounts":[{"botId":"b","botToken":"shared"}]}`, `{"accounts":[{"botId":"b"},{"botId":"b"}]}`, `{"accounts":[{"botId":"b","allowedUserIds":[5]}]}`} {
+		if telegramAccountViolation(obj(t, raw)) == "" {
+			t.Fatal("accepted ambiguous or unsafe account")
+		}
+	}
+}

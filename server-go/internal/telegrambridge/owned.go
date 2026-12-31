@@ -2,7 +2,9 @@ package telegrambridge
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -65,6 +67,8 @@ type ExternalMsg struct {
 
 // ownedState is the TelegramBot fields of Go's own bot.
 type ownedState struct {
+	dmMu    sync.Mutex    // serialize initial generation vs steering on the shared DM
+	account *jsonx.Object // nil for the original Telegram account
 	token   string
 	allowed map[string]bool // allowedUserIds: Set.has(String(userId)) matches string entries only
 	ownerID string          // settings.telegram.ownerId
@@ -79,12 +83,13 @@ type ownedState struct {
 type ownedRun struct {
 	bot    *Bot
 	cancel context.CancelFunc
+	sig    string
 }
 
 type ownedCtl struct {
-	mu  sync.Mutex // one start/stop at a time
-	run *ownedRun
-	sig string // the telegram settings the running bot was made from
+	mu     sync.Mutex // one start/stop at a time
+	runs   map[string]*ownedRun
+	closed bool
 }
 
 // Boot starts Go's own bot from the stored settings (server start).
@@ -107,40 +112,64 @@ func (s *Service) SettingsWritten(prev, cur *jsonx.Object) {
 	go s.Restart()
 }
 
-// Restart is restartTelegramBot: stop, then initializeTelegramBot.
+// Restart reconciles by bot ID. Editing an account must not interrupt a
+// generation on another account, including the original single-token bot.
 func (s *Service) Restart() {
 	s.own.mu.Lock()
 	defer s.own.mu.Unlock()
-	s.stopOwnedLocked()
-	s.initOwnedLocked()
+	if s.own.closed || s.cfg.Settings == nil || s.cfg.Poll == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	st, err := s.cfg.Settings(ctx)
+	if err != nil {
+		s.cfg.Logf("[TelegramBot] Init error: %v", err)
+		return
+	}
+	if s.own.runs == nil {
+		s.own.runs = make(map[string]*ownedRun)
+	}
+	accounts := telegramAccounts(st)
+	for id, run := range s.own.runs {
+		if account := accounts[id]; account == nil || run.sig != string(jsonx.Marshal(account)) {
+			s.stopOwnedLocked(id, run)
+		}
+	}
+	for id, account := range accounts {
+		if s.own.runs[id] == nil {
+			s.startAccount(id, account)
+		}
+	}
 }
 
-// StopOwned ends Go's own bot (shutdown).
 func (s *Service) StopOwned() {
 	s.own.mu.Lock()
 	defer s.own.mu.Unlock()
-	s.stopOwnedLocked()
+	s.own.closed = true
+	for id, run := range s.own.runs {
+		s.stopOwnedLocked(id, run)
+	}
 }
 
-func (s *Service) stopOwnedLocked() {
-	r := s.own.run
-	if r == nil {
-		return
-	}
-	s.own.run = nil
+func (s *Service) stopOwnedLocked(id string, r *ownedRun) {
+	delete(s.own.runs, id)
 	r.cancel()
 	if s.cfg.StopPoll != nil {
-		s.cfg.StopPoll()
+		s.cfg.StopPoll(id)
 	}
 	s.mu.Lock()
-	if s.bots[OwnedID] == r.bot {
-		delete(s.bots, OwnedID)
+	if s.bots[id] == r.bot {
+		delete(s.bots, id)
 	}
 	s.mu.Unlock()
 	r.bot.stop()
 	select {
 	case <-r.bot.own.done:
 	case <-time.After(5 * time.Second):
+	}
+	if id != OwnedID {
+		r.bot.closeLedger()
 	}
 	s.cfg.Logf("[MessageBridge] Stopped")
 }
@@ -174,29 +203,78 @@ func telegramSettings(st *jsonx.Object) (enabled bool, token string, allowed map
 	return
 }
 
-func (s *Service) initOwnedLocked() {
-	if s.cfg.Settings == nil || s.cfg.Poll == nil {
-		return
+// telegram.accounts extends the legacy top-level account. The persistent
+// profile's ID is the poll key, never a credential or an array index.
+func telegramAccounts(st *jsonx.Object) map[string]*jsonx.Object {
+	out := make(map[string]*jsonx.Object)
+	tg, ok := jsonx.AsObject(get(st, "telegram"))
+	if !ok {
+		return out
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	st, err := s.cfg.Settings(ctx)
-	cancel()
-	if err != nil {
-		s.cfg.Logf("[TelegramBot] Init error: %v", err)
-		return
+	main := tg.Clone()
+	main.Delete("accounts")
+	seen := map[string]bool{}
+	if enabled, token, _, _ := telegramSettings(st); enabled && token != "" {
+		out[OwnedID] = main
+		seen[strings.TrimSpace(token)] = true
 	}
-	enabled, token, allowed, ownerID := telegramSettings(st)
-	if !enabled || token == "" {
-		return
+	for _, raw := range asList(tg.Val("accounts")) {
+		a, ok := jsonx.AsObject(raw)
+		if !ok || a.Val("enabled") != true {
+			continue
+		}
+		botID := strings.TrimSpace(str(a.Val("botId")))
+		token := strings.TrimSpace(str(a.Val("botToken")))
+		id := OwnedID + ":" + botID
+		if botID == "" || token == "" || seen[token] || out[id] != nil {
+			continue
+		}
+		// A malformed allowlist must not turn into public access.
+		ids, valid := a.Val("allowedUserIds").([]any)
+		if a.Has("allowedUserIds") && !valid {
+			continue
+		}
+		for _, v := range ids {
+			if str(v) == "" {
+				valid = false
+				break
+			}
+		}
+		if !valid && len(ids) > 0 {
+			continue
+		}
+		a = a.Clone()
+		a.Set("botToken", token)
+		a.Set("botId", botID)
+		out[id], seen[token] = a, true
 	}
-	s.reloadLedger()
-	b := newBot(s, OwnedID)
+	return out
+}
+
+func (s *Service) startAccount(id string, account *jsonx.Object) {
+	_, token, allowed, ownerID := telegramSettings(obj("telegram", account))
+	gate := groupGatePath()
+	if id == OwnedID {
+		s.reloadLedger()
+	} else if gate != "" {
+		// Never inherit invites made to a different Telegram bot.
+		gate = fmt.Sprintf("%s.%x", gate, sha256.Sum256([]byte(token)))
+	}
+	b := newBot(s, id)
 	b.own = &ownedState{token: token, allowed: allowed, ownerID: ownerID, queue: make(chan any, 1024), done: make(chan struct{}),
-		gate: newGroupGate(groupGatePath())}
+		gate: newGroupGate(gate)}
+	if id != OwnedID {
+		b.own.account = account
+		// Encode untrusted settings before using them in a filesystem path.
+		b.accountHistory = &accountHistory{dir: fmt.Sprintf("telegram-%x", sha256.Sum256([]byte(id))), logf: s.cfg.Logf}
+		if b.groups != nil && b.groups.dir != "" {
+			b.groups.dir = filepath.Join(b.groups.dir, b.dir)
+		}
+	}
 	s.identify(b)
 	s.mu.Lock()
-	old := s.bots[OwnedID]
-	s.bots[OwnedID] = b
+	old := s.bots[id]
+	s.bots[id] = b
 	s.mu.Unlock()
 	if old != nil {
 		old.stop()
@@ -205,12 +283,14 @@ func (s *Service) initOwnedLocked() {
 	if b.groups != nil {
 		go b.initGroupMetaFromLogs()
 	}
-	go b.seedGroups()
+	if id == OwnedID {
+		go b.seedGroups()
+	}
 	rctx, rcancel := context.WithCancel(context.Background())
-	run := &ownedRun{bot: b, cancel: rcancel}
-	s.own.run = run
+	run := &ownedRun{bot: b, cancel: rcancel, sig: string(jsonx.Marshal(account))}
+	s.own.runs[id] = run
 	go b.ownedWorker(rctx)
-	if err := s.cfg.Poll(token); err != nil {
+	if err := s.cfg.Poll(id, token); err != nil {
 		s.cfg.Logf("[TelegramBot] Failed to start: %v", err)
 	}
 	go s.ownedHealth(rctx, run)
@@ -248,12 +328,14 @@ func (s *Service) ownedHealth(ctx context.Context, run *ownedRun) {
 			return
 		case <-t.C:
 		}
-		if s.cfg.Polling != nil && !s.cfg.Polling() && ctx.Err() == nil {
+		s.own.mu.Lock()
+		if s.cfg.Polling != nil && ctx.Err() == nil && !s.cfg.Polling(run.bot.id) {
 			s.cfg.Logf("[MessageBridge] Bot polling died unexpectedly, restarting...")
-			if err := s.cfg.Poll(run.bot.own.token); err != nil {
+			if err := s.cfg.Poll(run.bot.id, run.bot.own.token); err != nil {
 				s.cfg.Logf("[MessageBridge] Failed to restart bot polling: %v", err)
 			}
 		}
+		s.own.mu.Unlock()
 	}
 }
 
@@ -367,7 +449,7 @@ func (b *Bot) privateMessage(ctx context.Context, u, msg any) {
 	ownerID := b.ownerTelegramID()
 	fromOwner := ownerID != "" && strconv.FormatInt(userID, 10) == ownerID
 	if fromOwner && username != "" {
-		if l := b.s.ledger(); l != nil {
+		if l := b.ledger(); l != nil {
 			l.op(obj("call", "owner", "username", username))
 		}
 	}
@@ -378,7 +460,7 @@ func (b *Bot) privateMessage(ctx context.Context, u, msg any) {
 		if text == "" {
 			text = str(get(msg, "caption"))
 		}
-		if text != "" && !jsTruthy(get(from, "is_bot")) {
+		if b.own.account == nil && text != "" && !jsTruthy(get(from, "is_bot")) {
 			name := strings.Join(nonEmpty(str(get(from, "first_name")), str(get(from, "last_name"))), " ")
 			if name == "" {
 				name = or2(username, strconv.FormatInt(userID, 10))
@@ -471,7 +553,7 @@ func (b *Bot) addressed(ctx context.Context, msg any, isGroup bool) {
 	}
 	if !isGroup {
 		text = "[msg:" + strconv.FormatInt(messageID, 10) + "] " + text
-		b.s.chatLog(obj("chatId", chatID, "from", sn, "text", raw, "isBot", false, "timestamp", float64(nowMS()),
+		b.chatLog(obj("chatId", chatID, "from", sn, "text", raw, "isBot", false, "timestamp", float64(nowMS()),
 			"messageId", optF(messageID), "userId", userID, "username", nilIfEmpty(username)))
 	}
 	m := inboundMessage{chatID: chatID, userID: userID, text: text, username: username, messageID: messageID, imagePaths: imagePaths, topicID: topicID}
@@ -513,11 +595,10 @@ var logSenderRe = lazyre.New(`\[([^\]]+)\]:`)
 // with logs under groups/ gets its members (the log's senders), its last
 // activity and its title (getChat), then README.md is written.
 func (b *Bot) initGroupMetaFromLogs() {
-	home, err := os.UserHomeDir()
-	if err != nil {
+	dir := b.groups.dir
+	if dir == "" {
 		return
 	}
-	dir := filepath.Join(home, ".config", "alma", "groups")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return

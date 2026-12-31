@@ -15,9 +15,22 @@ import (
 	"time"
 )
 
+type fa6Listener struct{ port, pid int }
+
+// Supplied by fa6_sockets_darwin.go.
+var fa6MacListeners func(int) []fa6Listener
+
 // fa6ListenerPid is the process listening on 127.0.0.1:port, or 0 when
-// none or it cannot be told: lsof on macOS, /proc on Linux.
+// none or it cannot be told: socket descriptors on macOS, /proc on Linux.
 func fa6ListenerPid(port int) int {
+	if runtime.GOOS == "darwin" {
+		for _, l := range fa6MacListeners(0) {
+			if l.port == port {
+				return l.pid
+			}
+		}
+		return 0
+	}
 	if runtime.GOOS == "linux" {
 		inodes := fa6ProcListening(func(p int) bool { return p == port })
 		if len(inodes) == 0 {
@@ -43,6 +56,14 @@ func fa6ListenerPid(port int) int {
 // fa6ListenPorts are the TCP ports pid listens on.
 func fa6ListenPorts(pid int) []int {
 	var ports []int
+	if runtime.GOOS == "darwin" {
+		for _, l := range fa6MacListeners(pid) {
+			if l.pid == pid {
+				ports = append(ports, l.port)
+			}
+		}
+		return ports
+	}
 	if runtime.GOOS == "linux" {
 		mine := map[string]bool{}
 		for _, in := range fa6ProcSockets(pid) {
@@ -76,8 +97,33 @@ func fa6Lsof(args ...string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	out, _ := exec.CommandContext(ctx, lsof, append([]string{"-nP", "-a"}, args...)...).Output()
-	return string(out)
+	cmd := exec.CommandContext(ctx, lsof, append([]string{"-nP", "-a"}, args...)...)
+	return fa6BoundedLookup(ctx, func() string { out, _ := cmd.Output(); return string(out) })
+}
+
+// CommandContext sends a signal at the deadline, but Wait can still block
+// inside the kernel. Keep at most one outstanding scan and let its goroutine
+// reap it after the kernel releases it. A timed-out scan proves no ownership.
+var fa6ScanSlot = make(chan struct{}, 1)
+
+func fa6BoundedLookup[T any](ctx context.Context, lookup func() T) T {
+	var zero T
+	select {
+	case fa6ScanSlot <- struct{}{}:
+	case <-ctx.Done():
+		return zero
+	}
+	result := make(chan T, 1)
+	go func() {
+		defer func() { <-fa6ScanSlot }()
+		result <- lookup()
+	}()
+	select {
+	case out := <-result:
+		return out
+	case <-ctx.Done():
+		return zero
+	}
 }
 
 // fa6ProcListening maps the inodes of listening TCP sockets whose port

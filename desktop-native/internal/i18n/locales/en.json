@@ -253,6 +253,7 @@
         "windowTitleNeedsInput": "Needs input",
         "settled": "Marked as Done",
         "unsettled": "Moved back to {{status}}",
+        "localKeychainRequired": "Allow Alma to access the login Keychain, then retry.",
         "serverDidNotStart": "The Alma server didn't start",
         "serverStarting": "Starting the Alma server…",
         "serverNotAnswering": "The Alma server isn't answering",
@@ -3341,6 +3342,13 @@
             "bindingChannelPlaceholder": "e.g. 987654321"
         },
         "telegram": {
+            "accounts": "Bot accounts",
+            "addAccount": "Add account",
+            "accountHint": "Continue a bot’s DM in Telegram",
+            "accountSetup": "Create a bot in Bots & Rooms, then add its own BotFather token here.",
+            "accountUnavailable": "Bot disabled or missing",
+            "removeAccount": "Remove the Telegram account for {{name}}?",
+            "accountAccess": "Everyone listed shares this bot’s DM and memory. An empty list lets anyone in.",
             "noInactiveSessions": "No inactive chats found",
             "deletedInactiveSessions": "Inactive chats deleted: {{num}}",
             "deleteByPatternConfirm": "Delete every chat whose title contains “{{pattern}}”? This can’t be undone",

@@ -235,3 +235,40 @@ func TestBotNewChatOfAlmaMovesHerMainOn(t *testing.T) {
 		t.Fatalf("past: %v", past[0])
 	}
 }
+
+func TestTelegramAccountBotResolvesCurrentDM(t *testing.T) {
+	ctx := context.Background()
+	s, db, _ := botChatServer(t)
+	model := "p:custom"
+	bot, err := s.Bots.Registry.CreateBot(ctx, bots.CreateBotInput{Name: "Trader", Slug: "trader", Model: &model})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bd, ok := s.telegramAccountBot(ctx, bot.ID)
+	if !ok || bd.BotID != bot.ID || bd.ThreadID == "" || bd.Model != model {
+		t.Fatal(bd)
+	}
+	soul, memory, _ := s.threadBotPrompt(ctx, bd.ThreadID)
+	if soul != bot.SoulPath || memory == "" || memory != s.Bots.Registry.MemoryDir(bot) {
+		t.Fatal("wrong DM identity or memory")
+	}
+	sayInChat(t, db, bd.ThreadID, "m1", "user", "test", "2026-01-01T00:00:00Z")
+	fresh, _ := s.Bots.Registry.GetBot(ctx, bot.ID)
+	if fresh.DmThreadID == nil || *fresh.DmThreadID != bd.ThreadID {
+		t.Fatal("not the app DM")
+	}
+	newID, _, _, err := s.newBotChat(ctx, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := s.telegramAccountBot(ctx, bot.ID); !ok || got.ThreadID != newID || newID == bd.ThreadID {
+		t.Fatal("stale DM")
+	}
+	off := false
+	if _, err := s.Bots.Registry.UpdateBot(ctx, bot.ID, bots.UpdateBotInput{Enabled: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.telegramAccountBot(ctx, bot.ID); ok {
+		t.Fatal("disabled bot accepted")
+	}
+}

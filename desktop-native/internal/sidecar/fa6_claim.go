@@ -131,9 +131,18 @@ func fa6ClaimInfo(ctx context.Context, base string, port int, opts Options) (att
 		}
 		return false, false
 	}
-	if !healthy && os.Getenv("ALMA_SERVER_CMD") == "" && fa6Daemon.supported() && !fa6Held(port) {
+	// An empty port has no owner to identify. On macOS even a filtered
+	// lsof can get stuck in proc_pidfdinfo while checking unrelated files.
+	if !healthy && !fa6Held(port) {
+		if os.Getenv("ALMA_SERVER_CMD") != "" || !fa6Daemon.supported() {
+			return false, false
+		}
 		if fa6StartInstalledDaemon(ctx, base, port, opts) {
 			return true, true
+		}
+		// A daemon may have bound the port while we were waiting.
+		if !fa6Held(port) {
+			return false, false
 		}
 	}
 	pid := fa6ListenerPid(port)

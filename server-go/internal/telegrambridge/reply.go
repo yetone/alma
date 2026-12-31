@@ -254,6 +254,12 @@ func (b *Bot) handleGenerationCompleted(threadID, assistantMessageID, source str
 	if g == nil {
 		at, steered := b.steered[threadID]
 		steerPending := steered && nowMS()-at < 30*60*1000
+		// Every bridge sees every thread's completions. A dedicated
+		// account may only answer turns it actually started or steered.
+		if b.accountID() != "" && !steerPending {
+			b.mu.Unlock()
+			return
+		}
 		recent := b.recentlySent[threadID]
 		if assistantMessageID == "" && recent && !steerPending {
 			b.mu.Unlock()
@@ -436,7 +442,7 @@ func (b *Bot) completeGeneration(threadID string, g *gen, assistantMessageID str
 		case <-b.ctx.Done():
 			return
 		}
-		_ = b.wsSend("generate_response", obj(
+		_ = b.sendTurn(g.chatID, "generate_response", obj(
 			"threadId", threadID,
 			"userMessage", userMessage([]any{obj("type", "text", "text", "[System: You just promised to do something in your last message. Execute it NOW using your tools. Do not reply with more text about what you will do — just do it. After completing, send a brief confirmation of what you did.]")}),
 			"source", "system-commitment-followup",
@@ -720,7 +726,7 @@ func (b *Bot) handleGenerationError(threadID string, g *gen, rawError, model str
 				if id, ok := get(v, "lastAssistantId").(string); ok {
 					retryOf = id
 				}
-				_ = b.wsSend("generate_response", obj("threadId", threadID, "model", retryModel, "userMessage", nil, "retryOfMessageId", retryOf, "source", src))
+				_ = b.sendTurn(g.chatID, "generate_response", obj("threadId", threadID, "model", retryModel, "userMessage", nil, "retryOfMessageId", retryOf, "source", src))
 				b.mu.Lock()
 				ng := &gen{chatID: g.chatID, threadID: threadID, userMessageID: g.userMessageID, topicID: g.topicID,
 					stopTyping: g.stopTyping, userMessageText: g.userMessageText, startTime: nowMS()}
@@ -736,7 +742,7 @@ func (b *Bot) handleGenerationError(threadID string, g *gen, rawError, model str
 		}
 	}
 
-	if tooLongRe.MatchString(rawError) {
+	if tooLongRe.MatchString(rawError) && !(b.accountID() != "" && g.chatID > 0) {
 		b.mu.Lock()
 		umt := g.userMessageText
 		b.mu.Unlock()
@@ -756,7 +762,7 @@ func (b *Bot) handleGenerationError(threadID string, g *gen, rawError, model str
 				delete(b.gens, threadID)
 			}
 			b.mu.Unlock()
-			_ = b.wsSend("generate_response", obj("threadId", newID, "model", or(get(v, "model"), nil), "userMessage", nil, "source", src))
+			_ = b.sendTurn(g.chatID, "generate_response", obj("threadId", newID, "model", or(get(v, "model"), nil), "userMessage", nil, "source", src))
 			return
 		}
 	}

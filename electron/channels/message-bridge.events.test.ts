@@ -17,6 +17,7 @@ vi.mock('../database-sqlite', () => ({
     databaseService: {
         getSqlite: mocks.sqlite,
         getThreadById: mocks.thread,
+        getMessagesByThreadId: vi.fn(() => []),
         getChannelMappingsByThreadId: mocks.mappings,
         createThread: mocks.create,
         setActiveChannelMapping: mocks.remap,
@@ -42,6 +43,14 @@ function fixture() {
 }
 
 describe('Telegram bridge event ownership and recovery', () => {
+    it('keeps delegated media and sends on the originating Telegram account', () => {
+        const main = MessageBridge.headless({ enabled: true, botToken: 'first' }, 1);
+        const trader = MessageBridge.headless({ enabled: true, botToken: 'second' }, 1, undefined, 'go-telegram:trader');
+        expect(main['goBrainId']).toBe('go-telegram');
+        expect(trader['goBrainId']).toBe('go-telegram:trader');
+        expect(trader.botToken).toBe('second');
+        expect(trader['bot']).not.toBe(main['bot']);
+    });
     it('ignores malformed envelopes without clearing or changing a live generation', () => {
         const { bridge, generation } = fixture();
         for (const value of [null, [], {}, { type: 'message_delta', data: null }, { type: 'generation_completed', data: { threadId: 42 } }]) {
@@ -83,7 +92,10 @@ describe('Telegram bridge event ownership and recovery', () => {
         });
         expect(generation.accumulatedText).toBe('Short answer from the mock.');
         // The first tool call sends the text so far, whole.
-        bridge['handleWsMessage']({ type: 'message_delta', data: { threadId: 'owned', messageId: 'a1', deltas: [{ type: 'part_add', part: { type: 'tool-Bash' } }] } });
+        bridge['handleWsMessage']({
+            type: 'message_delta',
+            data: { threadId: 'owned', messageId: 'a1', deltas: [{ type: 'part_add', part: { type: 'tool-Bash' } }] },
+        });
         expect(bot.sendMessage).toHaveBeenCalledWith(-100123, 'Short answer from the mock.', undefined, undefined, undefined);
     });
     it('sends nothing for NO_REPLY', async () => {

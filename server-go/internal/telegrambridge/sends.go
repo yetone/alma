@@ -107,7 +107,7 @@ func splitTelegramPlainText(text string, maxRunes int) []string {
 }
 
 func (b *Bot) recordSentText(chat float64, text string, mid any) {
-	l := b.s.ledger()
+	l := b.ledger()
 	if l == nil {
 		return
 	}
@@ -127,7 +127,7 @@ func (b *Bot) recordSentText(chat float64, text string, mid any) {
 		if mid != nil {
 			line.Set("messageId", mid)
 		}
-		b.s.chatLog(line)
+		b.chatLog(line)
 	}
 	l.replied(int64(chat))
 }
@@ -218,7 +218,7 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 	switch method {
 	case "sendRichMessage": // (chatId, richMessage, replyToMessageId, messageThreadId, replyMarkup, logText)
 		richMsg, isObj := jsonx.AsObject(arg(1))
-		l := b.s.ledger()
+		l := b.ledger()
 		if !chatOK || chat == 0 || !isObj || l == nil || (chat > 0 && !chatLogInGo()) || (chat < 0 && b.groups == nil) {
 			return nil, false, nil
 		}
@@ -255,7 +255,7 @@ func (b *Bot) goBotCall(method string, args []any) (result any, handled bool, er
 		return nil, true, nil
 	case "sendMessage": // (chatId, text, parseMode, replyToMessageId, messageThreadId)
 		text, isStr := arg(1).(string)
-		l := b.s.ledger()
+		l := b.ledger()
 		if !chatOK || chat == 0 || !isStr || l == nil || (chat > 0 && !chatLogInGo()) || (chat < 0 && b.groups == nil) {
 			return nil, false, nil
 		}

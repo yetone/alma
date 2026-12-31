@@ -40,6 +40,11 @@ func (s *Service) reactionSet(w http.ResponseWriter, r *http.Request, raw []byte
 		httpx.JSON(w, r, http.StatusBadRequest, obj("success", false, "error", `Missing "emoji" field`))
 		return nil
 	}
+	if b, turn := s.accountTurn(r.Header.Get("X-Alma-Thread-Id")); b != nil {
+		v, err := b.botCall("setReaction", turn.chatID, or(in.Val("messageId"), turn.userMessageID), emoji)
+		httpx.JSON(w, r, http.StatusOK, obj("success", err == nil && jsTruthy(v), "emoji", emoji))
+		return nil
+	}
 	success, handled := s.PendingReaction(emoji, in.Val("messageId"))
 	if !handled {
 		return httpx.ErrDefer

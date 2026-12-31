@@ -23,6 +23,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -102,9 +104,9 @@ type Config struct {
 	// is one Bot API call with its parsed answer, and External gets the
 	// messages the bot will not answer (the personal agent's inbox).
 	BotInGo  bool
-	Poll     func(token string) error
-	StopPoll func()
-	Polling  func() bool
+	Poll     func(id, token string) error
+	StopPoll func(id string)
+	Polling  func(id string) bool
 	API      func(ctx context.Context, token, method string, body []byte) (any, error)
 	External func(ExternalMsg)
 	// ResolveGroupBot routes group messages to a joined multi-bot persona.
@@ -112,6 +114,8 @@ type Config struct {
 	// BoundChannel is the chat's partner binding (chanbind): a bound
 	// chat's messages go to the bot's DM thread.
 	BoundChannel chanbind.Resolver
+	// AccountBot resolves a persistent bot by immutable ID, independently of chat bindings.
+	AccountBot func(context.Context, string) (chanbind.Binding, bool)
 }
 
 // Service holds the bots Node has handed over, by id.
@@ -120,19 +124,35 @@ type Service struct {
 	mu   sync.Mutex
 	bots map[string]*Bot
 
+	*accountHistory // original account, including Node-owned polls
+	pend            pending
+	own             ownedCtl
+}
+
+// Chat IDs and message IDs are local to an account. Keep both the files
+// and their pending writes scoped to that same account.
+type accountHistory struct {
+	dir   string
+	logf  func(string, ...any)
 	ledMu sync.Mutex
 	led   *ledger // state.json, from the first start (ledger.go)
 
 	logs chatLogs  // the private chat logs Go has written (chatlog.go)
 	sent sentOrder // "[sent text]" after its reply line (turninput.go)
-	pend pending   // the pending tool callbacks of the turn in flight (brainops.go)
-	own  ownedCtl  // Go's own bot (owned.go)
+}
+
+func (s *accountHistory) statePath() string {
+	path := statePath()
+	if s.dir == "" || path == "" {
+		return path
+	}
+	return filepath.Join(filepath.Dir(path), s.dir, "state.json")
 }
 
 // reloadLedger reads state.json again, as each new TelegramBot's
 // constructor does (a pending save is written first); false when Node
 // keeps the ledger.
-func (s *Service) reloadLedger() bool {
+func (s *accountHistory) reloadLedger() bool {
 	if os.Getenv(EnvNodeLedger) == "1" {
 		return false
 	}
@@ -141,19 +161,19 @@ func (s *Service) reloadLedger() bool {
 	if s.led != nil {
 		s.led.close()
 	}
-	s.led = newLedger(statePath(), s.cfg.Logf)
+	s.led = newLedger(s.statePath(), s.logf)
 	return true
 }
 
 // ledger is the group ledger, loaded on first use; nil when Node keeps it.
-func (s *Service) ledger() *ledger {
+func (s *accountHistory) ledger() *ledger {
 	if os.Getenv(EnvNodeLedger) == "1" {
 		return nil
 	}
 	s.ledMu.Lock()
 	defer s.ledMu.Unlock()
 	if s.led == nil {
-		s.led = newLedger(statePath(), s.cfg.Logf)
+		s.led = newLedger(s.statePath(), s.logf)
 	}
 	return s.led
 }
@@ -162,7 +182,7 @@ func New(cfg Config) *Service {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
-	return &Service{cfg: cfg, bots: map[string]*Bot{}}
+	return &Service{cfg: cfg, bots: map[string]*Bot{}, accountHistory: &accountHistory{logf: cfg.Logf}}
 }
 
 func (s *Service) bot(id string) *Bot {
@@ -188,6 +208,13 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 	op := str(body.Val("op"))
 	switch op {
 	case "group-history":
+		history := s.accountHistory
+		if b := s.bot(id); b != nil {
+			history = b.accountHistory
+		} else if strings.HasPrefix(id, OwnedID+":") {
+			http.Error(w, "no such bot", http.StatusGone)
+			return
+		}
 		if str(body.Val("call")) == "chat-log" {
 			// The private chat logs (chatlog.go): their own switch, not the ledger's.
 			if !chatLogInGo() {
@@ -195,10 +222,10 @@ func (s *Service) ServeNode(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(jsonx.Marshal(obj("ok", true, "result", s.chatLog(body))))
+			_, _ = w.Write(jsonx.Marshal(obj("ok", true, "result", history.chatLog(body))))
 			return
 		}
-		l := s.ledger()
+		l := history.ledger()
 		if l == nil {
 			http.Error(w, `{"error":"the group ledger is in Node"}`, http.StatusConflict)
 			return
@@ -364,6 +391,10 @@ func (s *Service) Close() {
 	for _, b := range bots {
 		b.stop()
 	}
+	s.closeLedger()
+}
+
+func (s *accountHistory) closeLedger() {
 	s.ledMu.Lock()
 	l := s.led
 	s.ledMu.Unlock()

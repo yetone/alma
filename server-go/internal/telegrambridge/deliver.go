@@ -130,7 +130,7 @@ func (b *Bot) mediaGo(chatID, userID, topicID int64, threadID string, withFiles 
 }
 
 func (b *Bot) mediaGoFor(chatID, userID, topicID int64, threadID, assistantMessageID string, withFiles bool) *jsonx.Object {
-	if nodeChannel() || b.s.cfg.SendForm == nil || !sendsInGo() || !chatLogInGo() || b.s.ledger() == nil || (chatID < 0 && b.groups == nil) {
+	if nodeChannel() || b.s.cfg.SendForm == nil || !sendsInGo() || !chatLogInGo() || b.ledger() == nil || (chatID < 0 && b.groups == nil) {
 		return nil
 	}
 	_, msg, err := b.assistantMessage(threadID, assistantMessageID)

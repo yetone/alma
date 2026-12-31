@@ -36,7 +36,7 @@ var groupKnownCommands = map[string]bool{"start": true, "help": true, "new": tru
 // to is Go's (the ledger, the group metadata, the detection queue and the
 // reactions); else the whole update goes to Node's handleUpdate.
 func (b *Bot) groupInGo() bool {
-	return b.groups != nil && b.s.ledger() != nil && b.s.sentimentInGo()
+	return b.groups != nil && b.ledger() != nil && b.s.sentimentInGo()
 }
 
 // groupMessage is handleUpdate for a group or supergroup message.
@@ -100,7 +100,7 @@ func (b *Bot) groupMessage(ctx context.Context, u, msg any) {
 	ownerID := b.ownerTelegramID()
 	fromOwner := ownerID != "" && strconv.FormatInt(userID, 10) == ownerID
 	if fromOwner && username != "" {
-		if l := b.s.ledger(); l != nil {
+		if l := b.ledger(); l != nil {
 			l.op(obj("call", "owner", "username", username))
 		}
 	}
@@ -175,7 +175,7 @@ func (b *Bot) groupMessage(ctx context.Context, u, msg any) {
 			replyToOwner := jsonx.ToString(get(msg, "reply_to_message", "from", "id")) == ownerID && get(msg, "reply_to_message", "from", "id") != nil
 			ownerUsername := ""
 			if !replyToOwner {
-				if l := b.s.ledger(); l != nil {
+				if l := b.ledger(); l != nil {
 					ownerUsername = str(get(l.op(obj("call", "view", "chatId", float64(chatID))), "ownerUsername"))
 				}
 			}
@@ -244,7 +244,7 @@ func (b *Bot) addHistory(chatID int64, from, text string, isBot bool, username, 
 		}
 	}
 	body.Set("timestamp", float64(nowMS()))
-	if l := b.s.ledger(); l != nil {
+	if l := b.ledger(); l != nil {
 		l.op(body)
 	}
 	if b.groups != nil {

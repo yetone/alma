@@ -53,7 +53,7 @@ func (b *Bot) goFreshThread(threadID string, chatID int64, userMessageText strin
 			rows.Close()
 			return nil, err
 		}
-		if plat == platform && active != nil && *active == 1 && chat == chatKey {
+		if plat == b.mappingPlatform() && active != nil && *active == 1 && chat == chatKey {
 			found = true
 			if user != nil {
 				userID = *user

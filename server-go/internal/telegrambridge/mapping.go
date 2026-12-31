@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/bridgeidle"
@@ -19,6 +20,26 @@ import (
 // on channel_mappings directly.
 
 const platform = "telegram"
+
+func (b *Bot) accountID() string {
+	if b.own == nil || b.own.account == nil {
+		return ""
+	}
+	return str(b.own.account.Val("botId"))
+}
+
+// Telegram uses the same numeric chat ID across bots. Keep the legacy
+// mapping key untouched and namespace only additional accounts.
+func (b *Bot) mappingPlatform() string {
+	if id := b.accountID(); id != "" {
+		return platform + ":" + id
+	}
+	return platform
+}
+
+func (b *Bot) accountDM(chatID string) bool {
+	return b.accountID() != "" && chatID != "" && !strings.HasPrefix(chatID, "-")
+}
 
 var errNoDB = errors.New("database not open")
 
@@ -55,7 +76,7 @@ func (b *Bot) activeMapping(chatID, userID string) (string, bool, error) {
 		return "", false, err
 	}
 	var threadID string
-	err = db.QueryRow(`SELECT thread_id FROM channel_mappings WHERE platform = ? AND external_chat_id = ? AND external_user_id = ? AND is_active = 1`, platform, chatID, userID).Scan(&threadID)
+	err = db.QueryRow(`SELECT thread_id FROM channel_mappings WHERE platform = ? AND external_chat_id = ? AND external_user_id = ? AND is_active = 1`, b.mappingPlatform(), chatID, userID).Scan(&threadID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -64,6 +85,15 @@ func (b *Bot) activeMapping(chatID, userID string) (string, bool, error) {
 
 // binding is the chat's partner binding (chanbind), if it has one.
 func (b *Bot) binding(chatID string) (chanbind.Binding, bool) {
+	if b.accountDM(chatID) {
+		if resolve := b.s.cfg.AccountBot; resolve != nil {
+			bd, ok := resolve(b.ctx, b.accountID())
+			if ok && bd.BotID == b.accountID() && bd.ThreadID != "" {
+				return bd, true
+			}
+		}
+		return chanbind.Binding{}, false
+	}
 	if b.s.cfg.BoundChannel == nil || chatID == "" {
 		return chanbind.Binding{}, false
 	}
@@ -71,34 +101,37 @@ func (b *Bot) binding(chatID string) (chanbind.Binding, bool) {
 }
 
 // getOrCreateMapping is channelMappingService.getOrCreateMapping.
-func (b *Bot) getOrCreateMapping(chatID, userID string, defaultModel, workspaceID any) (string, bool, error) {
-	// A chat that belongs to a bot continues the bot's DM thread.
-	if bd, ok := b.binding(chatID); ok {
+func (b *Bot) getOrCreateMapping(chatID, userID string, defaultModel, workspaceID any) (string, bool, chanbind.Binding, error) {
+	bd, ok := b.binding(chatID)
+	if ok {
 		db, err := b.db()
 		if err != nil {
-			return "", false, err
+			return "", false, bd, err
 		}
-		id, err := chanbind.Route(b.ctx, db, platform, chatID, userID, bd)
-		return id, false, err
+		id, err := chanbind.Route(b.ctx, db, b.mappingPlatform(), chatID, userID, bd)
+		return id, false, bd, err
+	}
+	if b.accountDM(chatID) {
+		return "", false, bd, errors.New("Telegram account bot unavailable")
 	}
 	if id, ok, err := b.activeMapping(chatID, userID); err != nil || ok {
-		return id, false, err
+		return id, false, bd, err
 	}
 	threadID, err := b.createThread("Telegram Chat", defaultModel, workspaceID, nil)
 	if err != nil {
-		return "", false, err
+		return "", false, bd, err
 	}
 	db, err := b.db()
 	if err != nil {
-		return "", false, err
+		return "", false, bd, err
 	}
 	now := isoNow()
 	_, err = db.Exec(`INSERT INTO channel_mappings (id, platform, external_chat_id, external_user_id, thread_id, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
-		randomUUID(), platform, chatID, userID, threadID, now, now)
+		randomUUID(), b.mappingPlatform(), chatID, userID, threadID, now, now)
 	if err != nil {
-		return "", false, err
+		return "", false, bd, err
 	}
-	return threadID, true, nil
+	return threadID, true, bd, nil
 }
 
 // setActiveThread is setActiveChannelMapping.
@@ -107,17 +140,17 @@ func (b *Bot) setActiveThread(chatID, userID, threadID string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := db.Exec(`UPDATE channel_mappings SET is_active = 0, updated_at = ? WHERE platform = ? AND external_chat_id = ? AND external_user_id = ?`, isoNow(), platform, chatID, userID); err != nil {
+	if _, err := db.Exec(`UPDATE channel_mappings SET is_active = 0, updated_at = ? WHERE platform = ? AND external_chat_id = ? AND external_user_id = ?`, isoNow(), b.mappingPlatform(), chatID, userID); err != nil {
 		return err
 	}
-	res, err := db.Exec(`UPDATE channel_mappings SET is_active = 1, updated_at = ? WHERE platform = ? AND external_chat_id = ? AND external_user_id = ? AND thread_id = ?`, isoNow(), platform, chatID, userID, threadID)
+	res, err := db.Exec(`UPDATE channel_mappings SET is_active = 1, updated_at = ? WHERE platform = ? AND external_chat_id = ? AND external_user_id = ? AND thread_id = ?`, isoNow(), b.mappingPlatform(), chatID, userID, threadID)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		now := isoNow()
 		_, err = db.Exec(`INSERT INTO channel_mappings (id, platform, external_chat_id, external_user_id, thread_id, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
-			dbrow.NewID(), platform, chatID, userID, threadID, now, now)
+			dbrow.NewID(), b.mappingPlatform(), chatID, userID, threadID, now, now)
 	}
 	return err
 }
@@ -128,7 +161,7 @@ func (b *Bot) userMappings(userID string) ([]mapping, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT thread_id, is_active FROM channel_mappings WHERE platform = ? AND external_user_id = ? ORDER BY updated_at DESC`, platform, userID)
+	rows, err := db.Query(`SELECT thread_id, is_active FROM channel_mappings WHERE platform = ? AND external_user_id = ? ORDER BY updated_at DESC`, b.mappingPlatform(), userID)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +187,13 @@ func (b *Bot) mappedChatID(threadID string) (string, bool, error) {
 		return "", false, err
 	}
 	var chat string
-	err = db.QueryRow(`SELECT external_chat_id FROM channel_mappings WHERE platform = ? AND thread_id = ? AND is_active = 1 LIMIT 1`, platform, threadID).Scan(&chat)
+	// A pre-existing /continue or chat binding can point the main bot at
+	// this same DM. An untracked broadcast has no proof of its recipient.
+	err = db.QueryRow(`SELECT external_chat_id FROM channel_mappings m
+		WHERE platform = ? AND thread_id = ? AND is_active = 1
+		AND NOT EXISTS (SELECT 1 FROM channel_mappings other WHERE other.thread_id = m.thread_id
+			AND other.platform LIKE 'telegram:%' AND other.platform != m.platform AND other.is_active = 1)
+		LIMIT 1`, b.mappingPlatform(), threadID).Scan(&chat)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -293,6 +332,18 @@ func (b *Bot) settings() *jsonx.Object {
 	o, err := b.s.cfg.Settings(ctx)
 	if err != nil || o == nil {
 		return jsonx.NewObject()
+	}
+	if b.accountID() != "" {
+		o = o.Clone()
+		// The /model picker mutates stored settings without restarting the poll.
+		tg := b.own.account
+		for _, a := range asList(get(o, "telegram", "accounts")) {
+			if get(a, "botId") == b.accountID() {
+				tg, _ = jsonx.AsObject(a)
+				break
+			}
+		}
+		o.Set("telegram", tg)
 	}
 	return o
 }

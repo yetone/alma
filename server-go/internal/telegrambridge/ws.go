@@ -12,6 +12,7 @@ import (
 
 // Bot is one MessageBridge whose brain runs here.
 type Bot struct {
+	*accountHistory
 	s      *Service
 	id     string
 	ctx    context.Context
@@ -51,8 +52,9 @@ func newBot(s *Service, id string) *Bot {
 		groups = newGroupMeta(s.cfg.Logf)
 	}
 	return &Bot{
-		groups: groups,
-		s:      s, id: id, ctx: ctx, cancel: cancel,
+		accountHistory: s.accountHistory,
+		groups:         groups,
+		s:              s, id: id, ctx: ctx, cancel: cancel,
 		gens:          map[string]*gen{},
 		recentlySent:  map[string]bool{},
 		steered:       map[string]int64{},

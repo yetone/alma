@@ -1591,9 +1591,30 @@ func (s *Server) boundChannel(ctx context.Context, platform, chatID string) (cha
 	if bot == nil {
 		return chanbind.Binding{}, false
 	}
+	return s.botBinding(ctx, bot)
+}
+
+func (s *Server) telegramAccountBot(ctx context.Context, id string) (chanbind.Binding, bool) {
+	if s.Bots == nil || id == "" {
+		return chanbind.Binding{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// Serialize first contact with another DM and with New Chat in the app.
+	s.botNewChatMu.Lock()
+	defer s.botNewChatMu.Unlock()
+	bot, err := s.Bots.Registry.GetBot(ctx, id)
+	// GetBot also accepts slugs. A deleted bot must never resolve by slug to another profile.
+	if err != nil || bot == nil || bot.ID != id || !bot.Enabled || bot.IsDefault {
+		return chanbind.Binding{}, false
+	}
+	return s.botBinding(ctx, bot)
+}
+
+func (s *Server) botBinding(ctx context.Context, bot *bots.BotProfile) (chanbind.Binding, bool) {
 	tid, err := s.ensureBotDMThread(ctx, bot)
 	if err != nil || tid == "" {
-		log.Printf("[chanbind] %s %s → %s: no DM thread: %v", platform, chatID, bot.Slug, err)
+		log.Printf("[chanbind] %s: no DM thread: %v", bot.Slug, err)
 		return chanbind.Binding{}, false
 	}
 	b := chanbind.Binding{BotID: bot.ID, BotName: bot.Name, ThreadID: tid}

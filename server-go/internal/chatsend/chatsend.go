@@ -321,6 +321,9 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, platform string, 
 		}
 	}
 	if platform == "telegram" && s.Telegram != nil {
+		if thread := r.Header.Get("X-Alma-Thread-Id"); thread != "" {
+			req.Set("threadId", thread)
+		}
 		if o, ok := s.Telegram(r.Context(), req); ok {
 			out = o
 		}

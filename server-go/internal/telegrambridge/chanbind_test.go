@@ -36,7 +36,7 @@ func TestBoundChatUsesBotDMThread(t *testing.T) {
 		}})
 	b := newBot(s, "p")
 	for i := 0; i < 2; i++ {
-		id, isNew, err := b.getOrCreateMapping("42", "42", nil, nil)
+		id, isNew, _, err := b.getOrCreateMapping("42", "42", nil, nil)
 		if err != nil || id != "dm_mira" || isNew {
 			t.Fatalf("bound chat #%d → %q new=%v err=%v", i, id, isNew, err)
 		}

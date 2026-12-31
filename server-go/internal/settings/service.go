@@ -224,6 +224,12 @@ func (s *Service) Put(w http.ResponseWriter, r *http.Request, body []byte, over 
 	}
 	previous := jsonx.DeepClone(existing).(*jsonx.Object)
 	merged := mergeForUpdate(existing, incoming)
+	if incoming.Has("telegram") {
+		if msg := telegramAccountViolation(merged.Val("telegram")); msg != "" {
+			httpx.Error(w, r, 400, msg)
+			return nil
+		}
+	}
 	switched, err := noteVectorModel(ctx, tx, previous, merged)
 	if err != nil {
 		httpx.Error(w, r, 500, "Failed to update settings: "+err.Error())

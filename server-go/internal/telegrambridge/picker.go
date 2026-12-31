@@ -22,6 +22,22 @@ var errPickerNode = errors.New("picker: Node's")
 
 // pickerCall is b.call(name, args) for a picker call, from Go when it can.
 func (b *Bot) pickerCall(name string, args *jsonx.Object) (any, error) {
+	if name == "set-default-model" && b.accountID() != "" {
+		// Never let Node's legacy picker write the primary account.
+		if b.s.cfg.MutateSettings == nil {
+			return nil, errors.New("settings unavailable")
+		}
+		err := b.s.cfg.MutateSettings(b.ctx, func(st *jsonx.Object) error {
+			for _, raw := range asList(get(st, "telegram", "accounts")) {
+				if a, ok := jsonx.AsObject(raw); ok && a.Val("botId") == b.accountID() && strings.TrimSpace(str(a.Val("botToken"))) == b.own.token {
+					a.Set("defaultModel", str(get(args, "model")))
+					return nil
+				}
+			}
+			return errors.New("Telegram account no longer configured")
+		})
+		return nil, err
+	}
 	if v, err := b.pickerLocal(name, args); !errors.Is(err, errPickerNode) {
 		return v, err
 	}

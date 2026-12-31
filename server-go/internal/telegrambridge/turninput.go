@@ -187,7 +187,7 @@ func (b *Bot) turnInputLocal(chatID, userID int64, text, username string, imageP
 	if nodeChannel() || (isGroup && b.groups == nil) {
 		return nil
 	}
-	l := b.s.ledger()
+	l := b.ledger()
 	if l == nil {
 		return nil // Node's TelegramBot keeps the group history
 	}
@@ -603,9 +603,9 @@ func (b *Bot) logSentLocal(chatID, msgID int64) bool {
 	body := obj("chatId", float64(chatID), "from", "Alma", "text", "[sent text]", "isBot", true,
 		"timestamp", float64(nowMS()), "messageId", float64(msgID))
 	if chatID < 0 {
-		return b.s.chatLog(body) // a group's reply line is the ledger's, not this file's
+		return b.chatLog(body) // a group's reply line is the ledger's, not this file's
 	}
-	b.s.sentAfterReply(sentKey{chatID, msgID}, body)
+	b.sentAfterReply(sentKey{chatID, msgID}, body)
 	return true
 }
 
@@ -627,7 +627,7 @@ type sentOrder struct {
 }
 
 // sentAfterReply writes body once the reply line for k is in the file.
-func (s *Service) sentAfterReply(k sentKey, body *jsonx.Object) {
+func (s *accountHistory) sentAfterReply(k sentKey, body *jsonx.Object) {
 	o := &s.sent
 	o.mu.Lock()
 	if _, done := o.logged[k]; done {
@@ -648,7 +648,7 @@ func (s *Service) sentAfterReply(k sentKey, body *jsonx.Object) {
 	})
 }
 
-func (s *Service) takePendingSent(k sentKey) *jsonx.Object {
+func (s *accountHistory) takePendingSent(k sentKey) *jsonx.Object {
 	o := &s.sent
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -659,7 +659,7 @@ func (s *Service) takePendingSent(k sentKey) *jsonx.Object {
 
 // sentLineWritten notes a bot line Go wrote (chatLog), and writes a
 // "[sent text]" line that waited for it.
-func (s *Service) sentLineWritten(body *jsonx.Object) {
+func (s *accountHistory) sentLineWritten(body *jsonx.Object) {
 	chat, ok1 := body.Val("chatId").(float64)
 	msg, ok2 := body.Val("messageId").(float64)
 	if !ok1 || !ok2 || !jsTruthy(body.Val("isBot")) || body.Val("text") == "[sent text]" {

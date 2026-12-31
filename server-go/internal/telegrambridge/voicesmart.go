@@ -25,7 +25,7 @@ func (b *Bot) voiceSmart(text string, chatID int64, isVoiceInput bool) bool {
 	isGroup := chatID < 0
 	var lines []string
 	if isGroup {
-		l := b.s.ledger()
+		l := b.ledger()
 		if l == nil {
 			return node()
 		}
