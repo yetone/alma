@@ -1784,6 +1784,8 @@
             "companionEnabled": "Nhân vật đồng hành",
             "sidebarAlmaCard": "Thẻ Alma ở đầu thanh bên",
             "autoCollapseReasoning": "Tự động thu gọn quá trình suy luận",
+            "userMessagePreviewLines": "Số dòng xem trước tin nhắn của bạn",
+            "userMessagePreviewHint": "Đặt thành 0 để hiển thị toàn bộ tin nhắn.",
             "autoSettle": {
                 "title": "Đánh dấu Hoàn tất cho luồng không hoạt động",
                 "description": "Luồng trong Hộp thư không có hoạt động một thời gian sẽ chuyển sang Hoàn tất.",

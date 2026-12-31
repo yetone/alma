@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/ledger"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -26,6 +27,7 @@ type mzUserMD struct {
 	lh               float32
 	texts            map[string]*mzText
 	labels           map[string]string
+	expanded         map[string]bool
 }
 
 // mzUserBubble is MessageContent for a user message: one bubble (flex
@@ -276,7 +278,51 @@ func (a *App) mzUserMarkdown(c *ui.Context, p *theme.Palette, m *api.Message, pa
 		u.texts[key] = e
 	}
 	defer a.findMD(o, m.ID, "u"+strconv.Itoa(part)+":"+strconv.Itoa(seg))() // ux12_find.go
-	markdown.View(c, e.out, o)
+	lines, ok := a.settingAt("chat.userMessagePreviewLines").(float64)
+	if !ok || lines < 0 || lines > 100 {
+		lines = 5
+	}
+	if lines == 0 {
+		markdown.View(c, e.out, o)
+		return
+	}
+	id := ledger.SendKey(m) + ":" + strconv.Itoa(part) + ":" + strconv.Itoa(seg)
+	open := u.expanded[id]
+	limit := float32(lines) * textBody * czDenLH()
+	// Measure the full markdown at its wrapped width. Only the outer box
+	// clips, so links and formatting survive expanding the preview.
+	box := ui.Column(c.Key("preview")).Clip()
+	if !open {
+		box.MaxHeight(limit)
+	}
+	var height float32
+	box.Children(func() {
+		body := ui.Column(c).Shrink(0)
+		height = body.Bounds().H
+		body.Children(func() { markdown.View(c, e.out, o) })
+	})
+	if height <= limit+.5 {
+		if height == 0 {
+			c.AnimationFrame()
+		}
+		return
+	}
+	label := i18n.T("herdr.chat.outputMore", "Show all")
+	if open {
+		label = i18n.T("herdr.chat.outputLess", "Show less")
+	}
+	b := ui.ButtonBase(c.Key("toggle")).AlignSelf(ui.Start).Padding(4, 0).Label(label)
+	b.Children(func() { ui.Text(c, label).FontSize(12).TextColor(w3UserFg(p).Alpha(.75)) })
+	if b.Clicked() {
+		if open {
+			delete(u.expanded, id)
+		} else {
+			if u.expanded == nil {
+				u.expanded = map[string]bool{}
+			}
+			u.expanded[id] = true
+		}
+	}
 }
 
 // mzUserSource is the markdown a user text renders: chips as mz-uref

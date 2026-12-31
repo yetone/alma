@@ -1845,6 +1845,8 @@
             },
             "hashlineEditLabel": "Hashline 編集モード（実験的）",
             "autoCollapseReasoning": "思考プロセスを折りたたむ",
+            "userMessagePreviewLines": "自分のメッセージのプレビュー行数",
+            "userMessagePreviewHint": "0 にすると全文を表示します。",
             "listUnpickedSkills": {
                 "title": "選ばれなかったスキルを名前で一覧表示",
                 "desc": "自動選択で漏れたスキルを AI が読み込めるようにします"

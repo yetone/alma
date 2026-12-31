@@ -1793,6 +1793,8 @@
             "companionEnabled": "拟人陪伴",
             "sidebarAlmaCard": "侧边栏顶部的 Alma 卡片",
             "autoCollapseReasoning": "折叠思考过程",
+            "userMessagePreviewLines": "我的消息预览行数",
+            "userMessagePreviewHint": "超过指定行数自动折叠，设为 0 则显示全文。",
             "autoSettle": {
                 "title": "闲置会话标为完成",
                 "description": "收件箱里一段时间没有动静的会话会移到“完成”。",

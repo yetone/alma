@@ -1795,6 +1795,8 @@
             "companionEnabled": "컴패니언 페르소나",
             "sidebarAlmaCard": "사이드바 상단의 Alma 카드",
             "autoCollapseReasoning": "Thinking 접기",
+            "userMessagePreviewLines": "내 메시지 미리보기 줄 수",
+            "userMessagePreviewHint": "0으로 설정하면 메시지 전체가 표시됩니다.",
             "autoSettle": {
                 "title": "활동 없는 채팅을 완료로 표시",
                 "description": "Inbox에서 한동안 활동이 없는 채팅을 완료로 옮겨요.",

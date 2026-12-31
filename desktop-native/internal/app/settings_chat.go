@@ -32,6 +32,7 @@ func init() {
 		"chat.infographicEnabled":             true,
 		"chat.companionEnabled":               true,
 		"chat.autoCollapseReasoning":          false,
+		"chat.userMessagePreviewLines":        5.0,
 		"chat.defaultToolSelection":           "auto",
 		"chat.defaultSkillSelection":          "auto",
 		"chat.listUnpickedSkills":             true,
@@ -142,6 +143,9 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 			chatToolCallsRow(c, p, s)
 			chatSwitch(c, p, s, "settings-chat-collapse-reasoning", "chat.autoCollapseReasoning",
 				T("settings.chat.autoCollapseReasoning", "Fold thinking"), "", false, nil)
+			chatNumRow(c, p, s, "settings-chat-user-preview", "chat.userMessagePreviewLines",
+				T("settings.chat.userMessagePreviewLines", "Preview lines for your messages"),
+				T("settings.chat.userMessagePreviewHint", "Set to 0 to show full messages."), "", 5, 0, 100)
 			chatSwitch(c, p, s, "settings-chat-suggestions", "chat.autoSuggestions.enabled",
 				T("settings.chat.autoSuggestions.enable", "Enable quick reply suggestions"), "", false, func(v bool) {
 					chatSetIn(s, "chat.autoSuggestions", []string{"enabled"}, "enabled", v)

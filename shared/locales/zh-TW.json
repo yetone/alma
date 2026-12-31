@@ -1787,6 +1787,8 @@
             "companionEnabled": "擬人陪伴",
             "sidebarAlmaCard": "側邊欄頂部的 Alma 卡片",
             "autoCollapseReasoning": "預設摺疊思考過程",
+            "userMessagePreviewLines": "我的訊息預覽行數",
+            "userMessagePreviewHint": "超過指定行數自動摺疊，設為 0 則顯示全文。",
             "autoSettle": {
                 "title": "閒置工作階段標為完成",
                 "description": "收件匣裡一段時間沒有動靜的工作階段會移到「完成」。",
