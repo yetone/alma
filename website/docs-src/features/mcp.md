@@ -63,6 +63,24 @@ Alma includes a marketplace of pre-configured MCP servers:
 }
 ```
 
+### Connect Magpie on the same computer
+
+Start [Magpie](https://github.com/yetone/magpie) and configure providers for the tasks you need. In Alma, open **Settings → MCP servers → Add server**. Choose **Remote** and leave the transport on **Streamable HTTP**. Add each service you need under its own name. Append the path below to the gateway address (usually `http://127.0.0.1:3425`). If authentication is required, enter the gateway's authorization header in **Headers**. Keep keys out of URLs and chat.
+
+| Path | Tools to look for |
+| --- | --- |
+| `/mcp/magpie/image` | `generate_image` creates images and accepts `reference_images` for edits. `generate_video` creates a clip. If either returns a job ID, pass it to `generation_result` as `id` to avoid starting a second job. |
+| `/mcp/magpie/vision` | `analyze_image` describes an image. Where local file access is allowed, `read_video` takes an absolute path and returns sampled frames and any available audio. |
+| `/mcp/magpie/web-search` | `web_search` finds pages. `web_fetch` reads a URL. |
+
+Check the server's tool list first. To use Magpie for Alma's built-in search, go to **Settings → Web search**, choose **MCP server** and select the search server you added. Alma can fall back to its own search if a tool fails.
+
+A local gateway can still send prompts, queries and media to paid cloud providers. Only use files you agree to share. To check video support, try a short test clip with a visible cue and a spoken word. The client must forward both image and audio results to a model that accepts them. A text-only tool result cannot confirm what the model saw or heard.
+
+Open **Settings → Voice** to set up speech separately from MCP. For transcription, turn on **Enable speech input** to reveal the provider settings. Read-aloud has its own provider setting.
+
+For each feature you use, choose **OpenAI compatible**, set **Base URL** to the gateway address plus `/v1`, and enter the corresponding model ID in **Model**. If the gateway requires a key, enter it in the **API key** field for that feature. Transcription uses `/v1/audio/transcriptions` and read-aloud uses `/v1/audio/speech`.
+
 ## Using MCP Tools
 
 MCP tools appear in the tool selector with the format:
