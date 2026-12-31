@@ -48,6 +48,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -576,6 +577,11 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	}
 	ctx := r.Context()
 	var conds []string
+	var args []any
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		conds = append(conds, `"account_id" = ?`)
+		args = append(args, acc.ID)
+	}
 	if !qtrue(q, "includeWorktrees") {
 		conds = append(conds, `("is_worktree" = 0 OR "is_worktree" IS NULL)`)
 	}
@@ -597,7 +603,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if err != nil || def == nil {
 		return errDefer
 	}
-	list, err := queryAll(ctx, db, where+` ORDER BY "created_at" DESC`)
+	list, err := queryAll(ctx, db, where+` ORDER BY "created_at" DESC`, args...)
 	if err != nil {
 		return err
 	}
@@ -740,6 +746,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	ws, err := insertWorkspace(ctx, db, newWorkspace{path: p, name: n, remoteHostID: hostVal, isTemporary: temp, showInList: true, createdAt: now, updatedAt: now})
 	if err != nil {
 		return err
+	}
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		_, _ = db.ExecContext(ctx, `UPDATE workspaces SET account_id = ? WHERE id = ?`, acc.ID, ws.ID())
 	}
 	httpx.JSON(w, r, 201, ws.obj)
 	s.effect("workspace_created", ws.obj)

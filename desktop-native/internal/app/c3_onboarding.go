@@ -10,6 +10,9 @@ package app
 // c3OnbPermFollows reports whether the Permissions step comes next, and
 // if so shows it (hideAllImmediately, as loadOnboardingState does).
 func (a *App) c3OnbPermFollows() bool {
+	if a.easytierMode {
+		return false
+	}
 	if a.settingsTree == nil || !pjPermAuto() || pjPermGOOS != "darwin" {
 		return false
 	}

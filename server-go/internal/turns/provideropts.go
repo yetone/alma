@@ -791,7 +791,11 @@ func ComputeProviderOptions(req *TurnProviderOptionsRequest) (*jsjson.Object, er
 
 	// Off over the Responses API is effort "none" (thinkingoff.go).
 	if off && (ptype == "openai" || ptype == "custom" && customFormat == "openai-responses") {
-		if o := thinkingOffResponses(modelID); o != nil {
+		isLocalChat := ptype == "openai" && p != nil && !p.IsResponseAPI &&
+			(strings.Contains(p.BaseURL, "127.0.0.1") || strings.Contains(p.BaseURL, "localhost") || strings.Contains(p.BaseURL, "::1"))
+		if isLocalChat && !strings.HasPrefix(strings.ToLower(modelID), "gpt-5") {
+			// Local Chat Completions endpoints (e.g., mlx_vlm) reject reasoning_effort: "none".
+		} else if o := thinkingOffResponses(modelID); o != nil {
 			if err := poMerge(po, "openai", o); err != nil {
 				return nil, err
 			}

@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -117,6 +118,161 @@ func isASCIIString(s string) bool {
 		}
 	}
 	return true
+}
+
+// ManagedAgentInfo describes one enabled managed specialist agent exposed to
+// bot configuration UIs and turn execution.
+type ManagedAgentInfo struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Category        string   `json:"category,omitempty"`
+	ExecutionMode   string   `json:"executionMode,omitempty"`
+	Summary         string   `json:"summary,omitempty"`
+	Prompt          string   `json:"-"`
+	Model           string   `json:"model,omitempty"`
+	ReasoningEffort string   `json:"reasoningEffort,omitempty"`
+	BuiltIn         bool     `json:"builtIn"`
+	Enabled         bool     `json:"enabled"`
+	Focus           []string `json:"focus,omitempty"`
+	DelegatesTo     []string `json:"-"`
+}
+
+func readManagedAgentInfos(n *jsonx.Object) []ManagedAgentInfo {
+	if n == nil {
+		return nil
+	}
+	list, ok := n.Val("profiles").([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]ManagedAgentInfo, 0, len(list))
+	for _, raw := range list {
+		obj, ok := jsonx.AsObject(raw)
+		if !ok || obj == nil {
+			continue
+		}
+		id, _ := obj.Val("id").(string)
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		name, _ := obj.Val("name").(string)
+		name = strings.TrimSpace(name)
+		if name == "" {
+			name = formatManagedAgentName(id)
+		}
+		category, _ := obj.Val("category").(string)
+		mode, _ := obj.Val("executionMode").(string)
+		summary, _ := obj.Val("summary").(string)
+		promptText, _ := obj.Val("prompt").(string)
+		model, _ := obj.Val("model").(string)
+		effort, _ := obj.Val("reasoningEffort").(string)
+		builtIn, _ := obj.Val("builtIn").(bool)
+		enabled := true
+		if v, ok := obj.Val("enabled").(bool); ok {
+			enabled = v
+		}
+		focus, _ := strList(obj.Val("focus"))
+		delegatesTo, _ := strList(obj.Val("delegatesTo"))
+		out = append(out, ManagedAgentInfo{
+			ID:              id,
+			Name:            name,
+			Category:        strings.TrimSpace(category),
+			ExecutionMode:   strings.TrimSpace(mode),
+			Summary:         strings.TrimSpace(summary),
+			Prompt:          strings.TrimSpace(promptText),
+			Model:           strings.TrimSpace(model),
+			ReasoningEffort: strings.TrimSpace(effort),
+			BuiltIn:         builtIn,
+			Enabled:         enabled,
+			Focus:           slices.Clone(focus),
+			DelegatesTo:     slices.Clone(delegatesTo),
+		})
+	}
+	return out
+}
+
+// ListEnabledManagedAgents returns enabled managed agent profiles from
+// normalized settings.agents. Returns an empty slice when top-level enabled is false.
+func ListEnabledManagedAgents(n *jsonx.Object) []ManagedAgentInfo {
+	if n == nil {
+		return []ManagedAgentInfo{}
+	}
+	if en, ok := n.Val("enabled").(bool); ok && !en {
+		return []ManagedAgentInfo{}
+	}
+	all := readManagedAgentInfos(n)
+	out := make([]ManagedAgentInfo, 0, len(all))
+	for _, item := range all {
+		if item.Enabled {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// ManagedAgentBotProfile resolves agentID from normalized settings.agents and
+// builds its specialist instruction block alongside its metadata.
+func ManagedAgentBotProfile(n *jsonx.Object, agentID string) (prompt string, info *ManagedAgentInfo, ok bool) {
+	target := strings.TrimSpace(agentID)
+	if target == "" || n == nil {
+		return "", nil, false
+	}
+	if en, has := n.Val("enabled").(bool); has && !en {
+		return "", nil, false
+	}
+	infos := readManagedAgentInfos(n)
+	if len(infos) == 0 {
+		return "", nil, false
+	}
+	profiles := make([]agentProfile, 0, len(infos))
+	for _, item := range infos {
+		profiles = append(profiles, agentProfile{
+			id:          item.ID,
+			name:        item.Name,
+			summary:     item.Summary,
+			prompt:      item.Prompt,
+			mode:        item.ExecutionMode,
+			enabled:     item.Enabled,
+			focus:       item.Focus,
+			delegatesTo: item.DelegatesTo,
+		})
+	}
+	matched := agentByID(profiles, target)
+	if matched == nil || !matched.enabled {
+		return "", nil, false
+	}
+	var matchedInfo *ManagedAgentInfo
+	for idx := range infos {
+		if infos[idx].ID == matched.id {
+			cp := infos[idx]
+			matchedInfo = &cp
+			break
+		}
+	}
+	if matchedInfo == nil {
+		return "", nil, false
+	}
+	built, err := managedAgentSystemPrompt(profiles, matched)
+	if err != nil {
+		lines := []string{
+			`You are operating as Alma's managed specialist agent "` + matched.name + `" (id: ` + matched.id + `).`,
+		}
+		if matched.summary != "" {
+			lines = append(lines, "Stay accountable for this role's lane: "+matched.summary)
+		}
+		if len(matched.focus) > 0 {
+			lines = append(lines, "", "Primary focus areas:")
+			for _, area := range matched.focus {
+				lines = append(lines, "- "+area)
+			}
+		}
+		if matched.prompt != "" {
+			lines = append(lines, "", "Role brief:", matched.prompt)
+		}
+		built = strings.Join(lines, "\n")
+	}
+	return built, matchedInfo, true
 }
 
 // SubagentManagedPrompts returns getManagedAgentSystemPrompt(agentID) and

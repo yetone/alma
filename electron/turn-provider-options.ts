@@ -498,8 +498,16 @@ export function computeTurnProviderOptions(req: TurnProviderOptionsRequest): Tur
 
     // Off over the Responses API is effort "none" (thinking-off.ts).
     if (thinkingOff && (provider?.type === 'openai' || customProviderFormat === 'openai-responses')) {
-        const off = thinkingOffResponses(modelId);
-        if (off) providerOptions.openai = { ...(providerOptions.openai || {}), ...off };
+        const baseURL = provider?.baseURL || '';
+        const isLocalChat =
+            provider?.type === 'openai' &&
+            !provider?.isResponseAPI &&
+            !modelId.toLowerCase().startsWith('gpt-5') &&
+            (baseURL.includes('127.0.0.1') || baseURL.includes('localhost') || baseURL.includes('::1'));
+        if (!isLocalChat) {
+            const off = thinkingOffResponses(modelId);
+            if (off) providerOptions.openai = { ...(providerOptions.openai || {}), ...off };
+        }
     }
 
     // Merge user-configured providerOptions from model settings

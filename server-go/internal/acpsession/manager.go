@@ -47,6 +47,7 @@ type SessionConfig struct {
 	Command             string
 	Args                []string
 	Cwd                 string
+	BotID               string
 	RequestThreadID     string
 	AuthMethodID        string
 	APIProviderEnv      map[string]*string
@@ -197,8 +198,10 @@ type ManagerDeps struct {
 	// SecretEnv is the user's secrets to inject into agent shells
 	// (secretsService.getEnvSecrets, G340); Redact masks their values in
 	// tool output (redactSecretValues). nil: none.
-	SecretEnv func() map[string]string
-	Redact    func(text string) string
+	SecretEnv          func() map[string]string
+	SecretEnvForThread func(threadID string) map[string]string
+	ExtraEnv           func(threadID string) map[string]string
+	Redact             func(text string) string
 	// CompactionMark is the thread's latest compaction indicator id ("" none),
 	// read when a turn takes the thread's agent; ok false (a failed read)
 	// keeps the agent. nil: never compacted.
@@ -303,7 +306,7 @@ func envJSON(m map[string]*string) string {
 }
 
 func (c SessionConfig) sameAgent(o SessionConfig) bool {
-	return c.Cwd == o.Cwd && c.Ephemeral == o.Ephemeral && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
+	return c.Cwd == o.Cwd && c.BotID == o.BotID && c.Ephemeral == o.Ephemeral && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
 		strings.Join(c.AdditionalDirectories, "\x00") == strings.Join(o.AdditionalDirectories, "\x00")
 }
 
@@ -318,7 +321,7 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	m.mu.Lock()
 	pre := m.sessions[key]
 	m.mu.Unlock()
-	secretEnv := m.secretEnv()
+	secretEnv := m.secretEnvForThread(threadID)
 	stamp := AcpSecretsStamp(secretEnv)
 	if m.d.CompactionMark != nil {
 		if mark, ok := m.d.CompactionMark(threadID); ok {
@@ -399,6 +402,11 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 	m.d.WriteTurnState(turnFile, TurnState{ThreadID: alma})
 	for k, v := range ThreadEnv(alma, turnFile, m.d.APIPort) {
 		env[k] = v
+	}
+	if m.d.ExtraEnv != nil {
+		for k, v := range m.d.ExtraEnv(alma) {
+			env[k] = v
+		}
 	}
 	resume, resumeSystem := m.unparkFor(key, cfg)
 	if resume != "" {

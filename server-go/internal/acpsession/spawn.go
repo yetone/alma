@@ -161,8 +161,9 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 	if meta := ClaudeCodeSessionMeta(IsClaudeCodeAcp(req.Config.Command, req.Config.Args), window, modelConfig); meta != nil {
 		session.Set("_meta", meta)
 	}
+	spawnCmd, spawnArgs, spawnEnv := wrapACPWithBwrap(req)
 	return acp.Settings{
-		Command: req.Command, Args: req.Args, Env: req.Env,
+		Command: spawnCmd, Args: spawnArgs, Env: spawnEnv,
 		Session:         session,
 		Initialize:      jsjson.Obj("clientCapabilities", ClientCapabilities()),
 		AuthMethodID:    req.Config.AuthMethodID,

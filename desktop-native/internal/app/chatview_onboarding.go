@@ -89,6 +89,9 @@ const cvSpaceRepeat = 60 * time.Millisecond
 // cvShowOnboarding is the Space×7 replay (and the first launch): the
 // overlay from its audio check, the main window hidden behind it.
 func (a *App) cvShowOnboarding() {
+	if a.easytierMode {
+		return
+	}
 	st := a.cvApp()
 	st.onb.stopMedia()
 	st.onb = cvOnboarding{visible: true, decided: true}
@@ -106,6 +109,13 @@ func (a *App) cvShowOnboarding() {
 func (a *App) cvOnboardingGate() {
 	st := a.cvApp()
 	if st.onb.decided || a.settingsTree == nil {
+		return
+	}
+	if a.easytierMode {
+		st.onb.decided = true
+		st.mainShown = true
+		cvLocalSet(cvLaunchedKey, "true")
+		a.frRevealStartFast()
 		return
 	}
 	st.onb.decided = true
@@ -131,6 +141,9 @@ func (a *App) cvOnboardingGate() {
 // cvSpaceShortcut counts Space presses outside text fields: the seventh
 // within 1.5s of the one before replays the onboarding.
 func (a *App) cvSpaceShortcut(c *ui.Context) {
+	if a.easytierMode {
+		return
+	}
 	st := a.cvApp()
 	// Not while the intro shows, nor where Space types: a terminal, the remote screen and the
 	// simulator take text (TextCaret), and asking for the shortcut there

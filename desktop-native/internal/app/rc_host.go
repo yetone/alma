@@ -109,7 +109,7 @@ type rcState struct {
 // its host: the project order, which sections are open and the
 // workspaces (ux72UIKey). The rest of
 // ui (the sidebar's width, panels) is the window's, this computer's.
-var rcHostUIKeys = []string{"projectSidebarOrder", "projectThreadOrder", "projectThreadSort", "showLeadChildrenInUnread", "projectSidebarSections", "gtdSidebarSections", "sidebarSpaces"}
+var rcHostUIKeys = []string{"projectSidebarOrder", "projectThreadOrder", "projectThreadSort", "showLeadChildrenInUnread", "projectSidebarSections", "gtdSidebarSections", "sidebarSpaces", "pinnedBots"}
 
 // rcHostUIKey reports whether k is one of rcHostUIKeys.
 func rcHostUIKey(k string) bool { return slices.Contains(rcHostUIKeys, k) }

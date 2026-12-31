@@ -490,11 +490,23 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 	return res, nil
 }
 
+// brandSkillDescription rewrites upstream "Alma" references in skill
+// descriptions to "Pix" under ALMA_GROK_BOT_MODE=1 while leaving skill names
+// and SKILL.md paths unchanged so Skill tool calls and file reads still work.
+func brandSkillDescription(d string) string {
+	if os.Getenv("ALMA_GROK_BOT_MODE") != "1" || d == "" {
+		return d
+	}
+	d = strings.ReplaceAll(d, "Alma's", "Pix's")
+	d = strings.ReplaceAll(d, "Alma", "Pix")
+	return d
+}
+
 // skillLine is buildSkillsContext's line for one skill.
 func skillLine(sk *jsonx.Object, acp bool) string {
 	n, _ := sk.Val("name").(string)
 	d, _ := sk.Val("description").(string)
-	line := `- "` + n + `": ` + d
+	line := `- "` + n + `": ` + brandSkillDescription(d)
 	if acp {
 		p, _ := sk.Val("path").(string)
 		line += " (read: " + filepath.Join(p, "SKILL.md") + ")"
@@ -530,7 +542,7 @@ func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, off
 		}
 		n, _ := sk.Val("name").(string)
 		line := `- "` + n + `"`
-		if d := briefDescription(sk.Val("description")); d != "" {
+		if d := brandSkillDescription(briefDescription(sk.Val("description"))); d != "" {
 			line += ": " + d
 		}
 		if req.ACP {

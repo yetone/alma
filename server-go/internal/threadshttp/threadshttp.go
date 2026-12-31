@@ -52,6 +52,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/sidechat"
@@ -140,6 +141,13 @@ type Service struct {
 	// (nil for unknown or default Alma). Used when a Bot Room notice speaks as
 	// a specific bot.
 	BotAuthorByID func(ctx context.Context, botID string) *jsonx.Object
+	// OnThreadCreated runs right after a regular thread is created via POST /api/threads
+	// and may return an updated thread row to broadcast and respond with (Grok Bot Mode).
+	OnThreadCreated func(ctx context.Context, row *jsonx.Object) *jsonx.Object
+	// OnThreadRenamed runs after a thread's title changes (PUT /api/threads/:id or auto-title).
+	OnThreadRenamed func(ctx context.Context, threadID, newTitle string)
+	// OnThreadDeleted runs after a thread is deleted, carrying metadata.botDm.botId if present.
+	OnThreadDeleted func(ctx context.Context, threadID, botID string)
 	// Tasks (B51) is go-bridge(b35) op "list": taskManager's records as
 	// JSON.stringify text. nil = GET agent-crew with runs defers.
 	Tasks func(ctx context.Context) (string, error)
@@ -524,7 +532,12 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		if len(list) > 30000 {
 			return httpx.ErrDefer // past SQLite's host-parameter limit: Node's 500
 		}
-		rows, err := threadsTable.AllRaw(db, `WHERE "id" IN (?`+strings.Repeat(", ?", len(list)-1)+`) AND `+botlane.NotLane(""), list...)
+		where := `WHERE "id" IN (?` + strings.Repeat(", ?", len(list)-1) + `) AND ` + botlane.NotLane("")
+		if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+			where += ` AND "account_id" = ?`
+			list = append(list, acc.ID)
+		}
+		rows, err := threadsTable.AllRaw(db, where, list...)
 		if err != nil {
 			return httpx.ErrDefer
 		}
@@ -532,8 +545,30 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		return nil
 	}
 
+	acct := ""
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		acct = acc.ID
+	}
 	var out []any
 	err = readTx(r.Context(), db, func(tx dbtx) error {
+		var owned map[string]bool
+		if acct != "" {
+			owned = map[string]bool{}
+			orows, oerr := tx.Query(`SELECT "id" FROM "chat_threads" WHERE "account_id" = ?`, acct)
+			if oerr != nil {
+				return oerr
+			}
+			for orows.Next() {
+				var oid string
+				if serr := orows.Scan(&oid); serr == nil {
+					owned[oid] = true
+				}
+			}
+			orows.Close()
+			if err := orows.Err(); err != nil {
+				return err
+			}
+		}
 		var rows []any
 		var err error
 		if q["fields"] == "list" {
@@ -556,6 +591,11 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		out = []any{}
 		for _, v := range rows {
 			t := v.(*jsonx.Object)
+			if owned != nil {
+				if id, _ := t.Val("id").(string); !owned[id] {
+					continue
+				}
+			}
 			if jsonx.Truthy(metaField(t, "teamChannel")) || metaField(t, "botLane") != nil || metaField(t, sidechat.Key) != nil {
 				continue
 			}
@@ -981,6 +1021,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 	var row *jsonx.Object
 	var cascaded []*jsonx.Object
 	windowsChanged := false
+	renamedTitle := ""
 	if err := writeTx(r.Context(), db, func(tx *sql.Tx) (err error) {
 		existing, err := threadsTable.One(tx, `WHERE "id" = ?`, id)
 		if err != nil {
@@ -997,6 +1038,11 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		row, err = updateRowArt(tx, id, updates, skip, s.artifactDir())
 		if err != nil || row == nil || existing == nil {
 			return err
+		}
+		if oldT, _ := existing.Val("title").(string); row.Val("title") != oldT {
+			if newT, ok := row.Val("title").(string); ok && newT != "" {
+				renamedTitle = newT
+			}
 		}
 		windowsChanged = chatWindows(existing) != chatWindows(row)
 		newStatus := metaGtdStatus(row.Val("metadata"))
@@ -1015,6 +1061,9 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	s.broadcast(r.Context(), "thread_updated", row)
+	if renamedTitle != "" && s.OnThreadRenamed != nil {
+		s.OnThreadRenamed(r.Context(), id, renamedTitle)
+	}
 	if windowsChanged {
 		// The ring on a phone follows a window set for this chat, as it does
 		// one set on the model.
@@ -1384,6 +1433,14 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			id, title, modelArg, wsArg, artArg, enable, now, now); err != nil {
 			return err
 		}
+		if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+			if _, err := tx.Exec(`UPDATE "chat_threads" SET "account_id" = ? WHERE "id" = ?`, acc.ID, id); err != nil {
+				return err
+			}
+			if artID, ok := artArg.(string); ok && artID != "" {
+				_, _ = tx.Exec(`UPDATE "workspaces" SET "account_id" = ? WHERE "id" = ?`, acc.ID, artID)
+			}
+		}
 		initial := ""
 		if efforts[effortIn] {
 			initial = effortIn
@@ -1453,6 +1510,11 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}
 	if sideChat != nil && s.SideChatCreated != nil {
 		s.SideChatCreated(createdID) // before its thread_created: no client lists it
+	}
+	if in.Val("noBot") != true && s.OnThreadCreated != nil {
+		if updated := s.OnThreadCreated(r.Context(), row); updated != nil {
+			row = updated
+		}
 	}
 	s.broadcast(r.Context(), "thread_created", row)
 	httpx.JSON(w, r, 201, row)

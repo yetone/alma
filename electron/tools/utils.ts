@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { z } from 'zod';
+import { assertBotPathAllowed } from './botIsolation';
 
 // AsyncLocalStorage to store the current thread's workspace
 // This allows async tool executions to maintain correct workspace context.
@@ -154,12 +155,15 @@ export function resolveWorkspacePath(targetPath: string): string {
     // Allow absolute paths without workspace restriction
     // This enables the AI to access files anywhere on the system (e.g., ~/.zshrc)
     if (path.isAbsolute(expandedPath)) {
-        return path.resolve(expandedPath);
+        const resolvedAbs = path.resolve(expandedPath);
+        assertBotPathAllowed(getWorkspaceRoot(), resolvedAbs);
+        return resolvedAbs;
     }
 
     // For relative paths, resolve against workspace root
     const workspaceRoot = getWorkspaceRoot();
     const resolved = path.resolve(workspaceRoot, expandedPath);
+    assertBotPathAllowed(workspaceRoot, resolved);
     return resolved;
 }
 

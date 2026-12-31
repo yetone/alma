@@ -51,6 +51,16 @@ type GuideRequest struct {
 
 const toolSearchText = "\n\nTOOL DISCOVERY - You have access to a ToolSearch tool that can discover available tools (built-in, MCP, and plugin-registered tools) using semantic search. Use ToolSearch when the user asks about tools, available actions, plugin tools, tool IDs, or when you need to discover what tools exist. Use Skill when the user asks to search/install/use a skill or when a skill directly covers the task."
 
+func acpPreviewPrompt() string {
+	if os.Getenv("ALMA_GROK_BOT_MODE") == "1" {
+		p := strings.ReplaceAll(acpPreviewText, "## Alma Workspace & Live Preview", "## Pix Workspace & Live Preview")
+		p = strings.ReplaceAll(p, "an Alma workspace", "a Pix workspace")
+		p = strings.ReplaceAll(p, "Alma's Artifact Sidebar", "Pix's Artifact Sidebar")
+		return p
+	}
+	return acpPreviewText
+}
+
 // Guidance is turnGuidance.
 func Guidance(toolSearch, acp, artifacts bool, workspacePath string) string {
 	out := ""
@@ -59,7 +69,7 @@ func Guidance(toolSearch, acp, artifacts bool, workspacePath string) string {
 	}
 	switch {
 	case acp:
-		out += "\n\n" + acpPreviewText
+		out += "\n\n" + acpPreviewPrompt()
 	case artifacts:
 		out += "\n\n" + artifactsText
 		if workspacePath != "" {

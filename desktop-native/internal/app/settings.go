@@ -198,6 +198,8 @@ var settingsTabs = []settingsTab{
 	{"websearch", "settings.webSearch.title", "Web search", snSearch},
 	{"chromeRelay", "settings.chromeRelay.title", "Browser extension", snMonitorSmartphone},
 	{"mobileRelay", "settings.mobileRelay.title", "Remote access", snSmartphone},
+	{"easytier", "", "EasyTier", snRadio},
+	{"computer", "", "电脑", snCpu},
 	{"team", "team.settings.title", "Team", snUsers},
 	{"ui", "settings.ui.title", "User interface", snPalette},
 	{"themeConfig", "settings.themeConfig.title", "Color scheme", snBrush},
@@ -248,6 +250,7 @@ var settingsSearchKeywords = map[string]string{
 	"web-search":        "web search engine 搜索 网络搜索",
 	"chrome-relay":      "chrome relay edge browser use extension tab 浏览器 插件 扩展 中继 标签页",
 	"remote-access":     "remote access mobile relay phone 远程 手机 移动",
+	"easytier":          "easytier p2p mesh vpn tunnel 穿透 组网 内置",
 	"user-interface":    "ui font size density interface appearance 界面 字体 密度 外观",
 	"color-scheme":      "theme color dark light scheme win98 主题 颜色 深色 浅色 配色",
 	"network":           "network proxy http socks 网络 代理",
@@ -281,6 +284,39 @@ func settingsMatch(t settingsTab, query string) bool {
 // showSettings opens the Settings window on tab (or keeps its tab when
 // empty), or brings it forward when it is open.
 func (a *App) showSettings(tab, anchor string) {
+	if a.easytierMode {
+		if tab == "plugins" {
+			a.pixOpenApps()
+			return
+		}
+		if tab == "bots" {
+			st := pageState[botsSettingsState](&a.sw, "bots")
+			if st.selectedBotID != "" {
+				a.pixOpenBotDetails(st.selectedBotID)
+				return
+			}
+			tab = "computer"
+		}
+		if tab == "" || !a.swTabShown(tab) {
+			tab = "general"
+		}
+		a.settingsTab = tab
+		a.sw.tab = tab
+		a.settingsAnchor = anchor
+		a.settingsOpen = true
+		a.pixUI.appsOpen = false
+		a.pixUI.botDetailsID = ""
+		a.pixUI.newBotOpen = false
+		a.pixUI.accountMenuOpen = false
+		a.pixUI.newMenuOpen = false
+		if a.swTree() == nil {
+			a.ensureSettingsLoaded(false)
+		}
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+		return
+	}
 	if a.rc.dock { // the remote chat's window, one a computer
 		if k := a.rc.parent.rcKid(a.rc.host); k != nil {
 			k.showSettings(tab, anchor)
@@ -370,6 +406,15 @@ func (a *App) openSettingsWindow() {
 // closeSettings is handleCloseWindow; an edit not written yet is written
 // first (the window's OnClose does it there).
 func (a *App) closeSettings() {
+	if a.easytierMode && a.sw.win == nil {
+		a.saveSettings()
+		a.settingsOpen = false
+		a.sw.sel = nil
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+		return
+	}
 	if a.sw.win != nil {
 		a.sw.win.Close()
 		return
@@ -662,6 +707,14 @@ func (a *App) SettingsView(c *ui.Context) {
 	n4Ctx.settings = true
 	defer func() { n4Ctx.settings = false }()
 	p := a.palette(c)
+	if a.easytierMode {
+		a.uiSApply(c)
+		a.pixSettingsBody(c, p, false)
+		a.w7SettingsPluginUI(c, p)
+		a.swRevive()
+		a.settingsAutosave(c)
+		return
+	}
 	// ui.fontSize (and View zoom) as in the main window: origin's
 	// ThemeContext sets the root font size in every window, Settings
 	// too (Discord: sayagoodbyeplz).
@@ -718,6 +771,26 @@ func (a *App) SettingsView(c *ui.Context) {
 	a.settingsAutosave(c)
 }
 
+func (a *App) settingsTabLabel(t settingsTab) string {
+	if a.easytierMode {
+		switch t.id {
+		case "general":
+			return "通用"
+		case "computer":
+			return "电脑"
+		case "secrets":
+			return "密码箱"
+		case "usage":
+			return "用量"
+		case "about":
+			return "更新"
+		case "bots":
+			return "机器人"
+		}
+	}
+	return t.name()
+}
+
 func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 	s := &a.sw
 	// Magpie's side-nav: flat on the window's --bg, parted from the page by
@@ -732,43 +805,45 @@ func (a *App) settingsSidebar(c *ui.Context, p *theme.Palette, mac bool) {
 		if a.swHostShown() { // whose settings these are, and a switch (rc_settings_pick.go)
 			drag.Children(func() { a.swHostPick(c, p) })
 		}
-		// Magpie's .sess-filter over the section list: a white field with a
-		// hairline edge, the accent edge and a soft ring while typing.
-		ui.Box(c).Padding(0, sgStep10, sgStep8, sgStep10).Shrink(0).Children(func() {
-			ui.Box(c).Children(func() {
-				in := ui.TextInputBase(c, &s.search).PlainSelection().Placeholder(i18n.T("settings.searchSettings", "Search")).
-					PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(12.5).LineHeight(1.3).
-					Height(swSearchH).Radius(mgRowRadius).Background(p.Card).Border(1, p.Border).
-					Padding(0, sgStep4+swClearIcon+sgStep6, 0, sgStep8+swSearchIcon+sgStep6) // the clear button; the search icon
-				if s.srch.focus {
-					s.srch.focus = false
-					in.Focus()
-				}
-				a.settingsSearchInputKeys(in) // settings_search.go
-				if in.Focused() && !w3On() {
-					in.Border(1, p.Ring).Shadow(0, 0, 0, 3, p.Ring.Alpha(0.22))
-				}
-				w3Field(in) // a sunken retro field
-				ui.Icon(c, siSearch).Size(swSearchIcon, swSearchIcon).TextColor(p.MutedForeground).Absolute().Left(sgStep8 + 1).Top((swSearchH - swSearchIcon) / 2).PassThrough()
-				if s.search != "" {
-					x := ui.ButtonBase(c).Absolute().Right(sgStep6).Top((swSearchH-swClearIcon)/2).Size(swClearIcon, swClearIcon).Label(i18n.T("common.clear", "Clear"))
-					fg := p.MutedForeground
-					if x.Hovered() {
-						fg = p.Foreground
+		if !a.easytierMode {
+			// Magpie's .sess-filter over the section list: a white field with a
+			// hairline edge, the accent edge and a soft ring while typing.
+			ui.Box(c).Padding(0, sgStep10, sgStep8, sgStep10).Shrink(0).Children(func() {
+				ui.Box(c).Children(func() {
+					in := ui.TextInputBase(c, &s.search).PlainSelection().Placeholder(i18n.T("settings.searchSettings", "Search")).
+						PlaceholderColor(p.MutedForeground).TextColor(p.Foreground).FontSize(12.5).LineHeight(1.3).
+						Height(swSearchH).Radius(mgRowRadius).Background(p.Card).Border(1, p.Border).
+						Padding(0, sgStep4+swClearIcon+sgStep6, 0, sgStep8+swSearchIcon+sgStep6) // the clear button; the search icon
+					if s.srch.focus {
+						s.srch.focus = false
+						in.Focus()
 					}
-					x.Children(func() { ui.Icon(c, siX).Size(swClearIcon, swClearIcon).TextColor(fg) })
-					if x.Clicked() {
-						s.search = ""
+					a.settingsSearchInputKeys(in) // settings_search.go
+					if in.Focused() && !w3On() {
+						in.Border(1, p.Ring).Shadow(0, 0, 0, 3, p.Ring.Alpha(0.22))
 					}
-				}
+					w3Field(in) // a sunken retro field
+					ui.Icon(c, siSearch).Size(swSearchIcon, swSearchIcon).TextColor(p.MutedForeground).Absolute().Left(sgStep8 + 1).Top((swSearchH - swSearchIcon) / 2).PassThrough()
+					if s.search != "" {
+						x := ui.ButtonBase(c).Absolute().Right(sgStep6).Top((swSearchH-swClearIcon)/2).Size(swClearIcon, swClearIcon).Label(i18n.T("common.clear", "Clear"))
+						fg := p.MutedForeground
+						if x.Hovered() {
+							fg = p.Foreground
+						}
+						x.Children(func() { ui.Icon(c, siX).Size(swClearIcon, swClearIcon).TextColor(fg) })
+						if x.Clicked() {
+							s.search = ""
+						}
+					}
+				})
 			})
-		})
+		}
 		// The grouped sections; while there is a query, the settings that
 		// match it (settings_search.go).
 		// Room under the last row, as much as beside it: scrolled to the
 		// end, About sat on the window's bottom edge, cut by its rounded
 		// corner (the user: "滑不到最底部，导致这里被切边").
-		if strings.TrimSpace(s.search) != "" {
+	if !a.easytierMode && strings.TrimSpace(s.search) != "" {
 			ui.Scroll(c.Key("settings-results")).Grow(1).Children(func() {
 				ui.Column(c).Padding(0, 0, swNavEndPad, 0).Children(func() { a.settingsResults(c, p) })
 			})
@@ -792,7 +867,7 @@ type navIconKey struct{}
 func (a *App) settingsNavRow(c *ui.Context, p *theme.Palette, t settingsTab) {
 	s := &a.sw
 	active := s.tab == t.id
-	name := t.name()
+	name := a.settingsTabLabel(t)
 	// 1 above and below: the open row and the one under the pointer keep a
 	// 2pt seam between their fills instead of merging (Discord DM: Been).
 	b := ui.ButtonBase(c.Key("nav-"+t.id)).Height(swNavH).Margin(swNavSeam, sgStep10).Padding(0, sgStep8).Radius(mgRowRadius).
@@ -865,7 +940,7 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 			ui.Row(c).Gap(mgCrumbGap).AlignItems(ui.Center).Height(swTitleLH).Children(func() {
 				ui.Text(c, i18n.T("settings.title", "Settings")).FontSize(13.5).LineHeight(swTitleLH / 13.5).TextColor(p.MutedForeground).MaxLines(1)
 				ui.Text(c, "/").FontSize(13.5).LineHeight(swTitleLH / 13.5).TextColor(p.Scrollbar).MaxLines(1)
-				ui.Text(c, cur.name()).FontSize(13.5).FontWeight(600).LineHeight(swTitleLH / 13.5).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+				ui.Text(c, a.settingsTabLabel(cur)).FontSize(13.5).FontWeight(600).LineHeight(swTitleLH / 13.5).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 			})
 		})
 		a.w3SettingsStrip(c, p) // w3_settings.go

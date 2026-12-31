@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/recovery"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/tokenizer"
@@ -44,6 +45,8 @@ type MessageSearchOpts struct {
 	ThreadID string
 	// WorkspaceID limits it to one project's threads.
 	WorkspaceID string
+	// AccountID limits search to threads owned by one account.
+	AccountID string
 	// BotID (an id or slug) limits it to that bot's own chats: its DM,
 	// its routine and background runs, and the rooms it is a member of.
 	BotID string
@@ -97,6 +100,9 @@ func (s *Service) searchMessages(w http.ResponseWriter, r *http.Request, _ []byt
 	o := MessageSearchOpts{
 		Sort: q.Get("sort"), ThreadID: q.Get("threadId"), WorkspaceID: q.Get("workspaceId"),
 		BotID: q.Get("botId"), Role: q.Get("role"),
+	}
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		o.AccountID = acc.ID
 	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -227,10 +233,19 @@ func SearchMessages(ctx context.Context, db *sql.DB, keyword string, o MessageSe
 
 	var scopeSQL []string
 	var scopeArgs []any
+	if o.AccountID != "" {
+		scopeSQL = append(scopeSQL, `t.account_id = ?`)
+		scopeArgs = append(scopeArgs, o.AccountID)
+	}
 	if o.BotID != "" {
 		var botID string
 		var dm sql.NullString
-		err := db.QueryRowContext(ctx, `SELECT id, dm_thread_id FROM bots WHERE id = ? OR slug = ? LIMIT 1`, o.BotID, strings.TrimPrefix(o.BotID, "@")).Scan(&botID, &dm)
+		var err error
+		if o.AccountID != "" {
+			err = db.QueryRowContext(ctx, `SELECT id, dm_thread_id FROM bots WHERE account_id = ? AND (id = ? OR slug = ?) LIMIT 1`, o.AccountID, o.BotID, strings.TrimPrefix(o.BotID, "@")).Scan(&botID, &dm)
+		} else {
+			err = db.QueryRowContext(ctx, `SELECT id, dm_thread_id FROM bots WHERE id = ? OR slug = ? LIMIT 1`, o.BotID, strings.TrimPrefix(o.BotID, "@")).Scan(&botID, &dm)
+		}
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) || strings.Contains(err.Error(), "no such table") {
 				return nil, ErrNoSuchBot

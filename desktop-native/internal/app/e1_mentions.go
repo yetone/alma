@@ -148,7 +148,7 @@ func (a *App) e1MentionActions(c *ui.Context, p *theme.Palette, s *artState, r *
 			lastDay := ""
 			for _, row := range rows {
 				m := row.m
-				author := i18n.T("mentions.thread.assistant", "Alma")
+				author := a.brandReplace(i18n.T("mentions.thread.assistant", "Alma"))
 				if m.Role() == "user" {
 					author = i18n.T("mentions.thread.you", "You")
 					var ta struct {

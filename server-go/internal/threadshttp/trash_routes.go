@@ -38,6 +38,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/trash"
 )
@@ -92,7 +93,11 @@ func (s *Service) listTrash(w http.ResponseWriter, r *http.Request, _ []byte, _ 
 	}
 	var rows []*jsonx.Object
 	if err := readTx(r.Context(), db, func(tx dbtx) error {
-		rows, err = rawRows(r.Context(), tx, `SELECT thread_id, title, message_count, deleted_at FROM thread_trash ORDER BY deleted_at DESC`)
+		if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+			rows, err = rawRows(r.Context(), tx, `SELECT thread_id, title, message_count, deleted_at FROM thread_trash WHERE account_id = ? ORDER BY deleted_at DESC`, acc.ID)
+		} else {
+			rows, err = rawRows(r.Context(), tx, `SELECT thread_id, title, message_count, deleted_at FROM thread_trash ORDER BY deleted_at DESC`)
+		}
 		return err
 	}); err != nil {
 		return err

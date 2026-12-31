@@ -482,6 +482,9 @@ func (s *Service) generateTitle(ctx context.Context, db *sql.DB, job *titleJob, 
 		return nil
 	}
 	s.broadcast(ctx, "title_generated", titleEvent(id, &title, false))
+	if s.OnThreadRenamed != nil {
+		s.OnThreadRenamed(ctx, id, title)
+	}
 	return &title
 }
 

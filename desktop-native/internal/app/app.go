@@ -182,6 +182,10 @@ type App struct {
 	sp spState        // speech input (speech.go)
 	po promptOptState // prompt optimization (prompt_optimize.go)
 
+	easytierMode bool
+	etCtrl       *EasyTierController
+	pixUI        pixUIState
+
 	models        []api.Model
 	modelsLoaded  bool // the model list has been fetched at least once
 	modelsGen     int  // bumped on every models load (cmpLoadModels refetches capabilities)
@@ -340,6 +344,13 @@ func (a *App) Attach(w *mygo.Window) {
 // SetBackendError shows why the backend could not start.
 func (a *App) SetBackendError(err error) { a.backendErr = err.Error() }
 
+// SetEasyTierMode marks this window as running against a remote Alma server
+// through the bundled EasyTier tunnel (no local backend, updater, or CLI).
+func (a *App) SetEasyTierMode(on bool) {
+	a.easytierMode = on
+	pixUpdaterSetMode(on)
+}
+
 // Close stops background work.
 func (a *App) Close() {
 	if a.rc.parent == nil {
@@ -451,7 +462,25 @@ func (a *App) onSocketEvent(ev api.Event) {
 
 // Connect starts syncing with the backend at base. Safe from any goroutine.
 func (a *App) Connect(base string) {
+	a.connect(base, false)
+}
+
+// ConnectRemote starts syncing with a remote Alma server (e.g. over EasyTier).
+// It sets client.Remote = true and skips local-machine host services such as
+// auto-update, screen capture, plugin UI host, in-app browser, and herdr.
+func (a *App) ConnectRemote(base string) {
+	if a.easytierMode {
+		pixUpdaterSetServerURL(base)
+	}
+	a.connect(base, true)
+}
+
+func (a *App) connect(base string, remote bool) {
 	client := api.NewClient(base)
+	client.Remote = remote
+	if remote && a.easytierMode {
+		a.pixPrimeSavedSession(client)
+	}
 	a.tzFollow()
 	sock := &api.Socket{URL: client.WSURL("/ws/threads")}
 	sock.OnEvent = a.onSocketEvent
@@ -471,6 +500,9 @@ func (a *App) Connect(base string) {
 	sock.OnClose = func(error) { a.update(func() { a.connected = false; a.genSnapSeen = false }) }
 	gb1Bind(a, client, sock) // gb1_analytics.go: whose window an event is from
 	a.cancelSettingsLoad()
+	if a.socket != nil {
+		a.socket.Close()
+	}
 	a.update(func() {
 		a.client = client
 		a.socket = sock
@@ -485,6 +517,15 @@ func (a *App) Connect(base string) {
 	a.syncSocketsStart(client) // /ws/settings, /ws/providers (sync_ws.go)
 	if a.nwExtra() {
 		return // nw_window.go: the hosts below are the first window's
+	}
+	if remote {
+		if a.easytierMode {
+			a.pixAuthBootstrap(client)
+			a.brPlStart(client)
+			a.pixDevicesStart(client)
+		}
+		a.w4TtsToastsStart(client)
+		return
 	}
 	if webBuild {
 		// web_js.go: a browser tab hosts nothing for the server (no

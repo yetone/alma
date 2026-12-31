@@ -15,6 +15,7 @@ type TurnTokenIdentity struct {
 	ThreadID     string
 	RoomThreadID string
 	MessageID    string
+	AccountID    string
 	IssuedAt     time.Time
 }
 

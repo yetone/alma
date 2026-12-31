@@ -4,7 +4,8 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
-import { resolveWorkspacePath, relativeToWorkspace, getWorkspaceHostId, coercedBoolean } from './utils';
+import { resolveWorkspacePath, relativeToWorkspace, getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
+import { assertBotPathAllowed, globPatternEscapes, isBotIsolatedRoot } from './botIsolation';
 import { wfsRemoteGlob } from '../remote/workspaceFs';
 import { tagNativeTool } from './nativeTool';
 
@@ -61,6 +62,10 @@ export const globTool = tool({
             };
         }
 
+        const wsRoot = getWorkspaceRoot();
+        if (isBotIsolatedRoot(wsRoot).ok && globPatternEscapes(pattern)) {
+            throw new Error(`Access denied: this bot is isolated to its own workspace folder (${wsRoot})`);
+        }
         const matches = await fg(pattern, {
             cwd: resolvedCwd,
             dot: true,
@@ -70,7 +75,17 @@ export const globTool = tool({
             suppressErrors: true,
         });
 
-        const limited = matches.slice(0, limit);
+        const safeMatches = isBotIsolatedRoot(wsRoot).ok
+            ? matches.filter(match => {
+                  try {
+                      assertBotPathAllowed(wsRoot, path.resolve(resolvedCwd, match));
+                      return true;
+                  } catch {
+                      return false;
+                  }
+              })
+            : matches;
+        const limited = safeMatches.slice(0, limit);
         const detailed = await Promise.all(
             limited.map(async match => {
                 const absolutePath = path.resolve(resolvedCwd, match);

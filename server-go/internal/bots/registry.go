@@ -3,6 +3,7 @@ package bots
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -23,12 +24,37 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
+
+const botSelectCols = `id, account_id, slug, name, avatar, color, description, category, is_default, soul_path, dm_thread_id, agent_id, model, reasoning_effort, workspace_id, skill_ids, permissions, daily_budget_usd, proactive, routing, channel_config, enabled, created_at, updated_at`
+
+func accountIDFromCtx(ctx context.Context) string {
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		return strings.TrimSpace(acc.ID)
+	}
+	return ""
+}
+
+func defaultBotIDForAccount(accountID string) string {
+	if accountID == "" {
+		return DefaultBotID
+	}
+	sum := sha256.Sum256([]byte(accountID))
+	return "pix_" + hex.EncodeToString(sum[:5])
+}
 
 // DefaultBotID is the built-in primary personal agent (backward-compatible 1:1
 // with ~/.config/alma/SOUL.md and PersonalAgent's main thread).
 const DefaultBotID = "alma"
+
+func defaultBotName() string {
+	if os.Getenv("ALMA_GROK_BOT_MODE") == "1" {
+		return "Pix"
+	}
+	return "Alma"
+}
 
 // Error is an HTTP-status-bearing bots error.
 type Error struct {
@@ -82,14 +108,17 @@ type GroupTargetView struct {
 // model/workspace overrides, daily budget, and group memberships.
 type BotProfile struct {
 	ID              string               `json:"id"`
+	AccountID       string               `json:"accountId,omitempty"`
 	Slug            string               `json:"slug"`
 	Name            string               `json:"name"`
 	Avatar          *string              `json:"avatar,omitempty"`
 	Color           string               `json:"color"`
 	Description     string               `json:"description"`
+	Category        string               `json:"category,omitempty"`
 	IsDefault       bool                 `json:"isDefault"`
 	SoulPath        string               `json:"soulPath"`
 	DmThreadID      *string              `json:"dmThreadId,omitempty"`
+	AgentID         *string              `json:"agentId,omitempty"`
 	Model           *string              `json:"model,omitempty"`
 	ReasoningEffort *string              `json:"reasoningEffort,omitempty"`
 	WorkspaceID     *string              `json:"workspaceId,omitempty"`
@@ -125,12 +154,15 @@ type BotTemplate struct {
 // CreateBotInput creates a persistent bot.
 type CreateBotInput struct {
 	ID              string            `json:"id,omitempty"`
+	AccountID       string            `json:"accountId,omitempty"`
 	Slug            string            `json:"slug,omitempty"`
 	Name            string            `json:"name"`
 	Avatar          *string           `json:"avatar,omitempty"`
 	Color           string            `json:"color,omitempty"`
 	Description     string            `json:"description,omitempty"`
+	Category        string            `json:"category,omitempty"`
 	Soul            string            `json:"soul,omitempty"`
+	AgentID         *string           `json:"agentId,omitempty"`
 	Model           *string           `json:"model,omitempty"`
 	ReasoningEffort *string           `json:"reasoningEffort,omitempty"`
 	WorkspaceID     *string           `json:"workspaceId,omitempty"`
@@ -151,9 +183,12 @@ type UpdateBotInput struct {
 	ClearAvatar        bool
 	Color              *string
 	Description        *string
+	Category           *string
 	Soul               *string
 	DmThreadID         *string
 	ClearDmThreadID    bool
+	AgentID            *string
+	ClearAgentID       bool
 	Model              *string
 	ClearModel         bool
 	ReasoningEffort    *string
@@ -324,7 +359,7 @@ func NormalizeBotSlug(raw string) string {
 func starterSoul(name, description string) string {
 	desc := strings.TrimSpace(description)
 	if desc == "" {
-		desc = "A specialized personal bot helping the user alongside Alma."
+		desc = "A specialized personal bot helping the user alongside " + defaultBotName() + "."
 	}
 	return strings.Join([]string{
 		"# " + name,
@@ -504,7 +539,7 @@ func (r *Registry) db(ctx context.Context) (*sql.DB, error) {
 // AuthorOf returns the compact author metadata badge for b.
 func (r *Registry) AuthorOf(b *BotProfile) BotAuthorMeta {
 	if b == nil {
-		return BotAuthorMeta{BotID: DefaultBotID, Slug: DefaultBotID, Name: "Alma", Avatar: new(defaultBotAvatar), Color: defaultBotColor}
+		return BotAuthorMeta{BotID: DefaultBotID, Slug: DefaultBotID, Name: defaultBotName(), Avatar: new(defaultBotAvatar), Color: defaultBotColor}
 	}
 	return BotAuthorMeta{
 		BotID:  b.ID,
@@ -521,6 +556,50 @@ func (r *Registry) EnsureDefaultBot(ctx context.Context, mainThreadID string) (*
 	if err != nil {
 		return nil, err
 	}
+	acct := accountIDFromCtx(ctx)
+	if acct != "" {
+		existing, err := r.getDefaultBotForAccount(ctx, db, acct)
+		if err != nil {
+			return nil, err
+		}
+		now := nowISO()
+		if existing != nil {
+			if mainThreadID != "" && (existing.DmThreadID == nil || *existing.DmThreadID != mainThreadID) {
+				if _, err := db.ExecContext(ctx, `UPDATE bots SET dm_thread_id = ?, updated_at = ? WHERE id = ?`, mainThreadID, now, existing.ID); err == nil {
+					dm := mainThreadID
+					existing.DmThreadID = &dm
+					existing.UpdatedAt = now
+				}
+			}
+			return existing, nil
+		}
+		botID := defaultBotIDForAccount(acct)
+		soulPath := filepath.Join(r.configDir, "bots", botID, "SOUL.md")
+		if err := os.MkdirAll(filepath.Dir(soulPath), 0o755); err == nil {
+			if _, statErr := os.Stat(soulPath); errors.Is(statErr, os.ErrNotExist) {
+				desc := "Your main personal agent — coordinates daily tasks, routines, and collaborates with specialist bots."
+				_ = os.WriteFile(soulPath, []byte(starterSoul(defaultBotName(), desc)), 0o644)
+			}
+		}
+		avatar := defaultBotAvatar
+		var dmVal any
+		if mainThreadID != "" {
+			dmVal = mainThreadID
+		}
+		_, err = db.ExecContext(ctx, `
+			INSERT OR IGNORE INTO bots (
+				id, account_id, slug, name, avatar, color, description, is_default, soul_path,
+				dm_thread_id, proactive, enabled, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, 1, ?, ?)`,
+			botID, acct, DefaultBotID, defaultBotName(), avatar, defaultBotColor,
+			"Your main personal agent — coordinates daily tasks, routines, and collaborates with specialist bots.",
+			soulPath, dmVal, now, now,
+		)
+		if err != nil {
+			return nil, err
+		}
+		return r.getDefaultBotForAccount(ctx, db, acct)
+	}
 	existing, err := r.getBotRaw(ctx, db, DefaultBotID)
 	if err != nil {
 		return nil, err
@@ -528,7 +607,7 @@ func (r *Registry) EnsureDefaultBot(ctx context.Context, mainThreadID string) (*
 	now := nowISO()
 	if existing != nil {
 		if mainThreadID != "" && (existing.DmThreadID == nil || *existing.DmThreadID != mainThreadID) {
-			if _, err := db.ExecContext(ctx, `UPDATE bots SET dm_thread_id = ?, updated_at = ? WHERE id = ?`, mainThreadID, now, DefaultBotID); err == nil {
+			if _, err := db.ExecContext(ctx, `UPDATE bots SET dm_thread_id = ?, updated_at = ? WHERE id = ?`, mainThreadID, now, existing.ID); err == nil {
 				dm := mainThreadID
 				existing.DmThreadID = &dm
 				existing.UpdatedAt = now
@@ -544,10 +623,10 @@ func (r *Registry) EnsureDefaultBot(ctx context.Context, mainThreadID string) (*
 	}
 	_, err = db.ExecContext(ctx, `
 		INSERT OR IGNORE INTO bots (
-			id, slug, name, avatar, color, description, is_default, soul_path,
+			id, account_id, slug, name, avatar, color, description, is_default, soul_path,
 			dm_thread_id, proactive, enabled, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 1, 1, ?, ?)`,
-		DefaultBotID, DefaultBotID, "Alma", avatar, defaultBotColor,
+		) VALUES (?, '', ?, ?, ?, ?, ?, 1, ?, ?, 1, 1, ?, ?)`,
+		DefaultBotID, DefaultBotID, defaultBotName(), avatar, defaultBotColor,
 		"Your main personal agent — coordinates daily tasks, routines, and collaborates with specialist bots.",
 		soulPath, dmVal, now, now,
 	)
@@ -555,6 +634,15 @@ func (r *Registry) EnsureDefaultBot(ctx context.Context, mainThreadID string) (*
 		return nil, err
 	}
 	return r.getBotRaw(ctx, db, DefaultBotID)
+}
+
+func (r *Registry) getDefaultBotForAccount(ctx context.Context, db *sql.DB, accountID string) (*BotProfile, error) {
+	row := db.QueryRowContext(ctx, `SELECT `+botSelectCols+` FROM bots WHERE account_id = ? AND is_default = 1 LIMIT 1`, accountID)
+	b, err := r.scanBot(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return b, err
 }
 
 // GetDefaultBot returns the default 'alma' bot, seeding it if absent.
@@ -572,12 +660,22 @@ func (r *Registry) ListBots(ctx context.Context, includeDisabled bool) ([]BotPro
 	if _, err := r.EnsureDefaultBot(ctx, ""); err != nil {
 		return nil, err
 	}
-	q := `SELECT id, slug, name, avatar, color, description, is_default, soul_path, dm_thread_id, model, reasoning_effort, workspace_id, skill_ids, permissions, daily_budget_usd, proactive, routing, channel_config, enabled, created_at, updated_at FROM bots`
+	acct := accountIDFromCtx(ctx)
+	var conds []string
+	var args []any
+	if acct != "" {
+		conds = append(conds, `account_id = ?`)
+		args = append(args, acct)
+	}
 	if !includeDisabled {
-		q += ` WHERE enabled = 1`
+		conds = append(conds, `enabled = 1`)
+	}
+	q := `SELECT ` + botSelectCols + ` FROM bots`
+	if len(conds) > 0 {
+		q += ` WHERE ` + strings.Join(conds, ` AND `)
 	}
 	q += botOrderSQL
-	rows, err := db.QueryContext(ctx, q)
+	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -603,7 +701,11 @@ func (r *Registry) Arranged(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	var n int
-	err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM bots WHERE sort_order IS NOT NULL)`).Scan(&n)
+	if acct := accountIDFromCtx(ctx); acct != "" {
+		err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM bots WHERE account_id = ? AND sort_order IS NOT NULL)`, acct).Scan(&n)
+	} else {
+		err = db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM bots WHERE sort_order IS NOT NULL)`).Scan(&n)
+	}
 	return n != 0, err
 }
 
@@ -619,7 +721,11 @@ func (r *Registry) OrderBots(ctx context.Context, ids []string) error {
 		return err
 	}
 	if len(ids) == 0 {
-		_, err := db.ExecContext(ctx, `UPDATE bots SET sort_order = NULL WHERE sort_order IS NOT NULL`)
+		if acct := accountIDFromCtx(ctx); acct != "" {
+			_, err = db.ExecContext(ctx, `UPDATE bots SET sort_order = NULL WHERE account_id = ? AND sort_order IS NOT NULL`, acct)
+		} else {
+			_, err = db.ExecContext(ctx, `UPDATE bots SET sort_order = NULL WHERE sort_order IS NOT NULL`)
+		}
 		return err
 	}
 	now, err := botIDsInOrder(ctx, db)
@@ -631,9 +737,16 @@ func (r *Registry) OrderBots(ctx context.Context, ids []string) error {
 		return err
 	}
 	defer tx.Rollback()
+	acct := accountIDFromCtx(ctx)
 	for i, id := range orderWithin(now, ids) {
-		if _, err := tx.ExecContext(ctx, `UPDATE bots SET sort_order = ? WHERE id = ?`, i+1, id); err != nil {
-			return err
+		var uerr error
+		if acct != "" {
+			_, uerr = tx.ExecContext(ctx, `UPDATE bots SET sort_order = ? WHERE account_id = ? AND id = ?`, i+1, acct, id)
+		} else {
+			_, uerr = tx.ExecContext(ctx, `UPDATE bots SET sort_order = ? WHERE id = ?`, i+1, id)
+		}
+		if uerr != nil {
+			return uerr
 		}
 	}
 	return tx.Commit()
@@ -641,7 +754,13 @@ func (r *Registry) OrderBots(ctx context.Context, ids []string) error {
 
 // botIDsInOrder is every bot but the default one, as ListBots orders them.
 func botIDsInOrder(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id FROM bots WHERE is_default = 0`+botOrderSQL)
+	var rows *sql.Rows
+	var err error
+	if acct := accountIDFromCtx(ctx); acct != "" {
+		rows, err = db.QueryContext(ctx, `SELECT id FROM bots WHERE account_id = ? AND is_default = 0`+botOrderSQL, acct)
+	} else {
+		rows, err = db.QueryContext(ctx, `SELECT id FROM bots WHERE is_default = 0`+botOrderSQL)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -693,21 +812,32 @@ func (r *Registry) GetBot(ctx context.Context, idOrSlug string) (*BotProfile, er
 		return nil, nil
 	}
 	if strings.EqualFold(clean, DefaultBotID) {
-		if _, err := r.EnsureDefaultBot(ctx, ""); err != nil {
+		b, err := r.EnsureDefaultBot(ctx, "")
+		if err != nil {
 			return nil, err
+		}
+		if accountIDFromCtx(ctx) != "" {
+			return b, nil
 		}
 	}
 	return r.getBotRaw(ctx, db, clean)
 }
 
 func (r *Registry) getBotRaw(ctx context.Context, db *sql.DB, idOrSlug string) (*BotProfile, error) {
-	row := db.QueryRowContext(ctx, `
-		SELECT id, slug, name, avatar, color, description, is_default, soul_path, dm_thread_id,
-		       model, reasoning_effort, workspace_id, skill_ids, permissions, daily_budget_usd,
-		       proactive, routing, channel_config, enabled, created_at, updated_at
-		FROM bots
-		WHERE id = ? OR lower(slug) = lower(?)
-		LIMIT 1`, idOrSlug, idOrSlug)
+	var row *sql.Row
+	if acct := accountIDFromCtx(ctx); acct != "" {
+		row = db.QueryRowContext(ctx, `
+			SELECT `+botSelectCols+`
+			FROM bots
+			WHERE account_id = ? AND (id = ? OR lower(slug) = lower(?))
+			LIMIT 1`, acct, idOrSlug, idOrSlug)
+	} else {
+		row = db.QueryRowContext(ctx, `
+			SELECT `+botSelectCols+`
+			FROM bots
+			WHERE id = ? OR lower(slug) = lower(?)
+			LIMIT 1`, idOrSlug, idOrSlug)
+	}
 	b, err := r.scanBot(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -724,13 +854,20 @@ func (r *Registry) GetBotByDMThread(ctx context.Context, threadID string) (*BotP
 	if err != nil {
 		return nil, err
 	}
-	row := db.QueryRowContext(ctx, `
-		SELECT id, slug, name, avatar, color, description, is_default, soul_path, dm_thread_id,
-		       model, reasoning_effort, workspace_id, skill_ids, permissions, daily_budget_usd,
-		       proactive, routing, channel_config, enabled, created_at, updated_at
-		FROM bots
-		WHERE dm_thread_id = ?
-		LIMIT 1`, threadID)
+	var row *sql.Row
+	if acct := accountIDFromCtx(ctx); acct != "" {
+		row = db.QueryRowContext(ctx, `
+			SELECT `+botSelectCols+`
+			FROM bots
+			WHERE account_id = ? AND dm_thread_id = ?
+			LIMIT 1`, acct, threadID)
+	} else {
+		row = db.QueryRowContext(ctx, `
+			SELECT `+botSelectCols+`
+			FROM bots
+			WHERE dm_thread_id = ?
+			LIMIT 1`, threadID)
+	}
 	b, err := r.scanBot(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -744,12 +881,12 @@ type scanner interface {
 
 func (r *Registry) scanBot(s scanner) (*BotProfile, error) {
 	var b BotProfile
-	var avatar, dm, model, effort, ws, skillRaw, permRaw, routingRaw, chanRaw sql.NullString
+	var avatar, dm, agentID, model, effort, ws, skillRaw, permRaw, routingRaw, chanRaw sql.NullString
 	var budget sql.NullFloat64
 	var isDef, proact, enabled int
 	if err := s.Scan(
-		&b.ID, &b.Slug, &b.Name, &avatar, &b.Color, &b.Description, &isDef, &b.SoulPath,
-		&dm, &model, &effort, &ws, &skillRaw, &permRaw, &budget,
+		&b.ID, &b.AccountID, &b.Slug, &b.Name, &avatar, &b.Color, &b.Description, &b.Category, &isDef, &b.SoulPath,
+		&dm, &agentID, &model, &effort, &ws, &skillRaw, &permRaw, &budget,
 		&proact, &routingRaw, &chanRaw, &enabled, &b.CreatedAt, &b.UpdatedAt,
 	); err != nil {
 		return nil, err
@@ -767,6 +904,10 @@ func (r *Registry) scanBot(s scanner) (*BotProfile, error) {
 	if dm.Valid && dm.String != "" {
 		v := dm.String
 		b.DmThreadID = &v
+	}
+	if agentID.Valid && strings.TrimSpace(agentID.String) != "" {
+		v := strings.TrimSpace(agentID.String)
+		b.AgentID = &v
 	}
 	if model.Valid && model.String != "" {
 		v := model.String
@@ -851,9 +992,18 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	}
 	baseSlug := NormalizeBotSlug(rawSlug)
 	slug := baseSlug
+	acct := strings.TrimSpace(in.AccountID)
+	if acct == "" {
+		acct = accountIDFromCtx(ctx)
+	}
 	for attempt := range 50 {
 		var one int
-		err := db.QueryRowContext(ctx, `SELECT 1 FROM bots WHERE lower(slug) = lower(?) LIMIT 1`, slug).Scan(&one)
+		var err error
+		if acct != "" {
+			err = db.QueryRowContext(ctx, `SELECT 1 FROM bots WHERE account_id = ? AND lower(slug) = lower(?) LIMIT 1`, acct, slug).Scan(&one)
+		} else {
+			err = db.QueryRowContext(ctx, `SELECT 1 FROM bots WHERE lower(slug) = lower(?) LIMIT 1`, slug).Scan(&one)
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			break
 		}
@@ -871,7 +1021,11 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 		id = "bot_" + shortID()
 	}
 	var count int
-	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bots`).Scan(&count)
+	if acct != "" {
+		_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bots WHERE account_id = ?`, acct).Scan(&count)
+	} else {
+		_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM bots`).Scan(&count)
+	}
 	color := strings.TrimSpace(in.Color)
 	if !hexColorRE.MatchString(color) {
 		color = botColorPalette[count%len(botColorPalette)]
@@ -884,6 +1038,7 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	if len(desc) > 500 {
 		desc = desc[:500]
 	}
+	category := cleanBotCategory(in.Category)
 
 	soulPath := filepath.Join(r.configDir, "bots", id, "SOUL.md")
 	soulContent := in.Soul
@@ -930,13 +1085,13 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 	now := nowISO()
 	_, err = db.ExecContext(ctx, `
 		INSERT INTO bots (
-			id, slug, name, avatar, color, description, is_default, soul_path,
-			dm_thread_id, model, reasoning_effort, workspace_id, skill_ids,
+			id, account_id, slug, name, avatar, color, description, category, is_default, soul_path,
+			dm_thread_id, agent_id, model, reasoning_effort, workspace_id, skill_ids,
 			permissions, daily_budget_usd, proactive, routing, channel_config,
 			enabled, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, slug, name, avatar, color, desc, soulPath,
-		nullStrPtr(in.Model), nullStrPtr(in.ReasoningEffort), nullStrPtr(in.WorkspaceID),
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, acct, slug, name, avatar, color, desc, category, soulPath,
+		capAgentIDPtr(in.AgentID), nullStrPtr(in.Model), nullStrPtr(in.ReasoningEffort), nullStrPtr(in.WorkspaceID),
 		skillJSON, permJSON, budget, proactive, routingJSON, chanJSON,
 		enabled, now, now,
 	)
@@ -944,6 +1099,9 @@ func (r *Registry) CreateBot(ctx context.Context, in CreateBotInput) (*BotProfil
 		return nil, err
 	}
 	r.emitChange()
+	if acct != "" {
+		return r.getBotRaw(pixauth.WithAccount(ctx, &pixauth.Account{ID: acct}), db, id)
+	}
 	return r.GetBot(ctx, id)
 }
 
@@ -952,6 +1110,29 @@ func nullStrPtr(p *string) any {
 		return nil
 	}
 	return strings.TrimSpace(*p)
+}
+
+func cleanBotCategory(raw string) string {
+	s := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(s) > 32 {
+		r := []rune(s)
+		s = strings.TrimSpace(string(r[:32]))
+	}
+	return s
+}
+
+func capAgentIDPtr(p *string) any {
+	if p == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*p)
+	if trimmed == "" {
+		return nil
+	}
+	if len(trimmed) > 64 {
+		trimmed = trimmed[:64]
+	}
+	return trimmed
 }
 
 // UpdateBot patches a bot's metadata and optional SOUL content.
@@ -976,7 +1157,12 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 		next := NormalizeBotSlug(*in.Slug)
 		if !strings.EqualFold(next, existing.Slug) {
 			var clash string
-			err := db.QueryRowContext(ctx, `SELECT id FROM bots WHERE lower(slug) = lower(?) AND id != ? LIMIT 1`, next, existing.ID).Scan(&clash)
+			var err error
+			if existing.AccountID != "" {
+				err = db.QueryRowContext(ctx, `SELECT id FROM bots WHERE account_id = ? AND lower(slug) = lower(?) AND id != ? LIMIT 1`, existing.AccountID, next, existing.ID).Scan(&clash)
+			} else {
+				err = db.QueryRowContext(ctx, `SELECT id FROM bots WHERE lower(slug) = lower(?) AND id != ? LIMIT 1`, next, existing.ID).Scan(&clash)
+			}
 			if err == nil {
 				return nil, berr(409, fmt.Sprintf("Bot slug @%s is already in use", next))
 			}
@@ -1027,6 +1213,24 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 			dm = nil
 		} else {
 			dm = &v
+		}
+	}
+	agentID := existing.AgentID
+	category := existing.Category
+	if in.Category != nil {
+		category = cleanBotCategory(*in.Category)
+	}
+	if in.ClearAgentID {
+		agentID = nil
+	} else if in.AgentID != nil {
+		v := strings.TrimSpace(*in.AgentID)
+		if v == "" {
+			agentID = nil
+		} else {
+			if len(v) > 64 {
+				v = v[:64]
+			}
+			agentID = &v
 		}
 	}
 	model := existing.Model
@@ -1100,12 +1304,12 @@ func (r *Registry) UpdateBot(ctx context.Context, idOrSlug string, in UpdateBotI
 	now := nowISO()
 	_, err = db.ExecContext(ctx, `
 		UPDATE bots SET
-			slug = ?, name = ?, avatar = ?, color = ?, description = ?,
-			dm_thread_id = ?, model = ?, reasoning_effort = ?, workspace_id = ?,
+			slug = ?, name = ?, avatar = ?, color = ?, description = ?, category = ?,
+			dm_thread_id = ?, agent_id = ?, model = ?, reasoning_effort = ?, workspace_id = ?,
 			permissions = ?, daily_budget_usd = ?, proactive = ?, enabled = ?, updated_at = ?
 		WHERE id = ?`,
-		slug, name, nullStrPtr(avatar), color, desc,
-		nullStrPtr(dm), nullStrPtr(model), nullStrPtr(effort), nullStrPtr(ws),
+		slug, name, nullStrPtr(avatar), color, desc, category,
+		nullStrPtr(dm), capAgentIDPtr(agentID), nullStrPtr(model), nullStrPtr(effort), nullStrPtr(ws),
 		permJSON, budgetVal, boolInt(proactive), boolInt(enabled), now, existing.ID,
 	)
 	if err != nil {
@@ -1317,6 +1521,12 @@ func (r *Registry) CreateBotFromTemplate(ctx context.Context, templateID string,
 	if tpl.Model != "" {
 		m := tpl.Model
 		in.Model = &m
+	}
+	if overrides.AgentID != nil {
+		in.AgentID = overrides.AgentID
+	} else if tpl.ID != "" {
+		agentID := tpl.ID
+		in.AgentID = &agentID
 	}
 	if strings.TrimSpace(overrides.Name) != "" {
 		in.Name = overrides.Name

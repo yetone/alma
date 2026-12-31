@@ -45,6 +45,7 @@ type BotRoomRuntime struct {
 // BotRoomSummary is the wire shape returned by /api/rooms*.
 type BotRoomSummary struct {
 	ThreadID            string              `json:"threadId"`
+	AccountID           string              `json:"accountId,omitempty"`
 	Title               string              `json:"title"`
 	Description         string              `json:"description"`
 	Mode                string              `json:"mode"` // group (old rooms: manual | lead | roundtable)
@@ -293,7 +294,12 @@ func (o *Orchestrator) ListRooms(ctx context.Context) ([]BotRoomSummary, error) 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT thread_id FROM bot_rooms ORDER BY updated_at DESC`)
+	var rows *sql.Rows
+	if acct := accountIDFromCtx(ctx); acct != "" {
+		rows, err = db.QueryContext(ctx, `SELECT thread_id FROM bot_rooms WHERE account_id = ? ORDER BY updated_at DESC`, acct)
+	} else {
+		rows, err = db.QueryContext(ctx, `SELECT thread_id FROM bot_rooms ORDER BY updated_at DESC`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -332,10 +338,10 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 	var budget sql.NullFloat64
 	var paused int
 	err = db.QueryRowContext(ctx, `
-		SELECT thread_id, title, description, mode, lead_bot_id, max_consecutive_turns,
+		SELECT thread_id, account_id, title, description, mode, lead_bot_id, max_consecutive_turns,
 		       budget_usd, spent_usd, paused, pause_reason, active_goal_id, created_at, updated_at
 		FROM bot_rooms WHERE thread_id = ? LIMIT 1`, threadID).Scan(
-		&r.ThreadID, &r.Title, &r.Description, &r.Mode, &leadID, &r.MaxConsecutiveTurns,
+		&r.ThreadID, &r.AccountID, &r.Title, &r.Description, &r.Mode, &leadID, &r.MaxConsecutiveTurns,
 		&budget, &r.SpentUsd, &paused, &pauseReason, &activeGoal, &r.CreatedAt, &r.UpdatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -343,6 +349,9 @@ func (o *Orchestrator) GetRoom(ctx context.Context, threadID string) (*BotRoomSu
 	}
 	if err != nil {
 		return nil, err
+	}
+	if acct := accountIDFromCtx(ctx); acct != "" && r.AccountID != acct {
+		return nil, nil
 	}
 	if !validRoomModes[r.Mode] {
 		r.Mode = "group"
@@ -510,7 +519,7 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 		return nil, err
 	}
 
-	if err := insertRoom(ctx, db, threadID, title, desc, mode, maxTurns, budgetVal, resolved, reviewers); err != nil {
+	if err := insertRoom(ctx, db, threadID, accountIDFromCtx(ctx), title, desc, mode, maxTurns, budgetVal, resolved, reviewers); err != nil {
 		// Without its room the thread would stay in the list as an empty chat.
 		if derr := host.DeleteThread(context.WithoutCancel(ctx), threadID); derr != nil {
 			log.Printf("[Room] %s: thread of a room that was not created stays: %v", threadID, derr)
@@ -522,7 +531,7 @@ func (o *Orchestrator) CreateRoom(ctx context.Context, in CreateRoomInput) (*Bot
 }
 
 // insertRoom stores a room with all of its members, or nothing.
-func insertRoom(ctx context.Context, db *sql.DB, threadID, title, desc, mode string, maxTurns int, budget any, members []BotProfile, reviewers map[string]bool) error {
+func insertRoom(ctx context.Context, db *sql.DB, threadID, accountID, title, desc, mode string, maxTurns int, budget any, members []BotProfile, reviewers map[string]bool) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -531,10 +540,10 @@ func insertRoom(ctx context.Context, db *sql.DB, threadID, title, desc, mode str
 	now := nowISO()
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO bot_rooms (
-			thread_id, title, description, mode, lead_bot_id, max_consecutive_turns,
+			thread_id, account_id, title, description, mode, lead_bot_id, max_consecutive_turns,
 			budget_usd, spent_usd, paused, pause_reason, active_goal_id, created_at, updated_at
-		) VALUES (?, ?, ?, ?, NULL, ?, ?, 0, 0, NULL, NULL, ?, ?)`,
-		threadID, title, desc, mode, maxTurns, budget, now, now,
+		) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 0, 0, NULL, NULL, ?, ?)`,
+		threadID, accountID, title, desc, mode, maxTurns, budget, now, now,
 	); err != nil {
 		return err
 	}
@@ -725,6 +734,11 @@ func (o *Orchestrator) AddMember(ctx context.Context, threadID, botIDOrSlug, rol
 	}
 	if !o.IsRoom(ctx, threadID) {
 		return nil, berr(404, "Bot room not found")
+	}
+	if acct := accountIDFromCtx(ctx); acct != "" {
+		if rm, _ := o.GetRoom(ctx, threadID); rm == nil {
+			return nil, berr(404, "Bot room not found")
+		}
 	}
 	bot, err := o.Registry.GetBot(ctx, botIDOrSlug)
 	if err != nil {
@@ -1065,7 +1079,7 @@ func (o *Orchestrator) HandleTeamChannelPost(ctx context.Context, opts TeamChann
 	}
 	lines := []string{
 		"<team_channel>",
-		"You are participating in a shared Alma Team channel.",
+		"You are participating in a shared " + defaultBotName() + " Team channel.",
 		"The latest post is from teammate: " + opts.AuthorName + ".",
 	}
 	if opts.Quote != "" {

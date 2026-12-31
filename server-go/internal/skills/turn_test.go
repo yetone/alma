@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 const turnSchema = `CREATE TABLE chat_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, timestamp INTEGER, metadata TEXT);
@@ -400,5 +402,33 @@ func TestBriefDescription(t *testing.T) {
 	}
 	if briefDescription(nil) != "" {
 		t.Error("nil")
+	}
+}
+
+func TestSkillLinePixBrand(t *testing.T) {
+	sk := jsonx.NewObject()
+	sk.Set("id", "alma-guide")
+	sk.Set("name", "alma-guide")
+	sk.Set("description", "How Alma itself looks and works in Alma's sidebar.")
+	sk.Set("path", "/opt/alma-server/resources/bundled-skills/alma-guide")
+	t.Setenv("ALMA_GROK_BOT_MODE", "")
+	if got := skillLine(sk, true); !strings.Contains(got, "How Alma itself") || !strings.Contains(got, "Alma's sidebar") {
+		t.Fatalf("default skillLine changed: %q", got)
+	}
+	if got := otherSkillsText(TurnRequest{Auto: true, ACP: true}, []*jsonx.Object{sk}, nil, func(*jsonx.Object) bool { return true }); !strings.Contains(got, "How Alma itself") {
+		t.Fatalf("default otherSkillsText changed: %q", got)
+	}
+	t.Setenv("ALMA_GROK_BOT_MODE", "1")
+	gotLine := skillLine(sk, true)
+	for _, want := range []string{`- "alma-guide": How Pix itself looks and works in Pix's sidebar.`, "(read: /opt/alma-server/resources/bundled-skills/alma-guide/SKILL.md)"} {
+		if !strings.Contains(gotLine, want) {
+			t.Fatalf("pix skillLine missing %q: %q", want, gotLine)
+		}
+	}
+	gotOther := otherSkillsText(TurnRequest{Auto: true, ACP: true}, []*jsonx.Object{sk}, nil, func(*jsonx.Object) bool { return true })
+	for _, want := range []string{`- "alma-guide": How Pix itself looks and works in Pix's sidebar.`, "(read: /opt/alma-server/resources/bundled-skills/alma-guide/SKILL.md)"} {
+		if !strings.Contains(gotOther, want) {
+			t.Fatalf("pix otherSkillsText missing %q: %q", want, gotOther)
+		}
 	}
 }

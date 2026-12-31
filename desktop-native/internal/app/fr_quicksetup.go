@@ -81,6 +81,13 @@ func (a *App) frQuickSetup(c *ui.Context, p *theme.Palette) {
 // frQuickSetupEnable is the card when providers exist but no model is
 // enabled: the same guidance, pointing at Settings → Providers.
 func (a *App) frQuickSetupEnable(c *ui.Context, p *theme.Palette) {
+	if a.easytierMode {
+		ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0).Gap(9.75).Children(func() {
+			ui.Text(c, "当前服务端暂无可用模型").FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).AlignSelf(ui.Center)
+			ui.Text(c, "模型由服务端统一通过 Magpie 配置，客户端无法自行添加。").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).AlignSelf(ui.Center).TextAlign(ui.Center)
+		})
+		return
+	}
 	ui.Column(c).WidthPercent(100).MaxWidth(494).MinWidth(0).Margin(26, 0, 0, 0).Gap(9.75).Children(func() {
 		ui.Text(c, i18n.T("main.quickSetup.noEnabledTitle", "No models are enabled")).
 			FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(p.Foreground).AlignSelf(ui.Center)

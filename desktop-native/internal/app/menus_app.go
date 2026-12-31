@@ -24,6 +24,35 @@ func (a *App) menusAppMenu() {
 			menusMoveToDisplay(a.menusTarget(w), dir)
 		}}
 	}
+	windowItems := []*mygo.MenuItem{
+		{Label: "Minimize", Accelerator: "CmdOrCtrl+M", Click: func(_ *mygo.MenuItem, w *mygo.Window) {
+			if w = a.menusTarget(w); w != nil {
+				w.Minimize()
+			}
+		}},
+		{Role: mygo.RoleZoom},
+		mygo.Separator(),
+		tile("Fill", "Ctrl+Alt+Return", "fill"),
+		tile("Center", "Ctrl+Alt+C", "center"),
+		tile("Left Half", "Ctrl+Alt+Left", "left"),
+		tile("Right Half", "Ctrl+Alt+Right", "right"),
+		tile("Top Half", "Ctrl+Alt+Up", "top"),
+		tile("Bottom Half", "Ctrl+Alt+Down", "bottom"),
+		mygo.Separator(),
+		move("Move to Next Display", "Ctrl+Alt+Cmd+Right", 1),
+		move("Move to Previous Display", "Ctrl+Alt+Cmd+Left", -1),
+		mygo.Separator(),
+	}
+	if !a.easytierMode {
+		windowItems = append(windowItems,
+			&mygo.MenuItem{Label: "Alma on This Computer", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.updRestoreCancelOSWorkspace("menu-show")
+				a.gd1ShowLocal()
+			}}, // gd1_launch.go
+			mygo.Separator(),
+		)
+	}
+	windowItems = append(windowItems, &mygo.MenuItem{Role: mygo.RoleFront})
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
 		{Label: "File", Submenu: []*mygo.MenuItem{
@@ -31,31 +60,7 @@ func (a *App) menusAppMenu() {
 		}},
 		{Role: mygo.RoleEditMenu},
 		a.fa6ViewMenu(), // fa6_zoom.go: the zoom items act on native windows
-		{Label: "Window", Submenu: []*mygo.MenuItem{
-			{Label: "Minimize", Accelerator: "CmdOrCtrl+M", Click: func(_ *mygo.MenuItem, w *mygo.Window) {
-				if w = a.menusTarget(w); w != nil {
-					w.Minimize()
-				}
-			}},
-			{Role: mygo.RoleZoom},
-			mygo.Separator(),
-			tile("Fill", "Ctrl+Alt+Return", "fill"),
-			tile("Center", "Ctrl+Alt+C", "center"),
-			tile("Left Half", "Ctrl+Alt+Left", "left"),
-			tile("Right Half", "Ctrl+Alt+Right", "right"),
-			tile("Top Half", "Ctrl+Alt+Up", "top"),
-			tile("Bottom Half", "Ctrl+Alt+Down", "bottom"),
-			mygo.Separator(),
-			move("Move to Next Display", "Ctrl+Alt+Cmd+Right", 1),
-			move("Move to Previous Display", "Ctrl+Alt+Cmd+Left", -1),
-			mygo.Separator(),
-			{Label: "Alma on This Computer", Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.updRestoreCancelOSWorkspace("menu-show")
-				a.gd1ShowLocal()
-			}}, // gd1_launch.go
-			mygo.Separator(),
-			{Role: mygo.RoleFront},
-		}},
+		{Label: "Window", Submenu: windowItems},
 	}))
 }
 

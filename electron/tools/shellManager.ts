@@ -6,6 +6,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
+import { wrapShellSpawnWithBwrap } from './botIsolation';
 import { getShellInfo } from '../shellDetector';
 import { buildRemoteShellArgs } from '../remote/remoteHostService';
 import { notifyBackgroundTaskComplete } from '../services/backgroundTaskResume';
@@ -307,24 +308,26 @@ function buildShellSpawn(
     // once probeLoginProfile has seen that, run without it (PATH comes from
     // getEnhancedEnv either way).
     const shellArgs = loginProfileHung ? shellInfo.args.filter(a => a !== '-l') : shellInfo.args;
-    return {
+    const env: NodeJS.ProcessEnv = {
+        // User-stored secrets, decrypted here in the main process only.
+        // LOCAL shells only — the remote branch above deliberately
+        // forwards nothing. Output is redacted before the model sees it
+        // (see redactChunk), so injection, not retrieval, is the one way
+        // agents consume secrets.
+        ...secretsService.getEnvSecrets(),
+        ...getEnhancedEnv(extraEnv),
+        // Signal non-interactive mode to well-behaved CLIs
+        CI: '1',
+        DEBIAN_FRONTEND: 'noninteractive',
+    };
+    const plan = {
         file: shellInfo.path,
         args: [...shellArgs, bindRunningCli(command, getRunningCliDirectory(), shellInfo.type)],
         cwd: resolveSpawnCwd(),
-        env: {
-            // User-stored secrets, decrypted here in the main process only.
-            // LOCAL shells only — the remote branch above deliberately
-            // forwards nothing. Output is redacted before the model sees it
-            // (see redactChunk), so injection, not retrieval, is the one way
-            // agents consume secrets.
-            ...secretsService.getEnvSecrets(),
-            ...getEnhancedEnv(extraEnv),
-            // Signal non-interactive mode to well-behaved CLIs
-            CI: '1',
-            DEBIAN_FRONTEND: 'noninteractive',
-        },
+        env,
         label: `${shellInfo.path} (type: ${shellInfo.type})`,
     };
+    return wrapShellSpawnWithBwrap(plan, getWorkspaceRoot(), env);
 }
 
 /**

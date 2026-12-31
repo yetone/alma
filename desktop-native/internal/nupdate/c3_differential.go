@@ -311,7 +311,10 @@ func (u *Updater) c3Download(ctx context.Context, up *Update, dst string, progre
 			end = ops[j+2].from + ops[j+2].n
 			j += 2
 		}
-		jobs = append(jobs, pdJob{from: op.from, end: end, at: at})
+		for pos := op.from; pos < end; pos += pdSegment {
+			segEnd := min(pos+pdSegment, end)
+			jobs = append(jobs, pdJob{from: pos, end: segEnd, at: at + (pos - op.from)})
+		}
 		at += end - op.from
 		i = j
 	}

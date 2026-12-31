@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -80,11 +81,37 @@ func sidebarAlmaCardOn(card, companion any) bool {
 // panes, the palette), whatever title its first turn was given.
 func persName() string { return i18n.T("personal.name", "Alma") }
 
+const etBrandName = "Pix"
+
+func (a *App) brandName() string {
+	if a.easytierMode {
+		return etBrandName
+	}
+	return "Alma"
+}
+
+func (a *App) brandReplace(s string) string {
+	if !a.easytierMode {
+		return s
+	}
+	return strings.ReplaceAll(s, "Alma", etBrandName)
+}
+
+func (a *App) persDisplayName() string {
+	if a.easytierMode {
+		if b := a.botByID("alma"); b != nil && strings.TrimSpace(b.Name) != "" {
+			return strings.TrimSpace(b.Name)
+		}
+		return etBrandName
+	}
+	return persName()
+}
+
 // threadName is the name a thread goes by: Alma's for her main
 // conversation, else its title.
 func (a *App) threadName(t *api.Thread) string {
 	if a.persThread(t.ID) {
-		return persName()
+		return a.persDisplayName()
 	}
 	return sbTitle(t)
 }
@@ -93,7 +120,7 @@ func (a *App) threadName(t *api.Thread) string {
 // goes by her name.
 func (a *App) persTitle(id, title string) string {
 	if a.persThread(id) {
-		return persName()
+		return a.persDisplayName()
 	}
 	return title
 }
@@ -229,11 +256,103 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	if !empty && (ti < 0 || ti >= len(a.threads) || a.threads[ti].ID != id) {
 		return
 	}
+	if a.easytierMode {
+		def := a.botDefault()
+		pixBot := api.BotProfile{
+			ID:        "alma",
+			Slug:      "alma",
+			Name:      a.persDisplayName(),
+			IsDefault: true,
+			Enabled:   true,
+		}
+		if def != nil {
+			pixBot = *def
+			if strings.TrimSpace(pixBot.Name) == "" {
+				pixBot.Name = a.persDisplayName()
+			}
+		}
+		pinned := a.sbPinnedBotsListed()
+		ui.Column(c.Key("pix-pinned-list")).FillWidth().Gap(2).Padding(2, 0, 4, 0).Children(func() {
+			a.pixSidebarBotRow(c, p, pixBot, false, false, nil)
+			for _, bot := range pinned {
+				if a.pixBotHidden(bot.ID) {
+					continue
+				}
+				a.pixSidebarBotRow(c, p, bot, true, false, nil)
+			}
+		})
+		return
+	}
 	active := !empty && a.current == id
 	menuOpen := a.sb.menu != nil && a.sb.menu.threadID == id
-	name, tip := persName(), persName()
+	name, tip := a.persDisplayName(), a.persDisplayName()
 	if empty {
 		tip = i18n.T("settings.personal.newMain", "New chat")
+	}
+	pinned := a.sbPinnedBotsListed()
+	if len(pinned) > 0 {
+		working := a.sbThreadWorking(id)
+		still := c.Preferences().ReduceMotion
+		ui.Row(c.Key("sb-pinned-row")).FillWidth().Wrap().Justify(ui.Center).AlignItems(ui.Start).
+			Gap(6).Padding(4, 4, 8, 4).Children(func() {
+			cell := ui.Column(c.Key("sb-personal-cell")).Width(sbBotTileW).Shrink(0).AlignItems(ui.Center).Gap(3)
+			cell.Children(func() {
+				card := ui.ButtonBase(c.Key("sbPersonal")).FillWidth().Radius(radiusXl).Padding(2, 1).
+					AlignItems(ui.Center).Justify(ui.Center).Label(name).Tooltip(tip)
+				ring := sbMascotRing(p, active, menuOpen || card.Hovered())
+				if working && !still {
+					ring = p.Border
+				}
+				card.Children(func() {
+					ui.Column(c).AlignItems(ui.Center).Gap(3).PassThrough().Children(func() {
+						rb := ui.Box(c.Key("sbMascotRing")).Shrink(0).Padding(sbMascotRingGap).
+							ForceRadius(sbMascotSize/2+sbMascotRingGap+sbMascotRingWidth).
+							Border(sbMascotRingWidth, ring).Transition(colorFade(rowDuration)).PassThrough().Children(func() {
+							a.sbMascot(c, p, working, card.Hovered(), sbMascotSize)
+						})
+						if working && !still {
+							arc := p.Foreground.Alpha(0.85)
+							rb.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+								sbMascotArc(pt, r, arc)
+								pt.AnimationFrameRate(mascotFPS)
+							})
+						}
+						fg := p.MutedForeground
+						weight := 400
+						if active || card.Hovered() {
+							fg = p.Foreground
+						}
+						if active {
+							weight = 500
+						}
+						ui.Text(c, name).FontSize(10.5).LineHeight(1.3).FontWeight(weight).
+							TextColor(fg).MaxLines(1).Ellipsis("…").TextAlign(ui.Center).Width(sbBotTileW - 2)
+					})
+					if !working && a.threadUnread(id) && !active {
+						ui.Box(c).Absolute().Top(3).Right(6).Size(6.5, 6.5).Radius(3.5).
+							Background(a.ux26DotColor(p, id)).Tooltip(a.ux26DotTip(id))
+					}
+				})
+				if empty {
+					if card.Clicked() {
+						a.persNewMain(false)
+					}
+					return
+				}
+				if card.RightClicked() {
+					b := card.Bounds()
+					x, y, _ := card.PointerPosition()
+					a.sbOpenMenu(id, b.X+x, b.Y+y)
+				}
+				if card.Clicked() && !active {
+					a.ux21OpenRow(id)
+				}
+			})
+			for _, bot := range pinned {
+				a.sbBotAvatarTile(c, p, bot, true, sbMascotSize, nil)
+			}
+		})
+		return
 	}
 	card := ui.ButtonBase(c.Key("sbPersonal")).Shrink(0).Radius(radiusXl).Padding(4, 8.125).AlignItems(ui.Center).Justify(ui.Center).
 		Margin(0, 0, 6.5, 0).Label(name).Tooltip(tip)
@@ -369,6 +488,22 @@ const sbMascotSize = 2 * textSm * lhSm * 1.05
 // 30 a second until something rebuilt the view (Discord: ACAne0320).
 // Held still under ReduceMotion. A picture chosen for her stands in her place.
 func (a *App) sbMascot(c *ui.Context, p *theme.Palette, working, hovered bool, size float32) {
+	if a.easytierMode {
+		if b := a.botByID("alma"); b != nil && b.Avatar != nil {
+			raw := strings.TrimSpace(*b.Avatar)
+			if raw != "" && raw != "f:pebble:calm" && raw != "p:9" {
+				botAvatarLive(c.Key("sbMascotCustom"), p, b.Avatar, b.Color, b.Slug, size, a.botMoodOf(b), "sb-main", true)
+				return
+			}
+		}
+		if bm := pixAvatar(); bm != nil {
+			ui.Box(c.Key("sbMascotPix")).Size(size, size).ForceRadius(size / 2).Clip().Shrink(0).
+				Background(mascotDisc(p)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+				ui.Image(c, bm).Size(size, size).Shrink(0)
+			})
+			return
+		}
+	}
 	if a.sbMascotPicture(c, p, size) {
 		return
 	}

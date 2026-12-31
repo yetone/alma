@@ -60,6 +60,9 @@ func (a *App) a2St() *a2State { return pageState[a2State](&a.sw, "a2") }
 // and takes the tab's #anchor.
 func (a *App) a2PageEnter(c *ui.Context, p *theme.Palette, tab string) bool {
 	if a.swTree() == nil {
+		if a.easytierMode && (tab == "general" || tab == "computer" || tab == "about") {
+			return false
+		}
 		a.a2SettingsUnavailable(c, p)
 		return true
 	}

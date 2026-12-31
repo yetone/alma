@@ -322,13 +322,30 @@ func getDeliveryPlatform(payload any) (string, error) {
 	return "", errors.New("deliveryPlatform must be telegram, discord, weixin, feishu, lark, dingtalk or a plugin's channel (plugin:<plugin>:<channel>)")
 }
 
+func (s *Service) effectiveDefaultTimezone() string {
+	if settings := s.readSettings(); settings != nil {
+		if uiObj, ok := jsonx.AsObject(settings.Val("ui")); ok {
+			if tz, ok := uiObj.Val("routineTimezone").(string); ok {
+				tz = strings.TrimSpace(tz)
+				if tz != "" {
+					if _, err := time.LoadLocation(tz); err == nil {
+						return tz
+					}
+				}
+			}
+		}
+	}
+	return s.tz
+}
+
 func (s *Service) applyDefaultTimezone(scheduleType any, payload any) *jsonx.Object {
 	next := jsonx.NewObject()
 	if truthy(payload) {
 		next = spread(payload)
 	}
-	if scheduleType == "cron" && !truthy(get(next, "timezone")) && s.tz != "" {
-		next.Set("timezone", s.tz)
+	tz := s.effectiveDefaultTimezone()
+	if scheduleType == "cron" && !truthy(get(next, "timezone")) && tz != "" {
+		next.Set("timezone", tz)
 	}
 	return next
 }

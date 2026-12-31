@@ -89,3 +89,21 @@ func TestGuideBridge(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestGuidancePixBrand(t *testing.T) {
+	t.Setenv("ALMA_GROK_BOT_MODE", "")
+	def := Guidance(false, true, false, "")
+	if !strings.Contains(def, "## Alma Workspace & Live Preview") {
+		t.Fatalf("default guidance missing Alma header: %q", def)
+	}
+	t.Setenv("ALMA_GROK_BOT_MODE", "1")
+	got := Guidance(false, true, false, "")
+	for _, want := range []string{"## Pix Workspace & Live Preview", "a Pix workspace", "Pix's Artifact Sidebar"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("pix guidance missing %q: %q", want, got)
+		}
+	}
+	if strings.Contains(got, "Alma") {
+		t.Fatalf("pix guidance still contains Alma: %q", got)
+	}
+}

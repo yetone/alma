@@ -58,7 +58,11 @@ func (a *App) palKey(c *ui.Context, id string) bool {
 // palShortcuts registers every keybinding action.
 func (a *App) palShortcuts(c *ui.Context) {
 	if a.palKey(c, "newChatThread") && !a.hdncNewChat() { // on the herdr side, a new agent chat (hdnc_picker.go)
-		a.newChat()
+		if a.easytierMode {
+			a.pixOpenNewBot()
+		} else {
+			a.newChat()
+		}
 	}
 	if a.palKey(c, "searchThreads") && !a.findKey(a.find.focused) { // ux12_find.go: in a thread, find in it first
 		a.openPalette()

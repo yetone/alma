@@ -61,6 +61,13 @@ func (a *App) settingsPlugins(c *ui.Context, p *theme.Palette) {
 			}
 			a.plActions(c, p, st)
 		})
+		if a.easytierMode && !a.pixIsAdmin() {
+			ui.Row(c.Key("pl-readonly-banner")).FillWidth().Padding(8, 12).Radius(10).
+				Background(p.Muted.Alpha(0.55)).Border(1, p.Border.Alpha(0.7)).Children(func() {
+				ui.Text(c, "仅管理员可安装、卸载或修改插件；当前账号可直接使用已启用插件。").
+					FontSize(12).TextColor(p.MutedForeground)
+			})
+		}
 		if len(cats) > 1 {
 			sgToolbar(c, func() {
 				for _, cat := range cats {
@@ -87,7 +94,9 @@ func (a *App) settingsPlugins(c *ui.Context, p *theme.Palette) {
 func (a *App) plActions(c *ui.Context, p *theme.Palette, st *plState) {
 	T := g4T
 	ui.Row(c).Wrap().Gap(sgStep4).AlignItems(ui.Center).Justify(ui.End).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-		if n := len(st.updates); n > 0 {
+		canManage := a.pixIsAdmin()
+		if canManage && len(st.updates) > 0 {
+			n := len(st.updates)
 			busy := len(st.updating) > 0
 			var icon *ui.SVG
 			if busy {
@@ -105,14 +114,16 @@ func (a *App) plActions(c *ui.Context, p *theme.Palette, st *plState) {
 		} else if sIconButton(c.Key("pl-refresh"), p, siPLRefreshCw, T("settings.plugins.refresh", "Refresh"), swControlH, swControlH).Clicked() {
 			a.plRefresh(st)
 		}
-		if st.path != "" && sIconButton(c.Key("pl-folder"), p, siSKFolderOpen, T("settings.plugins.openFolder", "Open folder"), swControlH, swControlH).Clicked() {
+		if !a.easytierMode && st.path != "" && sIconButton(c.Key("pl-folder"), p, siSKFolderOpen, T("settings.plugins.openFolder", "Open folder"), swControlH, swControlH).Clicked() {
 			openExternal("file://" + st.path)
 		}
-		if sButton(c.Key("pl-create-ai"), p, btnOutlineSm, T("settings.plugins.createWithAI", "Create with AI"), false).Clicked() {
-			a.plCreateWithAI()
-		}
-		if sButton(c.Key("pl-install"), p, btnOutlineSm, T("settings.plugins.installPlugin", "Install plugin"), false).Clicked() {
-			a.plOpenInstall(st)
+		if canManage {
+			if sButton(c.Key("pl-create-ai"), p, btnOutlineSm, T("settings.plugins.createWithAI", "Create with AI"), false).Clicked() {
+				a.plCreateWithAI()
+			}
+			if sButton(c.Key("pl-install"), p, btnOutlineSm, T("settings.plugins.installPlugin", "Install plugin"), false).Clicked() {
+				a.plOpenInstall(st)
+			}
 		}
 	})
 }
@@ -137,6 +148,13 @@ func plChip(c *ui.Context, p *theme.Palette, label string, active bool) bool {
 // plProviderHint says where a provider plugin is set up once it is in,
 // with a link there.
 func (a *App) plProviderHint(c *ui.Context, p *theme.Palette) {
+	if a.easytierMode {
+		sgBlock(c, func() {
+			ui.Text(c, "模型与提供商由服务端通过 Magpie 统一管理，客户端无需单独配置提供商。").
+				FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, sgTitlePadX)
+		})
+		return
+	}
 	tmpl := g4T("settings.plugins.providerSetupHint", "Once a provider plugin is installed, finish setting it up on the {link}.")
 	link := g4T("settings.plugins.providersPageLink", "Providers page")
 	sgBlock(c, func() {
@@ -242,7 +260,7 @@ func (a *App) plRow(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlugi
 			}
 		}
 	}
-	if pl.Source == "global" || pl.Source == "marketplace" {
+	if a.pixIsAdmin() && (pl.Source == "global" || pl.Source == "marketplace") {
 		it.acts = func(op float32) {
 			if sItemDel(c.Key("pl-trash"), p, siPLTrash2, T("common.uninstall", "Uninstall"), op) {
 				st.delP = pl
@@ -251,6 +269,14 @@ func (a *App) plRow(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlugi
 		}
 	}
 	it.tail = func() {
+		if !a.pixIsAdmin() {
+			label := "已停用"
+			if pl.Enabled {
+				label = "已启用"
+			}
+			sValue(c, p, label)
+			return
+		}
 		ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if ct := pl.Manifest.Contributes; ct != nil && ct.Configuration != nil &&
 				sIconButton(c.Key("pl-cfg"), p, siPLSettings2, T("settings.plugins.configuration", "Configuration"), swControlH, swControlH).Clicked() {
@@ -296,7 +322,7 @@ func (a *App) plOpen(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlug
 						box.Opacity(0.5).IgnoreInput(true)
 					}
 					box.Children(func() {
-						if sCheckChip(c, p, perm, on) && !busy {
+						if sCheckChip(c, p, perm, on) && !busy && a.pixIsAdmin() {
 							a.plTogglePerm(st, pl.ID, perm, on)
 						}
 					})
@@ -320,10 +346,14 @@ func (a *App) plOpen(c *ui.Context, p *theme.Palette, st *plState, pl api.PLPlug
 		}
 		fact(T("settings.plugins.author", "Author"), pl.Author.Name, nil)
 		fact(T("settings.plugins.requires", "Requires"), pl.Manifest.Engines.Alma, func() {
-			g4Text(c, "Alma "+pl.Manifest.Engines.Alma, textXs, lhXs*textXs, 0, p.Foreground).MaxLines(1)
+			g4Text(c, a.brandName()+" "+pl.Manifest.Engines.Alma, textXs, lhXs*textXs, 0, p.Foreground).MaxLines(1)
 		})
 		fact("ID", pl.ID, nil)
-		fact(T("settings.plugins.folder", "Folder"), pl.SourcePath, func() { g4PathChip(c, p, pl.SourcePath, 420) })
+		if a.easytierMode {
+			fact(T("settings.plugins.folder", "Folder"), pl.SourcePath, nil)
+		} else {
+			fact(T("settings.plugins.folder", "Folder"), pl.SourcePath, func() { g4PathChip(c, p, pl.SourcePath, 420) })
+		}
 		hp := pl.Manifest.Homepage
 		fact(T("settings.plugins.homepage", "Homepage"), hp, func() {
 			b := ui.ButtonBase(c.Key("pl-home")).Label(hp).Shrink(1).MinWidth(0)
@@ -420,6 +450,10 @@ func (a *App) plMarketRow(c *ui.Context, p *theme.Palette, st *plState, m api.PL
 	it.tail = func() {
 		if plInstalled(st, m.ID) {
 			sValue(c, p, T("settings.plugins.installed", "Installed"))
+			return
+		}
+		if !a.pixIsAdmin() {
+			sValue(c, p, "仅管理员可安装")
 			return
 		}
 		busy := st.installing[m.ID]

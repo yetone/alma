@@ -82,7 +82,64 @@ var generalAdvancedAnchors = map[string]bool{
 	"settings-general-logs":               true,
 }
 
+func (a *App) settingsGeneralEasyTierClient(c *ui.Context, p *theme.Palette) {
+	s := &a.sw
+	sgStack(c, func() {
+		if a.swTree() != nil {
+			sGroup(c.Key("et-gen-appearance"), p, "外观与语言", func() {
+				cur := themeOf(a.themeSetting)
+				sRowOf(c.Key("et-theme"), p, sRowSpec{
+					title: "外观主题",
+					reset: a.resetFor("general.theme"),
+					control: func() {
+						opts := []selOpt{
+							{"light", "浅色"},
+							{themeSoftDark, "柔暗"},
+							{"dark", "深色"},
+							{"system", "跟随系统"},
+						}
+						if v, ok := sSegmented(c, p, "et-theme", cur, opts, siUiSun, siUiSunMoon, siUiMoon, siUiLaptopMinimal); ok {
+							a.themeSetting = v
+							s.set("general.theme", v)
+							a.a2PutTheme(v)
+							if a.win != nil {
+								a.win.Invalidate()
+							}
+						}
+					},
+				})
+				a.generalLanguageRow(c, p)
+				a.generalConfirmRows(c, p, false)
+			})
+			sGroup(c.Key("et-gen-server"), p, "服务端托管说明", func() {
+				harnesses := a.etBotHarnessOptions()
+				harnessNames := make([]string, 0, len(harnesses))
+				for _, opt := range harnesses {
+					harnessNames = append(harnessNames, opt.label)
+				}
+				magpieCount := 0
+				for i := range a.models {
+					if a.models[i].ProviderType != "acp" {
+						magpieCount++
+					}
+				}
+				sBlock(c, p, func() {
+					a.etKVRow(c, p, "模型与提供商", "由服务端统一通过 Magpie 配置，客户端仅可选择使用")
+					a.etKVRow(c, p, "智能体（Agent）", "由服务端统一管理，每个机器人可独立选择")
+					a.etKVRow(c, p, "当前可用模型", fmt.Sprintf("%d 个（Magpie 统一提供）", magpieCount))
+					a.etKVRow(c, p, "当前可用 Agent", fmt.Sprintf("%d 个（%s）", len(harnesses), strings.Join(harnessNames, " / ")))
+				})
+			})
+		}
+		a.etGeneralConnectionSection(c, p)
+	})
+}
+
 func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
+	if a.easytierMode {
+		a.settingsGeneralPix(c, p)
+		return
+	}
 	if a.swClientOnly() {
 		a.settingsGeneralClient(c, p) // gd1_client_settings.go
 		return

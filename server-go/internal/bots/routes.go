@@ -14,6 +14,18 @@ import (
 // Group is the router kill-switch group name.
 const Group = "bots"
 
+// BotAgentOption is one server-configured managed agent selectable per bot.
+type BotAgentOption struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Category        string `json:"category,omitempty"`
+	ExecutionMode   string `json:"executionMode,omitempty"`
+	Summary         string `json:"summary,omitempty"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	BuiltIn         bool   `json:"builtIn"`
+}
+
 // RoutesDeps wires HTTP handlers to Orchestrator, DM creation, consultation,
 // group target discovery, and async delegation.
 type RoutesDeps struct {
@@ -30,6 +42,7 @@ type RoutesDeps struct {
 	PastDMThreads    func(ctx context.Context, bot *BotProfile) ([]any, error)
 	ConsultBot       func(ctx context.Context, target *BotProfile, question, callerLabel string) (string, error)
 	ListGroupTargets func(ctx context.Context) []GroupTargetView
+	ListAgents       func(ctx context.Context) []BotAgentOption
 	AskBot           func(ctx context.Context, req AskBotRequest) (*DispatchedRunInfo, error)
 	// ThreadBot is the bot a thread's turn speaks for ("" = Alma) and
 	// whether the thread is a room; ok false when there is no such thread.
@@ -48,6 +61,12 @@ type RoutesDeps struct {
 
 	// OnBotEdited runs after a person changed a bot's settings.
 	OnBotEdited func(ctx context.Context, before, after *BotProfile)
+
+	// EnsureWorkspace auto-provisions an isolated folder workspace for a newly
+	// created bot before its DM thread is created (used by Grok Bot Mode).
+	EnsureWorkspace func(ctx context.Context, bot *BotProfile) error
+	// BotWorkspaceDir returns the bot's isolated workspace path ("" if none).
+	BotWorkspaceDir func(ctx context.Context, bot *BotProfile) string
 }
 
 // AskBotRequest delegates an async background task to a target bot.
@@ -167,6 +186,7 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 	o := deps.Orchestrator
 	bots := o.Registry
 	registerMemoryRoutes(reg, deps)
+	registerPageRoutes(reg, deps)
 	bots.registerPictures(reg, deps)
 
 	// ── Bots ────────────────────────────────────────────────────────────
@@ -212,6 +232,17 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 
 	reg.Handle("GET", "/api/bots/templates", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 		httpx.JSON(w, r, http.StatusOK, map[string]any{"templates": bots.ListTemplates()})
+		return nil
+	})
+
+	reg.Handle("GET", "/api/bots/agents", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+		agents := []BotAgentOption{}
+		if deps.ListAgents != nil {
+			if got := deps.ListAgents(r.Context()); got != nil {
+				agents = got
+			}
+		}
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"agents": agents})
 		return nil
 	})
 
@@ -269,6 +300,11 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err != nil {
 			return writeErr(w, r, err)
 		}
+		if deps.EnsureWorkspace != nil && (bot.WorkspaceID == nil || *bot.WorkspaceID == "") {
+			if err := deps.EnsureWorkspace(r.Context(), bot); err != nil {
+				return writeErr(w, r, err)
+			}
+		}
 		if m["createDm"] != false && deps.EnsureDMThread != nil {
 			if tid, err := deps.EnsureDMThread(r.Context(), bot); err == nil && tid != "" {
 				bot.DmThreadID = &tid
@@ -298,6 +334,11 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		bot, err := bots.CreateBotFromTemplate(r.Context(), tplID, ov)
 		if err != nil {
 			return writeErr(w, r, err)
+		}
+		if deps.EnsureWorkspace != nil && (bot.WorkspaceID == nil || *bot.WorkspaceID == "") {
+			if err := deps.EnsureWorkspace(r.Context(), bot); err != nil {
+				return writeErr(w, r, err)
+			}
 		}
 		if m["createDm"] != false && deps.EnsureDMThread != nil {
 			if tid, err := deps.EnsureDMThread(r.Context(), bot); err == nil && tid != "" {
@@ -406,6 +447,7 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 		if err := bots.WriteSoul(bot, content); err != nil {
 			return writeErr(w, r, err)
 		}
+		o.emitBotsChanged(r.Context())
 		httpx.JSON(w, r, http.StatusOK, map[string]any{
 			"botId":    bot.ID,
 			"soulPath": bot.SoulPath,
@@ -1052,6 +1094,25 @@ func parseUpdateBot(m map[string]any) UpdateBotInput {
 			in.ClearDmThreadID = true
 		} else if s, ok := raw.(string); ok {
 			in.DmThreadID = &s
+		}
+	}
+	if raw, exists := m["agentId"]; exists {
+		if raw == nil {
+			in.ClearAgentID = true
+		} else if s, ok := raw.(string); ok {
+			if strings.TrimSpace(s) == "" {
+				in.ClearAgentID = true
+			} else {
+				in.AgentID = &s
+			}
+		}
+	}
+	if raw, exists := m["category"]; exists {
+		if raw == nil {
+			empty := ""
+			in.Category = &empty
+		} else if s, ok := raw.(string); ok {
+			in.Category = &s
 		}
 	}
 	if raw, exists := m["model"]; exists {

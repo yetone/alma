@@ -60,7 +60,11 @@ func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (
 	if db == nil {
 		return nil, "no database"
 	}
-	list, err := secrets.List(db)
+	ownerAcct := ""
+	if threadID != "" {
+		_ = db.QueryRowContext(ctx, `SELECT COALESCE(account_id, '') FROM chat_threads WHERE id = ?`, threadID).Scan(&ownerAcct)
+	}
+	list, err := secrets.ListForAccount(db, ownerAcct)
 	if err != nil {
 		return nil, "secrets: " + err.Error()
 	}
@@ -70,7 +74,7 @@ func (s *Server) goBashBlock(ctx context.Context, db *sql.DB, threadID string) (
 			return nil, "secrets are set (Node's shellManager injects them)"
 		}
 		// G332: Go opens them, injects the env ones and masks the output.
-		got, why := secrets.Values(db, secrets.Key(getenv("ALMA_SAFE_STORAGE_KEY")))
+		got, why := secrets.ValuesForAccount(db, secrets.Key(getenv("ALMA_SAFE_STORAGE_KEY")), ownerAcct)
 		if why != "" {
 			return nil, "secrets: " + why
 		}

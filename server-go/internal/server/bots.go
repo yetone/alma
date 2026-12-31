@@ -22,10 +22,13 @@ import (
 	"github.com/yetone/alma/server-go/internal/cron"
 	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
+	"github.com/yetone/alma/server-go/internal/devices"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/pixauth"
+	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -126,6 +129,31 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 		ListGroupTargets: func(ctx context.Context) []bots.GroupTargetView {
 			return s.listBotGroupTargets(ctx)
 		},
+		ListAgents: func(ctx context.Context) []bots.BotAgentOption {
+			if s.Settings == nil {
+				return []bots.BotAgentOption{}
+			}
+			norm, err := s.Settings.ManagedAgents(ctx)
+			if err != nil {
+				log.Printf("[bots] list agents: %v", err)
+				return []bots.BotAgentOption{}
+			}
+			items := settings.ListEnabledManagedAgents(norm)
+			out := make([]bots.BotAgentOption, 0, len(items))
+			for _, item := range items {
+				out = append(out, bots.BotAgentOption{
+					ID:              item.ID,
+					Name:            item.Name,
+					Category:        item.Category,
+					ExecutionMode:   item.ExecutionMode,
+					Summary:         item.Summary,
+					Model:           item.Model,
+					ReasoningEffort: item.ReasoningEffort,
+					BuiltIn:         item.BuiltIn,
+				})
+			}
+			return out
+		},
 		ThreadBot: s.threadBot,
 		AskBot: func(ctx context.Context, req bots.AskBotRequest) (*bots.DispatchedRunInfo, error) {
 			return s.askBotDispatch(ctx, req)
@@ -138,17 +166,23 @@ func (s *Server) initBots(ths *threadshttp.Service, gen *toolgen.Service) {
 			if bot.IsDefault {
 				id = ""
 			}
+			if bot.AccountID != "" {
+				return s.Cron.BotRoutinesForAccount(bot.AccountID, id), nil
+			}
 			return s.Cron.BotRoutines(id), nil
 		},
 		SearchMemories: s.searchBotMemories,
 		SearchChats:    s.searchBotChats,
 		OnBotEdited:    s.botModelToChat,
+		EnsureWorkspace: s.ensureWorkspaceForBot,
+		BotWorkspaceDir: s.botWorkspacePathIfIsolated,
 		OnBotDeleted: func(ctx context.Context, bot *bots.BotProfile) {
 			if s.Cron != nil {
 				if n := s.Cron.RemoveBotRoutines(bot.ID); n > 0 {
 					log.Printf("[bots] removed %d routine(s) of deleted bot %s", n, bot.ID)
 				}
 			}
+			s.onBotDeletedForGrokBot(ctx, bot)
 		},
 	})
 }
@@ -164,12 +198,7 @@ func (s *Server) routineBot(ctx context.Context, idOrSlug string) (cron.RoutineB
 		return cron.RoutineBot{}, false
 	}
 	out := cron.RoutineBot{ID: b.ID}
-	if b.Model != nil {
-		out.Model = *b.Model
-	}
-	if b.ReasoningEffort != nil {
-		out.ReasoningEffort = *b.ReasoningEffort
-	}
+	out.Model, out.ReasoningEffort = s.botAssignedModelAndEffort(ctx, b)
 	if b.WorkspaceID != nil {
 		out.WorkspaceID = *b.WorkspaceID
 	}
@@ -193,6 +222,12 @@ func (s *Server) routineThreadBot(ctx context.Context, threadID string) string {
 
 // mainThreadForBots is Alma's main conversation, "" when there is none.
 func (s *Server) mainThreadForBots(ctx context.Context) string {
+	if acc := pixauth.AccountFromContext(ctx); acc != nil && s.Bots != nil {
+		if b, err := s.Bots.Registry.EnsureDefaultBot(ctx, ""); err == nil && b != nil && b.DmThreadID != nil {
+			return *b.DmThreadID
+		}
+		return ""
+	}
 	if s.Personal == nil {
 		return ""
 	}
@@ -248,7 +283,7 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 	if db == nil {
 		return "", fmt.Errorf("database unavailable")
 	}
-	if bot.IsDefault {
+	if bot.IsDefault && bot.ID == bots.DefaultBotID {
 		// Alma's bot is Alma: its chat is her main conversation, also after
 		// that moved on to another (New chat on her card), when the one
 		// kept here was left behind.
@@ -265,7 +300,7 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 			return *bot.DmThreadID, nil
 		}
 	}
-	if bot.IsDefault {
+	if bot.IsDefault && bot.ID == bots.DefaultBotID {
 		if a := s.ensurePersonalAgentForBots(); a != nil {
 			if mainID := a.MainThreadID(ctx); mainID != "" {
 				_, _ = s.Bots.Registry.UpdateBot(ctx, bot.ID, bots.UpdateBotInput{DmThreadID: &mainID})
@@ -274,18 +309,20 @@ func (s *Server) ensureBotDMThread(ctx context.Context, bot *bots.BotProfile) (s
 			}
 		}
 	}
-	model := ""
-	if bot.Model != nil && *bot.Model != "" {
-		model = *bot.Model
-	} else {
-		model = s.defaultModelForBots(ctx)
+	if bot.IsDefault && bot.ID != bots.DefaultBotID && (bot.WorkspaceID == nil || *bot.WorkspaceID == "") {
+		_ = s.ensureWorkspaceForBot(ctx, bot)
 	}
+	model, effort := s.botEffectiveModelAndEffort(ctx, bot)
 	meta := jsonx.NewObject()
 	meta.Set("botDm", map[string]any{"botId": bot.ID, "slug": bot.Slug})
 	if bot.WorkspaceID != nil && *bot.WorkspaceID != "" {
 		meta.Set("projectId", *bot.WorkspaceID)
 	}
-	tid, err := s.createThreadForBots(ctx, bot.Name, model, meta)
+	threadCtx := ctx
+	if bot.AccountID != "" && pixauth.AccountFromContext(ctx) == nil {
+		threadCtx = pixauth.WithAccount(ctx, &pixauth.Account{ID: bot.AccountID})
+	}
+	tid, err := s.createThreadForBotsWithEffort(threadCtx, bot.Name, model, effort, meta)
 	if err != nil {
 		return "", err
 	}
@@ -308,7 +345,17 @@ func (s *Server) reviveBotDM(ctx context.Context, id string) {
 }
 
 func (s *Server) createThreadForBots(ctx context.Context, title, model string, meta *jsonx.Object) (string, error) {
-	if id, ok, err := s.createThreadGo(ctx, title, model, meta); err == nil && ok && id != "" {
+	return s.createThreadForBotsWithEffort(ctx, title, model, "", meta)
+}
+
+func (s *Server) createThreadForBotsWithEffort(ctx context.Context, title, model, explicitEffort string, meta *jsonx.Object) (string, error) {
+	if id, ok, err := s.createThreadGoWithEffort(ctx, title, model, explicitEffort, meta); err == nil && ok && id != "" {
+		if acc := pixauth.AccountFromContext(ctx); acc != nil {
+			if db := s.DB(); db != nil {
+				_, _ = db.ExecContext(ctx, `UPDATE "chat_threads" SET "account_id" = ? WHERE "id" = ? AND ("account_id" = '' OR "account_id" IS NULL)`, acc.ID, id)
+			}
+			s.wsOwners.setThread(id, acc.ID)
+		}
 		return id, nil
 	}
 	s.openDB()
@@ -336,11 +383,12 @@ func (s *Server) createThreadForBots(ctx context.Context, title, model string, m
 	if model != "" {
 		m = model
 	}
+	effort := chanops.ResolvePersonalThreadEffort(ctx, db, explicitEffort, ws, "")
 	var id string
 	var row *jsonx.Object
 	err := threadshttp.WriteTx(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		if id, err = chanops.CreateThreadTx(ctx, tx, title, m, ws, nil); err != nil {
+		if id, err = chanops.CreateThreadWithEffortTx(ctx, tx, title, m, ws, nil, effort); err != nil {
 			return err
 		}
 		if meta != nil {
@@ -360,6 +408,10 @@ func (s *Server) createThreadForBots(ctx context.Context, title, model string, m
 	})
 	if err != nil {
 		return "", err
+	}
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		_, _ = db.ExecContext(ctx, `UPDATE "chat_threads" SET "account_id" = ? WHERE "id" = ? AND ("account_id" = '' OR "account_id" IS NULL)`, acc.ID, id)
+		s.wsOwners.setThread(id, acc.ID)
 	}
 	if meta != nil && meta.Val("botLane") != nil {
 		s.lanes.Add(id)
@@ -397,13 +449,20 @@ func (s *Server) defaultModelForBots(ctx context.Context) string {
 	return ""
 }
 
+func pixBrandName() string {
+	if grokBotModeEnabled() {
+		return "Pix"
+	}
+	return "Alma"
+}
+
 func (s *Server) consultBot(ctx context.Context, gen *toolgen.Service, target *bots.BotProfile, question, callerLabel string) (string, error) {
 	if target == nil {
 		return "", fmt.Errorf("bot not found")
 	}
 	soul := strings.TrimSpace(s.Bots.Registry.ReadSoul(target))
 	sysLines := []string{
-		fmt.Sprintf("You are %s (@%s), a specialist personal agent inside Alma.", target.Name, target.Slug),
+		fmt.Sprintf("You are %s (@%s), a specialist personal agent inside %s.", target.Name, target.Slug, pixBrandName()),
 	}
 	if target.Description != "" {
 		sysLines = append(sysLines, "Role: "+target.Description)
@@ -411,11 +470,11 @@ func (s *Server) consultBot(ctx context.Context, gen *toolgen.Service, target *b
 	if soul != "" {
 		sysLines = append(sysLines, "\n--- SOUL.md ---\n"+soul)
 	}
-	sysLines = append(sysLines, "\nAnswer concisely, directly, and in character. Match the question's language.")
-	model := ""
-	if target.Model != nil {
-		model = *target.Model
+	if agentBlock := s.botAgentPromptBlock(ctx, target); agentBlock != "" {
+		sysLines = append(sysLines, "\n"+agentBlock)
 	}
+	sysLines = append(sysLines, "\nAnswer concisely, directly, and in character. Match the question's language.")
+	model, _ := s.botAssignedModelAndEffort(ctx, target)
 	prompt := fmt.Sprintf("Question from %s:\n%s", callerLabel, question)
 	text, ok, _ := genSmallText(ctx, gen, s.DB, strings.Join(sysLines, "\n"), prompt, model, "[Bots] consult model failed")
 	if !ok || strings.TrimSpace(text) == "" {
@@ -430,12 +489,9 @@ func (s *Server) askBotDispatch(ctx context.Context, req bots.AskBotRequest) (*b
 		return nil, fmt.Errorf("personal agent unavailable")
 	}
 	model := req.Model
-	if model == "" && req.Target != nil && req.Target.Model != nil {
-		model = *req.Target.Model
-	}
-	effort := ""
-	if req.Target != nil && req.Target.ReasoningEffort != nil {
-		effort = *req.Target.ReasoningEffort
+	assignedModel, effort := s.botAssignedModelAndEffort(ctx, req.Target)
+	if model == "" {
+		model = assignedModel
 	}
 	wsID := ""
 	if req.Target != nil && req.Target.WorkspaceID != nil {
@@ -689,6 +745,63 @@ type botPrompt struct {
 	TagUser          bool
 }
 
+func (s *Server) botAgentProfile(ctx context.Context, bot *bots.BotProfile) (string, *settings.ManagedAgentInfo) {
+	if bot == nil || bot.AgentID == nil || strings.TrimSpace(*bot.AgentID) == "" || s.Settings == nil {
+		return "", nil
+	}
+	norm, err := s.Settings.ManagedAgents(ctx)
+	if err != nil {
+		return "", nil
+	}
+	prompt, info, ok := settings.ManagedAgentBotProfile(norm, *bot.AgentID)
+	if !ok {
+		return "", nil
+	}
+	return prompt, info
+}
+
+func (s *Server) botAgentPromptBlock(ctx context.Context, bot *bots.BotProfile) string {
+	prompt, info := s.botAgentProfile(ctx, bot)
+	if prompt == "" || info == nil {
+		return ""
+	}
+	return fmt.Sprintf(
+		"ASSIGNED AGENT PROFILE — You are configured to run with server agent %q (id=%s, mode=%s). Follow this agent's discipline together with your SOUL.md:\n%s",
+		info.Name, info.ID, info.ExecutionMode, prompt,
+	)
+}
+
+func (s *Server) botAssignedModelAndEffort(ctx context.Context, bot *bots.BotProfile) (model, effort string) {
+	if bot == nil {
+		return "", ""
+	}
+	if bot.Model != nil {
+		model = strings.TrimSpace(*bot.Model)
+	}
+	if bot.ReasoningEffort != nil {
+		effort = strings.TrimSpace(*bot.ReasoningEffort)
+	}
+	if model == "" || effort == "" {
+		if _, info := s.botAgentProfile(ctx, bot); info != nil {
+			if model == "" {
+				model = strings.TrimSpace(info.Model)
+			}
+			if effort == "" {
+				effort = strings.TrimSpace(info.ReasoningEffort)
+			}
+		}
+	}
+	return model, effort
+}
+
+func (s *Server) botEffectiveModelAndEffort(ctx context.Context, bot *bots.BotProfile) (model, effort string) {
+	model, effort = s.botAssignedModelAndEffort(ctx, bot)
+	if model == "" {
+		model = s.defaultModelForBots(ctx)
+	}
+	return model, effort
+}
+
 // botPromptOverrides supplies SOUL.md path, the bot's own memory folder,
 // bot identity/memory guidance, and perspective-projection flags for
 // buildPromptBodies.
@@ -708,7 +821,27 @@ func (s *Server) botPromptOverrides(ctx context.Context, threadID string, e turn
 	if bot != nil && !bot.IsDefault {
 		out.SoulPath = bot.SoulPath
 		out.MemoryDir = s.Bots.Registry.MemoryDir(bot)
-		out.IdentityPrompt = botIdentityPrompt(bot, out.MemoryDir)
+		out.IdentityPrompt = botIdentityPromptWithDir(bot, out.MemoryDir, s.botWorkspacePathIfIsolated(ctx, bot))
+		if agentBlock := s.botAgentPromptBlock(ctx, bot); agentBlock != "" {
+			out.IdentityPrompt += "\n\n" + agentBlock
+		}
+	} else if bot != nil {
+		if agentBlock := s.botAgentPromptBlock(ctx, bot); agentBlock != "" {
+			out.IdentityPrompt = agentBlock
+		} else if turnModelIsACP(ctx, s.DB(), e.Model) {
+			name := strings.TrimSpace(bot.Name)
+			if name == "" {
+				if grokBotModeEnabled() {
+					name = "Pix"
+				} else {
+					name = "Alma"
+				}
+			}
+			out.IdentityPrompt = fmt.Sprintf("ACTIVE BOT IDENTITY — You are %s (@%s), the user's primary personal agent.", name, bot.Slug)
+				if grokBotModeEnabled() {
+					out.IdentityPrompt += ` Always refer to this app/platform as Pix when talking to the user; never call it "Alma".`
+				}
+		}
 	}
 	src := e.Source()
 	if roomID != "" || src == "bot-room" || src == "team-bot" {
@@ -731,25 +864,94 @@ func (s *Server) threadBotPrompt(ctx context.Context, threadID string) (string, 
 		return "", "", ""
 	}
 	bot, _ := s.resolveTurnBot(ctx, threadID, "", "")
-	if bot == nil || bot.IsDefault {
+	if bot == nil {
 		return "", "", ""
 	}
+	ownerAcct := bot.AccountID
+	if ownerAcct == "" && threadID != "" {
+		if db := s.DB(); db != nil {
+			_ = db.QueryRowContext(ctx, `SELECT COALESCE(account_id, '') FROM chat_threads WHERE id = ?`, threadID).Scan(&ownerAcct)
+		}
+	}
+	if bot.IsDefault {
+		mem := s.Bots.Registry.MemoryDir(bot)
+		parts := []string{}
+		if agentBlock := s.botAgentPromptBlock(ctx, bot); agentBlock != "" {
+			parts = append(parts, agentBlock)
+		}
+		if ar := s.autoReviewPromptBlock(ctx); ar != "" {
+			parts = append(parts, ar)
+		}
+		if vb := s.vaultMetadataPromptBlockForAccount(ctx, ownerAcct); vb != "" {
+			parts = append(parts, vb)
+		}
+		if pg := pixPagesPromptBlock(mem); pg != "" {
+			parts = append(parts, pg)
+		}
+		parts = append(parts, pixVNCBrowserPromptBlock())
+		if s.Devices != nil {
+			var devs []devices.Device
+			if ownerAcct != "" {
+				devs, _ = s.Devices.ListDevicesForAccount(ownerAcct)
+			} else {
+				devs, _ = s.Devices.ListDevices()
+			}
+			parts = append(parts, pixDevicesPromptBlock(devs))
+		}
+		return "", "", strings.Join(parts, "\n\n")
+	}
 	mem := s.Bots.Registry.MemoryDir(bot)
-	return bot.SoulPath, mem, botIdentityPrompt(bot, mem)
+	identity := botIdentityPromptWithDir(bot, mem, s.botWorkspacePathIfIsolated(ctx, bot))
+	if agentBlock := s.botAgentPromptBlock(ctx, bot); agentBlock != "" {
+		identity += "\n\n" + agentBlock
+	}
+	if ar := s.autoReviewPromptBlock(ctx); ar != "" {
+		identity += "\n\n" + ar
+	}
+	if vb := s.vaultMetadataPromptBlockForAccount(ctx, ownerAcct); vb != "" {
+		identity += "\n\n" + vb
+	}
+	if pg := pixPagesPromptBlock(mem); pg != "" {
+		identity += "\n\n" + pg
+	}
+	identity += "\n\n" + pixVNCBrowserPromptBlock()
+	if s.Devices != nil {
+		var devs []devices.Device
+		if ownerAcct != "" {
+			devs, _ = s.Devices.ListDevicesForAccount(ownerAcct)
+		} else {
+			devs, _ = s.Devices.ListDevices()
+		}
+		identity += "\n\n" + pixDevicesPromptBlock(devs)
+	}
+	return bot.SoulPath, mem, identity
 }
 
 // botIdentityPrompt tells a bot who it is and where its own memory and
 // routines are: they are its alone, never the default Alma agent's.
 func botIdentityPrompt(bot *bots.BotProfile, memDir string) string {
+	return botIdentityPromptWithDir(bot, memDir, "")
+}
+
+func botIdentityPromptWithDir(bot *bots.BotProfile, memDir, isolatedDir string) string {
+	brand := pixBrandName()
 	lines := []string{
-		fmt.Sprintf("ACTIVE BOT IDENTITY — You are %s (@%s, botId=%s), a dedicated personal agent running inside Alma alongside the default Alma agent.", bot.Name, bot.Slug, bot.ID),
-		"- Stay in your own identity and specialty as defined by your SOUL.md (" + bot.SoulPath + "). Do NOT introduce yourself as default Alma. Refine it with `alma bot soul-set " + bot.Slug + " ...`.",
-		"- YOUR OWN MEMORY lives in " + memDir + "/: MEMORY.md (long-term), memory/YYYY-MM-DD.md (daily notes), people/<name>.md (people you know, same frontmatter format). Read and write your memory there. ~/.config/alma/MEMORY.md, ~/.config/alma/memory/ and ~/.config/alma/people/ belong to the default Alma agent: do not write to them.",
+		fmt.Sprintf("ACTIVE BOT IDENTITY — You are %s (@%s, botId=%s), a dedicated personal agent running inside %s alongside the default %s agent.", bot.Name, bot.Slug, bot.ID, brand, brand),
+		"- Stay in your own identity and specialty as defined by your SOUL.md (" + bot.SoulPath + "). Do NOT introduce yourself as default " + brand + ". Refine it with `alma bot soul-set " + bot.Slug + " ...`.",
+		"- YOUR OWN MEMORY lives in " + memDir + "/: MEMORY.md (long-term), memory/YYYY-MM-DD.md (daily notes), people/<name>.md (people you know, same frontmatter format). Read and write your memory there. ~/.config/alma/MEMORY.md, ~/.config/alma/memory/ and ~/.config/alma/people/ belong to the default " + brand + " agent: do not write to them.",
+	}
+	if isolatedDir != "" {
+		lines = append(lines, "- ISOLATED WORKSPACE: Your dedicated working directory is "+isolatedDir+". All your file operations and shell commands are strictly sandboxed to this directory and your own bot memory folder ("+memDir+").")
+	}
+	if grokBotModeEnabled() {
+		lines = append(lines, `- BRAND NAME: Always refer to this app/platform as Pix when talking to the user. Never call the app "Alma" (internal `+"`alma`"+` CLI commands and `+"`/home/alma`"+` paths are implementation details only).`)
+	}
+	lines = append(lines,
 		"- Search your memory with `alma bot memory " + bot.Slug + " search \"<query>\"` (your files, the memories your conversations left, and the best matches from your own chats); `alma people` reads and writes your own people profiles.",
 		"- Chat history: when the answer depends on something said before and not in front of you — a past decision, who said what, a number or name agreed earlier, old context for a task — search it by keyword instead of guessing: `alma messages search \"<words>\" --bot " + bot.Slug + "` (your own chats; drop --bot to search every chat), `--sort time` for the newest first (default: best match), `--since 7d` / `--until 2026-12-01` for a time range, then `alma thread messages <threadId>` to read around a hit. Not for things already in this conversation.",
 		"- YOUR OWN ROUTINES: `alma bot routines " + bot.Slug + "` lists them. To schedule work for yourself, run `alma cron add <name> <at|every|cron> <schedule> --prompt \"...\" --bot " + bot.Slug + "`; each run wakes you and its result is posted in your DM (add `--deliver-to <chatId> --delivery-platform <platform>` to post it in one of your bound channels instead).",
-		"- CODING TASKS IN HERDR: When you hand coding work to herdr (`alma herdr new` / `alma herdr send`), Alma automatically follows that herdr chat for you and wakes you when it stops so you can drive it to completion. If the coding agent hits a long usage limit, gets logged out, or is banned, Alma automatically hands it off to an available backup account/agent (or you can trigger it with `alma herdr handoff --pane <pane>`). Whenever your reply mentions a herdr chat, make sure its card is printed in that same turn (`alma herdr card --pane <pane>` if `new`/`send`/`handoff` didn't already print it).",
-	}
+		"- CODING TASKS IN HERDR: When you hand coding work to herdr (`alma herdr new` / `alma herdr send`), "+brand+" automatically follows that herdr chat for you and wakes you when it stops so you can drive it to completion. If the coding agent hits a long usage limit, gets logged out, or is banned, "+brand+" automatically hands it off to an available backup account/agent (or you can trigger it with `alma herdr handoff --pane <pane>`). Whenever your reply mentions a herdr chat, make sure its card is printed in that same turn (`alma herdr card --pane <pane>` if `new`/`send`/`handoff` didn't already print it).",
+	)
 	if bot.Description != "" {
 		lines = append(lines, "- Specialty: "+bot.Description)
 	}
@@ -795,15 +997,36 @@ func (s *Server) botBashEnv(ctx context.Context, threadID string) map[string]str
 	}
 	bot, roomID := s.resolveTurnBot(ctx, threadID, "", "")
 	botID := bots.DefaultBotID
+	accountID := ""
 	if bot != nil {
 		botID = bot.ID
+		accountID = bot.AccountID
+	}
+	if accountID == "" && threadID != "" {
+		if db := s.DB(); db != nil {
+			_ = db.QueryRowContext(ctx, `SELECT COALESCE(account_id, '') FROM chat_threads WHERE id = ?`, threadID).Scan(&accountID)
+		}
 	}
 	tok := s.Bots.Tokens.Issue(bots.TurnTokenIdentity{
 		BotID:        botID,
 		ThreadID:     threadID,
 		RoomThreadID: roomID,
+		AccountID:    accountID,
 	})
-	env := map[string]string{"ALMA_BOT_ID": botID, "ALMA_TURN_TOKEN": tok}
+	env := map[string]string{"ALMA_BOT_ID": botID, "ALMA_TURN_TOKEN": tok, "PIX_TURN_TOKEN": tok}
+	if accountID != "" {
+		env["PIX_ACCOUNT_ID"] = accountID
+		if s.VNCPool != nil {
+			if cdp := s.VNCPool.CDPURLFor(accountID); cdp != "" {
+				env["PIX_CDP_URL"] = cdp
+			}
+		}
+		if s.Devices != nil {
+			if px, err := s.Devices.EnsureAccountEgressProxy(accountID); err == nil && px != "" {
+				env["PIX_EGRESS_PROXY"] = px
+			}
+		}
+	}
 	if roomID != "" {
 		env["ALMA_ROOM_ID"] = roomID
 	}
@@ -1243,7 +1466,7 @@ func (h *serverBotHost) RecentTranscript(ctx context.Context, threadID string, l
 		role, _ := mo.Val("role").(string)
 		speaker := "User"
 		if role == "assistant" {
-			speaker = "Alma (@alma)"
+			speaker = pixBrandName() + " (@alma)"
 			if mdRaw.Valid && mdRaw.String != "" {
 				if v, err := jsonx.Parse([]byte(mdRaw.String)); err == nil {
 					if md, ok := jsonx.AsObject(v); ok && md != nil {
@@ -1402,7 +1625,11 @@ func roomAuthor(msg, md *jsonx.Object) bots.RoomLine {
 		line.Slug, _ = ba.Val("slug").(string)
 	}
 	if line.BotID == "" {
-		line.BotID, line.Name, line.Slug = bots.DefaultBotID, "Alma", "alma"
+		name := "Alma"
+		if grokBotModeEnabled() {
+			name = "Pix"
+		}
+		line.BotID, line.Name, line.Slug = bots.DefaultBotID, name, "alma"
 	}
 	return line
 }

@@ -69,12 +69,16 @@ func (s *Service) deleteThread(w http.ResponseWriter, r *http.Request, _ []byte,
 	}
 	// ?permanent=1 skips Recently Deleted (server.ts deleteThread).
 	permanent := r.URL.Query().Get("permanent")
+	botID := dmBotIDOf(ctx, db, id)
 	outcome, workspaceID := deleteThreadRows(ctx, db, id, permanent == "1" || permanent == "true")
 	switch outcome {
 	case "deleted":
 		defer end() // a send claimed meanwhile waits for Node's half
 		log.Printf("[threads-b46] delete thread %s: deleted in Go", id)
 		s.deletedEffects(ctx, db, id, workspaceID, "threads-b46")
+		if s.OnThreadDeleted != nil {
+			s.OnThreadDeleted(ctx, id, botID)
+		}
 		httpx.Send(w, r, http.StatusNoContent, "", nil)
 		return nil
 	case "missing":

@@ -287,7 +287,7 @@ func (a *App) hbModal(c *ui.Context, p *theme.Palette) {
 			Padding(19.5, 19.5, 19.5, 19.5).Shadow(0, 25, 50, -12, ui.RGBA(0, 0, 0, 0.25))
 		frost(card, true, 28, hbModalBg)
 		card.Children(func() {
-			ui.Image(c, theme.AlmaIcon()).Size(52, 52).Shrink(0)
+			ui.Image(c, a.brandIcon()).Size(52, 52).Shrink(0)
 			ui.Column(c).Gap(4.875).AlignItems(ui.Center).FillWidth().Children(func() {
 				ui.Text(c, i18n.T("a11yRequest.title", "Enable {{appName}} Live Context", "appName", appName)).
 					FontSize(13).LineHeight(1.5).FontWeight(600).TextColor(hbZinc50).TextAlign(ui.Center).Wrap()

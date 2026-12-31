@@ -515,3 +515,26 @@ func TestPlainChatBot(t *testing.T) {
 		}
 	}
 }
+
+func TestACPIdentityPromptPixBrand(t *testing.T) {
+	f := &Facts{
+		ThreadID: "t",
+		Platform: "linux",
+		ACP:      true,
+		Clock:    Clock{Year: 2026, Month: 12, Date: 31, Day: 4, Hours: 1, Time: "01:00:00", TimezoneOffset: -480},
+	}
+	t.Setenv("ALMA_GROK_BOT_MODE", "")
+	if got := acpHead(f, "Linux", "", "", ""); !strings.Contains(got, "running inside Alma") {
+		t.Fatalf("expected default mode acpHead to reference Alma, got %q", got)
+	}
+	t.Setenv("ALMA_GROK_BOT_MODE", "1")
+	got := acpHead(f, "Linux", "", "", "")
+	for _, want := range []string{"running inside Pix", "Pix's chat window", "PIX CLI", "BRAND RULE"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("expected grok bot mode acpHead to contain %q, got %q", want, got)
+		}
+	}
+	if strings.Contains(got, "running inside Alma") || strings.Contains(got, "Alma's chat window") {
+		t.Fatalf("expected grok bot mode acpHead not to reference Alma window, got %q", got)
+	}
+}

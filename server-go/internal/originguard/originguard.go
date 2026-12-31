@@ -96,7 +96,13 @@ func Seal(h http.Header, r *http.Request) {
 }
 
 // Sealed reports a path whose answers Seal marks.
-func Sealed(p string) bool { return cleanPath(p) != callbackPath && firstSegment(p) == "api" }
+func Sealed(p string) bool {
+	cp := cleanPath(p)
+	if cp == callbackPath || cp == "/api/vnc/viewer" || strings.HasPrefix(cp, "/api/vnc/viewer/") {
+		return false
+	}
+	return firstSegment(p) == "api"
+}
 
 // cleanPath is p as every router here could read it: one slash between
 // segments, no dots, lowercase.

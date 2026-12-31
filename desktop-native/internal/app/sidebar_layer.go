@@ -215,7 +215,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 		if tog.Clicked() {
 			a.sidebarShown = !a.sidebarShown
 		}
-		if sbNavInCluster() {
+		if sbNavInCluster() && !a.easytierMode {
 			if a.cvNavButton(c, p, luChevronLeft, true).Clicked() {
 				a.goBack()
 			}
@@ -257,6 +257,23 @@ func (a *App) sbClusterSplit() float32 {
 // this one, which made two "new" buttons a few pixels apart (Discord:
 // Alex).
 func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
+	if a.easytierMode {
+		b := ui.ButtonBase(c.Key("pix-new-btn")).Size(iconBtn, iconBtn).Radius(radiusXl).
+			Label("新建机器人或群聊").Tooltip("新建机器人或群聊").Justify(ui.Center).AlignItems(ui.Center)
+		fg := p.Foreground.Alpha(0.75)
+		if b.Hovered() || a.pixUI.newMenuOpen {
+			b.Background(p.Muted)
+			fg = p.Foreground
+		}
+		b.Children(func() {
+			ui.Icon(c, pixIPlus).Size(15, 15).TextColor(fg)
+		})
+		if b.Clicked() {
+			a.pixUI.accountMenuOpen = false
+			a.pixUI.newMenuOpen = !a.pixUI.newMenuOpen
+		}
+		return
+	}
 	r := a.rcRoot()
 	if r.hds.reg == nil || !r.hdsSidebarOn() {
 		pen := a.sbPenButton(c, p, "New Chat", false, true)
@@ -266,7 +283,9 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 		if pen.Clicked() {
 			a.newChat()
 		}
-		a.leadNewMenu(c, p, pen) // lead_ui.go: right click, New chat / New lead
+		if !a.easytierMode {
+			a.leadNewMenu(c, p, pen) // lead_ui.go: right click, New chat / New lead
+		}
 		return
 	}
 	s := &r.hds

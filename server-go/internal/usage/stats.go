@@ -36,6 +36,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/legion"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -104,7 +105,7 @@ type row struct {
 
 var dateRe = lazyre.New(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
-type filters struct{ from, to, provider, model string }
+type filters struct{ from, to, provider, model, accountID string }
 
 func (f filters) where() (string, []any) {
 	var conds []string
@@ -124,6 +125,10 @@ func (f filters) where() (string, []any) {
 	if f.model != "" {
 		conds = append(conds, "(model LIKE '%:' || ? OR model = ?)")
 		args = append(args, f.model, f.model)
+	}
+	if f.accountID != "" {
+		conds = append(conds, `(account_id = ? OR thread_id IN (SELECT id FROM chat_threads WHERE account_id = ?))`)
+		args = append(args, f.accountID, f.accountID)
 	}
 	if len(conds) == 0 {
 		return "", nil
@@ -206,6 +211,10 @@ func (f filters) whereFor(ctx context.Context, db *sql.DB, table string) (string
 			conds = append(conds, "(model LIKE '%:' || ? OR model = ?)")
 			args = append(args, f.model, f.model)
 		}
+	}
+	if f.accountID != "" {
+		conds = append(conds, `(account_id = ? OR thread_id IN (SELECT id FROM chat_threads WHERE account_id = ?))`)
+		args = append(args, f.accountID, f.accountID)
 	}
 	if len(conds) == 0 {
 		return "", nil, false
@@ -537,6 +546,9 @@ func Stats(ctx context.Context, db *sql.DB, rawQuery string, now time.Time, pric
 
 	now = now.Local()
 	f := filters{from: qstr(q, "startDate"), to: qstr(q, "endDate"), provider: qstr(q, "providerId"), model: qstr(q, "modelId")}
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		f.accountID = acc.ID
+	}
 	if f.from == "" {
 		switch qstr(q, "period") {
 		case "day":

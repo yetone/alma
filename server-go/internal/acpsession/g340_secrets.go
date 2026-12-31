@@ -68,6 +68,13 @@ func (m *Manager) secretEnv() map[string]string {
 	return m.d.SecretEnv()
 }
 
+func (m *Manager) secretEnvForThread(threadID string) map[string]string {
+	if m.d.SecretEnvForThread != nil {
+		return m.d.SecretEnvForThread(threadID)
+	}
+	return m.secretEnv()
+}
+
 // redactOutput is redactOutput.
 func (m *Manager) redactOutput(output any) any {
 	if m.d.Redact == nil {

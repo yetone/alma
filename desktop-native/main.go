@@ -9,6 +9,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -18,7 +19,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/app"
+	"github.com/yetone/alma/desktop-native/internal/easytier"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/nupdate"
 	"github.com/yetone/alma/desktop-native/internal/sidecar"
 )
@@ -50,9 +53,24 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the first instance takes our arguments (OnSecondInstance)
 	}
+	etCfg, etCfgPath, etCfgErr := easytier.LoadActiveConfig()
+	etMode := etCfg != nil || etCfgErr != nil
+	if etMode {
+		i18n.SetLanguage("zh")
+		if os.Getenv("ALMA_DATA_DIR") == "" {
+			if cfgDir, err := os.UserConfigDir(); err == nil && cfgDir != "" {
+				dataDir := filepath.Join(cfgDir, "Alma EasyTier")
+				if mkErr := os.MkdirAll(dataDir, 0o755); mkErr == nil {
+					_ = os.Setenv("ALMA_DATA_DIR", dataDir)
+				}
+			}
+		}
+	}
 	app.Fa6Logs()            // fa6_logs.go: userData/logs/native.log, main-crash.log
 	app.LcInstall()          // lc_lifecycle.go: userData/lifecycle.log
-	app.Z1MigrateElectron()  // z1_electron_migrate.go
+	if !etMode {
+		app.Z1MigrateElectron() // z1_electron_migrate.go
+	}
 	app.Fa6WindowsIdentity() // fa6_aumid_windows.go: com.yetone.alma, before any window
 	app.InitMemoryPolicy()   // mem_cache.go: default GOMEMLIMIT + periodic heap release (Discord: xiaoyumuxi)
 	// A frame that stalls goes to native.log with what it did — how long
@@ -60,12 +78,100 @@ func main() {
 	// beachball can be matched to its cause (Discord: Sloan).
 	ui.LogSlowFrames(300 * time.Millisecond)
 	a := app.New()
+	if etMode {
+		a.SetEasyTierMode(true)
+		i18n.SetLanguage("zh")
+		if etCfgPath == "" {
+			if def, err := easytier.DefaultConfigPath(); err == nil {
+				etCfgPath = def
+			}
+		}
+	}
 	a.MenusRegisterOpenHandlers()             // capture macOS cold-launch Finder "Open With" / Dock drops before Run
 	var server atomic.Pointer[sidecar.Server] // set as soon as it is spawned: a quit while it starts stops it too
+	var etTunnel atomic.Pointer[easytier.Tunnel]
 	a.SetSidecarHolder(&server)               // settings_daemon.go: live sidecar <-> background daemon handoff
-	launchSettings := app.Gd1Prefetch()       // gd1_launch.go: the remembered launch target, read before any window
+	launchSettings := func() string { return "" }
+	if !etMode {
+		launchSettings = app.Gd1Prefetch() // gd1_launch.go: the remembered launch target, read before any window
+	}
 
 	mygo.App.WhenReady(func() {
+		if etMode {
+			app.N1ProbeWindowRadius()
+			opts := mygo.WindowOptions{
+				Title:                "Pix",
+				Width:                1200,
+				Height:               800,
+				MinWidth:             500,
+				MinHeight:            600,
+				StateKey:             "main",
+				TitleBarStyle:        mygo.TitleBarHidden,
+				TrafficLightPosition: &mygo.Point{X: 19, Y: 21},
+				HideWindowButtons:    runtime.GOOS != "darwin",
+				BackgroundColor:      "light-dark(#ffffff, #282c34)",
+				CornerRadius:         app.VbWindowCornerRadius(),
+				Vibrancy:             app.VbMainVibrancy(),
+				Content:              ui.View(a.View),
+			}
+			opts.BackgroundColor = a.WindowBackground()
+			win := mygo.NewWindow(opts)
+			win.OnReadyToShow(func() { app.LaunchMark("first-frame") })
+			a.C3SetMainWindowFactory(func() *mygo.Window {
+				o := opts
+				o.Content = ui.View(a.View)
+				o.BackgroundColor = a.WindowBackground()
+				return mygo.NewWindow(o)
+			})
+			a.Attach(win)
+			var etMu sync.Mutex
+			var etCurrentCfg atomic.Pointer[easytier.Config]
+			if etCfg != nil {
+				etCurrentCfg.Store(etCfg)
+			}
+			connectTunnel := func(cfg *easytier.Config) error {
+				etMu.Lock()
+				defer etMu.Unlock()
+				t, err := easytier.Start(context.Background(), cfg)
+				if err != nil {
+					return err
+				}
+				if err := t.WaitReady(context.Background(), 45*time.Second); err != nil {
+					t.Stop()
+					return err
+				}
+				old := etTunnel.Swap(t)
+				etCurrentCfg.Store(cfg)
+				if old != nil {
+					old.Stop()
+				}
+				log.Printf("[alma-easytier] tunnel ready at %s -> %s", t.LocalBaseURL(), cfg.TargetAddr)
+				a.ConnectRemote(t.LocalBaseURL())
+				return nil
+			}
+			a.SetEasyTierController(&app.EasyTierController{
+				Tunnel:     func() *easytier.Tunnel { return etTunnel.Load() },
+				ConfigPath: etCfgPath,
+				Config:     func() *easytier.Config { return etCurrentCfg.Load() },
+				Reconnect:  connectTunnel,
+			})
+			a.SetupSystem()
+			a.BackendDeadline()
+			go func() {
+				if etCfgErr != nil {
+					log.Printf("[alma-easytier] config error: %v", etCfgErr)
+					win.Update(func() { a.SetBackendError(etCfgErr) })
+					return
+				}
+				log.Printf("[alma-easytier] starting tunnel from config %s (target=%s)", etCfgPath, etCfg.TargetAddr)
+				if err := connectTunnel(etCfg); err != nil {
+					log.Printf("[alma-easytier] tunnel failed: %v", err)
+					win.Update(func() { a.SetBackendError(err) })
+					return
+				}
+			}()
+			return
+		}
 		app.N1ProbeWindowRadius()             // n1_wincorners.go: the system's corners on macOS 26+
 		app.N1LaunchCorners(launchSettings()) // n1_wincorners.go: or the large ones the user keeps
 		app.VbLaunchGlass(launchSettings())   // vb_window.go: macOS translucent glass preference
@@ -149,6 +255,9 @@ func main() {
 		app.Gb1Flush()   // gb1_posthog.go: send what is queued, ≤2s
 		a.Close()
 		app.LocalFlush() // and what closing changed
+		if t := etTunnel.Load(); t != nil {
+			t.Stop()
+		}
 		if s := server.Load(); s != nil && s.Owned {
 			s.Stop()
 		}

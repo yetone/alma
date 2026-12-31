@@ -29,6 +29,7 @@ func (a *App) w8Tick(c *ui.Context, p *theme.Palette) {
 	a.w8ProjDragTick(c)
 	a.z9DragTick(c)      // z9_threadorder.go
 	a.botsDragTick(c)    // bots_order.go
+	a.botsCatDragTick(c) // bots_categories.go
 	ux37Flush(c)         // ux37_copy_thread.go
 	if a.qwQuickChat() { // Quick Chat keeps no unread marks and opens no Chat page
 		return

@@ -41,6 +41,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -325,8 +326,12 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	var row *jsonx.Object
+	uid := ""
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		uid = acc.ID
+	}
 	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
-		row, err = insertMemory(tx, content, emb, addOpts{threadID: threadID, messageID: messageID, metadata: meta})
+		row, err = insertMemory(tx, content, emb, addOpts{threadID: threadID, messageID: messageID, userID: uid, metadata: meta})
 		return err
 	}); err != nil {
 		return err
@@ -488,8 +493,22 @@ func (s *Service) clear(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 		return err
 	}
 	out := jsonx.NewObject()
+	uid := ""
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		uid = acc.ID
+	}
 	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
 		if threadID == "" {
+			if uid != "" {
+				if _, err := tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id IN (SELECT "id" FROM "memories" WHERE "user_id" = ?)`, uid); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(`DELETE FROM "memories" WHERE "user_id" = ?`, uid); err != nil {
+					return err
+				}
+				out.Set("message", "All memories cleared")
+				return nil
+			}
 			if _, err := tx.Exec(`DELETE FROM memory_embeddings`); err != nil {
 				return err
 			}
@@ -499,7 +518,13 @@ func (s *Service) clear(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 			out.Set("message", "All memories cleared")
 			return nil
 		}
-		rows, err := tx.Query(`SELECT "id" FROM "memories" WHERE "memories"."thread_id" = ?`, threadID)
+		var rows *sql.Rows
+		var err error
+		if uid != "" {
+			rows, err = tx.Query(`SELECT "id" FROM "memories" WHERE "memories"."thread_id" = ? AND "memories"."user_id" = ?`, threadID, uid)
+		} else {
+			rows, err = tx.Query(`SELECT "id" FROM "memories" WHERE "memories"."thread_id" = ?`, threadID)
+		}
 		if err != nil {
 			return err
 		}

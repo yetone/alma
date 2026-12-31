@@ -41,6 +41,7 @@ type cronForm struct {
 	// effort is the task's reasoning effort; empty is Automatic: the chat's
 	// thinking depth (main mode), else the default (Discord: become).
 	effort string
+	tz     string
 	// mcp are the MCP servers the task's runs may use (Discord: dcca233):
 	// a cron run has no tool analysis, so none means no MCP tool.
 	mcp []string
@@ -260,7 +261,11 @@ func (f cronForm) body(now time.Time) (map[string]any, bool) {
 			payload["botId"] = f.botID
 		}
 		if typ == "cron" {
-			payload["timezone"] = ianaZone()
+			tz := strings.TrimSpace(f.tz)
+			if tz == "" {
+				tz = ianaZone()
+			}
+			payload["timezone"] = tz
 		}
 		b["executionMode"] = "main"
 		if plat, to := cronDeliverSplit(f.deliver); to != "" {
@@ -298,7 +303,11 @@ func (f cronForm) patch(now time.Time) (map[string]any, bool) {
 	}
 	if f.bot {
 		if b["scheduleType"] == "cron" {
-			pl["timezone"] = ianaZone()
+			tz := strings.TrimSpace(f.tz)
+			if tz == "" {
+				tz = ianaZone()
+			}
+			pl["timezone"] = tz
 		}
 		// Only a new destination changes how it runs: an older job keeps
 		// its mode while the rest of it is edited.
@@ -493,9 +502,18 @@ func (a *App) cronEditOpen(st *cronState, j *api.CronJob) {
 	st.edit.open = true
 }
 
+func (a *App) cronDefaultZone() string {
+	if a.easytierMode {
+		return a.pixRoutineTimezone()
+	}
+	return ianaZone()
+}
+
 func (a *App) cronEditSave(st *cronState) {
 	now := time.Now()
+
 	id, f := st.editID, st.form
+	f.tz = a.cronDefaultZone()
 	request := f.body
 	if id != "" {
 		request = f.patch

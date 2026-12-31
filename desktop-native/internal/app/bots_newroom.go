@@ -41,7 +41,7 @@ const botsNewRoomMin = 1
 // botsNewRoomOpen opens the popover under header anchor ("bots" or
 // "rooms"), a fresh form, with bot preselect picked if it is one.
 func (a *App) botsNewRoomOpen(anchor, preselect string) {
-	if anchor == "rooms" && len(a.bots.rooms) == 0 {
+	if !a.easytierMode && anchor == "rooms" && len(a.bots.rooms) == 0 {
 		anchor = "bots"
 	}
 	nr := &a.bots.newRoom
@@ -200,6 +200,51 @@ func (a *App) botsNewRoomCreate() {
 // sbBotsAddButton is a header's + (New room), there while the pointer is
 // on the header (hov) or its popover is open, as Projects' Add Project is.
 func (a *App) sbBotsAddButton(c *ui.Context, p *theme.Palette, key string, hov bool) {
+	if a.easytierMode {
+		if key == "rooms" {
+			label := "新建群聊"
+			b := ui.ButtonBase(c.Key("sb-bots-add-"+key)).Size(18, 18).Shrink(0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+			nr := &a.bots.newRoom
+			o := float32(0.65)
+			if hov || b.Hovered() || (nr.open && nr.anchor == key) {
+				o = 1
+			}
+			if b.Hovered() {
+				b.Background(p.Foreground.Alpha(0.06))
+			}
+			b.Opacity(fadeValue(b, sbHoverKey{}, o, 200*time.Millisecond))
+			b.Children(func() {
+				ui.Icon(c, sbIPlus).Size(11, 11).TextColor(p.Foreground)
+			})
+			if b.Clicked() {
+				if nr.open && nr.anchor == key {
+					a.botsNewRoomClose()
+				} else {
+					a.botsNewRoomOpen(key, "")
+				}
+			}
+			return
+		}
+		label := "新建机器人"
+		b := ui.ButtonBase(c.Key("sb-bots-add-"+key)).Size(18, 18).Shrink(0).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+		o := float32(0.65)
+		if hov || b.Hovered() {
+			o = 1
+		}
+		if b.Hovered() {
+			b.Background(p.Foreground.Alpha(0.06))
+		}
+		b.Opacity(fadeValue(b, sbHoverKey{}, o, 200*time.Millisecond))
+		b.Children(func() {
+			ui.Icon(c, sbIPlus).Size(11, 11).TextColor(p.Foreground)
+		})
+		if b.Clicked() {
+			st := pageState[botsSettingsState](&a.sw, "bots")
+			st.newOpen = true
+			a.showSettings("bots", "")
+		}
+		return
+	}
 	label := i18n.T("bots.sidebar.newRoom", "New room")
 	b := sbHeadButton(c, p, "sb-bots-add-"+key, sbIPlus, label).Tooltip(label)
 	if key == "bots" { // Manage ends that header
@@ -307,7 +352,18 @@ func (a *App) botsNewRoomList(c *ui.Context, p *theme.Palette) {
 				}
 				row.Transition(colorFade(hoverDuration))
 				row.Children(func() {
-					botAvatar(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 18, false)
+					if a.easytierMode && b.IsDefault && (b.Avatar == nil || strings.TrimSpace(*b.Avatar) == "" || strings.TrimSpace(*b.Avatar) == "f:pebble:calm" || strings.TrimSpace(*b.Avatar) == "p:9") {
+						if bm := pixAvatar(); bm != nil {
+							ui.Box(c.Key("av-pix-nr")).Size(18, 18).ForceRadius(9).Clip().Shrink(0).
+								Background(mascotDisc(p)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+								ui.Image(c, bm).Size(18, 18).Shrink(0)
+							})
+						} else {
+							botAvatar(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 18, false)
+						}
+					} else {
+						botAvatar(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 18, false)
+					}
 					ui.Text(c, b.Name).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).MinWidth(0)
 					box := ui.Box(c.Key("ck")).Size(14, 14).Shrink(0).Radius(4).Justify(ui.Center).AlignItems(ui.Center)
 					if on {

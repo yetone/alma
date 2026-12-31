@@ -187,6 +187,7 @@ type sbVisKey struct {
 	botsN    int
 	roomsPtr unsafe.Pointer
 	roomsN   int
+	et       bool
 }
 
 type sbListKey struct {
@@ -290,6 +291,7 @@ func (a *App) sbVisKeyNow() sbVisKey {
 		n: len(a.threads), ver: a.sb.ver, g: a.sb.mo.gver,
 		arc: a.ux38Hides(), sc: a.ux39ScopeKey(), po: a.persCardOff(),
 		botsN: len(a.bots.bots), roomsN: len(a.bots.rooms),
+		et: a.easytierMode,
 	}
 	if k.sc != "" {
 		k.cur = a.current
@@ -339,7 +341,7 @@ func (a *App) sbVisible() []int {
 			a.sb.pers.ti = i // the card on top shows it (sidebar_personal.go)
 			continue
 		}
-		if a.sbBotCardThread(t.ID) {
+		if a.sbBotCardThread(t.ID) || (a.easytierMode && sbThreadMeta(t).hasBotRoom) {
 			continue // listed under Bots / Rooms above the chat list
 		}
 		out = append(out, i)
@@ -620,6 +622,7 @@ type sbMeta struct {
 
 	hasTeamChannel      bool
 	hasBotLane          bool // a bot room member's hidden thread
+	hasBotRoom          bool
 	hasAgentSide        bool // a side chat about a coding agent's session
 	isCronTruthy        bool
 	hasPersonalRun      bool
@@ -671,6 +674,7 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		ShowHiddenFiles bool            `json:"showHiddenFiles"`
 		TeamChannel     json.RawMessage `json:"teamChannel"`
 		BotLane         json.RawMessage `json:"botLane"`
+		BotRoom         json.RawMessage `json:"botRoom"`
 		SideChat        json.RawMessage `json:"sideChat"`
 		PersonalRun     json.RawMessage `json:"personalRun"`
 		SnoozedUntil    string          `json:"snoozedUntil"`
@@ -725,6 +729,9 @@ func sbThreadMeta(t *api.Thread) sbMeta {
 		}
 		if bl := bytes.TrimSpace(raw.BotLane); len(bl) > 0 && !bytes.Equal(bl, jsonNullBytes) {
 			m.hasBotLane = true
+		}
+		if br := bytes.TrimSpace(raw.BotRoom); len(br) > 0 && !bytes.Equal(br, jsonNullBytes) && !bytes.Equal(br, jsonFalseBytes) {
+			m.hasBotRoom = true
 		}
 		if sc := bytes.TrimSpace(raw.SideChat); len(sc) > 0 && !bytes.Equal(sc, jsonNullBytes) {
 			m.hasAgentSide = true

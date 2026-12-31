@@ -1,0 +1,46 @@
+services:
+  alma:
+    image: ${PIX_IMAGE:-alma-server-grok:local}
+    build:
+      context: ../..
+      dockerfile: deploy/pix-docker/Dockerfile
+    container_name: ${PIX_SERVER_CONTAINER:-alma-server-docker}
+    network_mode: host
+    restart: unless-stopped
+    shm_size: "1gb"
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ALMA_PORT: "${ALMA_PORT:-23010}"
+      ALMA_TOOL_APPROVAL: auto_review
+      ALMA_AUTO_UPDATE: "0"
+      ALMA_GROK_BOT_MODE: "1"
+      ALMA_BOT_WORKSPACES_ROOT: "/home/alma/bot-workspaces"
+      ALMA_BOT_BWRAP: "1"
+      ALMA_EASYTIER_CONFIG: "${ALMA_EASYTIER_CONFIG-/home/alma/.config/alma/easytier.toml}"
+      ALMA_EASYTIER_RPC_PORTAL: "${ALMA_EASYTIER_RPC_PORTAL:-127.0.0.1:15888}"
+      ALMA_CLIENT_READONLY_ADMIN: "1"
+      ALMA_PIX_UPDATES_DIR: "/home/alma/pix-updates"
+      ALMA_VNC_PROFILE_DIR: "/home/alma/browser-profile"
+      ALMA_AUTH_REQUIRED: "1"
+      ALMA_SMTP_CONFIG: "/home/alma/.config/alma/smtp.json"
+      ALMA_ALLOWED_ORIGINS: "${ALMA_ALLOWED_ORIGINS:-http://127.0.0.1:23020,http://localhost:23020,http://127.0.0.1:23010}"
+    volumes:
+      - alma_home:/home/alma
+      - ${PIX_WORKSPACES_DIR:-./workspaces}:/home/alma/bot-workspaces
+      - ${PIX_UPDATES_DIR:-./updates}:/home/alma/pix-updates:ro
+      - ${ALMA_EASYTIER_CONFIG_HOST:-${HOME}/.config/alma-docker/easytier.toml}:/home/alma/.config/alma/easytier.toml:ro
+      - ${ALMA_SMTP_CONFIG_HOST:-${HOME}/.config/alma-docker/smtp.json}:/home/alma/.config/alma/smtp.json:ro
+
+  proxy:
+    image: caddy:2-alpine
+    container_name: ${PIX_PROXY_CONTAINER:-alma-proxy-docker}
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - alma
+    volumes:
+      - ${PIX_CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
+
+volumes:
+  alma_home:

@@ -45,8 +45,14 @@ func (a *App) plDialogs(c *ui.Context, p *theme.Palette, st *plState) {
 	a.g4Modal(c, p, "pl-install", &st.inst, false, func(panel ui.Element) {
 		plDlgHeader(c, p, T("settings.plugins.installPlugin", "Install plugin"))
 		ui.Row(c).Padding(sgStep6, sgStep16, 0, sgStep16).Children(func() {
-			if v, ok := sSegmented(c, p, "pl-src", st.instSrc, []selOpt{{"url", "URL"}, {"npm", "NPM"},
-				{"local", T("settings.plugins.local", "Local")}}); ok {
+			if a.easytierMode && st.instSrc == "local" {
+				st.instSrc = "url"
+			}
+			srcOpts := []selOpt{{"url", "URL"}, {"npm", "NPM"}}
+			if !a.easytierMode {
+				srcOpts = append(srcOpts, selOpt{"local", T("settings.plugins.local", "Local")})
+			}
+			if v, ok := sSegmented(c, p, "pl-src", st.instSrc, srcOpts); ok {
 				st.instSrc = v
 			}
 		})

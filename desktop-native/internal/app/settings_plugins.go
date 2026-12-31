@@ -173,6 +173,9 @@ func (a *App) plReloadList(st *plState, then func()) {
 func (a *App) plCreateWithAI() {
 	prompt := g4T("settings.plugins.createWithAIPrompt",
 		"Use the plugin-creator skill to guide me step by step through creating a custom Alma plugin.")
+	if a.easytierMode {
+		prompt = "请使用 plugin-creator 技能，一步步引导我创建一个自定义 Pix 插件。"
+	}
 	if a.draft == nil {
 		a.draft = map[string]string{}
 	}

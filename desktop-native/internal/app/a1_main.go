@@ -586,7 +586,7 @@ func (a *App) a1GenErrorBanner(c *ui.Context, p *theme.Palette, ts *threadState)
 				a.retryTurnKeycap(c, p)
 			}
 		}
-		if prov := ts.lastErrKey; prov != "" {
+		if prov := ts.lastErrKey; prov != "" && !a.easytierMode {
 			if a.a1ErrAction(c, p, "check-key", i18n.T("chat.checkApiKey", "Check API key")) {
 				st := a.provState()
 				st.active, st.activeInit = prov, true

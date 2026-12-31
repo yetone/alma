@@ -42,6 +42,9 @@ type Service struct {
 	// and the merged settings: restartSettingsDependents for the parts Go
 	// holds (G21a: the Feishu/Lark bots).
 	AfterWrite func(previous, current *jsonx.Object)
+	// ClientWriteBlocked rejects client-role PUT /api/settings writes that
+	// touch server-owned configuration sections.
+	ClientWriteBlocked func(r *http.Request, incoming *jsonx.Object) bool
 
 	mu sync.Mutex // Node's acquireSettingsLock, for the Go side
 }
@@ -182,6 +185,12 @@ func (s *Service) Put(w http.ResponseWriter, r *http.Request, body []byte, over 
 	incoming, ok := httpx.JSONBody(r, body, over)
 	if !ok {
 		return errDefer
+	}
+	if s.ClientWriteBlocked != nil && s.ClientWriteBlocked(r, incoming) {
+		httpx.JSON(w, r, http.StatusForbidden, map[string]any{
+			"error": "该配置由服务端统一管理，请在服务端配置模型与智能体",
+		})
+		return nil
 	}
 	db, err := s.db()
 	if err != nil {

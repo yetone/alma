@@ -91,9 +91,13 @@ func (a *App) spBusy(key string) bool {
 
 // spShortcut is the app:toggleWhisper listener. A recording that runs,
 // in this thread or one left behind, stops whatever this thread is doing.
+func (a *App) spEnabled() bool {
+	return truthy(a.settingAt("whisper.enabled")) || (a.easytierMode && a.pixVoiceDictationOn())
+}
+
 func (a *App) spShortcut() {
 	st := &a.sp
-	if !truthy(a.settingAt("whisper.enabled")) || st.phase != spRecording && a.spBusy(a.current) || st.phase == spInitializing || st.phase == spProcessing {
+	if !a.spEnabled() || st.phase != spRecording && a.spBusy(a.current) || st.phase == spInitializing || st.phase == spProcessing {
 		return
 	}
 	a.spToggle(a.current)
@@ -137,7 +141,7 @@ func (a *App) spOwnerTitle() string {
 // a focused editor takes Cmd+Shift+V as paste before window shortcuts see
 // it, while Electron's window keydown listener runs first.
 func (a *App) spTextKey(k ui.TextKey) bool {
-	if !truthy(a.settingAt("whisper.enabled")) {
+	if !a.spEnabled() {
 		return false
 	}
 	v, ok := a.palBinding("toggleWhisper")
@@ -391,7 +395,7 @@ type spSpin struct{}
 // input is off.
 func (a *App) spAction(c *ui.Context, p *theme.Palette, key string, busy bool) {
 	st := &a.sp
-	if !truthy(a.settingAt("whisper.enabled")) {
+	if !a.spEnabled() {
 		a.spCancel()
 		return
 	}

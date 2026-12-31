@@ -35,7 +35,11 @@ func (a *App) botAuthorBadge(c *ui.Context, p *theme.Palette, m *api.Message, st
 		botAvatarLive(c.Key("av"), p, ba.Avatar, colorHex, seed, 18, a.botMessageMood(m, streaming, last), "msg-"+m.ID, false)
 		ui.Text(c, ba.Name).FontSize(textXs).FontWeight(600).LineHeight(lhXs).TextColor(p.Foreground).Unselectable()
 		// What wrote it, once the server says; the handle before that.
-		by := botRanLabel(ba.Name, ba.Harness, ba.ModelName)
+		harness := ba.Harness
+		if a.easytierMode && harness == almaHarness {
+			harness = etBrandName
+		}
+		by := botRanLabel(ba.Name, harness, ba.ModelName)
 		if by == "" && ba.Slug != "" {
 			by = "@" + ba.Slug
 		}
@@ -284,73 +288,276 @@ func (a *App) sbBotsGroups(c *ui.Context, p *theme.Palette) {
 		if n := len(a.bots.proposals); n > 0 {
 			title = T("bots.sidebar.botsWithNew", "Bots ({{count}} new)", "count", n)
 		}
-		bots := a.sbBotsListed()
+		bots := a.sbUnpinnedBotsListed()
+		if a.easytierMode {
+			filtered := make([]api.BotProfile, 0, len(bots))
+			for _, b := range bots {
+				if !a.pixBotHidden(b.ID) {
+					filtered = append(filtered, b)
+				}
+			}
+			bots = filtered
+		}
 		if a.sbBotsHeader(c, p, "bots", title, true, len(bots) == 0) {
-			sbBotsRows(c, "bots", func() {
-				for _, bot := range bots {
-					active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
-					row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
-					a.sbBotRowDrag(row, &bot, bots)
-					if row.Clicked() {
-						a.openBotDM(bot.ID)
+			if a.easytierMode {
+				groups, showHeaders := a.groupBotsByCategoryForSidebar(bots, a.bots.catDrag.showDrop, a.bots.catDrag.dragBotCat)
+				catDropOver := ""
+				catDropped := false
+				renderCatSec := func(g botCatGroup, isCustom bool) {
+					catName := g.name
+					targetCat := catName
+					if !isCustom {
+						targetCat = ""
 					}
-					row.ContextMenu(func(m *ui.Menu) {
-						if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
-							a.openBotDM(bot.ID)
+					collapsed := a.bots.catCollapsed != nil && a.bots.catCollapsed[catName]
+					catSec := ui.Column(c.Key("sb-botcat-sec-" + catName)).FillWidth().Radius(radiusMd)
+					botOver := false
+					if showHeaders {
+						catSec.Border(1, ui.Color{})
+						if d, ok := ui.Drop[sbBotDrag](catSec); ok {
+							a.botMoveToCategory(d.id, targetCat)
 						}
-						a.botChatsMenu(m, &bot) // bots_new_chat.go
-						if m.Item(T("settings.bots.editBotMenu", "Edit bot…")).Chosen() {
-							a.botsOpenEditor(bot.ID)
-						}
-						if m.Item(T("bots.sidebar.newRoomWith", "New room with @{{slug}}", "slug", bot.Slug)).Chosen() {
-							a.botsNewRoomOpen("bots", bot.ID)
-						}
-						if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() { // bots_dm_view.go
-							a.botDMSetChatView(!a.botDMChatView())
-						}
-						a.botsOrderMenu(m)
-						if !bot.IsDefault {
-							m.Separator()
-							if m.Item(T("settings.bots.deleteBotMenu", "Delete bot…")).Chosen() {
-								a.bots.del.ask(bot)
+						if d, ok := ui.DragOver[sbBotDrag](catSec); ok {
+							if src := a.botByID(d.id); src != nil && !src.IsDefault && botCleanCategory(src.Category) != targetCat {
+								botOver = true
 							}
 						}
+						if a.bots.catDrag.hoverCat == catName && a.bots.catDrag.showDrop {
+							botOver = true
+						}
+						if botOver {
+							catSec.Background(p.Primary.Alpha(0.08)).Border(1, p.Primary.Alpha(0.45))
+						}
+					}
+					catSec.Children(func() {
+						if showHeaders {
+							hdr := ui.ButtonBase(c.Key("sb-botcat-"+catName)).FillWidth().Height(22).Padding(0, 10).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Start).Gap(5).Label(catName)
+							if isCustom {
+								hdr.Drag(sbBotCatDrag{name: catName})
+								if hdr.Dragging() {
+									a.botsCatOrderStart(catName)
+								}
+							}
+							if botOver {
+								hdr.Background(p.Primary.Alpha(0.14))
+							} else if hdr.Hovered() {
+								hdr.Background(sbHoverFill(p))
+							}
+							hdr.Children(func() {
+								ch := ui.Icon(c.Key("chev"), sbIChevronRight).Size(9.5, 9.5).TextColor(p.MutedForeground.Alpha(0.7))
+								if !collapsed {
+									ch.Rotate(90)
+								}
+								ui.Text(c, catName).FontSize(11).FontWeight(500).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+								ui.Text(c, strconv.Itoa(len(g.bots))).FontSize(10.5).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+							})
+							if hdr.Clicked() {
+								if a.bots.catCollapsed == nil {
+									a.bots.catCollapsed = map[string]bool{}
+								}
+								a.bots.catCollapsed[catName] = !collapsed
+							}
+							if isCustom {
+								hdr.ContextMenu(func(m *ui.Menu) {
+									if m.Item("重命名分类…").Chosen() {
+										a.botsOpenCatRename(catName)
+									}
+									if m.Item("删除分类").Chosen() {
+										a.botDeleteCategory(catName)
+									}
+								})
+							}
+						}
+						if len(g.bots) == 0 && showHeaders && a.bots.catDrag.showDrop {
+							boxBorder := p.Border.Alpha(0.7)
+							boxText := p.MutedForeground.Alpha(0.8)
+							if botOver {
+								boxBorder = p.Primary.Alpha(0.55)
+								boxText = p.Primary
+							}
+							tip := "拖入此处归类"
+							if !isCustom {
+								tip = "拖入移出分类"
+							}
+							ui.Box(c.Key("sb-botcat-drop-"+catName)).FillWidth().Height(26).Margin(2, 6, 6, 6).
+								Radius(radiusMd).Border(1, boxBorder).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, tip).FontSize(10.5).TextColor(boxText)
+							})
+						} else if !showHeaders || !collapsed {
+							padTop := float32(2)
+							if !showHeaders {
+								padTop = 2
+							}
+							ui.Column(c.Key("sb-bots-grid-"+catName)).FillWidth().Gap(2).Padding(padTop, 0, 4, 0).Children(func() {
+								for _, bot := range g.bots {
+									a.pixSidebarBotRow(c, p, bot, false, false, bots)
+								}
+							})
+						}
 					})
+				}
+				for _, g := range groups {
+					isCustom := g.name != botUncategorizedLabel
+					if isCustom {
+						ord := ui.Column(c.Key("sb-botcat-ord-" + g.name)).FillWidth()
+						z5ProjDragOpacity(ord, a.bots.catDrag.dragged == g.name)
+						if _, ok := ui.Drop[sbBotCatDrag](ord); ok {
+							catDropped = true
+						}
+						if d, ok := ui.DragOver[sbBotCatDrag](ord); ok && d.name != g.name && a.bots.catDrag.dragged == d.name {
+							catDropOver = g.name
+						}
+						ord.Children(func() {
+							renderCatSec(g, true)
+						})
+					} else {
+						renderCatSec(g, false)
+					}
+				}
+				if catDropped {
+					a.botsCatOrderEnd()
+				} else if catDropOver != "" {
+					a.botsCatOrderApplyOver(c, catDropOver)
+				}
+			} else {
+				sbBotsRows(c, "bots", func() {
+					for _, bot := range bots {
+						active := bot.DmThreadID != nil && *bot.DmThreadID != "" && a.current == *bot.DmThreadID
+						row := a.sbBotsRow(c, p, "sb-bot-"+bot.ID, bot.Name, active)
+						a.sbBotRowDrag(c, row, &bot, bots)
+						if row.Clicked() {
+							a.openBotDM(bot.ID)
+						}
+						row.ContextMenu(func(m *ui.Menu) {
+							if m.Item(T("settings.bots.openDM", "Open 1:1 DM")).Chosen() {
+								a.openBotDM(bot.ID)
+							}
+							a.botChatsMenu(m, &bot) // bots_new_chat.go
+							if m.Item(T("settings.bots.editBotMenu", "Edit bot…")).Chosen() {
+								a.botsOpenEditor(bot.ID)
+							}
+							if m.Item(T("bots.sidebar.newRoomWith", "New room with @{{slug}}", "slug", bot.Slug)).Chosen() {
+								a.botsNewRoomOpen("bots", bot.ID)
+							}
+							if view, _ := a.botDMViewLabel(); m.Item(view).Chosen() { // bots_dm_view.go
+								a.botDMSetChatView(!a.botDMChatView())
+							}
+							a.botsOrderMenu(m)
+							if !bot.IsDefault {
+								m.Separator()
+								if m.Item(T("settings.bots.deleteBotMenu", "Delete bot…")).Chosen() {
+									a.bots.del.ask(bot)
+								}
+							}
+						})
+						row.Children(func() {
+							botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 16, a.botMoodOf(&bot), "sb", true)
+							sbBotsRowText(c, p, bot.Name, active)
+							if bot.IsDefault {
+								ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+							}
+						})
+					}
+				})
+			}
+		}
+		if !a.easytierMode && len(a.bots.rooms) == 0 {
+			return
+		}
+		roomsTitle := T("bots.sidebar.rooms", "Rooms")
+		if a.easytierMode {
+			roomsTitle = "群聊"
+		}
+		if !a.sbBotsHeader(c, p, "rooms", roomsTitle, false, a.easytierMode && len(a.bots.rooms) == 0) {
+			return
+		}
+		if a.easytierMode {
+			for _, r := range a.bots.rooms {
+				room := r
+				active := a.current == room.ThreadID
+				rbtn := ui.ButtonBase(c.Key("sb-room-"+room.ThreadID)).FillWidth().Height(46).Padding(5, 10).Radius(10).
+					AlignItems(ui.Center).Justify(ui.Start).Gap(10).Label(room.Title)
+				switch {
+				case active:
+					rbtn.Background(p.Muted)
+				case rbtn.Hovered():
+					rbtn.Background(sbHoverFill(p))
+				}
+				rbtn.Children(func() {
+					ui.Box(c).Size(32, 32).ForceRadius(10).Background(p.Muted.Alpha(0.75)).Shrink(0).
+						Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+						ui.Icon(c, luHash).Size(14, 14).TextColor(p.Foreground.Alpha(0.75))
+					})
+					ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+						ui.Text(c, room.Title).FontSize(13).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+						ui.Text(c, fmt.Sprintf("%d 位机器人", len(room.Members))).FontSize(11).TextColor(p.MutedForeground).MaxLines(1)
+					})
+				})
+				if rbtn.Clicked() {
+					a.pixClosePopovers()
+					a.navigate(room.ThreadID)
+				}
+				rbtn.ContextMenu(func(m *ui.Menu) {
+					if m.Item("打开群聊").Chosen() {
+						a.navigate(room.ThreadID)
+					}
+					if m.Item("管理群聊…").Chosen() {
+						a.pixOpenManageOrg()
+					}
+					m.Separator()
+					if m.Item("删除群聊").Chosen() {
+						st := pageState[botsSettingsState](&a.sw, "bots")
+						a.botsDeleteRoom(st, room.ThreadID)
+					}
+				})
+			}
+			if hiddenBots := a.pixHiddenBotsListed(); len(hiddenBots) > 0 {
+				hdr := ui.ButtonBase(c.Key("pix-hidden-toggle")).FillWidth().Height(26).Padding(0, 10).Radius(radiusMd).
+					AlignItems(ui.Center).Justify(ui.Start).Gap(6).Label("已隐藏机器人")
+				if hdr.Hovered() {
+					hdr.Background(sbHoverFill(p))
+				}
+				hdr.Children(func() {
+					ui.Icon(c, pixIEyeOff).Size(12, 12).TextColor(p.MutedForeground.Alpha(0.75))
+					ui.Text(c, fmt.Sprintf("已隐藏 %d", len(hiddenBots))).FontSize(11.5).TextColor(p.MutedForeground)
+					ui.Spacer(c)
+					ch := ui.Icon(c.Key("hchev"), sbIChevronRight).Size(10, 10).TextColor(p.MutedForeground.Alpha(0.7))
+					if a.pixUI.hiddenExpanded {
+						ch.Rotate(90)
+					}
+				})
+				if hdr.Clicked() {
+					a.pixUI.hiddenExpanded = !a.pixUI.hiddenExpanded
+				}
+				if a.pixUI.hiddenExpanded {
+					ui.Column(c.Key("pix-hidden-list")).FillWidth().Gap(2).Padding(2, 0, 4, 0).Children(func() {
+						for _, bot := range hiddenBots {
+							a.pixSidebarBotRow(c, p, bot, false, true, nil)
+						}
+					})
+				}
+			}
+		} else {
+			sbBotsRows(c, "rooms", func() {
+				for _, r := range a.bots.rooms {
+					room := r
+					active := a.current == room.ThreadID
+					row := a.sbBotsRow(c, p, "sb-room-"+room.ThreadID, room.Title, active)
+					if row.Clicked() {
+						a.navigate(room.ThreadID)
+					}
 					row.Children(func() {
-						botAvatarLive(c.Key("av"), p, bot.Avatar, bot.Color, bot.Slug, 16, a.botMoodOf(&bot), "sb", true)
-						sbBotsRowText(c, p, bot.Name, active)
-						if bot.IsDefault {
-							ui.Text(c, T("bots.sidebar.main", "main")).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
+						ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+							ui.Icon(c, luHash).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.75))
+						})
+						sbBotsRowText(c, p, room.Title, active)
+						if n := len(room.Members); n > 0 {
+							ui.Text(c, strconv.Itoa(n)).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
 						}
 					})
 				}
 			})
 		}
-		if len(a.bots.rooms) == 0 {
-			return
-		}
-		if !a.sbBotsHeader(c, p, "rooms", T("bots.sidebar.rooms", "Rooms"), false, false) {
-			return
-		}
-		sbBotsRows(c, "rooms", func() {
-			for _, r := range a.bots.rooms {
-				room := r
-				active := a.current == room.ThreadID
-				row := a.sbBotsRow(c, p, "sb-room-"+room.ThreadID, room.Title, active)
-				if row.Clicked() {
-					a.navigate(room.ThreadID)
-				}
-				row.Children(func() {
-					ui.Box(c).Size(16, 16).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, luHash).Size(13, 13).TextColor(p.MutedForeground.Alpha(0.75))
-					})
-					sbBotsRowText(c, p, room.Title, active)
-					if n := len(room.Members); n > 0 {
-						ui.Text(c, strconv.Itoa(n)).FontSize(mgTextSub).LineHeight(1.4).TextColor(p.MutedForeground).Shrink(0)
-					}
-				})
-			}
-		})
 	})
 }
 
@@ -380,7 +587,11 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 		hdr := ui.ButtonBase(c.Key("sb-bots-toggle-" + key)).Height(sbHeadH()).Radius(mgRowRadius).PaddingStart(sbHeadPad()).AlignItems(ui.Center).Justify(ui.Start).Grow(1).MinWidth(0).Label(title)
 		if hdr.Clicked() {
 			if empty {
-				a.showSettings("bots", "")
+				if a.easytierMode && key == "rooms" {
+					a.botsNewRoomOpen("rooms", "")
+				} else {
+					a.showSettings("bots", "")
+				}
 			} else {
 				open = !open
 				a.sbBotsSetOpen(key, open)
@@ -400,7 +611,11 @@ func (a *App) sbBotsHeader(c *ui.Context, p *theme.Palette, key, title string, m
 		}
 		manageLabel := i18n.T("bots.sidebar.manage", "Manage")
 		if sbHeadAction(c, p, "sb-bots-manage", manageLabel, nil).Clicked() {
-			a.showSettings("bots", "")
+			if a.easytierMode {
+				a.pixOpenManageOrg()
+			} else {
+				a.showSettings("bots", "")
+			}
 		}
 	})
 	a.botsNewRoomPopover(c, p, row, key)
@@ -458,7 +673,7 @@ func (a *App) sbBotsOpen(key string) bool {
 	if key == "rooms" {
 		return len(a.bots.rooms) > 0
 	}
-	return a.botsHasExtras()
+	return len(a.sbUnpinnedBotsListed()) > 0 || a.botsHasExtras()
 }
 
 // sbBotsSetOpen keeps group key open or folded across launches.
@@ -478,6 +693,10 @@ func (a *App) sbBotsSetOpen(key string, open bool) {
 
 // botsOpenEditor opens Settings → Bots with botID's editor showing.
 func (a *App) botsOpenEditor(botID string) {
+	if a.easytierMode {
+		a.pixOpenBotDetails(botID)
+		return
+	}
 	st := pageState[botsSettingsState](&a.sw, "bots")
 	st.selectedBotID, st.loadedBotID = botID, ""
 	a.showSettings("bots", "")
@@ -497,6 +716,7 @@ func (a *App) botsSidebarDeleteDialog(c *ui.Context, p *theme.Palette) {
 					a.showError(d6ErrText(err))
 					return
 				}
+				a.sbPrunePinnedBot(id)
 				a.botDrop(id)
 				a.botsChanged()
 				if st, ok := a.sw.pages["bots"].(*botsSettingsState); ok {

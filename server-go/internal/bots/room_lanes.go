@@ -2303,7 +2303,7 @@ func (o *Orchestrator) routeRoomMessage(ctx context.Context, host RoomHost, room
 // ── Triage ──────────────────────────────────────────────────────────────
 
 func roomTriageInstructions(name string) string {
-	return fmt.Sprintf(`You are Alma's room triage — a fast gate in front of teammate %q's expensive main brain. Each message shows whether it is NEW (unread), and "▸YOU" for this teammate's own messages.
+	return fmt.Sprintf(`You are %s's room triage — a fast gate in front of teammate %q's expensive main brain. Each message shows whether it is NEW (unread), and "▸YOU" for this teammate's own messages.
 
 Your ONE job is to keep NOISE off the big brain — that is ALL you suppress. Decide with a single PRINCIPLE, never a checklist of cases:
 
@@ -2316,7 +2316,7 @@ Your ONE job is to keep NOISE off the big brain — that is ALL you suppress. De
 - When unsure, choose actionable=true. Err toward engaging; never leave a human hanging. You only GATE here — the big brain decides who replies, how, and how briefly by reading the room itself, so you don't need to.
 
 Reply ONLY as strict JSON: {"actionable": boolean, "reason": "short factual reason", "promptNote": "one sentence telling the main brain what's needed (e.g. 'the owner's relay is still going — post the next character')"}.
-Output ONLY the JSON object — no markdown fences, no text before or after. Keep "reason" to ONE short sentence.`, name)
+Output ONLY the JSON object — no markdown fences, no text before or after. Keep "reason" to ONE short sentence.`, defaultBotName(), name)
 }
 
 // roomHumanActive: the owner spoke in the room within the active window.

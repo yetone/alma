@@ -983,7 +983,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 	a.ux21OwnMove() // the thread goes to the top of the sidebar (ux21_shift.go)
 	a.ux38Revive(key)
 	if a.client == nil || a.socket == nil {
-		a.showToast(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
+		a.showToast(a.brandReplace(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet")))
 		return false
 	}
 	if on, ok := cmpFastCommand(text); ok && !a.cmpFastOwned(key) {
@@ -1063,6 +1063,10 @@ func (a *App) cmpSubmit(key, text string) bool {
 		return true
 	}
 	if key == "" {
+		if a.easytierMode {
+			a.cmpSendToPixMain(strings.TrimSpace(text), atts)
+			return true
+		}
 		a.cmpCreateAndSend(strings.TrimSpace(text), atts)
 		return true
 	}
@@ -1257,6 +1261,71 @@ func (a *App) cmpSend(key, typ, text string, atts []*cmpAtt, onErr func(error)) 
 			return
 		}
 		a.confirmOptimistic(sock, key, oid, typ, payload)
+	}()
+}
+
+// cmpSendToPixMain routes Home-screen messages in Pix mode directly into the
+// default Pix bot's main DM thread instead of calling CreateThread (which
+// would spawn an extra standalone sub-bot in Grok Bot Mode).
+func (a *App) cmpSendToPixMain(text string, atts []*cmpAtt) {
+	c := a.client
+	if c == nil {
+		return
+	}
+	model := a.pickModel()
+	m := a.cmpModel(model)
+	effort := a.cmpEffort("", m)
+	patch := map[string]any{}
+	if model != "" {
+		patch["model"] = model
+	}
+	if effort != "" {
+		patch["reasoningEffort"] = effort
+	}
+	if tid := strings.TrimSpace(a.sb.pers.id); tid != "" {
+		a.pushNav(tid)
+		a.current = tid
+		a.setHomeIncognito(false)
+		a.n1NewChatDraftSent()
+		if len(patch) > 0 {
+			go func() {
+				ctx, cancel := context.WithTimeout(a.ctxOrBg(), 10*time.Second)
+				defer cancel()
+				_, _ = c.UpdateThread(ctx, tid, patch)
+			}()
+		}
+		a.cmpSend(tid, "generate_response", text, atts, nil)
+		return
+	}
+	a.cmp.submitting = true
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctxOrBg(), 20*time.Second)
+		defer cancel()
+		tid, err := c.OpenBotDM(ctx, "alma")
+		if err == nil && tid != "" && len(patch) > 0 {
+			_, _ = c.UpdateThread(ctx, tid, patch)
+		}
+		a.update(func() {
+			a.cmp.submitting = false
+			if err != nil || tid == "" {
+				msg := "无法打开 Pix 主对话"
+				if err != nil {
+					msg += "：" + d6ErrText(err)
+				}
+				a.showError(msg)
+				a.draft[""] = text
+				a.cmp.atts[""] = append(atts, a.cmp.atts[""]...)
+				return
+			}
+			a.sb.pers.id = tid
+			a.fetchThreads()
+			a.botsChanged()
+			a.n1NewChatDraftSent()
+			a.pushNav(tid)
+			a.current = tid
+			a.setHomeIncognito(false)
+			a.cmpSend(tid, "generate_response", text, atts, nil)
+		})
 	}()
 }
 

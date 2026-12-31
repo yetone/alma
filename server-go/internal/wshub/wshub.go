@@ -124,6 +124,8 @@ type Channel struct {
 	Admit func(c *Client) bool
 	// OnClientMessage receives each text message a client sends.
 	OnClientMessage func(c *Client, msg []byte)
+	// CanReceive filters outbound Broadcast frames per client (nil: deliver to all).
+	CanReceive func(c *Client, msg []byte) bool
 	// OnUpstreamReconnect runs after the upstream comes back from a drop.
 	OnUpstreamReconnect func()
 	// QueueSize bounds each client's send queue (default 1024).
@@ -177,6 +179,9 @@ func (ch *Channel) Broadcast(msg []byte, except *Client) {
 	targets := make([]*Client, 0, len(ch.clients))
 	for c, joined := range ch.clients {
 		if joined && c != except {
+			if ch.CanReceive != nil && !ch.CanReceive(c, msg) {
+				continue
+			}
 			targets = append(targets, c)
 		}
 	}

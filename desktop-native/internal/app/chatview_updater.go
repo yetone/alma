@@ -235,7 +235,7 @@ func (a *App) cvUpdaterStart() {
 	}
 	st.updStarted = true
 	st.updSince = time.Now()
-	if a.updPrefs().schedule != updSchedManual {
+	if !a.easytierMode && a.updPrefs().schedule != updSchedManual {
 		a.c3UpdPrewarmStart() // c3_updater.go: the 60s cache pre-warm
 	}
 	var tick func()

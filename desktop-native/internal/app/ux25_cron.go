@@ -340,6 +340,9 @@ func (a *App) cronTaskRow(c *ui.Context, p *theme.Palette, st *cronState, i int,
 	if open {
 		it.below = func() {
 			a.cronRunsView(c, p, st.runs[j.ID], now)
+			if a.easytierMode {
+				a.pixCronWebhookRow(c, p, st, j)
+			}
 			if st.bot == nil {
 				a.cronTaskMore(c, p, st, j)
 			}

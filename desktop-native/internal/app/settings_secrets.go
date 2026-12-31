@@ -60,6 +60,10 @@ func (a *App) secSLoad(st *secSState) {
 }
 
 func (a *App) settingsSecrets(c *ui.Context, p *theme.Palette) {
+	if a.easytierMode {
+		a.settingsVaultPix(c, p)
+		return
+	}
 	T := i18n.T
 	st := pageState[secSState](&a.sw, "secrets")
 	if !st.loaded && !st.loading {

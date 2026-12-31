@@ -47,6 +47,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/toolgen"
 )
@@ -248,7 +249,11 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if err != nil {
 		return err
 	}
-	f := memFilter{threadID: threadID, from: from}
+	uid := ""
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		uid = acc.ID
+	}
+	f := memFilter{threadID: threadID, from: from, userID: uid}
 	if !hasLimit && !hasOffset {
 		items, err := allMemories(db, f, 0, 0)
 		if err != nil {
@@ -333,7 +338,11 @@ func (s *Service) stats(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if err != nil {
 		return err
 	}
-	out, err := Stats(db)
+	uid := ""
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		uid = acc.ID
+	}
+	out, err := StatsForUser(db, uid)
 	if err != nil {
 		return httpx.ErrDefer
 	}
@@ -346,7 +355,18 @@ func (s *Service) stats(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 
 // Stats is memoryService.getStats().
 func Stats(db *sql.DB) (*jsonx.Object, error) {
-	all, err := memoriesTable.All(db, ``)
+	return StatsForUser(db, "")
+}
+
+// StatsForUser is Stats scoped to one user_id (all rows when userID == "").
+func StatsForUser(db *sql.DB, userID string) (*jsonx.Object, error) {
+	var all []any
+	var err error
+	if userID != "" {
+		all, err = memoriesTable.All(db, `WHERE "user_id" = ?`, userID)
+	} else {
+		all, err = memoriesTable.All(db, ``)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -452,9 +472,19 @@ func (s *Service) archive(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 	}
 	rest := ``
 	var args []any
+	var conds []string
+	var cargs []any
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		conds = append(conds, `"user_id" = ?`)
+		cargs = append(cargs, acc.ID)
+		args = append(args, acc.ID)
+	}
 	if runID != "" {
-		rest = `WHERE "archived_by" = ? `
+		conds = append(conds, `"archived_by" = ?`)
 		args = append(args, runID)
+	}
+	if len(conds) > 0 {
+		rest = `WHERE ` + strings.Join(conds, ` AND `) + ` `
 	}
 	rest += `ORDER BY "archived_at" DESC LIMIT ? OFFSET ?`
 	args = append(args, limit, offset)
@@ -463,7 +493,11 @@ func (s *Service) archive(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		return httpx.ErrDefer
 	}
 	var total int64
-	if err := db.QueryRow(`SELECT count(*) FROM "memory_archive"`).Scan(&total); err != nil {
+	if len(cargs) > 0 {
+		if err := db.QueryRow(`SELECT count(*) FROM "memory_archive" WHERE "user_id" = ?`, cargs...).Scan(&total); err != nil {
+			return httpx.ErrDefer
+		}
+	} else if err := db.QueryRow(`SELECT count(*) FROM "memory_archive"`).Scan(&total); err != nil {
 		return httpx.ErrDefer
 	}
 	out := jsonx.NewObject()

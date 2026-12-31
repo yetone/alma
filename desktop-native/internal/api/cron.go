@@ -21,6 +21,7 @@ type CronJob struct {
 	LastRunResult *string        `json:"lastRunResult"`
 	RunCount      int            `json:"runCount"`
 	NextRunAt     *string        `json:"nextRunAt"` // when the server knows it
+	WebhookToken  string         `json:"webhookToken,omitempty"`
 }
 
 type CronJobPayload struct {
@@ -76,6 +77,17 @@ func (c *Client) CronToggle(ctx context.Context, id string, enabled bool) error 
 // CronRun is POST /api/cron/jobs/:id/run: the job now, as well as on time.
 func (c *Client) CronRun(ctx context.Context, id string) error {
 	return c.do(ctx, "POST", "/api/cron/jobs/"+url.PathEscape(id)+"/run", nil, nil)
+}
+
+// CronEnableWebhook is POST /api/cron/jobs/:id/webhook: generates or rotates
+// the job's secret webhook trigger token.
+func (c *Client) CronEnableWebhook(ctx context.Context, id string) (token, path string, err error) {
+	var r struct {
+		WebhookToken string `json:"webhookToken"`
+		Path         string `json:"path"`
+	}
+	err = c.do(ctx, "POST", "/api/cron/jobs/"+url.PathEscape(id)+"/webhook", nil, &r)
+	return r.WebhookToken, r.Path, err
 }
 
 // CronDelete is DELETE /api/cron/jobs/:id.

@@ -80,7 +80,10 @@ func (a *App) menusTray(show bool) {
 	}
 	style := a.menusTrayStyle()
 	icon, template := menusTrayIcon(runtime.GOOS, style, false)
-	t, err := mygo.NewTray(mygo.TrayOptions{ID: "alma", Icon: icon, IconIsTemplate: template, ToolTip: "Alma"})
+	if a.easytierMode {
+		icon, template = pixTrayIcon(runtime.GOOS, style, false)
+	}
+	t, err := mygo.NewTray(mygo.TrayOptions{ID: "alma", Icon: icon, IconIsTemplate: template, ToolTip: a.brandName()})
 	if err != nil {
 		log.Printf("[Tray] %v", err)
 		return
@@ -114,6 +117,9 @@ func (a *App) menusApplyTrayIcon(style string) {
 		return
 	}
 	icon, template := menusTrayIcon(runtime.GOOS, style, dark)
+	if a.easytierMode {
+		icon, template = pixTrayIcon(runtime.GOOS, style, dark)
+	}
 	if err := s.tray.SetIcon(icon, template); err != nil {
 		log.Printf("[Tray] SetIcon: %v", err)
 		return
@@ -144,12 +150,12 @@ func (a *App) menusTrayMenu() {
 	s.trayMenu = key
 	rec := i18n.T("tray.activityRecorder", "Activity Recorder")
 	toggle := i18n.T("tray.startRecording", "Start recording")
-	tip := "Alma"
+	tip := a.brandName()
 	if s.recOn {
 		recording := i18n.T("tray.recording", "recording")
 		rec += " • " + recording
 		toggle = i18n.T("tray.stopRecording", "Stop recording")
-		tip = "Alma • " + recording
+		tip = a.brandName() + " • " + recording
 	}
 	s.tray.SetToolTip(tip)
 	s.tray.SetMenu(mygo.NewMenu(a.menusTrayItems(rec, toggle)))
@@ -162,7 +168,7 @@ func (a *App) menusTrayItems(rec, toggle string) []*mygo.MenuItem {
 		return func(*mygo.MenuItem, *mygo.Window) { a.update(fn) }
 	}
 	return []*mygo.MenuItem{
-		{Label: i18n.T("tray.showApp", "Show Alma"), Click: click(a.menusShowWindow)},
+		{Label: a.brandReplace(i18n.T("tray.showApp", "Show Alma")), Click: click(a.menusShowWindow)},
 		{Label: i18n.T("tray.quickChat", "Quick Chat"), Click: click(a.qwQcShow)}, // qw_a3.go
 		mygo.Separator(),
 		{Label: rec, Submenu: []*mygo.MenuItem{
@@ -173,7 +179,7 @@ func (a *App) menusTrayItems(rec, toggle string) []*mygo.MenuItem {
 		mygo.Separator(),
 		{Label: i18n.T("tray.settings", "Settings"), Click: click(func() { a.showSettings("", "") })},
 		mygo.Separator(),
-		{Label: i18n.T("tray.quit", "Quit Alma"), Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: a.brandReplace(i18n.T("tray.quit", "Quit Alma")), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.menus.sys.quitting = true // isIntentionalQuit
 			lcNoteQuit("tray-menu", nil)
 			mygo.App.Quit()

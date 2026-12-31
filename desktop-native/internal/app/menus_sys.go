@@ -210,6 +210,9 @@ func menusSetAppIcon(key string) {
 		return
 	}
 	png := menusIconAlma
+	if a.easytierMode {
+		png = pixAppIconPNG
+	}
 	if key == "alt1" {
 		png = menusIconAlt1
 	}

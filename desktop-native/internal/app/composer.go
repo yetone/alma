@@ -73,6 +73,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	if noModel && (!home || a.routed != "") {
 		a.cmpNoModelHint(c, p)
 	}
+	if !sideDock {
+		a.pixInlineApprovalCard(c, p)
+	}
 	form := ui.Column(c).Border(1, p.Border)
 	// Concentric with the window's corner (n1_wincorners.go); the hero
 	// sits mid-page and keeps the chat composer's radius.
@@ -379,6 +382,18 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			// gives up the tools' room and keeps the buttons on the right.
 			ui.Row(c.Key("cmp-tools")).MinWidth(0).Clip().Padding(cmpRingRoom).Margin(-cmpRingRoom).Gap(3.2).AlignItems(ui.Center).Children(func() {
 				attDisabled := noModel || busy
+				if a.easytierMode {
+					clip := ghostIcon{w: 29.3, radius: radiusMd, icon: iconSize, fg: p.MutedForeground, disabled: attDisabled}.build(c, p, luPaperclip, i18n.T("chat.attachFiles", "Attach files"))
+					if clip.Clicked() && !attDisabled {
+						a.cmpPickFiles(key)
+					}
+					a.cmpModelChip(c, p, key, cur, showLabel)
+					if m != nil && a.cmpSupportsReasoning(m) {
+						a.cmpReasoning(c, p, key, m, false)
+					}
+					a.qwPlStatusBar(c, p)
+					return
+				}
 				tools := (m != nil || cur != "") && a.cmpSupportsTools(m) // m2: no model, no tools (ChatComposer supportsTools)
 				// The row reads left to right: + with all that can be added
 				// or set (composer_more.go: files, the project, goal, Tools &
@@ -423,16 +438,18 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				}
 			})
 			ui.Spacer(c)
-			if !qc {
-				if cvDbg.visible {
-					a.cvDebugToggle(c, p, home) // chatview_debug.go: to close it again; opened from More
+			if !a.easytierMode {
+				if !qc {
+					if cvDbg.visible {
+						a.cvDebugToggle(c, p, home) // chatview_debug.go: to close it again; opened from More
+					}
+					if a.cmpIncognito(key) {
+						a.cmpIncognitoAction(c, p, key, busy) // on: the eye-off says so, and turns it off
+					}
 				}
-				if a.cmpIncognito(key) {
-					a.cmpIncognitoAction(c, p, key, busy) // on: the eye-off says so, and turns it off
-				}
+				a.poAction(c, p, key, cur, &text, busy) // PromptOptimizeAction (prompt_optimize.go)
 			}
-			a.poAction(c, p, key, cur, &text, busy) // PromptOptimizeAction (prompt_optimize.go)
-			a.spAction(c, p, key, busy)             // SpeechInputAction (speech.go)
+			a.spAction(c, p, key, busy) // SpeechInputAction (speech.go)
 			// QuickChat stops like the main window (its one steer-only button
 			// drew the stop square but was dead with an empty composer —
 			// Discord: foam); typed text still steers (cmpFollowUpSteers).
@@ -657,6 +674,10 @@ func (a *App) cmpNoModelHint(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	ui.Row(c.Key("cmp-no-model")).Margin(0, 0, 6.5, 0).Gap(6.5).AlignItems(ui.Center).Wrap().Children(func() {
+		if a.easytierMode {
+			ui.Text(c, "模型由服务端统一配置，请在服务端通过 Magpie 添加或启用模型").FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+			return
+		}
 		ui.Text(c, reason).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 		b := ui.ButtonBase(c.Key("cmp-no-model-action")).Label(action).Shrink(0)
 		col := p.Primary

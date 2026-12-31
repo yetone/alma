@@ -67,7 +67,9 @@ type (
 )
 
 // tdPersonal: the open conversation is Alma's own.
-func (a *App) tdPersonal() bool { return a.current != "" && a.current == a.sb.pers.id }
+func (a *App) tdPersonal() bool {
+	return !a.easytierMode && a.current != "" && a.current == a.sb.pers.id
+}
 
 // tdShowing: thread id's pane shows Today instead of its messages.
 func (a *App) tdShowing(id string) bool {

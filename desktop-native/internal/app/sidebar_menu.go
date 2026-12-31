@@ -704,6 +704,7 @@ func (a *App) sbConfirms(c *ui.Context, p *theme.Palette) {
 	a.sbGroupDialog(c, p)
 	a.sbSmartOverlays(c, p)
 	a.botsSidebarDeleteDialog(c, p)
+	a.botsCatDialogView(c, p)
 	s := &a.sb
 	if s.delID != "" {
 		s.delShown = s.delID

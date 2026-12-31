@@ -9,6 +9,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -30,6 +31,8 @@ func Register(r *router.Registry, s *Service) {
 	r.Handle(http.MethodPost, "/api/cron/jobs/:id/toggle", Group, true, s.routeToggle)
 	r.Handle(http.MethodPost, "/api/cron/jobs/:id/run", Group, false, s.routeRun)
 	r.Handle(http.MethodGet, "/api/cron/jobs/:id/runs", Group, false, s.routeRuns)
+	r.Handle(http.MethodPost, "/api/cron/jobs/:id/webhook", Group, false, s.routeEnableWebhook)
+	r.Handle(http.MethodPost, "/api/cron/webhook/:id/:token", Group, false, s.routeWebhookTrigger)
 	r.Handle(http.MethodPost, "/api/cron/post-back", Group, true, s.routePostBack) // postback.go: Go's own
 }
 
@@ -76,19 +79,29 @@ func notStarted(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) routeList(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
+	acct := ""
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		acct = acc.ID
+	}
 	var out []any
 	s.run(func(t *task) {
 		if !s.started {
 			out = []any{}
 			return
 		}
-		out = s.listJobs()
+		all := s.listJobs()
+		out = make([]any, 0, len(all))
 		now := float64(s.nowMS())
-		for i, j := range out {
+		for _, j := range all {
+			if acct != "" && jobAccountID(j) != acct {
+				continue
+			}
 			if o, ok := j.(*jsonx.Object); ok {
 				c := o.Clone()
 				c.Set("nextRunAt", s.nextRunAt(o, now))
-				out[i] = c
+				out = append(out, c)
+			} else {
+				out = append(out, j)
 			}
 		}
 	})
@@ -101,6 +114,32 @@ func (s *Service) routeAdd(w http.ResponseWriter, r *http.Request, body []byte, 
 	if err != nil {
 		return err
 	}
+	acct := ""
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		acct = acc.ID
+		if o, ok := b.(*jsonx.Object); ok && o != nil {
+			if db := s.DB; db != nil {
+				if d := db(); d != nil {
+					if p, ok := o.Val("payload").(*jsonx.Object); ok && p != nil {
+						if botID := strings.TrimSpace(toStr(p.Val("botId"))); botID != "" && botID != "alma" {
+							var owner string
+							if qerr := d.QueryRowContext(r.Context(), `SELECT COALESCE(account_id, '') FROM bots WHERE id = ? LIMIT 1`, botID).Scan(&owner); qerr == nil && owner != acct {
+								httpx.Error(w, r, http.StatusNotFound, "Bot not found")
+								return nil
+							}
+						}
+						if tid := strings.TrimSpace(toStr(p.Val("threadId"))); tid != "" {
+							var owner string
+							if qerr := d.QueryRowContext(r.Context(), `SELECT COALESCE(account_id, '') FROM chat_threads WHERE id = ? LIMIT 1`, tid).Scan(&owner); qerr == nil && owner != acct {
+								httpx.Error(w, r, http.StatusNotFound, "Thread not found")
+								return nil
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 	var job *jsonx.Object
 	started := true
 	s.run(func(t *task) {
@@ -109,6 +148,10 @@ func (s *Service) routeAdd(w http.ResponseWriter, r *http.Request, body []byte, 
 			return
 		}
 		job, err = s.addJob(t, s.withRoutineReplyTo(b))
+		if err == nil && job != nil && acct != "" {
+			job.Set("accountId", acct)
+			_ = s.saveJobs()
+		}
 	})
 	switch {
 	case !started:

@@ -73,6 +73,14 @@ func (a *App) a2Downloaded(ok bool) bool {
 
 // a2ReadyCopy is announceReadyToRestart's copy, in the app's language.
 func a2ReadyCopy(lang, version string) (title, body string) {
+	if pixUpdMode.Load() {
+		title, body = a2ReadyCopyBrand(lang, version)
+		return strings.ReplaceAll(title, "Alma", "Pix"), strings.ReplaceAll(body, "Alma", "Pix")
+	}
+	return a2ReadyCopyBrand(lang, version)
+}
+
+func a2ReadyCopyBrand(lang, version string) (title, body string) {
 	switch l := strings.ToLower(lang); {
 	case i18n.Traditional(l):
 		return "Alma v" + version + " 已下載完成", "重新啟動 Alma 即可完成更新。"
@@ -90,6 +98,14 @@ func a2ReadyCopy(lang, version string) (title, body string) {
 
 // a2SilentCopy is announceSilentInstall's copy.
 func a2SilentCopy(lang, version string) (title, body string) {
+	if pixUpdMode.Load() {
+		title, body = a2SilentCopyBrand(lang, version)
+		return strings.ReplaceAll(title, "Alma", "Pix"), strings.ReplaceAll(body, "Alma", "Pix")
+	}
+	return a2SilentCopyBrand(lang, version)
+}
+
+func a2SilentCopyBrand(lang, version string) (title, body string) {
 	switch l := strings.ToLower(lang); {
 	case i18n.Traditional(l):
 		title = "Alma 正在更新"

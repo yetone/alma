@@ -223,13 +223,25 @@ type Value struct {
 // the table's order. why is set when Go does not read the table as Node
 // does (the caller leaves the secrets to Node).
 func Values(db *sql.DB, key []byte) ([]Value, string) {
+	return ValuesForAccount(db, key, "")
+}
+
+// ValuesForAccount opens secrets owned by accountID (all rows without
+// referencing account_id when accountID is empty).
+func ValuesForAccount(db *sql.DB, key []byte, accountID string) ([]Value, string) {
 	if db == nil {
 		return nil, "no database"
 	}
 	if ok, err := store.TableExists(db, "secrets"); err != nil || !ok {
 		return nil, "no secrets table"
 	}
-	rows, err := db.Query(`SELECT "name", "encrypted_value", "env" FROM "secrets"`)
+	var rows *sql.Rows
+	var err error
+	if accountID != "" {
+		rows, err = db.Query(`SELECT "name", "encrypted_value", "env" FROM "secrets" WHERE "account_id" = ?`, accountID)
+	} else {
+		rows, err = db.Query(`SELECT "name", "encrypted_value", "env" FROM "secrets"`)
+	}
 	if err != nil {
 		return nil, "secrets: " + err.Error()
 	}

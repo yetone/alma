@@ -528,7 +528,8 @@ func (d *Dispatcher) Decide(in Input) (Decision, bool) {
 	quick := func(approved bool, reason, action string) (Decision, bool) {
 		return Decision{RequestID: d.newRequestID(), Approved: approved, Reason: reason, Action: action}, true
 	}
-	if p := headlessPolicy(); p != "ask" {
+	p := headlessPolicy()
+	if p != "ask" && p != "auto_review" {
 		if p == "deny" {
 			return quick(false, "rejected", "deny")
 		}
@@ -548,6 +549,19 @@ func (d *Dispatcher) Decide(in Input) (Decision, bool) {
 		return quick(true, "approved", "allow_once")
 	}
 	keys := policyKeys(in)
+	if p == "auto_review" {
+		enabled, rules := autoReviewConfig(storedSettings(db))
+		if !enabled {
+			return quick(true, "approved", "allow_once")
+		}
+		if d.granted(db, hasTID, keys) {
+			return quick(true, "approved", "allow_always")
+		}
+		if autoReviewMatchesAsk(in, rules, keys) {
+			return Decision{}, false
+		}
+		return quick(true, "approved", "allow_once")
+	}
 	// A request of no chat has no mode of its own: the default is its mode.
 	if !hasTID && defaultMode(db) == ModeBypass {
 		return quick(true, "approved", "allow_once")

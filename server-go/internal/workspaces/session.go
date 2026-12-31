@@ -20,6 +20,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/fsanswer"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 )
 // SessionHint is createSessionWorkspace's display name from a raw hint:
 // whitespace runs folded to one space, trimmed, the first 60 UTF-16 units.
@@ -184,6 +185,9 @@ func insertOwn(ctx context.Context, db *sql.DB, id, dir, name string, temporary,
 		id, dir, name, b2i(temporary), b2i(session), iso, iso)
 	if err != nil {
 		return nil, err
+	}
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		_, _ = db.ExecContext(ctx, `UPDATE workspaces SET account_id = ? WHERE id = ?`, acc.ID, id)
 	}
 	w, err := byID(ctx, db, id)
 	if err != nil {

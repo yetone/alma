@@ -13,11 +13,11 @@ import (
 func (a *App) ux22WindowTitle() string {
 	t := a.threadByID(a.current)
 	if a.current == "" || t == nil {
-		return "Alma"
+		return a.brandName()
 	}
 	title := a.threadName(t) // Alma's own conversation is just "Alma"
 	if !a.persThread(t.ID) {
-		title += " — Alma"
+		title += " — " + a.brandName()
 	}
 	switch {
 	case a.ux22NeedsInput(a.current):

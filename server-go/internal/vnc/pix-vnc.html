@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pix 实时浏览器</title>
+  <style>
+    html, body, #screen {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: #0f1115;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    }
+    #status {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(24, 24, 27, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #f4f4f5;
+      font-size: 12px;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    #status.hidden {
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">连接实时浏览器中…</div>
+  <div id="screen"></div>
+  <script type="module">
+    import RFB from './core/rfb.js';
+
+    const params = new URLSearchParams(location.search);
+    let takeover = params.get('takeover') !== '0';
+    let rfb = null;
+    let reconnectTimer = null;
+    const statusEl = document.getElementById('status');
+    const screenEl = document.getElementById('screen');
+
+    function setStatus(text, hide) {
+      statusEl.textContent = text;
+      statusEl.classList.toggle('hidden', !!hide);
+    }
+
+    function wsURL() {
+      const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+      return proto + location.host + '/ws/vnc';
+    }
+
+    function connect() {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (rfb) {
+        try { rfb.disconnect(); } catch (_) {}
+        rfb = null;
+      }
+      setStatus('连接实时浏览器中…', false);
+      try {
+        rfb = new RFB(screenEl, wsURL(), { wsProtocols: ['binary'] });
+        rfb.scaleViewport = true;
+        rfb.resizeSession = false;
+        rfb.clipViewport = false;
+        rfb.viewOnly = !takeover;
+        rfb.background = '#0f1115';
+        rfb.addEventListener('connect', () => {
+          setStatus('', true);
+        });
+        rfb.addEventListener('disconnect', () => {
+          setStatus('连接已断开，正在重连…', false);
+          reconnectTimer = setTimeout(connect, 2000);
+        });
+      } catch (err) {
+        setStatus('无法连接：' + (err && err.message ? err.message : err), false);
+        reconnectTimer = setTimeout(connect, 2500);
+      }
+    }
+
+    window.__pixSetTakeover = (active) => {
+      takeover = !!active;
+      if (rfb) {
+        rfb.viewOnly = !takeover;
+      }
+    };
+    window.__pixReconnect = connect;
+    window.addEventListener('message', (e) => {
+      if (!e || !e.data) return;
+      if (e.data.type === 'pix-vnc-takeover') {
+        window.__pixSetTakeover(!!e.data.active);
+      } else if (e.data.type === 'pix-vnc-reconnect') {
+        connect();
+      }
+    });
+
+    connect();
+  </script>
+</body>
+</html>

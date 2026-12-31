@@ -46,6 +46,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/msgtree"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 )
 
 // batchDeleteOK is batchDeleteCore's 200 body, keys in its order.
@@ -129,7 +130,18 @@ func (s *Service) batchDeleteGo(w http.ResponseWriter, r *http.Request, in *json
 		return false
 	}
 	out := batchDeleteOK{Deleted: []string{}, Skipped: []string{}}
+	acct := ""
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		acct = acc.ID
+	}
 	for _, id := range ids {
+		if acct != "" {
+			var one int
+			if err := db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ? AND "account_id" = ?`, id, acct).Scan(&one); err != nil {
+				out.Skipped = append(out.Skipped, id)
+				continue
+			}
+		}
 		if s.deleteOne(ctx, db, id, false) {
 			out.Deleted = append(out.Deleted, id)
 		} else {
@@ -152,11 +164,15 @@ func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string, permanen
 	// The gate stays open until Node's half answered: a send claimed
 	// meanwhile waits for the delete and its broadcast.
 	defer end()
+	botID := dmBotIDOf(ctx, db, id)
 	outcome, workspaceID := deleteThreadRows(ctx, db, id, permanent)
 	switch outcome {
 	case "deleted":
 		log.Printf("[gen-b31] batch delete thread %s: Go deleted", id)
 		s.deletedEffects(ctx, db, id, workspaceID, "gen-b31")
+		if s.OnThreadDeleted != nil {
+			s.OnThreadDeleted(ctx, id, botID)
+		}
 		return true
 	case "missing":
 		log.Printf("[gen-b31] batch delete thread %s: not found (skipped)", id)
@@ -169,6 +185,24 @@ func (s *Service) deleteOne(ctx context.Context, db *sql.DB, id string, permanen
 		return false
 	}
 	return res.Val("result") == "deleted"
+}
+
+// dmBotIDOf returns metadata.botDm.botId for a thread before it is deleted.
+func dmBotIDOf(ctx context.Context, db *sql.DB, id string) string {
+	if db == nil || id == "" {
+		return ""
+	}
+	var botID sql.NullString
+	_ = db.QueryRowContext(ctx, `SELECT json_extract("metadata", '$.botDm.botId') FROM "chat_threads" WHERE "id" = ? AND json_valid("metadata")`, id).Scan(&botID)
+	return botID.String
+}
+
+// GetThreadRow reads a single chat_threads row as JSON object for broadcasts.
+func GetThreadRow(ctx context.Context, db *sql.DB, id string) (*jsonx.Object, error) {
+	if db == nil || id == "" {
+		return nil, nil
+	}
+	return threadsTable.One(db, `WHERE "id" = ?`, id)
 }
 
 // deleteThreadRows deletes the thread's rows in one transaction:

@@ -1,10 +1,90 @@
 package cron
 
 import (
+	"log"
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
+
+// jobAccountID is the account a job belongs to ("" for legacy/single-tenant).
+func jobAccountID(job any) string {
+	if id := strings.TrimSpace(toStr(get(job, "accountId"))); id != "" {
+		return id
+	}
+	return strings.TrimSpace(toStr(get(get(job, "payload"), "accountId")))
+}
+
+// JobAccountID returns the owning account ID of jobID and whether it exists.
+func (s *Service) JobAccountID(jobID string) (owner string, found bool) {
+	s.run(func(t *task) {
+		if !s.started {
+			return
+		}
+		if j := s.getJob(jobID); j != nil {
+			owner = jobAccountID(j)
+			found = true
+		}
+	})
+	return owner, found
+}
+
+// BackfillAccountID stamps accountId on any legacy job lacking one and persists jobs.json.
+func (s *Service) BackfillAccountID(accountID string) {
+	acct := strings.TrimSpace(accountID)
+	if acct == "" {
+		return
+	}
+	s.run(func(t *task) {
+		if !s.started {
+			s.reloadJobs()
+		}
+		changed := false
+		for _, j := range s.jobs {
+			o, ok := j.(*jsonx.Object)
+			if !ok || o == nil {
+				continue
+			}
+			if jobAccountID(o) == "" {
+				o.Set("accountId", acct)
+				changed = true
+			}
+		}
+		if changed {
+			if err := s.saveJobs(); err != nil {
+				log.Printf("[cron] backfill accountId save failed: %v", err)
+			}
+		}
+	})
+}
+
+// BotRoutinesForAccount returns routines owned by accountID for botID ("" = default bot).
+func (s *Service) BotRoutinesForAccount(accountID, botID string) []any {
+	if botID == "alma" {
+		botID = ""
+	}
+	out := []any{}
+	s.run(func(t *task) {
+		if !s.started {
+			return
+		}
+		now := float64(s.nowMS())
+		for _, j := range s.listJobs() {
+			if accountID != "" && jobAccountID(j) != accountID {
+				continue
+			}
+			if jobBotID(j) != botID {
+				continue
+			}
+			if o, ok := j.(*jsonx.Object); ok {
+				c := o.Clone()
+				c.Set("nextRunAt", s.nextRunAt(o, now))
+				out = append(out, c)
+			}
+		}
+	})
+	return out
+}
 
 // jobBotID is the bot a job belongs to: payload.botId, "" for the default
 // Alma agent's.

@@ -1,0 +1,31 @@
+hostname = "pix-server"
+instance_name = "pix-server"
+ipv4 = "10.126.0.10"
+dhcp = false
+listeners = []
+# Optional LAN/public listener addresses for direct P2P hole-punching (useful inside OrbStack/Docker):
+# mapped_listeners = [
+#   "tcp://192.0.2.10:11010",
+#   "udp://192.0.2.10:11010",
+# ]
+
+[network_identity]
+network_name = "REPLACE_NETWORK_NAME"
+network_secret = "REPLACE_NETWORK_SECRET"
+
+[[peer]]
+uri = "tcp://YOUR_BOOTSTRAP_NODE:11010"
+
+[[proxy_network]]
+cidr = "127.0.0.2/32"
+mapped_cidr = "10.126.0.10/32"
+
+[flags]
+no_tun = true
+use_smoltcp = true
+latency_first = true
+enable_quic_proxy = true
+need_p2p = true
+multi_thread = true
+private_mode = true
+tcp_whitelist = ["23020"]

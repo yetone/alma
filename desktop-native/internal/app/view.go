@@ -161,6 +161,7 @@ func (a *App) View(c *ui.Context) {
 			a.sbLayer(c, p)
 			a.paneChromeBegin(c)
 			a.main(c, canvasPalette(p))
+				a.pixComputerSidePanel(c, p)
 			// lead_ui.go: the Lead panel
 			a.leadPanel(c, canvasPalette(p))
 			a.apPanel(c, p) // ap_panel.go
@@ -202,6 +203,7 @@ func (a *App) View(c *ui.Context) {
 	a.rcSideOverlays(c, p)
 	a.ux34DockOverlays(c, p) // ux34_side_home.go
 	a.rcOverlays(c, p)       // this computer's dialogs over the Alma side (rc_host.go)
+	a.pixGrokOverlays(c, p)  // Grok-Bot modals & popovers (pix_grok_shell.go)
 	if !a.gwcHideChrome() {
 		// Sonner toasts paint last, above every modal dialog (Crystal, Settings, Capture, etc.).
 		a.toaster(c, p)
@@ -217,6 +219,31 @@ func (a *App) View(c *ui.Context) {
 }
 
 func (a *App) shortcuts(c *ui.Context) {
+	if a.easytierMode {
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyM) {
+			a.pixOpenApps()
+		}
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyI) {
+			if b := a.botTitled(a.current); b != nil {
+				a.pixOpenBotDetails(b.ID)
+			} else if def := a.botDefault(); def != nil {
+				a.pixOpenBotDetails(def.ID)
+			}
+		}
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
+			a.botsNewRoomOpen("rooms", "")
+		}
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyB) {
+			if a.pixUI.vnc.open {
+				a.pixCloseVNC()
+			} else {
+				a.pixOpenVNC()
+			}
+		}
+		if a.pixVoiceDictationOn() && c.Shortcut(ui.Cmd, ui.KeyD) {
+			a.spShortcut()
+		}
+	}
 	a.palShortcuts(c)      // every settings.keybindings action (palette_keys.go)
 	if !a.lgShortcuts(c) { // in an operation ⌘0–9 open its chats (lg_battle.go)
 		a.ux3Shortcuts(c) // ⌘1–9 open the sidebar's threads (ux3_jump.go)
@@ -228,6 +255,7 @@ func (a *App) shortcuts(c *ui.Context) {
 	a.gb1Frame()       // $pageview on a route change, loading watchdog (gb1_analytics.go)
 	if c.Shortcut(0, ui.KeyEscape) {
 		switch {
+		case a.pixHandleEscape():
 		case azIgFS != nil: // the infographic fullscreen preview (az_infographic.go)
 			azIgFS = nil
 		case a.pmwEscape(): // the macOS more-menu window (pmw_popup.go)

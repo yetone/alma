@@ -105,6 +105,9 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		sGroup(c.Key("about"), p, "", func() {
 			aboutVersionRow(c, p, aboutVersion(), func() { a.ux24CopyVersion(c, p, st) }) // ux24_version.go
 			a.aboutUpdateRow(c, p, st, u, supported)
+				if a.easytierMode {
+					sRow(c.Key("update-source"), p, "更新源", pixUpdaterSourceLabel(), nil)
+				}
 			if supported {
 				a.aboutScheduleRows(c, p)
 			}
@@ -112,30 +115,36 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		if supported {
 			a.aboutAdvanced(c, p)
 		}
-		sGroup(c.Key("phone"), p, "", func() { mobileAppRow(c, p, &st.ios, &st.android) })
-		sGroup(c.Key("help"), p, T("settings.about.help", "Help"), func() {
-			open := func(key, title, desc, button string) bool {
-				clicked := false
-				sRow(c.Key(key), p, title, desc, func() {
-					clicked = sButton(c, p, btnOutline, button, false).Clicked()
-				})
-				return clicked
-			}
-			// Official support: a chat on this computer's own models, so not
-			// on one that is only a client.
-			if !a.swClientOnly() && open("support", T("support.entryTitle", "Official support"), T("support.entryDescription", ""), T("support.entryButton", "Start a chat")) {
-				st.supportOpen = true
-			}
-			if open("feedback", T("settings.about.feedbackTitle", "Feedback"), "", T("settings.about.feedback", "Send feedback")) {
-				openExternal(aboutFeedbackURL)
-			}
-			if open("discord", T("settings.about.discord", "Discord community"), "", T("settings.about.joinDiscord", "Join Discord")) {
-				openExternal(aboutDiscordURL)
-			}
-		})
-		ui.Box(c.Key("author")).Padding(0, sgRule+sgCardPadX).Children(func() {
-			aboutAuthorLine(c, p, T("settings.about.description", "Made by <author>yetone</author>."))
-		})
+		if !a.easytierMode {
+			sGroup(c.Key("phone"), p, "", func() { mobileAppRow(c, p, &st.ios, &st.android) })
+			sGroup(c.Key("help"), p, T("settings.about.help", "Help"), func() {
+				open := func(key, title, desc, button string) bool {
+					clicked := false
+					sRow(c.Key(key), p, title, desc, func() {
+						clicked = sButton(c, p, btnOutline, button, false).Clicked()
+					})
+					return clicked
+				}
+				// Official support: a chat on this computer's own models, so not
+				// on one that is only a client.
+				if !a.swClientOnly() && open("support", T("support.entryTitle", "Official support"), T("support.entryDescription", ""), T("support.entryButton", "Start a chat")) {
+					st.supportOpen = true
+				}
+				if open("feedback", T("settings.about.feedbackTitle", "Feedback"), "", T("settings.about.feedback", "Send feedback")) {
+					openExternal(aboutFeedbackURL)
+				}
+				if open("discord", T("settings.about.discord", "Discord community"), "", T("settings.about.joinDiscord", "Join Discord")) {
+					openExternal(aboutDiscordURL)
+				}
+			})
+			ui.Box(c.Key("author")).Padding(0, sgRule+sgCardPadX).Children(func() {
+				aboutAuthorLine(c, p, T("settings.about.description", "Made by <author>yetone</author>."))
+			})
+		} else {
+			ui.Box(c.Key("pix-about-note")).Padding(0, sgRule+sgCardPadX).Children(func() {
+				aboutDesc(c, p, "Pix 客户端 · 自动更新仅使用私有更新源，不会连接官方更新服务。")
+			})
+		}
 	})
 	a.supportDialog(c, p, &st.supportOpen, &st.sup)
 	a.aboutRestartDialog(c, p, st, u)

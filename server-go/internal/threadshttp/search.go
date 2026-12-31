@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/tokenizer"
 )
@@ -237,9 +238,14 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 	if n := jsParseInt(q["hits"]); !math.IsNaN(n) {
 		hitCount = math.Max(0, math.Min(5, n))
 	}
+	acct := ""
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		acct = acc.ID
+	}
 	out, err := SearchThreads(db, keyword, SearchOpts{
 		Limit: int(limit), ContextSize: 3, MaxPerThread: 50,
 		WorkspaceID: q["workspaceId"], MetadataOnly: q["metadataOnly"] == "1", Hits: int(hitCount), Raw: true,
+		AccountID: acct,
 	})
 	if err != nil {
 		return err
@@ -273,6 +279,7 @@ func useThreadTitleFts(q interface {
 type SearchOpts struct {
 	Limit, ContextSize, MaxPerThread, Hits int
 	WorkspaceID                            string
+	AccountID                              string
 	MetadataOnly, Raw                      bool
 }
 
@@ -442,7 +449,12 @@ func SearchThreads(db *sql.DB, keyword string, o SearchOpts) ([]any, error) {
 			for i, id := range slice {
 				qArgs[i] = id
 			}
-			trows, err := tx.Query(`SELECT "id", "title", "workspace_id", "model", "is_generating", "created_at", "updated_at" FROM "chat_threads" WHERE "id" IN (`+marks+`)`, qArgs...)
+			tq := `SELECT "id", "title", "workspace_id", "model", "is_generating", "created_at", "updated_at" FROM "chat_threads" WHERE "id" IN (` + marks + `)`
+			if o.AccountID != "" {
+				tq += ` AND "account_id" = ?`
+				qArgs = append(qArgs, o.AccountID)
+			}
+			trows, err := tx.Query(tq, qArgs...)
 			if err != nil {
 				return err
 			}

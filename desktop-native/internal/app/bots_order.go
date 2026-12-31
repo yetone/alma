@@ -26,6 +26,7 @@ type botsOrder struct {
 	initial, local []string
 	over           string
 	sawOver        bool
+	endPending     bool
 	// saving is the order on its way to the computer: a list read
 	// meanwhile may not have it yet.
 	saving []string
@@ -59,28 +60,58 @@ func botsInOrder(bots []api.BotProfile, ids []string) []api.BotProfile {
 }
 
 // sbBotRowDrag makes a bot's row a source and a target of the reorder.
-func (a *App) sbBotRowDrag(row ui.Element, bot *api.BotProfile, listed []api.BotProfile) {
+func (a *App) sbBotRowDrag(c *ui.Context, row ui.Element, bot *api.BotProfile, listed []api.BotProfile) {
 	o := &a.bots.order
-	if o.arranged == nil || bot.IsDefault {
+	if bot.IsDefault {
+		return
+	}
+	canReorder := o.arranged != nil
+	if !canReorder && !a.easytierMode {
 		return
 	}
 	row.Drag(sbBotDrag{bot.ID})
 	if row.Dragging() && o.dragged == "" {
-		ids := make([]string, 0, len(listed))
-		for i := range listed {
-			if !listed[i].IsDefault {
-				ids = append(ids, listed[i].ID)
+		o.dragged = bot.ID
+		o.endPending = false
+		if canReorder {
+			ids := make([]string, 0, len(listed))
+			for i := range listed {
+				if !listed[i].IsDefault {
+					ids = append(ids, listed[i].ID)
+				}
 			}
+			o.initial, o.local = ids, slices.Clone(ids)
 		}
-		o.dragged, o.initial, o.local = bot.ID, ids, slices.Clone(ids)
 	}
 	z5ProjDragOpacity(row, o.dragged == bot.ID) // z5_projdrag.go: the dragged one at .4
-	if _, ok := ui.Drop[sbBotDrag](row); ok {
+	if d, ok := ui.Drop[sbBotDrag](row); ok {
+		if a.easytierMode {
+			if src := a.botByID(d.id); src != nil && !src.IsDefault && botCleanCategory(src.Category) != botCleanCategory(bot.Category) {
+				a.botMoveToCategory(d.id, botCleanCategory(bot.Category))
+				return
+			}
+		}
 		a.botsDragEnd()
 		return
 	}
 	d, ok := ui.DragOver[sbBotDrag](row)
 	if !ok || d.id != o.dragged || d.id == bot.ID {
+		return
+	}
+	if a.easytierMode {
+		if src := a.botByID(d.id); src != nil && !src.IsDefault && botCleanCategory(src.Category) != botCleanCategory(bot.Category) {
+			targetLabel := botCleanCategory(bot.Category)
+			if targetLabel == "" {
+				targetLabel = botUncategorizedLabel
+			}
+			a.bots.catDrag.nextHover = targetLabel
+			if a.bots.catDrag.hoverCat != targetLabel {
+				c.Invalidate()
+			}
+			return
+		}
+	}
+	if !canReorder {
 		return
 	}
 	o.sawOver = true
@@ -104,13 +135,25 @@ func (a *App) botsDragTick(c *ui.Context) {
 		return
 	}
 	if _, ok := ui.DraggedValue[sbBotDrag](c); !ok {
+		if a.easytierMode && !o.endPending {
+			o.endPending = true
+			c.Invalidate()
+			return
+		}
 		a.botsDragEnd()
 		return
 	}
+	o.endPending = false
 	if !o.sawOver { // off the row it swapped with: back onto it swaps again
 		o.over = ""
 	}
 	o.sawOver = false
+}
+
+func (a *App) botsDragCancel() {
+	o := &a.bots.order
+	o.dragged, o.initial, o.local, o.over, o.sawOver, o.endPending = "", nil, nil, "", false, false
+	a.sbTouch()
 }
 
 func (a *App) botsDragEnd() {
@@ -119,9 +162,9 @@ func (a *App) botsDragEnd() {
 		return
 	}
 	was, now := o.initial, o.local
-	o.dragged, o.initial, o.local, o.over, o.sawOver = "", nil, nil, "", false
+	o.dragged, o.initial, o.local, o.over, o.sawOver, o.endPending = "", nil, nil, "", false, false
 	a.sbTouch()
-	if !slices.Equal(was, now) {
+	if o.arranged != nil && len(now) > 0 && !slices.Equal(was, now) {
 		a.botsSaveOrder(now)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/lazyre"
@@ -31,6 +32,21 @@ type Client struct {
 	repo string
 
 	reval *revalidateCache // shared by copies of the Client (y1.go)
+
+	sessionMu    sync.RWMutex
+	sessionToken string
+}
+
+func (c *Client) SetSessionToken(tok string) {
+	c.sessionMu.Lock()
+	c.sessionToken = strings.TrimSpace(tok)
+	c.sessionMu.Unlock()
+}
+
+func (c *Client) SessionToken() string {
+	c.sessionMu.RLock()
+	defer c.sessionMu.RUnlock()
+	return c.sessionToken
 }
 
 // NewClient returns a client for base, e.g. http://127.0.0.1:23001.
@@ -111,6 +127,9 @@ func (c *Client) doReq(ctx context.Context, method, path string, body, out any, 
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", ctype)
+	}
+	if tok := c.SessionToken(); tok != "" {
+		req.Header.Set("X-Pix-Session", tok)
 	}
 	var held []byte
 	if revalidate {
@@ -424,6 +443,13 @@ func (c *Client) WSURL(path string) string {
 		u = "wss://" + u[len("https://"):]
 	case strings.HasPrefix(u, "http://"):
 		u = "ws://" + u[len("http://"):]
+	}
+	if tok := c.SessionToken(); tok != "" {
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
+		return u + path + sep + "pix_session=" + url.QueryEscape(tok)
 	}
 	return u + path
 }

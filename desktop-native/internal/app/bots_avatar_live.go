@@ -595,6 +595,9 @@ func botAvatarLive(c *ui.Context, p *theme.Palette, avatar *string, colorHex, se
 }
 
 func botAvatarLiveSpec(c *ui.Context, p *theme.Palette, spec botAvatarSpec, body ui.Color, seed string, size float32, mood botMood, slot string, follow, forceBlink bool) ui.Element {
+	if spec.portrait > 0 {
+		return botPortraitCircleView(c, p, spec.portrait, size)
+	}
 	if !spec.isFace() {
 		return botAvatarSpecView(c, p, spec, body, seed, size, false, false)
 	}

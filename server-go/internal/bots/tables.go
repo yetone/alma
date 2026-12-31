@@ -15,14 +15,17 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS bots (
 			id TEXT PRIMARY KEY,
-			slug TEXT NOT NULL UNIQUE,
+			account_id TEXT NOT NULL DEFAULT '',
+			slug TEXT NOT NULL,
 			name TEXT NOT NULL,
 			avatar TEXT,
 			color TEXT NOT NULL DEFAULT '#1f1f23',
 			description TEXT NOT NULL DEFAULT '',
+			category TEXT NOT NULL DEFAULT '',
 			is_default INTEGER NOT NULL DEFAULT 0,
 			soul_path TEXT NOT NULL,
 			dm_thread_id TEXT,
+			agent_id TEXT,
 			model TEXT,
 			reasoning_effort TEXT,
 			workspace_id TEXT REFERENCES workspaces(id) ON DELETE SET NULL,
@@ -34,10 +37,12 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 			channel_config TEXT,
 			enabled INTEGER NOT NULL DEFAULT 1,
 			created_at TEXT NOT NULL,
-			updated_at TEXT NOT NULL
+			updated_at TEXT NOT NULL,
+			UNIQUE (account_id, slug)
 		)`,
 		`CREATE TABLE IF NOT EXISTS bot_rooms (
 			thread_id TEXT PRIMARY KEY REFERENCES chat_threads(id) ON DELETE CASCADE,
+			account_id TEXT NOT NULL DEFAULT '',
 			title TEXT NOT NULL,
 			description TEXT NOT NULL DEFAULT '',
 			mode TEXT NOT NULL DEFAULT 'lead',
@@ -121,6 +126,50 @@ func EnsureTables(ctx context.Context, db *sql.DB) error {
 	}
 	if has == 0 {
 		if _, err := db.ExecContext(ctx, `ALTER TABLE bots ADD COLUMN sort_order INTEGER`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	var hasAgent int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bots') WHERE name = 'agent_id'`).Scan(&hasAgent); err != nil {
+		return err
+	}
+	if hasAgent == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE bots ADD COLUMN agent_id TEXT`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	var hasCategory int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bots') WHERE name = 'category'`).Scan(&hasCategory); err != nil {
+		return err
+	}
+	if hasCategory == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE bots ADD COLUMN category TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	var hasBotAccount int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bots') WHERE name = 'account_id'`).Scan(&hasBotAccount); err != nil {
+		return err
+	}
+	if hasBotAccount == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE bots ADD COLUMN account_id TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	var hasRoomAccount int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('bot_rooms') WHERE name = 'account_id'`).Scan(&hasRoomAccount); err != nil {
+		return err
+	}
+	if hasRoomAccount == 0 {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE bot_rooms ADD COLUMN account_id TEXT NOT NULL DEFAULT ''`); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
+	for _, q := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_bots_account ON bots(account_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_rooms_account ON bot_rooms(account_id)`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
 			return err
 		}
 	}

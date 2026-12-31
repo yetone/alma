@@ -32,11 +32,11 @@ type n1NtCtaKey struct{}
 
 // n1NtIcon is NotificationIcon at size-8, mt-px, with the squircle's
 // drop shadow.
-func n1NtIcon(c *ui.Context) {
+func (a *App) n1NtIcon(c *ui.Context) {
 	ui.Box(c).Size(n1NtIconSize, n1NtIconSize).Shrink(0).Margin(1, 0, 0, 0).Children(func() {
 		ui.Box(c).Absolute().Left(n1NtIconInset).Top(n1NtIconInset).Size(n1NtIconShape, n1NtIconShape).
 			Radius(n1NtIconRadius).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.18)).PassThrough()
-		ui.Image(c, theme.AlmaIcon()).Size(n1NtIconSize, n1NtIconSize).Absolute().Left(0).Top(0)
+		ui.Image(c, a.brandIcon()).Size(n1NtIconSize, n1NtIconSize).Absolute().Left(0).Top(0)
 	})
 }
 
@@ -62,7 +62,7 @@ func (a *App) n1NtCard(c *ui.Context, p *theme.Palette, it *qwNtItem, m *qwNtMan
 			}
 			a.qwNtDragFrom(body, it) // the body takes its presses, so it drags the frame too
 			body.Children(func() {
-				n1NtIcon(c)
+				a.n1NtIcon(c)
 				ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(1).Children(func() {
 					ui.Row(c).MinWidth(0).AlignItems(ui.Baseline).Gap(4.875).Children(func() {
 						ui.Text(c, it.n.Title).FontSize(13).FontWeight(600).LineHeight(n1NtRowLH / 13).

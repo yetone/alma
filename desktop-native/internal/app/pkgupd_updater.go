@@ -52,6 +52,9 @@ var (
 )
 
 func pkgNativeUpdater() *nupdate.Updater {
+	if pixUpdMode.Load() {
+		return pixNativeUpdater()
+	}
 	pkgOnce.Do(func() {
 		res, err := mygo.App.Path(mygo.PathResources)
 		if err != nil {
@@ -76,6 +79,10 @@ func pkgNativeUpdater() *nupdate.Updater {
 
 // pkgUpdatesEnabled is mygo.Updater.Enabled for whichever updater runs.
 func pkgUpdatesEnabled() bool {
+	if pixUpdMode.Load() {
+		u := pixNativeUpdater()
+		return u != nil && u.Config.Enabled()
+	}
 	if u := pkgNativeUpdater(); u != nil {
 		return u.Config.Enabled()
 	}
@@ -85,6 +92,9 @@ func pkgUpdatesEnabled() bool {
 // pkgCheck is mygo.Updater.Check for whichever updater runs: nil, nil when
 // up to date, mygo.ErrUpdatesDisabled when this build cannot update.
 func pkgCheck(ctx context.Context) (*pkgUpdate, error) {
+	if pixUpdMode.Load() {
+		return pixCheck(ctx)
+	}
 	if u := pkgNativeUpdater(); u != nil {
 		if !u.Config.Enabled() {
 			return nil, mygo.ErrUpdatesDisabled

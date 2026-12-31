@@ -62,10 +62,14 @@ func keyMode(key string) string {
 // tool requests" is on, or the chat is a channel's, a routine's or a trusted
 // project's. A mode changes nothing there, and the clients offer none.
 func (d *Dispatcher) Asks(threadID string) bool {
-	if headlessPolicy() != "ask" {
+	policy := headlessPolicy()
+	if policy != "ask" && policy != "auto_review" {
 		return false
 	}
 	db := d.database()
+	if policy == "auto_review" && !autoReviewOn(db) {
+		return false
+	}
 	return db == nil || !skipsGlobally(db) && (threadID == "" || !skipsThread(db, threadID))
 }
 

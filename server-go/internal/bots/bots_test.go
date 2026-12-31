@@ -1124,3 +1124,137 @@ func TestPlainChatToolCallSpeaksAsAlma(t *testing.T) {
 		}
 	}
 }
+
+func TestBotAgentIDPersistenceAndRoute(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	orch := NewOrchestrator(reg)
+	orch.Attach(&fakeHost{db: db})
+
+	initialAgent := "researcher"
+	created, err := reg.CreateBot(ctx, CreateBotInput{
+		Name:    "Scout",
+		AgentID: &initialAgent,
+	})
+	if err != nil {
+		t.Fatalf("CreateBot: %v", err)
+	}
+	if created.AgentID == nil || *created.AgentID != "researcher" {
+		t.Fatalf("expected agentId=researcher, got %+v", created.AgentID)
+	}
+
+	updatedAgent := "developer"
+	updated, err := reg.UpdateBot(ctx, created.ID, UpdateBotInput{AgentID: &updatedAgent})
+	if err != nil {
+		t.Fatalf("UpdateBot set: %v", err)
+	}
+	if updated.AgentID == nil || *updated.AgentID != "developer" {
+		t.Fatalf("expected agentId=developer, got %+v", updated.AgentID)
+	}
+
+	cleared, err := reg.UpdateBot(ctx, created.ID, UpdateBotInput{ClearAgentID: true})
+	if err != nil {
+		t.Fatalf("UpdateBot clear: %v", err)
+	}
+	if cleared.AgentID != nil {
+		t.Fatalf("expected cleared agentId, got %+v", cleared.AgentID)
+	}
+
+	fromTpl, err := reg.CreateBotFromTemplate(ctx, "designer", CreateBotInput{})
+	if err != nil {
+		t.Fatalf("CreateBotFromTemplate: %v", err)
+	}
+	if fromTpl.AgentID == nil || *fromTpl.AgentID != "designer" {
+		t.Fatalf("expected template agentId=designer, got %+v", fromTpl.AgentID)
+	}
+
+	r := router.New("")
+	Register(r, RoutesDeps{
+		Orchestrator: orch,
+		ListAgents: func(context.Context) []BotAgentOption {
+			return []BotAgentOption{{ID: "developer", Name: "Developer", ExecutionMode: "coder", BuiltIn: true}}
+		},
+	})
+	req := httptest.NewRequest("GET", "/api/bots/agents", nil)
+	rec := httptest.NewRecorder()
+	if err := r.Lookup(req).Handler(rec, req, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != 200 {
+		t.Fatalf("GET /api/bots/agents status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Agents []BotAgentOption `json:"agents"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Agents) != 1 || resp.Agents[0].ID != "developer" {
+		t.Fatalf("unexpected agents response: %+v", resp.Agents)
+	}
+
+	patchRaw, _ := json.Marshal(map[string]any{"agentId": "operator"})
+	putReq := httptest.NewRequest("PUT", "/api/bots/"+created.ID, bytes.NewReader(patchRaw))
+	putRec := httptest.NewRecorder()
+	if err := r.Lookup(putReq).Handler(putRec, putReq, patchRaw, false); err != nil {
+		t.Fatal(err)
+	}
+	if putRec.Code != 200 {
+		t.Fatalf("PUT /api/bots/:id status=%d body=%s", putRec.Code, putRec.Body.String())
+	}
+	fetched, _ := reg.GetBot(ctx, created.ID)
+	if fetched == nil || fetched.AgentID == nil || *fetched.AgentID != "operator" {
+		t.Fatalf("expected PUT agentId=operator, got %+v", fetched)
+	}
+}
+
+func TestBotCategoryPersistenceAndRoute(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openTestDB(t)
+	reg := NewRegistry(func() *sql.DB { return db }, dir)
+	if _, err := reg.EnsureDefaultBot(ctx, ""); err != nil {
+		t.Fatalf("EnsureDefaultBot: %v", err)
+	}
+	created, err := reg.CreateBot(ctx, CreateBotInput{
+		Name:     "DevCat",
+		Category: "  开发  ",
+	})
+	if err != nil {
+		t.Fatalf("CreateBot: %v", err)
+	}
+	if created.Category != "开发" {
+		t.Fatalf("expected category=开发, got %q", created.Category)
+	}
+	nextCat := "调研"
+	updated, err := reg.UpdateBot(ctx, created.ID, UpdateBotInput{Category: &nextCat})
+	if err != nil {
+		t.Fatalf("UpdateBot set: %v", err)
+	}
+	if updated.Category != "调研" {
+		t.Fatalf("expected updated category=调研, got %q", updated.Category)
+	}
+	clearCat := ""
+	cleared, err := reg.UpdateBot(ctx, created.ID, UpdateBotInput{Category: &clearCat})
+	if err != nil {
+		t.Fatalf("UpdateBot clear: %v", err)
+	}
+	if cleared.Category != "" {
+		t.Fatalf("expected cleared category='', got %q", cleared.Category)
+	}
+}
+
+func TestStarterSoulBrandMode(t *testing.T) {
+	t.Setenv("ALMA_GROK_BOT_MODE", "")
+	if got := starterSoul("Helper", ""); !strings.Contains(got, "alongside Alma.") {
+		t.Fatalf("expected default mode starterSoul to reference Alma, got %q", got)
+	}
+	t.Setenv("ALMA_GROK_BOT_MODE", "1")
+	got := starterSoul("Helper", "")
+	if !strings.Contains(got, "alongside Pix.") {
+		t.Fatalf("expected grok bot mode starterSoul to reference Pix, got %q", got)
+	}
+	if strings.Contains(got, "alongside Alma.") {
+		t.Fatalf("expected grok bot mode starterSoul not to reference Alma, got %q", got)
+	}
+}

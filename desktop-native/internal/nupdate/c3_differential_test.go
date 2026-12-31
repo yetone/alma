@@ -226,3 +226,63 @@ func TestC3Prewarm(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestC3DifferentialSplitsLargeRangeJobs(t *testing.T) {
+	prevSeg := pdSegment
+	pdSegment = 64 << 10
+	t.Cleanup(func() { pdSegment = prevSeg })
+
+	old := c3Random(11, 2<<20)
+	next := append([]byte{}, old...)
+	copy(next[256<<10:768<<10], c3Random(22, 512<<10))
+
+	var rangeHits atomic.Int64
+	files := map[string][]byte{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, ok := files[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("Range") != "" {
+			rangeHits.Add(1)
+		}
+		http.ServeContent(w, r, filepath.Base(r.URL.Path), time.Time{}, bytes.NewReader(b))
+	}))
+	t.Cleanup(srv.Close)
+
+	cache := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(cache, c3BaseName), old, 0o644))
+	u := &Updater{CacheDir: cache}
+	name := ArtifactName("1.2.0", runtime.GOOS, runtime.GOARCH, "zip")
+	files["/feeds/"+name] = next
+	bm, err := MakeBlockmap(bytes.NewReader(next))
+	must(t, err)
+	rawBM, err := bm.Marshal()
+	must(t, err)
+	files["/feeds/"+name+".blockmap"] = rawBM
+	sum := sha512.Sum512(next)
+	up := &Update{
+		Version: "1.2.0",
+		URL:     srv.URL + "/feeds/" + name,
+		u:       u,
+		File: File{
+			URL:    name,
+			SHA512: base64.StdEncoding.EncodeToString(sum[:]),
+			Size:   int64(len(next)),
+		},
+	}
+	dst := filepath.Join(t.TempDir(), "update.zip")
+	must(t, u.download(context.Background(), up, dst, nil))
+	got, err := os.ReadFile(dst)
+	must(t, err)
+	if !bytes.Equal(got, next) {
+		t.Fatal("downloaded bytes mismatch")
+	}
+	if !up.Incremental() {
+		t.Fatal("expected incremental download")
+	}
+	if hits := rangeHits.Load(); hits <= 1 {
+		t.Fatalf("expected large contiguous delta split into multiple Range requests, got %d", hits)
+	}
+}

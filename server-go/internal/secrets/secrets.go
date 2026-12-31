@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -27,7 +28,13 @@ func Register(r *router.Registry, db func() *sql.DB) {
 		if d == nil {
 			return httpx.ErrDefer
 		}
-		list, err := List(d)
+		var list []any
+		var err error
+		if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+			list, err = ListForAccount(d, acc.ID)
+		} else {
+			list, err = List(d)
+		}
 		if err != nil {
 			return httpx.ErrDefer // Node's 500 carries the driver's own message
 		}
@@ -41,10 +48,22 @@ func Register(r *router.Registry, db func() *sql.DB) {
 // List is secretsService.list(): SELECT * FROM secrets (no ORDER BY, so
 // the same table scan Node's Drizzle query makes).
 func List(db *sql.DB) ([]any, error) {
+	return ListForAccount(db, "")
+}
+
+// ListForAccount returns metadata for secrets owned by accountID (all rows
+// without referencing account_id when accountID is empty).
+func ListForAccount(db *sql.DB, accountID string) ([]any, error) {
 	if ok, err := store.TableExists(db, "secrets"); err != nil || !ok {
 		return nil, httpx.ErrDefer
 	}
-	rows, err := db.Query(`SELECT "name", "encrypted_value", "note", "env", "created_at", "updated_at" FROM "secrets"`)
+	var rows *sql.Rows
+	var err error
+	if accountID != "" {
+		rows, err = db.Query(`SELECT "name", "encrypted_value", "note", "env", "created_at", "updated_at" FROM "secrets" WHERE "account_id" = ?`, accountID)
+	} else {
+		rows, err = db.Query(`SELECT "name", "encrypted_value", "note", "env", "created_at", "updated_at" FROM "secrets"`)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -128,15 +128,22 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		ctx = t.ctx
 	}
 	name := def.Name
-	nw := &nativeWorkspace{root: nt.Root, hashline: nt.Hashline != nil}
+	nw := &nativeWorkspace{root: nt.Root, hashline: nt.Hashline != nil, botConfigDir: botConfigDirFromTurn(t, nt)}
 	if remote != nil {
-		nw.root, nw.remote = remote.Root, &remoteWorkspace{fs: t.r.Remote, hostID: remote.HostID}
+		nw.root, nw.remote, nw.botConfigDir = remote.Root, &remoteWorkspace{fs: t.r.Remote, hostID: remote.HostID}, ""
 	}
 
 	var run func(context.Context) (any, error)
 	var lockPath string
 	switch kind {
 	case "Read":
+		if _, err := nw.resolve(in.GetString("file_path")); err != nil {
+			var te *nativeToolError
+			if errors.As(err, &te) {
+				t.visit(name, rearviewFail)
+				return nil, true, errors.New(te.Msg)
+			}
+		}
 		if why := readNodeWhy(in); why != "" { // G466
 			t.noteNodeWhy(opts.ToolCallID, why)
 			return nil, false, nil
@@ -154,6 +161,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	case "Write":
 		p, err := nw.resolve(in.GetString("file_path"))
 		if err != nil {
+			var te *nativeToolError
+			if errors.As(err, &te) {
+				t.visit(name, rearviewFail)
+				return nil, true, errors.New(te.Msg)
+			}
 			return nil, false, nil
 		}
 		lockPath = p
@@ -161,6 +173,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	case "Edit":
 		p, err := nw.resolve(in.GetString("file_path"))
 		if err != nil {
+			var te *nativeToolError
+			if errors.As(err, &te) {
+				t.visit(name, rearviewFail)
+				return nil, true, errors.New(te.Msg)
+			}
 			return nil, false, nil
 		}
 		lockPath = p
@@ -168,6 +185,11 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	case "EditHashline":
 		p, err := nw.resolve(in.GetString("path"))
 		if err != nil {
+			var te *nativeToolError
+			if errors.As(err, &te) {
+				t.visit(name, rearviewFail)
+				return nil, true, errors.New(te.Msg)
+			}
 			return nil, false, nil
 		}
 		lockPath = p
@@ -542,9 +564,10 @@ func intField(in *jsjson.Object, k string) (n int, has, ok bool) {
 // ---- workspace paths (tools/utils.ts, local workspace) ----
 
 type nativeWorkspace struct {
-	root     string
-	hashline bool             // Read prefixes LINE#HASH (native_hashline.go)
-	remote   *remoteWorkspace // a remote workspace (native_remote.go); nil: local
+	root         string
+	botConfigDir string           // isolated bot config dir (allowed alongside root)
+	hashline     bool             // Read prefixes LINE#HASH (native_hashline.go)
+	remote       *remoteWorkspace // a remote workspace (native_remote.go); nil: local
 }
 
 // resolve and rel are resolveWorkspacePath and relativeToWorkspace:

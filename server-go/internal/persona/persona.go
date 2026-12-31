@@ -360,7 +360,11 @@ func (c *Context) loadFileMemory(cfg, botDir, today, yesterday string) error {
 		}
 	}
 	if len(parts) > 0 && botDir != "" {
-		c.FileMemoryContext = fill(botFileMemoryText, "${dir}", botDir, "${today}", today, "${parts}", strings.Join(parts, "\n\n"))
+		tmpl := botFileMemoryText
+		if os.Getenv("ALMA_GROK_BOT_MODE") == "1" {
+			tmpl = strings.ReplaceAll(tmpl, "default Alma agent's", "default Pix agent's")
+		}
+		c.FileMemoryContext = fill(tmpl, "${dir}", botDir, "${today}", today, "${parts}", strings.Join(parts, "\n\n"))
 	} else if len(parts) > 0 {
 		c.FileMemoryContext = fill(fileMemoryText, "${today}", today, "${parts.join('\\n\\n')}", strings.Join(parts, "\n\n"))
 	}

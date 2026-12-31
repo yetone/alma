@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +30,9 @@ type botsSettingsState struct {
 	editAvatar     string
 	editColor      string
 	editDesc       string
+	editCategory   string
+	editAgentID    string
+	editHarness    string
 	editModel      string
 	editBudget     string
 	editEnabled    bool
@@ -55,7 +59,11 @@ type botsSettingsState struct {
 	newAvatar     string
 	newColor      string
 	newDesc       string
+	newCategory   string
+	newAgentID    string
+	newHarness    string
 	newModel      string
+	newSoul       string
 	newPickerOpen bool
 	newPicker     botAvatarPickerState
 
@@ -76,6 +84,16 @@ type botsSettingsState struct {
 	roomTitle   string
 	roomBudget  string
 	roomMembers map[string]bool
+
+	// Custom categories management
+	catAddOpen   bool
+	catAddText   string
+	catEditOld   string
+	catEditText  string
+	catDragName  string
+	catDragInit  []string
+	catDragLocal []string
+	catDragOver  string
 
 	// "Delete Bot…" confirmation
 	del botDeleteConfirm
@@ -117,6 +135,7 @@ func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
 	}
 	st.loadedBotID = b.ID
 	st.fill(botEditOf(b))
+	st.editHarness = a.etBotHarnessOfModel(botsQualifyModel(a.models, st.editModel))
 	st.soulDraft, st.soulSaved = b.Soul, b.Soul
 	st.user = nil
 	a.botsLoadSoul(st, b.ID)
@@ -124,14 +143,17 @@ func (a *App) botsSettingsSyncSelected(st *botsSettingsState) {
 
 // botEdit is what the editor's fields hold, Save Profile's part of them.
 type botEdit struct {
-	name, avatar, color, desc, model, budget string
-	enabled, proactive                       bool
+	name, avatar, color, desc, category, agentID, model, budget string
+	enabled, proactive                                          bool
 }
 
 func botEditOf(b *api.BotProfile) botEdit {
-	e := botEdit{name: b.Name, color: b.Color, desc: b.Description, enabled: b.Enabled, proactive: b.Proactive}
+	e := botEdit{name: b.Name, color: b.Color, desc: b.Description, category: b.Category, enabled: b.Enabled, proactive: b.Proactive}
 	if b.Avatar != nil {
 		e.avatar = *b.Avatar
+	}
+	if b.AgentID != nil {
+		e.agentID = *b.AgentID
 	}
 	if b.Model != nil {
 		e.model = *b.Model
@@ -143,13 +165,13 @@ func botEditOf(b *api.BotProfile) botEdit {
 }
 
 func (st *botsSettingsState) edit() botEdit {
-	return botEdit{name: st.editName, avatar: st.editAvatar, color: st.editColor, desc: st.editDesc,
-		model: st.editModel, budget: st.editBudget, enabled: st.editEnabled, proactive: st.editProactive}
+	return botEdit{name: st.editName, avatar: st.editAvatar, color: st.editColor, desc: st.editDesc, category: st.editCategory,
+		agentID: st.editAgentID, model: st.editModel, budget: st.editBudget, enabled: st.editEnabled, proactive: st.editProactive}
 }
 
 func (st *botsSettingsState) fill(e botEdit) {
-	st.editName, st.editAvatar, st.editColor, st.editDesc = e.name, e.avatar, e.color, e.desc
-	st.editModel, st.editBudget = e.model, e.budget
+	st.editName, st.editAvatar, st.editColor, st.editDesc, st.editCategory = e.name, e.avatar, e.color, e.desc, e.category
+	st.editAgentID, st.editModel, st.editBudget = e.agentID, e.model, e.budget
 	st.editEnabled, st.editProactive = e.enabled, e.proactive
 	st.editPicker.syncedFor = ""
 }
@@ -185,7 +207,7 @@ func (a *App) botsLoadSoul(st *botsSettingsState, botID string) {
 
 func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 	st := pageState[botsSettingsState](&a.sw, "bots")
-	st.ensureDefaults()
+	a.botsSettingsEnsureDefaults(st)
 	page := ui.Column(c.Key("bots-page")).Gap(sgCardGap)
 	if g3Mounted(page) || st.stale || !a.bots.loaded {
 		st.stale = false
@@ -196,6 +218,20 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 		a.botsFailureCard(c.Key("bots-failure"), p) // server_problem.go
 		if a.bots.failure != "" && len(a.bots.bots) == 0 {
 			return // nothing was read: "No rooms yet" would be a guess
+		}
+		if a.easytierMode {
+			a.botsRoster(c.Key("bots-roster"), p, st)
+			if st.newOpen {
+				a.botsNewForm(c.Key("bots-new"), p, st)
+			}
+			if bot := a.botByID(st.selectedBotID); bot != nil {
+				bc := c.Key("bot-" + bot.ID)
+				a.botsProfile(bc.Key("profile"), p, st, bot)
+				a.botsPersonality(bc.Key("soul"), p, st, bot)
+			}
+			a.botsCategoriesSection(c.Key("categories"), p, st)
+			a.botsRoomsSection(c.Key("rooms"), p, st)
+			return
 		}
 		a.botsProposals(c.Key("bots-proposals"), p, st)
 		a.botsRoster(c.Key("bots-roster"), p, st)
@@ -512,12 +548,19 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 		"name":        strings.TrimSpace(st.newName),
 		"avatar":      strings.TrimSpace(st.newAvatar),
 		"description": strings.TrimSpace(st.newDesc),
+		"category":    botCleanCategory(st.newCategory),
 	}
 	if strings.TrimSpace(st.newColor) != "" {
 		body["color"] = strings.TrimSpace(st.newColor)
 	}
+	if strings.TrimSpace(st.newAgentID) != "" {
+		body["agentId"] = strings.TrimSpace(st.newAgentID)
+	}
 	if strings.TrimSpace(st.newModel) != "" {
 		body["model"] = strings.TrimSpace(st.newModel)
+	}
+	if strings.TrimSpace(st.newSoul) != "" {
+		body["soul"] = st.newSoul
 	}
 	st.busy, st.err, st.msg = true, "", ""
 	go func() {
@@ -528,9 +571,12 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 				st.err = d6ErrText(err)
 				return
 			}
-			st.newName, st.newAvatar, st.newColor, st.newDesc = "", "", "", ""
+			st.newName, st.newAvatar, st.newColor, st.newDesc, st.newCategory, st.newAgentID, st.newHarness, st.newModel, st.newSoul = "", "", "", "", "", "", "", "", ""
 			st.newPickerOpen = false
 			st.newPicker = botAvatarPickerState{}
+			if cat := botCleanCategory(b.Category); cat != "" {
+				a.botAddCategory(cat)
+			}
 			a.botPut(b)
 			st.newOpen = false
 			st.selectedBotID = b.ID
@@ -546,22 +592,30 @@ func (a *App) botsSaveProfile(st *botsSettingsState, botID string) {
 		return
 	}
 	patch := map[string]any{
-		"name":        strings.TrimSpace(st.editName),
-		"avatar":      strings.TrimSpace(st.editAvatar),
-		"color":       strings.TrimSpace(st.editColor),
-		"description": strings.TrimSpace(st.editDesc),
-		"enabled":     st.editEnabled,
-		"proactive":   st.editProactive,
+		"name":     strings.TrimSpace(st.editName),
+		"avatar":   strings.TrimSpace(st.editAvatar),
+		"color":    strings.TrimSpace(st.editColor),
+		"category": botCleanCategory(st.editCategory),
 	}
 	if strings.TrimSpace(st.editModel) == "" {
 		patch["model"] = nil
 	} else {
 		patch["model"] = strings.TrimSpace(st.editModel)
 	}
-	if strings.TrimSpace(st.editBudget) == "" {
-		patch["dailyBudgetUsd"] = nil
-	} else if v, err := strconv.ParseFloat(strings.TrimSpace(st.editBudget), 64); err == nil && v >= 0 {
-		patch["dailyBudgetUsd"] = v
+	if !a.easytierMode {
+		if strings.TrimSpace(st.editAgentID) == "" {
+			patch["agentId"] = nil
+		} else {
+			patch["agentId"] = strings.TrimSpace(st.editAgentID)
+		}
+		patch["description"] = strings.TrimSpace(st.editDesc)
+		patch["enabled"] = st.editEnabled
+		patch["proactive"] = st.editProactive
+		if strings.TrimSpace(st.editBudget) == "" {
+			patch["dailyBudgetUsd"] = nil
+		} else if v, err := strconv.ParseFloat(strings.TrimSpace(st.editBudget), 64); err == nil && v >= 0 {
+			patch["dailyBudgetUsd"] = v
+		}
 	}
 	sent := st.edit()
 	st.busy, st.err, st.msg = true, "", ""
@@ -583,6 +637,9 @@ func (a *App) botsSaveProfile(st *botsSettingsState, botID string) {
 				untouched = untouched || st.edit() == botEditOf(old) // left and picked again
 			}
 			a.botPut(b)
+			if cat := botCleanCategory(b.Category); cat != "" {
+				a.botAddCategory(cat)
+			}
 			if st.selectedBotID == botID && st.loadedBotID == botID && untouched && b.ID == botID {
 				st.fill(botEditOf(b))
 			}
@@ -737,16 +794,27 @@ func (a *App) botsDeleteRoom(st *botsSettingsState, threadID string) {
 	if a.client == nil {
 		return
 	}
+	deleteThread := a.easytierMode
 	st.busy, st.err, st.msg = true, "", ""
 	go func() {
-		err := a.client.DeleteRoom(a.ctx, threadID, false)
+		err := a.client.DeleteRoom(a.ctx, threadID, deleteThread)
 		a.update(func() {
 			st.busy = false
 			if err != nil {
 				st.err = d6ErrText(err)
 				return
 			}
-			st.msg = i18n.T("settings.bots.msgDeletedRoom", "Deleted room")
+			if a.easytierMode {
+				st.msg = "已删除群聊"
+			} else {
+				st.msg = i18n.T("settings.bots.msgDeletedRoom", "Deleted room")
+			}
+			if deleteThread {
+				a.fetchThreads()
+				if a.current == threadID {
+					a.navigate("")
+				}
+			}
 			a.botsChanged()
 		})
 	}()
@@ -906,7 +974,11 @@ func (a *App) botsRoster(c *ui.Context, p *theme.Palette, st *botsSettingsState)
 	if len(a.bots.bots) > 0 {
 		n = strconv.Itoa(len(a.bots.bots))
 	}
-	a2Mark(c, p, "settings-bots-roster", sGroupActs(c, p, T("settings.bots.heading", "Personal bots"), n, func() {
+	heading := T("settings.bots.heading", "Personal bots")
+	if a.easytierMode {
+		heading = "机器人"
+	}
+	a2Mark(c, p, "settings-bots-roster", sGroupActs(c, p, heading, n, func() {
 		if sActText(c.Key("new"), p, btnGhost, artXIPlus, T("settings.bots.newBot", "New bot"), st.newOpen) {
 			st.newOpen = true
 		}
@@ -947,26 +1019,62 @@ func (a *App) botsRosterItem(c *ui.Context, p *theme.Palette, st *botsSettingsSt
 	row.Transition(colorFade(hoverDuration))
 	op := fadeValue(row, sItemActKey{}, shown, hoverDuration)
 	row.Children(func() {
+		rowLabel := b.Name + "  @" + b.Slug
+		if a.easytierMode && b.IsDefault {
+			rowLabel = b.Name
+		}
 		it := ui.ButtonBase(c.Key("pick")).Grow(1).Shrink(1).MinWidth(0).Gap(sgListItemPad).AlignItems(ui.Center).
-			Label(b.Name + "  @" + b.Slug)
+			Label(rowLabel)
 		if it.Clicked() {
 			pick()
 		}
 		it.Children(func() {
-			botAvatarLive(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, a.botMoodOf(&b), "set", true)
+			if b.IsDefault {
+				if a.easytierMode {
+					usePix := b.Avatar == nil || strings.TrimSpace(*b.Avatar) == "" || strings.TrimSpace(*b.Avatar) == "f:pebble:calm" || strings.TrimSpace(*b.Avatar) == "p:9"
+					if usePix {
+						if bm := pixAvatar(); bm != nil {
+							ui.Box(c.Key("av-pix")).Size(30, 30).ForceRadius(15).Clip().Shrink(0).
+								Background(mascotDisc(p)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+								ui.Image(c, bm).Size(30, 30).Shrink(0)
+							})
+						} else {
+							botAvatarLive(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, a.botMoodOf(&b), "set", true)
+						}
+					} else {
+						botAvatarLive(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, a.botMoodOf(&b), "set", true)
+					}
+				} else {
+					hdsBitmaps()
+					if icon := hdsAlmaIcon(); icon != nil {
+						ui.Box(c.Key("av-alma")).Size(30, 30).ForceRadius(15).Clip().Shrink(0).
+							Background(mascotDisc(p)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+							ui.Image(c, icon).Size(30, 30).Shrink(0)
+						})
+					} else {
+						botAvatarLive(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, a.botMoodOf(&b), "set", true)
+					}
+				}
+			} else {
+				botAvatarLive(c.Key("av"), p, b.Avatar, b.Color, b.Slug, 30, a.botMoodOf(&b), "set", true)
+			}
 			ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(sgTextY).Children(func() {
 				ui.Row(c).Gap(sgBadgeX).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					sItemName(c, p, sItem{name: b.Name, dim: !b.Enabled})
 					quiet := "@" + b.Slug
-					if b.IsDefault {
+					if a.easytierMode && b.IsDefault {
+						quiet = T("settings.bots.badgeDefault", "Default")
+					} else if b.IsDefault {
 						quiet += " · " + T("settings.bots.badgeDefault", "Default")
+					} else if a.easytierMode && strings.TrimSpace(b.Category) != "" {
+						quiet = strings.TrimSpace(b.Category) + " · @" + b.Slug
 					}
 					if !b.Enabled {
 						quiet += " · " + T("settings.bots.badgeDisabled", "Off")
 					}
 					ui.Text(c, quiet).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
 				})
-				if sub := botRosterSub(a.botRunsLabel(&b), b); sub != "" {
+				if sub := a.botRosterSubText(&b); sub != "" {
 					sItemSub(c, p, sItem{sub: sub}).MaxLines(1).Ellipsis("…")
 				}
 			})
@@ -994,6 +1102,173 @@ func (a *App) botsRosterItem(c *ui.Context, p *theme.Palette, st *botsSettingsSt
 			}
 		}
 	})
+}
+
+func (a *App) botsSettingsEnsureDefaults(st *botsSettingsState) {
+	st.ensureDefaults()
+	if a.easytierMode && st.newAvatar == "f:orb:calm" && !st.newPicker.emojiMode {
+		st.newAvatar = "p:1"
+	}
+	if a.easytierMode && st.newHarness == "" {
+		st.newHarness = etHarnessAlma
+	}
+}
+
+const etHarnessAlma = "__alma__"
+
+func (a *App) etBotHarnessOptions() []selOpt {
+	opts := []selOpt{{value: etHarnessAlma, label: etBrandName + "（内置）"}}
+	seen := map[string]bool{}
+	for i := range a.models {
+		m := &a.models[i]
+		if m.ProviderType != "acp" || m.ProviderID == "" || seen[m.ProviderID] {
+			continue
+		}
+		seen[m.ProviderID] = true
+		opts = append(opts, selOpt{value: m.ProviderID, label: botHarness(m)})
+	}
+	return opts
+}
+
+func (a *App) etBotHarnessOfModel(modelKey string) string {
+	trimmed := strings.TrimSpace(modelKey)
+	if trimmed == "" {
+		return etHarnessAlma
+	}
+	pid, id, hasColon := strings.Cut(trimmed, ":")
+	for i := range a.models {
+		m := &a.models[i]
+		if hasColon && m.ProviderID == pid && m.ID == id {
+			if m.ProviderType == "acp" {
+				return m.ProviderID
+			}
+			return etHarnessAlma
+		}
+		if !hasColon && m.ID == trimmed {
+			if m.ProviderType == "acp" {
+				return m.ProviderID
+			}
+			return etHarnessAlma
+		}
+	}
+	return etHarnessAlma
+}
+
+func etBotCleanModelLabel(m *api.Model) string {
+	label := cmp.Or(m.Name, m.ID)
+	if m.ProviderID == "pi-acp" {
+		label = strings.TrimPrefix(label, "magpie/")
+	}
+	return label
+}
+
+func etIsNonChatModel(m *api.Model) bool {
+	if m == nil {
+		return false
+	}
+	if m.Capabilities.FunctionCalling {
+		return false
+	}
+	lower := strings.ToLower(m.ID)
+	return strings.Contains(lower, "embed") || strings.Contains(lower, "image")
+}
+
+func (a *App) etBotModelOptsForHarness(harnessID string) []selOpt {
+	if harnessID == "" || harnessID == etHarnessAlma {
+		opts := []selOpt{{value: "", label: "跟随默认模型"}}
+		for i := range a.models {
+			m := &a.models[i]
+			if m.ProviderType == "acp" {
+				continue
+			}
+			if etIsNonChatModel(m) {
+				continue
+			}
+			opts = append(opts, selOpt{value: m.Key(), label: etBotCleanModelLabel(m)})
+		}
+		return opts
+	}
+	opts := []selOpt{}
+	for i := range a.models {
+		m := &a.models[i]
+		if m.ProviderID != harnessID {
+			continue
+		}
+		opts = append(opts, selOpt{value: m.Key(), label: etBotCleanModelLabel(m)})
+	}
+	return opts
+}
+
+func (a *App) etBotSwitchHarnessModel(curModelKey, nextHarnessID string) string {
+	bare := strings.TrimSpace(curModelKey)
+	if _, rest, ok := strings.Cut(bare, ":"); ok {
+		bare = rest
+	}
+	bare = strings.TrimPrefix(bare, "magpie/")
+
+	first := ""
+	for i := range a.models {
+		m := &a.models[i]
+		matchesHarness := false
+		if nextHarnessID == "" || nextHarnessID == etHarnessAlma {
+			matchesHarness = m.ProviderType != "acp" && !etIsNonChatModel(m)
+		} else {
+			matchesHarness = m.ProviderID == nextHarnessID
+		}
+		if !matchesHarness {
+			continue
+		}
+		if first == "" {
+			first = m.Key()
+		}
+		if bare != "" && (m.ID == bare || strings.TrimPrefix(m.ID, "magpie/") == bare) {
+			return m.Key()
+		}
+	}
+	if nextHarnessID == "" || nextHarnessID == etHarnessAlma {
+		return ""
+	}
+	return first
+}
+
+func (a *App) botRosterSubText(b *api.BotProfile) string {
+	if a.easytierMode {
+		key := ""
+		if b.Model != nil {
+			key = strings.TrimSpace(*b.Model)
+		}
+		if key == "" && b.DmThreadID != nil {
+			if t := a.threadByID(*b.DmThreadID); t != nil {
+				key = t.Model
+			}
+		}
+		if key == "" {
+			key = a.defaultModel
+		}
+		key = botsQualifyModel(a.models, key)
+		harness, model := a.botRunsOn(key)
+		if harness == "" || harness == almaHarness {
+			harness = etBrandName
+		}
+		model = strings.TrimPrefix(model, "magpie/")
+		if model == "" {
+			model = "默认模型"
+		}
+		return harness + " · " + model
+	}
+	var agentPart string
+	if b.AgentID != nil && strings.TrimSpace(*b.AgentID) != "" {
+		agentPart = a.botAgentLabel(*b.AgentID)
+	}
+	runs := a.botRunsLabel(b)
+	if agentPart != "" {
+		if runs != "" {
+			runs = agentPart + " · " + runs
+		} else {
+			runs = agentPart
+		}
+	}
+	return botRosterSub(runs, *b)
 }
 
 // botRosterSub is what the bot runs on, what it is for, what it spent today
@@ -1025,6 +1300,15 @@ func (a *App) botsAvatarRow(c *ui.Context, p *theme.Palette, key string, open *b
 	title := T("settings.bots.avatar", "Avatar")
 	spec := sRowSpec{title: title, control: func() {
 		if mgPick(c, p, "face", pickOpt{label: T("settings.bots.change", "Change"), open: *open, lead: func(ui.Color) {
+			if a.easytierMode && seed == "alma" && (*avatar == "" || *avatar == "f:pebble:calm") {
+				if bm := pixAvatar(); bm != nil {
+					ui.Box(c.Key("av-pix-sm")).Size(18, 18).ForceRadius(9).Clip().Shrink(0).
+						Background(mascotDisc(p)).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+						ui.Image(c, bm).Size(18, 18).Shrink(0)
+					})
+					return
+				}
+			}
 			av := *avatar
 			botAvatar(c.Key("av"), p, &av, *color, seed, 18, false)
 		}}).Clicked() {
@@ -1040,8 +1324,26 @@ func (a *App) botsAvatarRow(c *ui.Context, p *theme.Palette, key string, open *b
 // botsNewForm makes a bot: from a template at once, or from a name.
 func (a *App) botsNewForm(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
 	T := i18n.T
+	if a.easytierMode && st.newHarness == "" {
+		st.newHarness = etHarnessAlma
+	}
+	var harnessOpts, modelOpts []selOpt
+	if a.easytierMode {
+		harnessOpts = a.etBotHarnessOptions()
+		modelOpts = a.etBotModelOptsForHarness(st.newHarness)
+	} else {
+		modelOpts = []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
+		for i := range a.models {
+			m := &a.models[i]
+			label := cmp.Or(m.Name, m.ID)
+			if h := botHarness(m); h != almaHarness {
+				label = botRanLabel("", h, label)
+			}
+			modelOpts = append(modelOpts, selOpt{value: m.ProviderID + ":" + m.ID, label: label})
+		}
+	}
 	sGroup(c, p, T("settings.bots.newBot", "New bot"), func() {
-		if len(a.bots.templates) > 0 {
+		if !a.easytierMode && len(a.bots.templates) > 0 {
 			sAreaRow(c.Key("tpl"), p, T("settings.bots.fromTemplate", "From a template"), "", func() {
 				ui.Row(c).Gap(sgStep6).Wrap().Children(func() {
 					for _, t := range a.bots.templates {
@@ -1058,10 +1360,28 @@ func (a *App) botsNewForm(c *ui.Context, p *theme.Palette, st *botsSettingsState
 		sRow(c.Key("name"), p, name, "", func() {
 			g3ShellInput(c.Key("nb-name"), p, &st.newName, T("settings.bots.namePlaceholder", "Designer")).Label(name).Width(sTextW)
 		})
-		role := T("settings.bots.description", "Role")
-		sRow(c.Key("role"), p, role, "", func() {
-			g3ShellInput(c.Key("nb-desc"), p, &st.newDesc, T("settings.bots.rolePlaceholder", "What it is good at")).Label(role).Width(sTextW)
-		})
+		if a.easytierMode {
+			a.botsCategoryRow(c.Key("cat"), p, "nb-cat", &st.newCategory)
+			sRow(c.Key("agent"), p, "Agent", "服务端配置", func() {
+				if v, ok := a.sw.rowSelect(c, p, "nb-agent", st.newHarness, harnessOpts); ok {
+					st.newHarness = v
+					st.newModel = a.etBotSwitchHarnessModel(st.newModel, v)
+				}
+			})
+			sRow(c.Key("model"), p, "模型", "服务端 Magpie", func() {
+				if v, ok := a.sw.rowSelect(c, p, "nb-model", st.newModel, modelOpts); ok {
+					st.newModel = v
+				}
+			})
+			sAreaRow(c.Key("soul"), p, "灵魂（SOUL.md）", "可选，使用 Markdown 描述性格与职责", func() {
+				botsArea(c.Key("nb-soul"), p, &st.newSoul, "使用 Markdown 定义这个机器人的灵魂、性格、专长与边界…").Label("SOUL.md")
+			})
+		} else {
+			role := T("settings.bots.description", "Role")
+			sRow(c.Key("role"), p, role, "", func() {
+				g3ShellInput(c.Key("nb-desc"), p, &st.newDesc, T("settings.bots.rolePlaceholder", "What it is good at")).Label(role).Width(sTextW)
+			})
+		}
 		botsFormFoot(c.Key("foot"), p, T("settings.bots.createBot", "Create bot"), st.busy, strings.TrimSpace(st.newName) == "",
 			func() { st.newOpen = false }, func() { a.botsCreateCustom(st) })
 	})
@@ -1085,21 +1405,31 @@ func botsFormFoot(c *ui.Context, p *theme.Palette, label string, busy, blank boo
 // the button that saves it is there once something differs.
 func (a *App) botsProfile(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {
 	T := i18n.T
-	modelOpts := []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
-	for i := range a.models {
-		m := &a.models[i]
-		label := cmp.Or(m.Name, m.ID)
-		if h := botHarness(m); h != almaHarness {
-			label = botRanLabel("", h, label) // the same model may be on offer in both
-		}
-		// "providerId:modelId", as every model setting: a bare id read its
-		// first ":" as the provider's end, so an Ollama tag
-		// "deepseek-v4.1-flash:1214" named no provider (Discord: Pin).
-		modelOpts = append(modelOpts, selOpt{value: m.ProviderID + ":" + m.ID, label: label})
-	}
 	st.editModel = botsQualifyModel(a.models, st.editModel)
 	saved := botEditOf(bot)
 	saved.model = botsQualifyModel(a.models, saved.model)
+	var harnessOpts, modelOpts, agentOpts []selOpt
+	if a.easytierMode {
+		if st.editHarness == "" || st.edit() == saved {
+			st.editHarness = a.etBotHarnessOfModel(st.editModel)
+		}
+		harnessOpts = a.etBotHarnessOptions()
+		modelOpts = a.etBotModelOptsForHarness(st.editHarness)
+	} else {
+		modelOpts = []selOpt{{value: "", label: T("settings.bots.defaultModel", "Default model")}}
+		for i := range a.models {
+			m := &a.models[i]
+			label := cmp.Or(m.Name, m.ID)
+			if h := botHarness(m); h != almaHarness {
+				label = botRanLabel("", h, label) // the same model may be on offer in both
+			}
+			// "providerId:modelId", as every model setting: a bare id read its
+			// first ":" as the provider's end, so an Ollama tag
+			// "deepseek-v4.1-flash:1214" named no provider (Discord: Pin).
+			modelOpts = append(modelOpts, selOpt{value: m.ProviderID + ":" + m.ID, label: label})
+		}
+		agentOpts = a.botAgentSelectOpts(st.editAgentID)
+	}
 
 	sGroupActs(c, p, bot.Name, "", func() {
 		if bot.Enabled && sAct(c.Key("dm"), p, siPeopleMessageCircle, T("settings.bots.openDM", "Open 1:1 DM")) {
@@ -1111,30 +1441,59 @@ func (a *App) botsProfile(c *ui.Context, p *theme.Palette, st *botsSettingsState
 		sRow(c.Key("name"), p, name, "", func() {
 			g3ShellInput(c.Key("ed-name"), p, &st.editName, "").Label(name).Width(sTextW)
 		})
-		role := T("settings.bots.description", "Role")
-		sRow(c.Key("role"), p, role, "", func() {
-			g3ShellInput(c.Key("ed-desc"), p, &st.editDesc, T("settings.bots.rolePlaceholder", "What it is good at")).Label(role).Width(sTextW)
-		})
-		sRow(c.Key("model"), p, T("settings.bots.model", "Model"), "", func() {
+		if !a.easytierMode {
+			role := T("settings.bots.description", "Role")
+			sRow(c.Key("role"), p, role, "", func() {
+				g3ShellInput(c.Key("ed-desc"), p, &st.editDesc, T("settings.bots.rolePlaceholder", "What it is good at")).Label(role).Width(sTextW)
+			})
+		} else if !bot.IsDefault {
+			a.botsCategoryRow(c.Key("cat"), p, "ed-cat-"+bot.ID, &st.editCategory)
+		}
+		agentDesc := ""
+		if a.easytierMode {
+			agentDesc = "服务端配置"
+			sRow(c.Key("agent"), p, "Agent", agentDesc, func() {
+				if v, ok := a.sw.rowSelect(c, p, "bot-agent-"+bot.ID, st.editHarness, harnessOpts); ok {
+					st.editHarness = v
+					st.editModel = a.etBotSwitchHarnessModel(st.editModel, v)
+				}
+			})
+		} else {
+			sRow(c.Key("agent"), p, "Agent", agentDesc, func() {
+				if v, ok := a.sw.rowSelect(c, p, "bot-agent-"+bot.ID, st.editAgentID, agentOpts); ok {
+					st.editAgentID = v
+				}
+			})
+		}
+		modelDesc := ""
+		if a.easytierMode {
+			modelDesc = "服务端 Magpie"
+		}
+		sRow(c.Key("model"), p, T("settings.bots.model", "Model"), modelDesc, func() {
 			if v, ok := a.sw.rowSelect(c, p, "bot-model-"+bot.ID, st.editModel, modelOpts); ok {
 				st.editModel = v
 			}
 		})
-		budget := T("settings.bots.dailyBudget", "Daily budget")
-		sRow(c.Key("budget"), p, budget, "", func() {
-			sNumUnit(c, p, "USD", 1e8, func() ui.Element {
-				return g3ShellInput(c.Key("ed-budget"), p, &st.editBudget, T("settings.bots.noLimit", "No limit")).Label(budget)
+		if !a.easytierMode {
+			budget := T("settings.bots.dailyBudget", "Daily budget")
+			sRow(c.Key("budget"), p, budget, "", func() {
+				sNumUnit(c, p, "USD", 1e8, func() ui.Element {
+					return g3ShellInput(c.Key("ed-budget"), p, &st.editBudget, T("settings.bots.noLimit", "No limit")).Label(budget)
+				})
 			})
-		})
-		if sSwitchRow(c.Key("proactive"), p, T("settings.bots.proactive", "Proactive"), T("settings.bots.proactiveHint", "Allow this bot to run scheduled check-ins and background tasks."), st.editProactive, false) {
-			st.editProactive = !st.editProactive
-		}
-		if sSwitchRow(c.Key("enabled"), p, T("settings.bots.enabled", "Enabled"), T("settings.bots.enabledHint", "Disabled bots do not answer mentions or join rooms."), st.editEnabled, false) {
-			st.editEnabled = !st.editEnabled
+			if sSwitchRow(c.Key("proactive"), p, T("settings.bots.proactive", "Proactive"), T("settings.bots.proactiveHint", "Allow this bot to run scheduled check-ins and background tasks."), st.editProactive, false) {
+				st.editProactive = !st.editProactive
+			}
+			if sSwitchRow(c.Key("enabled"), p, T("settings.bots.enabled", "Enabled"), T("settings.bots.enabledHint", "Disabled bots do not answer mentions or join rooms."), st.editEnabled, false) {
+				st.editEnabled = !st.editEnabled
+			}
 		}
 		if st.edit() != saved {
 			botsFormFoot(c.Key("foot"), p, T("settings.bots.saveProfile", "Save profile"), st.busy, false,
-				func() { st.fill(saved) }, func() { a.botsSaveProfile(st, bot.ID) })
+				func() {
+					st.fill(saved)
+					st.editHarness = a.etBotHarnessOfModel(saved.model)
+				}, func() { a.botsSaveProfile(st, bot.ID) })
 		}
 	})
 }
@@ -1142,13 +1501,21 @@ func (a *App) botsProfile(c *ui.Context, p *theme.Palette, st *botsSettingsState
 // botsPersonality is the bot's SOUL.md.
 func (a *App) botsPersonality(c *ui.Context, p *theme.Palette, st *botsSettingsState, bot *api.BotProfile) {
 	T := i18n.T
-	sGroupNote(c, p, T("settings.bots.personality", "Personality"), "SOUL.md", func() {
+	title := T("settings.bots.personality", "Personality")
+	placeholder := T("settings.bots.soulPlaceholder", "Define this bot's persona, role, strengths, and boundaries…")
+	saveLabel := T("settings.bots.saveSoul", "Save SOUL.md")
+	if a.easytierMode {
+		title = "灵魂"
+		placeholder = "使用 Markdown 定义这个机器人的灵魂、性格、专长与边界…"
+		saveLabel = "保存 SOUL.md"
+	}
+	sGroupNote(c, p, title, "SOUL.md", func() {
 		sBlock(c, p, func() {
 			ui.Column(c).Gap(sgFieldY).Children(func() {
 				if st.soulErr != "" {
 					ui.Text(c, st.soulErr).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive)
 				}
-				botsArea(c.Key("ed-soul"), p, &st.soulDraft, T("settings.bots.soulPlaceholder", "Define this bot's persona, role, strengths, and boundaries…")).
+				botsArea(c.Key("ed-soul"), p, &st.soulDraft, placeholder).
 					ReadOnly(!st.soulReady()).Label("SOUL.md")
 				retry := a.client != nil && !st.soulLoading && !st.soulReady()
 				if !retry && (!st.soulReady() || st.soulDraft == st.soulSaved) {
@@ -1162,7 +1529,7 @@ func (a *App) botsPersonality(c *ui.Context, p *theme.Palette, st *botsSettingsS
 						}
 						return
 					}
-					if sButton(c.Key("save"), p, btnPrimary, T("settings.bots.saveSoul", "Save SOUL.md"), st.busy).Clicked() {
+					if sButton(c.Key("save"), p, btnPrimary, saveLabel, st.busy).Clicked() {
 						a.botsSaveSoul(st, bot.ID)
 					}
 				})
@@ -1228,15 +1595,25 @@ func (a *App) botsRoomsSection(c *ui.Context, p *theme.Palette, st *botsSettings
 	if len(a.bots.rooms) > 0 {
 		n = strconv.Itoa(len(a.bots.rooms))
 	}
-	a2Mark(c, p, "settings-bots-rooms", sGroupActs(c, p, T("settings.bots.roomsHeading", "Bot rooms"), n, func() {
-		if sActText(c.Key("new"), p, btnGhost, artXIPlus, T("settings.bots.newRoom", "New room"), st.roomOpen) {
+	heading := T("settings.bots.roomsHeading", "Bot rooms")
+	newLabel := T("settings.bots.newRoom", "New room")
+	if a.easytierMode {
+		heading = "群聊"
+		newLabel = "新建群聊"
+	}
+	a2Mark(c, p, "settings-bots-rooms", sGroupActs(c, p, heading, n, func() {
+		if sActText(c.Key("new"), p, btnGhost, artXIPlus, newLabel, st.roomOpen) {
 			st.roomOpen = true
 		}
 	}, func() {
 		for _, r := range a.bots.rooms {
 			var names []string
 			for _, m := range r.Members {
-				names = append(names, "@"+m.Slug)
+				if a.easytierMode {
+					names = append(names, m.Name)
+				} else {
+					names = append(names, "@"+m.Slug)
+				}
 			}
 			sub := strings.Join(names, ", ")
 			if r.Paused {
@@ -1254,10 +1631,186 @@ func (a *App) botsRoomsSection(c *ui.Context, p *theme.Palette, st *botsSettings
 		if st.roomOpen {
 			a.botsRoomForm(c.Key("form"), p, st)
 		} else if len(a.bots.rooms) == 0 {
-			sEmptyRow(c.Key("none"), p, T("settings.bots.noRooms", "No rooms yet"),
-				T("settings.bots.roomsIntro", "Several bots plan, argue and work together in one chat."))
+			emptyTitle := T("settings.bots.noRooms", "No rooms yet")
+			emptySub := T("settings.bots.roomsIntro", "Several bots plan, argue and work together in one chat.")
+			if a.easytierMode {
+				emptyTitle = "暂无群聊"
+				emptySub = "可将多个机器人（含 Pix）拉入同一个群聊协作对话。"
+			}
+			sEmptyRow(c.Key("none"), p, emptyTitle, emptySub)
 		}
 	}))
+}
+
+type botCatSettingsDrag string
+
+func (a *App) botsCategoriesSection(c *ui.Context, p *theme.Palette, st *botsSettingsState) {
+	cats := a.botAllCategories()
+	if st.catDragName != "" && len(st.catDragLocal) > 0 {
+		cats = st.catDragLocal
+	}
+	n := ""
+	if len(cats) > 0 {
+		n = strconv.Itoa(len(cats))
+	}
+	finishCatDrag := func() {
+		if st.catDragName == "" {
+			return
+		}
+		was, now := st.catDragInit, st.catDragLocal
+		st.catDragName, st.catDragInit, st.catDragLocal, st.catDragOver = "", nil, nil, ""
+		if len(now) > 0 && !slices.Equal(was, now) {
+			a.botSaveCategories(now)
+		}
+	}
+	counts := map[string]int{}
+	for i := range a.bots.bots {
+		if a.bots.bots[i].IsDefault {
+			continue
+		}
+		if cat := botCleanCategory(a.bots.bots[i].Category); cat != "" {
+			counts[cat]++
+		}
+	}
+	a2Mark(c, p, "settings-bots-categories", sGroupActs(c, p, "分类", n, func() {
+		if sActText(c.Key("cat-new"), p, btnGhost, artXIPlus, "新建分类", st.catAddOpen) {
+			st.catAddOpen = !st.catAddOpen
+			st.catEditOld = ""
+		}
+	}, func() {
+		if st.catAddOpen {
+			submitAdd := func() {
+				if a.botAddCategory(st.catAddText) {
+					st.catAddText = ""
+					st.catAddOpen = false
+				}
+			}
+			ui.Row(c.Key("cat-add-row")).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 12).Children(func() {
+				in := g3ShellInput(c.Key("cat-add-in"), p, &st.catAddText, "输入新分类名").Label("新建分类").Grow(1)
+				if in.Submitted() {
+					submitAdd()
+				}
+				if g4Btn(c.Key("cat-add-ok"), p, g4B{v: g4Primary, label: "添加", disabled: botCleanCategory(st.catAddText) == ""}).Clicked() {
+					submitAdd()
+				}
+				if g4Btn(c.Key("cat-add-cancel"), p, g4B{v: g4Outline, label: "取消"}).Clicked() {
+					st.catAddOpen = false
+					st.catAddText = ""
+				}
+			})
+		}
+		anyDragging := false
+		over := ""
+		for _, cat := range slices.Clone(cats) {
+			if st.catEditOld == cat {
+				submitRename := func() {
+					clean := botCleanCategory(st.catEditText)
+					if clean == "" {
+						return
+					}
+					if clean != cat {
+						a.botRenameCategory(cat, clean)
+					}
+					st.catEditOld = ""
+					st.catEditText = ""
+				}
+				ui.Row(c.Key("cat-edit-"+cat)).FillWidth().AlignItems(ui.Center).Gap(8).Padding(8, 12).Children(func() {
+					in := g3ShellInput(c.Key("cat-edit-in-"+cat), p, &st.catEditText, "输入新的分类名").Label("重命名分类").Grow(1)
+					if in.Submitted() {
+						submitRename()
+					}
+					if g4Btn(c.Key("cat-edit-ok-"+cat), p, g4B{v: g4Primary, label: "保存", disabled: botCleanCategory(st.catEditText) == ""}).Clicked() {
+						submitRename()
+					}
+					if g4Btn(c.Key("cat-edit-cancel-"+cat), p, g4B{v: g4Outline, label: "取消"}).Clicked() {
+						st.catEditOld = ""
+						st.catEditText = ""
+					}
+				})
+				continue
+			}
+			sub := fmt.Sprintf("%d 个机器人", counts[cat])
+			row := sItemRow(c, p, "cat-"+cat, sItem{
+				lead: func() {
+					ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
+						ui.Box(c).Shrink(0).Cursor(ui.CursorGrab).Children(func() {
+							ui.Icon(c, siPromptsGripVertical).Size(14, 14).TextColor(p.MutedForeground.Alpha(0.55))
+						})
+						ui.Icon(c, luFolder).Size(15, 15).Shrink(0).TextColor(p.MutedForeground)
+					})
+				},
+				name: cat, sub: sub, acts: func(op float32) {
+				if sItemAct(c.Key("ren"), p, hdsIPencil, "重命名", op) {
+					st.catAddOpen = false
+					st.catEditOld = cat
+					st.catEditText = cat
+				}
+				if sItemDel(c.Key("del"), p, luTrash2, "删除", op) {
+					a.botDeleteCategory(cat)
+				}
+			}}).Drag(botCatSettingsDrag(cat)).Label(cat)
+			if row.Dragging() {
+				anyDragging = true
+				if st.catDragName == "" {
+					st.catDragName = cat
+					st.catDragInit = slices.Clone(cats)
+					st.catDragLocal = slices.Clone(cats)
+					st.catDragOver = ""
+				}
+			}
+			if v, ok := ui.DragOver[botCatSettingsDrag](row); ok && st.catDragName == string(v) {
+				over = cat
+			}
+			if _, ok := ui.Drop[botCatSettingsDrag](row); ok && st.catDragName != "" {
+				finishCatDrag()
+			}
+			if st.catDragName == cat {
+				row.Background(p.Muted).Opacity(0.5)
+			}
+		}
+		if st.catDragName != "" && over != st.catDragOver {
+			st.catDragOver = over
+			if over != "" && over != st.catDragName {
+				from, to := slices.Index(st.catDragLocal, st.catDragName), slices.Index(st.catDragLocal, over)
+				if from >= 0 && to >= 0 {
+					st.catDragLocal = slices.Insert(slices.Delete(slices.Clone(st.catDragLocal), from, from+1), to, st.catDragName)
+					c.Invalidate()
+				}
+			}
+		}
+		if st.catDragName != "" && !anyDragging {
+			finishCatDrag()
+		}
+		if len(cats) == 0 && !st.catAddOpen {
+			sEmptyRow(c.Key("none"), p, "暂无自定义分类", "可在此手动新建、拖拽排序、重命名或删除分类，也可在侧边栏直接拖拽分类排序或拖动机器人归类。")
+		}
+	}))
+}
+
+func (a *App) botsCategoryRow(c *ui.Context, p *theme.Palette, key string, val *string) {
+	cats := a.botAllCategories()
+	sAreaRow(c, p, "分类", "侧边栏自动按分类折叠", func() {
+		ui.Column(c).FillWidth().Gap(sgStep6).Children(func() {
+			g3ShellInput(c.Key(key), p, val, "输入自定义分类名（留空为未分类）").Label("分类").Width(sTextW)
+			cur := strings.TrimSpace(*val)
+			if len(cats) > 0 || cur != "" {
+				ui.Row(c).Gap(6).Wrap().Children(func() {
+					for _, cat := range cats {
+						if sCheckChip(c.Key(key+"-"+cat), p, cat, cur == cat) {
+							if cur == cat {
+								*val = ""
+							} else {
+								*val = cat
+							}
+						}
+					}
+					if cur != "" && sCheckChip(c.Key(key+"-clear"), p, "清除", false) {
+						*val = ""
+					}
+				})
+			}
+		})
+	})
 }
 
 func (a *App) botsRoomForm(c *ui.Context, p *theme.Palette, st *botsSettingsState) {

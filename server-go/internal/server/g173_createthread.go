@@ -35,6 +35,10 @@ var errCreateNode = errors.New("createThread: Node's")
 // createThreadGo is the createThread lambda; ok false leaves it to Node
 // (nothing written then).
 func (s *Server) createThreadGo(ctx context.Context, title, model string, meta *jsonx.Object) (string, bool, error) {
+	return s.createThreadGoWithEffort(ctx, title, model, "", meta)
+}
+
+func (s *Server) createThreadGoWithEffort(ctx context.Context, title, model, explicitEffort string, meta *jsonx.Object) (string, bool, error) {
 	db := s.DB()
 	if db == nil || title == "" {
 		return "", false, nil
@@ -101,11 +105,12 @@ func (s *Server) createThreadGo(ctx context.Context, title, model string, meta *
 	if model != "" {
 		m = model
 	}
+	effort := chanops.ResolvePersonalThreadEffort(ctx, db, explicitEffort, ws, "")
 	var id string
 	var row *jsonx.Object
 	err := threadshttp.WriteTx(ctx, db, func(tx *sql.Tx) error {
 		var err error
-		if id, err = chanops.CreateThreadTx(ctx, tx, title, m, ws, nil); err != nil {
+		if id, err = chanops.CreateThreadWithEffortTx(ctx, tx, title, m, ws, nil, effort); err != nil {
 			return err
 		}
 		if row, err = threadshttp.UpdateThread(tx, id, up, false); err != nil {

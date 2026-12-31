@@ -1,0 +1,7 @@
+Caddyfile
+easytier.toml
+.env
+workspaces/
+updates/
+dist/
+toolchain/

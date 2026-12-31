@@ -93,6 +93,17 @@ func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 		}
 		return
 	}
+	if a.easytierMode {
+		for _, id := range etClientTabs {
+			if t, ok := settingsTabByID(id); ok {
+				if id == "about" {
+					ui.Box(c.Key("et-gap")).Height(sgStep10)
+				}
+				a.settingsNavRow(c, p, t)
+			}
+		}
+		return
+	}
 	if !s.foldInit {
 		s.foldInit = true
 		s.foldOpen = artPrefBool(settingsFoldPref, false)

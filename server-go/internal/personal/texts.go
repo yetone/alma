@@ -111,11 +111,26 @@ var PersonalVoiceText = strings.Join([]string{
 	`- Have opinions, be warm, be honest when something went wrong. Say "不知道" or "没找到" plainly instead of padding.`,
 }, "\n")
 
+func personalBrandName() string {
+	if os.Getenv("ALMA_GROK_BOT_MODE") == "1" {
+		return "Pix"
+	}
+	return "Alma"
+}
+
+func personalVoiceText() string {
+	if os.Getenv("ALMA_GROK_BOT_MODE") == "1" {
+		return strings.Replace(PersonalVoiceText, "you are Alma,", "you are Pix,", 1)
+	}
+	return PersonalVoiceText
+}
+
 // WithoutPersonalVoice is withoutPersonalVoice: the main conversation's
 // context without the texting voice, for Settings → Chat → Companion persona
 // off (Discord: flydreamu2).
 func WithoutPersonalVoice(context string) string {
-	return strings.TrimPrefix(context, PersonalVoiceText+"\n\n")
+	s := strings.TrimPrefix(context, personalVoiceText()+"\n\n")
+	return strings.TrimPrefix(s, PersonalVoiceText+"\n\n")
 }
 
 var herdrCodingLines = []string{
@@ -156,13 +171,13 @@ func MainThreadContextText(pending []PendingLine, herdr bool) string {
 			lines = append(lines, "  - "+p.ID+": "+p.RunTitle+" wants to "+p.Action)
 		}
 	}
-	return PersonalVoiceText + "\n\n" + strings.Join(lines, "\n")
+	return personalVoiceText() + "\n\n" + strings.Join(lines, "\n")
 }
 
 // SideReplyPrompt is sideReplyPrompt.
 func SideReplyPrompt(text, context string) (system, prompt string) {
 	system = strings.Join([]string{
-		PersonalVoiceText,
+		personalVoiceText(),
 		"",
 		"[Right now] You are in the middle of something else in this conversation (the conversation below shows what). The user just sent a new message. Answer it now, without tools, the way a person glances up from what they're doing — don't drop the other thing, and don't mention it unless they ask about it.",
 		"- The assistant lines are what you said, and the last of them may be what you are saying right now. Read the new message against them first: it is often an answer to your own last question, offer or claim (\"可以\", \"第二个\", \"为什么\"). Never answer it as if you had not said them, contradict them without saying so, or say the same thing again.",
@@ -273,7 +288,7 @@ func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandl
 		}
 	}
 	if len(mems) > 0 {
-		sys = append(sys, "What Alma remembers about the user from earlier conversations that relates to this message comes after it too. Use it the same way: a sender, topic or matter the user cares about there is not ignore.")
+		sys = append(sys, "What "+personalBrandName()+" remembers about the user from earlier conversations that relates to this message comes after it too. Use it the same way: a sender, topic or matter the user cares about there is not ignore.")
 	}
 	if autoHandle {
 		sys = append(sys, "- \"new_thread\": there is real work for the agent (draft a reply, research, schedule, follow up). Give a short title.\n- \"existing_thread\": it continues one of the listed conversations; give its id.")
@@ -319,7 +334,7 @@ func BuildTriagePrompt(m InboundMessage, candidates []TriageCandidate, autoHandl
 		lines = append(lines, "", "About the user (USER.md):", Clip(about, TriageAboutLimit))
 	}
 	if len(mems) > 0 {
-		lines = append(lines, "", "What Alma remembers about the user:")
+		lines = append(lines, "", "What "+personalBrandName()+" remembers about the user:")
 		for _, x := range mems {
 			lines = append(lines, "- "+Clip(x, TriageMemoryLimit))
 		}

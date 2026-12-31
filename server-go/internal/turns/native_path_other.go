@@ -26,10 +26,16 @@ func (w *nativeWorkspace) resolve(target string) (string, error) {
 		}
 		p = filepath.Join(home, p[1:])
 	}
+	var resolved string
 	if filepath.IsAbs(p) {
-		return filepath.Clean(p), nil
+		resolved = filepath.Clean(p)
+	} else {
+		resolved = filepath.Join(w.root, p)
 	}
-	return filepath.Join(w.root, p), nil
+	if err := checkBotPathAllowed(w.root, w.botConfigDir, resolved); err != nil {
+		return "", err
+	}
+	return resolved, nil
 }
 
 func (w *nativeWorkspace) rel(p string) string {

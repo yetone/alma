@@ -30,10 +30,18 @@ var rcSettingsTabs = map[string]bool{
 	"secrets": true, "personal": true, "bots": true, "permissions": true, "usage": true,
 }
 
+var etClientTabs = []string{"general", "computer", "secrets", "usage", "about"}
+
 // swTabShown is settingsTabShown for a's Settings window: on a remote
 // chat, only rcSettingsTabs; on a computer that is only a client, only
 // gd1ClientTabs.
 func (a *App) swTabShown(id string) bool {
+	if a.easytierMode {
+		return slices.Contains(etClientTabs, id)
+	}
+	if id == "computer" {
+		return false
+	}
 	if a.rc.parent != nil && !rcSettingsTabs[id] && id != "about" {
 		return false
 	}

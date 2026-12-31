@@ -12,6 +12,7 @@ import (
 // day it was made, so the bot went on answering with the one before
 // (Discord: aike888). A room asks the bot itself (botTurnModel).
 func (s *Server) botModelToChat(ctx context.Context, before, after *bots.BotProfile) {
+	s.syncBotNameToThread(ctx, before, after)
 	str := func(p *string) string {
 		if p == nil {
 			return ""
@@ -29,17 +30,18 @@ func (s *Server) botModelToChat(ctx context.Context, before, after *bots.BotProf
 		return
 	}
 	modelOf := func(b *bots.BotProfile) string {
-		if m := str(b.Model); m != "" {
+		if m, _ := s.botEffectiveModelAndEffort(ctx, b); m != "" {
 			return qualifyBotModel(ctx, db, m)
 		}
-		return s.defaultModelForBots(ctx)
+		return ""
 	}
 	model := modelOf(after)
 	if model == modelOf(before) {
 		model = ""
 	}
-	effort := str(after.ReasoningEffort)
-	if effort == str(before.ReasoningEffort) {
+	_, effort := s.botEffectiveModelAndEffort(ctx, after)
+	_, prevEffort := s.botEffectiveModelAndEffort(ctx, before)
+	if effort == prevEffort {
 		effort = ""
 	}
 	if err := s.botThreads.SetModel(ctx, chat, model, effort); err != nil {

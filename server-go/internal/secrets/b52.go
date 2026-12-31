@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 )
@@ -78,7 +79,16 @@ func (s *writes) del(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) e
 	if err != nil {
 		return err
 	}
-	res, err := d.ExecContext(r.Context(), `DELETE FROM "secrets" WHERE "secrets"."name" = ?`, name)
+	acct := ""
+	if acc := pixauth.AccountFromContext(r.Context()); acc != nil {
+		acct = acc.ID
+	}
+	var res sql.Result
+	if acct != "" {
+		res, err = d.ExecContext(r.Context(), `DELETE FROM "secrets" WHERE "secrets"."account_id" = ? AND "secrets"."name" = ?`, acct, name)
+	} else {
+		res, err = d.ExecContext(r.Context(), `DELETE FROM "secrets" WHERE "secrets"."name" = ?`, name)
+	}
 	if err != nil {
 		return httpx.ErrDefer
 	}
@@ -109,6 +119,7 @@ func (s *writes) post(w http.ResponseWriter, r *http.Request, body []byte, over 
 		return nil
 	}
 	value, hasValue := in.Get("value")
+	acc := pixauth.AccountFromContext(r.Context())
 	if hasValue {
 		v, isStr := value.(string)
 		if !isStr {
@@ -116,7 +127,7 @@ func (s *writes) post(w http.ResponseWriter, r *http.Request, body []byte, over 
 			return nil
 		}
 		if v != "" {
-			if s.key == nil || !ValuesInGo() {
+			if acc == nil && (s.key == nil || !ValuesInGo()) {
 				return httpx.ErrDefer // secretsService.set: safeStorage encrypts it
 			}
 			return s.set(w, r, in, name, v)
@@ -127,13 +138,23 @@ func (s *writes) post(w http.ResponseWriter, r *http.Request, body []byte, over 
 		return err
 	}
 	ctx := r.Context()
+	acct := ""
+	if acc != nil {
+		acct = acc.ID
+	}
 
 	// updateMeta(name, { note, env })
 	var note, env any
-	if err := d.QueryRowContext(ctx, `SELECT "note", "env" FROM "secrets" WHERE "secrets"."name" = ?`, name).Scan(&note, &env); err == sql.ErrNoRows {
+	var qerr error
+	if acct != "" {
+		qerr = d.QueryRowContext(ctx, `SELECT "note", "env" FROM "secrets" WHERE "secrets"."account_id" = ? AND "secrets"."name" = ?`, acct, name).Scan(&note, &env)
+	} else {
+		qerr = d.QueryRowContext(ctx, `SELECT "note", "env" FROM "secrets" WHERE "secrets"."name" = ?`, name).Scan(&note, &env)
+	}
+	if qerr == sql.ErrNoRows {
 		httpx.Error(w, r, 400, "No secret named "+name)
 		return nil
-	} else if err != nil {
+	} else if qerr != nil {
 		return httpx.ErrDefer
 	}
 	if !textOrNull(note) {
@@ -159,12 +180,18 @@ func (s *writes) post(w http.ResponseWriter, r *http.Request, body []byte, over 
 		envInt = 1
 	}
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
-	if _, err := d.ExecContext(ctx, `UPDATE "secrets" SET "note" = ?, "env" = ?, "updated_at" = ? WHERE "secrets"."name" = ?`,
-		note, envInt, now, name); err != nil {
+	if acct != "" {
+		_, err = d.ExecContext(ctx, `UPDATE "secrets" SET "note" = ?, "env" = ?, "updated_at" = ? WHERE "secrets"."account_id" = ? AND "secrets"."name" = ?`,
+			note, envInt, now, acct, name)
+	} else {
+		_, err = d.ExecContext(ctx, `UPDATE "secrets" SET "note" = ?, "env" = ?, "updated_at" = ? WHERE "secrets"."name" = ?`,
+			note, envInt, now, name)
+	}
+	if err != nil {
 		return httpx.ErrDefer
 	}
 	s.dropCache(ctx)
-	list, err := List(d)
+	list, err := ListForAccount(d, acct)
 	if err != nil {
 		return httpx.ErrDefer
 	}
@@ -191,15 +218,34 @@ func (s *writes) set(w http.ResponseWriter, r *http.Request, in *jsonx.Object, n
 		return err
 	}
 	ctx := r.Context()
-	stored, err := sealValue(Key(s.key()), value)
-	if err != nil {
-		return httpx.ErrDefer
+	acct := ""
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		acct = acc.ID
+	}
+	var rawKey string
+	if s.key != nil {
+		rawKey = s.key()
+	}
+	var stored string
+	if acct != "" {
+		stored = SealKey(Key(rawKey), value)
+	} else {
+		stored, err = sealValue(Key(rawKey), value)
+		if err != nil {
+			return httpx.ErrDefer
+		}
 	}
 	var note, env any
 	exists := true
-	if err := d.QueryRowContext(ctx, `SELECT "note", "env" FROM "secrets" WHERE "secrets"."name" = ?`, name).Scan(&note, &env); err == sql.ErrNoRows {
+	var qerr error
+	if acct != "" {
+		qerr = d.QueryRowContext(ctx, `SELECT "note", "env" FROM "secrets" WHERE "secrets"."account_id" = ? AND "secrets"."name" = ?`, acct, name).Scan(&note, &env)
+	} else {
+		qerr = d.QueryRowContext(ctx, `SELECT "note", "env" FROM "secrets" WHERE "secrets"."name" = ?`, name).Scan(&note, &env)
+	}
+	if qerr == sql.ErrNoRows {
 		exists = false
-	} else if err != nil {
+	} else if qerr != nil {
 		return httpx.ErrDefer
 	}
 	envOn := true
@@ -230,17 +276,27 @@ func (s *writes) set(w http.ResponseWriter, r *http.Request, in *jsonx.Object, n
 	}
 	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	if exists {
-		_, err = d.ExecContext(ctx, `UPDATE "secrets" SET "encrypted_value" = ?, "note" = ?, "env" = ?, "updated_at" = ? WHERE "secrets"."name" = ?`,
-			stored, note, envInt, now, name)
+		if acct != "" {
+			_, err = d.ExecContext(ctx, `UPDATE "secrets" SET "encrypted_value" = ?, "note" = ?, "env" = ?, "updated_at" = ? WHERE "secrets"."account_id" = ? AND "secrets"."name" = ?`,
+				stored, note, envInt, now, acct, name)
+		} else {
+			_, err = d.ExecContext(ctx, `UPDATE "secrets" SET "encrypted_value" = ?, "note" = ?, "env" = ?, "updated_at" = ? WHERE "secrets"."name" = ?`,
+				stored, note, envInt, now, name)
+		}
 	} else {
-		_, err = d.ExecContext(ctx, `INSERT INTO "secrets" ("name", "encrypted_value", "note", "env", "created_at", "updated_at") VALUES (?, ?, ?, ?, ?, ?)`,
-			name, stored, note, envInt, now, now)
+		if acct != "" {
+			_, err = d.ExecContext(ctx, `INSERT INTO "secrets" ("account_id", "name", "encrypted_value", "note", "env", "created_at", "updated_at") VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				acct, name, stored, note, envInt, now, now)
+		} else {
+			_, err = d.ExecContext(ctx, `INSERT INTO "secrets" ("name", "encrypted_value", "note", "env", "created_at", "updated_at") VALUES (?, ?, ?, ?, ?, ?)`,
+				name, stored, note, envInt, now, now)
+		}
 	}
 	if err != nil {
 		return httpx.ErrDefer
 	}
 	s.dropCache(ctx)
-	list, err := List(d)
+	list, err := ListForAccount(d, acct)
 	if err != nil {
 		httpx.Error(w, r, 400, "Failed to persist secret")
 		return nil

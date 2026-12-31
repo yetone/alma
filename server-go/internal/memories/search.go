@@ -30,6 +30,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/sqlitevec"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/toolgen"
@@ -563,6 +564,9 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 		if err != nil {
 			return err
 		}
+		if acc := pixauth.AccountFromContext(ctx); acc != nil {
+			results = filterMemoryResultsForUser(db, acc.ID, results)
+		}
 		out := jsonx.NewObject()
 		out.Set("results", results)
 		out.Set("originalQuery", jsonx.TrimJS(query))
@@ -623,6 +627,9 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 	if err != nil {
 		return err
 	}
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		results = filterMemoryResultsForUser(db, acc.ID, results)
+	}
 	out := jsonx.NewObject()
 	out.Set("results", results)
 	out.Set("originalQuery", jsonx.TrimJS(query))
@@ -632,3 +639,44 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, body []byte, ov
 	httpx.JSON(w, r, 200, out)
 	return nil
 }
+func filterMemoryResultsForUser(db *sql.DB, userID string, results []any) []any {
+	if userID == "" || len(results) == 0 {
+		return results
+	}
+	out := make([]any, 0, len(results))
+	for _, it := range results {
+		o, ok := it.(*jsonx.Object)
+		if !ok || o == nil {
+			continue
+		}
+		if u, ok := o.Val("userId").(string); ok && u != "" {
+			if u == userID {
+				out = append(out, it)
+			}
+			continue
+		}
+		if m, ok := jsonx.AsObject(o.Val("memory")); ok && m != nil {
+			if u, ok := m.Val("userId").(string); ok && u != "" {
+				if u == userID {
+					out = append(out, it)
+				}
+				continue
+			}
+		}
+		id, _ := o.Val("id").(string)
+		if id == "" {
+			if m, ok := jsonx.AsObject(o.Val("memory")); ok && m != nil {
+				id, _ = m.Val("id").(string)
+			}
+		}
+		if id == "" {
+			continue
+		}
+		var owner sql.NullString
+		if db.QueryRow(`SELECT "user_id" FROM "memories" WHERE "id" = ?`, id).Scan(&owner) == nil && owner.Valid && owner.String == userID {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+

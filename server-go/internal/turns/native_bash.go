@@ -540,6 +540,7 @@ func newBashSpawn(cfg *nodebridge.TurnNativeBash, root, command string, extra ma
 		vals := cfg.Secrets
 		sp.redact = func(text string) string { return redactStoredSecrets(vals, text) }
 	}
+	sp = wrapBashWithBwrap(sp, root, cfg, command, env)
 	return sp
 }
 

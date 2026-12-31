@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 )
 
 // activitySource is metadata.activitySource of the analyzer's memories.
@@ -33,12 +34,16 @@ const (
 )
 
 // memFilter picks memories by thread and by where they came from.
-type memFilter struct{ threadID, from string }
+type memFilter struct{ threadID, from, userID string }
 
 // where is the filter as a WHERE clause with a trailing space, or "".
 func (f memFilter) where() (string, []any) {
 	var conds []string
 	var args []any
+	if f.userID != "" {
+		conds = append(conds, `"user_id" = ?`)
+		args = append(args, f.userID)
+	}
 	if f.threadID != "" {
 		conds = append(conds, `"thread_id" = ?`)
 		args = append(args, f.threadID)
@@ -185,7 +190,11 @@ func (s *Service) clearFrom(w http.ResponseWriter, r *http.Request, body []byte,
 	if err != nil {
 		return err
 	}
-	where, args := memFilter{from: from}.where()
+	uid := ""
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		uid = acc.ID
+	}
+	where, args := memFilter{from: from, userID: uid}.where()
 	var n int64
 	if err := writeTx(ctx, db, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM memory_embeddings WHERE memory_id IN (SELECT "id" FROM "memories" `+where+`)`, args...); err != nil {

@@ -69,6 +69,10 @@ import (
 	"github.com/yetone/alma/server-go/internal/dingtalk"
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/discordbridge"
+	"github.com/yetone/alma/server-go/internal/easytier"
+	"github.com/yetone/alma/server-go/internal/vnc"
+	"github.com/yetone/alma/server-go/internal/devices"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 	"github.com/yetone/alma/server-go/internal/email"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/feishu"
@@ -247,6 +251,11 @@ type Server struct {
 	Cron          *cron.Service                   // nil while Node runs its own CronService
 	Heartbeat     *heartbeat.Service              // nil while Node runs its own heartbeat timer
 	Email         *email.Manager                  // nil while Node runs the IMAP runners
+	EasyTier      *easytier.Supervisor
+	VNCPool       *vnc.Pool
+	PixAuth       *pixauth.Service
+	Devices       *devices.Hub
+	wsOwners      tenantWSCache
 	Terminal      *terminal.Manager               // nil while Node owns the terminal sessions
 	Capture       *capturehost.Service            // G23: handed to each ready Node child
 	ClaudeSub     *claudesub.Service              // nil while Node owns the Claude subscription tokens
@@ -333,6 +342,8 @@ type Server struct {
 	titles             *threadshttp.Service      // go-bridge(title): threadshttp.TitleSchedulePath
 	botThreads         *threadshttp.Service      // initBots: reviveBotDM
 	botNewChatMu       sync.Mutex                // newBotChat: one at a time
+	deletingBots       sync.Map                  // recursion guard for bot->thread deletion
+	deletingThreads    sync.Map                  // recursion guard for thread->bot deletion
 	afterTurn          *afterturn.Service        // G5c: a Go turn's after-turn pipelines
 	toolGroupSummaries *toolgroupsummary.Service // persisted human-readable step summaries (Alma + Herdr)
 	slugs              *threadshttp.Service      // turn begin S1: threadshttp.SlugPath
@@ -654,7 +665,7 @@ func New(cfg Config) *Server {
 	if !nodebridge.SyncHubsOwned() { // G8 kill switch: Node's frames come through the upstream
 		s.SettingsW.Upstream = func() string { return "ws://" + s.Child.Addr() + "/ws/settings" }
 	}
-	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: s.Health.Invalidate}
+	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: s.Health.Invalidate, ClientWriteBlocked: isClientSettingsWriteBlocked}
 	s.SettingsW.OnClientMessage = s.Settings.OnClientMessage
 	s.SettingsW.OnUpstreamMessage = func(msg []byte) bool {
 		s.onNodeSettingsSync(msg)
@@ -702,6 +713,7 @@ func New(cfg Config) *Server {
 		s.limitResume.observe(frame)  // limitresume.go
 		s.TeamHost.ThreadEvent(frame) // G283: the members, while Node is idle
 		s.idleThreadHookEvent(frame)  // file-based thread.created/deleted while Node is idle
+		s.observeGrokBotThreadEvent(frame)
 	}
 	s.Threads.HiddenThread = s.lanes.Has    // after OnBroadcast: the orchestrator above hears a lane, no client does
 	s.Threads.LiveRooms = func() []string { // a room's members think in their lanes: it has no turn of its own
@@ -892,8 +904,15 @@ func New(cfg Config) *Server {
 		// B102: ACP turns run their agents in Go when the acp group is on.
 		if r.Enabled(acphost.Group) {
 			s.ACP = acphost.New(acphost.Deps{Hooks: acpHooks{s}, Threads: s.Threads, DB: s.DB,
-				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals, Secrets: s.acpSecrets,
-				LiveTurn: tr.StreamingTurn})
+				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals,
+				Secrets: s.acpSecrets, SecretsForThread: s.acpSecretsForThread, ExtraEnv: s.botBashEnv,
+				LiveTurn: tr.StreamingTurn,
+				BotID: func(ctx context.Context, threadID string) string {
+					if bot, _ := s.resolveTurnBot(ctx, threadID, "", ""); bot != nil {
+						return bot.ID
+					}
+					return ""
+				}})
 		}
 		tr.ACP = func() turns.ACPHost {
 			if s.ACP == nil {
@@ -1037,7 +1056,10 @@ func New(cfg Config) *Server {
 	threadlabels.Register(r, s.DB, s.settingsChannel())
 	ths := &threadshttp.Service{DB: s.DB, ThreadSync: s.Bridge.ThreadSync, Node: s.Bridge.ThreadsRT, NodeLong: s.Bridge.ThreadsRTLong, Tasks: s.agentTasks,
 		DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort, Production: childEnvValue(s.cfg.Child.Env, "NODE_ENV") == "production",
-		ThreadBotAuthor: s.botAuthorForThread, BotAuthorByID: s.botAuthorByID, SideChatCreated: s.sideChats.Add}
+		ThreadBotAuthor: s.botAuthorForThread, BotAuthorByID: s.botAuthorByID, SideChatCreated: s.sideChats.Add,
+		OnThreadCreated: s.onThreadCreatedForGrokBot,
+		OnThreadRenamed: s.onThreadRenamedForGrokBot,
+		OnThreadDeleted: s.onThreadDeletedForGrokBot}
 	ths.SnapshotWidget = func(ctx context.Context, threadID, existingID, filePath, title, desc string, assets []string) (string, int, string, string, string, error) {
 		if s.Cards == nil {
 			return "", 0, "", "", "", errors.New("cards service unavailable")
@@ -1715,6 +1737,80 @@ func New(cfg Config) *Server {
 	s.Discord = discord.New(dcCfg)
 	// B91: the /api/discord/* routes run here; Node keeps discord.js's caches.
 	s.Discord.Register(r)
+	s.EasyTier = easytier.New(easytier.ConfigFromEnv(cfg.ExecPath))
+	s.EasyTier.Register(r)
+	s.PixAuth = pixauth.NewService(pixauth.Config{
+		DB:         s.DB,
+		ConfigPath: os.Getenv("ALMA_SMTP_CONFIG"),
+		RequireEnv: os.Getenv("ALMA_AUTH_REQUIRED") == "1",
+	})
+	pixauth.Register(r, s.PixAuth)
+	accountFromReq := func(req *http.Request) string {
+		if acc := pixauth.AccountFromContext(req.Context()); acc != nil {
+			return acc.ID
+		}
+		return ""
+	}
+	s.VNCPool = vnc.NewPool(vnc.PoolConfig{})
+	vnc.RegisterPool(r, s.VNCPool, accountFromReq)
+	r.HandleWS(vnc.WSPath, vnc.Group, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		s.VNCPool.ServeWSForRequest(w, req, accountFromReq(req))
+	}))
+	s.Devices = devices.NewHub(devices.Config{
+		DB:                   s.DB,
+		ServerVersion:        cfg.BuildVersion,
+		BwrapEnabled:         os.Getenv("ALMA_BOT_BWRAP") == "1",
+		AccountIDFromRequest: accountFromReq,
+		VNCStatus: func() (bool, bool, bool) {
+			st := s.VNCPool.StatusFor("")
+			return st.Running, st.Takeover, st.Available
+		},
+		VNCReset: func() (any, error) {
+			mgr, err := s.VNCPool.Get("")
+			if err != nil {
+				return nil, err
+			}
+			return mgr.ResetProfile()
+		},
+		VNCRestart: func(ctx context.Context) (any, error) {
+			mgr, err := s.VNCPool.Get("")
+			if err != nil {
+				return nil, err
+			}
+			return mgr.Restart(ctx)
+		},
+		VNCStatusForAccount: func(accountID string) (bool, bool, bool) {
+			st := s.VNCPool.StatusFor(accountID)
+			return st.Running, st.Takeover, st.Available
+		},
+		VNCResetForAccount: func(accountID string) (any, error) {
+			mgr, err := s.VNCPool.Get(accountID)
+			if err != nil {
+				return nil, err
+			}
+			return mgr.ResetProfile()
+		},
+		VNCRestartForAccount: func(ctx context.Context, accountID string) (any, error) {
+			mgr, err := s.VNCPool.Get(accountID)
+			if err != nil {
+				return nil, err
+			}
+			return mgr.Restart(ctx)
+		},
+	})
+	devices.Register(r, s.Devices)
+	r.HandleWS(devices.WSPath, devices.Group, http.HandlerFunc(s.Devices.ServeWS))
+	r.HandleWS(devices.EgressWSPath, devices.Group, http.HandlerFunc(s.Devices.ServeEgressWS))
+	s.VNCPool.SetProxyURLForAccount(func(accountID string) string {
+		if p, err := s.Devices.EnsureAccountEgressProxy(accountID); err == nil {
+			return p
+		}
+		return ""
+	})
+	if err := s.Devices.StartEgressProxy(os.Getenv("ALMA_EGRESS_PROXY_ADDR")); err != nil {
+		log.Printf("[devices] egress proxy failed to bind: %v", err)
+	}
+	s.registerPixUpdates(r)
 	// The bot's brain (DiscordBridge) runs here too unless ALMA_NODE_DISCORD=1
 	// (internal/discordbridge; ownership is fixed at startup by the child env).
 	if discordbridge.Enabled() {
@@ -2472,6 +2568,13 @@ func New(cfg Config) *Server {
 		// cron back; the steps go there directly.
 		personalHost.CronStep = s.Cron.PersonalStep
 	}
+	s.initMultiTenancy(context.Background())
+	if s.Threads != nil && s.Threads.Channel != nil {
+		s.Threads.Channel.CanReceive = s.canReceiveThreadWS
+	}
+	if s.SmallWS != nil && s.SmallWS.Memory != nil {
+		s.SmallWS.Memory.CanReceive = s.canReceiveMemoryWS
+	}
 	if r.Enabled(heartbeat.Group) {
 		s.Heartbeat = &heartbeat.Service{Settings: s.Settings, Node: s.Bridge.Heartbeat, BodyFunc: cron.ReqBody,
 			Idle: func() bool { return s.idleFor("HEARTBEAT") }} // G22
@@ -2920,6 +3023,9 @@ func (s *Server) Run(ctx context.Context) error {
 	s.bootPending.Store(false)
 	s.parkerStart(ctx)  // G245: an unused Node is parked again
 	s.herdrGoStart(ctx) // G136
+	if s.EasyTier != nil && s.EasyTier.Enabled() {
+		s.EasyTier.Start(ctx)
+	}
 	s.resumeRoomLanes(ctx)
 	if s.swarms != nil {
 		s.swarms.Start() // G158
@@ -3164,6 +3270,15 @@ func (s *Server) stopServices(budget time.Duration) {
 	if s.herdrRT != nil {
 		stop("herdr", s.herdrRT.Stop) // G136
 	}
+	if s.EasyTier != nil {
+		stop("easytier", s.EasyTier.Close)
+	}
+	if s.VNCPool != nil {
+		stop("vnc", func() { s.VNCPool.StopAll() })
+	}
+	if s.Devices != nil {
+		stop("devices", s.Devices.Close)
+	}
 	if s.TeamHost != nil {
 		stop("team", s.TeamHost.Close)
 	}
@@ -3239,6 +3354,30 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // a web page, not a program of this computer
 	}
 	originguard.Seal(w.Header(), r)
+	if isClientReadOnlyBlocked(r) {
+		writeClientReadOnlyError(w, r)
+		return
+	}
+	if s.PixAuth != nil {
+		if acc, _, ok := s.PixAuth.AuthenticateRequest(r); ok {
+			r = r.WithContext(pixauth.WithAccount(r.Context(), acc))
+		}
+		if pixauth.AccountFromContext(r.Context()) == nil {
+			if acc, ok := s.authenticateTurnToken(r); ok {
+				r = r.WithContext(pixauth.WithAccount(r.Context(), acc))
+			}
+		}
+		if (s.PixAuth.ShouldEnforceOnRequest(r) && !pixauth.IsPublicPath(r.URL.Path) && pixauth.AccountFromContext(r.Context()) == nil) || s.shouldBlockUnauthenticatedLoopback(r) {
+			httpx.JSON(w, r, http.StatusUnauthorized, map[string]any{
+				"error": pixauth.ErrUnauthorized.Error(),
+				"code":  "AUTH_REQUIRED",
+			})
+			return
+		}
+		if s.checkTenantRequest(w, r) {
+			return
+		}
+	}
 	if idempotent.Applies(r) && !internalPrefix.MatchString(r.URL.Path) {
 		idempotent.Default.Serve(w, r, http.HandlerFunc(s.serve))
 		return
@@ -3708,6 +3847,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if rt := s.Registry.LookupWS(r); rt != nil {
+			if s.PixAuth != nil {
+				if acc, _, ok := s.PixAuth.AuthenticateRequest(r); ok {
+					r = r.WithContext(pixauth.WithAccount(r.Context(), acc))
+				}
+					needWSAuth := s.PixAuth.ShouldEnforceOnRequest(r) || (s.PixAuth.RequireLoginActive() && isProtectedLoopbackWSPath(r.URL.Path) && !s.isInternalTrustedRequest(r))
+					if needWSAuth && pixauth.AccountFromContext(r.Context()) == nil {
+					httpx.JSON(w, r, http.StatusUnauthorized, map[string]any{
+						"error": pixauth.ErrUnauthorized.Error(),
+						"code":  "AUTH_REQUIRED",
+					})
+					return
+				}
+				if s.checkTenantWSUpgrade(w, r) {
+					return
+				}
+			}
 			if isPhoneRequest(r.Header) {
 				s.Bridge.PhoneSeen()
 			}

@@ -12,6 +12,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/schema"
+	"github.com/yetone/alma/server-go/internal/settings"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 )
@@ -163,4 +164,87 @@ func TestServerBotPromptOverridesBashEnvAndExternalGroups(t *testing.T) {
 		t.Fatalf("enteredSends lost bot fields: took=%v got=%+v", took, got)
 	}
 	_ = jsonx.NewObject()
+}
+
+func TestServerBotAssignedAgentPromptAndFallbackModel(t *testing.T) {
+	ctx := context.Background()
+	db, dir := openBotsServerTestDB(t)
+	reg := bots.NewRegistry(func() *sql.DB { return db }, dir)
+	orch := bots.NewOrchestrator(reg)
+	svcSettings := &settings.Service{DB: func() *sql.DB { return db }}
+	if _, err := svcSettings.Mutate(ctx, func(st *jsonx.Object) error {
+		parsed, err := jsonx.Parse([]byte(`{
+			"enabled": true,
+			"profiles": [
+				{"id":"developer","name":"Developer","executionMode":"coder","summary":"Writes clean code","focus":["Go"],"prompt":"Always test changes.","model":"magpie:local/model-a","reasoningEffort":"low","enabled":true},
+				{"id":"researcher","name":"Researcher","executionMode":"general-purpose","summary":"Finds facts","focus":["research"],"prompt":"Cite primary sources.","enabled":true}
+			]
+		}`))
+		if err != nil {
+			return err
+		}
+		st.Set("agents", parsed)
+		return nil
+	}); err != nil {
+		t.Fatalf("seed settings.agents: %v", err)
+	}
+
+	s := &Server{
+		cfg:      Config{DataDir: dir},
+		db:       db,
+		Bots:     orch,
+		Settings: svcSettings,
+	}
+	if _, err := reg.EnsureDefaultBot(ctx, "th_main"); err != nil {
+		t.Fatalf("EnsureDefaultBot: %v", err)
+	}
+	devID := "developer"
+	custom, err := reg.CreateBot(ctx, bots.CreateBotInput{
+		Name:    "Code Buddy",
+		Slug:    "code-buddy",
+		AgentID: &devID,
+	})
+	if err != nil {
+		t.Fatalf("CreateBot: %v", err)
+	}
+	dmID := "th_code_dm"
+	if _, err := db.ExecContext(ctx, `INSERT INTO chat_threads (id, title, metadata, created_at, updated_at) VALUES (?, ?, ?, '2026-12-29T00:00:00.000Z', '2026-12-29T00:00:00.000Z')`,
+		dmID, "Code Buddy", `{"botDm":{"botId":"`+custom.ID+`","slug":"code-buddy"}}`); err != nil {
+		t.Fatal(err)
+	}
+
+	bp := s.botPromptOverrides(ctx, dmID, turnprep.EnteredSend{BotID: custom.ID})
+	if !strings.Contains(bp.IdentityPrompt, "ACTIVE BOT IDENTITY") || !strings.Contains(bp.IdentityPrompt, "ASSIGNED AGENT PROFILE") || !strings.Contains(bp.IdentityPrompt, "Always test changes.") {
+		t.Fatalf("custom bot prompt missing agent block: %q", bp.IdentityPrompt)
+	}
+	soul, _, tbID := s.threadBotPrompt(ctx, dmID)
+	if soul != custom.SoulPath || !strings.Contains(tbID, "ASSIGNED AGENT PROFILE") || !strings.Contains(tbID, "Always test changes.") {
+		t.Fatalf("threadBotPrompt missing agent block: soul=%q id=%q", soul, tbID)
+	}
+
+	gotModel, gotEffort := s.botAssignedModelAndEffort(ctx, custom)
+	if gotModel != "magpie:local/model-a" || gotEffort != "low" {
+		t.Fatalf("expected fallback agent model/effort, got model=%q effort=%q", gotModel, gotEffort)
+	}
+
+	resID := "researcher"
+	almaBot, err := reg.UpdateBot(ctx, bots.DefaultBotID, bots.UpdateBotInput{AgentID: &resID})
+	if err != nil {
+		t.Fatalf("UpdateBot alma: %v", err)
+	}
+	if almaBot.AgentID == nil || *almaBot.AgentID != "researcher" {
+		t.Fatalf("expected alma agentId=researcher, got %+v", almaBot.AgentID)
+	}
+	s.turnBots.clear("th_main")
+	almaBP := s.botPromptOverrides(ctx, "th_main", turnprep.EnteredSend{BotID: bots.DefaultBotID})
+	if almaBP.SoulPath != "" || almaBP.MemoryDir != "" {
+		t.Fatalf("expected default alma SoulPath/MemoryDir empty, got soul=%q mem=%q", almaBP.SoulPath, almaBP.MemoryDir)
+	}
+	if !strings.Contains(almaBP.IdentityPrompt, "ASSIGNED AGENT PROFILE") || !strings.Contains(almaBP.IdentityPrompt, "Cite primary sources.") {
+		t.Fatalf("expected default alma prompt to carry assigned agent, got %q", almaBP.IdentityPrompt)
+	}
+	aSoul, aMem, aID := s.threadBotPrompt(ctx, "th_main")
+	if aSoul != "" || aMem != "" || !strings.Contains(aID, "Cite primary sources.") {
+		t.Fatalf("threadBotPrompt for alma unexpected: soul=%q mem=%q id=%q", aSoul, aMem, aID)
+	}
 }

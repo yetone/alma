@@ -19,6 +19,10 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 	a.sbMotionTick(c)
 	a.f6.inSide = false
 	a.ux3Begin()          // ⌘1–9 (ux3_jump.go)
+	if a.easytierMode {
+		a.sbSimpleCard(c, p, op)
+		return
+	}
 	if a.hdsSidebarOn() { // herdr: the agents' sidebar (hds_sidebar.go)
 		a.rcRoot().hdsSidebar(c, p, op)
 		return
@@ -82,6 +86,10 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 	if border != (ui.Color{}) {
 		row.BorderWidth(1, 0, 0, 0).BorderColor(border)
 	}
+	if a.easytierMode {
+		a.pixSidebarFooter(c, p)
+		return
+	}
 	qq2006FooterSkin(row)
 	f := a.sbFootBegin(c, row, sbFootKey{pad[0], pad[1]})
 	if qq2006On() {
@@ -93,6 +101,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 		a.palMoreMenu(c, p, more)
 		a.qq2006FooterExtras(c, p)
 		a.sxSettingsChip(c, p)           // SettingsWindowChip ml-1 (sx_sidebar.go)
+		a.sbEasyTierChip(c, p)
 		a.ux28Pill(c, p)                 // ux28_snooze.go: Snoozed N
 		a.bgRunPill(c, p)                // ux_bg_runs.go: background sessions
 		a.ux38Pill(c, p)                 // ux38_archive.go: Archived N

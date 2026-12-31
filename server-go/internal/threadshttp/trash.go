@@ -15,6 +15,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/pixauth"
 )
 
 // threadTrashTables is THREAD_TRASH_TABLES (electron/database-sqlite.ts):
@@ -120,6 +121,11 @@ func trashThread(ctx context.Context, tx dbtx, row *jsonx.Object) (bool, error) 
 		id, title, str("workspace_id"), str("artifact_workspace_id"), count, dbrow.Now(), jsonx.MarshalString(payload))
 	if err != nil {
 		return false, err
+	}
+	if acc := pixauth.AccountFromContext(ctx); acc != nil {
+		_, _ = tx.ExecContext(ctx, `UPDATE thread_trash SET account_id = ? WHERE thread_id = ?`, acc.ID, id)
+	} else if owner, ok := row.Val("account_id").(string); ok && owner != "" {
+		_, _ = tx.ExecContext(ctx, `UPDATE thread_trash SET account_id = ? WHERE thread_id = ?`, owner, id)
 	}
 	return true, nil
 }

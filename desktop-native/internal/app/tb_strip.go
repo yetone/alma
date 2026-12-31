@@ -59,7 +59,7 @@ func (a *App) hdcStripTools(c *ui.Context, p *theme.Palette, room float32, needM
 // it sits on the title band, as the default theme's sits in its title row
 // (Discord: Alex).
 func (a *App) tbStripOn() bool {
-	return a.current != "" && !a.qwQuickChat()
+	return (a.current != "" || a.easytierMode) && !a.qwQuickChat()
 }
 
 // tbStrip is the breadcrumb, the meta and the tools, in the title row
@@ -83,6 +83,11 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 	rowR := row.Bounds()
 	rowW, laid := rowR.W, rowR.H > 0 // a pane dragged over the row leaves it no width at all
 	row.Children(func() {
+		if a.easytierMode {
+			a.pixHeaderPill(c, p)
+			tbStripRects = nil
+			return
+		}
 		sliver := laid && rowW < cvCrumbTitle+8+tbToolW // beside a panel dragged this wide: the title alone
 		a.cvCrumb(c, p, t, !laid || rowW >= cvCrumbTitle+8+tbToolW+48, sliver)
 		ui.Box(c).Grow(1).MinWidth(0)
@@ -241,7 +246,7 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 		if qq2006On() {
 			ui.Image(c, qqSprites().buddy).Size(14, 14).Shrink(0)
 		}
-		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && !room && proj {
+		if ws := a.threadProjectWS(t.ID); ws != nil && !pers && bot == nil && !room && proj && !a.easytierMode {
 			name := sbWsName(ws)
 			label := sbShowInProjectLabel()
 			b := ui.ButtonBase(c.Key("cv-crumb-proj")).Shrink(1).MinWidth(0).MaxWidth(cvCrumbProj).Label(name).Description(label).
@@ -265,7 +270,7 @@ func (a *App) cvCrumb(c *ui.Context, p *theme.Palette, t *api.Thread, proj, sliv
 			ui.Text(c, "/").FontSize(cvCrumbFs).LineHeight(cvCrumbLH).TextColor(p.MutedForeground.Alpha(.5)).Shrink(0)
 		}
 		if pers {
-			ui.Text(c, persName()).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).
+			ui.Text(c, a.persDisplayName()).FontSize(cvCrumbFs).LineHeight(cvCrumbLH).FontWeight(500).TextColor(p.Foreground).
 				MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 			return
 		}

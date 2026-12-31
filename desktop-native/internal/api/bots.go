@@ -54,9 +54,11 @@ type BotProfile struct {
 	Avatar          *string              `json:"avatar,omitempty"`
 	Color           string               `json:"color"`
 	Description     string               `json:"description"`
+	Category        string               `json:"category,omitempty"`
 	IsDefault       bool                 `json:"isDefault"`
 	SoulPath        string               `json:"soulPath"`
 	DmThreadID      *string              `json:"dmThreadId,omitempty"`
+	AgentID         *string              `json:"agentId,omitempty"`
 	Model           *string              `json:"model,omitempty"`
 	ReasoningEffort *string              `json:"reasoningEffort,omitempty"`
 	WorkspaceID     *string              `json:"workspaceId,omitempty"`
@@ -76,6 +78,18 @@ type BotChannelBinding struct {
 	ChatID   string `json:"chatId"`
 	Name     string `json:"name,omitempty"`
 	BotID    string `json:"botId,omitempty"`
+}
+
+// BotAgentOption is one server-configured managed agent selectable per bot.
+type BotAgentOption struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Category        string `json:"category,omitempty"`
+	ExecutionMode   string `json:"executionMode,omitempty"`
+	Summary         string `json:"summary,omitempty"`
+	Model           string `json:"model,omitempty"`
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	BuiltIn         bool   `json:"builtIn"`
 }
 
 // BotTemplate is a managed-agent-derived starter template for creating a bot.
@@ -218,6 +232,16 @@ func (c *Client) ListBotTemplates(ctx context.Context) ([]BotTemplate, error) {
 		return nil, err
 	}
 	return out.Templates, nil
+}
+
+func (c *Client) ListBotAgents(ctx context.Context) ([]BotAgentOption, error) {
+	var out struct {
+		Agents []BotAgentOption `json:"agents"`
+	}
+	if err := c.do(ctx, "GET", "/api/bots/agents", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Agents, nil
 }
 
 func (c *Client) CreateBot(ctx context.Context, body map[string]any) (*BotProfile, error) {

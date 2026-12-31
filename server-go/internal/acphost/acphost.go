@@ -66,9 +66,16 @@ type Deps struct {
 	// env ones go into each agent's launch env and every value is masked
 	// in its tool output. nil: none.
 	Secrets func() []secrets.Value
+	// SecretsForThread resolves Vault secrets scoped to threadID's owning account.
+	SecretsForThread func(threadID string) []secrets.Value
+	// ExtraEnv injects per-thread scoped vars (e.g. ALMA_BOT_ID, ALMA_TURN_TOKEN).
+	ExtraEnv func(ctx context.Context, threadID string) map[string]string
 	// LiveTurn: a turn of this server is streaming the thread's reply, and
 	// saves that reply itself. nil: none ever is.
 	LiveTurn func(threadID string) bool
+	// BotID resolves the non-default personal bot owning threadID ("" for
+	// default Alma or plain threads) so ACP launches inherit per-bot isolation.
+	BotID func(ctx context.Context, threadID string) string
 }
 
 // Host is the server's ACP host; one per server.
@@ -170,6 +177,16 @@ func New(d Deps) *Host {
 				}
 				return secrets.RedactValues(d.Secrets(), text)
 			}
+		}
+	}
+	if d.SecretsForThread != nil && md.SecretEnvForThread == nil {
+		md.SecretEnvForThread = func(threadID string) map[string]string {
+			return secrets.EnvValues(d.SecretsForThread(threadID))
+		}
+	}
+	if d.ExtraEnv != nil && md.ExtraEnv == nil {
+		md.ExtraEnv = func(threadID string) map[string]string {
+			return d.ExtraEnv(context.Background(), threadID)
 		}
 	}
 	if md.IdleLimits == nil && d.DB != nil {
@@ -364,8 +381,12 @@ func (h *Host) reportEffortLevels(ctx context.Context, providerID, modelID strin
 // setupSessionUpdateHandler: the thread's agent for the provider, the
 // thread's other agents stopped, its update hooks wired.
 func (h *Host) session(threadID, providerID string, c nodebridge.TurnACPConfig, source string) (*acp.Model, error) {
+	botID := ""
+	if h.d.BotID != nil {
+		botID = h.d.BotID(context.Background(), threadID)
+	}
 	s, err := h.mgr.GetOrCreate(threadID, providerID, acpsession.SessionConfig{
-		Command: c.Command, Args: c.Args, Cwd: c.Cwd, RequestThreadID: c.RequestThreadID,
+		Command: c.Command, Args: c.Args, Cwd: c.Cwd, BotID: botID, RequestThreadID: c.RequestThreadID,
 		AuthMethodID: c.AuthMethodID, APIProviderEnv: c.APIProviderEnv, LinkedProviderID: c.LinkedProviderID,
 		TargetModelID: c.TargetModelID, PassthroughModelIDs: c.PassthroughModelIDs, MCPServers: c.MCPServers,
 		SpawnCwd: c.SpawnCwd, StdinFirst: c.StdinFirst, AdditionalDirectories: c.AdditionalDirectories, Ephemeral: c.Ephemeral, CompactWindow: c.CompactWindow,

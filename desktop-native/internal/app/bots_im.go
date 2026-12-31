@@ -115,11 +115,18 @@ func (a *App) botIMSenderOf(ts *threadState, m *api.Message) botIMSender {
 	}
 	if raw := m.Metadata.Extra["botAuthor"]; len(raw) > 0 {
 		if s := botIMSenderOfRaw(raw); s.key != "" {
+			if a.easytierMode && (s.ran == almaHarness || strings.HasPrefix(s.ran, almaHarness+" · ")) {
+				s.ran = etBrandName + strings.TrimPrefix(s.ran, almaHarness)
+			}
 			return s
 		}
 	}
 	if b := a.botDMFor(ts.id); b != nil {
-		return botIMSenderOfMeta(botAuthorMetaOf(b))
+		s := botIMSenderOfMeta(botAuthorMetaOf(b))
+		if a.easytierMode && (s.ran == almaHarness || strings.HasPrefix(s.ran, almaHarness+" · ")) {
+			s.ran = etBrandName + strings.TrimPrefix(s.ran, almaHarness)
+		}
+		return s
 	}
 	return botIMSender{key: "bot"}
 }
@@ -608,6 +615,24 @@ func (a *App) botIMBubble(c *ui.Context, p *theme.Palette, ts *threadState, r *b
 		// message glared beside the stream's dark bubbles (yetone,
 		// 2026-12-22).
 		bg, fg = p.ChatUserBg, w3UserFg(p)
+		if a.easytierMode && r.dm {
+			if a.pixBotAccentMode() == "black" {
+				if p.Dark {
+					bg, fg = ui.Hex("#e4e4e7"), ui.Hex("#18181b")
+				} else {
+					bg, fg = ui.Hex("#18181b"), ui.Hex("#ffffff")
+				}
+			} else if dmBot := a.botDMFor(ts.id); dmBot != nil && strings.TrimSpace(dmBot.Color) != "" {
+				ac := botAccentColor(dmBot.Color, ui.Hex("#2563eb"))
+				lum := 0.299*float32(ac.R)/255 + 0.587*float32(ac.G)/255 + 0.114*float32(ac.B)/255
+				bg = ac
+				if lum > 0.62 {
+					fg = ui.Hex("#18181b")
+				} else {
+					fg = ui.Hex("#ffffff")
+				}
+			}
+		}
 	}
 	rad := [4]float32{botIMBubbleR, botIMBubbleR, botIMBubbleR, botIMBubbleR}
 	if r.tail {

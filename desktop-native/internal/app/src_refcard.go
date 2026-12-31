@@ -217,7 +217,7 @@ func (a *App) srcRefCardPopover(c *ui.Context, p *theme.Palette) {
 									line(i18n.T("mentions.thread.you", "You")+" ", op)
 								}
 								if la != "" {
-									line(i18n.T("mentions.thread.assistant", "Alma")+" ", la)
+									line(a.brandReplace(i18n.T("mentions.thread.assistant", "Alma"))+" ", la)
 								}
 							})
 						}

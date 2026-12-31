@@ -51,6 +51,9 @@ func (w *nativeWorkspace) glob(ctx context.Context, in *jsjson.Object) (any, err
 	if !ok {
 		return nil, errNativeFallback
 	}
+	if _, iso := isBotIsolatedRoot(w.root); iso && globPatternEscapes(pattern) {
+		return nil, &nativeToolError{Msg: "Access denied: this bot is isolated to its own workspace folder (" + w.root + ")"}
+	}
 	pats, ok := compileGlob(pattern)
 	if !ok {
 		return nil, errNativeFallback
@@ -93,6 +96,9 @@ func (w *nativeWorkspace) glob(ctx context.Context, in *jsjson.Object) (any, err
 	matches := make([]any, 0, len(found))
 	for _, rel := range found {
 		abs := filepath.Join(cwd, filepath.FromSlash(rel))
+		if err := checkBotPathAllowed(w.root, w.botConfigDir, abs); err != nil {
+			continue
+		}
 		st, err := os.Lstat(abs)
 		if err != nil {
 			return nil, errNativeFallback
