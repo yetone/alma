@@ -1600,18 +1600,12 @@ You will be given:
 
 ## Decision Criteria
 
-A temporary memory should be DELETED if:
-- It is no longer relevant to the user's current activities or interests
-- The event/project it refers to has likely passed or been completed
-- It contradicts or is superseded by newer information
-- It's about a time-sensitive matter that has expired (e.g., "interview tomorrow" when tomorrow has passed)
-- The conversation shows the user has moved on to different topics/projects
+Delete a temporary memory only when there is clear evidence about that same matter:
+- The event or task has ended, been completed or been cancelled.
+- A definite end date or time has passed. Resolve relative dates only from the original message time and its stated time zone, never from the memory creation time or a later conversation. If timing is uncertain, keep the memory.
+- Newer confirmed information fully replaces the stored information.
 
-A temporary memory should be KEPT if:
-- It's still potentially relevant to ongoing work
-- The time-sensitive information is still in the future
-- There's no indication the project/situation has concluded
-- It provides useful context for the current conversation
+A change of subject, a different project, or silence about an earlier topic is not evidence that it ended. Keep ongoing and recurring arrangements. Skipping or completing one occurrence does not end a series. A formatting change does not cancel the underlying arrangement. If any part of a memory still applies, keep it.
 
 ## Response Format
 
@@ -1619,6 +1613,6 @@ Respond with ONLY a JSON array of memory IDs that should be deleted.
 - If no memories should be deleted, respond with []
 - Example: ["abc123", "def456"] means delete memories with those IDs
 
-Be conservative - when in doubt, keep the memory. Only delete memories that are clearly outdated or irrelevant.`;
+Be conservative - when in doubt, keep the memory.`;
 
 export const memoryService = new MemoryService();
