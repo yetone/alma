@@ -624,20 +624,56 @@ func TestBotDMMarkdownReply(t *testing.T) {
 		if !tt.HasText("股票") || !tt.HasText("688008 澜起科技") {
 			t.Errorf("dark=%v: the table's cells are not cells of their own: %q", dark, texts)
 		}
-		// The whole table fits its bubble: a sideways wheel over it moves
-		// nothing. Before, the bubble stopped at 72%, the table scrolled
-		// inside it and its last column showed cut to "-96".
+		// The last column must be drawn. Reply Style can make the
+		// eight-column table slightly wider than the 760-wide window: if
+		// it then scrolls sideways, scrolling to the right must bring
+		// "今日市值变动" into 0..760; if it does not scroll, that column
+		// itself must not be clipped.
+		last, ok := tt.Find("今日市值变动")
+		if !ok {
+			t.Fatalf("dark=%v: last column 今日市值变动 is not drawn: %q", dark, tt.Texts())
+		}
 		head, ok := tt.Find("股票")
 		if !ok {
 			t.Fatalf("dark=%v: the table's header is not drawn", dark)
 		}
+		scrolled := false
 		for _, dx := range []float32{240, -240} {
 			tt.Wheel(head.X+head.W/2, head.Y+head.H/2, dx, 0)
 			botIMPump(tt)
-			if r, ok := tt.Find("股票"); !ok || r.X != head.X {
-				t.Errorf("dark=%v: the table scrolls sideways in its bubble (%v → %v): its columns are cut", dark, head, r)
+			if r, found := tt.Find("股票"); found && r.X != head.X {
+				scrolled = true
 				break
 			}
+		}
+		if scrolled {
+			inView := func() bool {
+				last, ok = tt.Find("今日市值变动")
+				return ok && last.X >= 0 && last.X+last.W <= 760
+			}
+			scroll := func(dx float32) {
+				anchor := head
+				if h, found := tt.Find("股票"); found {
+					anchor = h
+				} else if last, found := tt.Find("今日市值变动"); found {
+					anchor = last
+				}
+				tt.Wheel(anchor.X+anchor.W/2, anchor.Y+anchor.H/2, dx, 0)
+				botIMPump(tt)
+			}
+			for _, dx := range []float32{240, -240} {
+				for i := 0; i < 16 && !inView(); i++ {
+					scroll(dx)
+				}
+				if inView() {
+					break
+				}
+			}
+			if !inView() {
+				t.Errorf("dark=%v: after scrolling right, 今日市值变动 is not in 0..760: ok=%v rect=%v texts=%q", dark, ok, last, tt.Texts())
+			}
+		} else if last.X < 0 || last.X+last.W > 760 {
+			t.Errorf("dark=%v: 今日市值变动 is clipped: %v", dark, last)
 		}
 	}
 }
@@ -891,7 +927,7 @@ func TestBotRoomIMBubbleWidth(t *testing.T) {
 		// A long reply still wraps inside the bubble's 72%.
 		if r, ok := tt.Find(long); !ok {
 			t.Errorf("dark=%v: the long reply is missing: %q", dark, tt.Texts())
-		} else if r.W > 760*botIMMaxPct/100 || r.H < 2*botIMTextSize*botIMTextLH {
+		} else if size, lh := a.botIMType(theme.Light()); r.W > 760*botIMMaxPct/100 || r.H < 2*size*lh {
 			t.Errorf("dark=%v: the long reply is %.0fx%.0f, want wrapped inside %d%% of 760", dark, r.W, r.H, botIMMaxPct)
 		}
 		for _, s := range say {
@@ -1010,4 +1046,50 @@ func TestBotIMAttemptCompletion(t *testing.T) {
 	if strings.Contains(joined, "(no output)") {
 		t.Errorf("silent sentinel leaked into Bot IM stream: %q", texts)
 	}
+}
+
+// TestBotIMReplyStyleType: room and DM bubbles follow Settings → User
+// Interface → Reply Style, the same type ordinary chats use.
+func TestBotIMReplyStyleType(t *testing.T) {
+	a := New()
+	t.Cleanup(a.Close)
+	p := theme.Light()
+
+	size, lh := a.botIMType(p)
+	prose := a.msgMarkdown(p).prose.Theme
+	if size != prose.FontSize || lh != prose.LineHeight {
+		t.Fatalf("reading bubble type %v/%v, want prose %v/%v", size, lh, prose.FontSize, prose.LineHeight)
+	}
+	if size != msgProseSize || lh != msgProseLine {
+		t.Fatalf("reading bubble type %v/%v, want %v/%v", size, lh, float32(msgProseSize), float32(msgProseLine))
+	}
+
+	checkMarkdown := func(wantSize, wantLH float32) {
+		t.Helper()
+		tt := ui.NewTester(func(c *ui.Context) {
+			a.botIMMarkdownText(c, p, "im-md-reply-style", "hello **world**", 0)
+		}, 760, 420)
+		tt.Frame()
+		m := botIMMds[a]
+		if m == nil || m.o.Theme == nil {
+			t.Fatal("botIMMarkdownText did not build a markdown theme")
+		}
+		if m.o.Theme.FontSize != wantSize || m.o.Theme.LineHeight != wantLH {
+			t.Fatalf("markdown theme %v/%v, want %v/%v", m.o.Theme.FontSize, m.o.Theme.LineHeight, wantSize, wantLH)
+		}
+	}
+	checkMarkdown(size, lh)
+
+	a.settingsTree = map[string]any{"ui": map[string]any{"replyStyle": "classic"}}
+	size, lh = a.botIMType(p)
+	if a.md.Theme == nil {
+		t.Fatal("classic page theme is missing")
+	}
+	if size != a.md.Theme.FontSize || lh != a.md.Theme.LineHeight {
+		t.Fatalf("classic bubble type %v/%v, want page %v/%v", size, lh, a.md.Theme.FontSize, a.md.Theme.LineHeight)
+	}
+	if size == 15 {
+		t.Fatalf("classic bubble size is still 15")
+	}
+	checkMarkdown(size, lh)
 }
