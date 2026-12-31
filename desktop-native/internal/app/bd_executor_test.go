@@ -295,6 +295,60 @@ func TestBdExecutorComposer(t *testing.T) {
 	}
 }
 
+func TestBdFormSwitchThumb(t *testing.T) {
+	for _, start := range []bool{false, true} {
+		t.Run(fmt.Sprintf("on=%t", start), func(t *testing.T) {
+			const label = "Keep in To do"
+			on, changes := start, 0
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Width(300).Padding(12).Gap(10).Children(func() {
+					if bdFormSwitch(c, theme.Light(), "hold", label, on) {
+						on = !on
+						changes++
+					}
+					ui.Button(c, "Next")
+				})
+			}, 300, 100)
+			tt.SetRendering(false)
+			settle := func() {
+				tt.Frame()
+				tt.Advance(400 * time.Millisecond)
+				tt.Frame()
+			}
+			settle()
+			row, ok := tt.Find(label)
+			if !ok {
+				t.Fatal("missing switch")
+			}
+			// The track is flush right. Its thumb rests half a track
+			// height from the left or right edge, depending on the value.
+			thumb := row.X + row.W - mgSwitchW + mgSwitchH/2.0
+			if start {
+				thumb = row.X + row.W - mgSwitchH/2.0
+			}
+			// The second click hits the track where the thumb used to be.
+			want := start
+			for i, x := range []float32{thumb, thumb, row.X + 8, row.X + row.W/2} {
+				tt.ClickAt(x, row.Y+row.H/2)
+				settle()
+				want = !want
+				if changes != i+1 || on != want {
+					t.Fatalf("click %d at x=%.1f, row=%+v: %d changes, on=%t", i+1, x, row, changes, on)
+				}
+			}
+			tt.Key(0, ui.KeySpace)
+			settle()
+			if changes != 5 || on == start {
+				t.Fatal("Space did not toggle the focused row once")
+			}
+			tt.Key(0, ui.KeyTab)
+			if !tt.Focused("Next") {
+				t.Fatal("the switch has more than one Tab stop")
+			}
+		})
+	}
+}
+
 func TestBdExecutorEditAndHold(t *testing.T) {
 	h := newBdUITest(t, 380, true)
 	h.cards = []bdCard{{ID: "c", BoardID: "b", Title: "Review outline", Column: "todo", Agent: "codex"}}

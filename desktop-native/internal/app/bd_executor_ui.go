@@ -70,7 +70,8 @@ func bdFormSwitch(c *ui.Context, p *theme.Palette, key, label string, value bool
 	row := ui.ButtonBase(c.Key(key)).FillWidth().Gap(6.5).AlignItems(ui.Center).Label(label)
 	row.Children(func() {
 		ui.Text(c, label).Grow(1).MinWidth(0).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).TextAlign(ui.Start)
-		switchIn(c, p, ui.Row(c).Shrink(0).PassThrough(), value)
+		// The row owns the click, including over the track's thumb.
+		switchIn(c, p, ui.Row(c).Shrink(0).IgnoreInput(true), value)
 	})
 	return row.Clicked()
 }
