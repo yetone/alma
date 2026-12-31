@@ -733,7 +733,7 @@ func (a *App) provACPSource(c *ui.Context, p *theme.Palette, st *provState, prov
 	case len(list) == 0:
 		desc += " " + provT(emptyKey)
 	}
-	provRow(c, p, "apiprov", sRowSpec{title: provT("settings.providersUi.apiProvider"), desc: desc, control: func() {
+	provRow(c, p, "apiprov", sRowSpec{title: provT("settings.providersUi.apiProvider"), desc: desc, minTextW: 160, control: func() {
 		if v, ok := a.sw.rowSelect(c, p, "prov-acp-api-"+id, cur, opts); ok && v != cur {
 			var val any = v
 			if v == "none" {
