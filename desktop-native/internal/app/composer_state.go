@@ -119,12 +119,16 @@ type cmpState struct {
 	modelKbd  bool           // the highlight moved by key: scroll it into view
 	modelList ui.ListState   // the picker's rows: only those in view are built
 	modelRows []cmpModelItem // what modelList shows, for its Key
-	effortP   cmpHover
-	effortIn  bool
-	capsIn    bool
-	aspectIn  bool
-	capsP     cmpHover
-	aspectP   cmpHover
+	// The effort slider under the rows (composer_effort_slider.go), and
+	// whether the search field takes the keys back from it.
+	effortSl     cmpEffortSlide
+	modelRefocus bool
+	effortP      cmpHover
+	effortIn     bool
+	capsIn       bool
+	aspectIn     bool
+	capsP        cmpHover
+	aspectP      cmpHover
 
 	// The group whose models are open beside the picker (cmpCascade):
 	// modelInSub says the keys move in it, at modelSubHi (X: @Xezn_w).

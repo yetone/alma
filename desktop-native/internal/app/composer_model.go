@@ -273,8 +273,12 @@ func (a *App) cmpIsFavorite(k string) bool {
 	return false
 }
 
-// cmpModelMenu is PromptInputModelCombobox's PopoverContent: w-[300px],
-// the search row, then the list (min(n*45, 300) high, p-1).
+// cmpModelMenuW is the picker's width, and that of a group's models.
+const cmpModelMenuW = 320
+
+// cmpModelMenu is PromptInputModelCombobox's PopoverContent: the search
+// row, the list (min(n*45, 300) high, p-1), then the effort slider of the
+// model in use (composer_effort_slider.go).
 func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, key, cur string) {
 	if a.cmp.modelFor != key { // another pane's composer has it
 		return
@@ -285,12 +289,29 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 		if a.cmp.modelSub != "" {
 			a.cmpCloseSub()
 		}
+		a.cmp.effortSl, a.cmp.modelRefocus = cmpEffortSlide{}, false
 		return
 	}
 	const off = 4.0 // sideOffset 4
+	// The model in use, when it has levels for the slider to set. Quick
+	// Chat's composer has no reasoning control (composer.go).
+	effM := a.cmpModel(cur)
+	if !a.cmpSupportsReasoning(effM) || a.qwQuickChat() {
+		effM = nil
+	}
+	s := &a.cmp.effortSl
+	if s.key != key {
+		*s = cmpEffortSlide{key: key}
+	}
+	if open {
+		s.m = effM
+	} else {
+		effM = s.m // it goes with the foot it had, whatever was picked
+	}
+	aside := a.cmpEffortAside(c, key, effM)
 	ui.PopoverBase(c, anchor, &shown, func(panel ui.Element) {
-		panel.Margin(off, 0, 0, 0)
-		menuPanel(panel, p, 300).Padding(0)
+		panel.Margin(off, 0, 0, 0).MarginStart(aside)
+		menuPanel(panel, p, cmpModelMenuW).Padding(0)
 		_, wh := c.Size()
 		ab := anchor.Bounds()
 		if h := panel.Bounds().H; h > 0 {
@@ -299,6 +320,9 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 		h := a.cmp.modelH
 		if h == 0 {
 			h = 32.5 + 300
+			if effM != nil {
+				h += cmpEffFooterH
+			}
 		}
 		if ab.Y+ab.H+off+h > wh {
 			a.cmp.modelPres.menuPop(panel, open, 0, slide, 0, 1)
@@ -359,7 +383,7 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			ui.Row(c).Padding(0, 9.75).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, luSearch).Size(13, 13).TextColor(p.Foreground).Opacity(0.5).Margin(0, 6.5, 0, 0).Shrink(0)
 				prev := a.cmp.modelQ
-				ui.TextInputBase(c, &a.cmp.modelQ).PlainSelection().TextColor(p.Foreground).AutoFocus().
+				search := ui.TextInputBase(c, &a.cmp.modelQ).PlainSelection().TextColor(p.Foreground).AutoFocus().
 					Placeholder(i18n.T("chat.searchModels", "Search models…")).Grow(1).Height(32.5).
 					Padding(9.75, 0).Background(ui.Transparent).BorderWidth(0).FontSize(textSm).LineHeight(lhSm).
 					OnTextKey(func(k ui.TextKey) bool {
@@ -409,6 +433,14 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 							a.cmpCloseSub()
 						case (k.Key == ui.KeyRight || k.Key == ui.KeyEnter) && k.Mods == 0 && onGroup:
 							openSub(sel[a.cmp.modelHi], true)
+						case (k.Key == ui.KeyLeft || k.Key == ui.KeyRight) && k.Mods == 0 && !onGroup && effM != nil && a.cmp.modelQ == "":
+							// With nothing typed the side arrows have no caret
+							// to move: they step the effort slider.
+							d := 1
+							if k.Key == ui.KeyLeft {
+								d = -1
+							}
+							a.cmpStepEffort(key, effM, d)
 						case k.Key == ui.KeyEnter:
 							if a.cmp.modelHi < len(sel) {
 								a.cmpPickModel(key, items[sel[a.cmp.modelHi]].m.Key())
@@ -420,6 +452,10 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 						}
 						return true
 					})
+				if a.cmp.modelRefocus {
+					a.cmp.modelRefocus = false
+					search.Focus()
+				}
 				if a.cmp.modelQ != prev {
 					a.cmp.modelHi = 0
 					a.cmpCloseSub()
@@ -428,6 +464,9 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			if len(items) == 0 {
 				ui.Text(c, i18n.T("chat.noModelFound", "No model found.")).FontSize(textSm).LineHeight(lhSm).
 					TextColor(p.MutedForeground).TextAlign(ui.Center).Padding(19.5, 0)
+				if effM != nil {
+					a.cmpEffortFooter(c, p, key, effM)
+				}
 				return
 			}
 			hi := -1
@@ -436,7 +475,11 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			}
 			kbd := a.cmp.modelKbd
 			a.cmp.modelKbd = false
-			listH := cmpModelListH(items)
+			foot := float32(0)
+			if effM != nil {
+				foot = cmpEffFooterH
+			}
+			listH := cmpModelListRoom(cmpModelListH(items), foot, ab, wh)
 			// A List, not a Scroll of every row: with a few hundred models
 			// (OpenRouter) building them all each frame made the picker lag.
 			a.cmp.modelRows = items
@@ -478,40 +521,63 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 			// modelSubList, a panic that took the app down (X: @Xezn_w).
 			var subAnchor ui.Element
 			var subItem cmpModelItem
-			ui.List(c.Key("model-list"), &a.cmp.modelList, len(items), func(i int) {
-				if i >= len(items) {
-					return
-				}
-				it := items[i]
-				top, bottom := float32(0), float32(0)
-				if i == 0 {
-					top = 3.25
-				}
-				if i == len(items)-1 {
-					bottom = 3.25
-				}
-				if it.cmpIsHeader() {
-					hc := c.Key(fmt.Sprint("h", i, it.header))
-					ui.Column(hc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() { a.cmpModelHeader(hc, p, it) })
-					return
-				}
-				if it.group != "" {
-					gc := c.Key("g:" + it.group)
-					col := ui.Column(gc).FillWidth().Padding(top, 3.25, bottom, 3.25)
-					col.Children(func() {
-						isOpen := it.group == a.cmp.modelSub
-						row := a.cmpGroupRow(gc, p, it, i == hi && !isOpen, isOpen)
-						switch {
-						case row.Clicked() && !isOpen:
-							openSub(i, false)
-							a.cmp.modelCoyote.noteTrigger(it.group, px, py, ptrOK)
-						case row.Hovered() && !kbd:
-							if a.cmp.modelSub == "" || isOpen || leave() {
-								if !isOpen {
-									openSub(i, false)
-								}
+			list := ui.Box(c.Key("model-list-box")).Height(listH).FillWidth()
+			list.Children(func() {
+				ui.List(c.Key("model-list"), &a.cmp.modelList, len(items), func(i int) {
+					if i >= len(items) {
+						return
+					}
+					it := items[i]
+					top, bottom := float32(0), float32(0)
+					if i == 0 {
+						top = 3.25
+					}
+					if i == len(items)-1 {
+						bottom = 3.25
+					}
+					if it.cmpIsHeader() {
+						hc := c.Key(fmt.Sprint("h", i, it.header))
+						ui.Column(hc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() { a.cmpModelHeader(hc, p, it) })
+						return
+					}
+					if it.group != "" {
+						gc := c.Key("g:" + it.group)
+						col := ui.Column(gc).FillWidth().Padding(top, 3.25, bottom, 3.25)
+						col.Children(func() {
+							isOpen := it.group == a.cmp.modelSub
+							row := a.cmpGroupRow(gc, p, it, i == hi && !isOpen, isOpen)
+							switch {
+							case row.Clicked() && !isOpen:
+								openSub(i, false)
 								a.cmp.modelCoyote.noteTrigger(it.group, px, py, ptrOK)
+							case row.Hovered() && !kbd:
+								if a.cmp.modelSub == "" || isOpen || leave() {
+									if !isOpen {
+										openSub(i, false)
+									}
+									a.cmp.modelCoyote.noteTrigger(it.group, px, py, ptrOK)
+								}
+								for j, s := range sel {
+									if s == i && a.cmp.modelHi != j {
+										a.cmp.modelHi = j
+									}
+								}
 							}
+						})
+						if it.group == a.cmp.modelSub {
+							subAnchor, subItem = col, it
+						}
+						return
+					}
+					sec := "p:"
+					if it.fav {
+						sec = "f:"
+					}
+					rc := c.Key(sec + it.m.Key())
+					ui.Column(rc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() {
+						row := a.cmpModelRow(rc, p, key, it, it.m.Key() == cur, i == hi && !a.cmp.modelInSub)
+						if row.Hovered() && !kbd {
+							leave()
 							for j, s := range sel {
 								if s == i && a.cmp.modelHi != j {
 									a.cmp.modelHi = j
@@ -519,28 +585,12 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 							}
 						}
 					})
-					if it.group == a.cmp.modelSub {
-						subAnchor, subItem = col, it
-					}
-					return
-				}
-				sec := "p:"
-				if it.fav {
-					sec = "f:"
-				}
-				rc := c.Key(sec + it.m.Key())
-				ui.Column(rc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() {
-					row := a.cmpModelRow(rc, p, key, it, it.m.Key() == cur, i == hi && !a.cmp.modelInSub)
-					if row.Hovered() && !kbd {
-						leave()
-						for j, s := range sel {
-							if s == i && a.cmp.modelHi != j {
-								a.cmp.modelHi = j
-							}
-						}
-					}
-				})
-			}).Height(listH).FillWidth()
+				}).Height(listH).FillWidth()
+				cmpModelShades(c, p, &a.cmp.modelList)
+			})
+			if effM != nil {
+				a.cmpEffortFooter(c, p, key, effM)
+			}
 			// One menu of models: the group open now, beside its row while
 			// the list shows it (a group opened from none plays its enter).
 			subOn := subItem.group != "" && subItem.group == a.cmp.modelSub && subAnchor.Valid()
@@ -605,6 +655,19 @@ func cmpModelListH(items []cmpModelItem) float32 {
 	return min(total, 300)
 }
 
+// cmpModelListRoom is the list's height h, or what the roomier side of the
+// picker's button (ab, in a window wh high) leaves it beside the search row
+// and a foot: in a short window the rows scroll, and the search row and the
+// slider stay in view. Two rows always show.
+func cmpModelListRoom(h, foot float32, ab ui.Rect, wh float32) float32 {
+	if ab.H <= 0 || wh <= 0 {
+		return h // not laid out yet
+	}
+	const chrome = 32.5 + 1 + 2 + 4 + 8 // the search row, its rule, the edges, sideOffset and a margin
+	room := max(ab.Y, wh-ab.Y-ab.H) - chrome - foot
+	return min(h, max(room, 2*46))
+}
+
 func cmpModelSubH(ms []*api.CmpModel) float32 {
 	total := float32(6.5)
 	for _, m := range ms {
@@ -634,7 +697,7 @@ func (a *App) cmpModelSub(c *ui.Context, p *theme.Palette, anchor ui.Element, ke
 	panel := ui.PopoverBase(c.Key("model-sub"), anchor, &open, func(panel ui.Element) {
 		// Its first row lined up with the group's (the list's p-1 and the edge).
 		panel.AttachTo(anchor, ui.AnchorTopEnd, ui.AnchorTopStart).Margin(-4.25, 0, 0, 0).MarginStart(4)
-		menuPanel(panel, p, 300).Padding(0)
+		menuPanel(panel, p, cmpModelMenuW).Padding(0)
 		a.cmp.modelSubPres.menuPop(panel, true, -slide, 0, 0, 0)
 		a.cmp.modelSubRows = ms
 		a.cmp.modelSubList.Key = func(i int) any {
@@ -650,26 +713,29 @@ func (a *App) cmpModelSub(c *ui.Context, p *theme.Palette, anchor ui.Element, ke
 		}
 		panel.Children(func() {
 			listH := cmpModelSubH(ms)
-			ui.List(c.Key("model-sub-list"), &a.cmp.modelSubList, len(ms), func(i int) {
-				if i >= len(ms) {
-					return
-				}
-				m := ms[i]
-				top, bottom := float32(0), float32(0)
-				if i == 0 {
-					top = 3.25
-				}
-				if i == len(ms)-1 {
-					bottom = 3.25
-				}
-				rc := c.Key("s:" + m.Key())
-				ui.Column(rc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() {
-					row := a.cmpModelRow(rc, p, key, cmpModelItem{m: m, starred: a.cmpIsFavorite(m.Key())}, m.Key() == cur, i == a.cmp.modelSubHi)
-					if row.Hovered() && !kbd && a.cmp.modelSubHi != i {
-						a.cmp.modelSubHi = i
+			ui.Box(c.Key("model-sub-box")).Height(listH).FillWidth().Children(func() {
+				ui.List(c.Key("model-sub-list"), &a.cmp.modelSubList, len(ms), func(i int) {
+					if i >= len(ms) {
+						return
 					}
-				})
-			}).Height(listH).FillWidth()
+					m := ms[i]
+					top, bottom := float32(0), float32(0)
+					if i == 0 {
+						top = 3.25
+					}
+					if i == len(ms)-1 {
+						bottom = 3.25
+					}
+					rc := c.Key("s:" + m.Key())
+					ui.Column(rc).FillWidth().Padding(top, 3.25, bottom, 3.25).Children(func() {
+						row := a.cmpModelRow(rc, p, key, cmpModelItem{m: m, starred: a.cmpIsFavorite(m.Key())}, m.Key() == cur, i == a.cmp.modelSubHi)
+						if row.Hovered() && !kbd && a.cmp.modelSubHi != i {
+							a.cmp.modelSubHi = i
+						}
+					})
+				}).Height(listH).FillWidth()
+				cmpModelShades(c, p, &a.cmp.modelSubList)
+			})
 		})
 	})
 	if b := panel.Bounds(); b.W > 0 {
@@ -707,7 +773,7 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 			switch {
 			case it.fav:
 				ui.Box(c).Size(13, 13).Padding(1.625).Shrink(0).Children(func() {
-					ui.Icon(c, luStar).Size(9.75, 9.75).TextColor(p.MutedForeground)
+					ui.Icon(c, provStarFilled).Size(9.75, 9.75).TextColor(cmpStarFg(p))
 				})
 			case it.vsub:
 				if it.brand != "" && provBrand(it.brand) != nil {
@@ -733,8 +799,67 @@ func (a *App) cmpModelHeader(c *ui.Context, p *theme.Palette, it cmpModelItem) {
 	})
 }
 
-// cmpModelRow is one model: check, label with the star, then the
-// capability icons and the model id.
+// cmpStarFg is a favorite's star: the sidebar's amber, deeper on a light
+// menu where it would wash out.
+func cmpStarFg(p *theme.Palette) ui.Color {
+	if p.Dark {
+		return ui.Hex("#e3bd6e")
+	}
+	return ui.Hex("#cf9a35")
+}
+
+// cmpModelShades darkens the list's edges that have rows beyond them, the
+// more the further they go: it follows the scroll, with no fade of its own
+// to ask for frames each time a group's models open.
+func cmpModelShades(c *ui.Context, p *theme.Palette, s *ui.ListState) {
+	if w3On() {
+		return
+	}
+	const h = 9
+	ink := float32(.07)
+	if p.Dark {
+		ink = .28
+	}
+	off, content, view := s.Metrics()
+	if view <= 0 {
+		return
+	}
+	edge := func(key string, beyond float64, angle float32) (ui.Element, bool) {
+		if beyond < .5 {
+			return ui.Element{}, false
+		}
+		shade := ui.RGBA(0, 0, 0, ink*float32(min(beyond/h, 1)))
+		return ui.Box(c.Key(key)).Absolute().Left(0).Right(0).Height(h).PassThrough().IgnoreInput(true).
+			LinearGradient(ui.LinearGradient{From: shade, To: shade.Alpha(0), Angle: angle}), true
+	}
+	if e, ok := edge("shade-top", off, 180); ok {
+		e.Top(0)
+	}
+	if e, ok := edge("shade-bottom", content-view-off, 0); ok {
+		e.Bottom(0)
+	}
+}
+
+// cmpModelMark is the row's logo: the vendor the model's id names, else
+// its provider's.
+func cmpModelMark(c *ui.Context, p *theme.Palette, m *api.CmpModel, fg ui.Color) {
+	const size = 16
+	if _, _, brand := cmpVendor(m.ID); brand != "" {
+		if svg := provBrand(brand); svg != nil {
+			ui.Icon(c, svg).Size(size, size).Shrink(0).TextColor(fg)
+			return
+		}
+	}
+	if m.ProviderType == "" {
+		ui.Box(c).Size(size, size).Shrink(0)
+		return
+	}
+	provLogo(c, p, m.ProviderType, cmpIcon(m), size, fg)
+}
+
+// cmpModelRow is one model: its logo, its name over its id (in Favorites,
+// where no header says it, after its provider) and capabilities, and the
+// star. The one in use is filled.
 func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpModelItem, selected, highlighted bool) ui.Element {
 	m := it.m
 	label := cmpModelLabel(m)
@@ -742,59 +867,67 @@ func (a *App) cmpModelRow(c *ui.Context, p *theme.Palette, key string, it cmpMod
 	hovered := outer.Hovered()
 	starClicked := false
 	outer.Children(func() {
-		inner := ui.Row(c).Grow(1).Gap(6.5).Padding(4.875, 6.5).Radius(radiusSm).AlignItems(ui.Start)
+		inner := ui.Row(c).Grow(1).Gap(9).Padding(4.875, 4.875, 4.875, 8).Radius(mgRowRadius).AlignItems(ui.Center)
 		switch {
-		case highlighted:
-			inner.Background(p.Muted.Alpha(0.5))
+		case selected && highlighted:
+			inner.Background(p.Foreground.Alpha(.14))
 		case selected:
-			inner.Background(p.Muted.Alpha(0.6))
+			inner.Background(p.Foreground.Alpha(.1))
+		case highlighted:
+			inner.Background(p.Muted.Alpha(0.5)) // as the group rows and headers
 		}
 		inner.Children(func() {
-			ck := ui.Icon(c, luCheck).Size(13, 13).TextColor(p.PopoverForeground).Shrink(0).Margin(1.625, 0, 0, 0)
-			if !selected {
-				ck.Opacity(0)
+			fg := p.MutedForeground
+			if selected {
+				fg = p.PopoverForeground
 			}
-			ui.Column(c).Gap(1.625).Grow(1).Shrink(1).MinWidth(0).Children(func() {
-				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).TextColor(p.PopoverForeground).
-						TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-					tip := i18n.T("chat.modelPicker.favorite", "Add to favorites")
-					if it.starred {
-						tip = i18n.T("chat.modelPicker.unfavorite", "Remove from favorites")
-					}
-					sb := ui.ButtonBase(c).Padding(1.625).Radius(radiusXs).Shrink(0).Label(tip)
-					fg := p.MutedForeground.Alpha(0.7)
-					if it.starred {
-						fg = p.MutedForeground
-					}
-					if sb.Hovered() {
-						fg = p.Foreground
-					}
-					o := float32(0)
-					if it.starred || hovered {
-						o = 1
-					}
-					sb.Opacity(fadeValue(sb, cmpStarKey{}, o, hoverDuration)).Children(func() {
-						ic := luStar
-						if it.starred {
-							ic = provStarFilled
-						}
-						ui.Icon(c, ic).Size(11.375, 11.375).TextColor(fg)
-					})
-					if sb.Clicked() {
-						starClicked = true
-						a.provToggleFavorite(m.Key())
-					}
-				})
+			cmpModelMark(c, p, m, fg)
+			ui.Column(c).Gap(1).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+				ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.PopoverForeground).
+					TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
 				if d, ok := m.Description.(string); ok && d != "" {
 					ui.Text(c, d).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground.Alpha(0.8)).MaxLines(1).Ellipsis("…")
 				}
-				ui.Row(c).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(6.5).Children(func() {
+					if it.fav {
+						ui.Text(c, cmpProviderName(m)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+							MaxLines(1).Ellipsis("…").MaxWidth(110).Shrink(0)
+					}
+					ui.Text(c, m.ID).Font(theme.FontMono).FontSize(10.5).LineHeight(lhXs * textXs / 10.5).
+						TextColor(p.MutedForeground).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
 					cmpCapIcons(c, p, m.Capabilities)
-					ui.Text(c, m.ID).Font(theme.FontMono).FontSize(11).LineHeight(20.0 / 14).
-						TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 				})
 			})
+			tip := i18n.T("chat.modelPicker.favorite", "Add to favorites")
+			if it.starred {
+				tip = i18n.T("chat.modelPicker.unfavorite", "Remove from favorites")
+			}
+			sb := ui.ButtonBase(c).Size(24, 24).Radius(radiusSm).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Label(tip)
+			sfg := p.MutedForeground
+			if it.starred {
+				sfg = cmpStarFg(p)
+			}
+			if sb.Hovered() {
+				sb.Background(rowHover(p))
+				if !it.starred {
+					sfg = p.Foreground
+				}
+			}
+			o := float32(0)
+			if it.starred || hovered {
+				o = 1
+			}
+			sb.Opacity(fadeValue(sb, cmpStarKey{}, o, hoverDuration)).Children(func() {
+				ic := luStar
+				if it.starred {
+					ic = provStarFilled
+				}
+				ui.Icon(c, ic).Size(13, 13).TextColor(sfg)
+			})
+			if sb.Clicked() {
+				starClicked = true
+				a.provToggleFavorite(m.Key())
+			}
 		})
 	})
 	if outer.Clicked() && !starClicked {
