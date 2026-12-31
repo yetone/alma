@@ -2108,6 +2108,18 @@ export class CronService {
         const job = this.jobs.find(j => j.id === id);
         if (!job) return null;
         const merged = { ...job.payload, ...patch.payload };
+        // Like Go's updateRoutineOwner, taking a stored bot job back to Alma
+        // keeps only destinations explicitly chosen for the new owner.
+        if (patch.payload && isBotRoutine(job.payload) && !isBotRoutine(merged)) {
+            if (merged.botId != null && typeof merged.botId !== 'string') throw new Error('botId must be a bot ID or slug');
+            for (const key of ['botCheckIn', 'personalCheckIn', 'viaAgent'] as const) {
+                if (job.payload[key] || merged[key]) throw new Error('cannot change the bot of a check-in or personal agent routine');
+            }
+            for (const key of ['threadId', 'deliverTo', 'deliveryPlatform'] as const) {
+                if (!(key in patch.payload)) delete merged[key];
+            }
+            if (merged.threadId === null) delete merged.threadId;
+        }
         getDeliveryPlatform(merged);
         if ((this.pendingDispatches.has(id) || this.activeIsolatedGenerations.has(id)) && changesRunDestination(job, patch, merged)) {
             throw new CronDestinationBusy('Wait for the current run to finish before changing the bot or where results go.');

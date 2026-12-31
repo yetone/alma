@@ -799,6 +799,56 @@ describe('one-shot cron lifecycle', () => {
             restarted.stop();
         }
     });
+    function storedBotJob(extra: CronJobPayload = {}) {
+        const job = add();
+        const jobs = [...mocks.files.keys()].find(p => p.endsWith('jobs.json'))!;
+        const payload = {
+            botId: 'designer',
+            agentTurn: 'Review',
+            sourceThreadId: 'origin',
+            threadId: 'bot-dm',
+            deliverTo: 'old-channel',
+            deliveryPlatform: 'discord',
+            ...extra,
+        };
+        mocks.files.set(jobs, JSON.stringify([{ ...job, payload }]));
+        return job;
+    }
+    it('does not send an inherited bot routine to the former channel after an owner-only edit', async () => {
+        const { id } = storedBotJob();
+        const send = vi.fn();
+        service.setSendToDiscord(send);
+        service.updateJob(id, { executionMode: 'isolated', payload: { botId: '' } });
+        await service.runJobNow(id);
+        complete(id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).not.toHaveBeenCalled();
+        const payload = service.listJobs()[0].payload;
+        expect(payload.sourceThreadId).toBe('origin');
+        expect(payload.threadId).toBeUndefined();
+        expect(payload.deliverTo).toBeUndefined();
+        expect(payload.deliveryPlatform).toBeUndefined();
+    });
+    it('keeps the explicit destination when taking an inherited bot routine back to Alma', () => {
+        const { id } = storedBotJob();
+        const payload = { botId: 'alma', threadId: 'new-chat', deliverTo: 'new-channel', deliveryPlatform: 'feishu' as const };
+        expect(service.updateJob(id, { payload })?.payload).toMatchObject(payload);
+    });
+    it('uses the default platform for a new address without inheriting the old bot platform', async () => {
+        const { id } = storedBotJob();
+        const send = vi.fn();
+        service.setSendToTelegram(send);
+        service.updateJob(id, { executionMode: 'isolated', payload: { botId: 'alma', deliverTo: 'new-chat' } });
+        await service.runJobNow(id);
+        complete(id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(send).toHaveBeenCalledWith('new-chat', 'Reminder delivered');
+    });
+    it.each(['botCheckIn', 'personalCheckIn', 'viaAgent'] as const)('refuses to reassign an inherited %s routine', flag => {
+        const { id, name } = storedBotJob({ [flag]: true });
+        expect(() => service.updateJob(id, { name: 'changed', payload: { botId: '', [flag]: false } })).toThrow(/check-in or personal agent/);
+        expect(service.listJobs()[0]).toMatchObject({ name, payload: { botId: 'designer', [flag]: true, deliverTo: 'old-channel' } });
+    });
     it.each(['main', 'isolated'] as const)('keeps the %s destination while connecting and running', async mode => {
         const job = add(mode);
         const send = vi.fn();
