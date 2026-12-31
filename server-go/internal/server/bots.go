@@ -25,6 +25,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
+	"github.com/yetone/alma/server-go/internal/nooutput"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -1224,6 +1225,21 @@ func extractTextParts(msg *jsonx.Object) string {
 		if s, ok := po.Val("text").(string); ok && strings.TrimSpace(s) != "" {
 			xs = append(xs, s)
 		}
+	}
+	// Multi-step tool-calling turns (e.g. ACP/Gemini) can emit standalone
+	// "(no output)" text parts between tool calls before the real final
+	// reply. Drop non-final whole-sentinel parts so they neither leak into
+	// the room nor trigger OpensQuiet to discard the final reply; keep the
+	// last text part intact so an actual quiet verdict still suppresses it.
+	if len(xs) > 1 {
+		kept := xs[:0]
+		for i, s := range xs {
+			if i < len(xs)-1 && nooutput.IsWholeSentinel(s) {
+				continue
+			}
+			kept = append(kept, s)
+		}
+		xs = kept
 	}
 	text := strings.TrimSpace(xmas.Strip(strings.Join(xs, "\n")))
 	if len(completions) == 0 {
