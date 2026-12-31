@@ -7741,6 +7741,10 @@ Environment:
             const i = rest.indexOf(name);
             if (i < 0) return undefined;
             const v = rest[i + 1];
+            if (v === '--op' || v === '--squad') {
+                console.error(`Error: ${name} needs a value before ${v}`);
+                process.exit(1);
+            }
             rest.splice(i, 2);
             return v;
         };
@@ -7813,7 +7817,7 @@ Agents: alma, claude, codex, pi, omp, agy, opencode (pi, omp and opencode launch
         Run \`alma legion agents\` for IDs. Omitting --model picks its first enabled model.
 Bases: pass "local" (or "here"/"this") for this computer — do not pass your local hostname;
        "auto" picks by load/toolchain; or pass a paired remote computer's id/label from \`alma legion bases\`.
-Without --squad: the squad of the project this folder is in.`;
+Without --squad: the squad of the project this folder is in. For a shared name, use the squad ID.`;
         if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
             console.log(usage);
             return;
@@ -7829,6 +7833,23 @@ To edit, keep updatedAt in the output of show --json, edit graph, then pass that
 Use --file - for UTF-8 JSON on stdin. Submit a string, object or array up to 32 KiB.
 Run \`alma legion deploy\` as usual. The server starts eligible members automatically.`);
             return;
+        }
+        // Check explicit targets before consuming switches such as --new or
+        // --json. A missing value must never select the current conversation
+        // or project instead. Graph and formation check their own options.
+        if (sub !== 'graph' && sub !== 'formation') {
+            for (const name of ['--squad', '--op']) {
+                if (rest.some(a => a.startsWith(name + '='))) {
+                    console.error(`Error: use ${name} <id> with a space`);
+                    process.exit(1);
+                }
+                const i = rest.indexOf(name);
+                if (i < 0) continue;
+                if (i !== rest.lastIndexOf(name) || !rest[i + 1]?.trim() || rest[i + 1].startsWith('--')) {
+                    console.error(`Error: pass ${name} once with a non-empty value`);
+                    process.exit(1);
+                }
+            }
         }
         const pane = herdrChatPane();
         const self = process.env.ALMA_THREAD_ID ? `alma:${process.env.ALMA_THREAD_ID}` : pane ? `herdr:${pane}` : undefined;
@@ -8124,17 +8145,19 @@ Run \`alma legion deploy\` as usual. The server starts eligible members automati
             }
             return rest.join(' ');
         };
-        const opRef = () => {
+        // Preserve the caller even when a member supplies --op. A reference
+        // to an operation alone does not make the caller its commander.
+        const opRef0 = () => {
             const op = opFlag();
-            if (!op && !self) {
+            return op ? { op, ref: self } : self ? { lead: self } : null;
+        };
+        const opRef = () => {
+            const target = opRef0();
+            if (!target) {
                 console.error('Error: run this in the commander’s conversation, or pass --op <id>.');
                 process.exit(1);
             }
-            return { op, lead: op ? undefined : self };
-        };
-        const opRef0 = () => {
-            const op = opFlag();
-            return op || self ? { op, lead: op ? undefined : self } : null;
+            return target;
         };
         if (sub === 'graph' || sub === 'formation') {
             const action = sub === 'graph' ? rest.shift() : 'formation';
@@ -8285,9 +8308,9 @@ Run \`alma legion deploy\` as usual. The server starts eligible members automati
             return lines.join('\n');
         };
         if (sub === 'spawn') {
+            const r = opRef();
             const callsign = rest.shift();
             const title = flag('--title');
-            const r = opRef();
             const text = textArg().trim();
             if (!callsign || !text) {
                 console.error('Usage: alma legion spawn <callsign> "<its piece>" [--title T] [--file F|-]');
@@ -8426,9 +8449,9 @@ Run \`alma legion deploy\` as usual. The server starts eligible members automati
             return;
         }
         if (sub === 'take') {
+            const r = opRef();
             const callsign = rest.shift();
             const tests = flag('--tests');
-            const r = opRef();
             const v = await call('POST', '/api/legion/take', { ...r, callsign, dir: flag('--dir') ?? rest[0], tests });
             console.log(json ? JSON.stringify(v, null, 2) : 'Taken.');
             return;
@@ -8451,27 +8474,27 @@ Run \`alma legion deploy\` as usual. The server starts eligible members automati
             return;
         }
         if (sub === 'ask') {
+            const r = opRef();
             const callsign = rest.shift();
             const options = flags('--option');
-            const r = opRef();
             const o = await call('POST', '/api/legion/ask', { ...r, callsign, text: textArg(), options });
             console.log(json ? JSON.stringify(o, null, 2) : `Asked (${o.ask}). The answer comes back to you as a message; keep the rest moving. If the user answers in this conversation instead, close it: alma legion answered ${o.ask} "<their answer>"`);
             return;
         }
         if (sub === 'answered') {
+            const r = opRef();
             const ask = rest.shift();
             if (!ask) {
                 console.error('Usage: alma legion answered <id> "<their answer>"');
                 process.exit(1);
             }
-            const r = opRef();
             const v = await call('POST', '/api/legion/answered', { ...r, ask, text: textArg() });
             console.log(json ? JSON.stringify(v, null, 2) : 'Closed.');
             return;
         }
         if (sub === 'lesson') {
-            const callsign = rest.shift();
             const r = opRef();
+            const callsign = rest.shift();
             const v = await call('POST', '/api/legion/lesson', { ...r, callsign, text: textArg() });
             console.log(json ? JSON.stringify(v, null, 2) : `Recorded: ${cap(callsign)} has been sent back ${v.op.reworks[callsign] ?? 1} time(s).`);
             return;

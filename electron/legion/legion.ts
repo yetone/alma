@@ -332,9 +332,12 @@ export class LegionService {
         const k = str(v);
         const all = this.store.squads;
         if (k) {
-            const s = all.find(x => x.id === k) ?? all.find(x => x.name.toLowerCase() === k.toLowerCase());
-            if (!s) throw new LegionError(404, `no squad ${k}`);
-            return s;
+            const byId = all.find(x => x.id === k);
+            if (byId) return byId;
+            const matches = all.filter(x => x.name.toLowerCase() === k.toLowerCase());
+            if (!matches.length) throw new LegionError(404, `no squad ${k}`);
+            if (matches.length > 1) throw new LegionError(409, 'several squads have this name, pass --squad with the squad ID');
+            return matches[0];
         }
         if (cwd) {
             const s = squadAt(all, cwd);

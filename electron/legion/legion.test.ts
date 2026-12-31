@@ -196,6 +196,18 @@ describe('LegionService', () => {
     });
     afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+    it('requires an ID for ambiguous squad names when changing formation or deploying', async () => {
+        const first = svc.createSquad({ projectId: 'p1', name: 'Shop' });
+        expect(svc.squad({ squad: 'shop' }).id).toBe(first.id);
+        const other = svc.createSquad({ cwd: dir, name: 'SHOP' });
+        expect(() => svc.updateSquad({ squad: 'shop', formation: 'cover' })).toThrow(/squad ID/);
+        await expect(svc.deploy({ squad: 'Shop', cwd: proj, task: 'Login' })).rejects.toThrow(/squad ID/);
+        expect(leads).toHaveLength(0);
+        expect(svc.squad({ cwd: proj })).toMatchObject({ id: first.id, formation: 'relay' });
+        svc.updateSquad({ squad: first.id, name: other.id });
+        expect(svc.updateSquad({ squad: other.id, formation: 'cover' })).toMatchObject({ id: other.id, formation: 'cover' });
+    });
+
     it('never substitutes an old formation for a graph, but a saved, unselected graph is harmless', async () => {
         expect(() => svc.createSquad({ projectId: 'p1', formation: 'graph' })).toThrow(/Go Legion/);
         const squad = svc.createSquad({ projectId: 'p1' }).id;

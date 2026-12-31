@@ -218,6 +218,41 @@ describe('alma legion graph', () => {
         await expect(legion(['graph', 'validate', '--squad', 'web'])).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('cycle') });
     });
 
+    it('keeps a member’s identity on commander actions that name the operation', async () => {
+        const self = { HERDR_PANE_ID: 'p2' };
+        for (const args of [['pause'], ['stop'], ['ask', 'me', 'Ready?'], ['debrief', '--end', 'Cancel']]) {
+            reply({ error: 'graph members cannot command an operation' }, 403);
+            await expect(legion([...args, '--op', 'op_1'], self)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('graph members') });
+        }
+        expect(requests).toEqual([
+            ['POST', '/api/legion/pause', { op: 'op_1', ref: 'herdr:p2', self: 'herdr:p2', paused: true }],
+            ['POST', '/api/legion/stop', { op: 'op_1', ref: 'herdr:p2', self: 'herdr:p2' }],
+            ['POST', '/api/legion/ask', { op: 'op_1', ref: 'herdr:p2', callsign: 'me', text: 'Ready?', options: [] }],
+            ['POST', '/api/legion/debrief', { op: 'op_1', lead: 'herdr:p2', end: 'Cancel', rework: [], signoff: false }],
+        ]);
+        reply({ ask: 'question' });
+        await legion(['ask', '--op', 'op_1', 'me', 'Ready?'], { ALMA_THREAD_ID: 'lead' });
+        expect(requests.at(-1)).toEqual(['POST', '/api/legion/ask', { op: 'op_1', ref: 'alma:lead', callsign: 'me', text: 'Ready?', options: [] }]);
+    });
+
+    it('never falls back to the current project or operation on an incomplete target', async () => {
+        for (const args of [
+            ['deploy', '--new', 'Login', '--squad'],
+            ['deploy', '--squad', '--new', 'Login', 'flow'],
+            ['deploy', '--squad=web', 'Login'],
+            ['deploy', '--squad', 'web', '--squad', 'api', 'Login'],
+            ['orders', '--squad', ' ', '--budget', '10'],
+            ['debrief', '--end', 'Cancel', '--op'],
+            ['debrief', '--end', '--op', 'op_1'],
+            ['debrief', '--end', 'Cancel', '--op=op_1'],
+            ['stop', '--op', 'op_1', '--op', 'op_2'],
+            ['resume', '--op', '--json'],
+        ]) {
+            await expect(legion(args, { ALMA_THREAD_ID: 'commander' })).rejects.toMatchObject({ code: 1, stderr: expect.stringMatching(/--op|--squad/) });
+        }
+        expect(requests).toEqual([]);
+    });
+
     it.each([
         ['status', '--op'],
         ['rework api --op op_1', '--why'],
