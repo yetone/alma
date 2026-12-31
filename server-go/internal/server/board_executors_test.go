@@ -590,6 +590,66 @@ func TestBoardRoomLiveWorkerWins(t *testing.T) {
 	if err != nil || g.Tasks[0].Status != "running" || len(h.turns) > 0 {
 		t.Fatalf("inspection replayed completion %+v %v", g, err)
 	}
+	// Manually fixing the task leaves its parent goal open. The board
+	// should direct the user to the room until the goal is reviewed.
+	change("done")
+	if got, err := e.Inspect(ctx, run); err != nil || got.Status != "waiting" || !strings.Contains(got.Result, "goal") {
+		t.Fatalf("unfinished goal after manual recovery %+v %v", got, err)
+	}
+	if err := e.Approve(ctx, run); err == nil {
+		t.Fatal("accepted a goal still executing in its room")
+	}
+	if _, err := o.Goals.SetGoalStatus(ctx, id, "review"); err != nil {
+		t.Fatal(err)
+	}
+	review, err := e.Inspect(ctx, run)
+	if err != nil || review.Status != "review" || len(h.turns) > 0 {
+		t.Fatalf("recovered room %+v %v", review, err)
+	}
+	if err := e.Approve(ctx, review); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBoardRoomWaitingForTaskReview(t *testing.T) {
+	ctx := t.Context()
+	e, h, b := boardBots(t)
+	o := e.s.Bots
+	room, err := o.CreateRoom(ctx, bots.CreateRoomInput{Title: "Delivery", MemberBotIDs: []string{b.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := room.ThreadID
+	goal, err := o.Goals.UpsertGoal(ctx, id, bots.UpsertGoalInput{Title: "Release", Status: "executing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, err := o.Goals.AddTask(ctx, id, bots.AddGoalTaskInput{Title: "Draft", OwnerBotID: b.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.Goals.AddTask(ctx, id, bots.AddGoalTaskInput{Title: "Publish", OwnerBotID: b.ID, DependsOn: []string{one.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	review, summary := "review", "Ready to publish"
+	if _, err := o.Goals.UpdateTask(ctx, one.ID, bots.UpdateGoalTaskInput{Status: &review, ResultSummary: &summary}); err != nil {
+		t.Fatal(err)
+	}
+	ref := board.Execution{Kind: "room", GoalID: goal.ID}
+	if got, err := e.Inspect(ctx, ref); err != nil || got.Status != "waiting" || !strings.Contains(got.Result, summary) || len(h.turns) != 0 {
+		t.Fatalf("waiting for review %+v %v", got, err)
+	}
+	task, err := e.Inspect(ctx, board.Execution{Kind: "room", TaskID: one.ID})
+	if err != nil || task.Status != "review" || task.Result != summary {
+		t.Fatalf("individual task %+v %v", task, err)
+	}
+	if err := e.Approve(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	h.next(t)
+	if got, err := e.Inspect(ctx, ref); err != nil || got.Status != "running" || len(h.turns) != 0 {
+		t.Fatalf("after task approval %+v %v", got, err)
+	}
 }
 
 func TestBoardRoomRetryClosedTask(t *testing.T) {

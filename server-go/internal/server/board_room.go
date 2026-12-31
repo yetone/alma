@@ -153,7 +153,7 @@ func (e boardExecutors) roomDiscussion(ctx context.Context, room *bots.BotRoomSu
 // the card a retry only once its other live runs have settled.
 func (e boardExecutors) roomProgress(ctx context.Context, room *bots.BotRoomSummary, goal *bots.BotGoal, v *board.Execution) {
 	var results, failures []string
-	var running, waiting, pending, blocked bool
+	var running, waiting, pending, blocked, reviewing bool
 	for _, t := range slices.Backward(goal.Tasks) {
 		if len(goal.Tasks) == 1 {
 			if t.RunID != nil {
@@ -213,6 +213,8 @@ func (e boardExecutors) roomProgress(ctx context.Context, room *bots.BotRoomSumm
 			}
 		case "todo":
 			pending = true
+		case "review":
+			reviewing = true
 		}
 	}
 	v.Result = strings.Join(results, "\n")
@@ -235,8 +237,14 @@ func (e boardExecutors) roomProgress(ctx context.Context, room *bots.BotRoomSumm
 		v.Status = "running"
 	case goal.Status == "planning" || (v.TaskID != "" && pending):
 		v.Status = "todo"
-	case goal.Status == "review" && pending:
+	case pending && (goal.Status == "review" || reviewing):
+		// An upstream task in review cannot release its dependents.
 		v.Status = "waiting"
+	case goal.Status == "executing" && !pending && len(goal.Tasks) != 0:
+		// Manually marking the last task done after a missed callback
+		// can leave the goal open. Reading the card must not close it.
+		v.Status = "waiting"
+		v.Result = strings.TrimSpace("Confirm the goal status in the room\n\n" + v.Result)
 	default:
 		v.Status = "running"
 	}
