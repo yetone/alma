@@ -125,7 +125,12 @@ func redactSegment(text string) (string, bool) {
 		keep := credentialKeeps[i]
 		out = re.ReplaceAllStringFunc(out, func(m string) string { return masked(m, keep) })
 	}
-	out = replaceSubmatches(bearerSecretRe, out, func(g []string) string { return g[1] + masked(g[2], 4) })
+	out = replaceSubmatches(bearerSecretRe, out, func(g []string) string {
+		if strings.Contains(g[2], "…[redacted") {
+			return g[1] + g[2]
+		}
+		return g[1] + masked(g[2], 4)
+	})
 	out = replaceSubmatches(keyedSecretRe, out, func(g []string) string {
 		if strings.Contains(g[2], "…[redacted") || !looksLikeCredentialValue(g[2]) {
 			return g[1] + g[2]

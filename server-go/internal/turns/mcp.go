@@ -869,7 +869,7 @@ func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf s
 			if !ok {
 				continue
 			}
-			if got, ok := func() (string, bool) { v, _ := out.Get(stream); s, ok := v.(string); return s, ok }(); ok && got == normalizeToolText(src) {
+			if got, ok := func() (string, bool) { v, _ := out.Get(stream); s, ok := v.(string); return s, ok }(); ok && got == normalizeToolText(c.tool, src) {
 				continue
 			}
 			if _, ok := get(stream + "Complete").(bool); ok {
@@ -886,8 +886,12 @@ func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf s
 
 var ansiRe = lazyre.New(`\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`)
 
-func normalizeToolText(s string) string {
-	return collapseCarriageReturns(ansiRe.ReplaceAllString(s, ""))
+func normalizeToolText(toolName, s string) string {
+	stripped := ansiRe.ReplaceAllString(s, "")
+	if toolName == "Bash" || toolName == "BashOutput" {
+		return collapseCarriageReturns(stripped)
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(stripped, "\r\n", "\n"), "\r", "\n")
 }
 
 func scaleLimit(limit int, scale float64, min int) int {
@@ -898,7 +902,7 @@ func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale
 	if value == "" {
 		return value
 	}
-	normalized := normalizeToolText(value)
+	normalized := normalizeToolText(c.tool, value)
 	limit, ok := p.stringLimits[leaf]
 	if !ok {
 		limit = p.defaultString
@@ -1219,11 +1223,13 @@ func containsSecret(text string) bool {
 				return true
 			}
 		}
-		if bearerSecretRe.MatchString(s) {
-			return true
+		for _, m := range bearerSecretRe.FindAllStringSubmatch(s, -1) {
+			if !strings.Contains(m[2], "…[redacted") {
+				return true
+			}
 		}
 		for _, m := range keyedSecretRe.FindAllStringSubmatch(s, -1) {
-			if looksLikeCredentialValue(m[2]) {
+			if !strings.Contains(m[2], "…[redacted") && looksLikeCredentialValue(m[2]) {
 				return true
 			}
 		}

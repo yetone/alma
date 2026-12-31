@@ -332,4 +332,13 @@ describe('cleanToolResult', () => {
             spill.mockRestore();
         }
     });
+
+    it('collapses carriage-return progress frames only for shell tools while preserving CR lines in non-shell tools', () => {
+        const crText = 'frame 1\rframe 2\rfinal';
+        const bashCleaned = cleanToolResult('Bash', { stdout: crText, stderr: '', exitCode: 0 }) as { stdout: string };
+        expect(bashCleaned.stdout).toBe('final');
+
+        const webCleaned = cleanToolResult('WebFetch', { markdown: 'line1\rline2\rline3' }) as { markdown: string };
+        expect(webCleaned.markdown).toBe('line1\nline2\nline3');
+    });
 });

@@ -94,8 +94,10 @@ export function clipOutputForModel(text: string, budget: number = MODEL_OUTPUT_B
 
 const RUN_SCRIPT_HARD_CAP_CHARS = 256_000;
 
-function hardCapRunScriptStream(value: string, fieldKey: 'stdout' | 'stderr'): string {
-    if (value.length <= RUN_SCRIPT_HARD_CAP_CHARS) return value;
+export function hardCapRunScriptStream(value: string, fieldKey: 'stdout' | 'stderr'): string;
+export function hardCapRunScriptStream(value: string | undefined, fieldKey: 'stdout' | 'stderr'): string | undefined;
+export function hardCapRunScriptStream(value: string | undefined, fieldKey: 'stdout' | 'stderr'): string | undefined {
+    if (!value || value.length <= RUN_SCRIPT_HARD_CAP_CHARS) return value;
     const spill = spillOverflow({ toolName: 'run_script', fieldKey, content: value });
     const pointer = spill ? `; full output saved to ${spill.path} — read it with Read offset/limit or grep` : '';
     return `${value.slice(0, RUN_SCRIPT_HARD_CAP_CHARS)}\n...[run_script ${fieldKey} hard-capped: ${value.length} chars${pointer}]`;

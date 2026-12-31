@@ -291,8 +291,12 @@ function stripAnsi(value: string): string {
     return value.replace(ANSI_REGEX, '');
 }
 
-function normalizeText(value: string): string {
-    return collapseCarriageReturns(stripAnsi(value));
+function normalizeText(value: string, toolName: string): string {
+    const stripped = stripAnsi(value);
+    if (toolName === 'Bash' || toolName === 'BashOutput') {
+        return collapseCarriageReturns(stripped);
+    }
+    return stripped.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 }
 
 function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number, spill?: SpillResult | null): string {
@@ -374,7 +378,7 @@ function compactString(
 ): string {
     if (value.length === 0) return value;
 
-    const normalized = normalizeText(value);
+    const normalized = normalizeText(value, toolName);
     const leafLimit = profile.stringLimits?.[leafKey || ''] ?? profile.defaultStringChars;
     const maxChars = scaleLimit(leafLimit, scale, profile.minStringChars);
     const maxLines = profile.lineLimits?.[leafKey || ''];
@@ -471,7 +475,7 @@ function cleanValue(
     // could itself be user-authored output). ANSI/newline normalization alone
     // does not mean source content was omitted.
     for (const stream of ['stdout', 'stderr']) {
-        if (typeof obj[stream] !== 'string' || cleaned[stream] === normalizeText(obj[stream])) continue;
+        if (typeof obj[stream] !== 'string' || cleaned[stream] === normalizeText(obj[stream], toolName)) continue;
         if (typeof obj[`${stream}Complete`] === 'boolean') cleaned[`${stream}Complete`] = false;
         if (typeof obj[`${stream}Truncated`] === 'boolean') cleaned[`${stream}Truncated`] = true;
     }

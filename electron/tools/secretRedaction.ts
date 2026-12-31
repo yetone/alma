@@ -185,13 +185,12 @@ export function containsSecret(text: string): boolean {
     let found = false;
     outsideBase64Blobs(text, segment => {
         if (!found && segment) {
-            BEARER_RE.lastIndex = 0;
             found =
                 CREDENTIAL_PATTERNS.some(p => {
                     p.re.lastIndex = 0;
                     return p.re.test(segment);
                 }) ||
-                BEARER_RE.test(segment) ||
+                hasBearerSecret(segment) ||
                 hasKeyedSecret(segment);
         }
         return segment;
@@ -199,11 +198,20 @@ export function containsSecret(text: string): boolean {
     return found;
 }
 
+function hasBearerSecret(text: string): boolean {
+    BEARER_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = BEARER_RE.exec(text)) !== null) {
+        if (!m[2].includes('…[redacted')) return true;
+    }
+    return false;
+}
+
 function hasKeyedSecret(text: string): boolean {
     KEYED_SECRET_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = KEYED_SECRET_RE.exec(text)) !== null) {
-        if (looksLikeCredentialValue(m[2])) return true;
+        if (!m[2].includes('…[redacted') && looksLikeCredentialValue(m[2])) return true;
     }
     return false;
 }
@@ -221,7 +229,10 @@ function redactSegment(text: string): string {
         out = out.replace(re, m => mask(m, keep));
     }
     BEARER_RE.lastIndex = 0;
-    out = out.replace(BEARER_RE, (_m, head: string, value: string) => `${head}${mask(value, 4)}`);
+    out = out.replace(BEARER_RE, (_m, head: string, value: string) => {
+        if (value.includes('…[redacted')) return `${head}${value}`;
+        return `${head}${mask(value, 4)}`;
+    });
     KEYED_SECRET_RE.lastIndex = 0;
     out = out.replace(KEYED_SECRET_RE, (_m, head: string, value: string) => {
         if (value.includes('…[redacted')) return `${head}${value}`;

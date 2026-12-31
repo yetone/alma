@@ -186,3 +186,32 @@ describe('adoptGoSecretRefs (G256)', () => {
         }
     });
 });
+
+describe('Bearer and keyed redaction idempotency', () => {
+    it('does not double-redact Authorization: Bearer opaque tokens or PATs and clears containsSecret', () => {
+        clearSecretRefs();
+        const opaque = 'opaque-session-' + '9'.repeat(16);
+        const opaqueHeader = `Authorization: Bearer ${opaque}`;
+        expect(containsSecret(opaqueHeader)).toBe(true);
+        const once = redactSecrets(opaqueHeader);
+        expect(once).not.toContain(opaque);
+        expect(containsSecret(once)).toBe(false);
+        expect(redactSecrets(once)).toBe(once);
+        expect(restoreSecretRefs(once)).toBe(opaqueHeader);
+
+        // A PAT inside Authorization: Bearer matches CREDENTIAL_PATTERNS first;
+        // BEARER_RE must not re-mask the already-redacted prefix.
+        const patHeader = `Authorization: Bearer ${CLASSIC}`;
+        const patOnce = redactSecrets(patHeader);
+        expect(patOnce.match(/…\[redacted/g)).toHaveLength(1);
+        expect(containsSecret(patOnce)).toBe(false);
+        expect(redactSecrets(patOnce)).toBe(patOnce);
+        expect(restoreSecretRefs(patOnce)).toBe(patHeader);
+
+        // A keyed secret whose 3-char prefix contains a digit must also clear containsSecret once masked.
+        const keyed = 'api_key=ab1' + 'x'.repeat(20);
+        const keyedOnce = redactSecrets(keyed);
+        expect(containsSecret(keyedOnce)).toBe(false);
+        expect(redactSecrets(keyedOnce)).toBe(keyedOnce);
+    });
+});

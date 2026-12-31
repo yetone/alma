@@ -26,7 +26,7 @@ import { ptcStats } from './ptcStats';
 import { getWorkspaceRoot, getWorkspaceHostId } from './utils';
 import { serializeForUiPreview } from './ptcResultShaping';
 import { toolHooksContext, wrapToolsWithHooks } from './toolHooks';
-import { spillOverflow } from './overflowStore';
+import { hardCapRunScriptStream } from './outputBudget';
 import { requestToolApproval } from '../tool-approval';
 import { ToolPermissionDeniedError } from './toolErrors';
 import { estimateTokensFromText } from '../token-counter';
@@ -421,18 +421,10 @@ export function createPtcExecutorTool(siblingTools: Record<string, unknown>, opt
                 // the source so that even a future assembly path that forgets to
                 // hook-wrap this tool can never leak a 100MB string into message
                 // flow again (spilled first, so nothing is lost).
-                const hardCap = (value: string | undefined, fieldKey: string): string | undefined => {
-                    const MAX = 256_000;
-                    if (!value || value.length <= MAX) return value;
-                    const spill = spillOverflow({ toolName: 'run_script', fieldKey, content: value });
-                    const pointer = spill ? `; full output saved to ${spill.path} — read it with Read offset/limit or grep` : '';
-                    return `${value.slice(0, MAX)}\n...[run_script ${fieldKey} hard-capped: ${value.length} chars${pointer}]`;
-                };
-
                 return {
                     success: result.success,
-                    stdout: hardCap(result.stdout, 'stdout'),
-                    stderr: hardCap(result.stderr || undefined, 'stderr'),
+                    stdout: hardCapRunScriptStream(result.stdout, 'stdout'),
+                    stderr: hardCapRunScriptStream(result.stderr || undefined, 'stderr'),
                     exitCode: result.exitCode,
                     error: result.error,
                     ...closed,
