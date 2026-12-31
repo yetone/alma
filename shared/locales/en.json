@@ -3068,6 +3068,7 @@
         "speechProviders": {
             "provider": "Provider",
             "whisperLocal": "On-device Whisper",
+            "tinyasrLocal": "On-device TinyASR",
             "onDevice": "On-device",
             "dashscope": "Qwen (DashScope)",
             "doubao": "Doubao (Volcengine)",

@@ -1,3 +1,9 @@
+/**
+ * [INPUT]: 本地识别器提供 Node 子进程和请求参数。
+ * [OUTPUT]: 提供共用的进程通信、超时控制和 Whisper 转写。
+ * [POS]: 桌面听写与设置测试共用同一套子进程协议。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 package app
 
 import (
@@ -33,8 +39,8 @@ import (
 // spTranscriber loads a model and transcribes a 16 kHz mono WAV. Tests
 // replace spNewTranscriber.
 type spTranscriber interface {
-	// Init loads the model at path, unless it is already the one loaded.
-	Init(path string) error
+	// Init loads a Whisper path or the pack for a TinyASR language.
+	Init(model string) error
 	// Transcribe returns the text in wav, trimmed; language is a code or
 	// "auto".
 	Transcribe(wav []byte, language string) (string, error)
@@ -194,18 +200,20 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
 });
 `
 
-var spErrWorkerExited = errors.New("whisper worker exited")
+var spErrWorkerExited = errors.New("speech worker exited")
 
-// spNodeWhisper is the helper process, started on the first Init and
-// killed with the app's context.
+// 两个本地引擎各自持有子进程。一次只收发一个请求。
+type spWorker struct {
+	mu     sync.Mutex
+	cmd    *exec.Cmd
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+	nextID int
+}
+
 type spNodeWhisper struct {
-	ctx context.Context
-
-	mu         sync.Mutex
-	cmd        *exec.Cmd
-	stdin      io.WriteCloser
-	stdout     *bufio.Reader
-	nextID     int
+	spWorker
+	ctx        context.Context
 	disableGPU bool
 	lastModel  string
 	// The card the helper is held to (speech_whisper_card.go), "" for the
@@ -265,7 +273,7 @@ func (l *spLogWriter) emit(s string) {
 		l.out(s)
 		return
 	}
-	log.Printf("whisper: %s", s)
+	log.Printf("speech: %s", s)
 }
 
 func (l *spLogWriter) Write(p []byte) (int, error) {
@@ -287,13 +295,10 @@ func (l *spLogWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (w *spNodeWhisper) start() error {
-	if w.cmd != nil {
-		return nil
-	}
+func (w *spNodeWhisper) command() (*exec.Cmd, error) {
 	node, module := spFindWhisper()
 	if node == "" || module == "" {
-		return spErrUnavailable
+		return nil, spErrUnavailable
 	}
 	cmd := exec.CommandContext(w.ctx, node, "-e", spHelperJS)
 	cmd.Env = append(os.Environ(), "ALMA_WHISPER_MODULE="+module)
@@ -308,6 +313,17 @@ func (w *spNodeWhisper) start() error {
 			cmd.Env = append(cmd.Env, spCardEnv+"="+w.card, "ALMA_WHISPER_PICKED=1")
 		}
 	}
+	return cmd, nil
+}
+
+func (w *spWorker) start(command func() (*exec.Cmd, error)) error {
+	if w.cmd != nil {
+		return nil
+	}
+	cmd, err := command()
+	if err != nil {
+		return err
+	}
 	gd1HideConsole(cmd) // the bundled Node is a console program: no window for it
 	cmd.Stderr = &spLogWriter{}
 	in, err := cmd.StdinPipe()
@@ -319,14 +335,14 @@ func (w *spNodeWhisper) start() error {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("Whisper not available: %w", err)
+		return fmt.Errorf("speech worker: %w", err)
 	}
 	w.cmd, w.stdin, w.stdout = cmd, in, bufio.NewReaderSize(out, 64<<10)
 	return nil
 }
 
 // stop kills the helper; the next request starts another.
-func (w *spNodeWhisper) stop() {
+func (w *spWorker) stop() {
 	if w.cmd == nil {
 		return
 	}
@@ -339,9 +355,13 @@ func (w *spNodeWhisper) stop() {
 }
 
 func (w *spNodeWhisper) call(req map[string]any, timeout time.Duration) (json.RawMessage, error) {
+	return w.spWorker.call(w.command, req, timeout)
+}
+
+func (w *spWorker) call(command func() (*exec.Cmd, error), req map[string]any, timeout time.Duration) (json.RawMessage, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if err := w.start(); err != nil {
+	if err := w.start(command); err != nil {
 		return nil, err
 	}
 	var timedOut atomic.Bool
@@ -350,7 +370,7 @@ func (w *spNodeWhisper) call(req map[string]any, timeout time.Duration) (json.Ra
 		// another.
 		proc, kind := w.cmd.Process, req["type"]
 		t := time.AfterFunc(timeout, func() {
-			log.Printf("whisper: %v request ran past %v; stopping the helper", kind, timeout)
+			log.Printf("speech: %v request ran past %v; stopping the helper", kind, timeout)
 			timedOut.Store(true)
 			_ = proc.Kill()
 		})
@@ -387,7 +407,7 @@ func (w *spNodeWhisper) call(req map[string]any, timeout time.Duration) (json.Ra
 		}
 		if !r.OK {
 			if r.Error == "" {
-				r.Error = "whisper worker request failed"
+				r.Error = "speech worker request failed"
 			}
 			return nil, errors.New(r.Error)
 		}
@@ -432,7 +452,7 @@ func (w *spNodeWhisper) Transcribe(wav []byte, language string) (string, error) 
 	}
 }
 
-func (w *spNodeWhisper) Close() {
+func (w *spWorker) Close() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.stop()

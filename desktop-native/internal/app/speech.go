@@ -1,7 +1,14 @@
+/**
+ * [INPUT]: 读取语音设置、麦克风采样和本地或云端转写结果。
+ * [OUTPUT]: 将本次听写追加到发起录音的会话草稿。
+ * [POS]: 录音开始时确定引擎和语言，结束时按原选择转写。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 package app
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"slices"
 	"strings"
@@ -16,16 +23,7 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// Speech input: SpeechInputAction (src/components/SpeechInputAction.tsx)
-// in the composer toolbar, shown while settings.whisper.enabled. A click
-// (or keybindings.toggleWhisper) asks for the microphone, loads the
-// settings.whisper.model Whisper model, and records with a SoundWave of
-// the input level beside a MicOff button; the next click stops, shows a
-// spinner while Whisper transcribes (settings.whisper.language), and
-// appends the text to the composer's draft with a space. Errors (model
-// not downloaded, microphone denied, no audio, Whisper's own) turn the
-// mic destructive and become its tooltip until the next start.
-
+// 录音、转写和取消共用一代编号。过期结果不能写回草稿。
 const (
 	spIdle = iota
 	spInitializing
@@ -34,15 +32,20 @@ const (
 )
 
 type spState struct {
-	phase   int
-	pending bool // a start is asking for permission (the mic stays idle, as in Electron)
-	err     string
-	gen     int    // bumped by every start and cancel: late answers of older ones are dropped
-	key     string // the composer the recording is for
-	src     spSource
-	stopCtx func() bool
-	tr      spTranscriber
-	cloud   bool // this recording goes to the cloud speech provider (spCloud)
+	phase    int
+	pending  bool // a start is asking for permission (the mic stays idle, as in Electron)
+	err      string
+	gen      int    // bumped by every start and cancel: late answers of older ones are dropped
+	key      string // the composer the recording is for
+	src      spSource
+	stopCtx  func() bool
+	tr       spTranscriber
+	language string
+	cloud    bool // this recording goes to the cloud speech provider (spCloud)
+
+	whisper   spTranscriber
+	tiny      *spTinyASR
+	tinyFiles spTinyFiles
 
 	tip     cvTip // the Radix tooltip over the mic
 	tipShut bool  // closed by a press, until the pointer leaves (Radix)
@@ -171,7 +174,25 @@ func (a *App) spFail(gen int, err string) {
 	})
 }
 
-// spStart is startRecording: permission, initializeWhisper, then the
+func (a *App) spWhisperWorker() spTranscriber {
+	if a.sp.whisper == nil {
+		a.sp.whisper = spNewTranscriber(a.ctx)
+	}
+	return a.sp.whisper
+}
+
+func spInitWhisper(ctx context.Context, client *api.Client, tr spTranscriber, model string) error {
+	status, err := client.SpeechStatus(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(status.DownloadedModels, model) {
+		return errors.New(i18n.T("speech.modelNotDownloaded", "Speech model not downloaded. Go to Settings > Speech to download."))
+	}
+	return tr.Init(spModelPath(status.ModelsDir, model))
+}
+
+// spStart is startRecording: permission, local model, then the
 // recorder.
 func (a *App) spStart(key string) {
 	st := &a.sp
@@ -190,13 +211,19 @@ func (a *App) spStart(key string) {
 	clear(st.tail[:])
 	st.mu.Unlock()
 	client := a.client
-	model, _ := a.spSettings()
+	model, lang := a.spSettings()
 	cloud := a.spCloud()
 	st.cloud = cloud
-	if st.tr == nil && !cloud {
-		st.tr = spNewTranscriber(a.ctx)
+	tiny := !webBuild && a.settingAt("whisper.provider") == spTinyID
+	var tr spTranscriber
+	if tiny {
+		choice, _ := a.settingAt(spTinyLanguageKey).(string)
+		lang = spTinyLanguage(choice)
+		tr = a.spTinyWorker()
+	} else if !cloud {
+		tr = a.spWhisperWorker()
 	}
-	tr := st.tr
+	st.language, st.tr = lang, tr
 	go func() {
 		// request-microphone-permission.
 		switch spMicAccess() {
@@ -213,23 +240,20 @@ func (a *App) spStart(key string) {
 				return
 			}
 		}
-		// initializeWhisper: the spinner while the model loads.
+		// 模型加载期间显示进度。
 		a.update(func() {
 			if a.sp.gen == gen {
 				a.sp.phase = spInitializing
 			}
 		})
 		if !cloud {
-			status, err := client.SpeechStatus(a.ctx)
+			var err error
+			if tiny {
+				err = tr.Init(lang)
+			} else {
+				err = spInitWhisper(a.ctx, client, tr, model)
+			}
 			if err != nil {
-				a.spFail(gen, err.Error())
-				return
-			}
-			if !slices.Contains(status.DownloadedModels, model) {
-				a.spFail(gen, i18n.T("speech.modelNotDownloaded", "Speech model not downloaded. Go to Settings > Speech to download."))
-				return
-			}
-			if err := tr.Init(spModelPath(status.ModelsDir, model)); err != nil {
 				a.spFail(gen, err.Error())
 				return
 			}
@@ -300,7 +324,7 @@ func (a *App) spStop() {
 	pcm := a.spRelease()
 	st.phase = spProcessing
 	gen, key, tr, cloud, client := st.gen, st.key, st.tr, st.cloud, a.client
-	_, lang := a.spSettings()
+	lang := st.language
 	go func() {
 		if len(pcm) == 0 {
 			a.spFail(gen, i18n.T("speech.noAudioData", "No audio data captured"))

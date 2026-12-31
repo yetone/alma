@@ -3066,6 +3066,7 @@
         "speechProviders": {
             "provider": "Provider",
             "whisperLocal": "온디바이스 Whisper",
+            "tinyasrLocal": "온디바이스 TinyASR",
             "onDevice": "온디바이스",
             "dashscope": "Qwen (DashScope)",
             "doubao": "Doubao (Volcengine)",

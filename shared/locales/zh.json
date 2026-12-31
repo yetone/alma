@@ -3066,6 +3066,7 @@
         "speechProviders": {
             "provider": "服务",
             "whisperLocal": "本地 Whisper",
+            "tinyasrLocal": "本地 TinyASR",
             "onDevice": "本地",
             "dashscope": "千问（百炼）",
             "doubao": "豆包（火山引擎）",

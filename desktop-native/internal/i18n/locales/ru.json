@@ -3062,6 +3062,7 @@
         "speechProviders": {
             "provider": "Провайдер",
             "whisperLocal": "Whisper на устройстве",
+            "tinyasrLocal": "TinyASR на устройстве",
             "onDevice": "На устройстве",
             "dashscope": "Qwen (DashScope)",
             "doubao": "Doubao (Volcengine)",

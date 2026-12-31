@@ -1,10 +1,15 @@
+/**
+ * [INPUT]: 读取语音设置和 Whisper 模型下载状态。
+ * [OUTPUT]: 显示识别引擎、模型选择和样音测试结果。
+ * [POS]: 语音设置入口。TinyASR 单独选择语言包。
+ * [PROTOCOL]: Update this header on change, then check AGENTS.md
+ */
 package app
 
 import (
 	"errors"
 	"fmt"
 	"math"
-	"slices"
 	"strings"
 	"time"
 
@@ -87,6 +92,94 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	st := pageState[whisperState](s, "whisper")
 	T := i18n.T
+	provider := s.str("whisper.provider")
+	if !speechSTTProvider(provider) && (webBuild || provider != spTinyID) {
+		provider = "local"
+	}
+	if provider == "local" {
+		a.pollWhisperModels(st)
+	}
+	var downloaded []whisperModel
+	for _, w := range whisperModels {
+		if st.statuses[w.id].downloaded {
+			downloaded = append(downloaded, w)
+		}
+	}
+	model := s.str("whisper.model")
+	if model == "" {
+		model = "base"
+	}
+	sGroup(c.Key("whisper"), p, T("settings.groups.recognition", "Speech input"), func() {
+		s.toggleRow(c, p, "settings-whisper-enabled", "whisper.enabled", T("settings.whisper.enableWhisper", "Enable speech input"),
+			T("settings.whisper.enableWhisperDesc", ""), false)
+		if !s.on("whisper.enabled") {
+			return
+		}
+		a2Mark(c, p, "settings-whisper-provider", sRowOf(c.Key("provider"), p, sRowSpec{
+			title: T("settings.speechProviders.provider", "Provider"),
+			control: func() {
+				if v, ok := s.rowSelect(c, p, "whisper-provider", provider, spInputOptions()); ok {
+					s.set("whisper.provider", v)
+				}
+			}}))
+		if provider == spTinyID {
+			a.tinyASRRows(c, p, st)
+			return
+		}
+		if sp, ok := speechProviderByID(provider); ok {
+			s.speechKeyRows(c, p, sp, "settings-whisper-key")
+			if s.speechKeyReady(sp.id) {
+				a.speechInputTestRow(c, p, st, sp)
+			}
+		} else {
+			s.whisperModelRow(c, p, downloaded, model)
+			if len(downloaded) > 0 {
+				a.speechInputTestRow(c, p, st, speechProvider{id: "local"})
+			}
+		}
+		lang := s.str("whisper.language")
+		if lang == "" {
+			lang = "auto"
+		}
+		a2Mark(c, p, "settings-whisper-language", sRowOf(c.Key("language"), p, sRowSpec{
+			title: T("settings.whisper.language", "Recognition language"), reset: s.resetFor("whisper.language"),
+			control: func() {
+				opts := append([]selOpt{{"auto", T("settings.whisper.autoDetect", "Detect automatically")}}, whisperLanguages...)
+				if v, ok := s.rowSelect(c, p, "whisper-language", lang, opts); ok {
+					s.set("whisper.language", v)
+				}
+			}}))
+	})
+	if !s.on("whisper.enabled") || provider == spTinyID {
+		return
+	}
+	if sp, ok := speechProviderByID(provider); ok && sp.stt() {
+		if sp.sttModel != "" && sp.id != speechOpenAICompat || sp.id == "dashscope" {
+			s.speechAdvanced(c, p, "whisper", sp, false)
+		}
+		return
+	}
+	if sCap != nil { // no settings among the models
+		return
+	}
+	// The model list folds away once there is a model to pick; it
+	// opens by itself while there is none, or a download is going.
+	open := st.poll.done && len(downloaded) == 0
+	for _, ws := range st.statuses {
+		open = open || ws.downloading || ws.err != ""
+	}
+	sFold(c.Key("whisper-models"), p, "whisper-models", T("settings.whisper.availableModels", "Available models"), nil, open, func() {
+		if !st.poll.done {
+			sLoadingRow(c, p)
+			return
+		}
+		for _, w := range whisperModels {
+			a.whisperRow(c, p, st, w, model)
+		}
+	})
+}
+
+func (a *App) pollWhisperModels(st *whisperState) {
 	client := a.client
 	st.poll.poll(a, time.Second, func() func() {
 		m, err := client.WhisperModels(a.ctx)
@@ -112,85 +205,6 @@ func (a *App) whisperSections(c *ui.Context, p *theme.Palette) {
 				next[w.id] = ws
 			}
 			st.statuses = next
-		}
-	})
-	var downloaded []whisperModel
-	for _, w := range whisperModels {
-		if st.statuses[w.id].downloaded {
-			downloaded = append(downloaded, w)
-		}
-	}
-	model := s.str("whisper.model")
-	if model == "" {
-		model = "base"
-	}
-	sGroup(c.Key("whisper"), p, T("settings.groups.recognition", "Speech input"), func() {
-		s.toggleRow(c, p, "settings-whisper-enabled", "whisper.enabled", T("settings.whisper.enableWhisper", "Enable speech input"),
-			T("settings.whisper.enableWhisperDesc", ""), false)
-		if !s.on("whisper.enabled") {
-			return
-		}
-		// settings_speechprov.go: on-device Whisper or a cloud provider.
-		provider := s.str("whisper.provider")
-		if !speechSTTProvider(provider) {
-			provider = "local"
-		}
-		a2Mark(c, p, "settings-whisper-provider", sRowOf(c.Key("provider"), p, sRowSpec{
-			title: T("settings.speechProviders.provider", "Provider"),
-			control: func() {
-				if v, ok := s.rowSelect(c, p, "whisper-provider", provider, speechProviderOpts(selOpt{"local", T("settings.speechProviders.whisperLocal", "On-device Whisper")}, false)); ok {
-					s.set("whisper.provider", v)
-				}
-			}}))
-		if sp, ok := speechProviderByID(provider); ok {
-			s.speechKeyRows(c, p, sp, "settings-whisper-key")
-			if s.speechKeyReady(sp.id) {
-				a.speechInputTestRow(c, p, st, sp)
-			}
-		} else {
-			s.whisperModelRow(c, p, downloaded, model)
-			if len(downloaded) > 0 {
-				a.speechInputTestRow(c, p, st, speechProvider{id: "local"})
-			}
-		}
-		lang := s.str("whisper.language")
-		if lang == "" {
-			lang = "auto"
-		}
-		a2Mark(c, p, "settings-whisper-language", sRowOf(c.Key("language"), p, sRowSpec{
-			title: T("settings.whisper.language", "Recognition language"), reset: s.resetFor("whisper.language"),
-			control: func() {
-				opts := append([]selOpt{{"auto", T("settings.whisper.autoDetect", "Detect automatically")}}, whisperLanguages...)
-				if v, ok := s.rowSelect(c, p, "whisper-language", lang, opts); ok {
-					s.set("whisper.language", v)
-				}
-			}}))
-	})
-	if !s.on("whisper.enabled") {
-		return
-	}
-	if sp, ok := speechProviderByID(s.str("whisper.provider")); ok && sp.stt() {
-		if sp.sttModel != "" && sp.id != speechOpenAICompat || sp.id == "dashscope" {
-			s.speechAdvanced(c, p, "whisper", sp, false)
-		}
-		return
-	}
-	if sCap != nil { // no settings among the models
-		return
-	}
-	// The model list folds away once there is a model to pick; it
-	// opens by itself while there is none, or a download is going.
-	open := st.poll.done && len(downloaded) == 0
-	for _, ws := range st.statuses {
-		open = open || ws.downloading || ws.err != ""
-	}
-	sFold(c.Key("whisper-models"), p, "whisper-models", T("settings.whisper.availableModels", "Available models"), nil, open, func() {
-		if !st.poll.done {
-			sLoadingRow(c, p)
-			return
-		}
-		for _, w := range whisperModels {
-			a.whisperRow(c, p, st, w, model)
 		}
 	})
 }
@@ -365,6 +379,12 @@ func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvid
 			}
 		})
 	}
+	if sp.id == spTinyID {
+		lang := spTinyLanguage(s.str(spTinyLanguageKey))
+		tr := a.spTinyWorker()
+		go func() { done(tr.Transcribe(speechTestClip(), lang)) }()
+		return
+	}
 	if sp.id == "local" {
 		model := s.str("whisper.model")
 		if model == "" {
@@ -372,18 +392,9 @@ func (a *App) speechTestRun(s *settingsWindow, st *whisperState, sp speechProvid
 		}
 		// The dictation's helper (speech.go), so the model stays loaded
 		// for the next dictation.
-		if a.sp.tr == nil {
-			a.sp.tr = spNewTranscriber(a.ctx)
-		}
-		tr := a.sp.tr
+		tr := a.spWhisperWorker()
 		go func() {
-			status, err := client.SpeechStatus(a.ctx)
-			if err == nil && !slices.Contains(status.DownloadedModels, model) {
-				err = errors.New(i18n.T("speech.modelNotDownloaded", "Speech model not downloaded. Go to Settings > Speech to download."))
-			}
-			if err == nil {
-				err = tr.Init(spModelPath(status.ModelsDir, model))
-			}
+			err := spInitWhisper(a.ctx, client, tr, model)
 			text := ""
 			if err == nil {
 				text, err = tr.Transcribe(speechTestClip(), speechTestLang)

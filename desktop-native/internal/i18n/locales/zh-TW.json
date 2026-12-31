@@ -3060,6 +3060,7 @@
         "speechProviders": {
             "provider": "服務",
             "whisperLocal": "本機 Whisper",
+            "tinyasrLocal": "本機 TinyASR",
             "onDevice": "本機",
             "dashscope": "千問（百鍊）",
             "doubao": "豆包（火山引擎）",

@@ -1,17 +1,16 @@
-# Whisper Settings
+# On-device speech input
 
-Configure speech-to-text functionality using OpenAI's Whisper model.
+In **Settings → Voice**, turn on **Enable speech input**. Pick a provider and download a model. Use the microphone in the composer or press `Cmd/Ctrl+Shift+V` to start and stop dictation.
 
-## Enable Whisper
+## On-device TinyASR
 
-Master toggle for voice input features.
+On desktop, choose **On-device TinyASR** and select the language you will speak. Click **Download** next to the language pack. The first download includes the [TinyASR runtime](https://github.com/dkaraush/tinyasr) and a voice activity detector. After installation, dictation works offline.
 
-When enabled:
-- Voice input button appears in the chat interface
-- Use the keyboard shortcut (default: `Cmd/Ctrl+Shift+V`) to toggle voice input
-- Speech is transcribed locally using the Whisper model
+- Simplified and Traditional Chinese share one Mandarin pack (38.2 MiB including the runtime). Choose **粵語** for Cantonese.
+- **Test recognition** uses Alma’s Mandarin sample and appears for Mandarin. For other languages, dictate a sentence into the composer.
+- Deleting a pack removes it for all the languages listed on its row. Switching back to **On-device Whisper** keeps the previous Whisper model and language.
 
-## Model Selection
+## On-device Whisper
 
 ### Selected Model
 

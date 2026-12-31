@@ -3053,6 +3053,7 @@
         "speechProviders": {
             "provider": "Nhà cung cấp",
             "whisperLocal": "Whisper trên thiết bị",
+            "tinyasrLocal": "TinyASR trên thiết bị",
             "onDevice": "Trên thiết bị",
             "dashscope": "Qwen (DashScope)",
             "doubao": "Doubao (Volcengine)",
