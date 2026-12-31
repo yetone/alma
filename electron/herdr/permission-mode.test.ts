@@ -51,7 +51,11 @@ describe('permission-mode', () => {
         expect(permissionModeFromArgv('codex', ['codex', '-c', 'approval_policy="never"'])).toBe('bypass');
         expect(permissionModeFromArgv('codex', ['codex', '--config=approval_policy=never'])).toBe('bypass');
         expect(permissionModeFromArgv('codex', ['codex', '-c', 'approval_policy=auto'])).toBe('ask');
-        expect(permissionModeFromArgv('codex', ['codex', '--approve-for-me'])).toBe('ask');
+        expect(permissionModeFromArgv('codex', ['codex', '--approve-for-me'])).toBe('auto');
+        expect(permissionModeFromArgv('codex', ['codex', '-c', 'approvals_reviewer=auto_review'])).toBe('auto');
+        expect(permissionModeFromArgv('codex', ['codex', '--config=approvals_reviewer=guardian_subagent'])).toBe('auto');
+        expect(permissionModeFromArgv('codex', ['codex', '--approve-for-me', '--yolo'])).toBe('bypass');
+        expect(permissionModeFromArgv('codex', ['codex', '--', '--approve-for-me'])).toBe('ask');
 
         expect(permissionModeFromArgv('agy', ['agy', '--model', 'gemini-4-neon'])).toBe('ask');
         expect(permissionModeFromArgv('agy', ['agy', '--dangerously-skip-permissions'])).toBe('bypass');
@@ -121,6 +125,18 @@ describe('permission-mode', () => {
         expect(
             applyPermissionMode('codex', ['--dangerously-bypass-approvals-and-sandbox', '--yolo', '-a', 'never', '-c', 'approval_policy=never', '-c', 'model=o3', '-m', 'gpt-5'], 'ask')
         ).toEqual(['-c', 'model=o3', '-m', 'gpt-5']);
+        expect(
+            applyPermissionMode(
+                'codex',
+                ['--approve-for-me', '-c', 'approvals_reviewer=auto_review', '-c', 'sandbox_mode=workspace-write', '-c', 'model=o3', '-m', 'gpt-5'],
+                'ask'
+            )
+        ).toEqual(['-c', 'sandbox_mode=workspace-write', '-c', 'model=o3', '-m', 'gpt-5']);
+        expect(applyPermissionMode('codex', ['-c', 'approvals_reviewer=auto_review', '-c', 'model=o3'], 'bypass')).toEqual([
+            '--dangerously-bypass-approvals-and-sandbox',
+            '-c',
+            'model=o3',
+        ]);
         expect(applyPermissionMode('agy', ['--model', 'm1', '--mode', 'plan'], 'bypass')).toEqual(['--dangerously-skip-permissions', '--model', 'm1']);
         expect(applyPermissionMode('agy', ['--dangerously-skip-permissions', '--mode', 'auto', '--model', 'm1'], 'ask')).toEqual(['--model', 'm1']);
         expect(applyPermissionMode('omp', ['--model', 'opus', '--approval-mode', 'always-ask'], 'bypass')).toEqual(['--auto-approve', '--model', 'opus']);
@@ -147,6 +163,8 @@ describe('permission-mode', () => {
             ['--config=sandbox_mode=workspace-write'],
             ['-c', 'features.guardian_approval=true'],
             ['--config=features.guardian_approval=true'],
+            ['-c', 'approvals_reviewer=auto_review'],
+            ['--config=approvals_reviewer=guardian_subagent'],
             ['-c', '  APPROVAL_POLICY = auto '],
             ['--approve-for-me'],
         ]) {
@@ -207,6 +225,20 @@ describe('permission-mode', () => {
             expect(sl.permissionMode('hc:t3')).toBe('bypass');
             expect(sl.permissionMode('hc:t4')).toBe('bypass');
 
+            sl.add({
+                pane_id: 'hc:t5',
+                tab_id: 'hc:tab-hc:t5',
+                workspace_id: 'hc:ws1',
+                agent: 'codex',
+                agent_session: { agent: 'codex', kind: 'id', value: 's-codex' },
+                args: ['--approve-for-me', '--model', 'gpt-5'],
+                cwd: '/tmp',
+                terminal_title: 'Codex auto',
+                slept_at: 1000,
+                asleep: true,
+            });
+            expect(sl.permissionMode('hc:t5')).toBe('auto');
+
             expect(sl.setPermissionMode('hc:t1', 'bypass')).toBe(true);
             expect(sl.permissionMode('hc:t1')).toBe('bypass');
             expect(sl.get('hc:t1')?.args).toEqual(['--dangerously-skip-permissions', '--model', 'opus']);
@@ -220,6 +252,10 @@ describe('permission-mode', () => {
             expect(sl.setPermissionMode('hc:t4', 'ask')).toBe(true);
             expect(sl.permissionMode('hc:t4')).toBe('ask');
             expect(sl.get('hc:t4')?.args).toEqual(['--approval-mode', 'always-ask', '--model', 'opus']);
+
+            expect(sl.setPermissionMode('hc:t5', 'ask')).toBe(true);
+            expect(sl.permissionMode('hc:t5')).toBe('ask');
+            expect(sl.get('hc:t5')?.args).toEqual(['--model', 'gpt-5']);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
@@ -228,6 +264,13 @@ describe('permission-mode', () => {
     it('restarts live panes with updated permissionMode and preserves session resume for all agents', async () => {
         const cases: Array<{ agent: string; session?: string; argv: string[]; mode: 'ask' | 'bypass'; wantArgs: string[] }> = [
             { agent: 'claude', argv: ['claude', '--model', 'opus'], mode: 'bypass', wantArgs: ['--dangerously-skip-permissions', '--model', 'opus'] },
+            {
+                agent: 'codex',
+                session: 'codex-auto',
+                argv: ['codex', '--approve-for-me', '-c', 'approvals_reviewer=auto_review', '--model', 'gpt-5'],
+                mode: 'ask',
+                wantArgs: ['--model', 'gpt-5', 'resume', 'codex-auto'],
+            },
             { agent: 'agy', session: 'agy-1', argv: ['agy', '--model', 'm1'], mode: 'bypass', wantArgs: ['--dangerously-skip-permissions', '--model', 'm1', '--resume', 'agy-1'] },
             { agent: 'pi', session: 'pi-1', argv: ['pi', '--approve', '--model', 'opus'], mode: 'ask', wantArgs: ['--model', 'opus', '--session', 'pi-1'] },
             { agent: 'omp', session: 'omp-1', argv: ['omp', '--auto-approve', '--model', 'opus'], mode: 'ask', wantArgs: ['--approval-mode', 'always-ask', '--model', 'opus', '--resume', 'omp-1'] },

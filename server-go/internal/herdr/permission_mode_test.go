@@ -52,7 +52,11 @@ func TestPermissionModeDetectionAndApply(t *testing.T) {
 		{"codex", []string{"codex", "-c", `approval_policy="never"`}, PermissionModeBypass},
 		{"codex", []string{"codex", "--config=approval_policy=never"}, PermissionModeBypass},
 		{"codex", []string{"codex", "-c", "approval_policy=auto"}, PermissionModeAsk},
-		{"codex", []string{"codex", "--approve-for-me"}, PermissionModeAsk},
+		{"codex", []string{"codex", "--approve-for-me"}, PermissionModeAuto},
+		{"codex", []string{"codex", "-c", "approvals_reviewer=auto_review"}, PermissionModeAuto},
+		{"codex", []string{"codex", "--config=approvals_reviewer=guardian_subagent"}, PermissionModeAuto},
+		{"codex", []string{"codex", "--approve-for-me", "--yolo"}, PermissionModeBypass},
+		{"codex", []string{"codex", "--", "--approve-for-me"}, PermissionModeAsk},
 		{"agy", []string{"agy", "--model", "gemini-4-neon"}, PermissionModeAsk},
 		{"agy", []string{"agy", "--dangerously-skip-permissions", "--resume", "c1"}, PermissionModeBypass},
 		{"agy", []string{"agy", "--mode", "auto"}, PermissionModeBypass},
@@ -106,6 +110,8 @@ func TestPermissionModeDetectionAndApply(t *testing.T) {
 		{"codex", []string{"-m", "gpt-5", "-c", "approval_policy=auto", "--config=sandbox_mode=workspace-write", "-c", "features.guardian_approval=true", "-c", "model=o3"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5", "-c", "model=o3"}},
 		{"codex", []string{"-c=approval_policy=auto", "--config", "sandbox_mode=read-only", "-c=features.guardian_approval=true", "--config=model=gpt-5"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "--config=model=gpt-5"}},
 		{"codex", []string{"--dangerously-bypass-approvals-and-sandbox", "--yolo", "-a", "never", "-c", "approval_policy=never", "-c", "model=o3", "-m", "gpt-5"}, PermissionModeAsk, []string{"-c", "model=o3", "-m", "gpt-5"}},
+		{"codex", []string{"--approve-for-me", "-c", "approvals_reviewer=auto_review", "-c", "sandbox_mode=workspace-write", "-c", "model=o3", "-m", "gpt-5"}, PermissionModeAsk, []string{"-c", "sandbox_mode=workspace-write", "-c", "model=o3", "-m", "gpt-5"}},
+		{"codex", []string{"-c", "approvals_reviewer=auto_review", "-c", "model=o3"}, PermissionModeBypass, []string{"--dangerously-bypass-approvals-and-sandbox", "-c", "model=o3"}},
 		{"agy", []string{"--model", "m1", "--mode", "plan"}, PermissionModeBypass, []string{"--dangerously-skip-permissions", "--model", "m1"}},
 		{"agy", []string{"--dangerously-skip-permissions", "--mode", "auto", "--model", "m1"}, PermissionModeAsk, []string{"--model", "m1"}},
 		{"agy", []string{"--dangerously-skip-permissions", "--mode", "plan", "--model", "m1"}, PermissionModeAsk, []string{"--mode", "plan", "--model", "m1"}},
@@ -160,6 +166,8 @@ func TestCodexExplicitPermissionConfigFlags(t *testing.T) {
 		{"--config=sandbox_mode=workspace-write"},
 		{"-c", "features.guardian_approval=true"},
 		{"--config=features.guardian_approval=true"},
+		{"-c", "approvals_reviewer=auto_review"},
+		{"--config=approvals_reviewer=guardian_subagent"},
 		{"-c", "  APPROVAL_POLICY = auto "},
 		{"--approve-for-me"},
 	}
@@ -200,6 +208,7 @@ func TestSleepSetPermissionModeAndRoute(t *testing.T) {
 		{"hc:t2", "agy", []string{"--model", "m1"}},
 		{"hc:t3", "pi", []string{"--model", "opus"}},
 		{"hc:t4", "omp", []string{"--model", "opus"}},
+		{"hc:t5", "codex", []string{"--approve-for-me", "--model", "gpt-5"}},
 	} {
 		sl.Add(obj(
 			"pane_id", tc.pane,
@@ -225,6 +234,9 @@ func TestSleepSetPermissionModeAndRoute(t *testing.T) {
 	}
 	if got := sl.PermissionMode("hc:t4"); got != PermissionModeBypass {
 		t.Fatalf("omp unflagged sleeping initial mode: got %q, want bypass", got)
+	}
+	if got := sl.PermissionMode("hc:t5"); got != PermissionModeAuto {
+		t.Fatalf("codex --approve-for-me sleeping initial mode: got %q, want auto", got)
 	}
 
 	s := &Service{
@@ -277,6 +289,18 @@ func TestSleepSetPermissionModeAndRoute(t *testing.T) {
 	if got := strsOf(sl.Get("hc:t1").Val("args")); !slices.Equal(got, []string{"--model", "opus"}) {
 		t.Fatalf("sleeping args after ask: %v", got)
 	}
+
+	// Codex auto review -> ask removes the automatic reviewer while keeping the model.
+	updated, err = sl.SetPermissionMode("hc:t5", PermissionModeAsk)
+	if err != nil || !updated {
+		t.Fatalf("codex sleeping -> ask: updated=%v err=%v", updated, err)
+	}
+	if got := sl.PermissionMode("hc:t5"); got != PermissionModeAsk {
+		t.Fatalf("codex sleeping mode after ask: got %q, want ask", got)
+	}
+	if got := strsOf(sl.Get("hc:t5").Val("args")); !slices.Equal(got, []string{"--model", "gpt-5"}) {
+		t.Fatalf("codex sleeping args after ask: %v", got)
+	}
 }
 
 func TestPermissionModeRouteLiveRestartAndFreshPane(t *testing.T) {
@@ -310,6 +334,14 @@ func TestPermissionModeRouteLiveRestartAndFreshPane(t *testing.T) {
 			argv:     []any{"codex", "-m", "gpt-5"},
 			mode:     "bypass",
 			wantArgs: []string{"--dangerously-bypass-approvals-and-sandbox", "-m", "gpt-5"},
+		},
+		{
+			name:     "codex auto -> ask",
+			agent:    "codex",
+			session:  "codex-sess-auto",
+			argv:     []any{"codex", "--approve-for-me", "-c", "approvals_reviewer=auto_review", "--model", "gpt-5"},
+			mode:     "ask",
+			wantArgs: []string{"--model", "gpt-5", "resume", "codex-sess-auto"},
 		},
 		{
 			name:     "agy with session -> bypass",

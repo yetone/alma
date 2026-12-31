@@ -281,7 +281,7 @@ func TestHdsClaudeAutoModeAndDeduplication(t *testing.T) {
 	var picked string
 	ttPop := ui.NewTester(func(c *ui.Context) {
 		ui.Box(c).Width(260).Height(260).Children(func() {
-			hdsPermPopoverBody(c, p, herdr.PermissionModeAuto, "Claude Code", false, false, false, func(next string) {
+			hdsPermPopoverBody(c, p, herdr.PermissionModeAuto, "claude", "Claude Code", false, false, false, func(next string) {
 				picked = next
 			})
 		})
@@ -310,5 +310,70 @@ func TestHdsClaudeAutoModeAndDeduplication(t *testing.T) {
 	if !ttCleared.HasText("Ask") || a.hds.permSwitchedAsk["local:p-auto"] {
 		t.Fatalf("fence should clear once transcript is no longer auto: texts=%v fenced=%v",
 			ttCleared.Texts(), a.hds.permSwitchedAsk["local:p-auto"])
+	}
+}
+
+func TestHdsCodexAutoApprovalMode(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	a := New()
+	defer a.Close()
+	p := theme.Light()
+
+	// Codex --approve-for-me is auto review: the composer chip says "Auto approval"
+	// and suppresses the generic passive "auto mode" chip.
+	chatPane := herdr.ChatPane{ID: "p-codex-auto", Agent: "codex", PermissionMode: herdr.PermissionModeAuto}
+	ps := &hdcPaneSt{
+		key: "local:p-codex-auto",
+		sel: &hdcSel{HostID: "local", Backend: herdr.NewChatBackend("local", "http://127.0.0.1:1"), Pane: chatPane},
+	}
+	st := &herdr.AgentSettings{PermissionMode: "auto"}
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Width(600).Children(func() {
+			suppressAuto := a.hdcPermChip(c, p, ps, nil, st)
+			hdcModeChip(c, p, st, suppressAuto)
+		})
+	}, 600, 100)
+	tt.Frame()
+	if !tt.HasText("Auto approval") || tt.HasText("Ask") || tt.HasText("auto mode") {
+		t.Fatalf("codex auto composer: got %v", tt.Texts())
+	}
+
+	// Sidebar row and right-click submenu show the observed auto state read-only,
+	// with Ask / Full access still available to switch away.
+	autoPane := herdr.Pane{ID: "p-codex-auto", Agent: "codex", PermissionMode: herdr.PermissionModeAuto}
+	autoSel := hdsSel{Host: &herdr.Host{ID: "local"}, Store: herdr.NewStore(herdr.BackendFor(herdr.LocalHostID, "http://127.0.0.1:1", ""))}
+	ttSide := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Width(400).Height(260).Children(func() {
+			a.hdsPermRowMark(c, p, autoSel, herdr.Conversation{Pane: autoPane}, nil)
+			a.hdsPermSubmenu(c, p, autoSel, hdsCtxMenu{permPane: &autoPane}, 0, 0, true)
+		})
+	}, 400, 260)
+	ttSide.Frame()
+	if _, ok := ttSide.Find("Auto approval · Click to switch"); !ok {
+		t.Fatalf("codex sidebar auto perm mark missing, texts=%v", ttSide.Texts())
+	}
+	if !ttSide.HasText("Auto approval") || !ttSide.HasText("Ask every time") || !ttSide.HasText("Full access") {
+		t.Fatalf("codex sidebar auto submenu missing rows: %v", ttSide.Texts())
+	}
+
+	// The popover's current row explains what Codex auto approval preserves.
+	var picked string
+	ttPop := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Width(260).Height(260).Children(func() {
+			hdsPermPopoverBody(c, p, herdr.PermissionModeAuto, "codex", "Codex", false, false, false, func(next string) {
+				picked = next
+			})
+		})
+	}, 260, 260)
+	ttPop.Frame()
+	if !ttPop.HasText("Auto approval") || !ttPop.HasText("Codex reviews requests and keeps the workspace sandbox") {
+		t.Fatalf("codex auto popover missing rows: %v", ttPop.Texts())
+	}
+	if err := ttPop.Click("Ask every time"); err != nil {
+		t.Fatal(err)
+	}
+	ttPop.Frame()
+	if picked != herdr.PermissionModeAsk {
+		t.Fatalf("clicking Ask every time from Codex auto approval picked %q, want ask", picked)
 	}
 }

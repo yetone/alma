@@ -137,7 +137,11 @@ func parseCodexConfigOverride(kv string) (key, val string, ok bool) {
 }
 
 func isCodexPermissionConfigKey(key string) bool {
-	return key == "approval_policy" || key == "sandbox_mode" || key == "features.guardian_approval"
+	return key == "approval_policy" || key == "sandbox_mode" || key == "approvals_reviewer" || key == "features.guardian_approval"
+}
+
+func isCodexAutoReviewConfig(key, val string) bool {
+	return key == "approvals_reviewer" && (strings.EqualFold(val, "auto_review") || strings.EqualFold(val, "guardian_subagent"))
 }
 
 func codexConfigOverride(args []string, i int) (key, val string, consume int, ok bool) {
@@ -212,8 +216,9 @@ func HasExplicitPermissionFlag(agent string, args []string) bool {
 	return false
 }
 
-// PermissionModeFromArgs infers "ask", "auto" (Claude Code), or "bypass" from
-// an agent's CLI flag list (without argv[0]). Returns "" for unsupported agents.
+// PermissionModeFromArgs infers "ask", "auto" (Claude Code / Codex auto
+// review), or "bypass" from an agent's CLI flag list (without argv[0]).
+// Returns "" for unsupported agents.
 func PermissionModeFromArgs(agent string, args []string) string {
 	if !SupportsPermissionMode(agent) {
 		return ""
@@ -256,6 +261,7 @@ func PermissionModeFromArgs(agent string, args []string) string {
 		}
 		return mode
 	case "codex":
+		mode := PermissionModeAsk
 		for i := 0; i < len(args); i++ {
 			a := args[i]
 			if a == "--" {
@@ -264,9 +270,16 @@ func PermissionModeFromArgs(agent string, args []string) string {
 			if a == "--dangerously-bypass-approvals-and-sandbox" || a == "--yolo" {
 				return PermissionModeBypass
 			}
+			if a == "--approve-for-me" {
+				mode = PermissionModeAuto
+				continue
+			}
 			if k, v, consume, ok := codexConfigOverride(args, i); ok {
 				if k == "approval_policy" && strings.EqualFold(v, "never") {
 					return PermissionModeBypass
+				}
+				if isCodexAutoReviewConfig(k, v) {
+					mode = PermissionModeAuto
 				}
 				i += consume - 1
 				continue
@@ -289,7 +302,7 @@ func PermissionModeFromArgs(agent string, args []string) string {
 				}
 			}
 		}
-		return PermissionModeAsk
+		return mode
 	case "agy":
 		for i := 0; i < len(args); i++ {
 			a := args[i]
@@ -528,7 +541,7 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			}
 			if k, v, consume, ok := codexConfigOverride(flags, i); ok {
 				if (mode == PermissionModeBypass && isCodexPermissionConfigKey(k)) ||
-					(mode != PermissionModeBypass && k == "approval_policy" && strings.EqualFold(v, "never")) {
+					(mode != PermissionModeBypass && ((k == "approval_policy" && strings.EqualFold(v, "never")) || isCodexAutoReviewConfig(k, v))) {
 					i += consume - 1
 					continue
 				}
@@ -549,6 +562,9 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 					continue
 				}
 			} else {
+				if a == "--approve-for-me" {
+					continue
+				}
 				if (a == "-a" || a == "--ask-for-approval") && i+1 < len(flags) {
 					if strings.EqualFold(flags[i+1], "never") {
 						i++

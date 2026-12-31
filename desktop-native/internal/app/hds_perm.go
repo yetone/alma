@@ -124,6 +124,36 @@ func hdsPermTip(mode string) string {
 	return i18n.T("herdr.permission.askTip", "Ask every time · Click to switch")
 }
 
+// Codex's --approve-for-me is auto review, not Claude's classifier-based auto
+// mode. Keep the same observed Auto state but name it accurately in the UI.
+func hdsAgentPermShortLabel(agent, mode string) string {
+	if agent == "codex" && mode == herdr.PermissionModeAuto {
+		return i18n.T("herdr.permission.autoReviewShort", "Auto approval")
+	}
+	return hdsPermShortLabel(mode)
+}
+
+func hdsAgentPermLabel(agent, mode string) string {
+	if agent == "codex" && mode == herdr.PermissionModeAuto {
+		return i18n.T("herdr.permission.autoReview", "Auto approval")
+	}
+	return hdsPermLabel(mode)
+}
+
+func hdsAgentPermDetail(agent, mode string) string {
+	if agent == "codex" && mode == herdr.PermissionModeAuto {
+		return i18n.T("herdr.permission.autoReviewDetail", "Codex reviews requests and keeps the workspace sandbox")
+	}
+	return hdsPermDetail(mode)
+}
+
+func hdsAgentPermTip(agent, mode string) string {
+	if agent == "codex" && mode == herdr.PermissionModeAuto {
+		return i18n.T("herdr.permission.autoReviewTip", "Auto approval · Click to switch")
+	}
+	return hdsPermTip(mode)
+}
+
 // hdsPanePermAgent returns the supported agent kind whose remembered permission
 // mode should be updated when switching p. Checks p.Agent before p.SessionAgent
 // so omp (whose session record reports "pi") saves under "omp".
@@ -222,22 +252,22 @@ func (cr *hdsCreating) resolvePermMode() string {
 	return ""
 }
 
-// hdsPermPopoverBody renders the 2-tier permission selector inside a popover.
-// When current is Claude Code's observed "auto" mode, a read-only current row
-// is shown above Ask / Full access so neither switchable option is checked and
-// either can be picked to switch away from auto.
-func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agentName string, sleeping, isNew, busy bool, onPick func(mode string)) {
+// hdsPermPopoverBody renders the permission selector inside a popover.
+// When current is an observed "auto" mode, a read-only current row is shown
+// above Ask / Full access so neither switchable option is checked and either
+// can be picked to switch away from auto.
+func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agent, agentName string, sleeping, isNew, busy bool, onPick func(mode string)) {
 	ui.Column(c.Key("perm-pop")).FillWidth().Padding(4, 4).Gap(1).Children(func() {
 		hdsSection(c, p, i18n.T("herdr.permission.title", "Permission mode"), 3.25)
 		if current == herdr.PermissionModeAuto {
 			ui.Column(c.Key("cur-auto")).FillWidth().AlignItems(ui.Start).Gap(1.5).Radius(radiusMd).Padding(5, 7.5).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Icon(c, hdsPermIcon(current)).Size(12, 12).Shrink(0).TextColor(hdsPermInk(p, current, false))
-					ui.Text(c, hdsPermLabel(current)).FontSize(12.5).LineHeight(16.0 / 12.5).FontWeight(500).
+					ui.Text(c, hdsAgentPermLabel(agent, current)).FontSize(12.5).LineHeight(16.0 / 12.5).FontWeight(500).
 						TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).SingleLine().Ellipsis("…")
 					ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(hdsPermInk(p, current, false))
 				})
-				ui.Text(c, hdsPermDetail(current)).FontSize(11).LineHeight(14.5 / 11).TextColor(p.MutedForeground).
+				ui.Text(c, hdsAgentPermDetail(agent, current)).FontSize(11).LineHeight(14.5 / 11).TextColor(p.MutedForeground).
 					PaddingStart(18).TextAlign(ui.Start)
 			})
 			ui.Box(c).Height(1).Shrink(0).Margin(3.25, 4).Background(p.Border)
@@ -246,20 +276,20 @@ func hdsPermPopoverBody(c *ui.Context, p *theme.Palette, current, agentName stri
 			mode := mode
 			on := current == mode
 			b := ui.ButtonBase(c.Key("opt-"+mode)).FillWidth().Column().AlignItems(ui.Start).Gap(1.5).Radius(radiusMd).
-				Padding(5, 7.5).Label(hdsPermLabel(mode)).Disabled(busy)
+				Padding(5, 7.5).Label(hdsAgentPermLabel(agent, mode)).Disabled(busy)
 			if !busy && b.Hovered() {
 				b.Background(p.Muted)
 			}
 			b.Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Icon(c, hdsPermIcon(mode)).Size(12, 12).Shrink(0).TextColor(hdsPermInk(p, mode, false))
-					ui.Text(c, hdsPermLabel(mode)).FontSize(12.5).LineHeight(16.0 / 12.5).FontWeight(500).
+					ui.Text(c, hdsAgentPermLabel(agent, mode)).FontSize(12.5).LineHeight(16.0 / 12.5).FontWeight(500).
 						TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).SingleLine().Ellipsis("…")
 					if on {
 						ui.Icon(c, luCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground)
 					}
 				})
-				ui.Text(c, hdsPermDetail(mode)).FontSize(11).LineHeight(14.5 / 11).TextColor(p.MutedForeground).
+				ui.Text(c, hdsAgentPermDetail(agent, mode)).FontSize(11).LineHeight(14.5 / 11).TextColor(p.MutedForeground).
 					PaddingStart(18).TextAlign(ui.Start)
 			})
 			if b.Clicked() && !busy {
@@ -317,7 +347,7 @@ func (a *App) hdsPanePermMode(hostID string, pane herdr.Pane) string {
 }
 
 // hdsPermRowMark draws the glanceable permission shield inside a sidebar row
-// for Claude Code and Codex panes, opening a quick 2-option popover on click.
+// for Claude Code and Codex panes, opening a permission popover on click.
 // Returns true if the badge was clicked (so the row itself doesn't navigate).
 func (a *App) hdsPermRowMark(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, lit *sbLit) bool {
 	if !a.hdsShowPermButton() {
@@ -335,7 +365,8 @@ func (a *App) hdsPermRowMark(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	paneKey := sel.Host.ID + ":" + cv.Pane.ID
 	busy := sel.State.Restarts[cv.Pane.ID].Running()
 	openHere := s.permPop.open && s.permPopID == paneKey
-	tip := hdsPermTip(mode)
+	agent := string(hdsPanePermAgent(cv.Pane))
+	tip := hdsAgentPermTip(agent, mode)
 
 	b := ui.ButtonBase(c.Key("perm-"+cv.Pane.ID)).Size(18, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
 		Label(tip).Tooltip(tip)
@@ -379,7 +410,7 @@ func (a *App) hdsPermRowMark(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 		pane := cv.Pane
 		store := sel.Store
 		a.cmpCard(c, p, b, &s.permPop, 228, 6, func(_ ui.Element) {
-			hdsPermPopoverBody(c, p, mode, herdr.PaneAgentName(pane), pane.Sleeping, false, busy, func(next string) {
+			hdsPermPopoverBody(c, p, mode, agent, herdr.PaneAgentName(pane), pane.Sleeping, false, busy, func(next string) {
 				s.permPop.open = false
 				s.permPopID = ""
 				a.hdsRememberPerm(hdsPanePermAgent(pane), next)
@@ -406,6 +437,7 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 		hostID = sel.Host.ID
 	}
 	cur := a.hdsPanePermMode(hostID, pane)
+	agent := string(hdsPanePermAgent(pane))
 	busy := sel.State.Restarts[pane.ID].Running()
 
 	const sw = 216
@@ -414,7 +446,7 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 		if cur == herdr.PermissionModeAuto {
 			ui.Row(c.Key("perm-cur-auto")).FillWidth().AlignItems(ui.Center).Gap(6.5).Padding(5, 8).Children(func() {
 				ui.Icon(c, hdsPermIcon(cur)).Size(13, 13).Shrink(0).TextColor(hdsPermInk(p, cur, false))
-				ui.Text(c, hdsPermLabel(cur)).FontSize(12.5).LineHeight(16.0 / 12.5).TextColor(p.MutedForeground).
+				ui.Text(c, hdsAgentPermLabel(agent, cur)).FontSize(12.5).LineHeight(16.0 / 12.5).TextColor(p.MutedForeground).
 					Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).SingleLine().Ellipsis("…")
 				ui.Icon(c, luCheck).Size(14, 14).TextColor(hdsPermInk(p, cur, false)).Shrink(0)
 			})
@@ -427,7 +459,7 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 			if on {
 				tr = func() { ui.Icon(c, luCheck).Size(14, 14).TextColor(p.Foreground).Shrink(0) }
 			}
-			item := sbMenuItem(c, p, "perm-"+mode, hdsPermIcon(mode), hdsPermInk(p, mode, false), hdsPermLabel(mode), p.Foreground, tr)
+			item := sbMenuItem(c, p, "perm-"+mode, hdsPermIcon(mode), hdsPermInk(p, mode, false), hdsAgentPermLabel(agent, mode), p.Foreground, tr)
 			if busy {
 				item.Disabled(true).Opacity(.5)
 			}
@@ -448,8 +480,8 @@ func (a *App) hdsPermSubmenu(c *ui.Context, p *theme.Palette, sel hdsSel, m hdsC
 
 // hdcResolvePermMode computes the observed permission mode for a running Herdr
 // chat pane and whether hdcModeChip should suppress a duplicate "auto mode"
-// chip (only for Claude panes when hdcPermChip is visible and already showing
-// Auto mode, or while a recent switch to Ask is fencing a stale transcript).
+// chip (when hdcPermChip is visible and already showing Auto mode, or while a
+// recent Claude switch to Ask is fencing a stale transcript).
 func (a *App) hdcResolvePermMode(ps *hdcPaneSt, st *herdr.AgentSettings) (string, bool) {
 	if ps == nil || ps.sel == nil {
 		return "", false
@@ -471,7 +503,7 @@ func (a *App) hdcResolvePermMode(ps *hdcPaneSt, st *herdr.AgentSettings) (string
 	if isClaude && mode == herdr.PermissionModeAsk && stIsAuto && !fencedAsk {
 		mode = herdr.PermissionModeAuto
 	}
-	suppressAuto := isClaude && ((a.hdsShowPermButton() && pane.CanSetPermission() && mode == herdr.PermissionModeAuto) || fencedAsk)
+	suppressAuto := (a.hdsShowPermButton() && pane.CanSetPermission() && mode == herdr.PermissionModeAuto) || (isClaude && fencedAsk)
 	return mode, suppressAuto
 }
 
@@ -490,9 +522,10 @@ func (a *App) hdcPermChip(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, restar
 		return suppressAuto
 	}
 	pane := ps.sel.Pane
+	agent := string(hdsChatPanePermAgent(pane))
 	busy := restart.Running()
-	label := hdsPermShortLabel(mode)
-	tip := hdsPermTip(mode)
+	label := hdsAgentPermShortLabel(agent, mode)
+	tip := hdsAgentPermTip(agent, mode)
 
 	b := ui.ButtonBase(c.Key("hdc-perm-mode")).AlignItems(ui.Center).Gap(3.25).Height(22.75).Padding(0, 5.5).Shrink(0).
 		Radius(radiusMd).Label(label).Disabled(busy)
@@ -524,7 +557,7 @@ func (a *App) hdcPermChip(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, restar
 		paneKey = ps.sel.HostID + ":" + pane.ID
 	}
 	a.cmpCard(c, p, b, &ps.permPop, 228, 6, func(_ ui.Element) {
-		hdsPermPopoverBody(c, p, mode, pane.AgentName(), pane.Sleeping, false, busy, func(next string) {
+		hdsPermPopoverBody(c, p, mode, agent, pane.AgentName(), pane.Sleeping, false, busy, func(next string) {
 			ps.permPop.open = false
 			a.hdsRememberPerm(hdsChatPanePermAgent(pane), next)
 			if next != mode {
@@ -591,7 +624,7 @@ func (a *App) hdsLazyPermChip(c *ui.Context, p *theme.Palette, cr *hdsCreating, 
 	}
 	cr.permPop.top = true
 	a.cmpCard(c, p, b, &cr.permPop, 228, 6, func(_ ui.Element) {
-		hdsPermPopoverBody(c, p, mode, "", false, true, busy, func(next string) {
+		hdsPermPopoverBody(c, p, mode, string(cr.agent), "", false, true, busy, func(next string) {
 			cr.permPop.open = false
 			cr.permMode = next
 			cr.permTouched = true

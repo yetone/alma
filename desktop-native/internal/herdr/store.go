@@ -326,7 +326,7 @@ type State struct {
 	// SmartCategories holds the host's AI-generated session classification state;
 	// nil when the host's Alma does not support smart categories yet.
 	SmartCategories *SmartCategoriesState
-	Restarts map[string]Restart
+	Restarts        map[string]Restart
 	// Archived is how many chats the host's Alma archived (archive.go);
 	// CanArchive is false against an older one, which can't.
 	Archived   int
@@ -1508,7 +1508,11 @@ func parseCodexConfigOverride(kv string) (key, val string, ok bool) {
 }
 
 func isCodexPermissionConfigKey(key string) bool {
-	return key == "approval_policy" || key == "sandbox_mode" || key == "features.guardian_approval"
+	return key == "approval_policy" || key == "sandbox_mode" || key == "approvals_reviewer" || key == "features.guardian_approval"
+}
+
+func isCodexAutoReviewConfig(key, val string) bool {
+	return key == "approvals_reviewer" && (strings.EqualFold(val, "auto_review") || strings.EqualFold(val, "guardian_subagent"))
 }
 
 func codexConfigOverride(args []string, i int) (key, val string, consume int, ok bool) {
@@ -1580,7 +1584,7 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 			}
 			if k, v, consume, ok := codexConfigOverride(flags, i); ok {
 				if (mode == PermissionModeBypass && isCodexPermissionConfigKey(k)) ||
-					(mode != PermissionModeBypass && k == "approval_policy" && strings.EqualFold(v, "never")) {
+					(mode != PermissionModeBypass && ((k == "approval_policy" && strings.EqualFold(v, "never")) || isCodexAutoReviewConfig(k, v))) {
 					i += consume - 1
 					continue
 				}
@@ -1601,6 +1605,9 @@ func ApplyPermissionMode(agent string, flags []string, mode string) []string {
 					continue
 				}
 			} else {
+				if a == "--approve-for-me" {
+					continue
+				}
 				if (a == "-a" || a == "--ask-for-approval") && i+1 < len(flags) {
 					if strings.EqualFold(flags[i+1], "never") {
 						i++

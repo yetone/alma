@@ -109,7 +109,11 @@ function parseCodexConfigOverride(kv: string): { key: string; val: string } | un
 }
 
 function isCodexPermissionConfigKey(key: string): boolean {
-    return key === 'approval_policy' || key === 'sandbox_mode' || key === 'features.guardian_approval';
+    return key === 'approval_policy' || key === 'sandbox_mode' || key === 'approvals_reviewer' || key === 'features.guardian_approval';
+}
+
+function isCodexAutoReviewConfig(key: string, val: string): boolean {
+    return key === 'approvals_reviewer' && (val.toLowerCase() === 'auto_review' || val.toLowerCase() === 'guardian_subagent');
 }
 
 function codexConfigOverride(args: readonly string[], i: number): { key: string; val: string; consume: number } | undefined {
@@ -189,7 +193,7 @@ export function hasExplicitPermissionFlag(agent: string, args: readonly string[]
     return false;
 }
 
-/** Infers 'ask', 'auto' (Claude Code), or 'bypass' from an agent's CLI flag list (without argv[0]). */
+/** Infers 'ask', 'auto' (Claude Code / Codex auto review), or 'bypass' from an agent's CLI flag list (without argv[0]). */
 export function permissionModeFromArgs(agent: string | null | undefined, args: readonly string[] | undefined): HerdrObservedPermissionMode | undefined {
     if (!supportsPermissionMode(agent)) return undefined;
     const list = args ?? [];
@@ -216,14 +220,20 @@ export function permissionModeFromArgs(agent: string | null | undefined, args: r
             }
             return mode;
         }
-        case 'codex':
+        case 'codex': {
+            let mode: HerdrObservedPermissionMode = 'ask';
             for (let i = 0; i < list.length; i++) {
                 const a = list[i];
                 if (a === '--') break;
                 if (a === '--dangerously-bypass-approvals-and-sandbox' || a === '--yolo') return 'bypass';
+                if (a === '--approve-for-me') {
+                    mode = 'auto';
+                    continue;
+                }
                 const cfg = codexConfigOverride(list, i);
                 if (cfg) {
                     if (cfg.key === 'approval_policy' && cfg.val.toLowerCase() === 'never') return 'bypass';
+                    if (isCodexAutoReviewConfig(cfg.key, cfg.val)) mode = 'auto';
                     i += cfg.consume - 1;
                     continue;
                 }
@@ -235,7 +245,8 @@ export function permissionModeFromArgs(agent: string | null | undefined, args: r
                 if (a.startsWith('-a=') && a.slice('-a='.length).toLowerCase() === 'never') return 'bypass';
                 if (a.startsWith('--ask-for-approval=') && a.slice('--ask-for-approval='.length).toLowerCase() === 'never') return 'bypass';
             }
-            return 'ask';
+            return mode;
+        }
         case 'agy':
             for (let i = 0; i < list.length; i++) {
                 const a = list[i];
@@ -385,7 +396,8 @@ export function applyPermissionMode(agent: string, flags: readonly string[], mod
                 if (cfg) {
                     if (
                         (mode === 'bypass' && isCodexPermissionConfigKey(cfg.key)) ||
-                        (mode !== 'bypass' && cfg.key === 'approval_policy' && cfg.val.toLowerCase() === 'never')
+                        (mode !== 'bypass' &&
+                            ((cfg.key === 'approval_policy' && cfg.val.toLowerCase() === 'never') || isCodexAutoReviewConfig(cfg.key, cfg.val)))
                     ) {
                         i += cfg.consume - 1;
                         continue;
@@ -402,6 +414,7 @@ export function applyPermissionMode(agent: string, flags: readonly string[], mod
                     }
                     if (a.startsWith('-a=') || a.startsWith('--ask-for-approval=') || a.startsWith('-s=') || a.startsWith('--sandbox=')) continue;
                 } else {
+                    if (a === '--approve-for-me') continue;
                     if ((a === '-a' || a === '--ask-for-approval') && i + 1 < flags.length) {
                         if (flags[i + 1].toLowerCase() === 'never') {
                             i++;
