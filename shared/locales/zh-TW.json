@@ -200,6 +200,8 @@
         "noModelsEnabled": "請先啟用至少一個模型再測試連線"
     },
     "chat": {
+        "noModel": "沒有可用的模型",
+        "openSettings": "開啟設定",
         "goalStrip": {
             "goalActive": "進行中的目標",
             "goalPaused": "已暫停的目標",
@@ -407,7 +409,8 @@
             "statusCountdown": "上游回傳 {{code}}，{{seconds}} 秒後重試（第 {{attempt}}/{{max}} 次）…",
             "statusRetrying": "上游回傳 {{code}}，正在第 {{attempt}}/{{max}} 次重試…",
             "reasonCountdown": "{{reason}}，{{seconds}} 秒後重試（第 {{attempt}}/{{max}} 次）…",
-            "reasonRetrying": "{{reason}}，正在第 {{attempt}}/{{max}} 次重試…"
+            "reasonRetrying": "{{reason}}，正在第 {{attempt}}/{{max}} 次重試…",
+            "switching": "{{reason}} · 改用 {{model}}…"
         },
         "followBottom": "跟隨底部",
         "followLiveReply": "跟隨即時回覆",
@@ -480,6 +483,7 @@
             "resumeHint": "會從目前中斷點重新啟動一輪新的執行。",
             "resumeFailed": "恢復中斷任務失敗",
             "noOutput": "無輸出",
+            "noOutputYet": "還沒有輸出",
             "statusCompletedNoOutput": "任務已完成，無文字輸出",
             "statusFailedNoDetail": "任務已失敗，未提供錯誤詳情",
             "statusNotFound": "未找到該任務，可能已被清理",
@@ -994,6 +998,10 @@
         "description": "調整支援延伸思考的模型的推理強度。",
         "fast": "Fast",
         "fastDesc": "約快 1.5 倍，額度消耗也更快。子 Agent 跟隨。",
+        "speed": "速度",
+        "standard": "標準",
+        "ultrafast": "Ultrafast",
+        "ultrafastDesc": "最快的一檔，適合等不得的工作。",
         "effortDesc": {
             "off": "停用延伸思考",
             "low": "快速回應，最少推理",
@@ -3843,7 +3851,10 @@
             "connect": "連線",
             "moreProviders": "更多供應商",
             "failed": "連線失敗：{{error}}",
-            "noModels": "這個供應商沒有可用的模型。"
+            "noModels": "這個供應商沒有可用的模型。",
+            "noEnabledTitle": "尚未啟用任何模型",
+            "noEnabledBody": "請先在設定中啟用至少一個模型，再開始聊天。",
+            "enableModels": "到設定啟用模型"
         },
         "heroTitle": "今天聊點什麼？",
         "heroSubtitle": "一個想法、半句話、一段貼上的文字——剩下交給 Alma。",
@@ -3998,6 +4009,9 @@
     },
     "sidebar": {
         "quota": {
+            "title": "剩餘額度",
+            "pin": "在側邊欄顯示",
+            "unpin": "從側邊欄移除",
             "off": "關閉",
             "offDone": "剩餘額度已關閉",
             "offHint": "不再讀取。可在「設定 → 通用 → 顯示哪些功能」重新開啟。",
@@ -4814,6 +4828,7 @@
             "saving": "儲存中…"
         },
         "autoWorktreeBaseBranch": "基礎分支",
+        "autoWorktreeBaseBranchDescription": "填寫分支名稱，或填寫 HEAD 使用專案目前簽出的版本。留空時會使用「進階」裡的預設基礎分支，或由 Alma 自動選擇。",
         "refresh": "重新整理",
         "worktrees": "工作樹"
     },
@@ -5410,6 +5425,9 @@
         "tabTools": "工具",
         "moreTabs": "更多分頁",
         "preparingWorkspace": "正在準備工作區…",
+        "noWorkspaceTitle": "還沒有工作區",
+        "noWorkspaceDetail": "這個對話還沒有連結資料夾。選擇一個資料夾，就能瀏覽檔案、檢視變更和使用終端。",
+        "noWorkspaceAction": "選擇資料夾…",
         "selectFileToPreview": "選擇要預覽的檔案",
         "writing": "寫入中…",
         "noFilesYet": "暫無檔案。AI 會在這裡建立檔案。",
@@ -5464,6 +5482,11 @@
         "insertions": "{{n}} 行新增(+)",
         "deletions": "{{n}} 行刪除(-)",
         "failedCreateCommit": "建立提交失敗",
+        "commitPushFailed": "已在本機提交，但推送失敗。",
+        "commitNotPushed": "已在本機提交。請先新增 Git 遠端，再推送。",
+        "commitBranchChanged": "已在本機提交。推送前請確認目前的分支。",
+        "commitReadFailed": "已在本機提交。推送前請檢查 Git 歷史記錄。",
+        "retryPush": "重試推送",
         "failedGenerateCommitMessage": "生成提交資訊失敗",
         "commitMessagePlaceholder": "提交資訊…",
         "generateCommitMessage": "用 AI 生成提交資訊",
@@ -6415,7 +6438,32 @@
             "name": "名稱",
             "optional": "選填",
             "checking": "正在檢查連結…",
-            "add": "新增"
+            "add": "新增",
+            "linkPlaceholder": "alma://connect?… 或 user@host",
+            "connecting": "正在連線到 {{name}}…",
+            "installing": "正在 {{name}} 上安裝 Herdr Core…",
+            "needsCore": "{{name}} 上還沒有 Herdr Core，Alma 可以幫你安裝。",
+            "oldCore": "{{name}} 上的 Herdr Core 版本太舊，Alma 可以幫你更新。",
+            "installAdd": "安裝並新增",
+            "updateAdd": "更新並新增",
+            "unreachable": "無法連線到 {{name}}：{{error}}。請在終端裡確認「ssh {{name}}」可以連上。",
+            "alreadyAdded": "這台電腦已經新增過了。",
+            "nameTaken": "已有另一台電腦使用這個名稱。",
+            "badName": "名稱只能使用字母 a–z、數字和 - _ .",
+            "noCore": "使用 SSH 時，這台電腦必須正在執行 Herdr Core。",
+            "installFailed": "無法在 {{name}} 上安裝 Herdr Core：{{error}}",
+            "password": "密碼",
+            "passwordOnce": "只會使用一次，用來把這台電腦的 SSH 金鑰放到 {{name}} 上。Alma 不會儲存密碼。",
+            "newKey": "第一次連線到 {{name}}，它的金鑰是：",
+            "signInAdd": "登入並新增",
+            "trustAdd": "信任並新增",
+            "wrongPassword": "{{name}} 不接受這組密碼。",
+            "keysOnly": "{{name}} 只接受 SSH 金鑰登入。請先把這台電腦的 SSH 金鑰放到那台電腦上，再重新新增。",
+            "needsCode": "{{name}} 除了密碼還需要其他驗證。請先把這台電腦的 SSH 金鑰放到那台電腦上，再重新新增。",
+            "keyChanged": "{{name}} 的金鑰和這台電腦記錄的不同。如果那台電腦重新安裝過，請從 ~/.ssh/known_hosts 移除舊金鑰，再重新新增。",
+            "keyLocked": "這台電腦的 SSH 金鑰設有密碼片語。請先把它加入 ssh-agent，再試一次。",
+            "keyFailed": "無法把這台電腦的 SSH 金鑰放到 {{name}} 上：{{error}}",
+            "keyRefused": "這台電腦的 SSH 金鑰已經放到 {{name}} 上，但仍然無法登入。請檢查那台電腦的 SSH 設定。"
         },
         "manage": {
             "title": "電腦",
@@ -6425,6 +6473,7 @@
             "forget": "移除",
             "forgetTitle": "移除 {{name}}？",
             "forgetDescription": "之後需要它的配對連結才能再次新增。",
+            "forgetSSH": "那台電腦上正在執行的內容會繼續執行。",
             "rename": "重新命名…",
             "forgetMenu": "移除…",
             "done": "完成"
@@ -6449,6 +6498,7 @@
             "noFolders": "這裡沒有資料夾",
             "browseUpdate": "請更新那台電腦上的 Alma 以瀏覽其資料夾。",
             "browseFailed": "無法開啟該資料夾。",
+            "computer": "電腦",
             "folder": "資料夾",
             "folderHint": "那台電腦上的資料夾。留空則使用主目錄。",
             "browse": "選擇…",
@@ -6508,6 +6558,7 @@
             "allRead": "都看過了",
             "workingSection": "進行中",
             "settled": "已處理",
+            "newWorkspaceOn": "在 {{name}} 上新增工作區",
             "groupByWorkspace": "按工作區分組",
             "groupByStatus": "按狀態分組",
             "wsStyle": "工作區樣式",
@@ -6520,6 +6571,7 @@
             "wsStyleCards": "卡片",
             "wsStyleDeck": "牌堆",
             "wsStyleDropdown": "下拉框",
+            "wsStyleTree": "樹狀",
             "filterWorkspaces": "篩選工作區…",
             "noMatchingWorkspaces": "沒有符合的工作區",
             "useDropdownStyle": "切換為下拉框樣式",
@@ -6534,6 +6586,7 @@
             "wsLess": "收起",
             "wsAll": "全部工作區",
             "pinned": "已置頂",
+            "later": "稍後",
             "queuePill": "{{blocked}} 個等你處理，{{done}} 個已完成",
             "mutedMark": "已靜音",
             "asleep": "已休眠",
@@ -6593,7 +6646,16 @@
         "moveToTui": {
             "done": "已移到 herdr TUI",
             "failed": "無法移到 herdr TUI：{{error}}",
-            "stayed": "沒有移動，仍在 Herdr Core：{{why}}"
+            "stayed": "沒有移動，仍在 Herdr Core：{{why}}",
+            "menu": "全部移到 herdr TUI…",
+            "moving": "正在移到 herdr TUI… {{done}}/{{total}}",
+            "moved": "已將 {{count}} 個移到 herdr TUI",
+            "error": "無法移到 herdr TUI",
+            "left": "{{count}} 個留在 Herdr Core：",
+            "newOnes": "新工作區仍會在 Herdr Core 開啟，可在「設定 → 通用」變更。",
+            "askWhy": "每個對話都會帶著原來的工作階段在那裡重新開啟。正在工作的會留在 Herdr Core，分割窗格會變回個別的分頁。",
+            "askTitle_one": "要把 {{count}} 個對話移到 herdr TUI 嗎？",
+            "askTitle_other": "要把 {{count}} 個對話移到 herdr TUI 嗎？"
         },
         "menu": {
             "moveToTui": "移到 herdr TUI",
@@ -6633,11 +6695,13 @@
             "creating": "正在建立 Worktree…",
             "fromBase": "基於 {{base}}",
             "fromDefault": "基於預設分支",
+            "fromSetting": "從基礎分支建立",
             "createFailed": "無法建立 Worktree",
             "retry": "重試",
             "without": "不用 Worktree 開啟",
             "ready": "新增 Worktree 對話",
             "readyDefault": "傳送第一則訊息時，將基於預設分支建立新的 Worktree。",
+            "readySetting": "傳送第一則訊息時，會從基礎分支建立新的工作樹。",
             "readyBase": "傳送第一則訊息時，將基於 {{base}} 建立新的 Worktree。",
             "opening": "正在開啟對話…",
             "startingAgent": "正在啟動 {{name}}…",
@@ -6674,9 +6738,20 @@
             "defaultModelOf": "預設 · {{model}}",
             "modelTitle": "啟動時使用的模型",
             "effortTitle": "思考強度",
+            "accountTitle": "要用哪個帳號啟動",
+            "defaultAccount": "預設帳號",
+            "manageAccounts": "管理帳號…",
+            "accountOf": "帳號：{{name}}",
             "defaultEffort": "預設",
             "search": "搜尋模型",
             "noModels": "沒有找到模型",
+            "problem": {
+                "missing": "那台電腦上沒有安裝 {{name}}",
+                "timeout": "{{command}} 執行太久，沒有回應",
+                "empty": "{{command}} 沒有列出任何模型",
+                "failed": "{{command}} 執行失敗",
+                "failedWith": "{{command}} 執行失敗：{{detail}}"
+            },
             "recent": "最近",
             "other": "其他",
             "custom": "自訂",
@@ -6768,7 +6843,16 @@
             "all": "所有對話都已在 Herdr Core",
             "waiting": "還有 {{count}} 個對話會移到 Herdr Core",
             "waitingWhy": "每個對話空閒幾分鐘後會自己移過去。",
-            "stuck": "{{count}} 個對話無法移到 Herdr Core"
+            "stuck": "{{count}} 個對話無法移到 Herdr Core",
+            "account": "使用另一個帳號",
+            "menu": "全部移到 Herdr Core…",
+            "ok": "移動",
+            "back": "移回去…",
+            "askWhy": "這些對話會離開 herdr TUI，並帶著原來的工作階段在 Herdr Core 重新開啟。在終端裡執行 hc 就能連上它們，之後隨時可以移回去。",
+            "prompt_one": "{{count}} 個對話在 herdr TUI 裡",
+            "prompt_other": "{{count}} 個對話在 herdr TUI 裡",
+            "askTitle_one": "要把 {{count}} 個對話移到 Herdr Core 嗎？",
+            "askTitle_other": "要把 {{count}} 個對話移到 Herdr Core 嗎？"
         },
         "empty": {
             "connecting": "正在連線…",
@@ -6996,6 +7080,7 @@
             "sentWhileWorking": "在工作中傳送",
             "quote": "引用",
             "recap": "回顧",
+            "recapAsk": "原始需求：{{ask}}",
             "teammateMessage": "來自 @{{name}} 的訊息",
             "thinking": "思考",
             "thought": "已思考",
@@ -7034,7 +7119,8 @@
             "suggestionHint": "點選傳送，右鍵可先編輯。",
             "interruptHint": "{{keys}} 打斷目前任務並傳送",
             "blocked": "{{name}} 在等你確認一個操作，先在上面回答它",
-            "blockedScreen": "{{name}} 在終端裡等你做一個選擇，先在那裡回答它"
+            "blockedScreen": "{{name}} 在終端裡等你做一個選擇，先在那裡回答它",
+            "openElsewhere": "這個對話正在另一個應用程式中開啟（例如那台電腦上的 ChatGPT），所以 Codex 無法在這裡寫入。請先在那邊關閉，再重新傳送。"
         },
         "annotate": {
             "action": "標註",
@@ -7554,6 +7640,7 @@
             "translation": "譯文",
             "bilingual": "雙語對照"
         },
+        "emphasis": "突顯",
         "languages": "語言",
         "source": "來源語言",
         "target": "目標語言",
@@ -7594,6 +7681,11 @@
         "downloadTable": "下載表格"
     },
     "lead": {
+        "note": {
+            "threads_one": "{{count}} 個討論串已回報",
+            "threads_other": "{{count}} 個討論串已回報",
+            "report": "討論串回報"
+        },
         "title": "統籌",
         "openPanel": "開啟統籌",
         "mode": "統籌模式",
@@ -7670,6 +7762,10 @@
         }
     },
     "legion": {
+        "note": {
+            "brief": "作戰簡報",
+            "update": "作戰進度"
+        },
         "title": "軍團",
         "unavailable": "軍團需要更新版本的 Alma 伺服器端",
         "empty": {
@@ -7940,7 +8036,10 @@
             "title": "請示",
             "raise": "追加預算",
             "end": "到此為止",
-            "onceMore": "再來一次"
+            "onceMore": "再來一次",
+            "own": "用你自己的話回答…",
+            "other": "其他…",
+            "close": "已在對話中回答"
         },
         "feed": {
             "more": "更早的 {{n}} 條",
@@ -7996,6 +8095,7 @@
             "open": "開啟戰場",
             "round": "回合 {{n}}/{{of}}",
             "asks": "{{n}} 請示",
+            "member": "{{name}} 請示",
             "commander": "指揮官"
         },
         "dock": {
@@ -8024,6 +8124,13 @@
             "deleteTeam": "刪除團隊"
         }
     },
+    "serverProblem": {
+        "staleTitle": "更新沒有完成",
+        "stale": "Alma 的背景程式仍是 {{version}}。請退出 Alma，下載最新版覆蓋安裝。",
+        "missingTitle": "找不到 Alma 的背景程式",
+        "missing": "可能被防毒軟體移除了。請退出 Alma，下載最新版覆蓋安裝。",
+        "download": "下載"
+    },
     "bots": {
         "responding": "{{name}} 正在回覆…",
         "thinking": "{{name}} 正在思考",
@@ -8043,6 +8150,7 @@
             "botsWithNew": "機器人（{{count}} 個新提案）",
             "rooms": "房間",
             "newRoom": "新增房間",
+            "resetOrder": "恢復預設順序",
             "newRoomWith": "和 @{{slug}} 新增房間",
             "viewBubbles": "私聊改用氣泡檢視",
             "viewChat": "私聊改用普通聊天檢視"
