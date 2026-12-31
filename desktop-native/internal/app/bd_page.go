@@ -99,6 +99,11 @@ func bdStatus(cd *bdCard) (string, herdr.AgentStatus, bool) {
 	case "blocked":
 		return i18n.T("board.status.blocked", "Waits on you"), herdr.StatusBlocked, true
 	case "done", "idle":
+		// A settled pane can have a delivery waiting for review or one
+		// already accepted. Use the same label as other executors.
+		if cd.Column == "review" || cd.Column == "done" {
+			return bdColumnTitle(cd.Column), herdr.StatusDone, true
+		}
 		return i18n.T("board.status.stopped", "Stopped"), herdr.StatusDone, true
 	case "gone":
 		return i18n.T("board.status.gone", "Chat closed"), herdr.StatusUnknown, true

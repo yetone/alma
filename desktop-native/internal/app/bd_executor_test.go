@@ -85,6 +85,25 @@ func TestBdExecutorCardEdits(t *testing.T) {
 	}
 }
 
+func TestBdSettledAgentStatus(t *testing.T) {
+	fxWithLang(t, "en")
+	for _, tc := range []struct{ column, status, label string }{
+		{"doing", "idle", "Stopped"},
+		{"review", "idle", "Review"},
+		{"review", "done", "Review"},
+		{"done", "done", "Done"},
+		{"done", "idle", "Done"},
+		{"review", "gone", "Chat closed"},
+		{"review", "blocked", "Waits on you"},
+		{"review", "working", "Working"},
+	} {
+		card := &bdCard{Column: tc.column, Chat: &bdChat{Status: tc.status}}
+		if label, _, ok := bdStatus(card); !ok || label != tc.label {
+			t.Errorf("%s/%s: got %q, want %q", tc.column, tc.status, label, tc.label)
+		}
+	}
+}
+
 func TestBdExecutorStatusAndNativeRefs(t *testing.T) {
 	fxWithLang(t, "en")
 	a := New()
