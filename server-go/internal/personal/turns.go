@@ -1883,10 +1883,35 @@ func (a *Agent) OnNotifications(ctx context.Context, b NotificationBatch) {
 
 // ── thread events ──────────────────────────────────────────────────────
 
-// ThreadEvent is onThreadEvent: fed every generation broadcast.
+// ThreadEvent is onThreadEvent: fed every generation and thread-deletion broadcast.
 func (a *Agent) ThreadEvent(ctx context.Context, typ string, data *jsonx.Object) {
+	if a.host == nil || data == nil {
+		return
+	}
+	if typ == "thread_deleted" {
+		id := sv(data, "threadId")
+		if id == "" {
+			id = sv(data, "id")
+		}
+		if id == "" {
+			return
+		}
+		a.mu.Lock()
+		s := a.settingsLocked()
+		if s.ThreadID != id {
+			a.mu.Unlock()
+			return
+		}
+		s.ThreadID = ""
+		a.st.settings = s.JS()
+		a.save()
+		a.mu.Unlock()
+		a.SyncCheckIn(ctx)
+		a.changed()
+		return
+	}
 	threadID := sv(data, "threadId")
-	if a.host == nil || threadID == "" {
+	if threadID == "" {
 		return
 	}
 	a.mu.Lock()

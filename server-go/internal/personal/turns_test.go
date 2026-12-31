@@ -1019,3 +1019,51 @@ func TestReportGoesToTheAskingThread(t *testing.T) {
 		t.Fatal(jsonx.MarshalString(got), h.notices)
 	}
 }
+
+func TestThreadDeletedClearsMainThread(t *testing.T) {
+	a, h, dir := newTurnAgent(t, `{"settings":{"threadId":"main","proactive":true}}`)
+	ctx := context.Background()
+	a.AttachCron(ctx)
+	broadcastsBefore := h.broadcasts
+	cronBefore := len(h.cron)
+
+	// Deleting a non-main thread leaves settings.threadId untouched.
+	a.ThreadEvent(ctx, "thread_deleted", obj("id", "other"))
+	if a.Settings().ThreadID != "main" || h.broadcasts != broadcastsBefore || len(h.cron) != cronBefore {
+		t.Fatalf("unrelated delete changed state: threadId=%q broadcasts=%d cron=%v", a.Settings().ThreadID, h.broadcasts, h.cron)
+	}
+
+	// Deleting the main thread clears settings.threadId, persists it, syncs check-in, and broadcasts.
+	delete(h.threads, "main")
+	a.ThreadEvent(ctx, "thread_deleted", obj("id", "main"))
+	if a.Settings().ThreadID != "" {
+		t.Fatalf("settings.threadId = %q, want empty", a.Settings().ThreadID)
+	}
+	if h.broadcasts <= broadcastsBefore {
+		t.Fatalf("expected state broadcast after clearing main thread")
+	}
+	removed := false
+	for _, s := range h.cronSteps[cronBefore:] {
+		if sv(s, "op") == "removeJob" && sv(s, "id") == "job1" {
+			removed = true
+		}
+	}
+	if !removed {
+		t.Fatalf("expected syncCheckIn to remove job1, steps=%v", h.cron[cronBefore:])
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"threadId":null`) {
+		t.Fatalf("state.json did not persist cleared threadId: %s", raw)
+	}
+
+	// Duplicate delete is a no-op.
+	broadcastsAfter := h.broadcasts
+	cronAfter := len(h.cron)
+	a.ThreadEvent(ctx, "thread_deleted", obj("id", "main"))
+	if h.broadcasts != broadcastsAfter || len(h.cron) != cronAfter {
+		t.Fatalf("duplicate delete should be a no-op")
+	}
+}
