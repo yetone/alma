@@ -19,16 +19,12 @@
  * output that has been clipped but reports itself complete is a false receipt,
  * and a model that cannot tell reads a truncated log as the whole story.
  */
-import { localOverflowArchivePath, recordUpstreamSpills, spillOverflow, type SpillResult, type UpstreamSpillMap } from './overflowStore';
+import { localOverflowArchivePath, recordUpstreamSpills, spillOverflow, stripAnsi, type SpillResult, type UpstreamSpillMap } from './overflowStore';
 
 export const MODEL_OUTPUT_BUDGET = 30_000;
 
 /** Share of the budget spent on the beginning of the output; the rest is the tail. */
 const HEAD_SHARE = 0.3;
-
-const ANSI_ESCAPE_RE =
-    // eslint-disable-next-line no-control-regex
-    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 
 export type ClippedOutput = {
     text: string;
@@ -60,7 +56,7 @@ export function collapseCarriageReturns(text: string): string {
             if (!line.includes('\r')) return line;
             const segments = line.split('\r');
             for (let i = segments.length - 1; i >= 0; i--) {
-                if (segments[i].replace(ANSI_ESCAPE_RE, '').length > 0) return segments[i];
+                if (stripAnsi(segments[i]).length > 0) return segments[i];
             }
             return '';
         })

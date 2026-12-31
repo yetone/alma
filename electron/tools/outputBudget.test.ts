@@ -144,6 +144,44 @@ describe('clipOutputForModel', () => {
             spill.mockRestore();
         }
     });
+
+    it('strips ANSI escapes before redacting and spilling colorized jq/httpie secrets', async () => {
+        const fs = await import('node:fs');
+        const { restoreSecretRefs } = await import('./secretRedaction');
+        const jqVal = ['jq', 'color', 'val', '6452097518'].join('-');
+        const httpieVal = ['httpie', 'opaque', 'val', '402490'].join('-');
+        const bearerVal = ['bearer', 'ansi', 'val', '5006514'].join('-');
+        const colored =
+            'HEAD\n' +
+            `\x1b[1;34m"api_key"\x1b[0m: \x1b[0;32m"${jqVal}"\x1b[0m\n` +
+            `\x1b[36mAuthorization\x1b[0m: \x1b[32mBearer ${httpieVal}\x1b[0m\n` +
+            `Authorization: Bearer \x1b[32m${bearerVal}\x1b[0m\n` +
+            'pad\n'.repeat(1_000) +
+            'TAIL';
+        const res = clipOutputForModel(colored, 1_000, { toolName: 'Bash', fieldKey: 'stdout' });
+        expect(res.spill).not.toBeNull();
+        const disk = fs.readFileSync(res.spill!.path, 'utf8');
+        try {
+            expect(disk).not.toContain('\x1b');
+            expect(disk).not.toContain(jqVal);
+            expect(disk).not.toContain(httpieVal);
+            expect(disk).not.toContain(bearerVal);
+            expect(disk).toContain(`${jqVal.slice(0, 3)}…[redacted`);
+            expect(disk).toContain(`${httpieVal.slice(0, 4)}…[redacted`);
+            expect(disk).toContain(`${bearerVal.slice(0, 4)}…[redacted`);
+            const restored = restoreSecretRefs(disk);
+            expect(restored).toContain(`"api_key": "${jqVal}"`);
+            expect(restored).toContain(`Authorization: Bearer ${httpieVal}`);
+            expect(restored).toContain(`Authorization: Bearer ${bearerVal}`);
+        } finally {
+            try {
+                fs.unlinkSync(res.spill!.path);
+            } catch {
+                /* ignore cleanup error */
+            }
+        }
+        expect(overflowStore.spillOverflow({ toolName: 'Bash', fieldKey: 'stdout', content: '\x1b[32m\x1b[0m' })).toBeNull();
+    });
 });
 
 describe('bufferOverflowNotice', () => {

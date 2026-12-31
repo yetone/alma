@@ -95,6 +95,15 @@ function countLines(content: string): number {
     return lines;
 }
 
+const ANSI_ESCAPE_RE =
+    // eslint-disable-next-line no-control-regex
+    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+
+/** Strip ANSI CSI/escape sequences; fast-paths when no ESC byte is present. */
+export function stripAnsi(value: string): string {
+    return value.includes('\x1b') ? value.replace(ANSI_ESCAPE_RE, '') : value;
+}
+
 /**
  * Spill `content` to a file and return a pointer, or `null` if it's empty,
  * disabled, or the write failed. Never throws — a spill failure must not break
@@ -107,9 +116,16 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
     }
 
     try {
+        // Strip ANSI escapes before secret detection, redaction, and hashing so
+        // colorized credentials (e.g. jq -C / httpie logs) cannot bypass
+        // keyed/bearer redaction onto disk or back into model context via Read.
+        const plain = stripAnsi(content);
+        if (!plain) {
+            return null;
+        }
         // Redact secrets before hashing or persisting to disk so credentials
         // never land on disk unredacted (including RTK and run_script paths).
-        const safeContent = containsSecret(content) ? redactSecrets(content) : content;
+        const safeContent = containsSecret(plain) ? redactSecrets(plain) : plain;
         fs.mkdirSync(OVERFLOW_DIR, { recursive: true, mode: 0o700 });
         tightenOverflowDirModeOnce();
 

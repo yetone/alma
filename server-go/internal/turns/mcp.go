@@ -1047,6 +1047,15 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 	if !c.spill || content == "" { // no size floor (overflowStore.ts)
 		return nil
 	}
+	// Strip ANSI escapes before secret detection, redaction, and hashing so
+	// colorized credentials (e.g. jq -C / httpie logs) cannot bypass
+	// keyed/bearer redaction onto disk or back into model context via Read.
+	if strings.Contains(content, "\x1b") {
+		content = ansiRe.ReplaceAllString(content, "")
+		if content == "" {
+			return nil
+		}
+	}
 	if c.dir == "" {
 		c.fallback = true
 		return nil

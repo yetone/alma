@@ -512,3 +512,47 @@ func TestNativeBashForegroundTimeoutNotice(t *testing.T) {
 		t.Fatalf("expected timeout notice in stderr, got %q", o.GetString("stderr"))
 	}
 }
+
+func TestSpillOverflowStripsANSIBeforeRedactingSecrets(t *testing.T) {
+	dir := t.TempDir()
+	jqVal := strings.Join([]string{"jq", "color", "val", "6452097518"}, "-")
+	httpieVal := strings.Join([]string{"httpie", "opaque", "val", "402490"}, "-")
+	bearerVal := strings.Join([]string{"bearer", "ansi", "val", "5006514"}, "-")
+	colored := "HEAD\n" +
+		"\x1b[1;34m\"api_key\"\x1b[0m: \x1b[0;32m\"" + jqVal + "\"\x1b[0m\n" +
+		"\x1b[36mAuthorization\x1b[0m: \x1b[32mBearer " + httpieVal + "\x1b[0m\n" +
+		"Authorization: Bearer \x1b[32m" + bearerVal + "\x1b[0m\n" +
+		strings.Repeat("pad line\n", 4000) +
+		"TAIL"
+
+	_, elided, sp, fb := clipOutputForModelWithSpill(colored, "Bash", "stdout", dir, true)
+	if elided == 0 || sp == nil || fb {
+		t.Fatalf("expected clipped spill without fallback: elided=%d sp=%+v fb=%v", elided, sp, fb)
+	}
+	rawDisk, err := os.ReadFile(sp.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk := string(rawDisk)
+	if strings.Contains(disk, "\x1b") {
+		t.Fatalf("spilled archive still contains ANSI escapes: %q", disk[:200])
+	}
+	for _, secret := range []string{jqVal, httpieVal, bearerVal} {
+		if strings.Contains(disk, secret) {
+			t.Fatalf("spilled archive leaked ANSI-colored secret %q", secret)
+		}
+	}
+	if !strings.Contains(disk, jqVal[:3]+"…[redacted") || !strings.Contains(disk, httpieVal[:4]+"…[redacted") || !strings.Contains(disk, bearerVal[:4]+"…[redacted") {
+		t.Fatalf("expected clean prefixes after ANSI strip + redaction, got %q", disk[:300])
+	}
+	// Restore verifies secretRefs did not capture ANSI escapes inside the stored value.
+	restored, ok := restoreSecretText(disk)
+	if !ok || !strings.Contains(restored, `"api_key": "`+jqVal+`"`) || !strings.Contains(restored, "Authorization: Bearer "+httpieVal) || !strings.Contains(restored, "Authorization: Bearer "+bearerVal) {
+		t.Fatalf("restoreSecretText failed after ANSI-stripped spill: ok=%v", ok)
+	}
+	// ANSI-only content becomes empty after stripping and returns nil without writing a file.
+	c := &resultCleaner{tool: "Bash", dir: dir, spill: true}
+	if spEmpty := c.spillOverflow("stdout", "\x1b[32m\x1b[0m", 9); spEmpty != nil {
+		t.Fatalf("expected nil spill for ANSI-only content, got %+v", spEmpty)
+	}
+}

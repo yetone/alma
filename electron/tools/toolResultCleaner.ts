@@ -1,6 +1,6 @@
 import { maybeApplyRtk } from './rtkBridge';
 import { redactSecrets, containsSecret } from './secretRedaction';
-import { getUpstreamSpills, OVERFLOW_ENABLED, spillOverflow, type SpillResult, type UpstreamSpillMap } from './overflowStore';
+import { getUpstreamSpills, OVERFLOW_ENABLED, spillOverflow, stripAnsi, type SpillResult, type UpstreamSpillMap } from './overflowStore';
 import { collapseCarriageReturns } from './outputBudget';
 
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
@@ -15,10 +15,6 @@ interface ToolResultCleaningProfile {
     lineLimits?: Record<string, number>;
     strategies?: Record<string, TruncationStrategy>;
 }
-
-const ANSI_REGEX =
-    // eslint-disable-next-line no-control-regex
-    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
 
 const BINARY_STRING_KEYS = new Set(['image_base64', 'audio_base64', 'file_base64', 'blob', 'binary']);
 
@@ -285,10 +281,6 @@ function serialize(value: unknown): string {
 
 function scaleLimit(limit: number, scale: number, minLimit: number): number {
     return Math.max(minLimit, Math.floor(limit * scale));
-}
-
-function stripAnsi(value: string): string {
-    return value.replace(ANSI_REGEX, '');
 }
 
 function normalizeText(value: string, toolName: string): string {
