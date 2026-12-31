@@ -45,7 +45,7 @@ func init() {
 		"chat.autoSuggestions.enabled":        true,
 		"chat.showNewChatSuggestions":         true,
 		"chat.incognitoByDefault":             false,
-		"chat.followUpBehavior":               "queue",
+		"chat.followUpBehavior":               "steer",
 		"chat.agentFollowUpBehavior":          "agent",
 		"tools.hashlineEdit":                  false,
 	} {
@@ -152,7 +152,7 @@ func (a *App) settingsChat(c *ui.Context, p *theme.Palette) {
 				T("settings.chat.incognitoByDefault", "Start new chats in incognito"), "", false, nil)
 			chatSwitch(c, p, s, "settings-chat-open-links", "chat.openLinksInApp", T("settings.chat.openLinksInApp", "Open links in the built-in browser"),
 				T("settings.chatShort.openLinks", "Cmd/Ctrl+click still opens the system browser"), false, nil)
-			chatSelectRow(c, p, s, "chat.followUpBehavior", "settings.chat.followUpBehavior", "queue", "steer")
+			chatSelectRow(c, p, s, "chat.followUpBehavior", "settings.chat.followUpBehavior", "steer", "queue")
 		})
 		a.chatLiveTranslate(c.Key("live-translate"), p) // lt_settings.go
 		sGroup(c.Key("tools"), p, T("settings.groups.tools", "Tools"), func() {

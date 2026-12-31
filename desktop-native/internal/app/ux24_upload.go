@@ -25,26 +25,33 @@ func (a *App) ux24Uploading(key string) bool {
 	return false
 }
 
+// Keep the follow-up choice made at the keypress: steerOnce has been
+// cleared by the time the last upload lands.
+type ux24Send struct {
+	text  string
+	steer bool
+}
+
 // ux24Hold takes text to send once key's uploads land.
-func (a *App) ux24Hold(key, text string) {
+func (a *App) ux24Hold(key, text string, steer bool) {
 	if a.cmp.held == nil {
-		a.cmp.held = map[string]string{}
+		a.cmp.held = map[string]ux24Send{}
 	}
-	a.cmp.held[key] = text
+	a.cmp.held[key] = ux24Send{text: text, steer: steer}
 }
 
 // ux24Landed sends key's held text once nothing uploads any more.
 func (a *App) ux24Landed(key string) {
-	text, ok := a.cmp.held[key]
+	send, ok := a.cmp.held[key]
 	if !ok || a.ux24Uploading(key) {
 		return
 	}
 	delete(a.cmp.held, key)
-	if !a.cmpSubmit(key, text) {
-		a.ux24Restore(key, text)
+	if !a.cmpSubmitWithFollowUp(key, send.text, send.steer) {
+		a.ux24Restore(key, send.text)
 		return
 	}
-	cmpHistory.Add(key, text)
+	cmpHistory.Add(key, send.text)
 	if a.win != nil {
 		a.win.Invalidate()
 	}
@@ -52,12 +59,12 @@ func (a *App) ux24Landed(key string) {
 
 // ux24Failed puts key's held text back when an upload failed.
 func (a *App) ux24Failed(key string) {
-	text, ok := a.cmp.held[key]
+	send, ok := a.cmp.held[key]
 	if !ok {
 		return
 	}
 	delete(a.cmp.held, key)
-	a.ux24Restore(key, text)
+	a.ux24Restore(key, send.text)
 }
 
 func (a *App) ux24Restore(key, text string) {

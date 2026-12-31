@@ -1,8 +1,13 @@
 package app
 
-import "testing"
+import (
+	"testing"
 
-// chat.followUpBehavior: the send key queues (default) or steers a
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
+
+// chat.followUpBehavior: the send key steers (default) or queues a
 // running reply, ⌘↩ (steerOnce) does the other, QuickChat always steers.
 func TestFollowUpBehavior(t *testing.T) {
 	a, _ := liveApp()
@@ -17,10 +22,10 @@ func TestFollowUpBehavior(t *testing.T) {
 		tree         map[string]any
 		enter, cmdCR bool
 	}{
-		{"unset", nil, false, true},
+		{"unset", nil, true, false},
 		{"queue", map[string]any{"chat": map[string]any{"followUpBehavior": "queue"}}, false, true},
 		{"steer", map[string]any{"chat": map[string]any{"followUpBehavior": "steer"}}, true, false},
-		{"junk", map[string]any{"chat": map[string]any{"followUpBehavior": 3.0}}, false, true},
+		{"junk", map[string]any{"chat": map[string]any{"followUpBehavior": 3.0}}, true, false},
 	} {
 		a.settingsTree = tc.tree
 		if got := steers(false); got != tc.enter {
@@ -43,7 +48,7 @@ func TestFollowUpBehavior(t *testing.T) {
 	if !steers(false) || !steers(true) {
 		t.Error("QuickChat did not steer")
 	}
-	if settingsDefaults["chat.followUpBehavior"] != "queue" {
+	if settingsDefaults["chat.followUpBehavior"] != "steer" {
 		t.Errorf("default %v", settingsDefaults["chat.followUpBehavior"])
 	}
 	if settingsDefaults["chat.agentFollowUpBehavior"] != "agent" {
@@ -86,8 +91,59 @@ func TestAgentFollowUpBehavior(t *testing.T) {
 		if a.hdcInterrupts(false, false) || a.hdcInterrupts(true, false) {
 			t.Errorf("%s: an idle agent was stopped", tc.name)
 		}
-		if a.followUpSteerDefault() {
-			t.Errorf("%s: it steers Alma's own chats", tc.name)
+		if !a.followUpSteerDefault() {
+			t.Errorf("%s: the agent setting changed Alma's own default", tc.name)
 		}
+	}
+}
+
+// Exercise the composer itself: the normal send steers as on mobile,
+// and Cmd/Ctrl+Enter still lets the next message wait.
+func TestComposerFollowUp(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		pref   string
+		mods   ui.Modifiers
+		upload bool
+		queue  bool
+	}{
+		{"default", "", 0, false, false},
+		{"alternate", "", ui.Cmd, false, true},
+		{"queue", "queue", 0, false, true},
+		{"queue alternate", "queue", ui.Cmd, false, false},
+		{"queue during upload", "steer", ui.Cmd, true, true},
+		{"steer during upload", "queue", ui.Cmd, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, ts, _ := queueApp(t)
+			a.client = api.NewClient("http://127.0.0.1:1")
+			if tc.pref != "" {
+				a.settingsTree = map[string]any{"chat": map[string]any{"followUpBehavior": tc.pref}}
+			}
+			tt := ui.NewTester(a.View, 1100, 760)
+			for range 3 {
+				tt.Frame()
+			}
+			var ph *cmpAtt
+			if tc.upload {
+				ph = a.ux24Placeholder("t1", "notes.txt", "text/plain", 2)
+			}
+			tt.Type("follow up")
+			tt.Frame()
+			tt.Key(tc.mods, ui.KeyEnter)
+			tt.Frame()
+			if tc.upload {
+				a.ux24Replace("t1", ph, []*cmpAtt{{name: "notes.txt", mediaType: "text/plain", dataURL: "data:text/plain,hi"}})
+			}
+			if tc.queue {
+				if queuedTexts(a) != "follow up" || len(ts.data.Messages) != 0 {
+					t.Fatalf("queued %q, sent %q", queuedTexts(a), sentTexts(ts))
+				}
+				return
+			}
+			if len(a.cmp.queue["t1"]) != 0 || sentTexts(ts) != "follow up" || !n1IsSteeringRow(&ts.data.Messages[0]) {
+				t.Fatalf("expected a steer, queued %q, sent %q", queuedTexts(a), sentTexts(ts))
+			}
+		})
 	}
 }

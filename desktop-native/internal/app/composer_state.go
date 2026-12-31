@@ -100,7 +100,7 @@ type cmpState struct {
 	listsBy      map[string]cmpWsSkills // the skills of each project read so far, by its path
 
 	compacting map[string]bool
-	held       map[string]string // ux24_upload.go: sends waiting on uploads
+	held       map[string]ux24Send // ux24_upload.go: sends waiting on uploads
 	submitting bool
 	paneDrop   bool // files dragged over the conversation, which takes them for this composer (mainpane.go)
 	steerOnce  bool // ⌘↩ while the model answers: this submit does the other follow-up (ux15_keys.go)
@@ -970,6 +970,10 @@ func (a *App) cmpCanSubmit(key, text string) bool {
 // cmpSubmit is handleSubmit for both composers: /compact, the queue while
 // the model answers, a new thread from home, else a turn.
 func (a *App) cmpSubmit(key, text string) bool {
+	return a.cmpSubmitWithFollowUp(key, text, a.cmpFollowUpSteers())
+}
+
+func (a *App) cmpSubmitWithFollowUp(key, text string, steer bool) bool {
 	if parentID, ok := ux34DraftParent(key); ok {
 		return a.ux34SubmitBlank(parentID, key, text) // ux34_side_chat.go
 	}
@@ -977,7 +981,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 		return false
 	}
 	if a.ux24Uploading(key) && strings.TrimSpace(strings.ToLower(text)) != "/compact" {
-		a.ux24Hold(key, text) // ux24_upload.go: it goes when the uploads land
+		a.ux24Hold(key, text, steer) // ux24_upload.go: it goes when the uploads land
 		return true
 	}
 	a.ux21OwnMove() // the thread goes to the top of the sidebar (ux21_shift.go)
@@ -1054,7 +1058,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 	}
 	// c2: QuickChat steers the running turn; elsewhere the follow-up
 	// setting picks, and ⌘↩ does the other
-	if key != "" && a.generating[key] && a.cmpFollowUpSteers() {
+	if key != "" && a.generating[key] && steer {
 		a.cmpSend(key, "steer_generation", text, atts, nil)
 		return true
 	}
@@ -1071,7 +1075,7 @@ func (a *App) cmpSubmit(key, text string) bool {
 }
 
 // cmpFollowUpSteers reports whether a submit while a reply runs steers
-// it rather than queueing: chat.followUpBehavior ("queue" by default) for
+// it rather than queueing: chat.followUpBehavior ("steer" by default) for
 // the send key, its opposite for ⌘↩, always steer in QuickChat.
 func (a *App) cmpFollowUpSteers() bool {
 	if a.qwQuickChat() {
@@ -1083,7 +1087,7 @@ func (a *App) cmpFollowUpSteers() bool {
 // followUpSteerDefault is whether the send key steers a running reply.
 func (a *App) followUpSteerDefault() bool {
 	v, _ := a.settingAt("chat.followUpBehavior").(string)
-	return v == "steer"
+	return v != "queue"
 }
 
 // cmpTakeReadyAtts returns the attachments that finished processing,

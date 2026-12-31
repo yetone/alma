@@ -301,7 +301,7 @@ func (a *App) persMainUnused(id string) bool {
 	if a.generating[id] || a.sbHasDraft(id) || strings.TrimSpace(a.draft[id]) != "" {
 		return false
 	}
-	if len(a.cmp.atts[id]) > 0 || len(a.cmp.queue[id]) > 0 || a.cmp.held[id] != "" {
+	if len(a.cmp.atts[id]) > 0 || len(a.cmp.queue[id]) > 0 || a.cmp.held[id].text != "" {
 		return false
 	}
 	t := a.threadByID(id)
