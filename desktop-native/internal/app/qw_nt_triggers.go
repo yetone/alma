@@ -413,7 +413,7 @@ func (a *App) qwNtReplyNotification(threadID, messageID, overview string) {
 			a.qwNtNotify(qwNtNotification{
 				Title:   title,
 				Message: preview,
-				CTA:     "Open conversation",
+				CTA:     i18n.T("notifications.openConversation", "Open conversation"),
 				Route:   threadID,
 				OnClick: func() {
 					a.nwOpenThread(threadID) // nw_window.go: the window on its project

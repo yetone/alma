@@ -11,12 +11,14 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 // TestE2ENtNoOutput: a herdr · alma run whose reply is "(no output)"
 // finishes, then one with real words: only the second raises the card
 // (a "herdr · alma — (no output)" macOS notification popped up before).
 func TestE2ENtNoOutput(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_NOTIFICATIONS", "0") // inspect the in-app card on Linux too
 	qwNtE2EReset(t)
 	maxVis := qwNtMaxVisible
 	qwNtMaxVisible = 1
@@ -50,6 +52,8 @@ func TestE2ENtNoOutput(t *testing.T) {
 	tt.Frame()
 	shot(t, tt, "nt-nooutput-none")
 
+	defer i18n.SetLanguage(i18n.Tag())
+	i18n.SetLanguage("zh")
 	a.qwNtReplyNotification("t1", "real", "")
 	p.until(t, "notification", 5*time.Second, tt, func() bool { return qwNtTop() != nil })
 	if it := qwNtTop(); it != nil {
@@ -60,6 +64,9 @@ func TestE2ENtNoOutput(t *testing.T) {
 	tt.Advance(600 * time.Millisecond)
 	if n := qwNtTop().n; n.Title != "herdr · alma" || n.Message != "Claude finished: the release notes are in CHANGELOG.md." {
 		t.Fatalf("real reply notification = %+v", n)
+	}
+	if cta := qwNtTop().n.CTA; cta != "打开对话" {
+		t.Fatalf("reply action = %q", cta)
 	}
 	shot(t, tt, "nt-nooutput-real")
 }
