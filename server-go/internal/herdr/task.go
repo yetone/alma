@@ -766,6 +766,8 @@ type taskRequest struct {
 	// under it from the snapshot's parent_pane_id alone, a remote one
 	// included (bot@telestargate). "" or a pane outside Herdr Core: none.
 	parentPane string
+	// terminalName is only for the task terminal, never a temporary shell.
+	terminalName string
 	// asleep is openAsleep's noAgent: a tab with only a shell, no folder
 	// check and nothing remembered as opened (its deps have no isDir or
 	// opened).
@@ -1289,9 +1291,12 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 
 	var pane, workspaceID, label, branch string
 	var cwd *string
-	// inWorktree asks for the chat's own worktree, only for this chat: the
+	// configureTab asks for the chat's own name and worktree: the
 	// workspace's choice for the chats made by hand stays as it is.
-	inWorktree := func(p *jsonx.Object) {
+	configureTab := func(p *jsonx.Object) {
+		if req.terminalName != "" {
+			p.Set("terminal_name", req.terminalName)
+		}
 		if req.worktree {
 			wt := obj("once", true)
 			if req.worktreeBase != "" {
@@ -1318,7 +1323,7 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if isCoreID(ws.id) && isCoreID(req.parentPane) {
 			p.Set(CoreParentParam, req.parentPane)
 		}
-		inWorktree(p)
+		configureTab(p)
 		made, _, err := h.call("tab.create", p, 0)
 		if err != nil {
 			return nil, err
@@ -1342,6 +1347,10 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		if isCoreID(req.parentPane) {
 			p.Set(CoreParentParam, req.parentPane) // the old herdr never sees it (toBackend)
 		}
+		// For a worktree the first shell is temporary. Only the tab gets the name.
+		if !req.worktree && req.terminalName != "" {
+			p.Set("terminal_name", req.terminalName)
+		}
 		made, _, err := h.call("workspace.create", p, 0)
 		if err != nil {
 			return nil, err
@@ -1355,13 +1364,17 @@ func (h *hubSession) sendTask(req taskRequest) (*taskResult, error) {
 		// The workspace is the repository's own folder, so the next chat for
 		// it finds it, and the chat's worktree is a tab in it: a workspace
 		// made in the worktree would be one more for each chat.
+		if req.worktree && req.terminalName != "" && pane != "" && workspaceID == "" {
+			h.dropBlank(pane, nil)
+			return nil, rpcErr("open_failed", "missing workspace ID for the named worktree terminal")
+		}
 		if req.worktree && pane != "" && workspaceID != "" {
 			blank := pane
 			p := obj("workspace_id", workspaceID, "focus", false, "cwd", hereDir(c))
 			if isCoreID(workspaceID) && isCoreID(req.parentPane) {
 				p.Set(CoreParentParam, req.parentPane)
 			}
-			inWorktree(p)
+			configureTab(p)
 			made, _, err := h.call("tab.create", p, 0)
 			if err != nil {
 				h.dropBlank(blank, err)

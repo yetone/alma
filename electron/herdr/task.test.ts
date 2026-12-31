@@ -194,6 +194,28 @@ describe('sendTask', () => {
         expect(taskLine(r)).toBe('Herdr chat started: w2:p9 [claude] in "alma"');
     });
 
+    it('never starts a named task in a temporary shell when the workspace ID is missing', async () => {
+        const { deps, calls } = fakeDeps();
+        const call = deps.call;
+        deps.call = async (method, params) => {
+            const result = await call(method, params);
+            return method === 'workspace.create' ? { root_pane: { pane_id: 'w7:p1' } } : result;
+        };
+        const task = { text: '', cwd: 'sample', newWorkspace: true, worktree: true, terminalName: 'review' };
+        await expect(sendTask(deps, task)).rejects.toMatchObject({ code: 'open_failed' });
+        expect(calls.some(c => c.method === 'agent.start')).toBe(false);
+    });
+
+    it('names only the target terminal, including a worktree in a new workspace', async () => {
+        for (const worktree of [false, true]) {
+            const { deps, calls } = fakeDeps();
+            await sendTask(deps, { text: '', cwd: 'sample', agent: 'codex', newWorkspace: true, worktree, terminalName: 'review' });
+            expect(calls.filter(c => c.params.terminal_name !== undefined)).toEqual([
+                { method: worktree ? 'tab.create' : 'workspace.create', params: expect.objectContaining({ terminal_name: 'review' }) },
+            ]);
+        }
+    });
+
     it('opens a workspace for a folder that has none only when newWorkspace is explicitly set', async () => {
         const { deps, calls } = fakeDeps();
         await expect(sendTask(deps, { text: 'add rss', cwd: '/Users/me/code/blog/', agent: 'codex' })).rejects.toMatchObject({

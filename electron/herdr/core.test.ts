@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { ipcPath } from './client';
+import { HerdrRpcError, ipcPath } from './client';
 import { findPiTranscript } from './transcript';
 import { HerdrCoreClient, decodeFrames, encodeFrame, herdrCoreSocketCandidates } from './core-client';
 import { coreAgentOf, coreSnapshot, mergeSnapshots, type CoreTerminal, type HerdrAppLayout } from './core-snapshot';
@@ -615,7 +615,8 @@ class FakeCore {
                 const on = req.params.on ? String(req.params.on) : null;
                 if (on && !this.machines.some(m => m.name === on)) return fail('machine_unknown');
                 const address = `${on ? `${on}/` : ''}t${this.next++}`;
-                this.terminals.set(address, term(address, { cwd: String(req.params.cwd), labels: req.params.labels as Record<string, string> }));
+                const name = typeof req.params.name === 'string' ? req.params.name : undefined;
+                this.terminals.set(address, term(address, { name, cwd: String(req.params.cwd), labels: req.params.labels as Record<string, string> }));
                 return ok(this.terminals.get(address));
             }
             case 'doc.get':
@@ -2695,6 +2696,35 @@ describe('HerdrCoreSource', () => {
         expect(core.calls.some(c => c.method === 'terminal.send')).toBe(false);
     });
 
+    it('keeps the requested name when retrying without a missing parent and addresses the returned pane', async () => {
+        const call = source.client.call.bind(source.client);
+        const runs: unknown[] = [];
+        vi.spyOn(source.client, 'call').mockImplementation(async (method, params, timeout) => {
+            if (method === 'terminal.run') {
+                runs.push(params);
+                if (runs.length === 1) throw new HerdrRpcError('not_found', 'no terminal t7');
+            }
+            return call(method, params, timeout);
+        });
+        const created = await source.call('workspace.create', { terminal_name: 'review', parent_pane: 'hc:t7' }, 5_000);
+        expect(core.terminals.get('t1')?.name).toBe('review');
+        expect(created).toMatchObject({ root_pane: { pane_id: 'hc:t1' } });
+        expect(runs).toEqual([expect.objectContaining({ name: 'review', parent: 't7' }), expect.objectContaining({ name: 'review' })]);
+        expect(runs[1]).not.toHaveProperty('parent');
+    });
+
+    it.each(['name_taken', 'invalid_params'])('surfaces %s without retrying a named terminal', async code => {
+        const call = source.client.call.bind(source.client);
+        const runs: unknown[] = [];
+        vi.spyOn(source.client, 'call').mockImplementation(async (method, params, timeout) => {
+            if (method !== 'terminal.run') return call(method, params, timeout);
+            runs.push(params);
+            throw new HerdrRpcError(code, 'name rejected');
+        });
+        await expect(source.call('workspace.create', { terminal_name: 'bad name', parent_pane: 'hc:t7' }, 5_000)).rejects.toMatchObject({ code });
+        expect(runs).toEqual([expect.objectContaining({ name: 'bad name', parent: 't7' })]);
+    });
+
     it('opens a tab in a WSL folder on Windows as a shell in that distro, through its own hc (Discord: jym)', async () => {
         const win = new HerdrCoreSource(new HerdrCoreClient(() => [core.socket]), {
             home: dir,
@@ -2705,7 +2735,10 @@ describe('HerdrCoreSource', () => {
         const ws = (await win.call('workspace.create', { label: 'App', cwd: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\u\\app' }, 5_000)) as {
             workspace: { workspace_id: string };
         };
-        await win.call('tab.create', { workspace_id: ws.workspace.workspace_id }, 5_000);
+        await win.call('tab.create', { workspace_id: ws.workspace.workspace_id, terminal_name: 'review', parent_pane: 'hc:t7' }, 5_000);
+        const target = core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params;
+        expect(target).toHaveProperty('name', 'review');
+        expect(target).not.toHaveProperty('parent');
         expect(core.calls.filter(c => c.method === 'machine.add').map(c => c.params)).toEqual([
             { name: 'wsl-ubuntu-24-04', via: 'wsl.exe -d Ubuntu-24.04 -e sh -c' },
         ]);
@@ -2782,6 +2815,9 @@ describe('HerdrCoreSource', () => {
             cwd: '/home/grace/via-next',
             labels: { 'herdr.space': 'r1' },
         });
+
+        await source.call('tab.create', { workspace_id: 'hc:r1', terminal_name: 'review' }, 5_000);
+        expect(core.calls.filter(c => c.method === 'terminal.run').at(-1)?.params).toMatchObject({ name: 'review', on: 'labpc' });
 
         // No folder asked: the one its terminals work in there, never this computer's home.
         await source.call('tab.create', { workspace_id: 'hc:r1' }, 5_000);

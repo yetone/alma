@@ -1718,6 +1718,8 @@ export class HerdrService {
                 (method === 'ping' && (backend === 'hc' || (!on.herdr && on.core)));
             if (toCore) return this.core.call(method, p, timeoutMs);
         }
+        if ((method === 'tab.create' || method === 'workspace.create') && p.terminal_name !== undefined)
+            return Promise.reject(new HerdrRpcError('invalid_params', '--terminal-name requires Herdr Core'));
         delete p.parent_pane; // Herdr Core's alone
         const ready = method === 'agent.prompt' ? this.closeGoalPrompt(p, timeoutMs) : null;
         const out = ready ? ready.then(() => this.client.call(method, p, timeoutMs)) : this.client.call(method, p, timeoutMs);
@@ -5488,6 +5490,9 @@ async function startHerdrTask(
     const agent = str(b.agent);
     const resolvedAgent = (agent as TaskAgent | undefined) ?? defaultAgentOf(options);
     const pane = str(b.pane);
+    const terminalName = b.terminal_name;
+    if (terminalName !== undefined && (typeof terminalName !== 'string' || !terminalName.trim() || pane))
+        throw new HerdrRpcError('bad_request', '--terminal-name requires a non-empty name and a new terminal');
     const cwd = str(b.cwd);
     let args = Array.isArray(b.args) && b.args.every(a => typeof a === 'string') ? (b.args as string[]) : undefined;
     const effort = str(b.reasoningEffort) ?? str(b.reasoning_effort);
@@ -5539,6 +5544,7 @@ async function startHerdrTask(
             cwd,
             agent: resolvedAgent,
             title: str(b.title),
+            terminalName,
             ...(args ? { args } : {}),
             ...(b.new_workspace === true || b.newWorkspace === true ? { newWorkspace: true } : {}),
             ...(b.worktree === true ? { worktree: true } : {}),
@@ -6243,7 +6249,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
             ...w,
             chats: w.chats.map(c => (followed.has(c.pane_id) ? { ...c, followed: true } : c)),
         }));
-        res.json({ workspaces });
+        res.json({ workspaces, supports_terminal_name: true });
     });
 
     app.post('/api/herdr/task', async (req: Request, res: Response) => {

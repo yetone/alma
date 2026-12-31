@@ -78,3 +78,26 @@ func countLeads(all any, ref string) int {
 	}
 	return n
 }
+
+func TestSpawnTerminalName(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","terminalName":"review","title":"Review change","brief":"Check tests"}`)))
+	if got := r.f.starts()[0].Val("terminal_name"); got != "review" {
+		t.Fatalf("terminal_name = %v", got)
+	}
+	remote := obj(t, `{"lead":"alma:lead1","agent":"codex","computer":"mac1","workspace":"sample","terminalName":"build","title":"Build","brief":"Build sample"}`)
+	if _, err := r.svc.Spawn(r.ctx, remote); err == nil || len(r.f.sentRemote) != 0 {
+		t.Fatal("sent a named task without confirming remote support")
+	}
+	r.f.canName = true
+	must(r.svc.Spawn(r.ctx, remote))
+	if got := r.f.sentRemote[0].Val("terminal_name"); got != "build" {
+		t.Fatalf("remote terminal_name = %v", got)
+	}
+	for _, title := range []string{"Blocked", "Trust"} {
+		if _, err := r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","terminalName":"review","title":"`+title+`","brief":"Check tests"}`)); err == nil {
+			t.Fatal("guessed a pane after a named spawn failed")
+		}
+	}
+}

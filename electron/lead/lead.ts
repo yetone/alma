@@ -849,6 +849,9 @@ export class LeadService {
         } else if (isolated && !cwd && !workspace && !computer) {
             agent = 'alma';
         } else agent = cwd || workspace || computer || leadP.kind === 'herdr' ? (this.host.defaultAgent() as LeadAgent) : 'alma';
+        const terminalName = b.terminalName;
+        if (terminalName !== undefined && (typeof terminalName !== 'string' || !terminalName.trim() || agent === 'alma'))
+            throw new LeadError(400, '--terminal-name requires a non-empty name and a coding agent');
         if (agent === 'alma' && computer) throw new LeadError(400, 'an Alma chat runs on this computer; --computer is for coding agents');
         if (isolated && agent !== 'alma') throw new LeadError(400, '--isolated is only supported for Alma chats (--agent alma)');
         const n = l.children.reduce((m, x) => Math.max(m, x.n), 0) + 1;
@@ -901,6 +904,7 @@ export class LeadService {
                 text,
                 agent,
                 title,
+                ...(terminalName !== undefined ? { terminal_name: terminalName } : {}),
                 ...(where ? { cwd: where } : {}),
                 ...(workspace ? { workspace } : {}),
                 ...(sameComputer && leadDesc.workspaceId ? { caller_workspace: leadDesc.workspaceId } : {}),
@@ -931,6 +935,7 @@ export class LeadService {
             cwd?: string;
             workspace?: string;
             caller_workspace?: string;
+            terminal_name?: string;
             new_workspace?: boolean;
             args?: string[];
         },
@@ -938,12 +943,17 @@ export class LeadService {
     ): Promise<string> {
         if (computer) {
             if (body.cwd && translateLocalCwd) body = { ...body, cwd: remoteCwd(body.cwd, os.homedir()) };
+            if (body.terminal_name !== undefined) {
+                const check = await this.host.remote(computer.id, 'GET', 'workspaces');
+                if (check.status !== 200 || (check.body as { supports_terminal_name?: boolean } | null)?.supports_terminal_name !== true)
+                    throw new LeadError(502, 'Cannot confirm --terminal-name support on the destination. Check the connection and update Alma there.');
+            }
             const r = await this.host.remote(computer.id, 'POST', 'task', body);
             const o = r.body as { result?: { pane_id?: string }; error?: { message?: string } } | null;
             if (o?.result?.pane_id) return o.result.pane_id;
             const msg = o?.error?.message ?? `HTTP ${r.status}`;
             const m = /--pane ([^\s`]+)/.exec(msg);
-            if (m) return m[1];
+            if (m && body.terminal_name === undefined) return m[1];
             throw new LeadError(r.status >= 400 ? r.status : 502, `${computer.label}: ${msg}`);
         }
         const h = this.host.herdr();
@@ -955,6 +965,8 @@ export class LeadService {
             return r.pane_id;
         } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
+            // A rejected name may appear in the error, and a concurrent pane may belong to another task.
+            if (body.terminal_name !== undefined) throw new LeadError(502, msg);
             // A chat that opened but stopped at its trust or sign-in screen is
             // still the thread: it needs the user.
             const m = /--pane ([^\s`]+)/.exec(msg);

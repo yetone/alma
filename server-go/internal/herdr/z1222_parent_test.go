@@ -13,12 +13,16 @@ type parentHC struct {
 	*ccallHC
 	runs         []map[string]any
 	refuseParent bool
+	runError     error
 }
 
 func (h *parentHC) Call(method string, params any, timeout time.Duration) (any, error) {
 	if method == "terminal.run" {
 		p := paramMap(params)
 		h.runs = append(h.runs, p)
+		if h.runError != nil {
+			return nil, h.runError
+		}
 		if h.refuseParent && p["parent"] != nil {
 			return nil, &RPCError{Code: "not_found", Message: "no terminal " + ccStr(p["parent"])}
 		}
@@ -104,5 +108,66 @@ func TestRouterStripsParentPaneForOldHerdr(t *testing.T) {
 	}
 	if got == nil || got.Has(CoreParentParam) {
 		t.Fatalf("the old herdr got %v", got)
+	}
+}
+
+func TestTerminalName(t *testing.T) {
+	h, src := newParentSource(t)
+	h.refuseParent = true
+	p := obj("parent_pane", "hc:t7", "terminal_name", "review")
+	if _, err := src.Call("workspace.create", p, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.runs) != 2 || h.runs[0]["name"] != "review" || h.runs[1]["name"] != "review" || h.runs[1]["parent"] != nil {
+		t.Fatalf("parent fallback changed the name: %v", h.runs)
+	}
+}
+
+func TestTerminalNameOnOtherMachines(t *testing.T) {
+	h, src := newMachinesSource(t, farHome(t))
+	res, err := src.Call("workspace.create", obj(MachineParam, "box", "terminal_name", "build"), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ccGet(ccGet(res, "workspace"), "workspace_id")
+	if _, err := src.Call("tab.create", obj("workspace_id", id, "terminal_name", "review"), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.runs) != 2 || h.runs[0]["name"] != "build" || h.runs[1]["name"] != "review" || h.runs[1]["on"] != "box" {
+		t.Fatalf("remote runs: %v", h.runs)
+	}
+}
+
+func TestTerminalNameInWSL(t *testing.T) {
+	h, src := newParentSource(t)
+	src.opts.Windows = true
+	h.addMachine = true
+	p := obj("cwd", wslUnc("Sample", "/"), "terminal_name", "review", "parent_pane", "hc:t7")
+	if _, err := src.Call("workspace.create", p, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.runs) != 1 || h.runs[0]["name"] != "review" || h.runs[0]["on"] != "wsl-sample" || h.runs[0]["parent"] != nil {
+		t.Fatalf("WSL runs: %v", h.runs)
+	}
+}
+
+func TestTerminalNameRefusal(t *testing.T) {
+	for _, code := range []string{"invalid_params", "name_taken"} {
+		h, src := newParentSource(t)
+		h.runError = &RPCError{Code: code, Message: "name rejected"}
+		_, err := src.Call("workspace.create", obj("terminal_name", "review", "parent_pane", "hc:t7"), time.Second)
+		if err != h.runError || len(h.runs) != 1 || h.runs[0]["name"] != "review" {
+			t.Fatalf("expected one rejected run: %v, %v", h.runs, err)
+		}
+	}
+}
+
+func TestTerminalNameNeedsCore(t *testing.T) {
+	r := &CallRouter{Old: func(string, any, time.Duration) (any, error) {
+		t.Fatal("sent a named request to legacy herdr")
+		return nil, nil
+	}}
+	if _, err := r.CallDirect("tab.create", obj("workspace_id", "w1", "terminal_name", "review"), time.Second); err == nil {
+		t.Fatal("expected an error")
 	}
 }

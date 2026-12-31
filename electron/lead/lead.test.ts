@@ -114,7 +114,7 @@ describe('lead core', () => {
 
 type Pane = { pane_id: string; workspace_id?: string; agent: string | null; agent_status: string; turn_title?: string; cwd?: string };
 
-function fakeHost() {
+function fakeHost(supportsTerminalName = true) {
     const threads = new Map<
         string,
         {
@@ -215,6 +215,7 @@ function fakeHost() {
                 return {
                     status: 200,
                     body: {
+                        supports_terminal_name: supportsTerminalName,
                         workspaces: [
                             {
                                 folder: '/Users/me/workspace/alma',
@@ -455,6 +456,26 @@ describe('LeadService', () => {
             /--effort is not supported for --agent opencode/
         );
         await expect(svc.handoff({ from: 'alma:lead1', to: { agent: 'codex', effort: 'max' }, note: 'go' })).rejects.toThrow(/effort for codex is/);
+    });
+
+    it('checks support before sending a named task to another computer', async () => {
+        const { f, svc } = make(fakeHost(false));
+        svc.startLead({ ref: 'alma:lead1' });
+        const task = { lead: 'alma:lead1', agent: 'codex', computer: 'mac1', workspace: 'sample', title: 'Review', brief: 'Check tests' };
+        await expect(svc.spawn({ ...task, terminalName: 'review' })).rejects.toThrow(/--terminal-name/);
+        expect(f.sentRemote).toHaveLength(0);
+    });
+
+    it('passes a terminal name only to coding tasks and never guesses a named pane', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        const task = { lead: 'alma:lead1', agent: 'codex', terminalName: 'review', title: 'Review change', brief: 'Check tests' };
+        await svc.spawn(task);
+        expect(f.herdrStarts[0]).toMatchObject({ terminal_name: 'review', title: task.title });
+        await svc.spawn({ ...task, computer: 'mac1', workspace: 'sample' });
+        expect(f.sentRemote.at(-1)).toMatchObject({ terminal_name: 'review' });
+        await expect(svc.spawn({ ...task, agent: 'alma' })).rejects.toThrow(/terminal-name/);
+        for (const title of ['Blocked', 'Trust']) await expect(svc.spawn({ ...task, title })).rejects.toThrow(LeadError);
     });
 
     it('spawns coding agents here and on another computer', async () => {

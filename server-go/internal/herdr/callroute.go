@@ -287,6 +287,9 @@ func (r *CallRouter) toBackend(method string, params any, timeout time.Duration)
 			return r.Core.Call(method, p, timeout)
 		}
 	}
+	if (method == "tab.create" || method == "workspace.create") && p.Has("terminal_name") {
+		return nil, &RPCError{Code: "invalid_params", Message: "--terminal-name requires Herdr Core"}
+	}
 	p.Delete(CoreParentParam) // Herdr Core's alone
 	if method == "agent.prompt" {
 		if text, ok := p.Val("text").(string); ok {

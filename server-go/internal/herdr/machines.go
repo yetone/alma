@@ -100,7 +100,7 @@ func (s *CoreSource) createOn(machine string, p *jsonx.Object) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	address, err := s.openShellOn(id, folder, machine)
+	address, err := s.openShellOn(id, folder, machine, paramStr(p, "terminal_name"))
 	if err != nil {
 		_, _ = s.editLayout(func(spaces []any) ([]any, any) {
 			kept := make([]any, 0, len(spaces))

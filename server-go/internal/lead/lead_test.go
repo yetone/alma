@@ -220,6 +220,7 @@ type fake struct {
 	notices      []sentAlma
 	herdrStarts  []*jsonx.Object
 	sentRemote   []*jsonx.Object
+	canName      bool
 	remoteAgents map[string]string // computerID -> raw JSON response for GET agents
 	remoteGets   []string          // computerID + ":" + path
 	computersFn  func() []ComputerState
@@ -349,6 +350,9 @@ func (f *fake) Remote(_ context.Context, computerID, method, p string, body any)
 		f.sentRemote = append(f.sentRemote, body.(*jsonx.Object))
 		f.mu.Unlock()
 		return 200, parse(`{"result":{"pane_id":"w9:p1"}}`), nil
+	}
+	if p == "workspaces" && f.canName {
+		return 200, parse(`{"supports_terminal_name":true,"workspaces":[]}`), nil
 	}
 	if p == "workspaces" {
 		return 200, parse(`{"workspaces":[{"folder":"/Users/me/workspace/alma","chats":[{"pane_id":"w9:p1","agent":"codex","status":"working","title":"Remote","cwd":"/Users/me/workspace/alma"},{"pane_id":"w9:p2","agent":"pi","status":"idle","title":"Fallback"}]}]}`), nil

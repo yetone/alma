@@ -171,6 +171,8 @@ describe('Plan B CLI flags (--new-workspace, --workspace, --no-group)', () => {
             const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
             seen.push({ method: req.method ?? '', url: req.url ?? '', body });
             res.writeHead(200, { 'Content-Type': 'application/json' });
+            if (req.url === '/api/herdr/computers') return res.end(JSON.stringify({ computers: [{ id: 'box', label: 'Box' }] }));
+            if (req.url?.endsWith('/workspaces')) return res.end(JSON.stringify({ workspaces: [] }));
             if (req.url === '/api/lead/spawn') {
                 return res.end(JSON.stringify({ n: 1, title: body.title, agent: body.agent ?? 'codex', ref: 'herdr:w2:p9' }));
             }
@@ -213,6 +215,44 @@ describe('Plan B CLI flags (--new-workspace, --workspace, --no-group)', () => {
             body: { cwd: '/tmp/wt', caller_pane: 'w2:p1', no_group: true, text: 'work' },
         });
         expect(seen[0].body).not.toHaveProperty('new_workspace');
+        expect(seen[0].body).not.toHaveProperty('terminal_name');
+    });
+
+    it('does not post a named task to a computer that cannot confirm support', async () => {
+        seen.length = 0;
+        const args = ['herdr', 'new', '--computer', 'box', '--workspace', 'sample', '--terminal-name=review', 'Check tests'];
+        const env = { ...process.env, ALMA_API_URL: base };
+        await expect(run(process.execPath, [path.resolve('bin/alma'), ...args], { env })).rejects.toThrow(/--terminal-name/);
+        expect(seen.map(r => r.method)).toEqual(['GET', 'GET']);
+    });
+
+    it('documents terminal naming on both creation commands', async () => {
+        for (const command of [
+            ['herdr', 'new'],
+            ['lead', 'spawn'],
+        ]) {
+            const { stdout } = await run(process.execPath, [path.resolve('bin/alma'), ...command, '--help']);
+            expect(stdout).toContain('--terminal-name');
+        }
+    });
+
+    it('keeps the terminal name separate from titles and task text', async () => {
+        seen.length = 0;
+        const env = { ...process.env, ALMA_API_URL: base, ALMA_THREAD_ID: '', HERDR_PANE_ID: 'hc:t1' };
+        const cli = (...args: string[]) => run(process.execPath, [path.resolve('bin/alma'), ...args], { env });
+        await cli('herdr', 'new', '--workspace', 'sample', '--title', 'Review', '--terminal-name', 'review-1', 'Check tests');
+        await cli('lead', 'spawn', '--agent', 'codex', '--terminal-name', 'review-2', 'Review', 'Check tests');
+        expect(seen[0].body).toMatchObject({ terminal_name: 'review-1', title: 'Review', text: 'Check tests' });
+        expect(seen[1].body).toMatchObject({ terminalName: 'review-2', title: 'Review', brief: 'Check tests' });
+        for (const args of [[], [''], ['   '], ['--title', 'Review'], ['-w', 'sample'], ['one', '--terminal-name', 'two']]) {
+            await expect(cli('herdr', 'new', '--workspace', 'sample', '--terminal-name', ...args)).rejects.toThrow(/--terminal-name/);
+        }
+        await expect(cli('herdr', 'send', '--pane', 'hc:t1', '--terminal-name', 'review', 'Check tests')).rejects.toThrow(/--terminal-name/);
+        await expect(cli('lead', 'spawn', 'Review', 'Check tests', '--terminal-name', '--lead', 'herdr:hc:t1')).rejects.toThrow(/--terminal-name/);
+        await expect(cli('herdr', 'new', '--workspace', 'sample', '--terminal-name=')).rejects.toThrow(/--terminal-name/);
+        expect(seen).toHaveLength(2);
+        await cli('herdr', 'new', '--workspace', 'sample', '--terminal-name=review-3');
+        expect(seen[2].body).toMatchObject({ terminal_name: 'review-3', text: '' });
     });
 
     it('sends workspace and newWorkspace:true on alma lead spawn and alma lead handoff', async () => {

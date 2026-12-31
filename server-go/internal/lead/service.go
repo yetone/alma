@@ -1756,6 +1756,10 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	} else {
 		agent = "alma"
 	}
+	terminalName, _ := b.Val("terminalName").(string)
+	if b.Has("terminalName") && (jsonx.TrimJS(terminalName) == "" || agent == "alma") {
+		return nil, errf(400, "--terminal-name requires a non-empty name and a coding agent")
+	}
 	if agent == "alma" && computer != nil {
 		return nil, errf(400, "an Alma chat runs on this computer; --computer is for coding agents")
 	}
@@ -1854,6 +1858,9 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 	body.Set("text", text)
 	body.Set("agent", agent)
 	body.Set("title", title)
+	if terminalName != "" {
+		body.Set("terminal_name", terminalName)
+	}
 	if where != "" {
 		body.Set("cwd", where)
 	}
@@ -1922,6 +1929,15 @@ func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *json
 			body = jsonx.DeepClone(body).(*jsonx.Object)
 			body.Set("cwd", remoteCwd(cwd, s.home()))
 		}
+		if body.Has("terminal_name") {
+			status, info, err := s.host().Remote(ctx, computer.ID, "GET", "workspaces", nil)
+			if err != nil {
+				return "", err
+			}
+			if o, ok := jsonx.AsObject(info); status != 200 || !ok || o.Val("supports_terminal_name") != true {
+				return "", errf(502, "Cannot confirm --terminal-name support on the destination. Check the connection and update Alma there.")
+			}
+		}
 		status, rb, err := s.host().Remote(ctx, computer.ID, "POST", "task", body)
 		if err != nil {
 			return "", err
@@ -1941,7 +1957,7 @@ func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *json
 			}
 		}
 		msg = orHTTP(msg, status)
-		if m := paneInMsg.FindStringSubmatch(msg); m != nil {
+		if m := paneInMsg.FindStringSubmatch(msg); m != nil && !body.Has("terminal_name") {
 			return m[1], nil
 		}
 		if status < 400 {
@@ -1962,6 +1978,10 @@ func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *json
 		return pane, nil
 	}
 	msg := err.Error()
+	// A rejected name can appear in the error. A concurrent pane may belong to another task.
+	if body.Has("terminal_name") {
+		return "", errf(502, "%s", msg)
+	}
 	// A chat that opened but stopped at its trust or sign-in screen is
 	// still the thread: it needs the user.
 	if m := paneInMsg.FindStringSubmatch(msg); m != nil {

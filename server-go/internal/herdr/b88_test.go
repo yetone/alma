@@ -210,6 +210,10 @@ func TestB88Workspaces(t *testing.T) {
 	wantJSON(t, routetest.Obj(t, reg, "GET", "/api/herdr/workspaces", "", 502), `{"error":{"code":"herdr_unavailable","message":"herdr is not running"}}`)
 	f.online, f.snap, f.followed = true, testSnap(), []any{"p2"}
 	got := routetest.Obj(t, reg, "GET", "/api/herdr/workspaces", "", 200)
+	if got.Val("supports_terminal_name") != true {
+		t.Fatal("missing terminal name capability")
+	}
+	got.Delete("supports_terminal_name")
 	wantJSON(t, got, `{"workspaces":[{"workspace_id":"w1","label":"Alma","folder":"/u/alma","chats":[`+
 		`{"pane_id":"p1","tab_id":"t1","tab":"Main","agent":"claude","status":"idle","title":"","cwd":"/u/alma"},`+
 		`{"pane_id":"p2","tab_id":"t1","tab":"Main","agent":"codex","status":"working","title":"","cwd":"/u/alma","followed":true}]}]}`)
@@ -366,6 +370,18 @@ func TestB88AnswerAgyWriteIn(t *testing.T) {
 				t.Errorf("answer %s", s)
 			}
 		})
+	}
+}
+
+func TestTerminalNameRequiresNewPane(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	reg, _ := hubReg(f)
+	for _, body := range []string{`{"pane":"p1","text":"Check tests","terminal_name":"review"}`, `{"workspace":"sample","terminal_name":" "}`} {
+		got := routetest.Obj(t, reg, "POST", "/api/herdr/task", body, 200)
+		if ccGet(ccGet(got, "error"), "code") != "bad_request" {
+			t.Fatalf("unexpected response: %s", js(got))
+		}
 	}
 }
 
@@ -604,6 +620,9 @@ func TestTaskInItsOwnWorktree(t *testing.T) {
 		return r, nil
 	}
 	f.calls["workspace.create"] = func(p *jsonx.Object) (any, *jsonx.Object) {
+		if p.Has("terminal_name") {
+			t.Fatal("named the temporary shell")
+		}
 		if p.Has("worktree") {
 			t.Errorf("the workspace is in the worktree: %s", js(p))
 		}
@@ -631,12 +650,29 @@ func TestTaskInItsOwnWorktree(t *testing.T) {
 	if a := f.argsOf("call tab.close"); a != nil {
 		t.Fatalf("closed %s", js(a))
 	}
-	got = task(`{"cwd":` + js(fresh) + `,"text":"go","new_workspace":true,"worktree":true}`)
+	got = task(`{"cwd":` + js(fresh) + `,"text":"go","new_workspace":true,"worktree":true,"terminal_name":"review"}`)
+	if len(tabs) != 2 || !strings.Contains(tabs[1], `"terminal_name":"review"`) {
+		t.Fatalf("target tabs: %v", tabs)
+	}
 	if got.Val("pane_id") != "p9" || got.Val("workspace_id") != "w8" || got.Val("branch") != "red-fox" || len(tabs) != 2 || !strings.Contains(tabs[1], `"workspace_id":"w8"`) {
 		t.Fatalf("%s\n%v", js(got), tabs)
 	}
 	if a := f.argsOf("call tab.close"); a == nil || !strings.Contains(js(a), `"tab_id":"t8"`) {
 		t.Fatalf("the blank tab: %s", js(a))
+	}
+}
+
+func TestTerminalNameNeedsWorktreeTarget(t *testing.T) {
+	f := newHub()
+	f.snap = testSnap()
+	f.calls["workspace.create"] = func(*jsonx.Object) (any, *jsonx.Object) {
+		return obj("root_pane", obj("pane_id", "p8")), nil
+	}
+	reg, _ := hubReg(f)
+	body := `{"cwd":` + js(t.TempDir()) + `,"new_workspace":true,"worktree":true,"terminal_name":"review"}`
+	got := routetest.Obj(t, reg, "POST", "/api/herdr/task", body, 200)
+	if ccGet(ccGet(got, "error"), "code") != "open_failed" || f.argsOf("call agent.start") != nil {
+		t.Fatalf("expected a missing target error: %s", js(got))
 	}
 }
 

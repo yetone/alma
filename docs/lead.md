@@ -98,7 +98,7 @@ type LinkRef = { ref: string; agent: Agent; kind: 'alma' | 'herdr'; computer: Co
 | POST | `/api/lead/stop` | `{ref, self?}` | `LeadInfo` (lead mode off; its threads stay listed and keep reporting) |
 | POST | `/api/lead/gate` | header `x-lead-pane`, query `agent`, body: the agent's PreToolUse hook input | text: `allow`, or `deny` and the reason on the next lines. The herdr lead mode hook's question (below). |
 | POST | `/api/lead/goal` | `{ref, goal}` | `LeadInfo` |
-| POST | `/api/lead/spawn` | `{lead, agent?, title, brief, computer?, cwd?, workspace?, projectId?, model?}` | `Child` (201). `agent` defaults to the user's coding agent when a folder is given, else `alma`. |
+| POST | `/api/lead/spawn` | `{lead, agent?, title, brief, computer?, cwd?, workspace?, projectId?, model?, terminalName?}` | `Child` (201). `agent` defaults to the user's coding agent when a folder is given, else `alma`. |
 | POST | `/api/lead/send` | `{child, text, lead?}` | `{ok:true, steered?:bool}`; 409 when the herdr chat is mid-turn. |
 | POST | `/api/lead/wait` | `{children: string[], any?: bool, timeoutMs?: number ≤ 280000, lead?}` | `{children: Child[], timedOut: bool}` — returns when all (or, with `any`, one) of them stopped. Marks the returned states reported. A stopped child whose reply is longer than `lastReply` also has `report` (≤ 6000 chars, its start and its end). |
 | GET | `/api/lead/read` | `child`, `limit?` (messages, default 20) | `{ref, title, state, text}` — plain text transcript excerpt, newest last. |
@@ -189,7 +189,7 @@ a question comes with what each answer leads to.
 ```
 alma lead start [--goal <text>]                 # this conversation leads (ALMA_THREAD_ID or HERDR_PANE_ID)
 alma lead spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--computer <name>] [--cwd <dir>|--workspace <ws>|--project <id>]
-                [--model <m>] [--effort <e>] [--isolated] <title> (<brief> | --file <path|->)  # prints the thread's ref
+                [--terminal-name <name>] [--model <m>] [--effort <e>] [--isolated] <title> (<brief> | --file <path|->)  # prints the thread's ref
 alma lead send <thread> [--effort <e>] (<text> | --file <path|->)
 alma lead wait [<thread>...] [--any] [--timeout 30m]                  # all unfinished threads by default
 alma lead status [--json]
@@ -200,6 +200,19 @@ alma lead handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|g
 
 `<thread>` is a ref or `#n`. The lead is the calling conversation unless
 `--lead <ref>` is given.
+
+For a coding agent, `alma lead spawn` and `alma herdr new` accept
+`--terminal-name`. For example, `alma lead spawn --agent codex --workspace sample --terminal-name review-1 "Review" "Check the tests"`
+asks Herdr Core to name the new terminal `review-1`. Core checks the name
+and rejects invalid or duplicate names. The title and group never supply a
+name. Keep using the returned thread ref or pane ID for follow-ups.
+For a remote task, Alma checks `supports_terminal_name` on the destination's
+workspace listing before sending the task. An older Alma could silently
+ignore the name, so a missing capability stops the request.
+
+A failed launch can leave an empty workspace or a Git worktree and branch
+created before Core rejected the name. Check these before retrying. Naming adds
+no automatic cleanup because other work may already use these resources.
 
 ## Lead mode (Alma chats)
 

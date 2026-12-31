@@ -504,6 +504,7 @@ func (s *Service) workspaces(w http.ResponseWriter, r *http.Request, _ []byte, _
 	}
 	o := jsonx.NewObject()
 	o.Set("workspaces", out)
+	o.Set("supports_terminal_name", true)
 	httpx.JSON(w, r, 200, o)
 	return nil
 }
@@ -692,6 +693,10 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 		agent = s.defaultAgent(h.ctx)
 	}
 	pane := normalizePaneRef(trimmedStr(b.Val("pane")))
+	terminalName, _ := b.Val("terminal_name").(string)
+	if b.Has("terminal_name") && (jsTrim(terminalName) == "" || pane != "") {
+		return nil, nil, rpcErr("bad_request", "--terminal-name requires a non-empty name and a new terminal")
+	}
 	cwd := trimmedStr(b.Val("cwd"))
 	args := taskArgs(b.Val("args"))
 	effort := trimmedStr(b.Val("reasoningEffort"))
@@ -731,6 +736,7 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 		env:             sanitizeAgentEnv(b.Val("env")),
 		callerWorkspace: callerWorkspace,
 		callerPane:      callerPane,
+		terminalName:    terminalName,
 		parentPane:      normalizePaneRef(trimmedStr(b.Val("parent_pane"))),
 	})
 	if err != nil {

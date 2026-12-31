@@ -136,6 +136,8 @@ export interface TaskRequest {
      * terminal's parent, so every client's agents list nests it from parent_pane_id alone.
      */
     parentPane?: string;
+    /** Explicit Herdr Core name for the new terminal, independent of the tab title. */
+    terminalName?: string;
     /** Open the tab with only a shell: a chat brought back asleep starts its agent when woken (index.ts openAsleep). */
     noAgent?: boolean;
 }
@@ -799,6 +801,7 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
     const openTab = async (workspace: string, folder: string | null) => {
         const params: Record<string, unknown> = { workspace_id: workspace, focus: false };
         if (folder) params.cwd = here(folder);
+        if (req.terminalName !== undefined) params.terminal_name = req.terminalName;
         if (isCoreId(workspace) && isCoreId(req.parentPane)) params.parent_pane = req.parentPane;
         if (req.worktree) params.worktree = { once: true };
         const made = await deps.call('tab.create', params);
@@ -821,6 +824,8 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
             label,
             cwd: here(cwd),
             focus: false,
+            // With a worktree this first shell is temporary. Only openTab gets the name.
+            ...(!req.worktree && req.terminalName !== undefined ? { terminal_name: req.terminalName } : {}),
             // The old herdr never sees it (toBackend).
             ...(isCoreId(req.parentPane) ? { parent_pane: req.parentPane } : {}),
         });
@@ -828,6 +833,10 @@ export async function sendTask(deps: TaskDeps, req: TaskRequest): Promise<TaskRe
         workspaceId = ((made as { workspace?: { workspace_id?: string } })?.workspace?.workspace_id as string) ?? '';
         // The workspace is the repository's own folder, so the next chat for it finds it, and the chat's worktree is a tab in it: a workspace
         // made in the worktree would be one more for each chat.
+        if (req.worktree && req.terminalName !== undefined && pane && !workspaceId) {
+            await dropBlank(deps, pane);
+            throw new HerdrRpcError('open_failed', 'missing workspace ID for the named worktree terminal');
+        }
         if (req.worktree && pane && workspaceId) {
             const blank = pane;
             try {

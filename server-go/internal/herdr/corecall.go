@@ -677,7 +677,7 @@ const CoreParentParam = "parent_pane"
 // openShell is openShell: a shell in a new tab of a space, put in the
 // window the way Herdr.app would; on `machine` when given.
 func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
-	return s.openShellFor(spaceID, cwd, machine, "")
+	return s.openShellFor(spaceID, cwd, machine, "", "")
 }
 
 // openShellFor is openShell with parent (a Herdr Core pane on this machine,
@@ -688,9 +688,9 @@ func (s *CoreSource) openShell(spaceID, cwd, machine string) (string, error) {
 // (lead.Service), and stopping the lead's agent must not end its threads.
 // A parent Herdr Core does not know any more (it ended, a different core)
 // opens the shell without one.
-func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent string) (string, error) {
+func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent, name string) (string, error) {
 	if parent != "" && machine == "" {
-		addr, err := s.openShellParams(spaceID, cwd, func(p *jsonx.Object) {
+		addr, err := s.openShellParams(spaceID, cwd, name, func(p *jsonx.Object) {
 			p.Set("parent", fromCoreID(parent))
 			p.Set("outlive_parent", true)
 			p.Set("no_notify", true)
@@ -698,18 +698,21 @@ func (s *CoreSource) openShellFor(spaceID, cwd, machine, parent string) (string,
 		if err == nil || IsPtyExhausted(err) {
 			return addr, err
 		}
+		if e, ok := asRPCError(err); name != "" && (!ok || e.Code != "not_found") {
+			return "", err
+		}
 		log.Printf("[herdr-core] open a shell under %s: %v; opening it without a parent", parent, err)
 	}
 	if machine != "" {
-		return s.openShellOn(spaceID, cwd, machine)
+		return s.openShellOn(spaceID, cwd, machine, name)
 	}
-	return s.openShellParams(spaceID, cwd, nil)
+	return s.openShellParams(spaceID, cwd, name, nil)
 }
 
 // openShellOn is openShell on another machine. Herdr Core starts it in its
 // home when no folder is given, and takes a folder as it is: "~/app" is
 // looked up there first (farFolder).
-func (s *CoreSource) openShellOn(spaceID, cwd, machine string) (string, error) {
+func (s *CoreSource) openShellOn(spaceID, cwd, machine, name string) (string, error) {
 	params := obj("argv", []any{}, "keep", true, "labels", obj(SpaceLabel, spaceID), "on", machine)
 	if strings.HasPrefix(cwd, "~/") {
 		at, err := s.farFolder(machine, cwd)
@@ -721,6 +724,9 @@ func (s *CoreSource) openShellOn(spaceID, cwd, machine string) (string, error) {
 	if cwd != "" && cwd != "~" {
 		params.Set("cwd", cwd)
 	}
+	if name != "" {
+		params.Set("name", name)
+	}
 	r, err := s.client.Call("terminal.run", params, 30*time.Second)
 	if err != nil {
 		return "", err
@@ -730,8 +736,11 @@ func (s *CoreSource) openShellOn(spaceID, cwd, machine string) (string, error) {
 
 // openShellParams opens a local (or WSL) shell; more adds to terminal.run's
 // params.
-func (s *CoreSource) openShellParams(spaceID, cwd string, more func(*jsonx.Object)) (string, error) {
-	labels := obj(SpaceLabel, spaceID)
+func (s *CoreSource) openShellParams(spaceID, cwd, name string, more func(*jsonx.Object)) (string, error) {
+	params := obj("argv", []any{}, "cwd", cwd, "keep", true, "labels", obj(SpaceLabel, spaceID))
+	if name != "" {
+		params.Set("name", name)
+	}
 	var run any
 	if s.opts.Windows {
 		if distro, posix, ok := wslGuestFolder(cwd); ok {
@@ -743,7 +752,9 @@ func (s *CoreSource) openShellParams(spaceID, cwd string, more func(*jsonx.Objec
 				}
 			}
 			// No parent here: the shell is in WSL's core, the parent in this one.
-			r, err := s.client.Call("terminal.run", obj("argv", []any{}, "cwd", posix, "keep", true, "labels", labels, "on", on), 30*time.Second)
+			params.Set("cwd", posix)
+			params.Set("on", on)
+			r, err := s.client.Call("terminal.run", params, 30*time.Second)
 			if err != nil {
 				s.mu.Lock()
 				delete(s.wslMachines, distro)
@@ -755,7 +766,6 @@ func (s *CoreSource) openShellParams(spaceID, cwd string, more func(*jsonx.Objec
 	}
 	if run == nil {
 		s.runBeforeLocalShell()
-		params := obj("argv", []any{}, "cwd", cwd, "keep", true, "labels", labels)
 		if more != nil {
 			more(params)
 		}
@@ -998,7 +1008,7 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 			if cwd == "" {
 				cwd = "~"
 			}
-			address, err = s.openShell(spaceID, cwd, far)
+			address, err = s.openShellOn(spaceID, cwd, far, paramStr(p, "terminal_name"))
 		} else {
 			// asked ?? (resolvedSpaceFolder || this.home)
 			cwd := asked
@@ -1008,7 +1018,7 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 			if cwd = s.wslFolder(space, terms, cwd); cwd == "" {
 				cwd = s.home
 			}
-			address, err = s.openShellFor(spaceID, cwd, "", paramStr(p, CoreParentParam))
+			address, err = s.openShellFor(spaceID, cwd, "", paramStr(p, CoreParentParam), paramStr(p, "terminal_name"))
 		}
 		if err != nil {
 			return nil, err
@@ -1030,7 +1040,7 @@ func (s *CoreSource) callCore(method string, p *jsonx.Object, timeout time.Durat
 		}); err != nil {
 			return nil, err
 		}
-		address, err := s.openShellFor(id, cwd, "", paramStr(p, CoreParentParam))
+		address, err := s.openShellFor(id, cwd, "", paramStr(p, CoreParentParam), paramStr(p, "terminal_name"))
 		if err != nil {
 			return nil, err
 		}

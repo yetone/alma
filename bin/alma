@@ -908,6 +908,21 @@ async function resolveAutoComputer(q, cmdLabel) {
     return pick;
 }
 
+function takeTerminalName(rest) {
+    const flag = '--terminal-name';
+    const matches = arg => arg === flag || arg.startsWith(flag + '=');
+    const i = rest.findIndex(matches);
+    if (i < 0) return undefined;
+    const separate = rest[i] === flag;
+    const name = separate ? rest[i + 1] : rest[i].slice(flag.length + 1);
+    if (!name?.trim() || (separate && /^(--|-w$|-p$)/.test(name)) || rest.findLastIndex(matches) !== i) {
+        console.error('Pass --terminal-name once with a non-empty name.');
+        process.exit(1);
+    }
+    rest.splice(i, separate ? 2 : 1);
+    return name;
+}
+
 /**
  * `alma lead spawn|handoff --computer auto`: the computer that has the
  * project, as {computer, workspace, cwd} for the lead's call (computer
@@ -1773,7 +1788,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--model M] [--effort E] [--title T] [--terminal-name NAME] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); --terminal-name names the Herdr Core terminal independently of the title and group; pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -1789,6 +1804,7 @@ Usage:
       [--nudge-after MIN] [--max-nudges N]   Check on it after MIN minutes still (default 30, at least 5), at most N times (0: never)
 
   alma lead start|spawn|wait|send    Lead: this conversation directs threads (Alma chats, coding agents, other computers). See: alma lead help
+  alma lead spawn [--agent A] [--workspace WS] [--terminal-name NAME] "<title>" ("<brief>" | --file <path|->)   Start a thread with an optional Herdr Core terminal name for coding agents
   alma lead handoff --to AGENT [--model M] [--effort E]   Continue this conversation in another agent or on another computer
   alma legion init|status|deploy|debrief   Legion: a standing roster of agents with ranks, squads per project; deploy one on a task. See: alma legion help
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
@@ -8383,9 +8399,10 @@ Without --squad: the squad of the project this folder is in.`;
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
   spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
-        [--model M] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--isolated] "<title>" ("<brief>" | --file <path|->)
+        [--terminal-name NAME] [--model M] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--isolated] "<title>" ("<brief>" | --file <path|->)
                                                   start a thread; prints its ref. Pass --new-workspace only to
                                                   create a new herdr workspace when no open one matches --cwd.
+                                                  --terminal-name names the new Herdr Core terminal (coding agents only).
                                                   Pass --isolated (Alma chats) for blind-review context isolation
                                                   (no personal memory, user profile, project context, activity, or time clues).
                                                   An Alma chat thinks at the lead chat's reasoning effort unless --effort says otherwise;
@@ -8408,6 +8425,7 @@ Without --squad: the squad of the project this folder is in.`;
         }
         const pane = herdrChatPane();
         const self = process.env.ALMA_THREAD_ID ? `alma:${process.env.ALMA_THREAD_ID}` : pane ? `herdr:${pane}` : undefined;
+        const terminalName = sub === 'spawn' ? takeTerminalName(rest) : undefined;
         const lead = flag('--lead') || self;
         const needLead = () => {
             if (!lead) {
@@ -8526,11 +8544,11 @@ Without --squad: the squad of the project this folder is in.`;
             const title = rest.shift();
             const brief = file ?? rest.join(' ');
             if (!title || !brief.trim()) {
-                console.error('Usage: alma lead spawn [--agent A] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] [--isolated] "<title>" ("<brief>" | --file <path|->)');
+                console.error('Usage: alma lead spawn [--agent A] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--terminal-name NAME] [--model M] [--effort E] [--isolated] "<title>" ("<brief>" | --file <path|->)');
                 process.exit(1);
             }
             const placed = await leadAutoComputer(computer, workspace, cwd, 'alma lead spawn');
-            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), self, agent, computer: placed.computer, cwd: placed.cwd ? _path.resolve(placed.cwd) : undefined, workspace: placed.workspace, ...(newWorkspace ? { newWorkspace: true } : {}), projectId, model, effort, ...(isolated ? { isolated: true } : {}), title, brief });
+            const c = await call('POST', '/api/lead/spawn', { lead: needLead(), self, agent, terminalName, computer: placed.computer, cwd: placed.cwd ? _path.resolve(placed.cwd) : undefined, workspace: placed.workspace, ...(newWorkspace ? { newWorkspace: true } : {}), projectId, model, effort, ...(isolated ? { isolated: true } : {}), title, brief });
             console.log(`Started #${c.n} ${c.title} — ${label(c)}${c.isolated ? ' [isolated]' : ''} (${c.ref})`);
             return;
         }
@@ -9586,6 +9604,11 @@ Without --squad: the squad of the project this folder is in.`;
             rest.splice(i, 2);
             return v;
         };
+        const terminalName = sub === 'new' || sub === 'send' ? takeTerminalName(rest) : undefined;
+        if (sub === 'send' && terminalName !== undefined) {
+            console.error('--terminal-name is only for new terminals.');
+            process.exit(1);
+        }
         // Strip a leading "herdr:" ref prefix (as `alma legion status`/`spawn` print) so pane ids work directly (Discord: jym).
         const normPane = p => (typeof p === 'string' && p.startsWith('herdr:') ? p.slice(6) : p);
         const home = process.env.HOME || '';
@@ -9908,6 +9931,7 @@ Without --squad: the squad of the project this folder is in.`;
                 agent: flag('--agent'),
                 account: flag('--account'),
                 title: flag('--title'),
+                terminal_name: terminalName,
                 // The model the new chat's agent starts on: its own --model flag (claude, codex and pi all take it).
                 args: (m => (m ? ['--model', m] : undefined))(flag('--model')),
                 reasoningEffort: flag('--effort') ?? flag('--reasoning-effort'),
@@ -9926,7 +9950,7 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--model M] [--effort E] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--model M] [--effort E] [--title T] [--terminal-name NAME] ["<task>"]');
                 process.exit(1);
             }
             if (sub === 'send' && (body.args || body.reasoningEffort)) {
@@ -9937,6 +9961,13 @@ Without --squad: the squad of the project this folder is in.`;
             if (sub === 'send' && !body.text) {
                 console.error('The task is empty.');
                 process.exit(1);
+            }
+            if (computer && terminalName !== undefined) {
+                const remote = await api('GET', `${hp}/workspaces`);
+                if (remote?.supports_terminal_name !== true) {
+                    console.error('Cannot confirm --terminal-name support on the destination. Check the connection and update Alma there.');
+                    process.exit(1);
+                }
             }
             const o = await api('POST', `${hp}/task`, body);
             if (o.error) {

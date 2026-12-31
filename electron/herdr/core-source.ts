@@ -2410,15 +2410,17 @@ export class HerdrCoreSource {
      * computer from another included. It outlives its parent and types no notes into it (a lead
      * follows its threads itself). A parent the core no longer knows opens it without one.
      */
-    private async openShellUnder(spaceId: string, cwd: string, parent: unknown): Promise<string> {
+    private async openShellUnder(spaceId: string, cwd: string, parent: unknown, name: unknown): Promise<string> {
+        const named = name === undefined ? {} : { name };
         if (isCoreId(parent)) {
             try {
-                return await this.openShell(spaceId, cwd, null, { parent: fromCoreId(parent), outlive_parent: true, no_notify: true });
+                return await this.openShell(spaceId, cwd, null, { ...named, parent: fromCoreId(parent), outlive_parent: true, no_notify: true });
             } catch (err) {
+                if (name !== undefined && !(err instanceof HerdrRpcError && err.code === 'not_found')) throw err;
                 console.warn(`[herdr-core] open a shell under ${parent}: ${String(err)}; opening it without a parent`);
             }
         }
-        return this.openShell(spaceId, cwd);
+        return this.openShell(spaceId, cwd, null, named);
     }
 
     /** `~/app` on another machine as an absolute path there: Herdr Core starts a shell in the folder as it is given. */
@@ -2439,7 +2441,7 @@ export class HerdrCoreSource {
             const far = (await this.client.call(
                 'terminal.run',
                 // In its home when no folder is given: Herdr Core takes `~` as a folder's name.
-                { argv: [], keep: true, labels, on: machine, ...(at && at !== '~' ? { cwd: at } : {}) },
+                { argv: [], keep: true, labels, on: machine, ...more, ...(at && at !== '~' ? { cwd: at } : {}) },
                 30_000
             )) as CoreTerminal;
             return far.address;
@@ -2452,7 +2454,9 @@ export class HerdrCoreSource {
                 throw new HerdrRpcError('wsl_unavailable', `WSL distro ${guest.distro} is not reachable via Herdr Core (make sure hc is installed in WSL)`);
             }
             try {
-                run = (await this.client.call('terminal.run', { argv: [], cwd: guest.posix, keep: true, labels, on }, 30_000)) as CoreTerminal;
+                // The parent belongs to the host Core. Only the name crosses into WSL.
+                const named = more.name === undefined ? {} : { name: more.name };
+                run = (await this.client.call('terminal.run', { argv: [], cwd: guest.posix, keep: true, labels, on, ...named }, 30_000)) as CoreTerminal;
             } catch (err) {
                 this.wslMachines.delete(guest.distro);
                 throw err;
@@ -2848,9 +2852,10 @@ export class HerdrCoreSource {
                 const asked = typeof params.cwd === 'string' && params.cwd ? params.cwd : null;
                 const { far, folder } = await this.tabCreateTarget(space);
                 const spaceDir = typeof folder === 'string' && /^[/~]/.test(folder) ? folder : null;
+                const named = params.terminal_name === undefined ? {} : { name: params.terminal_name };
                 const address = far
-                    ? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : spaceDir || far.cwd) || '~', far.name)
-                    : await this.openShellUnder(space.id, asked ?? (folder || this.home), params.parent_pane);
+                    ? await this.openShell(space.id, (asked && /^[/~]/.test(asked) ? asked : spaceDir || far.cwd) || '~', far.name, named)
+                    : await this.openShellUnder(space.id, asked ?? (folder || this.home), params.parent_pane, params.terminal_name);
                 return { tab: { workspace_id: coreId(space.id) }, root_pane: { pane_id: coreId(address) } };
             }
 
@@ -2860,7 +2865,7 @@ export class HerdrCoreSource {
                 await this.editLayout(spaces => {
                     spaces.push({ id, folder: cwd, name: typeof params.label === 'string' ? params.label : '', tabs: [] });
                 });
-                const address = await this.openShellUnder(id, cwd, params.parent_pane);
+                const address = await this.openShellUnder(id, cwd, params.parent_pane, params.terminal_name);
                 return { workspace: { workspace_id: coreId(id) }, root_pane: { pane_id: coreId(address) } };
             }
 
