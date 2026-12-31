@@ -269,6 +269,12 @@ final class AppModel {
     /// The computer's own Alma update, as its updater reports it (nil
     /// until asked, or from an Alma that doesn't say).
     private(set) var desktopUpdate: DesktopUpdate?
+    /// How the computer's sign-in to the relay stands (nil until known).
+    private(set) var relaySignIn: RelaySignIn?
+    /// The phone is offline and that sign-in is why: the relay was reached
+    /// and has no such computer.
+    var relaySignInBlocks: Bool { signInBlocks && status != .online }
+    private var signInBlocks = false
     /// Set while the computer restarts into an update this phone asked
     /// for: the connection note says so instead of "Connection lost".
     private(set) var desktopRestarting: DesktopRestart?
@@ -549,6 +555,8 @@ final class AppModel {
         pushCapable = nil
         pushBlocked = nil
         desktopUpdate = nil
+        relaySignIn = nil
+        signInBlocks = false
         desktopRestarting = nil
         desktopUpdatePoll?.cancel()
         desktopUpdatePoll = nil
@@ -1060,6 +1068,7 @@ final class AppModel {
             learnMacName(api)
             bots.scheduleRefresh(api, restart: true)
             Task { await self.refreshDesktopUpdate() }
+            Task { await self.refreshRelaySignIn() }
             // This Mac is reachable: tell it where to push, and ask the
             // reader once, now that there is something worth hearing about.
             await refreshNotificationStatus()
@@ -1090,6 +1099,50 @@ final class AppModel {
             } else {
                 status = .offline(error.localizedDescription)
             }
+        }
+    }
+
+    // MARK: The computer's sign-in to the relay
+
+    /// Asks the computer how its sign-in stands (on every connect and
+    /// reconnect; `relay_sign_in` says when it changes). One too old to say
+    /// is asked about at the relay, when the phone is here without it.
+    func refreshRelaySignIn() async {
+        signInBlocks = false
+        // A phone paired on the LAN alone never goes through the relay.
+        guard let api, pairing?.link.e2e != false else { return }
+        do {
+            let s = try await api.relaySignIn()
+            guard self.api === api else { return }
+            relaySignIn = s
+        } catch let e as APIError where e.status == 404 {
+            guard self.api === api else { return }
+            guard let pairing, pairing.link.e2e, route == .direct else {
+                // Here through the relay: it has let the computer in.
+                relaySignIn = nil
+                return
+            }
+            let r = await PairingPresenceProbe.probeWithIdentity(pairing.link)
+            guard self.api === api else { return }
+            relaySignIn = RelaySignIn.settle(relaySignIn, presence: r.presence, expired: r.signInExpired).known
+        } catch {}
+    }
+
+    /// While the link is down: asks the relay whether it is the computer's
+    /// sign-in that keeps the phone out, not the network.
+    func checkRelaySignIn() async {
+        guard let pairing, pairing.link.e2e, status != .online else { return }
+        let r = await PairingPresenceProbe.probeWithIdentity(pairing.link)
+        guard self.pairing?.id == pairing.id, status != .online, !Task.isCancelled else { return }
+        takeRelayAnswer(presence: r.presence, signInExpired: r.signInExpired)
+    }
+
+    func takeRelayAnswer(presence: PairingPresence?, signInExpired: Bool) {
+        let s = RelaySignIn.settle(relaySignIn, presence: presence, expired: signInExpired)
+        if relaySignIn != s.known { relaySignIn = s.known }
+        if signInBlocks != s.blocks { signInBlocks = s.blocks }
+        if s.blocks, let known = s.known, case .offline(let m) = status, m != known.offlineReason {
+            status = .offline(known.offlineReason)
         }
     }
 
@@ -2904,6 +2957,8 @@ final class AppModel {
         switch e.type {
         case let type where isAside && Self.asideSkips.contains(type):
             break
+        case "relay_sign_in":
+            if pairing?.link.e2e != false, let s = RelaySignIn(e.data) { relaySignIn = s }
         case "sync_connected":
             syncConnectedGen &+= 1
             if let down = linkDownAt {
@@ -2924,7 +2979,10 @@ final class AppModel {
             // The computer may have restarted (into an update, or not)
             // while the link was down: its version and updater are asked
             // again, not kept from before.
-            if threadsLoaded { Task { await refreshDesktopUpdate() } }
+            if threadsLoaded {
+                Task { await refreshDesktopUpdate() }
+                Task { await refreshRelaySignIn() }
+            }
             if !isAside {
                 // Runs may have moved on while the link was down.
                 personalRuns.changed(api: api)
@@ -3085,6 +3143,8 @@ final class AppModel {
         case "board_changed":
             // The payload names the board (none: the list); what's shown is refetched.
             boards.changed(boardId: e.data["boardId"]?.string, api: api)
+        case "board_run_changed":
+            boards.runChanged(boardId: e.data["boardId"]?.string, cardId: e.data["cardId"]?.string, api: api)
         case "card_share_updated":
             CardShareStore.shared.applyEvent(e.data, computer: pairing?.id)
         case "workspace_created", "workspace_updated", "workspace_deleted":
@@ -3453,7 +3513,7 @@ extension AppModel {
     /// What that computer says about chats an aside does not show.
     nonisolated static let asideSkips: Set<String> = [
         "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
-        "legion_changed", "board_changed", "workspace_created", "workspace_updated", "workspace_deleted",
+        "legion_changed", "board_changed", "board_run_changed", "workspace_created", "workspace_updated", "workspace_deleted", "relay_sign_in",
     ]
     /// An Alma without side chats is asked again after this: it updates.
     nonisolated static let sideAnswerStays: TimeInterval = 300

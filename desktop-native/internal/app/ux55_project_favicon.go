@@ -7,7 +7,9 @@ package app
 // index.html links…). Alma's project tile showed only a letter, and even
 // an app or site icon picked in the project card came out as the letter.
 // The tile and the card now show the picked image, else the project's own
-// favicon; an emoji or the letter only when there is neither.
+// icon; an emoji or the letter only when there is neither. The server finds
+// it the way the Agents screen's workspace icons are found: app icons, logos
+// and favicons wherever they are in the project.
 
 import (
 	"bytes"
@@ -40,15 +42,23 @@ const ux55FavTTL = 2 * time.Minute
 // ux55Image is the picture ws's tile shows: the picked image icon, else
 // the project's own favicon; nil for an emoji or the letter.
 func (a *App) ux55Image(ws *api.Workspace) ui.ImageSource {
+	img, _ := pjDataImage(a.ux55ImageURL(ws)) // an emoji is no image
+	return img
+}
+
+// ux55ImageURL is that picture's data: URL, or the emoji picked for ws; ""
+// for the letter.
+func (a *App) ux55ImageURL(ws *api.Workspace) string {
 	if ws == nil {
-		return nil
+		return ""
 	}
 	if ws.Icon != nil && *ws.Icon != "" {
-		img, _ := pjDataImage(*ws.Icon)
-		return img // an emoji is no image
+		return *ws.Icon
 	}
-	if ws.IsTemporary || ws.RemoteHostID != nil && *ws.RemoteHostID != "" || ws.Path == "" {
-		return nil
+	// The plain chats' folder is no project: a picture in it is one an agent
+	// left there.
+	if ws.IsTemporary || sbProjChats(ws) || ws.RemoteHostID != nil && *ws.RemoteHostID != "" || ws.Path == "" {
+		return ""
 	}
 	key := ws.ID + "\x00" + ws.Path
 	ux55FavMu.Lock()
@@ -64,28 +74,30 @@ func (a *App) ux55Image(ws *api.Workspace) ui.ImageSource {
 		cl, ctx, id := a.client, a.ctx, ws.ID
 		go func() {
 			u, err := cl.WorkspaceFavicon(ctx, id)
-			a.update(func() {
+			a.updateIf(func() bool { // the same answer as last time draws nothing
 				ux55FavMu.Lock()
 				defer ux55FavMu.Unlock()
 				if err != nil {
 					if !stale {
 						delete(ux55Fav, key) // ask again next time
 					}
-					return
-				}
-				if old := ux55Fav[key]; old == nil || *old != u {
-					ux55Fav[key] = &u
+					return false
 				}
 				ux55FavAt[key] = time.Now()
+				shown := ""
+				if old := ux55Fav[key]; old != nil {
+					shown = *old
+				}
+				ux55Fav[key] = &u
+				return shown != u
 			})
 		}()
 	}
 	ux55FavMu.Unlock()
-	if v == nil || *v == "" {
-		return nil
+	if v == nil {
+		return ""
 	}
-	img, _ := pjDataImage(*v)
-	return img
+	return *v
 }
 
 // ux55ICO is an .ico's largest picture as PNG: a PNG entry as it is, a

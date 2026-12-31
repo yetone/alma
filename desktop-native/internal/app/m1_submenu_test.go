@@ -28,7 +28,7 @@ func TestM1SubMenuAlignsWithTrigger(t *testing.T) {
 		t.Fatalf("no trigger: %v", tt.Texts())
 	}
 	var first ui.Rect
-	for _, r := range tt.FindAll("Inbox") {
+	for _, r := range tt.FindAll("Unsorted") {
 		if r.X > trig.X+trig.W && (first.W == 0 || r.Y < first.Y) {
 			first = r
 		}

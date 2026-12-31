@@ -337,12 +337,11 @@ func (a *App) cronTaskRow(c *ui.Context, p *theme.Palette, st *cronState, i int,
 			a.cronToggle(st, i)
 		}
 	}
-	if open {
-		it.below = func() {
-			a.cronRunsView(c, p, st.runs[j.ID], now)
-			if st.bot == nil {
-				a.cronTaskMore(c, p, st, j)
-			}
+	it.folds, it.open = true, open
+	it.below = func() {
+		a.cronRunsView(c, p, st.runs[j.ID], now)
+		if st.bot == nil {
+			a.cronTaskMore(c, p, st, j)
 		}
 	}
 	a2Mark(c, p, "settings-cron-"+j.ID, sItemRow(c, p, "", it)) // a Settings search hit names the job (settings_search.go)

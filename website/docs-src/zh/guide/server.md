@@ -66,6 +66,8 @@ RestartSec=3
 WantedBy=multi-user.target
 ```
 
+`ExecStart` 写你自己放好的那一份（或指向它的链接），不要写数据目录里 `server/versions/` 下的路径：那里放的是服务器自己下载的更新，会随更新清理。日志里的 `status=203/EXEC` 表示 systemd 找不到或执行不了 `ExecStart` 写的文件，先看这个路径还在不在。
+
 如果配置为用户级服务（`systemctl --user`，`~/.config/systemd/user/alma-server.service`），请同时开启 linger，避免 SSH 断开后被 `systemd --user` 自动停止：
 
 ```bash

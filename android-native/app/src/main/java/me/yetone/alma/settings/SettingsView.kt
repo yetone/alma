@@ -295,6 +295,7 @@ private fun SettingsRoot(
 
             if (current != null) {
                 IosSection(header = if (pairings.size > 1) current.title else "Connection") {
+                    RelaySignInRow(app)
                     Labeled("Host", current.link.host)
                     Labeled("Encryption", if (current.link.e2e) "End-to-end" else "Transport only")
                     Labeled("Paired", dateTime(current.pairedAt))
@@ -542,7 +543,8 @@ private fun StatusText(app: AppModel) {
             null -> "Connected" to Theme.accent
         }
         ConnectionStatus.Connecting -> "Connecting…" to Sys.secondaryLabel
-        is ConnectionStatus.Offline -> s.reason to Theme.Status.waiting
+        // One line: the row under Connection has the rest.
+        is ConnectionStatus.Offline -> ((if (app.relaySignInBlocks) app.relaySignIn?.title else null) ?: s.reason) to Theme.Status.waiting
         ConnectionStatus.Unpaired -> "Not paired" to Sys.secondaryLabel
     }
     T(text, IosFont.footnote, color, maxLines = 1)

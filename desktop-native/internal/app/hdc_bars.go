@@ -1222,23 +1222,19 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 			wrap := ui.Box(c.Key("cmd")).FillWidth()
 			hover := wrap.Hovered()
 			wrap.Children(func() {
-				text := func(k string) ui.Element {
-					t := ui.Text(c.Key(k), shown).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).
-						TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start).FillWidth()
-					if fold && !open {
-						t.MaxLines(hdcCmdFold).Ellipsis("…")
+				foldPart(c, "cmd-fold", open, hdcCmdFold*12.5*1.5, func(whole, _ bool) {
+					box := ui.Box(c.Key("cmd-box"))
+					if whole {
+						box = ui.Scroll(c.Key("cmd-scroll")).MaxHeight(maxH)
 					}
-					return t
-				}
-				if open {
-					ui.Scroll(c.Key("cmd-scroll")).FillWidth().MaxHeight(maxH).Padding(0, 22.75, 0, 0).Children(func() {
-						text("t").Selectable()
+					box.FillWidth().Padding(0, 22.75, 0, 0).Children(func() {
+						t := ui.Text(c.Key("t"), shown).Font(theme.FontMono).FontSize(12.5).LineHeight(1.5).
+							TextColor(p.Foreground.Alpha(.8)).TextAlign(ui.Start).FillWidth().Selectable()
+						if fold && !whole {
+							t.MaxLines(hdcCmdFold).Ellipsis("…")
+						}
 					})
-				} else {
-					ui.Box(c.Key("cmd-box")).FillWidth().Padding(0, 22.75, 0, 0).Children(func() {
-						text("t").Selectable()
-					})
-				}
+				})
 				cp := ghostIcon{w: 19.5, radius: radiusMd, icon: 9.75, fg: p.Foreground, hoverFg: p.Foreground}.
 					build(c.Key("copy"), p, hdciCopy, i18n.T("common.copy", "Copy"))
 				cp.Absolute().Top(-1.625).Right(0).Opacity(fadeValue(cp, dimKey{}, boolf(hover), hoverDuration))
@@ -1248,10 +1244,8 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 			})
 			if fold {
 				label := i18n.T("herdr.prompt.showLess", "Show less")
-				icon := cviiChevronUp
 				if !open {
 					label = strings.ReplaceAll(i18n.T("herdr.prompt.showAll", "Show all {{count}} lines"), "{{count}}", itoa(strings.Count(shown, "\n")+1))
-					icon = hdciChevronDown
 				}
 				b := ui.ButtonBase(c.Key("fold")).AlignSelf(ui.Start).AlignItems(ui.Center).Gap(3.25).Radius(radiusMd).Padding(1.625, 0).Label(label)
 				fg := p.MutedForeground
@@ -1260,7 +1254,7 @@ func hdcPromptContext(c *ui.Context, p *theme.Palette, pr *hdcPromptSt, ctx *her
 				}
 				b.Children(func() {
 					ui.Text(c, label).FontSize(12).LineHeight(1.4).TextColor(fg).Transition(colorFade(hoverDuration))
-					ui.Icon(c, icon).Size(9.75, 9.75).TextColor(fg).Shrink(0)
+					foldTurn(c, ui.Icon(c, hdciChevronDown).Size(9.75, 9.75).TextColor(fg).Shrink(0), open, 0, 180)
 				})
 				if b.Clicked() {
 					if open {

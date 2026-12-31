@@ -62,8 +62,7 @@ var (
 )
 
 type (
-	tdChevKey struct{}
-	tdFgKey   struct{}
+	tdFgKey struct{}
 )
 
 // tdPersonal: the open conversation is Alma's own.
@@ -308,19 +307,20 @@ func (a *App) tdQuiet(c *ui.Context, p *theme.Palette, seg int, rows []api.Today
 		b.Background(rowHover(p))
 	}
 	fg = fadeColor(b, tdFgKey{}, fg, hoverDuration)
-	rot := b.AnimateWith(tdChevKey{}, boolf(open), 200*time.Millisecond, tdEaseOut)
 	b.Transition(colorFade(hoverDuration)).Children(func() {
 		ui.Text(c, label).FontSize(11.375).LineHeight(1.3).TextColor(fg)
-		ui.Icon(c, tdIChevronDown).Size(11.375, 11.375).TextColor(fg).Rotate(-90 * (1 - rot))
+		foldTurn(c, ui.Icon(c, tdIChevronDown).Size(11.375, 11.375).TextColor(fg), open, -90, 0)
 	})
 	if b.Clicked() {
 		s.quiet[seg] = !open
 	}
-	if open {
-		for _, r := range rows {
-			a.tdRow(c, p, r, seg, false, true)
-		}
-	}
+	foldBody(c, "td-quiet-rows", open, foldOpts{}, func(in ui.Element, _ bool) {
+		in.Children(func() {
+			for _, r := range rows {
+				a.tdRow(c, p, r, seg, false, true)
+			}
+		})
+	})
 }
 
 // tdStatusFg is an attention row's colour: amber while it waits on the

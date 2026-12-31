@@ -6,7 +6,6 @@ package app
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -33,6 +32,8 @@ type leadNest struct {
 	leads  map[string]bool // the leads among all's parents
 
 	sets leadThreadSets // lead_unread.go
+
+	acts any // the row with a fold whose hover buttons are out (sbFoldStill)
 }
 
 // leadNestParents maps each Alma thread of an Alma lead to the lead, from
@@ -195,6 +196,9 @@ const leadFoldPath = "ui.foldLeadThreads"
 // start tucked inside their commander), else the setting. A conversation
 // that only has forks under it starts open.
 func (a *App) leadFolded(id string) bool {
+	if a.sbFoldHeld("kids:", id) {
+		return false // its rows are still on their way out
+	}
 	h := a.leadHub()
 	n := &h.nest
 	if f, ok := n.folded[id]; ok {
@@ -212,23 +216,79 @@ func (a *App) leadFolded(id string) bool {
 // leadNestDepth is a sidebar row's depth under its lead.
 func (a *App) leadNestDepth(id string) int { return a.leadHub().nest.depth[id] }
 
-// leadNestIndent is how far a row of depth d sits in: its title lines up
-// with its lead's, past the lead's chevron.
+// leadNestIndent is how far a row of depth d sits in from its lead's.
 func leadNestIndent(d int, gap float32) float32 { return float32(d) * (12 + gap) }
 
-// leadNestChevron is the fold on a lead's row, before its title; it
-// reports a click. Rows of leads without threads in the list draw none.
-func (a *App) leadNestChevron(c *ui.Context, p *theme.Palette, id string, fg ui.Color) bool {
-	return a.sbNestChevron(c, p, id, a.leadHub().nest.kids[id], fg)
+// leadNestConnector draws a subtle curved L-connector (╰) in the indentation
+// gutter to the left of a nested sub-chat row, tying child/forked chats
+// visually to their parent (matching Herdr's hdsTreeLink).
+func leadNestConnector(c *ui.Context, p *theme.Palette, rowH float32) {
+	ink := p.Foreground.Alpha(0.16)
+	mid := rowH / 2
+	ui.Box(c.Key("nest-link")).Absolute().Left(-10).Top(-3).Height(mid + 3.5).Width(8.5).
+		BorderWidth(0, 0, 1, 1).BorderColor(ink).Radius(0, 0, 0, 5).PassThrough()
 }
 
-// sbNestChevron is the fold before the title of a row with kids rows
-// under it (none without); it reports a click.
-func (a *App) sbNestChevron(c *ui.Context, p *theme.Palette, id string, kids int, fg ui.Color) bool {
-	n := &a.leadHub().nest
-	if kids == 0 {
-		return false
+const (
+	sbFoldGap = 2  // from the title's last letter to the arrow's box
+	sbFoldW   = 12 // the arrow's room in the row; what takes the click reaches 3 past it
+)
+
+// sbFoldAfter draws a row's title with the arrow that folds its rows right
+// after the words, and returns what grows in the row. The arrow used to come
+// before the title, so a row with one started a column further in than the
+// rows over and under it (user feedback: 「总觉得文字没有靠左对齐」). A long
+// title ends in its ellipsis before the arrow. A nil fold is a row without
+// rows under it: the title alone.
+func sbFoldAfter(c *ui.Context, title func() ui.Element, fold func()) ui.Element {
+	if fold == nil {
+		return title().Grow(1).MinWidth(0)
 	}
+	box := ui.Row(c.Key("title-fold")).Grow(1).MinWidth(0).Gap(sbFoldGap).AlignItems(ui.Center)
+	box.Children(func() {
+		title().Shrink(1).MinWidth(0)
+		fold()
+	})
+	return box
+}
+
+// sbFoldArrow is that arrow: right when shut, down when open.
+func sbFoldArrow(c *ui.Context, key, tip string, open bool, fg ui.Color) (clicked, over bool) {
+	b := ui.ButtonBase(c.Key(key)).Size(sbFoldW+6, 18).Margin(0, -3).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
+	over = b.Hovered()
+	col := fg.Alpha(.55)
+	if over {
+		col = fg
+	}
+	col = fadeColor(b, fgKey{}, col, hoverDuration)
+	b.Children(func() { sbFoldGlyph(c, open, col) })
+	return b.Clicked(), over
+}
+
+func sbFoldGlyph(c *ui.Context, open bool, col ui.Color) {
+	foldTurn(c, ui.Icon(c.Key("chev"), leadIcChevronR).Size(sbFoldW, sbFoldW).TextColor(col).Shrink(0), open, 0, 90)
+}
+
+// sbFoldStill says whether a row with a fold draws its hover buttons now,
+// given that they are due. They take their room from the title, so after a
+// long one they would push the arrow from under the pointer and put Archive
+// there: while the pointer is on the arrow (over), buttons not out yet wait.
+// key is the row, not its chat: GTD can list one chat twice.
+func (a *App) sbFoldStill(key any, over, due bool) bool {
+	n := &a.leadHub().nest
+	show := due && (!over || n.acts == key)
+	if show {
+		n.acts = key
+	} else if n.acts == key {
+		n.acts = nil
+	}
+	return show
+}
+
+// sbNestFold is the arrow of a chat with rows under it; it reports a click,
+// and whether the pointer is on it.
+func (a *App) sbNestFold(c *ui.Context, id string, fg ui.Color) (clicked, over bool) {
+	n := &a.leadHub().nest
 	open := !a.leadFolded(id)
 	_, isLg := a.leadHub().legionOps[leadAlmaRef(id)]
 	tip := i18n.T("lead.hideThreads", "Hide its threads")
@@ -241,23 +301,14 @@ func (a *App) sbNestChevron(c *ui.Context, p *theme.Palette, id string, kids int
 			tip = i18n.T("legion.nest.showAgents", "Show squad agents")
 		}
 	}
-	b := ui.ButtonBase(c.Key("lead-fold")).Size(12, 16).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
-	col := fg.Alpha(.55)
-	if b.Hovered() {
-		col = fg
-	}
-	col = fadeColor(b, fgKey{}, col, hoverDuration)
-	b.Children(func() {
-		ic := ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(col)
-		ic.Rotate(ic.AnimateWith(leadChevKey{}, 90*boolf(open), 180*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1)))
-	})
-	if !b.Clicked() {
-		return false
+	if clicked, over = sbFoldArrow(c, "lead-fold", tip, open, fg); !clicked {
+		return false, over
 	}
 	if n.folded == nil {
 		n.folded = map[string]bool{}
 	}
+	a.sbFoldAsk("kids:"+id, !open, 0)
 	n.folded[id] = open
 	a.sbTouch() // the layouts that cache their rows build them again
-	return true
+	return true, over
 }

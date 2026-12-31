@@ -556,6 +556,8 @@ type Provider struct {
 	Name    string `json:"name"`
 	Type    string `json:"type"`
 	Enabled bool   `json:"enabled"`
+	APIKey  string `json:"apiKey"`
+	BaseURL string `json:"baseURL"`
 }
 
 // Providers is GET /api/providers.

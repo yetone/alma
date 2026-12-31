@@ -49,6 +49,7 @@ import { agentTracingService } from '../services/agentTracingService';
 import { acpSessionManager, type ACPSessionConfig } from '../acp-session-manager';
 import { resolveAcpSpawn } from '../acp-utils';
 import { acpAgentKeyEnv, acpAgentModelId, acpAuthMethodFor } from '../acp-launch';
+import { codexEphemeral } from '../codex-ephemeral';
 import { syncAcpSubagentSession, type AcpLanguageModelLike } from '../acp-session-model';
 import { resolveSpawnableCommand } from '../windows-spawn-utils';
 import { buildClaudeCodeAgentEnv } from './agentSpawnEnv';
@@ -376,6 +377,7 @@ async function buildACPConfigForProvider(provider: Provider, modelId: string, re
         apiProviderEnv,
         linkedProviderId,
         targetModelId,
+        ephemeral: codexEphemeral(provider, requestThreadId),
     };
 }
 

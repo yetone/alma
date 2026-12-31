@@ -265,6 +265,8 @@ var movedSearchCases = []searchCase{
 	{"companion persona", "chat", "settings-chat-companion", ""},
 	{"acp agent idle timeout", "chat", "settings-chat-acp-idle-timeout", ""},
 	{"idle acp agents kept", "chat", "settings-chat-acp-max-idle", ""},
+	{"codex sessions in chats", "chat", "settings-chat-codex-ephemeral-chats", ""},
+	{"codex sessions in scheduled", "chat", "settings-chat-codex-ephemeral-scheduled", ""},
 	{"images kept in a request", "chat", "settings-chat-image-offload", ""},
 	{"picture-in-picture", "chat", "settings-chat-browser-pip", ""},
 	{"above other apps", "chat", "settings-chat-browser-pip-top", ""},

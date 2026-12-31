@@ -885,8 +885,9 @@ var (
 	reClosedCounters = lazyre.New(`\([^()]*(?:\d+s|interrupt|tokens|to cancel)[^()]*\)`)
 	reWideGap        = lazyre.New(`\s{3,}`)
 	reCounter        = lazyre.New(`^\s*(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?`)
-	spinners         = "·✢✳✶✻✽*•"
-	ompSpinners      = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◜◠◝◞◡◟"
+	// Claude Code's, Codex's •, and CodeBuddy's ✶✸✹✺✷.
+	spinners    = "·✢✳✶✻✽*•✸✹✺✷"
+	ompSpinners = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏◜◠◝◞◡◟"
 )
 
 // ompWorkingText extracts the working intent from an omp working row
@@ -949,11 +950,23 @@ func AgentStatusLineOf(screen string) *StatusLine {
 			break
 		}
 	}
+	// CodeBuddy's input box is a > between two rules.
+	ruled := false
+	for i := len(lines) - 1; i > max(0, input); i-- {
+		if (lines[i] == ">" || strings.HasPrefix(lines[i], "> ")) && lines[i-1] != "" && strings.Trim(lines[i-1], "─") == "" {
+			input, ompBand, ruled = i, false, true
+			break
+		}
+	}
 	if input < 0 {
 		return nil
 	}
 	for i := input - 1; i >= max(0, input-8); i-- {
 		line := lines[i]
+		// Its tip and the messages that wait stand between the two.
+		if ruled && (strings.HasPrefix(line, "└ ") || strings.HasPrefix(line, "↳ ") || strings.HasPrefix(line, "Messages to be submitted")) {
+			continue
+		}
 		if line == "" || strings.HasPrefix(line, "⎿") || strings.Trim(line, "─━═╭╮╰╯") == "" {
 			continue
 		}

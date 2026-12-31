@@ -112,8 +112,8 @@ func TestHdsModeChoice(t *testing.T) {
 }
 
 // Herdr only: the toggle has no Alma tab. With Remote Desktop's side shown
-// it is Herdr and Desktop; on Herdr's with only this computer there is
-// nothing to switch to, so no toggle.
+// it is Herdr and Desktop; on Herdr's with only this computer there is the
+// inbox beside it, and without that nothing to switch to, so no toggle.
 func TestHdsHerdrOnlyToggle(t *testing.T) {
 	hdsNoOtherComputer(t)
 	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
@@ -138,6 +138,15 @@ func TestHdsHerdrOnlyToggle(t *testing.T) {
 		}
 	}
 	a.navigate("/agents")
+	for range 4 {
+		tt.Frame()
+	}
+	for _, s := range []string{"Inbox", "Herdr"} {
+		if _, ok := tt.Find(s); !ok {
+			t.Errorf("no %s tab; texts %v", s, tt.Texts())
+		}
+	}
+	a.settingsTree["general"].(map[string]any)["hiddenFeatures"] = []any{featInbox}
 	for range 4 {
 		tt.Frame()
 	}
@@ -293,9 +302,9 @@ func TestHdsHerdrOnlySettingsButton(t *testing.T) {
 	}
 }
 
-// Alma only, with the capsule background on and only this computer: no
-// tab to switch to, so nothing is drawn — the capsule around no tabs was a
-// bare line under the drag strip (Discord: Wakkana).
+// Alma only, with the capsule background on, only this computer and the
+// inbox left out: no tab to switch to, so nothing is drawn — the capsule
+// around no tabs was a bare line under the drag strip (Discord: Wakkana).
 func TestHdsAlmaOnlyDrawsNoEmptyCapsule(t *testing.T) {
 	hdsNoOtherComputer(t)
 	t.Setenv("ALMA_NATIVE_PREFS", t.TempDir()+"/ui-prefs.json")
@@ -303,7 +312,7 @@ func TestHdsAlmaOnlyDrawsNoEmptyCapsule(t *testing.T) {
 	defer a.Close()
 	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
 	a.settingsTree = map[string]any{
-		"general": map[string]any{"herdrEnabled": false},
+		"general": map[string]any{"herdrEnabled": false, "hiddenFeatures": []any{featInbox}},
 		"ui":      map[string]any{"sidebarSwitcherTrack": true},
 	}
 	if !a.hdsTrackOn() {

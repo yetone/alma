@@ -183,6 +183,19 @@ it('drops live context usage once Alma records a newer compaction indicator', as
     }
 });
 
+describe('Codex temporary mode', () => {
+    it('asks Codex on session/new only when on, and opens a new session when it is switched', async () => {
+        const metaOf = () => vi.mocked(createACPProvider).mock.lastCall?.[0].session?._meta;
+        const saved = await acpSessionManager.getOrCreateSession('eph', 'codex', config());
+        expect(metaOf()?.codex).toBeUndefined();
+        const temporary = await acpSessionManager.getOrCreateSession('eph', 'codex', { ...config(), ephemeral: true });
+        expect(temporary).not.toBe(saved);
+        expect(disposeAcpProvider).toHaveBeenCalledWith(saved, expect.anything());
+        expect(metaOf()).toEqual({ codex: { ephemeral: true } });
+        expect(await acpSessionManager.getOrCreateSession('eph', 'codex', { ...config(), ephemeral: true })).toBe(temporary);
+    });
+});
+
 describe('idle reaping', () => {
     it('kills an agent left idle past the TTL — a finished run does not keep its codex tree', async () => {
         const provider = await acpSessionManager.getOrCreateSession('run-1', 'codex', config());
@@ -318,9 +331,15 @@ describe('idle reaping', () => {
             expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
             expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
 
-            // Once the background job exits, the next reap reclaims the idle agent.
+            // The background job exits: the agent hears of it and reports, so its idle
+            // time starts here, not at the last prompt (postmortem 811).
             currentTable = baseTable;
-            expect(await acpSessionManager.reapIdleSessions()).toEqual(['bg-job:codex']);
+            vi.advanceTimersByTime(5000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
+            // The manager's own timer may get there first.
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS);
+            await acpSessionManager.reapIdleSessions();
             expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(false);
         } finally {
             logSpy.mockRestore();

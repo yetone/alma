@@ -417,12 +417,7 @@ func (a *App) palSettingRow(c *ui.Context, p *theme.Palette, r palRow, title str
 			b.Background(p.Muted.Alpha(0.5))
 		}
 		b.Transition(colorFade(hoverDuration))
-		deg := float32(0)
-		if open {
-			deg = 180
-		}
-		deg = b.AnimateWith(advChevKey{}, deg, hoverDuration, a2PulseEase)
-		b.Children(func() { ui.Icon(c, siChevronDown).Size(13, 13).TextColor(muted).Rotate(deg) })
+		b.Children(func() { foldTurn(c, ui.Icon(c, siChevronDown).Size(13, 13).TextColor(muted), open, 0, 180) })
 		onControl = onControl || b.Hovered()
 		if b.Clicked() {
 			a.palUnfold(r)
@@ -434,29 +429,25 @@ func (a *App) palSettingRow(c *ui.Context, p *theme.Palette, r palRow, title str
 // palSettingBelow is what unfolds under r's row, and what is wrong with it.
 func (a *App) palSettingBelow(c *ui.Context, p *theme.Palette, r palRow) {
 	s := &a.pal.set
-	box := func() ui.Element {
-		return ui.Column(c.Key(r.value+"-below")).Gap(9.75).Padding(3.25, 6.5, 9.75, 6.5+iconSize+6.5)
-	}
+	box := func(e ui.Element) ui.Element { return e.Gap(9.75).Padding(3.25, 6.5, 9.75, 6.5+iconSize+6.5) }
 	if r.kind == palToggle {
 		if r.tog.path == "general.theme" && a.pal.query != "" {
-			box().Children(func() { a.palThemeCards(c, p) })
+			box(ui.Column(c.Key(r.value + "-below"))).Children(func() { a.palThemeCards(c, p) })
 		}
 		return
 	}
 	_, anchor := palSettingAt(r)
 	spec := s.specs[anchor]
-	open := spec.below != nil && s.unfolded[r.value]
-	if !open && spec.alert == "" {
-		return
-	}
-	box().Children(func() {
-		if open {
-			palPart(r, spec.below)
-		}
-		if spec.alert != "" {
-			ui.Text(c.Key("alert"), spec.alert).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Destructive).Wrap()
+	foldBody(c, r.value+"-below", spec.below != nil && s.unfolded[r.value], foldOpts{}, func(in ui.Element, _ bool) {
+		if spec.below != nil {
+			box(in).Children(func() { palPart(r, spec.below) })
 		}
 	})
+	if spec.alert != "" {
+		box(ui.Column(c.Key(r.value + "-alert"))).Children(func() {
+			ui.Text(c, spec.alert).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.Destructive).Wrap()
+		})
+	}
 }
 
 // palPutTheme sets the theme as Settings → Appearance does: at once.

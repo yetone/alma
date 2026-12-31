@@ -69,6 +69,7 @@ func (a *App) uiLanguageValue() string {
 var generalAdvancedAnchors = map[string]bool{
 	"settings-general-translate-to":       true,
 	"settings-general-app-icon":           true,
+	ibxUnreadAnchor:                       true,
 	"settings-general-windows-shell":      true,
 	"settings-general-start-minimized":    true,
 	"settings-general-hide-dock-icon":     true,
@@ -120,16 +121,11 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			a.generalCodingAgent(c, p)
 		})
 
+		sGroup(c.Key("permissions"), p, T("settings.generalGroups.permissions", "Tool permissions"), func() {
+			a.permissionRows(c, p) // settings_general_permissions.go (X: @LockUrLep)
+		})
+
 		sGroup(c.Key("behavior"), p, T("settings.generalGroups.behavior", "Behavior"), func() {
-			s.toggleRow(c, p, "settings-general-permissions", "security.autoApproveToolRequests",
-				T("settings.general.permissionRequest.autoApprove", "Auto-approve all tool requests"),
-				T("settings.generalShort.autoApprove", "Tools run without asking"), false)
-			if !s.on("security.autoApproveToolRequests") {
-				a.cmpPermDefaultRow(c, p) // composer_perm.go: the mode of chats without one of their own
-				s.toggleRow(c, p, "settings-general-high-risk-only", "security.askOnlyForHighRiskCommands",
-					T("settings.general.permissionRequest.highRiskOnly", "Ask only for high-risk commands"),
-					T("settings.generalShort.highRiskOnly", "Commands the tool model rates low or medium risk run without asking"), false)
-			}
 			a.hdsModeRow(c, p)  // hds_off.go: Alma and Herdr, Alma only, Herdr only
 			a.featuresRow(c, p) // features_shown.go: which optional features show (X: @Ecc1esia_)
 			if s.on("general.herdrEnabled") {
@@ -137,12 +133,6 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				a.hdsAccountsSetting(c, p)  // hds_accounts.go: further logins of Claude Code and Codex (X: @denia37x)
 				a.hdsDefaultAgentRow(c, p)  // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)
 				a.hdsNewWorkspacesRow(c, p) // hds_new_ws_backend.go: new workspaces in Herdr Core or the herdr TUI (Discord: xy)
-				s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",
-					T("settings.general.herdrSkipPermissions", "Start coding agents without permission prompts"), "", false)
-				// hds_perm.go: show/hide inline permission shield buttons in Herdr sidebar & chat composer (Discord: Ian).
-				s.toggleRow(c, p, "settings-general-herdr-show-perm-button", "general.herdrShowPermissionButton",
-					T("settings.general.herdrShowPermissionButton", "Show Herdr permission mode button"),
-					T("settings.generalShort.herdrShowPermissionButton", "Show the permission shield button in the Herdr sidebar and chat toolbar (right-click menu stays available)"), false)
 				// electron/herdr/recap.ts: the tool model's few lines when you come back to an idle agent chat (Discord: Ian).
 				s.toggleRow(c, p, "settings-general-herdr-recaps", "general.herdrRecaps",
 					T("settings.general.herdrRecaps", "Recap an agent chat when you come back to it"), "", false)
@@ -191,6 +181,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 						s.set("general.translateTo", v)
 					}
 				}}))
+			a.ibxUnreadRow(c, p) // ibx_open.go (X: @Hikamous_desu)
 			a.generalAppIconRow(c, p)
 			if runtime.GOOS == "windows" { // the Bash tool's shell
 				shells := []selOpt{
@@ -530,6 +521,7 @@ type pickRow struct {
 	// folds its models, here and in the composer's picker (X: @0x0000001b).
 	pid    string
 	folded bool
+	cut    foldCut // its provider is opening or shutting
 }
 
 // modelSelector is the shared shape of ToolModelSelector and
@@ -672,6 +664,7 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 			selProv = m.ProviderID
 		}
 	}
+	a.cmp.folds.tick(c)
 	var rows []pickRow
 	if value != "" && q == "" {
 		rows = append(rows, pickRow{useNone: true})
@@ -712,9 +705,10 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 			h.pid, h.folded = id, a.cmpProviderCollapsed(id)
 		}
 		rows = append(rows, h)
-		if h.folded {
+		if !a.cmp.folds.shows(id, !h.folded) {
 			continue
 		}
+		at := len(rows)
 		g := groups[id]
 		for i := range g {
 			if g[i].Key() == eff && i > 0 {
@@ -727,10 +721,12 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 			m := g[i]
 			rows = append(rows, pickRow{model: &m, selected: m.Key() == eff, auto: isAuto(m)})
 		}
+		rows = append(rows[:at], foldCutRows(&a.cmp.folds, id, 300, rows[at:],
+			func(*pickRow) float32 { return 36 }, func(r *pickRow) *foldCut { return &r.cut })...)
 	}
 	var selectable []int
 	for i, r := range rows {
-		if r.header == "" {
+		if r.header == "" && !r.cut.out {
 			selectable = append(selectable, i)
 		}
 	}
@@ -816,7 +812,11 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 				si := 0
 				for i, r := range rows {
 					if r.header != "" {
-						hdr := a.pickHeader(c, p, st, r, fmt.Sprint("h", i))
+						key := "h:" + r.pid
+						if r.pid == "" {
+							key = fmt.Sprint("h", i)
+						}
+						hdr := a.pickHeader(c, p, st, r, key)
 						hdr.Height(32).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Children(func() {
 							if r.favorites {
 								ui.Icon(c, siStar).Size(13, 13).Padding(sgTextY).TextColor(p.MutedForeground)
@@ -825,66 +825,67 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 							}
 							ui.Text(c, r.header).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
 							if r.pid != "" {
-								ic := luChevronDown
-								if r.folded {
-									ic = luChevronRight
-								}
 								ui.Spacer(c)
-								ui.Icon(c, ic).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+								foldTurn(c, ui.Icon(c, luChevronRight).Size(12, 12).Shrink(0).TextColor(p.MutedForeground), !r.folded, 0, 90)
 							}
 						})
 						continue
 					}
-					idx := si
-					si++
-					hi := idx == st.hi
-					wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(36).Padding(sgRule, 0).Label(rowLabel(r))
-					if r.useNone {
-						wrap.BorderWidth(0, 0, sgRule, 0).BorderColor(p.Border.Alpha(0.4))
+					idx := -1 // one on its way out is not there to pick
+					if !r.cut.out {
+						idx = si
+						si++
 					}
-					if hi && reveal {
-						wrap.ScrollIntoView() // w7: virtualizer.scrollToIndex(align: 'auto')
-					}
-					if wrap.Hovered() && st.hi != idx {
-						st.hi = idx
-					}
-					wrap.Children(func() {
-						inner := ui.Row(c).Grow(1).AlignSelf(ui.Stretch).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm) // h-full: ButtonBase centres its children, so the highlight would only cover the text line
-						switch {
-						case hi:
-							inner.Background(p.Muted.Alpha(0.5))
-						case r.selected:
-							inner.Background(p.Muted.Alpha(0.6))
+					r.cut.row(c, fmt.Sprint("fold", i), func() {
+						hi := idx == st.hi
+						wrap := ui.ButtonBase(c.Key(fmt.Sprint("r", i))).Height(36).Padding(sgRule, 0).Label(rowLabel(r))
+						if r.useNone {
+							wrap.BorderWidth(0, 0, sgRule, 0).BorderColor(p.Border.Alpha(0.4))
 						}
-						inner.Children(func() {
-							if r.useNone {
-								icon, l := siKbRotateCcw, T("settings.toolModel.useDefault", "Use default tool model")
-								switch {
-								case vision:
-									icon, l = siX, T("settings.visionModel.disable", "None")
-								case st.path == "": // the tool model itself: Alma picks one
-									l = T("settings.toolModel.automatic", "Pick automatically")
+						if hi && reveal {
+							wrap.ScrollIntoView() // w7: virtualizer.scrollToIndex(align: 'auto')
+						}
+						if wrap.Hovered() && st.hi != idx && idx >= 0 {
+							st.hi = idx
+						}
+						wrap.Children(func() {
+							inner := ui.Row(c).Grow(1).AlignSelf(ui.Stretch).Padding(0, sgIconX).Gap(sgIconX).AlignItems(ui.Center).Radius(radiusSm) // h-full: ButtonBase centres its children, so the highlight would only cover the text line
+							switch {
+							case hi:
+								inner.Background(p.Muted.Alpha(0.5))
+							case r.selected:
+								inner.Background(p.Muted.Alpha(0.6))
+							}
+							inner.Children(func() {
+								if r.useNone {
+									icon, l := siKbRotateCcw, T("settings.toolModel.useDefault", "Use default tool model")
+									switch {
+									case vision:
+										icon, l = siX, T("settings.visionModel.disable", "None")
+									case st.path == "": // the tool model itself: Alma picks one
+										l = T("settings.toolModel.automatic", "Pick automatically")
+									}
+									ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
+									ui.Text(c, l).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+									return
 								}
-								ui.Icon(c, icon).Size(13, 13).Shrink(0).TextColor(p.MutedForeground)
-								ui.Text(c, l).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
-								return
-							}
-							op := float32(0)
-							if r.selected {
-								op = 1
-							}
-							ui.Icon(c, siCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
-							ui.Text(c, r.model.ID).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
-								MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
-							if r.auto {
-								ui.Text(c, "("+T("settings.toolModel.recommended", "Recommended")+")").Shrink(0).
-									FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
-							}
+								op := float32(0)
+								if r.selected {
+									op = 1
+								}
+								ui.Icon(c, siCheck).Size(13, 13).Shrink(0).TextColor(p.Foreground).Opacity(op)
+								ui.Text(c, r.model.ID).Font(theme.FontMono).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).
+									MaxLines(1).Ellipsis("…").Grow(1).TextAlign(ui.Start)
+								if r.auto {
+									ui.Text(c, "("+T("settings.toolModel.recommended", "Recommended")+")").Shrink(0).
+										FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
+								}
+							})
 						})
+						if wrap.Clicked() && open {
+							choose(r)
+						}
 					})
-					if wrap.Clicked() && open {
-						choose(r)
-					}
 				}
 			})
 		})
@@ -901,6 +902,7 @@ func (a *App) pickHeader(c *ui.Context, p *theme.Palette, st *modelPick, r pickR
 	}
 	b := ui.ButtonBase(c.Key(key)).Justify(ui.Start).Radius(radiusSm).Label(r.header)
 	if b.Clicked() {
+		a.cmp.folds.ask(c, r.pid, r.folded)
 		a.cmpToggleProvider(r.pid)
 		st.focused = false // typing goes on searching
 	}

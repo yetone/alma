@@ -146,8 +146,8 @@ func menusMoveToDisplay(w *mygo.Window, dir int) {
 func jsRound(v float64) int { return int(math.Floor(v + 0.5)) }
 
 // menusCloseKey is ⌘W. In the main window it first closes what is open
-// over the chat, the search or palette, then the right panel (T3Code's
-// rightPanel.close), then an agent's chat on Herdr's side, and only then
+// over the chat, the search or palette, then the terminal being typed in,
+// then the right panel (T3Code's rightPanel.close), then an agent's chat on Herdr's side, and only then
 // the window.
 func (a *App) menusCloseKey(w *mygo.Window) {
 	if w = a.menusTarget(w); w == nil {
@@ -175,6 +175,7 @@ func (a *App) menusCloseInWindow() bool {
 		a.closePalette()
 	case a.hds.pending != nil:
 		a.hds.pending = nil // its Cancel
+	case (a.current != "" || agent) && a.artTermCloseFocused(): // artifacts_term_keys.go
 	case (a.current != "" || agent) && a.artS().open:
 		a.artSetOpen(false)
 	default:

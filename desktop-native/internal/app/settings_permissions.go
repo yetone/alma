@@ -10,8 +10,8 @@ import (
 )
 
 // The Permissions page: a group with a row per permission, kept live by
-// asking the OS every 1.5s. The first launch shows the same group
-// (pj_permissions.go).
+// asking the OS every 1.5s. Nothing here is asked at the first launch: a
+// feature that needs a permission asks for it when it is used.
 
 func init() { settingsPages["permissions"] = (*App).settingsPermissions }
 

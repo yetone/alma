@@ -60,7 +60,11 @@ func (a *App) w5Page(p *theme.Palette) ui.Color {
 // user message, so that the copy button's patch is the block's own colour
 // there too and not a lighter square cut into it.
 func (a *App) w5CodeBlockOn(c *ui.Context, b *markdown.CodeBlockView, p *theme.Palette, bg ui.Color) bool {
-	key := fmt.Sprintf("code:%p:%d", &a.md, b.Index)
+	msgID := ""
+	if a.msgPass.m != nil {
+		msgID = a.msgPass.m.ID
+	}
+	key := fmt.Sprintf("code:%p:%s:%d", &a.md, msgID, b.Index)
 	copiedAt := a.copiedAt[key]
 	copied := !copiedAt.IsZero() && c.Now().Sub(copiedAt) < 2*time.Second
 	fill := w5CodeFill(p)

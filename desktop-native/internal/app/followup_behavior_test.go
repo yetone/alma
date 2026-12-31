@@ -10,7 +10,7 @@ func TestFollowUpBehavior(t *testing.T) {
 	steers := func(flip bool) bool {
 		a.cmp.steerOnce = flip
 		defer func() { a.cmp.steerOnce = false }()
-		return a.cmpFollowUpSteers()
+		return a.cmpFollowUpSteers("t1")
 	}
 	for _, tc := range []struct {
 		name         string
@@ -34,7 +34,7 @@ func TestFollowUpBehavior(t *testing.T) {
 		if a.hdcInterrupts(false, true) || !a.hdcInterrupts(true, true) {
 			t.Errorf("%s: the setting changed Enter in an agent's chat", tc.name)
 		}
-		if a.followUpSteerDefault() != tc.enter {
+		if a.followUpSteerDefault("t1") != tc.enter {
 			t.Errorf("%s: the streaming button's label disagrees with Enter", tc.name)
 		}
 	}
@@ -86,8 +86,36 @@ func TestAgentFollowUpBehavior(t *testing.T) {
 		if a.hdcInterrupts(false, false) || a.hdcInterrupts(true, false) {
 			t.Errorf("%s: an idle agent was stopped", tc.name)
 		}
-		if a.followUpSteerDefault() {
+		if a.followUpSteerDefault("t1") {
 			t.Errorf("%s: it steers Alma's own chats", tc.name)
+		}
+	}
+}
+
+// The personal agent's main conversation hears a message at once, whatever
+// other chats do; ⌘↩ queues there, and so does a compaction.
+func TestFollowUpBehaviorInMainConversation(t *testing.T) {
+	for _, setting := range []any{nil, "queue", "steer"} {
+		a, _ := liveApp()
+		a.cmpInit()
+		a.sb.pers.id = "main"
+		if setting != nil {
+			a.settingsTree = map[string]any{"chat": map[string]any{"followUpBehavior": setting}}
+		}
+		if !a.followUpSteerDefault("main") || !a.cmpFollowUpSteers("main") {
+			t.Errorf("%v: Enter does not steer the main conversation", setting)
+		}
+		a.cmp.steerOnce = true
+		if a.cmpFollowUpSteers("main") {
+			t.Errorf("%v: ⌘↩ does not queue in the main conversation", setting)
+		}
+		a.cmp.steerOnce = false
+		if got := a.followUpSteerDefault("t1"); got != (setting == "steer") {
+			t.Errorf("%v: another chat steers=%v", setting, got)
+		}
+		a.cmp.compacting = map[string]bool{"main": true}
+		if a.cmpFollowUpSteers("main") {
+			t.Errorf("%v: a message steered into a compaction", setting)
 		}
 	}
 }

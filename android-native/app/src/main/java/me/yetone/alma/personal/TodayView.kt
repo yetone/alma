@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -52,7 +51,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.Text
 import kotlinx.coroutines.launch
-import me.yetone.alma.agents.HerdrSent
 import me.yetone.alma.app.AppModel
 import me.yetone.alma.artifacts.FileKind
 import me.yetone.alma.design.*
@@ -390,32 +388,17 @@ private fun Files(files: List<TodayFile>) {
 @Composable
 private fun FileChip(f: TodayFile, modifier: Modifier) {
     val app = me.yetone.alma.app.LocalApp.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var busy by remember(f.path) { mutableStateOf(false) }
     val route = AlmaApi.backendImagePath(f.path)
+    val file = me.yetone.alma.agents.rememberSentFile(route, f.path, null) { app?.backend }
     Row(
         modifier.widthIn(max = 160.dp).height(26.dp).clip(RoundedCornerShape(9.dp)).background(Theme.Personal.well)
             .semantics { contentDescription = f.name }
-            .pressable(enabled = !busy && route != null) {
-                val backend = app?.backend ?: return@pressable
-                busy = true
-                scope.launch {
-                    try {
-                        HerdrSent.open(context, HerdrSent.downloadFrom(context, backend, route!!, f.path))
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (_: Throwable) {
-                        Haptics.notify(Haptics.Notify.Error)
-                    }
-                    busy = false
-                }
-            }
+            .pressable(enabled = route != null, onClick = file.tap)
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (busy) Spinner(11.dp, Theme.Personal.muted) else Sym(FileKind.of(f.name, isDirectory = false).symbol, 11.dp, Theme.Personal.muted)
+        if (file.busy) Spinner(11.dp, Theme.Personal.muted) else Sym(FileKind.of(f.name, isDirectory = false).symbol, 11.dp, Theme.Personal.muted)
         // The end of a name goes, never its middle.
         T(f.name, sysFont(12, FontWeight.Medium), Theme.Personal.ink, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

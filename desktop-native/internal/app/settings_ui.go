@@ -230,6 +230,18 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 						s.set("ui.replyStyle", v)
 					}
 				}}))
+			if vbMac {
+				glassOn := s.get(vbGlassPath) == true
+				a2Mark(c, p, "settings-ui-translucent-glass", sRowOf(c.Key(vbGlassPath), p, sRowSpec{
+					title: T("settings.ui.translucentGlass", "Translucent glass"),
+					desc:  T("settings.ui.translucentGlassDesc", "Softly frost the sidebar behind the window while keeping the chat canvas solid"),
+					reset: s.resetFor(vbGlassPath),
+					control: func() {
+						if sSwitch(c, p, T("settings.ui.translucentGlass", "Translucent glass"), glassOn) {
+							s.set(vbGlassPath, !glassOn)
+						}
+					}}))
+			}
 		})
 
 		sGroup(c.Key("sidebar"), p, T("settings.groups.sidebar", "Sidebar"), func() {

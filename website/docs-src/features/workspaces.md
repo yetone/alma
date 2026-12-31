@@ -12,9 +12,9 @@ When you set a workspace for a chat:
 
 ## Setting a Workspace
 
-### From Chat Header
-1. Click the **folder icon** in the chat header
-2. Select a directory from the file picker
+### From the Composer
+1. Click **+** in the composer, then **Select project**
+2. Pick a project, or select a directory
 3. The workspace is now active
 
 ### Creating Workspaces
@@ -32,6 +32,14 @@ Set a default workspace for new chat threads:
 Keep your rules for a project in a file named `AGENTS.md` in its folder, and Alma follows them in every chat of that workspace. The folders above are read too, so shared rules can sit in an outer folder and each project adds its own; where two disagree, the one nearer the workspace wins. Alma takes up to 32 KB in all, the nearest files first. Without such a file nothing is added.
 
 Coding agents such as Claude Code and Codex read their own instruction files. Projects on another computer over SSH aren't covered yet.
+
+## Project Icons
+
+With the sidebar grouped by project, each project wears its own icon. Alma looks for it in the project's folder: an app icon, a logo or a website's favicon. A project without one keeps the folder icon.
+
+To choose it yourself, right-click the project and pick **Change icon…**: an emoji, a picture, or a website's icon. **Reset icon** goes back to the one Alma found.
+
+Projects on another computer over SSH show only an icon you choose.
 
 ## File Tree
 

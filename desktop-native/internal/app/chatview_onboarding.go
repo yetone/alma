@@ -50,6 +50,9 @@ const (
 var (
 	cvOnboardingAuto = func() bool { return !testing.Testing() }
 	cvOnbMedia       = func() bool { return cvMediaPlays && !testing.Testing() }
+	// cvOnbAsksSound is whether the intro opens with the sound question and
+	// has the mute toggle: only where there is a sound to ask about.
+	cvOnbAsksSound = func() bool { return cvMediaPlays }
 )
 
 // cvOnboarding is the overlay's state.
@@ -92,6 +95,11 @@ func (a *App) cvShowOnboarding() {
 	st := a.cvApp()
 	st.onb.stopMedia()
 	st.onb = cvOnboarding{visible: true, decided: true}
+	if !cvOnbAsksSound() {
+		// No film and no music here (chatview_media_other.go): "do you have
+		// headphones on?" promised what never came. Straight to the title.
+		st.onb.check, st.onb.muted, st.onb.m2Refocus = 2, true, true
+	}
 	st.mainShown = false
 	st.space = cvSpaceCount{}
 	a.cgRevealHide() // cg_reveal.go: hideAllImmediately
@@ -109,6 +117,7 @@ func (a *App) cvOnboardingGate() {
 		return
 	}
 	st.onb.decided = true
+	st.mainShown = true // the first launch's cover (cvOnbCover); the intro puts its own up
 	if !cvOnboardingAuto() {
 		return
 	}
@@ -118,15 +127,60 @@ func (a *App) cvOnboardingGate() {
 		dismissed = truthy(o["dismissed"])
 	}
 	if dismissed || launched == "true" {
-		if a.c3OnbPermFollows() { // c3_onboarding.go: not launched before until Permissions is done
-			return
-		}
 		cvLocalSet(cvLaunchedKey, "true")
 		a.frRevealStartFast() // fr_reveal.go: startReveal(true)
 		return
 	}
 	a.cvShowOnboarding()
 }
+
+// cvOnbCoverMax is how long the first launch's cover waits for the gate.
+const cvOnbCoverMax = 20 * time.Second
+
+// cvOnbFirstLaunch is whether this computer has never shown Alma's window.
+func cvOnbFirstLaunch() bool {
+	if !cvOnboardingAuto() {
+		return false
+	}
+	v, _ := cvLocalGet(cvLaunchedKey)
+	return v != "true"
+}
+
+// cvOnbCover keeps the main view covered on the very first launch until
+// the gate knows whether the intro plays. The server's first start takes
+// longer than frRevealBootGrace on a slow disk: the view then faded in,
+// half filled, and was cut to the black intro a moment later. A server
+// that is down, or later than cvOnbCoverMax, lifts it, so what is wrong
+// can be read.
+func (a *App) cvOnbCover(c *ui.Context, p *theme.Palette) {
+	st := a.cvApp()
+	if st.mainShown || st.onb.decided {
+		return
+	}
+	now := c.Now()
+	if st.coverAt.IsZero() {
+		st.coverAt = now
+	}
+	left := cvOnbCoverMax - now.Sub(st.coverAt)
+	if a.backendErr != "" || left <= 0 {
+		st.mainShown = true
+		return
+	}
+	c.After(left)
+	if wait := cvOnbCoverSpin - now.Sub(st.coverAt); wait > 0 {
+		c.After(wait)
+		return
+	}
+	ui.Overlay(c, func() {
+		ui.Box(c.Key("cv-first-launch")).Absolute().Left(0).Top(0).Right(0).Bottom(0).PassThrough().
+			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+			ui.Spinner(c).FontSize(19.5).TextColor(p.MutedForeground)
+		})
+	})
+}
+
+// cvOnbCoverSpin is how long the cover is plain before it shows a spinner.
+const cvOnbCoverSpin = 600 * time.Millisecond
 
 // cvSpaceShortcut counts Space presses outside text fields: the seventh
 // within 1.5s of the one before replays the onboarding.
@@ -188,19 +242,16 @@ func (a *App) cvOnbStart(c *ui.Context) {
 	st.mainShown = true // onBeginReveal
 }
 
-// cvOnbComplete is handleOnboardingComplete.
+// cvOnbComplete is handleOnboardingComplete, straight to the home. No step
+// asks for the Mac's permissions first: each feature asks when it is used
+// (postmortem 817).
 func (a *App) cvOnbComplete() {
 	st := a.cvApp()
 	st.onb.stopMedia()
 	st.onb.visible = false
-	perm := a.c3OnbPermFollows() // c3_onboarding.go: Permissions first, then launched + reveal
-	if !perm {
-		cvLocalSet(cvLaunchedKey, "true")
-	}
+	cvLocalSet(cvLaunchedKey, "true")
 	st.mainShown = true
-	if !perm {
-		a.cgRevealStart() // cg_reveal.go: startReveal()
-	}
+	a.cgRevealStart() // cg_reveal.go: startReveal()
 	if a.settingsTree == nil {
 		return
 	}
@@ -326,7 +377,10 @@ func (a *App) cvOnboardingOverlay(c *ui.Context) {
 	now := c.Now()
 	// The timers.
 	if o.check != 0 {
-		if !o.muteShown {
+		if o.chosenAt.IsZero() {
+			o.chosenAt = now // no question was asked: from the first frame
+		}
+		if !o.muteShown && cvOnbAsksSound() {
 			if at := o.chosenAt.Add(cvOnbMuteDelay); now.Before(at) {
 				c.After(at.Sub(now))
 			} else {
@@ -596,6 +650,9 @@ func (a *App) cvOnbMain(c *ui.Context, o *cvOnboarding) {
 			ui.Text(c, label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).LetterSpacing(0.025 * textSm).TextColor(ui.RGBA(255, 255, 255, 1))
 		})
 	})
+	if !cvOnbAsksSound() {
+		return
+	}
 	// The mute toggle: absolute top-6 right-6 rounded-full border-white/40
 	// bg-black/40 p-1.5, opacity-90 a second after the choice (1.5s).
 	m := ui.ButtonBase(c.Key("cv-onb-mute")).Absolute().Top(19.5).Right(19.5).Padding(4.875).Radius(999).Border(1, ui.RGBA(255, 255, 255, 0.4)).
@@ -656,6 +713,7 @@ func (a *App) cvAppOverlays(c *ui.Context, p *theme.Palette) {
 	a.cvSpaceShortcut(c)
 	a.cvXmasMusic()
 	a.cvMainCover(c, p)
+	a.cvOnbCover(c, p)
 	a.cvUpdaterDialog(c, p)
 	a.cvSnowfall(c, p)
 	a.cvOnboardingOverlay(c)

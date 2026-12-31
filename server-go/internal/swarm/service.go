@@ -86,7 +86,7 @@ type Options struct {
 	Git func(dir string, args ...string) (string, error)
 }
 
-var agents = []string{"claude", "codex", "pi"}
+var agents = []string{"claude", "codex", "pi", "codebuddy"}
 
 const (
 	tickMS = 5_000
@@ -699,6 +699,7 @@ func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 		body.Set("agent", m.Agent)
 	}
 	body.Set("title", m.Name)
+	underCoordinator(st, m, body)
 	if args := MemberArgs(m.Agent, m.Model, false); len(args) > 0 {
 		body.Set("args", stringsAny(args))
 	}

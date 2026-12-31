@@ -34,6 +34,9 @@ type TurnACPConfig struct {
 	// AdditionalDirectories are the project's additional folders
 	// (electron/projectFolders.ts), sent as ACP's additionalDirectories.
 	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	// Ephemeral: Codex keeps the session in memory only, without a record in
+	// ~/.codex/sessions (chat.codexEphemeralChats / codexEphemeralScheduled).
+	Ephemeral bool `json:"ephemeral,omitempty"`
 	// CompactWindow is the Context Window set on the model, held for every
 	// agent (acpsession/g_compactguard.go).
 	CompactWindow int `json:"compactWindow,omitempty"`

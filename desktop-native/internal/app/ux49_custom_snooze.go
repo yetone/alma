@@ -21,6 +21,7 @@ import (
 var ux49 struct {
 	open       bool
 	pres       presence
+	app        *App // whose thread it is (rc_allhosts.go)
 	thread     string
 	date, time string
 	focus      bool
@@ -29,7 +30,7 @@ var ux49 struct {
 // ux49Open opens the dialog for thread id, at an hour from now.
 func (a *App) ux49Open(id string) {
 	at := time.Now().Add(time.Hour)
-	ux49.open, ux49.thread, ux49.focus = true, id, true
+	ux49.open, ux49.app, ux49.thread, ux49.focus = true, a, id, true
 	ux49.date, ux49.time = at.Format("2006-01-02"), at.Format("15:04")
 }
 
@@ -62,6 +63,9 @@ func (a *App) ux49Dialog(c *ui.Context, p *theme.Palette) {
 			return
 		}
 		ux49.open = false
+		if x := ux49.app; x != nil { // the row's computer, not always the sidebar's
+			a = x
+		}
 		a.ux28SnoozeThread(ux49.thread, at)
 	}
 	msgDialog(c, p, "ux49-snooze", &ux49.pres, ux49.open, cancel, 360, func() {

@@ -1,5 +1,7 @@
 {
     "tray": {
+        "digestTitle": "活动摘要",
+        "digestMessage": "最近活动",
         "showApp": "显示 Alma",
         "quickChat": "快速对话",
         "activityRecorder": "活动记录器",
@@ -200,6 +202,10 @@
         "noModelsEnabled": "请先启用至少一个模型再测试连接"
     },
     "chat": {
+        "outputLarge": "⚠ 输出较大：{{size}}",
+        "outputShowAll": "显示完整输出（可能较慢）",
+        "diffPreviewOff": "行，已在设置中关闭差异预览",
+        "quickEmpty": "开始对话…",
         "noModel": "没有可用的模型",
         "openSettings": "打开设置",
         "goalStrip": {
@@ -364,7 +370,7 @@
         "askAnything": "随便问 — @ 引用文件，/ 使用命令",
         "expandComposer": "展开输入框",
         "collapseComposer": "收起输入框",
-        "moreOptions": "更多选项",
+        "addMenu": "添加文件和更多",
         "scheduledSend": {
             "menu": "定时发送…",
             "title": "定时发送",
@@ -891,9 +897,6 @@
             "setToolModel": "设置工具模型"
         },
         "herdrChat": {
-            "started": "新的 herdr 对话",
-            "continued": "接着原来的 herdr 对话",
-            "shown": "herdr 对话",
             "closed": "herdr 对话已关闭",
             "onIt": "{{agent}} 正在处理",
             "open": "在 herdr 中打开 {{title}}",
@@ -901,7 +904,8 @@
                 "working": "进行中",
                 "blocked": "等你回复",
                 "done": "已完成",
-                "idle": "空闲"
+                "idle": "空闲",
+                "closed": "已关闭"
             }
         },
         "endResource": {
@@ -978,6 +982,14 @@
         "voice": {
             "pause": "暂停",
             "play": "播放"
+        },
+        "skillsCommandsAndPrompts": "技能、命令与提示词",
+        "skillsAndCommands": "技能与命令",
+        "skillsAndPrompts": "技能与提示词",
+        "slash": {
+            "allSkills": "全部技能",
+            "allCommands": "全部命令",
+            "allPrompts": "全部提示词"
         }
     },
     "reasoning": {
@@ -1158,6 +1170,7 @@
         },
         "generalGroups": {
             "models": "模型",
+            "permissions": "工具权限",
             "behavior": "行为",
             "system": "系统"
         },
@@ -1271,7 +1284,10 @@
             "joinDiscord": "加入 Discord",
             "help": "帮助",
             "checkNow": "立即检查",
-            "feedbackTitle": "反馈"
+            "feedbackTitle": "反馈",
+            "mobileApp": "手机 App",
+            "openTestFlight": "打开 TestFlight",
+            "downloadAPK": "下载 APK"
         },
         "memory": {
             "title": "记忆",
@@ -1528,7 +1544,10 @@
             "analytics": {
                 "enable": "启用匿名分析"
             },
-            "autoResumeUsageLimit": "触发限流后自动延后并恢复"
+            "autoResumeUsageLimit": "触发限流后自动延后并恢复",
+            "unreadOpens": "点未读消息时",
+            "unreadOpensChat": "打开对话",
+            "unreadOpensInbox": "在收件箱里看"
         },
         "toolModel": {
             "title": "工具模型",
@@ -1770,6 +1789,9 @@
             "acpIdleTimeoutMinutes": "ACP 智能体空闲回收时间",
             "acpIdleTimeoutDesc": "再发消息时，智能体支持的话会接回原会话",
             "acpMaxIdleSessions": "保留的空闲 ACP 智能体数",
+            "codexEphemeralChats": "聊天使用临时 Codex 会话",
+            "codexEphemeralDesc": "Codex（ACP）不在 ~/.codex/sessions 留记录，聊天内容仍保存在 Alma。需要 codex-acp 2.17 或更高版本",
+            "codexEphemeralScheduled": "定时任务使用临时 Codex 会话",
             "imageOffloadAt": "请求中保留的图片数",
             "imageOffloadDesc": "一次请求里的图片达到这个数，最早的一半改为以文件路径发送。0 = 从不",
             "showTokenUsage": "显示令牌使用情况",
@@ -1836,6 +1858,8 @@
             },
             "incognitoByDefault": "新对话默认无痕",
             "openLinksInApp": "在内置浏览器打开链接",
+            "copyOnSelect": "划选即复制",
+            "clickCodeToCopy": "单击行内代码即复制",
             "browserAutoPip": "AI 操作浏览器时弹出悬浮小窗",
             "browserAutoPipDesc": "仅在浏览器面板不在眼前时",
             "browserPipAboveApps": "画中画浮在其他应用之上",
@@ -1963,7 +1987,9 @@
             "deleteLabelTitle": "删除标签",
             "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。",
             "sidebarSmart": "智能分类",
-            "sidebarSmartDesc": "使用工具模型按任务主题智能分组"
+            "sidebarSmartDesc": "使用工具模型按任务主题智能分组",
+            "translucentGlass": "毛玻璃质感",
+            "translucentGlassDesc": "仅让侧边栏轻微透出桌面毛玻璃质感，聊天画布保持纯色"
         },
         "network": {
             "title": "网络",
@@ -2044,6 +2070,14 @@
         },
         "mobileRelay": {
             "title": "远程访问",
+            "signIn": {
+                "away": "手机出门后会连不上这台电脑。",
+                "soon": "到期后，手机出门就连不上这台电脑。",
+                "key": "中继拒绝了这台电脑的密钥",
+                "expiring": "远程访问的登录将于{{date}}到期",
+                "expired": "远程访问的登录已过期",
+                "refused": "中继拒绝了这台电脑的登录"
+            },
             "description": "通过中继连接，不用开放端口。",
             "relayConnection": "中继连接",
             "deviceName": "设备名称",
@@ -2115,6 +2149,7 @@
             "appQrAndroid": "扫码下载 Android 版 Alma",
             "showPairingCode": "显示配对二维码",
             "pairingLink": "配对链接",
+            "pairingLinkOff": "打开「在手机上使用 Alma」后，这里会给出链接，另一台电脑用它连接这台电脑。",
             "probe": {
                 "check": "检测连接",
                 "checking": "检测中…",
@@ -2153,17 +2188,12 @@
         },
         "permissions": {
             "title": "权限",
-            "heading": "系统权限",
             "intro": "Alma 在这台 Mac 上可以看到什么。每一项都可以随时在系统设置里更改。",
-            "onboardingIntro": "Alma 需要几项系统权限才能发挥全部能力。现在授予，或稍后在设置里授予都可以。",
-            "local": "一切都留在你的电脑上。Alma 只读取回答当前问题所需的内容。",
-            "activityRecorderHint": "记录屏幕，并在后台用对话模型分析。默认关闭，可在这里或稍后在设置里开启。",
             "checking": "正在检查权限…",
             "unknown": "无法获取权限状态。",
             "noneRequired": "{{platform}} 上不需要任何权限。",
             "grant": "授权",
             "pending": "待授权",
-            "continue": "继续",
             "back": "返回",
             "toastTitle": "权限已授予",
             "toastDesc": "Alma 现在可以读取当前窗口并获取屏幕上下文。",
@@ -2174,7 +2204,7 @@
                 },
                 "screen_recording": {
                     "label": "屏幕录制",
-                    "description": "让 Alma 截取屏幕，供需要查看页面或应用画面的工具使用"
+                    "description": "让 Alma 截取屏幕，用于手机上的远程屏幕、活动记录器，以及需要查看应用画面的工具"
                 }
             }
         },
@@ -2421,6 +2451,10 @@
                 "label": "下一轮",
                 "description": "把当前对话滚动到下一条提问，最后一轮之后回到底部"
             },
+            "retryTurn": {
+                "label": "重试中断的回复",
+                "description": "重新运行意外中断的这一轮，已完成的步骤会保留并接着做"
+            },
             "regenerateTitle": {
                 "label": "重新生成标题",
                 "description": "按当前对话内容重新为打开的会话命名"
@@ -2602,7 +2636,9 @@
             "createTheme": "创建主题",
             "createWithAI": "AI 创建主题",
             "createWithAIPrompt": "请使用 theme-creator 技能，一步步引导我创建一个自定义 Alma 主题。",
-            "win98Trail": "窗口拖影彩蛋"
+            "win98Trail": "窗口拖影彩蛋",
+            "qq2006Sounds": "QQ 2006 经典音效",
+            "qq2006Audition": "试听音效"
         },
         "themeEditor": {
             "createTitle": "创建主题",
@@ -3415,6 +3451,7 @@
             "runCommandCodeLoginHint": "填 Command Code 的 API Key；或留空，在终端运行一次 `cmd login` 登录（npm install -g command-code）。Alma 启动 `commandcode acp` 时会把 Key 作为 COMMAND_CODE_API_KEY 传入，没填就复用该登录。",
             "runDshLoginHint": "填 DeepSeek 的 API Key；或留空，用 `dsh web` 打开它的 设置 → Models 登录一次（npm install -g @deepseek-ai/dsh，需要 Node 24.9+）。Alma 启动 `dsh --profile acp` 时会把 Key 作为 DEEPSEEK_API_KEY 传入，没填就复用该登录。DeepSeek Harness 目前是开发者预览版。",
             "runCursorLoginHint": "在上面填 Cursor API Key；或者安装 Cursor CLI（curl https://cursor.com/install -fsS | bash），在终端运行一次 `cursor-agent login`。Alma 启动的 `cursor-agent acp` 会用这个 Key 或登录，以及你的 Cursor 套餐。",
+            "runCodeBuddyLoginHint": "在上面填 CodeBuddy API Key；或者安装 CodeBuddy（npm install -g @tencent-ai/codebuddy-code），在终端运行一次 `codebuddy` 并登录。Alma 启动的 `codebuddy --acp` 会用这个 Key 或登录。国内版的 Key 还要在环境变量里加上 CODEBUDDY_INTERNET_ENVIRONMENT=internal。",
             "agyTermsCaveat": "Google FAQ 声明通过第三方工具使用 Antigravity 可能违反其服务条款，请自行承担风险。",
             "noCompatibleProvidersAnthropic": "未配置兼容的提供商。请先添加任一提供商（Anthropic、OpenAI、DeepSeek、OpenRouter 等）。",
             "modelMapping": "模型映射",
@@ -3565,6 +3602,7 @@
                 "commandCodeAcp": "在这台电脑上运行 Command Code",
                 "deepseekHarnessAcp": "在这台电脑上运行 DeepSeek Harness",
                 "cursorAcp": "在这台电脑上运行 Cursor CLI",
+                "codebuddyAcp": "在这台电脑上运行 CodeBuddy",
                 "codexAcp": "在这台电脑上运行 Codex CLI",
                 "piAcp": "通过 pi-acp 在这台电脑上运行 pi（`npm i -g pi-acp`）",
                 "ollama": "在这台电脑上运行开源模型",
@@ -3633,6 +3671,8 @@
         },
         "chatShort": {
             "openLinks": "Cmd/Ctrl+点击仍用系统浏览器打开",
+            "copyOnSelect": "在对话和终端里划选文字，松开鼠标就复制",
+            "clickCodeToCopy": "Cmd/Ctrl+点击则打开对应的文件或链接",
             "singleDollar": "像 $x = y$ 这样的行内公式",
             "infographic": "鼓励 AI 生成可视化图示",
             "companion": "对话里的情绪、疲劳、自拍和性格成长",
@@ -3818,6 +3858,7 @@
             "connect": "连接",
             "moreProviders": "更多提供商",
             "failed": "连接失败：{{error}}",
+            "keyRefused": "{{provider}} 没有接受这个 API Key。请检查是否复制完整、是否仍然有效。",
             "noModels": "这个提供商没有可用的模型。",
             "noEnabledTitle": "没有启用任何模型",
             "noEnabledBody": "请先在设置中启用至少一个模型，然后开始聊天。",
@@ -3886,6 +3927,7 @@
         }
     },
     "common": {
+        "open": "打开",
         "showSecret": "显示",
         "hideSecret": "隐藏",
         "ok": "确定",
@@ -4043,10 +4085,19 @@
         "quota": {
             "title": "剩余额度",
             "pin": "在侧边栏显示",
-            "unpin": "不在侧边栏显示"
+            "unpin": "不在侧边栏显示",
+            "off": "关闭",
+            "offDone": "剩余额度已关闭",
+            "offHint": "不再读取。可在「设置 → 通用 → 显示哪些功能」重新打开。",
+            "windowLeft": "周期剩余 {{pct}}",
+            "machine": "本机状态",
+            "cpu": "CPU",
+            "memory": "内存",
+            "disk": "磁盘"
         },
         "background": {
             "shelf": "后台任务",
+            "running": "{{count}} 个运行中",
             "title": "后台任务",
             "hint": "收藏后可保留在主列表",
             "banner": "后台任务",
@@ -4156,7 +4207,7 @@
             "favorites": "收藏",
             "status": "状态",
             "labels": "标签",
-            "inbox": "收件箱",
+            "inbox": "未整理",
             "todo": "待办",
             "inProgress": "进行中",
             "done": "已完成",
@@ -4241,6 +4292,18 @@
             "deleteCategory": "删除分类",
             "moveToCategory": "智能分类",
             "moveToUncategorized": "移至未分类"
+        },
+        "undo": {
+            "inline": "{{label}}，按 {{key}} 撤销",
+            "done": "已完成",
+            "archived": "已归档",
+            "archivedCount": "已归档 {{count}} 项"
+        },
+        "done": {
+            "archiveAll": "全部归档",
+            "archiveAllTitle": "归档这 {{count}} 个已完成的对话？",
+            "archiveAllTitleOne": "归档这个已完成的对话？",
+            "archiveAllDesc": "它们仍可在“已归档”中随时查看。"
         }
     },
     "windowControls": {
@@ -4252,6 +4315,11 @@
         "exitFullscreen": "退出全屏"
     },
     "errors": {
+        "loadChats": "无法加载对话：{{error}}",
+        "createChat": "无法创建对话：{{error}}",
+        "startChat": "无法开始对话：{{error}}",
+        "imageFailed": "图片加载失败",
+        "mediaFailed": "加载失败：{{url}}",
         "failedToCreateThread": "创建对话失败",
         "failedToLoadModels": "加载模型失败",
         "failedToOpenSettings": "打开设置失败",
@@ -4530,6 +4598,7 @@
         }
     },
     "fileExplorer": {
+        "loadFailed": "无法加载项目文件。",
         "dropTooMany": "一次上传的文件太多（最多 {{count}} 个）",
         "dropTooBig": "{{name}} 超过 100 MB",
         "contextMenu": {
@@ -4612,7 +4681,7 @@
         "draftOpenConsult": "在咨询里让 Alma 起草",
         "changeIcon": "更换图标",
         "searchEmoji": "搜索 emoji",
-        "useLetterIcon": "改回首字母",
+        "fromPicture": "选择图片",
         "fromApp": "从本机应用选择",
         "fromWebsite": "使用网站图标",
         "siteUrlPlaceholder": "网址，例如 github.com",
@@ -5209,6 +5278,7 @@
         "followingThread": "正在跟随对话"
     },
     "infographic": {
+        "hint": "滚动缩放 • 拖动平移 • 按 Esc 关闭",
         "zoomIn": "放大",
         "zoomOut": "缩小",
         "resetZoom": "重置缩放",
@@ -5253,6 +5323,11 @@
         "title": "工具运行"
     },
     "goalLoop": {
+        "conditionPlaceholder": "npm test 全部通过，且 lint 没有报错",
+        "conditionHint": "每轮结束后由另一个模型检查。请写明在对话里能看到的依据。",
+        "schedulePlaceholder": "5m 检查部署是否完成",
+        "scheduleHint": "开头写间隔：5m、2h、1d（分钟、小时、天）。7 天后自动停止。",
+        "start": "开始",
         "repeatSchedule": "按计划重复",
         "untilCondition": "持续工作直到满足条件",
         "keepWorking": "让此会话持续工作",
@@ -5292,6 +5367,13 @@
         "noProject": "请先打开一个项目里的对话"
     },
     "artifactsUi": {
+        "slides": "幻灯片",
+        "failedLoadPresentation": "无法加载演示文稿：{{error}}",
+        "preparingPresentation": "正在准备演示文稿…",
+        "pageOf": "第 {{page}} / {{total}} 页",
+        "freeformSelect": "自由框选",
+        "slideEditHint": "点击画布选中元素，或拖选任意区域，让 Alma 精确修改。",
+        "rebuildView": "重建浏览器视图",
         "outline": "目录",
         "dockFill": "铺满窗口",
         "dockRestore": "还原",
@@ -6008,6 +6090,8 @@
         "failed": "{{label}}语音下载失败"
     },
     "team": {
+        "channelArchivedNote": "这个频道已归档，不能再发消息。",
+        "channelReopen": "重新打开",
         "common": {
             "join": "加入",
             "startHosting": "开始托管",
@@ -6495,6 +6579,11 @@
             "groupByWorkspace": "按工作区分组",
             "groupByStatus": "按状态分组",
             "wsStyle": "工作区样式",
+            "filter": "筛选",
+            "unreadOnly": "仅未读",
+            "groupAndSort": "分组与排序",
+            "manageWorkspace": "管理 {{name}}",
+            "wsStyleFilter": "筛选图标",
             "wsStyleChips": "标签",
             "wsStyleCards": "卡片",
             "wsStyleDeck": "牌堆",
@@ -6537,6 +6626,8 @@
             "hintWorkspace": "工作区",
             "moreAgents": "安装更多智能体…",
             "defaultTip": "新建 {{agent}} 会话（右键选其他）",
+            "defaultTipIn": "在 {{name}} 新建 {{agent}} 会话（右键选其他）",
+            "in": "在 {{name}} 新建",
             "defaultBadge": "默认"
         },
         "sort": {
@@ -7226,7 +7317,8 @@
             "section": "已完成",
             "back": "已移回列表",
             "busy": "这个对话还没结束",
-            "changeFailed": "无法更新完成状态：{{error}}"
+            "changeFailed": "无法更新完成状态：{{error}}",
+            "archiveAllDesc": "它们仍可在“历史对话”中随时查看。"
         },
         "widget": {
             "thisComputer": "这台电脑",
@@ -7261,6 +7353,7 @@
         "noWorkspace": "这个对话没有可搜索的工作区"
     },
     "browser": {
+        "forgetPage": "从历史记录中移除",
         "inspect": "检查",
         "loadFailed": "无法打开此页面",
         "loadFailedUnknown": "页面没有加载出来。",
@@ -7321,7 +7414,10 @@
         "paneLeft": "左侧",
         "paneRight": "右侧",
         "paneTop": "上方",
-        "paneBottom": "下方"
+        "paneBottom": "下方",
+        "goneNote": "文件已经不在了，下面是这个聊天里写的内容。",
+        "unreachNote": "现在读不到这个文件，下面是这个聊天里写的内容。",
+        "allChanges": "显示全部 {{count}} 处改动"
     },
     "board": {
         "title": "看板",
@@ -7377,6 +7473,7 @@
         "parallelMore": "增加",
         "follow": "个人智能体跟进",
         "archiveDone": "验收后归档卡片的对话",
+        "worktrees": "每张卡片用独立的 Git 工作树",
         "storeInProject": "存到项目里",
         "syncIssues": "同步 Issue",
         "issueLabel": "只要带此标签的",
@@ -7426,6 +7523,122 @@
             "openFailed": "无法打开 {{name}}",
             "prev": "上一张",
             "next": "下一张"
+        },
+        "worktreeBase": "工作树基准分支（可选）",
+        "view": {
+            "board": "看板",
+            "runs": "运行"
+        },
+        "overview": {
+            "short": "总览",
+            "title": "跨项目看板总览",
+            "empty": "当前没有进行中的卡片。"
+        },
+        "verify": {
+            "command": "验证命令",
+            "commandPh": "例如 go test ./... 或 pnpm test",
+            "metric": "目标指标（可选）",
+            "targetVal": "目标值",
+            "frozen": "冻结路径（禁止修改）",
+            "sectionTitle": "验证与自动驾驶",
+            "groupTitle": "自动验证",
+            "commandDesc": "由宿主直接执行并裁决每轮尝试",
+            "metricShort": "目标指标",
+            "metricDesc": "可选，填写指标名与目标值",
+            "frozenShort": "冻结路径",
+            "frozenDesc": "禁止智能体修改的文件",
+            "mode": "验证方式",
+            "modeAuto": "AI 自动",
+            "modeCustom": "自定义",
+            "autoDesc": "启动时由大模型结合项目与任务自动拟定验证命令并试跑锁定，无需手填",
+            "probeBtn": "试跑预览",
+            "autoBadge": "AI 自动",
+            "goalPh": "可选：用自然语言描述验收标准，例如：全部单测通过且构建无报错"
+        },
+        "autopilot": {
+            "enable": "自动驾驶（循环迭代直至验证通过）",
+            "keepOrRevert": "变好保留，变差自动回退",
+            "reviewGate": "独立代码审查",
+            "tracks": "并行分支",
+            "groupTitle": "迭代策略",
+            "enableShort": "启用自动驾驶",
+            "enableDesc": "无人值守循环迭代直至验证通过",
+            "keepOrRevertShort": "保优回退",
+            "reviewGateDesc": "由独立模型把关每次改动的逻辑与代码质量",
+            "tracksDesc": "在独立工作树中并行探索不同思路"
+        },
+        "runs": {
+            "emptyTitle": "暂无自动驾驶运行",
+            "emptyDesc": "在任意卡片点击「自动驾驶」，大模型会自动识别项目并生成验证方案。",
+            "configure": "自动驾驶设置",
+            "attempts": "次尝试",
+            "kept": "保留",
+            "undone": "已撤销",
+            "replay": "回放",
+            "stopReplay": "停止回放",
+            "pause": "暂停",
+            "resume": "继续",
+            "stop": "停止",
+            "attemptStrip": "尝试记录",
+            "waitingFirst": "等待首次验证检查点…",
+            "target": "目标 {{v}}",
+            "noMetricYet": "等待基线测量…",
+            "diff": "差异",
+            "diffTitle": "尝试变更差异",
+            "gitDiff": "Git 差异",
+            "verifyLog": "验证日志输出",
+            "reviewGate": "独立审查门禁",
+            "colNext": "下一步",
+            "colTrying": "尝试中",
+            "colKept": "已保留",
+            "addIdeaPh": "排队下一个思路…",
+            "addIdea": "加入队列",
+            "checkNow": "立即验证",
+            "undoneCount": "{{n}} 次已撤销",
+            "merge": "合并",
+            "openPr": "创建 PR",
+            "noKeptYet": "暂未保留新的改进。",
+            "viewRun": "查看运行",
+            "startAutopilot": "自动驾驶",
+            "startFailed": "无法启动自动驾驶：{{error}}",
+            "landed": "已合入 {{branch}}（{{result}}）",
+            "status": {
+                "running": "运行中",
+                "paused": "已暂停",
+                "completed": "已完成",
+                "stopped": "已停止",
+                "needs_you": "等你处理"
+            },
+            "baseline": "基线",
+            "crash": "失败",
+            "rejected": "未通过",
+            "rework": "返工",
+            "cost": "花费",
+            "reviewPass": "通过",
+            "reviewFail": "需修改",
+            "noUndoneYet": "暂无已撤销的尝试。",
+            "track": {
+                "editing": "编码中",
+                "verifying": "验证中",
+                "reviewing": "审查中",
+                "provisioning": "准备中",
+                "idle": "空闲"
+            },
+            "keptOfTotal": "保留 / 总尝试"
+        },
+        "dlg": {
+            "tabGeneral": "常规",
+            "basics": "基本信息",
+            "defaults": "默认执行",
+            "storage": "存储与归档",
+            "scheduling": "自动调度",
+            "autoRunDesc": "自动领取待办卡片并启动智能体",
+            "pauseDesc": "高峰时段暂停自动启动",
+            "followDesc": "自动跟踪卡片进展并汇报",
+            "worktreesDesc": "并行修改各自隔离，互不冲突",
+            "worktreeBase": "基准分支",
+            "worktreeBaseDesc": "新建工作树的起点引用",
+            "sync": "外部同步"
         }
     },
     "liveTranslate": {
@@ -7705,7 +7918,7 @@
         },
         "obj": {
             "remove": "移除",
-            "add": "添加一条命令，例如 go test ./..."
+            "add": "用自然语言描述验收目标，例如：全部单测通过且构建无报错"
         },
         "signoff": "审查签字",
         "filter": {
@@ -7909,6 +8122,15 @@
             "pincer": "按区域分头，同时开工",
             "race": "同题并做，择优留下",
             "cover": "每一步都有人把关"
+        },
+        "plainTerms": "使用常规工程术语",
+        "plain": {
+            "cmd": "负责人",
+            "eng": "开发",
+            "rev": "审查",
+            "sco": "探索",
+            "deploy": "开始运行",
+            "deleteTeam": "删除团队"
         }
     },
     "serverProblem": {
@@ -8024,5 +8246,84 @@
         "errorAuth": "请先登录或在「设置 → 数据」中配置分享服务器令牌后再发布网页。",
         "errorUnreachable": "无法连接到分享服务器，请检查网络或在「设置 → 数据」中核对服务器地址。",
         "openShareSettings": "分享设置"
+    },
+    "qq2006": {
+        "tagline": "今天你写代码了吗?",
+        "groupPrefix": "群: {{name}}",
+        "online": "在线",
+        "onlineTip": "切换为忙碌，静音 QQ 2006 提示音",
+        "busy": "忙碌",
+        "busyTip": "切换为在线，开启 QQ 2006 提示音",
+        "svcZone": "QQ 空间",
+        "svcZoneMsg": "你的空间今日人气 +1，欢迎回到 Alma~",
+        "svcMail": "QQ 邮箱",
+        "svcMailEmpty": "收件箱空空如也，暂无未读消息",
+        "svcPet": "Q 宠宝贝",
+        "svcPetMsg": "主人好！今天也在帮你盯着所有任务干活啦~",
+        "svcMusic": "试听滴滴滴滴",
+        "svcGame": "扫雷",
+        "menu": "菜单",
+        "find": "查找",
+        "findTip": "查找会话和命令",
+        "safetyPrefix": "QQ 安全提示: {{tip}}",
+        "chattingWith": "与 Alma 聊天中",
+        "toolSound": "试听经典滴滴声",
+        "toolNudge": "发送窗口抖动",
+        "toolSkin": "快速换肤",
+        "typing": "对方正在输入…",
+        "folderPrefix": "目录: {{path}}",
+        "statusOnline": "在线 · 暂无未读消息",
+        "statusUnread": "{{count}} 条未读消息!",
+        "statusTyping": "{{count}} 位好友正在输入…",
+        "statusWelcome": "欢迎使用 QQ 2006 for Alma",
+        "muteTip": "静音 QQ 2006 音效",
+        "unmuteTip": "开启 QQ 2006 音效",
+        "systemNotice": "QQ 系统消息",
+        "windowTitle": "QQ 2006",
+        "chatTitle": "与 {{name}} 聊天中",
+        "dockTitle": "QQ 工具箱",
+        "dockMin": "收起窗口",
+        "winMin": "最小化聊天窗口",
+        "winMax": "最大化/还原聊天窗口",
+        "winClose": "关闭聊天窗口",
+        "badgeTyping": "对方正在输入…",
+        "badgeWaiting": "等待你回复!",
+        "switchSkin": "换肤",
+        "sfxMsg": "滴滴滴滴",
+        "sfxKnock": "咚咚咚",
+        "sfxCough": "咳咳"
+    },
+    "lightbox": {
+        "hintSingle": "滚轮缩放 · Esc 关闭",
+        "hintMulti": "← → 切换 · 滚轮缩放 · Esc 关闭"
+    },
+    "inbox": {
+        "title": "收件箱",
+        "decide": "等你决定",
+        "review": "等你看",
+        "older": "更早",
+        "later": "稍后",
+        "allRead": "全部已读",
+        "empty": "没有等你处理的事",
+        "about": {
+            "approval": "请求你的许可",
+            "question": "有问题要问你",
+            "failed": "出错停下了"
+        },
+        "openChat": "打开对话",
+        "done": "完成",
+        "keepUnread": "留作未读",
+        "undo": {
+            "read": "「{{title}}」已读",
+            "readCount_one": "{{count}} 条已读",
+            "readCount_other": "{{count}} 条已读"
+        },
+        "silent": "这一轮没有留下文字。",
+        "elsewhere": "已经不在收件箱里了",
+        "blind": "这一条只能到原对话里回答。",
+        "tooLate": "那一轮已经结束，不能再回答了。",
+        "expired": "那一轮已经结束，你的回答会作为新消息发过去。",
+        "noAnswer": "不回答",
+        "send": "发送"
     }
 }

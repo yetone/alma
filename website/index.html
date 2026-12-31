@@ -63,7 +63,7 @@
             ],
             "featureList": [
                 "GUI client for herdr on macOS, Windows, Linux, iPhone and Android",
-                "Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode and Grok Build sessions as readable chat transcripts",
+                "Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build and CodeBuddy Code sessions as readable chat transcripts",
                 "Needs-you list and push notifications when an agent is waiting",
                 "Answer multiple-choice questions and approve commands in a tap",
                 "Live terminal view of every herdr pane",
@@ -126,7 +126,7 @@
                     "name": "Which coding agents can I follow?",
                     "acceptedAnswer": {
                         "@type": "Answer",
-                        "text": "Anything herdr runs shows up as a live terminal. Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode and Grok Build also get a full chat transcript, with steps folded and code formatted; most of their questions turn into buttons."
+                        "text": "Anything herdr runs shows up as a live terminal. Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build and CodeBuddy Code also get a full chat transcript, with steps folded and code formatted; most of their questions turn into buttons."
                     }
                 },
                 {
@@ -1060,6 +1060,101 @@
                 transform: none;
             }
 
+            /* ---- Become a sponsor: the address to write to ---- */
+            .sponsor-us {
+                width: min(400px, calc(100vw - 32px));
+                margin: auto;
+                padding: 24px;
+                border: 1px solid var(--line);
+                border-radius: 14px;
+                background: var(--card);
+                color: var(--fg);
+                text-align: left;
+                opacity: 0;
+                transform: scale(0.96);
+                transition:
+                    opacity 0.15s var(--ease-out),
+                    transform 0.15s var(--ease-out),
+                    overlay 0.15s allow-discrete,
+                    display 0.15s allow-discrete;
+            }
+            .sponsor-us[open] {
+                opacity: 1;
+                transform: none;
+                transition-duration: 0.22s;
+            }
+            @starting-style {
+                .sponsor-us[open] {
+                    opacity: 0;
+                    transform: scale(0.96);
+                }
+            }
+            .sponsor-us::backdrop {
+                background: rgb(0 0 0 / 0.4);
+            }
+            .sponsor-us h3 {
+                margin: 0 32px 6px 0;
+                font-size: 17px;
+            }
+            .sponsor-us p {
+                margin: 0 0 16px;
+                color: var(--fg-2);
+                font-size: 14px;
+                line-height: 1.5;
+            }
+            .sponsor-us .addr {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                margin-bottom: 10px;
+                padding: 5px 5px 5px 12px;
+                border: 1px solid var(--line);
+                border-radius: var(--r);
+                background: var(--card-2);
+            }
+            .sponsor-us code {
+                font: 13px/1.4 ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+                white-space: nowrap;
+                user-select: all;
+            }
+            .sponsor-us .addr .btn {
+                height: 30px;
+                padding: 0 12px;
+                font-size: 13px;
+            }
+            .sponsor-us > .btn {
+                width: 100%;
+            }
+            .sponsor-us .x {
+                position: absolute;
+                top: 14px;
+                right: 14px;
+                width: 32px;
+                height: 32px;
+                border: 0;
+                border-radius: 8px;
+                background: none;
+                color: var(--muted);
+                font-size: 18px;
+                line-height: 1;
+                cursor: pointer;
+            }
+            .sponsor-us .x:hover {
+                color: var(--fg);
+            }
+            @media (max-width: 420px) {
+                .sponsor-us {
+                    padding: 20px;
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .sponsor-us,
+                .sponsor-us[open] {
+                    transform: none;
+                }
+            }
+
             /* ---- Reveal ---- */
             .js .reveal {
                 opacity: 0;
@@ -1264,7 +1359,7 @@
                         <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-outline" id="hero-mobile" target="_blank" rel="noopener"
                             ><span data-i18n="hero.beta">iPhone beta</span><svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right" /></svg
                         ></a>
-                        <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.20/Alma-11.20.apk" class="btn btn-outline" id="hero-android"
+                        <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.43/Alma-11.43.apk" class="btn btn-outline" id="hero-android"
                             ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span data-i18n="hero.android">Android APK</span></a
                         >
                     </span>
@@ -1295,13 +1390,19 @@
                         <span data-i18n="sponsor.modelflare">Low-cost, reliable access to GPT and Claude. Use code ALMA for 10% off.</span>
                         <svg class="ic"><use href="#i-arrow-right" /></svg>
                     </a>
-                    <a class="seat" href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma">
+                    <a class="seat" href="https://apinebula.cc/ref/3c8a5c5fbde83081" target="_blank" rel="noopener sponsored">
+                        <img class="light-img" src="/assets/sponsors/apinebula.svg" width="143" height="37" alt="APINEBULA" />
+                        <img class="dark-img" src="/assets/sponsors/apinebula-dark.svg" width="143" height="37" alt="APINEBULA" />
+                        <span data-i18n="sponsor.apinebula">One API for the world's top AI models. Pay as you go, from 10% of list price.</span>
+                        <svg class="ic"><use href="#i-arrow-right" /></svg>
+                    </a>
+                    <a class="seat" data-sponsor-us href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma">
                         <b data-i18n="sponsor.logo">Your logo</b>
-                        <span data-i18n="sponsor.open">4 seats open</span>
+                        <span data-i18n="sponsor.open">3 seats open</span>
                         <svg class="ic"><use href="#i-arrow-right" /></svg>
                     </a>
                 </div>
-                <a class="sponsors-more" href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma" data-i18n="sponsor.become">Become a sponsor</a>
+                <a class="sponsors-more" data-sponsor-us href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma" data-i18n="sponsor.become">Become a sponsor</a>
             </aside>
 
             <div class="hero-shot reveal">
@@ -1392,7 +1493,7 @@
                             <a href="https://testflight.apple.com/join/rSzrhtBH" class="btn btn-primary btn-sm" target="_blank" rel="noopener"
                                 ><span data-i18n="ios.cta">Join on TestFlight</span><svg class="ic" aria-hidden="true"><use href="#i-arrow-up-right" /></svg
                             ></a>
-                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.20/Alma-11.20.apk" class="btn btn-outline btn-sm"
+                            <a href="https://github.com/yetone/alma-releases/releases/download/android-v11.43/Alma-11.43.apk" class="btn btn-outline btn-sm"
                                 ><svg class="ic" aria-hidden="true"><use href="#i-download" /></svg><span data-i18n="dl.apk">Download APK</span></a
                             >
                         </div>
@@ -1540,7 +1641,7 @@
                     </details>
                     <details class="faq-item">
                         <summary data-i18n="faq.q3">Which coding agents can I follow?</summary>
-                        <p data-i18n="faq.a3">Anything herdr runs shows up as a live terminal. Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode and Grok Build also get a full chat transcript, with steps folded and code formatted; most of their questions turn into buttons.</p>
+                        <p data-i18n="faq.a3">Anything herdr runs shows up as a live terminal. Claude Code, Codex, pi, omp, Antigravity (agy), OpenCode, Grok Build and CodeBuddy Code also get a full chat transcript, with steps folded and code formatted; most of their questions turn into buttons.</p>
                     </details>
                     <details class="faq-item">
                         <summary data-i18n="faq.q4">Do I have to change how I use herdr?</summary>
@@ -1648,7 +1749,7 @@
                         </div>
                         <div class="dl-links">
                             <span class="hint" data-i18n="dl.pairs">Pairs with Alma on your computer</span>
-                            <a class="download-btn" href="https://github.com/yetone/alma-releases/releases/download/android-v11.20/Alma-11.20.apk">
+                            <a class="download-btn" href="https://github.com/yetone/alma-releases/releases/download/android-v11.43/Alma-11.43.apk">
                                 <span data-i18n="dl.apk">Download APK</span><span class="meta">.apk</span>
                             </a>
                         </div>
@@ -1677,6 +1778,19 @@
             </div>
         </footer>
 
+        <!-- Become a sponsor: a mailto: alone does nothing without a mail app. The README links here
+             as alma.now/#become-a-sponsor -->
+        <dialog class="sponsor-us" id="sponsor-us" aria-labelledby="sponsor-us-t">
+            <h3 id="sponsor-us-t" data-i18n="sponsor.become">Become a sponsor</h3>
+            <p data-i18n="sponsor.write">Write to us, and we’ll send you the placements and prices.</p>
+            <div class="addr">
+                <code id="sponsor-mail">yetoneful@gmail.com</code>
+                <button class="btn btn-outline" id="sponsor-copy" type="button" data-i18n="sponsor.copy">Copy</button>
+            </div>
+            <a class="btn btn-primary" href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma" data-i18n="sponsor.mailapp">Open mail app</a>
+            <button class="x" type="button" aria-label="Close">×</button>
+        </dialog>
+
         <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot">
             <img id="lightbox-img" src="" alt="" />
         </div>
@@ -1698,9 +1812,13 @@
                 'hero.note': 'herdr 客户端支持 macOS、Windows、Linux、iPhone 和 Android · 支持 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter 及任何兼容 API',
                 'sponsor.by': '赞助商',
                 'sponsor.become': '成为赞助商',
+                'sponsor.write': '发邮件给我们，我们会把位置和价格发给你。',
+                'sponsor.copy': '复制',
+                'sponsor.mailapp': '打开邮件软件',
                 'sponsor.logo': '你的 Logo',
-                'sponsor.open': '还有 4 个席位',
+                'sponsor.open': '还有 3 个席位',
                 'sponsor.modelflare': '稳定、低成本使用 GPT、Claude，优惠码 ALMA 享 9 折。',
+                'sponsor.apinebula': '一个接口，接入全球顶尖 AI 模型，按量计费，低至原价 1 折。',
                 'agents.eyebrow': 'herdr 图形客户端',
                 'agents.title': '你的编程 Agent，<em>读起来就像对话。</em>',
                 'agents.lead':
@@ -1762,7 +1880,7 @@
                 'faq.q2': "Alma 的 herdr 客户端支持哪些平台？",
                 'faq.a2': "桌面端支持 macOS（Apple Silicon 与 Intel）、Windows 和 Linux，herdr 能跑的地方都行；iPhone 通过 TestFlight、Android 通过 APK 安装，与电脑上的 Alma 配对使用。远程屏幕（在手机上查看并操控桌面）三个系统都支持。",
                 'faq.q3': "可以跟进哪些编程 Agent？",
-                'faq.a3': "herdr 里运行的任何程序都会显示为实时终端。Claude Code、Codex、pi、omp、Antigravity（agy）、OpenCode 和 Grok Build 还有完整的对话视图：步骤折叠、代码格式化，多数提问直接变成按钮。",
+                'faq.a3': "herdr 里运行的任何程序都会显示为实时终端。Claude Code、Codex、pi、omp、Antigravity（agy）、OpenCode、Grok Build 和 CodeBuddy Code 还有完整的对话视图：步骤折叠、代码格式化，多数提问直接变成按钮。",
                 'faq.q4': "需要改变我使用 herdr 的方式吗？",
                 'faq.a4': "不需要。照常在 herdr 里启动 Agent，Alma 会自动找到本机的 herdr 服务；你也可以在 Alma 的 + 菜单里新建 Agent 和工作区。",
                 'faq.q5': "能在手机上回复编程 Agent 吗？",
@@ -1892,6 +2010,46 @@
                 document.addEventListener('keydown', e => {
                     if (e.key === 'Escape') close();
                 });
+            })();
+
+            // ---- Become a sponsor ----
+            (function () {
+                const HASH = '#become-a-sponsor';
+                const box = document.getElementById('sponsor-us');
+                const copy = document.getElementById('sponsor-copy');
+                const open = () => {
+                    if (box.open) return;
+                    box.querySelector('.x').setAttribute('aria-label', currentLang === 'zh' ? '关闭' : 'Close');
+                    box.showModal();
+                };
+                document.querySelectorAll('[data-sponsor-us]').forEach(a => {
+                    a.addEventListener('click', e => {
+                        e.preventDefault();
+                        open();
+                    });
+                });
+                box.addEventListener('click', e => {
+                    if (e.target === box || e.target.closest('.x')) box.close();
+                });
+                box.addEventListener('close', () => {
+                    if (location.hash === HASH) history.replaceState(null, '', location.pathname + location.search);
+                });
+                copy.addEventListener('click', async () => {
+                    const mail = document.getElementById('sponsor-mail');
+                    const zh = currentLang === 'zh';
+                    try {
+                        await navigator.clipboard.writeText(mail.textContent);
+                        copy.textContent = zh ? '已复制' : 'Copied';
+                        setTimeout(() => (copy.textContent = zh ? '复制' : 'Copy'), 1500);
+                    } catch (e) {
+                        getSelection().selectAllChildren(mail);
+                    }
+                });
+                const byHash = () => {
+                    if (location.hash === HASH) open();
+                };
+                addEventListener('hashchange', byHash);
+                byHash();
             })();
 
             // ---- Download links from the update feed ----

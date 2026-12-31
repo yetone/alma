@@ -1685,7 +1685,9 @@ export class HerdrService {
         say('open', made.branch);
         const r = await this.callDirect(method, { ...params, cwd: made.cwd, ...(label ? { label } : {}) }, timeoutMs);
         const id = method === 'workspace.create' ? workspaceIdOf(r) : wsId;
-        if (id) {
+        // once: this chat's own, nothing about the chats to come (a board's card).
+        const once = !!ask && typeof ask === 'object' && (ask as { once?: unknown }).once === true;
+        if (id && !once) {
             this.worktrees.set(id, { on: true, base }, method === 'workspace.create' ? cwd : (folder?.cwd ?? cwd));
             this.hub.redecorate();
         }
@@ -5539,6 +5541,7 @@ async function startHerdrTask(
             title: str(b.title),
             ...(args ? { args } : {}),
             ...(b.new_workspace === true || b.newWorkspace === true ? { newWorkspace: true } : {}),
+            ...(b.worktree === true ? { worktree: true } : {}),
             ...(str(b.caller_workspace) ?? str(b.callerWorkspace) ? { callerWorkspace: str(b.caller_workspace) ?? str(b.callerWorkspace) } : {}),
             ...(str(b.caller_pane) ?? str(b.callerPane) ? { callerPane: str(b.caller_pane) ?? str(b.callerPane) } : {}),
             ...(str(b.parent_pane) ? { parentPane: str(b.parent_pane)!.replace(/^herdr:/, '') } : {}),
@@ -6248,7 +6251,7 @@ export function registerHerdrRoutes(app: Application, options: HerdrOptions): vo
         const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
         const agent = str(b.agent);
         if (agent && !(HERDR_AGENT_KINDS as readonly string[]).includes(agent)) {
-            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok' } });
+            return res.status(400).json({ error: { code: 'bad_request', message: 'agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy' } });
         }
         await svc.ensureOnline();
         if (!svc.hub.isOnline()) return res.status(502).json({ error: { code: 'herdr_unavailable', message: svc.hub.whyOffline() || 'herdr is not running' } });

@@ -11,6 +11,7 @@ package herdr
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -108,22 +109,31 @@ func MachineReadScript(p string, max int) string {
 		"cat -- " + f + "\n"
 }
 
-// MachineStatScript prints file p's byte size; exit 3 when it is not a regular file.
-func MachineStatScript(p string) string {
-	f := machineShq(p)
-	return "[ -f " + f + " ] || exit 3\n" +
-		"wc -c < " + f + " | tr -d ' \\t\\r\\n'\n"
+// machineStatLine prints "<size> <mark>\n" for the file quoted as f, and
+// leaves the size in $n. The mark is what stat says of the file's identity
+// and last write (GNU and BusyBox, then BSD): it only has to differ once the
+// file does. It is empty where neither stat works. It is taken before any
+// byte is read, so a file written meanwhile never passes for the one sent.
+func machineStatLine(f string) string {
+	return "m=$(stat -c '%i %Y %y' -- " + f + " 2>/dev/null || stat -f '%i %Fm' -- " + f + " 2>/dev/null)\n" +
+		"n=$(wc -c < " + f + " | tr -d ' \\t\\r\\n')\n" +
+		"printf '%s %s\\n' \"$n\" \"$m\"\n"
 }
 
-// MachineStatRangeScript prints "<size>\n" followed by up to length bytes of p
+// MachineStatScript prints file p's "<size> <mark>\n"; exit 3 when it is not a regular file.
+func MachineStatScript(p string) string {
+	f := machineShq(p)
+	return "[ -f " + f + " ] || exit 3\n" + machineStatLine(f)
+}
+
+// MachineStatRangeScript prints "<size> <mark>\n" followed by up to length bytes of p
 // starting at offset. Exit 3 when p is not a regular file; exit 5 when offset > 0
-// is at or past EOF (still printing "<size>\n" first for 416 Content-Range).
+// is at or past EOF (still printing that line first for 416 Content-Range).
 func MachineStatRangeScript(p string, offset, length int64) string {
 	f := machineShq(p)
 	var b strings.Builder
 	b.WriteString("[ -f " + f + " ] || exit 3\n")
-	b.WriteString("n=$(wc -c < " + f + " | tr -d ' \\t\\r\\n')\n")
-	b.WriteString("printf '%s\\n' \"$n\"\n")
+	b.WriteString(machineStatLine(f))
 	if offset > 0 {
 		b.WriteString("[ \"$n\" -gt " + strconv.FormatInt(offset, 10) + " ] || exit 5\n")
 	} else {
@@ -153,18 +163,38 @@ func MachineRangeScript(p string, offset, length int64) string {
 	return "[ -f " + f + " ] || exit 3\ntail -c +" + strconv.FormatInt(offset+1, 10) + " < " + f + " | head -c " + strconv.FormatInt(length, 10) + "\n"
 }
 
-func parseMachineStatOut(out []byte) (size int64, body []byte, ok bool) {
+// parseMachineStatOut reads what the scripts above print: the size, the
+// file's ETag ("" when the machine gave no mark), and the bytes after the line.
+func parseMachineStatOut(out []byte) (size int64, tag string, body []byte, ok bool) {
 	nl := bytes.IndexByte(out, '\n')
 	head := out
 	if nl >= 0 {
 		head = out[:nl]
 		body = out[nl+1:]
 	}
-	n, err := strconv.ParseInt(strings.TrimSpace(string(head)), 10, 64)
+	num, mark, _ := strings.Cut(strings.TrimSpace(string(head)), " ")
+	n, err := strconv.ParseInt(num, 10, 64)
 	if err != nil || n < 0 {
-		return 0, nil, false
+		return 0, "", nil, false
 	}
-	return n, body, true
+	if mark = strings.TrimSpace(mark); mark != "" {
+		sum := sha256.Sum256([]byte(num + " " + mark))
+		tag = `"` + hex.EncodeToString(sum[:16]) + `"`
+	}
+	return n, tag, body, true
+}
+
+// machineTagIn reports whether an If-None-Match header names tag.
+func machineTagIn(header, tag string) bool {
+	if tag == "" {
+		return false
+	}
+	for _, v := range strings.Split(header, ",") {
+		if v = strings.TrimSpace(v); v == "*" || strings.TrimPrefix(v, "W/") == tag {
+			return true
+		}
+	}
+	return false
 }
 
 type machineRangeMode int
@@ -328,11 +358,17 @@ func writeRangeNotSatisfiable(w http.ResponseWriter, totalSize int64) {
 	w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 }
 
+// serveMachineFile answers with file p of a machine, or a range of it. Its
+// ETag lets who has the file already (the phones keep what they fetched, a
+// web view its cache) ask whether it changed instead of fetching it again:
+// If-None-Match is answered from the stat alone, 304 with nothing read.
 func (s *Service) serveMachineFile(w http.ResponseWriter, r *http.Request, exec MachineExec, machine, p string) {
 	spec := parseMachineByteRange(r.Header.Get("Range"))
 	ct := machineContentType(p)
 
-	if r.Method == http.MethodHead || spec.mode == machineRangeInvalid || spec.mode == machineRangeSuffix {
+	ifNone, ifRange := r.Header.Get("If-None-Match"), r.Header.Get("If-Range")
+	if r.Method == http.MethodHead || ifNone != "" || ifRange != "" && spec.mode != machineRangeNone ||
+		spec.mode == machineRangeInvalid || spec.mode == machineRangeSuffix {
 		res, err := exec(machine, MachineStatScript(p), 30)
 		switch {
 		case err != nil:
@@ -345,10 +381,21 @@ func (s *Service) serveMachineFile(w http.ResponseWriter, r *http.Request, exec 
 			rpcError(w, r, http.StatusBadGateway, "unavailable", "could not read the file")
 			return
 		}
-		totalSize, _, ok := parseMachineStatOut(res.Stdout)
+		totalSize, tag, _, ok := parseMachineStatOut(res.Stdout)
 		if !ok {
 			rpcError(w, r, http.StatusBadGateway, "unavailable", "could not read the file")
 			return
+		}
+		if machineTagIn(ifNone, tag) {
+			h := w.Header()
+			httpx.Common(h)
+			h.Set("ETag", tag)
+			h.Set("Cache-Control", "private, no-cache")
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if ifRange != "" && ifRange != tag { // another file by now: all of it
+			spec = machineByteRange{mode: machineRangeNone}
 		}
 		if totalSize > machineReadLimit {
 			rpcError(w, r, http.StatusRequestEntityTooLarge, "too_large", "the file is too large")
@@ -369,6 +416,7 @@ func (s *Service) serveMachineFile(w http.ResponseWriter, r *http.Request, exec 
 			h.Set("Content-Type", ct)
 			h.Set("Accept-Ranges", "bytes")
 			h.Set("Cache-Control", "private, no-cache")
+			setMachineTag(h, tag)
 			h.Set("Content-Length", strconv.FormatInt(length, 10))
 			if partial {
 				h.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(end, 10)+"/"+strconv.FormatInt(totalSize, 10))
@@ -378,7 +426,11 @@ func (s *Service) serveMachineFile(w http.ResponseWriter, r *http.Request, exec 
 			}
 			return
 		}
-		// Suffix range GET: fetch the first chunk before writing response headers.
+		if length == 0 {
+			s.streamMachineBody(w, r, exec, machine, p, ct, tag, totalSize, start, end, partial, nil)
+			return
+		}
+		// Fetch the first chunk before writing response headers.
 		firstWant := min(machineReadChunk, length)
 		cres, err := exec(machine, MachineRangeScript(p, start, firstWant), 60)
 		switch {
@@ -392,7 +444,7 @@ func (s *Service) serveMachineFile(w http.ResponseWriter, r *http.Request, exec 
 			rpcError(w, r, http.StatusBadGateway, "unavailable", "could not read the file")
 			return
 		}
-		s.streamMachineBody(w, r, exec, machine, p, ct, totalSize, start, end, partial, cres.Stdout)
+		s.streamMachineBody(w, r, exec, machine, p, ct, tag, totalSize, start, end, partial, cres.Stdout)
 		return
 	}
 
@@ -414,7 +466,7 @@ func (s *Service) serveMachineFile(w http.ResponseWriter, r *http.Request, exec 
 		return
 	}
 	if res.Code == 5 {
-		if totalSize, _, ok := parseMachineStatOut(res.Stdout); ok {
+		if totalSize, _, _, ok := parseMachineStatOut(res.Stdout); ok {
 			if totalSize > machineReadLimit {
 				rpcError(w, r, http.StatusRequestEntityTooLarge, "too_large", "the file is too large")
 				return
@@ -429,7 +481,7 @@ func (s *Service) serveMachineFile(w http.ResponseWriter, r *http.Request, exec 
 		rpcError(w, r, http.StatusBadGateway, "unavailable", "could not read the file")
 		return
 	}
-	totalSize, firstChunk, ok := parseMachineStatOut(res.Stdout)
+	totalSize, tag, firstChunk, ok := parseMachineStatOut(res.Stdout)
 	if !ok {
 		rpcError(w, r, http.StatusBadGateway, "unavailable", "could not read the file")
 		return
@@ -443,12 +495,18 @@ func (s *Service) serveMachineFile(w http.ResponseWriter, r *http.Request, exec 
 		writeRangeNotSatisfiable(w, totalSize)
 		return
 	}
-	s.streamMachineBody(w, r, exec, machine, p, ct, totalSize, start, end, partial, firstChunk)
+	s.streamMachineBody(w, r, exec, machine, p, ct, tag, totalSize, start, end, partial, firstChunk)
+}
+
+func setMachineTag(h http.Header, tag string) {
+	if tag != "" {
+		h.Set("ETag", tag)
+	}
 }
 
 func (s *Service) streamMachineBody(
 	w http.ResponseWriter, r *http.Request, exec MachineExec,
-	machine, p, ct string, totalSize, start, end int64, partial bool, firstChunk []byte,
+	machine, p, ct, tag string, totalSize, start, end int64, partial bool, firstChunk []byte,
 ) {
 	length := int64(0)
 	if end >= start {
@@ -459,6 +517,7 @@ func (s *Service) streamMachineBody(
 	h.Set("Content-Type", ct)
 	h.Set("Accept-Ranges", "bytes")
 	h.Set("Cache-Control", "private, no-cache")
+	setMachineTag(h, tag)
 	h.Set("Content-Length", strconv.FormatInt(length, 10))
 	if partial {
 		h.Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(end, 10)+"/"+strconv.FormatInt(totalSize, 10))

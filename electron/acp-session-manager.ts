@@ -13,6 +13,7 @@ import type { createACPProvider } from '@mcpc-tech/acp-ai-provider';
 import { loadAcpSdk } from './acp-sdk';
 import { type AcpCompactionStatus, acpCompactionStatus, isAcpCompactionStatusOnly } from './acp-compaction-status';
 import { acpSessionTitleFromUpdate } from './acp-session-title';
+import { acpPermissionToolName } from './acp-permission-tool-name';
 import { isAcpProgressTick } from './acp-progress-tick';
 import { acpContextWindowKey, claudeCodeSessionMeta, isClaudeCodeAcp, reportedWindowFromSessionUpdate } from './acp-context-window';
 import { recordReportedContextWindow } from './contextLimits';
@@ -20,7 +21,7 @@ import { acpAgentPid, disposeAcpProvider } from './acp-dispose';
 import { acpThreadEnv, acpTurnFilePath, removeAcpTurnFile, turnStateFor, writeAcpTurnState } from './acp-thread-env';
 import { withReadableToolError } from './acp-tool-error';
 import { agentTree, backgroundProcesses, formatBackgroundProcesses, killTurnCommands, listProcessesDetailed, turnCommands } from './acp-turn-processes';
-import { installAcpSystemPrompt } from './acp-system-prompt';
+import { CODEX_EPHEMERAL_META, installAcpSystemPrompt } from './acp-system-prompt';
 import { acpCompactCommand, acpCompactDue, acpCompactWindowFor, acpCompactWindowOf, acpUsedOf } from './acp-compact-guard';
 import { guardAcpModel, noteAcpSessionUpdate, getAcpSessionId, getAcpTurnContextUsed, softCancelAcpPrompt } from './acp-turn-guard';
 import {
@@ -221,6 +222,10 @@ export interface ACPSessionConfig {
     passthroughModelIds?: string[];
     /** The project's additional folders (projectFolders.ts), ACP's session additionalDirectories. */
     additionalDirectories?: string[];
+    /** Codex keeps the session in memory only, without a record in
+     * ~/.codex/sessions (codex-ephemeral.ts). Part of the agent's
+     * identity: switched, the next turn opens a new session with the history. */
+    ephemeral?: boolean;
     /** The Context Window set on the model, for any agent: past it Alma compacts
      * the agent's session (acp-compact-guard.ts). Not part of the agent's
      * identity: changing it never restarts the agent by itself. */
@@ -243,6 +248,8 @@ interface ACPSession {
     activePrompts: number;
     /** Last time a prompt started or ended (or the session was created) — the idle clock. */
     lastActiveAt: number;
+    /** Last time a background process was seen under the idle agent (reapIdleSessions). */
+    workedAt?: number;
     /** The conversation the agent's commands belong to (ALMA_THREAD_ID; acp-thread-env.ts). */
     almaThreadId: string;
     /** Where the in-flight turn's message id is kept for the agent's commands (ALMA_TURN_FILE). */
@@ -909,7 +916,7 @@ class ACPSessionManager {
                 // Set up permission request handler for ACP tool calls
                 if (typeof client.setPermissionRequestHandler === 'function') {
                     client.setPermissionRequestHandler(async (params: ACPRequestPermissionRequest): Promise<ACPRequestPermissionResponse> => {
-                        const toolName = params.toolCall.title || params.toolCall.kind || 'Unknown Tool';
+                        const toolName = acpPermissionToolName(params.toolCall);
                         const rawInputText = formatRawInputForDisplay(params.toolCall.rawInput);
                         const hooksContext = toolHooksContext.getContext();
                         const isSubagentExecution = hooksContext?.sessionId?.startsWith('subagent:') === true;
@@ -1171,7 +1178,7 @@ class ACPSessionManager {
 
     /**
      * Get an existing session or create a new one for a thread
-     * If the cwd or apiProviderEnv has changed, recreate the session
+     * If the cwd, apiProviderEnv or ephemeral has changed, recreate the session
      */
     async getOrCreateSession(threadId: string, providerId: string, wanted: ACPSessionConfig): Promise<ACPProviderInstance> {
         const sessionKey = this.getSessionKey(threadId, providerId);
@@ -1187,6 +1194,7 @@ class ACPSessionManager {
         const mayCreate =
             !preexisting ||
             preexisting.config.cwd !== config.cwd ||
+            !!preexisting.config.ephemeral !== !!config.ephemeral ||
             sameDirs(preexisting.config.additionalDirectories, config.additionalDirectories) === false ||
             (preexisting.secretsStamp ?? '') !== secretsStamp ||
             JSON.stringify(preexisting.config.apiProviderEnv || {}) !== JSON.stringify(config.apiProviderEnv || {});
@@ -1203,6 +1211,7 @@ class ACPSessionManager {
             const newEnv = config.apiProviderEnv;
             const envChanged = JSON.stringify(oldEnv || {}) !== JSON.stringify(newEnv || {});
             const secretsChanged = (existingSession.secretsStamp ?? '') !== secretsStamp;
+            const ephemeralChanged = !!existingSession.config.ephemeral !== !!config.ephemeral;
 
             // Past the window set on the model, an agent with no compact command
             // of its own starts afresh: the new session's first prompt replays
@@ -1212,7 +1221,10 @@ class ACPSessionManager {
                 acpCompactDue(existingSession.contextUsed, acpCompactWindowFor(config));
             // Alma compacted the thread since the agent started.
             const compacted = (existingSession.compactionMark ?? '') !== (compactionMark ?? '');
-            if (cwdChanged || envChanged || secretsChanged || overWindow || compacted) {
+            if (cwdChanged || envChanged || secretsChanged || ephemeralChanged || overWindow || compacted) {
+                if (ephemeralChanged) {
+                    console.log(`[ACP] Codex temporary mode turned ${config.ephemeral ? 'on' : 'off'}, recreating session`);
+                }
                 if (compacted) {
                     console.log(`[ACP] Alma compacted the thread; starting a fresh session with the compacted history`);
                 }
@@ -1255,11 +1267,14 @@ class ACPSessionManager {
         const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers, { local: !launch.remote });
 
         // The window set on the model, over what the user's Claude Code settings say.
-        const sessionMeta = claudeCodeSessionMeta(
-            isClaudeCodeAcp(config.agent?.command ?? config.command, config.agent?.args ?? config.args),
-            acpCompactWindowOf(config.apiProviderEnv),
-            config.apiProviderEnv?.CLAUDE_MODEL_CONFIG ?? process.env.CLAUDE_MODEL_CONFIG
-        );
+        // A Codex session kept in memory only; an adapter before 2.17 saves it as before.
+        const sessionMeta = config.ephemeral
+            ? CODEX_EPHEMERAL_META
+            : claudeCodeSessionMeta(
+                  isClaudeCodeAcp(config.agent?.command ?? config.command, config.agent?.args ?? config.args),
+                  acpCompactWindowOf(config.apiProviderEnv),
+                  config.apiProviderEnv?.CLAUDE_MODEL_CONFIG ?? process.env.CLAUDE_MODEL_CONFIG
+              );
 
         const providerOptions: Parameters<typeof createACPProvider>[0] = {
             command: launch.command,
@@ -1465,21 +1480,23 @@ class ACPSessionManager {
     /**
      * Kill agents that are idle past {@link ACP_IDLE_TTL_MS}, and the oldest idle
      * ones beyond {@link ACP_MAX_IDLE_SESSIONS}. Never one with a prompt in flight
-     * or with active turn-spawned background processes still alive under its tree.
+     * or with active turn-spawned background processes still alive under its tree;
+     * the idle time starts again once such a process has ended (postmortem 811).
      * Returns the keys it reaped.
      */
     async reapIdleSessions(now: number = Date.now()): Promise<string[]> {
         const { ttlMs, maxIdle } = this.idleLimits();
         const idle = [...this.sessions.entries()]
             .filter(([, s]) => s.activePrompts === 0)
-            .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt }))
+            .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt, rested: Math.max(session.lastActiveAt, session.workedAt ?? 0) }))
             .sort((a, b) => a.lastActiveAt - b.lastActiveAt || a.session.createdAt.getTime() - b.session.createdAt.getTime() || a.key.localeCompare(b.key));
         if (idle.length === 0) return [];
 
         const anyEligible = idle.some((e, index) => {
             const idleFor = now - e.lastActiveAt;
             const overCap = idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
-            return overCap || idleFor >= ttlMs;
+            // From half the time on: a process that ends just before the time is up has been seen.
+            return overCap || idleFor >= ttlMs / 2;
         });
         if (!anyEligible) return [];
 
@@ -1497,6 +1514,7 @@ class ACPSessionManager {
                         if (baseline) {
                             const bg = backgroundProcesses(pid, baseline, table);
                             if (bg.length > 0) {
+                                entry.session.workedAt = now;
                                 const idleFor = now - entry.lastActiveAt;
                                 if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
                                     console.log(
@@ -1513,8 +1531,9 @@ class ACPSessionManager {
         }
 
         const reaped: string[] = [];
-        trulyIdle.forEach(({ key, session, lastActiveAt }, index) => {
-            const idleFor = now - lastActiveAt;
+        trulyIdle = [...trulyIdle].sort((a, b) => a.rested - b.rested);
+        trulyIdle.forEach(({ key, session, lastActiveAt, rested }, index) => {
+            const idleFor = now - rested;
             const overCap = trulyIdle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
             if (!overCap && idleFor < ttlMs) return;
             // Re-verify after any async process-table read: a prompt may have started

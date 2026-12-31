@@ -20,6 +20,7 @@ type pjIdentState struct {
 
 	pop     bool
 	pres    presence
+	side    string // the sidebar project the popover hangs from, "" for the card (pj_sideicon.go)
 	view    string // "", "apps", "site"
 	emojiQ  string
 	emojiF  bool
@@ -89,10 +90,11 @@ func (a *App) pjIdentity(c *ui.Context, p *theme.Palette, ws *api.Workspace) {
 		// Icon trigger: a 28px tile (an image goes without the tile).
 		trig := ui.ButtonBase(c.Key("icon")).Size(22.75, 22.75).Radius(6.5).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 			Label(T("projectCard.changeIcon", "Change icon")).Tooltip(T("projectCard.changeIcon", "Change icon"))
-		img, isImg := pjDataImage(icon)
+		logo := icon
+		img, isImg := pjDataImage(logo)
 		if !isImg && icon == "" { // ux55: the project's own favicon
-			img = a.ux55Image(ws)
-			isImg = img != nil
+			logo = a.ux55ImageURL(ws)
+			img, isImg = pjDataImage(logo)
 		}
 		if !isImg {
 			trig.Border(1, p.Foreground.Alpha(0.08)).Background(p.Foreground.Alpha(0.04))
@@ -102,7 +104,7 @@ func (a *App) pjIdentity(c *ui.Context, p *theme.Palette, ws *api.Workspace) {
 		}
 		trig.Transition(colorFade(hoverDuration)).Children(func() {
 			if isImg {
-				ui.Image(c, img).Size(22.75, 22.75).Fit(ui.Contain).Radius(4.875)
+				hdsLogoAlone(c, p, logo, img, 22.75, 4.875)
 				return
 			}
 			g, emoji := sbGlyph(ws, name)
@@ -113,10 +115,12 @@ func (a *App) pjIdentity(c *ui.Context, p *theme.Palette, ws *api.Workspace) {
 			}
 		})
 		if trig.Clicked() {
-			st.pop = !st.pop
+			st.pop, st.side = !st.pop, ""
 			st.view, st.emojiQ, st.emojiF, st.appsF, st.siteF = "", "", false, false, false
 		}
-		a.pjIconPopover(c, p, ws, trig, icon != "")
+		if st.side == "" {
+			a.pjIconPopover(c, p, ws, trig, icon != "")
+		}
 
 		if st.renaming {
 			in := ui.TextInputBase(c.Key("rename"), &st.name).Height(22.75).Padding(0, 4.875).Radius(radiusSm).
@@ -229,7 +233,11 @@ func (a *App) pjIconPopover(c *ui.Context, p *theme.Palette, ws *api.Workspace, 
 		w, h = szPjSubW+2, szPjSubH+2 // sz_pj_sub.go
 	}
 	ui.PopoverBase(c, trig, &shown, func(panel ui.Element) {
-		panel.AttachTo(trig, ui.AnchorTopStart, ui.AnchorBottomStart)
+		if st.side != "" { // under the sidebar's header
+			panel.AttachTo(trig, ui.AnchorBottomStart, ui.AnchorTopStart)
+		} else {
+			panel.AttachTo(trig, ui.AnchorTopStart, ui.AnchorBottomStart)
+		}
 		pjPopPanel(panel, p, &st.pres, open, w)
 		if h > 0 {
 			panel.Height(h)

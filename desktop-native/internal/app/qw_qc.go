@@ -309,6 +309,7 @@ func qwQcRootRadius() float32 {
 func (a *App) qwQcView(c *ui.Context) {
 	p := canvasPalette(a.palette(c)) // the conversation pane's white, as in the main window
 	a.uiSApply(c)
+	c.CopyOnSelect(a.copiesOnSelect())
 	a.qwQcKeys(c)
 	q := a.qwQcSelf()
 	click := q != nil && q.click
@@ -366,7 +367,7 @@ func (a *App) qwQcBody(c *ui.Context, p *theme.Palette) {
 				ui.Spinner(c).FontSize(textBody)
 				return
 			}
-			ui.Text(c, "Start a conversation...").FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
+			ui.Text(c, i18n.T("chat.quickEmpty", "Start a conversation...")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground)
 		})
 	} else {
 		a.chatOrBotIM(c, p, a.state(a.current))

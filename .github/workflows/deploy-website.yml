@@ -9,6 +9,7 @@ on:
             - 'wrangler.toml'
             - 'wrangler-docs.toml'
             - 'scripts/build-website-zh.mjs'
+            - 'scripts/build-website-redirects.mjs'
             - '.github/workflows/deploy-website.yml'
     workflow_dispatch:
 
@@ -110,4 +111,26 @@ jobs:
                       echo "… $url → $code, retrying in 10s"
                       sleep 10
                     done
+                  done
+
+            # alma.now/android is the address the desktop app shows as a QR
+            # code, so it has to lead to the APK the page itself links.
+            - name: Check alma.now/android
+              run: |
+                  set -u
+                  want=$(sed -n 's/^\/android \(.*\) 302$/\1/p' website/_redirects)
+                  [ -n "$want" ] || { echo "❌ no /android in website/_redirects"; exit 1; }
+                  deadline=$(( $(date +%s) + 240 ))
+                  while true; do
+                    got=$(curl -sS -o /dev/null -w "%{redirect_url}" "https://alma.now/android" || true)
+                    if [ "$got" = "$want" ]; then
+                      echo "✅ /android → $got"
+                      break
+                    fi
+                    if [ "$(date +%s)" -ge "$deadline" ]; then
+                      echo "❌ /android leads to '$got', not '$want', after 240s"
+                      exit 1
+                    fi
+                    echo "… /android → '$got', retrying in 10s"
+                    sleep 10
                   done

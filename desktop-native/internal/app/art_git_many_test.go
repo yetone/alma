@@ -174,17 +174,19 @@ func TestArtGitRowsNearTheView(t *testing.T) {
 	if !samePicture(once, m.picture()) {
 		t.Error("a jump shows its rows a frame late")
 	}
-	// What is above goes away at once: the rows are there a frame later.
+	// What is above folds away: the rows are there all the way.
 	for _, closed := range []*bool{&g.conflictClosed, &g.stagedClosed} {
 		g.sc.Y = 1500
 		m.frames(2)
 		*closed = true
-		m.tt.Frame()
-		m.tt.Frame()
-		got := m.picture()
-		m.whole(func() { m.frames(2) })
-		if !samePicture(got, m.picture()) {
-			t.Error("a section closed above: the rows are not there after two frames")
+		for i := range 8 {
+			m.frames(3)
+			got := m.picture()
+			m.whole(func() { m.tt.Frame() })
+			if !samePicture(got, m.picture()) {
+				t.Errorf("a section closing above: rows are missing in frame %d", 3*i+3)
+				break
+			}
 		}
 		same("closed")
 	}

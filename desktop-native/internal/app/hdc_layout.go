@@ -15,6 +15,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 type (
@@ -247,6 +249,66 @@ func hdcPopOut(e, host ui.Element, leaving bool) {
 	e.Absolute().Left(at.x).Top(at.y).Width(at.w).Height(at.h)
 }
 
+// hdcOlderReach is how near the top of what is built the view is when the
+// page before it is asked for.
+const hdcOlderReach = 200
+
+// hdcOlderNear says the page before the first item is wanted: the reader
+// came up near the top, or what there is leaves next to nothing to scroll.
+// A turn's steps fold into one line, so a page or several can be a few lines
+// that all fit, and with no way to scroll up "Load earlier messages" had to
+// be pressed. It judges by the last frame's layout, so not in the frame that
+// changes the top, nor while the end of a long chat fills in (hdcWarm).
+// Called before firstID is set to first.
+func hdcOlderNear(c *ui.Context, ps *hdcPaneSt, first string, hasOlder bool) bool {
+	f := c.Frame()
+	if first != ps.firstID {
+		ps.olderFails = 0
+	}
+	if first != ps.firstID || ps.warm > 0 {
+		ps.topFrame = f
+	}
+	if !hasOlder || first == "" {
+		return false
+	}
+	if f == ps.topFrame {
+		c.Invalidate() // the next frame knows how tall this one came out
+		return false
+	}
+	// Pinned to the end, Y is past MaxY until the layout.
+	sc := &ps.scroll
+	return sc.Bounds(c).H > 0 && min(sc.Y, sc.MaxY) < hdcOlderReach
+}
+
+// hdcOlderFailed leaves a page that didn't come for a while before it is
+// asked for again, longer each time: a chat that fits its pane asks with
+// nobody there.
+func (ps *hdcPaneSt) hdcOlderFailed() {
+	ps.olderRetryAt = time.Now().Add(min(3*time.Second<<min(ps.olderFails, 5), time.Minute))
+	ps.olderFails++
+}
+
+// hdcOlderRow is the row over the first message while there are earlier ones.
+// They come by themselves: it turns while they do, and says "Load earlier
+// messages", to press, only when a page didn't come. As tall either way.
+func hdcOlderRow(c *ui.Context, p *theme.Palette, key string, ps *hdcPaneSt, loading bool) (pressed bool) {
+	label := i18n.T("herdr.chat.loadEarlier", "Load earlier messages")
+	b := ui.ButtonBase(c.Key(key)).Height(22.75).AlignSelf(ui.Center).AlignItems(ui.Center).Label(label)
+	b.Children(func() {
+		switch {
+		case loading:
+			hdcSpin(c, 11.375, p.MutedForeground)
+		case time.Now().Before(ps.olderRetryAt):
+			fg := p.MutedForeground
+			if b.Hovered() {
+				fg = p.Foreground
+			}
+			ui.Text(c, label).FontSize(12).TextColor(fg)
+		}
+	})
+	return b.Clicked() && ps.anchor == nil && !loading
+}
+
 // hdcOlderHold is how many leading groups of an older page that just came
 // stay out of the flow this frame, to be measured out of sight: those
 // before the group that was first. When the old first item folded into an
@@ -289,7 +351,7 @@ func hdcOlderHold(c *ui.Context, ps *hdcPaneSt, groups [][]herdr.ChatItem, first
 // the browser's scroll anchoring keeps the reader's place. It returns true on
 // the frame the measured groups enter the flow and shift the scroll offset.
 func hdcOlderMeasure(c *ui.Context, ps *hdcPaneSt, held [][]herdr.ChatItem, render func([]herdr.ChatItem), hasOlder bool, left, right, contentW float32) bool {
-	m := ui.Column(c.Key("hdc-older-measure")).Absolute().Top(0).Left(left).Gap(18).LineHeight(1.4).Opacity(0).IgnoreInput(true)
+	m := ui.Column(c.Key("hdc-older-measure")).Absolute().Top(0).Left(left).Gap(chatBlock).LineHeight(1.4).Opacity(0).IgnoreInput(true)
 	if contentW > 0 {
 		m.Width(contentW)
 	} else {
@@ -297,12 +359,12 @@ func hdcOlderMeasure(c *ui.Context, ps *hdcPaneSt, held [][]herdr.ChatItem, rend
 	}
 	f := c.Frame()
 	if ps.oldHold > 0 && len(held) == 0 && (f == 0 || f != ps.oldHoldFrame) {
-		d := m.LayoutBounds().H + 18
+		d := m.LayoutBounds().H + chatBlock
 		if ps.oldStandH > 0 {
-			d -= ps.oldStandH + 18
+			d -= ps.oldStandH + chatBlock
 		}
 		if !hasOlder {
-			d -= 22.75 + 18
+			d -= 22.75 + chatBlock
 		}
 		ps.scroll.Y = max(0, ps.scroll.Y+d)
 		ps.anchor, ps.oldHold, ps.oldHoldFrame, ps.oldHoldPrev, ps.oldStandH = nil, 0, 0, "", 0

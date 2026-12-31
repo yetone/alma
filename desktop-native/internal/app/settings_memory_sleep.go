@@ -622,8 +622,6 @@ func (a *App) memSleepFold(c *ui.Context, p *theme.Palette, key, label string, o
 				onOpen()
 			}
 		}
-		if *open {
-			ui.Column(c.Key(key + "-body")).Gap(sgStep4).Children(fn)
-		}
+		foldBody(c, key+"-body", *open, foldOpts{over: sgStep8}, func(in ui.Element, _ bool) { in.Gap(sgStep4).Children(fn) })
 	}).Gap(sgStep8)
 }

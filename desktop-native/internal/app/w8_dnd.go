@@ -108,8 +108,8 @@ type w8ProjDrag struct{ id string }
 // w8ThreadDrag makes a sidebar thread row drag its thread (threadDragProps):
 // to a pane's edge for a split, to a composer for an @ mention.
 func (a *App) w8ThreadDrag(row ui.Element, id, title string) {
-	if id == "" {
-		return
+	if id == "" || a.rcRoot().rc.all.drawing == a {
+		return // another computer's chat: this window's drops are the front one's
 	}
 	row.Drag(cvSplitDrag{ThreadID: id, URI: "alma://thread/" + id, Kind: "thread", Label: title})
 }

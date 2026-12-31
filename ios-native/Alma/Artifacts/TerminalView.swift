@@ -37,6 +37,10 @@ extension WorkspaceModel: TerminalSource {}
 
 struct TerminalTabView: View {
     let ws: any TerminalSource
+    @Environment(\.sectionsBesideRail) private var rail
+    @AppStorage(TerminalInput.lineModeKey) private var lineMode = false
+
+    private var strip: [StripTab] { ws.terminals.map { StripTab(id: $0.id, title: $0.name, symbol: "terminal") } }
 
     var body: some View {
         Group {
@@ -61,19 +65,21 @@ struct TerminalTabView: View {
                 }
             } else {
                 VStack(spacing: 0) {
-                    HStack(spacing: 0) {
-                        WorkspaceTabStrip(
-                            tabs: ws.terminals.map { StripTab(id: $0.id, title: $0.name, symbol: "terminal") },
-                            activeId: ws.activeTerminal?.id ?? "",
-                            onSelect: { ws.activeTerminalId = $0 },
-                            onClose: { id in Task { await ws.closeTerminal(id) } },
-                            onAdd: { Task { await ws.createTerminal() } }
-                        )
-                        TerminalInputModeButton()
-                            .padding(.trailing, Theme.Spacing.gutter)
+                    if !rail {
+                        HStack(spacing: 0) {
+                            WorkspaceTabStrip(
+                                tabs: strip,
+                                activeId: ws.activeTerminal?.id ?? "",
+                                onSelect: { ws.activeTerminalId = $0 },
+                                onClose: { id in Task { await ws.closeTerminal(id) } },
+                                onAdd: { Task { await ws.createTerminal() } }
+                            )
+                            TerminalInputModeButton()
+                                .padding(.trailing, Theme.Spacing.gutter)
+                        }
+                        .background(Theme.Surface.background)
+                        Divider().overlay(Theme.Surface.separator)
                     }
-                    .background(Theme.Surface.background)
-                    Divider().overlay(Theme.Surface.separator)
                     if let session = ws.activeTerminal, let api = ws.api {
                         TerminalSessionView(session: session, api: api)
                             .id(session.id)
@@ -82,6 +88,22 @@ struct TerminalTabView: View {
             }
         }
         .background(Theme.Surface.background)
+        .toolbar {
+            if rail, !ws.terminals.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    WorkspaceTabMenu(
+                        title: "Terminal", symbol: "terminal", new: "New Terminal",
+                        tabs: strip,
+                        activeId: ws.activeTerminal?.id ?? "",
+                        onSelect: { ws.activeTerminalId = $0 },
+                        onClose: { id in Task { await ws.closeTerminal(id) } },
+                        onAdd: { Task { await ws.createTerminal() } }
+                    ) {
+                        Toggle(isOn: $lineMode) { Label("Line input", systemImage: "text.cursor") }
+                    }
+                }
+            }
+        }
         .task(id: ws.workspaceId) { await ws.loadTerminals() }
     }
 }

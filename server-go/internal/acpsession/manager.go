@@ -63,6 +63,10 @@ type SessionConfig struct {
 	// AdditionalDirectories are the project's additional folders, the
 	// session's additionalDirectories.
 	AdditionalDirectories []string
+	// Ephemeral asks Codex not to save the session under ~/.codex/sessions
+	// (EphemeralFromSettings). Part of the agent's identity: switched, the
+	// thread's next turn opens a new session with the history Alma has.
+	Ephemeral bool
 	// CompactWindow is the Context Window set on the model, for any agent:
 	// past it Alma compacts the session (g_compactguard.go). Not part of
 	// the agent's identity (sameAgent).
@@ -112,6 +116,7 @@ type Session struct {
 	currentModelID    string
 	activePrompts     int
 	lastActiveAt      time.Time
+	workedAt          time.Time     // last sign of work between prompts: a background process seen, or the agent speaking
 	baseline          *baselineRead // per-turn baseline for Stop
 	sessionBaseline   *baselineRead // initial session baseline preserved across turns for idle-reap bg check
 	turnThread        string        // the in-flight Alma turn's thread and message
@@ -220,6 +225,9 @@ type sessionIDer interface{ AgentSessionID() string }
 // systemPrompter is an Agent that knows the system prompt its session had.
 type systemPrompter interface{ SessionSystemPrompt() string }
 
+// ephemeralAgent is an Agent that knows its session is not saved.
+type ephemeralAgent interface{ SessionEphemeral() bool }
+
 // Manager is ACPSessionManager's lifecycle half.
 type Manager struct {
 	d ManagerDeps
@@ -296,7 +304,7 @@ func envJSON(m map[string]*string) string {
 }
 
 func (c SessionConfig) sameAgent(o SessionConfig) bool {
-	return c.Cwd == o.Cwd && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
+	return c.Cwd == o.Cwd && c.Ephemeral == o.Ephemeral && envJSON(c.APIProviderEnv) == envJSON(o.APIProviderEnv) &&
 		strings.Join(c.AdditionalDirectories, "\x00") == strings.Join(o.AdditionalDirectories, "\x00")
 }
 
@@ -305,7 +313,7 @@ func (c SessionConfig) sameAgent(o SessionConfig) bool {
 var stoppedPromptWait = 3 * time.Second
 
 // GetOrCreate is getOrCreateSession: the thread's agent for providerID,
-// reused unless its cwd or API-provider env changed.
+// reused unless its cwd, API-provider env or Ephemeral changed.
 func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*Session, error) {
 	key := SessionKey(threadID, providerID)
 	m.mu.Lock()
@@ -362,7 +370,7 @@ func (m *Manager) GetOrCreate(threadID, providerID string, cfg SessionConfig) (*
 			m.d.Log("[ACP] Injected secrets changed, recreating session (%s)", key)
 		}
 		if !ex.Config.sameAgent(cfg) {
-			m.d.Log("[ACP] CWD or API provider env changed, recreating session (%s)", key)
+			m.d.Log("[ACP] CWD, API provider env or temporary mode changed, recreating session (%s)", key)
 		}
 		m.dropLocked(key, ex)
 		m.d.RemoveTurnFile(ex.TurnFile)
@@ -613,11 +621,14 @@ func agentSystemPrompt(s *Session) string {
 }
 
 // park remembers a reaped session's agent session id, and the system prompt
-// it had, for its key.
+// it had, for its key. One the agent didn't save ended with it.
 func (m *Manager) park(s *Session, id, system string, now time.Time) {
 	// One past the window with no compact command is not resumed: the next
 	// turn starts afresh (g_compactguard.go).
 	if id == "" || s.needsFresh(s.Config) {
+		return
+	}
+	if a, ok := s.Agent.(ephemeralAgent); ok && a.SessionEphemeral() {
 		return
 	}
 	m.mu.Lock()
@@ -753,21 +764,39 @@ func formatBackgroundProcesses(procs []ProcessInfo) string {
 	return strings.Join(parts, ", ")
 }
 
+// worked notes a sign of work between prompts (see ReapIdle).
+func (s *Session) worked(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activePrompts == 0 && at.After(s.workedAt) {
+		s.workedAt = at
+	}
+}
+
 // ReapIdle is reapIdleSessions: kills agents idle past AcpIdleTTL and the
 // oldest idle ones beyond AcpMaxIdleSessions, never one with a prompt in
 // flight or active turn-spawned background worker processes still alive under
-// its process tree. Returns the keys reaped.
+// its process tree. The idle time starts again once such a process has ended,
+// and when the agent speaks by itself: that is when it reports what the
+// process found (postmortem 811). Returns the keys reaped.
 func (m *Manager) ReapIdle(now time.Time) []string {
 	type entry struct {
-		s    *Session
-		last time.Time
+		s            *Session
+		last, worked time.Time
+	}
+	// rested is when e last did anything, prompt or background work.
+	rested := func(e entry) time.Time {
+		if e.worked.After(e.last) {
+			return e.worked
+		}
+		return e.last
 	}
 	m.mu.Lock()
 	var idle []entry
 	for _, s := range m.sessions {
 		s.mu.Lock()
 		if s.activePrompts == 0 {
-			idle = append(idle, entry{s, s.lastActiveAt})
+			idle = append(idle, entry{s, s.lastActiveAt, s.workedAt})
 		}
 		s.mu.Unlock()
 	}
@@ -784,8 +813,10 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 	anyEligible := false
 	needProcs := false
 	for i, e := range idle {
+		// Looked at from half the time on, so that a process which ends just
+		// before the time is up has been seen.
 		idleFor := now.Sub(e.last)
-		if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
+		if idleFor >= ttl/2 || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
 			anyEligible = true
 		}
 		if e.s.hasSessionBaseline() && e.s.Agent.Pid() > 0 {
@@ -809,6 +840,7 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 			if pid > 0 {
 				if base := e.s.sessionBaselineOf(); base != nil {
 					if bg := BackgroundProcesses(m.d.Host.GOOS, pid, base, table); len(bg) > 0 {
+						e.s.worked(now)
 						idleFor := now.Sub(e.last)
 						if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
 							m.d.Log("[ACP] Deferring idle reap of %s (idle %ds): %d background process(es) still running (%s)",
@@ -822,8 +854,9 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 		}
 	}
 
+	sort.SliceStable(trulyIdle, func(i, j int) bool { return rested(trulyIdle[i]).Before(rested(trulyIdle[j])) })
 	for i, e := range trulyIdle {
-		idleFor := now.Sub(e.last)
+		idleFor := now.Sub(rested(e))
 		overCap := len(trulyIdle)-i > maxIdle && idleFor >= AcpMinIdleForCap
 		if !overCap && idleFor < ttl {
 			continue
@@ -834,7 +867,7 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 			continue
 		}
 		e.s.mu.Lock()
-		stillIdle := e.s.activePrompts == 0 && e.s.lastActiveAt.Equal(e.last)
+		stillIdle := e.s.activePrompts == 0 && e.s.lastActiveAt.Equal(e.last) && e.s.workedAt.Equal(e.worked)
 		e.s.mu.Unlock()
 		if !stillIdle {
 			m.mu.Unlock()
@@ -1070,4 +1103,21 @@ func IdleLimitsFromSettings(raw []byte) (time.Duration, int) {
 	}
 	mins := num(v.Chat.Timeout, MinIdleTimeoutMinutes, MaxIdleTimeoutMinutes)
 	return time.Duration(mins) * time.Minute, num(v.Chat.MaxIdle, MinMaxIdleSessions, MaxMaxIdleSessions)
+}
+
+// EphemeralFromSettings reads the scenes whose Codex sessions are not saved
+// under ~/.codex/sessions from the app settings JSON: the user's chats
+// (chat.codexEphemeralChats) and the runs Alma starts on a schedule
+// (chat.codexEphemeralScheduled). Unset is off: saved, as ever.
+func EphemeralFromSettings(raw []byte) (chats, scheduled bool) {
+	var v struct {
+		Chat struct {
+			Chats     any `json:"codexEphemeralChats"`
+			Scheduled any `json:"codexEphemeralScheduled"`
+		} `json:"chat"`
+	}
+	if json.Unmarshal(raw, &v) != nil {
+		return false, false
+	}
+	return v.Chat.Chats == true, v.Chat.Scheduled == true
 }

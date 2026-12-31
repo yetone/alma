@@ -115,9 +115,9 @@ func (a *App) hdsPollSwarms(sel hdsSel) {
 			h.busy, h.at = false, time.Now()
 			switch {
 			case err != nil:
-			case r.Status == 404 || (r.OK && r.JSON == nil):
+			case hdsNoRoute(r):
 				h.off = true // an older Alma
-			case r.OK:
+			case r.OK && r.JSON != nil:
 				h.teams = hdsParseSwarms(r.JSON)
 			}
 		})
@@ -238,7 +238,9 @@ func hdsLeadPane(ref string) (host, pane string) {
 	if !ok || rest == "" {
 		return "", ""
 	}
-	if h, p, ok := strings.Cut(rest, "/"); ok {
+	// hc:<machine>/t5 is a pane of this computer's list too: one on a
+	// computer it reaches through hc.
+	if h, p, ok := strings.Cut(rest, "/"); ok && !strings.HasPrefix(rest, "hc:") {
 		return h, p
 	}
 	return herdr.LocalHostID, rest

@@ -33,6 +33,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/acpsession"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/winpath"
 )
 
@@ -94,12 +95,13 @@ type agentLaunchSpec struct {
 }
 
 var agentLaunches = map[string]agentLaunchSpec{
-	"claude": {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
-	"codex":  {[]string{"low", "medium", "high", "xhigh"}, []string{"-m", "{model}"}, []string{"-c", "model_reasoning_effort={effort}"}},
-	"pi":     {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--thinking", "{effort}"}},
-	"omp":    {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--thinking", "{effort}"}},
-	"agy":    {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
-	"grok":   {[]string{"low", "medium", "high", "xhigh"}, []string{"-m", "{model}"}, []string{"--reasoning-effort", "{effort}"}},
+	"claude":    {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
+	"codex":     {[]string{"low", "medium", "high", "xhigh"}, []string{"-m", "{model}"}, []string{"-c", "model_reasoning_effort={effort}"}},
+	"pi":        {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--thinking", "{effort}"}},
+	"omp":       {[]string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--thinking", "{effort}"}},
+	"agy":       {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
+	"grok":      {[]string{"low", "medium", "high", "xhigh"}, []string{"-m", "{model}"}, []string{"--reasoning-effort", "{effort}"}},
+	"codebuddy": {[]string{"low", "medium", "high", "xhigh", "max"}, []string{"--model", "{model}"}, []string{"--effort", "{effort}"}},
 }
 
 // effortOrder is EFFORT_ORDER: thinking levels from least to most.
@@ -418,6 +420,31 @@ func AgyListedModels(text string) []AgentModel {
 			m.Label = label
 		}
 		out = append(out, m)
+	}
+	return out
+}
+
+// codeBuddyModelsRe is where CodeBuddy Code's help names the models this
+// login (or its models.json) has: `--model <model>  Model for the current
+// session. Please provide the model ID. Currently supported: (a, b)`.
+var codeBuddyModelsRe = lazyre.New(`(?s)\s--model <[^>]*>.*?Currently supported:\s*\(([^)]*)\)`)
+
+// CodeBuddyListedModels are the models `codebuddy --help` names; none when
+// nobody is signed in.
+func CodeBuddyListedModels(text string) []AgentModel {
+	out := []AgentModel{}
+	m := codeBuddyModelsRe.FindStringSubmatch(text)
+	if m == nil || strings.Contains(m[0][:len(m[0])-len(m[1])], "\n  -") {
+		return out
+	}
+	seen := map[string]bool{}
+	for _, id := range strings.Split(m[1], ",") {
+		id = strings.TrimSpace(id)
+		if id == "" || strings.ContainsAny(id, " \t\r\n") || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, AgentModel{ID: id})
 	}
 	return out
 }
@@ -1018,6 +1045,8 @@ func (s *Service) agentModels(agent string, roots AgentConfigRoots, fast bool) (
 		return s.listedModels(roots.Wsl, AgyListedModels, fast, "agy", "models")
 	case "opencode": // not warmed: asking starts OpenCode's service
 		return s.listedModels(roots.Wsl, OpencodeListedModels, fast, "opencode", opencodeListArgs(roots)...)
+	case "codebuddy": // no list of its own but the one in its help
+		return s.listedModels(roots.Wsl, CodeBuddyListedModels, fast, "codebuddy", "--help")
 	case "grok":
 		catPath := grokCatalogPath(roots)
 		cfgPath := grokConfigPath(roots)
@@ -1092,6 +1121,8 @@ func (s *Service) effortModels(agent string, roots AgentConfigRoots) []AgentMode
 		return s.cachedListedModels(roots.Wsl, "agy", "models")
 	case "opencode":
 		return s.cachedListedModels(roots.Wsl, "opencode", opencodeListArgs(roots)...)
+	case "codebuddy":
+		return s.cachedListedModels(roots.Wsl, "codebuddy", "--help")
 	case "grok":
 		catPath := grokCatalogPath(roots)
 		cfgPath := grokConfigPath(roots)

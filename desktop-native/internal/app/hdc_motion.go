@@ -50,74 +50,20 @@ var (
 	hdcMorph = hdsFramerSpring(460*time.Millisecond, .16)
 )
 
-type hdcRevealSt struct {
-	h      float32
-	open   bool
-	moving bool
-}
-
 type (
-	hdcRevealKey  struct{}
-	hdcRevealHKey struct{}
-	hdcRevealOKey struct{}
-	hdcSpinKey    struct{}
-	hdcShimKey    struct{}
-	hdcBusyKey    struct{}
-	hdcBobKey     struct{}
+	hdcSpinKey struct{}
+	hdcShimKey struct{}
+	hdcBusyKey struct{}
+	hdcBobKey  struct{}
 )
 
-// hdcReveal is Reveal: height 0 <-> auto on SPRING, opacity on ENTER /
-// LEAVE, the content kept built so its height is known.
+// hdcReveal is a card's or a step's body under its header (fold.go).
 func hdcReveal(c *ui.Context, key string, open bool, fn func()) { hdcRevealGap(c, key, open, 0, fn) }
 
 // hdcRevealGap is hdcReveal in a column with gap between its children: the
-// one after it comes with it, so that closed it takes no room at all. At
-// rest it cuts nothing off: a card's shadow, a focus ring.
+// one after it comes with it, so that closed it takes no room at all.
 func hdcRevealGap(c *ui.Context, key string, open bool, gap float32, fn func()) {
-	outer := ui.Column(c.Key(key)).Shrink(0)
-	if gap > 0 {
-		outer.Margin(0, 0, -gap, 0)
-	}
-	st := ui.Local(outer, hdcRevealKey{}, func() hdcRevealSt { return hdcRevealSt{open: open} })
-	if st.open != open {
-		st.open, st.moving = open, true
-	}
-	if gap == 0 || !open || st.moving {
-		outer.Clip()
-	}
-	if !open && !st.moving {
-		outer.Height(0).Opacity(0)
-		outer.Jump(hdcRevealHKey{}, 0)
-		outer.Jump(hdcRevealOKey{}, 0)
-		return
-	}
-	var inner ui.Element
-	outer.Children(func() {
-		inner = ui.Column(c).Shrink(0)
-		if gap > 0 {
-			inner.Padding(0, 0, gap, 0)
-		}
-		inner.Children(fn)
-	})
-	if h := inner.LayoutBounds().H; h > gap {
-		st.h = h
-	}
-	if !st.moving {
-		outer.Jump(hdcRevealHKey{}, st.h)
-		outer.Jump(hdcRevealOKey{}, 1)
-		return
-	}
-	h := outer.Spring(hdcRevealHKey{}, st.h*boolf(open), hdcSpring)
-	var o float32
-	if open {
-		o = outer.AnimateWith(hdcRevealOKey{}, 1, hdcEnterD, hdcEaseOut)
-	} else {
-		o = outer.AnimateWith(hdcRevealOKey{}, 0, hdcLeaveD, hdcEaseOut)
-	}
-	outer.Height(max(0, h)).Opacity(o)
-	if outer.Settled(hdcRevealHKey{}) && outer.Settled(hdcRevealOKey{}) {
-		st.moving = false
-	}
+	foldBody(c, key, open, foldOpts{gap: gap}, func(in ui.Element, _ bool) { in.Children(fn) })
 }
 
 // hdcSpin is Loader2 animate-spin.

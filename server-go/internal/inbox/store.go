@@ -1,0 +1,288 @@
+// Package inbox is what the user has to decide and to read, over every chat
+// (docs/inbox.md): the entries a client lists, and the little that can't be
+// read off the chats themselves.
+//
+// An entry is worked out from what is going on now: a question that waits, an
+// agent stopped at a choice, a reply nobody has read. Only three things are
+// kept: when a chat last finished (events), what the user did with it here
+// (marks), and the questions whose turn is gone (asks).
+package inbox
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"sync"
+)
+
+// Event is a chat's last turn. State is "working" or "blocked" while a coding
+// agent is in one: kept, so a round that ends while Alma is not running is
+// still told, and a question keeps the time it was asked. "old" is a round that
+// had ended long before the inbox first heard of it.
+type Event struct {
+	Key, State         string // working, blocked, finished, failed, old
+	At                 int64  // Unix ms
+	MessageID, Preview string
+}
+
+// Mark is what the user did with a chat here. Read is a time: what finished
+// later is news again. Kept is when the user left it as unread. Dismissed is
+// the choice on a screen the user won't answer.
+type Mark struct {
+	Read, Kept int64
+	Dismissed  string
+}
+
+// Asked is a question or an approval as it was asked. Expired is one that
+// nobody waits for any more.
+type Asked struct {
+	ID, Kind, ThreadID, Request string // Kind: question, approval
+	At                          int64
+	Expired                     bool
+}
+
+// Store keeps the three.
+type Store struct {
+	DB func() *sql.DB
+
+	mu    sync.Mutex
+	ready bool
+}
+
+// ErrNoDB is a database that isn't open (yet).
+var ErrNoDB = errors.New("inbox: no database")
+
+// The names keep clear of inbox_items, which is the e-mail's.
+var tables = []string{
+	`CREATE TABLE IF NOT EXISTS attention_events (
+		key TEXT PRIMARY KEY,
+		state TEXT NOT NULL,
+		at INTEGER NOT NULL,
+		message_id TEXT NOT NULL DEFAULT '',
+		preview TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS attention_marks (
+		key TEXT PRIMARY KEY,
+		read_at INTEGER NOT NULL DEFAULT 0,
+		kept INTEGER NOT NULL DEFAULT 0,
+		dismissed TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE IF NOT EXISTS attention_asks (
+		request_id TEXT PRIMARY KEY,
+		kind TEXT NOT NULL,
+		thread_id TEXT NOT NULL,
+		request TEXT NOT NULL,
+		at INTEGER NOT NULL,
+		expired INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE TABLE IF NOT EXISTS attention_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+}
+
+func (s *Store) db(ctx context.Context) (*sql.DB, error) {
+	db := s.DB()
+	if db == nil {
+		return nil, ErrNoDB
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ready {
+		return db, nil
+	}
+	for _, q := range tables {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			return nil, err
+		}
+	}
+	// What was asked before this start waits for nobody. An approval's
+	// command is gone with its turn, so there is nothing left to allow.
+	for _, q := range []string{
+		`DELETE FROM attention_asks WHERE kind = 'approval' AND expired = 0`,
+		`UPDATE attention_asks SET expired = 1`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			return nil, err
+		}
+	}
+	s.ready = true
+	return db, nil
+}
+
+// Open makes the tables: what was still asked when Alma last stopped is from
+// then on expired.
+func (s *Store) Open(ctx context.Context) error {
+	_, err := s.db(ctx)
+	return err
+}
+
+// Meta is a kept value, "" for none.
+func (s *Store) Meta(ctx context.Context, key string) string {
+	db, err := s.db(ctx)
+	if err != nil {
+		return ""
+	}
+	var v string
+	_ = db.QueryRowContext(ctx, `SELECT value FROM attention_meta WHERE key = ?`, key).Scan(&v)
+	return v
+}
+
+func (s *Store) SetMeta(ctx context.Context, key, value string) error {
+	return s.exec(ctx, `INSERT INTO attention_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+}
+
+func (s *Store) exec(ctx context.Context, q string, args ...any) error {
+	db, err := s.db(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = db.ExecContext(ctx, q, args...)
+	return err
+}
+
+// Events is every chat's last turn, by key.
+func (s *Store) Events(ctx context.Context) (map[string]Event, error) {
+	db, err := s.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT key, state, at, message_id, preview FROM attention_events`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Event{}
+	for rows.Next() {
+		var e Event
+		if err := rows.Scan(&e.Key, &e.State, &e.At, &e.MessageID, &e.Preview); err != nil {
+			return nil, err
+		}
+		out[e.Key] = e
+	}
+	return out, rows.Err()
+}
+
+// Event is one chat's last turn, empty for none.
+func (s *Store) Event(ctx context.Context, key string) (Event, error) {
+	db, err := s.db(ctx)
+	if err != nil {
+		return Event{}, err
+	}
+	e := Event{}
+	err = db.QueryRowContext(ctx, `SELECT key, state, at, message_id, preview FROM attention_events WHERE key = ?`, key).
+		Scan(&e.Key, &e.State, &e.At, &e.MessageID, &e.Preview)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return e, err
+}
+
+func (s *Store) SetEvent(ctx context.Context, e Event) error {
+	return s.exec(ctx, `INSERT INTO attention_events (key, state, at, message_id, preview) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET state = excluded.state, at = excluded.at, message_id = excluded.message_id, preview = excluded.preview`,
+		e.Key, e.State, e.At, e.MessageID, e.Preview)
+}
+
+func (s *Store) DropEvent(ctx context.Context, key string) error {
+	return s.exec(ctx, `DELETE FROM attention_events WHERE key = ?`, key)
+}
+
+// Marks is what the user did, by key.
+func (s *Store) Marks(ctx context.Context) (map[string]Mark, error) {
+	db, err := s.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT key, read_at, kept, dismissed FROM attention_marks`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Mark{}
+	for rows.Next() {
+		var k string
+		var m Mark
+		if err := rows.Scan(&k, &m.Read, &m.Kept, &m.Dismissed); err != nil {
+			return nil, err
+		}
+		out[k] = m
+	}
+	return out, rows.Err()
+}
+
+// SetMark changes one chat's mark.
+func (s *Store) SetMark(ctx context.Context, key string, change func(*Mark)) error {
+	db, err := s.db(ctx)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var m Mark
+	err = db.QueryRowContext(ctx, `SELECT read_at, kept, dismissed FROM attention_marks WHERE key = ?`, key).
+		Scan(&m.Read, &m.Kept, &m.Dismissed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	was := m
+	change(&m)
+	if m == was {
+		return nil
+	}
+	_, err = db.ExecContext(ctx, `INSERT INTO attention_marks (key, read_at, kept, dismissed) VALUES (?, ?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET read_at = excluded.read_at, kept = excluded.kept, dismissed = excluded.dismissed`,
+		key, m.Read, m.Kept, m.Dismissed)
+	return err
+}
+
+// Asked is every question and approval kept, oldest first.
+func (s *Store) Asked(ctx context.Context) ([]Asked, error) {
+	db, err := s.db(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT request_id, kind, thread_id, request, at, expired FROM attention_asks ORDER BY at, request_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Asked
+	for rows.Next() {
+		var a Asked
+		if err := rows.Scan(&a.ID, &a.Kind, &a.ThreadID, &a.Request, &a.At, &a.Expired); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AddAsked(ctx context.Context, a Asked) error {
+	return s.exec(ctx, `INSERT OR REPLACE INTO attention_asks (request_id, kind, thread_id, request, at, expired) VALUES (?, ?, ?, ?, ?, 0)`,
+		a.ID, a.Kind, a.ThreadID, a.Request, a.At)
+}
+
+// ExpireAsked is an ask whose time ran out.
+func (s *Store) ExpireAsked(ctx context.Context, id string) error {
+	return s.exec(ctx, `UPDATE attention_asks SET expired = 1 WHERE request_id = ?`, id)
+}
+
+func (s *Store) DropAsked(ctx context.Context, id string) error {
+	return s.exec(ctx, `DELETE FROM attention_asks WHERE request_id = ?`, id)
+}
+
+// DropExpired forgets a chat's expired asks: the user wrote there again.
+func (s *Store) DropExpired(ctx context.Context, threadID string) error {
+	return s.exec(ctx, `DELETE FROM attention_asks WHERE thread_id = ? AND expired = 1`, threadID)
+}
+
+// Forget drops all that is kept of a chat that is gone.
+func (s *Store) Forget(ctx context.Context, key, threadID string) error {
+	for _, q := range []string{`DELETE FROM attention_events WHERE key = ?`, `DELETE FROM attention_marks WHERE key = ?`} {
+		if err := s.exec(ctx, q, key); err != nil {
+			return err
+		}
+	}
+	if threadID == "" {
+		return nil
+	}
+	return s.exec(ctx, `DELETE FROM attention_asks WHERE thread_id = ?`, threadID)
+}

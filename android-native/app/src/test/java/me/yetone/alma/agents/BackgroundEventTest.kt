@@ -1,5 +1,6 @@
 package me.yetone.alma.agents
 
+import me.yetone.alma.support.JsonValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -38,6 +39,25 @@ class BackgroundEventTest {
         assertEquals(BackgroundEvent.Outcome.Ended, matched.outcome)
         assertEquals("matched 5 lines", matched.detail)
     }
+    /** The row's icon says done and failed; the rest is said in words, with
+     *  who the subagent was. */
+    @Test fun saysWhatTheIconCannot() {
+        val agent = HerdrToolCall("t", "Task", null, mapOf("agent" to JsonValue.Str("explore"), "model" to JsonValue.Str("anthropic/claude-haiku-5-5")), null, emptyList(), false, true)
+        assertEquals("", BackgroundEvent.parse("""Background command "x" completed (exit code 0)""")!!.place(null))
+        assertEquals("Stopped", BackgroundEvent.parse("""Background command "x" stopped""")!!.place(null))
+        assertEquals("explore · claude-haiku-5-5", BackgroundEvent.parse("""Agent "x" finished""")!!.place(agent))
+        assertEquals("matched 5 lines", BackgroundEvent.parse("""Monitor "srv" matched 5 lines""")!!.place(null))
+        assertEquals("Failed · exit 2", BackgroundEvent.parse("""Background command "x" failed (exit code 2)""")!!.said)
+    }
+
+    /** A name one line may cut opens to all of it, a short one has nothing to open to. */
+    @Test fun aLongNameOpens() {
+        fun long(name: String) = BackgroundEvent.parse("Background command \"$name\" stopped")!!.longTitle
+        assertEquals(false, long("Run the phone tests"))
+        assertEquals(true, long("Build the Android release and sign it"))
+        assertEquals("Chinese is two letters wide", true, long("在手机上把所有测试再跑一遍吧"))
+    }
+
     /** One subagent looked in on four times was four identical cards. */
     @Test fun supersededWaitingNotices() {
         fun item(id: String, kind: HerdrChatItem.Kind, text: String) =

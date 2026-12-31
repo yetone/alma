@@ -253,7 +253,7 @@ func TestSettingsSidebarGroups(t *testing.T) {
 		}
 	}
 	sh.clickNav(t, "More")
-	sh.frames(3)
+	sh.frames(80)                   // the fold is over
 	firstComputer := "Computer use" // macOS-only (settingsMacOnlyTabs)
 	if runtime.GOOS != "darwin" {
 		firstComputer = "Activity recorder"
@@ -268,9 +268,28 @@ func TestSettingsSidebarGroups(t *testing.T) {
 		t.Error("More's click was not kept")
 	}
 	sh.clickNav(t, "More")
-	sh.frames(3)
+	sh.frames(80) // the fold is over
 	if sh.navHas("Network") || artPrefBool(settingsFoldPref, true) {
 		t.Errorf("More did not close (pref %v): %q", artPrefBool(settingsFoldPref, true), sh.tt.Texts())
+	}
+}
+
+// A jump to a setting under Advanced opens the fold at once, and the page
+// scrolls to where the setting is, not to where it was on the way.
+func TestSettingsJumpIntoAdvanced(t *testing.T) {
+	delete(sAdvOpen, "chat")
+	defer delete(sAdvOpen, "chat")
+	sh := newSettingsHarness(t, "chat", 740)
+	sh.frames(40)
+	const row = "Temporary Codex sessions in scheduled tasks"
+	if sh.tt.HasText(row) {
+		t.Fatal("Advanced is open before the jump")
+	}
+	sh.a.showSettings("chat", "settings-chat-codex-ephemeral-scheduled")
+	sh.frames(30)
+	r, ok := sh.tt.Find(row)
+	if !ok || r.Y < 40 || r.Y+r.H > 740 {
+		t.Fatalf("the setting jumped to is not in the window: %v %v", r, ok)
 	}
 }
 

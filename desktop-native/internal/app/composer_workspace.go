@@ -317,7 +317,8 @@ func cmpWsChipShrink(b ui.Element) {
 	b.MinWidth(26).Shrink(8).Clip()
 }
 
-// cmpWorkspace is the trigger and its card.
+// cmpWorkspace is the project's button, a folder until one is picked and
+// then its chip, and the project card that hangs from it.
 func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled bool) {
 	w := a.cmpWs()
 	if w.at.IsZero() {
@@ -344,7 +345,7 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 
 	if sel.locked && cur != nil {
 		// Once the thread has messages the project is settled: it is
-		// named in the More menu (cmpWsLockedRow), and the chip shows
+		// named in the + menu (cmpWsLockedRow), and the button shows
 		// only to say its host is down, with Reconnect.
 		if hostDown {
 			a.cmpWsLocked(c, p, cur, sel, isDefault, icon, hostID, hostDown)
@@ -353,32 +354,8 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	}
 
 	hasWs := sel.id != "" && cur != nil
-	active := hasWs || sel.artifacts
-	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select project"), disabled || w.picking)
-	fg := p.MutedForeground
-	if active {
-		fg = p.Foreground.Alpha(0.85)
-	}
-	if b.Hovered() && !disabled {
-		fg = p.Foreground
-	}
-	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
-	name, chipIcon, maxW := "", icon, float32(78)
-	if hasWs {
-		name, chipIcon, maxW = cmpWsChip(cur, icon)
-	}
-	cmpWsChipShrink(b)
-	b.Children(func() {
-		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
-		if hasWs && !isDefault {
-			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
-		}
-		if hostDown {
-			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
-		}
-	})
-
 	h := &w.p
+	b := a.cmpWsButton(c, p, cur, icon, isDefault, hostDown, disabled || w.picking)
 	_, wh := c.Size()
 	ab := b.Bounds()
 	const wsMinComfortH float32 = 460
@@ -421,7 +398,36 @@ func (a *App) cmpWorkspace(c *ui.Context, p *theme.Palette, key string, disabled
 	w.in = panel.Hovered()
 }
 
-// cmpWsLockedRow is the More menu's first row once the thread has
+// cmpWsButton is the project in the toolbar: a folder, and beside it the name
+// of a picked one (cur; nil with none).
+func (a *App) cmpWsButton(c *ui.Context, p *theme.Palette, cur *api.CmpWorkspace, icon *ui.SVG, isDefault, hostDown, disabled bool) ui.Element {
+	b := cmpAction(c, p, i18n.T("workspace.selectWorkspace", "Select project"), disabled)
+	bare := cur == nil || isDefault && !hostDown
+	fg := p.MutedForeground
+	if !bare {
+		fg = p.Foreground.Alpha(0.85)
+	}
+	if b.Hovered() && !disabled {
+		fg = p.Foreground
+	}
+	fg = fadeColor(b, cmpWsFgKey{}, fg, hoverDuration)
+	if bare {
+		return b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).Shrink(0).TextColor(fg) })
+	}
+	name, chipIcon, maxW := cmpWsChip(cur, icon)
+	cmpWsChipShrink(b)
+	return b.Children(func() {
+		ui.Icon(c, chipIcon).Size(13, 13).Shrink(0).TextColor(fg)
+		if !isDefault {
+			ui.Text(c, name).FontSize(11).FontWeight(500).LineHeight(1.3).MaxWidth(maxW).MinWidth(0).Shrink(1).MaxLines(1).Ellipsis("…").TextColor(fg)
+		}
+		if hostDown {
+			ui.Box(c).Size(4.875, 4.875).Radius(2.4375).Background(cmpAmber500).Shrink(0)
+		}
+	})
+}
+
+// cmpWsLockedRow is the + menu's project row once the thread has
 // messages (composer_more.go): the project it works in, muted, with the
 // locked chip's tooltip. It reports whether it drew.
 func (a *App) cmpWsLockedRow(c *ui.Context, p *theme.Palette, key string) bool {

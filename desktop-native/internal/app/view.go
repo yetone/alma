@@ -108,6 +108,7 @@ func (a *App) palette(c *ui.Context) *theme.Palette {
 // View builds the main window.
 func (a *App) View(c *ui.Context) {
 	a.looksBuilt(c) // idle_looks.go
+	c.CopyOnSelect(a.copiesOnSelect())
 	// The portrait theme.AlmaIcon draws follows Settings → App Icon however
 	// the setting arrived: this window, another, or another device.
 	if k, _ := a.settingAt("general.appIcon").(string); k != "" && k != theme.AppIconKey() {
@@ -149,6 +150,7 @@ func (a *App) View(c *ui.Context) {
 	a.shortcuts(c)
 	a.sbShortcuts(c)
 	a.rcSideFrame(c, p)   // another computer's sidebar beside an agent (rc_side.go)
+	a.rcAllFrame(c, p)    // the other computers of All computers (rc_allhosts.go)
 	a.sbNarrowCollapse(c) // sidebar_narrow.go
 	a.hdsBadgeSync()      // hds_state.go: the Dock badge counts threads that need you
 	a.qwNtRouteSync()     // nt_route.go: the thread on screen puts its notification away
@@ -196,11 +198,11 @@ func (a *App) View(c *ui.Context) {
 	a.cvAppOverlays(c, p)
 	a.pjOverlays(c, p)
 	a.leadHandoffDialog(c, p)
-	a.polOverlays(c, p)  // mermaid expand panel (pol_mermaid_ui.go)
 	a.azIgOverlay(c, p)  // infographic fullscreen (az_infographic.go)
 	a.qwPlOverlays(c, p) // plugin input box, quick pick, confirm (qw_pl_dialogs.go)
 	a.qwPaOverlays(c, p) // prompt apps manager, editor, history (qw_pa_hooks.go)
 	a.rcSideOverlays(c, p)
+	a.rcAllOverlays(c, p)    // rc_allhosts.go
 	a.ux34DockOverlays(c, p) // ux34_side_home.go
 	a.rcOverlays(c, p)       // this computer's dialogs over the Alma side (rc_host.go)
 	if !a.gwcHideChrome() {
@@ -225,6 +227,7 @@ func (a *App) shortcuts(c *ui.Context) {
 	a.ux15Shortcuts(c) // ⌘K, ⌘⇧[ ⌘⇧], ⌘⇧M, ⌘Z after a delete (ux15_keys.go)
 	a.menusSync()      // global shortcuts, tray, Dock (menus_sys.go)
 	a.cvShortcuts(c)   // mouse back/forward (chatview_route.go)
+	a.ibxShortcuts(c)  // ibx_keys.go
 	a.hdsShortcuts(c)  // ⌘⇧A Alma/Herdr, side paths (hds_state.go)
 	a.gb1Frame()       // $pageview on a route change, loading watchdog (gb1_analytics.go)
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -240,6 +243,7 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.armedDelete = ""
 		case a.menu != nil:
 			a.menu = nil
+		case a.apLeaveFull(): // an artifact or a diagram full screen (ap_panel.go)
 		case a.selectMode:
 			a.sbLeaveSelect()
 		case a.c1ArtPptEscape(c): // pptx design mode (c1_art_ppt.go)
@@ -249,6 +253,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		case a.bpFocusActive(): // bp_focus.go
 			a.bpFocusEsc()
 		case a.n3aReplyEscape(): // the focused composer's reply (n3a_reply.go)
+		case a.ibxEscape(): // ibx_keys.go
 		case a.ux1EscStop(): // last: Esc stops the open thread's turn (ux1_stop.go)
 		}
 	}

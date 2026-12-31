@@ -241,6 +241,11 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun macIdentity(): me.yetone.alma.pairing.MacIdentity? = me.yetone.alma.pairing.MacIdentity.of(check(backend.get("/api/health")).json)
 
+    /** How the computer's sign-in to the relay stands (GET
+     *  /api/mobile-relay/sign-in); 404 from an Alma before 0.4.3192. */
+    suspend fun relaySignIn(): me.yetone.alma.settings.RelaySignIn? =
+        me.yetone.alma.settings.RelaySignIn.of(check(backend.get("/api/mobile-relay/sign-in")).json)
+
     /** The computer's own Alma update: what it runs, and what its updater has. */
     suspend fun desktopUpdate(): DesktopUpdate = DesktopUpdate.from(check(backend.get("/api/update/status")).json)
 

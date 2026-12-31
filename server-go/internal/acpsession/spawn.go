@@ -103,6 +103,13 @@ func (a *ModelAgent) SessionSystemPrompt() string {
 	return ""
 }
 
+// SessionEphemeral reports whether the agent doesn't save the session, so
+// that a later process has nothing to resume.
+func (a *ModelAgent) SessionEphemeral() bool {
+	m := a.Provider.Model()
+	return m != nil && m.Ephemeral()
+}
+
 // SessionCancel implements Agent.
 func (a *ModelAgent) SessionCancel(sessionID string) {
 	if m := a.Provider.Model(); m != nil {
@@ -164,6 +171,7 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		// An agent that takes a system prompt gets Alma's as its own append,
 		// not as "System:" user text it would file the session under.
 		SystemPromptAppend: true,
+		Ephemeral:          req.Config.Ephemeral,
 		PersistSession:     true,
 		Stderr:             o.Stderr,
 		Spawn:              o.Spawn,

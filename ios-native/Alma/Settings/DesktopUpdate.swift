@@ -253,13 +253,19 @@ private struct DesktopRestartConfirmation: ViewModifier {
     }
 }
 
-/// A small dot on the Settings button while the computer has an update.
+/// A small dot on the Settings button while the computer has an update, or
+/// needs signing in to the relay again.
 struct DesktopUpdateDot: ViewModifier {
     @AppEnvironment private var app
 
+    private var needed: Bool {
+        if app.relaySignIn?.needsSignIn == true { return true }
+        return app.desktopUpdate?.needsAttention == true && app.desktopRestarting == nil
+    }
+
     func body(content: Content) -> some View {
         content.overlay(alignment: .topTrailing) {
-            if app.desktopUpdate?.needsAttention == true, app.desktopRestarting == nil {
+            if needed {
                 Circle()
                     .fill(Theme.accent)
                     .frame(width: 7, height: 7)

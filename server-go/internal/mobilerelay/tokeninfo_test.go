@@ -64,7 +64,7 @@ func TestExpiredTokenErrorFrameAnd4401Backoff(t *testing.T) {
 		t.Fatalf("error frame lost expiry hint: %v", c.lastError)
 	}
 
-	rc := &relayConn{cancel: func() {}, out: newWSWriter(), hbStop: make(chan struct{})}
+	rc := &relayConn{cancel: func() {}, out: newWSWriter(), hbStop: make(chan struct{}), key: expired}
 	c.conn = rc
 	c.stopped = false
 	c.onClose(rc, relayCloseBadToken, "Relay token required")

@@ -12,16 +12,27 @@ import SwiftUI
 
 struct ChatFilePart: View {
     let part: Part
+    var look = SentFileCard.Look.reply
 
     var body: some View {
         let name = Self.name(part)
         if (part.url ?? "").isEmpty {
-            FileChip(name: name, mediaType: part.mediaType ?? "")
+            if case .bubble(let ink) = look {
+                FileWords(name: name, mediaType: part.mediaType ?? "", ink: ink, muted: ink.opacity(0.6)).frame(minHeight: 28)
+            } else {
+                FileChip(name: name, mediaType: part.mediaType ?? "")
+            }
         } else if Self.isVideo(part) {
             ChatVideoCard(url: part.url ?? "", name: name)
         } else {
-            SentFileCard(name: name, route: part.url ?? "")
-                .accessibilityIdentifier("chat.file")
+            Group {
+                if look.isRow {
+                    SentFileCard(name: name, route: part.url ?? "").replySurface()
+                } else {
+                    SentFileCard(name: name, route: part.url ?? "", look: look)
+                }
+            }
+            .accessibilityIdentifier("chat.file")
         }
     }
 
@@ -82,16 +93,25 @@ struct ChatVideoCard: View {
     @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.herdrComputer) private var computer
     @State private var aspect: CGFloat = 16 / 9
-    @State private var loading = false
+    /// Bringing over what isn't a file of the computer's (a data: URL).
+    @State private var reading = false
     @State private var failure: String?
+    @State private var onScreen = false
 
-    /// Clips already brought over this session, by url: scrolled back to,
-    /// one plays again without fetching.
+    /// Clips written out this session, by url: scrolled back to, one plays
+    /// again at once. A computer's are SentDownloads' to keep.
     @MainActor private static var copies: [String: URL] = [:]
 
     private let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
 
+    private var path: String? { AlmaAPI.backendImagePath(for: url) }
+
     var body: some View {
+        let item = path.flatMap { SentDownloads.shared[SentDownloads.key(computer, $0, in: app)] }
+        let loading = reading || item?.phase == .running
+        // One that goes on by itself after a failure has moved past it.
+        let failure = loading ? nil : failure
+        let note = failure ?? item?.note
         ZStack {
             Button(action: play) {
                 ZStack {
@@ -111,8 +131,8 @@ struct ChatVideoCard: View {
                         }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    Text(failure ?? name)
-                        .font(.caption2)
+                    Text(note ?? name)
+                        .font(.caption2.monospacedDigit())
                         .foregroundStyle(Theme.Text.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -122,28 +142,31 @@ struct ChatVideoCard: View {
                 .contentShape(shape)
             }
             .buttonStyle(.pressable)
-            .disabled(loading)
+            .disabled(reading)
             // On the button itself (not a wrapper around it), so it reads
             // and is found as one button.
             .accessibilityLabel(Text(name))
-            .accessibilityValue(Text(failure ?? (loading ? String(localized: "Loading…") : "")))
+            .accessibilityValue(Text(note ?? (loading ? String(localized: "Loading…") : "")))
             .accessibilityHint(Text("Plays the video"))
             .accessibilityIdentifier("chat.video")
         }
         .aspectRatio(aspect, contentMode: .fit)
         .frame(maxWidth: 300, maxHeight: 380)
         .clipShape(shape)
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
     }
 
     private func play() {
-        guard !loading else { return }
+        guard !reading else { return }
+        if let path, let app { return play(path, of: app) }
         Haptics.selection()
         if let copy = Self.copies[url], FileManager.default.fileExists(atPath: copy.path) {
             start(copy)
             return
         }
         // A video on the open web streams; one on the Mac comes over the link.
-        if AlmaAPI.backendImagePath(for: url) == nil, !url.hasPrefix("data:"), let remote = URL(string: url), remote.scheme?.hasPrefix("http") == true {
+        if path == nil, !url.hasPrefix("data:"), let remote = URL(string: url), remote.scheme?.hasPrefix("http") == true {
             start(remote)
             return
         }
@@ -151,20 +174,43 @@ struct ChatVideoCard: View {
             failure = String(localized: "Not connected to your computer.")
             return
         }
-        loading = true
+        reading = true
         failure = nil
         Task {
-            defer { loading = false }
+            defer { reading = false }
             do {
                 let data = try await api.imageData(url: url)
                 let copy = try Self.write(data, name: name)
                 Self.copies[url] = copy
                 start(copy)
             } catch is CancellationError {
-            } catch let e as APIError where e.status == 404 {
-                failure = String(localized: "This file is no longer on your computer.")
             } catch {
                 failure = error.localizedDescription
+            }
+        }
+    }
+
+    /// The computer's clip: a tap while it comes holds it, the next goes on.
+    private func play(_ path: String, of app: AppModel) {
+        let downloads = SentDownloads.shared
+        if let item = downloads[SentDownloads.key(computer, path, in: app)], item.phase == .running {
+            // Not the second tap of a double one.
+            guard item.startedAt < .now - 0.6 else { return }
+            Haptics.selection()
+            downloads.pause(item)
+            return
+        }
+        Haptics.selection()
+        failure = nil
+        let item = downloads.start(name: name, route: path, on: computer, in: app)
+        let run = item.run
+        Task {
+            if let file = await run?.value {
+                // Left meanwhile: it is here, for the next tap.
+                if onScreen, UIApplication.shared.applicationState == .active { start(file) }
+            } else if item.phase == .failed {
+                Haptics.notify(.error)
+                failure = item.error
             }
         }
     }

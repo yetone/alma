@@ -166,11 +166,17 @@ func TestAsks(t *testing.T) {
 	ask_(t)
 	db := testDB(t)
 	d := &Dispatcher{DB: func() *sql.DB { return db }}
-	if !d.Asks("") || !d.Asks("t1") {
+	if !d.Asks("") || !d.Asks("t1") || d.AutoApprove() {
 		t.Fatal("a plain chat does not ask")
 	}
+	if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', '{"security":{"autoApproveToolRequests":true}}')`); err != nil {
+		t.Fatal(err)
+	}
+	if d.Asks("") || !d.AutoApprove() {
+		t.Fatal("everything is approved, and the clients are not told why")
+	}
 	t.Setenv("ALMA_TOOL_APPROVAL", "auto")
-	if d.Asks("") || d.Asks("t1") {
+	if d.Asks("") || d.Asks("t1") || d.AutoApprove() {
 		t.Fatal("a headless server that approves by itself asks")
 	}
 }
@@ -279,4 +285,37 @@ func TestDefaultModeAnswersWaiting(t *testing.T) {
 	d.Respond(mineID, false)
 	wait(t, harsh)
 	wait(t, mine)
+}
+
+// A request of no chat follows the default too: with full access it runs, and
+// one that waits is answered when full access is picked.
+func TestDefaultModeWithoutAChat(t *testing.T) {
+	ask_(t)
+	db := testDB(t)
+	if _, err := db.Exec(`CREATE TABLE tool_approval_grants (policy_key TEXT PRIMARY KEY, thread_id TEXT NOT NULL, granted_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	d := &Dispatcher{DB: func() *sql.DB { return db }}
+	rec, _ := listen(d)
+	const in = `{"source":"acp","toolName":"Write","input":{"path":"a.txt"}}`
+	set := func(mode string) {
+		t.Helper()
+		if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, `{"security":{"defaultToolMode":"`+mode+`"}}`); err != nil {
+			t.Fatal(err)
+		}
+		d.DefaultModeSet()
+	}
+	waiting := ask(t, d, context.Background(), in)
+	shown(t, rec)
+	set(ModeAuto)
+	if n := len(d.Pending()); n != 1 {
+		t.Fatalf("%d cards wait under auto, want 1", n)
+	}
+	set(ModeBypass)
+	if got := wait(t, waiting); !got.Approved {
+		t.Fatalf("waiting when full access was picked: %+v", got)
+	}
+	if got := wait(t, ask(t, d, context.Background(), in)); !got.Approved || len(d.Pending()) != 0 {
+		t.Fatalf("asked for with full access: %+v", got)
+	}
 }

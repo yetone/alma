@@ -1,7 +1,6 @@
 package app
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -247,23 +246,7 @@ func (a *App) inboxWake() {
 // inboxHeader is the Working group's row: chevron, spinner, label, count.
 func (a *App) inboxHeader(c *ui.Context, p *theme.Palette, n int) {
 	label := i18n.T("sidebar.working", "Working")
-	b := ui.ButtonBase(c.Key("inbox-working")).Radius(radiusXl).Padding(4.875, 9.75).Gap(6.5).AlignItems(ui.Center).Label(label).Margin(0, 0, 3.25, 0)
-	fg := p.MutedForeground
-	if b.Hovered() {
-		fg = p.Foreground
-	}
-	b.Transition(colorFade(hoverDuration))
-	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	b.Children(func() {
-		ch := sbIChevronRight
-		if inbox.open {
-			ch = sbIChevronDown
-		}
-		ui.Icon(c, ch).Size(12, 12).TextColor(fg).Shrink(0)
-		ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg)
-		ui.Spinner(c).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
-		ui.Text(c, strconv.Itoa(n)).FontSize(10).LineHeight(1.3).FontFeatures("tnum").TextColor(fg).NoWrap()
-	})
+	b := sbHeadRow(ui.ButtonBase(c.Key("inbox-working"))).Margin(0, 0, sbHeadUnder(), 0).Label(label) // sidebar_head.go
 	if b.Clicked() {
 		inbox.open = !inbox.open
 		inbox.shut = ""
@@ -276,4 +259,13 @@ func (a *App) inboxHeader(c *ui.Context, p *theme.Palette, n int) {
 			inbox.shut = a.current
 		}
 	}
+	if b.Hovered() {
+		b.Background(sbHoverFill(p))
+	}
+	b.Transition(colorFade(200 * time.Millisecond))
+	b.Children(func() {
+		sbHeadLead(c, p, inbox.open, func() { ui.Spinner(c).Size(sbHeadGlyph, sbHeadGlyph).TextColor(p.MutedForeground) })
+		sbHeadName(c, p, label).Grow(1)
+		sbHeadCount(c, p, n).MarginStart(6)
+	})
 }

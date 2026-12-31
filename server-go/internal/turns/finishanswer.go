@@ -43,6 +43,9 @@ type FinishFacts struct {
 	// (active or not).
 	ChannelMapped bool
 	ChannelWhy    string
+	// ReportedInMain: a background run of the personal agent, whose result
+	// the main conversation tells the user.
+	ReportedInMain bool
 	// CronFor: the thread's metadata.cronFor is truthy (a cron turn's quiet
 	// completion).
 	CronFor    bool
@@ -195,6 +198,9 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 		// turn by its source alone (the attached mapping is not counted).
 		if src, _ := e.Source.(string); facts.ChannelMapped || (e.HasSource && isChannelSource(src)) {
 			c.Set("channelMapped", true)
+		}
+		if facts.ReportedInMain {
+			c.Set("reportedInMain", true)
 		}
 		if quiet {
 			c.Set("quiet", true)

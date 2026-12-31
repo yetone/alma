@@ -267,28 +267,43 @@ func (h *hubSession) state(snapshot, followed, host bool) (*hubState, error) {
 	return st, nil
 }
 
+type followerInfo struct {
+	stops        bool
+	follower     string
+	botID        string
+	roomThreadID string
+}
+
 // follower is who follows thread's chats: stops says chats are followed at
 // all (onTaskStopped); follower "" is null.
-func (h *hubSession) follower(thread string) (stops bool, follower string, err error) {
+func (h *hubSession) follower(thread string) (followerInfo, error) {
 	a := jsonx.NewObject()
 	a.Set("thread", thread)
 	o, err := h.op("follower", a, false)
 	if err != nil {
-		return false, "", err
+		return followerInfo{}, err
 	}
-	stops, _ = o.Val("stops").(bool)
+	var fi followerInfo
+	fi.stops, _ = o.Val("stops").(bool)
 	switch f := o.Val("follower").(type) {
 	case nil:
 	case string:
-		follower = f
+		fi.follower = f
 	default:
-		return false, "", errHubDefer
+		return followerInfo{}, errHubDefer
 	}
-	return stops, follower, nil
+	if b, ok := o.Val("botId").(string); ok {
+		fi.botID = b
+	}
+	if r, ok := o.Val("roomThreadId").(string); ok {
+		fi.roomThreadID = r
+	}
+	return fi, nil
 }
 
 type taskWatch struct {
 	pane, thread, task, workspace, workspaceID, agent string
+	botID, roomThreadID, account                      string
 	opts                                              watchOptions // G141: the follow's
 }
 
@@ -300,6 +315,15 @@ func (h *hubSession) watch(w taskWatch) error {
 	o.Set("workspace", w.workspace)
 	o.Set("workspaceId", w.workspaceID)
 	o.Set("agent", w.agent)
+	if w.botID != "" {
+		o.Set("botId", w.botID)
+	}
+	if w.roomThreadID != "" {
+		o.Set("roomThreadId", w.roomThreadID)
+	}
+	if w.account != "" {
+		o.Set("account", w.account)
+	}
 	if w.opts.hasNudge {
 		o.Set("nudgeMs", w.opts.nudgeMs)
 	}
@@ -407,6 +431,8 @@ func (s *Service) registerB88(r *router.Registry) {
 	r.Handle(http.MethodDelete, "/api/herdr/live-activity", Group, false, s.deleteLiveActivity)
 	r.Handle(http.MethodPost, "/api/herdr/task", Group, true, s.task)
 	r.Handle(http.MethodPost, "/api/herdr/follow", Group, true, s.follow)
+	r.Handle(http.MethodPost, "/api/herdr/handoff", Group, true, s.handoffRoute)
+	r.Handle(http.MethodGet, "/api/herdr/failover-candidates", Group, false, s.failoverCandidatesRoute)
 	r.Handle(http.MethodPost, "/api/herdr/answer", Group, true, s.answer)
 	r.Handle(http.MethodPost, "/api/herdr/restart-agent", Group, true, s.restartAgentRoute)
 	r.Handle(http.MethodPost, "/api/herdr/permission-mode", Group, true, s.permissionModeRoute)
@@ -574,7 +600,7 @@ func followRefusal(thread, follower string) *jsonx.Object {
 // taskAgents are the kinds a herdr tab can start (electron/herdr/installed-agents.ts
 // HERDR_AGENT_KINDS), so `alma herdr new --agent omp` opens what the New Tab
 // menu does (Discord: morosoph).
-var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok"}
+var taskAgents = []string{"claude", "codex", "pi", "omp", "amp", "opencode", "devin", "hermes", "agy", "grok", "codebuddy"}
 
 // task is POST /api/herdr/task: a task for a herdr chat.
 func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
@@ -584,7 +610,7 @@ func (s *Service) task(w http.ResponseWriter, r *http.Request, body []byte, over
 	}
 	agent := trimmedStr(b.Val("agent"))
 	if agent != "" && !slices.Contains(taskAgents, agent) {
-		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy or grok")
+		rpcError(w, r, 400, "bad_request", "agent is claude, codex, pi, omp, amp, opencode, devin, hermes, agy, grok or codebuddy")
 		return nil
 	}
 	h := s.session(r)
@@ -686,6 +712,10 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 		callerPane = trimmedStr(b.Val("callerPane"))
 	}
 	newWorkspace := b.Val("new_workspace") == true || b.Val("newWorkspace") == true
+	worktreeBase := trimmedStr(b.Val("worktree_base"))
+	if worktreeBase == "" {
+		worktreeBase = trimmedStr(b.Val("worktreeBase"))
+	}
 	result, err = h.sendTask(taskRequest{
 		text:            text,
 		pane:            pane,
@@ -695,29 +725,45 @@ func (s *Service) startTask(h *hubSession, b *jsonx.Object, followTask *string) 
 		title:           trimmedStr(b.Val("title")),
 		args:            args,
 		newWorkspace:    newWorkspace,
+		worktree:        b.Val("worktree") == true,
+		worktreeBase:    worktreeBase,
+		account:         trimmedStr(b.Val("account")),
+		env:             sanitizeAgentEnv(b.Val("env")),
 		callerWorkspace: callerWorkspace,
 		callerPane:      callerPane,
 		parentPane:      normalizePaneRef(trimmedStr(b.Val("parent_pane"))),
+		leadPane:        normalizePaneRef(trimmedStr(b.Val("lead_pane"))),
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	stops, follower := false, ""
+	var fi followerInfo
 	if jsTrim(text) != "" {
-		if stops, follower, err = h.follower(thread); err != nil {
+		if fi, err = h.follower(thread); err != nil {
 			log.Printf("[herdr] task %s: who follows it: %v", result.pane, err)
-			stops, follower = false, ""
+			fi = followerInfo{}
 		}
-		if !stops {
-			follower = ""
+		if !fi.stops {
+			fi.follower = ""
 		}
 	}
+	stops, follower := fi.stops, fi.follower
 	if follower != "" {
 		task := text
 		if followTask != nil {
 			task = *followTask
 		}
-		err := h.watch(taskWatch{pane: result.pane, thread: follower, task: task, workspace: result.ws, workspaceID: result.wsID, agent: result.agent})
+		err := h.watch(taskWatch{
+			pane:         result.pane,
+			thread:       follower,
+			task:         task,
+			workspace:    result.ws,
+			workspaceID:  result.wsID,
+			agent:        result.agent,
+			botID:        fi.botID,
+			roomThreadID: fi.roomThreadID,
+			account:      trimmedStr(b.Val("account")),
+		})
 		if err != nil {
 			log.Printf("[herdr] task %s: follow: %v", result.pane, err)
 		}
@@ -783,16 +829,17 @@ func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, ov
 		return nil
 	}
 	thread, _ := b.Val("thread_id").(string)
-	follower := ""
+	var fi followerInfo
 	if thread != "" {
-		stops, f, err := h.follower(thread)
+		got, err := h.follower(thread)
 		if err != nil {
 			return hubFailed(w, r, err)
 		}
-		if stops {
-			follower = f
+		if got.stops {
+			fi = got
 		}
 	}
+	follower := fi.follower
 	if refusal := followRefusal(thread, follower); refusal != nil {
 		o := jsonx.NewObject()
 		o.Set("error", refusal)
@@ -855,7 +902,17 @@ func (s *Service) follow(w http.ResponseWriter, r *http.Request, body []byte, ov
 		httpx.JSON(w, r, 200, o)
 		return nil
 	}
-	if err := h.watch(taskWatch{pane: pane, thread: follower, task: task, workspace: label, workspaceID: p.workspace, agent: agent, opts: opts}); err != nil {
+	if err := h.watch(taskWatch{
+		pane:         pane,
+		thread:       follower,
+		task:         task,
+		workspace:    label,
+		workspaceID:  p.workspace,
+		agent:        agent,
+		botID:        fi.botID,
+		roomThreadID: fi.roomThreadID,
+		opts:         opts,
+	}); err != nil {
 		return hubFailed(w, r, err)
 	}
 	reply(true)
@@ -1106,7 +1163,7 @@ func (s *Service) restartAgentRoute(w http.ResponseWriter, r *http.Request, body
 					s.Runtime.Sources.Readers.ClearPaneHealth(pane)
 				}
 				if s.Runtime.Sleep != nil {
-					s.Runtime.Sleep.Wake(pane, -1)
+					s.Runtime.SleepOf(pane).Wake(pane, -1)
 				}
 			}
 			run.session, run.err = h.restartAgentWithOptions(pane, then, fallbackAgent, fallbackSession, permMode)
@@ -1161,7 +1218,7 @@ func (s *Service) permissionModeRoute(w http.ResponseWriter, r *http.Request, bo
 		return nil
 	}
 	if s.Runtime != nil && s.Runtime.Sleep != nil {
-		updated, err := s.Runtime.Sleep.SetPermissionMode(pane, mode)
+		updated, err := s.Runtime.SleepOf(pane).SetPermissionMode(pane, mode)
 		if err != nil {
 			return hubFailed(w, r, err)
 		}

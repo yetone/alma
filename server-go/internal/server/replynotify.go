@@ -33,6 +33,11 @@ func (s *Server) replyNotify(threadID, messageID, overview string) {
 		if db == nil {
 			return
 		}
+		if s.inbox != nil {
+			if err := s.inbox.replied(ctx, db, threadID, messageID, overview, 0); err != nil && !errors.Is(err, errReplyNotifyNode) {
+				log.Printf("[Inbox] thread %s: %v", threadID, err)
+			}
+		}
 		phones, err := mobilepush.PairedPhones(ctx, db)
 		if err != nil {
 			log.Printf("[notifications] thread %s: paired phones: %v", threadID, err)

@@ -21,10 +21,10 @@ import (
 // aboutAlign is where Settings → About puts its edges, in DIPs.
 type aboutAlign struct {
 	// Right edges: each row's button, select or switch.
-	CheckRight, SelectRight, RestartRight, DownloadRight, SupportRight, FeedbackRight, DiscordRight float32
+	CheckRight, SelectRight, RestartRight, DownloadRight, MobileRight, SupportRight, FeedbackRight, DiscordRight float32
 	// Left edges: the rows' titles, and Advanced's caption (its toggle's
 	// left plus sgRule+sgCardPadX).
-	VersionLeft, StatusLeft, LastLeft, ScheduleLeft, RestartLeft, AdvancedLeft, SupportLeft, FeedbackLeft, DiscordLeft float32
+	VersionLeft, StatusLeft, LastLeft, ScheduleLeft, RestartLeft, AdvancedLeft, MobileLeft, SupportLeft, FeedbackLeft, DiscordLeft float32
 }
 
 func edgeOf(t *testing.T, tt *ui.Tester, s string, right bool) float32 {
@@ -72,6 +72,7 @@ func drawAbout(t *testing.T, mode string) (*ui.Tester, aboutAlign) {
 		SelectRight:   edgeOf(t, tt, "Every 30 minutes", true),
 		RestartRight:  edgeOf(t, tt, "Restart automatically after updating", true),
 		DownloadRight: edgeOf(t, tt, "Download updates automatically", true),
+		MobileRight:   edgeOf(t, tt, "Android", true),
 		SupportRight:  edgeOf(t, tt, "Start a chat", true),
 		FeedbackRight: edgeOf(t, tt, "Send feedback", true),
 		DiscordRight:  edgeOf(t, tt, "Join Discord", true),
@@ -81,6 +82,7 @@ func drawAbout(t *testing.T, mode string) (*ui.Tester, aboutAlign) {
 		ScheduleLeft:  edgeOf(t, tt, "Check for updates", false),
 		RestartLeft:   edgeOf(t, tt, "Restart automatically after updating", false),
 		AdvancedLeft:  edgeOf(t, tt, "Advanced", false) + sgRule + sgCardPadX, // the toggle's padding
+		MobileLeft:    edgeOf(t, tt, "Mobile app", false),
 		SupportLeft:   edgeOf(t, tt, "Official support", false),
 		FeedbackLeft:  edgeOf(t, tt, "Feedback", false),
 		DiscordLeft:   edgeOf(t, tt, "Discord community", false),
@@ -116,10 +118,10 @@ func TestAboutSettingsShareOneGrid(t *testing.T) {
 				}
 			}
 		}
-		same("right edges (check, select, restart switch, download switch, support, feedback, Discord)",
-			m.CheckRight, m.SelectRight, m.RestartRight, m.DownloadRight, m.SupportRight, m.FeedbackRight, m.DiscordRight)
-		same("left edges (version, status, last checked, schedule, restart, Advanced, support, feedback, Discord)",
-			m.VersionLeft, m.StatusLeft, m.LastLeft, m.ScheduleLeft, m.RestartLeft, m.AdvancedLeft, m.SupportLeft, m.FeedbackLeft, m.DiscordLeft)
+		same("right edges (check, select, restart switch, download switch, Android, support, feedback, Discord)",
+			m.CheckRight, m.SelectRight, m.RestartRight, m.DownloadRight, m.MobileRight, m.SupportRight, m.FeedbackRight, m.DiscordRight)
+		same("left edges (version, status, last checked, schedule, restart, Advanced, Mobile app, support, feedback, Discord)",
+			m.VersionLeft, m.StatusLeft, m.LastLeft, m.ScheduleLeft, m.RestartLeft, m.AdvancedLeft, m.MobileLeft, m.SupportLeft, m.FeedbackLeft, m.DiscordLeft)
 		if dir == "" {
 			continue
 		}

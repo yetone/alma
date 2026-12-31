@@ -31,9 +31,21 @@ don't go on to read Alma's own program files or change other settings.
 
 ### Window layout
 
-- **Sidebar** (left, Cmd/Ctrl+B hides it). At the top, a switch between
-  **Alma** (your chats) and **Herdr** (coding agents running in terminals —
-  Claude Code, Codex and others), Cmd/Ctrl+Shift+A flips it.
+- **Sidebar** (left, Cmd/Ctrl+B hides it). At the top, a switch between the
+  **Inbox** (what waits for you), **Alma** (your chats) and **Herdr** (coding
+  agents running in terminals — Claude Code, Codex and others);
+  Cmd/Ctrl+Shift+A flips between Alma and Herdr. At the foot,
+  Settings and, on the Herdr side, **Boards** and **Legion** as icons, and at
+  the right the computer the sidebar shows: click it to switch to another or
+  add one.
+  - Inbox: everything that waits for the user, from Alma chats, bots and
+    Herdr agents, one row for each conversation. **Needs you** has questions,
+    tools waiting to be allowed and agents stopped at a choice; a row leaves
+    when it is answered. **To read** has replies that finished while nobody
+    looked; a row leaves when it is read. The number on the tab counts Needs
+    you only. The chat is read and answered on the right without leaving
+    the inbox; **Open chat** goes to it. Keys: ↑ ↓ move, 1–9 pick an answer,
+    Enter sends it, E done, H later, U keep unread, Cmd/Ctrl+Z undo.
   - Alma side: **Pinned** (up to three threads, pin one from its menu with
     "Pin to sidebar"), **Favorites**, then chats grouped by project. A
     project shows its recent chats; "Show all · N more" expands it.
@@ -49,6 +61,9 @@ don't go on to read Alma's own program files or change other settings.
     the open one); both fold away at the bottom of the list. Later ends at its
     time or when the agent asks something; Done ends when there is new work, a
     question or a message to it, or with "Back to list" in its menu.
+    The filter icon beside the switch shows one workspace, or Unread only;
+    its **Group and sort** has the grouping, the sorting and **Workspace
+    style** (Filter icon, Chips, Cards, Deck, Dropdown, Tree).
 - **Chat** (middle): the conversation. Cmd/Ctrl+Alt+↑/↓ jumps between your
   prompts; Cmd/Ctrl+Alt+S opens a **Side chat** — a side question with this
   chat's context, in the workspace panel beside it. Several can be open at
@@ -198,7 +213,9 @@ Sections, top to bottom, with what each holds:
   `alma usage --since 1d --by model` (or `--by day`) prints the same numbers;
   that one command answers "how much did this use", no need to open the
   database or the app's files.
-- **About** — version and updates (Check for updates).
+- **About** — version and updates (Check for updates), and Mobile app: the
+  QR codes and links to install Alma for iPhone (TestFlight) and Android
+  (APK, also at https://alma.now/android).
 
 The search field at the top of Settings filters sections by name.
 

@@ -111,7 +111,7 @@ func (a *App) e1MentionActions(c *ui.Context, p *theme.Palette, s *artState, r *
 		fb1StreamdownMd(&st.th, p) // fb1_markdown.go
 		st.md.Theme = &st.th
 		st.md.CodeBlock, st.md.Code, st.md.OnLink, st.md.LoadImage = a.md.CodeBlock, a.md.Code, a.md.OnLink, a.md.LoadImage
-		st.md.OnLinkClick = a.md.OnLinkClick
+		st.md.OnLinkClick, st.md.CodeClick = a.md.OnLinkClick, a.md.CodeClick
 		st.md.Math, st.md.InlineMath = a.md.Math, a.md.InlineMath
 		a.w1MentionTxBlock(p, &st.md) // w1_selection.go: translations read in place
 		st.mdOK, st.dark = true, p.Dark

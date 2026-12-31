@@ -139,23 +139,18 @@ func (a *App) ux42Filter(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	title := i18n.T("sidebar.contextMenu.spaceTitle", "Workspaces and projects")
-	ui.Box(c).Width(4.875).Shrink(0)
-	b := ui.ButtonBase(c.Key("ux42-trigger")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(title).Tooltip(title)
+	var b ui.Element
 	if label != "" {
 		icon := luFolderTree
 		if a.ux72Cur() != nil {
 			icon = luLayers
 		}
+		ui.Box(c).Width(4.875).Shrink(0)
+		b = ui.ButtonBase(c.Key("ux42-trigger")).Shrink(0).Gap(4.875).AlignItems(ui.Center).Label(title).Tooltip(title)
 		a.sbmoPillLook(c, p, b, icon, label)
 	} else {
-		fg := p.MutedForeground.Alpha(0.8)
-		if b.Hovered() || ux42.open {
-			fg = p.Foreground
-			b.Background(p.Foreground.Alpha(0.08))
-		}
-		b.Size(22.75, 22.75).Radius(999).Justify(ui.Center).Transition(colorFade(hoverDuration)).Children(func() {
-			ui.Icon(c, luLayers).Size(12, 12).TextColor(fg)
-		})
+		a.sbFootGap(c)
+		b = footIcon(c, p, "ux42-trigger", luLayers, title, ux42.open, nil)
 	}
 	if b.Clicked() {
 		ux42.open = !ux42.open

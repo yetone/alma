@@ -6,7 +6,7 @@ package app
 // thread's metadata.scheduledSend and sends it (electron/scheduledSend.ts),
 // so it goes out with the window closed, and every window and phone sees it.
 //
-//   - the composer's More menu has Schedule a send…: a dialog with the
+//   - the composer's + menu has Schedule a send…: a dialog with the
 //     message (the draft, else "Continue") and when — a few presets, or a
 //     date and a time (a time already past today means tomorrow);
 //   - while one is set, a banner over the composer says what goes out when,

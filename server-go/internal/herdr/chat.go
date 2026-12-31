@@ -68,7 +68,7 @@ func (s *Service) transcript(w http.ResponseWriter, r *http.Request, withDetail 
 // what the phone draws from it, GET /api/herdr/sent serves from too.
 func chatFormat(format string) bool {
 	switch format {
-	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok:
+	case herdrtranscript.Claude, herdrtranscript.Pi, herdrtranscript.Codex, herdrtranscript.Agy, herdrtranscript.OpenCode, herdrtranscript.Grok, herdrtranscript.CodeBuddy:
 		return true
 	}
 	return false

@@ -292,12 +292,12 @@ internal fun permissionSectionItems(pane: HerdrPane, busy: Boolean, onSelect: (S
 
 /** `StatusAccessory(...).id(status).transition(.blurReplace)`. */
 @Composable
-internal fun StatusTransition(status: AgentStatus?, note: RowNote? = null) {
+internal fun StatusTransition(status: AgentStatus?, note: RowNote? = null, inRow: Boolean = false) {
     AnimatedContent(
         status to note,
         transitionSpec = { (fadeIn(Motion.snappy()) + scaleIn(Motion.snappy(), initialScale = 0.9f)) togetherWith fadeOut(Motion.snappy()) },
         label = "status",
-    ) { (s, n) -> if (s != null) StatusAccessory(s, n) }
+    ) { (s, n) -> if (s != null) StatusAccessory(s, n, inRow) }
 }
 
 /** A small monochrome mark for the agent in a pane, set before a row's
@@ -323,9 +323,9 @@ fun AgentGlyph(agent: String?, tint: androidx.compose.ui.graphics.Color = Theme.
  *  row's tint. */
 @Composable
 fun AgentMenuMark(agent: AgentKind, size: androidx.compose.ui.unit.Dp = 22.dp) {
-    // Grok's mark is one ink: black on a dark menu would vanish, so it
-    // takes the row's text colour.
-    val ink = if (agent == AgentKind.Grok) ColorFilter.tint(androidx.compose.material3.LocalContentColor.current) else null
+    // Grok's and CodeBuddy's marks are one ink: black on a dark menu would
+    // vanish, so they take the row's text colour.
+    val ink = if (agent == AgentKind.Grok || agent == AgentKind.CodeBuddy) ColorFilter.tint(androidx.compose.material3.LocalContentColor.current) else null
     Image(painterResource(agent.menuDrawable), null, Modifier.size(size), contentScale = ContentScale.Fit, colorFilter = ink)
 }
 
@@ -357,6 +357,8 @@ internal fun AgentListPage(
     embedded: Boolean = false,
     /** For a list whose rows change places by themselves. */
     hand: ListHand? = null,
+    /** Told whether the bar had room for the title. */
+    onTitleShown: ((Boolean) -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val nav = LocalNav.current
@@ -408,6 +410,7 @@ internal fun AgentListPage(
                 // iOS 26's soft scroll edge: rows washing out and blurring under
                 // the bar, not running into its title and buttons.
                 scrollEdge = Theme.Surface.background,
+                onTitleShown = onTitleShown,
             )
         }
     }

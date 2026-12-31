@@ -66,6 +66,8 @@ RestartSec=3
 WantedBy=multi-user.target
 ```
 
+Point `ExecStart` at the copy you installed (or a link to it), not at a path under `server/versions/` in the data directory: that is where the server keeps the updates it downloads, and it clears old ones. `status=203/EXEC` in the journal means systemd can't find or run the file `ExecStart` names, so check that path first.
+
 If you run it as a **user service** (`systemctl --user`, `~/.config/systemd/user/alma-server.service`), enable lingering so logging out of SSH does not stop the service:
 
 ```bash

@@ -32,6 +32,8 @@ type PaneSourcesOptions struct {
 	HasCore bool
 	CoreIds *HerdrCoreIds
 	Sleep   *HerdrSleep
+	// FarSleep is PaneExtras.Far.
+	FarSleep func(paneID string) *HerdrSleep
 	// Redecorate is hub.redecorate; Snapshot is hub.currentSnapshot;
 	// RawSnapshot is hub.rawSnapshot.
 	Redecorate  func()
@@ -71,6 +73,8 @@ type PaneSourcesOptions struct {
 	Account func(paneID string, p *jsonx.Object) (AgentAccount, bool)
 	// RemoteGrokSession finds a remote Grok Build pane's session (nil for none).
 	RemoteGrokSession func(paneID, cwd string, since float64) string
+	// RemoteTitle is the title a session has on another computer.
+	RemoteTitle func(paneID, agent, session string) string
 }
 
 // PaneSources is HerdrService's pane readers: Extras is the function the
@@ -126,6 +130,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		Call:           o.Call,
 		Redecorate:     redecorate,
 		RemoteAddress:  s.RemoteAddress,
+		RemoteTitle:    o.RemoteTitle,
 		ClaudeDirs:     o.ClaudeDirs,
 		Home:           o.Home,
 		Getenv:         o.Getenv,
@@ -167,6 +172,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 	s.Attach = &herdrtranscript.ClaudeAttached{Home: o.Home, EnvDir: o.Getenv("CLAUDE_CONFIG_DIR")}
 	s.extras = &PaneExtras{
 		Asleep:         o.Sleep,
+		Far:            o.FarSleep,
 		CoreIds:        o.CoreIds,
 		ClaudeAttached: s.Attach.Session,
 		HeldPi: func(id string) (string, bool) {
@@ -211,6 +217,7 @@ func NewPaneSources(o PaneSourcesOptions) *PaneSources {
 		LastActive:      s.Active.Minute,
 		RemoteAddress:   s.RemoteAddress,
 		PaneHealth:        s.Readers.PaneHealth,
+		PaneAccountError:  s.Readers.PaneAccountError,
 		StaleBlocked:      s.Readers.StaleBlocked,
 		AsleepScreen:      s.Readers.AsleepScreen,
 		ObserveUsageLimit: o.ObserveUsageLimit,

@@ -38,7 +38,9 @@ func lowerName(v any) string { return strings.ToLower(jsonx.TrimJS(strOr(v))) }
 func trimHash(s string) string { return strings.TrimPrefix(s, "#") }
 
 var (
-	paneInErr = lazyre.New(`--pane ([^` + jsS + `]+)`)
+	// The error names the pane inside a `command`: the closing backtick is
+	// not part of it.
+	paneInErr = lazyre.New(`--pane ([^` + jsS + `\x60]+)`)
 	modelRE   = lazyre.New(`^[A-Za-z0-9_./:@\[\]-]+$`)
 	channelRE = NameRE
 )
@@ -114,10 +116,6 @@ func (s *Service) Add(b *jsonx.Object) (*AddResult, error) {
 		}
 		st = &State{ID: newID(), Title: title, CreatedAt: now, UpdatedAt: now, WorkspaceID: sp.WorkspaceID, Cwd: sp.Cwd, Channels: []Channel{{Name: Main}}, Monitor: &Monitor{}, NextSeq: 1}
 		st.Members.Set(&Member{Name: Coordinator, Role: "coordinator", PaneID: pane, Agent: agent, Channels: []string{Main}, JoinedAt: now})
-		s.swarms[st.ID] = st
-		s.order = append(s.order, st.ID)
-		s.posts[st.ID] = []*Post{}
-		s.save(st)
 		adder = st.Members.Get(Coordinator)
 	}
 	res, started, err := s.addMembers(st, adder, b, name, brief, tasks, n)
@@ -178,8 +176,9 @@ type startJob struct {
 	briefSeq  int
 }
 
-// addMembers checks the request and writes the brief and the members; the
-// lock is held.
+// addMembers checks the request and writes the brief and the members; a new
+// swarm is kept only from there on, so a refused first `add` leaves no board
+// behind (X: @ycyc0421). The lock is held.
 func (s *Service) addMembers(st *State, adder *Member, b *jsonx.Object, name, brief string, tasks []string, n int) (*AddResult, []startJob, error) {
 	names := []string{name}
 	if n > 0 {
@@ -264,6 +263,12 @@ func (s *Service) addMembers(st *State, adder *Member, b *jsonx.Object, name, br
 	if len(channels) > 1 {
 		home = channels[1]
 	}
+	if s.swarms[st.ID] == nil {
+		s.swarms[st.ID] = st
+		s.order = append(s.order, st.ID)
+		s.posts[st.ID] = []*Post{}
+		s.save(st)
+	}
 	now := isoOf(s.now())
 	l := s.liveOf(st.ID)
 
@@ -300,6 +305,17 @@ func openChannel(st *State, name string) bool {
 		}
 	}
 	return false
+}
+
+// underCoordinator has a worker's new chat listed under its coordinator's
+// from the start, on a computer that views this one through hc too. Herdr
+// Core isn't told of a parent: beside a live child in its own folder, an
+// agent's new conversation (after a /clear, a /new) isn't followed, and
+// workers share their coordinator's folder. Called with the lock held.
+func underCoordinator(st *State, m *Member, body *jsonx.Object) {
+	if c := st.Members.Get(Coordinator); c != nil && c != m && c.PaneID != "" {
+		body.Set("lead_pane", c.PaneID)
+	}
 }
 
 // startMember makes a member's working copy and opens its chat; called
@@ -360,6 +376,7 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 		body.Set("agent", j.agent)
 	}
 	body.Set("title", m.Name)
+	underCoordinator(st, m, body)
 	if args := MemberArgs(j.agent, j.model, false); len(args) > 0 {
 		body.Set("args", stringsAny(args))
 	}

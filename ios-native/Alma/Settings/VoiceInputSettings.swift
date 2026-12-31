@@ -9,6 +9,7 @@ enum DictationEngine: String, CaseIterable, Identifiable {
     case streaming
     case senseVoice
     case fireRed
+    case computer
     case doubao
 
     static let defaultsKey = "dictation.engine"
@@ -41,6 +42,7 @@ enum DictationEngine: String, CaseIterable, Identifiable {
         case .streaming: "Paraformer"
         case .senseVoice: "SenseVoice"
         case .fireRed: "FireRedASR"
+        case .computer: String(localized: "Your computer")
         case .doubao: "Doubao"
         }
     }
@@ -52,6 +54,7 @@ enum DictationEngine: String, CaseIterable, Identifiable {
         case .streaming: String(localized: "On this device. Chinese and English, typed as you speak; punctuated at each pause.")
         case .senseVoice: String(localized: "On this device. Chinese, English, Japanese, Korean and Cantonese, mixed freely.")
         case .fireRed: String(localized: "On this device. The most accurate for Mandarin; a large download, and slower.")
+        case .computer: String(localized: "The speech service set in Alma on your computer. Words appear when you finish speaking.")
         case .doubao: String(localized: "Volcengine's cloud recognizer, the one in the Doubao keyboard. Uses your own keys.")
         }
     }
@@ -59,7 +62,7 @@ enum DictationEngine: String, CaseIterable, Identifiable {
     /// The models an on-device engine needs, downloaded from Settings.
     var models: [ASRModel] {
         switch self {
-        case .apple, .doubao: []
+        case .apple, .computer, .doubao: []
         case .streaming: [.paraformer, .punctuation]
         case .alma, .senseVoice: [.senseVoice]
         case .fireRed: [.fireRed, .punctuation]
@@ -76,6 +79,7 @@ struct VoiceInputSettings: View {
     @State private var removing: ASRModel?
     @State private var testing = false
     @State private var testResult: Result<String, NSError>?
+    @State private var computer = ComputerService.asking
     private var downloads = ASRDownloads.shared
     private var selected: DictationEngine { DictationEngine(rawValue: raw) ?? .alma }
 
@@ -123,6 +127,23 @@ struct VoiceInputSettings: View {
                         if m == selected.models.last {
                             Text("These models run entirely on this device; your voice never leaves it.")
                         }
+                    }
+                }
+            }
+
+            if selected == .computer {
+                Section {
+                    LabeledContent("Speech service") {
+                        switch computer {
+                        case .asking: ProgressView()
+                        case .set(let name): Text(name)
+                        case .unset: Text("Not set up")
+                        case .away: Text("Not connected")
+                        }
+                    }
+                } footer: {
+                    if computer == .unset {
+                        Text("Choose a speech service in Alma on your computer: Settings → Voice → Speech input.")
                     }
                 }
             }
@@ -180,6 +201,7 @@ struct VoiceInputSettings: View {
         .listRowBackground(Theme.Surface.cell)
         .navigationTitle("Voice input")
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: raw) { if selected == .computer { await askComputer() } }
         .onAppear {
             let keys = DoubaoKeys.load()
             apiKey = keys?.apiKey ?? ""
@@ -199,6 +221,21 @@ struct VoiceInputSettings: View {
         } message: { m in
             Text("Frees \(ByteCountFormatter.string(fromByteCount: m.downloadSize, countStyle: .file)). Voice input switches back to Apple until you download it again.")
         }
+    }
+
+    /// The speech service chosen on the computer, for the row below it.
+    private enum ComputerService: Equatable {
+        case asking, set(String), unset, away
+    }
+
+    private func askComputer() async {
+        let r = try? await AppDelegate.app?.api?.backend.get("/api/settings")
+        guard !Task.isCancelled else { return }
+        guard let r, r.isOK else {
+            computer = .away
+            return
+        }
+        computer = ComputerSpeech.service(in: r.json).map(ComputerService.set) ?? .unset
     }
 
     @ViewBuilder private func modelRow(_ m: ASRModel) -> some View {

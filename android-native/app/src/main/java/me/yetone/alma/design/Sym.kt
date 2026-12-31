@@ -137,6 +137,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "gearshape" -> SymIcons.Settings
     "cpu" -> SymIcons.Cpu
     "clock" -> SymIcons.Clock
+    "hourglass" -> SymIcons.Hourglass
     "calendar" -> SymIcons.Calendar
     "character.cursor.ibeam" -> SymIcons.CharacterCursor
     "cursorarrow" -> SymIcons.CursorArrow
@@ -159,6 +160,7 @@ fun symbol(name: String): ImageVector = when (name) {
     "desktopcomputer" -> SymIcons.Monitor
     "macwindow" -> SymIcons.MacWindow
     "mac" -> SymIcons.Laptop
+    "laptopcomputer" -> SymIcons.Laptop
     "lock.fill" -> SymIcons.LockFill
     "lock" -> SymIcons.LockOpen
     "rectangle.landscape.rotate" -> RotateSymbols.Landscape

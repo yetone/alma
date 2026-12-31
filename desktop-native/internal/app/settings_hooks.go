@@ -224,8 +224,6 @@ func (a *App) settingsHooks(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-type hkChevKey struct{}
-
 // hkTimeoutMax is the longest a command can be given here, in seconds.
 const hkTimeoutMax = 3600
 
@@ -372,11 +370,6 @@ func (a *App) hkEvent(c *ui.Context, p *theme.Palette, st *hkState, ev string) {
 	}
 	sgRowRule(c, p)
 	h := ui.ButtonBase(c.Key("hk-trig")).AlignItems(ui.Center).Gap(sgInlineX).Padding(sgRowPadY, sgCardPadX).MinHeight(sgRowH).Label(ev)
-	rot := float32(0)
-	if open {
-		rot = 180
-	}
-	rot = fadeValue(h, hkChevKey{}, rot, hoverDuration)
 	fg := p.MutedForeground
 	if h.Hovered() {
 		fg = p.Foreground
@@ -388,22 +381,21 @@ func (a *App) hkEvent(c *ui.Context, p *theme.Palette, st *hkState, ev string) {
 			ui.Text(c, ev).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
 		})
 		ui.Text(c, strconv.Itoa(n)).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Shrink(0)
-		ui.Icon(c, siHKChevronDown).Size(13, 13).Shrink(0).TextColor(fg).Rotate(rot)
+		foldTurn(c, ui.Icon(c, siHKChevronDown).Size(13, 13).Shrink(0).TextColor(fg), open, 0, 180)
 	})
 	if h.Clicked() {
 		st.expanded[ev] = !open
 	}
-	if !open {
-		return
-	}
-	ui.Column(c).Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Gap(sgNestGap).Children(func() {
-		for ri := range rules {
-			a.hkRule(c.Key(strconv.Itoa(ri)), p, st, ev, ri)
-		}
-		if hkAdd(c.Key("hk-add-rule"), p, T("settings.hooks.addRule", "Add rule"), sgNestPad) {
-			st.edit.Rules[ev] = append(st.edit.Rules[ev], hkNewRule())
-			hkTouch(st)
-		}
+	foldBody(c, "hk-rules", open, foldOpts{}, func(in ui.Element, _ bool) {
+		in.Padding(0, sgCardPadX, sgCardPadY, sgCardPadX).Gap(sgNestGap).Children(func() {
+			for ri := range rules {
+				a.hkRule(c.Key(strconv.Itoa(ri)), p, st, ev, ri)
+			}
+			if hkAdd(c.Key("hk-add-rule"), p, T("settings.hooks.addRule", "Add rule"), sgNestPad) {
+				st.edit.Rules[ev] = append(st.edit.Rules[ev], hkNewRule())
+				hkTouch(st)
+			}
+		})
 	})
 }
 

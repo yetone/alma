@@ -65,10 +65,11 @@ interface PendingQuestion {
     abortCleanup: (() => void) | null;
 }
 
-// Questions can legitimately take a while to answer; cap the wait so a forgotten
-// card can't pin an agent turn open forever. On timeout we decline (user skipped).
-const DEFAULT_QUESTION_TIMEOUT_MS = 10 * 60 * 1000;
-const MAX_QUESTION_TIMEOUT_MS = 30 * 60 * 1000;
+// A question waits as long as an approval does: the user finds it in the inbox
+// when they next look. The cap keeps a forgotten card from pinning an agent turn
+// open forever. On timeout we decline (user skipped).
+const DEFAULT_QUESTION_TIMEOUT_MS = 24 * 60 * 60_000;
+const MAX_QUESTION_TIMEOUT_MS = DEFAULT_QUESTION_TIMEOUT_MS;
 
 const pending = new Map<string, PendingQuestion>();
 export type UserQuestionEvent = { type: 'show'; request: UserQuestionDialogRequest } | { type: 'resolved'; decision: UserQuestionDialogResolution };

@@ -548,6 +548,10 @@ func (d *Dispatcher) Decide(in Input) (Decision, bool) {
 		return quick(true, "approved", "allow_once")
 	}
 	keys := policyKeys(in)
+	// A request of no chat has no mode of its own: the default is its mode.
+	if !hasTID && defaultMode(db) == ModeBypass {
+		return quick(true, "approved", "allow_once")
+	}
 	// The chat's own permission mode (mode.go), then what it was allowed.
 	if hasTID && d.modeAllows(db, tid, keys) {
 		return quick(true, "approved", "allow_once")

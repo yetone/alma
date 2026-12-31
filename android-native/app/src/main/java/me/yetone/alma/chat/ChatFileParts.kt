@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -42,9 +43,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import me.yetone.alma.agents.HerdrSent
 import me.yetone.alma.agents.LocalHerdrComputer
-import me.yetone.alma.app.AppModel
+import me.yetone.alma.agents.rememberSentFile
 import me.yetone.alma.app.LocalApp
 import me.yetone.alma.design.IosFont
 import me.yetone.alma.design.Spinner
@@ -54,7 +54,6 @@ import me.yetone.alma.design.T
 import me.yetone.alma.design.Theme
 import me.yetone.alma.design.pressable
 import me.yetone.alma.networking.AlmaApi
-import me.yetone.alma.networking.OwnTraffic
 import me.yetone.alma.support.ErrorText
 import me.yetone.alma.support.Haptics
 import java.io.File
@@ -121,54 +120,25 @@ object ChatFileParts {
 
     /**
      * The file at [url], copied to the phone under [name] (players and
-     * viewers go by the extension). A computer's file comes over the link,
-     * streamed to disk; gallery-cache files never change under their name,
-     * so one brought over before is used again.
+     * viewers go by the extension): a data: URL, or one on the open web. A
+     * computer's file comes through SentDownloads.
      */
-    suspend fun fetch(context: Context, app: AppModel?, computer: String?, url: String, name: String): File {
+    suspend fun fetch(context: Context, url: String, name: String): File = withContext(Dispatchers.IO) {
+        val bytes = when {
+            url.startsWith("data:") -> dataBytes(url) ?: throw Failure("Couldn't open")
+            url.startsWith("http://") || url.startsWith("https://") -> URL(url).readBytes()
+            else -> throw Failure("Couldn't open")
+        }
         val dir = File(context.cacheDir, "share/chat/" + Integer.toHexString(url.hashCode()))
+        dir.mkdirs()
         val file = File(dir, name)
-        val path = AlmaApi.backendImagePath(url)
-        if (path != null && AlmaApi.isImmutable(path) && file.length() > 0) return file
         val tmp = File(dir, ".${file.name}.part")
-        if (path != null) {
-            val backend = app?.backend(computer) ?: throw Failure("Not connected to your computer.")
-            val (head, body) = OwnTraffic.on { backend.stream("GET", path) }
-            if (head.status !in 200..299) {
-                runCatching { body.cancel() }
-                throw Failure(if (head.status == 404) "This file is no longer on your computer." else "Couldn't open")
-            }
-            try {
-                withContext(Dispatchers.IO) {
-                    dir.mkdirs()
-                    tmp.outputStream().use { out -> for (chunk in body.chunks) { OwnTraffic.heard(); out.write(chunk) } }
-                }
-            } catch (e: Throwable) {
-                runCatching { body.cancel() }
-                tmp.delete()
-                throw e
-            }
-        } else {
-            // A data: URL (a file still on its way up) or one on the open web.
-            val bytes = withContext(Dispatchers.IO) {
-                when {
-                    url.startsWith("data:") -> dataBytes(url) ?: throw Failure("Couldn't open")
-                    url.startsWith("http://") || url.startsWith("https://") -> URL(url).readBytes()
-                    else -> throw Failure("Couldn't open")
-                }
-            }
-            withContext(Dispatchers.IO) {
-                dir.mkdirs()
-                tmp.writeBytes(bytes)
-            }
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(file)) {
+            tmp.copyTo(file, overwrite = true)
+            tmp.delete()
         }
-        withContext(Dispatchers.IO) {
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
-        }
-        return file
+        file
     }
 
     /** What a `data:` URL holds, or null when it is malformed. */
@@ -199,47 +169,82 @@ object ChatFileParts {
     }
 }
 
-/** One non-picture file part, in a reply or the user's own bubble. */
-@Composable
-fun ChatFilePart(part: Part) {
-    val name = ChatFileParts.name(part)
-    val url = part.url ?: ""
-    when {
-        url.isEmpty() -> FileChip(name, part.mediaType ?: "")
-        ChatFileParts.isVideo(part) -> ChatVideoCard(url, name)
-        else -> ChatFileCard(url, name, part.mediaType ?: "")
-    }
+/** Where a file stands in the chat. */
+enum class FileLook {
+    /** A row in a reply. */
+    Reply,
+    /** On the user's side, as wide as its name. */
+    Mine,
+    /** Inside a bot chat's bubble, which is its surface. */
+    InBubble,
 }
 
-/** A file: a tap brings it over and opens it in the app that views its kind. */
+/** One non-picture file part, in a reply or on the user's side. [ink]: the
+ *  colour of the words in the bubble it stands in. */
 @Composable
-fun ChatFileCard(url: String, name: String, mediaType: String) {
+fun ChatFilePart(part: Part, look: FileLook = FileLook.Reply, ink: Color = Theme.Text.primary) {
+    val name = ChatFileParts.name(part)
+    val url = part.url ?: ""
+    if (url.isNotEmpty() && ChatFileParts.isVideo(part)) ChatVideoCard(url, name)
+    else ChatFileCard(url, name, part.mediaType ?: "", look, ink)
+}
+
+/** A file: a tap brings it over and opens it in the app that views its kind.
+ *  With no [url] (still on its way up) it only says its name. */
+@Composable
+fun ChatFileCard(url: String, name: String, mediaType: String, look: FileLook = FileLook.Reply, ink: Color = Theme.Text.primary) {
     val app = LocalApp.current
     val computer = LocalHerdrComputer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember(url) { mutableStateOf(false) }
     var error by remember(url) { mutableStateOf<String?>(null) }
-    FileChip(
-        name, mediaType,
-        Modifier.testTag("chat.file").semantics { contentDescription = name }.pressable(enabled = !busy) {
-            busy = true
-            error = null
-            scope.launch {
-                try {
-                    FileViewer.show(context, ChatFileParts.fetch(context, app, computer, url, name))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    error = if (e is ChatFileParts.Failure) e.message else ErrorText.of(e, "Couldn't open")
-                    Haptics.notify(Haptics.Notify.Error)
-                }
-                busy = false
+    val route = AlmaApi.backendImagePath(url)
+    val sent = rememberSentFile(route, name, computer, { FileViewer.show(context, it) }) { app?.backend(computer) }
+    fun open() {
+        if (route != null) return sent.tap()
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                FileViewer.show(context, ChatFileParts.fetch(context, url, name))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                error = if (e is ChatFileParts.Failure) e.message else ErrorText.of(e, "Couldn't open")
+                Haptics.notify(Haptics.Notify.Error)
             }
-        },
-        detail = error,
-        busy = busy,
-    )
+            busy = false
+        }
+    }
+    val said = if (url.isEmpty()) Modifier else Modifier.testTag("chat.file").semantics { contentDescription = name }
+    val can = url.isNotEmpty() && !busy
+    val note = sent.note ?: error
+    val loading = busy || sent.busy
+    when (look) {
+        FileLook.Reply -> Box(Modifier.replySurface()) {
+            SentFileRow(name, said.rowPress(can) { open() }, note, loading, opens = url.isNotEmpty())
+        }
+        FileLook.Mine -> FileChip(name, mediaType, said.pressable(enabled = can) { open() }, note, loading)
+        FileLook.InBubble -> FileWords(
+            name, mediaType,
+            said.pressable(enabled = can) { open() }.heightIn(min = 28.dp),
+            note, loading, ink, ink.copy(alpha = 0.6f),
+        )
+    }
+}
+
+/** A file's row in a reply: its kind, its name, what it was said to be, and
+ *  how its download goes. */
+@Composable
+internal fun SentFileRow(name: String, modifier: Modifier, note: String?, busy: Boolean, caption: String = "", opens: Boolean = true) {
+    ReplyRowLabel(
+        name, modifier,
+        caption = caption,
+        end = if (opens) ReplyEnd.Go else ReplyEnd.None,
+        isFile = true,
+        standing = note?.let { { ReplyWord(it) } },
+    ) { FileMark(name, busy) }
 }
 
 /**
@@ -254,30 +259,38 @@ fun ChatVideoCard(url: String, name: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var aspect by remember(url) { mutableFloatStateOf(16f / 9f) }
-    var loading by remember(url) { mutableStateOf(false) }
-    var failure by remember(url) { mutableStateOf<String?>(null) }
+    var reading by remember(url) { mutableStateOf(false) }
+    var broken by remember(url) { mutableStateOf<String?>(null) }
     val shape = RoundedCornerShape(14.dp)
 
+    suspend fun play(file: File) {
+        FileViewer.video(name, Uri.fromFile(file))
+        ChatFileParts.aspect(file)?.let { aspect = it }
+    }
+    val route = AlmaApi.backendImagePath(url)
+    val sent = rememberSentFile(route, name, computer, { play(it) }) { app?.backend(computer) }
+    val loading = reading || sent.busy
+    val note = broken ?: sent.note
+
     fun play() {
-        if (loading) return
+        if (reading) return
         Haptics.selection()
         if (ChatFileParts.streamsDirectly(url)) {
             FileViewer.video(name, Uri.parse(url))
             return
         }
-        loading = true
-        failure = null
+        if (route != null) return sent.tap()
+        reading = true
+        broken = null
         scope.launch {
             try {
-                val file = ChatFileParts.fetch(context, app, computer, url, name)
-                FileViewer.video(name, Uri.fromFile(file))
-                ChatFileParts.aspect(file)?.let { aspect = it }
+                play(ChatFileParts.fetch(context, url, name))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                failure = if (e is ChatFileParts.Failure) e.message else ErrorText.of(e, "Couldn't open")
+                broken = if (e is ChatFileParts.Failure) e.message else ErrorText.of(e, "Couldn't open")
             }
-            loading = false
+            reading = false
         }
     }
 
@@ -296,9 +309,9 @@ fun ChatVideoCard(url: String, name: String) {
                 .testTag("chat.video")
                 .semantics {
                     contentDescription = name
-                    stateDescription = failure ?: if (loading) "Loading…" else ""
+                    stateDescription = note ?: if (loading) "Loading…" else ""
                 }
-                .pressable(enabled = !loading) { play() },
+                .pressable(enabled = !reading) { play() },
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -306,10 +319,10 @@ fun ChatVideoCard(url: String, name: String) {
                 contentAlignment = Alignment.Center,
             ) {
                 if (loading) Spinner(SpinnerSize.small)
-                else Sym(if (failure == null) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary)
+                else Sym(if (broken == null && !sent.failed) "play.fill" else "arrow.clockwise", 20.dp, Theme.Text.primary)
             }
             T(
-                failure ?: name, IosFont.caption2, Theme.Text.secondary,
+                note ?: name, IosFont.caption2, Theme.Text.secondary,
                 Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
                 maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
             )

@@ -254,7 +254,7 @@ func (a *App) msgApprovalBlock(c *ui.Context, p *theme.Palette, pt *api.Part) {
 		return
 	}
 	if r := a.msgApprovalFor(pt.ToolCallID); r != nil {
-		ui.Column(c.Key("appr")).Margin(6, 0, 2, 0).Children(func() { a.msgApprovalCard(c, p, r) })
+		ui.Column(c.Key("appr")).Children(func() { a.msgApprovalCard(c, p, r) })
 	}
 }
 

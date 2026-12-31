@@ -477,7 +477,7 @@ func (s *Server) turnStreamInputs(ctx context.Context, db *sql.DB, providerID, m
 	if err != nil {
 		return nil, "thread title"
 	}
-	in := turnprep.StreamInputs{ModelID: modelID, Cron: cron, ACP: jsonx.ToString(row.Val("type")) == "acp", OverflowDir: turnprep.OverflowDir()}
+	in := turnprep.StreamInputs{ModelID: modelID, Cron: cron, OverflowDir: turnprep.OverflowDir()}
 	var raw string
 	switch err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); {
 	case errors.Is(err, sql.ErrNoRows):

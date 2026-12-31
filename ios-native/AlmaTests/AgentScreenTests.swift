@@ -1127,6 +1127,45 @@ final class HerdrPaneChatTests: XCTestCase {
         XCTAssertEqual(pane(#","agent":"grok""#)?.opensInChat, true)
         XCTAssertEqual(pane(#","agent":"grok""#)?.agentName, "Grok")
     }
+
+    /// CodeBuddy Code is in the new-tab menu with its mark, opens as a chat,
+    /// restarts, and stays in the chat for its commands (X: @0xKafki).
+    func testCodeBuddyIsKnownByName() {
+        XCTAssertEqual(AgentKind(rawValue: "codebuddy"), .codebuddy)
+        XCTAssertEqual(AgentKind.codebuddy.title, "CodeBuddy Code")
+        XCTAssertTrue(AgentKind.codebuddy.hasChat)
+        XCTAssertNotNil(UIImage(named: AgentKind.codebuddy.image))
+        XCTAssertNotNil(UIImage(named: AgentKind.codebuddy.menuImage))
+        let p = pane(#","agent":"codebuddy","agent_session":{"agent":"codebuddy","kind":"id","value":"s1"}"#)
+        XCTAssertEqual(p?.hasChat, true)
+        XCTAssertEqual(p?.opensInChat, true)
+        XCTAssertEqual(p?.canRestart, true)
+        XCTAssertEqual(p?.agentName, "CodeBuddy")
+        XCTAssertEqual(p?.commandShowsOnScreen("/compact"), false)
+        XCTAssertEqual(p?.supportsPermissionMode, true)
+        XCTAssertEqual(pane(#","agent":"codebuddy""#)?.opensInChat, true)
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("bypass", to: ["-y", "--model", "m1"], agent: .codebuddy), ["--model", "m1", "--dangerously-skip-permissions"])
+        XCTAssertEqual(AgentLaunch.applyPermissionMode("ask", to: ["-y", "--model", "m1"], agent: .codebuddy), ["--model", "m1"])
+    }
+
+    /// CodeBuddy's screen at work: its own spinner, its tip and a waiting
+    /// message above a > between two rules.
+    func testCodeBuddyStatusLine() {
+        let rule = String(repeating: "─", count: 60)
+        let foot = "\n\(rule)\n>\n\(rule)\nfake-1 · ← for agents · ? for shortcuts"
+        let line = AgentStatusLine.parse("""
+        ✹ Waking… (4s · streaming · ↓ 2 tokens)
+          └ Tip: Drag & drop a file into the box to attach it.
+         Messages to be submitted after next tool call (press esc to interrupt and send immediately)
+         ↳ queued words
+        """ + foot)
+        XCTAssertEqual(line?.text, "Waking…")
+        XCTAssertEqual(line?.elapsed, 4)
+        XCTAssertEqual(line?.live, true)
+        XCTAssertNil(AgentStatusLine.parse("✔ Worked for 1s\n" + foot))
+        // A quoted line is no input box.
+        XCTAssertNil(AgentStatusLine.parse("✹ Waking… (4s · streaming)\n\n> quoted words"))
+    }
 }
 
 /// agy prints a refused turn only on its screen; the chat reads it there.

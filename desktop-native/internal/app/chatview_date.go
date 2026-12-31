@@ -205,6 +205,9 @@ func cvLocaleTime(s string, loc *time.Location) string {
 // cvPage renders the non-thread route, reporting whether one was shown.
 func (a *App) cvPage(c *ui.Context, p *theme.Palette) bool {
 	switch {
+	case a.cvRoute() == ibxRoute: // the inbox (ibx_page.go)
+		a.ibxPage(c, p)
+		return true
 	case a.cvRoute() == bdRoute: // boards (bd_page.go), beside the herdr sidebar
 		a.bdPage(c, p)
 		return true

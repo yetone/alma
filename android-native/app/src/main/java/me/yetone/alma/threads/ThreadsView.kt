@@ -1133,7 +1133,7 @@ fun ThreadsView(app: AppModel) {
                 // new-chat circle beside it, as Mail does (iOS bottomBar), so
                 // the bar up top keeps one circle a side of the title.
                 // The computer has an Alma update: a dot on Settings, where it is.
-                val updateDot = if (app.desktopUpdate?.needsAttention == true && app.desktopRestarting == null) Theme.accent else null
+                val updateDot = if (app.settingsNeedsAttention) Theme.accent else null
                 val picked = picking
                 if (picked != null) {
                     val ts = app.threads.filter { it.id in picked }

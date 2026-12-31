@@ -130,6 +130,14 @@ func (h *leadHost) herdrCall(ctx context.Context, p *lead.Ref, method, path stri
 }
 
 func (h *leadHost) screenChoice(ctx context.Context, p *lead.Ref) (*herdr.ScreenChoice, error) {
+	screen, err := h.screenText(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return herdr.ReadChoice(screen), nil
+}
+
+func (h *leadHost) screenText(ctx context.Context, p *lead.Ref) (string, error) {
 	params := jsonx.NewObject()
 	params.Set("pane_id", p.Pane)
 	params.Set("source", "visible")
@@ -139,13 +147,13 @@ func (h *leadHost) screenChoice(ctx context.Context, p *lead.Ref) (*herdr.Screen
 	body.Set("params", params)
 	out, err := h.herdrCall(ctx, p, http.MethodPost, "rpc", body)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	screen, ok := herdr.ScreenText(out.Val("result"))
 	if !ok {
-		return nil, errors.New("the screen could not be read")
+		return "", errors.New("the screen could not be read")
 	}
-	return herdr.ReadChoice(screen), nil
+	return screen, nil
 }
 
 // askOfScreen is a screen's choice as one question. In one with check boxes

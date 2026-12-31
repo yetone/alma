@@ -17,7 +17,7 @@ import (
 )
 
 func TestHdcPaneAgentAndMarkSupport(t *testing.T) {
-	known := []string{"claude", "codex", "pi", "omp", "amp", "opencode", "grok", "hermes", "devin", "agy"}
+	known := []string{"claude", "codex", "pi", "omp", "amp", "opencode", "grok", "hermes", "devin", "agy", "codebuddy"}
 	for _, k := range known {
 		if !hdsHasAgentMark(k) {
 			t.Errorf("hdsHasAgentMark(%q) = false, want true", k)
@@ -264,7 +264,7 @@ func TestHdcHeaderRendersAgentLogoBetweenSlashAndTitle(t *testing.T) {
 		cr := &hdsCreating{id: "p-lazy", agent: "agy"}
 		ttLazy := ui.NewTester(func(c *ui.Context) {
 			ui.Column(c).Fill().Background(p.Background).Padding(topBarH, 0, 0, 0).Children(func() {
-				a.hdsLazyHeader(c, p, cr, lazyPane)
+				a.hdsLazyHeader(c, p, hdsSel{}, cr, lazyPane)
 			})
 		}, winW, winH)
 		ttLazy.Frame()

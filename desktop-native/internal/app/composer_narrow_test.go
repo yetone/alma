@@ -16,7 +16,7 @@ func TestComposerNarrowsWithWindow(t *testing.T) {
 		tt := ui.NewTester(a.View, w, 800)
 		tt.Frame()
 		send, ok := tt.Find("Send message")
-		attach, ok2 := tt.Find("Attach files")
+		attach, ok2 := tt.Find("Add files and more")
 		if !ok || !ok2 {
 			t.Fatalf("w=%d: composer missing: %v", w, tt.Texts())
 		}

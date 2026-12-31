@@ -314,7 +314,7 @@ func TranscriptBusy(turn *Turn, writtenAt, now float64) bool {
 }
 
 // TurnReaders is core-status.ts TURN_READERS.
-var TurnReaders = map[string]func([]string) *Turn{"claude": ClaudeTurn, "codex": CodexTurn, "pi": PiTurn, "omp": PiTurn}
+var TurnReaders = map[string]func([]string) *Turn{"claude": ClaudeTurn, "codex": CodexTurn, "pi": PiTurn, "omp": PiTurn, "codebuddy": CodeBuddyTurn}
 
 // TailLines is core-status.ts tailLines: the last whole lines of a file
 // that aren't blank, from its final bytes (256 KiB for bytes <= 0).

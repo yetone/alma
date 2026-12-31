@@ -115,6 +115,8 @@ func acpCommandsConfig(ctx context.Context, db *sql.DB, threadID string, p *json
 		Command: spawn.Command, Args: launchArgs, Cwd: cwd,
 		AuthMethodID:   authMethodID,
 		APIProviderEnv: env,
+		// The turn's too, so the turn reuses this agent.
+		Ephemeral: codexEphemeral(ctx, db, threadID, p),
 	}
 	if remote, _ := acpWorkspaceAt(ctx, db, cwd); remote != "" {
 		c.MCPServers = acpsession.ConvertMCPServers(servers)

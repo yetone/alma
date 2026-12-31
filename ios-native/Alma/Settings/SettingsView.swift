@@ -79,7 +79,8 @@ struct SettingsView: View {
             case nil: Text("Connected").foregroundStyle(Theme.accent)
             }
         case .connecting: Text("Connecting…").foregroundStyle(.secondary)
-        case .offline(let m): Text(m).foregroundStyle(Theme.Status.waiting)
+        // One line: the row under Connection has the rest.
+        case .offline(let m): Text(app.relaySignInBlocks ? app.relaySignIn?.title ?? m : m).foregroundStyle(Theme.Status.waiting)
         case .unpaired: Text("Not paired").foregroundStyle(.secondary)
         }
     }
@@ -222,6 +223,7 @@ struct SettingsView: View {
                 }
                 if let p = app.pairing {
                     Section(app.pairings.count > 1 ? p.title : String(localized: "Connection")) {
+                        RelaySignInRow()
                         LabeledContent("Host", value: p.link.host)
                         LabeledContent("Encryption", value: p.link.e2e ? String(localized: "End-to-end") : String(localized: "Transport only"))
                         LabeledContent("Paired", value: p.pairedAt.formatted(date: .abbreviated, time: .shortened))

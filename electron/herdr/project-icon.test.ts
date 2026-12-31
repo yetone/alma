@@ -96,13 +96,68 @@ describe('findProjectIcon', () => {
         expect((await findProjectIcon(project({ 'public/favicon.png': png(64, 64) }, false)))?.file).toBe('public/favicon.png');
     });
 
+    it('leaves out checkouts inside a folder without git', async () => {
+        const root = project(
+            {
+                'one/.git/HEAD': '',
+                'one/logo.png': png(128, 128),
+                'two/.git': 'gitdir: x',
+                'two/a/icon.png': png(128, 128),
+                'art/logo.png': png(128, 128),
+            },
+            false
+        );
+        expect(await localFiles.images(root)).toEqual(['art/logo.png']);
+        expect((await findProjectIcon(root))?.file).toBe('art/logo.png');
+    });
+
+    it("takes no photo for a logo because it's called what its folder is", async () => {
+        const root = project({ 'shop/shop.png': png(692, 917), 'cafe/cafe.png': png(300, 300) }, false);
+        expect(await findProjectIcon(path.join(root, 'shop'))).toBeNull();
+        expect((await findProjectIcon(path.join(root, 'cafe')))?.file).toBe('cafe.png');
+    });
+
     it('skips an image that does not decode', async () => {
         const root = project({ 'logo.png': 'not a png', 'build/icon.png': png(128, 128) });
         expect((await findProjectIcon(root))?.file).toBe('build/icon.png');
     });
 });
 
+describe('rankIconPaths', () => {
+    const packages = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta'].map(n => `packages/${n}/assets/icon.svg`);
+    const first = (files: string[], name: string) => rankIconPaths(files, name)[0]?.rel;
+
+    it("takes none of many packages' logos for the whole's", () => {
+        expect(first(packages, 'plugins-repo')).toBeUndefined();
+        expect(first([...packages, 'docs/logo.png'], 'plugins-repo')).toBe('docs/logo.png');
+        expect(first(packages, 'gamma')).toBe('packages/gamma/assets/icon.svg');
+        expect(first(packages.slice(0, 3), 'plugins-repo')).toBeDefined();
+    });
+});
+
 describe('HerdrProjectIcons', () => {
+    it("gives a part of a checkout its own logo, else the checkout's", async () => {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alma-icons-')));
+        for (const d of ['apps/web', 'apps/api']) fs.mkdirSync(path.join(root, d), { recursive: true });
+        execFileSync('git', ['init', '-q'], { cwd: root });
+        const looked: string[] = [];
+        const icons = new HerdrProjectIcons(async dir => {
+            looked.push(path.relative(root, dir));
+            return dir.endsWith('api') ? null : { png: Buffer.from(path.basename(dir) === 'web' ? 'W' : 'R'), file: 'icon.png' };
+        });
+        const url = (s: string) => `data:image/png;base64,${Buffer.from(s).toString('base64')}`;
+        try {
+            expect(await icons.forFolder(path.join(root, 'apps/web'))).toBe(url('W'));
+            expect(await icons.forFolder(path.join(root, 'apps/api'))).toBe(url('R'));
+            expect(await icons.forFolder(root)).toBe(url('R'));
+            expect(looked).toEqual(['apps/web', 'apps/api', '']);
+            expect(await icons.forFolder(os.homedir())).toBeNull();
+            expect(await icons.forFolder(path.join(os.homedir(), 'Documents'))).toBeNull();
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it("gives each workspace its folder's logo, looking once per folder", async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-icons-'));
         const a = path.join(root, 'a');

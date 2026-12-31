@@ -45,7 +45,6 @@ const (
 
 type (
 	leadPanelWKey struct{}
-	leadChevKey   struct{}
 )
 
 // ---- Dots ----
@@ -297,9 +296,13 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	if wasAnimating && !h.panelAnimating {
 		c.Invalidate()
 	}
-	box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
-	if p == paletteLightCanvas || vbMica {
-		box.Background(p.Background)
+	if qq2006On() {
+		box.Width(w).Background(ui.Transparent).BorderWidth(0)
+	} else {
+		box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
+		if p == paletteLightCanvas || vbMica {
+			box.Background(p.Background)
+		}
 	}
 	box.Children(func() {
 		inner := ui.Column(c.Key("in")).Width(leadPanelW).FillHeight().Shrink(0)
@@ -310,7 +313,17 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 			inner.Background(p.Background)
 		}
 		inner.Opacity(min(1, w/leadPanelW*1.4))
-		inner.Children(func() { a.leadPanelBody(c, p, r) })
+		inner.Children(func() {
+			if qq2006On() {
+				a.qq2006SideWindow(c, p, "qq-lead", "Lead", false, nil, func() { h.panelClose() }, func() {
+					qq2006BevelWell(ui.Column(c.Key("qq-lead-well")).Grow(1).FillWidth().MinHeight(0).Margin(4).Clip(), qqC.white).Children(func() {
+						a.leadPanelBody(c, p, r)
+					})
+				})
+				return
+			}
+			a.leadPanelBody(c, p, r)
+		})
 	})
 }
 
@@ -707,8 +720,7 @@ func (a *App) leadArchivedFold(c *ui.Context, p *theme.Palette, r *leadRef, arch
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	b.Children(func() {
-		ic := ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(fg).Shrink(0)
-		ic.Rotate(ic.AnimateWith(leadChevKey{}, 90*boolf(r.showArchived), 180*time.Millisecond, ui.CubicBezier(.77, 0, .175, 1)))
+		foldTurn(c, ui.Icon(c.Key("chev"), leadIcChevronR).Size(12, 12).TextColor(fg).Shrink(0), r.showArchived, 0, 90)
 		ui.Text(c, i18n.T("lead.archived", "Archived ({{count}})", "count", strconv.Itoa(len(archived)))).FontSize(textSm).LineHeight(lhSm).TextColor(fg)
 	})
 	if b.Clicked() {

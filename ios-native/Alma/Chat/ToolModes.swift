@@ -41,9 +41,19 @@ final class ToolModes {
     /// The computer's "Default permission mode", which every chat nobody
     /// picked a mode for follows. nil: not asked yet, or a server without it.
     private(set) var base: ToolMode?
+    /// "Auto-approve all tool requests" is on over there: no chat asks,
+    /// whatever its mode.
+    private(set) var everything = false
     /// Goes up with each connection: what is on screen asks again.
     private(set) var connects = 0
     static let newChat = ""
+
+    /// The default as Settings shows it; nil where there is none to pick.
+    var shownDefault: ToolMode? {
+        guard let base else { return nil }
+        if everything { return .bypass }
+        return chats[Self.newChat]?.asks == true ? base : nil
+    }
 
     /// Changes heard or made, by chat: an answer asked for before one is old.
     @ObservationIgnored private var changes: [String: Int] = [:]
@@ -60,6 +70,7 @@ final class ToolModes {
         chats = [:]
         sending = [:]
         base = nil
+        everything = false
         baseSending = 0
     }
 
@@ -89,6 +100,11 @@ final class ToolModes {
         put(Self.newChat) { $0.mode = mode }
     }
 
+    private func approveAll(_ on: Bool) {
+        everything = on
+        put(Self.newChat) { $0.asks = !on }
+    }
+
     private func put(_ id: String, _ change: (inout Chat) -> Void) {
         guard var c = chats[id] else { return }
         change(&c)
@@ -103,6 +119,7 @@ final class ToolModes {
             // Set or heard meanwhile: the answer may be from before it.
             if changes[id, default: 0] != seen || sending[id] != nil || baseChanges != seenBase || baseSending > 0 { continue }
             if base != answer.base { base = answer.base }
+            if everything != answer.everything { everything = answer.everything }
             if chats[id] != answer.chat { chats[id] = answer.chat }
             return
         }
@@ -127,13 +144,15 @@ final class ToolModes {
         }
     }
 
-    /// As `set`, for every chat with no mode of its own.
+    /// As `set`, for every chat with no mode of its own. "Auto-approve all"
+    /// goes off with it: left on, it would outrank the mode just picked.
     func setDefault(_ mode: ToolMode, api: AlmaAPI) async throws {
-        let before = base, at = epoch
+        let before = base, at = epoch, all = everything
         baseChanges &+= 1
         baseSending += 1
         let turn = baseChanges
         adoptBase(mode)
+        if all { approveAll(false) }
         defer {
             if at == epoch {
                 baseChanges &+= 1
@@ -143,9 +162,12 @@ final class ToolModes {
             }
         }
         do {
-            try await api.setDefaultToolMode(mode)
+            try await api.setDefaultToolMode(mode, approveAllOff: all)
         } catch {
-            if at == epoch, baseChanges == turn, let before { adoptBase(before) }
+            if at == epoch, baseChanges == turn, let before {
+                adoptBase(before)
+                if all { approveAll(true) }
+            }
             throw error
         }
     }
@@ -157,7 +179,7 @@ final class ToolModes {
 }
 
 extension AlmaAPI {
-    struct ToolModeAnswer: Sendable { var chat: ToolModes.Chat?; var base: ToolMode? }
+    struct ToolModeAnswer: Sendable { var chat: ToolModes.Chat?; var base: ToolMode?; var everything = false }
 
     /// The chat's mode; no `chat` from a server that has none. `newChat`
     /// asks for a chat not made yet.
@@ -167,12 +189,14 @@ extension AlmaAPI {
         guard let modes = r.json?["modes"]?.object else { return ToolModeAnswer() }
         let base = r.json?["defaultMode"]?.string.flatMap(ToolMode.init)
         return ToolModeAnswer(chat: .init(mode: modes[threadId]?.string.flatMap(ToolMode.init) ?? base ?? .ask,
-                                          asks: r.json?["asks"]?.bool ?? false), base: base)
+                                          asks: r.json?["asks"]?.bool ?? false), base: base,
+                              everything: r.json?["autoApprove"]?.bool ?? false)
     }
 
-    func setDefaultToolMode(_ mode: ToolMode) async throws {
-        _ = try check(await backend.put("/api/settings",
-                                        json: .object(["security": .object(["defaultToolMode": .string(mode.rawValue)])])))
+    func setDefaultToolMode(_ mode: ToolMode, approveAllOff: Bool = false) async throws {
+        var security: [String: JSONValue] = ["defaultToolMode": .string(mode.rawValue)]
+        if approveAllOff { security["autoApproveToolRequests"] = .bool(false) }
+        _ = try check(await backend.put("/api/settings", json: .object(["security": .object(security)])))
     }
 
     func setToolMode(_ threadId: String, _ mode: ToolMode) async throws {
@@ -210,8 +234,8 @@ struct DefaultToolModeRow: View {
     @AppEnvironment private var app
 
     var body: some View {
-        if let base = app.toolModes.base, app.toolModes.chats[ToolModes.newChat]?.asks == true {
-            Picker("Default permission mode", selection: Binding(get: { base }, set: pick)) {
+        if let mode = app.toolModes.shownDefault {
+            Picker("Default permission mode", selection: Binding(get: { mode }, set: pick)) {
                 ForEach(ToolMode.allCases) { Text($0.label).tag($0) }
             }
             .accessibilityIdentifier("settings.defaultPermissionMode")
@@ -220,7 +244,7 @@ struct DefaultToolModeRow: View {
 
     private func pick(_ mode: ToolMode) {
         Haptics.selection()
-        guard mode != app.toolModes.base, let api = app.api else { return }
+        guard mode != app.toolModes.shownDefault, let api = app.api else { return }
         Task { [app] in
             do { try await app.toolModes.setDefault(mode, api: api) } catch {
                 Log.app.error("default permission mode failed: \(error.localizedDescription)")

@@ -523,16 +523,16 @@ class AgentFleet(
         if (blank != null) AgentComposerDrafts.giveBlank(pid, local, blank)
     }
 
-    /** Uploads raw attachment bytes to the computer owning [workspaceId]. */
-    suspend fun upload(data: ByteArray, mimeType: String, name: String? = null, workspaceId: String): String {
-        val m = member(workspaceId) ?: throw AgentError("That computer isn't answering.")
-        return m.model.upload(data, mimeType, name)
+    /** Uploads raw attachment bytes to the computer the workspace's chats run on. */
+    suspend fun upload(data: ByteArray, mimeType: String, name: String?, ws: HerdrWorkspace): String {
+        val m = member(ws.id) ?: throw AgentError("That computer isn't answering.")
+        return m.model.upload(data, mimeType, name, ws.machine)
     }
 
-    /** Uploads a large local file (e.g. transcoded video) to the computer owning [workspaceId]. */
-    suspend fun upload(file: java.io.File, mimeType: String, name: String, workspaceId: String): String {
-        val m = member(workspaceId) ?: throw AgentError("That computer isn't answering.")
-        return m.model.upload(file, mimeType, name)
+    /** The same for a large local file (e.g. transcoded video). */
+    suspend fun upload(file: java.io.File, mimeType: String, name: String, ws: HerdrWorkspace): String {
+        val m = member(ws.id) ?: throw AgentError("That computer isn't answering.")
+        return m.model.upload(file, mimeType, name, ws.machine)
     }
 
     fun kick() { for (m in members) m.model.kick() }

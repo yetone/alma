@@ -180,6 +180,12 @@ final class AlmaAPI: Sendable {
         DesktopUpdate(try check(await backend.get("/api/update/status")).json)
     }
 
+    /// How the computer's sign-in to the relay stands (GET
+    /// /api/mobile-relay/sign-in); 404 from an Alma before 0.4.3192.
+    func relaySignIn() async throws -> RelaySignIn? {
+        RelaySignIn(try check(await backend.get("/api/mobile-relay/sign-in")).json)
+    }
+
     /// Has the computer's updater look for a new version now (POST
     /// /api/update/check): update-available (its download may start on its
     /// own), update-not-available, update-downloaded, or error with why.

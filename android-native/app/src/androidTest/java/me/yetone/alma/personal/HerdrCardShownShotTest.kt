@@ -64,7 +64,7 @@ class HerdrCardShownShotTest {
                 Column(
                     Modifier.fillMaxSize().background(Theme.Personal.page).statusBarsPadding().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) { cards.forEach { PersonalHerdrCard(it) } }
+                ) { HerdrChatRows(cards) }
             }
             }
         }
@@ -77,8 +77,8 @@ class HerdrCardShownShotTest {
         assertEquals(AgentRoute.pane("w2:p7J"), app.requestedThreadId)
     }
 
-    /** A title and one line under it, as on the Mac, whatever the names: a tile each for
-     *  the workspace and the status took half a screen (Discord: ɴᴇᴋᴏ). */
+    /** One line, whatever the names: a tile each for the workspace and the
+     *  status took half a screen (Discord: ɴᴇᴋᴏ). */
     @Test fun cardsStayCompact() {
         val app = AppModel()
         var dark by mutableStateOf(false)
@@ -113,6 +113,6 @@ class HerdrCardShownShotTest {
         }
         val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
         val dp = heights.map { it / density }
-        assertTrue("heights $dp", dp.all { it in 40f..90f })
+        assertTrue("heights $dp", dp.all { it in 43.4f..44.6f })
     }
 }

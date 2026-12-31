@@ -436,6 +436,12 @@ struct AgentFleet {
         return out
     }
 
+    /// One space's logo, from any of the workspaces it stands for.
+    func workspaceIcon(of ws: HerdrWorkspace) -> UIImage? {
+        guard let icons = member(for: ws.id)?.model.workspaceIcons, !icons.isEmpty else { return nil }
+        return ws.local.ids.lazy.compactMap { icons[$0] }.first
+    }
+
     /// Every muted space, as the list knows them.
     var muted: Set<String> {
         Set(members.flatMap { m in (m.model.muted ?? []).map { HerdrScope.scoped($0, m.scope) } })
@@ -625,16 +631,16 @@ struct AgentFleet {
         AgentComposerDrafts.saveText(local, text, mac: scope ?? MacScope.current)
     }
 
-    /// Uploads raw attachment bytes to the computer owning `workspaceID`.
-    func upload(_ data: Data, mimeType: String, name: String? = nil, forWorkspace workspaceID: String) async throws -> String {
-        guard let m = member(for: workspaceID) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
-        return try await m.model.upload(data, mimeType: mimeType, name: name)
+    /// Uploads raw attachment bytes to the computer the workspace's chats run on.
+    func upload(_ data: Data, mimeType: String, name: String? = nil, for ws: HerdrWorkspace) async throws -> String {
+        guard let m = member(for: ws.id) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+        return try await m.model.upload(data, mimeType: mimeType, name: name, machine: ws.machine)
     }
 
-    /// Uploads a large local file (e.g. transcoded video) to the computer owning `workspaceID`.
-    func upload(file url: URL, mimeType: String, name: String, forWorkspace workspaceID: String) async throws -> String {
-        guard let m = member(for: workspaceID) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
-        return try await m.model.upload(file: url, mimeType: mimeType, name: name)
+    /// The same for a large local file (e.g. transcoded video).
+    func upload(file url: URL, mimeType: String, name: String, for ws: HerdrWorkspace) async throws -> String {
+        guard let m = member(for: ws.id) else { throw AgentError(message: String(localized: "That computer isn't connected.")) }
+        return try await m.model.upload(file: url, mimeType: mimeType, name: name, machine: ws.machine)
     }
 
     /// The workspace's more folders, set on its computer.

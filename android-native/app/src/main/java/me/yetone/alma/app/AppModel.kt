@@ -39,6 +39,7 @@ import me.yetone.alma.networking.ProjectThreadSort
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.DesktopUpdate
 import me.yetone.alma.settings.DesktopRestart
+import me.yetone.alma.settings.RelaySignIn
 import me.yetone.alma.networking.DirectBackend
 import me.yetone.alma.networking.PendingQuestion
 import me.yetone.alma.networking.QuestionAnswer
@@ -92,7 +93,7 @@ class AppModel private constructor(
         /** What a computer says about chats an aside does not show. */
         val ASIDE_SKIPS = setOf(
             "lead_changed", "personal_state_changed", "bot_state_changed", "room_state_changed", "thread_read", "pats_updated",
-            "legion_changed", "board_changed", "card_share_updated", "workspace_created", "workspace_updated", "workspace_deleted",
+            "legion_changed", "board_changed", "board_run_changed", "card_share_updated", "workspace_created", "workspace_updated", "workspace_deleted", "relay_sign_in",
         )
         /** A drop this soon after coming to the foreground is expected. */
         const val RESUME_DROP_WINDOW_MS = 10_000L
@@ -399,6 +400,16 @@ class AppModel private constructor(
     var desktopUpdate by mutableStateOf<DesktopUpdate?>(null); private set
     /** Set while the computer restarts into an update this phone asked for. */
     var desktopRestarting by mutableStateOf<DesktopRestart?>(null); private set
+    /** How the computer's sign-in to the relay stands (null until known). */
+    var relaySignIn by mutableStateOf<RelaySignIn?>(null); private set
+    private var signInBlocks by mutableStateOf(false)
+    /** The phone is offline and that sign-in is why: the relay was reached
+     *  and has no such computer. */
+    val relaySignInBlocks get() = signInBlocks && !status.isOnline
+    /** Settings wears a dot: the computer has an update, or needs signing in
+     *  to the relay again. */
+    val settingsNeedsAttention
+        get() = relaySignIn?.needsSignIn == true || (desktopUpdate?.needsAttention == true && desktopRestarting == null)
     private var desktopUpdatePoll: Job? = null
     /** Asks the computer until it is back from that restart. */
     private var desktopRestartPoll: Job? = null
@@ -663,6 +674,8 @@ class AppModel private constructor(
         pushCapable = null
         pushBlocked = null
         desktopUpdate = null
+        relaySignIn = null
+        signInBlocks = false
         desktopRestarting = null
         desktopUpdatePoll?.cancel()
         desktopUpdatePoll = null
@@ -1272,6 +1285,7 @@ class AppModel private constructor(
             learnMacName(api)
             bots.scheduleRefresh(api, restart = true)
             scope.launch { refreshDesktopUpdate() }
+            scope.launch { refreshRelaySignIn() }
             // This Mac is reachable: tell it where to push.
             registerPushDevice()
             AlmaMessagingService.fetchToken { t -> scope.launch { didReceivePushToken(t) } }
@@ -1300,6 +1314,56 @@ class AppModel private constructor(
                 status = ConnectionStatus.Offline(me.yetone.alma.support.ErrorText.of(e, "Couldn't connect"))
             }
         }
+    }
+
+    // The computer's sign-in to the relay
+
+    /**
+     * Asks the computer how its sign-in stands (on every connect and
+     * reconnect; `relay_sign_in` says when it changes). One too old to say
+     * is asked about at the relay, when the phone is here without it.
+     */
+    suspend fun refreshRelaySignIn() {
+        signInBlocks = false
+        val api = api ?: return
+        // A phone paired on the LAN alone never goes through the relay.
+        if (pairing?.link?.e2e == false) return
+        try {
+            val s = api.relaySignIn()
+            if (this.api === api) relaySignIn = s
+        } catch (e: me.yetone.alma.networking.ApiError) {
+            if (e.status != 404 || this.api !== api) return
+            val p = pairing
+            if (p == null || !p.link.e2e || route != TunnelRoute.Direct) {
+                // Here through the relay: it has let the computer in.
+                relaySignIn = null
+                return
+            }
+            val r = me.yetone.alma.pairing.PairingPresenceProbe.probeWithIdentity(p.link)
+            if (this.api === api) relaySignIn = RelaySignIn.settle(relaySignIn, r.presence, r.signInExpired).known
+        } catch (e: Throwable) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+    }
+
+    /**
+     * While the link is down: asks the relay whether it is the computer's
+     * sign-in that keeps the phone out, not the network.
+     */
+    suspend fun checkRelaySignIn() {
+        val p = pairing ?: return
+        if (!p.link.e2e || status.isOnline) return
+        val r = me.yetone.alma.pairing.PairingPresenceProbe.probeWithIdentity(p.link)
+        if (pairing?.id != p.id || status.isOnline) return
+        takeRelayAnswer(r.presence, r.signInExpired)
+    }
+
+    internal fun takeRelayAnswer(presence: me.yetone.alma.pairing.PairingPresence?, signInExpired: Boolean) {
+        val s = RelaySignIn.settle(relaySignIn, presence, signInExpired)
+        relaySignIn = s.known
+        signInBlocks = s.blocks
+        val known = s.known
+        if (s.blocks && known != null && status is ConnectionStatus.Offline) status = ConnectionStatus.Offline(known.offlineReason)
     }
 
     // The computer's Alma update
@@ -2990,6 +3054,7 @@ class AppModel private constructor(
                 // while the link was down: its version and updater are asked
                 // again, not kept from before.
                 if (threadsLoaded) scope.launch { refreshDesktopUpdate() }
+                if (threadsLoaded) scope.launch { refreshRelaySignIn() }
                 if (!isAside) {
                     // Runs may have moved on while the link was down.
                     personalRuns.changed(api)
@@ -3112,6 +3177,8 @@ class AppModel private constructor(
                 }
             }
             "lead_changed" -> scope.launch { refreshActiveLeads() }
+            // Expired, refused or signed in again on the computer.
+            "relay_sign_in" -> if (pairing?.link?.e2e != false) RelaySignIn.of(e.data)?.let { relaySignIn = it }
             "thread_created", "thread_updated" -> {
                 val t = ChatThread.from(e.data)
                 // A herdr follow-up posts back to the main conversation: not listed (X: @khoilv).
@@ -3151,6 +3218,7 @@ class AppModel private constructor(
             }
             // A card moved, a chat it follows changed, a board was added: refetch.
             "board_changed" -> boards.changed(e.data["boardId"]?.string, api)
+            "board_run_changed" -> boards.runChanged(e.data["boardId"]?.string, e.data["cardId"]?.string, api)
             "card_share_updated" -> me.yetone.alma.chat.CardShareStore.applyEvent(e.data, computer = pairing?.id)
             // Read on another device: not a new reply here any more.
             "thread_read" -> e.threadId?.let { PushCenter.removeReply(it); newReplies.readElsewhere(it) }
