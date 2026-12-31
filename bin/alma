@@ -7799,7 +7799,8 @@ The commander, during an operation (this conversation's; --op ID for another):
   report [callsign] "<one line>" [--dir DIR] [--progress 0..1] [--cost USD]   (members may omit callsign in their own session)
   ask <callsign|me> "<question>" [--option "<a>"]…   a question only the user can answer
   answered <id> "<their answer>"     the user answered it in the conversation: close the question
-  lesson <callsign> "<what to do differently>"     a rework; the lesson goes with the unit
+  lesson <callsign> "<what to do differently>" [--op ID]
+                                     records a rework in built-in formations. For a finished graph, pass --op to record a retrospective
   watch                              the operation as it stands (shows each member's resolved @base)
   pause | resume                     hold the squad after the step it is in, or let it go on
   stop                               stop everybody at once; nobody works until resume
@@ -8496,7 +8497,9 @@ Run \`alma legion deploy\` as usual. The server starts eligible members automati
             const r = opRef();
             const callsign = rest.shift();
             const v = await call('POST', '/api/legion/lesson', { ...r, callsign, text: textArg() });
-            console.log(json ? JSON.stringify(v, null, 2) : `Recorded: ${cap(callsign)} has been sent back ${v.op.reworks[callsign] ?? 1} time(s).`);
+            if (json) console.log(JSON.stringify(v, null, 2));
+            else if (v.op.graph) console.log(`Recorded a lesson for ${cap(callsign)}.`);
+            else console.log(`Recorded: ${cap(callsign)} has been sent back ${v.op.reworks[callsign] ?? 1} time(s).`);
             return;
         }
         if (sub === 'watch') {

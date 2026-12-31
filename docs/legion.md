@@ -61,7 +61,8 @@ rehearse the order before saving. The rehearsal calculates dependencies
 locally and creates no operation, chats or worktrees. The positions are
 for display only. The server rechecks the graph on save and deployment.
 
-For the CLI, start with `alma legion squads --json`. Use actual member IDs
+For the CLI, start with `alma legion squads --json`. When two projects have
+squads with the same name, use the squad ID with `--squad`. Use member IDs
 or callsigns from the selected squad. Here Luna and Orion work on the web
 and API changes independently. Sierra tests the pair and Echo reviews
 the test evidence. Save this as `login.json` after adjusting the assignments.
@@ -125,7 +126,8 @@ submitted node stays in `review` until explicitly approved. Include the
 attempt number from `status` when acting on a snapshot. Results are JSON
 strings, objects or arrays up to 32 KiB. Provide summaries and artifact
 paths for large deliverables. The CLI can infer the operation from its
-conversation. From another terminal, supply `--op`.
+conversation. From another terminal, supply `--op`. Naming an operation
+does not give a member permission to approve work or command a squad.
 
 In the operation panel, select a node in the diagram or the list to see
 its instructions, deliverable and attempt. Open the member's chat, copy
@@ -138,7 +140,9 @@ Reworking an approved node invalidates its downstream attempts. In this
 example reworking Web keeps the API approval, while Integration and Review
 must use fresh inputs. A paused operation starts no new work. After the
 last approval, use the usual debrief and objective checks. An incomplete
-graph cannot win, but can still be explicitly ended.
+graph cannot win, but can still be explicitly ended. Once the operation has
+ended, `alma legion lesson web "Check expiry" --op "$op"` records a lesson
+for the deployed unit with callsign `web` without reopening its work.
 
 The routes under `/api/legion/graph` use the usual Legion error shape.
 

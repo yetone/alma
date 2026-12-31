@@ -841,9 +841,11 @@ const LegionSkill = "---\n" +
 	"\n" +
 	"## Setting up a graph\n" +
 	"\n" +
-	"1. Read `alma legion graph show --squad S --json` first. For an edit, keep\n" +
-	"   the envelope including `updatedAt` and change its `graph` field. Preserve\n" +
-	"   IDs and positions (`x`, `y`) of unchanged nodes. Reload on a conflict.\n" +
+	"1. If squads share a name, match the project in `alma legion squads --json`\n" +
+	"   and use the squad ID. Read `alma legion graph show --squad S --json` first.\n" +
+	"   For an edit, keep the envelope including `updatedAt` and change its\n" +
+	"   `graph` field. Preserve IDs and positions (`x`, `y`) of unchanged nodes.\n" +
+	"   Reload on a conflict.\n" +
 	"2. Translate the user's goal into roles with concrete tasks and verifiable\n" +
 	"   deliverables. Map each to a unit ID or callsign in this squad. Omit `agent`\n" +
 	"   to use the unit's agent and model. Opt a node into `\"swarm\":true` only\n" +
@@ -916,6 +918,8 @@ const LegionSkill = "---\n" +
 	"- **Finish.** Once all nodes are approved, `alma legion debrief --op OP`\n" +
 	"  checks objectives. Rework the responsible node if any fail. Add `--signoff`\n" +
 	"  only after the required review. Tell the user the outcome and evidence.\n" +
+	"  For a requested retrospective after the operation ends, record lessons\n" +
+	"  for deployed units with `alma legion lesson CALLSIGN \"…\" --op OP`.\n" +
 	"\n" +
 	"## Commanding Relay, Pincer, Race or Cover\n" +
 	"\n" +

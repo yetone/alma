@@ -235,6 +235,16 @@ describe('alma legion graph', () => {
         expect(requests.at(-1)).toEqual(['POST', '/api/legion/ask', { op: 'op_1', ref: 'alma:lead', callsign: 'me', text: 'Ready?', options: [] }]);
     });
 
+    it('reports a retrospective without counting it as graph rework', async () => {
+        const args = ['lesson', 'bravo', 'Check expired sessions', '--op', 'op_1'];
+        reply({ op: { id: 'op_1', state: 'won', graph: run.graph, reworks: {} } });
+        const recorded = await legion(args);
+        expect(recorded.stdout.trim()).toBe('Recorded a lesson for Bravo.');
+        expect(requests).toEqual([['POST', '/api/legion/lesson', { callsign: 'bravo', op: 'op_1', text: 'Check expired sessions' }]]);
+        reply({ op: { id: 'op_1', state: 'active', reworks: { bravo: 2 } } });
+        expect((await legion(args)).stdout).toContain('sent back 2 time(s)');
+    });
+
     it('never falls back to the current project or operation on an incomplete target', async () => {
         for (const args of [
             ['deploy', '--new', 'Login', '--squad'],

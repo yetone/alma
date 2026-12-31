@@ -65,9 +65,11 @@ graph. It also accepts `pincer`, `race`, `cover` and `graph`.
 
 ## Setting up a graph
 
-1. Read `alma legion graph show --squad S --json` first. For an edit, keep
-   the envelope including `updatedAt` and change its `graph` field. Preserve
-   IDs and positions (`x`, `y`) of unchanged nodes. Reload on a conflict.
+1. If squads share a name, match the project in `alma legion squads --json`
+   and use the squad ID. Read `alma legion graph show --squad S --json` first.
+   For an edit, keep the envelope including `updatedAt` and change its
+   `graph` field. Preserve IDs and positions (`x`, `y`) of unchanged nodes.
+   Reload on a conflict.
 2. Translate the user's goal into roles with concrete tasks and verifiable
    deliverables. Map each to a unit ID or callsign in this squad. Omit `agent`
    to use the unit's agent and model. Opt a node into `"swarm":true` only
@@ -140,6 +142,8 @@ each action. If it changed, reload and inspect the new work first.
 - **Finish.** Once all nodes are approved, `alma legion debrief --op OP`
   checks objectives. Rework the responsible node if any fail. Add `--signoff`
   only after the required review. Tell the user the outcome and evidence.
+  For a requested retrospective after the operation ends, record lessons
+  for deployed units with `alma legion lesson CALLSIGN "…" --op OP`.
 
 ## Commanding Relay, Pincer, Race or Cover
 
