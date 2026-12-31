@@ -115,6 +115,7 @@ describe.skipIf(process.platform === 'win32')('makeWorktree (sh + git)', () => {
         expect(made.cwd).toBe(path.join(made.path, 'src'));
         expect(fs.readFileSync(path.join(made.cwd, 'a.txt'), 'utf8')).toBe('two');
         expect(git(made.path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('brave-otter');
+        expect(git(made.path, 'for-each-ref', '--format=%(upstream)', 'refs/heads/brave-otter')).toBe('');
     });
 
     it('fetches once a minute at most: a tab right after another skips the round trip', async () => {

@@ -140,6 +140,8 @@ export class WorktreeError extends Error {
  * or `ERR\t<code>\t<detail>`; before that, `STEP\t<step>\t<detail>` as it
  * goes (WorktreeStep), for the page that waits on it.
  */
+// Generated branches use the remote ref as a starting point only. Setting
+// an upstream would race other worktree launches for the shared config lock.
 export const WORKTREE_SCRIPT = `
 export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true SSH_ASKPASS=true GCM_INTERACTIVE=never
 cd "$1" 2>/dev/null || { printf 'ERR\\tno_folder\\t%s\\n' "$1"; exit 0; }
@@ -206,7 +208,7 @@ for name in "$@"; do
   printf 'STEP\\tdir\\t%s\\n' "$show"
   mkdir -p "$dir" || { printf 'ERR\\tgit_failed\\tcannot make %s\\n' "$dir"; exit 0; }
   printf 'STEP\\tbranch\\t%s\\n' "$branch"
-  if out=$(git worktree add --quiet -b "$branch" "$dir/$name" "$start" 2>&1 </dev/null); then
+  if out=$(git worktree add --quiet --no-track -b "$branch" "$dir/$name" "$start" 2>&1 </dev/null); then
     printf 'OK\\t%s\\t%s\\t%s\\n' "$dir/$name" "$branch" "$prefix"
   else
     printf 'ERR\\tgit_failed\\t%s\\n' "$(printf '%s' "$out" | tr '\\n\\t' '  ')"
