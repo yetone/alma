@@ -3834,6 +3834,26 @@
             "addChat": "チャットを追加",
             "app": "アプリ",
             "join": "参加"
+        },
+        "mcpGateway": {
+            "title": "Alma MCP ゲートウェイ",
+            "subtitle": "Streamable HTTP /mcp で Herdr CLI のワークスペース、スレッド、ボードを公開（OAuth 2.1 PKCE + Bearer）",
+            "enabledTools": "有効 · {{count}} 個のツール",
+            "disabled": "無効",
+            "enableAria": "Alma MCP ゲートウェイを有効化",
+            "publicDomain": "公開 HTTPS ドメイン",
+            "connectorName": "コネクタ @名",
+            "save": "保存",
+            "connectorUrl": "コネクタ URL:",
+            "copyUrl": "URL をコピー",
+            "copyKey": "キーをコピー",
+            "copied": "コピーしました",
+            "rotateKey": "キーをローテーション",
+            "revokeSessions": "セッションを失効 ({{count}})",
+            "keyNone": "キー: 未生成",
+            "keyNew": "新しいキー: {{key}}",
+            "keyPrefix": "キー: {{prefix}}…",
+            "hint": "gemini.google.com/customize/connectors（または Muse）にコネクタ URL を追加すると、@{{name}} で Herdr CLI を直接操作できます。"
         }
     },
     "main": {

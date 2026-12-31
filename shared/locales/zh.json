@@ -3850,6 +3850,26 @@
             "addChat": "添加会话",
             "app": "应用",
             "join": "加入"
+        },
+        "mcpGateway": {
+            "title": "Alma MCP 网关",
+            "subtitle": "通过 Streamable HTTP /mcp 暴露 Herdr CLI 工作区、会话与看板（OAuth 2.1 PKCE + Bearer）",
+            "enabledTools": "已启用 · {{count}} 个工具",
+            "disabled": "已禁用",
+            "enableAria": "启用 Alma MCP 网关",
+            "publicDomain": "公网 HTTPS 域名",
+            "connectorName": "连接器 @名称",
+            "save": "保存",
+            "connectorUrl": "连接器地址：",
+            "copyUrl": "复制地址",
+            "copyKey": "复制密钥",
+            "copied": "已复制",
+            "rotateKey": "轮换密钥",
+            "revokeSessions": "吊销会话 ({{count}})",
+            "keyNone": "密钥：未生成",
+            "keyNew": "新密钥：{{key}}",
+            "keyPrefix": "密钥：{{prefix}}…",
+            "hint": "在 gemini.google.com/customize/connectors（或 Muse）添加连接器地址，即可通过 @{{name}} 直接驱动 Herdr CLI。"
         }
     },
     "main": {

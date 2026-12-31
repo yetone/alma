@@ -3838,6 +3838,26 @@
       "addChat": "Sohbet ekle",
       "app": "Uygulama",
       "join": "Katıl"
+    },
+    "mcpGateway": {
+      "title": "Alma MCP Ağ Geçidi",
+      "subtitle": "Herdr CLI çalışma alanlarını, ileti dizilerini ve panoları Streamable HTTP /mcp üzerinden açın (OAuth 2.1 PKCE + Bearer)",
+      "enabledTools": "Etkin · {{count}} araç",
+      "disabled": "Devre dışı",
+      "enableAria": "Alma MCP ağ geçidini etkinleştir",
+      "publicDomain": "Genel HTTPS Alan Adı",
+      "connectorName": "Bağlayıcı @Adı",
+      "save": "Kaydet",
+      "connectorUrl": "Bağlayıcı URL'si:",
+      "copyUrl": "URL'yi Kopyala",
+      "copyKey": "Anahtarı Kopyala",
+      "copied": "Kopyalandı",
+      "rotateKey": "Anahtarı Yenile",
+      "revokeSessions": "Oturumları İptal Et ({{count}})",
+      "keyNone": "Anahtar: oluşturulmadı",
+      "keyNew": "Yeni anahtar: {{key}}",
+      "keyPrefix": "Anahtar: {{prefix}}…",
+      "hint": "@{{name}} ile Herdr CLI'yı doğrudan kullanmak için gemini.google.com/customize/connectors (veya Muse) adresine Bağlayıcı URL'sini ekleyin."
     }
   },
   "main": {

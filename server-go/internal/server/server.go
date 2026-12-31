@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/computeruse"
 	"github.com/yetone/alma/server-go/internal/debugsrv"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/mcpgateway"
 	"github.com/yetone/alma/server-go/internal/originguard"
 	"github.com/yetone/alma/server-go/internal/speechtext"
 	"github.com/yetone/alma/server-go/internal/tts"
@@ -226,17 +227,18 @@ type Server struct {
 	sysProxy   *sysproxy.Resolver
 	embedSleep func(time.Duration) // G264's pause between batches; nil: real
 
-	Settings  *settings.Service
-	Archive   *archiver.Service
-	UsageMig  *usage.Migrator
-	MemSleep  *memories.Sleep  // B76
-	Plugins   *plugins.Service // B94
-	Health    *health.Service
-	soulGrow  *soulgrow.Service
-	smartAlma *smartclassify.Service
-	SettingsW *wshub.Channel
-	SmallWS   *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
-	Threads   *threads.Service
+	Settings   *settings.Service
+	Archive    *archiver.Service
+	UsageMig   *usage.Migrator
+	MemSleep   *memories.Sleep  // B76
+	Plugins    *plugins.Service // B94
+	Health     *health.Service
+	soulGrow   *soulgrow.Service
+	smartAlma  *smartclassify.Service
+	SettingsW  *wshub.Channel
+	SmallWS    *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
+	Threads    *threads.Service
+	MCPGateway *mcpgateway.Service
 	// acpRow is the message_updated row of an ACP tool part Go stored (G279).
 	acpRow        func(context.Context, string) *jsonx.Object
 	Providers     *providers.Service
@@ -2388,6 +2390,7 @@ func New(cfg Config) *Server {
 		browserrelay.Register(r, nil)
 	}
 	testworkspaceroute.Register(r)
+	s.registerMCPGateway(r)
 	if r.Enabled(mcpclient.Group) {
 		oauthMgr := &mcpoauth.Manager{DB: s.DB, HTTP: providers.GlobalClient(s.DB), Port: cfg.PublicPort,
 			NodeIdle: func() bool { return s.idleFor("OAUTH_CALLBACK") }} // G463
@@ -3258,6 +3261,10 @@ var internalPrefix = lazyre.New(`(?i)^/+__alma_go(/|$)`)
 // ServeHTTP routes one request. A keyed one (a phone's send, retried
 // after its tunnel dropped) runs once; its retries get the same answer.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.MCPGateway != nil && mcpgateway.IsPublicPath(r.URL.Path) {
+		s.MCPGateway.ServePublic(w, r)
+		return
+	}
 	if originguard.Refuse(w, r) {
 		return // a web page, not a program of this computer
 	}

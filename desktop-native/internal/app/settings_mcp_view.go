@@ -21,6 +21,7 @@ func (a *App) settingsMCP(c *ui.Context, p *theme.Palette) {
 		a.mcLoad(st)
 	}
 	sgStack(c, func() {
+		a.mcGatewayCard(c, p)
 		a.mcServers(c, p, st)
 		a.mcMarket(c, p, st)
 	})

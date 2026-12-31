@@ -3857,6 +3857,26 @@
             "addChat": "Добавить чат",
             "app": "Приложение",
             "join": "Вступить"
+        },
+        "mcpGateway": {
+            "title": "Шлюз Alma MCP",
+            "subtitle": "Доступ к рабочим пространствам, чатам и доскам Herdr CLI через Streamable HTTP /mcp (OAuth 2.1 PKCE + Bearer)",
+            "enabledTools": "Включено · инструментов: {{count}}",
+            "disabled": "Отключено",
+            "enableAria": "Включить шлюз Alma MCP",
+            "publicDomain": "Публичный HTTPS-домен",
+            "connectorName": "Имя коннектора @",
+            "save": "Сохранить",
+            "connectorUrl": "URL коннектора:",
+            "copyUrl": "Копировать URL",
+            "copyKey": "Копировать ключ",
+            "copied": "Скопировано",
+            "rotateKey": "Сменить ключ",
+            "revokeSessions": "Отозвать сеансы ({{count}})",
+            "keyNone": "Ключ: не создан",
+            "keyNew": "Новый ключ: {{key}}",
+            "keyPrefix": "Ключ: {{prefix}}…",
+            "hint": "Добавьте URL коннектора на gemini.google.com/customize/connectors (или в Muse), чтобы управлять Herdr CLI через @{{name}}."
         }
     },
     "main": {

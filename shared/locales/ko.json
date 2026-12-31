@@ -3850,6 +3850,26 @@
             "addChat": "채팅 추가",
             "app": "앱",
             "join": "참여"
+        },
+        "mcpGateway": {
+            "title": "Alma MCP 게이트웨이",
+            "subtitle": "Streamable HTTP /mcp로 Herdr CLI 워크스페이스, 스레드, 보드를 노출 (OAuth 2.1 PKCE + Bearer)",
+            "enabledTools": "활성화됨 · 도구 {{count}}개",
+            "disabled": "비활성화됨",
+            "enableAria": "Alma MCP 게이트웨이 활성화",
+            "publicDomain": "공개 HTTPS 도메인",
+            "connectorName": "커넥터 @이름",
+            "save": "저장",
+            "connectorUrl": "커넥터 URL:",
+            "copyUrl": "URL 복사",
+            "copyKey": "키 복사",
+            "copied": "복사됨",
+            "rotateKey": "키 교체",
+            "revokeSessions": "세션 해지 ({{count}})",
+            "keyNone": "키: 생성되지 않음",
+            "keyNew": "새 키: {{key}}",
+            "keyPrefix": "키: {{prefix}}…",
+            "hint": "gemini.google.com/customize/connectors(또는 Muse)에 커넥터 URL을 추가하면 @{{name}}으로 Herdr CLI를 직접 제어할 수 있습니다."
         }
     },
     "main": {

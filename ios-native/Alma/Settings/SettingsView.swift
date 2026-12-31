@@ -313,6 +313,8 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.providers")
                         NavigationLink("Coding agents") { CodingAgentsSettings() }
                             .accessibilityIdentifier("settings.codingAgents")
+                        NavigationLink("MCP Gateway") { MCPGatewaySettings() }
+                            .accessibilityIdentifier("settings.mcpGateway")
                         if app.bots.supported {
                             NavigationLink {
                                 BotsDirectoryView(onOpenThread: { dismiss() })

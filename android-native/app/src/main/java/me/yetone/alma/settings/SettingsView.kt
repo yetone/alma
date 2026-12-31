@@ -89,6 +89,7 @@ private object SettingsPage {
     const val BOTS = "personal.bots"
     const val FEATURES = "features"
     const val AGENTS = "coding.agents"
+    const val MCP_GATEWAY = "mcp.gateway"
     const val QUOTA = "quota"
     const val USAGE = "usage"
     const val SHARED_PAGES = "shared.pages"
@@ -164,6 +165,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.SKILLS -> SkillsSettings(app)
                         SettingsPage.FEATURES -> FeaturesSettings(app)
                         SettingsPage.AGENTS -> CodingAgentsSettings(app)
+                        SettingsPage.MCP_GATEWAY -> McpGatewaySettings(app)
                         SettingsPage.QUOTA -> QuotaPage(app)
                         SettingsPage.USAGE -> UsagePage(app)
                         SettingsPage.SHARED_PAGES -> SharedWebPagesSettings(app)
@@ -390,6 +392,7 @@ private fun SettingsRoot(
                 if (app.api != null) Labeled("Features to show", Feature.summary(app.settings.hiddenFeatures), disclosure = true) { push(SettingsPage.FEATURES) }
                 Labeled("Providers", "${app.models.size} models", separator = app.api != null || app.bots.supported, disclosure = true) { push(ProvidersStore.PAGE) }
                 if (app.api != null) Labeled("Coding agents", "", disclosure = true) { push(SettingsPage.AGENTS) }
+                if (app.api != null) Labeled("MCP Gateway", "", disclosure = true) { push(SettingsPage.MCP_GATEWAY) }
                 if (app.bots.supported) {
                     val pending = app.bots.pendingProposals.size
                     val summary = if (pending > 0) {

@@ -3837,6 +3837,26 @@
             "addChat": "Thêm cuộc trò chuyện",
             "app": "Ứng dụng",
             "join": "Tham gia"
+        },
+        "mcpGateway": {
+            "title": "Cổng Alma MCP",
+            "subtitle": "Mở không gian làm việc, chuỗi hội thoại và bảng của Herdr CLI qua Streamable HTTP /mcp (OAuth 2.1 PKCE + Bearer)",
+            "enabledTools": "Đã bật · {{count}} công cụ",
+            "disabled": "Đã tắt",
+            "enableAria": "Bật cổng Alma MCP",
+            "publicDomain": "Tên miền HTTPS công khai",
+            "connectorName": "Tên trình kết nối @",
+            "save": "Lưu",
+            "connectorUrl": "URL trình kết nối:",
+            "copyUrl": "Sao chép URL",
+            "copyKey": "Sao chép khóa",
+            "copied": "Đã sao chép",
+            "rotateKey": "Đổi khóa",
+            "revokeSessions": "Thu hồi phiên ({{count}})",
+            "keyNone": "Khóa: chưa tạo",
+            "keyNew": "Khóa mới: {{key}}",
+            "keyPrefix": "Khóa: {{prefix}}…",
+            "hint": "Thêm URL trình kết nối vào gemini.google.com/customize/connectors (hoặc Muse) để điều khiển Herdr CLI trực tiếp qua @{{name}}."
         }
     },
     "main": {

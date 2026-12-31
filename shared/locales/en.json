@@ -3852,6 +3852,26 @@
             "addChat": "Add a chat",
             "app": "App",
             "join": "Join"
+        },
+        "mcpGateway": {
+            "title": "Alma MCP Gateway",
+            "subtitle": "Expose Herdr CLI workspaces, threads, and boards over Streamable HTTP /mcp (OAuth 2.1 PKCE + Bearer)",
+            "enabledTools": "Enabled · {{count}} tools",
+            "disabled": "Disabled",
+            "enableAria": "Enable Alma MCP Gateway",
+            "publicDomain": "Public HTTPS Domain",
+            "connectorName": "Connector @Name",
+            "save": "Save",
+            "connectorUrl": "Connector URL:",
+            "copyUrl": "Copy URL",
+            "copyKey": "Copy Key",
+            "copied": "Copied",
+            "rotateKey": "Rotate Key",
+            "revokeSessions": "Revoke Sessions ({{count}})",
+            "keyNone": "Key: not generated",
+            "keyNew": "New Key: {{key}}",
+            "keyPrefix": "Key: {{prefix}}…",
+            "hint": "Add Connector URL in gemini.google.com/customize/connectors (or Muse) to drive Herdr CLI directly via @{{name}}."
         }
     },
     "main": {
