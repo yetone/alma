@@ -11,6 +11,9 @@ enum AgentStatus: String, Sendable, Comparable {
 
     init(_ json: JSONValue?) { self = json?.string.flatMap(AgentStatus.init(rawValue:)) ?? .unknown }
 
+    /// A row has a mark or a word for it; an idle agent's says nothing.
+    var shows: Bool { self != .idle && self != .unknown }
+
     /// Lower sorts first: what needs the user comes before what doesn't.
     private var rank: Int {
         switch self {

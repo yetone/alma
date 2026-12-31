@@ -23,6 +23,8 @@ import SwiftUI
 /// ALMA_DEV_HERDR_RECAP=1: a chat of the default fixture has a recap after
 /// its first turn, and asking for one makes another after its last reply,
 /// 2s on (as Claude Code's away summary); =none: the Mac is too old (404).
+/// ALMA_DEV_HERDR_ICONS=1: the Mac found a logo in alma's folder (w1); the
+/// other workspaces wear their letter.
 /// ALMA_DEV_HERDR_ARCHIVED=open: the Archived page opens; =0: none archived;
 /// =many: it opens with enough chats for its search field.
 /// ALMA_DEV_HERDR_MANY=1: dozens of chats over two months, with times.
@@ -468,6 +470,19 @@ enum DevHerdrFixture {
         ["id": "opusplan", "label": "Opus Plan Mode", "description": "Opus while planning, Sonnet while doing"],
         ["id": "haiku", "label": "Haiku", "efforts": []],
     ]
+
+    /// A project's logo as GET /api/herdr/workspace-icons sends one.
+    @MainActor static func logo() -> String {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format).pngData { c in
+            UIColor(red: 0.16, green: 0.45, blue: 0.86, alpha: 1).setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+            UIColor.white.setFill()
+            c.cgContext.fillEllipse(in: CGRect(x: 16, y: 16, width: 32, height: 32))
+        }
+        return "data:image/png;base64," + png.base64EncodedString()
+    }
 
     /// GET /api/herdr/landed: p1 has uncommitted changes beside its PR, p5's
     /// branch is 3 commits ahead of origin/main, p8's work is all in.
@@ -925,7 +940,7 @@ enum DevHerdrFixture {
                 ["id": "f3", "kind": "assistant", "time": iso(1170), "text": "Sent it to your phone."],
                 ["id": "f4", "kind": "user", "time": iso(300), "text": "Export the release notes as a PDF and send it to me, with the downloads chart."],
                 ["id": "f5", "kind": "tool", "time": iso(280), "tool": ["id": "m2", "name": "Bash", "done": true, "input": ["command": "pandoc NOTES.md -o \"/Users/me/alma/out/Release notes 0.4.670.pdf\"", "description": "Export the notes"], "result": ""]],
-                ["id": "f6", "kind": "tool", "time": iso(260), "tool": ["id": "m3", "name": "Bash", "done": true, "input": ["command": "A=$(command -v alma || echo ~/.local/bin/alma); \"$A\" send file \"/Users/me/alma/out/Release notes 0.4.670.pdf\"; \"$A\" send photo ~/alma/out/downloads.png; echo \"exit $?\"", "description": "Send the notes and the chart"], "result": "✅ Sent /Users/me/alma/out/Release notes 0.4.670.pdf to the user: it shows in their Alma chat as a file they can open.\n✅ Sent /Users/me/alma/out/downloads.png to the user: it shows in their Alma chat as a file they can open.\nexit 0"]],
+                ["id": "f6", "kind": "tool", "time": iso(260), "tool": ["id": "m3", "name": "Bash", "done": true, "input": ["command": "A=$(command -v alma || echo ~/.local/bin/alma); \"$A\" send file \"/Users/me/alma/out/Release notes 0.4.670.pdf\" \"$NOTES\"; \"$A\" send photo ~/alma/out/downloads.png \"$CHART\"; \"$A\" send video ~/alma/out/handoff.mp4 \"$CLIP\"; echo \"exit $?\"", "description": "Send the notes and the chart"], "result": "✅ Sent /Users/me/alma/out/Release notes 0.4.670.pdf to the user: it shows in their Alma chat as a file they can open.\nCaption: What changed in 0.4.670, for users: sent files, faster search, and the fixes\n✅ Sent /Users/me/alma/out/downloads.png to the user: it shows in their Alma chat as a file they can open.\nCaption: Downloads by platform in the last 30 days\n✅ Sent /Users/me/alma/out/handoff.mp4 to the user: it shows in their Alma chat as a file they can open.\nCaption: Handing a chat from the desktop to the phone, twelve seconds, no sound\nexit 0"]],
                 ["id": "f6w", "kind": "tool", "time": iso(250), "tool": ["id": "m4", "name": "Bash", "done": true, "input": ["command": "alma send widget /Users/me/alma/out/downloads.html \"Downloads by platform\"", "description": "Send a live chart"], "result": "Sent."]],
                 ["id": "f7", "kind": "assistant", "time": iso(240), "text": "Sent you the release notes as a PDF, and the downloads chart."],
             ],
@@ -1738,6 +1753,8 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
             var recaps = DevHerdrFixture.recaps
             if method != "POST" { recaps.removeLast() }
             json = ["session_id": .string("s-" + pane), "recaps": .array(recaps), "made": .bool(method == "POST")]
+        } else if path.hasPrefix("/api/herdr/workspace-icons"), ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_ICONS"] == "1" {
+            json = ["icons": ["w1": .string(await DevHerdrFixture.logo())]]
         } else if path.hasPrefix("/api/herdr/landed") {
             if ProcessInfo.processInfo.environment["ALMA_DEV_HERDR_LANDED"] == "none" { return HTTPResponse(status: 404, headers: [:], body: Data()) }
             json = ["landed": DevHerdrFixture.landed]
@@ -1831,6 +1848,9 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         } else if path.hasPrefix("/api/herdr/sent") {
             // Only what sentChat sent and is still there; the build is gone.
             let file = URLComponents(string: path)?.queryItems?.first { $0.name == "path" }?.value ?? ""
+            if file.hasSuffix(".mp4") {
+                return HTTPResponse(status: 200, headers: ["content-type": "video/mp4"], body: try await FakeChatFilesBackend.clip())
+            }
             guard let data = DevHerdrFixture.sentFile(file) else { return HTTPResponse(status: 404, headers: [:], body: Data()) }
             let type = file.hasSuffix(".pdf") ? "application/pdf" : file.hasSuffix(".html") ? "text/html" : "image/png"
             return HTTPResponse(status: 200, headers: ["content-type": type], body: data)
@@ -2068,8 +2088,16 @@ final class FakeHerdrBackend: Backend, @unchecked Sendable {
         return HTTPResponse(status: 200, headers: ["content-type": "application/json"], body: json.encoded())
     }
 
+    /// What a card or a player fetches a sent file with: the whole answer in
+    /// one piece.
     func stream(_ method: String, _ path: String, headers: [String: String], body: Data?) async throws -> (RelayResponseHead, AsyncThrowingStream<Data, Error>) {
-        throw URLError(.unsupportedURL)
+        guard path.hasPrefix("/api/herdr/sent") else { throw URLError(.unsupportedURL) }
+        let r = try await request(method, path, headers: headers, body: body)
+        let head = RelayResponseHead(status: r.status, headers: r.headers.merging(["content-length": "\(r.body.count)"]) { $1 })
+        return (head, AsyncThrowingStream { c in
+            c.yield(r.body)
+            c.finish()
+        })
     }
 
     func socket(path: String) async throws -> any BackendSocket {

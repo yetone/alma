@@ -140,7 +140,7 @@ func TestF5RetriesInterruptedTurn(t *testing.T) {
 		t.Errorf("the draft was touched: %q, %q", d, got)
 	}
 	// A held key repeats before the server says the chat is answering.
-	r.a.y2.retrying = ""
+	r.a.states[r.id].redo = nil
 	if got = r.press(ui.KeyF5, 0); len(got) != 1 {
 		t.Errorf("a held key sent %q", got)
 	}

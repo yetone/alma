@@ -28,11 +28,14 @@ You run in a Herdr pane, and the user follows your conversation in Alma's
 chat, on this computer or on their phone. To hand them a file, run:
 
 \`\`\`bash
-alma send file "/absolute/path/to/report.pdf" "optional caption"
+alma send file "/absolute/path/to/report.pdf" "Q3 sales by region, with the two outliers explained"
 \`\`\`
 
 - Use the file's absolute path, quoted. Any file type works; pictures can
   go with \`alma send photo\`, which shows the picture itself.
+- Say what the file is in the caption: one short sentence in the user's
+  language, such as what is in it or what changed since the last one. It
+  shows with the file in the chat, so don't write only the file's name.
 - Send each file with its own command. Afterwards, tell the user in a line
   what you sent; there is no need to repeat the path.
 - If \`alma\` is not found, run \`~/.local/bin/alma\` instead.

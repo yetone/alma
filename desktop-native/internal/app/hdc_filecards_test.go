@@ -85,7 +85,7 @@ func TestHdcSentFiles(t *testing.T) {
 		}
 	}
 	if got := hdcSentCalls(call(`alma send widget "/tmp/w/sales.html" Q3 sales && alma send file /tmp/r.pdf`)); !reflect.DeepEqual(got, []hdcSent{
-		{path: "/tmp/w/sales.html", widget: true, title: "Q3 sales"}, {path: "/tmp/r.pdf"},
+		{path: "/tmp/w/sales.html", widget: true, caption: "Q3 sales"}, {path: "/tmp/r.pdf"},
 	}) {
 		t.Errorf("a widget and a file: got %+v", got)
 	}
@@ -111,7 +111,7 @@ func TestHdcSentTitleWithoutRedirections(t *testing.T) {
 		{`alma send widget /tmp/demo.html "A > B & C < D" "2">&1`, "A > B & C < D 2"},
 	} {
 		got := hdcSentCmd(&herdr.ToolCall{Name: "Bash", Input: map[string]any{"command": tc.cmd}})
-		if want := []hdcSent{{path: "/tmp/demo.html", widget: true, title: tc.title}}; !reflect.DeepEqual(got, want) {
+		if want := []hdcSent{{path: "/tmp/demo.html", widget: true, caption: tc.title}}; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %+v, want title %q", tc.cmd, got, tc.title)
 		}
 	}
@@ -129,7 +129,7 @@ func TestHdcSentRemoteWidgetPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			call := &herdr.ToolCall{ID: "c1", Name: "Bash", Done: true, Input: map[string]any{"command": tc.cmd}, Result: tc.result}
 			got := hdcSentCalls(call)
-			want := hdcSent{path: path, widget: true, title: tc.title, call: "c1"}
+			want := hdcSent{path: path, widget: true, caption: tc.title, call: "c1"}
 			if len(got) != 1 || got[0] != want {
 				t.Fatalf("got %+v, want %+v", got, want)
 			}
@@ -140,6 +140,39 @@ func TestHdcSentRemoteWidgetPath(t *testing.T) {
 				t.Fatal("a local widget must have a native absolute path")
 			}
 		})
+	}
+}
+
+// TestHdcSentCaption: what the agent said a file is, from the line the CLI
+// prints after the one naming it, or from the command when a CLI from
+// before captions printed none.
+func TestHdcSentCaption(t *testing.T) {
+	file := func(p string) string {
+		return "✅ Sent " + p + " to the user: it shows in their Alma chat as a file they can open."
+	}
+	for _, tc := range []struct{ name, cmd, out, want string }{
+		{"printed", `alma send file "$F" "$NOTE"`, file("/tmp/r.pdf") + "\nCaption: 第三季度销售，按地区分\n", "第三季度销售，按地区分"},
+		{"printed, CRLF", `alma send file "$F"`, file("/tmp/r.pdf") + "\r\nCaption: Q3 sales\r\ndone\r\n", "Q3 sales"},
+		{"printed wins", `alma send file /tmp/r.pdf "a   b"`, file("/tmp/r.pdf") + "\nCaption: a b", "a b"},
+		{"not right after", `alma send file "$F"`, file("/tmp/r.pdf") + "\n\nCaption: another tool's", ""},
+		{"older CLI", `alma send file /tmp/r.pdf Q3 sales 2>&1`, file("/tmp/r.pdf") + "\n", "Q3 sales"},
+		{"older CLI, a variable", `alma send file /tmp/r.pdf "$NOTE"`, file("/tmp/r.pdf") + "\n", ""},
+		{"older CLI, a price", `alma send file /tmp/r.pdf 'Costs $5 a month'`, file("/tmp/r.pdf") + "\n", "Costs $5 a month"},
+		{"command, flag first", `alma send file --caption "Q3 sales" /tmp/r.pdf`, "", "Q3 sales"},
+		{"command, flag last", `alma send photo /tmp/r.pdf --caption "Q3 sales" && ls`, "", "Q3 sales"},
+		{"command, other flags", `alma send file /tmp/r.pdf --thread t1 Q3 sales --id x`, "", "Q3 sales"},
+		{"none", `alma send file /tmp/r.pdf`, "", ""},
+	} {
+		got := hdcSentCalls(&herdr.ToolCall{ID: "c", Name: "Bash", Done: true, Input: map[string]any{"command": tc.cmd}, Result: tc.out})
+		if want := []hdcSent{{path: "/tmp/r.pdf", caption: tc.want, call: "c"}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, want)
+		}
+	}
+	// One file sent twice by one command: each send keeps its own.
+	got := hdcSentCalls(&herdr.ToolCall{ID: "c", Name: "Bash", Done: true, Result: file("/tmp/r.pdf") + "\n" + file("/tmp/r.pdf") + "\n",
+		Input: map[string]any{"command": `alma send file /tmp/r.pdf first; alma send file /tmp/r.pdf second`}})
+	if len(got) != 2 || got[0].caption != "first" || got[1].caption != "second" {
+		t.Errorf("sent twice: got %+v", got)
 	}
 }
 
@@ -167,7 +200,7 @@ func TestHdcSentFromOutput(t *testing.T) {
 	// The title still comes from the command line when it names the file.
 	got := hdcSentCalls(call("c2", `alma send widget /tmp/w/s.html Q3 sales && alma send file /tmp/r.pdf`,
 		widget("/tmp/w/s.html")+"✅ Sent /tmp/r.pdf to the user: it shows in their Alma chat as a file they can open.\n"))
-	if !reflect.DeepEqual(got, []hdcSent{{path: "/tmp/w/s.html", widget: true, title: "Q3 sales", call: "c2"}, {path: "/tmp/r.pdf", call: "c2"}}) {
+	if !reflect.DeepEqual(got, []hdcSent{{path: "/tmp/w/s.html", widget: true, caption: "Q3 sales", call: "c2"}, {path: "/tmp/r.pdf", call: "c2"}}) {
 		t.Errorf("a widget and a file: got %+v", got)
 	}
 	// Sent, then a later step of the same command failed: it was still sent.
@@ -216,8 +249,8 @@ func TestHdcSentRemoteFilesAndVideos(t *testing.T) {
 	}
 	got := hdcSentCalls(call)
 	want := []hdcSent{
-		{path: vidA, call: "agy:1654:0"},
-		{path: vidB, call: "agy:1654:0"},
+		{path: vidA, caption: "版本 A", call: "agy:1654:0"},
+		{path: vidB, caption: "版本 B", call: "agy:1654:0"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)

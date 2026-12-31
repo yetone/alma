@@ -3,7 +3,12 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/herdr"
 )
 
@@ -70,11 +76,130 @@ func TestE2EHdcSentFile(t *testing.T) {
 	e.cur = "p2"
 	tt.Frame()
 	e.until(t, "the reply", func() bool { return tt.HasText("发过去了：") })
-	e.until(t, "the file card", func() bool { return tt.HasText("Document · PDF") })
-	if n := len(tt.FindAll("Document · PDF")); n != 1 {
-		t.Fatalf("%d cards, want 1", n)
+	// What the agent said the file is, in place of its kind.
+	e.until(t, "the file card", func() bool { return tt.HasText("更新后的版本") })
+	if n := len(tt.FindAll("更新后的版本")); n != 1 || tt.HasText("Document · PDF") {
+		t.Fatalf("%d cards, want 1: %q", n, tt.Texts())
 	}
 	shot(t, tt, "hdc-sentfile")
+}
+
+// TestE2EHdcSentCaptions: files, a picture and a video sent with a caption
+// say what they are: on the card under the name, in full, and right under
+// the picture.
+func TestE2EHdcSentCaptions(t *testing.T) {
+	dir := t.TempDir()
+	// A page: a sidebar on a wide one, a heading, and rows of text.
+	pic := func(name string, w, h int) string {
+		m := image.NewRGBA(image.Rect(0, 0, w, h))
+		fill := func(x, y, w, h int, v uint8) {
+			draw.Draw(m, image.Rect(x, y, x+w, y+h), image.NewUniform(color.RGBA{v, v + 2, v + 5, 255}), image.Point{}, draw.Src)
+		}
+		fill(0, 0, w, h, 24)
+		x := 28
+		if w > h {
+			fill(0, 0, w/5, h, 34)
+			for y := 40; y < h-40; y += 56 {
+				fill(28, y, w/5-56, 14, 62)
+			}
+			x += w / 5
+		}
+		fill(x, 44, (w-x)/3, 30, 210)
+		for y := 120; y+72 < h; y += 96 {
+			fill(x, y, w-x-28, 72, 40)
+			fill(x+20, y+20, (w-x)/3, 12, 150)
+			fill(x+20, y+42, (w-x)/2, 10, 86)
+		}
+		var b bytes.Buffer
+		png.Encode(&b, m)
+		path := filepath.Join(dir, name)
+		os.WriteFile(path, b.Bytes(), 0o644)
+		return path
+	}
+	file := func(name string) string {
+		path := filepath.Join(dir, name)
+		os.WriteFile(path, []byte("%PDF-1.4"), 0o644)
+		return path
+	}
+	const (
+		short = "首页改版后的样子，深色模式"
+		long  = "第三季度各地区的销售额，按月分列。华东和华南分别涨了 18% 和 11%，西北在九月掉了一截，原因写在第 4 页；最后一页是下季度的预测和用到的假设。"
+		tall  = "手机上的同一页"
+		clip  = "从桌面切到手机的过程，十二秒，没有声音"
+		sheet = "Raw numbers behind the report"
+	)
+	home, phone, video := pic("home.png", 1440, 900), pic("phone.png", 390, 844), file("handoff.mp4")
+	sent := []struct{ path, caption string }{
+		{home, short}, {phone, tall}, {video, clip},
+		{file("Q3 销售报告.pdf"), long}, {file("q3-sales.xlsx"), sheet}, {file("notes.pdf"), ""},
+	}
+	hdcE2EFixture = func(fx *hdcFixture) {
+		ts := time.Now().UTC().Format(time.RFC3339)
+		out := ""
+		for _, s := range sent {
+			out += "✅ Sent " + s.path + " to the user: it shows in their Alma chat as a file they can open.\n"
+			if s.caption != "" {
+				out += "Caption: " + s.caption + "\n"
+			}
+		}
+		items := []any{
+			map[string]any{"id": "u1", "kind": "user", "text": "把报告和截图发我。", "time": ts},
+			map[string]any{"id": "t1", "kind": "tool", "time": ts, "tool": map[string]any{
+				"id": "t1", "name": "Bash", "summary": "sh send.sh", "done": true, "result": out, "input": map[string]any{"command": "sh send.sh"}}},
+			map[string]any{"id": "a1", "kind": "assistant", "time": ts, "text": "都发过去了。"},
+		}
+		var chat map[string]any
+		json.Unmarshal(fx.Chats["p2"], &chat)
+		chat["page"] = map[string]any{"start": 0, "end": len(items), "items": items}
+		fx.Chats["p2"], _ = json.Marshal(chat)
+	}
+	hdcE2EMux = func(m *http.ServeMux) {
+		serve := func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, r.URL.Query().Get("path")) }
+		m.HandleFunc("/api/herdr/file", serve)
+		m.HandleFunc("/api/herdr/sent", serve)
+	}
+	t.Cleanup(func() { hdcE2EFixture, hdcE2EMux = nil, nil })
+	for _, dark := range []bool{true, false} {
+		e := hdcE2ESetup(t, dark)
+		e.a.client = api.NewClient(e.url)
+		tt := e.tt
+		tt.SetSize(1280, 1560)
+		e.cur = "p2"
+		tt.Frame()
+		e.until(t, "the reply", func() bool { return tt.HasText("都发过去了。") })
+		for _, s := range sent {
+			if s.caption != "" {
+				e.until(t, s.caption, func() bool { return tt.HasText(s.caption) })
+			}
+		}
+		e.until(t, "the uncaptioned file's kind", func() bool { return tt.HasText("Document · PDF") })
+		e.until(t, "both pictures", func() bool {
+			n := 0
+			for _, th := range e.a.gw().thumbs {
+				if th.src != nil {
+					n++
+				}
+			}
+			return n >= 2
+		})
+		// Each caption is right under its own picture or video, level with
+		// its left edge.
+		player, ok := tt.Find("Video")
+		if !ok {
+			t.Fatal("no player for the video")
+		}
+		under, _ := tt.Find(clip)
+		if gap := under.Y - (player.Y + player.H); gap < 0 || gap > 12 || under.X < player.X || under.X > player.X+8 {
+			t.Errorf("the video's caption is at %+v, its player at %+v", under, player)
+		}
+		name, _ := tt.Find("Q3 销售报告.pdf")
+		body, _ := tt.Find(long)
+		if body.H < 30 || body.Y < name.Y+name.H-1 {
+			t.Errorf("a long caption is not whole under the name: %+v under %+v", body, name)
+		}
+		e.idle(400 * time.Millisecond)
+		shot(t, tt, "hdc-sentcaptions-"+map[bool]string{true: "dark", false: "light"}[dark])
+	}
 }
 
 // TestE2EHdcSentWidget: a page the agent sent with `alma send widget` is

@@ -1271,7 +1271,10 @@
             "joinDiscord": "Tham gia Discord",
             "help": "Trợ giúp",
             "checkNow": "Kiểm tra ngay",
-            "feedbackTitle": "Phản hồi"
+            "feedbackTitle": "Phản hồi",
+            "mobileApp": "Ứng dụng di động",
+            "openTestFlight": "Mở TestFlight",
+            "downloadAPK": "Tải APK"
         },
         "memory": {
             "title": "Bộ nhớ",
@@ -4062,6 +4065,7 @@
         },
         "background": {
             "shelf": "Nền",
+            "running": "{{count}} đang chạy",
             "title": "Phiên chạy nền",
             "hint": "Đánh dấu yêu thích để giữ trên danh sách chính",
             "banner": "Phiên chạy nền",
@@ -6513,6 +6517,11 @@
             "groupByWorkspace": "Nhóm theo không gian làm việc",
             "groupByStatus": "Nhóm theo trạng thái",
             "wsStyle": "Kiểu không gian làm việc",
+            "filter": "Lọc",
+            "unreadOnly": "Chỉ chưa đọc",
+            "groupAndSort": "Nhóm và sắp xếp",
+            "manageWorkspace": "Quản lý {{name}}",
+            "wsStyleFilter": "Biểu tượng lọc",
             "wsStyleChips": "Chip",
             "wsStyleCards": "Thẻ",
             "wsStyleDeck": "Bộ bài",
@@ -6554,6 +6563,8 @@
             "hintWorkspace": "không gian làm việc",
             "moreAgents": "Cài thêm tác nhân…",
             "defaultTip": "Cuộc trò chuyện {{agent}} mới (bấm chuột phải để mở menu)",
+            "defaultTipIn": "Cuộc trò chuyện {{agent}} mới trong {{name}} (bấm chuột phải để mở menu)",
+            "in": "Tạo mới trong {{name}}",
             "defaultBadge": "Mặc định"
         },
         "sort": {
@@ -7314,7 +7325,10 @@
         "paneLeft": "Trái",
         "paneRight": "Phải",
         "paneTop": "Trên",
-        "paneBottom": "Dưới"
+        "paneBottom": "Dưới",
+        "goneNote": "Tệp này không còn nữa. Dưới đây là nội dung cuộc trò chuyện này đã viết.",
+        "unreachNote": "Hiện không đọc được tệp này. Dưới đây là nội dung cuộc trò chuyện này đã viết.",
+        "allChanges": "Hiện tất cả {{count}} thay đổi"
     },
     "board": {
         "title": "Bảng",
@@ -7420,6 +7434,122 @@
             "openFailed": "Không thể mở {{name}}",
             "prev": "Trước",
             "next": "Tiếp"
+        },
+        "worktreeBase": "Nhánh gốc worktree (tuỳ chọn)",
+        "view": {
+            "board": "Bảng",
+            "runs": "Lượt chạy"
+        },
+        "overview": {
+            "short": "Tất cả",
+            "title": "Tổng quan mọi bảng",
+            "empty": "Không có thẻ nào đang chạy."
+        },
+        "verify": {
+            "command": "Lệnh kiểm chứng",
+            "commandPh": "vd: go test ./... hoặc pnpm test",
+            "metric": "Chỉ số mục tiêu (tuỳ chọn)",
+            "targetVal": "Mục tiêu",
+            "frozen": "Đường dẫn cố định",
+            "sectionTitle": "Xác minh & Tự lái",
+            "groupTitle": "Xác minh xác định",
+            "commandDesc": "Chạy trực tiếp trên máy chủ để chấm từng lần thử",
+            "metricShort": "Chỉ số mục tiêu",
+            "metricDesc": "Chỉ số đo lường và đích tùy chọn",
+            "frozenShort": "Đường dẫn cố định",
+            "frozenDesc": "Tệp tác nhân không được sửa",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
+        },
+        "autopilot": {
+            "enable": "Tự lái (lặp tới khi đạt kiểm chứng)",
+            "keepOrRevert": "Giữ cải thiện, hoàn tác khi tụt",
+            "reviewGate": "Cổng duyệt độc lập không ngữ cảnh",
+            "tracks": "Luồng song song",
+            "groupTitle": "Chính sách tự lái",
+            "enableShort": "Tự lái",
+            "enableDesc": "Lặp tự động cho đến khi vượt qua xác minh",
+            "keepOrRevertShort": "Giữ tốt, hoàn tác xấu",
+            "reviewGateDesc": "Trình duyệt độc lập kiểm tra từng diff",
+            "tracksDesc": "Thử nghiệm song song trên các worktree riêng"
+        },
+        "runs": {
+            "emptyTitle": "Chưa có lượt chạy tự lái nào",
+            "emptyDesc": "Gắn lệnh kiểm chứng cho bảng hoặc thẻ để chạy lặp tự động.",
+            "configure": "Cấu hình kiểm chứng",
+            "attempts": "lần thử",
+            "kept": "đã giữ",
+            "undone": "đã hoàn tác",
+            "replay": "Phát lại",
+            "stopReplay": "Dừng phát",
+            "pause": "Tạm dừng",
+            "resume": "Tiếp tục",
+            "stop": "Dừng",
+            "attemptStrip": "Dòng thời gian thử nghiệm",
+            "waitingFirst": "Đang chờ điểm kiểm chứng đầu tiên…",
+            "target": "Mục tiêu {{v}}",
+            "noMetricYet": "Đang đo mức cơ sở…",
+            "diff": "Diff",
+            "diffTitle": "Khác biệt lần thử",
+            "gitDiff": "Git Diff",
+            "verifyLog": "Nhật ký kiểm chứng",
+            "reviewGate": "Cổng duyệt",
+            "colNext": "Tiếp theo",
+            "colTrying": "Đang thử",
+            "colKept": "Đã giữ",
+            "addIdeaPh": "Thêm ý tưởng tiếp theo…",
+            "addIdea": "Thêm vào hàng đợi",
+            "checkNow": "Kiểm chứng ngay",
+            "undoneCount": "{{n}} đã hoàn tác",
+            "merge": "Hợp nhất",
+            "openPr": "Tạo PR",
+            "noKeptYet": "Chưa có cải thiện nào được giữ.",
+            "viewRun": "Xem lượt chạy",
+            "startAutopilot": "Tự lái",
+            "startFailed": "Không thể khởi chạy tự lái: {{error}}",
+            "landed": "Đã hợp nhất {{branch}} ({{result}})",
+            "status": {
+                "running": "Đang chạy",
+                "paused": "Tạm dừng",
+                "completed": "Hoàn tất",
+                "stopped": "Đã dừng",
+                "needs_you": "Cần bạn"
+            },
+            "baseline": "Cơ sở",
+            "crash": "Lỗi",
+            "rejected": "Từ chối",
+            "rework": "Làm lại",
+            "cost": "Chi phí",
+            "reviewPass": "Đạt",
+            "reviewFail": "Cần sửa",
+            "noUndoneYet": "Chưa có lần thử bị hoàn tác.",
+            "track": {
+                "editing": "Đang sửa",
+                "verifying": "Đang kiểm tra",
+                "reviewing": "Đang duyệt",
+                "provisioning": "Chuẩn bị",
+                "idle": "Rảnh"
+            },
+            "keptOfTotal": "Đã giữ / Tổng"
+        },
+        "dlg": {
+            "tabGeneral": "Chung",
+            "basics": "Cơ bản",
+            "defaults": "Mặc định",
+            "storage": "Lưu trữ",
+            "scheduling": "Lập lịch",
+            "autoRunDesc": "Tự động nhận thẻ Cần làm",
+            "pauseDesc": "Tạm dừng tự chạy vào giờ cao điểm",
+            "followDesc": "Theo dõi tiến độ và báo cáo",
+            "worktreesDesc": "Tách các chỉnh sửa song song sang nhánh riêng",
+            "worktreeBase": "Nhánh gốc",
+            "worktreeBaseDesc": "Tham chiếu gốc cho worktree mới",
+            "sync": "Đồng bộ"
         }
     },
     "liveTranslate": {
@@ -7689,7 +7819,7 @@
         },
         "obj": {
             "remove": "Xoá",
-            "add": "Thêm lệnh, ví dụ: go test ./..."
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "Người đánh giá ký duyệt",
         "filter": {
@@ -7889,6 +8019,15 @@
             "pincer": "Chia theo khu vực, làm song song",
             "race": "Cùng một việc, giữ kết quả tốt nhất",
             "cover": "Mọi bước đều được kiểm tra"
+        },
+        "plainTerms": "Dùng thuật ngữ kỹ thuật thông thường",
+        "plain": {
+            "cmd": "Trưởng nhóm",
+            "eng": "Kỹ sư",
+            "rev": "Duyệt mã",
+            "sco": "Khám phá",
+            "deploy": "Bắt đầu chạy",
+            "deleteTeam": "Xoá nhóm"
         }
     },
     "bots": {

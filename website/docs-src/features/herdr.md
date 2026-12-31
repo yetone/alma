@@ -77,6 +77,8 @@ Everything herdr has, Alma has too:
 - **New workspace** picks a folder (recent ones are listed) and what to start in it.
 - Rename, reorder, mute and close workspaces and tabs from their menus. Closing a tab quits its agent; the session stays on the computer.
 - Sort the sidebar as in herdr, by status, or by name.
+- The filter icon beside the tabs on the desktop shows one workspace at a time, or only what is unread. **Group and sort › Workspace style** puts the workspaces over the list instead, as chips, cards, a deck or a dropdown, or turns the list into a tree.
+- The computer at the bottom right of the sidebar is the one you see. Click it to switch to another or add one.
 - **Worktree…** in a workspace's menu gives every new chat its own copy of the code, on a branch of its own. If the folder isn't a repository but holds a few side by side, such as `api` and `web`, a chat gets a worktree of each, all on the same new branch, with files like `AGENTS.md` copied along.
 
 ## Herdr Core and the herdr TUI
@@ -84,7 +86,7 @@ Everything herdr has, Alma has too:
 Alma runs agents in Herdr Core. If you already have chats in the herdr TUI, a note above the list offers to move them.
 
 - Alma asks before it moves everything. The chats leave the herdr TUI and reopen on Herdr Core with their conversations; in a terminal, `hc` attaches to them.
-- To go back, choose **Move all to herdr TUI…** in the list's **More** menu, on the computer or the phone, while the herdr TUI is running. On the computer, right-click a chat to move just that one.
+- To go back, choose **Move all to herdr TUI…** in the menu of the filter icon beside the list's tabs on the computer, or in the list's **More** menu on the phone, while the herdr TUI is running. On the computer, right-click a chat to move just that one.
 - A chat that is at work stays where it is. When it is done, **Move the rest** takes it along. Chats on an extra agent account stay on Herdr Core.
 - **Settings › General › New workspaces open in** decides where new ones start.
 
@@ -94,7 +96,7 @@ One Alma can drive the agents of several computers. In **Add computer…**, past
 
 A computer without Alma works too, as long as you can `ssh` to it: enter `user@host` (or a name from your `~/.ssh/config`) in the same dialog. If it wants a password, the dialog asks once and uses it to put this computer's SSH key there; Alma doesn't keep it. If Herdr Core isn't there yet, Alma offers to install it. That computer then shows in **New Workspace**, where you pick its folder and an agent installed on it; what runs there goes on when your own computer sleeps. This needs Herdr Core on the computer Alma runs on, and is for macOS and Linux computers at the other end. **Delete** on a chat there ends it on that computer and leaves the agent's own session files in place. New worktrees and model choices aren't offered there yet.
 
-To see the list computer by computer, choose **Group by workspace** in the list's **More** menu on the desktop: each computer you reach over SSH gets a heading with its workspaces under it, and the **+** on the heading starts a workspace there.
+To see the list computer by computer, click the filter icon beside the list's tabs on the desktop and choose **Group and sort › Group by workspace**: each computer you reach over SSH gets a heading with its workspaces under it, and the **+** on the heading starts a workspace there.
 
 ## On iPhone and Android
 

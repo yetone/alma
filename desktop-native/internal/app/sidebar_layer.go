@@ -54,6 +54,14 @@ type sbFrameVals struct {
 // Amp's title bar has it, rather than three buttons at the sidebar's
 // right edge and two more past it (the user, after Amp).
 func (a *App) sbClusterRest(open bool) float32 {
+	if qq2006On() {
+		if open {
+			// Inside the independent left QQ 2006 window's glossy blue titlebar
+			// (which starts at x=4 with width a.sb.width).
+			return 4 + a.sb.width - 88
+		}
+		return 8
+	}
 	if open && w3On() {
 		return a.sb.width - 78
 	}
@@ -107,7 +115,12 @@ func (a *App) sbLayer(c *ui.Context, p *theme.Palette) {
 	}
 	var mainT, layerT, opT float32
 	if open {
-		mainT, layerT, opT = w3Num(w+10, w), w, 1 // w3: flush under retro themes
+		if qq2006On() {
+			// Independent left QQ 2006 window at x=4..4+w plus a 4px metallic gap.
+			mainT, layerT, opT = w+8, w, 1
+		} else {
+			mainT, layerT, opT = w3Num(w+10, w), w, 1 // w3: flush under retro themes
+		}
 	}
 	s.fv.mainLeft = anim(sbMainKey{}, mainT, sbMainDur)
 	s.fv.mainTarget = mainT
@@ -168,7 +181,18 @@ const (
 // sidebar closes, and carries a sky dot while chats are unread.
 func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 	s := &a.sb
-	p = w3BandP(p) // w3_retro.go: on the title band
+	top := w3Num(chromeTop, 3.625)
+	if qq2006On() {
+		if a.sidebarShown {
+			p = w3BandP(p) // white icons on the left QQ window's dark-blue glossy title bar
+			top = 5        // centered inside the 28px bar at y=4..32
+		} else {
+			p = qq2006LightBarP(p) // dark navy icons on the light sky-blue top tab strip
+			top = 2
+		}
+	} else {
+		p = w3BandP(p) // w3_retro.go: on the title band
+	}
 	if !s.inited {
 		return
 	}
@@ -177,7 +201,7 @@ func (a *App) sbChrome(c *ui.Context, p *theme.Palette) {
 		rot = 180 * (1 - min(max(s.fv.layerW/s.width, 0), 1))
 	}
 	split := a.sbClusterSplit()
-	row := ui.Row(c).Absolute().Left(s.fv.clusterX).Top(w3Num(chromeTop, 3.625)).Gap(sbClusterGap).AlignItems(ui.Center)
+	row := ui.Row(c).Absolute().Left(s.fv.clusterX).Top(top).Gap(sbClusterGap).AlignItems(ui.Center)
 	if split > 0 {
 		row.PassThrough() // the room between the halves is the window's, not the row's
 	}
@@ -255,6 +279,9 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 		label = i18n.T("herdr.newWorkspace.menu", "New workspace…")
 	} else if hasDef {
 		label = i18n.T("herdr.newTab.defaultTip", "New {{agent}} chat (right-click for menu)", "agent", hdsDefaultAgentTitle(defKind))
+		if ws := r.hdsNewTabWs(sel); ws != nil {
+			label = i18n.T("herdr.newTab.defaultTipIn", "New {{agent}} chat in {{name}} (right-click for menu)", "agent", hdsDefaultAgentTitle(defKind), "name", hdsWsTitle(sel.State.Snapshot, sel.Host, ws))
+		}
 	}
 	b := a.sbPenButton(c, p, label, s.newTabMenu, online && !s.starting)
 	if !screen && b.RightClicked() && online && !s.starting {
@@ -266,7 +293,7 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 		case screen:
 			r.hdsOpenNewWorkspace(sel)
 		case hasDef:
-			ws := hdsNewTabWs(sel.State.Snapshot, r.hdsProjectOf(sel), hdsActivePane(sel, r.cvRoute()))
+			ws := r.hdsNewTabWs(sel)
 			if ws != nil && hdsAgentUsable(sel.State.Installed, defKind) {
 				s.newTabMenu = false
 				r.hdsNewTab(sel, *ws, defKind)
@@ -280,7 +307,7 @@ func (a *App) sbNewButton(c *ui.Context, p *theme.Palette) {
 		}
 	}
 	if !screen {
-		r.hdsNewTabMenu(c, p, b, sel, r.hdsProjectOf(sel), false)
+		r.hdsNewTabMenu(c, p, b, sel, false)
 	}
 }
 
@@ -403,5 +430,5 @@ func sbFlat(card ui.Element, p *theme.Palette, w float32) {
 	// after the window's edge.
 	card.Left(0).Top(0).Bottom(0).Width(w+sidebarMargin).
 		Padding(sidebarMargin, sidebarMargin-(10-sidebarMargin), sidebarMargin, sidebarMargin).
-		Radius(0).Border(0, ui.Transparent).NoShadow().Background(vbMicaFill(p.Sidebar, .35))
+		Radius(0).Border(0, ui.Transparent).NoShadow().Background(vbSidebarFill(p))
 }

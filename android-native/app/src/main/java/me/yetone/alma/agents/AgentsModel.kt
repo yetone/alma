@@ -5,9 +5,11 @@
 
 package me.yetone.alma.agents
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CancellationException
@@ -283,6 +285,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** Design mockups and tests: [snap] as if the computer had sent it; not
      *  [live], the computer isn't answering and this is last time's. */
     internal fun devLanded(m: Map<String, HerdrLanded>) { landed = m }
+
+    internal fun devIcons(m: Map<String, androidx.compose.ui.graphics.ImageBitmap>) { workspaceIcons = m }
 
     internal fun devMigration(j: JsonValue) { migration = HerdrMigration.from(j) }
 
@@ -1471,31 +1475,39 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** The data: URL each logo was decoded from, so an unchanged answer decodes nothing. */
     private var iconURLs: Map<String, String> = emptyMap()
 
-    /** Every five minutes while connected (a logo rarely changes), and at
-     *  once when a workspace or pane opens in a folder not asked about yet. */
-    private suspend fun pollIcons() {
+    /** Every five minutes while connected (a logo rarely changes), at once
+     *  when a workspace or pane opens in a folder not asked about yet, and
+     *  soon again after a failure. */
+    internal suspend fun pollIcons() {
         var folders: Set<String> = emptySet()
+        var fails = 0
         fun iconFolders(): Set<String> =
             (snapshot.workspaces.mapNotNull { it.folder } + snapshot.panes.mapNotNull { it.cwd }).toSet()
         while (coroutineContext.isActive) {
             if (available == true && connected && herdrOnline) {
                 folders = iconFolders()
-                if (!loadIcons()) return
+                // No list yet (herdr just back): the answer would name no
+                // logo and take the ones shown away.
+                if (folders.isNotEmpty()) {
+                    when (loadIcons()) {
+                        is IconAsk.Answered -> fails = 0
+                        IconAsk.Failed -> fails += 1
+                        IconAsk.NoRoute -> return
+                    }
+                }
             }
-            for (i in 0 until 150) {
+            for (i in 0 until IconAsk.steps(fails)) {
                 delay(2_000)
                 if (connected && !folders.containsAll(iconFolders())) break
             }
         }
     }
 
-    /** False when the computer's Alma doesn't know the route. */
-    private suspend fun loadIcons(): Boolean {
-        val r = try { backend.get("/api/herdr/workspace-icons") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null } ?: return true
-        val map = r.json?.get("icons")?.obj
-        if (!r.isOK || map == null) return !(r.status == 404 || (r.isOK && r.json?.get("icons") == null))
-        val urls = map.mapNotNull { (k, v) -> v.string?.let { k to it } }.toMap()
-        if (urls == iconURLs) return true
+    private suspend fun loadIcons(): IconAsk {
+        val r = try { backend.get("/api/herdr/workspace-icons") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        val ask = IconAsk.of(r)
+        val urls = (ask as? IconAsk.Answered)?.urls ?: return ask
+        if (urls == iconURLs) return ask
         val old = workspaceIcons
         val next = withContext(Dispatchers.Default) {
             urls.mapNotNull { (ws, url) ->
@@ -1505,7 +1517,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
         }
         iconURLs = urls
         workspaceIcons = next
-        return true
+        return ask
     }
 
     // Goals and loops
@@ -2165,6 +2177,8 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** The archived page is on screen: a change on the computer reloads it. */
     var archiveShown = false
 
+    internal fun devArchived(n: Int) { archivedCount = n }
+
     private fun takeArchivedCount(n: Int) {
         archivedCount = n
         if (archiveShown) scope.launch { runCatching { loadArchive() } }
@@ -2539,7 +2553,16 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
     }
 
-    var items by mutableStateOf<List<HerdrChatItem>>(emptyList()); private set
+    /** What was read of the transcript. */
+    private var all by mutableStateOf<List<HerdrChatItem>>(emptyList())
+    /** The message being sent again in place of itself, if one is. */
+    private var redo by mutableStateOf<AgentRedo?>(null)
+    /** The chat's rows: [all], less what a message sent again took away. */
+    val items: List<HerdrChatItem> by derivedStateOf(referentialEqualityPolicy()) {
+        val all = all
+        val away = redo?.away(index, all.size)
+        if (away == null) all else all.filterIndexed { i, _ -> i !in away }
+    }
     var phase by mutableStateOf<Phase>(Phase.Loading); private set
     var miss by mutableStateOf<SessionMiss?>(null); private set
     var loadingOlder by mutableStateOf(false); private set
@@ -2611,7 +2634,16 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
      *  lists them for the rail (`/api/herdr/chat/turns`); the loaded page
      *  holds only the latest. Null: not known (a Mac too old to list them,
      *  or the session changed since). */
-    var turns by mutableStateOf<List<HerdrChatTurn>?>(null); private set
+    val turns: List<HerdrChatTurn>? by derivedStateOf(referentialEqualityPolicy()) {
+        val all = listed
+        // The list still has the messages a retry took away.
+        val at = redo?.let { r -> all?.indexOfFirst { it.id == r.id } } ?: -1
+        if (all == null || at < 0) all else {
+            val shown = items.mapTo(HashSet()) { it.id }
+            all.filterIndexed { i, t -> i < at || t.id in shown }
+        }
+    }
+    private var listed by mutableStateOf<List<HerdrChatTurn>?>(null)
     /** The recaps Alma wrote of the session (AgentRecap.kt), oldest first;
      *  shown only while [session] is theirs. Never part of [items]: the
      *  transcript's paging and the rail don't see them. */
@@ -2669,7 +2701,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         if (!k.isCompleted) return
         kept = null
         val page = k.getCompleted() ?: return
-        if (items.isNotEmpty() || phase !is Phase.Loading) return
+        if (all.isNotEmpty() || phase !is Phase.Loading) return
         replace(page.items)
         start = page.start
     }
@@ -2829,7 +2861,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             // Holding the chat up to `end`, ask for everything after it: a
             // Mac that knows `since` answers with all that came meanwhile, so
             // nothing is skipped however long the link was down.
-            val resume = allowSince && !mustReplace && items.isNotEmpty() && end > 0
+            val resume = allowSince && !mustReplace && all.isNotEmpty() && end > 0
             val r = backend.get(chatPath(since = if (resume) end else null))
             // A whole page is read off the main thread: opening a chat, its
             // page slid in while a few hundred KB of JSON were parsed there.
@@ -2846,7 +2878,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 // that may be a moment's (chatKeepsThrough): emptied at
                 // once, the whole conversation vanished for a herdr read
                 // that timed out on the computer.
-                if (items.isNotEmpty()) {
+                if (all.isNotEmpty()) {
                     if (code == "read_failed" || code == "pane_not_found") return LoadOutcome.MISSED
                     val now = System.currentTimeMillis()
                     if (missSince == 0L) missSince = now
@@ -2860,10 +2892,10 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                     session = null
                     hasServerTodos = false
                     todos = emptyList()
-                    turns = null
+                    listed = null
                     // The next session's first message shows on its own,
                     // not under the last session's talk.
-                    if (items.isNotEmpty()) {
+                    if (all.isNotEmpty()) {
                         replace(emptyList())
                         olderCount = 0
                         start = 0L
@@ -2876,7 +2908,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 return LoadOutcome.MISSED
             }
             if (page == null) {
-                if (items.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
+                if (all.isEmpty()) phase = Phase.Failed("The computer answered with HTTP ${r.status}.")
                 return LoadOutcome.MISSED
             }
             val incomingSession = json?.get("session_id")?.string?.takeIf { it.isNotEmpty() }
@@ -2889,7 +2921,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             if (resume && (mustReplace || sessionChanged || shrank || page.items.size > LIVE_MAX || (end > 0L && page.start > end && page.items.isEmpty()))) {
                 if (sessionChanged) {
                     session = incomingSession
-                    turns = null
+                    listed = null
                 }
                 mustReplace = true
                 return loadLatest(backend, allowSince = false)
@@ -2900,7 +2932,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             incomingSession?.let { id ->
                 if (session != null && session != id) {
                     mustReplace = true
-                    turns = null
+                    listed = null
                 }
                 session = id
             }
@@ -2908,13 +2940,13 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             // page starts past what was followed, and merging it left the
             // messages between out with nothing to show they were missing.
             // Start over from the page, the older ones a scroll up.
-            val gap = items.isNotEmpty() && end > 0 && page.start > end
-            val replaced = mustReplace || items.isEmpty() || gap || shrank
+            val gap = all.isNotEmpty() && end > 0 && page.start > end
+            val replaced = mustReplace || all.isEmpty() || gap || shrank
             // The session on screen read back with nothing in it: its file is
             // being written over (an agent compacting its context). Taken at
             // once, the whole conversation went, and the page was blank until
             // the next read. Asked again shortly; what stays empty is empty.
-            if (replaced && page.items.isEmpty() && items.isNotEmpty() && session != null && session == shownSession) {
+            if (replaced && page.items.isEmpty() && all.isNotEmpty() && session != null && session == shownSession) {
                 val now = System.currentTimeMillis()
                 if (missSince == 0L) missSince = now
                 if (chatKeepsThrough("empty_page", missSince, now, missGraceMs)) {
@@ -2935,11 +2967,11 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             } else {
                 // A link that dropped and came back: what is on screen stays,
                 // and what arrived meanwhile joins it.
-                val before = items.size
-                val list = items.toMutableList()
+                val before = all.size
+                val list = all.toMutableList()
                 for (item in page.items) upsert(list, item)
-                items = list
-                if (items.size != before) appendCount += 1
+                all = list
+                if (all.size != before) appendCount += 1
                 end = maxOf(end, page.end)
             }
             shownSession = session
@@ -2974,7 +3006,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                 missSince = 0L
                 return LoadOutcome.LINK_DROP
             }
-            if (items.isEmpty()) phase = Phase.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't load the chat."))
+            if (all.isEmpty()) phase = Phase.Failed(me.yetone.alma.support.ErrorText.of(e, "Couldn't load the chat."))
             return LoadOutcome.MISSED
         }
     }
@@ -3041,9 +3073,9 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                     }
                     "items" -> {
                         missSince = 0L
-                        val list = items.toMutableList()
+                        val list = all.toMutableList()
                         for (item in fresh) upsert(list, item)
-                        items = list
+                        all = list
                         j["end"]?.double?.let { end = it.toLong() }
                         if (fresh.isNotEmpty()) {
                             appendCount += 1
@@ -3106,7 +3138,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         }
         // Another session's list, read while the pane moved on.
         if (session != asked) return
-        turns = list
+        listed = list
     }
 
     suspend fun loadOlder(backend: Backend, limit: Int = 60) {
@@ -3124,7 +3156,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
             val fresh = page.items.filter { seen.add(it.id) }
             start = page.start
             if (fresh.isEmpty()) return
-            replace(fresh + items)
+            replace(fresh + all)
             olderCount += fresh.size
             if (!hasServerTodos && todos.isEmpty()) {
                 AgentPlan.extract(fresh)?.let { todos = it }
@@ -3180,7 +3212,7 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
                         for (item in c) if (currentSeen.add(item.id)) prepended.add(item)
                     }
                     if (prepended.isNotEmpty()) {
-                        replace(prepended + items)
+                        replace(prepended + all)
                         olderCount += prepended.size
                     }
                 }
@@ -3197,7 +3229,11 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         get() = if (asChip.isEmpty()) queued else queued + sending.filter { it.id in asChip }.map { HerdrQueuedMessage(it.id, it.text ?: "") }
 
     /** What is shown as sent among the messages. */
-    val chatSending: List<HerdrChatItem> get() = if (asChip.isEmpty()) sending else sending.filter { it.id !in asChip }
+    val chatSending: List<HerdrChatItem>
+        get() {
+            val away = redo?.takeIf { it.waits }?.before.orEmpty()
+            return if (asChip.isEmpty() && away.isEmpty()) sending else sending.filter { it.id !in asChip && it.id !in away }
+        }
 
     /** The one bubble a waiting message is, whatever the agent calls it. */
     fun chipKey(id: String): String = sentAs[id] ?: id
@@ -3366,12 +3402,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
 
     /** Shows `text` as sent. Returns its id for `sent` or `unsend`. */
     fun send(text: String): String {
-        val item = HerdrChatItem(
-            id = "sending-" + java.util.UUID.randomUUID().toString(),
-            kind = HerdrChatItem.Kind.User, text = text, images = emptyList(), tool = null, queued = false,
-            time = java.time.Instant.now(),
-        )
-        items.lastOrNull()?.id?.let { sentAfter[item.id] = it }
+        val item = sendingItem(text)
+        all.lastOrNull()?.id?.let { sentAfter[item.id] = it }
         if (!working) asked = item.time
         // A picture, a quote or a command isn't one of the queue's lines.
         val joins = (queued.isNotEmpty() || asChip.isNotEmpty()) && !text.startsWith("/") && BubbleHandover.words(text) != null
@@ -3380,6 +3412,58 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
         appendCount += 1
         return item.id
     }
+
+    private fun sendingItem(
+        text: String,
+        id: String = "sending-" + java.util.UUID.randomUUID().toString(),
+        time: java.time.Instant = java.time.Instant.now(),
+    ) = HerdrChatItem(id = id, kind = HerdrChatItem.Kind.User, text = text, images = emptyList(), tool = null, queued = false, time = time)
+
+    /** Takes the message [id] and what follows it off the chat, and shows
+     *  [text] as sent in its place (AgentRedo.kt). Returns what it is shown
+     *  as, for [wentBack], or [unsend] when the computer refused. */
+    fun redo(id: String, text: String): String {
+        val item = sendingItem(text)
+        redo = AgentRedo(id, item.id, sending.mapTo(HashSet()) { it.id }, asked)
+        index[id]?.let { at -> if (at > 0) sentAfter[item.id] = all[at - 1].id }
+        asked = item.time
+        if (text.isNotEmpty()) sending = sending + item
+        appendCount += 1
+        return item.id
+    }
+
+    /** The computer took the conversation back, and [text] is what goes to
+     *  the agent now. */
+    fun wentBack(pending: String, text: String, scope: CoroutineScope) {
+        val r = redo?.takeIf { it.pending == pending } ?: return
+        // What was sent before it went with the rest.
+        drop(r.before)
+        if (text.isNotEmpty()) {
+            sending = if (sending.any { it.id == pending }) sending.map { if (it.id == pending) it.copy(text = text) else it } // as the computer has it
+            else listOf(sendingItem(text, pending, asked ?: java.time.Instant.now())) + sending
+        }
+        // The cut transcript is read already: nothing is left to take away.
+        val last = all.lastOrNull()?.id
+        if (last == null || !index.containsKey(r.id)) {
+            redo = null
+            return
+        }
+        redo = r.copy(last = last)
+        scope.launch {
+            delay(redoForMs)
+            if (redo?.pending == pending) redo = null
+        }
+    }
+
+    /** How long what the computer took back stays away while the transcript
+     *  still has it; tests shorten it. */
+    internal var redoForMs: Long = 30_000L
+
+    /** What the message being sent again is shown as. */
+    val redoing: String? get() = redo?.pending
+
+    /** The message shown as [id] can't have come yet. */
+    private fun redoWaits(id: String): Boolean = redo?.let { it.waits && it.pending == id } ?: false
 
     /** The computer took it. It stays until the transcript or the queue
      *  shows it, or a while in case neither ever does (no transcript).
@@ -3412,6 +3496,14 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** The computer didn't take it. [back]: its words alone go back to the
      *  field, which is given them in the same turn. */
     fun unsend(id: String, back: Boolean = false) {
+        // Nothing has changed there yet: the old message is in the chat
+        // again, where this one stood.
+        redo?.takeIf { it.waits && it.pending == id }?.let {
+            asked = it.asked
+            redo = null
+            drop(setOf(id))
+            return
+        }
         sending.firstOrNull { it.id == id }?.let {
             val place = if (id in asChip) BubbleHandover.Place.Queue else BubbleHandover.Place.Chat
             handover.leave(BubbleHandover.Spot(place, id), it.text ?: "", back, flight)
@@ -3437,8 +3529,8 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     private fun arrived(id: String, text: String?): String? {
         if (sending.isEmpty()) return null
         val key = herdrSendKey(text)
-        var at = sending.indexOfFirst { herdrSendKey(it.text) == key }
-        if (at < 0 && text != null && queued.none { it.id != id && herdrSendKey(it.text) == key }) at = 0
+        var at = sending.indexOfFirst { herdrSendKey(it.text) == key && !redoWaits(it.id) }
+        if (at < 0 && text != null && queued.none { it.id != id && herdrSendKey(it.text) == key }) at = sending.indexOfFirst { !redoWaits(it.id) }
         val was = sending.getOrNull(at)?.id ?: return null
         drop(setOf(was))
         sentAs = sentAs + (id to was)
@@ -3448,19 +3540,26 @@ class AgentChatModel(val paneID: String, private val cache: AgentCache? = null) 
     /** A slash command's row is here. Only the bubble of that command goes:
      *  one typed on the computer says nothing of a message on its way. */
     private fun ran(item: HerdrChatItem) {
-        sending.firstOrNull { herdrStandsFor(item, it.text) }?.let { drop(setOf(it.id)) }
+        sending.firstOrNull { herdrStandsFor(item, it.text) && !redoWaits(it.id) }?.let { drop(setOf(it.id)) }
     }
 
-    private fun replace(all: List<HerdrChatItem>) {
+    private fun replace(rows: List<HerdrChatItem>) {
         val seen = HashSet<String>()
-        val list = all.filter { seen.add(it.id) }
-        items = list
+        val list = rows.filter { seen.add(it.id) }
         val m = HashMap<String, Int>()
         list.forEachIndexed { i, it -> m[it.id] = i }
         index = m
+        all = list
         pruneSentAs()
+        var taken: Set<String> = sentAs.keys
+        redo?.takeIf { !it.waits }?.let { r ->
+            // The transcript no longer has the old turn: there is nothing
+            // left to take away. Until then its messages are the old ones.
+            val away = r.away(m, list.size)
+            if (away == null) redo = null else taken = taken + away.map { list[it].id }
+        }
         if (sending.isNotEmpty()) {
-            val had = herdrMatchedSends(sending, list, sentAfter, sentAs.keys)
+            val had = herdrMatchedSends(sending.filter { !redoWaits(it.id) }, list, sentAfter, taken)
             if (had.isNotEmpty()) {
                 // A command is a notice there, drawn another way.
                 sentAs = sentAs + had.entries.filter { list[it.value].kind == HerdrChatItem.Kind.User }.associate { list[it.value].id to it.key }

@@ -26,6 +26,9 @@ enum class AgentStatus(val raw: String) {
 
     val needsYou: Boolean get() = this == Blocked || this == Done
 
+    /** Whether a row draws anything for it. */
+    val shows: Boolean get() = this != Idle && this != Unknown
+
     val label: String
         get() = when (this) {
             Blocked -> "Needs input"

@@ -110,3 +110,34 @@ func bzPlusHover(plus ui.Element, p *theme.Palette) ui.Color {
 	plus.Background(p.Muted.Alpha(0.6))
 	return p.Foreground
 }
+
+// adaptiveTabCap computes the per-tab max width for a "tabs make room" strip:
+// tabs sit at their natural width up to maxW when there is space, flex-shrink
+// smoothly down to minW so every tab stays visible together without overflow,
+// and give the active/hovered tab a gentle width boost to display its title
+// and close button. overflow is true only when even minW exceeds stripW.
+func adaptiveTabCap(stripW float32, count int, minW, maxW, gap float32, boosted bool) (capW float32, overflow bool) {
+	if count <= 0 || stripW <= 0 {
+		return maxW, false
+	}
+	n := float32(count)
+	avail := (stripW - gap*max(0, n-1)) / n
+	if avail >= maxW {
+		return maxW, false
+	}
+	if avail < minW {
+		if boosted {
+			return min(maxW, minW+28), true
+		}
+		return minW, true
+	}
+	if boosted && count > 1 {
+		boost := min(float32(28), maxW-avail)
+		// Only give the boost if inactive tabs still stay above minW.
+		rem := (stripW - gap*(n-1) - (avail + boost)) / (n - 1)
+		if rem >= minW {
+			return avail + boost, false
+		}
+	}
+	return avail, false
+}

@@ -1272,7 +1272,10 @@
       "joinDiscord": "Discord'a katıl",
       "help": "Yardım",
       "checkNow": "Şimdi denetle",
-      "feedbackTitle": "Geri bildirim"
+      "feedbackTitle": "Geri bildirim",
+      "mobileApp": "Mobil uygulama",
+      "openTestFlight": "TestFlight'ı aç",
+      "downloadAPK": "APK'yı indir"
     },
     "memory": {
       "title": "Bellek",
@@ -2049,12 +2052,12 @@
     "mobileRelay": {
       "title": "Uzaktan Erişim",
       "signIn": {
-          "away": "Dışarıdayken telefonunuz bu bilgisayara ulaşamaz.",
-          "soon": "Sonrasında dışarıdayken telefonunuz bu bilgisayara ulaşamaz.",
-          "key": "Aktarıcı bu bilgisayarın anahtarını reddetti",
-          "expiring": "Uzaktan Erişim oturumu {{date}} tarihinde sona eriyor",
-          "expired": "Uzaktan Erişim oturumunun süresi doldu",
-          "refused": "Aktarıcı bu bilgisayarın oturumunu reddetti"
+        "away": "Dışarıdayken telefonunuz bu bilgisayara ulaşamaz.",
+        "soon": "Sonrasında dışarıdayken telefonunuz bu bilgisayara ulaşamaz.",
+        "key": "Aktarıcı bu bilgisayarın anahtarını reddetti",
+        "expiring": "Uzaktan Erişim oturumu {{date}} tarihinde sona eriyor",
+        "expired": "Uzaktan Erişim oturumunun süresi doldu",
+        "refused": "Aktarıcı bu bilgisayarın oturumunu reddetti"
       },
       "description": "Aktarıcı üzerinden bağlanır, port açmanız gerekmez.",
       "relayConnection": "Aktarıcı bağlantısı",
@@ -4055,6 +4058,7 @@
     },
     "background": {
       "shelf": "Arka Plan",
+      "running": "{{count}} çalışıyor",
       "title": "Arka plan oturumları",
       "hint": "Ana listede tutmak için favorilere ekleyin",
       "banner": "Arka plan oturumu",
@@ -6514,6 +6518,11 @@
       "groupByWorkspace": "Çalışma alanına göre grupla",
       "groupByStatus": "Duruma göre grupla",
       "wsStyle": "Çalışma alanı stili",
+      "filter": "Filtre",
+      "unreadOnly": "Yalnızca okunmamış",
+      "groupAndSort": "Grupla ve sırala",
+      "manageWorkspace": "{{name}} alanını yönet",
+      "wsStyleFilter": "Filtre simgesi",
       "wsStyleChips": "Etiketler",
       "wsStyleCards": "Kartlar",
       "wsStyleDeck": "Kart stiti",
@@ -6556,6 +6565,8 @@
       "hintWorkspace": "çalışma alanı",
       "moreAgents": "Daha fazla ajan yükleyin…",
       "defaultTip": "Yeni {{agent}} sohbeti (menü için sağ tıklayın)",
+      "defaultTipIn": "{{name}} içinde yeni {{agent}} sohbeti (menü için sağ tıklayın)",
+      "in": "{{name}} içinde yeni",
       "defaultBadge": "Varsayılan"
     },
     "sort": {
@@ -7346,7 +7357,10 @@
     "paneLeft": "Sol",
     "paneRight": "Sağ",
     "paneTop": "Üst",
-    "paneBottom": "Alt"
+    "paneBottom": "Alt",
+    "goneNote": "Bu dosya artık yok. Aşağıda bu sohbette yazılanlar var.",
+    "unreachNote": "Bu dosya şu anda okunamıyor. Aşağıda bu sohbette yazılanlar var.",
+    "allChanges": "{{count}} değişikliğin tümünü göster"
   },
   "board": {
     "title": "Board'lar",
@@ -7452,6 +7466,122 @@
       "openFailed": "{{name}} açılamadı",
       "prev": "Önceki",
       "next": "Sonraki"
+    },
+    "worktreeBase": "Worktree temel referansı (isteğe bağlı)",
+    "view": {
+      "board": "Pano",
+      "runs": "Çalıştırmalar"
+    },
+    "overview": {
+      "short": "Tümü",
+      "title": "Tüm panolar özeti",
+      "empty": "Devam eden kart yok."
+    },
+    "verify": {
+      "command": "Doğrulama komutu",
+      "commandPh": "ör. go test ./... veya pnpm test",
+      "metric": "Hedef metrik (isteğe bağlı)",
+      "targetVal": "Hedef",
+      "frozen": "Dondurulmuş yollar",
+      "sectionTitle": "Doğrulama ve Otopilot",
+      "groupTitle": "Belirleyici doğrulama",
+      "commandDesc": "Her denemeyi yargılamak için doğrudan ana makinede çalışır",
+      "metricShort": "Hedef metrik",
+      "metricDesc": "İsteğe bağlı ölçüm metriği ve hedefi",
+      "frozenShort": "Donmuş yollar",
+      "frozenDesc": "Ajanların değiştiremeyeceği dosyalar",
+      "mode": "Verification",
+      "modeAuto": "AI Auto",
+      "modeCustom": "Custom",
+      "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+      "probeBtn": "Preview & test",
+      "autoBadge": "AI Auto",
+      "goalPh": "Optional: describe in plain language what counts as passing"
+    },
+    "autopilot": {
+      "enable": "Otopilot (doğrulanana kadar yinele)",
+      "keepOrRevert": "İyileştirmeleri koru, gerilemeleri geri al",
+      "reviewGate": "Bağlamsız inceleme kapısı",
+      "tracks": "Paralel izler",
+      "groupTitle": "Otopilot politikası",
+      "enableShort": "Otopilot",
+      "enableDesc": "Doğrulama geçene kadar otonom yinele",
+      "keepOrRevertShort": "İyileştirmeyi tut",
+      "reviewGateDesc": "Bağımsız inceleyici her diffi denetler",
+      "tracksDesc": "Ayrı worktreelerde paralel fikir dene"
+    },
+    "runs": {
+      "emptyTitle": "Henüz otopilot çalıştırması yok",
+      "emptyDesc": "Gözetimsiz yineleme ve geri alma çalıştırmak için bir doğrulama komutu ekleyin.",
+      "configure": "Doğrulamayı yapılandır",
+      "attempts": "deneme",
+      "kept": "korundu",
+      "undone": "geri alındı",
+      "replay": "Tekrar oynat",
+      "stopReplay": "Durdur",
+      "pause": "Duraklat",
+      "resume": "Devam et",
+      "stop": "Bitir",
+      "attemptStrip": "Deneme zaman çizelgesi",
+      "waitingFirst": "İlk kontrol bekleniyor…",
+      "target": "Hedef {{v}}",
+      "noMetricYet": "Temel ölçüm bekleniyor…",
+      "diff": "Diff",
+      "diffTitle": "Deneme Farkı",
+      "gitDiff": "Git Diff",
+      "verifyLog": "Doğrulama Çıktısı",
+      "reviewGate": "İnceleme Kapısı",
+      "colNext": "Sıradaki",
+      "colTrying": "Deneniyor",
+      "colKept": "Korunan",
+      "addIdeaPh": "Sıradaki fikri ekle…",
+      "addIdea": "Kuyruğa ekle",
+      "checkNow": "Şimdi doğrula",
+      "undoneCount": "{{n}} geri alındı",
+      "merge": "Birleştir",
+      "openPr": "PR Aç",
+      "noKeptYet": "Henüz korunan iyileştirme yok.",
+      "viewRun": "Çalıştırmayı gör",
+      "startAutopilot": "Otopilot",
+      "startFailed": "Otopilot başlatılamadı: {{error}}",
+      "landed": "{{branch}} uygulandı ({{result}})",
+      "status": {
+        "running": "Çalışıyor",
+        "paused": "Duraklatıldı",
+        "completed": "Tamamlandı",
+        "stopped": "Durduruldu",
+        "needs_you": "Seni bekliyor"
+      },
+      "baseline": "Taban",
+      "crash": "Hata",
+      "rejected": "Reddedildi",
+      "rework": "Düzenleme",
+      "cost": "Maliyet",
+      "reviewPass": "Geçti",
+      "reviewFail": "Düzenle",
+      "noUndoneYet": "Geri alınan deneme yok.",
+      "track": {
+        "editing": "Düzenleniyor",
+        "verifying": "Doğrulanıyor",
+        "reviewing": "İnceleniyor",
+        "provisioning": "Hazırlanıyor",
+        "idle": "Boşta"
+      },
+      "keptOfTotal": "Tutulan / Toplam"
+    },
+    "dlg": {
+      "tabGeneral": "Genel",
+      "basics": "Temel",
+      "defaults": "Varsayılanlar",
+      "storage": "Depolama",
+      "scheduling": "Zamanlama",
+      "autoRunDesc": "Yapılacak kartları otomatik başlat",
+      "pauseDesc": "Yoğun saatlerde otomatik başlatmayı duraklat",
+      "followDesc": "İlerlemeyi izle ve özetle",
+      "worktreesDesc": "Paralel düzenlemeleri ayrı dallara ayır",
+      "worktreeBase": "Temel referans",
+      "worktreeBaseDesc": "Yeni worktree başlangıç referansı",
+      "sync": "Eşitleme"
     }
   },
   "liveTranslate": {
@@ -7727,7 +7857,7 @@
     },
     "obj": {
       "remove": "Kaldır",
-      "add": "Bir komut ekle, ör. go test ./..."
+      "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
     },
     "signoff": "İnceleyici onaylar",
     "filter": {
@@ -7935,6 +8065,15 @@
     "note": {
       "brief": "Operasyon özeti",
       "update": "Operasyon güncellemesi"
+    },
+    "plainTerms": "Standart mühendislik terimleri",
+    "plain": {
+      "cmd": "Lider",
+      "eng": "Geliştirici",
+      "rev": "İnceleyici",
+      "sco": "Keşif",
+      "deploy": "Çalıştırmayı başlat",
+      "deleteTeam": "Ekibi sil"
     }
   },
   "bots": {

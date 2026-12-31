@@ -1,10 +1,13 @@
 package app
 
 import (
+	"encoding/json"
 	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 // Window materials and corners, as Electron sets them on macOS, and Mica
@@ -13,31 +16,113 @@ import (
 // vbMac is whether the platform materials and corners below apply.
 var vbMac = runtime.GOOS == "darwin"
 
-// VbMainVibrancy is the main window's material: Mica on Windows, which
-// Windows 11 22H2 and later show behind the sidebar, tinted by the
-// wallpaper as Windows' own apps are, and Windows 10 shows none of
-// (X, 2026-12-01: "Mica on the Windows version, as Codex has it, would make
-// the light theme look much better"). None elsewhere: macOS keeps its
-// opaque look.
+// vbGlassPath is Settings → User Interface → Appearance → Translucent glass
+// (macOS, default on): behind-window vibrancy frosts the sidebar and gives
+// dark panes subtle glass depth over the desktop wallpaper.
+const vbGlassPath = "ui.translucentGlass"
+
+var (
+	vbGlassOn     = true
+	vbGlassSynced = map[*mygo.Window]mygo.Vibrancy{}
+)
+
+// VbLaunchGlass reads ui.translucentGlass from the settings read at launch so
+// the first window opens with the right material. Call before NewWindow.
+func VbLaunchGlass(settingsJSON string) {
+	vbGlassOn = true
+	if settingsJSON == "" {
+		return
+	}
+	var s struct {
+		UI struct {
+			TranslucentGlass *bool `json:"translucentGlass"`
+		} `json:"ui"`
+	}
+	if json.Unmarshal([]byte(settingsJSON), &s) == nil && s.UI.TranslucentGlass != nil {
+		vbGlassOn = *s.UI.TranslucentGlass
+	}
+}
+
+// VbMainVibrancy is the main window's material: behind-window vibrancy on
+// macOS when Translucent glass is on, Mica on Windows 11, none on Linux.
 func VbMainVibrancy() mygo.Vibrancy {
 	if runtime.GOOS == "windows" {
 		return mygo.VibrancyMica
 	}
+	if vbMac && vbGlassOn {
+		return mygo.VibrancyUnderWindow
+	}
 	return mygo.VibrancyNone
+}
+
+// vbSyncGlass follows ui.translucentGlass (and retro theme state) live across
+// open windows without restarting.
+func (a *App) vbSyncGlass() {
+	if !vbMac {
+		return
+	}
+	if a.settingsTree != nil {
+		vbGlassOn = a.settingAt(vbGlassPath) != false
+	}
+	want := mygo.VibrancyNone
+	if vbGlassOn && !w3On() {
+		want = mygo.VibrancyUnderWindow
+	}
+	if w := a.win; w != nil && !w.IsDestroyed() {
+		if prev, ok := vbGlassSynced[w]; !ok || prev != want {
+			vbGlassSynced[w] = want
+			w.SetVibrancy(want)
+			w.Invalidate()
+		}
+	}
 }
 
 // vbMica is whether the main window's frame shows its material, as View
 // last found it: the window's root draws nothing then, the sidebar draws
-// a thin veil of its tint (sbFlat) and the conversation stays opaque. A
-// retro theme (w3On) keeps its own opaque panes.
+// a thin veil of its tint (sbFlat) and the conversation stays opaque (or
+// smoked dark glass on macOS). A retro theme (w3On) keeps its own opaque panes.
 var vbMica bool
 
-// vbMicaFill is fill, or its veil where the main window shows Mica.
+// vbMicaFill is fill, or its veil where the main window shows Mica/vibrancy.
 func vbMicaFill(fill ui.Color, veil float32) ui.Color {
 	if vbMica {
 		return fill.Alpha(veil)
 	}
 	return fill
+}
+
+// vbSidebarFill is the sidebar's translucent veil over native vibrancy.
+func vbSidebarFill(p *theme.Palette) ui.Color {
+	if !vbMica {
+		return p.Sidebar
+	}
+	if vbMac {
+		if p.Dark {
+			return p.Sidebar.Alpha(0.46)
+		}
+		return p.Sidebar.Alpha(0.52)
+	}
+	return p.Sidebar.Alpha(0.35)
+}
+
+// vbMainFill is the conversation canvas background: on macOS Dark over native
+// glass, a smoked translucent veil lets subtle desktop depth through while
+// keeping prose contrast crisp; Light and Windows Mica stay opaque.
+func vbMainFill(p *theme.Palette) ui.Color {
+	if vbMica && vbMac && p.Dark {
+		return p.Background.Alpha(0.84)
+	}
+	return p.Background
+}
+
+// vbDockFill is the right-hand workspace dock's background: solid mixed surface
+// when opaque or on Light/Windows, and harmonised frosted glass on macOS Dark.
+func vbDockFill(p *theme.Palette) ui.Color {
+	base := p.Background.Mix(p.Muted, 0.3)
+	if vbMica && vbMac && p.Dark {
+		return base.Alpha(0.76)
+	}
+	return base
 }
 
 // VbWindowCornerRadius is the 26px corner the main window's page cuts

@@ -976,6 +976,14 @@
         "voice": {
             "pause": "暫停",
             "play": "播放"
+        },
+        "skillsCommandsAndPrompts": "技能、命令與提示詞",
+        "skillsAndCommands": "技能與命令",
+        "skillsAndPrompts": "技能與提示詞",
+        "slash": {
+            "allSkills": "全部技能",
+            "allCommands": "全部命令",
+            "allPrompts": "全部提示詞"
         }
     },
     "reasoning": {
@@ -1266,7 +1274,10 @@
             "joinDiscord": "加入 Discord",
             "help": "說明",
             "checkNow": "立即檢查",
-            "feedbackTitle": "意見回饋"
+            "feedbackTitle": "意見回饋",
+            "mobileApp": "手機 App",
+            "openTestFlight": "開啟 TestFlight",
+            "downloadAPK": "下載 APK"
         },
         "memory": {
             "title": "記憶",
@@ -1961,7 +1972,9 @@
             "deleteLabelTitle": "刪除標籤",
             "deleteLabelDesc": "確定要刪除此標籤嗎？使用此標籤的對話將不再被標記。",
             "sidebarSmart": "智慧分類",
-            "sidebarSmartDesc": "使用工具模型依任務主題智慧分組"
+            "sidebarSmartDesc": "使用工具模型依任務主題智慧分組",
+            "translucentGlass": "毛玻璃質感",
+            "translucentGlassDesc": "讓桌面背景柔和地透出側邊欄與深色面板"
         },
         "network": {
             "title": "網路",
@@ -2612,7 +2625,9 @@
             "createTheme": "建立主題",
             "createWithAI": "AI 建立主題",
             "createWithAIPrompt": "請使用 theme-creator 技能，一步步引導我建立一個自訂 Alma 主題。",
-            "win98Trail": "視窗拖影彩蛋"
+            "win98Trail": "視窗拖影彩蛋",
+            "qq2006Sounds": "QQ 2006 經典音效",
+            "qq2006Audition": "試聽音效"
         },
         "themeEditor": {
             "createTitle": "建立主題",
@@ -3985,7 +4000,12 @@
         "quota": {
             "off": "關閉",
             "offDone": "剩餘額度已關閉",
-            "offHint": "不再讀取。可在「設定 → 通用 → 顯示哪些功能」重新開啟。"
+            "offHint": "不再讀取。可在「設定 → 通用 → 顯示哪些功能」重新開啟。",
+            "windowLeft": "週期剩餘 {{pct}}",
+            "machine": "本機狀態",
+            "cpu": "CPU",
+            "memory": "記憶體",
+            "disk": "磁碟"
         },
         "collapseAllProjects": "摺疊所有專案",
         "expandAllProjects": "展開所有專案",
@@ -4054,6 +4074,7 @@
         },
         "background": {
             "shelf": "背景任務",
+            "running": "{{count}} 個執行中",
             "title": "背景任務",
             "hint": "收藏後可保留在主列表",
             "banner": "背景任務",
@@ -4248,6 +4269,18 @@
             "deleteCategory": "刪除分類",
             "moveToCategory": "智慧分類",
             "moveToUncategorized": "移至未分類"
+        },
+        "undo": {
+            "inline": "{{label}}，按 {{key}} 復原",
+            "done": "已完成",
+            "archived": "已封存",
+            "archivedCount": "已封存 {{count}} 項"
+        },
+        "done": {
+            "archiveAll": "全部封存",
+            "archiveAllTitle": "封存這 {{count}} 個已完成的對話？",
+            "archiveAllTitleOne": "封存這個已完成的對話？",
+            "archiveAllDesc": "它們仍可在「已封存」中隨時查看。"
         }
     },
     "windowControls": {
@@ -6478,6 +6511,11 @@
             "groupByWorkspace": "按工作區分組",
             "groupByStatus": "按狀態分組",
             "wsStyle": "工作區樣式",
+            "filter": "篩選",
+            "unreadOnly": "僅未讀",
+            "groupAndSort": "分組與排序",
+            "manageWorkspace": "管理 {{name}}",
+            "wsStyleFilter": "篩選圖示",
             "wsStyleChips": "標籤",
             "wsStyleCards": "卡片",
             "wsStyleDeck": "牌堆",
@@ -6518,6 +6556,8 @@
             "hintWorkspace": "工作區",
             "moreAgents": "安裝更多代理程式…",
             "defaultTip": "新增 {{agent}} 工作階段（右鍵選其他）",
+            "defaultTipIn": "在 {{name}} 新增 {{agent}} 工作階段（右鍵選其他）",
+            "in": "在 {{name}} 新增",
             "defaultBadge": "預設"
         },
         "sort": {
@@ -7183,7 +7223,8 @@
             "section": "已完成",
             "back": "已移回列表",
             "busy": "這個對話還沒結束",
-            "changeFailed": "無法更新完成狀態：{{error}}"
+            "changeFailed": "無法更新完成狀態：{{error}}",
+            "archiveAllDesc": "它們仍可在「過去的對話」中隨時查看。"
         },
         "widget": {
             "thisComputer": "這台電腦",
@@ -7278,7 +7319,10 @@
         "paneLeft": "左側",
         "paneRight": "右側",
         "paneTop": "上方",
-        "paneBottom": "下方"
+        "paneBottom": "下方",
+        "goneNote": "檔案已經不在了，下面是這個聊天裡寫的內容。",
+        "unreachNote": "現在讀不到這個檔案，下面是這個聊天裡寫的內容。",
+        "allChanges": "顯示全部 {{count}} 處改動"
     },
     "board": {
         "title": "看板",
@@ -7384,6 +7428,122 @@
             "openFailed": "無法開啟 {{name}}",
             "prev": "上一張",
             "next": "下一張"
+        },
+        "worktreeBase": "工作樹基準分支（選填）",
+        "view": {
+            "board": "看板",
+            "runs": "執行"
+        },
+        "overview": {
+            "short": "總覽",
+            "title": "跨專案看板總覽",
+            "empty": "目前沒有進行中的卡片。"
+        },
+        "verify": {
+            "command": "驗證指令",
+            "commandPh": "例如 go test ./... 或 pnpm test",
+            "metric": "目標指標（選填）",
+            "targetVal": "目標值",
+            "frozen": "凍結路徑（禁止修改）",
+            "sectionTitle": "驗證與自動駕駛",
+            "groupTitle": "自動驗證",
+            "commandDesc": "由宿主直接執行並裁決每輪嘗試",
+            "metricShort": "目標指標",
+            "metricDesc": "選填，指標名稱與目標值",
+            "frozenShort": "凍結路徑",
+            "frozenDesc": "禁止代理修改的檔案",
+            "mode": "驗證方式",
+            "modeAuto": "AI 自動",
+            "modeCustom": "自訂",
+            "autoDesc": "啟動時由大模型結合專案與任務自動擬定驗證命令並試跑鎖定，無需手填",
+            "probeBtn": "試跑預覽",
+            "autoBadge": "AI 自動",
+            "goalPh": "選填：用自然語言描述驗收標準，例如：全部單測通過且建置無錯誤"
+        },
+        "autopilot": {
+            "enable": "自動駕駛（迭代直至驗證通過）",
+            "keepOrRevert": "改善保留，退步自動還原",
+            "reviewGate": "獨立程式碼審查",
+            "tracks": "並行分支",
+            "groupTitle": "迭代策略",
+            "enableShort": "啟用自動駕駛",
+            "enableDesc": "無人值守循環迭代直至驗證通過",
+            "keepOrRevertShort": "保優回退",
+            "reviewGateDesc": "由獨立模型把關每次改動的邏輯與品質",
+            "tracksDesc": "在獨立工作樹中並行探索思路"
+        },
+        "runs": {
+            "emptyTitle": "尚無自動駕駛執行紀錄",
+            "emptyDesc": "在任意卡片點擊「自動駕駛」，大模型會自動識別專案並產生驗證方案。",
+            "configure": "自動駕駛設定",
+            "attempts": "次嘗試",
+            "kept": "保留",
+            "undone": "已還原",
+            "replay": "重播",
+            "stopReplay": "停止重播",
+            "pause": "暫停",
+            "resume": "繼續",
+            "stop": "停止",
+            "attemptStrip": "嘗試記錄",
+            "waitingFirst": "等待首次驗證檢查點…",
+            "target": "目標 {{v}}",
+            "noMetricYet": "等待基準測量…",
+            "diff": "差異",
+            "diffTitle": "嘗試變更差異",
+            "gitDiff": "Git 差異",
+            "verifyLog": "驗證輸出紀錄",
+            "reviewGate": "獨立審查閘道",
+            "colNext": "下一步",
+            "colTrying": "嘗試中",
+            "colKept": "已保留",
+            "addIdeaPh": "排隊下一個想法…",
+            "addIdea": "加入佇列",
+            "checkNow": "立即驗證",
+            "undoneCount": "{{n}} 次已還原",
+            "merge": "合併",
+            "openPr": "建立 PR",
+            "noKeptYet": "尚未保留新的改進。",
+            "viewRun": "檢視執行",
+            "startAutopilot": "自動駕駛",
+            "startFailed": "無法啟動自動駕駛：{{error}}",
+            "landed": "已併入 {{branch}}（{{result}}）",
+            "status": {
+                "running": "執行中",
+                "paused": "已暫停",
+                "completed": "已完成",
+                "stopped": "已停止",
+                "needs_you": "等你處理"
+            },
+            "baseline": "基線",
+            "crash": "失敗",
+            "rejected": "未通過",
+            "rework": "返工",
+            "cost": "花費",
+            "reviewPass": "通過",
+            "reviewFail": "需修改",
+            "noUndoneYet": "暫無已撤銷的嘗試。",
+            "track": {
+                "editing": "編碼中",
+                "verifying": "驗證中",
+                "reviewing": "審查中",
+                "provisioning": "準備中",
+                "idle": "空閒"
+            },
+            "keptOfTotal": "保留 / 總嘗試"
+        },
+        "dlg": {
+            "tabGeneral": "一般",
+            "basics": "基本資訊",
+            "defaults": "預設執行",
+            "storage": "儲存與封存",
+            "scheduling": "自動排程",
+            "autoRunDesc": "自動領取待辦卡片並啟動代理",
+            "pauseDesc": "尖峰時段暫停自動啟動",
+            "followDesc": "自動追蹤進度並回報",
+            "worktreesDesc": "並行修改彼此隔離，互不衝突",
+            "worktreeBase": "基準分支",
+            "worktreeBaseDesc": "新工作樹的起點參照",
+            "sync": "外部同步"
         }
     },
     "liveTranslate": {
@@ -7653,7 +7813,7 @@
         },
         "obj": {
             "remove": "移除",
-            "add": "新增一條指令，例如 go test ./..."
+            "add": "用自然語言描述驗收目標，例如：全部單測通過且建置無錯誤"
         },
         "signoff": "審查簽字",
         "filter": {
@@ -7853,6 +8013,15 @@
             "pincer": "按區域分頭，同時開工",
             "race": "同題並做，擇優留下",
             "cover": "每一步都有人把關"
+        },
+        "plainTerms": "使用常規工程術語",
+        "plain": {
+            "cmd": "負責人",
+            "eng": "開發",
+            "rev": "審查",
+            "sco": "探索",
+            "deploy": "開始執行",
+            "deleteTeam": "刪除團隊"
         }
     },
     "bots": {
@@ -7960,5 +8129,55 @@
         "errorAuth": "請先登入，或在「設定 → 資料」中設定分享伺服器權杖後再發布網頁。",
         "errorUnreachable": "無法連線至分享伺服器，請檢查網路或在「設定 → 資料」中確認伺服器網址。",
         "openShareSettings": "分享設定"
+    },
+    "qq2006": {
+        "tagline": "今天你寫程式了嗎?",
+        "groupPrefix": "群: {{name}}",
+        "online": "線上",
+        "onlineTip": "切換為忙碌，靜音 QQ 2006 提示音",
+        "busy": "忙碌",
+        "busyTip": "切換為線上，開啟 QQ 2006 提示音",
+        "svcZone": "QQ 空間",
+        "svcZoneMsg": "你的空間今日人氣 +1，歡迎回到 Alma~",
+        "svcMail": "QQ 信箱",
+        "svcMailEmpty": "收件匣空空如也，暫無未讀訊息",
+        "svcPet": "Q 寵寶貝",
+        "svcPetMsg": "主人好！今天也在幫你盯著所有任務工作喔~",
+        "svcMusic": "試聽滴滴滴滴",
+        "svcGame": "踩地雷",
+        "menu": "選單",
+        "find": "尋找",
+        "findTip": "尋找對話與指令",
+        "safetyPrefix": "QQ 安全提示: {{tip}}",
+        "chattingWith": "與 Alma 聊天中",
+        "toolSound": "試聽經典滴滴聲",
+        "toolNudge": "傳送視窗震動",
+        "toolSkin": "快速換膚",
+        "typing": "對方正在輸入…",
+        "folderPrefix": "目錄: {{path}}",
+        "statusOnline": "線上 · 暫無未讀訊息",
+        "statusUnread": "{{count}} 則未讀訊息!",
+        "statusTyping": "{{count}} 位好友正在輸入…",
+        "statusWelcome": "歡迎使用 QQ 2006 for Alma",
+        "muteTip": "靜音 QQ 2006 音效",
+        "unmuteTip": "開啟 QQ 2006 音效",
+        "systemNotice": "QQ 系統訊息",
+        "windowTitle": "QQ 2006",
+        "chatTitle": "與 {{name}} 聊天中",
+        "dockTitle": "QQ 工具箱",
+        "dockMin": "收起視窗",
+        "winMin": "最小化聊天視窗",
+        "winMax": "最大化／還原聊天視窗",
+        "winClose": "關閉聊天視窗",
+        "badgeTyping": "對方正在輸入…",
+        "badgeWaiting": "等待你回覆!",
+        "switchSkin": "換膚",
+        "sfxMsg": "滴滴滴滴",
+        "sfxKnock": "咚咚咚",
+        "sfxCough": "咳咳"
+    },
+    "lightbox": {
+        "hintSingle": "滾輪縮放 · Esc 關閉",
+        "hintMulti": "← → 切換 · 滾輪縮放 · Esc 關閉"
     }
 }

@@ -194,9 +194,10 @@ func TestSbProjectHeaderWorkingAlignment(t *testing.T) {
 	if !ok {
 		t.Fatalf("hovering shut project header did not reveal Project card button")
 	}
-	// Right edge of the + button aligns with the spinners' right edge (R - 8).
-	if math.Abs(float64((newBtn.X+newBtn.W)-(ref.X+ref.W))) > 0.25 {
-		t.Errorf("New chat button right edge %.2f does not align with spinner right edge %.2f", newBtn.X+newBtn.W, ref.X+ref.W)
+	// The + (12px in a 20px button) ends where the spinners do (R - 8); the
+	// button's wash reaches 4 past it, as every header's does.
+	if plus := newBtn.X + newBtn.W - (newBtn.W-12)/2; math.Abs(float64(plus-(ref.X+ref.W))) > 0.25 {
+		t.Errorf("New chat's + ends at %.2f, the spinners at %.2f", plus, ref.X+ref.W)
 	}
 	if cardBtn.X+cardBtn.W > newBtn.X {
 		t.Errorf("Project card %+v overlaps New chat %+v", cardBtn, newBtn)

@@ -12,8 +12,9 @@ const LAUNCHER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'alma-s
 
 const FAKE_NODE = `#!/bin/sh
 root=$(cd "$(dirname "$0")/.." && pwd)
-echo "$(cat "$root/VERSION") home=$ALMA_SERVER_HOME versions=\${ALMA_SERVER_VERSIONS:-} supervised=\${ALMA_SERVER_SUPERVISED:-} args=$*" >>"$ALMA_TEST_LOG"
+# Read before the log line: a test may remove the copy once it sees that line.
 b=$(cat "$root/behave" 2>/dev/null || echo exit0)
+echo "$(cat "$root/VERSION") home=$ALMA_SERVER_HOME versions=\${ALMA_SERVER_VERSIONS:-} supervised=\${ALMA_SERVER_SUPERVISED:-} args=$*" >>"$ALMA_TEST_LOG"
 case $b in
     install) mv "$ALMA_TEST_PENDING"/* "$ALMA_SERVER_VERSIONS"/ && exit 75 ;;
     sleep)

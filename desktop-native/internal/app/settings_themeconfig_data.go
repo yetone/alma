@@ -92,6 +92,7 @@ var tcThemeList = []tcThemeInfo{
 	{"poi-machine", "POI Machine Dark", "dark"},
 	{"poi-samaritan", "POI Samaritan", "dark"},
 	{"poimandres", "Poimandres", "dark"},
+	{"qq2006", "QQ 2006", "light"},
 	{"radium", "Radium", "dark"},
 	{"rosepine-dawn", "Rose Pine Dawn", "light"},
 	{"rosepine", "Rose Pine", "dark"},

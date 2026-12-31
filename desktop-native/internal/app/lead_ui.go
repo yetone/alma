@@ -297,9 +297,13 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 	if wasAnimating && !h.panelAnimating {
 		c.Invalidate()
 	}
-	box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
-	if p == paletteLightCanvas || vbMica {
-		box.Background(p.Background)
+	if qq2006On() {
+		box.Width(w).Background(ui.Transparent).BorderWidth(0)
+	} else {
+		box.Width(w).BorderWidth(0, 0, 0, 1).BorderColor(p.Border.Alpha(min(1, w/40)))
+		if p == paletteLightCanvas || vbMica {
+			box.Background(p.Background)
+		}
 	}
 	box.Children(func() {
 		inner := ui.Column(c.Key("in")).Width(leadPanelW).FillHeight().Shrink(0)
@@ -310,7 +314,17 @@ func (a *App) leadPanel(c *ui.Context, p *theme.Palette) {
 			inner.Background(p.Background)
 		}
 		inner.Opacity(min(1, w/leadPanelW*1.4))
-		inner.Children(func() { a.leadPanelBody(c, p, r) })
+		inner.Children(func() {
+			if qq2006On() {
+				a.qq2006SideWindow(c, p, "qq-lead", "Lead", false, nil, func() { h.panelClose() }, func() {
+					qq2006BevelWell(ui.Column(c.Key("qq-lead-well")).Grow(1).FillWidth().MinHeight(0).Margin(4).Clip(), qqC.white).Children(func() {
+						a.leadPanelBody(c, p, r)
+					})
+				})
+				return
+			}
+			a.leadPanelBody(c, p, r)
+		})
 	})
 }
 

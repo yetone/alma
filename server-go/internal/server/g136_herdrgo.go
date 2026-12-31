@@ -138,6 +138,10 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	svc.SmartCategoriesChanged = rt.RuntimeSmartCategories()
 	svc.SmartCategories = s.newHerdrSmartClassify(rt)
 	svc.MainChats = s.herdrMainChats
+	svc.HandoffPane = s.herdrHandoffPane
+	svc.QuotaAccounts = s.herdrQuotaAccounts
+	svc.DefaultSignedIn = s.herdrDefaultSignedIn
+	svc.OnPaneHandedOff = s.herdrPaneHandedOff
 	svc.Hub = rt.RuntimeHub(hub)
 	svc.Idle = nil // the runtime answers, offline or not
 	// G138: the sleep settings changed, so the sweep runs now.

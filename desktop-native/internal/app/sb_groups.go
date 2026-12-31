@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -550,16 +549,13 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 		}
 	}
 
-	b := ui.ButtonBase(c.Key(key)).FillWidth().Shrink(0).Height(w3Num(mgRowH, 29.3)).
-		Radius(mgRowRadius).Padding(0, 8).Gap(6).AlignItems(ui.Center).Label(g.Name)
+	b := sbHeadRow(ui.ButtonBase(c.Key(key))).FillWidth().Shrink(0).Label(g.Name) // sidebar_head.go
 	hov := (b.Hovered() && s.menu == nil && s.groupMenu == nil) || menuOpen
 	if hov {
-		b.Background(p.Muted.Alpha(0.55))
+		b.Background(sbHoverFill(p))
 	}
 	a.sbGroupDropTarget(p, b, g)
 
-	fg := p.Foreground.Alpha(0.9)
-	mutedFg := p.MutedForeground
 	openMenu := func(mx, my float32) {
 		s.menu, s.subOpen = nil, ""
 		s.groupMenu = &sbGroupMenuState{
@@ -573,40 +569,24 @@ func (a *App) sbThreadGroupHeader(c *ui.Context, p *theme.Palette, key string, g
 
 	moreClicked := false
 	b.Children(func() {
-		rot := float32(0)
-		if collapsed {
-			rot = -90
-		}
-		ic := ui.Icon(c.Key("chev"), sbIChevronDown).Size(12, 12).Shrink(0).TextColor(mutedFg)
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 200*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
-		ui.Text(c, g.Name).FontSize(mgText).LineHeight(lhSm).FontWeight(500).TextColor(fg).
-			Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		sbHeadLeadBare(c, p, !collapsed)
+		sbHeadName(c, p, g.Name).Grow(1)
 		if collapsed {
 			if anyBusy {
-				hdsWorking(c, mutedFg, 11)
+				hdsWorking(c, p.MutedForeground, 11)
 			} else if anyUnread {
 				ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(p.Primary).Shrink(0)
 			}
 		}
-		if hov {
-			mb := ui.ButtonBase(c.Key("more")).Size(20, 20).Radius(4).Shrink(0).
-				AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("sidebar.groups.menu", "Group options"))
-			if mb.Hovered() {
-				mb.Background(p.Foreground.Alpha(0.08))
-			}
-			mb.Children(func() {
-				ui.Icon(c, hdsIMoreHorizontal).Size(13, 13).TextColor(mutedFg)
-			})
-			if mb.Clicked() {
-				moreClicked = true
-				bb := mb.Bounds()
-				openMenu(bb.X, bb.Y+bb.H+2)
-			}
-		} else {
-			ui.Text(c, strconv.Itoa(len(memberIdxs))).FontSize(11).LineHeight(1.4).
-				FontFeatures("tnum").TextColor(mutedFg).Shrink(0)
+		if !hov {
+			sbHeadCount(c, p, len(memberIdxs)).MarginStart(6)
+			return
+		}
+		mb := sbHeadButton(c, p, "more", hdsIMoreHorizontal, i18n.T("sidebar.groups.menu", "Group options")).MarginStart(6)
+		if mb.Clicked() {
+			moreClicked = true
+			bb := mb.Bounds()
+			openMenu(bb.X, bb.Y+bb.H+2)
 		}
 	})
 	if b.Clicked() && !moreClicked {

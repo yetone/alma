@@ -124,6 +124,15 @@ type Service struct {
 	SmartCategories *smartclassify.Service
 	// SmartCategoriesChanged broadcasts smart category state changes on /ws/herdr.
 	SmartCategoriesChanged func(ctx context.Context, state *jsonx.Object) error
+	// HandoffPane runs a Herdr-to-Herdr handoff (wired to lead.Service.Handoff).
+	HandoffPane HandoffPaneFunc
+	// QuotaAccounts reads local agent quota snapshots for failover selection.
+	QuotaAccounts func(ctx context.Context) []QuotaSnapshot
+	// DefaultSignedIn reports agents whose default login is known to be signed in.
+	DefaultSignedIn func(ctx context.Context) map[string]bool
+	// OnPaneHandedOff is notified after a pane is handed off to a replacement pane
+	// (used to update linked Bot Goal tasks, etc.).
+	OnPaneHandedOff func(ctx context.Context, oldPane, newPane string)
 
 	chatStreamsMu sync.Mutex
 	chatStreams   map[*ChatStream]struct{}

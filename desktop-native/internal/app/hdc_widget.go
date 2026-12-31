@@ -312,8 +312,8 @@ func (a *App) hdcWidget(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, s hdcSen
 	rewritten := a.hdcRewriteLocalAssets(html, src)
 	st := a.bpg()
 	in := st.inputs[key]
-	if in == nil || in.html != rewritten || in.title != s.title {
-		in = &bpgInput{title: s.title, html: rewritten}
+	if in == nil || in.html != rewritten || in.title != s.caption {
+		in = &bpgInput{title: s.caption, html: rewritten}
 		st.inputs[key] = in
 	}
 	prompt := func(text string) {
@@ -364,9 +364,9 @@ func (a *App) hdcWidgetNote(c *ui.Context, p *theme.Palette, key string, sel *hd
 		text = i18n.T("herdr.widget.failed", "Couldn't get {{name}} from {{computer}}", "name", name, "computer", computer)
 	}
 	ui.Column(c.Key(key)).FillWidth().MaxWidth(440).Margin(9.75, 0).Children(func() {
-		if s.title != "" {
+		if s.caption != "" {
 			ui.Column(c).Margin(0, 0, 16.25, 0).Padding(0, 3.25).Children(func() {
-				ui.Text(c, s.title).FontSize(13).LineHeight(19.5 / 13).FontWeight(600).TextColor(p.Foreground)
+				ui.Text(c, s.caption).FontSize(13).LineHeight(19.5 / 13).FontWeight(600).TextColor(p.Foreground)
 			})
 		}
 		// A page here that is too big still opens in its app, as a file

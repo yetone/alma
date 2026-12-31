@@ -99,7 +99,7 @@ func (a *App) msgSkillExtraction(c *ui.Context, p *theme.Palette, m *api.Message
 	if done {
 		border, bg = p.Border, p.Muted.Alpha(.3)
 	}
-	ui.Row(c).Margin(6.5, 0, 0, 0).MaxWidth(640).AlignSelf(ui.Start).
+	ui.Row(c).MaxWidth(640).AlignSelf(ui.Start).
 		Radius(8.125).Border(1, border).Background(bg).Padding(9.75, 11.375).Gap(9.75).AlignItems(ui.Start).Children(func() {
 		box := ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
 		if done {
@@ -201,7 +201,7 @@ func (a *App) msgSkillSuggestion(c *ui.Context, p *theme.Palette, m *api.Message
 			})
 		}()
 	}
-	ui.Row(c).Margin(6.5, 0, 0, 0).MaxWidth(640).AlignSelf(ui.Start).
+	ui.Row(c).MaxWidth(640).AlignSelf(ui.Start).
 		Radius(8.125).Border(1, p.Border).Background(p.Muted.Alpha(.3)).Padding(9.75, 11.375).Gap(9.75).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Background(p.Muted).
 			Children(func() { ui.Icon(c, msgIcWand2).Size(13, 13).TextColor(p.MutedForeground) })
@@ -270,7 +270,7 @@ func (a *App) msgSkillSuggestion(c *ui.Context, p *theme.Palette, m *api.Message
 // to run it with; said on the reply, with the way to set one, instead of a
 // silent skip (Discord: Taichi94).
 func (a *App) msgSkillNoToolModel(c *ui.Context, p *theme.Palette, pr *msgSkillProgress) {
-	ui.Row(c).Margin(6.5, 0, 0, 0).MaxWidth(640).AlignSelf(ui.Start).
+	ui.Row(c).MaxWidth(640).AlignSelf(ui.Start).
 		Radius(8.125).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.15)).Padding(9.75, 11.375).Gap(9.75).AlignItems(ui.Start).Children(func() {
 		ui.Box(c).Size(22.75, 22.75).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Background(p.Muted).
 			Children(func() { ui.Icon(c, msgIcWand2).Size(13, 13).TextColor(p.MutedForeground) })

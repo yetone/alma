@@ -18,7 +18,7 @@ If the user's request is still open-ended, ask **2–4 concise questions** (skip
 1. **Mode:** Dark theme, Light theme, or a matching Dark + Light pair?
 2. **Vibe / inspiration:** Aesthetic, mood, or reference palette (e.g., warm paper, midnight ocean, matcha forest, monochrome minimalist, or a twist on an existing theme like `tokyonight`, `nord`, `catppuccin`, `rosepine-dawn`, `paper`)?
 3. **Accent & contrast:** High-contrast crisp or soft/muted, and any favorite accent color (blue, sage, amber, rose, neutral)?
-4. **Optional desktop style:** Standard rounded UI (default), square corners, custom UI font, or retro window chrome (`win98`, `winxp`, `longhorn`, `longhorn-dark`)?
+4. **Optional desktop style:** Standard rounded UI (default), square corners, custom UI font, or retro window chrome (`win98`, `winxp`, `longhorn`, `longhorn-dark`, `qq2006`)?
 
 If the user already gave a clear direction, skip unnecessary back-and-forth: summarize your short palette plan (display name, mode, 4–5 key hex colors), create and apply it live, then offer targeted follow-up tweaks.
 
@@ -126,7 +126,7 @@ Alma drives Markdown code blocks, Files preview, git diffs, artifacts code viewe
 
 ### Optional Native Desktop Style (`themeConfig.styles["custom:<name>"]`)
 Only add this when the user asks for style changes beyond colors:
-- `chrome`: `""` (Modern, default) | `"win98"` | `"winxp"` | `"longhorn"` | `"longhorn-dark"`
+- `chrome`: `""` (Modern, default) | `"win98"` | `"winxp"` | `"longhorn"` | `"longhorn-dark"` | `"qq2006"`
 - `square`: `true` | `false` (square corners instead of rounded)
 - `font`: `""` (System default) or an installed font family name (e.g. `"IBM Plex Sans"`, `"Georgia"`)
 - `background`: `""` or local image path (JPEG/PNG/WebP <= 16 MB; rendered behind chat under a 75% opacity veil of the theme background)

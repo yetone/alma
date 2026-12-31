@@ -179,6 +179,8 @@ describe('coreSnapshot', () => {
         expect(coreAgentOf(fg(['pnpm', 'dlx', '@openai/codex']))).toBe('codex');
         expect(coreAgentOf(fg(['bunx', '@mariozechner/pi-coding-agent']))).toBe('pi');
         expect(coreAgentOf(fg(['npx', '@earendil-works/pi-coding-agent@latest']))).toBe('pi');
+        expect(coreAgentOf(fg(['bunx', '@oh-my-pi/pi-coding-agent']))).toBe('omp');
+        expect(coreAgentOf(fg(['bun', '/Users/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js']))).toBe('omp');
         // pi's own script, as a command line shows it where its process title doesn't (Windows).
         expect(coreAgentOf(fg(['/usr/bin/node', '/usr/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js']))).toBe('pi');
         const windowsPi = ['C:\\Program Files\\nodejs\\node.exe', 'C:\\npm\\node_modules\\@mariozechner\\pi-coding-agent\\dist\\cli.js', '-c'];

@@ -870,7 +870,7 @@ func (r *Runner) SteerTurn(turnID string) (live, bgResume bool) {
 	if t == nil {
 		return false, false
 	}
-	return !t.isAborted(), t.p.BgResume
+	return !t.isAborted() && !t.settling.Load(), t.p.BgResume
 }
 
 // stopGateTimeout bounds how long a stopped turn waits for the Go-served
@@ -1020,6 +1020,10 @@ type turn struct {
 	// rowKeepsTools: the reply has a row, so keepLoadedTools has a place to
 	// write to.
 	rowKeepsTools atomic.Bool
+	// settling: set before settle() snapshots the steer queue so SteerTurn
+	// never claims a steer that arrived after settle() already read an empty
+	// queue (preventing orphaned 'queued' steers during post-turn hooks).
+	settling atomic.Bool
 	// retryShown: true while an active `generation_retry` notice has been
 	// broadcast for this turn and not yet cleared by streaming output.
 	retryShown atomic.Bool
@@ -1834,6 +1838,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 						setMessages(compacted)
 					}
 				}
+				if cleaned, n := stripEmptyToolResultTexts(stepMessages); n > 0 {
+					setMessages(cleaned)
+				}
 				if safe := stripImagesForNonVisionModel(stepMessages, p.TurnVisionInput); len(safe) > 0 && &safe[0] != &stepMessages[0] {
 					setMessages(safe)
 				}
@@ -2270,7 +2277,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				}
 				t.setBubbleID(f.storageID, f.uiMessageID)
 				t.setInsertOptions(f.insert)
+				if tr != nil && trStorageID != "" {
+					t.r.clearLiveMsg(trStorageID, tr.epoch)
+				}
 				tr, seed, latest = nil, nil, nil
+				trStorageID = ""
 				prevReasoning = false
 				t.mu.Lock()
 				t.injected = nil
@@ -2317,7 +2328,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					t.setBubbleID(sr.MessageStorageID, sr.UIMessageID)
 					t.setInsertOptions(nil) // Node's take placed the bubble
 				}
+				if tr != nil && trStorageID != "" {
+					t.r.clearLiveMsg(trStorageID, tr.epoch)
+				}
 				tr, seed, latest = nil, nil, nil
+				trStorageID = ""
 				prevReasoning = false
 				t.mu.Lock()
 				t.injected = nil
@@ -2364,7 +2379,11 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				default:
 					t.setBubbleID(cr.MessageStorageID, cr.UIMessageID)
 					t.setInsertOptions(ins) // nil: Node's continuation placed the bubble
+					if tr != nil && trStorageID != "" {
+						t.r.clearLiveMsg(trStorageID, tr.epoch)
+					}
 					tr, seed, latest = nil, nil, nil
+					trStorageID = ""
 					prevReasoning = false
 					t.mu.Lock()
 					t.injected = nil

@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -71,7 +70,7 @@ type sbSmartItem struct {
 	uncat   bool
 	count   int
 	ti      int
-	gap     bool
+	last    bool // the last row of its category
 	lgRow   lgFlatRow
 	nest    sbNestMark
 	members []int
@@ -397,14 +396,12 @@ func (a *App) sbSmartBuild() {
 		if isUncat {
 			sectionID = sbUncat
 		}
-		gap := len(items) > 0
 		items = append(items, sbSmartItem{
 			key:     "sm-hdr-" + sectionID,
 			kind:    sbSMHeader,
 			cat:     cat,
 			uncat:   isUncat,
 			count:   len(members),
-			gap:     gap,
 			members: members,
 		})
 		if a.sbSmartCollapsed(sectionID) {
@@ -441,6 +438,9 @@ func (a *App) sbSmartBuild() {
 				nest:  sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf},
 			})
 			flat = append(flat, fr.rowIdx)
+		}
+		if it := &items[len(items)-1]; it.kind != sbSMHeader {
+			it.last = true
 		}
 	}
 
@@ -487,9 +487,11 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 	defer func() { a.f6.inSide = card.FocusWithin() }()
 
 	card.Children(func() {
-		ui.Box(c).Height(39).Shrink(0).DragWindow()
+		if !a.qq2006SidebarTitleBar(c, p) {
+			ui.Box(c).Height(39).Shrink(0).DragWindow()
+		}
+		a.qq2006ProfileCard(c, p)
 		if !collapsed {
-			a.rcHostBar(c, p, 0)
 			a.hdsToggle(c, p, 0)
 		}
 		if collapsed {
@@ -509,7 +511,11 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 		}
 
 		vis := a.sbVisible()
-		ui.Column(c).Grow(1).Padding(6.5).Children(func() {
+		smartCol := ui.Column(c).Grow(1).Padding(6.5)
+		if qq2006On() {
+			qq2006BevelWell(smartCol.Margin(4, 4, 4, 4).Padding(4, 6, 4, 6), w3Re(qqC.listBg))
+		}
+		smartCol.Children(func() {
 			if a.selectMode {
 				a.selectBar(c, p, vis)
 			}
@@ -559,26 +565,32 @@ func (a *App) sbSmartCard(c *ui.Context, p *theme.Palette, op float32) {
 				case sbSMLgRow:
 					_, _, _, denGap := p1DenRow()
 					ind := leadNestIndent(it.lgRow.depth, denGap)
-					switch it.lgRow.kind {
-					case lgFlatCmd:
-						a.lgCmdRow(c, p, it.lgRow.tree, ind)
-					case lgFlatAgent:
-						a.lgAgentRow(c, p, it.lgRow.agent, ind)
-					case lgFlatHerdr:
-						ind = lgLeafIndent(it.lgRow.leaf.baseDepth, it.lgRow.leaf.sessDepth, denGap)
-						guideX := lgLeafGuideX(it.lgRow.leaf.baseDepth, denGap)
-						a.lgHerdrSessionRow(c, p, it.lgRow.session, ind, guideX, it.lgRow.leaf.last)
-					}
+					sbHeadUnderRow(c, p, "sm-sub-"+it.key, it.last, func() {
+						switch it.lgRow.kind {
+						case lgFlatCmd:
+							a.lgCmdRow(c, p, it.lgRow.tree, ind)
+						case lgFlatAgent:
+							a.lgAgentRow(c, p, it.lgRow.agent, ind)
+						case lgFlatHerdr:
+							ind = lgLeafIndent(it.lgRow.leaf.baseDepth, it.lgRow.leaf.sessDepth, denGap)
+							guideX := lgLeafGuideX(it.lgRow.leaf.baseDepth, denGap)
+							a.lgHerdrSessionRow(c, p, it.lgRow.session, ind, guideX, it.lgRow.leaf.last)
+						}
+					})
 				case sbSMRow:
 					if it.ti < 0 || it.ti >= len(a.threads) {
 						return
 					}
 					t := &a.threads[it.ti]
-					if a.selectMode {
-						a.sbSelectRow(c, p, t)
-						return
-					}
-					a.threadRow(c, p, t, false)
+					sbHeadUnderRow(c, p, "sm-sub-"+it.key, it.last, func() {
+						if a.selectMode {
+							a.sbSelectRow(c, p, t)
+							return
+						}
+						s.rowUnder = true
+						a.threadRow(c, p, t, false)
+						s.rowUnder = false
+					})
 				}
 			}).Grow(1).TrackScroll(&s.mo.smartScroll).ScrollbarStart()
 			sbBarGutter(list, 6.5)
@@ -602,43 +614,37 @@ func (a *App) sbPinnedList() []*api.Thread {
 	return out
 }
 
-// sbSmartControlBar renders the compact header bar with Sparkles title, spinner,
-// and Reclassify action button (with generous padding, never flush to edges).
+// sbSmartControlBar is the line over the categories.
 func (a *App) sbSmartControlBar(c *ui.Context, p *theme.Palette) {
-	sm := &a.sb.smart
-	running := sm.state.Running
-	bar := ui.Row(c.Key("sb-smart-bar")).Shrink(0).Padding(4, 6.5, 6, 6.5).Gap(6).AlignItems(ui.Center)
-	bar.Children(func() {
-		ui.Icon(c, ux23ISparkles).Size(12, 12).Shrink(0).TextColor(p.Primary)
+	if sbSmartBar(c, p, "sb-smart", a.sb.smart.state.Running, true) {
+		a.sbSmartClassify("recluster")
+	}
+}
+
+// sbSmartBar says what the list under it is and offers Reclassify; it
+// reports a click on that. Alma's smart list and Herdr's share it. It stands
+// on the headers' grid (sidebar_head.go): the sparkles in the arrow column,
+// the words on the icon column, Reclassify's end where the counts end.
+func sbSmartBar(c *ui.Context, p *theme.Palette, key string, running, can bool) (reclassify bool) {
+	sbHeadRow(ui.Row(c.Key(key+"-bar"))).Shrink(0).Margin(0, 0, sbHeadUnder(), 0).Children(func() {
+		ui.Icon(c, ux23ISparkles).Size(sbHeadChevW, sbHeadChevW).Shrink(0).TextColor(p.MutedForeground.Alpha(0.75)).
+			MarginEnd(sbHeadIconX - sbHeadPad() - sbHeadChevW)
 		title := i18n.T("sidebar.smart.title", "Smart categories")
 		if running {
 			title = i18n.T("sidebar.smart.classifying", "Classifying…")
 		}
-		ui.Text(c, title).FontSize(11.5).LineHeight(1.35).FontWeight(500).
+		ui.Text(c, title).FontSize(mgTextSub).LineHeight(1.4).FontWeight(500).
 			TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
 		if running {
 			ui.Spinner(c).FontSize(11).LineHeight(1.2)
 			return
 		}
-		lbl := i18n.T("sidebar.smart.reclassify", "Reclassify")
-		btn := ui.ButtonBase(c.Key("sb-smart-reclassify")).Padding(3, 8).Radius(6).Gap(4).
-			AlignItems(ui.Center).Justify(ui.Center).Label(lbl).
-			Tooltip(i18n.T("sidebar.smart.reclassifyTip", "Re-group all sessions using the Tool Model"))
-		fg := p.MutedForeground
-		if btn.Hovered() {
-			btn.Background(p.Muted.Alpha(0.75))
-			fg = p.Foreground
-		} else {
-			btn.Background(p.Muted.Alpha(0.4))
-		}
-		btn.Children(func() {
-			ui.Icon(c, hdsIRefreshCw).Size(11, 11).Shrink(0).TextColor(fg)
-			ui.Text(c, lbl).FontSize(11).LineHeight(1.3).FontWeight(500).TextColor(fg).NoWrap()
-		})
-		if btn.Clicked() {
-			a.sbSmartClassify("recluster")
+		if can {
+			reclassify = sbHeadAction(c, p, key+"-reclassify", i18n.T("sidebar.smart.reclassify", "Reclassify"), hdsIRefreshCw).MarginStart(6).
+				Tooltip(i18n.T("sidebar.smart.reclassifyTip", "Re-group all sessions using the Tool Model")).Clicked()
 		}
 	})
+	return reclassify
 }
 
 // sbSmartNotice renders an inline notice when no tool model is configured or
@@ -649,7 +655,7 @@ func (a *App) sbSmartNotice(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	isNoModel := sm.state.ErrorCode == "no_tool_model"
-	box := ui.Column(c.Key("sb-smart-notice")).Shrink(0).Margin(2, 4, 8, 4).Padding(8, 10).Gap(6).
+	box := ui.Column(c.Key("sb-smart-notice")).Shrink(0).Margin(2, 0, 8, 0).Padding(8, sbHeadEnd).Gap(6).
 		Radius(8).Background(p.Muted.Alpha(0.55)).Border(1, p.Border)
 	box.Children(func() {
 		msg := sm.state.Error
@@ -693,26 +699,16 @@ func (a *App) sbSmartHeaderRow(c *ui.Context, p *theme.Palette, it *sbSmartItem)
 		sectionID = sbUncat
 	}
 	collapsed := a.sbSmartCollapsed(sectionID)
-	topPad := float32(2)
-	if it.gap {
-		topPad = 10
-	}
-	wrap := ui.Column(c.Key("sm-wrap-" + sectionID)).Shrink(0).Padding(topPad, 0, 2, 0)
-	wrap.Children(func() {
-		b := ui.ButtonBase(c.Key("sm-btn-"+sectionID)).FillWidth().Height(26).Padding(0, 6.5).Radius(6).
-			Gap(6).AlignItems(ui.Center).Label(it.cat.Name)
+	ui.Column(c.Key("sm-wrap-"+sectionID)).Shrink(0).Padding(0, 0, sbHeadUnder(), 0).Children(func() {
+		b := sbHeadRow(ui.ButtonBase(c.Key("sm-btn-" + sectionID))).FillWidth().Label(it.cat.Name) // sidebar_head.go
 		if it.cat.Description != "" {
 			b.Tooltip(it.cat.Description)
 		}
 		hov := b.Hovered()
 		if hov {
-			b.Background(p.Muted.Alpha(0.55))
+			b.Background(sbHoverFill(p))
 		}
-		mutedFg := p.MutedForeground
-		fg := p.Foreground
-		if it.uncat {
-			fg = p.MutedForeground
-		}
+		b.Transition(colorFade(200 * time.Millisecond))
 		moreClicked := false
 		openMenu := func(mx, my float32) {
 			if it.uncat {
@@ -721,38 +717,17 @@ func (a *App) sbSmartHeaderRow(c *ui.Context, p *theme.Palette, it *sbSmartItem)
 			a.sb.smart.catMenu = &sbSmartCatMenuState{cat: it.cat, x: mx, y: my}
 		}
 		b.Children(func() {
-			rot := float32(0)
-			if collapsed {
-				rot = -90
+			sbHeadLead(c, p, !collapsed, func() { sbHeadIcon(c, p, smartCategoryIcon(it.cat.Icon)) })
+			sbHeadName(c, p, it.cat.Name).Grow(1)
+			if !hov || it.uncat {
+				sbHeadCount(c, p, it.count).MarginStart(6)
+				return
 			}
-			ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(11, 11).Shrink(0).TextColor(mutedFg)
-			if rot = ic.AnimateWith(sbGtdChevKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
-				ic.Rotate(rot)
-			}
-			iconFg := p.Primary.Alpha(0.85)
-			if it.uncat {
-				iconFg = mutedFg
-			}
-			ui.Icon(c.Key("ic"), smartCategoryIcon(it.cat.Icon)).Size(12.5, 12.5).Shrink(0).TextColor(iconFg)
-			ui.Text(c, it.cat.Name).FontSize(12).LineHeight(1.35).FontWeight(600).TextColor(fg).
-				Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
-			if hov && !it.uncat {
-				mb := ui.ButtonBase(c.Key("more")).Size(20, 20).Radius(4).Shrink(0).
-					AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("sidebar.smart.categoryMenu", "Category options"))
-				if mb.Hovered() {
-					mb.Background(p.Foreground.Alpha(0.08))
-				}
-				mb.Children(func() {
-					ui.Icon(c, hdsIMoreHorizontal).Size(13, 13).TextColor(mutedFg)
-				})
-				if mb.Clicked() {
-					moreClicked = true
-					bb := mb.Bounds()
-					openMenu(bb.X, bb.Y+bb.H+2)
-				}
-			} else {
-				ui.Text(c, strconv.Itoa(it.count)).FontSize(11).LineHeight(1.4).
-					FontFeatures("tnum").TextColor(mutedFg).Shrink(0)
+			mb := sbHeadButton(c, p, "more", hdsIMoreHorizontal, i18n.T("sidebar.smart.categoryMenu", "Category options")).MarginStart(6)
+			if mb.Clicked() {
+				moreClicked = true
+				bb := mb.Bounds()
+				openMenu(bb.X, bb.Y+bb.H+2)
 			}
 		})
 		if b.Clicked() && !moreClicked {

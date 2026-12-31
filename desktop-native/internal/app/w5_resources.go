@@ -146,11 +146,11 @@ func (a *App) w5Resources(c *ui.Context, p *theme.Palette, id string, d *msgDeri
 // the cards: a lone card keeps a column's width instead of stretching
 // across the chat with its arrow stranded at the far edge.
 func (a *App) w5ResCards(c *ui.Context, p *theme.Palette, list []msgResource, ws string) {
-	grid := ui.Column(c.Key("w5res")).Margin(16.3, 0, 0, 0).Gap(w5ResGap).AlignSelf(ui.Stretch)
+	grid := ui.Column(c.Key("w5res")).Gap(w5ResGap).AlignSelf(ui.Stretch)
 	cols := w5ResCols(grid.Bounds().W)
 	grid.Children(func() {
 		for i := 0; i < len(list); i += cols {
-			ui.Row(c).Gap(w5ResGap).Children(func() {
+			ui.Row(c).Gap(w5ResGap).AlignItems(ui.Stretch).Children(func() {
 				for j := i; j < i+cols; j++ {
 					cell := ui.Box(c).Grow(1).Basis(0).MinWidth(0)
 					if j < len(list) {
@@ -185,13 +185,18 @@ func (a *App) w5ResourceCard(c *ui.Context, p *theme.Palette, r msgResource, ws 
 	a.w5FileCard(c, p, r, ws)
 }
 
+// w5CardSub is what a card says under its title: what was said the file is,
+// in full over as many lines as it takes, else one line of what kind it is
+// or where.
+type w5CardSub struct{ text, caption string }
+
 // w5CardShell is CardShell: the card button (whole-card click), the icon
 // box, title (and badge), subtitle and the trailing arrow, its own button
 // when onArrow is set.
-func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, titleAttr string, badge func(), sub, aria string,
+func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, titleAttr string, badge func(), sub w5CardSub, aria string,
 	onOpen, onArrow func(), arrowLabel string, menu func(m *ui.Menu)) {
 	b := ui.ButtonBase(c).Padding(8.125, 9.75, 8.125, 8.125).Gap(9.75).AlignItems(ui.Center).Radius(9.75).
-		Border(1, p.Border).Shadow(0, 1, 2, 0, ui.Hex("#000000").Alpha(.05)).Label(aria).AlignSelf(ui.Stretch)
+		Border(1, p.Border).Shadow(0, 1, 2, 0, ui.Hex("#000000").Alpha(.05)).Label(aria).AlignSelf(ui.Stretch).Grow(1) // as tall as its neighbour in the row
 	hov := b.Hovered()
 	bg := p.Card.Alpha(.5)
 	if hov {
@@ -201,16 +206,26 @@ func (a *App) w5CardShell(c *ui.Context, p *theme.Palette, icon func(), title, t
 	arrowHit := false
 	b.ContextMenu(menu)
 	b.Children(func() {
-		ui.Row(c).Size(30, 30).Shrink(0).Radius(radiusMd).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center).Children(icon)
-		ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+		box := ui.Row(c).Size(30, 30).Shrink(0).Radius(radiusMd).Background(p.Muted).Justify(ui.Center).AlignItems(ui.Center)
+		said := ui.Column(c).Grow(1).Shrink(1).MinWidth(0)
+		if sub != (w5CardSub{}) {
+			// The icon stays by the name however long the caption, and the
+			// names of a row's cards are level.
+			box.AlignSelf(ui.Start).Margin(1.5, 0, 0, 0)
+			said.AlignSelf(ui.Start)
+		}
+		box.Children(icon)
+		said.Children(func() {
 			ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
 				ui.Text(c, title).FontSize(13).LineHeight(1.25).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0).Tooltip(titleAttr)
 				if badge != nil {
 					badge()
 				}
 			})
-			if sub != "" {
-				ui.Text(c, sub).FontSize(11.5).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(2.4375, 0, 0, 0)
+			if sub.caption != "" {
+				ui.Text(c, sub.caption).FontSize(11.5).LineHeight(1.4).TextColor(p.MutedForeground).Margin(1.625, 0, 0, 0)
+			} else if sub.text != "" {
+				ui.Text(c, sub.text).FontSize(11.5).LineHeight(1.25).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Margin(2.4375, 0, 0, 0)
 			}
 		})
 		fg := p.MutedForeground.Alpha(.4)
@@ -350,8 +365,8 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 	}
 	kind := msgFileKind(path)
 	act := a.w5FileActsOf(c, path, ws)
-	sub := r.desc
-	if ext := strings.ToUpper(msgExt(path)); sub == "" && ext != "" {
+	sub := ""
+	if ext := strings.ToUpper(msgExt(path)); ext != "" {
 		switch kind {
 		case "artifactDocument", "document", "pdf":
 			sub = i18n.T("chat.endResource.documentFileType", "Document · {{extension}}", "extension", ext)
@@ -389,7 +404,7 @@ func (a *App) w5FileCard(c *ui.Context, p *theme.Palette, r msgResource, ws stri
 	if tip == "" {
 		tip = title
 	}
-	a.w5CardShell(c, p, func() { ui.Image(c, msgFileIcon(iconKind)).Size(18, 18) }, title, tip, badge, sub,
+	a.w5CardShell(c, p, func() { ui.Image(c, msgFileIcon(iconKind)).Size(18, 18) }, title, tip, badge, w5CardSub{text: sub, caption: strings.TrimSpace(r.desc)},
 		i18n.T("chat.endResource.openResource", "Open {{filename}}", "filename", title), act.open, act.arrow,
 		act.arrowLabel, act.menu)
 }
@@ -472,10 +487,7 @@ func (a *App) w5WebsiteCard(c *ui.Context, p *theme.Palette, r msgResource) {
 	if title == "" {
 		title = u
 	}
-	sub := r.desc
-	if sub == "" {
-		sub = i18n.T("chat.endResource.websiteSubtitle", "Website")
-	}
+	sub := w5CardSub{text: i18n.T("chat.endResource.websiteSubtitle", "Website"), caption: strings.TrimSpace(r.desc)}
 	open := func() {
 		if u == "" || !mygo.App.IsReady() {
 			return

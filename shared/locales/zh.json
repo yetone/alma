@@ -978,6 +978,14 @@
         "voice": {
             "pause": "暂停",
             "play": "播放"
+        },
+        "skillsCommandsAndPrompts": "技能、命令与提示词",
+        "skillsAndCommands": "技能与命令",
+        "skillsAndPrompts": "技能与提示词",
+        "slash": {
+            "allSkills": "全部技能",
+            "allCommands": "全部命令",
+            "allPrompts": "全部提示词"
         }
     },
     "reasoning": {
@@ -1272,7 +1280,10 @@
             "joinDiscord": "加入 Discord",
             "help": "帮助",
             "checkNow": "立即检查",
-            "feedbackTitle": "反馈"
+            "feedbackTitle": "反馈",
+            "mobileApp": "手机 App",
+            "openTestFlight": "打开 TestFlight",
+            "downloadAPK": "下载 APK"
         },
         "memory": {
             "title": "记忆",
@@ -1967,7 +1978,9 @@
             "deleteLabelTitle": "删除标签",
             "deleteLabelDesc": "确定要删除此标签吗？使用此标签的对话将不再被标记。",
             "sidebarSmart": "智能分类",
-            "sidebarSmartDesc": "使用工具模型按任务主题智能分组"
+            "sidebarSmartDesc": "使用工具模型按任务主题智能分组",
+            "translucentGlass": "毛玻璃质感",
+            "translucentGlassDesc": "让桌面背景柔和地透出侧边栏与深色面板"
         },
         "network": {
             "title": "网络",
@@ -2618,7 +2631,9 @@
             "createTheme": "创建主题",
             "createWithAI": "AI 创建主题",
             "createWithAIPrompt": "请使用 theme-creator 技能，一步步引导我创建一个自定义 Alma 主题。",
-            "win98Trail": "窗口拖影彩蛋"
+            "win98Trail": "窗口拖影彩蛋",
+            "qq2006Sounds": "QQ 2006 经典音效",
+            "qq2006Audition": "试听音效"
         },
         "themeEditor": {
             "createTitle": "创建主题",
@@ -4062,10 +4077,16 @@
             "unpin": "不在侧边栏显示",
             "off": "关闭",
             "offDone": "剩余额度已关闭",
-            "offHint": "不再读取。可在「设置 → 通用 → 显示哪些功能」重新打开。"
+            "offHint": "不再读取。可在「设置 → 通用 → 显示哪些功能」重新打开。",
+            "windowLeft": "周期剩余 {{pct}}",
+            "machine": "本机状态",
+            "cpu": "CPU",
+            "memory": "内存",
+            "disk": "磁盘"
         },
         "background": {
             "shelf": "后台任务",
+            "running": "{{count}} 个运行中",
             "title": "后台任务",
             "hint": "收藏后可保留在主列表",
             "banner": "后台任务",
@@ -4260,6 +4281,18 @@
             "deleteCategory": "删除分类",
             "moveToCategory": "智能分类",
             "moveToUncategorized": "移至未分类"
+        },
+        "undo": {
+            "inline": "{{label}}，按 {{key}} 撤销",
+            "done": "已完成",
+            "archived": "已归档",
+            "archivedCount": "已归档 {{count}} 项"
+        },
+        "done": {
+            "archiveAll": "全部归档",
+            "archiveAllTitle": "归档这 {{count}} 个已完成的对话？",
+            "archiveAllTitleOne": "归档这个已完成的对话？",
+            "archiveAllDesc": "它们仍可在“已归档”中随时查看。"
         }
     },
     "windowControls": {
@@ -6514,6 +6547,11 @@
             "groupByWorkspace": "按工作区分组",
             "groupByStatus": "按状态分组",
             "wsStyle": "工作区样式",
+            "filter": "筛选",
+            "unreadOnly": "仅未读",
+            "groupAndSort": "分组与排序",
+            "manageWorkspace": "管理 {{name}}",
+            "wsStyleFilter": "筛选图标",
             "wsStyleChips": "标签",
             "wsStyleCards": "卡片",
             "wsStyleDeck": "牌堆",
@@ -6556,6 +6594,8 @@
             "hintWorkspace": "工作区",
             "moreAgents": "安装更多智能体…",
             "defaultTip": "新建 {{agent}} 会话（右键选其他）",
+            "defaultTipIn": "在 {{name}} 新建 {{agent}} 会话（右键选其他）",
+            "in": "在 {{name}} 新建",
             "defaultBadge": "默认"
         },
         "sort": {
@@ -7245,7 +7285,8 @@
             "section": "已完成",
             "back": "已移回列表",
             "busy": "这个对话还没结束",
-            "changeFailed": "无法更新完成状态：{{error}}"
+            "changeFailed": "无法更新完成状态：{{error}}",
+            "archiveAllDesc": "它们仍可在“历史对话”中随时查看。"
         },
         "widget": {
             "thisComputer": "这台电脑",
@@ -7340,7 +7381,10 @@
         "paneLeft": "左侧",
         "paneRight": "右侧",
         "paneTop": "上方",
-        "paneBottom": "下方"
+        "paneBottom": "下方",
+        "goneNote": "文件已经不在了，下面是这个聊天里写的内容。",
+        "unreachNote": "现在读不到这个文件，下面是这个聊天里写的内容。",
+        "allChanges": "显示全部 {{count}} 处改动"
     },
     "board": {
         "title": "看板",
@@ -7446,6 +7490,122 @@
             "openFailed": "无法打开 {{name}}",
             "prev": "上一张",
             "next": "下一张"
+        },
+        "worktreeBase": "工作树基准分支（可选）",
+        "view": {
+            "board": "看板",
+            "runs": "运行"
+        },
+        "overview": {
+            "short": "总览",
+            "title": "跨项目看板总览",
+            "empty": "当前没有进行中的卡片。"
+        },
+        "verify": {
+            "command": "验证命令",
+            "commandPh": "例如 go test ./... 或 pnpm test",
+            "metric": "目标指标（可选）",
+            "targetVal": "目标值",
+            "frozen": "冻结路径（禁止修改）",
+            "sectionTitle": "验证与自动驾驶",
+            "groupTitle": "自动验证",
+            "commandDesc": "由宿主直接执行并裁决每轮尝试",
+            "metricShort": "目标指标",
+            "metricDesc": "可选，填写指标名与目标值",
+            "frozenShort": "冻结路径",
+            "frozenDesc": "禁止智能体修改的文件",
+            "mode": "验证方式",
+            "modeAuto": "AI 自动",
+            "modeCustom": "自定义",
+            "autoDesc": "启动时由大模型结合项目与任务自动拟定验证命令并试跑锁定，无需手填",
+            "probeBtn": "试跑预览",
+            "autoBadge": "AI 自动",
+            "goalPh": "可选：用自然语言描述验收标准，例如：全部单测通过且构建无报错"
+        },
+        "autopilot": {
+            "enable": "自动驾驶（循环迭代直至验证通过）",
+            "keepOrRevert": "变好保留，变差自动回退",
+            "reviewGate": "独立代码审查",
+            "tracks": "并行分支",
+            "groupTitle": "迭代策略",
+            "enableShort": "启用自动驾驶",
+            "enableDesc": "无人值守循环迭代直至验证通过",
+            "keepOrRevertShort": "保优回退",
+            "reviewGateDesc": "由独立模型把关每次改动的逻辑与代码质量",
+            "tracksDesc": "在独立工作树中并行探索不同思路"
+        },
+        "runs": {
+            "emptyTitle": "暂无自动驾驶运行",
+            "emptyDesc": "在任意卡片点击「自动驾驶」，大模型会自动识别项目并生成验证方案。",
+            "configure": "自动驾驶设置",
+            "attempts": "次尝试",
+            "kept": "保留",
+            "undone": "已撤销",
+            "replay": "回放",
+            "stopReplay": "停止回放",
+            "pause": "暂停",
+            "resume": "继续",
+            "stop": "停止",
+            "attemptStrip": "尝试记录",
+            "waitingFirst": "等待首次验证检查点…",
+            "target": "目标 {{v}}",
+            "noMetricYet": "等待基线测量…",
+            "diff": "差异",
+            "diffTitle": "尝试变更差异",
+            "gitDiff": "Git 差异",
+            "verifyLog": "验证日志输出",
+            "reviewGate": "独立审查门禁",
+            "colNext": "下一步",
+            "colTrying": "尝试中",
+            "colKept": "已保留",
+            "addIdeaPh": "排队下一个思路…",
+            "addIdea": "加入队列",
+            "checkNow": "立即验证",
+            "undoneCount": "{{n}} 次已撤销",
+            "merge": "合并",
+            "openPr": "创建 PR",
+            "noKeptYet": "暂未保留新的改进。",
+            "viewRun": "查看运行",
+            "startAutopilot": "自动驾驶",
+            "startFailed": "无法启动自动驾驶：{{error}}",
+            "landed": "已合入 {{branch}}（{{result}}）",
+            "status": {
+                "running": "运行中",
+                "paused": "已暂停",
+                "completed": "已完成",
+                "stopped": "已停止",
+                "needs_you": "等你处理"
+            },
+            "baseline": "基线",
+            "crash": "失败",
+            "rejected": "未通过",
+            "rework": "返工",
+            "cost": "花费",
+            "reviewPass": "通过",
+            "reviewFail": "需修改",
+            "noUndoneYet": "暂无已撤销的尝试。",
+            "track": {
+                "editing": "编码中",
+                "verifying": "验证中",
+                "reviewing": "审查中",
+                "provisioning": "准备中",
+                "idle": "空闲"
+            },
+            "keptOfTotal": "保留 / 总尝试"
+        },
+        "dlg": {
+            "tabGeneral": "常规",
+            "basics": "基本信息",
+            "defaults": "默认执行",
+            "storage": "存储与归档",
+            "scheduling": "自动调度",
+            "autoRunDesc": "自动领取待办卡片并启动智能体",
+            "pauseDesc": "高峰时段暂停自动启动",
+            "followDesc": "自动跟踪卡片进展并汇报",
+            "worktreesDesc": "并行修改各自隔离，互不冲突",
+            "worktreeBase": "基准分支",
+            "worktreeBaseDesc": "新建工作树的起点引用",
+            "sync": "外部同步"
         }
     },
     "liveTranslate": {
@@ -7725,7 +7885,7 @@
         },
         "obj": {
             "remove": "移除",
-            "add": "添加一条命令，例如 go test ./..."
+            "add": "用自然语言描述验收目标，例如：全部单测通过且构建无报错"
         },
         "signoff": "审查签字",
         "filter": {
@@ -7929,6 +8089,15 @@
             "pincer": "按区域分头，同时开工",
             "race": "同题并做，择优留下",
             "cover": "每一步都有人把关"
+        },
+        "plainTerms": "使用常规工程术语",
+        "plain": {
+            "cmd": "负责人",
+            "eng": "开发",
+            "rev": "审查",
+            "sco": "探索",
+            "deploy": "开始运行",
+            "deleteTeam": "删除团队"
         }
     },
     "serverProblem": {
@@ -8044,5 +8213,55 @@
         "errorAuth": "请先登录或在「设置 → 数据」中配置分享服务器令牌后再发布网页。",
         "errorUnreachable": "无法连接到分享服务器，请检查网络或在「设置 → 数据」中核对服务器地址。",
         "openShareSettings": "分享设置"
+    },
+    "qq2006": {
+        "tagline": "今天你写代码了吗?",
+        "groupPrefix": "群: {{name}}",
+        "online": "在线",
+        "onlineTip": "切换为忙碌，静音 QQ 2006 提示音",
+        "busy": "忙碌",
+        "busyTip": "切换为在线，开启 QQ 2006 提示音",
+        "svcZone": "QQ 空间",
+        "svcZoneMsg": "你的空间今日人气 +1，欢迎回到 Alma~",
+        "svcMail": "QQ 邮箱",
+        "svcMailEmpty": "收件箱空空如也，暂无未读消息",
+        "svcPet": "Q 宠宝贝",
+        "svcPetMsg": "主人好！今天也在帮你盯着所有任务干活啦~",
+        "svcMusic": "试听滴滴滴滴",
+        "svcGame": "扫雷",
+        "menu": "菜单",
+        "find": "查找",
+        "findTip": "查找会话和命令",
+        "safetyPrefix": "QQ 安全提示: {{tip}}",
+        "chattingWith": "与 Alma 聊天中",
+        "toolSound": "试听经典滴滴声",
+        "toolNudge": "发送窗口抖动",
+        "toolSkin": "快速换肤",
+        "typing": "对方正在输入…",
+        "folderPrefix": "目录: {{path}}",
+        "statusOnline": "在线 · 暂无未读消息",
+        "statusUnread": "{{count}} 条未读消息!",
+        "statusTyping": "{{count}} 位好友正在输入…",
+        "statusWelcome": "欢迎使用 QQ 2006 for Alma",
+        "muteTip": "静音 QQ 2006 音效",
+        "unmuteTip": "开启 QQ 2006 音效",
+        "systemNotice": "QQ 系统消息",
+        "windowTitle": "QQ 2006",
+        "chatTitle": "与 {{name}} 聊天中",
+        "dockTitle": "QQ 工具箱",
+        "dockMin": "收起窗口",
+        "winMin": "最小化聊天窗口",
+        "winMax": "最大化/还原聊天窗口",
+        "winClose": "关闭聊天窗口",
+        "badgeTyping": "对方正在输入…",
+        "badgeWaiting": "等待你回复!",
+        "switchSkin": "换肤",
+        "sfxMsg": "滴滴滴滴",
+        "sfxKnock": "咚咚咚",
+        "sfxCough": "咳咳"
+    },
+    "lightbox": {
+        "hintSingle": "滚轮缩放 · Esc 关闭",
+        "hintMulti": "← → 切换 · 滚轮缩放 · Esc 关闭"
     }
 }

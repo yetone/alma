@@ -402,7 +402,7 @@ func TestQuotaGlance(t *testing.T) {
 	frames(10)
 
 	// A narrow sidebar has what fits, whole.
-	a.sb.width = 150
+	a.sb.width = 200
 	frames(10)
 	n := 0
 	for _, s := range []string{"24%", "62%", "96%"} {
@@ -419,9 +419,9 @@ func TestQuotaGlance(t *testing.T) {
 	a.sb.width = 260
 	frames(10)
 
-	// The agents' side has them too.
+	// The agents' side has them too, two beside Legion and the computer.
 	click("Herdr")
-	waitFor("figures on the agents' side", func() bool { return a.hdsSidebarOn() && tt.HasText("24%") && tt.HasText("96%") })
+	waitFor("figures on the agents' side", func() bool { return a.hdsSidebarOn() && tt.HasText("24%") && tt.HasText("62%") })
 	shot("herdr")
 	i18n.SetLanguage("zh")
 	tt.SetDark(true)

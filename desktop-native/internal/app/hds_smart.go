@@ -10,7 +10,6 @@ package app
 import (
 	"context"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -254,7 +253,7 @@ func (a *App) hdsSmart(c *ui.Context, p *theme.Palette, sel hdsSel, project *her
 	showProject := project == nil
 	a.hds.accW = hdsAccWidthUnits(c, units, now)
 
-	renderSection := func(cat herdr.SmartCategory, isUncat bool, secUnits []hdsUnit, firstSec bool) {
+	renderSection := func(cat herdr.SmartCategory, isUncat bool, secUnits []hdsUnit) {
 		if len(secUnits) == 0 {
 			return
 		}
@@ -263,75 +262,37 @@ func (a *App) hdsSmart(c *ui.Context, p *theme.Palette, sel hdsSel, project *her
 			secID = sbUncat
 		}
 		collapsed := a.hdsSmartCollapsed(hostID, secID)
-		topPad := float32(10)
-		if firstSec {
-			topPad = 4
-		}
-		ui.Column(c.Key("hds-sm-sec:"+secID)).Shrink(0).Padding(topPad, 0, 2, 0).Children(func() {
+		ui.Column(c.Key("hds-sm-sec:" + secID)).Shrink(0).Children(func() {
 			a.hdsSmartCatHeader(c, p, sel, hostID, cat, isUncat, secUnits, collapsed)
 			if !collapsed {
-				ui.Column(c.Key("hds-sm-rows:"+secID)).Shrink(0).Padding(2, 0, 0, 0).Children(func() {
+				ui.Column(c.Key("hds-sm-rows:"+secID)).Shrink(0).Padding(0, 0, sbNavSubGap, sbHeadInset()).Children(func() {
+					sbHeadRule(c, p, sbNavSubGap)
 					a.hdsRenderBlocks(c, p, sel, "sm-"+secID, secUnits, showProject, activeTab, now, false, true)
 				})
 			}
 		})
 	}
 
-	firstSec := true
 	for _, cat := range cats {
 		secUnits := byCat[cat.ID]
 		if len(secUnits) == 0 {
 			continue
 		}
-		renderSection(cat, false, secUnits, firstSec)
-		firstSec = false
+		renderSection(cat, false, secUnits)
 	}
 	if len(uncat) > 0 {
 		renderSection(herdr.SmartCategory{
 			ID:   sbUncat,
 			Name: i18n.T("sidebar.smart.uncategorized", "Uncategorized"),
 			Icon: "layers",
-		}, true, uncat, firstSec)
+		}, true, uncat)
 	}
 }
 
 func (a *App) hdsSmartControlBar(c *ui.Context, p *theme.Palette, sel hdsSel, sc *herdr.SmartCategoriesState) {
-	running := sc != nil && sc.Running
-	bar := ui.Row(c.Key("hds-smart-bar")).Shrink(0).Padding(6, 8, 4, 8).Gap(6).AlignItems(ui.Center)
-	bar.Children(func() {
-		ui.Icon(c, ux23ISparkles).Size(12, 12).Shrink(0).TextColor(p.Primary)
-		title := i18n.T("sidebar.smart.title", "Smart categories")
-		if running {
-			title = i18n.T("sidebar.smart.classifying", "Classifying…")
-		}
-		ui.Text(c, title).FontSize(11.5).LineHeight(1.35).FontWeight(500).
-			TextColor(p.MutedForeground).Grow(1).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
-		if running {
-			ui.Spinner(c).FontSize(11).LineHeight(1.2)
-			return
-		}
-		if sel.Store == nil {
-			return
-		}
-		lbl := i18n.T("sidebar.smart.reclassify", "Reclassify")
-		btn := ui.ButtonBase(c.Key("hds-smart-reclassify")).Padding(3, 8).Radius(6).Gap(4).
-			AlignItems(ui.Center).Justify(ui.Center).Label(lbl).
-			Tooltip(i18n.T("sidebar.smart.reclassifyTip", "Re-group all sessions using the Tool Model"))
-		fg := p.MutedForeground
-		if btn.Hovered() {
-			btn.Background(p.Muted.Alpha(0.75))
-			fg = p.Foreground
-		} else {
-			btn.Background(p.Muted.Alpha(0.4))
-		}
-		btn.Children(func() {
-			ui.Icon(c, hdsIRefreshCw).Size(11, 11).Shrink(0).TextColor(fg)
-			ui.Text(c, lbl).FontSize(11).LineHeight(1.3).FontWeight(500).TextColor(fg).NoWrap()
-		})
-		if btn.Clicked() {
-			a.hdsSmartClassify(sel, "recluster")
-		}
-	})
+	if sbSmartBar(c, p, "hds-smart", sc != nil && sc.Running, sel.Store != nil) {
+		a.hdsSmartClassify(sel, "recluster")
+	}
 }
 
 func (a *App) hdsSmartNotice(c *ui.Context, p *theme.Palette, sel hdsSel, sc *herdr.SmartCategoriesState) {
@@ -339,7 +300,7 @@ func (a *App) hdsSmartNotice(c *ui.Context, p *theme.Palette, sel hdsSel, sc *he
 		return
 	}
 	isNoModel := sc.ErrorCode == "no_tool_model"
-	box := ui.Column(c.Key("hds-smart-notice")).Shrink(0).Margin(2, 4, 8, 4).Padding(8, 10).Gap(6).
+	box := ui.Column(c.Key("hds-smart-notice")).Shrink(0).Margin(2, 0, 8, 0).Padding(8, sbHeadEnd).Gap(6).
 		Radius(8).Background(p.Muted.Alpha(0.55)).Border(1, p.Border)
 	box.Children(func() {
 		msg := sc.Error
@@ -382,20 +343,15 @@ func (a *App) hdsSmartCatHeader(c *ui.Context, p *theme.Palette, sel hdsSel, hos
 	if isUncat {
 		secID = sbUncat
 	}
-	b := ui.ButtonBase(c.Key("hds-sm-hd:"+secID)).FillWidth().Height(26).Padding(0, 8).Radius(6).
-		Gap(6).AlignItems(ui.Center).Label(cat.Name)
+	b := sbHeadRow(ui.ButtonBase(c.Key("hds-sm-hd:"+secID))).FillWidth().Margin(0, 0, sbHeadUnder(), 0).Label(cat.Name) // sidebar_head.go
 	if cat.Description != "" {
 		b.Tooltip(cat.Description)
 	}
 	hov := b.Hovered()
 	if hov {
-		b.Background(p.Muted.Alpha(0.55))
+		b.Background(sbHoverFill(p))
 	}
-	mutedFg := p.MutedForeground
-	fg := p.Foreground
-	if isUncat {
-		fg = p.MutedForeground
-	}
+	b.Transition(colorFade(200 * time.Millisecond))
 	moreClicked := false
 	openMenu := func(mx, my float32) {
 		if isUncat {
@@ -410,48 +366,27 @@ func (a *App) hdsSmartCatHeader(c *ui.Context, p *theme.Palette, sel hdsSel, hos
 		})
 	}
 	b.Children(func() {
-		rot := float32(0)
-		if collapsed {
-			rot = -90
-		}
-		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(11, 11).Shrink(0).TextColor(mutedFg)
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
-		iconFg := p.Primary.Alpha(0.85)
-		if isUncat {
-			iconFg = mutedFg
-		}
-		ui.Icon(c.Key("ic"), smartCategoryIcon(cat.Icon)).Size(12.5, 12.5).Shrink(0).TextColor(iconFg)
-		ui.Text(c, cat.Name).FontSize(12).LineHeight(1.35).FontWeight(600).TextColor(fg).
-			Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…")
+		sbHeadLead(c, p, !collapsed, func() { sbHeadIcon(c, p, smartCategoryIcon(cat.Icon)) })
+		sbHeadName(c, p, cat.Name).Grow(1)
 		if collapsed {
 			switch st := hdsGroupStatusWithLeads(units, a.hdsActiveHerdrLeads(hostID)); st {
 			case herdr.StatusBlocked:
 				hdsStatusDot(c, p, herdr.StatusBlocked, "sm-"+secID+"-st")
 			case herdr.StatusWorking:
-				hdsWorking(c, mutedFg, 11)
+				hdsWorking(c, p.MutedForeground, 11)
 			case herdr.StatusDone:
 				hdsStatusDot(c, p, herdr.StatusDone)
 			}
 		}
-		if hov && !isUncat {
-			mb := ui.ButtonBase(c.Key("more")).Size(20, 20).Radius(4).Shrink(0).
-				AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("sidebar.smart.categoryMenu", "Category options"))
-			if mb.Hovered() {
-				mb.Background(p.Foreground.Alpha(0.08))
-			}
-			mb.Children(func() {
-				ui.Icon(c, hdsIMoreHorizontal).Size(13, 13).TextColor(mutedFg)
-			})
-			if mb.Clicked() {
-				moreClicked = true
-				bb := mb.Bounds()
-				openMenu(bb.X, bb.Y+bb.H+2)
-			}
-		} else {
-			ui.Text(c, strconv.Itoa(len(units))).FontSize(hdsSubFs()).LineHeight(1.4).
-				FontFeatures("tnum").TextColor(mutedFg).Shrink(0)
+		if !hov || isUncat {
+			sbHeadCount(c, p, len(units)).MarginStart(6)
+			return
+		}
+		mb := sbHeadButton(c, p, "more", hdsIMoreHorizontal, i18n.T("sidebar.smart.categoryMenu", "Category options")).MarginStart(6)
+		if mb.Clicked() {
+			moreClicked = true
+			bb := mb.Bounds()
+			openMenu(bb.X, bb.Y+bb.H+2)
 		}
 	})
 	if b.Clicked() && !moreClicked {

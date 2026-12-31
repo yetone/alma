@@ -141,6 +141,9 @@ func (rt *engine) event(ev platform.SurfaceEvent) (taken bool) {
 			if p.input != nil {
 				rt.deliver(p, InputEvent{Kind: InputPointerUp, Button: rt.pressButton, Mods: rt.mods, Clicks: rt.pressClicks})
 			}
+			if p.editor != nil {
+				p.editor.release() // alma patch
+			}
 			p.pressed = false
 			rt.pressed = nil
 			rt.requestFrame()

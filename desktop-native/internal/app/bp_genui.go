@@ -258,8 +258,8 @@ func bpgNum(f float64) string {
 }
 
 // bpGenUI renders pt as its generative UI component, reporting whether it
-// is one (msgToolCard's hook). GenerativeUIBlock's my-2 wrapper collapses
-// into the components' own my-3, so it adds no margin here.
+// is one (msgToolCard's hook). It stands in the reply like a paragraph: no
+// margin of its own (chat_rhythm.go).
 func (a *App) bpGenUI(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.Part) bool {
 	name := msgToolName(pt)
 	if !bpgIsTool(name) {
@@ -268,8 +268,7 @@ func (a *App) bpGenUI(c *ui.Context, p *theme.Palette, m *api.Message, pt *api.P
 	key := bpgPartKey(m, pt)
 	in := a.bpgParse(key, pt)
 	streaming := bpgStreaming(pt)
-	top, bottom := azBpgMargins(m, pt) // az_genui.go
-	ui.Column(c.Key("bpg-"+key)).Margin(top, 0, bottom, 0).Children(func() {
+	ui.Column(c.Key("bpg-" + key)).FillWidth().Children(func() {
 		switch name {
 		case "pieChart":
 			bpChartPie(c, p, in)

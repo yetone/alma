@@ -38,7 +38,7 @@ Alma offers extensive customization through its settings panel.
 | Data | Storage location, backups, export and import |
 | Permissions | System permissions Alma has on this computer |
 | Usage | Token use and cost per model |
-| [About](/settings/about) | Version and updates |
+| [About](/settings/about) | Version, updates and the mobile app |
 
 ## Quick Settings
 

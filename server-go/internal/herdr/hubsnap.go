@@ -78,6 +78,7 @@ var (
 		"@tencent-ai/codebuddy-code":      "codebuddy",
 		"@mariozechner/pi-coding-agent":   "pi",
 		"@earendil-works/pi-coding-agent": "pi",
+		"@oh-my-pi/pi-coding-agent":       "omp",
 		"@google/gemini-cli":              "gemini",
 		"opencode-ai":                     "opencode",
 		"@sourcegraph/amp":                "amp",
