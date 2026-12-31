@@ -2,7 +2,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { editTool } from './edit';
+import { editTool, hashlineEditTool } from './edit';
+import { computeLineHash } from './hashline';
+import { notebookEditTool } from './notebookEdit';
 import { runWithWorkspaceAsync } from './utils';
 
 const tempRoots: string[] = [];
@@ -74,6 +76,74 @@ describe('Edit concurrency', () => {
         for (let i = 1; i <= anchors.length; i++) {
             expect(content).toContain(`SENTINEL_${i}`);
             expect(content).not.toContain(`ANCHOR_${i}`);
+        }
+    });
+});
+
+describe('Edit on files that are not UTF-8', () => {
+    const line = 'port = 8080';
+    const text = (before: number[], after: number[]) => Buffer.concat([Buffer.from(before), Buffer.from(`\n${line}\n`), Buffer.from(after)]);
+    const files: [string, Buffer][] = [
+        ['GBK', text([0x23, 0xb6, 0xcb, 0xbf, 0xda], [0x23, 0xc3, 0xdc, 0xc2, 0xeb, 0x0a])], // #端口, #密码
+        ['Latin-1', Buffer.from(`# caf\u00e9\n${line}\n`, 'latin1')],
+        ['UTF-16', Buffer.from(`\ufeff# x\n${line}\n`, 'utf16le')],
+    ];
+
+    async function withFile(name: string, bytes: Buffer, run: () => Promise<unknown>) {
+        const root = await mkdtemp(path.join(os.tmpdir(), 'alma-edit-encoding-'));
+        tempRoots.push(root);
+        const file = path.join(root, name);
+        await writeFile(file, bytes);
+        const error = await runWithWorkspaceAsync(root, run).then(
+            () => null,
+            (e: Error) => e.message
+        );
+        return { error, bytes: await readFile(file) };
+    }
+
+    const replaceLine = () => executeEdit({ file_path: 'app.conf', old_string: line, new_string: 'port = 9090' });
+    const replaceLineByHash = async () =>
+        hashlineEditTool.execute!({ path: 'app.conf', edits: [{ op: 'replace', pos: `2#${computeLineHash(2, line)}`, lines: ['port = 9090'] }] }, {
+            toolCallId: 'edit-test',
+            messages: [],
+        } as never);
+
+    for (const [encoding, bytes] of files) {
+        for (const [mode, run] of [
+            ['str_replace', replaceLine],
+            ['hashline', replaceLineByHash],
+        ] as const) {
+            it(`refuses a ${encoding} file and leaves every byte alone (${mode})`, async () => {
+                const after = await withFile('app.conf', bytes, run);
+
+                expect(after.error).toMatch(/not UTF-8/);
+                expect(after.bytes.equals(bytes)).toBe(true);
+            });
+        }
+    }
+
+    it('refuses a notebook that is not UTF-8 and leaves every byte alone', async () => {
+        const cell = (id: string, source: string) => ({ id, cell_type: 'markdown', source: [source], metadata: {} });
+        const bytes = Buffer.from(JSON.stringify({ cells: [cell('a', 'old'), cell('b', 'caf\u00e9')] }), 'latin1');
+
+        const after = await withFile('book.ipynb', bytes, async () =>
+            notebookEditTool.execute!({ notebook_path: 'book.ipynb', new_source: 'new', cell_id: 'a', edit_mode: 'replace' }, {
+                toolCallId: 'edit-test',
+                messages: [],
+            } as never)
+        );
+
+        expect(after.error).toMatch(/not UTF-8/);
+        expect(after.bytes.equals(bytes)).toBe(true);
+    });
+
+    it('still edits UTF-8, keeping the BOM, other scripts and a U+FFFD the file already had', async () => {
+        for (const run of [replaceLine, replaceLineByHash]) {
+            const content = `\ufeff# 端口号 🙂 \ufffd\n${line}\n# café\n`;
+            const after = await withFile('app.conf', Buffer.from(content), run);
+
+            expect(after.error).toBeNull();
+            expect(after.bytes.toString('utf8')).toBe(content.replace('8080', '9090'));
         }
     });
 });

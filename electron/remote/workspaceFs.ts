@@ -67,6 +67,24 @@ export async function wfsReadTextFile(targetPath: string, hostId: string | null 
     return (await wfsReadFile(targetPath, hostId)).toString('utf8');
 }
 
+/**
+ * wfsReadTextFile for a tool that writes the text back. Decoding a GBK or
+ * Latin-1 file as UTF-8 turns its other characters into U+FFFD, and saving
+ * that destroys them for good, so a file that is not UTF-8 is refused.
+ */
+export async function wfsReadTextFileForEdit(targetPath: string, hostId: string | null = getWorkspaceHostId()): Promise<string> {
+    const bytes = await wfsReadFile(targetPath, hostId);
+    try {
+        // ignoreBOM keeps a BOM in the text, so it is written back.
+        return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+        throw new Error(
+            'File is not UTF-8 text (it may be GBK, Latin-1, UTF-16 or binary), so it was not changed: editing it here would corrupt the rest of its contents. ' +
+                'Edit it with a script via Bash that reads and writes it in its original encoding.'
+        );
+    }
+}
+
 export async function wfsWriteFile(
     targetPath: string,
     content: string | Buffer,

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { resolveWorkspacePath, relativeToWorkspace } from './utils';
-import { wfsReadTextFile, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
+import { wfsReadTextFileForEdit, wfsWriteFile, assertWorkspaceFileExists as assertFileExists } from '../remote/workspaceFs';
 import { withFileLock } from './fileLock';
 
 const notebookEditInputSchema = z.object({
@@ -57,7 +57,7 @@ export const notebookEditTool = tool({
         const resolved = resolveWorkspacePath(notebook_path);
         return withFileLock(resolved, async () => {
             await assertFileExists(resolved);
-            const raw = await wfsReadTextFile(resolved);
+            const raw = await wfsReadTextFileForEdit(resolved);
             let notebook: NotebookFile;
             try {
                 notebook = JSON.parse(raw) as NotebookFile;
