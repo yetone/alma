@@ -1,4 +1,5 @@
 import type { ModelMessage, UIMessage } from 'ai';
+import { replyOrCitesContextText } from '../shared/lib/messageReply';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
 import { stripImagesForNonVisionModel } from './visionImagePolicy';
 
@@ -22,6 +23,16 @@ export interface SteeringModelMessageDeps {
     processFileParts(messages: ModelMessage[]): Promise<ModelMessage[]>;
     /** Save the steering messages' files and record their paths (recordTurnAttachments). */
     recordAttachments?(): Promise<unknown>;
+}
+
+/**
+ * A steer as the running turn's queue holds it: the message as sent, led by
+ * what it replies to or quotes. The saved row keeps only the metadata: a
+ * later turn's history adds the note from it (compaction-view.ts).
+ */
+export function steerQueueEntry(id: string, message: Pick<UIMessage, 'role' | 'parts'>, metadata: Record<string, unknown> | null | undefined): UIMessage {
+    const note = message.role === 'user' ? replyOrCitesContextText(metadata) : null;
+    return { id, role: message.role, parts: note ? [{ type: 'text', text: note }, ...message.parts] : message.parts };
 }
 
 const hasFileParts = (m: UIMessage) => (m.parts ?? []).some(p => (p as { type?: string }).type === 'file');

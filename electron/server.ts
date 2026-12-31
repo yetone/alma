@@ -646,7 +646,7 @@ import { extractEndResources } from './end-resource-extractor';
 import { preprocessImagesWithVisionModel } from './vision-model';
 import { appendAttachmentChunk, ChunkedUploadError, finishChunkedAttachment, persistBinaryAttachment } from './attachmentPersistence';
 import { withSanitizedModelMessages } from './modelMessageSanitizer';
-import { steeringModelMessages } from './steeringModelMessages';
+import { steeringModelMessages, steerQueueEntry } from './steeringModelMessages';
 import { GO_COMPLETION_PROVIDER_TYPES, registerGoCompletionsBridge } from './go-completions-bridge';
 import { goModelAdmissionType, goSubagentModelFlags, useGoSubagents, useGoSubagentNativeTools } from './go-subagent-bridge';
 import { goTasksMirrorOn, startGoTasksMirror } from './go-tasks-mirror';
@@ -25229,7 +25229,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         // need the quote too, or "this" in the text is a guess.
         const replyNote = replyOrCitesContextText(userMessageMetadata);
         const askText = replyNote ? `${replyNote}\n\n${text}` : text;
-        void this.answerBusyMainTurn(threadId, saved.id, askText, context, userMessage).catch(err => {
+        void this.answerBusyMainTurn(threadId, saved.id, askText, context, userMessage, userMessageMetadata).catch(err => {
             console.warn('[Personal] side reply failed:', err instanceof Error ? err.message : err);
             // Nothing took it: the main conversation's next turn answers it, not a note saying it is handled.
             try {
@@ -25249,7 +25249,8 @@ Write it in the same language as the user's message (or the agent's reply if the
         savedId: string,
         text: string,
         context: string,
-        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] }
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },
+        userMessageMetadata?: Record<string, unknown>
     ): Promise<void> {
         const agent = getPersonalAgent();
         if (!agent) return;
@@ -25288,7 +25289,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         if (back) this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(back));
         if (this.isGenerationActuallyLive(threadId)) {
             const queued = this.pendingSteeringMessages.get(threadId) ?? [];
-            queued.push({ id: savedId, role: userMessage.role, parts: userMessage.parts });
+            queued.push(steerQueueEntry(savedId, userMessage, userMessageMetadata));
             this.pendingSteeringMessages.set(threadId, queued);
             return;
         }
@@ -25403,7 +25404,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 this.broadcastThreadSync('message_added', this.enrichMessageForBroadcast(savedMessage));
                 this.listSteeredRun(threadId, userMessageMetadata);
                 const queued = this.pendingSteeringMessages.get(threadId) ?? [];
-                queued.push({ id: messageId, role: userMessage.role, parts: userMessage.parts });
+                queued.push(steerQueueEntry(messageId, userMessage, userMessageMetadata));
                 this.pendingSteeringMessages.set(threadId, queued);
                 console.log(
                     `[Steering] queued user message for in-flight generation on thread ${threadId} (${queued.length} pending)${byGo ? ', row written by Go' : ''}`
@@ -25457,7 +25458,7 @@ Write it in the same language as the user's message (or the agent's reply if the
 
         // Model copy keeps the original parts so attachments stay inline.
         const queued = this.pendingSteeringMessages.get(threadId) ?? [];
-        queued.push({ id: messageId, role: userMessage.role, parts: userMessage.parts });
+        queued.push(steerQueueEntry(messageId, userMessage, userMessageMetadata));
         this.pendingSteeringMessages.set(threadId, queued);
         console.log(`[Steering] queued user message for in-flight generation on thread ${threadId} (${queued.length} pending)`);
         return true;
