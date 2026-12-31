@@ -161,6 +161,26 @@ func TestTurnSkillsCacheMismatch(t *testing.T) {
 	}
 }
 
+func TestTurnSkillsChips(t *testing.T) {
+	e, ids := turnSetup(t)
+	saveState(context.Background(), e.db, ids["off"], filepath.Join(e.personal(), "off"), false, 6, "2026-01-01T00:00:00.000Z")
+	req := e.turnReq(ids)
+	req.Auto = true
+	req.ManualSkillIDs = []string{ids["alpha"], ids["alpha"], ids["off"], "missing", ids["beta"]}
+	req.Allow = []string{"alpha", "off"}
+	r, err := runTurn(t, e, req)
+	if err != nil || len(r.Instructions) != 1 || !strings.Contains(r.Instructions[0], "# Skill: alpha") || !strings.Contains(r.Instructions[0], "# Body") || strings.Contains(r.Prompt, "# Body") {
+		t.Fatalf("%+v %v", r, err)
+	}
+	req.Auto, req.Allow = false, nil
+	for _, sel := range [][]any{{}, {ids["telegram"]}} {
+		req.ThreadSkillIDs = sel
+		if r, err := runTurn(t, e, req); err != nil || len(r.Instructions) != 0 {
+			t.Fatalf("selection %v: %+v %v", sel, r, err)
+		}
+	}
+}
+
 func TestTurnSkillsBridge(t *testing.T) {
 	e, ids := turnSetup(t)
 	req := e.turnReq(ids)

@@ -12,7 +12,7 @@ import { mergeAutoSelection } from './autoSelectionOrder';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
 import { skillsManager, type Skill } from './skills/skillsManager';
-import { skillsChosenOff } from './turn-skill-gate';
+import { skillsChosenOff, turnSkillAllow } from './turn-skill-gate';
 
 export interface TurnSkillsRequest {
     threadId: string;
@@ -35,6 +35,7 @@ export interface TurnSkillsRequest {
     acp: boolean;
     /** The auto-selection candidates: enabled, offered, inside the allow list. */
     enabledSkills: Skill[];
+    manualSkillIds?: string[];
 }
 
 export interface TurnSkills {
@@ -49,6 +50,8 @@ export interface TurnSkills {
      * none.
      */
     picked: string;
+    /** Explicit composer chips, delivered with this turn even when auto selection missed them. */
+    instructions?: string[];
     names: string[];
     alwaysInject: string[];
     requiredTools: string[];
@@ -62,6 +65,18 @@ let goServer: { base: string; secret: string } | null = null;
 
 export function useGoTurnSkills(base: string, secret: string): void {
     goServer = base && secret ? { base, secret } : null;
+}
+
+// 和 turnprep.SkillsBody 同步。客户端只提名，正文始终来自当前工作区的技能目录。
+export function manualSkillIds(text: string, picked: unknown): string[] {
+    if (!Array.isArray(picked)) return [];
+    const ids: string[] = [];
+    for (const item of picked) {
+        if (typeof item?.id !== 'string') continue;
+        const skill = skillsManager.getSkillById(item.id);
+        if (skill?.enabled && skill.name === item.name && text.includes('<' + skill.name + '>')) ids.push(skill.id);
+    }
+    return ids;
 }
 
 /** request build R7b3: what /turn/skills takes, or null when Go does not read the skills. */
@@ -83,6 +98,7 @@ export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown
         acp: req.acp,
         enabledIds: split.enabled,
         unofferedIds: split.unoffered,
+        ...(req.manualSkillIds?.length ? { manualSkillIds: req.manualSkillIds } : {}),
     };
 }
 
@@ -229,6 +245,15 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     if (req.forceNoTools) ids = [];
 
     const out: TurnSkills = { skillIds: ids, prompt: '', picked: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
+    if (!req.forceNoTools && !off && req.manualSkillIds?.length) {
+        const allowed = turnSkillAllow({ ...req, defaultSkillSelection: req.defaultSkillSelection, effectiveSkillIds: ids });
+        for (const id of new Set(req.manualSkillIds)) {
+            const sk = skillsManager.getSkillById(id);
+            if (!sk?.enabled || !sk.content || (allowed && !allowed.includes(id)) || (allow && !allow.has(sk.name.toLowerCase()))) continue;
+            const body = sk.content.replaceAll('</skill_instructions>', '&lt;/skill_instructions&gt;');
+            (out.instructions ??= []).push(`<skill_instructions>\n# Skill: ${sk.name}\nSkill Directory: ${sk.path}\n\n${body}\n</skill_instructions>`);
+        }
+    }
     if (ids.length === 0) {
         // Auto mode with no always-inject skills enabled and no picks yet:
         // still emit <other_skills> and the baseline Bash/Skill tools on turn 1

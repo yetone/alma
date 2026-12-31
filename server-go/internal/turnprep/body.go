@@ -61,6 +61,8 @@ type EnteredSend struct {
 	Facts nodebridge.TurnEnteredFacts
 	// SentAtZone is userMessageMetadata.sentAtTimeZone (nil: absent).
 	SentAtZone any
+	// 只随本次发送携带，不改变会话的技能选择。
+	SlashSelectedSkills []any
 	// Retry (G7 (d) step 5) is the counts a retry attempt Go's shell
 	// started goes on from (nil: the send's first attempt).
 	Retry *nodebridge.TurnRetryState

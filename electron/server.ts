@@ -138,7 +138,7 @@ import { useGoMood } from './mood-context';
 import { useGoPersona } from './persona-context';
 import { basePromptGoBody, buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
 import { buildTurnChannel, turnChannelGoBody, useGoTurnChannel } from './turn-channel';
-import { buildTurnSkills, turnSkillsGoBody, useGoTurnSkills } from './turn-skills';
+import { buildTurnSkills, manualSkillIds, turnSkillsGoBody, useGoTurnSkills } from './turn-skills';
 import { buildTurnGuide, turnGuideGoBody, useGoTurnGuide } from './turn-guide';
 import {
     buildTurnProviderOptions,
@@ -29328,6 +29328,7 @@ ${memoryList}`;
         // allow-listed skills to auto-selection (execution is separately
         // enforced in the Skill tool). Always-inject plumbing rides along below.
         const projectSkillAllow = getSkillAllowList(threadId);
+        const pickedSkillIds = manualSkillIds(rawUserTextForAnalysis, opts?.userMessageMetadata?.slashSelectedSkills);
         const enabledSkills = (useAutoSkillSelection ? skillsManager.getEnabledSkills() : []).filter(
             sk => !projectSkillAllow || projectSkillAllow.has(sk.name.toLowerCase())
         );
@@ -29751,6 +29752,7 @@ ${memoryList}`;
         // and the <available_skills> text (see turn-skills.ts).
         const latestUserMessage = lastUserMessageForAnalysis ?? [...turn.messages].reverse().find(message => message.role === 'user');
         const turnSkillsRequest = {
+            manualSkillIds: pickedSkillIds,
             threadId,
             workspacePath: turn.workspacePath,
             hasThread: !!currentThread,
@@ -29854,6 +29856,7 @@ ${memoryList}`;
 
         if (turnSkillsResult.prompt) systemPrompt += turnSkillsResult.prompt;
         if (turnSkillsResult.picked) onceContext.push(turnSkillsResult.picked);
+        if (turnSkillsResult.instructions) onceContext.push(...turnSkillsResult.instructions);
         const skillGate = { threadSkillIds, defaultSkillSelection, effectiveSkillIds };
         const skillRequiredTools = opts?.noTools || forceNoTools ? [] : [...new Set([...turnSkillsResult.requiredTools, ...cronMcpTools])];
         const cronMcpSet = new Set(cronMcpTools);

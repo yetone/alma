@@ -69,8 +69,9 @@ type TurnRequest struct {
 	ACP          bool     `json:"acp"`
 	// EnabledIDs and UnofferedIDs are Node's cache: the enabled skills it
 	// offers, and those an offer gate holds back (herdr absent).
-	EnabledIDs   []string `json:"enabledIds"`
-	UnofferedIDs []string `json:"unofferedIds"`
+	EnabledIDs     []string `json:"enabledIds"`
+	UnofferedIDs   []string `json:"unofferedIds"`
+	ManualSkillIDs []string `json:"manualSkillIds,omitempty"`
 }
 
 // TurnResult is what Node applies.
@@ -82,7 +83,8 @@ type TurnResult struct {
 	// context: a thread's picks grow, and in the system prompt each new one
 	// had the whole history billed again (Discord: xinmm). An ACP agent's
 	// come here too, each with its path (postmortem 727). "" for none.
-	Picked string `json:"picked"`
+	Picked       string   `json:"picked"`
+	Instructions []string `json:"instructions,omitempty"`
 	// Names are the injected skills, for the log.
 	Names []string `json:"names"`
 	// AlwaysInject are the always-inject skill names, for the log.
@@ -379,6 +381,30 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		ids = nil
 	}
 	res.SkillIDs = ids
+	// 明确点选的技能按需读正文。不能依赖自动分析命中，也不能绕过项目和会话限制。
+	if !req.ForceNoTools && !off {
+		seen := map[string]bool{}
+		selected, _ := req.ThreadSkillIDs.([]any)
+		for _, id := range req.ManualSkillIDs {
+			sk := s.byID[id]
+			if seen[id] || sk == nil || sk.Val("enabled") != true || len(selected) > 0 && !slices.Contains(ids, id) {
+				continue
+			}
+			seen[id] = true
+			n, ok := name(sk)
+			if !ok {
+				return TurnResult{}, errTurnNode
+			}
+			if allow != nil && !allow[strings.ToLower(n)] {
+				continue
+			}
+			body, _ := withText(sk).Val("content").(string)
+			if body != "" {
+				dir, _ := sk.Val("path").(string)
+				res.Instructions = append(res.Instructions, "<skill_instructions>\n# Skill: "+n+"\nSkill Directory: "+dir+"\n\n"+strings.ReplaceAll(body, "</skill_instructions>", "&lt;/skill_instructions&gt;")+"\n</skill_instructions>")
+			}
+		}
+	}
 	if res.SkillIDs == nil {
 		res.SkillIDs = []string{}
 	}

@@ -62,8 +62,9 @@ type SkillsBodyInputs struct {
 	Allow []string
 	// RawUserText is extractTextFromUIMessage of the turn's last user
 	// message; Parts its parts.
-	RawUserText string
-	Parts       any
+	RawUserText         string
+	Parts               any
+	SlashSelectedSkills []any
 	// Analysis is the turn_analyses skills answer (nil: no frame).
 	Analysis *SkillsAnalysis
 	// NoToolModel: neither chat.skillModel nor getEffectiveToolModel names
@@ -164,6 +165,23 @@ func SkillsBody(in SkillsBodyInputs) Body {
 	b.Set("acp", in.ACP)
 	b.Set("enabledIds", enabled)
 	b.Set("unofferedIds", unoffered)
+	// 消息元数据只提供候选，必须同时匹配当前工作区的 ID、名称和本轮徽标。
+	var manual []any
+	for _, v := range in.SlashSelectedSkills {
+		pick, ok := jsonx.AsObject(v)
+		if !ok {
+			continue
+		}
+		for _, sk := range in.Enabled {
+			if pick.Val("id") == sk.ID && pick.Val("name") == sk.Name && strings.Contains(in.RawUserText, "<"+sk.Name+">") {
+				manual = append(manual, sk.ID)
+				break
+			}
+		}
+	}
+	if len(manual) > 0 {
+		b.Set("manualSkillIds", manual)
+	}
 	return Body{Value: b}
 }
 

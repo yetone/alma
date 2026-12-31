@@ -32,6 +32,8 @@ var (
 	cmpSlashTrigger = lazyre.New(`(?:^|[\s\p{Z}])/(\S*)$`)
 	cmpSlashSpaces  = lazyre.New(`\s{2,}`)
 	cmpGray500      = ui.Hex("#6a7282")
+	// 金额、转义符和 shell 展开保留为普通文本，中文输入可以紧接汉字。
+	cmpDollarTrigger = lazyre.New(`(?:^|[\s\p{Z}\p{Han}，。！？、：（(])\$([\p{L}][\p{L}\p{N}_.:-]*)?$`)
 )
 
 // cmpSlashTail is the end of text cmpSlashTrigger can match in: from the
@@ -78,6 +80,7 @@ type cmpSlashItem struct {
 	desc    string
 	content string
 	hint    string // an ACP command's input hint
+	inline  bool   // $ inserts a chip without toggling the thread selection
 }
 
 type cmpSlashState struct {
@@ -128,13 +131,25 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	if s.items == nil {
 		s.items = make([]cmpSlashItem, 0, 16)
 	}
-	m := cmpSlashTrigger.FindStringSubmatch(cmpSlashTail(text))
-	s.match = m != nil
-	search := ""
-	if m != nil {
-		search = m[1]
+	tail := cmpSlashTail(text)
+	m := cmpSlashTrigger.FindStringSubmatch(tail)
+	inline := false
+	if m == nil && strings.Contains(tail, "$") {
+		m = cmpDollarTrigger.FindStringSubmatch(tail)
+		inline = m != nil
 	}
+	s.match = m != nil
+	if !s.match {
+		s.sel = 0
+		return s
+	}
+	search := m[1]
 	lower := strings.ToLower(search)
+	// $HOME、$PATH 等变量不抢 Enter，即使存在同名技能。
+	if inline && lower != search && strings.ToUpper(search) == search {
+		s.match, s.sel = false, 0
+		return s
+	}
 	builtIn := key != "" // Chat.tsx passes /compact; Main.tsx has no built-ins
 	var skills int
 	for _, sk := range a.cmp.skillList {
@@ -176,22 +191,43 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	// 1. Skills (first-class citizens in Alma's skill-first architecture).
 	var skillItems []cmpSlashItem
 	var skScore []int
+	prefix := "/skills:"
+	var sel cmpSel
+	if inline {
+		prefix, sel = "$", a.cmpSkills(key)
+	}
 	for _, sk := range a.cmp.skillList {
-		if !sk.Enabled {
+		if !sk.Enabled || inline && !sel.auto && !cmpHasID(sel.ids, sk.ID) {
 			continue
 		}
-		sc := ux26SkillScore(sk.Name, sk.Description, search, lower) // ux26_slashq.go
+		desc := sk.Description
+		if inline {
+			desc = "" // $ 只按名称匹配。
+		}
+		sc := ux26SkillScore(sk.Name, desc, search, lower)
 		if sc < 0 {
 			continue
 		}
+		if inline && strings.EqualFold(search, sk.Name) {
+			sc = -1
+		}
 		skillItems = append(skillItems, cmpSlashItem{
-			kind: cmpSlashSkill, sec: cmpSlashSecSkills,
-			id: sk.ID, name: sk.Name, label: "/skills:" + sk.Name,
+			kind: cmpSlashSkill, sec: cmpSlashSecSkills, inline: inline,
+			id: sk.ID, name: sk.Name, label: prefix + sk.Name,
 			desc: strings.Join(strings.Fields(sk.Description), " "),
 		})
 		skScore = append(skScore, sc)
 	}
 	sort.Stable(cmpSlashByScore{skillItems, skScore})
+	if inline {
+		s.header = i18n.T("chat.skills.title", "Skills")
+		s.items = append(s.items, skillItems...)
+		s.match = len(s.items) > 0
+		if len(s.items) != n || s.sel >= len(s.items) {
+			s.sel = 0
+		}
+		return s
+	}
 
 	// 2. Commands (built-in + ACP agent + plugin commands).
 	var cmdItems []cmpSlashItem
@@ -383,14 +419,15 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 	}
 	n := len(s.items)
 	ctrl := k.Mods&ui.Ctrl != 0
+	cycleTab := k.Key == ui.KeyTab && (k.Mods != 0 || !s.items[s.sel].inline)
 	switch {
-	case k.Key == ui.KeyDown || ctrl && k.Key == ui.KeyN || k.Key == ui.KeyTab && k.Mods&ui.Shift == 0:
+	case k.Key == ui.KeyDown || ctrl && k.Key == ui.KeyN || cycleTab && k.Mods&ui.Shift == 0:
 		s.sel = (s.sel + 1) % n
 		s.scroll = true
-	case k.Key == ui.KeyUp || ctrl && k.Key == ui.KeyP || k.Key == ui.KeyTab:
+	case k.Key == ui.KeyUp || ctrl && k.Key == ui.KeyP || cycleTab:
 		s.sel = (s.sel - 1 + n) % n
 		s.scroll = true
-	case k.Key == ui.KeyEnter:
+	case k.Key == ui.KeyEnter || k.Key == ui.KeyTab:
 		it := s.items[s.sel]
 		if cmpSlashIsMore(it.kind) {
 			a.cmpSlashExpand(s, it.kind)
@@ -398,6 +435,11 @@ func (a *App) cmpSlashKey(key string, k ui.TextKey, submit func(string) bool) bo
 			return true
 		}
 		st, _ := k.Selection()
+		if it.inline {
+			if head, _ := cmpSlashSplit(k.Text(), st); head != s.text {
+				return false // 同帧刚输入的字符可能已使旧候选失效。
+			}
+		}
 		t, at := a.cmpSlashPick(key, it, k.Text(), st, submit)
 		k.SetText(t)
 		a.draft[key] = t
@@ -502,6 +544,13 @@ func cmpSlashJoinTail(head, tail string) string {
 func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit func(string) bool) string {
 	s := a.cmpSlashS()
 	s.dismissed = true
+	if it.inline {
+		// 保留换行、缩进和中文前缀；重复引用交给 cmpSlashSkills 在发送时去重。
+		if i := strings.LastIndexByte(input, '$'); i >= 0 {
+			return input[:i] + "<" + it.name + "> "
+		}
+		return input
+	}
 	base := strings.TrimSpace(cmpSlashTrigger.ReplaceAllString(input, ""))
 	join := func(x string) string {
 		if base == "" {
