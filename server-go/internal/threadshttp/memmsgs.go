@@ -43,7 +43,8 @@ func othersWords(row effRow) bool {
 		p, ok := jsonx.AsObject(row.meta.Val("personal"))
 		return ok && p.Val("kind") == "inbound"
 	}
-	if jsonx.Truthy(row.meta.Val("webhook")) {
+	// A dispatch is a task written by the agent, even when stored as user.
+	if row.meta.Val("source") == "dispatch" || jsonx.Truthy(row.meta.Val("webhook")) {
 		return true
 	}
 	if !jsonx.Truthy(row.meta.Val("personalRunId")) {
