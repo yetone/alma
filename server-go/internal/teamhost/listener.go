@@ -174,6 +174,7 @@ func (l *listener) reportPresence() (string, error) {
 // ---- HTTP -------------------------------------------------------------------
 
 func (l *listener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w = httpx.WithoutSendFile(w)
 	r.Header.Del(SecretHeader) // only Go sets it, on the way to Node
 	if isUpgrade(r) {
 		l.upgrade(w, r)
