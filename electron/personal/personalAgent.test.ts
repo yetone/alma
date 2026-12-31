@@ -947,6 +947,53 @@ describe('PersonalAgent', () => {
         expect(agent.settings().proactive).toBe(false);
     });
 
+    it('keeps proactive on and recreates check-in after the main thread is deleted and replaced', () => {
+        const { agent, threads } = setup();
+        threads.set('second', { title: 'Second' });
+        threads.set('third', { title: 'Third' });
+        const jobs: { id: string; enabled: boolean; payload: Record<string, unknown> }[] = [];
+        let n = 0;
+        const cron = {
+            listJobs: () => jobs.map(j => ({ ...j })),
+            addJob: (o: { payload: Record<string, unknown>; enabled: boolean; schedule: string; executionMode: string }) => {
+                const j = { id: `j${++n}`, enabled: o.enabled, payload: { ...o.payload }, schedule: o.schedule, mode: o.executionMode };
+                jobs.push(j);
+                return j;
+            },
+            updateJob: (id: string, patch: { payload: Record<string, unknown> }) => {
+                const j = jobs.find(x => x.id === id)!;
+                j.payload = { ...j.payload, ...patch.payload };
+            },
+            removeJob: (id: string) => {
+                const i = jobs.findIndex(x => x.id === id);
+                if (i >= 0) jobs.splice(i, 1);
+                return i >= 0;
+            },
+        };
+        agent.attachCron(cron);
+        expect(jobs).toHaveLength(1);
+
+        // Main thread disappears: syncCheckIn itself deletes the routine and must clear its id.
+        threads.delete('main');
+        agent.syncCheckIn();
+        expect(jobs).toHaveLength(0);
+        expect(agent.settings().proactive).toBe(true);
+
+        // Picking a new main thread keeps proactive on and recreates the check-in routine.
+        agent.setMainThread('second');
+        expect(agent.settings().proactive).toBe(true);
+        expect(jobs).toHaveLength(1);
+        expect(jobs[0].payload.threadId).toBe('second');
+
+        // Deleting the routine manually before the main thread disappears still turns proactive off.
+        jobs.length = 0;
+        threads.delete('second');
+        agent.syncCheckIn();
+        agent.setMainThread('third');
+        expect(agent.settings().proactive).toBe(false);
+        expect(jobs).toHaveLength(0);
+    });
+
     it('keeps the check-in routine through a cron service in another process, one sync at a time', async () => {
         const { agent } = setup();
         const jobs: { id: string; enabled: boolean; payload: Record<string, unknown> }[] = [];
