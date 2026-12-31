@@ -76,7 +76,7 @@ const handlers: Record<string, (args: string[]) => Promise<string> | string> = {
 };
 
 export const slashCommandTool = tool({
-    description: 'Execute lightweight slash commands (e.g., /pwd, /ls, /cat, /todo).',
+    description: 'Execute a built-in slash command starting with `/` (e.g. `/pwd`, `/ls`, `/cat`, `/todo`). Returns `{command, success, output}`.',
     inputSchema: zodSchema(slashCommandInputSchema),
     outputSchema: zodSchema(slashCommandOutputSchema),
     execute: async ({ command }) => {

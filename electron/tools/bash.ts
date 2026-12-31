@@ -101,7 +101,7 @@ const bashInputSchema = z.preprocess(
             .min(BASH_MIN_TIMEOUT_MS, BASH_MIN_TIMEOUT_MESSAGE)
             .max(600_000)
             .optional()
-            .describe('Time limit in milliseconds, from 1000 (one second) to 600000 (ten minutes): two minutes is 120000.'),
+            .describe('Time limit in ms (1000 to 600000). Foreground default 120000; background shells have no default timeout.'),
         run_in_background: coercedBoolean().optional().default(false),
     })
 );
@@ -269,12 +269,7 @@ const DEFAULT_FOREGROUND_TIMEOUT_MS = 120_000;
 export const bashTool = tagNativeTool(
     tool({
         description:
-            'Execute bash commands inside the workspace. Supports foreground execution and background shells retrievable via BashOutput. ' +
-            'A foreground command with an explicit `timeout_ms` blocks for up to that many milliseconds (max 600000) and comes back `timedOut: true` if it ' +
-            'overruns — so pass `timeout_ms` when you want to keep a command in the foreground for that duration. ' +
-            'With no `timeout_ms` it gets a 120s deadline but is moved to a background shell if it is still running after 60s, and you then ' +
-            'wait using BashOutput (default blocking read, bounded to 30s), not rapid polling or TaskOutput. Background shells (run_in_background) have NO default timeout — pass `timeout_ms` only to bound them. ' +
-            'To create or change a file, use Write or Edit, not a python/sed/perl/echo/heredoc command: only their changes reach the thread\'s diff, file history and review.',
+            "Run shell commands in the workspace. Foreground runs with an explicit `timeout_ms` (1000-600000 ms) block up to that limit and return `timedOut: true` if exceeded. Without `timeout_ms`, a foreground command gets a 120s deadline and is moved to a background shell at 60s (auto-promoted shells stop after 10 minutes total); pass `timeout_ms` to bound auto-promotion. Background shells started with `run_in_background: true` have no default timeout unless `timeout_ms` is given: wait for them with BashOutput (not TaskOutput or sleep loops) and stop them with KillShell. To create or change a file, use Write or Edit, not python/sed/perl/echo/heredoc: only their changes reach the thread's diff and file history.",
         inputSchema: zodSchema(bashInputSchema),
         outputSchema: zodSchema(bashOutputSchema),
         execute: async ({ command, description, timeout_ms, run_in_background = false }, options) => {
@@ -380,14 +375,16 @@ export const bashTool = tagNativeTool(
                     // Not when the user sent the turn in the app (it names no source):
                     // the thread may be a channel's all the same, and what the turn
                     // sends belongs in the conversation (Discord: fan).
-                    if (context.source) try {
-                        const { channelMappingService } = await import('../channels/channel-mapping');
-                        const mapping = channelMappingService.getMappingByThreadId(context.threadId);
-                        // A plugin's chat by its whole address, as `alma send` takes it (#512).
-                        if (mapping?.chatId) envExtra.ALMA_CHAT_ID = mapping.platform.startsWith('plugin:') ? `${mapping.platform}/${mapping.chatId}` : mapping.chatId;
-                    } catch {
-                        /* ignore mapping lookup errors */
-                    }
+                    if (context.source)
+                        try {
+                            const { channelMappingService } = await import('../channels/channel-mapping');
+                            const mapping = channelMappingService.getMappingByThreadId(context.threadId);
+                            // A plugin's chat by its whole address, as `alma send` takes it (#512).
+                            if (mapping?.chatId)
+                                envExtra.ALMA_CHAT_ID = mapping.platform.startsWith('plugin:') ? `${mapping.platform}/${mapping.chatId}` : mapping.chatId;
+                        } catch {
+                            /* ignore mapping lookup errors */
+                        }
                 }
                 const effectiveCommand = await applyRtkAsync(command);
                 // Tell RTK to use Alma's own tracking database so stats stay separate

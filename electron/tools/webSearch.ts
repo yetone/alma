@@ -1965,7 +1965,8 @@ const countPreviousWebSearchResults = (messages: Array<{ role: string; content: 
 };
 
 export const webSearchTool = tool({
-    description: `Search the web and return cleaned content from top results. Each result is numbered [1], [2], etc. When citing information from search results in your response, use these numbers as inline citations like [1], [2], or [1,2] for multiple sources. This helps users identify the source of information.`,
+    description:
+        'Search the web and return cleaned content from top results. Results are numbered [1], [2], etc. Cite sources inline in your response with these numbers (e.g. [1], [1,2]) so users can trace information.',
     inputSchema: zodSchema(webSearchInputSchema),
     outputSchema: zodSchema(webSearchOutputSchema),
     execute: async ({ query, allowed_domains, blocked_domains, max_results = 5, include_markdown = false }, options) => {

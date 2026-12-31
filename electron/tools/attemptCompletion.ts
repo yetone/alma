@@ -22,7 +22,7 @@ const attemptCompletionInputSchema = z.object({
         .string()
         .optional()
         .describe(
-            "A CLI command to execute to show a live demo of the result to the user. For a web page or app, open it in Alma's sidebar browser: `alma iab goto http://localhost:3000` for a running dev server, or `alma preview start` to serve a created html website (then `alma iab goto` its URL); with the sidebar closed it floats as a picture-in-picture. Never use the OS browser (`open index.html`). DO NOT use commands like `echo` or `cat` that merely print text. This command should be valid for the current operating system. Ensure the command is properly formatted and does not contain any harmful instructions."
+            "A CLI command to execute to show a live demo of the result. For a web page or app, open it in Alma's sidebar browser: `alma iab goto http://localhost:3000` for a running dev server, or `alma preview start` to serve an HTML site (then `alma iab goto` its URL). Never use the OS browser (`open index.html`) or commands that only print text like `echo`/`cat`. Use a valid OS command with no harmful side effects."
         ),
 });
 
@@ -32,7 +32,8 @@ const attemptCompletionOutputSchema = z.object({
 });
 
 export const attemptCompletionTool = tool({
-    description: `Present the final result when the requested task is complete. Tool results are returned automatically: inspect them yourself and continue working when needed. Do not wait for the user to say "continue" or confirm successful tool results. Do not claim completion when a tool failed or work remains. Ask the user only when their input or permission is genuinely required. Put the actual answer or deliverable summary in result. While you work, keep the user informed: before each tool call, write one short sentence saying what you are about to do and why, in the user's language — they only see your text and the tool calls, so silent tool calls leave them guessing.`,
+    description:
+        'Present the final result when the requested task is complete. Tool results are returned automatically: inspect them and keep working until done — never wait for the user to say "continue" or claim completion after a failed tool call or unfinished work. Ask the user only when their input or permission is genuinely required. Put the actual answer or deliverable summary in `result`. Before each tool call, write one short sentence in the user\'s language saying what you are about to do and why.',
     inputSchema: zodSchema(attemptCompletionInputSchema),
     outputSchema: zodSchema(attemptCompletionOutputSchema),
     execute: async ({ result }) => {

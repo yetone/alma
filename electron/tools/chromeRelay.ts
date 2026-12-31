@@ -25,7 +25,7 @@ const chromeRelayListTabsOutput = z.object({
 
 export const chromeRelayListTabsTool = tool({
     description:
-        "List all open tabs in the user's real Chrome browser. Returns tab IDs, URLs, titles, and active state. Use this to discover which tabs are available before interacting with them.",
+        "List open tabs in the user's real Chrome browser (tabId, URL, title, active state). Call first to discover tabIds before using other ChromeRelay* tools.",
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(chromeRelayListTabsOutput),
     execute: async () => {
@@ -49,7 +49,7 @@ const chromeRelayNavigateOutput = z.object({
 
 export const chromeRelayNavigateTool = tool({
     description:
-        "Open a URL in the user's own Chrome, signed in as they are, in a tab of your own behind the one they are looking at. If tabId is omitted, creates a new tab; a tab of the user's is left as it is and its page opens in a tab of yours. Open and operate pages in the sidebar browser (BrowserOpen) first, and use this when the user asks for their Chrome, the task is about a page already open there, or the sidebar browser cannot do the job (e.g. it lacks a login). Use ChromeRelayListTabs first to see available tabs.",
+        "Open a URL in the user's own Chrome (with their sign-ins) in a tab of your own behind their active tab, leaving their tab untouched. Creates a new tab unless `tabId` is given. Prefer BrowserOpen (sidebar browser) first; use Chrome Relay when the user asks for their Chrome, the task concerns a page already open there, or the sidebar browser lacks a login. Use ChromeRelayListTabs to find tabs.",
     inputSchema: zodSchema(chromeRelayNavigateInput),
     outputSchema: zodSchema(chromeRelayNavigateOutput),
     execute: async ({ tabId, url }) => {
@@ -105,9 +105,7 @@ const chromeRelayClickOutput = z.object({
 
 export const chromeRelayClickTool = tool({
     description:
-        'Click an element in a Chrome browser tab. Pass a ref from ChromeRelayReadDom (e.g. "e4") or a CSS selector. ' +
-        'The receipt says what was actually clicked: how many elements matched, which one was used, its tag/id/text/href, ' +
-        'whether the page navigated, and whether new tabs were opened. Invisible elements are refused unless allowHidden is set.',
+        'Click an element in a Chrome tab. `selector` accepts a ChromeRelayReadDom ref (e.g. `e4`, preferred) or a CSS selector. Returns a receipt (match count, element clicked, navigation, new tabs); refuses invisible elements unless `allowHidden=true`.',
     inputSchema: zodSchema(chromeRelayClickInput),
     outputSchema: zodSchema(chromeRelayClickOutput),
     execute: async ({ tabId, selector, index, allowHidden }) => {
@@ -135,8 +133,7 @@ const chromeRelayTypeOutput = z.object({
 
 export const chromeRelayTypeTool = tool({
     description:
-        'Type text into a field in a Chrome browser tab. Accepts a ChromeRelayReadDom ref or a CSS selector. ' +
-        'Reports the value the field actually holds afterwards, and on failure names the cause (missing, not a text field, disabled, readonly, invisible).',
+        "Type text into a field in a Chrome tab. `selector` accepts a ChromeRelayReadDom ref (e.g. `e10`) or CSS selector. Reports the field's resulting value, or the failure cause (missing, not a text field, disabled, readonly, invisible).",
     inputSchema: zodSchema(chromeRelayTypeInput),
     outputSchema: zodSchema(chromeRelayTypeOutput),
     execute: async ({ tabId, selector, text, pressEnter }) => {
@@ -171,7 +168,7 @@ const chromeRelayScreenshotOutput = z.object({
 
 export const chromeRelayScreenshotTool = tool({
     description:
-        'Take a visual screenshot of a Chrome browser tab. Returns a resized preview for model context and saves full resolution to disk. Use this only when visual layout or images matter. For reading text content, use ChromeRelayRead instead.',
+        'Take a screenshot of a Chrome tab (returns resized preview for context, saves full resolution to disk). Use only for visual layout or images; use ChromeRelayRead for text content.',
     inputSchema: zodSchema(chromeRelayScreenshotInput),
     outputSchema: zodSchema(chromeRelayScreenshotOutput),
     execute: async ({ tabId }) => {
@@ -268,7 +265,7 @@ const chromeRelayReadOutput = z.object({
 
 export const chromeRelayReadTool = tool({
     description:
-        'Read and extract text content from a Chrome browser tab as clean markdown. This is the PREFERRED tool for reading, summarizing, or understanding page content. Uses Mozilla Readability for clean article extraction. Prefer this over ChromeRelayScreenshot when the user wants to read or understand text content.',
+        "Read a Chrome tab's content as clean markdown (Mozilla Readability). Preferred for reading, summarizing, or understanding page text over ChromeRelayScreenshot.",
     inputSchema: zodSchema(chromeRelayReadInput),
     outputSchema: zodSchema(chromeRelayReadOutput),
     execute: async ({ tabId }) => {
@@ -291,9 +288,7 @@ const chromeRelayReadDomOutput = z.object({
 
 export const chromeRelayReadDomTool = tool({
     description:
-        'List the visible interactive elements (links, buttons, inputs, selects…) of a Chrome tab. Each line carries a ref plus the ' +
-        "element's tag, id, href and a ready-made CSS selector, so you never have to guess a selector or dump HTML to find one. " +
-        'Pass a ref straight to ChromeRelayClick / ChromeRelayType. Refs belong to this snapshot — re-read after the page changes.',
+        'List visible interactive elements (links, buttons, inputs, selects) of a Chrome tab with refs, tag, id, href, and CSS selectors. Pass a ref directly to ChromeRelayClick or ChromeRelayType. Refs belong to this snapshot — re-read after the page changes.',
     inputSchema: zodSchema(chromeRelayReadDomInput),
     outputSchema: zodSchema(chromeRelayReadDomOutput),
     execute: async ({ tabId }) => {
@@ -316,8 +311,7 @@ const chromeRelayEvalOutput = z.object({
 
 export const chromeRelayEvalTool = tool({
     description:
-        "Execute JavaScript in a Chrome tab's page context and return the stringified result. Promises are awaited, so `await fetch(...)` " +
-        'and `new Promise(...)` return their resolved value. Prefer ChromeRelayReadDom for finding elements — it already reports ids, hrefs and selectors.',
+        "Execute JavaScript in a Chrome tab's page context and return the stringified result (promises are awaited). Prefer ChromeRelayReadDom for finding elements and selectors.",
     inputSchema: zodSchema(chromeRelayEvalInput),
     outputSchema: zodSchema(chromeRelayEvalOutput),
     execute: async ({ tabId, code }) => {
@@ -338,7 +332,7 @@ const chromeRelayScrollOutput = z.object({
 });
 
 export const chromeRelayScrollTool = tool({
-    description: 'Scroll a Chrome browser tab up or down by a specified pixel amount.',
+    description: 'Scroll a Chrome tab up or down by `amount` pixels.',
     inputSchema: zodSchema(chromeRelayScrollInput),
     outputSchema: zodSchema(chromeRelayScrollOutput),
     execute: async ({ tabId, direction, amount }) => {
@@ -361,8 +355,7 @@ const chromeRelayUploadOutput = z.object({
 });
 
 export const chromeRelayUploadTool = tool({
-    description:
-        'Upload a file to a file input element in a Chrome browser tab. Use this to attach images to tweets, Slack messages, etc. The file input is usually hidden — this tool finds it and sets the file directly via CDP.',
+    description: 'Upload a file to a file input in a Chrome tab via CDP (finds hidden file inputs). Use to attach files or images without native file dialogs.',
     inputSchema: zodSchema(chromeRelayUploadInput),
     outputSchema: zodSchema(chromeRelayUploadOutput),
     execute: async ({ tabId, selector, filePath }) => {
@@ -381,7 +374,7 @@ const chromeRelayBackOutput = z.object({
 });
 
 export const chromeRelayBackTool = tool({
-    description: "Navigate back in a Chrome browser tab's history.",
+    description: "Go back in a Chrome tab's history.",
     inputSchema: zodSchema(chromeRelayBackInput),
     outputSchema: zodSchema(chromeRelayBackOutput),
     execute: async ({ tabId }) => {
@@ -401,7 +394,7 @@ const chromeRelayForwardOutput = z.object({
 });
 
 export const chromeRelayForwardTool = tool({
-    description: "Navigate forward in a Chrome browser tab's history.",
+    description: "Go forward in a Chrome tab's history.",
     inputSchema: zodSchema(chromeRelayForwardInput),
     outputSchema: zodSchema(chromeRelayForwardOutput),
     execute: async ({ tabId }) => {
@@ -422,7 +415,7 @@ const chromeRelayCloseTabOutput = z.object({
 });
 
 export const chromeRelayCloseTabTool = tool({
-    description: "Close a tab in the user's Chrome browser by tabId.",
+    description: "Close a tab in the user's Chrome browser by `tabId`.",
     inputSchema: zodSchema(chromeRelayCloseTabInput),
     outputSchema: zodSchema(chromeRelayCloseTabOutput),
     execute: async ({ tabId }) => {

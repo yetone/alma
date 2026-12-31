@@ -8,7 +8,9 @@ import { toolHooksContext } from './toolHooks';
 const optionSchema = z.object({
     label: z
         .string()
-        .describe('The answer text shown on the option, a few words. If you recommend this option, put it first and end the label with " (Recommended)"; the card shows that as a badge.'),
+        .describe(
+            'The answer text shown on the option, a few words. If you recommend this option, put it first and end the label with " (Recommended)"; the card shows that as a badge.'
+        ),
     description: z
         .string()
         .optional()
@@ -43,7 +45,7 @@ const askUserQuestionOutputSchema = z.object({
  */
 export const askUserQuestionTool = tool({
     description:
-        'Ask the user one to four multiple-choice questions when you need a decision or input that only they can provide (e.g. choosing between approaches, confirming ambiguous requirements). Renders an interactive card and blocks until the user answers, skips, or dismisses it. Each option may carry a short description of what it does and costs (shown on the card); when one option is your recommendation, list it first and end its label with " (Recommended)". The user can always type a custom free-text answer. Do NOT use for questions you can answer yourself, for trivial confirmations with an obvious default, or in non-interactive contexts.',
+        'Ask the user 1-4 multiple-choice questions in an interactive card when you need a decision or input only they can provide (blocks until answered, skipped, or dismissed). Options may describe effects/costs; put a recommended option first and end its label with " (Recommended)". Users can always type a custom free-text answer. Do NOT use for questions you can answer yourself, trivial confirmations with an obvious default, or non-interactive contexts.',
     inputSchema: zodSchema(askUserQuestionInputSchema),
     outputSchema: zodSchema(askUserQuestionOutputSchema),
     execute: async ({ questions }, options) => {

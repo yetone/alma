@@ -2,122 +2,122 @@
   "tools": {
     "Bash": {
       "name": "Bash",
-      "digest": "61a29d7399a1c9fd",
-      "units": 2206,
+      "digest": "269aa6c4558924f7",
+      "units": 2070,
       "cjk": 0
     },
     "BashOutput": {
       "name": "BashOutput",
-      "digest": "fb1d7807f22902d5",
-      "units": 1799,
+      "digest": "241cba0c02ca8149",
+      "units": 1750,
       "cjk": 0
     },
     "KillShell": {
       "name": "KillShell",
-      "digest": "eb16db5476d7c667",
-      "units": 566,
+      "digest": "c02c3d875f8c038c",
+      "units": 646,
       "cjk": 0
     },
     "Read": {
       "name": "Read",
-      "digest": "ca77ceaf2271a8a3",
-      "units": 1780,
+      "digest": "85ddd678e1226d8f",
+      "units": 1351,
       "cjk": 0
     },
     "Write": {
       "name": "Write",
-      "digest": "bea438482cd65d83",
-      "units": 683,
+      "digest": "776da989cadb7183",
+      "units": 751,
       "cjk": 0
     },
     "Edit": {
       "name": "Edit",
-      "digest": "00907e11ecace4a3",
-      "units": 796,
+      "digest": "e345c3fe970425a5",
+      "units": 996,
       "cjk": 0
     },
     "Glob": {
       "name": "Glob",
-      "digest": "3d16aa2d14d892e6",
-      "units": 955,
+      "digest": "168f5b2203950783",
+      "units": 1107,
       "cjk": 0
     },
     "Grep": {
       "name": "Grep",
-      "digest": "ab103b45adab7f0e",
-      "units": 1785,
+      "digest": "b1b17580c3587276",
+      "units": 2013,
       "cjk": 0
     },
     "Task": {
       "name": "Task",
-      "digest": "15c52e6e2a151071",
-      "units": 17714,
-      "cjk": 6
+      "digest": "df0e8706a44d3aaf",
+      "units": 7122,
+      "cjk": 0
     },
     "TaskOutput": {
       "name": "TaskOutput",
-      "digest": "71b330216fbc95a5",
-      "units": 1476,
+      "digest": "3059f3741c13ac97",
+      "units": 1353,
       "cjk": 0
     },
     "Skill": {
       "name": "Skill",
-      "digest": "e0331e6ffbfa8c2b",
-      "units": 1567,
+      "digest": "bfded0a467342ae6",
+      "units": 1078,
       "cjk": 0
     },
     "ToolSearch": {
       "name": "ToolSearch",
-      "digest": "4844963c2da402e3",
-      "units": 1761,
+      "digest": "1cadbf340a64497c",
+      "units": 1648,
       "cjk": 0
     },
     "WebSearch": {
       "name": "WebSearch",
-      "digest": "13e252488527a3aa",
-      "units": 1502,
+      "digest": "f07400e3a4f269e8",
+      "units": 1406,
       "cjk": 0
     },
     "WebFetch": {
       "name": "WebFetch",
-      "digest": "cc7bb5651c130b72",
-      "units": 976,
+      "digest": "bf6bc3e351bce77b",
+      "units": 1031,
       "cjk": 0
     },
     "BrowserOpen": {
       "name": "BrowserOpen",
-      "digest": "b3005d4a64d1cd73",
-      "units": 1029,
+      "digest": "ce9db3e1176a5e1e",
+      "units": 816,
       "cjk": 0
     },
     "BrowserClick": {
       "name": "BrowserClick",
-      "digest": "bc1ed21415de6910",
-      "units": 680,
+      "digest": "8382879cb7a6a1cb",
+      "units": 662,
       "cjk": 0
     },
     "BrowserType": {
       "name": "BrowserType",
-      "digest": "c4e0f6427d775a8a",
-      "units": 867,
+      "digest": "3d3deae7c4f3c68c",
+      "units": 884,
       "cjk": 0
     },
     "BrowserScreenshot": {
       "name": "BrowserScreenshot",
-      "digest": "66cb2806c61c9dfd",
-      "units": 686,
+      "digest": "9fa0556fc5d6d58a",
+      "units": 680,
       "cjk": 0
     },
     "BrowserRead": {
       "name": "BrowserRead",
-      "digest": "b3463db0494f319c",
-      "units": 603,
+      "digest": "350285676bf42fd0",
+      "units": 583,
       "cjk": 0
     },
     "BrowserReadDom": {
       "name": "BrowserReadDom",
-      "digest": "3c0a1d3b53cc59e0",
-      "units": 831,
+      "digest": "44543e01446ab8c8",
+      "units": 705,
       "cjk": 0
     },
     "BrowserBack": {
@@ -134,213 +134,213 @@
     },
     "BrowserReload": {
       "name": "BrowserReload",
-      "digest": "54ccf8b318808ab4",
-      "units": 448,
+      "digest": "26059083c18430ea",
+      "units": 425,
       "cjk": 0
     },
     "BrowserEval": {
       "name": "BrowserEval",
-      "digest": "4c23b0be894db773",
-      "units": 720,
+      "digest": "2a813291495d195b",
+      "units": 680,
       "cjk": 0
     },
     "BrowserClose": {
       "name": "BrowserClose",
-      "digest": "b892950ff1ebbe8e",
-      "units": 418,
+      "digest": "298ae015b856bd85",
+      "units": 405,
       "cjk": 0
     },
     "ChromeRelayListTabs": {
       "name": "ChromeRelayListTabs",
-      "digest": "4f582aa9901ed92f",
-      "units": 724,
+      "digest": "82bc6c2a8f906d5c",
+      "units": 698,
       "cjk": 0
     },
     "ChromeRelayNavigate": {
       "name": "ChromeRelayNavigate",
-      "digest": "31c3ea0bc2217176",
-      "units": 1121,
+      "digest": "17f046c0d916d740",
+      "units": 1003,
       "cjk": 0
     },
     "ChromeRelayClick": {
       "name": "ChromeRelayClick",
-      "digest": "663552b5ee558aa9",
-      "units": 2438,
+      "digest": "efe51a512d7524ef",
+      "units": 2341,
       "cjk": 0
     },
     "ChromeRelayType": {
       "name": "ChromeRelayType",
-      "digest": "c3fa634356cbd661",
-      "units": 1661,
+      "digest": "f9497f7dd700b785",
+      "units": 1647,
       "cjk": 0
     },
     "ChromeRelayScreenshot": {
       "name": "ChromeRelayScreenshot",
-      "digest": "5fcaab56f75a7bf4",
-      "units": 914,
+      "digest": "f06384ec75283cce",
+      "units": 859,
       "cjk": 0
     },
     "ChromeRelayRead": {
       "name": "ChromeRelayRead",
-      "digest": "5d8f954bebe875bb",
-      "units": 869,
+      "digest": "83caa39a1525ba1a",
+      "units": 720,
       "cjk": 0
     },
     "ChromeRelayReadDom": {
       "name": "ChromeRelayReadDom",
-      "digest": "d55dde9f4acd9788",
-      "units": 1069,
+      "digest": "e239ea2564a5ffc4",
+      "units": 957,
       "cjk": 0
     },
     "ChromeRelayEval": {
       "name": "ChromeRelayEval",
-      "digest": "2e5a04cfccdeb31f",
-      "units": 908,
+      "digest": "aa0233d31b41c3ec",
+      "units": 803,
       "cjk": 0
     },
     "ChromeRelayScroll": {
       "name": "ChromeRelayScroll",
-      "digest": "4b92fca379d01830",
-      "units": 691,
+      "digest": "f834f85fdd06bafc",
+      "units": 674,
       "cjk": 0
     },
     "ChromeRelayBack": {
       "name": "ChromeRelayBack",
-      "digest": "f93b83dfc9900503",
-      "units": 493,
+      "digest": "21a0725b845efbd3",
+      "units": 479,
       "cjk": 0
     },
     "ChromeRelayForward": {
       "name": "ChromeRelayForward",
-      "digest": "7ae98954148a1f9e",
-      "units": 499,
+      "digest": "41b5da5d7284f276",
+      "units": 485,
       "cjk": 0
     },
     "ChromeRelayUpload": {
       "name": "ChromeRelayUpload",
-      "digest": "b9560f0ca2fa747b",
-      "units": 893,
+      "digest": "98f33d3e1be850e2",
+      "units": 823,
       "cjk": 0
     },
     "ChromeRelayCloseTab": {
       "name": "ChromeRelayCloseTab",
-      "digest": "a1200a0e63c26477",
-      "units": 542,
+      "digest": "ade5e5091b43f33a",
+      "units": 544,
       "cjk": 0
     },
     "widgetReadme": {
       "name": "widgetReadme",
-      "digest": "0c545058d9f0e8df",
-      "units": 660,
+      "digest": "0cd539aae4ec1fab",
+      "units": 627,
       "cjk": 0
     },
     "widgetRenderer": {
       "name": "widgetRenderer",
-      "digest": "0c1cffc271381cad",
-      "units": 2179,
+      "digest": "b6dce7803770b466",
+      "units": 1915,
       "cjk": 0
     },
     "pieChart": {
       "name": "pieChart",
-      "digest": "acc1ca275cb3cefe",
-      "units": 1079,
+      "digest": "c6c843cd139406b4",
+      "units": 1039,
       "cjk": 0
     },
     "barChart": {
       "name": "barChart",
-      "digest": "350c3192492cb4de",
-      "units": 1107,
+      "digest": "349bcb053bf3dc73",
+      "units": 1046,
       "cjk": 0
     },
     "AttemptCompletion": {
       "name": "AttemptCompletion",
-      "digest": "37fe6dc4f5f77297",
-      "units": 2088,
+      "digest": "a86213a7d7131696",
+      "units": 1724,
       "cjk": 0
     },
     "SlashCommand": {
       "name": "SlashCommand",
-      "digest": "abd5a89a4d236c1a",
-      "units": 577,
+      "digest": "fbaaca62c7269ed1",
+      "units": 638,
       "cjk": 0
     },
     "AskUserQuestion": {
       "name": "AskUserQuestion",
-      "digest": "cdeee0c951ec6cf2",
-      "units": 2365,
+      "digest": "a0d61fefc3d15e75",
+      "units": 2179,
       "cjk": 0
     },
     "PresentationCreate": {
       "name": "PresentationCreate",
-      "digest": "58afa3452b40bc57",
-      "units": 2480,
+      "digest": "9a048e8337d2798e",
+      "units": 2477,
       "cjk": 0
     },
     "PresentationUpsertSlide": {
       "name": "PresentationUpsertSlide",
-      "digest": "d2fef62733534649",
-      "units": 27361,
+      "digest": "776709664b8398df",
+      "units": 27386,
       "cjk": 0
     },
     "PresentationValidate": {
       "name": "PresentationValidate",
-      "digest": "53a664ccb98637a2",
-      "units": 1536,
+      "digest": "be83e8d362771a07",
+      "units": 1529,
       "cjk": 0
     },
     "PresentationRender": {
       "name": "PresentationRender",
-      "digest": "1af574bbe0b84a5c",
-      "units": 1274,
+      "digest": "c185248eced71a05",
+      "units": 1198,
       "cjk": 0
     },
     "PresentationReview": {
       "name": "PresentationReview",
-      "digest": "14d36ed526b6c6cf",
-      "units": 3239,
+      "digest": "5bf5c868b83618aa",
+      "units": 3205,
       "cjk": 0
     },
     "PresentationInspectTemplate": {
       "name": "PresentationInspectTemplate",
-      "digest": "64045e8815ef2ad3",
-      "units": 1075,
+      "digest": "faaffd310800e3a4",
+      "units": 1065,
       "cjk": 0
     },
     "PresentationExtractMaterial": {
       "name": "PresentationExtractMaterial",
-      "digest": "c536a0a48d86af88",
-      "units": 1789,
+      "digest": "da92d5a488b1c258",
+      "units": 1735,
       "cjk": 0
     },
     "PresentationListDesigns": {
       "name": "PresentationListDesigns",
-      "digest": "1c73e804583c134c",
+      "digest": "8a97416166aee68e",
       "units": 1981,
       "cjk": 0
     },
     "PresentationListIcons": {
       "name": "PresentationListIcons",
-      "digest": "c7f55a3dd25ae2d6",
-      "units": 935,
+      "digest": "d39a46ddfd00a1e4",
+      "units": 891,
       "cjk": 0
     },
     "PresentationListLayouts": {
       "name": "PresentationListLayouts",
-      "digest": "4b34051743c91471",
-      "units": 2063,
+      "digest": "1451158bf26067c6",
+      "units": 2046,
       "cjk": 0
     },
     "EditHashline": {
       "name": "Edit",
-      "digest": "15d30cf7306ec604",
-      "units": 1691,
+      "digest": "020c581f593a4b8a",
+      "units": 2035,
       "cjk": 0
     }
   },
   "runScript": {
-    "digest": "7d779db4375b344d",
-    "units": 1190,
-    "cjk": 15
+    "digest": "a05ea82592ed34e6",
+    "units": 930,
+    "cjk": 0
   },
   "runScriptWire": {
     "inputSchema": {
@@ -350,12 +350,12 @@
         "description": {
           "type": "string",
           "minLength": 1,
-          "description": "REQUIRED. A short human-readable summary (≤8 words, in the user's language) of what this script does, e.g. \"统计代码库里各关键词的出现次数\". Shown as the tool-call header in the UI — write it FIRST, before `code`. Do NOT paste code here."
+          "description": "REQUIRED. Summary of what this script does (<=8 words, user's language), shown as the tool-call header in the UI. Write it FIRST, before `code`."
         },
         "code": {
           "type": "string",
           "minLength": 1,
-          "description": "A self-contained JS/TS program. Call tools with `await almaTool(\"toolName\", {args})`. console.log ONLY the final result you need — intermediate tool output stays in the sandbox and is not shown to you. Do NOT use this to wrap a SINGLE tool call: that saves no tokens and hides the call from the UI — call that tool directly instead. Use run_script only when you genuinely loop/filter/aggregate/chain multiple calls."
+          "description": "Self-contained JS/TS program. Call tools with `await almaTool(\"toolName\", {args})` and console.log ONLY the final result needed. Use for looping, filtering, aggregating, or chaining multiple calls — call a single tool directly instead."
         },
         "language": {
           "description": "Defaults to typescript.",
@@ -447,7 +447,7 @@
       "读取文件",
       "q\"\\"
     ],
-    "description": "Run a short JS/TS program in a sandbox that can call your other tools as functions. Use this instead of calling tools one-by-one when you need to: loop over many items, filter/aggregate large tool results, chain dependent calls, or stop early — it is far cheaper and faster because intermediate tool results stay in the sandbox and never enter your context.\nDo NOT use this to make a single tool call: wrapping one almaTool(...) saves no tokens and hides the call from the UI — call that tool directly. Task and AttemptCompletion are not available here on purpose; call them directly.\n\nInside the program you have:\n  • await almaTool(name, argsObject) → call any available tool, returns its result\n  • await listTools() → array of { name, description, inputSchema } for the tools you can call\n  • sh(cmd) → run a shell command, returns stdout\n  • alma(subcmd) → run the `alma` CLI, e.g. alma(\"browser tabs\")\n\nCRITICAL: console.log ONLY the final answer/data you actually need. Everything you print is returned to you; everything else is discarded. Do the filtering/aggregation in code.\nstdout returned to you is capped (~16k chars); anything longer is truncated and the FULL text saved to a file whose path appears in the truncation marker (read it with Read/grep). For genuinely large results, write them to a file yourself and print the path instead of dumping the content.\nAlways pass a short `description` (≤8 words, user's language) of what the script does — it is shown as the tool-call header in the UI.\n\nCallable tools: tool0, tool1, tool2, tool3, tool4, tool5, tool6, tool7, tool8, tool9, tool10, tool11, tool12, tool13, tool14, tool15, tool16, tool17, tool18, tool19, tool20, tool21, tool22, tool23, tool24, tool25, tool26, tool27, tool28, tool29, tool30, tool31, tool32, tool33, tool34, tool35, tool36, tool37, tool38, tool39, tool40, tool41, tool42, tool43, tool44, tool45, tool46, tool47, tool48, tool49, tool50, tool51, tool52, tool53, tool54, tool55, tool56, tool57, tool58, tool59, …(+4 more — use await listTools())\n\nExample:\n  const ids = [\"a\",\"b\",\"c\"];\n  const out = [];\n  for (const id of ids) {\n    const r = await almaTool(\"Read\", { file_path: `/tmp/${id}.json` });\n    if (r.includes(\"ERROR\")) out.push(id);\n  }\n  console.log(JSON.stringify(out));",
+    "description": "Run a JS/TS program in a sandbox to orchestrate multiple tool calls (loops, filtering/aggregation of large results, dependent chains, early exit) cheaply: only what you print is returned, intermediate tool results stay in the sandbox.\nDo NOT use it to wrap a single tool call (that saves no tokens and hides the call from the UI) — call that tool directly. Task and AttemptCompletion are excluded here on purpose; call them directly.\n\nSandbox globals:\n  • await almaTool(name, argsObject) → call any available tool, returns its result\n  • await listTools() → array of { name, description, inputSchema } for callable tools\n  • sh(cmd) → run a shell command, returns stdout\n  • alma(subcmd) → run the `alma` CLI, e.g. alma(\"browser tabs\")\n\nCRITICAL: console.log ONLY the final answer/data you need; everything printed is returned, everything else discarded. Stdout is capped (~16k chars): overflow goes to a file whose path is in the truncation marker (read with Read/Grep). For large outputs, write a file yourself and log the path.\nAlways pass a short `description` (≤8 words, user's language) for the UI tool-call header.\n\nCallable tools: tool0, tool1, tool2, tool3, tool4, tool5, tool6, tool7, tool8, tool9, tool10, tool11, tool12, tool13, tool14, tool15, tool16, tool17, tool18, tool19, tool20, tool21, tool22, tool23, tool24, tool25, tool26, tool27, tool28, tool29, tool30, tool31, tool32, tool33, tool34, tool35, tool36, tool37, tool38, tool39, tool40, tool41, tool42, tool43, tool44, tool45, tool46, tool47, tool48, tool49, tool50, tool51, tool52, tool53, tool54, tool55, tool56, tool57, tool58, tool59, …(+4 more — use await listTools())\nFilter or aggregate in code before printing.",
     "preamble": "// ===== Alma PTC preamble (injected) =====\nimport { execSync as __almaExec } from 'node:child_process';\nconst __ALMA_API = process.env.ALMA_API_URL || 'http://localhost:23001';\nconst __PTC_SESSION = process.env.ALMA_PTC_SESSION || '';\nconst __PTC_TOKEN = process.env.ALMA_PTC_TOKEN || '';\nconst __ALMA_BIN = process.env.ALMA_BIN || 'alma';\n\n/** Call an Alma tool by name. Returns its (already cleaned) result. */\nasync function almaTool(name, args = {}) {\n  const resp = await fetch(__ALMA_API + '/api/tools/invoke', {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({ name, args, session: __PTC_SESSION, token: __PTC_TOKEN }),\n  });\n  let data = null;\n  try { data = await resp.json(); } catch (_) {}\n  if (!resp.ok || !data || data.error) {\n    throw new Error('almaTool(' + name + ') failed: ' + ((data && data.error) || ('HTTP ' + resp.status)));\n  }\n  return data.result;\n}\n\n/** Discover the tools you can call. Returns an array of { name, description, inputSchema }. */\nasync function listTools() {\n  const url = __ALMA_API + '/api/tools/list?session=' + encodeURIComponent(__PTC_SESSION) + '&token=' + encodeURIComponent(__PTC_TOKEN);\n  const resp = await fetch(url);\n  const data = await resp.json();\n  if (!resp.ok || (data && data.error)) {\n    throw new Error('listTools() failed: ' + ((data && data.error) || ('HTTP ' + resp.status)));\n  }\n  // The endpoint wraps the list in { tools: [...] }; return the array directly so\n  // callers can do listTools().find(...)/.map(...) as the name implies.\n  return Array.isArray(data) ? data : (data && data.tools) || [];\n}\n\n/** Run a shell command and return its stdout (string). */\nfunction sh(cmd, opts = {}) {\n  return __almaExec(cmd, { encoding: 'utf8', env: process.env, maxBuffer: 64 * 1024 * 1024, ...opts });\n}\n\n/** Run an `alma` CLI subcommand, e.g. alma('tool list'). Returns stdout. */\nfunction alma(subcmd) {\n  return sh(__ALMA_BIN + ' ' + subcmd);\n}\n\nglobalThis.almaTool = almaTool;\nglobalThis.listTools = listTools;\nglobalThis.sh = sh;\nglobalThis.alma = alma;\n// ===== end preamble =====\n"
   }
 }

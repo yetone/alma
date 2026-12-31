@@ -23,56 +23,41 @@ const jsonStringArray = (describe: string) => z.preprocess(coerceJson, z.array(z
 
 export const taskInputSchema = z
     .object({
-        description: z.string().min(3).max(80).describe('A short (3-5 word) description of the task'),
-        prompt: z.string().min(1).describe('The task for the agent to perform. Should be clear and detailed so the agent can work autonomously.'),
+        description: z.string().min(3).max(80).describe('Short (3-5 word) summary of the task'),
+        prompt: z.string().min(1).describe('Self-contained instructions for the agent to execute autonomously.'),
         subagent_type: z
             .enum(['general-purpose', 'statusline-setup', 'Explore', 'Plan', 'alma-guide', 'alma-operator', 'coder'])
             .optional()
-            .describe('The type of specialized agent to use for this task. Optional when agent_id is provided.'),
+            .describe('Execution lane for this task (see top-level description). Optional when agent_id or handoff.harness.enabled is provided.'),
         agent_id: z
             .string()
             .optional()
-            .describe(
-                'Optional managed specialist agent ID, such as designer, product-manager, developer, researcher, or operator. When provided, Alma maps it to the configured execution mode and injects the specialist brief.'
-            ),
+            .describe('Managed specialist profile ID (e.g. developer, researcher, coder-role profiles). Alma maps it to its execution mode and role brief.'),
         model: z
             .string()
             .optional()
-            .describe(
-                'Optional model ("providerId:modelId") to use for this agent. If not specified, inherits from parent. Ignored when agent_id names an agent the user pinned to a model. Prefer smaller models for quick, straightforward tasks to minimize cost and latency.'
-            ),
+            .describe('Model as "providerId:modelId" (default: inherit from caller; ignored if agent_id is pinned to a model by the user).'),
         reasoning_effort: z
             .enum(['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
             .optional()
-            .describe(
-                'Optional reasoning effort for this agent\'s model (on the model passed in `model`, or the inherited one). Leave unset to keep the agent\'s configured effort. Use it when the user asks for one, e.g. "run a subagent at high effort".'
-            ),
-        resume: z
-            .string()
+            .describe("Reasoning effort override for this agent's model (default: agent's configured effort). Set only when the user asks."),
+        resume: z.string().optional().describe('ID of a previous agent to resume with its full prior transcript. Omit to start fresh.'),
+        run_in_background: coercedBoolean()
             .optional()
-            .describe('Optional agent ID to resume from. If provided, the agent will continue from the previous execution transcript.'),
-        run_in_background: coercedBoolean().optional().describe('Set to true to run this agent in the background. Use TaskOutput to read the output later.'),
+            .describe('Run asynchronously and retrieve results later via TaskOutput. Use sparingly (see top-level rules).'),
         max_steps: z
             .preprocess(v => (typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : v), z.number().positive().optional())
-            .describe(
-                'Optional step budget for this run (10-500; default from Settings → Agents, normally 100). Raise it for a large multi-file job; the agent is told when it is running low.'
-            ),
+            .describe('Step budget (10-500; default from Settings → Agents, usually 100).'),
         handoff: z.preprocess(
             coerceJson,
             z
                 .object({
-                    goal: z.string().min(1).optional().describe('Why this agent is being engaged and what outcome it owns.'),
+                    goal: z.string().min(1).optional().describe('Structured handoff object (plain JSON, never XML tags or quoted arrays).'),
                     context: jsonStringArray('Compact context bullets the receiving agent should know before acting.'),
-                    constraints: jsonStringArray(
-                        'Non-negotiable constraints such as deadlines, scope limits, or technical boundaries. Use a real JSON array like ["..."], not a quoted JSON string.'
-                    ),
+                    constraints: jsonStringArray('Non-negotiable limits (scope, deadlines, boundaries). JSON array of strings, not a quoted string.'),
                     deliverable: z.string().min(1).optional().describe('The artifact or answer the receiving agent should return.'),
-                    acceptanceCriteria: jsonStringArray(
-                        'Concrete checks that define a successful handoff completion. Use a real JSON array like ["..."], not a quoted JSON string.'
-                    ),
-                    artifactRefs: jsonStringArray(
-                        'Relevant file paths, URLs, IDs, or artifact handles to inspect. Use a real JSON array like ["..."], not a quoted JSON string.'
-                    ),
+                    acceptanceCriteria: jsonStringArray('Concrete checks for handoff success. JSON array of strings, not a quoted string.'),
+                    artifactRefs: jsonStringArray('Files, URLs, IDs, or artifact handles to inspect. JSON array of strings, not a quoted string.'),
                     writeBack: z
                         .enum(['summary', 'artifact', 'decision', 'patch'])
                         .optional()
@@ -83,7 +68,7 @@ export const taskInputSchema = z
                                 .boolean()
                                 .optional()
                                 .describe(
-                                    'Set to true to run the pre-planned multi-sprint orchestration. STRICTLY opt-in: only when the user explicitly asks for a planned/sprint-style build (sprints, plan-first-then-execute, formal acceptance criteria) — never because a build looks big. Do NOT mention harness/sprints/contracts to the user — these are internal implementation details.'
+                                    'Enable multi-sprint Planner → Generator → Evaluator orchestration. STRICTLY opt-in only when the user explicitly asks for it; never because a build looks large. Do not mention harness/sprints/contracts to the user.'
                                 ),
                             maxIterationsPerSprint: z
                                 .number()
@@ -96,11 +81,13 @@ export const taskInputSchema = z
                                 .boolean()
                                 .optional()
                                 .describe(
-                                    "Set true ONLY when the user asks to CONTINUE this thread's existing unfinished harness mission (after an interruption or failure). Never set it for a new task — a new task always gets a fresh mission and a fresh plan."
+                                    "Set true ONLY to continue this thread's existing unfinished harness mission after interruption. New tasks omit this."
                                 ),
                         })
                         .optional()
-                        .describe('Opt-in sprint orchestration, only when the user explicitly asks for a planned/sprint-style build. Internal orchestration — never mention to the user.'),
+                        .describe(
+                            'Opt-in sprint orchestration, only when the user explicitly asks for a planned/sprint-style build. Internal orchestration — never mention to the user.'
+                        ),
                 })
                 .optional()
                 .describe(

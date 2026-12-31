@@ -12,7 +12,7 @@ import { localOverflowArchivePath } from './overflowStore';
 import { localCompactionArchivePath } from '../compaction-archive';
 import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
 import { tagNativeTool } from './nativeTool';
-import { MAX_TEXT_READ_LINES as MAX_LINES, MAX_TEXT_READ_BYTES as MAX_BYTES, readTextPage } from './readTextPage';
+import { MAX_TEXT_READ_LINES as MAX_LINES, readTextPage } from './readTextPage';
 
 const execFileAsync = promisify(execFile);
 
@@ -57,7 +57,8 @@ const readOutputSchema = z.object({
 });
 
 export const readTool = tool({
-    description: `Read a file. Text files: output is truncated to ${MAX_LINES} lines or ${MAX_BYTES / 1024}KB (whichever is hit first). Use offset/limit for large files. Image files (jpg/png/gif/webp/bmp/tiff/heic): returned as visual content for multimodal models — resized to fit ${MAX_IMAGE_LONGEST_SIDE}px on the longest side. Read an image ONLY when YOU need to see its content (inspect, verify, discuss what's in it): the image enters your context (~1-2k tokens each) and stays there for every following turn. If you merely want the USER to see an image — showing a result, a screenshot, generated art — do NOT Read it; use the send-file skill (\`alma send photo <path>\`), which displays it in the thread at zero context cost. (A Read image does render inline in the desktop GUI as a side effect, but that is never a reason to Read one. Delivery to channel chats like Telegram/Discord also goes through send-file.)`,
+    description:
+        'Read a file. Text files truncate at 2000 lines or 50KB (whichever comes first); use `offset`/`limit` for large files. Images (jpg/png/gif/webp/bmp/tiff/heic) return resized visual content (max 1600px longest side, ~1-2k tokens each) that stays in context every turn: Read an image ONLY when YOU need to inspect or verify it. To show an image to the user instead, use the send-file skill (`alma send photo <path>`), never Read.',
     inputSchema: zodSchema(readInputSchema),
     outputSchema: zodSchema(readOutputSchema),
     execute: async ({ file_path, offset = 1, limit }) => {

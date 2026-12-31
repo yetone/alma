@@ -138,9 +138,7 @@ function buildToolSearchPrompt(
 
     // Add built-in tools
     if (searchType === 'builtin' || searchType === 'all') {
-        const builtinDescriptions = builtinNames
-            .map(name => `- ${name}: [builtin] ${BUILTIN_TOOL_DESCRIPTIONS[name] || `Built-in tool: ${name}`}`)
-            .join('\n');
+        const builtinDescriptions = builtinNames.map(name => `- ${name}: [builtin] ${BUILTIN_TOOL_DESCRIPTIONS[name] || `Built-in tool: ${name}`}`).join('\n');
         toolDescriptions += `Built-in tools:\n${builtinDescriptions}`;
     }
 
@@ -190,14 +188,8 @@ Example responses:
 }
 
 export const toolSearchTool = tool({
-    description: `Search and discover available tools using semantic search.
-Use this tool to find relevant tools when you need to:
-- Discover what tools are available for a specific task
-- Find MCP server tools by describing what you want to do
-- Get tool definitions and input schemas before using them
-- Explore capabilities across built-in and MCP tools
-
-This tool uses AI to understand your query and find matching tools semantically.`,
+    description:
+        'Search and discover available built-in, MCP, and plugin tools semantically from a natural-language `query` (describe the task or capability). Use to find tools not currently in your active set or inspect their input schemas. Filter with `type` (builtin/mcp/plugin/all, default all) and `limit` (default 20, max 50).',
     inputSchema: zodSchema(toolSearchInputSchema),
     outputSchema: zodSchema(toolSearchOutputSchema),
     execute: async ({ query, type = 'all', limit = 20 }) => {

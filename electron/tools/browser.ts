@@ -17,7 +17,7 @@ const browserOpenOutput = z.object({
 
 export const browserOpenTool = tool({
     description:
-        'Open a browser session and navigate to a URL. The page opens in your own tab of the sidebar browser so the user can watch you work (the sidebar opens on it; if the user is looking at another conversation, the tab loads in the background and a floating preview shows it). Without an app window it runs in a hidden window instead. The session persists across tool calls so you can interact with the page. For a local or private-network page, or to drive the page the user has open, load the browser skill and use alma iab instead.',
+        "Open a URL in the sidebar browser (user-visible tab that persists across calls; hidden window if no app window exists). Default choice for opening web pages. For local/private-network pages or pages already in the user's browser, load the browser skill and use `alma iab` instead. Close with BrowserClose when done.",
     inputSchema: zodSchema(browserOpenInput),
     outputSchema: zodSchema(browserOpenOutput),
     execute: async ({ url }) => {
@@ -40,7 +40,7 @@ const browserClickOutput = z.object({
 
 export const browserClickTool = tool({
     description:
-        'Click an element in the browser by CSS selector. The element is scrolled into view before clicking. Use BrowserScreenshot or BrowserEval first to identify elements on the page.',
+        'Click an element in the browser by CSS `selector` (scrolled into view first). Identify selectors with BrowserReadDom, BrowserEval, or BrowserScreenshot first.',
     inputSchema: zodSchema(browserClickInput),
     outputSchema: zodSchema(browserClickOutput),
     execute: async ({ selector }) => {
@@ -65,7 +65,7 @@ const browserTypeOutput = z.object({
 
 export const browserTypeTool = tool({
     description:
-        'Type text into an input field in the browser. Optionally press Enter after typing. Use BrowserScreenshot or BrowserEval first to identify input fields.',
+        'Type text into an input or textarea in the browser by CSS `selector`; optionally press Enter (`pressEnter`). Find fields with BrowserReadDom or BrowserScreenshot first.',
     inputSchema: zodSchema(browserTypeInput),
     outputSchema: zodSchema(browserTypeOutput),
     execute: async ({ selector, text, pressEnter }) => {
@@ -89,7 +89,7 @@ const browserScreenshotOutput = z.object({
 
 export const browserScreenshotTool = tool({
     description:
-        'Take a screenshot of the browser window. Returns a resized image for visual analysis. Use this to see what the page looks like, verify actions worked, or identify interactive elements.',
+        'Take a screenshot of the browser window (resized for model context). Use to inspect visual layout, verify actions, or spot interactive elements; use BrowserRead for text content.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserScreenshotOutput),
     execute: async () => {
@@ -141,7 +141,7 @@ const browserReadOutput = z.object({
 
 export const browserReadTool = tool({
     description:
-        'Read the current browser page content as markdown. Uses Mozilla Readability for article extraction with fallbacks. Good for understanding page content textually.',
+        'Read the current browser page content as clean markdown (Mozilla Readability with fallbacks). Preferred for reading or summarizing page text.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserReadOutput),
     execute: async () => {
@@ -197,7 +197,7 @@ const browserReloadOutput = z.object({
 });
 
 export const browserReloadTool = tool({
-    description: 'Reload the current browser page. Waits for the page to finish loading before returning.',
+    description: 'Reload the current browser page and wait until loading finishes.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserReloadOutput),
     execute: async () => {
@@ -217,7 +217,7 @@ const browserReadDomOutput = z.object({
 
 export const browserReadDomTool = tool({
     description:
-        "Read all interactive DOM elements on the current page (links, buttons, inputs, selects, textareas, etc.). Returns a JSON array with each element's tag, id, name, type, text, href, placeholder, aria-label, value, and a CSS selector hint. Use this to discover what you can click or type into before using BrowserClick or BrowserType.",
+        'List interactive DOM elements on the current browser page (tag, id, name, type, text, href, placeholder, aria-label, value, and CSS selector hint). Use to find selectors before BrowserClick or BrowserType.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserReadDomOutput),
     execute: async () => {
@@ -240,7 +240,7 @@ const browserEvalOutput = z.object({
 
 export const browserEvalTool = tool({
     description:
-        'Execute JavaScript code in the browser page context. Returns the stringified result. Use for advanced interactions like scrolling, extracting specific data, selecting dropdown options, or querying DOM elements.',
+        'Execute JavaScript in the browser page context and return the stringified result. Use for scrolling, extracting specific data, selecting dropdown options, or DOM queries.',
     inputSchema: zodSchema(browserEvalInput),
     outputSchema: zodSchema(browserEvalOutput),
     execute: async ({ code }) => {
@@ -257,7 +257,7 @@ const browserCloseOutput = z.object({
 });
 
 export const browserCloseTool = tool({
-    description: 'Close the browser window. Call this when you are done browsing to clean up resources.',
+    description: 'Close the browser window. Call when done browsing to clean up resources.',
     inputSchema: jsonSchema({ type: 'object', properties: {}, required: [], additionalProperties: false }),
     outputSchema: zodSchema(browserCloseOutput),
     execute: async () => {

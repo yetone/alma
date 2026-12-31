@@ -100,7 +100,8 @@ const strReplaceOutputSchema = z.object({
 });
 
 const strReplaceTool = tool({
-    description: 'Perform search-and-replace operations inside a file. Always inspect the file with Read first.',
+    description:
+        'Replace text in a file. Always inspect the file with Read first. `old_string` must match exactly (CRLF files accept LF input and keep CRLF line endings). Replaces only the first match unless `replace_all` is true; empty `new_string` deletes `old_string`. Use Write only for full-file rewrites.',
     inputSchema: zodSchema(strReplaceInputSchema),
     outputSchema: zodSchema(strReplaceOutputSchema),
     execute: async ({ file_path, old_string, new_string = '', replace_all = false }) => {
@@ -210,14 +211,10 @@ const anchorSchema = z.string().describe('Line reference in LINE#ID format (e.g.
 const hashlineEditOpSchema = z.object({
     op: z
         .enum(['replace', 'append', 'prepend'])
-        .describe(
-            'replace: rewrite lines at pos (single) or pos..end (range). ' +
-                'append: insert new lines after pos (or at EOF if pos omitted). ' +
-                'prepend: insert new lines before pos (or at BOF if pos omitted).'
-        ),
-    pos: anchorSchema.optional().describe('Anchor line reference. Required for replace.'),
-    end: anchorSchema.optional().describe('End of range (inclusive). Only for range replace.'),
-    lines: z.array(z.string()).nullable().optional().describe('Replacement/insertion content. null or [] to delete lines.'),
+        .describe('replace: rewrite pos (or pos..end). append: insert after pos (EOF if omitted). prepend: insert before pos (BOF if omitted).'),
+    pos: anchorSchema.optional().describe('Anchor LINE#ID tag from Read output (required for replace).'),
+    end: anchorSchema.optional().describe('Inclusive end LINE#ID tag for range replace only.'),
+    lines: z.array(z.string()).nullable().optional().describe('Replacement or inserted lines; null or [] deletes lines.'),
 });
 
 const hashlineInputSchema = z.object({
@@ -232,11 +229,8 @@ const hashlineOutputSchema = z.object({
 });
 
 export const hashlineEditTool = tool({
-    description: `Applies precise file edits by referencing LINE#ID tags from read output. Each tag uniquely identifies a line.
-
-WORKFLOW: Read file → get LINE#ID tags → submit edits referencing those tags.
-OPERATIONS: replace (single/range), append (after pos or EOF), prepend (before pos or BOF).
-Tags MUST match the most recent read output. Stale tags are rejected with updated references.`,
+    description:
+        "Applies precise file edits by referencing LINE#ID tags from Read output (e.g. `5#ZP` = line 5 plus a hash of that line's text; tag follows line content, not just line number). WORKFLOW: Read → copy `LINE#ID` tags into `pos`/`end` → submit `edits` in one call. OPERATIONS: `replace` (line at `pos`, or inclusive range `pos`..`end`; requires `pos`), `append` (after `pos`, or EOF if omitted), `prepend` (before `pos`, or BOF if omitted). `lines` holds replacement/inserted lines; null or [] deletes lines. Tags MUST match the most recent read output: if any tag is stale or mismatched, the ENTIRE batch is rejected without writing and the result returns updated tags — resubmit with the new tags. Edits are applied bottom-up, so tags within one call do not affect each other.",
     inputSchema: zodSchema(hashlineInputSchema),
     outputSchema: zodSchema(hashlineOutputSchema),
     execute: async ({ path, edits: rawEdits }) => {

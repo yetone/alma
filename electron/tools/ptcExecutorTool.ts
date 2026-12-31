@@ -60,13 +60,13 @@ export const runScriptInputSchema = z.object({
         .string()
         .min(1)
         .describe(
-            'REQUIRED. A short human-readable summary (≤8 words, in the user\'s language) of what this script does, e.g. "统计代码库里各关键词的出现次数". Shown as the tool-call header in the UI — write it FIRST, before `code`. Do NOT paste code here.'
+            "REQUIRED. Summary of what this script does (<=8 words, user's language), shown as the tool-call header in the UI. Write it FIRST, before `code`."
         ),
     code: z
         .string()
         .min(1)
         .describe(
-            'A self-contained JS/TS program. Call tools with `await almaTool("toolName", {args})`. console.log ONLY the final result you need — intermediate tool output stays in the sandbox and is not shown to you. Do NOT use this to wrap a SINGLE tool call: that saves no tokens and hides the call from the UI — call that tool directly instead. Use run_script only when you genuinely loop/filter/aggregate/chain multiple calls.'
+            'Self-contained JS/TS program. Call tools with `await almaTool("toolName", {args})` and console.log ONLY the final result needed. Use for looping, filtering, aggregating, or chaining multiple calls — call a single tool directly instead.'
         ),
     language: z.enum(['typescript', 'javascript']).optional().describe('Defaults to typescript.'),
     timeout_ms: z.number().int().positive().max(600_000).optional().describe('Max run time. Defaults to 120000.'),
@@ -217,29 +217,20 @@ function buildDescription(toolNames: string[]): string {
     const preview = names.slice(0, 60).join(', ');
     const more = names.length > 60 ? `, …(+${names.length - 60} more — use await listTools())` : '';
     return [
-        'Run a short JS/TS program in a sandbox that can call your other tools as functions. Use this instead of calling tools one-by-one when you need to: loop over many items, filter/aggregate large tool results, chain dependent calls, or stop early — it is far cheaper and faster because intermediate tool results stay in the sandbox and never enter your context.',
-        'Do NOT use this to make a single tool call: wrapping one almaTool(...) saves no tokens and hides the call from the UI — call that tool directly. Task and AttemptCompletion are not available here on purpose; call them directly.',
+        'Run a JS/TS program in a sandbox to orchestrate multiple tool calls (loops, filtering/aggregation of large results, dependent chains, early exit) cheaply: only what you print is returned, intermediate tool results stay in the sandbox.',
+        'Do NOT use it to wrap a single tool call (that saves no tokens and hides the call from the UI) — call that tool directly. Task and AttemptCompletion are excluded here on purpose; call them directly.',
         '',
-        'Inside the program you have:',
+        'Sandbox globals:',
         '  • await almaTool(name, argsObject) → call any available tool, returns its result',
-        '  • await listTools() → array of { name, description, inputSchema } for the tools you can call',
+        '  • await listTools() → array of { name, description, inputSchema } for callable tools',
         '  • sh(cmd) → run a shell command, returns stdout',
         '  • alma(subcmd) → run the `alma` CLI, e.g. alma("browser tabs")',
         '',
-        'CRITICAL: console.log ONLY the final answer/data you actually need. Everything you print is returned to you; everything else is discarded. Do the filtering/aggregation in code.',
-        'stdout returned to you is capped (~16k chars); anything longer is truncated and the FULL text saved to a file whose path appears in the truncation marker (read it with Read/grep). For genuinely large results, write them to a file yourself and print the path instead of dumping the content.',
-        "Always pass a short `description` (≤8 words, user's language) of what the script does — it is shown as the tool-call header in the UI.",
+        'CRITICAL: console.log ONLY the final answer/data you need; everything printed is returned, everything else discarded. Stdout is capped (~16k chars): overflow goes to a file whose path is in the truncation marker (read with Read/Grep). For large outputs, write a file yourself and log the path.',
+        "Always pass a short `description` (≤8 words, user's language) for the UI tool-call header.",
         '',
         `Callable tools: ${preview}${more}`,
-        '',
-        'Example:',
-        '  const ids = ["a","b","c"];',
-        '  const out = [];',
-        '  for (const id of ids) {',
-        '    const r = await almaTool("Read", { file_path: `/tmp/${id}.json` });',
-        '    if (r.includes("ERROR")) out.push(id);',
-        '  }',
-        '  console.log(JSON.stringify(out));',
+        'Filter or aggregate in code before printing.',
     ].join('\n');
 }
 

@@ -136,7 +136,8 @@ function buildPosixGrepFallback(opts: {
 }
 
 export const grepTool = tool({
-    description: 'Search file contents using ripgrep with optional glob/type filters.',
+    description:
+        'Search file contents with ripgrep. `pattern` is a regex (multiline=true for multi-line matches); filter by `glob`, `type`, and `path` (default workspace). `output_mode` defaults to `files_with_matches`; use `content` with `-n`/`-C` for matching lines and context. Use Glob to find files by name.',
     inputSchema: zodSchema(grepInputSchema),
     outputSchema: zodSchema(grepOutputSchema),
     execute: async ({

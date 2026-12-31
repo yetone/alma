@@ -38,7 +38,8 @@ const getEntryType = (stat: Stats): EntryType => {
 };
 
 export const globTool = tool({
-    description: 'Find files by glob pattern relative to a workspace directory.',
+    description:
+        'Find files and directories by glob `pattern` (dotfiles included) under `path` (default workspace). Returns paths up to `limit` (default 200) with size/mtime unless `includeStats=false`. Use Grep for file contents.',
     inputSchema: zodSchema(globInputSchema),
     outputSchema: zodSchema(globOutputSchema),
     execute: async ({ pattern, path: cwd = '.', limit = 200, includeStats = true }) => {

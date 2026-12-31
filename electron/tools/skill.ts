@@ -36,27 +36,8 @@ const skillInputSchema = z.object({
 });
 
 export const skillTool = tool({
-    description: `Execute a skill within the main conversation
-
-<skills_instructions>
-This tool uses progressive disclosure: the <available_skills> section in the system prompt only contains skill names and brief descriptions (metadata). The full skill content (detailed instructions, templates, workflows) is loaded on-demand only when you invoke this tool. This keeps the prompt compact while allowing rich, detailed skill definitions.
-
-When users ask you to perform tasks, check if any of the available skills below can help complete the task more effectively. Skills provide specialized capabilities and domain knowledge.
-
-How to invoke:
-- Use this tool with the skill name only (no arguments)
-- Examples:
-  - skill: "pdf" - invoke the pdf skill
-  - skill: "code-review" - invoke the code-review skill
-
-Important:
-- When a skill is relevant, you must invoke this tool IMMEDIATELY as your first action
-- NEVER just announce or mention a skill in your text response without actually calling this tool
-- This is a BLOCKING REQUIREMENT: invoke the relevant Skill tool BEFORE generating any other response about the task
-- Only use skills listed in <available_skills> below
-- Do not invoke a skill that is already running
-</skills_instructions>
-`,
+    description:
+        "Invoke a skill by name (pass `skill` only, no arguments) to load and run its full instructions in the main conversation. Skills are progressive disclosure: `<available_skills>` and `<other_skills>` in the system prompt list only names and summaries; Skill loads the full workflow on demand.\n- When a listed skill is relevant, invoke this tool IMMEDIATELY as your first action before other task responses — never just announce or mention a skill in text without calling Skill.\n- Use only skills listed in `<available_skills>` or `<other_skills>` in the system prompt; do not invoke a skill that is already running.\n- Once loaded, follow the skill's instructions exactly (including its prescribed commands) rather than improvising your own API or script calls.",
     inputSchema: zodSchema(skillInputSchema),
     execute: async ({ skill }) => {
         const normalized = skill.trim().toLowerCase();

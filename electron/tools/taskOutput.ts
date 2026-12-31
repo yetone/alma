@@ -34,13 +34,8 @@ const taskOutputResultSchema = z.object({
     updatedAt: z.string().nullable(),
 });
 
-const taskOutputDescription = `- Retrieves output from a running or completed task (background shell, agent, or remote session)
-- Takes a task_id parameter identifying the task
-- Returns the task output along with status information
-- Use block=true (default) to wait for task completion
-- Use block=false for non-blocking check of current status
-- Task IDs can be found using the /tasks command
-- Works with all task types: background shells, async agents, and remote sessions`;
+const taskOutputDescription =
+    "Get output and status from a Task agent, async agent, or remote session by `task_id` (for background Bash shells use BashOutput). block=true (default) waits for completion up to `timeout` ms (default 30000); block=false returns current status immediately. A user's new message can end the wait early while the task keeps running.";
 
 export const taskOutputTool = tool({
     description: taskOutputDescription,

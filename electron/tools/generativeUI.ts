@@ -24,8 +24,7 @@ const widgetReadmeInputSchema = z.object({
 
 export const widgetReadmeTool = tool({
     description:
-        'Returns design guidelines for widgetRenderer (CSS patterns, colors, typography, layout rules, examples). ' +
-        'Call once before your first widgetRenderer call. Do NOT mention this call to the user — it is an internal setup step.',
+        'Return design guidelines (CSS patterns, theme variables, typography, layout rules) for widgetRenderer. Call once before your first widgetRenderer call; do not mention this call to the user.',
     inputSchema: zodSchema(widgetReadmeInputSchema),
     execute: async ({ modules }) => {
         return { guidelines: getGuidelines(modules) };
@@ -58,11 +57,7 @@ const widgetRendererOutputSchema = z.object({
 
 export const widgetRendererTool = tool({
     description:
-        'Render an interactive HTML/SVG visualization in the chat. IMPORTANT: Call widgetReadme once before your first widgetRenderer call to load design guidelines. ' +
-        'Use this tool when the user asks you to visualize, diagram, illustrate, or explain something visually. ' +
-        'Great for: algorithm visualizations, architecture diagrams, flowcharts, interactive simulations, math plots, data dashboards, ' +
-        'step-by-step animations, and any visual explanation. The HTML runs in a sandboxed iframe with ' +
-        'theming support. Always prefer this over describing visuals in text.',
+        'Render an interactive HTML/SVG visualization in the chat (sandboxed iframe with theme CSS variables). Use for diagrams, flowcharts, algorithms, simulations, plots, or dashboards, and prefer over describing visuals in text. Call widgetReadme once before your first widgetRenderer call.',
     inputSchema: zodSchema(widgetRendererInputSchema),
     outputSchema: zodSchema(widgetRendererOutputSchema),
     execute: async () => {
@@ -91,9 +86,7 @@ const pieChartOutputSchema = z.object({
 
 export const pieChartTool = tool({
     description:
-        'Display data as an interactive pie chart in the chat. Use when showing proportions, ' +
-        'percentages, or part-of-whole relationships. Provide a title, description, and data points ' +
-        'with labels and numeric values.',
+        'Display an interactive pie chart in the chat for proportions or part-of-whole shares. Pass `title`, `description`, and `data` points with `label` and numeric `value`.',
     inputSchema: zodSchema(pieChartInputSchema),
     outputSchema: zodSchema(pieChartOutputSchema),
     execute: async () => {
@@ -121,9 +114,7 @@ const barChartOutputSchema = z.object({
 
 export const barChartTool = tool({
     description:
-        'Display data as an interactive bar chart in the chat. Use when comparing quantities ' +
-        'across categories, showing rankings, or displaying discrete data points. ' +
-        'Provide a title, description, and data points with labels and numeric values.',
+        'Display an interactive bar chart in the chat to compare quantities, categories, or rankings. Pass `title`, `description`, and `data` points with `label` and numeric `value`.',
     inputSchema: zodSchema(barChartInputSchema),
     outputSchema: zodSchema(barChartOutputSchema),
     execute: async () => {

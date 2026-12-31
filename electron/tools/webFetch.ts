@@ -421,7 +421,8 @@ const extractHighlights = (markdown: string, prompt: string): string[] => {
 };
 
 export const webFetchTool = tool({
-    description: 'Fetch a URL using hidden browser window to capture JS-rendered content, convert HTML to markdown, and return prompt-aligned highlights.',
+    description:
+        'Fetch a URL in a hidden browser window to capture JS-rendered content, convert it to markdown, and return highlights relevant to `prompt`. Use for specific URLs or links found via WebSearch.',
     inputSchema: zodSchema(webFetchInputSchema),
     outputSchema: zodSchema(webFetchOutputSchema),
     execute: async ({ url, prompt, max_bytes }, options) => {

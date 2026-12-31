@@ -14,17 +14,8 @@ export const BASH_OUTPUT_STEERED_MESSAGE =
 const bashOutputInputSchema = z.object({
     bash_id: z.string(),
     filter: z.string().optional(),
-    block: z
-        .boolean()
-        .optional()
-        .describe('Wait for actual process completion (default true). Use false only to inspect current progress while doing other work.'),
-    timeout: z
-        .number()
-        .int()
-        .min(0)
-        .max(60_000)
-        .optional()
-        .describe('Maximum observation wait in milliseconds (default 30000, maximum 60000); never kills the background command.'),
+    block: z.boolean().optional().describe('Wait for new output or completion (default true). Set false only for a progress snapshot while doing other work.'),
+    timeout: z.number().int().min(0).max(60_000).optional().describe('Maximum wait in ms (default 30000, max 60000); timeout never kills the shell.'),
 });
 
 const bashOutputSchema = z.object({
@@ -72,7 +63,7 @@ const prepareStream = (raw: string, overflowed: boolean, stream: 'stdout' | 'std
 export const bashOutputTool = tagNativeTool(
     tool({
         description:
-            'Retrieve stdout/stderr from a background Bash shell using its bash_id (not TaskOutput). By default wait asynchronously for completion for up to 30 seconds; timeout only ends this read, not the shell. Use block=false for a progress snapshot. When waiting for results use blocking reads, not rapid polling or sleep commands. A running result is not completion; if no other work remains you can end the turn and the shell completion will resume it.',
+            'Read stdout/stderr from a background Bash shell by `bash_id` (not a Task agent — use TaskOutput for tasks). Default block=true waits up to `timeout` ms (default 30000, max 60000) for new output; timeout only ends this read, never the shell. Use block=false for a progress snapshot; avoid rapid polling or sleep commands. A running result is not completion: if no other work remains, end the turn and shell completion will resume it.',
         inputSchema: zodSchema(bashOutputInputSchema),
         outputSchema: zodSchema(bashOutputSchema),
         execute: async ({ bash_id, filter, block = true, timeout = 30_000 }, options) => {

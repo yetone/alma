@@ -1,8 +1,8 @@
-history: 31 tools Edit 09141a276d66912d
+history: 31 tools Edit 2bbb5c252c6303de
   Bash BashOutput KillShell Read Write Edit Glob Grep Task TaskOutput Skill ToolSearch WebSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion PresentationCreate SRV__echo SRV__touch_resources SRV__b7_count SRV__b7_image SRV__b7_embedded SRV__b7_long SRV__b7_empty SRV__b7_structured SRV__b7_fail SRV__b7_rpc_error SRV__b7_secret run_script
 mcp pick: 25 tools
   Bash BashOutput KillShell Glob Task TaskOutput Skill ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion SRV__echo SRV__touch_resources SRV__b7_count SRV__b7_image SRV__b7_embedded SRV__b7_long SRV__b7_empty SRV__b7_structured SRV__b7_fail SRV__b7_rpc_error SRV__b7_secret run_script
-broken analysis: 17 tools Edit 09141a276d66912d
+broken analysis: 17 tools Edit 2bbb5c252c6303de
   Bash BashOutput KillShell Read Write Edit Grep Task TaskOutput Skill ToolSearch widgetReadme widgetRenderer pieChart barChart AskUserQuestion run_script
 explicit headless: 12 tools
   Bash BashOutput KillShell Read Grep Skill widgetReadme widgetRenderer pieChart barChart AskUserQuestion run_script

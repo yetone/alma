@@ -42,7 +42,7 @@ const createOutputSchema = z.object({
 
 export const presentationCreateTool = tool({
     description:
-        'Create a durable presentation project with explicit STORY and DESIGN contracts. Call this before adding slides. The tool checkpoints state so generation can resume after interruption.',
+        'Create a durable presentation project with explicit STORY and DESIGN contracts at `output_path` before adding slides. Checkpoints state so generation can resume after interruption.',
     inputSchema: zodSchema(createInputSchema),
     outputSchema: zodSchema(createOutputSchema),
     execute: async input => {
@@ -80,7 +80,7 @@ const upsertOutputSchema = z.object({
 
 export const presentationUpsertSlideTool = tool({
     description:
-        'Add or replace one editable slide in a durable presentation. The complete deck is validated and atomically rewritten after every successful page, so a failure never destroys the last good version.',
+        'Add or replace one editable slide in a presentation project (`expected_revision` from the previous tool call). Validates and atomically rewrites the deck on each success, so a failure never destroys the last good version.',
     inputSchema: zodSchema(upsertInputSchema),
     outputSchema: zodSchema(upsertOutputSchema),
     execute: async ({ presentation_id, expected_revision, slide }) => {
@@ -109,7 +109,7 @@ const issueSchema = z.object({
 
 export const presentationValidateTool = tool({
     description:
-        'Validate a presentation project for canvas overflow, likely text overflow, collisions, invalid charts/tables, duplicate layouts, and design-contract font sizes before delivery.',
+        'Validate a presentation project for canvas overflow, text overflow, collisions, invalid charts/tables, duplicate layouts, and design-contract font sizes before delivery.',
     inputSchema: zodSchema(validateInputSchema),
     outputSchema: zodSchema(
         z.object({
@@ -141,7 +141,7 @@ const renderInputSchema = z.object({
 
 export const presentationRenderTool = tool({
     description:
-        'Render every slide from the actual PPTX file to PNG using Alma managed LibreOffice runtime (downloaded once on first use). Returns image paths for user delivery or external/manual inspection. For model visual QA use PresentationReview; do not load every rendered slide with Read.',
+        "Render slides from the actual PPTX file to PNGs using Alma's LibreOffice runtime (downloaded once on first use). Use PresentationReview for model visual QA instead of reading every slide image with Read.",
     inputSchema: zodSchema(renderInputSchema),
     outputSchema: zodSchema(
         z.object({
@@ -177,7 +177,7 @@ const reviewInputSchema = z.object({
 
 export const presentationReviewTool = tool({
     description:
-        'Render the current PPTX revision and have the configured vision model perform a strict, structured visual production review. The review fails closed when a slide is omitted or has a major issue. Use the returned element IDs and repairs to revise slides, then review again until passed is true.',
+        'Render the current PPTX revision and run a strict structured visual review with the configured vision model (fails closed if a slide is omitted or has a major issue). Fix slides using returned element IDs and repairs, then review again until `passed` is true.',
     inputSchema: zodSchema(reviewInputSchema),
     outputSchema: zodSchema(
         z.object({
@@ -246,7 +246,7 @@ const inspectTemplateInputSchema = z.object({
 
 export const presentationInspectTemplateTool = tool({
     description:
-        'Inspect an existing PPTX template without altering it. Returns exact slide dimensions, theme colors, major/minor fonts, slide count, and layout names for the STORY and DESIGN contracts.',
+        'Inspect an existing PPTX template without altering it: returns slide dimensions, theme colors, major/minor fonts, slide count, and layout names for STORY and DESIGN contracts.',
     inputSchema: zodSchema(inspectTemplateInputSchema),
     outputSchema: zodSchema(
         z.object({
@@ -283,7 +283,7 @@ const extractMaterialInputSchema = z.object({
 
 export const presentationExtractMaterialTool = tool({
     description:
-        'Extract source material from PPTX, DOCX, XLSX, PDF, text, Markdown, CSV, or JSON exactly once into a durable, content-addressed cache. Preserves page or section text plus available notes, images, tables, and chart data. Returns bounded previews plus a complete JSON manifest path for selective reading.',
+        'Extract text, notes, images, tables, and chart data from a source file (PPTX, DOCX, XLSX, PDF, text, Markdown, CSV, JSON) once into a durable content-addressed cache. Returns bounded previews and a complete JSON manifest path for selective reading.',
     inputSchema: zodSchema(extractMaterialInputSchema),
     outputSchema: zodSchema(
         z.object({
@@ -351,7 +351,7 @@ const listDesignsInputSchema = z.object({
 
 export const presentationListDesignsTool = tool({
     description:
-        'Find presentation design contracts by topic and tone. Returns distinct visual directions with exact theme and typography values; use this before creating a deck when the user did not provide a template or brand.',
+        'Find presentation design contracts by topic and tone (`query`), returning distinct visual directions with exact theme and typography values. Use before PresentationCreate when the user gave no template or brand.',
     inputSchema: zodSchema(listDesignsInputSchema),
     outputSchema: zodSchema(
         z.object({
@@ -390,7 +390,7 @@ const layoutZoneSchema = z.object({
 
 export const presentationListLayoutsTool = tool({
     description:
-        'Find proven slide composition contracts for a specific message and role. Returns exact editable zones in inches plus composition rules. Use before authoring slides so adjacent pages have deliberate visual rhythm.',
+        'Find slide composition contracts for a message and role (`query`), returning exact editable zones in inches and composition rules. Use before authoring slides so adjacent pages vary deliberately.',
     inputSchema: zodSchema(listLayoutsInputSchema),
     outputSchema: zodSchema(
         z.object({
@@ -428,8 +428,7 @@ const listIconsInputSchema = z.object({
 });
 
 export const presentationListIconsTool = tool({
-    description:
-        'Search Alma bundled Lucide icon catalog for vector icons that remain sharp in PowerPoint. Use returned names in editable presentation icon elements; no network request is made.',
+    description: "Search Alma's bundled Lucide icon catalog offline for sharp vector icons. Use returned names in editable presentation icon elements.",
     inputSchema: zodSchema(listIconsInputSchema),
     outputSchema: zodSchema(
         z.object({

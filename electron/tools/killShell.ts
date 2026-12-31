@@ -15,7 +15,7 @@ const killShellOutputSchema = z.object({
 
 export const killShellTool = tagNativeTool(
     tool({
-        description: 'Terminate a running background bash shell.',
+        description: 'Terminate a running background Bash shell by `shell_id` (Bash bash_id). Returns whether it was killed and the signal sent.',
         inputSchema: zodSchema(killShellInputSchema),
         outputSchema: zodSchema(killShellOutputSchema),
         execute: async ({ shell_id }) => {

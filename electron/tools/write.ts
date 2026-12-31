@@ -18,7 +18,8 @@ const writeOutputSchema = z.object({
 });
 
 export const writeTool = tool({
-    description: 'Write (or overwrite) a file inside the workspace. Always inspect files before overwriting.',
+    description:
+        'Write or overwrite a file with full content (creates parent directories by default). Read the existing file before overwriting; use Edit for targeted changes.',
     inputSchema: zodSchema(writeInputSchema),
     outputSchema: zodSchema(writeOutputSchema),
     execute: async ({ file_path, content, create_directories = true }) => {
