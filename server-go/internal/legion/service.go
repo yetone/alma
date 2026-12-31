@@ -184,7 +184,8 @@ type Service struct {
 	// Reserve the squad until an operation is visible or the launch fails.
 	deploying map[string]bool
 
-	deployingLead map[string]string // squad ID → explicitly requested lead
+	deployingLead     map[string]string // squad ID → explicitly requested lead
+	startingGraphRefs map[string]bool   // conversations opened before the host returns
 
 	stopAgain time.Duration // stop.go; a test makes it short
 }

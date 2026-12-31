@@ -1,9 +1,74 @@
 package legion
 
 import (
+	"context"
 	"errors"
 	"testing"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lead/startref"
 )
+
+func TestGraphStartingMemberCannotDelegate(t *testing.T) {
+	r := graphFixture(t, loginGraph(), false)
+	s := r.svc
+	spawn := s.host.LeadSpawn
+	s.host.LeadSpawn = func(ctx context.Context, b *jsonx.Object) (Spawned, error) {
+		child, err := spawn(ctx, b)
+		if err != nil {
+			return child, err
+		}
+		if err := startref.Reserve(ctx, child.Ref); err != nil {
+			return Spawned{}, err
+		}
+		// The agent is live but Lead has not yet returned its child.
+		if s.AllowSwarm(child.Ref) || s.AllowLeadSpawn(t.Context(), child.Ref) || s.AllowLeadSend("alma:T1", child.Ref) {
+			t.Error("allowed work before the member was registered", child.Ref)
+		}
+		if !s.AllowSwarm("herdr:other") || !s.AllowLeadSpawn(t.Context(), "alma:other") {
+			t.Error("unrelated work was held during a graph launch")
+		}
+		return child, nil
+	}
+	r.deploy()
+	front, back := r.node("front", "running"), r.node("back", "running")
+	if !s.AllowSwarm(front.Ref) || s.AllowSwarm(back.Ref) || !s.AllowLeadSend("alma:T1", back.Ref) {
+		t.Fatal("the running nodes did not inherit their own permissions")
+	}
+}
+
+func TestGraphReservesNewCommanderUntilDeploymentReturns(t *testing.T) {
+	r := graphFixture(t, loginGraph(), true)
+	s := r.svc
+	if _, err := s.UpdateUnit(obj("unit", "chief", "agent", "pi")); err != nil {
+		t.Fatal(err)
+	}
+	const ref = "herdr:w1:p9"
+	fail := true
+	s.host.StartHerdr = func(ctx context.Context, _ HerdrStart) (string, error) {
+		if err := startref.Reserve(ctx, ref); err != nil {
+			return "", err
+		}
+		if s.AllowSwarm(ref) || s.AllowLeadSpawn(t.Context(), ref) {
+			t.Fatal("the new commander could delegate before registration")
+		}
+		if fail {
+			return "", errors.New("agent unavailable")
+		}
+		return "w1:p9", nil
+	}
+	if _, err := s.Deploy(t.Context(), obj("squad", r.squad, "task", "First attempt")); err == nil {
+		t.Fatal("commander should have failed")
+	}
+	if !s.AllowSwarm(ref) || !s.AllowLeadSpawn(t.Context(), ref) {
+		t.Fatal("failed to release the interrupted launch")
+	}
+	fail = false
+	r.deploy()
+	if s.AllowSwarm(ref) || s.AllowLeadSpawn(t.Context(), ref) {
+		t.Fatal("the deployed graph lost its commander")
+	}
+}
 
 func TestGraphSquadNameMustBeUnambiguousForFormationAndDeploy(t *testing.T) {
 	r, id, graph := graphDraft(t)

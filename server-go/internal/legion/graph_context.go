@@ -1,6 +1,41 @@
 package legion
 
-import "github.com/yetone/alma/server-go/internal/jsonx"
+import (
+	"context"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lead/startref"
+)
+
+// reserveGraphLaunch bridges the interval between opening a native chat
+// and receiving its ID from the host. Both setup and release run under mu.
+// The host calls the reservation with mu released, before its first turn.
+func (s *Service) reserveGraphLaunch(ctx context.Context) (context.Context, func()) {
+	var opened string
+	var released bool
+	ctx = startref.WithReservation(ctx, func(ref string) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if released || opened != "" || ref == "" || s.startingGraphRefs[ref] {
+			return lerr(409, "the graph launch already has a conversation")
+		}
+		for _, op := range s.st.Ops {
+			if op.State == "active" && (op.Lead == ref || op.Graph != nil && op.Graph.owns(ref)) {
+				return lerr(409, "this conversation belongs to operation "+op.ID)
+			}
+		}
+		if s.startingGraphRefs == nil {
+			s.startingGraphRefs = map[string]bool{}
+		}
+		opened = ref
+		s.startingGraphRefs[ref] = true
+		return nil
+	})
+	return ctx, func() {
+		released = true
+		delete(s.startingGraphRefs, opened)
+	}
+}
 
 // graphMemberRef includes previous attempts so a late command from a
 // retired child cannot act on its replacement or on a different graph.
@@ -8,6 +43,9 @@ import "github.com/yetone/alma/server-go/internal/jsonx"
 func (s *Service) graphMemberRef(ref string) bool {
 	if ref == "" {
 		return false
+	}
+	if s.startingGraphRefs[ref] {
+		return true
 	}
 	for _, op := range s.st.Ops {
 		if op.Graph != nil && op.Graph.owns(ref) {

@@ -10,7 +10,24 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/lead/startref"
 )
+
+func TestGraphAlmaReservationPrecedesFirstTurn(t *testing.T) {
+	r := newRig(t)
+	b := obj(t, `{"lead":"alma:lead1","agent":"alma","title":"API","brief":"Implement the API"}`)
+	ctx := startref.WithReservation(t.Context(), func(ref string) error {
+		if ref != "alma:t2" || len(r.f.sent) != 0 {
+			t.Fatal("reservation ran too late or for the wrong thread", ref, r.f.sent)
+		}
+		return errors.New("already claimed")
+	})
+	if _, err := r.svc.Spawn(ctx, b); err == nil || len(r.f.sent) != 0 || r.svc.IsChild("alma:t2") {
+		t.Fatal("a refused reservation received the task", err, r.f.sent)
+	}
+	// Ordinary starts have no reservation and reuse the released number.
+	expectAt(t, must(r.svc.Spawn(t.Context(), b)), map[string]any{"n": 1, "ref": "alma:t3"})
+}
 
 func TestGraphSpawnReservationSurvivesRestart(t *testing.T) {
 	r := newRig(t)

@@ -268,9 +268,15 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		if cmd.Model != "" {
 			hs.Args = []string{"--model", cmd.Model}
 		}
+		startCtx := ctx
+		if graph != nil {
+			var release func()
+			startCtx, release = s.reserveGraphLaunch(ctx)
+			defer release()
+		}
 		s.unlocked(func() {
 			var pane string
-			pane, err = s.host.StartHerdr(ctx, hs)
+			pane, err = s.host.StartHerdr(startCtx, hs)
 			if err == nil {
 				lead = "herdr:" + pane
 				if s.host.StartLead != nil {

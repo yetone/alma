@@ -732,7 +732,7 @@ func TestGraphRejectsSharedCommander(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("did not start the commander")
 	}
-	if err := deploy(other, "concurrent"); err == nil || !strings.Contains(err.Error(), "--new") || s.AllowLeadSpawn(context.Background(), lead) {
+	if err := deploy(other, "concurrent"); err == nil || !strings.Contains(err.Error(), "--new") || s.AllowLeadSpawn(context.Background(), lead) || s.AllowSwarm(lead) {
 		t.Fatal("shared a commander during deployment", err)
 	}
 	unblock()

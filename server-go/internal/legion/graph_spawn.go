@@ -117,6 +117,8 @@ func (s *Service) launchGraphNode(op *Op, n *GraphStep) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	ctx = context.WithValue(ctx, graphStartKey{}, n)
+	ctx, release := s.reserveGraphLaunch(ctx)
+	defer release()
 	child, err := s.spawnMember(ctx, op, m, n.Title, graphMemberBrief(op, n))
 	// A host fallback must not bind two parallel assignments to one
 	// conversation. Never interrupt a ref owned by the other assignment.
@@ -423,6 +425,9 @@ func graphCommands(op *Op) []string {
 // button and child list belong to one operation. Preserve native behaviour
 // when neither deployment uses a graph.
 func (s *Service) reserveLead(x *Squad, lead string) error {
+	if s.startingGraphRefs[lead] {
+		return lerr(409, "this conversation is starting a graph assignment; deploy with --new")
+	}
 	for _, op := range s.st.Ops {
 		if op.State == "active" && op.Graph != nil && op.Graph.owns(lead) {
 			return lerr(409, "this conversation belongs to operation "+op.ID+"; deploy with --new")
@@ -443,6 +448,17 @@ func (s *Service) reserveLead(x *Squad, lead string) error {
 	return nil
 }
 
+// A deployment with an explicit commander already knows its conversation
+// during the project scan, before the operation is registered.
+func (s *Service) deployingGraphLead(ref string) bool {
+	for _, x := range s.st.Squads {
+		if x.Formation == "graph" && s.deployingLead[x.ID] == ref && ref != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // A request can never supply this reservation as an HTTP parameter.
 type graphStartKey struct{}
 
@@ -451,6 +467,9 @@ type graphStartKey struct{}
 func (s *Service) AllowLeadSpawn(ctx context.Context, ref string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.startingGraphRefs[ref] {
+		return false
+	}
 	for _, op := range s.st.Ops {
 		if op.Graph == nil || op.State != "active" {
 			continue
@@ -464,12 +483,7 @@ func (s *Service) AllowLeadSpawn(ctx context.Context, ref string) bool {
 		n, _ := ctx.Value(graphStartKey{}).(*GraphStep)
 		return !op.Paused && !op.BudgetAsked && op.Phase == "battle" && n != nil && op.Graph.node(n.ID) == n && n.State == "starting" && n.launching
 	}
-	for _, x := range s.st.Squads {
-		if x.Formation == "graph" && s.deployingLead[x.ID] == ref && ref != "" {
-			return false
-		}
-	}
-	return true
+	return !s.deployingGraphLead(ref)
 }
 
 // KnownGraphStops is a snapshot for Lead's delayed reports. Submissions
@@ -512,6 +526,9 @@ func (s *Service) KnownGraphStops(lead string) map[string]int64 {
 func (s *Service) AllowLeadSend(lead, child string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.startingGraphRefs[child] {
+		return false
+	}
 	for _, op := range s.st.Ops {
 		if op.Graph != nil && op.State == "active" && op.Graph.owns(child) {
 			return op.Lead == lead && !op.Paused && !op.BudgetAsked && op.Phase == "battle" && op.Graph.running(child) != nil
@@ -534,5 +551,5 @@ func (s *Service) AllowSwarm(ref string) bool {
 	}
 	// Late coordinator sweeps must not start new workers on behalf of
 	// a member whose graph has already ended.
-	return !s.graphMemberRef(ref)
+	return !s.deployingGraphLead(ref) && !s.graphMemberRef(ref)
 }

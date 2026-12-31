@@ -26,6 +26,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/lead/startref"
 )
 
 // Error is LeadError: a refusal with its HTTP status.
@@ -1894,6 +1895,9 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (*jsonx.Object, er
 			return nil, err
 		}
 		ref := AlmaRef(threadID)
+		if err := startref.Reserve(ctx, ref); err != nil {
+			return nil, err
+		}
 		s.lock()
 		child, err := s.addChild(l, &childRec{N: number, Ref: ref, Agent: agent, Title: title, Origin: "spawn", Brief: brief, Isolated: isolated}, "")
 		if err != nil {
