@@ -35,6 +35,8 @@ const (
 	Claude = "claude"
 	Pi     = "pi"
 	Codex  = "codex"
+	// Dsh (parse_dsh.go) is DeepSeek Harness / dsh-tui's v4 JSONL/zstd format.
+	Dsh = "dsh"
 	// Agy (parse_agy.go) is Antigravity's.
 
 	// OpenCode, Grok and CodeBuddy are the copies of an opencode, Grok Build or
@@ -49,7 +51,7 @@ const (
 // Transcript is HerdrTranscript: one session file.
 type Transcript struct {
 	Path string
-	// Format is Claude, Pi, Codex, Agy, OpenCode or Grok; "" is Claude.
+	// Format is Claude, Pi, Codex, Dsh, Agy, OpenCode or Grok; "" is Claude.
 	Format string
 	// Sidechain: a subagent's own file, where every line is a sidechain line.
 	Sidechain bool
@@ -170,6 +172,9 @@ func firstChunk(want int) int64 {
 }
 
 func (t *Transcript) readBefore(end int64, want int) (*Page, error) {
+	if t.format() == Dsh {
+		return t.readDshBefore(end, want)
+	}
 	f, err := os.Open(t.Path)
 	if err != nil {
 		return nil, err
@@ -520,8 +525,11 @@ var settingsBufs = sync.Pool{New: func() any { return new(struct{ tail, head []b
 func (t *Transcript) AgentSettings() (s *Settings, err error) {
 	defer guard(&err)
 	f := t.format()
-	if f != Claude && f != Pi && f != Codex && f != OpenCode && f != Grok && f != CodeBuddy && f != Agy {
+	if f != Claude && f != Pi && f != Codex && f != Dsh && f != OpenCode && f != Grok && f != CodeBuddy && f != Agy {
 		return &Settings{}, nil
+	}
+	if f == Dsh {
+		return t.dshAgentSettings()
 	}
 	// Nothing in the settings points into what was read.
 	scratch := settingsBufs.Get().(*struct{ tail, head []byte })
@@ -588,6 +596,8 @@ func (t *Transcript) parseSpan(src *span, tools map[string]*Item, base int64) []
 		return t.parsePi(src, tools)
 	case Codex:
 		return t.parseCodex(src, tools)
+	case Dsh:
+		return t.parseDsh(src, tools)
 	}
 	return t.parseClaude(src, tools, base)
 }
