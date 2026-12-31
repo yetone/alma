@@ -89,14 +89,33 @@ func (a *App) spBusy(key string) bool {
 	return (key != "" && a.generating[key]) || a.cmp.submitting
 }
 
+// spCurrentKey is the key the composer on screen is filed under: the
+// thread's id ("" is the home box's), or on the Herdr page the selected
+// pane's, which is "host:pane" (hdc_composer.go). herdr says which, since
+// the home box and a Herdr page with no pane both read "".
+func (a *App) spCurrentKey() (key string, herdr bool) {
+	if a.current != "" || !a.artHdMode() {
+		return a.current, false
+	}
+	if sel := a.hdcSelection(); sel != nil && sel.Pane.ID != "" {
+		return sel.HostID + ":" + sel.Pane.ID, true
+	}
+	return "", true
+}
+
 // spShortcut is the app:toggleWhisper listener. A recording that runs,
 // in this thread or one left behind, stops whatever this thread is doing.
 func (a *App) spShortcut() {
 	st := &a.sp
-	if !truthy(a.settingAt("whisper.enabled")) || st.phase != spRecording && a.spBusy(a.current) || st.phase == spInitializing || st.phase == spProcessing {
+	if !truthy(a.settingAt("whisper.enabled")) || st.phase == spInitializing || st.phase == spProcessing {
 		return
 	}
-	a.spToggle(a.current)
+	key, hd := a.spCurrentKey()
+	// a Herdr page with no pane picked has no box to record into
+	if st.phase != spRecording && (hd && key == "" || a.spBusy(key)) {
+		return
+	}
+	a.spToggle(key)
 }
 
 // spAway reports whether a recording (or its start or transcription)
@@ -123,9 +142,13 @@ func spRowMic(c *ui.Context, p *theme.Palette, size float32) sbInk {
 	return sbInk{b, p.Destructive}
 }
 
-// spOwnerTitle names the thread a recording runs for.
+// spOwnerTitle names the chat a recording runs for: a thread's title, or
+// the Herdr pane's name (its key is "host:pane", not a thread id).
 func (a *App) spOwnerTitle() string {
 	if k := a.sp.key; k != "" {
+		if hd := a.hdcSt(); hd.panes[k] != nil && hd.panes[k].sel != nil {
+			return hd.panes[k].sel.Pane.ConversationTitle()
+		}
 		if t := a.threadByID(k); t != nil && strings.TrimSpace(t.Title) != "" {
 			return t.Title
 		}
@@ -341,9 +364,31 @@ func (a *App) spStop() {
 	}()
 }
 
+// spHerdrBox is the Herdr composer a key names, if it is one: its draft
+// is in hdcState (hdc_composer.go), an Alma thread's is in a.draft. The
+// Herdr pane's box is made by s.draft(ps.key) every frame it shows, so a
+// key with a box there is a pane's; nil for a thread.
+func (a *App) spHerdrBox(key string) *hdcDraft {
+	hd := a.hdcSt()
+	if hd.drafts[key] != nil || hd.panes[key] != nil {
+		return hd.draft(key)
+	}
+	return nil
+}
+
 // spInsert is ChatComposer's onTranscript: input ? input + " " + text :
-// text, with the caret at the end.
+// text, with the caret at the end. A Herdr pane's box takes it the same
+// way, its draft and caret instead of the thread's (hdc_composer.go).
 func (a *App) spInsert(key, text string) {
+	if box := a.spHerdrBox(key); box != nil {
+		if box.text != "" {
+			box.text += " " + text
+		} else {
+			box.text = text
+		}
+		box.caret = utf8.RuneCountInString(box.text)
+		return
+	}
 	cur := a.draft[key]
 	if cur != "" {
 		cur += " " + text

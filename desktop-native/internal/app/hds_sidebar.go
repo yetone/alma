@@ -1793,6 +1793,11 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 				hdsOngoingMark(c, p, goal, loop) // hd_ongoing.go
 			})
 		}
+		if sel.Host != nil && cv.Pane.ID != "" && a.spRecordingIn(sel.Host.ID+":"+cv.Pane.ID) { // speech.go: dictation records into this pane's box, wherever you are
+			dimEl(line(ui.Row(c.Key("dictating-line")).Shrink(0).AlignItems(ui.Center))).Children(func() {
+				lit.lightAll(spRowMic(c, p, 12))
+			})
+		}
 		if !active && sel.Host != nil && cv.Pane.ID != "" && a.hdcSt().hasDraft(sel.Host.ID+":"+cv.Pane.ID) {
 			accW = 0
 			dimEl(line(ui.Row(c.Key("draft-line")).Shrink(0).AlignItems(ui.Center).Tooltip(i18n.T("sidebar.draft", "Unsent draft")))).Children(func() {
