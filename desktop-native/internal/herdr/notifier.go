@@ -238,7 +238,10 @@ func LastWords(items []WordsItem) string {
 // Alert is one desktop toast (HerdrDesktopAlert).
 type Alert struct {
 	// Key is one change of one pane.
-	Key      string
+	Key string
+	// MeshKey identifies a herdr-core terminal across the computers of one
+	// hc mesh ("<machine_id>|<terminal>"); "" when unknown.
+	MeshKey  string
 	Title    string
 	Subtitle string
 	Body     string
@@ -256,8 +259,12 @@ type Alert struct {
 }
 
 // doneSettle is how long a pane must stay done before it is told as
-// finished; a variable so tests can shorten it.
-var doneSettle = 2500 * time.Millisecond
+// finished; lastWordsDelay is how long fetchLastWords waits for the
+// transcript to land. Variables so tests can shorten them.
+var (
+	doneSettle     = 2500 * time.Millisecond
+	lastWordsDelay = 700 * time.Millisecond
+)
 
 // stillStatus tells whether pane id in s is still status.
 func stillStatus(s Snapshot, id string, status AgentStatus) bool {
@@ -271,7 +278,7 @@ func stillStatus(s Snapshot, id string, status AgentStatus) bool {
 
 func fetchLastWords(b *Backend, paneID string) string {
 	// The transcript lands a moment after the status turns.
-	time.Sleep(700 * time.Millisecond)
+	time.Sleep(lastWordsDelay)
 	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
 	defer cancel()
 	r, err := b.Get(ctx, "/api/herdr/chat?"+url.Values{"pane": {paneID}, "limit": {"12"}}.Encode())
@@ -330,7 +337,7 @@ func (n *Notifier) countBadge() {
 	total := 0
 	for id, s := range stores {
 		a := n.reg.Activity(id).State()
-		total += AttentionCount(s.State().Snapshot, &a)
+		total += AttentionCount(n.withoutMirrored(id, s.State().Snapshot), &a)
 	}
 	n.mu.Lock()
 	changed := total != n.last
@@ -339,6 +346,71 @@ func (n *Notifier) countBadge() {
 	if changed && n.badge != nil {
 		n.badge(total)
 	}
+}
+
+// ownMeshKeys are the mesh terminals another connected, live, online
+// computer serves as its own (electron/herdr/core-ids.ts). Computers whose
+// Herdr Cores are connected to each other (`hc machine add`) each list
+// every terminal of the mesh, so a paired computer and a local SSH machine
+// that is the same computer both see one chat. Its own computer tells the
+// user (and counts it), so its copies must not, or one finished turn would
+// be told twice (#1097). While the own computer isn't answering, the copy
+// still does. Built once per snapshot so many copies don't scan every
+// other store per pane.
+func (n *Notifier) ownMeshKeys(hostID string) map[string]bool {
+	n.mu.Lock()
+	stores := make([]*Store, 0, len(n.stores))
+	for id, s := range n.stores {
+		if id != hostID {
+			stores = append(stores, s)
+		}
+	}
+	n.mu.Unlock()
+	var keys map[string]bool
+	for _, s := range stores {
+		st := s.State()
+		if !st.Connected || !st.Live || !st.HerdrOnline {
+			continue
+		}
+		for _, q := range st.Snapshot.Panes {
+			if k, own := q.MeshKey(); own {
+				if keys == nil {
+					keys = map[string]bool{}
+				}
+				keys[k] = true
+			}
+		}
+	}
+	return keys
+}
+
+// withoutMirrored is s without the panes another live computer serves as
+// its own (ownMeshKeys), so the badge counts each mesh terminal once.
+func (n *Notifier) withoutMirrored(hostID string, s Snapshot) Snapshot {
+	var panes []Pane
+	var ownKeys map[string]bool
+	for i, p := range s.Panes {
+		if key, own := p.MeshKey(); key != "" && !own {
+			if ownKeys == nil {
+				ownKeys = n.ownMeshKeys(hostID)
+			}
+			if ownKeys[key] {
+				if panes == nil {
+					panes = make([]Pane, 0, len(s.Panes)-1)
+					panes = append(panes, s.Panes[:i]...)
+				}
+				continue
+			}
+		}
+		if panes != nil {
+			panes = append(panes, p)
+		}
+	}
+	if panes == nil {
+		return s
+	}
+	s.Panes = panes
+	return s
 }
 
 func (n *Notifier) watch(hostID string, store *Store) func() {
@@ -374,7 +446,20 @@ func (n *Notifier) watch(hostID string, store *Store) func() {
 			statuses[p.ID] = p.AgentStatus
 		}
 		mu.Unlock()
+		var ownKeys map[string]bool
 		for _, p := range fire {
+			// A copy of a terminal whose own computer is live is told by that
+			// computer; only one of the two alerts (#1097). Checked when the
+			// change is seen, so a copy still tells it if the own computer
+			// reconnects and primes its first snapshot during the settle.
+			if key, own := p.MeshKey(); key != "" && !own {
+				if ownKeys == nil {
+					ownKeys = n.ownMeshKeys(hostID)
+				}
+				if ownKeys[key] {
+					continue
+				}
+			}
 			label := ""
 			for _, h := range n.reg.State().Hosts {
 				if h.ID == hostID && h.Remote {
@@ -401,8 +486,9 @@ func (n *Notifier) watch(hostID string, store *Store) func() {
 				if !stillStatus(store.State().Snapshot, p.ID, p.AgentStatus) {
 					return
 				}
+				meshKey, _ := p.MeshKey()
 				a := Alert{
-					Key: hostID + ":" + p.ID + ":" + string(p.AgentStatus), Title: words.Title, Subtitle: words.Subtitle,
+					Key: hostID + ":" + p.ID + ":" + string(p.AgentStatus), MeshKey: meshKey, Title: words.Title, Subtitle: words.Subtitle,
 					Body: words.Status, CTA: i18n.T("herdr.notify.open", "Open"), Path: PaneRoute(hostID, p.ID),
 					HostID: hostID, PaneID: p.ID, NeedsYou: p.AgentStatus != StatusDone,
 				}
@@ -505,8 +591,18 @@ func (g *AlertGate) Allow(a Alert, focusedPath string) bool {
 			delete(g.said, k)
 		}
 	}
-	saidKey := a.Key + "\n" + a.StatusLabel + "\n" + a.Body
-	if _, ok := g.shown[a.Key]; ok {
+	// A mesh terminal is one pane on several computers: dedupe its alerts
+	// by the terminal, not by the host and pane id that named it (#1097).
+	dedupKey := a.Key
+	if a.MeshKey != "" {
+		status := "done"
+		if a.NeedsYou {
+			status = "blocked"
+		}
+		dedupKey = "\x00mesh:" + a.MeshKey + ":" + status
+	}
+	saidKey := dedupKey + "\n" + a.StatusLabel + "\n" + a.Body
+	if _, ok := g.shown[dedupKey]; ok {
 		return false
 	}
 	if _, ok := g.said[saidKey]; ok {
@@ -515,7 +611,7 @@ func (g *AlertGate) Allow(a Alert, focusedPath string) bool {
 	if focusedPath != "" && focusedPath == a.Path {
 		return false
 	}
-	g.shown[a.Key] = now
+	g.shown[dedupKey] = now
 	g.said[saidKey] = now
 	return true
 }

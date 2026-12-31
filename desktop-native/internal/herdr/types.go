@@ -122,8 +122,15 @@ type Pane struct {
 	ID          string
 	WorkspaceID string
 	TabID       string
-	Cwd         string
-	Agent       string
+	// TerminalID is the terminal's address on its herdr-core (`t7`, or
+	// `box/t7` when this computer reached it over `hc machine`); "" from
+	// the old herdr or an older Alma.
+	TerminalID string
+	// MachineID is the permanent id of the herdr-core the terminal lives
+	// on (electron/herdr/core-ids.ts); "" when the host's Alma doesn't say.
+	MachineID string
+	Cwd       string
+	Agent     string
 	// Title is terminal_title_stripped.
 	Title string
 	// TurnTitle is what the session's latest turn was about.
@@ -163,6 +170,24 @@ type Pane struct {
 	PermissionMode string
 	// Account is the login its agent runs on; empty on the default one.
 	Account AgentAccount
+}
+
+// MeshKey is the terminal's identity across the computers of one herdr-core
+// mesh: the core it lives on and its address there ("<machine_id>|<address>"),
+// as the phone keys it (electron/herdr/core-ids.ts). own is whether this
+// computer is the one it lives on. key is "" when the host's Alma doesn't
+// say (the old herdr, an older Alma).
+func (p Pane) MeshKey() (key string, own bool) {
+	if p.MachineID == "" || p.TerminalID == "" {
+		return "", false
+	}
+	if i := strings.IndexByte(p.TerminalID, '/'); i >= 0 {
+		if addr := p.TerminalID[i+1:]; addr != "" {
+			return p.MachineID + "|" + addr, false
+		}
+		return "", false
+	}
+	return p.MachineID + "|" + p.TerminalID, true
 }
 
 // PaneUsageLimit mirrors the server's usage_limit pane field.
@@ -376,6 +401,7 @@ func ParseSnapshot(v any) Snapshot {
 		}
 		s.Panes = append(s.Panes, Pane{
 			ID: id, WorkspaceID: ws, TabID: tab,
+			TerminalID: jstr(p, "terminal_id"), MachineID: jstr(p, "machine_id"),
 			Cwd: jstr(p, "cwd"), Agent: jstr(p, "agent"), Title: notPastePlaceholder(jstr(p, "terminal_title_stripped")),
 			TurnTitle: notPastePlaceholder(jstr(p, "turn_title")), Label: strings.TrimSpace(jstr(p, "label")), AgentStatus: ParseStatus(p["agent_status"]),
 			SessionAgent: jstr(sess, "agent"), SessionKind: jstr(sess, "kind"), SessionID: jstr(sess, "value"),
