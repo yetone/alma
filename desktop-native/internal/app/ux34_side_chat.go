@@ -591,6 +591,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 	if (strings.TrimSpace(text) == "" && len(atts) == 0) || model == "" {
 		return false
 	}
+	a.poCancel("chat:"+draftKey, true)
 	question := ux34NameOf(text) // before a reference turns into its link
 	text = a.cmpRefMaterialize(draftKey, text)
 	a.cmpRefSent(draftKey)

@@ -203,6 +203,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				if a.spTextKey(k) { // toggleWhisper over the editor's paste (speech.go)
 					return true
 				}
+				if a.poTextKey(k, key, cur, busy) { // optimizePrompt over the focused composer (prompt_optimize.go)
+					return true
+				}
 				if a.stashListKey(k, key) { // the open stash list (composer_stash.go)
 					return true
 				}

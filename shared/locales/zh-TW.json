@@ -2372,6 +2372,10 @@
                 "label": "暫存訊息",
                 "description": "把正在寫的訊息先放到一邊，或把它取回來"
             },
+            "optimizePrompt": {
+                "label": "優化提示詞",
+                "description": "將輸入框中的草稿改寫為更清晰的提示詞"
+            },
             "commandPalette": {
                 "label": "指令面板",
                 "description": "開啟或關閉指令面板"

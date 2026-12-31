@@ -171,6 +171,7 @@ func (a *App) ux34DropDraft(key string) {
 		return
 	}
 	a.uxDraftForget(key)
+	a.poDeleteSlot("chat:" + key)
 	delete(a.cmp.atts, key)
 	delete(a.cmp.effort, key)
 	delete(a.cmp.fast, key)

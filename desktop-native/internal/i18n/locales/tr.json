@@ -2368,6 +2368,10 @@
         "label": "Mesayı Geçici Sakla",
         "description": "Yazılan mesayı geçici olarak yanına koy veya geri getir"
       },
+      "optimizePrompt": {
+        "label": "İstek optimize et",
+        "description": "Taslak metni daha net bir isteme yeniden yaz"
+      },
       "commandPalette": {
         "label": "Komut Paleti",
         "description": "Komut paletini aç veya kapat"

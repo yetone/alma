@@ -48,6 +48,7 @@ var kbSConfigs = []kbSConfig{
 	{"goBack", "goBack", "Back", "Return to the previous page in history", "Cmd+[", "Ctrl+["},
 	{"goForward", "goForward", "Forward", "Go to the next page in history", "Cmd+]", "Ctrl+]"},
 	{"stashPrompt", "stashPrompt", "Stash message", "Put the message being written aside, or bring it back", "Cmd+S", "Ctrl+S"},
+	{"optimizePrompt", "optimizePrompt", "Optimize prompt", "Rewrite the composer draft into a clearer prompt", "Cmd+Alt+P", "Ctrl+Alt+P"},
 	{"commandPalette", "commandPalette", "Command palette", "Open or close the command palette", "Cmd+K", "Ctrl+K"},
 	{"modelPicker", "modelPicker", "Choose model", "Open the composer's model menu", "Cmd+Shift+M", "Ctrl+Shift+M"},
 	{"reasoningEffort", "reasoningEffort", "Reasoning effort", "Step to the next reasoning level", "Cmd+Shift+E", "Ctrl+Shift+E"},
@@ -97,7 +98,7 @@ var kbSGroups = []struct {
 	{"chats", "Chats", []string{"newChatThread", "newChatWithoutProject", "newLocalChat", "quickChat", "sideChat", "searchThreads",
 		"nextThread", "previousThread", "favoriteThread", "settleThread", "archiveConversation", "deleteConversation",
 		"regenerateTitle", "copyThreadReference"}},
-	{"writing", "Writing", []string{"sendMessage", "focusInput", "stashPrompt", "modelPicker", "reasoningEffort", "workspacePicker",
+	{"writing", "Writing", []string{"sendMessage", "focusInput", "stashPrompt", "optimizePrompt", "modelPicker", "reasoningEffort", "workspacePicker",
 		"toggleWhisper", "previousTurn", "nextTurn", "retryTurn"}},
 	{"project", "Project", []string{"filePicker", "projectSearch", "branchPicker", "previousWorktree", "copyPRNumber", "openInEditor",
 		"runAction"}},
@@ -111,7 +112,7 @@ var kbSGroups = []struct {
 // rows keep the description, the others are the name alone.
 var kbSExplain = map[string]bool{
 	"newLocalChat": true, "sideChat": true, "settleThread": true, "archiveConversation": true, "copyThreadReference": true,
-	"stashPrompt": true, "reasoningEffort": true, "previousTurn": true, "nextTurn": true, "retryTurn": true, "previousWorktree": true,
+	"stashPrompt": true, "optimizePrompt": true, "reasoningEffort": true, "previousTurn": true, "nextTurn": true, "retryTurn": true, "previousWorktree": true,
 	"runAction": true, "switchSidebar": true, "toggleArtifacts": true, "toggleDockFill": true, "cycleTheme": true,
 }
 

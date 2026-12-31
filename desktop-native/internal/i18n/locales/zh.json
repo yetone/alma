@@ -2378,6 +2378,10 @@
                 "label": "暂存消息",
                 "description": "把正在写的消息先放到一边，或把它取回来"
             },
+            "optimizePrompt": {
+                "label": "优化提示词",
+                "description": "将输入框中的草稿改写为更清晰的提示词"
+            },
             "commandPalette": {
                 "label": "命令面板",
                 "description": "打开或关闭命令面板"

@@ -997,6 +997,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 		can := d.canSend() && !cr.busy
 		a.hdsLazySubmit(cr, sel)
 		if can && d.text == "" { // it went
+			a.poCancel("herdr:"+ps.key, true)
 			a.cmpSetExpanded(cmpExpandHdc(ps.key), false)
 		}
 	}
@@ -1063,6 +1064,9 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 				OnTextKey(func(k ui.TextKey) bool {
 					if k.Composing() {
 						return false
+					}
+					if a.poHerdrTextKey(k, ps, d) {
+						return true
 					}
 					if commandsOpen {
 						n := len(matches)
@@ -1137,7 +1141,7 @@ func (a *App) hdsLazyComposer(c *ui.Context, p *theme.Palette, sel hdsSel, cr *h
 					a.hdsAccountChip(c, p, cr)
 				}
 				ui.Box(c.Key("spacer")).Grow(1)
-				a.hdcPromptOptAction(c, p, ps.key, d)
+				a.hdcPromptOptAction(c, p, ps, d)
 				a.hdcSendButton(c, p, d, false, expanded, submit)
 			})
 		})

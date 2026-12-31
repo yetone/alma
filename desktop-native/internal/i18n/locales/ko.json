@@ -2380,6 +2380,10 @@
                 "label": "메시지 임시 저장",
                 "description": "작성 중인 메시지를 잠시 치워 두거나 다시 가져와요"
             },
+            "optimizePrompt": {
+                "label": "프롬프트 최적화",
+                "description": "입력창의 초안을 더 명확한 프롬프트로 다듬어요"
+            },
             "commandPalette": {
                 "label": "명령 팔레트",
                 "description": "명령 팔레트를 열거나 닫아요"

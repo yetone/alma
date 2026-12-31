@@ -766,6 +766,9 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 					if k.Composing() {
 						return false
 					}
+					if a.poHerdrTextKey(k, ps, d) {
+						return true
+					}
 					st, en := k.Selection()
 					if a.ux1HerdrPromptKey(ps, k.Key, k.Mods, k.Text()) { // 1–9 / Esc answer the agent's question (ux1_keys.go)
 						return true
@@ -873,7 +876,7 @@ func (a *App) hdcComposer(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 				hdcAccountName(c, p, pane.Account)           // hds_accounts.go
 				ui.Box(c.Key("spacer")).Grow(1)
 				hdcContextMeter(c, p, st.Settings, onCompact)
-				a.hdcPromptOptAction(c, p, ps.key, d)
+				a.hdcPromptOptAction(c, p, ps, d)
 				a.hdcSendButton(c, p, d, pane.AgentStatus == "working", expanded, func() {
 					d.interrupt = a.hdcInterrupts(false, pane.AgentStatus == "working")
 					submit()

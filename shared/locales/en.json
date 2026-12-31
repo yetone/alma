@@ -2380,6 +2380,10 @@
                 "label": "Stash message",
                 "description": "Put the message being written aside, or bring it back"
             },
+            "optimizePrompt": {
+                "label": "Optimize prompt",
+                "description": "Rewrite the composer draft into a clearer prompt"
+            },
             "commandPalette": {
                 "label": "Command palette",
                 "description": "Open or close the command palette"

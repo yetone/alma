@@ -2358,6 +2358,10 @@
                 "label": "メッセージを一時保存",
                 "description": "書きかけのメッセージを脇に置く、または呼び戻す"
             },
+            "optimizePrompt": {
+                "label": "プロンプトを最適化",
+                "description": "入力欄の下書きをより明確なプロンプトに書き換える"
+            },
             "commandPalette": {
                 "label": "コマンドパレット",
                 "description": "コマンドパレットを開く・閉じる"

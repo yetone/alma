@@ -257,6 +257,25 @@ func (s *Service) TextParts(ctx context.Context, providerID, modelID, instructio
 	return res.Text(), true, nil
 }
 
+// Stream is streamText({ model, instructions, messages: [{ role: 'user',
+// content: prompt }] }) with the model Model builds. ok is false for Node's
+// null model; ErrNode is returned before any request leaves the process.
+func (s *Service) Stream(ctx context.Context, providerID, modelID, instructions, prompt string, u Usage) (res *ai.StreamTextResult, ok bool, err error) {
+	m, err := s.Model(ctx, providerID, modelID, u)
+	if err != nil || m == nil {
+		return nil, false, err
+	}
+	r := ai.StreamText(ctx, ai.StreamTextOptions{
+		Model: m,
+		PromptOptions: ai.PromptOptions{
+			Instructions: ai.InstructionsText(instructions),
+			Messages:     []ai.ModelMessage{{Role: "user", Content: prompt}},
+		},
+		Internal: s.Internal,
+	})
+	return r, true, nil
+}
+
 func (s *Service) generateMsg(ctx context.Context, providerID, modelID, instructions string, msg ai.ModelMessage, maxOutputTokens, maxRetries *int, headers map[string]string, u Usage, ready func()) (*ai.GenerateTextResult, bool, error) {
 	m, err := s.Model(ctx, providerID, modelID, u)
 	if err != nil || m == nil {

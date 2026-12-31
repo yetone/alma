@@ -524,6 +524,9 @@ import {
     PROMPT_OPTIMIZE_NO_MODEL,
     PROMPT_OPTIMIZE_TIMEOUT_MESSAGE,
     PROMPT_OPTIMIZE_TIMEOUT_MS,
+    buildPromptOptimizeUserMessage,
+    consumePromptOptimizeStream,
+    extractPromptOptimizeTurns,
     promptOptimizeInput,
     promptOptimizeInstructions,
     promptOptimizeOutput,
@@ -41506,6 +41509,9 @@ ${memoryList}`;
         const input = promptOptimizeInput(req.body);
         if (!input) return res.status(400).json({ error: 'prompt is required' });
 
+        const accept = typeof req.headers.accept === 'string' ? req.headers.accept.toLowerCase() : '';
+        const wantsStream = input.stream === true || accept.includes('text/event-stream');
+
         const controller = new AbortController();
         let timedOut = false;
         let clientClosed = false;
@@ -41520,6 +41526,21 @@ ${memoryList}`;
             }
         };
         res.on('close', onClose);
+
+        let sseStarted = false;
+        const startSSE = () => {
+            if (sseStarted || res.writableEnded || clientClosed) return;
+            sseStarted = true;
+            res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.setHeader('Connection', 'keep-alive');
+            res.flushHeaders();
+        };
+        const sendSSE = (payload: Record<string, unknown>) => {
+            if (res.writableEnded || clientClosed) return;
+            startSSE();
+            res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        };
 
         try {
             const resolved = await resolvePromptOptimizeModel({
@@ -41538,10 +41559,45 @@ ${memoryList}`;
                 if (!res.writableEnded) res.status(400).json({ error: PROMPT_OPTIMIZE_NO_MODEL });
                 return;
             }
+
+            let recentTurns: ReturnType<typeof extractPromptOptimizeTurns> = [];
+            if (input.mode === 'chat' && input.threadId) {
+                try {
+                    const rows = databaseService.getRecentActiveMessages(input.threadId, 16);
+                    recentTurns = extractPromptOptimizeTurns(rows);
+                } catch {
+                    recentTurns = [];
+                }
+            }
+            const instructions = promptOptimizeInstructions(input.mode);
+            const userMessage = buildPromptOptimizeUserMessage(input, recentTurns);
+
+            if (wantsStream) {
+                const result = streamText({
+                    model: resolved.model,
+                    instructions,
+                    messages: [{ role: 'user', content: userMessage }],
+                    abortSignal: controller.signal,
+                    onError: () => {},
+                });
+                await consumePromptOptimizeStream({
+                    fullStream: result.fullStream as AsyncIterable<{ type: string; text?: string; delta?: string; error?: unknown }>,
+                    originalPrompt: input.prompt,
+                    modelString: resolved.modelString,
+                    isAborted: () => res.writableEnded || clientClosed,
+                    isTimedOut: () => timedOut,
+                    emit: event => sendSSE(event as Record<string, unknown>),
+                });
+                if (!res.writableEnded && !clientClosed) {
+                    res.end();
+                }
+                return;
+            }
+
             const result = await generateText({
                 model: resolved.model,
-                instructions: promptOptimizeInstructions(input.mode),
-                messages: [{ role: 'user', content: input.prompt }],
+                instructions,
+                messages: [{ role: 'user', content: userMessage }],
                 abortSignal: controller.signal,
             });
             if (res.writableEnded || clientClosed) return;
@@ -41553,7 +41609,12 @@ ${memoryList}`;
             if (res.writableEnded || clientClosed) return;
             const msg = timedOut ? PROMPT_OPTIMIZE_TIMEOUT_MESSAGE : error?.message || 'Failed to optimize prompt';
             console.error('Error optimizing prompt:', error);
-            res.status(500).json({ error: msg });
+            if (wantsStream) {
+                sendSSE({ error: msg });
+                res.end();
+            } else {
+                res.status(500).json({ error: msg });
+            }
         } finally {
             clearTimeout(timer);
             res.off('close', onClose);

@@ -2367,6 +2367,10 @@
                 "label": "Cất tin nhắn",
                 "description": "Để riêng tin nhắn đang viết, hoặc lấy lại"
             },
+            "optimizePrompt": {
+                "label": "Tối ưu lời nhắc",
+                "description": "Viết lại bản nháp trong ô nhập thành lời nhắc rõ ràng hơn"
+            },
             "commandPalette": {
                 "label": "Bảng lệnh",
                 "description": "Mở hoặc đóng bảng lệnh"

@@ -5598,6 +5598,43 @@ export class DatabaseService {
     }
 
     /**
+     * Bounded recent active-path retrieval (oldest-first among the last `limit`
+     * top-level messages). Used by prompt optimization so long threads never
+     * deserialize their full history.
+     */
+    getRecentActiveMessages(threadId: string, limit = 16): ChatMessage[] {
+        if (!this.db || !threadId || limit <= 0) return [];
+        const thread = this.getThreadById(threadId);
+        if (!thread) return [];
+        const meta = thread.metadata as Record<string, unknown> | null | undefined;
+        if (meta !== undefined && meta !== null && (typeof meta !== 'object' || Array.isArray(meta))) {
+            return [];
+        }
+        if (meta && Object.prototype.hasOwnProperty.call(meta, 'activePath')) {
+            const path = meta.activePath;
+            if (!Array.isArray(path)) return [];
+            const ids = path.filter((id): id is string => typeof id === 'string' && id.length > 0);
+            const tailIds = ids.slice(-limit);
+            if (tailIds.length === 0) return [];
+            const rows = this.db
+                .select()
+                .from(chatMessages)
+                .where(and(eq(chatMessages.threadId, threadId), isNull(chatMessages.parentToolCallId), inArray(chatMessages.id, tailIds)))
+                .all();
+            const byId = new Map(rows.map(row => [row.id, row]));
+            return tailIds.flatMap(id => (byId.has(id) ? [byId.get(id)!] : []));
+        }
+        return this.db
+            .select()
+            .from(chatMessages)
+            .where(and(eq(chatMessages.threadId, threadId), isNull(chatMessages.parentToolCallId)))
+            .orderBy(desc(chatMessages.timestamp), desc(chatMessages.id))
+            .limit(limit)
+            .all()
+            .reverse();
+    }
+
+    /**
      * Fetch only the newest message of a thread. Startup recovery inspects just
      * the last message of recently-active threads — loading the whole thread
      * (every multi-MB JSON row) for that check froze the main process at launch.

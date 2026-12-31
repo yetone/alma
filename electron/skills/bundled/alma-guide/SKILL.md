@@ -76,6 +76,7 @@ don't go on to read Alma's own program files or change other settings.
   - While Alma is answering, a new message is queued; **Steer** ("Send now")
     injects it into the running response instead. Stop generation stops it.
   - Cmd/Ctrl+S **stashes** the message being written and brings it back.
+  - Cmd/Ctrl+Alt+P **optimizes** the prompt draft in the focused composer (press again to cancel).
   - `/compact` compresses the conversation history to save tokens; `/fast`
     turns Fast on or off for models that have it.
   - The small ring by the composer is **Context Usage**: how full the
@@ -236,6 +237,7 @@ The search field at the top of Settings filters sections by name.
 | Next thread / Previous thread | Ctrl+Tab / Ctrl+Shift+Tab |
 | Back / Forward | Cmd+[ / Cmd+] |
 | Stash message | Cmd+S |
+| Optimize prompt | Cmd+Alt+P |
 | Command palette | Cmd+K |
 | Choose model | Cmd+Shift+M |
 | Reasoning effort | Cmd+Shift+E |

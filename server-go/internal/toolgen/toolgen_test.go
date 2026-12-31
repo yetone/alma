@@ -303,3 +303,37 @@ func TestSessionHeaderWire(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestStreamTextDeltasAndMissingProvider(t *testing.T) {
+	srv, _ := upstream(t, func(path, body string) (string, string, int) {
+		sse := "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n" +
+			"data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\n" +
+			"data: {\"choices\":[{\"finish_reason\":\"stop\"}]}\n\n" +
+			"data: [DONE]\n\n"
+		return "text/event-stream", sse, 200
+	})
+	svc, db := newService(t)
+	add(t, db, "p1", "custom", "k1", srv.URL+"/v1", "", "")
+	res, ok, err := svc.Stream(context.Background(), "p1", "gpt-4o-mini", "sys", "hi", Usage{Purpose: "tool", MinReasoning: true})
+	if err != nil || !ok || res == nil {
+		t.Fatalf("Stream failed: res=%v ok=%v err=%v", res, ok, err)
+	}
+	var got strings.Builder
+	for part := range res.FullStream() {
+		if part.Type == "text-delta" {
+			got.WriteString(part.Text)
+		}
+	}
+	if err := res.Err(); err != nil {
+		t.Fatalf("res.Err() = %v", err)
+	}
+	if got.String() != "Hello world" {
+		t.Fatalf("streamed text = %q, want %q", got.String(), "Hello world")
+	}
+
+	// Missing provider returns ok=false, err=nil.
+	res2, ok2, err2 := svc.Stream(context.Background(), "missing", "m", "sys", "hi", Usage{Off: true})
+	if err2 != nil || ok2 || res2 != nil {
+		t.Fatalf("expected missing provider -> nil,false,nil; got %v,%v,%v", res2, ok2, err2)
+	}
+}

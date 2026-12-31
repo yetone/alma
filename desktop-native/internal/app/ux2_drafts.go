@@ -113,6 +113,7 @@ func (a *App) uxDraftSave(key, text string) {
 // alike (T3Code #29564): it has no composer to come back to.
 func (a *App) uxDraftForget(key string) {
 	delete(a.draft, key)
+	a.poDeleteSlot("chat:" + key)
 	d := a.uxDrafts()
 	if _, ok := d.all[key]; !ok {
 		return
