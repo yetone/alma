@@ -75,14 +75,33 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 	}
 	s.deploying[x.ID] = true
 	defer delete(s.deploying, x.ID)
+	lead := str(b.Val("lead"))
+	if lead != "" {
+		if err := s.reserveLead(x, lead); err != nil {
+			return nil, err
+		}
+		defer delete(s.deployingLead, x.ID)
+	}
 	members := s.members(x)
 	var cmd *Unit
 	hasScout := false
+	var graph *GraphRun
+	var rounds []*Round
+	if x.Formation == "graph" {
+		if b.Val("scoutOnly") == true {
+			return nil, lerr(400, "a graph follows its own dependencies; deploy without --scout-only")
+		}
+		graph, rounds, err = s.graphRun(x)
+		if err != nil {
+			return nil, err
+		}
+		graph.PendingLead = true
+	}
 	for _, m := range members {
 		if cmd == nil && m.unit.Role == "cmd" {
 			cmd = m.unit
 		}
-		if m.unit.Role == "sco" {
+		if m.unit.Role == "sco" && graph == nil {
 			hasScout = true
 		}
 	}
@@ -105,12 +124,16 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 	taken := map[string]int{}
 	fighting := []*Member{}
 	for _, m := range members {
-		if m.unit.Role == "cmd" {
+		if m.unit.Role == "cmd" || graph != nil && !slices.ContainsFunc(graph.Nodes, func(n GraphStep) bool { return n.UnitID == m.unit.ID }) {
 			continue
 		}
 		base := ""
 		forceLocal := orders.Base == "here"
-		if !forceLocal && m.unit.Computer == nil && m.unit.Agent != "alma" {
+		coding := m.unit.Agent != "alma"
+		if graph != nil {
+			coding = slices.ContainsFunc(graph.Nodes, func(n GraphStep) bool { return n.UnitID == m.unit.ID && n.Agent != "alma" })
+		}
+		if !forceLocal && m.unit.Computer == nil && coding {
 			if orders.Base != "" && orders.Base != "auto" {
 				for _, c := range computers {
 					if c.ID == orders.Base || strings.EqualFold(c.Label, orders.Base) {
@@ -139,6 +162,22 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		mem := s.newMember(m.unit, m.slot, base)
 		if forceLocal {
 			mem.Base = ""
+		}
+		if graph != nil {
+			assigned, first := mem.Base, true
+			for i := range graph.Nodes {
+				n := &graph.Nodes[i]
+				if n.UnitID != mem.UnitID {
+					continue
+				}
+				if n.Agent != "alma" {
+					n.Base = assigned
+				}
+				if first {
+					n.assign(mem)
+					first = false
+				}
+			}
 		}
 		fighting = append(fighting, mem)
 	}
@@ -177,8 +216,13 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		Board:     board, Members: fighting, Rounds: []*Round{}, Conflicts: []*Conflict{}, Asks: []*Ask{}, Feed: []FeedItem{},
 		Estimate: &est,
 	}
+	op.Formation = x.Formation
+	if graph != nil {
+		op.Graph, op.Rounds = graph, rounds
+		est = estimate(rounds, units, nil)
+		s.feed(op, "plan", s.commanderOf(op), "", dataOf("rounds", len(rounds), "conflicts", 0), "")
+	}
 	title := x.Name + ": " + cut(firstLine(task), 60)
-	lead := str(b.Val("lead"))
 	byAlma := cmd == nil || cmd.Agent == "alma"
 	if lead != "" {
 		byAlma = almaLed(lead)
@@ -254,7 +298,10 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		}
 		s.st.Ops = append(active, ended...)
 	}
-	s.save()
+	if err := s.save(); graph != nil && err != nil {
+		op.State, op.Summary = "ended", "could not save graph operation"
+		return nil, err
+	}
 	s.start()
 	if threadID != "" {
 		model, effort := "", ""
@@ -271,6 +318,12 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 			if o, ok := jsonx.AsObject(body); ok && o.Val("error") != nil {
 				msg = jsonx.ToString(o.Val("error"))
 			}
+			if graph != nil {
+				graph.PendingLead = false
+				s.setPaused(op, true, "halt", "")
+				s.feed(op, "state", s.commanderOf(op), msg, dataOf("state", "error"), "")
+				s.save()
+			}
 			// The operation is already on disk. An in-process caller can
 			// still track this commander if the first turn failed.
 			return op, lerr(status, "the commander's chat was made ("+lead+") but did not start: "+msg)
@@ -281,6 +334,21 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 		s.keepTells()
 		s.goBg(func() { s.FlushTells(context.Background()) })
 		s.startTellRetry()
+	}
+	if graph != nil {
+		graph.PendingLead = false
+		if op.Phase == "briefing" && s.host.Notify != nil {
+			d := jsonx.NewObject()
+			d.Set("legionOp", op.ID)
+			d.Set("legionBrief", "1")
+			s.host.Notify(op.Lead, x.Name, cut(firstLine(op.Task), 120), d)
+		}
+		if err := s.advanceGraph(op); err != nil {
+			// The operation ID is durable even if the first dispatch
+			// could not be saved. Board can keep its link on failure.
+			s.setPaused(op, true, "halt", "")
+			return op, err
+		}
 	}
 	out := jsonx.NewObject()
 	out.Set("op", op)
@@ -307,6 +375,16 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 		return nil, lerr(409, "operation "+op.ID+" has ended ("+op.State+")")
 	}
 	x := s.squadOf(op)
+	if op.Graph != nil {
+		if s.debriefing[op.ID] {
+			return nil, lerr(409, "the objectives are already being checked")
+		}
+		if _, ended := b.Val("end").(string); !ended && b.Val("end") != true {
+			if op.Paused || !op.Graph.complete() {
+				return nil, lerr(409, "resume the operation and approve every graph node before debriefing")
+			}
+		}
+	}
 	var rework []string
 	switch v := b.Val("rework").(type) {
 	case []any:
@@ -318,6 +396,9 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			rework = []string{strings.ToLower(v)}
 		}
 	}
+	if op.Graph != nil && len(rework) > 0 {
+		return nil, graphOnlyError()
+	}
 	why := str(b.Val("why"))
 	for _, c := range rework {
 		if m := memberOf(op, c); m != nil {
@@ -326,7 +407,7 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			op.Reworks.set(c, op.Reworks.num(c)+1)
 		}
 	}
-	if b.Val("signoff") == true {
+	if op.Graph == nil && b.Val("signoff") == true {
 		op.SignedOff = true
 	}
 	endWhy, ended := "", false
@@ -344,15 +425,36 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 	// --lost with --end: given up on, a loss; --end alone: stopped by hand.
 	gaveUp := ended && b.Val("lost") == true
 	runs := []ObjectiveRun{}
-	if !ended && x != nil {
+	var changes *Changes
+	var rollback func()
+	var stopRefs []string
+	if x != nil && (!ended || op.Graph != nil) {
 		objectives, cwd := slices.Clone(x.Objectives), x.Cwd
+		graph := op.Graph != nil
 		s.debriefing[op.ID] = true
 		s.unlocked(func() {
-			for _, o := range objectives {
-				runs = append(runs, s.runObjective(cwd, o))
+			if !ended {
+				for _, o := range objectives {
+					runs = append(runs, s.runObjective(cwd, o))
+				}
+			}
+			// Keep the terminal state private until it can be persisted.
+			if graph && s.host.Changes != nil {
+				changes, _ = s.host.Changes(ctx, cwd)
 			}
 		})
 		delete(s.debriefing, op.ID)
+		if graph && (!ended && op.Paused || op.State != "active" || !slices.Equal(x.Objectives, objectives)) {
+			return nil, lerr(409, "operation or objectives changed during debrief")
+		}
+	}
+	if op.Graph != nil {
+		rollback = s.graphRollback(op)
+		if b.Val("signoff") == true {
+			op.SignedOff = true
+		}
+	}
+	if !ended && x != nil {
 		op.Debriefs = append(op.Debriefs, Debrief{At: s.now(), Runs: runs})
 		// A green objective takes its region.
 		if op.Board != nil {
@@ -386,6 +488,9 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 		switch {
 		case won:
 			op.State = "won"
+			if op.Graph != nil && op.Summary == "" {
+				op.Summary = op.Graph.deliverySummary()
+			}
 		case gaveUp:
 			op.State = "lost"
 		default:
@@ -394,6 +499,9 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 		op.EndedAt = &now
 		if ended {
 			op.Summary = cut(endWhy, 2000)
+			if op.Graph != nil {
+				stopRefs = s.endGraph(op)
+			}
 		}
 		for _, m := range op.Members {
 			if n := len(m.Segments); n > 0 && m.Segments[n-1].To == nil {
@@ -406,7 +514,13 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			}
 		}
 		var units []*Unit
-		if x != nil {
+		if op.Graph != nil {
+			// Credit the deployed squad, even if the roster for next time
+			// has already changed. Unassigned reserves did not participate.
+			if u := s.unit(op.Graph.CommanderID); u != nil {
+				units = append(units, u)
+			}
+		} else if x != nil {
 			for _, m := range s.members(x) {
 				units = append(units, m.unit)
 			}
@@ -475,7 +589,9 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 				op.Mvp = mvpOf(units, op)
 			}
 		}
-		if x != nil && s.host.Changes != nil {
+		if op.Graph != nil {
+			op.Changes = changes
+		} else if x != nil && s.host.Changes != nil {
 			cwd := x.Cwd
 			var ch *Changes
 			s.unlocked(func() {
@@ -487,6 +603,25 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			op.Changes = ch
 		}
 		s.feed(op, "debrief", op.Mvp, endWhy, dataOf("state", op.State), "")
+		s.dropTells(op)
+	} else {
+		failed := 0
+		for _, r := range runs {
+			if !r.OK {
+				failed++
+			}
+		}
+		s.feed(op, "debrief", "", "", dataOf("failed", failed, "of", len(runs)), "")
+	}
+	if err := s.save(); err != nil && rollback != nil {
+		rollback()
+		return nil, err
+	}
+	if won || ended {
+		if len(stopRefs) > 0 && s.host.StopTurn != nil {
+			lead := op.Lead
+			s.goBg(func() { s.endTurns(context.Background(), s.activeGraphRefs(lead, stopRefs)) })
+		}
 		if s.host.Notify != nil {
 			title := "Legion"
 			if x != nil {
@@ -502,20 +637,10 @@ func (s *Service) Debrief(ctx context.Context, b *jsonx.Object) (any, error) {
 			data.Set("legionOp", op.ID)
 			s.host.Notify(op.Lead, title, body+cut(firstLine(op.Task), 100), data)
 		}
-		s.dropTells(op)
 		if op.stopped() {
 			s.letGo(op, true)
 		}
-	} else {
-		failed := 0
-		for _, r := range runs {
-			if !r.OK {
-				failed++
-			}
-		}
-		s.feed(op, "debrief", "", "", dataOf("failed", failed, "of", len(runs)), "")
 	}
-	s.save()
 	mvp := op.Mvp
 	text := debriefText(op, runs, promoted, mvp)
 	if !ended && x != nil && !won {
@@ -539,6 +664,7 @@ func (s *Service) Start() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.goBg(s.mapOld)
+	s.goBg(s.recoverGraphs)
 	s.start()
 	if len(s.st.Tells) > 0 {
 		// Left over from before a restart.
@@ -670,14 +796,39 @@ func (s *Service) Tick(ctx context.Context) {
 	}
 	for _, op := range active {
 		var kids []LeadChild
+		// A deleted thread is absent from a successful Lead status. Only
+		// check refs known before yielding: a concurrent launch may have
+		// completed after the host took its snapshot.
+		var expected []string
+		if op.Graph != nil {
+			for _, n := range op.Graph.Nodes {
+				if !n.Commander && n.State == "running" && n.Ref != "" {
+					expected = append(expected, n.Ref)
+				}
+			}
+		}
+		var known bool
 		if s.host.LeadStatus != nil {
 			lead := op.Lead
-			s.unlocked(func() { kids, _ = s.host.LeadStatus(ctx, lead) })
+			s.unlocked(func() { kids, known = s.host.LeadStatus(ctx, lead) })
 		}
 		if op.State != "active" || op.Members == nil {
 			continue
 		}
+		if known {
+			for _, ref := range expected {
+				if !slices.ContainsFunc(kids, func(c LeadChild) bool { return c.Ref == ref }) {
+					kids = append(kids, LeadChild{Ref: ref, State: "missing"})
+				}
+			}
+		}
+		failed := false
 		for _, c := range kids {
+			// The graph records refs when Lead acknowledges an attempt. A
+			// matching title alone could belong to a retired attempt.
+			if op.Graph != nil && op.Graph.running(c.Ref) == nil {
+				continue
+			}
 			var m *Member
 			for _, y := range op.Members {
 				if y.Ref == c.Ref {
@@ -706,10 +857,21 @@ func (s *Service) Tick(ctx context.Context) {
 			if stepMember(m, st, now) {
 				dirty = true
 				s.onMemberState(op, m, prev, c.LastReply)
+				if op.Graph != nil && s.graphMemberState(op, m, c.LastReply) {
+					failed = true
+				}
 			}
 		}
 		if costDue && s.host.CostOf != nil && s.pollCost(ctx, op) {
 			dirty = true
+		}
+		if s.graphTimeExpired(op) {
+			dirty = true
+		}
+		if failed {
+			// A different, independent node may have been waiting for the
+			// same member. Its failed sibling must not block it forever.
+			s.advanceGraph(op)
 		}
 		if s.watchMembers(op) {
 			dirty = true
@@ -750,10 +912,23 @@ func (s *Service) pollCost(ctx context.Context, op *Op) bool {
 		return v
 	}
 	for _, m := range slices.Clone(op.Members) {
-		if m.Ref == "" {
-			continue
+		var v *float64
+		if op.Graph != nil {
+			// Sending a node back creates another conversation. Its spend
+			// must not replace what the unit already spent on earlier work.
+			var sum float64
+			for _, ref := range op.Graph.refs(m.UnitID) {
+				if cost := c(ref); cost != nil {
+					sum += *cost
+				}
+			}
+			if sum > m.Cost {
+				v = &sum
+			}
+		} else if m.Ref != "" {
+			v = c(m.Ref)
 		}
-		if v := c(m.Ref); v != nil && abs(*v-m.Cost) >= 0.005 {
+		if v != nil && abs(*v-m.Cost) >= 0.005 {
 			m.Cost = round2(*v)
 			dirty = true
 		}
@@ -771,8 +946,13 @@ func (s *Service) pollCost(ctx context.Context, op *Op) bool {
 		op.Cost = total
 		dirty = true
 	}
+	return s.checkBudget(op) || dirty
+}
+
+func (s *Service) checkBudget(op *Op) bool {
+	total := op.Cost
 	x := s.squadOf(op)
-	if x != nil && x.Orders.OverBudget != "continue" && total > x.Orders.Budget && !op.BudgetAsked {
+	if op.State == "active" && x != nil && x.Orders.OverBudget != "continue" && total > x.Orders.Budget && !op.BudgetAsked {
 		op.BudgetAsked = true
 		if x.Orders.OverBudget == "pause" {
 			s.setPaused(op, true, "budget", "The squad is paused: the operation has cost $"+strconv.FormatFloat(total, 'f', 2, 64)+", over its budget of $"+fmtNum(x.Orders.Budget)+". Give no member anything new and start nobody; members at work finish their current step. The user has been asked; you are told as soon as they decide.")
@@ -783,9 +963,9 @@ func (s *Service) pollCost(ctx context.Context, op *Op) bool {
 			options: []string{"raise", "end"},
 			kind:    "budget",
 		})
-		dirty = true
+		return true
 	}
-	return dirty
+	return false
 }
 
 func abs(f float64) float64 {
@@ -796,6 +976,12 @@ func abs(f float64) float64 {
 }
 
 func (s *Service) commanderOf(op *Op) string {
+	if op.Graph != nil {
+		if op.Graph.Commander != "" {
+			return op.Graph.Commander
+		}
+		return "commander"
+	}
 	if x := s.squadOf(op); x != nil {
 		for _, m := range s.members(x) {
 			if m.unit.Role == "cmd" {
@@ -1035,6 +1221,13 @@ func (s *Service) deliverable(q queuedTell) bool {
 func (s *Service) dropOldTells() {
 	n := len(s.st.Tells)
 	s.st.Tells = slices.DeleteFunc(s.st.Tells, func(q queuedTell) bool {
+		// Debrief drops its queue. A stale copy reloaded from disk must
+		// not wake a finished graph's commander after a restart either.
+		if q.Op != "" && !q.User && slices.ContainsFunc(s.st.Ops, func(o *Op) bool {
+			return o.ID == q.Op && o.Graph != nil && o.State != "active"
+		}) {
+			return true
+		}
 		if s.now()-q.At < tellKeepMs {
 			return false
 		}
@@ -1104,6 +1297,9 @@ func (s *Service) reporting(b *jsonx.Object) (*Op, *Member, error) {
 			return nil, nil, err
 		}
 		if caller != "" && op.Lead != caller {
+			if op.Graph != nil && op.Graph.owns(caller) && op.Graph.running(caller) == nil {
+				return nil, nil, lerr(403, "this graph attempt is no longer running")
+			}
 			for _, m := range op.Members {
 				if m.Ref == caller {
 					return op, m, nil
@@ -1122,6 +1318,9 @@ func (s *Service) reporting(b *jsonx.Object) (*Op, *Member, error) {
 			return newest[i].StartedAt > newest[j].StartedAt
 		})
 		for _, o := range newest {
+			if o.Graph != nil && o.Graph.owns(caller) && o.Graph.running(caller) == nil {
+				return nil, nil, lerr(403, "this graph attempt is no longer running")
+			}
 			if o.Lead == caller {
 				if o.State != "active" {
 					return nil, nil, lerr(409, "operation "+o.ID+" has ended ("+o.State+")")
@@ -1220,6 +1419,9 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if op.Graph != nil {
+		return nil, graphOnlyError()
+	}
 	m, err := s.member(op, b.Val("callsign"))
 	if err != nil {
 		return nil, err
@@ -1244,12 +1446,32 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 		n := strconv.Itoa(m.N)
 		return nil, lerr(409, T+" is already at work as #"+n+"; send it more with alma lead send "+n)
 	}
-	x := s.squadOf(op)
 	what := str(b.Val("title"))
 	if what == "" {
 		what = firstLine(text)
 	}
 	what = cut(what, 120)
+	child, err := s.spawnMember(ctx, op, m, what, text)
+	if err != nil {
+		return nil, err
+	}
+	s.memberStarted(op, m, what, child)
+	s.save()
+	s.start()
+	out := jsonx.NewObject()
+	out.Set("ref", child.Ref)
+	out.Set("n", child.N)
+	out.Set("title", child.Title)
+	out.Set("callsign", m.Callsign)
+	return out, nil
+}
+
+// spawnMember is the native Legion launch for both a commander's piece and
+// an eligible graph node. The caller holds mu and owns the reservation. As
+// with every host call, the operation may have changed when it returns.
+func (s *Service) spawnMember(ctx context.Context, op *Op, m *Member, what, text string) (Spawned, error) {
+	x := s.squadOf(op)
+	T := titleCase(m.Callsign)
 	title := T + ": " + what
 	brief := text
 	if u := s.unit(m.UnitID); u != nil {
@@ -1294,15 +1516,17 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 		}
 	}
 	var child Spawned
+	var err error
 	s.unlocked(func() {
 		if pid := s.folderProject(ctx, folder); pid != "" {
 			sb.Set("projectId", pid)
 		}
 		child, err = s.host.LeadSpawn(ctx, sb)
 	})
-	if err != nil {
-		return nil, err
-	}
+	return child, err
+}
+
+func (s *Service) memberStarted(op *Op, m *Member, what string, child Spawned) {
 	m.Ref, m.N = child.Ref, child.N
 	if op.Round > 0 {
 		m.Round = op.Round
@@ -1316,14 +1540,6 @@ func (s *Service) Spawn(ctx context.Context, b *jsonx.Object) (any, error) {
 		}
 	}
 	s.feed(op, "spawn", m.Callsign, what, dataOf("n", child.N), "")
-	s.save()
-	s.start()
-	out := jsonx.NewObject()
-	out.Set("ref", child.Ref)
-	out.Set("n", child.N)
-	out.Set("title", child.Title)
-	out.Set("callsign", m.Callsign)
-	return out, nil
 }
 
 // Scouted is the scout's map: files read and folders covered.
@@ -1403,6 +1619,9 @@ func (s *Service) Plan(b *jsonx.Object) (any, error) {
 	op, err := s.commanding(b)
 	if err != nil {
 		return nil, err
+	}
+	if op.Graph != nil {
+		return nil, graphOnlyError()
 	}
 	raw := b.Val("plan")
 	if t, ok := raw.(string); ok {
@@ -1523,6 +1742,9 @@ func (s *Service) NextRound(b *jsonx.Object) (any, error) {
 	op, err := s.commanding(b)
 	if err != nil {
 		return nil, err
+	}
+	if op.Graph != nil {
+		return nil, graphOnlyError()
 	}
 	if op.Phase == "briefing" {
 		return nil, lerr(409, "the briefing is not confirmed yet; wait for the user’s go")
@@ -1646,6 +1868,9 @@ func (s *Service) Report(b *jsonx.Object) (any, error) {
 			total += y.Cost
 		}
 		op.Cost = round2(total)
+		if op.Graph != nil {
+			s.checkBudget(op)
+		}
 	}
 	s.feed(op, "report", m.Callsign, text, nil, "")
 	s.save()
@@ -1698,6 +1923,9 @@ func (s *Service) Lesson(b *jsonx.Object) (any, error) {
 	op, err := s.commanding(b)
 	if err != nil {
 		return nil, err
+	}
+	if op.Graph != nil {
+		return nil, graphOnlyError()
 	}
 	m, err := s.member(op, b.Val("callsign"))
 	if err != nil {
@@ -1772,7 +2000,7 @@ func (s *Service) OpOf(q *jsonx.Object) (any, error) {
 		}
 	case ref != "":
 		for _, o := range newest {
-			if o.Lead == ref || slices.ContainsFunc(o.Members, func(m *Member) bool { return m.Ref == ref }) {
+			if o.Lead == ref || o.Graph != nil && o.Graph.owns(ref) || slices.ContainsFunc(o.Members, func(m *Member) bool { return m.Ref == ref }) {
 				op = o
 				break
 			}
@@ -1839,6 +2067,11 @@ func (s *Service) Confirm(b *jsonx.Object) (any, error) {
 		c.Choice = v.(string)
 	}
 	if op.Phase == "battle" && !op.ScoutOnly {
+		if op.Graph != nil {
+			if err := s.advanceGraph(op); err != nil {
+				return nil, err
+			}
+		}
 		return s.opView(op), nil
 	}
 	if op.stopped() { // the user's go is a go for a stopped one too
@@ -1847,6 +2080,13 @@ func (s *Service) Confirm(b *jsonx.Object) (any, error) {
 	op.Phase = "battle"
 	op.ScoutOnly = false
 	s.feed(op, "go", "", "", nil, "")
+	if op.Graph != nil {
+		s.tell(op, "GO: the user confirmed the graph. Legion starts the eligible nodes. Check `alma legion graph status` and coordinate their work.")
+		if err := s.advanceGraph(op); err != nil {
+			return nil, err
+		}
+		return s.opView(op), nil
+	}
 	lines := []string{"GO: the user confirmed the briefing. Start round 1 (`alma legion round`)."}
 	if len(op.Conflicts) > 0 {
 		lines = append(lines, "Conflicts:")
@@ -1930,6 +2170,10 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 	if answer == "" {
 		return nil, lerr(400, "answer required")
 	}
+	if op.Graph != nil && ((a.Kind == "rework" && answer != "once_more" && answer != "withdraw") ||
+		(a.Kind == "budget" && answer != "raise" && answer != "end")) {
+		return nil, lerr(400, "choose one of the offered answers")
+	}
 	m := memberOf(op, a.From)
 	if a.Auto && a.Kind == "" && m != nil && m.Ref != "" && s.host.LeadSend != nil {
 		// To the member first: an answer it did not get is not given, and
@@ -1955,6 +2199,18 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 		} else if answer == "end" {
 			s.tell(op, "The user ends the operation over budget: stop every member and run `alma legion debrief --end \"over budget\"`.")
 		}
+	case a.Kind == "rework" && op.Graph != nil:
+		if answer == "withdraw" {
+			if m != nil {
+				s.withdrawMember(op, m, false)
+			}
+			for i := range op.Graph.Nodes {
+				n := &op.Graph.Nodes[i]
+				if n.Callsign == a.From && (n.State == "ready" || n.State == "blocked") {
+					n.State, n.Why = "failed", "the user declined another attempt"
+				}
+			}
+		}
 	case a.Kind == "rework" && m != nil:
 		if answer == "withdraw" {
 			s.withdrawMember(op, m, false)
@@ -1968,7 +2224,9 @@ func (s *Service) Answer(ctx context.Context, b *jsonx.Object) (any, error) {
 	default:
 		s.tell(op, titleCase(a.From)+" asked: "+a.Text+"\nThe user's answer: "+answer)
 	}
-	s.save()
+	if err := s.advanceGraph(op); op.Graph != nil && err != nil {
+		return nil, err
+	}
 	return s.opView(op), nil
 }
 
@@ -2036,6 +2294,9 @@ func (s *Service) Order(ctx context.Context, b *jsonx.Object) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if op.Graph != nil && (op.Paused || op.Graph.running(m.Ref) == nil) {
+			return nil, lerr(409, "this member has no running graph node")
+		}
 		if m.Ref == "" || s.host.LeadSend == nil {
 			return nil, lerr(409, titleCase(m.Callsign)+" has not started yet")
 		}
@@ -2066,6 +2327,9 @@ func (s *Service) Swap(b *jsonx.Object) (any, error) {
 	op, err := s.userOp(b)
 	if err != nil {
 		return nil, err
+	}
+	if op.Graph != nil {
+		return nil, graphOnlyError()
 	}
 	m, err := s.member(op, b.Val("callsign"))
 	if err != nil {
@@ -2129,6 +2393,9 @@ func (s *Service) Reinforce(b *jsonx.Object) (any, error) {
 	op, err := s.userOp(b)
 	if err != nil {
 		return nil, err
+	}
+	if op.Graph != nil {
+		return nil, graphOnlyError()
 	}
 	m, err := s.member(op, b.Val("callsign"))
 	if err != nil {
@@ -2200,6 +2467,9 @@ func (s *Service) Withdraw(ctx context.Context, b *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if op.Graph != nil {
+		return nil, graphOnlyError()
+	}
 	m, err := s.member(op, b.Val("callsign"))
 	if err != nil {
 		return nil, err
@@ -2246,6 +2516,11 @@ func (s *Service) Pause(b *jsonx.Object) (any, error) {
 		return nil, err
 	}
 	paused, say := b.Val("paused") != false, pausedByUser
+	if !paused && op.Graph != nil && op.BudgetAsked {
+		if x := s.squadOf(op); x != nil && x.Orders.OverBudget != "continue" && op.Cost > x.Orders.Budget {
+			return nil, lerr(409, "raise the budget before resuming the operation")
+		}
+	}
 	wasStopped := op.stopped()
 	switch {
 	case paused && wasStopped:
@@ -2266,7 +2541,9 @@ func (s *Service) Pause(b *jsonx.Object) (any, error) {
 	} else {
 		s.setPaused(op, paused, "", say)
 	}
-	s.save()
+	if err := s.advanceGraph(op); op.Graph != nil && err != nil {
+		return nil, err
+	}
 	v := s.opView(op)
 	v.Say = own
 	return v, nil
@@ -2290,6 +2567,9 @@ func (s *Service) goOn(op *Op, say string) {
 func (s *Service) setPaused(op *Op, paused bool, why, say string) {
 	if op.Paused == paused {
 		return
+	}
+	if op.Graph != nil && !paused && op.PausedWhy == "time" {
+		op.Graph.WindowStart = s.now()
 	}
 	op.Paused = paused
 	op.PausedWhy = why
@@ -2317,8 +2597,8 @@ func (s *Service) raiseBudget(op *Op, x *Squad) {
 	}
 	say := "The user set the budget to $" + fmtNum(x.Orders.Budget)
 	switch {
-	case op.stopped():
-		s.tell(op, say+".") // heard when it goes on
+	case op.stopped() || op.Graph != nil && op.Paused && op.PausedWhy != "budget":
+		s.tell(op, say+".") // the user's pause stays
 	case op.Paused:
 		s.setPaused(op, false, "", say+": carry on.")
 	default:
@@ -2337,7 +2617,7 @@ func (s *Service) ordersChanged(x *Squad, was Orders) {
 			continue
 		}
 		if op.BudgetAsked && (x.Orders.OverBudget == "continue" || x.Orders.Budget >= op.Cost) {
-			if op.Paused && op.PausedWhy != "budget" {
+			if op.Graph == nil && op.Paused && op.PausedWhy != "budget" {
 				op.BudgetAsked = false // held by the user: that stays
 			} else {
 				s.raiseBudget(op, x)
@@ -2359,6 +2639,9 @@ func (s *Service) Retry(b *jsonx.Object) (any, error) {
 	op, err := s.userOp(b)
 	if err != nil {
 		return nil, err
+	}
+	if op.Graph != nil {
+		return nil, graphOnlyError()
 	}
 	m, err := s.member(op, b.Val("callsign"))
 	if err != nil {

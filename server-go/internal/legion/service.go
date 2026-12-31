@@ -86,8 +86,10 @@ type Host struct {
 	Changed          func()
 	LeadStatus       func(ctx context.Context, ref string) ([]LeadChild, bool)
 	LeadSpawn        func(ctx context.Context, b *jsonx.Object) (Spawned, error)
-	LeadSend         func(ctx context.Context, lead, child, text string) error
-	Tell             func(ctx context.Context, ref, text string) (bool, error)
+	// FindSpawn is for the gap between creating a child and saving its ref.
+	FindSpawn func(lead, briefPrefix string) (ref string, n int)
+	LeadSend  func(ctx context.Context, lead, child, text string) error
+	Tell      func(ctx context.Context, ref, text string) (bool, error)
 	// LeadState is what the commander's conversation is doing now, as a
 	// thread state ("working", "idle", "needs_you", …); ok false when that is
 	// not known (a computer that is away). Nil: commanders are not watched.
@@ -181,6 +183,8 @@ type Service struct {
 	// Deploy releases mu for the project scan and opening a commander.
 	// Reserve the squad until an operation is visible or the launch fails.
 	deploying map[string]bool
+
+	deployingLead map[string]string // squad ID → explicitly requested lead
 
 	stopAgain time.Duration // stop.go; a test makes it short
 }
@@ -318,15 +322,20 @@ func (s *Service) load() {
 	s.st = st
 }
 
-func (s *Service) save() {
+func (s *Service) save() error {
+	var err error
 	if s.broken {
-		log.Printf("[legion] save: skipped, %s could not be read", s.opts.File)
-	} else if err := s.write(); err != nil {
+		err = errors.New("cannot save an unreadable Legion store")
+	} else {
+		err = s.write()
+	}
+	if err != nil {
 		log.Printf("[legion] save: %v", err)
 	}
 	if s.host.Changed != nil {
 		s.host.Changed()
 	}
+	return err
 }
 
 func (s *Service) write() error {
@@ -513,6 +522,9 @@ func (s *Service) opView(op *Op) *OpView {
 		v.Squad = opSquad{ID: x.ID, Name: x.Name, Formation: x.Formation, Cwd: x.Cwd, Orders: x.Orders, Signoff: x.Signoff, Objectives: x.Objectives}
 	} else {
 		v.Squad = opSquad{ID: op.SquadID, Formation: "relay", Orders: defaultOrders}
+	}
+	if op.Formation != "" {
+		v.Squad.Formation = op.Formation
 	}
 	if v.Squad.Objectives == nil {
 		v.Squad.Objectives = []Objective{}
@@ -870,7 +882,7 @@ func (s *Service) Scaffold(ctx context.Context, b *jsonx.Object) (any, error) {
 		if x.Scaffold == nil {
 			return nil, lerr(409, "this squad has been changed by hand; its template is fixed")
 		}
-		if s.activeOp(x.ID) != nil {
+		if s.deploying[x.ID] || s.activeOp(x.ID) != nil {
 			return nil, lerr(409, "this squad is in an operation")
 		}
 		squad = x
@@ -887,6 +899,10 @@ func (s *Service) Scaffold(ctx context.Context, b *jsonx.Object) (any, error) {
 	var sc *Scan
 	s.unlocked(func() { sc = s.scan(ctx, at.cwd, at.name) })
 	if squad != nil {
+		// The scan yielded. Do not discard a squad edited or deployed since.
+		if squad.Scaffold == nil || s.deploying[squad.ID] || s.activeOp(squad.ID) != nil || !slices.Contains(s.st.Squads, squad) {
+			return nil, lerr(409, "the squad changed while scanning, reload it first")
+		}
 		s.dropRecruits(squad)
 	}
 	plan := planSlots(sc, template)
@@ -957,7 +973,7 @@ func (s *Service) Undo(b *jsonx.Object) (any, error) {
 	if x.Scaffold == nil {
 		return nil, lerr(409, "only a fresh scaffold can be undone; use delete")
 	}
-	if s.activeOp(x.ID) != nil {
+	if s.deploying[x.ID] || s.activeOp(x.ID) != nil {
 		return nil, lerr(409, "this squad is in an operation")
 	}
 	before := s.callsigns()
@@ -979,7 +995,12 @@ func (s *Service) Undo(b *jsonx.Object) (any, error) {
 // touched: once edited by hand, the squad is the user's (its recruits stay).
 func (s *Service) touched(x *Squad) {
 	x.Scaffold = nil
-	x.UpdatedAt = s.now()
+	now := s.now()
+	if x.Graph != nil {
+		// Two editor saves in one millisecond must have different revisions.
+		now = max(now, x.UpdatedAt+1)
+	}
+	x.UpdatedAt = now
 }
 
 // CreateSquad is an empty squad for a folder or project.
@@ -1017,6 +1038,14 @@ func (s *Service) UpdateSquad(b *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.deploying[x.ID] {
+		return nil, lerr(409, "this squad is deploying, try again in a moment")
+	}
+	// Stage the edit before changing the live orders. A later invalid
+	// slot or objective must not release a pending graph launch.
+	target := x
+	draft := *x
+	x = &draft
 	if n := str(b.Val("name")); n != "" {
 		x.Name = cut(n, 80)
 	}
@@ -1024,9 +1053,7 @@ func (s *Service) UpdateSquad(b *jsonx.Object) (any, error) {
 		x.Formation = b.Val("formation").(string)
 	}
 	if o, ok := jsonx.AsObject(b.Val("orders")); ok {
-		was := x.Orders
 		x.Orders = ordersOf(mergeOrders(x.Orders, o))
-		s.ordersChanged(x, was)
 	} else if _, ok := b.Val("orders").([]any); ok {
 		x.Orders = ordersOf(mergeOrders(x.Orders, jsonx.NewObject()))
 	}
@@ -1063,9 +1090,20 @@ func (s *Service) UpdateSquad(b *jsonx.Object) (any, error) {
 		}
 		x.Slots = slots
 	}
-	s.touched(x)
+	was := target.Orders
+	*target = draft
+	s.touched(target)
+	if _, ok := jsonx.AsObject(b.Val("orders")); ok {
+		s.ordersChanged(target, was)
+		if op := s.activeOp(target.ID); op != nil && op.Graph != nil {
+			if err := s.advanceGraph(op); err != nil {
+				return nil, err
+			}
+			return s.squadView(target), nil
+		}
+	}
 	s.save()
-	return s.squadView(x), nil
+	return s.squadView(target), nil
 }
 
 // mergeOrders is {...orders, ...b}.
@@ -1090,7 +1128,7 @@ func (s *Service) DeleteSquad(b *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.activeOp(x.ID) != nil {
+	if s.deploying[x.ID] || s.activeOp(x.ID) != nil {
 		return nil, lerr(409, "this squad is in an operation")
 	}
 	s.st.Squads = slices.DeleteFunc(s.st.Squads, func(o *Squad) bool { return o.ID == x.ID })
@@ -1166,11 +1204,13 @@ func (s *Service) Recruit(b *jsonx.Object) (any, error) {
 			u.Computer = &Computer{ID: id, Label: lb}
 		}
 	}
-	s.st.Units = append(s.st.Units, u)
 	if str(b.Val("squad")) != "" {
 		x, err := s.findSquad(b.Val("squad"), "")
 		if err != nil {
 			return nil, err
+		}
+		if s.deploying[x.ID] {
+			return nil, lerr(409, "this squad is deploying, try again in a moment")
 		}
 		sl := Slot{UnitID: u.ID}
 		if a, ok := b.Val("area").(string); ok {
@@ -1179,6 +1219,7 @@ func (s *Service) Recruit(b *jsonx.Object) (any, error) {
 		x.Slots = append(x.Slots, sl)
 		s.touched(x)
 	}
+	s.st.Units = append(s.st.Units, u)
 	s.save()
 	return s.unitView(u), nil
 }
@@ -1190,6 +1231,11 @@ func (s *Service) UpdateUnit(b *jsonx.Object) (any, error) {
 	u, err := s.findUnit(b.Val("unit"))
 	if err != nil {
 		return nil, err
+	}
+	for _, x := range s.st.Squads {
+		if s.deploying[x.ID] && slices.ContainsFunc(x.Slots, func(sl Slot) bool { return sl.UnitID == u.ID }) {
+			return nil, lerr(409, "this unit is deploying, try again in a moment")
+		}
 	}
 	if rv := str(b.Val("role")); rv != "" {
 		if !isRole(rv) {
@@ -1241,7 +1287,7 @@ func (s *Service) UpdateUnit(b *jsonx.Object) (any, error) {
 		u.Callsign = c
 	}
 	for _, x := range s.st.Squads {
-		if x.Scaffold != nil && slices.ContainsFunc(x.Slots, func(sl Slot) bool { return sl.UnitID == u.ID }) {
+		if (x.Scaffold != nil || x.Graph != nil) && slices.ContainsFunc(x.Slots, func(sl Slot) bool { return sl.UnitID == u.ID }) {
 			s.touched(x)
 		}
 	}
@@ -1257,12 +1303,22 @@ func (s *Service) Dismiss(b *jsonx.Object) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, op := range s.st.Ops {
+		if g := op.Graph; op.State == "active" && g != nil && (g.CommanderID == u.ID || slices.ContainsFunc(g.Nodes, func(n GraphStep) bool { return n.UnitID == u.ID })) {
+			return nil, lerr(409, titleCase(u.Callsign)+" is in an operation")
+		}
+	}
 	for _, x := range s.st.Squads {
 		if !slices.ContainsFunc(x.Slots, func(sl Slot) bool { return sl.UnitID == u.ID }) {
 			continue
 		}
-		if s.activeOp(x.ID) != nil {
+		if s.deploying[x.ID] || s.activeOp(x.ID) != nil {
 			return nil, lerr(409, titleCase(u.Callsign)+" is in an operation")
+		}
+	}
+	for _, x := range s.st.Squads {
+		if !slices.ContainsFunc(x.Slots, func(sl Slot) bool { return sl.UnitID == u.ID }) {
+			continue
 		}
 		x.Slots = slices.DeleteFunc(x.Slots, func(sl Slot) bool { return sl.UnitID == u.ID })
 		s.touched(x)

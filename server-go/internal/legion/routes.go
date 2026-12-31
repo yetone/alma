@@ -21,7 +21,7 @@ func (s *Service) Register(r *router.Registry, group string) {
 	get := func(path string, run func(r *http.Request, q *jsonx.Object) (any, error)) {
 		r.Handle(http.MethodGet, path, group, false, func(w http.ResponseWriter, req *http.Request, _ []byte, _ bool) error {
 			v, err := run(req, queryOf(req))
-			send(w, req, http.StatusOK, v, err)
+			s.send(w, req, http.StatusOK, v, err)
 			return nil
 		})
 	}
@@ -29,11 +29,11 @@ func (s *Service) Register(r *router.Registry, group string) {
 		r.Handle(http.MethodPost, path, group, true, func(w http.ResponseWriter, req *http.Request, body []byte, over bool) error {
 			b, err := bodyOf(req, body, over)
 			if err != nil {
-				send(w, req, status, nil, err)
+				s.send(w, req, status, nil, err)
 				return nil
 			}
 			v, err := run(req, b)
-			send(w, req, status, v, err)
+			s.send(w, req, status, v, err)
 			return nil
 		})
 	}
@@ -53,6 +53,14 @@ func (s *Service) Register(r *router.Registry, group string) {
 	post("/api/legion/squad/create", made, plain(s.CreateSquad))
 	post("/api/legion/squad/update", ok, plain(s.UpdateSquad))
 	post("/api/legion/squad/delete", ok, plain(s.DeleteSquad))
+	get("/api/legion/graph", plain(s.GraphShow))
+	post("/api/legion/graph/set", ok, plain(s.GraphSet))
+	post("/api/legion/graph/validate", ok, plain(s.GraphValidate))
+	get("/api/legion/graph/status", plain(s.GraphStatus))
+	get("/api/legion/graph/ready", plain(s.GraphStatus))
+	post("/api/legion/graph/submit", ok, plain(s.GraphSubmit))
+	post("/api/legion/graph/approve", ok, plain(s.GraphApprove))
+	post("/api/legion/graph/rework", ok, plain(s.GraphRework))
 	post("/api/legion/unit/recruit", made, plain(s.Recruit))
 	post("/api/legion/unit/update", ok, plain(s.UpdateUnit))
 	post("/api/legion/unit/dismiss", ok, plain(s.Dismiss))
@@ -144,9 +152,17 @@ func bodyOf(r *http.Request, body []byte, over bool) (*jsonx.Object, error) {
 }
 
 // send is routes.ts' send: the answer, or the error as {error}.
-func send(w http.ResponseWriter, r *http.Request, status int, v any, err error) {
+func (s *Service) send(w http.ResponseWriter, r *http.Request, status int, v any, err error) {
 	if err == nil {
-		httpx.JSON(w, r, status, v)
+		// Native views contain references to the live store. A graph launch
+		// can update one while the client is receiving it. Encode under mu,
+		// then write to the network without holding it.
+		buf := httpx.Buffer()
+		s.mu.Lock()
+		jsonx.MarshalTo(buf, v)
+		s.mu.Unlock()
+		httpx.Send(w, r, status, "application/json; charset=utf-8", buf.Bytes())
+		httpx.PutBuffer(buf)
 		return
 	}
 	status = http.StatusInternalServerError

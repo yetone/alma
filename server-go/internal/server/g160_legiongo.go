@@ -89,6 +89,7 @@ func (h *legionHost) host() legion.Host {
 		Changed:    h.changed,
 		LeadStatus: h.leadStatus,
 		LeadSpawn:  h.leadSpawn,
+		FindSpawn:  h.s.leads.FindSpawn,
 		LeadSend: func(ctx context.Context, ref, child, text string) error {
 			b := jsonx.NewObject()
 			b.Set("lead", ref)

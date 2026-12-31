@@ -179,6 +179,7 @@ func (s *Service) WakeThread(threadID string, running bool) {
 			}
 			found = true
 			if running && c.ReportedState != "" {
+				c.FollowupAt = s.now()
 				c.ReportedState = ""
 			}
 		}
@@ -540,6 +541,9 @@ func (s *Service) Sweep(ctx context.Context) {
 // told; s.mu held.
 func (s *Service) judge(l *leadRec, c *childRec, state string) {
 	if !isStopped(state) {
+		if c.ReportedState != "" {
+			c.FollowupAt = s.now()
+		}
 		c.ReportedState = ""
 		c.Owed = false
 		c.backToWork()
@@ -605,6 +609,10 @@ func (s *Service) deliverReports(ctx context.Context) {
 	keys := append([]string(nil), s.pendOrder...)
 	s.mu.Unlock()
 	for _, leadRef := range keys {
+		var known map[string]int64
+		if s.o.KnownStops != nil {
+			known = s.o.KnownStops(leadRef)
+		}
 		s.lock()
 		pend := s.pending[leadRef]
 		if pend == nil {
@@ -616,6 +624,26 @@ func (s *Service) deliverReports(ctx context.Context) {
 			s.dropPending(leadRef)
 			s.mu.Unlock()
 			continue
+		}
+		// A graph decision may have landed while reports coalesced or
+		// the commander was busy. Forget only those individual stops,
+		// leaving the rest of the batch (including ordinary chats) intact.
+		if len(known) > 0 {
+			before := len(pend.refs)
+			skip := map[string]bool{}
+			for _, c := range l.Children {
+				if through, ok := known[c.Ref]; ok && (through == 0 || c.FollowupAt <= through) {
+					skip[c.Ref] = true
+				}
+			}
+			s.forget(l, func(ref string) bool { return skip[ref] })
+			if len(pend.refs) != before {
+				dirty = true
+			}
+			if len(pend.refs) == 0 {
+				s.mu.Unlock()
+				continue
+			}
 		}
 		if l.Held { // waits until the user lets it go on
 			s.mu.Unlock()

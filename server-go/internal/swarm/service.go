@@ -73,6 +73,8 @@ type Host interface {
 // Options are SwarmServiceOptions.
 type Options struct {
 	Dir string
+	// AllowAdd checks the current pane’s permission before creating workers.
+	AllowAdd func(pane string) bool
 	// Branch is a branch name made up here as the repository at dir takes
 	// it: with the branch prefix setting (nil: as it is).
 	Branch func(dir, name string) string

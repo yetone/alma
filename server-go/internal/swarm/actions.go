@@ -71,6 +71,9 @@ func (s *Service) Add(b *jsonx.Object) (*AddResult, error) {
 	if pane == "" {
 		return nil, fail(400, "no_pane", "run `alma swarm add` inside a herdr chat (neither HERDR_PANE_ID nor HC_TERMINAL_ID is set)")
 	}
+	if s.o.AllowAdd != nil && !s.o.AllowAdd(pane) {
+		return nil, fail(403, "swarm_not_allowed", "this Legion graph node does not allow starting a Swarm")
+	}
 	name := lowerName(b.Val("name"))
 	if bad := ValidName(name); bad != "" {
 		return nil, fail(400, "bad_name", bad)

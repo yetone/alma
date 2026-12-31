@@ -232,6 +232,9 @@ func (s *Service) letGo(op *Op, ended bool) {
 
 // resumeText is what the commander is told when a stopped operation goes on.
 func resumeText(op *Op) string {
+	if op.Graph != nil {
+		return "The user resumed the operation. " + graphCommand + " Check interrupted nodes and use `alma legion graph rework <node> --why \"interrupted\"` for any piece that needs restarting."
+	}
 	if len(op.Halted) == 0 {
 		return "The user lets the operation go on after stopping it. Nobody was stopped in the middle of a step: carry on from where it stands."
 	}
