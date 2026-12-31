@@ -58,18 +58,17 @@ func (s *settingsWindow) agentSkillsRow(c *ui.Context, p *theme.Palette, cu bool
 			s.flip(path)
 		}
 	}}
-	if on {
-		spec.below = func() {
-			off := s.agentSkillsOff()
-			ui.Column(c.Key("agent-skills")).Gap(sgStackY).Children(func() {
-				for _, it := range agentSkillItems(cu) {
-					name := it[0]
-					if sCheckbox(c.Key("agent-skill-"+name), p, it[1], !slices.Contains(off, name), false) {
-						s.set(agentSkillsOffPath, agentSkillsToggled(off, name))
-					}
+	spec.folds, spec.open = true, on
+	spec.below = func() {
+		off := s.agentSkillsOff()
+		ui.Column(c.Key("agent-skills")).Gap(sgStackY).Children(func() {
+			for _, it := range agentSkillItems(cu) {
+				name := it[0]
+				if sCheckbox(c.Key("agent-skill-"+name), p, it[1], !slices.Contains(off, name), false) {
+					s.set(agentSkillsOffPath, agentSkillsToggled(off, name))
 				}
-			})
-		}
+			}
+		})
 	}
 	a2Mark(c, p, "settings-general-agent-skills", sRowOf(c.Key(path), p, spec))
 }

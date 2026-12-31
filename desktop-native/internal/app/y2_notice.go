@@ -5,8 +5,6 @@ package app
 // from a folded "Details" above the buttons or the decided status.
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/i18n"
@@ -17,7 +15,6 @@ type y2NoticeOpen struct{ open bool }
 
 type (
 	y2NoticeOpenKey struct{}
-	y2NoticeChevKey struct{}
 )
 
 // y2NoticePreMaxH is max-h-60 (15rem at the 13px rem).
@@ -44,22 +41,20 @@ func (a *App) y2NoticeDetails(c *ui.Context, p *theme.Palette, approvalID, actio
 			fg = p.Foreground
 		}
 		b.Children(func() {
-			ch := ui.Icon(c, msgIcChevronRight).Size(9.75, 9.75).TextColor(fg).Shrink(0)
-			// transition-transform (150ms) to rotate-90
-			if r := ch.AnimateWith(y2NoticeChevKey{}, 90*boolf(st.open), 150*time.Millisecond, twDefault); r != 0 {
-				ch.TransformOrigin(0.5, 0.5).Rotate(r)
-			}
+			foldTurn(c, ui.Icon(c, msgIcChevronRight).Size(9.75, 9.75).TextColor(fg).Shrink(0), st.open, 0, 90)
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg)
 		})
-		if !st.open {
-			return
-		}
-		// pre: mt-1.5 max-h-60 overflow-auto rounded-md bg-muted px-3 py-2
-		// font-mono text-xs break-all whitespace-pre-wrap
-		ui.Scroll(c.Key("y2-notice-action")).FillWidth().MaxHeight(y2NoticePreMaxH).Margin(4.875, 0, 0, 0).
-			Radius(radiusMd).Background(p.Muted).Children(func() {
-			ui.Text(c, action).Selectable().Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).
-				TextColor(p.Foreground).Padding(6.5, 9.75)
+		out, _ := foldBody(c, "y2-notice-body", st.open, foldOpts{}, func(in ui.Element, _ bool) {
+			in.Children(func() {
+				// pre: mt-1.5 max-h-60 overflow-auto rounded-md bg-muted px-3 py-2
+				// font-mono text-xs break-all whitespace-pre-wrap
+				ui.Scroll(c.Key("y2-notice-action")).FillWidth().MaxHeight(y2NoticePreMaxH).Margin(4.875, 0, 0, 0).
+					Radius(radiusMd).Background(p.Muted).Children(func() {
+					ui.Text(c, action).Selectable().Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).
+						TextColor(p.Foreground).Padding(6.5, 9.75)
+				})
+			})
 		})
+		out.FillWidth()
 	})
 }

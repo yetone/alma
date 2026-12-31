@@ -143,6 +143,9 @@ func (s *Service) asking() map[string][]string {
 
 // TabsSeen is the hub listener's call for each snapshot: looked at soon.
 func (s *Service) TabsSeen() {
+	if s.OnTabs != nil {
+		s.OnTabs()
+	}
 	w := &s.watch
 	w.mu.Lock()
 	defer w.mu.Unlock()

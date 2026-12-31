@@ -136,13 +136,17 @@ func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 	if anyFolded {
 		ui.Box(c.Key("fold-gap")).Height(sgStep10)
 		a.settingsNavFold(c, p)
-		if s.foldOpen {
-			for gi, g := range settingsNavGroups {
-				if g.folded {
-					group(gi, g)
+		foldBody(c, "nav-more", s.foldOpen, foldOpts{still: s.navReveal}, func(in ui.Element, moving bool) {
+			s.navFolding = moving
+			in.Children(func() {
+				for gi, g := range settingsNavGroups {
+					if g.folded {
+						group(gi, g)
+					}
 				}
-			}
-		}
+			})
+			s.navFolding = false
+		})
 	}
 	for _, t := range settingsTabs { // a section added later still shows
 		if !listed[t.id] && a.swTabShown(t.id) && !settingsTabFolded(t.id) {
@@ -152,11 +156,8 @@ func (a *App) settingsNavRows(c *ui.Context, p *theme.Palette) {
 	a.swMineRows(c, p) // rc_settings_pick.go
 }
 
-type navFoldChevKey struct{}
-
 // settingsNavFold is More's row: a nav row in --muted whose chevron turns
-// down as it opens (120ms, strong ease-out), as a page's Advanced fold
-// does (sAdvanced); the sections under it appear at once.
+// down as it opens, as a page's Advanced fold does (sAdvanced).
 func (a *App) settingsNavFold(c *ui.Context, p *theme.Palette) {
 	s := &a.sw
 	open := s.foldOpen
@@ -170,14 +171,9 @@ func (a *App) settingsNavFold(c *ui.Context, p *theme.Palette) {
 	}
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	deg := float32(-90)
-	if open {
-		deg = 0
-	}
-	deg = b.AnimateWith(navFoldChevKey{}, deg, hoverDuration, a2PulseEase)
 	b.Children(func() {
 		ui.Box(c).Size(swNavIcon, swNavIcon).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg).Rotate(deg)
+			foldTurn(c, ui.Icon(c, siChevronDown).Size(13, 13).TextColor(fg), open, -90, 0)
 		})
 		ui.Text(c, label).Grow(1).TextAlign(ui.Start).FontSize(mgText).FontWeight(sbRowWeight(false)).LineHeight(1.25).
 			TextColor(fg).MaxLines(1).Ellipsis("…")
@@ -236,6 +232,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-herdr-new-workspaces", "settings.general.herdrNewWorkspaces", "New workspaces open in", "herdr core tui workspace backend default 工作区 默认 ワークスペース", ""},
 	{"general", "settings-general-herdr-recaps", "settings.general.herdrRecaps", "Recap an agent chat when you come back to it", "recap summary agent herdr tool model 回顾 摘要 振り返り", ""},
 	{"general", "settings-general-herdr-show-perm-button", "settings.general.herdrShowPermissionButton", "Show Herdr permission mode button", "permission mode shield button hide herdr sidebar toolbar 权限 盾牌 按钮 隐藏 権限 シールド ボタン", ""},
+	{"general", ibxUnreadAnchor, "settings.general.unreadOpens", "Clicking an unread message", "unread message click open inbox notification chat jump 未读 消息 点击 打开 收件箱 通知 跳转 未読 メッセージ 受信箱 通知 непрочитанные входящие", ""},
 	{"general", "settings-general-auto-switch-sidebar", "settings.general.autoSwitchSidebar", "Auto-switch sidebar between Alma and Herdr", "auto switch sidebar jump herdr alma legion cross 自动 跳转 切换 侧边栏 军团 工兵 自動切替 サイドバー", ""},
 	{"general", "settings-general-sync-sidebar-host", "settings.general.syncSidebarHost", "Sync computer switch between Alma and Herdr", "sync computer host switch remote herdr alma independent 同步 联动 切换 电脑 主机 远程 独立 コンピュータ 同期", ""},
 	{"general", hdsAgentsAnchor, "settings.general.codingAgents", "Coding agents", "coding agents install installed detect cli claude code codex antigravity agy opencode amp 安装 检测 编程 智能体 インストール", ""},
@@ -293,6 +290,8 @@ var settingsExtra = []struct {
 	{"chat", "settings-chat-new-chat-suggestions", "settings.chat.showNewChatSuggestions", "Show suggested prompts on new chats", "suggested prompts new chat suggestions pills empty hero 推荐 提示词 新对话 おすすめ プロンプト", ""},
 	{"chat", "settings-chat-incognito-default", "settings.chat.incognitoByDefault", "Start new chats in incognito", "incognito private memory new chat default 无痕 隐身 默认 シークレット", ""},
 	{"chat", "settings-chat-open-links", "settings.chat.openLinksInApp", "Open links in the built-in browser", "links browser open", ""},
+	{"chat", "settings-chat-copy-on-select", "settings.chat.copyOnSelect", "Copy text as you select it", "copy on select selection clipboard terminal mouse drag auto copy 划选 选择 选中 复制 剪贴板 终端 自动 選取 複製 選択 コピー 복사", ""},
+	{"chat", "settings-chat-click-code", "settings.chat.clickCodeToCopy", "Click inline code to copy it", "copy inline code click clipboard backtick path 行内代码 单击 点击 复制 行內 按一下 複製 インラインコード クリック コピー 복사", ""},
 	{"chat", "settings-chat-agent-follow-up", "settings.chat.agentFollowUpBehavior.title", "Enter while an agent works", "enter agent working follow-up steer queue interrupt stop send 回车 智能体 打断 停下 发送 排队 エージェント 停止 送信", ""},
 	{"chat", "settings-chat-browser-pip", "settings.chat.browserAutoPip", "Show a floating browser while the AI uses it", "pip picture-in-picture browser floating 画中画 悬浮 浏览器 ピクチャーインピクチャー", ""},
 	{"chat", "settings-chat-browser-pip-top", "settings.chat.browserPipAboveApps", "Keep picture-in-picture above other apps", "pip picture browser floating always on top other apps 画中画 置顶 悬浮 最前 前面", ""},

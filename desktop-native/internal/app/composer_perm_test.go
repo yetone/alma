@@ -144,48 +144,55 @@ func permClick(t *testing.T, tt *ui.Tester, label string) {
 	}
 }
 
-// A chat's permission mode is picked from More (X: @LockUrLep): the chat
-// then shows its shield, the server is told, and the shield's own menu
-// takes it back.
+const (
+	permAskTip  = "Ask every time · Click to switch"
+	permAutoTip = "Auto mode · Click to switch"
+	permFullTip = "Full access (skip prompts) · Click to switch"
+)
+
+// A chat's permission mode is a shield in the composer's row, no words
+// beside it (X: @LockUrLep): its card picks another, the server is told, and
+// the + menu does not repeat it.
 func TestComposerPermissionMode(t *testing.T) {
 	s := &permServer{asks: true}
 	a, tt, until := permSeed(t, s)
-	if permHas(tt, "Auto mode") {
-		t.Fatal("a chat that asks shows a mode")
+	if permHas(tt, "Ask every time") || permHas(tt, "Auto mode") {
+		t.Fatal("the shield has words beside it")
 	}
 	permClick(t, tt, "Add files and more")
-	if !until(func() bool { return permHas(tt, "Permission mode") }) {
-		t.Fatalf("no row in More: %q", tt.Texts())
+	if !until(func() bool { return permHas(tt, "Tools & Skills") }) || permHas(tt, "Permission mode") {
+		t.Fatalf("the menu repeats the permission mode: %q", tt.Texts())
 	}
-	permShot(t, tt, "perm-more")
-	permClick(t, tt, "Permission mode")
-	if !until(func() bool { return permHas(tt, "Only dangerous commands ask") }) || a.cmp.moreP.open {
-		t.Fatalf("the card did not open in place of More: %q", tt.Texts())
+	tt.Key(0, ui.KeyEscape)
+	until(func() bool { return !permHas(tt, "Tools & Skills") })
+	permShot(t, tt, "perm-row")
+	permClick(t, tt, permAskTip)
+	if !until(func() bool { return permHas(tt, "Only dangerous commands ask") }) {
+		t.Fatalf("the shield opened no card: %q", tt.Texts())
 	}
 	permShot(t, tt, "perm-card")
 	permClick(t, tt, "Full access")
 	if !until(func() bool { return slices.Contains(s.said(), "mode t1 bypass") }) {
 		t.Fatalf("the server heard %q", s.said())
 	}
-	const tip = "Full access (skip prompts) · Click to switch"
-	if !permHas(tt, tip) || permHas(tt, "Only dangerous commands ask") {
+	if !permHas(tt, permFullTip) || permHas(tt, "Full access") || permHas(tt, "Only dangerous commands ask") {
 		t.Fatalf("no shield, or the card stayed: %q", tt.Texts())
 	}
 	permShot(t, tt, "perm-chip")
 
 	// Set on a phone, or by a card's "Allow in This Chat".
 	a.cgMode("t1", "auto")
-	if !until(func() bool { return permHas(tt, "Auto mode · Click to switch") }) {
+	if !until(func() bool { return permHas(tt, permAutoTip) }) {
 		t.Fatalf("the shield did not follow: %q", tt.Texts())
 	}
-	permClick(t, tt, "Auto mode · Click to switch")
+	permClick(t, tt, permAutoTip)
 	if !until(func() bool { return permHas(tt, "Ask every time") }) {
 		t.Fatalf("the shield did not open its menu: %q", tt.Texts())
 	}
 	permShot(t, tt, "perm-chip-card")
 	permClick(t, tt, "Ask every time")
 	if !until(func() bool {
-		return slices.Contains(s.said(), "mode t1 ask") && !permHas(tt, "Auto mode · Click to switch")
+		return slices.Contains(s.said(), "mode t1 ask") && permHas(tt, permAskTip)
 	}) {
 		t.Fatalf("asking again: server %q, %q", s.said(), tt.Texts())
 	}
@@ -208,9 +215,8 @@ func TestComposerPermissionModeNotOffered(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, tt, until := permSeed(t, s)
-			permClick(t, tt, "Add files and more")
-			until(func() bool { return a.cmp.moreP.open && permHas(tt, "Incognito Mode") })
-			if permHas(tt, "Permission mode") || permHas(tt, "Full access (skip prompts) · Click to switch") {
+			until(func() bool { return a.sb.toolAsks != nil })
+			if permHas(tt, permAskTip) || permHas(tt, permFullTip) {
 				t.Fatalf("offered: %q", tt.Texts())
 			}
 		})
@@ -219,13 +225,13 @@ func TestComposerPermissionModeNotOffered(t *testing.T) {
 		s := &permServer{asks: true, modes: map[string]string{"t1": "auto"}}
 		a, tt, until := permSeed(t, s)
 		a.settingsTree = map[string]any{"general": map[string]any{"hiddenFeatures": []any{featPermission}}}
-		permClick(t, tt, "Add files and more")
-		until(func() bool { return a.cmp.moreP.open && permHas(tt, "Incognito Mode") })
-		if permHas(tt, "Permission mode") {
-			t.Fatal("a hidden feature has its row")
-		}
-		if !permHas(tt, "Auto mode · Click to switch") {
+		tt.Invalidate()
+		if !until(func() bool { return permHas(tt, permAutoTip) }) {
 			t.Fatal("a chat that does not ask must say so all the same")
+		}
+		a.cgMode("t1", "ask")
+		if !until(func() bool { return !permHas(tt, permAutoTip) }) || permHas(tt, permAskTip) {
+			t.Fatal("a hidden feature has its shield")
 		}
 	})
 }
@@ -238,14 +244,13 @@ func TestComposerPermissionModeNewChat(t *testing.T) {
 	a.draftModel = "c:m"
 	a.newChat()
 	until(func() bool { return a.current == "" })
-	permClick(t, tt, "Add files and more")
-	if !until(func() bool { return permHas(tt, "Permission mode") }) {
-		t.Fatalf("no row in a new chat: %q", tt.Texts())
+	if !until(func() bool { return permHas(tt, permAskTip) }) {
+		t.Fatalf("no shield in a new chat: %q", tt.Texts())
 	}
-	permClick(t, tt, "Permission mode")
+	permClick(t, tt, permAskTip)
 	until(func() bool { return permHas(tt, "Only dangerous commands ask") })
 	permClick(t, tt, "Auto mode")
-	if !until(func() bool { return permHas(tt, "Auto mode · Click to switch") }) || len(s.said()) != 0 {
+	if !until(func() bool { return permHas(tt, permAutoTip) }) || len(s.said()) != 0 {
 		t.Fatalf("pending: server %q, %q", s.said(), tt.Texts())
 	}
 	permShot(t, tt, "perm-new-chat")
@@ -267,7 +272,7 @@ func TestComposerPermissionModeNewChat(t *testing.T) {
 func TestComposerPermissionDefault(t *testing.T) {
 	s := &permServer{asks: true, def: "bypass", modes: map[string]string{"t9": "auto"}}
 	a, tt, until := permSeed(t, s)
-	if !until(func() bool { return permHas(tt, "Full access (skip prompts) · Click to switch") }) {
+	if !until(func() bool { return permHas(tt, permFullTip) }) {
 		t.Fatalf("the chat does not show the default: %q", tt.Texts())
 	}
 	if a.cgModeOf("t9") != "auto" {
@@ -286,7 +291,7 @@ func TestComposerPermissionDefault(t *testing.T) {
 	}
 	pick := func(label string) {
 		t.Helper()
-		permClick(t, tt, "Full access (skip prompts) · Click to switch")
+		permClick(t, tt, permFullTip)
 		until(func() bool { return permHas(tt, "Tools ask before they run") })
 		permClick(t, tt, label)
 		until(func() bool { return !permHas(tt, "Tools ask before they run") })

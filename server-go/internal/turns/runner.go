@@ -2382,13 +2382,13 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 					if tr != nil && trStorageID != "" {
 						t.r.clearLiveMsg(trStorageID, tr.epoch)
 					}
+					current = acpAfterDenial(current, latest)
 					tr, seed, latest = nil, nil, nil
 					trStorageID = ""
 					prevReasoning = false
 					t.mu.Lock()
 					t.injected = nil
 					t.mu.Unlock()
-					current = append(append([]ai.ModelMessage{}, current...), ai.ModelMessage{Role: "user", Parts: []ai.ModelPart{{Type: "text", Text: "continue"}}})
 					t.setCaptured(nil, false)
 					iterCancel()
 					continue

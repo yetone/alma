@@ -244,7 +244,7 @@ func (a *App) hdsAllHost(c *ui.Context, p *theme.Palette, hs hdsSel, rows hdsAll
 		if s.unreadOnly {
 			note(i18n.T("herdr.sidebar.allRead", "All caught up"))
 		} else {
-			note(i18n.T("herdr.empty.noAgents", "No agents yet"))
+			note(i18n.T("herdr.page.noAgents", "No agents yet"))
 		}
 		return
 	}

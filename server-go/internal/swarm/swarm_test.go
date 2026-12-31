@@ -336,6 +336,10 @@ func TestAddCoordinatorAndBrief(t *testing.T) {
 	if s0.Val("workspace") != "w1" || s0.Val("agent") != "claude" || s0.Val("title") != "parser" || !strings.Contains(str(s0.Val("text")), "You own src/parser.rs.") {
 		t.Fatal(jsonx.MarshalString(s0))
 	}
+	// Its chat is opened under the coordinator's, and is no child of it.
+	if s0.Val("lead_pane") != "w1:p1" || s0.Has("parent_pane") {
+		t.Fatal(jsonx.MarshalString(s0))
+	}
 	snap := r.snap("pane", "w1:p1")
 	if snap["me"] != "coordinator" || snap["swarm"].(map[string]any)["title"] != "Parser rewrite" {
 		t.Fatal(snap["me"], snap["swarm"])
@@ -705,7 +709,7 @@ func TestRevivesStoppedWorker(t *testing.T) {
 	r.svc.Sweep()
 	flush()
 	st := r.herdr.startsCopy()
-	if len(st) != 1 || st[0].Has("pane") || !strings.Contains(str(st[0].Val("text")), "one more case") {
+	if len(st) != 1 || st[0].Has("pane") || st[0].Val("lead_pane") != "w1:p1" || !strings.Contains(str(st[0].Val("text")), "one more case") {
 		t.Fatal(jsonx.MarshalString(st))
 	}
 	if p := member(r.snap("pane", "w1:p1"), "parser")["pane"]; p != "w1:p3" {

@@ -125,14 +125,17 @@ func (a *App) gwQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *a
 			}
 			return
 		}
-		shown := s.cards
-		if !s.all && len(shown) > gwQuotaShown+1 {
-			shown = shown[:gwQuotaShown]
-		}
-		for i := range shown {
-			gwQuotaCard(c, p, i, &shown[i])
-		}
-		if len(shown) < len(s.cards) {
+		foldPart(c, "cards", s.all || len(s.cards) <= gwQuotaShown+1, 0, func(whole, _ bool) {
+			shown := s.cards
+			if !whole {
+				shown = shown[:min(gwQuotaShown, len(shown))]
+			}
+			for i := range shown {
+				gwQuotaCard(c, p, i, &shown[i])
+			}
+			if whole {
+				return
+			}
 			sBlock(c.Key("more"), p, func() {
 				ui.Row(c).Children(func() {
 					if g5TextLink(c.Key("all"), p, gwQuotaT("showAll", "Show all ({{count}})", "count", len(s.cards))).Clicked() {
@@ -140,7 +143,7 @@ func (a *App) gwQuotaBox(c *ui.Context, p *theme.Palette, st *provState, prov *a
 					}
 				})
 			})
-		}
+		})
 	})
 }
 

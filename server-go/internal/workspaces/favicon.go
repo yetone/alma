@@ -1,7 +1,9 @@
 // GET /api/workspaces/:id/favicon (server.ts getWorkspaceFavicon): the
-// project's own icon, a favicon or app icon at a usual place, else the one
-// index.html (or a root route) links. Answers {dataUrl}, null when there is
-// none.
+// project's own icon. The one its .idea folder names, else the logo found
+// the way the Agents screen finds a workspace's (internal/projecticon: app
+// icons, logos and favicons wherever they are, as a small PNG), else a file
+// at a usual place that couldn't be drawn, else the one index.html (or a root
+// route) links. Answers {dataUrl}, null when there is none.
 //
 // Node's regexes run case-insensitively without the u flag, so only ASCII
 // letters fold; Go matches against an ASCII-lowered copy instead of (?i),
@@ -25,6 +27,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/projecticon"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -44,7 +47,20 @@ var faviconCandidates = []string{
 	"src/favicon.ico", "src/favicon.svg",
 	"src/app/favicon.ico", "src/app/icon.svg", "src/app/icon.png",
 	"assets/icon.svg", "assets/icon.png", "assets/logo.svg", "assets/logo.png",
-	".idea/icon.svg",
+}
+
+// iconLooks is how many projects are looked through at once: a sidebar asks
+// for all of its projects' icons together.
+var iconLooks = make(chan struct{}, 3)
+
+// projectIcon is the logo found in a project's folder, "" for none.
+func (s *Service) projectIcon(root string) string {
+	iconLooks <- struct{}{}
+	defer func() { <-iconLooks }()
+	return s.icons.ForFolder(projecticon.Local{Home: func() string {
+		h, _ := os.UserHomeDir()
+		return h
+	}}, root)
 }
 
 var faviconSources = []string{
@@ -206,6 +222,12 @@ func (s *Service) favicon(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 		// path.resolve keeps a share's root separator, so Node's
 		// root + sep check never holds there: nothing is found.
 		root += `\`
+	}
+	if url := faviconRead(root, filepath.FromSlash(".idea/icon.svg")); url != "" {
+		return answer(url)
+	}
+	if url := s.projectIcon(root); url != "" {
+		return answer(url)
 	}
 	for _, rel := range faviconCandidates {
 		if url := faviconRead(root, filepath.FromSlash(rel)); url != "" {

@@ -24,7 +24,7 @@ func TestSettingsOpenLogFolder(t *testing.T) {
 		t.Fatal("Open Log Folder shows while Advanced is shut")
 	}
 	sh.click(t, "Advanced")
-	sh.frames(30)
+	sh.frames(80) // it is open
 	sh.click(t, "Open log folder")
 	sh.frames(5)
 	want := filepath.Join(data, "logs")

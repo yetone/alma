@@ -730,11 +730,7 @@ func (a *App) artGConflictItem(c *ui.Context, p *theme.Palette, s *artState, f a
 		}
 		skip := false
 		b.Children(func() {
-			chev := artGIChevronRight
-			if open {
-				chev = artGIChevronDown
-			}
-			ui.Icon(c, chev).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0)
+			foldTurn(c, ui.Icon(c, artGIChevronRight).Size(11.375, 11.375).TextColor(p.Foreground).Shrink(0), open, 0, 90)
 			ui.Text(c, f.Path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Grow(1).Shrink(1).MinWidth(0)
 			if res != nil {
 				col := artGRed500
@@ -778,8 +774,8 @@ func (a *App) artGConflictItem(c *ui.Context, p *theme.Palette, s *artState, f a
 		if b.Clicked() && !skip {
 			st.conflictOpen[f.Path] = !open
 		}
-		if open {
-			ui.Column(c).FillWidth().Padding(0, 9.75, 9.75, 9.75).Gap(6.5).Children(func() {
+		foldBody(c, "body", open, foldOpts{}, func(in ui.Element, _ bool) {
+			in.Padding(0, 9.75, 9.75, 9.75).Gap(6.5).Children(func() {
 				if res != nil {
 					ui.Column(c).Children(func() {
 						ui.Text(c, i18n.T("artifactsUi.resolutionLabel", "Resolution:")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 0, 3.25, 0)
@@ -789,6 +785,6 @@ func (a *App) artGConflictItem(c *ui.Context, p *theme.Palette, s *artState, f a
 					ui.Text(c, i18n.T("artifactsUi.clickWandToResolve", "Click the wand icon to resolve this conflict with AI")).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Wrap()
 				}
 			})
-		}
+		})
 	})
 }

@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import me.yetone.alma.design.Ambient
 import me.yetone.alma.design.ambientLoop
 import me.yetone.alma.design.impactFrame
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
@@ -115,6 +116,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1850,6 +1852,14 @@ private fun AgentTranscript(
     val held = remember(turn, working) { AgentChatGroup.held(turn, working) }
     val liveThoughtID = remember(turn, working) { if (working && turn.lastOrNull()?.kind == HerdrChatItem.Kind.Thinking) turn.lastOrNull()?.id else null }
     val lastIndex = maxOf(0, rows.size - 1 + (if (model.hasOlder) 1 else 0))
+    val listedRows by rememberUpdatedState(rows)
+    // Jumps under way (the rail, a cite, Find), each to a row by its number:
+    // no page of its own accord comes in above them.
+    var jumps by remember { mutableIntStateOf(0) }
+    suspend fun jumping(go: suspend () -> Unit) {
+        jumps += 1
+        try { go() } finally { jumps -= 1 }
+    }
 
     /** Pins the end, then again without animation while rows that just
      *  appeared measured taller than first laid out. */
@@ -1975,11 +1985,13 @@ private fun AgentTranscript(
         markOn = false
         flashedRow = null
         val index = rowOf(id) ?: return@LaunchedEffect
-        reveal(index, 0.5f)
-        // Rows the lazy list only estimated are measured on the way: once
-        // more, where they really are.
-        delay(350)
-        rowOf(id)?.let { reveal(it, 0.5f) }
+        jumping {
+            reveal(index, 0.5f)
+            // Rows the lazy list only estimated are measured on the way: once
+            // more, where they really are.
+            delay(350)
+            rowOf(id)?.let { reveal(it, 0.5f) }
+        }
         if (jump.cite.isMarkable(HerdrQuote.shown(model.items.firstOrNull { it.id == id }?.text ?: ""))) {
             // On a frame later (so it fades in), held to be read, faded out, gone.
             markedRow = id
@@ -2051,16 +2063,43 @@ private fun AgentTranscript(
         refind(changed)
     }
     /** Loads the page before the first row, the row being read staying
-     *  where it is. False: no link to load it over. */
+     *  where it is, wherever a finger took it while the page was on its way.
+     *  False when the page didn't come. */
     suspend fun loadOlderHolding(): Boolean {
         val backend = app.backend(computer) ?: return false
-        val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
-        val anchorItem = rows.firstOrNull { it.key == anchor?.key }?.group?.id
-        model.loadOlder(backend)
-        if (anchor == null || anchorItem == null) return true
-        val i = AgentChatGroup.grouping(model.items).indexOfFirst { g -> g.items.any { it.id == anchorItem } }
+        if (!model.loadOlder(backend)) return false
+        // Following, the end is what stays (PinEndOnChange).
+        if (following) return true
+        // The list as last laid out, the page not in it yet.
+        val laid = list.layoutInfo.visibleItemsInfo
+        val anchor = laid.firstOrNull { it.key != "older" } ?: return true
+        val now = AgentRow.rows(AgentChatGroup.grouping(model.items), model.chatSending, model.sentAs)
+        // The list holds its first row by its key, a fling going on. Not when
+        // that is the row over the messages, which goes up with the page, nor
+        // when the page's last steps and the first ones here are one row now.
+        val held = laid.firstOrNull { it.index == list.firstVisibleItemIndex }?.key
+        if (held != "older" && now.any { it.key == held }) return true
+        val item = listedRows.firstOrNull { it.key == anchor.key }?.group?.id ?: return true
+        val i = now.indexOfFirst { r -> r.group.items.any { it.id == item } }
+        // Before the next layout, so no frame shows the rows pushed down.
         if (i >= 0) list.requestScrollToItem(i + (if (model.hasOlder) 1 else 0), -anchor.offset)
         return true
+    }
+    // Earlier messages come as the top draws near, with nothing to tap: a
+    // screen or so ahead, again while a page folded to a row or two, and
+    // after a while when one didn't come. A page asked for is not given up
+    // because the reader scrolled on.
+    LaunchedEffect(list, model, computer) {
+        while (true) {
+            snapshotFlow {
+                val laid = list.layoutInfo.visibleItemsInfo
+                model.hasOlder && !model.loadingOlder && !find.loading && jumps == 0 && arrival.begun &&
+                    laid.isNotEmpty() && listedRows.isNotEmpty() &&
+                    (!following || !list.canScrollBackward) &&
+                    list.firstVisibleItemIndex <= maxOf(4, laid.size)
+            }.first { it }
+            delay(if (loadOlderHolding()) 100 else 3000)
+        }
     }
     /** Up past the first match: earlier messages, a page at a time, until
      *  one holds a match. */
@@ -2072,8 +2111,10 @@ private fun AgentTranscript(
             try {
                 repeat(20) {
                     val before = model.items.size
+                    // Or the one the list asked for, if it is on its way already.
+                    if (model.loadingOlder) while (model.loadingOlder) delay(50) else loadOlderHolding()
                     // Gone from the page, or the page didn't come.
-                    if (!loadOlderHolding() || !find.open || model.items.size == before) return@launch
+                    if (!find.open || model.items.size == before) return@launch
                     refind(queryChanged = false)
                     // The matches above the one that was first, if the page had any.
                     val above = first?.let { f -> find.hits.indexOfFirst { it.item == f.item && it.line == f.line && it.occ == f.occ } }
@@ -2122,12 +2163,14 @@ private fun AgentTranscript(
         val hit = find.current ?: return@LaunchedEffect
         following = false
         val y = hit.depth.toFloat().coerceIn(0.2f, 0.8f)
-        reveal(rowOf(hit.item) ?: return@LaunchedEffect, y)
-        // Rows the lazy list only estimated are measured on the way: once
-        // more, where they really are.
-        delay(350)
-        if (find.current != hit) return@LaunchedEffect
-        rowOf(hit.item)?.let { reveal(it, y) }
+        val row = rowOf(hit.item) ?: return@LaunchedEffect
+        jumping {
+            reveal(row, y)
+            // Rows the lazy list only estimated are measured on the way: once
+            // more, where they really are.
+            delay(350)
+            if (find.current == hit) rowOf(hit.item)?.let { reveal(it, y) }
+        }
     }
     val dark = LocalDark.current
     // A sent widget is a WebView, and the blur source is drawn again into
@@ -2190,24 +2233,20 @@ private fun AgentTranscript(
                 item("older", contentType = "older") {
                     Box(
                         Modifier.fillMaxWidth().padding(vertical = 6.dp).pressable {
-                            val backend = app.backend(computer) ?: return@pressable
-                            // The row being read stays where it is: the
-                            // earlier rows land above it, out of view. Rows
-                            // streaming in at the end don't pull it away.
+                            // It loads by itself; a tap is for a page that
+                            // didn't come. The row being read stays where it
+                            // is, and rows streaming in at the end don't pull
+                            // it away.
                             following = false
-                            val anchor = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "older" }
-                            val anchorItem = rows.firstOrNull { it.key == anchor?.key }?.group?.items?.firstOrNull()?.id
-                            scope.launch {
-                                model.loadOlder(backend)
-                                if (anchor == null || anchorItem == null) return@launch
-                                val i = AgentChatGroup.grouping(model.items).indexOfFirst { g -> g.items.any { it.id == anchorItem } }
-                                // Before the next layout, so no frame shows the rows pushed down.
-                                if (i >= 0) list.requestScrollToItem(i + (if (model.hasOlder) 1 else 0), -anchor.offset)
-                            }
+                            scope.launch { loadOlderHolding() }
                         },
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (model.loadingOlder) Spinner() else T("Load earlier messages", IosFont.footnote, Theme.accent)
+                        // As tall with either: it changes by itself, and
+                        // what is being read under it mustn't move.
+                        val loading = model.loadingOlder
+                        T("Load earlier messages", IosFont.footnote, Theme.accent, Modifier.heightIn(min = 20.dp).alpha(if (loading) 0f else 1f))
+                        if (loading) Spinner()
                     }
                 }
             }
@@ -2284,25 +2323,26 @@ private fun AgentTranscript(
     ) { id ->
         railJumpJob?.cancel()
         following = false
-        railJumpJob = scope.launch {
+        railJumpJob = scope.launch { jumping {
             var row = railRow(id)
             var loaded = false
             if (row == null && model.hasOlder) {
-                val backend = app.backend(computer) ?: return@launch
-                if (!model.loadUntil(id, backend)) return@launch
+                val backend = app.backend(computer) ?: return@jumping
+                if (!model.loadUntil(id, backend)) return@jumping
                 loaded = true
                 row = railRow(id)
             }
-            row ?: return@launch
+            row ?: return@jumping
             // The rows just loaded are in the list from the next frame.
             if (loaded) withFrameNanos { }
             if (reduceMotion || loaded || model.items.size > 200) list.scrollToItem(row) else list.animateScrollToItem(row)
             // Again, where it really is once the rows on the way measured.
+            // A page asked for before may have come in above meanwhile.
             delay(350)
-            if (!list.isScrollInProgress) list.scrollToItem(row)
+            if (!list.isScrollInProgress) list.scrollToItem(railRow(id) ?: row)
             flashedRow = id
             impactToken += 1
-        }
+        } }
     }
 
     // Only the arrow animates. It sits on the reply chips' line when they

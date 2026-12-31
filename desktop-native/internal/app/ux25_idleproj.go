@@ -79,6 +79,7 @@ func (a *App) ux25IdleFoldView(c *ui.Context, p *theme.Palette, it *sbProjItem) 
 			ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.4).TextColor(fg)
 		})
 		if b.Clicked() {
+			a.sbFoldAsk("idle", !s.projIdleShown, 0)
 			s.projIdleShown = !s.projIdleShown
 			s.proj.rev++
 		}

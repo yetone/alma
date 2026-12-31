@@ -117,8 +117,7 @@ func (a *App) w5ChangedList(c *ui.Context, p *theme.Palette, id string, files []
 	if !a.hdcChangedAll[key] && len(files) > hdcChangedFold+1 {
 		shown = files[:hdcChangedFold]
 	}
-	line := p.Border.Alpha(.7)
-	ui.Column(c.Key("w5changed")).AlignSelf(ui.Stretch).Radius(10).Border(1, line).Clip().Children(func() {
+	replySurface(c.Key("w5changed"), p).Children(func() {
 		label := msgPlural("chat.endResource.filesChanged", "{{count}} file changed", "{{count}} files changed", len(files))
 		h := ui.ButtonBase(c.Key("head")).FillWidth().Height(32).Padding(0, 11.375, 0, 9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).
 			Label(label).Expanded(!folded)
@@ -135,35 +134,39 @@ func (a *App) w5ChangedList(c *ui.Context, p *theme.Palette, id string, files []
 			add, del := hdcChangedTotals(files)
 			ui.Row(c).Gap(4.875).Shrink(0).Children(func() { hdcDiffStat(c, p, add, del) })
 		})
-		if folded {
-			return
-		}
-		ui.Box(c).FillWidth().Height(1).Background(line)
-		for i := range shown {
-			a.w5ChangedRow(c, p, key, &shown[i], ws)
-		}
-		if len(shown) < len(files) {
-			more := ui.ButtonBase(c.Key("more")).FillWidth().Height(28).Padding(0, 9.75).AlignItems(ui.Center).Justify(ui.Start)
-			if more.Hovered() {
-				more.Background(rowHover(p))
-			}
-			if more.Clicked() {
-				flip(&a.hdcChangedAll, key)
-			}
-			text := i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(len(files)-len(shown)))
-			more.Label(text).Children(func() {
-				ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 17.875)
+		foldBody(c, "files", !folded, foldOpts{}, func(in ui.Element, _ bool) {
+			in.Children(func() {
+				ui.Box(c).FillWidth().Height(1).Background(p.Border.Alpha(.75))
+				foldPart(c, "rows", len(shown) == len(files), 0, func(whole, _ bool) {
+					rows := shown
+					if whole {
+						rows = files
+					}
+					for i := range rows {
+						a.w5ChangedRow(c, p, key, &rows[i], ws)
+					}
+					if whole {
+						return
+					}
+					more := ui.ButtonBase(c.Key("more")).FillWidth().Height(28).Padding(0, 9.75).AlignItems(ui.Center).Justify(ui.Start)
+					if more.Hovered() {
+						more.Background(rowHover(p))
+					}
+					if more.Clicked() {
+						flip(&a.hdcChangedAll, key)
+					}
+					text := i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(len(files)-len(shown)))
+					more.Label(text).Children(func() {
+						ui.Text(c, text).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).Margin(0, 0, 0, 17.875)
+					})
+				})
 			})
-		}
+		})
 	})
 }
 
 func w5ChangedChevron(c *ui.Context, p *theme.Palette, open bool) {
-	ic := luChevronRight
-	if open {
-		ic = luChevronDown
-	}
-	ui.Icon(c, ic).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+	foldTurn(c, ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0), open, 0, 90)
 }
 
 // w5ChangedRow is one file: a click shows its diff under it, the arrow
@@ -228,12 +231,12 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 				act.open()
 			}
 		})
-		if open {
-			ui.Column(c.Key("diffs")).FillWidth().Gap(6.5).Padding(1.625, 9.75, 6.5, 9.75).Children(func() {
+		foldBody(c, "diffs", open, foldOpts{}, func(in ui.Element, _ bool) {
+			in.Gap(6.5).Padding(1.625, 9.75, 6.5, 9.75).Children(func() {
 				for j, ch := range f.changes {
 					a.w6DiffView(c, p, fkey+"#"+strconv.Itoa(j), ch.old, ch.new, f.path, 1, true)
 				}
 			})
-		}
+		})
 	})
 }

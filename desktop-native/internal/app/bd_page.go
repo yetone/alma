@@ -740,22 +740,12 @@ func (a *App) bdAdvanced(c *ui.Context, p *theme.Palette, key string, open *bool
 		fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 		b.Children(func() {
 			ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).FontWeight(500).TextColor(fg).NoWrap()
-			rot := float32(-90)
-			if *open {
-				rot = 0
-			}
-			ic := ui.Icon(c, bdIChevron).Size(10, 10).TextColor(fg)
-			ic.Rotate(ic.AnimateWith(bdChevKey{}, rot, 150*time.Millisecond, bdEaseOut))
+			foldTurn(c, ui.Icon(c, bdIChevron).Size(10, 10).TextColor(fg), *open, -90, 0)
 		})
 		if b.Clicked() {
 			*open = !*open
 		}
-		if *open {
-			ui.Column(c.Key("rows")).FillWidth().Gap(10).
-				Transition(ui.ElementTransition{Duration: 180 * time.Millisecond, Ease: bdEaseOut,
-					Enter: &ui.Motion{Opacity: 0, Collapse: true}, Exit: &ui.Motion{Opacity: 0, Collapse: true}}).
-				Children(fn)
-		}
+		foldBody(c, "rows", *open, foldOpts{over: 8}, func(in ui.Element, _ bool) { in.Gap(10).Children(fn) })
 	})
 }
 

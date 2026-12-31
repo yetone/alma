@@ -17,11 +17,10 @@ import (
 
 var (
 	// mcSpringSnappy drives compact stateful controls (segmented thumbs,
-	// dock tab pills, disclosure chevrons) with zero overshoot, aligned with
+	// dock tab pills) with zero overshoot, aligned with
 	// hdcSpring's Framer envelope so slides read smoothly across frames.
 	mcSpringSnappy = hdsFramerSpring(340*time.Millisecond, 0)
-	// mcSpringSoft drives container height folds, progress rings, and toast
-	// elevation so rapid toggles reverse smoothly with preserved momentum.
+	// mcSpringSoft drives progress rings and toast elevation so rapid toggles reverse smoothly with preserved momentum.
 	mcSpringSoft = hdsFramerSpring(360*time.Millisecond, 0)
 	// mcSpringSwitch gives toggle thumbs a crisp, slight tactile settle.
 	mcSpringSwitch = hdsFramerSpring(280*time.Millisecond, 0.14)
@@ -51,7 +50,6 @@ type (
 	mcBlurProgKey      struct{}
 	mcContentStateKey  struct{}
 	mcContentProgKey   struct{}
-	mcChevKey          struct{}
 	mcCheckKey         struct{}
 	mcSwitchStretchKey struct{}
 	mcPillStKey        struct{}
@@ -357,25 +355,9 @@ func mcContentSwap(c *ui.Context, el ui.Element, stateKey string) {
 	}
 }
 
-// mcChevron rotates a disclosure icon smoothly between 0° (closed) and 180°
-// (open) on mcSpringSnappy, landing immediately on first mount and under
-// reduced motion.
-func mcChevron(c *ui.Context, el ui.Element, open bool) {
-	el.TransformOrigin(0.5, 0.5)
-	target := float32(0)
-	if open {
-		target = 180
-	}
-	var deg float32
-	if c.Preferences().ReduceMotion || w3On() {
-		deg = el.Jump(mcChevKey{}, target)
-	} else {
-		deg = el.Spring(mcChevKey{}, target, mcSpringSnappy)
-	}
-	if deg != 0 {
-		el.Rotate(deg)
-	}
-}
+// mcChevron turns a disclosure icon over while what is under it is open, as
+// everything that folds turns its arrow (fold.go).
+func mcChevron(c *ui.Context, el ui.Element, open bool) { foldTurn(c, el, open, 0, 180) }
 
 // mcCheckMark animates a checkbox tick glyph smoothly in and out with
 // mcSpringPop while staying still on initial mount and under reduced motion.

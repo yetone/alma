@@ -274,21 +274,23 @@ func (a *App) hdcChangedStat(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 	}
 	b.Children(func() {
 		hdcDiffStat(c, p, add, del)
-		ic := luChevronRight
-		if shown {
-			ic = luChevronDown
-		}
-		ui.Icon(c, ic).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+		foldTurn(c, ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0), shown, 0, 90)
 	})
 }
 
 // hdcChangedCard is the files a finished turn changed, once its footer's
 // "+N −M" is clicked: each with its counts, its diff under it.
 func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id string, files []hdcChangedFile) {
-	key := hdcChangedKey(ps, id)
-	if len(files) == 0 || !a.hdcChangedShown[key] {
+	if len(files) == 0 {
 		return
 	}
+	foldBody(c, "hdc-changed-fold", a.hdcChangedShown[hdcChangedKey(ps, id)], foldOpts{over: chatBlock}, func(in ui.Element, _ bool) {
+		in.Children(func() { a.hdcChangedCardIn(c, p, ps, id, files) })
+	})
+}
+
+func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id string, files []hdcChangedFile) {
+	key := hdcChangedKey(ps, id)
 	cwd, local := "", false
 	if ps.sel != nil {
 		cwd, local = ps.sel.Pane.Cwd, !ps.sel.Remote
@@ -299,8 +301,8 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 	if !all && len(files) > hdcChangedFold+1 {
 		shown = files[:hdcChangedFold]
 	}
-	ui.Column(c.Key("hdc-changed")).FillWidth().MaxWidth(760).Margin(chatTight-chatBlock, 0, 0, 0).Radius(10).Border(1, p.Border.Alpha(.7)).Clip().Children(func() {
-		for i, f := range shown {
+	replySurface(c.Key("hdc-changed"), p).MaxWidth(760).Margin(chatTight-chatBlock, 0, 0, 0).Children(func() {
+		row := func(i int, f *hdcChangedFile) {
 			fkey := key + "|" + f.path
 			open := a.hdcChangedFlip[fkey] // folded until clicked
 			rel := hdcRelPath(f.path, cwd)
@@ -326,11 +328,7 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 						a.hdcChangedFlip[fkey] = !a.hdcChangedFlip[fkey]
 					}
 					t.Children(func() {
-						ic := luChevronRight
-						if open {
-							ic = luChevronDown
-						}
-						ui.Icon(c, ic).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+						foldTurn(c, ui.Icon(c, luChevronRight).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0), open, 0, 90)
 						ui.Row(c).Grow(1).MinWidth(0).Gap(6.5).AlignItems(ui.Baseline).Children(func() {
 							ui.Text(c, base).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).SingleLine().Shrink(0).TextAlign(ui.Start)
 							if dir != "" {
@@ -349,16 +347,26 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 						}
 					}
 				})
-				if open {
-					ui.Column(c.Key("diffs")).FillWidth().Gap(6.5).Padding(1.625, 9.75, 6.5, 9.75).Children(func() {
+				foldBody(c, "diffs", open, foldOpts{}, func(in ui.Element, _ bool) {
+					in.Gap(6.5).Padding(1.625, 9.75, 6.5, 9.75).Children(func() {
 						for j, ch := range f.changes {
 							a.w6DiffView(c, p, fkey+"#"+strconv.Itoa(j), ch.old, ch.new, f.path, 1, true)
 						}
 					})
-				}
+				})
 			})
 		}
-		if len(shown) < len(files) {
+		foldPart(c, "files", len(shown) == len(files), 0, func(whole, _ bool) {
+			rows := shown
+			if whole {
+				rows = files
+			}
+			for i := range rows {
+				row(i, &rows[i])
+			}
+			if whole {
+				return
+			}
 			more := ui.Row(c.Key("more")).Height(26).Padding(0, 9.75).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 			if more.Hovered() {
 				more.Background(rowHover(p))
@@ -372,6 +380,6 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 			more.Children(func() {
 				ui.Text(c, i18n.T("herdr.chat.moreFiles", "{{count}} more", "count", strconv.Itoa(len(files)-len(shown)))).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			})
-		}
+		})
 	})
 }

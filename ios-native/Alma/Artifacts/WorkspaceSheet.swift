@@ -64,32 +64,13 @@ struct WorkspaceSheet: View {
                 case .screen: Theme.Surface.grouped.ignoresSafeArea()
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("Section", selection: $tab) {
-                    ForEach(tabs, id: \.self) { t in
-                        Text(t == .changes && !ws.groups.isEmpty ? "\(t.label) · \(ws.groups.count)" : t.label).tag(t)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, Theme.Spacing.gutter)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
-                .background(Theme.Surface.background)
-            }
-            .navigationTitle(ws.workspace?.displayName ?? String(localized: "Workspace"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Toggle("Show Hidden Files", isOn: $ws.showHidden)
-                        Button {
-                            Task { await ws.loadAll() }
-                        } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    } label: { Label("Options", systemImage: "ellipsis.circle") }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
-                }
+            .sectionBar($tab, tabs: tabs, label: \.label, detail: { t in
+                t == .changes && !ws.groups.isEmpty ? "\(t.label) · \(ws.groups.count)" : t.label
+            }, title: ws.workspace?.displayName ?? String(localized: "Workspace"), done: { dismiss() }) {
+                Toggle("Show Hidden Files", isOn: $ws.showHidden)
+                Button {
+                    Task { await ws.loadAll() }
+                } label: { Label("Refresh", systemImage: "arrow.clockwise") }
             }
             .navigationDestination(for: WorkspaceRoute.self) { route in
                 switch route {

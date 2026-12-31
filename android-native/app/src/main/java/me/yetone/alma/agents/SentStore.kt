@@ -21,8 +21,9 @@ import me.yetone.alma.support.JsonValue
  * Each has a folder of its own, `<hash of key>/`, with the file under its own
  * name (the FileProvider hands it out as it is), `.part` while it comes, and
  * `.about`: what the computer said of the file, so that the rest is only ever
- * added to the same file. A computer that says nothing of the kind (a file on
- * a machine it reaches over SSH) has its file fetched whole every time.
+ * added to the same file. A computer that says nothing of the kind (an Alma
+ * before 0.4.3222, of a file on a machine it reaches over SSH) has its file
+ * fetched whole every time.
  */
 class SentStore(private val root: File, private val cap: Long = 1L shl 30, private val quick: Long = 4_000) {
     /** What the computer said of the file: `tag` an ETag, else `modified`. */

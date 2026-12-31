@@ -34,6 +34,7 @@ var provACPInstall = map[string]string{
 	"codex-acp":       "npm i -g @agentclientprotocol/codex-acp",
 	"gemini":          "npm i -g @google/gemini-cli",
 	"agy":             "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+	"codebuddy":       "npm i -g @tencent-ai/codebuddy-code",
 }
 
 // provHeading is the top of a provider's page.

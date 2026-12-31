@@ -44,7 +44,9 @@ func TestPeopleRowExpandLaysOut(t *testing.T) {
 	if err := tt.Click("Ada Lovelace"); err != nil {
 		t.Fatal(err)
 	}
-	// Only the frames the click asked for: nothing moves the pointer.
+	// Only the frames the click and the fold ask for (Advance draws no
+	// others): nothing moves the pointer.
+	tt.Advance(time.Second)
 	save, ok := tt.Find("Save")
 	if !ok {
 		t.Fatalf("the opened row shows no Save: %q", tt.Texts())

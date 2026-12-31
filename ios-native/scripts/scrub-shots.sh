@@ -7,7 +7,7 @@ set -euo pipefail
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 cd ${0:a:h}/..
 xcodegen -q >/dev/null
-DD=~/runs/scrub-dd
+DD=${DD:-$HOME/runs/scrub-dd}
 xcodebuild -project Alma.xcodeproj -scheme Alma -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath $DD -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | grep -E "error" | head -40 || true
 APP=$(ls -d $DD/Build/Products/Debug-iphonesimulator/Alma.app)
@@ -26,6 +26,7 @@ for lang in ${=LANGS:-en zh-Hans}; do
     for cell in 1,0 1,1; do
       xcrun simctl terminate $udid $bid 2>/dev/null || true
       env SIMCTL_CHILD_ALMA_DEV_SCREEN=herdr SIMCTL_CHILD_ALMA_DEV_NO_SAFE_MODE=1 SIMCTL_CHILD_ALMA_DEV_HERDR_MANY=1 \
+        SIMCTL_CHILD_ALMA_DEV_HERDR_ICONS=mark \
         SIMCTL_CHILD_ALMA_DEV_HERDR_SCRUB=$cell xcrun simctl launch $udid $bid >/dev/null
       sleep ${WAIT:-8}
       xcrun simctl io $udid screenshot "$S/scrub-$lang-$mode-${cell/,/-}.png" >/dev/null 2>&1

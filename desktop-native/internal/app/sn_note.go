@@ -92,7 +92,7 @@ func (a *App) snNotePill(c *ui.Context, p *theme.Palette, key, content string, c
 			ui.Text(c, title).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).NoWrap().Unselectable()
 		})
 		ic := ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(p.MutedForeground)
-		ic.Rotate(180 * ic.AnimateWith("rot", boolf(open), hoverDuration, twDefault))
+		mcChevron(c, ic, open)
 	})
 	ui.Column(c).AlignSelf(ui.Stretch).Children(func() {
 		a.msgCollapse(c, "rem:"+key, open, func() {

@@ -91,6 +91,8 @@ type Service struct {
 	// DoneChanged tells the Go Runtime's hub the updated tab→markedMs map
 	// (done.go); nil: no Done here.
 	DoneChanged DoneChanged
+	// OnTabs hears each TabsSeen, for the inbox.
+	OnTabs func()
 	// MainChats is the panes of swarms' workers and leads' threads, each
 	// with its main chat's (tabwatch.go); nil: none.
 	MainChats func() map[string]string

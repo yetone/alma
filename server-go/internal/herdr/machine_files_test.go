@@ -201,6 +201,86 @@ func TestServeMachineFileRangeAndLargeStream(t *testing.T) {
 	}
 }
 
+// A phone that has the file already asks whether it changed: the same file is
+// answered 304 from the stat alone, a rewritten one is sent whole, and a
+// broken-off download goes on only in the same file (X: @heyiwei5).
+func TestServeMachineFileUnchangedIsNotSentAgain(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "it's a report.pdf")
+	first, second := []byte("first version of it"), []byte("other version of it")
+	write := func(b []byte, at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(p, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Unix(1_700_000_000, 0)
+	write(first, at)
+	var lines []string
+	shExec := func(_ string, line string, _ int) (MachineResult, error) {
+		lines = append(lines, line)
+		code, out := runSh(t, line)
+		return MachineResult{Code: code, Stdout: out}, nil
+	}
+	ask := func(method string, headers ...string) *httptest.ResponseRecorder {
+		lines = nil
+		req := httptest.NewRequest(method, "/api/herdr/pane/sent", nil)
+		for i := 0; i < len(headers); i += 2 {
+			req.Header.Set(headers[i], headers[i+1])
+		}
+		rec := httptest.NewRecorder()
+		(&Service{}).serveMachineFile(rec, req, shExec, "box", p)
+		return rec
+	}
+	want := func(what string, rec *httptest.ResponseRecorder, code int, body []byte) {
+		t.Helper()
+		if rec.Code != code || !bytes.Equal(rec.Body.Bytes(), body) {
+			t.Fatalf("%s: %d %q, want %d %q", what, rec.Code, rec.Body.Bytes(), code, body)
+		}
+	}
+
+	rec := ask(http.MethodGet)
+	want("first time", rec, 200, first)
+	tag := rec.Header().Get("ETag")
+	if len(tag) < 10 || tag[0] != '"' { // the phones take no weak one
+		t.Fatalf("ETag %q", tag)
+	}
+	if h := ask(http.MethodHead).Header().Get("ETag"); h != tag {
+		t.Fatalf("HEAD says %q, GET %q", h, tag)
+	}
+	rec = ask(http.MethodGet, "If-None-Match", tag)
+	want("again", rec, 304, nil)
+	if rec.Header().Get("ETag") != tag || len(lines) != 1 || strings.Contains(lines[0], "head -c") {
+		t.Fatalf("304 with %v after %q", rec.Header(), lines)
+	}
+	want("the rest", ask(http.MethodGet, "Range", "bytes=6-", "If-Range", tag), 206, first[6:])
+
+	// As long as before, and written in the same second.
+	write(second, at.Add(time.Millisecond))
+	rec = ask(http.MethodGet, "If-None-Match", tag)
+	want("rewritten", rec, 200, second)
+	if now := rec.Header().Get("ETag"); now == tag || now == "" {
+		t.Fatalf("ETag stays %q", now)
+	}
+	want("the rest of another file", ask(http.MethodGet, "Range", "bytes=6-", "If-Range", tag), 200, second)
+	write(nil, at)
+	want("emptied", ask(http.MethodGet, "If-None-Match", tag), 200, nil)
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if rec = ask(http.MethodGet, "If-None-Match", tag); rec.Code != 404 {
+		t.Fatalf("gone: %d", rec.Code)
+	}
+
+	// A machine whose stat is unknown says no tag, and sends the file as before.
+	size, none, body, ok := parseMachineStatOut([]byte("3 \nabc"))
+	if size != 3 || none != "" || string(body) != "abc" || !ok || machineTagIn("*", none) {
+		t.Fatalf("no mark: %d %q %q %v", size, none, body, ok)
+	}
+}
+
 // Remote machine chunked writes and uploads stream files over 8 MiB cleanly via
 // machine.exec stdin without hitting herdr-core's 8 MiB per-message limit.
 func TestWriteAndUploadRemoteMachineChunks(t *testing.T) {

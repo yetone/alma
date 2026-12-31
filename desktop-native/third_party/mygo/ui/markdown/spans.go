@@ -117,6 +117,8 @@ type spanBuilder struct {
 	object func(dest, text string, size float32) (InlineObject, bool)
 	// codeLink is Options.CodeLink.
 	codeLink func(code string) (dest, title string)
+	// codeTap has plain code be a piece of its own (Options.CodeClick).
+	codeTap bool
 	// image is Options.InlineImage.
 	image func(dest, alt string, size float32) (InlineObject, bool)
 	// emoji is Options.InlineEmoji (alma patch).
@@ -403,9 +405,13 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 					cs.inLink, cs.codeLink, cl = true, true, k
 				}
 			}
+			plain := cl == -1
+			if plain && sb.codeTap {
+				cl = k // alma patch: it takes clicks
+			}
 			// A link made of code alone keeps the code's room; code within
 			// a link has none (alma patch).
-			pad := (cl == -1 || cs.codeLink) && sb.th.CodePadding[0] > 0
+			pad := (plain || cs.codeLink) && sb.th.CodePadding[0] > 0
 			if pad {
 				sb.codePad(n.Start, cs, cl)
 			}

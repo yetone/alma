@@ -463,8 +463,11 @@ func (a *App) chEmailItem(c *ui.Context, p *theme.Palette, em *chEmailState, it 
 			}
 		}
 	}}
-	if open {
-		row.below = func() { a.chEmailDetail(c.Key("detail"), p, em, it.ID) }
+	row.folds, row.open = true, open
+	row.below = func() {
+		if open {
+			a.chEmailDetail(c.Key("detail"), p, em, it.ID)
+		}
 	}
 	sItemRow(c, p, "item-"+it.ID, row)
 }

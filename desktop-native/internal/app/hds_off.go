@@ -79,8 +79,8 @@ func hdsOnScreen(route string) bool {
 }
 
 // hdsAlmaRoute: route is one of Alma's side (a chat, a new chat, Team, a
-// date page), which Herdr only sends to Herdr's.
-func hdsAlmaRoute(route string) bool { return !herdr.IsAgentsPath(route) }
+// date page), which Herdr only sends to Herdr's. The inbox is of neither.
+func hdsAlmaRoute(route string) bool { return !herdr.IsAgentsPath(route) && route != ibxRoute }
 
 // The choices of Settings → General → Use.
 const (

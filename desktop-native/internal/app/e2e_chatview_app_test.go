@@ -151,7 +151,8 @@ func TestE2EChatviewApp(t *testing.T) {
 		aboutUpd = aboutUpdate{}
 
 		// The onboarding replay: Space ×7.
-		tt.ClickAt(640, 30) // as ref.mjs: off the composer, which takes Space
+		onbAsksSound(t, true) // the whole intro, on the systems without sound too
+		tt.ClickAt(640, 30)   // as ref.mjs: off the composer, which takes Space
 		wait(100 * time.Millisecond)
 		for range 7 {
 			tt.Key(0, ui.KeySpace)

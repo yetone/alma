@@ -50,6 +50,7 @@ type hdsIconHost struct {
 type hdsWsLook struct {
 	name, letter string
 	img          ui.ImageSource
+	tone         hdsLogoTone
 }
 
 // hdsIconEvery: a logo rarely changes; a new folder is asked about at once.
@@ -185,6 +186,9 @@ func (a *App) hdsWsLookOf(sel hdsSel, id string) hdsWsLook {
 	if !ok {
 		if ws := sel.State.Snapshot.SpaceOf(id); ws != nil {
 			l = hdsWsLook{name: hdsWsTitle(sel.State.Snapshot, sel.Host, ws), letter: hdsWsLetter(ws.Label), img: a.hdsWsIcon(sel, ws.ID)}
+			if l.img != nil {
+				l.tone = hdsLogoToneOf(a.hdsWsIconURL(sel, ws.ID))
+			}
 		}
 		h.looks[id] = l
 	}
@@ -195,14 +199,18 @@ func (a *App) hdsWsLookOf(sel hdsSel, id string) hdsWsLook {
 // a quiet tile. op fades each part on its own: a layer for every row would
 // cost the list its cheap frames.
 func hdsWsMark(c *ui.Context, p *theme.Palette, l hdsWsLook, size float32, op float32) ui.Element {
-	return hdsWsMarkOn(c, l, size, op, mgCtlFg(p), p.Foreground)
+	return hdsWsMarkOn(c, p, l, size, op, mgCtlFg(p), p.Foreground)
 }
 
-func hdsWsMarkOn(c *ui.Context, l hdsWsLook, size, op float32, fg, tile ui.Color) ui.Element {
+func hdsWsMarkOn(c *ui.Context, p *theme.Palette, l hdsWsLook, size, op float32, fg, tile ui.Color) ui.Element {
 	b := ui.Box(c).Size(size, size).Shrink(0).Radius(size * .27).Justify(ui.Center).AlignItems(ui.Center)
 	if l.img != nil {
+		plate, on := l.tone.plate(p.Dark)
+		if on {
+			b.Background(plate.Alpha(op))
+		}
 		return b.Children(func() {
-			img := ui.Image(c, l.img).Size(size, size).Fit(ui.Contain).Radius(size * .23)
+			img := hdsLogoImage(c, l, size, size*.23, on)
 			if op < 1 {
 				img.Opacity(op)
 			}
@@ -246,18 +254,27 @@ func hdsRowSpaceMark(c *ui.Context, p *theme.Palette, l hdsWsLook, bright bool, 
 	if on != (ui.Color{}) {
 		fg, tile = on, on
 	}
-	hdsWsMarkOn(c, l, hdsRowMarkW, op, fg, tile).Margin(top, -over, 0, -over)
+	hdsWsMarkOn(c, p, l, hdsRowMarkW, op, fg, tile).Margin(top, -over, 0, -over)
 }
 
 // hdsWsIcon is a space's logo, nil for none: its own workspace's, else one
 // folded into it (same name, another id).
 func (a *App) hdsWsIcon(sel hdsSel, id string) ui.ImageSource {
-	if sel.Host == nil || id == "" {
+	u := a.hdsWsIconURL(sel, id)
+	if u == "" {
 		return nil
+	}
+	img, _ := pjDataImage(u) // pj_identity.go: decoded once per URL
+	return img
+}
+
+func (a *App) hdsWsIconURL(sel hdsSel, id string) string {
+	if sel.Host == nil || id == "" {
+		return ""
 	}
 	h := a.hds.wsIcons[sel.Host.ID]
 	if h == nil || len(h.byWs) == 0 {
-		return nil
+		return ""
 	}
 	u := h.byWs[id]
 	if u == "" {
@@ -268,11 +285,7 @@ func (a *App) hdsWsIcon(sel hdsSel, id string) ui.ImageSource {
 			}
 		}
 	}
-	if u == "" {
-		return nil
-	}
-	img, _ := pjDataImage(u) // pj_identity.go: decoded once per URL
-	return img
+	return u
 }
 
 // hdsWsIconExts are the pictures Change icon… offers: what the host's Alma

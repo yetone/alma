@@ -218,6 +218,16 @@ export const BUILTIN_ACP_AGENTS: Record<string, AcpAgentSetting> = {
         defaultArgs: ['--profile', 'acp'],
         installHint: 'npm install -g @deepseek-ai/dsh',
     },
+    // Tencent's CodeBuddy Code serves ACP itself: `codebuddy --acp` (stdio, ACP
+    // v1). It reads CODEBUDDY_API_KEY, else the sign-in of its own terminal
+    // screen. It moves fast, so npx takes the newest (X: @wsyfree).
+    codebuddy: {
+        packageName: '@tencent-ai/codebuddy-code',
+        npxVersion: 'latest',
+        binName: 'codebuddy',
+        defaultArgs: ['--acp'],
+        installHint: 'npm install -g @tencent-ai/codebuddy-code',
+    },
     // Antigravity CLI (`agy`) — Google's successor to Gemini CLI for personal Google
     // accounts (Gemini CLI's "Sign in with Google" was retired for them in June 2026).
     // Before agy 1.5.1 had its own ACP server (`agy acp`, the preset since 0.4.1462)
@@ -499,6 +509,7 @@ export function acpAgentKeyEnv(acpCommand: string | undefined, apiKey: string | 
     if (!key) return undefined;
     if (acpCommand === 'commandcode') return { COMMAND_CODE_API_KEY: key };
     if (acpCommand === 'dsh') return { DEEPSEEK_API_KEY: key };
+    if (acpCommand === 'codebuddy') return { CODEBUDDY_API_KEY: key };
     if (acpCommand === 'cursor-agent' || acpCommand === 'agent') return { CURSOR_API_KEY: key };
     return undefined;
 }

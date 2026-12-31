@@ -711,6 +711,11 @@ func (a *App) updRestoreStep() {
 		}
 	}
 
+	if snap.Route == ibxRoute {
+		a.updRestoreWithApply(func() { a.hdsReplace(ibxRoute) })
+		a.updRestoreFinish("inbox")
+		return
+	}
 	if herdr.IsAgentsPath(snap.Route) {
 		a.updRestoreAgents(snap)
 		return

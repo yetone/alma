@@ -1225,6 +1225,8 @@ func (a *App) hdtScreenInput(st *hdtScreenState, pane *hdtPane, ev ui.InputEvent
 		if st.sel.a == st.sel.b {
 			st.sel = hdtSel{}
 			st.focusReq = true
+		} else if a.copiesOnSelect() {
+			st.copyReq, st.copyClear = true, false
 		}
 		return true
 	case ui.InputScroll:

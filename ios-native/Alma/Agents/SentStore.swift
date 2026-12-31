@@ -8,9 +8,9 @@ import Foundation
 /// Each has a folder of its own, `<hash of key>/`, with the file under its
 /// own name (the share sheet hands it out as it is), `.part` while it comes,
 /// and `.about`: what the computer said of the file, so that the rest is only
-/// ever added to the same file. A computer that says nothing of the kind (a
-/// file on a machine it reaches over SSH) has its file fetched whole every
-/// time.
+/// ever added to the same file. A computer that says nothing of the kind (an
+/// Alma before 0.4.3222, of a file on a machine it reaches over SSH) has its
+/// file fetched whole every time.
 ///
 /// One transfer per key at a time: SentDownloads sees to that.
 struct SentStore: Sendable {

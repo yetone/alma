@@ -104,22 +104,22 @@ func (a *App) cmpGoalBody(c *ui.Context, p *theme.Palette, key, model string, pe
 			})
 		}
 		a.cmpGoalField(c, p, i18n.T("goalLoop.untilCondition", "Work until a condition holds"), &a.cmp.goalCond,
-			"npm test exits 0 and lint is clean",
-			"Checked after every turn by a separate model. Name evidence it can see in the conversation.", pend == nil,
+			i18n.T("goalLoop.conditionPlaceholder", "npm test exits 0 and lint is clean"),
+			i18n.T("goalLoop.conditionHint", "Checked after every turn by a separate model. Name evidence it can see in the conversation."), pend == nil,
 			func() { a.cmpGoalSubmit(key, model, "goal") })
 		ui.Box(c).Height(1).Background(p.Border).Shrink(0)
 		a.cmpGoalField(c, p, i18n.T("goalLoop.repeatSchedule", "Repeat on a schedule"), &a.cmp.goalLoop,
-			"5m check whether the deploy finished",
-			"Lead with an interval — 5m, 2h, 1d. Stops after 7 days.", false,
+			i18n.T("goalLoop.schedulePlaceholder", "5m check whether the deploy finished"),
+			i18n.T("goalLoop.scheduleHint", "Lead with an interval — 5m, 2h, 1d. Stops after 7 days."), false,
 			func() { a.cmpGoalSubmit(key, model, "loop") })
 		ui.Row(c).Justify(ui.End).Gap(6.5).Children(func() {
-			if cmpGoalButton(c, p, "Cancel", false, false).Clicked() {
+			if cmpGoalButton(c, p, i18n.T("common.cancel", "Cancel"), false, false).Clicked() {
 				a.cmp.goalP.open = false
 				a.cmp.goalP.gen++
 			}
 			cond, loop := strings.TrimSpace(a.cmp.goalCond), strings.TrimSpace(a.cmp.goalLoop)
 			dis := a.cmp.goalBusy || (cond == "" && loop == "")
-			if cmpGoalButton(c, p, "Start", true, dis).Clicked() && !dis {
+			if cmpGoalButton(c, p, i18n.T("goalLoop.start", "Start"), true, dis).Clicked() && !dis {
 				if cond != "" {
 					a.cmpGoalSubmit(key, model, "goal")
 				} else {

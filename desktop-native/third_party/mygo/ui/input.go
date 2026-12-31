@@ -486,7 +486,7 @@ func (rt *engine) pointerDown(x, y float32, button int, mods Modifiers, clicks i
 	target.pressPending = true
 	target.pressX, target.pressY = target.local(x, y)
 	target.pressAt(rt.now(), x, y)
-	if button == 0 && rt.pressTextSelection(target, x, y, mods, clicks) {
+	if button == 0 && (rt.pressThrough(target, x, y, mods, clicks) || rt.pressTextSelection(target, x, y, mods, clicks)) {
 		return
 	}
 	if target.editor != nil {
@@ -591,6 +591,10 @@ func (rt *engine) pointerUp(button, clicks int) {
 	if rt.selection.dragging {
 		rt.moveTextSelection(rt.pointerX, rt.pointerY)
 		rt.selection.dragging = false
+		rt.releaseThrough()
+		if rt.copyOnSelect {
+			rt.textSelectionCommand(s, "copy") // nothing when nothing is selected
+		}
 	}
 	rt.pressed = nil
 	s.pressed = false
@@ -1100,6 +1104,7 @@ func (rt *engine) keyDownPhysical(mods Modifiers, key, physical Key, repeat bool
 		return false
 	}
 	rt.keys = append(rt.keys, k)
+	rt.keyHeld = repeat // alma patch: Context.KeyHeld
 	rt.requestFrame()
 	return false
 }
@@ -1387,6 +1392,7 @@ func (rt *engine) commandKey(ev editEvent, ed *editor) bool {
 		return false
 	}
 	rt.keys = append(rt.keys, k)
+	rt.keyHeld = false
 	rt.requestFrame()
 	return true
 }

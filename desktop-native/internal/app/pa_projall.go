@@ -28,11 +28,11 @@ func (a *App) paAllCollapsed() bool {
 	return len(ids) > 0
 }
 
-// paSetAll folds every project, or opens every one, in one step: no
-// staggered entrance for a whole list.
+// paSetAll folds every project, or opens every one, in one step: a
+// whole list does not fold group by group.
 func (a *App) paSetAll(collapse bool) {
 	s := &a.sb
-	s.mo.closeID, s.mo.openID = "", ""
+	s.mo.folds.proj.stop()
 	if s.projCollapsed == nil {
 		s.projCollapsed = map[string]bool{}
 	}

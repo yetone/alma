@@ -26,16 +26,24 @@ type (
 )
 
 // Sides of the toggle: Alma's chats, Herdr's agents, and Remote Desktop,
-// a side of its own rather than a page inside Herdr's (Discord: Alex).
+// a side of its own rather than a page inside Herdr's (Discord: Alex), and
+// the inbox, what waits for the user in all of them (ibx_list.go).
 const (
 	hdsSideAlma = iota
 	hdsSideHerdr
 	hdsSideScreen
+	hdsSideInbox
 	hdsSides
 )
 
+// hdsBadgeDot is a tab with something new but nothing to count.
+const hdsBadgeDot = -1
+
 // hdsSideOf is the side a route shows.
 func hdsSideOf(route string) int {
+	if route == ibxRoute {
+		return hdsSideInbox
+	}
 	if !herdr.IsAgentsPath(route) {
 		return hdsSideAlma
 	}
@@ -170,7 +178,7 @@ func (a *App) hdsTabsOn() bool {
 	}
 	almaOn, herdrOn := a.hdsShownUse()
 	n := 0
-	for _, on := range []bool{almaOn, herdrOn, r.hdsShownSide() == hdsSideScreen || r.hdsHasOtherComputer()} {
+	for _, on := range []bool{r.ibxOn(), almaOn, herdrOn, r.hdsShownSide() == hdsSideScreen || r.hdsHasOtherComputer()} {
 		if on {
 			n++
 		}
@@ -189,24 +197,23 @@ func (a *App) hdsTabs(c *ui.Context, p *theme.Palette, r *App, side, waiting, al
 		gw = a.hds.togW
 	}
 	segs := []hdsSegDef{ // hdsTabsOn counts them too
+		{hdsSideInbox, "Inbox", i18n.T("inbox.title", "Inbox"), nil, sbIInbox, r.ibxBadge()},
 		{hdsSideAlma, "Alma", "Alma", hdsAlmaIcon(), nil, almaUnread},
 		{hdsSideHerdr, "Herdr", "Herdr", hdsBitmapSource(hdsHerdrBM), nil, waiting},
 		{hdsSideScreen, "Desktop", i18n.T("herdr.toggle.desktop", "Desktop"), nil, hdsIMonitor, 0},
 	}
-	if side != hdsSideScreen && !r.hdsHasOtherComputer() {
-		// Only this computer: Remote Desktop would show the screen in
-		// front of you, so its tab waits for a second computer
-		// (Discord: Kayphoon). Kept while it is the side shown.
-		segs = segs[:2]
-	}
+	// Only this computer: Remote Desktop would show the screen in front of
+	// you, so its tab waits for a second computer (Discord: Kayphoon). Kept
+	// while it is the side shown.
+	screenOn := side == hdsSideScreen || r.hdsHasOtherComputer()
 	// hds_off.go: Use Alma only drops Herdr's tab, Herdr only Alma's.
 	almaOn, herdrOn := a.hdsShownUse()
+	shows := [hdsSides]bool{hdsSideInbox: r.ibxOn(), hdsSideAlma: almaOn, hdsSideHerdr: herdrOn, hdsSideScreen: screenOn}
 	kept := segs[:0]
 	for _, d := range segs {
-		if (d.side == hdsSideAlma && !almaOn) || (d.side == hdsSideHerdr && !herdrOn) {
-			continue
+		if shows[d.side] {
+			kept = append(kept, d)
 		}
-		kept = append(kept, d)
 	}
 	segs = kept
 	if track {
@@ -328,8 +335,8 @@ func (d hdsSegDef) iconW() float32 {
 // parts would cost one its words: in thirds, a counted Alma and 远程桌面
 // lost theirs in a sidebar with room for all three (Discord: Alex). Short
 // of room beside the filter icon the tabs first sit closer (tight), then
-// Desktop alone keeps just its monitor. Not ok: even parts, each tab with
-// its words if they fit.
+// Desktop alone keeps just its monitor, then the inbox just its tray. Not
+// ok: even parts, each tab with its words if they fit.
 func hdsSegFit(segs []hdsSegDef, avail float32) (bases [hdsSides]float32, tight, ok bool) {
 	part, short := avail/float32(len(segs)), false
 	for _, d := range segs {
@@ -338,7 +345,7 @@ func hdsSegFit(segs []hdsSegDef, avail float32) (bases [hdsSides]float32, tight,
 	if !short {
 		return bases, false, false
 	}
-	for _, wordless := range []bool{false, true} {
+	for wordless := range 3 {
 		for _, tight := range []bool{false, true} {
 			sum := float32(0)
 			for i, d := range segs {
@@ -346,8 +353,8 @@ func hdsSegFit(segs []hdsSegDef, avail float32) (bases [hdsSides]float32, tight,
 				if tight {
 					bases[i] -= hdsSegTight
 				}
-				if wordless && d.glyph != nil {
-					bases[i] = d.iconW() + 12
+				if d.side == hdsSideScreen && wordless > 0 || d.side == hdsSideInbox && wordless > 1 {
+					bases[i] = d.iconW() + 12 + hdsBadgeRoom(d.badge)
 				}
 				sum += bases[i]
 			}
@@ -429,6 +436,9 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		case side == hdsSideScreen:
 			r.hds.sideHold = hdsHoldNone
 			r.navigate(r.hdsScreenPath())
+		case side == hdsSideInbox:
+			r.hds.sideHold = hdsHoldNone
+			r.navigate(ibxRoute)
 		default:
 			r.hds.sideHold = hdsHoldNone
 			r.navigate(r.hdsSidePath(side == hdsSideHerdr))
@@ -486,11 +496,11 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		// not on the next one's picture.
 		bd := ui.Row(c.Key("badge"))
 		shown := ui.Local(bd, hdsBadgeKey{}, func() int { return 0 })
-		if badge > 0 {
+		if badge != 0 {
 			*shown = badge
 		}
 		v := float32(0)
-		if badge > 0 {
+		if badge != 0 {
 			v = 1
 		}
 		v = bd.AnimateWith(hdsBadgeKey{}, v, 200*time.Millisecond, twDefault)
@@ -503,6 +513,12 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 		}
 		bd.Shrink(0).Height(13).Justify(ui.Center).AlignItems(ui.Center).
 			TransformOrigin(.5, .5).Scale(.75+.25*v, .75+.25*v).Opacity(v)
+		if *shown < 0 {
+			bd.Children(func() {
+				ui.Box(c).Size(hdsDotW, hdsDotW).Radius(hdsDotW / 2).Background(p.MutedForeground)
+			})
+			return
+		}
 		nc := p.MutedForeground // a count is bare --muted figures (Magpie has no count chips)
 		if w3On() {
 			bd.Margin(0, 0, 0, -1.125).MinWidth(13).Padding(0, 3.25).Radius(6.5).Background(p.Foreground.Alpha(0.08))
@@ -519,12 +535,22 @@ func (a *App) hdsSegment(c *ui.Context, p *theme.Palette, cur, side int, key, la
 // hdsSegNeed is hdsSegRoom with a count's room: a gap and its figures, on
 // a chip in the retro themes.
 func hdsSegNeed(label string, iconW float32, badge int) float32 {
-	room := hdsSegRoom(label, iconW)
-	if badge > 0 {
-		room += 6 + 6.5*float32(len(strconv.Itoa(badge)))
-		if w3On() {
-			room += 5.375
-		}
+	return hdsSegRoom(label, iconW) + hdsBadgeRoom(badge)
+}
+
+const hdsDotW = 5
+
+// hdsBadgeRoom is a count's room, or its dot's.
+func hdsBadgeRoom(badge int) float32 {
+	switch {
+	case badge < 0:
+		return 6 + hdsDotW
+	case badge == 0:
+		return 0
+	}
+	room := 6 + 6.5*float32(len(strconv.Itoa(badge)))
+	if w3On() {
+		room += 5.375
 	}
 	return room
 }

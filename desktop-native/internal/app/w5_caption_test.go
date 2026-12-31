@@ -9,8 +9,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
-// A file sent with a caption says what it is on its card, in full; cards
-// side by side stay one height, and one without a caption keeps its kind.
+// A file sent with a caption says what it is on its row, in full, and the
+// row is as tall as that takes; one without a caption is a single line. The
+// kind is after the name, without the extension the name already ends in.
 func TestW5CardCaption(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -37,13 +38,17 @@ func TestW5CardCaption(t *testing.T) {
 		if !ok || !ok2 || body.H < 30 || body.Y < name.Y+name.H-1 {
 			t.Fatalf("%s: the caption is not whole under the name: %+v under %+v: %q", scheme, body, name, tt.Texts())
 		}
-		if !tt.HasText("Raw numbers behind the report") || !tt.HasText("Slides · PPTX") {
+		if !tt.HasText("Raw numbers behind the report") || !tt.HasText("Slides") || tt.HasText("Slides · PPTX") {
 			t.Errorf("%s: cards say %q", scheme, tt.Texts())
 		}
 		tall, ok := tt.Find("Open q3-report.pdf")
 		short, ok2 := tt.Find("Open q3-sales.xlsx")
-		if !ok || !ok2 || tall.H != short.H {
-			t.Errorf("%s: cards side by side: %+v and %+v", scheme, tall, short)
+		line, ok3 := tt.Find("Open slides.pptx")
+		if !ok || !ok2 || !ok3 || tall.H <= short.H || short.H <= line.H || line.H != replyRowH {
+			t.Errorf("%s: rows of %v, %v and %v, want the last %v", scheme, tall.H, short.H, line.H, replyRowH)
+		}
+		if tall.X != short.X || tall.W != line.W || short.Y < tall.Y+tall.H || line.Y < short.Y+short.H {
+			t.Errorf("%s: the files are not one under another: %+v, %+v, %+v", scheme, tall, short, line)
 		}
 	}
 }

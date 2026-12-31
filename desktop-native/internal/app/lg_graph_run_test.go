@@ -136,7 +136,9 @@ func TestLegionGraphRunActions(t *testing.T) {
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("%v\n%s", err, strings.Join(tt.Texts(), "\n"))
 		}
-		tt.Advance(300 * time.Millisecond)
+		// A switch builds both nodes until the old one has folded shut.
+		tt.Frame()
+		tt.Advance(foldWatch)
 		tt.Frame()
 	}
 	has := func(label string) bool { _, ok := tt.Find(label); return ok }
@@ -289,6 +291,41 @@ func TestLegionGraphRunActionGates(t *testing.T) {
 	op.Graph = nil
 	if !lgGraphCanDebrief(op) || !lgGraphCanOrder(op, "dune") {
 		t.Fatal("legacy formations gained graph restrictions")
+	}
+}
+
+// The next row rides the detail open. With reduced motion it moves at once.
+func TestLegionGraphRunFold(t *testing.T) {
+	fxWithLang(t, "en")
+	a := New()
+	defer a.cancel()
+	v := lgGraphOpFixture(t)
+	u := a.lgb().opUI(v.Op.ID)
+	p := theme.Light()
+	tt := ui.NewTester(func(c *ui.Context) {
+		c.SetTheme(p.UI())
+		a.lgGraphRun(c, p, &v, u)
+	}, 600, 800)
+	tt.SetRendering(false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	f := foldFrames{t, tt}
+	const below = "Waiting on inputs"
+	shut := f.y(below)
+	u.graph.open = "ui"
+	tt.Frame()
+	tt.Advance(100 * time.Millisecond)
+	mid := f.y(below)
+	tt.Advance(foldWatch)
+	open := f.y(below)
+	if shut < 0 || !(shut < mid && mid < open) {
+		t.Fatalf("row under the detail moved from %.1f through %.1f to %.1f", shut, mid, open)
+	}
+	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+	u.graph.open = ""
+	tt.Frame()
+	if y := f.y(below); y != shut || tt.HasText("Submit result") {
+		t.Fatalf("reduced motion left the detail open at %.1f, want %.1f", y, shut)
 	}
 }
 

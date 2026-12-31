@@ -143,6 +143,16 @@ final class BrowserLiveModel {
         holders += 1
         releaseTimer?.cancel()
         releaseTimer = nil
+        #if DEBUG
+        // ALMA_DEV_BROWSER_TABS=1: two tabs with no computer behind them.
+        if ProcessInfo.processInfo.environment["ALMA_DEV_BROWSER_TABS"] == "1" {
+            handle(["type": "tabs", "activeId": "b1", "tabs": [
+                ["id": "b1", "url": "https://alma.now/", "title": "Alma"],
+                ["id": "b2", "url": "https://alma.now/docs", "title": "Docs"],
+            ]])
+            return
+        }
+        #endif
         connect(path: path)
     }
 

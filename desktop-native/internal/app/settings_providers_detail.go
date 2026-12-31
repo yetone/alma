@@ -666,7 +666,8 @@ func (a *App) provACPConnection(c *ui.Context, p *theme.Palette, st *provState, 
 		rows = append(rows, func() { provRow(c, p, "signin", sRowSpec{title: provT("settings.providersUi.signIn"), desc: text}) })
 	}
 	// The key is passed to the agent in its own variable: COMMAND_CODE_API_KEY
-	// (Discord: ndemonctur), DEEPSEEK_API_KEY (Discord: ivan_lu), CURSOR_API_KEY;
+	// (Discord: ndemonctur), DEEPSEEK_API_KEY (Discord: ivan_lu), CURSOR_API_KEY,
+	// CODEBUDDY_API_KEY (X: @wsyfree);
 	// without one it uses its own sign-in, which the row says how to do.
 	withKey := func(text string) {
 		rows = append(rows, func() { a.provAPIKeyRow(c, p, st, prov, "", text) })
@@ -683,6 +684,8 @@ func (a *App) provACPConnection(c *ui.Context, p *theme.Palette, st *provState, 
 		withKey(provT("settings.providersUi.runDshLoginHint"))
 	case "cursor-agent":
 		withKey(provT("settings.providersUi.runCursorLoginHint"))
+	case "codebuddy":
+		withKey(provT("settings.providersUi.runCodeBuddyLoginHint"))
 	case "claude-code-acp":
 		rows = append(rows, func() {
 			a.provACPSource(c, p, st, prov, provAnthropicCompat, "settings.providersUi.noneUseAnthropicDirectly", "settings.providersUi.usesProviderKeyClaudeCode",

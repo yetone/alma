@@ -14,12 +14,21 @@ import (
 func TestVbLaunchGlassPreference(t *testing.T) {
 	prev := vbGlassOn
 	prevMac := vbMac
-	t.Cleanup(func() { vbGlassOn = prev; vbMac = prevMac })
+	prevMica := vbMica
+	t.Cleanup(func() { vbGlassOn = prev; vbMac = prevMac; vbMica = prevMica })
 
 	vbMac = true
 	VbLaunchGlass("")
+	if vbGlassOn {
+		t.Fatal("expected translucent glass default off")
+	}
+	if VbMainVibrancy() != mygo.VibrancyNone {
+		t.Fatalf("VbMainVibrancy() = %q, want none by default", VbMainVibrancy())
+	}
+
+	VbLaunchGlass(`{"ui":{"translucentGlass":true}}`)
 	if !vbGlassOn {
-		t.Fatal("expected translucent glass default on")
+		t.Fatal("expected translucent glass on when explicitly true")
 	}
 	if VbMainVibrancy() != mygo.VibrancyUnderWindow {
 		t.Fatalf("VbMainVibrancy() = %q, want %q", VbMainVibrancy(), mygo.VibrancyUnderWindow)
@@ -33,9 +42,13 @@ func TestVbLaunchGlassPreference(t *testing.T) {
 		t.Fatalf("VbMainVibrancy() = %q, want none when disabled", VbMainVibrancy())
 	}
 
-	VbLaunchGlass(`{"ui":{"translucentGlass":true}}`)
-	if !vbGlassOn {
-		t.Fatal("expected translucent glass on when explicitly true")
+	// Main conversation canvas and right workspace dock stay 100% opaque even when sidebar vibrancy is on.
+	vbMica = true
+	if mf := vbMainFill(paletteDark); mf.A != 255 {
+		t.Fatalf("vbMainFill dark alpha = %d, want 255 (opaque)", mf.A)
+	}
+	if df := vbDockFill(paletteDark); df.A != 255 {
+		t.Fatalf("vbDockFill dark alpha = %d, want 255 (opaque)", df.A)
 	}
 }
 
@@ -56,6 +69,16 @@ func TestAdaptiveTabCapMakesRoom(t *testing.T) {
 	}
 	if act <= inact {
 		t.Fatalf("active tab width %.1f should expand past inactive %.1f", act, inact)
+	}
+	// Total width of 1 active + 4 inactive tabs + 4 gaps must fit inside stripW without clipping.
+	if total := act + 4*inact + 4*2; total > 400.01 {
+		t.Fatalf("total tab strip width %.2f exceeds stripW 400 (act=%.2f, inact=%.2f)", total, act, inact)
+	}
+	// Near minW boundary (7 tabs in 400px): boost clamps smoothly so inactive stays >= minW and total fits.
+	inact7, over7 := adaptiveTabCap(400, 7, 54, 168, 2, false)
+	act7, _ := adaptiveTabCap(400, 7, 54, 168, 2, true)
+	if over7 || inact7 < 53.99 || act7+6*inact7+6*2 > 400.01 {
+		t.Fatalf("7 tabs in 400px: act=%.2f inact=%.2f over=%v", act7, inact7, over7)
 	}
 	// Extreme count (12 tabs in 400px): hits minW and reports overflow.
 	minCap, overMin := adaptiveTabCap(400, 12, 52, 168, 2, false)

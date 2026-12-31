@@ -6,6 +6,8 @@ import SwiftUI
 
 struct AgentScrubber: View {
     let grid: AgentScrubGrid
+    /// A project's logo, nil for one without; asked only while the grid is up.
+    var logo: (_ workspaceID: String) -> UIImage? = { _ in nil }
     /// The chat to land on, and the project to show (nil: every project).
     let pick: (_ tabID: String, _ row: AgentScrubGrid.Row, _ column: AgentScrubGrid.Column) -> Void
 
@@ -19,13 +21,15 @@ struct AgentScrubber: View {
     private static let columnWidth: CGFloat = 30
     private static let gap: CGFloat = 4
     private static let pad: CGFloat = 6
-    private static let headerHeight: CGFloat = 22
+    /// As tall as a row, so the logos keep the squares' step.
+    private static let headerHeight: CGFloat = 28
+    private static let logoSize: CGFloat = 18
     private static let radius: CGFloat = 20
     /// Real Liquid Glass; before it, the thin material stands in.
     private static var glass: Bool { if #available(iOS 26.1, *) { true } else { false } }
 
-    /// Project names over their columns; none when the times are the only
-    /// column.
+    /// The projects' logos over their columns; none when the times are the
+    /// only column.
     private var head: CGFloat { grid.columns.count > 1 ? Self.headerHeight : 0 }
 
     var body: some View {
@@ -115,7 +119,9 @@ struct AgentScrubber: View {
 
     /// Reads like a menu: a row per stretch of time with its count, the row
     /// under the finger lit across the panel, and a small heat square per
-    /// project where that project had chats.
+    /// project where that project had chats. Over its column a project wears
+    /// its logo; one without keeps a short name: a letter's tile would read
+    /// as one more square of the grid, and two projects may share a letter.
     private func panel(_ layout: Layout) -> some View {
         let f = layout.frame
         let peak = Double(max(grid.counts.flatMap { $0.dropFirst() }.max() ?? 0, 1))
@@ -138,7 +144,12 @@ struct AgentScrubber: View {
             ForEach(Array(grid.columns.enumerated()), id: \.element.id) { c, col in
                 let x0 = x(ofColumn: c, f)
                 let onColumn = cell?.column == c
-                if head > 0 {
+                if head > 0, let id = col.workspaceID, let logo = logo(id) {
+                    WorkspaceTile(icon: logo, name: col.title, size: Self.logoSize)
+                        .opacity(onColumn || (cell?.column ?? 0) == 0 ? 1 : 0.4)
+                        .frame(width: Self.columnWidth, height: head)
+                        .offset(x: x0, y: f.minY + Self.pad)
+                } else if head > 0 {
                     Text(c == 0 ? col.title : Self.short(col.title))
                         .font(.caption2.weight(onColumn ? .semibold : .regular))
                         .foregroundStyle(onColumn ? Theme.Text.primary : Theme.Text.secondary)
@@ -198,7 +209,7 @@ struct AgentScrubber: View {
     }
 
     /// On a project, the bubble left of the panel names it in full (its
-    /// header holds a short name); on the times the row says it all.
+    /// header holds only a logo); on the times the row says it all.
     @ViewBuilder
     private func bubble(_ cell: Cell, _ layout: Layout) -> some View {
         if cell.column > 0 {

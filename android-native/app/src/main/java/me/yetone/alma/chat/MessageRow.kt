@@ -29,7 +29,7 @@ import me.yetone.alma.personal.PersonalStampView
 import me.yetone.alma.personal.PersonalNotice
 import me.yetone.alma.personal.PersonalNoticeBar
 import me.yetone.alma.personal.HerdrChatMade
-import me.yetone.alma.personal.PersonalHerdrCard
+import me.yetone.alma.personal.HerdrChatRows
 import me.yetone.alma.personal.PersonalSessionChips
 import me.yetone.alma.personal.PersonalSessionRef
 import me.yetone.alma.personal.isPostedWhole
@@ -185,6 +185,7 @@ import me.yetone.alma.design.monospaced
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.pressableRow
 import me.yetone.alma.design.semibold
+import me.yetone.alma.design.tabular
 import me.yetone.alma.markdown.LocalMarkdownSelectable
 import me.yetone.alma.markdown.LocalWritingClock
 import me.yetone.alma.markdown.MarkdownText
@@ -199,7 +200,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** `.monospacedDigit()`. */
-private val androidx.compose.ui.text.TextStyle.tabular get() = copy(fontFeatureSettings = "tnum")
 
 /**
  * [stamped]: the personal look's centered time above this message.
@@ -544,7 +544,7 @@ private fun UserRow(message: ChatMessage, generating: Boolean, turnFold: List<Tu
                 androidx.compose.runtime.key(p.id) { RemoteImage(p.url, maxHeight = 220.dp, parts = p.parts) }
             }
             files.filter { !(it.mediaType ?: "").startsWith("image/") }.forEach { p ->
-                androidx.compose.runtime.key(p.id) { ChatFilePart(p) }
+                androidx.compose.runtime.key(p.id) { ChatFilePart(p, FileLook.Mine) }
             }
             parsed.quote?.let { QuoteCard(it) }
             parsed.notes.forEach { note -> androidx.compose.runtime.key(note.id) { NoteCard(note) } }
@@ -973,44 +973,50 @@ private fun QuoteCard(quote: MessageText.Quote) {
     }
 }
 
-/** A document the user sent along: icon, name, and what kind of thing it is
- *  ([detail] in its place when given). Also an agent's sent files (agents/AgentSentFiles.kt),
- *  with what they were said to be: a [caption] stands there as long as it is,
- *  and keeps its room while [detail] covers it. */
+/** A document the user sent along, on their side of the chat: icon and name,
+ *  as wide as they are, in the look of a reply's rows (ReplyRows.kt). The
+ *  icon is a spinner while the file comes over ([busy]); [note] says how
+ *  that goes. */
 @Composable
-internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, detail: String? = null, busy: Boolean = false, caption: String? = null) {
-    val said = caption?.ifEmpty { null }
-    Row(
-        Modifier.widthIn(max = if (said == null) 240.dp else 300.dp)
-            .then(modifier)
-            .clip(RoundedCornerShape(Theme.Radius.chip))
-            .background(Theme.Surface.code)
-            .padding(horizontal = 12.dp, vertical = if (said == null) 8.dp else 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        // A long caption leaves the icon by the name.
-        verticalAlignment = if (said == null) Alignment.CenterVertically else Alignment.Top,
-    ) {
-        Sym(FileKind.of(name, isDirectory = false).symbol, IosFont.body, Theme.accent)
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(if (said == null) 1.dp else 2.dp)) {
-            T(name, IosFont.subheadline.medium, Sys.label, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            if (said == null) {
-                T(detail ?: fileKindLabel(name, mediaType), IosFont.caption2, Sys.secondaryLabel, maxLines = 2)
-            } else {
-                Box {
-                    T(said, IosFont.footnote, Theme.Text.secondary, Modifier.alpha(if (detail == null) 1f else 0f))
-                    if (detail != null) T(detail, IosFont.footnote.tabular, Theme.Text.secondary)
-                }
-            }
+internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, note: String? = null, busy: Boolean = false) {
+    FileWords(
+        name, mediaType,
+        Modifier.widthIn(max = 300.dp).then(modifier).clip(ReplyRow.shape).background(Theme.Surface.card)
+            .heightIn(min = ReplyRow.height).padding(horizontal = ReplyRow.pad),
+        note, busy, Theme.Text.primary, Theme.Text.secondary,
+    )
+}
+
+/** A file's icon and name in a line, on whatever it stands on. */
+@Composable
+internal fun FileWords(name: String, mediaType: String, modifier: Modifier, note: String?, busy: Boolean, ink: Color, muted: Color) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        FileMark(name, busy, muted)
+        val title = @Composable { m: Modifier -> T(name, IosFont.subheadline.medium, ink, m, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) }
+        val more = @Composable { (note ?: fileKind(name, mediaType))?.let { T(it, IosFont.footnote.tabular, muted, maxLines = 1) } }
+        // At the largest text sizes the note left no room for the name.
+        if (LocalDensity.current.fontScale > 1.5f) {
+            Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) { title(Modifier); more() }
+        } else {
+            title(Modifier.weight(1f, fill = false))
+            more()
         }
-        if (busy) Spinner(SpinnerSize.mini, Sys.secondaryLabel)
     }
 }
 
-internal fun fileKindLabel(name: String, mediaType: String): String {
+/** A file's icon, a spinner in its place while the file comes over. */
+@Composable
+internal fun FileMark(name: String, busy: Boolean, tint: Color = Theme.Text.secondary) {
+    Box(Modifier.size(ReplyRow.mark), contentAlignment = Alignment.Center) {
+        if (busy) Spinner(SpinnerSize.mini, tint) else ReplySymbol(FileKind.of(name, isDirectory = false).symbol, tint)
+    }
+}
+
+/** What kind of file it is, where its name doesn't end in it. */
+internal fun fileKind(name: String, mediaType: String): String? {
     val base = name.substringAfterLast('/')
-    val ext = if (base.contains('.') && !base.startsWith('.')) base.substringAfterLast('.').uppercase() else ""
-    if (ext.isNotEmpty()) return ext
-    return mediaType.split('/').lastOrNull { true }?.takeIf { it.isNotEmpty() }?.uppercase() ?: "File"
+    if (base.contains('.') && !base.startsWith('.') && !base.endsWith('.')) return null
+    return mediaType.substringAfterLast('/').ifEmpty { null }?.uppercase()
 }
 
 // MARK: - Versions
@@ -1357,11 +1363,11 @@ private fun AssistantRow(message: ChatMessage, streaming: Boolean, generating: B
             if (LocalPersonalChat.current && !streaming) {
                 remember(message.parts) { RoutineMade.find(message.parts) }?.let { PersonalRoutineCard(it) }
             }
-            // So does a chat she handed coding work to in herdr (or showed),
+            // So do the chats she handed coding work to in herdr (or showed),
             // in every conversation, as on the desktop: the line in the tool
             // output is all that says which chat "this one" is (Discord: 阿肥).
             if (!streaming) {
-                remember(message.parts) { HerdrChatMade.find(message.parts) }.forEach { PersonalHerdrCard(it) }
+                HerdrChatRows(remember(message.parts) { HerdrChatMade.find(message.parts) })
             }
             // The sessions this message stands for, read once it is whole.
             if (!streaming) PersonalSessionChips(remember(message.parts, notice) { PersonalSessionRef.find(notice, message.parts, message.threadId) })

@@ -181,9 +181,7 @@ func (a *App) tkSubRunRunning(m *api.Message, callID string, sr *tkSubRun, now t
 var tkNotFoundRe = lazyre.New(`(?i)not found`)
 
 type (
-	tkTaskRotKey  struct{}
 	tkTaskChevKey struct{}
-	tkTaskOpenKey struct{}
 	tkTaskBodyH   struct{}
 	tkDotKey      struct{}
 )
@@ -403,10 +401,8 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	}
 	s.taskShown[key] = open
 	// User toggles glide; programmatic open/close while streaming is instant.
-	dur := 260 * time.Millisecond
-	if isStreaming || asyncRunning {
-		dur = 0
-	}
+	// Asked first: the asking is what clears it.
+	snap := a.tsTaskSnap(key) || isStreaming || asyncRunning
 
 	md := a.msgMarkdown(p)
 	_, wh := c.Size()
@@ -414,9 +410,6 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 	// the top of the chat (sticky top-0 z-10), paints and hits above it.
 	card := ui.Column(c.Key(key)).Reverse().FillWidth().Radius(radiusXl).Border(1, p.Border).Clip()
 	a.w6TaskCardSeen(resumeTaskID, card) // w6_cardjump.go
-	if a.tsTaskSnap(key) {
-		dur = 0
-	}
 	card.Children(func() {
 		header := func() {
 			h := ui.ButtonBase(c).Sticky(0).FillWidth().Padding(9.75, 13).Gap(8.125).AlignItems(ui.Start).Background(p.Background).Label(desc).
@@ -447,7 +440,7 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 					ui.Row(c).MinHeight(19.5).MinWidth(0).Shrink(1).Gap(4.875).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, desc).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).Shrink(1).MinWidth(0)
 						ch := ui.Icon(c, msgIcChevronDown).Size(11.375, 11.375).TextColor(p.MutedForeground.Alpha(.6)).Shrink(0)
-						ch.TransformOrigin(.5, .5).Rotate(180 * ch.AnimateWith(tkTaskRotKey{}, boolf(open), 150*time.Millisecond, twDefault))
+						mcChevron(c, ch, open)
 						ch.Opacity(ch.AnimateWith(tkTaskChevKey{}, boolf(open || hov), 150*time.Millisecond, twDefault))
 					})
 					ui.Row(c).MinHeight(19.5).Gap(8.125).AlignItems(ui.Center).Children(func() {
@@ -468,23 +461,8 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 
 		}
 
-		// The body: height 0 ⇄ content over 260ms cubic-bezier(.22,1,.36,1).
 		defer header()
-		wrap := ui.Column(c.Key("body")).FillWidth().ClipY()
-		v := wrap.AnimateWith(tkTaskOpenKey{}, boolf(open), dur, msgCollapseEase)
-		if !open && v <= 0 {
-			wrap.Height(0)
-			return
-		}
-		bodyH := a.tkTaskH(key)
-		if v < 1 && *bodyH > 0 {
-			wrap.Height(*bodyH * v)
-		}
-		wrap.Children(func() {
-			inner := ui.Column(c.Key("in")).FillWidth().Shrink(0)
-			if b := inner.LayoutBounds(); b.H > 0 {
-				*bodyH = b.H
-			}
+		foldBody(c, "body", open, foldOpts{still: snap}, func(inner ui.Element, _ bool) {
 			inner.Children(func() {
 				a.mzTaskScrollOf(a.z5TaskFloor(key, open && (isStreaming || asyncRunning), min(wh*0.6, 640), ui.Scroll(c.Key("sc")).FillWidth().MaxHeight(min(wh*0.6, 640))), key, isStreaming).Children(func() {
 					a.z5TaskFloorContent(c, key, ui.Column(c).Padding(13).Gap(chatBlock)).Children(func() {
@@ -550,19 +528,6 @@ func (a *App) tkTaskBlock(c *ui.Context, p *theme.Palette, m *api.Message, pt *a
 			})
 		})
 	})
-}
-
-// taskH is the card body's measured height, for the open/close glide.
-func (a *App) tkTaskH(key string) *float32 {
-	if a.tk.taskH == nil {
-		a.tk.taskH = map[string]*float32{}
-	}
-	h := a.tk.taskH[key]
-	if h == nil {
-		h = new(float32)
-		a.tk.taskH[key] = h
-	}
-	return h
 }
 
 // tkOutputError is getTaskError: output.error when it is a string.

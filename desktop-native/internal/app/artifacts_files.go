@@ -36,6 +36,7 @@ type artFilesState struct {
 	loadErr  string
 	treeSeq  int
 	expanded map[string]bool
+	folds    foldRows // the folders opening and shutting
 	selected string
 	scroll   ui.ScrollState
 	reveal   string // a row to scroll into view once built

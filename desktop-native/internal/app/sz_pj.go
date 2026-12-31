@@ -43,13 +43,17 @@ func (a *App) szPjEmojiView(c *ui.Context, p *theme.Palette, ws *api.Workspace, 
 			})
 			return b.Clicked()
 		}
+		if row("file", luImage, T("projectCard.fromPicture", "Choose a picture")) {
+			st.pop = false
+			a.pjPickIconFile(ws.ID) // pj_sideicon.go
+		}
 		if st.appsOK && row("apps", pjiAppWindow, T("projectCard.fromApp", "Choose from installed apps")) {
 			st.view, st.appsQ, st.appsF = "apps", "", false
 		}
 		if row("site", pjiGlobe, T("projectCard.fromWebsite", "Use a website’s icon")) {
 			st.view, st.siteF = "site", false
 		}
-		if hasIcon && row("letter", nil, T("projectCard.useLetterIcon", "Use the letter instead")) {
+		if hasIcon && row("reset", luRotateCcw, T("herdr.menu.resetIcon", "Reset icon")) { // the project's own again
 			a.pjSetIcon(ws, "")
 		}
 	})

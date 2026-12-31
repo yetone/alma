@@ -981,22 +981,21 @@ func (a *App) quotaMachineSection(c *ui.Context, p *theme.Palette, g *quotaGlanc
 			if !g.machOpen {
 				small(brOaPct(math.Round(st.CPUPct)), p.Foreground).FontWeight(500).FontFeatures("tnum").Shrink(0)
 			}
-			ch := ui.Icon(c, luChevronRight).Size(11, 11).TextColor(p.MutedForeground).Shrink(0)
-			if g.machOpen {
-				ch.Rotate(90)
-			}
+			foldTurn(c, ui.Icon(c, luChevronRight).Size(11, 11).TextColor(p.MutedForeground).Shrink(0), g.machOpen, 0, 90)
 		})
 		if hdr.Clicked() {
 			g.machOpen = !g.machOpen
 		}
-		if g.machOpen {
-			barRow("m-cpu", i18n.T("sidebar.quota.cpu", "CPU"), brOaPct(math.Round(st.CPUPct)), st.CPUPct/100)
-			if st.MemTotalGB > 0 {
-				barRow("m-mem", i18n.T("sidebar.quota.memory", "Memory"), fmtGB(st.MemUsedGB)+" / "+fmtGB(st.MemTotalGB), st.MemUsedGB/st.MemTotalGB)
-			}
-			if st.DiskTotalGB > 0 {
-				barRow("m-disk", i18n.T("sidebar.quota.disk", "Disk"), fmtGB(st.DiskUsedGB)+" / "+fmtGB(st.DiskTotalGB), st.DiskUsedGB/st.DiskTotalGB)
-			}
-		}
+		foldBody(c, "mach", g.machOpen, foldOpts{over: 4.5}, func(in ui.Element, _ bool) {
+			in.Gap(4.5).Children(func() {
+				barRow("m-cpu", i18n.T("sidebar.quota.cpu", "CPU"), brOaPct(math.Round(st.CPUPct)), st.CPUPct/100)
+				if st.MemTotalGB > 0 {
+					barRow("m-mem", i18n.T("sidebar.quota.memory", "Memory"), fmtGB(st.MemUsedGB)+" / "+fmtGB(st.MemTotalGB), st.MemUsedGB/st.MemTotalGB)
+				}
+				if st.DiskTotalGB > 0 {
+					barRow("m-disk", i18n.T("sidebar.quota.disk", "Disk"), fmtGB(st.DiskUsedGB)+" / "+fmtGB(st.DiskTotalGB), st.DiskUsedGB/st.DiskTotalGB)
+				}
+			})
+		})
 	})
 }

@@ -259,20 +259,21 @@ func (a *App) chPluginChat(c *ui.Context, p *theme.Palette, channel string, m ma
 			if sFoldLabel(c.Key("more"), p, T("settings.advanced.title", "Advanced"), open, 0) {
 				sAdvOpen[id] = !open
 			}
-			if !open {
-				return
-			}
-			row := func(field, title, desc string) {
-				if on := m[field] == true; sSwitchRow(c.Key(field), p, title, desc, on, false) {
-					set(field, !on)
-				}
-			}
-			if !group {
-				row("mine", T("settings.channels.plugin.mine", "This is me"),
-					T("settings.channels.plugin.mineHint", "The bot uses its memory and workspace here. Leave it off for anyone else"))
-			}
-			row("tools", T("settings.channels.plugin.tools", "Let the bot use tools here"),
-				T("settings.channels.plugin.toolsHint", "Whoever writes in this chat can then have it run commands and read files on this computer"))
+			foldBody(c, "more-body", open, foldOpts{over: sgStackY}, func(in ui.Element, _ bool) {
+				in.Gap(sgStackY).Children(func() {
+					row := func(field, title, desc string) {
+						if on := m[field] == true; sSwitchRow(c.Key(field), p, title, desc, on, false) {
+							set(field, !on)
+						}
+					}
+					if !group {
+						row("mine", T("settings.channels.plugin.mine", "This is me"),
+							T("settings.channels.plugin.mineHint", "The bot uses its memory and workspace here. Leave it off for anyone else"))
+					}
+					row("tools", T("settings.channels.plugin.tools", "Let the bot use tools here"),
+						T("settings.channels.plugin.toolsHint", "Whoever writes in this chat can then have it run commands and read files on this computer"))
+				})
+			})
 		}})
 }
 

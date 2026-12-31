@@ -1,6 +1,6 @@
 // The herdr chat's dock (AgentDockModel) as a sheet, laid out as a thread's
-// WorkspaceSheet: a segmented picker over Files · Changes · Git · Terminal
-// · Outputs.
+// WorkspaceSheet: Files · Changes · Git · Terminal · Outputs, in the bar
+// where they fit (Design/SectionBar.swift).
 
 import SwiftUI
 
@@ -69,32 +69,13 @@ struct AgentDockSheet: View {
                 case .outputs: AgentDockOutputs(model: model)
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("Section", selection: $tab) {
-                    ForEach(tabs, id: \.self) { Text($0.label).tag($0) }
+            .sectionBar($tab, tabs: tabs, label: \.label, title: title, done: { dismiss() }) {
+                if tab == .files {
+                    Toggle("Show Hidden Files", isOn: Bindable(model.files).showHidden)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, Theme.Spacing.gutter)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
-                .background(Theme.Surface.background)
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        if tab == .files {
-                            Toggle("Show Hidden Files", isOn: Bindable(model.files).showHidden)
-                        }
-                        Button {
-                            Task { await refresh() }
-                        } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    } label: { Label("Options", systemImage: "ellipsis.circle") }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }.fontWeight(.semibold)
-                }
+                Button {
+                    Task { await refresh() }
+                } label: { Label("Refresh", systemImage: "arrow.clockwise") }
             }
             .navigationDestination(for: AgentDockPath.self) { dest in
                 switch dest {
@@ -848,7 +829,7 @@ private struct AgentDockOutputs: View {
                     AgentDockFileRow(name: f.name, folder: folder) { trailing(f) }
                 }
             } else if f.sent {
-                SentFileCard(name: f.name, route: HerdrSent.url(pane: model.paneID, path: f.path), detail: folder.isEmpty ? nil : folder, row: true)
+                SentFileCard(name: f.name, route: HerdrSent.url(pane: model.paneID, path: f.path), detail: folder.isEmpty ? nil : folder, look: .list)
                     .padding(.vertical, 6)
             } else if f.changed {
                 NavigationLink(value: AgentDockPath.dock(.changes(path: f.path, subagent: subagent))) {

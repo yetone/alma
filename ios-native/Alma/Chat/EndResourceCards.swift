@@ -56,31 +56,51 @@ struct EndResource: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Under a reply, what it hands over: pictures as pictures, other files as
-/// cards that open them, pages as links, each with what it was said to be.
+/// Under a reply, what it hands over: pictures as pictures, other files and
+/// pages as rows that open them, neighbours on one surface, each with what
+/// it was said to be.
 struct EndResourceCards: View {
     let resources: [EndResource]
 
     var body: some View {
-        if !resources.isEmpty {
+        // A dev server's page is the Mac's own: nothing the phone can open.
+        let shown = resources.filter { $0.route != nil || $0.webURL != nil }
+        if !shown.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(resources) { r in
-                    if r.isImage {
+                ForEach(ReplyRow.runs(shown) { !$0.isImage }) { run in
+                    if run.rows {
+                        ReplyRows(run.items) { row($0) }
+                    } else if let r = run.items.first {
                         VStack(alignment: .leading, spacing: 5) {
                             RemoteImage(url: r.target)
                             SentCaption(r.detail)
                         }
-                    } else if let route = r.route {
-                        SentFileCard(name: r.name, route: route, caption: r.detail)
-                    } else if let url = r.webURL {
-                        Link(destination: url) {
-                            FileChip(name: r.name, mediaType: "", detail: url.host(), caption: r.detail, symbol: "globe")
-                        }
-                        .buttonStyle(.pressable)
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    @ViewBuilder
+    private func row(_ r: EndResource) -> some View {
+        if let route = r.route {
+            SentFileCard(name: r.name, route: route, caption: r.detail)
+        } else if let url = r.webURL {
+            Link(destination: url) {
+                // Its address only when it has a name of its own.
+                ReplyRowLabel(title: r.title ?? Self.address(url), place: r.title == nil ? "" : url.host() ?? "",
+                              caption: r.detail ?? "", end: .out) {
+                    ReplySymbol("globe")
+                }
+            }
+            .buttonStyle(ReplyRowStyle())
+        }
+    }
+
+    /// "alma.now/docs": a page's address without the scheme.
+    static func address(_ url: URL) -> String {
+        let s = url.absoluteString.replacing(/^https?:\/\//.ignoresCase(), with: "")
+        return s.hasSuffix("/") ? String(s.dropLast()) : s
     }
 }

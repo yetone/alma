@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/theme"
@@ -35,7 +37,7 @@ func (a *App) cvProvCheck() {
 		ps, err := cl.Providers(a.ctx)
 		a.update(func() {
 			if err == nil {
-				a.cv.provNone = len(ps) == 0
+				a.cv.provNone = !slices.ContainsFunc(ps, frQsUsable)
 			}
 			a.cv.provKnown = true
 		})
@@ -58,7 +60,10 @@ func (a *App) cvNoModelGuide(c *ui.Context, p *theme.Palette) {
 	if !a.cvNoModel() || !a.cv.provKnown {
 		return
 	}
-	if a.cv.provNone {
+	// The card stays through its own try: for those seconds the provider
+	// exists with no model on, and the other card took its place, then the
+	// error appeared under neither.
+	if a.cv.provNone || a.cv.qs.busy != "" || a.cv.qs.err != "" {
 		a.frQuickSetup(c, p) // fr_quicksetup.go: connect a model in one step
 		return
 	}

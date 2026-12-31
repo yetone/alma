@@ -28,6 +28,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/ledger"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -154,6 +155,8 @@ type App struct {
 	crew cvCrewState // agent crew pill + panel (chatview_crew.go)
 
 	trash trashState // Recently Deleted (trash.go)
+
+	ibx ibxState // the inbox (ibx_state.go)
 
 	relayIn relaySignInState // the relay sign-in ran out (relay_signin.go)
 
@@ -511,6 +514,7 @@ func nowMs() int64 { return nowMsFn() }
 func (a *App) refreshAll() {
 	a.fetchThreads()
 	a.botsRefresh()
+	a.ibxConnected()
 	a.sb.pers.stale = true // and which is Alma's (sidebar_personal.go)
 	for id, ts := range a.states {
 		ts.readTries = 0
@@ -555,7 +559,7 @@ func (a *App) fetchThreads() {
 				return
 			}
 			if err != nil {
-				a.showError("Couldn't load chats: " + err.Error())
+				a.showError(i18n.T("errors.loadChats", "Couldn't load chats: {{error}}", "error", err.Error()))
 				return
 			}
 			live := ts[:0:0]
@@ -708,6 +712,9 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 // lives in this computer's settings and rcSync copies it from the parent
 // every frame, so the parent switches it.
 func (a *App) setSidebarMode(mode string) {
+	if a.rcAllShown() {
+		a.rcShowHost(a.rcHostID()) // rc_allhosts.go: All computers has one layout
+	}
 	a.sidebarMode = mode
 	if mode == "smart" {
 		a.sb.smart.autoTriggered = false

@@ -40,18 +40,13 @@ func (a *App) msgInterrupted(c *ui.Context, p *theme.Palette, ts *threadState, m
 		ui.Text(c, text).FontSize(textSm).LineHeight(1.5).TextColor(p.Destructive).Grow(1).Shrink(1)
 		switch a.retryTurnKind(ts.id) { // retry_key.go
 		case retryTurnAgain:
-			if a.a1ErrAction(c, p, "retry", i18n.T("chat.retryTurn", "Retry")) {
+			if a.a1ErrKeyed(c, p, "retry", i18n.T("chat.retryTurn", "Retry"), a.retryTurnKeys(ts.id, retryTurnAgain)) {
 				a.retryTurn(ts.id, c.Now())
 			}
 		case retryTurnContinue:
-			if a.a1ErrAction(c, p, "continue", i18n.T("chat.continueTurn", "Continue")) {
+			if a.a1ErrKeyed(c, p, "continue", i18n.T("chat.continueTurn", "Continue"), a.retryTurnKeys(ts.id, retryTurnContinue)) {
 				a.retryTurn(ts.id, c.Now())
 			}
-		default:
-			return
-		}
-		if ts.id == a.current {
-			a.retryTurnKeycap(c, p)
 		}
 	})
 }

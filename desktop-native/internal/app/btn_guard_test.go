@@ -66,7 +66,6 @@ var btnGuardAllow = map[string]bool{
 	"hds_folder_browse.go:hdsPathBar":             true,
 	"messages_row.go:msgCompaction":               true,
 	"messages_tool_text.go:msgArtifactIndicator":  true,
-	"n3a_herdrcards.go:n3aHerdrCard":              true,
 	"pj_crystal.go:pjCrystalDialog":               true,
 	"pj_crystal.go:pjDockRow":                     true,
 	"pj_listpicker.go:pjSelect":                   true,
@@ -99,7 +98,6 @@ var btnGuardAllow = map[string]bool{
 	"td_today.go:tdFileChip":                      true,
 	"tk_quote.go:tkQuoteCardOf":                   true,
 	"ux18_search.go:psList":                       true,
-	"w5_resources.go:w5CardShell":                 true,
 	"w6_tooloutput.go:w6Result":                   true,
 }
 

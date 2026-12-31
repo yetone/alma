@@ -1391,7 +1391,7 @@ struct AgentsHomeView: View {
         }
         .overlay {
             if hits == nil, !byWorkspace, !bySmart, !treeOn, !editMode.isEditing, let grid = scrubGrid(snapshot, urgent: urgent) {
-                AgentScrubber(grid: grid) { tab, row, column in land(on: tab, row: row, column: column, snapshot: snapshot, by: proxy) }
+                AgentScrubber(grid: grid, logo: { id in snapshot.workspace(id).flatMap { fleet?.workspaceIcon(of: $0) } }) { tab, row, column in land(on: tab, row: row, column: column, snapshot: snapshot, by: proxy) }
                     .coordinateSpace(.named("agentScrub"))
             }
         }
@@ -2718,9 +2718,10 @@ struct AgentsHomeView: View {
             $0.agent != nil && !$0.sleeping && $0.agentStatus != .blocked && app.workingHerdrLeadPaneIds.contains($0.id)
         }
         let rowContent = TabRow(snapshot: snapshot, tab: tab, muted: agents?.tabMuted(tab) == true, read: doneTabs[tab.id] != nil || agents?.isReadDone(tab, in: snapshot) == true, note: note(tab, snapshot: snapshot), pr: pr?.pr, ongoing: agents?.rowOngoing(for: tab, in: snapshot), time: at, snippet: snippet, query: snippet == nil ? nil : query,
-                                computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true, workingOverride: leadWorking, placed: placed, mark: mark(of: tab, in: snapshot, named: placed || named))
+                                computer: agents?.computer(of: tab.id), offline: agents?.many == true && agents?.isOffline(tab.id) == true, workingOverride: leadWorking, placed: placed, mark: mark(of: tab, in: snapshot, named: placed || named),
+                                fold: kids.canFoldParent ? ParentFoldLabel(count: kids.hidden, folded: kids.parentFolded) : nil)
         if kids.canFoldParent {
-            HStack(spacing: 8) {
+            Group {
                 if let sidebarSelection {
                     Button {
                         var t = Transaction()
@@ -2739,10 +2740,14 @@ struct AgentsHomeView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            .foldButton {
                 ParentFoldButton(count: kids.hidden, folded: kids.parentFolded, tabID: tab.id) {
                     toggleParentFold(tab.id)
                 }
                 .buttonStyle(.borderless)
+                // Slides with its seat as the row's end changes.
+                .animation(Motion.snappy, value: rowContent.standing)
             }
             .padding(.horizontal, rowInset)
         } else {
@@ -3882,6 +3887,8 @@ private struct TabRow: View {
     /// It stands under its folder's row, which says where it is.
     var placed = false
     var mark = RowMark.agent
+    /// Its fold button, which the row keeps room for.
+    var fold: ParentFoldLabel?
 
     private var status: AgentStatus {
         let s = snapshot.status(of: tab)
@@ -3928,6 +3935,7 @@ private struct TabRow: View {
                 }
             }
             if slot.pr, let pr { PRBadge(pr: pr, quiet: true).transition(.opacity) }
+            fold?.foldSeat()
             if slot.loop, let loop = ongoing?.loop { LoopRowTime(loop: loop).transition(.opacity) }
             if slot.time, let time {
                 Text(time)
@@ -3953,13 +3961,16 @@ private struct TabRow: View {
         // Greyed: its state is the last the computer sent.
         .grayscale(offline ? 1 : 0)
         .opacity(offline ? 0.7 : 1)
-        .animation(Motion.snappy, value: Standing(offline: offline, status: status, note: note, pr: pr))
+        .animation(Motion.snappy, value: standing)
     }
+
+    /// What moves the row's end when it changes.
+    var standing: Standing { Standing(offline: offline, status: status, note: note, pr: pr) }
 
     private struct Marks: Equatable {
         var ongoing: HerdrOngoing?, sleeping: Bool?
     }
-    private struct Standing: Equatable {
+    struct Standing: Equatable {
         var offline: Bool, status: AgentStatus, note: RowNote?, pr: HerdrPR?
     }
 
@@ -4210,39 +4221,18 @@ private final class FolderTreeMemo {
     }
 }
 
-/// Compact trailing fold button on a parent tab row that has nested child
-/// sessions: quiet chevron while expanded, pill with hidden count while folded.
+/// Compact fold button on a parent tab row that has nested child sessions,
+/// before what the row says at its end.
 private struct ParentFoldButton: View {
     let count: Int
     let folded: Bool
     let tabID: String
     let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let showCount = folded && count > 0
         Button(action: action) {
-            HStack(spacing: 3) {
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .rotationEffect(.degrees(folded ? -90 : 0))
-                    .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: folded)
-                if showCount {
-                    Text("\(count)")
-                        .font(.caption2.weight(.medium))
-                        .monospacedDigit()
-                }
-            }
-            .foregroundStyle(showCount ? Theme.Text.primary.opacity(0.75) : Theme.Text.secondary)
-            .padding(.horizontal, showCount ? 7 : 6)
-            .padding(.vertical, 5)
-            .background {
-                if showCount {
-                    Capsule().fill(Theme.Text.primary.opacity(0.08))
-                }
-            }
-            .frame(minWidth: 28, minHeight: 28)
-            .contentShape(Rectangle())
+            ParentFoldLabel(count: count, folded: folded)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(folded ? String(localized: "Show sub-sessions") : String(localized: "Hide sub-sessions"))
         .accessibilityValue(folded ? "Collapsed" : "Expanded")
@@ -4250,6 +4240,37 @@ private struct ParentFoldButton: View {
     }
 }
 
+/// What the fold button draws: a quiet chevron while expanded, a pill with
+/// the hidden count while folded.
+private struct ParentFoldLabel: View {
+    let count: Int
+    let folded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let showCount = folded && count > 0
+        HStack(spacing: 3) {
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.semibold))
+                .rotationEffect(.degrees(folded ? -90 : 0))
+                .animation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.2), value: folded)
+            if showCount {
+                Text("\(count)")
+                    .font(.caption2.weight(.medium))
+                    .monospacedDigit()
+            }
+        }
+        .foregroundStyle(showCount ? Theme.Text.primary.opacity(0.75) : Theme.Text.secondary)
+        .padding(.horizontal, showCount ? 7 : 6)
+        .padding(.vertical, 5)
+        .background {
+            if showCount {
+                Capsule().fill(Theme.Text.primary.opacity(0.08))
+            }
+        }
+        .frame(minWidth: 28, minHeight: 28)
+    }
+}
 
 /// One tap to show a single workspace. A dot marks one with an agent
 /// waiting on you.

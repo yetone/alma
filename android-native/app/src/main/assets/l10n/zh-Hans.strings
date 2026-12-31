@@ -727,7 +727,6 @@
 "ran %lld subagents" = "运行了 %lld 个子 Agent";
 "1 other step" = "其他 1 步";
 "%lld other steps" = "其他 %lld 步";
-"Recurring" = "循环";
 "Message from @%@" = "来自 @%@ 的消息";
 "Update Alma on your computer to browse an agent's files." = "更新电脑上的 Alma 后才能浏览 Agent 的文件。";
 "1 tab" = "1 个标签页";

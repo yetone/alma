@@ -533,7 +533,8 @@ func (a *App) mobileRelayAccountRow(c *ui.Context, p *theme.Palette, st *mobileR
 			a.mobileRelaySignIn(st)
 		}
 	}
-	if st.showManualToken && !in {
+	if !in {
+		spec.folds, spec.open = true, st.showManualToken
 		spec.below = func() {
 			ui.Row(c).Gap(sgInlineX).AlignItems(ui.Center).Children(func() {
 				ph := T("settings.mobileRelay.tokenPlaceholder", "Relay token")

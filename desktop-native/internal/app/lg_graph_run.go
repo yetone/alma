@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -218,24 +217,27 @@ func (a *App) lgGraphRun(c *ui.Context, p *theme.Palette, v *api.LegionOpView, u
 		for i := range op.Graph.Nodes {
 			n := &op.Graph.Nodes[i]
 			row := ui.Column(c.Key("node-" + n.ID)).FillWidth().Radius(7)
-			if u.graph.open == n.ID {
+			open := u.graph.open == n.ID
+			if open {
 				row.Background(p.Foreground.Alpha(.04))
 				if jump {
 					row.ScrollIntoView()
 				}
 			}
 			row.Children(func() {
-				if lgGraphRunRow(c, p, n, r.state(n), u.graph.open == n.ID) {
-					if u.graph.open == n.ID {
+				if lgGraphRunRow(c, p, n, r.state(n), open) {
+					if open {
 						u.graph.open = ""
 					} else {
 						u.graph.open = n.ID
 						row.ScrollIntoView()
 					}
 				}
-				if u.graph.open == n.ID {
-					a.lgGraphRunDetail(c, p, v, u, r, n)
-				}
+				foldBody(c, "node-detail", open, foldOpts{}, func(in ui.Element, _ bool) {
+					in.IgnoreInput(!open).Children(func() {
+						a.lgGraphRunDetail(c, p, v, u, r, n)
+					})
+				})
 			})
 		}
 	})
@@ -276,12 +278,7 @@ func lgGraphRunRow(c *ui.Context, p *theme.Palette, n *api.LegionGraphRunNode, s
 		ui.Text(c, who).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).SingleLine().Ellipsis("…").MaxWidth(68).Shrink(0).Tooltip(who)
 		ui.Spacer(c).Grow(1)
 		ui.Text(c, state).FontSize(textXs).LineHeight(lhXs).TextColor(fg).Shrink(0)
-		rot := float32(-90)
-		if open {
-			rot = 0
-		}
-		ic := ui.Icon(c, bdIChevron).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
-		ic.Rotate(ic.AnimateWith(lgAdvChevKey{}, rot, 150*time.Millisecond, bdEaseOut))
+		foldTurn(c, ui.Icon(c, bdIChevron).Size(12, 12).Shrink(0).TextColor(p.MutedForeground), open, -90, 0)
 	})
 	return b.Clicked()
 }
@@ -397,7 +394,7 @@ func (a *App) lgGraphRunActions(c *ui.Context, p *theme.Palette, v *api.LegionOp
 	}
 	busy := "graph:" + n.ID
 	post := func(action, text string) {
-		if !can(action) || st.busy != "" {
+		if g.open != n.ID || !can(action) || st.busy != "" {
 			return
 		}
 		body := map[string]any{"node": n.ID, "attempt": n.Attempt, "view": true}

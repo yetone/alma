@@ -247,15 +247,6 @@ func (a *App) inboxWake() {
 func (a *App) inboxHeader(c *ui.Context, p *theme.Palette, n int) {
 	label := i18n.T("sidebar.working", "Working")
 	b := sbHeadRow(ui.ButtonBase(c.Key("inbox-working"))).Margin(0, 0, sbHeadUnder(), 0).Label(label) // sidebar_head.go
-	if b.Hovered() {
-		b.Background(sbHoverFill(p))
-	}
-	b.Transition(colorFade(200 * time.Millisecond))
-	b.Children(func() {
-		sbHeadLead(c, p, inbox.open, func() { ui.Spinner(c).Size(sbHeadGlyph, sbHeadGlyph).TextColor(p.MutedForeground) })
-		sbHeadName(c, p, label).Grow(1)
-		sbHeadCount(c, p, n).MarginStart(6)
-	})
 	if b.Clicked() {
 		inbox.open = !inbox.open
 		inbox.shut = ""
@@ -268,4 +259,13 @@ func (a *App) inboxHeader(c *ui.Context, p *theme.Palette, n int) {
 			inbox.shut = a.current
 		}
 	}
+	if b.Hovered() {
+		b.Background(sbHoverFill(p))
+	}
+	b.Transition(colorFade(200 * time.Millisecond))
+	b.Children(func() {
+		sbHeadLead(c, p, inbox.open, func() { ui.Spinner(c).Size(sbHeadGlyph, sbHeadGlyph).TextColor(p.MutedForeground) })
+		sbHeadName(c, p, label).Grow(1)
+		sbHeadCount(c, p, n).MarginStart(6)
+	})
 }

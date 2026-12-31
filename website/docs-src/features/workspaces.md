@@ -33,6 +33,14 @@ Keep your rules for a project in a file named `AGENTS.md` in its folder, and Alm
 
 Coding agents such as Claude Code and Codex read their own instruction files. Projects on another computer over SSH aren't covered yet.
 
+## Project Icons
+
+With the sidebar grouped by project, each project wears its own icon. Alma looks for it in the project's folder: an app icon, a logo or a website's favicon. A project without one keeps the folder icon.
+
+To choose it yourself, right-click the project and pick **Change icon…**: an emoji, a picture, or a website's icon. **Reset icon** goes back to the one Alma found.
+
+Projects on another computer over SSH show only an icon you choose.
+
 ## File Tree
 
 When a workspace is active:

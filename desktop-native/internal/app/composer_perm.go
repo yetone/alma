@@ -9,9 +9,8 @@ import (
 )
 
 // A chat's permission mode (X: @LockUrLep, GitHub #438): whether Alma's own
-// tools ask in this chat, as a coding agent's chat has it (hds_perm.go). It
-// is a row of the + menu; while the mode is not "Ask", its shield stands
-// in the composer's row as well, so a chat that asks for nothing says so.
+// tools ask in this chat, as a coding agent's chat has it (hds_perm.go). Its
+// shield stands in the composer's row, and nowhere else.
 
 const cmpPermW = 236
 
@@ -52,12 +51,12 @@ func (a *App) cmpPermAsks(key string) bool {
 }
 
 // cmpPermWatch asks the server about a chat when its composer comes up, and
-// again as More opens: the answer turns with a setting or a trusted project.
+// again as its card opens: the answer turns with a setting or a trusted project.
 func (a *App) cmpPermWatch(key string) {
 	if a.client == nil || ux34IsDraftKey(key) {
 		return
 	}
-	open := a.cmp.moreP.open && a.cmp.moreP.owner == key
+	open := a.cmp.permP.open && a.cmp.permP.owner == key
 	if a.cmp.permSeen == nil || a.cmp.permClient != a.client {
 		a.cmp.permSeen, a.cmp.permClient = map[string]bool{}, a.client
 	}
@@ -70,53 +69,38 @@ func (a *App) cmpPermWatch(key string) {
 	}
 }
 
-// cmpPermRow is its row in More.
-func (a *App) cmpPermRow(c *ui.Context, p *theme.Palette, key string) {
-	if !a.featOn(featPermission) || !a.cmpPermAsks(key) {
-		return
-	}
-	mode := a.cmpPermMode(key)
-	if cmpMoreItem(c, p, hdsPermIcon(mode), i18n.T("herdr.permission.title", "Permission mode"), hdsPermShortLabel(mode), false, false).Clicked() {
-		a.cmpMoreClose()
-		a.cmp.permP.open, a.cmp.permP.owner = true, key
-		a.cmp.permP.gen++
-	}
-}
-
 type cmpPermFg struct{}
 
-// cmpPermAction is the card with the three modes, and the shield it hangs
-// from while the chat does not ask for everything; else it hangs from More.
-func (a *App) cmpPermAction(c *ui.Context, p *theme.Palette, key string, showLabel bool, more ui.Element) {
+// cmpPermAction is the shield and the card with the three modes. The shield
+// alone says the mode, its words are the tooltip's. Hidden as a feature it
+// still shows where a chat does not ask for everything.
+func (a *App) cmpPermAction(c *ui.Context, p *theme.Palette, key string) {
 	a.cmpPermWatch(key)
 	h := &a.cmp.permP
-	mode, b := a.cmpPermMode(key), more
-	chip := mode != herdr.PermissionModeAsk && a.cmpPermAsks(key)
-	if chip {
-		label := hdsPermShortLabel(mode)
-		mine := h.open && h.owner == key
-		b = ui.ButtonBase(c.Key("cmp-perm")).Height(iconBtn).MinWidth(29.3).PaddingX(6.5).Gap(3.25).Radius(radiusMd).Shrink(0).
-			Justify(ui.Center).AlignItems(ui.Center).Label(hdsPermTip(mode))
-		if b.Hovered() || mine {
-			b.Background(p.Muted)
+	mode := a.cmpPermMode(key)
+	if !a.cmpPermAsks(key) || mode == herdr.PermissionModeAsk && !a.featOn(featPermission) {
+		if h.owner == key {
+			h.open = false
 		}
-		b.Transition(colorFade(hoverDuration))
-		a.mrTooltip(c, p, b, "perm|"+key, mrTop, 0, !mine, func() { mrTipText(c, p, hdsPermTip(mode)) })
-		fg := fadeColor(b, cmpPermFg{}, hdsPermInk(p, mode, false), hoverDuration)
-		b.Children(func() {
-			ui.Icon(c, hdsPermIcon(mode)).Size(iconSize, iconSize).TextColor(fg).Shrink(0)
-			if showLabel {
-				ui.Text(c, label).FontSize(textXs).LineHeight(lhXs).TextColor(fg).SingleLine()
-			}
-		})
-		if b.Clicked() {
-			if a.cmp.permSkipClick {
-				a.cmp.permSkipClick = false
-			} else {
-				h.open = !h.open || h.owner != key
-				h.owner = key
-				h.gen++
-			}
+		return
+	}
+	mine := h.open && h.owner == key
+	b := ui.ButtonBase(c.Key("cmp-perm")).Size(29.3, iconBtn).Radius(radiusMd).Shrink(0).
+		Justify(ui.Center).AlignItems(ui.Center).Label(hdsPermTip(mode))
+	if b.Hovered() || mine {
+		b.Background(p.Muted)
+	}
+	b.Transition(colorFade(hoverDuration))
+	a.mrTooltip(c, p, b, "perm|"+key, mrTop, 0, !mine, func() { mrTipText(c, p, hdsPermTip(mode)) })
+	fg := fadeColor(b, cmpPermFg{}, hdsPermInk(p, mode, false), hoverDuration)
+	b.Children(func() { ui.Icon(c, hdsPermIcon(mode)).Size(iconSize, iconSize).TextColor(fg).Shrink(0) })
+	if b.Clicked() {
+		if a.cmp.permSkipClick {
+			a.cmp.permSkipClick = false
+		} else {
+			h.open = !h.open || h.owner != key
+			h.owner = key
+			h.gen++
 		}
 	}
 	if h.owner != key {
@@ -138,7 +122,7 @@ func (a *App) cmpPermAction(c *ui.Context, p *theme.Palette, key string, showLab
 			}
 		})
 	})
-	if wasOpen && !h.open && chip && b.Hovered() {
+	if wasOpen && !h.open && b.Hovered() {
 		// the press on the shield already closed it as an outside press
 		a.cmp.permSkipClick = true
 	}
@@ -156,7 +140,7 @@ func cmpPermBody(c *ui.Context, p *theme.Palette, current string, onPick func(mo
 			}
 			b.Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Icon(c, hdsPermIcon(mode)).Size(12, 12).Shrink(0).TextColor(hdsPermInk(p, mode, false))
+					ui.Icon(c, hdsPermIcon(mode)).Size(12, 12).Shrink(0).TextColor(hdsPermPickInk(p, mode))
 					ui.Text(c, hdsPermLabel(mode)).FontSize(12.5).LineHeight(16.0 / 12.5).FontWeight(500).
 						TextColor(p.Foreground).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).SingleLine().Ellipsis("…")
 					if current == mode {

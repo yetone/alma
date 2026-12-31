@@ -83,6 +83,7 @@ type btnOpt struct {
 	Icon     *ui.SVG
 	Spin     bool
 	Label    string
+	Keys     string // the shortcut that does the same, in a keycap after the label
 	Disabled bool
 	IconOnly bool // a square button with just the icon; Label is its tooltip
 }
@@ -176,6 +177,9 @@ func mgBtn(c *ui.Context, p *theme.Palette, o btnOpt) ui.Element {
 		if !o.IconOnly {
 			lbl := ui.Text(c.Key("btn-lbl"), o.Label).FontSize(textSm).FontWeight(500).LineHeight(lhSm).TextColor(fg).MaxLines(1)
 			mcBlurSettle(c, lbl, o.Label, true)
+			if o.Keys != "" {
+				keycap(c.Key("btn-key"), o.Keys, fg.Alpha(.75), fg.Alpha(.1))
+			}
 		}
 	})
 }
@@ -611,6 +615,10 @@ type sRowSpec struct {
 	badge, reset      func()
 	lead, mark        func()
 	acts              func(op float32)
+	// folds has below open and shut under the row, with open; else it is
+	// there when it is set.
+	folds, open bool
+	jump        bool // a jump to the row opens it: at once
 }
 
 // sRow is a title on the left and its control on the right.
@@ -621,6 +629,9 @@ func sRow(c *ui.Context, p *theme.Palette, title, desc string, control func()) u
 // sRowOf draws spec as a row of the group being drawn.
 func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 	if sCap != nil {
+		if spec.folds && !spec.open {
+			spec.below = nil
+		}
 		return sCap.row(c, spec) // settings_capture.go
 	}
 	sgRowRule(c, p)
@@ -692,10 +703,20 @@ func sRowOf(c *ui.Context, p *theme.Palette, spec sRowSpec) ui.Element {
 				})
 			}
 		})
-		if spec.below != nil {
-			spec.below()
-		}
+		sBelow(c, spec.below, spec.folds, spec.open, foldOpts{over: sgStackY, still: spec.jump})
 	})
+}
+
+// sBelow is what hangs under a row whose pieces are gap apart: always
+// there, or opening and shutting under it.
+func sBelow(c *ui.Context, below func(), folds, open bool, o foldOpts) {
+	switch {
+	case below == nil:
+	case folds:
+		foldBody(c, "below", open, o, func(in ui.Element, _ bool) { in.Gap(o.over).Children(below) })
+	default:
+		below()
+	}
 }
 
 // sBlock is free-form content as one row of the group being drawn: the
@@ -730,12 +751,10 @@ func (s *settingsWindow) rowSelect(c *ui.Context, p *theme.Palette, id, value st
 // sAdvOpen is which Advanced folds are open, for this run of the app.
 var sAdvOpen = map[string]bool{}
 
-type advChevKey struct{}
-
 // sAdvanced is the Advanced fold at the bottom of a page, closed until
 // opened: the caption "Advanced" with a chevron that turns down as it opens
-// (150ms, strong ease-out) over a group of its rows, which appear at once.
-// A search jump to one of anchors opens it first.
+// over a group of its rows (fold.go). A search jump to one of anchors opens
+// it first.
 func sAdvanced(c *ui.Context, p *theme.Palette, id string, anchors map[string]bool, fn func()) {
 	sFold(c, p, id, i18n.T("settings.advanced.title", "Advanced"), anchors, false, fn)
 }
@@ -750,14 +769,9 @@ func sFoldLabel(c *ui.Context, p *theme.Palette, label string, open bool, padX f
 		fg = p.Foreground
 	}
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
-	deg := float32(-90)
-	if open {
-		deg = 0
-	}
-	deg = b.AnimateWith(advChevKey{}, deg, hoverDuration, a2PulseEase)
 	b.Children(func() {
 		mgLabelText(c, p, label).FontSize(12).LineHeight(1.4).TextColor(fg)
-		ui.Icon(c, siChevronDown).Size(12, 12).TextColor(fg).Opacity(0.7).Rotate(deg)
+		foldTurn(c, ui.Icon(c, siChevronDown).Size(12, 12).TextColor(fg).Opacity(0.7), open, -90, 0)
 	})
 	return b.Clicked()
 }
@@ -769,7 +783,9 @@ func sFold(c *ui.Context, p *theme.Palette, id, label string, anchors map[string
 		ui.Box(c.Key("advanced-" + id)).Children(fn)
 		return
 	}
-	if a2Anc.reveal && anchors[a2Anc.id] {
+	// At once for a jump: what it scrolls to has to be in its place.
+	jump := a2Anc.reveal && anchors[a2Anc.id]
+	if jump {
 		sAdvOpen[id] = true
 	}
 	open, set := sAdvOpen[id]
@@ -781,8 +797,11 @@ func sFold(c *ui.Context, p *theme.Palette, id, label string, anchors map[string
 			open = !open
 			sAdvOpen[id] = open
 		}
-		if open {
-			sGroup(c, p, "", fn)
-		}
+		sFoldBody(c, "body", open, foldOpts{over: sgTitleGap, still: jump}, func() { sGroup(c, p, "", fn) })
 	})
+}
+
+// sFoldBody is what a settings fold opens and shuts (fold.go).
+func sFoldBody(c *ui.Context, key any, open bool, o foldOpts, fn func()) {
+	foldBody(c, key, open, o, func(in ui.Element, _ bool) { in.Children(fn) })
 }

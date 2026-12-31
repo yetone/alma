@@ -255,7 +255,6 @@ func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 			}
 		}
 	})
-	var rows []hdMachRow
 	var walk func(dir string, lvl int)
 	walk = func(dir string, lvl int) {
 		d := m.dirs[dir]
@@ -264,13 +263,15 @@ func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 		}
 		for _, e := range d.entries {
 			full := path.Join(dir, e.Name)
-			rows = append(rows, hdMachRow{full, e.Name, e.Dir, lvl})
-			if e.Dir && m.open[full] {
-				walk(full, lvl+1)
+			a.hdMachTreeRow(c, p, m, hdMachRow{full, e.Name, e.Dir, lvl})
+			if e.Dir {
+				in := m.dirs[full] // opens once its files are here
+				foldBody(c, "in:"+full, m.open[full] && in != nil && len(in.entries) > 0, foldOpts{}, func(body ui.Element, _ bool) {
+					body.Children(func() { walk(full, lvl+1) })
+				})
 			}
 		}
 	}
-	walk(m.root, 0)
 	top := m.dirs[m.root]
 	ui.Scroll(c.Key("hdm-tree")).Grow(1).FillWidth().MinHeight(0).TrackScroll(&m.tree).Children(func() {
 		ui.Column(c).FillWidth().Padding(3.25, 0).Children(func() {
@@ -280,9 +281,7 @@ func (a *App) hdMachExplorer(c *ui.Context, p *theme.Palette, m *hdMachSt) {
 			case top.err != "":
 				ui.Text(c, top.err).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).Padding(26, 13).TextAlign(ui.Center).FillWidth()
 			}
-			for _, r := range rows {
-				a.hdMachTreeRow(c, p, m, r)
-			}
+			walk(m.root, 0)
 		})
 	})
 }
@@ -320,11 +319,7 @@ func (a *App) hdMachTreeRow(c *ui.Context, p *theme.Palette, m *hdMachSt, r hdMa
 	row.Children(func() {
 		if r.dir {
 			ui.Box(c).Size(13, 13).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ic := artFIChevronRight
-				if open {
-					ic = artFIChevronDown
-				}
-				ui.Icon(c, ic).Size(9.75, 9.75).TextColor(p.MutedForeground)
+				foldTurn(c, ui.Icon(c, artFIChevronRight).Size(9.75, 9.75).TextColor(p.MutedForeground), open, 0, 90)
 			})
 			ic := artFIFolder
 			if open {

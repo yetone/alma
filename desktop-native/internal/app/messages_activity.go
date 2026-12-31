@@ -1313,70 +1313,10 @@ func msgGreen(p *theme.Palette) ui.Color {
 	return ui.Hex("#62846d")
 }
 
-// ---- CollapseRegion ----
-
-type msgCollapseState struct {
-	mounted bool
-	h       float32
-}
-
-type msgCollapseKey struct{}
-type msgCollapseFade struct{}
-
-var msgCollapseEase = ui.CubicBezier(.22, 1, .36, 1)
-
-// msgCollapse is CollapseRegion: the height eases between 0 and the
-// content's over 240ms, the content fading over 180ms and nudged 2px; the
-// first render takes the end state, and the content stays built through
-// the close.
+// msgCollapse is a part of a reply that opens and shuts (fold.go). A turn
+// folded or opened whole takes its end at once.
 func (a *App) msgCollapse(c *ui.Context, key string, open bool, body func()) {
-	s := a.msgState()
-	st := s.collapse[key]
-	if st == nil {
-		st = &msgCollapseState{mounted: open}
-		s.collapse[key] = st
-	}
-	if open {
-		st.mounted = true
-	}
-	w := ui.Column(c.Key(key)).ClipY()
-	target := boolf(open)
-	snap := a.turnFoldSnaps(c, key) || c.Preferences().ReduceMotion || w3On()
-	var v, o float32
-	if snap {
-		v = w.Jump(msgCollapseKey{}, target)
-		o = w.Jump(msgCollapseFade{}, target)
-	} else {
-		od := 130 * time.Millisecond
-		if open {
-			od = 200 * time.Millisecond
-		}
-		v = w.Spring(msgCollapseKey{}, target, mcSpringSoft)
-		o = w.AnimateWith(msgCollapseFade{}, target, od, hdcEaseOut)
-	}
-	if !open && (v <= 0.002 || w.Settled(msgCollapseKey{})) {
-		st.mounted = false
-	}
-	if !st.mounted {
-		w.Height(0)
-		return
-	}
-	if v < 0.999 {
-		w.Height(max(0, st.h*v))
-	}
-	if o < 0.999 {
-		w.Opacity(min(max(o, 0), 1))
-	}
-	w.Children(func() {
-		in := ui.Column(c.Key("in")).Shrink(0)
-		if h := in.LayoutBounds().H; h > 0 {
-			st.h = h
-		}
-		if v < 0.999 && !snap {
-			in.Translate(0, -3*(1-v))
-		}
-		in.Children(body)
-	})
+	foldBody(c, key, open, foldOpts{still: a.turnFoldSnaps(c, key)}, func(in ui.Element, _ bool) { in.Children(body) })
 }
 
 // msgHeld reports whether a pending approval waits on the call.
