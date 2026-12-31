@@ -1048,3 +1048,163 @@ func TestExecutorAutopilotSecondaryPaneAfterRestart(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutorSharedTargetChanged(t *testing.T) {
+	for _, target := range []string{"room", "squad", "agent", "legacy", "malformed"} {
+		t.Run(target, func(t *testing.T) {
+			n := newNativeRig()
+			p := newProjRig(t)
+			p.svc.o.Executors = n
+			b := p.board("cwd", p.proj, "project", true)
+			c, _ := p.add(b, "title", "Original", "executor", targetInput("bot"))
+			id := str(c, "id")
+			p.edit(func(root *jsonx.Object) {
+				entry := entryCards(entries(root)[0])[0]
+				entry.Set("title", "Instructions for another executor")
+				switch target {
+				case "legacy":
+					entry.Delete("executor")
+					entry.Set("agent", "codex")
+				case "malformed":
+					entry.Set("executor", nil)
+				default:
+					// A remote id may never choose a local target.
+					entry.Set("executor", in("kind", target, "id", "elsewhere"))
+				}
+			})
+			if _, err := p.svc.UpdateBoard(b, in("parallel", 1)); err != nil {
+				t.Fatal(err)
+			}
+			c = p.card(id)
+			eq(t, str(c, "title"), "Instructions for another executor")
+			eq(t, str(c, "column"), "todo")
+			eq(t, c.Val("hold"), any(true))
+			if target == "agent" || target == "legacy" {
+				eq(t, c.Has("executor"), false)
+				if target == "legacy" {
+					eq(t, str(c, "agent"), "codex")
+				}
+			} else {
+				ex := objField(t, c, "executor")
+				if target != "malformed" {
+					eq(t, str(ex, "kind"), target)
+				}
+				eq(t, str(ex, "id"), "")
+				eq(t, ex.Has("name"), false)
+			}
+			eq(t, len(n.starts), 0)
+			eq(t, len(p.herdr.starts()), 0)
+			p.svc.Stop()
+			reopen := newRig(t, Options{File: p.file, Executors: n})
+			reopen.svc.Sweep()
+			eq(t, reopen.card(id).Val("hold"), any(true))
+			eq(t, len(n.starts), 0)
+			eq(t, len(reopen.herdr.starts()), 0)
+		})
+	}
+}
+
+func TestExecutorSharedTargetKeepsLocalBinding(t *testing.T) {
+	n := newNativeRig()
+	p := newProjRig(t)
+	p.svc.o.Executors = n
+	b := p.board("cwd", p.proj, "project", true)
+	c, _ := p.add(b, "title", "First", "executor", targetInput("bot"))
+	id := str(c, "id")
+	// An unchanged kind keeps the target this computer selected.
+	p.edit(func(root *jsonx.Object) {
+		entryCards(entries(root)[0])[0].Set("title", "Edited for the same bot")
+	})
+	if _, err := p.svc.UpdateBoard(b, in("parallel", 1)); err != nil {
+		t.Fatal(err)
+	}
+	p.svc.Wait()
+	eq(t, len(n.starts), 1)
+	eq(t, n.starts[0].Target.ID, "bot-1")
+	eq(t, n.starts[0].Task, "Edited for the same bot")
+	// An existing execution remains authoritative even if a teammate
+	// changes both the executor and column in the project.
+	p.edit(func(root *jsonx.Object) {
+		entry := entryCards(entries(root)[0])[0]
+		entry.Set("executor", in("kind", "room"))
+		entry.Set("column", "todo")
+	})
+	p.svc.Sweep()
+	c = p.card(id)
+	eq(t, str(c, "column"), "doing")
+	eq(t, str(objField(t, c, "executor"), "id"), "bot-1")
+	eq(t, str(objField(t, c, "execution"), "runId"), "run-1")
+	eq(t, len(n.starts), 1)
+}
+
+func TestExecutorReworkCrashRetainsOwner(t *testing.T) {
+	for _, e := range []Execution{
+		{Kind: "bot", ID: "b", RunID: "ask", ThreadID: "chat"},
+		{Kind: "room", ID: "r", ThreadID: "r", GoalID: "g", TaskID: "t", RunID: "worker", RunThreadID: "worker-chat"},
+		{Kind: "squad", ID: "s", OperationID: "op", PaneID: "commander"},
+	} {
+		t.Run(e.Kind, func(t *testing.T) {
+			n := newNativeRig()
+			e.Status, e.Result = "review", "First result"
+			n.put(e)
+			file := filepath.Join(t.TempDir(), "boards.json")
+			r := newRig(t, Options{File: file, Executors: n})
+			b := r.board("parallel", 1)
+			key := map[string]string{"bot": "runId", "room": "taskId", "squad": "operationId"}[e.Kind]
+			link := in(key, e.ref())
+			c, _ := r.add(b, "link", link)
+			id := str(c, "id")
+			var snapshot []byte
+			n.onStart = func() {
+				var err error
+				snapshot, err = os.ReadFile(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := r.svc.SendCard(id, in("text", "Revise"), From{}); err != nil {
+				t.Fatal(err)
+			}
+			r.svc.Stop()
+			n.onStart = nil
+			// Restart with only the persisted intent and the old native
+			// result. Neither auto-run nor a stale read can clear the error.
+			if err := os.WriteFile(file, snapshot, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			reopen := newRig(t, Options{File: file, Executors: n})
+			reopen.svc.Sweep()
+			c = reopen.card(id)
+			ex := objField(t, c, "execution")
+			eq(t, str(c, "column"), "todo")
+			eq(t, str(c, "lastReply"), e.Result)
+			eq(t, str(ex, "status"), "failed")
+			eq(t, ex.Val("launchFailed"), any(true))
+			eq(t, str(ex, "pendingNote"), "Revise")
+			eq(t, str(ex, key), e.ref())
+			eq(t, str(ex, "threadId"), e.ThreadID)
+			eq(t, str(ex, "runId"), e.RunID)
+			eq(t, str(ex, "runThreadId"), e.RunThreadID)
+			eq(t, str(ex, "goalId"), e.GoalID)
+			eq(t, str(ex, "paneId"), e.PaneID)
+			_, err := reopen.svc.AddCard(t.Context(), b, in("link", link), From{})
+			wantErr(t, err, "already")
+			eq(t, len(n.starts), 1)
+			if e.Kind == "squad" {
+				return // debriefed operations cannot restart in place
+			}
+			// If the handoff did take effect, the original Bot/Room id
+			// resumes ownership. A retry must not dispatch another job.
+			e.Status, e.Result = "running", ""
+			n.put(e)
+			reopen.svc.Sweep()
+			c = reopen.card(id)
+			eq(t, str(c, "column"), "doing")
+			eq(t, c.Has("error"), false)
+			eq(t, objField(t, c, "execution").Has("pendingNote"), false)
+			_, err = reopen.svc.RunCard(id, in(), From{})
+			wantErr(t, err, "already")
+			eq(t, len(n.starts), 1)
+		})
+	}
+}

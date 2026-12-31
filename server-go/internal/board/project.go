@@ -397,6 +397,18 @@ func sharedAgent(o *jsonx.Object) string {
 	return ""
 }
 
+// Old project files, like current coding-agent cards, omit executor.
+// A malformed explicit target is parked rather than treated as an agent.
+func sharedExecutorKind(o *jsonx.Object) string {
+	if !o.Has("executor") {
+		return "agent"
+	}
+	if ex, ok := jsonx.AsObject(o.Val("executor")); ok {
+		return str(ex, "kind")
+	}
+	return ""
+}
+
 // mergeBoard takes what a project file shares for b and its cards; true
 // when anything changed.
 func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
@@ -511,20 +523,26 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		put(&c.Title, title)
 		body, _ := ce.Val("body").(string)
 		put(&c.Body, body)
-		// The project shares the kind only. A teammate's local ids do
-		// not select a Bot, Room or squad on this computer, nor may an
-		// unbound card silently run here as a coding agent.
-		if ce.Has("executor") && c.Executor == nil && !s.starting[c.ID] && !s.bound(c) {
-			ex, _ := jsonx.AsObject(ce.Val("executor"))
-			kind := ""
-			if ex != nil {
-				kind = str(ex, "kind")
+		// A shared kind change invalidates the local choice, even when
+		// an older client omitted the field. Wait for a local selection
+		// or release, without displacing an existing execution.
+		kind, local := sharedExecutorKind(ce), "agent"
+		if c.Executor != nil {
+			local = c.Executor.Kind
+		}
+		if local != kind && !s.starting[c.ID] && !s.bound(c) {
+			c.Executor, c.Execution = nil, nil
+			if kind != "agent" {
+				c.Executor = &Executor{Kind: kind}
 			}
-			c.Executor, c.Hold = &Executor{Kind: kind}, true
+			c.Hold, c.Tracked = true, false
+			c.Error, c.LastReply = nil, nil
 			c.clearAgent()
+			local = kind
 			changed = true
 		}
-		if col, _ := ce.Val("column").(string); colIndex(col) >= 0 && c.Execution == nil && !s.starting[c.ID] {
+		takeProgress := local == kind && c.Execution == nil && !s.starting[c.ID]
+		if col, _ := ce.Val("column").(string); colIndex(col) >= 0 && takeProgress {
 			put(&c.Column, col)
 		}
 		if n, isNum := ce.Val("order").(float64); isNum && n >= 0 && n == float64(int(n)) {
@@ -533,7 +551,7 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 				changed = true
 			}
 		}
-		if c.Executor == nil {
+		if c.Executor == nil && kind == "agent" {
 			put(&c.Agent, sharedAgent(ce))
 			put(&c.Model, sharedStr(ce, "model"))
 			put(&c.ReasoningEffort, strings.ToLower(trim(sharedStr(ce, "reasoningEffort"))))
@@ -558,7 +576,7 @@ func (s *Service) mergeBoard(b *Board, e *jsonx.Object) bool {
 		}
 		keep(&c.CreatedAt, ce, "createdAt")
 		keep(&c.UpdatedAt, ce, "updatedAt")
-		if c.Execution == nil && !s.starting[c.ID] {
+		if takeProgress {
 			put(&c.StartedAt, sharedStr(ce, "startedAt"))
 			put(&c.FinishedAt, sharedStr(ce, "finishedAt"))
 		}

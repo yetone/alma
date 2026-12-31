@@ -248,6 +248,11 @@ func (s *Service) configure(c *Card, in *jsonx.Object, target *Executor, column 
 	return s.setPlace(c, in)
 }
 
+func (e *Execution) failLaunch(message string) {
+	e.Status, e.Error = "failed", clip(message, replyMax)
+	e.LaunchFailed = e.ref() != ""
+}
+
 // Restore the local target and its last native ids. A damaged record is
 // parked for repair, never interpreted as a legacy coding-agent card.
 func (c *Card) loadExecution(o *jsonx.Object) {
@@ -268,10 +273,13 @@ func (c *Card) loadExecution(o *jsonx.Object) {
 		} else {
 			c.Execution = e
 			if e.Status == "starting" {
-				// A process exit between dispatch and receiving the native id
-				// is ambiguous. Require the user to link it or explicitly retry.
-				e.Status = "failed"
-				e.Error = "Alma stopped during launch. Check for an existing execution and link it before retrying."
+				// A previous id lets the monitor recover an in-place handoff.
+				// Without one, only the user can identify an interrupted start.
+				if e.ref() != "" {
+					e.failLaunch("Alma stopped during launch. Check the linked execution before retrying.")
+				} else {
+					e.failLaunch("Alma stopped during launch. Check for an existing execution and link it before retrying.")
+				}
 				c.Column, c.Error = "todo", &e.Error
 			}
 		}
@@ -376,7 +384,7 @@ func (s *Service) inspectExecution(ref *Execution) (Execution, error) {
 	}
 	// A failed launch can leave the previous id in place. Its old result
 	// must not clear the failure before the user can see it and retry.
-	if ref.LaunchFailed && next.canResume() && next.Result == ref.Result && next.RunID == ref.RunID {
+	if ref.LaunchFailed && next.canResume() && next.Result == ref.Result && next.RunID == ref.RunID && next.RunThreadID == ref.RunThreadID {
 		return *ref, nil
 	}
 	return next, nil
@@ -505,11 +513,16 @@ func (s *Service) dispatch(c *Card, note string, from From) string {
 		CardID: c.ID, BoardID: c.BoardID, Target: t,
 		Task: TaskText(c), Note: note, ThreadID: from.ThreadID,
 	}
+	starting := Execution{Kind: t.Kind, ID: t.ID, Name: t.Name}
 	if c.Execution != nil {
 		previous := *c.Execution
 		req.Previous = &previous
+		// Bot Ask and Room can resume in place. Persist the old ids and
+		// result until Start returns a new authoritative snapshot.
+		starting = previous
 	}
-	starting := Execution{Kind: t.Kind, ID: t.ID, Name: t.Name, Status: "starting", PendingNote: note}
+	starting.Status, starting.PendingNote = "starting", note
+	starting.Error, starting.LaunchFailed = "", false
 	c.StartedAt = s.nowIso()
 	s.applyExecution(c, starting)
 	var next Execution
@@ -532,15 +545,8 @@ func (s *Service) dispatch(c *Card, note string, from From) string {
 		}
 	}
 	if err != nil {
-		// Keep the last native link if a retry could not be handed off.
 		next = starting
-		if req.Previous != nil {
-			next = *req.Previous
-			next.LaunchFailed = next.ref() != ""
-		}
-		next.Status = "failed"
-		next.PendingNote = note
-		next.Error = clip(err.Error(), replyMax)
+		next.failLaunch(err.Error())
 	} else {
 		if note != "" {
 			s.log(c, Event{Event: "sent", Note: note})
