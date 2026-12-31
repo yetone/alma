@@ -11,6 +11,7 @@ package personal
 // synchronous host calls ran inside one JS task.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -960,6 +961,11 @@ func (a *Agent) dispatchLocked(ctx context.Context, in DispatchInput) (*jsonx.Ob
 	}
 	title = Clip(title, 80)
 	model := in.Model
+	// Bots and webhooks share Dispatch but have their own model settings.
+	if in.BotID == "" && in.Origin == "" {
+		model = cmp.Or(model, s.BackgroundModel)
+		effort = cmp.Or(effort, s.BackgroundReasoningEffort)
+	}
 	if model == "" && s.ThreadID != "" {
 		model = host.ThreadModel(ctx, s.ThreadID)
 	}

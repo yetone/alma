@@ -278,6 +278,16 @@ func TestE2ED6Personal(t *testing.T) {
 		st.ClickAt(d6Center(item))
 		settle(600 * time.Millisecond)
 	}
+	pick("Default model", "Automatic", "fake-1 · Fake")
+	pick("Default reasoning effort", "Automatic", "Extra High")
+	if s := overview().Settings; s.BackgroundModel != "fake:fake-1" || s.BackgroundReasoningEffort != "xhigh" {
+		t.Fatalf("dispatch defaults: %+v", s)
+	}
+	pick("Default model", "fake-1 · Fake", "Automatic")
+	pick("Default reasoning effort", "Extra High", "Automatic")
+	if s := overview().Settings; s.BackgroundModel != "" || s.BackgroundReasoningEffort != "" {
+		t.Fatalf("Automatic did not clear dispatch defaults: %+v", s)
+	}
 	pick("Search and read the web", "Allow", "Ask first")
 	pick("Change files and run commands", "Allow", "Never")
 	until("rules saved", 5*time.Second, func() bool {

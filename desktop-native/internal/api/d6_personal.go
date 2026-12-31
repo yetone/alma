@@ -41,6 +41,9 @@ type D6PersonalSettings struct {
 	Permissions    map[string]D6PermissionMode `json:"permissions"`
 	DailyBudgetUsd *float64                    `json:"dailyBudgetUsd"`
 	Routing        D6Routing                   `json:"routing"`
+
+	BackgroundModel           string `json:"backgroundModel"`
+	BackgroundReasoningEffort string `json:"backgroundReasoningEffort"`
 }
 
 // D6Today is PersonalOverview.today.

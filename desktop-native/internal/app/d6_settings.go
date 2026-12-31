@@ -329,6 +329,20 @@ func (a *App) d6Settings(c *ui.Context, p *theme.Palette) {
 		}
 		a.d6MainGroup(c, p, st, ov)
 		a.d6PastList(c, p) // d6_persona.go
+		sGroup(c.Key("d6-dispatch"), p, T("outputs.dispatched", "Dispatched runs"), func() {
+			sRow(c.Key("d6-model"), p, T("projectCard.defaultModel", "Default model"), "", func() {
+				cur := set.BackgroundModel
+				if v, ok := a.sw.rowSelect(c, p, "d6-model", cur, a.cronModelOpts(cur)); ok && v != cur {
+					a.d6Save(st, map[string]any{"backgroundModel": v})
+				}
+			})
+			sRow(c.Key("d6-effort"), p, T("projectCard.defaultEffort", "Default reasoning effort"), "", func() {
+				cur := set.BackgroundReasoningEffort
+				if v, ok := a.sw.rowSelect(c, p, "d6-effort", cur, cronEffortOpts(cur)); ok && v != cur {
+					a.d6Save(st, map[string]any{"backgroundReasoningEffort": v})
+				}
+			})
+		})
 		sGroup(c.Key("d6-rules"), p, T("settings.personal.rules", "What background runs may do"), func() {
 			a.d6RuleRows(c, p, st, set.Permissions)
 			a.d6BudgetRow(c, p, st, ov)

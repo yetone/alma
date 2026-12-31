@@ -16,7 +16,10 @@
 
 import type { UIMessage } from 'ai';
 import { getFinalResponseText } from '../assistantOutput';
+import type { ReasoningEffort } from '../database-schema';
+import { parseModelString } from '../model-utils';
 import { isValidReactionEmoji } from '../../shared/lib/messageReactions';
+import { normalizeReasoningEffort } from './reasoningEffort';
 
 export type PermissionMode = 'allow' | 'ask' | 'never';
 
@@ -36,6 +39,9 @@ export const CATEGORY_LABELS: Record<ActionCategory, string> = {
 export interface PersonalSettings {
     /** The main conversation. Null until a client (the phone home) registers one. */
     threadId: string | null;
+    /** Defaults for new personal dispatches. Null keeps the usual inheritance. */
+    backgroundModel: string | null;
+    backgroundReasoningEffort: ReasoningEffort | null;
     /** Post a short conclusion into the main conversation when a background run ends. */
     reportResults: boolean;
     /** Alma may text first a few times a day when something is worth saying. */
@@ -71,6 +77,8 @@ export interface PersonalSettings {
 
 export const DEFAULT_PERSONAL_SETTINGS: PersonalSettings = {
     threadId: null,
+    backgroundModel: null,
+    backgroundReasoningEffort: null,
     reportResults: true,
     proactive: true,
     permissions: { web: 'allow', browser: 'allow', files: 'allow', send: 'ask', spend: 'ask' },
@@ -87,12 +95,15 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
         permissions?: Record<string, unknown>;
         dailyBudgetUsd?: unknown;
         threadId?: unknown;
+        backgroundModel?: unknown;
+        backgroundReasoningEffort?: unknown;
         reportResults?: unknown;
         proactive?: unknown;
         routing?: { email?: unknown; telegram?: unknown; notifications?: unknown; mutedApps?: unknown; ignoreFrom?: unknown; onlyFrom?: unknown; mutedChats?: unknown; autoHandle?: unknown };
         ackReaction?: unknown;
     };
     const d = DEFAULT_PERSONAL_SETTINGS;
+    const backgroundModel = typeof r.backgroundModel === 'string' ? r.backgroundModel.trim() : '';
     const permissions = { ...d.permissions };
     for (const c of ACTION_CATEGORIES) {
         const v = r.permissions?.[c];
@@ -103,6 +114,8 @@ export function normalizePersonalSettings(raw: unknown): PersonalSettings {
     else if (typeof r.dailyBudgetUsd === 'number' && Number.isFinite(r.dailyBudgetUsd) && r.dailyBudgetUsd >= 0) budget = r.dailyBudgetUsd;
     return {
         threadId: typeof r.threadId === 'string' && r.threadId ? r.threadId : null,
+        backgroundModel: parseModelString(backgroundModel) ? backgroundModel : null,
+        backgroundReasoningEffort: normalizeReasoningEffort(r.backgroundReasoningEffort) ?? null,
         reportResults: typeof r.reportResults === 'boolean' ? r.reportResults : d.reportResults,
         proactive: typeof r.proactive === 'boolean' ? r.proactive : d.proactive,
         permissions,

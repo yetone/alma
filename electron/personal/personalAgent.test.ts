@@ -150,6 +150,14 @@ describe('decide', () => {
 });
 
 describe('settings', () => {
+    it('normalizes the model and effort for dispatched runs independently', () => {
+        expect(normalizePersonalSettings({ backgroundModel: ' p:deep:v2 ', backgroundReasoningEffort: ' off ' })).toMatchObject({
+            backgroundModel: 'p:deep:v2',
+            backgroundReasoningEffort: 'off',
+        });
+        expect(normalizePersonalSettings({ backgroundModel: 'invalid', backgroundReasoningEffort: 'invalid' })).toEqual(DEFAULT_PERSONAL_SETTINGS);
+    });
+
     it('fills defaults and drops junk', () => {
         const s = normalizePersonalSettings({ permissions: { send: 'never', web: 'bogus' }, dailyBudgetUsd: -3 });
         expect(s.permissions.send).toBe('never');
@@ -379,6 +387,38 @@ describe('PersonalAgent', () => {
         const third = new PersonalAgent(dir);
         third.attach(h.host);
         expect(third.pastMainThreads().map(p => p.threadId)).toEqual(['third']);
+    });
+
+    it('uses dispatch defaults for a new thread and its first turn, with per-job overrides', async () => {
+        const { agent, host } = setup({ threadModel: id => (id === 'main' ? 'p:fast' : 'p:deep') });
+        const create = vi.spyOn(host, 'createThread');
+        const start = vi.spyOn(host, 'startTurn');
+        agent.updateSettings({ backgroundModel: 'p:deep' });
+        agent.updateSettings({ backgroundReasoningEffort: 'xhigh' });
+        expect(new PersonalAgent(dir).settings()).toMatchObject({ backgroundModel: 'p:deep', backgroundReasoningEffort: 'xhigh' });
+
+        const run = await agent.dispatch({ task: 'Research' });
+        await agent.dispatch({ task: 'Compare', model: 'other:m' });
+        await agent.dispatch({ task: 'Summarize', reasoningEffort: 'off' });
+        await expect(agent.dispatch({ task: 'Invalid', reasoningEffort: 'bogus' })).rejects.toThrow(/reasoningEffort/);
+        agent.updateSettings({ backgroundModel: 'p:new', backgroundReasoningEffort: 'high' });
+        await agent.send({ runId: run.id, text: 'Check one more source' });
+        agent.updateSettings({ backgroundModel: null, backgroundReasoningEffort: null });
+        await agent.dispatch({ task: 'Inherit' });
+
+        expect(create.mock.calls.map(([, model, meta]) => [model, meta.reasoningEffort])).toEqual([
+            ['p:deep', 'xhigh'],
+            ['other:m', 'xhigh'],
+            ['p:deep', 'off'],
+            ['p:fast', undefined],
+        ]);
+        expect(start.mock.calls.map(([, model, , , , effort]) => [model, effort])).toEqual([
+            ['p:deep', 'xhigh'],
+            ['other:m', 'xhigh'],
+            ['p:deep', 'off'],
+            ['p:deep', undefined],
+            ['p:fast', undefined],
+        ]);
     });
 
     it('turns a message sent to the busy main conversation into its own run', async () => {

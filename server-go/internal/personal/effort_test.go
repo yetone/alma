@@ -3,6 +3,7 @@ package personal
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,6 +116,42 @@ func TestNodeHostCreateThreadAppliesEffortPrecedence(t *testing.T) {
 	}
 	if eff, _ := readRow(id4); eff != "high" {
 		t.Fatalf("work 4 effort = %q, want high", eff)
+	}
+}
+
+func TestPersonalDispatchDefaults(t *testing.T) {
+	a, h, dir := newTurnAgent(t, `{"settings":{"threadId":"main"}}`)
+	reg := router.New("")
+	(&Service{Agent: a}).Register(reg)
+	routetest.Obj(t, reg, "PUT", "/api/personal/settings", `{"backgroundModel":" p:deep:v2 "}`, 200)
+	routetest.Obj(t, reg, "PUT", "/api/personal/settings", `{"backgroundReasoningEffort":" xhigh "}`, 200)
+	settings := New(dir, h).Snapshot().Val("settings").(*jsonx.Object)
+	if settings.Val("backgroundModel") != "p:deep:v2" || settings.Val("backgroundReasoningEffort") != "xhigh" {
+		t.Fatalf("settings after reload: %s", jsonx.MarshalString(settings))
+	}
+
+	ctx := context.Background()
+	for i, tc := range []struct {
+		in            DispatchInput
+		model, effort string
+	}{
+		{DispatchInput{}, "p:deep:v2", "xhigh"},
+		{DispatchInput{Model: "other:m"}, "other:m", "xhigh"},
+		{DispatchInput{ReasoningEffort: "off"}, "p:deep:v2", "off"},
+		{DispatchInput{BotID: "bot"}, "p:m", ""},
+		{DispatchInput{Origin: "webhook"}, "p:m", ""},
+	} {
+		tc.in.Task = "Research"
+		if _, err := a.Dispatch(ctx, tc.in); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, h, func() bool { return len(h.turns) == i+1 })
+		if !strings.Contains(h.turns[i], "|"+tc.model+"|") || h.turnEfforts[i] != tc.effort {
+			t.Errorf("dispatch %+v: turn %s, effort %q", tc.in, h.turns[i], h.turnEfforts[i])
+		}
+		if strings.Contains(h.created[i], `"reasoningEffort"`) != (tc.effort != "") || !strings.Contains(h.created[i], tc.effort) {
+			t.Errorf("dispatch %+v: created %s", tc.in, h.created[i])
+		}
 	}
 }
 
