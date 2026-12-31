@@ -57,7 +57,7 @@ The use of information received from Google APIs will adhere to the [Chrome Web 
 
 ## The Alma app
 
-The app itself can send anonymous usage statistics, such as which features and models are used. They never contain chats or page content. Turn them off in **Settings → Privacy**.
+The app itself can send anonymous usage statistics, such as which features and models are used. They never contain chats or page content. On the computer running Alma, open **Settings → General → System** and turn off **Enable anonymous analytics**. [Background model requests](/settings/general#analytics-and-background-requests) have separate controls.
 
 ## Changes and questions
 
