@@ -7838,7 +7838,7 @@
       "sequence": "Sıra",
       "canvas": "Tuval",
       "discard": "Değişiklikler silinsin mi?",
-      "locked": "Takım göreve çıktı. Düzen kilitli.",
+      "locked": "Takım göreve çıktı. Formasyon kilitli.",
       "dryRun": "Yalnızca simülasyon. Üyeler başlatılmaz.",
       "simulate": "Simüle et",
       "reload": "Grafiği yeniden yükle",
@@ -7893,7 +7893,7 @@
       "pincer": "Görev alanlara bölünür ve her mühendis aynı anda başlar; inceleyici sona doğru tümünü kontrol eder.",
       "race": "Her mühendis aynı görevi aynı anda alır, her biri kendi worktree'ında; inceleyici kıyaslar ve en iyisi tutulur.",
       "cover": "Mühendis bir adım yapar, inceleyici kontrol eder, sonra bir sonrakisi. Hiçbir zaman iki adım kontrolsüz.",
-      "graph": "Her düğüme bir üye atayın. Önceki tüm düğümler onaylanınca çalışma başlar."
+      "graph": "Her düğüme bir üye atayın. Her düğüm, bağlı olduğu tüm düğümler onaylandığında çalışmaya başlar."
     },
     "formation": {
       "relay": "Rel",

@@ -12,7 +12,7 @@ import (
 )
 
 func lgGraphSummary(nodes, edges int) string {
-	return i18n.T("legion.graph.summary", "{{nodes}} nodes · {{edges}} dependencies",
+	return i18n.T("legion.graph.summary", "Nodes {{nodes}} · Dependencies {{edges}}",
 		"nodes", strconv.Itoa(nodes), "edges", strconv.Itoa(edges))
 }
 
@@ -30,7 +30,7 @@ type lgGraphOverview struct {
 
 func (x *lgxState) graphOverview(s *api.LegionSquad) *lgGraphOverview {
 	v := &x.preview
-	lang, plain := i18n.Language(), lgPlainTerms()
+	lang, plain := i18n.Catalog(), lgPlainTerms()
 	if v.source != s.Graph || !slices.Equal(v.slots, s.Slots) || v.lang != lang || v.plain != plain {
 		*v = lgGraphOverview{source: s.Graph, slots: slices.Clone(s.Slots), lang: lang, plain: plain}
 		if s.Graph == nil {

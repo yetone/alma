@@ -7882,7 +7882,7 @@
             "textLimit": "The task and deliverable for node {{n}} can each have up to 4,000 characters.",
             "needsMember": "Add another member to the squad first.",
             "empty": "Add a node to begin.",
-            "summary": "{{nodes}} nodes · {{edges}} dependencies",
+            "summary": "Nodes {{nodes}} · Dependencies {{edges}}",
             "suggestion": "Draft from squad · Save the graph before deploying",
             "edit": "Edit graph",
             "changed": "The squad changed. Reload before saving.",

@@ -7824,7 +7824,7 @@
             "allowSwarm": "Cho phép dùng Swarm",
             "swarmHint": "Khi tác nhân hỗ trợ",
             "inheritAgent": "Theo thành viên · {{agent}}",
-            "dependencies": "Nút phụ thuộc",
+            "dependencies": "Nút tiên quyết",
             "commanderHint": "Chỉ huy bắt đầu từ nút gốc.",
             "onlyNode": "Thêm một nút nữa để thiết lập quan hệ phụ thuộc.",
             "waitAll": "Bắt đầu sau khi tất cả các nút đã chọn được duyệt."
@@ -7855,7 +7855,7 @@
             "pincer": "Công việc chia theo mảng và mọi kỹ sư bắt đầu cùng lúc; người duyệt kiểm tra toàn bộ ở cuối.",
             "race": "Mọi kỹ sư làm cùng nhiệm vụ cùng lúc, mỗi người ở worktree riêng; người duyệt so sánh và giữ bản tốt nhất.",
             "cover": "Kỹ sư làm một bước, người duyệt kiểm tra, rồi bước tiếp. Không bao giờ để hai bước chưa kiểm.",
-            "graph": "Gán thành viên cho từng nút. Nút bắt đầu sau khi tất cả các nút trước đó được duyệt."
+            "graph": "Gán thành viên cho từng nút. Mỗi nút bắt đầu khi tất cả các nút tiên quyết của nó được duyệt."
         },
         "formation": {
             "relay": "Chuyền tiếp",

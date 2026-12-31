@@ -121,6 +121,27 @@ func TestLegionGraphDraft(t *testing.T) {
 	}
 }
 
+// The two Chinese catalogs share a language code. Switching between them
+// must refresh both suggested roles and validation messages on the same squad.
+func TestLegionGraphPreviewCatalog(t *testing.T) {
+	defer i18n.SetLanguage(i18n.Tag())
+	s := lgGraphFixture(t)
+	var x lgxState
+	for _, lang := range []string{"zh", "zh-TW"} {
+		i18n.SetLanguage(lang)
+		if got, want := x.graphOverview(&s).plan.Nodes[0].Title, lgRole("cmd"); got != want {
+			t.Fatalf("%s draft title = %q, want %q", lang, got, want)
+		}
+	}
+	s.Graph = &api.LegionGraph{}
+	for _, lang := range []string{"zh-TW", "zh"} {
+		i18n.SetLanguage(lang)
+		if got, want := x.graphOverview(&s).problem, lgGraphCountError(); got != want {
+			t.Fatalf("%s validation = %q, want %q", lang, got, want)
+		}
+	}
+}
+
 func TestLegionGraphBounds(t *testing.T) {
 	s := lgGraphFixture(t)
 	g := newLGGraphEditor(&s)

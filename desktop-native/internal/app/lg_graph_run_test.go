@@ -52,7 +52,7 @@ func TestLegionGraphFeed(t *testing.T) {
 	}
 	legacy := lgOpFixture(time.Now())
 	for _, tc := range []struct{ lang, plan, submitted, approved, rounds string }{
-		{"en", "Graph · 3 nodes · 2 dependencies", "Submitted · Login form · Attempt 1", "Approved · Login form", "drew up 2 rounds"},
+		{"en", "Graph · Nodes 3 · Dependencies 2", "Submitted · Login form · Attempt 1", "Approved · Login form", "drew up 2 rounds"},
 		{"zh", "有向图 · 3 个节点 · 2 条依赖", "已提交 · Login form · 第 1 次执行", "已通过 · Login form", "拟定了 2 个回合"},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
