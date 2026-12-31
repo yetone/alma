@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -177,6 +178,22 @@ INSERT INTO chat_messages (id, message) VALUES ('m', '{"parts":[{"type":"text","
 	}
 	if len(calls) != 0 {
 		t.Fatalf("Node asked for %v", calls)
+	}
+	// The desktop hears of the same from the completion event.
+	for _, c := range []struct {
+		thread string
+		source any
+		want   bool
+	}{
+		{"bg", "dispatch", true}, {"bg", "cron", true},
+		{"bg", nil, false},                 // the user's own message in the run's thread
+		{"bg", "background-resume", false}, // no run is open there
+		{"main", "dispatch", false}, {"t", "dispatch", false}, {"t", nil, false},
+	} {
+		p := &nodebridge.TurnPrepareResponse{ThreadID: c.thread, GoEntered: &nodebridge.TurnEnteredFacts{Source: c.source, HasSource: c.source != nil}}
+		if got := s.finishFacts(ctx, p).ReportedInMain; got != c.want {
+			t.Errorf("%s from %v: reportedInMain %v, want %v", c.thread, c.source, got, c.want)
+		}
 	}
 }
 

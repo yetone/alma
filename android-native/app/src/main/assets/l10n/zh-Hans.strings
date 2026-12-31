@@ -977,6 +977,8 @@
 "Mon" = "周一";
 "Monthly on the %@" = "每月 %@";
 "New chat" = "新对话";
+"Use all skills again" = "重新使用全部技能";
+"This chat uses only %@" = "这个对话只使用 %@";
 "No matches for /%@" = "没有匹配 /%@ 的命令";
 "No voice from the Mac (HTTP %lld)" = "Mac 未返回语音（HTTP %lld）";
 "Nothing matches “%@”" = "没有匹配“%@”的内容";
@@ -1073,6 +1075,8 @@
 
 "Worked for %@" = "用时 %@";
 "Copied" = "已复制";
+"Wrap lines" = "自动换行";
+"Don't wrap lines" = "不换行";
 "Chat deleted" = "已删除对话";
 "%lld chats deleted" = "已删除 %lld 个对话";
 
@@ -1726,6 +1730,7 @@
 "Color (#hex)" = "颜色（#hex）";
 "Accent color (#hex)" = "主题色（#hex）";
 "Role / description" = "角色 / 描述";
+"Role file" = "角色文件";
 "Model override (optional)" = "指定模型（可选）";
 "Daily budget USD (empty = inherit)" = "每日预算（美元，留空继承默认）";
 "Group Chat Memberships" = "群聊成员关系";
@@ -1848,7 +1853,7 @@
 "Add by chat ID…" = "按会话 ID 添加…";
 "Chat ID" = "会话 ID";
 "Bind" = "绑定";
-"Fold a Lead's chats under it" = "子会话默认收在主会话下";
+"Fold child chats under their main chat" = "子会话默认收在主会话下";
 "Show its threads" = "展开子会话";
 "Hide its threads" = "收起子会话";
 

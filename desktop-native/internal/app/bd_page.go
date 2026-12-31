@@ -547,9 +547,9 @@ func (a *App) bdCardTile(c *ui.Context, p *theme.Palette, cd *bdCard) {
 				Background(p.Secondary).Border(1, p.Border.Alpha(.65)).Label("Run")
 			rb.Children(func() {
 				dotCol := p.MutedForeground
-				if rs.Status == "running" || rs.Status == "completed" {
+				if st := bdRunLook(rs.Status, rs.LandedCheck); st == "running" || st == "completed" {
 					dotCol = bdKeptColor(p)
-				} else if rs.Status == "needs_you" {
+				} else if st == "needs_you" {
 					dotCol = hdsOrange500
 				}
 				ui.Box(c).Size(5.5, 5.5).Radius(2.75).Background(dotCol).Shrink(0)

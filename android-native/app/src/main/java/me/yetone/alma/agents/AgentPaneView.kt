@@ -130,6 +130,7 @@ import me.yetone.alma.artifacts.DictateButton
 import me.yetone.alma.artifacts.ScreenLiveModel
 import me.yetone.alma.artifacts.rememberDictationStarter
 import me.yetone.alma.artifacts.ScreenLiveView
+import me.yetone.alma.chat.FileViewer
 import me.yetone.alma.chat.ImageLightboxView
 import me.yetone.alma.chat.Lightbox
 import me.yetone.alma.chat.shimmer
@@ -404,10 +405,20 @@ fun AgentPaneView(paneID: String) {
                                 // the phone: a tap opens it on the computer.
                                 // A computer without a desktop has no browser to open it in.
                                 val screen = app.hasScreen(computer)
-                                val uris = remember(system, onComputer, screen) {
+                                val here = androidx.compose.ui.platform.LocalContext.current
+                                val machine = LocalHerdrMachine.current
+                                val uris = remember(system, onComputer, screen, computer, machine) {
                                     object : androidx.compose.ui.platform.UriHandler {
-                                        override fun openUri(uri: String) =
-                                            if (screen && me.yetone.alma.markdown.CodeUrl.isLoopback(uri)) onComputer(uri) else system.openUri(uri)
+                                        override fun openUri(uri: String) {
+                                            // A file is on the computer the agent runs on, not on
+                                            // the one the app is on.
+                                            val file = if (computer != null || machine != null) FileViewer.linkPath(uri) else null
+                                            when {
+                                                file != null -> FileViewer.openLink(here, app, file, computer, machine)
+                                                screen && me.yetone.alma.markdown.CodeUrl.isLoopback(uri) -> onComputer(uri)
+                                                else -> system.openUri(uri)
+                                            }
+                                        }
                                     }
                                 }
                                 androidx.compose.runtime.CompositionLocalProvider(
@@ -1483,7 +1494,7 @@ private fun AgentChatView(
                 }
             else -> CompositionLocalProvider(LocalSendFlight provides model.flight, LocalBubbleHandover provides model.handover, LocalHerdrSendPrompt provides sendPrompt, LocalOpenHerdrSubagent provides openSubagentById, LocalHerdrRewind provides if (canRewind) ({ id: String -> openRewind(id) }) else null, LocalHerdrResend provides resendActions, LocalHerdrBranch provides branchActions) {
                 AgentTranscript(
-                    app, model, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
+                    app, model, pane.cwd, restart, sentCount, ripple, top, insetDp, working = showsWorking || pane.agentStatus == AgentStatus.Blocked,
                     onQuote = { q ->
                         quotes = HerdrQuote.add(q, quotes)
                         composerFocus += 1
@@ -1768,7 +1779,7 @@ private fun AgentChatView(
 
 @Composable
 private fun AgentTranscript(
-    app: AppModel, model: AgentChatModel, restart: AgentRestart?, sentCount: Int, ripple: SendRipple, top: androidx.compose.ui.unit.Dp, inset: () -> androidx.compose.ui.unit.Dp, working: Boolean,
+    app: AppModel, model: AgentChatModel, folder: String?, restart: AgentRestart?, sentCount: Int, ripple: SendRipple, top: androidx.compose.ui.unit.Dp, inset: () -> androidx.compose.ui.unit.Dp, working: Boolean,
     /** Quote a passage of an agent message (from Select Text). */
     onQuote: (AgentQuote) -> Unit = {},
     find: AgentFindState = remember { AgentFindState() },
@@ -2024,7 +2035,7 @@ private fun AgentTranscript(
         if (!find.open) return
         val prev = find.current
         val findCites = if (model.sending.isEmpty()) cites else HerdrQuote.cites(model.items, model.paneID)
-        val hits = AgentFind.hits(find.query, model.items, findCites, find.cache)
+        val hits = AgentFind.hits(find.query, model.items, findCites, find.cache, folder)
         find.hits = hits
         if (!queryChanged && prev != null) {
             val i = hits.indexOfFirst { it.item == prev.item && it.line == prev.line && it.occ == prev.occ }.takeIf { it >= 0 }
@@ -2180,10 +2191,14 @@ private fun AgentTranscript(
     // ChatView, a chat holding one keeps its bars unblurred.
     val transcript = model.items
     val holdsWidget = remember(transcript) { transcript.any { item -> HerdrSent.sends(item.tool).any { it.widget } } }
+    // The same set while nothing more was sent: the rows read it.
+    val sentPaths by remember(model) { derivedStateOf(structuralEqualityPolicy()) { model.items.flatMapTo(HashSet()) { HerdrSent.files(it.tool) } as Set<String> } }
 
     CompositionLocalProvider(
         LocalHerdrPaneID provides model.paneID,
         LocalHerdrCites provides cites,
+        LocalHerdrFolder provides folder,
+        LocalHerdrSentPaths provides sentPaths,
         LocalHerdrTurnUsers provides turnUsers,
         LocalHerdrQuote provides onQuote,
         LocalCiteJumper provides jumper,

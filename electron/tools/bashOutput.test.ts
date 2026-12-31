@@ -10,6 +10,7 @@ vi.mock('./shellManager', () => ({
 }));
 vi.mock('../services/backgroundTaskResume', () => ({ notifyBackgroundTaskConsumed: mocks.consumed }));
 import { bashOutputTool } from './bashOutput';
+import { fullOutputOf } from './outputBudget';
 
 const snapshot = {
     id: 'shell-fixture',
@@ -69,6 +70,16 @@ describe('BashOutput observation contract', () => {
         expect(result).toMatchObject({ stdoutTruncated: true, stderrTruncated: true });
         expect(result.stdout).not.toContain('drop');
         expect(result.stdout.length).toBeLessThan(31_000);
+    });
+
+    it('keeps what it clipped for the archive: the filtered text, with the notice of what the shell dropped (#1629)', async () => {
+        mocks.wait.mockResolvedValue({ ...snapshot, stdout: `drop\n${'keep it\n'.repeat(10_000)}`, stdoutTruncated: true });
+        const result = (await bashOutputTool.execute!({ bash_id: snapshot.id, filter: 'keep' }, options)) as { stdout: string };
+        const full = fullOutputOf(result, 'stdout')!;
+        expect(full.elided).toBe(0);
+        expect(full.text).toContain('dropped by the shell buffer');
+        expect(full.text.match(/keep it/g)).toHaveLength(10_000);
+        expect(full.text).not.toContain('drop\n');
     });
 
     it('unknown shells fail honestly rather than claiming completion', async () => {

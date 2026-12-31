@@ -244,6 +244,8 @@ interface ACPSession {
     activePrompts: number;
     /** Last time a prompt started or ended (or the session was created) — the idle clock. */
     lastActiveAt: number;
+    /** Last time a background process was seen under the idle agent (reapIdleSessions). */
+    workedAt?: number;
     /** The conversation the agent's commands belong to (ALMA_THREAD_ID; acp-thread-env.ts). */
     almaThreadId: string;
     /** Where the in-flight turn's message id is kept for the agent's commands (ALMA_TURN_FILE). */
@@ -1452,21 +1454,23 @@ class ACPSessionManager {
     /**
      * Kill agents that are idle past {@link ACP_IDLE_TTL_MS}, and the oldest idle
      * ones beyond {@link ACP_MAX_IDLE_SESSIONS}. Never one with a prompt in flight
-     * or with active turn-spawned background processes still alive under its tree.
+     * or with active turn-spawned background processes still alive under its tree;
+     * the idle time starts again once such a process has ended (postmortem 811).
      * Returns the keys it reaped.
      */
     async reapIdleSessions(now: number = Date.now()): Promise<string[]> {
         const { ttlMs, maxIdle } = this.idleLimits();
         const idle = [...this.sessions.entries()]
             .filter(([, s]) => s.activePrompts === 0)
-            .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt }))
+            .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt, rested: Math.max(session.lastActiveAt, session.workedAt ?? 0) }))
             .sort((a, b) => a.lastActiveAt - b.lastActiveAt || a.session.createdAt.getTime() - b.session.createdAt.getTime() || a.key.localeCompare(b.key));
         if (idle.length === 0) return [];
 
         const anyEligible = idle.some((e, index) => {
             const idleFor = now - e.lastActiveAt;
             const overCap = idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
-            return overCap || idleFor >= ttlMs;
+            // From half the time on: a process that ends just before the time is up has been seen.
+            return overCap || idleFor >= ttlMs / 2;
         });
         if (!anyEligible) return [];
 
@@ -1484,6 +1488,7 @@ class ACPSessionManager {
                         if (baseline) {
                             const bg = backgroundProcesses(pid, baseline, table);
                             if (bg.length > 0) {
+                                entry.session.workedAt = now;
                                 const idleFor = now - entry.lastActiveAt;
                                 if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
                                     console.log(
@@ -1500,8 +1505,9 @@ class ACPSessionManager {
         }
 
         const reaped: string[] = [];
-        trulyIdle.forEach(({ key, session, lastActiveAt }, index) => {
-            const idleFor = now - lastActiveAt;
+        trulyIdle = [...trulyIdle].sort((a, b) => a.rested - b.rested);
+        trulyIdle.forEach(({ key, session, lastActiveAt, rested }, index) => {
+            const idleFor = now - rested;
             const overCap = trulyIdle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
             if (!overCap && idleFor < ttlMs) return;
             // Re-verify after any async process-table read: a prompt may have started

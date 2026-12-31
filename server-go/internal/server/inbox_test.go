@@ -535,6 +535,145 @@ func TestInboxHerdrRounds(t *testing.T) {
 	g.want("")
 }
 
+// Muting stops the notifications of a chat. What it finished and what it asks
+// are in the inbox like any other's.
+func TestInboxHerdrMuted(t *testing.T) {
+	g := newInboxRig(t)
+	dir := filepath.Join(g.s.cfg.DataDir, "herdr")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "muted-workspaces.json"), []byte(`{"workspaces":["w1"],"tabs":["t-p2"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.show("Bash command\n\n  rm -rf build\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No, and tell Claude what to do differently (esc)")
+	g.herdr(inboxPane("p1", "working") + "," + inboxPane("p2", "working"))
+	if !g.s.herdrSvc.Muted("w1", "t-p1") || !g.s.herdrSvc.Muted("", "t-p2") {
+		t.Fatal("not muted")
+	}
+	g.want("")
+	g.now(inboxPane("p1", "done") + "," + inboxPane("p2", "working"))
+	g.want("review herdr:p1 reply")
+	routetest.Obj(t, g.reg, "POST", "/api/inbox/read", `{"key":"herdr:p1"}`, 200)
+	g.want("")
+	g.now(inboxPane("p1", "done") + "," + inboxPane("p2", "blocked"))
+	if err := g.b.store.SetEvent(context.Background(), inbox.Event{Key: "herdr:p2", State: "blocked", At: time.Now().Add(-inboxSettle).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	g.want("decide herdr:p2 screen x1")
+}
+
+// An agent is woken by what it left running many times an hour: what it said
+// before stays to be read, and its next words take that place.
+func TestInboxHerdrWokenKeepsItsReply(t *testing.T) {
+	g := newInboxRig(t)
+	g.herdr(inboxPane("p1", "working"))
+	g.want("")
+	g.now(inboxPane("p1", "done"))
+	g.want("review herdr:p1 reply")
+	at := g.first().Val("at")
+	g.now(inboxPane("p1", "working"))
+	g.want("review herdr:p1 reply")
+	if g.first().Val("at") != at {
+		t.Fatal(jsonx.MarshalString(g.first()))
+	}
+	// Read while it works, it is done with.
+	routetest.Obj(t, g.reg, "POST", "/api/inbox/read", `{"key":"herdr:p1"}`, 200)
+	g.want("")
+	g.now(inboxPane("p1", "done"))
+	g.want("review herdr:p1 reply")
+	g.now(inboxPane("p1", "working"))
+	g.want("review herdr:p1 reply")
+	// Looked at in its terminal.
+	g.now(inboxPane("p1", "idle"))
+	g.want("")
+}
+
+// A computer that comes and goes must not empty the list and fill it again.
+func TestInboxHerdrAway(t *testing.T) {
+	g := newInboxRig(t)
+	up, known := true, true
+	g.b.computers = func() ([]herdr.Computer, bool) {
+		if !known {
+			return nil, false
+		}
+		return []herdr.Computer{{Name: "hq", Up: up}}, true
+	}
+	far, near := "hc:hq/t1", "p1"
+	later := func() { // the moment is over
+		g.b.looking.Lock()
+		defer g.b.looking.Unlock()
+		for id := range g.b.missed {
+			g.b.missed[id] -= inboxMissing.Milliseconds()
+		}
+	}
+	g.herdr(inboxPane(near, "working") + "," + inboxPane(far, "working"))
+	g.want("")
+	g.now(inboxPane(near, "done") + "," + inboxPane(far, "done"))
+	g.until("both", func() bool { return strings.Count(g.rows(), "review") == 2 })
+	both := g.rows()
+	for _, down := range []func(){func() { up = false }, func() { known = false }} {
+		down()
+		g.now(inboxPane(near, "done"))
+		g.want(both)
+		later()
+		later()
+		g.want(both)
+		up, known = true, true
+		g.now(inboxPane(near, "done") + "," + inboxPane(far, "done"))
+		g.want(both)
+	}
+	// Connected, with nothing of it listed: for a moment it may only be late.
+	g.now(inboxPane(near, "done"))
+	g.want(both)
+	later()
+	g.want("review herdr:p1 reply")
+	// An agent that isn't recognised for a moment.
+	g.now(strings.Replace(inboxPane(near, "idle"), `"agent":"claude",`, "", 1) + "," + inboxPane("p2", "idle"))
+	g.want("review herdr:p1 reply")
+	g.now(inboxPane(near, "done") + "," + inboxPane("p2", "idle"))
+	g.want("review herdr:p1 reply")
+	// Closed.
+	g.now(inboxPane("p2", "idle"))
+	g.want("")
+}
+
+// What was unread before a restart is so after it: every chat is idle then,
+// though nobody looked. One connecting again has begun nothing.
+func TestInboxHerdrNotLookedAt(t *testing.T) {
+	g := newInboxRig(t)
+	g.herdr(inboxPane("p1", "working"))
+	g.want("")
+	g.now(inboxPane("p1", "done"))
+	g.want("review herdr:p1 reply")
+	at := g.first().Val("at")
+	cut := strings.Replace(inboxPane("p1", "blocked"), `"agent":"claude",`, `"agent":"claude","blocked_kind":"disconnected","disconnected":{"text":"x"},`, 1)
+	g.now(cut)
+	g.want("review herdr:p1 reply")
+	g.now(inboxPane("p1", "done"))
+	g.want("review herdr:p1 reply")
+	if g.first().Val("at") != at {
+		t.Fatal(jsonx.MarshalString(g.first()))
+	}
+
+	// The next start.
+	seen := false
+	g.b.stop()
+	g.b = g.s.newInbox()
+	t.Cleanup(g.b.stop)
+	g.reg = router.New("")
+	g.b.register(g.reg)
+	g.b.lookedAt = func(string, int64) bool { return seen }
+	*g.old.snap = *leadAskObj(t, inboxSnap(inboxPane("p1", "idle")))
+	mark := g.s.herdrSvc.InboxMark()
+	g.s.herdrRT.Hub.Kick()
+	g.until("idle", func() bool { return g.s.herdrSvc.InboxMark() != mark })
+	g.want("review herdr:p1 reply")
+	g.want("review herdr:p1 reply")
+	seen = true
+	g.want("")
+}
+
 func TestInboxHerdrScreen(t *testing.T) {
 	g := newInboxRig(t)
 	screen := func(cmd string) string {

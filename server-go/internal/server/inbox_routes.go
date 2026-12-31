@@ -475,17 +475,16 @@ func (b *inboxHub) detail(ctx context.Context, key, ref string) (*jsonx.Object, 
 	if err != nil {
 		return nil, err
 	}
-	var msgs []lead.Message
+	var you, says string
 	if p.Kind == "alma" {
-		msgs = b.h.AlmaMessages(ctx, p.ThreadID, inboxDetailMessages)
-	} else if msgs, err = b.h.HerdrMessages(ctx, p.Pane, inboxDetailMessages); err != nil {
-		return nil, inboxErr(http.StatusBadGateway, "could not read the chat: "+err.Error())
-	}
-	if p.Kind == "herdr" {
+		you, says = lastExchange(b.h.AlmaMessages(ctx, p.ThreadID, inboxDetailMessages))
+	} else {
+		if you, says, err = b.h.herdrExchange(ctx, p.Pane); err != nil {
+			return nil, inboxErr(http.StatusBadGateway, "could not read the chat: "+err.Error())
+		}
 		// Its screen may ask the next question by now, with nothing to tell so.
 		b.poke()
 	}
-	you, says := lastExchange(msgs)
 	o := jsonx.NewObject()
 	o.Set("key", key)
 	o.Set("ref", ref)

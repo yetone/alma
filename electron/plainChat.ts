@@ -24,6 +24,8 @@ interface PlainChatRequest {
     /** The thread's Artifacts are on. */
     artifacts?: boolean;
     threadSkillIds?: unknown;
+    /** The skills the user's message names with "/". */
+    namedSkillIds?: readonly string[];
     /** The history the model gets. */
     messages?: readonly { parts?: readonly { type?: string }[] }[];
     /** isClaudeModel of the turn's model. */
@@ -34,6 +36,7 @@ const emptyList = (value: unknown): boolean => Array.isArray(value) && value.len
 
 export function isPlainChat(req: PlainChatRequest): boolean {
     if (!emptyList(req.toolKeys) || !emptyList(req.enabledMCPServerIds)) return false;
+    if ((req.namedSkillIds ?? []).length > 0) return false;
     // A turn somebody else started keeps what it had.
     if (req.source) return false;
     if (req.acp || req.headless || req.isolated || req.cron || req.lead || req.artifacts) return false;

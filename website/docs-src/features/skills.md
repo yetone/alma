@@ -73,6 +73,12 @@ When reviewing code:
 The `description` is critical - Claude uses it to determine when to activate the Skill. Include both what it does AND when to use it.
 :::
 
+## Choosing Skills in a Chat
+
+Alma picks skills by itself. To be sure one is used, type `/` in your message and choose it. The skill goes with that message only, and the chat keeps the rest of its skills.
+
+To limit a whole chat to certain skills, tick them in the skills menu of the composer. From then on that chat has only those. Choose **Auto** there to give it all of them back.
+
 ## Skill Locations
 
 Alma loads Skills from multiple locations with the following priority (higher priority overrides lower):

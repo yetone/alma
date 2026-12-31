@@ -254,3 +254,19 @@ func TestG201d2SessionOptions(t *testing.T) {
 	mu.Unlock()
 	sess.Close()
 }
+
+// AskScreen goes to the app with the session it was missing for, and is
+// left out otherwise.
+func TestCreateAskScreen(t *testing.T) {
+	r := newRig(t, jsonx.NewObject(), false)
+	host := r.dial(HostPath, false)
+	want(t, read(t, host), `{"type":"welcome","version":1,"engine":"E"}`)
+	write(t, host, `{"type":"rtc_bridge","m":{"t":"ready","codecs":["h264"]}}`)
+	eventually(t, r.hub.RTCAvailable)
+	sess, err := r.hub.CreateRTC(RTCOptions{AskScreen: true}, RTCHandlers{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, read(t, host), `{"type":"rtc_bridge","m":{"t":"create","id":"`+sess.ID()+`","iceServers":[],"relayOnly":false,"audio":false,"askScreen":true}}`)
+	sess.Close()
+}

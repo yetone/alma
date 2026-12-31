@@ -4,6 +4,11 @@ package me.yetone.alma.chat
 
 import me.yetone.alma.support.JsonValue
 
+/** A skill a message names with `/`, as `metadata.slashSelectedSkills` has it. */
+data class NamedSkill(val id: String, val name: String) {
+    val json: JsonValue get() = JsonValue.of("id" to id, "name" to name)
+}
+
 data class SkillInfo(val id: String, val name: String, val description: String, val enabled: Boolean) {
     companion object {
         fun from(j: JsonValue?): SkillInfo? {
@@ -28,6 +33,12 @@ data class PromptInfo(val id: String, val name: String, val content: String) {
             return all.map { it to slashScore(q, it.name, it.content) }.filter { it.second < 3 }.sortedBy { it.second }.map { it.first }
         }
     }
+}
+
+/** A word of [name] starts with [q], which is lowercase. */
+internal fun slashNames(q: String, name: String): Boolean {
+    val n = name.lowercase()
+    return n.startsWith(q) || n.contains("-$q") || n.contains("_$q") || n.contains(" $q")
 }
 
 /** 0 = name prefix, 1 = name substring, 2 = body only, 3 = no match — the

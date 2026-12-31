@@ -973,16 +973,19 @@ private fun QuoteCard(quote: MessageText.Quote) {
     }
 }
 
+private val chipShape = RoundedCornerShape(16.dp)
+
 /** A document the user sent along, on their side of the chat: icon and name,
- *  as wide as they are, in the look of a reply's rows (ReplyRows.kt). The
+ *  as wide as they are, on a surface of its own: it is said to the agent,
+ *  as a bubble is. The
  *  icon is a spinner while the file comes over ([busy]); [note] says how
  *  that goes. */
 @Composable
 internal fun FileChip(name: String, mediaType: String, modifier: Modifier = Modifier, note: String? = null, busy: Boolean = false) {
     FileWords(
         name, mediaType,
-        Modifier.widthIn(max = 300.dp).then(modifier).clip(ReplyRow.shape).background(Theme.Surface.card)
-            .heightIn(min = ReplyRow.height).padding(horizontal = ReplyRow.pad),
+        Modifier.widthIn(max = 300.dp).then(modifier).clip(chipShape).background(Theme.Surface.card)
+            .heightIn(min = 44.dp).padding(horizontal = 14.dp),
         note, busy, Theme.Text.primary, Theme.Text.secondary,
     )
 }

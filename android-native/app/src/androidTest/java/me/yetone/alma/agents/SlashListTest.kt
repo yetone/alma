@@ -18,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import me.yetone.alma.chat.PromptInfo
 import me.yetone.alma.chat.SkillInfo
 import me.yetone.alma.chat.SlashMenu
+import me.yetone.alma.support.L10n
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,12 +60,12 @@ class SlashListTest {
         val prompts = mutableStateOf(emptyList<PromptInfo>())
         var picked = ""
         rule.setContent { Box(Modifier.fillMaxSize()) { SlashCommandList(all, prompts = prompts.value, pickPrompt = { picked = it.name }) {} } }
-        rule.onNodeWithText("COMMANDS", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText(L10n.tr("Commands"), useUnmergedTree = true).assertDoesNotExist()
         prompts.value = listOf(PromptInfo("p1", "Clean branch", "Clean {{branch}}"))
         rule.waitForIdle()
         fun top(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        assertTrue(top("Clean branch") < top("COMMANDS"))
-        assertTrue(top("COMMANDS") < top("/commit-0"))
+        assertTrue(top("Clean branch") < top(L10n.tr("Commands")))
+        assertTrue(top(L10n.tr("Commands")) < top("/commit-0"))
         rule.onNodeWithText("Clean branch", useUnmergedTree = true).performClick()
         assertEquals("Clean branch", picked)
     }
@@ -86,7 +87,7 @@ class SlashListTest {
     @Test fun theChatsMenuToo() {
         val typed = mutableStateOf("")
         val skills = all.map { SkillInfo(it.name, it.name, it.description, true) }
-        rule.setContent { Box(Modifier.fillMaxSize()) { SlashMenu(typed.value, skills, emptyList(), emptyList(), emptySet(), true, false, {}, {}, {}, {}, {}) } }
+        rule.setContent { Box(Modifier.fillMaxSize()) { SlashMenu(typed.value, skills, emptyList(), emptyList(), emptySet(), true, false, onSkill = {}, onPrompt = {}, onPlugin = {}, onCompact = {}, onNew = {}) } }
         assertTrue("made ${rows()}", rows() in 5..14)
         rule.onNodeWithText("/compact", useUnmergedTree = true).assertIsDisplayed()
         typed.value = "ze"

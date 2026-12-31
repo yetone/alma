@@ -230,7 +230,7 @@ enum ThreadGrouping {
 
     /// The desktop GTD sidebar's statuses, in its order (GTDSidebar.tsx).
     static let gtdStatuses: [(id: String, title: String, symbol: String)] = [
-        ("inbox", String(localized: "Inbox"), "tray"),
+        ("inbox", String(localized: "Unsorted"), "circle.dashed"),
         ("todo", String(localized: "To Do"), "list.bullet"),
         ("in_progress", String(localized: "In Progress"), "clock"),
         ("done", String(localized: "gtd.done", defaultValue: "Done"), "checkmark.circle"),

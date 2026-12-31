@@ -42,13 +42,14 @@ func (ip *inlineParser) heal(s string) (string, int, bool) {
 		closer string
 	}
 	var open []opener
-	// Math not closed, by $$ or a single $ (ExtDollarMath), runs to the
+	// Math not closed, by $$ or a single $ (ExtDollarMath, or
+	// ExtDollarTeX once it is clearly TeX), runs to the
 	// end: what follows is TeX, whose _ and * open no emphasis.
 	math, closer := len(s), ""
 	if ip.ext&ExtMath != 0 && ip.openMath >= 0 {
 		math, closer = ip.openMath, "$$"
 	}
-	if ip.ext&ExtDollarMath != 0 && ip.openDollar >= 0 && ip.openDollar < math {
+	if ip.ext&(ExtDollarMath|ExtDollarTeX) != 0 && ip.openDollar >= 0 && ip.openDollar < math {
 		math, closer = ip.openDollar, "$"
 	}
 	if closer != "" {

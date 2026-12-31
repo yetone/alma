@@ -366,12 +366,17 @@ func (s *Session) clipPollLocked(first bool) {
 		return
 	}
 	s.clipReading = true
+	last := s.lastClip
 	go func() {
-		text, ok := s.d.ReadClipboard(s.ctx)
+		text, files, looked, ok := s.lookClipboard(last)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.clipReading = false
 		if !ok || s.closed {
+			return
+		}
+		if s.clipFilesLocked(files, looked, first) {
+			s.lastClip = &text
 			return
 		}
 		if first {

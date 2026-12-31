@@ -104,6 +104,8 @@ struct PersonalHomeView: View {
     @Environment(\.colorScheme) private var colorScheme
     /// nil beside the list (an iPad, a Duo): the list is already on show.
     var onSearch: (() -> Void)?
+    /// A phone: to the inbox, whose tab isn't on show over the conversation.
+    var onInbox: (() -> Void)?
     /// Where the chat list grows from when search opens it, and shrinks back to.
     var searchZoom: Namespace.ID?
     var onMemory: () -> Void
@@ -497,6 +499,7 @@ struct PersonalHomeView: View {
                 if let onSearch {
                     SearchButton(action: onSearch)
                         .zoomSource(PersonalRoute.threads, in: searchZoom)
+                    if let onInbox { InboxButton(action: onInbox) }
                     if app.pairings.count > 1 {
                         // Whose Alma this is: another computer's, from here.
                         Menu {
@@ -790,6 +793,15 @@ private struct PersonalMoreButton: View {
                 .contentShape(Circle())
         }
         .accessibilityLabel("More")
+    }
+}
+
+private struct InboxButton: View {
+    let action: () -> Void
+    @AppEnvironment private var app
+
+    var body: some View {
+        GlassCircleButton(symbol: "tray", label: "Inbox", badge: app.inbox.badge != .none, action: action)
     }
 }
 

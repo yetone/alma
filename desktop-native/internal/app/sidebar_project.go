@@ -1185,9 +1185,8 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	collapsed := !a.sidebarShown
 	a.sbProjBuild()
 	divider := p.Border.Alpha(0.25)
-	foot := p.Border.Alpha(0.2)
 	if p.Dark {
-		divider, foot = ui.RGBA(255, 255, 255, 0.06), ui.RGBA(255, 255, 255, 0.06)
+		divider = ui.RGBA(255, 255, 255, 0.06)
 	}
 	if !w3On() { // Magpie's side-nav: no rule under the toolbar, as Simple and GTD
 		divider = ui.Transparent
@@ -1273,10 +1272,10 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 				a.sbFlushFreshGone(c)
 				a.w3TreeStatus(c, p) // w3_tree.go: the Explorer status bar
 			})
-			// px-2.5 py-2.5 border-t, with the 1.625 more at the top: the ···
+			// px-2.5 py-2.5, with the 1.625 more at the top: the ···
 			// button sits where Simple's and GTD's p-2 footers put it, so the
 			// open More menu stays still as its mode switch changes sidebars.
-			a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+			a.sbFooterPad(c, p, 9.75, 8.125, 6.5, 6.5)
 		} else {
 			ui.Box(c).Grow(1)
 		}
@@ -2156,7 +2155,7 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
 					arrow = func() {
 						var on bool
-						foldClicked, on = a.sbNestFold(c, id, fg)
+						foldClicked, on = a.sbNestFold(c, id, it.nest.kids, fg)
 						show = a.sbFoldStill(it.key, on, show)
 					}
 				}

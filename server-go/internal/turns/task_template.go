@@ -35,6 +35,37 @@ type TaskTemplateEnv struct {
 	// Offered is skillsManager's offer gate for a skill named name: gated
 	// false for a skill with no gate (always offered).
 	Offered func(name string) (offered, gated bool)
+	// FastPin is getManagedAgentsSettings().subagentFastMode ("inherit", "on"
+	// or "off"); ProfileFast is the profiles' own fastMode pins by id.
+	FastPin     string
+	ProfileFast map[string]string
+}
+
+// serviceTierHeaderKey is the hint the LLM fetch turns into service_tier.
+const serviceTierHeaderKey = "x-alma-service-tier"
+
+// subagentTier is agentExecutor.ts resolveSubagentServiceTierHeader for a run
+// on the turn's own model: the agent profile's pin, then the Settings →
+// Agents pin, otherwise the chat's choice as it stands now. "" for a model
+// without the priority tier and for no choice.
+func (t *turn) subagentTier(env *TaskTemplateEnv, profileID string) string {
+	var fast any
+	pin := env.ProfileFast[profileID]
+	if pin == "" {
+		pin = env.FastPin
+	}
+	switch pin {
+	case "on":
+		fast = true
+	case "off":
+		fast = false
+	default:
+		if v, set := t.threadFastNow(); set {
+			fast = v
+		}
+	}
+	tier, _ := turnprep.ServiceTierHeader(t.p.ModelServiceTiers, fast).Val(serviceTierHeaderKey).(string)
+	return tier
 }
 
 // statelessResponsesOptions is ai-model.ts getStatelessResponsesProviderOptions
@@ -197,6 +228,10 @@ func (t *turn) goTaskTemplate(ctx context.Context) (map[string]any, string) {
 		}
 	}
 
+	headers := map[string]any{}
+	if tier := t.subagentTier(env, ""); tier != "" {
+		headers[serviceTierHeaderKey] = tier
+	}
 	base := map[string]any{
 		"threadId":        p.ThreadID,
 		"providerId":      p.ProviderID,
@@ -204,7 +239,7 @@ func (t *turn) goTaskTemplate(ctx context.Context) (map[string]any, string) {
 		"provider":        p.Provider,
 		"sessionThreadId": p.ThreadID,
 		"nativeTools":     sub,
-		"headers":         map[string]any{},
+		"headers":         headers,
 	}
 	if p.OverflowDir != "" {
 		base["overflowDir"] = p.OverflowDir

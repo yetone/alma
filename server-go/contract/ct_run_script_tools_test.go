@@ -82,13 +82,17 @@ exec /bin/sh "$2.sh"
 	// The hard cap's note carries the overflow path (<sandbox>/.config/alma/
 	// tool-overflow/…), so the big run's compacted counts move with the
 	// sandbox's length (mktemp -d: /var/folders/… on macOS, /tmp on Linux):
-	// they are written relative to it.
+	// they are written relative to it. What was cut moves with it twice: the
+	// note is in the text, and the marker's own path leaves less room for it.
 	home := len(sandbox)
 	counts := regexp.MustCompile(`(compacted |\(2 lines, )(\d+)( chars| bytes)`)
 	norm := func(s string) string {
 		s = counts.ReplaceAllStringFunc(s, func(m string) string {
 			g := counts.FindStringSubmatch(m)
 			n, _ := strconv.Atoi(g[2])
+			if g[1] == "compacted " {
+				return g[1] + itoa(n-2*home) + "+2<home>" + g[3]
+			}
 			return g[1] + itoa(n-home) + "+<home>" + g[3]
 		})
 		s = strings.ReplaceAll(s, readFile, "<file>")
@@ -97,10 +101,16 @@ exec /bin/sh "$2.sh"
 		s = duration.ReplaceAllString(s, "${1}<N>")
 		return spill.ReplaceAllString(s, "saved to <overflow>/run_script-$1-<hash>")
 	}
-	// The big run's 300000 a's (model side: what is left of them) are one token.
+	// What is left of the big run's 300000 a's, before and after the marker, is
+	// counted as one: the path's length is shared out between the two.
 	as := regexp.MustCompile(`a{200,}`)
 	squash := func(s string) string {
-		return as.ReplaceAllStringFunc(s, func(m string) string { return "<a×" + itoa(len(m)+2*home) + "-2<home>>" })
+		n := 0
+		s = as.ReplaceAllStringFunc(s, func(m string) string { n += len(m); return "<a…>" })
+		if n > 0 {
+			s += " a's: " + itoa(n+2*home) + "-2<home>"
+		}
+		return s
 	}
 	var lines []string
 	results := map[string]string{}

@@ -176,9 +176,9 @@ object Lead {
         val s = ((now - at) / 1000).coerceAtLeast(0)
         return when {
             s < 60 -> LeadL.now
-            s < 3600 -> "${s / 60}m"
-            s < 86_400 -> "${s / 3600}h"
-            else -> "${s / 86_400}d"
+            s < 3600 -> LeadL.minutes(s / 60)
+            s < 86_400 -> LeadL.hours(s / 3600)
+            else -> LeadL.days(s / 86_400)
         }
     }
 
@@ -376,6 +376,9 @@ object LeadL {
         "goal을 설명하세요 — lead가 여러 스레드로 나눠요",
     )
     val now get() = p("now", "刚刚", "今", "방금")
+    fun minutes(n: Long) = p("${n}m", "$n 分钟", "${n}分", "${n}분 전")
+    fun hours(n: Long) = p("${n}h", "$n 小时", "${n}時間", "${n}시간 전")
+    fun days(n: Long) = p("${n}d", "$n 天", "${n}日", "${n}일 전")
     val back get() = p("Back", "返回", "戻る", "뒤로")
     val allow get() = p("Allow", "允许", "許可", "허용")
     val allowInChat get() = p("Allow in Chat", "本对话允许", "このチャットで許可", "이 채팅에서 허용")

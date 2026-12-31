@@ -1195,17 +1195,39 @@ func extractTextParts(msg *jsonx.Object) string {
 		return ""
 	}
 	parts, _ := msg.Val("parts").([]any)
-	var xs []string
+	var xs, completions []string
 	for _, p := range parts {
 		po, _ := jsonx.AsObject(p)
-		if po == nil || po.Val("type") != "text" {
+		if po == nil {
+			continue
+		}
+		// A Gemini-type model ends through AttemptCompletion and writes its
+		// answer there: with the text parts alone a room got the opening line,
+		// or nothing at all (postmortem 822).
+		if r := personal.CompletionResult(po); r != "" && !personal.IsQuietRunReply(r) {
+			completions = append(completions, r)
+			continue
+		}
+		if po.Val("type") != "text" {
 			continue
 		}
 		if s, ok := po.Val("text").(string); ok && strings.TrimSpace(s) != "" {
 			xs = append(xs, s)
 		}
 	}
-	return strings.TrimSpace(xmas.Strip(strings.Join(xs, "\n")))
+	text := strings.TrimSpace(xmas.Strip(strings.Join(xs, "\n")))
+	if len(completions) == 0 {
+		return text
+	}
+	// The last one is the answer; an earlier one was taken back by the model.
+	answer := strings.TrimSpace(xmas.Strip(completions[len(completions)-1]))
+	switch {
+	case answer == "" || strings.Contains(text, answer):
+		return text
+	case text == "" || personal.IsQuietRunReply(text):
+		return answer
+	}
+	return text + "\n\n" + answer
 }
 
 func (h *serverBotHost) RecentTranscript(ctx context.Context, threadID string, limit int) string {

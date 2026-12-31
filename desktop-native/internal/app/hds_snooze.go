@@ -353,7 +353,7 @@ func (a *App) hdsSnoozedRow(c *ui.Context, p *theme.Palette, sel hdsSel, u hdsUn
 			})
 		}
 	})
-	if b.Clicked() && !actClicked && sel.Host != nil {
+	if b.Clicked() && !actClicked && sel.Host != nil && !a.hdsPickClick(b, hdsPickKey{sel.Host.ID, targetPane.ID}) {
 		a.hdsOpenPane(sel.Host.ID, targetPane.ID)
 	}
 	if b.RightClicked() {

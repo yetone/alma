@@ -200,7 +200,7 @@ func (a *App) cvUpdateBadgeButton(c *ui.Context, p *theme.Palette) bool {
 	b := ui.ButtonBase(c.Key("cv-update-badge")).Shrink(0).Size(iconBtn, iconBtn).Radius(8.125).Justify(ui.Center).AlignItems(ui.Center).
 		Label(label).Tooltip(label)
 	if a.sb.footIn != nil {
-		b.Margin(0, 0, 0, 4.875) // Alma's foot has no gap of its own
+		b.Margin(0, 0, 0, footGap) // Alma's foot has no gap of its own
 	}
 	bg := p.Foreground.Alpha(0.065)
 	if b.Hovered() {

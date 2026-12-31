@@ -454,6 +454,11 @@ func sbScrollFades(c *ui.Context, p *theme.Palette, s *ui.ScrollState, h, op flo
 	if p.Dark {
 		bg = p.Sidebar
 	}
+	scrollFades(c, bg, s, h, op, d)
+}
+
+// scrollFades is the same over any ground.
+func scrollFades(c *ui.Context, bg ui.Color, s *ui.ScrollState, h, op float32, d time.Duration) {
 	fade := func(key string, top, on bool) {
 		e := ui.Box(c.Key(key)).Absolute().Left(0).Right(0).Height(h).PassThrough().IgnoreInput(true)
 		if top {

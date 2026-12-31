@@ -4,6 +4,7 @@ package turns
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -107,6 +108,10 @@ func TestBashInput(t *testing.T) {
 		{`{"timeout":120000}`, 120_000.0, 135_000},
 		{`{"timeout":null}`, nil, 300_000},
 		{`{"timeout":5,"timeout_ms":90000}`, 90_000.0, 105_000},
+		{`{"timeoutSeconds":90}`, 90_000.0, 105_000},
+		{`{"timeout_seconds":1.5}`, 1500.0, 16_500},
+		{`{"timeoutSeconds":1200}`, 600_000.0, 615_000},
+		{`{"timeoutSeconds":90,"timeout_ms":5000}`, 5000.0, 20_000},
 	} {
 		in := decodeJS(t, c.in).(*jsjson.Object)
 		in.Set("command", "make")
@@ -117,7 +122,7 @@ func TestBashInput(t *testing.T) {
 			continue
 		}
 		ms, _ := out.Get("timeout_ms")
-		if ms != c.ms || out.Has("timeout") {
+		if ms != c.ms || out.Has("timeout") || out.Has("timeoutSeconds") || out.Has("timeout_seconds") {
 			t.Errorf("%s = %v, want %v", c.in, ms, c.ms)
 		}
 		if got := resolveToolTimeoutMs("Bash", out, md); got != c.outer {
@@ -147,6 +152,9 @@ func TestNativeBashTimeoutAndAbort(t *testing.T) {
 	if to, _ := o.Get("timedOut"); to != true {
 		t.Fatal("not timed out")
 	}
+	if want := "\n[alma] Process killed: it ran past its limit of 1000ms (timeout_ms, at most 600000); work that needs longer than that belongs in run_in_background"; o.GetString("stderr") != want {
+		t.Fatalf("stderr %q", o.GetString("stderr"))
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(200 * time.Millisecond); cancel() }()
@@ -155,7 +163,7 @@ func TestNativeBashTimeoutAndAbort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.exitCode != 125 || !res.timedOut || !strings.HasSuffix(res.stderr, "the caller aborted (generation stopped or the requesting sandbox timed out)") {
+	if res.exitCode != 125 || !res.timedOut || strings.Contains(res.stderr, "ran past its limit") || !strings.HasSuffix(res.stderr, "the caller aborted (generation stopped or the requesting sandbox timed out)") {
 		t.Fatalf("%+v", res)
 	}
 }
@@ -430,5 +438,59 @@ func TestNativeBashPromotedCommandHasCeiling(t *testing.T) {
 	case <-b.done:
 		t.Fatal("run_in_background shell was stopped")
 	case <-time.After(1500 * time.Millisecond):
+	}
+}
+
+// What the model is not shown of a command's output is in the file the notice
+// names, all of it: the tool's own clip came first, so the middle of a long
+// log was in neither (#1629).
+func TestNativeBashArchivesAllOfTheOutput(t *testing.T) {
+	tr, _, _ := newBashTestTurn(t)
+	tr.p.NativeTools.Overflow = true
+	tr.p.OverflowDir = t.TempDir()
+	v, err := runNative(t, tr, "Bash", bashIn("command", "seq 1 40000", "description", "d"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := v.(*jsjson.Object)
+	out := o.GetString("stdout")
+	if !strings.HasPrefix(out, "1\n2\n") || !strings.HasSuffix(out, "\n39999\n40000\n") || strings.Contains(out, "elided from the middle") {
+		t.Fatalf("stdout %.80q … %q", out, out[len(out)-80:])
+	}
+	if c, _ := o.Get("stdoutComplete"); c != false {
+		t.Fatalf("stdoutComplete %v", c)
+	}
+	_, rest, _ := strings.Cut(out, "saved to ")
+	path, _, _ := strings.Cut(rest, ". For full coverage")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(string(b), "\n"); len(lines) != 40001 || lines[19999] != "20000" {
+		t.Fatalf("archived %d lines", len(lines))
+	}
+}
+
+// A result Go hands to Node to be cleaned takes all of its output along: the
+// archive is written there, and it was the clipped text (#1629).
+func TestNativeBashSendsAllOfTheOutputToNode(t *testing.T) {
+	t.Setenv("ALMA_NODE_SECRET_REDACT", "1") // the credential is Node's to mask
+	tr, b, _ := newBashTestTurn(t)
+	tr.p.NativeTools.Overflow = true
+	tr.p.OverflowDir = t.TempDir()
+	command := "echo Authorization: Bearer opaque-value-1; seq 1 40000"
+	if _, err := runNative(t, tr, "Bash", bashIn("command", command, "description", "d")); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.toolResults) != 1 {
+		t.Fatalf("%d results went to Node", len(b.toolResults))
+	}
+	req := b.toolResults[0]
+	if len(req.Result) > 40_000 {
+		t.Errorf("a result of %d bytes", len(req.Result))
+	}
+	full := req.Full["stdout"]
+	if lines := strings.Split(full.Text, "\n"); len(req.Full) != 1 || len(lines) != 40002 || lines[20000] != "20000" || full.Elided != 0 {
+		t.Fatalf("%d streams, %d lines, %d elided", len(req.Full), len(lines), full.Elided)
 	}
 }

@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHash } from 'node:crypto';
-import { redactSecrets, containsSecret, restoreSecretRefs, clearSecretRefs, adoptGoSecretRefs, useGoSecretRefs } from './secretRedaction';
+import { redactSecrets, redactForArchive, containsSecret, restoreSecretRefs, clearSecretRefs, adoptGoSecretRefs, useGoSecretRefs } from './secretRedaction';
 import { cleanToolResult } from './toolResultCleaner';
 
 // Shaped like the real thing, valid nowhere.
@@ -80,6 +80,50 @@ describe('redactSecrets', () => {
     it('containsSecret gates the expensive pass', () => {
         expect(containsSecret('nothing to see here')).toBe(false);
         expect(containsSecret(`key: ${PAT}`)).toBe(true);
+    });
+
+    it('finds a bearer header whose value has no known shape, and not a placeholder in its place', () => {
+        expect(containsSecret('Authorization: Bearer opaque-nonpattern-value-9988')).toBe(true);
+        expect(containsSecret('{"headers": {"Authorization": "Bearer opaque-nonpattern-value-9988"}}')).toBe(true);
+        expect(containsSecret('authorization = token opaque-nonpattern-value-9988')).toBe(true);
+        for (const doc of ['$API_KEY_2', '${API_KEY_2}', '<your-token-1>', 'YOUR_API_KEY_1', 'your-key-123', 'process.env.KEY_1', 'credentials']) {
+            expect(containsSecret(`curl -H "Authorization: Bearer ${doc}"`), doc).toBe(false);
+        }
+    });
+});
+
+describe('a masked text', () => {
+    it.each([
+        ['Authorization: Bearer ', CLASSIC],
+        ['Authorization: Bearer ', 'ab12-session-' + '9'.repeat(16)],
+        ['api_key=', '1ab' + 'x'.repeat(20)],
+    ])('is masked once, stays as it is and names the value: %s%s', (head, value) => {
+        clearSecretRefs();
+        const once = redactSecrets(head + value);
+        expect(once.match(/…\[redacted/g)).toHaveLength(1);
+        expect(restoreSecretRefs(once.match(/\{\{alma-secret:[0-9a-f]{10}\}\}/)![0])).toBe(value);
+        expect(containsSecret(once)).toBe(false);
+        expect(redactSecrets(once)).toBe(once);
+        expect(redactForArchive(head + value)).toBe(once);
+    });
+});
+
+describe('redactForArchive', () => {
+    it('masks what a tool result has masked, and nothing in a text without a credential', () => {
+        const text = `line 1\nAuthorization: Bearer ${CLASSIC}\nline 3`;
+        expect(redactForArchive(text)).toBe(redactSecrets(text));
+        const doc = 'Authorization: Bearer $OPENAI_API_KEY';
+        expect(redactForArchive(doc)).toBe(doc);
+    });
+
+    it('leaves the references of other chats in the store when every line has a credential', () => {
+        clearSecretRefs();
+        const token = redactSecrets(`token: ${CLASSIC}`).match(/\{\{alma-secret:[0-9a-f]{10}\}\}/)![0];
+        const kept = redactForArchive(Array.from({ length: 2_000 }, (_, i) => `Authorization: Bearer opaque-value-${i}`).join('\n'));
+        expect(kept).not.toContain('opaque-value');
+        expect(kept.match(/alma-secret:/g)).toHaveLength(50);
+        expect(kept.split('\n')[1_999]).toBe('Authorization: Bearer opaq…[redacted 17 chars]');
+        expect(restoreSecretRefs(token)).toBe(CLASSIC);
     });
 });
 

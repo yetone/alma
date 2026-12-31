@@ -127,9 +127,6 @@ func (a *App) cvOnboardingGate() {
 		dismissed = truthy(o["dismissed"])
 	}
 	if dismissed || launched == "true" {
-		if a.c3OnbPermFollows() { // c3_onboarding.go: not launched before until Permissions is done
-			return
-		}
 		cvLocalSet(cvLaunchedKey, "true")
 		a.frRevealStartFast() // fr_reveal.go: startReveal(true)
 		return
@@ -245,19 +242,16 @@ func (a *App) cvOnbStart(c *ui.Context) {
 	st.mainShown = true // onBeginReveal
 }
 
-// cvOnbComplete is handleOnboardingComplete.
+// cvOnbComplete is handleOnboardingComplete, straight to the home. No step
+// asks for the Mac's permissions first: each feature asks when it is used
+// (postmortem 817).
 func (a *App) cvOnbComplete() {
 	st := a.cvApp()
 	st.onb.stopMedia()
 	st.onb.visible = false
-	perm := a.c3OnbPermFollows() // c3_onboarding.go: Permissions first, then launched + reveal
-	if !perm {
-		cvLocalSet(cvLaunchedKey, "true")
-	}
+	cvLocalSet(cvLaunchedKey, "true")
 	st.mainShown = true
-	if !perm {
-		a.cgRevealStart() // cg_reveal.go: startReveal()
-	}
+	a.cgRevealStart() // cg_reveal.go: startReveal()
 	if a.settingsTree == nil {
 		return
 	}

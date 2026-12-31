@@ -77,3 +77,51 @@ describe('Edit concurrency', () => {
         }
     });
 });
+
+// Go's own (native_test.go TestStrReplace, edit_diff_test.go) says the same.
+describe('what Edit tells the model (#1629)', () => {
+    const sample = async (text: string) => {
+        const root = await mkdtemp(path.join(os.tmpdir(), 'alma-edit-says-'));
+        tempRoots.push(root);
+        await writeFile(path.join(root, 'sample.txt'), text, 'utf8');
+        return {
+            edit: (old_string: string, new_string: string, replace_all?: boolean) =>
+                runWithWorkspaceAsync(root, () => executeEdit({ file_path: 'sample.txt', old_string, new_string, replace_all })),
+            text: () => readFile(path.join(root, 'sample.txt'), 'utf8'),
+        };
+    };
+
+    it('answers with a diff that has the line numbers', async () => {
+        const file = await sample('one\ntwo\nthree\nfour\nfive\nsix\n');
+        expect(await file.edit('five', '5\n5.5')).toEqual({
+            file_path: 'sample.txt',
+            replacements: 1,
+            changed: true,
+            diff: ' 2:two\n 3:three\n 4:four\n-5:five\n+5:5\n+6:5.5\n 7:six',
+            start_line: 5,
+        });
+    });
+
+    it('shows every place replace_all changed', async () => {
+        const file = await sample(Array.from({ length: 30 }, (_, i) => (i % 14 === 0 ? 'mark' : `line ${i}`)).join('\n') + '\n');
+        const { diff, replacements } = (await file.edit('mark', 'spot', true)) as { diff: string; replacements: number };
+        expect(replacements).toBe(3);
+        for (const n of [1, 15, 29]) expect(diff).toContain(`-${n}:mark\n+${n}:spot`);
+    });
+
+    it('fails when old_string is not there, and shows the closest text', async () => {
+        const text = 'func a() {\n\treturn 1\n}\n';
+        const file = await sample(text);
+        await expect(file.edit('func a() {\n\treturn 2\n}', 'x')).rejects.toThrow(
+            'old_string was not found in sample.txt, so nothing was changed. The closest text there is at lines 1-3, and line 2 is the first that differs:\n1:func a() {\n2:\treturn 1\n3:}\nWrite old_string as the file has it, without these line numbers.'
+        );
+        expect(await file.text()).toBe(text);
+    });
+
+    it('fails when the edit changes nothing', async () => {
+        const file = await sample('same\n');
+        await expect(file.edit('same', 'same')).rejects.toThrow(
+            'The edit leaves sample.txt exactly as it was, so nothing was changed: new_string gives the text that is already there.'
+        );
+    });
+});

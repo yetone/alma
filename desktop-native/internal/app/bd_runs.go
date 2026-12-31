@@ -414,6 +414,15 @@ func (a *App) bdLandCardRun(st *bdState, cardID, trackID, strategy string) {
 
 // ── Runs View UI ────────────────────────────────────────────────────
 
+// bdRunLook is the status a run is drawn with. One whose repository no longer
+// passes after the landing asks for a look, though the run itself is over.
+func bdRunLook(status, landedCheck string) string {
+	if landedCheck == "failed" {
+		return "needs_you"
+	}
+	return status
+}
+
 func bdFormatMetricVal(v float64, unit string) string {
 	s := strconv.FormatFloat(v, 'f', -1, 64)
 	if math.Abs(v) < 100 && math.Abs(v-math.Round(v)) > 1e-6 {
@@ -508,7 +517,7 @@ func (a *App) bdRunsStripSelector(c *ui.Context, p *theme.Palette, st *bdState, 
 				fg = p.Foreground
 			}
 			b.Children(func() {
-				switch rs.Status {
+				switch bdRunLook(rs.Status, rs.LandedCheck) {
 				case "running":
 					hdsWorking(c, bdKeptColor(p), 9)
 				case "needs_you":
@@ -559,7 +568,7 @@ func (a *App) bdRunsHeroCard(c *ui.Context, p *theme.Palette, st *bdState, run *
 		}
 	}
 	stLabel, stCol := i18n.T("board.runs.status."+run.Status, run.Status), p.MutedForeground
-	switch run.Status {
+	switch bdRunLook(run.Status, run.LandedCheck) {
 	case "running":
 		stLabel = i18n.T("board.runs.status.running", "Running")
 		stCol = bdKeptColor(p)
@@ -1642,8 +1651,8 @@ func bdFillVerifyForm(f *bdForm, v *bdVerifySpec, pol *bdAutopilotPolicy, wtBase
 		if pol.MaxWallMinutes > 0 {
 			f.maxWallMin = strconv.Itoa(pol.MaxWallMinutes)
 		}
-		if pol.MaxCostUSD > 0 {
-			f.maxCostUSD = strconv.FormatFloat(pol.MaxCostUSD, 'f', -1, 64)
+		if pol.MaxCostUSD != 0 { // below 0 is "no limit", 0 in the form
+			f.maxCostUSD = strconv.FormatFloat(max(0, pol.MaxCostUSD), 'f', -1, 64)
 		}
 	}
 }
@@ -1723,8 +1732,11 @@ func bdFormAutopilotPolicy(f *bdForm) *bdAutopilotPolicy {
 	if n, err := strconv.Atoi(strings.TrimSpace(f.maxWallMin)); err == nil && n > 0 {
 		pol.MaxWallMinutes = n
 	}
-	if v, err := strconv.ParseFloat(strings.TrimSpace(f.maxCostUSD), 64); err == nil && v > 0 {
+	cost := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(f.maxCostUSD), "$"))
+	if v, err := strconv.ParseFloat(cost, 64); err == nil && v > 0 && !math.IsInf(v, 0) {
 		pol.MaxCostUSD = v
+	} else if err == nil && v == 0 {
+		pol.MaxCostUSD = -1
 	}
 	return pol
 }
@@ -1870,5 +1882,25 @@ func (a *App) bdVerifyAutopilotGroups(c *ui.Context, p *theme.Palette, st *bdSta
 				bdStepper(c, p, keyPrefix+"-tr", &f.tracksCount, 1, 8)
 			})
 		}
+	})
+	if f.autopilotOn {
+		a.bdLimitRows(c, p, f, keyPrefix)
+	}
+}
+
+// bdLimitRows is where a run stops by itself. The placeholders are what
+// holds while a field is empty (autopilot/core.go).
+func (a *App) bdLimitRows(c *ui.Context, p *theme.Palette, f *bdForm, keyPrefix string) {
+	sFold(c, p, keyPrefix+"-limits", i18n.T("board.autopilot.limits", "Limits"), nil, false, func() {
+		row := func(key, title, desc, ph string, v *string) {
+			sRow(c, p, title, desc, func() {
+				in := g3Input(c.Key(keyPrefix+key), p, v, ph)
+				in.Font(theme.FontMono).Width(68)
+			})
+		}
+		row("-lim-n", i18n.T("board.autopilot.limitAttempts", "Attempts"), "", "30", &f.maxAttempts)
+		row("-lim-min", i18n.T("board.autopilot.limitMinutes", "Time (minutes)"), "", "∞", &f.maxWallMin)
+		row("-lim-usd", i18n.T("board.autopilot.limitCost", "Cost (USD)"),
+			i18n.T("board.autopilot.limitCostDesc", "Estimated at API prices. 0 for no limit"), "20", &f.maxCostUSD)
 	})
 }

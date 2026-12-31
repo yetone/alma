@@ -580,6 +580,7 @@ func (a *App) sbEnterSelect(id string, key any) {
 		a.rcShowHost(a.rcHostID())
 	}
 	a.ux21OwnMove()
+	a.hdsPickLeave() // agents are picked apart (hds_select.go)
 	a.selectMode, a.selected = true, map[string]bool{id: true}
 	a.sb.selAnchor, a.sb.selFromAt = key, time.Time{}
 	// Select Mode hides the rows above the projects. One of those can be

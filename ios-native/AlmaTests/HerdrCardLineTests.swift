@@ -43,8 +43,8 @@ final class HerdrCardLineTests: XCTestCase {
             window.overrideUserInterfaceStyle = style
             window.frame = CGRect(x: 0, y: 0, width: 393, height: 400)
             window.rootViewController = UIHostingController(rootView: VStack(alignment: .leading, spacing: 14) {
-                HerdrCardFace(made: HerdrChatMade.parse("✅ Herdr chat: w2:p7J [claude] in \"alma\" — Fix login timeout")[0], pane: pane, gone: false).replySurface()
-                HerdrCardFace(made: HerdrChatMade(paneID: "w2:p8", agent: "codex", workspace: "alma", reused: false), pane: nil, gone: false).replySurface()
+                HerdrCardFace(made: HerdrChatMade.parse("✅ Herdr chat: w2:p7J [claude] in \"alma\" — Fix login timeout")[0], pane: pane, gone: false)
+                HerdrCardFace(made: HerdrChatMade(paneID: "w2:p8", agent: "codex", workspace: "alma", reused: false), pane: nil, gone: false)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)

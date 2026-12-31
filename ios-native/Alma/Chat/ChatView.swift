@@ -1512,8 +1512,10 @@ private struct NewRepliesButton: View {
         Button {
             Haptics.selection()
             if n == 1, let only = ids.first {
-                app.markReplySeen(only)
-                app.open(threadId: only)
+                app.openInInbox(ref: "alma:" + only, mac: nil) {
+                    app.markReplySeen(only)
+                    app.open(threadId: only)
+                }
             } else {
                 app.revealRepliesTick &+= 1
                 dismiss()

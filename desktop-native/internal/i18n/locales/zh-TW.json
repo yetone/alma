@@ -840,6 +840,7 @@
             "title": "技能",
             "auto": "自動",
             "autoDesc": "讓 Alma 根據你的訊息自動選擇最相關的技能。",
+            "pickedDesc": "整個對話只用勾選的技能。只想用一次，就在訊息裡輸入 / 點名。",
             "selectAll": "全選",
             "clearAll": "全不選",
             "bundled": "內建技能",
@@ -1468,6 +1469,7 @@
             "chat": "對話",
             "panel": "側面板",
             "bots": "機器人和房間",
+            "computers": "電腦",
             "goals": "目標和迴圈",
             "openInEditor": "在編輯器中開啟",
             "simulator": "模擬器",
@@ -2143,6 +2145,7 @@
             "appQrAndroid": "掃描 QR Code 下載 Android 版 Alma",
             "showPairingCode": "顯示配對 QR Code",
             "pairingLink": "配對連結",
+            "pairingLinkOff": "打開「在手機上使用 Alma」後，這裡會給出連結，另一台電腦用它連線這台電腦。",
             "probe": {
                 "check": "檢查連線",
                 "checking": "檢查中…",
@@ -2181,17 +2184,12 @@
         },
         "permissions": {
             "title": "權限",
-            "heading": "系統權限",
             "intro": "Alma 在這台 Mac 上可以看到什麼。每一項都可以隨時在系統設定裡更改。",
-            "onboardingIntro": "Alma 需要幾項系統權限才能發揮全部能力。現在授予，或稍後在設定裡授予都可以。",
-            "local": "一切都留在你的電腦上。Alma 只讀取回答目前問題所需的內容。",
-            "activityRecorderHint": "記錄螢幕，並在背景用對話模型分析。預設關閉，可在這裡或稍後在設定裡開啟。",
             "checking": "正在檢查權限…",
             "unknown": "無法取得權限狀態。",
             "noneRequired": "{{platform}} 上不需要任何權限。",
             "grant": "授權",
             "pending": "待授權",
-            "continue": "繼續",
             "back": "返回",
             "toastTitle": "權限已授予",
             "toastDesc": "Alma 現在可以讀取目前視窗並取得螢幕上下文。",
@@ -2202,7 +2200,7 @@
                 },
                 "screen_recording": {
                     "label": "螢幕錄製",
-                    "description": "讓 Alma 擷取螢幕，供需要檢視頁面或應用程式畫面的工具使用"
+                    "description": "讓 Alma 擷取螢幕，用於手機上的遠端螢幕、活動記錄器，以及需要檢視應用程式畫面的工具"
                 }
             }
         },
@@ -3839,6 +3837,7 @@
             },
             "newBot": "新增機器人",
             "fromTemplate": "從範本建立",
+            "roleFile": "角色檔案",
             "change": "更換",
             "personality": "性格",
             "chooseAnother": "換一張…",
@@ -4281,6 +4280,8 @@
             "renameCategoryTitle": "重新命名分類",
             "namePlaceholder": "分類名稱",
             "emptyName": "請輸入分類名稱",
+            "newChat": "在分類中新增對話",
+            "archiveChats": "封存其中的對話",
             "deleteCategory": "刪除分類",
             "moveToCategory": "智慧分類",
             "moveToUncategorized": "移至未分類"
@@ -6924,7 +6925,16 @@
             "disconnected": "已中斷連線",
             "connect": "連線",
             "fullScreen": "全螢幕",
-            "exitFullScreen": "退出全螢幕"
+            "exitFullScreen": "退出全螢幕",
+            "filesCount": "{{count}} 個檔案",
+            "filesUpdate": "請先更新那台電腦上的 Alma，再拷貝檔案。",
+            "filesReady": "{{name}} 已可在那台電腦上貼上。",
+            "filesHere": "{{name}} 已可在這台電腦上貼上。",
+            "filesFolders": "資料夾不能在電腦之間拷貝，請先壓縮。",
+            "filesFailed": "檔案沒有拷貝成功，請檢查連線後重試。",
+            "filesSending": "正在傳送 {{name}} · {{percent}}",
+            "filesGetting": "正在取回 {{name}} · {{percent}}",
+            "filesOffer": "取回 {{name}}（{{size}}）"
         },
         "simulator": {
             "title": "模擬器",
@@ -7083,11 +7093,14 @@
             "loadFailed": "圖片載入失敗。"
         },
         "stop": {
-            "failed": "無法停止：{{error}}"
+            "failed": "無法停止：{{error}}",
+            "doneCount": "已停止 {{count}} 個代理程式"
         },
         "delete": {
             "title": "刪除「{{name}}」？",
             "description": "代理程式會退出，這個對話會從 Alma 裡移除，封存和歷史工作階段裡也不再保留。",
+            "titleMany": "刪除 {{count}} 個對話？",
+            "descriptionMany": "這些代理程式會退出，對話會從 Alma 裡移除，封存和歷史工作階段裡也不再保留。",
             "sessionRecord": "同時刪除 {{agent}} 的工作階段記錄",
             "action": "刪除",
             "failed": "刪除失敗：{{error}}"
@@ -7507,7 +7520,12 @@
             "enableDesc": "無人值守循環迭代直至驗證通過",
             "keepOrRevertShort": "保優回退",
             "reviewGateDesc": "由獨立模型把關每次改動的邏輯與品質",
-            "tracksDesc": "在獨立工作樹中並行探索思路"
+            "tracksDesc": "在獨立工作樹中並行探索思路",
+            "limits": "上限",
+            "limitAttempts": "嘗試次數",
+            "limitMinutes": "時長（分鐘）",
+            "limitCost": "花費（美元）",
+            "limitCostDesc": "依 API 價格估算，填 0 則不限"
         },
         "runs": {
             "emptyTitle": "尚無自動駕駛執行紀錄",
@@ -8299,11 +8317,12 @@
         "later": "稍後",
         "allRead": "全部已讀",
         "empty": "沒有等你處理的事",
+        "none": "恭喜，沒有待辦了",
+        "tea": "可以輕鬆地喝杯茶了",
         "about": {
             "approval": "請求你的許可",
             "question": "有問題要問你",
-            "failed": "出錯停下了",
-            "reply": "回覆了你"
+            "failed": "出錯停下了"
         },
         "openChat": "開啟對話",
         "done": "完成",
@@ -8313,6 +8332,7 @@
             "readCount_one": "{{count}} 則已讀",
             "readCount_other": "{{count}} 則已讀"
         },
+        "silent": "這一輪沒有留下文字。",
         "elsewhere": "已經不在收件匣裡了",
         "blind": "這一則只能到原對話裡回答。",
         "tooLate": "那一輪已經結束，不能再回答了。",

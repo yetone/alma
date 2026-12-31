@@ -185,6 +185,7 @@ struct AgentPaneView: View {
                 if let h { lastPane = h.pane; lastHere = h }
                 // Open on screen, a finished agent has been read.
                 agentsHere?.markRead(paneID)
+                if let at = computer ?? app.pairing?.id { app.inbox.seen(computer: at, key: "herdr:" + HerdrScope.local(paneID)) }
             }
             // A chat a card started: its title menu opens the board. Boards
             // are the computer on screen's.
@@ -1248,6 +1249,7 @@ private struct AgentChatView: View {
             let firstLoadedUserId: String?
             let runs: CommandRuns
             let cites: [String: [Cite]]
+            let sentPaths: Set<String>
             let settledStepSig: String
         }
 
@@ -1323,6 +1325,11 @@ private struct AgentChatView: View {
             let allForCites = sending.isEmpty ? items : (items + sending)
             var cites = HerdrQuote.cites(in: allForCites, paneID: paneID)
             if let old = cached?.cites, old == cites { cites = old }
+            var sentPaths = Set<String>()
+            for item in items {
+                for sent in item.tool?.sent ?? [] { sentPaths.insert(sent.path) }
+            }
+            if let old = cached?.sentPaths, old == sentPaths { sentPaths = old }
             let settledStepSig: String = {
                 let trailingID = working ? (liveGroups.last ?? olderGroups.last)?.id : nil
                 var count = 0
@@ -1357,6 +1364,7 @@ private struct AgentChatView: View {
                 firstLoadedUserId: firstLoadedUserId,
                 runs: runs,
                 cites: cites,
+                sentPaths: sentPaths,
                 settledStepSig: settledStepSig
             )
             lastItems = items
@@ -2629,6 +2637,8 @@ private struct AgentChatView: View {
             runs: derived.runs,
             cites: derived.cites,
             turnUsers: derived.turnUsers,
+            folder: pane.cwd,
+            sentPaths: derived.sentPaths,
             quote: actions.onQuote,
             rewind: rewindable ? actions.onRewind : nil,
             edit: rewindable ? actions.onEdit : nil,
@@ -3011,7 +3021,7 @@ private struct AgentChatView: View {
         let items = Array(model.items)
         let cites = derivedCache.cachedCites(items: items, paneID: model.paneID)
             ?? HerdrQuote.cites(in: items, paneID: model.paneID)
-        findHits = AgentFind.hits(findQuery, in: model.items, cites: cites, cache: findCache)
+        findHits = AgentFind.hits(findQuery, in: model.items, cites: cites, folder: pane.cwd, cache: findCache)
         if !queryChanged, let prev {
             if let i = findHits.firstIndex(where: { $0.item == prev.item && $0.line == prev.line && $0.occ == prev.occ })
                 ?? findHits.lastIndex(where: { $0.item == prev.item }) {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/autopilot"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -27,6 +28,12 @@ type progressHost interface {
 
 type accountsHost interface {
 	Accounts(agent string) []AccountInfo
+}
+
+type costHost interface {
+	// PaneCost is what the agent session in a pane has spent since a time, in
+	// USD at API prices, and that session's file; ok false when it can't be told.
+	PaneCost(ctx context.Context, paneID, computerID string, since time.Time) (usd float64, session string, ok bool)
 }
 
 // ActiveAutopilotCount returns the number of currently running autopilot runs across all boards.
@@ -158,6 +165,14 @@ func (r *boardAutopilotRunner) Interrupt(_ context.Context, paneID string) error
 		return ih.Interrupt(paneID)
 	}
 	return nil
+}
+
+// TrackCost is what a track's agent has spent (autopilot's cost limit).
+func (r *boardAutopilotRunner) TrackCost(ctx context.Context, paneID, computerID string, since time.Time) (float64, string, bool) {
+	if ch, ok := r.s.host().(costHost); ok {
+		return ch.PaneCost(ctx, paneID, computerID, since)
+	}
+	return 0, "", false
 }
 
 func (r *boardAutopilotRunner) PaneStatus(paneID string) (string, bool) {

@@ -20,6 +20,7 @@ type botRoomCreate struct {
 	threadID string
 
 	name, desc string
+	role       botRolePick
 
 	busy bool
 	err  string
@@ -40,6 +41,7 @@ func (a *App) botRoomCreateRun(template string) {
 		return
 	}
 	body := map[string]any{"name": name, "description": strings.TrimSpace(rc.desc)}
+	rc.role.into(body)
 	rc.busy, rc.err = true, ""
 	go func() {
 		var b *api.BotProfile
@@ -103,6 +105,7 @@ func (a *App) botRoomCreateDialog(c *ui.Context, p *theme.Palette, room *api.Bot
 								a.botRoomCreateRun(t.ID)
 							}
 						}
+						a.botRoleChip(c, p, &rc.role, &rc.name, &rc.desc, rc.busy)
 					})
 				})
 			}

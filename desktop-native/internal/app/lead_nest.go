@@ -5,6 +5,7 @@ package app
 // lead, its threads read as unrelated chats.
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -193,8 +194,8 @@ const leadFoldPath = "ui.foldLeadThreads"
 
 // leadFolded is whether a lead's threads are folded: the person's own
 // choice on its chevron, else true for a Legion commander (so squad members
-// start tucked inside their commander), else the setting. A conversation
-// that only has forks under it starts open.
+// start tucked inside their commander), else the setting, which speaks for
+// forks too (X: @LockUrLep).
 func (a *App) leadFolded(id string) bool {
 	if a.sbFoldHeld("kids:", id) {
 		return false // its rows are still on their way out
@@ -206,9 +207,6 @@ func (a *App) leadFolded(id string) bool {
 	}
 	if _, isLg := h.legionOps[leadAlmaRef(id)]; isLg {
 		return true
-	}
-	if n.leads != nil && !n.leads[id] {
-		return false
 	}
 	return truthy(a.settingAt(leadFoldPath))
 }
@@ -252,7 +250,7 @@ func sbFoldAfter(c *ui.Context, title func() ui.Element, fold func()) ui.Element
 	return box
 }
 
-// sbFoldArrow is that arrow: right when shut, down when open.
+// sbFoldArrow is that arrow, of a group: right when shut, down when open.
 func sbFoldArrow(c *ui.Context, key, tip string, open bool, fg ui.Color) (clicked, over bool) {
 	b := ui.ButtonBase(c.Key(key)).Size(sbFoldW+6, 18).Margin(0, -3).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
 	over = b.Hovered()
@@ -285,9 +283,50 @@ func (a *App) sbFoldStill(key any, over, due bool) bool {
 	return show
 }
 
-// sbNestFold is the arrow of a chat with rows under it; it reports a click,
-// and whether the pointer is on it.
-func (a *App) sbNestFold(c *ui.Context, id string, fg ui.Color) (clicked, over bool) {
+// sbKidsMark is what folds the chats under a chat: not the arrow of the
+// groups, projects and bots, which it was taken for (X: @LockUrLep), but
+// lucide's corner-down-right, the way to the rows below. Folded, it says how
+// many there are.
+func sbKidsMark(c *ui.Context, tip string, open bool, kids int, fg ui.Color) (clicked, over bool) {
+	b := ui.ButtonBase(c.Key("lead-fold")).Height(18).MinWidth(sbFoldW+6).Padding(0, 3).Margin(0, -3).Gap(sbNestGap).Radius(radiusSm).
+		AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
+	over = b.Hovered()
+	col := fg.Alpha(.55)
+	if over {
+		col = fg
+	}
+	col = fadeColor(b, fgKey{}, col, hoverDuration)
+	b.Children(func() {
+		ui.Icon(c, cmpCornerDownRight).Size(sbFoldW, sbFoldW).TextColor(col).Shrink(0)
+		if n := sbNestCount(open, kids); n != "" {
+			ui.Text(c, n).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").TextColor(col).NoWrap().Shrink(0)
+		}
+	})
+	return b.Clicked(), over
+}
+
+const sbNestGap = 2
+
+func sbNestCount(open bool, kids int) string {
+	if open || kids <= 0 {
+		return ""
+	}
+	return strconv.Itoa(kids)
+}
+
+// sbNestW is the mark's room in the row.
+func sbNestW(c *ui.Context, open bool, kids int) float32 {
+	n := sbNestCount(open, kids)
+	if n == "" {
+		return sbFoldW
+	}
+	w, _ := c.MeasureText(0, ui.Span{Text: n, Size: mgTextLabel})
+	return sbFoldW + sbNestGap + w + 1
+}
+
+// sbNestFold is that mark on a chat with kids rows under it; it reports a
+// click, and whether the pointer is on it.
+func (a *App) sbNestFold(c *ui.Context, id string, kids int, fg ui.Color) (clicked, over bool) {
 	n := &a.leadHub().nest
 	open := !a.leadFolded(id)
 	_, isLg := a.leadHub().legionOps[leadAlmaRef(id)]
@@ -301,7 +340,7 @@ func (a *App) sbNestFold(c *ui.Context, id string, fg ui.Color) (clicked, over b
 			tip = i18n.T("legion.nest.showAgents", "Show squad agents")
 		}
 	}
-	if clicked, over = sbFoldArrow(c, "lead-fold", tip, open, fg); !clicked {
+	if clicked, over = sbKidsMark(c, tip, open, kids, fg); !clicked {
 		return false, over
 	}
 	if n.folded == nil {

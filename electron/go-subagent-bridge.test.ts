@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { jsonSchema, tool } from 'ai';
 import { z } from 'zod';
+import { fullOutputOf } from './tools/outputBudget';
 import {
     answerGoSubagentCall,
     goSubagentError,
@@ -175,6 +176,13 @@ describe('go-subagent-bridge', () => {
             { tool: 'Grep', mark: '\u2713' },
             { tool: 'Glob', mark: '!' },
         ]);
+        let full: unknown;
+        await answerGoSubagentCall(
+            'tool-result',
+            { toolName: 'Read', toolCallId: 'c3', input: {}, result: { stdout: 'a … z' }, full: { stdout: { text: 'a to z' } } },
+            { ...handlers, cleanToolResult: (_name: string, result: any) => ((full = fullOutputOf(result, 'stdout')), result) }
+        );
+        expect(full).toEqual({ shown: 'a … z', text: 'a to z', elided: 0 });
         expect(await answerGoSubagentCall('tool-result', { toolName: 'Read', result: {} }, { tools: { Read: read } })).toMatchObject({
             errorKind: 'no-such-tool',
         });

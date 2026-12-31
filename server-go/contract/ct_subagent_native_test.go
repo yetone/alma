@@ -112,7 +112,7 @@ func TestCtSubagentNativeTools(t *testing.T) {
 	want := map[string]string{
 		"call_sn_read":          "second line\nthird",
 		"call_sn_write":         `{"file_path":"out/new.txt","bytes_written":12,"updatedAt":"*"}`,
-		"call_sn_edit":          `{"file_path":"edit.txt","replacements":1,"changed":true,"preview":"keep\nvalue = 2\nend\n","start_line":2}`,
+		"call_sn_edit":          `{"file_path":"edit.txt","replacements":1,"changed":true,"diff":" 1:keep\n-2:  value = 1  \n+2:value = 2\n 3:end","start_line":2}`,
 		"call_sn_grep":          ctRgWant(`{"cwd":"src","pattern":"alpha","mode":"content","matches":[{"file":"src/alpha.txt","line":1,"preview":"alpha one"},{"file":"src/alpha.txt","line":3,"preview":"alpha two"}],"rawOutput":"./alpha.txt:1:alpha one\n./alpha.txt:3:alpha two\n","engine":"ripgrep"}`),
 		"call_sn_glob":          `{"cwd":".","pattern":"src/**","matches":[{"path":"src/alpha.txt","type":"file"}]}`,
 		"call_sn_bash":          `{"stdout":"t=set m=set c=call_sn_bash\n","stderr":"","stdoutComplete":true,"stderrComplete":true,"exitCode":0,"durationMs":*,"timedOut":false,"cwd":"*","background":false}`,

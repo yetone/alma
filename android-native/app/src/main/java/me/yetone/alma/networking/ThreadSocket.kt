@@ -184,6 +184,8 @@ class ThreadSocket(private val backend: Backend) {
         val replyTo: me.yetone.alma.chat.ReplyTo? = null,
         /** The voice message's uploaded audio (`userMessageMetadata.voice`). */
         val voice: me.yetone.alma.chat.VoiceNote? = null,
+        /** The skills the text names with `/` (`userMessageMetadata.slashSelectedSkills`). */
+        val skills: List<me.yetone.alma.chat.NamedSkill> = emptyList(),
         /** Reply again to the user message the thread ends on (desktop's
          *  "retry from the conversation end"): nothing is replaced, and a turn
          *  still running there is superseded instead of doubled. */
@@ -216,6 +218,7 @@ class ThreadSocket(private val backend: Backend) {
         if (r.optimisticId != null && r.replaceMessageId == null) meta["optimisticId"] = JsonValue.Str(r.optimisticId)
         r.replyTo?.let { meta["replyTo"] = it.json }
         r.voice?.let { meta["voice"] = it.json }
+        if (r.skills.isNotEmpty()) meta["slashSelectedSkills"] = JsonValue.Arr(r.skills.map { it.json })
         data["userMessageMetadata"] = JsonValue.Obj(meta)
         data["fromQuickChat"] = JsonValue.Bool(false)
         r.side.apply(data)

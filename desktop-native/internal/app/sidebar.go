@@ -85,16 +85,17 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 
 // sbFooter is the Simple footer: the More menu and the plan gem.
 func (a *App) sbFooter(c *ui.Context, p *theme.Palette) {
-	a.sbFooterPad(c, p, ui.Color{}, 6.5, 9.7, 6.5, 6.5) // p-2 under the list's own p-2
+	a.sbFooterPad(c, p, 6.5, 9.7, 6.5, 6.5) // p-2 under the list's own p-2
 }
 
-// sbFooterPad is the footer with its mode's padding and top border (a
-// zero color draws none).
-func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad ...float32) {
-	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
-	if border != (ui.Color{}) {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(border)
+// sbFooterPad is the footer with its mode's padding. No mode draws a rule
+// over it: Project and Smart once did, and the line came and went with the
+// mode and the tab.
+func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, pad ...float32) {
+	if a.hdsMergeShows() && !a.ibxShown() {
+		a.hdsPickBar(c, p) // hds_select.go: the agents ticked in the merged list
 	}
+	row := ui.Row(c.Key(sbFootKey{pad[0], pad[1]})).Shrink(0).Padding(pad...).AlignItems(ui.Center)
 	qq2006FooterSkin(row)
 	f := a.sbFootBegin(c, row, sbFootKey{pad[0], pad[1]})
 	if qq2006On() {
@@ -113,10 +114,11 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 		a.ux54Dialog(c, p)               // ux54_pr_checkout.go: Check out pull request
 		a.ux42Filter(c, p)               // ux42_scope_picker.go: filter by project
 		if a.cvUpdateBadgeButton(c, p) { // the update, an icon after More
-			f.need += 4.875 + iconBtn
-			f.icons += 4.875 + iconBtn
+			f.need += footGap + iconBtn
+			f.icons += footGap + iconBtn
 		}
-		host, hosts := a.rcFootHost() // sb_foot_computer.go
+		host, known := a.rcFootHost() // sb_foot_computer.go
+		hosts := known && !host.off
 		q, w := a.quotaHere(), row.LayoutBounds().W
 		taken := f.taken() - 6.5 // the figures bring their own air (quotaMarkPad)
 		if hosts {
@@ -126,6 +128,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 			f.icons += host.width(c)
 			taken += host.width(c)
 		}
+		f.need += a.quotaLeast(c, q) // one figure comes before the labels
 		ui.Spacer(c)
 		if a.sbFooterUndoCue(c, p, false) {
 			return
@@ -136,7 +139,7 @@ func (a *App) sbFooterPad(c *ui.Context, p *theme.Palette, border ui.Color, pad 
 			ui.Box(c).Width(3.25).Shrink(0)
 		}
 		a.sbmoPluginBadge(c, p)
-		if hosts {
+		if known {
 			a.rcFootComputer(c, p, host) // whose chat: this computer or another
 		}
 	})
@@ -535,10 +538,11 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
 		titleLine := func() {
 			var arrow func()
-			if a.leadHub().nest.kids[id] > 0 { // lead_nest.go: a lead folds its threads
+			kids := a.leadHub().nest.kids[id]
+			if kids > 0 { // lead_nest.go: a lead folds its threads
 				arrow = func() {
 					var over bool
-					foldClicked, over = a.sbNestFold(c, id, fg)
+					foldClicked, over = a.sbNestFold(c, id, kids, fg)
 					show = a.sbFoldStill(id, over, show)
 				}
 			}
@@ -579,7 +583,7 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				}, arrow)
 				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: wt}); w > 0 {
 					if arrow != nil {
-						w += sbFoldGap + sbFoldW
+						w += sbFoldGap + sbNestW(c, !a.leadFolded(id), kids)
 					}
 					box.Basis(w)
 				}

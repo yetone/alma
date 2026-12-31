@@ -1,6 +1,14 @@
 package app
 
-import "testing"
+import (
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/yetone/alma/desktop-native/internal/api"
+)
 
 // A "/" typed at a line's start or between words opens the picker for the
 // word before the caret, not for the end of the whole draft (Discord:
@@ -20,11 +28,18 @@ func TestCmpSlashCaretTrigger(t *testing.T) {
 		{"你好　/", -1, true, ""},             // after a full-width space
 		{"hello/", -1, false, ""},          // inside a word
 		{"a /b c", 6, false, ""},           // the caret is past the word
+		{"帮我把这个/", -1, true, ""},           // right after a Chinese word (X: @zyh6036)
+		{"整理一下，/pdf", -1, true, "pdf"},     // and full-width punctuation
+		{"テスト/", -1, true, ""},
+		{"和/或", -1, false, ""},         // an "or"
+		{"打开/Users/me", -1, false, ""}, // a path
+		{"src/", -1, false, ""},
+		{"https://例え.jp/a", -1, false, ""},
 	} {
 		head, _ := cmpSlashSplit(c.text, c.caret)
-		m := cmpSlashTrigger.FindStringSubmatch(head)
-		if (m != nil) != c.ok || m != nil && m[1] != c.query {
-			t.Errorf("%q at %d: match=%v %q, want %v %q", c.text, c.caret, m != nil, m, c.ok, c.query)
+		at, q, _, ok := cmpSlashFind(head)
+		if ok != c.ok || q != c.query || ok && head[at:] != "/"+q {
+			t.Errorf("%q at %d: match=%v %q (at %d), want %v %q", c.text, c.caret, ok, q, at, c.ok, c.query)
 		}
 	}
 }
@@ -112,6 +127,70 @@ func TestCmpSlashPromptSelectsItsBlank(t *testing.T) {
 	for _, it := range []cmpSlashItem{{kind: cmpSlashPrompt, content: "Translate:"}, {kind: cmpSlashSkill, content: "{{x}}"}} {
 		if _, _, ok := cmpPromptSlotAt(it, "Translate: {{x}} ", 17); ok {
 			t.Fatalf("%+v selected a blank", it)
+		}
+	}
+}
+
+// Naming a skill with "/" puts its <name> in the message and leaves the
+// chat's selection alone: it used to leave the chat with that skill only
+// (X: @zyh6036).
+func TestCmpSlashSkillIsTheMessages(t *testing.T) {
+	a := New()
+	a.cmp.skillList = []api.SKSkill{{ID: "s1", Name: "pdf", Enabled: true}, {ID: "s2", Name: "docx", Enabled: true}}
+	pdf := cmpSlashItem{kind: cmpSlashSkill, id: "s1", name: "pdf"}
+	no := func(string) bool { t.Fatal("sent"); return true }
+	for _, sel := range []cmpSel{{auto: true}, {ids: []string{"s2"}}, {ids: []string{}}} {
+		want := sel
+		a.cmp.skills = map[string]*cmpSel{"t": &sel}
+		for _, c := range [][3]string{
+			{"/p", "<pdf> ", "pdf"},
+			{"帮我把这个/", "帮我把这个 <pdf> ", "pdf"},
+			{"合并，/pd", "合并， <pdf> ", "pdf"},
+			{"<pdf> then /", "<pdf> then", "pdf"},
+		} {
+			got, _ := a.cmpSlashPick("t", pdf, c[0], utf8.RuneCountInString(c[0]), no)
+			if c[0] == "<pdf> then /" {
+				if got != "then" { // a second pick takes it out
+					t.Errorf("%q = %q", c[0], got)
+				}
+				continue
+			}
+			if got != c[1] {
+				t.Errorf("%q = %q, want %q", c[0], got, c[1])
+			}
+			if l := a.cmpSlashSkills(got); len(l) != 1 || l[0]["id"] != "s1" {
+				t.Errorf("%q names %v", got, l)
+			}
+		}
+		if got := a.cmpSkills("t"); got.auto != want.auto || !slices.Equal(got.ids, want.ids) {
+			t.Errorf("the chat's selection became %+v, was %+v", got, want)
+		}
+	}
+}
+
+// A "/" between two words can be an "or": it opens the picker by a name's
+// start only, not by a word a description has.
+func TestCmpSlashGluedMatchesNames(t *testing.T) {
+	items := []cmpSlashItem{{name: "pdf-tools", label: "/skills:pdf-tools", desc: "backend"}, {name: "backend-dev", label: "/skills:backend-dev"}, {name: "compact", label: "/compact"}}
+	for q, want := range map[string]string{"back": "backend-dev", "too": "pdf-tools", "dev": "backend-dev", "skills:p": "pdf-tools", "comp": "compact", "end": ""} {
+		var got []string
+		for _, it := range cmpSlashNamed(items, q) {
+			got = append(got, it.name)
+		}
+		if strings.Join(got, ",") != want {
+			t.Errorf("%q: %v, want %q", q, got, want)
+		}
+	}
+}
+
+// A word after such a "/" that names nothing is no command: no empty picker.
+func TestCmpSlashGluedClosesOnNoMatch(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	a := New()
+	a.cmp.skillList = []api.SKSkill{{ID: "s1", Name: "pdf", Description: "home users", Enabled: true}}
+	for text, want := range map[string]bool{"打开/": true, "打开/pd": true, "打开/Users": false, "打开/home": false, "打开 /home": true, "/zzz": true} {
+		if s := a.cmpSlashRefresh("t", text); s.match != want || !want && len(s.items) > 0 {
+			t.Errorf("%q: match %v with %d items, want %v", text, s.match, len(s.items), want)
 		}
 	}
 }

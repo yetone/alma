@@ -42,11 +42,13 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -84,6 +87,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import me.yetone.alma.chat.ReplyPaths
 import me.yetone.alma.design.Hairline
 import me.yetone.alma.design.hairlineWidth
 import me.yetone.alma.design.IosFont
@@ -102,6 +106,7 @@ import me.yetone.alma.design.medium
 import me.yetone.alma.design.pressable
 import me.yetone.alma.design.semibold
 import me.yetone.alma.support.Haptics
+import me.yetone.alma.support.L10n
 import me.yetone.alma.support.RemoteImage
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.tables.TableBlock
@@ -1107,15 +1112,16 @@ internal fun inlineWords(node: Node, accent: Color, code: Color): InlineWords? {
     return InlineWords(said.untrackedCjk(), needs.waits)
 }
 
-/** A link's site, for its favicon: web links only, and not one wrapped
- *  round an image (a badge), which shows its own picture. */
+/** A link's site, for its favicon, or the kind of the file it names; not
+ *  for one wrapped round an image (a badge), which shows its own picture. */
 private fun Link.faviconHost(): String? {
     var c = firstChild
     while (c != null) {
         if (c is Image) return null
         c = c.next
     }
-    return WebLinks.host(destination ?: return null)
+    val to = destination ?: return null
+    return WebLinks.host(to) ?: ReplyPaths.host(to)
 }
 
 private fun Node.insideLink(): Boolean {
@@ -1282,6 +1288,11 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
     val p = remember(source) { parseFence(source) }
     val shape = RoundedCornerShape(Theme.Radius.code)
     val copyTint = if (copied) Motion.copiedTint(dark) else Sys.secondaryLabel
+    // What the reader chose for this block; else its language says.
+    var chosen by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val wrap = chosen ?: wrapsLines(p.first)
+    val scroll = rememberScrollState()
+    val wide by remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
     Column(
         Modifier.fillMaxWidth()
             .clip(shape)
@@ -1295,6 +1306,20 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
         ) {
             T(p.first.ifEmpty { "code" }, IosFont.caption.medium, Sys.secondaryLabel)
             Spacer(Modifier.weight(1f))
+            if (wrap || wide || chosen != null) {
+                Box(
+                    Modifier.size(30.dp, 24.dp).testTag("codeWrap").pressable(scale = 0.92f, dim = 0.75f) {
+                        chosen = !wrap
+                        Haptics.impact(Haptics.Impact.Light)
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Sym(
+                        "wrap.lines", IosFont.caption.semibold, if (wrap) Sys.label else Sys.secondaryLabel,
+                        contentDescription = L10n.tr(if (wrap) "Don't wrap lines" else "Wrap lines"),
+                    )
+                }
+            }
             Row(
                 Modifier.height(24.dp)
                     .padding(horizontal = 4.dp)
@@ -1331,12 +1356,18 @@ fun CodeBlockView(source: String, streaming: Boolean = false, diagram: Boolean =
             }
         }
         Hairline()
-        Box(Modifier.fillMaxWidth().copySweep(copySeq, dark).horizontalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().copySweep(copySeq, dark).then(if (wrap) Modifier else Modifier.horizontalScroll(scroll))) {
             // A selection needs the whole text.
-            if (selectable) Box(Modifier.padding(12.dp)) { HighlightedCode(p.second, p.first, streaming) }
-            else CodeSheet(p.second, p.first, streaming, Modifier.padding(12.dp))
+            if (selectable) Box(Modifier.padding(12.dp)) { HighlightedCode(p.second, p.first, streaming, wrap) }
+            else CodeSheet(p.second, p.first, streaming, Modifier.padding(12.dp), wrap)
         }
     }
+}
+
+/** Text blocks (```text, ```markdown) wrap to the box, as prose does. */
+internal fun wrapsLines(language: String) = when (language.lowercase()) {
+    "text", "txt", "plain", "plaintext", "markdown", "md", "mdx" -> true
+    else -> false
 }
 
 /** The language and the code of a fenced block. */
@@ -1350,21 +1381,21 @@ internal fun parseFence(source: String): Pair<String, String> {
 }
 
 @Composable
-fun HighlightedCode(code: String, language: String, streaming: Boolean) {
+fun HighlightedCode(code: String, language: String, streaming: Boolean, wrap: Boolean = false) {
     val lines = remember { FitText() }
     val fit = Modifier.fitLines(IosFont.code.lineHeight, text = lines)
     val laidOut = { l: androidx.compose.ui.text.TextLayoutResult -> lines.layout = l }
     if (streaming || code.length > 20_000) {
         val plain = expandTabs(code)
-        Text(plain, fit.comingUp(plain.length) { lines.layout }, style = IosFont.code, color = LocalContentColor.current, softWrap = false, onTextLayout = laidOut)
+        Text(plain, fit.comingUp(plain.length) { lines.layout }, style = IosFont.code, color = LocalContentColor.current, softWrap = wrap, onTextLayout = laidOut)
     } else {
         val dark = LocalDark.current
         val cached = remember(code, language, dark) { MdCache.peekHighlighted(code, language, dark) }
         if (cached != null) {
-            Text(cached, fit, style = IosFont.code, softWrap = false, onTextLayout = laidOut)
+            Text(cached, fit, style = IosFont.code, softWrap = wrap, onTextLayout = laidOut)
         } else if (code.length <= 256) {
             val s = remember(code, language, dark) { MdCache.highlighted(code, language, dark) }
-            Text(s, fit, style = IosFont.code, softWrap = false, onTextLayout = laidOut)
+            Text(s, fit, style = IosFont.code, softWrap = wrap, onTextLayout = laidOut)
         } else {
             val asyncStyled by androidx.compose.runtime.produceState<androidx.compose.ui.text.AnnotatedString?>(null, code, language, dark) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -1373,10 +1404,10 @@ fun HighlightedCode(code: String, language: String, streaming: Boolean) {
             }
             val s = asyncStyled
             if (s != null) {
-                Text(s, fit, style = IosFont.code, softWrap = false, onTextLayout = laidOut)
+                Text(s, fit, style = IosFont.code, softWrap = wrap, onTextLayout = laidOut)
             } else {
                 val plain = remember(code) { expandTabs(code) }
-                Text(plain, fit, style = IosFont.code, color = LocalContentColor.current, softWrap = false, onTextLayout = laidOut)
+                Text(plain, fit, style = IosFont.code, color = LocalContentColor.current, softWrap = wrap, onTextLayout = laidOut)
             }
         }
     }

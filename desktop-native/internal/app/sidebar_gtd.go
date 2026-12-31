@@ -584,7 +584,7 @@ func (a *App) sbGtdCard(c *ui.Context, p *theme.Palette, op float32) {
 		case a.selectMode && len(a.sbSelectedIDs()) > 0:
 			a.sbGtdBatchBar(c, p)
 		case !a.selectMode:
-			a.sbFooterPad(c, p, ui.Color{}, 6.5, 6.5, 6.5, 6.5)
+			a.sbFooterPad(c, p, 6.5, 6.5, 6.5, 6.5)
 		}
 		a.sbResizeHandle(c, p)
 	})
@@ -981,7 +981,7 @@ func (a *App) sbGtdRow(c *ui.Context, p *theme.Palette, it *sbGtdItem, t *api.Th
 			if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
 				arrow = func() {
 					var over bool
-					fold, over = a.sbNestFold(c, id, tfg)
+					fold, over = a.sbNestFold(c, id, it.nest.kids, tfg)
 					canArchive = a.sbFoldStill(it.key, over, canArchive)
 				}
 			}

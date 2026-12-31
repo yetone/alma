@@ -315,3 +315,20 @@ func TestHdcSwarmStillUnderReduceMotion(t *testing.T) {
 		}
 	}
 }
+
+// Only this computer's swarms ring the bell: a chat on another one, paired
+// or hc's, that waited for it showed its swarm up to a minute late.
+func TestHdcSwarmNonePoll(t *testing.T) {
+	for _, c := range []struct {
+		sel  hdcSel
+		want time.Duration
+	}{
+		{hdcSel{HostID: "local"}, hdcSwarmQuietPoll},
+		{hdcSel{HostID: "hq", Remote: true}, 5 * time.Second},
+		{hdcSel{HostID: "local", Machine: "hq"}, 5 * time.Second},
+	} {
+		if got := hdcSwarmNonePoll(&c.sel); got != c.want {
+			t.Errorf("%s/%s: %s, want %s", c.sel.HostID, c.sel.Machine, got, c.want)
+		}
+	}
+}

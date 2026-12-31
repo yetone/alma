@@ -55,7 +55,7 @@ func hdsBitmaps() {
 	})
 }
 
-// hdsAlmaIcon is the Alma segment's and an Alma chat row's portrait: the
+// hdsAlmaIcon is an Alma chat row's portrait: the
 // app icon Settings → General → App Icon picked (theme.AlmaIcon), else
 // alma-icon.png. Before, both kept the default after a pick (Discord: Alex).
 func hdsAlmaIcon() ui.ImageSource {

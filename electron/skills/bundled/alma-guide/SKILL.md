@@ -275,6 +275,11 @@ and agents all live on the computer.
   code with the phone. It connects over the local Wi-Fi when it can,
   otherwise through the end-to-end encrypted relay. One computer is shown at
   a time; with several paired, switch from the title of the chat list.
+- **Inbox** (the first tab): what waits for the user, from every paired
+  computer. A row opens as a card: read it, answer it, and the next one comes
+  up. In the list, swipe left for Later, right for Done. The number on the
+  tab and on the app's icon counts Needs you only; a dot on the tab means
+  there is only something to read.
 - **Chat list**: chats grouped by project, like the desktop sidebar. A
   project shows its recent chats; expanding it shows them all, and it stays
   expanded when you come back from a chat within a minute. Long-press (iOS)

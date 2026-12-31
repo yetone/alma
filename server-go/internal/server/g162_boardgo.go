@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 	"unicode/utf16"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/board"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/legion"
 	"github.com/yetone/alma/server-go/internal/mobilepush"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -245,6 +247,59 @@ func (h boardHost) Interrupt(pane string) error {
 	op.Set("op", "interrupt")
 	op.Set("pane", pane)
 	return boardRPC(h.svc.BoardOp(context.Background(), op))
+}
+
+// PaneCost reads what a card's agent has spent from its own session file.
+// An agent on another computer keeps that file there, so it isn't known here.
+func (h boardHost) PaneCost(ctx context.Context, pane, computer string, since time.Time) (float64, string, bool) {
+	if computer != "" || pane == "" {
+		return 0, "", false
+	}
+	v, err := leadBoardOp(ctx, h.svc, "op", "sessionFile", "pane", pane)
+	file, _ := v.(string)
+	if err != nil || file == "" {
+		return 0, "", false
+	}
+	usd, ok := h.s.paneMeters.read(pane, file, since.UnixMilli(), h.s.agentPricing(ctx))
+	return usd, file, ok
+}
+
+// paneMeters keeps the meter of each pane's session, so that what was read
+// once is not read again.
+type paneMeters struct {
+	mu sync.Mutex
+	m  map[string]*paneMeter
+}
+
+type paneMeter struct {
+	mu    sync.Mutex
+	since int64
+	meter *legion.SessionMeter
+	used  time.Time
+}
+
+func (p *paneMeters) read(pane, file string, since int64, price func(model string) *legion.Pricing) (float64, bool) {
+	now := time.Now()
+	p.mu.Lock()
+	if p.m == nil {
+		p.m = map[string]*paneMeter{}
+	}
+	for k, v := range p.m {
+		if now.Sub(v.used) > time.Hour {
+			delete(p.m, k)
+		}
+	}
+	e := p.m[pane]
+	if e == nil || e.since != since || e.meter.File() != file {
+		e = &paneMeter{since: since, meter: legion.NewSessionMeter(file, since)}
+		p.m[pane] = e
+	}
+	e.used = now
+	p.mu.Unlock()
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.meter.Read(price)
 }
 
 func (h boardHost) PaneProgress(pane string) *autopilot.ToolProgress {

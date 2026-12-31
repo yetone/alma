@@ -107,3 +107,40 @@ func TestAutoSkills(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedSkillIDs(t *testing.T) {
+	for _, c := range [][2]string{
+		{`{"slashSelectedSkills":[{"id":"b","name":"beta"},{"id":"a"},{"id":"b"}]}`, "b,a"},
+		{`{"slashSelectedSkills":[null,"a",{"id":3},{"id":""}]}`, ""},
+		{`{"slashSelectedSkills":"a"}`, ""},
+		{`{}`, ""},
+	} {
+		v, err := jsonx.Parse([]byte(c[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(NamedSkillIDs(v.(*jsonx.Object)), ","); got != c[1] {
+			t.Errorf("%s: %q", c[0], got)
+		}
+	}
+	if got := NamedSkillIDs(nil); got != nil {
+		t.Errorf("nil: %v", got)
+	}
+	named := func(ids []string) string {
+		b := SkillsBody(SkillsBodyInputs{ThreadID: "t", RawUserText: "x", NoToolModel: true, NamedSkillIDs: ids})
+		o, ok := jsonx.AsObject(b.Value)
+		if !ok || o == nil {
+			t.Fatalf("body: %+v", b)
+		}
+		if !o.Has("namedSkillIds") {
+			return "none"
+		}
+		return string(jsonx.Marshal(o.Val("namedSkillIds")))
+	}
+	if got := named([]string{"b"}); got != `["b"]` {
+		t.Errorf("body: %s", got)
+	}
+	if got := named(nil); got != "none" {
+		t.Errorf("body without: %s", got)
+	}
+}

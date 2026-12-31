@@ -63,6 +63,34 @@ final class LaunchGuardTests: XCTestCase {
         XCTAssertFalse(launch().safeMode)
     }
 
+    /// Started by the system for a push, and ended by it later: no hang.
+    func testLaunchesForAPushAreNotCounted() {
+        for _ in 0..<5 {
+            let g = launch()
+            XCTAssertFalse(g.safeMode)
+            g.ranInBackground(center: NotificationCenter())
+            g.ranInBackground(center: NotificationCenter())
+        }
+    }
+
+    /// The screen that comes up in such a run counts as a launch does.
+    func testAScreenAfterAPushCounts() {
+        for _ in 0..<2 {
+            let g = launch(), center = NotificationCenter()
+            g.ranInBackground(center: center)
+            center.post(name: UIScene.willEnterForegroundNotification, object: nil)
+        }
+        XCTAssertTrue(launch().safeMode)
+    }
+
+    func testAPushDuringANormalRunChangesNothing() {
+        _ = launch()
+        let g = launch()
+        g.sceneActive()
+        g.ranInBackground(center: NotificationCenter())
+        XCTAssertTrue(launch().safeMode)
+    }
+
     func testLeavingForTheBackgroundCountsAsSettled() {
         launch().sceneLeft(toBackground: true)
         launch().sceneLeft(toBackground: true)

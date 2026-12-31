@@ -40,6 +40,7 @@ func (s *Server) swarmGoRegister(r *router.Registry) {
 		dir = store.DataDir()
 	}
 	s.swarms = swarm.New(swarm.Options{
+		Far: s.herdrRT.FarSwarms().Ask,
 		Dir: filepath.Join(dir, "swarms"),
 		AllowAdd: func(pane string) bool {
 			if s.legion == nil {

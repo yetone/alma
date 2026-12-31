@@ -64,7 +64,7 @@ function looksLikeCredentialValue(value: string): boolean {
     if (/^(your[_-]|xxx|\.{3}|<|\$\{)/i.test(value)) return false; // placeholders
     return true;
 }
-const BEARER_RE = /\b(authorization\s*[:=]\s*["']?(?:bearer|token)\s+)([^\s"',}]{8,})/gi;
+const BEARER_RE = /\b(authorization["']?\s*[:=]\s*["']?(?:bearer|token)\s+)([^\s"',}]{8,})/gi;
 
 /**
  * Reference tokens for redacted values.
@@ -189,41 +189,81 @@ export function containsSecret(text: string): boolean {
                 CREDENTIAL_PATTERNS.some(p => {
                     p.re.lastIndex = 0;
                     return p.re.test(segment);
-                }) || hasKeyedSecret(segment);
+                }) ||
+                hasBearerSecret(segment) ||
+                hasKeyedSecret(segment);
         }
         return segment;
     });
     return found;
 }
 
+/**
+ * A bearer header is a secret by itself, whatever its value looks like. Docs
+ * write `Authorization: Bearer $API_KEY`, so it still has to look like one.
+ */
+/** A value an earlier pattern, or an earlier pass, has masked: a second mask
+ *  would name a reference to the first one, not to the credential. */
+function isMasked(value: string): boolean {
+    return value.includes('…[redacted');
+}
+
+function hasBearerSecret(text: string): boolean {
+    BEARER_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = BEARER_RE.exec(text)) !== null) {
+        if (!isMasked(m[2]) && !m[2].startsWith('$') && looksLikeCredentialValue(m[2])) return true;
+    }
+    return false;
+}
+
 function hasKeyedSecret(text: string): boolean {
     KEYED_SECRET_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = KEYED_SECRET_RE.exec(text)) !== null) {
-        if (looksLikeCredentialValue(m[2])) return true;
+        if (!isMasked(m[2]) && looksLikeCredentialValue(m[2])) return true;
     }
     return false;
 }
 
 export function redactSecrets(text: string): string {
     if (!text) return text;
-    return outsideBase64Blobs(text, redactSegment);
+    return outsideBase64Blobs(text, segment => redactSegment(segment));
 }
 
-function redactSegment(text: string): string {
+/**
+ * Masks of one archive file that name a reference. The store holds
+ * SECRET_REF_LIMIT for every chat, and a log with a token on each line must not
+ * push theirs out.
+ */
+const ARCHIVE_REF_LIMIT = 50;
+
+/**
+ * `text` as an overflow archive keeps it: what the model is not shown, the disk
+ * does not get either.
+ * go-bridge(turns): secretredact.go redactForArchive
+ */
+export function redactForArchive(text: string): string {
+    if (!containsSecret(text)) return text;
+    let refs = ARCHIVE_REF_LIMIT;
+    const maskWith = (value: string, keep: number) =>
+        refs-- > 0 ? mask(value, keep) : `${value.slice(0, keep)}…[redacted ${value.length} chars]`;
+    return outsideBase64Blobs(text, segment => redactSegment(segment, maskWith));
+}
+
+function redactSegment(text: string, maskWith: (value: string, keep: number) => string = mask): string {
     if (!text) return text;
     let out = text;
     for (const { re, keep } of CREDENTIAL_PATTERNS) {
         re.lastIndex = 0;
-        out = out.replace(re, m => mask(m, keep));
+        out = out.replace(re, m => maskWith(m, keep));
     }
     BEARER_RE.lastIndex = 0;
-    out = out.replace(BEARER_RE, (_m, head: string, value: string) => `${head}${mask(value, 4)}`);
+    out = out.replace(BEARER_RE, (_m, head: string, value: string) => `${head}${isMasked(value) ? value : maskWith(value, 4)}`);
     KEYED_SECRET_RE.lastIndex = 0;
     out = out.replace(KEYED_SECRET_RE, (_m, head: string, value: string) => {
-        if (value.includes('…[redacted')) return `${head}${value}`;
-        if (!looksLikeCredentialValue(value)) return `${head}${value}`;
-        return `${head}${mask(value, 3)}`;
+        if (isMasked(value) || !looksLikeCredentialValue(value)) return `${head}${value}`;
+        return `${head}${maskWith(value, 3)}`;
     });
     return out;
 }

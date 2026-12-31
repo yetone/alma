@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -95,6 +96,20 @@ func ibxFixture() ([]api.InboxItem, map[string]api.InboxDetail) {
 		Says: "The test waited for a toast that had moved to the top of the window. It now waits for the signed-in name.\n\n40 runs, no failure.",
 		PR:   &api.LeadPR{Number: 214, Title: "Wait for the signed-in name in the login test", State: "OPEN", Checks: "success", URL: "https://example.com/pull/214"}}
 	return items, says
+}
+
+// ibxPlain are rows as a day of agents leaves them: long names, a turn that
+// ended without a word, a scheduled task's chat.
+func ibxPlain() ([]api.InboxItem, map[string]api.InboxDetail) {
+	items := []api.InboxItem{
+		{Key: "herdr:w1:p9", Group: "review", Source: "herdr", Kind: "reply", Title: "Implement cross-platform ichor UI framework", Project: "ichor", Agent: "agy", At: ibxAgo(time.Minute),
+			Open: api.InboxOpen{Pane: "w1:p9", Tab: "w1:t9", Workspace: "w1"}},
+		{Key: "alma:cron", Group: "review", Source: "alma", Kind: "reply", Title: "⏰ Cron: 每日总结", At: ibxAgo(50 * time.Hour), Preview: "今天的打工日记居然是空白的！", Open: api.InboxOpen{ThreadID: "cron"}},
+	}
+	return items, map[string]api.InboxDetail{
+		"herdr:w1:p9|": {Key: "herdr:w1:p9"},
+		"alma:cron|":   {Key: "alma:cron", You: "Sum the day up.", Says: "今天的打工日记居然是空白的！"},
+	}
 }
 
 func newIbxRig(t *testing.T) *ibxRig {
@@ -530,7 +545,7 @@ func TestInboxPartsFold(t *testing.T) {
 		g.tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 	}
 	name := func(sec int) string { return ibxSecName(sec) }
-	const rows = 3 * (ibxRowH + 1)
+	const rows = 3*(ibxRowH+ibxRowGap) + ibxSecGap
 	click(name(ibxSecReview))
 	ys := f.watch(name(ibxSecOlder), time.Second)
 	f.smooth("shut", ys, -rows)
@@ -668,12 +683,169 @@ func TestInboxKeepsTheChatMarkedUnread(t *testing.T) {
 
 // ALMA_E2E_SHOTS keeps the whole window: the list with an ask, a reply, the
 // narrow window, and the empty page.
+// A turn that ended without a word opened to an empty page (the user: 「这个
+// 还是白屏，为啥？」): it says so, and one still being read shows it is.
+func TestInboxPageIsNeverBlank(t *testing.T) {
+	g := newIbxRig(t)
+	g.mu.Lock()
+	g.items, g.says = ibxPlain()
+	g.rev++
+	g.mu.Unlock()
+	g.a.ibxFetch()
+	g.until("the plain rows", func() bool { return len(g.a.ibx.data.Items) == 2 })
+	g.open()
+	g.read()
+	if g.a.ibx.sel != "herdr:w1:p9" {
+		t.Fatalf("%q is open", g.a.ibx.sel)
+	}
+	if !g.tt.HasText("It finished without saying anything.") {
+		t.Errorf("nothing on the page of a turn without words; texts %q", g.tt.Texts())
+	}
+	if !g.tt.HasText("Herdr · Antigravity · ichor · 1m") || g.tt.HasText("Replied") {
+		t.Errorf("the row does not say where it is from; texts %q", g.tt.Texts())
+	}
+	d := g.a.ibx.det["herdr:w1:p9|"]
+	d.d.You = "Go on."
+	g.settle()
+	if !g.tt.HasText("Go on.") || !g.tt.HasText("It finished without saying anything.") {
+		t.Errorf("an ask with no answer: texts %q", g.tt.Texts())
+	}
+	d.d, d.busy = nil, true // still being read
+	before := g.tt.Image()
+	for range 40 {
+		g.tt.Advance(16e6)
+		g.tt.Frame()
+	}
+	if after := g.tt.Image(); bytes.Equal(before.Pix, after.Pix) {
+		t.Error("nothing turns while the chat is read")
+	}
+	d.busy = false
+	// The clock is a scheduled task's mark; its name stands alone.
+	if !g.tt.HasText("每日总结") || g.tt.HasText("⏰ Cron: 每日总结") {
+		t.Errorf("a scheduled task's title: texts %q", g.tt.Texts())
+	}
+}
+
+func TestInboxListIsNeverBlank(t *testing.T) {
+	g := newIbxRig(t)
+	g.mu.Lock()
+	g.items = []api.InboxItem{}
+	g.rev++
+	g.mu.Unlock()
+	g.a.ibxFetch()
+	g.until("no rows", func() bool { return len(g.a.ibx.data.Items) == 0 })
+	g.a.navigate(ibxRoute)
+	g.settle()
+	for _, says := range []string{"Congrats, you're all done", "Time for a cup of tea"} {
+		if side := g.tt.FindAll(says); len(side) != 1 || side[0].X+side[0].W > g.a.sb.width {
+			t.Errorf("the sidebar does not say %q; texts %q", says, g.tt.Texts())
+		}
+	}
+	if page := g.tt.FindAll("Nothing waits for you"); len(page) == 0 || page[0].X < g.a.sb.width {
+		t.Errorf("the page does not say that nothing waits; texts %q", g.tt.Texts())
+	}
+
+	g.a.ibx.data, g.a.ibx.err, g.a.ibx.getting = nil, "The server did not answer.", false
+	g.a.redrawAll()
+	g.settle()
+	if !g.tt.HasText("Couldn't load") || g.tt.HasText("Congrats, you're all done") {
+		t.Errorf("the sidebar is blank when the inbox can't be read; texts %q", g.tt.Texts())
+	}
+
+	g.mu.Lock()
+	g.items, g.says = ibxPlain()
+	g.rev++
+	g.mu.Unlock()
+	g.a.ibxFetch()
+	g.until("the plain rows", func() bool { return g.a.ibx.data != nil && len(g.a.ibx.data.Items) == 2 })
+	g.settle()
+	if g.tt.HasText("Congrats, you're all done") || !g.tt.HasText("每日总结") {
+		t.Errorf("rows came and the list still says it is empty; texts %q", g.tt.Texts())
+	}
+}
+
+// An empty inbox is good news in every language, whole in the narrowest
+// sidebar. ALMA_E2E_SHOTS keeps the window, light and dark.
+func TestInboxEmptyCongratulates(t *testing.T) {
+	g := newIbxRig(t)
+	t.Cleanup(func() { i18n.SetLanguage("en") })
+	g.mu.Lock()
+	g.items = []api.InboxItem{}
+	g.rev++
+	g.mu.Unlock()
+	g.a.ibxFetch()
+	g.until("no rows", func() bool { return len(g.a.ibx.data.Items) == 0 })
+	g.a.navigate(ibxRoute)
+	g.tt.SetScale(2)
+	wide := g.a.sb.width
+	for _, lang := range []string{"en", "zh", "zh-TW", "ja", "ko", "ru", "tr", "vi"} {
+		i18n.SetLanguage(lang)
+		none, tea := i18n.T("inbox.none", ""), i18n.T("inbox.tea", "")
+		for _, w := range []float32{sbMinW(), wide} {
+			g.a.sb.width = w
+			g.a.redrawAll()
+			g.settle()
+			for _, says := range []string{none, tea} {
+				at := g.tt.FindAll(says)
+				if says == "" || len(at) != 1 || at[0].X < sidebarMargin || at[0].X+at[0].W > sidebarMargin+w {
+					t.Errorf("%s at %.0f: %q is at %v", lang, w, says, at)
+				}
+			}
+		}
+		for _, dark := range []bool{false, true} {
+			g.tt.SetDark(dark)
+			g.settle()
+			botIMShot(t, g.tt, fmt.Sprintf("inbox-empty-%s-dark=%v.png", lang, dark))
+		}
+	}
+}
+
+// A long list looked at near its end, that is short the next moment, is drawn
+// from its first row: a place past the end draws nothing.
+func TestInboxListThatGetsShort(t *testing.T) {
+	g := newIbxRig(t)
+	plain, says := ibxPlain()
+	many := slices.Clone(plain)
+	for i := range 120 {
+		it := plain[0]
+		it.Key, it.Title = fmt.Sprintf("herdr:w2:p%d", i), fmt.Sprintf("Number %d", i)
+		it.At = ibxAgo(time.Hour)
+		many = append(many, it)
+	}
+	put := func(items []api.InboxItem) {
+		g.mu.Lock()
+		g.items, g.says = items, says
+		g.rev++
+		g.mu.Unlock()
+		g.a.ibxFetch()
+		g.until("the rows", func() bool { return g.a.ibx.data != nil && len(g.a.ibx.data.Items) == len(items) })
+		g.settle()
+	}
+	put(many)
+	g.a.navigate(ibxRoute)
+	g.settle()
+	for range 40 {
+		g.tt.Wheel(g.a.sb.width/2, 400, 0, 400)
+		g.tt.Frame()
+	}
+	g.settle()
+	if !g.tt.HasText("Number 119") {
+		t.Fatalf("not at the end: %q", g.tt.Texts())
+	}
+	put(plain)
+	if !g.tt.HasText("每日总结") {
+		t.Errorf("the list is blank: %q", g.tt.Texts())
+	}
+}
+
 func TestInboxShots(t *testing.T) {
 	for _, lang := range []string{"en", "zh"} {
 		for _, dark := range []bool{false, true} {
 			i18n.SetLanguage(lang)
 			t.Cleanup(func() { i18n.SetLanguage("en") })
 			g := newIbxRig(t)
+			g.says["alma:old|"] = api.InboxDetail{Key: "alma:old", You: "Plan four days in Kyoto in April. Trains from Tokyo, one day in Nara, nothing that needs a car.",
+				Says: strings.Repeat("Two weeks fit your calendar. The first has the late cherry trees and full trains; the second is quieter and a fifth cheaper.\n\n- the ryokan has a room in both\n- Nara is a day trip in either\n\n", 5)}
 			g.tt.SetScale(2)
 			g.tt.SetDark(dark)
 			name := func(s string) string {
@@ -695,6 +867,12 @@ func TestInboxShots(t *testing.T) {
 			g.tt.Type("SQLite, and leave the JSON file for a year")
 			g.settle()
 			botIMShot(t, g.tt, name("own"))
+			g.a.ibxPick("alma:old")
+			g.read()
+			botIMShot(t, g.tt, name("long"))
+			g.tt.Wheel(700, 300, 0, 160)
+			g.settle()
+			botIMShot(t, g.tt, name("scrolled"))
 			g.a.ibx.open[ibxSecLater], g.a.ibx.open[ibxSecOlder] = 1, 1
 			g.a.ibxPick("herdr:w1:p3")
 			g.read()
@@ -723,6 +901,16 @@ func TestInboxShots(t *testing.T) {
 			g.a.ibxAdvance()
 			g.settle()
 			botIMShot(t, g.tt, name("empty"))
+			g.mu.Lock()
+			g.items, g.says = ibxPlain()
+			g.rev++
+			g.mu.Unlock()
+			g.a.ibxFetch()
+			g.until("the plain rows", func() bool { return len(g.a.ibx.data.Items) == 2 })
+			g.a.sb.width = 244 // the user's own
+			g.a.ibxPick("herdr:w1:p9")
+			g.read()
+			botIMShot(t, g.tt, name("plain"))
 		}
 	}
 }

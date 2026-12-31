@@ -1,6 +1,8 @@
 package app
 
 import (
+	"cmp"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -10,11 +12,11 @@ import (
 )
 
 // The foot puts the route icon (Local network / Via relay) before a remote
-// computer's name, and nothing before this one's.
+// computer's name; this one is an icon alone, its name the button's label.
 func TestHdsFootRouteIcon(t *testing.T) {
 	a, _ := liveApp()
 	a.hds.reg = herdr.NewRegistry("http://127.0.0.1:1", hdmRemote(), hdsPrefs{})
-	left := func(h *herdr.Host) float32 { // from the button's edge to the name
+	names := func(h *herdr.Host) []ui.Rect { // the button's label, then the name drawn in it
 		tt := ui.NewTester(func(c *ui.Context) {
 			p := theme.Light()
 			ui.Column(c).Width(280).Children(func() {
@@ -22,23 +24,21 @@ func TestHdsFootRouteIcon(t *testing.T) {
 			})
 		}, 280, 60)
 		tt.Frame()
-		// The button carries the name as its label too; the text is the
-		// box inside it, the one furthest right.
 		rs := tt.FindAll(hdsHostName(h))
-		if len(rs) < 2 {
-			t.Fatalf("no %q text in the head: %q", hdsHostName(h), tt.Texts())
-		}
-		lo, hi := rs[0].X, rs[0].X
-		for _, r := range rs[1:] {
-			lo, hi = min(lo, r.X), max(hi, r.X)
-		}
-		return hi - lo
+		slices.SortFunc(rs, func(a, b ui.Rect) int { return cmp.Compare(b.W, a.W) })
+		return rs
 	}
-	local := left(&herdr.Host{ID: herdr.LocalHostID})
+	if rs := names(&herdr.Host{ID: herdr.LocalHostID}); len(rs) != 1 {
+		t.Fatalf("this computer's name is drawn beside its icon: %v", rs)
+	}
 	for _, route := range []herdr.Route{"direct", "relay"} {
-		remote := left(&herdr.Host{ID: "hq", Label: "hq", Remote: true, Status: &herdr.TunnelStatus{State: herdr.TunnelReady, Route: route}})
-		if d := remote - local; d < 14 || d > 18 {
-			t.Fatalf("%s: the name moved %.1f, want the 12pt icon + 4pt gap before it", route, d)
+		rs := names(&herdr.Host{ID: "hq", Label: "hq", Remote: true, Status: &herdr.TunnelStatus{State: herdr.TunnelReady, Route: route}})
+		if len(rs) < 2 {
+			t.Fatalf("%s: no name in the foot: %v", route, rs)
+		}
+		// The 12pt icon and its 4pt gap, past the button's own padding.
+		if d := rs[len(rs)-1].X - rs[0].X; d < 16 || d > 30 {
+			t.Fatalf("%s: the name starts %.1f into the button, no room for the route icon", route, d)
 		}
 	}
 }

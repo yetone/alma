@@ -799,6 +799,7 @@
             "title": "スキル",
             "auto": "自動",
             "autoDesc": "メッセージに基づいて、最も適切なスキルを Alma が自動的に選択します。",
+            "pickedDesc": "このチャットではチェックしたスキルだけを使います。一度だけ使うには、メッセージで / を入力してください。",
             "selectAll": "すべて選択",
             "clearAll": "すべて解除",
             "bundled": "内蔵スキル",
@@ -1571,6 +1572,7 @@
             "chat": "チャット",
             "panel": "サイドパネル",
             "bots": "ボットとルーム",
+            "computers": "コンピュータ",
             "goals": "目標とループ",
             "openInEditor": "エディターで開く",
             "simulator": "シミュレーター",
@@ -1907,7 +1909,7 @@
             "useSystemCaretDesc": "入力エリアでカスタムアニメーションカーソルの代わりにネイティブのシステムカーソルを使用",
             "sidebarSwitcherTrack": "サイドバー切り替えの背景",
             "sidebarMergeAgents": "Alma のサイドバーに Herdr のエージェントを表示",
-            "foldLeadThreads": "リードのチャットを折りたたんでおく",
+            "foldLeadThreads": "子チャットを親チャットの下に折りたたんでおく",
             "botDMChatView": "ボットの DM を通常のチャット表示にする",
             "projectRecentLimit": "プロジェクトごとの最近のチャット数",
             "largeWindowCorners": "大きな角丸ウィンドウ（26px）",
@@ -2129,6 +2131,7 @@
             "appQrAndroid": "スキャンして Android 版 Alma をダウンロード",
             "showPairingCode": "ペアリングコードを表示",
             "pairingLink": "ペアリングリンク",
+            "pairingLinkOff": "「スマホで Alma を使う」をオンにすると、別のコンピュータからこのコンピュータに接続するためのリンクが表示されます。",
             "probe": {
                 "check": "接続をチェック",
                 "checking": "チェック中…",
@@ -2167,17 +2170,12 @@
         },
         "permissions": {
             "title": "権限",
-            "heading": "システム権限",
             "intro": "この Mac で Alma が見てよいもの。それぞれシステム設定からいつでも変更できます。",
-            "onboardingIntro": "Alma が本来の力を発揮するにはいくつかのシステム権限が必要です。今許可しても、あとで設定から許可しても構いません。",
-            "local": "すべてはこの Mac の中に留まります。Alma は今の質問に答えるのに必要なものだけを読みます。",
-            "activityRecorderHint": "画面を記録し、チャットモデルでバックグラウンド分析します。初期設定はオフで、ここか、あとで設定からオンにできます。",
             "checking": "権限を確認しています…",
             "unknown": "権限の状態を取得できませんでした。",
             "noneRequired": "{{platform}} では権限は必要ありません。",
             "grant": "許可",
             "pending": "未許可",
-            "continue": "続ける",
             "back": "戻る",
             "toastTitle": "権限が許可されました",
             "toastDesc": "Alma は前面のウィンドウを読み、画面のコンテキストを取得できるようになりました。",
@@ -2188,7 +2186,7 @@
                 },
                 "screen_recording": {
                     "label": "画面収録",
-                    "description": "ページやアプリの画面を見るツールのために、Alma が画面を取得します"
+                    "description": "スマホのリモート画面、アクティビティレコーダー、アプリの画面を見るツールのために、Alma が画面を取得します"
                 }
             }
         },
@@ -3829,6 +3827,7 @@
             },
             "newBot": "新しいボット",
             "fromTemplate": "テンプレートから",
+            "roleFile": "ロールファイル",
             "change": "変更",
             "personality": "性格",
             "chooseAnother": "別の画像を選ぶ…",
@@ -4277,6 +4276,8 @@
             "renameCategoryTitle": "カテゴリー名を変更",
             "namePlaceholder": "カテゴリー名",
             "emptyName": "カテゴリー名を入力してください",
+            "newChat": "カテゴリー内で新しいチャット",
+            "archiveChats": "中のチャットをアーカイブ",
             "deleteCategory": "カテゴリーを削除",
             "moveToCategory": "スマート分類",
             "moveToUncategorized": "未分類に移動"
@@ -6970,7 +6971,16 @@
             "disconnected": "切断しました",
             "connect": "接続",
             "fullScreen": "フルスクリーン",
-            "exitFullScreen": "フルスクリーンを終了"
+            "exitFullScreen": "フルスクリーンを終了",
+            "filesCount": "{{count}} 個のファイル",
+            "filesUpdate": "ファイルをコピーするには、相手のコンピュータの Alma を更新してください。",
+            "filesReady": "{{name}} を相手のコンピュータで貼り付けられます。",
+            "filesHere": "{{name}} をこのコンピュータで貼り付けられます。",
+            "filesFolders": "フォルダはコンピュータ間でコピーできません。先に圧縮してください。",
+            "filesFailed": "ファイルをコピーできませんでした。接続を確認してもう一度お試しください。",
+            "filesSending": "{{name}} を送信中 · {{percent}}",
+            "filesGetting": "{{name}} を取得中 · {{percent}}",
+            "filesOffer": "{{name}} を取得（{{size}}）"
         },
         "simulator": {
             "title": "シミュレータ",
@@ -7130,11 +7140,14 @@
             "loadFailed": "画像を読み込めませんでした。"
         },
         "stop": {
-            "failed": "停止できませんでした: {{error}}"
+            "failed": "停止できませんでした: {{error}}",
+            "doneCount": "{{count}} 件のエージェントを停止しました"
         },
         "delete": {
             "title": "「{{name}}」を削除しますか？",
             "description": "エージェントが終了し、このチャットはアーカイブや過去のセッションを含めて Alma から消えます。",
+            "titleMany": "{{count}} 件のチャットを削除しますか？",
+            "descriptionMany": "エージェントが終了し、これらのチャットはアーカイブや過去のセッションを含めて Alma から消えます。",
             "sessionRecord": "{{agent}} のセッション記録も削除",
             "action": "削除",
             "failed": "削除できませんでした：{{error}}"
@@ -7546,7 +7559,12 @@
             "enableDesc": "検証に通るまで自動で反復",
             "keepOrRevertShort": "改善を保持・悪化を戻す",
             "reviewGateDesc": "独立レビュアーが差分を検査",
-            "tracksDesc": "別々の worktree で並行探索"
+            "tracksDesc": "別々の worktree で並行探索",
+            "limits": "上限",
+            "limitAttempts": "試行回数",
+            "limitMinutes": "時間（分）",
+            "limitCost": "費用（USD）",
+            "limitCostDesc": "API 価格での見積もり。0 で無制限"
         },
         "runs": {
             "emptyTitle": "オートパイロットの実行はまだありません",
@@ -8357,11 +8375,12 @@
         "later": "後で",
         "allRead": "すべて既読にする",
         "empty": "対応待ちのものはありません",
+        "none": "すべて片付きました",
+        "tea": "お茶でも飲んでひと息どうぞ",
         "about": {
             "approval": "許可を求めています",
             "question": "質問があります",
-            "failed": "エラーで停止しました",
-            "reply": "返信しました"
+            "failed": "エラーで停止しました"
         },
         "openChat": "チャットを開く",
         "done": "完了",
@@ -8371,6 +8390,7 @@
             "readCount_one": "{{count}} 件を既読にしました",
             "readCount_other": "{{count}} 件を既読にしました"
         },
+        "silent": "何も書かずに終了しました。",
         "elsewhere": "もう受信箱にありません",
         "blind": "これは元のチャットでのみ回答できます。",
         "tooLate": "そのターンは終了したため、回答できません。",

@@ -395,8 +395,8 @@ func TestE2EN3aHerdrCards(t *testing.T) {
 	}
 	c1 := n3aFind(t, mt, "Claude Code is on it")
 	c2 := n3aFind(t, mt, "Codex is on it")
-	if n3aAbs(c1.X-c2.X) > 1 || n3aAbs(c2.Y-c1.Y-replyRowH-1) > 1 {
-		t.Fatalf("two rows, one under the other: %v %v", c1, c2)
+	if d := c2.Y - c1.Y; n3aAbs(c1.X-c2.X) > 1 || d < 2*replyLineH || d > 2*replyRowH {
+		t.Fatalf("two voices, one under the other: %v %v", c1, c2)
 	}
 	end := n3aFind(t, mt, "Both are on it.")
 	if c1.Y < end.Y {

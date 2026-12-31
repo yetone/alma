@@ -29,9 +29,24 @@ did; it never decides on its own what belongs in it.
 | `review` | `reply` | A reply, or an agent's round, that finished and was not read |
 | | `failed` | A turn that ended in an error |
 
-Not in it: what is still running, muted chats, a lead's threads and a swarm's
-members that finish (their lead tells the user), chats answered in Telegram
-or Discord, and routines that had nothing to say.
+Not in it: what is still running, a lead's threads and a swarm's members that
+finish (their lead tells the user), chats answered in Telegram or Discord, and
+routines that had nothing to say.
+
+Muted chats and workspaces are in it. Muting stops the notifications only, and
+the inbox is where the user finds what they would have said.
+
+A row leaves when it was dealt with or its chat is gone, never because the
+chat can't be seen for a moment:
+
+- An agent's pane that drops out of Herdr's list stays as it last was while
+  its computer isn't connected or Herdr can't be read, and else for 20 seconds
+  (`hold` in `inbox.go`). One that was closed goes at once.
+- A reply stays to be read while its agent works again: agents are woken by
+  what they left running many times an hour. The next reply takes its place
+  (`held_at`, `held_preview` in `attention_events`).
+- Idle means looked at only for a pane that was seen working, blocked or done
+  before. After a restart every chat is idle.
 
 A question or an approval waits for a day (`userquestion.go`,
 `electron/user-question.ts`), so one asked in the evening can be answered in
@@ -112,3 +127,38 @@ there after a restart) and `attention_meta`.
 message goes (`ibx_open.go`, the setting `general.unreadOpens`: `chat` or
 `inbox`). In the inbox, reading never leaves it: only the right side changes.
 It can be hidden in Settings, "Features to show" (`inbox`).
+
+## On the phones
+
+iOS `ios-native/Alma/Inbox/`, Android `android-native/.../inbox/`: the first
+tab, a list, and one card at a time. An answer or **Done** brings up the next
+card. A swipe to the left puts a chat off, to the right is done with it.
+
+- **Every paired computer** keeps its own inbox. The phone follows
+  `/ws/inbox` of each and puts the lists together; what was last seen of a
+  computer that is away stays in the list, and can only be read.
+- **The number** on the tab and on the app's icon is `decide`, added up over
+  the computers.
+- **A click on an unread message** (a notification, a row under Unread) opens
+  the chat, or its card: the phone's own setting, as it is on the desktop.
+
+### The silent push
+
+A phone that is away hears of a change through its relay
+(`internal/server/inbox_phones.go`, `internal/mobilepush/inbox.go`). Nothing
+is shown and nothing rings. A phone asks for it in its push settings
+(`inbox`: `count` or `wake`); one that turned notifications off gets none.
+
+```json
+{"kind": "inbox", "count": "2", "gone": "alma:t1@1767190000000 herdr:w1:p2@1767190000000", "mac": "mac1"}
+```
+
+- `count`: how many wait for a decision on that computer. A phone paired with
+  this computer alone asks for `count`, and iOS sets it as the icon's number
+  (`aps.badge`) without starting the app; one with several asks for `wake`
+  and adds them up itself.
+- `gone`: chats that left the inbox, and when. Their notifications leave the
+  phone, except those that came later. At most 40.
+
+Android gets the push only when `gone` has something in it: its icon has no
+number of its own to set.

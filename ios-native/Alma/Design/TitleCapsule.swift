@@ -68,6 +68,19 @@ struct TitleCapsule<Meta: View>: View {
             })
     }
 
+    /// The glass's own colour. Untinted, it takes the brightness of what
+    /// scrolls under it while the words keep theirs: over a white picture in
+    /// dark the line under the name went (1.1:1, now 3.5:1). Dark is close to
+    /// how the bare glass reads on the page, so at rest it still matches the
+    /// circles beside it; light takes only a little white, for more of it
+    /// washes the rim out on a white page. A fill drawn over the glass
+    /// doesn't do: the glass lifts it along with the rest. Nil before 26.1,
+    /// where the material is dense enough and a tint would replace it.
+    private static var glassTint: Color? {
+        guard #available(iOS 26.1, *) else { return nil }
+        return Theme.dynA(0xffffff, 0.2, 0x35353b, 0.85)
+    }
+
     /// The content on its glass, still glass either way; a title that acts
     /// is a button over it.
     @ViewBuilder private var glass: some View {
@@ -83,10 +96,10 @@ struct TitleCapsule<Meta: View>: View {
             // capsule dims under the finger, as it did when it was first a
             // title that acted. Interactive glass flashed bright and swelled
             // at once instead, and the capsule read stiff.
-            Button(action: action) { content.floatingChrome(Capsule(), interactive: false) }
+            Button(action: action) { content.floatingChrome(Capsule(), tint: Self.glassTint, interactive: false) }
                 .buttonStyle(.pressableRow)
         } else {
-            content.floatingChrome(Capsule(), interactive: false)
+            content.floatingChrome(Capsule(), tint: Self.glassTint, interactive: false)
         }
     }
 
@@ -157,13 +170,15 @@ struct TitleCapsule<Meta: View>: View {
                 if chevron {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Theme.Text.tertiary)
+                        .foregroundStyle(Theme.Text.secondary)
                 }
             }
             if showsMeta && !marquee {
                 HStack(spacing: 8) { meta }
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(Theme.Text.secondary)
+                    // A step stronger than secondary text on a page: small
+                    // type on glass, over whatever is under it.
+                    .foregroundStyle(Theme.Palette.control)
                     .lineLimit(1)
             }
         }

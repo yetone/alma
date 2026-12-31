@@ -145,6 +145,9 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 			a.hdsNav(c, p, sel)
 		}
 		if !collapsed {
+			if !screenSide {
+				a.hdsPickBar(c, p) // hds_select.go
+			}
 			a.hdsSettingsFooter(c, p, sel)
 		}
 		a.sbResizeHandle(c, p)
@@ -210,7 +213,9 @@ func (a *App) hdsSettingsFooter(c *ui.Context, p *theme.Palette, sel hdsSel) {
 		}
 		host := a.hdsFootHost(sel)
 		taken += footGap
-		a.footHostYield(c, &host, q, w-taken)
+		if !host.off {
+			a.footHostYield(c, &host, q, w-taken)
+		}
 		a.quotaMarks(c, p, q, w, taken+host.width(c))
 		a.footComputer(c, p, host)
 	})
@@ -1548,6 +1553,11 @@ func (a *App) hdsRow(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conve
 
 func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv herdr.Conversation, space string, showProject, active, muted bool, now int64, fold *hdsRowFold, dim bool) ui.Element {
 	s := &a.hds
+	picking, pickKey := s.pick.on, hdsPickKey{} // hds_select.go
+	if sel.Host != nil {
+		pickKey = hdsPickKey{sel.Host.ID, cv.Pane.ID}
+	}
+	active = active && !picking
 	task := herdr.LatestTask(cv.Pane, cv.Title)
 	status := hdsRowStatus(cv)
 	if status != herdr.StatusBlocked && status != herdr.StatusWorking && sel.Host != nil && cv.Pane.Agent != "" && !cv.Pane.Sleeping && a.hdsLeadHasWorkingChild(sel.Host.ID, cv.Pane.ID) {
@@ -1688,7 +1698,9 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 			}
 		}
 		var m ui.Element
-		if fold == nil || !fold.hideMark {
+		if picking {
+			m = hdsPickTick(c, p, s.pick.at[pickKey], twoLine)
+		} else if fold == nil || !fold.hideMark {
 			if look, ok := a.hdsRowSpace(sel, cv, showProject); ok {
 				bright := active || cv.Unread || dim
 				on := ui.Color{}
@@ -1954,7 +1966,7 @@ func (a *App) hdsRowFoldable(c *ui.Context, p *theme.Palette, sel hdsSel, cv her
 	if sel.Host != nil {
 		a.hdsSplitDragRow(c, b, p, sel.Host.ID, cv, agent) // hdc_split_drag.go: drag it beside a chat
 	}
-	if b.Clicked() && !actClicked && time.Since(s.dragged) > 300*time.Millisecond && sel.Host != nil {
+	if b.Clicked() && !actClicked && time.Since(s.dragged) > 300*time.Millisecond && sel.Host != nil && !a.hdsPickClick(b, pickKey) {
 		if s.inMerge {
 			s.mergeStay = true // Alma's sidebar stays beside it (hds_merge.go)
 			a.sidebarShown = true
@@ -1979,6 +1991,7 @@ func (a *App) hdsTabCtxMenu(sel hdsSel, cv herdr.Conversation, fold *hdsRowFold,
 	}
 	if sel.Host != nil {
 		m.host = sel.Host.ID
+		m.pick = hdsPickKey{sel.Host.ID, cv.Pane.ID}
 		m.pinned = a.hdsIsPinned(sel.Host.ID, t.ID)
 		if cv.Pane.AgentStatus == herdr.StatusDone && !a.hdsIsOpenPane(sel.Host.ID, cv.Pane.ID) {
 			m.pane, m.unread = cv.Pane.ID, cv.Unread
@@ -2353,6 +2366,12 @@ func (a *App) hdsCtxMenuView(c *ui.Context, p *theme.Palette, sel hdsSel) {
 				if sbMenuItem(c, p, "move-tui", luTerminal, p.Foreground, i18n.T("herdr.menu.moveToTui", "Move to herdr TUI"), p.Foreground, nil).Clicked() && open {
 					s.ctxMenu = nil
 					a.hdsMoveToTui(sel, m.moveTui)
+				}
+			}
+			if m.pick.pane != "" && !s.pick.on {
+				if sbMenuItem(c, p, "pick", luSquareCheckBig, p.Foreground, i18n.T("sidebar.contextMenu.selectMode", "Select Mode"), p.Foreground, nil).Clicked() && open {
+					s.ctxMenu = nil
+					a.hdsPickEnter(m.pick)
 				}
 			}
 			if m.archive != "" && sel.Host != nil {

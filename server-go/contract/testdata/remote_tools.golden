@@ -15,11 +15,11 @@ call_rt_write "{\"file_path\":\"out/deep/new.txt\",\"bytes_written\":12,\"update
 call_rt_write_over "{\"file_path\":\"src/deep/b.go\",\"bytes_written\":23,\"updatedAt\":\u003ct\u003e}"
 call_rt_write_nodir "Error: ENOENT: no such file or directory, open '\u003croot\u003e/nodir/x.txt'"
 call_rt_write_nodir_ok "{\"file_path\":\"src/flat.txt\",\"bytes_written\":3,\"updatedAt\":\u003ct\u003e}"
-call_rt_edit "{\"file_path\":\"edit.txt\",\"replacements\":1,\"changed\":true,\"preview\":\"keep\\nvalue = 2\\nend\\n\",\"start_line\":2}"
-call_rt_edit_nomatch "{\"file_path\":\"notes.txt\",\"replacements\":0,\"changed\":false,\"preview\":\"first line\\r\\nsecond line\\r\\nthird\"}"
+call_rt_edit "{\"file_path\":\"edit.txt\",\"replacements\":1,\"changed\":true,\"diff\":\" 1:keep\\n-2:  value = 1  \\n+2:value = 2\\n 3:end\",\"start_line\":2}"
+call_rt_edit_nomatch "Error: old_string was not found in notes.txt, so nothing was changed. Nothing close to it is there either: Read the file again, its text may have changed or be in another file."
 call_rt_edit_missing "Error: File does not exist."
 call_hl_read "1#YB:export function sum(a, b) {\n2#ZR:    return a + b;\n3#XN:}\n4#SW:\n5#PT:export const x = 1;\n6#NR:"
-call_hl_replace "{\"result\":\"Applied 3 edit(s) to a.ts (net -1 lines)\",\"changed\":true,\"firstChangedLine\":1}"
+call_hl_replace "{\"result\":\"Applied 3 edit(s) to a.ts (net -1 lines)\\nThe change, with the file's current LINE#ID tags:\\n+1#VV:// head\\n 2#YB:export function sum(a, b) {\\n-2:    return a + b;\\n+3#HY:    return a - b;\\n 4#WH:}\\n-4:\\n-5:export const x = 1;\",\"changed\":true,\"firstChangedLine\":1}"
 call_hl_stale "{\"result\":\"1 line has changed since last read. Use the updated LINE#ID references shown below (\u003e\u003e\u003e marks changed lines).\\n\\n    1#YB:export function sum(a, b) {\\n\u003e\u003e\u003e 2#ZR:    return a + b;\\n    3#XN:}\\n    4#SW:\",\"changed\":false}"
 dir out
 dir out/deep

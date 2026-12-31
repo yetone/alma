@@ -71,6 +71,10 @@ type TurnRequest struct {
 	// offers, and those an offer gate holds back (herdr absent).
 	EnabledIDs   []string `json:"enabledIds"`
 	UnofferedIDs []string `json:"unofferedIds"`
+	// NamedSkillIDs are the skills the user's message names with "/": this
+	// turn has them whatever the chat's selection is, and the selection stays
+	// as it was (X: @zyh6036).
+	NamedSkillIDs []string `json:"namedSkillIds,omitempty"`
 }
 
 // TurnResult is what Node applies.
@@ -375,8 +379,29 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 			res.AlwaysInject = append(res.AlwaysInject, n)
 		}
 	}
+	// The ones the message names come last, for this turn only. own is what
+	// the chat has without them: the system prompt lists no more than that, so
+	// naming a skill does not have the history billed again.
+	own := slices.Clone(ids)
+	var named []string
+	for _, id := range req.NamedSkillIDs {
+		sk := s.byID[id]
+		if sk == nil || !isOffered(sk) {
+			continue
+		}
+		n, ok := name(sk)
+		if !ok {
+			return TurnResult{}, errTurnNode
+		}
+		if allow != nil && !allow[strings.ToLower(n)] {
+			continue
+		}
+		eagerIDs[id] = true
+		named = appendNew(named, id)
+		ids = appendNew(ids, id)
+	}
 	if req.ForceNoTools {
-		ids = nil
+		ids, own, named = nil, nil, nil
 	}
 	res.SkillIDs = ids
 	if res.SkillIDs == nil {
@@ -412,20 +437,26 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		}
 		return "<available_skills>\n" + strings.Join(lines, "\n") + "\n</available_skills>"
 	}
-	inPrompt := ids
+	inPrompt := own
 	if req.Auto {
 		inPrompt = always
-		var picks []string
-		for _, id := range ids {
-			if !slices.Contains(always, id) {
-				picks = append(picks, id)
-			}
+	}
+	var picks []string
+	for _, id := range ids {
+		if !slices.Contains(inPrompt, id) {
+			picks = append(picks, id)
 		}
-		res.Picked = listed(picks)
+	}
+	res.Picked = listed(picks)
+	if len(named) > 0 {
+		if res.Picked != "" {
+			res.Picked += "\n\n"
+		}
+		res.Picked += s.namedSkillsText(named, req.ACP)
 	}
 	head := listed(inPrompt)
 	other := otherSkillsText(req, enabled, inPrompt, isOffered)
-	if head != "" || res.Picked != "" || other != "" {
+	if head != "" || other != "" || (req.Auto && res.Picked != "") {
 		if head != "" {
 			res.Prompt = "\n\n" + head
 		}
@@ -433,16 +464,16 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		if req.ACP {
 			res.Prompt += acpSkillsText
 		}
-		if head != "" || res.Picked != "" {
-			for _, id := range ids {
-				if sk := s.byID[id]; sk != nil && isOffered(sk) {
-					n, _ := sk.Val("name").(string)
-					res.Names = append(res.Names, n)
-				}
-			}
-		}
 	} else if req.Auto && !req.ForceNoTools && req.ACP && len(enabled) > 0 {
 		res.Prompt = acpSkillsText
+	}
+	if head != "" || res.Picked != "" {
+		for _, id := range ids {
+			if sk := s.byID[id]; sk != nil && isOffered(sk) {
+				n, _ := sk.Val("name").(string)
+				res.Names = append(res.Names, n)
+			}
+		}
 	}
 
 	res.RequiredTools = []string{"Bash", "Skill"}
@@ -488,6 +519,22 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		}
 	}
 	return res, nil
+}
+
+// namedSkillsText (turn-skills.ts's) tells the model which skills the user's
+// message names with "/", so that it loads them instead of weighing whether
+// they fit.
+func (s *Service) namedSkillsText(ids []string, acp bool) string {
+	var names []string
+	for _, id := range ids {
+		n, _ := s.byID[id].Val("name").(string)
+		names = append(names, `"`+n+`"`)
+	}
+	how := "Load each with the Skill tool before anything else and follow it."
+	if acp {
+		how = "Read each one's SKILL.md at the path listed for it before anything else and follow it."
+	}
+	return "The user named with / in this message: " + strings.Join(names, ", ") + ". " + how
 }
 
 // skillLine is buildSkillsContext's line for one skill.

@@ -67,6 +67,12 @@ func (h *hdcLoadEarlierHarness) ps() *hdcPaneSt {
 	return h.a.hdcSt().panes["local:p1"]
 }
 
+// asks says the row at the top shows "Load earlier messages" to press; a
+// page on its way, it has the words for a screen reader only.
+func (h *hdcLoadEarlierHarness) asks() bool {
+	return len(h.tt.FindAll("Load earlier messages")) > 1
+}
+
 func (h *hdcLoadEarlierHarness) store() *herdr.ChatStore {
 	return h.a.hdcSt().store
 }
@@ -204,9 +210,10 @@ func makeHdcToolTurn(prefix string, userText string, steps int, replyText string
 
 // Reproduces the exact bug in Alma.mp4: a working session whose last turn has
 // hundreds/thousands of collapsed tool steps fits inside a single viewport
-// (sc.MaxY == 0), so ps.following stays true. Clicking "Load earlier messages"
-// flashed the older messages for 1 frame and then hdcWindow immediately evicted
-// them back to the last turn on the very next frame.
+// (sc.MaxY == 0), so ps.following stays true. The earlier messages come by
+// themselves, there being no way to scroll up to them, and stay: they flashed
+// for 1 frame and then hdcWindow immediately evicted them back to the last turn
+// on the very next frame.
 func TestHdcLoadEarlierShortCollapsedTailDoesNotSnapBack(t *testing.T) {
 	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	var all []map[string]any
@@ -220,8 +227,8 @@ func TestHdcLoadEarlierShortCollapsedTailDoesNotSnapBack(t *testing.T) {
 		)...)
 	}
 	// Make the final turn exceed hdcWinMaxRawKeep (2600 collapsed steps) so
-	// the initial window starts at this final turn (including its prompt!),
-	// fits in one viewport (MaxY == 0), and shows "Load earlier messages".
+	// the initial window starts at this final turn (including its prompt!)
+	// and fits in one viewport (MaxY == 0).
 	all = append(all, makeHdcToolTurn(
 		"cur",
 		"Current final prompt on screen",
@@ -242,23 +249,11 @@ func TestHdcLoadEarlierShortCollapsedTailDoesNotSnapBack(t *testing.T) {
 	}, 1200, 900)
 
 	h.until(t, "current prompt rendered", func() bool {
-		return h.tt.HasText("Current final prompt on screen") && h.tt.HasText("Load earlier messages")
+		return h.tt.HasText("Current final prompt on screen")
 	})
-	h.step(5)
-
 	ps := h.ps()
-	if ps == nil {
-		t.Fatal("missing pane state")
-	}
-	if ps.winFirst != "cur-u" {
-		t.Fatalf("expected initial window to start at cur-u, got %q", ps.winFirst)
-	}
-	if ps.scroll.MaxY > hdcBottomSlack {
-		t.Fatalf("expected short tail with MaxY <= %d, got MaxY=%v", hdcBottomSlack, ps.scroll.MaxY)
-	}
-
-	if err := h.tt.Click("Load earlier messages"); err != nil {
-		t.Fatalf("click Load earlier messages: %v", err)
+	if !ps.olderKeep {
+		t.Fatalf("test setup invariant broken: the final turn alone filled the pane, winFirst=%q MaxY=%v", ps.winFirst, ps.scroll.MaxY)
 	}
 	// Advance well past Frame 1 (measure), Frame 2 (insert), and Frame 3+ (where
 	// the old code evicted the newly loaded older page back to cur-u).
@@ -306,9 +301,9 @@ func TestHdcLoadEarlierShortCollapsedTailDoesNotSnapBack(t *testing.T) {
 	}
 }
 
-// Clicking "Load earlier messages" when it fetches a server page whose total
-// item count exceeds hdcWinKeep+hdcWinPage must also stay loaded instead of
-// snapping back to the tail on Frame 3.
+// A page fetched from the server for a short tail, the total item count past
+// hdcWinKeep+hdcWinPage, must also stay loaded instead of snapping back to the
+// tail on Frame 3.
 func TestHdcLoadEarlierServerPageShortTailDoesNotSnapBack(t *testing.T) {
 	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	older := makeHdcToolTurn(
@@ -349,13 +344,8 @@ func TestHdcLoadEarlierServerPageShortTailDoesNotSnapBack(t *testing.T) {
 	}, 1200, 900)
 
 	h.until(t, "latest server page rendered", func() bool {
-		return h.tt.HasText("Server current prompt") && h.tt.HasText("Load earlier messages")
+		return h.tt.HasText("Server current prompt")
 	})
-	h.step(5)
-
-	if err := h.tt.Click("Load earlier messages"); err != nil {
-		t.Fatalf("click Load earlier messages: %v", err)
-	}
 	h.until(t, "server older page fetched", func() bool { return len(h.store().State().Items) == len(older)+len(latest) })
 	h.step(12)
 
@@ -369,9 +359,10 @@ func TestHdcLoadEarlierServerPageShortTailDoesNotSnapBack(t *testing.T) {
 	}
 }
 
-// A short chat with 0 < MaxY < 200 sitting at the bottom (following == true)
-// must NOT auto-load older messages on its own.
-func TestHdcLoadEarlierNoAutoLoadWhileFollowingShortChat(t *testing.T) {
+// A chat a little taller than its pane, at its end: its top is as near as it
+// is to a reader who scrolled up, so the page before it comes too, once, and
+// the view stays at the end.
+func TestHdcLoadEarlierFollowingShortChatStaysAtEnd(t *testing.T) {
 	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	latest := makeHdcToolTurn(
 		"short",
@@ -381,6 +372,7 @@ func TestHdcLoadEarlierNoAutoLoadWhileFollowingShortChat(t *testing.T) {
 		base,
 	)
 
+	releaseOlder := make(chan struct{})
 	h := newHdcLoadEarlierHarness(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("before") == "" {
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -393,29 +385,30 @@ func TestHdcLoadEarlierNoAutoLoadWhileFollowingShortChat(t *testing.T) {
 			})
 			return
 		}
+		<-releaseOlder
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"session_id": "s1",
 			"page": map[string]any{
 				"start": 0,
 				"end":   100,
-				"items": makeHdcToolTurn("older", "Older", 1, "Older reply", base.Add(-time.Hour)),
+				"items": makeHdcToolTurn("older", "Older", 1, strings.Repeat("Older reply line.\n\n", 20), base.Add(-time.Hour)),
 			},
 		})
 	}, 1200, 760)
 
-	h.until(t, "short chat rendered", func() bool {
-		return h.tt.HasText("Short chat prompt")
-	})
-	h.step(15)
-
+	h.until(t, "older page asked for", func() bool { return h.reqHits.Load() > 0 })
 	ps := h.ps()
-	// Adjust height if needed so we strictly test the 0 < MaxY < 200 hazard zone.
-	if ps.scroll.MaxY <= 0 || ps.scroll.MaxY >= 200 {
-		t.Fatalf("test setup invariant broken: got MaxY=%v, want 0 < MaxY < 200", ps.scroll.MaxY)
+	if y := ps.scroll.MaxY; y <= 0 || y >= hdcOlderReach {
+		t.Fatalf("test setup invariant broken: got MaxY=%v, want 0 < MaxY < %v", y, hdcOlderReach)
 	}
-	if got := h.reqHits.Load(); got != 0 {
-		t.Fatalf("auto-loaded older page %d times while following at the bottom (Y=%v MaxY=%v)",
-			got, ps.scroll.Y, ps.scroll.MaxY)
+	close(releaseOlder)
+	h.until(t, "older page in", func() bool { return len(h.store().State().Items) > len(latest) })
+	h.step(15)
+	if got := h.reqHits.Load(); got != 1 {
+		t.Fatalf("asked for the older page %d times, want once", got)
+	}
+	if ps.scroll.Y != ps.scroll.MaxY || !ps.following {
+		t.Fatalf("left the end: Y=%v MaxY=%v following=%v", ps.scroll.Y, ps.scroll.MaxY, ps.following)
 	}
 }
 
@@ -501,8 +494,8 @@ func TestHdcLoadEarlierCenteredColumnAnchorNoJump(t *testing.T) {
 	}
 }
 
-// If a server LoadOlder request fails (HTTP 500), ps.anchor must clear so a
-// subsequent click on "Load earlier messages" still works.
+// If a server LoadOlder request fails (HTTP 500), ps.anchor must clear and the
+// row at the top say "Load earlier messages": pressed, it asks at once.
 func TestHdcLoadEarlierFailedServerFetchClearsAnchor(t *testing.T) {
 	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	older := makeHdcToolTurn("retry-old", "Recovered older prompt", 2, "Recovered older reply", base)
@@ -528,16 +521,8 @@ func TestHdcLoadEarlierFailedServerFetchClearsAnchor(t *testing.T) {
 		})
 	}, 1200, 900)
 
-	h.until(t, "initial render", func() bool {
-		return h.tt.HasText("Retry current prompt") && h.tt.HasText("Load earlier messages")
-	})
-	h.step(3)
-
-	if err := h.tt.Click("Load earlier messages"); err != nil {
-		t.Fatalf("first click: %v", err)
-	}
 	h.until(t, "first older fetch attempted and finished", func() bool {
-		return attempts.Load() >= 1 && !h.store().State().LoadingOlder
+		return attempts.Load() >= 1 && !h.store().State().LoadingOlder && h.asks()
 	})
 	h.step(5)
 
@@ -545,9 +530,12 @@ func TestHdcLoadEarlierFailedServerFetchClearsAnchor(t *testing.T) {
 	if ps.anchor != nil {
 		t.Fatalf("ps.anchor stayed wedged non-nil after failed LoadOlder fetch")
 	}
+	if got := attempts.Load(); got != 1 {
+		t.Fatalf("asked %d times right after a failure, want 1 until the wait is over", got)
+	}
 
 	if err := h.tt.Click("Load earlier messages"); err != nil {
-		t.Fatalf("second click after failure: %v", err)
+		t.Fatalf("click after failure: %v", err)
 	}
 	h.until(t, "second older fetch succeeded", func() bool {
 		return h.tt.HasText("Recovered older prompt")
@@ -624,14 +612,9 @@ func TestHdcLoadEarlierMidTurnStepCutDoesNotEvict(t *testing.T) {
 		})
 	}, 1200, 900)
 
-	h.until(t, "mid-turn step run rendered", func() bool {
-		return h.tt.HasText("Load earlier messages")
+	h.until(t, "mid-turn step run and what is above it rendered", func() bool {
+		return h.tt.HasText("Start deep check")
 	})
-	h.step(5)
-
-	if err := h.tt.Click("Load earlier messages"); err != nil {
-		t.Fatalf("click Load earlier messages: %v", err)
-	}
 	h.step(10)
 	if !h.tt.HasText("Start deep check") || !h.tt.HasText("Checking files now.") {
 		t.Fatalf("mid-turn Load earlier failed to keep user/assistant visible; winFirst=%q", h.ps().winFirst)
@@ -645,5 +628,129 @@ func TestHdcLoadEarlierMidTurnStepCutDoesNotEvict(t *testing.T) {
 	h.step(6)
 	if !h.tt.HasText("Start deep check") {
 		t.Fatalf("returning to bottom evicted visible turn opening; winFirst=%q Y=%v MaxY=%v", ps.winFirst, ps.scroll.Y, ps.scroll.MaxY)
+	}
+}
+
+// hdcPagesHarness serves all as the server does, per items a page.
+func hdcPagesHarness(t *testing.T, all []map[string]any, per, winW, winH int) *hdcLoadEarlierHarness {
+	t.Helper()
+	return newHdcLoadEarlierHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		end := len(all)
+		if b, err := strconv.Atoi(r.URL.Query().Get("before")); err == nil {
+			end = min(b, end)
+		}
+		start := max(0, end-per)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"session_id": "s1",
+			"page":       map[string]any{"start": start, "end": end, "items": all[start:end]},
+		})
+	}, winW, winH)
+}
+
+// A long turn's last pages fold into a line or two that leave the pane mostly
+// empty, with nothing to scroll: the pages before come by themselves, one
+// after another, until there is something to scroll up to, and no further.
+// "Load earlier messages" had to be pressed for each.
+func TestHdcLoadEarlierFillsAPaneOfFoldedSteps(t *testing.T) {
+	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	var all []map[string]any
+	for i := range 60 {
+		all = append(all, makeHdcToolTurn(fmt.Sprintf("old%d", i), fmt.Sprintf("Earlier prompt %d", i), 8,
+			strings.Repeat(fmt.Sprintf("Earlier reply %d.\n\n", i), 4), base.Add(time.Duration(i)*time.Minute))...)
+	}
+	all = append(all, makeHdcToolTurn("cur", "Current prompt", 400, "", base.Add(2*time.Hour))...)
+
+	h := hdcPagesHarness(t, all, 60, 1200, 900)
+	h.until(t, "earlier turns come by themselves", func() bool {
+		if h.asks() {
+			t.Fatal("asked to press for earlier messages, with none refused")
+		}
+		return h.tt.HasText("Current prompt") && h.tt.HasText("Earlier prompt 59") && h.ps().scroll.MaxY >= hdcOlderReach
+	})
+	h.step(30)
+	ps := h.ps()
+	asked := h.reqHits.Load()
+	if ps.scroll.Y != ps.scroll.MaxY || !ps.following {
+		t.Fatalf("left the end: Y=%v MaxY=%v following=%v", ps.scroll.Y, ps.scroll.MaxY, ps.following)
+	}
+	// 401 items of the turn are 7 pages, one of them there to begin with.
+	if asked < 6 || asked > 8 {
+		t.Fatalf("asked for %d pages, want what fills the pane (6 to 8)", asked)
+	}
+	time.Sleep(50 * time.Millisecond)
+	h.step(30)
+	if got := h.reqHits.Load(); got != asked {
+		t.Fatalf("still asking with the pane full: %d pages, then %d", asked, got)
+	}
+}
+
+// A chat already taller than its pane opens at its end and asks for nothing.
+func TestHdcLoadEarlierTallChatAsksNothingAtItsEnd(t *testing.T) {
+	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	var all []map[string]any
+	for i := range 60 {
+		all = append(all, makeHdcToolTurn(fmt.Sprintf("t%d", i), fmt.Sprintf("Prompt %d", i), 1,
+			strings.Repeat(fmt.Sprintf("Reply %d.\n\n", i), 4), base.Add(time.Duration(i)*time.Minute))...)
+	}
+	h := hdcPagesHarness(t, all, 60, 1200, 900)
+	h.until(t, "chat opened at its end", func() bool { return h.tt.HasText("Prompt 59") })
+	time.Sleep(50 * time.Millisecond)
+	h.step(40)
+	if got := h.reqHits.Load(); got != 0 {
+		t.Fatalf("asked for %d earlier pages at the end of a tall chat (MaxY=%v)", got, h.ps().scroll.MaxY)
+	}
+}
+
+// A page that keeps not coming is asked for less and less often: a chat that
+// fits its pane asks with nobody scrolling.
+func TestHdcOlderFailedWaitsLonger(t *testing.T) {
+	ps := &hdcPaneSt{}
+	for i, want := range []time.Duration{3 * time.Second, 6 * time.Second, 12 * time.Second, 24 * time.Second, 48 * time.Second, time.Minute, time.Minute} {
+		ps.hdcOlderFailed()
+		if got := time.Until(ps.olderRetryAt); got > want || got < want-time.Second {
+			t.Fatalf("failure %d waits %v, want %v", i+1, got, want)
+		}
+	}
+}
+
+// The same with a turn past what the window keeps (hdcWinMaxRawKeep), the
+// agent still working: what filled the pane stays there as steps come in, at
+// the end, with nothing let go and asked for again.
+func TestHdcLoadEarlierFilledPaneStaysFilledWhileWorking(t *testing.T) {
+	base := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	var all []map[string]any
+	for i := range 30 {
+		all = append(all, makeHdcToolTurn(fmt.Sprintf("old%d", i), fmt.Sprintf("Earlier prompt %d", i), 8,
+			strings.Repeat(fmt.Sprintf("Earlier reply %d.\n\n", i), 4), base.Add(time.Duration(i)*time.Minute))...)
+	}
+	turn := makeHdcToolTurn("cur", "Current prompt", 3000, "", base.Add(2*time.Hour))
+	const live = 600 // of the turn's steps, how many come while it is open
+	all = append(all, turn[:len(turn)-live]...)
+
+	h := hdcPagesHarness(t, all, 200, 1200, 900)
+	h.tt.SetRendering(false)
+	h.until(t, "earlier turns come by themselves", func() bool {
+		return h.tt.HasText("Current prompt") && h.tt.HasText("Earlier prompt 29") && h.ps().scroll.MaxY >= hdcOlderReach
+	})
+	h.step(20)
+	asked := h.reqHits.Load()
+	fresh := turn[len(turn)-live:]
+	for k := 0; k < live; k += 100 {
+		h.feed <- map[string]any{"type": "items", "items": fresh[k : k+100]}
+		want := fresh[k+99]["id"].(string)
+		h.until(t, "live steps", func() bool {
+			its := h.store().State().Items
+			return its[len(its)-1].ID == want
+		})
+		for range 4 {
+			h.step(1)
+			if ps := h.ps(); !h.tt.HasText("Current prompt") || !h.tt.HasText("Earlier prompt 29") || ps.scroll.Y != ps.scroll.MaxY {
+				t.Fatalf("after %d live steps: current %v, earlier %v, Y=%v MaxY=%v", k+100,
+					h.tt.HasText("Current prompt"), h.tt.HasText("Earlier prompt 29"), ps.scroll.Y, ps.scroll.MaxY)
+			}
+		}
+	}
+	if got := h.reqHits.Load(); got != asked {
+		t.Fatalf("asked for %d more pages while the agent worked", got-asked)
 	}
 }

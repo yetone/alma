@@ -184,7 +184,7 @@ func TestE2EW5Resources(t *testing.T) {
 }
 
 // TestE2EW5ResourceLone: one end card (a memory file, which says it is a
-// global one) is a row as wide as the reply, and works all along it.
+// global one) and isn't on this computer is a line, and works all along it.
 func TestE2EW5ResourceLone(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		e := artE2ESetup(t, dark)
@@ -194,6 +194,8 @@ func TestE2EW5ResourceLone(t *testing.T) {
 		}}
 		w5Set(e, w5User("u1", "Remember where the password lives"), w5Asst("a1", meta, w5Text("Noted in today's journal.")))
 		e.idle(1200 * time.Millisecond)
+		// The file isn't there: no page of it to show.
+		e.wait(t, "the file's line", func() bool { return e.tt.HasText("2026-11-27.md") })
 		title, ok := e.tt.Find("2026-11-27.md")
 		if !ok {
 			t.Fatalf("no file card: %v", e.tt.Texts())
@@ -203,7 +205,7 @@ func TestE2EW5ResourceLone(t *testing.T) {
 		}
 		w5Shot(t, e, dark, "resource-lone")
 		row, ok := e.tt.Find("Open 2026-11-27.md")
-		if !ok || row.W < 400 {
+		if !ok || row.W < 200 {
 			t.Fatalf("the row is %+v", row)
 		}
 		hasCopy := func(x float32) bool {

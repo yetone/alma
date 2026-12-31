@@ -25,6 +25,15 @@ class AgentCache(val dir: File) {
     fun handled(): Set<String> = (read("handled.json")?.array ?: emptyList()).mapNotNull { it.string }.toSet()
     fun saveHandled(handled: Set<String>) = write(JsonValue.Arr(handled.sorted().map { JsonValue.Str(it) }), "handled.json")
 
+    /** The computer's inbox as it last was (inbox/InboxFeed.kt). Read on the
+     *  cache's own thread: it is asked for among a cold start's first frames. */
+    fun inbox(): Deferred<JsonValue?> {
+        val d = CompletableDeferred<JsonValue?>()
+        io.execute { d.complete(read("inbox.json")) }
+        return d
+    }
+    fun saveInbox(inbox: JsonValue) = write(inbox, "inbox.json")
+
     fun chat(pane: String): JsonValue? = read(chatFile(pane))
     fun save(chat: JsonValue, pane: String) = write(chat, chatFile(pane))
 

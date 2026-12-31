@@ -38,6 +38,28 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Log.app.error("push registration failed: \(error.localizedDescription)")
     }
+
+    /// The silent push of the inbox (`InboxPush`). It may be what started the
+    /// app, with nothing on screen.
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        guard let push = InboxPush(userInfo) else { return completionHandler(.noData) }
+        if application.applicationState == .background {
+            LaunchGuard.shared.ranInBackground()
+            // No dialling for these few seconds; `resume` does, once there
+            // is a screen.
+            AppPresence.wentToBackground()
+        }
+        Self.app?.inboxChanged(push)
+        // The system calls this on the main thread and wants its answer there.
+        nonisolated(unsafe) let done = completionHandler
+        PushCenter.removeNotifications(gone: push.gone, mac: push.mac) {
+            DispatchQueue.main.async { done(.newData) }
+        }
+    }
 }
 
 /// What the Mac put under `alma` in the APNs payload.
@@ -89,12 +111,54 @@ struct PushInfo: Sendable {
 extension PushCenter {
     /// Takes a chat's reply notifications off the phone once it's read.
     nonisolated static func removeReplyNotifications(threadId: String) {
+        remove { info, _ in info.threadId == threadId && info.kind == "reply" && info.paneId == nil }
+    }
+
+    enum Of: Hashable, Sendable {
+        case thread(String), pane(String)
+
+        /// `info` speaks of this chat, on the computer `mac` when both are
+        /// known: two computers' panes can have the same id. A legion's news
+        /// and a summary speak of more than one chat.
+        func isOf(_ info: PushInfo, mac: String?) -> Bool {
+            guard info.legionOp == nil, info.digest == nil else { return false }
+            if let mac, let from = info.mac, from != mac { return false }
+            return switch self {
+            case .thread(let id): info.threadId == id && info.paneId == nil
+            case .pane(let id): info.paneId == id
+            }
+        }
+    }
+
+    /// Everything said of chats that left the inbox, answered or read here.
+    nonisolated static func removeNotifications(of chats: [Of], mac: String?) {
+        remove { info, _ in chats.contains { $0.isOf(info, mac: mac) } }
+    }
+
+    /// The same for chats the computer says left it, each at its time.
+    nonisolated static func removeNotifications(gone: [InboxPush.Gone], mac: String?, done: @escaping @Sendable () -> Void) {
+        remove({ info, at in gone.contains { at <= $0.at && $0.chat.isOf(info, mac: mac) } }, done: done)
+    }
+
+    /// The number on the app's icon: how many chats wait for a decision.
+    nonisolated static func setBadge(_ n: Int) {
+        UNUserNotificationCenter.current().setBadgeCount(n)
+    }
+
+    /// `which`: what a notification says and when it came. `done` runs once
+    /// they are off, on any thread.
+    nonisolated private static func remove(_ which: @escaping @Sendable (PushInfo, Date) -> Bool, done: (@Sendable () -> Void)? = nil) {
         UNUserNotificationCenter.current().getDeliveredNotifications { notes in
             let ids = notes.filter {
                 guard let info = PushInfo($0.request.content.userInfo) else { return false }
-                return info.threadId == threadId && info.kind == "reply" && info.paneId == nil
+                return which(info, $0.date)
             }.map(\.request.identifier)
             if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+            guard let done else { return }
+            // Removing (and the icon's number) has no answer of its own; an
+            // app suspended before the system took it would leave them there.
+            // The system answers in order, so this answer means it did.
+            UNUserNotificationCenter.current().getDeliveredNotifications { _ in done() }
         }
     }
 }
@@ -148,6 +212,10 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping @Sendable (UNNotificationPresentationOptions) -> Void
     ) {
+        if InboxPush(notification.request.content.userInfo) != nil {
+            // Has nothing to show; the app open knows the number already.
+            return DispatchQueue.main.async { completionHandler([]) }
+        }
         let info = PushInfo(notification.request.content.userInfo)
         let delivered = notification.date
         let finished = notification.request.content.categoryIdentifier == AgentNotificationAction.doneCategory
@@ -197,6 +265,7 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
                 MainActor.assumeIsolated {
                     // Done when the Mac has it; iOS gives a background action
                     // about 30 seconds, the background task asks for the rest.
+                    if UIApplication.shared.applicationState == .background { LaunchGuard.shared.ranInBackground() }
                     let task = UIApplication.shared.beginBackgroundTask()
                     Task {
                         await AppDelegate.app?.perform(action, on: info, text: text)
@@ -213,10 +282,13 @@ final class PushCenter: NSObject, UNUserNotificationCenterDelegate {
                         if info.isLegionQuestion, let op = info.legionOp { app.requestedLegion = LegionRequest(op: op, at: .now) }
                         if app.openLegion(info, delivered: delivered) { completionHandler(); return }
                     }
-                    if let pane = info.paneId {
-                        AppDelegate.app?.openAgentAlert(paneID: pane, threadId: info.threadId, mac: info.mac, mesh: info.mesh, delivered: delivered)
-                    } else {
-                        AppDelegate.app?.open(threadId: info.threadId, mac: info.mac, replyFinishedAt: info.kind == "reply" ? delivered : nil)
+                    guard let app = AppDelegate.app else { return }
+                    app.openInInbox(ref: info.paneId.map { "herdr:" + $0 } ?? "alma:" + info.threadId, mac: info.mac) {
+                        if let pane = info.paneId {
+                            app.openAgentAlert(paneID: pane, threadId: info.threadId, mac: info.mac, mesh: info.mesh, delivered: delivered)
+                        } else {
+                            app.open(threadId: info.threadId, mac: info.mac, replyFinishedAt: info.kind == "reply" ? delivered : nil)
+                        }
                     }
                 }
             }

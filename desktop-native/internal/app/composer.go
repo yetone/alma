@@ -460,7 +460,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				}
 				if a.cmpCanSubmit(key, text) {
 					label, tip := i18n.T("chat.queueMessage", "Queue message"), i18n.T("chat.queueMessageHint", "Queue message")
-					if qc || a.followUpSteerDefault() { // chat.followUpBehavior (composer_state.go); QuickChat always steers
+					if qc || a.followUpSteerDefault(key) { // chat.followUpBehavior (composer_state.go); QuickChat always steers
 						label, tip = i18n.T("chat.steer", "Steer"), i18n.T("chat.steerGeneration", "Send now — steers the current response")
 					}
 					a.cmpSubmitButton(c, p, "ready", false, label, func() {

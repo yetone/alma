@@ -318,6 +318,7 @@ type Server struct {
 
 	// G162: boards on Go (with herdr).
 	boards             *board.Service
+	paneMeters         paneMeters                // what cards' agents have spent (autopilot's cost limit)
 	cuDriver           *computeruse.Driver       // G147: herdr open-url's windows, from the screen helper
 	pipStack           *pip.Service              // G164: the PiP stack (nil: Node's)
 	pipCU              *recorder.CUDaemon        // G164: the PiP pump's daemon client
@@ -901,7 +902,7 @@ func New(cfg Config) *Server {
 		if r.Enabled(acphost.Group) {
 			s.ACP = acphost.New(acphost.Deps{Hooks: acpHooks{s}, Threads: s.Threads, DB: s.DB,
 				APIPort: strconv.Itoa(cfg.PublicPort), Stderr: os.Stderr, Questions: s.Questions, Approvals: s.Approvals, Secrets: s.acpSecrets,
-				LiveTurn: tr.StreamingTurn})
+				LiveTurn: tr.StreamingTurn, Say: s.acpSay})
 		}
 		tr.ACP = func() turns.ACPHost {
 			if s.ACP == nil {
@@ -1605,6 +1606,11 @@ func New(cfg Config) *Server {
 			Questions: s.Questions,
 			Approvals: s.Approvals,
 			Pushed:    pushed,
+			Sent: func(f *jsonx.Object) {
+				if s.inbox != nil {
+					s.inbox.phones.pushed(f)
+				}
+			},
 		})
 		if relaySyncOn(r) {
 			s.RelaySync = s.newRelaySyncer(cfg.PublicPort) // G37: relay.go

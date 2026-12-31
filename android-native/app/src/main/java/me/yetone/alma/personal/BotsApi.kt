@@ -127,6 +127,35 @@ data class BotChannelBinding(
     }
 }
 
+/** A role file on the computer (a markdown agent, ~/.claude/agents and the
+ *  like) that a new bot can start from: [createBot]'s "role" names it. */
+data class BotRole(
+    /** The file's own name, a plugin's as "plugin:name". */
+    val file: String,
+    /** The name a bot takes from it. */
+    val name: String,
+    val summary: String,
+) {
+    companion object {
+        fun from(j: JsonValue): BotRole? {
+            val file = j["name"]?.string?.takeIf { it.isNotEmpty() } ?: return null
+            return BotRole(
+                file = file,
+                name = if (j["source"]?.string == "plugin") file.substringAfter(':') else file,
+                summary = j["description"]?.string.orEmpty(),
+            )
+        }
+
+        /** The ones that match a search: names first. */
+        fun matching(search: String, roles: List<BotRole>): List<BotRole> {
+            val q = search.trim()
+            if (q.isEmpty()) return roles
+            val (named, rest) = roles.partition { it.file.contains(q, ignoreCase = true) }
+            return named + rest.filter { it.summary.contains(q, ignoreCase = true) }
+        }
+    }
+}
+
 data class BotTemplate(
     val id: String,
     val name: String,
@@ -459,6 +488,10 @@ suspend fun AlmaApi.botDetail(id: String): BotDetailPayload {
     val groups = j?.get("groups")?.array.orEmpty().mapNotNull { BotGroupMembership.from(it) }
     return BotDetailPayload(bot, soul, j?.get("user")?.string, groups)
 }
+
+/** The role files a new bot can start from; none from an older server. */
+suspend fun AlmaApi.botRoles(): List<BotRole> =
+    check(backend.get("/api/bots/templates")).json?.get("roles")?.array.orEmpty().mapNotNull { BotRole.from(it) }
 
 suspend fun AlmaApi.createBot(body: JsonValue): BotProfile {
     val j = check(backend.post("/api/bots", body)).json

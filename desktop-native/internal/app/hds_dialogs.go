@@ -107,6 +107,9 @@ func (a *App) hdsChatDialogs(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	if pd != nil && strings.HasPrefix(pd.kind, "moveAll") {
 		a.hdsMoveAllDialog(c, p, sel, *pd, s.pending != nil && strings.HasPrefix(s.pending.kind, "moveAll"))
 	}
+	if pd != nil && pd.kind == "deletePicked" {
+		a.hdsDeletePickedDialog(c, p, *pd, s.pending != nil && s.pending.kind == "deletePicked")
+	}
 	if pd != nil && pd.kind == "archiveAllDone" {
 		a.hdsArchiveAllDoneDialog(c, p, sel, *pd, s.pending != nil && s.pending.kind == "archiveAllDone")
 	}

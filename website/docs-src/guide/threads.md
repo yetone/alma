@@ -39,7 +39,7 @@ With several chats and agents at work, the first tab of the sidebar, **Inbox**, 
 - **Needs you**: questions, tools that ask for permission, and agents stopped at a choice. A row leaves once you answer, or choose **Don't answer**. The number on the tab counts these.
 - **To read**: replies that finished while you were elsewhere. A row leaves once you have read it.
 
-The conversation opens on the right, where you can read and answer it without leaving the inbox. **Open chat** takes you to it.
+The conversation opens on the right, where you can read and answer it without leaving the inbox. **Open chat** takes you to it. Chats with muted notifications are in the inbox too; they just don't alert you.
 
 | Key | Action |
 |-----|--------|

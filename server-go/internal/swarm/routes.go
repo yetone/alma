@@ -14,11 +14,38 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
+// farPaths are the routes the panel calls, which may be about a swarm on
+// another computer (Options.Far). The rest are `alma swarm`'s, and that
+// asks the Alma of the computer it runs on.
+var farPaths = map[string]bool{
+	"/api/herdr/swarm":      true,
+	"/api/herdr/swarm/post": true,
+	"/api/herdr/swarm/kill": true,
+	"/api/herdr/swarm/end":  true,
+}
+
+// far answers a request about a swarm on another computer; false when it is
+// this one's.
+func (s *Service) far(w http.ResponseWriter, r *http.Request, path string, args *jsonx.Object) bool {
+	if s.o.Far == nil || !farPaths[path] || s.knows(args) {
+		return false
+	}
+	status, v, far := s.o.Far(r.Method, path, args)
+	if far {
+		httpx.JSON(w, r, status, v)
+	}
+	return far
+}
+
 // Register adds the swarm routes under group.
 func (s *Service) Register(r *router.Registry, group string) {
 	get := func(path string, run func(r *http.Request, q *jsonx.Object) (any, error)) {
 		r.Handle(http.MethodGet, path, group, false, func(w http.ResponseWriter, req *http.Request, _ []byte, _ bool) error {
-			v, err := run(req, queryOf(req))
+			q := queryOf(req)
+			if s.far(w, req, path, q) {
+				return nil
+			}
+			v, err := run(req, q)
 			send(w, req, v, err)
 			return nil
 		})
@@ -28,6 +55,9 @@ func (s *Service) Register(r *router.Registry, group string) {
 			b, err := bodyOf(req, body, over)
 			if err != nil {
 				send(w, req, nil, err)
+				return nil
+			}
+			if s.far(w, req, path, b) {
 				return nil
 			}
 			v, err := run(b)

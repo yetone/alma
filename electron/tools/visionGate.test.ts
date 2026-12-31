@@ -110,6 +110,22 @@ describe('screenshot tools', () => {
         expect(String(out.value)).not.toContain('AAAA');
     });
 
+    it('ChromeRelayScreenshot withholds the payload from a text-only model, and names the saved file', () => {
+        const relayShot = { ...browserShot, full_image_path: '/tmp/r.jpg' };
+        const out = withVision(false, () => toModelOutput(chromeRelayScreenshotTool, relayShot));
+        expect(out.type).toBe('text');
+        expect(String(out.value)).toContain('Chrome tab screenshot (100x50) - X (https://x). Full resolution saved at: /tmp/r.jpg\n[image not loaded');
+        expect(String(out.value)).not.toContain('AAAA');
+        expect(withVision(true, () => toModelOutput(chromeRelayScreenshotTool, relayShot)).value).toContainEqual(
+            expect.objectContaining({ type: 'file', filename: '/tmp/r.jpg' })
+        );
+    });
+
+    it('a Read image carries its path', () => {
+        const out = withVision(true, () => toModelOutput(readTool, IMAGE_OUTPUT));
+        expect(out.value).toContainEqual(expect.objectContaining({ type: 'file', filename: '/app/x.png' }));
+    });
+
     it("BrowserScreenshot hands the vision gate's reason to the model as is", () => {
         const reason = visionToolBlockReason('BrowserScreenshot', {}, false)!;
         expect(withVision(false, () => toModelOutput(browserScreenshotTool, reason))).toEqual({ type: 'text', value: reason });

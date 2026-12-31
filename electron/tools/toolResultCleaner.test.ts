@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clipOutputForModel, keepFullOutput } from './outputBudget';
 import * as overflowStore from './overflowStore';
 
 import {
@@ -220,6 +221,62 @@ describe('cleanToolResult', () => {
         expect(typeof cleaned).toBe('string');
         expect(cleaned.length).toBeLessThan(1_200);
         expect(cleaned).toContain('alma compacted');
+    });
+
+    it('gives command output its start and twice as much of its end, with one cut between (#1629)', () => {
+        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue({ path: '/tmp/o.log', lines: 1, bytes: 1 });
+        try {
+            const stdout = Array.from({ length: 5_000 }, (_, i) => `step ${10_000 + i}: ok`).join('\n') + '\n';
+            const out = (cleanToolResult('Bash', { stdout, stderr: '' }) as { stdout: string }).stdout;
+            const [head, rest] = out.split('\n...[alma compacted ');
+            const tail = rest.slice(rest.indexOf(']...\n') + 5);
+            expect(out.split('alma compacted')).toHaveLength(2);
+            expect(stdout.startsWith(head) && stdout.endsWith(tail)).toBe(true);
+            expect(head.startsWith('step 10000: ok\n')).toBe(true);
+            expect(tail.length / head.length).toBeGreaterThan(1.7);
+            expect(tail.length / head.length).toBeLessThan(2.3);
+        } finally {
+            spill.mockRestore();
+        }
+    });
+
+    it('folds a progress bar to its last frame and keeps the lines around it (#1629)', () => {
+        const bar = Array.from({ length: 400 }, (_, i) => `Downloading ${i / 4}% [${'#'.repeat(i / 20)}]`).join('\r');
+        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue({ path: '/tmp/o.log', lines: 404, bytes: 12201 });
+        try {
+            const { stdout } = cleanToolResult('Bash', { stdout: `start\n${bar}\nunpacked 12 files\nerror: disk full\n`, stderr: '' }) as { stdout: string };
+            // All of the text around the bar, then where the redraws are.
+            const [shown, marker] = stdout.split('\n...[alma compacted 12');
+            expect(shown).toBe(
+                `start\n...[alma compacted 399 earlier redraws of this line]...\nDownloading 99.75% [${'#'.repeat(19)}]\nunpacked 12 files\nerror: disk full\n`
+            );
+            expect(marker).toContain('Full output (404 lines, 12201 bytes) saved to /tmp/o.log.');
+        } finally {
+            spill.mockRestore();
+        }
+        // Lines that only share a carriage return are lines.
+        expect(cleanToolResult('Bash', { stdout: 'alpha\rbeta\rgamma\rdelta\repsilon', stderr: '' })).toEqual({
+            stdout: 'alpha\nbeta\ngamma\ndelta\nepsilon',
+            stderr: '',
+        });
+    });
+
+    it('archives all of a stream the tool itself had clipped (#1629)', () => {
+        const saved: string[] = [];
+        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockImplementation(({ content }) => {
+            saved.push(content);
+            return { path: '/tmp/o.log', lines: 1, bytes: 1 };
+        });
+        try {
+            const stdout = Array.from({ length: 20_000 }, (_, i) => `line ${i}`).join('\n');
+            const result = keepFullOutput({ stdout: clipOutputForModel(stdout).text, stderr: '' }, { stdout, stderr: '' });
+            const cleaned = cleanToolResult('Bash', result) as { stdout: string };
+            expect(new Set(saved)).toEqual(new Set([stdout]));
+            expect(cleaned.stdout).not.toContain('elided from the middle');
+            expect(cleaned.stdout.endsWith('line 19999')).toBe(true);
+        } finally {
+            spill.mockRestore();
+        }
     });
 
     it('caps a runaway run_script stdout instead of sending megabytes to the model', () => {

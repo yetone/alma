@@ -76,6 +76,8 @@ internal object SymIcons {
     /** SF `folder`: a tab, a body and the inner flap line (Lucide's has no flap); traced from iOS, 16×13pt at 15pt. */
     /** SF `tray`: an in-tray, sloped sides over a box, a notch in its lip. */
     val Tray: ImageVector by lazy { icon("tray") { s("M2.85 12L6.0 6.4Q6.5 5.45 7.6 5.45L16.4 5.45Q17.5 5.45 18.0 6.4L21.15 12L21.15 16.2A2.35 2.35 0 0 1 18.8 18.55L5.2 18.55A2.35 2.35 0 0 1 2.85 16.2ZM2.85 12L8.6 12Q9.2 12 9.4 12.6A2.7 2.7 0 0 0 14.6 12.6Q14.8 12 15.4 12L21.15 12") } }
+    /** SF `cup.and.saucer`: a round-bottomed cup, its ear, the saucer's line. */
+    val CupAndSaucer: ImageVector by lazy { icon("cup.and.saucer") { s("M4.5 5L16.5 5L16.5 11.5A5 5 0 0 1 11.5 16.5L9.5 16.5A5 5 0 0 1 4.5 11.5ZM16.5 7L18 7A2.5 2.5 0 0 1 18 12L16.5 12M3 20L18 20") } }
     val Folder: ImageVector by lazy { icon("folder") { s("M3.19 15.93L3.19 6.76A1.78 1.78 0 0 1 4.98 4.98L8.07 4.98Q8.79 4.98 9.26 5.57L10.1 6.47L18.66 6.47A2.14 2.14 0 0 1 20.81 8.61L20.81 15.93A2.86 2.86 0 0 1 17.95 18.78L6.05 18.78A2.86 2.86 0 0 1 3.19 15.93ZM5.46 9.14L18.66 9.14") } }
     val FolderFill: ImageVector by lazy { icon("FolderFill") { f("M20.03 20.774L20.464 20.735L21.034 20.575L21.476 20.35L21.825 20.09L22.129 19.779L22.458 19.287L22.629 18.886L22.745 18.404L22.775 18L22.768 7.813L22.691 7.323L22.486 6.768L22.262 6.394L21.94 6.017L21.606 5.738L21.09 5.448L20.677 5.309L20.248 5.237L12.111 5.225L11.722 5.171L11.464 5.058L11.173 4.822L10.142 3.326L9.706 2.869L9.363 2.624L9.126 2.496L8.733 2.344L8.321 2.253L7.93 2.225L4 2.225L3.596 2.255L3.172 2.352L2.768 2.514L2.394 2.738L2.017 3.06L1.738 3.394L1.448 3.91L1.309 4.323L1.232 4.813L1.225 18L1.295 18.618L1.448 19.09L1.738 19.606L2.06 19.983L2.524 20.35L2.91 20.552L3.382 20.705L3.813 20.768Z") } }
     /** SF `folder.badge.plus`: the folder, its top-right corner given to a
@@ -100,6 +102,8 @@ internal object SymIcons {
     val HandPointUp: ImageVector by lazy { icon("hand.point.up.left") { s("M22 14A8 8 0 0 1 14 22M18 11L18 10A2 2 0 0 0 14 10M14 10L14 9A2 2 0 0 0 10 9L10 10M10 9.5L10 4A2 2 0 0 0 6 4L6 14M18 11A2 2 0 1 1 22 11L22 14A8 8 0 0 1 14 22L12 22C9.2 22 7.5 21.14 6.01 19.66L2.41 16.06A2 2 0 0 1 5.24 13.24L7 15") } }
     /** SF `timer`: a dial with its crown and one hand. */
     val Timer: ImageVector by lazy { icon("timer") { s("M10 2L14 2M12 14L15 11M4 14A8 8 0 1 0 20 14A8 8 0 1 0 4 14Z") } }
+    /** SF `alarm`: a clock with its two bells and feet. */
+    val AlarmClock: ImageVector by lazy { icon("alarm") { s("M4 13A8 8 0 1 0 20 13A8 8 0 1 0 4 13ZM12 9L12 13L14 15M5 3L2 6M22 6L19 3M6.38 18.7L4 21M17.64 18.67L20 21") } }
     /** SF `waveform.path.ecg`: a heartbeat trace. */
     val Ecg: ImageVector by lazy { icon("waveform.path.ecg") { s("M2 12L6 12L9 4L15 20L18 12L22 12") } }
     /** SF `point.3.connected.trianglepath.dotted`: three nodes joined in a triangle. */
@@ -161,6 +165,8 @@ internal object SymIcons {
         f("M9.8 11.75A1.9 1.9 0 1 0 13.6 11.75A1.9 1.9 0 1 0 9.8 11.75Z")
     } }
     val Image: ImageVector by lazy { icon("image") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM7 9A2 2 0 1 0 11 9A2 2 0 1 0 7 9ZM21 15L17.914 11.914A2 2 0 0 0 15.086 11.914L6 21") } }
+    val Film: ImageVector by lazy { icon("film") { s("M5 3L19 3A2 2 0 0 1 21 5L21 19A2 2 0 0 1 19 21L5 21A2 2 0 0 1 3 19L3 5A2 2 0 0 1 5 3ZM7 3L7 21M3 7.5L7 7.5M3 12L21 12M3 16.5L7 16.5M17 3L17 21M17 7.5L21 7.5M17 16.5L21 16.5") } }
+    val CircleArrowDown: ImageVector by lazy { icon("circle-arrow-down") { s("M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM12 8L12 16M8 12L12 16L16 12") } }
     val Users: ImageVector by lazy { icon("users") { s("M16 21L16 19A4 4 0 0 0 12 15L6 15A4 4 0 0 0 2 19L2 21M16 3.128A4 4 0 0 1 16 10.872M22 21L22 19A4 4 0 0 0 19 15.13M5 7A4 4 0 1 0 13 7A4 4 0 1 0 5 7Z") } }
     val CircleUserRound: ImageVector by lazy { icon("circle-user-round") { s("M17.925 20.056A6 6 0 0 0 6.074 20.057M8 11A4 4 0 1 0 16 11A4 4 0 1 0 8 11ZM2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z") } }
     val Menu: ImageVector by lazy { icon("menu") { s("M4 5L20 5M4 12L20 12M4 19L20 19") } }

@@ -33,6 +33,42 @@ If something is missing, send the card back with a note, and the same agent carr
 
 With **Auto-run** on, the top card in To do starts by itself. A new board runs up to 5 cards at once. You can change that in the board's settings, or turn it off so that cards start only when you move them. If cards in one repository get in each other's way, turn on **A Git worktree for each card** under Advanced in the board's settings, and each card works in a worktree and a branch of its own.
 
+### Autopilot
+
+Press **Autopilot** on a card and its agent works in rounds. After each round Alma runs the check itself and decides by the result, not by what the agent says. Follow it under **Runs** on the board.
+
+**What counts as passing**
+
+- With only a verification command: the run ends when the command passes (exit code 0). With several parallel branches, the first one to pass wins.
+- With a **target metric**: each round is compared with the best so far. A better one is kept, a worse one goes back to the last kept version, until the target is met or a limit is reached.
+- With **independent code review** on, another model has to approve the change too.
+
+A finished card stops in **Review**. You press merge or open a PR; Alma never merges by itself.
+
+With the check set to **AI Auto**, Alma picks a command from your project and the task, and tries it once before using it. With **Custom** you write it.
+
+#### Frozen paths
+
+Frozen paths are files the agent must not edit, so that it can't "pass" by changing the tests or the check itself. Set the card's check to **Custom** to see the field. For example:
+
+```
+*_test.go, **/*_test.go, scripts/verify.sh, go.mod
+```
+
+- Separate them with commas. Paths start at the top of the repository. `*` matches any name in one folder level, `**` any number of levels. So `*_test.go` covers only the test files at the top, and `**/*_test.go` those in every folder.
+- A round that touches a frozen file fails at once, before the check runs. The edit is not undone for the agent: it is told which file it was, and no later round counts until it has put the file back.
+- **Nothing is frozen unless you say so.** If you wrote your own check script, freeze the script too. With AI Auto, the AI may freeze the tests when the task is about performance; don't count on it for other tasks.
+
+#### When it stops by itself
+
+| Limit | When left empty |
+| --- | --- |
+| Attempts | 30, all parallel branches together |
+| Cost | $20, estimated at API prices; 0 for no limit |
+| Time | No limit |
+
+It also stops and waits for you when every branch has failed 5 times in a row.
+
 ## Legion
 
 Legion is a standing roster of agents. Each has a name, a role and a record. A few of them make a **squad**, which belongs to one project.

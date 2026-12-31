@@ -211,7 +211,7 @@ func Register(reg *router.Registry, deps RoutesDeps) {
 	})
 
 	reg.Handle("GET", "/api/bots/templates", Group, false, func(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
-		httpx.JSON(w, r, http.StatusOK, map[string]any{"templates": bots.ListTemplates()})
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"templates": bots.ListTemplates(), "roles": ListRoles()})
 		return nil
 	})
 

@@ -56,15 +56,27 @@ enum NotifyPrefs {
         return v
     }
 
-    /// The `notify` object of the push registration.
-    static func body(_ v: Values, mirrors: [String], lang: String) -> JSONValue {
-        .object([
+    /// How a computer keeps this phone up with its inbox (`InboxPush`).
+    enum Inbox: String, Sendable {
+        /// Its number goes on the icon as it is: the phone's only computer.
+        case count
+        /// The app is woken, and adds it to the other computers'.
+        case wake
+
+        static func of(computers: Int, shown: Bool) -> Inbox? { !shown || computers == 0 ? nil : computers == 1 ? .count : .wake }
+    }
+
+    /// The `notify` object of the push registration. `inbox` nil: none kept.
+    static func body(_ v: Values, mirrors: [String], lang: String, inbox: Inbox? = nil) -> JSONValue {
+        var o: [String: JSONValue] = [
             "level": .string(v.level.rawValue),
             "sound": .bool(v.sound),
             "batch": .number(Double(v.batch)),
             "mirrors": .array(mirrors.map(JSONValue.string)),
             "lang": .string(lang),
-        ])
+        ]
+        if let inbox { o["inbox"] = .string(inbox.rawValue) }
+        return .object(o)
     }
 
     /// The Herdr Core id of every paired computer: each one's own panes

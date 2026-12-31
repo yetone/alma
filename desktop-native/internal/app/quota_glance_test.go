@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"io"
@@ -486,6 +487,90 @@ func TestQuotaNoRoom(t *testing.T) {
 	if !tt.HasText("80%") {
 		t.Errorf("room for one: %q", tt.Texts())
 	}
+}
+
+// The pills' labels make way for the figures, and where not one fits the
+// first account's icon is left, which opens the panel: a chat archived in a
+// narrow sidebar took the figures away (X: @Coffee12s, #1473).
+func TestQuotaBesideArchived(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage(prev) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/quotas" {
+			w.Write([]byte(quotaTestReply(time.Now())))
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	store, path := filepath.Join(t.TempDir(), "local.json"), cvLocalPath
+	cvLocalPath = func() string { return store }
+	t.Cleanup(func() { localFiles.flush(); cvLocalPath = path })
+	for _, width := range []float32{200, 226, 260, 320} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			env := newHdtLayoutHarness(t, 1200, &hdtLayoutHost{}, true, width)
+			a, tt := env.a, env.tt
+			a.client = api.NewClient(srv.URL)
+			frames := func(n int) {
+				for range n {
+					env.step(16 * time.Millisecond)
+					tt.Frame()
+					time.Sleep(time.Millisecond)
+				}
+			}
+			for i := 0; i < 400 && quotaTestLabel(tt) == ""; i++ {
+				frames(1)
+			}
+			if quotaTestLabel(tt) == "" {
+				t.Fatalf("no figures before a chat is archived: %q", tt.Texts())
+			}
+			a.threads = append(a.threads, api.Thread{ID: "put-away", Title: "Put away", UpdatedAt: time.Now().Format(time.RFC3339),
+				Metadata: json.RawMessage(`{"gtdStatus":"archived"}`)})
+			a.sidebarMode = "chrono"
+			frames(30)
+			if len(tt.FindAll("Archived 1")) == 0 {
+				t.Fatalf("no Archived in the foot: %q", tt.Texts())
+			}
+			label := quotaTestLabel(tt)
+			if label == "" {
+				t.Fatalf("a chat archived, and nothing of the quota is left: %q", tt.Texts())
+			}
+			for range 10 { // the labels don't come and go
+				frames(1)
+				if quotaTestLabel(tt) != label {
+					t.Fatal("the foot flips from frame to frame")
+				}
+			}
+			if name := os.Getenv("ALMA_SHOTS"); name != "" {
+				f, err := os.Create(filepath.Join(name, fmt.Sprintf("quota-archived-%v.png", width)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if err := png.Encode(f, tt.Image()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			frames(20)
+			if !a.sb.quota.open || !tt.HasText("Quota left") {
+				t.Errorf("a click opens no panel: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+// quotaTestLabel is the label of the foot's quota button, "" without one.
+func quotaTestLabel(tt *ui.Tester) string {
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, "Quota left: ") {
+			return s
+		}
+	}
+	return ""
 }
 
 func TestQuotaResetTime(t *testing.T) {

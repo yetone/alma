@@ -116,6 +116,7 @@ type Session struct {
 	currentModelID    string
 	activePrompts     int
 	lastActiveAt      time.Time
+	workedAt          time.Time     // last sign of work between prompts: a background process seen, or the agent speaking
 	baseline          *baselineRead // per-turn baseline for Stop
 	sessionBaseline   *baselineRead // initial session baseline preserved across turns for idle-reap bg check
 	turnThread        string        // the in-flight Alma turn's thread and message
@@ -127,6 +128,7 @@ type Session struct {
 	ctxUsedOK bool
 	// liveCtxUsed is the latest matching main-session usage_update.used (never a child's).
 	liveCtxUsed int
+	said        asideWords // said between prompts, not in the chat yet
 }
 
 // LiveContextUsed returns the latest matching main-session usage_update.used.
@@ -763,21 +765,39 @@ func formatBackgroundProcesses(procs []ProcessInfo) string {
 	return strings.Join(parts, ", ")
 }
 
+// worked notes a sign of work between prompts (see ReapIdle).
+func (s *Session) worked(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.activePrompts == 0 && at.After(s.workedAt) {
+		s.workedAt = at
+	}
+}
+
 // ReapIdle is reapIdleSessions: kills agents idle past AcpIdleTTL and the
 // oldest idle ones beyond AcpMaxIdleSessions, never one with a prompt in
 // flight or active turn-spawned background worker processes still alive under
-// its process tree. Returns the keys reaped.
+// its process tree. The idle time starts again once such a process has ended,
+// and when the agent speaks by itself: that is when it reports what the
+// process found (postmortem 811). Returns the keys reaped.
 func (m *Manager) ReapIdle(now time.Time) []string {
 	type entry struct {
-		s    *Session
-		last time.Time
+		s            *Session
+		last, worked time.Time
+	}
+	// rested is when e last did anything, prompt or background work.
+	rested := func(e entry) time.Time {
+		if e.worked.After(e.last) {
+			return e.worked
+		}
+		return e.last
 	}
 	m.mu.Lock()
 	var idle []entry
 	for _, s := range m.sessions {
 		s.mu.Lock()
 		if s.activePrompts == 0 {
-			idle = append(idle, entry{s, s.lastActiveAt})
+			idle = append(idle, entry{s, s.lastActiveAt, s.workedAt})
 		}
 		s.mu.Unlock()
 	}
@@ -794,8 +814,10 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 	anyEligible := false
 	needProcs := false
 	for i, e := range idle {
+		// Looked at from half the time on, so that a process which ends just
+		// before the time is up has been seen.
 		idleFor := now.Sub(e.last)
-		if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
+		if idleFor >= ttl/2 || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
 			anyEligible = true
 		}
 		if e.s.hasSessionBaseline() && e.s.Agent.Pid() > 0 {
@@ -819,6 +841,7 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 			if pid > 0 {
 				if base := e.s.sessionBaselineOf(); base != nil {
 					if bg := BackgroundProcesses(m.d.Host.GOOS, pid, base, table); len(bg) > 0 {
+						e.s.worked(now)
 						idleFor := now.Sub(e.last)
 						if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
 							m.d.Log("[ACP] Deferring idle reap of %s (idle %ds): %d background process(es) still running (%s)",
@@ -832,8 +855,9 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 		}
 	}
 
+	sort.SliceStable(trulyIdle, func(i, j int) bool { return rested(trulyIdle[i]).Before(rested(trulyIdle[j])) })
 	for i, e := range trulyIdle {
-		idleFor := now.Sub(e.last)
+		idleFor := now.Sub(rested(e))
 		overCap := len(trulyIdle)-i > maxIdle && idleFor >= AcpMinIdleForCap
 		if !overCap && idleFor < ttl {
 			continue
@@ -844,7 +868,7 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 			continue
 		}
 		e.s.mu.Lock()
-		stillIdle := e.s.activePrompts == 0 && e.s.lastActiveAt.Equal(e.last)
+		stillIdle := e.s.activePrompts == 0 && e.s.lastActiveAt.Equal(e.last) && e.s.workedAt.Equal(e.worked)
 		e.s.mu.Unlock()
 		if !stillIdle {
 			m.mu.Unlock()

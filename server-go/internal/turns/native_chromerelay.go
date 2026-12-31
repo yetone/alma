@@ -60,9 +60,10 @@ func chromeRelayRun(ctx context.Context, h ChromeRelayHost, kind string, in *jsj
 }
 
 // chromeRelayScreenshotModelOutput is ChromeRelayScreenshot's toModelOutput:
-// the preview as a JPEG with its caption, else the error. A string (the
-// vision gate's reason) is the text itself.
-func chromeRelayScreenshotModelOutput(out any) provider.ToolResultOutput {
+// the preview as a JPEG with its caption, for a model confirmed to see images
+// (modelCanSeeImages), else the caption and imageNotLoadedNotice, else the
+// error. A string (the vision gate's reason) is the text itself.
+func chromeRelayScreenshotModelOutput(out any, visionInput *bool) provider.ToolResultOutput {
 	o, ok := out.(*jsjson.Object)
 	if !ok || o == nil {
 		s, _ := out.(string)
@@ -71,12 +72,20 @@ func chromeRelayScreenshotModelOutput(out any) provider.ToolResultOutput {
 	get := func(k string) any { v, _ := o.Get(k); return v }
 	image, _ := get("image_base64").(string)
 	if jsTruthy(get("success")) && image != "" {
-		caption := "Chrome tab screenshot (" + jsTemplateField(o, "width") + "x" + jsTemplateField(o, "height") +
-			", resized to 1024px wide for context) - " + jsTemplateField(o, "title") + " (" + jsTemplateField(o, "url") +
+		size := "Chrome tab screenshot (" + jsTemplateField(o, "width") + "x" + jsTemplateField(o, "height")
+		rest := ") - " + jsTemplateField(o, "title") + " (" + jsTemplateField(o, "url") +
 			"). Full resolution saved at: " + jsTemplateField(o, "full_image_path")
+		if visionInput == nil || !*visionInput {
+			notice := toolImageNoticeUnconfirmed
+			if visionInput != nil {
+				notice = toolImageNoticeUnsupported
+			}
+			return provider.ToolResultOutput{Type: "text", Value: size + rest + "\n" + notice}
+		}
+		caption := size + ", resized to 1024px wide for context" + rest
 		return provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
 			{Type: "text", Text: caption},
-			{Type: "file", Data: provider.DataFromBase64(image), MediaType: "image/jpeg"},
+			{Type: "file", Data: provider.DataFromBase64(image), MediaType: "image/jpeg", Filename: o.GetString("full_image_path")},
 		}}
 	}
 	if e, ok := get("error").(string); ok && e != "" {

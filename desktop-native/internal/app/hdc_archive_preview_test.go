@@ -290,10 +290,8 @@ func TestHdsArchiveReadOnlyPreview(t *testing.T) {
 	a.hds.arch.open = false
 	settle()
 
-	// 5. Pagination: clicking "Load earlier messages" fetches before=100 and prepends.
-	if err := tt.Click("Load earlier messages"); err != nil {
-		t.Fatalf("click Load earlier messages: %v", err)
-	}
+	// 5. Pagination: this one fits its pane, so the page before=100 comes by
+	//    itself, with nothing to press.
 	waitFor("earlier message loaded", func() bool { return tt.HasText("Earlier setup question") })
 	mu.Lock()
 	gotBefore := false

@@ -60,13 +60,21 @@ func (a *App) hdcFileLinkTarget(dest string, l ui.Element) {
 	if sel.Remote || sel.Machine != "" {
 		if abs, line, col, ok := a.hdcRemoteFilePath(dest, sel); ok {
 			l.LinkTarget(hdcMenuLink(abs, line, col))
-			l.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"))
+			if hdcFileNamed(dest) {
+				l.Tooltip(abs)
+				a.sheetPointed(l, abs)
+			} else {
+				l.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"))
+			}
 		}
 		return
 	}
 	if abs, line, col, _ := hdcFileLinkPathIn(dest, a.hdcLinkDirs(sel), hdcHome()); abs != "" {
 		l.LinkTarget(hdcMenuLink(abs, line, col))
-		if hdcPreviewsInDock(abs) {
+		if hdcFileNamed(dest) {
+			l.Tooltip(abs) // the text is its name alone
+			a.sheetPointed(l, abs)
+		} else if hdcPreviewsInDock(abs) {
 			l.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Preview in sidebar"))
 		}
 	}

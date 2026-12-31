@@ -157,7 +157,7 @@ type inlineParser struct {
 	noDollar, noParen, noBracket int
 	// openMath is where $$ opens math that nothing closes, or -1, and hide
 	// a bracket healing leaves out, as the text of a link being written;
-	// openDollar is where a single $ opens math (ExtDollarMath) that
+	// openDollar is where a single $ opens math (ExtDollarMath, ExtDollarTeX) that
 	// nothing closes up to the end of the text, or -1.
 	openMath, hide, openDollar int
 	labels                     []string
@@ -664,7 +664,7 @@ func (ip *inlineParser) parseDollar() bool {
 		return true
 	}
 	if ip.ext&ExtDollarMath == 0 {
-		return false
+		return ip.ext&ExtDollarTeX != 0 && ip.parseDollarTeX()
 	}
 	// A dollar followed by a space is no math.
 	if start+1 >= len(s) || s[start+1] == ' ' || s[start+1] == '\t' || s[start+1] == '\n' {
@@ -707,6 +707,79 @@ func (ip *inlineParser) parseDollar() bool {
 	}
 	if ip.openDollar < 0 && !money {
 		ip.openDollar = start
+	}
+	return false
+}
+
+// parseDollarTeX reads TeX between single dollar signs at pos, as
+// ExtDollarTeX has it.
+func (ip *inlineParser) parseDollarTeX() bool {
+	s, start := ip.s, ip.pos
+	if start+1 >= len(s) || isSpaceOrTab(s[start+1]) || s[start+1] == '\n' {
+		return false
+	}
+	if start > 0 && (isWordByte(s[start-1]) || s[start-1] == '$') {
+		return false // US$5, a$b
+	}
+	j := start + 1
+	defer func() { ip.d.steps += j - start }()
+	for ; j < len(s) && s[j] != '\n'; j++ {
+		switch s[j] {
+		case '\\':
+			j++
+		case '`':
+			return false // a code span starts before anything closes
+		case '$':
+			if isSpaceOrTab(s[j-1]) || j+1 < len(s) && (isWordByte(s[j+1]) || s[j+1] == '$') || !texEvident(s[start+1:j], true) {
+				return false
+			}
+			n := ip.newNode(Math, s[start+1:j], start, j+1)
+			ip.appendChild(0, n)
+			ip.pos = j + 1
+			return true
+		}
+	}
+	// Not closed yet: TeX being written shows as math once it is clear,
+	// unless it starts as an amount of money does.
+	if j >= len(s) && ip.openDollar < 0 && !isASCIIDigit(s[start+1]) && texEvident(s[start+1:], false) {
+		ip.openDollar = start
+	}
+	return false
+}
+
+// isWordByte reports whether c is an ASCII letter, a digit or _.
+func isWordByte(c byte) bool { return isASCIILetter(c) || isASCIIDigit(c) || c == '_' }
+
+// texEvident reports whether t can only be TeX: it has a command, as \pi
+// or \{, a superscript, or a subscript of a single letter or a group: an _
+// after a longer name is part of it, as in PATH_A. While t is still being
+// written it may be a shell variable, as x_1 is, or a Windows path, as
+// env:APPDATA\x is: a plain subscript and a backslash after a name or a
+// drive tell nothing yet.
+func texEvident(t string, closed bool) bool {
+	for i := 0; i < len(t); i++ {
+		// letters is the length of the run of letters before i, up to 3.
+		letters := 0
+		for letters < 3 && letters < i && isASCIILetter(t[i-1-letters]) {
+			letters++
+		}
+		if i+1 >= len(t) || isSpaceOrTab(t[i+1]) {
+			continue
+		}
+		switch t[i] {
+		case '\\':
+			path := !closed && (letters >= 3 || i > 0 && t[i-1] == ':')
+			if !path && (isASCIILetter(t[i+1]) || strings.IndexByte("{}|,;!", t[i+1]) >= 0) {
+				return true
+			}
+			i++
+		case '^':
+			return true
+		case '_':
+			if letters == 1 && (i == 1 || t[i-2] != '_') && (closed || t[i+1] == '{') || i > 0 && (t[i-1] == '}' || t[i-1] == ')') {
+				return true
+			}
+		}
 	}
 	return false
 }

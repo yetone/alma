@@ -74,6 +74,9 @@ data class AppSettings(
     /** Settings → General → Features to show: the ids unchecked there
      *  (general.hiddenFeatures; settings/Features.kt). */
     val hiddenFeatures: List<String> = emptyList(),
+    /** A tapped notification opens its message in the inbox, not its chat
+     *  (general.unreadOpens, "chat" | "inbox"). */
+    val unreadOpensInbox: Boolean = false,
     /** Settings → General → Models → Tool Model (toolModel.model) and Live
      *  translation's own (liveTranslation.model), null when none is set
      *  (settings/BackgroundModel.kt). */
@@ -105,6 +108,7 @@ data class AppSettings(
             almaEnabled = (json?.get("general")?.get("almaEnabled")?.bool ?: true) ||
                 json?.get("general")?.get("herdrEnabled")?.bool == false,
             hiddenFeatures = json?.get("general")?.get("hiddenFeatures")?.array?.mapNotNull { it.string } ?: emptyList(),
+            unreadOpensInbox = json?.get("general")?.get("unreadOpens")?.string == "inbox",
             toolModel = json?.get("toolModel")?.get("model")?.string?.ifEmpty { null },
             translationModel = json?.get("liveTranslation")?.get("model")?.string?.ifEmpty { null },
         )
@@ -282,6 +286,9 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 
     suspend fun setHiddenFeatures(ids: List<String>): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("general" to JsonValue.of("hiddenFeatures" to ids)))).json)
+
+    suspend fun setUnreadOpens(inbox: Boolean): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", JsonValue.of("general" to JsonValue.of("unreadOpens" to if (inbox) "inbox" else "chat")))).json)
 
     suspend fun setBackgroundModel(kind: me.yetone.alma.settings.BackgroundModel, id: String?): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", kind.body(id))).json)
@@ -839,11 +846,14 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
             return null
         }
 
+        /** The route that serves the computer's file at [path], as it is written: a `%` in a name is its own. */
+        fun fileRoute(path: String): String = "/api/files-abs-binary?path=${encode(path)}"
+
         private val DRIVE = Regex("^[A-Za-z]:[\\\\/]")
 
         /**
          * The computer's file an image src names: `file:///Users/a/x.png`,
-         * `/Users/a/x.png` or `C:\a\x.png`, percent-decoded (Markdown hands
+         * `/Users/a/x.png`, `~/x.png` or `C:\a\x.png`, percent-decoded (Markdown hands
          * the src over as a URL, so spaces and CJK names arrive encoded). Null
          * for backend routes (`/api/…`) and remote URLs.
          */
@@ -858,6 +868,8 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
                     percentDecoded(src.drop(if (src.lowercase().startsWith("file://")) 7 else 5))
                 }
                 if (path.isEmpty()) return null
+                // file:///~/x, as a reply writes one in the person's own folder.
+                if (path.startsWith("/~/") || path.startsWith("/~\\")) return path.drop(1)
                 // file:///C:/x → C:/x
                 if (path.startsWith("/") && DRIVE.containsMatchIn(path.drop(1))) path = path.drop(1)
                 if (host.isNotEmpty() && host != "localhost") return "//$host$path"
@@ -868,7 +880,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
             if (src.startsWith("/")) return percentDecoded(src)
             // `C:\a\x.png` reaches here as `C:%5Ca%5Cx.png`.
             val d = percentDecoded(src)
-            return if (DRIVE.containsMatchIn(d)) d else null
+            return if (DRIVE.containsMatchIn(d) || d.startsWith("~/") || d.startsWith("~\\")) d else null
         }
 
         /** `%XX` sequences decoded as UTF-8 (`+` stays a plus); the input unchanged if one is malformed. */

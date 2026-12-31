@@ -129,6 +129,7 @@ export const screenshotTool = tool({
                         type: 'file' as const,
                         data: { type: 'data' as const, data: output.image_base64 },
                         mediaType: 'image/jpeg',
+                        ...(output.full_image_path ? { filename: output.full_image_path } : {}),
                     },
                 ],
             };

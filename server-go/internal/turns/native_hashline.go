@@ -563,6 +563,16 @@ func (w *nativeWorkspace) editHashline(in *jsjson.Object, resolved string) (any,
 	if strings.Contains(orig, "\r\n") {
 		final = strings.ReplaceAll(final, "\n", "\r\n")
 	}
+	diff, ok := editDiff(norm, r.lines, func(line string, n int) (string, bool) {
+		h, ok := hashLine(n, line)
+		return strconv.Itoa(n) + "#" + h, ok
+	})
+	if !ok {
+		return nil, errNativeFallback
+	}
+	if diff != "" {
+		diff = "\nThe change, with the file's current LINE#ID tags:\n" + diff
+	}
 	if err := w.writeAll(resolved, []byte(final), false); err != nil {
 		return nil, errNativeFallback
 	}
@@ -575,7 +585,7 @@ func (w *nativeWorkspace) editHashline(in *jsjson.Object, resolved string) (any,
 	if len(r.warnings) > 0 {
 		warn = "\nWarnings: " + strings.Join(r.warnings, "; ")
 	}
-	out := jsjson.Obj("result", "Applied "+strconv.Itoa(r.editsAfter)+" edit(s) to "+w.rel(resolved)+" (net "+sign+strconv.Itoa(added)+" lines)"+warn, "changed", true)
+	out := jsjson.Obj("result", "Applied "+strconv.Itoa(r.editsAfter)+" edit(s) to "+w.rel(resolved)+" (net "+sign+strconv.Itoa(added)+" lines)"+warn+diff, "changed", true)
 	if r.firstLine > 0 {
 		out.Set("firstChangedLine", float64(r.firstLine))
 	}

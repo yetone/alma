@@ -308,6 +308,12 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 					code = link
 				}
 				a.mobileRelayLinkRow(c, p, st, code)
+			} else if !status.Enabled {
+				// Another computer's page sends its reader here for the link.
+				sRowOf(c.Key("mr-link-off"), p, sRowSpec{
+					title: T("settings.mobileRelay.pairingLink", "Pairing link"),
+					desc:  T("settings.mobileRelay.pairingLinkOff", "Turn on Use Alma from your phone to get the link that connects another computer to this one."),
+				})
 			}
 		})
 	})

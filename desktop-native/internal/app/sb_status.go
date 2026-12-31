@@ -437,7 +437,7 @@ func (a *App) sbStatusRow(c *ui.Context, p *theme.Palette, r sbStatusRow) {
 		if r.kids > 0 { // lead_nest.go: its rows fold under it
 			fold = func() {
 				var over bool
-				foldClicked, over = a.sbNestFold(c, id, fg)
+				foldClicked, over = a.sbNestFold(c, id, r.kids, fg)
 				acts = a.sbFoldStill("st"+id, over, acts)
 			}
 		}

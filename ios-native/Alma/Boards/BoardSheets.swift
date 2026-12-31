@@ -1010,7 +1010,12 @@ struct BoardSettingsSheet: View {
             f["verify"] = .null
         }
         if autopilotOn || board?.autopilot != nil {
-            f["autopilot"] = BoardAutopilotPolicy(enabled: autopilotOn, keepOrRevert: keepOrRevert ? true : nil, tracksCount: tracksCount).json
+            // The limits have no field here: what the computer set stays.
+            var policy = board?.autopilot ?? BoardAutopilotPolicy(enabled: autopilotOn)
+            policy.enabled = autopilotOn
+            policy.keepOrRevert = keepOrRevert ? true : nil
+            policy.tracksCount = tracksCount
+            f["autopilot"] = policy.json
         }
         let cwd = workspace.isEmpty ? (Optional(folder).trimmedNonEmpty ?? "") : ""
         let m = Optional(model).trimmedNonEmpty ?? ""

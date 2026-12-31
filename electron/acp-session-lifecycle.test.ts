@@ -331,9 +331,15 @@ describe('idle reaping', () => {
             expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
             expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
 
-            // Once the background job exits, the next reap reclaims the idle agent.
+            // The background job exits: the agent hears of it and reports, so its idle
+            // time starts here, not at the last prompt (postmortem 811).
             currentTable = baseTable;
-            expect(await acpSessionManager.reapIdleSessions()).toEqual(['bg-job:codex']);
+            vi.advanceTimersByTime(5000);
+            expect(await acpSessionManager.reapIdleSessions()).toEqual([]);
+            expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(true);
+            // The manager's own timer may get there first.
+            vi.advanceTimersByTime(ACP_IDLE_TTL_MS);
+            await acpSessionManager.reapIdleSessions();
             expect(acpSessionManager.hasSession('bg-job', 'codex')).toBe(false);
         } finally {
             logSpy.mockRestore();

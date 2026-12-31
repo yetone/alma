@@ -307,6 +307,13 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 	if word != "" && about != "" {
 		about += ", "
 	}
+	place := ch.workspace
+	if t := n3aHerdrDoing(st, pane, title); t != "" && !gone {
+		if place != "" {
+			place += " · "
+		}
+		place += t
+	}
 	label := title
 	if !gone {
 		label = i18n.T("chat.herdrChat.open", "Open {{title}}", "title", title)
@@ -315,7 +322,8 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 		mark:   func() { hdsAgentMarkSized(c, p, agent, replyMark, false) },
 		title:  title,
 		tip:    func(t ui.Element) { szTitleTip(c, p, t, title) },
-		place:  ch.workspace,
+		place:  place,
+		voice:  true,
 		label:  label,
 		about:  about + word,
 		closed: gone,
@@ -326,6 +334,19 @@ func (a *App) n3aHerdrCard(c *ui.Context, p *theme.Palette, ch n3aHerdrChat, hos
 	if replyRowView(c, p, it) {
 		a.hdsOpenPane(host, ch.paneID)
 	}
+}
+
+// n3aHerdrDoing is what the chat's latest turn is about, "" when nothing says
+// so or the chat is already called that.
+func n3aHerdrDoing(st *herdr.State, pane *herdr.Pane, title string) string {
+	if pane == nil || st == nil {
+		return ""
+	}
+	t := strings.Join(strings.Fields(pane.TurnTitle), " ")
+	if t == "" || strings.HasPrefix(t, "<") || strings.EqualFold(t, title) {
+		return ""
+	}
+	return t
 }
 
 // n3aHerdrWord is how the chat stands: what its agent is doing, or when a

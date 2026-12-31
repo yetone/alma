@@ -65,6 +65,9 @@ type TurnMessagesResult struct {
 	// injection, matching Node's turn.analysisMessages for pre-turn tool,
 	// memory, and skill analysis.
 	RawPrompt []*jsonx.Object
+	// UserMeta is the row metadata of the last message the user wrote in the
+	// list (nil: none): what its send carried, on a retry too.
+	UserMeta *jsonx.Object
 }
 
 // ErrTurnMessagesNode wraps why a turn's messages stay Node's.
@@ -174,7 +177,14 @@ func TurnMessages(ctx context.Context, db *sql.DB, threadID string, in TurnHisto
 	if err != nil {
 		return nil, err
 	}
-	return &TurnMessagesResult{Messages: out, Thread: t, Prompt: msgs, RawPrompt: rawPrompt}, nil
+	res := &TurnMessagesResult{Messages: out, Thread: t, Prompt: msgs, RawPrompt: rawPrompt}
+	for i := len(eff) - 1; i >= 0; i-- {
+		if eff[i].role == "user" {
+			res.UserMeta = eff[i].meta
+			break
+		}
+	}
+	return res, nil
 }
 
 func isSettledOrRunningToolPart(part any) bool {

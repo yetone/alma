@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -71,8 +72,14 @@ type Manager struct {
 	runs      map[string]*RunState // keyed by cardID
 	byPane    map[string]paneRef   // paneID -> {cardID, trackID}
 	verifying map[string]bool      // cardID:trackID currently inside verify cycle
-	wg        sync.WaitGroup
+	// measuredAt is when the watchdog last asked what a run's agents spent.
+	measuredAt map[string]time.Time
+	landing    landChecks
+	wg         sync.WaitGroup
 }
+
+// costEvery is how often the watchdog asks what a running card has spent.
+const costEvery = 45 * time.Second
 
 type paneRef struct {
 	cardID  string
@@ -94,6 +101,8 @@ func NewManager(baseDir string, runner Runner, now func() time.Time) *Manager {
 		runs:      map[string]*RunState{},
 		byPane:    map[string]paneRef{},
 		verifying: map[string]bool{},
+
+		measuredAt: map[string]time.Time{},
 	}
 	if baseDir != "" {
 		m.loadAll()
@@ -347,6 +356,8 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 		NextQueue: []NextIdea{},
 		StartedAt: now,
 		UpdatedAt: now,
+
+		CostTracked: true,
 	}
 	bumpETag(run)
 
@@ -361,15 +372,16 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 	}
 	m.runs[in.CardID] = run
 	m.saveRunLocked(run)
+	out := cloneRun(run) // provisionRun writes run from here on
 	m.mu.Unlock()
 
-	m.emitChanged(run.BoardID, run.CardID, "track", run.ETag)
+	m.emitChanged(out.BoardID, out.CardID, "track", out.ETag)
 
 	// Provision baseline + tracks asynchronously so HTTP responds promptly.
 	m.goAsync(func() {
-		m.provisionRun(context.WithoutCancel(ctx), run.CardID, in, wtCfg)
+		m.provisionRun(context.WithoutCancel(ctx), out.CardID, in, wtCfg)
 	})
-	return cloneRun(run), nil
+	return out, nil
 }
 
 func defaultTrackLabel(agent, model string, n int) string {
@@ -440,11 +452,11 @@ func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput
 		r.BestAttemptID = att.ID
 		r.UpdatedAt = m.nowISO()
 		bumpETag(r)
-		dir := m.runDir(r.BoardID, r.CardID)
+		dir, etag := m.runDir(r.BoardID, r.CardID), r.ETag
 		m.saveRunLocked(r)
 		m.mu.Unlock()
 		appendAttempt(dir, att)
-		m.emitChanged(in.BoardID, cardID, "attempt", r.ETag)
+		m.emitChanged(in.BoardID, cardID, "attempt", etag)
 	} else {
 		m.mu.Lock()
 		if r := m.runs[cardID]; r != nil {
@@ -941,6 +953,7 @@ func (m *Manager) finishAttempt(
 	if wtCfg != nil {
 		preserve = append(preserve, wtCfg.Symlinks...)
 	}
+	m.measureCost(ctx, cardID)
 
 	m.mu.Lock()
 	r := m.runs[cardID]
@@ -954,6 +967,8 @@ func (m *Manager) finishAttempt(
 		return
 	}
 
+	att.CostUSD = math.Max(0, tr.CostUSD-tr.CostCounted)
+	tr.CostCounted = tr.CostUSD
 	r.TotalAttempts++
 	tr.Attempts++
 	tr.ConsecutiveNoOps = 0
@@ -1050,6 +1065,7 @@ func (m *Manager) finishAttempt(
 	stopBudget, escalateBudget, stopReason := CheckStopReason(r, m.now())
 
 	var nextPrompt, paneID string
+	var toInterrupt []string
 	var notifyTitle, notifyBody string
 	notifyUrgent := false
 	var finishedStatus, finishedSummary string
@@ -1079,10 +1095,13 @@ func (m *Manager) finishAttempt(
 		notifyBody = r.StatusReason
 		notifyUrgent = true
 
+	case stopBudget && escalateBudget && r.Status == "needs_you":
+		// Another track met the limit first, and the user has been told.
+		tr.State = "escalated"
+
 	case stopBudget:
 		if escalateBudget {
-			r.Status = "needs_you"
-			tr.State = "escalated"
+			toInterrupt = escalateRun(r, tr.ID)
 			notifyUrgent = true
 			notifyTitle = r.CardTitle + " paused (needs you)"
 		} else {
@@ -1142,6 +1161,7 @@ func (m *Manager) finishAttempt(
 
 	m.emitChanged(bid, cardID, "attempt", etag)
 
+	m.interruptPanes(ctx, toInterrupt)
 	if nextPrompt != "" && paneID != "" && m.runner != nil {
 		if err := m.runner.SendPrompt(ctx, paneID, nextPrompt); err != nil {
 			log.Printf("[autopilot] nudge %s failed: %v", paneID, err)
@@ -1155,7 +1175,119 @@ func (m *Manager) finishAttempt(
 	}
 }
 
+// costRunner is a Runner that can tell what an agent has spent.
+type costRunner interface {
+	// TrackCost is what the session in a pane has spent since a time, in USD
+	// at API prices, and which session that is; ok false when it can't be told.
+	TrackCost(ctx context.Context, paneID, computerID string, since time.Time) (usd float64, session string, ok bool)
+}
+
+// measureCost brings the run's cost up to date. The agents' session files
+// are read outside the lock.
+func (m *Manager) measureCost(ctx context.Context, cardID string) {
+	cr, ok := m.runner.(costRunner)
+	if !ok {
+		return
+	}
+	type ask struct{ trackID, pane, computer string }
+	var asks []ask
+	m.mu.Lock()
+	r := m.runs[cardID]
+	if r == nil {
+		m.mu.Unlock()
+		return
+	}
+	runID := r.ID
+	since, err := time.Parse(time.RFC3339, r.StartedAt)
+	for _, tr := range r.Tracks {
+		if tr.PaneID != "" {
+			asks = append(asks, ask{tr.ID, tr.PaneID, tr.ComputerID})
+		}
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return
+	}
+	type spent struct {
+		trackID, session string
+		usd              float64
+	}
+	var got []spent
+	for _, q := range asks {
+		if usd, session, ok := cr.TrackCost(ctx, q.pane, q.computer, since); ok && usd > 0 {
+			got = append(got, spent{q.trackID, session, usd})
+		}
+	}
+	if len(got) == 0 {
+		return
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r = m.runs[cardID]; r == nil || r.ID != runID {
+		return
+	}
+	for _, g := range got {
+		tr := findTrack(r, g.trackID)
+		if tr == nil || tr.Spend[g.session] >= g.usd {
+			continue
+		}
+		if tr.Spend == nil {
+			tr.Spend = map[string]float64{}
+		}
+		tr.Spend[g.session] = g.usd
+	}
+	total := 0.0
+	for _, tr := range r.Tracks {
+		tr.CostUSD = 0
+		for _, v := range tr.Spend {
+			tr.CostUSD += v
+		}
+		total += tr.CostUSD
+	}
+	if total == r.CostUSD {
+		return
+	}
+	if !r.CostTracked {
+		// Begun before this was measured: what it had spent by then is not
+		// held against it.
+		r.CostTracked = true
+		r.CostBase = total
+	}
+	r.CostUSD = total
+	r.UpdatedAt = m.nowISO()
+	bumpETag(r)
+	m.saveRunLocked(r)
+	m.emitChanged(r.BoardID, r.CardID, "progress", r.ETag)
+}
+
+// escalateRun leaves the whole run to the user: every track stops where it
+// is. It returns the panes whose agents are still at work; except is the
+// track whose agent has just ended its turn.
+func escalateRun(r *RunState, except string) (panes []string) {
+	r.Status = "needs_you"
+	for _, tr := range r.Tracks {
+		if tr.State == "editing" && tr.ID != except && tr.PaneID != "" {
+			panes = append(panes, tr.PaneID)
+		}
+		tr.State = "escalated"
+	}
+	return panes
+}
+
+func (m *Manager) interruptPanes(ctx context.Context, panes []string) {
+	if m.runner == nil {
+		return
+	}
+	for _, p := range panes {
+		if err := m.runner.Interrupt(ctx, p); err != nil {
+			log.Printf("[autopilot] interrupt %s failed: %v", p, err)
+		}
+	}
+}
+
 func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string) {
+	m.measureCost(ctx, cardID)
 	m.mu.Lock()
 	r := m.runs[cardID]
 	if r == nil {
@@ -1169,8 +1301,15 @@ func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string
 	}
 	tr.ConsecutiveNoOps++
 	var nudge string
+	var toInterrupt []string
 	escalate := false
-	if tr.ConsecutiveNoOps >= 3 {
+	title := r.CardTitle + " needs attention"
+	if r.Status == "running" && r.CostLimitReached() {
+		_, _, r.StatusReason = CheckStopReason(r, m.now())
+		toInterrupt = escalateRun(r, tr.ID)
+		title = r.CardTitle + " paused (needs you)"
+		escalate = true
+	} else if tr.ConsecutiveNoOps >= 3 {
 		tr.State = "escalated"
 		tr.Error = "Stopped 3 times without code changes"
 		r.Status = "needs_you"
@@ -1194,12 +1333,13 @@ func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string
 	r.UpdatedAt = m.nowISO()
 	bumpETag(r)
 	m.saveRunLocked(r)
-	bid, title, reason, etag := r.BoardID, r.CardTitle, r.StatusReason, r.ETag
+	bid, reason, etag := r.BoardID, r.StatusReason, r.ETag
 	m.mu.Unlock()
 
 	m.emitChanged(bid, cardID, "track", etag)
+	m.interruptPanes(ctx, toInterrupt)
 	if escalate && m.runner != nil {
-		m.runner.Notify(ctx, bid, cardID, title+" needs attention", reason, true)
+		m.runner.Notify(ctx, bid, cardID, title, reason, true)
 		return
 	}
 	if nudge != "" && paneID != "" && m.runner != nil {
@@ -1237,8 +1377,12 @@ func (m *Manager) ResumeRun(ctx context.Context, cardID string) (*RunState, erro
 		m.mu.Unlock()
 		return nil, errors.New("no run for card " + cardID)
 	}
+	if r.CostLimitReached() {
+		// Going on after the limit grants the same amount again.
+		r.CostBase = r.CostUSD
+	}
 	r.Status = "running"
-	r.StatusReason = ""
+	r.StatusReason, r.LandedCheck = "", ""
 	var toWake []struct{ pane, text string }
 	ledger := RenderSharedLedger(r, readAttempts(m.runDir(r.BoardID, r.CardID), 40), "", m.now())
 	for _, tr := range r.Tracks {
@@ -1460,13 +1604,19 @@ func (m *Manager) LandRun(ctx context.Context, cardID, trackID, strategy string,
 	for _, wt := range others {
 		_ = RemoveTrackWorktree(ctx, repoRoot, wt)
 	}
+	isPR := strings.EqualFold(strategy, "pr")
+	recheck := !isPR && !landedAsVerified(ctx, repoRoot, branch)
 
 	m.mu.Lock()
 	if r2 := m.runs[cardID]; r2 != nil {
-		if strings.EqualFold(strategy, "pr") {
+		recheck = recheck && strings.TrimSpace(r2.Verify.Command) != ""
+		if isPR {
 			r2.LandedPR = res
 		} else {
-			r2.LandedCommit = res
+			r2.LandedCommit, r2.LandedCheck = res, ""
+		}
+		if recheck {
+			r2.LandedCheck, r2.StatusReason = landedRunning, "Verifying what was landed"
 		}
 		r2.Status = "completed"
 		if r2.FinishedAt == "" {
@@ -1478,6 +1628,9 @@ func (m *Manager) LandRun(ctx context.Context, cardID, trackID, strategy string,
 		m.emitChanged(r2.BoardID, cardID, "done", r2.ETag)
 	}
 	m.mu.Unlock()
+	if recheck {
+		m.checkLanded(cardID, res)
+	}
 
 	return map[string]any{"ok": true, "branch": branch, "strategy": strategy, "result": res}, nil
 }
@@ -1517,7 +1670,13 @@ func (m *Manager) WatchdogTick(ctx context.Context) {
 	}
 	now := m.now()
 	var toInterrupt []struct{ cardID, trackID, paneID string }
-	var toFinish []struct{ bid, cid, title, reason, summary, etag string }
+	type ended struct {
+		bid, cid, title, reason, summary, etag string
+		escalate                               bool
+		panes                                  []string
+	}
+	var toFinish []ended
+	var toMeasure []string
 
 	m.mu.Lock()
 	for _, r := range m.runs {
@@ -1525,27 +1684,28 @@ func (m *Manager) WatchdogTick(ctx context.Context) {
 			continue
 		}
 		if stop, escalate, reason := CheckStopReason(r, now); stop {
+			var panes []string
 			if escalate {
-				r.Status = "needs_you"
+				panes = escalateRun(r, "")
 			} else {
 				r.Status = "completed"
 				r.FinishedAt = m.nowISO()
-			}
-			r.StatusReason = reason
-			for _, tr := range r.Tracks {
-				if escalate {
-					tr.State = "escalated"
-				} else {
+				for _, tr := range r.Tracks {
 					tr.State = "done"
 				}
 			}
+			r.StatusReason = reason
 			r.UpdatedAt = m.nowISO()
 			bumpETag(r)
 			m.saveRunLocked(r)
-			toFinish = append(toFinish, struct{ bid, cid, title, reason, summary, etag string }{
-				r.BoardID, r.CardID, r.CardTitle, reason, m.morningDigestLine(r), r.ETag,
+			toFinish = append(toFinish, ended{
+				r.BoardID, r.CardID, r.CardTitle, reason, m.morningDigestLine(r), r.ETag, escalate, panes,
 			})
 			continue
+		}
+		if now.Sub(m.measuredAt[r.CardID]) >= costEvery {
+			m.measuredAt[r.CardID] = now
+			toMeasure = append(toMeasure, r.CardID)
 		}
 
 		timeout := r.Policy.EffectiveAttemptTimeout()
@@ -1585,7 +1745,22 @@ func (m *Manager) WatchdogTick(ctx context.Context) {
 			_ = m.runner.Interrupt(ctx, it.paneID)
 		}
 	}
+	// What the agents spend while they work: the next tick stops a run that
+	// has reached its limit.
+	if _, ok := m.runner.(costRunner); ok {
+		for _, id := range toMeasure {
+			m.goAsync(func() { m.measureCost(context.WithoutCancel(ctx), id) })
+		}
+	}
 	for _, fin := range toFinish {
+		if fin.escalate {
+			m.emitChanged(fin.bid, fin.cid, "needs_you", fin.etag)
+			m.interruptPanes(ctx, fin.panes)
+			if m.runner != nil {
+				m.runner.Notify(ctx, fin.bid, fin.cid, fin.title+" paused (needs you)", fin.reason+" · "+fin.summary, true)
+			}
+			continue
+		}
 		m.emitChanged(fin.bid, fin.cid, "done", fin.etag)
 		if m.runner != nil {
 			m.runner.OnRunFinished(fin.bid, fin.cid, "completed", fin.summary)
@@ -1658,6 +1833,9 @@ func (m *Manager) loadAll() {
 			var r RunState
 			if json.Unmarshal(raw, &r) != nil || r.CardID == "" {
 				continue
+			}
+			if r.LandedCheck == landedRunning { // its check went with the last process
+				r.LandedCheck, r.StatusReason = "", ""
 			}
 			m.runs[r.CardID] = &r
 			if r.Status == "running" {

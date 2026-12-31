@@ -55,6 +55,9 @@ struct AppSettings: Sendable, Equatable {
     /// Settings → General → Features to show: the ids unchecked there
     /// (general.hiddenFeatures; Settings/Features.swift).
     var hiddenFeatures: [String]
+    /// Where an unread message opens: its chat, or its card in the inbox
+    /// (general.unreadOpens, "chat" | "inbox").
+    var unreadOpensInbox: Bool
     /// The model for titles, memory and the other background tasks, and the
     /// one agents' replies are translated with, as "providerId:modelId"; nil:
     /// none set (Settings/BackgroundModel.swift).
@@ -86,6 +89,7 @@ struct AppSettings: Sendable, Equatable {
         herdrEnabled = json?["general"]?["herdrEnabled"]?.bool ?? true
         almaEnabled = (json?["general"]?["almaEnabled"]?.bool ?? true) || !herdrEnabled
         hiddenFeatures = json?["general"]?["hiddenFeatures"]?.array?.compactMap(\.string) ?? []
+        unreadOpensInbox = json?["general"]?["unreadOpens"]?.string == "inbox"
         toolModel = json?[BackgroundModel.tool.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
         translationModel = json?[BackgroundModel.translation.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -808,13 +812,17 @@ final class AlmaAPI: Sendable {
     /// connected clients read host files with. The phone can't open the
     /// Mac's paths itself; asked for one as a backend path it got a 404.
     static func backendImagePath(for src: String) -> String? {
-        if let file = macFilePath(of: src) {
-            let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=#?%"))
-            return "/api/files-abs-binary?path=\(file.addingPercentEncoding(withAllowedCharacters: allowed) ?? file)"
-        }
+        if let file = macFilePath(of: src) { return fileRoute(file) }
         if let path = localPath(of: src) { return path }
         if src.hasPrefix("/") && !src.hasPrefix("//") { return src }
         return nil
+    }
+
+    /// The route that serves the file at `path` on the computer, `~/…` too:
+    /// only that computer knows where its home is.
+    static func fileRoute(_ path: String) -> String {
+        let allowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&+=#?%"))
+        return "/api/files-abs-binary?path=\(path.addingPercentEncoding(withAllowedCharacters: allowed) ?? path)"
     }
 
     /// The Mac file an image src names: `file:///Users/a/x.png`,
@@ -844,12 +852,14 @@ final class AlmaAPI: Sendable {
             if path.isEmpty { return nil }
             // file:///C:/x → C:/x
             if path.hasPrefix("/"), hasDrivePrefix(path.dropFirst()) { path.removeFirst() }
+            // file:///~/x → ~/x (ReplyPaths.address)
+            if path.hasPrefix("/~/") { path.removeFirst() }
             if !host.isEmpty, host != "localhost" { return "//\(host)\(path)" }
             return path
         }
         if src.hasPrefix("//") { return nil } // protocol-relative remote URL
         if src.hasPrefix("/api/") || src.hasPrefix("/ws/") { return nil }
-        if src.hasPrefix("/") { return decoded(src) }
+        if src.hasPrefix("/") || src.hasPrefix("~/") { return decoded(src) }
         // `C:\a\x.png` reaches here as `C:%5Ca%5Cx.png`.
         let d = decoded(src)
         if hasDrivePrefix(d) { return d }

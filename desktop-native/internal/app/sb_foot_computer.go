@@ -60,6 +60,8 @@ type footHost struct {
 	pending string // the one being opened
 	all     bool   // every computer at once is shown
 	tight   bool   // its name gives way to the quota (footHostYield)
+	mark    bool   // no room for any of it: its icon alone
+	off     bool   // hidden, by the features to show (footHostOff)
 	open    *bool
 	pres    *presence
 	reg     *herdr.Registry
@@ -80,24 +82,33 @@ func (f *footHost) label() string {
 	return hdsHostName(f.cur)
 }
 
-// bare is the button as an icon: with little room, this computer (or all of
-// them) goes without its name; another keeps what fits of it.
+// bare is the button as an icon: this computer, or all of them, is an icon
+// as the foot's others are (X: @LockUrLep); another says which it is, as far
+// as its name fits.
 func (f *footHost) bare() *ui.SVG {
 	switch {
-	case !f.tight:
-		return nil
 	case f.all:
 		return hdsILayers
 	case f.cur == nil || !f.cur.Remote:
+		return hdsIMonitor
+	case f.mark:
+		if l := hdsLookOf(f.cur); l != nil && l.icon != nil {
+			return l.icon
+		}
 		return hdsIMonitor
 	}
 	return nil
 }
 
 // footHostYield decides whether the name gives way, in a foot with room for
-// that much besides: only where one more figure of the quota fits for it.
+// that much besides: where one more figure of the quota fits for it, or
+// where the name itself does not fit (it ran into the chevron).
 func (a *App) footHostYield(c *ui.Context, f *footHost, q *quotaFrom, room float32) {
-	f.tight = false
+	f.tight, f.mark = false, false
+	f.mark = room < f.width(c)
+	if f.mark {
+		return
+	}
 	whole := a.quotaRoomFor(c, q, room-f.width(c))
 	f.tight = true
 	f.tight = a.quotaRoomFor(c, q, room-f.width(c)) > whole
@@ -105,6 +116,9 @@ func (a *App) footHostYield(c *ui.Context, f *footHost, q *quotaFrom, room float
 
 // width is the room the button takes, for what shares the foot.
 func (f *footHost) width(c *ui.Context) float32 {
+	if f.off {
+		return 0
+	}
 	if f.bare() != nil {
 		return 2*footBarePad + 14 + 3 + 11
 	}
@@ -123,14 +137,25 @@ func (f *footHost) maxW() float32 {
 	return footHostMaxW
 }
 
+// footHostOff reports whether the button is one of the hidden features
+// (X: @LockUrLep) and cur is this computer: from another one, the button is
+// the way back, so there it stays.
+func (a *App) footHostOff(cur *herdr.Host) bool {
+	return !a.featOn(featComputers) && (cur == nil || !cur.Remote)
+}
+
 // footComputer draws the button and, while open, its menu.
 func (a *App) footComputer(c *ui.Context, p *theme.Palette, f footHost) {
+	if f.off {
+		*f.open = false
+		return
+	}
 	label := f.label()
 	b := ui.ButtonBase(c.Key(f.key)).Height(iconBtn).MinWidth(0).MaxWidth(f.maxW()).Shrink(1).Gap(4).Radius(mgRowRadius).Padding(0, 7).
 		AlignItems(ui.Center).Label(label)
 	bare := f.bare()
 	if l := hdsLookOf(f.cur); !f.all && l != nil && l.text != "" {
-		if f.tight {
+		if f.tight || f.mark {
 			szTitleTip(c, p, b, label+" · "+l.text)
 		} else {
 			szTitleTip(c, p, b, l.text)
@@ -146,7 +171,7 @@ func (a *App) footComputer(c *ui.Context, p *theme.Palette, f footHost) {
 	b.Transition(colorFade(hoverDuration))
 	fg = fadeColor(b, fgKey{}, fg, hoverDuration)
 	if bare != nil {
-		b.Gap(3).Padding(0, footBarePad)
+		b.Gap(3).Padding(0, footBarePad).Justify(ui.Center) // its air gives way first in a full foot
 	}
 	b.Children(func() {
 		if bare != nil {
@@ -312,6 +337,7 @@ func (a *App) hdsFootHost(sel hdsSel) footHost {
 	}
 	route := a.cvRoute()
 	if hdsSideOf(route) != hdsSideScreen {
+		f.off = a.footHostOff(f.cur) && !f.all
 		return f
 	}
 	f.all, f.setAll, f.picked = false, nil, ""
@@ -359,6 +385,7 @@ func (a *App) rcFootHost() (footHost, bool) {
 			r.rcPreload()
 			r.hdsLoadMachines(r.hdsLocal())
 		},
+		off:    a.footHostOff(cur) && !r.rcAllOn() && r.rc.pending == "",
 		count:  r.rcUnread,
 		all:    r.rcAllOn(),
 		setAll: func() { r.rcSetAll(true) }, // rc_allhosts.go

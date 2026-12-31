@@ -982,6 +982,8 @@
 "Mon" = "월";
 "Monthly on the %@" = "매월 %@";
 "New chat" = "새 채팅";
+"Use all skills again" = "모든 Skill 다시 사용";
+"This chat uses only %@" = "이 대화는 %@만 사용해요";
 "No matches for /%@" = "/%@ 검색 결과가 없어요";
 "No voice from the Mac (HTTP %lld)" = "Mac에서 음성을 받지 못했어요(HTTP %lld)";
 "Nothing matches “%@”" = "\"%@\" 검색 결과가 없어요";
@@ -1079,6 +1081,8 @@
 
 "Worked for %@" = "%@ 동안 작업함";
 "Copied" = "복사됨";
+"Wrap lines" = "줄 바꿈";
+"Don't wrap lines" = "줄 바꿈 안 함";
 "Chat deleted" = "채팅을 삭제했어요";
 "%lld chats deleted" = "채팅 %lld개를 삭제했어요";
 "Chat archived" = "채팅을 아카이브했어요";
@@ -2254,6 +2258,7 @@
 "Color (#hex)" = "색상 (#hex)";
 "Accent color (#hex)" = "강조 색상 (#hex)";
 "Role / description" = "역할 / 설명";
+"Role file" = "역할 파일";
 "Model override (optional)" = "모델 직접 지정 (선택)";
 "Daily budget USD (empty = inherit)" = "일일 예산 USD (비워 두면 상속)";
 "Group Chat Memberships" = "참여 중인 그룹 채팅";
@@ -2425,7 +2430,7 @@
 "Daily Notes" = "일일 노트";
 "A few times a day %@ looks around and texts you when something is worth saying." = "%@ 봇이 하루에 몇 번 둘러보고, 할 말이 있으면 메시지를 보내요.";
 "Plays the video" = "동영상을 재생해요";
-"Fold a Lead's chats under it" = "Lead의 채팅을 Lead 아래에 접기";
+"Fold child chats under their main chat" = "하위 채팅을 상위 채팅 아래에 접기";
 "Show its threads" = "스레드 표시";
 "Hide its threads" = "스레드 숨기기";
 
@@ -2658,3 +2663,31 @@
 "All caught up" = "모두 확인했습니다";
 "Show All" = "모두 보기";
 "Another workspace needs you" = "다른 워크스페이스에서 확인이 필요합니다";
+"inbox.decide" = "결정 필요";
+"inbox.review" = "읽을 항목";
+"inbox.previous" = "이전 항목";
+"inbox.next" = "다음 항목";
+"Congrats, you're all done" = "축하해요, 할 일이 없어요";
+"Time for a cup of tea" = "느긋하게 차 한잔하세요";
+"Mark All Read" = "모두 읽음으로 표시";
+"Asks for permission" = "권한을 요청했어요";
+"Asks you something" = "질문이 있어요";
+"Stopped with an error" = "오류로 멈췄어요";
+"It finished without saying anything." = "아무 말 없이 끝났어요.";
+"“%@” read" = "“%@” 읽음";
+"%lld read" = "%lld개 읽음";
+"Keep Unread" = "읽지 않음으로 유지";
+"Don't Answer" = "답하지 않기";
+"Send, Then the Next" = "보내고 다음으로";
+"Done, Then the Next" = "완료하고 다음으로";
+"No longer in the inbox" = "더 이상 Inbox에 없어요";
+"%@ can't be reached. This is as it was last seen." = "%@에 연결할 수 없어요. 마지막으로 확인한 내용이에요.";
+"Personal bot" = "개인 봇";
+"That turn is over. Your answer goes out as a new message." = "해당 턴이 끝났어요. 답변은 새 메시지로 전송돼요.";
+"That turn is over, so this can no longer be answered." = "해당 턴이 끝나서 더 이상 답할 수 없어요.";
+"This one can only be answered in its chat." = "이 항목은 원래 채팅에서만 답할 수 있어요.";
+"Unsorted" = "미분류";
+"Nothing open" = "열린 항목 없음";
+"Tapping an Unread Message" = "읽지 않은 메시지를 탭하면";
+"Opens the Chat" = "채팅 열기";
+"Shows It in the Inbox" = "Inbox에서 보기";

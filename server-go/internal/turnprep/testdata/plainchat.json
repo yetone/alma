@@ -26,6 +26,11 @@
         "plain": false
     },
     {
+        "name": "a skill named with /",
+        "req": { "toolKeys": [], "enabledMCPServerIds": [], "namedSkillIds": ["pdf"] },
+        "plain": false
+    },
+    {
         "name": "Claude after an MCP call",
         "req": { "toolKeys": [], "enabledMCPServerIds": [], "claude": true, "messages": [{}, { "parts": [{ "type": "dynamic-tool" }] }] },
         "plain": false

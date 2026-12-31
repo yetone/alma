@@ -46,6 +46,63 @@ func (s *Service) NoticePost(ctx context.Context, threadID, text, noticeID strin
 			return "", ErrCronPostDefer
 		}
 	}
+	return s.postAtEnd(ctx, db, threadID, text, uiID, push, func(metadata *jsonx.Object) (string, error) {
+		if meta == nil {
+			meta = jsonx.NewObject()
+		}
+		metadata.Set("personal", meta)
+		if bid, _ := meta.Val("botId").(string); bid != "" && s.BotAuthorByID != nil {
+			if ba := s.BotAuthorByID(ctx, bid); ba != nil {
+				metadata.Set("botAuthor", ba)
+			}
+		} else if s.ThreadBotAuthor != nil {
+			if ba := s.ThreadBotAuthor(ctx, threadID); ba != nil {
+				metadata.Set("botAuthor", ba)
+			}
+		}
+		quote, why := normalizeReplyTo(replyTo)
+		if why != "" {
+			return "", ErrCronPostDefer
+		}
+		if existingID, gen, matched := noticeBurstDuplicate(ctx, db, threadID, text); gen {
+			return "", ErrCronPostDefer
+		} else if matched {
+			log.Printf("[personal-go] notice in thread %s: burst-deduplicated identical notice (existing row %s)", threadID, existingID)
+			return existingID, nil
+		}
+		if quote != nil {
+			metadata.Set("replyTo", quote)
+		}
+		return "", nil
+	})
+}
+
+// AgentPost puts what an ACP agent said between two turns at the end of the
+// thread as a message of its own. The id is "" when the thread is gone or
+// busy.
+func (s *Service) AgentPost(ctx context.Context, threadID, text string, push func(ctx context.Context, typ string, data any) error) (string, error) {
+	if s.Busy == nil || s.BeginWrite == nil || s.Reindex == nil || push == nil {
+		return "", ErrCronPostDefer
+	}
+	db, err := s.db()
+	if err != nil {
+		return "", ErrCronPostDefer
+	}
+	return s.postAtEnd(ctx, db, threadID, text, "", push, func(metadata *jsonx.Object) (string, error) {
+		if s.ThreadBotAuthor != nil {
+			if ba := s.ThreadBotAuthor(ctx, threadID); ba != nil {
+				metadata.Set("botAuthor", ba)
+			}
+		}
+		return "", nil
+	})
+}
+
+// postAtEnd writes one assistant message at the end of the thread's active
+// path, indexes and broadcasts it. fill completes its metadata, or names the
+// row that already says this.
+func (s *Service) postAtEnd(ctx context.Context, db *sql.DB, threadID, text, uiID string,
+	push func(ctx context.Context, typ string, data any) error, fill func(metadata *jsonx.Object) (string, error)) (string, error) {
 	var one int
 	switch err := db.QueryRowContext(ctx, `SELECT 1 FROM "chat_threads" WHERE "id" = ?`, threadID).Scan(&one); {
 	case errors.Is(err, sql.ErrNoRows):
@@ -62,32 +119,9 @@ func (s *Service) NoticePost(ctx context.Context, threadID, text, noticeID strin
 	}
 	defer end()
 
-	if meta == nil {
-		meta = jsonx.NewObject()
-	}
 	metadata := jsonx.NewObject()
-	metadata.Set("personal", meta)
-	if bid, _ := meta.Val("botId").(string); bid != "" && s.BotAuthorByID != nil {
-		if ba := s.BotAuthorByID(ctx, bid); ba != nil {
-			metadata.Set("botAuthor", ba)
-		}
-	} else if s.ThreadBotAuthor != nil {
-		if ba := s.ThreadBotAuthor(ctx, threadID); ba != nil {
-			metadata.Set("botAuthor", ba)
-		}
-	}
-	quote, why := normalizeReplyTo(replyTo)
-	if why != "" {
-		return "", ErrCronPostDefer
-	}
-	if existingID, gen, matched := noticeBurstDuplicate(ctx, db, threadID, text); gen {
-		return "", ErrCronPostDefer
-	} else if matched {
-		log.Printf("[personal-go] notice in thread %s: burst-deduplicated identical notice (existing row %s)", threadID, existingID)
-		return existingID, nil
-	}
-	if quote != nil {
-		metadata.Set("replyTo", quote)
+	if same, err := fill(metadata); err != nil || same != "" {
+		return same, err
 	}
 	if uiID == "" {
 		uiID = dbrow.NewID()

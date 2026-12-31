@@ -23,6 +23,22 @@ type Event struct {
 	Key, State         string // working, blocked, finished, failed, old
 	At                 int64  // Unix ms
 	MessageID, Preview string
+	// HeldAt and HeldPreview are the reply that was still unread as the next
+	// round began: an agent is woken by a task it left running many times an
+	// hour, and what it said before is there to be read all the same.
+	HeldAt      int64
+	HeldPreview string
+}
+
+// Unread is the reply to be read in e and when it came, at=0 for none.
+func (e Event) Unread() (at int64, preview string) {
+	switch e.State {
+	case "finished", "failed":
+		return e.At, e.Preview
+	case "working", "blocked":
+		return e.HeldAt, e.HeldPreview
+	}
+	return 0, ""
 }
 
 // Mark is what the user did with a chat here. Read is a time: what finished
@@ -59,7 +75,9 @@ var tables = []string{
 		state TEXT NOT NULL,
 		at INTEGER NOT NULL,
 		message_id TEXT NOT NULL DEFAULT '',
-		preview TEXT NOT NULL DEFAULT ''
+		preview TEXT NOT NULL DEFAULT '',
+		held_at INTEGER NOT NULL DEFAULT 0,
+		held_preview TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE TABLE IF NOT EXISTS attention_marks (
 		key TEXT PRIMARY KEY,
@@ -92,6 +110,11 @@ func (s *Store) db(ctx context.Context) (*sql.DB, error) {
 		if _, err := db.ExecContext(ctx, q); err != nil {
 			return nil, err
 		}
+	}
+	// Migration: a table made before these columns gets them. An error is one
+	// that has them.
+	for _, c := range []string{`held_at INTEGER NOT NULL DEFAULT 0`, `held_preview TEXT NOT NULL DEFAULT ''`} {
+		_, _ = db.ExecContext(ctx, `ALTER TABLE attention_events ADD COLUMN `+c)
 	}
 	// What was asked before this start waits for nobody. An approval's
 	// command is gone with its turn, so there is nothing left to allow.
@@ -144,7 +167,7 @@ func (s *Store) Events(ctx context.Context) (map[string]Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT key, state, at, message_id, preview FROM attention_events`)
+	rows, err := db.QueryContext(ctx, `SELECT key, state, at, message_id, preview, held_at, held_preview FROM attention_events`)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +175,7 @@ func (s *Store) Events(ctx context.Context) (map[string]Event, error) {
 	out := map[string]Event{}
 	for rows.Next() {
 		var e Event
-		if err := rows.Scan(&e.Key, &e.State, &e.At, &e.MessageID, &e.Preview); err != nil {
+		if err := rows.Scan(&e.Key, &e.State, &e.At, &e.MessageID, &e.Preview, &e.HeldAt, &e.HeldPreview); err != nil {
 			return nil, err
 		}
 		out[e.Key] = e
@@ -167,8 +190,8 @@ func (s *Store) Event(ctx context.Context, key string) (Event, error) {
 		return Event{}, err
 	}
 	e := Event{}
-	err = db.QueryRowContext(ctx, `SELECT key, state, at, message_id, preview FROM attention_events WHERE key = ?`, key).
-		Scan(&e.Key, &e.State, &e.At, &e.MessageID, &e.Preview)
+	err = db.QueryRowContext(ctx, `SELECT key, state, at, message_id, preview, held_at, held_preview FROM attention_events WHERE key = ?`, key).
+		Scan(&e.Key, &e.State, &e.At, &e.MessageID, &e.Preview, &e.HeldAt, &e.HeldPreview)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = nil
 	}
@@ -176,9 +199,10 @@ func (s *Store) Event(ctx context.Context, key string) (Event, error) {
 }
 
 func (s *Store) SetEvent(ctx context.Context, e Event) error {
-	return s.exec(ctx, `INSERT INTO attention_events (key, state, at, message_id, preview) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET state = excluded.state, at = excluded.at, message_id = excluded.message_id, preview = excluded.preview`,
-		e.Key, e.State, e.At, e.MessageID, e.Preview)
+	return s.exec(ctx, `INSERT INTO attention_events (key, state, at, message_id, preview, held_at, held_preview) VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET state = excluded.state, at = excluded.at, message_id = excluded.message_id, preview = excluded.preview,
+			held_at = excluded.held_at, held_preview = excluded.held_preview`,
+		e.Key, e.State, e.At, e.MessageID, e.Preview, e.HeldAt, e.HeldPreview)
 }
 
 func (s *Store) DropEvent(ctx context.Context, key string) error {

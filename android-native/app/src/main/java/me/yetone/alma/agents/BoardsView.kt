@@ -1592,7 +1592,9 @@ internal fun BoardSettingsSheet(
                 put("verify", null)
             }
             if (autopilotOn || board?.autopilot != null) {
-                put("autopilot", BoardAutopilotPolicy(enabled = autopilotOn, keepOrRevert = if (keepOrRevert) true else null, tracksCount = tracksCount).toMap())
+                // The limits have no field here: what the computer set stays.
+                put("autopilot", (board?.autopilot ?: BoardAutopilotPolicy(enabled = autopilotOn))
+                    .copy(enabled = autopilotOn, keepOrRevert = if (keepOrRevert) true else null, tracksCount = tracksCount).toMap())
             }
             // The server finds the folder; send it only when it means something:
             // on for a new board, changed for an existing one.

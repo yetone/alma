@@ -59,13 +59,12 @@ func (a *App) cmpFork(key string) {
 	a.showToast(i18n.T("chat.sideChat.needsMessage", "Send a first message to open a side chat."))
 }
 
-// cmpSkillCommand turns "/name rest" into "<name> rest", with the
-// selection that picks the skill (changed: it was not picked yet), when
-// name is an enabled skill's.
-func (a *App) cmpSkillCommand(key, text string) (out string, sel cmpSel, changed, ok bool) {
+// cmpSkillCommand turns "/name rest" into "<name> rest" when name is an
+// enabled skill's: the message names it, and the chat's selection stays.
+func (a *App) cmpSkillCommand(key, text string) (out string, ok bool) {
 	trim := strings.TrimLeftFunc(text, unicode.IsSpace)
 	if !strings.HasPrefix(trim, "/") {
-		return text, sel, false, false
+		return text, false
 	}
 	end := strings.IndexFunc(trim, unicode.IsSpace)
 	if end < 0 {
@@ -76,49 +75,21 @@ func (a *App) cmpSkillCommand(key, text string) (out string, sel cmpSel, changed
 		name = name[len(name)-len(n):]
 	}
 	if name == "" || a.cmpCmdOwned(key, name) {
-		return text, sel, false, false
+		return text, false
 	}
 	for _, sk := range a.cmp.skillList {
 		if !sk.Enabled || !strings.EqualFold(sk.Name, name) {
 			continue
 		}
-		cur := a.cmpSkills(key)
-		sel = cmpSel{ids: []string{sk.ID}}
-		if !cur.auto {
-			sel.ids = append([]string{}, cur.ids...)
-			if !cmpHasID(sel.ids, sk.ID) {
-				sel.ids = append(sel.ids, sk.ID)
-			}
-		}
-		changed = cur.auto || !cmpHasID(cur.ids, sk.ID)
 		rest := strings.TrimSpace(trim[end:])
 		tok := "<" + sk.Name + ">"
 		switch {
 		case rest == "":
-			out = tok
+			return tok, true
 		case cmpHasToken(rest, tok):
-			out = rest
-		default:
-			out = tok + " " + rest
+			return rest, true
 		}
-		return out, sel, changed, true
+		return tok + " " + rest, true
 	}
-	return text, sel, false, false
-}
-
-// cmpSkillCommandSend picks the skill and sends the message once the
-// thread holds the pick: the server reads a thread's skills when the turn
-// starts, so a send that went ahead of the save would run without it.
-func (a *App) cmpSkillCommandSend(key, text string, sel cmpSel) {
-	a.cmp.skills[key] = &sel
-	cl := a.client
-	go func() {
-		_, err := cl.UpdateThread(a.ctx, key, map[string]any{"skillIds": cmpSkillSelJSON(sel)})
-		a.update(func() {
-			if err != nil {
-				a.showError(err.Error())
-			}
-			a.cmpSubmit(key, text)
-		})
-	}()
+	return text, false
 }

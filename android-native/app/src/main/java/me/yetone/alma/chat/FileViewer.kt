@@ -49,6 +49,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.yetone.alma.agents.HerdrMedia
 import me.yetone.alma.agents.HerdrSent
 import me.yetone.alma.agents.SentDownload
 import me.yetone.alma.agents.SentDownloads
@@ -134,8 +135,9 @@ object FileViewer {
         }
     }
 
-    /** Brings the linked file over and shows it. */
-    fun openLink(context: Context, app: AppModel?, path: String) {
+    /** Brings the linked file over and shows it: from [computer], the one the
+     *  app is on by default, or from the [machine] that one reaches. */
+    fun openLink(context: Context, app: AppModel?, path: String, computer: String? = null, machine: String? = null) {
         val name = path.substringAfterLast('/').substringAfterLast('\\')
         Haptics.impact(Haptics.Impact.Light)
         job?.cancel()
@@ -143,9 +145,8 @@ object FileViewer {
         val ctx = context.applicationContext
         job = scope.launch {
             try {
-                val route = AlmaApi.backendImagePath(path) ?: throw ChatFileParts.Failure("Couldn't open")
-                if (app?.backend == null) throw ChatFileParts.Failure("Not connected to your computer.")
-                val item = SentDownloads.start(ctx, name, route, null, app)
+                if (app?.backend(computer) == null) throw ChatFileParts.Failure("Not connected to your computer.")
+                val item = SentDownloads.start(ctx, name, if (machine == null) AlmaApi.fileRoute(path) else HerdrMedia.url(path, machine), computer, app)
                 shown = Loading(name, item)
                 val file = try {
                     item.end.await()
