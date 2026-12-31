@@ -27,6 +27,17 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/mobile-relay/status":
 			_ = json.NewEncoder(w).Encode(status)
+		case "/api/mobile-relay/enable":
+			var in map[string]any
+			if json.NewDecoder(r.Body).Decode(&in) != nil || in["lanOnly"] != true || in["serverUrl"] != nil || in["relayToken"] != nil {
+				http.Error(w, "expected direct pairing", http.StatusBadRequest)
+				return
+			}
+			status = map[string]any{"enabled": true, "lanOnly": true, "e2eEncryption": true,
+				"pairingLink": "alma://connect?k=test&e2e=1&lan=%7B%22port%22%3A23019%2C%22hosts%22%3A%5B%22192.168.1.10%22%5D%7D"}
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/mobile-relay/e2e":
+			http.Error(w, "unexpected e2e toggle", http.StatusBadRequest)
 		case "/api/settings":
 			_, _ = w.Write([]byte(`{}`))
 		case "/api/mobile-relay/probe": // mr_probe.go: a far relay on 1.4.0
@@ -79,16 +90,65 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		if _, ok := tt.Find("Sign in with Google"); !ok {
 			t.Errorf("%s off: no Sign in", scheme)
 		}
-		for _, s := range []string{"Use Alma from your phone", "Self-hosted relay", "Learn more", "Set up with Alma"} {
+		for _, s := range []string{"Use Alma from your phone", "Local network", "Enable local direct", "Self-hosted relay", "Learn more", "Set up with Alma"} {
 			if _, ok := tt.Find(s); !ok {
 				t.Errorf("%s off: no %q", scheme, s)
 			}
 		}
 		tt.Move(1, 1)
 		shot(t, tt, scheme+"-mr-off")
+		if err := tt.Click("Enable local direct"); err != nil {
+			t.Fatal(err)
+		}
+		settle(800 * time.Millisecond)
+		if st.qrImg == nil || st.appQR != "" {
+			t.Fatalf("%s: missing direct pairing QR", scheme)
+		}
+		for _, s := range []string{"Direct connection only · End-to-end encrypted", "End-to-end encryption"} {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("%s direct on: no %q", scheme, s)
+			}
+		}
+		if _, ok := tt.Find("Disable"); ok {
+			t.Errorf("%s: unexpected duplicate Disable button during direct pairing", scheme)
+		}
+		if _, ok := tt.Find("Sign in with Google"); ok {
+			t.Errorf("%s: unexpected account prompt during direct pairing", scheme)
+		}
+		sAdvOpen["mobileRelay"] = true
+		settle(400 * time.Millisecond)
+		for _, s := range []string{"Device name", "Pairing link"} {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("%s direct on: no %q", scheme, s)
+			}
+		}
+		for _, s := range []string{"Virtual network address", "Relay connection", "Self-hosted", "Check connection"} {
+			if _, ok := tt.Find(s); ok {
+				t.Errorf("%s direct on: unexpected %q", scheme, s)
+			}
+		}
+		delete(sAdvOpen, "mobileRelay")
+		// The locked E2E switch must not send a toggle request.
+		if err := tt.Click("End-to-end encryption"); err != nil {
+			t.Fatal(err)
+		}
+		settle(300 * time.Millisecond)
+		if st.err != "" {
+			t.Fatalf("%s: locked E2E switch triggered request error: %s", scheme, st.err)
+		}
+		setStatus(map[string]any{"enabled": true, "lanOnly": true, "e2eEncryption": true, "pairingLink": nil})
+		if st.qrImg != nil {
+			t.Fatalf("%s: showed unusable pairing code without local addresses", scheme)
+		}
+		if _, ok := tt.Find("Waiting for network"); !ok {
+			t.Errorf("%s direct offline: no Waiting for network", scheme)
+		}
 		setStatus(map[string]any{"enabled": false, "serverUrl": "https://relay.alma.now", "hasToken": true, "accountEmail": "someone@example.com", "state": "stopped", "autoDeviceName": "HQ"})
 		if _, ok := tt.Find("someone@example.com"); !ok {
 			t.Errorf("%s off, signed in: no account", scheme)
+		}
+		if _, ok := tt.Find("Enable local direct"); !ok {
+			t.Errorf("%s off, signed in: no Enable local direct", scheme)
 		}
 		shot(t, tt, scheme+"-mr-off-signed-in")
 
@@ -137,8 +197,10 @@ func TestE2EMobileRelayLayout(t *testing.T) {
 		settle(400 * time.Millisecond)
 		tt.Scroll(600, 400, 0, 100000)
 		settle(1500 * time.Millisecond)
-		if _, ok := tt.Find("Device name"); !ok {
-			t.Errorf("%s: Advanced has no Device name", scheme)
+		for _, s := range []string{"Device name", "Virtual network address", "Relay connection", "Self-hosted"} {
+			if _, ok := tt.Find(s); !ok {
+				t.Errorf("%s: Advanced has no %q", scheme, s)
+			}
 		}
 		shot(t, tt, scheme+"-mr-advanced")
 		if err := tt.Click("Check connection"); err != nil {

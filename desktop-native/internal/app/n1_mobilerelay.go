@@ -90,7 +90,7 @@ func (a *App) n1SaveDeviceName(v string) {
 
 // n1LanFirewallHint is a Linux firewall in a phone's way, and the command
 // that lets it through (it copies on click).
-func n1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLanFirewall) {
+func n1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLanFirewall, lanOnly bool) {
 	if fw == nil {
 		return
 	}
@@ -99,8 +99,12 @@ func n1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLan
 	if fw.Name == "ufw" {
 		cmd = "sudo ufw allow " + port + "/tcp"
 	}
+	title := i18n.T("settings.mobileRelay.firewallTitle", "Phones on this Wi-Fi go through the relay")
+	if lanOnly {
+		title = i18n.T("settings.mobileRelay.localFirewallTitle", "Firewall blocks local network connections")
+	}
 	sRowOf(c.Key("n1-firewall"), p, sRowSpec{
-		title: i18n.T("settings.mobileRelay.firewallTitle", "Phones on this Wi-Fi go through the relay"),
+		title: title,
 		desc:  i18n.T("settings.mobileRelay.firewallHint", "{{name}} blocks TCP {{port}}. To let them connect directly, run:", "name", fw.Name, "port", fw.Port),
 		below: func() { ui.Row(c).Children(func() { provCode(c, p, cmd) }) },
 	})

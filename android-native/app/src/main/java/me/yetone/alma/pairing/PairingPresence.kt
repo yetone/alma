@@ -50,6 +50,7 @@ object PairingPresenceProbe {
     }
 
     fun url(link: PairingLink): String? {
+        if (link.isLanOnly) return null
         val t = link.target
         if (link.e2e) return relayUrl(t, link.code)
         return t.toString().trimEnd('/') + "/api/health"

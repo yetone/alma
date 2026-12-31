@@ -2,6 +2,8 @@ package mobilerelay
 
 import (
 	"context"
+	"errors"
+	"net"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -58,6 +60,34 @@ func TestSyncConfigMatchesNode(t *testing.T) {
 		if cfg, key := SyncConfig(parseObj(t, s), "Mac", "", syncNow); cfg != nil || key != "null" {
 			t.Fatalf("%s: %s %s", s, jsonx.Marshal(cfg), key)
 		}
+	}
+}
+
+func TestSyncerRestoresLocalPairing(t *testing.T) {
+	lanFixture(t)
+	st := parseObj(t, `{"mobileRelay":{"enabled":true,"lanOnly":true,"connectCode":"existing","e2eEncryption":false,"registrationKey":"token"}}`)
+	rt := NewRuntime(RuntimeConfig{})
+	t.Cleanup(rt.Close)
+	s := NewSyncer(SyncerConfig{Relay: rt, Settings: func(context.Context) (*jsonx.Object, error) { return st, nil }})
+	t.Cleanup(s.Close)
+	ctx := context.Background()
+	s.Sync(ctx)
+	lan := s.current()
+	s.Sync(ctx)
+	if lan.Port() == 0 || lan.cfg.Code != "existing" || lan != s.current() || rt.Main() != nil || rt.Reconnect() {
+		t.Fatal("stored LAN-only pairing was not restored idempotently")
+	}
+	section, _ := relaySection(st)
+	section.Delete("lanOnly")
+	section.Set("serverUrl", "http://127.0.0.1:1")
+	s.Sync(ctx)
+	if lan.Port() != 0 || rt.Main() == nil || s.current() != nil {
+		t.Fatal("could not switch to ordinary plaintext relay")
+	}
+	section.Set("lanOnly", true)
+	s.Sync(ctx)
+	if rt.Main() != nil || s.current().Port() == 0 {
+		t.Fatal("relay survived switch back to LAN-only")
 	}
 }
 
@@ -149,6 +179,47 @@ func TestSyncerAppliesAndRunsLanDirect(t *testing.T) {
 	s.Sync(ctx)
 	if s.current() != nil || rt.Main().cfg.ConnectCode != "c3" {
 		t.Fatal("sync after Close")
+	}
+}
+
+func TestSyncerReportsLanStartError(t *testing.T) {
+	lanFixture(t)
+	okListen := lanListen
+	st := parseObj(t, `{"mobileRelay":{"enabled":true,"lanOnly":true,"connectCode":"c1"}}`)
+	rt := NewRuntime(RuntimeConfig{})
+	t.Cleanup(rt.Close)
+	s := NewSyncer(SyncerConfig{Relay: rt, Settings: func(context.Context) (*jsonx.Object, error) { return st, nil }})
+	t.Cleanup(s.Close)
+	ctx := context.Background()
+
+	lanListen = func(int) (net.Listener, error) { return nil, errors.New("bind failed") }
+	s.Sync(ctx)
+	if s.current() != nil {
+		t.Fatal("LAN direct reported listening after its listener failed")
+	}
+	live := jsonx.NewObject()
+	s.AddLanPairing(live)
+	if live.Val("lanError") != "bind failed" || live.Val("lanPairing") != nil {
+		t.Fatalf("failed start status: %s", jsonx.Marshal(live))
+	}
+
+	// A retry sync with the same settings restarts the listener and clears the error.
+	lanListen = okListen
+	s.Sync(ctx)
+	live = jsonx.NewObject()
+	s.AddLanPairing(live)
+	if s.current() == nil || live.Val("lanError") != nil || live.Val("lanPairing") == nil {
+		t.Fatalf("recovered status: %s", jsonx.Marshal(live))
+	}
+
+	// Turning Remote Access off clears it too.
+	section, _ := relaySection(st)
+	section.Set("enabled", false)
+	s.Sync(ctx)
+	live = jsonx.NewObject()
+	s.AddLanPairing(live)
+	if live.Val("lanError") != nil || live.Val("lanPairing") != nil {
+		t.Fatalf("off status: %s", jsonx.Marshal(live))
 	}
 }
 

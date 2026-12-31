@@ -26,6 +26,7 @@ type MobileRelayPhones struct {
 // MobileRelayStatus is GET /api/mobile-relay/status.
 type MobileRelayStatus struct {
 	Enabled       bool               `json:"enabled"`
+	LANOnly       bool               `json:"lanOnly"`
 	ServerURL     string             `json:"serverUrl"`
 	E2EEncryption *bool              `json:"e2eEncryption"`
 	ConnectURL    *string            `json:"connectUrl"`
@@ -34,6 +35,7 @@ type MobileRelayStatus struct {
 	AccountEmail  *string            `json:"accountEmail"`
 	State         string             `json:"state"`
 	LastError     *string            `json:"lastError"`
+	LanError      string             `json:"lanError"`
 	ConnectedAt   *int64             `json:"connectedAt"`
 	Phones        *MobileRelayPhones `json:"phones"`
 

@@ -173,7 +173,7 @@ import {
 } from './contextImages';
 import { MobileRelayClient, generateConnectCode, importedRelay } from './mobile-relay-client';
 import { relayKeysForMove } from './mobile-relay-keys';
-import { LanDirectServer, manualTailnetHosts } from './lan-direct-server';
+import { e2ePairingLink, LanDirectServer, manualTailnetHosts } from './lan-direct-server';
 import { MobileClientPresence, RECENT_WINDOW_MS as MOBILE_PRESENCE_RECENT_WINDOW_MS, isPhoneRequest } from './mobile-client-presence';
 import { MOBILE_DEVICE_HEADER, MobileDeviceRevokedError, MobilePushService, registerMobilePushGoBridge } from './mobile-push';
 import {
@@ -4978,6 +4978,8 @@ export class APIServer {
         : null;
     /** Same E2E tunnel as the relay, served on the LAN so a phone on the same Wi-Fi can skip the relay. */
     private lanDirect: LanDirectServer | null = null;
+    private lanStarting?: Promise<void>;
+    private lanDirectError: string | null = null;
     private mobilePresence: MobileClientPresence;
     /** Phone WebSockets, closed when a phone is removed so the removed one learns at once. */
     private phoneSockets = new Set<WebSocket>();
@@ -6513,7 +6515,8 @@ export class APIServer {
         // Mobile Relay routes — phone remote-controls this desktop through a
         // self-hosted reverse-tunnel relay (see relay-server/ and
         // electron/mobile-relay-client.ts)
-        this.app.get('/api/mobile-relay/status', (_req, res) => {
+        this.app.get('/api/mobile-relay/status', async (_req, res) => {
+            if (this.lanDirect) await this.lanStarting;
             res.json(this.getMobileRelayPublicStatus());
         });
         // Windows: let the phone on the same Wi-Fi reach LAN direct (UAC prompt).
@@ -6589,27 +6592,32 @@ export class APIServer {
         });
         this.app.post('/api/mobile-relay/enable', async (req, res) => {
             try {
+                const lanOnly = req.body?.lanOnly === true;
                 const serverUrl = typeof req.body?.serverUrl === 'string' ? req.body.serverUrl.trim().replace(/\/+$/, '') : '';
-                if (!/^https?:\/\//.test(serverUrl)) {
+                if (!lanOnly && !/^https?:\/\//.test(serverUrl)) {
                     return res.status(400).json({ error: 'Relay server URL must start with http:// or https://' });
                 }
                 const e2eEncryption = typeof req.body?.e2eEncryption === 'boolean' ? req.body.e2eEncryption : undefined;
                 const relayToken = typeof req.body?.relayToken === 'string' ? req.body.relayToken.trim() : undefined;
-                await this.mutateMobileRelaySettings((current, stored) => ({
-                    enabled: true,
-                    serverUrl,
-                    connectCode: current.connectCode || generateConnectCode(),
-                    e2eEncryption: e2eEncryption ?? current.e2eEncryption,
-                    ...relayKeysForMove({
-                        from: current.serverUrl,
-                        to: serverUrl,
-                        current: current.registrationKey,
-                        given: relayToken,
-                        stored: stored?.registrationKeys,
-                        defaultUrl: DEFAULT_MOBILE_RELAY_URL,
-                        legacyUrl: LEGACY_MOBILE_RELAY_URL,
-                    }),
-                }));
+                await this.mutateMobileRelaySettings((current, stored) => {
+                    const nextServerUrl = lanOnly ? current.serverUrl : serverUrl;
+                    return {
+                        enabled: true,
+                        lanOnly: lanOnly ? true : undefined,
+                        serverUrl: nextServerUrl,
+                        connectCode: current.connectCode || generateConnectCode(),
+                        e2eEncryption: e2eEncryption ?? current.e2eEncryption,
+                        ...relayKeysForMove({
+                            from: current.serverUrl,
+                            to: nextServerUrl,
+                            current: current.registrationKey,
+                            given: relayToken,
+                            stored: stored?.registrationKeys,
+                            defaultUrl: DEFAULT_MOBILE_RELAY_URL,
+                            legacyUrl: LEGACY_MOBILE_RELAY_URL,
+                        }),
+                    };
+                });
                 res.json(this.getMobileRelayPublicStatus());
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
@@ -6667,6 +6675,7 @@ export class APIServer {
                 }
                 await this.mutateMobileRelaySettings(current => ({
                     enabled: true,
+                    lanOnly: undefined,
                     serverUrl: current.serverUrl || DEFAULT_MOBILE_RELAY_URL,
                     connectCode: current.connectCode || generateConnectCode(),
                     e2eEncryption: current.e2eEncryption,
@@ -21238,7 +21247,8 @@ Write it in the same language as the user's message (or the agent's reply if the
                     if (req.body?.team !== false) void this.syncTeamHostFromSettings();
                     if (link) await link.settled().catch(() => {});
                 }
-                res.json({ live: this.getMobileRelayLiveStatus() });
+                if (this.lanDirect) await this.lanStarting;
+                res.json({ live: { ...this.getMobileRelayLiveStatus(), lanPairing: this.lanDirect?.pairing() } });
             } catch (error) {
                 res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
             }
@@ -44001,20 +44011,29 @@ ${result.logs}
     // self-hosted reverse tunnel (relay-server/)
     // ------------------------------------------------------------------
 
-    private readMobileRelaySettings(): { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string; e2eEncryption: boolean } {
+    private readMobileRelaySettings(): {
+        enabled: boolean;
+        lanOnly?: boolean;
+        serverUrl: string;
+        connectCode: string;
+        registrationKey?: string;
+        e2eEncryption: boolean;
+    } {
         try {
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
             const relay = settings?.mobileRelay || {};
+            const lanOnly = relay.lanOnly === true;
             let serverUrl = typeof relay.serverUrl === 'string' ? relay.serverUrl.replace(/\/+$/, '') : '';
             if (serverUrl === LEGACY_MOBILE_RELAY_URL) serverUrl = DEFAULT_MOBILE_RELAY_URL;
             return {
                 enabled: relay.enabled === true,
+                ...(lanOnly ? { lanOnly: true } : {}),
                 serverUrl,
                 connectCode: typeof relay.connectCode === 'string' ? relay.connectCode : '',
                 registrationKey: typeof relay.registrationKey === 'string' && relay.registrationKey.length > 0 ? relay.registrationKey : undefined,
                 // Default on: new pairings are encrypted unless explicitly disabled.
-                e2eEncryption: relay.e2eEncryption !== false,
+                e2eEncryption: lanOnly || relay.e2eEncryption !== false,
             };
         } catch {
             return { enabled: false, serverUrl: '', connectCode: '', e2eEncryption: true };
@@ -44040,10 +44059,18 @@ ${result.logs}
 
     private async mutateMobileRelaySettings(
         mutate: (
-            current: { enabled: boolean; serverUrl: string; connectCode: string; registrationKey?: string; e2eEncryption: boolean },
+            current: {
+                enabled: boolean;
+                lanOnly?: boolean;
+                serverUrl: string;
+                connectCode: string;
+                registrationKey?: string;
+                e2eEncryption: boolean;
+            },
             stored: { registrationKeys?: unknown } | undefined
         ) => {
             enabled: boolean;
+            lanOnly?: boolean;
             serverUrl: string;
             connectCode: string;
             registrationKey?: string;
@@ -44057,6 +44084,7 @@ ${result.logs}
             const settingsRow = databaseService.getSettings();
             const settings = settingsRow?.settingsData ? JSON.parse(settingsRow.settingsData) : {};
             const next = mutate(this.readMobileRelaySettings(), settings.mobileRelay);
+            if (next.lanOnly) next.e2eEncryption = true;
             settings.mobileRelay = { ...settings.mobileRelay, ...next };
             const saved = databaseService.saveSettings(JSON.stringify(settings));
             this.broadcastSettingsSync('settings_updated', JSON.parse(saved.settingsData));
@@ -44066,11 +44094,12 @@ ${result.logs}
         this.syncMobileRelayFromSettings();
         // The team tunnel shares the relay token.
         void this.syncTeamHostFromSettings();
+        if (this.lanDirect) await this.lanStarting;
     }
 
     private getMobileRelayPublicStatus() {
-        const { enabled, serverUrl, connectCode, e2eEncryption, registrationKey } = this.readMobileRelaySettings();
-        const paired = enabled && !!serverUrl && !!connectCode;
+        const { enabled, lanOnly, serverUrl, connectCode, e2eEncryption, registrationKey } = this.readMobileRelaySettings();
+        const paired = enabled && !!connectCode && (!!lanOnly || !!serverUrl);
         // The QR / copy target. In E2E mode the connect code must NOT appear in
         // any URL that reaches the relay, so it rides out-of-band in the deep
         // link's `k` param and the phone derives the routing token locally.
@@ -44078,7 +44107,7 @@ ${result.logs}
         const pairingLink = !paired
             ? null
             : e2eEncryption
-              ? `alma://connect?u=${encodeURIComponent(serverUrl)}&k=${encodeURIComponent(connectCode)}&e2e=1`
+              ? e2ePairingLink(serverUrl, connectCode, this.lanDirect?.pairing(), !!lanOnly)
               : `alma://connect?u=${encodeURIComponent(`${serverUrl}/c/${connectCode}`)}`;
         // Best-effort display info from the relay token payload (unverified
         // decode — the relay does the real verification).
@@ -44093,6 +44122,7 @@ ${result.logs}
         }
         return {
             enabled,
+            ...(enabled && lanOnly ? { lanOnly: true } : {}),
             serverUrl,
             e2eEncryption,
             // Plaintext connect URL for manual paste — only meaningful (and safe)
@@ -44126,6 +44156,7 @@ ${result.logs}
             connectedAt: status.connectedAt,
             phones: this.getPairedPhonesStatus(status),
             lanFirewall: this.lanDirect?.firewall && this.lanDirect.port ? { name: this.lanDirect.firewall, port: this.lanDirect.port } : null,
+            lanError: this.lanDirectError,
         };
     }
 
@@ -44155,13 +44186,17 @@ ${result.logs}
     private getPairedPhonesStatus(relay: { activeTunnels: number; lastPhoneActivityAt: number | null }) {
         const now = Date.now();
         const presence = this.mobilePresence.snapshot();
+        const lan = this.lanDirect?.phoneActivity;
         const devices = mobilePush?.listPairedPhones() ?? [];
-        const seen = [presence.lastSeenAt, relay.lastPhoneActivityAt, ...devices.map(d => d.lastSeenAt)].filter(
+        const seen = [presence.lastSeenAt, relay.lastPhoneActivityAt, lan?.lastSeenAt, ...devices.map(d => d.lastSeenAt)].filter(
             (t): t is number => typeof t === 'number' && t > 0
         );
         const lastSeenAt = seen.length > 0 ? Math.max(...seen) : null;
         const connectedNow =
-            relay.activeTunnels > 0 || presence.liveSockets > 0 || (lastSeenAt !== null && now - lastSeenAt < MOBILE_PRESENCE_RECENT_WINDOW_MS);
+            relay.activeTunnels > 0 ||
+            (lan?.active ?? 0) > 0 ||
+            presence.liveSockets > 0 ||
+            (lastSeenAt !== null && now - lastSeenAt < MOBILE_PRESENCE_RECENT_WINDOW_MS);
         return { connectedNow, lastSeenAt, devices };
     }
 
@@ -44178,10 +44213,11 @@ ${result.logs}
         }
     }
 
-    private startLanDirect(code: string): void {
+    private startLanDirect(code: string, lanOnly: boolean): void {
         const userDataPath = app?.getPath ? app.getPath('userData') : process.cwd();
         const lanDirect = new LanDirectServer({
             code,
+            lanOnly,
             localPort: this.port,
             firewallDeclinedPath: path.join(userDataPath, 'lan-firewall-tailnet-declined'),
             // The Go server in front takes its bridge secret as a phone's proof.
@@ -44196,9 +44232,13 @@ ${result.logs}
             },
         });
         this.lanDirect = lanDirect;
-        lanDirect.start().catch(error => {
+        this.lanDirectError = null;
+        this.lanStarting = lanDirect.start().catch(error => {
             console.error('[LanDirect] Failed to start:', error);
-            if (this.lanDirect === lanDirect) this.lanDirect = null;
+            if (this.lanDirect === lanDirect) {
+                this.lanDirect = null;
+                this.lanDirectError = error instanceof Error ? error.message : String(error);
+            }
         });
     }
 
@@ -44211,7 +44251,8 @@ ${result.logs}
                 return;
             }
             const cfg = this.readMobileRelaySettings();
-            const shouldRun = cfg.enabled && cfg.serverUrl.length > 0 && cfg.connectCode.length > 0;
+            const lanOnly = cfg.lanOnly === true;
+            const shouldRun = cfg.enabled && cfg.connectCode.length > 0 && (lanOnly || cfg.serverUrl.length > 0);
             // The name is in the key so renaming this computer re-registers under the new one.
             const deviceName = macDisplayName();
             // A retired code's answer is signed with that code, so only E2E pairings keep them.
@@ -44222,19 +44263,28 @@ ${result.logs}
                           .filter(code => code !== cfg.connectCode)
                     : [];
             const key = shouldRun
-                ? JSON.stringify([cfg.serverUrl, cfg.connectCode, cfg.registrationKey ?? '', cfg.e2eEncryption, deviceName, retiredCodes])
+                ? JSON.stringify([
+                      cfg.serverUrl,
+                      cfg.connectCode,
+                      cfg.registrationKey ?? '',
+                      cfg.e2eEncryption,
+                      deviceName,
+                      retiredCodes,
+                      ...(lanOnly ? [true] : []),
+                  ])
                 : null;
-            if (key === this.mobileRelayAppliedConfig) return;
+            if (key === this.mobileRelayAppliedConfig && !this.lanDirectError) return;
 
             if (this.mobileRelay instanceof GoMobileRelayLink) {
                 // B17: the Go server dials the relay; LAN direct stays here.
                 const link = this.mobileRelay;
                 this.lanDirect?.stop();
                 this.lanDirect = null;
+                this.lanDirectError = null;
                 this.mobileRelayAppliedConfig = key;
-                if (shouldRun && cfg.e2eEncryption) this.startLanDirect(cfg.connectCode);
+                if (shouldRun && cfg.e2eEncryption) this.startLanDirect(cfg.connectCode, lanOnly);
                 link.apply(
-                    shouldRun
+                    shouldRun && !lanOnly
                         ? {
                               serverUrl: cfg.serverUrl,
                               connectCode: cfg.connectCode,
@@ -44260,10 +44310,12 @@ ${result.logs}
             this.retiredMobileRelays = [];
             this.lanDirect?.stop();
             this.lanDirect = null;
+            this.lanDirectError = null;
             this.mobileRelayAppliedConfig = key;
             if (!shouldRun) return;
 
-            if (cfg.e2eEncryption) this.startLanDirect(cfg.connectCode);
+            if (cfg.e2eEncryption) this.startLanDirect(cfg.connectCode, lanOnly);
+            if (lanOnly) return;
             this.mobileRelay = new MobileRelayClient({
                 serverUrl: cfg.serverUrl,
                 connectCode: cfg.connectCode,

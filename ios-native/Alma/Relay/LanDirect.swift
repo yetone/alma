@@ -100,7 +100,7 @@ struct TailnetBench: Equatable {
 }
 
 /// Where the Mac's LAN server listens: `<hostname>.local` first, then its
-/// private IPv4 addresses. `tailnet`: its Tailscale addresses, tried only
+/// local interface IPv4 addresses. `tailnet`: its Tailscale addresses, tried only
 /// when no `hosts` entry answers — a proxy app answers TCP for any address,
 /// so mixed in they could win the race at home and fail the handshake.
 /// `publicHosts` (`public` in the JSON): its addresses on the open internet,
@@ -150,6 +150,10 @@ struct LanCandidates: Codable, Sendable, Equatable {
 
     private static func strings(_ v: Any?) -> [String] {
         ((v as? [Any]) ?? []).compactMap { $0 as? String }.filter { !$0.isEmpty }
+    }
+
+    func isRemoteOnly(_ host: String) -> Bool {
+        !hosts.contains(host) && remote.contains(host)
     }
 
     /// Every address, for logs.
@@ -291,6 +295,15 @@ enum RouteMemory {
     static func forget(code: String, network: String) {
         var all = load(code: code)
         guard all.removeValue(forKey: network) != nil else { return }
+        store(all, code: code)
+    }
+
+    /// New LAN endpoints make every network race the direct road again.
+    static func forgetRelay(code: String) {
+        var all = load(code: code)
+        let count = all.count
+        all = all.filter { $0.value.route != TunnelRoute.relay.rawValue }
+        guard all.count != count else { return }
         store(all, code: code)
     }
 }

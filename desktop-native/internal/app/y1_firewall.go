@@ -17,17 +17,21 @@ import (
 
 // y1LanFirewallHint is a firewall in a phone's way: on Windows one click
 // lets it through, on Linux it is a command to run.
-func (a *App) y1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLanFirewall, refresh func()) {
+func (a *App) y1LanFirewallHint(c *ui.Context, p *theme.Palette, fw *api.N1MobileRelayLanFirewall, lanOnly bool, refresh func()) {
 	if fw == nil {
 		return
 	}
 	if fw.Name != "windows" {
-		n1LanFirewallHint(c, p, fw)
+		n1LanFirewallHint(c, p, fw, lanOnly)
 		return
 	}
 	st := &a.n1.mr
+	title := i18n.T("settings.mobileRelay.firewallTitle", "Phones on this Wi-Fi go through the relay")
+	if lanOnly {
+		title = i18n.T("settings.mobileRelay.localFirewallTitle", "Firewall blocks local network connections")
+	}
 	sRowOf(c.Key("y1-winfw"), p, sRowSpec{
-		title: i18n.T("settings.mobileRelay.firewallTitle", "Phones on this Wi-Fi go through the relay"),
+		title: title,
 		desc: i18n.T("settings.mobileRelay.windowsFirewallHint",
 			"Windows Firewall blocks TCP {{port}}. Allowing it needs administrator approval.", "port", strconv.Itoa(fw.Port)),
 		alert: st.fwErr,

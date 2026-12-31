@@ -63,7 +63,7 @@ enum class DirectRoad {
 }
 
 /** Where the Mac's LAN server listens: `<hostname>.local` first, then its
- *  private IPv4s. [tailnet]: its Tailscale addresses, tried only when no
+ *  local interface IPv4s. [tailnet]: its Tailscale addresses, tried only when no
  *  [hosts] entry answers (a proxy app answers TCP for any address, so mixed
  *  in they could win the race at home and fail the handshake).
  *  [publicHosts] (`public` in the JSON): its addresses on the open internet,
@@ -78,6 +78,8 @@ data class LanCandidates(
 ) {
     /** The addresses across the internet: the tailnet, then the public ones. */
     val remote: List<String> get() = tailnet + publicHosts
+
+    fun usePublicRoad(host: String, wasRemote: Boolean) = host in publicHosts && (wasRemote || host !in hosts)
 
     /** Every address, for logs. */
     val allHosts: List<String> get() = hosts + remote
@@ -199,6 +201,17 @@ object RouteMemory {
         val all = load(code).toMutableMap()
         if (all.remove(network) == null) return
         store(all, code)
+    }
+
+    internal fun withoutRelay(all: Map<String, JsonValue>): Map<String, JsonValue> =
+        all.filterValues { it["route"]?.string != "relay" }
+
+    /** New LAN endpoints make every network race the direct road again. */
+    fun forgetRelay(code: String) {
+        val all = load(code)
+        val kept = withoutRelay(all)
+        if (kept.size == all.size) return
+        store(kept, code)
     }
 }
 

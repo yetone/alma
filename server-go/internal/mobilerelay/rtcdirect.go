@@ -158,7 +158,7 @@ var rtcAPI = func() *webrtc.API {
 // AnswerRTC answers the phone's offer: a peer connection that waits for
 // the phone's data channel and runs the E2E tunnel on it.
 func (l *LanDirect) AnswerRTC(ctx context.Context, offer string) (string, error) {
-	if l == nil || !rtcEnabled {
+	if l == nil || l.cfg.LANOnly || !rtcEnabled {
 		return "", errRTCOff
 	}
 	l.mu.Lock()

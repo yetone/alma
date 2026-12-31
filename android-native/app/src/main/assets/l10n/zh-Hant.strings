@@ -340,6 +340,8 @@
 "Needs Input" = "需要輸入";
 "Needs Remote Access" = "需要遠端存取";
 "Not supported by this relay" = "目前的中繼不支援";
+"Not available on local network" = "區域網直連不支援";
+"Push notifications require a relay. Local network connections don't support push notifications." = "離線推播需要透過中繼伺服器傳送，區域網直連暫不支援推播通知。";
 "Your computer uses a self-hosted relay without push keys, so it can't notify this phone. Notifications reach the Alma app only through the Alma relay." = "電腦使用的自建中繼沒有推送金鑰，無法向這支手機傳送通知。Alma App 只能經由 Alma 官方中繼收到通知。";
 "Needs You" = "需要你";
 "Needs input" = "需要輸入";
@@ -1246,6 +1248,7 @@
 "Skip Tailscale / VPN" = "不走 Tailscale / VPN";
 "Tailscale / VPN only" = "只走 Tailscale / VPN";
 "Tailscale / VPN only: the computer didn't answer on its Tailscale or VPN address. Check that the VPN is on, on the phone and on the computer." = "只走 Tailscale / VPN：電腦的 Tailscale 或虛擬區域網位址沒有應答。請確認手機和電腦上的 VPN 都已開啟。";
+"Couldn't reach this computer on the local network. Make sure your phone and computer are on the same network with Alma running." = "無法透過區域網連線到這台電腦。請確認手機和電腦在同一個網路下，並且電腦上的 Alma 正在執行。";
 "Relay only" = "僅中繼";
 "No update is ready on the computer." = "電腦上還沒有可安裝的更新。";
 "The update isn't downloaded on the computer yet." = "電腦上的更新還沒下載完。";

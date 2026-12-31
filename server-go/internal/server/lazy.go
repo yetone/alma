@@ -466,7 +466,7 @@ func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, t
 	if o := sec("mobileRelay"); !relayGo && field(o, "enabled") == true {
 		url, _ := field(o, "serverUrl").(string)
 		code, _ := field(o, "connectCode").(string)
-		if strings.TrimRight(url, "/") != "" && code != "" {
+		if (field(o, "lanOnly") == true || strings.TrimRight(url, "/") != "") && code != "" {
 			return "mobileRelay"
 		}
 	}

@@ -242,6 +242,8 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 		v.relayURL = mobileRelayDefaultURL
 	}
 	v.custom = v.relayURL != mobileRelayDefaultURL
+	v.local = status.Enabled && status.LANOnly
+	v.lanErr = strings.TrimSpace(status.LanError)
 	v.lastErr = mobileRelayStr(status.LastError)
 	v.refused = status.State == "error" && mobileRelayUnauthorizedRE.MatchString(v.lastErr)
 	if in := status.SignIn; in != nil {
@@ -268,17 +270,37 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			if !status.Enabled || v.refused { // what is missing, next to the switch it holds up
 				a.mobileRelayAccountRow(c, p, st, v)
 			}
+			if !status.Enabled && st.status != nil {
+				sRowOf(c.Key("mr-local"), p, sRowSpec{
+					title: T("settings.mobileRelay.localTitle", "Local network"),
+					desc:  T("settings.mobileRelay.localHint", "Connect your phone and computer directly on the same network. No sign-in or relay server needed."),
+					control: func() {
+						if sButton(c.Key("mr-local-enable"), p, btnOutline, T("settings.mobileRelay.localEnable", "Enable local direct"), st.busy).Clicked() {
+							st.appQR = ""
+							a.mobileRelayPost(st, "enable", map[string]any{"lanOnly": true}, nil)
+						}
+					},
+				})
+			}
 			if !status.Enabled && !v.custom {
 				a.mobileRelaySelfHostRow(c, p)
 			}
 		})
 
-		if st.qrImg != nil {
-			a.mobileRelayPhonesGroup(c, p, st, status)
+		if st.qrImg != nil || v.local {
+			a.mobileRelayPhonesGroup(c, p, st, v)
 		}
 
 		if status.Enabled {
 			sGroup(c.Key("mr-relay"), p, T("settings.mobileRelay.connection", "Connection"), func() {
+				if v.local {
+					if sSwitchRow(c.Key("mr-e2e"), p, T("settings.mobileRelay.e2eTitle", "End-to-end encryption"),
+						T("settings.mobileRelay.localE2EDescription", "Always on for local network connections. All traffic between your phone and this computer stays end-to-end encrypted."), true, true) {
+						// locked on for local network connections
+					}
+					a.ws1UnlockRow(c, p) // ws1_unlock_windows.go: the lock screen from the phone
+					return
+				}
 				if !v.refused {
 					a.mobileRelayAccountRow(c, p, st, v)
 				}
@@ -300,8 +322,10 @@ func (a *App) settingsMobileRelay(c *ui.Context, p *theme.Palette) {
 			a.n1DeviceNameField(c, p, status.AutoDeviceName) // n1: 62685f9c
 			a.screenRelockRow(c, p)                          // screen_relock_setting.go
 			a.keepAwakeForPhonesRow(c, p)                    // ux22_awake.go
-			a.mrTailnetAddrField(c, p)                       // mr_tailnet_addr.go
-			a.mobileRelayServerRows(c, p, st, v)
+			if !v.local {
+				a.mrTailnetAddrField(c, p) // mr_tailnet_addr.go
+				a.mobileRelayServerRows(c, p, st, v)
+			}
 			if status.Enabled && link != "" {
 				code := mobileRelayStr(status.ConnectURL)
 				if code == "" {
@@ -419,6 +443,8 @@ type mobileRelayView struct {
 	status   *api.MobileRelayStatus
 	relayURL string // in use, without a trailing slash
 	custom   bool   // it is not Alma's
+	local    bool   // LAN-only direct pairing: no relay, E2E always on
+	lanErr   string // LAN direct listener failed to start
 	lastErr  string
 	refused  bool // the relay turned the account token or key down
 	expiring bool // the sign-in ends soon, and it takes the user to go on
@@ -429,21 +455,42 @@ func (a *App) mobileRelaySwitchRow(c *ui.Context, p *theme.Palette, st *mobileRe
 	T := i18n.T
 	on := v.status.Enabled
 	title := T("settings.mobileRelay.switchTitle", "Use Alma from your phone")
-	spec := sRowSpec{title: title, desc: T("settings.mobileRelay.description", "Connects through a relay, so there are no ports to open.")}
+	tok := strings.TrimSpace(st.tokenInput)
+	can := on || v.custom || v.status.HasToken || tok != ""
+	desc := T("settings.mobileRelay.description", "Connects through a relay, so there are no ports to open.")
+	if !on && !can {
+		desc = T("settings.mobileRelay.offHint", "Sign in to connect from anywhere, or use Local network below.")
+	}
+	spec := sRowSpec{title: title, desc: desc}
 	if on {
-		dot, label := p.MutedForeground.Alpha(0.4), T("settings.mobileRelay.state.stopped", "Off")
-		switch v.status.State {
-		case "connecting":
-			dot, label = p.MutedForeground, T("settings.mobileRelay.state.connecting", "Connecting…")
-		case "connected":
-			dot, label = g5Green500, T("settings.mobileRelay.state.connected", "Connected")
-		case "error":
-			dot, label = p.Destructive, T("settings.mobileRelay.state.error", "Error")
-		case "replaced":
-			dot, label = g5Amber500, T("settings.mobileRelay.state.replaced", "Taken over")
+		if v.local {
+			dot := p.MutedForeground.Alpha(0.4)
+			switch {
+			case v.lanErr != "":
+				dot = p.Destructive
+				spec.desc = T("settings.mobileRelay.state.error", "Error") + " · " + T("settings.mobileRelay.localTitle", "Local network")
+			case mobileRelayStr(v.status.PairingLink) != "":
+				dot = g5Green500
+				spec.desc = T("settings.mobileRelay.localActive", "Direct connection only · End-to-end encrypted")
+			default:
+				spec.desc = T("settings.mobileRelay.localWaitingShort", "Waiting for network")
+			}
+			spec.mark = func() { g5Dot(c, dot) }
+		} else {
+			dot, label := p.MutedForeground.Alpha(0.4), T("settings.mobileRelay.state.stopped", "Off")
+			switch v.status.State {
+			case "connecting":
+				dot, label = p.MutedForeground, T("settings.mobileRelay.state.connecting", "Connecting…")
+			case "connected":
+				dot, label = g5Green500, T("settings.mobileRelay.state.connected", "Connected")
+			case "error":
+				dot, label = p.Destructive, T("settings.mobileRelay.state.error", "Error")
+			case "replaced":
+				dot, label = g5Amber500, T("settings.mobileRelay.state.replaced", "Taken over")
+			}
+			spec.mark = func() { g5Dot(c, dot) }
+			spec.desc = label + " · " + mobileRelayHost(v.relayURL)
 		}
-		spec.mark = func() { g5Dot(c, dot) }
-		spec.desc = label + " · " + mobileRelayHost(v.relayURL)
 	}
 	switch {
 	case st.err != "" && !st.errHo:
@@ -451,8 +498,6 @@ func (a *App) mobileRelaySwitchRow(c *ui.Context, p *theme.Palette, st *mobileRe
 	case on && v.status.State == "error" && !v.refused:
 		spec.alert = v.lastErr
 	}
-	tok := strings.TrimSpace(st.tokenInput)
-	can := on || v.custom || v.status.HasToken || tok != ""
 	spec.control = func() {
 		if !w7DisabledSwitch(c.Key("mr-enable"), p, title, on, st.busy || !can) { // w7_misc.go
 			return
@@ -598,16 +643,18 @@ func (a *App) mobileRelaySelfHostRow(c *ui.Context, p *theme.Palette) {
 // mobileRelayPhonesGroup is the paired phones and the code that pairs one.
 // Once a phone is paired the code stays away until it is asked for: it is
 // the key to this computer.
-func (a *App) mobileRelayPhonesGroup(c *ui.Context, p *theme.Palette, st *mobileRelayState, status *api.MobileRelayStatus) {
+func (a *App) mobileRelayPhonesGroup(c *ui.Context, p *theme.Palette, st *mobileRelayState, v mobileRelayView) {
 	T := i18n.T
+	status := v.status
 	ph := status.Phones
 	paired := ph != nil && (ph.ConnectedNow || ph.LastSeenAt != nil || len(ph.Devices) > 0)
 	title := T("settings.mobileRelay.pairTitle", "Pair your phone")
 	if paired {
 		title = T("settings.mobileRelay.phones.title", "Phones")
 	}
+	lanBlocked := v.local && (st.qrImg == nil || v.lanErr != "")
 	sGroupActs(c.Key("mr-pair"), p, title, "", func() {
-		if !paired {
+		if !paired || lanBlocked {
 			return
 		}
 		icon, label := artXIPlus, T("settings.mobileRelay.phones.pair", "Pair a phone")
@@ -618,7 +665,22 @@ func (a *App) mobileRelayPhonesGroup(c *ui.Context, p *theme.Palette, st *mobile
 			st.pairOpen, st.appQR = !st.pairOpen, ""
 		}
 	}, func() {
-		if !paired || st.pairOpen {
+		if lanBlocked {
+			if v.lanErr != "" {
+				sRowOf(c.Key("mr-local-error"), p, sRowSpec{
+					title: T("settings.mobileRelay.localErrorTitle", "Couldn't start local network access"),
+					desc:  T("settings.mobileRelay.localError", "Check your firewall or try again."),
+					mark:  func() { g5Dot(c, p.Destructive) },
+					control: func() {
+						if sButton(c.Key("mr-local-retry"), p, btnOutlineSm, T("common.retry", "Retry"), st.busy).Clicked() {
+							a.mobileRelayPost(st, "enable", map[string]any{"lanOnly": true}, nil)
+						}
+					},
+				})
+			} else {
+				sDesc(c, p, T("settings.mobileRelay.localWaiting", "Waiting for a local network. Connect this computer to Wi-Fi or Ethernet to show the QR code."), 0)
+			}
+		} else if !paired || st.pairOpen {
 			sBlock(c.Key("mr-pair-panel"), p, func() {
 				a.mobileRelayPairPanel(c, p, st, status.E2EEncryption != nil && *status.E2EEncryption)
 			})
@@ -627,7 +689,7 @@ func (a *App) mobileRelayPhonesGroup(c *ui.Context, p *theme.Palette, st *mobile
 		if paired {
 			a.n1PairedPhones(c, p, ph, refresh) // n1: a1b65834
 		}
-		a.y1LanFirewallHint(c, p, status.LanFirewall, refresh) // y1_firewall.go: + Windows
+		a.y1LanFirewallHint(c, p, status.LanFirewall, v.local, refresh) // y1_firewall.go: + Windows
 	})
 }
 

@@ -271,7 +271,7 @@ final class RelayBackend: Backend, @unchecked Sendable {
     init(origin: URL, code: String, identity: BackendIdentity? = nil) {
         self.identity = identity
         tunnel = RelayTunnel(origin: origin, code: code)
-        host = origin.host ?? origin.absoluteString
+        host = origin.scheme?.lowercased() == "alma" ? String(localized: "Local network") : (origin.host ?? origin.absoluteString)
     }
 
     private let shutDown = Flag()

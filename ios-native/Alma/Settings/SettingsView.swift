@@ -138,6 +138,8 @@ struct SettingsView: View {
             // A `where` clause would bind to the last pattern only, so branch inside.
             app.pushBlocked == "relay"
                 ? String(localized: "Your computer uses a self-hosted relay without push keys, so it can't notify this phone. Notifications reach the Alma app only through the Alma relay.")
+                : app.pushCapable == false && app.pairing?.link.isLanOnly == true
+                ? String(localized: "Push notifications require a relay. Local network connections don't support push notifications.")
                 : app.pushCapable == false
                 ? String(localized: "Notifications travel through Remote Access. Turn it on in Alma on your computer (Settings → Remote Access) and pair again.")
                 : String(localized: "Alma tells you when a reply finishes or it has a question, while you're away from your computer.")
@@ -175,9 +177,16 @@ struct SettingsView: View {
                                 VStack(alignment: .leading, spacing: SettingsGrid.subtitleGapY) {
                                     Text(p.title).foregroundStyle(Theme.Text.primary).lineLimit(1)
                                     if p.id == app.pairing?.id {
-                                        HStack(spacing: 5) {
-                                            presenceDot(statusDot)
-                                            statusText.font(.footnote).lineLimit(1)
+                                        if case .offline = app.status {
+                                            HStack(alignment: .top, spacing: 5) {
+                                                presenceDot(statusDot).padding(.top, 4.5)
+                                                statusText.font(.footnote).lineLimit(3)
+                                            }
+                                        } else {
+                                            HStack(spacing: 5) {
+                                                presenceDot(statusDot)
+                                                statusText.font(.footnote).lineLimit(1)
+                                            }
                                         }
                                     } else if let state = app.presence[p.id] {
                                         HStack(spacing: 5) {
@@ -247,7 +256,11 @@ struct SettingsView: View {
                             .accessibilityIdentifier("settings.notifySound")
                         if app.pushCapable == false {
                             LabeledContent("Delivery") {
-                                Text(app.pushBlocked == "relay" ? "Not supported by this relay" : "Needs Remote Access").foregroundStyle(Theme.Status.waiting)
+                                Text(app.pushBlocked == "relay"
+                                    ? "Not supported by this relay"
+                                    : app.pairing?.link.isLanOnly == true
+                                    ? "Not available on local network"
+                                    : "Needs Remote Access").foregroundStyle(Theme.Status.waiting)
                             }
                         }
                     case .denied:
@@ -481,17 +494,19 @@ struct SettingsView: View {
                         Toggle("Games hint", isOn: Binding(get: { !gamesHintOff }, set: { gamesHintOff = !$0 }))
                             .toggleStyle(.almaSwitch)
                             .accessibilityIdentifier("settings.gamesHint")
-                        Picker("Connection route", selection: $routePreference) {
-                            Text("Automatic").tag(RoutePreference.automatic)
-                            Text("Skip Tailscale / VPN").tag(RoutePreference.noTailnet)
-                            Text("Relay only").tag(RoutePreference.relayOnly)
-                            Text("Tailscale / VPN only").tag(RoutePreference.tailnetOnly)
+                        if app.pairing?.link.isLanOnly != true {
+                            Picker("Connection route", selection: $routePreference) {
+                                Text("Automatic").tag(RoutePreference.automatic)
+                                Text("Skip Tailscale / VPN").tag(RoutePreference.noTailnet)
+                                Text("Relay only").tag(RoutePreference.relayOnly)
+                                Text("Tailscale / VPN only").tag(RoutePreference.tailnetOnly)
+                            }
+                            .onChange(of: routePreference) {
+                                NotificationCenter.default.post(name: RoutePreference.changed, object: nil)
+                            }
+                            Toggle("Local Wi-Fi notice", isOn: $localRouteNotice)
+                                .toggleStyle(.almaSwitch)
                         }
-                        .onChange(of: routePreference) {
-                            NotificationCenter.default.post(name: RoutePreference.changed, object: nil)
-                        }
-                        Toggle("Local Wi-Fi notice", isOn: $localRouteNotice)
-                            .toggleStyle(.almaSwitch)
                     }
                 }
                 Section("About") {

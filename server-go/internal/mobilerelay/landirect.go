@@ -16,6 +16,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"sort"
@@ -162,34 +163,68 @@ const meshPrefix = 24
 
 var localHostSuffix = lazyre.New(`(?i)\.local\.?$`)
 
-// lanHostsOf is lanHosts(hostname, interfaces): `${name}.local`, then every
-// private IPv4 of a real adapter (en0 first); a virtual adapter's only when
-// there is no real one.
-func lanHostsOf(hostname string, adapters []lanAdapter) []string {
-	hosts := []string{}
-	name, _, _ := strings.Cut(localHostSuffix.ReplaceAllString(hostname, ""), ".")
-	if name != "" {
-		hosts = append(hosts, name+".local")
-	}
+// scanLanAdapters collects reachable IPv4 addresses once (en0 first):
+// each physical adapter's first valid address goes to primary, remaining
+// addresses to aliases, and virtual adapters' private IPv4s to virtual as
+// a VM-only discovery fallback.
+func scanLanAdapters(adapters []lanAdapter) (primary, aliases, virtual []string) {
 	sorted := append([]lanAdapter(nil), adapters...)
 	// Array.prototype.sort with (a === 'en0' ? -1 : b === 'en0' ? 1 : 0): stable, en0 first.
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name == "en0" && sorted[j].Name != "en0" })
-	var real, virtual []string
 	for _, a := range sorted {
+		if a.Internal {
+			continue
+		}
+		if virtualAdapter.MatchString(a.Name) {
+			for _, addr := range a.IPv4 {
+				if isPrivateIPv4(addr) && !containsStr(virtual, addr) {
+					virtual = append(virtual, addr)
+				}
+			}
+			continue
+		}
+		first := true
 		for _, addr := range a.IPv4 {
-			if a.Internal || !isPrivateIPv4(addr) {
+			ip, err := netip.ParseAddr(addr)
+			if err != nil || !ip.Is4() || !ip.IsGlobalUnicast() || tailnetV4.Contains(ip) {
 				continue
 			}
-			if virtualAdapter.MatchString(a.Name) {
-				virtual = append(virtual, addr)
+			a0, a1 := ip.As4()[0], ip.As4()[1]
+			if a0 == 0 || a0 >= 224 || (a0 == 198 && (a1 == 18 || a1 == 19)) || containsStr(primary, addr) {
+				continue
+			}
+			if first {
+				primary = append(primary, addr)
+				first = false
 			} else {
-				real = append(real, addr)
+				aliases = append(aliases, addr)
 			}
 		}
 	}
-	pick := real
-	if len(real) == 0 {
-		pick = virtual
+	return primary, aliases, virtual
+}
+
+// localHostName is the `${name}.local` host of a machine name, or "".
+func localHostName(hostname string) string {
+	name, _, _ := strings.Cut(localHostSuffix.ReplaceAllString(hostname, ""), ".")
+	if name == "" {
+		return ""
+	}
+	return name + ".local"
+}
+
+// lanHostsOf is lanHosts(hostname, interfaces): `${name}.local`, then every
+// valid IPv4 of a real adapter (en0 first, one per adapter before aliases);
+// a virtual adapter's private IPv4 only when there is no real one.
+func lanHostsOf(hostname string, adapters []lanAdapter) []string {
+	hosts := []string{}
+	if local := localHostName(hostname); local != "" {
+		hosts = append(hosts, local)
+	}
+	primary, aliases, virtual := scanLanAdapters(adapters)
+	pick := virtual
+	if len(primary) > 0 {
+		pick = append(primary, aliases...)
 	}
 	for _, addr := range pick {
 		if !containsStr(hosts, addr) {
@@ -398,6 +433,7 @@ var lanSeq atomic.Int64
 
 // LanDirectConfig configures a LanDirect.
 type LanDirectConfig struct {
+	LANOnly   bool
 	Code      string
 	LocalAddr string
 	// Host answers the in-process paths (its LAN is replaced by this
@@ -415,18 +451,19 @@ type LanDirectConfig struct {
 type LanDirect struct {
 	cfg LanDirectConfig
 
-	mu       sync.Mutex
-	ln       net.Listener
-	srv      *http.Server
-	port     int // 0 while not listening
-	instance int64
-	firewall string
-	conns    map[*lanConn]struct{}
-	rtc      map[*rtcConn]struct{} // the phones' WebRTC peers (rtcdirect.go)
-	mapper   *portMapper           // the UPnP mapping of the port on the router (nil: none)
-	stopped  bool
-	stopCtx  context.Context
-	stop     context.CancelFunc
+	mu           sync.Mutex
+	ln           net.Listener
+	srv          *http.Server
+	port         int // 0 while not listening
+	instance     int64
+	firewall     string
+	conns        map[*lanConn]struct{}
+	rtc          map[*rtcConn]struct{} // the phones' WebRTC peers (rtcdirect.go)
+	mapper       *portMapper           // the UPnP mapping of the port on the router (nil: none)
+	lastActivity int64                 // Unix ms of last authenticated phone ready/disconnect
+	stopped      bool
+	stopCtx      context.Context
+	stop         context.CancelFunc
 }
 
 // NewLanDirect makes a server that is not listening yet.
@@ -443,6 +480,28 @@ func (l *LanDirect) Port() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.port
+}
+
+// PhoneActivity returns the count of authenticated LAN-direct connections and
+// the latest activity timestamp (Unix ms, 0 if none).
+func (l *LanDirect) PhoneActivity() (active int, lastSeenAt int64) {
+	if l == nil {
+		return 0, 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for c := range l.conns {
+		if r := c.resp.Load(); r != nil && r.Ready() {
+			active++
+		}
+	}
+	lastSeenAt = l.lastActivity
+	if active > 0 {
+		if now := time.Now().UnixMilli(); now > lastSeenAt {
+			lastSeenAt = now
+		}
+	}
+	return active, lastSeenAt
 }
 
 // Firewall is the firewall seen at start that likely blocks the phone
@@ -470,6 +529,9 @@ func (l *LanDirect) Candidates() *jsonx.Object {
 	o.Set("port", float64(port))
 	lan := lanHostsOf(lanHostname(), adapters)
 	o.Set("hosts", strSlice(lan))
+	if l.cfg.LANOnly {
+		return o
+	}
 	var manual []string
 	if l.cfg.Tailnet != nil {
 		manual = l.cfg.Tailnet()
@@ -554,7 +616,7 @@ func (l *LanDirect) Start() error {
 	}
 	l.cfg.Log.Log("log", fmt.Sprintf("LAN direct listening on tcp/%d (%s)", port, where))
 	go l.RecheckFirewall(l.stopCtx)
-	if portMappingEnabled {
+	if portMappingEnabled && !l.cfg.LANOnly {
 		m := newPortMapper(port, l.cfg.Log)
 		l.mu.Lock()
 		if l.srv == srv {
@@ -781,6 +843,9 @@ func (l *LanDirect) onConnection(ws *websocket.Conn, from string) {
 	l.mu.Unlock()
 	defer func() {
 		l.mu.Lock()
+		if r := c.resp.Load(); r != nil && r.Ready() {
+			l.lastActivity = time.Now().UnixMilli()
+		}
 		delete(l.conns, c)
 		l.mu.Unlock()
 		c.out.close()

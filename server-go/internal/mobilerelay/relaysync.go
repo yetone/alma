@@ -27,7 +27,7 @@ func SyncConfig(st *jsonx.Object, deviceName, logFile string, now int64) (*jsonx
 		// `settings.mobileRelay || {}` of a truthy non-object: nothing set.
 		c = config{e2e: true}
 	}
-	if !(c.enabled && c.serverURL != "" && c.connectCode != "") {
+	if !(c.enabled && c.connectCode != "" && (c.lanOnly || c.serverURL != "")) {
 		return nil, "null"
 	}
 	// A retired code's answer is signed with that code, so only E2E pairings keep them.
@@ -40,9 +40,16 @@ func SyncConfig(st *jsonx.Object, deviceName, logFile string, now int64) (*jsonx
 			}
 		}
 	}
-	key := string(jsonx.Marshal([]any{c.serverURL, c.connectCode, c.registrationKey, c.e2e, deviceName, retired}))
-	cfg := jsonx.NewRecord(7)
+	keyParts := []any{c.serverURL, c.connectCode, c.registrationKey, c.e2e, deviceName, retired}
+	if c.lanOnly {
+		keyParts = append(keyParts, true)
+	}
+	key := string(jsonx.Marshal(keyParts))
+	cfg := jsonx.NewRecord(8)
 	cfg.Set("serverUrl", c.serverURL)
+	if c.lanOnly {
+		cfg.Set("lanOnly", true)
+	}
 	cfg.Set("connectCode", c.connectCode)
 	if c.registrationKey != "" {
 		cfg.Set("registrationKey", c.registrationKey)
@@ -83,6 +90,7 @@ type Syncer struct {
 	key     string
 	rest    string // key without the registration key
 	lan     *LanDirect
+	lanErr  string
 	closed  bool
 	typed   atomic.Pointer[[]string] // ManualTailnetHosts of the last sync
 }
@@ -126,7 +134,7 @@ func (s *Syncer) Sync(ctx context.Context) {
 		deviceName = s.cfg.DeviceName(st)
 	}
 	cfg, key := SyncConfig(st, deviceName, s.cfg.LogFile, now.UnixMilli())
-	if s.applied && key == s.key {
+	if s.applied && key == s.key && s.lanErr == "" {
 		return
 	}
 	rest := "null"
@@ -135,7 +143,7 @@ func (s *Syncer) Sync(ctx context.Context) {
 		bare.Delete("registrationKey")
 		rest = string(jsonx.Marshal(bare))
 	}
-	onlyKey := s.applied && rest == s.rest
+	onlyKey := s.applied && rest == s.rest && s.lanErr == ""
 	s.applied, s.key, s.rest = true, key, rest
 	if onlyKey {
 		// LAN direct does not use the relay's key: the phones at home stay.
@@ -144,20 +152,29 @@ func (s *Syncer) Sync(ctx context.Context) {
 	}
 	s.lan.Stop()
 	s.lan = nil
+	s.lanErr = ""
 	if cfg != nil && cfg.Val("e2eEncryption") == true {
 		code, _ := cfg.Val("connectCode").(string)
 		lan := NewLanDirect(LanDirectConfig{
 			Code: code, LocalAddr: s.cfg.LocalAddr, Host: s.cfg.Relay.host,
 			Log: &s.cfg.Relay.log, DeclinedPath: s.cfg.DeclinedPath,
 			Tailnet: s.manualTailnet,
+			LANOnly: cfg.Val("lanOnly") == true,
 		})
 		if err := lan.Start(); err != nil {
 			log.Printf("[LanDirect] Failed to start: %v", err)
+			s.lanErr = err.Error()
 		} else {
 			s.lan = lan
 		}
 	}
 	s.cfg.Relay.Apply(cfg)
+}
+
+func (s *Syncer) lanError() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lanErr
 }
 
 // manualTailnet is network.tailnetAddress as of the last sync: a settings

@@ -2,6 +2,7 @@ package me.yetone.alma.support
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -20,6 +21,20 @@ class L10nTest {
         val zh = entries("zh-Hans.strings") + entries("zh-Hans.android.strings")
         val ko = entries("ko.strings") + entries("ko.android.strings")
         assertEquals(emptyList<String>(), zh.filter { (k, v) -> ko[k]?.let { slots(it) != slots(v) } == true }.keys.toList())
+    }
+
+    @Test fun lanOnlyFailureTranslated() {
+        val key = "Couldn't reach this computer on the local network. Make sure your phone and computer are on the same network with Alma running."
+        val want = mapOf(
+            "zh-Hans" to "无法通过局域网连接这台电脑。请确认手机和电脑在同一网络下，并且电脑上的 Alma 正在运行。",
+            "zh-Hant" to "無法透過區域網連線到這台電腦。請確認手機和電腦在同一個網路下，並且電腦上的 Alma 正在執行。",
+            "ko" to "로컬 네트워크에서 이 컴퓨터에 연결할 수 없어요. 휴대폰과 컴퓨터가 같은 네트워크에 있고 컴퓨터에서 Alma가 실행 중인지 확인하세요.",
+        )
+        for ((lang, text) in want) {
+            assertEquals(lang, text, entries("$lang.strings")[key])
+            val ios = File("../../ios-native/Alma/Resources/$lang.lproj/Localizable.strings").readText()
+            assertTrue("iOS $lang lacks the LAN-only failure", ios.contains("\"$key\" = \"$text\";"))
+        }
     }
 
     @Test fun koreanIsTheCopyOfIOS() {

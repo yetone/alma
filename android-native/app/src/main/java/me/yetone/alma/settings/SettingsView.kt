@@ -270,10 +270,13 @@ private fun SettingsRoot(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
                                 T(p.title, IosFont.body, Theme.Text.primary, maxLines = 1)
                                 val state = presence[p.id]
-                                if (active) Row(verticalAlignment = Alignment.CenterVertically) {
-                                    PresenceDot(statusDot(app))
-                                    Spacer(Modifier.width(5.dp))
-                                    StatusText(app)
+                                if (active) {
+                                    val offline = app.status is ConnectionStatus.Offline
+                                    Row(verticalAlignment = if (offline) Alignment.Top else Alignment.CenterVertically) {
+                                        PresenceDot(statusDot(app), if (offline) Modifier.padding(top = 5.dp) else Modifier)
+                                        Spacer(Modifier.width(5.dp))
+                                        StatusText(app)
+                                    }
                                 } else if (state != null) Row(verticalAlignment = Alignment.CenterVertically) {
                                     PresenceDot(if (state == PairingPresence.Online) Theme.Status.done else Sys.gray3)
                                     Spacer(Modifier.width(5.dp))
@@ -310,7 +313,16 @@ private fun SettingsRoot(
                 when {
                     status.isOn -> {
                         NotifyRows(last = app.pushCapable != false)
-                        if (app.pushCapable == false) Labeled("Delivery", if (app.pushBlocked == "relay") "Not supported by this relay" else "Needs Remote Access", valueColor = Theme.Status.waiting, separator = false)
+                        if (app.pushCapable == false) Labeled(
+                            "Delivery",
+                            when {
+                                app.pushBlocked == "relay" -> "Not supported by this relay"
+                                app.pairing?.link?.isLanOnly == true -> "Not available on local network"
+                                else -> "Needs Remote Access"
+                            },
+                            valueColor = Theme.Status.waiting,
+                            separator = false,
+                        )
                     }
                     status == NotificationStatus.Denied -> {
                         Labeled("Notifications", "Off")
@@ -524,8 +536,8 @@ private fun statusDot(app: AppModel): Color = when (app.status) {
 }
 
 @Composable
-private fun PresenceDot(color: Color) {
-    Box(Modifier.size(7.dp).background(color, CircleShape))
+private fun PresenceDot(color: Color, modifier: Modifier = Modifier) {
+    Box(modifier.size(7.dp).background(color, CircleShape))
 }
 
 @Composable
@@ -547,7 +559,7 @@ private fun StatusText(app: AppModel) {
         is ConnectionStatus.Offline -> ((if (app.relaySignInBlocks) app.relaySignIn?.title else null) ?: s.reason) to Theme.Status.waiting
         ConnectionStatus.Unpaired -> "Not paired" to Sys.secondaryLabel
     }
-    T(text, IosFont.footnote, color, maxLines = 1)
+    T(text, IosFont.footnote, color, maxLines = if (app.status is ConnectionStatus.Offline) 3 else 1)
 }
 
 /**
@@ -559,6 +571,8 @@ private fun notificationsFooter(app: AppModel): String = when {
         "Alma can't tell you when a reply finishes or it has a question while you're away from your computer."
     app.notificationStatus.isOn && app.pushBlocked == "relay" ->
         "Your computer uses a self-hosted relay without push keys, so it can't notify this phone. Notifications reach the Alma app only through the Alma relay."
+    app.notificationStatus.isOn && app.pushCapable == false && app.pairing?.link?.isLanOnly == true ->
+        "Push notifications require a relay. Local network connections don't support push notifications."
     app.notificationStatus.isOn && app.pushCapable == false ->
         "Notifications travel through Remote Access. Turn it on in Alma on your computer (Settings → Remote Access) and pair again."
     else -> "Alma tells you when a reply finishes or it has a question, while you're away from your computer."
@@ -752,12 +766,13 @@ private fun AdvancedRows(app: AppModel, paired: Boolean, push: (String) -> Unit)
     )
     // The computer's own setting (agents/HerdrSleepSetting.kt).
     app.agents?.let { AgentSleepRow(it) }
+    val showRouteControls = paired && app.pairing?.link?.isLanOnly != true
     // The hint over a working agent offering a game (X: @Orz_C).
-    IosRow(separator = paired, contentPadding = SettingsGrid.controlRowPadding) {
+    IosRow(separator = showRouteControls, contentPadding = SettingsGrid.controlRowPadding) {
         T("Games hint", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
         IosToggle(!me.yetone.alma.agents.GamesHint.off, { me.yetone.alma.agents.GamesHint.turnOff(!it) })
     }
-    if (!paired) return
+    if (!showRouteControls) return
     // Automatic: the LAN, then Tailscale, then the relay.
     RoutePreferenceRow(separator = true)
     IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {

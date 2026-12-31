@@ -213,6 +213,17 @@ final class LanDirectTests: XCTestCase {
         RouteMemory.forget(code: code, network: cafe)
     }
 
+    func testRouteMemoryForgetRelayKeepsDirectEntry() {
+        let code = "route-memory-test-\(UUID().uuidString)"
+        let home = "wifi:en0 gw 192.168.1.1", cafe = "wifi:en0 gw 10.0.0.1"
+        RouteMemory.remember(code: code, network: home, route: .direct, host: "192.168.1.5")
+        RouteMemory.remember(code: code, network: cafe, route: .relay, host: nil)
+        RouteMemory.forgetRelay(code: code)
+        XCTAssertEqual(RouteMemory.last(code: code, network: home)?.route, .direct)
+        XCTAssertNil(RouteMemory.last(code: code, network: cafe))
+        RouteMemory.forget(code: code, network: home)
+    }
+
     func testRouteMemoryExpires() {
         let code = "route-memory-test-\(UUID().uuidString)"
         let then = Date(timeIntervalSinceNow: -RouteMemory.maxAge - 60)

@@ -107,7 +107,12 @@ func (rt *Runtime) Main() *Client {
 // Apply runs config (Node's MobileRelayConfig plus retiredCodes, deviceName
 // and logFile), or stops everything for nil. The same config again is a no-op.
 func (rt *Runtime) Apply(config *jsonx.Object) {
+	// Both Go sync and Node apply can reach this boundary. Stop old clients too.
+	if config != nil && config.Val("lanOnly") == true {
+		config = nil
+	}
 	key, rest, token := "null", "null", ""
+
 	if config != nil {
 		rest = string(jsonx.Marshal([]any{config.Val("serverUrl"), config.Val("connectCode"),
 			config.Val("e2eEncryption"), config.Val("deviceName"), config.Val("retiredCodes")}))
