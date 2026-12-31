@@ -12,7 +12,7 @@ import { rearview, toolToWaypoint } from '../rearview';
 import { pluginHooks, triggerWithCancel, type ToolOnErrorOutput } from '../plugins/hooks';
 import { isToolPermissionDeniedError } from './toolErrors';
 import { cleanToolResult, redactToolResult } from './toolResultCleaner';
-import { adoptGoSecretRefs, restoreSecretRefs } from './secretRedaction';
+import { adoptGoSecretRefs, redactDenialReason, restoreSecretRefs } from './secretRedaction';
 import { beginDiagnosticOperation } from '../services/responsivenessDiagnostics';
 import { getPersonalAgent } from '../personal/personalAgent';
 import { hasPendingSteer, STEER_SKIPPED_TOOL_OUTPUT } from './foregroundTaskPromotion';
@@ -364,7 +364,9 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
             });
             // Check if hook wants to cancel execution
             if (cancelled) {
-                throw new Error(`Tool execution cancelled by plugin hook: ${toolName}`);
+                // Errors bypass cleanToolResult; mask before clipping so partial credentials cannot escape.
+                const detail = redactDenialReason(willExecuteOutput.reason ?? '').replace(/^(.{699}).{2,}$/su, '$1…');
+                throw new Error(`Tool execution cancelled by plugin hook: ${toolName}${detail ? `: ${detail}` : ''}`);
             }
 
             // Use modified args if provided by hook, then put back any redacted
@@ -414,7 +416,13 @@ function wrapToolExecute(toolName: string, originalExecute: (...args: unknown[])
                 // bounded by a per-tool wall-clock timeout. On timeout we RETURN a
                 // model-readable error result (never throw/hang) so the agentic loop
                 // continues and the model can re-plan — mirroring Claude Code's executor.
-                const raced = await runWithToolTimeout(toolName, effectiveInput, toolOptions, options => originalExecute(effectiveInput, options), capturedContext.threadId);
+                const raced = await runWithToolTimeout(
+                    toolName,
+                    effectiveInput,
+                    toolOptions,
+                    options => originalExecute(effectiveInput, options),
+                    capturedContext.threadId
+                );
                 if (raced === TOOL_TIMEOUT_SENTINEL) {
                     const timeoutMs = resolveToolTimeoutMs(toolName, effectiveInput);
                     const duration = performance.now() - startTime;

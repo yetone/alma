@@ -442,7 +442,10 @@ class HooksManager {
         if (blocked) {
             if (hookName === 'tool.willExecute' || hookName === 'chat.message.willSend' || hookName === 'app.willQuit') {
                 output.cancel = true;
-                if (result.reason) {
+                if (hookName === 'tool.willExecute') {
+                    output.reason = result.reason;
+                    console.log(`[Hooks] Blocked ${hookName}`);
+                } else if (result.reason) {
                     console.log(`[Hooks] Blocked ${hookName}: ${result.reason}`);
                 }
             }

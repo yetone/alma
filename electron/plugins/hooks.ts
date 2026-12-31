@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai';
 import type { Disposable } from './types';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { threadIdOf, withheldForIsolation } from './isolation';
+import { redactDenialReason } from '../tools/secretRedaction';
 
 /**
  * The thread the hook being handled is about, for what a handler does in it
@@ -187,6 +188,7 @@ export interface ToolWillExecuteInput {
 export interface ToolWillExecuteOutput {
     args?: Record<string, unknown>;
     cancel?: boolean;
+    reason?: string;
 }
 
 export interface ToolDidExecuteInput {
@@ -434,6 +436,25 @@ export interface HookRegistration<T extends HookName = HookName> {
 // Plugin Hooks Registry
 // ============================================================================
 
+// Later handlers must set output.cancel to replace a denial; mask before the next handler reads it.
+function trackToolDenial(output: ToolWillExecuteOutput) {
+    let inherited = output.cancel === true;
+    const prev = inherited ? output.reason : undefined;
+    const set: ProxyHandler<ToolWillExecuteOutput>['set'] = (o, k, v) => {
+        if (k === 'cancel') inherited = false;
+        return Reflect.set(o, k, v);
+    };
+    return {
+        output: inherited ? new Proxy(output, { set }) : output,
+        finish() {
+            const next = !inherited && typeof output.reason === 'string' ? output.reason.trim() : '';
+            const reason = next ? redactDenialReason(next) : prev;
+            if (output.cancel === true && reason) output.reason = reason;
+            else delete output.reason;
+        },
+    };
+}
+
 class PluginHooksRegistry {
     private hooks: Map<HookName, HookRegistration[]> = new Map();
 
@@ -501,12 +522,14 @@ class PluginHooksRegistry {
 
         // Run handlers sequentially
         for (const registration of registrations) {
+            const denial = hookName === 'tool.willExecute' && output ? trackToolDenial(output as ToolWillExecuteOutput) : undefined;
             try {
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                await hookThread.run(threadIdOf(input), () => registration.handler(input, output as any));
+                await hookThread.run(threadIdOf(input), () => registration.handler(input, (denial?.output ?? output) as any));
             } catch (error) {
                 console.error(`[Plugins] Error in hook handler for ${hookName} (plugin: ${registration.pluginId}):`, error);
             }
+            denial?.finish();
         }
 
         return output as HookDefinitions[T]['output'];

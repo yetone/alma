@@ -245,8 +245,11 @@ interface ToolExecutionContext {
 interface ToolWillExecuteOutput {
     args?: Record<string, unknown>;  // Modified arguments
     cancel?: boolean;                // Cancel execution
+    reason?: string;                 // Explain the cancellation to the agent
 }
 ```
+
+With `cancel: true` (or a command hook's `decision: "block"` / exit code 2), the agent sees the last nonblank `reason`, capped at 700 characters. Recognized credentials are masked before later handlers read it; still omit private data, as the error can enter conversation history.
 
 **Example: Logging Tool Calls**
 ```typescript
