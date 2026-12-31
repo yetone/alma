@@ -14,6 +14,15 @@ type cardLink struct {
 	pane *Pane
 }
 
+// Give the picker a way back to the original card, including when a room
+// id resolved to a goal or the link was just made on another computer.
+type linkedConflict struct {
+	error
+	cardID string
+}
+
+func (e *linkedConflict) Unwrap() error { return e.error }
+
 func linkRef(o *jsonx.Object) (Execution, error) {
 	var ref Execution
 	for _, k := range o.Keys() {
@@ -58,7 +67,7 @@ func (s *Service) lookupLink(ctx context.Context, o *jsonx.Object) (*cardLink, e
 	if ref.Kind == "agent" {
 		p := s.panes()[ref.PaneID]
 		if p == nil || p.Agent == "" {
-			return nil, bad("no coding agent in pane " + ref.PaneID)
+			return nil, &Error{404, "not_found", "no coding agent in pane " + ref.PaneID}
 		}
 		ref.Name = p.TurnTitle
 		if ref.Name == "" {
@@ -128,7 +137,7 @@ func (s *Service) checkPaneOwner(pane string, current *Card) error {
 		if current != nil && other.Chat != nil && other.Column == "done" && !s.starting[other.ID] {
 			continue
 		}
-		return conflict("this pane is already on card " + other.ID)
+		return &linkedConflict{conflict("this pane is already on card " + other.ID), other.ID}
 	}
 	return nil
 }
@@ -152,7 +161,7 @@ func (s *Service) checkLink(link *cardLink) error {
 	for _, other := range s.cards {
 		x := other.Execution
 		if x != nil && x.Kind == ref.Kind && (x.ref() == ref.ref() || x.Status == "starting" && x.ID == ref.ID) {
-			return conflict("this execution is already on card " + other.ID)
+			return &linkedConflict{conflict("this execution is already on card " + other.ID), other.ID}
 		}
 	}
 	return nil

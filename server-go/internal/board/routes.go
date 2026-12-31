@@ -248,13 +248,25 @@ func send(w http.ResponseWriter, r *http.Request, v any, err error) {
 	default:
 		log.Printf("[board] %v", err)
 	}
+	var owner *linkedConflict
+	if errors.As(err, &owner) {
+		writeError(w, r, status, code, err.Error(), owner.cardID)
+		return
+	}
 	sendError(w, r, status, code, err.Error())
 }
 
 func sendError(w http.ResponseWriter, r *http.Request, status int, code, msg string) {
+	writeError(w, r, status, code, msg, "")
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg, cardID string) {
 	e := jsonx.NewRecord(2)
 	e.Set("code", code)
 	e.Set("message", msg)
+	if cardID != "" {
+		e.Set("cardId", cardID)
+	}
 	out := jsonx.NewRecord(1)
 	out.Set("error", e)
 	httpx.JSON(w, r, status, out)

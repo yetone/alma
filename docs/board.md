@@ -133,8 +133,9 @@ route. Or send `{"operationId":"op_1"}` to
 `POST /api/boards/cards/:cardId/link` for an unstarted To do card.
 Provide one id. A `threadId` identifies a bot run and a `roomId` identifies
 a room thread. The server reads the owner, status and result from the
-native service in the same action. Auto-run skips linked work. The server rejects
-an existing owner or an incompatible execution with HTTP 409.
+native service in the same action. Auto-run skips linked work. A conflicting
+execution returns HTTP 409. When another card already tracks the execution,
+`error.cardId` identifies that card so the picker can open it on this board.
 
 For a bot, room or squad card, `card.execution` records the native
 reference, `status` (`starting`, `todo`, `running`, `waiting`, `review`

@@ -160,26 +160,31 @@ func (a *App) bdTargetPicker(c *ui.Context, p *theme.Palette, st *bdState, f *bd
 		ui.Text(c, detail).FillWidth().MaxLines(2).Ellipsis("…").Tooltip(detail).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 	}
 	if existing := st.linkedTarget(x, item.Active); existing != nil {
-		label := i18n.T("board.executor.onBoard", "On this board") + " · " + existing.Title
-		if f == &st.addForm {
-			b := ui.ButtonBase(c.Key("bd-existing")).FillWidth().Gap(4).AlignItems(ui.Center).Label(label).Tooltip(label)
-			b.Children(func() {
-				ui.Icon(c, bdIKanban).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
-				text := ui.Text(c, label).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").FontSize(textXs).LineHeight(lhXs).TextAlign(ui.Start).TextColor(p.Foreground)
-				if b.Hovered() {
-					text.Underline()
-				}
-				ui.Icon(c, lgIOpen).Size(10, 10).Shrink(0).TextColor(p.MutedForeground)
-			})
-			if b.Clicked() {
-				a.bdOpenCard(existing.ID)
-			}
-		} else {
-			g4Xs(c, label, p.MutedForeground)
+		if bdExistingCard(c, p, existing, f == &st.addForm) {
+			a.bdOpenCard(existing.ID)
 		}
 	} else if item.Active != "" {
 		g4Xs(c, i18n.T("board.executor.busy", "Already working. Link the current task or save this one for later."), p.MutedForeground)
 	}
+}
+
+// Keep the current edit intact when a different card owns this task.
+func bdExistingCard(c *ui.Context, p *theme.Palette, existing *bdCard, canOpen bool) bool {
+	label := i18n.T("board.executor.onBoard", "On this board") + " · " + existing.Title
+	if !canOpen {
+		g4Xs(c, label, p.MutedForeground)
+		return false
+	}
+	b := ui.ButtonBase(c.Key("bd-existing")).FillWidth().Gap(4).AlignItems(ui.Center).Label(label).Tooltip(label)
+	b.Children(func() {
+		ui.Icon(c, bdIKanban).Size(12, 12).Shrink(0).TextColor(p.MutedForeground)
+		text := ui.Text(c, label).Grow(1).MinWidth(0).MaxLines(1).Ellipsis("…").FontSize(textXs).LineHeight(lhXs).TextAlign(ui.Start).TextColor(p.Foreground)
+		if b.Hovered() {
+			text.Underline()
+		}
+		ui.Icon(c, lgIOpen).Size(10, 10).Shrink(0).TextColor(p.MutedForeground)
+	})
+	return b.Clicked()
 }
 
 func bdTargetPopover(c *ui.Context, p *theme.Palette, trig ui.Element, pk *pjPicker, items []bdTarget, f *bdForm) {

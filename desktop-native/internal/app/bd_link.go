@@ -4,6 +4,7 @@ package app
 // only reads the board computer's services. Only Link changes the board.
 import (
 	"cmp"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -27,7 +28,7 @@ type bdLinkState struct {
 	items                      []bdLinkItem
 	list                       *ui.ListState
 	pick                       bdLinkItem
-	loadErr, err               string
+	loadErr, err, owner        string
 	seq                        int
 }
 
@@ -76,7 +77,7 @@ func (a *App) bdLoadLinks(st *bdState) {
 	f := &st.link
 	f.seq++
 	f.list = &ui.ListState{}
-	f.items, f.pick, f.loadErr, f.err = nil, bdLinkItem{}, "", ""
+	f.items, f.pick, f.loadErr, f.err, f.owner = nil, bdLinkItem{}, "", "", ""
 	f.loading = false
 	f.field, f.id, f.prefer = bdLinkFields(f.kind)[0].value, "", ""
 	if f.kind == "agent" {
@@ -288,6 +289,8 @@ func (st *bdState) bdLinkRecent(c *ui.Context, p *theme.Palette, fields []tcSelI
 			msg := i18n.T("board.link.empty", "No matches")
 			if f.loading {
 				msg = i18n.T("common.loading", "Loading…")
+			} else if len(f.items) > 0 && strings.TrimSpace(f.query) == "" {
+				msg = i18n.T("board.link.allTracked", "All recent tasks are already on this board.")
 			}
 			g4Sm(c, msg, p.MutedForeground).Height(listH).TextAlign(ui.Center).Padding(24, 0)
 		}
@@ -355,6 +358,17 @@ func (st *bdState) bdLinkRecent(c *ui.Context, p *theme.Palette, fields []tcSelI
 	}).FillWidth().Height(listH)
 }
 
+func (f *bdLinkState) linkFailed(err error) {
+	f.err, f.owner = err.Error(), ""
+	var failure *bdServiceError
+	if errors.As(err, &failure) {
+		f.owner = failure.owner
+		if failure.status == http.StatusNotFound {
+			f.err = i18n.T("board.link.missing", "Couldn't find this task. Check the ID or refresh the list.")
+		}
+	}
+}
+
 func (a *App) bdLinkDialog(c *ui.Context, p *theme.Palette, st *bdState) {
 	f := &st.link
 	if f.open && !f.busy {
@@ -380,7 +394,7 @@ func (a *App) bdLinkDialog(c *ui.Context, p *theme.Palette, st *bdState) {
 			}
 			f.busy = false
 			if err != nil {
-				f.err = err.Error()
+				f.linkFailed(err)
 				return
 			}
 			f.open = false
@@ -431,7 +445,14 @@ func (a *App) bdLinkDialog(c *ui.Context, p *theme.Palette, st *bdState) {
 					st.bdLinkRecent(c, p, fields)
 				}
 				if f.err != "" {
-					g4Sm(c, f.err, p.Destructive).Selectable()
+					if existing := st.card(f.owner); f.cardID == "" && f.owner != "" && existing != nil {
+						if bdExistingCard(c, p, existing, true) && !f.busy {
+							f.open = false
+							a.bdOpenCard(existing.ID)
+						}
+					} else {
+						g4Sm(c, f.err, p.Destructive).Selectable()
+					}
 				}
 			})
 		},

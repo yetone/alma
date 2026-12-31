@@ -91,6 +91,50 @@ func TestBdLinkSearchOmitsDuplicates(t *testing.T) {
 	}
 }
 
+func TestBdLinkDuplicateOpensOwnerAndKeepsDraft(t *testing.T) {
+	fxWithLang(t, "zh")
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	a := New()
+	defer a.cancel()
+	st := a.bdSt()
+	st.boardID, st.cardsFor = "b", "b"
+	st.cards = []bdCard{{ID: "c_1", BoardID: "b", Column: "doing", Title: "产品调研", Execution: &bdExecution{GoalID: "g"}}}
+	st.adding, st.addForm.name = true, "下个任务"
+	f := &st.link
+	*f = bdLinkState{open: true, draft: true, boardID: "b", kind: "room", list: &ui.ListState{}, items: []bdLinkItem{{field: "goalId", id: "g"}}}
+	p := theme.For(false)
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).FillWidth().FillHeight().Background(p.Background).Children(func() { a.bdLinkDialog(c, p, st) })
+	}, 390, 580)
+	settle := func() { tt.Frame(); tt.Advance(400 * time.Millisecond); tt.Frame() }
+	settle()
+	if !tt.HasText("最近的任务都已关联到当前看板。") {
+		t.Fatalf("already tracked: %v", tt.Texts())
+	}
+	f.manual, f.field, f.id = true, "roomId", "r"
+	fail := func(status int, code, card string) {
+		body := map[string]any{"error": map[string]any{"message": "raw server message", "code": code, "cardId": card}}
+		f.linkFailed(bdErr(herdr.Response{Status: status, JSON: body}, nil))
+		settle()
+	}
+	fail(409, "execution_conflict", "c_other")
+	if !tt.HasText("此任务已关联到卡片 c_other。") {
+		t.Fatalf("another board: %v", tt.Texts())
+	}
+	fail(404, "not_found", "")
+	if !tt.HasText("找不到这项任务。请核对 ID 或刷新列表。") {
+		t.Fatalf("missing id: %v", tt.Texts())
+	}
+	fail(409, "execution_conflict", "c_1")
+	if err := tt.Click("已在当前看板 · 产品调研"); err != nil {
+		t.Fatalf("open original: %v, %v", err, tt.Texts())
+	}
+	settle()
+	if f.open || st.detail != "c_1" || !st.adding || st.addForm.name != "下个任务" || len(st.cards) != 1 {
+		t.Fatalf("open=%v, detail=%q, draft=%q, cards=%v", f.open, st.detail, st.addForm.name, st.cards)
+	}
+}
+
 func TestBdLinkDialog(t *testing.T) {
 	fxWithLang(t, "en")
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))

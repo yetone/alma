@@ -621,6 +621,18 @@ var bdRemoteBase = func(host string) string {
 	return r.Base() + herdr.ChatPrefix + token + "/" + host
 }
 
+type bdServiceError struct {
+	status         int
+	message, owner string
+}
+
+func (e *bdServiceError) Error() string {
+	if e.owner != "" {
+		return i18n.T("board.link.duplicate", "Card {{id}} already tracks this task.", "id", e.owner)
+	}
+	return e.message
+}
+
 // bdErr is the error an answer carries: { error: { code, message } } from
 // the board routes, a plain { error } or the status otherwise.
 func bdErr(r herdr.Response, err error) error {
@@ -631,7 +643,11 @@ func bdErr(r herdr.Response, err error) error {
 		switch e := m["error"].(type) {
 		case map[string]any:
 			if s, _ := e["message"].(string); s != "" {
-				return errors.New(s)
+				failure := &bdServiceError{status: r.Status, message: s}
+				if e["code"] == "execution_conflict" {
+					failure.owner, _ = e["cardId"].(string)
+				}
+				return failure
 			}
 		case string:
 			// A card and a start error together mean the card was saved.
