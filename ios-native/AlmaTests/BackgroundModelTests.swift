@@ -29,6 +29,18 @@ final class BackgroundModelTests: XCTestCase {
         XCTAssertEqual(set.backgroundModel(.translation), "m:deepseek/v4-flash")
     }
 
+    func testQuickReplyChoice() {
+        var s = AppSettings(JSONValue.parse(#"{"toolModel":{"model":"p:tool"},"quickReplyModel":{"model":"p:fast","thinking":"high"}}"#))
+        XCTAssertEqual(s.backgroundModel(.quickReply), "p:fast")
+        XCTAssertEqual(s.quickReplyThinking, .high)
+        XCTAssertEqual(QuickReplyThinking.medium.body, JSONValue.parse(#"{"quickReplyModel":{"thinking":"medium"}}"#))
+        XCTAssertEqual(BackgroundModel.quickReply.body(nil), JSONValue.parse(#"{"quickReplyModel":{"model":""}}"#))
+        s.setBackgroundModel(.quickReply, nil)
+        XCTAssertEqual(BackgroundModel.quickReply.value(in: s, models: []), String(localized: "Tool model"))
+        XCTAssertEqual(s.toolModel, "p:tool")
+        XCTAssertEqual(AppSettings(nil).quickReplyThinking, .least)
+    }
+
     func testAnAgentIsNotOffered() throws {
         XCTAssertEqual(BackgroundModel.offered(try list()).map(\.id), ["openai:gpt-5.5-mini", "m:deepseek/v4-flash"])
     }

@@ -1584,6 +1584,12 @@
             "thinkingHigh": "High",
             "thinkingModel": "모델 기본값"
         },
+        "quickReplyModel": {
+            "title": "빠른 답변 모델",
+            "desc": "메인 채팅에서 작업 중일 때 답해요. 기본적으로 툴 모델과 해당 모델의 thinking 설정을 사용해요.",
+            "inherit": "툴 모델 사용",
+            "thinking": "빠른 답변 Thinking"
+        },
         "visionModel": {
             "title": "비전 모델",
             "selectModel": "비전 모델 선택",

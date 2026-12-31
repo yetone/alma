@@ -11,16 +11,44 @@ package server
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log"
 	"strings"
+	"time"
 
 	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/threads"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
+
+// personalSmallText uses the quick reply override only for the first busy
+// answer. Other small completions and the main-model retry keep their route.
+func personalSmallText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, system, prompt string, opts personal.SmallTextOptions) (string, bool, bool) {
+	if !opts.QuickReply || opts.Model != "" {
+		return genSmallText(ctx, gen, dbf, system, prompt, opts.Model, "[Personal] small model failed")
+	}
+	if gen == nil || dbf == nil {
+		return "", false, false
+	}
+	db := dbf()
+	if db == nil {
+		return "", false, false
+	}
+	model, thinking, err := toolmodel.QuickReplyChoice(db)
+	if err != nil {
+		return "", false, false
+	}
+	text, inGo, err := genToolTextWithUsage(ctx, gen, dbf, system, prompt, model, 30*time.Second, toolgen.Usage{AuxThinking: thinking})
+	if err != nil {
+		log.Printf("[Personal] quick reply model failed: %v", err)
+	}
+	return text, text != "", inGo
+}
 
 // busyAgent is the personal agent as the fork uses it (*personal.Agent).
 type busyAgent interface {

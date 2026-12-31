@@ -273,8 +273,8 @@ export interface PersonalHost {
     stopGeneration?(threadId: string): void;
     pushPhone(threadId: string, title: string, body: string): void;
     costOf(model: string, usage: Record<string, number | undefined>): number;
-    /** A quick completion from the tool model, or from `model` when given. */
-    smallText(system: string, prompt: string, model?: string): Promise<string | null>;
+    /** Only the first busy-chat answer uses the quick reply setting. An explicit model wins. */
+    smallText(system: string, prompt: string, model?: string, quickReply?: boolean): Promise<string | null>;
     recentThreads(): TriageCandidate[];
     /** What memory holds about `query` (Settings → Memory), [] when memory is off or finds nothing. */
     relatedMemories?(query: string): Promise<string[]>;
@@ -1350,7 +1350,7 @@ export class PersonalAgent implements PersonalAgentApi {
     /**
      * Answers a message sent while the main conversation is mid-turn, at
      * once: a reply, and whether it asks for work that must run on its own.
-     * The tool model answers; when it can't (down, slow, off-format), the
+     * The quick reply model answers; when it can't (down, slow, off-format), the
      * main conversation's own model does. Null when neither answered in
      * time: then nothing is said, rather than a stock line (the work's own
      * answer comes when it is done).
@@ -1367,15 +1367,15 @@ export class PersonalAgent implements PersonalAgentApi {
                 timer = setTimeout(() => resolve(null), ms);
                 timer.unref?.();
             });
-            return Promise.race([host.smallText(system, prompt, model).catch(() => null), late]).then(said => {
+            return Promise.race([host.smallText(system, prompt, model, !model).catch(() => null), late]).then(said => {
                 if (timer) clearTimeout(timer);
                 return parseSideReply(said);
             });
         };
-        // The tool model is the quick one; if it is slow, the main model gets the rest of the wait.
+        // Give the quick reply model a head start before trying the main model.
         const first = await ask(undefined, SIDE_REPLY_TIMEOUT_MS / 2);
         if (first) return first;
-        console.warn('[Personal] side reply: the tool model gave nothing usable; asking the main model');
+        console.warn('[Personal] side reply: the quick reply model gave nothing usable; asking the main model');
         return mainModel ? ask(mainModel, SIDE_REPLY_TIMEOUT_MS) : null;
     }
 

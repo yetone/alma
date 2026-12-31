@@ -40,7 +40,7 @@ type NodeHost struct {
 	CronStep func(step *jsonx.Object) (any, error)
 	// GenSmallText, when set, is the smallText lambda's model call in Go
 	// (G11); inGo false (a model Go does not build, no database) asks Node.
-	GenSmallText func(ctx context.Context, system, prompt, model string) (text string, ok, inGo bool)
+	GenSmallText func(ctx context.Context, system, prompt string, opts SmallTextOptions) (text string, ok, inGo bool)
 	// GoMemories, when set, answers RelatedMemories in Go; ok=false (Go
 	// cannot search here) asks Node.
 	GoMemories func(ctx context.Context, query string) (memories []string, ok bool)
@@ -406,13 +406,13 @@ func (h *NodeHost) CostOf(ctx context.Context, model string, usage any) float64 
 
 // SmallText holds the call open as long as the model takes; ctx carries
 // the caller's deadline.
-func (h *NodeHost) SmallText(ctx context.Context, system, prompt, model string) string {
+func (h *NodeHost) SmallText(ctx context.Context, system, prompt string, opts SmallTextOptions) string {
 	if h.GenSmallText != nil && HostReadsInGo() {
-		if text, _, inGo := h.GenSmallText(ctx, system, prompt, model); inGo {
+		if text, _, inGo := h.GenSmallText(ctx, system, prompt, opts); inGo {
 			return text
 		}
 	}
-	v, _ := h.op(ctx, "smallText", true, "system", system, "prompt", prompt, "model?", model)
+	v, _ := h.op(ctx, "smallText", true, "system", system, "prompt", prompt, "model?", opts.Model, "quickReply", opts.QuickReply)
 	s, _ := v.(string)
 	return s
 }

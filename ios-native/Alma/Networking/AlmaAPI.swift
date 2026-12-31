@@ -55,10 +55,11 @@ struct AppSettings: Sendable, Equatable {
     /// Settings → General → Features to show: the ids unchecked there
     /// (general.hiddenFeatures; Settings/Features.swift).
     var hiddenFeatures: [String]
-    /// The model for titles, memory and the other background tasks, and the
-    /// one agents' replies are translated with, as "providerId:modelId"; nil:
+    /// Background models as "providerId:modelId"; nil:
     /// none set (Settings/BackgroundModel.swift).
     var toolModel: String?
+    var quickReplyModel: String?
+    var quickReplyThinking: QuickReplyThinking
     var translationModel: String?
 
     init(_ json: JSONValue?) {
@@ -87,13 +88,26 @@ struct AppSettings: Sendable, Equatable {
         almaEnabled = (json?["general"]?["almaEnabled"]?.bool ?? true) || !herdrEnabled
         hiddenFeatures = json?["general"]?["hiddenFeatures"]?.array?.compactMap(\.string) ?? []
         toolModel = json?[BackgroundModel.tool.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        let quick = json?[BackgroundModel.quickReply.group]
+        quickReplyModel = quick?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
+        quickReplyThinking = QuickReplyThinking(rawValue: quick?["thinking"]?.string ?? "") ?? .least
         translationModel = json?[BackgroundModel.translation.group]?["model"]?.string.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    func backgroundModel(_ m: BackgroundModel) -> String? { m == .tool ? toolModel : translationModel }
+    func backgroundModel(_ m: BackgroundModel) -> String? {
+        switch m {
+        case .tool: toolModel
+        case .quickReply: quickReplyModel
+        case .translation: translationModel
+        }
+    }
 
     mutating func setBackgroundModel(_ m: BackgroundModel, _ id: String?) {
-        if m == .tool { toolModel = id } else { translationModel = id }
+        switch m {
+        case .tool: toolModel = id
+        case .quickReply: quickReplyModel = id
+        case .translation: translationModel = id
+        }
     }
 }
 
@@ -249,8 +263,8 @@ final class AlmaAPI: Sendable {
         AppSettings(try check(await backend.put("/api/settings", json: change.body)).json)
     }
 
-    func setBackgroundModel(_ m: BackgroundModel, _ id: String?) async throws -> AppSettings {
-        AppSettings(try check(await backend.put("/api/settings", json: m.body(id))).json)
+    func setBackgroundModel(_ patch: JSONValue) async throws -> AppSettings {
+        AppSettings(try check(await backend.put("/api/settings", json: patch)).json)
     }
 
     func setShowLeadChildrenInUnread(_ on: Bool) async throws -> AppSettings {

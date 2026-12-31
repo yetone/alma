@@ -252,6 +252,7 @@ var settingsExtra = []struct {
 	{"general", "settings-general-ambient-mode", "settings.generalUi.ambientMode", "Start in ambient (click-through) mode", "quick chat ambient click-through", ""},
 	{"general", "settings-general-title-follows", "settings.toolModel.titleFollows", "Update titles as the conversation moves on", "thread title follows conversation rename auto", ""},
 	{"general", "settings-general-title-instructions", "settings.toolModel.titleInstructions", "Title instructions", "thread title naming prompt", ""},
+	{"general", "settings-general-quick-reply-model", "settings.quickReplyModel.title", "Quick reply model", "quick reply model busy thinking reasoning effort 快速回复模型 快速回复思考强度 忙时", ""},
 	{"general", "settings-general-tool-thinking", "settings.toolModel.thinking", "Tool model thinking", "tool model thinking reasoning effort 工具模型 工具模型思考强度 思考 强度 推理 思考レベル", ""},
 	{"general", "settings-general-plugin-badge", "settings.plugins.sidebarBadge", "Show plugin update badge in the sidebar", "plugin update badge sidebar 插件 更新 プラグイン", ""},
 	{"general", "settings-general-logs", "settings.general.openLogFolder", "Open log folder", "logs log folder debug crash 日志 ログ", ""},

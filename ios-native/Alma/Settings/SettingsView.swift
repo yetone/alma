@@ -325,6 +325,17 @@ struct SettingsView: View {
                         }
                         .accessibilityIdentifier("settings.sharedPages")
                         BackgroundModelRow(kind: .tool)
+                        BackgroundModelRow(kind: .quickReply)
+                        if app.settings.quickReplyModel != nil {
+                            Picker("Quick reply thinking", selection: Binding(
+                                get: { app.settings.quickReplyThinking },
+                                set: { app.setQuickReplyThinking($0) }
+                            )) {
+                                ForEach(QuickReplyThinking.allCases, id: \.self) { level in
+                                    Text(level.title).tag(level)
+                                }
+                            }
+                        }
                         DefaultToolModeRow()
                     }
                     Section {

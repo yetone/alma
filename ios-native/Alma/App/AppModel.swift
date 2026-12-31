@@ -1718,11 +1718,20 @@ final class AppModel {
     @ObservationIgnored private var featureEdits = 0
     @ObservationIgnored private var featureSave: Task<Void, Never>?
 
-    /// The computer's tool or translation model (Settings/BackgroundModel.swift);
+    /// The computer's background models (Settings/BackgroundModel.swift);
     /// nil: none. Sent one after another; only the last answer is taken, or
     /// an older one would put the row back.
     func setBackgroundModel(_ m: BackgroundModel, _ id: String?) {
         settings.setBackgroundModel(m, id)
+        saveBackgroundModel(m.body(id))
+    }
+
+    func setQuickReplyThinking(_ value: QuickReplyThinking) {
+        settings.quickReplyThinking = value
+        saveBackgroundModel(value.body)
+    }
+
+    private func saveBackgroundModel(_ patch: JSONValue) {
         settingsFresh = true
         backgroundModelEdits += 1
         guard let api else { return }
@@ -1730,7 +1739,7 @@ final class AppModel {
         backgroundModelSave = Task {
             await before?.value
             guard self.api === api else { return }
-            let updated = try? await api.setBackgroundModel(m, id)
+            let updated = try? await api.setBackgroundModel(patch)
             guard edit == backgroundModelEdits, self.api === api else { return }
             if let updated { adoptSettings(updated) } else { await refreshSettings() }
             LiveTranslator.shared.refreshModel()

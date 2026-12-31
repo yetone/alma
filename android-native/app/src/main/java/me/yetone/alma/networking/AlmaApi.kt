@@ -19,6 +19,7 @@ import me.yetone.alma.chat.ThreadListing
 import me.yetone.alma.chat.ToolExpand
 import me.yetone.alma.chat.TurnRailMark
 import me.yetone.alma.chat.Workspace
+import me.yetone.alma.settings.QuickReplyThinking
 import me.yetone.alma.support.DiskCache
 import me.yetone.alma.support.JsonValue
 import java.net.URI
@@ -74,11 +75,12 @@ data class AppSettings(
     /** Settings → General → Features to show: the ids unchecked there
      *  (general.hiddenFeatures; settings/Features.kt). */
     val hiddenFeatures: List<String> = emptyList(),
-    /** Settings → General → Models → Tool Model (toolModel.model) and Live
-     *  translation's own (liveTranslation.model), null when none is set
+    /** Background models, null when none is set
      *  (settings/BackgroundModel.kt). */
     val toolModel: String? = null,
     val translationModel: String? = null,
+    val quickReplyModel: String? = null,
+    val quickReplyThinking: QuickReplyThinking = QuickReplyThinking.Least,
 ) {
     companion object {
         fun from(json: JsonValue?) = AppSettings(
@@ -106,6 +108,9 @@ data class AppSettings(
                 json?.get("general")?.get("herdrEnabled")?.bool == false,
             hiddenFeatures = json?.get("general")?.get("hiddenFeatures")?.array?.mapNotNull { it.string } ?: emptyList(),
             toolModel = json?.get("toolModel")?.get("model")?.string?.ifEmpty { null },
+            quickReplyModel = json?.get("quickReplyModel")?.get("model")?.string?.ifEmpty { null },
+            quickReplyThinking = QuickReplyThinking.entries.firstOrNull { it.key == json?.get("quickReplyModel")?.get("thinking")?.string }
+                ?: QuickReplyThinking.Least,
             translationModel = json?.get("liveTranslation")?.get("model")?.string?.ifEmpty { null },
         )
     }
@@ -283,8 +288,8 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
     suspend fun setHiddenFeatures(ids: List<String>): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", JsonValue.of("general" to JsonValue.of("hiddenFeatures" to ids)))).json)
 
-    suspend fun setBackgroundModel(kind: me.yetone.alma.settings.BackgroundModel, id: String?): AppSettings =
-        AppSettings.from(check(backend.put("/api/settings", kind.body(id))).json)
+    suspend fun setBackgroundModel(patch: JsonValue): AppSettings =
+        AppSettings.from(check(backend.put("/api/settings", patch)).json)
 
     suspend fun setFold(change: me.yetone.alma.chat.FoldChange): AppSettings =
         AppSettings.from(check(backend.put("/api/settings", change.body())).json)

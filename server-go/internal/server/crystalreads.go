@@ -266,6 +266,10 @@ func genSmallText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB,
 // set: toolmodel.CallTimeout), and the failed call as err (inGo true then);
 // "" is null.
 func genToolText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, system, prompt, model string, timeout time.Duration) (text string, inGo bool, err error) {
+	return genToolTextWithUsage(ctx, gen, dbf, system, prompt, model, timeout, toolgen.Usage{})
+}
+
+func genToolTextWithUsage(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, system, prompt, model string, timeout time.Duration, usage toolgen.Usage) (text string, inGo bool, err error) {
 	if gen == nil || dbf == nil {
 		return "", false, nil
 	}
@@ -293,7 +297,7 @@ func genToolText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, 
 	if !ok {
 		return "", true, nil
 	}
-	lm, err := gen.Model(ctx, pid, mid, toolgen.Usage{})
+	lm, err := gen.Model(ctx, pid, mid, usage)
 	if err != nil {
 		return "", false, nil
 	}
@@ -302,7 +306,7 @@ func genToolText(ctx context.Context, gen *toolgen.Service, dbf func() *sql.DB, 
 	}
 	tctx, cancel := context.WithTimeout(ctx, toolmodel.CallTimeout(db, timeout))
 	defer cancel()
-	raw, ok, err := gen.Text(tctx, pid, mid, system, prompt, toolgen.Usage{})
+	raw, ok, err := gen.Text(tctx, pid, mid, system, prompt, usage)
 	if errors.Is(err, toolgen.ErrNode) {
 		return "", false, nil
 	}

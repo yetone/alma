@@ -2227,8 +2227,8 @@ func New(cfg Config) *Server {
 	s.Activity.Register(r)
 	// B86b: the personal agent; Node's GoPersonalAgent starts it (op start).
 	personalHost := &personal.NodeHost{Call: s.Bridge.Personal, DB: s.DB,
-		GenSmallText: func(ctx context.Context, system, prompt, model string) (string, bool, bool) {
-			return genSmallText(ctx, crReads.Gen, s.DB, system, prompt, model, "[Personal] triage model failed")
+		GenSmallText: func(ctx context.Context, system, prompt string, opts personal.SmallTextOptions) (string, bool, bool) {
+			return personalSmallText(ctx, crReads.Gen, s.DB, system, prompt, opts)
 		}, IdleHerdrChats: s.personalHerdrChatsIdle, // G22
 		GoMemories: func(ctx context.Context, query string) ([]string, bool) { // triage (Discord: Aice)
 			if s.memories == nil {

@@ -292,6 +292,9 @@ export interface AppSettings {
         thinking?: 'least' | 'medium' | 'high' | 'model';
     };
 
+    // Busy main chat only. Without an explicit model, inherit the tool model and its thinking.
+    quickReplyModel?: AppSettings['toolModel'];
+
     // Live translation of agent output (Alma Chat + Herdr Chat, every client).
     // mode 'original' (default) is off: no requests at all.
     liveTranslation?: {

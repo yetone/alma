@@ -115,6 +115,23 @@ func readMsg(t *testing.T, c *websocket.Conn) *jsonx.Object {
 	return obj(t, string(m))
 }
 
+func TestQuickReplyModelPatches(t *testing.T) {
+	r := newRig(t, true)
+	for _, patch := range []string{
+		`{"toolModel":{"model":"p:tool","thinking":"high"}}`,
+		`{"quickReplyModel":{"model":"p:fast"}}`,
+		`{"quickReplyModel":{"thinking":"medium"}}`,
+	} {
+		if w, err := r.do(t, r.svc.Put, "PUT", patch); err != nil || w.Code != 200 {
+			t.Fatalf("PUT %s: %v %s", patch, err, w.Body.String())
+		}
+	}
+	w, err := r.do(t, r.svc.Get, "GET", "")
+	if err != nil || w.Body.String() != `{"toolModel":{"model":"p:tool","thinking":"high"},"quickReplyModel":{"model":"p:fast","thinking":"medium"},"needsEmbeddingRebuild":false}` {
+		t.Fatalf("GET: %v %s", err, w.Body.String())
+	}
+}
+
 func TestGetPutResetFlow(t *testing.T) {
 	r := newRig(t, false)
 	c := r.dial(t)

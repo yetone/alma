@@ -1573,6 +1573,12 @@
             "thinkingHigh": "Cao",
             "thinkingModel": "Mặc định mô hình"
         },
+        "quickReplyModel": {
+            "title": "Mô hình trả lời nhanh",
+            "desc": "Trả lời khi cuộc trò chuyện chính đang bận. Mặc định dùng mô hình công cụ và mức suy nghĩ của mô hình đó.",
+            "inherit": "Dùng mô hình công cụ",
+            "thinking": "Mức suy nghĩ khi trả lời nhanh"
+        },
         "visionModel": {
             "title": "Mô hình thị giác",
             "selectModel": "Chọn mô hình thị giác",

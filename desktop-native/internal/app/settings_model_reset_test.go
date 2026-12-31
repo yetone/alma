@@ -114,6 +114,7 @@ func TestFallbackModelResets(t *testing.T) {
 		tab, title, group, key string
 		value                  map[string]any
 	}{
+		{"general", "Quick reply model", "quickReplyModel", "model", map[string]any{"model": "p1:gpt-5-nano", "thinking": "high"}},
 		{"chat", "Skill model", "chat", "skillModel", map[string]any{"defaultSkillSelection": "auto", "skillModel": "p1:gpt-5-nano"}},
 		{"chat", "Live translation model", "liveTranslation", "model", map[string]any{"mode": "translated", "model": "p1:gpt-5-nano"}},
 		{"memory", "Memory tool model", "memory", "toolModel", map[string]any{"enabled": true, "toolModel": "p1:gpt-5-nano"}},

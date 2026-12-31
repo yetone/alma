@@ -12,11 +12,58 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/mockllm"
 	"github.com/yetone/alma/server-go/internal/personal"
+	"github.com/yetone/alma/server-go/internal/providers"
+	"github.com/yetone/alma/server-go/internal/routetest"
 	"github.com/yetone/alma/server-go/internal/schema"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
+	"github.com/yetone/alma/server-go/internal/toolgen"
 )
+
+func TestPersonalQuickReplyModel(t *testing.T) {
+	llm := mockllm.New()
+	t.Cleanup(llm.Close)
+	db := routetest.DB(t, `
+CREATE TABLE app_settings (id TEXT PRIMARY KEY, settings_data TEXT NOT NULL);
+CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT, type TEXT, api_key TEXT, base_url TEXT, custom_headers TEXT,
+ available_models TEXT, use_max_completion_tokens INTEGER, enabled INTEGER);`)
+	mustExec(t, db, `INSERT INTO providers (id,name,type,api_key,base_url,available_models,enabled) VALUES ('p','P','openai','k',?, '[]',1)`, llm.URL+"/v1")
+	dbf := func() *sql.DB { return db }
+	gen := &toolgen.Service{DB: dbf, Net: &providers.Streamer{DB: dbf}}
+	check := func(opts personal.SmallTextOptions, model, effort string) {
+		t.Helper()
+		llm.Reset()
+		llm.SetDefault(mockllm.Reply{Text: "CHAT hello"})
+		text, ok, inGo := personalSmallText(t.Context(), gen, dbf, "s", "p", opts)
+		req := llm.RequestsOf(mockllm.KindResponses)
+		if !ok || !inGo || text != "CHAT hello" || len(req) != 1 {
+			t.Fatalf("text=%q ok=%v inGo=%v calls=%d", text, ok, inGo, len(req))
+		}
+		reasoning, _ := req[0].JSON["reasoning"].(map[string]any)
+		got, _ := reasoning["effort"].(string)
+		if req[0].Model != model || got != effort {
+			t.Fatalf("got %s/%s, want %s/%s", req[0].Model, got, model, effort)
+		}
+	}
+	quick := personal.SmallTextOptions{QuickReply: true}
+	set := func(extra string) {
+		mustExec(t, db, `INSERT OR REPLACE INTO app_settings VALUES ('default', ?)`, `{"toolModel":{"model":"p:gpt-5-mini","thinking":"medium"}`+extra+`}`)
+	}
+	set("")
+	check(quick, "gpt-5-mini", "medium")
+	set(`,"quickReplyModel":{"model":"p:gpt-5-nano","thinking":"high"}`)
+	check(quick, "gpt-5-nano", "high")
+	check(personal.SmallTextOptions{}, "gpt-5-mini", "")
+	check(personal.SmallTextOptions{Model: "p:gpt-5"}, "gpt-5", "")
+	set(`,"quickReplyModel":{"model":"p:gpt-5-mini","thinking":"model"}`)
+	check(quick, "gpt-5-mini", "")
+	set(`,"quickReplyModel":{"model":"p:gpt-5-mini"}`)
+	check(quick, "gpt-5-mini", "low")
+	set(`,"quickReplyModel":{"model":"","thinking":"high"}`)
+	check(quick, "gpt-5-mini", "medium")
+}
 
 // g249Agent is a fake personal agent: canned side replies and runs, no
 // model behind it.

@@ -444,6 +444,12 @@ interface AppSettings {
 
   toolModel: {
     model?: string;  // Format: "providerId:modelId"
+    thinking?: 'least' | 'medium' | 'high' | 'model';
+  };
+
+  quickReplyModel?: {
+    model?: string;  // Busy main chat only. Empty uses toolModel and its thinking.
+    thinking?: 'least' | 'medium' | 'high' | 'model';
   };
 
   onboarding?: {

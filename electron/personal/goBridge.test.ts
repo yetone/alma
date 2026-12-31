@@ -100,6 +100,14 @@ describe('GoPersonalAgent', () => {
 });
 
 describe('personalHostOp', () => {
+    it('preserves the quick reply request when Go defers a provider to Node', async () => {
+        const smallText = vi.fn(async () => 'CHAT hello');
+        const a = new GoPersonalAgent(fakeGo().post, host({ smallText }), '/s');
+        await a.idle();
+        await personalHostOp(a, {}, { op: 'smallText', system: 's', prompt: 'p', quickReply: true });
+        expect(smallText).toHaveBeenCalledWith('s', 'p', undefined, true);
+    });
+
     it('maps each op to the host lambda', async () => {
         const broadcast = vi.fn();
         const go = fakeGo();

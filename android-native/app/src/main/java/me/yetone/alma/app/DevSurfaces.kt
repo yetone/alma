@@ -30,7 +30,7 @@ import java.net.URI
 /** The dev surface ALMA_DEV_SCREEN asks for, or null for the normal app. */
 fun devSurface(): String? {
     val s = DevFlags.env("ALMA_DEV_SCREEN") ?: return null
-    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" || it == "computer" || it == "computerfull" || it == "threads" || it == "herdr" || it == "herdrdock" || it == "chat" || it == "botdetail" || it == "settings" || it == "toolmodel" || it == "translationmodel" }
+    return s.takeIf { it.startsWith("msg") || it == "terminal" || it == "videoexport" || it == "computer" || it == "computerfull" || it == "threads" || it == "herdr" || it == "herdrdock" || it == "chat" || it == "botdetail" || it == "settings" || it == "toolmodel" || it == "quickreplymodel" || it == "translationmodel" }
 }
 
 @Composable
@@ -45,7 +45,7 @@ fun DevSurface(screen: String, app: AppModel) {
         "chat" -> DevChatSurface(app)
         "threads" -> me.yetone.alma.threads.DevThreadsSurface(app)
         "botdetail" -> me.yetone.alma.personal.DevBotSurface(app)
-        "settings", "toolmodel", "translationmodel" -> DevSettingsSurface(app)
+        "settings", "toolmodel", "quickreplymodel", "translationmodel" -> DevSettingsSurface(app)
         else -> DevMessageSurfaces(screen)
     }
 }

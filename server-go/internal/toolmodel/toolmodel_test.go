@@ -26,12 +26,31 @@ func setup(t *testing.T) (*router.Registry, *sql.DB) {
 
 func TestConfigured(t *testing.T) {
 	reg, db := setup(t)
-	db.Exec(`INSERT INTO app_settings VALUES ('default', '{"toolModel":{"model":"p:m"},"memory":{"toolModel":"p:mem"}}', '', '')`)
+	db.Exec(`INSERT INTO app_settings VALUES ('default', '{"toolModel":{"model":"p:m"},"quickReplyModel":{"model":"p:fast","thinking":"medium"},"memory":{"toolModel":"p:mem"}}', '', '')`)
 	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/tool-model", "", 200)); got != `{"model":"p:m","isAutoDetected":false}` {
 		t.Fatal(got)
 	}
 	if got := jsonx.MarshalString(routetest.Obj(t, reg, "GET", "/api/tool-model/memory", "", 200)); got != `{"model":"p:mem","isAutoDetected":false}` {
 		t.Fatal(got)
+	}
+}
+
+func TestQuickReplyChoice(t *testing.T) {
+	_, db := setup(t)
+	for _, tc := range []struct{ settings, model, thinking string }{
+		{`{}`, "", ""},
+		{`{"toolModel":{"model":"p:tool","thinking":"high"}}`, "", "high"},
+		{`{"quickReplyModel":{"model":"  ","thinking":"medium"}}`, "", ""},
+		{`{"quickReplyModel":{"model":"p:fast"}}`, "p:fast", "least"},
+		{`{"quickReplyModel":{"model":"plugin:a:b:c","thinking":"model"}}`, "plugin:a:b:c", "model"},
+	} {
+		if _, err := db.Exec(`INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`, tc.settings); err != nil {
+			t.Fatal(err)
+		}
+		model, thinking, err := QuickReplyChoice(db)
+		if err != nil || model != tc.model || thinking != tc.thinking {
+			t.Fatalf("%s: got %q/%q, %v", tc.settings, model, thinking, err)
+		}
 	}
 }
 

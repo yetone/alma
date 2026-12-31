@@ -1584,6 +1584,12 @@
             "thinkingHigh": "High",
             "thinkingModel": "Model default"
         },
+        "quickReplyModel": {
+            "title": "Quick reply model",
+            "desc": "Replies while the main chat is busy. Uses the tool model and its thinking by default.",
+            "inherit": "Use tool model",
+            "thinking": "Quick reply thinking"
+        },
         "visionModel": {
             "title": "Vision model",
             "selectModel": "Select a vision model",

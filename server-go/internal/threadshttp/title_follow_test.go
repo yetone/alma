@@ -39,7 +39,7 @@ CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT N
 	exec(t, db, `INSERT INTO providers (id, name, type, api_key, base_url, created_at, updated_at) VALUES ('p1', 'P1', 'custom', 'k1', ?, 'c', 'u')`, llm.URL+"/v1")
 	setFollow := func(on bool) {
 		exec(t, db, `INSERT OR REPLACE INTO app_settings (id, settings_data) VALUES ('default', ?)`,
-			fmt.Sprintf(`{"toolModel":{"model":"p1:fast"},"chat":{"titleFollowsConversation":%v}}`, on))
+			fmt.Sprintf(`{"toolModel":{"model":"p1:fast"},"quickReplyModel":{"model":"p1:busy"},"chat":{"titleFollowsConversation":%v}}`, on))
 	}
 	setFollow(true)
 
@@ -104,7 +104,11 @@ CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT N
 	if calls() != 1 {
 		t.Fatalf("%d tool-model calls, want 1", calls())
 	}
-	body := string(llm.RequestsOf(mockllm.KindChat)[0].Body)
+	req := llm.RequestsOf(mockllm.KindChat)[0]
+	if req.Model != "fast" {
+		t.Fatalf("title used %q, want tool model", req.Model)
+	}
+	body := string(req.Body)
 	if !strings.Contains(body, "Current title: Kyoto trip") || !strings.Contains(body, "output the current title exactly as it is") {
 		t.Fatalf("not asked to keep or replace the title: %s", body)
 	}

@@ -125,7 +125,7 @@ func (h *fakeHost) UpdateNoticeMeta(_ context.Context, id string, meta *jsonx.Ob
 	defer h.mu.Unlock()
 	h.metas = append(h.metas, id+" "+jsonx.MarshalString(meta))
 }
-func (h *fakeHost) SmallText(context.Context, string, string, string) string {
+func (h *fakeHost) SmallText(context.Context, string, string, SmallTextOptions) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.small

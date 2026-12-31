@@ -94,7 +94,8 @@ func TestNodeHostReadsG11(t *testing.T) {
 			t.Errorf("default %s: %q", raw, got)
 		}
 	}
-	h.GenSmallText = func(_ context.Context, system, prompt, model string) (string, bool, bool) {
+	h.GenSmallText = func(_ context.Context, system, prompt string, opts SmallTextOptions) (string, bool, bool) {
+		model := opts.Model
 		switch model {
 		case "plugin:x":
 			return "", false, false // a model Go does not build
@@ -103,18 +104,37 @@ func TestNodeHostReadsG11(t *testing.T) {
 		}
 		return system + "|" + prompt + "|" + model, true, true
 	}
-	if got := h.SmallText(ctx, "s", "p", ""); got != "s|p|" {
+	if got := h.SmallText(ctx, "s", "p", SmallTextOptions{}); got != "s|p|" {
 		t.Errorf("small text: %q", got)
 	}
-	if got := h.SmallText(ctx, "s", "p", "none:x"); got != "" {
+	if got := h.SmallText(ctx, "s", "p", SmallTextOptions{Model: "none:x"}); got != "" {
 		t.Errorf("small text null: %q", got)
 	}
-	if got := h.SmallText(ctx, "s", "p", "plugin:x"); got != "node" {
+	if got := h.SmallText(ctx, "s", "p", SmallTextOptions{Model: "plugin:x"}); got != "node" {
 		t.Errorf("small text plugin: %q", got)
 	}
 	if len(asked) != 2 || asked[0] != "messageText" || asked[1] != "smallText" {
 		t.Fatalf("asked Node: %v", asked)
 	}
+	t.Run("quick reply deferred to Node", func(t *testing.T) {
+		host := &NodeHost{
+			GenSmallText: func(_ context.Context, _, _ string, opts SmallTextOptions) (string, bool, bool) {
+				if !opts.QuickReply {
+					t.Fatal("lost quick reply in Go")
+				}
+				return "", false, false
+			},
+			Call: func(_ context.Context, body any, _ bool) (any, error) {
+				if body.(*jsonx.Object).Val("quickReply") != true {
+					t.Fatal("lost quick reply on the bridge")
+				}
+				return "node", nil
+			},
+		}
+		if got := host.SmallText(ctx, "s", "p", SmallTextOptions{QuickReply: true}); got != "node" {
+			t.Fatal(got)
+		}
+	})
 	for _, k := range []string{"ALMA_NODE_GEN_PERSONAL_HOST", "ALMA_NODE_GEN_OWNER", "ALMA_NODE_GEN_REGISTRY"} {
 		t.Run(k, func(t *testing.T) {
 			asked = nil
@@ -122,7 +142,7 @@ func TestNodeHostReadsG11(t *testing.T) {
 			h.ThreadModel(ctx, "t1")
 			h.DefaultModel(ctx)
 			h.MessageText(ctx, "m1")
-			h.SmallText(ctx, "s", "p", "")
+			h.SmallText(ctx, "s", "p", SmallTextOptions{})
 			if len(asked) != 4 {
 				t.Fatalf("kill switch: %v", asked)
 			}
