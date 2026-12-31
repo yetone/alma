@@ -39,6 +39,14 @@ func TestOtherPeoplesWordsAreNotTheOwnersMemory(t *testing.T) {
 		has, lack []string
 	}{
 		{name: "the turn a notification started", turn: []TurnMessage{said, reply, routed, reply}},
+		{name: "only the earlier reply can have been confirmed", turn: []TurnMessage{
+			{Role: "user", Parts: part("What do you remember?")},
+			{Role: "assistant", Parts: part("You keep bees and sell honey?")},
+			{Role: "user", Parts: part("Only the first part is true.")},
+			{Role: "assistant", Parts: part("I will skip the honey newsletter.")},
+		}, kept: "Keeps bees",
+			has:  []string{"assistant: You keep bees", "user: Only the first part"},
+			lack: []string{"honey newsletter"}},
 		{name: "the owner's own word in that thread", turn: []TurnMessage{routed, reply, said, reply}, kept: "Keeps bees",
 			has:  []string{"others: [Incoming notification", "user: I keep bees", `Lines that start with \"others:\"`},
 			lack: []string{"user: [Incoming", "The user writes in Chinese"}},

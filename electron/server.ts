@@ -232,6 +232,7 @@ import {
     type EmbeddingProvider,
     formatMemoriesForContext,
     MEMORY_SUMMARIZATION_PROMPT,
+    memoryTranscript,
     memoryLanguage,
     memoryLanguageLine,
     memoriesLanguage,
@@ -27630,12 +27631,13 @@ Do NOT include any explanation, just output the title directly.${
                 return emptyResult;
             }
 
-            const conversationText = recentMessages
-                .map(m => {
-                    const text = this.extractTextFromUIMessage(m);
-                    return `${othersIds.has(m.id) ? 'others' : m.role}: ${text}`;
-                })
-                .join('\n\n');
+            const { extraction, conversation: conversationText } = memoryTranscript(
+                recentMessages.map(m => ({
+                    role: othersIds.has(m.id) ? 'others' : m.role,
+                    text: this.extractTextFromUIMessage(m),
+                }))
+            );
+            if (!extraction) return emptyResult;
             const othersHint = recentMessages.some(m => othersIds.has(m.id)) ? OTHERS_HINT : '';
 
             // Detect if this is a group chat thread — if so, only memorize the owner's info
@@ -27671,7 +27673,7 @@ Do NOT include any explanation, just output the title directly.${
                                 ).map(r => r.content)
                             )
                     ),
-                messages: [{ role: 'user', content: `Extract memories from this conversation:\n\n${conversationText}` }],
+                messages: [{ role: 'user', content: `Extract memories from this conversation:\n\n${extraction}` }],
             });
 
             const extractionDuration = ((performance.now() - startTime) / 1000).toFixed(2);

@@ -342,7 +342,10 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 		}
 		lines[i] = role + ": " + recentTexts[i]
 	}
-	conversation := strings.Join(lines, "\n\n")
+	extraction, conversation := memoryTranscript(recent, lines)
+	if extraction == "" {
+		return nil, nil, nil
+	}
 	ownerHint := ""
 	if hasMapping && strings.HasPrefix(chatID.String, "-") {
 		ownerHint = groupChatHint
@@ -387,7 +390,7 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	}
 	ownerHint += memoryLanguageLine(lang)
 	log.Printf("[ToolModel] Starting memory extraction for thread %s with model: %s", in.ThreadID, model)
-	err = run.extract(ctx, conversation, ownerHint, recent)
+	err = run.extract(ctx, extraction, conversation, ownerHint, recent)
 	if err == nil {
 		s.extractWorked()
 		return run.created, run.deleted, nil
@@ -401,7 +404,7 @@ func (s *Service) summarizeAndStore(ctx context.Context, in TurnMemory) (created
 	if pid, mid, ok := s.Gen.ChatModel(ctx, in.ThreadID, in.MessageID); ok && pid+":"+mid != model {
 		log.Printf("[Memory] Asking the chat's own model instead: %s:%s", pid, mid)
 		run.pid, run.mid = pid, mid
-		if err = run.extract(ctx, conversation, ownerHint, recent); err == nil {
+		if err = run.extract(ctx, extraction, conversation, ownerHint, recent); err == nil {
 			stoodIn = pid + ":" + mid
 		}
 	}
@@ -437,10 +440,21 @@ func uiText(parts []any) (string, bool) {
 	return strings.Join(texts, "\n"), true
 }
 
+// Only replies the user could have confirmed belong in extraction. Cleanup
+// still needs the entire turn, including the assistant's latest answer.
+func memoryTranscript(recent []TurnMessage, lines []string) (extraction, conversation string) {
+	for i := len(recent) - 1; i >= 0; i-- {
+		if recent[i].Role == "user" && !recent[i].Others {
+			return strings.Join(lines[:i+1], "\n\n"), strings.Join(lines, "\n\n")
+		}
+	}
+	return "", strings.Join(lines, "\n\n")
+}
+
 // extract is summarizeAndStoreMemories from its first model request on. Its
 // error is that request's: nothing was read.
-func (r *memoryRun) extract(ctx context.Context, conversation, ownerHint string, recent []TurnMessage) error {
-	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, memorySummarizationPrompt+ownerHint, "Extract memories from this conversation:\n\n"+conversation, toolgen.Usage{})
+func (r *memoryRun) extract(ctx context.Context, extraction, conversation, ownerHint string, recent []TurnMessage) error {
+	text, ok, err := r.s.Gen.Text(ctx, r.pid, r.mid, memorySummarizationPrompt+ownerHint, "Extract memories from this conversation:\n\n"+extraction, toolgen.Usage{})
 	if err == nil && !ok {
 		err = errModelGone
 	}

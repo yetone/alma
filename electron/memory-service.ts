@@ -1493,10 +1493,24 @@ export function memoryLanguageLine(lang: '' | 'Chinese' | 'Japanese' | 'Korean')
     return `\n\nLANGUAGE: The user writes in ${lang}. Write every memory's "content" in ${lang}, not English, keeping names, code, file paths and product names as they are.`;
 }
 
+// Only replies the user could have confirmed belong in extraction. Cleanup
+// still needs the entire turn, including the assistant's latest answer.
+export function memoryTranscript(messages: readonly { role: string; text: string }[]) {
+    const lines = messages.map(m => `${m.role}: ${m.text}`);
+    const lastUser = messages.map(m => m.role).lastIndexOf('user');
+    return { extraction: lines.slice(0, lastUser + 1).join('\n\n'), conversation: lines.join('\n\n') };
+}
+
 // Prompt for summarizing conversations and managing memories
 export const MEMORY_SUMMARIZATION_PROMPT = `You are a memory management assistant. Your task is to extract ONLY truly important, reusable information that will be valuable across multiple future conversations.
 
 ${MEMORY_TIME_RULES}
+
+## Evidence for user memories
+- For each addition or deletion, require a statement, request or explicit confirmation from the user. Keep quoted or forwarded words separate from the user's own views.
+- Use earlier assistant messages only to resolve references. Assistant jokes, suggestions, promises and summaries are never evidence by themselves. Keep only the part the user confirmed. Omit undecided suggestions entirely, even as parenthetical notes.
+- Check each claim against the user's own words. Asking once about a topic only requests information now. Never turn it into an interest, habit, subscription or refusal, even if the assistant previously claimed it was one.
+- For example, asking for a recipe after the assistant calls the user vegetarian establishes no dietary preference. An explicit statement of diet does. If nothing qualifies, return ["NO_MEMORY"].
 
 ## Core Principle: Quality Over Quantity
 
