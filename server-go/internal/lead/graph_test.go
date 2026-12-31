@@ -2,11 +2,14 @@ package lead
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
 func TestGraphSpawnReservationSurvivesRestart(t *testing.T) {
@@ -116,6 +119,125 @@ func TestGraphLeadCannotReviveOrHandOffObsoleteWork(t *testing.T) {
 	if _, err := s.Handoff(r.ctx, handoff); err == nil || len(r.f.sent) != 1 {
 		t.Fatal("created an untracked handoff", err)
 	}
+}
+
+// The first launch takes its snapshot, then a second one opens a pane.
+// Herdr can publish that pane before the successful caller has its ID.
+type overlapHost struct {
+	*fake
+	entered, opened, release chan struct{}
+}
+
+type overlapHerdr struct {
+	fakeHerdr
+	host *overlapHost
+}
+
+func (h *overlapHost) Herdr() Herdr { return overlapHerdr{fakeHerdr{h.fake}, h} }
+
+func (h overlapHerdr) Start(ctx context.Context, b *jsonx.Object) (string, error) {
+	switch b.Val("title") {
+	case "Backend":
+		close(h.host.entered)
+		select {
+		case <-h.host.opened:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		return "", errors.New("could not open backend")
+	case "Frontend":
+		id, err := h.fakeHerdr.Start(ctx, b)
+		h.host.setPane(0, "blocked")
+		close(h.host.opened)
+		<-h.host.release
+		return id, err
+	case "External", "Unavailable":
+		// Another ordinary chat opened outside Lead while this start
+		// was refused. It has no lead or child record yet.
+		_, _ = h.fakeHerdr.Start(ctx, b)
+		if b.Val("title") == "Unavailable" {
+			h.host.setPane(0, "blocked")
+			return "", &RPCError{Code: "open_failed", Message: "could not open backend"}
+		}
+		return "", errors.New("could not open backend")
+	}
+	return h.fakeHerdr.Start(ctx, b)
+}
+
+func TestGraphParallelHerdrFailureDoesNotBorrowAnotherPane(t *testing.T) {
+	r := newRig(t)
+	h := &overlapHost{r.f, make(chan struct{}), make(chan struct{}), make(chan struct{})}
+	s := r.svc
+	s.o.Host = h
+	ctx, cancel := context.WithTimeout(r.ctx, 3*time.Second)
+	defer cancel()
+	must(s.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	back := obj(t, `{"lead":"alma:lead1","agent":"pi","title":"Backend","brief":"Implement the API"}`)
+	front := obj(t, `{"lead":"alma:lead1","agent":"pi","title":"Frontend","brief":"Implement the form"}`)
+	failed := make(chan error, 1)
+	go func() {
+		_, err := s.Spawn(ctx, back)
+		failed <- err
+	}()
+	select {
+	case <-h.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("backend did not reach Herdr")
+	}
+	started := make(chan error, 1)
+	go func() {
+		_, err := s.Spawn(r.ctx, front)
+		started <- err
+	}()
+	select {
+	case err := <-failed:
+		if err == nil || !strings.Contains(err.Error(), "could not open backend") {
+			t.Errorf("backend claimed the frontend pane or lost the launch error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("parallel launches did not reach Herdr independently")
+	}
+	close(h.release)
+	if err := <-started; err != nil {
+		t.Fatal(err)
+	}
+	if ref, n := s.FindSpawn("alma:lead1", "Implement the form"); ref != "herdr:w1:p2" || n != 2 {
+		t.Fatalf("lost the frontend reservation: %s #%d", ref, n)
+	}
+	if ref, _ := s.FindSpawn("alma:lead1", "Implement the API"); ref != "" {
+		t.Fatalf("failed launch created a child: %s", ref)
+	}
+	// Once both calls return, the usual recovery of an isolated
+	// trust screen without an explicit pane ID must work again.
+	c := must(s.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"pi","title":"Blocked","brief":"another task"}`)))
+	expectAt(t, c, map[string]any{"ref": "herdr:w1:p99", "n": 3})
+}
+
+func TestHerdrFailureDoesNotAdoptAnUnrelatedNativeChat(t *testing.T) {
+	for _, title := range []string{"External", "Unavailable"} {
+		r := newRig(t)
+		r.svc.o.Host = &overlapHost{fake: r.f}
+		b := obj(t, `{"lead":"alma:lead1","agent":"pi","brief":"Implement the API"}`)
+		b.Set("title", title)
+		_, err := r.svc.Spawn(r.ctx, b)
+		if err == nil || !strings.Contains(err.Error(), "could not open backend") || r.svc.IsChild("herdr:w1:p2") {
+			t.Fatalf("%s: mistook an unrelated chat for the failed launch: %v", title, err)
+		}
+	}
+}
+
+func TestHerdrRecoveryLeavesKnownPaneOnItsLead(t *testing.T) {
+	r := newRig(t)
+	s := r.svc
+	// A pane missing from the first snapshot can already be recorded
+	// under a different lead. A subsequent snapshot brings it back.
+	must(s.Attach(r.ctx, obj(t, `{"lead":"alma:lead1","child":"herdr:w1:p99"}`)))
+	_, err := s.Spawn(r.ctx, obj(t, `{"lead":"alma:other","agent":"pi","title":"Blocked","brief":"new task"}`))
+	if err == nil || !strings.Contains(err.Error(), "waiting on the user") {
+		t.Fatalf("mistook a known pane for the failed launch: %v", err)
+	}
+	state := must(s.Status(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	expectAt(t, state, map[string]any{"children.0.ref": "herdr:w1:p99"})
 }
 
 func TestGraphReportsForgetOnlyDecidedChildren(t *testing.T) {

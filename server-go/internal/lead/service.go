@@ -453,6 +453,10 @@ type Service struct {
 	// freshAt is when a herdr thread was last asked to start or given a
 	// message.
 	freshAt map[string]int64
+	// Local launches share the Herdr snapshot, even across different leads.
+	// Overlap stays set until every overlapping start has returned.
+	openingPanes int
+	paneOverlap  bool
 	// answeredAt is when the user last answered a thread from the panel.
 	answeredAt   map[string]int64
 	prs          map[string]*prLook
@@ -1145,6 +1149,10 @@ func (s *Service) IsChild(ref string) bool {
 	}
 	s.lock()
 	defer s.mu.Unlock()
+	return s.isChildLocked(target)
+}
+
+func (s *Service) isChildLocked(target string) bool {
 	for _, k := range s.order {
 		l := s.leads[k]
 		if l == nil || canonicalRef(l.Ref) == target {
@@ -2030,6 +2038,18 @@ func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *json
 	if !h.EnsureOnline(ctx) {
 		return "", errf(503, "herdr is not running")
 	}
+	// A parallel start can publish its pane before its caller gets the
+	// ID. Remember the overlap across both snapshots, even if the other
+	// launch finishes before this one fails. Never serialize host calls.
+	s.mu.Lock()
+	s.openingPanes++
+	s.paneOverlap = s.openingPanes > 1
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.openingPanes--
+		s.mu.Unlock()
+	}()
 	before := s.snapPanes()
 	pane, err := h.Start(ctx, body)
 	if err == nil {
@@ -2041,17 +2061,31 @@ func (s *Service) startHerdr(ctx context.Context, computer *Computer, body *json
 	if m := paneInMsg.FindStringSubmatch(msg); m != nil {
 		return m[1], nil
 	}
+	// A chat opened directly from Herdr also appears in this snapshot
+	// without going through Lead. Only a blocked chat can be evidence
+	// for an unnamed trust or sign-in screen.
+	var rpc *RPCError
+	if before == nil || (errors.As(err, &rpc) && rpc.Code != "agent_blocked") {
+		return "", errf(502, "%s", msg)
+	}
 	agent, _ := body.Val("agent").(string)
-	var opened []string
+	var opened []Pane
 	if h := s.host().Herdr(); h != nil && h.Online() {
 		for _, p := range h.Panes() {
 			if _, was := before[p.ID]; !was && (p.Agent == "" || p.Agent == agent) {
-				opened = append(opened, p.ID)
+				opened = append(opened, p)
 			}
 		}
 	}
-	if len(opened) == 1 {
-		return opened[0], nil
+	if len(opened) == 1 && opened[0].ID != "" && opened[0].threadStatus() == "blocked" {
+		// A pane omitted from an earlier snapshot can already belong
+		// to another task. Only infer the ID for an unclaimed pane.
+		s.lock()
+		defer s.mu.Unlock()
+		ref := HerdrRef(opened[0].ID, "")
+		if !s.paneOverlap && s.leads[ref] == nil && !s.isChildLocked(ref) {
+			return opened[0].ID, nil
+		}
 	}
 	return "", errf(502, "%s", msg)
 }
