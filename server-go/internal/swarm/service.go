@@ -95,11 +95,12 @@ const (
 	settleMS = 4_000
 	// startGraceMS: a new member's chat is starting, not stopped, for this
 	// long.
-	startGraceMS  = 90_000
-	postsMax      = 20_000
-	textMax       = 16_000
-	membersMax    = 40
-	snapshotPosts = 600
+	startGraceMS   = 90_000
+	postsMax       = 20_000
+	textMax        = 16_000
+	defaultMembers = 40
+	membersMax     = 128
+	snapshotPosts  = 600
 )
 
 type liveState struct {
@@ -107,8 +108,9 @@ type liveState struct {
 	// turn's end was handled).
 	working map[string]float64
 	// stoppedAt: when each member's chat was last seen not working.
-	stoppedAt  map[string]float64
-	delivering map[string]bool
+	stoppedAt map[string]float64
+	// A delivery in flight (nil) or its three-second grace timer.
+	delivering map[string]*time.Timer
 	// startedAt: when each member's chat was asked to start.
 	startedAt map[string]float64
 	// revivedAt: when a stopped member was last opened again.
@@ -191,6 +193,9 @@ func (s *Service) load() {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(s.dirOf(id), "swarm.json"))
+		if os.IsNotExist(err) {
+			continue // reset leaves the board and any working copies in place
+		}
 		if err != nil {
 			log.Printf("[swarm] load %s %v", id, err)
 			continue
@@ -308,11 +313,43 @@ func (s *Service) changed(id string) {
 func (s *Service) liveOf(id string) *liveState {
 	l := s.live[id]
 	if l == nil {
-		l = &liveState{working: map[string]float64{}, stoppedAt: map[string]float64{}, delivering: map[string]bool{}, startedAt: map[string]float64{}, revivedAt: map[string]float64{},
+		l = &liveState{working: map[string]float64{}, stoppedAt: map[string]float64{}, delivering: map[string]*time.Timer{}, startedAt: map[string]float64{}, revivedAt: map[string]float64{},
 			promptedAt: map[string]float64{}, seen: map[string]int{}, asked: map[string]bool{}}
 		s.live[id] = l
 	}
 	return l
+}
+
+func (l *liveState) forget(name string) {
+	if timer := l.delivering[name]; timer != nil {
+		timer.Stop()
+	}
+	delete(l.delivering, name)
+	delete(l.working, name)
+	delete(l.stoppedAt, name)
+	delete(l.startedAt, name)
+	delete(l.revivedAt, name)
+	delete(l.promptedAt, name)
+	delete(l.seen, name)
+	delete(l.asked, name)
+}
+
+// Herdr calls run outside the lock. A kill or reset may have won the race.
+func (s *Service) current(st *State, m *Member) bool {
+	return s.swarms[st.ID] == st && !m.Killed
+}
+
+// A pane can open after its worker was killed or its swarm reset, even
+// when Start failed at a trust screen.
+func (s *Service) closeLateStart(h Host, r Started, err error) {
+	if err != nil {
+		if x := paneInErr.FindStringSubmatch(err.Error()); x != nil {
+			r.PaneID = x[1]
+		}
+	}
+	if r.PaneID != "" {
+		s.closePane(h, r.PaneID)
+	}
 }
 
 // ── herdr ──────────────────────────────────────────────────────
@@ -344,7 +381,7 @@ func (s *Service) panes() map[string]*Pane {
 // tab: Herdr.app's core (Windows) answers only tab.close and
 // workspace.close, and pane.close there left every killed member's chat
 // open. Called without the lock.
-func (s *Service) closePane(h Host, pane string) {
+func (s *Service) closePane(h Host, pane string) error {
 	snap := h.Panes()
 	tab := ""
 	if p := snap[pane]; p != nil {
@@ -371,6 +408,7 @@ func (s *Service) closePane(h Host, pane string) {
 	if err != nil {
 		log.Printf("[swarm] close %s %v", pane, err)
 	}
+	return err
 }
 
 // states is states(): each member's state, in the members' order.
@@ -622,7 +660,8 @@ func (s *Service) noteAnswer(st *State, l *liveState, m *Member, state string, p
 	}
 	_, stopped := l.stoppedAt[m.Name]
 	at, prompted := l.promptedAt[m.Name]
-	own := l.delivering[m.Name] || (prompted && s.now()-at < ownTurnMS)
+	_, delivering := l.delivering[m.Name]
+	own := delivering || (prompted && s.now()-at < ownTurnMS)
 	answered := l.asked[m.Name] || (stopped && !own)
 	l.asked[m.Name] = false
 	if !answered || l.seen[m.Name] <= m.Answered {
@@ -652,7 +691,7 @@ func (s *Service) postBySeq(id string, seq int) *Post {
 func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 	l := s.liveOf(st.ID)
 	h := s.hostOrNil()
-	if h == nil || l.delivering[m.Name] {
+	if _, busy := l.delivering[m.Name]; h == nil || busy {
 		return
 	}
 	if s.now()-l.revivedAt[m.Name] < 2*60_000 {
@@ -660,7 +699,7 @@ func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 	}
 	l.revivedAt[m.Name] = s.now()
 	l.startedAt[m.Name] = s.now()
-	l.delivering[m.Name] = true
+	l.delivering[m.Name] = nil
 	brief := "(see the board)"
 	if m.Brief != 0 {
 		if p := s.postBySeq(st.ID, m.Brief); p != nil {
@@ -706,13 +745,18 @@ func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 	oldPane := m.PaneID
 	go func() {
 		r, err := h.Start(body)
+		s.mu.Lock()
+		if !s.current(st, m) {
+			s.mu.Unlock()
+			s.closeLateStart(h, r, err)
+			return
+		}
+		defer s.mu.Unlock()
 		if err == nil && paneLeft && oldPane != r.PaneID {
 			// The agent exited and left its shell: that pane goes, the new
 			// chat takes its place.
 			go s.closePane(h, oldPane)
 		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
 		if err != nil {
 			log.Printf("[swarm] revive %s %s %v", st.ID, m.Name, err)
 			m.LastReadSeq = before
@@ -728,7 +772,7 @@ func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 // deliver hands a member the posts that ring it, in one message.
 func (s *Service) deliver(st *State, m *Member, todo []*Post) {
 	l := s.liveOf(st.ID)
-	if l.delivering[m.Name] {
+	if _, busy := l.delivering[m.Name]; busy {
 		return
 	}
 	last := todo[len(todo)-1].Seq
@@ -762,7 +806,7 @@ func (s *Service) prompt(st *State, m *Member, text string, failed func()) {
 	if h == nil || m.PaneID == "" {
 		return
 	}
-	l.delivering[m.Name] = true
+	l.delivering[m.Name] = nil
 	l.promptedAt[m.Name] = s.now()
 	l.working[m.Name] = s.now()
 	delete(l.stoppedAt, m.Name)
@@ -773,17 +817,18 @@ func (s *Service) prompt(st *State, m *Member, text string, failed func()) {
 	go func() {
 		_, err := h.Start(body)
 		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !s.current(st, m) {
+			return
+		}
 		l.promptedAt[name] = s.now()
-		s.mu.Unlock()
 		if err != nil {
 			log.Printf("[swarm] deliver %s %s %v", st.ID, name, err)
 			if failed != nil {
-				s.mu.Lock()
 				failed()
-				s.mu.Unlock()
 			}
 		}
-		time.AfterFunc(3*time.Second, func() {
+		l.delivering[name] = time.AfterFunc(3*time.Second, func() {
 			s.mu.Lock()
 			delete(l.delivering, name)
 			s.mu.Unlock()
@@ -858,13 +903,17 @@ func (s *Service) append(st *State, from, text, channel, kind string) *Post {
 	}
 	s.save(st)
 	s.kick(300)
+	s.wakeWaiters()
+	return post
+}
+
+func (s *Service) wakeWaiters() {
 	for _, c := range s.waiters {
 		select {
 		case c <- struct{}{}:
 		default:
 		}
 	}
-	return post
 }
 
 // ── Who is calling ─────────────────────────────────────────────

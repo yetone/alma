@@ -530,6 +530,9 @@ const SwarmSkill = "---\n" +
 	"| `alma swarm plan '<json>'` | the plan the Overview shows (coordinator) |\n" +
 	"| `alma swarm model <name> <model>` | switch a member's model, keeping its conversation |\n" +
 	"| `alma swarm kill <name>` | close a member's chat for good |\n" +
+	"| `alma swarm limit <N>` | set the live member limit (coordinator; 2–128, default 40) |\n" +
+	"| `alma swarm prune` | clear killed members from the roster, keeping their posts (coordinator) |\n" +
+	"| `alma swarm reset [--force]` | detach the board to start over in this chat (coordinator) |\n" +
 	"| `alma swarm channel list\\|create\\|subscribe\\|unsubscribe\\|archive [name]` | channels |\n" +
 	"\n" +
 	"## If you are a worker\n" +
@@ -599,9 +602,9 @@ const SwarmSkill = "---\n" +
 	"5. Add every worker in the turn that creates the swarm, tell the user the\n" +
 	"   swarm is running (they watch it in Alma's Swarm panel), and end the turn.\n" +
 	"\n" +
-	"Names are short, lowercase, unique, and never reused: a killed `parser` is\n" +
-	"replaced by `parser-2`. `all`, `coordinator`, `you` and `monitor` are\n" +
-	"reserved.\n" +
+	"Names are short, lowercase and unique within a swarm, even after `prune`.\n" +
+	"Replace a killed `parser` with `parser2`. `all`, `coordinator`, `you` and\n" +
+	"`monitor` are reserved.\n" +
 	"\n" +
 	"### Keep it going\n" +
 	"\n" +
@@ -652,6 +655,12 @@ const SwarmSkill = "---\n" +
 	"`alma swarm post \"[done] <summary>\"` with no `@` in it: the Swarm panel\n" +
 	"marks the swarm done and the monitor goes quiet. Kill workers only when there\n" +
 	"is nothing left for them; a waiting worker costs nothing.\n" +
+	"\n" +
+	"`status` shows the live member count, including you. Only `kill` frees a\n" +
+	"slot, not `[done]`; no need to prune or raise the limit to replace a worker.\n" +
+	"To start a different job on a fresh board, use `alma swarm reset` once no\n" +
+	"workers remain, then `add` in the same chat. `reset --force` closes every\n" +
+	"live worker chat, including helpers. It does not delete working copies.\n" +
 	"\n" +
 	"## Things that will bite\n" +
 	"\n" +

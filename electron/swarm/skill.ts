@@ -37,6 +37,9 @@ is not found). It knows who you are from \`$HERDR_PANE_ID\` (\`$HC_TERMINAL_ID\`
 | \`alma swarm plan '<json>'\` | the plan the Overview shows (coordinator) |
 | \`alma swarm model <name> <model>\` | switch a member's model, keeping its conversation |
 | \`alma swarm kill <name>\` | close a member's chat for good |
+| \`alma swarm limit <N>\` | set the live member limit (coordinator; 2–128, default 40) |
+| \`alma swarm prune\` | clear killed members from the roster, keeping their posts (coordinator) |
+| \`alma swarm reset [--force]\` | detach the board to start over in this chat (coordinator) |
 | \`alma swarm channel list\\|create\\|subscribe\\|unsubscribe\\|archive [name]\` | channels |
 
 ## If you are a worker
@@ -106,9 +109,9 @@ alma swarm plan '{"goal":{"title":"Parser rewrite","line":"New recursive-descent
 5. Add every worker in the turn that creates the swarm, tell the user the
    swarm is running (they watch it in Alma's Swarm panel), and end the turn.
 
-Names are short, lowercase, unique, and never reused: a killed \`parser\` is
-replaced by \`parser-2\`. \`all\`, \`coordinator\`, \`you\` and \`monitor\` are
-reserved.
+Names are short, lowercase and unique within a swarm, even after \`prune\`.
+Replace a killed \`parser\` with \`parser2\`. \`all\`, \`coordinator\`, \`you\` and
+\`monitor\` are reserved.
 
 ### Keep it going
 
@@ -159,6 +162,12 @@ When you report the finished job to the user, first post one line
 \`alma swarm post "[done] <summary>"\` with no \`@\` in it: the Swarm panel
 marks the swarm done and the monitor goes quiet. Kill workers only when there
 is nothing left for them; a waiting worker costs nothing.
+
+\`status\` shows the live member count, including you. Only \`kill\` frees a
+slot, not \`[done]\`; no need to prune or raise the limit to replace a worker.
+To start a different job on a fresh board, use \`alma swarm reset\` once no
+workers remain, then \`add\` in the same chat. \`reset --force\` closes every
+live worker chat, including helpers. It does not delete working copies.
 
 ## Things that will bite
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,34 @@ func TestHdcSwarmSpans(t *testing.T) {
 	}
 	if sp[4].Color != p.MutedForeground {
 		t.Fatal("a ref is muted")
+	}
+}
+
+// A long-lived board can have more than 40 authors. Their posts and
+// edges remain after prune, but neither the graph nor replay needs a node.
+func TestHdcSwarmGraphAcrossPrune(t *testing.T) {
+	s := hdcSwarmTestSnap(t)
+	for i := range 42 {
+		name := "old" + strconv.Itoa(i)
+		s.Members = append(s.Members, hdcSwarmMember{Name: name, Role: "worker", State: "killed"})
+		s.Posts = append(s.Posts, hdcSwarmPost{Seq: i + 4, Agent: name, To: []string{"writer"}})
+		s.Edges = append(s.Edges, hdcSwarmEdge{From: name, To: "writer", Last: i + 4, Count: 1})
+	}
+	st := &hdcSwarmSt{}
+	p := canvasPalette(theme.Dark())
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { hdcSwarmGraph(c, p, st, s) })
+	}, 860, 560)
+	for range 2 {
+		nodes := hdcSwarmLayout(s, ui.Rect{W: 860, H: 560})
+		if len(nodes) != 5 || nodes["writer"] == nil {
+			t.Fatalf("unexpected graph: %v", nodes)
+		}
+		st.replay = time.Time{}
+		tt.Frame()
+		st.replay = time.Now().Add(-40 * hdcSwarmReplayStep)
+		tt.Frame()
+		s.Members = s.Members[:4] // prune, keeping the board
 	}
 }
 

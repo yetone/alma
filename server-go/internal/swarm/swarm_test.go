@@ -797,6 +797,21 @@ func TestRoutes(t *testing.T) {
 	if code, _ = do("POST", "/api/herdr/swarm/end", `{"pane":"w1:p1"}`); code != 200 {
 		t.Fatal(code)
 	}
+	if code, out = do("POST", "/api/herdr/swarm/limit", `{"pane":"w1:p1","maxMembers":2}`); code != 200 || out["maxMembers"] != 2.0 {
+		t.Fatal(code, out)
+	}
+	if code, out = do("POST", "/api/herdr/swarm/reset", `{"pane":"w1:p1"}`); code != 409 || out["error"].(map[string]any)["code"] != "live_workers" {
+		t.Fatal(code, out)
+	}
+	if code, out = do("POST", "/api/herdr/swarm/kill", `{"pane":"w1:p1","name":"parser"}`); code != 200 {
+		t.Fatal(code, out)
+	}
+	if code, out = do("POST", "/api/herdr/swarm/prune", `{"pane":"w1:p1"}`); code != 200 || !reflect.DeepEqual(out["pruned"], []any{"parser"}) {
+		t.Fatal(code, out)
+	}
+	if code, out = do("POST", "/api/herdr/swarm/reset", `{"pane":"w1:p1"}`); code != 200 || out["ok"] != true {
+		t.Fatal(code, out)
+	}
 	r.herdr.fail = ""
 	reg2 := router.New("")
 	New(Options{Dir: t.TempDir(), Host: func() Host { return nil }}).Register(reg2, "herdr")

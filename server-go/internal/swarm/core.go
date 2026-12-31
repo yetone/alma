@@ -111,6 +111,11 @@ type State struct {
 	Done        *Done     `json:"done,omitempty"`
 	Monitor     *Monitor  `json:"monitor"`
 	NextSeq     int       `json:"nextSeq"`
+	MaxMembers  int       `json:"maxMembers,omitempty"`
+
+	// Keep just the names (or group names) after prune. Board posts and
+	// working copies still belong to them.
+	RetiredNames []string `json:"retiredNames,omitempty"`
 }
 
 // Members is swarm.json's members object in its own order (a JS object's:
@@ -134,6 +139,16 @@ func (ms *Members) Values() []*Member { return ms.list }
 
 // Len is Object.keys(s.members).length.
 func (ms *Members) Len() int { return len(ms.list) }
+
+func (ms *Members) liveCount() int {
+	n := 0
+	for _, m := range ms.list {
+		if !m.Killed {
+			n++
+		}
+	}
+	return n
+}
 
 // Set is s.members[m.Name] = m: a new name goes last.
 func (ms *Members) Set(m *Member) {

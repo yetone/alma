@@ -1,4 +1,7 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { promisify } from 'node:util';
+import express from 'express';
 import { generatedBranch } from '../gitService';
 import fs from 'fs';
 import os from 'os';
@@ -7,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { BoardHerdrHost } from '../herdr';
 import { isDonePost, parseMentions, parseRefs, recipients, STALL_MAX, STALL_MS, STALL_REPEAT_MS, stallTick, validName, type SwarmState } from './core';
 import { memberArgs, SwarmError, SwarmService } from './swarm';
+import { registerSwarmRoutes } from './routes';
 
 interface Pane {
     pane_id: string;
@@ -64,6 +68,8 @@ class FakeHerdr {
                 return {};
             },
             lastReply: async () => null,
+            messages: async () => null,
+            sessionFile: async () => null,
             mainThread: () => null,
         };
     }
@@ -147,6 +153,168 @@ describe('core', () => {
 });
 
 describe('SwarmService', () => {
+    it('counts only live members, including the coordinator and workers that posted [done]', async () => {
+        const pane = 'w1:p1';
+        for (const name of ['a', 'b', 'c', 'd']) {
+            const group = await svc.add({ pane, name, brief: 'b', n: name === 'd' ? 3 : 12 });
+            for (const x of group.added) svc.post({ pane: x.pane, text: '@coordinator [done] ready' });
+        }
+        const next = { pane, name: 'extra', brief: 'b' };
+        await expect(svc.add(next)).rejects.toMatchObject({ status: 400, code: 'too_many' });
+        for (const name of ['a', 'b', 'c', 'd']) await svc.kill({ pane, name });
+        svc.stop();
+        svc = make();
+        await svc.add(next);
+        const snap = svc.snapshot({ pane }) as { members: unknown[]; posts: unknown[]; edges: unknown[] };
+        expect(snap.members).toHaveLength(41);
+        expect(snap.posts.length).toBeGreaterThan(40);
+        expect(snap.edges.length).toBeGreaterThanOrEqual(39);
+        expect(svc.list().swarms[0].counts).toMatchObject({ members: 2, workers: 1 });
+    });
+
+    it('persists a bounded live limit and checks the whole group, including helpers', async () => {
+        const pane = 'w1:p1';
+        const { swarm: id } = await svc.add({ pane, name: 'a', brief: 'b' });
+        expect(() => svc.limit({ pane: 'w1:p2', maxMembers: 64 })).toThrow(expect.objectContaining({ status: 403, code: 'coordinator_only' }));
+        for (const maxMembers of [undefined, true, '3', 1, 2.5, 129]) {
+            expect(() => svc.limit({ pane, maxMembers })).toThrow(expect.objectContaining({ status: 400, code: 'bad_limit' }));
+        }
+        expect(svc.limit({ pane, maxMembers: 3 })).toEqual({ maxMembers: 3 });
+        svc.stop();
+        svc = make();
+        const group = { pane: 'w1:p2', name: 'shard', brief: 'b', tasks: ['x', 'y'] };
+        await expect(svc.add(group)).rejects.toMatchObject({ status: 400, code: 'too_many' });
+        await svc.add({ pane, name: 'b', brief: 'b' });
+        expect(() => svc.limit({ pane, maxMembers: 2 })).toThrow(expect.objectContaining({ status: 409, code: 'below_live' }));
+        expect(svc.status({ pane }).text).toContain('3/3 live');
+        expect(svc.limit({ as: 'you', id, maxMembers: 128 })).toEqual({ maxMembers: 128 });
+        expect((await svc.add(group)).added).toHaveLength(2);
+    });
+
+    it('prunes killed members once, keeping the board, names and live helpers across a restart', async () => {
+        const pane = 'w1:p1';
+        const { swarm: id } = await svc.add({ pane, name: 'parser', brief: 'b' });
+        await svc.add({ pane: 'w1:p2', name: 'helper', brief: 'b' });
+        svc.post({ pane: 'w1:p2', text: '@coordinator @you old question' });
+        expect(() => svc.prune({ pane: 'w1:p3' })).toThrow(expect.objectContaining({ status: 403, code: 'coordinator_only' }));
+        await svc.kill({ pane, name: 'parser' });
+        const before = svc.snapshot({ id }).total as number;
+        expect(svc.prune({ as: 'you', id })).toEqual({ pruned: ['parser'] });
+        expect(svc.prune({ pane })).toEqual({ pruned: [] });
+        svc.stop();
+        svc = make();
+        const snap = svc.snapshot({ pane });
+        expect(snap.members).toMatchObject([{ name: 'coordinator' }, { name: 'helper', parent: 'coordinator' }]);
+        expect(snap.posts).toHaveLength(before + 1);
+        expect((snap.posts as unknown[]).at(-1)).toMatchObject({ kind: 'system', to: [] });
+        expect(snap.edges).toContainEqual(expect.objectContaining({ from: 'parser', to: 'coordinator' }));
+        expect(svc.read({ pane, since: 0 }).text).toContain('old question');
+        expect(svc.status({ pane }).text).not.toContain('@parser');
+        await expect(svc.add({ pane, name: 'parser', brief: 'b' })).rejects.toMatchObject({ code: 'name_taken' });
+    });
+
+    it('detaches an ended swarm, wakes waiters, closes only workers and lets the same chat start fresh', async () => {
+        const pane = 'w1:p1';
+        const { swarm: id } = await svc.add({ pane, name: 'a', brief: 'b', tasks: ['x', 'y'] });
+        svc.limit({ pane, maxMembers: 8 });
+        herdr.panes[1].tab_id = 'w1:t1'; // shares the coordinator's tab
+        await expect(svc.reset({ pane: 'w1:p2', force: true })).rejects.toMatchObject({ status: 403, code: 'coordinator_only' });
+        svc.end({ id });
+        await expect(svc.reset({ pane, force: 'true' })).rejects.toMatchObject({ status: 409, code: 'live_workers' });
+        expect(herdr.calls).toEqual([]);
+        const waiting = expect(svc.wait({ pane })).rejects.toMatchObject({ code: 'not_in_swarm' });
+        const work = path.join(dir, id, 'work');
+        fs.mkdirSync(work);
+        fs.writeFileSync(path.join(work, 'draft'), 'uncommitted');
+        await expect(svc.reset({ as: 'you', id, force: true })).resolves.toEqual({ ok: true });
+        await waiting;
+        expect(herdr.calls.map(c => c.method)).toEqual(['pane.close', 'tab.close']);
+        expect(herdr.panes.map(p => p.pane_id)).toEqual([pane]);
+        expect(fs.readFileSync(path.join(work, 'draft'), 'utf8')).toBe('uncommitted');
+        expect(svc.snapshot({ pane })).toEqual({ swarm: null });
+        expect(svc.list()).toEqual({ swarms: [] });
+        const fresh = await svc.add({ pane, name: 'a', brief: 'new' });
+        expect(fresh.swarm).not.toBe(id);
+        expect(svc.snapshot({ pane })).toMatchObject({ total: 1, plan: null });
+        expect(svc.status({ pane }).text).toContain('2/40 live');
+        svc.stop();
+        svc = make();
+        expect(svc.list().swarms).toMatchObject([{ id: fresh.swarm }]);
+        await svc.kill({ pane, name: 'a' });
+        await expect(svc.reset({ pane })).resolves.toEqual({ ok: true });
+    });
+
+    it('closes a pane that opens after reset without writing the swarm back', async () => {
+        const pane = 'w1:p1';
+        const adding = svc.add({ pane, name: 'a', brief: 'b', tasks: ['x'] });
+        await svc.reset({ pane, force: true });
+        await expect(adding).rejects.toMatchObject({ status: 409, code: 'swarm_reset' });
+        expect(herdr.panes.map(p => p.pane_id)).toEqual([pane]);
+        svc.stop();
+        svc = make();
+        expect(svc.list()).toEqual({ swarms: [] });
+    });
+
+    it('does not resurrect a swarm when a revival finishes after reset', async () => {
+        const pane = 'w1:p1';
+        await svc.add({ pane, name: 'a', brief: 'b' });
+        herdr.panes.pop();
+        now += 120_000;
+        svc.post({ pane, text: '@a one more thing' });
+        svc.sweep();
+        await Promise.resolve(); // herdr has started the new pane but the service is still awaiting it
+        expect(herdr.starts).toHaveLength(2);
+        await svc.reset({ pane, force: true });
+        await flush();
+        expect(herdr.panes.map(p => p.pane_id)).toEqual([pane]);
+        expect(make().list()).toEqual({ swarms: [] });
+    });
+
+    it('reports a failed close while still detaching and closing the other workers', async () => {
+        const host = herdr.host();
+        const call = host.call;
+        host.call = async () => {
+            host.call = call;
+            throw new Error('close failed');
+        };
+        svc = new SwarmService({ dir, herdr: () => host });
+        const pane = 'w1:p1';
+        await svc.add({ pane, name: 'a', brief: 'b' });
+        await svc.add({ pane, name: 'b', brief: 'b' });
+        await expect(svc.reset({ pane, force: true })).rejects.toMatchObject({ status: 502, code: 'close_failed', message: expect.stringContaining('w1:p2') });
+        expect(herdr.panes.map(p => p.pane_id)).toEqual([pane, 'w1:p2']);
+        expect(make().list()).toEqual({ swarms: [] });
+    });
+
+    it('runs limit, prune and reset from the CLI through the swarm routes', async () => {
+        const app = express();
+        app.use(express.json());
+        registerSwarmRoutes(app, svc);
+        const server = app.listen(0, '127.0.0.1');
+        try {
+            await once(server, 'listening');
+            const addr = server.address();
+            if (!addr || typeof addr === 'string') throw new Error('no port');
+            const pane = 'w1:p1';
+            const env = { ...process.env, HERDR_PANE_ID: pane, ALMA_API_URL: `http://127.0.0.1:${addr.port}` };
+            const run = (...args: string[]) => promisify(execFile)(process.execPath, [path.resolve('bin/alma'), 'swarm', ...args], { env });
+            await svc.add({ pane, name: 'a', brief: 'b' });
+            await expect(run('limit', '3oops')).rejects.toMatchObject({ code: 1 });
+            expect((await run('limit', '3')).stdout).toContain('3');
+            await svc.add({ pane, name: 'b', brief: 'b' });
+            await svc.kill({ pane, name: 'a' });
+            expect((await run('prune')).stdout).toContain('@a');
+            await expect(run('reset')).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining('--force') });
+            await expect(run('reset', '--force', 'oops')).rejects.toMatchObject({ code: 1 });
+            expect(herdr.panes).toHaveLength(2);
+            await run('reset', '--force');
+            expect(herdr.panes.map(p => p.pane_id)).toEqual([pane]);
+            expect(svc.snapshot({ pane })).toEqual({ swarm: null });
+        } finally {
+            server.close();
+        }
+    });
+
     it.each(['share', 'branch'])('tells the %s worker the actual branch even when its prefix starts with swarm/', async workspace => {
         const cwd = path.join(fs.realpathSync(dir), 'repo');
         execFileSync('git', ['init', '-q', '-b', 'main', cwd]);

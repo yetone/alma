@@ -96,15 +96,27 @@ const SETTLE_MS = 4_000;
 const START_GRACE_MS = 90_000;
 const POSTS_MAX = 20_000;
 const TEXT_MAX = 16_000;
-const MEMBERS_MAX = 40;
+const DEFAULT_MEMBERS = 40;
+const MEMBERS_MAX = 128;
 const SNAPSHOT_POSTS = 600;
+const PANE_IN_ERR = /--pane ([^\s`]+)/;
+
+function memberLimit(s: SwarmState): number {
+    const n = s.maxMembers;
+    return n !== undefined && Number.isInteger(n) && n >= 2 && n <= MEMBERS_MAX ? n : DEFAULT_MEMBERS;
+}
+
+function liveCount(s: SwarmState): number {
+    return Object.values(s.members).filter(m => !m.killed).length;
+}
 
 interface Live {
     /** When each member was last seen working (unset once its turn's end was handled). */
     working: Map<string, number>;
     /** When each member's chat was last seen not working. */
     stoppedAt: Map<string, number>;
-    delivering: Set<string>;
+    /** A delivery in flight (null) or its three-second grace timer. */
+    delivering: Map<string, NodeJS.Timeout | null>;
     /** When each member's chat was asked to start. */
     startedAt: Map<string, number>;
     /** When a stopped member was last opened again. */
@@ -173,6 +185,7 @@ export class SwarmService {
                     // no plan
                 }
             } catch (err) {
+                if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue; // reset left the working copies in place
                 console.warn('[swarm] load', id, err instanceof Error ? err.message : err);
             }
         }
@@ -199,10 +212,15 @@ export class SwarmService {
     private liveOf(id: string): Live {
         let l = this.live.get(id);
         if (!l) {
-            l = { working: new Map(), stoppedAt: new Map(), delivering: new Set(), startedAt: new Map(), revivedAt: new Map() };
+            l = { working: new Map(), stoppedAt: new Map(), delivering: new Map(), startedAt: new Map(), revivedAt: new Map() };
             this.live.set(id, l);
         }
         return l;
+    }
+
+    /** A kill or reset can run while we await herdr. */
+    private current(s: SwarmState, m: Member): boolean {
+        return this.swarms.get(s.id) === s && !m.killed;
     }
 
     // ── herdr ──────────────────────────────────────────────────────
@@ -218,16 +236,18 @@ export class SwarmService {
      * Herdr.app's core (Windows) answers only tab.close and workspace.close,
      * and pane.close there left every killed member's chat open (Discord: T_KMO).
      */
-    private async closePane(h: BoardHerdrHost, pane: string): Promise<void> {
+    private async closePane(h: BoardHerdrHost, pane: string): Promise<boolean> {
         const snap = this.panes();
         const tab = snap?.get(pane)?.tab_id;
         const alone = !!tab && ![...snap!.values()].some(p => p.tab_id === tab && p.pane_id !== pane);
         try {
             if (alone) await h.call('tab.close', { tab_id: tab });
             else await h.call('pane.close', { pane_id: pane });
+            return true;
         } catch (err) {
             // No longer swallowed: a chat left open says why in the log.
             console.warn('[swarm] close', pane, err instanceof Error ? err.message : err);
+            return false;
         }
     }
 
@@ -366,7 +386,7 @@ export class SwarmService {
         if (this.now() - (l.revivedAt.get(m.name) ?? 0) < 2 * 60_000) return;
         l.revivedAt.set(m.name, this.now());
         l.startedAt.set(m.name, this.now());
-        l.delivering.add(m.name);
+        l.delivering.set(m.name, null);
         const posts = this.posts.get(s.id) ?? [];
         const brief = m.brief ? posts.find(p => p.seq === m.brief)?.text.replace(/^@\S+\s*/, '') : undefined;
         const last = todo.at(-1)!.seq;
@@ -383,6 +403,7 @@ export class SwarmService {
         this.save(s);
         (m.agent === 'codex' ? probeCodexNoDaemon() : Promise.resolve(false))
             .then(noDaemon => {
+                if (!this.current(s, m)) return;
                 const args = memberArgs(m.agent, m.model, noDaemon);
                 return h.start({
                     text,
@@ -394,12 +415,19 @@ export class SwarmService {
                 });
             })
             .then(r => {
+                if (!r) return;
+                if (!this.current(s, m)) return this.closePane(h, r.pane_id);
                 // The agent exited and left its shell: that pane goes, the new chat takes its place.
                 if (paneLeft && m.paneId !== r.pane_id) void this.closePane(h, m.paneId);
                 m.paneId = r.pane_id;
                 this.save(s);
             })
             .catch(err => {
+                if (!this.current(s, m)) {
+                    const pane = PANE_IN_ERR.exec(err instanceof Error ? err.message : String(err))?.[1];
+                    if (pane) return this.closePane(h, pane);
+                    return;
+                }
                 console.warn('[swarm] revive', s.id, m.name, err instanceof Error ? err.message : err);
                 m.lastReadSeq = before;
                 this.save(s);
@@ -433,16 +461,20 @@ export class SwarmService {
         const l = this.liveOf(s.id);
         const h = this.options.herdr();
         if (!h || !m.paneId) return;
-        l.delivering.add(m.name);
+        l.delivering.set(m.name, null);
         l.working.set(m.name, this.now());
         l.stoppedAt.delete(m.name);
         h.start({ text, pane: m.paneId })
             .catch(err => {
+                if (!this.current(s, m)) return;
                 console.warn('[swarm] deliver', s.id, m.name, err instanceof Error ? err.message : err);
                 failed?.();
             })
             .finally(() => {
-                setTimeout(() => l.delivering.delete(m.name), 3_000).unref?.();
+                if (!this.current(s, m)) return;
+                const timer = setTimeout(() => l.delivering.delete(m.name), 3_000);
+                timer.unref?.();
+                l.delivering.set(m.name, timer);
             });
     }
 
@@ -585,7 +617,9 @@ export class SwarmService {
                 );
             }
         }
-        if (Object.keys(s.members).length + names.length > MEMBERS_MAX) throw new SwarmError(400, 'too_many', `a swarm has at most ${MEMBERS_MAX} members`);
+        if (s.retiredNames?.includes(name)) throw new SwarmError(409, 'name_taken', `"${name}" was killed; names are not reused, pick another`);
+        const limit = memberLimit(s);
+        if (liveCount(s) + names.length > limit) throw new SwarmError(400, 'too_many', `a swarm has at most ${limit} members`);
         if (Object.values(s.members).some(x => x.name === name || x.group === name)) throw new SwarmError(409, 'name_taken', `there is already a @${name}`);
 
         const wanted = typeof body.agent === 'string' && body.agent.trim() ? body.agent.trim() : undefined;
@@ -657,6 +691,7 @@ export class SwarmService {
                         : '';
                     intro = workerPrompt(s, m, briefPost.seq, own + where, adder.name);
                     const args = memberArgs(agent, model, agent === 'codex' ? await probeCodexNoDaemon() : false);
+                    if (!this.current(s, m)) throw new Error('no longer a member');
                     const r = await host.start({
                         text: intro,
                         ...(s.workspaceId ? { workspace: s.workspaceId } : {}),
@@ -665,6 +700,10 @@ export class SwarmService {
                         title: m.name,
                         ...(args ? { args } : {}),
                     });
+                    if (!this.current(s, m)) {
+                        await this.closePane(host, r.pane_id);
+                        throw new Error('no longer a member');
+                    }
                     m.paneId = r.pane_id;
                     m.agent = r.agent || m.agent;
                     if (!s.workspaceId) s.workspaceId = r.workspace_id;
@@ -673,8 +712,10 @@ export class SwarmService {
                     const msg = err instanceof Error ? err.message : String(err);
                     // A chat that opened but stopped at its trust screen is still a member: its first
                     // message goes once the user answers the screen and the agent waits.
-                    const paneMatch = /--pane ([^\s`]+)/.exec(msg);
-                    if (paneMatch) {
+                    const paneMatch = intro && PANE_IN_ERR.exec(msg);
+                    if (!this.current(s, m)) {
+                        if (paneMatch) await this.closePane(host, paneMatch[1]);
+                    } else if (paneMatch) {
                         m.paneId = paneMatch[1];
                         m.intro = intro;
                     } else m.killed = true;
@@ -682,6 +723,7 @@ export class SwarmService {
                 }
             })
         );
+        if (this.swarms.get(s.id) !== s) throw new SwarmError(409, 'swarm_reset', 'the swarm was reset');
         this.save(s);
         const tasksOf = this.plans.get(s.id);
         if (tasks.length) {
@@ -747,7 +789,7 @@ export class SwarmService {
                     resolve();
                 };
                 const check = () => {
-                    if (hit().length) done();
+                    if (!this.current(s, m) || hit().length) done();
                 };
                 const timer = setTimeout(() => {
                     timedOut = true;
@@ -757,6 +799,7 @@ export class SwarmService {
             });
             found = hit();
         }
+        if (!this.current(s, m)) throw new SwarmError(404, 'not_in_swarm', 'this chat is no longer in that swarm');
         const last = found.at(-1)?.seq ?? since;
         if (last > m.lastReadSeq) {
             m.lastReadSeq = last;
@@ -831,6 +874,7 @@ export class SwarmService {
         return {
             text: [
                 `Swarm "${s.title}" (${s.id})${s.done ? ' — done' : ''}`,
+                `Members: ${liveCount(s)}/${memberLimit(s)} live`,
                 ...rows,
                 `Channels: ${ch.join(' ')}`,
                 `Board: ${posts.length} posts, last #${posts.at(-1)?.seq ?? 0}`,
@@ -855,12 +899,95 @@ export class SwarmService {
         if (targets.some(t => t.role === 'coordinator')) throw new SwarmError(400, 'coordinator', 'the coordinator is not killed; close its chat instead');
         for (const t of targets) if (!this.mayManage(s, by, t)) throw new SwarmError(403, 'not_yours', `@${t.name} is not your helper`);
         const host = this.options.herdr();
-        for (const t of targets) {
-            t.killed = true;
-            if (t.paneId && host) await this.closePane(host, t.paneId);
-        }
+        for (const t of targets) t.killed = true;
         this.append(s, by, `Killed ${targets.map(t => t.name).join(', ')}.`, { kind: 'system' });
+        for (const t of targets) if (t.paneId && host) await this.closePane(host, t.paneId);
         return { killed: targets.map(t => t.name) };
+    }
+
+    private managed(body: Record<string, unknown>): SwarmState {
+        const { s, by } = this.actor(body);
+        if (by !== COORDINATOR && by !== YOU) throw new SwarmError(403, 'coordinator_only', 'only the coordinator manages the swarm');
+        return s;
+    }
+
+    limit(body: Record<string, unknown>): { maxMembers: number } {
+        const s = this.managed(body);
+        const n = body.maxMembers;
+        if (typeof n !== 'number' || !Number.isInteger(n) || n < 2 || n > MEMBERS_MAX) {
+            throw new SwarmError(400, 'bad_limit', `maxMembers must be an integer from 2 to ${MEMBERS_MAX}`);
+        }
+        const live = liveCount(s);
+        if (n < live) throw new SwarmError(409, 'below_live', `there are ${live} live members; kill workers first`);
+        s.maxMembers = n;
+        this.save(s);
+        return { maxMembers: n };
+    }
+
+    /** Drop killed members, not their posts. Each helper keeps its nearest surviving parent. */
+    prune(body: Record<string, unknown>): { pruned: string[] } {
+        const s = this.managed(body);
+        const l = this.live.get(s.id);
+        const pruned: string[] = [];
+        const parents = new Map<string, string>();
+        const retired = new Set(s.retiredNames);
+        for (const m of Object.values(s.members)) {
+            // Members are in the order they joined: a parent comes before its helpers.
+            if (m.parent) m.parent = parents.get(m.parent) ?? m.parent;
+            if (!m.killed) continue;
+            pruned.push(m.name);
+            parents.set(m.name, m.parent || COORDINATOR);
+            retired.add(m.group || m.name);
+            delete s.members[m.name];
+            if (l) {
+                const timer = l.delivering.get(m.name);
+                if (timer) clearTimeout(timer);
+                l.delivering.delete(m.name);
+                l.working.delete(m.name);
+                l.stoppedAt.delete(m.name);
+                l.startedAt.delete(m.name);
+                l.revivedAt.delete(m.name);
+            }
+        }
+        if (pruned.length) {
+            s.retiredNames = [...retired];
+            // Not a reply from the person, nor a read by the coordinator.
+            this.append(s, MONITOR, `Pruned killed members: ${pruned.length}.`, { kind: 'system' });
+        }
+        return { pruned };
+    }
+
+    /** Free the coordinator's chat for another swarm, keeping git worktrees in place. */
+    async reset(body: Record<string, unknown>): Promise<{ ok: true }> {
+        const s = this.managed(body);
+        const workers = Object.values(s.members).filter(m => !m.killed && m.role === 'worker');
+        if (workers.length && body.force !== true) {
+            throw new SwarmError(409, 'live_workers', 'kill live workers first or run `alma swarm reset --force`');
+        }
+        const panes = workers.map(m => m.paneId).filter(Boolean);
+        const host = panes.length ? this.host() : null;
+        // Only swarm.json makes a swarm discoverable. Detach before awaiting
+        // the closes so a sweep can't reopen a worker in the meantime.
+        const id = s.id;
+        if (!id.startsWith('sw_') || path.basename(id) !== id) throw new SwarmError(400, 'bad_id', 'invalid swarm id');
+        const dir = this.dirOf(id);
+        fs.renameSync(path.join(dir, 'swarm.json'), path.join(dir, 'swarm.reset.json'));
+        const l = this.live.get(id);
+        if (l) for (const timer of l.delivering.values()) if (timer) clearTimeout(timer);
+        this.swarms.delete(id);
+        this.posts.delete(id);
+        this.plans.delete(id);
+        this.live.delete(id);
+        for (const w of [...this.waiters]) w();
+        this.changed(id);
+        const unclosed: string[] = [];
+        if (host) {
+            for (const pane of panes) if (!(await this.closePane(host, pane))) unclosed.push(pane);
+        }
+        if (unclosed.length) {
+            throw new SwarmError(502, 'close_failed', `the swarm was reset; check these worker panes, which may still be open: ${unclosed.join(', ')}`);
+        }
+        return { ok: true };
     }
 
     /** Moves a live member to another model, keeping its conversation (`/model` in its chat). */
@@ -879,6 +1006,7 @@ export class SwarmService {
         const states = this.states(s);
         if (states[name] === 'working') throw new SwarmError(409, 'busy', `@${name} is in the middle of a turn; try when it waits`);
         await this.host().start({ text: `/model ${model}`, pane: t.paneId });
+        if (!this.current(s, t)) throw new SwarmError(404, 'no_member', `no live @${name}`);
         t.model = model;
         this.save(s);
         return { ok: true };

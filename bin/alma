@@ -1793,6 +1793,7 @@ Usage:
   alma legion init|status|deploy|debrief   Legion: a standing roster of agents with ranks, squads per project; deploy one on a task. See: alma legion help
   alma swarm add <name> --brief B      Swarm (inside a herdr chat): add a worker agent in its own chat; the first add makes you the coordinator. See: alma swarm help
   alma swarm post|read|wait|status     Talk on the swarm's board (@name wakes a member), read it, wait for a post, list members
+  alma swarm limit <N>|prune|reset     Coordinator: set the live member limit, clear killed members or start over in this chat
   alma board                           Boards: coding tasks as cards, each run in its own herdr chat (counts per column)
   alma board new <name> [--workspace W|--cwd D] [--agent A] [--model M] [--parallel N] [--follow] [--worktrees] [--project] [--issues] [--issue-label L] [--sync-project P]   A new board; it runs its To-do cards by itself, N at a time (default 5, 0 = only by hand); --model: the model its chats' agent starts on; --worktrees: each card in a git worktree and branch of its own; --project: kept in the project's .alma/boards.json too, to share through git; --issues: its folder's GitHub/Gitea issues (only those labelled L) come in as cards
   alma board show <board> [--json]     Its cards by column: To do, In progress, Review, Done (a card id: that card)
@@ -8687,6 +8688,9 @@ Without --squad: the squad of the project this folder is in.`;
   plan '<json {goal, tasks, threads}>'
   model <name> <model>
   kill <name>
+  limit <N>       Set the live member limit, including the coordinator (2-128, default 40)
+  prune           Remove killed members from the roster, keeping their posts
+  reset [--force] Detach this board. With --force, close all live worker chats too
   channel list | create <name> [--member M …] | subscribe <name> [--member M] | unsubscribe <name> [--member M] | archive <name>`;
         if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
             console.log(usage);
@@ -8800,6 +8804,31 @@ Without --squad: the squad of the project this folder is in.`;
         if (sub === 'kill') {
             const o = await call('POST', '/api/herdr/swarm/kill', { name: rest[0] });
             console.log(`✅ Killed ${o.killed.map(n => '@' + n).join(' ')}`);
+            return;
+        }
+        if (sub === 'limit') {
+            const maxMembers = Number(rest[0]);
+            if (rest.length !== 1 || !/^\d+$/.test(rest[0]) || maxMembers < 2 || maxMembers > 128) {
+                console.error('Usage: alma swarm limit <N> (2-128, including the coordinator)');
+                process.exit(1);
+            }
+            const o = await call('POST', '/api/herdr/swarm/limit', { maxMembers });
+            console.log(`✅ Live member limit: ${o.maxMembers}`);
+            return;
+        }
+        if (sub === 'prune' && !rest.length) {
+            const o = await call('POST', '/api/herdr/swarm/prune', {});
+            console.log(o.pruned.length ? `✅ Pruned ${o.pruned.map(n => '@' + n).join(' ')}` : 'No killed members to prune.');
+            return;
+        }
+        if (sub === 'reset') {
+            const force = has('--force');
+            if (rest.length) {
+                console.error('Usage: alma swarm reset [--force]');
+                process.exit(1);
+            }
+            await call('POST', '/api/herdr/swarm/reset', { force });
+            console.log('✅ Swarm reset. Start a new one here with `alma swarm add`.');
             return;
         }
         if (sub === 'channel' || sub === 'channels') {
