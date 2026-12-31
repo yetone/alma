@@ -273,6 +273,7 @@ type hdsState struct {
 	// (hdc_split_drag.go); liftRows: the rows built now reorder their space.
 	split    *hdsSplitDrag
 	liftRows bool
+	pinDrag  *hdsPinDrag // a pinned chat or group on its way (hds_pin_drag.go)
 	rowTop   map[string]float32
 	rowH     map[string]float32
 
