@@ -165,8 +165,11 @@ reaches Lead's 60-thread limit, archive finished threads with
 
 Reworking an approved node invalidates its downstream attempts. In this
 example reworking Web keeps the API approval, while Integration and Review
-must use fresh inputs. A paused operation starts no new work. After the
-last approval, use the usual debrief and objective checks. An incomplete
+must use fresh inputs. If Legion cannot verify that the previous worker
+has stopped on a disconnected local Herdr, the operation pauses. Reconnect
+Herdr and resume to repeat the check before launching a replacement.
+A paused operation starts no new work. After the last approval, use the
+usual debrief and objective checks. An incomplete
 graph cannot win, but can still be explicitly ended. Once the operation has
 ended, `alma legion lesson luna "Check expiry" --op "$op"` records a lesson
 for the deployed unit with callsign `luna` without reopening its work.

@@ -496,6 +496,11 @@ func TestGraphStopsRetiredAttemptsBeforeRelaunch(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("dependent child was not stopped")
 	}
+	// Another poll or a second confirmation must not bypass retirement.
+	r.tick()
+	if _, err := r.svc.Confirm(obj("op", r.opID)); err != nil {
+		t.Fatal(err)
+	}
 	if r.count() != 3 {
 		t.Fatal("a replacement started before retirement")
 	}

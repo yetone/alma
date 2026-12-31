@@ -55,6 +55,26 @@ func (s *Service) checkGraphTurns(op *Op) {
 	})
 }
 
+// Only local Herdr panes have a direct StateOf check for an idle or
+// unavailable Lead snapshot.
+func (s *Service) canCheckGraphPane(ref string) bool {
+	if s.host.LeadState == nil {
+		return false
+	}
+	p := lead.ParseRef(ref)
+	return p != nil && p.Kind == "herdr" && p.ComputerID == ""
+}
+
+// Lead may report idle when local Herdr is offline. Releasing a unit
+// and interrupting a superseded turn both need the actual pane state.
+// Consult the host outside mu. An empty state means Lead was unavailable.
+func (s *Service) graphTurnState(ctx context.Context, c LeadChild) (string, bool) {
+	if (c.State == "idle" || c.State == "") && s.canCheckGraphPane(c.Ref) {
+		return s.host.LeadState(ctx, c.Ref)
+	}
+	return c.State, true
+}
+
 // A successful Lead snapshot omits deleted conversations. A failed
 // snapshot never reaches here. Keep approved results even when the old
 // turn later ends in an error, just as for a single-assignment unit.
@@ -64,19 +84,8 @@ func (s *Service) finishedGraphRefs(ctx context.Context, refs []string, kids []L
 		if i < 0 {
 			return false
 		}
-		state := kids[i].State
-		// An offline local Herdr can look idle in a Lead snapshot.
-		// StateOf can distinguish the two on this computer only.
-		if state == "idle" && s.host.LeadState != nil {
-			if p := lead.ParseRef(ref); p != nil && p.Kind == "herdr" && p.ComputerID == "" {
-				var ok bool
-				state, ok = s.host.LeadState(ctx, ref)
-				if !ok {
-					return true
-				}
-			}
-		}
-		return slices.Contains(liveStates, memberState(state))
+		state, known := s.graphTurnState(ctx, kids[i])
+		return !known || slices.Contains(liveStates, memberState(state))
 	})
 }
 

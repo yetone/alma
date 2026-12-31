@@ -180,27 +180,41 @@ func (s *Service) graphFailed(op *Op, n *GraphStep, why string) {
 
 // A submitted result may belong to a worker still editing. Check
 // Lead before retiring it so no idle pane receives an unnecessary Esc.
-func (s *Service) activeGraphRefs(lead string, refs []string) []string {
+// When Herdr is unavailable a replacement must wait for another check.
+func (s *Service) activeGraphRefs(lead string, refs []string) (active, unknown []string) {
 	if s.host.LeadStatus == nil {
-		return refs
+		return refs, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
 	kids, ok := s.host.LeadStatus(ctx, lead)
-	if !ok {
-		return refs
-	}
-	live := map[string]bool{}
+	byRef := make(map[string]LeadChild, len(kids))
 	for _, c := range kids {
-		live[c.Ref] = slices.Contains(liveStates, memberState(c.State))
+		byRef[c.Ref] = c
 	}
-	return slices.DeleteFunc(refs, func(ref string) bool { return !live[ref] })
+	for _, ref := range refs {
+		c, found := byRef[ref]
+		if !ok {
+			// Directly check local panes. For other hosts keep the
+			// existing stop request when Lead cannot report at all.
+			c = LeadChild{Ref: ref}
+		} else if !found {
+			continue // a successful snapshot omitted a deleted child
+		}
+		state, known := s.graphTurnState(ctx, c)
+		if !known {
+			unknown = append(unknown, ref)
+		} else if slices.Contains(liveStates, memberState(state)) {
+			active = append(active, ref)
+		}
+	}
+	return active, unknown
 }
 
 // retireGraph stops only branches that consumed a superseded input. A
 // failed stop leaves a durable fence: resume retries it before new work.
 func (s *Service) retireGraph(op *Op, lead string, refs []string) {
-	refs = s.activeGraphRefs(lead, refs)
+	refs, pending := s.activeGraphRefs(lead, refs)
 	errs := make([]error, len(refs))
 	var wg sync.WaitGroup
 	for i, ref := range refs {
@@ -218,8 +232,10 @@ func (s *Service) retireGraph(op *Op, lead string, refs []string) {
 		})
 	}
 	wg.Wait()
-	var pending []string
 	var last error
+	if len(pending) > 0 {
+		last = errors.New("Herdr is unavailable on this computer.")
+	}
 	for i, err := range errs {
 		if err != nil {
 			pending = append(pending, refs[i])

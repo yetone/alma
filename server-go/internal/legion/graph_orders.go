@@ -102,6 +102,16 @@ func (s *Service) graphAnswerRollback(op *Op, a *Ask) func() {
 // Submitted and approved nodes can still have a worker finishing a turn.
 func (s *Service) stopGraphTurns(lead string, refs []string) {
 	if len(refs) > 0 && s.host.StopTurn != nil {
-		s.goBg(func() { s.endTurns(context.Background(), s.activeGraphRefs(lead, refs)) })
+		s.goBg(func() {
+			active, unknown := s.activeGraphRefs(lead, refs)
+			s.endTurns(context.Background(), active)
+			if len(unknown) > 0 {
+				// An ended operation has no more ticks. Give local Herdr
+				// the same second look as a user's Stop all.
+				time.Sleep(s.stopAgain)
+				active, _ = s.activeGraphRefs(lead, unknown)
+				s.endTurns(context.Background(), active)
+			}
+		})
 	}
 }

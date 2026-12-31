@@ -278,4 +278,129 @@ func TestGraphRemoteIdleUsesLeadSnapshot(t *testing.T) {
 	if len(got) != 1 || got[0] != ref {
 		t.Fatal("remote idle worker was not released")
 	}
+	r.svc.host.LeadStatus = func(context.Context, string) ([]LeadChild, bool) {
+		return []LeadChild{{Ref: ref, State: "idle"}, {Ref: "alma:T2", State: "idle"}, {Ref: "alma:T3", State: "working"}}, true
+	}
+	active, unknown := r.svc.activeGraphRefs("alma:T1", []string{ref, "alma:T2", "alma:T3"})
+	if len(unknown) != 0 || len(active) != 1 || active[0] != "alma:T3" {
+		t.Fatal("only the working Alma child should be interrupted", active, unknown)
+	}
+}
+
+func TestGraphReworkRechecksIdleHerdr(t *testing.T) {
+	r := graphFixture(t, repeatedAssignments(), false)
+	s := r.svc
+	stops := make(chan string, 2)
+	s.host.StopTurn = func(_ context.Context, ref string) error { stops <- ref; return nil }
+	s.host.LeadState = func(context.Context, string) (string, bool) { return "working", true }
+	r.deploy()
+	a := r.node("a", "running")
+	r.setChild(a.N-1, "idle", nil)
+	r.submit("a", "v1")
+	r.approve("a")
+	// The same cached Lead snapshot must not keep the unit busy on
+	// approval but release it without stopping the old turn on rework.
+	r.redo("a", "revise")
+	next := r.node("a", "running")
+	if next.Attempt != 2 || len(stops) != 1 || <-stops != a.Ref || r.count() != 2 {
+		t.Fatal("rework overlapped the old turn")
+	}
+}
+
+func TestGraphReworkOfflineHerdrSurvivesRestart(t *testing.T) {
+	r := graphFixture(t, Graph{Nodes: loginGraph().Nodes[:1]}, false)
+	s := r.svc
+	stops := make(chan string, 2)
+	s.host.StopTurn = func(_ context.Context, ref string) error { stops <- ref; return nil }
+	s.host.LeadState = func(context.Context, string) (string, bool) { return "", false }
+	r.deploy()
+	f := r.node("front", "running")
+	r.setChild(f.N-1, "idle", nil)
+	r.redo("front", "fix the form")
+	eventually(t, "retirement", func() bool { return r.status().Paused || r.count() > 1 })
+	s.Stop()
+	r.svc = r.open("legion.json")
+	r.svc.host.StopTurn = s.host.StopTurn
+	r.svc.host.LeadState = func(context.Context, string) (string, bool) { return "idle", true }
+	r.svc.recoverGraphs()
+	if st := r.status(); !st.Paused || len(st.Graph.Retiring) != 1 || st.Graph.Retiring[0] != f.Ref || r.count() != 1 || len(stops) != 0 {
+		t.Fatal("a missing Herdr snapshot was treated as a stopped turn")
+	}
+	r.pause(false)
+	if next := r.node("front", "running"); next.Attempt != 2 || len(stops) != 0 || r.count() != 2 || len(r.status().Graph.Retiring) != 0 {
+		t.Fatal("resuming should leave the resting terminal alone and start one new attempt")
+	}
+}
+
+func TestGraphStopRechecksIdleHerdr(t *testing.T) {
+	for _, action := range []string{"stop", "end"} {
+		t.Run(action, func(t *testing.T) {
+			r := graphFixture(t, Graph{Nodes: loginGraph().Nodes[:1]}, false)
+			s := r.svc
+			s.stopAgain = time.Millisecond
+			stops := make(chan string, 2)
+			var probes atomic.Int32
+			s.host.StopTurn = func(_ context.Context, ref string) error {
+				if probes.Load() < 2 {
+					t.Error("interrupted a pane without checking that it was working")
+				}
+				stops <- ref
+				return nil
+			}
+			s.host.LeadState = func(context.Context, string) (string, bool) {
+				return "working", probes.Add(1) > 1
+			}
+			r.deploy()
+			f := r.node("front", "running")
+			r.setChild(f.N-1, "idle", nil)
+			var err error
+			if action == "stop" {
+				_, err = s.StopOp(t.Context(), obj("op", r.opID, "self", "alma:T1"))
+			} else {
+				_, err = s.Debrief(t.Context(), obj("op", r.opID, "end", "cancel"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Stop()
+			if probes.Load() < 2 || len(stops) != 1 || <-stops != f.Ref {
+				t.Fatal("a worker was missed during a temporary Herdr outage")
+			}
+		})
+	}
+}
+
+func TestGraphStopWithoutLeadSnapshot(t *testing.T) {
+	for _, action := range []string{"rework", "stop", "end"} {
+		t.Run(action, func(t *testing.T) {
+			r := graphFixture(t, Graph{Nodes: loginGraph().Nodes[:1]}, false)
+			s := r.svc
+			s.stopAgain = time.Millisecond
+			s.host.LeadStatus = func(context.Context, string) ([]LeadChild, bool) { return nil, false }
+			s.host.LeadState = func(context.Context, string) (string, bool) { return "idle", true }
+			stops := make(chan string, 2)
+			s.host.StopTurn = func(_ context.Context, ref string) error { stops <- ref; return nil }
+			r.deploy()
+			r.node("front", "running")
+			var err error
+			switch action {
+			case "rework":
+				r.redo("front", "revise")
+				if r.node("front", "running").Attempt != 2 {
+					t.Fatal("the idle worker was not replaced")
+				}
+			case "stop":
+				_, err = s.StopOp(t.Context(), obj("op", r.opID, "self", "alma:T1"))
+			case "end":
+				_, err = s.Debrief(t.Context(), obj("op", r.opID, "end", "cancel"))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Stop()
+			if len(stops) != 0 {
+				t.Fatal("an unavailable Lead snapshot triggered Esc on an idle local pane")
+			}
+		})
+	}
 }
