@@ -7403,7 +7403,7 @@
             "hold": "保留在待办",
             "held": "已暂缓",
             "starting": "启动中…",
-            "pending": "等待前置任务",
+            "pending": "待执行",
             "failed": "执行失败",
             "result": "执行结果",
             "paused": "房间已暂停",

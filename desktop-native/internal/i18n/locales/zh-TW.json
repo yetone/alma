@@ -7341,7 +7341,7 @@
             "hold": "保留在待辦",
             "held": "已暫緩",
             "starting": "啟動中…",
-            "pending": "等待前置任務",
+            "pending": "待執行",
             "failed": "執行失敗",
             "result": "執行結果",
             "paused": "房間已暫停",
