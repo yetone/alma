@@ -22,6 +22,7 @@ import (
 	"github.com/yetone/alma/server-go/ai/jsjson"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/acptelemetry"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -95,11 +96,18 @@ type Host struct {
 	targets map[*acp.Model]acpsession.ModelTarget
 	// effortLevels is what was last reported to Node per provider/model.
 	effortLevels map[string]string
+	// stageTel holds the active Module A telemetry tracker per session key.
+	stageTel map[string]*acptelemetry.TurnTelemetry
+	// lastPrep remembers session preparation timing/outcome from Model().
+	lastPrep map[string]sessionPrepInfo
 
 	limitsMu  sync.Mutex
 	limitsAt  time.Time
 	limitsTTL time.Duration
 	limitsMax int
+	// limitsByProvider holds chat.acpIdleTimeoutMinutesByProvider, cached
+	// together with the global limits below.
+	limitsByProvider map[string]time.Duration
 }
 
 // idleLimits is the reaper's settings, re-read at most every 15s.
@@ -111,6 +119,7 @@ func (h *Host) idleLimits() (time.Duration, int) {
 	}
 	h.limitsAt = time.Now()
 	h.limitsTTL, h.limitsMax = 0, 0
+	h.limitsByProvider = nil
 	db := h.d.DB()
 	if db == nil {
 		return 0, 0
@@ -122,7 +131,187 @@ func (h *Host) idleLimits() (time.Duration, int) {
 		return 0, 0
 	}
 	h.limitsTTL, h.limitsMax = acpsession.IdleLimitsFromSettings([]byte(raw))
+	h.limitsByProvider = acpsession.ProviderIdleTimeoutsFromSettings([]byte(raw))
 	return h.limitsTTL, h.limitsMax
+}
+
+// idleTimeoutForProvider is the per-provider TTL override, cached with
+// idleLimits (settings are re-read at most every 15s).
+func (h *Host) idleTimeoutForProvider(providerID string) time.Duration {
+	h.idleLimits()
+	h.limitsMu.Lock()
+	defer h.limitsMu.Unlock()
+	return h.limitsByProvider[providerID]
+}
+
+// ACPSessionFresh reports whether the thread/provider's next prompt runs on a
+// fresh agent session (cold start or parked session/resume|session/load
+// rejection that fell back to session/new). Once Model() has opened the
+// session, the live model's IsFreshSession() is the source of truth: true on
+// cold start and fallback-to-new, false when resumed or after the first prompt.
+func (h *Host) ACPSessionFresh(threadID, providerID string) bool {
+	if h.mgr == nil {
+		return false
+	}
+	if s := h.mgr.Get(threadID, providerID); s != nil {
+		if ma, ok := s.Agent.(*acpsession.ModelAgent); ok && ma != nil && ma.Model() != nil {
+			return ma.Model().IsFreshSession()
+		}
+		return false
+	}
+	return h.mgr.Parked(acpsession.SessionKey(threadID, providerID)) == ""
+}
+
+type sessionPrepInfo struct {
+	prepMs         int64
+	outcome        string
+	resumeFallback bool
+}
+
+// acpStageAdapter bridges acp.Model protocol notifications to acptelemetry.TurnTelemetry.
+type acpStageAdapter struct {
+	threadID string
+	tel      *acptelemetry.TurnTelemetry
+}
+
+func (a *acpStageAdapter) OnPromptSent(sessionID string) {
+	if a == nil || a.tel == nil {
+		return
+	}
+	a.tel.BindSession(sessionID)
+	a.tel.Mark(acptelemetry.StagePromptSent)
+}
+
+func objVal(o *jsjson.Object, k string) any {
+	if o == nil {
+		return nil
+	}
+	v, _ := o.Get(k)
+	return v
+}
+
+func (a *acpStageAdapter) OnSessionUpdate(activeSessionID string, n *jsjson.Object) {
+	if a == nil || a.tel == nil || n == nil {
+		return
+	}
+	if activeSessionID != "" {
+		a.tel.BindSession(activeSessionID)
+	}
+	upd, _ := objVal(n, "update").(*jsjson.Object)
+	if upd == nil {
+		return
+	}
+	isSubagent := false
+	if meta, _ := objVal(upd, "_meta").(*jsjson.Object); meta != nil {
+		if cc, _ := objVal(meta, "claudeCode").(*jsjson.Object); cc != nil && cc.GetString("parentToolUseId") != "" {
+			isSubagent = true
+		}
+	}
+	sc := acptelemetry.Scope{
+		SessionID:  n.GetString("sessionId"),
+		ThreadID:   a.threadID,
+		IsSubagent: isSubagent,
+	}
+	kind := upd.GetString("sessionUpdate")
+	switch kind {
+	case "agent_message_chunk":
+		txt := ""
+		if c, _ := objVal(upd, "content").(*jsjson.Object); c != nil && c.GetString("type") == "text" {
+			txt = c.GetString("text")
+		}
+		a.tel.NoteText(txt, sc)
+	case "tool_call":
+		if id := upd.GetString("toolCallId"); id != "" {
+			a.tel.NoteToolStart(id, sc)
+		} else {
+			a.tel.NoteEvent(sc)
+		}
+	case "tool_call_update":
+		if id := upd.GetString("toolCallId"); id != "" {
+			st := upd.GetString("status")
+			if st == "completed" || st == "failed" || st == "error" {
+				a.tel.NoteToolEnd(id, sc)
+			} else {
+				a.tel.NoteToolStart(id, sc)
+			}
+		} else {
+			a.tel.NoteEvent(sc)
+		}
+	case "usage_update":
+		used, _ := numInt(objVal(upd, "used"))
+		size, _ := numInt(objVal(upd, "size"))
+		a.tel.NoteUsage(false, used, size, sc)
+	default:
+		a.tel.NoteEvent(sc)
+	}
+}
+
+func numInt(v any) (int, bool) {
+	switch x := v.(type) {
+	case float64:
+		if x > 0 {
+			return int(math.Round(x)), true
+		}
+	case int:
+		if x > 0 {
+			return x, true
+		}
+	case int64:
+		if x > 0 {
+			return int(x), true
+		}
+	}
+	return 0, false
+}
+
+// BindStageTelemetry attaches Module A telemetry to the live session's model.
+func (h *Host) BindStageTelemetry(threadID, providerID string, tel *acptelemetry.TurnTelemetry) {
+	if h == nil || tel == nil {
+		return
+	}
+	key := acpsession.SessionKey(threadID, providerID)
+	h.mu.Lock()
+	h.stageTel[key] = tel
+	h.mu.Unlock()
+	if s := h.mgr.Get(threadID, providerID); s != nil {
+		if ma, ok := s.Agent.(*acpsession.ModelAgent); ok && ma != nil && ma.Model() != nil {
+			if sid := ma.Model().SessionID(); sid != "" {
+				tel.BindSession(sid)
+			}
+			ma.Model().SetStageObserver(&acpStageAdapter{threadID: threadID, tel: tel})
+		}
+	}
+}
+
+// UnbindStageTelemetry detaches Module A telemetry if still bound to tel.
+func (h *Host) UnbindStageTelemetry(threadID, providerID string, tel *acptelemetry.TurnTelemetry) {
+	if h == nil || tel == nil {
+		return
+	}
+	key := acpsession.SessionKey(threadID, providerID)
+	h.mu.Lock()
+	if h.stageTel[key] == tel {
+		delete(h.stageTel, key)
+	}
+	h.mu.Unlock()
+	if s := h.mgr.Get(threadID, providerID); s != nil {
+		if ma, ok := s.Agent.(*acpsession.ModelAgent); ok && ma != nil && ma.Model() != nil {
+			ma.Model().SetStageObserver(nil)
+		}
+	}
+}
+
+// LastSessionPrep returns the session preparation timing and lifecycle outcome
+// captured during the most recent Model() call for (threadID, providerID).
+func (h *Host) LastSessionPrep(threadID, providerID string) (prepMs int64, outcome string, resumeFallback bool, ok bool) {
+	if h == nil {
+		return 0, "", false, false
+	}
+	key := acpsession.SessionKey(threadID, providerID)
+	h.mu.Lock()
+	info, ok := h.lastPrep[key]
+	h.mu.Unlock()
+	return info.prepMs, info.outcome, info.resumeFallback, ok
 }
 
 const hookTimeout = 30 * time.Second
@@ -135,7 +324,8 @@ func New(d Deps) *Host {
 	h := &Host{d: d, side: acpsession.NewSideChannel(),
 		deniedThreads: map[string]bool{}, deniedIDs: map[string]map[string]bool{},
 		resets: map[string]func(){}, sources: map[string]string{}, pins: map[*acp.Model]*acpsession.ModelPin{},
-		targets: map[*acp.Model]acpsession.ModelTarget{}, effortLevels: map[string]string{}}
+		targets: map[*acp.Model]acpsession.ModelTarget{}, effortLevels: map[string]string{},
+		stageTel: map[string]*acptelemetry.TurnTelemetry{}, lastPrep: map[string]sessionPrepInfo{}}
 	md := d.Manager
 	md.Spawn = acpsession.ModelSpawn(acpsession.ModelSpawnOptions{Stderr: d.Stderr, Spawn: d.Spawn, ToolProxyServer: acp.NodeToolProxyServer})
 	md.TurnContext = acpsession.TurnFromContext
@@ -174,6 +364,9 @@ func New(d Deps) *Host {
 	}
 	if md.IdleLimits == nil && d.DB != nil {
 		md.IdleLimits = h.idleLimits
+	}
+	if md.IdleTimeoutForProvider == nil && d.DB != nil {
+		md.IdleTimeoutForProvider = h.idleTimeoutForProvider
 	}
 	if md.CompactionMark == nil && d.DB != nil {
 		md.CompactionMark = h.compactionMark
@@ -251,6 +444,8 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 	if p.ACP == nil {
 		return nil, fmt.Errorf("ACP turn without a session config")
 	}
+	prepStart := time.Now()
+	hadLive := h.mgr != nil && h.mgr.Has(p.ThreadID, p.ProviderID)
 	m, err := h.session(p.ThreadID, p.ProviderID, p.ACP.Config, p.ACP.Source)
 	if err != nil {
 		return nil, err
@@ -267,6 +462,22 @@ func (h *Host) Model(ctx context.Context, p *nodebridge.TurnPrepareResponse, too
 		}
 		h.d.Log("[ACP] Error initializing session: %v", err)
 	}
+	outcome := "fresh"
+	if !m.IsFreshSession() {
+		if m.Resumed() && !hadLive {
+			outcome = "resumed"
+		} else {
+			outcome = "reused"
+		}
+	}
+	key := acpsession.SessionKey(p.ThreadID, p.ProviderID)
+	h.mu.Lock()
+	h.lastPrep[key] = sessionPrepInfo{
+		prepMs:         max(int64(0), time.Since(prepStart).Milliseconds()),
+		outcome:        outcome,
+		resumeFallback: m.ResumeFallback(),
+	}
+	h.mu.Unlock()
 	normalized := acpsession.NormalizeModelID(p.ACP.AcpCommand, p.ModelID)
 	if normalized != p.ModelID {
 		h.d.Log("[ACP] Normalized model ID: %q -> %q", p.ModelID, normalized)
@@ -563,7 +774,38 @@ func (h *Host) EndCompaction(threadID string) {
 	}
 }
 
+func metaBool(o *jsjson.Object, k string) bool {
+	if o == nil {
+		return false
+	}
+	v, ok := o.Get(k)
+	if !ok {
+		return false
+	}
+	b, _ := v.(bool)
+	return b
+}
+
 func (h *Host) requestApproval(ctx context.Context, r acpsession.ApprovalRequest) (acpsession.Approval, error) {
+	var tel *acptelemetry.TurnTelemetry
+	var waitID string
+	var providerID string
+	var isSubagent bool
+	if r.Metadata != nil {
+		providerID = r.Metadata.GetString("providerId")
+		waitID = r.Metadata.GetString("toolCallId")
+		isSubagent = metaBool(r.Metadata, "isSubagent")
+	}
+	if r.ThreadID != "" && providerID != "" {
+		h.mu.Lock()
+		tel = h.stageTel[acpsession.SessionKey(r.ThreadID, providerID)]
+		h.mu.Unlock()
+	}
+	if tel != nil {
+		sc := acptelemetry.Scope{ThreadID: r.ThreadID, IsSubagent: isSubagent}
+		tel.NotePermissionStart(waitID, sc)
+		defer tel.NotePermissionEnd(waitID, sc)
+	}
 	var out acpsession.Approval
 	if a := h.d.Approvals; a != nil {
 		b, err := json.Marshal(r)
@@ -584,6 +826,25 @@ func (h *Host) requestApproval(ctx context.Context, r acpsession.ApprovalRequest
 }
 
 func (h *Host) requestQuestion(ctx context.Context, r acpsession.QuestionRequest) (acpsession.QuestionResult, error) {
+	var tel *acptelemetry.TurnTelemetry
+	var waitID string
+	var providerID string
+	var isSubagent bool
+	if r.Metadata != nil {
+		providerID = r.Metadata.GetString("providerId")
+		waitID = r.Metadata.GetString("toolCallId")
+		isSubagent = metaBool(r.Metadata, "isSubagent")
+	}
+	if r.ThreadID != "" && providerID != "" {
+		h.mu.Lock()
+		tel = h.stageTel[acpsession.SessionKey(r.ThreadID, providerID)]
+		h.mu.Unlock()
+	}
+	if tel != nil {
+		sc := acptelemetry.Scope{ThreadID: r.ThreadID, IsSubagent: isSubagent}
+		tel.NotePermissionStart(waitID, sc)
+		defer tel.NotePermissionEnd(waitID, sc)
+	}
 	var out acpsession.QuestionResult
 	if q := h.d.Questions; q != nil {
 		b, err := json.Marshal(r)

@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/yetone/alma/server-go/internal/triggerisolation"
 	"github.com/yetone/alma/server-go/internal/turntools"
 )
 
@@ -445,6 +446,9 @@ type TurnPrepareResponse struct {
 	SystemWithCache   json.RawMessage `json:"systemWithCache,omitempty"`
 	UsedMemories      json.RawMessage `json:"usedMemories,omitempty"`
 	EffectiveSkillIDs []string        `json:"effectiveSkillIds,omitempty"`
+	// AutoSkillPicks is the turn's auto-selected picks only (postGenSelections'
+	// autoSkillPicks); omitted when empty, as Node's preparedForWire sends it.
+	AutoSkillPicks []string `json:"autoSkillPicks,omitempty"`
 	TurnStartedAtMs   float64         `json:"turnStartedAtMs,omitempty"`
 	// AutoCompactSettings, UIMessagesForCompaction, ModelMessages (AI SDK
 	// ModelMessage[], binary as base64), InsertOptions and ProviderOptions
@@ -565,6 +569,9 @@ type TurnPrepareResponse struct {
 	CustomRaw bool `json:"customRaw,omitempty"`
 	// ACP (B102) is set for an ACP provider's turn: Go runs the agent.
 	ACP *TurnACP `json:"acp,omitempty"`
+	// TriggerStamp (Wave 2.2): signed internal trigger-isolation ownership stamp
+	// proving the peer runtime already decided/claimed this event (P0-45 / V19).
+	TriggerStamp *triggerisolation.BridgeStamp `json:"triggerStamp,omitempty"`
 	// Plugin (B103) is set for a plugin provider's turn: Go builds the
 	// model from the plugin's SDK config.
 	Plugin *TurnPlugin `json:"plugin,omitempty"`
@@ -783,7 +790,10 @@ type TurnOutcome struct {
 	TotalUsage               json.RawMessage `json:"totalUsage,omitempty"`
 	// ACPContextTokens is the agent's latest usage_update.used for this turn
 	// (avoids double-counting cumulative outputTokens in context size checks).
-	ACPContextTokens         int             `json:"acpContextTokens,omitempty"`
+	ACPContextTokens int `json:"acpContextTokens,omitempty"`
+	// ACPTelemetry carries the pre-computed Module A stage telemetry record
+	// (AcpTurnTelemetryV1 JSON, never raw cross-runtime monotonic clocks).
+	ACPTelemetry json.RawMessage `json:"acpTelemetry,omitempty"`
 	AllSteps                 json.RawMessage `json:"allSteps,omitempty"`
 	CacheWriteInputTokens    *float64        `json:"cacheWriteInputTokens,omitempty"`
 	// LoadedTools (StickyTools): the tools the turn ended with active, its

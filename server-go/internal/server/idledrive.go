@@ -33,6 +33,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/fsanswer"
 	"github.com/yetone/alma/server-go/internal/fswatch"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -44,6 +45,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/turnkeys"
 	"github.com/yetone/alma/server-go/internal/turnprep"
 	"github.com/yetone/alma/server-go/internal/turns"
+	"github.com/yetone/alma/server-go/internal/workspaces"
 )
 
 // idleTurnEnabled: on by default since G24; ALMA_GO_IDLE_TURN=0 turns it
@@ -531,6 +533,17 @@ func (s *Server) idleRequest(ctx context.Context, db *sql.DB, threadID string, e
 	} else {
 		q.ACP = a
 	}
+	if q.ACP != nil && agentprofile.ForCommand(q.ACP.Config.Command, q.ACP.AcpCommand).ThinPrompt {
+		q.DshThinDisabled = !idleDshThinPromptEnabled(ctx, db)
+		q.ThreadTitle = idleThreadTitle(ctx, db, threadID)
+		q.Isolated = idleThreadIsolated(ctx, db, threadID)
+		if !q.DshThinDisabled && !q.Isolated {
+			if goal, boundary, err := workspaces.ThinProjectParts(ctx, db, threadID); err == nil {
+				q.ThinProjectGoal = goal
+				q.ThinProjectBoundary = boundary
+			}
+		}
+	}
 	q.NodeLedgerGone = s.nodeIdle() // G334
 	c := turnprep.Compose(q)
 	if gaps := turnprep.IdleGaps(c); len(gaps) > 0 {
@@ -578,6 +591,45 @@ func (s *Server) idleSnapshot(ctx context.Context, path, rowID string) {
 // Node takes it, waits another 12 s (somebody at the Mac may press Allow) and
 // ends the turn with the reason (electron/folder-answers.ts).
 const folderWait = 3 * time.Second
+
+// idleThreadTitle reads the same thread's title for Go-only thin-prompt ACP turns.
+func idleThreadTitle(ctx context.Context, db *sql.DB, threadID string) string {
+	if db == nil || threadID == "" {
+		return ""
+	}
+	var title sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "title" FROM "chat_threads" WHERE "id" = ? LIMIT 1`, threadID).Scan(&title); err != nil || !title.Valid {
+		return ""
+	}
+	return strings.TrimSpace(title.String)
+}
+
+func idleThreadIsolated(ctx context.Context, db *sql.DB, threadID string) bool {
+	if db == nil || threadID == "" {
+		return false
+	}
+	var meta sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "metadata" FROM "chat_threads" WHERE "id" = ? LIMIT 1`, threadID).Scan(&meta); err != nil || !meta.Valid || meta.String == "" {
+		return false
+	}
+	v, err := jsonx.Parse([]byte(meta.String))
+	if err != nil {
+		return false
+	}
+	o, ok := jsonx.AsObject(v)
+	return ok && o.Val("isolated") == true
+}
+
+func idleDshThinPromptEnabled(ctx context.Context, db *sql.DB) bool {
+	if db == nil {
+		return true
+	}
+	var raw string
+	if err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); err != nil {
+		return true
+	}
+	return agentprofile.DshThinPromptEnabled([]byte(raw))
+}
 
 // idleFolder is the local folder a thread's turn works in, "" for none or a
 // remote one.

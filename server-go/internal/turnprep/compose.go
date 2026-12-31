@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/contextimages"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -134,6 +135,56 @@ func Compose(q *Request) *Composed {
 	composeOverhead(q, c)
 	composeFinalizeWindow(q, c)
 	composeToolShell(q, c)
+	acpCfg := c.P.ACP
+	if acpCfg == nil {
+		acpCfg = q.ACP
+	}
+	if acpCfg != nil && (c.P.SystemPrompt != "" || (q.Head != nil && q.Head.SystemPrompt != "")) {
+		profile := agentprofile.ForCommand(acpCfg.Config.Command, acpCfg.AcpCommand)
+		if profile.ThinPrompt && !q.DshThinDisabled {
+			// Go-only (Node-less) DSH turn: build minimal thin envelope directly
+			// (template <=1024 runes, title <=160, goal <=600, never-truncated
+			// safety boundaries), suppress generic system tail, auto/sticky tools,
+			// auto memories and implicit user-side turn contexts.
+			goal, boundary := q.ThinProjectGoal, q.ThinProjectBoundary
+			if goal == "" && boundary == "" && q.ThinProjectContext != "" {
+				var gLines, bLines []string
+				for _, line := range strings.Split(q.ThinProjectContext, "\n") {
+					t := strings.TrimSpace(line)
+					if strings.HasPrefix(t, "PROJECT BOUNDARY") || strings.HasPrefix(t, "Boundary:") {
+						bLines = append(bLines, line)
+					} else if t != "" {
+						gLines = append(gLines, line)
+					}
+				}
+				goal, boundary = strings.Join(gLines, "\n"), strings.Join(bLines, "\n")
+			}
+			env := agentprofile.BuildThinEnvelope(agentprofile.ThinEnvelopeInput{
+				Profile:            profile,
+				ThreadTitle:        q.ThreadTitle,
+				ProjectGoal:        goal,
+				ProjectBoundary:    boundary,
+				ReadOnlyConstraint: q.ReadOnly,
+				IsolatedConstraint: q.Isolated,
+			})
+			c.P.SystemPrompt = env.SystemPrompt
+			c.own("systemPrompt")
+			c.P.SystemTailInGo = nil
+			// Never inherit auto/sticky tool catalogs on DSH thin turns (keep explicit picks).
+			c.P.StickyTools = false
+			if q.Chosen == nil {
+				c.P.EffectiveToolKeys = []string{}
+			}
+			// Never auto-inject memories or implicit dynamic/fileMemory/once contexts.
+			c.P.UsedMemories = json.RawMessage(`[]`)
+			if c.P.TurnContexts != nil {
+				c.P.TurnContexts.Memory = ""
+				c.P.TurnContexts.Dynamic = ""
+				c.P.TurnContexts.FileMemory = ""
+				c.P.TurnContexts.Once = nil
+			}
+		}
+	}
 	return c
 }
 
@@ -310,10 +361,14 @@ func composeSelections(q *Request, c *Composed) {
 		c.own("initialActiveTools")
 	}
 	if q.SkillsWhy != "" || q.SkillIDs == nil {
-		c.not(orWhy(q.SkillsWhy, "no skills section"), "effectiveSkillIds")
+		c.not(orWhy(q.SkillsWhy, "no skills section"), "effectiveSkillIds", "autoSkillPicks")
 	} else {
 		p.EffectiveSkillIDs = append([]string{}, q.SkillIDs...)
+		if len(q.AutoSkillPicks) > 0 {
+			p.AutoSkillPicks = append([]string{}, q.AutoSkillPicks...)
+		}
 		c.own("effectiveSkillIds")
+		c.own("autoSkillPicks")
 	}
 	if q.MemoriesWhy != "" || q.Memories == nil {
 		c.not(orWhy(q.MemoriesWhy, "memory retrieval not asked of Go"), "usedMemories")
@@ -398,7 +453,20 @@ func composeCompaction(q *Request, c *Composed) {
 		if q.Compact.SettingsWhy != "" {
 			c.not(q.Compact.SettingsWhy, "autoCompactSettings")
 		} else {
-			p.AutoCompactSettings = jsonx.Marshal(q.Compact.Settings)
+			settingsObj := q.Compact.Settings
+			if q.ACP != nil && !agentprofile.ForCommand(q.ACP.Config.Command, q.ACP.AcpCommand).AutoCompact {
+				cloned := jsonx.NewObject()
+				if settingsObj != nil {
+					for _, key := range settingsObj.Keys() {
+						if val, ok := settingsObj.Get(key); ok {
+							cloned.Set(key, val)
+						}
+					}
+				}
+				cloned.Set("enabled", false)
+				settingsObj = cloned
+			}
+			p.AutoCompactSettings = jsonx.Marshal(settingsObj)
 			c.own("autoCompactSettings")
 		}
 		if q.Compact.WindowWhy != "" {
@@ -1413,6 +1481,9 @@ func composePresend(q *Request, c *Composed) {
 	case q.Compact == nil || q.Compact.SettingsWhy != "" || q.Compact.WindowWhy != "":
 		c.not("auto compact settings or window not built", k)
 		return
+	case q.ACP != nil && !agentprofile.ForCommand(q.ACP.Config.Command, q.ACP.AcpCommand).AutoCompact:
+		c.own(k) // agent owns its own compaction: no Alma pre-send compaction
+		return
 	case q.Compact.Settings == nil || !jsonx.Truthy(q.Compact.Settings.Val("enabled")) || q.Compact.Window == nil || !(*q.Compact.Window > 0):
 		c.own(k) // no pre-send compaction
 		return
@@ -1692,7 +1763,7 @@ func composeFinalizeWindow(q *Request, c *Composed) {
 		c.not("Node's stop gate (finalize is Node's)", k)
 		return
 	}
-	for _, x := range []string{"effectiveToolKeys", "effectiveSkillIds", "usedMemories"} {
+	for _, x := range []string{"effectiveToolKeys", "effectiveSkillIds", "autoSkillPicks", "usedMemories"} {
 		if !c.Owned[x] {
 			c.not(orWhy(c.Not[x], x+" not composed"), k)
 			return
@@ -1707,7 +1778,7 @@ func composeFinalizeWindow(q *Request, c *Composed) {
 		name = func(string) string { return "" }
 	}
 	auto := q.Auto && c.P.EffectiveToolKeys != nil
-	sel := BuildSelections(c.P.EffectiveToolKeys, auto, c.P.EffectiveSkillIDs, name, q.Memories)
+	sel := BuildSelections(c.P.EffectiveToolKeys, auto, c.P.EffectiveSkillIDs, c.P.AutoSkillPicks, name, q.Memories)
 	perf, gen := 0.0, float64(time.Now().UnixMicro())/1000
 	c.P.FinalizeWindow = &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &perf, GenerationRequestedAt: &gen, Selections: json.RawMessage(jsonx.Marshal(sel))}
 	c.own(k)

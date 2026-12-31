@@ -72,6 +72,9 @@ type SkillsBodyInputs struct {
 	// Enabled are the cache's enabled skills (getAllSkills order) with
 	// Offered whether an offer gate lets each through.
 	Enabled []OfferedSkill
+	// Suppress: the agent runtime (DSH) discovers its own skills; Alma sends
+	// no auto picks, catalogue or Skill tool.
+	Suppress bool
 }
 
 // OfferedSkill is one enabled skill of the cache.
@@ -89,6 +92,9 @@ func SkillsBody(in SkillsBodyInputs) Body {
 	}
 	auto := AutoSkills(in.ThreadSkillIDs, in.DefaultSelection)
 	if in.Cron {
+		auto = false
+	}
+	if in.Suppress {
 		auto = false
 	}
 	// Node loads the skills (and so the split below) only for a turn with
@@ -119,24 +125,26 @@ func SkillsBody(in SkillsBodyInputs) Body {
 		}
 	}
 	var analysis any
-	switch a := in.Analysis; {
-	case a != nil && a.Asked:
-		ans, _ := jsonx.AsObject(a.Answer)
-		switch {
-		case ans == nil:
-			return Body{Why: "skills analysis: no answer"}
-		case ans.Has("result"):
-			if r, ok := jsonx.AsObject(ans.Val("result")); ok && r.Has("skillIds") {
-				analysis = r.Val("skillIds")
+	if !in.Suppress {
+		switch a := in.Analysis; {
+		case a != nil && a.Asked:
+			ans, _ := jsonx.AsObject(a.Answer)
+			switch {
+			case ans == nil:
+				return Body{Why: "skills analysis: no answer"}
+			case ans.Has("result"):
+				if r, ok := jsonx.AsObject(ans.Val("result")); ok && r.Has("skillIds") {
+					analysis = r.Val("skillIds")
+				}
+			case ans.Val("timeout") == true:
+			default:
+				return Body{Why: "skills analysis: Node ran its own (Go's fallback)"}
 			}
-		case ans.Val("timeout") == true:
-		default:
-			return Body{Why: "skills analysis: Node ran its own (Go's fallback)"}
+		case auto && analysisOffered > 0 && in.NoToolModel:
+			analysis = []any{} // analyzeSkillsForMessage: "No tool model configured"
+		case auto && analysisOffered > 0:
+			return Body{Why: "skills analysis ran in Node"}
 		}
-	case auto && analysisOffered > 0 && in.NoToolModel:
-		analysis = []any{} // analyzeSkillsForMessage: "No tool model configured"
-	case auto && analysisOffered > 0:
-		return Body{Why: "skills analysis ran in Node"}
 	}
 	b := jsonx.NewObject()
 	b.Set("threadId", in.ThreadID)
@@ -150,7 +158,7 @@ func SkillsBody(in SkillsBodyInputs) Body {
 		def = ""
 	}
 	b.Set("defaultSkillSelection", def)
-	b.Set("hideOtherSkills", in.HideOthers)
+	b.Set("hideOtherSkills", in.HideOthers || in.Suppress)
 	if in.Allow != nil {
 		l := make([]any, len(in.Allow))
 		for i, n := range in.Allow {
@@ -162,6 +170,9 @@ func SkillsBody(in SkillsBodyInputs) Body {
 	}
 	b.Set("forceNoTools", in.ForceNoTools)
 	b.Set("acp", in.ACP)
+	if in.Suppress {
+		b.Set("suppress", true)
+	}
 	b.Set("enabledIds", enabled)
 	b.Set("unofferedIds", unoffered)
 	return Body{Value: b}

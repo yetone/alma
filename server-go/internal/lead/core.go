@@ -6,6 +6,7 @@
 package lead
 
 import (
+	"math"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -615,6 +616,50 @@ func itoa(n int) string { return jsonx.FormatNumber(float64(n)) }
 // to the lead.
 func reportShare(threads int) int {
 	return max(1_200, min(3_000, 12_000/max(threads, 1)))
+}
+
+// ReportCoalesceLegacyMs is the old window: wait only while another child is
+// working or a pull is coming.
+const ReportCoalesceLegacyMs int64 = 8_000
+
+// ReportCoalesceDefaultMs is the default report batch window (120 s).
+const ReportCoalesceDefaultMs int64 = 120_000
+
+// ReportCoalesceMs is chat.leadReportCoalesceSeconds in ms: reports wait up to
+// this long so nearby stops share one <lead-report> and one lead turn. Missing,
+// null, blank or invalid means 120 s; 0 keeps the legacy window; capped at an hour.
+func ReportCoalesceMs(settings *jsonx.Object) int64 {
+	if settings == nil {
+		return ReportCoalesceDefaultMs
+	}
+	chat, ok := settings.Val("chat").(*jsonx.Object)
+	if !ok {
+		return ReportCoalesceDefaultMs
+	}
+	raw := chat.Val("leadReportCoalesceSeconds")
+	if raw == nil {
+		return ReportCoalesceDefaultMs
+	}
+	var n float64
+	switch x := raw.(type) {
+	case float64:
+		n = x
+	case string:
+		t := strings.TrimSpace(x)
+		if t == "" {
+			return ReportCoalesceDefaultMs
+		}
+		n = jsonx.ToNumber(t)
+	default:
+		return ReportCoalesceDefaultMs
+	}
+	if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+		return ReportCoalesceDefaultMs
+	}
+	if n > 3600 {
+		n = 3600
+	}
+	return int64(math.Round(n * 1000))
 }
 
 // reportText is the message a lead gets when threads stop.

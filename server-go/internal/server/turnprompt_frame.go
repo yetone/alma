@@ -152,7 +152,7 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 		q.TurnID = st.TurnID // 4.3 step 3 part 3
 	})
 	out.Set("stream", st.Answer())
-	ids, skillsWhy := turnprep.SkillsAnswer(out.Val("skills"))
+	ids, autoSkillPicks, skillsWhy := turnprep.SkillsAnswer(out.Val("skills"))
 	// First: it loads the turn's workspace's skills, which the names read (G244).
 	natSkills, natSkillsWhy := s.turnNativeSkills(threadID, in.Val("skills"), ids, skillsWhy)
 	var name func(string) string
@@ -162,8 +162,8 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 		cancel()
 	}
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
-		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name                        // G7 step 4.2c
-		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills"))                      // group 3
+		q.SkillIDs, q.AutoSkillPicks, q.SkillsWhy, q.SkillName = ids, autoSkillPicks, skillsWhy, name // G7 step 4.2c
+		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills"))                                // group 3
 		q.SkillsAutoTools, q.SkillsPickedTools = turnprep.SkillsAutoTools(out.Val("skills"))
 		if q.Native != nil {
 			q.Native.Skills, q.Native.SkillsWhy = natSkills, natSkillsWhy // G7 part 4

@@ -77,8 +77,8 @@ func (s *Service) unqueue(leadRef, ref string) bool {
 	if pend == nil || !pend.has(ref) {
 		return false
 	}
-	pend.refs = slices.DeleteFunc(slices.Clone(pend.refs), func(r string) bool { return r == ref })
-	if len(pend.refs) == 0 {
+	pend.drop(ref)
+	if len(pend.events) == 0 {
 		s.dropPending(leadRef)
 	}
 	return true

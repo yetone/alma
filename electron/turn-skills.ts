@@ -8,7 +8,7 @@
  * failed request) this file's own reading runs. Go only answers when its
  * enabled skills are this process's (enabledIds + unofferedIds).
  */
-import { mergeAutoSelection } from './autoSelectionOrder';
+import { autoPickIdsFromMetadata, mergeAutoSkillPicks } from './autoSkillSelection';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
 import { skillsManager, type Skill } from './skills/skillsManager';
@@ -35,10 +35,14 @@ export interface TurnSkillsRequest {
     acp: boolean;
     /** The auto-selection candidates: enabled, offered, inside the allow list. */
     enabledSkills: Skill[];
+    /** Agent runtime profile says it discovers its own skills: inject no Alma skills. */
+    suppress?: boolean;
 }
 
 export interface TurnSkills {
     skillIds: string[];
+    /** Auto-selected picks only (always-inject/group/presentation excluded); written to metadata.autoSkillPicks. */
+    autoSkillPicks: string[];
     /** Appended to the system prompt. */
     prompt: string;
     /**
@@ -81,6 +85,7 @@ export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown
         allow: req.allow ? [...req.allow] : null,
         forceNoTools: req.forceNoTools,
         acp: req.acp,
+        suppress: !!req.suppress,
         enabledIds: split.enabled,
         unofferedIds: split.unoffered,
     };
@@ -163,25 +168,30 @@ function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string
 /** This process's own reading (the fallback). */
 export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const { enabledSkills } = req;
+    if (req.suppress) {
+        // A thin-prompt agent runtime (DSH) discovers its own skills/MCP/memory;
+        // Alma's catalogue, accumulated picks and Skill tool stay out of its
+        // prompt and tool set.
+        return { skillIds: [], autoSkillPicks: [], prompt: '', picked: '', names: [], alwaysInject: [], requiredTools: [] };
+    }
     let ids: string[] = [];
+    let autoPicks: string[] = [];
     const eagerIds = new Set<string>();
     const currentAnalysisIds = new Set<string>();
     if (req.auto) {
         // Merge with previously accumulated skills from this thread's messages.
-        // Earlier picks keep their place: this order is the order of
-        // <available_skills> in the system prompt (see mergeAutoSelection).
+        // The active window is bounded and re-picked evicted skills re-enter at
+        // the tail (autoSkillSelection.ts). New messages use metadata.autoSkillPicks;
+        // old messages fall back to autoSelectedSkills minus rule-appended skills.
         const earlierSkillIds: string[] = [];
         // Lightweight metadata query: no message content (base64 images).
         for (const msg of databaseService.getMessageMetadataByThreadId(req.threadId)) {
-            const metadata = msg.metadata as { autoSelectedSkills?: string[] } | undefined;
-            if (metadata?.autoSelectedSkills) {
-                for (const skillId of metadata.autoSelectedSkills) {
-                    if (enabledSkills.some(s => s.id === skillId)) earlierSkillIds.push(skillId);
-                }
-            }
+            const metadata = msg.metadata as { autoSkillPicks?: unknown; autoSelectedSkills?: unknown } | undefined;
+            for (const skillId of autoPickIdsFromMetadata(metadata, enabledSkills)) earlierSkillIds.push(skillId);
         }
         for (const id of req.analysisSkillIds ?? []) currentAnalysisIds.add(id);
-        ids = mergeAutoSelection(earlierSkillIds, req.analysisSkillIds);
+        ids = mergeAutoSkillPicks(earlierSkillIds, req.analysisSkillIds);
+        autoPicks = [...ids];
 
         // Group chats always get the Telegram API, send-file and friends.
         const mapping = req.hasThread ? channelMappingService.getMappingByThreadId(req.threadId) : null;
@@ -211,10 +221,12 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     // are dropped too (thread-level selections predate the boundary).
     const allow = req.allow;
     if (allow) {
-        ids = ids.filter(id => {
+        const allowed = (id: string) => {
             const sk = skillsManager.getSkillById(id);
             return sk ? allow.has(sk.name.toLowerCase()) : false;
-        });
+        };
+        ids = ids.filter(allowed);
+        if (req.auto) autoPicks = autoPicks.filter(allowed);
     }
 
     // A chat whose skills the user turned off gets none, the always-inject
@@ -226,9 +238,20 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         eagerIds.add(skill.id);
         if (!ids.includes(skill.id)) ids.push(skill.id);
     }
-    if (req.forceNoTools) ids = [];
+    if (req.forceNoTools) {
+        ids = [];
+        autoPicks = [];
+    }
 
-    const out: TurnSkills = { skillIds: ids, prompt: '', picked: '', names: [], alwaysInject: alwaysInjectSkills.map(s => s.name), requiredTools: [] };
+    const out: TurnSkills = {
+        skillIds: ids,
+        autoSkillPicks: autoPicks,
+        prompt: '',
+        picked: '',
+        names: [],
+        alwaysInject: alwaysInjectSkills.map(s => s.name),
+        requiredTools: [],
+    };
     if (ids.length === 0) {
         // Auto mode with no always-inject skills enabled and no picks yet:
         // still emit <other_skills> and the baseline Bash/Skill tools on turn 1

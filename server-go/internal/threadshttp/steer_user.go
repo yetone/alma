@@ -128,6 +128,7 @@ func steerMetadata(raw json.RawMessage) (*jsonx.Object, string) {
 		}
 		zone = tz
 	}
+	meta.Delete("triggerStamp") // Never trust client-supplied bridge stamps
 	meta.Set("source", "app")
 	meta.Set("sentAtTimeZone", zone)
 	meta.Set("steering", true)

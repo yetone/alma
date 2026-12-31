@@ -1,6 +1,8 @@
 package turns
 
 import (
+	"compress/gzip"
+	"io"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -10,12 +12,21 @@ import (
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
-// testdata/compact_decide_fixture.json is Node's
+// testdata/compact_decide_fixture.json.gz is Node's
 // decideTurnStartCompactionInNode (electron/turn-compact-decide.ts) on the
 // scenarios of testdata/compact_decide_fixture.gen.ts: Go must give the
 // same decision, byte for byte as JSON.stringify writes it.
 func TestCompactDecideMatchesNode(t *testing.T) {
-	raw, err := os.ReadFile("testdata/compact_decide_fixture.json")
+	f, err := os.Open("testdata/compact_decide_fixture.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(gz)
 	if err != nil {
 		t.Fatal(err)
 	}

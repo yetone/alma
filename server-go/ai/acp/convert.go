@@ -39,14 +39,24 @@ func extractBase64Data(data string) string {
 // no role, so text is prefixed with it ("System: ", "Assistant: ", "Result: "),
 // on the first block of a message only.
 func ConvertMessagesToACP(prompt provider.Prompt, isFreshSession bool) []any {
+	return ConvertMessagesToACPWithOptions(prompt, isFreshSession, false)
+}
+
+// ConvertMessagesToACPWithOptions converts prompt messages to ACP content blocks.
+// When singleUserOnly is true and isFreshSession is false (DSH thin-handoff
+// resumed/reused sessions), ONLY the single trailing user message is emitted,
+// never preceding consecutive historical user messages.
+func ConvertMessagesToACPWithOptions(prompt provider.Prompt, isFreshSession bool, singleUserOnly bool) []any {
 	messages := []provider.Message(prompt)
 	if !isFreshSession {
 		var last []provider.Message
 		for i := len(prompt) - 1; i >= 0; i-- {
 			if prompt[i].Role == provider.RoleUser {
 				start := i
-				for start > 0 && prompt[start-1].Role == provider.RoleUser {
-					start--
+				if !singleUserOnly {
+					for start > 0 && prompt[start-1].Role == provider.RoleUser {
+						start--
+					}
 				}
 				last = append([]provider.Message{}, prompt[start:i+1]...)
 				break

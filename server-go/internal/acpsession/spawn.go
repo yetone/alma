@@ -9,6 +9,7 @@ import (
 
 	"github.com/yetone/alma/server-go/ai/acp"
 	"github.com/yetone/alma/server-go/ai/jsjson"
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 )
 
 // getOrCreateSession's createACPProvider: a session's agent is an
@@ -170,9 +171,10 @@ func ProviderSettings(req SpawnRequest, o ModelSpawnOptions) acp.Settings {
 		ResumeSystem:    req.ResumeSystem,
 		// An agent that takes a system prompt gets Alma's as its own append,
 		// not as "System:" user text it would file the session under.
-		SystemPromptAppend: true,
-		Ephemeral:          req.Config.Ephemeral,
-		PersistSession:     true,
+		SystemPromptAppend:         true,
+		Ephemeral:                  req.Config.Ephemeral,
+		PersistSession:             true,
+		SingleUserTurnWhenNotFresh: agentprofile.ForCommand(req.Command, req.Config.Command).Replay == agentprofile.ReplayThinHandoff,
 		Stderr:             o.Stderr,
 		Spawn:              o.Spawn,
 		ToolProxyServer:    o.ToolProxyServer,

@@ -164,6 +164,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/teamws"
 	"github.com/yetone/alma/server-go/internal/telegram"
 	"github.com/yetone/alma/server-go/internal/telegrambridge"
+	"github.com/yetone/alma/server-go/internal/triggerisolation"
 	"github.com/yetone/alma/server-go/internal/terminal"
 	"github.com/yetone/alma/server-go/internal/testworkspaceroute"
 	"github.com/yetone/alma/server-go/internal/themes"
@@ -236,7 +237,13 @@ type Server struct {
 	smartAlma *smartclassify.Service
 	SettingsW *wshub.Channel
 	SmallWS   *smallws.Hubs // G9: /ws/memory, /ws/skills, /ws/mcp-resources, /ws/debug-sse (nil: Node's)
-	Threads   *threads.Service
+	Threads           *threads.Service
+	triggerMu         sync.Mutex
+	triggerQ          *triggerisolation.DeliveryQueue
+	triggerFlushStop  chan struct{}
+	triggerFlushDone  chan struct{}
+	triggerDispatchFn func(ctx context.Context, threadID string, frame []byte) string
+	seenBridgeTurns   map[string]struct{}
 	// acpRow is the message_updated row of an ACP tool part Go stored (G279).
 	acpRow        func(context.Context, string) *jsonx.Object
 	Providers     *providers.Service
@@ -711,7 +718,9 @@ func New(cfg Config) *Server {
 		return s.Bots.GeneratingRooms()
 	}
 	s.Threads.UnlistedThread = s.sideChats.Has // beside a coding agent's session: opened there, on no list
-	s.Threads.OnTurnEnd = s.turnEndFanout      // G7d step 3: Node idle
+	s.Threads.OnTurnEnd = s.turnEndFanout           // G7d step 3: Node idle
+	s.Threads.TriggerGate = s.EvaluateTriggerGate   // Wave 2.2: DSH trigger isolation (start & steer)
+	s.Threads.TriggerAck = s.AckTriggerClaim        // Wave 2.2: delayed ACK after real dispatch
 	// The AskUserQuestion dispatcher: every turn's question cards, the
 	// handoff routes and their WebSocket.
 	if r.Enabled(userquestion.Group) {
@@ -944,6 +953,7 @@ func New(cfg Config) *Server {
 		// G5c: a Go turn's after-turn pipelines (s.afterTurn, set with the
 		// threads service further down).
 		tr.AfterTurn = afterTurnHost{s}
+		tr.OnTriggerStamp = s.RecordBridgeTriggerStamp // Wave 2.2: Node -> Go bridge dedupe (P0-45 / V19)
 		s.Threads.Turns = tr
 		s.Threads.LiveSubagents = tr.LiveSubagentThreads
 		if s.goTurns && hasEnv(cfg.Child.Env, subagentEnv) {
@@ -2942,6 +2952,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	s.SmallWS.Run(ctx)
 	threads.Run(ctx, s.Registry, s.Threads)
+	s.StartTriggerFlusher(ctx, 30*time.Second) // Wave 2.2: periodic drainer for due DEFER/DIGEST events
 	go s.Providers.Run(ctx)
 	go s.runRelaySync(ctx) // G37
 	go s.runRelayRenew(ctx)
@@ -3121,6 +3132,7 @@ func (s *Server) stopServices(budget time.Duration) {
 	stop("recorder", s.recorderClose)     // G24: the recorder's last writes land before the database closes
 	stop("pip", s.pipClose)               // G164: the PiP pump and its daemon client
 	stop("self-update", s.selfUpdateStop) // G182
+	stop("trigger-flusher", s.stopTriggerFlusher)
 	stop("browser", s.serverBrowserClose) // the server's own browser writes its cookies and goes
 	if s.ACP != nil {
 		stop("acp", s.ACP.CleanupAll) // cleanupAllSessions: no agent outlives the app

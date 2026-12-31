@@ -266,6 +266,9 @@ type Options struct {
 	Home string
 	// Sleep waits between wait's looks (default: a timer).
 	Sleep func(ctx context.Context, d time.Duration) error
+	// ReportCoalesceMs is chat.leadReportCoalesceSeconds in ms (ReportCoalesceMs
+	// helper). A nil or 0 value keeps the legacy coalescing window.
+	ReportCoalesceMs func() int64
 }
 
 const (
@@ -325,8 +328,14 @@ type leadRec struct {
 	Held             bool // the user stopped it with everybody in it (hold.go)
 	Created, Updated int64
 	Children         []*childRec
+	ReportFailure    *reportFailureRec
 	// LastN is the highest number a deleted thread had: none gets it again.
 	LastN int
+}
+
+type reportFailureRec struct {
+	At   int64
+	Text string
 }
 
 type handoffRec struct {
@@ -349,28 +358,67 @@ type liveRec struct {
 	askAt int64
 }
 
+type pendEvent struct {
+	Ref        string
+	Generation int64
+}
+
 type pendRec struct {
-	refs  []string
-	since int64
+	events         []pendEvent
+	since          int64
+	nextGeneration int64
 }
 
 func (p *pendRec) has(ref string) bool {
-	for _, r := range p.refs {
-		if r == ref {
+	for _, e := range p.events {
+		if e.Ref == ref {
 			return true
 		}
 	}
 	return false
 }
 
-func (p *pendRec) drop(ref string) {
-	out := p.refs[:0]
-	for _, r := range p.refs {
-		if r != ref {
-			out = append(out, r)
+func (p *pendRec) generation(ref string) (int64, bool) {
+	for _, e := range p.events {
+		if e.Ref == ref {
+			return e.Generation, true
 		}
 	}
-	p.refs = out
+	return 0, false
+}
+
+func (p *pendRec) set(ref string, generation int64) {
+	for i := range p.events {
+		if p.events[i].Ref == ref {
+			p.events[i].Generation = generation
+			return
+		}
+	}
+	p.events = append(p.events, pendEvent{Ref: ref, Generation: generation})
+}
+
+func (p *pendRec) drop(ref string) {
+	out := p.events[:0]
+	for _, e := range p.events {
+		if e.Ref != ref {
+			out = append(out, e)
+		}
+	}
+	p.events = out
+}
+
+func (p *pendRec) dropEvent(ref string, generation int64) bool {
+	out := p.events[:0]
+	dropped := false
+	for _, e := range p.events {
+		if e.Ref == ref && e.Generation == generation {
+			dropped = true
+			continue
+		}
+		out = append(out, e)
+	}
+	p.events = out
+	return dropped
 }
 
 // orderedStrings is a JS Map of strings: insertion-ordered.
@@ -450,6 +498,7 @@ type Service struct {
 	woken        map[string]bool
 	pendOrder    []string
 	pending      map[string]*pendRec
+	reportGeneration map[string]int64
 	failed       map[string]*failRec
 	ticking      bool
 	notesDone    chan struct{}
@@ -476,6 +525,7 @@ func New(o Options) *Service {
 		lastPolled:   map[string]int64{},
 		woken:        map[string]bool{},
 		pending:      map[string]*pendRec{},
+		reportGeneration: map[string]int64{},
 		failed:       map[string]*failRec{},
 		remote:       map[string]*remoteCache{},
 		remoteAgents: map[string]*remoteAgentsCache{},
@@ -638,6 +688,9 @@ func parseStore(b []byte, s *Service) bool {
 		if l.Ref == "" {
 			l.Ref = k
 		}
+		if rf, ok := jsonx.AsObject(lo.Val("reportFailure")); ok && rf != nil {
+			l.ReportFailure = &reportFailureRec{At: int64(num(rf.Val("at"))), Text: str(rf.Val("text"))}
+		}
 		kids, _ := lo.Val("children").([]any)
 		for _, cv := range kids {
 			co, ok := cv.(*jsonx.Object)
@@ -717,6 +770,12 @@ func (s *Service) storeJSON() *jsonx.Object {
 		o.Set("active", l.Active)
 		if l.Held {
 			o.Set("held", true)
+		}
+		if l.ReportFailure != nil {
+			rf := jsonx.NewObject()
+			rf.Set("at", l.ReportFailure.At)
+			rf.Set("text", l.ReportFailure.Text)
+			o.Set("reportFailure", rf)
 		}
 		if l.LastN > 0 {
 			o.Set("lastN", l.LastN)
@@ -1024,6 +1083,12 @@ func (s *Service) info(ctx context.Context, l *leadRec) *jsonx.Object {
 	o.Set("active", l.Active)
 	o.Set("createdAt", l.Created)
 	o.Set("open", openOf(l.Ref, comp))
+	if l.ReportFailure != nil {
+		rf := jsonx.NewObject()
+		rf.Set("at", l.ReportFailure.At)
+		rf.Set("text", l.ReportFailure.Text)
+		o.Set("reportFailure", rf)
+	}
 	return o
 }
 
@@ -1225,6 +1290,7 @@ func (s *Service) StartLead(ctx context.Context, b *jsonx.Object) (*jsonx.Object
 	l := s.ensureLead(ctx, ref, p, title)
 	was := l.Active
 	l.Active = true
+	l.ReportFailure = nil
 	if g, ok := b.Val("goal").(string); ok && jsonx.TrimJS(g) != "" {
 		l.Goal = slice16(jsonx.TrimJS(g), 4000)
 	}

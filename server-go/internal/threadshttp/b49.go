@@ -651,16 +651,32 @@ func storedUsage(rows []effRow, msgs []any) (float64, string, bool, error) {
 		if !ok || rows[i].role != "assistant" {
 			continue
 		}
+		// contextTokens (ACP usage_update.used) is the first-class measured
+		// anchor; inputTokens is only the fallback when contextTokens is
+		// absent. A row with usage but neither count (timings only) ends the
+		// scan so an older count never freezes; rows with no usage are skipped.
+		ctxTok, hasCtx := 0.0, false
+		if raw, has := usage.Get("contextTokens"); has && raw != nil {
+			if f, ok := raw.(float64); ok && f > 0 {
+				ctxTok, hasCtx = f, true
+			}
+		}
 		in := usage.Val("inputTokens")
-		if !jsonx.Truthy(in) {
-			// A finished turn without input tokens (an ACP agent records
-			// only timings) is the newest context: the estimate follows,
-			// not an older turn's frozen count (server.ts).
+		hasIn := jsonx.Truthy(in)
+		inN, inNum := in.(float64)
+		if !hasCtx && !hasIn {
 			return 0, "", false, nil
 		}
-		inN, ok := in.(float64)
-		if !ok {
+		if hasIn && !inNum {
 			return 0, "", false, deferWhy("input tokens not a number")
+		}
+		if hasCtx {
+			id := msgs[i].(*jsonx.Object).Val("id")
+			idStr, _ := id.(string)
+			if lastIndicator == -1 || i > lastIndicator || (liveTurn != nil && id == liveTurn) {
+				return ctxTok, idStr, true, nil
+			}
+			return 0, "", false, nil
 		}
 		out, err := usageNum(usage, "outputTokens")
 		if err != nil {
@@ -673,15 +689,6 @@ func storedUsage(rows []effRow, msgs []any) (float64, string, bool, error) {
 		id := msgs[i].(*jsonx.Object).Val("id")
 		idStr, _ := id.(string)
 		if lastIndicator == -1 || i > lastIndicator || (liveTurn != nil && id == liveTurn) {
-			if rawCtx, hasCtx := usage.Get("contextTokens"); hasCtx && rawCtx != nil {
-				ctxTok, ok := rawCtx.(float64)
-				if !ok {
-					return 0, "", false, deferWhy("context tokens not a number")
-				}
-				if ctxTok > 0 {
-					return ctxTok, idStr, true, nil
-				}
-			}
 			if cached > 0 && cached > inN {
 				return inN + cached + out, idStr, true, nil
 			}
@@ -715,7 +722,13 @@ func latestUsageMessageID(rows []effRow) string {
 		if !ok || rows[i].role != "assistant" {
 			continue
 		}
-		if !jsonx.Truthy(usage.Val("inputTokens")) {
+		hasCtx := false
+		if raw, has := usage.Get("contextTokens"); has && raw != nil {
+			if f, ok := raw.(float64); ok && f > 0 {
+				hasCtx = true
+			}
+		}
+		if !hasCtx && !jsonx.Truthy(usage.Val("inputTokens")) {
 			return ""
 		}
 		if lastIndicator == -1 || i > lastIndicator || (liveTurn != nil && rows[i].id == liveTurn) {
@@ -765,7 +778,13 @@ func LatestUsageMessageIDFromPresendRows(rows []any) string {
 		if !ok || role != "assistant" {
 			continue
 		}
-		if !jsonx.Truthy(usage.Val("inputTokens")) {
+		hasCtx := false
+		if raw, has := usage.Get("contextTokens"); has && raw != nil {
+			if f, ok := raw.(float64); ok && f > 0 {
+				hasCtx = true
+			}
+		}
+		if !hasCtx && !jsonx.Truthy(usage.Val("inputTokens")) {
 			return ""
 		}
 		id, _ := o.Val("id").(string)

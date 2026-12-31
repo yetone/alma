@@ -543,6 +543,7 @@ func (s *Service) judge(l *leadRec, c *childRec, state string) {
 		c.ReportedState = ""
 		c.Owed = false
 		c.backToWork()
+		s.cancelPendingEvent(l.Ref, c.Ref)
 		return
 	}
 	if finishedClass(state) == finishedClass(c.ReportedState) {
@@ -562,8 +563,22 @@ func (s *Service) judge(l *leadRec, c *childRec, state string) {
 		s.pending[l.Ref] = pend
 		s.pendOrder = append(s.pendOrder, l.Ref)
 	}
-	if !pend.has(c.Ref) {
-		pend.refs = append(pend.refs, c.Ref)
+	s.reportGeneration[l.Ref]++
+	generation := s.reportGeneration[l.Ref]
+	pend.nextGeneration = generation
+	pend.set(c.Ref, generation)
+}
+
+// cancelPendingEvent forgets a thread's queued stop when it is working again;
+// s.mu held.
+func (s *Service) cancelPendingEvent(leadRef, ref string) {
+	pend := s.pending[leadRef]
+	if pend == nil || !pend.has(ref) {
+		return
+	}
+	pend.drop(ref)
+	if len(pend.events) == 0 {
+		s.dropPending(leadRef)
 	}
 }
 
@@ -599,12 +614,63 @@ func (s *Service) anyWorking(l *leadRec) bool {
 	return false
 }
 
+// reportCoalesceMs is the configured report batch window in ms; 0 keeps the
+// legacy rule (wait only while another child works / a pull is coming).
+func (s *Service) reportCoalesceMs() int64 {
+	if s.o.ReportCoalesceMs == nil {
+		return 0
+	}
+	v := s.o.ReportCoalesceMs()
+	if v < 0 {
+		return 0
+	}
+	return v
+}
+
+// consumePendingEvents forgets the report events one message actually carried;
+// s.mu held. Each event is matched by ref+generation, so a stop judged while
+// tellLead awaited (a higher generation for the same ref) stays pending and
+// starts a fresh window.
+func (s *Service) consumePendingEvents(leadRef string, events []pendEvent) {
+	pend := s.pending[leadRef]
+	if pend == nil {
+		return
+	}
+	if l := s.leads[leadRef]; l != nil {
+		for _, c := range l.Children {
+			for _, e := range events {
+				if c.Ref == e.Ref {
+					if gen, ok := pend.generation(c.Ref); ok && gen == e.Generation {
+						c.Owed = false
+					}
+				}
+			}
+		}
+	}
+	for _, e := range events {
+		pend.dropEvent(e.Ref, e.Generation)
+	}
+	if len(pend.events) == 0 {
+		s.dropPending(leadRef)
+	} else {
+		pend.since = s.now()
+	}
+}
+
 func (s *Service) deliverReports(ctx context.Context) {
 	dirty := false
+	// Read settings ONCE before any lock: Settings.Stored may wait on SQLite
+	// (2s timeout) and must never run while s.mu is held.
+	batchMs := s.reportCoalesceMs()
 	s.lock()
 	keys := append([]string(nil), s.pendOrder...)
 	s.mu.Unlock()
 	for _, leadRef := range keys {
+		var carried []pendEvent
+		var items []reportItem
+		var remaining int
+		var text string
+		abandoned := false
 		s.lock()
 		pend := s.pending[leadRef]
 		if pend == nil {
@@ -621,52 +687,117 @@ func (s *Service) deliverReports(ctx context.Context) {
 			s.mu.Unlock()
 			continue
 		}
-		// Several stops close together go in one message.
-		if s.now()-pend.since < coalesceMs && s.anyWorking(l) {
-			s.mu.Unlock()
-			continue
-		}
-		if s.now()-pend.since < coalesceMs && s.pullsComing(l, pend) {
-			s.mu.Unlock()
-			continue
-		}
-		var items []reportItem
-		for _, r := range pend.refs {
-			for _, c := range l.Children {
-				if c.Ref != r || c.Archived {
-					continue
-				}
-				v := s.view(ctx, c)
-				state := str(v.Val("state"))
-				if !isStopped(state) {
+		// Snapshot only the events that really enter the report body, each
+		// with its generation. Invalid ones (archived, or the thread is
+		// working again) are canceled, not consumed by a later ack.
+		for _, ev := range append([]pendEvent(nil), pend.events...) {
+			var c *childRec
+			for _, x := range l.Children {
+				if x.Ref == ev.Ref {
+					c = x
 					break
 				}
-				comp := ""
-				if c.Computer != nil {
-					comp = c.Computer.Label
-				}
-				var reply *string
-				if lv := s.live[c.Ref]; lv != nil && lv.Report != nil {
-					reply = lv.Report
-				} else if lr, ok := v.Val("lastReply").(string); ok {
-					reply = &lr
-				}
-				items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply, asks: s.live[c.Ref].asks(), pull: s.pullReport(c)})
-				break
 			}
+			if c == nil || c.Archived {
+				pend.drop(ev.Ref)
+				continue
+			}
+			v := s.view(ctx, c)
+			state := str(v.Val("state"))
+			if !isStopped(state) {
+				if c.Owed {
+					c.Owed = false
+				}
+				pend.drop(ev.Ref)
+				continue
+			}
+			carried = append(carried, ev)
+			comp := ""
+			if c.Computer != nil {
+				comp = c.Computer.Label
+			}
+			var reply *string
+			if lv := s.live[c.Ref]; lv != nil && lv.Report != nil {
+				reply = lv.Report
+			} else if lr, ok := v.Val("lastReply").(string); ok {
+				reply = &lr
+			}
+			items = append(items, reportItem{n: c.N, title: str(v.Val("title")), agent: c.Agent, computer: comp, state: state, lastReply: reply, asks: s.live[c.Ref].asks(), pull: s.pullReport(c)})
 		}
-		if len(items) == 0 {
+		if len(pend.events) == 0 {
 			s.dropPending(leadRef)
 			s.mu.Unlock()
 			continue
 		}
-		remaining := 0
+		// Error / needs_you are actionable now: flush without waiting the batch window.
+		urgent := false
+		for _, it := range items {
+			if it.state == "error" || it.state == "needs_you" {
+				urgent = true
+				break
+			}
+		}
+		// Configured window: always wait it out, so stops minutes apart share one
+		// report/turn. 0 keeps the old rule: wait only while another child works
+		// or a pull is coming.
+		if !urgent {
+			if batchMs > 0 {
+				if s.now()-pend.since < batchMs {
+					s.mu.Unlock()
+					continue
+				}
+			} else {
+				if s.now()-pend.since < coalesceMs && s.anyWorking(l) {
+					s.mu.Unlock()
+					continue
+				}
+				if s.now()-pend.since < coalesceMs && s.pullsComing(l, pend) {
+					s.mu.Unlock()
+					continue
+				}
+			}
+		}
+		remaining = 0
 		for _, c := range l.Children {
 			if !c.Archived && !pend.has(c.Ref) && !isStopped(s.liveState(c.Ref, "idle")) {
 				remaining++
 			}
 		}
-		text := reportText(items, remaining)
+		text = reportText(items, remaining)
+		hasNeedsYou := false
+		for _, it := range items {
+			if it.state == "needs_you" {
+				hasNeedsYou = true
+				break
+			}
+		}
+		srcIDs := make([]string, 0, len(carried))
+		for _, ev := range carried {
+			srcIDs = append(srcIDs, fmt.Sprintf("lead:%s:g%d", ev.Ref, ev.Generation))
+		}
+		intent := "completion"
+		prio := "normal"
+		if urgent {
+			prio = "urgent"
+			if hasNeedsYou {
+				intent = "needs_you"
+			} else {
+				intent = "error"
+			}
+		}
+		evID := ""
+		if len(srcIDs) == 1 {
+			evID = srcIDs[0]
+		} else if len(srcIDs) > 1 {
+			evID = "lead-batch:" + leadRef + ":" + strings.Join(srcIDs, ",")
+		}
+		meta := &LeadTurnMeta{
+			EventID:        evID,
+			Intent:         intent,
+			Priority:       prio,
+			Urgent:         urgent,
+			SourceEventIDs: srcIDs,
+		}
 		s.mu.Unlock()
 		if strings.HasPrefix(leadRef, "herdr:") {
 			// An Alma chat has them in its context at every turn.
@@ -674,14 +805,30 @@ func (s *Service) deliverReports(ctx context.Context) {
 				text = strings.TrimSuffix(text, "</lead-report>") + o + "\n</lead-report>"
 			}
 		}
-		if s.tellLead(ctx, leadRef, text) {
+		result := s.tellLeadResultWithMeta(ctx, leadRef, text, meta)
+		if result == deliveryStarted || result == deliveryAbandoned {
+			if result == deliveryAbandoned {
+				abandoned = true
+			}
 			s.lock()
 			if l := s.leads[leadRef]; l != nil {
 				l.Updated = s.now()
+				if abandoned {
+					l.ReportFailure = &reportFailureRec{
+						At:   s.now(),
+						Text: "Report delivery failed after 10 minutes without a startable lead turn; report abandoned: " + clip(text, 4000),
+					}
+				} else {
+					l.ReportFailure = nil
+				}
 			}
-			s.dropPending(leadRef)
+			s.consumePendingEvents(leadRef, carried)
 			dirty = true
 			s.mu.Unlock()
+			if abandoned {
+				log.Printf("[lead] tell %s: no turn started for 10 minutes, report abandoned", leadRef)
+				s.changed(leadRef)
+			}
 		}
 	}
 	if dirty {
@@ -767,58 +914,120 @@ func (s *Service) StateOf(ctx context.Context, ref string) (state string, ok boo
 	return herdrState(&herdrPane{agent: pane.Agent, status: pane.threadStatus()}, true, false), true
 }
 
+type deliveryResult int
+
+const (
+	deliveryStarted deliveryResult = iota
+	deliveryBusy
+	deliveryFailed
+	deliveryAbandoned
+)
+
 // TellRef is a message for any conversation as a lead would get one;
-// false while it is busy (try again).
+// false while it is busy or failed (try again).
 func (s *Service) TellRef(ctx context.Context, ref, text string) bool {
-	return s.tellLead(ctx, ref, text)
+	r := s.tellLeadResult(ctx, ref, text)
+	return r == deliveryStarted || r == deliveryAbandoned
 }
 
 func (s *Service) tellLead(ctx context.Context, ref, text string) bool {
+	r := s.tellLeadResult(ctx, ref, text)
+	return r == deliveryStarted || r == deliveryAbandoned
+}
+
+func (s *Service) clearFailed(ref string) {
+	s.lock()
+	delete(s.failed, ref)
+	s.mu.Unlock()
+}
+
+// LeadTurnMeta carries trusted structured metadata for a lead report turn
+// (Wave 2.2 trigger isolation — never inferred from free-text body keywords).
+type LeadTurnMeta struct {
+	EventID        string
+	Intent         string
+	Priority       string
+	Urgent         bool
+	SourceEventIDs []string
+}
+
+// LeadTurnMetaHost is an optional Host extension receiving LeadTurnMeta.
+type LeadTurnMetaHost interface {
+	LeadTurnWithMeta(ctx context.Context, id, text string, meta LeadTurnMeta) (string, error)
+}
+
+func (s *Service) tellLeadResult(ctx context.Context, ref, text string) deliveryResult {
+	return s.tellLeadResultWithMeta(ctx, ref, text, nil)
+}
+
+func (s *Service) tellLeadResultWithMeta(ctx context.Context, ref, text string, meta *LeadTurnMeta) deliveryResult {
 	p := ParseRef(ref)
 	if p == nil {
-		return true
+		return deliveryStarted
 	}
 	h := s.host()
 	if p.Kind == "alma" {
 		if h.Thread(ctx, p.ThreadID) == nil {
-			return true
+			return deliveryStarted
 		}
 		if s.heldBack(ref) {
-			return false
+			return deliveryFailed
 		}
-		r, err := h.LeadTurn(ctx, p.ThreadID, text)
+		var r string
+		var err error
+		if meta != nil {
+			if mh, ok := h.(LeadTurnMetaHost); ok {
+				r, err = mh.LeadTurnWithMeta(ctx, p.ThreadID, text, *meta)
+			} else {
+				r, err = h.LeadTurn(ctx, p.ThreadID, text)
+			}
+		} else {
+			r, err = h.LeadTurn(ctx, p.ThreadID, text)
+		}
 		if err != nil {
 			log.Printf("[lead] tell %s: %v", ref, err)
 			r = "failed"
 		}
 		if r == "failed" {
-			return s.gaveUp(ref)
+			if s.gaveUp(ref) {
+				return deliveryAbandoned
+			}
+			return deliveryFailed
 		}
-		s.lock()
-		delete(s.failed, ref)
-		s.mu.Unlock()
-		return r != "busy"
+		s.clearFailed(ref)
+		if r == "started" {
+			return deliveryStarted
+		}
+		return deliveryBusy
 	}
 	if p.ComputerID != "" {
-		return true
+		return deliveryStarted
 	}
 	hd := h.Herdr()
 	panes := s.snapPanes()
 	pane := panes[p.Pane]
 	if hd == nil || pane == nil {
-		return pane == nil && panes != nil
+		if pane == nil && panes != nil {
+			return deliveryStarted
+		}
+		return deliveryBusy
 	}
 	if pane.AgentStatus == "working" || pane.AgentStatus == "blocked" {
-		return false
+		s.clearFailed(ref)
+		return deliveryBusy
 	}
 	body := jsonx.NewObject()
 	body.Set("text", text)
 	body.Set("pane", p.Pane)
 	if _, err := hd.Start(ctx, body); err != nil {
 		log.Printf("[lead] tell %s: %v", ref, err)
-		return false
+		if s.gaveUp(ref) {
+			return deliveryAbandoned
+		}
+		return deliveryFailed
 	}
-	return true
+	s.clearFailed(ref)
+	return deliveryStarted
 }
 
 func (s *Service) sleep(ctx context.Context, d time.Duration) error {
@@ -962,7 +1171,7 @@ func (s *Service) Wait(ctx context.Context, b *jsonx.Object) (*jsonx.Object, err
 			}
 		}
 	}
-	if pend != nil && len(pend.refs) == 0 {
+	if pend != nil && len(pend.events) == 0 {
 		s.dropPending(l.Ref)
 	}
 	if dirty {

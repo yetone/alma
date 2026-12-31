@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { almaState, childBrief, clipEnds, herdrState, leadBashRefusal, leadContext, parseRef, remoteCwd, reportText } from './core';
+import { almaState, childBrief, clipEnds, herdrState, leadBashRefusal, leadContext, leadReportCoalesceMs, parseRef, remoteCwd, reportText } from './core';
 import { LeadError, LeadService, type LeadHost } from './lead';
 import { isLeadThread, leadBashGate, leadToolGate, setLeadThreadCheck } from './gate';
 import { LEAD_SKILL_BODY } from './skill';
@@ -109,6 +109,18 @@ describe('lead core', () => {
     it('keeps the two skill copies the same', () => {
         const bundled = fs.readFileSync(path.join(__dirname, '../skills/bundled/lead/SKILL.md'), 'utf8');
         expect(bundled.slice(bundled.indexOf('# Lead'))).toBe(LEAD_SKILL_BODY);
+    });
+
+    it('reads the lead report coalesce window from settings', () => {
+        expect(leadReportCoalesceMs(undefined)).toBe(120_000);
+        expect(leadReportCoalesceMs({ chat: {} })).toBe(120_000);
+        expect(leadReportCoalesceMs({ chat: { leadReportCoalesceSeconds: 0 } })).toBe(0);
+        expect(leadReportCoalesceMs({ chat: { leadReportCoalesceSeconds: 60 } })).toBe(60_000);
+        expect(leadReportCoalesceMs({ chat: { leadReportCoalesceSeconds: '90' } })).toBe(90_000);
+        expect(leadReportCoalesceMs({ chat: { leadReportCoalesceSeconds: '   ' } })).toBe(120_000);
+        expect(leadReportCoalesceMs({ chat: { leadReportCoalesceSeconds: 99_999 } })).toBe(3_600_000);
+        expect(leadReportCoalesceMs({ chat: { leadReportCoalesceSeconds: -1 } })).toBe(120_000);
+        expect(leadReportCoalesceMs({ chat: { leadReportCoalesceSeconds: 'junk' } })).toBe(120_000);
     });
 });
 
@@ -256,9 +268,11 @@ describe('LeadService', () => {
     });
     afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-    const make = (f = fakeHost()) => {
+    const make = (f = fakeHost(), reportCoalesceMs: () => number = () => 0) => {
         f.threads.set('lead1', { title: 'Release 2.0', projectId: 'ws1', cwd: '/code/app', state: 'idle', reply: null, messages: [] });
-        const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now });
+        // 0 keeps the legacy rule the older tests were written against; the
+        // server passes chat.leadReportCoalesceSeconds (default 120 s).
+        const svc = new LeadService({ file: path.join(dir, 'leads.json'), host: f.host, now: () => now, reportCoalesceMs });
         return { f, svc };
     };
 
@@ -366,6 +380,181 @@ describe('LeadService', () => {
         await svc.sweep();
         expect(f.leadTurns).toHaveLength(1);
         expect(f.leadTurns[0].text).toContain('stopped with an error');
+    });
+
+    it('batches stops inside the configured window into one lead turn', async () => {
+        const { f, svc } = make(fakeHost(), () => 300_000);
+        svc.startLead({ ref: 'alma:lead1' });
+        const a = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a' });
+        const b = await svc.spawn({ lead: 'alma:lead1', title: 'B', brief: 'b' });
+        await svc.sweep();
+        f.threads.get(a.open.threadId!)!.state = 'done';
+        f.threads.get(a.open.threadId!)!.reply = 'A finished.';
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+        now += 60_000;
+        f.threads.get(b.open.threadId!)!.state = 'done';
+        f.threads.get(b.open.threadId!)!.reply = 'B finished.';
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+        now += 239_999;
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+        now += 1;
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(1);
+        expect(f.leadTurns[0].text).toContain('2 threads of yours stopped.');
+        expect(f.leadTurns[0].text).toContain('#1 "A"');
+        expect(f.leadTurns[0].text).toContain('A finished.');
+        expect(f.leadTurns[0].text).toContain('#2 "B"');
+        expect(f.leadTurns[0].text).toContain('B finished.');
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(1);
+    });
+
+    it('keeps a report queued when the lead turn fails to start', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        const a = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a' });
+        await svc.sweep();
+        const original = f.host.leadTurn;
+        let attempts = 0;
+        f.host.leadTurn = async (threadId, text) => (++attempts === 1 ? 'failed' : original(threadId, text));
+        f.threads.get(a.open.threadId!)!.state = 'done';
+        f.threads.get(a.open.threadId!)!.reply = 'A finished.';
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(0);
+        // 30s backoff: a second sweep right away does not hit the host again.
+        expect(attempts).toBe(1);
+        await svc.sweep();
+        expect(attempts).toBe(1);
+        now += 30_000;
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(1);
+        expect(f.leadTurns[0].text).toContain('A finished.');
+        expect(attempts).toBe(2);
+    });
+
+    it('abandons a report after 10 minutes of failed starts into a visible failure state', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        const a = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a' });
+        await svc.sweep();
+        let attempts = 0;
+        f.host.leadTurn = async () => {
+            attempts++;
+            return 'failed';
+        };
+        f.threads.get(a.open.threadId!)!.state = 'done';
+        f.threads.get(a.open.threadId!)!.reply = 'A finished.';
+        await svc.sweep(); // first failure at t0
+        expect(attempts).toBe(1);
+        for (let i = 1; i <= 20; i++) {
+            now += 30_000;
+            await svc.sweep();
+        }
+        expect(attempts).toBe(21);
+        const st = svc.status({ ref: 'alma:lead1' }) as unknown as { lead: { reportFailure?: { at: number; text: string } } };
+        expect(st.lead.reportFailure?.text).toContain('report abandoned');
+        expect(st.lead.reportFailure?.text).toContain('A finished.');
+        // Terminal: no retry after abandonment.
+        now += 30_000;
+        await svc.sweep();
+        expect(attempts).toBe(21);
+    });
+
+    it('flushes error and needs_you reports immediately inside the batch window', async () => {
+        const { f, svc } = make(fakeHost(), () => 300_000);
+        svc.startLead({ ref: 'alma:lead1' });
+        const a = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a' });
+        await svc.sweep();
+        f.threads.get(a.open.threadId!)!.state = 'error';
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(1);
+        expect(f.leadTurns[0].text).toContain('stopped with an error');
+
+        const c = await svc.spawn({ lead: 'alma:lead1', agent: 'codex', title: 'C', brief: 'c' });
+        await svc.sweep();
+        const pane = f.panes.find(p => p.pane_id === c.open.pane);
+        pane!.agent = 'codex';
+        pane!.agent_status = 'working';
+        await svc.sweep();
+        f.threads.get('lead1')!.state = 'idle';
+        pane!.agent_status = 'blocked';
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(2);
+        expect(f.leadTurns[1].text).toContain('needs the user');
+    });
+
+    it('does not consume a newer stop for the same ref judged while delivery awaits', async () => {
+        const { f, svc } = make();
+        svc.startLead({ ref: 'alma:lead1' });
+        const a = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a' });
+        await svc.sweep();
+        const id = a.open.threadId!;
+        f.threads.get(id)!.state = 'done';
+        f.threads.get(id)!.reply = 'first stop';
+        let entered!: () => void;
+        const enteredP = new Promise<void>(resolve => (entered = resolve));
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => (release = resolve));
+        const original = f.host.leadTurn;
+        let calls = 0;
+        f.host.leadTurn = async (threadId, text) => {
+            calls++;
+            if (calls === 1) {
+                entered();
+                await gate;
+            }
+            return original(threadId, text);
+        };
+        const sweepP = svc.sweep();
+        await enteredP;
+        // While the first report awaits, the thread works and stops again.
+        const anySvc = svc as any;
+        const lead = anySvc.store.leads['alma:lead1'];
+        const child = lead.children[0];
+        anySvc.live.set(child.ref, { state: 'working', lastReply: null, updatedAt: now });
+        anySvc.judge(lead, child, 'working');
+        anySvc.live.set(child.ref, { state: 'done', lastReply: 'second stop', updatedAt: now });
+        anySvc.judge(lead, child, 'done');
+        f.threads.get(id)!.state = 'done';
+        f.threads.get(id)!.reply = 'second stop';
+        release();
+        await sweepP;
+        expect(f.leadTurns).toHaveLength(1);
+        expect(f.leadTurns[0].text).toContain('first stop');
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(2);
+        expect(f.leadTurns[1].text).toContain('second stop');
+    });
+
+    it('cancels a pending ref that is not in the report body (archived) and does not carry it', async () => {
+        const { f, svc } = make(fakeHost(), () => 120_000);
+        svc.startLead({ ref: 'alma:lead1' });
+        const a = await svc.spawn({ lead: 'alma:lead1', title: 'A', brief: 'a' });
+        const b = await svc.spawn({ lead: 'alma:lead1', title: 'B', brief: 'b' });
+        await svc.sweep();
+        f.threads.get(a.open.threadId!)!.state = 'done';
+        f.threads.get(a.open.threadId!)!.reply = 'A only';
+        f.threads.get(b.open.threadId!)!.state = 'done';
+        f.threads.get(b.open.threadId!)!.reply = 'B archived';
+        // Judge both stops, then archive B before delivery.
+        await svc.sweep();
+        const anySvc = svc as any;
+        const lead = anySvc.store.leads['alma:lead1'];
+        const childA = lead.children.find((c: any) => c.ref === a.ref);
+        const childB = lead.children.find((c: any) => c.ref === b.ref);
+        anySvc.live.set(childA.ref, { state: 'done', lastReply: 'A only', updatedAt: now });
+        anySvc.live.set(childB.ref, { state: 'done', lastReply: 'B archived', updatedAt: now });
+        anySvc.judge(lead, childA, 'done');
+        anySvc.judge(lead, childB, 'done');
+        svc.archive({ lead: 'alma:lead1', child: b.ref });
+        now += 120_000;
+        await svc.sweep();
+        expect(f.leadTurns).toHaveLength(1);
+        expect(f.leadTurns[0].text).toContain('A only');
+        expect(f.leadTurns[0].text).not.toContain('B archived');
     });
 
     it("gives an Alma child the lead's reasoning effort, or --effort's", async () => {

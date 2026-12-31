@@ -697,7 +697,7 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 
 	post := jsonx.NewObject()
 	hasNumbers := in != nil || out != nil || total != nil || reasoning != nil || cached != nil || cacheWrite != nil
-	if hasNumbers || ttft != nil || streaming != nil || tps != nil || peakTps != nil {
+	if hasNumbers || o.ACPContextTokens > 0 || ttft != nil || streaming != nil || tps != nil || peakTps != nil {
 		roundMs := func(p *float64) any {
 			if p == nil {
 				return nil
@@ -725,7 +725,7 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 		}
 		post.Set("usage", usageFields)
 	}
-	for _, k := range []string{"autoSelectedTools", "autoSelectedSkills", "autoSelectedSkillNames", "usedMemories", "autoSelection"} {
+	for _, k := range []string{"autoSelectedTools", "autoSelectedSkills", "autoSelectedSkillNames", "autoSkillPicks", "usedMemories", "autoSelection"} {
 		if v, ok := selections.Get(k); ok {
 			post.Set(k, v)
 		}
@@ -740,6 +740,11 @@ func (t *turn) postGenMetadata(o *nodebridge.TurnOutcome, resp *nodebridge.TurnF
 	}
 	if o.TurnEndReason != nil {
 		post.Set("turnEndReason", *o.TurnEndReason)
+	}
+	if len(o.ACPTelemetry) > 0 {
+		if v, err := jsonx.Parse(o.ACPTelemetry); err == nil {
+			post.Set("acpTelemetry", v)
+		}
 	}
 	// Not Node's: the reply says so when a backup model wrote it (fallback.go).
 	if m := t.backupModel(); m != "" {

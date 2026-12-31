@@ -79,15 +79,19 @@ export function acpContextUsed(update: unknown): number | undefined {
  * `usage_update.used` is that. Where the sum is larger, the input counts are
  * scaled down to it, keeping the cache split; the output stays as reported.
  * The sum itself goes along in `raw`, for the usage records (X: @Karmiator).
+ *
+ * When the PromptResponse carries no usage at all, there is nothing to scale:
+ * `usage_update.used` is only the context occupancy at that point, not the
+ * tokens a request billed. DSH's ACP bridge, for example, answers every
+ * prompt with `{ stopReason }` and reports only `usage_update { used, size }`
+ * — no input, output, cache or reasoning counts. Turning that `used` into
+ * `inputTokens` fabricated billed usage (and zero output/cache) for every
+ * DSH turn. Leave the usage unset instead; the context gauge reads
+ * `getAcpTurnContextUsed` / the session's `usage_update.used` on its own.
  */
 export function withContextUsed(usage: AcpModelUsage | undefined, used: number | undefined): AcpModelUsage | undefined {
+    if (!usage) return undefined;
     if (!used) return usage;
-    if (!usage) {
-        return {
-            inputTokens: { total: used, noCache: used, cacheRead: 0, cacheWrite: 0 },
-            outputTokens: { total: 0, text: undefined, reasoning: undefined },
-        };
-    }
     const input = usage.inputTokens;
     if (input.total <= used) return usage;
     const f = used / input.total;
@@ -134,4 +138,35 @@ export function acpSpentUsage(
 export function acpUsageIsEmpty(usage: unknown): boolean {
     const u = usage as { inputTokens?: { total?: unknown }; outputTokens?: { total?: unknown } } | null | undefined;
     return u?.inputTokens?.total == null && u?.outputTokens?.total == null;
+}
+
+/**
+ * Whether a turn reported at least one real token count (so a usage_records
+ * row is owed). Context occupancy (`contextTokens`) and timings are not
+ * billing: DSH ACP reports only `usage_update { used, size }`, and inventing
+ * a zero-output/all-input row from that fabricated ledger data. The
+ * independent `cacheWriteInputTokens` extracted from provider metadata is
+ * part of the report too (the Go twin is turns.usageRecordOwed, which reads
+ * o.CacheWriteInputTokens).
+ */
+export function hasReportedTurnTokenUsage(totalUsage: unknown, cacheWriteInputTokens?: unknown): boolean {
+    const u = totalUsage as
+        | {
+              inputTokens?: unknown;
+              outputTokens?: unknown;
+              totalTokens?: unknown;
+              inputTokenDetails?: { cacheReadTokens?: unknown; cacheWriteTokens?: unknown } | null;
+              outputTokenDetails?: { reasoningTokens?: unknown } | null;
+          }
+        | null
+        | undefined;
+    return (
+        typeof u?.inputTokens === 'number' ||
+        typeof u?.outputTokens === 'number' ||
+        typeof u?.totalTokens === 'number' ||
+        typeof u?.outputTokenDetails?.reasoningTokens === 'number' ||
+        typeof u?.inputTokenDetails?.cacheReadTokens === 'number' ||
+        typeof u?.inputTokenDetails?.cacheWriteTokens === 'number' ||
+        typeof cacheWriteInputTokens === 'number'
+    );
 }

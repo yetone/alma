@@ -29,6 +29,8 @@
  * every writer and reader keeps seeing one binding exactly as the closures did.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any -- tool sets and provider options are `any`-typed in server.ts */
+import type { AcpTurnTelemetryV1 } from './acp-stage-telemetry';
+import type { TriggerBridgeStamp } from './acp-trigger-isolation';
 import type { AutoSelectionStats } from './auto-selection-stats';
 import type { LanguageModel, LanguageModelUsage, ModelMessage, SystemModelMessage, UIMessage } from 'ai';
 import type { WebSocket } from 'ws';
@@ -76,12 +78,27 @@ export type GoEnteredRow = {
     turnStartedAtMs?: number;
 };
 
+export interface TurnTriggerMetadata {
+    eventId?: string;
+    intent?: string;
+    priority?: string;
+    requiresReply?: boolean;
+    blocked?: boolean;
+    explicitImmediate?: boolean;
+    deliveryDeadlineMs?: number | null;
+    contentKind?: string;
+    sourceEventIds?: string[];
+    bridgeStamp?: TriggerBridgeStamp;
+}
+
 export interface GenerateChatResponseOptions {
     retryOfMessageId?: string | null;
     replaceMessageId?: string | null;
     /** Regenerate from the end of the conversation (no message named); supersedes a live turn */
     regenerate?: boolean;
     toolKeys?: string[];
+    /** Wave 2.2: trusted structured trigger metadata from internal producers. */
+    triggerMeta?: TurnTriggerMetadata;
     reasoningEffort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'persistent';
     /** Fast mode for this turn; undefined = the thread's setting */
     fastMode?: boolean;
@@ -293,6 +310,8 @@ export interface PreparedTurnRequest {
     usedMemories: Array<{ id: string; content: string }>;
     systemPrompt: string;
     effectiveSkillIds: string[];
+    /** Auto-selected picks only, for metadata.autoSkillPicks (Go twin: TurnResult.autoSkillPicks). */
+    autoSkillPicks?: string[];
     /** The skills Skill may load this turn (ids), or null for any enabled one (turnSkillAllow). */
     skillAllow?: string[] | null;
     turnStartedAtMs: number;
@@ -399,6 +418,18 @@ export interface PreparedTurnRequest {
     /** performance.now() just before the first request (time-to-first-token base). */
     generationRequestedAt: number;
     isAcpProvider: boolean;
+    /** Real lifecycle state of the Node-owned ACP session for this turn (`fresh` | `resumed` | `reused`). */
+    acpSessionState?: 'fresh' | 'resumed' | 'reused';
+    /** Measured ACP session preparation duration (ms) for Module A telemetry. */
+    acpSessionPrepMs?: number;
+    /** True when a parked session/load was rejected and fell back to a fresh session. */
+    acpResumeFallback?: boolean;
+    /** Feature flag `chat.dshStageTelemetry` (defaults to true). */
+    dshStageTelemetry?: boolean;
+    /** Feature flag `chat.dshThinPrompt` (defaults to true for DSH). */
+    dshThinPromptEnabled?: boolean;
+    /** Wave 2.2: signed internal trigger ownership stamp forwarded across Go bridge. */
+    triggerStamp?: TriggerBridgeStamp;
     maxOutputTokens: number | undefined;
     /** go-bridge(turns) B6: getAIModel's openrouter parallelToolCalls:false (Go builds its own model). */
     disableParallelToolCalls?: boolean;
@@ -455,6 +486,8 @@ export interface StreamTurnOutcome {
     loadedTools?: string[];
     /** go-bridge(turn-finish): a Go turn writes its own usage_records row after finalize (server-go/internal/turns/usagerecord.go). */
     usageRecordByGo?: boolean;
+    /** Module A single-turn stage telemetry record (persisted to metadata.acpTelemetry). */
+    acpTelemetry?: AcpTurnTelemetryV1;
     /** go-bridge(turn-finish): the Go turn reports its end to the Go thread archiver itself. */
     archiveByGo?: boolean;
     /**

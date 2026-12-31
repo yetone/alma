@@ -42,6 +42,19 @@ func turnModelIsACP(ctx context.Context, db *sql.DB, model string) bool {
 	return typ.String == "acp"
 }
 
+// providerAcpCommand returns the provider row's acp_command ("" for a
+// non-ACP provider or a missing row).
+func providerAcpCommand(ctx context.Context, db *sql.DB, providerID string) string {
+	if db == nil || providerID == "" {
+		return ""
+	}
+	var cmd sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT "acp_command" FROM "providers" WHERE "id" = ?`, providerID).Scan(&cmd); err != nil {
+		return ""
+	}
+	return cmd.String
+}
+
 // acpStoredModel is the provider's stored entry for modelID.
 func acpStoredModel(row *jsonx.Object, modelID string) *jsonx.Object {
 	models, _ := row.Val("availableModels").([]any)

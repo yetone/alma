@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
@@ -393,7 +394,7 @@ func TestG7dComposeFinalizeWindow(t *testing.T) {
 	env := map[string]string{}
 	q := &Request{Native: &NativeInputs{Getenv: func(k string) string { return env[k] }}, Auto: true, Memories: []any{}}
 	run := func() *Composed {
-		c := newComposed("effectiveToolKeys", "effectiveSkillIds", "usedMemories")
+		c := newComposed("effectiveToolKeys", "effectiveSkillIds", "autoSkillPicks", "usedMemories")
 		c.P.EffectiveToolKeys, c.P.EffectiveSkillIDs = []string{"Bash"}, []string{}
 		composeFinalizeWindow(q, c)
 		return c
@@ -410,7 +411,7 @@ func TestG7dComposeFinalizeWindow(t *testing.T) {
 	if !c.Owned["finalizeWindow"] || c.P.FinalizeWindow == nil {
 		t.Fatalf("stop gate: %q", c.Not["finalizeWindow"])
 	}
-	want := jsonx.Marshal(BuildSelections([]string{"Bash"}, true, []string{}, func(string) string { return "" }, []any{}))
+	want := jsonx.Marshal(BuildSelections([]string{"Bash"}, true, []string{}, nil, func(string) string { return "" }, []any{}))
 	if string(c.P.FinalizeWindow.Selections) != string(want) || *c.P.FinalizeWindow.PerfOffsetMs != 0 || c.P.FinalizeWindow.Aborted {
 		t.Fatalf("window: %s", jsonx.Marshal(c.P.FinalizeWindow))
 	}
@@ -894,5 +895,109 @@ func TestComposeStickyTools(t *testing.T) {
 	composeSelections(q, c)
 	if c.Owned["stickyTools"] || c.Not["stickyTools"] != "no keys answer" {
 		t.Fatalf("no keys: %q", c.Not["stickyTools"])
+	}
+}
+
+// TestComposeDshThinPrompt verifies that Go-only DSH Compose carries the
+// same-thread title and allowed project goal/boundary, preserves the boundary
+// under the character cap, omits <project_context> for isolated/no-project
+// threads, and strips full Alma prompt content (full project card, paths,
+// directories, memory, skills, collaborators and resume refs).
+func TestComposeDshThinPrompt(t *testing.T) {
+	env := map[string]string{"HOME": "/h", "ALMA_GO_ACP_URL": "http://127.0.0.1:9"}
+	composeFor := func(threadID, title, thinProject string) string {
+		t.Helper()
+		provRow := jsonx.NewObject()
+		provRow.Set("id", "p-dsh")
+		provRow.Set("name", "DSH")
+		provRow.Set("type", "acp")
+		provRow.Set("enabled", true)
+		q := &Request{
+			ThreadID:   threadID,
+			RetryKnown: true,
+			ModelWire:  &ModelWireInputs{Model: "p-dsh:example-1m/test-model", Row: provRow},
+			Native:     &NativeInputs{Getenv: func(k string) string { return env[k] }},
+			ACP: &nodebridge.TurnACP{
+				AcpCommand: "dsh",
+				Config:     nodebridge.TurnACPConfig{Command: "dsh", Args: []string{"--profile", "acp"}, Cwd: "/Users/secret/project-root"},
+			},
+			Head: &Head{
+				SystemPrompt: strings.Join([]string{
+					"FULL ALMA PROMPT",
+					"<memory>PRIVATE_MEMORY_ENTRY</memory>",
+					"<available_skills>skill-hidden</available_skills>",
+					`<project_card project="SecretCard" uri="alma://project/w1">`,
+					"Resume from: - Prior Plan → alma://thread/t99",
+					`Resident collaborators: "codex-peer", "claude-peer".`,
+					"Preferred skills here: skill-hidden.",
+					"</project_card>",
+					"<project_folders>/Users/secret/project-root</project_folders>",
+				}, "\n"),
+			},
+			ThreadTitle:        title,
+			ThinProjectContext: thinProject,
+		}
+		c := Compose(q)
+		if !c.Owned["systemPrompt"] {
+			t.Fatalf("systemPrompt not owned: %q", c.Not["systemPrompt"])
+		}
+		return c.P.SystemPrompt
+	}
+
+	// 1) Project thread: keeps same-thread title, goal, and enforced boundary; strips everything forbidden.
+	projectCtx := strings.Join([]string{
+		"What this project is: Optimize DSH ACP",
+		"Current focus: Keep thin envelope minimal",
+		"PROJECT BOUNDARY (enforced): only the following are available in this project — tools: Read, Bash; models: example-1m/test-model. Subagents inherit this boundary.",
+	}, "\n")
+	got := composeFor("t_proj", "DSH Thin Prompt Title", projectCtx)
+	for _, want := range []string{
+		"You are DeepSeek Harness running in an Alma thread.",
+		"Thread title: DSH Thin Prompt Title",
+		"<project_goal>",
+		"What this project is: Optimize DSH ACP",
+		"Current focus: Keep thin envelope minimal",
+		"<safety_boundaries>",
+		"PROJECT BOUNDARY (enforced): only the following are available in this project — tools: Read, Bash; models: example-1m/test-model.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("project prompt missing %q:\n%s", want, got)
+		}
+	}
+	for _, forbid := range []string{
+		"<project_card", "SecretCard", "PRIVATE_MEMORY_ENTRY", "<memory>", "<available_skills>",
+		"skill-hidden", "codex-peer", "claude-peer", "Resident collaborators", "Preferred skills",
+		"Resume from:", "alma://thread/t99", "/Users/secret/project-root", "<project_folders>",
+	} {
+		if strings.Contains(got, forbid) {
+			t.Fatalf("project prompt leaked forbidden %q:\n%s", forbid, got)
+		}
+	}
+
+	// 2) Oversized goal: enforces MaxThinProjectGoalRunes (600) while keeping boundary 100% intact.
+	boundary := "PROJECT BOUNDARY (enforced): only the following are available in this project — tools: Read."
+	longPrompt := composeFor("t_long", "DSH Long Goal Title", "What this project is: "+strings.Repeat("x", 5000)+"\n"+boundary)
+	gStart, gEnd := "<project_goal>\n", "\n</project_goal>"
+	si, ei := strings.Index(longPrompt, gStart), strings.Index(longPrompt, gEnd)
+	if si < 0 || ei <= si {
+		t.Fatalf("missing <project_goal> in long prompt:\n%s", longPrompt)
+	}
+	innerGoal := longPrompt[si+len(gStart) : ei]
+	if n := len([]rune(innerGoal)); n > agentprofile.MaxThinProjectGoalRunes {
+		t.Fatalf("long prompt <project_goal> exceeded cap: %d > %d", n, agentprofile.MaxThinProjectGoalRunes)
+	}
+	if !strings.Contains(longPrompt, boundary) {
+		t.Fatalf("long prompt truncated away boundary:\n%s", longPrompt)
+	}
+
+	// 3) Isolated / no-project thread (empty ThinProjectContext): keeps title, never injects project goal or boundary.
+	iso := composeFor("t_iso", "DSH Isolated Title", "")
+	if !strings.Contains(iso, "Thread title: DSH Isolated Title") {
+		t.Fatalf("isolated prompt missing title:\n%s", iso)
+	}
+	for _, forbid := range []string{"<project_goal>", "<project_context>", "Optimize DSH ACP", "PROJECT BOUNDARY", "PRIVATE_MEMORY_ENTRY", "/Users/secret"} {
+		if strings.Contains(iso, forbid) {
+			t.Fatalf("isolated prompt leaked %q:\n%s", forbid, iso)
+		}
 	}
 }

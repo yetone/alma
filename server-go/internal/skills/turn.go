@@ -71,11 +71,17 @@ type TurnRequest struct {
 	// offers, and those an offer gate holds back (herdr absent).
 	EnabledIDs   []string `json:"enabledIds"`
 	UnofferedIDs []string `json:"unofferedIds"`
+	// Suppress: a thin-prompt agent runtime (DSH) discovers its own skills;
+	// Alma injects none (auto picks, catalog, Skill tool).
+	Suppress bool `json:"suppress,omitempty"`
 }
 
 // TurnResult is what Node applies.
 type TurnResult struct {
 	SkillIDs []string `json:"skillIds"`
+	// AutoSkillPicks are the auto-selected picks only (always-inject, group
+	// and presentation skills excluded); metadata.autoSkillPicks.
+	AutoSkillPicks []string `json:"autoSkillPicks"`
 	// Prompt is appended to the system prompt ("" for none).
 	Prompt string `json:"prompt"`
 	// Picked is auto mode's <available_skills> of the picks, for the turn's
@@ -104,6 +110,63 @@ var errTurnNode = errors.New("turnskills: node")
 const acpSkillsText = "\n\nThere is no Skill tool here. To use a skill from <available_skills>, read the SKILL.md file at the path listed for it and follow its instructions. Use exactly that file: do not search the disk for a skill by name, since other skills with the same name (e.g. under ~/.agents/skills) are different and do not apply."
 
 var groupSkills = []string{"telegram", "send-file", "web-search", "web-fetch", "selfie", "image-gen"}
+
+// autoSkillPickCap bounds a thread's auto-selected skills. Every assistant turn
+// used to merge its analysis picks into every earlier turn's picks forever,
+// so long threads could list nearly every installed skill on each turn.
+// Keep introduction order append-only (new picks at the end) and drop
+// the oldest introductions past the cap. Group, presentation and always-inject
+// skills are appended separately and do not count against it; explicit
+// selections are untouched. Mirrors electron/autoSkillSelection.ts exactly.
+const autoSkillPickCap = 16
+
+// nonAutoSkillNames is autoSkillSelection.ts NON_AUTO_SKILL_NAMES: appended by
+// rules, never by the auto picker; excluded when reading legacy metadata.
+var nonAutoSkillNames = map[string]bool{
+	"telegram": true, "send-file": true, "web-search": true,
+	"web-fetch": true, "selfie": true, "image-gen": true,
+}
+
+// isAutoPickSkill is autoSkillSelection.ts isAutoPickSkill.
+func isAutoPickSkill(sk *jsonx.Object) bool {
+	if sk == nil || jsonx.Truthy(sk.Val("alwaysInject")) {
+		return false
+	}
+	n, _ := sk.Val("name").(string)
+	if nonAutoSkillNames[n] {
+		return false
+	}
+	return strings.ToLower(n) != "presentations"
+}
+
+// mergeAutoSkillPicks is autoSkillSelection.ts mergeAutoSkillPicks: earlier
+// picks deduplicated keeping first insertion and capped to its active window
+// (the last autoSkillPickCap ids); current picks already in that window keep
+// their place, others append at the tail and the window is capped again.
+func mergeAutoSkillPicks(earlier, current []string) []string {
+	seen := map[string]bool{}
+	deduped := make([]string, 0, len(earlier))
+	for _, id := range earlier {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		deduped = append(deduped, id)
+	}
+	active := deduped
+	if len(active) > autoSkillPickCap {
+		active = append([]string{}, active[len(active)-autoSkillPickCap:]...)
+	}
+	for _, id := range current {
+		if !slices.Contains(active, id) {
+			active = append(active, id)
+		}
+	}
+	if len(active) > autoSkillPickCap {
+		active = append([]string{}, active[len(active)-autoSkillPickCap:]...)
+	}
+	return active
+}
 
 func isASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
@@ -138,9 +201,49 @@ func sameEnabled(all []*jsonx.Object, req TurnRequest) bool {
 	return n == len(want)
 }
 
-// earlierPicks are the autoSelectedSkills of the thread's messages, in
-// timestamp order, that are still offered.
-func earlierPicks(ctx context.Context, db *sql.DB, threadID string, offered func(string) bool) ([]string, error) {
+// autoPickIdsFromMetadata is autoSkillSelection.ts autoPickIdsFromMetadata:
+// new messages' metadata.autoSkillPicks (auto picks only), else old messages'
+// metadata.autoSelectedSkills minus the rule-appended skills; only enabled
+// ids count. Non-array shapes read as none, as Node's Array.isArray checks.
+func autoPickIdsFromMetadata(o *jsonx.Object, enabled map[string]*jsonx.Object) []string {
+	if o == nil {
+		return nil
+	}
+	if v, ok := o.Get("autoSkillPicks"); ok {
+		if l, ok := v.([]any); ok {
+			var out []string
+			for _, e := range l {
+				if id, ok := e.(string); ok && enabled[id] != nil {
+					out = append(out, id)
+				}
+			}
+			return out
+		}
+	}
+	v, ok := o.Get("autoSelectedSkills")
+	if !ok {
+		return nil
+	}
+	l, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, e := range l {
+		id, ok := e.(string)
+		if !ok {
+			continue
+		}
+		if sk := enabled[id]; sk != nil && isAutoPickSkill(sk) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// earlierPicks are the auto picks of the thread's messages, in timestamp
+// order, that are still enabled/offered (autoPickIdsFromMetadata).
+func earlierPicks(ctx context.Context, db *sql.DB, threadID string, enabled map[string]*jsonx.Object) ([]string, error) {
 	rows, err := db.QueryContext(ctx, `select "id", "metadata" from "chat_messages" where "chat_messages"."thread_id" = ? order by "chat_messages"."timestamp" asc`, threadID)
 	if err != nil {
 		return nil, errTurnNode
@@ -171,22 +274,7 @@ func earlierPicks(ctx context.Context, db *sql.DB, threadID string, offered func
 		if !ok {
 			continue
 		}
-		picks := o.Val("autoSelectedSkills")
-		if !jsonx.Truthy(picks) {
-			continue
-		}
-		switch l := picks.(type) {
-		case string:
-			continue // a string iterates its characters: never an id
-		case []any:
-			for _, e := range l {
-				if s, ok := e.(string); ok && offered(s) {
-					out = append(out, s)
-				}
-			}
-		default:
-			return nil, errTurnNode // for…of throws
-		}
+		out = append(out, autoPickIdsFromMetadata(o, enabled)...)
 	}
 	if rows.Err() != nil {
 		return nil, errTurnNode
@@ -229,6 +317,9 @@ func stringIDs(v []any) ([]string, bool) {
 
 // Turn picks the turn's skills. The caller holds s.mu.
 func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnResult, error) {
+	if req.Suppress {
+		return TurnResult{SkillIDs: []string{}, AutoSkillPicks: []string{}, Names: []string{}, AlwaysInject: []string{}, RequiredTools: []string{}}, nil
+	}
 	ws := wsKey{}
 	if req.WorkspacePath != "" {
 		ws = wsKey{kind: 2, s: req.WorkspacePath}
@@ -265,6 +356,7 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 	}
 
 	var ids []string
+	var autoPicks []string
 	var enabled []*jsonx.Object
 	eagerIDs := map[string]bool{}
 	currentIDs := map[string]bool{}
@@ -281,12 +373,12 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 				enabled = append(enabled, sk)
 			}
 		}
-		enabledID := map[string]bool{}
+		enabledByID := map[string]*jsonx.Object{}
 		for _, sk := range enabled {
 			id, _ := sk.Val("id").(string)
-			enabledID[id] = true
+			enabledByID[id] = sk
 		}
-		earlier, err := earlierPicks(ctx, db, req.ThreadID, func(id string) bool { return enabledID[id] })
+		earlier, err := earlierPicks(ctx, db, req.ThreadID, enabledByID)
 		if err != nil {
 			return TurnResult{}, err
 		}
@@ -297,9 +389,8 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		for _, id := range current {
 			currentIDs[id] = true
 		}
-		for _, id := range append(earlier, current...) {
-			ids = appendNew(ids, id)
-		}
+		ids = mergeAutoSkillPicks(earlier, current)
+		autoPicks = append([]string{}, ids...)
 		if req.HasThread {
 			group, err := groupChat(ctx, db, req.ThreadID)
 			if err != nil {
@@ -342,6 +433,7 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 
 	if allow != nil {
 		kept := ids[:0:0]
+		keptAuto := autoPicks[:0:0]
 		for _, id := range ids {
 			sk := s.byID[id]
 			if sk == nil {
@@ -355,7 +447,21 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 				kept = append(kept, id)
 			}
 		}
+		for _, id := range autoPicks {
+			sk := s.byID[id]
+			if sk == nil {
+				continue
+			}
+			n, ok := name(sk)
+			if !ok {
+				return TurnResult{}, errTurnNode
+			}
+			if allow[strings.ToLower(n)] {
+				keptAuto = append(keptAuto, id)
+			}
+		}
 		ids = kept
+		autoPicks = keptAuto
 	}
 
 	res := TurnResult{}
@@ -377,10 +483,15 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 	}
 	if req.ForceNoTools {
 		ids = nil
+		autoPicks = nil
 	}
 	res.SkillIDs = ids
 	if res.SkillIDs == nil {
 		res.SkillIDs = []string{}
+	}
+	res.AutoSkillPicks = autoPicks
+	if res.AutoSkillPicks == nil {
+		res.AutoSkillPicks = []string{}
 	}
 	if len(ids) == 0 {
 		// Auto mode with no always-inject skills enabled and no picks yet:
@@ -603,7 +714,7 @@ func (s *Service) ServeTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	// Node's own reading always answers arrays; a nil slice would be null,
 	// and Node reads .length off each list.
-	for _, l := range []*[]string{&res.SkillIDs, &res.Names, &res.AlwaysInject, &res.RequiredTools} {
+	for _, l := range []*[]string{&res.SkillIDs, &res.AutoSkillPicks, &res.Names, &res.AlwaysInject, &res.RequiredTools} {
 		if *l == nil {
 			*l = []string{}
 		}

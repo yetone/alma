@@ -83,6 +83,14 @@ export interface LeadMessage {
     text: string;
 }
 
+export interface LeadTurnMeta {
+    eventId?: string;
+    intent?: string;
+    priority?: string;
+    urgent?: boolean;
+    sourceEventIds?: string[];
+}
+
 export interface LeadHost {
     /** An Alma chat's title and project, or null when it is gone. */
     thread(threadId: string): { id: string; title: string; projectId: string | null; cwd: string | null; effort?: string | null } | null;
@@ -107,7 +115,7 @@ export interface LeadHost {
     waitsOnUser(threadId: string): Promise<boolean>;
     almaMessages(threadId: string, limit: number): LeadMessage[] | null;
     /** A turn of an Alma lead with the report as its message; 'busy' while it is mid-turn. */
-    leadTurn(threadId: string, text: string): Promise<'started' | 'busy' | 'failed'>;
+    leadTurn(threadId: string, text: string, meta?: LeadTurnMeta): Promise<'started' | 'busy' | 'failed'>;
     /** A notice line in an Alma chat (no model call); best effort. */
     notice(threadId: string, text: string): void;
     herdr(): BoardHerdrHost | null;
@@ -148,6 +156,8 @@ interface LeadRec {
     createdAt: number;
     updatedAt: number;
     children: ChildRec[];
+    /** Last report that could not be handed to this lead (turn would not start for 10 minutes). */
+    reportFailure?: { at: number; text: string };
 }
 
 interface HandoffRec {
@@ -191,6 +201,7 @@ export interface LeadInfo {
     active: boolean;
     createdAt: number;
     open: LeadOpen;
+    reportFailure?: { at: number; text: string };
 }
 
 export interface LinkRef {
@@ -243,6 +254,16 @@ export interface LeadServiceOptions {
     hookHome?: string | null;
     /** Optional runtime environment override for hook resolution (used by tests). */
     hookEnv?: HookEnv;
+    /** `chat.leadReportCoalesceSeconds` in ms (server wires it; default there 120 s). Absent or 0 = legacy: coalesce only while another child works. */
+    reportCoalesceMs?: () => number;
+}
+
+type DeliveryResult = 'started' | 'busy' | 'failed' | 'abandoned';
+interface PendingReports {
+    /** ref -> generation of the stop event waiting to be told. */
+    events: Map<string, number>;
+    since: number;
+    nextGeneration: number;
 }
 
 export class LeadService {
@@ -262,7 +283,11 @@ export class LeadService {
     private startedAt = 0;
     private lastPolled = new Map<string, number>();
     private woken = new Set<string>();
-    private pendingReports = new Map<string, { refs: Set<string>; since: number }>();
+    private pendingReports = new Map<string, PendingReports>();
+    /** Monotonic per-lead stop generation, kept across cancel/recreate of pending. */
+    private reportGenerations = new Map<string, number>();
+    /** leadRef -> failure state of reports whose lead turn would not start. */
+    private failedReports = new Map<string, { since: number; last: number }>();
     private tick: NodeJS.Timeout | null = null;
     private ticking = false;
     private computersCache: { at: number; list: (LeadComputer & { state: string })[] } | null = null;
@@ -278,6 +303,13 @@ export class LeadService {
     }
     private now() {
         return this.options.now?.() ?? Date.now();
+    }
+
+    private reportCoalesceMs(): number {
+        const v = this.options.reportCoalesceMs?.();
+        // Direct users (tests, library) keep the legacy window; the server passes
+        // chat.leadReportCoalesceSeconds, whose unset default is 120 s.
+        return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0;
     }
 
     // ── Store ────────────────────────────────────────────────────────
@@ -515,6 +547,7 @@ export class LeadService {
             active: l.active,
             createdAt: l.createdAt,
             open: openOf(l.ref, p?.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null),
+            ...(l.reportFailure ? { reportFailure: l.reportFailure } : {}),
         };
     }
 
@@ -583,6 +616,7 @@ export class LeadService {
         const l = this.ensureLead(ref, p, typeof b.title === 'string' ? b.title.trim() : undefined);
         const was = l.active;
         l.active = true;
+        delete l.reportFailure;
         if (typeof b.goal === 'string' && b.goal.trim()) l.goal = b.goal.trim().slice(0, 4000);
         l.updatedAt = this.now();
         this.save();
@@ -1357,6 +1391,7 @@ export class LeadService {
     private judge(l: LeadRec, c: ChildRec, state: ChildState): void {
         if (!isStopped(state)) {
             if (c.reportedState) c.reportedState = '';
+            this.cancelPendingEvent(l.ref, c.ref);
             return;
         }
         if (finishedClass(state) === finishedClass(c.reportedState)) return;
@@ -1365,39 +1400,104 @@ export class LeadService {
         // between, nothing happened the lead must hear of.
         if (c.reportedState && (state === 'idle' || state === 'stopped' || state === 'missing')) return;
         c.reportedState = state;
-        const pend = this.pendingReports.get(l.ref) ?? { refs: new Set<string>(), since: this.now() };
-        pend.refs.add(c.ref);
+        const pend = this.pendingReports.get(l.ref) ?? { events: new Map<string, number>(), since: this.now(), nextGeneration: 0 };
+        // Every new stop is its own event: a later stop for the same ref gets
+        // a higher generation and cannot be swallowed by an older delivery's ack.
+        const generation = (this.reportGenerations.get(l.ref) ?? 0) + 1;
+        this.reportGenerations.set(l.ref, generation);
+        pend.nextGeneration = generation;
+        pend.events.set(c.ref, generation);
         this.pendingReports.set(l.ref, pend);
+    }
+
+    /** A thread that went back to work has no stop left to tell. */
+    private cancelPendingEvent(leadRef: string, ref: string): void {
+        const pend = this.pendingReports.get(leadRef);
+        if (!pend || !pend.events.delete(ref)) return;
+        if (pend.events.size === 0) this.pendingReports.delete(leadRef);
     }
 
     private async deliverReports(): Promise<void> {
         let dirty = false;
-        for (const [leadRef, pend] of this.pendingReports) {
+        const windowMs = this.reportCoalesceMs();
+        // Snapshot the keys: a stop judged while a delivery awaited belongs to
+        // the next batch, not this sweep's iteration (Go watch.go keys snapshot).
+        for (const leadRef of [...this.pendingReports.keys()]) {
+            const pend = this.pendingReports.get(leadRef);
+            if (!pend) continue;
             const l = this.leadOf(leadRef);
             if (!l) {
                 this.pendingReports.delete(leadRef);
                 continue;
             }
-            // Several stops close together go in one message.
-            if (this.now() - pend.since < COALESCE_MS && this.anyWorking(l)) continue;
-            const items = [...pend.refs]
-                .map(r => l.children.find(c => c.ref === r))
-                .filter((c): c is ChildRec => !!c && !c.archived)
-                .map(c => {
-                    const v = this.view(c);
-                    return { n: c.n, title: v.title, agent: c.agent, computer: c.computer?.label ?? null, state: v.state, lastReply: this.live.get(c.ref)?.report ?? v.lastReply };
-                })
-                .filter(it => isStopped(it.state));
-            if (!items.length) {
+            // Snapshot only the events that really enter the report body, each
+            // with its generation. Invalid ones (archived, or the thread is
+            // working again) are canceled, not consumed by a later ack.
+            const snapshot: Array<{ c: ChildRec; generation: number }> = [];
+            for (const [ref, generation] of [...pend.events]) {
+                const c = l.children.find(x => x.ref === ref);
+                const v = c && !c.archived ? this.view(c) : null;
+                if (!c || c.archived || !v || !isStopped(v.state)) {
+                    pend.events.delete(ref);
+                    continue;
+                }
+                snapshot.push({ c, generation });
+            }
+            if (pend.events.size === 0) {
                 this.pendingReports.delete(leadRef);
                 continue;
             }
-            const remaining = l.children.filter(c => !c.archived && !pend.refs.has(c.ref) && !isStopped(this.live.get(c.ref)?.state ?? 'idle')).length;
+            const items = snapshot.map(({ c }) => {
+                    const v = this.view(c);
+                    return { n: c.n, title: v.title, agent: c.agent, computer: c.computer?.label ?? null, state: v.state, lastReply: this.live.get(c.ref)?.report ?? v.lastReply };
+                });
+            // Error / needs_you are actionable now: flush without waiting the batch window.
+            const urgent = items.some(it => it.state === 'error' || it.state === 'needs_you');
+            if (!urgent) {
+                // Configured window: always wait it out, so stops minutes apart still share one
+                // report/turn. 0 keeps the old rule: coalesce only while another child works.
+                if (windowMs > 0) {
+                    if (this.now() - pend.since < windowMs) continue;
+                } else if (this.now() - pend.since < COALESCE_MS && this.anyWorking(l)) {
+                    continue;
+                }
+            }
+            const remaining = l.children.filter(c => !c.archived && !pend.events.has(c.ref) && !isStopped(this.live.get(c.ref)?.state ?? 'idle')).length;
             const text = reportText(items, remaining);
-            const ok = await this.tellLead(l, text);
-            if (ok) {
+            const hasNeedsYou = items.some(it => it.state === 'needs_you');
+            const sourceEventIds = snapshot.map(({ c, generation }) => `lead:${c.ref}:g${generation}`);
+            const leadMeta: LeadTurnMeta = {
+                eventId: sourceEventIds.length === 1 ? sourceEventIds[0] : `lead-batch:${leadRef}:${sourceEventIds.join(',')}`,
+                intent: urgent ? (hasNeedsYou ? 'needs_you' : 'error') : 'completion',
+                priority: urgent ? 'urgent' : 'normal',
+                urgent,
+                sourceEventIds,
+            };
+            const result = await this.tellLead(l, text, leadMeta);
+            if (result === 'started' || result === 'abandoned') {
                 l.updatedAt = this.now();
-                this.pendingReports.delete(leadRef);
+                // A stop judged while tellLead awaited belongs to the next batch, not
+                // this one: remove only ref+generation pairs this message carried.
+                const cur = this.pendingReports.get(leadRef);
+                if (cur) {
+                    for (const { c, generation } of snapshot) {
+                        if (cur.events.get(c.ref) === generation) cur.events.delete(c.ref);
+                    }
+                    if (cur.events.size === 0) this.pendingReports.delete(leadRef);
+                    else cur.since = this.now();
+                }
+                if (result === 'abandoned') {
+                    l.reportFailure = {
+                        at: this.now(),
+                        text: `Report delivery failed after 10 minutes without a startable lead turn; report abandoned: ${text.slice(0, 4000)}`,
+                    };
+                    this.failedReports.delete(leadRef);
+                    console.warn(`[lead] tell ${leadRef}: no turn started for 10 minutes, report abandoned`);
+                    this.changed(leadRef);
+                } else {
+                    delete l.reportFailure;
+                    this.failedReports.delete(leadRef);
+                }
                 dirty = true;
             }
         }
@@ -1408,30 +1508,57 @@ export class LeadService {
         return l.children.some(c => !c.archived && !isStopped(this.live.get(c.ref)?.state ?? 'idle'));
     }
 
-    /** A message for any conversation as the lead would get one; false while it is busy (try again). */
+    /** A message for any conversation as the lead would get one; false while it is busy or failed (try again). */
     tellRef(ref: string, text: string): Promise<boolean> {
-        return this.tellLead({ ref } as LeadRec, text);
+        return this.tellLead({ ref } as LeadRec, text).then(r => r === 'started');
     }
 
-    private async tellLead(l: LeadRec, text: string): Promise<boolean> {
+    private async tellLead(l: LeadRec, text: string, meta?: LeadTurnMeta): Promise<DeliveryResult> {
         const p = parseRef(l.ref);
-        if (!p) return true;
+        if (!p) return 'started';
         if (p.kind === 'alma') {
-            if (!this.host.thread(p.threadId)) return true;
-            const r = await this.host.leadTurn(p.threadId, text).catch(() => 'failed' as const);
-            return r !== 'busy';
+            if (!this.host.thread(p.threadId)) return 'started';
+            const failed = this.failedReports.get(l.ref);
+            if (failed && this.now() - failed.last < 30_000) return 'failed';
+            const r = await this.host.leadTurn(p.threadId, text, meta).catch(() => 'failed' as const);
+            if (r === 'failed') {
+                const f = failed ?? { since: this.now(), last: this.now() };
+                f.last = this.now();
+                this.failedReports.set(l.ref, f);
+                if (this.now() - f.since >= 10 * 60_000) {
+                    this.failedReports.delete(l.ref);
+                    return 'abandoned';
+                }
+                return 'failed';
+            }
+            this.failedReports.delete(l.ref);
+            // Only a started turn consumed the report; busy keeps it queued.
+            return r === 'started' ? 'started' : 'busy';
         }
-        if (p.computerId) return true;
+        if (p.computerId) return 'started';
+        const failed = this.failedReports.get(l.ref);
+        if (failed && this.now() - failed.last < 30_000) return 'failed';
         const h = this.host.herdr();
         const pane = this.snapPanes()?.get(p.pane);
-        if (!h || !pane) return !pane && !!this.snapPanes();
-        if (pane.agent_status === 'working' || pane.agent_status === 'blocked') return false;
+        if (!h || !pane) return !pane && !!this.snapPanes() ? 'started' : 'busy';
+        if (pane.agent_status === 'working' || pane.agent_status === 'blocked') {
+            this.failedReports.delete(l.ref);
+            return 'busy';
+        }
         try {
             await h.start({ text, pane: p.pane });
-            return true;
+            this.failedReports.delete(l.ref);
+            return 'started';
         } catch (err) {
             console.warn('[lead] tell', l.ref, err instanceof Error ? err.message : err);
-            return false;
+            const f = failed ?? { since: this.now(), last: this.now() };
+            f.last = this.now();
+            this.failedReports.set(l.ref, f);
+            if (this.now() - f.since >= 10 * 60_000) {
+                this.failedReports.delete(l.ref);
+                return 'abandoned';
+            }
+            return 'failed';
         }
     }
 
@@ -1486,10 +1613,10 @@ export class LeadService {
                     dirty = true;
                 }
                 this.lastPolled.set(c.ref, nowMs);
-                if (pend?.refs.delete(c.ref)) dirty = true;
+                if (pend?.events.delete(c.ref)) dirty = true;
             }
         }
-        if (pend && !pend.refs.size) this.pendingReports.delete(l.ref);
+        if (pend && !pend.events.size) this.pendingReports.delete(l.ref);
         if (dirty) this.save();
         return { children: kids.map(c => this.waitView(c)), timedOut: false };
     }

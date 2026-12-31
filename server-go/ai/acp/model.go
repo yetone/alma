@@ -57,6 +57,9 @@ type Settings struct {
 	// PersistSession keeps the agent and session alive after a call;
 	// Cleanup is then a no-op and only ForceCleanup ends them.
 	PersistSession bool
+	// SingleUserTurnWhenNotFresh limits non-fresh prompts to ONLY the single
+	// trailing user turn (no consecutive historical user replay; DSH profile).
+	SingleUserTurnWhenNotFresh bool
 	// SessionDelayMs waits after the session is set up.
 	SessionDelayMs int
 
@@ -111,6 +114,12 @@ type PromptGuard func(ctx context.Context, sessionID string, run func() (*jsjson
 // notification to hand on, possibly replaced, or nil to drop it.
 type SessionUpdateObserver func(notification *jsjson.Object) *jsjson.Object
 
+// StageObserver receives protocol-level stage milestones for Module A telemetry.
+type StageObserver interface {
+	OnPromptSent(sessionID string)
+	OnSessionUpdate(activeSessionID string, notification *jsjson.Object)
+}
+
 // MethodElicitationCreate is the agent→client form/url elicitation request;
 // the SDK routes it as an ext method.
 const (
@@ -163,6 +172,7 @@ type Model struct {
 
 	// hooks
 	observer          SessionUpdateObserver
+	stageObserver     StageObserver
 	permission        PermissionRequestHandler
 	elicitation       ExtMethodHandler
 	extMethod         ExtMethodHandler
@@ -349,6 +359,21 @@ func (m *Model) SetSessionUpdateObserver(o SessionUpdateObserver) {
 	m.mu.Unlock()
 }
 
+// SetStageObserver binds (or clears when nil) a Module A stage telemetry observer.
+func (m *Model) SetStageObserver(o StageObserver) {
+	m.mu.Lock()
+	m.stageObserver = o
+	m.mu.Unlock()
+}
+
+// ResumeFallback reports whether ResumeSessionID was configured but rejected
+// (or unsupported) and the session fell back to session/new.
+func (m *Model) ResumeFallback() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.settings.ResumeSessionID != "" && !m.resumed && m.sessionID != ""
+}
+
 // SetPermissionRequestHandler answers session/request_permission (nil:
 // DefaultPermissionResponse). It applies to this and every later client.
 func (m *Model) SetPermissionRequestHandler(h PermissionRequestHandler) {
@@ -464,8 +489,11 @@ func (m *Model) Inject(notification *jsjson.Object) { m.dispatch(notification) }
 // running call's stream handler.
 func (m *Model) dispatch(notification *jsjson.Object) {
 	m.mu.Lock()
-	obs, em, loading, sid := m.observer, m.emitter, m.loading, m.sessionID
+	obs, stageObs, em, loading, sid := m.observer, m.stageObserver, m.emitter, m.loading, m.sessionID
 	m.mu.Unlock()
+	if stageObs != nil && !loading {
+		stageObs.OnSessionUpdate(sid, notification)
+	}
 	// The context the agent holds now, for the turn's usage — the session's
 	// own, not a subagent's (withContextUsed).
 	if used, ok := contextUsedOf(notification); ok && !loading {
@@ -1209,13 +1237,17 @@ func (m *Model) DoStream(ctx context.Context, opts provider.CallOptions) (*provi
 	}
 	m.mu.Lock()
 	isFresh := m.isFresh
-	content := ConvertMessagesToACP(prompt, isFresh)
+	content := ConvertMessagesToACPWithOptions(prompt, isFresh, m.settings.SingleUserTurnWhenNotFresh)
 	m.isFresh = false
 	if extra := m.takePendingNoticesLocked(m.sessionID, isFresh); len(extra) > 0 {
 		content = append(extra, content...)
 	}
 	conn, sessionID := m.conn, m.sessionID
+	stageObs := m.stageObserver
 	m.mu.Unlock()
+	if stageObs != nil {
+		stageObs.OnPromptSent(sessionID)
+	}
 
 	q := newPartQueue()
 	go m.runStream(ctx, q, conn, sessionID, content)
@@ -1322,7 +1354,7 @@ func (m *Model) DoGenerate(ctx context.Context, opts provider.CallOptions) (*pro
 	}
 	m.mu.Lock()
 	isFresh := m.isFresh
-	content := ConvertMessagesToACP(opts.Prompt, isFresh)
+	content := ConvertMessagesToACPWithOptions(opts.Prompt, isFresh, m.settings.SingleUserTurnWhenNotFresh)
 	m.isFresh = false
 	if extra := m.takePendingNoticesLocked(m.sessionID, isFresh); len(extra) > 0 {
 		content = append(extra, content...)

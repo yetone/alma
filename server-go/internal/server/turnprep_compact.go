@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/modelcaps"
 	"github.com/yetone/alma/server-go/internal/providers"
@@ -44,6 +45,12 @@ func (s *Server) turnCompactInputs(ctx context.Context, db *sql.DB, threadID, pr
 		}
 	}
 	c.Settings = turnprep.AutoCompact(settings)
+	// An agent runtime profile that owns its context (DSH) keeps Alma out of
+	// auto-compaction: it manages context itself and reports usage_update.
+	if !agentprofile.ForCommand("", providerAcpCommand(ctx, db, providerID)).AutoCompact {
+		c.Settings.Set("enabled", false)
+		return c
+	}
 	if c.Settings.Val("enabled") != true {
 		return c // no window
 	}

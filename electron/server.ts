@@ -139,6 +139,24 @@ import { useGoPersona } from './persona-context';
 import { basePromptGoBody, buildBasePrompt, useGoTurnPrompt } from './turn-prompt';
 import { buildTurnChannel, turnChannelGoBody, useGoTurnChannel } from './turn-channel';
 import { buildTurnSkills, turnSkillsGoBody, useGoTurnSkills } from './turn-skills';
+import { agentCapabilityProfileFor, isDshAgent, providerAcpCommand } from './agent-capability-profile';
+import { createTurnTelemetry, dshStageTelemetryEnabled } from './acp-stage-telemetry';
+import {
+    buildThinEnvelope,
+    compactLeadRosterForThinPrompt,
+    dshThinPromptEnabled,
+    resolveAutoCompactForAgentProfile,
+    shouldSuppressEphemeralTemplates,
+} from './acp-thin-envelope';
+import { selectAcpTurnMessages } from './acp-thin-handoff';
+import {
+    decideTrigger,
+    readTriggerIsolationConfig,
+    signTriggerBridgeStamp,
+    verifyTriggerBridgeStamp,
+    type TriggerBridgeStamp,
+} from './acp-trigger-isolation';
+import { FileTriggerEventStore, SqliteTriggerEventStore, TriggerDeliveryQueue } from './acp-trigger-delivery';
 import { buildTurnGuide, turnGuideGoBody, useGoTurnGuide } from './turn-guide';
 import {
     buildTurnProviderOptions,
@@ -206,7 +224,7 @@ import { LEAD_MUTE_KEY, LEAD_NEEDS_YOU_KEY, leadChildPushMute } from './lead/not
 import { LegionService } from './legion/legion';
 import { registerLegionRoutes } from './legion/routes';
 import { isLeadThread, setLeadThreadCheck, LEAD_TOOL_KEYS, leadToolGate } from './lead/gate';
-import { CODING_AGENTS as LEAD_CODING_AGENTS, HANDOFF_SUMMARY_SYSTEM, parseRef as parseLeadRef } from './lead/core';
+import { CODING_AGENTS as LEAD_CODING_AGENTS, HANDOFF_SUMMARY_SYSTEM, leadReportCoalesceMs, parseRef as parseLeadRef } from './lead/core';
 import { sessionCost } from './legion/cost';
 import { sysInfo } from './legion/sysinfo';
 import { registerHerdrComputerRoutes } from './herdr/computers';
@@ -285,6 +303,7 @@ import { getVitals } from './services/vitalsService';
 import {
     registerProjectCardRoutes,
     buildProjectContext,
+    renderThinProjectParts,
     projectContextGoBody,
     useGoTurnProject,
     filterToolsByProjectBoundary,
@@ -392,8 +411,8 @@ import {
 import { codexEphemeral, isCronThread } from './codex-ephemeral';
 import { isCodexAcpCommand, readCodexCatalog, withCodexCatalog } from './codex-model-catalog';
 import { acpMappedModelIds, resolveAcpProxyModel } from './acp-proxy-model';
-import { acpReplayBudgetBytes, acpReplayBudgetTokens, boundAcpReplayMessages } from './acp-replay-budget';
 import { extractTrailingAcpNotices, setAcpPendingNotices } from './acp-system-prompt';
+import { hasReportedTurnTokenUsage } from './acp-usage';
 import type { LanguageModelV3 } from '@ai-sdk/provider';
 import { acpSummaryLanguageModelV3 } from './acp-summary-model';
 import { handoffGoTurn } from './go-turn-handoff';
@@ -979,7 +998,7 @@ import * as worktrunkService from './worktrunkService';
 import * as githubService from './githubService';
 import * as conflictResolver from './conflictResolver';
 import { AGY_SUBAGENT_TASK_PREFIX } from './acp-agy-subagents';
-import { AcpAgentStartError, acpSessionManager, agentLaunch, convertMcpServersToACPFormat, type ACPSessionConfig, type ACPToolExecutionResult } from './acp-session-manager';
+import { acpSessionManager, agentLaunch, convertMcpServersToACPFormat, type ACPSessionConfig, type AcpSessionTurnState, type ACPToolExecutionResult } from './acp-session-manager';
 import { SubagentTranscriptReader, readSubagentRun } from './acp-subagent-transcript';
 import { bunSandbox, type BunExecutionConfig } from './bunSandbox';
 import {
@@ -9816,7 +9835,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                 .trim();
         const leadsFile = path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'leads', 'leads.json');
         // A lead's report turn; Go asks for it (/__alma_go/lead-host) when it cannot start one itself.
-        const leadTurn = async (threadId: string, text: string): Promise<'started' | 'busy' | 'failed'> => {
+        const leadTurn = async (
+            threadId: string,
+            text: string,
+            meta?: import('./lead/lead').LeadTurnMeta
+        ): Promise<'started' | 'busy' | 'failed'> => {
             if (this.threadBusy(threadId, 'lead report') || this.threadSendsInFlight.has(threadId)) return 'busy';
             const model = await this.resolveAutomatedTurnModel(threadId, 'Lead');
             if (!model) return 'failed';
@@ -9825,7 +9848,19 @@ Write it in the same language as the user's message (or the agent's reply if the
                 threadId,
                 model,
                 { role: 'user', parts: [{ type: 'text', text }] },
-                { source: 'lead-report', userMessageMetadata: { automated: true, leadReport: true }, ...settings }
+                {
+                    source: 'lead-report',
+                    userMessageMetadata: { automated: true, leadReport: true },
+                    triggerMeta: {
+                        eventId: meta?.eventId ?? `lead:${threadId}:${Date.now()}`,
+                        intent: meta?.intent ?? (meta?.urgent ? 'needs_you' : 'completion'),
+                        priority: meta?.priority ?? (meta?.urgent ? 'urgent' : 'normal'),
+                        blocked: meta?.urgent === true,
+                        contentKind: 'lead_report',
+                        sourceEventIds: meta?.sourceEventIds,
+                    },
+                    ...settings,
+                }
             ).catch(err => console.error(`[Lead] report turn in ${threadId} failed:`, err));
             return 'started';
         };
@@ -9845,6 +9880,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         const leads = goLeads ? null : new LeadService({
             file: leadsFile,
             apiUrl: () => (this.port ? this.getApiBaseUrl() : ''),
+            reportCoalesceMs: () => leadReportCoalesceMs(parseStoredSettings(databaseService.getSettings())),
             host: {
                 thread: threadId => {
                     const t = databaseService.getThreadById(threadId);
@@ -12068,14 +12104,15 @@ Write it in the same language as the user's message (or the agent's reply if the
 
                 const acpConfig = commandsConfig();
 
-                await acpSessionManager.getOrCreateSession(threadId, providerId, acpConfig);
+                await acpSessionManager.getOrCreateSession(threadId, providerId, acpConfig, { warmOnly: true });
 
                 // Clean up other ACP sessions for this thread to free resources
                 await acpSessionManager.cleanupOtherProvidersForThread(threadId, providerId);
 
                 // Initialize the session to establish connection and trigger available_commands_update
                 try {
-                    const session = await acpSessionManager.startSession(threadId, providerId);
+                    const started = await acpSessionManager.startSession(threadId, providerId);
+                    const session = started.session;
                     console.log(`[ACP] Session initialized for commands request. Session keys:`, Object.keys(session || {}));
 
                     // Check if session object contains available commands directly
@@ -14112,6 +14149,8 @@ Write it in the same language as the user's message (or the agent's reply if the
             /** The chat's Fast choice for an agent that advertises a Fast switch (undefined: leave the agent's own). */
             fastMode?: boolean;
             ultrafast?: boolean;
+            /** Reports the final ACP session lifecycle state and prep timing after init/fallback. */
+            onAcpSessionReady?: (info: { state: AcpSessionTurnState; sessionPrepMs: number; resumeFallback: boolean }) => void;
         }
     ): Promise<LanguageModel> {
         let model: any;
@@ -14522,28 +14561,15 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const acpConfig = await this.buildAcpSessionConfig(provider, modelId, options.workspacePath, options.requestThreadId || options.threadId);
                 if (options.requestThreadId) acpConfig.requestThreadId = options.requestThreadId;
 
-                const acpProvider = await acpSessionManager.getOrCreateSession(options.threadId, provider.id, acpConfig);
-                // Key the agent's reported context window (usage_update.size) to the model the
-                // gauge and compactor look up — Alma's id, before display-name normalization.
-                acpSessionManager.setSessionModel(options.threadId, provider.id, modelId);
+                const acpTurn = await acpSessionManager.prepareTurnSession(options.threadId, provider.id, acpConfig, modelId);
+                options.onAcpSessionReady?.({
+                    state: acpTurn.state,
+                    sessionPrepMs: acpTurn.sessionPrepMs,
+                    resumeFallback: Boolean(acpTurn.resumeFallback),
+                });
+                const acpProvider = acpTurn.provider;
 
-                // Clean up other ACP sessions for this thread to free resources
-                await acpSessionManager.cleanupOtherProvidersForThread(options.threadId, provider.id);
-                // go-bridge(turns) B102: Node runs this one (a retry of a Go turn), so the
-                // Go server's agent for the thread gives way.
-                await acpSessionManager.cleanupGoSessions(options.threadId);
-
-                // Initialize the session explicitly to ensure the connection is established
-                // This also allows us to set up the command handler after the client is ready
-                try {
-                    await acpSessionManager.startSession(options.threadId, provider.id);
-                } catch (initError) {
-                    // An agent that could not start: the turn says so (Discord: tovelo).
-                    if (initError instanceof AcpAgentStartError) throw initError;
-                    console.error('[ACP] Error initializing session:', initError);
-                    // Continue anyway - the session might still work
-                }
-                // Set up the session update handler OUTSIDE the try above: an initSession
+                // Set up the session update handler OUTSIDE startSession's try: an initSession
                 // failure must not silently skip it (chat still works via the provider's lazy
                 // reconnect in doStream, but the notification capture — slash commands, tool
                 // results, subagent parentage — would be dead for the whole session).
@@ -14569,7 +14595,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 const normalizedModelId = acpAgentModelId(provider.acpCommand, modelId);
                 if (normalizedModelId !== modelId) console.log(`[ACP] Normalized model ID: "${modelId}" -> "${normalizedModelId}"`);
 
-                const acpModel = acpProvider.languageModel();
+                const acpModel = acpTurn.model;
                 const rawModel = acpModel as unknown as AcpLanguageModelLike;
                 if (isAgyAcp && !usesModelConfigOption(rawModel)) {
                     // Older agy-acp builds have no session/set_model and omit configOptions from
@@ -15792,6 +15818,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             initialActiveTools: leadGated.initialActiveTools,
             effectiveToolKeys: leadGated.effectiveToolKeys,
             effectiveSkillIds: [...req.effectiveSkillIds],
+            autoSkillPicks: [],
             skillAllow: toolSet.skillAllow,
             usedMemories: [],
             turnVisionInput: req.visionInput,
@@ -17968,8 +17995,12 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (compactionResult.compactedMessageCount > 0) {
                 for (let i = dbMessages.length - 1; i >= 0; i--) {
                     const usage = dbMessages[i].metadata?.usage;
-                    if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
-                        compactionResult.originalTokenCount = usage.inputTokens + (usage.outputTokens ?? 0);
+                    const hasContext = typeof usage?.contextTokens === 'number' && usage.contextTokens > 0;
+                    const hasInput = typeof usage?.inputTokens === 'number' && usage.inputTokens > 0;
+                    if (dbMessages[i].message.role === 'assistant' && (hasContext || hasInput)) {
+                        compactionResult.originalTokenCount = hasContext
+                            ? usage!.contextTokens!
+                            : usage!.inputTokens! + (usage!.outputTokens ?? 0);
                         break;
                     }
                 }
@@ -18876,8 +18907,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (msg.metadata?.isCompacted) continue;
             if (msg.metadata?.isCompactionIndicator) continue;
             const usage = msg.metadata?.usage;
-            if (msg.message.role === 'assistant' && usage && !usage.inputTokens) break;
-            if (msg.message.role === 'assistant' && usage?.inputTokens) {
+            const hasContext = typeof usage?.contextTokens === 'number' && usage.contextTokens > 0;
+            const hasInput = typeof usage?.inputTokens === 'number' && usage.inputTokens > 0;
+            if (msg.message.role === 'assistant' && usage && !hasContext && !hasInput) break;
+            if (msg.message.role === 'assistant' && (hasContext || hasInput)) {
                 if (lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId) {
                     return msg.id;
                 }
@@ -18995,20 +19028,22 @@ Write it in the same language as the user's message (or the agent's reply if the
                 if (msg.metadata?.isCompacted) continue;
                 if (msg.metadata?.isCompactionIndicator) continue;
                 const usage = msg.metadata?.usage;
-                // A finished turn that reported no input tokens (an ACP agent
-                // records only timings) ends the search: its context is the
-                // newest, and an older turn's count would stay frozen under
-                // every later one. The estimate follows. (Discord: Ling_Ruilin)
-                if (msg.message.role === 'assistant' && usage && !usage.inputTokens) break;
-                if (msg.message.role === 'assistant' && usage?.inputTokens) {
+                // contextTokens (ACP usage_update.used) is a first-class
+                // measured anchor; fall back to inputTokens only when it is
+                // absent. A row with usage but neither count (timings only)
+                // ends the search so an old count never freezes; rows with no
+                // usage at all (local notices/emails) are skipped.
+                const hasContext = typeof usage?.contextTokens === 'number' && usage.contextTokens > 0;
+                const hasInput = typeof usage?.inputTokens === 'number' && usage.inputTokens > 0;
+                if (msg.message.role === 'assistant' && usage && !hasContext && !hasInput) break;
+                if (msg.message.role === 'assistant' && (hasContext || hasInput)) {
                     // Only use this usage if it comes after the last compaction
                     // (meaning it was generated with the post-compact context)
                     if (lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId) {
                         usageMessageId = msg.id;
-                        totalTokens =
-                            typeof usage.contextTokens === 'number' && usage.contextTokens > 0
-                                ? usage.contextTokens
-                                : computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
+                        totalTokens = hasContext
+                            ? usage.contextTokens
+                            : computeTotalContextTokens(usage.inputTokens!, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
                     }
                     break;
                 }
@@ -21887,6 +21922,12 @@ Write it in the same language as the user's message (or the agent's reply if the
             void this.generateChatResponse(threadId, model, userTurn, {
                 source: 'thread-send',
                 userMessageMetadata: metadata,
+                triggerMeta: {
+                    eventId: `thread-send:${threadId}:${Date.now()}`,
+                    intent: 'task_command',
+                    priority: 'normal',
+                    contentKind: 'thread_send',
+                },
                 ...settings,
                 ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
                 ...(ephemeralContext ? { ephemeralContext } : {}),
@@ -22729,7 +22770,13 @@ Write it in the same language as the user's message (or the agent's reply if the
                     botId,
                     roomThreadId,
                     readOnly,
+                    triggerStamp: rawTriggerStamp,
                 } = payload.data;
+                // Wave 3 P0-①: ONLY accept triggerStamp from trusted internal Go bridge sockets,
+                // never from external client WS connections.
+                const trustedBridgeStamp = this.goBridgeSockets.has(sourceClient)
+                    ? (rawTriggerStamp as TriggerBridgeStamp | undefined)
+                    : undefined;
                 let { retryOfMessageId, regenerate } = payload.data;
                 // A Retry naming the user message the thread ends on (its turn
                 // failed before replying) answers that message again; as a retry
@@ -22813,7 +22860,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     const isBgResumeActive = !!activeCtrl && this.bgResumeControllers.has(activeCtrl);
                     const mayFold = payload.type === 'steer_generation' || !isBgResumeActive;
                     if (mayFold) {
-                        const steered = this.steerActiveGeneration(threadId, userMessage!, userMessageMetadata);
+                        const steered = this.steerActiveGeneration(threadId, userMessage!, userMessageMetadata, trustedBridgeStamp);
                         if (steered) {
                             claimOutcome = 'fold';
                             return;
@@ -22894,6 +22941,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                     ...(goClaim?.superseded && !source ? { goSuperseded: goClaim.superseded } : {}),
                     ...(goClaim?.gid ? { goGid: goClaim.gid } : {}),
                     ...(goClaim?.entered ? { goEntered: goClaim.entered } : {}),
+                    ...(trustedBridgeStamp ? { triggerMeta: { bridgeStamp: trustedBridgeStamp } } : {}),
                 };
                 // G6b: Go's plugin gate, checked against Node's plugin registry.
                 if (goClaim?.plugins !== undefined) logPluginGate(threadId, model, goClaim.plugins, pluginsInTurn(model, pluginManager.getEnabledPlugins().map(p => p.id), pluginLiveUsesOf));
@@ -25408,12 +25456,179 @@ Write it in the same language as the user's message (or the agent's reply if the
         );
     }
 
+    private triggerDeliveryQueue: TriggerDeliveryQueue | null = null;
+
+    private getTriggerDeliveryQueue(): TriggerDeliveryQueue {
+        if (!this.triggerDeliveryQueue) {
+            const rawSqlite = databaseService.getSqlite();
+            if (rawSqlite) {
+                this.triggerDeliveryQueue = new TriggerDeliveryQueue(new SqliteTriggerEventStore(rawSqlite), { owner: 'node' });
+            } else {
+                const storePath = path.join(app?.getPath ? app.getPath('userData') : process.cwd(), 'dsh-trigger-events.json');
+                this.triggerDeliveryQueue = new TriggerDeliveryQueue(new FileTriggerEventStore(storePath), { owner: 'node' });
+            }
+        }
+        return this.triggerDeliveryQueue;
+    }
+
+    /**
+     * Wave 2.2 unified DSH trigger-isolation gate shared by idle start
+     * (generateChatResponse) and live steer (steerActiveGeneration).
+     * Consumes profile.triggerIsolation, verifies cross-bridge HMAC stamps
+     * (never trusting unverified external claims), observes in shadow mode,
+     * and persists to the zero-loss queue only in enforce mode.
+     */
+    private evaluateDshTriggerGate(params: {
+        threadId: string;
+        model?: string | null;
+        source?: string;
+        userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] } | null;
+        userMessageMetadata?: Record<string, unknown>;
+        triggerMeta?: GenerateChatResponseOptions['triggerMeta'];
+    }): { isolated: boolean; bridgeStamp?: TriggerBridgeStamp; attachedDigest?: string; attachedClaimId?: string } {
+        const modelStr = params.model || databaseService.getThreadById(params.threadId)?.model || '';
+        const parsedModel = modelStr ? parseModelString(modelStr) : null;
+        const prov = parsedModel ? databaseService.getProviderByIdFromDatabaseOnly(parsedModel.providerId) : null;
+        const profile = agentCapabilityProfileFor({
+            acpCommand: prov?.type === 'acp' ? providerAcpCommand(prov) : '',
+        });
+        const queue = this.getTriggerDeliveryQueue();
+
+        // Cross-bridge single-owner deduplication (P0-45 / V19): only trust valid internal HMAC stamps.
+        const verifiedIncoming = verifyTriggerBridgeStamp(GO_BRIDGE_SECRET, params.triggerMeta?.bridgeStamp);
+        if (verifiedIncoming && verifiedIncoming.owner === 'go') {
+            queue.markExternalOwnerHandled(verifiedIncoming.eventId);
+            return { isolated: false, bridgeStamp: verifiedIncoming };
+        }
+
+        const parsedSettings = parseStoredSettings(databaseService.getSettings());
+        const cfg = readTriggerIsolationConfig(parsedSettings);
+        const umeta = params.userMessageMetadata ?? {};
+        const source = params.source || (typeof umeta.source === 'string' ? umeta.source : 'user');
+        const automated = umeta.automated === true || source === 'lead-report' || source === 'cron' || source === 'background-resume' || source === 'recovery';
+        const intent =
+            params.triggerMeta?.intent ??
+            (typeof umeta.triggerIntent === 'string' ? umeta.triggerIntent : undefined) ??
+            (source === 'recovery' ? 'recovery' : source === 'background-resume' ? 'background_resume' : source === 'cron' ? 'cron_task' : !automated ? 'user_input' : 'unknown');
+        const eventId =
+            params.triggerMeta?.eventId ??
+            (typeof umeta.triggerEventId === 'string' ? umeta.triggerEventId : undefined) ??
+            `ev:${params.threadId}:${source}:${Date.now()}`;
+
+        const decision = decideTrigger({
+            profile: profile.id,
+            profileTriggerIsolation: profile.triggerIsolation,
+            mode: cfg.mode,
+            storageAvailable: queue.isStorageAvailable(),
+            source,
+            eventId,
+            threadId: params.threadId,
+            automated,
+            intent,
+            priority: params.triggerMeta?.priority,
+            requiresReply: params.triggerMeta?.requiresReply,
+            blocked: params.triggerMeta?.blocked,
+            explicitImmediate: params.triggerMeta?.explicitImmediate,
+            deliveryDeadlineMs: params.triggerMeta?.deliveryDeadlineMs,
+            contentKind: params.triggerMeta?.contentKind,
+        });
+
+        const payloadText = (params.userMessage?.parts ?? [])
+            .filter((p): p is { type: 'text'; text: string } => p.type === 'text' && typeof (p as { text?: unknown }).text === 'string')
+            .map(p => p.text)
+            .join('\n');
+
+        // Shadow mode: observe & log only, 100% legacy send behavior (P0-34).
+        // Do NOT sign an execution-blocking Node bridge stamp in shadow mode.
+        if (decision.mode === 'shadow') {
+            if (profile.triggerIsolation) {
+                queue.recordObservation(decision, { eventId, threadId: params.threadId });
+            }
+            return { isolated: false };
+        }
+
+        // Enforce mode + isolating decision: persist durably BEFORE suppressing wakeup.
+        if (decision.enforced) {
+            const enq = queue.enqueue({
+                eventId,
+                threadId: params.threadId,
+                source,
+                intent,
+                action: decision.action,
+                priority: params.triggerMeta?.priority,
+                payloadText,
+                metadata: { sourceEventIds: params.triggerMeta?.sourceEventIds },
+                deadlineAt: params.triggerMeta?.deliveryDeadlineMs ?? Date.now() + cfg.maxDelayMs,
+                urgent: false,
+            });
+            if (enq.storageError) {
+                // Fail-closed: storage failure immediately falls back to PASS (never drop!).
+                return { isolated: false };
+            }
+            return { isolated: true };
+        }
+
+        // Passing / WAKE_NOW / mode='off' drain: attach pending ATTACH_NEXT, urgent,
+        // mode='off' leftovers, OR any due DEFER/DIGEST events (P0-29 / P0-35 / Probe B).
+        let attachedDigest: string | undefined;
+        let attachedClaimId: string | undefined;
+        if (profile.triggerIsolation && queue.isStorageAvailable()) {
+            const pending = queue.listPending(params.threadId);
+            const threadDue = pending.length > 0 && (cfg.mode === 'off' || queue.isThreadDue(params.threadId, cfg));
+            if (pending.length > 0 && (threadDue || pending.some(e => e.action === 'ATTACH_NEXT' || e.urgent))) {
+                const batch = queue.claim(params.threadId, { attachOnly: !threadDue });
+                if (batch) {
+                    queue.markInFlight(batch.claimId, 'ATTACHED');
+                    attachedDigest = batch.digestText;
+                    attachedClaimId = batch.claimId;
+                }
+            }
+        }
+        // Wave 3.2 P0: Only sign owner:'node' stamps when DSH triggerIsolation
+        // is actively in 'enforce' mode. Non-DSH providers (P0-25) and 'off'/
+        // 'shadow' modes (P0-34) NEVER emit bridge stamps.
+        const stamp =
+            profile.triggerIsolation && cfg.mode === 'enforce'
+                ? (signTriggerBridgeStamp(GO_BRIDGE_SECRET, {
+                      owner: 'node',
+                      eventId,
+                      claimId: attachedClaimId,
+                      decision: decision.action,
+                  }) ?? undefined)
+                : undefined;
+        return { isolated: false, bridgeStamp: stamp, attachedDigest, attachedClaimId };
+    }
+
     steerActiveGeneration(
         threadId: string,
         userMessage: { role: UIMessage['role']; parts: UIMessage['parts'] },
-        userMessageMetadata?: Record<string, unknown>
+        userMessageMetadata?: Record<string, unknown>,
+        trustedBridgeStamp?: TriggerBridgeStamp
     ): boolean {
         if (!this.isGenerationActuallyLive(threadId)) return false;
+
+        // Wave 2.2: run live steer path through the same trigger-isolation gate (P0-38).
+        const steerGate = this.evaluateDshTriggerGate({
+            threadId,
+            source: typeof userMessageMetadata?.source === 'string' ? userMessageMetadata.source : 'user',
+            userMessage,
+            userMessageMetadata,
+            ...(trustedBridgeStamp ? { triggerMeta: { bridgeStamp: trustedBridgeStamp } } : {}),
+        });
+        if (steerGate.isolated) {
+            return true;
+        }
+        if (steerGate.attachedDigest) {
+            userMessage = {
+                ...userMessage,
+                parts: [{ type: 'text', text: steerGate.attachedDigest } as UIMessage['parts'][number], ...userMessage.parts],
+            };
+            if (steerGate.attachedClaimId) {
+                this.getTriggerDeliveryQueue().ack(steerGate.attachedClaimId, 'attached');
+            }
+        } else if (steerGate.attachedClaimId) {
+            this.getTriggerDeliveryQueue().ack(steerGate.attachedClaimId, 'cancelled');
+        }
 
         const messageId = `user-steer-${Date.now()}`;
         // DB/broadcast copy: inline base64 images are rewritten to gallery-cache URLs.
@@ -28191,7 +28406,16 @@ ${memoryList}`;
                 threadId,
                 model,
                 { role: 'user', parts: [{ type: 'text', text }] },
-                { source: 'background-resume', userMessageMetadata: { source: 'background-resume', automated: true } }
+                {
+                    source: 'background-resume',
+                    userMessageMetadata: { source: 'background-resume', automated: true },
+                    triggerMeta: {
+                        eventId: `bg-resume:${threadId}:${Date.now()}`,
+                        intent: 'background_resume',
+                        priority: 'normal',
+                        contentKind: 'background_resume',
+                    },
+                }
             );
         } catch (err) {
             console.error(`[BGResume] generateChatResponse failed for thread ${threadId}:`, err);
@@ -28321,38 +28545,57 @@ ${memoryList}`;
             }
         }
 
+        // Wave 3 P1-1: Suppress generic personalContext / leadCtx boilerplate
+        // injection into user ephemeralContext on DSH thinPrompt turns (P0-24).
+        const parsedModelForEphemeral = parseModelString(model);
+        const ephemeralProvider = parsedModelForEphemeral
+            ? databaseService.getProviderByIdFromDatabaseOnly(parsedModelForEphemeral.providerId)
+            : null;
+        const suppressThinEphemeral = shouldSuppressEphemeralTemplates({
+            acpCommand: ephemeralProvider?.type === 'acp' ? providerAcpCommand(ephemeralProvider) : '',
+            settings: parseStoredSettings(databaseService.getSettings()),
+        });
+
         // The main conversation is told its role; a background run its rules.
-        try {
-            const isIsolatedThread =
-                (databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined)?.isolated === true;
-            let personalContext = isIsolatedThread ? null : this.personalAgent?.contextFor(threadId, opts?.source);
-            // Settings → Chat → Companion persona off (turn-prompt.ts companionOff).
-            const companionOff = () => {
-                try {
-                    const row = databaseService.getSettings();
-                    return row ? JSON.parse(row.settingsData)?.chat?.companionEnabled === false : false;
-                } catch {
-                    return false;
-                }
-            };
-            if (personalContext && companionOff()) personalContext = withoutPersonalVoice(personalContext);
-            if (personalContext)
-                opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${personalContext}\n\n${opts.ephemeralContext}` : personalContext };
-        } catch (err) {
-            console.warn('[Personal] context failed:', err);
+        if (!suppressThinEphemeral) {
+            try {
+                const isIsolatedThread =
+                    (databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined)?.isolated === true;
+                let personalContext = isIsolatedThread ? null : this.personalAgent?.contextFor(threadId, opts?.source);
+                // Settings → Chat → Companion persona off (turn-prompt.ts companionOff).
+                const companionOff = () => {
+                    try {
+                        const row = databaseService.getSettings();
+                        return row ? JSON.parse(row.settingsData)?.chat?.companionEnabled === false : false;
+                    } catch {
+                        return false;
+                    }
+                };
+                if (personalContext && companionOff()) personalContext = withoutPersonalVoice(personalContext);
+                if (personalContext)
+                    opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${personalContext}\n\n${opts.ephemeralContext}` : personalContext };
+            } catch (err) {
+                console.warn('[Personal] context failed:', err);
+            }
         }
 
         // Lead mode (docs/lead.md): the chat directs threads, so its turns get the
         // lead's tools (Bash limited to `alma` and text filters) and its roster.
+        // On DSH thinPrompt turns, strip the verbose How: manual and retain only
+        // a compact <=3-line / <=300-cp <lead_roster> summary.
         try {
             const leadCtx = goLeadProxy ? await goLeadProxy.contextFor(threadId) : leadService?.contextFor(threadId);
-            if (leadCtx)
+            if (leadCtx) {
+                const leadInjection = suppressThinEphemeral ? compactLeadRosterForThinPrompt(leadCtx) : leadCtx;
                 opts = {
                     ...opts,
                     toolKeys: [...LEAD_TOOL_KEYS],
                     enabledMCPServerIds: [],
-                    ephemeralContext: opts?.ephemeralContext ? `${leadCtx}\n\n${opts.ephemeralContext}` : leadCtx,
+                    ...(leadInjection
+                        ? { ephemeralContext: opts?.ephemeralContext ? `${leadInjection}\n\n${opts.ephemeralContext}` : leadInjection }
+                        : {}),
                 };
+            }
         } catch (err) {
             console.warn('[Lead] context failed:', err);
         }
@@ -29186,6 +29429,11 @@ ${memoryList}`;
             databaseProviderModelType = 'anthropic';
         }
         const effectiveProviderType = pluginSdkType || databaseProviderModelType;
+        const agentProfile = agentCapabilityProfileFor({
+            command: provider ? providerAcpCommand(provider) : '',
+            acpCommand: provider?.type === 'acp' ? providerAcpCommand(provider) : '',
+            args: provider?.type === 'acp' ? provider.acpArgs ?? null : null,
+        });
 
         // === PARALLEL ANALYSIS SETUP: Extract common data for tool/memory/skill analysis ===
         // Get user message text for analysis (shared by all three operations).
@@ -29246,10 +29494,22 @@ ${memoryList}`;
         const isolatedRun = threadForAnalysis?.metadata?.isolated === true;
         const threadSkillIds = threadForAnalysis?.skillIds;
         const skillSettingsResult = databaseService.getSettings();
-        let activityAllowed = false;
-        if (!isolatedRun) {
+        let earlyParsedSettings: Record<string, any> | undefined;
+        if (skillSettingsResult?.settingsData) {
             try {
-                activityAllowed = activityContextOn(skillSettingsResult ? JSON.parse(skillSettingsResult.settingsData) : undefined);
+                earlyParsedSettings = JSON.parse(skillSettingsResult.settingsData);
+            } catch {
+                earlyParsedSettings = undefined;
+            }
+        }
+        const dshStageTelemetry = dshStageTelemetryEnabled(earlyParsedSettings);
+        const dshThinPromptOn = dshThinPromptEnabled(earlyParsedSettings);
+        const dshThinActive = agentProfile.thinPrompt && dshThinPromptOn;
+
+        let activityAllowed = false;
+        if (!isolatedRun && !dshThinActive) {
+            try {
+                activityAllowed = activityContextOn(earlyParsedSettings);
             } catch {
                 // Settings that don't parse: no recorder.
             }
@@ -29257,17 +29517,18 @@ ${memoryList}`;
         let defaultSkillSelection = 'auto';
         let hideOtherSkills = false;
         let pickHeadStartMs = ANALYSIS_HEAD_START_MS;
-        if (skillSettingsResult?.settingsData) {
-            try {
-                const parsedSettings = JSON.parse(skillSettingsResult.settingsData);
-                defaultSkillSelection = parsedSettings?.chat?.defaultSkillSelection ?? 'auto';
-                hideOtherSkills = parsedSettings?.chat?.listUnpickedSkills === false;
-                pickHeadStartMs = headStartMs(parsedSettings?.chat?.autoSelectWaitSeconds);
-            } catch {
-                // Use default if parsing fails
-            }
+        if (earlyParsedSettings) {
+            defaultSkillSelection = earlyParsedSettings?.chat?.defaultSkillSelection ?? 'auto';
+            hideOtherSkills = earlyParsedSettings?.chat?.listUnpickedSkills === false;
+            pickHeadStartMs = headStartMs(earlyParsedSettings?.chat?.autoSelectWaitSeconds);
         }
         let useAutoSkillSelection = autoSkills(threadSkillIds, defaultSkillSelection);
+        if (dshThinActive || (!agentProfile.skillInjection && dshThinPromptOn) || (!agentProfile.autoSkillAccumulation && dshThinPromptOn)) {
+            // DSH discovers its own skills: no accumulated Alma picks, no 50-skill
+            // catalogue in the prompt, no Skill tool from Alma.
+            useAutoSkillSelection = false;
+            hideOtherSkills = true;
+        }
 
         // Disable auto tool/skill analysis for cron threads to prevent token explosion
         if (threadForAnalysis && isCronThread(threadForAnalysis)) {
@@ -29587,7 +29848,7 @@ ${memoryList}`;
                       viaGo<ToolAnalysisResult | null>('tools', cappedToolAnalysis, null, toolAnalysisTimedOut) ?? cappedToolAnalysis()
                   )
                 : Promise.resolve(null),
-            userTextForAnalysis.trim()
+            (agentProfile.memoryInjection || !dshThinPromptOn) && userTextForAnalysis.trim()
                 ? (viaGo('memory', cappedMemoryRetrieval, noMemories, memoryRetrievalTimedOut) ?? cappedMemoryRetrieval())
                 : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> }),
             analyzesSkills
@@ -29744,6 +30005,7 @@ ${memoryList}`;
             allow: projectSkillAllow,
             forceNoTools,
             acp: provider?.type === 'acp',
+            suppress: dshThinActive || ((!agentProfile.skillInjection || !agentProfile.autoSkillAccumulation) && dshThinPromptOn),
             enabledSkills,
         };
         // go-bridge(turnpromptbody) R7b3: a Go-driven turn asks Go for its
@@ -29814,6 +30076,7 @@ ${memoryList}`;
 
         // === PROCESS SKILL ANALYSIS RESULT (from parallel analysis) ===
         let effectiveSkillIds: string[] = [];
+        let autoSkillPicks: string[] = [];
 
         console.log(
             '[AutoSkillSelection] useAutoSkillSelection:',
@@ -29832,6 +30095,7 @@ ${memoryList}`;
         }
         const turnSkillsResult = await buildTurnSkills(turnSkillsRequest, goPrompt?.skills);
         effectiveSkillIds = turnSkillsResult.skillIds;
+        autoSkillPicks = turnSkillsResult.autoSkillPicks ?? [];
 
         if (turnSkillsResult.prompt) systemPrompt += turnSkillsResult.prompt;
         if (turnSkillsResult.picked) onceContext.push(turnSkillsResult.picked);
@@ -29923,11 +30187,13 @@ ${memoryList}`;
         // Project card: the project's brief/focus/resume pointers, resident
         // collaborators (delegation preference), defaults and boundary — every
         // thread of the project carries it. Empty for cardless projects.
-        try {
-            const projectContext = await buildProjectContext(threadId, goPrompt?.project, provider?.type === 'acp');
-            if (projectContext) systemPrompt = `${systemPrompt}\n\n${projectContext}`;
-        } catch (cardErr) {
-            console.warn('[ProjectCard] context render failed:', cardErr instanceof Error ? cardErr.message : cardErr);
+        if (!dshThinActive) {
+            try {
+                const projectContext = await buildProjectContext(threadId, goPrompt?.project, provider?.type === 'acp');
+                if (projectContext) systemPrompt = `${systemPrompt}\n\n${projectContext}`;
+            } catch (cardErr) {
+                console.warn('[ProjectCard] context render failed:', cardErr instanceof Error ? cardErr.message : cardErr);
+            }
         }
 
         try {
@@ -30025,7 +30291,8 @@ ${memoryList}`;
         // === AUTO COMPACT: Setup (hoist variables for prepareStep access) ===
         const settingsResult = databaseService.getSettings();
         const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
-        const autoCompactSettings = resolveAutoCompactSettings(parsedSettings);
+        const resolvedAutoCompactSettings = resolveAutoCompactSettings(parsedSettings);
+        const autoCompactSettings = resolveAutoCompactForAgentProfile(agentProfile, resolvedAutoCompactSettings);
         // request build R7a: the pre-send compaction (set below when it can run).
         let presendCompaction: (() => Promise<void>) | undefined;
         let presendDecideInput: (() => Omit<TurnCompactDecideInput, 'messages'>) | undefined;
@@ -30329,13 +30596,15 @@ ${memoryList}`;
                             // Try to get accurate originalTokenCount from last assistant message's usage
                             for (let i = dbMessages.length - 1; i >= 0; i--) {
                                 const usage = dbMessages[i].metadata?.usage;
-                                if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
+                                const ctxTok = typeof usage?.contextTokens === 'number' && usage.contextTokens > 0 ? usage.contextTokens : null;
+                                const inTok = typeof usage?.inputTokens === 'number' && usage.inputTokens > 0 ? usage.inputTokens : null;
+                                if (dbMessages[i].message.role === 'assistant' && (ctxTok !== null || inTok !== null)) {
                                     // Use accurate API value instead of estimate
                                     // Must include cached tokens to get the true total context size
                                     const accuratePreviousTokenCount =
-                                        typeof usage.contextTokens === 'number' && usage.contextTokens > 0
-                                            ? usage.contextTokens
-                                            : computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0);
+                                        ctxTok !== null
+                                            ? ctxTok
+                                            : computeTotalContextTokens(inTok!, usage?.outputTokens ?? 0, usage?.cachedInputTokens ?? 0);
                                     compactionResult.originalTokenCount = Math.max(compactionResult.originalTokenCount, accuratePreviousTokenCount);
                                     break;
                                 }
@@ -30362,12 +30631,14 @@ ${memoryList}`;
                             const dbMessages = databaseService.getActivePathMessages(threadId);
                             for (let i = dbMessages.length - 1; i >= 0; i--) {
                                 const usage = dbMessages[i].metadata?.usage;
-                                if (dbMessages[i].message.role === 'assistant' && usage?.inputTokens) {
+                                const ctxTok = typeof usage?.contextTokens === 'number' && usage.contextTokens > 0 ? usage.contextTokens : null;
+                                const inTok = typeof usage?.inputTokens === 'number' && usage.inputTokens > 0 ? usage.inputTokens : null;
+                                if (dbMessages[i].message.role === 'assistant' && (ctxTok !== null || inTok !== null)) {
                                     failedBaseline = Math.max(
                                         failedBaseline,
-                                        typeof usage.contextTokens === 'number' && usage.contextTokens > 0
-                                            ? usage.contextTokens
-                                            : computeTotalContextTokens(usage.inputTokens, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0)
+                                        ctxTok !== null
+                                            ? ctxTok
+                                            : computeTotalContextTokens(inTok!, usage?.outputTokens ?? 0, usage?.cachedInputTokens ?? 0)
                                     );
                                     break;
                                 }
@@ -30953,7 +31224,11 @@ ${memoryList}`;
         // markers are Go's leaves the placement and the save to Go (it places
         // them before its markers, as here); applyDeferredTurnContexts runs
         // this block's work if Node ends up streaming the prepare itself.
-        const freshTurnContext = { memory: memoryContext || '', dynamic: dynamicContext || '', fileMemory: fileMemoryContext, once: onceContext };
+        // Thin-prompt runtimes (DSH) must NOT receive implicit user-side context
+        // injections (memory, dynamicContext, fileMemory, once/mood/time_clues/activity).
+        const freshTurnContext = dshThinActive
+            ? { memory: '', dynamic: '', fileMemory: '', once: [] as string[] }
+            : { memory: memoryContext || '', dynamic: dynamicContext || '', fileMemory: fileMemoryContext, once: onceContext };
         const turnContextsInGo =
             attempt.goDriven === true &&
             GO_TURN_CONTEXTS &&
@@ -31007,6 +31282,28 @@ ${memoryList}`;
         // (turns/hummingbird.go), turn-hummingbird.ts's HUMMINGBIRD_GUIDANCE otherwise.
         if (opts?.fromQuickChat && !systemTailInGo) {
             systemPrompt += await hummingbirdGuidance();
+        }
+        // Agent runtime profile: a thin-prompt agent (DSH) gets a bounded thin
+        // envelope (fixed template <=1024 cp, title <=160 cp, project goal <=600 cp,
+        // and never-truncated safety/project/readonly/isolation boundaries) with
+        // system tail suppressed so Go never appends generic activity/QuickChat blocks.
+        if (dshThinActive) {
+            systemTail.activity = false;
+            systemTail.quickChat = false;
+            const threadTitle = databaseService.getThreadById(threadId)?.title ?? null;
+            const thinParts = renderThinProjectParts(threadId);
+            const env = buildThinEnvelope({
+                profile: agentProfile,
+                threadTitle,
+                projectGoal: thinParts.goal,
+                projectBoundary: thinParts.boundary,
+                readonlyConstraint: opts?.readOnly === true,
+                isolatedConstraint: isolatedRun,
+            });
+            systemPrompt = env.systemPrompt;
+            console.log(
+                `[AgentProfile] thread ${threadId}: ${agentProfile.id} thin envelope (template=${env.templateCodePoints}cp, goal=${env.projectGoalCodePoints}cp, boundary=${env.boundaryCodePoints}cp, overBudget=${env.boundaryOverBudget})`
+            );
         }
         let systemWithCache: SystemModelMessage[] = [];
         if (!promptCacheInGo) {
@@ -31110,6 +31407,9 @@ ${memoryList}`;
         const acpUltrafast =
             acpFastMode === true &&
             (databaseService.getThreadById(threadId)?.metadata as { ultrafast?: unknown } | null | undefined)?.ultrafast === true;
+        let acpSessionState: AcpSessionTurnState | undefined;
+        let acpSessionPrepMs: number | undefined;
+        let acpResumeFallback: boolean | undefined;
         if (!isPluginProvider && provider?.type === 'acp' && GO_ACP_URL && attempt.goDriven) {
             const config = await this.buildAcpSessionConfig(provider, modelId, turn.workspacePath || undefined, threadId);
             acpSessionManager.recordLinkedProviderModels(config);
@@ -31166,6 +31466,11 @@ ${memoryList}`;
                     reasoningEffort: acpReasoningEffort,
                     fastMode: acpFastMode,
                     ultrafast: acpUltrafast,
+                    onAcpSessionReady: info => {
+                        acpSessionState = info.state;
+                        acpSessionPrepMs = info.sessionPrepMs;
+                        acpResumeFallback = info.resumeFallback;
+                    },
                 });
             // go-bridge(turnaimodel): a Go-driven attempt on a provider type Go
             // streams leaves the model to Go (the runner builds its own anyway).
@@ -31302,6 +31607,7 @@ ${memoryList}`;
             usedMemories,
             systemPrompt,
             effectiveSkillIds,
+            autoSkillPicks,
             skillAllow,
             turnStartedAtMs,
             autoCompactSettings,
@@ -31342,6 +31648,12 @@ ${memoryList}`;
             ...(aiModelInGo ? { aiModelInGo, resolveAiModel } : {}),
             generationRequestedAt,
             isAcpProvider,
+            ...(acpSessionState ? { acpSessionState } : {}),
+            ...(acpSessionPrepMs !== undefined ? { acpSessionPrepMs } : {}),
+            ...(acpResumeFallback !== undefined ? { acpResumeFallback } : {}),
+            dshStageTelemetry,
+            dshThinPromptEnabled: dshThinPromptOn,
+            ...(opts?.triggerMeta?.bridgeStamp ? { triggerStamp: opts.triggerMeta.bridgeStamp } : {}),
             maxOutputTokens,
             ...(samplingParams ? { samplingParams } : {}),
             // go-bridge(turns) B6: what getAIModel was told for openrouter.
@@ -31403,6 +31715,11 @@ ${memoryList}`;
             selections.autoSelectedSkills = effectiveSkillIds;
             selections.autoSelectedSkillNames = effectiveSkillIds.map(id => skillsManager.getSkillById(id)?.name ?? id);
             console.log('[Skills] Saving autoSelectedSkills to metadata:', effectiveSkillIds);
+        }
+        // Auto picks only: always-inject/group/presentation skills were appended
+        // separately and must not consume the 16-pick window when history is read.
+        if (prepared.autoSkillPicks && prepared.autoSkillPicks.length > 0) {
+            selections.autoSkillPicks = prepared.autoSkillPicks;
         }
 
         // Add used memories if any
@@ -31572,17 +31889,17 @@ ${memoryList}`;
         // so "rollback to this user message" undoes the assistant response and all subsequent changes
 
         // Add usage metrics
-        const hasUsageNumbers =
-            typeof totalUsage?.inputTokens === 'number' ||
-            typeof totalUsage?.outputTokens === 'number' ||
-            typeof totalUsage?.totalTokens === 'number' ||
-            typeof totalUsage?.outputTokenDetails.reasoningTokens === 'number' ||
-            typeof totalUsage?.inputTokenDetails.cacheReadTokens === 'number' ||
-            typeof cacheWriteInputTokens === 'number';
+        // ACP agents such as DeepSeek Harness can finish with only stopReason: their
+        // usage_update only carries context occupancy (used/size), never billed
+        // input/cache/output. Keep contextTokens and timing metrics in metadata, but
+        // do not write an all-zero usage_records row when no token count was reported
+        // (server-go/internal/turns/usagerecord.go usageRecordOwed is the Go twin).
+        const hasReportedTokenUsage = hasReportedTurnTokenUsage(totalUsage, cacheWriteInputTokens);
 
         const acpContextTokens = provider?.type === 'acp' ? acpSessionManager.getTurnContextUsed(threadId, providerId) : undefined;
         if (
-            hasUsageNumbers ||
+            hasReportedTokenUsage ||
+            (acpContextTokens && acpContextTokens > 0) ||
             typeof timeToFirstTokenMs === 'number' ||
             typeof streamingDurationMs === 'number' ||
             typeof tokensPerSecond === 'number' ||
@@ -31630,6 +31947,9 @@ ${memoryList}`;
         const turnEndReason: string | undefined = traceByGo ? outcome.turnEndReason : (lastStep?.rawFinishReason ?? tracedReason?.raw ?? undefined);
         if (turnEndReason !== undefined) {
             postGenMetadata.turnEndReason = turnEndReason;
+        }
+        if (outcome.acpTelemetry) {
+            postGenMetadata.acpTelemetry = outcome.acpTelemetry;
         }
         // Backstop finalize: if no terminal stream hook fired (e.g. abnormal
         // completion), stamp the op now. Idempotent — a prior onFinish/onAbort wins.
@@ -31703,7 +32023,7 @@ ${memoryList}`;
 
         // Defer usage record save: not user-visible, no need to block the WS flush.
         // go-bridge(turn-finish): a Go turn writes this row itself once finalize has run.
-        if (hasMetadataChange && postGenMetadata.usage && totalUsage && messageStorageId && !usageRecordByGo) {
+        if (hasMetadataChange && postGenMetadata.usage && totalUsage && hasReportedTokenUsage && messageStorageId && !usageRecordByGo) {
             const usageTimestamp = updatedMessage?.timestamp || new Date().toISOString();
             const usageMessageId: string = messageStorageId;
             setImmediate(() => {
@@ -31979,15 +32299,16 @@ ${memoryList}`;
                 // === POST-RESPONSE OVERFLOW CHECK (opencode-style) ===
                 // Check if context has overflowed using actual API token usage
                 // This notifies frontend that next request will trigger compaction
-                if (totalUsage?.inputTokens != null && autoCompactSettings?.enabled) {
-                    const usage: TokenUsage =
-                        acpContextTokens && acpContextTokens > 0
-                            ? { inputTokens: acpContextTokens, outputTokens: 0, cacheReadTokens: 0 }
-                            : {
-                                  inputTokens: totalUsage.inputTokens,
-                                  outputTokens: totalUsage.outputTokens ?? 0,
-                                  cacheReadTokens: totalUsage.inputTokenDetails.cacheReadTokens ?? 0,
-                              };
+                const hasAcpCtx = typeof acpContextTokens === 'number' && acpContextTokens > 0;
+                const reportedInTok = totalUsage?.inputTokens;
+                if ((hasAcpCtx || typeof reportedInTok === 'number') && autoCompactSettings?.enabled) {
+                    const usage: TokenUsage = hasAcpCtx
+                        ? { inputTokens: acpContextTokens!, outputTokens: 0, cacheReadTokens: 0 }
+                        : {
+                              inputTokens: reportedInTok!,
+                              outputTokens: totalUsage?.outputTokens ?? 0,
+                              cacheReadTokens: totalUsage?.inputTokenDetails?.cacheReadTokens ?? 0,
+                          };
                     const outputLimit = caps.maxOutputTokens;
 
                     if (isOverflow(usage, contextWindow, outputLimit, true)) {
@@ -33152,19 +33473,48 @@ ${memoryList}`;
             // own compaction can't split a single message (too_few_groups), so every
             // later turn fails too. Keep the replay within budget (acp-replay-budget.ts).
             let turnMessages = currentModelMessages;
+            const acpTurnTelemetry =
+                isAcpProvider && prepared.dshStageTelemetry !== false
+                    ? createTurnTelemetry({
+                          turnId: attempt.messageStorageId || threadId,
+                          attempt: streamCallIndex + 1,
+                          runtime: 'node',
+                          profile: isDshAgent({ acpCommand: provider?.type === 'acp' ? providerAcpCommand(provider) : '' }) ? 'dsh' : 'legacy',
+                          source: opts?.source,
+                          threadId,
+                      })
+                    : null;
             if (isAcpProvider) {
-                // agy also cuts any prompt past ~192 KB, newest text first to go.
-                const replay = boundAcpReplayMessages(currentModelMessages, {
-                    maxTokens: acpReplayBudgetTokens(contextWindow),
-                    maxBytes: acpReplayBudgetBytes(isAgyCommand(provider?.acpCommand), systemPrompt),
-                });
-                if (replay.messages !== currentModelMessages) {
-                    console.log(`[ACP] Bounded the history replay: ${replay.omittedMessages} oldest messages left out, ${replay.clippedParts} parts clipped`);
-                    turnMessages = replay.messages;
-                }
                 const acpSession = provider?.id ? acpSessionManager.getSession(threadId, provider.id) : undefined;
+                const turnSessionState: AcpSessionTurnState =
+                    prepared.acpSessionState ?? acpSession?.turnState ?? (acpSession ? 'reused' : 'fresh');
+                const selection = selectAcpTurnMessages(currentModelMessages, {
+                    acpCommand: provider?.type === 'acp' ? providerAcpCommand(provider) : '',
+                    sessionState: turnSessionState,
+                    streamCallIndex,
+                    threadTitle: databaseService.getThreadById(threadId)?.title ?? null,
+                    contextWindow,
+                    systemPrompt,
+                    dshThinEnabled: prepared.dshThinPromptEnabled,
+                });
+                turnMessages = selection.messages;
+                if (selection.mode === 'thin-handoff') {
+                    console.log('[ACP] Fresh DSH session: thin handoff replaces full history replay');
+                } else if (selection.mode === 'bounded') {
+                    console.log(`[ACP] Bounded the history replay: ${selection.omittedMessages} oldest messages left out, ${selection.clippedParts} parts clipped`);
+                }
                 if (acpSession) {
                     setAcpPendingNotices(acpSession.provider.languageModel(), extractTrailingAcpNotices(turn.messages));
+                    if (acpTurnTelemetry) {
+                        acpTurnTelemetry.mark('exec_start');
+                        acpTurnTelemetry.setSessionPrep({
+                            durationMs: prepared.acpSessionPrepMs ?? null,
+                            outcome: turnSessionState,
+                            resumeFallback: prepared.acpResumeFallback === true,
+                        });
+                        acpTurnTelemetry.mark('prompt_sent');
+                        acpSessionManager.bindTurnTelemetry(threadId, provider!.id, acpTurnTelemetry);
+                    }
                 }
             }
             const activeFastMode = resolveCurrentFastMode();
@@ -33803,6 +34153,7 @@ ${memoryList}`;
                 }
                 if (hasUserVisibleAssistantOutput(effectiveStoreMessage)) {
                     hasVisibleAssistantOutput = true;
+                    acpTurnTelemetry?.noteVisible();
                 }
                 latestStreamedMessage = effectiveStoreMessage;
 
@@ -34063,9 +34414,23 @@ ${memoryList}`;
                 // next token arrives (= actual waiting time for the next token).
                 _streamPerfPrevYieldTs = performance.now();
             }
+            } catch (streamLoopErr) {
+                if (acpTurnTelemetry && !acpTurnTelemetry.finalized()) {
+                    const msg = streamLoopErr instanceof Error ? streamLoopErr.message : String(streamLoopErr);
+                    const errReason = turn.abortController.signal.aborted
+                        ? 'cancelled'
+                        : msg === 'STREAM_INACTIVITY_TIMEOUT'
+                          ? 'timeout'
+                          : 'protocol_error';
+                    acpTurnTelemetry.finish(errReason);
+                }
+                throw streamLoopErr;
             } finally {
                 removeSSEActivityListener();
                 removeSSEKeepaliveListener();
+                if (acpTurnTelemetry && provider?.id) {
+                    acpSessionManager.unbindTurnTelemetry(threadId, provider.id, acpTurnTelemetry);
+                }
             }
 
             // Flush any pending throttled DB write so the final message state is persisted.
@@ -34571,6 +34936,20 @@ ${memoryList}`;
                 selectedTools && 'ToolSearch' in selectedTools && opts?.toolKeys?.includes(AUTO_TOOL_SELECTION)
                     ? turnLoadedTools(initialActiveTools, dynamicallyActivatedTools, new Set(Object.keys(selectedTools)))
                     : undefined;
+            let finalizedAcpTelemetry: StreamTurnOutcome['acpTelemetry'];
+            if (acpTurnTelemetry) {
+                if (provider?.id) acpSessionManager.unbindTurnTelemetry(threadId, provider.id, acpTurnTelemetry);
+                const acpCtxUsed = provider?.id ? acpSessionManager.getTurnContextUsed(threadId, provider.id) : undefined;
+                acpTurnTelemetry.noteUsage({
+                    hasReportedUsage: hasReportedTurnTokenUsage(totalUsage, cacheWriteInputTokens),
+                    contextTokens: acpCtxUsed,
+                    contextWindow,
+                });
+                const lastRawReason = allSteps.length > 0 ? allSteps[allSteps.length - 1]?.rawFinishReason : undefined;
+                const reason = turn.abortController.signal.aborted ? 'cancelled' : (lastRawReason ?? 'end_turn');
+                finalizedAcpTelemetry = acpTurnTelemetry.finish(reason);
+            }
+
             return {
                 messageStorageId: attempt.messageStorageId,
                 uiMessageId,
@@ -34584,6 +34963,7 @@ ${memoryList}`;
                 ...(peakSpeedTracker.peak !== undefined ? { peakTokensPerSecond: peakSpeedTracker.peak } : {}),
                 cacheWriteInputTokens,
                 ...(loadedTools ? { loadedTools } : {}),
+                ...(finalizedAcpTelemetry ? { acpTelemetry: finalizedAcpTelemetry } : {}),
             };
         } // End of attemptCompletionRetryLoop while loop
         return null;
@@ -34738,7 +35118,44 @@ ${memoryList}`;
         opts?: GenerateChatResponseOptions,
         adopted?: AdoptedTurn
     ) {
-        const turn = adopted?.turn ?? (await this.prepareTurn(threadId, model, userMessage, opts));
+        let attachedTriggerClaimId: string | undefined;
+        if (!adopted) {
+            const gate = this.evaluateDshTriggerGate({
+                threadId,
+                model,
+                source: opts?.source,
+                userMessage,
+                userMessageMetadata: opts?.userMessageMetadata,
+                triggerMeta: opts?.triggerMeta,
+            });
+            if (gate.isolated) {
+                return;
+            }
+            attachedTriggerClaimId = gate.attachedClaimId;
+            if (gate.bridgeStamp || gate.attachedDigest) {
+                const nextEphemeral = gate.attachedDigest
+                    ? [opts?.ephemeralContext, gate.attachedDigest].filter(Boolean).join('\n\n')
+                    : opts?.ephemeralContext;
+                opts = {
+                    ...opts,
+                    ...(nextEphemeral ? { ephemeralContext: nextEphemeral } : {}),
+                    triggerMeta: {
+                        ...opts?.triggerMeta,
+                        ...(gate.bridgeStamp ? { bridgeStamp: gate.bridgeStamp } : {}),
+                    },
+                };
+            }
+        }
+        let turn: TurnContext;
+        try {
+            turn = adopted?.turn ?? (await this.prepareTurn(threadId, model, userMessage, opts));
+        } catch (prepErr) {
+            if (attachedTriggerClaimId) {
+                this.getTriggerDeliveryQueue().ack(attachedTriggerClaimId, 'failed');
+                attachedTriggerClaimId = undefined;
+            }
+            throw prepErr;
+        }
         opts = turn.opts;
         const { perf: turnPerf, perfPhase: _perfPhase, refreshMessagesForRetry } = turn;
         let pendingAdopted = adopted;
@@ -34774,11 +35191,32 @@ ${memoryList}`;
                 if (resumed && 'error' in resumed.first) throw resumed.first.error;
                 const prepared = resumed && 'prepared' in resumed.first ? resumed.first.prepared : await this.prepareTurnRequest(turn, attempt);
                 // The image-generation shortcut ran the whole attempt.
-                if (!prepared) return;
+                if (!prepared) {
+                    if (attachedTriggerClaimId) {
+                        this.getTriggerDeliveryQueue().ack(attachedTriggerClaimId, 'attached');
+                        attachedTriggerClaimId = undefined;
+                    }
+                    return;
+                }
                 const outcome = await this.streamTurn(turn, attempt, prepared);
+                // Wave 3 P0-②: ACK attached trigger events ONLY after streamTurn actually ran without failing.
+                if (attachedTriggerClaimId) {
+                    this.getTriggerDeliveryQueue().ack(
+                        attachedTriggerClaimId,
+                        turn.abortController.signal.aborted ? 'cancelled' : 'attached'
+                    );
+                    attachedTriggerClaimId = undefined;
+                }
                 if (outcome) await ctFinishHold(turn);
                 if (outcome) this.finalizeTurn(turn, attempt, prepared, outcome);
             } catch (error) {
+                if (attachedTriggerClaimId) {
+                    this.getTriggerDeliveryQueue().ack(
+                        attachedTriggerClaimId,
+                        turn.abortController.signal.aborted ? 'cancelled' : 'failed'
+                    );
+                    attachedTriggerClaimId = undefined;
+                }
                 this.finalizeTurnError(turn, attempt, error);
             }
         };
@@ -35072,7 +35510,15 @@ ${memoryList}`;
                             // Get settings for compaction
                             const settingsResult = databaseService.getSettings();
                             const parsedSettings = settingsResult ? JSON.parse(settingsResult.settingsData) : null;
-                            const autoCompactSettings = resolveAutoCompactSettings(parsedSettings);
+                            const parsedModelForCompact = parseModelString(model);
+                            const compactProvider = parsedModelForCompact ? databaseService.getProviderByIdFromDatabaseOnly(parsedModelForCompact.providerId) : null;
+                            const compactAgentProfile = agentCapabilityProfileFor({
+                                acpCommand: compactProvider?.type === 'acp' ? providerAcpCommand(compactProvider) : '',
+                            });
+                            const autoCompactSettings = resolveAutoCompactForAgentProfile(
+                                compactAgentProfile,
+                                resolveAutoCompactSettings(parsedSettings)
+                            );
                             autoCompactEnabledForRecovery = !!autoCompactSettings?.enabled;
 
                             if (!autoCompactSettings?.enabled) {

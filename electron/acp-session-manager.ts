@@ -31,6 +31,8 @@ import {
 } from './acp-ask-user-question';
 import { AgySubagentFolder } from './acp-agy-subagents';
 import { buildAcpEnv, codexKeyLaunch, isAgyCommand } from './acp-launch';
+import { DSH_CAPABILITY_PROFILE, agentCapabilityProfileFor } from './agent-capability-profile';
+import type { AcpTurnTelemetryTracker } from './acp-stage-telemetry';
 import { pinAgentSpawnCwd, remoteAcpAgentScript, remoteAcpEnvLine, remoteAcpExitHint, remoteAcpSshCommand } from './acp-remote-launch';
 import { AcpAgentExitedError, AcpAgentSpawnError, acpStartupFailureText, watchAcpAgentExit } from './acp-startup-error';
 import { buildSshArgs, getRemoteHost, resolveHostIdForPath, sshBin } from './remote/remoteHostService';
@@ -227,6 +229,95 @@ export interface ACPSessionConfig {
     compactWindow?: number;
 }
 
+/** The lifecycle state of an ACP session for the current turn. */
+export type AcpSessionTurnState = 'fresh' | 'resumed' | 'reused';
+
+/**
+ * Sanitized diagnostic for a rejected `session/load` before fresh fallback.
+ * Strictly carries only an allowlisted error class and protocol/system code —
+ * never raw payloads, free-form error messages, paths, or credentials.
+ */
+export interface AcpResumeRejectionDiagnostic {
+    errorClass: string;
+    code?: number | string;
+}
+
+export interface AcpStartSessionResult {
+    /** Raw return value of `provider.initSession()`. */
+    session: unknown;
+    /** Final active provider (replaced when a parked resume falls back to fresh). */
+    provider: ACPProviderInstance;
+    /** Real lifecycle state for this turn (`fresh` | `resumed` | `reused`). */
+    state: AcpSessionTurnState;
+    /** Present when a parked `session/load` was rejected and fell back to fresh. */
+    resumeFallback?: AcpResumeRejectionDiagnostic;
+}
+
+export interface PreparedAcpTurnSession {
+    provider: ACPProviderInstance;
+    model: ReturnType<ACPProviderInstance['languageModel']>;
+    state: AcpSessionTurnState;
+    sessionPrepMs: number;
+    resumeFallback?: AcpResumeRejectionDiagnostic;
+}
+
+const SAFE_DIAG_CLASS = /^[A-Za-z0-9_.-]{1,64}$/;
+const SAFE_DIAG_CODE = /^[A-Za-z0-9_.-]{1,40}$/;
+
+function extractSafeAcpErrorCode(error: unknown): number | string | undefined {
+    if (!error || typeof error !== 'object') return undefined;
+    const e = error as { code?: unknown; error?: { code?: unknown }; data?: { code?: unknown } };
+    for (const candidate of [e.code, e.error?.code, e.data?.code]) {
+        if (typeof candidate === 'number' && Number.isFinite(candidate)) return candidate;
+        if (typeof candidate === 'string' && SAFE_DIAG_CODE.test(candidate)) return candidate;
+    }
+    return undefined;
+}
+
+/** Extract only sanitized error class / protocol code (never message text or payloads). */
+export function sanitizeAcpErrorDiagnostic(error: unknown): AcpResumeRejectionDiagnostic {
+    if (error instanceof AcpAgentExitedError) {
+        const code =
+            error.exitCode !== null ? error.exitCode : error.signal && SAFE_DIAG_CODE.test(error.signal) ? error.signal : undefined;
+        return code !== undefined ? { errorClass: 'AcpAgentExitedError', code } : { errorClass: 'AcpAgentExitedError' };
+    }
+    if (error instanceof AcpAgentSpawnError) {
+        const code = error.code && SAFE_DIAG_CODE.test(error.code) ? error.code : undefined;
+        return code !== undefined ? { errorClass: 'AcpAgentSpawnError', code } : { errorClass: 'AcpAgentSpawnError' };
+    }
+    const code = extractSafeAcpErrorCode(error);
+    let errorClass = 'UnknownError';
+    if (error instanceof Error) {
+        errorClass = SAFE_DIAG_CLASS.test(error.name) ? error.name : 'Error';
+    } else if (error && typeof error === 'object') {
+        const name = (error as { name?: unknown }).name;
+        if (typeof name === 'string' && SAFE_DIAG_CLASS.test(name)) errorClass = name;
+        else if (code !== undefined) errorClass = 'JsonRpcError';
+    }
+    return code !== undefined ? { errorClass, code } : { errorClass };
+}
+
+export function formatAcpErrorDiagnostic(diag: AcpResumeRejectionDiagnostic): string {
+    return diag.code !== undefined ? `${diag.errorClass}(code=${diag.code})` : diag.errorClass;
+}
+
+/** Thrown when parked `session/load` was rejected AND the single fresh retry also failed. */
+export class AcpResumeFallbackError extends Error {
+    readonly resumeRejection: AcpResumeRejectionDiagnostic;
+    readonly retryFailure: AcpResumeRejectionDiagnostic;
+    readonly retryError: unknown;
+    constructor(resumeRejection: AcpResumeRejectionDiagnostic, retryError: unknown) {
+        const retryFailure = sanitizeAcpErrorDiagnostic(retryError);
+        super(
+            `ACP session resume rejected (${formatAcpErrorDiagnostic(resumeRejection)}) and fresh fallback failed (${formatAcpErrorDiagnostic(retryFailure)})`
+        );
+        this.name = 'AcpResumeFallbackError';
+        this.resumeRejection = resumeRejection;
+        this.retryFailure = retryFailure;
+        this.retryError = retryError;
+    }
+}
+
 interface ACPSession {
     provider: ACPProviderInstance;
     threadId: string;
@@ -259,6 +350,25 @@ interface ACPSession {
     liveContextUsed?: number;
     /** The thread's latest compaction by Alma when the agent started (useCompactionMark). */
     compactionMark?: string;
+    /** The parked agent session this session tried to load/resume (startSession falls back fresh on failure). */
+    resumedSessionId?: string;
+    /** Real lifecycle state of this session for the owning turn. */
+    turnState: AcpSessionTurnState;
+    /** True when opened only for a non-turn probe (e.g. slash commands) before the first chat turn. */
+    warmOnly?: boolean;
+    /** Sanitized primary cause when this fresh session replaced a rejected parked resume. */
+    resumeFallback?: AcpResumeRejectionDiagnostic;
+    /** Active turn stage telemetry bound for the in-flight prompt (Module A). */
+    activeTelemetry?: AcpTurnTelemetryTracker;
+}
+
+interface ParkedAcpSession {
+    id: string;
+    threadId: string;
+    providerId: string;
+    config: ACPSessionConfig;
+    secretsStamp?: string;
+    at: number;
 }
 
 /**
@@ -312,6 +422,15 @@ export function redactAcpToolOutput(output: unknown, redact: (text: string) => s
  * Alma quit (Discord: jplay0647 — 33 sets, 6.8 GB overnight).
  */
 export const ACP_IDLE_TTL_MS = 10 * 60_000;
+/**
+ * DeepSeek Harness keeps a long, valuable agent session (often the 1M-window
+ * lead thread). Reaping it after the generic 10 minutes parks it; the next
+ * turn has to respawn the process and resume/load the session, which is much
+ * more expensive than for a short-lived agent. Keep DSH warm for an hour by
+ * default; an explicit chat.acpIdleTimeoutMinutes setting still applies to
+ * every provider, and chat.acpIdleTimeoutMinutesByProvider can override one.
+ */
+export const ACP_DSH_IDLE_TTL_MS = DSH_CAPABILITY_PROFILE.idleTtlMs;
 /** At most this many idle agents are kept warm; older idle ones go first. */
 export const ACP_MAX_IDLE_SESSIONS = 4;
 /**
@@ -330,13 +449,33 @@ const ACP_REAP_INTERVAL_MS = 60_000;
  */
 export function acpIdleLimitsFromSettings(settings: unknown): { ttlMs: number; maxIdle: number } {
     const chat = (settings as { chat?: Record<string, unknown> } | null | undefined)?.chat;
-    const num = (v: unknown, lo: number, hi: number): number | null =>
-        typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), lo), hi) : null;
-    const minutes = num(chat?.acpIdleTimeoutMinutes, 1, 24 * 60);
+    const minutes = acpIdleMinutes(chat?.acpIdleTimeoutMinutes, 1, 24 * 60);
     return {
         ttlMs: minutes === null ? ACP_IDLE_TTL_MS : minutes * 60_000,
-        maxIdle: num(chat?.acpMaxIdleSessions, 1, 32) ?? ACP_MAX_IDLE_SESSIONS,
+        maxIdle: acpIdleMinutes(chat?.acpMaxIdleSessions, 1, 32) ?? ACP_MAX_IDLE_SESSIONS,
     };
+}
+
+function acpIdleMinutes(v: unknown, lo: number, hi: number): number | null {
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), lo), hi) : null;
+}
+
+/**
+ * The idle TTL of one ACP session. Order: chat.acpIdleTimeoutMinutesByProvider
+ * (keyed by provider id), then the global chat.acpIdleTimeoutMinutes, then the
+ * built-in defaults (DSH one hour, every other agent ten minutes). Mirrors
+ * server-go acpsession.IdleTTLForSession.
+ */
+export function acpIdleTtlMsForSession(settings: unknown, providerId: string, command: string | null | undefined): number {
+    const chat = (settings as { chat?: Record<string, unknown> } | null | undefined)?.chat;
+    const map = chat?.acpIdleTimeoutMinutesByProvider;
+    if (map && typeof map === 'object' && !Array.isArray(map)) {
+        const minutes = acpIdleMinutes((map as Record<string, unknown>)[providerId], 1, 24 * 60);
+        if (minutes !== null) return minutes * 60_000;
+    }
+    const global = acpIdleMinutes(chat?.acpIdleTimeoutMinutes, 1, 24 * 60);
+    if (global !== null) return global * 60_000;
+    return agentCapabilityProfileFor({ command }).idleTtlMs;
 }
 
 /**
@@ -462,14 +601,20 @@ export function agentLaunch(config: ACPSessionConfig): AgentLaunch {
 /** The agent could not start: the turn shows this, it does not wait. */
 export class AcpAgentStartError extends Error {
     readonly acpAgentSaid = true;
-    constructor(message: string) {
+    readonly resumeRejection?: AcpResumeRejectionDiagnostic;
+    constructor(message: string, resumeRejection?: AcpResumeRejectionDiagnostic) {
         super(message);
         this.name = 'AcpAgentStartError';
+        if (resumeRejection) this.resumeRejection = resumeRejection;
     }
 }
 
 class ACPSessionManager {
     private sessions: Map<string, ACPSession> = new Map();
+    // Sessions the idle reaper parked (session/load or session/resume on the
+    // next turn) instead of replaying the whole thread into a fresh agent.
+    // Bounded; only resumable long-lived profiles (DSH) park.
+    private parked: Map<string, ParkedAcpSession> = new Map();
     private commandUpdateListeners: Map<string, Set<(commands: ACPAvailableCommand[]) => void>> = new Map();
     // Maps an ACP tool call id → its parent Task's tool call id, captured from
     // `_meta.claudeCode.parentToolUseId` on subagent tool_call / tool_call_update
@@ -526,12 +671,51 @@ class ACPSessionManager {
         }
     }
 
-    private idleLimits(): { ttlMs: number; maxIdle: number } {
+    private idleSettings(): unknown {
         let settings: unknown = null;
         try {
             settings = this.settingsSource?.() ?? null;
         } catch {}
-        return acpIdleLimitsFromSettings(settings);
+        return settings;
+    }
+
+    private resumeIdOf(session: ACPSession): string | null {
+        try {
+            const model = session.provider.languageModel() as unknown as { getSessionId?: () => string | null; sessionId?: string | null };
+            const id = typeof model.getSessionId === 'function' ? model.getSessionId() : model.sessionId;
+            return typeof id === 'string' && id ? id : null;
+        } catch {
+            return null;
+        }
+    }
+
+    private parkSession(sessionKey: string, session: ACPSession, id: string): void {
+        this.parked.set(sessionKey, {
+            id,
+            threadId: session.threadId,
+            providerId: session.providerId,
+            config: session.config,
+            secretsStamp: session.secretsStamp,
+            at: Date.now(),
+        });
+        while (this.parked.size > 256) {
+            let oldest = '';
+            let at = Infinity;
+            for (const [k, p] of this.parked) {
+                if (p.at < at) {
+                    oldest = k;
+                    at = p.at;
+                }
+            }
+            if (!oldest) break;
+            this.parked.delete(oldest);
+        }
+    }
+
+    private parkedCompatible(p: ParkedAcpSession, config: ACPSessionConfig, secretsStamp: string): boolean {
+        const shape = (c: ACPSessionConfig) =>
+            JSON.stringify([c.command, c.args, c.cwd, c.agent, c.mcpServers, c.apiProviderEnv, c.additionalDirectories, !!c.ephemeral]);
+        return shape(p.config) === shape(config) && (p.secretsStamp ?? '') === secretsStamp;
     }
 
     setCompactionStatusCallback(callback: ACPCompactionStatusCallback | null): void {
@@ -673,6 +857,42 @@ class ACPSessionManager {
                             session.liveContextUsed = liveUsed;
                             if (reportedWindow !== null) {
                                 this.onContextUsage?.(session.threadId, liveUsed, acpCompactWindowFor(session.config) ?? reportedWindow);
+                            }
+                        }
+                        // Module A stage telemetry: scoped strictly to this session & non-subagent updates.
+                        const tel = session.activeTelemetry;
+                        if (tel && this.sessions.get(sessionKey) === session) {
+                            const activeId = this.resumeIdOf(session);
+                            if (activeId) tel.bindSession(activeId);
+                            const scope = {
+                                sessionId: typeof params?.sessionId === 'string' ? params.sessionId : undefined,
+                                threadId: session.threadId,
+                                isSubagent: typeof parentToolUseId === 'string' && parentToolUseId.length > 0,
+                            };
+                            const updKind = (params?.update as { sessionUpdate?: unknown } | undefined)?.sessionUpdate;
+                            if (updKind === 'agent_message_chunk') {
+                                const c = (params?.update as { content?: { type?: unknown; text?: unknown } } | undefined)?.content;
+                                const txt = c?.type === 'text' && typeof c.text === 'string' ? c.text : '';
+                                tel.noteText(txt, scope);
+                            } else if (updKind === 'tool_call' && toolCallId) {
+                                tel.noteToolStart(toolCallId, scope);
+                            } else if (updKind === 'tool_call_update' && toolCallId) {
+                                const st = (params?.update as { status?: unknown } | undefined)?.status;
+                                if (st === 'completed' || st === 'failed' || st === 'error') {
+                                    tel.noteToolEnd(toolCallId, scope);
+                                } else {
+                                    tel.noteToolStart(toolCallId, scope);
+                                }
+                            } else if (updKind === 'usage_update') {
+                                tel.noteUsage(
+                                    {
+                                        contextTokens: used ?? liveUsed,
+                                        contextWindow: reportedWindow,
+                                    },
+                                    scope
+                                );
+                            } else {
+                                tel.noteEvent(scope);
                             }
                         }
                     } catch {
@@ -896,9 +1116,26 @@ class ACPSessionManager {
                         // AskUserQuestion surfaced as a permission request (older Claude, or
                         // Codex's requestUserInput): render the interactive question card
                         // instead of the binary allow/deny dialog and select the answer option.
+                        const permScope = {
+                            sessionId: params.sessionId,
+                            threadId: session.threadId,
+                            isSubagent: isSubagentExecution,
+                        };
+                        const permWaitId = params.toolCall.toolCallId || `perm-${Date.now()}`;
                         const parsedQuestion = parseAskUserQuestionPermissionMeta((params as { _meta?: unknown })._meta);
                         if (parsedQuestion) {
-                            return this.handlePermissionAskUserQuestion(parsedQuestion, params, requestThreadId, providerId, isSubagentExecution);
+                            session.activeTelemetry?.notePermissionStart(permWaitId, permScope);
+                            try {
+                                return await this.handlePermissionAskUserQuestion(
+                                    parsedQuestion,
+                                    params,
+                                    requestThreadId,
+                                    providerId,
+                                    isSubagentExecution
+                                );
+                            } finally {
+                                session.activeTelemetry?.notePermissionEnd(permWaitId, permScope);
+                            }
                         }
 
                         if (this.toolExecutionResultCallback) {
@@ -923,23 +1160,29 @@ class ACPSessionManager {
                             .filter(Boolean)
                             .join('\n');
 
-                        const approval = await requestToolApproval({
-                            source: 'acp',
-                            title: 'Allow ACP Tool Permission?',
-                            message: approvalMessage,
-                            confirmLabel: 'Allow',
-                            cancelLabel: 'Deny',
-                            type: 'warning',
-                            threadId: requestThreadId,
-                            metadata: {
-                                providerId,
-                                toolCallId: params.toolCall.toolCallId,
-                                toolName,
-                                kind: params.toolCall.kind,
-                                isSubagent: isSubagentExecution,
-                                source: hooksContext?.source,
-                            },
-                        });
+                        session.activeTelemetry?.notePermissionStart(permWaitId, permScope);
+                        let approval: Awaited<ReturnType<typeof requestToolApproval>>;
+                        try {
+                            approval = await requestToolApproval({
+                                source: 'acp',
+                                title: 'Allow ACP Tool Permission?',
+                                message: approvalMessage,
+                                confirmLabel: 'Allow',
+                                cancelLabel: 'Deny',
+                                type: 'warning',
+                                threadId: requestThreadId,
+                                metadata: {
+                                    providerId,
+                                    toolCallId: params.toolCall.toolCallId,
+                                    toolName,
+                                    kind: params.toolCall.kind,
+                                    isSubagent: isSubagentExecution,
+                                    source: hooksContext?.source,
+                                },
+                            });
+                        } finally {
+                            session.activeTelemetry?.notePermissionEnd(permWaitId, permScope);
+                        }
 
                         // "Allow in This Chat" is Alma's own grant, kept by thread: the agent's
                         // allow_always is saved in its config for every chat (allowOption in
@@ -1151,7 +1394,12 @@ class ACPSessionManager {
      * Get an existing session or create a new one for a thread
      * If the cwd, apiProviderEnv or ephemeral has changed, recreate the session
      */
-    async getOrCreateSession(threadId: string, providerId: string, wanted: ACPSessionConfig): Promise<ACPProviderInstance> {
+    async getOrCreateSession(
+        threadId: string,
+        providerId: string,
+        wanted: ACPSessionConfig,
+        options: { allowResume?: boolean; warmOnly?: boolean } = {}
+    ): Promise<ACPProviderInstance> {
         const sessionKey = this.getSessionKey(threadId, providerId);
         // Codex on a key: with the launch, never over the user's own Codex login.
         const keyed = codexKeyLaunch(!!wanted.linkedProviderId, wanted.authMethodId, wanted.command, wanted.args, wanted.apiProviderEnv);
@@ -1223,6 +1471,14 @@ class ACPSessionManager {
             } else {
                 console.log(`[ACP] Reusing existing session for thread ${threadId}, provider ${providerId}`);
                 existingSession.lastActiveAt = Date.now();
+                if (existingSession.warmOnly && !options.warmOnly) {
+                    // First real chat turn adopting a session warmed only for slash commands:
+                    // preserve its initial state ('fresh' or 'resumed') for this turn.
+                    existingSession.warmOnly = false;
+                } else if (!options.warmOnly) {
+                    existingSession.turnState = 'reused';
+                    existingSession.resumeFallback = undefined;
+                }
                 return existingSession.provider;
             }
         }
@@ -1233,6 +1489,21 @@ class ACPSessionManager {
         console.log(`[ACP] MCP Servers: ${config.mcpServers.length}`);
         console.log(`[ACP] Auth Method ID: ${config.authMethodId || 'none'}`);
         console.log(`[ACP] API Provider Env: ${config.apiProviderEnv ? 'configured' : 'none'}`);
+
+        // A reaped long-lived agent session is picked up (session/load or
+        // session/resume) rather than replaying the thread. If loading fails,
+        // startSession retries fresh, where the thin handoff applies.
+        let resumeSessionId: string | undefined;
+        const parked = this.parked.get(sessionKey);
+        if (parked) {
+            const command = config.agent?.command ?? config.command;
+            const profile = agentCapabilityProfileFor({ command });
+            if (options.allowResume !== false && profile.resumable && this.parkedCompatible(parked, config, secretsStamp)) {
+                resumeSessionId = parked.id;
+                console.log(`[ACP] Resuming parked session ${parked.id} for thread ${threadId}, provider ${providerId}`);
+            }
+            this.parked.delete(sessionKey);
+        }
 
         const launch = agentLaunch(config);
         const mcpServersConfig = convertMcpServersToACPFormat(config.mcpServers, { local: !launch.remote });
@@ -1276,6 +1547,7 @@ class ACPSessionManager {
             } as unknown as Parameters<typeof createACPProvider>[0]['initialize'],
             persistSession: true,
         };
+        if (resumeSessionId) (providerOptions as unknown as Record<string, unknown>).existingSessionId = resumeSessionId;
 
         // Add authMethodId if provided
         if (config.authMethodId) {
@@ -1321,6 +1593,9 @@ class ACPSessionManager {
             turnFile,
             secretsStamp,
             compactionMark,
+            ...(resumeSessionId ? { resumedSessionId: resumeSessionId } : {}),
+            turnState: resumeSessionId ? 'resumed' : 'fresh',
+            ...(options.warmOnly ? { warmOnly: true } : {}),
         };
 
         this.sessions.set(sessionKey, session);
@@ -1455,19 +1730,36 @@ class ACPSessionManager {
      * Returns the keys it reaped.
      */
     async reapIdleSessions(now: number = Date.now()): Promise<string[]> {
-        const { ttlMs, maxIdle } = this.idleLimits();
+        const settings = this.idleSettings();
+        const { maxIdle } = acpIdleLimitsFromSettings(settings);
+        const ttlMsFor = (session: ACPSession) =>
+            acpIdleTtlMsForSession(settings, session.providerId, session.config.agent?.command ?? session.config.command);
         const idle = [...this.sessions.entries()]
             .filter(([, s]) => s.activePrompts === 0)
             .map(([key, session]) => ({ key, session, lastActiveAt: session.lastActiveAt }))
             .sort((a, b) => a.lastActiveAt - b.lastActiveAt || a.session.createdAt.getTime() - b.session.createdAt.getTime() || a.key.localeCompare(b.key));
         if (idle.length === 0) return [];
 
-        const anyEligible = idle.some((e, index) => {
-            const idleFor = now - e.lastActiveAt;
-            const overCap = idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
-            return overCap || idleFor >= ttlMs;
-        });
-        if (!anyEligible) return [];
+        // Two phases on the same candidate snapshot: first the sessions past
+        // their own TTL, then a global LRU cap over only the still-warm
+        // survivors. Short-TTL sessions expiring must not make the cap evict a
+        // warm long-TTL (DSH) session that would have fit once they are gone.
+        const candidatesOf = (entries: typeof idle) => {
+            const out = new Map<string, { expired: boolean; overCap: boolean }>();
+            const survivors: typeof idle = [];
+            for (const e of entries) {
+                if (now - e.lastActiveAt >= ttlMsFor(e.session)) out.set(e.key, { expired: true, overCap: false });
+                else survivors.push(e);
+            }
+            survivors.forEach((e, index) => {
+                if (survivors.length - index > maxIdle && now - e.lastActiveAt >= ACP_MIN_IDLE_FOR_CAP_MS) {
+                    out.set(e.key, { expired: false, overCap: true });
+                }
+            });
+            return out;
+        };
+        const candidates = candidatesOf(idle);
+        if (candidates.size === 0) return [];
 
         const needsTable = idle.some(e => e.session.sessionBaseline !== undefined && acpAgentPid(e.session.provider) !== undefined);
         let trulyIdle = idle;
@@ -1475,8 +1767,7 @@ class ACPSessionManager {
             const table = await listProcessesDetailed();
             if (table.length > 0) {
                 trulyIdle = [];
-                for (let index = 0; index < idle.length; index++) {
-                    const entry = idle[index];
+                for (const entry of idle) {
                     const pid = acpAgentPid(entry.session.provider);
                     if (pid && entry.session.sessionBaseline) {
                         const baseline = await entry.session.sessionBaseline;
@@ -1484,7 +1775,7 @@ class ACPSessionManager {
                             const bg = backgroundProcesses(pid, baseline, table);
                             if (bg.length > 0) {
                                 const idleFor = now - entry.lastActiveAt;
-                                if (idleFor >= ttlMs || (idle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS)) {
+                                if (candidates.has(entry.key)) {
                                     console.log(
                                         `[ACP] Deferring idle reap of ${entry.key} (idle ${Math.round(idleFor / 1000)}s): ${bg.length} background process(es) still running (${formatBackgroundProcesses(bg)})`
                                     );
@@ -1499,14 +1790,24 @@ class ACPSessionManager {
         }
 
         const reaped: string[] = [];
-        trulyIdle.forEach(({ key, session, lastActiveAt }, index) => {
+        const finalCandidates = candidatesOf(trulyIdle);
+        trulyIdle.forEach(({ key, session, lastActiveAt }) => {
+            const candidate = finalCandidates.get(key);
+            if (!candidate) return;
             const idleFor = now - lastActiveAt;
-            const overCap = trulyIdle.length - index > maxIdle && idleFor >= ACP_MIN_IDLE_FOR_CAP_MS;
-            if (!overCap && idleFor < ttlMs) return;
             // Re-verify after any async process-table read: a prompt may have started
             // or another cleanup may have already disposed this session.
             if (this.sessions.get(key) !== session || session.activePrompts > 0 || session.lastActiveAt !== lastActiveAt) return;
-            console.log(`[ACP] Reaping idle agent ${key} (idle ${Math.round(idleFor / 1000)}s${overCap ? ', over idle cap' : ''})`);
+            console.log(`[ACP] Reaping idle agent ${key} (idle ${Math.round(idleFor / 1000)}s${candidate.overCap ? ', over idle cap' : ''})`);
+            // A long-lived resumable agent (DSH) parks its agent session id:
+            // next turn prefers session/resume or session/load, else fresh
+            // thin handoff, instead of replaying the thread.
+            const command = session.config.agent?.command ?? session.config.command;
+            const profile = agentCapabilityProfileFor({ command });
+            if (profile.resumable && profile.longLived && !session.config.ephemeral) {
+                const id = this.resumeIdOf(session);
+                if (id) this.parkSession(key, session, id);
+            }
             this.disposeSession(key, session);
             reaped.push(key);
         });
@@ -1599,6 +1900,7 @@ class ACPSessionManager {
     async cleanupSessionForProvider(threadId: string, providerId: string): Promise<void> {
         const sessionKey = this.getSessionKey(threadId, providerId);
         const session = this.sessions.get(sessionKey);
+        this.parked.delete(sessionKey);
 
         if (session) {
             console.log(`[ACP] Cleaning up session for thread ${threadId}, provider ${providerId}`);
@@ -1629,6 +1931,10 @@ class ACPSessionManager {
         for (const key of keysToDelete) {
             this.sessions.delete(key);
             this.commandUpdateListeners.delete(key);
+            this.parked.delete(key);
+        }
+        for (const [key, p] of [...this.parked.entries()]) {
+            if (p.threadId === threadId && p.providerId !== keepProviderId) this.parked.delete(key);
         }
 
         if (keysToDelete.length > 0) {
@@ -1650,6 +1956,7 @@ class ACPSessionManager {
         }
 
         this.sessions.clear();
+        this.parked.clear();
         if (this.reapTimer) {
             clearInterval(this.reapTimer);
             this.reapTimer = null;
@@ -1720,10 +2027,20 @@ class ACPSessionManager {
      * The session's initSession for a turn, failing at once with what went
      * wrong when the agent can't be spawned or exits before it is ready: the
      * SDK spawns it with stderr inherited and its connection waits on stdout,
-     * so the turn waited forever (Discord: tovelo). Other init errors are the
-     * caller's (the provider reconnects lazily in doStream).
+     * so the turn waited forever (Discord: tovelo). Returns the final active
+     * provider and true turn state (`fresh` | `resumed` | `reused`), retrying
+     * at most once with a fresh session when a parked `session/load` is
+     * rejected while keeping only sanitized diagnostics.
      */
-    async startSession(threadId: string, providerId: string): Promise<unknown> {
+    async startSession(threadId: string, providerId: string): Promise<AcpStartSessionResult> {
+        return this.startSessionInternal(threadId, providerId, { allowFreshRetry: true });
+    }
+
+    private async startSessionInternal(
+        threadId: string,
+        providerId: string,
+        opts: { allowFreshRetry: boolean; resumeFallback?: AcpResumeRejectionDiagnostic }
+    ): Promise<AcpStartSessionResult> {
         const sessionKey = this.getSessionKey(threadId, providerId);
         const session = this.sessions.get(sessionKey);
         if (!session) throw new Error(`No ACP session for thread ${threadId}`);
@@ -1731,9 +2048,46 @@ class ACPSessionManager {
         const init = session.provider.initSession();
         const exit = watchAcpAgentExit(session.provider, config.agent?.command ?? config.command);
         try {
-            return await Promise.race([init, exit.promise]);
+            const initResult = await Promise.race([init, exit.promise]);
+            if (opts.resumeFallback) session.resumeFallback = opts.resumeFallback;
+            return {
+                session: initResult,
+                provider: session.provider,
+                state: session.turnState,
+                ...(session.resumeFallback ? { resumeFallback: session.resumeFallback } : {}),
+            };
         } catch (error) {
-            if (!(error instanceof AcpAgentExitedError || error instanceof AcpAgentSpawnError)) throw error;
+            // A parked session that cannot be loaded/resumed (unsupported or
+            // stale id) falls back AT MOST ONCE to a fresh session, whose thin
+            // handoff replaces the old flatten replay.
+            if (opts.allowFreshRetry && session.resumedSessionId && !(error instanceof AcpAgentSpawnError)) {
+                const primaryDiag = sanitizeAcpErrorDiagnostic(error);
+                console.warn(
+                    `[ACP] Parked session resume rejected (${formatAcpErrorDiagnostic(primaryDiag)}) for ${sessionKey}; falling back to a fresh session`
+                );
+                const prevModelId = session.currentModelId;
+                const prevWarmOnly = session.warmOnly;
+                init.catch(() => {});
+                this.disposeSession(sessionKey, session);
+                try {
+                    await this.getOrCreateSession(threadId, providerId, config, { allowResume: false, warmOnly: prevWarmOnly });
+                } catch (recreateError) {
+                    throw new AcpResumeFallbackError(primaryDiag, recreateError);
+                }
+                if (prevModelId) this.setSessionModel(threadId, providerId, prevModelId);
+                return await this.startSessionInternal(threadId, providerId, {
+                    allowFreshRetry: false,
+                    resumeFallback: primaryDiag,
+                });
+            }
+            if (!(error instanceof AcpAgentExitedError || error instanceof AcpAgentSpawnError)) {
+                if (opts.resumeFallback) {
+                    init.catch(() => {});
+                    this.disposeSession(sessionKey, session);
+                    throw new AcpResumeFallbackError(opts.resumeFallback, error);
+                }
+                throw error;
+            }
             init.catch(() => {});
             this.disposeSession(sessionKey, session);
             let launch: AgentLaunch | undefined;
@@ -1756,10 +2110,84 @@ class ACPSessionManager {
                           stdinFirst: launch.stdinFirst,
                       })
                     : undefined);
-            throw new AcpAgentStartError(said ? `"${name}" failed to start: ${said}` : error.message);
+            const baseMsg = said ? `"${name}" failed to start: ${said}` : error instanceof Error ? error.message : String(error);
+            const fullMsg = opts.resumeFallback ? `${baseMsg} (after resume rejected: ${formatAcpErrorDiagnostic(opts.resumeFallback)})` : baseMsg;
+            throw new AcpAgentStartError(fullMsg, opts.resumeFallback);
         } finally {
             exit.dispose();
         }
+    }
+
+    /**
+     * Prepare an ACP session for a chat turn and build the language model from
+     * the final active provider (post-fallback if a parked `session/load` was
+     * rejected). Callers receive the final provider, its language model, and
+     * the true turn state (`fresh` | `resumed` | `reused`).
+     */
+    /** Bind active turn stage telemetry for the in-flight prompt (Module A). */
+    bindTurnTelemetry(threadId: string, providerId: string, telemetry: AcpTurnTelemetryTracker): void {
+        const session = this.sessions.get(this.getSessionKey(threadId, providerId));
+        if (!session) return;
+        session.activeTelemetry = telemetry;
+        const sid = this.resumeIdOf(session);
+        if (sid) telemetry.bindSession(sid);
+    }
+
+    /** Unbind active turn stage telemetry if it still matches this turn. */
+    unbindTurnTelemetry(threadId: string, providerId: string, telemetry: AcpTurnTelemetryTracker): void {
+        const session = this.sessions.get(this.getSessionKey(threadId, providerId));
+        if (session && session.activeTelemetry === telemetry) {
+            session.activeTelemetry = undefined;
+        }
+    }
+
+    async prepareTurnSession(
+        threadId: string,
+        providerId: string,
+        config: ACPSessionConfig,
+        modelId: string
+    ): Promise<PreparedAcpTurnSession> {
+        const prepStart = performance.now();
+        let provider = await this.getOrCreateSession(threadId, providerId, config);
+        let state: AcpSessionTurnState = this.getSession(threadId, providerId)?.turnState ?? 'fresh';
+        let resumeFallback: AcpResumeRejectionDiagnostic | undefined;
+
+        // Key the agent's reported context window (usage_update.size) to the model the
+        // gauge and compactor look up — Alma's id, before display-name normalization.
+        this.setSessionModel(threadId, providerId, modelId);
+
+        // Clean up other ACP sessions for this thread to free resources
+        await this.cleanupOtherProvidersForThread(threadId, providerId);
+        // go-bridge(turns) B102: Node runs this one (a retry of a Go turn), so the
+        // Go server's agent for the thread gives way.
+        await this.cleanupGoSessions(threadId);
+
+        try {
+            const started = await this.startSession(threadId, providerId);
+            provider = started.provider;
+            state = started.state;
+            resumeFallback = started.resumeFallback;
+        } catch (initError) {
+            // An agent that could not start, or a double failure after resume fallback:
+            // surface it so the caller never runs against a disposed provider.
+            if (initError instanceof AcpAgentStartError || initError instanceof AcpResumeFallbackError) throw initError;
+            const current = this.getSession(threadId, providerId);
+            if (current) {
+                provider = current.provider;
+                state = current.turnState;
+            }
+            console.error('[ACP] Error initializing session:', formatAcpErrorDiagnostic(sanitizeAcpErrorDiagnostic(initError)));
+            // Continue anyway - the session might still work via lazy connect
+        }
+
+        const sessionPrepMs = Math.max(0, Math.round(performance.now() - prepStart));
+        return {
+            provider,
+            model: provider.languageModel(),
+            state,
+            sessionPrepMs,
+            ...(resumeFallback ? { resumeFallback } : {}),
+        };
     }
 
     getSession(threadId: string, providerId: string): ACPSession | undefined {

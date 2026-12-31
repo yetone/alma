@@ -21,6 +21,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 )
 
@@ -210,6 +211,78 @@ func RenderProjectContext(ctx context.Context, db *sql.DB, threadID string, acp 
 		lines = append(lines, folders)
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// ThinProjectParts extracts ONLY the allowed project goal (brief/focus) and
+// enforced boundary (cfg.restricted) for a Go-only thin-prompt ACP turn (DSH),
+// reusing the exact isolated-thread and temporary-project suppression rules of
+// RenderProjectContext. Never returns full <project_card>, absolute paths,
+// folders, AGENTS.md, memory, preferred skills, collaborators, templates or
+// resume refs. Node twin: electron/projectCard.ts renderThinProjectParts.
+func ThinProjectParts(ctx context.Context, db *sql.DB, threadID string) (goal, boundary string, err error) {
+	if db == nil || threadID == "" {
+		return "", "", nil
+	}
+	wsID, err := threadWorkspaceID(ctx, db, threadID)
+	if err != nil || wsID == "" {
+		return "", "", err
+	}
+	ws, err := byID(ctx, db, wsID)
+	if err != nil {
+		return "", "", errTurnProjectNode
+	}
+	if ws == nil || ws.IsTemporary() {
+		return "", "", nil
+	}
+	card, err := parseCard(ws.obj.Val("projectCard"), nowISO())
+	if err != nil {
+		return "", "", err
+	}
+	p, _, err := storedJSON(ws.obj.Val("projectConfig"))
+	if err != nil {
+		return "", "", err
+	}
+	cfg, err := parseConfig(p)
+	if err != nil {
+		return "", "", err
+	}
+	var goalLines []string
+	if card != nil {
+		if s, _ := card.Val("brief").(string); s != "" {
+			goalLines = append(goalLines, "What this project is: "+s)
+		}
+		if s, _ := card.Val("focus").(string); s != "" {
+			goalLines = append(goalLines, "Current focus: "+s)
+		}
+	}
+	if cfg != nil {
+		if rs, ok := cfg.Val("restricted").(*jsonx.Object); ok && rs != nil {
+			var bits []string
+			for _, f := range []struct{ k, label string }{
+				{"tools", "tools"}, {"mcpServers", "MCP servers"}, {"models", "models"},
+				{"agents", "delegation agents"}, {"skills", "skills"},
+			} {
+				if l := strList(rs.Val(f.k)); len(l) > 0 {
+					bits = append(bits, f.label+": "+strings.Join(l, ", "))
+				}
+			}
+			if len(bits) > 0 {
+				boundary = "PROJECT BOUNDARY (enforced): only the following are available in this project — " + strings.Join(bits, "; ") + ". " +
+					"Subagents inherit this boundary. If the work genuinely needs more, say so and ask the user to adjust the project settings; do not try to route around it."
+			}
+		}
+	}
+	return strings.Join(goalLines, "\n"), boundary, nil
+}
+
+// RenderThinProjectContext builds the bounded, minimal project context allowed
+// in a Go-only thin-prompt ACP turn (DSH).
+func RenderThinProjectContext(ctx context.Context, db *sql.DB, threadID string) (string, error) {
+	goal, boundary, err := ThinProjectParts(ctx, db, threadID)
+	if err != nil {
+		return "", err
+	}
+	return agentprofile.FormatThinProjectContext(goal, boundary, agentprofile.MaxThinProjectContextRunes), nil
 }
 
 // ServeTurnProject answers the bridge.

@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "syntheticOnly": true,
+  "description": "Pure synthetic shared test vectors for DSH ACP Wave 2.1 (Modules A & B: V01..V12, V17..V18). Contains zero real user chat content.",
+  "sentinels": {
+    "secretToken": "SECRET_SENTINEL_TOKEN_999",
+    "bearerHeader": "Authorization: Bearer sk-sentinel-xyz-000",
+    "privatePrompt": "PRIVATE_PROMPT_SENTINEL_DO_NOT_LOG",
+    "toolArgSecret": "TOOL_ARG_JSON_SENTINEL_ALPHA",
+    "toolResultSecret": "TOOL_RESULT_JSON_SENTINEL_BETA",
+    "memorySentinel": "SYNTHETIC_MEMORY_ENTRY_SHOULD_NOT_APPEAR",
+    "skillSentinel": "synthetic-auto-skill-catalog-entry",
+    "activitySentinel": "SYNTHETIC_ACTIVITY_DIGEST_SHOULD_NOT_APPEAR",
+    "fileMemorySentinel": "SYNTHETIC_FILE_MEMORY_SHOULD_NOT_APPEAR"
+  },
+  "v01_fresh_plain": {
+    "turnId": "turn-v01",
+    "threadId": "thread-v01",
+    "sessionId": "sess-v01",
+    "source": "chat",
+    "timestamps": {
+      "turnAccepted": 1000,
+      "prepareDone": 1025,
+      "execStart": 1040,
+      "promptSent": 1100,
+      "firstEvent": 1350,
+      "firstText": 1350,
+      "firstVisible": 1370,
+      "done": 1800
+    },
+    "sessionPrepMs": 45,
+    "expected": {
+      "queuedMs": 40,
+      "prepareMs": 25,
+      "sessionPrepMs": 45,
+      "firstEventMs": 250,
+      "firstTextMs": 250,
+      "firstVisibleMs": 270,
+      "toolExecMs": null,
+      "toolCount": 0,
+      "permissionWaitMs": null,
+      "totalMs": 800,
+      "stopReason": "end_turn",
+      "observationComplete": true
+    }
+  },
+  "v02_resumed_1000_turns": {
+    "historyTurns": 500,
+    "currentUserText": "Synthetic V02 current turn request: verify zero historical replay.",
+    "expectedOutboundUserMessages": 1,
+    "expectedHistoricalReplayed": 0
+  },
+  "v03_reused_consecutive_users": {
+    "historicalUsers": [
+      "Synthetic historical user message 1",
+      "Synthetic historical user message 2",
+      "Synthetic historical user message 3"
+    ],
+    "currentUserText": "Synthetic V03 latest user message only.",
+    "expectedOutboundUserMessages": 1
+  },
+  "v06_context_only": {
+    "contextTokens": 120000,
+    "contextWindow": 1000000,
+    "hasReportedUsage": false,
+    "expectedUsageSource": "context_only",
+    "expectedBillingRows": 0
+  },
+  "v07_reported_and_context": {
+    "inputTokens": 100,
+    "outputTokens": 20,
+    "contextTokens": 120000,
+    "contextWindow": 1000000,
+    "hasReportedUsage": true,
+    "expectedUsageSource": "reported"
+  },
+  "v08_tool_first_parallel_union": {
+    "turnId": "turn-v08",
+    "threadId": "thread-v08",
+    "sessionId": "sess-v08",
+    "timestamps": {
+      "turnAccepted": 0,
+      "prepareDone": 10,
+      "execStart": 20,
+      "promptSent": 50,
+      "toolAStart": 100,
+      "toolAUpdate": 150,
+      "toolBStart": 200,
+      "toolAEnd": 500,
+      "toolBEnd": 600,
+      "firstText": 600050,
+      "firstVisible": 600070,
+      "done": 600200
+    },
+    "expected": {
+      "firstEventMs": 50,
+      "firstTextMs": 600000,
+      "firstVisibleMs": 600020,
+      "toolExecMs": 500,
+      "toolCount": 2,
+      "totalMs": 600200
+    }
+  },
+  "v09_permission_wait": {
+    "turnId": "turn-v09",
+    "threadId": "thread-v09",
+    "sessionId": "sess-v09",
+    "timestamps": {
+      "turnAccepted": 0,
+      "execStart": 10,
+      "promptSent": 20,
+      "permStart": 1000,
+      "permEnd": 91000,
+      "toolStart": 91050,
+      "toolEnd": 91550,
+      "firstText": 92020,
+      "done": 92500
+    },
+    "expected": {
+      "permissionWaitMs": 90000,
+      "toolExecMs": 500,
+      "toolCount": 1,
+      "firstTextMs": 92000,
+      "totalMs": 92500
+    }
+  },
+  "v10_cancel_no_text": {
+    "turnId": "turn-v10",
+    "threadId": "thread-v10",
+    "sessionId": "sess-v10",
+    "timestamps": {
+      "turnAccepted": 100,
+      "execStart": 110,
+      "promptSent": 130,
+      "toolStart": 230,
+      "cancelAt": 500
+    },
+    "expected": {
+      "firstEventMs": 100,
+      "firstTextMs": null,
+      "firstVisibleMs": null,
+      "toolExecMs": 270,
+      "toolCount": 1,
+      "stopReason": "cancelled",
+      "totalMs": 400
+    }
+  },
+  "v11_auto_injection_zero": {
+    "skillCount": 50,
+    "memoryCount": 100,
+    "activitySummary": "SYNTHETIC_ACTIVITY_DIGEST_SHOULD_NOT_APPEAR recent window activity",
+    "fileMemory": "SYNTHETIC_FILE_MEMORY_SHOULD_NOT_APPEAR notes",
+    "userText": "Synthetic V11 user prompt without automatic bloat."
+  },
+  "v12_unicode_and_boundaries": {
+    "titlePrefix": "中文标题🚀边界测试-",
+    "titleRepeatUnit": "测🧪",
+    "titleRepeatCount": 120,
+    "goalPrefix": "目标摘要🎯：",
+    "goalRepeatUnit": "汉🌟",
+    "goalRepeatCount": 420,
+    "projectBoundary": "PROJECT BOUNDARY (enforced): only tools [Read, Grep] and model [example-1m/test-model] are permitted. Never leak secrets or widen scope.",
+    "extraBoundaries": [
+      "READ-ONLY MODE: do not modify files or run mutating commands.",
+      "ISOLATION BOUNDARY: independent review turn; do not access cross-thread memory or sibling workspace state."
+    ],
+    "oversizedBoundaryRepeatCount": 220,
+    "oversizedBoundaryUnit": "安全边界🛡️不可截断！",
+    "budgets": {
+      "maxSystemTemplateCodePoints": 1024,
+      "maxThreadTitleCodePoints": 160,
+      "maxProjectGoalCodePoints": 600,
+      "maxHandoffCodePoints": 2400,
+      "softBoundaryBudgetCodePoints": 2000
+    }
+  },
+  "v18_non_dsh_acp": {
+    "legacyCommands": [
+      "codex-acp",
+      "claude-code-acp"
+    ]
+  }
+}

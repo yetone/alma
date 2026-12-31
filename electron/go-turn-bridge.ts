@@ -1095,6 +1095,9 @@ export function deserializeOutcome(raw: Record<string, unknown>, perfOffsetMs: n
         cacheWriteInputTokens: typeof raw.cacheWriteInputTokens === 'number' ? raw.cacheWriteInputTokens : undefined,
         ...(Array.isArray(raw.loadedTools) ? { loadedTools: raw.loadedTools.filter((s): s is string => typeof s === 'string') } : {}),
         ...(raw.usageRecordByGo === true ? { usageRecordByGo: true } : {}),
+        ...(raw.acpTelemetry && typeof raw.acpTelemetry === 'object'
+            ? { acpTelemetry: raw.acpTelemetry as StreamTurnOutcome['acpTelemetry'] }
+            : {}),
         ...(raw.archiveByGo === true ? { archiveByGo: true } : {}),
         ...(raw.titleByGo === true ? { titleByGo: { due: false } } : {}),
         ...(Array.isArray(raw.afterTurnByGo)
@@ -1235,6 +1238,7 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         systemPrompt: prepared.systemPrompt,
         systemWithCache: toWire(prepared.systemWithCache),
         effectiveSkillIds: prepared.effectiveSkillIds,
+        ...(prepared.autoSkillPicks && prepared.autoSkillPicks.length > 0 ? { autoSkillPicks: prepared.autoSkillPicks } : {}),
         turnStartedAtMs: prepared.turnStartedAtMs,
         autoCompactSettings: toWire(prepared.autoCompactSettings),
         contextWindow: prepared.contextWindow ?? null,
@@ -1286,6 +1290,8 @@ function preparedForWire(prepared: PreparedTurnRequest, perfOffsetMs: number, ap
         hermesToolMiddleware: prepared.hermesToolMiddleware === true,
         // B102: an ACP turn's agent (the Go server spawns it).
         ...(prepared.acp ? { acp: toWire(prepared.acp) } : {}),
+        // Wave 2.2: signed cross-bridge trigger isolation ownership stamp (P0-45 / V19).
+        ...(prepared.triggerStamp ? { triggerStamp: prepared.triggerStamp } : {}),
         ...(prepared.plugin ? { plugin: toWire(prepared.plugin) } : {}),
         /** performance.now() base turned into epoch ms (time-to-first-token is measured from it). */
         generationRequestedAtMs: prepared.generationRequestedAt + perfOffsetMs,

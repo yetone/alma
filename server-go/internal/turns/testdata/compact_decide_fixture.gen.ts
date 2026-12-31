@@ -1,12 +1,13 @@
-// Generates server-go/internal/turns/testdata/compact_decide_fixture.json:
+// Generates server-go/internal/turns/testdata/compact_decide_fixture.json.gz:
 // Node's decideTurnStartCompactionInNode (electron/turn-compact-decide.ts)
 // on the scenarios Go's TestCompactDecideMatchesNode replays. To regenerate,
 // copy this file to electron/compact-decide-fixture.gen.test.ts, run
-// `CD_FIXTURE_OUT=/abs/path.json npx vitest run electron/compact-decide-fixture.gen.test.ts`
-// (or take the JSON line between the CDFIXTURE markers).
+// `CD_FIXTURE_OUT=/abs/path.json.gz npx vitest run electron/compact-decide-fixture.gen.test.ts`
+// (a .gz path is written gzipped; any other path plain JSON).
 import { describe, it } from 'vitest';
 import type { UIMessage } from 'ai';
 import * as fs from 'node:fs';
+import * as zlib from 'node:zlib';
 import { decideTurnStartCompactionInNode, type TurnCompactDecideInput, type TurnCompactDecideRow } from './turn-compact-decide';
 
 const big = (n: number) => 'lorem ipsum dolor sit amet '.repeat(n);
@@ -124,8 +125,10 @@ function scenarios(): Array<{ name: string; input: TurnCompactDecideInput }> {
     // The measured row is not in the request (memory-rewritten history).
     const unanchored = anchored.filter(m => m.id !== 'a-a4');
     add('usage-no-anchor', base({ rows: rowsOf(anchored, { 'a-a4': { usage: usage(165000, 300) } }), messages: unanchored }));
-    // The last assistant has no usage: an earlier one does not count.
-    add('usage-last-assistant-unmeasured', base({ rows: rowsOf(anchored, { 'a-a3': { usage: usage(190000, 300) } }), messages: anchored }));
+    // The last assistant has no usage (a locally rendered notice): the newest
+    // earlier measured usage on this context still anchors, and the unmeasured
+    // rows after it count as appended estimate.
+    add('usage-anchor-past-unmeasured', base({ rows: rowsOf(anchored, { 'a-a3': { usage: usage(190000, 300) } }), messages: anchored }));
 
     const thrashRows = rowsOf(anchored, { 'a-a4': { usage: usage(170000, 300) } });
     add('thrash-verify-still-over', base({ rows: thrashRows, messages: anchored, thrash: 'verify' }));
@@ -301,13 +304,46 @@ function scenarios(): Array<{ name: string; input: TurnCompactDecideInput }> {
             thrash: 'verify',
         })
     );
+    // Synthetic DSH history with an ACP context-only measurement followed
+    // by two notices. The estimated size exceeds the compaction threshold,
+    // while the measured occupancy plus the new messages stays below it.
+    const dshMsgs = [
+        { id: 'dsh-u-history', role: 'user', parts: [{ type: 'text', text: '日'.repeat(100_000) }] },
+        { id: 'dsh-a-usage', role: 'assistant', parts: [{ type: 'text', text: 'Check finished' }] },
+        { id: 'dsh-a-email-1', role: 'assistant', parts: [{ type: 'text', text: '**Email from notice@example.com:** Automated sync finished; synced file is 0 bytes' }] },
+        { id: 'dsh-a-email-2', role: 'assistant', parts: [{ type: 'text', text: '**Email from team@example.com:** Daily statistics ready' }] },
+        { id: 'dsh-u-now', role: 'user', parts: [{ type: 'text', text: 'Start a session and check the latest sample' }] },
+    ] as UIMessage[];
+    add(
+        'dsh-notice-after-usage-anchor',
+        base({
+            threadId: 'thread-dsh-notice',
+            rows: rowsOf(dshMsgs, {
+                'dsh-a-usage': { usage: { contextTokens: 28456 } },
+            }),
+            messages: dshMsgs,
+            systemPrompt: 'You are Alma.',
+            toolDefinitionTokens: 1200,
+            fixedOverheadTokens: 1500,
+            contextWindow: 100_000,
+            threshold: 50,
+            configuredKeepRecentMessages: 4,
+            wireRatio: 2.17,
+        })
+    );
     return out;
 }
 
 describe('compact-decide fixture', () => {
     it('records', () => {
         const out = scenarios().map(({ name, input }) => ({ name, input, output: JSON.stringify(decideTurnStartCompactionInNode(input)) }));
-        if (process.env.CD_FIXTURE_OUT) fs.writeFileSync(process.env.CD_FIXTURE_OUT, JSON.stringify(out, null, 1));
+        if (process.env.CD_FIXTURE_OUT) {
+            const text = JSON.stringify(out, null, 1);
+            fs.writeFileSync(
+                process.env.CD_FIXTURE_OUT,
+                process.env.CD_FIXTURE_OUT.endsWith('.gz') ? zlib.gzipSync(text, { level: 9 }) : text
+            );
+        }
         console.log('CDFIXTURE-BEGIN');
         console.log(JSON.stringify(out));
         console.log('CDFIXTURE-END');

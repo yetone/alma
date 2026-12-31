@@ -44,8 +44,11 @@ type turnUsage struct {
 }
 
 // usageRecordOwed is finalizeTurn's condition for the deferred save:
-// totalUsage is there and postGenMetadata.usage was set (a usage number, or
-// a first-token / last-stream time to derive a duration from).
+// totalUsage carries at least one reported token count. First-token and
+// last-stream times are kept in the message metadata for latency diagnostics
+// but are not billing: a turn whose agent reported no usage (DSH ACP answers
+// prompts with only { stopReason } and usage_update { used, size }) must not
+// write a fabricated all-zero usage_records row.
 func usageRecordOwed(o *nodebridge.TurnOutcome) (*turnUsage, bool) {
 	if o == nil || o.MessageStorageID == "" || len(o.TotalUsage) == 0 || string(o.TotalUsage) == "null" {
 		return nil, false
@@ -56,7 +59,7 @@ func usageRecordOwed(o *nodebridge.TurnOutcome) (*turnUsage, bool) {
 	}
 	nums := u.InputTokens != nil || u.OutputTokens != nil || u.TotalTokens != nil ||
 		u.OutputTokenDetails.ReasoningTokens != nil || u.InputTokenDetails.CacheReadTokens != nil || o.CacheWriteInputTokens != nil
-	return &u, nums || o.FirstTokenAtMs != nil || o.LastStreamAtMs != nil
+	return &u, nums
 }
 
 func orZero(v *float64) float64 {

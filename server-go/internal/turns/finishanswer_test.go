@@ -103,3 +103,22 @@ func TestFinishAnswerUsesACPContextTokens(t *testing.T) {
 		t.Fatalf("unexpected overflow with ACPContextTokens=159870: %s", jsonx.Marshal(a.usageOverflow))
 	}
 }
+
+func TestFinishAnswerContextOnlyDSH(t *testing.T) {
+	p := &nodebridge.TurnPrepareResponse{
+		ThreadID:            "th1",
+		ProviderID:          "dsh",
+		ModelID:             "example-1m/test-model",
+		AutoCompactSettings: json.RawMessage(`{"enabled":true,"threshold":50}`),
+		GoEntered:           &nodebridge.TurnEnteredFacts{Source: "chat", HasSource: true},
+	}
+	tr := &turn{r: &Runner{}, p: p, finIngredients: &nodebridge.TurnFinalizeResponse{PerfOffsetMs: fptr(0), GenerationRequestedAt: fptr(0)}}
+	o := &nodebridge.TurnOutcome{MessageStorageID: "a1", ACPContextTokens: 28_456}
+	a := tr.buildFinishAnswer(o, false, &FinishFacts{Window: 100_000, MaxOut: fptr(32_000)})
+	if a.usageWhy != "" {
+		t.Fatalf("context-only usage refused: %s", a.usageWhy)
+	}
+	if got := string(jsonx.Marshal(a.usageUpdate)); got != `{"threadId":"th1","usagePercent":28.5,"totalTokens":28456,"contextWindow":100000}` {
+		t.Fatalf("usageUpdate = %s", got)
+	}
+}

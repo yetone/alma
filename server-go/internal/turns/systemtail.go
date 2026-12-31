@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/activity/activityhint"
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -59,11 +60,20 @@ func hashSystemPrompt(system string) string {
 func applySystemTailInGo(p *nodebridge.TurnPrepareResponse) {
 	tail := p.SystemTailInGo
 	p.SystemTailInGo = nil
-	if tail.Activity {
-		p.SystemPrompt += "\n\n" + activityhint.Capability()
+	skipTail := false
+	if p.ACP != nil && agentprofile.ForCommand(p.ACP.Config.Command, p.ACP.AcpCommand).ThinPrompt {
+		// Never append generic activity/QuickChat templates after a thin prompt.
+		if strings.Contains(p.SystemPrompt, "owns its context") {
+			skipTail = true
+		}
 	}
-	if tail.QuickChat {
-		p.SystemPrompt += HummingbirdGuidance
+	if !skipTail {
+		if tail.Activity {
+			p.SystemPrompt += "\n\n" + activityhint.Capability()
+		}
+		if tail.QuickChat {
+			p.SystemPrompt += HummingbirdGuidance
+		}
 	}
 	hash := hashSystemPrompt(p.SystemPrompt)
 	p.SystemHashInGo = hash

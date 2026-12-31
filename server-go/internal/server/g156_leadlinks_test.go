@@ -154,7 +154,7 @@ func TestG156LeadLinksNodeSource(t *testing.T) {
 		"        return { etag, ...body };",
 		"        return { ref: (v as string).trim(), p };",
 		"        return this.store.leads[ref];",
-		"        const title = p?.kind === 'alma' ? this.host.thread(p.threadId)?.title || l.title : l.title;\n        return {\n            ref: l.ref,\n            title,\n            goal: l.goal,\n            active: l.active,\n            createdAt: l.createdAt,\n            open: openOf(l.ref, p?.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null),\n        };",
+		"        const title = p?.kind === 'alma' ? this.host.thread(p.threadId)?.title || l.title : l.title;\n        return {\n            ref: l.ref,\n            title,\n            goal: l.goal,\n            active: l.active,\n            createdAt: l.createdAt,\n            open: openOf(l.ref, p?.kind === 'herdr' && p.computerId ? this.computerLabel(p.computerId) : null),\n            ...(l.reportFailure ? { reportFailure: l.reportFailure } : {}),\n        };",
 		"if ((raw.version as number) !== 2) for (const l of Object.values(store.leads)) if (l.ref.startsWith('herdr:')) l.active = false;",
 		"const store: Store = { version: 2, leads: raw.leads, handoffs: Array.isArray(raw.handoffs) ? raw.handoffs : [] };",
 	} {

@@ -128,6 +128,12 @@ func (s *Service) generate(threadID string, model any, text any, reasoningEffort
 	um.Set("parts", []any{part})
 	meta := jsonx.NewObject()
 	set(meta, "sentAtTimeZone", optStr(s.tz))
+	set(meta, "automated", true)
+	set(meta, "triggerIntent", "cron_task")
+	set(meta, "triggerContentKind", "cron")
+	if gen.runID != "" {
+		set(meta, "triggerEventId", "cron:"+gen.runID)
+	}
 	set(meta, "cronRunId", optStr(gen.runID))
 	set(meta, "cronAttemptId", optStr(gen.attemptID))
 	d := jsonx.NewObject()

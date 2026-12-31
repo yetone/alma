@@ -184,7 +184,7 @@ func TestMeasureSkillsCacheStability(t *testing.T) {
 				t.Fatalf("turn %d head failed: %s", i+1, why)
 			}
 
-			ids, _ := turnprep.SkillsAnswer(skAnsObj)
+			ids, _, _ := turnprep.SkillsAnswer(skAnsObj)
 			reqTools := turnprep.SkillsRequired(skAnsObj)
 			autoTools, pickedTools := turnprep.SkillsAutoTools(skAnsObj)
 

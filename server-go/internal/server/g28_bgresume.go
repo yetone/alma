@@ -507,6 +507,8 @@ func (s *Server) startBgResume(threadID string, items []bgCompletion) bool {
 	meta := jsonx.NewObject()
 	meta.Set("source", "background-resume")
 	meta.Set("automated", true)
+	meta.Set("triggerIntent", "background_resume")
+	meta.Set("triggerContentKind", "background_resume")
 	data := jsonx.NewObject()
 	data.Set("threadId", threadID)
 	data.Set("model", model)

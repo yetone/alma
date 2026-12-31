@@ -41,6 +41,9 @@ import (
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/ai/providerutils"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/acptelemetry"
+	"github.com/yetone/alma/server-go/internal/agentprofile"
+	"github.com/yetone/alma/server-go/internal/triggerisolation"
 	"github.com/yetone/alma/server-go/internal/compaction"
 	"github.com/yetone/alma/server-go/internal/hermes"
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -227,6 +230,11 @@ type Runner struct {
 	// ACP (B102), when it returns non-nil, runs ACP turns' agents in Go
 	// (acphost.Host); a prepared turn with an ACP config needs it.
 	ACP func() ACPHost
+	// OnTriggerStamp (Wave 2.2 / Wave 3.2 P0) verifies a cross-bridge Node
+	// TriggerStamp sent on turn_run (P0-45 / V19): deduplicates trigger-policy
+	// accounting by eventId, and execution strictly by (eventId, turnID) so
+	// legitimate retries with a new turnID NEVER get dropped.
+	OnTriggerStamp func(stamp *triggerisolation.BridgeStamp, turnID string) (duplicate bool)
 	// Remote is the Go server's remote daemon client (remotehosts.Daemons)
 	// for the file tools in a remote workspace (native_remote.go). nil: Node
 	// runs them.
@@ -757,6 +765,18 @@ func (r *Runner) startWith(pp *nodebridge.TurnPrepareResponse, err error, claim 
 	}
 	if f, ok := r.retryFacts.LoadAndDelete(p.ThreadID); ok && err == nil && p.Retry != nil && p.GoEntered == nil {
 		p.GoEntered = f.(*nodebridge.TurnEnteredFacts)
+	}
+	if err == nil && p.TriggerStamp != nil && r.OnTriggerStamp != nil {
+		if r.OnTriggerStamp(p.TriggerStamp, p.TurnID) {
+			log.Printf("[turns] duplicate cross-bridge trigger frame event=%s turn=%s suppressed (owner=%s)", p.TriggerStamp.EventID, p.TurnID, p.TriggerStamp.Owner)
+			r.mu.Lock()
+			_, alreadyRunning := r.turns[p.TurnID]
+			r.mu.Unlock()
+			if !alreadyRunning && p.TurnID != "" && claim == nil && r.Bridge != nil {
+				go r.finishError(p.TurnID, &nodebridge.TurnError{Message: "duplicate trigger frame suppressed", Name: "DuplicateTriggerFrameError"}, nil)
+			}
+			return false
+		}
 	}
 	if err != nil || p.TurnID == "" {
 		log.Printf("[turns] bad turn_run: %v", err)
@@ -1662,6 +1682,27 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 	baseHeaders := turnHeaders(p)
 	supportsFast := slices.Contains(p.ModelServiceTiers, "priority") || baseHeaders["x-alma-service-tier"] != ""
 	initialFastVal, initialFastSet := t.threadFastNow()
+	var activeStageTel *acptelemetry.TurnTelemetry
+	var activeStageUnbind func()
+	defer func() {
+		if activeStageUnbind != nil {
+			activeStageUnbind()
+			activeStageUnbind = nil
+		}
+		if activeStageTel != nil && activeStageTel.Finalized() == nil {
+			reason := "error"
+			if t.isAborted() {
+				reason = "cancelled"
+			} else if t.ctx.Err() != nil {
+				if errors.Is(t.ctx.Err(), context.DeadlineExceeded) {
+					reason = "timeout"
+				} else {
+					reason = "cancelled"
+				}
+			}
+			activeStageTel.Finish(reason)
+		}
+	}()
 	for {
 		compaction.startCall()
 		current = dropHollowAssistantModelMessages(stripUnpersistedResponseItemIDs(current, statelessKeys))
@@ -1684,18 +1725,74 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			stopWhen = append(stopWhen, limits.reached)
 		}
 		streamCtx := iterCtx
+		var stageTel *acptelemetry.TurnTelemetry
 		if acpHost != nil {
 			// A fresh agent session gets the whole history flattened into one
 			// prompt: keep the replay within budget (acp-replay-budget.ts).
-			window := 0
-			if p.ContextWindow != nil {
-				window = int(*p.ContextWindow)
+			profile := agentprofile.Legacy
+			fresh := false
+			dshThinOn := t.dshThinPromptEnabled()
+			if p.ACP != nil {
+				profile = agentprofile.ForCommand(p.ACP.Config.Command, p.ACP.AcpCommand)
+				if f, ok := acpHost.(acpSessionFreshness); ok {
+					fresh = f.ACPSessionFresh(p.ThreadID, p.ProviderID)
+				}
 			}
-			// agy also cuts any prompt past ~192 KB, newest text first to go.
-			maxBytes := acpsession.ReplayBudgetBytes(acpsession.IsAgyCommand(p.ACP.AcpCommand), p.SystemPrompt)
-			if replay := acpsession.BoundReplayMessagesWithin(current, acpsession.ReplayBudgetTokens(window), maxBytes, 0); replay.Changed {
-				log.Printf("[ACP] Bounded the history replay: %d oldest messages left out, %d parts clipped", replay.OmittedMessages, replay.ClippedParts)
-				turnMessages = replay.Messages
+			if profile.Replay == agentprofile.ReplayThinHandoff && dshThinOn {
+				if fresh {
+					// DSH cold start or parked resume->session/new fallback: thin
+					// handoff (<= 2400 runes, zero tool JSON) + current user turn.
+					turnMessages = acpsession.ThinHandoffMessages(current, t.threadTitleNow())
+					log.Printf("[ACP] Fresh %s session: thin handoff replaces full history replay", profile.ID)
+				} else {
+					// Resumed or reused DSH session: send ONLY the single current user
+					// turn (0 historical messages replayed).
+					turnMessages = acpsession.CurrentUserTurnMessages(current)
+				}
+			} else {
+				window := 0
+				if p.ContextWindow != nil {
+					window = int(*p.ContextWindow)
+				}
+				// agy also cuts any prompt past ~192 KB, newest text first to go.
+				maxBytes := acpsession.ReplayBudgetBytes(acpsession.IsAgyCommand(p.ACP.AcpCommand), p.SystemPrompt)
+				if replay := acpsession.BoundReplayMessagesWithin(current, acpsession.ReplayBudgetTokens(window), maxBytes, 0); replay.Changed {
+					log.Printf("[ACP] Bounded the history replay: %d oldest messages left out, %d parts clipped", replay.OmittedMessages, replay.ClippedParts)
+					turnMessages = replay.Messages
+				}
+			}
+			// Module A: bind single-turn stage telemetry when chat.dshStageTelemetry is on.
+			if t.dshStageTelemetryEnabled() {
+				profName := "legacy"
+				if profile.ID == "dsh" {
+					profName = "dsh"
+				}
+				src := ""
+				if p.ACP != nil {
+					src = p.ACP.Source
+				}
+				stageTel = acptelemetry.NewTurnTelemetry(acptelemetry.Meta{
+					TurnID:   p.TurnID,
+					Attempt:  1,
+					Runtime:  "go",
+					Profile:  profName,
+					Source:   src,
+					ThreadID: p.ThreadID,
+				}, nil)
+				stageTel.Mark(acptelemetry.StageExecStart)
+				if activeStageUnbind != nil {
+					activeStageUnbind()
+					activeStageUnbind = nil
+				}
+				activeStageTel = stageTel
+				if sh, ok := acpHost.(acpStageHost); ok {
+					if prepMs, outcome, fallback, hasPrep := sh.LastSessionPrep(p.ThreadID, p.ProviderID); hasPrep {
+						stageTel.SetSessionPrep(&prepMs, outcome, fallback)
+					}
+					sh.BindStageTelemetry(p.ThreadID, p.ProviderID, stageTel)
+					boundTel := stageTel
+					activeStageUnbind = func() { sh.UnbindStageTelemetry(p.ThreadID, p.ProviderID, boundTel) }
+				}
 			}
 			// One step: the agent runs its own tool loop.
 			stopWhen = []ai.StopCondition{func(steps []*ai.StepResult) bool { return len(steps) >= 1 }}
@@ -2116,6 +2213,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 			now := epochMsFine(time.Now())
 			if msg.Role == "assistant" && firstTok == nil && hasUserVisibleOutput(eff) {
 				firstTok = &now
+				if stageTel != nil {
+					stageTel.NoteVisible(acptelemetry.Scope{ThreadID: p.ThreadID})
+				}
 			}
 			nowCopy := now
 			lastStr = &nowCopy
@@ -2539,11 +2639,17 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 		// streamTurn reads this iteration's result only: the last step's
 		// usage (else result.usage), and result.providerMetadata (the final
 		// step's) for Anthropic's cache-write tokens.
+		hasReportedUsage := false
 		if len(steps) > 0 {
-			if b, err := json.Marshal(steps[len(steps)-1].Usage); err == nil {
+			u := steps[len(steps)-1].Usage
+			hasReportedUsage = usageHasReportedTokens(u)
+			if b, err := json.Marshal(u); err == nil {
 				out.TotalUsage = b
 			}
 			out.CacheWriteInputTokens = cacheWriteTokens(steps[len(steps)-1].ProviderMetadata)
+			if out.CacheWriteInputTokens != nil && *out.CacheWriteInputTokens > 0 {
+				hasReportedUsage = true
+			}
 			all := make([]*jsjson.Object, 0, len(steps))
 			for _, s := range steps {
 				o := jsjson.Obj("finishReason", s.FinishReason)
@@ -2560,12 +2666,42 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 				out.AllSteps = b
 			}
 		} else if u, ok := awaitUsage(result); ok {
+			hasReportedUsage = usageHasReportedTokens(u)
 			if b, err := json.Marshal(u); err == nil {
 				out.TotalUsage = b
 			}
 		}
+		if acpHost != nil && stageTel != nil {
+			if activeStageUnbind != nil {
+				activeStageUnbind()
+				activeStageUnbind = nil
+			}
+			win := 0
+			if p.ContextWindow != nil {
+				win = int(*p.ContextWindow)
+			}
+			stageTel.NoteUsage(hasReportedUsage, out.ACPContextTokens, win, acptelemetry.Scope{ThreadID: p.ThreadID})
+			reason := "end_turn"
+			if t.isAborted() {
+				reason = "cancelled"
+			} else if out.TurnEndReason != nil && *out.TurnEndReason != "" {
+				reason = *out.TurnEndReason
+			}
+			rec := stageTel.Finish(reason)
+			activeStageTel = nil
+			if b, merr := json.Marshal(rec); merr == nil {
+				out.ACPTelemetry = b
+			}
+		}
 		return out, nil
 	}
+}
+
+func usageHasReportedTokens(u ai.Usage) bool {
+	pos := func(p *int) bool { return p != nil && *p > 0 }
+	return pos(u.InputTokens) || pos(u.OutputTokens) || pos(u.TotalTokens) ||
+		pos(u.InputTokenDetails.NoCacheTokens) || pos(u.InputTokenDetails.CacheReadTokens) || pos(u.InputTokenDetails.CacheWriteTokens) ||
+		pos(u.OutputTokenDetails.TextTokens) || pos(u.OutputTokenDetails.ReasoningTokens)
 }
 
 // turnSource returns the best-known source tag for this turn (Go-entered
@@ -3992,6 +4128,54 @@ func turnHeaders(p *nodebridge.TurnPrepareResponse) map[string]string {
 		h[k] = v
 	}
 	return h
+}
+
+// dshThinPromptEnabled reads chat.dshThinPrompt (defaults to true).
+func (t *turn) dshThinPromptEnabled() bool {
+	raw := t.appSettingsJSON()
+	return agentprofile.DshThinPromptEnabled(raw)
+}
+
+// dshStageTelemetryEnabled reads chat.dshStageTelemetry (defaults to true).
+func (t *turn) dshStageTelemetryEnabled() bool {
+	raw := t.appSettingsJSON()
+	return acptelemetry.EnabledFromSettings(raw)
+}
+
+func (t *turn) appSettingsJSON() []byte {
+	if t.r == nil || t.r.DB == nil {
+		return nil
+	}
+	db := t.r.DB()
+	if db == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stepsTimeout)
+	defer cancel()
+	var raw string
+	if err := db.QueryRowContext(ctx, `SELECT settings_data FROM app_settings WHERE id = 'default'`).Scan(&raw); err != nil {
+		return nil
+	}
+	return []byte(raw)
+}
+
+// threadTitleNow reads chat_threads.title for the same thread ("" when absent)
+// so a Go cold-start DSH thin handoff carries the thread title.
+func (t *turn) threadTitleNow() string {
+	if t.r == nil || t.r.DB == nil || t.p == nil || t.p.ThreadID == "" {
+		return ""
+	}
+	db := t.r.DB()
+	if db == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), stepsTimeout)
+	defer cancel()
+	var title sql.NullString
+	if err := db.QueryRowContext(ctx, `SELECT title FROM chat_threads WHERE id = ? LIMIT 1`, t.p.ThreadID).Scan(&title); err != nil || !title.Valid {
+		return ""
+	}
+	return strings.TrimSpace(title.String)
 }
 
 // threadFastNow reads chat_threads.fast_mode (0/1/NULL) so a mid-turn Fast

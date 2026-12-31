@@ -165,22 +165,15 @@ func contextUsedOf(notification *jsjson.Object) (int, bool) {
 // larger sum is scaled down to it, keeping the cache split; the sum itself
 // goes along as Spent, for the usage records (X: @Karmiator, whose Codex
 // turns were counted at a twentieth of what they had used).
+//
+// A PromptResponse with no usage (DSH's ACP bridge answers only
+// { stopReason } and sends usage_update { used, size } for context) must
+// stay empty: `used` is context occupancy, not billed input tokens, and
+// turning it into InputTokens fabricated input with zero output/cache for
+// every DSH turn. The context gauge reads contextUsed on its own.
 func withContextUsed(u *provider.Usage, used int) *provider.Usage {
-	if used <= 0 {
+	if u == nil || u.InputTokens.Total == nil || used <= 0 {
 		return u
-	}
-	if u == nil || u.InputTokens.Total == nil {
-		c := provider.Usage{}
-		if u != nil {
-			c = *u
-		}
-		if c.OutputTokens.Total == nil {
-			out := 0
-			c.OutputTokens.Total = &out
-		}
-		total, noCache, read, write := used, used, 0, 0
-		c.InputTokens = provider.InputTokens{Total: &total, NoCache: &noCache, CacheRead: &read, CacheWrite: &write}
-		return &c
 	}
 	if *u.InputTokens.Total <= used {
 		return u

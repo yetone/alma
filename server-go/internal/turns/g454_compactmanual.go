@@ -166,12 +166,14 @@ func manualOriginal(est float64, rows []any) float64 {
 		if usage == nil {
 			continue
 		}
+		// contextTokens is the first-class measured anchor; inputTokens is the
+		// fallback only when it is absent.
+		if held, _ := usage.Val("contextTokens").(float64); held > 0 {
+			return held
+		}
 		in, _ := usage.Val("inputTokens").(float64)
 		if in == 0 {
 			continue
-		}
-		if held, _ := usage.Val("contextTokens").(float64); held > 0 {
-			return held
 		}
 		out, _ := usage.Val("outputTokens").(float64)
 		return in + out

@@ -86,8 +86,8 @@ export function laterToolsBlock(tools: string[] | undefined): string {
 export function heldContext(metadata: unknown[]): number {
     let held = 0;
     for (const raw of metadata) {
-        const m = raw as { usage?: { inputTokens?: unknown } | null; loadedTools?: unknown; isCompacted?: unknown } | null | undefined;
-        const input = m?.usage?.inputTokens;
+        const m = raw as { usage?: { inputTokens?: unknown; contextTokens?: unknown } | null; loadedTools?: unknown; isCompacted?: unknown } | null | undefined;
+        const input = m?.usage?.contextTokens ?? m?.usage?.inputTokens;
         if (typeof input === 'number' && input > 0) held = Array.isArray(m?.loadedTools) && !m?.isCompacted ? input : 0;
     }
     return held;

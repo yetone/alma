@@ -24,12 +24,12 @@ func TestBuildSelectionsBytes(t *testing.T) {
 		t.Fatal(why)
 	}
 	names := map[string]string{"s1": "One"}
-	got := string(jsonx.Marshal(BuildSelections([]string{"Bash", "Read"}, true, []string{"s1", "s2"}, func(id string) string { return names[id] }, mem)))
-	want := `{"autoSelectedTools":["Bash","Read"],"autoSelectedSkills":["s1","s2"],"autoSelectedSkillNames":["One","s2"],"usedMemories":[{"id":"m1","content":"x<y","type":"used"}]}`
+	got := string(jsonx.Marshal(BuildSelections([]string{"Bash", "Read"}, true, []string{"s1", "s2"}, []string{"s1"}, func(id string) string { return names[id] }, mem)))
+	want := `{"autoSelectedTools":["Bash","Read"],"autoSelectedSkills":["s1","s2"],"autoSelectedSkillNames":["One","s2"],"autoSkillPicks":["s1"],"usedMemories":[{"id":"m1","content":"x<y","type":"used"}]}`
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-	if got := string(jsonx.Marshal(BuildSelections([]string{"Bash"}, false, nil, nil, []any{}))); got != `{}` {
+	if got := string(jsonx.Marshal(BuildSelections([]string{"Bash"}, false, nil, nil, nil, []any{}))); got != `{}` {
 		t.Fatalf("empty: %s", got)
 	}
 }
@@ -44,8 +44,11 @@ func TestSelectionAnswers(t *testing.T) {
 	if _, why := MemoryAnswer(nil); why == "" {
 		t.Fatal("absent built")
 	}
-	if ids, why := SkillsAnswer(parseObj(t, `{"result":{"skillIds":[],"prompt":""}}`)); why != "" || ids == nil {
-		t.Fatalf("skills: %v %q", ids, why)
+	if ids, auto, why := SkillsAnswer(parseObj(t, `{"result":{"skillIds":[],"autoSkillPicks":["a"],"prompt":""}}`)); why != "" || ids == nil || len(auto) != 1 || auto[0] != "a" {
+		t.Fatalf("skills: %v %v %q", ids, auto, why)
+	}
+	if ids, auto, why := SkillsAnswer(parseObj(t, `{"result":{"skillIds":[],"prompt":""}}`)); why != "" || ids == nil || auto == nil || len(auto) != 0 {
+		t.Fatalf("skills without auto picks: %v %v %q", ids, auto, why)
 	}
 	keys, auto, why := KeysAnswer(parseObj(t, `{"result":{"effectiveToolKeys":["Bash"]}}`), []any{"__auto__"})
 	if why != "" || !auto || len(keys) != 1 {

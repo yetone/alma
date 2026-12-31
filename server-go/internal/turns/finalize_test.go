@@ -160,6 +160,38 @@ func TestFinalizePostGenACPContextTokens(t *testing.T) {
 	}
 }
 
+func TestFinalizePostGenContextOnlyUsage(t *testing.T) {
+	zero := 0.0
+	resp := &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &zero, GenerationRequestedAt: &zero}
+	o := &nodebridge.TurnOutcome{ACPContextTokens: 28_456}
+	post, err := (&turn{}).postGenMetadata(o, resp, finalizeObj(t, `{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := mergeMessageMetadata(nil, post)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(jsonx.Marshal(merged))
+	if !strings.Contains(got, `"contextTokens":28456`) || strings.Contains(got, `"inputTokens"`) {
+		t.Fatalf("context-only metadata: %s", got)
+	}
+}
+
+func TestFinalizePostGenAutoSkillPicks(t *testing.T) {
+	zero := 0.0
+	resp := &nodebridge.TurnFinalizeResponse{PerfOffsetMs: &zero, GenerationRequestedAt: &zero}
+	sel := finalizeObj(t, `{"autoSelectedTools":["Bash"],"autoSelectedSkills":["s1","always"],"autoSelectedSkillNames":["One","Always"],"autoSkillPicks":["s1"],"usedMemories":[{"id":"m1","content":"x","type":"used"}]}`)
+	post, err := (&turn{}).postGenMetadata(&nodebridge.TurnOutcome{}, resp, sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"autoSelectedTools":["Bash"],"autoSelectedSkills":["s1","always"],"autoSelectedSkillNames":["One","Always"],"autoSkillPicks":["s1"],"usedMemories":[{"id":"m1","content":"x","type":"used"}]}`
+	if got := string(jsonx.Marshal(post)); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
 // Regression (Discord 1582295335018176513): when stream row writes failed
 // mid-turn leaving SQLite frozen at step 1, finalizeGo must adopt the latest
 // in-memory snapshot instead of overwriting the completed multi-step reply with

@@ -9,6 +9,7 @@ import (
 	"github.com/yetone/alma/server-go/ai"
 	"github.com/yetone/alma/server-go/ai/provider"
 	"github.com/yetone/alma/server-go/internal/acpsession"
+	"github.com/yetone/alma/server-go/internal/acptelemetry"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
@@ -54,6 +55,20 @@ type acpSteerCanceller interface {
 // read the latest matching usage_update.used for the most recent ACP turn.
 type acpContextUsedReader interface {
 	TurnContextUsed(threadID, providerID string) int
+}
+
+// acpSessionFreshness is an optional capability on ACPHost (*acphost.Host):
+// no live or parked session exists, so the next GetOrCreate is fresh.
+type acpSessionFreshness interface {
+	ACPSessionFresh(threadID, providerID string) bool
+}
+
+// acpStageHost is an optional capability on ACPHost (*acphost.Host) for Module A
+// stage latency telemetry.
+type acpStageHost interface {
+	BindStageTelemetry(threadID, providerID string, tel *acptelemetry.TurnTelemetry)
+	UnbindStageTelemetry(threadID, providerID string, tel *acptelemetry.TurnTelemetry)
+	LastSessionPrep(threadID, providerID string) (prepMs int64, outcome string, resumeFallback bool, ok bool)
 }
 
 // acpSteerPoll is how often an ACP turn polls for a queued steering message

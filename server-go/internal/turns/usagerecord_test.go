@@ -27,7 +27,7 @@ func TestUsageRecordOwed(t *testing.T) {
 		{"no row id", &nodebridge.TurnOutcome{TotalUsage: json.RawMessage(`{"inputTokens":1}`)}, false},
 		{"counts", &nodebridge.TurnOutcome{MessageStorageID: "m", TotalUsage: json.RawMessage(`{"inputTokens":1}`)}, true},
 		{"cache write only", &nodebridge.TurnOutcome{MessageStorageID: "m", TotalUsage: json.RawMessage(`{"inputTokenDetails":{},"outputTokenDetails":{}}`), CacheWriteInputTokens: &ms}, true},
-		{"times only", &nodebridge.TurnOutcome{MessageStorageID: "m", TotalUsage: json.RawMessage(`{}`), LastStreamAtMs: &ms}, true},
+		{"times only", &nodebridge.TurnOutcome{MessageStorageID: "m", TotalUsage: json.RawMessage(`{}`), LastStreamAtMs: &ms}, false},
 		{"nothing to report", &nodebridge.TurnOutcome{MessageStorageID: "m", TotalUsage: json.RawMessage(`{"inputTokenDetails":{},"outputTokenDetails":{}}`)}, false},
 	} {
 		if _, got := usageRecordOwed(c.o); got != c.want {

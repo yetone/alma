@@ -173,20 +173,32 @@ export function decideTurnStartCompactionInNode(input: TurnCompactDecideInput): 
                 | { inputTokens?: number; outputTokens?: number; cachedInputTokens?: number; contextTokens?: number }
                 | undefined;
             const generatedOnCurrentContext = lastCompactionIndex === -1 || i > lastCompactionIndex || msg.id === liveTurnMessageId;
-            if (usage?.inputTokens && generatedOnCurrentContext) {
+            // An agent's reported context occupancy (usage_update.used) is a
+            // first-class measured anchor; only fall back to inputTokens when
+            // no contextTokens was reported. ACP agents such as DSH report
+            // contextTokens without billing inputTokens, so requiring
+            // inputTokens here would skip every new DSH measurement.
+            const hasContextTokens = typeof usage?.contextTokens === 'number' && usage.contextTokens > 0;
+            const hasInputTokens = typeof usage?.inputTokens === 'number' && usage.inputTokens > 0;
+            if ((hasContextTokens || hasInputTokens) && generatedOnCurrentContext) {
                 // An agent says how full its context is; its output count is
                 // the whole turn's and is not in it.
-                lastAssistantUsage =
-                    (usage.contextTokens ?? 0) > 0
-                        ? { inputTokens: usage.contextTokens!, outputTokens: 0, cacheReadTokens: 0 }
-                        : {
-                              inputTokens: usage.inputTokens,
-                              outputTokens: usage.outputTokens ?? 0,
-                              cacheReadTokens: usage.cachedInputTokens ?? 0,
-                          };
+                lastAssistantUsage = hasContextTokens
+                    ? { inputTokens: usage!.contextTokens!, outputTokens: 0, cacheReadTokens: 0 }
+                    : {
+                          inputTokens: usage!.inputTokens!,
+                          outputTokens: usage!.outputTokens ?? 0,
+                          cacheReadTokens: usage!.cachedInputTokens ?? 0,
+                      };
                 lastAssistantUsageMessageId = msg.uiId;
+                break;
             }
-            break;
+            // An assistant row without usage is not a measurement: system
+            // notices, routed emails and other locally rendered assistant rows
+            // carry no usage. Stopping at a notice can cause the character
+            // estimate to trigger compaction far below the threshold.
+            // Keep scanning for the newest usable usage on this context; a
+            // compaction indicator/summary boundary still stops the scan above.
         }
     }
 

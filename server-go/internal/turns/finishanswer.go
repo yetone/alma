@@ -238,22 +238,22 @@ func (t *turn) buildFinishAnswer(o *nodebridge.TurnOutcome, captured bool, facts
 		a.usageWhy = uwhy
 	case facts.WindowWhy != "":
 		a.usageWhy = facts.WindowWhy
-	case u.in == nil:
+	case u.in == nil && o.ACPContextTokens <= 0:
 		a.usageWhy = "no inputTokens (the estimate is Node's)"
 	default:
 		w := facts.Window
-		out, cache := 0.0, 0.0
-		if u.out != nil {
-			out = *u.out
-		}
-		if u.cacheRead != nil {
-			cache = *u.cacheRead
-		}
-		tokens := computeTotalContextTokens(*u.in, out, cache)
-		ovIn, ovOut, ovCache := *u.in, out, cache
-		if o.ACPContextTokens > 0 {
-			tokens = float64(o.ACPContextTokens)
-			ovIn, ovOut, ovCache = tokens, 0, 0
+		tokens := float64(o.ACPContextTokens)
+		ovIn, ovOut, ovCache := tokens, 0.0, 0.0
+		if o.ACPContextTokens <= 0 {
+			out, cache := 0.0, 0.0
+			if u.out != nil {
+				out = *u.out
+			}
+			if u.cacheRead != nil {
+				cache = *u.cacheRead
+			}
+			tokens = computeTotalContextTokens(*u.in, out, cache)
+			ovIn, ovOut, ovCache = *u.in, out, cache
 		}
 		a.usageUpdate = contextUsageUpdate(p.ThreadID, tokens, w)
 		enabled := false

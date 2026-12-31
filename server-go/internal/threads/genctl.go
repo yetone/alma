@@ -39,6 +39,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/genreg"
@@ -669,13 +670,40 @@ const goalClientID = "go-goal"
 // send waits for an open Go write. busy = the thread runs or holds a claim
 // (Node's threadBusy); sent = false and busy = false = TURNS off or Node not
 // reached (nothing ran: the caller falls back).
+// TriggerGateResult is returned by Service.TriggerGate without pre-ACKing ClaimID.
+type TriggerGateResult struct {
+	Isolated bool
+	OutFrame []byte
+	ClaimID  string
+}
+
 func (s *Service) StartTurn(threadID string, frame []byte) (claimID string, sent, busy bool) {
+	var attachedClaimID string
+	if s.TriggerGate != nil && threadID != "" {
+		res := s.TriggerGate(threadID, frame, false)
+		if res.Isolated {
+			return "", true, false
+		}
+		if len(res.OutFrame) > 0 {
+			frame = res.OutFrame
+		}
+		attachedClaimID = res.ClaimID
+	}
 	id, ok := s.ClaimIdle(threadID)
 	if !ok {
+		if attachedClaimID != "" && s.TriggerAck != nil {
+			s.TriggerAck(attachedClaimID, "busy")
+		}
 		return "", false, s.ctl != nil && threadID != ""
 	}
 	if !s.SendClaimed(threadID, id, goalClientID, frame) {
+		if attachedClaimID != "" && s.TriggerAck != nil {
+			s.TriggerAck(attachedClaimID, "failed")
+		}
 		return "", false, false
+	}
+	if attachedClaimID != "" && s.TriggerAck != nil {
+		s.TriggerAck(attachedClaimID, "attached")
 	}
 	return id, true, false
 }
@@ -694,7 +722,45 @@ func (s *Service) ClaimIdle(threadID string) (claimID string, ok bool) {
 	if !s.ctl.Gen.ClaimIdle(threadID, id) {
 		return "", false
 	}
+	recordClaimAccepted(id, time.Now())
 	return id, true
+}
+
+var claimAcceptedMu sync.Mutex
+var claimAcceptedAt = map[string]time.Time{}
+
+func recordClaimAccepted(claimID string, at time.Time) {
+	claimAcceptedMu.Lock()
+	if len(claimAcceptedAt) > 1024 {
+		cutoff := at.Add(-10 * time.Minute)
+		for k, v := range claimAcceptedAt {
+			if v.Before(cutoff) {
+				delete(claimAcceptedAt, k)
+			}
+		}
+	}
+	claimAcceptedAt[claimID] = at
+	claimAcceptedMu.Unlock()
+}
+
+// TakeClaimQueuedMs returns the monotonic millisecond duration elapsed since
+// claimID was accepted (nil if unknown), removing the entry so each claim is
+// measured at most once.
+func TakeClaimQueuedMs(claimID string) *int64 {
+	if claimID == "" {
+		return nil
+	}
+	claimAcceptedMu.Lock()
+	at, ok := claimAcceptedAt[claimID]
+	if ok {
+		delete(claimAcceptedAt, claimID)
+	}
+	claimAcceptedMu.Unlock()
+	if !ok {
+		return nil
+	}
+	ms := max(int64(0), time.Since(at).Milliseconds())
+	return &ms
 }
 
 // SendClaimed sends a generate_response Go started itself under a claim

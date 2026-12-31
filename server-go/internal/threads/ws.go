@@ -82,6 +82,12 @@ type Service struct {
 
 	// Turns runs the turns Node hands to Go (B3); nil = none are.
 	Turns TurnRunner
+	// TriggerGate (Wave 2.2) evaluates DSH trigger isolation before idle
+	// StartTurn and live SteerSend. It MUST NOT ACK ClaimID inside the gate;
+	// StartTurn / SteerSend calls TriggerAck only after actual dispatch or
+	// releases ClaimID back to PENDING on busy/failure (P0-32 / P0-39).
+	TriggerGate func(threadID string, frame []byte, isSteer bool) TriggerGateResult
+	TriggerAck  func(claimID string, result string)
 	// OnBroadcast sees each of Node's thread-sync broadcasts before it goes
 	// to the clients (the todo store reads todo_update); it must be quick.
 	OnBroadcast func(frame []byte)

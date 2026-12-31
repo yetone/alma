@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -159,6 +160,9 @@ func newMidTurnCompaction(b Bridge, p *nodebridge.TurnPrepareResponse) *midTurnC
 		_ = json.Unmarshal(p.AutoCompactSettings, &settings)
 	}
 	c.enabled = settings.Enabled && p.ContextWindow != nil && *p.ContextWindow > 0 && p.HasSummaryModel && !p.UsesNativeContextManagement
+	if p.ACP != nil && !agentprofile.ForCommand(p.ACP.Config.Command, p.ACP.AcpCommand).AutoCompact {
+		c.enabled = false
+	}
 	if c.enabled && os.Getenv("ALMA_NODE_STEP_COMPACT_GATE") != "1" && os.Getenv("ALMA_NODE_COMPACT") != "1" {
 		c.gate = newCompactGate(p.AutoCompactSettings, p.ContextWindow, p.CompactOutputLimit, p.UseWireSafeBinaryCompactionEstimate)
 		if c.gate != nil {

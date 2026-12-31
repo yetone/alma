@@ -548,6 +548,11 @@ func TestB49ACPContextUsageOverridesEstimateAndCumulativeOutput(t *testing.T) {
 	if got, pct := read(); got != 159870 || pct != 61.9 {
 		t.Fatalf("stored contextTokens: got %v (%v%%), want 159870 (61.9%%)", got, pct)
 	}
+	// context-only usage (DSH: no inputTokens) is still a first-class anchor.
+	exec(t, db, `UPDATE chat_messages SET metadata = '{"usage":{"contextTokens":159870}}' WHERE id = 'a'`)
+	if got, pct := read(); got != 159870 || pct != 61.9 {
+		t.Fatalf("stored context-only: got %v (%v%%), want 159870 (61.9%%)", got, pct)
+	}
 	// While a new turn is in flight, live inflight reading overrides older stored usage.
 	liveUsed, liveInflight, liveOK = 65261, true, true
 	if got, pct := read(); got != 65261 || pct != 25.3 {

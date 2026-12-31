@@ -485,6 +485,47 @@ export function renderProjectContext(threadId: string, acp = false): string {
     return folders ? `${lines.join('\n')}\n${folders}` : lines.join('\n');
 }
 
+/**
+ * Minimal project goal + enforced boundary for thin-prompt ACP runtimes (DSH).
+ * Reuses the exact isolated-thread and temporary-project suppression rules of
+ * renderProjectContext while omitting the full <project_card>, absolute paths,
+ * folders, AGENTS.md, preferred skills, collaborators, templates and resume refs.
+ * Go twin: server-go/internal/workspaces.ThinProjectParts.
+ */
+export function renderThinProjectParts(threadId: string): { goal: string; boundary: string } {
+    let ws: ReturnType<typeof databaseService.getWorkspaceById>;
+    try {
+        const thread = databaseService.getThreadById(threadId);
+        if (!thread?.workspaceId || (thread.metadata as Record<string, unknown> | null | undefined)?.isolated === true) {
+            return { goal: '', boundary: '' };
+        }
+        ws = databaseService.getWorkspaceById(thread.workspaceId);
+    } catch {
+        return { goal: '', boundary: '' };
+    }
+    if (!ws || ws.isTemporary) return { goal: '', boundary: '' };
+    const card = parseProjectCard((ws as { projectCard?: string | null }).projectCard);
+    const cfg = parseProjectConfig((ws as { projectConfig?: string | null }).projectConfig);
+    const goalLines: string[] = [];
+    if (card?.brief) goalLines.push(`What this project is: ${card.brief}`);
+    if (card?.focus) goalLines.push(`Current focus: ${card.focus}`);
+
+    let boundary = '';
+    const r = cfg?.restricted;
+    const boundaryBits: string[] = [];
+    if (r?.tools?.length) boundaryBits.push(`tools: ${r.tools.join(', ')}`);
+    if (r?.mcpServers?.length) boundaryBits.push(`MCP servers: ${r.mcpServers.join(', ')}`);
+    if (r?.models?.length) boundaryBits.push(`models: ${r.models.join(', ')}`);
+    if (r?.agents?.length) boundaryBits.push(`delegation agents: ${r.agents.join(', ')}`);
+    if (r?.skills?.length) boundaryBits.push(`skills: ${r.skills.join(', ')}`);
+    if (boundaryBits.length) {
+        boundary =
+            `PROJECT BOUNDARY (enforced): only the following are available in this project — ${boundaryBits.join('; ')}. ` +
+            `Subagents inherit this boundary. If the work genuinely needs more, say so and ask the user to adjust the project settings; do not try to route around it.`;
+    }
+    return { goal: goalLines.join('\n'), boundary };
+}
+
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------

@@ -189,8 +189,30 @@ func (s *Service) SteerSend(frame []byte) (served, live bool) {
 	// A Node-less turn remains owned by Go even after Node wakes up (e.g. for
 	// a tool shell); Node has no activeGenerations entry for it and would 409
 	// (Discord: SongRenShuo).
+	var attachedClaimID string
+	if s.TriggerGate != nil && f.Data.ThreadID != "" {
+		res := s.TriggerGate(f.Data.ThreadID, frame, true)
+		if res.Isolated {
+			return true, true
+		}
+		if len(res.OutFrame) > 0 {
+			frame = res.OutFrame
+		}
+		attachedClaimID = res.ClaimID
+	}
 	if turnID := s.goTurnOf(f.Data.ThreadID); turnID != "" && s.nodeLessTurn(turnID) {
-		return s.localSteer(frame), true
+		served := s.localSteer(frame)
+		if attachedClaimID != "" && s.TriggerAck != nil {
+			if served {
+				s.TriggerAck(attachedClaimID, "attached")
+			} else {
+				s.TriggerAck(attachedClaimID, "busy")
+			}
+		}
+		return served, true
+	}
+	if attachedClaimID != "" && s.TriggerAck != nil {
+		s.TriggerAck(attachedClaimID, "busy")
 	}
 	if !s.local() {
 		return false, true

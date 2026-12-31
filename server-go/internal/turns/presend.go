@@ -468,7 +468,7 @@ func presendOriginalTokens(orig float64, rows []any) float64 {
 		if meta != nil {
 			usage, _ = jsonx.AsObject(meta.Val("usage"))
 		}
-		if usage == nil || !jsonx.Truthy(usage.Val("inputTokens")) {
+		if usage == nil {
 			continue
 		}
 		num := func(k string) float64 {
@@ -477,6 +477,9 @@ func presendOriginalTokens(orig float64, rows []any) float64 {
 		}
 		if ct := num("contextTokens"); ct > 0 {
 			return math.Max(orig, ct)
+		}
+		if !jsonx.Truthy(usage.Val("inputTokens")) {
+			continue
 		}
 		return math.Max(orig, computeTotalContextTokens(num("inputTokens"), num("outputTokens"), num("cachedInputTokens")))
 	}

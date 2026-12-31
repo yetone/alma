@@ -69,8 +69,8 @@ func (s *Service) forget(l *leadRec, known func(string) bool) {
 			c.Owed = false
 		}
 	}
-	pend.refs = slices.DeleteFunc(pend.refs, known)
-	if len(pend.refs) == 0 {
+	pend.events = slices.DeleteFunc(pend.events, func(e pendEvent) bool { return known(e.Ref) })
+	if len(pend.events) == 0 {
 		s.dropPending(l.Ref)
 	}
 }

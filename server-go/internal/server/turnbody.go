@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
@@ -416,7 +417,7 @@ func (s *Server) turnPlainChat(ctx context.Context, db *sql.DB, threadID string,
 func (s *Server) driveBorrowed(ctx context.Context, db *sql.DB, threadID string, e turnprep.EnteredSend, bi *turnprep.BodyInputs) string {
 	bi.NowMs = time.Now().UnixMilli()
 	bi.Activity = !bi.Isolated && activityRecorderOn(ctx, db)
-	eph, why := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source(), e.Ephemeral)
+	eph, why := s.goEphemeralForModel(ctx, db, threadID, e.Model, e.HasText, e.Source(), e.Ephemeral)
 	if why != "" {
 		return "ephemeral context: " + why
 	}
@@ -495,12 +496,13 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 	case s.Settings == nil || s.Skills == nil || s.Workspaces == nil:
 		return turnprep.Body{Why: "no settings, skills or workspaces service"}
 	}
-	_, modelID, ok := turnprep.SplitModel(e.Model)
+	providerID, modelID, ok := turnprep.SplitModel(e.Model)
 	if !ok {
 		return turnprep.Body{Why: "not a database provider's model"}
 	}
+	profile := agentprofile.ForCommand("", providerAcpCommand(ctx, db, providerID))
 	in := turnprep.SkillsBodyInputs{ThreadID: threadID, HasThread: res.Thread != nil, ForceNoTools: settings.IsImageOnlyModelName(modelID) || bi.PlainChat,
-		ACP: turnModelIsACP(ctx, db, e.Model)} // G279c
+		ACP: turnModelIsACP(ctx, db, e.Model), Suppress: !profile.AutoSkillAccumulation || !profile.SkillInjection} // G279c
 	if bi.Workspace.Path != nil {
 		in.WorkspacePath = *bi.Workspace.Path
 	}

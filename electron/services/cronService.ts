@@ -1732,6 +1732,11 @@ export class CronService {
                     source: 'cron',
                     userMessageMetadata: {
                         sentAtTimeZone: getLocalTimezone(),
+                        automated: true,
+                        triggerIntent: 'cron_task',
+                        triggerEventId: this.activeIsolatedGenerations.get(job.id)?.runId
+                            ? `cron:${this.activeIsolatedGenerations.get(job.id)!.runId}`
+                            : undefined,
                         cronRunId: this.activeIsolatedGenerations.get(job.id)?.runId,
                         cronAttemptId: this.activeIsolatedGenerations.get(job.id)?.attemptId,
                     },
@@ -1843,6 +1848,11 @@ export class CronService {
                     source: 'cron',
                     userMessageMetadata: {
                         sentAtTimeZone: getLocalTimezone(),
+                        automated: true,
+                        triggerIntent: 'cron_task',
+                        triggerEventId: this.activeIsolatedGenerations.get(job.id)?.runId
+                            ? `cron:${this.activeIsolatedGenerations.get(job.id)!.runId}`
+                            : undefined,
                         cronRunId: this.activeIsolatedGenerations.get(job.id)?.runId,
                         cronAttemptId: this.activeIsolatedGenerations.get(job.id)?.attemptId,
                     },

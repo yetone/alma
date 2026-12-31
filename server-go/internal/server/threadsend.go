@@ -226,6 +226,8 @@ func (s *Server) threadSendIdle(w http.ResponseWriter, r *http.Request, b []byte
 	userTurn.Set("parts", []any{part})
 	meta := jsonx.NewObject()
 	meta.Set("automated", true)
+	meta.Set("triggerIntent", "task_command")
+	meta.Set("triggerContentKind", "thread_send")
 	if in.fromThreadID != "" {
 		meta.Set("fromThreadId", in.fromThreadID)
 	}

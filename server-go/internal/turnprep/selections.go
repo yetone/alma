@@ -42,24 +42,29 @@ func MemoryAnswer(v any) ([]any, string) {
 	return l, ""
 }
 
-// SkillsAnswer is effectiveSkillIds from a turn_prompt skills answer (Go's).
-func SkillsAnswer(v any) ([]string, string) {
+// SkillsAnswer is effectiveSkillIds and autoSkillPicks from a turn_prompt
+// skills answer (Go's).
+func SkillsAnswer(v any) ([]string, []string, string) {
 	sec, ok := jsonx.AsObject(v)
 	switch {
 	case v == nil:
-		return nil, "no skills section"
+		return nil, nil, "no skills section"
 	case !ok || !sec.Has("result"):
-		return nil, "Go fell back"
+		return nil, nil, "Go fell back"
 	}
 	res, ok := jsonx.AsObject(sec.Val("result"))
 	if !ok {
-		return nil, "a skills result that is not an object"
+		return nil, nil, "a skills result that is not an object"
 	}
 	ids, ok := stringList(res.Val("skillIds"))
 	if !ok {
-		return nil, "no skillIds list"
+		return nil, nil, "no skillIds list"
 	}
-	return ids, ""
+	auto, ok := stringList(res.Val("autoSkillPicks"))
+	if !ok {
+		auto = []string{} // a result without the key: no auto picks
+	}
+	return ids, auto, ""
 }
 
 // KeysAnswer is effectiveToolKeys from a turn_tools keys answer (Go's);
@@ -130,8 +135,9 @@ func stringList(v any) ([]string, bool) {
 
 // BuildSelections is postGenSelections: the auto-selected tools (a turn
 // with "__auto__"), the skills' ids and names (name: skillsManager's, else
-// the id) and the used memories as {id, content, type: "used"}.
-func BuildSelections(keys []string, auto bool, skillIDs []string, name func(id string) string, memories []any) *jsonx.Object {
+// the id), the auto-skill picks only (non-empty) and the used memories as
+// {id, content, type: "used"}.
+func BuildSelections(keys []string, auto bool, skillIDs, autoSkillPicks []string, name func(id string) string, memories []any) *jsonx.Object {
 	o := jsonx.NewObject()
 	if len(keys) > 0 && auto {
 		o.Set("autoSelectedTools", stringsAny(keys))
@@ -146,6 +152,9 @@ func BuildSelections(keys []string, auto bool, skillIDs []string, name func(id s
 			}
 		}
 		o.Set("autoSelectedSkillNames", names)
+	}
+	if len(autoSkillPicks) > 0 {
+		o.Set("autoSkillPicks", stringsAny(autoSkillPicks))
 	}
 	if len(memories) > 0 {
 		l := make([]any, 0, len(memories))
@@ -199,8 +208,14 @@ func checkSkillIDs(q *Request, p *nodebridge.TurnPrepareResponse) Outcome {
 		o.Diff = firstDiff(a, b)
 		return o
 	}
+	a, b = jsonx.Marshal(stringsAny(q.AutoSkillPicks)), jsonx.Marshal(stringsAny(p.AutoSkillPicks))
+	if !bytes.Equal(a, b) {
+		o.Diff = firstDiff(a, b)
+		return o
+	}
 	o.Agrees = true
 	p.EffectiveSkillIDs = append([]string{}, q.SkillIDs...) // adopted
+	p.AutoSkillPicks = append([]string{}, q.AutoSkillPicks...)
 	return o
 }
 
@@ -242,7 +257,7 @@ func checkSelections(q *Request, p *nodebridge.TurnPrepareResponse, parts []Outc
 	if name == nil {
 		name = func(string) string { return "" }
 	}
-	a := jsonx.Marshal(BuildSelections(q.effectiveKeys(), q.Auto, q.SkillIDs, name, q.Memories))
+	a := jsonx.Marshal(BuildSelections(q.effectiveKeys(), q.Auto, q.SkillIDs, q.AutoSkillPicks, name, q.Memories))
 	b := []byte(p.FinalizeWindow.Selections)
 	if !bytes.Equal(a, b) {
 		o.Diff = firstDiff(a, b)

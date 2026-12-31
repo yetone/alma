@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { UIMessage } from 'ai';
 import {
     decideTurnStartCompactionInNode,
     isCrossModelFamily,
@@ -272,5 +273,54 @@ describe('turn-compact-decide cross-model and anti-thrash', () => {
             excludedImageTokenDelta: -4_800,
         });
         expect(withExclusions.shouldCompact).toBe(false);
+    });
+
+    it('keeps the last measured context anchor past assistant notices that carry no usage (DSH 1M)', () => {
+        // The transcript estimate exceeds half the window. The latest ACP
+        // usage_update reports a lower occupancy and no billed input tokens.
+        // Notices without usage must leave that measurement intact.
+        const bigHistory = 'lorem ipsum dolor sit amet '.repeat(80_000);
+        const messages = [
+            { id: 'dsh-u-history', role: 'user', parts: [{ type: 'text', text: bigHistory }] },
+            { id: 'dsh-a-usage', role: 'assistant', parts: [{ type: 'text', text: 'Check finished' }] },
+            { id: 'dsh-a-email-1', role: 'assistant', parts: [{ type: 'text', text: '**Email from notice@example.com:** Automated sync finished; synced file is 0 bytes' }] },
+            { id: 'dsh-a-email-2', role: 'assistant', parts: [{ type: 'text', text: '**Email from team@example.com:** Daily statistics ready' }] },
+            { id: 'dsh-u-now', role: 'user', parts: [{ type: 'text', text: 'Start a session and check the latest sample' }] },
+        ] as UIMessage[];
+        const input = {
+            threadId: 'thread-dsh-notice',
+            rows: [
+                { id: 'row-u-history', uiId: 'dsh-u-history', role: 'user', metadata: {} },
+                {
+                    id: 'row-a-usage',
+                    uiId: 'dsh-a-usage',
+                    role: 'assistant',
+                    metadata: { usage: { contextTokens: 284_560 } },
+                },
+                { id: 'row-a-email-1', uiId: 'dsh-a-email-1', role: 'assistant', metadata: {} },
+                { id: 'row-a-email-2', uiId: 'dsh-a-email-2', role: 'assistant', metadata: {} },
+                { id: 'row-u-now', uiId: 'dsh-u-now', role: 'user', metadata: {} },
+            ],
+            messages,
+            systemPrompt: 'You are Alma.',
+            toolDefinitionTokens: 1_200,
+            fixedOverheadTokens: 1_500,
+            contextWindow: 1_000_000,
+            threshold: 50,
+            configuredKeepRecentMessages: 4,
+            wireRatio: 2.17,
+            thrash: null as null,
+        };
+        const decision = decideTurnStartCompactionInNode(input);
+        expect(decision.shouldCompact).toBe(false);
+        expect(decision.logs.some(l => l.text.includes('measured 284560 from dsh-a-usage + 3 appended message(s)'))).toBe(true);
+        expect(decision.logs.some(l => l.text.includes('threshold 50%'))).toBe(true);
+
+        // The anchor does not blind the check: huge content appended after it still trips.
+        const hugeTail = messages.slice(0, 4).concat([
+            { id: 'dsh-u-now', role: 'user', parts: [{ type: 'text', text: 'lorem ipsum dolor sit amet '.repeat(45_000) }] },
+        ] as UIMessage[]);
+        const grown = decideTurnStartCompactionInNode({ ...input, rows: input.rows.slice(0, 4).concat([input.rows[4]]), messages: hugeTail });
+        expect(grown.shouldCompact).toBe(true);
     });
 });

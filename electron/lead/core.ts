@@ -407,6 +407,31 @@ export function reportShare(threads: number): number {
     return Math.max(1_200, Math.min(3_000, Math.floor(12_000 / Math.max(threads, 1))));
 }
 
+/**
+ * How long a lead report waits for company before it is handed to the lead.
+ *
+ * A report is an automated turn: the lead thinks about it, usually decides
+ * nothing needs doing, and stops. When children finish one at a time, that is
+ * one full-context turn per child. Waiting a few minutes lets nearby finishes
+ * go in one <lead-report>, one turn. `chat.leadReportCoalesceSeconds` (0–3600,
+ * default 120) sets the window; 0 keeps the old window: wait only while
+ * another child is still working (Node lead.ts) — Go's legacy window also
+ * waits while a reported pull request is still being looked up (pullsComing).
+ */
+export const LEAD_REPORT_LEGACY_COALESCE_MS = 8_000;
+export const LEAD_REPORT_COALESCE_MS = 120_000;
+
+/** `chat.leadReportCoalesceSeconds` in ms; missing/invalid or blank → 120 s, clamped to an hour. */
+export function leadReportCoalesceMs(settings: unknown): number {
+    const chat = (settings as { chat?: Record<string, unknown> } | null | undefined)?.chat;
+    const raw = chat?.leadReportCoalesceSeconds;
+    if (raw === undefined || raw === null) return LEAD_REPORT_COALESCE_MS;
+    if (typeof raw === 'string' && raw.trim() === '') return LEAD_REPORT_COALESCE_MS;
+    const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.trim()) : NaN;
+    if (!Number.isFinite(n) || n < 0) return LEAD_REPORT_COALESCE_MS;
+    return Math.round(Math.min(n, 3_600) * 1_000);
+}
+
 /** The message a lead gets when threads stop. */
 export function reportText(items: ReportItem[], remaining: number): string {
     const lines = [`<lead-report> ${items.length === 1 ? 'A thread' : `${items.length} threads`} of yours stopped.`];

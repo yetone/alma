@@ -10,17 +10,23 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 )
 
 const (
 	// AcpIdleTTL: an agent with no prompt in flight this long is killed;
 	// the next turn starts a fresh one and replays the bounded history.
 	AcpIdleTTL = 10 * time.Minute
+	// AcpDshIdleTTL: DeepSeek Harness sessions are long-lived and costly to
+	// respawn/resume; keep them warm an hour unless a global TTL is configured.
+	AcpDshIdleTTL = 60 * time.Minute
 	// AcpMaxIdleSessions idle agents are kept warm; older idle ones go first.
 	AcpMaxIdleSessions = 4
 	// AcpMinIdleForCap: the cap never takes an agent idle this briefly (its
@@ -194,6 +200,9 @@ type ManagerDeps struct {
 	// are kept (settings acp.idleTimeoutMinutes / acp.maxIdleSessions);
 	// nil or a zero part is AcpIdleTTL / AcpMaxIdleSessions.
 	IdleLimits func() (ttl time.Duration, maxIdle int)
+	// IdleTimeoutForProvider overrides one provider's idle TTL from settings
+	// chat.acpIdleTimeoutMinutesByProvider; zero means no entry.
+	IdleTimeoutForProvider func(providerID string) time.Duration
 	// SecretEnv is the user's secrets to inject into agent shells
 	// (secretsService.getEnvSecrets, G340); Redact masks their values in
 	// tool output (redactSecretValues). nil: none.
@@ -688,19 +697,36 @@ func (m *Manager) Parked(key string) string {
 	return m.parked[key].id
 }
 
-// idleLimits is IdleLimits with the defaults filled in.
-func (m *Manager) idleLimits() (time.Duration, int) {
-	ttl, n := AcpIdleTTL, AcpMaxIdleSessions
+// idleLimits is the configured global IdleLimits (ttl zero when unset) and
+// maxIdle with its default filled in.
+func (m *Manager) idleLimits() (ttl time.Duration, maxIdle int) {
+	maxIdle = AcpMaxIdleSessions
 	if m.d.IdleLimits != nil {
 		t, c := m.d.IdleLimits()
 		if t > 0 {
 			ttl = t
 		}
 		if c > 0 {
-			n = c
+			maxIdle = c
 		}
 	}
-	return ttl, n
+	return ttl, maxIdle
+}
+
+// idleTTLForSession is acpIdleTtlMsForSession: per-provider setting overrides
+// the explicit global setting, which overrides the built-in defaults (DSH one
+// hour, all other agents ten minutes). maxIdle stays global so the number of
+// warm processes remains bounded.
+func (m *Manager) idleTTLForSession(s *Session, globalTTL time.Duration) time.Duration {
+	if m.d.IdleTimeoutForProvider != nil {
+		if d := m.d.IdleTimeoutForProvider(s.ProviderID); d > 0 {
+			return d
+		}
+	}
+	if globalTTL > 0 {
+		return globalTTL
+	}
+	return agentprofile.ForCommand(s.Config.Command, "").IdleTTL
 }
 
 func (m *Manager) disposeSession(s *Session, immediate bool) {
@@ -789,20 +815,39 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 		return idle[i].last.Before(idle[j].last)
 	})
 	reaped := []string{}
-	ttl, maxIdle := m.idleLimits()
+	globalTTL, maxIdle := m.idleLimits()
+	ttlFor := func(s *Session) time.Duration { return m.idleTTLForSession(s, globalTTL) }
 
-	anyEligible := false
-	needProcs := false
-	for i, e := range idle {
-		idleFor := now.Sub(e.last)
-		if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
-			anyEligible = true
+	// Two phases on the same candidate snapshot: first the sessions past
+	// their own TTL, then a global LRU cap over only the still-warm
+	// survivors. Short-TTL sessions expiring must not make the cap evict a
+	// warm long-TTL (DSH) session that would have fit once they are gone.
+	type cand struct{ expired, overCap bool }
+	candidatesOf := func(entries []entry) map[string]cand {
+		out := map[string]cand{}
+		survivors := make([]entry, 0, len(entries))
+		for _, e := range entries {
+			if now.Sub(e.last) >= ttlFor(e.s) {
+				out[e.s.Key] = cand{expired: true}
+			} else {
+				survivors = append(survivors, e)
+			}
 		}
+		for i, e := range survivors {
+			if len(survivors)-i > maxIdle && now.Sub(e.last) >= AcpMinIdleForCap {
+				out[e.s.Key] = cand{overCap: true}
+			}
+		}
+		return out
+	}
+	candidates := candidatesOf(idle)
+	needProcs := false
+	for _, e := range idle {
 		if e.s.hasSessionBaseline() && e.s.Agent.Pid() > 0 {
 			needProcs = true
 		}
 	}
-	if !anyEligible {
+	if len(candidates) == 0 {
 		return reaped
 	}
 
@@ -814,13 +859,13 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 	trulyIdle := idle
 	if len(table) > 0 {
 		trulyIdle = make([]entry, 0, len(idle))
-		for i, e := range idle {
+		for _, e := range idle {
 			pid := e.s.Agent.Pid()
 			if pid > 0 {
 				if base := e.s.sessionBaselineOf(); base != nil {
 					if bg := BackgroundProcesses(m.d.Host.GOOS, pid, base, table); len(bg) > 0 {
 						idleFor := now.Sub(e.last)
-						if idleFor >= ttl || (len(idle)-i > maxIdle && idleFor >= AcpMinIdleForCap) {
+						if _, ok := candidates[e.s.Key]; ok {
 							m.d.Log("[ACP] Deferring idle reap of %s (idle %ds): %d background process(es) still running (%s)",
 								e.s.Key, int(idleFor.Round(time.Second)/time.Second), len(bg), formatBackgroundProcesses(bg))
 						}
@@ -832,12 +877,13 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 		}
 	}
 
-	for i, e := range trulyIdle {
-		idleFor := now.Sub(e.last)
-		overCap := len(trulyIdle)-i > maxIdle && idleFor >= AcpMinIdleForCap
-		if !overCap && idleFor < ttl {
+	finalCandidates := candidatesOf(trulyIdle)
+	for _, e := range trulyIdle {
+		candidate, ok := finalCandidates[e.s.Key]
+		if !ok {
 			continue
 		}
+		idleFor := now.Sub(e.last)
 		m.mu.Lock()
 		if m.sessions[e.s.Key] != e.s {
 			m.mu.Unlock()
@@ -853,7 +899,7 @@ func (m *Manager) ReapIdle(now time.Time) []string {
 		m.dropLocked(e.s.Key, e.s)
 		m.mu.Unlock()
 		note := ""
-		if overCap {
+		if candidate.overCap {
 			note = ", over idle cap"
 		}
 		m.d.Log("[ACP] Reaping idle agent %s (idle %ds%s)", e.s.Key, int(idleFor.Round(time.Second)/time.Second), note)
@@ -1072,14 +1118,46 @@ func IdleLimitsFromSettings(raw []byte) (time.Duration, int) {
 	}
 	num := func(x any, lo, hi int) int {
 		f, ok := x.(float64)
-		if !ok || f != f || f <= 0 {
+		if !ok || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
 			return 0
 		}
-		n := int(f + 0.5)
-		return min(max(n, lo), hi)
+		// Clamp in float64 before converting: 1e20 would overflow int64 and
+		// clamp to 1 instead of the upper bound (Node clamps in the float domain).
+		f = math.Min(math.Max(f, float64(lo)), float64(hi))
+		return int(math.Round(f))
 	}
 	mins := num(v.Chat.Timeout, MinIdleTimeoutMinutes, MaxIdleTimeoutMinutes)
 	return time.Duration(mins) * time.Minute, num(v.Chat.MaxIdle, MinMaxIdleSessions, MaxMaxIdleSessions)
+}
+// ProviderIdleTimeoutsFromSettings reads chat.acpIdleTimeoutMinutesByProvider
+// (provider id -> minutes), clamped like the global timeout. Invalid entries
+// are ignored; no entries returns nil.
+func ProviderIdleTimeoutsFromSettings(raw []byte) map[string]time.Duration {
+	var v struct {
+		Chat struct {
+			ByProvider map[string]any `json:"acpIdleTimeoutMinutesByProvider"`
+		} `json:"chat"`
+	}
+	if json.Unmarshal(raw, &v) != nil || len(v.Chat.ByProvider) == 0 {
+		return nil
+	}
+	out := map[string]time.Duration{}
+	for id, x := range v.Chat.ByProvider {
+		if id == "" {
+			continue
+		}
+		f, ok := x.(float64)
+		if !ok || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
+			continue
+		}
+		f = math.Min(math.Max(f, float64(MinIdleTimeoutMinutes)), float64(MaxIdleTimeoutMinutes))
+		n := int(math.Round(f))
+		out[id] = time.Duration(n) * time.Minute
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // EphemeralFromSettings reads the scenes whose Codex sessions are not saved

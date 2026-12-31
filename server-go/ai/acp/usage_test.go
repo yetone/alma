@@ -65,9 +65,15 @@ func TestWithContextUsed(t *testing.T) {
 	if withContextUsed(one, 90000) != one || withContextUsed(one, 0) != one {
 		t.Fatal("a one-request turn keeps the response's counts")
 	}
-	alone := withContextUsed(emptyUsage(), 42000)
-	if iv(alone.InputTokens.Total) != 42000 || iv(alone.OutputTokens.Total) != 0 {
-		t.Fatalf("used alone: %+v %+v", alone.InputTokens, alone.OutputTokens)
+	// DSH's ACP bridge answers a prompt with only { stopReason } and reports
+	// context through usage_update { used, size }. That used is occupancy,
+	// not billed usage: do not fabricate inputTokens/output 0 from it.
+	alone := withContextUsed(promptUsage(mustObj(t, `{"stopReason":"end_turn"}`)), 42000)
+	if iv(alone.InputTokens.Total) != nil || iv(alone.OutputTokens.Total) != nil {
+		t.Fatalf("no PromptResponse usage must stay empty: %+v %+v", alone.InputTokens, alone.OutputTokens)
+	}
+	if withContextUsed(nil, 42000) != nil {
+		t.Fatal("nil usage must stay nil")
 	}
 	n := mustObj(t, `{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":174000,"size":1048576}}`)
 	if used, ok := contextUsedOf(n); !ok || used != 174000 {

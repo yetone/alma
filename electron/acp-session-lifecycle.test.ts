@@ -92,7 +92,20 @@ function fakeProvider() {
 vi.mock('@mcpc-tech/acp-ai-provider', () => ({ createACPProvider: vi.fn(() => fakeProvider()) }));
 
 import { createACPProvider } from '@mcpc-tech/acp-ai-provider';
-import { ACP_IDLE_TTL_MS, ACP_MAX_IDLE_SESSIONS, ACP_MIN_IDLE_FOR_CAP_MS, acpIdleLimitsFromSettings, acpSessionManager, type ACPSessionConfig } from './acp-session-manager';
+import {
+    ACP_DSH_IDLE_TTL_MS,
+    ACP_IDLE_TTL_MS,
+    ACP_MAX_IDLE_SESSIONS,
+    ACP_MIN_IDLE_FOR_CAP_MS,
+    AcpResumeFallbackError,
+    acpIdleLimitsFromSettings,
+    acpIdleTtlMsForSession,
+    acpSessionManager,
+    sanitizeAcpErrorDiagnostic,
+    type ACPSessionConfig,
+} from './acp-session-manager';
+import type { ModelMessage } from 'ai';
+import { selectAcpTurnMessages } from './acp-thin-handoff';
 
 // A project folder must be here: a missing one is an error, not a spawn that fails.
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-life-'));
@@ -260,6 +273,105 @@ describe('idle reaping', () => {
         expect(acpIdleLimitsFromSettings({ chat: { acpIdleTimeoutMinutes: 60, acpMaxIdleSessions: 8 } })).toEqual({ ttlMs: 3_600_000, maxIdle: 8 });
         expect(acpIdleLimitsFromSettings({ chat: { acpIdleTimeoutMinutes: 'x', acpMaxIdleSessions: 0 } })).toEqual({ ttlMs: ACP_IDLE_TTL_MS, maxIdle: ACP_MAX_IDLE_SESSIONS });
         expect(acpIdleLimitsFromSettings({ chat: { acpIdleTimeoutMinutes: 1e9, acpMaxIdleSessions: 1e9 } })).toEqual({ ttlMs: 1440 * 60_000, maxIdle: 32 });
+        expect(acpIdleLimitsFromSettings({ chat: { acpIdleTimeoutMinutes: 1e20, acpMaxIdleSessions: 1e20 } })).toEqual({ ttlMs: 1440 * 60_000, maxIdle: 32 });
+    });
+
+    it('mixed TTLs: expired short sessions do not make the cap evict a warm long-TTL session', async () => {
+        // maxIdle is 4: DSH (60m TTL, idle 30m) plus 4 short TTL sessions (10m,
+        // idle 15m). The four short ones are past their TTL, leaving only the
+        // warm DSH as a survivor, so the cap must not reap it alongside them.
+        const dsh = { ...config('mix-dsh'), command: 'dsh', args: ['--profile', 'acp'] };
+        await acpSessionManager.getOrCreateSession('mix-dsh', 'dsh', dsh);
+        for (let i = 0; i < 4; i++) {
+            await acpSessionManager.getOrCreateSession(`mix-short-${i}`, 'codex', { ...config(`mix-s${i}`), command: 'codex-acp' });
+        }
+        const now = Date.now();
+        acpSessionManager.getSession('mix-dsh', 'dsh')!.lastActiveAt = now - 30 * 60_000;
+        for (let i = 0; i < 4; i++) acpSessionManager.getSession(`mix-short-${i}`, 'codex')!.lastActiveAt = now - 15 * 60_000;
+        await acpSessionManager.reapIdleSessions(now);
+        expect(acpSessionManager.hasSession('mix-dsh', 'dsh')).toBe(true);
+        for (let i = 0; i < 4; i++) expect(acpSessionManager.hasSession(`mix-short-${i}`, 'codex')).toBe(false);
+    });
+
+    it('keeps DSH warm for an hour, then reaps it like any other agent', async () => {
+        const dsh = { ...config('dsh-keep'), command: 'dsh', args: ['--profile', 'acp'] };
+        await acpSessionManager.getOrCreateSession('keep-dsh', 'dsh', dsh);
+        // Past the generic ten minutes: still warm.
+        vi.advanceTimersByTime(ACP_IDLE_TTL_MS + 60_000);
+        await acpSessionManager.reapIdleSessions();
+        expect(acpSessionManager.hasSession('keep-dsh', 'dsh')).toBe(true);
+        // One second short of the DSH TTL: still warm.
+        vi.advanceTimersByTime(ACP_DSH_IDLE_TTL_MS - ACP_IDLE_TTL_MS - 60_000 - 1000);
+        await acpSessionManager.reapIdleSessions();
+        expect(acpSessionManager.hasSession('keep-dsh', 'dsh')).toBe(true);
+        // At the DSH TTL the periodic sweep or this call reaps it.
+        vi.advanceTimersByTime(1000);
+        await acpSessionManager.reapIdleSessions();
+        expect(acpSessionManager.hasSession('keep-dsh', 'dsh')).toBe(false);
+    });
+
+    it('parks a reaped DSH session and asks the next session to resume/load it', async () => {
+        const dsh = { ...config('park-dsh'), command: 'dsh', args: ['--profile', 'acp'] };
+        await acpSessionManager.getOrCreateSession('park-dsh', 'dsh', dsh);
+        await acpSessionManager.startSession('park-dsh', 'dsh');
+        const session = acpSessionManager.getSession('park-dsh', 'dsh')!;
+        const now = Date.now();
+        session.lastActiveAt = now - ACP_DSH_IDLE_TTL_MS - 1000;
+        await acpSessionManager.reapIdleSessions(now);
+        expect(acpSessionManager.hasSession('park-dsh', 'dsh')).toBe(false);
+        await acpSessionManager.getOrCreateSession('park-dsh', 'dsh', dsh);
+        const options = vi.mocked(createACPProvider).mock.lastCall?.[0] as unknown as Record<string, unknown>;
+        expect(options.existingSessionId).toBe('sess-1');
+    });
+
+    it('per-provider TTL beats the global setting, which beats the DSH default', async () => {
+        const settings: unknown = {
+            chat: {
+                acpIdleTimeoutMinutes: 30,
+                acpIdleTimeoutMinutesByProvider: { 'slow-provider': 120, 'junk-provider': 'nope' },
+            },
+        };
+        acpSessionManager.useSettings(() => settings);
+        try {
+            await acpSessionManager.getOrCreateSession('slow-dsh', 'slow-provider', { ...config('a'), command: 'dsh' });
+            await acpSessionManager.getOrCreateSession('global-dsh', 'global-provider', { ...config('b'), command: 'dsh' });
+            await acpSessionManager.getOrCreateSession('junk-dsh', 'junk-provider', { ...config('c'), command: 'dsh' });
+            vi.advanceTimersByTime(30 * 60_000 + 1000);
+            await acpSessionManager.reapIdleSessions();
+            // The global 30 minutes reaps both DSH sessions without a valid entry;
+            // the provider override keeps its one for two hours.
+            expect(acpSessionManager.hasSession('global-dsh', 'global-provider')).toBe(false);
+            expect(acpSessionManager.hasSession('junk-dsh', 'junk-provider')).toBe(false);
+            expect(acpSessionManager.hasSession('slow-dsh', 'slow-provider')).toBe(true);
+            vi.advanceTimersByTime(90 * 60_000 + 1000);
+            await acpSessionManager.reapIdleSessions();
+            expect(acpSessionManager.hasSession('slow-dsh', 'slow-provider')).toBe(false);
+        } finally {
+            acpSessionManager.useSettings(() => null);
+        }
+    });
+
+    it('the global idle cap still bounds DSH sessions even with their long TTL', async () => {
+        for (let i = 0; i < ACP_MAX_IDLE_SESSIONS + 2; i++) {
+            await acpSessionManager.getOrCreateSession(`dsh-cap-${i}`, 'dsh', { ...config('cap'), command: 'dsh' });
+            vi.advanceTimersByTime(1000);
+        }
+        vi.advanceTimersByTime(ACP_MIN_IDLE_FOR_CAP_MS + 10_000);
+        await acpSessionManager.reapIdleSessions();
+        for (let i = 0; i < ACP_MAX_IDLE_SESSIONS + 2; i++) {
+            expect(acpSessionManager.hasSession(`dsh-cap-${i}`, 'dsh')).toBe(i >= 2);
+        }
+    });
+
+    it('resolves the idle TTL for one session with settings precedence', () => {
+        expect(acpIdleTtlMsForSession(null, 'p', 'codex-acp')).toBe(ACP_IDLE_TTL_MS);
+        expect(acpIdleTtlMsForSession(null, 'p', '/opt/homebrew/bin/dsh')).toBe(ACP_DSH_IDLE_TTL_MS);
+        expect(acpIdleTtlMsForSession({ chat: { acpIdleTimeoutMinutes: 30 } }, 'p', 'dsh')).toBe(30 * 60_000);
+        expect(
+            acpIdleTtlMsForSession({ chat: { acpIdleTimeoutMinutes: 30, acpIdleTimeoutMinutesByProvider: { p: 90 } } }, 'p', 'dsh')
+        ).toBe(90 * 60_000);
+        expect(acpIdleTtlMsForSession({ chat: { acpIdleTimeoutMinutesByProvider: { p: 'junk', r: 1e20, s: 0.2 } } }, 'r', 'codex-acp')).toBe(1440 * 60_000);
+        expect(acpIdleTtlMsForSession({ chat: { acpIdleTimeoutMinutesByProvider: { s: 0.2 } } }, 's', 'codex-acp')).toBe(60_000);
     });
 
     it('reusing a session restarts its idle clock', async () => {
@@ -576,8 +688,12 @@ describe('an agent that cannot start (Discord: tovelo)', () => {
     });
 
     it('an agent that is up starts as before', async () => {
-        await acpSessionManager.getOrCreateSession('up', 'codex', config());
-        await expect(acpSessionManager.startSession('up', 'codex')).resolves.toEqual({});
+        const provider = await acpSessionManager.getOrCreateSession('up', 'codex', config());
+        await expect(acpSessionManager.startSession('up', 'codex')).resolves.toEqual({
+            session: {},
+            provider,
+            state: 'fresh',
+        });
     });
 });
 
@@ -615,5 +731,259 @@ describe('the Context Window set on a Claude Code model', () => {
         expect(lastSession()).not.toHaveProperty('_meta');
         await acpSessionManager.getOrCreateSession('win3', 'codex', { ...config(), apiProviderEnv });
         expect(lastSession()).not.toHaveProperty('_meta');
+    });
+});
+
+describe('DSH session/load rejection fallback, provider switch, and thin handoff semantics', () => {
+    const dshConfig = (name: string): ACPSessionConfig => ({
+        ...config(name),
+        command: 'dsh',
+        args: ['--profile', 'acp'],
+    });
+
+    const threadHistoryWithAttachment = (): ModelMessage[] => [
+        { role: 'system', content: 'You are DeepSeek Harness.' },
+        { role: 'user', content: 'Investigate /tmp/repo/a.ts' },
+        { role: 'assistant', content: 'Found bug in /tmp/repo/a.ts.' },
+        {
+            role: 'user',
+            content: [
+                { type: 'text', text: 'Apply the patch and inspect this screenshot.' },
+                { type: 'image', image: 'base64-png-data', mediaType: 'image/png' },
+            ] as never,
+        },
+    ];
+
+    it('cold start sends thin handoff with attachment; reused and normal resumed turns do not replay', async () => {
+        const cfg = dshConfig('dsh-normal');
+
+        // Turn 1: cold start
+        const turn1 = await acpSessionManager.prepareTurnSession('dsh-normal', 'dsh', cfg, 'example-1m/test-model');
+        expect(turn1.state).toBe('fresh');
+        expect(turn1.model).toBe(turn1.provider.languageModel());
+        const sel1 = selectAcpTurnMessages(threadHistoryWithAttachment(), {
+            acpCommand: 'dsh',
+            sessionState: turn1.state,
+            streamCallIndex: 0,
+            threadTitle: 'Normal DSH Thread',
+        });
+        expect(sel1.mode).toBe('thin-handoff');
+        expect(JSON.stringify(sel1.messages)).toContain('<handoff>');
+        expect(JSON.stringify(sel1.messages)).toContain('Apply the patch and inspect this screenshot.');
+        expect(JSON.stringify(sel1.messages)).toContain('"type":"image"');
+        expect(JSON.stringify(sel1.messages)).not.toContain('"role":"assistant"');
+
+        // Turn 2: reused live session must not inject thin handoff
+        const turn2 = await acpSessionManager.prepareTurnSession('dsh-normal', 'dsh', cfg, 'example-1m/test-model');
+        expect(turn2.provider).toBe(turn1.provider);
+        expect(turn2.state).toBe('reused');
+        const sel2 = selectAcpTurnMessages(threadHistoryWithAttachment(), {
+            acpCommand: 'dsh',
+            sessionState: turn2.state,
+            streamCallIndex: 0,
+            threadTitle: 'Normal DSH Thread',
+        });
+        expect(sel2.mode).toBe('current-turn-only');
+        expect(sel2.messages).toHaveLength(1);
+        expect(JSON.stringify(sel2.messages)).not.toContain('<handoff>');
+
+        // Idle reap parks sess-1, next turn resumes via session/load -> state 'resumed', no thin handoff
+        const session = acpSessionManager.getSession('dsh-normal', 'dsh')!;
+        const now = Date.now();
+        session.lastActiveAt = now - ACP_DSH_IDLE_TTL_MS - 1000;
+        await acpSessionManager.reapIdleSessions(now);
+        expect(acpSessionManager.hasSession('dsh-normal', 'dsh')).toBe(false);
+
+        const turn3 = await acpSessionManager.prepareTurnSession('dsh-normal', 'dsh', cfg, 'example-1m/test-model');
+        expect(turn3.provider).not.toBe(turn1.provider);
+        expect(turn3.model).toBe(turn3.provider.languageModel());
+        expect(turn3.state).toBe('resumed');
+        expect(turn3.resumeFallback).toBeUndefined();
+        const sel3 = selectAcpTurnMessages(threadHistoryWithAttachment(), {
+            acpCommand: 'dsh',
+            sessionState: turn3.state,
+            streamCallIndex: 0,
+            threadTitle: 'Normal DSH Thread',
+        });
+        expect(sel3.mode).toBe('current-turn-only');
+        expect(sel3.messages).toHaveLength(1);
+        expect(JSON.stringify(sel3.messages)).not.toContain('<handoff>');
+
+        // Turn 4: reuse after resume -> state 'reused', no thin handoff
+        const turn4 = await acpSessionManager.prepareTurnSession('dsh-normal', 'dsh', cfg, 'example-1m/test-model');
+        expect(turn4.provider).toBe(turn3.provider);
+        expect(turn4.state).toBe('reused');
+    });
+
+    it('session/load rejection retries fresh at most once, switches caller to the new provider/model, preserves sanitized diagnostic, and sends thin handoff with attachment', async () => {
+        const cfg = dshConfig('dsh-fallback');
+        const initial = await acpSessionManager.prepareTurnSession('dsh-fallback', 'dsh', cfg, 'example-1m/test-model');
+        const s0 = acpSessionManager.getSession('dsh-fallback', 'dsh')!;
+        const now = Date.now();
+        s0.lastActiveAt = now - ACP_DSH_IDLE_TTL_MS - 1000;
+        await acpSessionManager.reapIdleSessions(now);
+        expect(acpSessionManager.hasSession('dsh-fallback', 'dsh')).toBe(false);
+
+        const rejectedProvider = fakeProvider();
+        const rejectedStreamSpy = vi.spyOn(rejectedProvider.model, 'doStream');
+        rejectedProvider.initSession = async () => {
+            throw {
+                code: -32002,
+                message: 'session/load failed: Authorization: Bearer sk-secret-resume-token',
+                data: { rawPayload: 'private-user-prompt-body' },
+            };
+        };
+        const freshProvider = fakeProvider();
+        const freshStreamSpy = vi.spyOn(freshProvider.model, 'doStream');
+
+        const createdConfigs: Array<Record<string, unknown>> = [];
+        vi.mocked(createACPProvider).mockImplementation(((opts: unknown) => {
+            const rec = opts as Record<string, unknown>;
+            createdConfigs.push(rec);
+            if (rec.existingSessionId) return rejectedProvider as never;
+            return freshProvider as never;
+        }) as never);
+
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const turn = await acpSessionManager.prepareTurnSession('dsh-fallback', 'dsh', cfg, 'example-1m/test-model');
+
+            // Strictly 1 resume attempt + 1 fresh retry (never loops).
+            expect(createdConfigs).toHaveLength(2);
+            expect(createdConfigs[0].existingSessionId).toBe('sess-1');
+            expect(createdConfigs[1].existingSessionId).toBeUndefined();
+
+            // Old rejected provider disposed; final caller switched to fresh provider & its languageModel.
+            expect(disposeAcpProvider).toHaveBeenCalledWith(rejectedProvider, expect.anything());
+            expect(turn.provider).toBe(freshProvider);
+            expect(turn.provider).not.toBe(rejectedProvider);
+            expect(turn.provider).not.toBe(initial.provider);
+            expect(turn.model).toBe(freshProvider.languageModel());
+            expect(turn.model).not.toBe(rejectedProvider.languageModel());
+            expect(acpSessionManager.getSession('dsh-fallback', 'dsh')?.currentModelId).toBe('example-1m/test-model');
+
+            // Real state is 'fresh', with sanitized diagnostic only (no secrets/payloads).
+            expect(turn.state).toBe('fresh');
+            expect(turn.resumeFallback).toEqual({ errorClass: 'JsonRpcError', code: -32002 });
+            const warnText = warnSpy.mock.calls.map(c => c.join(' ')).join('\n');
+            expect(warnText).toContain('JsonRpcError(code=-32002)');
+            expect(warnText).not.toContain('sk-secret-resume-token');
+            expect(warnText).not.toContain('private-user-prompt-body');
+            expect(warnText).not.toContain('Authorization');
+
+            // First turn after fallback sends thin handoff preserving current request + attachment.
+            const sel = selectAcpTurnMessages(threadHistoryWithAttachment(), {
+                acpCommand: 'dsh',
+                sessionState: turn.state,
+                streamCallIndex: 0,
+                threadTitle: 'Fallback DSH Thread',
+            });
+            expect(sel.mode).toBe('thin-handoff');
+            const userMsg = sel.messages.find(m => m.role === 'user');
+            expect(Array.isArray(userMsg?.content)).toBe(true);
+            const parts = userMsg!.content as Array<{ type: string; text?: string; mediaType?: string }>;
+            expect(parts[0].text).toContain('<handoff>');
+            expect(parts.some(p => p.type === 'text' && p.text === 'Apply the patch and inspect this screenshot.')).toBe(true);
+            expect(parts.some(p => p.type === 'image' && p.mediaType === 'image/png')).toBe(true);
+
+            // Streaming through the caller's returned model hits freshProvider, never rejectedProvider.
+            await (turn.model as unknown as Streamable).doStream({});
+            expect(freshStreamSpy).toHaveBeenCalledOnce();
+            expect(rejectedStreamSpy).not.toHaveBeenCalled();
+            prompts.at(-1)?.resolve({ stopReason: 'end_turn' });
+            await flush();
+
+            // Subsequent turn reuses freshProvider and does NOT replay thin handoff.
+            const nextTurn = await acpSessionManager.prepareTurnSession('dsh-fallback', 'dsh', cfg, 'example-1m/test-model');
+            expect(nextTurn.provider).toBe(freshProvider);
+            expect(nextTurn.state).toBe('reused');
+            expect(nextTurn.resumeFallback).toBeUndefined();
+            const nextSel = selectAcpTurnMessages(threadHistoryWithAttachment(), {
+                acpCommand: 'dsh',
+                sessionState: nextTurn.state,
+                streamCallIndex: 0,
+                threadTitle: 'Fallback DSH Thread',
+            });
+            expect(nextSel.mode).toBe('current-turn-only');
+            expect(nextSel.messages).toHaveLength(1);
+            expect(JSON.stringify(nextSel.messages)).not.toContain('<handoff>');
+        } finally {
+            warnSpy.mockRestore();
+            vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
+        }
+    });
+
+    it('double failure (session/load rejected and fresh retry also fails) retries once, preserves sanitized primary cause, and leaks no secrets', async () => {
+        const cfg = dshConfig('dsh-double-fail');
+        await acpSessionManager.prepareTurnSession('dsh-double-fail', 'dsh', cfg, 'example-1m/test-model');
+        const s0 = acpSessionManager.getSession('dsh-double-fail', 'dsh')!;
+        const now = Date.now();
+        s0.lastActiveAt = now - ACP_DSH_IDLE_TTL_MS - 1000;
+        await acpSessionManager.reapIdleSessions(now);
+
+        const createdConfigs: Array<Record<string, unknown>> = [];
+        vi.mocked(createACPProvider).mockImplementation(((opts: unknown) => {
+            const rec = opts as Record<string, unknown>;
+            createdConfigs.push(rec);
+            const p = fakeProvider();
+            if (rec.existingSessionId) {
+                p.initSession = async () => {
+                    throw { code: -32601, message: 'Method not found; cookie=secret-primary-payload' };
+                };
+            } else {
+                p.initSession = async () => {
+                    throw Object.assign(new Error('fresh start refused token=secret-retry-payload'), { code: 'ECONNRESET' });
+                };
+            }
+            return p as never;
+        }) as never);
+
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            let caught: unknown;
+            try {
+                await acpSessionManager.prepareTurnSession('dsh-double-fail', 'dsh', cfg, 'example-1m/test-model');
+            } catch (err) {
+                caught = err;
+            }
+            expect(caught).toBeInstanceOf(AcpResumeFallbackError);
+            const err = caught as AcpResumeFallbackError;
+            expect(err.resumeRejection).toEqual({ errorClass: 'JsonRpcError', code: -32601 });
+            expect(err.retryFailure).toEqual({ errorClass: 'Error', code: 'ECONNRESET' });
+            expect(err.message).toContain('JsonRpcError(code=-32601)');
+            expect(err.message).toContain('Error(code=ECONNRESET)');
+            expect(err.message).not.toContain('secret-primary-payload');
+            expect(err.message).not.toContain('secret-retry-payload');
+
+            // Strictly 1 resume attempt + 1 fresh retry, and broken session cleaned up.
+            expect(createdConfigs).toHaveLength(2);
+            expect(createdConfigs[0].existingSessionId).toBe('sess-1');
+            expect(createdConfigs[1].existingSessionId).toBeUndefined();
+            expect(acpSessionManager.hasSession('dsh-double-fail', 'dsh')).toBe(false);
+        } finally {
+            warnSpy.mockRestore();
+            vi.mocked(createACPProvider).mockImplementation(() => fakeProvider() as never);
+        }
+    });
+
+    it('a warmOnly commands probe does not suppress thin handoff on the first real chat turn', async () => {
+        const cfg = dshConfig('dsh-warm-only');
+        await acpSessionManager.getOrCreateSession('dsh-warm-only', 'dsh', cfg, { warmOnly: true });
+        await acpSessionManager.startSession('dsh-warm-only', 'dsh');
+
+        const firstTurn = await acpSessionManager.prepareTurnSession('dsh-warm-only', 'dsh', cfg, 'example-1m/test-model');
+        expect(firstTurn.state).toBe('fresh');
+        const secondTurn = await acpSessionManager.prepareTurnSession('dsh-warm-only', 'dsh', cfg, 'example-1m/test-model');
+        expect(secondTurn.state).toBe('reused');
+    });
+
+    it('sanitizeAcpErrorDiagnostic strips unsafe code strings and never copies error messages', () => {
+        expect(sanitizeAcpErrorDiagnostic({ code: 'Bearer sk-123 with spaces', message: 'secret' })).toEqual({
+            errorClass: 'UnknownError',
+        });
+        expect(sanitizeAcpErrorDiagnostic(Object.assign(new TypeError('Authorization: Bearer xyz'), { code: -32001 }))).toEqual({
+            errorClass: 'TypeError',
+            code: -32001,
+        });
     });
 });

@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/chanops"
@@ -53,10 +54,34 @@ func (s *Server) leadGoRegister(r *router.Registry) {
 	}
 	h := &leadHost{s: s}
 	adoptConfigStore(s.leadsFile(), "leads", mergeLeads)
+	// chat.leadReportCoalesceSeconds changes rarely; cache it briefly so a
+	// sweep does not hit SQLite (and its 2s timeout) under the lead lock.
+	var coalesceMu sync.Mutex
+	var coalesceAt time.Time
+	var coalesceValue int64
+	coalesceMs := func() int64 {
+		coalesceMu.Lock()
+		defer coalesceMu.Unlock()
+		if !coalesceAt.IsZero() && time.Since(coalesceAt) < 15*time.Second {
+			return coalesceValue
+		}
+		coalesceAt = time.Now()
+		coalesceValue = lead.ReportCoalesceMs(nil)
+		if s.Settings != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			st, err := s.Settings.Stored(ctx)
+			cancel()
+			if err == nil && st != nil {
+				coalesceValue = lead.ReportCoalesceMs(st)
+			}
+		}
+		return coalesceValue
+	}
 	s.leads = lead.New(lead.Options{
 		File:   s.leadsFile(),
 		Host:   h,
 		APIURL: s.leadAPIURL,
+		ReportCoalesceMs: coalesceMs,
 	})
 	s.leads.Register(r, herdr.Group)
 	if s.trash != nil {
@@ -604,11 +629,19 @@ func partsText(parts any) string {
 // LeadTurn is the lead's report turn: Go starts it where it can tell the
 // model and the tool settings Node would pick, else Node does.
 func (h *leadHost) LeadTurn(ctx context.Context, id, text string) (string, error) {
+	return h.leadTurnWithOptionalMeta(ctx, id, text, nil)
+}
+
+func (h *leadHost) LeadTurnWithMeta(ctx context.Context, id, text string, meta lead.LeadTurnMeta) (string, error) {
+	return h.leadTurnWithOptionalMeta(ctx, id, text, &meta)
+}
+
+func (h *leadHost) leadTurnWithOptionalMeta(ctx context.Context, id, text string, tm *lead.LeadTurnMeta) (string, error) {
 	s := h.s
 	if s.Threads != nil && s.Threads.Gen() != nil && (s.Threads.Gen().Busy(id) || s.threadSends.get(id) > 0) {
 		return "busy", nil
 	}
-	if r, ok := h.leadTurnGo(ctx, id, text); ok {
+	if r, ok := h.leadTurnGo(ctx, id, text, tm); ok {
 		return r, nil
 	}
 	if s.Bridge == nil {
@@ -629,7 +662,7 @@ func (h *leadHost) LeadTurn(ctx context.Context, id, text string) (string, error
 }
 
 // leadTurnGo is server.ts' leadTurn in Go; ok false where Node decides.
-func (h *leadHost) leadTurnGo(ctx context.Context, id, text string) (string, bool) {
+func (h *leadHost) leadTurnGo(ctx context.Context, id, text string, tm *lead.LeadTurnMeta) (string, bool) {
 	s := h.s
 	db := h.db()
 	if db == nil || s.Threads == nil || s.Threads.Gen() == nil || !s.Threads.Controls() {
@@ -661,6 +694,21 @@ func (h *leadHost) leadTurnGo(ctx context.Context, id, text string) (string, boo
 	meta := jsonx.NewObject()
 	meta.Set("automated", true)
 	meta.Set("leadReport", true)
+	meta.Set("triggerContentKind", "lead_report")
+	if tm != nil {
+		if tm.EventID != "" {
+			meta.Set("triggerEventId", tm.EventID)
+		}
+		if tm.Intent != "" {
+			meta.Set("triggerIntent", tm.Intent)
+		}
+		if tm.Priority != "" {
+			meta.Set("triggerPriority", tm.Priority)
+		}
+		if tm.Urgent {
+			meta.Set("triggerBlocked", true)
+		}
+	}
 	data := jsonx.NewObject()
 	data.Set("threadId", id)
 	data.Set("model", model)

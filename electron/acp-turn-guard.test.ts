@@ -7,7 +7,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockLanguageModelV3, convertArrayToReadableStream } from 'ai/test';
 import { streamText } from 'ai';
-import { REPLY_END_GRACE_MS, cancelAcpPrompt, guardAcpModel, hasInflightAcpPrompt, noteAcpSessionUpdate, softCancelAcpPrompt } from './acp-turn-guard';
+import {
+    REPLY_END_GRACE_MS,
+    cancelAcpPrompt,
+    getAcpTurnContextUsed,
+    guardAcpModel,
+    hasInflightAcpPrompt,
+    noteAcpSessionUpdate,
+    softCancelAcpPrompt,
+} from './acp-turn-guard';
 import { acpSpentUsage } from './acp-usage';
 
 function deferred<T = unknown>() {
@@ -409,9 +417,12 @@ describe('ACP turn usage is the context the agent holds (Discord: tangcuyu — a
         expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 80_000 }, outputTokens: { total: 500 } });
     });
 
-    it('used alone, with no usage in the response, still measures the context', async () => {
+    it('no PromptResponse usage (DSH ACP) stays unreported while its context occupancy is kept for the gauge', async () => {
         const model = agyModel([{ sessionId: 's', used: 42_000 }], {});
-        expect((await finishOf(model))?.usage).toMatchObject({ inputTokens: { total: 42_000 }, outputTokens: { total: 0 } });
+        const finish = await finishOf(model);
+        expect((finish?.usage as { inputTokens: { total?: number } }).inputTokens.total).toBeUndefined();
+        expect((finish?.usage as { outputTokens: { total?: number } }).outputTokens.total).toBeUndefined();
+        expect(getAcpTurnContextUsed(model)).toBe(42_000);
     });
 
     it('an update with no prompt in flight is dropped', async () => {

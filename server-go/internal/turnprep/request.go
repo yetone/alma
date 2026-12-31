@@ -83,6 +83,17 @@ type Request struct {
 	// turn has no tool gates (gateTurnToolSet returns before them), no
 	// initialActiveTools and Node's model left unbuilt.
 	ACP *nodebridge.TurnACP
+	// ThreadTitle and ThinProject* feed Go-only thin-prompt ACP turns (DSH):
+	// same-thread title plus allowed project goal and boundary only (empty for
+	// isolated, temporary, or workspace-less threads). DshThinDisabled mirrors
+	// chat.dshThinPrompt=false for one-click rollback.
+	ThreadTitle         string
+	ThinProjectContext  string
+	ThinProjectGoal     string
+	ThinProjectBoundary string
+	DshThinDisabled     bool
+	ReadOnly            bool
+	Isolated            bool
 	// Provider is the provider options' database inputs ({provider,
 	// threadEffort}), or ProviderWhy.
 	Provider    *jsonx.Object
@@ -104,6 +115,9 @@ type Request struct {
 	Memories    []any
 	MemoriesWhy string
 	SkillIDs    []string
+	// AutoSkillPicks are autoSkillPicks of the skills answer: the auto picks
+	// only (metadata.autoSkillPicks, postGenSelections' autoSkillPicks).
+	AutoSkillPicks []string
 	SkillsWhy   string
 	SkillName   func(id string) string
 	Keys        []string

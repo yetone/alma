@@ -198,6 +198,30 @@ func TestReportKeepsItsEnd(t *testing.T) {
 	}
 }
 
+func TestReportCoalesceSettings(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want int64
+	}{
+		{`{"chat":{}}`, 120_000},
+		{`{"chat":{"leadReportCoalesceSeconds":0}}`, 0},
+		{`{"chat":{"leadReportCoalesceSeconds":60}}`, 60_000},
+		{`{"chat":{"leadReportCoalesceSeconds":"90"}}`, 90_000},
+		{`{"chat":{"leadReportCoalesceSeconds":"   "}}`, 120_000},
+		{`{"chat":{"leadReportCoalesceSeconds":99999}}`, 3_600_000},
+		{`{"chat":{"leadReportCoalesceSeconds":-1}}`, 120_000},
+		{`{"chat":{"leadReportCoalesceSeconds":"junk"}}`, 120_000},
+	}
+	if got := ReportCoalesceMs(nil); got != 120_000 {
+		t.Errorf("no settings = %d, want 120000", got)
+	}
+	for _, tc := range tests {
+		if got := ReportCoalesceMs(obj(t, tc.raw)); got != tc.want {
+			t.Errorf("%s = %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+}
+
 // ── fake host ────────────────────────────────────────────────────
 
 type fakeThread struct {
@@ -210,24 +234,25 @@ type fakeThread struct {
 type sentAlma struct{ threadID, text, from string }
 
 type fake struct {
-	mu           sync.Mutex
-	threads      map[string]*fakeThread
-	panes        []Pane
+	mu              sync.Mutex
+	threads         map[string]*fakeThread
+	panes           []Pane
 	sent            []sentAlma
 	sentEfforts     []string
 	nextSendSteered bool
 	leadTurns       []sentAlma
-	notices      []sentAlma
-	herdrStarts  []*jsonx.Object
-	sentRemote   []*jsonx.Object
-	remoteAgents map[string]string // computerID -> raw JSON response for GET agents
-	remoteGets   []string          // computerID + ":" + path
-	computersFn  func() []ComputerState
-	nextID       int
-	leadBusy     bool
-	leadErr      error
-	orders       string
-	summarizeFn  func(context.Context, string) (string, error)
+	notices         []sentAlma
+	herdrStarts     []*jsonx.Object
+	sentRemote      []*jsonx.Object
+	remoteAgents    map[string]string // computerID -> raw JSON response for GET agents
+	remoteGets      []string          // computerID + ":" + path
+	computersFn     func() []ComputerState
+	nextID          int
+	leadBusy        bool
+	leadErr         error
+	leadTurnHook    func()
+	orders          string
+	summarizeFn     func(context.Context, string) (string, error)
 }
 
 func newFake() *fake { return &fake{threads: map[string]*fakeThread{}, nextID: 1} }
@@ -293,6 +318,9 @@ func (f *fake) AlmaMessages(_ context.Context, id string, _ int) []Message {
 }
 
 func (f *fake) LeadTurn(_ context.Context, id, text string) (string, error) {
+	if f.leadTurnHook != nil {
+		f.leadTurnHook()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.leadBusy {
@@ -551,6 +579,186 @@ func TestReportHeldWhileLeadBusy(t *testing.T) {
 	r.svc.Sweep(r.ctx)
 	if ts := r.f.turns(); len(ts) != 1 || !strings.Contains(ts[0].text, "stopped with an error") {
 		t.Fatalf("turns %+v", ts)
+	}
+}
+
+func TestReportBatchesInsideConfiguredWindow(t *testing.T) {
+	r := newRig(t)
+	r.svc.Stop()
+	r.svc = r.open(Options{ReportCoalesceMs: func() int64 { return 300_000 }})
+	t.Cleanup(r.svc.Stop)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	a := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"A","brief":"a"}`)))
+	b := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"B","brief":"b"}`)))
+	r.svc.Sweep(r.ctx)
+	r.f.setThread(str(at(a, "open.threadId")), "done", strp("A finished."))
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("delivered inside the window: %d", n)
+	}
+	r.now.Add(60_000)
+	r.f.setThread(str(at(b, "open.threadId")), "done", strp("B finished."))
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("delivered before the window ended: %d", n)
+	}
+	r.now.Add(239_999)
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("delivered a millisecond early: %d", n)
+	}
+	r.now.Add(1)
+	r.svc.Sweep(r.ctx)
+	ts := r.f.turns()
+	if len(ts) != 1 {
+		t.Fatalf("want one merged report, got %d", len(ts))
+	}
+	for _, w := range []string{"2 threads of yours stopped.", "#1 \"A\"", "A finished.", "#2 \"B\"", "B finished."} {
+		if !strings.Contains(ts[0].text, w) {
+			t.Errorf("merged report lacks %q:\n%s", w, ts[0].text)
+		}
+	}
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 1 {
+		t.Fatalf("reported twice: %d", n)
+	}
+}
+
+func TestReportRetriesAfterFailedLeadTurn(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	child := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"A","brief":"a"}`)))
+	r.svc.Sweep(r.ctx)
+	r.f.mu.Lock()
+	r.f.leadErr = errors.New("model pick failed")
+	r.f.mu.Unlock()
+	r.f.setThread(str(at(child, "open.threadId")), "done", strp("A finished."))
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("failed turn still consumed the report: %d", n)
+	}
+	r.f.mu.Lock()
+	r.f.leadErr = nil
+	r.f.mu.Unlock()
+	r.now.Add(30_000) // heldBack waits failRetryMs after a failed start
+	r.svc.Sweep(r.ctx)
+	if ts := r.f.turns(); len(ts) != 1 || !strings.Contains(ts[0].text, "A finished.") {
+		t.Fatalf("report lost after a failed turn: %+v", ts)
+	}
+}
+
+func TestReportUrgentFlushInsideWindow(t *testing.T) {
+	r := newRig(t)
+	r.svc.Stop()
+	r.svc = r.open(Options{ReportCoalesceMs: func() int64 { return 300_000 }})
+	t.Cleanup(r.svc.Stop)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	a := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"A","brief":"a"}`)))
+	r.svc.Sweep(r.ctx)
+	r.f.setThread(str(at(a, "open.threadId")), "error", nil)
+	r.svc.Sweep(r.ctx)
+	if ts := r.f.turns(); len(ts) != 1 || !strings.Contains(ts[0].text, "stopped with an error") {
+		t.Fatalf("error did not flush immediately: %+v", ts)
+	}
+	// needs_you (a blocked herdr pane) also flushes immediately.
+	c := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","agent":"codex","title":"C","brief":"c"}`)))
+	r.svc.Sweep(r.ctx)
+	r.f.setPane(0, "working")
+	r.svc.Sweep(r.ctx)
+	r.f.setPane(0, "blocked")
+	r.svc.Sweep(r.ctx)
+	if ts := r.f.turns(); len(ts) != 2 || !strings.Contains(ts[1].text, "needs the user") {
+		t.Fatalf("needs_you did not flush immediately: child=%+v turns=%+v", c, ts)
+	}
+}
+
+func TestReportAbandonedIntoVisibleFailure(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	a := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"A","brief":"a"}`)))
+	r.svc.Sweep(r.ctx)
+	r.f.mu.Lock()
+	r.f.leadErr = errors.New("model unavailable")
+	r.f.mu.Unlock()
+	r.f.setThread(str(at(a, "open.threadId")), "done", strp("A finished."))
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("failed turn consumed report: %d", n)
+	}
+	for i := 1; i <= 20; i++ {
+		r.now.Add(30_000)
+		r.svc.Sweep(r.ctx)
+	}
+	st := must(r.svc.Status(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	rf := at(st, "lead.reportFailure")
+	ro, _ := rf.(map[string]any)
+	if text := str(at(st, "lead.reportFailure.text")); !strings.Contains(text, "A finished.") || !strings.Contains(text, "report abandoned") {
+		t.Fatalf("no visible failure state: %v (%v)", rf, ro)
+	}
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("abandoned report still sent: %d", n)
+	}
+	r.now.Add(30_000)
+	r.svc.Sweep(r.ctx)
+	if n := len(r.f.turns()); n != 0 {
+		t.Fatalf("abandoned report retried: %d", n)
+	}
+}
+
+func TestReportSameRefNewStopDuringDeliveryStaysPending(t *testing.T) {
+	r := newRig(t)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	a := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"A","brief":"a"}`)))
+	r.svc.Sweep(r.ctx)
+	id := str(at(a, "open.threadId"))
+	r.svc.lock()
+	l := r.svc.leads["alma:lead1"]
+	c := l.Children[0]
+	r.svc.mu.Unlock()
+	hook := func() {
+		r.svc.lock()
+		r.svc.judge(l, c, "working")
+		r.svc.judge(l, c, "done")
+		r.svc.setLive(c.Ref, "done", strp("second stop"), "")
+		r.svc.mu.Unlock()
+	}
+	r.f.mu.Lock()
+	r.f.leadTurnHook = hook
+	r.f.mu.Unlock()
+	r.f.setThread(id, "done", strp("first stop"))
+	r.svc.Sweep(r.ctx)
+	r.f.mu.Lock()
+	r.f.leadTurnHook = nil
+	r.f.mu.Unlock()
+	if ts := r.f.turns(); len(ts) != 1 || !strings.Contains(ts[0].text, "first stop") {
+		t.Fatalf("first report %+v", ts)
+	}
+	// Wait the legacy window (anyWorking is false now) and deliver the new stop.
+	r.svc.Sweep(r.ctx)
+	ts := r.f.turns()
+	if len(ts) != 2 || !strings.Contains(ts[1].text, "second stop") {
+		t.Fatalf("new stop for the same ref was swallowed: %+v", ts)
+	}
+}
+
+func TestReportCancelsArchivedRefNotInBody(t *testing.T) {
+	r := newRig(t)
+	r.svc.Stop()
+	r.svc = r.open(Options{ReportCoalesceMs: func() int64 { return 120_000 }})
+	t.Cleanup(r.svc.Stop)
+	must(r.svc.StartLead(r.ctx, obj(t, `{"ref":"alma:lead1"}`)))
+	a := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"A","brief":"a"}`)))
+	b := must(r.svc.Spawn(r.ctx, obj(t, `{"lead":"alma:lead1","title":"B","brief":"b"}`)))
+	r.svc.Sweep(r.ctx)
+	r.f.setThread(str(at(a, "open.threadId")), "done", strp("A only"))
+	r.f.setThread(str(at(b, "open.threadId")), "done", strp("B archived"))
+	r.svc.Sweep(r.ctx)
+	must(r.svc.Archive(r.ctx, obj(t, `{"lead":"alma:lead1","child":"`+str(at(b, "ref"))+`"}`)))
+	r.now.Add(120_000)
+	r.svc.Sweep(r.ctx)
+	ts := r.f.turns()
+	if len(ts) != 1 || !strings.Contains(ts[0].text, "A only") || strings.Contains(ts[0].text, "B archived") {
+		t.Fatalf("archived ref carried into body: %+v", ts)
 	}
 }
 

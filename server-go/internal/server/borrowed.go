@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
+	"github.com/yetone/alma/server-go/internal/agentprofile"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/turnprep"
@@ -59,7 +61,44 @@ func threadIsolated(ctx context.Context, db *sql.DB, threadID string) bool {
 	return ok && o.Val("isolated") == true
 }
 
+// shouldSuppressThinEphemeral mirrors Node's shouldSuppressEphemeralTemplates
+// (P0-24 / Wave 3.2 P1-1): on DSH thinPrompt turns with chat.dshThinPrompt
+// enabled (default true), suppress generic personal/lead boilerplate templates
+// in ephemeralContext while honoring chat.dshThinPrompt=false rollback and
+// leaving non-DSH agents untouched.
+func shouldSuppressThinEphemeral(ctx context.Context, db *sql.DB, threadID, explicitModel string) bool {
+	if db == nil {
+		return false
+	}
+	modelStr := strings.TrimSpace(explicitModel)
+	if modelStr == "" && threadID != "" {
+		_ = db.QueryRowContext(ctx, `SELECT COALESCE(model, '') FROM chat_threads WHERE id = ?`, threadID).Scan(&modelStr)
+	}
+	if modelStr == "" {
+		return false
+	}
+	providerID := modelStr
+	if idx := strings.IndexByte(modelStr, ':'); idx > 0 {
+		providerID = modelStr[:idx]
+	}
+	var typ, acpCmd string
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(type, ''), COALESCE(acp_command, '') FROM providers WHERE id = ?`, providerID).Scan(&typ, &acpCmd); err != nil {
+		return false
+	}
+	if typ != "acp" {
+		return false
+	}
+	if !agentprofile.ForCommand(acpCmd, acpCmd).ThinPrompt {
+		return false
+	}
+	return idleDshThinPromptEnabled(ctx, db)
+}
+
 func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, hasText bool, source, base string) (string, string) {
+	return s.goEphemeralForModel(ctx, db, threadID, "", hasText, source, base)
+}
+
+func (s *Server) goEphemeralForModel(ctx context.Context, db *sql.DB, threadID, model string, hasText bool, source, base string) (string, string) {
 	e := base
 	// generateChatResponse folds the notice into a turn of a user message
 	// that is not background-resume's.
@@ -73,7 +112,8 @@ func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, h
 			}
 		}
 	}
-	if !threadIsolated(ctx, db, threadID) && s.Personal != nil {
+	suppressThin := shouldSuppressThinEphemeral(ctx, db, threadID, model)
+	if !suppressThin && !threadIsolated(ctx, db, threadID) && s.Personal != nil {
 		if a := s.Personal.Current(); a != nil {
 			if p, _ := a.ContextFor(ctx, threadID, source); p != "" {
 				if companionPersonaOff(ctx, db) {
@@ -89,12 +129,19 @@ func (s *Server) goEphemeral(ctx context.Context, db *sql.DB, threadID string, h
 	}
 	// G221: a lead chat's roster and standing instructions, put first
 	// (prepareTurn's lead step, after the personal one).
+	// For DSH thinPrompt turns (suppressThin=true), strip the verbose How:
+	// manual and retain only a compact <=3-line / <=300-cp <lead_roster>.
 	if s.leads != nil {
 		if l, ok := s.leads.ContextFor(threadID); ok && l != "" {
-			if e != "" {
-				e = l + "\n\n" + e
-			} else {
-				e = l
+			if suppressThin {
+				l = agentprofile.CompactLeadRosterForThinPrompt(l)
+			}
+			if l != "" {
+				if e != "" {
+					e = l + "\n\n" + e
+				} else {
+					e = l
+				}
 			}
 		}
 	}
@@ -194,7 +241,7 @@ func (s *Server) turnBorrowed(ctx context.Context, db *sql.DB, threadID string, 
 		return
 	}
 	goAct := !bi.Isolated && activityRecorderOn(ctx, db)
-	goEph, ephWhy := s.goEphemeral(ctx, db, threadID, e.HasText, e.Source(), e.Ephemeral)
+	goEph, ephWhy := s.goEphemeralForModel(ctx, db, threadID, e.Model, e.HasText, e.Source(), e.Ephemeral)
 	bi.Activity, bi.Ephemeral = goAct, goEph
 	if !hasHistory {
 		return

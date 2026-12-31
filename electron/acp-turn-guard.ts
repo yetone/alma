@@ -309,7 +309,9 @@ function patchConnection(model: AcpModelLike, state: GuardState): void {
 
 /**
  * A session/update reached the client: an in-flight prompt keeps the agent's
- * latest `usage_update.used` for its finish (acp-usage.ts withContextUsed).
+ * latest `usage_update.used` for the context gauge and for scaling a reported
+ * PromptResponse usage (acp-usage.ts withContextUsed). It is never a
+ * substitute for missing billed usage: DSH sends only used/size, no usage.
  * Updates of another session (a subagent's) are not this prompt's context.
  */
 export function noteAcpSessionUpdate(model: unknown, params: { sessionId?: unknown; update?: unknown } | null | undefined): number | undefined {

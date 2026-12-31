@@ -2,6 +2,7 @@ package skills
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -75,6 +76,9 @@ func TestTurnSkillsAuto(t *testing.T) {
 	if strings.Join(r.SkillIDs, ",") != strings.Join(want, ",") {
 		t.Fatalf("ids %v want %v", r.SkillIDs, want)
 	}
+	if got := []string{ids["beta"], ids["alpha"], ids["herdr"]}; strings.Join(r.AutoSkillPicks, ",") != strings.Join(got, ",") {
+		t.Fatalf("auto picks %v want %v", r.AutoSkillPicks, got)
+	}
 	// herdr is held back: picked (the analysis said so) but not listed.
 	wantPrompt := "\n\n<available_skills>\n- \"always\": Does always\n</available_skills>\n\n<other_skills>\n"
 	wantPicked := "<available_skills>\n- \"beta\": Does beta\n- \"alpha\": Does alpha\n- \"telegram\": Does telegram\n- \"Presentations\": Does Presentations\n</available_skills>"
@@ -104,10 +108,13 @@ func TestTurnSkillsAuto(t *testing.T) {
 		!strings.Contains(r.Picked, `- "alpha": Does alpha (read: `+filepath.Join(e.personal(), "alpha", "SKILL.md")+")") || strings.Contains(strings.SplitN(r.Prompt, "<other_skills>", 2)[0], `"alpha"`) || !strings.HasSuffix(r.Prompt, acpSkillsText) {
 		t.Fatalf("%v %q, picked %q", r.SkillIDs, r.Prompt, r.Picked)
 	}
+	if strings.Join(r.AutoSkillPicks, ",") != ids["alpha"] {
+		t.Fatalf("auto picks after allow-list %v", r.AutoSkillPicks)
+	}
 
-	// Metadata Node's for…of would throw on.
+	// Non-array metadata shapes read as no picks, as Node's autoPickIdsFromMetadata.
 	e.db.Exec(`INSERT INTO chat_messages VALUES ('m5','t1',4,'{"autoSelectedSkills":{"a":1}}')`)
-	if _, err := runTurn(t, e, req); err != errTurnNode {
+	if _, err := runTurn(t, e, req); err != nil {
 		t.Fatalf("object picks: %v", err)
 	}
 	e.db.Exec(`UPDATE chat_messages SET metadata = '{' WHERE id = 'm5'`)
@@ -167,7 +174,7 @@ func TestTurnSkillsBridge(t *testing.T) {
 	body := `{"threadId":"t1","threadSkillIds":["` + ids["alpha"] + `"],"enabledIds":["` + strings.Join(req.EnabledIDs, `","`) + `"],"unofferedIds":["` + ids["herdr"] + `"]}`
 	w := httptest.NewRecorder()
 	e.svc.ServeTurn(w, httptest.NewRequest(http.MethodPost, TurnPath, strings.NewReader(body)))
-	if !strings.HasPrefix(w.Body.String(), `{"result":{"skillIds":["`+ids["alpha"]+`","`+ids["always"]+`"],"prompt":"\n\n<available_skills>\n- \"alpha\": Does alpha`) {
+	if !strings.HasPrefix(w.Body.String(), `{"result":{"skillIds":["`+ids["alpha"]+`","`+ids["always"]+`"],"autoSkillPicks":[],"prompt":"\n\n<available_skills>\n- \"alpha\": Does alpha`) {
 		t.Fatal(w.Body.String())
 	}
 	w = httptest.NewRecorder()
@@ -400,5 +407,118 @@ func TestBriefDescription(t *testing.T) {
 	}
 	if briefDescription(nil) != "" {
 		t.Error("nil")
+	}
+}
+
+func TestMergeAutoSkillPicks(t *testing.T) {
+	earlier := make([]string, 20)
+	for i := range earlier {
+		earlier[i] = "s" + string(rune('0'+i/10)) + string(rune('0'+i%10))
+	}
+	got := mergeAutoSkillPicks(earlier, []string{"new1", "new2"})
+	if len(got) != autoSkillPickCap || got[0] != "s06" || got[len(got)-2] != "new1" || got[len(got)-1] != "new2" {
+		t.Fatalf("capped picks %v", got)
+	}
+	if got := mergeAutoSkillPicks(earlier, []string{"s05"}); strings.Join(got, ",") != strings.Join(mergeAutoSkillPicks(earlier, nil), ",") {
+		t.Fatalf("repicking an old skill reordered: %v", got)
+	}
+	if got := mergeAutoSkillPicks(earlier, []string{"s03"}); len(got) != autoSkillPickCap || got[0] != "s05" || got[len(got)-1] != "s03" {
+		t.Fatalf("repicking an evicted skill: %v", got)
+	}
+	if got := mergeAutoSkillPicks([]string{"a", "b"}, []string{"c", "a"}); strings.Join(got, ",") != "a,b,c" {
+		t.Fatalf("below cap %v", got)
+	}
+}
+
+// New messages carry autoSkillPicks (auto picks only); old metadata falls
+// back to autoSelectedSkills minus group/presentation/always-inject skills.
+func TestTurnSkillsAutoPickMetadataHistory(t *testing.T) {
+	e, ids := turnSetup(t)
+	meta1 := fmt.Sprintf(`{"autoSelectedSkills":["%s","%s","%s","%s"]}`, ids["telegram"], ids["Presentations"], ids["always"], ids["alpha"])
+	meta2 := fmt.Sprintf(`{"autoSkillPicks":["%s"],"autoSelectedSkills":["%s","%s"]}`, ids["beta"], ids["beta"], ids["always"])
+	meta3 := fmt.Sprintf(`{"autoSkillPicks":"x","autoSelectedSkills":["%s"]}`, ids["beta"])
+	for i, m := range []string{meta1, meta2, meta3} {
+		if _, err := e.db.Exec(`INSERT INTO chat_messages VALUES (?,?,?,?)`, fmt.Sprintf("p%d", i+1), "t1", i+1, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := e.turnReq(ids)
+	req.Auto = true
+	req.AnalysisSkillIDs = []any{}
+	r, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPicks := ids["alpha"] + "," + ids["beta"]
+	if strings.Join(r.AutoSkillPicks, ",") != wantPicks {
+		t.Fatalf("auto picks %v want %s", r.AutoSkillPicks, wantPicks)
+	}
+	if strings.Join(r.SkillIDs, ",") != wantPicks+","+ids["always"] {
+		t.Fatalf("ids %v", r.SkillIDs)
+	}
+}
+
+// A thin-prompt agent runtime (DSH) discovers its own skills: Alma sends no
+// auto picks, skillIds, catalogue prompt, always-inject or Skill tool.
+func TestTurnSkillsSuppressed(t *testing.T) {
+	e, ids := turnSetup(t)
+	req := e.turnReq(ids)
+	req.Auto = true
+	req.AnalysisSkillIDs = []any{ids["beta"]}
+	req.Suppress = true
+	r, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.SkillIDs) != 0 || len(r.AutoSkillPicks) != 0 || r.Prompt != "" || r.Picked != "" || len(r.RequiredTools) != 0 || len(r.AlwaysInject) != 0 {
+		t.Fatalf("suppressed result: %+v", r)
+	}
+	w := httptest.NewRecorder()
+	body := `{"threadId":"t1","auto":true,"suppress":true,"enabledIds":[],"unofferedIds":[],"analysisSkillIds":null}`
+	e.svc.ServeTurn(w, httptest.NewRequest(http.MethodPost, TurnPath, strings.NewReader(body)))
+	if !strings.Contains(w.Body.String(), `"skillIds":[]`) || !strings.Contains(w.Body.String(), `"autoSkillPicks":[]`) || !strings.Contains(w.Body.String(), `"prompt":""`) {
+		t.Fatalf("bridge: %s", w.Body.String())
+	}
+}
+
+// A long thread keeps only its most recently introduced auto-selected skills;
+// the others stay discoverable through <other_skills>/SKILL.md paths. Mandatory
+// always-inject skills are appended after the cap.
+func TestTurnSkillsAutoAccumulationCap(t *testing.T) {
+	e, ids := turnSetup(t)
+	names := make([]string, 20)
+	for i := range names {
+		names[i] = "pick" + string(rune('a'+i))
+		ids[names[i]] = skillID(write(t, e.personal(), names[i], md(names[i], "Does "+names[i], "", "\n# Body\n")))
+	}
+	e.svc.loadedAt = time.Time{}
+	req := e.turnReq(ids)
+	var earlier []string
+	for _, n := range names {
+		earlier = append(earlier, ids[n])
+	}
+	earlier = append(earlier, ids["alpha"])
+	e.db.Exec(`INSERT INTO chat_messages VALUES ('cap1','t1',10,'{"autoSelectedSkills":["` + strings.Join(earlier, `","`) + `"]}')`)
+	req.Auto = true
+	req.AnalysisSkillIDs = []any{ids["beta"]}
+	r, err := runTurn(t, e, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 20 picks + alpha earlier, beta new: the oldest six leave; always-inject
+	// is appended after the auto pick cap.
+	want := []string{ids[names[6]], ids[names[7]], ids[names[8]], ids[names[9]], ids[names[10]], ids[names[11]], ids[names[12]], ids[names[13]], ids[names[14]], ids[names[15]], ids[names[16]], ids[names[17]], ids[names[18]], ids[names[19]], ids["alpha"], ids["beta"], ids["always"]}
+	if strings.Join(r.SkillIDs, ",") != strings.Join(want, ",") {
+		t.Fatalf("ids %v\nwant %v", r.SkillIDs, want)
+	}
+	if strings.Contains(r.Picked, `"`+names[5]+`"`) || !strings.Contains(r.Picked, `"`+names[19]+`"`) || !strings.Contains(r.Picked, `"beta": Does beta`) {
+		t.Fatalf("picked %q", r.Picked)
+	}
+	if len(r.Names) != autoSkillPickCap+1 {
+		t.Fatalf("names %d %v", len(r.Names), r.Names)
+	}
+	// The remaining enabled skills are still described briefly in <other_skills>.
+	if !strings.Contains(r.Prompt, `"`+names[0]+`": Does `+names[0]) {
+		t.Fatalf("evicted pick missing from other_skills: %q", r.Prompt)
 	}
 }

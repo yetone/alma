@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 1,
+  "syntheticOnly": true,
+  "description": "Pure synthetic shared test vectors for DSH ACP Wave 2.2 Trigger Isolation (V13..V16, V19..V20, P0-26..P0-40, P0-45). Zero real chat content.",
+  "sentinels": {
+    "secretToken": "TRIGGER_SECRET_SENTINEL_999",
+    "bearerHeader": "Authorization: Bearer sk-trigger-sentinel-xyz",
+    "privateBody": "PRIVATE_TRIGGER_BODY_SENTINEL_DO_NOT_LOG"
+  },
+  "bridgeSecret": "synthetic-internal-bridge-secret-wave22",
+  "policyCases": [
+    {
+      "name": "non_dsh_codex_pass",
+      "input": { "profile": "acp", "acpCommand": "codex-acp", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "progress" },
+      "expectedAction": "PASS",
+      "expectedRule": 1,
+      "expectedEnforced": false
+    },
+    {
+      "name": "mode_off_pass",
+      "input": { "profile": "dsh", "mode": "off", "source": "lead-report", "automated": true, "intent": "progress" },
+      "expectedAction": "PASS",
+      "expectedRule": 1,
+      "expectedEnforced": false
+    },
+    {
+      "name": "storage_unavailable_fail_closed_pass",
+      "input": { "profile": "dsh", "mode": "enforce", "storageAvailable": false, "source": "lead-report", "automated": true, "intent": "progress" },
+      "expectedAction": "PASS",
+      "expectedRule": 1,
+      "expectedEnforced": false
+    },
+    {
+      "name": "human_user_input_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "user", "automated": false, "intent": "user_input" },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 2,
+      "expectedEnforced": false
+    },
+    {
+      "name": "app_human_message_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "app", "automated": false },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 2,
+      "expectedEnforced": false
+    },
+    {
+      "name": "explicit_immediate_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "progress", "explicitImmediate": true },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 2,
+      "expectedEnforced": false
+    },
+    {
+      "name": "needs_you_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "needs_you", "priority": "urgent" },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 3,
+      "expectedEnforced": false
+    },
+    {
+      "name": "permission_request_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "permission_request" },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 3,
+      "expectedEnforced": false
+    },
+    {
+      "name": "blocked_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "progress", "blocked": true },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 3,
+      "expectedEnforced": false
+    },
+    {
+      "name": "error_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "error" },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 3,
+      "expectedEnforced": false
+    },
+    {
+      "name": "requires_reply_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "completion", "requiresReply": true },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 4,
+      "expectedEnforced": false
+    },
+    {
+      "name": "deadline_reached_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "completion", "deliveryDeadlineMs": 1000, "nowMs": 1000 },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 4,
+      "expectedEnforced": false
+    },
+    {
+      "name": "cross_thread_task_command_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "thread-send", "automated": true, "intent": "task_command" },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 5,
+      "expectedEnforced": false
+    },
+    {
+      "name": "recovery_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "recovery", "automated": true, "intent": "recovery" },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 6,
+      "expectedEnforced": false
+    },
+    {
+      "name": "background_resume_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "background-resume", "automated": true, "intent": "background_resume" },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 6,
+      "expectedEnforced": false
+    },
+    {
+      "name": "task_cron_wake_now",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "cron", "automated": true, "intent": "cron_task" },
+      "expectedAction": "WAKE_NOW",
+      "expectedRule": 6,
+      "expectedEnforced": false
+    },
+    {
+      "name": "progress_defer_enforced",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "progress" },
+      "expectedAction": "DEFER",
+      "expectedRule": 7,
+      "expectedEnforced": true
+    },
+    {
+      "name": "heartbeat_defer_shadow_not_enforced",
+      "input": { "profile": "dsh", "mode": "shadow", "source": "heartbeat", "automated": true, "intent": "heartbeat" },
+      "expectedAction": "DEFER",
+      "expectedRule": 7,
+      "expectedEnforced": false
+    },
+    {
+      "name": "normal_completion_digest_enforced",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "lead-report", "automated": true, "intent": "completion" },
+      "expectedAction": "DIGEST",
+      "expectedRule": 8,
+      "expectedEnforced": true
+    },
+    {
+      "name": "email_digest_attach_next_enforced",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "email", "automated": true, "intent": "email_digest", "contentKind": "email" },
+      "expectedAction": "ATTACH_NEXT",
+      "expectedRule": 9,
+      "expectedEnforced": true
+    },
+    {
+      "name": "unknown_source_and_intent_pass",
+      "input": { "profile": "dsh", "mode": "enforce", "source": "mystery-bus", "automated": true, "intent": "weird_unrecognized" },
+      "expectedAction": "PASS",
+      "expectedRule": 10,
+      "expectedEnforced": false
+    }
+  ],
+  "v13_batch_20_reports": {
+    "threadId": "th-v13",
+    "eventCount": 20,
+    "digestWindowMs": 120000,
+    "maxDelayMs": 600000,
+    "stepMs": 5000
+  },
+  "v14_urgent_breaks_window": {
+    "threadId": "th-v14",
+    "normalCount": 3,
+    "urgentEventId": "ev-v14-urgent-needs-you",
+    "digestWindowMs": 120000
+  },
+  "v15_crash_lease_recovery": {
+    "threadId": "th-v15",
+    "eventId": "ev-v15-crash-durable",
+    "leaseMs": 30000
+  },
+  "v16_busy_fail_cancel_no_ack": {
+    "threadId": "th-v16",
+    "eventId": "ev-v16-retry-safe"
+  },
+  "v19_bridge_dedupe_and_anti_forge": {
+    "threadId": "th-v19",
+    "eventId": "ev-v19-dedup-10x",
+    "resends": 10
+  },
+  "v20_mode_switch_enforce_to_off": {
+    "threadId": "th-v20",
+    "eventIds": ["ev-v20-1", "ev-v20-2", "ev-v20-3"]
+  }
+}
