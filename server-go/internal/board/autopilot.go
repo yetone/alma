@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,20 +52,34 @@ func (r *boardAutopilotRunner) StartTrack(ctx context.Context, req autopilot.Sta
 	if !h.Online() {
 		return autopilot.StartTrackRes{}, errors.New("herdr is not running")
 	}
+	isCurrent := func() bool {
+		return req.RunID == "" || r.s.ap == nil || r.s.ap.IsCurrentRun(req.CardID, req.RunID)
+	}
+	if !isCurrent() {
+		return autopilot.StartTrackRes{}, errors.New("autopilot run superseded or stopped")
+	}
+
 	worktreePath := req.Cwd
 	branch := ""
 	useHerdrWorktree := req.Worktree
+	createdWorktree := false
 	if req.Worktree && req.Cwd != "" && req.ComputerID == "" {
-		wtBaseDir := filepath.Join(os.TempDir(), "alma-autopilot-wt", req.BoardID)
+		wtRoot := filepath.Join(os.TempDir(), "alma-autopilot-wt", autopilot.SanitizeRefPart(req.BoardID))
 		if r.s.filesDir != "" {
-			wtBaseDir = filepath.Join(r.s.filesDir, req.BoardID, "worktrees")
+			wtRoot = filepath.Join(r.s.filesDir, autopilot.SanitizeRefPart(req.BoardID), "worktrees")
 		}
-		brName := "alma/" + req.CardID + "-" + req.TrackID
-		if wtPath, werr := autopilot.CreateTrackWorktree(ctx, req.Cwd, wtBaseDir, brName, req.WorktreeBase); werr == nil {
+		wtDir := autopilot.TrackWorktreeDir(wtRoot, req.CardID, req.TrackID)
+		brName := "alma/" + autopilot.SanitizeRefPart(req.CardID) + "-" + autopilot.SanitizeRefPart(req.TrackID)
+		if wtPath, werr := autopilot.CreateTrackWorktree(ctx, req.Cwd, wtDir, brName, req.WorktreeBase); werr == nil {
 			worktreePath = wtPath
 			branch = brName
 			useHerdrWorktree = false
+			createdWorktree = true
 		}
+	}
+
+	if !isCurrent() {
+		return autopilot.StartTrackRes{}, errors.New("autopilot run superseded or stopped")
 	}
 
 	body := jsonx.NewObject()
@@ -105,21 +120,29 @@ func (r *boardAutopilotRunner) StartTrack(ctx context.Context, req autopilot.Sta
 
 	st, err := h.Start(body, "")
 	if err != nil {
+		if createdWorktree && isCurrent() {
+			_ = autopilot.RemoveTrackWorktree(ctx, req.Cwd, worktreePath)
+		}
 		return autopilot.StartTrackRes{}, err
 	}
 
-	// Bind the primary chat on the card if it does not have one yet.
+	// Keep the card's primary chat aligned with this run's primary track (or bind if unset)
+	// only while req.RunID is still the card's active run, so late StartTrack completions
+	// from stopped or force-replaced runs never overwrite c.Chat.
 	r.s.lock()
-	if c, cerr := r.s.findCard(req.CardID); cerr == nil {
-		if c.Chat == nil {
-			c.Chat = &Chat{
-				PaneID:      st.PaneID,
-				WorkspaceID: st.WorkspaceID,
-				Workspace:   st.Workspace,
-				Agent:       st.Agent,
+	if isCurrent() {
+		if c, cerr := r.s.findCard(req.CardID); cerr == nil {
+			if req.TrackIndex == 0 || c.Chat == nil {
+				c.Chat = &Chat{
+					PaneID:      st.PaneID,
+					WorkspaceID: st.WorkspaceID,
+					Workspace:   st.Workspace,
+					Agent:       st.Agent,
+				}
+				c.Tracked = false
+				r.s.save()
+				r.s.changed(c.BoardID)
 			}
-			r.s.save()
-			r.s.changed(c.BoardID)
 		}
 	}
 	r.s.unlock()
@@ -249,10 +272,52 @@ func (r *boardAutopilotRunner) OnRunFinished(boardID, cardID, status, summary st
 	r.s.unlock()
 }
 
+func (s *Service) checkAutopilotStartGuardLocked(c *Card, force bool) error {
+	if force {
+		return nil
+	}
+	if c.Tracked {
+		if c.Chat != nil && c.Chat.PaneID != "" {
+			return &Error{409, "tracked_card", fmt.Sprintf("card %s tracks an existing chat (%s); pass force: true to replace it with autopilot", c.ID, c.Chat.PaneID)}
+		}
+		return &Error{409, "tracked_card", fmt.Sprintf("card %s tracks an existing external chat; pass force: true to start autopilot anyway", c.ID)}
+	}
+	if live := s.liveChat(c); live != nil {
+		status := live.AgentStatus
+		if status == "" {
+			status = "active"
+		}
+		return &Error{409, "chat_active", fmt.Sprintf("card %s already has a live chat (%s, %s); pass force: true to replace it with a new autopilot run", c.ID, live.PaneID, status)}
+	}
+	if sum := s.ap.SummaryOf(c.ID); sum != nil && (sum.Status == "running" || sum.Status == "paused") {
+		return &Error{409, "run_active", fmt.Sprintf("card %s already has an active autopilot run (%s); stop it first or pass force: true to restart", c.ID, sum.Status)}
+	}
+	return nil
+}
+
 // startAutopilotCardLocked starts an autopilot run for card c (lock held on entry and return).
-func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyOverride *autopilot.VerifySpec, policyOverride *autopilot.Policy) (*autopilot.RunState, error) {
+func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyOverride *autopilot.VerifySpec, policyOverride *autopilot.Policy, force bool) (*autopilot.RunState, error) {
 	if s.ap == nil {
 		return nil, errors.New("autopilot manager not initialized")
+	}
+
+	// Ensure Herdr pane snapshot is fresh before checking live chat ownership.
+	cardID := c.ID
+	if h := s.host(); h != nil && !h.Online() {
+		s.unlock()
+		h.EnsureOnline()
+		s.lock()
+		var err error
+		if c, err = s.findCard(cardID); err != nil {
+			return nil, err
+		}
+		b = s.boardOf(c)
+	}
+
+	// Guard tracked/gathered cards and cards already bound to a live chat or active run
+	// unless the caller explicitly opts in with force: true.
+	if err := s.checkAutopilotStartGuardLocked(c, force); err != nil {
+		return nil, err
 	}
 
 	repoDir := FolderPath(to.cwd)
@@ -294,6 +359,16 @@ func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyO
 			DryRun:    true,
 		})
 		s.lock()
+		if cc, cerr := s.findCard(cardID); cerr != nil {
+			return nil, cerr
+		} else {
+			c = cc
+			b = s.boardOf(c)
+		}
+		// Re-check guards after dropping lock for ResolveVerify to avoid TOCTOU races.
+		if err := s.checkAutopilotStartGuardLocked(c, force); err != nil {
+			return nil, err
+		}
 		merged := resolved.Verify
 		if userPrefs != nil {
 			if userPrefs.Goal != "" && merged.Goal == "" {
@@ -317,6 +392,11 @@ func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyO
 			}
 		}
 		v = &merged
+	} else {
+		// Fast, side-effect-free preflight on explicit verify.command before spawning tracks.
+		if err := autopilot.PreflightVerifyCommand(repoDir, *v); err != nil {
+			return nil, bad(err.Error())
+		}
 	}
 	pol := policyOverride
 	if pol == nil {
@@ -327,6 +407,22 @@ func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyO
 		effPol = *pol
 	}
 	effPol.Enabled = true
+
+	// If force-replacing an active previous autopilot run, stop it cleanly first so old
+	// track panes are interrupted and unlinked from byPane.
+	if force {
+		if sum := s.ap.SummaryOf(c.ID); sum != nil && (sum.Status == "running" || sum.Status == "paused") {
+			s.unlock()
+			_, _ = s.ap.StopRun(context.Background(), cardID, false)
+			s.lock()
+			if cc, cerr := s.findCard(cardID); cerr != nil {
+				return nil, cerr
+			} else {
+				c = cc
+				b = s.boardOf(c)
+			}
+		}
+	}
 
 	wtBase := c.WorktreeBase
 	if wtBase == "" && b != nil {
@@ -355,11 +451,34 @@ func (s *Service) startAutopilotCardLocked(c *Card, b *Board, to target, verifyO
 		Policy:       effPol,
 	}
 
+	// Clear any stale or force-replaced chat binding BEFORE launching async track provisioning
+	// so StartTrack cleanly binds the new primary track without racing (restored if StartRun fails).
+	prevChat, prevTracked := c.Chat, c.Tracked
+	c.Chat = nil
+	c.Tracked = false
+
 	s.unlock()
 	run, err := s.ap.StartRun(context.Background(), in)
 	s.lock()
 	if err != nil {
-		return nil, err
+		if cc, cerr := s.findCard(cardID); cerr == nil {
+			if cc.Chat == nil {
+				cc.Chat = prevChat
+				cc.Tracked = prevTracked
+			}
+		}
+		return nil, bad(err.Error())
+	}
+	if cc, cerr := s.findCard(cardID); cerr != nil {
+		return nil, cerr
+	} else {
+		c = cc
+	}
+	if verifyOverride != nil {
+		c.Verify = verifyOverride
+	}
+	if policyOverride != nil {
+		c.Autopilot = policyOverride
 	}
 
 	if c.Column != "doing" {
@@ -610,13 +729,22 @@ func (s *Service) StartCardRun(cardID string, in *jsonx.Object) (*jsonx.Object, 
 	}
 	b := s.boardOf(c)
 
+	forceFlag, err := flagOf(in, "force")
+	if err != nil {
+		return nil, err
+	}
+	force := forceFlag != nil && *forceFlag
+
+	if s.starting[c.ID] {
+		return nil, &Error{409, "busy", fmt.Sprintf("card %s is already starting", c.ID)}
+	}
+	s.starting[c.ID] = true
+	defer delete(s.starting, c.ID)
+
 	var vSpec *autopilot.VerifySpec
 	if in.Has("verify") {
 		if vSpec, err = parseVerify(in.Val("verify")); err != nil {
 			return nil, err
-		}
-		if vSpec != nil {
-			c.Verify = vSpec
 		}
 	}
 	var pol *autopilot.Policy
@@ -624,15 +752,9 @@ func (s *Service) StartCardRun(cardID string, in *jsonx.Object) (*jsonx.Object, 
 		if pol, err = parseAutopilot(in.Val("autopilot")); err != nil {
 			return nil, err
 		}
-		if pol != nil {
-			c.Autopilot = pol
-		}
 	} else if in.Has("policy") {
 		if pol, err = parseAutopilot(in.Val("policy")); err != nil {
 			return nil, err
-		}
-		if pol != nil {
-			c.Autopilot = pol
 		}
 	}
 
@@ -641,7 +763,7 @@ func (s *Service) StartCardRun(cardID string, in *jsonx.Object) (*jsonx.Object, 
 	if t, terr := placeOf(c, b, all).target(all); terr == nil {
 		to = t
 	}
-	run, err := s.startAutopilotCardLocked(c, b, to, vSpec, pol)
+	run, err := s.startAutopilotCardLocked(c, b, to, vSpec, pol, force)
 	if err != nil {
 		return nil, err
 	}

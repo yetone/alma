@@ -11,8 +11,27 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+var (
+	worktreeLockMu sync.Mutex
+	worktreeLocks  = map[string]*sync.Mutex{}
+)
+
+func lockRepoWorktree(repoRoot string) func() {
+	key := canonicalPath(repoRoot)
+	worktreeLockMu.Lock()
+	mu := worktreeLocks[key]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		worktreeLocks[key] = mu
+	}
+	worktreeLockMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
 
 // gitRun executes git inside dir with non-interactive env guards.
 func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
@@ -341,7 +360,9 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return err
 }
 
-func sanitizeRefPart(s string) string {
+// SanitizeRefPart cleans an identifier so it is safe in git branch/ref names
+// and single-segment worktree directory names.
+func SanitizeRefPart(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
@@ -356,29 +377,98 @@ func sanitizeRefPart(s string) string {
 	return b.String()
 }
 
-// CreateTrackWorktree creates a fresh git worktree & branch for an additional track.
-func CreateTrackWorktree(ctx context.Context, repoRoot, baseDir, branch, startRef string) (string, error) {
+func sanitizeRefPart(s string) string {
+	return SanitizeRefPart(s)
+}
+
+// TrackWorktreeDir returns the isolated worktree directory for one (cardID, trackID)
+// beneath worktreesRoot so concurrent cards and tracks on the same board never collide.
+func TrackWorktreeDir(worktreesRoot, cardID, trackID string) string {
+	return filepath.Join(worktreesRoot, SanitizeRefPart(cardID)+"-"+SanitizeRefPart(trackID))
+}
+
+func canonicalPath(p string) string {
+	clean := filepath.Clean(p)
+	if abs, err := filepath.Abs(clean); err == nil {
+		clean = abs
+	}
+	if eval, err := filepath.EvalSymlinks(clean); err == nil {
+		return eval
+	}
+	// If the leaf does not exist yet (e.g. a new worktree path under /var -> /private/var),
+	// resolve the deepest existing ancestor and re-attach the non-existent suffix.
+	cur := clean
+	var suffix []string
+	for {
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return clean
+		}
+		suffix = append([]string{filepath.Base(cur)}, suffix...)
+		cur = parent
+		if eval, err := filepath.EvalSymlinks(cur); err == nil {
+			parts := append([]string{eval}, suffix...)
+			return filepath.Join(parts...)
+		}
+	}
+}
+
+func isSameOrAncestorPath(candidate, target string) bool {
+	if strings.TrimSpace(candidate) == "" || strings.TrimSpace(target) == "" {
+		return false
+	}
+	c := canonicalPath(candidate)
+	t := canonicalPath(target)
+	if c == t {
+		return true
+	}
+	sep := string(filepath.Separator)
+	if !strings.HasSuffix(c, sep) {
+		c += sep
+	}
+	return strings.HasPrefix(t, c)
+}
+
+// CreateTrackWorktree creates a fresh git worktree & branch at wtDir (the dedicated
+// directory for one track; callers must pass a per-card/per-track path, never a shared parent).
+func CreateTrackWorktree(ctx context.Context, repoRoot, wtDir, branch, startRef string) (string, error) {
+	if strings.TrimSpace(repoRoot) == "" || strings.TrimSpace(wtDir) == "" {
+		return "", errors.New("repoRoot and worktree directory are required")
+	}
+	if isSameOrAncestorPath(wtDir, repoRoot) {
+		return "", errors.New("worktree directory must be distinct from repository root")
+	}
 	if startRef == "" {
 		startRef = "HEAD"
 	}
-	if err := os.MkdirAll(filepath.Dir(baseDir), 0o755); err != nil {
+	unlock := lockRepoWorktree(repoRoot)
+	defer unlock()
+
+	if err := os.MkdirAll(filepath.Dir(wtDir), 0o755); err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(baseDir); err == nil {
-		_, _ = gitRun(ctx, repoRoot, "worktree", "remove", "--force", baseDir)
-		_ = os.RemoveAll(baseDir)
+	if _, err := os.Stat(wtDir); err == nil {
+		_, _ = gitRun(ctx, repoRoot, "worktree", "remove", "--force", wtDir)
+		_ = os.RemoveAll(wtDir)
 	}
-	if _, err := gitRun(ctx, repoRoot, "worktree", "add", "-B", branch, baseDir, startRef); err != nil {
+	if _, err := gitRun(ctx, repoRoot, "worktree", "add", "-B", branch, wtDir, startRef); err != nil {
 		return "", err
 	}
-	return baseDir, nil
+	return wtDir, nil
 }
 
-// RemoveTrackWorktree safely removes a track's worktree while keeping its branch for review.
+// RemoveTrackWorktree safely removes a single track's worktree while keeping its branch
+// for review and leaving sibling worktrees and the parent directory untouched.
 func RemoveTrackWorktree(ctx context.Context, repoRoot, wtDir string) error {
-	if repoRoot == "" || wtDir == "" {
+	if strings.TrimSpace(repoRoot) == "" || strings.TrimSpace(wtDir) == "" {
 		return nil
 	}
+	if isSameOrAncestorPath(wtDir, repoRoot) {
+		return nil
+	}
+	unlock := lockRepoWorktree(repoRoot)
+	defer unlock()
+
 	_, err := gitRun(ctx, repoRoot, "worktree", "remove", "--force", wtDir)
 	if err != nil {
 		// Fallback if already removed.

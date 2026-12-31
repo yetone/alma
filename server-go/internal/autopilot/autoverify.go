@@ -3,10 +3,13 @@ package autopilot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -487,6 +490,493 @@ func parseLLMVerifyJSON(raw string) (*VerifySpec, error) {
 		}
 	}
 	return spec, nil
+}
+
+// PreflightVerifyCommand performs a fast, side-effect-free resolvability check on
+// spec.Command and spec.Cwd before spawning Autopilot tracks. It catches definitely
+// unrunnable commands (missing binaries on PATH, missing or non-executable relative
+// scripts, invalid/missing verify.cwd) without executing the command and without
+// breaking valid shell pipelines, env prefixes (FOO=1 cmd), builtins, or dynamic shell syntax.
+func PreflightVerifyCommand(repoDir string, spec VerifySpec) error {
+	cmdStr := strings.TrimSpace(spec.Command)
+	if cmdStr == "" {
+		return errors.New("verify.command is required to start an autopilot run")
+	}
+	curDir := strings.TrimSpace(repoDir)
+	if rel := strings.TrimSpace(spec.Cwd); rel != "" {
+		clean := filepath.Clean(rel)
+		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+			return errors.New("verify.cwd must stay inside the repository")
+		}
+		if curDir != "" {
+			curDir = filepath.Join(curDir, clean)
+			info, err := os.Stat(curDir)
+			if err != nil || !info.IsDir() {
+				return fmt.Errorf("verify.cwd %q does not exist in repository", rel)
+			}
+		}
+	}
+
+	pos := 0
+	pathModified := false
+	for steps := 0; steps < 8; steps++ {
+		seg, sep, nextPos, complexSyntax := scanShellSegment(cmdStr, pos)
+		if complexSyntax {
+			return nil
+		}
+		pos = nextPos
+
+		cmdIdx := -1
+		for i := 0; i < len(seg); i++ {
+			tok := seg[i]
+			if tok.redirSkipNext {
+				i++
+				continue
+			}
+			if tok.redirOnly {
+				continue
+			}
+			if !tok.quoted && tok.text == "!" {
+				continue
+			}
+			if tok.isEnvAssign {
+				if tok.envName == "PATH" {
+					pathModified = true
+				}
+				continue
+			}
+			cmdIdx = i
+			break
+		}
+
+		if cmdIdx < 0 {
+			if sep == ";" || sep == "&&" || sep == "\n" {
+				continue
+			}
+			return nil
+		}
+
+		cmdTok := seg[cmdIdx]
+		if !cmdTok.quoted && shellCompoundKeywords[cmdTok.text] {
+			return nil
+		}
+		if cmdTok.text == "[" {
+			return nil
+		}
+		if cmdTok.dynamic {
+			return nil
+		}
+		if pathMutatingBuiltins[cmdTok.text] {
+			return nil
+		}
+		if cmdTok.text == "set" {
+			if sep == ";" || sep == "&&" || sep == "\n" {
+				continue
+			}
+			return nil
+		}
+		if cmdTok.text == "cd" {
+			if sep == "&&" || sep == ";" {
+				if nextDir, ok := resolveStaticCD(curDir, seg[cmdIdx+1:]); ok {
+					curDir = nextDir
+					continue
+				}
+			}
+			return nil
+		}
+		if shellBuiltins[cmdTok.text] || (runtime.GOOS == "windows" && windowsCmdBuiltins[strings.ToLower(cmdTok.text)]) {
+			return nil
+		}
+
+		if pathModified {
+			return nil
+		}
+		if cmdTok.text == "env" {
+			if target, ok := unwrapSimpleEnvCmd(seg[cmdIdx+1:]); ok {
+				if target.dynamic || shellBuiltins[target.text] || pathMutatingBuiltins[target.text] ||
+					(runtime.GOOS == "windows" && windowsCmdBuiltins[strings.ToLower(target.text)]) {
+					return nil
+				}
+				return checkVerifyExecutable(target.text, curDir, cmdStr)
+			}
+		}
+		return checkVerifyExecutable(cmdTok.text, curDir, cmdStr)
+	}
+	return nil
+}
+
+type shellToken struct {
+	text          string
+	quoted        bool
+	dynamic       bool
+	isEnvAssign   bool
+	envName       string
+	redirOnly     bool
+	redirSkipNext bool
+}
+
+var shellCompoundKeywords = map[string]bool{
+	"if": true, "then": true, "else": true, "elif": true, "fi": true,
+	"for": true, "in": true, "do": true, "done": true,
+	"while": true, "until": true, "case": true, "esac": true,
+	"select": true, "function": true, "{": true, "}": true, "[[": true,
+}
+
+var pathMutatingBuiltins = map[string]bool{
+	"source": true, ".": true, "export": true, "eval": true,
+	"alias": true, "unalias": true, "hash": true, "unset": true,
+	"exec": true, "builtin": true, "command": true,
+}
+
+var shellBuiltins = map[string]bool{
+	":": true, "[": true, "bg": true, "break": true, "cd": true,
+	"continue": true, "declare": true, "echo": true, "exit": true,
+	"false": true, "fc": true, "fg": true, "getopts": true, "help": true,
+	"jobs": true, "kill": true, "let": true, "local": true, "logout": true,
+	"printf": true, "pwd": true, "read": true, "readonly": true, "return": true,
+	"set": true, "shift": true, "shopt": true, "suspend": true, "test": true,
+	"time": true, "times": true, "trap": true, "true": true, "type": true,
+	"typeset": true, "ulimit": true, "umask": true, "wait": true,
+}
+
+var windowsCmdBuiltins = map[string]bool{
+	"call": true, "cd": true, "chdir": true, "cls": true, "copy": true,
+	"del": true, "dir": true, "echo": true, "erase": true, "exit": true,
+	"for": true, "if": true, "md": true, "mkdir": true, "move": true,
+	"popd": true, "pushd": true, "rd": true, "rem": true, "ren": true,
+	"rename": true, "rmdir": true, "set": true, "setlocal": true,
+	"start": true, "title": true, "type": true, "ver": true,
+}
+
+func unwrapSimpleEnvCmd(args []shellToken) (shellToken, bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a.redirSkipNext {
+			i++
+			continue
+		}
+		if a.redirOnly {
+			continue
+		}
+		if !a.quoted && strings.HasPrefix(a.text, "-") {
+			// Flags like -i, -u, -S, -C can alter environment/PATH/cwd; do not unwrap.
+			return shellToken{}, false
+		}
+		if a.isEnvAssign {
+			if a.envName == "PATH" {
+				return shellToken{}, false
+			}
+			continue
+		}
+		return a, true
+	}
+	return shellToken{}, false
+}
+
+func resolveStaticCD(curDir string, args []shellToken) (string, bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a.redirSkipNext {
+			i++
+			continue
+		}
+		if a.redirOnly {
+			continue
+		}
+		if !a.quoted && (a.text == "--" || a.text == "-L" || a.text == "-P") {
+			continue
+		}
+		if a.dynamic || a.text == "" || a.text == "-" || strings.HasPrefix(a.text, "~") {
+			return "", false
+		}
+		cand := a.text
+		if !filepath.IsAbs(cand) {
+			if curDir == "" {
+				return "", false
+			}
+			cand = filepath.Join(curDir, cand)
+		}
+		info, err := os.Stat(cand)
+		if err != nil || !info.IsDir() {
+			return "", false
+		}
+		return cand, true
+	}
+	return "", false
+}
+
+func checkVerifyExecutable(cmdTok, curDir, fullCmd string) error {
+	exe := cmdTok
+	if strings.HasPrefix(exe, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil || home == "" {
+			return nil
+		}
+		exe = filepath.Join(home, exe[2:])
+	}
+	hasSep := strings.Contains(exe, "/") || (runtime.GOOS == "windows" && strings.Contains(exe, `\`))
+	if hasSep {
+		resolved := exe
+		if !filepath.IsAbs(resolved) && curDir != "" {
+			resolved = filepath.Join(curDir, resolved)
+		}
+		info, err := os.Stat(resolved)
+		if err != nil {
+			return fmt.Errorf("verify.command %q is not runnable: %q not found", fullCmd, cmdTok)
+		}
+		if info.IsDir() {
+			return fmt.Errorf("verify.command %q is not runnable: %q is a directory", fullCmd, cmdTok)
+		}
+		if runtime.GOOS != "windows" && info.Mode()&0o111 == 0 {
+			return fmt.Errorf("verify.command %q is not runnable: %q is not executable", fullCmd, cmdTok)
+		}
+		return nil
+	}
+	if _, err := exec.LookPath(exe); err != nil {
+		return fmt.Errorf("verify.command %q is not runnable: %q not found on PATH (install it or update verify.command)", fullCmd, cmdTok)
+	}
+	return nil
+}
+
+// scanShellSegment lexes one simple command segment from s starting at pos, stopping at
+// the first unquoted control/pipeline separator (;, &&, ||, |, &, \n) or EOF.
+func scanShellSegment(s string, pos int) (tokens []shellToken, sep string, nextPos int, complexSyntax bool) {
+	n := len(s)
+	for pos < n {
+		// Skip spaces, tabs, and unquoted backslash-newline line continuations.
+		for pos < n {
+			if s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\r' {
+				pos++
+				continue
+			}
+			if s[pos] == '\\' && pos+1 < n && s[pos+1] == '\n' {
+				pos += 2
+				continue
+			}
+			if s[pos] == '\\' && pos+2 < n && s[pos+1] == '\r' && s[pos+2] == '\n' {
+				pos += 3
+				continue
+			}
+			break
+		}
+		if pos >= n {
+			return tokens, "", n, false
+		}
+		if s[pos] == '#' {
+			for pos < n && s[pos] != '\n' {
+				pos++
+			}
+			if len(tokens) == 0 {
+				if pos < n && s[pos] == '\n' {
+					pos++
+				}
+				continue
+			}
+			if pos < n && s[pos] == '\n' {
+				return tokens, "\n", pos + 1, false
+			}
+			return tokens, "", n, false
+		}
+		if s[pos] == '\n' {
+			return tokens, "\n", pos + 1, false
+		}
+		if s[pos] == '(' || s[pos] == ')' || (len(tokens) == 0 && s[pos] == '{') {
+			return nil, "", n, true
+		}
+		// Control / pipe separators.
+		if s[pos] == ';' {
+			return tokens, ";", pos + 1, false
+		}
+		if s[pos] == '|' {
+			if pos+1 < n && s[pos+1] == '|' {
+				return tokens, "||", pos + 2, false
+			}
+			return tokens, "|", pos + 1, false
+		}
+		if s[pos] == '&' {
+			if pos+1 < n && s[pos+1] == '&' {
+				return tokens, "&&", pos + 2, false
+			}
+			if pos+1 < n && s[pos+1] == '>' {
+				// &> or &>> redirection
+				pos += 2
+				if pos < n && s[pos] == '>' {
+					pos++
+				}
+				if pos < n && s[pos] != ' ' && s[pos] != '\t' && s[pos] != '\n' && s[pos] != ';' && s[pos] != '|' && s[pos] != '&' {
+					_, pos, _ = readShellWord(s, pos)
+					tokens = append(tokens, shellToken{redirOnly: true})
+				} else {
+					tokens = append(tokens, shellToken{redirSkipNext: true})
+				}
+				continue
+			}
+			return tokens, "&", pos + 1, false
+		}
+
+		// Optional numeric fd prefix before redirection (e.g. 2>&1, 2>/dev/null, 2> err.log).
+		fdEnd := pos
+		for fdEnd < n && s[fdEnd] >= '0' && s[fdEnd] <= '9' {
+			fdEnd++
+		}
+		if fdEnd < n && (s[fdEnd] == '<' || s[fdEnd] == '>') {
+			p := fdEnd + 1
+			if p < n && (s[p] == s[fdEnd] || s[p] == '&' || s[p] == '|' || s[p] == '>') {
+				p++
+				if p < n && s[fdEnd] == '<' && s[p] == '<' {
+					p++ // <<<
+				}
+			}
+			if p < n && s[p] != ' ' && s[p] != '\t' && s[p] != '\n' && s[p] != ';' && s[p] != '|' && s[p] != '&' {
+				_, p, _ = readShellWord(s, p)
+				tokens = append(tokens, shellToken{redirOnly: true})
+			} else {
+				tokens = append(tokens, shellToken{redirSkipNext: true})
+			}
+			pos = p
+			continue
+		}
+
+		tok, newPos, complex := readShellWord(s, pos)
+		if complex {
+			return nil, "", n, true
+		}
+		tokens = append(tokens, tok)
+		pos = newPos
+	}
+	return tokens, "", n, false
+}
+
+func readShellWord(s string, pos int) (shellToken, int, bool) {
+	n := len(s)
+	var b strings.Builder
+	var tok shellToken
+	eqIdx := -1
+	quotedBeforeEq := false
+	inSingle := false
+	inDouble := false
+
+	for pos < n {
+		c := s[pos]
+		if inSingle {
+			if c == '\'' {
+				inSingle = false
+				pos++
+				continue
+			}
+			b.WriteByte(c)
+			pos++
+			continue
+		}
+		if inDouble {
+			if c == '"' {
+				inDouble = false
+				pos++
+				continue
+			}
+			if c == '\\' && pos+1 < n {
+				if s[pos+1] == '\n' {
+					pos += 2
+					continue
+				}
+				if s[pos+1] == '\r' && pos+2 < n && s[pos+2] == '\n' {
+					pos += 3
+					continue
+				}
+				b.WriteByte(s[pos+1])
+				pos += 2
+				continue
+			}
+			if c == '$' || c == '`' {
+				tok.dynamic = true
+			}
+			b.WriteByte(c)
+			pos++
+			continue
+		}
+		// Unquoted context.
+		if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ';' || c == '|' || c == '&' || c == '<' || c == '>' {
+			break
+		}
+		// Unquoted parentheses indicate subshells, function defs (foo()), or bash array syntax (A=(...)).
+		if c == '(' || c == ')' {
+			return shellToken{}, n, true
+		}
+		if c == '\'' {
+			inSingle = true
+			tok.quoted = true
+			if eqIdx < 0 {
+				quotedBeforeEq = true
+			}
+			pos++
+			continue
+		}
+		if c == '"' {
+			inDouble = true
+			tok.quoted = true
+			if eqIdx < 0 {
+				quotedBeforeEq = true
+			}
+			pos++
+			continue
+		}
+		if c == '\\' && pos+1 < n {
+			// POSIX line continuation: backslash-newline is discarded completely.
+			if s[pos+1] == '\n' {
+				pos += 2
+				continue
+			}
+			if s[pos+1] == '\r' && pos+2 < n && s[pos+2] == '\n' {
+				pos += 3
+				continue
+			}
+			tok.quoted = true
+			if eqIdx < 0 {
+				quotedBeforeEq = true
+			}
+			b.WriteByte(s[pos+1])
+			pos += 2
+			continue
+		}
+		if c == '=' && eqIdx < 0 {
+			eqIdx = b.Len()
+		}
+		if c == '$' || c == '`' || c == '*' || c == '?' || c == '[' {
+			tok.dynamic = true
+		}
+		b.WriteByte(c)
+		pos++
+	}
+	if inSingle || inDouble {
+		return shellToken{}, n, true
+	}
+	tok.text = b.String()
+	if eqIdx > 0 && !quotedBeforeEq {
+		name := tok.text[:eqIdx]
+		if isValidShellVarName(name) {
+			tok.isEnvAssign = true
+			tok.envName = name
+		}
+	}
+	return tok, pos, false
+}
+
+func isValidShellVarName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+		isDigit := c >= '0' && c <= '9'
+		if i == 0 && !isLetter {
+			return false
+		}
+		if !isLetter && !isDigit {
+			return false
+		}
+	}
+	return true
 }
 
 // isBrokenVerifyCommand distinguishes a broken/nonexistent command from a valid test suite

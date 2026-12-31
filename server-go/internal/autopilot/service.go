@@ -18,11 +18,17 @@ import (
 	"time"
 )
 
+// BlockerMarker is the structured signal an agent can output on a no-op turn to
+// escalate immediately to needs_you instead of triggering retry nudges.
+const BlockerMarker = "[AUTOPILOT_BLOCKED]"
+
 // StartTrackReq is passed to Runner.StartTrack to open one track's agent chat.
 type StartTrackReq struct {
+	RunID        string
 	BoardID      string
 	CardID       string
 	TrackID      string
+	TrackIndex   int
 	Title        string
 	Prompt       string
 	Workspace    string
@@ -104,8 +110,8 @@ func NewManager(baseDir string, runner Runner, now func() time.Time) *Manager {
 // Wait waits for all in-flight background verify/provision goroutines (tests).
 func (m *Manager) Wait() { m.wg.Wait() }
 
-func (m *Manager) now() time.Time  { return m.nowFn() }
-func (m *Manager) nowISO() string  { return m.now().UTC().Format(time.RFC3339) }
+func (m *Manager) now() time.Time { return m.nowFn() }
+func (m *Manager) nowISO() string { return m.now().UTC().Format(time.RFC3339) }
 
 func (m *Manager) runDir(boardID, cardID string) string {
 	if m.baseDir == "" {
@@ -152,6 +158,24 @@ func (m *Manager) HasPane(paneID string) bool {
 	defer m.mu.Unlock()
 	_, ok := m.byPane[paneID]
 	return ok
+}
+
+// CardIDForPane returns the card ID whose autopilot track owns paneID, or "".
+func (m *Manager) CardIDForPane(paneID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if ref, ok := m.byPane[paneID]; ok {
+		return ref.cardID
+	}
+	return ""
+}
+
+// IsCurrentRun reports whether runID is still the active running run for cardID.
+func (m *Manager) IsCurrentRun(cardID, runID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r := m.runs[cardID]
+	return r != nil && r.ID == runID && r.Status == "running"
 }
 
 // SummaryOf returns the compact RunSummary for cardID, or nil if none.
@@ -261,6 +285,9 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 	if strings.TrimSpace(in.RepoRoot) == "" {
 		return nil, errors.New("a project folder is required to run verification")
 	}
+	if err := PreflightVerifyCommand(in.RepoRoot, in.Verify); err != nil {
+		return nil, err
+	}
 	now := m.nowISO()
 
 	// Build track specs (default to 1 track from card/board defaults).
@@ -282,12 +309,20 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 
 	wtCfg, _ := LoadWorktreeConfig(in.RepoRoot)
 	var usedAccounts []string
+	seenTrackIDs := map[string]bool{}
 	tracks := make([]*TrackState, len(specs))
 	for i, sp := range specs {
 		tid := strings.TrimSpace(sp.ID)
 		if tid == "" {
 			tid = fmt.Sprintf("t%d", i+1)
 		}
+		baseTID := tid
+		san := SanitizeRefPart(tid)
+		for n := i + 1; seenTrackIDs[san]; n++ {
+			tid = fmt.Sprintf("%s_%d", baseTID, n)
+			san = SanitizeRefPart(tid)
+		}
+		seenTrackIDs[san] = true
 		ag := sp.Agent
 		if ag == "" {
 			ag = in.DefaultAgent
@@ -361,15 +396,17 @@ func (m *Manager) StartRun(ctx context.Context, in StartInput) (*RunState, error
 	}
 	m.runs[in.CardID] = run
 	m.saveRunLocked(run)
+	runID, bid, cid, etag := run.ID, run.BoardID, run.CardID, run.ETag
+	cp := cloneRun(run)
 	m.mu.Unlock()
 
-	m.emitChanged(run.BoardID, run.CardID, "track", run.ETag)
+	m.emitChanged(bid, cid, "track", etag)
 
 	// Provision baseline + tracks asynchronously so HTTP responds promptly.
 	m.goAsync(func() {
-		m.provisionRun(context.WithoutCancel(ctx), run.CardID, in, wtCfg)
+		m.provisionRun(context.WithoutCancel(ctx), runID, cid, in, wtCfg)
 	})
-	return cloneRun(run), nil
+	return cp, nil
 }
 
 func defaultTrackLabel(agent, model string, n int) string {
@@ -383,11 +420,11 @@ func defaultTrackLabel(agent, model string, n int) string {
 	return fmt.Sprintf("Track %d · %s", n, a)
 }
 
-func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput, wtCfg *WorktreeConfig) {
+func (m *Manager) provisionRun(ctx context.Context, runID, cardID string, in StartInput, wtCfg *WorktreeConfig) {
 	// 1. Resolve repo head + run baseline verification if Metric != nil.
 	baseCommit, err := HeadCommit(ctx, in.RepoRoot)
 	if err != nil {
-		m.failRun(cardID, "Git repository required for autopilot: "+err.Error())
+		m.failRun(runID, cardID, "Git repository required for autopilot: "+err.Error())
 		return
 	}
 
@@ -396,16 +433,16 @@ func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput
 		logPath := filepath.Join(m.runDir(in.BoardID, cardID), "logs", "att_0000_baseline.log")
 		out, verr := RunVerify(ctx, in.RepoRoot, in.Verify, nil, logPath)
 		if verr != nil {
-			m.failRun(cardID, "Baseline verification failed to launch: "+verr.Error())
+			m.failRun(runID, cardID, "Baseline verification failed to launch: "+verr.Error())
 			return
 		}
 		if in.Verify.Metric.RequireZeroExit() && out.ExitCode != 0 {
-			m.failRun(cardID, fmt.Sprintf("Baseline verification failed (exit %d): %s", out.ExitCode, clipRunText(out.LogTail, 240)))
+			m.failRun(runID, cardID, fmt.Sprintf("Baseline verification failed (exit %d): %s", out.ExitCode, clipRunText(out.LogTail, 240)))
 			return
 		}
 		val, ok := ParseMetric(out.FullOutput, in.Verify.Metric)
 		if !ok {
-			m.failRun(cardID, fmt.Sprintf("Baseline could not parse metric %q from `%s`", in.Verify.Metric.Name, in.Verify.Command))
+			m.failRun(runID, cardID, fmt.Sprintf("Baseline could not parse metric %q from `%s`", in.Verify.Metric.Name, in.Verify.Command))
 			return
 		}
 		baseMetric = &val
@@ -428,7 +465,7 @@ func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput
 		}
 		m.mu.Lock()
 		r := m.runs[cardID]
-		if r == nil || r.Status != "running" {
+		if r == nil || r.ID != runID || r.Status != "running" {
 			m.mu.Unlock()
 			return
 		}
@@ -441,13 +478,14 @@ func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput
 		r.UpdatedAt = m.nowISO()
 		bumpETag(r)
 		dir := m.runDir(r.BoardID, r.CardID)
+		etag := r.ETag
 		m.saveRunLocked(r)
 		m.mu.Unlock()
 		appendAttempt(dir, att)
-		m.emitChanged(in.BoardID, cardID, "attempt", r.ETag)
+		m.emitChanged(in.BoardID, cardID, "attempt", etag)
 	} else {
 		m.mu.Lock()
-		if r := m.runs[cardID]; r != nil {
+		if r := m.runs[cardID]; r != nil && r.ID == runID && r.Status == "running" {
 			r.BaselineCommit = baseCommit
 			r.BestCommit = baseCommit
 			m.saveRunLocked(r)
@@ -458,7 +496,7 @@ func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput
 	// 2. Provision each track in parallel.
 	m.mu.Lock()
 	r := m.runs[cardID]
-	if r == nil || r.Status != "running" {
+	if r == nil || r.ID != runID || r.Status != "running" {
 		m.mu.Unlock()
 		return
 	}
@@ -471,7 +509,7 @@ func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput
 		pwg.Add(1)
 		go func(i int, track *TrackState) {
 			defer pwg.Done()
-			m.startSingleTrack(ctx, cardID, in, wtCfg, baseCommit, baseMetric, ledger, i, track)
+			m.startSingleTrack(ctx, runID, cardID, in, wtCfg, baseCommit, baseMetric, ledger, i, track)
 		}(idx, tr)
 	}
 	pwg.Wait()
@@ -479,6 +517,7 @@ func (m *Manager) provisionRun(ctx context.Context, cardID string, in StartInput
 
 func (m *Manager) startSingleTrack(
 	ctx context.Context,
+	runID string,
 	cardID string,
 	in StartInput,
 	wtCfg *WorktreeConfig,
@@ -493,9 +532,11 @@ func (m *Manager) startSingleTrack(
 	}
 	prompt := buildInitialTrackPrompt(in.CardTitle, in.CardBody, in.Verify, ledger)
 	req := StartTrackReq{
+		RunID:        runID,
 		BoardID:      in.BoardID,
 		CardID:       cardID,
 		TrackID:      tr.ID,
+		TrackIndex:   idx,
 		Title:        fmt.Sprintf("%s [%s]", clipRunText(in.CardTitle, 46), tr.ID),
 		Prompt:       prompt,
 		Workspace:    in.Workspace,
@@ -512,8 +553,11 @@ func (m *Manager) startSingleTrack(
 	res, err := m.runner.StartTrack(ctx, req)
 	m.mu.Lock()
 	r := m.runs[cardID]
-	if r == nil {
+	if r == nil || r.ID != runID || r.Status != "running" {
 		m.mu.Unlock()
+		if err == nil && res.PaneID != "" {
+			_ = m.runner.Interrupt(ctx, res.PaneID)
+		}
 		return
 	}
 	if err != nil {
@@ -601,15 +645,146 @@ func buildInitialTrackPrompt(title, body string, verify VerifySpec, ledger strin
 	if len(verify.MutablePaths) > 0 {
 		fmt.Fprintf(&b, "ONLY modify files matching: %s\n", strings.Join(verify.MutablePaths, ", "))
 	}
-	b.WriteString("Do not run infinite loops yourself; make one focused, testable change per turn and end your turn so Alma's host harness verifies and scores it.\n\n")
+	b.WriteString("Do not run infinite loops yourself; make one focused, testable change per turn and end your turn so Alma's host harness verifies and scores it.\n")
+	b.WriteString("If the card is read-only, already complete, missing prerequisites, or otherwise blocked without code changes, start a line with `[AUTOPILOT_BLOCKED] <short reason>` and end your turn so Alma escalates immediately instead of retrying.\n\n")
 	b.WriteString(ledger)
 	return b.String()
 }
 
-func (m *Manager) failRun(cardID, reason string) {
+// ParseBlockerSignal detects an explicit structured blocker marker in a track's last output
+// so handleNoOp can fast-escalate to needs_you instead of sending repeated edit nudges.
+// Matching is ASCII-case-insensitive directly over the original UTF-8 bytes so multi-byte
+// Unicode runes cannot shift slice offsets and inline backticks in the reason text remain intact.
+func ParseBlockerSignal(text string) (reason string, blocked bool) {
+	if strings.TrimSpace(text) == "" {
+		return "", false
+	}
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	inFence := false
+	for i, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence || trimmed == "" {
+			continue
+		}
+
+		// 1. Namespaced marker [AUTOPILOT_BLOCKED] anywhere outside inline backtick spans.
+		if endIdx, ok := findASCIIMarkerOutsideBackticks(trimmed, BlockerMarker); ok {
+			after := cleanBlockerReason(trimmed[endIdx:])
+			if after == "" {
+				after = nextNonEmptyLine(lines, i+1)
+			}
+			if after == "" {
+				after = "Agent reported a blocker"
+			}
+			return clipRunText(after, 240), true
+		}
+
+		// 2. Line-leading structured markers (optional markdown list/quote/bold prefix, not backticked).
+		lead := trimBlockerLead(trimmed)
+		for _, prefix := range []string{"AUTOPILOT_BLOCKED:", "[BLOCKED]"} {
+			if hasASCIIPrefixFold(lead, prefix) {
+				after := cleanBlockerReason(lead[len(prefix):])
+				if after == "" {
+					after = nextNonEmptyLine(lines, i+1)
+				}
+				if after == "" {
+					after = "Agent reported a blocker"
+				}
+				return clipRunText(after, 240), true
+			}
+		}
+	}
+	return "", false
+}
+
+func asciiUpperByte(b byte) byte {
+	if b >= 'a' && b <= 'z' {
+		return b - ('a' - 'A')
+	}
+	return b
+}
+
+func hasASCIIPrefixFold(s, upperASCIIPrefix string) bool {
+	if len(s) < len(upperASCIIPrefix) {
+		return false
+	}
+	for i := 0; i < len(upperASCIIPrefix); i++ {
+		if asciiUpperByte(s[i]) != upperASCIIPrefix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func findASCIIMarkerOutsideBackticks(s, upperASCIIMarker string) (endIdx int, ok bool) {
+	mLen := len(upperASCIIMarker)
+	inCode := false
+	for i := 0; i < len(s); i++ {
+		if s[i] == '`' {
+			inCode = !inCode
+			continue
+		}
+		if inCode {
+			continue
+		}
+		if i+mLen <= len(s) && hasASCIIPrefixFold(s[i:], upperASCIIMarker) {
+			return i + mLen, true
+		}
+	}
+	return 0, false
+}
+
+func trimBlockerLead(s string) string {
+	for {
+		t := strings.TrimSpace(s)
+		switch {
+		case strings.HasPrefix(t, "- "):
+			s = t[2:]
+		case strings.HasPrefix(t, "* "):
+			s = t[2:]
+		case strings.HasPrefix(t, "> "):
+			s = t[2:]
+		case strings.HasPrefix(t, "**"):
+			s = t[2:]
+		default:
+			return t
+		}
+	}
+}
+
+func cleanBlockerReason(s string) string {
+	t := strings.TrimSpace(s)
+	t = strings.TrimPrefix(t, "**")
+	t = strings.TrimSpace(t)
+	for _, sep := range []string{":", "—", "–", "-"} {
+		if strings.HasPrefix(t, sep) {
+			t = strings.TrimSpace(t[len(sep):])
+			break
+		}
+	}
+	t = strings.TrimSuffix(t, "**")
+	return strings.TrimSpace(t)
+}
+
+func nextNonEmptyLine(lines []string, start int) string {
+	for i := start; i < len(lines); i++ {
+		t := strings.TrimSpace(lines[i])
+		if t == "" || strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			continue
+		}
+		return t
+	}
+	return ""
+}
+
+func (m *Manager) failRun(runID, cardID, reason string) {
 	m.mu.Lock()
 	r := m.runs[cardID]
-	if r == nil {
+	if r == nil || (runID != "" && r.ID != runID) {
 		m.mu.Unlock()
 		return
 	}
@@ -665,7 +840,7 @@ func (m *Manager) OnPaneSettled(paneID, status, lastReply string) {
 		m.saveRunLocked(r)
 		bid, cid, title, reason, etag := r.BoardID, r.CardID, r.CardTitle, r.StatusReason, r.ETag
 		m.mu.Unlock()
-		m.emitChanged(bid, cid, "track", etag)
+		m.emitChanged(bid, cid, "needs_you", etag)
 		if m.runner != nil {
 			m.runner.Notify(context.Background(), bid, cid, title+" needs you", reason, true)
 		}
@@ -688,7 +863,7 @@ func (m *Manager) OnPaneSettled(paneID, status, lastReply string) {
 			delete(m.verifying, key)
 			m.mu.Unlock()
 		}()
-		m.runVerifyCycle(context.Background(), ref.cardID, ref.trackID)
+		m.runVerifyCycle(context.Background(), ref.cardID, ref.trackID, lastReply)
 	})
 }
 
@@ -730,11 +905,11 @@ func (m *Manager) CheckNow(ctx context.Context, cardID, trackID, hypothesis, tag
 		delete(m.verifying, key)
 		m.mu.Unlock()
 	}()
-	att := m.runVerifyCycle(ctx, cardID, tid)
+	att := m.runVerifyCycle(ctx, cardID, tid, hypothesis)
 	return att, nil
 }
 
-func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *AttemptRecord {
+func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID, lastReply string) *AttemptRecord {
 	m.mu.Lock()
 	r := m.runs[cardID]
 	if r == nil {
@@ -827,7 +1002,7 @@ func (m *Manager) runVerifyCycle(ctx context.Context, cardID, trackID string) *A
 		return &att
 	}
 	if !hasChanges {
-		m.handleNoOp(ctx, cardID, trackID, paneID)
+		m.handleNoOp(ctx, cardID, trackID, paneID, lastReply, hypo)
 		return nil
 	}
 
@@ -1155,7 +1330,13 @@ func (m *Manager) finishAttempt(
 	}
 }
 
-func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string) {
+func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID, lastReply, hypo string) {
+	signalText := lastReply
+	if strings.TrimSpace(signalText) == "" {
+		signalText = hypo
+	}
+	blockerReason, blocked := ParseBlockerSignal(signalText)
+
 	m.mu.Lock()
 	r := m.runs[cardID]
 	if r == nil {
@@ -1170,13 +1351,20 @@ func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string
 	tr.ConsecutiveNoOps++
 	var nudge string
 	escalate := false
-	if tr.ConsecutiveNoOps >= 3 {
+	switch {
+	case blocked:
+		tr.State = "escalated"
+		tr.Error = blockerReason
+		r.Status = "needs_you"
+		r.StatusReason = tr.Label + " blocked: " + blockerReason
+		escalate = true
+	case tr.ConsecutiveNoOps >= 3:
 		tr.State = "escalated"
 		tr.Error = "Stopped 3 times without code changes"
 		r.Status = "needs_you"
 		r.StatusReason = tr.Label + " stopped 3 times without making code changes"
 		escalate = true
-	} else {
+	default:
 		tr.State = "editing"
 		tr.TurnStartedAt = m.nowISO()
 		nextIdea := ""
@@ -1186,9 +1374,9 @@ func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string
 		}
 		ledger := RenderSharedLedger(r, readAttempts(m.runDir(r.BoardID, r.CardID), 40), tr.ID, m.now())
 		if nextIdea != "" {
-			nudge = fmt.Sprintf("No code changes detected on that turn. Keep going and try this queued idea: %s\n\n%s", nextIdea, ledger)
+			nudge = fmt.Sprintf("No code changes detected on that turn. Keep going and try this queued idea: %s\n(If this card is read-only or blocked, start a line with `%s <reason>` and end your turn.)\n\n%s", nextIdea, BlockerMarker, ledger)
 		} else {
-			nudge = "No code changes detected on that turn. Keep going — edit the code directly with a concrete hypothesis and end your turn so Alma verifies it.\n\n" + ledger
+			nudge = fmt.Sprintf("No code changes detected on that turn. Keep going — edit the code directly with a concrete hypothesis and end your turn so Alma verifies it (or start a line with `%s <reason>` if this card is read-only or blocked).\n\n%s", BlockerMarker, ledger)
 		}
 	}
 	r.UpdatedAt = m.nowISO()
@@ -1197,7 +1385,11 @@ func (m *Manager) handleNoOp(ctx context.Context, cardID, trackID, paneID string
 	bid, title, reason, etag := r.BoardID, r.CardTitle, r.StatusReason, r.ETag
 	m.mu.Unlock()
 
-	m.emitChanged(bid, cardID, "track", etag)
+	kind := "track"
+	if escalate {
+		kind = "needs_you"
+	}
+	m.emitChanged(bid, cardID, kind, etag)
 	if escalate && m.runner != nil {
 		m.runner.Notify(ctx, bid, cardID, title+" needs attention", reason, true)
 		return
@@ -1283,17 +1475,17 @@ func (m *Manager) StopRun(ctx context.Context, cardID string, cleanWorktrees boo
 	r.StatusReason = "Stopped by user (branches kept for review)"
 	r.FinishedAt = m.nowISO()
 	var panesToInterrupt []string
-	var wtToClean []string
 	repoRoot := r.RepoRoot
 	for _, tr := range r.Tracks {
 		if tr.PaneID != "" {
 			panesToInterrupt = append(panesToInterrupt, tr.PaneID)
 			delete(m.byPane, tr.PaneID)
 		}
-		if cleanWorktrees && tr.WorktreePath != "" && tr.WorktreePath != repoRoot {
-			wtToClean = append(wtToClean, tr.WorktreePath)
-		}
 		tr.State = "stopped"
+	}
+	var wtToClean []string
+	if cleanWorktrees {
+		wtToClean = m.collectSafeWorktreesToCleanLocked(cardID, r, "")
 	}
 	r.UpdatedAt = m.nowISO()
 	bumpETag(r)
@@ -1445,11 +1637,7 @@ func (m *Manager) LandRun(ctx context.Context, cardID, trackID, strategy string,
 	repoRoot, branch, baseCommit := r.RepoRoot, tr.Branch, r.BaselineCommit
 	var others []string
 	if cleanOthers {
-		for _, x := range r.Tracks {
-			if x.ID != tr.ID && x.WorktreePath != "" && x.WorktreePath != repoRoot {
-				others = append(others, x.WorktreePath)
-			}
-		}
+		others = m.collectSafeWorktreesToCleanLocked(cardID, r, tr.ID)
 	}
 	m.mu.Unlock()
 
@@ -1482,7 +1670,62 @@ func (m *Manager) LandRun(ctx context.Context, cardID, trackID, strategy string,
 	return map[string]any{"ok": true, "branch": branch, "strategy": strategy, "result": res}, nil
 }
 
-// DeleteCardRun cleans up stored runs & archived git refs when a card is deleted.
+// collectSafeWorktreesToCleanLocked returns deduplicated track worktree paths on r
+// (excluding keepTrackID if non-empty) that are safe to remove: distinct from repoRoot,
+// distinct from/not an ancestor of keepTrackID's worktree, and not equal to or an ancestor
+// of any track worktree belonging to another run (protecting sibling cards even if a
+// legacy persisted run stored a shared parent worktrees/ directory).
+func (m *Manager) collectSafeWorktreesToCleanLocked(cardID string, r *RunState, keepTrackID string) []string {
+	var protected []string
+	if r.RepoRoot != "" {
+		protected = append(protected, r.RepoRoot)
+	}
+	if keepTrackID != "" {
+		if kt := findTrack(r, keepTrackID); kt != nil && kt.WorktreePath != "" {
+			protected = append(protected, kt.WorktreePath)
+		}
+	}
+	for otherID, other := range m.runs {
+		if otherID == cardID || other == nil {
+			continue
+		}
+		for _, otr := range other.Tracks {
+			if otr.WorktreePath != "" {
+				protected = append(protected, otr.WorktreePath)
+			}
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, tr := range r.Tracks {
+		if keepTrackID != "" && tr.ID == keepTrackID {
+			continue
+		}
+		wt := strings.TrimSpace(tr.WorktreePath)
+		if wt == "" {
+			continue
+		}
+		canon := canonicalPath(wt)
+		if seen[canon] {
+			continue
+		}
+		blocked := false
+		for _, p := range protected {
+			if isSameOrAncestorPath(wt, p) {
+				blocked = true
+				break
+			}
+		}
+		if blocked {
+			continue
+		}
+		seen[canon] = true
+		out = append(out, wt)
+	}
+	return out
+}
+
+// DeleteCardRun cleans up stored runs, track worktrees, and archived git refs when a card is deleted.
 func (m *Manager) DeleteCardRun(cardID string) {
 	m.mu.Lock()
 	r := m.runs[cardID]
@@ -1490,21 +1733,25 @@ func (m *Manager) DeleteCardRun(cardID string) {
 		m.mu.Unlock()
 		return
 	}
+	delete(m.runs, cardID)
 	for _, tr := range r.Tracks {
 		if tr.PaneID != "" {
 			delete(m.byPane, tr.PaneID)
 		}
 	}
-	dir := m.runDir(r.BoardID, r.CardID)
+	wtToClean := m.collectSafeWorktreesToCleanLocked(cardID, r, "")
 	repoRoot := r.RepoRoot
-	delete(m.runs, cardID)
+	dir := m.runDir(r.BoardID, r.CardID)
 	m.mu.Unlock()
 
+	if repoRoot != "" {
+		for _, wt := range wtToClean {
+			_ = RemoveTrackWorktree(context.Background(), repoRoot, wt)
+		}
+		_ = PruneAttemptRefs(context.Background(), repoRoot, cardID)
+	}
 	if dir != "" {
 		_ = os.RemoveAll(dir)
-	}
-	if repoRoot != "" {
-		_ = PruneAttemptRefs(context.Background(), repoRoot, cardID)
 	}
 }
 

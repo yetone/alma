@@ -149,8 +149,8 @@ type Service struct {
 	// project's, not the person's.
 	fromProject bool
 
-	ap            *autopilot.Manager
-	watchdogBusy  atomic.Bool
+	ap           *autopilot.Manager
+	watchdogBusy atomic.Bool
 }
 
 // New loads the boards and drops stale uploads.
@@ -400,6 +400,13 @@ func (s *Service) ByPane(paneID string) *jsonx.Object {
 		}
 		if best == nil || c.StartedAt > best.StartedAt {
 			best = c
+		}
+	}
+	if best == nil && s.ap != nil {
+		if cid := s.ap.CardIDForPane(id); cid != "" {
+			if c, err := s.findCard(cid); err == nil {
+				best = c
+			}
 		}
 	}
 	if best == nil {
@@ -1327,7 +1334,7 @@ func (s *Service) runStart(c *Card, pane string, from From, h Host) (msg string)
 	// (verification command is resolved automatically by the LLM if not set manually).
 	if pane == "" && !autopilot.Disabled() {
 		if pol := effectiveAutopilot(c, b); pol != nil && pol.Enabled {
-			if _, err := s.startAutopilotCardLocked(c, b, to, nil, nil); err != nil {
+			if _, err := s.startAutopilotCardLocked(c, b, to, nil, nil, false); err != nil {
 				return s.fail(c, err.Error())
 			}
 			return ""

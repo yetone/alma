@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -115,5 +116,106 @@ func TestResolveVerifyEmptyRepoReviewFallback(t *testing.T) {
 	}
 	if res.Verify.Command != "true" || res.Verify.ReviewGate == nil || !res.Verify.ReviewGate.Enabled {
 		t.Fatalf("expected review gate fallback, got %+v", res.Verify)
+	}
+}
+
+func TestPreflightVerifyCommand(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "score.txt"), []byte("10\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "ok.sh"), []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "notexec.sh"), []byte("#!/bin/sh\necho nope\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "run.sh"), []byte("#!/bin/sh\necho sub\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	valid := []struct {
+		name string
+		spec VerifySpec
+	}{
+		{"real binary", VerifySpec{Command: "go version"}},
+		{"env prefix", VerifySpec{Command: `FOO=1 BAR="a b" go version`}},
+		{"env command prefix", VerifySpec{Command: `env FOO=1 go version`}},
+		{"PATH override", VerifySpec{Command: `PATH=/custom/bin:$PATH definitely-missing-verify-bin-xyz`}},
+		{"env PATH override", VerifySpec{Command: `env PATH=/custom/bin:$PATH definitely-missing-verify-bin-xyz`}},
+		{"source activate", VerifySpec{Command: `source .venv/bin/activate && definitely-missing-verify-bin-xyz`}},
+		{"dot activate", VerifySpec{Command: `. .venv/bin/activate && definitely-missing-verify-bin-xyz`}},
+		{"export PATH", VerifySpec{Command: `export PATH=/x:$PATH && definitely-missing-verify-bin-xyz`}},
+		{"shell builtin true", VerifySpec{Command: "true"}},
+		{"shell builtin echo", VerifySpec{Command: "echo hello"}},
+		{"shell builtin bracket", VerifySpec{Command: "[ -f score.txt ]"}},
+		{"shell builtin test", VerifySpec{Command: "test -f score.txt"}},
+		{"sh -c", VerifySpec{Command: "sh -c 'cat score.txt'"}},
+		{"pipeline", VerifySpec{Command: "cat score.txt | awk '{print $1}'"}},
+		{"dynamic variable", VerifySpec{Command: "$PYTHON -m pytest"}},
+		{"subshell", VerifySpec{Command: "(cd sub && echo ok)"}},
+		{"if keyword", VerifySpec{Command: "if true; then echo ok; fi"}},
+		{"relative executable script", VerifySpec{Command: "./scripts/ok.sh"}},
+		{"cd into subdir then relative script", VerifySpec{Command: "cd sub && ./run.sh"}},
+		{"cd with redir before dir", VerifySpec{Command: "cd 2> err.log sub && ./run.sh"}},
+		{"line continuation after &&", VerifySpec{Command: "cd sub && \\\n  ./run.sh"}},
+		{"line continuation after env prefix", VerifySpec{Command: "FOO=1 \\\ngo version"}},
+		{"inline comment after env assignment", VerifySpec{Command: "FOO=1 # set foo\ngo version"}},
+		{"inline comment after env command", VerifySpec{Command: "env FOO=1 # inspect"}},
+		{"posix function definition", VerifySpec{Command: "check() { echo ok; }; check"}},
+		{"bash array assignment", VerifySpec{Command: `ARGS=(--fast --short); go version`}},
+		{"sh running non-exec script", VerifySpec{Command: "sh ./scripts/notexec.sh"}},
+		{"valid verify cwd", VerifySpec{Command: "./run.sh", Cwd: "sub"}},
+	}
+	for _, tc := range valid {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			if err := PreflightVerifyCommand(dir, tc.spec); err != nil {
+				t.Fatalf("PreflightVerifyCommand(%+v) unexpected error: %v", tc.spec, err)
+			}
+		})
+	}
+
+	invalid := []struct {
+		name string
+		spec VerifySpec
+		want string
+	}{
+		{"empty command", VerifySpec{Command: "   "}, "required"},
+		{"missing binary", VerifySpec{Command: "definitely-missing-verify-bin-xyz --check"}, "definitely-missing-verify-bin-xyz"},
+		{"env prefix missing binary", VerifySpec{Command: `FOO=1 BAR="a b" definitely-missing-verify-bin-xyz`}, "definitely-missing-verify-bin-xyz"},
+		{"env command missing binary", VerifySpec{Command: `env FOO=1 definitely-missing-verify-bin-xyz`}, "definitely-missing-verify-bin-xyz"},
+		{"negated missing binary", VerifySpec{Command: `! definitely-missing-verify-bin-xyz`}, "definitely-missing-verify-bin-xyz"},
+		{"set -e then missing binary", VerifySpec{Command: `set -e; definitely-missing-verify-bin-xyz`}, "definitely-missing-verify-bin-xyz"},
+		{"cd existing dir then missing binary", VerifySpec{Command: `cd sub && definitely-missing-verify-bin-xyz`}, "definitely-missing-verify-bin-xyz"},
+		{"cd with redir then missing binary", VerifySpec{Command: `cd 2> err.log sub && definitely-missing-verify-bin-xyz`}, "definitely-missing-verify-bin-xyz"},
+		{"inline comment then missing binary", VerifySpec{Command: "FOO=1 # set foo\ndefinitely-missing-verify-bin-xyz"}, "definitely-missing-verify-bin-xyz"},
+		{"missing relative script", VerifySpec{Command: "./scripts/missing.sh"}, "not found"},
+		{"directory as command", VerifySpec{Command: "./sub"}, "directory"},
+		{"missing verify cwd", VerifySpec{Command: "go version", Cwd: "no-such-dir"}, "does not exist"},
+		{"escaping verify cwd", VerifySpec{Command: "go version", Cwd: "../escape"}, "stay inside"},
+	}
+	if runtime.GOOS != "windows" {
+		invalid = append(invalid, struct {
+			name string
+			spec VerifySpec
+			want string
+		}{"non-executable script", VerifySpec{Command: "./scripts/notexec.sh"}, "not executable"})
+	}
+	for _, tc := range invalid {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			err := PreflightVerifyCommand(dir, tc.spec)
+			if err == nil {
+				t.Fatalf("PreflightVerifyCommand(%+v) = nil, want error containing %q", tc.spec, tc.want)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("PreflightVerifyCommand(%+v) err = %q, want substring %q", tc.spec, err.Error(), tc.want)
+			}
+		})
 	}
 }

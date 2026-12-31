@@ -83,7 +83,7 @@ func (s *Service) Gather(idOrName string, from From) (*jsonx.Object, error) {
 	added := 0
 	here, wrong := boardPlace(b).spaces(s.workspaces())
 	for _, p := range panes {
-		if held[p.PaneID] || wrong != nil || here != nil && !here[p.WorkspaceID] {
+		if held[p.PaneID] || (s.ap != nil && s.ap.HasPane(p.PaneID)) || wrong != nil || here != nil && !here[p.WorkspaceID] {
 			continue
 		}
 		status := p.AgentStatus
