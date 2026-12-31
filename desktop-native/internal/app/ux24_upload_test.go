@@ -17,8 +17,8 @@ func TestUx24SendWhileUploading(t *testing.T) {
 	if !a.cmpSubmit("t1", "look at this") {
 		t.Fatal("a send during an upload was refused")
 	}
-	if got, ok := a.cmp.held["t1"]; !ok || got != "look at this" {
-		t.Fatalf("held %q %v", got, ok)
+	if got, ok := a.cmp.held["t1"]; !ok || got.text != "look at this" {
+		t.Fatalf("held %+v %v", got, ok)
 	}
 	img := &cmpAtt{name: "shot.png", mediaType: "image/jpeg", dataURL: "http://x/shot.jpg"}
 	a.ux24Replace("t1", ph, []*cmpAtt{img})

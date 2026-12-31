@@ -571,7 +571,7 @@ func (a *App) ux34SubmitBlank(parentID, draftKey, text string) bool {
 		return false
 	}
 	if a.ux24Uploading(draftKey) && strings.TrimSpace(strings.ToLower(text)) != "/compact" {
-		a.ux24Hold(draftKey, text)
+		a.ux24Hold(draftKey, text, false)
 		return true
 	}
 	if a.client == nil || a.socket == nil {

@@ -48,8 +48,8 @@ import (
 //     its toast still offers Undo (thread.undo);
 //   - in the composer, ⌥↑ with the caret at the start edits the last
 //     queued message (thread.editQueuedMessage), and ⌘⇧↩ steers the first
-//     into the running reply (thread.steerQueuedMessage); ⌘↩ sends the
-//     box's message into the running reply, where Enter queues it
+//     into the running reply (thread.steerQueuedMessage); ⌘↩ does the
+//     other follow-up action, queueing by default
 //     (composer.sendAlternate); ⌘⌥↩ sends and leaves for a new chat, or,
 //     in a new chat, starts it in the background and stays
 //     (composer.sendAndNewThread / composer.sendBackground).

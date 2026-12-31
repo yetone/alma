@@ -88,7 +88,7 @@ export interface AppSettings {
         skillModel?: string; // Model that picks skills in auto mode (format: providerId:modelId); empty = tool model
         fallbackModels?: string[]; // Models a reply moves on to, in order, when its own fails for good (providerId:modelId; server-go turns/fallback.go)
         agentFollowUpBehavior?: 'agent' | 'stop'; // Enter while a coding agent works: hand it the message (default) or stop its turn first; Cmd+Enter does the other (native desktop)
-        followUpBehavior?: 'queue' | 'steer'; // Enter while a reply runs: queue (default) or steer; Cmd+Enter does the other (native desktop)
+        followUpBehavior?: 'queue' | 'steer'; // Enter while a reply runs: steer (default) or queue; Cmd+Enter does the other (native desktop)
         coderAgentProviderId?: string; // '__auto__' | '__claude_code__' | '__builtin__' | ACP provider ID
         soundEffects: {
             enabled: boolean;

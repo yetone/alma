@@ -459,7 +459,7 @@ func TestE2EComposer(t *testing.T) {
 	x, y = inBox()
 	tt.ClickAt(x, y)
 	tt.Type("queued one")
-	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Cmd, ui.KeyEnter)
 	p.until(t, "queued", 5*time.Second, tt, func() bool { return len(a.cmp.queue[id]) == 1 })
 	tt.Move(700, 60)
 	tt.Advance(600 * time.Millisecond)

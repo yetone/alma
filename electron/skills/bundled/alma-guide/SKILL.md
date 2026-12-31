@@ -73,8 +73,10 @@ don't go on to read Alma's own program files or change other settings.
     **Tools & Skills** (per-chat choice; "Auto" lets Alma pick), MCP
     Servers for this chat, Incognito, and the project picker
     (Cmd/Ctrl+Shift+X).
-  - While Alma is answering, a new message is queued; **Steer** ("Send now")
-    injects it into the running response instead. Stop generation stops it.
+  - While Alma is answering, Enter sends your message into the current
+    reply (**Steer**) by default. Cmd/Ctrl+Enter queues it for the next
+    turn. Swap these shortcuts in Settings › Chat › Follow-up messages.
+    Stop generation ends the current reply.
   - Cmd/Ctrl+S **stashes** the message being written and brings it back.
   - `/compact` compresses the conversation history to save tokens; `/fast`
     turns Fast on or off for models that have it.
@@ -251,6 +253,7 @@ The search field at the top of Settings filters sections by name.
 | Focus input | Cmd+L |
 | Regenerate title | Cmd+Alt+R |
 | Previous turn / Next turn | Cmd+Alt+↑ / Cmd+Alt+↓ |
+| Retry interrupted turn | F5 |
 | Side chat | Cmd+Alt+S |
 | Run action | Cmd+Shift+R |
 | Mark done and next | Cmd+Shift+S |
