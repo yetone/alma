@@ -959,7 +959,9 @@ func TestGraphMissingChildOnlyOnSuccessfulSnapshot(t *testing.T) {
 func TestGraphPersistedOperationOnCommanderFailure(t *testing.T) {
 	for _, scenario := range []string{"send", "reserve"} {
 		t.Run(scenario, func(t *testing.T) {
-			r := graphFixture(t, loginGraph(), false)
+			def := loginGraph()
+			def.Nodes = append(def.Nodes, GraphNode{ID: "plan", UnitID: "chief", Title: "Plan"})
+			r := graphFixture(t, def, false)
 			s := r.svc
 			file := s.opts.File
 			s.host.SendAlma = func(context.Context, string, string, string, string) (int, any) {
@@ -975,6 +977,14 @@ func TestGraphPersistedOperationOnCommanderFailure(t *testing.T) {
 			op, ok := v.(*Op)
 			if !ok || err == nil || op.ID == "" || !op.Paused || r.count() != 0 {
 				t.Fatal("a failed deployment lost its operation link or launched a node", v, err)
+			}
+			if n := op.Graph.node("plan"); n.State != "ready" || n.Attempt != 0 || n.Ref != "" {
+				t.Fatal("unsaved commander dispatch survived the failed reservation", n)
+			}
+			if !slices.ContainsFunc(op.Feed, func(item FeedItem) bool {
+				return item.Kind == "state" && item.Data.Val("state") == "error" && item.Text != ""
+			}) {
+				t.Fatal("a paused deployment must explain why it did not start", op.Feed)
 			}
 			if !StoredGraphOwns(file, op.Lead) || StoredGraphOwns(file, "alma:other") {
 				t.Fatal("commander was not durably reserved")

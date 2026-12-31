@@ -343,10 +343,14 @@ func (s *Service) Deploy(ctx context.Context, b *jsonx.Object) (any, error) {
 			d.Set("legionBrief", "1")
 			s.host.Notify(op.Lead, x.Name, cut(firstLine(op.Task), 120), d)
 		}
+		restore := s.graphRollback(op)
 		if err := s.advanceGraph(op); err != nil {
-			// The operation ID is durable even if the first dispatch
-			// could not be saved. Board can keep its link on failure.
+			// The commander already exists. Keep its operation link but
+			// undo all unsaved claims, including a commander's own node.
+			restore()
 			s.setPaused(op, true, "halt", "")
+			s.feed(op, "state", s.commanderOf(op), "Could not save the first graph assignments. Check the Legion store and resume to retry.", dataOf("state", "error"), "")
+			s.save()
 			return op, err
 		}
 	}
