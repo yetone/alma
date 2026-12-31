@@ -914,8 +914,10 @@ const LegionSkill = "---\n" +
 	"  `alma legion graph rework api --attempt 1 --why \"Missing expired-session tests\"`.\n" +
 	"  This invalidates the dependent test and audit while preserving the\n" +
 	"  frontend. Use rework for a failed node after addressing the cause.\n" +
-	"  The commander can submit a verified\n" +
-	"  result on behalf of a member whose node is still running.\n" +
+	"  The commander can submit a verified result for a member whose node\n" +
+	"  is still running. If an approved node has `finishing: true`, that\n" +
+	"  member's next assignment waits for its current turn to end. Check\n" +
+	"  for a pending question in the member's chat. Other members can proceed.\n" +
 	"- **Finish.** Once all nodes are approved, `alma legion debrief --op OP`\n" +
 	"  checks objectives. If any fail, use `graph rework` on the responsible\n" +
 	"  node. If the squad has no objectives or requires sign-off, include\n" +

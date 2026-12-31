@@ -819,8 +819,9 @@ func (s *Service) Tick(ctx context.Context) {
 		// A deleted thread is absent from a successful Lead status. Only
 		// check refs known before yielding: a concurrent launch may have
 		// completed after the host took its snapshot.
-		var expected []string
+		var expected, finishing []string
 		if op.Graph != nil {
+			finishing = op.Graph.finishingRefs()
 			for _, n := range op.Graph.Nodes {
 				if !n.Commander && n.State == "running" && n.Ref != "" {
 					expected = append(expected, n.Ref)
@@ -830,7 +831,12 @@ func (s *Service) Tick(ctx context.Context) {
 		var known bool
 		if s.host.LeadStatus != nil {
 			lead := op.Lead
-			s.unlocked(func() { kids, known = s.host.LeadStatus(ctx, lead) })
+			s.unlocked(func() {
+				kids, known = s.host.LeadStatus(ctx, lead)
+				if known && len(finishing) > 0 {
+					finishing = s.finishedGraphRefs(ctx, finishing, kids)
+				}
+			})
 		}
 		if op.State != "active" || op.Members == nil {
 			continue
@@ -882,11 +888,15 @@ func (s *Service) Tick(ctx context.Context) {
 				}
 			}
 		}
-		if costDue && s.host.CostOf != nil && s.pollCost(ctx, op) {
+		released := known && len(finishing) > 0
+		if costDue && !released && s.host.CostOf != nil && s.pollCost(ctx, op) {
 			dirty = true
 		}
 		if s.graphTimeExpired(op) {
 			dirty = true
+		}
+		if released {
+			s.finishGraphTurns(op, finishing)
 		}
 		if failed {
 			// A different, independent node may have been waiting for the
@@ -2617,6 +2627,9 @@ func (s *Service) Pause(b *jsonx.Object) (any, error) {
 	}
 	if err := s.advanceGraph(op); op.Graph != nil && err != nil {
 		return nil, err
+	}
+	if op.Graph != nil && !paused {
+		s.checkGraphTurns(op)
 	}
 	v := s.opView(op)
 	v.Say = own

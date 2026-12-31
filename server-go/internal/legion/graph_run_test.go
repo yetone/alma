@@ -421,6 +421,7 @@ func TestGraphRepeatedUnitAndResultValidation(t *testing.T) {
 	}
 	r.submit("a", arr("a"))
 	r.node("b", "blocked")
+	r.setChild(old.N-1, "done", nil)
 	r.approve("a")
 	next := r.node("b", "running")
 	if next.Ref == old.Ref || r.count() != 2 {
@@ -920,6 +921,7 @@ func TestGraphUsesCodingBaseOnlyWhenNeeded(t *testing.T) {
 		t.Fatal("Alma member assigned remote", a)
 	}
 	r.submit("a", "proposal")
+	r.setChild(a.N-1, "done", nil)
 	r.approve("a")
 	b := r.node("b", "running")
 	if b.Base != "Remote QA" || r.request(b.Ref).Val("computer") != "Remote QA" {

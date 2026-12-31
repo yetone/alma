@@ -8276,6 +8276,7 @@ Run \`alma legion deploy\` as usual. The server starts eligible members automati
                 const state = n.state ? `  ${n.state}${n.attempt ? ` (attempt ${n.attempt})` : ''}` : '';
                 const member = [n.callsign || n.unitId, n.n && `#${n.n}`, n.agent, n.model, n.swarm && 'swarm'].filter(Boolean).join(' · ');
                 console.log(`  ${n.id}${state} — ${n.title} [${member}]${inputs.length ? ` ← ${inputs.join(', ')}` : ''}`);
+                if (n.finishing && v.state === 'active') console.log('    Waiting for this member to finish the current turn before taking another assignment.');
                 if (nodeAction || action === 'set' || action === 'validate') continue;
                 if (n.task) console.log(`    ${n.task}`);
                 if (n.deliverable) console.log(`    Deliverable: ${n.deliverable}`);

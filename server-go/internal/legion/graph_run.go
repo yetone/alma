@@ -45,6 +45,10 @@ type GraphStep struct {
 	Previous   []string        `json:"previous,omitempty"`
 	LastResult json.RawMessage `json:"lastResult,omitempty"`
 
+	// An approved deliverable can precede the member's final reply.
+	// Only the next assignment to this same unit waits for it.
+	Finishing bool `json:"finishing,omitempty"`
+
 	// A starting node without a live reservation came from disk. It must be
 	// reconciled with Lead before it can ever be started again.
 	launching bool
@@ -113,6 +117,9 @@ func (g *GraphRun) refresh() {
 		switch n.State {
 		case "approved":
 			approved[n.ID] = true
+			if n.Finishing {
+				busy[n.UnitID] = true
+			}
 		case "starting", "running", "review":
 			busy[n.UnitID] = true
 		}
@@ -345,6 +352,7 @@ func (s *Service) graphAction(b *jsonx.Object, action string) (any, error) {
 			return nil, lerr(409, "node "+n.ID+" has no result awaiting approval")
 		}
 		n.State = "approved"
+		n.Finishing = s.waitForGraphTurn(op, n)
 		if n.Level > 0 && n.Level <= len(op.Rounds) && !slices.ContainsFunc(g.Nodes, func(x GraphStep) bool { return x.Level == n.Level && x.State != "approved" }) {
 			op.Rounds[n.Level-1].EndedAt = &now
 		}
@@ -365,6 +373,9 @@ func (s *Service) graphAction(b *jsonx.Object, action string) (any, error) {
 	if err := s.advanceGraph(op); err != nil {
 		rollback()
 		return nil, err
+	}
+	if n.Finishing {
+		s.checkGraphTurns(op)
 	}
 	if b.Val("view") == true {
 		return s.opView(op), nil
@@ -418,6 +429,7 @@ func (s *Service) reworkGraph(op *Op, root *GraphStep, why string) error {
 		if n.Level > 0 && n.Level <= len(op.Rounds) {
 			op.Rounds[n.Level-1].EndedAt = nil
 		}
+		n.Finishing = false
 		if m := memberOf(op, n.Callsign); m != nil && m.State == "withdrawn" {
 			// A changed input invalidates the output. It doesn't undo
 			// the user's decision to withdraw this downstream member.

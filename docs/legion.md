@@ -115,6 +115,12 @@ dispatch waits for Go. The scheduler checks each node's own inputs and
 reserves its attempt before opening a Lead child. An independent branch
 can advance while work elsewhere is waiting for review.
 
+A member can submit a result while its conversation is still active.
+If that member has several assignments, `finishing: true` on an approved
+node means Legion is waiting for the current turn to end. Other members
+can use the approved result immediately. Check the member's chat for a
+pending question if the next assignment stays blocked.
+
 ```sh
 alma legion graph status --op "$op" --json
 alma legion graph ready --op "$op"

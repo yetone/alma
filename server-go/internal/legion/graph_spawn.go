@@ -257,6 +257,10 @@ func (s *Service) recoverGraphs() {
 		}
 		for i := range g.Nodes {
 			n := &g.Nodes[i]
+			if n.State == "approved" {
+				// Also cover snapshots from before the turn marker existed.
+				n.Finishing = s.waitForGraphTurn(op, n)
+			}
 			if n.State != "starting" || n.launching {
 				continue
 			}
@@ -277,7 +281,9 @@ func (s *Service) recoverGraphs() {
 			}
 		}
 		if !s.closed && op.State == "active" && s.refreshGraphBudget(op) == nil {
-			s.advanceGraph(op)
+			if err := s.advanceGraph(op); err == nil {
+				s.checkGraphTurns(op)
+			}
 		}
 	}
 }
@@ -366,6 +372,7 @@ func (s *Service) endGraph(op *Op) []string {
 	op.Graph.Retiring, op.Graph.retiring = nil, false
 	for i := range op.Graph.Nodes {
 		n := &op.Graph.Nodes[i]
+		n.Finishing = false
 		if n.State == "running" || n.State == "starting" {
 			n.State, n.Why, n.UpdatedAt = "failed", "operation ended", s.now()
 		}

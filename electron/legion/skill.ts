@@ -139,8 +139,10 @@ each action. If it changed, reload and inspect the new work first.
   \`alma legion graph rework api --attempt 1 --why "Missing expired-session tests"\`.
   This invalidates the dependent test and audit while preserving the
   frontend. Use rework for a failed node after addressing the cause.
-  The commander can submit a verified
-  result on behalf of a member whose node is still running.
+  The commander can submit a verified result for a member whose node
+  is still running. If an approved node has \`finishing: true\`, that
+  member's next assignment waits for its current turn to end. Check
+  for a pending question in the member's chat. Other members can proceed.
 - **Finish.** Once all nodes are approved, \`alma legion debrief --op OP\`
   checks objectives. If any fail, use \`graph rework\` on the responsible
   node. If the squad has no objectives or requires sign-off, include

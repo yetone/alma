@@ -148,6 +148,16 @@ describe('alma legion graph', () => {
         ]);
     });
 
+    it('explains why an approved member cannot take another assignment yet', async () => {
+        const first = { ...run.graph.nodes[0], finishing: true };
+        const next = { ...run.graph.nodes[1], unitId: first.unitId, callsign: first.callsign, state: 'blocked' };
+        reply({ ...run, graph: { ...run.graph, nodes: [first, next] }, ready: [] });
+        const { stdout } = await legion(['graph', 'status', '--op', run.op]);
+        expect(stdout).toContain('api  approved');
+        expect(stdout).toContain('finish the current turn');
+        expect(stdout).toContain('审核  blocked');
+    });
+
     it('preserves the member identity even with --op, plus the attempt, typed result and reason', async () => {
         reply(run);
         const args = ['graph', 'submit', 'api', '--file', '-', '--attempt', '2', '--op', 'op_1', '--json'];
