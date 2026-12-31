@@ -71,8 +71,8 @@ func (s *Service) Add(b *jsonx.Object) (*AddResult, error) {
 	if pane == "" {
 		return nil, fail(400, "no_pane", "run `alma swarm add` inside a herdr chat (neither HERDR_PANE_ID nor HC_TERMINAL_ID is set)")
 	}
-	if s.o.AllowAdd != nil && !s.o.AllowAdd(pane) {
-		return nil, fail(403, "swarm_not_allowed", "this Legion graph node does not allow starting a Swarm")
+	if !s.allowsWork(pane) {
+		return nil, errSwarmNotAllowed
 	}
 	name := lowerName(b.Val("name"))
 	if bad := ValidName(name); bad != "" {
@@ -102,6 +102,20 @@ func (s *Service) Add(b *jsonx.Object) (*AddResult, error) {
 
 	s.mu.Lock()
 	st, adder := s.memberOf(pane)
+	if st != nil && adder.Name != Coordinator && s.o.AllowAdd != nil {
+		// A worker can add helpers in this same swarm. Its own pane is
+		// unknown to Legion, but the coordinator owns all these launches.
+		coordinator := st.coordinatorPane()
+		s.mu.Unlock()
+		if !s.allowsWork(coordinator) {
+			return nil, errSwarmNotAllowed
+		}
+		s.mu.Lock()
+		if current, worker := s.memberOf(pane); current != st || worker != adder || st.coordinatorPane() != coordinator {
+			s.mu.Unlock()
+			return nil, fail(409, "member_changed", "the swarm member changed, check the current swarm")
+		}
+	}
 	if st == nil {
 		sp := panes[pane]
 		if sp == nil {
@@ -371,8 +385,9 @@ func (s *Service) startMember(host Host, st *State, j startJob) (o startOutcome)
 	if args := MemberArgs(j.agent, j.model, false); len(args) > 0 {
 		body.Set("args", stringsAny(args))
 	}
+	coordinator := st.coordinatorPane()
 	s.mu.Unlock()
-	r, err := host.Start(body)
+	r, err := s.startTask(host, coordinator, body)
 	if err != nil {
 		failWith(err)
 		return o
@@ -793,7 +808,7 @@ func (s *Service) Model(b *jsonx.Object) (*OK, error) {
 		s.mu.Unlock()
 		return nil, fail(409, "busy", "@"+name+" is in the middle of a turn; try when it waits")
 	}
-	pane := t.PaneID
+	pane, coordinator := t.PaneID, st.coordinatorPane()
 	s.liveOf(st.ID).promptedAt[t.Name] = s.now()
 	s.mu.Unlock()
 	h, err := s.host()
@@ -803,7 +818,7 @@ func (s *Service) Model(b *jsonx.Object) (*OK, error) {
 	body := jsonx.NewObject()
 	body.Set("text", "/model "+model)
 	body.Set("pane", pane)
-	if _, err := h.Start(body); err != nil {
+	if _, err := s.startTask(h, coordinator, body); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()

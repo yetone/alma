@@ -73,7 +73,9 @@ type Host interface {
 // Options are SwarmServiceOptions.
 type Options struct {
 	Dir string
-	// AllowAdd checks the current pane’s permission before creating workers.
+	// AllowAdd checks a pane's permission to start Swarm work. Helpers and
+	// automatic deliveries also require their coordinator's permission.
+	// It may acquire Legion's lock, so call it outside the Swarm lock.
 	AllowAdd func(pane string) bool
 	// Branch is a branch name made up here as the repository at dir takes
 	// it: with the branch prefix setting (nil: as it is).
@@ -342,6 +344,28 @@ func (s *Service) panes() map[string]*Pane {
 	return h.Panes()
 }
 
+func (st *State) coordinatorPane() string {
+	if c := st.Members.Get(Coordinator); c != nil {
+		return c.PaneID
+	}
+	return ""
+}
+
+var errSwarmNotAllowed = fail(403, "swarm_not_allowed", "this Legion graph node does not allow starting a Swarm")
+
+func (s *Service) allowsWork(pane string) bool {
+	return s.o.AllowAdd == nil || pane == "" || s.o.AllowAdd(pane)
+}
+
+// A working copy or a queued delivery can take time. Check the coordinator
+// again at the point of dispatch in case that graph attempt was retired.
+func (s *Service) startTask(h Host, coordinator string, body *jsonx.Object) (Started, error) {
+	if !s.allowsWork(coordinator) {
+		return Started{}, errSwarmNotAllowed
+	}
+	return h.Start(body)
+}
+
 // closePane closes a member's chat. A pane alone in its tab goes with the
 // tab: Herdr.app's core (Windows) answers only tab.close and
 // workspace.close, and pane.close there left every killed member's chat
@@ -504,6 +528,17 @@ func (s *Service) Sweep() {
 		st := s.swarms[id]
 		if st.Done != nil && s.now()-parseISO(st.Done.At) > 60*60_000 {
 			continue
+		}
+		// Leave the board and delivery cursors intact while Legion holds
+		// this swarm. Other swarms still receive their own posts.
+		if s.o.AllowAdd != nil {
+			coordinator := st.coordinatorPane()
+			s.mu.Unlock()
+			allowed := s.allowsWork(coordinator)
+			s.mu.Lock()
+			if !allowed || st.coordinatorPane() != coordinator {
+				continue
+			}
 		}
 		s.sweepOne(st, panes)
 	}
@@ -682,7 +717,7 @@ func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 	text := WorkerPrompt(st, m, m.Brief, brief, parent) +
 		"\n\nYour agent in this chat had exited, so this one picks up your piece. Catch up first with `alma swarm read --since 0`. What woke you:\n\n" +
 		strings.Join(lines, "\n\n")
-	before := m.LastReadSeq
+	before, beforeWoke := m.LastReadSeq, m.WokeAt
 	m.LastReadSeq = max(m.LastReadSeq, last)
 	w := last
 	m.WokeAt = &w
@@ -704,9 +739,9 @@ func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 	if args := MemberArgs(m.Agent, m.Model, false); len(args) > 0 {
 		body.Set("args", stringsAny(args))
 	}
-	oldPane := m.PaneID
+	oldPane, coordinator := m.PaneID, st.coordinatorPane()
 	go func() {
-		r, err := h.Start(body)
+		r, err := s.startTask(h, coordinator, body)
 		if err == nil && paneLeft && oldPane != r.PaneID {
 			// The agent exited and left its shell: that pane goes, the new
 			// chat takes its place.
@@ -714,6 +749,16 @@ func (s *Service) revive(st *State, m *Member, todo []*Post, paneLeft bool) {
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if err == errSwarmNotAllowed {
+			// No host call took place. Resume can deliver the same post
+			// without waiting for the retry cooldown of a failed start.
+			delete(l.startedAt, m.Name)
+			delete(l.revivedAt, m.Name)
+			delete(l.delivering, m.Name)
+			m.LastReadSeq, m.WokeAt = before, beforeWoke
+			s.save(st)
+			return
+		}
 		if err != nil {
 			log.Printf("[swarm] revive %s %s %v", st.ID, m.Name, err)
 			m.LastReadSeq = before
@@ -770,9 +815,9 @@ func (s *Service) prompt(st *State, m *Member, text string, failed func()) {
 	body := jsonx.NewObject()
 	body.Set("text", text)
 	body.Set("pane", m.PaneID)
-	name := m.Name
+	name, coordinator := m.Name, st.coordinatorPane()
 	go func() {
-		_, err := h.Start(body)
+		_, err := s.startTask(h, coordinator, body)
 		s.mu.Lock()
 		l.promptedAt[name] = s.now()
 		s.mu.Unlock()
