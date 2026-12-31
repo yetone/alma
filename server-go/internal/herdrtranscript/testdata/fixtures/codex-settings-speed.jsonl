@@ -1,0 +1,6 @@
+{"type":"session_meta","payload":{"id":"child"}}
+{"type":"turn_context","payload":{"model":"gpt-5.5","effort":"medium"}}
+{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"child","thread_settings":{"service_tier":"priority"}}}
+{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"child","thread_settings":{"service_tier":"default"}}}
+{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"other","thread_settings":{"service_tier":"priority"}}}
+{"type":"event_msg","payload":{"type":"user_message","message":"/fast"}}

@@ -14,7 +14,9 @@ type Settings struct {
 	// Provider is whose Model is (OpenCode, which has one name from several);
 	// left out when the transcript doesn't say.
 	Provider *string
-	ContextTokens                                 *float64
+	// ServiceTier is the last speed applied by Codex, when known.
+	ServiceTier   *string
+	ContextTokens *float64
 }
 
 // JS is the settings as res.json writes them; models, when set, is the
@@ -40,6 +42,9 @@ func (s *Settings) JS(models any) *jsonx.Object {
 	}
 	if s.Provider != nil {
 		o.Set("modelProvider", *s.Provider)
+	}
+	if s.ServiceTier != nil {
+		o.Set("serviceTier", *s.ServiceTier)
 	}
 	if models != nil {
 		o.Set("models", models)

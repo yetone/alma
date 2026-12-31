@@ -47,6 +47,45 @@ func hdcThousands(n int) string {
 // the send button (hdcContextMeter), and the branch and folder go up to
 // the title (hdcBranch), so the composer reads as one quiet box.
 
+// hdcCodexSpeed reports the tier Codex applied. A missing tier (older
+// rollouts and servers) says nothing about whether Fast is off.
+func hdcCodexSpeed(c *ui.Context, p *theme.Palette, st *herdr.AgentSettings) ui.Element {
+	if st == nil || st.ServiceTier == "" {
+		return ui.Element{}
+	}
+	var name, tip string
+	active := false
+	switch st.ServiceTier {
+	case "default", "standard":
+		name = i18n.T("reasoning.standard", "Standard")
+		tip = i18n.T("chat.fastCommand.off", "Fast is off") + " · /fast"
+	case "priority", "fast":
+		active = true
+		name = i18n.T("reasoning.fast", "Fast")
+		tip = i18n.T("chat.fastCommand.on", "Fast is on") + " · /fast"
+	case "ultrafast":
+		active = true
+		name, tip = i18n.T("reasoning.ultrafast", "Ultrafast"), "/ultrafast"
+	case "flex":
+		name, tip = "Flex", "/slow"
+	default:
+		return ui.Element{}
+	}
+	fg := p.MutedForeground
+	chip := ui.Row(c.Key("codex-speed")).Height(19).Shrink(0).AlignItems(ui.Center).Padding(0, 5).Radius(radiusMd).Gap(2.5)
+	if active {
+		fg = hdOgAmber(p)
+		chip.Background(fg.Alpha(.11))
+	}
+	z6Title(c, p, chip, tip).Children(func() {
+		if active {
+			ui.Icon(c, cmpZapFill).Size(10, 10).TextColor(fg)
+		}
+		ui.Text(c, name).FontSize(textXs).FontWeight(500).LineHeight(lhXs).SingleLine().TextColor(fg)
+	})
+	return chip
+}
+
 // hdcComposerInfo is the model · effort after the attach button, for an
 // agent whose model the chat can't pick from its list (Claude Code's and
 // Codex's are the pickers, hdc_picker.go). With onModel, the model takes a

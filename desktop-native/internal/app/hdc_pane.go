@@ -429,6 +429,11 @@ func (a *App) hdcHeader(c *ui.Context, p *theme.Palette, sel *hdcSel, ps *hdcPan
 			siblings++
 			fixedW += hdcBranchMinW
 		}
+		headWidth := head.LayoutBounds().W
+		ps.speedInHeader = current == "screen" || (headWidth > 0 && headWidth < 520)
+		if ps.speedInHeader {
+			addFixed(hdcCodexSpeed(c, p, info), 0)
+		}
 		addFixed(a.hdcOngoingChip(c, p, sel, ps), 0) // hd_ongoing.go: the goal and loop
 		ui.Spacer(c.Key("hdc-head-spacer")).Grow(1)
 		siblings++

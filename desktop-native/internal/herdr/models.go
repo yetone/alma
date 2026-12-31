@@ -127,6 +127,7 @@ type AgentSettings struct {
 	// ModelProvider is the provider Model is of, where the transcript says it
 	// apart from the name (OpenCode).
 	ModelProvider  string
+	ServiceTier    string // Codex service_tier from the rollout, empty if unknown
 	Effort         string
 	Cwd            string
 	GitBranch      string
@@ -382,6 +383,7 @@ func ParseAgentSettings(v any) *AgentSettings {
 	}
 	s := func(k string) string { x, _ := chatJstr(j[k]); return strings.TrimSpace(x) }
 	out := &AgentSettings{Model: s("model"), Effort: s("effort"), Cwd: s("cwd"), GitBranch: s("gitBranch"), PermissionMode: s("permissionMode"), ModelProvider: s("modelProvider")}
+	out.ServiceTier = s("serviceTier")
 	if n, ok := chatJnum(j["contextTokens"]); ok && n > 0 {
 		out.ContextTokens = int(n)
 	}

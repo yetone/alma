@@ -971,6 +971,12 @@
    "format": "codex"
   },
   {
+   "name": "codex-settings-speed/settings",
+   "op": "settings",
+   "file": "codex-settings-speed.jsonl",
+   "format": "codex"
+  },
+  {
    "name": "omp/from-0",
    "op": "from",
    "file": "omp.jsonl",

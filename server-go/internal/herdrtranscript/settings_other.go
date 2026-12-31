@@ -223,9 +223,11 @@ func readPiSettings(buf, head []byte) *Settings {
 // from a Codex rollout.
 func readCodexSettings(buf, head []byte) *Settings {
 	out := &Settings{}
-	turnKnown, contextKnown := false, false
+	meta := parseLineBytes(head)
+	sessionID := str(get(get(meta, "payload"), "id"))
+	turnKnown, contextKnown, tierKnown := false, false, false
 	end := len(buf)
-	for end > 0 && !(turnKnown && contextKnown) {
+	for end > 0 && !(turnKnown && contextKnown && tierKnown) {
 		start := bytes.LastIndexByte(buf[:end], '\n') + 1
 		line := buf[start:end]
 		if start > 0 {
@@ -233,7 +235,8 @@ func readCodexSettings(buf, head []byte) *Settings {
 		} else {
 			end = 0
 		}
-		wanted := (!turnKnown && (has(line, `"turn_context"`) || has(line, `"thread_settings_applied"`))) ||
+		wanted := (!turnKnown && has(line, `"turn_context"`)) ||
+			((!turnKnown || !tierKnown) && has(line, `"thread_settings_applied"`)) ||
 			(!contextKnown && (has(line, `"token_count"`) || has(line, `"compacted"`)))
 		if !wanted {
 			continue
@@ -253,9 +256,21 @@ func readCodexSettings(buf, head []byte) *Settings {
 			}
 			out.Cwd = str(get(p, "cwd"))
 			turnKnown = true
-		case typ == "event_msg" && is(p, "type", "thread_settings_applied") && !turnKnown && str(get(get(p, "thread_settings"), "model")) != nil:
-			// `/model` writes this at once; the next turn's context follows.
+		case typ == "event_msg" && is(p, "type", "thread_settings_applied"):
 			ts := get(p, "thread_settings")
+			if !isObj(ts) {
+				continue
+			}
+			// /fast can change only the tier. A newer turn_context does
+			// not repeat it, and a fork can contain its parent's events.
+			if id := str(get(p, "thread_id")); !tierKnown && (id == nil || sessionID == nil || *id == *sessionID) {
+				out.ServiceTier = str(get(ts, "service_tier"))
+				tierKnown = true
+			}
+			if turnKnown || str(get(ts, "model")) == nil {
+				continue
+			}
+			// `/model` writes this at once; the next turn's context follows.
 			out.Model = str(get(ts, "model"))
 			out.Effort = nil
 			if ef := str(get(ts, "reasoning_effort")); ef != nil {
@@ -273,7 +288,7 @@ func readCodexSettings(buf, head []byte) *Settings {
 			}
 		}
 	}
-	if meta := parseLineBytes(head); is(meta, "type", "session_meta") && jsObject(get(meta, "payload")) {
+	if is(meta, "type", "session_meta") && jsObject(get(meta, "payload")) {
 		mp := get(meta, "payload")
 		if out.Cwd == nil {
 			out.Cwd = str(get(mp, "cwd"))

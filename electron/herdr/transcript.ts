@@ -1689,6 +1689,8 @@ export interface HerdrAgentSettings {
     contextTokens: number | null;
     /** Whose `model` is (OpenCode, which has one name from several); left out when the transcript doesn't say. */
     modelProvider?: string;
+    /** Last service tier applied by Codex, omitted when the rollout doesn't say. */
+    serviceTier?: string;
 }
 
 export const NO_AGENT_SETTINGS: HerdrAgentSettings = {
@@ -1911,15 +1913,19 @@ export function readPiSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): Her
  */
 export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): HerdrAgentSettings {
     const out: HerdrAgentSettings = { ...NO_AGENT_SETTINGS };
+    const meta = parseLine(head.toString('utf8'));
+    const sessionID = str(meta?.payload?.id);
+    let tierKnown = false;
     let turnKnown = false;
     let contextKnown = false;
     let end = buf.length;
-    while (end > 0 && !(turnKnown && contextKnown)) {
+    while (end > 0 && !(turnKnown && contextKnown && tierKnown)) {
         const start = buf.lastIndexOf(NEWLINE, end - 1) + 1;
         const line = buf.subarray(start, end).toString('utf8');
         end = start > 0 ? start - 1 : 0;
-        const turn = !turnKnown && (line.includes('"turn_context"') || line.includes('"thread_settings_applied"'));
-        const wanted = turn || (!contextKnown && (line.includes('"token_count"') || line.includes('"compacted"')));
+        const turn = !turnKnown && line.includes('"turn_context"');
+        const applied = (!turnKnown || !tierKnown) && line.includes('"thread_settings_applied"');
+        const wanted = turn || applied || (!contextKnown && (line.includes('"token_count"') || line.includes('"compacted"')));
         if (!wanted) continue;
         const e = parseLine(line);
         const p = e?.payload;
@@ -1929,10 +1935,20 @@ export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): 
             out.effort = str(p.effort)?.toLowerCase() ?? null;
             out.cwd = str(p.cwd);
             turnKnown = true;
-        } else if (e!.type === 'event_msg' && p.type === 'thread_settings_applied' && !turnKnown && str(p.thread_settings?.model)) {
-            out.model = str(p.thread_settings.model);
-            out.effort = str(p.thread_settings.reasoning_effort)?.toLowerCase() ?? null;
-            out.cwd = str(p.thread_settings.cwd);
+        } else if (e!.type === 'event_msg' && p.type === 'thread_settings_applied') {
+            const settings = p.thread_settings;
+            if (!settings || typeof settings !== 'object' || Array.isArray(settings)) continue;
+            // A later turn_context omits the speed. Ignore inherited tiers when a thread was forked.
+            const id = str(p.thread_id);
+            if (!tierKnown && (!id || !sessionID || id === sessionID)) {
+                const tier = str(settings.service_tier);
+                if (tier) out.serviceTier = tier;
+                tierKnown = true;
+            }
+            if (turnKnown || !str(settings.model)) continue;
+            out.model = str(settings.model);
+            out.effort = str(settings.reasoning_effort)?.toLowerCase() ?? null;
+            out.cwd = str(settings.cwd);
             turnKnown = true;
         } else if (e!.type === 'compacted') {
             contextKnown = true;
@@ -1944,7 +1960,6 @@ export function readCodexSettings(buf: Buffer, head: Buffer = Buffer.alloc(0)): 
             }
         }
     }
-    const meta = parseLine(head.toString('utf8'));
     if (meta?.type === 'session_meta' && meta.payload && typeof meta.payload === 'object') {
         if (out.cwd === null) out.cwd = str(meta.payload.cwd);
         if (out.cwd === str(meta.payload.cwd)) out.gitBranch = str(meta.payload.git?.branch);

@@ -399,6 +399,32 @@ func TestChatSessionLeft(t *testing.T) {
 	}
 }
 
+func TestChatStreamCodexSpeed(t *testing.T) {
+	home := t.TempDir()
+	sid := "0199a000-0000-7000-8000-000000000099"
+	rollout := filepath.Join(home, ".codex", "sessions", "2026", "12", "16", "rollout-2026-12-16T00-00-00-"+sid+".jsonl")
+	writeRows(t, rollout,
+		`{"timestamp":"2026-12-16T00:00:00.000Z","type":"session_meta","payload":{"id":"`+sid+`","cwd":"/w","originator":"codex-tui"}}`,
+		`{"timestamp":"2026-12-16T00:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}}`,
+	)
+	withSession := jobj(t, `{"panes":[{"pane_id":"w1:p1","tab_id":"w1:t1","workspace_id":"w1","agent":"codex","agent_status":"idle","cwd":"/w","agent_session":{"agent":"codex","kind":"id","value":"`+sid+`"}}]}`)
+	g := newChatRig(t, home, nil, withSession)
+	g.r.codex = herdrtranscript.NewCodexSessionFinder(herdrtranscript.CodexSessionFinderDeps{Home: home})
+	c := g.open("w1:p1", sizeOf(t, rollout))
+	g.take()
+
+	// /fast updates settings without adding a visible message.
+	for _, tier := range []string{"priority", "default"} {
+		appendRows(t, rollout, `{"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"`+sid+`","thread_settings":{"model":"gpt-5.5","service_tier":"`+tier+`"}}}`)
+		if cl := c.Tick(); cl != nil {
+			t.Fatalf("unexpected close: %+v", cl)
+		}
+		if got := strings.Join(g.take(), "\n"); !strings.Contains(got, `"serviceTier":"`+tier+`"`) {
+			t.Fatalf("expected tier %s in stream, got %s", tier, got)
+		}
+	}
+}
+
 func TestChatStreamCodexLeftEmitsSessionChanged(t *testing.T) {
 	home := t.TempDir()
 	sid := "0199a000-0000-7000-8000-000000000099"
