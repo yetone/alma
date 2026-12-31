@@ -41,7 +41,7 @@ alma cron add "Watch my inbox" every "1h" --mode isolated --prompt "Check for ne
 alma cron add "Deep research digest" cron "0 9 * * *" --mode isolated --model providerId:modelId --reasoning-effort high --prompt "Analyze today's most important AI papers" --deliver-to CHAT_ID
 
 # Update an existing job (change prompt, schedule, deliver-to, model, reasoning effort, timezone, time limit, etc.)
-alma cron update <job-id> [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"] [--model MODEL] [--reasoning-effort off|low|medium|high|xhigh|max|ultra|persistent|auto] [--timezone "Area/City"] [--timeout 30m]
+alma cron update <job-id> [--bot SLUG|alma] [--prompt "new prompt"] [--schedule "new schedule"] [--deliver-to CHAT_ID] [--name "new name"] [--model MODEL] [--reasoning-effort off|low|medium|high|xhigh|max|ultra|persistent|auto] [--timezone "Area/City"] [--timeout 30m]
 
 # Change thinking depth (or reset back to automatic)
 alma cron update <job-id> --reasoning-effort xhigh
@@ -72,11 +72,27 @@ alma cron disable <job-id>
 alma cron remove <job-id>
 ```
 
+### Bot routines
+
+Use `alma bot list --json` to find an enabled bot. Check `alma cron list --json` for the job's owner, destination and next run. Before changing ownership, confirm `alma cron update --help` lists `--bot`. Older CLIs silently ignore that option and may apply the rest of the edit to the old owner.
+
+```bash
+alma cron add "Morning review" cron "0 9 * * 1-5" --bot researcher --mode main --prompt "Summarize open research questions."
+alma cron update JOB_ID --bot researcher        # move to this bot's DM
+alma cron edit JOB_ID --bot alma                # move back to Alma in a fresh chat per run
+```
+
+- A bot creating a job defaults to itself. An edit keeps the current owner unless the user asks to change it. Repeating the same owner preserves the job's chat and delivery.
+- Switching owners clears the previous chat and external delivery. Only set a new `--deliver-to` and platform when the user requested that destination. Verify the saved job with `alma cron list --json`.
+- Check-ins and jobs routed through the personal agent have a fixed owner. A running job can reject a change with HTTP 409. Check its history and wait for completion before trying again.
+- Bot routines require the Go scheduler. If it is unavailable, report the error and leave the task with its current owner.
+
 ### Command Format
 `alma cron add <name> <type> <schedule> [options]`
 - `<type>`: `at` (one-shot), `every` (interval), `cron` (cron expression)
 - `<schedule>`: depends on type — "20m"/"2026-02-11T09:00:00+08:00" for at, "30m"/"2h" for every, "0 9 * * *" for cron
 - `--mode main|isolated`: main injects into existing thread, isolated creates temp thread (default: isolated)
+- `--bot SLUG|alma` selects a bot or the personal Alma account. See [Bot routines](#bot-routines) before transferring a job.
 - `--prompt "..."`: the message/task for the AI to execute
 - `--deliver-to CHAT_ID`: send the result to a Telegram chat. CHAT_ID is the Telegram chat/group id (numeric, groups are negative) — the value Alma passes as `ALMA_CHAT_ID` when a Telegram message triggered this turn. It is NOT an Alma thread id; `alma cron add` refuses a value that names an existing thread.
 - `--delivery-platform telegram|discord|weixin|feishu|lark|dingtalk`: the explicitly authorized external delivery channel. Existing jobs and omitted flags retain Telegram behavior. For an authorized Discord reminder, use `--delivery-platform discord --deliver-to CHANNEL_ID`; when a WeChat (微信) message asked for the routine, use `--delivery-platform weixin --deliver-to $ALMA_CHAT_ID` (the WeChat user id); for a Feishu (飞书) or Lark chat, use `--delivery-platform feishu` (or `lark`) `--deliver-to oc_…` (the chat id; `$ALMA_CHAT_ID` when a Feishu/Lark message asked for it — the bot must be in that chat); for DingTalk (钉钉), use `--delivery-platform dingtalk --deliver-to $ALMA_CHAT_ID` (the user's staff id for a one-to-one chat, a `cid…` id for a group); a chat of a plugin's channel (QQ through OneBot, …) is one address without `--delivery-platform`: `--deliver-to plugin:…/…` (`$ALMA_CHAT_ID` when a message there asked for it, `alma send chats` lists the allowed ones); never infer the platform from a numeric ID or the availability of a bot. Changing platforms on an existing job requires checking its target too. A bot must acknowledge every result chunk before delivery is reported as successful.

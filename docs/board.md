@@ -503,3 +503,7 @@ from the board header to manage jobs. `alma cron list --json` includes
 Bot routines require the Go scheduler. While a run is active or connecting,
 wait for it to finish before changing its bot, execution mode or delivery
 destination. The server returns HTTP 409 for a conflicting update.
+Use `alma cron update JOB_ID --bot researcher` to assign a routine to that
+bot's DM, or `--bot alma` for a fresh session on each run. Changing the
+owner clears the old chat and channel. Check-ins and jobs delivered via
+the personal agent keep their owner.
