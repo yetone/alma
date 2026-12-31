@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { getShellSnapshot, killShell, startBackgroundCommand } from './shellManager';
+import { getShellSnapshot, killShell, runForegroundCommand, startBackgroundCommand } from './shellManager';
 import { setBackgroundResumeHandler, type BackgroundCompletion } from '../services/backgroundTaskResume';
 
 // Regression tests for the 0.4.13 background-shell report:
@@ -88,6 +88,16 @@ describe('background shell timeout & kill semantics', () => {
             expect(completions.map(c => c.id)).toEqual([natural.id]);
         } finally {
             setBackgroundResumeHandler(null);
+        }
+    });
+
+    it('foreground timeout appends an explicit timeout notice to stderr', async () => {
+        const res = await runForegroundCommand('sleep 5', 300, undefined, { disableStallGuard: true });
+        expect('promoted' in res).toBe(false);
+        if (!('promoted' in res)) {
+            expect(res.timedOut).toBe(true);
+            expect(res.exitCode).toBe(124);
+            expect(res.stderr).toContain('[alma] Command timed out after 300ms (timeout_ms=300)');
         }
     });
 });

@@ -6,6 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
 import { asBrowserAgent, chromeRelayManager } from './chromeRelayManager';
+import { imageNotLoadedNotice, modelCanSeeImages } from './toolHooks';
 import { tagNativeTool } from './nativeTool';
 
 const execFileAsync = promisify(execFile);
@@ -234,6 +235,12 @@ export const chromeRelayScreenshotTool = tool({
             return { type: 'text' as const, value: typeof result === 'string' ? result : String(result ?? '') };
         }
         if (result.success && result.image_base64) {
+            if (!modelCanSeeImages()) {
+                return {
+                    type: 'text' as const,
+                    value: `Chrome tab screenshot (${result.width}x${result.height}) - ${result.title} (${result.url}). Full resolution saved at: ${result.full_image_path}\n${imageNotLoadedNotice()}`,
+                };
+            }
             return {
                 type: 'content' as const,
                 value: [
@@ -245,6 +252,7 @@ export const chromeRelayScreenshotTool = tool({
                         type: 'file' as const,
                         data: { type: 'data' as const, data: result.image_base64 },
                         mediaType: 'image/jpeg',
+                        ...(result.full_image_path ? { filename: result.full_image_path } : {}),
                     },
                 ],
             };

@@ -80,6 +80,179 @@ const coercedBoolean = () =>
         return val;
     }, z.boolean());
 
+const EDIT_DIFF_CONTEXT_LINES = 2;
+const EDIT_DIFF_MAX_LINES = 40;
+const EDIT_DIFF_MAX_MYERS_D = 256;
+
+type DiffOp = { kind: ' ' | '-' | '+'; line: string };
+
+function diffCoreOps(a: string[], b: string[]): DiffOp[] {
+    const n = a.length;
+    const m = b.length;
+    if (n === 0 && m === 0) return [];
+    if (n === 0) return b.map(line => ({ kind: '+', line }));
+    if (m === 0) return a.map(line => ({ kind: '-', line }));
+
+    const maxD = Math.min(n + m, EDIT_DIFF_MAX_MYERS_D);
+    const offset = maxD;
+    const v = new Int32Array(2 * maxD + 1);
+    const trace: Int32Array[] = [];
+
+    let foundD = -1;
+    for (let d = 0; d <= maxD; d++) {
+        trace.push(v.slice());
+        for (let k = -d; k <= d; k += 2) {
+            let x: number;
+            if (k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])) {
+                x = v[offset + k + 1];
+            } else {
+                x = v[offset + k - 1] + 1;
+            }
+            let y = x - k;
+            while (x < n && y < m && a[x] === b[y]) {
+                x++;
+                y++;
+            }
+            v[offset + k] = x;
+            if (x >= n && y >= m) {
+                foundD = d;
+                break;
+            }
+        }
+        if (foundD >= 0) break;
+    }
+
+    if (foundD < 0) {
+        return [...a.map((line): DiffOp => ({ kind: '-', line })), ...b.map((line): DiffOp => ({ kind: '+', line }))];
+    }
+
+    const rev: DiffOp[] = [];
+    let x = n;
+    let y = m;
+    for (let d = foundD; d > 0; d--) {
+        const prevV = trace[d];
+        const k = x - y;
+        const prevK = k === -d || (k !== d && prevV[offset + k - 1] < prevV[offset + k + 1]) ? k + 1 : k - 1;
+        const prevX = prevV[offset + prevK];
+        const prevY = prevX - prevK;
+        while (x > prevX && y > prevY) {
+            rev.push({ kind: ' ', line: a[x - 1] });
+            x--;
+            y--;
+        }
+        if (x === prevX) {
+            rev.push({ kind: '+', line: b[y - 1] });
+            y--;
+        } else {
+            rev.push({ kind: '-', line: a[x - 1] });
+            x--;
+        }
+    }
+    while (x > 0 && y > 0) {
+        rev.push({ kind: ' ', line: a[x - 1] });
+        x--;
+        y--;
+    }
+    rev.reverse();
+
+    // Normalize each contiguous change run so deletions precede insertions.
+    const ops: DiffOp[] = [];
+    let i = 0;
+    while (i < rev.length) {
+        if (rev[i].kind === ' ') {
+            ops.push(rev[i++]);
+            continue;
+        }
+        const dels: DiffOp[] = [];
+        const ins: DiffOp[] = [];
+        while (i < rev.length && rev[i].kind !== ' ') {
+            if (rev[i].kind === '-') dels.push(rev[i]);
+            else ins.push(rev[i]);
+            i++;
+        }
+        ops.push(...dels, ...ins);
+    }
+    return ops;
+}
+
+/** Build a compact unified diff between `before` and `after` (mirrors Go's buildEditDiff). */
+export function buildEditDiff(before: string, after: string): string {
+    const oldLines = normalizeLineEndings(before).split('\n');
+    const newLines = normalizeLineEndings(after).split('\n');
+
+    let prefix = 0;
+    const minLen = Math.min(oldLines.length, newLines.length);
+    while (prefix < minLen && oldLines[prefix] === newLines[prefix]) {
+        prefix++;
+    }
+
+    let suffix = 0;
+    while (
+        suffix < oldLines.length - prefix &&
+        suffix < newLines.length - prefix &&
+        oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]
+    ) {
+        suffix++;
+    }
+
+    const oldEnd = oldLines.length - suffix;
+    const newEnd = newLines.length - suffix;
+    if (prefix === oldEnd && prefix === newEnd) {
+        return '';
+    }
+
+    const prefixCtxStart = Math.max(0, prefix - EDIT_DIFF_CONTEXT_LINES);
+    const suffixCtxEnd = Math.min(oldLines.length, oldEnd + EDIT_DIFF_CONTEXT_LINES);
+
+    const ops: DiffOp[] = [];
+    for (let i = prefixCtxStart; i < prefix; i++) ops.push({ kind: ' ', line: oldLines[i] });
+    ops.push(...diffCoreOps(oldLines.slice(prefix, oldEnd), newLines.slice(prefix, newEnd)));
+    for (let i = oldEnd; i < suffixCtxEnd; i++) ops.push({ kind: ' ', line: oldLines[i] });
+
+    const oldLineAt: number[] = [];
+    const newLineAt: number[] = [];
+    let ol = prefixCtxStart + 1;
+    let nl = prefixCtxStart + 1;
+    for (const op of ops) {
+        oldLineAt.push(ol);
+        newLineAt.push(nl);
+        if (op.kind !== '+') ol++;
+        if (op.kind !== '-') nl++;
+    }
+
+    const hunks: Array<{ start: number; end: number }> = [];
+    for (let i = 0; i < ops.length; i++) {
+        if (ops[i].kind === ' ') continue;
+        const start = Math.max(0, i - EDIT_DIFF_CONTEXT_LINES);
+        const end = Math.min(ops.length, i + EDIT_DIFF_CONTEXT_LINES + 1);
+        if (hunks.length > 0 && start <= hunks[hunks.length - 1].end) {
+            hunks[hunks.length - 1].end = Math.max(hunks[hunks.length - 1].end, end);
+        } else {
+            hunks.push({ start, end });
+        }
+    }
+
+    const out: string[] = [];
+    for (const hunk of hunks) {
+        let oldCount = 0;
+        let newCount = 0;
+        for (let i = hunk.start; i < hunk.end; i++) {
+            if (ops[i].kind !== '+') oldCount++;
+            if (ops[i].kind !== '-') newCount++;
+        }
+        out.push(`@@ -${oldLineAt[hunk.start]},${oldCount} +${newLineAt[hunk.start]},${newCount} @@`);
+        for (let i = hunk.start; i < hunk.end; i++) {
+            out.push(`${ops[i].kind}${ops[i].line}`);
+        }
+    }
+
+    if (out.length > EDIT_DIFF_MAX_LINES + 1) {
+        const omitted = out.length - (EDIT_DIFF_MAX_LINES + 1);
+        return [...out.slice(0, EDIT_DIFF_MAX_LINES + 1), `... (${omitted} more diff lines omitted)`].join('\n');
+    }
+    return out.join('\n');
+}
+
 // ============================================================================
 // str_replace mode (classic)
 // ============================================================================
@@ -97,6 +270,7 @@ const strReplaceOutputSchema = z.object({
     changed: z.boolean(),
     preview: z.string().optional(),
     start_line: z.number().optional(),
+    diff: z.string().optional(),
 });
 
 const strReplaceTool = tool({
@@ -126,12 +300,9 @@ const strReplaceTool = tool({
                 const targetLines = normalizeLineEndings(old_string).split('\n');
                 const matchResult = fuzzyMatch(originalLines, targetLines);
                 if (!matchResult) {
-                    return {
-                        file_path: relativeToWorkspace(resolved),
-                        replacements: 0,
-                        changed: false,
-                        preview: original.slice(0, 400),
-                    };
+                    throw new Error(
+                        `old_string not found in ${relativeToWorkspace(resolved)}. Read the file to verify exact content and whitespace before retrying.`
+                    );
                 }
                 const { startLine, endLine } = matchResult;
                 const originalLineEnding = original.includes('\r\n') ? '\r\n' : '\n';
@@ -151,12 +322,14 @@ const strReplaceTool = tool({
                 const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
                 const snippetStart = Math.max(0, anchor - 200);
                 const snippet = updated.slice(snippetStart, snippetStart + 400);
+                const diff = buildEditDiff(original, updated);
                 return {
                     file_path: relativeToWorkspace(resolved),
                     replacements: 1,
                     changed: true,
                     preview: snippet,
                     start_line: startLine + 1,
+                    ...(diff ? { diff } : {}),
                 };
             }
 
@@ -189,12 +362,14 @@ const strReplaceTool = tool({
             const anchor = anchorCandidate >= 0 ? anchorCandidate : changeIndex;
             const snippetStart = Math.max(0, anchor - 200);
             const snippet = updated.slice(snippetStart, snippetStart + 400);
+            const diff = buildEditDiff(original, updated);
             return {
                 file_path: relativeToWorkspace(resolved),
                 replacements,
                 changed: true,
                 preview: snippet,
                 start_line: startLine,
+                ...(diff ? { diff } : {}),
             };
         });
     },
@@ -229,6 +404,7 @@ const hashlineOutputSchema = z.object({
     result: z.string(),
     changed: z.boolean(),
     firstChangedLine: z.number().optional(),
+    diff: z.string().optional(),
 });
 
 export const hashlineEditTool = tool({
@@ -286,10 +462,12 @@ Tags MUST match the most recent read output. Stale tags are rejected with update
 
                 const addedLines = result.lines.split('\n').length - normalizedOriginal.split('\n').length;
                 const warningText = result.warnings?.length ? `\nWarnings: ${result.warnings.join('; ')}` : '';
+                const diff = buildEditDiff(normalizedOriginal, result.lines);
                 return {
                     result: `Applied ${edits.length} edit(s) to ${relativeToWorkspace(resolved)} (net ${addedLines >= 0 ? '+' : ''}${addedLines} lines)${warningText}`,
                     changed: true,
                     firstChangedLine: result.firstChangedLine,
+                    ...(diff ? { diff } : {}),
                 };
             } catch (err) {
                 if (err instanceof HashlineMismatchError) {

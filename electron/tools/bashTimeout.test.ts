@@ -25,16 +25,32 @@ describe("Bash's time limit", () => {
         [{ timeout: 120_000 }, 120_000],
         [{ timeout: null }, undefined],
         [{ timeout: 5, timeout_ms: 90_000 }, 90_000],
+        // Cross-harness explicit-seconds aliases.
+        [{ timeoutSeconds: 30 }, 30_000],
+        [{ timeoutSeconds: '45' }, 45_000],
+        [{ timeout_seconds: 120 }, 120_000],
+        [{ timeoutSeconds: 1.5 }, 1_500],
+        [{ timeoutSeconds: 600 }, 600_000],
+        [{ timeoutSeconds: null }, undefined],
+        [{ timeoutSeconds: 5, timeout_ms: 90_000 }, 90_000],
     ])('%j is %s ms', async (input, ms) => {
         const r = await read(input);
         expect(r.success && (r.value as Record<string, unknown>).timeout_ms).toBe(ms);
         expect(r.success && Object.keys(r.value as object)).not.toContain('timeout');
+        expect(r.success && Object.keys(r.value as object)).not.toContain('timeoutSeconds');
+        expect(r.success && Object.keys(r.value as object)).not.toContain('timeout_seconds');
     });
 
-    it.each([{ timeout_ms: 60 }, { timeout_ms: 999 }, { timeout_ms: 600_001 }, { timeout: 0 }, { timeout: 600_001 }, { timeout: true }])(
-        '%j is refused',
-        async input => expect((await read(input)).success).toBe(false)
-    );
+    it.each([
+        { timeout_ms: 60 },
+        { timeout_ms: 999 },
+        { timeout_ms: 600_001 },
+        { timeout: 0 },
+        { timeout: 600_001 },
+        { timeout: true },
+        { timeoutSeconds: 700 },
+        { timeoutSeconds: 0 },
+    ])('%j is refused', async input => expect((await read(input)).success).toBe(false));
 
     it('says the unit when it refuses a limit under a second', async () => {
         const r = await read({ timeout_ms: 700 });

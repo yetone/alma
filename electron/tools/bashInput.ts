@@ -5,16 +5,35 @@ export const BASH_MIN_TIMEOUT_MESSAGE =
     'Too small: timeout_ms is in milliseconds and at least 1000 (one second); 120 seconds is 120000';
 
 /**
- * Bash's input with a `timeout` read as the `timeout_ms` it is now: models
- * still write that name, from habit or from an older chat. It says no unit,
- * so its size does: under 1000 is seconds (at most the ten minutes a command
- * may have), the rest is milliseconds. Whatever is no number stays as it is
- * and the schema refuses it. The same as Go's bashInput (bash_input.go).
+ * Bash's input with cross-harness timeout aliases (`timeout`, `timeoutSeconds`,
+ * `timeout_seconds`) normalized to `timeout_ms`.
+ * - `timeout` says no unit, so under 1000 is seconds (clamped to 600000), the rest ms.
+ * - `timeoutSeconds` / `timeout_seconds` explicitly name seconds, so positive finite
+ *   numbers are converted via `Math.round(n * 1000)` without silently clamping invalid
+ *   ranges (Zod validates 1000..600000 loudly).
+ * Non-numeric values pass through to `timeout_ms` so the schema refuses them loudly.
+ * Mirrors Go's bashInput (bash_input.go).
  */
 export function bashInput(input: unknown): unknown {
-    if (!input || typeof input !== 'object' || Array.isArray(input) || !('timeout' in input)) return input;
-    const { timeout, ...rest } = input as Record<string, unknown>;
-    if ('timeout_ms' in rest || timeout === null || timeout === undefined) return rest;
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+    const rec = input as Record<string, unknown>;
+    const hasTimeout = 'timeout' in rec;
+    const hasTimeoutSeconds = 'timeoutSeconds' in rec;
+    const hasTimeoutSecondsSnake = 'timeout_seconds' in rec;
+    if (!hasTimeout && !hasTimeoutSeconds && !hasTimeoutSecondsSnake) return input;
+
+    const { timeout, timeoutSeconds, timeout_seconds, ...rest } = rec;
+    if ('timeout_ms' in rest) return rest;
+
+    // Prefer explicit seconds-unit aliases when present; otherwise fall back to `timeout`.
+    if (hasTimeoutSeconds || hasTimeoutSecondsSnake) {
+        const raw = hasTimeoutSeconds ? timeoutSeconds : timeout_seconds;
+        if (raw === null || raw === undefined) return rest;
+        const n = typeof raw === 'string' && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
+        return { ...rest, timeout_ms: typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n * 1_000) : n };
+    }
+
+    if (timeout === null || timeout === undefined) return rest;
     const n = typeof timeout === 'string' && /^\d+(\.\d+)?$/.test(timeout) ? Number(timeout) : timeout;
     return { ...rest, timeout_ms: typeof n === 'number' && n > 0 && n < 1_000 ? Math.min(Math.round(n * 1_000), 600_000) : n };
 }

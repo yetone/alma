@@ -327,7 +327,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		if kind == "ChromeRelayScreenshot" {
 			if reason := visionBlockReason(name, t.p.TurnVisionInput); reason != "" {
 				t.visit(name, rearviewFail)
-				t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(reason))
+				t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(reason, t.p.TurnVisionInput))
 				return reason, true, nil
 			}
 		}
@@ -453,7 +453,7 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 		t.setModelOutput(opts.ToolCallID, browserScreenshotModelOutput(cleaned, t.p.TurnVisionInput))
 	}
 	if kind == "ChromeRelayScreenshot" {
-		t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(cleaned))
+		t.setModelOutput(opts.ToolCallID, chromeRelayScreenshotModelOutput(cleaned, t.p.TurnVisionInput))
 	}
 	if kind == "Read" {
 		// read.ts toModelOutput: text, or an image's text and file parts.
@@ -801,16 +801,246 @@ func (w *nativeWorkspace) edit(in *jsjson.Object, resolved string) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	if r.write {
-		if err := w.writeAll(resolved, []byte(r.updated), false); err != nil {
-			return nil, errNativeFallback
-		}
+	if !r.write {
+		return nil, &nativeToolError{Msg: "old_string not found in " + w.rel(resolved) + ". Read the file to verify exact content and whitespace before retrying."}
 	}
-	out := jsjson.Obj("file_path", w.rel(resolved), "replacements", float64(r.replacements), "changed", r.write, "preview", r.preview)
+	if err := w.writeAll(resolved, []byte(r.updated), false); err != nil {
+		return nil, errNativeFallback
+	}
+	out := jsjson.Obj("file_path", w.rel(resolved), "replacements", float64(r.replacements), "changed", true, "preview", r.preview)
 	if r.startLine > 0 {
 		out.Set("start_line", float64(r.startLine))
 	}
+	if diff := buildEditDiff(string(data), r.updated); diff != "" {
+		out.Set("diff", diff)
+	}
 	return out, nil
+}
+
+const (
+	editDiffContextLines = 2
+	editDiffMaxLines     = 40
+	editDiffMaxMyersD    = 256
+)
+
+type editDiffOp struct {
+	kind byte // ' ', '-', '+'
+	line string
+}
+
+func diffCoreOps(a, b []string) []editDiffOp {
+	n, m := len(a), len(b)
+	if n == 0 && m == 0 {
+		return nil
+	}
+	if n == 0 {
+		ops := make([]editDiffOp, m)
+		for i, line := range b {
+			ops[i] = editDiffOp{kind: '+', line: line}
+		}
+		return ops
+	}
+	if m == 0 {
+		ops := make([]editDiffOp, n)
+		for i, line := range a {
+			ops[i] = editDiffOp{kind: '-', line: line}
+		}
+		return ops
+	}
+
+	maxD := min(n+m, editDiffMaxMyersD)
+	offset := maxD
+	v := make([]int, 2*maxD+1)
+	trace := make([][]int, 0, maxD+1)
+
+	foundD := -1
+	for d := 0; d <= maxD; d++ {
+		snap := make([]int, len(v))
+		copy(snap, v)
+		trace = append(trace, snap)
+		for k := -d; k <= d; k += 2 {
+			var x int
+			if k == -d || (k != d && v[offset+k-1] < v[offset+k+1]) {
+				x = v[offset+k+1]
+			} else {
+				x = v[offset+k-1] + 1
+			}
+			y := x - k
+			for x < n && y < m && a[x] == b[y] {
+				x++
+				y++
+			}
+			v[offset+k] = x
+			if x >= n && y >= m {
+				foundD = d
+				break
+			}
+		}
+		if foundD >= 0 {
+			break
+		}
+	}
+
+	if foundD < 0 {
+		ops := make([]editDiffOp, 0, n+m)
+		for _, line := range a {
+			ops = append(ops, editDiffOp{kind: '-', line: line})
+		}
+		for _, line := range b {
+			ops = append(ops, editDiffOp{kind: '+', line: line})
+		}
+		return ops
+	}
+
+	rev := make([]editDiffOp, 0, n+m)
+	x, y := n, m
+	for d := foundD; d > 0; d-- {
+		prevV := trace[d]
+		k := x - y
+		var prevK int
+		if k == -d || (k != d && prevV[offset+k-1] < prevV[offset+k+1]) {
+			prevK = k + 1
+		} else {
+			prevK = k - 1
+		}
+		prevX := prevV[offset+prevK]
+		prevY := prevX - prevK
+		for x > prevX && y > prevY {
+			rev = append(rev, editDiffOp{kind: ' ', line: a[x-1]})
+			x--
+			y--
+		}
+		if x == prevX {
+			rev = append(rev, editDiffOp{kind: '+', line: b[y-1]})
+			y--
+		} else {
+			rev = append(rev, editDiffOp{kind: '-', line: a[x-1]})
+			x--
+		}
+	}
+	for x > 0 && y > 0 {
+		rev = append(rev, editDiffOp{kind: ' ', line: a[x-1]})
+		x--
+		y--
+	}
+	for l, r := 0, len(rev)-1; l < r; l, r = l+1, r-1 {
+		rev[l], rev[r] = rev[r], rev[l]
+	}
+
+	ops := make([]editDiffOp, 0, len(rev))
+	for i := 0; i < len(rev); {
+		if rev[i].kind == ' ' {
+			ops = append(ops, rev[i])
+			i++
+			continue
+		}
+		var dels, ins []editDiffOp
+		for i < len(rev) && rev[i].kind != ' ' {
+			if rev[i].kind == '-' {
+				dels = append(dels, rev[i])
+			} else {
+				ins = append(ins, rev[i])
+			}
+			i++
+		}
+		ops = append(ops, dels...)
+		ops = append(ops, ins...)
+	}
+	return ops
+}
+
+// buildEditDiff mirrors edit.ts buildEditDiff: a compact unified diff with
+// bounded Myers line diffing and capped output length.
+func buildEditDiff(before, after string) string {
+	oldLines := strings.Split(normalizeLineEndings(before), "\n")
+	newLines := strings.Split(normalizeLineEndings(after), "\n")
+
+	prefix := 0
+	minLen := min(len(oldLines), len(newLines))
+	for prefix < minLen && oldLines[prefix] == newLines[prefix] {
+		prefix++
+	}
+
+	suffix := 0
+	for suffix < len(oldLines)-prefix &&
+		suffix < len(newLines)-prefix &&
+		oldLines[len(oldLines)-1-suffix] == newLines[len(newLines)-1-suffix] {
+		suffix++
+	}
+
+	oldEnd := len(oldLines) - suffix
+	newEnd := len(newLines) - suffix
+	if prefix == oldEnd && prefix == newEnd {
+		return ""
+	}
+
+	prefixCtxStart := max(0, prefix-editDiffContextLines)
+	suffixCtxEnd := min(len(oldLines), oldEnd+editDiffContextLines)
+
+	ops := make([]editDiffOp, 0, (prefix-prefixCtxStart)+(oldEnd-prefix)+(newEnd-prefix)+(suffixCtxEnd-oldEnd))
+	for i := prefixCtxStart; i < prefix; i++ {
+		ops = append(ops, editDiffOp{kind: ' ', line: oldLines[i]})
+	}
+	ops = append(ops, diffCoreOps(oldLines[prefix:oldEnd], newLines[prefix:newEnd])...)
+	for i := oldEnd; i < suffixCtxEnd; i++ {
+		ops = append(ops, editDiffOp{kind: ' ', line: oldLines[i]})
+	}
+
+	oldLineAt := make([]int, len(ops))
+	newLineAt := make([]int, len(ops))
+	ol, nl := prefixCtxStart+1, prefixCtxStart+1
+	for i, op := range ops {
+		oldLineAt[i] = ol
+		newLineAt[i] = nl
+		if op.kind != '+' {
+			ol++
+		}
+		if op.kind != '-' {
+			nl++
+		}
+	}
+
+	type diffHunk struct{ start, end int }
+	var hunks []diffHunk
+	for i, op := range ops {
+		if op.kind == ' ' {
+			continue
+		}
+		start := max(0, i-editDiffContextLines)
+		end := min(len(ops), i+editDiffContextLines+1)
+		if len(hunks) > 0 && start <= hunks[len(hunks)-1].end {
+			hunks[len(hunks)-1].end = max(hunks[len(hunks)-1].end, end)
+		} else {
+			hunks = append(hunks, diffHunk{start: start, end: end})
+		}
+	}
+
+	out := make([]string, 0, len(ops)+len(hunks))
+	for _, h := range hunks {
+		oldCount, newCount := 0, 0
+		for i := h.start; i < h.end; i++ {
+			if ops[i].kind != '+' {
+				oldCount++
+			}
+			if ops[i].kind != '-' {
+				newCount++
+			}
+		}
+		out = append(out, "@@ -"+strconv.Itoa(oldLineAt[h.start])+","+strconv.Itoa(oldCount)+
+			" +"+strconv.Itoa(newLineAt[h.start])+","+strconv.Itoa(newCount)+" @@")
+		for i := h.start; i < h.end; i++ {
+			out = append(out, string(ops[i].kind)+ops[i].line)
+		}
+	}
+
+	if len(out) > editDiffMaxLines+1 {
+		omitted := len(out) - (editDiffMaxLines + 1)
+		capped := make([]string, 0, editDiffMaxLines+2)
+		capped = append(capped, out[:editDiffMaxLines+1]...)
+		capped = append(capped, "... ("+strconv.Itoa(omitted)+" more diff lines omitted)")
+		return strings.Join(capped, "\n")
+	}
+	return strings.Join(out, "\n")
 }
 
 type strReplaceResult struct {

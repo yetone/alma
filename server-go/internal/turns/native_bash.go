@@ -458,23 +458,65 @@ func utf16Prefix(s string, n int) string {
 	return s
 }
 
+// collapseCarriageReturns mirrors outputBudget.ts collapseCarriageReturns.
+func collapseCarriageReturns(s string) string {
+	if !strings.ContainsRune(s, '\r') {
+		return s
+	}
+	lf := strings.ReplaceAll(s, "\r\n", "\n")
+	if !strings.ContainsRune(lf, '\r') {
+		return lf
+	}
+	lines := strings.Split(lf, "\n")
+	for i, line := range lines {
+		if !strings.ContainsRune(line, '\r') {
+			continue
+		}
+		segs := strings.Split(line, "\r")
+		kept := ""
+		for j := len(segs) - 1; j >= 0; j-- {
+			if len(segs[j]) > 0 {
+				kept = segs[j]
+				break
+			}
+		}
+		lines[i] = kept
+	}
+	return strings.Join(lines, "\n")
+}
+
 // clipOutputForModel keeps the first 30% and the last 70% of the budget.
 func clipOutputForModel(text string) (string, int) {
-	n := utf16Len(text)
+	return clipOutputForModelWithSpill(text, "", "", "", false)
+}
+
+func clipOutputForModelWithSpill(text, tool, field, overflowDir string, spillEnabled bool) (string, int) {
+	normalized := collapseCarriageReturns(text)
+	n := utf16Len(normalized)
 	if n <= modelOutputBudget {
-		return text, 0
+		return normalized, 0
 	}
 	headBudget := modelOutputBudget * 3 / 10
 	tailBudget := modelOutputBudget - headBudget
-	u := utf16.Encode([]rune(text))
+	u := utf16.Encode([]rune(normalized))
 	head := utf16Slice(u[:headBudget])
 	middle := utf16Slice(u[headBudget : n-tailBudget])
 	tail := utf16Slice(u[n-tailBudget:])
 	elided := n - headBudget - tailBudget
 	lines := strings.Count(middle, "\n")
+	var spill *spillResult
+	if tool != "" && field != "" && spillEnabled && overflowDir != "" {
+		c := &resultCleaner{tool: tool, dir: overflowDir, spill: true}
+		spill = c.spillOverflow(field, normalized, n)
+	}
+	recovery := "Re-run with grep/head/tail/sed, or redirect to a file and Read the part you need, if the middle matters."
+	if spill != nil {
+		recovery = "Full output (" + strconv.FormatInt(spill.lines, 10) + " lines, " + strconv.FormatInt(spill.bytes, 10) +
+			" bytes) saved to " + spill.path + ". Read that archive with offset/limit or grep/head/tail/sed if the middle matters."
+	}
 	marker := "\n\n... [" + strconv.Itoa(elided) + " characters (" + strconv.Itoa(lines) + " lines) elided from the middle of this output — " +
 		"only the first " + strconv.Itoa(headBudget) + " and last " + strconv.Itoa(tailBudget) + " characters are shown. " +
-		"Re-run with grep/head/tail/sed, or redirect to a file and Read the part you need, if the middle matters.] ...\n\n"
+		recovery + "] ...\n\n"
 	return head + marker + tail, elided
 }
 
@@ -1243,6 +1285,14 @@ loop:
 	p.onData = nil
 	stdout, stderr := out.String(), errs.String()
 	p.mu.Unlock()
+	if timedOut && !stalled && !aborted {
+		ms := int64(o.timeout / time.Millisecond)
+		label := strconv.FormatInt(ms, 10) + "ms"
+		if ms >= 1000 && ms%1000 == 0 {
+			label = strconv.FormatInt(ms/1000, 10) + "s"
+		}
+		stderr += "\n[alma] Command timed out after " + label + " (timeout_ms=" + strconv.FormatInt(ms, 10) + "). Increase timeout_ms (up to 600000) or set run_in_background: true for longer commands."
+	}
 	if stalled {
 		stderr += "\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)"
 	}
@@ -1556,8 +1606,9 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 			bashNotify(b, req)
 		}
 	}
-	stdout, outElided := clipOutputForModel(res.stdout)
-	stderr, errElided := clipOutputForModel(res.stderr)
+	spillOn := t.p.NativeTools != nil && t.p.NativeTools.TurnMCPDirect.Overflow
+	stdout, outElided := clipOutputForModelWithSpill(res.stdout, "Bash", "stdout", t.p.OverflowDir, spillOn)
+	stderr, errElided := clipOutputForModelWithSpill(res.stderr, "Bash", "stderr", t.p.OverflowDir, spillOn)
 	o := jsjson.NewObject()
 	o.Set("stdout", stdout)
 	o.Set("stderr", stderr)
@@ -1642,8 +1693,15 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 			outText, errText = resp.Texts[0], resp.Texts[1]
 		}
 	}
+	spillOn := t.p.NativeTools != nil && t.p.NativeTools.TurnMCPDirect.Overflow
 	prepare := func(raw string, overflowed bool, stream string) (string, bool) {
-		clipped, elided := clipOutputForModel(raw)
+		var clipped string
+		var elided int
+		if overflowed {
+			clipped, elided = clipOutputForModel(raw)
+		} else {
+			clipped, elided = clipOutputForModelWithSpill(raw, "BashOutput", stream, t.p.OverflowDir, spillOn)
+		}
 		prefix := ""
 		if overflowed {
 			prefix = bufferOverflowNotice(stream)

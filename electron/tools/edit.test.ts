@@ -77,3 +77,47 @@ describe('Edit concurrency', () => {
         }
     });
 });
+
+describe('Edit loud failure and unified diff output', () => {
+    it('throws a loud error when old_string does not match instead of silently returning changed: false', async () => {
+        const root = await mkdtemp(path.join(os.tmpdir(), 'alma-edit-nomatch-'));
+        tempRoots.push(root);
+        const file = path.join(root, 'sample.ts');
+        await writeFile(file, 'export const a = 1;\n', 'utf8');
+
+        await expect(
+            runWithWorkspaceAsync(root, () =>
+                executeEdit({
+                    file_path: 'sample.ts',
+                    old_string: 'does_not_exist',
+                    new_string: 'replacement',
+                })
+            )
+        ).rejects.toThrow(/old_string not found in sample\.ts/);
+        expect(await readFile(file, 'utf8')).toBe('export const a = 1;\n');
+    });
+
+    it('returns a compact multi-hunk unified diff on replace_all without marking unchanged middle lines', async () => {
+        const root = await mkdtemp(path.join(os.tmpdir(), 'alma-edit-diff-'));
+        tempRoots.push(root);
+        const file = path.join(root, 'multi.txt');
+        const lines = Array.from({ length: 20 }, (_, i) => (i === 1 || i === 18 ? 'TARGET' : `line ${i + 1}`));
+        await writeFile(file, lines.join('\n') + '\n', 'utf8');
+
+        const result = (await runWithWorkspaceAsync(root, () =>
+            executeEdit({
+                file_path: 'multi.txt',
+                old_string: 'TARGET',
+                new_string: 'UPDATED',
+                replace_all: true,
+            })
+        )) as { diff?: string; replacements: number };
+
+        expect(result.replacements).toBe(2);
+        expect(result.diff).toContain('-TARGET\n+UPDATED');
+        // Two separate hunks for distant edits; unchanged middle lines are omitted.
+        expect(result.diff?.match(/^@@ /gm)).toHaveLength(2);
+        expect(result.diff).not.toContain('-line 10');
+        expect(result.diff).not.toContain('+line 10');
+    });
+});

@@ -370,6 +370,23 @@ func TestClipOutputForModel(t *testing.T) {
 	if v, n := clipOutputForModel("short"); v != "short" || n != 0 {
 		t.Fatal("short")
 	}
+	// Carriage-return progress bars collapse onto one line while preserving CRLF newlines.
+	if got := collapseCarriageReturns("dl 10%\rdl 50%\rdl 100%\r\nNext\r"); got != "dl 100%\nNext" {
+		t.Fatalf("collapseCarriageReturns = %q", got)
+	}
+	// Pre-clip spill writes full output to overflowDir and references it in the clip marker.
+	dir := t.TempDir()
+	raw := "HEAD_LINE\n" + strings.Repeat("mid line\n", 4000) + "TAIL_LINE"
+	clipped, elided2 := clipOutputForModelWithSpill(raw, "Bash", "stdout", dir, true)
+	if elided2 <= 0 || !strings.Contains(clipped, "Full output (4002 lines,") || !strings.Contains(clipped, dir) {
+		t.Fatalf("spill clip = %d %.300s", elided2, clipped)
+	}
+	// Downstream cleaner reuses the upstream spill path rather than creating a second clipped archive.
+	c := &resultCleaner{tool: "Bash", dir: dir, spill: true}
+	cleaned := c.clean(jsjson.Obj("stdout", clipped, "stderr", ""), "compact").(*jsjson.Object)
+	if !strings.Contains(cleaned.GetString("stdout"), "Full output (4002 lines,") || !strings.Contains(cleaned.GetString("stdout"), "HEAD_LINE") || !strings.Contains(cleaned.GetString("stdout"), "TAIL_LINE") {
+		t.Fatalf("cleaner reuse failed: %s", cleaned.GetString("stdout"))
+	}
 	v, _, tr := appendWithLimit(strings.Repeat("x", bashOutputLimit), bashOutputLimit, "yz")
 	if !tr || utf16Len(v) != bashOutputLimit || !strings.HasSuffix(v, "xyz") {
 		t.Fatal("appendWithLimit")
@@ -430,5 +447,20 @@ func TestNativeBashPromotedCommandHasCeiling(t *testing.T) {
 	case <-b.done:
 		t.Fatal("run_in_background shell was stopped")
 	case <-time.After(1500 * time.Millisecond):
+	}
+}
+
+func TestNativeBashForegroundTimeoutNotice(t *testing.T) {
+	tr, _, _ := newBashTestTurn(t)
+	v, err := runNative(t, tr, "Bash", bashIn("command", "sleep 5", "description", "timeout notice", "timeout_ms", float64(1000)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := v.(*jsjson.Object)
+	if to, _ := o.Get("timedOut"); to != true {
+		t.Fatalf("expected timedOut=true, got %s", jsjson.MarshalString(o))
+	}
+	if !strings.Contains(o.GetString("stderr"), "[alma] Command timed out after 1s (timeout_ms=1000)") {
+		t.Fatalf("expected timeout notice in stderr, got %q", o.GetString("stderr"))
 	}
 }

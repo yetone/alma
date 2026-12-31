@@ -122,9 +122,39 @@ describe('screenshot tools', () => {
         expect(toModelOutput(chromeRelayScreenshotTool, { success: false })).toEqual({ type: 'text', value: 'Screenshot failed' });
     });
 
-    it('both still deliver images to a vision model', () => {
-        expect(withVision(true, () => toModelOutput(screenshotTool, shot)).type).toBe('content');
+    it('ChromeRelayScreenshot withholds the payload from text-only and unconfirmed models', () => {
+        const relayShot = {
+            success: true,
+            image_base64: 'AAAA',
+            full_image_path: '/tmp/chrome.jpg',
+            width: 1024,
+            height: 768,
+            url: 'https://example.test',
+            title: 'Example',
+        };
+        const noVision = withVision(false, () => toModelOutput(chromeRelayScreenshotTool, relayShot));
+        expect(noVision.type).toBe('text');
+        expect(String(noVision.value)).not.toContain('AAAA');
+        expect(String(noVision.value)).toContain('/tmp/chrome.jpg');
+        expect(String(noVision.value)).toContain('no vision capability');
+
+        const unknownVision = withVision(undefined, () => toModelOutput(chromeRelayScreenshotTool, relayShot));
+        expect(unknownVision.type).toBe('text');
+        expect(String(unknownVision.value)).toContain('not confirmed');
+
+        const withVis = withVision(true, () => toModelOutput(chromeRelayScreenshotTool, relayShot));
+        expect(withVis.type).toBe('content');
+        expect(withVis.value[1]).toMatchObject({ type: 'file', mediaType: 'image/jpeg', filename: '/tmp/chrome.jpg' });
+    });
+
+    it('both still deliver images to a vision model with filename attached', () => {
+        const shotOut = withVision(true, () => toModelOutput(screenshotTool, shot));
+        expect(shotOut.type).toBe('content');
+        expect(shotOut.value[1]).toMatchObject({ type: 'file', filename: '/tmp/s.png' });
         expect(withVision(true, () => toModelOutput(browserScreenshotTool, browserShot)).type).toBe('content');
+        const readOut = withVision(true, () => toModelOutput(readTool, IMAGE_OUTPUT));
+        expect(readOut.type).toBe('content');
+        expect(readOut.value[1]).toMatchObject({ type: 'file', filename: '/app/x.png' });
     });
 });
 

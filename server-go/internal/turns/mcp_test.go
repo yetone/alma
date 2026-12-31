@@ -293,7 +293,7 @@ func TestCleanerCompactsMCPText(t *testing.T) {
 	out := c.clean(decodeJS(t, `{"content":[{"type":"text","text":"`+text+`"}]}`), "compact")
 	marker := "\n...[alma compacted 4400 chars — INCOMPLETE MODEL-VISIBLE OUTPUT; no complete-read claim]...\n"
 	ml := utf16Len(marker)
-	head := int(float64(600-ml) * 0.65)
+	head := (600 - ml) / 3
 	tail := 600 - ml - head
 	want := strings.Repeat("a", head) + marker + strings.Repeat("a", tail)
 	got := jsjson.MarshalString(out)

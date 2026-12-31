@@ -44,22 +44,58 @@ func isImageToolResultFile(c provider.ToolResultContent) bool {
 	return c.Type == "file" && (c.MediaType == "image" || strings.HasPrefix(c.MediaType, "image/"))
 }
 
+type promotedImage struct {
+	part          provider.Part
+	filename      string
+	fallbackLabel string
+	sourceID      int
+}
+
+func firstNonEmptyTextLine(items []provider.ToolResultContent) string {
+	for _, c := range items {
+		if c.Type != "text" || c.Text == "" {
+			continue
+		}
+		for _, line := range strings.Split(strings.ReplaceAll(c.Text, "\r\n", "\n"), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				continue
+			}
+			if utf16Len(trimmed) > 200 {
+				return utf16Prefix(trimmed, 197) + "..."
+			}
+			return trimmed
+		}
+	}
+	return ""
+}
+
 // splitToolResultImages is splitV4ToolResultImages.
-func splitToolResultImages(o *provider.ToolResultOutput) (*provider.ToolResultOutput, []provider.Part) {
+func splitToolResultImages(o *provider.ToolResultOutput, sourceID int) (*provider.ToolResultOutput, []promotedImage) {
 	if o == nil || o.Type != "content" {
 		return o, nil
 	}
-	var images []provider.Part
+	var rawImages []provider.Part
 	var remaining []provider.ToolResultContent
 	for _, c := range o.Content {
 		if isImageToolResultFile(c) {
-			images = append(images, provider.Part{Type: provider.PartFile, Data: c.Data, MediaType: c.MediaType, Filename: c.Filename, ProviderOptions: c.ProviderOptions})
+			rawImages = append(rawImages, provider.Part{Type: provider.PartFile, Data: c.Data, MediaType: c.MediaType, Filename: c.Filename, ProviderOptions: c.ProviderOptions})
 		} else {
 			remaining = append(remaining, c)
 		}
 	}
-	if len(images) == 0 {
+	if len(rawImages) == 0 {
 		return o, nil
+	}
+	fallbackLabel := firstNonEmptyTextLine(remaining)
+	images := make([]promotedImage, len(rawImages))
+	for i, img := range rawImages {
+		images[i] = promotedImage{
+			part:          img,
+			filename:      strings.TrimSpace(img.Filename),
+			fallbackLabel: fallbackLabel,
+			sourceID:      sourceID,
+		}
 	}
 	if len(remaining) == 0 {
 		s := ""
@@ -73,16 +109,33 @@ func splitToolResultImages(o *provider.ToolResultOutput) (*provider.ToolResultOu
 	return &next, images
 }
 
-func imagesUserMessage(images []provider.Part) provider.Message {
-	content := append([]provider.Part{{Type: provider.PartText, Text: "Images returned by the preceding tool call:"}}, images...)
+func imagesUserMessage(images []promotedImage) provider.Message {
+	sources := make(map[int]struct{}, len(images))
+	for _, img := range images {
+		sources[img.sourceID] = struct{}{}
+	}
+	multiSource := len(sources) > 1
+	content := make([]provider.Part, 0, 1+len(images)*2)
+	content = append(content, provider.Part{Type: provider.PartText, Text: "Images returned by the preceding tool call:"})
+	for _, img := range images {
+		label := img.filename
+		if label == "" && multiSource {
+			label = strings.TrimSpace(img.fallbackLabel)
+		}
+		if label != "" {
+			content = append(content, provider.Part{Type: provider.PartText, Text: "Image: " + label})
+		}
+		content = append(content, img.part)
+	}
 	return provider.Message{Role: provider.RoleUser, Content: content}
 }
 
 // promoteToolResultImages is promoteToolResultImagesV4: images in tool
-// outputs move to an adjacent user message.
+// outputs move to an adjacent user message, labeled with their filename/source.
 func promoteToolResultImages(prompt provider.Prompt) provider.Prompt {
 	promoted := make(provider.Prompt, 0, len(prompt))
-	var pending []provider.Part
+	var pending []promotedImage
+	nextSourceID := 0
 	flush := func() {
 		if len(pending) == 0 {
 			return
@@ -98,14 +151,15 @@ func promoteToolResultImages(prompt provider.Prompt) provider.Prompt {
 			promoted = append(promoted, m)
 			continue
 		}
-		var images []provider.Part
+		var images []promotedImage
 		content := make([]provider.Part, len(m.Content))
 		for i, p := range m.Content {
 			content[i] = p
 			if p.Type != provider.PartToolResult {
 				continue
 			}
-			out, imgs := splitToolResultImages(p.Output)
+			nextSourceID++
+			out, imgs := splitToolResultImages(p.Output, nextSourceID)
 			if len(imgs) > 0 {
 				images = append(images, imgs...)
 				content[i].Output = out

@@ -64,7 +64,7 @@ const applyFilter = (text: string, filter?: string): string => {
  */
 const prepareStream = (raw: string, overflowed: boolean, stream: 'stdout' | 'stderr', filter?: string): { text: string; complete: boolean } => {
     const filtered = applyFilter(raw, filter);
-    const clipped = clipOutputForModel(filtered);
+    const clipped = clipOutputForModel(filtered, undefined, overflowed ? undefined : { toolName: 'BashOutput', fieldKey: stream });
     const prefix = overflowed ? bufferOverflowNotice(stream, OUTPUT_LIMIT) : '';
     return { text: prefix + clipped.text, complete: !overflowed && clipped.elided === 0 };
 };

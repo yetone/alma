@@ -451,9 +451,16 @@ func readToolModelOutput(vision *bool) func(ai.ToModelOutputOptions) (provider.T
 						}
 						return provider.ToolResultOutput{Type: "text", Value: jsonx.TrimJS(content + "\n" + notice)}, nil
 					}
+					fn := ""
+					if inObj, ok := o.Input.(*jsjson.Object); ok && inObj != nil {
+						fn = strings.TrimSpace(inObj.GetString("file_path"))
+					}
+					if fn == "" {
+						fn = extractImageFilename(content)
+					}
 					return provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
 						{Type: "text", Text: content},
-						{Type: "file", Data: provider.FileData{Type: "data", Data: b64}, MediaType: mt},
+						{Type: "file", Data: provider.FileData{Type: "data", Data: b64}, MediaType: mt, Filename: fn},
 					}}, nil
 				}
 			}
@@ -461,6 +468,17 @@ func readToolModelOutput(vision *bool) func(ai.ToModelOutputOptions) (provider.T
 		}
 		return provider.ToolResultOutput{}, errHistoryFallback("Read output of an odd type")
 	}
+}
+
+var readImageDescriptorRe = lazyre.New(`^Image (.+?): \d+[×x]\d+, `)
+
+// extractImageFilename extracts the path from Read's "Image <path>: <W>×<H>, ..." descriptor.
+func extractImageFilename(content string) string {
+	m := readImageDescriptorRe.FindStringSubmatch(content)
+	if len(m) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(m[1])
 }
 
 func isNullishJS(v any) bool { return v == nil || jsjson.IsUndefined(v) }

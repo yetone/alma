@@ -579,5 +579,8 @@ func (w *nativeWorkspace) editHashline(in *jsjson.Object, resolved string) (any,
 	if r.firstLine > 0 {
 		out.Set("firstChangedLine", float64(r.firstLine))
 	}
+	if diff := buildEditDiff(norm, r.lines); diff != "" {
+		out.Set("diff", diff)
+	}
 	return out, nil
 }

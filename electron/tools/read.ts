@@ -112,7 +112,7 @@ export const readTool = tool({
     // `ToolResultOutput` — for images we emit a `content` output containing
     // a text summary plus a `file` part so the base64 reaches the provider as
     // a real visual input, not as JSON text.
-    toModelOutput: ({ output }) => {
+    toModelOutput: ({ input, output }) => {
         // Older DB records may have stored this output as a truncated JSON
         // string instead of an object. Never return value:undefined — AI SDK's
         // ModelMessage schema requires value to be a string and will throw
@@ -141,11 +141,21 @@ export const readTool = tool({
                     value: `${output.content ?? ''}\n${imageNotLoadedNotice()}`.trim(),
                 };
             }
+            const inputPath =
+                input && typeof input === 'object' && typeof (input as { file_path?: unknown }).file_path === 'string'
+                    ? (input as { file_path: string }).file_path.trim()
+                    : '';
+            const filename = inputPath || extractImageFilename(output.content);
             return {
                 type: 'content' as const,
                 value: [
                     { type: 'text' as const, text: output.content ?? '' },
-                    { type: 'file' as const, data: { type: 'data' as const, data: output.image_base64 }, mediaType: output.mime_type },
+                    {
+                        type: 'file' as const,
+                        data: { type: 'data' as const, data: output.image_base64 },
+                        mediaType: output.mime_type,
+                        ...(filename ? { filename } : {}),
+                    },
                 ],
             };
         }
@@ -153,6 +163,14 @@ export const readTool = tool({
     },
 });
 tagNativeTool(readTool, 'Read'); // go-bridge(turns): native.go
+
+/** Extract the file path from Read's "Image <path>: <W>×<H>, ..." descriptor so promoted images stay labeled. */
+export function extractImageFilename(content: string | undefined): string | undefined {
+    if (!content) return undefined;
+    const match = /^Image (.+?): \d+[×x]\d+, /.exec(content);
+    const candidate = match?.[1]?.trim();
+    return candidate || undefined;
+}
 
 /**
  * Read + downsample an image for model consumption.

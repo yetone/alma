@@ -248,9 +248,9 @@ describe('unselected historical image/binary tool replay', () => {
         const byId = Object.fromEntries(toolResults.map(p => [p.toolCallId, p.output]));
 
         expect(byId['c-read'].type).toBe('content');
-        expect(byId['c-read'].value[1]).toEqual({ type: 'file', data: { type: 'data', data: fakePng }, mediaType: 'image/png' });
+        expect(byId['c-read'].value[1]).toEqual({ type: 'file', data: { type: 'data', data: fakePng }, mediaType: 'image/png', filename: '/tmp/shot.png' });
         expect(byId['c-shot'].type).toBe('content');
-        expect(byId['c-shot'].value[1]).toEqual({ type: 'file', data: { type: 'data', data: fakePng }, mediaType: 'image/jpeg' });
+        expect(byId['c-shot'].value[1]).toEqual({ type: 'file', data: { type: 'data', data: fakePng }, mediaType: 'image/jpeg', filename: '/tmp/full.jpg' });
         expect(byId['c-mcp-img'].type).toBe('content');
         expect(byId['c-mcp-img'].value[0]).toEqual({ type: 'file', data: { type: 'data', data: fakePng }, mediaType: 'image/png' });
         // Unknown tool without toModelOutput must NEVER have its image_cache_file expanded to image_base64.

@@ -276,4 +276,45 @@ describe('cleanToolResult', () => {
             spill.mockRestore();
         }
     });
+
+    it('keeps both head and tail (1/3-2/3) for Bash stdout/stderr and collapses carriage-return progress bars', () => {
+        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue(null);
+        try {
+            const stdout = 'FIRST_ERROR: missing config\n' + 'noise line\n'.repeat(600) + 'FINAL_VERDICT: 1 failed';
+            const cleaned = cleanToolResult('Bash', { stdout, stderr: '', exitCode: 1 }) as { stdout: string };
+            expect(cleaned.stdout).toContain('FIRST_ERROR: missing config');
+            expect(cleaned.stdout).toContain('FINAL_VERDICT: 1 failed');
+            expect(cleaned.stdout).toContain('alma compacted');
+
+            // Progress bar with 500 \r frames collapses to one line instead of exceeding the 400-line limit.
+            const bar = Array.from({ length: 500 }, (_, i) => `progress ${i}%`).join('\r') + '\ndone';
+            const cleanedBar = cleanToolResult('Bash', { stdout: bar, stderr: '', exitCode: 0 }) as { stdout: string };
+            expect(cleanedBar.stdout).toBe('progress 499%\ndone');
+        } finally {
+            spill.mockRestore();
+        }
+    });
+
+    it('reuses an upstream clipOutputForModel overflow archive instead of re-spilling clipped text', () => {
+        const upstreamPath = `${overflowStore.OVERFLOW_DIR}/Bash-stdout-deadbeef1234.log`;
+        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue({
+            path: `${overflowStore.OVERFLOW_DIR}/Bash-stdout-shouldnotuse.log`,
+            lines: 10,
+            bytes: 100,
+        });
+        try {
+            const clipped =
+                'HEAD\n' +
+                'a'.repeat(8_000) +
+                `\n\n... [50000 characters (1000 lines) elided from the middle of this output — only the first 9000 and last 21000 characters are shown. Full output (2000 lines, 80000 bytes) saved to ${upstreamPath}. Read that archive with offset/limit or grep/head/tail/sed if the middle matters.] ...\n\n` +
+                'b'.repeat(8_000) +
+                '\nTAIL';
+            const cleaned = cleanToolResult('Bash', { stdout: clipped, stderr: '', exitCode: 0 }) as { stdout: string };
+            expect(spill).not.toHaveBeenCalled();
+            expect(cleaned.stdout).toContain(`Full output (2000 lines, 80000 bytes) saved to ${upstreamPath}`);
+            expect(cleaned.stdout).not.toContain('shouldnotuse');
+        } finally {
+            spill.mockRestore();
+        }
+    });
 });

@@ -127,8 +127,26 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := jsjson.MarshalString(ed); s != osPaths(`{"file_path":"sub/f.txt","replacements":1,"changed":true,"preview":"héllo\nthere","start_line":2}`, "sub/f.txt") {
+	if s := jsjson.MarshalString(ed); s != osPaths(`{"file_path":"sub/f.txt","replacements":1,"changed":true,"preview":"héllo\nthere","start_line":2,"diff":"@@ -1,2 +1,2 @@\n héllo\n-world\n+there"}`, "sub/f.txt") {
 		t.Errorf("edit: %s", s)
+	}
+	if _, err := w.edit(jsjson.Obj("file_path", "sub/f.txt", "old_string", "absent", "new_string", "x", "replace_all", false), p); err == nil || !strings.Contains(err.Error(), "old_string not found") {
+		t.Errorf("missing old_string should fail loudly: %v", err)
+	}
+	// Multi-hunk diff keeps distant edits as separate hunks without marking unchanged middle lines.
+	var multi []string
+	for i := 0; i < 20; i++ {
+		if i == 1 || i == 18 {
+			multi = append(multi, "TARGET")
+		} else {
+			multi = append(multi, "line "+string(rune('a'+i)))
+		}
+	}
+	before := strings.Join(multi, "\n") + "\n"
+	after := strings.ReplaceAll(before, "TARGET", "UPDATED")
+	diff := buildEditDiff(before, after)
+	if strings.Count(diff, "@@ ") != 2 || !strings.Contains(diff, "-TARGET\n+UPDATED") || strings.Contains(diff, "-line k") {
+		t.Errorf("multi-hunk diff: %q", diff)
 	}
 	if _, err := w.read(jsjson.Obj("file_path", "missing.txt"), nil); err == nil || err.Error() != "File does not exist." {
 		t.Errorf("missing file: %v", err)

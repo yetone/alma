@@ -468,7 +468,7 @@ DATE AWARENESS (CRITICAL):
 - Authoritative local date: ${currentDate}
 - Weekday: ${currentWeekday}
 - Timezone: ${userTimezone}
-When user says "today/yesterday/tomorrow/this year", you MUST anchor to this date. Never guess or hardcode an old year.`;
+When user says "today/yesterday/tomorrow/this year", you MUST anchor to this date. Never guess or hardcode an old year. Never override explicit dates, timestamps, or facts stated in the user's task or input data.`;
 
     const osName = f.platform === 'darwin' ? 'macOS' : f.platform === 'win32' ? 'Windows' : 'Linux';
 

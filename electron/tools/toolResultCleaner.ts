@@ -1,6 +1,7 @@
 import { maybeApplyRtk } from './rtkBridge';
 import { redactSecrets, containsSecret } from './secretRedaction';
-import { spillOverflow, type SpillResult } from './overflowStore';
+import { localOverflowArchivePath, spillOverflow, type SpillResult } from './overflowStore';
+import { collapseCarriageReturns } from './outputBudget';
 
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
 export type ToolResultSafetyMode = 'exact' | 'compact' | 'passthrough';
@@ -144,15 +145,15 @@ const defaultProfile: ToolResultCleaningProfile = {
         formattedContext: 80,
     },
     strategies: {
-        stdout: 'tail',
-        stderr: 'tail',
+        stdout: 'head-tail',
+        stderr: 'head-tail',
         content: 'head-tail',
         markdown: 'head',
         elements: 'head',
         preview: 'head-tail',
         result: 'head-tail',
         output: 'head-tail',
-        rawOutput: 'tail',
+        rawOutput: 'head-tail',
         formattedContext: 'head',
     },
 };
@@ -291,7 +292,25 @@ function stripAnsi(value: string): string {
 }
 
 function normalizeText(value: string): string {
-    return stripAnsi(value).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    return collapseCarriageReturns(stripAnsi(value));
+}
+
+// Match an upstream overflow archive pointer emitted by clipOutputForModel so
+// downstream compaction reuses the real full archive instead of spilling an
+// already-clipped slice as "Full output".
+const UPSTREAM_CLIP_SPILL_RE =
+    /\.\.\. \[\d+ characters \(\d+ lines\) elided from the middle of this output — only the first \d+ and last \d+ characters are shown\. Full output \((\d+) lines, (\d+) bytes\) saved to ([^\n]+?)\. Read that archive/;
+
+function extractUpstreamOverflowSpill(value: string): SpillResult | null {
+    const match = UPSTREAM_CLIP_SPILL_RE.exec(value);
+    if (!match) return null;
+    const lines = Number(match[1]);
+    const bytes = Number(match[2]);
+    const archive = localOverflowArchivePath(match[3]);
+    if (!archive || !Number.isSafeInteger(lines) || !Number.isSafeInteger(bytes) || lines <= 0 || bytes <= 0) {
+        return null;
+    }
+    return { path: archive, lines, bytes };
 }
 
 function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number, spill?: SpillResult | null): string {
@@ -328,7 +347,8 @@ function compactByLines(value: string, maxLines: number, strategy: TruncationStr
         return [...lines.slice(0, maxLines), marker.trim()].join('\n');
     }
 
-    const headCount = Math.max(1, Math.ceil(maxLines * 0.65));
+    // 1/3 head + 2/3 tail: keeps command echo / first error at top and final verdict at bottom.
+    const headCount = Math.max(1, Math.floor(maxLines / 3));
     const tailCount = Math.max(1, maxLines - headCount);
     return [...lines.slice(0, headCount), marker.trim(), ...lines.slice(-tailCount)].join('\n');
 }
@@ -355,8 +375,9 @@ function compactByChars(value: string, maxChars: number, strategy: TruncationStr
         return `${value.slice(0, headChars)}${marker}`;
     }
 
+    // 1/3 head + 2/3 tail: keeps both the first error and the larger trailing verdict.
     const availableChars = maxChars - markerLength;
-    const headChars = Math.max(1, Math.floor(availableChars * 0.65));
+    const headChars = Math.max(1, Math.floor(availableChars / 3));
     const tailChars = Math.max(1, availableChars - headChars);
     return `${value.slice(0, headChars)}${marker}${value.slice(-tailChars)}`;
 }
@@ -375,10 +396,9 @@ function compactString(toolName: string, leafKey: string | undefined, value: str
     }
 
     const removedChars = Math.max(0, normalized.length - maxChars);
-    // Spill the full field value so the dropped tail isn't lost. Content-addressed,
-    // so the cleaner's scale-down loop (which re-compacts the same source value)
-    // writes the file at most once. Returns null for small fields / on failure.
-    const spill = spillOverflow({ toolName, fieldKey: leafKey, content: normalized });
+    // Reuse an upstream full-output spill when clipOutputForModel already spilled
+    // the unclipped text; otherwise spill the full pre-compaction field now.
+    const spill = extractUpstreamOverflowSpill(normalized) ?? spillOverflow({ toolName, fieldKey: leafKey, content: normalized });
     const marker = buildCompactionMarker(toolName, leafKey, removedChars, spill);
 
     let compacted = normalized;

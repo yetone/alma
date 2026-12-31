@@ -208,6 +208,22 @@ func TestPromoteToolResultImages(t *testing.T) {
 	if prompt[2].Content[0].Output.Content[0].Type != "file" {
 		t.Fatal("input mutated")
 	}
+
+	// Parallel Read calls with filenames: each promoted image is preceded by its path label.
+	imgA := provider.ToolResultContent{Type: "file", MediaType: "image/png", Filename: "/work/a.png", Data: provider.DataFromBase64("QUFB")}
+	imgB := provider.ToolResultContent{Type: "file", MediaType: "image/png", Filename: "/work/b.png", Data: provider.DataFromBase64("QkJC")}
+	parallel := provider.Prompt{
+		{Role: "tool", Content: []provider.Part{
+			{Type: "tool-result", ToolCallID: "c1", ToolName: "Read", Output: &provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{{Type: "text", Text: "Image /work/a.png: 1x1"}, imgA}}},
+			{Type: "tool-result", ToolCallID: "c2", ToolName: "Read", Output: &provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{{Type: "text", Text: "Image /work/b.png: 1x1"}, imgB}}},
+		}},
+	}
+	pout := promoteToolResultImages(parallel)
+	if len(pout) != 2 || len(pout[1].Content) != 5 ||
+		pout[1].Content[1].Text != "Image: /work/a.png" || pout[1].Content[2].Filename != "/work/a.png" ||
+		pout[1].Content[3].Text != "Image: /work/b.png" || pout[1].Content[4].Filename != "/work/b.png" {
+		t.Fatalf("parallel promoted images = %+v", pout)
+	}
 }
 
 func TestDedupeToolCallIds(t *testing.T) {

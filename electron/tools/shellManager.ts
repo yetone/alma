@@ -837,6 +837,10 @@ export async function runForegroundCommand(
 
             let stderr = stderrChunks.join('');
             const silentKill = (stalled || timedOut) && stdoutChunks.length === 0 && stderrChunks.length === 0;
+            if (timedOut && !stalled && !aborted) {
+                const label = timeoutMs >= 1000 && timeoutMs % 1000 === 0 ? `${timeoutMs / 1000}s` : `${timeoutMs}ms`;
+                stderr += `\n[alma] Command timed out after ${label} (timeout_ms=${timeoutMs}). Increase timeout_ms (up to 600000) or set run_in_background: true for longer commands.`;
+            }
             if (stalled) {
                 stderr += '\n[alma] Process killed: no output for 90s (likely waiting for interactive input that cannot be provided)';
             }

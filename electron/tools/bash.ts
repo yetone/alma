@@ -463,8 +463,8 @@ export const bashTool = tagNativeTool(
                 // 100k+ tokens to every subsequent turn of the thread. Clip to a
                 // budget, keep head and tail, and say so -- a clipped output that
                 // reports itself complete is a false receipt. See outputBudget.ts.
-                const stdout = clipOutputForModel(result.stdout);
-                const stderr = clipOutputForModel(result.stderr);
+                const stdout = clipOutputForModel(result.stdout, undefined, { toolName: 'Bash', fieldKey: 'stdout' });
+                const stderr = clipOutputForModel(result.stderr, undefined, { toolName: 'Bash', fieldKey: 'stderr' });
 
                 return {
                     stdout: stdout.text,

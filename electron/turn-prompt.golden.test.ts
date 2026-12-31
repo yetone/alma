@@ -57,6 +57,14 @@ describe('assembleBasePrompt golden', () => {
         for (const s of ['SKILLS FIRST', '<notification_protocol>']) expect(channel).toContain(s);
     });
 
+    it('guards against DATE AWARENESS overriding explicit task data', () => {
+        const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
+        const facts = cases.find(c => c.name === 'darwin-plain')!.facts;
+        expect(assembleBasePrompt(facts).systemPrompt).toContain(
+            "Never override explicit dates, timestamps, or facts stated in the user's task or input data."
+        );
+    });
+
     it('gives a headless run (alma run) a task profile: no persona, mood, onboarding or chat-UI sections', () => {
         const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
         const facts = cases.find(c => c.name === 'linux-headless-run')!.facts;

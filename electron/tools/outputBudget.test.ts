@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { MODEL_OUTPUT_BUDGET, bufferOverflowNotice, clipOutputForModel } from './outputBudget';
+import { describe, expect, it, vi } from 'vitest';
+import { MODEL_OUTPUT_BUDGET, bufferOverflowNotice, clipOutputForModel, collapseCarriageReturns } from './outputBudget';
+import * as overflowStore from './overflowStore';
 
 describe('clipOutputForModel', () => {
     it('hands output that fits through untouched and calls it complete', () => {
@@ -46,6 +47,32 @@ describe('clipOutputForModel', () => {
         const result = clipOutputForModel('q'.repeat(5_000), 1_000);
         expect(result.elided).toBe(4_000);
         expect(result.text).toContain('q'.repeat(300));
+    });
+
+    it('collapses carriage-return progress bars while preserving CRLF newlines', () => {
+        expect(collapseCarriageReturns('dl 10%\rdl 50%\rdl 100%\r\nNext line\r')).toBe('dl 100%\nNext line');
+        const progress = Array.from({ length: 1_000 }, (_, i) => `Installing ${i}/1000`).join('\r') + '\nDone.';
+        const result = clipOutputForModel(progress, 200);
+        expect(result.elided).toBe(0);
+        expect(result.text).toBe('Installing 999/1000\nDone.');
+    });
+
+    it('spills the full unclipped output before truncating when spillOpts is provided', () => {
+        const spill = vi.spyOn(overflowStore, 'spillOverflow').mockReturnValue({
+            path: '/tmp/overflow/Bash-stdout-1234567890ab.log',
+            lines: 500,
+            bytes: 40_000,
+        });
+        try {
+            const raw = 'HEAD_MARKER\n' + 'middle line\n'.repeat(3_500) + 'TAIL_MARKER';
+            const result = clipOutputForModel(raw, 1_000, { toolName: 'Bash', fieldKey: 'stdout' });
+            expect(spill).toHaveBeenCalledWith({ toolName: 'Bash', fieldKey: 'stdout', content: raw });
+            expect(result.text).toContain('Full output (500 lines, 40000 bytes) saved to /tmp/overflow/Bash-stdout-1234567890ab.log');
+            expect(result.text).toContain('HEAD_MARKER');
+            expect(result.text).toContain('TAIL_MARKER');
+        } finally {
+            spill.mockRestore();
+        }
     });
 });
 

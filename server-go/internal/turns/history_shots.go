@@ -33,7 +33,7 @@ func shotModelOutput(name string, vision *bool) func(ai.ToModelOutputOptions) (p
 		}
 		switch name {
 		case "ChromeRelayScreenshot":
-			return chromeRelayScreenshotModelOutput(o.Output), nil
+			return chromeRelayScreenshotModelOutput(o.Output, vision), nil
 		case "Screenshot":
 			return legacyScreenshotModelOutput(o.Output, vision), nil
 		default:
@@ -66,9 +66,10 @@ func legacyScreenshotModelOutput(out any, visionInput *bool) provider.ToolResult
 				Value: "Screenshot captured (" + tmpl("width") + "x" + tmpl("height") + ") and saved at: " + tmpl("full_image_path") + "\n" + notice,
 			}
 		}
+		fn, _ := get("full_image_path").(string)
 		return provider.ToolResultOutput{Type: "content", Content: []provider.ToolResultContent{
 			{Type: "text", Text: "Screenshot captured (" + tmpl("width") + "x" + tmpl("height") + ", resized to 1024px wide for context). Full resolution saved at: " + tmpl("full_image_path")},
-			{Type: "file", Data: provider.DataFromBase64(image), MediaType: "image/jpeg"},
+			{Type: "file", Data: provider.DataFromBase64(image), MediaType: "image/jpeg", Filename: fn},
 		}}
 	}
 	if e, ok := get("error").(string); ok && e != "" {

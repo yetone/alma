@@ -65,14 +65,15 @@ func TestG269ConvertShots(t *testing.T) {
 		}
 	}
 
-	// A model without vision: the browser's own gate keeps the text; the
-	// relay's image stays (the strip after the conversion takes it).
+	// A model without vision: both BrowserScreenshot and ChromeRelayScreenshot
+	// withhold their inline images in toModelOutput.
 	got, err = g269Convert(t, msgs, &no)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(got, "Browser screenshot (800x600) - T (https://example.invalid/)\\n"+toolImageNoticeUnsupported) ||
-		strings.Contains(got, "image/png") || !strings.Contains(got, "image/jpeg") {
+		!strings.Contains(got, "Chrome tab screenshot (1600x900) - R (https://example.invalid/r). Full resolution saved at: /tmp/x.png\\n"+toolImageNoticeUnsupported) ||
+		strings.Contains(got, "image/png") || strings.Contains(got, "image/jpeg") {
 		t.Errorf("no vision: %s", got)
 	}
 
@@ -143,7 +144,8 @@ func TestG269ApplyStrips(t *testing.T) {
 		{"false", true, 0, false, toolImageNoticeUnsupported},
 		{"null", true, 0, false, toolImageNoticeUnconfirmed},
 		{"true", true, 0, true, ""},
-		{"false", false, 1, false, ""}, // no offload inputs: Node's steps
+		{"false", false, 0, false, toolImageNoticeUnsupported}, // vision gate already withholds the image
+		{"true", false, 1, false, ""},                          // image survives without offload inputs: Node's steps
 	} {
 		b := &fakeHistoryNodeBridge{out: json.RawMessage(`[{"role":"user","content":"node"}]`)}
 		p := nodebridge.TurnPrepareResponse{TurnID: "t", HistoryInGo: body(c.vision, c.offload)}

@@ -609,7 +609,7 @@ var defaultCleanProfile = cleanProfile{
 	maxSerialized: 6000, defaultString: 900, minString: 220,
 	stringLimits: map[string]int{"stdout": 1500, "stderr": 1500, "content": 1800, "markdown": 1500, "elements": 1600, "preview": 500, "summary": 280, "snippet": 280, "result": 1000, "output": 1200, "error": 700, "rawOutput": 1200, "text": 600, "formattedContext": 1000},
 	lineLimits:   map[string]int{"stdout": 100, "stderr": 100, "content": 140, "markdown": 120, "elements": 120, "preview": 60, "result": 80, "output": 80, "rawOutput": 80, "formattedContext": 80},
-	strategies:   map[string]string{"stdout": "tail", "stderr": "tail", "content": "head-tail", "markdown": "head", "elements": "head", "preview": "head-tail", "result": "head-tail", "output": "head-tail", "rawOutput": "tail", "formattedContext": "head"},
+	strategies:   map[string]string{"stdout": "head-tail", "stderr": "head-tail", "content": "head-tail", "markdown": "head", "elements": "head", "preview": "head-tail", "result": "head-tail", "output": "head-tail", "rawOutput": "head-tail", "formattedContext": "head"},
 }
 
 var mcpCleanProfile = func() cleanProfile {
@@ -854,9 +854,33 @@ func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf s
 var ansiRe = lazyre.New(`\x1b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`)
 
 func normalizeToolText(s string) string {
-	s = ansiRe.ReplaceAllString(s, "")
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	return strings.ReplaceAll(s, "\r", "\n")
+	return collapseCarriageReturns(ansiRe.ReplaceAllString(s, ""))
+}
+
+var upstreamClipSpillRe = lazyre.New(`\.\.\. \[\d+ characters \(\d+ lines\) elided from the middle of this output — only the first \d+ and last \d+ characters are shown\. Full output \((\d+) lines, (\d+) bytes\) saved to ([^\n]+?)\. Read that archive`)
+
+func (c *resultCleaner) extractUpstreamOverflowSpill(value string) *spillResult {
+	if c.dir == "" {
+		return nil
+	}
+	m := upstreamClipSpillRe.FindStringSubmatch(value)
+	if len(m) != 4 {
+		return nil
+	}
+	lines, err1 := strconv.ParseInt(m[1], 10, 64)
+	bytes, err2 := strconv.ParseInt(m[2], 10, 64)
+	if err1 != nil || err2 != nil || lines <= 0 || bytes <= 0 {
+		return nil
+	}
+	target := m[3]
+	if !filepath.IsAbs(target) {
+		return nil
+	}
+	resolved := filepath.Clean(target)
+	if filepath.Clean(filepath.Dir(resolved)) != filepath.Clean(c.dir) {
+		return nil
+	}
+	return &spillResult{path: resolved, lines: lines, bytes: bytes}
 }
 
 func scaleLimit(limit int, scale float64, min int) int {
@@ -883,7 +907,11 @@ func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale
 		return normalized
 	}
 	removed := max(0, n-maxChars)
-	marker := c.compactionMarker(leaf, removed, c.spillOverflow(leaf, normalized, n))
+	spill := c.extractUpstreamOverflowSpill(normalized)
+	if spill == nil {
+		spill = c.spillOverflow(leaf, normalized, n)
+	}
+	marker := c.compactionMarker(leaf, removed, spill)
 	compacted := normalized
 	if maxLines > 0 {
 		compacted = compactByLines(compacted, scaleLimit(maxLines, scale, min(12, maxLines)), strategy, marker)
@@ -928,7 +956,7 @@ func compactByLines(value string, maxLines int, strategy, marker string) string 
 	case "head":
 		out = append(append([]string{}, lines[:min(maxLines, len(lines))]...), m)
 	default:
-		head := max(1, int(math.Ceil(float64(maxLines)*0.65)))
+		head := max(1, maxLines/3)
 		tc := max(1, maxLines-head)
 		out = append(append(append([]string{}, lines[:min(head, len(lines))]...), m), tail(tc)...)
 	}
@@ -954,7 +982,7 @@ func (c *resultCleaner) compactByChars(value string, maxChars int, strategy, mar
 		return c.u16slice(u, 0, max(1, maxChars-ml)) + marker
 	}
 	avail := maxChars - ml
-	head := max(1, int(math.Floor(float64(avail)*0.65)))
+	head := max(1, avail/3)
 	tc := max(1, avail-head)
 	return c.u16slice(u, 0, head) + marker + c.u16slice(u, len(u)-tc, len(u))
 }

@@ -19,6 +19,8 @@
  * output that has been clipped but reports itself complete is a false receipt,
  * and a model that cannot tell reads a truncated log as the whole story.
  */
+import { spillOverflow } from './overflowStore';
+
 export const MODEL_OUTPUT_BUDGET = 30_000;
 
 /** Share of the budget spent on the beginning of the output; the rest is the tail. */
@@ -30,20 +32,55 @@ export type ClippedOutput = {
     elided: number;
 };
 
-export function clipOutputForModel(text: string, budget: number = MODEL_OUTPUT_BUDGET): ClippedOutput {
-    if (text.length <= budget) return { text, elided: 0 };
+export type ClipSpillOptions = {
+    toolName: string;
+    fieldKey: 'stdout' | 'stderr';
+};
+
+/**
+ * Collapse carriage-return progress-bar overwrites (`\r` without `\n`) so
+ * repeated in-place status updates stay on one line instead of expanding into
+ * hundreds of lines that trip line limits. CRLF is normalized to LF first;
+ * a trailing `\r` preserves the last non-empty frame on that line.
+ */
+export function collapseCarriageReturns(text: string): string {
+    if (!text.includes('\r')) return text;
+    const lf = text.replace(/\r\n/g, '\n');
+    if (!lf.includes('\r')) return lf;
+    return lf
+        .split('\n')
+        .map(line => {
+            if (!line.includes('\r')) return line;
+            const segments = line.split('\r');
+            for (let i = segments.length - 1; i >= 0; i--) {
+                if (segments[i].length > 0) return segments[i];
+            }
+            return '';
+        })
+        .join('\n');
+}
+
+export function clipOutputForModel(text: string, budget: number = MODEL_OUTPUT_BUDGET, spillOpts?: ClipSpillOptions): ClippedOutput {
+    const normalized = collapseCarriageReturns(text);
+    if (normalized.length <= budget) return { text: normalized, elided: 0 };
 
     const headBudget = Math.floor(budget * HEAD_SHARE);
     const tailBudget = budget - headBudget;
-    const head = text.slice(0, headBudget);
-    const tail = text.slice(text.length - tailBudget);
-    const elided = text.length - headBudget - tailBudget;
-    const elidedLines = text.slice(headBudget, text.length - tailBudget).split('\n').length - 1;
+    const head = normalized.slice(0, headBudget);
+    const tail = normalized.slice(normalized.length - tailBudget);
+    const elided = normalized.length - headBudget - tailBudget;
+    const elidedLines = normalized.slice(headBudget, normalized.length - tailBudget).split('\n').length - 1;
+
+    const spill = spillOpts ? spillOverflow({ toolName: spillOpts.toolName, fieldKey: spillOpts.fieldKey, content: normalized }) : null;
+    const recovery = spill
+        ? `Full output (${spill.lines} lines, ${spill.bytes} bytes) saved to ${spill.path}. ` +
+          `Read that archive with offset/limit or grep/head/tail/sed if the middle matters.`
+        : `Re-run with grep/head/tail/sed, or redirect to a file and Read the part you need, if the middle matters.`;
 
     const marker =
         `\n\n... [${elided} characters (${elidedLines} lines) elided from the middle of this output — ` +
         `only the first ${headBudget} and last ${tailBudget} characters are shown. ` +
-        `Re-run with grep/head/tail/sed, or redirect to a file and Read the part you need, if the middle matters.] ...\n\n`;
+        `${recovery}] ...\n\n`;
 
     return { text: `${head}${marker}${tail}`, elided };
 }
