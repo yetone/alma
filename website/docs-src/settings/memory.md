@@ -69,8 +69,14 @@ You have two options:
    - To use a model optimized for text understanding
 
 ::: danger
-**Never use reasoning models** (o1, o3, extended thinking) for memory operations - they are far too slow.
+**Never use reasoning models** (o1, o3, extended thinking) for memory retrieval and extraction - they are far too slow.
 :::
+
+### Memory Sleep Model
+
+Memory Sleep runs in the background each day. You can choose a slower, more capable model to decide which similar memories to merge. Retrieval and extraction keep using the Memory Tool Model.
+
+Choose a model under **Settings** → **Memory** → **Advanced** → **Memory sleep model**. Leave it empty to use the Memory Tool Model, or click ↺ to return to that default.
 
 ## Embedding Model
 

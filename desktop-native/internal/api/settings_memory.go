@@ -382,6 +382,14 @@ func (c *Client) MemorySleepRuns(ctx context.Context, limit int) ([]MemorySleepR
 	return out.Runs, c.do(ctx, http.MethodGet, fmt.Sprintf("/api/memories/sleep/runs?limit=%d", limit), nil, &out)
 }
 
+// sleepClient is slowClient with no timeout: a cycle asks the model once per
+// group of similar memories, one after another.
+func (c *Client) sleepClient() *Client {
+	slow := c.slowClient()
+	slow.HTTP.Timeout = 0
+	return slow
+}
+
 // MemorySleepRun is POST /api/memories/sleep/run; it returns the
 // result's error text when success is false.
 func (c *Client) MemorySleepRun(ctx context.Context) (string, error) {
@@ -389,7 +397,7 @@ func (c *Client) MemorySleepRun(ctx context.Context) (string, error) {
 		Success bool   `json:"success"`
 		Error   string `json:"error"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/api/memories/sleep/run", nil, &out); err != nil {
+	if err := c.sleepClient().do(ctx, http.MethodPost, "/api/memories/sleep/run", nil, &out); err != nil {
 		return "", err
 	}
 	if !out.Success && out.Error == "" {
@@ -405,7 +413,7 @@ func (c *Client) MemorySleepPreview(ctx context.Context) (*MemorySleepReport, st
 		Report  *MemorySleepReport `json:"report"`
 		Error   string             `json:"error"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/api/memories/sleep/preview", nil, &out); err != nil {
+	if err := c.sleepClient().do(ctx, http.MethodPost, "/api/memories/sleep/preview", nil, &out); err != nil {
 		return nil, "", err
 	}
 	if !out.Success || out.Report == nil {

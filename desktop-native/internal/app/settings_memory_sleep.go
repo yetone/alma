@@ -47,6 +47,7 @@ type memSleep struct {
 	timeFocused bool
 	ttl, keep   g3NumDraft
 	batch       g3NumDraft
+	model       modelPick
 }
 
 func memSleepDefaults() map[string]any {
@@ -474,6 +475,7 @@ func (a *App) memSleepAdvanced(c *ui.Context, p *theme.Palette, st *memState, sl
 		a.memSleepSet("llmEnabled", !llm)
 	}
 	if llm {
+		a.memSleepModelRow(c, p, &s.model, sleep)
 		slider("llmMergeLow", T("settings.memory.sleep.llmLowLabel", "Ask the model from"), T("settings.memory.sleep.llmLowDesc", ""), 0.75, 0.7, 0.99)
 		a.memNumberRow(c, p, &s.batch, sleep, "llmBatchSize", 20, 2, 50, "",
 			T("settings.memory.sleep.llmBatchSize", "Memories per call"), "")
@@ -485,6 +487,49 @@ func (a *App) memSleepAdvanced(c *ui.Context, p *theme.Palette, st *memState, sl
 	if sSwitchRow(c.Key("dedupAcrossUserIds"), p, T("settings.memory.sleep.dedupAcrossUserIds", "Remove duplicates across channels"), T("settings.memory.sleep.dedupAcrossUserIdsDesc", ""), dedup, false) {
 		a.memSleepSet("dedupAcrossUserIds", !dedup)
 	}
+}
+
+// memSleepModelRow is the model that merges: the memory tool model until one
+// is picked here. Nothing waits for the cycle, so it is not modelSelector,
+// whose test turns slow models down.
+func (a *App) memSleepModelRow(c *ui.Context, p *theme.Palette, st *modelPick, sleep map[string]any) {
+	T := i18n.T
+	cur, _ := sleep["model"].(string)
+	spec := sRowSpec{title: T("settings.memory.sleep.model", "Memory sleep model"), desc: T("settings.memory.sleep.modelDesc", "")}
+	if cur != "" {
+		spec.reset = func() { a.memSleepSet("model", "") }
+	}
+	spec.control = func() {
+		ui.Column(c).Width(sTextW).Children(func() {
+			if a.a2PickGate(c, p, true, false) { // a2_modelpick.go: still loading
+				return
+			}
+			models := a.a2PickModels(false)
+			defaultLabel := T("settings.memory.sleep.modelDefault", "Same as memory tool model")
+			label := defaultLabel
+			if cur != "" {
+				label = cur[strings.Index(cur, ":")+1:]
+			}
+			for _, m := range models {
+				if m.Key() == cur { // a plugin's provider id has colons too
+					label = m.ID
+				}
+			}
+			trig := mgPick(c, p, "sleep-model", pickOpt{label: label, open: st.open, empty: cur == ""})
+			if trig.Clicked() {
+				st.open = !st.open
+				if st.open {
+					st.search, st.hi, st.focused = "", 0, false
+				}
+			}
+			st.width = 320
+			st.pick = func(m api.Model) { a.memSleepSet("model", m.Key()) }
+			st.clear = func() { a.memSleepSet("model", "") }
+			st.noneLabel = defaultLabel
+			a.modelPopover(c, p, st, trig, models, cur, cur, true)
+		})
+	}
+	sRowOf(c.Key("sleep-model-row"), p, spec)
 }
 
 func (a *App) memSleepArchive(c *ui.Context, p *theme.Palette, st *memState) {

@@ -486,6 +486,8 @@ type modelPick struct {
 	hi     int
 	h      float32
 
+	showNone bool // the list's first row is shown; held while the list closes
+
 	focused bool
 	testing bool
 	testSeq int
@@ -499,10 +501,13 @@ type modelPick struct {
 	// auto-detected tool model is not the effective one.
 	path, placeholder string
 
-	// pick takes the chosen model instead of a setting's path; width is the
+	// pick takes the chosen model instead of a setting's path; clear clears
+	// it (noneLabel names the list's first row when set); width is the
 	// popover's when its trigger is only a button.
-	pick  func(api.Model)
-	width float32
+	pick      func(api.Model)
+	clear     func()
+	noneLabel string
+	width     float32
 }
 
 type pickRow struct {
@@ -662,7 +667,10 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 		}
 	}
 	var rows []pickRow
-	if value != "" && q == "" {
+	if open {
+		st.showNone = value != "" && q == "" && (st.pick == nil || st.clear != nil)
+	}
+	if st.showNone {
 		rows = append(rows, pickRow{useNone: true})
 	}
 	isAuto := func(m api.Model) bool { return !vision && value == "" && a.toolModel == m.Key() }
@@ -736,7 +744,11 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 			path = st.path
 		}
 		if st.pick != nil {
-			if r.model != nil {
+			if r.useNone {
+				if st.clear != nil {
+					st.clear()
+				}
+			} else if r.model != nil {
 				st.pick(*r.model)
 			}
 		} else if r.useNone {
@@ -849,6 +861,8 @@ func (a *App) modelPopover(c *ui.Context, p *theme.Palette, st *modelPick, trig 
 							if r.useNone {
 								icon, l := siKbRotateCcw, T("settings.toolModel.useDefault", "Use default tool model")
 								switch {
+								case st.noneLabel != "":
+									l = st.noneLabel
 								case vision:
 									icon, l = siX, T("settings.visionModel.disable", "None")
 								case st.path == "": // the tool model itself: Alma picks one

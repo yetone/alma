@@ -1371,19 +1371,32 @@ func stableSortBy(ms []*sleepMemory, cmp func(a, b *sleepMemory) float64) {
 	}
 }
 
+// mergeModel is the model Layer 3 asks: Memory Sleep's own (memory.sleep.model),
+// else the memory tool model.
+func (s *Sleep) mergeModel() (string, error) {
+	if own, _ := s.settings().Val("model").(string); own != "" {
+		return own, nil
+	}
+	tm, err := toolmodel.Resolve(s.db(), true)
+	if err != nil {
+		return "", err
+	}
+	m, _ := tm.Val("model").(string)
+	return m, nil
+}
+
 // merge runs Layer 3's generateText; ok false skips the merge.
 func (s *Sleep) merge(ctx context.Context, prompt string) (text string, in, out *int, ok bool, err error) {
 	instructions := layer3MergeSystemPrompt
 	providerID, modelID := "", ""
 	viaNode := false
-	tm, rerr := toolmodel.Resolve(s.db(), true)
+	m, rerr := s.mergeModel()
 	switch {
 	case errors.Is(rerr, httpx.ErrDefer):
 		viaNode = true // only Node's plugin providers decide the model
 	case rerr != nil:
 		return "", nil, nil, false, rerr
 	default:
-		m, _ := tm.Val("model").(string)
 		var pok bool
 		providerID, modelID, pok = embeddings.ParseModelString(m)
 		if !pok && s.Gen != nil && InGo() {

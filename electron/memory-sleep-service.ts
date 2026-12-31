@@ -13,7 +13,8 @@
 //       that are near-duplicates of the survivor itself
 //   Layer 3: LLM merge for borderline clusters
 //     - cosine in [LLM_LOW, LLM_HIGH]
-//     - small batched prompt to the memory tool model decides keep/merge/drop
+//     - small batched prompt to memory.sleep.model, or the memory tool
+//       model while that is empty, decides keep/merge/drop
 //
 // Trigger model: once a calendar day, modeled after biological sleep.
 //   - "scheduled": every minute we check whether today's dailyTime has
@@ -59,6 +60,7 @@ export interface SleepSettings {
     llmMergeLow: number; // Layer 3 lower cosine bound (default 0.85)
     llmEnabled: boolean; // turn off Layer 3 if user wants pure free-mode
     llmBatchSize: number; // max cluster size sent to LLM in one shot
+    model?: string; // Layer 3's own model (providerId:modelId); empty = the memory tool model
     // When true (default), exact-content dedup collapses identical entries
     // even when they sit under different userId namespaces (different channel
     // bridges or imports). Multi-user setups that need each namespace to
@@ -737,12 +739,12 @@ export class MemorySleepService {
     }
 
     private async runLayer3Merge(cluster: Memory[], runId: string): Promise<number> {
-        const toolModel = await getMemoryToolModel();
-        if (!toolModel.model) {
+        const model = this.getSettings().model || (await getMemoryToolModel()).model;
+        if (!model) {
             console.log('[MemorySleep] Layer 3 skipped — no tool model configured');
             return 0;
         }
-        const parsed = parseModelString(toolModel.model);
+        const parsed = parseModelString(model);
         if (!parsed) return 0;
         const aiModel = await getAIModelByProviderId(parsed.providerId, parsed.modelId);
         if (!aiModel) return 0;
