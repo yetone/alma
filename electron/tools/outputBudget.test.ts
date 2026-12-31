@@ -49,12 +49,31 @@ describe('clipOutputForModel', () => {
         expect(result.text).toContain('q'.repeat(300));
     });
 
-    it('collapses carriage-return progress bars while preserving CRLF newlines', () => {
+    it('collapses carriage-return progress bars while preserving CRLF newlines and trailing ANSI control frames', () => {
         expect(collapseCarriageReturns('dl 10%\rdl 50%\rdl 100%\r\nNext line\r')).toBe('dl 100%\nNext line');
+        expect(collapseCarriageReturns('Build succeeded\r\x1b[0m\n100% done\r\x1b[?25h\n')).toBe('Build succeeded\n100% done\n');
         const progress = Array.from({ length: 1_000 }, (_, i) => `Installing ${i}/1000`).join('\r') + '\nDone.';
         const result = clipOutputForModel(progress, 200);
         expect(result.elided).toBe(0);
         expect(result.text).toBe('Installing 999/1000\nDone.');
+    });
+
+    it('redacts secrets before persisting overflow archives to disk', async () => {
+        const fs = await import('node:fs');
+        const secret = 'ghp_1234567890abcdef1234567890abcdef1234';
+        const spilled = overflowStore.spillOverflow({
+            toolName: 'Bash',
+            fieldKey: 'stdout',
+            content: `TOKEN=${secret}\n` + 'x'.repeat(200),
+        });
+        expect(spilled).not.toBeNull();
+        try {
+            const onDisk = fs.readFileSync(spilled!.path, 'utf8');
+            expect(onDisk).not.toContain(secret);
+            expect(onDisk).toContain('[redacted');
+        } finally {
+            if (spilled?.path) fs.rmSync(spilled.path, { force: true });
+        }
     });
 
     it('spills the full unclipped output before truncating when spillOpts is provided', () => {

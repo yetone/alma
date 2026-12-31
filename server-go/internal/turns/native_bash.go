@@ -26,6 +26,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -458,7 +459,9 @@ func utf16Prefix(s string, n int) string {
 	return s
 }
 
-// collapseCarriageReturns mirrors outputBudget.ts collapseCarriageReturns.
+// collapseCarriageReturns mirrors outputBudget.ts collapseCarriageReturns:
+// standalone `\r` frames collapse per line while skipping ANSI-only trailing
+// control segments (e.g. `\r\x1b[0m`) so visible text is never erased.
 func collapseCarriageReturns(s string) string {
 	if !strings.ContainsRune(s, '\r') {
 		return s
@@ -475,7 +478,7 @@ func collapseCarriageReturns(s string) string {
 		segs := strings.Split(line, "\r")
 		kept := ""
 		for j := len(segs) - 1; j >= 0; j-- {
-			if len(segs[j]) > 0 {
+			if len(ansiRe.ReplaceAllString(segs[j], "")) > 0 {
 				kept = segs[j]
 				break
 			}
@@ -485,16 +488,33 @@ func collapseCarriageReturns(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// clipOutputForModel keeps the first 30% and the last 70% of the budget.
-func clipOutputForModel(text string) (string, int) {
-	return clipOutputForModelWithSpill(text, "", "", "", false)
+// bashSpilledResult carries out-of-band upstream spill provenance from
+// nativeBash / nativeBashOutput into native.go's resultCleaner without adding
+// wire fields to the tool JSON.
+type bashSpilledResult struct {
+	obj    *jsjson.Object
+	spills map[string]*spillResult
 }
 
-func clipOutputForModelWithSpill(text, tool, field, overflowDir string, spillEnabled bool) (string, int) {
+func defaultOverflowDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "alma", "tool-overflow")
+}
+
+// clipOutputForModel keeps the first 30% and the last 70% of the budget.
+func clipOutputForModel(text string) (string, int) {
+	out, elided, _ := clipOutputForModelWithSpill(text, "", "", "", false)
+	return out, elided
+}
+
+func clipOutputForModelWithSpill(text, tool, field, overflowDir string, spillEnabled bool) (string, int, *spillResult) {
 	normalized := collapseCarriageReturns(text)
 	n := utf16Len(normalized)
 	if n <= modelOutputBudget {
-		return normalized, 0
+		return normalized, 0, nil
 	}
 	headBudget := modelOutputBudget * 3 / 10
 	tailBudget := modelOutputBudget - headBudget
@@ -505,9 +525,15 @@ func clipOutputForModelWithSpill(text, tool, field, overflowDir string, spillEna
 	elided := n - headBudget - tailBudget
 	lines := strings.Count(middle, "\n")
 	var spill *spillResult
-	if tool != "" && field != "" && spillEnabled && overflowDir != "" {
-		c := &resultCleaner{tool: tool, dir: overflowDir, spill: true}
-		spill = c.spillOverflow(field, normalized, n)
+	if tool != "" && field != "" && spillEnabled {
+		dir := overflowDir
+		if dir == "" {
+			dir = defaultOverflowDir()
+		}
+		if dir != "" {
+			c := &resultCleaner{tool: tool, dir: dir, spill: true}
+			spill = c.spillOverflow(field, normalized, n)
+		}
 	}
 	recovery := "Re-run with grep/head/tail/sed, or redirect to a file and Read the part you need, if the middle matters."
 	if spill != nil {
@@ -517,7 +543,7 @@ func clipOutputForModelWithSpill(text, tool, field, overflowDir string, spillEna
 	marker := "\n\n... [" + strconv.Itoa(elided) + " characters (" + strconv.Itoa(lines) + " lines) elided from the middle of this output — " +
 		"only the first " + strconv.Itoa(headBudget) + " and last " + strconv.Itoa(tailBudget) + " characters are shown. " +
 		recovery + "] ...\n\n"
-	return head + marker + tail, elided
+	return head + marker + tail, elided, spill
 }
 
 func bufferOverflowNotice(stream string) string {
@@ -1607,8 +1633,8 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 		}
 	}
 	spillOn := t.p.NativeTools != nil && t.p.NativeTools.TurnMCPDirect.Overflow
-	stdout, outElided := clipOutputForModelWithSpill(res.stdout, "Bash", "stdout", t.p.OverflowDir, spillOn)
-	stderr, errElided := clipOutputForModelWithSpill(res.stderr, "Bash", "stderr", t.p.OverflowDir, spillOn)
+	stdout, outElided, outSpill := clipOutputForModelWithSpill(res.stdout, "Bash", "stdout", t.p.OverflowDir, spillOn)
+	stderr, errElided, errSpill := clipOutputForModelWithSpill(res.stderr, "Bash", "stderr", t.p.OverflowDir, spillOn)
 	o := jsjson.NewObject()
 	o.Set("stdout", stdout)
 	o.Set("stderr", stderr)
@@ -1619,6 +1645,16 @@ func (t *turn) nativeBash(ctx context.Context, b BashBridge, cfg *nodebridge.Tur
 	o.Set("timedOut", res.timedOut)
 	o.Set("cwd", root)
 	o.Set("background", false)
+	if outSpill != nil || errSpill != nil {
+		spills := map[string]*spillResult{}
+		if outSpill != nil {
+			spills["stdout"] = outSpill
+		}
+		if errSpill != nil {
+			spills["stderr"] = errSpill
+		}
+		return bashSpilledResult{obj: o, spills: spills}, nil
+	}
 	return o, nil
 }
 
@@ -1694,22 +1730,23 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 		}
 	}
 	spillOn := t.p.NativeTools != nil && t.p.NativeTools.TurnMCPDirect.Overflow
-	prepare := func(raw string, overflowed bool, stream string) (string, bool) {
+	prepare := func(raw string, overflowed bool, stream string) (string, bool, *spillResult) {
 		var clipped string
 		var elided int
+		var spill *spillResult
 		if overflowed {
 			clipped, elided = clipOutputForModel(raw)
 		} else {
-			clipped, elided = clipOutputForModelWithSpill(raw, "BashOutput", stream, t.p.OverflowDir, spillOn)
+			clipped, elided, spill = clipOutputForModelWithSpill(raw, "BashOutput", stream, t.p.OverflowDir, spillOn)
 		}
 		prefix := ""
 		if overflowed {
 			prefix = bufferOverflowNotice(stream)
 		}
-		return prefix + clipped, !overflowed && elided == 0
+		return prefix + clipped, !overflowed && elided == 0, spill
 	}
-	stdout, outComplete := prepare(outText, snap.outTrunc, "stdout")
-	stderr, errComplete := prepare(errText, snap.errTrunc, "stderr")
+	stdout, outComplete, outSpill := prepare(outText, snap.outTrunc, "stdout")
+	stderr, errComplete, errSpill := prepare(errText, snap.errTrunc, "stderr")
 	s.mu.Lock()
 	s.readOut, s.readErr = s.outLen, s.errLen
 	s.mu.Unlock()
@@ -1743,6 +1780,16 @@ func (t *turn) nativeBashOutput(ctx context.Context, b BashBridge, in *jsjson.Ob
 	if steeredCut && snap.running {
 		o.Set("steered", true)
 		o.Set("notice", bashOutputSteered)
+	}
+	if outSpill != nil || errSpill != nil {
+		spills := map[string]*spillResult{}
+		if outSpill != nil {
+			spills["stdout"] = outSpill
+		}
+		if errSpill != nil {
+			spills["stderr"] = errSpill
+		}
+		return bashSpilledResult{obj: o, spills: spills}, nil
 	}
 	return o, nil
 }

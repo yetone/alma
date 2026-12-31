@@ -444,7 +444,12 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	if raw, ok := o.v.(runScriptRaw); ok {
 		return t.cleanJSONInNode(ctx, name, input, json.RawMessage(raw), opts.ToolCallID)
 	}
-	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow}
+	var upstreamSpills map[string]*spillResult
+	if br, ok := o.v.(bashSpilledResult); ok {
+		o.v = br.obj
+		upstreamSpills = br.spills
+	}
+	c := &resultCleaner{tool: name, dir: t.p.OverflowDir, spill: md.Overflow, upstreamSpills: upstreamSpills}
 	cleaned := c.clean(o.v, mode)
 	if c.fallback {
 		return t.cleanInNode(ctx, name, input, o.v, opts.ToolCallID)
@@ -818,10 +823,25 @@ func (w *nativeWorkspace) edit(in *jsjson.Object, resolved string) (any, error) 
 }
 
 const (
-	editDiffContextLines = 2
-	editDiffMaxLines     = 40
-	editDiffMaxMyersD    = 256
+	editDiffContextLines  = 2
+	editDiffMaxLines      = 40
+	editDiffMaxLineChars  = 500
+	editDiffMaxTotalChars = 4000
+	editDiffMaxMyersD     = 256
 )
+
+func clipDiffLine(line string) string {
+	n := utf16Len(line)
+	if n <= editDiffMaxLineChars {
+		return line
+	}
+	u := utf16.Encode([]rune(line))
+	cut := editDiffMaxLineChars
+	if u[cut-1] >= 0xd800 && u[cut-1] <= 0xdbff {
+		cut--
+	}
+	return utf16Slice(u[:cut]) + "... (+" + strconv.Itoa(n-cut) + " chars)"
+}
 
 type editDiffOp struct {
 	kind byte // ' ', '-', '+'
@@ -1029,18 +1049,26 @@ func buildEditDiff(before, after string) string {
 		out = append(out, "@@ -"+strconv.Itoa(oldLineAt[h.start])+","+strconv.Itoa(oldCount)+
 			" +"+strconv.Itoa(newLineAt[h.start])+","+strconv.Itoa(newCount)+" @@")
 		for i := h.start; i < h.end; i++ {
-			out = append(out, string(ops[i].kind)+ops[i].line)
+			out = append(out, string(ops[i].kind)+clipDiffLine(ops[i].line))
 		}
 	}
 
-	if len(out) > editDiffMaxLines+1 {
-		omitted := len(out) - (editDiffMaxLines + 1)
-		capped := make([]string, 0, editDiffMaxLines+2)
-		capped = append(capped, out[:editDiffMaxLines+1]...)
-		capped = append(capped, "... ("+strconv.Itoa(omitted)+" more diff lines omitted)")
-		return strings.Join(capped, "\n")
+	bounded := make([]string, 0, min(len(out), editDiffMaxLines+2))
+	totalChars := 0
+	maxLines := editDiffMaxLines + 1
+	for i, line := range out {
+		nextTotal := totalChars + utf16Len(line)
+		if len(bounded) > 0 {
+			nextTotal++
+		}
+		if len(bounded) >= maxLines || (len(bounded) > 0 && nextTotal > editDiffMaxTotalChars) {
+			bounded = append(bounded, "... ("+strconv.Itoa(len(out)-i)+" more diff lines omitted)")
+			break
+		}
+		bounded = append(bounded, line)
+		totalChars = nextTotal
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(bounded, "\n")
 }
 
 type strReplaceResult struct {

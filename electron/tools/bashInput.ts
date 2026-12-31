@@ -25,11 +25,10 @@ export function bashInput(input: unknown): unknown {
     const { timeout, timeoutSeconds, timeout_seconds, ...rest } = rec;
     if ('timeout_ms' in rest) return rest;
 
-    // Prefer explicit seconds-unit aliases when present; otherwise fall back to `timeout`.
-    if (hasTimeoutSeconds || hasTimeoutSecondsSnake) {
-        const raw = hasTimeoutSeconds ? timeoutSeconds : timeout_seconds;
-        if (raw === null || raw === undefined) return rest;
-        const n = typeof raw === 'string' && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
+    // Prefer explicit seconds-unit aliases when non-nullish; otherwise fall back to `timeout`.
+    const explicitSec = timeoutSeconds !== null && timeoutSeconds !== undefined ? timeoutSeconds : timeout_seconds;
+    if (explicitSec !== null && explicitSec !== undefined) {
+        const n = typeof explicitSec === 'string' && /^\d+(\.\d+)?$/.test(explicitSec) ? Number(explicitSec) : explicitSec;
         return { ...rest, timeout_ms: typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n * 1_000) : n };
     }
 

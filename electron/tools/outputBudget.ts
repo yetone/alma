@@ -19,17 +19,23 @@
  * output that has been clipped but reports itself complete is a false receipt,
  * and a model that cannot tell reads a truncated log as the whole story.
  */
-import { spillOverflow } from './overflowStore';
+import { spillOverflow, type SpillResult } from './overflowStore';
 
 export const MODEL_OUTPUT_BUDGET = 30_000;
 
 /** Share of the budget spent on the beginning of the output; the rest is the tail. */
 const HEAD_SHARE = 0.3;
 
+const ANSI_ESCAPE_RE =
+    // eslint-disable-next-line no-control-regex
+    /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g;
+
 export type ClippedOutput = {
     text: string;
     /** Characters dropped from the middle. 0 when the output fit. */
     elided: number;
+    /** Unclipped archive written before clipping, when spillOpts was supplied. */
+    spill?: SpillResult | null;
 };
 
 export type ClipSpillOptions = {
@@ -41,7 +47,8 @@ export type ClipSpillOptions = {
  * Collapse carriage-return progress-bar overwrites (`\r` without `\n`) so
  * repeated in-place status updates stay on one line instead of expanding into
  * hundreds of lines that trip line limits. CRLF is normalized to LF first;
- * a trailing `\r` preserves the last non-empty frame on that line.
+ * trailing `\r` or `\r<ANSI>` control-only frames (e.g. `\r\x1b[0m`) do not
+ * erase visible content on that line.
  */
 export function collapseCarriageReturns(text: string): string {
     if (!text.includes('\r')) return text;
@@ -53,7 +60,7 @@ export function collapseCarriageReturns(text: string): string {
             if (!line.includes('\r')) return line;
             const segments = line.split('\r');
             for (let i = segments.length - 1; i >= 0; i--) {
-                if (segments[i].length > 0) return segments[i];
+                if (segments[i].replace(ANSI_ESCAPE_RE, '').length > 0) return segments[i];
             }
             return '';
         })
@@ -82,7 +89,7 @@ export function clipOutputForModel(text: string, budget: number = MODEL_OUTPUT_B
         `only the first ${headBudget} and last ${tailBudget} characters are shown. ` +
         `${recovery}] ...\n\n`;
 
-    return { text: `${head}${marker}${tail}`, elided };
+    return { text: `${head}${marker}${tail}`, elided, spill };
 }
 
 /**

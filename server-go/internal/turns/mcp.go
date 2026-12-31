@@ -698,6 +698,10 @@ type resultCleaner struct {
 	tool  string
 	dir   string // OVERFLOW_DIR
 	spill bool
+	// upstreamSpills carries out-of-band spill provenance from pre-clipped
+	// Bash/BashOutput streams (keyed by "stdout"/"stderr"), never parsed from
+	// untrusted output text.
+	upstreamSpills map[string]*spillResult
 	// fallback: Go cannot reproduce Node's result (a possible secret, a split
 	// surrogate pair, no overflow dir); Node cleans it.
 	fallback bool
@@ -736,10 +740,10 @@ func (c *resultCleaner) clean(result any, mode string) any {
 	}
 	// G254: any other compact tool gets getProfileForTool's defaultProfile.
 	scale := 1.0
-	cleaned := c.cleanValue(result, &profile, scale, "")
+	cleaned := c.cleanValue(result, &profile, scale, "", 0)
 	for serializedLen(cleaned) > profile.maxSerialized && scale > 0.35 {
 		scale, _ = strconv.ParseFloat(strconv.FormatFloat(scale*0.8, 'f', 2, 64), 64)
-		cleaned = c.cleanValue(result, &profile, scale, "")
+		cleaned = c.cleanValue(result, &profile, scale, "", 0)
 	}
 	return c.redactSecrets(cleaned) // G256
 }
@@ -798,17 +802,21 @@ func serializedLen(v any) int {
 	return utf16Len(jsjson.MarshalString(v))
 }
 
-func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf string) any {
+func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf string, depth int) any {
 	switch x := v.(type) {
 	case string:
 		if leaf != "" && binaryStringKeys[leaf] {
 			return x
 		}
-		return c.compactString(leaf, x, p, scale)
+		var upstream *spillResult
+		if depth == 1 && (c.tool == "Bash" || c.tool == "BashOutput") && (leaf == "stdout" || leaf == "stderr") && c.upstreamSpills != nil {
+			upstream = c.upstreamSpills[leaf]
+		}
+		return c.compactString(leaf, x, p, scale, upstream)
 	case []any:
 		out := make([]any, len(x))
 		for i, e := range x {
-			out[i] = c.cleanValue(e, p, scale, strconv.Itoa(i))
+			out[i] = c.cleanValue(e, p, scale, strconv.Itoa(i), depth+1)
 		}
 		return out
 	case *jsjson.Object:
@@ -822,14 +830,14 @@ func (c *resultCleaner) cleanValue(v any, p *cleanProfile, scale float64, leaf s
 				if k == "data" || k == "blob" {
 					cp.Set(k, get(k))
 				} else {
-					cp.Set(k, c.cleanValue(get(k), p, scale, k))
+					cp.Set(k, c.cleanValue(get(k), p, scale, k, depth+1))
 				}
 			}
 			return cp
 		}
 		out := jsjson.NewObject()
 		for _, k := range x.Keys() {
-			out.Set(k, c.cleanValue(get(k), p, scale, k))
+			out.Set(k, c.cleanValue(get(k), p, scale, k, depth+1))
 		}
 		for _, stream := range []string{"stdout", "stderr"} {
 			src, ok := get(stream).(string)
@@ -857,37 +865,11 @@ func normalizeToolText(s string) string {
 	return collapseCarriageReturns(ansiRe.ReplaceAllString(s, ""))
 }
 
-var upstreamClipSpillRe = lazyre.New(`\.\.\. \[\d+ characters \(\d+ lines\) elided from the middle of this output — only the first \d+ and last \d+ characters are shown\. Full output \((\d+) lines, (\d+) bytes\) saved to ([^\n]+?)\. Read that archive`)
-
-func (c *resultCleaner) extractUpstreamOverflowSpill(value string) *spillResult {
-	if c.dir == "" {
-		return nil
-	}
-	m := upstreamClipSpillRe.FindStringSubmatch(value)
-	if len(m) != 4 {
-		return nil
-	}
-	lines, err1 := strconv.ParseInt(m[1], 10, 64)
-	bytes, err2 := strconv.ParseInt(m[2], 10, 64)
-	if err1 != nil || err2 != nil || lines <= 0 || bytes <= 0 {
-		return nil
-	}
-	target := m[3]
-	if !filepath.IsAbs(target) {
-		return nil
-	}
-	resolved := filepath.Clean(target)
-	if filepath.Clean(filepath.Dir(resolved)) != filepath.Clean(c.dir) {
-		return nil
-	}
-	return &spillResult{path: resolved, lines: lines, bytes: bytes}
-}
-
 func scaleLimit(limit int, scale float64, min int) int {
 	return max(min, int(math.Floor(float64(limit)*scale)))
 }
 
-func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale float64) string {
+func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale float64, upstreamSpill *spillResult) string {
 	if value == "" {
 		return value
 	}
@@ -907,8 +889,10 @@ func (c *resultCleaner) compactString(leaf, value string, p *cleanProfile, scale
 		return normalized
 	}
 	removed := max(0, n-maxChars)
-	spill := c.extractUpstreamOverflowSpill(normalized)
-	if spill == nil {
+	var spill *spillResult
+	if c.spill && upstreamSpill != nil {
+		spill = upstreamSpill
+	} else {
 		spill = c.spillOverflow(leaf, normalized, n)
 	}
 	marker := c.compactionMarker(leaf, removed, spill)
@@ -1038,7 +1022,21 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 		c.fallback = true
 		return nil
 	}
-	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+	// Redact secrets before hashing or persisting to disk so credentials never
+	// land on disk unredacted. If Go cannot safely redact, fall back to Node.
+	if containsSecret(content) {
+		if !secretRedactInGo() || astralSecretRisk(content) {
+			c.fallback = true
+			return nil
+		}
+		redacted, ok := redactSecretText(content)
+		if !ok {
+			c.fallback = true
+			return nil
+		}
+		content = redacted
+	}
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return nil
 	}
 	sum := sha1.Sum([]byte(content))
@@ -1052,7 +1050,7 @@ func (c *resultCleaner) spillOverflow(field, content string, n int) *spillResult
 	if st, err := os.Stat(p); err == nil {
 		size = st.Size()
 	} else {
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 			return nil
 		}
 		size = int64(len(content))

@@ -530,10 +530,11 @@ export function healToolInput(schema: JsonSchemaLike | undefined, rawInput: unkn
     // Bash's limit under its legacy/cross-harness names (a script's call has no
     // schema to read it).
     if (toolName === 'Bash' && ('timeout' in parsed || 'timeoutSeconds' in parsed || 'timeout_seconds' in parsed) && 'timeout_ms' in properties) {
+        const hadTimeoutMs = 'timeout_ms' in parsed;
         const alias = 'timeoutSeconds' in parsed ? 'timeoutSeconds' : 'timeout_seconds' in parsed ? 'timeout_seconds' : 'timeout';
         parsed = bashInput(parsed) as Record<string, unknown>;
         changed = true;
-        notes.push(`read '${alias}' as 'timeout_ms'`);
+        notes.push(hadTimeoutMs ? `dropped redundant '${alias}' (kept 'timeout_ms')` : `read '${alias}' as 'timeout_ms'`);
     }
 
     // Pass 1: rename misnamed keys onto schema properties.

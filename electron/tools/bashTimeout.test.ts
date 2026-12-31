@@ -32,6 +32,7 @@ describe("Bash's time limit", () => {
         [{ timeoutSeconds: 1.5 }, 1_500],
         [{ timeoutSeconds: 600 }, 600_000],
         [{ timeoutSeconds: null }, undefined],
+        [{ timeoutSeconds: null, timeout: 30 }, 30_000],
         [{ timeoutSeconds: 5, timeout_ms: 90_000 }, 90_000],
     ])('%j is %s ms', async (input, ms) => {
         const r = await read(input);

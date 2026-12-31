@@ -82,9 +82,19 @@ const coercedBoolean = () =>
 
 const EDIT_DIFF_CONTEXT_LINES = 2;
 const EDIT_DIFF_MAX_LINES = 40;
+const EDIT_DIFF_MAX_LINE_CHARS = 500;
+const EDIT_DIFF_MAX_TOTAL_CHARS = 4_000;
 const EDIT_DIFF_MAX_MYERS_D = 256;
 
 type DiffOp = { kind: ' ' | '-' | '+'; line: string };
+
+function clipDiffLine(line: string): string {
+    if (line.length <= EDIT_DIFF_MAX_LINE_CHARS) return line;
+    let cut = EDIT_DIFF_MAX_LINE_CHARS;
+    const code = line.charCodeAt(cut - 1);
+    if (code >= 0xd800 && code <= 0xdbff) cut--;
+    return `${line.slice(0, cut)}... (+${line.length - cut} chars)`;
+}
 
 function diffCoreOps(a: string[], b: string[]): DiffOp[] {
     const n = a.length;
@@ -242,15 +252,24 @@ export function buildEditDiff(before: string, after: string): string {
         }
         out.push(`@@ -${oldLineAt[hunk.start]},${oldCount} +${newLineAt[hunk.start]},${newCount} @@`);
         for (let i = hunk.start; i < hunk.end; i++) {
-            out.push(`${ops[i].kind}${ops[i].line}`);
+            out.push(`${ops[i].kind}${clipDiffLine(ops[i].line)}`);
         }
     }
 
-    if (out.length > EDIT_DIFF_MAX_LINES + 1) {
-        const omitted = out.length - (EDIT_DIFF_MAX_LINES + 1);
-        return [...out.slice(0, EDIT_DIFF_MAX_LINES + 1), `... (${omitted} more diff lines omitted)`].join('\n');
+    const bounded: string[] = [];
+    let totalChars = 0;
+    const maxLines = EDIT_DIFF_MAX_LINES + 1;
+    for (let i = 0; i < out.length; i++) {
+        const line = out[i];
+        const nextTotal = totalChars + (bounded.length > 0 ? 1 : 0) + line.length;
+        if (bounded.length >= maxLines || (bounded.length > 0 && nextTotal > EDIT_DIFF_MAX_TOTAL_CHARS)) {
+            bounded.push(`... (${out.length - i} more diff lines omitted)`);
+            break;
+        }
+        bounded.push(line);
+        totalChars = nextTotal;
     }
-    return out.join('\n');
+    return bounded.join('\n');
 }
 
 // ============================================================================

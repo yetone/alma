@@ -140,6 +140,7 @@ func TestHealToolInputDeepSeekQwenCases(t *testing.T) {
 		{"bash old timeout", bashSchema, "Bash", `{"command":"npm test","description":"d","timeout":"60"}`, `{"command":"npm test","description":"d","timeout_ms":60000}`, true},
 		{"bash timeoutSeconds", bashSchema, "Bash", `{"command":"npm test","description":"d","timeoutSeconds":30}`, `{"command":"npm test","description":"d","timeout_ms":30000}`, true},
 		{"bash timeout_seconds string", bashSchema, "Bash", `{"command":"npm test","description":"d","timeout_seconds":"45"}`, `{"command":"npm test","description":"d","timeout_ms":45000}`, true},
+		{"bash null timeoutSeconds falls back to timeout", bashSchema, "Bash", `{"command":"npm test","description":"d","timeoutSeconds":null,"timeout":30}`, `{"command":"npm test","description":"d","timeout_ms":30000}`, true},
 		{"bash blank desc+null timeout", bashSchema, "Bash", `{"command":"npm test","description":"  ","timeout":null}`, `{"command":"npm test","description":"npm test"}`, true},
 		{"bash empty no fake desc", bashSchema, "Bash", `{}`, `{}`, false},
 		{"missing closing brace", readSchema, "Read", `{"file_path":"/tmp/a.ts","offset":2`, `{"file_path":"/tmp/a.ts","offset":2}`, true},

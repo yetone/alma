@@ -148,6 +148,13 @@ func TestNativeWorkspaceFiles(t *testing.T) {
 	if strings.Count(diff, "@@ ") != 2 || !strings.Contains(diff, "-TARGET\n+UPDATED") || strings.Contains(diff, "-line k") {
 		t.Errorf("multi-hunk diff: %q", diff)
 	}
+	// Minified huge lines are bounded by editDiffMaxLineChars and editDiffMaxTotalChars.
+	hugeBefore := strings.Repeat("a", 50000) + "NEEDLE" + strings.Repeat("b", 50000) + "\n"
+	hugeAfter := strings.Replace(hugeBefore, "NEEDLE", "REPLACED", 1)
+	hugeDiff := buildEditDiff(hugeBefore, hugeAfter)
+	if len(hugeDiff) >= 2000 || !strings.Contains(hugeDiff, "... (+") {
+		t.Errorf("huge diff not capped: len=%d", len(hugeDiff))
+	}
 	if _, err := w.read(jsjson.Obj("file_path", "missing.txt"), nil); err == nil || err.Error() != "File does not exist." {
 		t.Errorf("missing file: %v", err)
 	}

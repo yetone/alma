@@ -16,6 +16,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { createHash } from 'node:crypto';
+import { containsSecret, redactSecrets } from './secretRedaction';
 
 export const OVERFLOW_DIR = path.join(os.homedir(), '.config', 'alma', 'tool-overflow');
 
@@ -49,6 +50,23 @@ export interface SpillResult {
     path: string;
     bytes: number;
     lines: number;
+}
+
+export type UpstreamSpillMap = Partial<Record<'stdout' | 'stderr', SpillResult>>;
+
+// Out-of-band provenance for pre-clipped Bash/BashOutput streams so
+// toolResultCleaner reuses the real unclipped archive without ever parsing
+// untrusted tool output text via regex.
+const upstreamSpills = new WeakMap<object, UpstreamSpillMap>();
+
+export function recordUpstreamSpills(resultObj: object, spills: UpstreamSpillMap): void {
+    if (!spills.stdout && !spills.stderr) return;
+    upstreamSpills.set(resultObj, spills);
+}
+
+export function getUpstreamSpills(resultObj: unknown): UpstreamSpillMap | undefined {
+    if (!resultObj || typeof resultObj !== 'object') return undefined;
+    return upstreamSpills.get(resultObj);
 }
 
 function extForField(fieldKey?: string): string {
@@ -89,9 +107,12 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
     }
 
     try {
-        fs.mkdirSync(OVERFLOW_DIR, { recursive: true });
+        // Redact secrets before hashing or persisting to disk so credentials
+        // never land on disk unredacted (including RTK and run_script paths).
+        const safeContent = containsSecret(content) ? redactSecrets(content) : content;
+        fs.mkdirSync(OVERFLOW_DIR, { recursive: true, mode: 0o700 });
 
-        const hash = createHash('sha1').update(content).digest('hex').slice(0, 12);
+        const hash = createHash('sha1').update(safeContent).digest('hex').slice(0, 12);
         const name = `${sanitize(toolName)}-${sanitize(fieldKey ?? 'field')}-${hash}.${extForField(fieldKey)}`;
         const filePath = path.join(OVERFLOW_DIR, name);
 
@@ -102,12 +123,12 @@ export function spillOverflow(opts: { toolName: string; fieldKey?: string; conte
         try {
             bytes = fs.statSync(filePath).size;
         } catch {
-            fs.writeFileSync(filePath, content, 'utf8');
-            bytes = Buffer.byteLength(content, 'utf8');
+            fs.writeFileSync(filePath, safeContent, { encoding: 'utf8', mode: 0o600 });
+            bytes = Buffer.byteLength(safeContent, 'utf8');
         }
 
         schedulePrune();
-        return { path: filePath, bytes, lines: countLines(content) };
+        return { path: filePath, bytes, lines: countLines(safeContent) };
     } catch {
         return null;
     }

@@ -120,4 +120,24 @@ describe('Edit loud failure and unified diff output', () => {
         expect(result.diff).not.toContain('-line 10');
         expect(result.diff).not.toContain('+line 10');
     });
+
+    it('caps per-line and total character size in Edit diff output for minified files', async () => {
+        const root = await mkdtemp(path.join(os.tmpdir(), 'alma-edit-cap-'));
+        tempRoots.push(root);
+        const file = path.join(root, 'bundle.min.js');
+        const hugeLine = 'a'.repeat(50_000) + 'NEEDLE' + 'b'.repeat(50_000);
+        await writeFile(file, hugeLine + '\n', 'utf8');
+
+        const result = (await runWithWorkspaceAsync(root, () =>
+            executeEdit({
+                file_path: 'bundle.min.js',
+                old_string: 'NEEDLE',
+                new_string: 'REPLACED',
+            })
+        )) as { diff?: string };
+
+        expect(result.diff).toBeDefined();
+        expect(result.diff!.length).toBeLessThan(2_000);
+        expect(result.diff).toContain('... (+');
+    });
 });

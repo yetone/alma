@@ -1,6 +1,6 @@
 import { maybeApplyRtk } from './rtkBridge';
 import { redactSecrets, containsSecret } from './secretRedaction';
-import { localOverflowArchivePath, spillOverflow, type SpillResult } from './overflowStore';
+import { getUpstreamSpills, OVERFLOW_ENABLED, spillOverflow, type SpillResult, type UpstreamSpillMap } from './overflowStore';
 import { collapseCarriageReturns } from './outputBudget';
 
 type TruncationStrategy = 'head' | 'tail' | 'head-tail';
@@ -295,24 +295,6 @@ function normalizeText(value: string): string {
     return collapseCarriageReturns(stripAnsi(value));
 }
 
-// Match an upstream overflow archive pointer emitted by clipOutputForModel so
-// downstream compaction reuses the real full archive instead of spilling an
-// already-clipped slice as "Full output".
-const UPSTREAM_CLIP_SPILL_RE =
-    /\.\.\. \[\d+ characters \(\d+ lines\) elided from the middle of this output — only the first \d+ and last \d+ characters are shown\. Full output \((\d+) lines, (\d+) bytes\) saved to ([^\n]+?)\. Read that archive/;
-
-function extractUpstreamOverflowSpill(value: string): SpillResult | null {
-    const match = UPSTREAM_CLIP_SPILL_RE.exec(value);
-    if (!match) return null;
-    const lines = Number(match[1]);
-    const bytes = Number(match[2]);
-    const archive = localOverflowArchivePath(match[3]);
-    if (!archive || !Number.isSafeInteger(lines) || !Number.isSafeInteger(bytes) || lines <= 0 || bytes <= 0) {
-        return null;
-    }
-    return { path: archive, lines, bytes };
-}
-
 function buildCompactionMarker(toolName: string, leafKey: string | undefined, removedChars: number, spill?: SpillResult | null): string {
     // When the full pre-compaction content was spilled to disk, point the model
     // straight at it — reading the exact slice it needs beats re-fetching or
@@ -382,7 +364,14 @@ function compactByChars(value: string, maxChars: number, strategy: TruncationStr
     return `${value.slice(0, headChars)}${marker}${value.slice(-tailChars)}`;
 }
 
-function compactString(toolName: string, leafKey: string | undefined, value: string, profile: ToolResultCleaningProfile, scale: number): string {
+function compactString(
+    toolName: string,
+    leafKey: string | undefined,
+    value: string,
+    profile: ToolResultCleaningProfile,
+    scale: number,
+    upstreamSpill?: SpillResult
+): string {
     if (value.length === 0) return value;
 
     const normalized = normalizeText(value);
@@ -396,9 +385,10 @@ function compactString(toolName: string, leafKey: string | undefined, value: str
     }
 
     const removedChars = Math.max(0, normalized.length - maxChars);
-    // Reuse an upstream full-output spill when clipOutputForModel already spilled
-    // the unclipped text; otherwise spill the full pre-compaction field now.
-    const spill = extractUpstreamOverflowSpill(normalized) ?? spillOverflow({ toolName, fieldKey: leafKey, content: normalized });
+    // Reuse out-of-band upstream spill provenance when clipOutputForModel
+    // already spilled the full unclipped Bash/BashOutput stream; otherwise
+    // spill the full pre-compaction field now.
+    const spill = OVERFLOW_ENABLED && upstreamSpill ? upstreamSpill : spillOverflow({ toolName, fieldKey: leafKey, content: normalized });
     const marker = buildCompactionMarker(toolName, leafKey, removedChars, spill);
 
     let compacted = normalized;
@@ -418,18 +408,23 @@ function cleanValue(
     profile: ToolResultCleaningProfile,
     scale: number,
     path: string[] = [],
-    seen: WeakSet<object> = new WeakSet()
+    seen: WeakSet<object> = new WeakSet(),
+    upstreamSpills?: UpstreamSpillMap
 ): unknown {
     if (typeof value === 'string') {
         const leafKey = path[path.length - 1];
         if (leafKey && BINARY_STRING_KEYS.has(leafKey)) {
             return value;
         }
-        return compactString(toolName, leafKey, value, profile, scale);
+        const upstreamSpill =
+            upstreamSpills && path.length === 1 && (toolName === 'Bash' || toolName === 'BashOutput') && (leafKey === 'stdout' || leafKey === 'stderr')
+                ? upstreamSpills[leafKey]
+                : undefined;
+        return compactString(toolName, leafKey, value, profile, scale, upstreamSpill);
     }
 
     if (Array.isArray(value)) {
-        return value.map((item, index) => cleanValue(toolName, item, profile, scale, [...path, String(index)], seen));
+        return value.map((item, index) => cleanValue(toolName, item, profile, scale, [...path, String(index)], seen, upstreamSpills));
     }
 
     if (!value || typeof value !== 'object') {
@@ -457,13 +452,16 @@ function cleanValue(
             if (key === 'data' || key === 'blob') {
                 copy[key] = nested;
             } else {
-                copy[key] = cleanValue(toolName, nested, profile, scale, [...path, key], seen);
+                copy[key] = cleanValue(toolName, nested, profile, scale, [...path, key], seen, upstreamSpills);
             }
         }
         return copy;
     }
 
-    const entries = Object.entries(obj).map(([key, nestedValue]) => [key, cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen)]);
+    const entries = Object.entries(obj).map(([key, nestedValue]) => [
+        key,
+        cleanValue(toolName, nestedValue, profile, scale, [...path, key], seen, upstreamSpills),
+    ]);
 
     const cleaned: Record<string, unknown> = Object.fromEntries(entries);
     // Stream receipts describe the FINAL model-visible output, not just the
@@ -608,12 +606,13 @@ export function cleanToolResult(toolName: string, result: unknown, toolInput?: R
     // size the budget below measures and folded the text early.
     if (profile === mcpProfile) result = dropEchoedStructuredContent(result);
 
+    const upstreamSpills = getUpstreamSpills(result);
     let scale = 1;
-    let cleaned = cleanValue(toolName, result, profile, scale);
+    let cleaned = cleanValue(toolName, result, profile, scale, [], new WeakSet(), upstreamSpills);
 
     while (serialize(cleaned).length > profile.maxSerializedChars && scale > 0.35) {
         scale = Number((scale * 0.8).toFixed(2));
-        cleaned = cleanValue(toolName, result, profile, scale);
+        cleaned = cleanValue(toolName, result, profile, scale, [], new WeakSet(), upstreamSpills);
     }
 
     return redactInPlace(cleaned);

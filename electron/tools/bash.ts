@@ -2,6 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { startBackgroundCommand, runForegroundCommand, type StreamCallback } from './shellManager';
 import { clipOutputForModel } from './outputBudget';
+import { recordUpstreamSpills } from './overflowStore';
 import { getWorkspaceRoot, getWorkspaceHostId, coercedBoolean } from './utils';
 import { bashCallEnv } from './bashCallEnv';
 import { bashInput, BASH_MIN_TIMEOUT_MESSAGE, BASH_MIN_TIMEOUT_MS } from './bashInput';
@@ -466,7 +467,7 @@ export const bashTool = tagNativeTool(
                 const stdout = clipOutputForModel(result.stdout, undefined, { toolName: 'Bash', fieldKey: 'stdout' });
                 const stderr = clipOutputForModel(result.stderr, undefined, { toolName: 'Bash', fieldKey: 'stderr' });
 
-                return {
+                const out = {
                     stdout: stdout.text,
                     stderr: stderr.text,
                     stdoutComplete: stdout.elided === 0,
@@ -475,8 +476,13 @@ export const bashTool = tagNativeTool(
                     durationMs: result.durationMs,
                     timedOut: result.timedOut,
                     cwd,
-                    background: false,
+                    background: false as const,
                 };
+                recordUpstreamSpills(out, {
+                    ...(stdout.spill ? { stdout: stdout.spill } : {}),
+                    ...(stderr.spill ? { stderr: stderr.spill } : {}),
+                });
+                return out;
             } finally {
                 // Ensure timeout is cleared on any exit path
                 if (throttleTimeout) {

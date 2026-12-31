@@ -37,7 +37,11 @@ function firstNonEmptyTextLine(items: ReadonlyArray<{ type?: unknown; text?: unk
             .map(l => l.trim())
             .find(Boolean);
         if (firstLine) {
-            return firstLine.length > 200 ? `${firstLine.slice(0, 197)}...` : firstLine;
+            if (firstLine.length <= 200) return firstLine;
+            let cut = 197;
+            const code = firstLine.charCodeAt(cut - 1);
+            if (code >= 0xd800 && code <= 0xdbff) cut--;
+            return `${firstLine.slice(0, cut)}...`;
         }
     }
     return undefined;

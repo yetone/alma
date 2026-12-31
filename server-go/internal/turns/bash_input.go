@@ -45,22 +45,31 @@ func bashInput(v any) any {
 	if hasTimeoutSec || hasTimeoutSecSnake {
 		var raw any
 		if hasTimeoutSec {
-			raw, _ = in.Get("timeoutSeconds")
-		} else {
-			raw, _ = in.Get("timeout_seconds")
-		}
-		if raw == nil || jsjson.IsUndefined(raw) {
-			return out
-		}
-		if s, ok := raw.(string); ok && bashTimeoutDigits.MatchString(s) {
-			if n, err := strconv.ParseFloat(s, 64); err == nil {
-				raw = n
+			v, _ := in.Get("timeoutSeconds")
+			if v != nil && !jsjson.IsUndefined(v) {
+				raw = v
 			}
 		}
-		if n, ok := raw.(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) && n > 0 {
-			raw = math.Floor(n*1000 + 0.5)
+		if raw == nil && hasTimeoutSecSnake {
+			v, _ := in.Get("timeout_seconds")
+			if v != nil && !jsjson.IsUndefined(v) {
+				raw = v
+			}
 		}
-		out.Set("timeout_ms", raw)
+		if raw != nil {
+			if s, ok := raw.(string); ok && bashTimeoutDigits.MatchString(s) {
+				if n, err := strconv.ParseFloat(s, 64); err == nil {
+					raw = n
+				}
+			}
+			if n, ok := raw.(float64); ok && !math.IsNaN(n) && !math.IsInf(n, 0) && n > 0 {
+				raw = math.Floor(n*1000 + 0.5)
+			}
+			out.Set("timeout_ms", raw)
+			return out
+		}
+	}
+	if !hasTimeout {
 		return out
 	}
 	timeout, _ := in.Get("timeout")
